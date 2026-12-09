@@ -1,0 +1,80 @@
+# Coastline
+
+Open-source Malibu open-world driving and third-person shooter/builder client built with Three.js, deterministic Rapier, and TypeScript.
+
+Coastline combines **Rainline** and **GG No Re No QQ** into one unified **Malibu City** open world with a clean split:
+
+- **In the car = Rainline:** You load straight into the Kaldera GT-5 coupe at Main Street Garage in verbatim Rainline Malibu — exact roads, curbs, traffic lights, crosswalks, pedestrians, traffic, police cruisers, drive-in garages, ocean, beach, trees, dynamic weather, standing puddles & planar reflections, storm lightning & thunder, raindrops on the lens, exhaust & wet tyre spray, FM radio, quality governor (`Ultra` default), and Rainline's `ChaseCamera` + HUD.
+- **Out of the car = GG No Re No QQ:** Press `F` to step out into the exact Quaternius CC0 `character.glb` rig with measured locomotion gait, 2-bone leg IK (`FootPlanter`), retargeted CC0 UAL2 clips (`Slide`, `Mantle`, `Chest_Open`, `Consume`, `Hit_Knockback`), 2-handed `weapons.glb` gun holds, `items.glb` heals & shields, `chest.glb` loot chests, parachuting `supply_drop.glb` supply drops, Fortnite-style **Build & Hammer** mechanics (3.2 m grid Walls, Ramps, Floors with Rapier 3D colliders), and 8 roaming armed Malibu bots.
+- **Open-Source Client / Closed-Source Server:** This repository is the MIT-licensed open-source client, deterministic simulation (`sim/`), and network protocol (`net/`). The authoritative multiplayer game server lives separately in the private `marginsystems/coastline-server` repository, which pins this client as its `client/` submodule.
+
+## Run locally
+
+Requires Node 22.18 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rainstorm with puddles and lightning).
+
+## Controls
+
+### Driving (Rainline)
+
+| Key | Action |
+| --- | --- |
+| `W A S D` / Arrows | Throttle, Brake, Steer |
+| `Space` | Handbrake |
+| `Shift` | Nitro boost |
+| `F` | Exit car into on-foot mode |
+| `V` | Cycle camera (`Chase`, `Far`, `Hood`, `Orbit`) |
+| `C` / Right Click | Look back |
+| Mouse | Free-look around the car |
+| `Q` / `E` | Tune FM radio station / Next track |
+| `R` | Reset car to nearest road |
+| `H` | Horn |
+| `T` | Cycle weather (`Rain` → `Clearing up` → `Changing weather`) |
+| `G` | Cycle graphics quality (`Auto` / `Ultra` / `High` / `Medium` / `Low` / `Minimum`) |
+| `M` | Mute / unmute audio |
+| Drive onto Garage pad | Open Malibu Garage Shop (Carbon Spoiler, Sport Suspension, GPS, Hatch, Repair) |
+
+### On Foot (GG No Re No QQ)
+
+| Key | Action |
+| --- | --- |
+| `W A S D` | Move |
+| Mouse (click canvas) | Aim (third-person over-the-shoulder) |
+| `Shift` / `Space` / `C` | Sprint / Jump / Crouch & Sprint-slide |
+| `F` or `E` | Board nearest car (CC0 animation), open chest or supply drop, swap weapon |
+| Left Click | Fire weapon / Use heal / Place Wall, Ramp, or Floor (Build mode) |
+| Right Click | Aim down sights / Swing Build Hammer to harvest & demolish (Build mode) |
+| `1`–`7` / Wheel | Hotbar slots (1–2 weapons, 3–7 heals & shields) |
+| `B` or `8` | Toggle Build Hammer mode |
+| `Z` / `X` / `V` | Select **Wall** / **Ramp** / **Floor** build piece |
+| `R` | Reload weapon / Rotate build piece 90° (Build mode) |
+| `N` | Respawn on Main Street |
+
+## Checks
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+## Layout
+
+| Folder | Purpose |
+| --- | --- |
+| `sim/` | Pure deterministic 120 Hz simulation (Malibu world/roads/curbs, Rainline arcade car & suspension, Rapier 3D KCC + built-piece colliders, CC0 boarding choreography, building grid + hammer, weapons, loot, chests, parachuting supply drops, roaming bots, Malibu PD). Zero Three.js or DOM. |
+| `src/` | Three.js WebGL2 reversed-depth renderer, verbatim Rainline Malibu venue/shaders/storm/puddles/audio/HUD, Quaternius CC0 character locomotion + 2-bone IK + weapon/hammer/heal poses, 3D loot/chest/supply-drop/build FX, and on-foot HUD. |
+| `net/` | Shared multiplayer protocol (`protocol.ts`). |
+| `blender/` | Offline Blender 4.4 scripts for car build, coastal scans, and CC0 UAL2 animation retargeting. |
+| `public/` | 100% open-source models, PBR textures, HDRI skies, and CC0/MIT audio (every file verified against [ASSETS.md](ASSETS.md)). Optional private audio overlays go in git-ignored `public/local/`. |
+| `test/` | Static code rules (`rules.test.ts`) and 1:1 open-source asset licence gate (`assets.test.ts`). |
+
+## Licence
+
+Code and project-authored assets are licensed under MIT ([LICENSE](LICENSE)). Third-party assets retain their own open-source licences listed in [ASSETS.md](ASSETS.md).
