@@ -1,0 +1,482 @@
+import { M } from './dmath.ts';
+import { clamp, wrapAngle } from './math.ts';
+import { BTN, type InputFrame } from './input.ts';
+import { WORLD_PHYS, type World } from './world.ts';
+
+export const MOVE = {
+  walkSpeed: 5.2,
+  sprintSpeed: 8.6,
+  crouchSpeed: 3.0,
+  adsSpeed: 3.2,
+  swimSpeed: 4.8,
+  slideStartSpeed: 11.4,
+  slideMinSpeed: 4.0,
+  slideDecay: 4.8,
+  slideSlopeAccel: 14,
+  groundAccel: 46,
+  airAccel: 14,
+  gravity: 24,
+  jumpSpeed: 8.8,
+  coyoteSeconds: 0.12,
+  jumpBufferSeconds: 0.14,
+  standHeight: 1.78,
+  crouchHeight: 1.12,
+  stepHeight: 0.45,
+  groundSnap: 0.38,
+  dropHeight: 180,
+  diveFallSpeed: 34,
+  diveMaxFallSpeed: 44,
+  diveForwardSpeed: 17,
+  chuteFallSpeed: 9.5,
+  chuteSteerSpeed: 13.5,
+  chuteAutoOpenHeight: 30,
+  chuteCutFloorHeight: 45,
+  mantleMaxHeight: 1.48,
+  mantleMinHeight: 0.48,
+  mantleDuration: 0.46,
+  approachSpeed: 3.4,
+  boardSeconds: 0.62,
+  exitSeconds: 0.54,
+  maxHp: 100,
+  maxShield: 100,
+} as const;
+
+export type PlayerMode =
+  | { readonly kind: 'on-foot' }
+  | {
+      readonly kind: 'entering-vehicle';
+      readonly vehicleId: number;
+      phase: 'approach' | 'board';
+      progress: number;
+      duration: number;
+      startX: number;
+      startY: number;
+      startZ: number;
+      startYaw: number;
+      doorX: number;
+      doorY: number;
+      doorZ: number;
+    }
+  | { readonly kind: 'driving'; readonly vehicleId: number }
+  | {
+      readonly kind: 'exiting-vehicle';
+      readonly vehicleId: number;
+      progress: number;
+      duration: number;
+      exitX: number;
+      exitY: number;
+      exitZ: number;
+    };
+
+export type ChuteMode = 'none' | 'dive' | 'open';
+
+export interface MantleState {
+  t: number;
+  readonly dur: number;
+  readonly startX: number;
+  readonly startY: number;
+  readonly startZ: number;
+  readonly endX: number;
+  readonly endY: number;
+  readonly endZ: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly rise: number;
+}
+
+export interface RagdollState {
+  timer: number;
+  roll: number;
+  pitch: number;
+  spin: number;
+}
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  pitch: number;
+  grounded: boolean;
+  crouched: boolean;
+  sliding: boolean;
+  sprinting: boolean;
+  swimming: boolean;
+  wishing: boolean;
+  airTime: number;
+  jumpEvent: boolean;
+  landSpeed: number;
+  mantle: MantleState | null;
+  ragdoll: RagdollState | null;
+  chute: ChuteMode;
+  chuteLocked: boolean;
+  coyote: number;
+  jumpBuf: number;
+  slideTimer: number;
+  height: number;
+  hp: number;
+  shield: number;
+  alive: boolean;
+  mode: PlayerMode;
+}
+
+export function createPlayerState(x: number, y: number, z: number, yaw = 0): PlayerState {
+  return {
+    x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0,
+    grounded: true, crouched: false, sliding: false, sprinting: false, swimming: false,
+    wishing: false, airTime: 0, jumpEvent: false, landSpeed: 0, mantle: null, ragdoll: null,
+    chute: 'none', chuteLocked: false, coyote: 0, jumpBuf: 0, slideTimer: 0,
+    height: MOVE.standHeight, hp: MOVE.maxHp, shield: 0, alive: true, mode: { kind: 'on-foot' },
+  };
+}
+
+export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: number, yaw: number, dropIn = false): void {
+  p.x = x;
+  p.y = dropIn ? y + MOVE.dropHeight : y;
+  p.z = z;
+  p.vx = 0;
+  p.vy = dropIn ? -12 : 0;
+  p.vz = 0;
+  p.yaw = yaw;
+  p.pitch = dropIn ? -0.35 : 0;
+  p.grounded = !dropIn;
+  p.crouched = false;
+  p.sliding = false;
+  p.sprinting = false;
+  p.swimming = false;
+  p.wishing = false;
+  p.airTime = 0;
+  p.jumpEvent = false;
+  p.landSpeed = 0;
+  p.mantle = null;
+  p.ragdoll = null;
+  p.chute = dropIn ? 'dive' : 'none';
+  p.chuteLocked = false;
+  p.coyote = 0;
+  p.jumpBuf = 0;
+  p.slideTimer = 0;
+  p.height = MOVE.standHeight;
+  p.mode = { kind: 'on-foot' };
+}
+
+export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: number, duration = 1.35): void {
+  p.vx = vx;
+  p.vy = vy;
+  p.vz = vz;
+  p.grounded = false;
+  p.sliding = false;
+  p.mantle = null;
+  p.chute = 'none';
+  const speed = M.hypot(vx, vz);
+  p.ragdoll = {
+    timer: duration,
+    roll: 0,
+    pitch: 0.35,
+    spin: clamp(speed * 0.55, 2.2, 9.5),
+  };
+}
+
+export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boolean {
+  const rd = p.ragdoll;
+  if (!rd) return false;
+  p.vy -= MOVE.gravity * dt;
+  const nx = p.x + p.vx * dt;
+  const nz = p.z + p.vz * dt;
+  const ny = p.y + p.vy * dt;
+  const blocked = world.blockedAt(nx, Math.max(ny + 0.25, p.y + 0.25), nz, 0.9);
+  if (blocked) {
+    p.vx *= -0.35;
+    p.vz *= -0.35;
+  } else {
+    p.x = nx;
+    p.z = nz;
+  }
+  const g = world.groundAt(p.x, p.z);
+  if (ny <= g) {
+    p.y = g;
+    if (p.vy < -3.2) {
+      p.vy = -p.vy * 0.32;
+      p.vx *= 0.72;
+      p.vz *= 0.72;
+      rd.spin *= 0.65;
+    } else {
+      p.vy = 0;
+      const dampF = M.exp(-6.5 * dt);
+      p.vx *= dampF;
+      p.vz *= dampF;
+      rd.spin *= M.exp(-8 * dt);
+      p.grounded = true;
+    }
+  } else {
+    p.y = ny;
+    p.grounded = false;
+  }
+  const hSpeed = M.hypot(p.vx, p.vz);
+  rd.pitch = clamp(rd.pitch + (1.42 - rd.pitch) * Math.min(1, dt * 8), 0, 1.52);
+  rd.roll = wrapAngle(rd.roll + rd.spin * dt * (hSpeed > 0.6 ? 1 : 0.2));
+  if (p.alive) {
+    rd.timer -= dt;
+    if (rd.timer <= 0 && hSpeed < 1.2 && p.grounded) {
+      p.ragdoll = null;
+      p.vx = 0;
+      p.vz = 0;
+      return false;
+    }
+  }
+  return true;
+}
+
+function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, dz: number): void {
+  const wasGrounded = p.grounded;
+  const preVy = p.vy;
+  const bounds = world.malibu.map.bounds;
+  const r = WORLD_PHYS.playerRadius;
+
+  if (world.phys) {
+    world.phys.sync(p.x, p.y, p.z, p.height);
+    const moved = world.phys.move(dx, dy, dz);
+    p.x = clamp(p.x + moved.x, bounds.minX + r + 1, bounds.maxX - r - 1);
+    p.z = clamp(p.z + moved.z, bounds.minZ + r + 1, bounds.maxZ - r - 1);
+    p.y += moved.y;
+    const floor = world.groundAt(p.x, p.z);
+    if (p.y < floor) {
+      p.y = floor;
+      p.vy = 0;
+      p.grounded = true;
+    } else {
+      p.grounded = moved.grounded && p.vy <= 0.15;
+      if (p.grounded) p.vy = 0;
+    }
+    if (!wasGrounded && p.grounded && preVy < -2) p.landSpeed = Math.max(p.landSpeed, -preVy);
+    return;
+  }
+
+  const tryHoriz = (nx: number, nz: number): boolean => {
+    if (!world.blockedAt(nx, p.y + 0.05, nz, p.height - 0.05)) {
+      p.x = nx;
+      p.z = nz;
+      return true;
+    }
+    if (p.grounded && !world.blockedAt(nx, p.y + MOVE.stepHeight, nz, p.height)) {
+      p.x = nx;
+      p.z = nz;
+      p.y += MOVE.stepHeight;
+      return true;
+    }
+    return false;
+  };
+
+  if (!tryHoriz(p.x + dx, p.z)) p.vx = 0;
+  if (!tryHoriz(p.x, p.z + dz)) p.vz = 0;
+
+  p.x = clamp(p.x, bounds.minX + r + 1, bounds.maxX - r - 1);
+  p.z = clamp(p.z, bounds.minZ + r + 1, bounds.maxZ - r - 1);
+
+  const nextY = p.y + dy;
+  const floor = world.groundAt(p.x, p.z);
+  const hitDown = dy <= 0 ? world.blockedAt(p.x, nextY, p.z, p.height) : null;
+  if (dy <= 0 && hitDown && hitDown.maxY <= p.y + MOVE.stepHeight) {
+    p.y = Math.max(floor, hitDown.maxY);
+    p.vy = 0;
+    p.grounded = true;
+  } else if (dy > 0 && world.blockedAt(p.x, nextY, p.z, p.height)) {
+    p.vy = 0;
+    p.grounded = false;
+  } else if (nextY <= floor) {
+    p.y = floor;
+    p.vy = 0;
+    p.grounded = true;
+  } else if (p.grounded && dy <= 0 && nextY - floor <= MOVE.groundSnap) {
+    p.y = floor;
+    p.vy = 0;
+    p.grounded = true;
+  } else {
+    p.y = nextY;
+    p.grounded = false;
+  }
+  if (!wasGrounded && p.grounded && preVy < -2) p.landSpeed = Math.max(p.landSpeed, -preVy);
+}
+
+export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World, dt: number, healingSlow = false): void {
+  if (!p.alive || p.mode.kind !== 'on-foot') return;
+  p.yaw = wrapAngle(frame.yaw);
+  p.pitch = clamp(frame.pitch, -1.35, 1.35);
+
+  if (p.mantle) {
+    const m = p.mantle;
+    m.t += dt;
+    const u = clamp(m.t / m.dur, 0, 1);
+    const riseU = clamp(u / 0.62, 0, 1);
+    const riseEase = 1 - (1 - riseU) * (1 - riseU) * (1 - riseU);
+    const fwdU = clamp((u - 0.42) / 0.58, 0, 1);
+    const fwdEase = fwdU * fwdU * (3 - 2 * fwdU);
+    p.x = m.startX + (m.endX - m.startX) * fwdEase;
+    p.z = m.startZ + (m.endZ - m.startZ) * fwdEase;
+    p.y = m.startY + (m.endY - m.startY) * riseEase;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    p.grounded = u >= 1;
+    if (u >= 1) p.mantle = null;
+    return;
+  }
+
+  const fwdInput = ((frame.b & BTN.FWD) !== 0 ? 1 : 0) - ((frame.b & BTN.BACK) !== 0 ? 1 : 0);
+  const sideInput = ((frame.b & BTN.RIGHT) !== 0 ? 1 : 0) - ((frame.b & BTN.LEFT) !== 0 ? 1 : 0);
+  const sinY = M.sin(p.yaw);
+  const cosY = M.cos(p.yaw);
+  let wishX = sinY * fwdInput - cosY * sideInput;
+  let wishZ = cosY * fwdInput + sinY * sideInput;
+  const wishLen = M.hypot(wishX, wishZ);
+  p.wishing = wishLen > 1e-4;
+  if (wishLen > 1e-4) {
+    wishX /= wishLen;
+    wishZ /= wishLen;
+  }
+
+  if (p.chute !== 'none') {
+    const floor = world.groundAt(p.x, p.z);
+    const agl = p.y - floor;
+    if ((frame.b & BTN.JUMP_P) !== 0) {
+      if (p.chute === 'dive') p.chute = 'open';
+      else if (!p.chuteLocked && agl > MOVE.chuteCutFloorHeight) p.chute = 'dive';
+    }
+    if (agl <= MOVE.chuteAutoOpenHeight) {
+      p.chute = 'open';
+      p.chuteLocked = true;
+    }
+    if (p.chute === 'dive') {
+      const divePitch = clamp(-p.pitch, 0, 1);
+      const targetVy = -(MOVE.diveFallSpeed + divePitch * (MOVE.diveMaxFallSpeed - MOVE.diveFallSpeed));
+      p.vy += (targetVy - p.vy) * Math.min(1, dt * 6);
+      const fwdSpd = MOVE.diveForwardSpeed + Math.max(0, fwdInput) * 5;
+      p.vx += (sinY * fwdSpd - cosY * sideInput * 7 - p.vx) * Math.min(1, dt * 3);
+      p.vz += (cosY * fwdSpd + sinY * sideInput * 7 - p.vz) * Math.min(1, dt * 3);
+    } else {
+      p.vy += (-MOVE.chuteFallSpeed - p.vy) * Math.min(1, dt * 7);
+      p.vx += (wishX * MOVE.chuteSteerSpeed - p.vx) * Math.min(1, dt * 3.5);
+      p.vz += (wishZ * MOVE.chuteSteerSpeed - p.vz) * Math.min(1, dt * 3.5);
+    }
+    resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+    if (p.grounded || p.y <= floor + 0.05) {
+      p.chute = 'none';
+      p.chuteLocked = false;
+      p.grounded = true;
+      p.landSpeed = Math.max(p.landSpeed, 6);
+    }
+    return;
+  }
+
+  const deepWater = world.isDeepWater(p.x, p.z) && p.y <= WORLD_PHYS.seaLevel + 0.42;
+  p.swimming = deepWater;
+  if (deepWater) {
+    p.sliding = false;
+    p.crouched = false;
+    p.height = MOVE.standHeight;
+    p.vx += (wishX * MOVE.swimSpeed - p.vx) * Math.min(1, dt * 8);
+    p.vz += (wishZ * MOVE.swimSpeed - p.vz) * Math.min(1, dt * 8);
+    const targetY = WORLD_PHYS.seaLevel - 0.55;
+    p.vy = (targetY - p.y) * 6;
+    resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+    return;
+  }
+
+  const wantJump = (frame.b & BTN.JUMP_P) !== 0;
+  p.jumpBuf = wantJump ? MOVE.jumpBufferSeconds : Math.max(0, p.jumpBuf - dt);
+  p.coyote = p.grounded ? MOVE.coyoteSeconds : Math.max(0, p.coyote - dt);
+  p.airTime = p.grounded ? 0 : p.airTime + dt;
+
+  const wantCrouch = (frame.b & BTN.CROUCH) !== 0;
+  const horizSpeed = M.hypot(p.vx, p.vz);
+  if ((frame.b & BTN.CROUCH_P) !== 0 && p.grounded && p.sprinting && horizSpeed > 6.2 && !p.sliding) {
+    p.sliding = true;
+    p.slideTimer = 0.85;
+    const dirX = horizSpeed > 0.1 ? p.vx / horizSpeed : sinY;
+    const dirZ = horizSpeed > 0.1 ? p.vz / horizSpeed : cosY;
+    p.vx = dirX * MOVE.slideStartSpeed;
+    p.vz = dirZ * MOVE.slideStartSpeed;
+  }
+
+  if (p.sliding) {
+    p.slideTimer -= dt;
+    p.crouched = true;
+    const normal = world.groundNormalAt(p.x, p.z);
+    p.vx += normal.x * MOVE.slideSlopeAccel * dt;
+    p.vz += normal.z * MOVE.slideSlopeAccel * dt;
+    const spd = M.hypot(p.vx, p.vz);
+    const nextSpd = Math.max(0, spd - MOVE.slideDecay * dt);
+    if (spd > 1e-4) {
+      p.vx = (p.vx / spd) * nextSpd;
+      p.vz = (p.vz / spd) * nextSpd;
+    }
+    if (p.slideTimer <= 0 || nextSpd < MOVE.slideMinSpeed || !p.grounded) p.sliding = false;
+  } else {
+    const canStand = !world.blockedAt(p.x, p.y + 0.05, p.z, MOVE.standHeight);
+    p.crouched = wantCrouch || (!canStand && p.crouched);
+  }
+  p.height = p.crouched ? MOVE.crouchHeight : MOVE.standHeight;
+
+  const ads = (frame.b & BTN.ADS) !== 0;
+  p.sprinting = !p.crouched && !ads && !healingSlow && (frame.b & BTN.SPRINT) !== 0 && fwdInput > 0;
+  if (!p.sliding) {
+    let targetSpeed: number = MOVE.walkSpeed;
+    if (p.sprinting) targetSpeed = MOVE.sprintSpeed;
+    else if (p.crouched) targetSpeed = MOVE.crouchSpeed;
+    else if (ads || healingSlow) targetSpeed = MOVE.adsSpeed;
+    const accel = p.grounded ? MOVE.groundAccel : MOVE.airAccel;
+    const targetVx = wishX * targetSpeed;
+    const targetVz = wishZ * targetSpeed;
+    const dvx = targetVx - p.vx;
+    const dvz = targetVz - p.vz;
+    const dv = M.hypot(dvx, dvz);
+    const maxStep = accel * dt;
+    if (dv <= maxStep) {
+      p.vx = targetVx;
+      p.vz = targetVz;
+    } else if (dv > 1e-5) {
+      p.vx += (dvx / dv) * maxStep;
+      p.vz += (dvz / dv) * maxStep;
+    }
+  }
+
+  if (p.jumpBuf > 0 && p.coyote > 0) {
+    p.vy = MOVE.jumpSpeed;
+    p.grounded = false;
+    p.sliding = false;
+    p.coyote = 0;
+    p.jumpBuf = 0;
+    p.jumpEvent = true;
+  } else if (wantJump && !p.grounded && p.vy < 4) {
+    const probeX = p.x + sinY * 0.78;
+    const probeZ = p.z + cosY * 0.78;
+    const obstacle = world.blockedAt(probeX, p.y + 0.22, probeZ, p.height);
+    if (obstacle) {
+      const climb = obstacle.maxY - p.y;
+      if (climb >= MOVE.mantleMinHeight && climb <= MOVE.mantleMaxHeight && !world.blockedAt(probeX, obstacle.maxY + 0.08, probeZ, MOVE.standHeight)) {
+        p.mantle = {
+          t: 0,
+          dur: MOVE.mantleDuration,
+          startX: p.x,
+          startY: p.y,
+          startZ: p.z,
+          endX: probeX,
+          endY: obstacle.maxY,
+          endZ: probeZ,
+          dx: sinY,
+          dz: cosY,
+          rise: climb,
+        };
+        p.vx = 0;
+        p.vy = 0;
+        p.vz = 0;
+        return;
+      }
+    }
+  }
+
+  p.vy -= MOVE.gravity * dt;
+  resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+}

@@ -1,0 +1,317 @@
+import { M } from './dmath.ts';
+import { clamp } from './math.ts';
+import { activeWeapon, type Inventory } from './inventory.ts';
+import type { LootState } from './loot.ts';
+import { spawnLoot } from './loot.ts';
+import { launchPlayerRagdoll, type PlayerState } from './player.ts';
+import type { Rng } from './rng.ts';
+import type { Vec3 } from './vec.ts';
+import type { Vehicle } from './vehicles.ts';
+import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
+import type { Cop } from './world/police.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
+import type { World } from './world.ts';
+
+export const COMBAT_RULES = {
+  hitRadius: 0.52,
+  brKillReward: 350,
+  explosionRadius: 7.5,
+  explosionMaxDamage: 85,
+} as const;
+
+export type SimEvent =
+  | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
+  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean }
+  | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
+  | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX: number; readonly fromZ: number }
+  | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
+  | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string }
+  | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
+  | { readonly kind: 'exit-vehicle'; readonly actorId: number; readonly vehicleId: number }
+  | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean }
+  | { readonly kind: 'chest-opened'; readonly chestId: number }
+  | { readonly kind: 'pickup'; readonly actorId: number; readonly label: string }
+  | { readonly kind: 'drift-banked'; readonly actorId: number; readonly points: number }
+  | { readonly kind: 'drift-failed'; readonly actorId: number }
+  | { readonly kind: 'wanted'; readonly level: number }
+  | { readonly kind: 'escaped' }
+  | { readonly kind: 'busted' }
+  | { readonly kind: 'br-result'; readonly won: boolean; readonly place: number; readonly kills: number; readonly reward: number }
+  | { readonly kind: 'zone-closing'; readonly phase: number }
+  | { readonly kind: 'supply-drop'; readonly stage: 'launched' | 'landed'; readonly x: number; readonly z: number }
+  | { readonly kind: 'build-placed'; readonly pieceId: number }
+  | { readonly kind: 'build-broken'; readonly pieceId: number }
+  | { readonly kind: 'hammer'; readonly actorId: number; readonly hit: boolean }
+  | { readonly kind: 'horn'; readonly vehicleId: number };
+
+export interface CombatTarget {
+  readonly id: number;
+  readonly name: string;
+  readonly player: PlayerState;
+  readonly inv: Inventory;
+}
+
+export function rayHitsCylinder(o: Vec3, d: Vec3, maxDist: number, tx: number, ty: number, tz: number, h: number, r: number): { readonly t: number; readonly zone: 'head' | 'body' | 'legs' } | null {
+  const ocX = o.x - tx;
+  const ocZ = o.z - tz;
+  const a = d.x * d.x + d.z * d.z;
+  let tHit: number | null = null;
+  if (a > 1e-6) {
+    const b = 2 * (ocX * d.x + ocZ * d.z);
+    const c = ocX * ocX + ocZ * ocZ - r * r;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    const root = Math.sqrt(disc);
+    const t0 = (-b - root) / (2 * a);
+    const t1 = (-b + root) / (2 * a);
+    tHit = t0 > 0.05 ? t0 : t1 > 0.05 ? t1 : null;
+  } else if (ocX * ocX + ocZ * ocZ <= r * r) {
+    tHit = 0.05;
+  }
+  if (tHit === null || tHit >= maxDist) return null;
+  const hitY = o.y + d.y * tHit;
+  if (hitY < ty || hitY > ty + h) return null;
+  const rel = (hitY - ty) / Math.max(0.1, h);
+  const zone: 'head' | 'body' | 'legs' = rel >= 0.78 ? 'head' : rel <= 0.42 ? 'legs' : 'body';
+  return { t: tHit, zone };
+}
+
+export function rayHitsVehicleOBB(o: Vec3, d: Vec3, maxDist: number, vx: number, vy: number, vz: number, yaw: number, hw: number, hh: number, hl: number): number | null {
+  const s = M.sin(yaw);
+  const c = M.cos(yaw);
+  const rx = o.x - vx;
+  const ry = o.y - (vy + hh);
+  const rz = o.z - vz;
+  const lx = rx * c - rz * s;
+  const lz = rx * s + rz * c;
+  const ldx = d.x * c - d.z * s;
+  const ldz = d.x * s + d.z * c;
+  let tMin = 0.05;
+  let tMax = maxDist;
+  const axes: readonly (readonly [number, number, number])[] = [
+    [lx, ldx, hw],
+    [ry, d.y, hh],
+    [lz, ldz, hl],
+  ];
+  for (const [pos, dir, half] of axes) {
+    if (Math.abs(dir) < 1e-7) {
+      if (pos < -half || pos > half) return null;
+      continue;
+    }
+    const inv = 1 / dir;
+    let t1 = (-half - pos) * inv;
+    let t2 = (half - pos) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  return tMin >= 0.05 && tMin < maxDist ? tMin : null;
+}
+
+export function applyCombatDamage(
+  shooterId: number,
+  shooterName: string,
+  target: CombatTarget,
+  amount: number,
+  weaponLabel: string,
+  bypassShield: boolean,
+  vehicles: readonly Vehicle[],
+  loot: LootState,
+  onEliminated: (killerId: number, victimId: number) => void,
+  events: SimEvent[],
+  fromX?: number,
+  fromZ?: number,
+): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
+  const p = target.player;
+  if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
+  const shieldBefore = p.shield;
+  let remaining = amount;
+  let shieldHit = false;
+  if (!bypassShield && p.shield > 0) {
+    const absorbed = Math.min(p.shield, remaining);
+    p.shield -= absorbed;
+    remaining -= absorbed;
+    shieldHit = absorbed > 0;
+  }
+  const shieldBroken = shieldBefore > 0 && p.shield <= 0;
+  p.hp = Math.max(0, p.hp - remaining);
+  events.push({
+    kind: 'player-damaged',
+    targetId: target.id,
+    damage: amount,
+    shieldBroken,
+    fromX: fromX ?? p.x,
+    fromZ: fromZ ?? p.z,
+  });
+  if (p.hp > 0) return { shieldHit, shieldBroken, killed: false };
+  p.alive = false;
+  if (p.mode.kind !== 'on-foot') {
+    const vid = p.mode.vehicleId;
+    const v = vehicles.find((cand) => cand.id === vid);
+    if (v) {
+      if (v.driverId === target.id) v.driverId = null;
+      if (v.reservedBy === target.id) v.reservedBy = null;
+    }
+    p.mode = { kind: 'on-foot' };
+  }
+  if (fromX !== undefined && fromZ !== undefined) {
+    const dx = p.x - fromX;
+    const dz = p.z - fromZ;
+    const d = M.hypot(dx, dz) || 1;
+    launchPlayerRagdoll(p, (dx / d) * 4.8, 3.2, (dz / d) * 4.8, 2.4);
+  }
+  for (const slot of target.inv.slots) {
+    if (slot) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: slot.id, rarity: slot.rarity, mag: slot.mag });
+  }
+  events.push({ kind: 'kill', killerId: shooterId, killerName: shooterName, victimId: target.id, victimName: target.name, weapon: weaponLabel });
+  onEliminated(shooterId, target.id);
+  return { shieldHit, shieldBroken, killed: true };
+}
+
+export function fireActorWeapon(
+  shooter: CombatTarget,
+  targets: readonly CombatTarget[],
+  ads: boolean,
+  bloom: number,
+  world: World,
+  rng: Rng,
+  vehicles: readonly Vehicle[],
+  cops: readonly Cop[],
+  loot: LootState,
+  onEliminated: (killerId: number, victimId: number) => void,
+  events: SimEvent[],
+): boolean {
+  const slot = activeWeapon(shooter.inv);
+  if (!slot || shooter.inv.cooldown > 0 || shooter.inv.reloading > 0 || slot.mag <= 0) return false;
+  const def = WEAPONS[slot.id];
+  slot.mag--;
+  shooter.inv.cooldown = def.interval;
+  shooter.inv.using = null;
+
+  const p = shooter.player;
+  const origin: Vec3 = { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z };
+  const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
+
+  for (let pellet = 0; pellet < def.pellets; pellet++) {
+    const sy = rng.range(-spreadBase, spreadBase);
+    const sp = rng.range(-spreadBase, spreadBase);
+    const yaw = p.yaw + sy;
+    const pitch = clamp(p.pitch + sp, -1.45, 1.45);
+    const cp = M.cos(pitch);
+    const dir: Vec3 = { x: M.sin(yaw) * cp, y: M.sin(pitch), z: M.cos(yaw) * cp };
+    const wallDist = world.shotRayDist(origin, dir, def.range);
+
+    let bestDist = wallDist;
+    let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;
+    let hitVehicle: Vehicle | null = null;
+    let hitCop: Cop | null = null;
+
+    for (const t of targets) {
+      if (t.id === shooter.id || !t.player.alive) continue;
+      const hit = rayHitsCylinder(origin, dir, bestDist, t.player.x, t.player.y, t.player.z, t.player.height, COMBAT_RULES.hitRadius);
+      if (hit) {
+        bestDist = hit.t;
+        hitTarget = { target: t, zone: hit.zone };
+      }
+    }
+
+    for (const v of vehicles) {
+      const spec = VEHICLES[v.kind];
+      const tHit = rayHitsVehicleOBB(origin, dir, bestDist, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (tHit !== null) {
+        bestDist = tHit;
+        hitTarget = null;
+        hitVehicle = v;
+        hitCop = null;
+      }
+    }
+
+    for (const cop of cops) {
+      if (cop.mode === 'wrecked') continue;
+      const spec = VEHICLES.cruiser;
+      const tHit = rayHitsVehicleOBB(origin, dir, bestDist, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (tHit !== null) {
+        bestDist = tHit;
+        hitTarget = null;
+        hitVehicle = null;
+        hitCop = cop;
+      }
+    }
+
+    const tx = origin.x + dir.x * bestDist;
+    const ty = origin.y + dir.y * bestDist;
+    const tz = origin.z + dir.z * bestDist;
+    events.push({
+      kind: 'shot',
+      actorId: shooter.id,
+      weapon: slot.id,
+      ox: origin.x,
+      oy: origin.y,
+      oz: origin.z,
+      tx,
+      ty,
+      tz,
+      hitActorId: hitTarget ? hitTarget.target.id : null,
+      headshot: hitTarget?.zone === 'head',
+    });
+
+    if (hitTarget) {
+      const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);
+      const res = applyCombatDamage(shooter.id, shooter.name, hitTarget.target, dmg, def.name, false, vehicles, loot, onEliminated, events, origin.x, origin.z);
+      events.push({
+        kind: 'hit',
+        shooterId: shooter.id,
+        targetId: hitTarget.target.id,
+        damage: dmg,
+        headshot: hitTarget.zone === 'head',
+        shieldHit: res.shieldHit,
+        shieldBroken: res.shieldBroken,
+        kill: res.killed,
+        x: tx,
+        y: ty,
+        z: tz,
+      });
+    } else if (hitVehicle) {
+      const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
+      const wasAlive = hitVehicle.hp > 0;
+      hitVehicle.hp = Math.max(0, hitVehicle.hp - dmg);
+      hitVehicle.car.damage = Math.min(1, hitVehicle.car.damage + dmg / 320);
+      const destroyed = wasAlive && hitVehicle.hp <= 0;
+      events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: hitVehicle.id, copId: null, damage: dmg, x: tx, y: ty, z: tz, destroyed });
+      if (destroyed) {
+        events.push({ kind: 'vehicle-explode', vehicleId: hitVehicle.id, x: hitVehicle.car.x, y: hitVehicle.air.y + 0.8, z: hitVehicle.car.z });
+        for (const t of targets) {
+          if (!t.player.alive || t.id === shooter.id || t.player.mode.kind !== 'on-foot') continue;
+          const dx = t.player.x - hitVehicle.car.x;
+          const dz = t.player.z - hitVehicle.car.z;
+          const dist = M.hypot(dx, dz);
+          if (dist < COMBAT_RULES.explosionRadius) {
+            const share = 1 - dist / COMBAT_RULES.explosionRadius;
+            const blastDmg = Math.round(COMBAT_RULES.explosionMaxDamage * share);
+            const nd = dist || 1;
+            applyCombatDamage(shooter.id, shooter.name, t, blastDmg, 'Explosion', false, vehicles, loot, onEliminated, events, hitVehicle.car.x, hitVehicle.car.z);
+            if (t.player.alive) launchPlayerRagdoll(t.player, (dx / nd) * 11 * share, 6.2 * share + 2, (dz / nd) * 11 * share, 1.4);
+          }
+        }
+      }
+    } else if (hitCop) {
+      const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
+      hitCop.health = Math.max(0, hitCop.health - dmg / 40);
+      const destroyed = hitCop.health <= 0;
+      if (destroyed) {
+        hitCop.mode = 'wrecked';
+        hitCop.speed = 0;
+        hitCop.wreckSeconds = 25;
+      }
+      events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: -1, copId: hitCop.id, damage: dmg, x: tx, y: ty, z: tz, destroyed });
+    }
+  }
+  return true;
+}

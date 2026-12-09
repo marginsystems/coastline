@@ -1,0 +1,334 @@
+import type RapierModule from '@dimforge/rapier3d-deterministic-compat';
+import type { Collider as RapierCollider, KinematicCharacterController, World as RapierWorld } from '@dimforge/rapier3d-deterministic-compat';
+import type { BuildPiece } from './building.ts';
+import { BUILD_GRID, buildPieceBox } from './building.ts';
+import { M } from './dmath.ts';
+import type { Vec3 } from './vec.ts';
+import { MALIBU_OVERPASS } from './world/malibu.ts';
+import { roadSample } from './world/roads.ts';
+import { TOWN_LAMPS } from './world/town-fixtures.ts';
+import { TOWN } from './world/town.ts';
+import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import type { World as MalibuWorld } from './world/world.ts';
+import { malibuGroundAt, WORLD_PHYS } from './world.ts';
+
+export type Rapier = typeof RapierModule;
+
+export const RAPIER_KCC = {
+  capsuleRadius: 0.35,
+  standHeight: 1.78,
+  crouchHeight: 1.12,
+  characterOffset: 0.02,
+  capsuleFloat: 0.02,
+  stepHeight: 0.45,
+  groundSnap: 0.38,
+  maxClimbDegrees: 52,
+  walkableNormalY: 0.5,
+} as const;
+
+export interface VehiclePose {
+  readonly id: number;
+  readonly kind: VehicleKind;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+}
+
+export interface RayHit {
+  readonly t: number;
+  readonly ny: number;
+}
+
+export interface Physics {
+  readonly kind: 'rapier';
+  readonly version: string;
+  readonly world: RapierWorld;
+  readonly kcc: KinematicCharacterController;
+  readonly col: RapierCollider;
+  sync(x: number, y: number, z: number, height: number): void;
+  move(dx: number, dy: number, dz: number): { x: number; y: number; z: number; grounded: boolean };
+  ray(o: Vec3, d: Vec3, maxDist: number): RayHit | null;
+  groundRay(x: number, y: number, z: number, maxDepth: number): number | null;
+  syncVehicles(vehicles: readonly VehiclePose[], ignoreVehicleId?: number | null): void;
+  syncBuiltPieces(pieces: readonly BuildPiece[], version: number): void;
+  syncStorefronts(): void;
+  dispose(): void;
+}
+
+function addBox(RAPIER: Rapier, world: RapierWorld, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): RapierCollider {
+  const hx = Math.max(0.05, (maxX - minX) * 0.5);
+  const hy = Math.max(0.05, (maxY - minY) * 0.5);
+  const hz = Math.max(0.05, (maxZ - minZ) * 0.5);
+  return world.createCollider(
+    RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5),
+  );
+}
+
+function addRampMesh(RAPIER: Rapier, world: RapierWorld, x: number, z: number, yaw: number, width: number, length: number, height: number): void {
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  const s = M.sin(yaw);
+  const c = M.cos(yaw);
+  const local: readonly (readonly [number, number, number])[] = [
+    [-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl], [-hw, height, hl], [hw, height, hl],
+  ];
+  const verts = new Float32Array(local.length * 3);
+  for (let i = 0; i < local.length; i++) {
+    const pt = local[i];
+    if (!pt) continue;
+    verts[i * 3] = x + pt[0] * c + pt[2] * s;
+    verts[i * 3 + 1] = pt[1];
+    verts[i * 3 + 2] = z - pt[0] * s + pt[2] * c;
+  }
+  const idx = new Uint32Array([
+    0, 1, 5, 0, 5, 4,
+    3, 4, 5, 3, 5, 2,
+    0, 4, 3, 1, 2, 5,
+    0, 2, 1, 0, 3, 2,
+  ]);
+  world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx));
+}
+
+export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physics {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  const b = malibu.map.bounds;
+
+  addBox(RAPIER, world, b.minX - 40, -1.0, b.minZ - 40, b.maxX + 40, -0.03, b.maxZ + 40);
+
+  for (const road of malibu.roads) {
+    if (road.kind === 'pier') {
+      const len = road.length;
+      const first = roadSample(road, 0);
+      const last = roadSample(road, road.samples.length - 1);
+      addBox(
+        RAPIER,
+        world,
+        Math.min(first.x, last.x) - road.halfWidth,
+        -0.5,
+        Math.min(first.z, last.z),
+        Math.max(first.x, last.x) + road.halfWidth,
+        0.006,
+        Math.max(first.z, last.z) + Math.min(20, len * 0.05),
+      );
+      continue;
+    }
+    if (road.kind !== 'street') continue;
+    const step = 18;
+    for (let s = 14; s < road.length - 14; s += step) {
+      const mid = roadSample(road, Math.round(s / road.spacing));
+      const yaw = M.atan2(mid.tx, mid.tz);
+      const qy = M.sin(yaw * 0.5);
+      const qw = M.cos(yaw * 0.5);
+      const curbTop = WORLD_PHYS.sidewalkCurbHeight;
+      for (const side of [-1, 1] as const) {
+        const lat = side * (road.halfWidth + TOWN.sidewalkWidth * 0.5);
+        const cx = mid.x + mid.nx * lat;
+        const cz = mid.z + mid.nz * lat;
+        if (malibu.garages.some((g) => M.hypot(g.x - cx, g.z - cz) < 12)) continue;
+        world.createCollider(
+          RAPIER.ColliderDesc.cuboid(TOWN.sidewalkWidth * 0.48, curbTop * 0.5, step * 0.44)
+            .setTranslation(cx, curbTop * 0.5, cz)
+            .setRotation({ x: 0, y: qy, z: 0, w: qw }),
+        );
+      }
+    }
+  }
+
+  const storefrontPanes: Array<{ readonly pane: RapierCollider; readonly check: () => boolean }> = [];
+  for (const block of malibu.blocks) {
+    const sf = malibu.storefronts.get(block);
+    if (sf) {
+      for (const wall of sf.wall) {
+        addBox(RAPIER, world, wall.minX, wall.minY, wall.minZ, wall.maxX, wall.maxY, wall.maxZ);
+      }
+      const p = sf.pane;
+      const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
+      paneCol.setEnabled(!sf.impact);
+      storefrontPanes.push({ pane: paneCol, check: () => Boolean(sf.impact) });
+      continue;
+    }
+    addBox(RAPIER, world, block.minX, 0, block.minZ, block.maxX, block.height, block.maxZ);
+  }
+
+  for (const support of malibu.overpassSupports) {
+    const yaw = M.atan2(support.sine, support.cosine);
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(support.bounds.maxX, MALIBU_OVERPASS.clearance * 0.5, support.bounds.maxZ)
+        .setTranslation(support.x, MALIBU_OVERPASS.clearance * 0.5, support.z)
+        .setRotation({ x: 0, y: M.sin(yaw * 0.5), z: 0, w: M.cos(yaw * 0.5) }),
+    );
+  }
+
+  for (const post of malibu.lampPosts) {
+    world.createCollider(
+      RAPIER.ColliderDesc.cylinder(TOWN_LAMPS.height * 0.5, TOWN_LAMPS.postWidth * 0.65)
+        .setTranslation(post.x, post.base + TOWN_LAMPS.height * 0.5, post.z),
+    );
+  }
+
+  for (const ramp of malibu.ramps) {
+    addRampMesh(RAPIER, world, ramp.x, ramp.z, ramp.yaw, ramp.width, ramp.length, ramp.height);
+  }
+
+  for (const mound of malibu.mounds) {
+    if (mound.height > 4) {
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(mound.height * 0.5, Math.min(mound.rx, mound.rz) * 0.72)
+          .setTranslation(mound.x, mound.height * 0.5, mound.z),
+      );
+    }
+  }
+
+  const wallH = 30;
+  addBox(RAPIER, world, b.minX - 4, 0, b.minZ, b.minX, wallH, b.maxZ);
+  addBox(RAPIER, world, b.maxX, 0, b.minZ, b.maxX + 4, wallH, b.maxZ);
+  addBox(RAPIER, world, b.minX, 0, b.minZ - 4, b.maxX, wallH, b.minZ);
+  addBox(RAPIER, world, b.minX, 0, b.maxZ, b.maxX, wallH, b.maxZ + 4);
+
+  const vehicleColliders = new Map<number, { col: RapierCollider; x: number; y: number; z: number; yaw: number; enabled: boolean }>();
+  const builtColliders = new Map<number, RapierCollider>();
+  let appliedBuildVersion = -1;
+  const r = RAPIER_KCC.capsuleRadius;
+  const standing = new RAPIER.Capsule((RAPIER_KCC.standHeight - 2 * r) * 0.5, r);
+  const crouched = new RAPIER.Capsule((RAPIER_KCC.crouchHeight - 2 * r) * 0.5, r);
+  let curH: number = RAPIER_KCC.standHeight;
+  const col = world.createCollider(RAPIER.ColliderDesc.capsule((curH - 2 * r) * 0.5, r).setTranslation(0, 2, 0));
+  const kcc = world.createCharacterController(RAPIER_KCC.characterOffset);
+  kcc.setUp({ x: 0, y: 1, z: 0 });
+  kcc.setSlideEnabled(true);
+  kcc.enableAutostep(RAPIER_KCC.stepHeight, 0.14, true);
+  kcc.enableSnapToGround(RAPIER_KCC.groundSnap);
+  kcc.setMaxSlopeClimbAngle((RAPIER_KCC.maxClimbDegrees * M.PI) / 180);
+  kcc.setMinSlopeSlideAngle((RAPIER_KCC.maxClimbDegrees * M.PI) / 180);
+  kcc.setApplyImpulsesToDynamicBodies(false);
+  world.step();
+
+  const syncStorefronts = (): void => {
+    let dirty = false;
+    for (const item of storefrontPanes) {
+      const broken = item.check();
+      if (broken && item.pane.isEnabled()) {
+        item.pane.setEnabled(false);
+        dirty = true;
+      }
+    }
+    if (dirty) world.step();
+  };
+
+  return {
+    kind: 'rapier',
+    version: RAPIER.version(),
+    world,
+    kcc,
+    col,
+    sync(x, y, z, height) {
+      syncStorefronts();
+      if (Math.abs(height - curH) > 0.05) {
+        col.setShape(height < 1.4 ? crouched : standing);
+        curH = height;
+      }
+      col.setTranslation({ x, y: y + curH * 0.5 + RAPIER_KCC.capsuleFloat, z });
+    },
+    move(dx, dy, dz) {
+      kcc.computeColliderMovement(col, { x: dx, y: dy, z: dz });
+      const m = kcc.computedMovement();
+      return { x: m.x, y: m.y, z: m.z, grounded: kcc.computedGrounded() };
+    },
+    ray(o, d, maxDist) {
+      syncStorefronts();
+      const hit = world.castRayAndGetNormal(new RAPIER.Ray(o, d), maxDist, true, undefined, undefined, col);
+      return hit ? { t: hit.timeOfImpact, ny: hit.normal.y } : null;
+    },
+    groundRay(x, y, z, maxDepth) {
+      const hit = world.castRayAndGetNormal(
+        new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }),
+        maxDepth,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+      const analytic = malibuGroundAt(malibu, x, z);
+      const rapierY = hit && hit.normal.y > RAPIER_KCC.walkableNormalY ? y - hit.timeOfImpact : null;
+      if (rapierY !== null && rapierY >= analytic - 0.06) return rapierY;
+      return y >= analytic - 0.05 && y - maxDepth <= analytic ? analytic : rapierY;
+    },
+    syncVehicles(vehicles, ignoreVehicleId = null) {
+      let dirty = false;
+      for (const v of vehicles) {
+        let entry = vehicleColliders.get(v.id);
+        const spec = VEHICLES[v.kind];
+        if (!entry) {
+          const vc = world.createCollider(RAPIER.ColliderDesc.cuboid(spec.halfWidth, spec.height * 0.5, spec.halfLength));
+          entry = { col: vc, x: NaN, y: NaN, z: NaN, yaw: NaN, enabled: true };
+          vehicleColliders.set(v.id, entry);
+          dirty = true;
+        }
+        const enabled = v.id !== ignoreVehicleId;
+        if (entry.enabled !== enabled) {
+          entry.col.setEnabled(enabled);
+          entry.enabled = enabled;
+          dirty = true;
+        }
+        if (enabled) {
+          const moved = Number.isNaN(entry.x) || Math.abs(v.x - entry.x) > 0.015 || Math.abs(v.y - entry.y) > 0.015 || Math.abs(v.z - entry.z) > 0.015 || Math.abs(v.yaw - entry.yaw) > 0.008;
+          if (moved) {
+            entry.col.setTranslation({ x: v.x, y: v.y + spec.height * 0.5, z: v.z });
+            entry.col.setRotation({ x: 0, y: M.sin(v.yaw * 0.5), z: 0, w: M.cos(v.yaw * 0.5) });
+            entry.x = v.x;
+            entry.y = v.y;
+            entry.z = v.z;
+            entry.yaw = v.yaw;
+            dirty = true;
+          }
+        }
+      }
+      if (dirty) world.step();
+    },
+    syncBuiltPieces(pieces, version) {
+      if (version === appliedBuildVersion) return;
+      appliedBuildVersion = version;
+      const alive = new Set<number>();
+      for (const piece of pieces) {
+        alive.add(piece.id);
+        if (builtColliders.has(piece.id)) continue;
+        let bc: RapierCollider;
+        if (piece.kind === 'ramp') {
+          const hw = BUILD_GRID.cell * 0.5;
+          const hl = BUILD_GRID.cell * 0.5;
+          const s = M.sin(piece.yaw);
+          const c = M.cos(piece.yaw);
+          const local: readonly (readonly [number, number, number])[] = [
+            [-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl], [-hw, BUILD_GRID.height, hl], [hw, BUILD_GRID.height, hl],
+          ];
+          const verts = new Float32Array(local.length * 3);
+          for (let i = 0; i < local.length; i++) {
+            const pt = local[i];
+            if (!pt) continue;
+            verts[i * 3] = piece.x + pt[0] * c + pt[2] * s;
+            verts[i * 3 + 1] = piece.y + pt[1];
+            verts[i * 3 + 2] = piece.z - pt[0] * s + pt[2] * c;
+          }
+          const idx = new Uint32Array([0, 1, 5, 0, 5, 4, 3, 4, 5, 3, 5, 2, 0, 4, 3, 1, 2, 5, 0, 2, 1, 0, 3, 2]);
+          bc = world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx));
+        } else {
+          const box = buildPieceBox(piece);
+          bc = addBox(RAPIER, world, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        }
+        builtColliders.set(piece.id, bc);
+      }
+      for (const [id, colHandle] of builtColliders.entries()) {
+        if (!alive.has(id)) {
+          world.removeCollider(colHandle, true);
+          builtColliders.delete(id);
+        }
+      }
+      world.step();
+    },
+    syncStorefronts,
+    dispose() {
+      world.free();
+    },
+  };
+}

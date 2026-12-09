@@ -1,0 +1,151 @@
+import { M } from './dmath.ts';
+import type { Rng } from './rng.ts';
+import { AMMO, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
+import { HEALS, type HealId } from './inventory.ts';
+import type { Spot as SpawnSpot } from './world.ts';
+
+export const LOOT_RULES = {
+  autoPickupRadius: 1.55,
+  weaponPickupRadius: 2.5,
+  chestOpenRadius: 2.3,
+  chestOpenSeconds: 1.15,
+  specialChestSeconds: 1.85,
+  heightReach: 2.2,
+} as const;
+
+export type LootPayload =
+  | { readonly kind: 'weapon'; readonly weapon: WeaponId; readonly rarity: Rarity; readonly mag: number }
+  | { readonly kind: 'ammo'; readonly ammo: AmmoType; readonly count: number }
+  | { readonly kind: 'heal'; readonly heal: HealId; readonly count: number };
+
+export interface LootItem {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly payload: LootPayload;
+}
+
+export interface LootChest {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly special: boolean;
+  opened: boolean;
+}
+
+export interface LootState {
+  readonly items: LootItem[];
+  readonly chests: LootChest[];
+  nextId: number;
+}
+
+function rollRarity(rng: Rng, boost: number): Rarity {
+  const v = rng.next() + boost * 0.22;
+  if (v > 0.96) return 'legendary';
+  if (v > 0.84) return 'epic';
+  if (v > 0.62) return 'rare';
+  if (v > 0.34) return 'uncommon';
+  return 'common';
+}
+
+function pickHeal(rng: Rng): HealId {
+  const r = rng.next();
+  if (r < 0.34) return 'small_hp';
+  if (r < 0.56) return 'small_shield';
+  if (r < 0.74) return 'large_hp';
+  if (r < 0.9) return 'large_shield';
+  return 'medkit';
+}
+
+export function createLootState(lootSpots: readonly SpawnSpot[], chestSpots: readonly SpawnSpot[], rng: Rng): LootState {
+  const state: LootState = { items: [], chests: [], nextId: 1 };
+  for (const spot of lootSpots) {
+    const wid = rng.pick(WEAPON_IDS) ?? 'ar';
+    const rarity = rollRarity(rng, 0);
+    const def = WEAPONS[wid];
+    state.items.push({ id: state.nextId++, x: spot.x, y: spot.y, z: spot.z, payload: { kind: 'weapon', weapon: wid, rarity, mag: def.mag } });
+    state.items.push({ id: state.nextId++, x: spot.x + 1.1, y: spot.y, z: spot.z + 0.5, payload: { kind: 'ammo', ammo: def.ammo, count: AMMO[def.ammo].pickup } });
+    if (rng.next() < 0.55) {
+      const heal = pickHeal(rng);
+      state.items.push({ id: state.nextId++, x: spot.x - 1.1, y: spot.y, z: spot.z - 0.4, payload: { kind: 'heal', heal, count: 1 } });
+    }
+  }
+  chestSpots.forEach((spot, idx) => {
+    state.chests.push({
+      id: state.nextId++,
+      x: spot.x,
+      y: spot.y,
+      z: spot.z,
+      yaw: spot.yaw ?? 0,
+      special: idx % 4 === 0,
+      opened: false,
+    });
+  });
+  return state;
+}
+
+export function addSupplyChest(state: LootState, x: number, y: number, z: number, yaw: number): LootChest {
+  const chest: LootChest = { id: state.nextId++, x, y, z, yaw, special: true, opened: false };
+  state.chests.push(chest);
+  return chest;
+}
+
+export function spawnLoot(state: LootState, x: number, y: number, z: number, payload: LootPayload): LootItem {
+  const item: LootItem = { id: state.nextId++, x, y, z, payload };
+  state.items.push(item);
+  return item;
+}
+
+export function spillChest(state: LootState, chest: LootChest, rng: Rng): LootItem[] {
+  if (chest.opened) return [];
+  chest.opened = true;
+  const spawned: LootItem[] = [];
+  const wid = rng.pick(WEAPON_IDS) ?? 'ar';
+  const rarity = rollRarity(rng, chest.special ? 2 : 1);
+  const def = WEAPONS[wid];
+  const spread = (angle: number, dist: number): { x: number; z: number } => ({
+    x: chest.x + M.sin(chest.yaw + angle) * dist,
+    z: chest.z + M.cos(chest.yaw + angle) * dist,
+  });
+  const p0 = spread(0, 1.3);
+  const p1 = spread(0.65, 1.45);
+  const p2 = spread(-0.65, 1.45);
+  spawned.push(spawnLoot(state, p0.x, chest.y, p0.z, { kind: 'weapon', weapon: wid, rarity, mag: def.mag }));
+  spawned.push(spawnLoot(state, p1.x, chest.y, p1.z, { kind: 'ammo', ammo: def.ammo, count: AMMO[def.ammo].pickup * 2 }));
+  const heal: HealId = chest.special ? (rng.next() < 0.5 ? 'large_shield' : 'medkit') : pickHeal(rng);
+  spawned.push(spawnLoot(state, p2.x, chest.y, p2.z, { kind: 'heal', heal, count: HEALS[heal].cap > 3 ? 2 : 1 }));
+  return spawned;
+}
+
+export function nearestWeaponItem(state: LootState, x: number, y: number, z: number): LootItem | null {
+  let best: LootItem | null = null;
+  let bestD2 = LOOT_RULES.weaponPickupRadius * LOOT_RULES.weaponPickupRadius;
+  for (const item of state.items) {
+    if (item.payload.kind !== 'weapon') continue;
+    if (Math.abs(item.y - y) > LOOT_RULES.heightReach) continue;
+    const d2 = (item.x - x) * (item.x - x) + (item.z - z) * (item.z - z);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = item;
+    }
+  }
+  return best;
+}
+
+export function nearestClosedChest(state: LootState, x: number, y: number, z: number): LootChest | null {
+  let best: LootChest | null = null;
+  let bestD2 = LOOT_RULES.chestOpenRadius * LOOT_RULES.chestOpenRadius;
+  for (const chest of state.chests) {
+    if (chest.opened) continue;
+    if (Math.abs(chest.y - y) > LOOT_RULES.heightReach) continue;
+    const d2 = (chest.x - x) * (chest.x - x) + (chest.z - z) * (chest.z - z);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = chest;
+    }
+  }
+  return best;
+}

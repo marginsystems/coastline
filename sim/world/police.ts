@@ -1,0 +1,548 @@
+import { strikeCar, type CarState } from '../car.ts';
+import { clamp, wrapAngle } from '../math.ts';
+import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
+import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
+import { nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
+
+export { obbOverlap } from './vehicle-contact.ts';
+
+export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
+
+export interface Cop {
+  readonly id: number;
+  x: number;
+  z: number;
+  yaw: number;
+  prevX: number;
+  prevZ: number;
+  prevYaw: number;
+  speed: number;
+  slip: number;
+  patrolOffset: number;
+  mode: CopMode;
+  road: Road;
+  s: number;
+  dir: 1 | -1;
+  health: number;
+  wreckSeconds: number;
+  hitCooldown: number;
+  reverseSeconds: number;
+  stuckSeconds: number;
+  readonly home: { readonly road: Road; readonly s: number };
+}
+
+export interface Heat {
+  level: number;
+  points: number;
+  chaseSeconds: number;
+  nextEscalation: number;
+  evadeSeconds: number;
+  bustSeconds: number;
+  pullOverSeconds: number;
+  wrongLaneSeconds: number;
+  ticketGraceSeconds: number;
+  lastCrime: Crime;
+}
+
+export interface Police {
+  readonly cops: Cop[];
+  readonly heat: Heat;
+  nextId: number;
+}
+
+export type Crime = 'hit-cop' | 'wrecked-cop' | 'hit-traffic' | 'speeding' | 'wrong-lane' | 'jump' | 'chase';
+
+export type PoliceEvent =
+  | { readonly kind: 'wanted'; readonly level: number; readonly crime: Crime }
+  | { readonly kind: 'heat'; readonly points: number; readonly crime: Crime }
+  | { readonly kind: 'cop-hit'; readonly cop: Cop; readonly impact: number }
+  | { readonly kind: 'cop-wrecked'; readonly cop: Cop }
+  | { readonly kind: 'ticket'; readonly fine: number; readonly crime: Crime }
+  | { readonly kind: 'escaped'; readonly level: number }
+  | { readonly kind: 'busted' };
+
+export const POLICE = {
+  patrolSpeed: 13,
+  laneShare: 0.45,
+  chaseSpeeds: [0, 29, 34, 39, 44, 50],
+  maxChasers: [0, 1, 2, 3, 4, 5],
+  maxCops: 14,
+  accel: 9.2,
+  brake: 26,
+  cornerSpeed: 13.5,
+  sharpTurn: 0.45,
+  turnRate: 1.85,
+  lead: 0.5,
+  backOffShare: 0.65,
+  radius: 1.3,
+  bodyOffsets: [1.2, -1.2],
+  playerHalfWidth: VEHICLES.coupe.halfWidth,
+  playerHalfLength: VEHICLES.coupe.halfLength,
+  copHalfWidth: VEHICLES.cruiser.halfWidth,
+  copHalfLength: VEHICLES.cruiser.halfLength,
+  copSeparationShare: 0.5,
+  slipDamping: 2.8,
+  patrolRecentering: 1.3,
+  hitFrom: 3,
+  hardHit: 9,
+  health: 3,
+  hitCooldownSeconds: 2.0,
+  wreckSeconds: 25,
+  sightRange: 115,
+  sightPerLevel: 12,
+  evadeSeconds: 5.5,
+  evadePerLevel: 1.5,
+  bustRadius: 8,
+  bustSpeed: 9,
+  bustSeconds: 4,
+  bustRecovery: 1.2,
+  bustMaxCops: 3,
+  bustTouchBonus: 1,
+  bustTouchGap: 4.8,
+  enforceRange: 48,
+  speedLimit: 30,
+  wrongLaneMinSpeed: 8,
+  wrongLaneOffset: 1.4,
+  wrongLaneAlign: 0.55,
+  wrongLaneEdgeMargin: 0.3,
+  wrongLaneGraceSeconds: 0.65,
+  wrongLaneDecayRate: 2,
+  pullOverBehind: 7.5,
+  pullOverSpeed: 3.5,
+  pullOverRadius: 20,
+  pullOverSeconds: 2.2,
+  pullOverRecovery: 1.2,
+  pullOverStopMargin: 1.5,
+  pullOverApproachGain: 2.5,
+  ticketFine: 250,
+  ticketGraceSeconds: 5,
+  witnessRange: 70,
+  spawnBehind: [170, 260],
+  spawnAheadShare: 0.2,
+  spawnAheadMinLevel: 2,
+  spawnSpeedShare: 0.8,
+  leashMetres: 420,
+  recruitRange: 650,
+  stuckSpeed: 2.5,
+  stuckSeconds: 1.6,
+  reverseSeconds: 1.1,
+  reverseSpeed: -8,
+  rejoinMetres: 4,
+  escalateEverySeconds: 35,
+  thresholds: [1, 5, 11, 19, 30],
+  points: { 'hit-cop': 1, 'wrecked-cop': 4, 'hit-traffic': 1, speeding: 1, 'wrong-lane': 1, jump: 1, chase: 2 } satisfies Record<Crime, number>,
+} as const;
+
+export function levelFor(points: number): number {
+  let level = 0;
+  for (const threshold of POLICE.thresholds) if (points >= threshold) level++;
+  return level;
+}
+
+export const sightRange = (level: number): number => POLICE.sightRange + POLICE.sightPerLevel * level;
+export const evadeNeeded = (level: number): number => POLICE.evadeSeconds + POLICE.evadePerLevel * level;
+
+function patrolPose(cop: Cop): void {
+  const sample = roadPointAt(cop.road, cop.s);
+  const lateral = -cop.dir * cop.road.halfWidth * POLICE.laneShare;
+  cop.x = sample.x + sample.nx * lateral;
+  cop.z = sample.z + sample.nz * lateral;
+  cop.yaw = Math.atan2(sample.tx * cop.dir, sample.tz * cop.dir);
+}
+
+function snapPrevious(cop: Cop): void {
+  cop.prevX = cop.x;
+  cop.prevZ = cop.z;
+  cop.prevYaw = cop.yaw;
+}
+
+function makeCop(police: Police, road: Road, s: number, dir: 1 | -1): Cop {
+  const cop: Cop = {
+    id: police.nextId++, x: 0, z: 0, yaw: 0, prevX: 0, prevZ: 0, prevYaw: 0, speed: POLICE.patrolSpeed, slip: 0, patrolOffset: 0, mode: 'patrol', road, s, dir, health: POLICE.health,
+    wreckSeconds: 0, hitCooldown: 0, reverseSeconds: 0, stuckSeconds: 0, home: { road, s },
+  };
+  patrolPose(cop);
+  snapPrevious(cop);
+  return cop;
+}
+
+export function createPolice(world: World): Police {
+  const police: Police = {
+    cops: [],
+    heat: {
+      level: 0, points: 0, chaseSeconds: 0, nextEscalation: POLICE.escalateEverySeconds,
+      evadeSeconds: 0, bustSeconds: 0, pullOverSeconds: 0, wrongLaneSeconds: 0, ticketGraceSeconds: 0, lastCrime: 'speeding',
+    },
+    nextId: 1,
+  };
+  world.map.patrols.forEach((patrol, i) => {
+    const road = world.roads.find((candidate) => candidate.id === patrol.road);
+    if (road) police.cops.push(makeCop(police, road, patrol.at, i % 2 === 0 ? 1 : -1));
+  });
+  return police;
+}
+
+export function clearHeat(police: Police, world: World, player: { x: number; z: number }): void {
+  const heat = police.heat;
+  heat.level = 0;
+  heat.points = 0;
+  heat.chaseSeconds = 0;
+  heat.nextEscalation = POLICE.escalateEverySeconds;
+  heat.evadeSeconds = 0;
+  heat.bustSeconds = 0;
+  heat.pullOverSeconds = 0;
+  heat.wrongLaneSeconds = 0;
+  for (const cop of police.cops) {
+    if (cop.mode !== 'chase') continue;
+    const home = roadSample(cop.home.road, roadIndexAt(cop.home.road, cop.home.s));
+    const unseen = Math.hypot(cop.x - player.x, cop.z - player.z) > sightRange(0) && Math.hypot(home.x - player.x, home.z - player.z) > sightRange(0);
+    if (unseen) sendHome(cop);
+    else cop.mode = 'returning';
+  }
+  police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => cop.id <= world.map.patrols.length || cop.mode === 'returning' || cop.mode === 'wrecked'));
+}
+
+function sendHome(cop: Cop): void {
+  cop.mode = 'patrol';
+  cop.road = cop.home.road;
+  cop.s = cop.home.s;
+  cop.speed = POLICE.patrolSpeed;
+  cop.slip = 0;
+  cop.patrolOffset = 0;
+  cop.health = POLICE.health;
+  cop.reverseSeconds = 0;
+  cop.stuckSeconds = 0;
+  patrolPose(cop);
+  snapPrevious(cop);
+}
+
+export function reportCrime(police: Police, crime: Crime, witnessed: boolean): PoliceEvent | null {
+  const heat = police.heat;
+  if (heat.level === 0 && !witnessed) return null;
+  heat.points += POLICE.points[crime];
+  const level = Math.max(1, levelFor(heat.points));
+  if (heat.level === 0) heat.points = Math.max(heat.points, POLICE.thresholds[0]);
+  heat.evadeSeconds = 0;
+  heat.lastCrime = crime;
+  if (level > heat.level) {
+    heat.level = level;
+    return { kind: 'wanted', level, crime };
+  }
+  return { kind: 'heat', points: heat.points, crime };
+}
+
+export function isWrongLane(world: World, car: CarState): boolean {
+  if (car.forwardSpeed <= POLICE.wrongLaneMinSpeed) return false;
+  const hit = nearestRoadTo(world, car.x, car.z);
+  if (!hit || hit.distance >= hit.road.halfWidth - POLICE.wrongLaneEdgeMargin) return false;
+  const sample = roadSample(hit.road, hit.index);
+  const along = Math.sin(car.yaw) * sample.tx + Math.cos(car.yaw) * sample.tz;
+  if (Math.abs(along) < POLICE.wrongLaneAlign) return false;
+  const lateral = (car.x - sample.x) * sample.nx + (car.z - sample.z) * sample.nz;
+  return along * lateral > POLICE.wrongLaneOffset;
+}
+
+export function copWitnesses(police: Police, x: number, z: number, range: number = POLICE.witnessRange): boolean {
+  return police.cops.some((cop) => cop.mode !== 'wrecked' && Math.hypot(cop.x - x, cop.z - z) < range);
+}
+
+function stepPatrol(cop: Cop, dt: number): void {
+  cop.speed += clamp(POLICE.patrolSpeed - cop.speed, -POLICE.brake * dt, POLICE.accel * dt);
+  cop.patrolOffset += (cop.slip - POLICE.patrolRecentering * cop.patrolOffset) * dt;
+  cop.slip *= Math.exp(-POLICE.slipDamping * dt);
+  cop.s += cop.dir * cop.speed * dt;
+  if (cop.road.closed) cop.s = ((cop.s % cop.road.length) + cop.road.length) % cop.road.length;
+  else if (cop.s > cop.road.length - 2) { cop.s = cop.road.length - 2; cop.dir = -1; }
+  else if (cop.s < 2) { cop.s = 2; cop.dir = 1; }
+  patrolPose(cop);
+  cop.x += Math.cos(cop.yaw) * cop.patrolOffset;
+  cop.z -= Math.sin(cop.yaw) * cop.patrolOffset;
+}
+
+function drive(cop: Cop, world: World, targetX: number, targetZ: number, targetSpeed: number, pinning: boolean, dt: number): void {
+  if (cop.reverseSeconds > 0) {
+    cop.reverseSeconds -= dt;
+    cop.speed = Math.max(POLICE.reverseSpeed, cop.speed - POLICE.brake * dt);
+  } else {
+    const want = Math.atan2(targetX - cop.x, targetZ - cop.z);
+    const turn = wrapAngle(want - cop.yaw);
+    const maxTurn = POLICE.turnRate * dt * clamp(Math.abs(cop.speed) / 8, 0.25, 1);
+    cop.yaw = wrapAngle(cop.yaw + clamp(turn, -maxTurn, maxTurn));
+    const goal = Math.abs(turn) > POLICE.sharpTurn ? Math.min(targetSpeed, POLICE.cornerSpeed) : targetSpeed;
+    cop.speed = cop.speed < goal ? Math.min(goal, cop.speed + POLICE.accel * dt) : Math.max(goal, cop.speed - POLICE.brake * dt);
+  }
+  const fx = Math.sin(cop.yaw), fz = Math.cos(cop.yaw);
+  cop.x += (fx * cop.speed + fz * cop.slip) * dt;
+  cop.z += (fz * cop.speed - fx * cop.slip) * dt;
+  cop.slip *= Math.exp(-POLICE.slipDamping * dt);
+  const blocked = pushCopOutOfBlocks(cop, world);
+  if (blocked && Math.abs(cop.speed) > POLICE.stuckSpeed) cop.speed *= 0.6;
+  cop.stuckSeconds = Math.abs(cop.speed) < POLICE.stuckSpeed && cop.reverseSeconds <= 0 && !pinning ? cop.stuckSeconds + dt : 0;
+  if (cop.stuckSeconds > POLICE.stuckSeconds) {
+    cop.stuckSeconds = 0;
+    cop.reverseSeconds = POLICE.reverseSeconds;
+  }
+}
+
+function spawnChaser(police: Police, world: World, car: CarState, random: () => number): Cop | null {
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  const top = POLICE.chaseSpeeds[police.heat.level] ?? POLICE.patrolSpeed;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const ahead = police.heat.level >= POLICE.spawnAheadMinLevel && random() < POLICE.spawnAheadShare;
+    const distance = POLICE.spawnBehind[0] + (POLICE.spawnBehind[1] - POLICE.spawnBehind[0]) * random();
+    const angle = (random() - 0.5) * 1.6 + (ahead ? 0 : Math.PI);
+    const x = car.x + (fx * Math.cos(angle) + fz * Math.sin(angle)) * distance;
+    const z = car.z + (fz * Math.cos(angle) - fx * Math.sin(angle)) * distance;
+    const hit = nearestRoadTo(world, x, z);
+    if (!hit) continue;
+    const sample = roadSample(hit.road, hit.index);
+    if (Math.hypot(sample.x - car.x, sample.z - car.z) < POLICE.spawnBehind[0] * 0.8) continue;
+    const cop = makeCop(police, hit.road, sample.s, 1);
+    cop.mode = 'chase';
+    cop.yaw = Math.atan2(car.x - cop.x, car.z - cop.z);
+    snapPrevious(cop);
+    cop.speed = Math.max(POLICE.patrolSpeed, Math.min(car.speed * POLICE.spawnSpeedShare, top));
+    police.cops.push(cop);
+    return cop;
+  }
+  return null;
+}
+
+function staffChase(police: Police, world: World, car: CarState, random: () => number): void {
+  const want = POLICE.maxChasers[police.heat.level] ?? 0;
+  let chasing = police.cops.filter((cop) => cop.mode === 'chase').length;
+  const idle = police.cops
+    .filter((cop) => cop.mode === 'patrol' || cop.mode === 'returning')
+    .map((cop) => ({ cop, d: Math.hypot(cop.x - car.x, cop.z - car.z) }))
+    .filter((entry) => entry.d < POLICE.recruitRange)
+    .sort((a, b) => a.d - b.d);
+  for (const { cop } of idle) {
+    if (chasing >= want) break;
+    cop.mode = 'chase';
+    chasing++;
+  }
+  while (chasing < want && police.cops.length < POLICE.maxCops) {
+    if (!spawnChaser(police, world, car, random)) break;
+    chasing++;
+  }
+}
+
+function pushCopOutOfBlocks(cop: Cop, world: World): boolean {
+  const { halfWidth, halfLength, height } = VEHICLES.cruiser;
+  const push = pushOutOfBlocks(world, cop.x, cop.z, Math.hypot(halfWidth, halfLength), 0, height, { yaw: cop.yaw, halfWidth, halfLength });
+  if (!push) return false;
+  cop.x += push.x; cop.z += push.z;
+  return true;
+}
+
+function touchPlayer(cop: Cop, car: CarState, world: World): number {
+  const hit = obbOverlap(
+    car.x, car.z, car.yaw, POLICE.playerHalfWidth, POLICE.playerHalfLength,
+    cop.x, cop.z, cop.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
+  );
+  if (!hit) return 0;
+  const fx = Math.sin(cop.yaw), fz = Math.cos(cop.yaw);
+  const body = { x: cop.x, z: cop.z, vx: fx * cop.speed + fz * cop.slip, vz: fz * cop.speed - fx * cop.slip };
+  const closing = exchangeMomentum(car, body, VEHICLES.coupe.mass, VEHICLES.cruiser.mass, hit);
+  if (cop.mode === 'patrol') {
+    cop.patrolOffset += (body.x - cop.x) * fz - (body.z - cop.z) * fx;
+    cop.s += ((body.x - cop.x) * fx + (body.z - cop.z) * fz) * cop.dir;
+  }
+  cop.x = body.x; cop.z = body.z;
+  cop.speed = body.vx * fx + body.vz * fz;
+  cop.slip = body.vx * fz - body.vz * fx;
+  pushCopOutOfBlocks(cop, world);
+  if (cop.hitCooldown <= 0) strikeCar(car, closing, -hit.nx, -hit.nz);
+  return closing;
+}
+
+function separateCops(cops: readonly Cop[], world: World): void {
+  for (let i = 0; i < cops.length; i++) {
+    const a = cops[i];
+    if (!a || (a.mode !== 'chase' && a.mode !== 'returning')) continue;
+    for (let j = i + 1; j < cops.length; j++) {
+      const b = cops[j];
+      if (!b || (b.mode !== 'chase' && b.mode !== 'returning')) continue;
+      const hit = obbOverlap(
+        b.x, b.z, b.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
+        a.x, a.z, a.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
+      );
+      if (!hit) continue;
+      const push = hit.overlap * POLICE.copSeparationShare;
+      a.x -= hit.nx * push;
+      a.z -= hit.nz * push;
+      b.x += hit.nx * push;
+      b.z += hit.nz * push;
+      pushCopOutOfBlocks(a, world);
+      pushCopOutOfBlocks(b, world);
+    }
+  }
+}
+
+export function stepPolice(police: Police, world: World, car: CarState, dt: number, random: () => number, bottom = 0): PoliceEvent[] {
+  const events: PoliceEvent[] = [];
+  const heat = police.heat;
+  let leashed: Cop[] | null = null;
+  for (const cop of police.cops) {
+    snapPrevious(cop);
+    cop.hitCooldown = Math.max(0, cop.hitCooldown - dt);
+    if (cop.mode === 'wrecked') {
+      cop.speed *= Math.exp(-3 * dt);
+      cop.x += Math.sin(cop.yaw) * cop.speed * dt;
+      cop.z += Math.cos(cop.yaw) * cop.speed * dt;
+      cop.wreckSeconds += dt;
+      if (cop.wreckSeconds > POLICE.wreckSeconds && Math.hypot(cop.x - car.x, cop.z - car.z) > sightRange(heat.level)) {
+        if (cop.id > world.map.patrols.length) {
+          if (!leashed) leashed = [cop];
+          else leashed.push(cop);
+          continue;
+        }
+        cop.wreckSeconds = 0;
+        sendHome(cop);
+      }
+      continue;
+    }
+    if (cop.mode === 'patrol') stepPatrol(cop, dt);
+    else if (cop.mode === 'returning') {
+      const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
+      drive(cop, world, target.x, target.z, POLICE.patrolSpeed, false, dt);
+      if (Math.hypot(target.x - cop.x, target.z - cop.z) < POLICE.rejoinMetres) {
+        if (cop.id > world.map.patrols.length) {
+          if (!leashed) leashed = [cop];
+          else leashed.push(cop);
+          continue;
+        }
+        cop.mode = 'patrol';
+      }
+    } else {
+      const gap = Math.hypot(car.x - cop.x, car.z - cop.z);
+      const top = POLICE.chaseSpeeds[heat.level] ?? POLICE.patrolSpeed;
+      if (heat.level === 1) {
+        const behindX = car.x - Math.sin(car.yaw) * POLICE.pullOverBehind;
+        const behindZ = car.z - Math.cos(car.yaw) * POLICE.pullOverBehind;
+        const behindGap = Math.hypot(behindX - cop.x, behindZ - cop.z);
+        const slowing = gap < POLICE.pullOverRadius && car.speed < POLICE.pullOverSpeed;
+        const baseSpeed = slowing ? Math.min(top, Math.max(0, (behindGap - POLICE.pullOverStopMargin) * POLICE.pullOverApproachGain)) : top;
+        const speed = cop.hitCooldown > 0 ? Math.min(baseSpeed, Math.max(POLICE.patrolSpeed * 0.5, car.speed * POLICE.backOffShare)) : baseSpeed;
+        drive(cop, world, behindX, behindZ, speed, slowing, dt);
+      } else {
+        const speed = cop.hitCooldown > 0 ? Math.min(top, Math.max(POLICE.patrolSpeed * 0.5, car.speed * POLICE.backOffShare)) : top;
+        drive(cop, world, car.x + car.vx * POLICE.lead, car.z + car.vz * POLICE.lead, speed, gap < POLICE.bustRadius, dt);
+      }
+      if (gap > POLICE.leashMetres && cop.id > world.map.patrols.length) {
+        if (!leashed) leashed = [cop];
+        else leashed.push(cop);
+        continue;
+      }
+    }
+    if (bottom >= VEHICLES.cruiser.height) continue;
+    const impact = touchPlayer(cop, car, world);
+    if (impact < POLICE.hitFrom || cop.hitCooldown > 0) continue;
+    cop.hitCooldown = POLICE.hitCooldownSeconds;
+    events.push({ kind: 'cop-hit', cop, impact });
+    if (impact > POLICE.hardHit) cop.health--;
+    if (cop.health <= 0) {
+      cop.mode = 'wrecked';
+      cop.wreckSeconds = 0;
+      events.push({ kind: 'cop-wrecked', cop });
+      const wrecked = reportCrime(police, 'wrecked-cop', true);
+      if (wrecked) events.push(wrecked);
+    } else {
+      const playerAtFault = car.speed > Math.abs(cop.speed) || heat.level === 0;
+      const hit = playerAtFault ? reportCrime(police, 'hit-cop', true) : null;
+      if (hit) events.push(hit);
+      if (cop.mode === 'patrol' && heat.level > 0) cop.mode = 'chase';
+    }
+  }
+  if (leashed) {
+    const drop = new Set(leashed);
+    police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => !drop.has(cop)));
+  }
+  separateCops(police.cops, world);
+  heat.ticketGraceSeconds = Math.max(0, heat.ticketGraceSeconds - dt);
+  if (heat.level === 0) {
+    const watched = heat.ticketGraceSeconds <= 0 && copWitnesses(police, car.x, car.z, POLICE.enforceRange);
+    if (watched && car.speed > POLICE.speedLimit) {
+      heat.wrongLaneSeconds = 0;
+      const caught = reportCrime(police, 'speeding', true);
+      if (caught) events.push(caught);
+    } else if (watched && isWrongLane(world, car)) {
+      heat.wrongLaneSeconds += dt;
+      if (heat.wrongLaneSeconds >= POLICE.wrongLaneGraceSeconds) {
+        heat.wrongLaneSeconds = 0;
+        const caught = reportCrime(police, 'wrong-lane', true);
+        if (caught) events.push(caught);
+      }
+    } else {
+      heat.wrongLaneSeconds = Math.max(0, heat.wrongLaneSeconds - POLICE.wrongLaneDecayRate * dt);
+    }
+    return events;
+  }
+  staffChase(police, world, car, random);
+  heat.chaseSeconds += dt;
+  if (heat.chaseSeconds >= heat.nextEscalation) {
+    heat.nextEscalation += POLICE.escalateEverySeconds;
+    const escalated = reportCrime(police, 'chase', true);
+    if (escalated) events.push(escalated);
+  }
+  const range = sightRange(heat.level);
+  const chasers = police.cops.filter((cop) => cop.mode === 'chase');
+  const seen = chasers.some((cop) => Math.hypot(cop.x - car.x, cop.z - car.z) < range);
+  heat.evadeSeconds = seen ? 0 : heat.evadeSeconds + dt;
+  if (heat.level === 1) {
+    heat.bustSeconds = Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
+    const officerClose = chasers.some((cop) => Math.hypot(cop.x - car.x, cop.z - car.z) < POLICE.pullOverRadius);
+    if (car.speed < POLICE.pullOverSpeed && officerClose) {
+      heat.pullOverSeconds += dt;
+      if (heat.pullOverSeconds >= POLICE.pullOverSeconds) {
+        const crime = heat.lastCrime;
+        clearHeat(police, world, car);
+        heat.ticketGraceSeconds = POLICE.ticketGraceSeconds;
+        events.push({ kind: 'ticket', fine: POLICE.ticketFine, crime });
+        return events;
+      }
+    } else {
+      heat.pullOverSeconds = Math.max(0, heat.pullOverSeconds - POLICE.pullOverRecovery * dt);
+    }
+    if (heat.evadeSeconds >= evadeNeeded(heat.level)) {
+      events.push({ kind: 'escaped', level: heat.level });
+      clearHeat(police, world, car);
+    }
+    return events;
+  }
+  heat.pullOverSeconds = 0;
+  const rate = bustRate(chasers, car);
+  heat.bustSeconds = rate > 0 ? heat.bustSeconds + rate * dt : Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
+  if (heat.bustSeconds >= POLICE.bustSeconds) {
+    clearHeat(police, world, car);
+    events.push({ kind: 'busted' });
+  } else if (heat.evadeSeconds >= evadeNeeded(heat.level)) {
+    events.push({ kind: 'escaped', level: heat.level });
+    clearHeat(police, world, car);
+  }
+  return events;
+}
+
+export function bustRate(chasers: readonly Cop[], car: CarState): number {
+  if (car.speed >= POLICE.bustSpeed) return 0;
+  let near = 0, touching = false;
+  for (const cop of chasers) {
+    const gap = Math.hypot(cop.x - car.x, cop.z - car.z);
+    if (gap < POLICE.bustRadius) near++;
+    if (gap < POLICE.bustTouchGap) touching = true;
+  }
+  if (near === 0) return 0;
+  return Math.min(near, POLICE.bustMaxCops) + (touching ? POLICE.bustTouchBonus : 0);
+}
+
+export function evadeShare(police: Police): number {
+  return police.heat.level === 0 ? 0 : clamp(police.heat.evadeSeconds / evadeNeeded(police.heat.level), 0, 1);
+}
+
+export function bustShare(police: Police): number {
+  return clamp(police.heat.bustSeconds / POLICE.bustSeconds, 0, 1);
+}
+
+export function pullOverShare(police: Police): number {
+  return police.heat.level === 1 ? clamp(police.heat.pullOverSeconds / POLICE.pullOverSeconds, 0, 1) : 0;
+}

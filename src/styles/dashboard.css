@@ -1,0 +1,174 @@
+.hud-icon { display: block; flex-shrink: 0; }
+.panel-head { display: inline-flex; align-items: center; gap: 6px; }
+.panel-head-right { justify-content: flex-end; }
+.panel-icon { width: 13px; height: 13px; color: rgba(243, 246, 251, 0.54); }
+
+.speedo {
+  right: 24px;
+  bottom: 84px;
+  min-width: 218px;
+  padding: 9px 12px 10px;
+  border-radius: 4px;
+  display: grid;
+  gap: 7px;
+  overflow: visible;
+}
+
+.draft-tag {
+  position: absolute;
+  right: 0;
+  top: -34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(98, 228, 255, 0.32);
+  background: linear-gradient(160deg, rgba(14, 24, 38, 0.85), rgba(7, 10, 18, 0.9));
+  box-shadow: 0 0 18px rgba(98, 228, 255, 0.22);
+  color: var(--cyan);
+  font-size: 10.5px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.2em;
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy);
+}
+
+.draft-icon { width: 13px; height: 13px; }
+.speedo.drafting .draft-tag { opacity: 1; transform: none; }
+
+.telemetry-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gear-badge {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 32px;
+  min-height: 38px;
+  transition: color var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.gear-caption { font-size: 9px; font-weight: 700; letter-spacing: 0.22em; color: var(--dim); }
+
+.speedo .gear {
+  font: 800 27px/1 var(--display-face);
+  color: var(--cyan);
+  min-width: 0.8em;
+  text-align: center;
+  transition: color var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy);
+}
+
+.speedo.redline .gear { color: var(--red); transform: scale(1.1); }
+.speed-readout { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+
+.speedo .speed {
+  font: 800 65px/0.86 var(--display-face);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+}
+
+.speedo .unit { font-size: 10.5px; font-weight: 800; letter-spacing: 0.18em; color: var(--dim); }
+.meter { display: grid; gap: 3px; }
+.meter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meter-title { display: inline-flex; align-items: center; gap: 6px; }
+.meter-title .label { font-size: 12px; letter-spacing: 0.1em; }
+
+.meter-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--dim);
+  transition: color var(--spring-snappy-ms) var(--spring-snappy), filter var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy);
+}
+
+.meter-status {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  transition: color var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.speedo.redline .rpm-meter .meter-icon,
+.speedo.redline .rpm-meter .meter-status {
+  color: var(--red);
+  filter: drop-shadow(0 0 6px rgba(255, 90, 74, 0.55));
+}
+
+.speedo.redline .bar.rpm i { filter: brightness(1.45) drop-shadow(0 0 8px var(--red)); }
+
+.bar {
+  position: relative;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.bar i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e7f3ff 0%, var(--cyan) 44%, var(--amber) 76%, var(--red) 100%);
+}
+
+.bar.rpm { height: 8px; }
+
+.bar.rpm::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 12px, rgba(7, 10, 18, 0.82) 12px 14px);
+}
+
+.bar.boost {
+  border: 1px solid rgba(98, 228, 255, 0.14);
+  transition: border-color var(--spring-snappy-ms) var(--spring-snappy), background-color var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.bar.boost i {
+  background: linear-gradient(90deg, var(--cyan), #8a7dff);
+  transition: filter var(--spring-snappy-ms) var(--spring-snappy), opacity var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.bar.boost.firing i { filter: brightness(1.75) drop-shadow(0 0 10px var(--cyan)); }
+.boost-meter[data-state='ready'] .meter-icon, .boost-meter[data-state='ready'] .meter-status { color: var(--cyan); }
+.boost-meter[data-state='firing'] .meter-icon, .boost-meter[data-state='firing'] .meter-status { color: #d6f9ff; filter: drop-shadow(0 0 8px var(--cyan)); }
+.boost-meter[data-state='firing'] .meter-icon { transform: scale(1.14); }
+.boost-meter[data-state='firing'] .bar.boost { border-color: rgba(98, 228, 255, 0.55); }
+.boost-meter[data-state='cooling'] .meter-icon, .boost-meter[data-state='cooling'] .meter-status { color: var(--amber); }
+.boost-meter[data-state='cooling'] .bar.boost { border-color: rgba(255, 182, 72, 0.32); background: rgba(255, 182, 72, 0.1); }
+.boost-meter[data-state='cooling'] .bar.boost i { background: linear-gradient(90deg, var(--amber), #ff7f48); opacity: 0.72; }
+.boost-meter[data-state='refill'] .meter-icon, .boost-meter[data-state='refill'] .meter-status, .boost-meter.charging .meter-status { color: #8ef0ff; }
+.bar.damage i { background: linear-gradient(90deg, var(--amber), var(--red)); }
+.damage-meter[data-severity='clean'] .meter-icon, .damage-meter[data-severity='clean'] .meter-status { color: rgba(125, 255, 176, 0.8); }
+.damage-meter[data-severity='scuffed'] .meter-icon, .damage-meter[data-severity='scuffed'] .meter-status,
+.damage-meter[data-severity='warn'] .meter-icon, .damage-meter[data-severity='warn'] .meter-status { color: var(--amber); }
+.damage-meter[data-severity='critical'] .meter-icon, .damage-meter[data-severity='critical'] .meter-status { color: var(--red); filter: drop-shadow(0 0 6px rgba(255, 90, 74, 0.6)); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .speedo { top: auto; bottom: 26px; right: max(14px, env(safe-area-inset-right)); min-width: 170px; padding: 10px 12px; gap: 6px; }
+  .telemetry-top { gap: 10px; padding-bottom: 5px; }
+  .gear-badge { width: 38px; min-height: 38px; }
+  .gear-caption { display: none; }
+  .speedo .speed { font-size: 36px; }
+  .speedo .gear { font-size: 20px; }
+  .meter { gap: 3px; }
+}
+
+@media (pointer: coarse) {
+  .speedo { left: max(14px, env(safe-area-inset-left)); right: auto; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 106px); top: auto; translate: none; }
+}

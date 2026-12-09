@@ -1,0 +1,407 @@
+import { M } from './dmath.ts';
+import { clamp } from './math.ts';
+import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
+import { nearestRoad, onAnyRoad, roadSample } from './world/roads.ts';
+import { TOWN } from './world/town.ts';
+import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import {
+  beachHeightAt,
+  blocksNear,
+  buildWorld,
+  groundHeight,
+  pushOutOfBlocks,
+  rampHeight,
+  sandStartAt,
+  shoreAt,
+  surfaceAt as malibuSurfaceAt,
+  type Garage,
+  type Push,
+  type Surface,
+  type World as MalibuWorld,
+} from './world/world.ts';
+import type { Physics } from './physics.ts';
+import type { Vec3 } from './vec.ts';
+
+export const WORLD_PHYS = {
+  playerRadius: 0.35,
+  seaLevel: -0.32,
+  deepWaterDepth: 0.42,
+  playableHalf: 920,
+  brCenterX: 40,
+  brCenterZ: 180,
+  brRadius: 720,
+  sidewalkCurbHeight: TOWN.curbHeight,
+  sidewalkWidth: TOWN.sidewalkWidth,
+} as const;
+
+export interface BoxCollider {
+  readonly minX: number;
+  readonly minY: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  readonly maxZ: number;
+}
+
+export interface VehicleSpawn {
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly kind: VehicleKind;
+  readonly paint: string;
+}
+
+export interface PlayerSpawn {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+}
+
+export interface Spot {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw?: number;
+}
+
+export interface BrBeacon {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+export interface CoastlineMapMeta {
+  readonly playableHalf: number;
+  readonly brCenterX: number;
+  readonly brCenterZ: number;
+  readonly brRadius: number;
+  readonly brBeacon: BrBeacon;
+  readonly garages: readonly Garage[];
+  readonly garageSpecs: readonly GarageSpec[];
+  readonly vehicleSpawns: readonly VehicleSpawn[];
+  readonly playerSpawns: readonly PlayerSpawn[];
+  readonly lootSpots: readonly Spot[];
+  readonly chestSpots: readonly Spot[];
+}
+
+export interface World {
+  readonly malibu: MalibuWorld;
+  readonly map: CoastlineMapMeta;
+  phys: Physics | null;
+  dynamicColliders: BoxCollider[];
+  groundAt(x: number, z: number): number;
+  groundNormalAt(x: number, z: number): Vec3;
+  groundBelow(x: number, y: number, z: number, maxDepth?: number): number | null;
+  surfaceAt(x: number, z: number): Surface;
+  isDeepWater(x: number, z: number): boolean;
+  sidewalkAt(x: number, z: number): boolean;
+  blockedAt(x: number, y: number, z: number, height: number): BoxCollider | null;
+  pushCircleOut(x: number, z: number, radius: number, bottom: number, height: number): Push | null;
+  shotRayDist(origin: Vec3, dir: Vec3, maxDist: number): number;
+}
+
+export function walkableMoundHeight(mound: MoundSpec, x: number, z: number): number {
+  const u = (x - mound.x) / mound.rx;
+  const v = (z - mound.z) / mound.rz;
+  const r2 = u * u + v * v;
+  if (r2 >= 1) return 0;
+  const r = Math.sqrt(r2);
+  const bell = M.pow(0.5 + 0.5 * M.cos(r * M.PI), 1.35);
+  return Math.max(0, mound.height * bell - 0.12 * r);
+}
+
+function isOnStreetSidewalk(malibu: MalibuWorld, x: number, z: number): boolean {
+  const hit = nearestRoad(malibu.index, x, z, 12);
+  if (!hit || hit.road.kind !== 'street') return false;
+  const hw = hit.road.halfWidth;
+  if (hit.distance < hw + 0.15 || hit.distance > hw + WORLD_PHYS.sidewalkWidth - 0.05) return false;
+  if (onAnyRoad(malibu.index, x, z)) return false;
+  for (const g of malibu.garages) {
+    if (M.hypot(g.x - x, g.z - z) < 11) return false;
+  }
+  return true;
+}
+
+export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): number {
+  let y = 0;
+  for (const ramp of malibu.ramps) y = Math.max(y, rampHeight(ramp, x, z));
+  if (y > 0.01) return y;
+
+  for (const mound of malibu.mounds) {
+    if (mound.height > 4) continue;
+    const mh = walkableMoundHeight(mound, x, z);
+    if (mh > y) y = mh;
+  }
+  if (y > 0.05 && !onAnyRoad(malibu.index, x, z)) return y;
+
+  if (isOnStreetSidewalk(malibu, x, z)) return WORLD_PHYS.sidewalkCurbHeight;
+
+  const base = groundHeight(malibu, x, z);
+  if (base !== 0) return base;
+
+  const shore = shoreAt(malibu.map, x);
+  const verge = sandStartAt(malibu, x);
+  if (z > verge && z < shore && !onAnyRoad(malibu.index, x, z)) {
+    const t = clamp((z - verge) / Math.max(1, shore - verge), 0, 1);
+    return -0.015 - t * 0.025 + beachHeightAt(malibu, x, z, verge, shore);
+  }
+  if (onAnyRoad(malibu.index, x, z)) {
+    const hit = nearestRoad(malibu.index, x, z, 12);
+    if (hit) {
+      if (hit.road.kind === 'pier') return 0.006;
+      if (hit.road.kind === 'street') return 0.004;
+      if (hit.road.kind === 'canyon') return 0.002;
+    }
+    return 0;
+  }
+  return -0.03;
+}
+
+function rayHitsBox(o: Vec3, d: Vec3, maxDist: number, b: BoxCollider): number | null {
+  let tMin = 0;
+  let tMax = maxDist;
+  const axes: readonly (readonly [number, number, number, number])[] = [
+    [o.x, d.x, b.minX, b.maxX],
+    [o.y, d.y, b.minY, b.maxY],
+    [o.z, d.z, b.minZ, b.maxZ],
+  ];
+  for (const [origin, dir, lo, hi] of axes) {
+    if (Math.abs(dir) < 1e-8) {
+      if (origin < lo || origin > hi) return null;
+      continue;
+    }
+    const inv = 1 / dir;
+    let t1 = (lo - origin) * inv;
+    let t2 = (hi - origin) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  return tMin >= 0.02 && tMin <= maxDist ? tMin : null;
+}
+
+function buildMapMeta(malibu: MalibuWorld): CoastlineMapMeta {
+  const mainGarage = malibu.garages[0];
+  const heroX = mainGarage ? mainGarage.exitX : 2.7;
+  const heroZ = mainGarage ? mainGarage.exitZ : 220;
+  const heroYaw = mainGarage ? mainGarage.exitYaw : 0;
+  const heroFwdX = M.sin(heroYaw);
+  const heroFwdZ = M.cos(heroYaw);
+  const heroLeftX = heroFwdZ;
+  const heroLeftZ = -heroFwdX;
+
+  const vehicleSpawns: VehicleSpawn[] = [
+    { x: heroX, z: heroZ, yaw: heroYaw, kind: 'coupe', paint: 'silver' },
+    { x: 112, z: 324, yaw: M.PI * 0.5, kind: 'coupe', paint: 'blue' },
+    { x: -196, z: 480, yaw: 0, kind: 'coupe', paint: 'red' },
+    { x: 396, z: 165, yaw: M.PI, kind: 'coupe', paint: 'white' },
+    { x: 694, z: 536, yaw: 0, kind: 'coupe', paint: 'cream' },
+    { x: -396, z: -76, yaw: -M.PI * 0.5, kind: 'coupe', paint: 'black' },
+    { x: 196, z: -84, yaw: M.PI * 0.5, kind: 'coupe', paint: 'blue' },
+    { x: -204, z: 124, yaw: M.PI, kind: 'coupe', paint: 'silver' },
+    { x: 4, z: -276, yaw: M.PI * 0.5, kind: 'coupe', paint: 'red' },
+    { x: 580, z: 118, yaw: M.PI * 0.5, kind: 'coupe', paint: 'cream' },
+    { x: -404, z: 320, yaw: 0, kind: 'coupe', paint: 'white' },
+    { x: 204, z: 516, yaw: -M.PI * 0.5, kind: 'coupe', paint: 'black' },
+  ];
+
+  const startX = heroX + heroLeftX * 3.1 - heroFwdX * 1.4;
+  const startZ = heroZ + heroLeftZ * 3.1 - heroFwdZ * 1.4;
+  const startYaw = M.atan2(heroX - startX, heroZ - startZ);
+
+  const playerSpawns: PlayerSpawn[] = [
+    { x: startX, y: malibuGroundAt(malibu, startX, startZ), z: startZ, yaw: startYaw },
+    { x: 18, y: 0, z: 318, yaw: M.PI },
+    { x: -38, y: 0, z: 122, yaw: 0 },
+    { x: 100, y: 0, z: 20, yaw: 0 },
+    { x: -200, y: 0, z: 320, yaw: 0.6 },
+    { x: 200, y: 0, z: 320, yaw: -0.6 },
+    { x: 0, y: 0, z: 520, yaw: M.PI },
+    { x: -300, y: 0, z: 220, yaw: 0.4 },
+    { x: 400, y: 0, z: 120, yaw: -1.4 },
+    { x: 0, y: 0, z: -80, yaw: 0 },
+    { x: -200, y: 0, z: -80, yaw: 0.8 },
+    { x: 200, y: 0, z: -80, yaw: -0.8 },
+    { x: 660, y: 0, z: 540, yaw: -1.1 },
+    { x: -380, y: 0, z: 520, yaw: 1.2 },
+  ].map((s) => ({ ...s, y: malibuGroundAt(malibu, s.x, s.z) }));
+
+  const lootSpots: Spot[] = [];
+  const chestSpots: Spot[] = [];
+  const pushSpot = (arr: Spot[], x: number, z: number): void => {
+    if (pushOutOfBlocks(malibu, x, z, 1.0, 0, 1.8)) return;
+    const y = malibuGroundAt(malibu, x, z);
+    if (y < WORLD_PHYS.seaLevel + 0.1) return;
+    arr.push({ x, y, z });
+  };
+
+  for (const road of malibu.roads) {
+    if (road.kind === 'canyon') continue;
+    const step = road.kind === 'pier' ? 40 : 120;
+    for (let s = 30; s < road.length - 20; s += step) {
+      const sample = roadSample(road, Math.round(s / road.spacing));
+      if (sample.x < -520 || sample.x > 780 || sample.z < -420 || sample.z > 780) continue;
+      const side = (Math.floor(s / step) % 2 === 0 ? 1 : -1) * (road.halfWidth + 2.2);
+      const px = sample.x + sample.nx * side;
+      const pz = sample.z + sample.nz * side;
+      if (lootSpots.length < 48) pushSpot(lootSpots, px, pz);
+      if (Math.floor(s / step) % 3 === 0 && chestSpots.length < 18) {
+        pushSpot(chestSpots, sample.x - sample.nx * side, sample.z - sample.nz * side);
+      }
+    }
+  }
+
+  for (const [px, pz] of malibu.map.parks) {
+    pushSpot(chestSpots, px + 14, pz + 10);
+    pushSpot(chestSpots, px - 14, pz - 12);
+    pushSpot(lootSpots, px, pz + 16);
+    pushSpot(lootSpots, px + 18, pz - 8);
+  }
+  pushSpot(chestSpots, 700, 742);
+  pushSpot(lootSpots, heroX + heroLeftX * 5.2, heroZ + heroLeftZ * 5.2);
+
+  return {
+    playableHalf: WORLD_PHYS.playableHalf,
+    brCenterX: WORLD_PHYS.brCenterX,
+    brCenterZ: WORLD_PHYS.brCenterZ,
+    brRadius: WORLD_PHYS.brRadius,
+    brBeacon: { x: 700, z: 765, radius: 11 },
+    garages: malibu.garages,
+    garageSpecs: MALIBU.garages,
+    vehicleSpawns,
+    playerSpawns,
+    lootSpots,
+    chestSpots,
+  };
+}
+
+export function createWorld(existingMalibu?: MalibuWorld): World {
+  const malibu = existingMalibu ?? buildWorld(MALIBU);
+  const map = buildMapMeta(malibu);
+
+  const world: World = {
+    malibu,
+    map,
+    phys: null,
+    dynamicColliders: [],
+    groundAt(x, z) {
+      return malibuGroundAt(malibu, x, z);
+    },
+    groundNormalAt(x, z) {
+      const eps = 0.4;
+      const hL = malibuGroundAt(malibu, x - eps, z);
+      const hR = malibuGroundAt(malibu, x + eps, z);
+      const hD = malibuGroundAt(malibu, x, z - eps);
+      const hU = malibuGroundAt(malibu, x, z + eps);
+      const nx = hL - hR;
+      const ny = 2 * eps;
+      const nz = hD - hU;
+      const len = M.hypot(nx, ny, nz) || 1;
+      return { x: nx / len, y: ny / len, z: nz / len };
+    },
+    groundBelow(x, y, z, maxDepth = 1.4) {
+      if (world.phys) {
+        const hit = world.phys.groundRay(x, y, z, maxDepth);
+        if (hit !== null) return hit;
+      }
+      const g = malibuGroundAt(malibu, x, z);
+      let top: number | null = y >= g - 0.05 && y - maxDepth <= g ? g : null;
+      for (const c of world.dynamicColliders) {
+        if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+        if (c.maxY <= y + 0.05 && c.maxY >= y - maxDepth && (top === null || c.maxY > top)) {
+          top = c.maxY;
+        }
+      }
+      return top;
+    },
+    surfaceAt(x, z) {
+      return malibuSurfaceAt(malibu, x, z);
+    },
+    isDeepWater(x, z) {
+      return malibuSurfaceAt(malibu, x, z) === 'water' && z > shoreAt(malibu.map, x) + 4;
+    },
+    sidewalkAt(x, z) {
+      return isOnStreetSidewalk(malibu, x, z);
+    },
+    blockedAt(x, y, z, height) {
+      const r = WORLD_PHYS.playerRadius;
+      for (const c of world.dynamicColliders) {
+        if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ && y < c.maxY && y + height > c.minY) {
+          return c;
+        }
+      }
+      const near = blocksNear(malibu, x, z, r + 1);
+      for (const idx of near) {
+        const b = malibu.blocks[idx];
+        if (!b || b.height <= y) continue;
+        const sf = malibu.storefronts.get(b);
+        if (sf) {
+          for (const w of sf.wall) {
+            if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
+              return w;
+            }
+          }
+          if (!sf.impact) {
+            const p = sf.pane;
+            if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
+              return p;
+            }
+          }
+          continue;
+        }
+        if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ && y < b.height && y + height > 0) {
+          return { minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ };
+        }
+      }
+      const push = pushOutOfBlocks(malibu, x, z, r, y, height);
+      if (push) {
+        return { minX: x - r, minY: y, minZ: z - r, maxX: x + r, maxY: y + height, maxZ: z + r };
+      }
+      return null;
+    },
+    pushCircleOut(x, z, radius, bottom, height) {
+      return pushOutOfBlocks(malibu, x, z, radius, bottom, height);
+    },
+    shotRayDist(origin, dir, maxDist) {
+      let best = maxDist;
+      if (world.phys) {
+        const hit = world.phys.ray(origin, dir, maxDist);
+        if (hit !== null && hit.t < best) best = hit.t;
+      } else {
+        const near = blocksNear(malibu, origin.x + dir.x * maxDist * 0.5, origin.z + dir.z * maxDist * 0.5, maxDist * 0.55 + 20);
+        for (const idx of near) {
+          const b = malibu.blocks[idx];
+          if (!b) continue;
+          const t = rayHitsBox(origin, dir, best, { minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
+          if (t !== null && t < best) best = t;
+        }
+      }
+      for (const c of world.dynamicColliders) {
+        const t = rayHitsBox(origin, dir, best, c);
+        if (t !== null && t < best) best = t;
+      }
+      if (dir.y < -1e-4) {
+        const step = 4;
+        for (let t = step; t < best; t += step) {
+          const px = origin.x + dir.x * t;
+          const py = origin.y + dir.y * t;
+          const pz = origin.z + dir.z * t;
+          if (py <= malibuGroundAt(malibu, px, pz)) {
+            best = t;
+            break;
+          }
+        }
+      }
+      return best;
+    },
+  };
+  return world;
+}
+
+export const VEHICLE_SPEC = VEHICLES;

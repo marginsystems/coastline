@@ -1,0 +1,213 @@
+import type { BuildKind } from '../../sim/building.ts';
+import type { CoastlineSim } from '../../sim/game.ts';
+import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
+import { WEAPONS } from '../../sim/weapons.ts';
+
+export interface OnFootHud {
+  update(sim: CoastlineSim, buildKind: BuildKind | null, locked: boolean, dt: number): void;
+  flashHit(tier: 'body' | 'head' | 'kill'): void;
+  flashDamaged(shieldBroken: boolean): void;
+  kickCrosshair(px: number): void;
+  pushFeed(text: string): void;
+  setMultiplayerStatus(text: string, online: boolean): void;
+  onToggleMultiplayer(handler: () => void): void;
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+};
+
+export function createOnFootHud(root: HTMLElement): OnFootHud {
+  const wrap = el('div', 'onfoot-hud');
+
+  const damageVignette = el('div', 'of-dmg-vignette');
+  const shieldFlash = el('div', 'of-shield-flash');
+  const deadBanner = el('div', 'of-dead-banner');
+  const mpBtn = el('button', 'mp-pill', 'SOLO · CONNECT MULTIPLAYER');
+  mpBtn.type = 'button';
+
+  const crosshair = el('div', 'of-crosshair');
+  for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
+  const reloadRing = el('div', 'of-reload-ring');
+  const hitmarker = el('div', 'of-hitmarker');
+  const prompt = el('div', 'of-prompt');
+  const lockHint = el('div', 'of-lock-hint', 'Click to aim · WASD Move · R Reload · F Enter Car · B Build Hammer');
+  const feed = el('div', 'of-feed');
+
+  const bottom = el('div', 'of-bottom');
+  const vitals = el('div', 'of-vitals');
+  const hpFill = el('div', 'of-bar-fill hp');
+  const shFill = el('div', 'of-bar-fill sh');
+  const hpVal = el('span', 'of-val', '100');
+  const shVal = el('span', 'of-val', '50');
+  const woodVal = el('span', 'of-wood', 'WOOD 300');
+  const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
+    const row = el('div', 'of-bar-row');
+    row.append(el('span', 'of-bar-lbl', label));
+    const track = el('div', 'of-bar-track');
+    track.append(fill);
+    row.append(track, val);
+    return row;
+  };
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal);
+
+  const hotbar = el('div', 'of-hotbar');
+  const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
+  for (let i = 1; i <= 8; i++) {
+    const box = el('div', 'of-slot');
+    box.append(el('span', 'of-slot-key', i === 8 ? 'B' : String(i)));
+    const name = el('span', 'of-slot-name', i === 8 ? 'Hammer' : '');
+    const count = el('span', 'of-slot-count', '');
+    box.append(name, count);
+    hotbar.append(box);
+    slots.push({ box, name, count });
+  }
+  const buildBar = el('div', 'of-build-bar');
+  const buildPills: Record<BuildKind, HTMLElement> = {
+    wall: el('span', 'of-bpill', '[Z] Wall'),
+    ramp: el('span', 'of-bpill', '[X] Ramp'),
+    floor: el('span', 'of-bpill', '[V] Floor'),
+  };
+  buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
+
+  bottom.append(vitals, hotbar, buildBar);
+  wrap.append(crosshair, reloadRing, hitmarker, prompt, lockHint, feed, bottom);
+  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, wrap);
+
+  let hitTimer = 0;
+  let dmgAlpha = 0;
+  let shieldAlpha = 0;
+  let xhRadius = 9;
+  let xhKick = 0;
+  const mpHandlers: (() => void)[] = [];
+  mpBtn.addEventListener('click', () => {
+    mpBtn.blur();
+    for (const h of mpHandlers) h();
+  });
+
+  return {
+    flashHit(tier) {
+      hitmarker.dataset['tier'] = tier;
+      hitmarker.classList.add('show');
+      window.clearTimeout(hitTimer);
+      hitTimer = window.setTimeout(() => hitmarker.classList.remove('show'), tier === 'kill' ? 240 : 150);
+    },
+    flashDamaged(shieldBroken) {
+      dmgAlpha = Math.min(1, dmgAlpha + 0.72);
+      if (shieldBroken) shieldAlpha = 1;
+    },
+    kickCrosshair(px) {
+      xhKick = Math.min(28, xhKick + px);
+    },
+    pushFeed(text) {
+      const item = el('div', 'of-feed-item', text);
+      feed.prepend(item);
+      while (feed.children.length > 4) feed.lastElementChild?.remove();
+      window.setTimeout(() => item.remove(), 5500);
+    },
+    setMultiplayerStatus(text, online) {
+      mpBtn.textContent = text;
+      mpBtn.classList.toggle('online', online);
+    },
+    onToggleMultiplayer(handler) {
+      mpHandlers.push(handler);
+    },
+    update(sim, buildKind, locked, dt) {
+      const h = sim.primaryHuman();
+      const p = h.player;
+      const onFoot = p.mode.kind !== 'driving';
+      wrap.classList.toggle('active', onFoot);
+
+      dmgAlpha = Math.max(0, dmgAlpha - dt * 2.1);
+      shieldAlpha = Math.max(0, shieldAlpha - dt * 2.6);
+      const lowHpPulse = p.alive && p.hp < 35 ? (35 - p.hp) / 35 * 0.45 : 0;
+      damageVignette.style.opacity = String(Math.min(0.92, Math.max(dmgAlpha, lowHpPulse)));
+      shieldFlash.style.opacity = String(shieldAlpha);
+
+      if (!p.alive) {
+        const left = Math.max(0.1, 2.6 - h.respawnTimer);
+        deadBanner.textContent = `ELIMINATED · RESPAWNING IN ${left.toFixed(1)}s`;
+        deadBanner.classList.add('show');
+      } else {
+        deadBanner.classList.remove('show');
+      }
+
+      if (!onFoot) return;
+
+      const speed = Math.hypot(p.vx, p.vz);
+      xhKick *= Math.exp(-14 * dt);
+      const targetR = 7 + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
+      xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
+      crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
+      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll);
+
+      const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
+      reloadRing.classList.toggle('show', reloading && p.alive);
+      if (reloading) {
+        const pct = Math.max(0, Math.min(100, (1 - h.inv.reloading / h.inv.reloadTotal) * 100));
+        reloadRing.style.setProperty('--p', `${pct.toFixed(1)}%`);
+      }
+
+      lockHint.hidden = locked || !p.alive;
+
+      hpFill.style.width = `${Math.max(0, Math.min(100, p.hp))}%`;
+      shFill.style.width = `${Math.max(0, Math.min(100, p.shield))}%`;
+      hpVal.textContent = String(Math.ceil(p.hp));
+      shVal.textContent = String(Math.ceil(p.shield));
+      woodVal.textContent = `WOOD ${h.materials}`;
+
+      for (let i = 0; i < 7; i++) {
+        const s = slots[i];
+        if (!s) continue;
+        const slotNum = i + 1;
+        s.box.classList.toggle('active', buildKind === null && h.inv.activeSlot === slotNum);
+        if (i < 2) {
+          const w = h.inv.slots[i];
+          if (w) {
+            const spec = WEAPONS[w.id];
+            s.name.textContent = spec.name;
+            s.count.textContent = `${w.mag}/${h.inv.ammo[spec.ammo]}`;
+          } else {
+            s.name.textContent = 'Empty';
+            s.count.textContent = '';
+          }
+        } else {
+          const healId = HEAL_BY_SLOT[slotNum];
+          const qty = healId ? h.inv.heals[healId] : 0;
+          s.name.textContent = healId ? HEALS[healId].name : 'Empty';
+          s.count.textContent = qty > 0 ? `×${qty}` : '';
+        }
+      }
+      const hammerSlot = slots[7];
+      if (hammerSlot) {
+        hammerSlot.box.classList.toggle('active', buildKind !== null);
+        hammerSlot.name.textContent = 'Hammer';
+        hammerSlot.count.textContent = buildKind ? buildKind.toUpperCase() : 'Build';
+      }
+      buildBar.classList.toggle('show', buildKind !== null);
+      buildPills.wall.classList.toggle('active', buildKind === 'wall');
+      buildPills.ramp.classList.toggle('active', buildKind === 'ramp');
+      buildPills.floor.classList.toggle('active', buildKind === 'floor');
+
+      const ip = sim.interactPrompt(h.id);
+      if (ip) {
+        prompt.textContent = ip.label;
+        prompt.classList.add('show');
+      } else {
+        const w = activeWeapon(h.inv);
+        if (reloading && w) {
+          prompt.textContent = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;
+          prompt.classList.add('show');
+        } else if (h.inv.using) {
+          prompt.textContent = `Using heal (${h.inv.using.remaining.toFixed(1)}s)`;
+          prompt.classList.add('show');
+        } else {
+          prompt.classList.remove('show');
+        }
+      }
+    },
+  };
+}

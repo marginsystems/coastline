@@ -1,0 +1,205 @@
+import * as THREE from 'three';
+import type { CarState } from '../../../sim/car.ts';
+import { damp, smoothstep } from '../../../sim/math.ts';
+import { bumpPedestrian, bumpTownTraffic, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing } from '../../../sim/world/town.ts';
+import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
+import type { Vec3 } from '../../../sim/vec.ts';
+import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
+import type { World } from '../../../sim/world/world.ts';
+import { GAIT } from './town-gait.ts';
+import { buildPedestrianView } from './pedestrian-view.ts';
+import type { OfferExhaust } from '../../fx/near-exhaust.ts';
+import type { CoastalVisitor } from './coastal-people.ts';
+import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
+
+const LIFE = {
+  pedestrianReach: 102,
+  pedestrianLowReach: 64,
+  bodyModel: 'models/traffic/sedan.glb',
+  vehicleReach: 240,
+  getUpSeconds: 0.52,
+  fallInSeconds: 0.34,
+} as const;
+
+export interface FootHitCandidate {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface TrafficFootHit {
+  readonly actorId: number;
+  readonly carX: number;
+  readonly carZ: number;
+  readonly carVx: number;
+  readonly carVz: number;
+  readonly speed: number;
+}
+
+export interface TownActivity {
+  readonly group: THREE.Group;
+  readonly overlays: readonly THREE.Object3D[];
+  step(seconds: number, dt: number, player: CarState): void;
+  draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
+  bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
+  checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
+  shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number): { readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean } | null;
+  dispose(): void;
+}
+
+export function buildTownActivity(world: World, crossings: readonly Crossing[], hideFromAo: (object: THREE.Object3D) => void, prepare: (object: THREE.Object3D) => Promise<void>, coastalCapacity = 0): TownActivity {
+  const group = new THREE.Group();
+  const overlays: THREE.Object3D[] = [];
+  const registerOverlay = (object: THREE.Object3D): void => {
+    overlays.push(object);
+    hideFromAo(object);
+  };
+  const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
+  const cars = createTownTraffic(world);
+  const vehicleViews: FleetCar[] = [];
+  let fleet: FleetView | null = null;
+  let disposed = false;
+  if (cars.length > 0) {
+    void loadFleetView(LIFE.bodyModel, cars.length, { lightbar: false, prepare }).then((view) => {
+      if (disposed) {
+        view.dispose();
+        return;
+      }
+      fleet = view;
+      group.add(view.group);
+      for (const overlay of [...view.glass, ...view.overlays]) registerOverlay(overlay);
+    }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
+  }
+  const walkers = buildPedestrianView(people.length + coastalCapacity);
+  for (const mesh of walkers.objects) {
+    group.add(mesh);
+    registerOverlay(mesh);
+  }
+  const movements = new Float32Array(people.length);
+  const visitorPaces = new Float32Array(coastalCapacity);
+  const trafficHp = new Float32Array(cars.length).fill(140);
+  let previousDraw: number | null = null;
+
+  return {
+    group, overlays,
+    step(seconds, dt, player) {
+      const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
+      for (let i = 0; i < crossings.length; i++) {
+        const state = signals[i];
+        if (!state) continue;
+        for (let j = 0; j < TOWN.pedestriansPerCrossing; j++) {
+          const person = people[i * TOWN.pedestriansPerCrossing + j];
+          if (person) stepPedestrian(person, state, dt);
+        }
+      }
+      stepTownTraffic(cars, crossings, signals, dt, player, world);
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (car && (trafficHp[i] ?? 140) <= 0) {
+          car.speed = 0;
+          car.braking = true;
+        }
+      }
+    },
+    draw(x, z, detail, seconds, camera, exhaust, visitors) {
+      const limit = detail >= 70 ? LIFE.pedestrianReach : LIFE.pedestrianLowReach;
+      const dt = Math.max(0, Math.min(0.1, seconds - (previousDraw ?? seconds)));
+      previousDraw = seconds;
+      walkers.begin(camera, x, z);
+      people.forEach((ped, index) => {
+        const distance = (ped.x - x) ** 2 + (ped.z - z) ** 2;
+        if (distance >= limit ** 2) return;
+        const fallAge = TOWN.fallSeconds - ped.down;
+        const fallen = ped.down > 0 ? smoothstep(0, LIFE.fallInSeconds, fallAge) * smoothstep(0, LIFE.getUpSeconds, ped.down) : 0;
+        const pace = damp(movements[index] ?? 0, ped.walking ? 1 : 0, GAIT.stopDamping, dt);
+        movements[index] = pace;
+        walkers.add(ped, index, seconds, pace, fallen, 'street', distance, detail);
+      });
+      visitors?.((person, seed, style, key) => {
+        const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        visitorPaces[key] = visitorPace;
+        const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
+        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail);
+      });
+      walkers.finish();
+      if (!fleet) return;
+      vehicleViews.length = 0;
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (!car || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
+        const wrecked = (trafficHp[i] ?? 140) <= 0;
+        vehicleViews.push({ x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
+      }
+      fleet.update(vehicleViews, seconds, camera, exhaust);
+    },
+    bump(car, fromX, fromZ, bottom) {
+      let pedestrian = false, impact = 0;
+      for (const person of people) {
+        if ((person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
+        if (bumpPedestrian(person, car, fromX, fromZ, bottom)) {
+          person.yaw = Math.atan2(person.vx, person.vz);
+          pedestrian = true;
+        }
+      }
+      for (const vehicle of cars) impact = Math.max(impact, bumpTownTraffic(car, vehicle, bottom));
+      return { pedestrian, impact };
+    },
+    checkFootHits(actors) {
+      const hits: TrafficFootHit[] = [];
+      for (const car of cars) {
+        if (car.speed < 3.6) continue;
+        const sinY = Math.sin(car.yaw);
+        const cosY = Math.cos(car.yaw);
+        for (const a of actors) {
+          if (Math.abs(a.y) > 1.8) continue;
+          const dx = a.x - car.x;
+          const dz = a.z - car.z;
+          if (dx * dx + dz * dz > 7.5) continue;
+          const lx = dx * cosY - dz * sinY;
+          const lz = dx * sinY + dz * cosY;
+          if (Math.abs(lx) < 1.15 && Math.abs(lz) < 2.45) {
+            hits.push({ actorId: a.id, carX: car.x, carZ: car.z, carVx: sinY * car.speed, carVz: cosY * car.speed, speed: car.speed });
+            car.speed *= 0.55;
+            car.braking = true;
+          }
+        }
+      }
+      return hits;
+    },
+    shootTraffic(origin, dir, maxDist, damage) {
+      let bestDist = maxDist;
+      let hitIndex = -1;
+      const spec = VEHICLES.sedan;
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (!car) continue;
+        const t = rayHitsVehicleOBB(origin, dir, bestDist, car.x, 0, car.z, car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+        if (t !== null) {
+          bestDist = t;
+          hitIndex = i;
+        }
+      }
+      if (hitIndex < 0) return null;
+      const prev = trafficHp[hitIndex] ?? 140;
+      const next = Math.max(0, prev - damage);
+      trafficHp[hitIndex] = next;
+      const car = cars[hitIndex];
+      if (car) {
+        car.speed *= 0.65;
+        car.braking = true;
+      }
+      return {
+        x: origin.x + dir.x * bestDist,
+        y: origin.y + dir.y * bestDist,
+        z: origin.z + dir.z * bestDist,
+        destroyed: prev > 0 && next <= 0,
+      };
+    },
+    dispose() {
+      disposed = true;
+      walkers.dispose();
+      fleet?.dispose();
+    },
+  };
+}

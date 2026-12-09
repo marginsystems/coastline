@@ -1,0 +1,80 @@
+import { clamp } from '../math.ts';
+
+export interface BoxOverlap {
+  readonly nx: number;
+  readonly nz: number;
+  readonly overlap: number;
+}
+
+export function obbOverlap(
+  ax: number, az: number, aYaw: number, aHalfW: number, aHalfL: number,
+  bx: number, bz: number, bYaw: number, bHalfW: number, bHalfL: number,
+): BoxOverlap | null {
+  const aFx = Math.sin(aYaw), aFz = Math.cos(aYaw), aRx = aFz, aRz = -aFx;
+  const bFx = Math.sin(bYaw), bFz = Math.cos(bYaw), bRx = bFz, bRz = -bFx;
+  const dx = ax - bx, dz = az - bz;
+  let minOverlap = Number.POSITIVE_INFINITY, bestNx = aRx, bestNz = aRz;
+  for (let axis = 0; axis < 4; axis++) {
+    const ux = axis === 0 ? aRx : axis === 1 ? aFx : axis === 2 ? bRx : bFx;
+    const uz = axis === 0 ? aRz : axis === 1 ? aFz : axis === 2 ? bRz : bFz;
+    const dist = Math.abs(dx * ux + dz * uz);
+    const rA = aHalfW * Math.abs(aRx * ux + aRz * uz) + aHalfL * Math.abs(aFx * ux + aFz * uz);
+    const rB = bHalfW * Math.abs(bRx * ux + bRz * uz) + bHalfL * Math.abs(bFx * ux + bFz * uz);
+    const gap = rA + rB - dist;
+    if (gap <= 1e-6) return null;
+    if (gap < minOverlap) {
+      minOverlap = gap;
+      bestNx = ux;
+      bestNz = uz;
+    }
+  }
+  if (dx * bestNx + dz * bestNz < 0) {
+    bestNx = -bestNx;
+    bestNz = -bestNz;
+  }
+  return { nx: bestNx, nz: bestNz, overlap: minOverlap };
+}
+
+export interface Footprint {
+  readonly yaw: number;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+}
+
+export const hullReach = ({ yaw, halfWidth, halfLength }: Footprint, nx: number, nz: number): number => {
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  return halfWidth * Math.abs(cos * nx - sin * nz) + halfLength * Math.abs(sin * nx + cos * nz);
+};
+
+export const VEHICLES = {
+  coupe: { mass: 1380, halfWidth: 0.985, halfLength: 2.27, height: 1.28, wheelbase: 2.5, steerAngle: 0.62, dragArea: 0.70, friction: 1.04, rolling: 0.014 },
+  sedan: { mass: 1610, halfWidth: 0.98, halfLength: 2.46, height: 1.45 },
+  cruiser: { mass: 1870, halfWidth: 0.93, halfLength: 2.55, height: 1.58 },
+} as const;
+
+export type VehicleKind = keyof typeof VEHICLES;
+
+const CONTACT = { restitution: 0.08, bounceFrom: 3, friction: 0.24 } as const;
+
+interface ContactBody {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+}
+
+export function exchangeMomentum(a: ContactBody, b: ContactBody, massA: number, massB: number, hit: BoxOverlap): number {
+  const { nx, nz, overlap } = hit;
+  const shareA = massB / (massA + massB), shareB = massA / (massA + massB);
+  a.x += nx * overlap * shareA; a.z += nz * overlap * shareA;
+  b.x -= nx * overlap * shareB; b.z -= nz * overlap * shareB;
+  const dx = a.vx - b.vx, dz = a.vz - b.vz;
+  const closing = -(dx * nx + dz * nz);
+  if (closing <= 0) return 0;
+  const normal = closing * (closing > CONTACT.bounceFrom ? 1 + CONTACT.restitution : 1);
+  const scrape = clamp(-(dx * nz - dz * nx), -CONTACT.friction * normal, CONTACT.friction * normal);
+  const x = normal * nx + scrape * nz, z = normal * nz - scrape * nx;
+  a.vx += x * shareA; a.vz += z * shareA;
+  b.vx -= x * shareB; b.vz -= z * shareB;
+  return closing;
+}

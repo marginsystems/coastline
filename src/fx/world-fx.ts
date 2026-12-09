@@ -1,0 +1,448 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { BUILD_GRID, type BuildKind, type BuildPiece, type BuildPreview } from '../../sim/building.ts';
+import type { LootChest, LootItem } from '../../sim/loot.ts';
+import type { FallingDrop } from '../../sim/supply-drops.ts';
+import { rarityDef, type WeaponId } from '../../sim/weapons.ts';
+import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+
+interface Tracer {
+  readonly line: THREE.Line;
+  readonly material: THREE.LineBasicMaterial;
+  life: number;
+}
+
+interface BurstOrb {
+  readonly mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  readonly maxLife: number;
+  readonly startScale: number;
+  readonly endScale: number;
+  readonly gravity: number;
+}
+
+export interface WorldFx {
+  readonly group: THREE.Group;
+  readonly overlays: THREE.Object3D[];
+  spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean): void;
+  spawnMuzzleFlash(x: number, y: number, z: number): void;
+  spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
+  spawnExplosion(x: number, y: number, z: number): void;
+  syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number): void;
+  syncSupplyDrops(drops: readonly FallingDrop[], seconds: number): void;
+  syncBuilds(pieces: readonly BuildPiece[], preview: BuildPreview | null): void;
+  update(dt: number): void;
+}
+
+function makeBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
+  const c = BUILD_GRID.cell;
+  const h = BUILD_GRID.height;
+  const t = BUILD_GRID.thickness;
+  if (kind === 'floor') {
+    return new THREE.BoxGeometry(c, t, c);
+  }
+  if (kind === 'wall') {
+    const geo = new THREE.BoxGeometry(c, h, t);
+    geo.translate(0, h * 0.5, c * 0.5);
+    return geo;
+  }
+  const len = Math.hypot(c, h);
+  const angle = Math.atan2(h, c);
+  const geo = new THREE.BoxGeometry(c, t, len);
+  geo.rotateX(-angle);
+  geo.translate(0, h * 0.5, 0);
+  return geo;
+}
+
+export function createWorldFx(
+  weaponTemplates: ReadonlyMap<WeaponId, THREE.Object3D>,
+  itemTemplates: ReadonlyMap<string, THREE.Object3D>,
+): WorldFx {
+  const group = new THREE.Group();
+  const overlays: THREE.Object3D[] = [];
+  const tracers: Tracer[] = [];
+  const bursts: BurstOrb[] = [];
+  const orbGeo = new THREE.SphereGeometry(0.18, 8, 6);
+  const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffdf7a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  const muzzleMesh = new THREE.Mesh(orbGeo, muzzleMat);
+  muzzleMesh.visible = false;
+  muzzleMesh.layers.set(UNREFLECTED_LAYER);
+  group.add(muzzleMesh);
+  overlays.push(muzzleMesh);
+  let muzzleTimer = 0;
+
+  const lootGroup = new THREE.Group();
+  const chestGroup = new THREE.Group();
+  const dropGroup = new THREE.Group();
+  const buildGroup = new THREE.Group();
+  group.add(lootGroup, chestGroup, dropGroup, buildGroup);
+
+  const lootEntries = new Map<number, { readonly root: THREE.Group; readonly spin: THREE.Object3D; readonly ring: THREE.Mesh }>();
+  const chestEntries = new Map<number, { readonly root: THREE.Group; lid: THREE.Object3D | null; opened: boolean; beacon: THREE.Object3D | null }>();
+  const dropEntries = new Map<number, { readonly root: THREE.Group; readonly flare: THREE.Mesh }>();
+  const buildMeshes = new Map<number, THREE.Mesh>();
+
+  let chestTemplate: THREE.Group | null = null;
+  let supplyDropTemplate: THREE.Group | null = null;
+
+  const loader = new GLTFLoader();
+  loader.load('models/chest.glb', (gltf) => {
+    chestTemplate = gltf.scene;
+    chestEntries.clear();
+    chestGroup.clear();
+  });
+  loader.load('models/supply_drop.glb', (gltf) => {
+    supplyDropTemplate = gltf.scene;
+    dropEntries.clear();
+    dropGroup.clear();
+  });
+
+  const ammoGeo = new THREE.BoxGeometry(0.36, 0.24, 0.26);
+  const ammoMat = new THREE.MeshStandardMaterial({ color: 0x4b5d3f, roughness: 0.62, metalness: 0.35 });
+  const ringGeo = new THREE.RingGeometry(0.34, 0.48, 24).rotateX(-Math.PI / 2);
+
+  const buildGeos: Readonly<Record<BuildKind, THREE.BufferGeometry>> = {
+    wall: makeBuildGeometry('wall'),
+    ramp: makeBuildGeometry('ramp'),
+    floor: makeBuildGeometry('floor'),
+  };
+
+  const ghostMatValid = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ghostMatInvalid = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ghostMesh = new THREE.Mesh(buildGeos.wall, ghostMatValid);
+  ghostMesh.visible = false;
+  ghostMesh.layers.set(UNREFLECTED_LAYER);
+  buildGroup.add(ghostMesh);
+  overlays.push(ghostMesh);
+
+  const flareGeo = new THREE.CylinderGeometry(0.28, 0.72, 65, 16, 1, true);
+  flareGeo.translate(0, 32.5, 0);
+  const flareMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  return {
+    group,
+    overlays,
+    spawnTracer(ox, oy, oz, tx, ty, tz, headshot) {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, oy, oz), new THREE.Vector3(tx, ty, tz)]);
+      const mat = new THREE.LineBasicMaterial({ color: headshot ? 0xf59e0b : 0xfef08a, transparent: true, opacity: 0.92 });
+      const line = new THREE.Line(geo, mat);
+      line.layers.set(UNREFLECTED_LAYER);
+      group.add(line);
+      tracers.push({ line, material: mat, life: 0.085 });
+    },
+    syncLoot(items, chests, seconds) {
+      const activeIds = new Set<number>();
+      for (const item of items) {
+        activeIds.add(item.id);
+        let entry = lootEntries.get(item.id);
+        if (!entry) {
+          const root = new THREE.Group();
+          const spin = new THREE.Group();
+          let ringColor = '#fbbf24';
+
+          if (item.payload.kind === 'weapon') {
+            ringColor = rarityDef(item.payload.rarity).color;
+            const tpl = weaponTemplates.get(item.payload.weapon);
+            if (tpl) {
+              const mesh = tpl.clone(true);
+              mesh.scale.setScalar(1.35);
+              spin.add(mesh);
+            } else {
+              spin.add(new THREE.Mesh(ammoGeo, ammoMat));
+            }
+          } else if (item.payload.kind === 'heal') {
+            ringColor = item.payload.heal.includes('shield') ? '#38bdf8' : '#34d399';
+            const key = item.payload.heal === 'medkit'
+              ? 'Medkit'
+              : item.payload.heal === 'large_shield' || item.payload.heal === 'large_hp'
+                ? 'Potion_Large'
+                : 'Potion_Small';
+            const tpl = itemTemplates.get(key);
+            if (tpl) {
+              const mesh = tpl.clone(true);
+              mesh.scale.setScalar(1.45);
+              spin.add(mesh);
+            } else {
+              spin.add(new THREE.Mesh(ammoGeo, ammoMat));
+            }
+          } else {
+            const crate = new THREE.Mesh(ammoGeo, ammoMat);
+            crate.castShadow = true;
+            spin.add(crate);
+          }
+
+          const ring = new THREE.Mesh(
+            ringGeo,
+            new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          ring.position.y = 0.04;
+          ring.layers.set(UNREFLECTED_LAYER);
+          overlays.push(ring);
+          root.add(spin, ring);
+          lootGroup.add(root);
+          entry = { root, spin, ring };
+          lootEntries.set(item.id, entry);
+        }
+        entry.root.position.set(item.x, item.y, item.z);
+        entry.spin.position.y = 0.44 + Math.sin(seconds * 2.6 + item.id) * 0.09;
+        entry.spin.rotation.y = seconds * 1.4 + item.id;
+      }
+
+      for (const [id, entry] of lootEntries.entries()) {
+        if (!activeIds.has(id)) {
+          lootGroup.remove(entry.root);
+          overlays.splice(overlays.indexOf(entry.ring), 1);
+          if (entry.ring.material instanceof THREE.MeshBasicMaterial) entry.ring.material.dispose();
+          lootEntries.delete(id);
+        }
+      }
+
+      for (const chest of chests) {
+        let entry = chestEntries.get(chest.id);
+        if (!entry) {
+          const root = new THREE.Group();
+          let lid: THREE.Object3D | null = null;
+          if (chestTemplate) {
+            const clone = chestTemplate.clone(true);
+            clone.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.castShadow = true;
+                o.receiveShadow = true;
+              }
+            });
+            lid = clone.getObjectByName('lid') ?? null;
+            root.add(clone);
+          } else {
+            const box = new THREE.Mesh(
+              new THREE.BoxGeometry(0.95, 0.58, 0.55),
+              new THREE.MeshStandardMaterial({ color: chest.special ? 0xf59e0b : 0xb45309, roughness: 0.45 }),
+            );
+            box.position.y = 0.29;
+            box.castShadow = true;
+            box.receiveShadow = true;
+            root.add(box);
+          }
+          let beacon: THREE.Object3D | null = null;
+          if (chest.special && !chest.opened) {
+            beacon = new THREE.Mesh(flareGeo, flareMat);
+            beacon.layers.set(UNREFLECTED_LAYER);
+            root.add(beacon);
+            overlays.push(beacon);
+          }
+          root.position.set(chest.x, chest.y, chest.z);
+          root.rotation.y = chest.yaw;
+          chestGroup.add(root);
+          entry = { root, lid, opened: false, beacon };
+          chestEntries.set(chest.id, entry);
+        }
+        if (chest.opened && !entry.opened) {
+          entry.opened = true;
+          if (entry.beacon) {
+            entry.root.remove(entry.beacon);
+            overlays.splice(overlays.indexOf(entry.beacon), 1);
+            entry.beacon = null;
+          }
+          if (entry.lid) entry.lid.rotation.x = -1.85;
+          else entry.root.scale.setScalar(0.72);
+        }
+      }
+    },
+    syncSupplyDrops(drops, seconds) {
+      const activeIds = new Set<number>();
+      for (const d of drops) {
+        activeIds.add(d.id);
+        let entry = dropEntries.get(d.id);
+        if (!entry) {
+          const obj = new THREE.Group();
+          if (supplyDropTemplate) {
+            const clone = supplyDropTemplate.clone(true);
+            clone.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.castShadow = true;
+                o.receiveShadow = true;
+              }
+            });
+            obj.add(clone);
+          } else {
+            const crate = new THREE.Mesh(
+              new THREE.BoxGeometry(1.15, 1.15, 1.15),
+              new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42, metalness: 0.2 }),
+            );
+            crate.position.y = 0.58;
+            crate.castShadow = true;
+            obj.add(crate);
+          }
+          const flare = new THREE.Mesh(flareGeo, flareMat);
+          flare.layers.set(UNREFLECTED_LAYER);
+          obj.add(flare);
+          overlays.push(flare);
+          dropGroup.add(obj);
+          entry = { root: obj, flare };
+          dropEntries.set(d.id, entry);
+        }
+        entry.root.position.set(d.x, d.y, d.z);
+        entry.root.rotation.set(Math.sin(seconds * 1.4 + d.id) * 0.08, d.yaw, Math.cos(seconds * 1.1 + d.id) * 0.08);
+      }
+      for (const [id, entry] of dropEntries.entries()) {
+        if (!activeIds.has(id)) {
+          dropGroup.remove(entry.root);
+          overlays.splice(overlays.indexOf(entry.flare), 1);
+          dropEntries.delete(id);
+        }
+      }
+    },
+    syncBuilds(pieces, preview) {
+      const activeIds = new Set<number>();
+      for (const p of pieces) {
+        activeIds.add(p.id);
+        let mesh = buildMeshes.get(p.id);
+        if (!mesh) {
+          const mat = new THREE.MeshStandardMaterial({ color: 0xb68652, roughness: 0.84, metalness: 0.04 });
+          mesh = new THREE.Mesh(buildGeos[p.kind], mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          buildGroup.add(mesh);
+          buildMeshes.set(p.id, mesh);
+        }
+        mesh.position.set(p.x, p.y, p.z);
+        mesh.rotation.set(0, p.yaw, 0);
+        const hpRatio = Math.max(0.25, p.hp / Math.max(1, p.maxHp));
+        if (mesh.material instanceof THREE.MeshStandardMaterial) {
+          mesh.material.color.setRGB(0.71 * hpRatio, 0.52 * hpRatio, 0.32 * hpRatio, THREE.SRGBColorSpace);
+        }
+      }
+      for (const [id, mesh] of buildMeshes.entries()) {
+        if (!activeIds.has(id)) {
+          buildGroup.remove(mesh);
+          if (mesh.material instanceof THREE.MeshStandardMaterial) mesh.material.dispose();
+          buildMeshes.delete(id);
+        }
+      }
+
+      if (preview) {
+        ghostMesh.visible = true;
+        ghostMesh.geometry = buildGeos[preview.kind];
+        ghostMesh.material = preview.valid ? ghostMatValid : ghostMatInvalid;
+        ghostMesh.position.set(preview.x, preview.y, preview.z);
+        ghostMesh.rotation.set(0, preview.yaw, 0);
+      } else {
+        ghostMesh.visible = false;
+      }
+    },
+    spawnMuzzleFlash(x, y, z) {
+      muzzleMesh.position.set(x, y, z);
+      muzzleMesh.scale.setScalar(0.85 + Math.random() * 0.45);
+      muzzleMesh.visible = true;
+      muzzleTimer = 0.045;
+    },
+    spawnImpactSparks(x, y, z, count = 6, color = 0xffcf5c) {
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+        const mesh = new THREE.Mesh(orbGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.layers.set(UNREFLECTED_LAYER);
+        group.add(mesh);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.5 + Math.random() * 5.5;
+        bursts.push({
+          mesh,
+          vx: Math.cos(ang) * spd,
+          vy: 1.5 + Math.random() * 4.2,
+          vz: Math.sin(ang) * spd,
+          life: 0.22 + Math.random() * 0.18,
+          maxLife: 0.4,
+          startScale: 0.35,
+          endScale: 0.04,
+          gravity: 14,
+        });
+      }
+    },
+    spawnExplosion(x, y, z) {
+      const fireMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+      const fire = new THREE.Mesh(orbGeo, fireMat);
+      fire.position.set(x, y, z);
+      fire.layers.set(UNREFLECTED_LAYER);
+      group.add(fire);
+      bursts.push({ mesh: fire, vx: 0, vy: 2.2, vz: 0, life: 0.55, maxLife: 0.55, startScale: 3.5, endScale: 16.5, gravity: -1.5 });
+      for (let i = 0; i < 16; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffb347 : 0x333740, transparent: true, opacity: 0.9, depthWrite: false });
+        const mesh = new THREE.Mesh(orbGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.layers.set(UNREFLECTED_LAYER);
+        group.add(mesh);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 4 + Math.random() * 9;
+        bursts.push({
+          mesh,
+          vx: Math.cos(ang) * spd,
+          vy: 4 + Math.random() * 8,
+          vz: Math.sin(ang) * spd,
+          life: 0.7 + Math.random() * 0.45,
+          maxLife: 1.15,
+          startScale: 0.9,
+          endScale: 3.2,
+          gravity: 11,
+        });
+      }
+    },
+    update(dt) {
+      if (muzzleTimer > 0) {
+        muzzleTimer -= dt;
+        if (muzzleTimer <= 0) muzzleMesh.visible = false;
+      }
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        const t = tracers[i];
+        if (!t) continue;
+        t.life -= dt;
+        if (t.life <= 0) {
+          group.remove(t.line);
+          t.line.geometry.dispose();
+          t.material.dispose();
+          tracers.splice(i, 1);
+        }
+      }
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        if (!b) continue;
+        b.life -= dt;
+        if (b.life <= 0) {
+          group.remove(b.mesh);
+          if (b.mesh.material instanceof THREE.Material) b.mesh.material.dispose();
+          bursts.splice(i, 1);
+          continue;
+        }
+        b.vy -= b.gravity * dt;
+        b.mesh.position.x += b.vx * dt;
+        b.mesh.position.y += b.vy * dt;
+        b.mesh.position.z += b.vz * dt;
+        const u = 1 - b.life / b.maxLife;
+        b.mesh.scale.setScalar(b.startScale + (b.endScale - b.startScale) * u);
+        if (b.mesh.material instanceof THREE.MeshBasicMaterial) {
+          b.mesh.material.opacity = Math.max(0, 1 - u);
+        }
+      }
+    },
+  };
+}

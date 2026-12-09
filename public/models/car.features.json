@@ -1,0 +1,206 @@
+[
+  {
+    "name": "wheelSpoke",
+    "minWidthMetres": 0.034
+  },
+  {
+    "name": "wheelSpokeDepth",
+    "minWidthMetres": 0.03
+  },
+  {
+    "name": "wheelSpokeGap",
+    "minWidthMetres": 0.01874
+  },
+  {
+    "name": "accentRimLip",
+    "minWidthMetres": 0.018
+  },
+  {
+    "name": "wheelHubCap",
+    "minWidthMetres": 0.096
+  },
+  {
+    "name": "wheelLug",
+    "minWidthMetres": 0.018
+  },
+  {
+    "name": "brakeDisc",
+    "minWidthMetres": 0.018
+  },
+  {
+    "name": "brakeCaliper",
+    "minWidthMetres": 0.072
+  },
+  {
+    "name": "rimValve",
+    "minWidthMetres": 0.018
+  },
+  {
+    "name": "tyreSidewall",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "tyreGroove",
+    "minWidthMetres": 0.012
+  },
+  {
+    "name": "accentBelt",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "rubStrip",
+    "minWidthMetres": 0.013
+  },
+  {
+    "name": "doorLine",
+    "minWidthMetres": 0.013
+  },
+  {
+    "name": "hoodLine",
+    "minWidthMetres": 0.012
+  },
+  {
+    "name": "doorHandle",
+    "minWidthMetres": 0.023
+  },
+  {
+    "name": "doorLock",
+    "minWidthMetres": 0.027
+  },
+  {
+    "name": "hoodLouvre",
+    "minWidthMetres": 0.013
+  },
+  {
+    "name": "coolerFin",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "grilleRib",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "exhaustWall",
+    "minWidthMetres": 0.013
+  },
+  {
+    "name": "fuelFlapSeam",
+    "minWidthMetres": 0.012
+  },
+  {
+    "name": "splitter",
+    "minWidthMetres": 0.02
+  },
+  {
+    "name": "sideSkirt",
+    "minWidthMetres": 0.022
+  },
+  {
+    "name": "diffuserFin",
+    "minWidthMetres": 0.016
+  },
+  {
+    "name": "wingBlade",
+    "minWidthMetres": 0.026
+  },
+  {
+    "name": "wingStrut",
+    "minWidthMetres": 0.062
+  },
+  {
+    "name": "popupLampBezel",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "indicator",
+    "minWidthMetres": 0.036
+  },
+  {
+    "name": "fogLamp",
+    "minWidthMetres": 0.052
+  },
+  {
+    "name": "tailDivider",
+    "minWidthMetres": 0.016
+  },
+  {
+    "name": "tailRib",
+    "minWidthMetres": 0.051
+  },
+  {
+    "name": "thirdBrake",
+    "minWidthMetres": 0.022
+  },
+  {
+    "name": "sideMarker",
+    "minWidthMetres": 0.028
+  },
+  {
+    "name": "plateFrame",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "plateBoltHead",
+    "minWidthMetres": 0.017
+  },
+  {
+    "name": "plateLampHousing",
+    "minWidthMetres": 0.018
+  },
+  {
+    "name": "rearReflector",
+    "minWidthMetres": 0.032
+  },
+  {
+    "name": "noseBadgePeak",
+    "minWidthMetres": 0.01522
+  },
+  {
+    "name": "wiperBlade",
+    "minWidthMetres": 0.014
+  },
+  {
+    "name": "wiperPivot",
+    "minWidthMetres": 0.039
+  },
+  {
+    "name": "mirrorStalk",
+    "minWidthMetres": 0.045
+  },
+  {
+    "name": "windscreenFrame",
+    "minWidthMetres": 0.035
+  },
+  {
+    "name": "hatchFrame",
+    "minWidthMetres": 0.035
+  },
+  {
+    "name": "sideWindowSeal",
+    "minWidthMetres": 0.027
+  },
+  {
+    "name": "bPillar",
+    "minWidthMetres": 0.1
+  },
+  {
+    "name": "hatchOpeningSeal",
+    "minWidthMetres": 0.022
+  },
+  {
+    "name": "hatchPull",
+    "minWidthMetres": 0.024
+  },
+  {
+    "name": "wordmarkStroke",
+    "minWidthMetres": 0.01611
+  },
+  {
+    "name": "modelStroke",
+    "minWidthMetres": 0.01438
+  },
+  {
+    "name": "plateTextStroke",
+    "minWidthMetres": 0.0128
+  }
+]

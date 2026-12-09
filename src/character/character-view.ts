@@ -1,0 +1,439 @@
+import * as THREE from 'three';
+import type { HealId } from '../../sim/inventory.ts';
+import { clamp, wrapAngle } from '../../sim/math.ts';
+import type { PlayerState } from '../../sim/player.ts';
+import type { WeaponId } from '../../sim/weapons.ts';
+import { createBodyLean, createChestAim } from './body-lean.ts';
+import { loadCharacterAssets, type CharacterAssets, type GaitKey } from './character-assets.ts';
+import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-plant.ts';
+import { FOOT_SIDES, inContactWindow, swingProgress, type FootSide } from './gait.ts';
+import { createGunHold, type GunHold } from './gun-hold.ts';
+import type { ArmsBySide } from './ik.ts';
+
+export interface CharacterUpdateContext {
+  readonly dt: number;
+  readonly player: PlayerState;
+  readonly weapon: WeaponId | null;
+  readonly activeHeal: HealId | null;
+  readonly hammerActive: boolean;
+  readonly hammerSwing: number;
+  readonly ads: boolean;
+  readonly reloading: boolean;
+  readonly reloadProgress?: number;
+  readonly openingChest: boolean;
+  readonly consuming: boolean;
+  readonly steerAngle: number;
+  readonly ground: GroundProbe | null;
+  readonly skipFootIk?: boolean;
+}
+
+const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
+const SEATED_SCALE = 0.86;
+
+const LOCO_CLIP: Readonly<Record<GaitKey, string>> = {
+  walk: 'Walk_Loop',
+  jog: 'Jog_Fwd_Loop',
+  sprint: 'Sprint_Loop',
+  crouch: 'Crouch_Fwd_Loop',
+};
+
+interface RigBones {
+  readonly hips: THREE.Bone | null;
+  readonly spines: THREE.Bone[];
+  readonly chest: THREE.Bone | null;
+  readonly head: THREE.Bone | null;
+  readonly arms: ArmsBySide | null;
+}
+
+function collectBones(model: THREE.Object3D): RigBones {
+  let hips: THREE.Bone | null = null;
+  let chest: THREE.Bone | null = null;
+  let head: THREE.Bone | null = null;
+  const spines: THREE.Bone[] = [];
+  const partial: Partial<Record<'L' | 'R', { upper?: THREE.Bone; lower?: THREE.Bone; end?: THREE.Bone }>> = {};
+
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Bone)) return;
+    if (o.name === 'DEF-hips') hips = o;
+    else if (/^DEF-spine\.?00[123]$/.test(o.name)) {
+      spines.push(o);
+      if (/003$/.test(o.name)) chest = o;
+    } else if (o.name === 'DEF-head') head = o;
+    const m = /^DEF-(upper_arm|forearm|hand)\.?([LR])$/.exec(o.name);
+    if (m) {
+      const part = m[1];
+      const side = m[2];
+      if (side === 'L' || side === 'R') {
+        const entry = (partial[side] ??= {});
+        if (part === 'upper_arm') entry.upper = o;
+        else if (part === 'forearm') entry.lower = o;
+        else if (part === 'hand') entry.end = o;
+      }
+    }
+  });
+
+  const makeLimb = (s: 'L' | 'R') => {
+    const e = partial[s];
+    return e?.upper && e.lower && e.end ? { upper: e.upper, lower: e.lower, end: e.end } : null;
+  };
+  const armL = makeLimb('L');
+  const armR = makeLimb('R');
+  return { hips, spines, chest, head, arms: armL && armR ? { L: armL, R: armR } : null };
+}
+
+export class CharacterRig {
+  readonly root = new THREE.Group();
+  private readonly model: THREE.Object3D;
+  private readonly assets: CharacterAssets;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly bones: RigBones;
+  private readonly feet: FootPlanter;
+  private readonly lean = createBodyLean();
+  private readonly chestAim = createChestAim();
+  private readonly gunHold: GunHold;
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly legActions = new Map<string, THREE.AnimationAction>();
+  private readonly weights = new Map<THREE.AnimationAction, number>();
+  private readonly playing = new Set<THREE.AnimationAction>();
+  private readonly parachute: THREE.Object3D | null;
+  private phase = 0;
+  private bodyYaw = 0;
+  private primedYaw = false;
+  private jumpTimer = 0;
+  private landTimer = 0;
+  private lastModeKind: PlayerState['mode']['kind'] = 'on-foot';
+  private lastDiscreteKey = '';
+  private currentScale = 1;
+  private readonly forwardVec = new THREE.Vector3();
+
+  constructor(assets: CharacterAssets, scene: THREE.Scene, tintHex?: number) {
+    this.assets = assets;
+    this.model = assets.instance();
+    if (tintHex !== undefined) {
+      const tint = new THREE.Color(tintHex);
+      this.model.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial) m.color.lerp(tint, 0.35);
+        }
+      });
+    }
+    this.root.add(this.model);
+    scene.add(this.root);
+
+    this.bones = collectBones(this.model);
+    this.mixer = new THREE.AnimationMixer(this.model);
+
+    const register = (map: Map<string, THREE.AnimationAction>, name: string, clip: THREE.AnimationClip, once: boolean, phaseDriven: boolean): void => {
+      const act = this.mixer.clipAction(clip, this.model);
+      act.setEffectiveWeight(0);
+      if (phaseDriven) act.timeScale = 0;
+      if (once) {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      map.set(name, act);
+      this.weights.set(act, 0);
+    };
+
+    const onceSet = new Set([
+      'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
+      'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', 'Death01',
+    ]);
+    const phaseSet = new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Fwd_Loop']);
+
+    for (const [name, clip] of assets.clips) {
+      register(this.actions, name, clip, onceSet.has(name), phaseSet.has(name));
+    }
+    for (const [name, clip] of assets.legsClips) {
+      if (phaseSet.has(name) || name === 'Idle_Loop' || name === 'Crouch_Idle_Loop') {
+        register(this.legActions, name, clip, false, phaseSet.has(name));
+      }
+    }
+
+    this.feet = createFootPlanter(this.model);
+    this.gunHold = createGunHold(scene);
+
+    if (assets.parachute && this.bones.chest) {
+      this.parachute = assets.parachute.clone(true);
+      this.parachute.visible = false;
+      this.parachute.position.set(0, 0.2, -0.18);
+      this.bones.chest.add(this.parachute);
+    } else {
+      this.parachute = null;
+    }
+  }
+
+  kickGun(amount: number): void {
+    this.gunHold.kick(amount);
+  }
+
+  muzzleWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.gunHold.muzzleWorld(out);
+  }
+
+  update(ctx: CharacterUpdateContext): void {
+    const { dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false } = ctx;
+    if (!this.primedYaw) {
+      this.bodyYaw = player.yaw;
+      this.primedYaw = true;
+    }
+
+    if (player.mode.kind !== this.lastModeKind) {
+      if (player.mode.kind === 'on-foot') this.feet.replant();
+      this.lastModeKind = player.mode.kind;
+    }
+
+    if (player.jumpEvent) {
+      this.jumpTimer = 0.24;
+      player.jumpEvent = false;
+    }
+    this.jumpTimer = Math.max(0, this.jumpTimer - dt);
+    if (player.landSpeed > 4.2 && player.grounded) {
+      this.landTimer = 0.22;
+      player.landSpeed = 0;
+    } else if (player.landSpeed > 0) {
+      player.landSpeed = 0;
+    }
+    this.landTimer = Math.max(0, this.landTimer - dt);
+
+    const speed = Math.hypot(player.vx, player.vz);
+    const mode = player.mode;
+
+    let targetScale = 1;
+    if (mode.kind === 'driving') targetScale = SEATED_SCALE;
+    else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
+      targetScale = 1 + (SEATED_SCALE - 1) * clamp(mode.progress, 0, 1);
+    } else if (mode.kind === 'exiting-vehicle') {
+      targetScale = SEATED_SCALE + (1 - SEATED_SCALE) * clamp(mode.progress, 0, 1);
+    }
+    this.currentScale += (targetScale - this.currentScale) * approach(16, dt);
+    this.root.scale.setScalar(this.currentScale);
+    this.root.position.set(player.x, player.y, player.z);
+
+    let desiredBodyYaw = player.yaw;
+    let reverseStride = false;
+    if (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && speed > 0.35) {
+      const moveYaw = Math.atan2(player.vx, player.vz);
+      let rel = wrapAngle(moveYaw - player.yaw);
+      if (Math.abs(rel) > Math.PI * 0.56) {
+        rel = wrapAngle(rel - Math.PI);
+        reverseStride = true;
+      }
+      desiredBodyYaw = wrapAngle(player.yaw + clamp(rel, -0.95, 0.95));
+    } else if (mode.kind === 'driving' || mode.kind === 'entering-vehicle' || mode.kind === 'exiting-vehicle') {
+      desiredBodyYaw = player.yaw;
+    }
+
+    const yawRate = mode.kind === 'driving' ? 28 : 14;
+    this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(desiredBodyYaw - this.bodyYaw) * approach(yawRate, dt));
+    if (player.ragdoll) {
+      this.root.rotation.order = 'YXZ';
+      this.root.rotation.set(player.ragdoll.pitch, this.bodyYaw, player.ragdoll.roll);
+      this.root.position.y = player.y + 0.34;
+    } else {
+      this.root.rotation.order = 'XYZ';
+      this.root.rotation.set(0, this.bodyYaw, 0);
+    }
+
+    const targets = new Map<THREE.AnimationAction, number>();
+    const addTarget = (act: THREE.AnimationAction | undefined, w: number): void => {
+      if (act && w > 0.001) targets.set(act, (targets.get(act) ?? 0) + w);
+    };
+
+    const armedOnFoot = mode.kind === 'on-foot' && player.alive && !player.ragdoll && weapon !== null && !hammerActive && player.chute === 'none' && !player.swimming && !player.mantle && !openingChest && !consuming;
+    const showHammer = mode.kind === 'on-foot' && player.alive && !player.ragdoll && (hammerActive || hammerSwing > 0) && player.chute === 'none' && !player.swimming && !player.mantle && !openingChest && !consuming;
+    const showHeal = mode.kind === 'on-foot' && player.alive && !player.ragdoll && consuming && activeHeal !== null;
+    let discreteClip: string | null = null;
+    let discreteRestartKey = '';
+
+    if (!player.alive) {
+      discreteClip = 'Death01';
+      discreteRestartKey = 'death';
+    } else if (player.ragdoll) {
+      discreteClip = this.actions.has('Hit_Knockback') ? 'Hit_Knockback' : 'Death01';
+      discreteRestartKey = 'ragdoll';
+    } else if (mode.kind === 'driving') {
+      discreteClip = 'Driving_Loop';
+      discreteRestartKey = 'driving';
+    } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
+      if (mode.progress < 0.22) {
+        discreteClip = 'Interact';
+        discreteRestartKey = `board-interact-${mode.vehicleId}`;
+      } else {
+        discreteClip = 'Sitting_Enter';
+        discreteRestartKey = `board-sit-${mode.vehicleId}`;
+      }
+    } else if (mode.kind === 'exiting-vehicle') {
+      discreteClip = 'Sitting_Exit';
+      discreteRestartKey = `exit-${mode.vehicleId}`;
+    } else if (player.chute !== 'none') {
+      discreteClip = 'Jump_Loop';
+      discreteRestartKey = 'chute';
+    } else if (player.mantle) {
+      discreteClip = this.actions.has('Mantle_1m') ? 'Mantle_1m' : 'Jump_Start';
+      discreteRestartKey = 'mantle';
+    } else if (player.swimming) {
+      discreteClip = speed > 0.5 ? 'Swim_Fwd_Loop' : 'Swim_Idle_Loop';
+      discreteRestartKey = `swim-${discreteClip}`;
+    } else if (player.sliding) {
+      discreteClip = this.actions.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Fwd_Loop';
+      discreteRestartKey = 'slide';
+    } else if (openingChest && this.actions.has('Chest_Open')) {
+      discreteClip = 'Chest_Open';
+      discreteRestartKey = 'chest';
+    } else if (consuming && this.actions.has('Consume')) {
+      discreteClip = 'Consume';
+      discreteRestartKey = 'consume';
+    } else if (!player.grounded && (this.jumpTimer > 0 || player.airTime > 0.12)) {
+      discreteClip = this.jumpTimer > 0 && player.vy > 0 ? 'Jump_Start' : 'Jump_Loop';
+      discreteRestartKey = discreteClip;
+    } else if (this.landTimer > 0 && speed < 2.2) {
+      discreteClip = 'Jump_Land';
+      discreteRestartKey = 'land';
+    }
+
+    let gaitDriven = false;
+    const gaitContact: Record<FootSide, boolean> = { L: true, R: true };
+    const gaitSwing: Record<FootSide, number> = { L: -1, R: -1 };
+
+    if (discreteClip) {
+      const act = this.actions.get(discreteClip);
+      if (act && discreteRestartKey !== this.lastDiscreteKey) {
+        act.reset();
+        act.play();
+        this.playing.add(act);
+      }
+      addTarget(act, 1);
+      this.lastDiscreteKey = discreteRestartKey;
+    } else {
+      this.lastDiscreteKey = '';
+      const moveWeight = clamp((speed - 0.14) / 0.85, 0, 1);
+      const tier: GaitKey = player.crouched ? 'crouch' : speed > 6.6 ? 'sprint' : speed > 3.4 ? 'jog' : 'walk';
+      const gaitEntry = this.assets.gait[tier];
+      if (moveWeight > 0.01) {
+        const deltaPhase = (speed * dt) / Math.max(0.5, gaitEntry.strideLength);
+        this.phase = ((this.phase + (reverseStride ? -deltaPhase : deltaPhase)) % 1 + 1) % 1;
+      }
+      gaitDriven = moveWeight > 0.35;
+      for (const side of FOOT_SIDES) {
+        const win = gaitEntry.contacts[side];
+        gaitContact[side] = inContactWindow(this.phase, win);
+        gaitSwing[side] = swingProgress(this.phase, win);
+      }
+
+      const idleName = player.crouched ? 'Crouch_Idle_Loop' : 'Idle_Loop';
+      const moveName = LOCO_CLIP[tier];
+      const useLegSplit = armedOnFoot;
+      const idleMap = useLegSplit ? this.legActions : this.actions;
+      const moveMap = useLegSplit ? this.legActions : this.actions;
+      addTarget(idleMap.get(idleName) ?? this.actions.get(idleName), 1 - moveWeight);
+      addTarget(moveMap.get(moveName) ?? this.actions.get(moveName), moveWeight);
+      if (useLegSplit) {
+        addTarget(this.actions.get('Pistol_Idle_Loop'), 0.35);
+      }
+    }
+
+    const fade = approach(16, dt);
+    for (const [act, prev] of this.weights) {
+      const target = targets.get(act) ?? 0;
+      const next = prev + (target - prev) * fade;
+      this.weights.set(act, next);
+      if (next < 0.002 && target === 0) {
+        if (this.playing.delete(act)) act.stop();
+        continue;
+      }
+      if (!this.playing.has(act)) {
+        act.play();
+        this.playing.add(act);
+      }
+      act.setEffectiveWeight(next);
+      if (act.timeScale === 0) {
+        act.time = this.phase * act.getClip().duration;
+      }
+    }
+    this.mixer.update(dt);
+
+    if (this.bones.hips) {
+      const leanActive = mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle;
+      this.lean.apply(dt, { vx: player.vx, vz: player.vz, yaw: this.bodyYaw, active: leanActive }, this.bones.hips);
+    }
+
+    if (mode.kind === 'driving' && this.bones.spines.length > 0) {
+      const steerLean = clamp(steerAngle * 0.42, -0.25, 0.25);
+      const lastSpine = this.bones.spines[this.bones.spines.length - 1];
+      if (lastSpine) {
+        lastSpine.rotation.y += steerLean;
+        lastSpine.rotation.z -= steerLean * 0.35;
+      }
+      if (this.bones.head) this.bones.head.rotation.y += steerLean * 0.55;
+    } else {
+      const aimActive = mode.kind === 'on-foot' && player.alive && player.chute === 'none' && !player.mantle;
+      this.chestAim.apply(dt, player.yaw, player.pitch, this.bodyYaw, aimActive, this.bones.spines, this.bones.head);
+    }
+
+    this.root.updateMatrixWorld(true);
+    this.feet.capture();
+    const plantActive =
+      !skipFootIk && !player.ragdoll && (
+        (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
+        || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
+      );
+    this.forwardVec.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw));
+    if (!skipFootIk) {
+      this.feet.update(dt, {
+        active: plantActive,
+        gaitDriven,
+        gaitContact,
+        gaitSwing,
+        groundY: player.y,
+        forward: this.forwardVec,
+        ground,
+      });
+    }
+
+    this.gunHold.setWeapon(weapon, this.assets.weapons);
+    this.gunHold.setHealItem(activeHeal, this.assets.items);
+    this.gunHold.update(dt, armedOnFoot, showHammer, hammerSwing, showHeal, player.yaw, player.pitch, player.sprinting, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest);
+
+    if (this.parachute) {
+      this.parachute.visible = player.alive && player.chute === 'open';
+    }
+  }
+
+  dispose(scene: THREE.Scene): void {
+    scene.remove(this.root);
+    this.gunHold.dispose();
+  }
+}
+
+export interface CharacterRigPool {
+  readonly assets: CharacterAssets;
+  getOrCreate(id: number, tintHex?: number): CharacterRig;
+  prune(activeIds: ReadonlySet<number>): void;
+}
+
+export async function createCharacterRigPool(scene: THREE.Scene): Promise<CharacterRigPool> {
+  const assets = await loadCharacterAssets();
+  const rigs = new Map<number, CharacterRig>();
+  return {
+    assets,
+    getOrCreate(id, tintHex) {
+      let rig = rigs.get(id);
+      if (!rig) {
+        rig = new CharacterRig(assets, scene, tintHex);
+        rigs.set(id, rig);
+      }
+      return rig;
+    },
+    prune(activeIds) {
+      for (const [id, rig] of rigs) {
+        if (!activeIds.has(id)) {
+          rig.dispose(scene);
+          rigs.delete(id);
+        }
+      }
+    },
+  };
+}

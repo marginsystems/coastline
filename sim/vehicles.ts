@@ -1,0 +1,179 @@
+import { M } from './dmath.ts';
+import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
+import { CAR_TUNES, type CarTune } from './tuning.ts';
+import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
+import { roadSample } from './world/roads.ts';
+import type { Storefront } from './world/storefront.ts';
+import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import { nearestRoadTo } from './world/world.ts';
+import type { BoxCollider, VehicleSpawn, World } from './world.ts';
+
+export const VEHICLE_SIM = {
+  enterRadius: 4.5,
+  doorLocalX: 1.52,
+  doorLocalZ: -0.1,
+  seatLocalX: 0.42,
+  seatLocalY: -0.16,
+  seatLocalZ: -0.12,
+  exitFallbackLocal: [
+    [1.68, -0.1],
+    [-1.68, -0.1],
+    [0, -3.2],
+    [0, 3.2],
+    [0, 0],
+  ] as readonly (readonly [number, number])[],
+  maxHp: 350,
+} as const;
+
+export interface Vehicle {
+  readonly id: number;
+  readonly kind: VehicleKind;
+  paint: string;
+  tune: CarTune;
+  driverId: number | null;
+  reservedBy: number | null;
+  hp: number;
+  readonly car: CarState;
+  readonly air: Air;
+}
+
+export function carLocalToWorld(car: Pick<CarState, 'x' | 'z' | 'yaw'>, airY: number, lx: number, ly: number, lz: number): { readonly x: number; readonly y: number; readonly z: number } {
+  const s = M.sin(car.yaw);
+  const c = M.cos(car.yaw);
+  return {
+    x: car.x + lx * c + lz * s,
+    y: airY + ly,
+    z: car.z - lx * s + lz * c,
+  };
+}
+
+export function driverDoorWorld(vehicle: Vehicle, world: World): { readonly x: number; readonly y: number; readonly z: number } {
+  const pt = carLocalToWorld(vehicle.car, vehicle.air.y, VEHICLE_SIM.doorLocalX, 0, VEHICLE_SIM.doorLocalZ);
+  return { x: pt.x, y: world.groundAt(pt.x, pt.z), z: pt.z };
+}
+
+export function driverSeatWorld(vehicle: Vehicle): { readonly x: number; readonly y: number; readonly z: number } {
+  return carLocalToWorld(vehicle.car, vehicle.air.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
+}
+
+export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Vehicle[] {
+  return spawns.map((spec, idx) => {
+    const car = createCar(world.malibu.loopTrack);
+    const air = createAir();
+    placeCar(car, air, spec.x, spec.z, spec.yaw);
+    air.y = world.groundAt(spec.x, spec.z);
+    return {
+      id: idx + 1,
+      kind: spec.kind,
+      paint: spec.paint,
+      tune: CAR_TUNES.street,
+      driverId: null,
+      reservedBy: null,
+      hp: VEHICLE_SIM.maxHp,
+      car,
+      air,
+    };
+  });
+}
+
+export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
+  const car = vehicle.car;
+  const air = vehicle.air;
+  const active = vehicle.driverId !== null || car.speed > 0.12 || air.airborne;
+  if (!active) {
+    car.impact = 0;
+    car.wallContact = false;
+    air.landed = 0;
+    return null;
+  }
+  const effective: CarInput = vehicle.driverId !== null
+    ? input
+    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: car.speed < 6 };
+  return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
+}
+
+export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
+  for (let i = 0; i < vehicles.length; i++) {
+    const a = vehicles[i];
+    if (!a) continue;
+    const specA = VEHICLES[a.kind];
+    for (let j = i + 1; j < vehicles.length; j++) {
+      const b = vehicles[j];
+      if (!b) continue;
+      if (Math.abs(a.car.x - b.car.x) > 8 || Math.abs(a.car.z - b.car.z) > 8) continue;
+      const specB = VEHICLES[b.kind];
+      const hit = obbOverlap(
+        a.car.x, a.car.z, a.car.yaw, specA.halfWidth, specA.halfLength,
+        b.car.x, b.car.z, b.car.yaw, specB.halfWidth, specB.halfLength,
+      );
+      if (!hit) continue;
+      const closing = exchangeMomentum(a.car, b.car, specA.mass, specB.mass, hit);
+      if (closing > 3) {
+        strikeCar(a.car, closing * 0.55, hit.nx, hit.nz);
+        strikeCar(b.car, closing * 0.55, -hit.nx, -hit.nz);
+      }
+    }
+  }
+}
+
+export function vehicleCoverColliders(vehicles: readonly Vehicle[], ignoreId: number | null = null): BoxCollider[] {
+  const out: BoxCollider[] = [];
+  for (const v of vehicles) {
+    if (v.id === ignoreId) continue;
+    const spec = VEHICLES[v.kind];
+    const s = Math.abs(M.sin(v.car.yaw));
+    const c = Math.abs(M.cos(v.car.yaw));
+    const hx = spec.halfWidth * c + spec.halfLength * s;
+    const hz = spec.halfWidth * s + spec.halfLength * c;
+    out.push({
+      minX: v.car.x - hx,
+      minY: v.air.y,
+      minZ: v.car.z - hz,
+      maxX: v.car.x + hx,
+      maxY: v.air.y + spec.height,
+      maxZ: v.car.z + hz,
+    });
+  }
+  return out;
+}
+
+export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number, y: number, z: number): Vehicle | null {
+  let best: Vehicle | null = null;
+  let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
+  for (const v of vehicles) {
+    if (v.driverId !== null || v.reservedBy !== null) continue;
+    if (Math.abs(v.air.y - y) > 2.6) continue;
+    const dx = v.car.x - x;
+    const dz = v.car.z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = v;
+    }
+  }
+  return best;
+}
+
+export function findSafeExitSpot(vehicle: Vehicle, world: World, playerHeight: number): { readonly x: number; readonly y: number; readonly z: number } {
+  for (const [lx, lz] of VEHICLE_SIM.exitFallbackLocal) {
+    const pt = carLocalToWorld(vehicle.car, vehicle.air.y, lx, 0, lz);
+    const ground = world.groundAt(pt.x, pt.z);
+    const y = lx === 0 && lz === 0 ? vehicle.air.y + VEHICLES[vehicle.kind].height + 0.1 : Math.max(ground, vehicle.air.y - 0.2);
+    if (!world.blockedAt(pt.x, y + 0.08, pt.z, playerHeight)) {
+      return { x: pt.x, y: ground, z: pt.z };
+    }
+  }
+  return { x: vehicle.car.x, y: vehicle.air.y + VEHICLES[vehicle.kind].height + 0.2, z: vehicle.car.z };
+}
+
+export function resetVehicleToRoad(vehicle: Vehicle, world: World): void {
+  const hit = nearestRoadTo(world.malibu, vehicle.car.x, vehicle.car.z);
+  if (!hit) return;
+  const sample = roadSample(hit.road, hit.index);
+  const lane = -hit.road.halfWidth * 0.45;
+  const x = sample.x + sample.nx * lane;
+  const z = sample.z + sample.nz * lane;
+  placeCar(vehicle.car, vehicle.air, x, z, M.atan2(sample.tx, sample.tz));
+  vehicle.air.y = world.groundAt(x, z);
+  vehicle.car.lateral = 1e6;
+}

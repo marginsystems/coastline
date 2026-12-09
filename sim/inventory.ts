@@ -1,0 +1,184 @@
+import { AMMO, RARITY_INDEX, WEAPONS, rarityDef, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
+
+export type HealId = 'small_hp' | 'large_hp' | 'medkit' | 'small_shield' | 'large_shield';
+
+export interface HealDef {
+  readonly id: HealId;
+  readonly name: string;
+  readonly stat: 'hp' | 'shield';
+  readonly amount: number;
+  readonly useSeconds: number;
+  readonly cap: number;
+  readonly slot: number;
+}
+
+export const HEALS: Readonly<Record<HealId, HealDef>> = {
+  small_hp: { id: 'small_hp', name: 'Small Bandage', stat: 'hp', amount: 25, useSeconds: 1.0, cap: 6, slot: 3 },
+  large_hp: { id: 'large_hp', name: 'First Aid', stat: 'hp', amount: 50, useSeconds: 2.0, cap: 3, slot: 4 },
+  medkit: { id: 'medkit', name: 'Med Kit', stat: 'hp', amount: 100, useSeconds: 3.5, cap: 2, slot: 5 },
+  small_shield: { id: 'small_shield', name: 'Mini Shield', stat: 'shield', amount: 25, useSeconds: 1.0, cap: 6, slot: 6 },
+  large_shield: { id: 'large_shield', name: 'Big Shield', stat: 'shield', amount: 50, useSeconds: 2.0, cap: 3, slot: 7 },
+};
+
+export const HEAL_BY_SLOT: Readonly<Record<number, HealId>> = {
+  3: 'small_hp',
+  4: 'large_hp',
+  5: 'medkit',
+  6: 'small_shield',
+  7: 'large_shield',
+};
+
+export interface WeaponSlot {
+  readonly id: WeaponId;
+  readonly rarity: Rarity;
+  mag: number;
+}
+
+export interface UseState {
+  readonly heal: HealId;
+  remaining: number;
+  readonly total: number;
+}
+
+export interface Inventory {
+  slots: [WeaponSlot | null, WeaponSlot | null];
+  activeSlot: number;
+  lastWeaponSlot: 0 | 1;
+  ammo: Record<AmmoType, number>;
+  heals: Record<HealId, number>;
+  cooldown: number;
+  reloading: number;
+  reloadTotal: number;
+  using: UseState | null;
+}
+
+export function createInventory(): Inventory {
+  return {
+    slots: [null, null],
+    activeSlot: 1,
+    lastWeaponSlot: 0,
+    ammo: { light: 0, medium: 0, shells: 0, heavy: 0 },
+    heals: { small_hp: 0, large_hp: 0, medkit: 0, small_shield: 0, large_shield: 0 },
+    cooldown: 0,
+    reloading: 0,
+    reloadTotal: 0,
+    using: null,
+  };
+}
+
+export function giveFreeroamLoadout(inv: Inventory): void {
+  inv.slots = [
+    { id: 'ar', rarity: 'rare', mag: WEAPONS.ar.mag },
+    { id: 'shotgun', rarity: 'rare', mag: WEAPONS.shotgun.mag },
+  ];
+  inv.activeSlot = 1;
+  inv.lastWeaponSlot = 0;
+  inv.ammo = { light: 120, medium: 180, shells: 30, heavy: 18 };
+  inv.heals = { small_hp: 3, large_hp: 1, medkit: 1, small_shield: 2, large_shield: 1 };
+  inv.cooldown = 0;
+  inv.reloading = 0;
+  inv.reloadTotal = 0;
+  inv.using = null;
+}
+
+export function activeWeapon(inv: Inventory): WeaponSlot | null {
+  if (inv.activeSlot === 1) return inv.slots[0];
+  if (inv.activeSlot === 2) return inv.slots[1];
+  return null;
+}
+
+export function selectHotbar(inv: Inventory, slot: number): boolean {
+  if (slot < 1 || slot > 7) return false;
+  if (slot === inv.activeSlot) return false;
+  if (slot === 1 && !inv.slots[0]) return false;
+  if (slot === 2 && !inv.slots[1]) return false;
+  const heal = HEAL_BY_SLOT[slot];
+  if (heal && inv.heals[heal] <= 0) return false;
+  inv.activeSlot = slot;
+  if (slot === 1) inv.lastWeaponSlot = 0;
+  if (slot === 2) inv.lastWeaponSlot = 1;
+  inv.reloading = 0;
+  inv.reloadTotal = 0;
+  inv.using = null;
+  inv.cooldown = Math.max(inv.cooldown, 0.22);
+  return true;
+}
+
+export function swapWeaponSlot(inv: Inventory): boolean {
+  const next = inv.activeSlot === 1 ? 2 : 1;
+  return selectHotbar(inv, next);
+}
+
+export function addAmmo(inv: Inventory, type: AmmoType, count: number): number {
+  const max = AMMO[type].max;
+  const before = inv.ammo[type];
+  inv.ammo[type] = Math.min(max, before + count);
+  return inv.ammo[type] - before;
+}
+
+export function addHeal(inv: Inventory, id: HealId, count: number): number {
+  const cap = HEALS[id].cap;
+  const before = inv.heals[id];
+  inv.heals[id] = Math.min(cap, before + count);
+  return inv.heals[id] - before;
+}
+
+export function pickupWeapon(inv: Inventory, id: WeaponId, rarity: Rarity, mag: number, forceSwap: boolean): WeaponSlot | null {
+  const incoming: WeaponSlot = { id, rarity, mag };
+  const incomingRank = RARITY_INDEX[rarity];
+  for (let i = 0; i < 2; i++) {
+    const existing = inv.slots[i];
+    if (existing && existing.id === id) {
+      if (incomingRank > RARITY_INDEX[existing.rarity]) {
+        inv.slots[i] = incoming;
+        if (inv.activeSlot === i + 1) inv.reloading = 0;
+        return existing;
+      }
+      if (!forceSwap) return null;
+    }
+  }
+  if (!inv.slots[0]) {
+    inv.slots[0] = incoming;
+    if (inv.activeSlot > 2 || !activeWeapon(inv)) {
+      inv.activeSlot = 1;
+      inv.lastWeaponSlot = 0;
+    }
+    return null;
+  }
+  if (!inv.slots[1]) {
+    inv.slots[1] = incoming;
+    return null;
+  }
+  if (!forceSwap) return null;
+  const replaceIdx = inv.activeSlot === 2 ? 1 : inv.activeSlot === 1 ? 0 : inv.lastWeaponSlot;
+  const dropped = inv.slots[replaceIdx];
+  inv.slots[replaceIdx] = incoming;
+  inv.activeSlot = replaceIdx + 1;
+  inv.lastWeaponSlot = replaceIdx;
+  inv.reloading = 0;
+  return dropped;
+}
+
+export function startReload(inv: Inventory): boolean {
+  const weapon = activeWeapon(inv);
+  if (!weapon || inv.reloading > 0) return false;
+  const def = WEAPONS[weapon.id];
+  if (weapon.mag >= def.mag || inv.ammo[def.ammo] <= 0) return false;
+  const total = def.reloadSeconds * rarityDef(weapon.rarity).reloadMult;
+  inv.reloading = total;
+  inv.reloadTotal = total;
+  inv.using = null;
+  return true;
+}
+
+export function finishReload(inv: Inventory): void {
+  const weapon = activeWeapon(inv);
+  inv.reloading = 0;
+  inv.reloadTotal = 0;
+  if (!weapon) return;
+  const def = WEAPONS[weapon.id];
+  const need = def.mag - weapon.mag;
+  const take = Math.min(need, inv.ammo[def.ammo]);
+  weapon.mag += take;
+  inv.ammo[def.ammo] -= take;
+}

@@ -1,0 +1,210 @@
+import { BTN, withSlot, type InputFrame, type SimCommand } from '../sim/input.ts';
+import { clamp, wrapAngle } from '../sim/math.ts';
+
+export const INPUT_TUNE = {
+  mouseSensitivity: 0.0022,
+  adsSensitivityShare: 0.55,
+  pitchMin: -1.32,
+  pitchMax: 1.32,
+} as const;
+
+export interface DriveLook {
+  readonly pixelsX: number;
+  readonly pixelsY: number;
+  readonly back: boolean;
+}
+
+export interface Controls {
+  yaw: number;
+  pitch: number;
+  readonly locked: boolean;
+  readonly lookBehind: boolean;
+  readonly freeLookActive: boolean;
+  freeLookYaw: number;
+  freeLookPitch: number;
+  queueCommand(cmd: SimCommand): void;
+  sample(active: boolean, ads: boolean, driving: boolean): InputFrame;
+  readDriveLook(): DriveLook;
+  requestLock(canvas: HTMLCanvasElement): void;
+}
+
+export function createControls(win: Window, canvas: HTMLCanvasElement): Controls {
+  const keys = new Set<string>();
+  let mouseLeft = false;
+  let mouseRight = false;
+  let yaw = 0;
+  let pitch = -0.06;
+  let freeLookYaw = 0;
+  let freeLookPitch = 0;
+  let locked = false;
+  let shoulderLeft = false;
+  let driveLookX = 0;
+  let driveLookY = 0;
+  let lastClientX: number | null = null;
+  let lastClientY: number | null = null;
+
+  let jumpEdge = false;
+  let crouchEdge = false;
+  let reloadEdge = false;
+  let interactFEdge = false;
+  let interactEEdge = false;
+  let fireEdge = false;
+  let swapEdge = false;
+  let slotEdge = 0;
+  let pendingCmd: SimCommand | undefined;
+
+  win.addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const code = e.code;
+    const fresh = !keys.has(code);
+    keys.add(code);
+    if (!fresh) return;
+    if (code === 'Space') jumpEdge = true;
+    else if (code === 'KeyC') crouchEdge = true;
+    else if (code === 'KeyR') reloadEdge = true;
+    else if (code === 'KeyF') interactFEdge = true;
+    else if (code === 'KeyE') interactEEdge = true;
+    else if (code === 'KeyQ') swapEdge = true;
+    else if (code === 'KeyV') shoulderLeft = !shoulderLeft;
+    else if (code === 'Digit1') slotEdge = 1;
+    else if (code === 'Digit2') slotEdge = 2;
+    else if (code === 'Digit3') slotEdge = 3;
+    else if (code === 'Digit4') slotEdge = 4;
+    else if (code === 'Digit5') slotEdge = 5;
+    else if (code === 'Digit6') slotEdge = 6;
+    else if (code === 'Digit7') slotEdge = 7;
+  });
+
+  win.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+  });
+
+  win.addEventListener('blur', () => {
+    keys.clear();
+    mouseLeft = false;
+    mouseRight = false;
+    lastClientX = null;
+    lastClientY = null;
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 0) {
+      mouseLeft = true;
+      fireEdge = true;
+    } else if (e.button === 2) {
+      mouseRight = true;
+    }
+  });
+
+  win.addEventListener('mouseup', (e) => {
+    if (e.button === 0) mouseLeft = false;
+    else if (e.button === 2) mouseRight = false;
+  });
+
+  win.addEventListener('contextmenu', (e) => {
+    if (locked || e.target === canvas) e.preventDefault();
+  });
+
+  win.addEventListener('wheel', (e) => {
+    if (!locked) return;
+    if (Math.abs(e.deltaY) > 4) swapEdge = true;
+  }, { passive: true });
+
+  win.addEventListener('mousemove', (e) => {
+    if (locked) {
+      const sens = INPUT_TUNE.mouseSensitivity * (mouseRight ? INPUT_TUNE.adsSensitivityShare : 1);
+      if (keys.has('AltLeft') || keys.has('AltRight')) {
+        freeLookYaw = wrapAngle(freeLookYaw - e.movementX * sens);
+        freeLookPitch = clamp(freeLookPitch - e.movementY * sens, -0.7, 0.7);
+      } else {
+        yaw = wrapAngle(yaw - e.movementX * sens);
+        pitch = clamp(pitch - e.movementY * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
+      }
+      return;
+    }
+    if (e.target === canvas) {
+      if (lastClientX !== null && lastClientY !== null) {
+        driveLookX += e.clientX - lastClientX;
+        driveLookY += e.clientY - lastClientY;
+      }
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+    } else {
+      lastClientX = null;
+      lastClientY = null;
+    }
+  });
+
+  win.document.addEventListener('pointerlockchange', () => {
+    locked = win.document.pointerLockElement === canvas;
+    if (!locked) {
+      mouseLeft = false;
+      mouseRight = false;
+    }
+  });
+
+  return {
+    get yaw() { return yaw; },
+    set yaw(v) { yaw = wrapAngle(v); },
+    get pitch() { return pitch; },
+    set pitch(v) { pitch = clamp(v, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax); },
+    get locked() { return locked; },
+    get lookBehind() { return mouseRight || keys.has('KeyC'); },
+    get freeLookActive() { return keys.has('AltLeft') || keys.has('AltRight'); },
+    get freeLookYaw() { return freeLookYaw; },
+    set freeLookYaw(v) { freeLookYaw = v; },
+    get freeLookPitch() { return freeLookPitch; },
+    set freeLookPitch(v) { freeLookPitch = v; },
+    queueCommand(cmd) {
+      pendingCmd = cmd;
+    },
+    readDriveLook() {
+      const pixelsX = driveLookX;
+      const pixelsY = driveLookY;
+      driveLookX = 0;
+      driveLookY = 0;
+      return { pixelsX, pixelsY, back: mouseRight || keys.has('KeyC') };
+    },
+    requestLock(target) {
+      if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
+        void Promise.resolve(target.requestPointerLock()).catch(() => {});
+      }
+    },
+    sample(active, ads, driving) {
+      let b = 0;
+      if (active) {
+        b |= BTN.ACTIVE;
+        if (keys.has('KeyW') || keys.has('ArrowUp')) b |= BTN.FWD;
+        if (keys.has('KeyS') || keys.has('ArrowDown')) b |= BTN.BACK;
+        if (keys.has('KeyA') || keys.has('ArrowLeft')) b |= BTN.LEFT;
+        if (keys.has('KeyD') || keys.has('ArrowRight')) b |= BTN.RIGHT;
+        if (keys.has('Space')) b |= BTN.JUMP;
+        if (keys.has('ShiftLeft') || keys.has('ShiftRight')) b |= BTN.SPRINT;
+        if (keys.has('KeyC') || keys.has('ControlLeft')) b |= BTN.CROUCH;
+        if (mouseLeft) b |= BTN.FIRE;
+        if (mouseRight || (!driving && ads)) b |= BTN.ADS;
+        if (driving ? keys.has('KeyF') : (keys.has('KeyF') || keys.has('KeyE'))) b |= BTN.INTERACT;
+        if (keys.has('KeyH')) b |= BTN.HORN;
+        if (shoulderLeft) b |= BTN.SHOULDER_L;
+        if (jumpEdge) b |= BTN.JUMP_P;
+        if (crouchEdge) b |= BTN.CROUCH_P;
+        if (reloadEdge) b |= BTN.RELOAD_P;
+        if (driving ? interactFEdge : (interactFEdge || interactEEdge)) b |= BTN.INTERACT_P;
+        if (fireEdge) b |= BTN.FIRE_P;
+        if (swapEdge) b |= BTN.SWAP_P;
+        if (slotEdge > 0) b = withSlot(b, slotEdge);
+      }
+      jumpEdge = false;
+      crouchEdge = false;
+      reloadEdge = false;
+      interactFEdge = false;
+      interactEEdge = false;
+      fireEdge = false;
+      swapEdge = false;
+      slotEdge = 0;
+      const cmd = pendingCmd;
+      pendingCmd = undefined;
+      return cmd ? { b, yaw, pitch, cmd } : { b, yaw, pitch };
+    },
+  };
+}

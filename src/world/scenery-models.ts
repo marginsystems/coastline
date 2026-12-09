@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { COMPACT_LENGTH, COMPACT_URL } from './traffic-lamps.ts';
+import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+
+const VIEW_DISTANCE = {
+  'mountain-road': 1200, 'beacon-reef': 960, 'night-building': 720, 'abandoned-building': 420,
+  'brick-shop': 360, 'brno-saucer': 240, 'parked-sedan': 175, pine: 260,
+  'ponderosa-mature': 260, 'ponderosa-young': 195, 'ponderosa-seedling': 100,
+  hydrant: 65, 'refuse-bin': 70, cone: 55, 'delivery-box': 45, register: 44,
+} as const;
+
+export type SceneryModel = keyof typeof VIEW_DISTANCE;
+
+const UNREFLECTED_MODELS = new Set<SceneryModel>([
+  'beacon-reef', 'pine', 'ponderosa-mature', 'ponderosa-young', 'ponderosa-seedling',
+]);
+
+export interface SceneryPlacement {
+  readonly model: SceneryModel;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly width: number;
+}
+
+const CELL_METRES = 80;
+const loader = new GLTFLoader();
+const assets = new Map<SceneryModel, Promise<THREE.Group>>();
+
+function loadModel(model: SceneryModel): Promise<THREE.Group> {
+  const existing = assets.get(model);
+  if (existing) return existing;
+  const url = model === 'parked-sedan' ? COMPACT_URL : `models/scenery/${model}.glb`;
+  const loading = loader.loadAsync(url).then(({ scene }) => {
+    scene.updateMatrixWorld(true);
+    return scene;
+  }).catch((error: unknown) => {
+    assets.delete(model);
+    throw error;
+  });
+  assets.set(model, loading);
+  return loading;
+}
+
+export function sceneryModels(placements: readonly SceneryPlacement[], castsShadow = false): THREE.Group {
+  const group = new THREE.Group();
+  const models = new Map<SceneryModel, Map<string, SceneryPlacement[]>>();
+  for (const spot of placements) {
+    let cells = models.get(spot.model);
+    if (!cells) {
+      cells = new Map();
+      models.set(spot.model, cells);
+    }
+    const key = Math.floor(spot.x / CELL_METRES) + ',' + Math.floor(spot.z / CELL_METRES);
+    const spots = cells.get(key) ?? [];
+    spots.push(spot);
+    cells.set(key, spots);
+  }
+  for (const [model, cells] of models) {
+    const sourceWidth = model === 'parked-sedan' ? COMPACT_LENGTH : 1;
+    void loadModel(model).then((scene) => {
+      for (const spots of cells.values()) {
+        const first = spots[0];
+        if (!first) continue;
+        const detail = new THREE.Group(), lod = new THREE.LOD();
+        lod.name = model;
+        lod.position.set(first.x, first.y, first.z);
+        let spread = 0;
+        const matrices = spots.map((spot) => {
+          spread = Math.max(spread, Math.hypot(spot.x - first.x, spot.z - first.z));
+          return new THREE.Matrix4().makeRotationY(spot.yaw).scale(new THREE.Vector3().setScalar(spot.width / sourceWidth))
+            .setPosition(spot.x - first.x, spot.y - first.y, spot.z - first.z);
+        });
+        scene.traverse((part) => {
+          if (!(part instanceof THREE.Mesh)) return;
+          const batch = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
+          const matrix = new THREE.Matrix4();
+          matrices.forEach((placement, index) => batch.setMatrixAt(index, matrix.multiplyMatrices(placement, part.matrixWorld)));
+          batch.computeBoundingSphere();
+          batch.receiveShadow = true;
+          batch.castShadow = castsShadow;
+          if (UNREFLECTED_MODELS.has(model)) batch.layers.set(UNREFLECTED_LAYER);
+          detail.add(batch);
+        });
+        lod.addLevel(detail, 0);
+        lod.addLevel(new THREE.Group(), VIEW_DISTANCE[model] + spread);
+        group.add(lod);
+      }
+    }).catch((error: unknown) => console.warn(`Could not load scenery model ${model}.`, error));
+  }
+  return group;
+}
