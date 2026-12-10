@@ -40,7 +40,8 @@ export function createSupplyDropState(): SupplyDropState {
   return { active: [], nextId: 1, cooldown: SUPPLY_DROP.firstDropSeconds };
 }
 
-export function spawnSupplyDropAt(state: SupplyDropState, world: World, x: number, z: number, yaw: number): FallingDrop {
+export function spawnSupplyDropAt(state: SupplyDropState, world: World, x: number, z: number, yaw: number): FallingDrop | null {
+  if (state.active.length >= SUPPLY_DROP.maxActiveDrops) return null;
   const groundY = world.groundAt(x, z);
   const drop: FallingDrop = {
     id: state.nextId++,
@@ -56,29 +57,37 @@ export function spawnSupplyDropAt(state: SupplyDropState, world: World, x: numbe
   return drop;
 }
 
-export function stepSupplyDrops(state: SupplyDropState, world: World, rng: Rng, dt: number): { readonly launched: FallingDrop | null; readonly landed: FallingDrop[] } {
+export function stepSupplyDrops(
+  state: SupplyDropState,
+  world: World,
+  rng: Rng,
+  dt: number,
+  allowLaunch = true,
+): { readonly launched: FallingDrop | null; readonly landed: FallingDrop[] } {
   let launched: FallingDrop | null = null;
   const landed: FallingDrop[] = [];
 
-  state.cooldown -= dt;
-  if (state.cooldown <= 0 && state.active.length < SUPPLY_DROP.maxActiveDrops) {
-    const idx = rng.int(0, MALIBU_DROP_SITES.length);
-    const site = MALIBU_DROP_SITES[idx] ?? [100, 20];
-    const x = site[0] + rng.range(-12, 12);
-    const z = site[1] + rng.range(-12, 12);
-    const groundY = world.groundAt(x, z);
-    const drop: FallingDrop = {
-      id: state.nextId++,
-      x,
-      z,
-      groundY,
-      yaw: rng.range(0, 6.28),
-      y: groundY + SUPPLY_DROP.fallFromMetres,
-      t: 0,
-    };
-    state.active.push(drop);
-    launched = drop;
-    state.cooldown = SUPPLY_DROP.intervalSeconds;
+  if (allowLaunch) {
+    state.cooldown -= dt;
+    if (state.cooldown <= 0 && state.active.length < SUPPLY_DROP.maxActiveDrops) {
+      const idx = rng.int(0, MALIBU_DROP_SITES.length);
+      const site = MALIBU_DROP_SITES[idx] ?? [100, 20];
+      const x = site[0] + rng.range(-12, 12);
+      const z = site[1] + rng.range(-12, 12);
+      const groundY = world.groundAt(x, z);
+      const drop: FallingDrop = {
+        id: state.nextId++,
+        x,
+        z,
+        groundY,
+        yaw: rng.range(0, 6.28),
+        y: groundY + SUPPLY_DROP.fallFromMetres,
+        t: 0,
+      };
+      state.active.push(drop);
+      launched = drop;
+      state.cooldown = SUPPLY_DROP.intervalSeconds;
+    }
   }
 
   for (let i = state.active.length - 1; i >= 0; i--) {
