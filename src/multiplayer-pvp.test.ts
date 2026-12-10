@@ -94,8 +94,8 @@ test('incoming hit and ram validation rejects forged/occluded damage, clamps wea
   assert.ok(shotgunBurst !== null && shotgunBurst >= 90, 'aggregated shotgun burst damage is preserved');
 
   assert.equal(validateIncomingBuildBreak(sender, { x: 0, y: gy, z: 216 }, world), true);
-  assert.equal(validateIncomingBuildBreak(sender, { x: 0, y: gy, z: 360 }, world), false, 'far bbreak beyond range is rejected');
-  assert.equal(validateIncomingBuildBreak(carSender, { x: 0, y: gy, z: 224 }, world), false, 'driving peer cannot forge bbreak');
+  assert.equal(validateIncomingBuildBreak(sender, { x: 0, y: gy, z: 600 }, world), false, 'far bbreak beyond range is rejected');
+  assert.equal(validateIncomingBuildBreak(carSender, { x: 0, y: gy, z: 240 }, world), false, 'driving peer cannot forge bbreak beyond ram reach');
 
   assert.notEqual(buildSig('wall', 3.2, 0, 220, 0), buildSig('wall', 3.2, 0, 220, Math.PI * 0.5), 'perpendicular walls at same cell have distinct signatures');
 });

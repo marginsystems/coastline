@@ -41,8 +41,10 @@ export const PVP_RULES = {
   killCreditWindowMs: 6000,
   dropDedupeRadius: 8,
   clipEps: 0.02,
-  maxBuildBreakRange: 85,
+  maxBuildBreakRange: 346,
   buildBreakLosTolerance: 2.4,
+  carBreakRadius: 3.2,
+  carBreakHeightTolerance: 2.4,
   incomingBreakCooldownMs: 150,
 } as const;
 
@@ -159,7 +161,11 @@ export function validateIncomingBuildBreak(
   piece: Pick<BuildPiece, 'x' | 'y' | 'z'>,
   world: World,
 ): boolean {
-  if (!sender || !sender.player.alive || sender.driving) return false;
+  if (!sender || !sender.player.alive) return false;
+  if (sender.driving) {
+    return Math.hypot(piece.x - sender.player.x, piece.z - sender.player.z) <= PVP_RULES.carBreakRadius
+      && Math.abs(piece.y - sender.player.y) <= PVP_RULES.carBreakHeightTolerance;
+  }
   const eyeY = sender.player.y + (sender.crouched ? 1.05 : 1.48);
   const dx = piece.x - sender.player.x;
   const dy = piece.y + BUILD_GRID.height * 0.5 - eyeY;
