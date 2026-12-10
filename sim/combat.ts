@@ -326,7 +326,8 @@ export function fireActorWeapon(
           hitBuild = bp;
         }
       }
-      if (hitBuild) bestDist = Math.min(wallDist, buildDist);
+      if (hitBuild && buildDist > wallDist) hitBuild = null;
+      if (hitBuild) bestDist = buildDist;
     }
 
     let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;

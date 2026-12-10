@@ -20,7 +20,7 @@ if (process.env.QA_SHOTS === '1') mkdirSync(outDir, { recursive: true });
 
 let srv = null;
 if (ownServer) {
-  srv = spawn('npx', ['vite', 'preview', '--port', '4198', '--strictPort'], {
+  srv = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vite/bin/vite.js'), 'preview', '--port', '4198', '--strictPort'], {
     cwd: process.cwd(),
     stdio: 'ignore',
   });

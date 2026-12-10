@@ -59,7 +59,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
 
   const requestLock = (target: HTMLCanvasElement): void => {
     if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
-      void Promise.resolve(target.requestPointerLock()).catch(() => {});
+      void Promise.resolve(target.requestPointerLock()).catch(() => {
+        lockAttempted = false;
+      });
     }
   };
 
