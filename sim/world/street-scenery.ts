@@ -1,5 +1,6 @@
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
+import { planCafePatios, type CafePatio } from './cafe-patio.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
@@ -40,13 +41,14 @@ interface Hydrant extends StandingProp {
 
 export type StreetObstacle = StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
-  | { readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
+  | { readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim' | 'patio'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
 );
 
 export interface StreetScenery {
   readonly planting: Yard;
   readonly trees: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
+  readonly cafePatios: readonly CafePatio[];
   readonly obstacles: readonly StreetObstacle[];
 }
 
@@ -83,7 +85,13 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
   const hydrants = planHydrants(world);
+  const cafePatios = planCafePatios(world.blocks);
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
+  for (const patio of cafePatios) {
+    for (const { x, y, z, size: [width, height, depth] } of patio.parts) {
+      obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2 });
+    }
+  }
   for (const { x, y, z, yaw, width } of hydrants) {
     obstacles.push({ kind: 'hydrant', x, y, z, yaw, halfWidth: width / 2, halfLength: width * HYDRANTS.modelDepth / 2, height: width * HYDRANTS.modelHeight });
   }
@@ -103,7 +111,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { x, z, yaw } = bin;
     obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
   }
-  return { planting, trees, hydrants, obstacles };
+  return { planting, trees, hydrants, cafePatios, obstacles };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

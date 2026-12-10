@@ -7,7 +7,7 @@ import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import {
   beachHeightAt,
   blocksNear,
-  buildingTrimNear,
+  exteriorSolidsNear,
   buildWorld,
   groundHeight,
   pushOutOfBlocks,
@@ -391,7 +391,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
           }
         }
-        for (const trim of buildingTrimNear(malibu, x, z, reach)) consider(trim);
+        for (const solid of exteriorSolidsNear(malibu, x, z, reach)) consider(solid);
       }
       for (const c of world.dynamicColliders) {
         const t = rayHitsBox(origin, dir, best, c);

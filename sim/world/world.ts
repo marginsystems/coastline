@@ -377,10 +377,10 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
   return cellsNear(world.blockCells, x, z, radius);
 }
 
-export function* buildingTrimNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid> {
+export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid> {
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
-    if (obstacle?.kind === 'building-trim') {
+    if (obstacle?.kind === 'building-trim' || obstacle?.kind === 'patio') {
       yield { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
     }
   }

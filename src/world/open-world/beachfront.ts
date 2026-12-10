@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { duneScrubPosition } from '../../../sim/world/beach-profile.ts';
+import { CAFE_PATIO } from '../../../sim/world/cafe-patio.ts';
 import { beachHeightAt, sandStartAt, shoreAt, type Block, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom } from '../random.ts';
@@ -16,8 +17,8 @@ const LOT = {
   deckHeight: 0.14,
   plankEvery: 0.43,
   plankGap: 0.024,
-  planterOffset: 0.88,
-  planterSize: [1.12, 0.39, 0.86],
+  planterOffset: CAFE_PATIO.planterOffset,
+  planterSize: CAFE_PATIO.planterSize,
   shrubSize: [1.35, 1.02, 1.35],
   gardenSize: [1.82, 1.17, 1.72],
   rearGardenOffsets: [2.9, 4.45],
@@ -95,25 +96,8 @@ const CAFE = {
   names: ['TIDELINE CAFE', 'SALTWATER GRILL'],
   signs: ['#394d48', '#554237'],
   shadeTints: [0xc3b092, 0x80948c, 0xaf7964],
-  deckHeight: 0.17,
-  deckRun: 8.2,
-  deckWest: 0.52,
-  deckEast: 0.54,
   deckColours: [0x7f6a53, 0x9e876c],
-  patioColumns: [-0.31, 0.02, 0.35],
-  chairRows: [-0.82, 0.82],
-  tableAt: 3.67,
-  tableHeight: 0.77,
-  tableSize: [1.6, 0.115, 0.86],
-  legSize: [0.11, 0.7125, 0.62],
-  legs: [-0.58, 0.58],
-  benchHeight: 0.45,
-  benchSize: [1.57, 0.105, 0.36],
-  benchLeg: [0.13, 0.42, 0.3],
-  umbrellaHeight: 2.45,
-  umbrellaMast: 0.08,
   umbrellaSize: [2.63, 0.47, 2.63],
-  terracePostSetback: 0.5,
   signGap: 2.3,
   signHeight: 1.7,
   signSize: [3.75, 1.76, 0.08],
@@ -309,37 +293,33 @@ function furnishLot(world: World, block: Block, index: number, pavers: BoxList, 
 }
 
 function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardware: BoxList, plants: BoxList): void {
-  const cafes = world.blocks.filter((block) => block.kind === 'cafe');
-  if (cafes.length === 0) return;
+  const patios = world.scenery.cafePatios;
+  if (patios.length === 0) return;
   const parasols: BoxList = [], forecourts: BoxList = [];
   const signGeometry = new THREE.PlaneGeometry(CAFE.signSize[0], CAFE.signSize[1]);
-  cafes.forEach((cafe, index) => {
-    const { deckHeight, deckRun, tableAt, tableHeight, benchHeight, umbrellaHeight, darkIron } = CAFE;
+  for (const { cafe, index, parts, umbrellas } of patios) {
+    const { deckHeight, deckRun, deckWest, deckEast, umbrellaHeight } = CAFE_PATIO;
+    const { darkIron } = CAFE;
     const x = (cafe.minX + cafe.maxX) / 2, width = cafe.maxX - cafe.minX;
     const z = cafe.maxZ;
     const plankCount = Math.ceil(deckRun / LOT.plankEvery), plank = deckRun / plankCount;
     for (let p = 0; p < plankCount; p++) {
       const tint = CAFE.deckColours[(p + index) % CAFE.deckColours.length] ?? CAFE.deckColours[0];
-      item(timber, x, deckHeight / 2, z + (p + 0.5) * plank, [width + CAFE.deckWest + CAFE.deckEast, deckHeight, plank - LOT.plankGap], tint);
+      item(timber, x, deckHeight / 2, z + (p + 0.5) * plank, [width + deckWest + deckEast, deckHeight, plank - LOT.plankGap], tint);
     }
-    for (const [column, at] of CAFE.patioColumns.entries()) {
-      const tx = x + at * width, tz = z + tableAt + (column % 2) * CAFE.terracePostSetback;
-      const wood = CAFE.deckColours[index % CAFE.deckColours.length] ?? CAFE.deckColours[0];
-      item(timber, tx, deckHeight + tableHeight, tz, CAFE.tableSize, wood);
-      for (const leg of CAFE.legs) item(hardware, tx + leg, deckHeight + CAFE.legSize[1] / 2, tz, CAFE.legSize, darkIron);
-      for (const row of CAFE.chairRows) {
-        item(timber, tx, deckHeight + benchHeight, tz + row, CAFE.benchSize, wood);
-        for (const leg of CAFE.legs) item(hardware, tx + leg, deckHeight + CAFE.benchLeg[1] / 2, tz + row, CAFE.benchLeg, darkIron);
+    const wood = CAFE.deckColours[index % CAFE.deckColours.length] ?? CAFE.deckColours[0];
+    for (const part of parts) {
+      if (part.material === 'iron') item(hardware, part.x, part.y, part.z, part.size, darkIron);
+      else {
+        const tint = part.material === 'planter' ? LOT.timber[index] ?? LOT.timber[0] : wood;
+        item(timber, part.x, part.y, part.z, part.size, tint);
       }
-      if ((index + column) % 3 === 1) continue;
-      item(hardware, tx, deckHeight + umbrellaHeight / 2, tz, [CAFE.umbrellaMast, umbrellaHeight, CAFE.umbrellaMast], darkIron);
-      item(parasols, tx, deckHeight + umbrellaHeight, tz, CAFE.umbrellaSize, CAFE.shadeTints[(index + column) % CAFE.shadeTints.length] ?? CAFE.shadeTints[0]);
+      if (part.material === 'planter') {
+        item(plants, part.x, part.y + (part.size[1] + LOT.shrubSize[1]) / 2, part.z, LOT.shrubSize, LOT.shrubs[index] ?? LOT.shrubs[0]);
+      }
     }
-    const plantZ = z + deckRun - CAFE.terracePostSetback;
-    for (const side of [-1, 1]) {
-      const px = x + side * (width / 2 - LOT.planterOffset);
-      item(timber, px, deckHeight + LOT.planterSize[1] / 2, plantZ, LOT.planterSize, LOT.timber[index] ?? LOT.timber[0]);
-      item(plants, px, deckHeight + LOT.planterSize[1] + LOT.shrubSize[1] / 2, plantZ, LOT.shrubSize, LOT.shrubs[index] ?? LOT.shrubs[0]);
+    for (const canopy of umbrellas) {
+      item(parasols, canopy.x, deckHeight + umbrellaHeight, canopy.z, CAFE.umbrellaSize, CAFE.shadeTints[(index + canopy.column) % CAFE.shadeTints.length] ?? CAFE.shadeTints[0]);
     }
     const from = Math.max(sandStartAt(world, cafe.minX), sandStartAt(world, cafe.maxX)) + CAFE.forecourtSetback;
     const run = cafe.minZ - from;
@@ -351,7 +331,7 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
     sign.position.set(sx, CAFE.signHeight, sz - CAFE.signSize[2] / 2 - CAFE.signFaceProud);
     sign.rotation.y = Math.PI;
     group.add(sign);
-  });
+  }
   group.add(
     batch('Cafe outdoor parasols', parasols, new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), new THREE.ConeGeometry(0.5, 1, 8, 1, true)),
     batch('Cafe gravel forecourts', forecourts, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 4, 3), roughness: 0.95 })),
