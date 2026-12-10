@@ -37,6 +37,13 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
     const fx = M.sin(g.yaw);
     const fz = M.cos(g.yaw);
     assert.equal(stepSprint(state, g.x - fx * 6, g.y, g.z - fz * 6, true, true, 2), null);
+    if (i === 1) {
+      assert.equal(
+        stepSprint(state, g.x + fx * 2, g.y + SPRINT_RULES.gateVerticalTolerance + 2, g.z + fz * 2, true, true, 0.2),
+        null,
+        'airborne frame outside vertical tolerance does not credit gate or drop prev position',
+      );
+    }
     const evt = stepSprint(state, g.x + fx * 4, g.y, g.z + fz * 4, true, true, 3);
     assert.ok(evt);
     if (i < state.gates.length - 1) {

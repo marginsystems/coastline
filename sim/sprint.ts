@@ -226,20 +226,26 @@ export function stepSprint(
 
   const prevX = state.hasPrev ? state.prevX : x;
   const prevZ = state.hasPrev ? state.prevZ : z;
-  state.prevX = x;
-  state.prevZ = z;
-  state.hasPrev = true;
 
   if (state.gateIndex === 0 && !state.firstGateArmed) {
     const inStartZone =
       M.hypot(x - gate.x, z - gate.z) <= SPRINT_RULES.gateStartRadius &&
       M.hypot(prevX - gate.x, prevZ - gate.z) <= SPRINT_RULES.gateStartRadius;
-    if (inStartZone) return null;
+    if (inStartZone) {
+      state.prevX = x;
+      state.prevZ = z;
+      state.hasPrev = true;
+      return null;
+    }
     state.firstGateArmed = true;
   }
 
   const dy = Math.abs(y - gate.y);
   if (dy > SPRINT_RULES.gateVerticalTolerance) return null;
+
+  state.prevX = x;
+  state.prevZ = z;
+  state.hasPrev = true;
 
   const fx = M.sin(gate.yaw);
   const fz = M.cos(gate.yaw);
