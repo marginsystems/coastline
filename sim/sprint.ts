@@ -4,6 +4,7 @@ import type { World } from './world.ts';
 export const SPRINT_RULES = {
   gateHalfWidth: 11.5,
   gateVerticalTolerance: 6.0,
+  gateStartRadius: 30,
   onFootGraceSeconds: 12.0,
   preferWithinMetres: 280,
   checkpointReward: 50,
@@ -81,6 +82,7 @@ export interface SprintState {
   prevX: number;
   prevZ: number;
   hasPrev: boolean;
+  firstGateArmed: boolean;
   bestTimes: Record<string, number>;
   completedCount: number;
   nextCourseCursor: number;
@@ -122,6 +124,7 @@ export function createSprintState(bestTimes: Record<string, number> = {}): Sprin
     prevX: 0,
     prevZ: 0,
     hasPrev: false,
+    firstGateArmed: false,
     bestTimes: { ...bestTimes },
     completedCount: 0,
     nextCourseCursor: 0,
@@ -169,6 +172,7 @@ export function startSprint(
   state.prevX = x;
   state.prevZ = z;
   state.hasPrev = true;
+  state.firstGateArmed = false;
   return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length };
 }
 
@@ -225,6 +229,14 @@ export function stepSprint(
   state.prevX = x;
   state.prevZ = z;
   state.hasPrev = true;
+
+  if (state.gateIndex === 0 && !state.firstGateArmed) {
+    const inStartZone =
+      M.hypot(x - gate.x, z - gate.z) <= SPRINT_RULES.gateStartRadius &&
+      M.hypot(prevX - gate.x, prevZ - gate.z) <= SPRINT_RULES.gateStartRadius;
+    if (inStartZone) return null;
+    state.firstGateArmed = true;
+  }
 
   const dy = Math.abs(y - gate.y);
   if (dy > SPRINT_RULES.gateVerticalTolerance) return null;
