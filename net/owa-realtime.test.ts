@@ -34,9 +34,12 @@ test('OWA 14-float state encoding preserves weapon, crouch, ADS, reload, ragdoll
   assert.equal(decoded.hammerActive, true);
   assert.ok(Math.abs(decoded.steerOrReload - 0.65) < 0.01);
   assert.equal(decoded.kills, 7);
+
+  const partial = decodeOwaState([0, 0, 0, 0, 0, 100, 50, 1, 0, 0]);
+  assert.equal(partial.weapon, null, 'missing weapon slot must decode to null, not AR');
 });
 
-test('OWA event parser validates shot, hit, ram, kill, build and drop payloads and rejects malformed frames', () => {
+test('OWA event parser validates shot, hit, ram, kill, build and drop payloads, clamps velocity, and rejects malformed frames', () => {
   assert.deepEqual(
     parseOwaGameEvent({ k: 'hit', to: 'p2', d: 42, hs: 1, w: 'ar', fx: 1, fz: 2 }),
     { k: 'hit', to: 'p2', d: 42, hs: 1, w: 'ar', fx: 1, fz: 2 },
@@ -46,9 +49,20 @@ test('OWA event parser validates shot, hit, ram, kill, build and drop payloads a
     { k: 'badd', bk: 'wall', x: 3.2, y: 0, z: 224, yaw: 0 },
   );
   assert.deepEqual(
-    parseOwaGameEvent({ k: 'kill', by: 'p1', byName: 'Ace', w: 'Pump Shotgun' }),
-    { k: 'kill', by: 'p1', byName: 'Ace', w: 'Pump Shotgun' },
+    parseOwaGameEvent({ k: 'bbreak', bk: 'wall', x: 3.2, y: 0, z: 224, yaw: 1.57 }),
+    { k: 'bbreak', bk: 'wall', x: 3.2, y: 0, z: 224, yaw: 1.57 },
   );
+  const clampedRam = parseOwaGameEvent({ k: 'ram', to: 'p2', d: 999, vx: 999, vy: 999, vz: -999, fx: 0, fz: 0 });
+  assert.deepEqual(clampedRam, {
+    k: 'ram',
+    to: 'p2',
+    d: OWA_RT.maxRamDamage,
+    vx: OWA_RT.maxRamHorizSpeed,
+    vy: OWA_RT.maxRamUpSpeed,
+    vz: -OWA_RT.maxRamHorizSpeed,
+    fx: 0,
+    fz: 0,
+  });
   assert.equal(parseOwaGameEvent({ k: 'hit', to: 'p2', d: Number.NaN, hs: 0, w: 'ar', fx: 0, fz: 0 }), null);
   assert.equal(parseOwaGameEvent({ k: 'unknown' }), null);
 });

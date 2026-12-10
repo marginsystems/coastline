@@ -1,12 +1,14 @@
-import { BUILD_GRID, placeBuildPiece, type BuildKind, type BuildPiece } from '../sim/building.ts';
+import { isBuildPlacementClear, placeBuildPiece, rayHitsBuildPiece, type BuildKind, type BuildPiece, type BuildState } from '../sim/building.ts';
 import { COMBAT_RULES, rayHitsCylinder, rayHitsVehicleOBB, type SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { clamp } from '../sim/math.ts';
+import type { PlayerState } from '../sim/player.ts';
 import { spawnSupplyDropAt } from '../sim/supply-drops.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import { WEAPONS, weaponDamageAt, type Rarity, type WeaponId } from '../sim/weapons.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import type { World } from '../sim/world.ts';
 import type { OwaGameEvent } from '../net/owa-realtime.ts';
 import type { GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -25,6 +27,15 @@ export const PVP_RULES = {
   ramRadius: 2.3,
   ramCooldownSeconds: 1.2,
   carHitDamageShare: 0.35,
+  maxOriginDrift: 6.5,
+  maxRangeSlack: 3.0,
+  losTolerance: 1.05,
+  incomingRamSpeedFactor: 0.65,
+  incomingRamMaxDist: 8.5,
+  incomingRamCooldownMs: 900,
+  incomingHitMinRatio: 0.5,
+  killCreditWindowMs: 6000,
+  dropDedupeRadius: 8,
 } as const;
 
 export interface RemoteShotHit {
@@ -87,6 +98,50 @@ export function checkRemoteShotHit(
   return best;
 }
 
+export function validateIncomingHit(
+  sender: RemoteActorView | undefined,
+  victim: PlayerState,
+  event: Extract<OwaGameEvent, { k: 'hit' }>,
+  world: World,
+  builds: BuildState,
+): number | null {
+  if (!sender || !sender.player.alive || sender.driving || !victim.alive) return null;
+  const drift = Math.hypot(event.fx - sender.player.x, event.fz - sender.player.z);
+  if (drift > PVP_RULES.maxOriginDrift) return null;
+  const eyeY = sender.player.y + (sender.crouched ? 1.05 : 1.48);
+  const targetY = victim.y + (victim.crouched ? 0.65 : 1.15);
+  const dx = victim.x - sender.player.x;
+  const dy = targetY - eyeY;
+  const dz = victim.z - sender.player.z;
+  const dist = Math.hypot(dx, dy, dz);
+  const def = WEAPONS[event.w];
+  if (dist > def.range + PVP_RULES.maxRangeSlack) return null;
+  if (dist > 1.2) {
+    const dir: Vec3 = { x: dx / dist, y: dy / dist, z: dz / dist };
+    const eye: Vec3 = { x: sender.player.x, y: eyeY, z: sender.player.z };
+    if (world.shotRayDist(eye, dir, dist) < dist - PVP_RULES.losTolerance) return null;
+    for (const bp of builds.pieces) {
+      const tb = rayHitsBuildPiece(eye, dir, dist - 0.35, bp);
+      if (tb !== null) return null;
+    }
+  }
+  const maxPerHit = weaponDamageAt(event.w, 'legendary', Math.max(0, dist - 1), event.hs === 1 ? 'head' : 'body');
+  if (maxPerHit <= 0) return null;
+  return Math.min(event.d, maxPerHit);
+}
+
+export function validateIncomingRam(
+  sender: RemoteActorView | undefined,
+  victim: PlayerState,
+  event: Extract<OwaGameEvent, { k: 'ram' }>,
+): boolean {
+  if (!sender || !sender.player.alive || !sender.driving || !victim.alive) return false;
+  if (sender.speed < PVP_RULES.ramMinSpeed * PVP_RULES.incomingRamSpeedFactor) return false;
+  if (Math.hypot(sender.player.x - victim.x, sender.player.z - victim.z) > PVP_RULES.incomingRamMaxDist) return false;
+  if (Math.hypot(event.fx - sender.player.x, event.fz - sender.player.z) > PVP_RULES.maxOriginDrift) return false;
+  return true;
+}
+
 export interface MultiplayerPvpDeps {
   readonly sim: CoastlineSim;
   readonly net: NetSession;
@@ -103,38 +158,55 @@ export interface MultiplayerPvpDeps {
 }
 
 export interface MultiplayerPvp {
-  resolveShotAgainstRemotes(
+  findShotRemoteHit(
     evt: Extract<SimEvent, { kind: 'shot' }>,
-    ox: number,
-    oy: number,
-    oz: number,
     rarity: Rarity,
     remotes: readonly RemoteActorView[],
   ): RemoteShotHit | null;
-  relayLocalEvent(evt: SimEvent, txOverride?: number, tyOverride?: number, tzOverride?: number, impOverride?: 'a' | 'v' | 'w' | 'r'): void;
+  commitShotRemoteHit(
+    evt: Extract<SimEvent, { kind: 'shot' }>,
+    hit: RemoteShotHit,
+    ox: number,
+    oy: number,
+    oz: number,
+  ): void;
+  relayLocalEvent(
+    evt: SimEvent,
+    txOverride?: number,
+    tyOverride?: number,
+    tzOverride?: number,
+    impOverride?: 'a' | 'v' | 'w' | 'r',
+    headshotOverride?: boolean,
+  ): void;
   stepVehicleRams(heroVeh: Vehicle | null, isDriving: boolean, remotes: readonly RemoteActorView[], dt: number): void;
   handleRemoteEvent(fromId: string, fromName: string, event: OwaGameEvent, remotes: readonly RemoteActorView[]): void;
 }
 
-const buildSig = (bk: BuildKind, x: number, y: number, z: number): string =>
-  `${bk}:${Math.round(x * 10)}:${Math.round(y * 10)}:${Math.round(z * 10)}`;
+const yawQuarter = (bk: BuildKind, yaw: number): number =>
+  bk === 'floor' ? 0 : (((Math.round(yaw / (Math.PI * 0.5)) % 4) + 4) % 4);
+
+export const buildSig = (bk: BuildKind, x: number, y: number, z: number, yaw: number): string =>
+  `${bk}:${Math.round(x * 10)}:${Math.round(y * 10)}:${Math.round(z * 10)}:${yawQuarter(bk, yaw)}`;
 
 export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const ramCooldowns = new Map<string, number>();
-  const knownBuilds = new Map<number, { readonly kind: BuildKind; readonly x: number; readonly y: number; readonly z: number }>();
+  const knownBuilds = new Map<number, { readonly kind: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }>();
+  const outgoingHits = new Map<string, number>();
+  const incomingHitTimes = new Map<string, number>();
+  const incomingRamTimes = new Map<string, number>();
 
   const rememberPiece = (p: BuildPiece): void => {
-    knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z });
+    knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
   };
 
   return {
-    resolveShotAgainstRemotes(evt, ox, oy, oz, rarity, remotes) {
+    findShotRemoteHit(evt, rarity, remotes) {
       if (evt.actorId !== 1 || remotes.length === 0) return null;
       const dx = evt.tx - evt.ox;
       const dy = evt.ty - evt.oy;
       const dz = evt.tz - evt.oz;
       const dist = Math.hypot(dx, dy, dz) || 1;
-      const hit = checkRemoteShotHit(
+      return checkRemoteShotHit(
         { x: evt.ox, y: evt.oy, z: evt.oz },
         { x: dx / dist, y: dy / dist, z: dz / dist },
         dist,
@@ -142,7 +214,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         rarity,
         remotes,
       );
-      if (!hit || !hit.remote.owaId) return null;
+    },
+    commitShotRemoteHit(evt, hit, ox, oy, oz) {
+      if (!hit.remote.owaId) return;
       const tier: DamageTier = hit.driving
         ? 'vehicle'
         : hit.headshot
@@ -156,6 +230,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();
       else deps.combatSfx.playHit(hit.headshot, false);
+      outgoingHits.set(hit.remote.owaId, performance.now());
       deps.net.sendEvent({
         k: 'hit',
         to: hit.remote.owaId,
@@ -165,12 +240,32 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         fx: evt.ox,
         fz: evt.oz,
       });
-      return hit;
     },
-    relayLocalEvent(evt, txOverride, tyOverride, tzOverride, impOverride) {
+    relayLocalEvent(evt, txOverride, tyOverride, tzOverride, impOverride, headshotOverride) {
+      if (evt.kind === 'build-placed') {
+        const piece = deps.sim.builds.pieces.find((p) => p.id === evt.pieceId);
+        if (piece) {
+          rememberPiece(piece);
+          if (deps.net.state === 'online') {
+            deps.net.sendEvent({ k: 'badd', bk: piece.kind, x: piece.x, y: piece.y, z: piece.z, yaw: piece.yaw });
+          }
+        }
+        return;
+      }
+      if (evt.kind === 'build-broken') {
+        const cached = knownBuilds.get(evt.pieceId);
+        if (cached) {
+          knownBuilds.delete(evt.pieceId);
+          if (deps.net.state === 'online') {
+            deps.net.sendEvent({ k: 'bbreak', bk: cached.kind, x: cached.x, y: cached.y, z: cached.z, yaw: cached.yaw });
+          }
+        }
+        return;
+      }
       if (deps.net.state !== 'online') return;
       if (evt.kind === 'shot' && evt.actorId === 1) {
         const imp: 'a' | 'v' | 'w' | 'r' = impOverride ?? (evt.impact === 'actor' ? 'a' : evt.impact === 'vehicle' ? 'v' : evt.impact === 'world' ? 'w' : 'r');
+        const hs = headshotOverride ?? evt.headshot;
         deps.net.sendEvent({
           k: 'shot',
           w: evt.weapon,
@@ -180,21 +275,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           tx: txOverride ?? evt.tx,
           ty: tyOverride ?? evt.ty,
           tz: tzOverride ?? evt.tz,
-          hs: evt.headshot ? 1 : 0,
+          hs: hs ? 1 : 0,
           imp,
         });
-      } else if (evt.kind === 'build-placed') {
-        const piece = deps.sim.builds.pieces.find((p) => p.id === evt.pieceId);
-        if (piece) {
-          rememberPiece(piece);
-          deps.net.sendEvent({ k: 'badd', bk: piece.kind, x: piece.x, y: piece.y, z: piece.z, yaw: piece.yaw });
-        }
-      } else if (evt.kind === 'build-broken') {
-        const cached = knownBuilds.get(evt.pieceId);
-        if (cached) {
-          knownBuilds.delete(evt.pieceId);
-          deps.net.sendEvent({ k: 'bbreak', bk: cached.kind, x: cached.x, y: cached.y, z: cached.z });
-        }
       } else if (evt.kind === 'supply-drop' && evt.stage === 'launched' && deps.net.isRoomHost) {
         const drop = deps.sim.supplyDrops.active[deps.sim.supplyDrops.active.length - 1];
         if (drop) deps.net.sendEvent({ k: 'drop', x: drop.x, z: drop.z, yaw: drop.yaw });
@@ -221,14 +304,16 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         deps.audio.play('impact', 0.45);
         deps.cameraRig.shakeCar(0.18);
         deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, 'body');
+        outgoingHits.set(r.owaId, performance.now());
         deps.net.sendEvent({ k: 'ram', to: r.owaId, d: dmg, vx, vy, vz, fx: heroVeh.car.x, fz: heroVeh.car.z });
       }
     },
     handleRemoteEvent(fromId, fromName, event, remotes) {
       const me = deps.sim.primaryHuman();
       const myId = deps.net.selfId;
+      const sender = remotes.find((r) => r.owaId === fromId);
+      const now = performance.now();
       if (event.k === 'shot') {
-        const sender = remotes.find((r) => r.owaId === fromId);
         if (sender && !sender.driving) {
           deps.rigPool.getOrCreate(sender.id, 0x38bdf8).kickGun(event.w === 'shotgun' ? 0.14 : 0.08);
         }
@@ -238,11 +323,21 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         else if (event.imp === 'v' || event.imp === 'w') deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
         deps.combatSfx.playShot(event.w, Math.hypot(event.ox - me.player.x, event.oz - me.player.z));
       } else if (event.k === 'hit' && myId && event.to === myId) {
+        const minMs = WEAPONS[event.w].pellets > 1 ? 10 : WEAPONS[event.w].interval * 1000 * PVP_RULES.incomingHitMinRatio;
+        const lastHit = incomingHitTimes.get(fromId) ?? -Infinity;
+        if (now - lastHit < minMs) return;
+        const validDmg = validateIncomingHit(sender, me.player, event, deps.sim.world, deps.sim.builds);
+        if (validDmg === null) return;
+        incomingHitTimes.set(fromId, now);
         const wName = WEAPONS[event.w].name;
-        const res = deps.sim.applyExternalDamage(1, fromName, wName, event.d, event.fx, event.fz);
+        const res = deps.sim.applyExternalDamage(1, fromName, wName, validDmg, event.fx, event.fz);
         deps.dispatchEvents(res.events);
         if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: wName });
       } else if (event.k === 'ram' && myId && event.to === myId) {
+        const lastRam = incomingRamTimes.get(fromId) ?? -Infinity;
+        if (now - lastRam < PVP_RULES.incomingRamCooldownMs) return;
+        if (!validateIncomingRam(sender, me.player, event)) return;
+        incomingRamTimes.set(fromId, now);
         const res = deps.sim.applyExternalDamage(1, fromName, 'Malibu Coupe', event.d, event.fx, event.fz, { vx: event.vx, vy: event.vy, vz: event.vz });
         deps.dispatchEvents(res.events);
         deps.audio.play('impact', 0.5);
@@ -250,16 +345,20 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (event.k === 'kill') {
         deps.onFootHud.pushFeed(`${event.byName} eliminated ${fromName} (${event.w})`);
         if (myId && event.by === myId) {
-          me.kills++;
-          const bal = deps.garageSession.adjustCash(PVP_RULES.killReward);
-          me.cash = bal;
-          deps.combatSfx.playHit(true, true);
-          deps.hud.toast(`+$${PVP_RULES.killReward}  ·  Eliminated ${fromName}`, 'best');
+          const hitAt = outgoingHits.get(fromId);
+          if (hitAt !== undefined && now - hitAt <= PVP_RULES.killCreditWindowMs) {
+            outgoingHits.delete(fromId);
+            me.kills++;
+            const bal = deps.garageSession.adjustCash(PVP_RULES.killReward);
+            me.cash = bal;
+            deps.combatSfx.playHit(true, true);
+            deps.hud.toast(`+$${PVP_RULES.killReward}  ·  Eliminated ${fromName}`, 'best');
+          }
         }
       } else if (event.k === 'badd') {
-        const sig = buildSig(event.bk, event.x, event.y, event.z);
-        const dup = deps.sim.builds.pieces.some((p) => buildSig(p.kind, p.x, p.y, p.z) === sig);
-        if (!dup && deps.sim.builds.pieces.length < BUILD_GRID.maxPieces) {
+        const sig = buildSig(event.bk, event.x, event.y, event.z, event.yaw);
+        const dup = deps.sim.builds.pieces.some((p) => buildSig(p.kind, p.x, p.y, p.z, p.yaw) === sig);
+        if (!dup && isBuildPlacementClear(event.bk, event.x, event.y, event.z, event.yaw, deps.sim.world, deps.sim.builds, deps.sim.vehicles)) {
           const placed = placeBuildPiece(deps.sim.builds, { kind: event.bk, x: event.x, y: event.y, z: event.z, yaw: event.yaw, valid: true }, 9000);
           if (placed) {
             rememberPiece(placed);
@@ -268,8 +367,8 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           }
         }
       } else if (event.k === 'bbreak') {
-        const sig = buildSig(event.bk, event.x, event.y, event.z);
-        const idx = deps.sim.builds.pieces.findIndex((p) => buildSig(p.kind, p.x, p.y, p.z) === sig);
+        const sig = buildSig(event.bk, event.x, event.y, event.z, event.yaw);
+        const idx = deps.sim.builds.pieces.findIndex((p) => buildSig(p.kind, p.x, p.y, p.z, p.yaw) === sig);
         if (idx >= 0) {
           const piece = deps.sim.builds.pieces[idx];
           if (piece) knownBuilds.delete(piece.id);
@@ -278,10 +377,11 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
         }
       } else if (event.k === 'drop') {
-        const dup = deps.sim.supplyDrops.active.some((d) => Math.hypot(d.x - event.x, d.z - event.z) < 8);
+        if (deps.net.hostId !== fromId) return;
+        const dup = deps.sim.supplyDrops.active.some((d) => Math.hypot(d.x - event.x, d.z - event.z) < PVP_RULES.dropDedupeRadius);
         if (!dup) {
-          spawnSupplyDropAt(deps.sim.supplyDrops, deps.sim.world, event.x, event.z, event.yaw);
-          deps.hud.toast('Supply Drop incoming over Malibu', 'best');
+          const spawned = spawnSupplyDropAt(deps.sim.supplyDrops, deps.sim.world, event.x, event.z, event.yaw);
+          if (spawned) deps.hud.toast('Supply Drop incoming over Malibu', 'best');
         }
       }
     },

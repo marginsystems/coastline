@@ -604,6 +604,7 @@ async function boot(): Promise<void> {
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });
+    sim.remoteManagedDrops = net.state === 'online' && !net.isRoomHost;
     const remotes = net.remoteActors(dt);
     latestRemotes = remotes;
     pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
