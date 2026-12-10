@@ -1,5 +1,6 @@
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import { pushOutOfBlocks } from './world/world.ts';
 import type { BoxCollider, World } from './world.ts';
 
@@ -56,9 +57,59 @@ export function snapYaw90(yaw: number): number {
 }
 
 export interface BuildVehicleBlocker {
+  readonly kind?: VehicleKind;
   readonly hp: number;
-  readonly car: { readonly x: number; readonly z: number };
+  readonly car: { readonly x: number; readonly z: number; readonly yaw?: number };
   readonly air: { readonly y: number };
+}
+
+function buildOverlapsVehicle(
+  kind: BuildKind,
+  checkX: number,
+  gy: number,
+  checkZ: number,
+  v: BuildVehicleBlocker,
+): boolean {
+  if (v.hp <= 0 || Math.abs(v.air.y - gy) >= 2.2) return false;
+  const spec = VEHICLES[v.kind ?? 'coupe'];
+  const yaw = v.car.yaw ?? 0;
+  const s = M.sin(yaw);
+  const c = M.cos(yaw);
+  const dx = checkX - v.car.x;
+  const dz = checkZ - v.car.z;
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const pad = kind === 'wall' ? 0.25 : 0.85;
+  return Math.abs(lx) < spec.halfWidth + pad && Math.abs(lz) < spec.halfLength + pad;
+}
+
+export function isBuildPlacementClear(
+  kind: BuildKind,
+  gx: number,
+  gy: number,
+  gz: number,
+  snappedYaw: number,
+  world: World,
+  state: BuildState,
+  vehicles?: readonly BuildVehicleBlocker[],
+): boolean {
+  const duplicate = state.pieces.some(
+    (p) =>
+      p.kind === kind &&
+      Math.abs(p.x - gx) < 0.2 &&
+      Math.abs(p.y - gy) < 0.2 &&
+      Math.abs(p.z - gz) < 0.2 &&
+      (kind === 'floor' || Math.abs(M.sin(p.yaw - snappedYaw)) < 0.1),
+  );
+  if (duplicate || state.pieces.length >= BUILD_GRID.maxPieces) return false;
+  const half = BUILD_GRID.cell * 0.5;
+  const checkX = kind === 'wall' ? gx + M.sin(snappedYaw) * half : gx;
+  const checkZ = kind === 'wall' ? gz + M.cos(snappedYaw) * half : gz;
+  const checkR = kind === 'wall' ? 0.38 : 1.05;
+  if (world.isDeepWater(gx, gz)) return false;
+  if (pushOutOfBlocks(world.malibu, checkX, checkZ, checkR, gy + 0.12, BUILD_GRID.height * 0.85) !== null) return false;
+  if (vehicles && vehicles.some((v) => buildOverlapsVehicle(kind, checkX, gy, checkZ, v))) return false;
+  return true;
 }
 
 export function computeBuildPreview(
@@ -84,26 +135,7 @@ export function computeBuildPreview(
   const level = Math.max(0, Math.round((py - ground) / h));
   const gy = ground + level * h;
   const snappedYaw = snapYaw90(yaw + extraRotSteps * M.PI * 0.5);
-
-  const duplicate = state.pieces.some(
-    (p) =>
-      p.kind === kind &&
-      Math.abs(p.x - gx) < 0.2 &&
-      Math.abs(p.y - gy) < 0.2 &&
-      Math.abs(p.z - gz) < 0.2 &&
-      (kind === 'floor' || Math.abs(M.sin(p.yaw - snappedYaw)) < 0.1),
-  );
-  const half = cell * 0.5;
-  const checkX = kind === 'wall' ? gx + M.sin(snappedYaw) * half : gx;
-  const checkZ = kind === 'wall' ? gz + M.cos(snappedYaw) * half : gz;
-  const checkR = kind === 'wall' ? 0.38 : 1.05;
-  const blockedByWorld =
-    world.isDeepWater(gx, gz) ||
-    pushOutOfBlocks(world.malibu, checkX, checkZ, checkR, gy + 0.12, h * 0.85) !== null;
-  const blockedByVehicle = vehicles
-    ? vehicles.some((v) => v.hp > 0 && Math.abs(v.air.y - gy) < 2.2 && M.hypot(v.car.x - checkX, v.car.z - checkZ) < 2.35)
-    : false;
-  const valid = !duplicate && !blockedByWorld && !blockedByVehicle && state.pieces.length < BUILD_GRID.maxPieces;
+  const valid = isBuildPlacementClear(kind, gx, gy, gz, snappedYaw, world, state, vehicles);
   return { kind, x: gx, y: gy, z: gz, yaw: snappedYaw, valid };
 }
 
@@ -191,32 +223,28 @@ export function rampPieceSurfaceY(piece: BuildPiece, x: number, z: number): numb
   return piece.y + u * BUILD_GRID.height;
 }
 
+function slabAxis(o: number, d: number, lo: number, hi: number, tMin: number, tMax: number): { readonly min: number; readonly max: number } | null {
+  if (Math.abs(d) < 1e-8) return o < lo || o > hi ? null : { min: tMin, max: tMax };
+  const inv = 1 / d;
+  const a = (lo - o) * inv;
+  const b = (hi - o) * inv;
+  const loT = a < b ? a : b;
+  const hiT = a < b ? b : a;
+  const nextMin = loT > tMin ? loT : tMin;
+  const nextMax = hiT < tMax ? hiT : tMax;
+  return nextMin > nextMax ? null : { min: nextMin, max: nextMax };
+}
+
 export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piece: BuildPiece): number | null {
   const b = buildPieceBox(piece);
-  let tMin = 0.02;
-  let tMax = maxDist;
-  const axes: readonly (readonly [number, number, number, number])[] = [
-    [origin.x, dir.x, b.minX, b.maxX],
-    [origin.y, dir.y, b.minY, b.maxY],
-    [origin.z, dir.z, b.minZ, b.maxZ],
-  ];
-  for (const [o, d, lo, hi] of axes) {
-    if (Math.abs(d) < 1e-8) {
-      if (o < lo || o > hi) return null;
-      continue;
-    }
-    const inv = 1 / d;
-    let t1 = (lo - o) * inv;
-    let t2 = (hi - o) * inv;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
-    tMin = Math.max(tMin, t1);
-    tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return null;
-  }
+  const rx = slabAxis(origin.x, dir.x, b.minX, b.maxX, 0.02, maxDist);
+  if (!rx) return null;
+  const ry = slabAxis(origin.y, dir.y, b.minY, b.maxY, rx.min, rx.max);
+  if (!ry) return null;
+  const rz = slabAxis(origin.z, dir.z, b.minZ, b.maxZ, ry.min, ry.max);
+  if (!rz) return null;
+  const tMin = rz.min;
+  const tMax = rz.max;
   if (piece.kind !== 'ramp') return tMin >= 0.02 && tMin <= maxDist ? tMin : null;
   const half = BUILD_GRID.cell * 0.5;
   const s = M.sin(piece.yaw);

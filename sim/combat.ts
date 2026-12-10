@@ -19,6 +19,7 @@ export const COMBAT_RULES = {
   brKillReward: 350,
   explosionRadius: 7.5,
   explosionMaxDamage: 85,
+  buildTieEps: 0.002,
 } as const;
 
 export type SimEvent =
@@ -320,7 +321,7 @@ export function fireActorWeapon(
     let bestDist = wallDist;
     let hitBuild: BuildPiece | null = null;
     if (builds && builds.pieces.length > 0) {
-      let buildDist = Math.min(def.range, wallDist + 0.06);
+      let buildDist = Math.min(def.range, wallDist + COMBAT_RULES.buildTieEps);
       for (const bp of builds.pieces) {
         const tBuild = rayHitsBuildPiece(origin, dir, buildDist, bp);
         if (tBuild !== null) {
@@ -328,8 +329,8 @@ export function fireActorWeapon(
           hitBuild = bp;
         }
       }
-      if (hitBuild && buildDist > wallDist) hitBuild = null;
-      if (hitBuild) bestDist = buildDist;
+      if (hitBuild && buildDist > wallDist + COMBAT_RULES.buildTieEps) hitBuild = null;
+      if (hitBuild) bestDist = Math.min(wallDist, buildDist);
     }
 
     let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;
