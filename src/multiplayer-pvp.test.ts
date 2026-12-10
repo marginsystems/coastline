@@ -6,7 +6,7 @@ import { createCoastlineSim } from '../sim/game.ts';
 import { createPlayerState, placePlayerOnFoot } from '../sim/player.ts';
 import { createRng } from '../sim/rng.ts';
 import { createWorld } from '../sim/world.ts';
-import { buildSig, checkRemoteShotHit, PVP_RULES, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
+import { buildSig, checkRemoteShotHit, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
 function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
@@ -80,10 +80,22 @@ test('incoming hit and ram validation rejects forged/occluded damage, clamps wea
   assert.equal(blocked, null, 'incoming hit blocked by wood wall is rejected');
 
   const onFootRam = validateIncomingRam(sender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 212 });
-  assert.equal(onFootRam, false, 'on-foot peer cannot forge a vehicle ram');
+  assert.equal(onFootRam, null, 'on-foot peer cannot forge a vehicle ram');
+
+  const slowCar = makeRemote(0, gy, 222, { driving: true, speed: 3 });
+  const slowRam = validateIncomingRam(slowCar, victim, { k: 'ram', to: 'me', d: 110, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 });
+  assert.ok(slowRam !== null && slowRam <= 15, 'slow vehicle ram damage is clamped by sender speed');
 
   const carSender = makeRemote(0, gy, 222, { driving: true, speed: 12 });
-  assert.equal(validateIncomingRam(carSender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 }), true);
+  const fastRam = validateIncomingRam(carSender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 });
+  assert.ok(fastRam !== null && fastRam >= 40);
+
+  const shotgunBurst = validateIncomingHit(sender, victim, { k: 'hit', to: 'me', d: 110, hs: 0, w: 'shotgun', fx: 0, fz: 212 }, world, createBuildState());
+  assert.ok(shotgunBurst !== null && shotgunBurst >= 90, 'aggregated shotgun burst damage is preserved');
+
+  assert.equal(validateIncomingBuildBreak(sender, { x: 0, y: gy, z: 216 }, world), true);
+  assert.equal(validateIncomingBuildBreak(sender, { x: 0, y: gy, z: 360 }, world), false, 'far bbreak beyond range is rejected');
+  assert.equal(validateIncomingBuildBreak(carSender, { x: 0, y: gy, z: 224 }, world), false, 'driving peer cannot forge bbreak');
 
   assert.notEqual(buildSig('wall', 3.2, 0, 220, 0), buildSig('wall', 3.2, 0, 220, Math.PI * 0.5), 'perpendicular walls at same cell have distinct signatures');
 });

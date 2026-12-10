@@ -14,6 +14,14 @@ import {
 } from '../net/owa-realtime.ts';
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
+export const NET_RAGDOLL = {
+  initPitch: -1.25,
+  restPitch: 1.42,
+  initSpin: 2.4,
+  spinDecay: 2.2,
+  pitchRate: 3.4,
+} as const;
+
 export interface RemoteActorView {
   readonly id: number;
   readonly owaId: string | null;
@@ -222,8 +230,15 @@ export function createNetSession(
     p.alive = alive;
     p.crouched = crouched;
     p.height = crouched ? 1.12 : 1.78;
-    p.ragdoll = ragdoll ? (p.ragdoll ?? { timer: 1, roll: 0, pitch: -1.25, spin: 2.4 }) : null;
-    if (p.ragdoll) p.ragdoll.roll += p.ragdoll.spin * dt;
+    p.ragdoll = ragdoll
+      ? (p.ragdoll ?? { timer: 0, roll: 0, pitch: NET_RAGDOLL.initPitch, spin: NET_RAGDOLL.initSpin })
+      : null;
+    if (p.ragdoll) {
+      p.ragdoll.timer += dt;
+      p.ragdoll.spin *= Math.exp(-NET_RAGDOLL.spinDecay * dt);
+      p.ragdoll.roll += p.ragdoll.spin * dt;
+      p.ragdoll.pitch += (NET_RAGDOLL.restPitch - p.ragdoll.pitch) * Math.min(1, dt * NET_RAGDOLL.pitchRate);
+    }
     view.vehicleId = driving ? numericId : null;
     view.driving = driving;
     view.speed = speed;
@@ -304,7 +319,7 @@ export function createNetSession(
           blendRemote(
             key, null, 5000 + a.id, a.name,
             a.x, a.y, a.z, a.yaw, a.pitch, a.hp, a.shield, a.alive, a.vehicleId !== null,
-            a.speed ?? 0, a.paint ?? 'cobalt', 'ar', false, false, false, 0, false, false, 0, 0, dt, blend,
+            a.speed ?? 0, a.paint ?? 'cobalt', a.weapon === undefined ? 'ar' : a.weapon, false, false, false, 0, false, false, 0, a.kills ?? 0, dt, blend,
           );
         }
       }
