@@ -23,6 +23,7 @@ const DETAIL = {
   paneOffset: -0.03,
   paneRoughness: 0.38,
   paneMetalness: 0.04,
+  rainEntranceFade: 1.2,
   trim: [0x3e423d, 0x526361],
   glass: [0x88a7a9, 0xb5bdab],
   floor: [0x9e9586, 0x848271],
@@ -174,10 +175,25 @@ function mountStorefront(storefront: Storefront, index: number) {
 export function buildStorefronts(storefronts: ReadonlyMap<unknown, Storefront>) {
   const group = new THREE.Group();
   const shops = Array.from(storefronts.values(), mountStorefront);
+  const rainRoofs = Array.from(storefronts.values(), ({ wall }) => wall.find((solid) => solid.minY === STOREFRONT.height))
+    .filter((roof) => roof !== undefined);
   for (const shop of shops) group.add(shop.group);
   return {
     group, balconies: shops.map((shop) => shop.balcony),
     overlays: shops.flatMap((shop) => shop.overlays),
+    rainRoofs,
+    shelter(x: number, y: number, z: number) {
+      if (y >= STOREFRONT.height) return 0;
+      for (const shop of storefronts.values()) {
+        const dx = x - shop.x, dz = z - shop.z;
+        const inward = -(dx * shop.nx + dz * shop.nz);
+        if (inward <= 0 || inward >= STOREFRONT.depth) continue;
+        if (Math.abs(dx * shop.nz - dz * shop.nx) < shop.width / 2) {
+          return THREE.MathUtils.smoothstep(inward, 0, DETAIL.rainEntranceFade);
+        }
+      }
+      return 0;
+    },
     update(x: number, z: number, reach: number, seconds: number) {
       for (const shop of shops) shop.update(x, z, reach, seconds);
     },

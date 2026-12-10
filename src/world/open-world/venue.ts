@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import { onAnyRoad, ROADS, roadIndexAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings, STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { TOWN_LAMPS } from '../../../sim/world/town-fixtures.ts';
@@ -629,6 +630,8 @@ export interface OpenWorldVenue {
   readonly venue: Venue;
   readonly world: World;
   readonly activity: TownActivity;
+  readonly storefrontRainRoofs: readonly BuildingSolid[];
+  storefrontShelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   weather(seconds: number, forcedRain: number | null): number;
   daylight(): number;
@@ -717,6 +720,8 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   };
   return {
     venue, world, activity,
+    storefrontRainRoofs: storefronts.rainRoofs,
+    storefrontShelter: storefronts.shelter,
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, atmosphere.day, atmosphere.rain, offer);

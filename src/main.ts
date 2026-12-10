@@ -89,7 +89,7 @@ async function boot(): Promise<void> {
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
 
-  const rain = createRain(venue.rainColour, venue.rainDensity);
+  const rain = createRain(venue.rainColour, venue.rainDensity, openWorld.storefrontRainRoofs);
   rain.object.layers.set(UNREFLECTED_LAYER);
   stage.scene.add(rain.object);
 
@@ -535,13 +535,14 @@ async function boot(): Promise<void> {
     }
 
     const focusX = isDriving && heroVeh ? carX : player.x;
+    const focusY = isDriving && heroVeh ? carY : player.y;
     const focusZ = isDriving && heroVeh ? carZ : player.z;
     const focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
 
     venue.sky.follow(focusX, focusZ);
     const drawn = stage.drawnSize();
     const tier = tierAt(governor.level);
-    const shelter = venue.update({
+    const streetShelter = venue.update({
       x: focusX,
       z: focusZ,
       yaw: focusYaw,
@@ -553,6 +554,7 @@ async function boot(): Promise<void> {
       townDetailMetres: tier.townDetailMetres,
       grassDensity: tier.grassDensity,
     });
+    const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
     const exposedRain = clamp(liveRain, 0, 1) * (1 - shelter);
     const roadMoisture = clamp(liveRain, 0, 1);
 
@@ -582,11 +584,9 @@ async function boot(): Promise<void> {
       stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, exposedRain, dt);
     }
     venue.sky.update(stage.camera, elapsed);
-    if (heroVeh) {
-      const probeTex = vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
-      if (probeTex) carVisual.setReflectionProbe?.(probeTex);
-    }
-    rain.update(stage.camera, elapsed, liveRain * (1 - shelter));
+    const probeTex = heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
+    if (probeTex) carVisual.setReflectionProbe?.(probeTex);
+    rain.update(stage.camera, elapsed, liveRain * (1 - streetShelter));
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
     const rush = isDriving && heroVeh ? smoothstep(38, CAR.boostTopSpeed, heroVeh.car.speed) : 0;
@@ -596,9 +596,9 @@ async function boot(): Promise<void> {
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
 
     net.sendPose({
-      x: isDriving && heroVeh ? carX : player.x,
-      y: isDriving && heroVeh ? carY : player.y,
-      z: isDriving && heroVeh ? carZ : player.z,
+      x: focusX,
+      y: focusY,
+      z: focusZ,
       yaw: isDriving && heroVeh ? carYaw : player.yaw,
       pitch: isDriving ? 0 : player.pitch,
       hp: player.hp,
