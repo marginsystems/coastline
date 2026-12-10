@@ -17,4 +17,17 @@ test('protocol parses valid hello, input, switch, and chat frames and rejects ma
 
   const welcome = parseServerMsg(JSON.stringify({ t: 'welcome', version: 1, playerId: 7, mode: 'br', seed: 4242 }));
   assert.deepEqual(welcome, { t: 'welcome', version: 1, playerId: 7, mode: 'br', seed: 4242 });
+
+  const pose = parseClientMsg(JSON.stringify({
+    t: 'pose',
+    pose: {
+      x: 1, y: 2, z: 3, yaw: 0.4, pitch: -0.1, hp: 90, shield: 40, alive: true, driving: false, speed: 5, paint: 'blue',
+      weapon: 'sniper', crouched: true, ads: true, reloading: false, reloadProgress: 0.5, ragdoll: false, hammerActive: false, steer: 0.2, kills: 4,
+    },
+  }));
+  assert.ok(pose && pose.t === 'pose');
+  assert.equal(pose.pose.weapon, 'sniper');
+  assert.equal(pose.pose.crouched, true);
+  assert.equal(pose.pose.ads, true);
+  assert.equal(pose.pose.kills, 4);
 });

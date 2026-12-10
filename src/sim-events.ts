@@ -65,7 +65,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const def = WEAPONS[evt.weapon];
       const remotes = s.getRemotes?.() ?? [];
       const wSlot = activeWeapon(s.sim.primaryHuman().inv);
-      const remoteHit = s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null;
+      const remoteHit = evt.impact === 'remote' ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null) : null;
       if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;

@@ -36,6 +36,7 @@ export const PVP_RULES = {
   incomingHitMinRatio: 0.5,
   killCreditWindowMs: 6000,
   dropDedupeRadius: 8,
+  clipEps: 0.02,
 } as const;
 
 export interface RemoteShotHit {
@@ -155,6 +156,7 @@ export interface MultiplayerPvpDeps {
   readonly garageSession: GarageSession;
   readonly cameraRig: HybridCamera;
   dispatchEvents(events: readonly SimEvent[]): void;
+  getRemotes(): readonly RemoteActorView[];
 }
 
 export interface MultiplayerPvp {
@@ -199,6 +201,13 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
   };
 
+  deps.sim.remoteShotClip = (origin, dir, maxDist) => {
+    const remotes = deps.getRemotes();
+    if (remotes.length === 0) return null;
+    const hit = checkRemoteShotHit(origin, dir, maxDist, 'ar', 'rare', remotes);
+    return hit ? hit.t : null;
+  };
+
   return {
     findShotRemoteHit(evt, rarity, remotes) {
       if (evt.actorId !== 1 || remotes.length === 0) return null;
@@ -209,7 +218,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       return checkRemoteShotHit(
         { x: evt.ox, y: evt.oy, z: evt.oz },
         { x: dx / dist, y: dy / dist, z: dz / dist },
-        dist,
+        dist + PVP_RULES.clipEps,
         evt.weapon,
         rarity,
         remotes,
