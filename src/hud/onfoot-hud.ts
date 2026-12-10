@@ -1,6 +1,6 @@
 import type { BuildKind } from '../../sim/building.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
-import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
+import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
 export const ONFOOT_HUD_TUNE = {
@@ -103,7 +103,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let xhRadius = 9;
   let xhKick = 0;
   let heartbeatDue = 0;
-  let wasUsingHeal = false;
+  let wasUsingHeal: { heal: HealId; count: number } | null = null;
   let prevHp = 100;
   let prevShield = 50;
   const mpHandlers: (() => void)[] = [];
@@ -152,10 +152,10 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       shieldFlash.style.opacity = String(shieldAlpha);
 
       if (audioCues) {
-        if (wasUsingHeal && !h.inv.using && p.alive && (p.hp > prevHp || p.shield > prevShield)) {
+        if (wasUsingHeal && !h.inv.using && p.alive && h.inv.heals[wasUsingHeal.heal] < wasUsingHeal.count && (p.hp > prevHp || p.shield > prevShield)) {
           audioCues.onHealComplete();
         }
-        wasUsingHeal = h.inv.using !== null;
+        wasUsingHeal = h.inv.using ? { heal: h.inv.using.heal, count: h.inv.heals[h.inv.using.heal] } : null;
         prevHp = p.hp;
         prevShield = p.shield;
         if (p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold) {

@@ -360,7 +360,7 @@ export function connectOwaRealtime(
   const trySendNow = (event: OwaGameEvent, now: number): boolean => {
     if (!connected || ws.readyState !== WebSocket.OPEN) return false;
     pruneStamps(now);
-    const cosmetic = event.k === 'shot';
+    const cosmetic = event.k === 'shot' || event.k === 'horn';
     if (cosmetic && cosmeticStamps.length >= OWA_RT.maxCosmeticPerSec) return false;
     if (eventStamps.length >= OWA_RT.maxEventsPerSec) return false;
     if (!send({ t: 'event', e: compactEvent(event) })) return false;
@@ -484,7 +484,7 @@ export function connectOwaRealtime(
     sendEvent(event) {
       if (!connected) return false;
       const now = performance.now();
-      if (event.k === 'shot') return trySendNow(event, now);
+      if (event.k === 'shot' || event.k === 'horn') return trySendNow(event, now);
       if (reliableQueue.length === 0 && trySendNow(event, now)) return true;
       if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
       reliableQueue.push(event);
