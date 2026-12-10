@@ -26,6 +26,8 @@ export interface ActorSnap {
   readonly chute: 'none' | 'dive' | 'open';
   readonly speed?: number;
   readonly paint?: string;
+  readonly weapon?: WeaponId | null;
+  readonly kills?: number;
 }
 
 export interface PoseUpdate {
