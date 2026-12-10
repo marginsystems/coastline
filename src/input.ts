@@ -7,6 +7,7 @@ export const INPUT_TUNE = {
   pitchMin: -1.32,
   pitchMax: 1.32,
   maxLockRejects: 2,
+  maxQueuedCommands: 16,
 } as const;
 
 export interface DriveLook {
@@ -203,7 +204,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     set freeLookPitch(v) { freeLookPitch = v; },
     get lastClickWasLock() { return lastClickWasLock; },
     queueCommand(cmd) {
-      if (cmdQueue.length < 16) cmdQueue.push(cmd);
+      if (cmdQueue.length < INPUT_TUNE.maxQueuedCommands) cmdQueue.push(cmd);
     },
     readDriveLook() {
       const pixelsX = driveLookX;
