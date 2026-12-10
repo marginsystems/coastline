@@ -351,7 +351,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         ramCooldowns.set(r.owaId, PVP_RULES.ramCooldownSeconds);
         const speed = heroVeh.car.speed;
         const d = Math.hypot(dx, dz) || 1;
-        const dmg = Math.round(clamp(speed * 3.2, 16, 90));
+        const dmg = Math.round(clamp(speed * PVP_RULES.ramDamagePerSpeed, PVP_RULES.ramMinDamage, PVP_RULES.ramMaxDamage));
         const vx = heroVeh.car.vx * 0.85 + (dx / d) * clamp(speed * 0.45, 3, 9);
         const vz = heroVeh.car.vz * 0.85 + (dz / d) * clamp(speed * 0.45, 3, 9);
         const vy = clamp(3.6 + speed * 0.24, 4.2, 8.8);
