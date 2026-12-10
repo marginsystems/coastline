@@ -15,9 +15,7 @@ const GROUND_FOLLOW_RATE = 24;
 const KNEE_POLE_REACH_M = 0.5;
 const KNEE_POLE_FORWARD_M = 0.18;
 const GROUND_PROBE_LIFT_M = 0.55;
-const IDLE_POSE_RELEASE_RATE = 8;
-const IDLE_POSE_SETTLED_RAD = 1e-3;
-const IDLE_POSE_SETTLED_M = 1e-3;
+const IDLE_POSE_RELEASE_SECONDS = 0.32;
 
 export type GroundProbe = (x: number, y: number, z: number) => number | null;
 
@@ -29,8 +27,9 @@ interface FootStep {
 
 interface IdleFootPose {
   readonly rotation: THREE.Quaternion;
-  ankleX: number;
-  ankleZ: number;
+  readonly ankleX: number;
+  readonly ankleZ: number;
+  release: number;
 }
 
 interface FootState {
@@ -132,7 +131,9 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   function solve(f: FootState, w: number, forward: THREE.Vector3Like): void {
     f.leg.end.getWorldPosition(now);
     goal.lerpVectors(now, f.target, w);
-    const target = f.idlePose ? root.getWorldQuaternion(rootQ).multiply(f.idlePose.rotation) : f.animQ;
+    const target = f.idlePose
+      ? root.getWorldQuaternion(rootQ).multiply(f.idlePose.rotation).slerp(f.animQ, easeInOut(f.idlePose.release))
+      : f.animQ;
     f.leg.end.getWorldQuaternion(footQ).slerp(target, w);
     if (goal.distanceToSquared(now) >= IK_SKIPPED_BELOW_M * IK_SKIPPED_BELOW_M) {
       f.leg.lower.getWorldPosition(knee);
@@ -153,11 +154,13 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   }
 
   function aimAt(f: FootState, ballX: number, ballZ: number, y: number): void {
+    const animX = f.anim.x - f.animBall.x, animZ = f.anim.z - f.animBall.z;
     if (f.idlePose) {
       const rel = ankleRel.set(f.idlePose.ankleX, 0, f.idlePose.ankleZ).applyQuaternion(root.getWorldQuaternion(rootQ));
-      f.target.set(ballX + rel.x, y, ballZ + rel.z);
+      const blend = easeInOut(f.idlePose.release);
+      f.target.set(ballX + rel.x + (animX - rel.x) * blend, y, ballZ + rel.z + (animZ - rel.z) * blend);
     } else {
-      f.target.set(ballX + f.anim.x - f.animBall.x, y, ballZ + f.anim.z - f.animBall.z);
+      f.target.set(ballX + animX, y, ballZ + animZ);
     }
   }
 
@@ -261,30 +264,21 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
           }
         }
 
-        if (I.idle && f.lock && !f.idlePose) {
+        const pose = f.idlePose;
+        if (I.idle && f.lock && (!pose || pose.release > 0)) {
           const rootInv = root.getWorldQuaternion(rootQ).invert();
           const ankle = ankleRel.set(f.anim.x - f.animBall.x, 0, f.anim.z - f.animBall.z).applyQuaternion(rootInv);
+          const rotation = f.animQ.clone().premultiply(rootInv);
+          const blend = pose ? easeInOut(pose.release) : 1;
           f.idlePose = {
-            rotation: f.animQ.clone().premultiply(rootInv),
-            ankleX: ankle.x,
-            ankleZ: ankle.z,
+            rotation: pose ? pose.rotation.slerp(rotation, blend) : rotation,
+            ankleX: pose ? pose.ankleX + (ankle.x - pose.ankleX) * blend : ankle.x,
+            ankleZ: pose ? pose.ankleZ + (ankle.z - pose.ankleZ) * blend : ankle.z,
+            release: 0,
           };
-        } else if (!I.idle && f.idlePose) {
-          const pose = f.idlePose;
-          const k = approach(IDLE_POSE_RELEASE_RATE, dt);
-          const rootInv = root.getWorldQuaternion(rootQ).invert();
-          const animRel = f.animQ.clone().premultiply(rootInv);
-          const animAnkle = ankleRel.set(f.anim.x - f.animBall.x, 0, f.anim.z - f.animBall.z).applyQuaternion(rootInv);
-          pose.rotation.slerp(animRel, k);
-          pose.ankleX += (animAnkle.x - pose.ankleX) * k;
-          pose.ankleZ += (animAnkle.z - pose.ankleZ) * k;
-          if (
-            pose.rotation.angleTo(animRel) < IDLE_POSE_SETTLED_RAD &&
-            Math.abs(animAnkle.x - pose.ankleX) < IDLE_POSE_SETTLED_M &&
-            Math.abs(animAnkle.z - pose.ankleZ) < IDLE_POSE_SETTLED_M
-          ) {
-            f.idlePose = null;
-          }
+        } else if (!I.idle && pose) {
+          pose.release += dt / IDLE_POSE_RELEASE_SECONDS;
+          if (pose.release >= 1) f.idlePose = null;
         }
 
         if (f.lock) {

@@ -106,4 +106,17 @@ test('idle feet hold their position and orientation through the animated pose an
   planter.capture();
   planter.update(1 / 60, { ...idle, idle: false, gaitDriven: true, gaitContact: { L: false, R: true }, gaitSwing: { L: 0.5, R: -1 } });
   assert.ok(foot.getWorldPosition(new THREE.Vector3()).y > centre.y + 0.03);
+
+  const animated = new THREE.Quaternion();
+  const resolved = new THREE.Quaternion();
+  for (let frame = 0; frame < 44; frame++) {
+    thigh.rotation.set(0.12, 0, 0);
+    shin.rotation.set(0.1, 0, 0);
+    foot.rotation.set(0, 0, 0.5 + Math.sin(frame * 0.31) * 0.12);
+    root.updateMatrixWorld(true);
+    foot.getWorldQuaternion(animated);
+    planter.capture();
+    planter.update(1 / 60, { ...idle, idle: false, gaitDriven: true, gaitContact: { L: false, R: true }, gaitSwing: { L: 0.5, R: -1 } });
+    if (frame >= 23) assert.ok(foot.getWorldQuaternion(resolved).angleTo(animated) < 0.002);
+  }
 });
