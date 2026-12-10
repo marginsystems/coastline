@@ -62,7 +62,8 @@ export function buildLobbyRows(
     });
   }
   rows.sort((a, b) => b.kills - a.kills || (a.isSelf ? -1 : b.isSelf ? 1 : a.distanceMetres - b.distanceMetres));
-  return rows.slice(0, LOBBY_BOARD.maxRows);
+  const shownRemotes = new Set(rows.filter((r) => !r.isSelf).slice(0, LOBBY_BOARD.maxRows - 1));
+  return rows.filter((r) => r.isSelf || shownRemotes.has(r));
 }
 
 export function createLobbyBoard(root: HTMLElement): LobbyBoard {
@@ -107,11 +108,11 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
     update(online, self, remotes, focusX, focusZ) {
       if (!isOpen) return;
       const rows = buildLobbyRows(self, remotes, focusX, focusZ);
-      const nextKey = `${online ? 1 : 0}|${self.cash}|${self.streak}|${self.bestStreak}|${self.bounties}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${Math.round(r.distanceMetres / 5)}`).join(',')}`;
+      const nextKey = `${online ? 1 : 0}|${self.cash}|${self.streak}|${self.bestStreak}|${self.bounties}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
-      badge.textContent = online ? `ONLINE · ${rows.length} IN MALIBU` : 'SOLO SESSION · [P] CLOSE';
+      badge.textContent = online ? `ONLINE · ${remotes.length + 1} IN MALIBU` : 'SOLO SESSION · [P] CLOSE';
       list.textContent = '';
       for (const row of rows) {
         const el = document.createElement('div');
