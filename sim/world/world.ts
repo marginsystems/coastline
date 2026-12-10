@@ -1,6 +1,7 @@
+import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
 import { beachRelief } from './beach-profile.ts';
 import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from './cafe-patio.ts';
-import { clamp } from '../math.ts';
+import { clamp, lerp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
@@ -79,12 +80,14 @@ export interface World extends WorldLayout {
   readonly lampFalls: Map<TownLamp, LampFall>;
   readonly benchFalls: Map<CafeBench, BenchFall>;
   readonly hydrantFalls: Map<Hydrant, HydrantFall>;
+  readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
 }
 
 export function stepBreakableProps(world: World, dt: number): void {
   stepLampFalls(world.lampFalls.values(), dt);
   stepBenchFalls(world.benchFalls.values(), dt);
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
+  for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
 }
 
 export const WORLD = {
@@ -114,6 +117,14 @@ export const WORLD = {
   beachStepMetres: 4,
   sandBeyondRoad: 1.5,
   waterDepth: 0.55,
+} as const;
+
+const SAND_SURFACE = {
+  reachFromVerge: 4,
+  reachFromShore: 12,
+  wetMetres: 6,
+  dryDrop: [0.015, 0.025],
+  seaLevel: -0.32,
 } as const;
 
 function seeded(seed: number): () => number {
@@ -339,7 +350,10 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
   };
   const scenery = planStreetScenery(layout, crossings);
-  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)), lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map() };
+  return {
+    ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
+    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(),
+  };
 }
 
 export function sandStartAt(world: WorldLayout, x: number): number {
@@ -362,7 +376,7 @@ export function rampHeight(ramp: RampSpec, x: number, z: number): number {
   return ramp.height * (along / ramp.length + 0.5);
 }
 
-export function beachHeightAt(world: World, x: number, z: number, verge = sandStartAt(world, x), shore = shoreAt(world.map, x)): number {
+export function beachHeightAt(world: WorldLayout, x: number, z: number, verge = sandStartAt(world, x), shore = shoreAt(world.map, x)): number {
   if (z <= verge || z >= shore) return 0;
   let strength = 0;
   for (const [centre, reach] of world.map.shoreBays ?? []) {
@@ -370,6 +384,19 @@ export function beachHeightAt(world: World, x: number, z: number, verge = sandSt
     if (distance < 1) strength = Math.max(strength, (0.5 + 0.5 * Math.cos(distance * Math.PI)));
   }
   return strength > 0 ? strength * beachRelief(x, z, verge, shore) : 0;
+}
+
+export function sandSurfaceHeight(world: WorldLayout, x: number, z: number): number {
+  const verge = sandStartAt(world, x);
+  const shore = shoreAt(world.map, x);
+  const from = Math.min(verge - SAND_SURFACE.reachFromVerge, shore - SAND_SURFACE.reachFromShore);
+  const dryEnd = shore - SAND_SURFACE.wetMetres;
+  const dry = (at: number): number => {
+    const t = (at - from) / (dryEnd - from);
+    return -SAND_SURFACE.dryDrop[0] - t * SAND_SURFACE.dryDrop[1] + beachHeightAt(world, x, at, verge, shore);
+  };
+  if (z <= dryEnd) return dry(z);
+  return lerp(dry(dryEnd), SAND_SURFACE.seaLevel, Math.min((z - dryEnd) / SAND_SURFACE.wetMetres, 1));
 }
 
 export function groundHeight(world: World, x: number, z: number): number {
@@ -404,6 +431,12 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
   }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
+    if (obstacle?.kind === 'beach-barrel') {
+      const barrelFall = world.barrelFalls.get(obstacle);
+      yield barrelFall ? fallenBarrelBounds(obstacle, barrelFall)
+        : { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
+      continue;
+    }
     if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio' && obstacle?.kind !== 'hydrant') continue;
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
     if (obstacle.kind === 'hydrant' && hydrantFall) {
@@ -444,6 +477,7 @@ export interface Push {
   readonly lamp?: TownLamp;
   readonly bench?: CafeBench;
   readonly hydrant?: Hydrant;
+  readonly barrel?: BeachBarrel;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -498,6 +532,16 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle) return;
+    if (obstacle.kind === 'beach-barrel') {
+      const barrelFall = world.barrelFalls.get(obstacle);
+      if (barrelFall) {
+        if (!body) {
+          const bounds = fallenBarrelBounds(obstacle, barrelFall);
+          if (bottom < bounds.maxY && bottom + height >= bounds.minY) consider(box(bounds));
+        }
+        return;
+      }
+    }
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
     if (obstacle.kind === 'hydrant' && hydrantFall) {
       if (body) return;
@@ -522,6 +566,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (!push || !body) consider(push);
     else if (bench) consider({ ...push, bench });
     else if (obstacle.kind === 'hydrant') consider({ ...push, hydrant: obstacle });
+    else if (obstacle.kind === 'beach-barrel') consider({ ...push, barrel: obstacle });
     else consider(push);
   });
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
@@ -565,25 +610,26 @@ function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
 
 function pushOutOfObstacle(obstacle: StreetObstacle, x: number, z: number, radius: number, body?: Footprint): Push | null {
   const dx = x - obstacle.x, dz = z - obstacle.z;
-  if (obstacle.kind === 'tree' && !body) {
+  const round = 'radius' in obstacle;
+  if (round && !body) {
     const distance = Math.hypot(dx, dz), depth = radius + obstacle.radius - distance;
     if (depth <= 0) return null;
     const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
     return { x: nx * depth, z: nz * depth, nx, nz, depth };
   }
-  if (obstacle.kind !== 'tree' && body) {
+  if (!round && body) {
     return pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
       obstacle.x, obstacle.z, obstacle.yaw, obstacle.halfWidth, obstacle.halfLength));
   }
-  const footprint = obstacle.kind === 'tree' ? body : obstacle;
+  const footprint = round ? body : obstacle;
   if (!footprint) return null;
   const sine = Math.sin(footprint.yaw), cosine = Math.cos(footprint.yaw);
-  const direction = obstacle.kind === 'tree' ? -1 : 1;
+  const direction = round ? -1 : 1;
   const hit = circleOutOfBox({
     minX: -footprint.halfWidth, maxX: footprint.halfWidth,
     minZ: -footprint.halfLength, maxZ: footprint.halfLength,
   }, direction * (dx * cosine - dz * sine), direction * (dx * sine + dz * cosine),
-  obstacle.kind === 'tree' ? obstacle.radius : radius);
+  round ? obstacle.radius : radius);
   if (!hit || hit.depth <= 0) return null;
   return {
     x: direction * (hit.x * cosine + hit.z * sine), z: direction * (hit.z * cosine - hit.x * sine),

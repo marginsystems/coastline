@@ -1,3 +1,4 @@
+import { BARREL_FALL, planBeachBarrels, type BeachBarrel } from './beach-barrels.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
@@ -49,6 +50,7 @@ interface BoxFootprint {
 
 export type StreetObstacle = StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
+  | BeachBarrel
   | Hydrant
   | ({ readonly kind: 'planter' | 'bin' | 'building-trim' } & BoxFootprint)
   | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
@@ -58,6 +60,7 @@ export interface StreetScenery {
   readonly planting: Yard;
   readonly trees: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
+  readonly beachBarrels: readonly BeachBarrel[];
   readonly cafePatios: readonly CafePatio[];
   readonly obstacles: readonly StreetObstacle[];
 }
@@ -99,6 +102,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
   const hydrants = planHydrants(world);
+  const beachBarrels = planBeachBarrels(world);
   const cafePatios = planCafePatios(world.blocks);
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
   for (const patio of cafePatios) {
@@ -107,7 +111,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
       obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2, part });
     }
   }
-  obstacles.push(...hydrants);
+  obstacles.push(...hydrants, ...beachBarrels);
   for (const spot of trees) {
     const { tall, across, index } = townTreeScale(spot);
     const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
@@ -124,22 +128,23 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { x, z, yaw } = bin;
     obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
   }
-  return { planting, trees, hydrants, cafePatios, obstacles };
+  return { planting, trees, hydrants, beachBarrels, cafePatios, obstacles };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
-  const reachX = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 1, 0);
-  const reachZ = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 0, 1);
+  const reachX = 'radius' in obstacle ? obstacle.radius : hullReach(obstacle, 1, 0);
+  const reachZ = 'radius' in obstacle ? obstacle.radius : hullReach(obstacle, 0, 1);
   return { minX: obstacle.x - reachX, maxX: obstacle.x + reachX, minZ: obstacle.z - reachZ, maxZ: obstacle.z + reachZ };
 }
 
 export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof obstacleBounds> {
   const bounds = obstacleBounds(obstacle);
-  if (obstacle.kind === 'hydrant') {
-    bounds.minX -= HYDRANT_FALL.reach;
-    bounds.maxX += HYDRANT_FALL.reach;
-    bounds.minZ -= HYDRANT_FALL.reach;
-    bounds.maxZ += HYDRANT_FALL.reach;
+  const reach = obstacle.kind === 'hydrant' ? HYDRANT_FALL.reach : obstacle.kind === 'beach-barrel' ? BARREL_FALL.reach : 0;
+  if (reach) {
+    bounds.minX -= reach;
+    bounds.maxX += reach;
+    bounds.minZ -= reach;
+    bounds.maxZ += reach;
   }
   if (obstacle.kind === 'patio' && obstacle.part.bench) {
     bounds.minZ -= BENCH_FALL.indexMargin;

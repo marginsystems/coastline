@@ -4,6 +4,7 @@ import type { BuildPiece } from './building.ts';
 import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { tippedBenchPart, type CafeBench, type PatioPart } from './world/cafe-patio.ts';
 import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
@@ -187,14 +188,16 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
 
   const benchColliders = new Map<CafeBench, { parts: { part: PatioPart; collider: RapierCollider }[]; elapsed: number }>();
   const hydrantColliders = new Map<Hydrant, { collider: RapierCollider; elapsed: number }>();
+  const barrelColliders = new Map<BeachBarrel, { collider: RapierCollider; elapsed: number }>();
   for (const obstacle of malibu.scenery.obstacles) {
     const halfHeight = obstacle.height * 0.5;
-    const collider = obstacle.kind === 'tree'
+    const collider = 'radius' in obstacle
       ? RAPIER.ColliderDesc.cylinder(halfHeight, obstacle.radius)
       : RAPIER.ColliderDesc.cuboid(obstacle.halfWidth, halfHeight, obstacle.halfLength)
         .setRotation({ x: 0, y: M.sin(obstacle.yaw * 0.5), z: 0, w: M.cos(obstacle.yaw * 0.5) });
     const placed = world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
     if (obstacle.kind === 'hydrant') hydrantColliders.set(obstacle, { collider: placed, elapsed: 0 });
+    if (obstacle.kind === 'beach-barrel') barrelColliders.set(obstacle, { collider: placed, elapsed: 0 });
     if (obstacle.kind === 'patio' && obstacle.part.bench) {
       const { bench } = obstacle.part;
       let benchShapes = benchColliders.get(bench);
@@ -292,15 +295,31 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     return dirty;
   };
 
+  const updateBarrelColliders = (): boolean => {
+    let dirty = false;
+    for (const [barrel, fall] of malibu.barrelFalls) {
+      const shape = barrelColliders.get(barrel);
+      if (!shape || shape.elapsed === fall.elapsed) continue;
+      const { centre, rotation } = fallenBarrelPose(barrel, fall);
+      shape.collider.setTranslation(centre);
+      shape.collider.setRotation(rotation);
+      shape.elapsed = fall.elapsed;
+      dirty = true;
+    }
+    return dirty;
+  };
+
   updateLampColliders();
   updateBenchColliders();
   updateHydrantColliders();
+  updateBarrelColliders();
   world.step();
 
   const syncStorefronts = (): void => {
     let dirty = updateLampColliders();
     if (updateBenchColliders()) dirty = true;
     if (updateHydrantColliders()) dirty = true;
+    if (updateBarrelColliders()) dirty = true;
     for (const { pane, storefront } of storefrontPanes.values()) {
       if (storefront.impact && pane.isEnabled()) {
         pane.setEnabled(false);

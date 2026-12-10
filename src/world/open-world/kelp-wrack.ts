@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { lerp } from '../../../sim/math.ts';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
-import { beachHeightAt, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
+import { sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom, type Random } from '../random.ts';
 
@@ -24,13 +23,8 @@ export const KELP_WRACK = {
   yawJitter: 0.32,
   lift: 0.035,
   verge: 2.5,
-  sandReachFromVerge: 4,
-  sandReachFromShore: 12,
   roadMargin: 3,
   dryRows: 13,
-  wetMetres: 6,
-  dryDrop: [0.015, 0.025],
-  seaLevel: -0.32,
   tint: [1, 0.86, 0.62],
   roughness: 0.88,
   specularIntensity: 0.16,
@@ -53,19 +47,6 @@ export interface KelpClump {
   readonly yaw: number;
   readonly scale: number;
   readonly variant: number;
-}
-
-export function sandSurfaceHeight(world: World, x: number, z: number): number {
-  const verge = sandStartAt(world, x);
-  const shore = shoreAt(world.map, x);
-  const from = Math.min(verge - KELP_WRACK.sandReachFromVerge, shore - KELP_WRACK.sandReachFromShore);
-  const dryEnd = shore - KELP_WRACK.wetMetres;
-  const dry = (at: number): number => {
-    const t = (at - from) / (dryEnd - from);
-    return -KELP_WRACK.dryDrop[0] - t * KELP_WRACK.dryDrop[1] + beachHeightAt(world, x, at, verge, shore);
-  };
-  if (z <= dryEnd) return dry(z);
-  return lerp(dry(dryEnd), KELP_WRACK.seaLevel, Math.min((z - dryEnd) / KELP_WRACK.wetMetres, 1));
 }
 
 function waves(random: Random, metres: number): (x: number) => number {

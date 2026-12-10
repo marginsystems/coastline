@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
-import { sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
+import { sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom } from '../random.ts';
-import { sandSurfaceHeight } from './kelp-wrack.ts';
 
 export const BEACH_SIGNS = {
   url: 'models/scenery/beach-signs.glb',
