@@ -1,6 +1,7 @@
 import { beachRelief } from './beach-profile.ts';
 import { clamp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
+import type { LampFall } from './lamp-fall.ts';
 import { obstacleBounds, planStreetScenery, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
@@ -73,6 +74,7 @@ export interface WorldLayout {
 export interface World extends WorldLayout {
   readonly scenery: StreetScenery;
   readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
+  readonly lampFalls: Map<TownLamp, LampFall>;
 }
 
 export const WORLD = {
@@ -327,7 +329,7 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
   };
   const scenery = planStreetScenery(layout, crossings);
-  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleBounds)) };
+  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleBounds)), lampFalls: new Map() };
 }
 
 export function sandStartAt(world: WorldLayout, x: number): number {
@@ -390,6 +392,7 @@ export interface Push {
   readonly nx: number;
   readonly nz: number;
   readonly depth: number;
+  readonly lamp?: TownLamp;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -449,9 +452,15 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
     const post = world.lampPosts[i];
     if (!post) return;
+    if (world.lampFalls.has(post)) {
+      if (!body && bottom < post.base + TOWN_LAMPS.baseHeight) consider(box(post));
+      return;
+    }
     const half = (bottom < post.base + TOWN_LAMPS.baseHeight ? TOWN_LAMPS.baseWidth : TOWN_LAMPS.postWidth) / 2;
-    if (body) consider(pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength, post.x, post.z, post.yaw, half, half)));
-    else consider(box(post));
+    if (body) {
+      const push = pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength, post.x, post.z, post.yaw, half, half));
+      if (push) consider({ ...push, lamp: post });
+    } else consider(box(post));
   });
   for (const mound of world.mounds) {
     const u = (x - mound.x) / mound.rx, v = (z - mound.z) / mound.rz;

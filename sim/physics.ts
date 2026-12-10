@@ -4,9 +4,10 @@ import type { BuildPiece } from './building.ts';
 import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
 import { roadSample } from './world/roads.ts';
-import { TOWN_LAMPS } from './world/town-fixtures.ts';
+import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
 import { TOWN } from './world/town.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import type { World as MalibuWorld } from './world/world.ts';
@@ -160,10 +161,18 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     );
   }
 
+  const lampColliders = new Map<TownLamp, RapierCollider>();
+  const lampAngles = new Map<TownLamp, number>();
   for (const post of malibu.lampPosts) {
-    world.createCollider(
+    const shaft = world.createCollider(
       RAPIER.ColliderDesc.cylinder(TOWN_LAMPS.height * 0.5, TOWN_LAMPS.postWidth * 0.65)
         .setTranslation(post.x, post.base + TOWN_LAMPS.height * 0.5, post.z),
+    );
+    lampColliders.set(post, shaft);
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(TOWN_LAMPS.baseWidth * 0.5, TOWN_LAMPS.baseHeight * 0.5, TOWN_LAMPS.baseWidth * 0.5)
+        .setTranslation(post.x, post.base + TOWN_LAMPS.baseHeight * 0.5, post.z)
+        .setRotation({ x: 0, y: M.sin(post.yaw * 0.5), z: 0, w: M.cos(post.yaw * 0.5) }),
     );
   }
 
@@ -211,10 +220,32 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   kcc.setMaxSlopeClimbAngle((RAPIER_KCC.maxClimbDegrees * M.PI) / 180);
   kcc.setMinSlopeSlideAngle((RAPIER_KCC.maxClimbDegrees * M.PI) / 180);
   kcc.setApplyImpulsesToDynamicBodies(false);
+  const updateLampColliders = (): boolean => {
+    let dirty = false;
+    for (const [post, fall] of malibu.lampFalls) {
+      const shaft = lampColliders.get(post);
+      const angle = lampFallAngle(fall);
+      if (!shaft || lampAngles.get(post) === angle) continue;
+      const halfHeight = TOWN_LAMPS.height * 0.5;
+      const along = M.sin(angle) * halfHeight;
+      const sine = M.sin(angle * 0.5);
+      shaft.setTranslation({
+        x: post.x + fall.x * along,
+        y: post.base + lampFallLift(angle) + M.cos(angle) * halfHeight,
+        z: post.z + fall.z * along,
+      });
+      shaft.setRotation({ x: fall.z * sine, y: 0, z: -fall.x * sine, w: M.cos(angle * 0.5) });
+      lampAngles.set(post, angle);
+      dirty = true;
+    }
+    return dirty;
+  };
+
+  updateLampColliders();
   world.step();
 
   const syncStorefronts = (): void => {
-    let dirty = false;
+    let dirty = updateLampColliders();
     for (const item of storefrontPanes) {
       const broken = item.check();
       if (broken && item.pane.isEnabled()) {

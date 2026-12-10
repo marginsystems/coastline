@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { lampFallAngle, lampFallLift, type LampFall } from '../../../sim/world/lamp-fall.ts';
 import { fixtureOutput, TOWN_LAMPS, type LampProfile } from '../../../sim/world/town-fixtures.ts';
 import { sampleAt, type Track } from '../../../sim/track.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -150,6 +151,7 @@ export interface LampSpot {
 export interface StreetLamps {
   readonly group: THREE.Group;
   readonly overlays: THREE.Object3D[];
+  setFall(index: number, fall: LampFall): void;
   setOutput(amount: number, seconds?: number, haze?: number): void;
 }
 
@@ -198,12 +200,16 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
   if (repairDoors.length > 0) group.add(boxes(repairDoors, new THREE.MeshStandardMaterial({ color: 0x626461, metalness: 0.42, roughness: 0.71 })));
   group.add(frames, lit, pools, cones);
   const previous = Array.from({ length: spots.length }, () => -1);
+  const fallen = new Map<number, number>();
+  const tilt = new THREE.Quaternion(), tiltAxis = new THREE.Vector3();
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const tint = new THREE.Color();
   const colored = [lit, pools, cones];
   const updateProfiles = (seconds: number): void => {
     if (!profiles) return;
     let first = spots.length, last = -1;
     profiles.forEach((profile, index) => {
+      if (fallen.has(index)) return;
       const intensity = fixtureOutput(profile, seconds);
       if (previous[index] === intensity || index >= spots.length) return;
       previous[index] = intensity;
@@ -229,6 +235,23 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
   cones.onAfterRender = () => { conesDrawn = true; };
   return {
     group, overlays: [pools, cones],
+    setFall(index, fall) {
+      const frame = frameAt[index];
+      const angle = lampFallAngle(fall);
+      if (!frame || fallen.get(index) === angle) return;
+      if (!fallen.has(index)) {
+        for (const batch of colored) {
+          batch.setMatrixAt(index, hidden);
+          batch.instanceMatrix.needsUpdate = true;
+        }
+      }
+      fallen.set(index, angle);
+      tiltAxis.set(fall.z, 0, -fall.x);
+      tilt.setFromAxisAngle(tiltAxis, angle).multiply(turn.setFromAxisAngle(up, frame.yaw));
+      place.set(frame.x, frame.y + lampFallLift(angle), frame.z);
+      frames.setMatrixAt(index, matrix.compose(place, tilt, unit));
+      frames.instanceMatrix.needsUpdate = true;
+    },
     setOutput(amount, seconds = 0, haze = 1) {
       const on = amount > 0.015;
       pools.visible = on || !poolsDrawn;

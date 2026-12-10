@@ -600,16 +600,22 @@ function buildLamps(world: World): { group: THREE.Group; overlays: THREE.Object3
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
   const wiring: StreetLamps[] = [];
+  const locations = new Map<World['lampPosts'][number], { lamps: StreetLamps; index: number }>();
   for (const row of world.lampRows) {
     const lamps = buildStreetLamps(roadTrack(row.road), row.lamps, row.lamps.map((lamp) => lamp.profile), TOWN.curbHeight);
     group.add(lamps.group);
     overlays.push(...lamps.overlays);
     wiring.push(lamps);
+    row.lamps.forEach((lamp, index) => locations.set(lamp, { lamps, index }));
   }
   return {
     group, overlays,
     update(day, seconds, rain) {
       const night = 1 - day;
+      for (const [lamp, fall] of world.lampFalls) {
+        const location = locations.get(lamp);
+        if (location) location.lamps.setFall(location.index, fall);
+      }
       for (const lamps of wiring) lamps.setOutput(night, seconds, rain);
     },
   };

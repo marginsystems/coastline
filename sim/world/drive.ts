@@ -2,6 +2,7 @@ import { CAR, COASTING, driveCar, finishCarStep, followTrack, strikeCar, type Ca
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
+import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
 import { groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 
@@ -132,6 +133,15 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
   for (let pass = 0; pass < DRIVE.contactPasses; pass++) {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);
     if (!push) break;
+    const closing = -(car.vx * push.nx + car.vz * push.nz);
+    if (push.lamp && closing >= LAMP_FALL.breakSpeed) {
+      world.lampFalls.set(push.lamp, createLampFall(car.vx, car.vz, closing));
+      strikeCar(car, closing * LAMP_FALL.impactDamage, -push.nx, -push.nz);
+      const lost = closing * (1 - LAMP_FALL.retainedSpeed);
+      car.vx += push.nx * lost;
+      car.vz += push.nz * lost;
+      continue;
+    }
     car.wallNx = -push.nx;
     car.wallNz = -push.nz;
     bounce(car, push);
