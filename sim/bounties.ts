@@ -16,6 +16,9 @@ export const BOUNTY_RULES = {
   preferMaxDist: 320,
   recallCooldownSeconds: 12,
   recallMinDist: 30,
+  preferIdealDist: 135,
+  preferMinPenalty: 3,
+  preferMaxPenalty: 2,
 } as const;
 
 export interface BountyState {
@@ -59,11 +62,11 @@ export function stepBounty(
     if (!b.player.alive) continue;
     const d = M.hypot(b.player.x - anchorX, b.player.z - anchorZ);
     const penalty = d < BOUNTY_RULES.preferMinDist
-      ? (BOUNTY_RULES.preferMinDist - d) * 3
+      ? (BOUNTY_RULES.preferMinDist - d) * BOUNTY_RULES.preferMinPenalty
       : d > BOUNTY_RULES.preferMaxDist
-        ? (d - BOUNTY_RULES.preferMaxDist) * 2
+        ? (d - BOUNTY_RULES.preferMaxDist) * BOUNTY_RULES.preferMaxPenalty
         : 0;
-    const score = Math.abs(d - 135) + penalty;
+    const score = Math.abs(d - BOUNTY_RULES.preferIdealDist) + penalty;
     if (score < bestScore) {
       bestScore = score;
       best = b;
