@@ -52,7 +52,7 @@ export const GOVERNOR = {
   warmupMs: 2000,
   frameCapMs: 250,
   targetMs: 1000 / 60,
-  slowSlack: 1.15,
+  slowSlack: 1.08,
   goodSlack: 1.04,
   slowWindowsToDrop: 2,
   goodWindowsToRaise: 8,
@@ -60,7 +60,7 @@ export const GOVERNOR = {
   failedRaiseWithinWindows: 12,
   headroomSlack: 0.8,
   headroomWindowsToRaise: 3,
-  headroomBlockedWindowsAfterFailedRaise: 30,
+  raiseBlockedWindowsAfterFailure: 30,
   gainWindows: 2,
   minGainShare: 0.1,
   firstNoGainLockWindows: 60,
@@ -72,14 +72,14 @@ export interface QualityGovernor {
   auto: boolean;
   fps: number;
   warmupMs: number;
-  frames: number[];
+  frameCount: number;
   elapsedMs: number;
   slowWindows: number;
   goodWindows: number;
   windowsSinceRaise: number;
   raiseAfter: number;
   headroomWindows: number;
-  headroomBlockedWindows: number;
+  raiseBlockedWindows: number;
   beforeDropMs: number | null;
   windowsSinceDrop: number;
   dropLockedWindows: number;
@@ -87,8 +87,8 @@ export interface QualityGovernor {
 }
 
 export const createQualityGovernor = (level: number = START_LEVEL): QualityGovernor => ({
-  level, auto: true, fps: 0, warmupMs: GOVERNOR.warmupMs, frames: [], elapsedMs: 0,
-  slowWindows: 0, goodWindows: 0, windowsSinceRaise: Number.POSITIVE_INFINITY, raiseAfter: GOVERNOR.goodWindowsToRaise, headroomWindows: 0, headroomBlockedWindows: 0,
+  level, auto: true, fps: 0, warmupMs: GOVERNOR.warmupMs, frameCount: 0, elapsedMs: 0,
+  slowWindows: 0, goodWindows: 0, windowsSinceRaise: Number.POSITIVE_INFINITY, raiseAfter: GOVERNOR.goodWindowsToRaise, headroomWindows: 0, raiseBlockedWindows: 0,
   beforeDropMs: null, windowsSinceDrop: 0, dropLockedWindows: 0, noGainLock: GOVERNOR.firstNoGainLockWindows,
 });
 
@@ -103,14 +103,12 @@ export function setManualLevel(governor: QualityGovernor, level: number | null):
 
 export function observeFrame(governor: QualityGovernor, frameMs: number): boolean {
   if (!(frameMs > 0)) return false;
-  const counted = Math.min(frameMs, GOVERNOR.frameCapMs);
-  governor.frames.push(counted);
-  governor.elapsedMs += counted;
+  governor.frameCount += 1;
+  governor.elapsedMs += Math.min(frameMs, GOVERNOR.frameCapMs);
   if (governor.elapsedMs < GOVERNOR.windowMs) return false;
-  const sorted = governor.frames.sort((a, b) => a - b);
-  const typical = sorted[Math.floor(sorted.length / 2)] ?? governor.elapsedMs / sorted.length;
-  governor.fps = (1000 * sorted.length) / governor.elapsedMs;
-  governor.frames = [];
+  const windowFrameMs = governor.elapsedMs / governor.frameCount;
+  governor.fps = 1000 / windowFrameMs;
+  governor.frameCount = 0;
   governor.elapsedMs = 0;
   if (governor.warmupMs > 0) {
     governor.warmupMs -= GOVERNOR.windowMs;
@@ -120,15 +118,15 @@ export function observeFrame(governor: QualityGovernor, frameMs: number): boolea
 
   const target = GOVERNOR.targetMs;
   governor.windowsSinceRaise += 1;
-  governor.slowWindows = typical > target * GOVERNOR.slowSlack ? governor.slowWindows + 1 : 0;
-  governor.goodWindows = typical < target * GOVERNOR.goodSlack ? governor.goodWindows + 1 : 0;
-  governor.headroomBlockedWindows = Math.max(0, governor.headroomBlockedWindows - 1);
-  governor.headroomWindows = typical < target * GOVERNOR.headroomSlack && governor.headroomBlockedWindows === 0 ? governor.headroomWindows + 1 : 0;
+  governor.slowWindows = windowFrameMs > target * GOVERNOR.slowSlack ? governor.slowWindows + 1 : 0;
+  governor.goodWindows = windowFrameMs < target * GOVERNOR.goodSlack ? governor.goodWindows + 1 : 0;
+  governor.raiseBlockedWindows = Math.max(0, governor.raiseBlockedWindows - 1);
+  governor.headroomWindows = windowFrameMs < target * GOVERNOR.headroomSlack ? governor.headroomWindows + 1 : 0;
   governor.dropLockedWindows = Math.max(0, governor.dropLockedWindows - 1);
   if (governor.beforeDropMs !== null) {
     governor.windowsSinceDrop += 1;
     if (governor.windowsSinceDrop >= GOVERNOR.gainWindows) {
-      const gained = typical <= governor.beforeDropMs * (1 - GOVERNOR.minGainShare);
+      const gained = windowFrameMs <= governor.beforeDropMs * (1 - GOVERNOR.minGainShare);
       governor.beforeDropMs = null;
       if (!gained) {
         governor.level -= 1;
@@ -142,11 +140,11 @@ export function observeFrame(governor: QualityGovernor, frameMs: number): boolea
     }
   }
   if (governor.slowWindows >= GOVERNOR.slowWindowsToDrop && governor.level < QUALITY_TIERS.length - 1 && governor.dropLockedWindows === 0) {
-    governor.beforeDropMs = typical;
+    governor.beforeDropMs = windowFrameMs;
     governor.windowsSinceDrop = 0;
     if (governor.windowsSinceRaise <= GOVERNOR.failedRaiseWithinWindows) {
       governor.raiseAfter = Math.min(GOVERNOR.maxGoodWindowsToRaise, governor.raiseAfter * 2);
-      governor.headroomBlockedWindows = GOVERNOR.headroomBlockedWindowsAfterFailedRaise;
+      governor.raiseBlockedWindows = GOVERNOR.raiseBlockedWindowsAfterFailure;
     }
     governor.level += 1;
     governor.slowWindows = 0;
@@ -155,7 +153,7 @@ export function observeFrame(governor: QualityGovernor, frameMs: number): boolea
     return true;
   }
   const raise = governor.goodWindows >= governor.raiseAfter || governor.headroomWindows >= GOVERNOR.headroomWindowsToRaise;
-  if (raise && governor.level > 0) {
+  if (raise && governor.level > 0 && governor.raiseBlockedWindows === 0) {
     governor.level -= 1;
     governor.goodWindows = 0;
     governor.headroomWindows = 0;
