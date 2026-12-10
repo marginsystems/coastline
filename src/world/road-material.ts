@@ -17,6 +17,8 @@ export const ROAD = {
   puddleMip: [0.40, 1.65],
   asphaltMip: 3.1,
   puddleRoughness: [0.22, 0.35],
+  puddleGlintKnee: 0.28,
+  puddleGlintRolloff: 2.4,
 } as const;
 
 export const TAR_SNAKES = {
@@ -151,10 +153,13 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   }
 }`;
 
-const TAR_SPECULAR = `#include <lights_fragment_end>
+const MALIBU_SPECULAR = `#include <lights_fragment_end>
 float tarReflectance = mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle));
 reflectedLight.directSpecular *= tarReflectance;
-reflectedLight.indirectSpecular *= tarReflectance;`;
+reflectedLight.indirectSpecular *= tarReflectance;
+vec3 puddleGlint = reflectedLight.directSpecular;
+float puddlePeak = max(puddleGlint.r, max(puddleGlint.g, puddleGlint.b)) * puddle;
+reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintKnee}) * ${ROAD.puddleGlintRolloff};`;
 
 export interface RoadSurface {
   readonly material: THREE.MeshStandardMaterial;
@@ -198,7 +203,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
 roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));')
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
-    if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', TAR_SPECULAR);
+    if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
   return { material, wetness, tarSeal, updateRain(rain, seconds) {
     const amount = Math.max(0, Math.min(1, rain));
