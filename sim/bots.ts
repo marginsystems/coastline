@@ -123,6 +123,7 @@ function hasClearSight(
   origin: { readonly x: number; readonly y: number; readonly z: number },
   dir: { readonly x: number; readonly y: number; readonly z: number },
   len: number,
+  targetId: number,
   world: World,
   ctx?: BotContext,
 ): boolean {
@@ -130,6 +131,7 @@ function hasClearSight(
   const maxReachSq = (len + BOT_TUNE.clearSightReachPad) * (len + BOT_TUNE.clearSightReachPad);
   if (ctx?.vehicles) {
     for (const v of ctx.vehicles) {
+      if (v.driverId === targetId) continue;
       const vx = v.car.x - origin.x;
       const vz = v.car.z - origin.z;
       if (vx * vx + vz * vz > maxReachSq) continue;
@@ -246,7 +248,7 @@ export function botThink(
         const dy = t.y + 1.2 - eye.y;
         const dz = t.z - p.z;
         const len = M.hypot(dx, dy, dz) || 1;
-        if (hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, world, ctx)) {
+        if (hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, t.id, world, ctx)) {
           nearestDist = d;
           nearestEnemy = t;
         }
@@ -261,7 +263,7 @@ export function botThink(
       const dy = cached.y + 1.2 - eye.y;
       const dz = cached.z - p.z;
       const len = M.hypot(dx, dy, dz) || 1;
-      if (d < BOT_TUNE.sightRange && hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, world, ctx)) {
+      if (d < BOT_TUNE.sightRange && hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, cached.id, world, ctx)) {
         nearestEnemy = cached;
         nearestDist = d;
       } else {

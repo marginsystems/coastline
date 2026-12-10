@@ -306,7 +306,7 @@ async function boot(): Promise<void> {
       hud.toast('Respawned on Main Street', 'good');
     } else if (e.code === 'KeyY' && !driving && sim.primaryHuman().player.alive) {
       const me = sim.primaryHuman();
-      const hv = sim.vehicles[0];
+      const hv = (me.lastVehicleId !== null ? sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? sim.vehicles[0];
       if (!hv || hv.hp <= 0) hud.toast('Coupe wrecked · respawning soon', 'bad');
       else if (me.recallCooldown > 0) hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
       else controls.queueCommand({ kind: 'recall-car' });
