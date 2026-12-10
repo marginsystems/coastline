@@ -38,6 +38,7 @@ export const TAR_SNAKES = {
   colour: [0.024, 0.024, 0.026],
   cover: 0.84,
   roughness: 0.62,
+  specularShare: 0.24,
 } as const;
 
 const glsl = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
@@ -149,6 +150,11 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   }
 }`;
 
+const TAR_SPECULAR = `#include <lights_fragment_end>
+float tarReflectance = mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle));
+reflectedLight.directSpecular *= tarReflectance;
+reflectedLight.indirectSpecular *= tarReflectance;`;
+
 export interface RoadSurface {
   readonly material: THREE.MeshStandardMaterial;
   readonly wetness: THREE.IUniform<number>;
@@ -191,6 +197,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
 roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));')
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
+    if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', TAR_SPECULAR);
   };
   return { material, wetness, tarSeal, updateRain(rain, seconds) {
     const amount = Math.max(0, Math.min(1, rain));
