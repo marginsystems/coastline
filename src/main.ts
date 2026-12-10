@@ -309,7 +309,7 @@ async function boot(): Promise<void> {
       const hv = sim.vehicles[0];
       if (!hv || hv.hp <= 0) hud.toast('Coupe wrecked · respawning soon', 'bad');
       else if (me.recallCooldown > 0) hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
-      else { controls.queueCommand({ kind: 'recall-car' }); hud.toast('Coupe delivered to nearest road', 'good'); }
+      else controls.queueCommand({ kind: 'recall-car' });
     } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
       buildKind = buildKind ? null : 'wall';
       hud.toast(buildKind ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');

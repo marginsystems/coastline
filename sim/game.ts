@@ -268,6 +268,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       sim.brFinished = false;
       sim.brWinnerName = null;
       bots.length = 0;
+      bounty.targetBotId = null;
+      bounty.targetName = '';
 
       if (nextMode === 'br') {
         bots.push(...spawnBots(SIM_RULES.brBotCount, world, rng.fork(30), true));
@@ -278,6 +280,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           h.player.shield = 0;
           h.player.alive = true;
           h.kills = 0;
+          h.streak = 0;
           h.place = 0;
           h.openingChestId = null;
           h.inv.slots = [null, null];
@@ -298,6 +301,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           h.player.shield = 50;
           h.player.alive = true;
           h.kills = 0;
+          h.streak = 0;
           h.place = 0;
           h.openingChestId = null;
           giveFreeroamLoadout(h.inv);
@@ -374,7 +378,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
         if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
           const hero = vehicles[0];
-          if (hero && recallVehicleNear(hero, h.player.x, h.player.z, world)) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
+          const delivered = hero !== undefined && recallVehicleNear(hero, h.player.x, h.player.z, world);
+          if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
+          events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
         }
         if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));

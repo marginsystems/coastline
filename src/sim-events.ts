@@ -145,6 +145,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const balance = s.garageSession.adjustCash(evt.delta);
       s.sim.primaryHuman().cash = balance;
       if (evt.delta > 0) s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
+    } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
+      s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
     } else if (evt.kind === 'vehicle-explode') {
       s.fx.spawnExplosion(evt.x, evt.y, evt.z);
       s.combatSfx.playExplosion();

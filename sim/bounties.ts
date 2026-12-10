@@ -79,13 +79,11 @@ export function stepBounty(
 
 export function recallVehicleNear(vehicle: Vehicle, px: number, pz: number, world: World): boolean {
   if (vehicle.hp <= 0 || vehicle.driverId !== null || vehicle.reservedBy !== null) return false;
+  if (M.hypot(vehicle.car.x - px, vehicle.car.z - pz) < BOUNTY_RULES.recallMinDist) return false;
   const hit = nearestRoadTo(world.malibu, px, pz);
   if (!hit) return false;
-  const baseIdx = hit.index;
-  const total = hit.road.samples.length;
   const step = Math.max(1, Math.round(7 / Math.max(0.5, hit.road.spacing)));
-  const idx = (baseIdx + step) % total;
-  const sample = roadSample(hit.road, idx);
+  const sample = roadSample(hit.road, hit.index + step);
   const lane = -hit.road.halfWidth * 0.45;
   const x = sample.x + sample.nx * lane;
   const z = sample.z + sample.nz * lane;
