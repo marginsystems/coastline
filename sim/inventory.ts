@@ -20,6 +20,14 @@ export const HEALS: Readonly<Record<HealId, HealDef>> = {
   large_shield: { id: 'large_shield', name: 'Big Shield', stat: 'shield', amount: 50, useSeconds: 2.0, cap: 3, slot: 7 },
 };
 
+export const HEAL_TUNE = {
+  criticalHpThreshold: 50,
+  medkitMissingThreshold: 60,
+  largeHpMissingThreshold: 30,
+  largeShieldMissingThreshold: 35,
+  slotSwitchCooldown: 0.22,
+} as const;
+
 export const HEAL_BY_SLOT: Readonly<Record<number, HealId>> = {
   3: 'small_hp',
   4: 'large_hp',
@@ -100,8 +108,75 @@ export function selectHotbar(inv: Inventory, slot: number): boolean {
   inv.reloading = 0;
   inv.reloadTotal = 0;
   inv.using = null;
-  inv.cooldown = Math.max(inv.cooldown, 0.22);
+  inv.cooldown = Math.max(inv.cooldown, HEAL_TUNE.slotSwitchCooldown);
   return true;
+}
+
+export function pickQuickHeal(
+  inv: Inventory,
+  hp: number,
+  shield: number,
+  maxHp = 100,
+  maxShield = 100,
+): HealId | null {
+  const hpMiss = Math.max(0, maxHp - hp);
+  const shMiss = Math.max(0, maxShield - shield);
+  const pickHp = (): HealId | null => {
+    if (hpMiss <= 0) return null;
+    const order: readonly HealId[] = hpMiss >= HEAL_TUNE.medkitMissingThreshold
+      ? ['medkit', 'large_hp', 'small_hp']
+      : hpMiss >= HEAL_TUNE.largeHpMissingThreshold
+        ? ['large_hp', 'small_hp', 'medkit']
+        : ['small_hp', 'large_hp', 'medkit'];
+    return order.find((id) => inv.heals[id] > 0) ?? null;
+  };
+  const pickShield = (): HealId | null => {
+    if (shMiss <= 0) return null;
+    const order: readonly HealId[] = shMiss >= HEAL_TUNE.largeShieldMissingThreshold
+      ? ['large_shield', 'small_shield']
+      : ['small_shield', 'large_shield'];
+    return order.find((id) => inv.heals[id] > 0) ?? null;
+  };
+  if (hp <= HEAL_TUNE.criticalHpThreshold && hpMiss > 0) return pickHp() ?? pickShield();
+  return pickShield() ?? pickHp();
+}
+
+export function tryStartHeal(
+  inv: Inventory,
+  healId: HealId,
+  hp: number,
+  shield: number,
+  maxHp = 100,
+  maxShield = 100,
+): boolean {
+  if (inv.using || inv.heals[healId] <= 0) return false;
+  const def = HEALS[healId];
+  if (def.stat === 'hp' ? hp >= maxHp : shield >= maxShield) return false;
+  inv.activeSlot = def.slot;
+  inv.reloading = 0;
+  inv.reloadTotal = 0;
+  inv.using = { heal: healId, remaining: def.useSeconds, total: def.useSeconds };
+  return true;
+}
+
+export function completeHealUse(
+  inv: Inventory,
+  hp: number,
+  shield: number,
+  maxHp = 100,
+  maxShield = 100,
+): { readonly hp: number; readonly shield: number; readonly heal: HealId } | null {
+  if (!inv.using) return null;
+  const def = HEALS[inv.using.heal];
+  const nextHp = def.stat === 'hp' ? Math.min(maxHp, hp + def.amount) : hp;
+  const nextShield = def.stat === 'shield' ? Math.min(maxShield, shield + def.amount) : shield;
+  inv.heals[def.id] = Math.max(0, inv.heals[def.id] - 1);
+  inv.using = null;
+  const preferred = inv.lastWeaponSlot + 1;
+  if (!selectHotbar(inv, preferred)) {
+    selectHotbar(inv, preferred === 1 ? 2 : 1);
+  }
+  return { hp: nextHp, shield: nextShield, heal: def.id };
 }
 
 export function swapWeaponSlot(inv: Inventory): boolean {

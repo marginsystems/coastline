@@ -23,6 +23,7 @@
 
 .dn.head {
   color: #ffe070;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.9), 0 0 14px rgba(255, 224, 112, 0.55), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
 .dn.shield,
@@ -36,6 +37,7 @@
 
 .dn.headKill {
   color: #ffe070;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.92), 0 0 18px rgba(255, 224, 112, 0.72), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
 .dn.vehicle {

@@ -47,6 +47,8 @@ export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
   radarMapRangeMetres: 260,
   radarFlashHoldSeconds: 0.08,
+  featMinJumpMetres: 28,
+  featMinTrapStars: 2,
   mostWantedKills: PVP_RULES.mostWantedKills,
   remoteTagLiftDriving: 0.15,
   remoteTagLiftFoot: 0.1,
@@ -60,6 +62,7 @@ export interface FreeroamActivityDeps {
   readonly hudRoot: HTMLElement;
   readonly audio: GameAudio;
   readonly combatSfx: CombatSfx;
+  onFeat?(text: string): void;
 }
 
 export interface ActivityObjectiveView {
@@ -170,6 +173,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             `${sEvt.courseName}  ·  ${sEvt.elapsed.toFixed(1)}s${tags ? `  ·  ${tags}` : ''}  ·  +$${sEvt.reward}`,
             'best',
           );
+          deps.onFeat?.(`${sEvt.courseName} in ${sEvt.elapsed.toFixed(1)}s`);
         } else if (sEvt.kind === 'sprint-cancelled' && sEvt.reason === 'abandoned') {
           deps.hud.toast('Street Sprint abandoned', 'bad');
         }
@@ -196,6 +200,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             `${jump.label}  ·  ${jump.distanceMetres}m  (${jump.airSeconds.toFixed(1)}s AIR)  ·  +$${jump.reward}`,
             'best',
           );
+          if (jump.distanceMetres >= ACTIVITY_MARKERS.featMinJumpMetres) {
+            deps.onFeat?.(`${jump.label} · ${jump.distanceMetres}m`);
+          }
         }
 
         const trapEvt = stepSpeedTraps(
@@ -221,6 +228,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapEvt.speedKmh} km/h  ${starStr}${pbTag}  ·  +$${trapEvt.reward}`,
             trapEvt.stars >= 2 || trapEvt.newBest ? 'best' : 'good',
           );
+          if (trapEvt.stars >= ACTIVITY_MARKERS.featMinTrapStars) {
+            deps.onFeat?.(`${trapEvt.speedKmh} km/h at ${trapEvt.trapName} ${starStr}`);
+          }
         }
 
         const nmEvt = stepNearMiss(

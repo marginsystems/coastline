@@ -35,6 +35,11 @@ export const COMBAT_SFX_TUNE = {
   nearMissChimeDur: 0.11,
   nearMissChimeDelay: 0.05,
   nearMissChimeVol: 0.15,
+  dryFireFreqA: 1450,
+  dryFireFreqB: 520,
+  dryFireDur: 0.032,
+  dryFireVol: 0.14,
+  dryFireNoiseCutoff: 3200,
 } as const;
 
 export interface CombatSfx {
@@ -47,6 +52,7 @@ export interface CombatSfx {
   playExplosion(): void;
   playPlayerHit(): void;
   playReload(duration: number): void;
+  playDryFire(): void;
   playChest(): void;
   playDoor(open: boolean): void;
   playHammer(hit: boolean): void;
@@ -175,6 +181,10 @@ export function createCombatSfx(): CombatSfx {
       tone(220, 380, 0.06, 0.14, 'triangle', magIn);
       noise(0.07, 0.16, 2600, bolt);
       tone(480, 660, 0.06, 0.12, 'square', bolt);
+    },
+    playDryFire() {
+      noise(COMBAT_SFX_TUNE.dryFireDur, COMBAT_SFX_TUNE.dryFireVol * 0.75, COMBAT_SFX_TUNE.dryFireNoiseCutoff);
+      tone(COMBAT_SFX_TUNE.dryFireFreqA, COMBAT_SFX_TUNE.dryFireFreqB, COMBAT_SFX_TUNE.dryFireDur, COMBAT_SFX_TUNE.dryFireVol, 'square');
     },
     playChest() {
       tone(523, 784, 0.18, 0.14, 'triangle');

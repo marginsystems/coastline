@@ -157,3 +157,32 @@ test('build vehicle clearance rejects full-span wall OBB overlapping a parked co
   const clear = isBuildPlacementClear('wall', 0, gy, 224.0, 0, sim.world, sim.builds, coupe);
   assert.equal(clear, true, 'wall placed clear ahead of coupe must be allowed');
 });
+
+test('quick-heal command and dry-fire events work deterministically on foot and restore weapon after heal', () => {
+  const sim = createCoastlineSim({ seed: 4444, startInCar: false });
+  const h = sim.primaryHuman();
+  h.player.shield = 50;
+  h.inv.activeSlot = 1;
+  h.inv.lastWeaponSlot = 0;
+
+  const frames = new Map<number, InputFrame>();
+  frames.set(1, { b: BTN.ACTIVE, yaw: h.player.yaw, pitch: 0, cmd: { kind: 'quick-heal' } });
+  sim.step(frames);
+  assert.ok(h.inv.using && h.inv.using.heal === 'small_shield', 'quick-heal starts Mini Shield immediately');
+
+  for (let i = 0; i < 130; i++) {
+    frames.set(1, { b: BTN.ACTIVE, yaw: h.player.yaw, pitch: 0 });
+    sim.step(frames);
+  }
+  assert.equal(h.player.shield, 75);
+  assert.equal(h.inv.using, null);
+  assert.equal(h.inv.activeSlot, 1, 'weapon slot is restored automatically after quick-heal finishes');
+
+  const slot0 = h.inv.slots[0];
+  assert.ok(slot0);
+  slot0.mag = 0;
+  h.inv.ammo.medium = 0;
+  frames.set(1, { b: BTN.ACTIVE | BTN.FIRE | BTN.FIRE_P, yaw: h.player.yaw, pitch: 0 });
+  const evts = sim.step(frames);
+  assert.ok(evts.some((e) => e.kind === 'dry-fire' && e.actorId === 1), 'clicking empty gun with no reserve emits dry-fire');
+});

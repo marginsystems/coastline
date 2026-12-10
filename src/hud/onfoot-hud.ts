@@ -5,6 +5,7 @@ import { WEAPONS } from '../../sim/weapons.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
+  lowAmmoRatio: 0.25,
   heartbeatIntervalSeconds: 1.05,
 } as const;
 
@@ -25,7 +26,7 @@ export interface OnFootHud {
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
   kickCrosshair(px: number): void;
-  pushFeed(text: string): void;
+  pushFeed(text: string, tone?: 'kill' | 'feat'): void;
   setMultiplayerStatus(text: string, online: boolean): void;
   onToggleMultiplayer(handler: () => void): void;
 }
@@ -53,7 +54,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click Aim · WASD · R Reload · F Car · H Coupe · B Build · Y Shoulder · P Lobby');
+  const lockHint = el('div', 'of-lock-hint', 'Click Aim · WASD · R Reload · U Heal · F Car · H Coupe · B Build · Y Shoulder · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -94,8 +95,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
-  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, wrap);
+  wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, bottom);
+  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, feed, wrap);
 
   let hitTimer = 0;
   let dmgAlpha = 0;
@@ -126,8 +127,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     kickCrosshair(px) {
       xhKick = Math.min(28, xhKick + px);
     },
-    pushFeed(text) {
-      const item = el('div', 'of-feed-item', text);
+    pushFeed(text, tone = 'kill') {
+      const item = el('div', tone === 'feat' ? 'of-feed-item feat' : 'of-feed-item', text);
       feed.prepend(item);
       while (feed.children.length > 4) feed.lastElementChild?.remove();
       window.setTimeout(() => item.remove(), 5500);
@@ -238,10 +239,14 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
           if (w) {
             const spec = WEAPONS[w.id];
             s.box.dataset['rarity'] = w.rarity;
+            if (w.mag === 0) s.box.dataset['ammo'] = 'empty';
+            else if (w.mag <= Math.ceil(spec.mag * ONFOOT_HUD_TUNE.lowAmmoRatio)) s.box.dataset['ammo'] = 'low';
+            else delete s.box.dataset['ammo'];
             s.name.textContent = spec.name;
             s.count.textContent = `${w.mag}/${h.inv.ammo[spec.ammo]}`;
           } else {
             delete s.box.dataset['rarity'];
+            delete s.box.dataset['ammo'];
             s.name.textContent = 'Empty';
             s.count.textContent = '';
           }
@@ -273,7 +278,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
           prompt.textContent = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;
           prompt.classList.add('show');
         } else if (h.inv.using) {
-          prompt.textContent = `Using heal (${h.inv.using.remaining.toFixed(1)}s)`;
+          prompt.textContent = `Using ${HEALS[h.inv.using.heal].name} (${h.inv.using.remaining.toFixed(1)}s)`;
           prompt.classList.add('show');
         } else {
           prompt.classList.remove('show');
