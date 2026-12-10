@@ -28,13 +28,14 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   const deadBanner = el('div', 'of-dead-banner');
   const mpBtn = el('button', 'mp-pill', 'SOLO · CONNECT MULTIPLAYER');
   mpBtn.type = 'button';
+  const objectivePill = el('div', 'of-objective');
 
   const crosshair = el('div', 'of-crosshair');
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · WASD Move · R Reload · F Enter Car · B Build Hammer');
+  const lockHint = el('div', 'of-lock-hint', 'Click aim · WASD Move · R Reload · F Car · Y Call Coupe · B Build · H Shoulder');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -44,6 +45,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   const hpVal = el('span', 'of-val', '100');
   const shVal = el('span', 'of-val', '50');
   const woodVal = el('span', 'of-wood', 'WOOD 300');
+  const statsVal = el('span', 'of-stats', '$0 · 0K');
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -52,7 +54,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal);
 
   const hotbar = el('div', 'of-hotbar');
   const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
@@ -75,7 +77,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
 
   bottom.append(prompt, vitals, hotbar, buildBar);
   wrap.append(crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
-  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, wrap);
+  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, wrap);
 
   let hitTimer = 0;
   let dmgAlpha = 0;
@@ -135,6 +137,22 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
         deadBanner.classList.remove('show');
       }
 
+      const drop = sim.supplyDrops.active[0];
+      const bountyBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
+      if (drop) {
+        const dm = Math.round(Math.hypot(drop.x - p.x, drop.z - p.z));
+        objectivePill.textContent = `SUPPLY DROP · ${dm}m · $250`;
+        objectivePill.dataset['kind'] = 'drop';
+        objectivePill.classList.add('show');
+      } else if (bountyBot) {
+        const bm = Math.round(Math.hypot(bountyBot.player.x - p.x, bountyBot.player.z - p.z));
+        objectivePill.textContent = `BOUNTY · ${bountyBot.name} · ${bm}m · $${sim.bounty.reward}`;
+        objectivePill.dataset['kind'] = 'bounty';
+        objectivePill.classList.add('show');
+      } else {
+        objectivePill.classList.remove('show');
+      }
+
       if (!onFoot) return;
 
       const speed = Math.hypot(p.vx, p.vz);
@@ -158,6 +176,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
       hpVal.textContent = String(Math.ceil(p.hp));
       shVal.textContent = String(Math.ceil(p.shield));
       woodVal.textContent = `WOOD ${h.materials}`;
+      statsVal.textContent = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
 
       for (let i = 0; i < 7; i++) {
         const s = slots[i];
@@ -168,9 +187,11 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
           const w = h.inv.slots[i];
           if (w) {
             const spec = WEAPONS[w.id];
+            s.box.dataset['rarity'] = w.rarity;
             s.name.textContent = spec.name;
             s.count.textContent = `${w.mag}/${h.inv.ammo[spec.ammo]}`;
           } else {
+            delete s.box.dataset['rarity'];
             s.name.textContent = 'Empty';
             s.count.textContent = '';
           }

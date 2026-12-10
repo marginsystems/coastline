@@ -304,6 +304,12 @@ async function boot(): Promise<void> {
     } else if (e.code === 'KeyN' && !driving && !sim.primaryHuman().player.alive) {
       controls.queueCommand({ kind: 'respawn' });
       hud.toast('Respawned on Main Street', 'good');
+    } else if (e.code === 'KeyY' && !driving && sim.primaryHuman().player.alive) {
+      const me = sim.primaryHuman();
+      const hv = (me.lastVehicleId !== null ? sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? sim.vehicles[0];
+      if (!hv || hv.hp <= 0) hud.toast('Coupe wrecked · respawning soon', 'bad');
+      else if (me.recallCooldown > 0) hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
+      else controls.queueCommand({ kind: 'recall-car' });
     } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
       buildKind = buildKind ? null : 'wall';
       hud.toast(buildKind ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
@@ -701,6 +707,11 @@ async function boot(): Promise<void> {
     tagViews.length = 0;
     extraDots.length = 0;
     if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
+    const bBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
+    if (bBot) {
+      extraDots.push({ x: bBot.player.x, z: bBot.player.z, kind: 'bounty', flash: true });
+      tagViews.push({ id: `bounty-${bBot.id}`, name: `BOUNTY · ${bBot.name} · $${sim.bounty.reward}`, x: bBot.player.x, y: bBot.player.y, z: bBot.player.z, wanted: true });
+    }
     for (const remote of remotes) {
       if (!remote.driving) {
         activeActorIds.add(remote.id);
@@ -736,35 +747,20 @@ async function boot(): Promise<void> {
     const pursuit = pursuitIntensity(sim.police.heat.level, POLICE.thresholds.length, nearestChaser, evadeShare(sim.police) > PURSUIT_AUDIO.evadingThreshold);
 
     audio.frame({
-      racing: isDriving && !garageSession.inGarage,
-      rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
-      throttle: isDriving ? lastCarInput.throttle : 0,
-      speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
-      slip: isDriving && heroVeh ? heroVeh.car.slip : 0,
-      drifting: isDriving && Boolean(heroVeh?.car.drifting),
-      handbrake: isDriving && lastCarInput.handbrake,
-      onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
+      racing: isDriving && !garageSession.inGarage, rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
+      throttle: isDriving ? lastCarInput.throttle : 0, speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
+      slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
+      handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
       wallContact: isDriving && Boolean(heroVeh?.car.wallContact) && (heroVeh?.car.speed ?? 0) > 3,
-      boosting: isDriving && Boolean(heroVeh?.car.boosting),
-      rain: liveRain * (1 - shelter),
-      shelter,
-      pursuit,
+      boosting: isDriving && Boolean(heroVeh?.car.boosting), rain: liveRain * (1 - shelter), shelter, pursuit,
     });
-
     hud.update({
-      speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH,
-      gear: heroVeh?.car.gear ?? 0,
-      reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5,
-      rpm: heroVeh?.car.rpm ?? 0,
-      boost: heroVeh?.car.boost ?? 1,
-      boosting: Boolean(heroVeh?.car.boosting),
-      boostCooldown: heroVeh?.car.boostCooldown ?? 0,
-      damage: heroVeh?.car.damage ?? 0,
-      driftPoints: human.drift.current,
-      driftMultiplier: human.drift.multiplier,
-      driftActive: human.drift.active,
-      total: human.drift.total,
-      bestDrift: human.drift.best,
+      speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
+      reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5, rpm: heroVeh?.car.rpm ?? 0,
+      boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
+      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh?.car.damage ?? 0,
+      driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
+      driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
     }, dt);
 
     garageSession.updateHud(

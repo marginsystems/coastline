@@ -147,6 +147,10 @@ try {
   ).then(() => true).catch(() => false);
   check(sawCameraToast, 'KeyV while driving cycles drive camera');
 
+  const objVisible = await page.locator('.of-objective.show').count();
+  const objText = (await page.locator('.of-objective').textContent()) ?? '';
+  check(objVisible === 1 && /\d+m\s+·\s+\$\d+/.test(objText), `Live Malibu objective pill active (${objText})`);
+
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1100);
   const onFootActive = await page.locator('.onfoot-hud.active').count();

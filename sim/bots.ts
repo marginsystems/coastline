@@ -1,10 +1,14 @@
+import { rayHitsBuildPiece, type BuildState } from './building.ts';
+import { rayHitsVehicleOBB } from './combat.ts';
 import { M } from './dmath.ts';
 import { clamp, wrapAngle } from './math.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, createInventory, giveFreeroamLoadout, type Inventory } from './inventory.ts';
-import { createPlayerState, placePlayerOnFoot, type PlayerState } from './player.ts';
+import { createPlayerState, MOVE, placePlayerOnFoot, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { LootState } from './loot.ts';
+import type { Vehicle } from './vehicles.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
 import { outsideZone, type ZoneState } from './zone.ts';
 import { WEAPONS } from './weapons.ts';
 import type { World } from './world.ts';
@@ -17,9 +21,20 @@ export const BOT_NAMES: readonly string[] = [
 export const BOT_TUNE = {
   sightRange: 85,
   engageRange: 64,
+  closeSwapRange: 13,
+  farSwapRange: 22,
   thinkInterval: 0.3,
   strafeFlipSeconds: 1.4,
   aimJitter: 0.085,
+  healThresholdHp: 48,
+  healCooldownSeconds: 9,
+  healAmount: 25,
+  alertDurationSeconds: 5,
+  freeroamDropChance: 0.65,
+  freeroamDropJitter: 10,
+  freeroamSpawnJitter: 16,
+  clearSightSkipDot: -3.5,
+  clearSightReachPad: 4.5,
 } as const;
 
 export interface BotActor {
@@ -35,6 +50,11 @@ export interface BotActor {
   goalZ: number;
   aimErrorYaw: number;
   aimErrorPitch: number;
+  alertTimer: number;
+  alertX: number;
+  alertZ: number;
+  healCooldown: number;
+  cachedTargetId: number | null;
   readonly skill: number;
 }
 
@@ -45,6 +65,20 @@ export interface TargetView {
   readonly z: number;
   readonly alive: boolean;
   readonly chute: string;
+}
+
+export interface BotContext {
+  readonly freeroam: boolean;
+  readonly vehicles?: readonly Vehicle[];
+  readonly builds?: BuildState | null;
+  readonly dropSites?: readonly { readonly x: number; readonly z: number }[];
+}
+
+export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
+  bot.alertTimer = BOT_TUNE.alertDurationSeconds;
+  bot.alertX = fromX;
+  bot.alertZ = fromZ;
+  bot.thinkTimer = 0;
 }
 
 export function spawnBots(count: number, world: World, rng: Rng, dropIn = false): BotActor[] {
@@ -74,10 +108,65 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       goalZ: z,
       aimErrorYaw: 0,
       aimErrorPitch: 0,
+      alertTimer: 0,
+      alertX: x,
+      alertZ: z,
+      healCooldown: 0,
+      cachedTargetId: null,
       skill: rng.range(0.45, 0.82),
     });
   }
   return bots;
+}
+
+function hasClearSight(
+  origin: { readonly x: number; readonly y: number; readonly z: number },
+  dir: { readonly x: number; readonly y: number; readonly z: number },
+  len: number,
+  targetId: number,
+  world: World,
+  ctx?: BotContext,
+): boolean {
+  if (world.shotRayDist(origin, dir, len) < len - 0.8) return false;
+  const maxReachSq = (len + BOT_TUNE.clearSightReachPad) * (len + BOT_TUNE.clearSightReachPad);
+  if (ctx?.vehicles) {
+    for (const v of ctx.vehicles) {
+      if (v.driverId === targetId) continue;
+      const vx = v.car.x - origin.x;
+      const vz = v.car.z - origin.z;
+      if (vx * vx + vz * vz > maxReachSq) continue;
+      if (vx * dir.x + vz * dir.z < BOT_TUNE.clearSightSkipDot) continue;
+      const spec = VEHICLES[v.kind];
+      const th = rayHitsVehicleOBB(origin, dir, len - 0.6, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (th !== null) return false;
+    }
+  }
+  if (ctx?.builds && ctx.builds.pieces.length > 0) {
+    for (const bp of ctx.builds.pieces) {
+      const bx = bp.x - origin.x;
+      const bz = bp.z - origin.z;
+      if (bx * bx + bz * bz > maxReachSq) continue;
+      if (bx * dir.x + bz * dir.z < BOT_TUNE.clearSightSkipDot) continue;
+      const tb = rayHitsBuildPiece(origin, dir, len - 0.6, bp);
+      if (tb !== null) return false;
+    }
+  }
+  return true;
+}
+
+function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContext): void {
+  if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
+    const drop = ctx.dropSites[rng.int(0, ctx.dropSites.length)];
+    if (drop) {
+      bot.goalX = drop.x + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
+      bot.goalZ = drop.z + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
+      return;
+    }
+  }
+  const spawns = world.map.playerSpawns;
+  const pick = spawns[rng.int(0, spawns.length)] ?? { x: 0, z: 220 };
+  bot.goalX = pick.x + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
+  bot.goalZ = pick.z + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
 }
 
 export function botThink(
@@ -88,12 +177,15 @@ export function botThink(
   world: World,
   rng: Rng,
   dt: number,
+  ctx?: BotContext,
 ): InputFrame {
   const p = bot.player;
   if (!p.alive) return { b: 0, yaw: p.yaw, pitch: p.pitch };
 
   bot.thinkTimer -= dt;
   bot.strafeTimer -= dt;
+  bot.alertTimer = Math.max(0, bot.alertTimer - dt);
+  bot.healCooldown = Math.max(0, bot.healCooldown - dt);
   if (bot.strafeTimer <= 0) {
     bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
     bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds * 1.4);
@@ -108,7 +200,8 @@ export function botThink(
   let yaw = p.yaw;
   let pitch = 0;
 
-  if (bot.thinkTimer <= 0) {
+  const doThink = bot.thinkTimer <= 0;
+  if (doThink) {
     bot.thinkTimer = BOT_TUNE.thinkInterval;
     bot.aimErrorYaw = rng.range(-BOT_TUNE.aimJitter, BOT_TUNE.aimJitter) * (1.25 - bot.skill);
     bot.aimErrorPitch = rng.range(-BOT_TUNE.aimJitter * 0.7, BOT_TUNE.aimJitter * 0.7) * (1.25 - bot.skill);
@@ -125,6 +218,13 @@ export function botThink(
           bot.goalZ = item.z;
         }
       }
+    } else if (ctx?.freeroam) {
+      if (bot.alertTimer > 0) {
+        bot.goalX = bot.alertX;
+        bot.goalZ = bot.alertZ;
+      } else if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 9 || world.isDeepWater(bot.goalX, bot.goalZ)) {
+        pickFreeroamGoal(bot, world, rng, ctx);
+      }
     } else if (outsideZone(zone, p.x, p.z) || M.hypot(p.x - zone.nextCx, p.z - zone.nextCz) > zone.nextR * 0.85) {
       bot.goalX = zone.nextCx + rng.range(-zone.nextR * 0.3, zone.nextR * 0.3);
       bot.goalZ = zone.nextCz + rng.range(-zone.nextR * 0.3, zone.nextR * 0.3);
@@ -136,32 +236,68 @@ export function botThink(
     }
   }
 
-  const weapon = activeWeapon(bot.inv);
-  if (weapon && weapon.mag === 0 && bot.inv.ammo[WEAPONS[weapon.id].ammo] > 0) {
-    b |= BTN.RELOAD_P;
-  }
-
   let nearestEnemy: TargetView | null = null;
   let nearestDist: number = BOT_TUNE.sightRange;
-  for (const t of targets) {
-    if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
-    const d = M.hypot(t.x - p.x, t.z - p.z);
-    if (d < nearestDist) {
-      const dx = t.x - p.x;
-      const dy = t.y + 1.2 - (p.y + 1.45);
-      const dz = t.z - p.z;
-      const len = M.hypot(dx, dy, dz) || 1;
-      const hit = world.shotRayDist({ x: p.x, y: p.y + 1.45, z: p.z }, { x: dx / len, y: dy / len, z: dz / len }, len);
-      if (hit >= len - 0.8) {
-        nearestDist = d;
-        nearestEnemy = t;
+  const eye = { x: p.x, y: p.y + 1.45, z: p.z };
+  if (doThink) {
+    for (const t of targets) {
+      if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
+      const d = M.hypot(t.x - p.x, t.z - p.z);
+      if (d < nearestDist) {
+        const dx = t.x - p.x;
+        const dy = t.y + 1.2 - eye.y;
+        const dz = t.z - p.z;
+        const len = M.hypot(dx, dy, dz) || 1;
+        if (hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, t.id, world, ctx)) {
+          nearestDist = d;
+          nearestEnemy = t;
+        }
       }
     }
+    bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
+  } else if (bot.cachedTargetId !== null) {
+    const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
+    if (cached) {
+      const d = M.hypot(cached.x - p.x, cached.z - p.z);
+      const dx = cached.x - p.x;
+      const dy = cached.y + 1.2 - eye.y;
+      const dz = cached.z - p.z;
+      const len = M.hypot(dx, dy, dz) || 1;
+      if (d < BOT_TUNE.sightRange && hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, cached.id, world, ctx)) {
+        nearestEnemy = cached;
+        nearestDist = d;
+      } else {
+        bot.cachedTargetId = null;
+      }
+    } else {
+      bot.cachedTargetId = null;
+    }
+  }
+
+  const weapon = activeWeapon(bot.inv);
+  const altSlot = bot.inv.activeSlot === 1 ? bot.inv.slots[1] : bot.inv.slots[0];
+  if (weapon) {
+    const reserve = bot.inv.ammo[WEAPONS[weapon.id].ammo];
+    if (weapon.mag === 0 && reserve > 0) {
+      b |= BTN.RELOAD_P;
+    } else if (altSlot) {
+      const altHasAmmo = altSlot.mag > 0 || bot.inv.ammo[WEAPONS[altSlot.id].ammo] > 0;
+      const curEmpty = weapon.mag === 0 && reserve === 0;
+      const wantClose = nearestEnemy !== null && nearestDist < BOT_TUNE.closeSwapRange && (altSlot.id === 'shotgun' || altSlot.id === 'smg') && weapon.id !== 'shotgun' && weapon.id !== 'smg';
+      const wantFar = nearestEnemy !== null && nearestDist > BOT_TUNE.farSwapRange && (altSlot.id === 'ar' || altSlot.id === 'sniper') && weapon.id === 'shotgun';
+      if (altHasAmmo && (curEmpty || wantClose || wantFar)) b |= BTN.SWAP_P;
+    }
+  }
+
+  if (!nearestEnemy && p.hp < BOT_TUNE.healThresholdHp && bot.healCooldown <= 0) {
+    p.hp = Math.min(MOVE.maxHp, p.hp + BOT_TUNE.healAmount);
+    bot.healCooldown = BOT_TUNE.healCooldownSeconds;
+    b |= BTN.CROUCH;
   }
 
   if (nearestEnemy && weapon && weapon.mag > 0) {
     const dx = nearestEnemy.x - p.x;
-    const dy = nearestEnemy.y + 1.2 - (p.y + 1.45);
+    const dy = nearestEnemy.y + 1.2 - eye.y;
     const dz = nearestEnemy.z - p.z;
     const horiz = M.hypot(dx, dz) || 1;
     yaw = wrapAngle(M.atan2(dx, dz) + bot.aimErrorYaw);
@@ -181,6 +317,7 @@ export function botThink(
       yaw = M.atan2(gx, gz);
       b |= BTN.FWD | BTN.SPRINT;
       if (world.blockedAt(p.x + M.sin(yaw) * 1.1, p.y + 0.3, p.z + M.cos(yaw) * 1.1, p.height)) {
+        b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
         b |= BTN.JUMP_P;
       }
     }

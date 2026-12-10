@@ -1,4 +1,5 @@
 import { stepVehicleTransition } from './boarding.ts';
+import { BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
 import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
 import { M } from './dmath.ts';
@@ -9,8 +10,8 @@ import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, ty
 import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score.ts';
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, addAmmo, addHeal, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, HEALS, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, type Inventory } from './inventory.ts';
-import { addSupplyChest, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
+import { activeWeapon, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, HEALS, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, type Inventory } from './inventory.ts';
+import { addSupplyChest, collectAutoPickups, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
@@ -23,7 +24,7 @@ import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } 
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
-import { botThink, spawnBots, type BotActor, type TargetView } from './bots.ts';
+import { alertBot, botThink, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
 export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
@@ -39,7 +40,7 @@ const recoilYawDecay = M.exp(-SIM_RULES.recoilYawRecovery * DT);
 
 export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
-  kills: number; cash: number; materials: number; hammerSwingTimer: number;
+  kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
   recoilPitch: number; recoilYaw: number; bloom: number; stormCarry: number; place: number;
   garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number;
@@ -71,6 +72,7 @@ export interface CoastlineSim {
   readonly vehicles: Vehicle[];
   readonly builds: BuildState;
   readonly supplyDrops: SupplyDropState;
+  readonly bounty: BountyState;
   loot: LootState;
   zone: ZoneState;
   readonly police: Police;
@@ -110,6 +112,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
   const supplyDrops = createSupplyDropState();
+  const bounty = createBountyState();
   let loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(1));
   let zone = createZone(map.brRadius, rng.fork(2), map.brCenterX, map.brCenterZ);
   let mode: GameMode = options.initialMode ?? 'freeroam';
@@ -132,8 +135,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     }
     player.shield = 50;
     return {
-      id, name, player, inv, drift: createDriftScore(), kills: 0, cash: 500,
-      materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0,
+      id, name, player, inv, drift: createDriftScore(), kills: 0, streak: 0, bestStreak: 0, cash: 500,
+      materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
+      lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
       recoilPitch: 0, recoilYaw: 0, bloom: 0, stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0,
     };
@@ -173,14 +177,27 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     const killer = humans.get(killerId);
     if (killer && killerId !== victimId) {
       killer.kills++;
-      const reward = mode === 'br' ? COMBAT_RULES.brKillReward : SIM_RULES.killReward;
+      killer.streak++;
+      if (killer.streak > killer.bestStreak) killer.bestStreak = killer.streak;
+      killer.player.shield = Math.min(MOVE.maxShield, killer.player.shield + BOUNTY_RULES.siphonShield);
+      const isBounty = mode === 'freeroam' && bounty.targetBotId === victimId;
+      if (isBounty) {
+        bounty.targetBotId = null;
+        bounty.targetName = '';
+        bounty.cooldown = BOUNTY_RULES.respawnDelaySeconds;
+        bounty.completed++;
+      }
+      const streakExtra = killer.streak > 1 ? (killer.streak - 1) * BOUNTY_RULES.streakBonusPerKill : 0;
+      const reward = isBounty ? BOUNTY_RULES.reward + streakExtra : (mode === 'br' ? COMBAT_RULES.brKillReward : SIM_RULES.killReward) + streakExtra;
       killer.cash += reward;
-      events.push({ kind: 'cash', actorId: killerId, delta: reward, reason: 'Elimination' });
+      const reason = isBounty ? `Bounty · ${killer.streak}×` : killer.streak > 1 ? `${killer.streak}× Streak` : 'Elimination';
+      events.push({ kind: 'cash', actorId: killerId, delta: reward, reason });
     } else {
       const killerBot = bots.find((b) => b.id === killerId);
       if (killerBot) killerBot.kills++;
     }
     const victimHuman = humans.get(victimId);
+    if (victimHuman) victimHuman.streak = 0;
     if (victimHuman && mode === 'br') {
       victimHuman.place = sim.aliveCount() + 1;
       events.push({ kind: 'br-result', won: false, place: victimHuman.place, kills: victimHuman.kills, reward: victimHuman.kills * COMBAT_RULES.brKillReward });
@@ -188,40 +205,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
   };
 
   const tryAutoPickups = (actorId: number, player: PlayerState, inv: Inventory, events: SimEvent[]): void => {
-    if (!player.alive || player.mode.kind !== 'on-foot' || player.chute !== 'none') return;
-    for (let i = loot.items.length - 1; i >= 0; i--) {
-      const item = loot.items[i];
-      if (!item) continue;
-      if (Math.abs(item.y - player.y) > LOOT_RULES.heightReach) continue;
-      if (M.hypot(item.x - player.x, item.z - player.z) > LOOT_RULES.autoPickupRadius) continue;
-      if (item.payload.kind === 'ammo') {
-        const added = addAmmo(inv, item.payload.ammo, item.payload.count);
-        if (added > 0) {
-          const left = item.payload.count - added;
-          if (left > 0) loot.items[i] = { ...item, payload: { ...item.payload, count: left } };
-          else loot.items.splice(i, 1);
-          events.push({ kind: 'pickup', actorId, label: `+${added} ${item.payload.ammo}` });
-        }
-      } else if (item.payload.kind === 'heal') {
-        const added = addHeal(inv, item.payload.heal, item.payload.count);
-        if (added > 0) {
-          const left = item.payload.count - added;
-          if (left > 0) loot.items[i] = { ...item, payload: { ...item.payload, count: left } };
-          else loot.items.splice(i, 1);
-          events.push({ kind: 'pickup', actorId, label: `+${added} ${HEALS[item.payload.heal].name}` });
-        }
-      } else if (item.payload.kind === 'weapon') {
-        const weaponId = item.payload.weapon;
-        const hadFree = !inv.slots[0] || !inv.slots[1];
-        const holdsSame = inv.slots.some((slot) => slot?.id === weaponId);
-        const dropped = pickupWeapon(inv, weaponId, item.payload.rarity, item.payload.mag, false);
-        if ((hadFree && !holdsSame) || dropped) {
-          loot.items.splice(i, 1);
-          events.push({ kind: 'pickup', actorId, label: WEAPONS[item.payload.weapon].name });
-          if (dropped) spawnLoot(loot, player.x, player.y, player.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
-        }
-      }
-    }
+    collectAutoPickups(actorId, player, inv, loot, (id, label) => events.push({ kind: 'pickup', actorId: id, label }));
   };
 
   const sim: CoastlineSim = {
@@ -243,6 +227,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     vehicles,
     builds,
     supplyDrops,
+    bounty,
     get loot() { return loot; },
     set loot(next) { loot = next; },
     get zone() { return zone; },
@@ -284,6 +269,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       sim.brFinished = false;
       sim.brWinnerName = null;
       bots.length = 0;
+      bounty.targetBotId = null;
+      bounty.targetName = '';
 
       if (nextMode === 'br') {
         bots.push(...spawnBots(SIM_RULES.brBotCount, world, rng.fork(30), true));
@@ -294,6 +281,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           h.player.shield = 0;
           h.player.alive = true;
           h.kills = 0;
+          h.streak = 0;
           h.place = 0;
           h.openingChestId = null;
           h.inv.slots = [null, null];
@@ -314,6 +302,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           h.player.shield = 50;
           h.player.alive = true;
           h.kills = 0;
+          h.streak = 0;
           h.place = 0;
           h.openingChestId = null;
           giveFreeroamLoadout(h.inv);
@@ -388,6 +377,12 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
           if (v) resetVehicleToRoad(v, world);
         }
+        if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
+          const target = (h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : undefined) ?? vehicles[0];
+          const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world);
+          if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
+          events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
+        }
         if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
           if (v) { v.hp = 350; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
@@ -442,6 +437,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         const p = h.player;
         h.inv.cooldown = Math.max(0, h.inv.cooldown - DT);
         h.hammerSwingTimer = Math.max(0, h.hammerSwingTimer - DT);
+        h.recallCooldown = Math.max(0, h.recallCooldown - DT);
         h.recoilPitch *= recoilPitchDecay;
         h.recoilYaw *= recoilYawDecay;
         h.bloom = Math.max(0, h.bloom - 0.08 * DT);
@@ -496,6 +492,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               p.mode = { kind: 'on-foot' };
             }
           } else {
+            h.lastVehicleId = vehicle.id;
             driverFrames.set(vehicle.id, frame);
             if ((frame.b & BTN.HORN) !== 0 && sim.tick >= h.hornReadyTick) {
               h.hornReadyTick = sim.tick + SIM_RULES.hornCooldownTicks;
@@ -516,6 +513,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               const door = driverDoorWorld(veh, world);
               const dist = M.hypot(door.x - p.x, door.z - p.z);
               veh.reservedBy = h.id;
+              h.lastVehicleId = veh.id;
               p.chute = 'none';
               p.sliding = false;
               p.crouched = false;
@@ -598,6 +596,13 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                 if (activeW.mag <= 0 && startReload(h.inv)) {
                   events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
                 }
+                for (let ei = eventsBeforeShot; ei < events.length; ei++) {
+                  const ev = events[ei];
+                  if (ev?.kind === 'hit') {
+                    const hitBot = bots.find((b) => b.id === ev.targetId);
+                    if (hitBot) alertBot(hitBot, p.x, p.z);
+                  }
+                }
                 const struck = events.slice(eventsBeforeShot).find((evt): evt is Extract<SimEvent, { kind: 'vehicle-hit' }> => evt.kind === 'vehicle-hit');
                 if (mode === 'freeroam' && struck) {
                   const seen = copWitnesses(police, p.x, p.z, SIM_RULES.witnessRange);
@@ -678,28 +683,25 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
 
       const targets = allCombatTargets();
       const targetViews: TargetView[] = targets.map((t) => ({ id: t.id, x: t.player.x, y: t.player.y, z: t.player.z, alive: t.player.alive, chute: t.player.chute }));
+      const dropSites = supplyDrops.active.map((d) => ({ x: d.x, z: d.z }));
       const stepBot = (bot: BotActor, canFire: boolean, brStorm: boolean): void => {
         if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, DT);
         if (!bot.player.alive) {
           if (!brStorm && sim.tick % 480 === (bot.id * 37) % 480) {
             const spot = map.playerSpawns[(bot.id + sim.tick) % map.playerSpawns.length] ?? { x: 14, y: 0, z: 248, yaw: 0 };
-            bot.player.hp = MOVE.maxHp;
-            bot.player.shield = 50;
-            bot.player.alive = true;
-            giveFreeroamLoadout(bot.inv);
-            placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
+            bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
+            bot.alertTimer = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
+            giveFreeroamLoadout(bot.inv); placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
           }
           return;
         }
         if (bot.player.ragdoll) return;
         bot.inv.cooldown = Math.max(0, bot.inv.cooldown - DT);
-        if (bot.inv.reloading > 0) {
-          bot.inv.reloading -= DT;
-          if (bot.inv.reloading <= 0) finishReload(bot.inv);
-        }
-        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT);
+        if (bot.inv.reloading > 0) { bot.inv.reloading -= DT; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
+        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, { freeroam: !brStorm, vehicles, builds, dropSites });
         world.dynamicColliders = [...vehicleCoverColliders(vehicles), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
+        if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);
         if ((bFrame.b & BTN.FIRE) !== 0 && canFire) {
           fireActorWeapon(bot, targets, false, brStorm ? 0.015 : 0.02, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events, undefined, builds);
@@ -713,6 +715,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         for (const bot of bots) stepBot(bot, true, false);
         resolveCopPedestrianHits(police.cops, targets, vehicles, loot, elimHandler, events, world); if (humans.size === 0) return events;
         const primary = sim.primaryHuman();
+        stepBounty(bounty, bots, primary.player.x, primary.player.z, DT);
         if (!primary.player.alive) {
           primary.respawnTimer += DT;
           if (primary.respawnTimer >= 2.6) {

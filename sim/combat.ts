@@ -31,6 +31,7 @@ export type SimEvent =
   | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX: number; readonly fromZ: number }
   | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
   | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string }
+  | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
   | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'exit-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean }

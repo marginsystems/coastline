@@ -1,7 +1,8 @@
 import { M } from './dmath.ts';
 import type { Rng } from './rng.ts';
 import { AMMO, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
-import { HEALS, type HealId } from './inventory.ts';
+import { addAmmo, addHeal, HEALS, pickupWeapon, type HealId, type Inventory } from './inventory.ts';
+import type { PlayerState } from './player.ts';
 import type { Spot as SpawnSpot } from './world.ts';
 
 export const LOOT_RULES = {
@@ -148,4 +149,47 @@ export function nearestClosedChest(state: LootState, x: number, y: number, z: nu
     }
   }
   return best;
+}
+
+export function collectAutoPickups(
+  actorId: number,
+  player: PlayerState,
+  inv: Inventory,
+  loot: LootState,
+  onPickup: (actorId: number, label: string) => void,
+): void {
+  if (!player.alive || player.mode.kind !== 'on-foot' || player.chute !== 'none') return;
+  for (let i = loot.items.length - 1; i >= 0; i--) {
+    const item = loot.items[i];
+    if (!item) continue;
+    if (Math.abs(item.y - player.y) > LOOT_RULES.heightReach) continue;
+    if (M.hypot(item.x - player.x, item.z - player.z) > LOOT_RULES.autoPickupRadius) continue;
+    if (item.payload.kind === 'ammo') {
+      const added = addAmmo(inv, item.payload.ammo, item.payload.count);
+      if (added > 0) {
+        const left = item.payload.count - added;
+        if (left > 0) loot.items[i] = { ...item, payload: { ...item.payload, count: left } };
+        else loot.items.splice(i, 1);
+        onPickup(actorId, `+${added} ${item.payload.ammo}`);
+      }
+    } else if (item.payload.kind === 'heal') {
+      const added = addHeal(inv, item.payload.heal, item.payload.count);
+      if (added > 0) {
+        const left = item.payload.count - added;
+        if (left > 0) loot.items[i] = { ...item, payload: { ...item.payload, count: left } };
+        else loot.items.splice(i, 1);
+        onPickup(actorId, `+${added} ${HEALS[item.payload.heal].name}`);
+      }
+    } else if (item.payload.kind === 'weapon') {
+      const weaponId = item.payload.weapon;
+      const hadFree = !inv.slots[0] || !inv.slots[1];
+      const holdsSame = inv.slots.some((slot) => slot?.id === weaponId);
+      const dropped = pickupWeapon(inv, weaponId, item.payload.rarity, item.payload.mag, false);
+      if ((hadFree && !holdsSame) || dropped) {
+        loot.items.splice(i, 1);
+        onPickup(actorId, WEAPONS[item.payload.weapon].name);
+        if (dropped) spawnLoot(loot, player.x, player.y, player.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
+      }
+    }
+  }
 }
