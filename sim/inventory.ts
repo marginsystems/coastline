@@ -68,13 +68,13 @@ export function createInventory(): Inventory {
 
 export function giveFreeroamLoadout(inv: Inventory): void {
   inv.slots = [
-    { id: 'ar', rarity: 'rare', mag: WEAPONS.ar.mag },
-    { id: 'shotgun', rarity: 'rare', mag: WEAPONS.shotgun.mag },
+    { id: 'ar', rarity: 'common', mag: WEAPONS.ar.mag },
+    { id: 'shotgun', rarity: 'common', mag: WEAPONS.shotgun.mag },
   ];
   inv.activeSlot = 1;
   inv.lastWeaponSlot = 0;
-  inv.ammo = { light: 120, medium: 180, shells: 30, heavy: 18 };
-  inv.heals = { small_hp: 3, large_hp: 1, medkit: 1, small_shield: 2, large_shield: 1 };
+  inv.ammo = { light: 90, medium: 120, shells: 18, heavy: 6 };
+  inv.heals = { small_hp: 2, large_hp: 0, medkit: 0, small_shield: 1, large_shield: 0 };
   inv.cooldown = 0;
   inv.reloading = 0;
   inv.reloadTotal = 0;

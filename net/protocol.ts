@@ -108,7 +108,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function parseSimCommand(value: unknown): SimCommand | undefined {
   if (!isRecord(value)) return undefined;
   const kind = value['kind'];
-  if (kind === 'join-br' || kind === 'leave-br' || kind === 'respawn' || kind === 'reset-car' || kind === 'repair' || kind === 'hammer-swing') return { kind };
+  if (kind === 'join-br' || kind === 'leave-br' || kind === 'respawn' || kind === 'reset-car' || kind === 'recall-car' || kind === 'repair' || kind === 'hammer-swing') return { kind };
   if (kind === 'tune') {
     const tuneId = value['tuneId'];
     return tuneId === 'street' || tuneId === 'drift' || tuneId === 'grip' ? { kind, tuneId } : undefined;
