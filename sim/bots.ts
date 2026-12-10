@@ -252,7 +252,11 @@ export function botThink(
     const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
     if (cached) {
       const d = M.hypot(cached.x - p.x, cached.z - p.z);
-      if (d < BOT_TUNE.sightRange) {
+      const dx = cached.x - p.x;
+      const dy = cached.y + 1.2 - eye.y;
+      const dz = cached.z - p.z;
+      const len = M.hypot(dx, dy, dz) || 1;
+      if (d < BOT_TUNE.sightRange && hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, world, ctx)) {
         nearestEnemy = cached;
         nearestDist = d;
       } else {
