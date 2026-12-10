@@ -654,6 +654,7 @@ async function boot(): Promise<void> {
       const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
       rig.update({
         dt,
+        simDt: steps * DT,
         player: h.player,
         weapon: wSlot ? wSlot.id : null,
         activeHeal: h.inv.using ? h.inv.using.heal : null,
@@ -679,6 +680,7 @@ async function boot(): Promise<void> {
       const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
       rig.update({
         dt,
+        simDt: steps * DT,
         player: b.player,
         weapon: wSlot ? wSlot.id : null,
         activeHeal: null,
@@ -703,7 +705,7 @@ async function boot(): Promise<void> {
         rig.update({
           dt, player: remote.player, weapon: 'ar', activeHeal: null, hammerActive: false, hammerSwing: 0,
           ads: false, reloading: false, reloadProgress: 0, openingChest: false, consuming: false, steerAngle: 0,
-          ground: groundProbe, skipFootIk: true,
+          ground: groundProbe, skipFootIk: true, useReportedMotion: true,
         });
       }
       tagViews.push({
