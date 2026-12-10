@@ -130,6 +130,7 @@ export interface Stage {
   resetShutter(): void;
   setLens(rush: number, boosting: boolean, forwardSpeed: number, vehicle: THREE.Matrix4, seconds: number): void;
   setLensDrops(amount: number): void;
+  setWetReflection(wetness: number): void;
   setExhaustHeat(model: THREE.Matrix4, pipes: readonly THREE.Vector3[], viewHeight: number, speed: number, throttle: number, wetness: number, dt: number): void;
   setCoastalSun(sun: CoastalSun | undefined): void;
   setExposure(exposure: number): void;
@@ -192,6 +193,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let dropSeconds = 0;
   let primeNext = false;
   let lightsStale = false;
+  let wetReflection = 0;
   const noLights = new THREE.Object3D();
   const unculled: THREE.Object3D[] = [];
 
@@ -256,6 +258,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       setLensUniform(LENS_VIGNETTE, RENDER.vignetteBase + rush * RENDER.vignetteSpeedBoost + (boosting ? RENDER.nitroVignette : 0));
     },
     setLensDrops(amount) { setLensUniform(LENS_DROPS, amount); },
+    setWetReflection(wetness) {
+      wetReflection = wetness;
+      reflection.strength.value = tier.reflectionScale > 0 && wetness > 0.02 ? 1 : 0;
+    },
     setExhaustHeat(model, pipes, viewHeight, speed, throttle, wetness, dt) {
       heat.update(camera, model, pipes, viewHeight, tier.ambientOcclusion ? tier.exhaustHeat : 0, speed, throttle, wetness, dt);
       setLensUniform(LENS_HEAT_COUNT, heat.count);
@@ -299,7 +305,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      if (tier.reflectionScale > 0) reflection.update(renderer, scene, camera);
+      if (tier.reflectionScale > 0 && wetReflection > 0.02) reflection.update(renderer, scene, camera);
       air.update(camera, coastalSun, tier.coastalAirSteps);
       composer.render(deltaSeconds);
       for (const object of unculled) object.frustumCulled = true;

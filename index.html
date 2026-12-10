@@ -16,8 +16,24 @@
     <meta name="twitter:image" content="https://coastline.openwebarcade.com/og.jpg" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <style>
+      #boot-screen { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: radial-gradient(circle at 50% 38%, #121c2c 0%, #05070b 75%); color: #eef2f7; font-family: system-ui, -apple-system, sans-serif; transition: opacity 280ms ease; }
+      body[data-scene="shown"] #boot-screen { opacity: 0; pointer-events: none; }
+      .boot-card { display: grid; gap: 12px; width: min(320px, 82vw); text-align: center; }
+      .boot-title { font-size: 28px; font-weight: 900; letter-spacing: 0.16em; }
+      .boot-sub { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: #8fb4d8; text-transform: uppercase; }
+      .boot-bar { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+      .boot-fill { height: 100%; width: 22%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #7dffb0); transition: width 240ms ease; }
+    </style>
   </head>
   <body>
+    <div id="boot-screen">
+      <div class="boot-card">
+        <div class="boot-title">COASTLINE</div>
+        <div class="boot-sub" id="boot-label">Loading Malibu…</div>
+        <div class="boot-bar"><div class="boot-fill" id="boot-fill"></div></div>
+      </div>
+    </div>
     <canvas id="game"></canvas>
     <div id="hud"></div>
     <script type="module" src="/src/main.ts"></script>

@@ -39,38 +39,48 @@ const muzzlePos = new THREE.Vector3();
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   for (const evt of events) {
     if (evt.kind === 'shot') {
-      s.fx.spawnTracer(evt.ox, evt.oy, evt.oz, evt.tx, evt.ty, evt.tz, evt.headshot);
-      s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, evt.hitActorId !== null ? 4 : 6, evt.hitActorId !== null ? 0xff6b5b : 0xffcf5c);
       const hp = s.sim.primaryHuman().player;
-      s.combatSfx.playShot(evt.weapon, Math.hypot(evt.ox - hp.x, evt.oz - hp.z));
+      let ox = evt.ox;
+      let oy = evt.oy;
+      let oz = evt.oz;
       if (evt.actorId === 1) {
         const rig = s.rigPool.getOrCreate(1);
         const def = WEAPONS[evt.weapon];
-        rig.kickGun(evt.weapon === 'shotgun' ? 0.1 : evt.weapon === 'sniper' ? 0.12 : 0.055);
         rig.muzzleWorld(muzzlePos);
-        if (muzzlePos.lengthSq() > 0.1) s.fx.spawnMuzzleFlash(muzzlePos.x, muzzlePos.y, muzzlePos.z);
-        s.controls.pitch = clamp(s.controls.pitch + def.recoilUp * 1.1, -1.32, 1.32);
-        s.controls.yaw = wrapAngle(s.controls.yaw + (Math.random() - 0.5) * def.recoilSide * 1.4);
-        s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 16 : 6.5);
-        if (evt.hitActorId === null) {
-          const dx = evt.tx - evt.ox;
-          const dy = evt.ty - evt.oy;
-          const dz = evt.tz - evt.oz;
-          const dist = Math.hypot(dx, dy, dz) || 1;
-          const tHit = s.activity.shootTraffic(
-            { x: evt.ox, y: evt.oy, z: evt.oz },
-            { x: dx / dist, y: dy / dist, z: dz / dist },
-            dist,
-            def.damage,
-          );
-          if (tHit) {
-            s.fx.spawnImpactSparks(tHit.x, tHit.y, tHit.z, tHit.destroyed ? 18 : 8, 0xffa53b);
-            s.damageNumbers.spawn(`traffic-${Math.round(tHit.x)}-${Math.round(tHit.z)}`, tHit.x, tHit.y, tHit.z, def.damage, 'vehicle');
-            s.combatSfx.playVehicleHit();
-            if (tHit.destroyed) {
-              s.fx.spawnExplosion(tHit.x, tHit.y + 0.5, tHit.z);
-              s.combatSfx.playExplosion();
-            }
+        if (muzzlePos.lengthSq() > 0.1) {
+          ox = muzzlePos.x;
+          oy = muzzlePos.y;
+          oz = muzzlePos.z;
+          s.fx.spawnMuzzleFlash(ox, oy, oz);
+        }
+        rig.kickGun(evt.weapon === 'shotgun' ? 0.14 : evt.weapon === 'sniper' ? 0.16 : 0.08);
+        s.cameraRig.kickFov(evt.weapon === 'shotgun' ? 2.4 : evt.weapon === 'sniper' ? 3.2 : 0.75);
+        s.controls.pitch = clamp(s.controls.pitch + def.recoilUp * 0.85, -1.32, 1.32);
+        s.controls.yaw = wrapAngle(s.controls.yaw + (Math.random() - 0.5) * def.recoilSide * 1.1);
+        s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 18 : 7.5);
+      }
+      s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
+      s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, evt.hitActorId !== null ? 5 : 7, evt.hitActorId !== null ? 0xff6b5b : 0xffcf5c);
+      s.combatSfx.playShot(evt.weapon, Math.hypot(ox - hp.x, oz - hp.z));
+      if (evt.actorId === 1 && evt.hitActorId === null) {
+        const def = WEAPONS[evt.weapon];
+        const dx = evt.tx - evt.ox;
+        const dy = evt.ty - evt.oy;
+        const dz = evt.tz - evt.oz;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        const tHit = s.activity.shootTraffic(
+          { x: evt.ox, y: evt.oy, z: evt.oz },
+          { x: dx / dist, y: dy / dist, z: dz / dist },
+          dist,
+          def.damage,
+        );
+        if (tHit) {
+          s.fx.spawnImpactSparks(tHit.x, tHit.y, tHit.z, tHit.destroyed ? 18 : 8, 0xffa53b);
+          s.damageNumbers.spawn(`traffic-${Math.round(tHit.x)}-${Math.round(tHit.z)}`, tHit.x, tHit.y, tHit.z, def.damage, 'vehicle');
+          s.combatSfx.playVehicleHit();
+          if (tHit.destroyed) {
+            s.fx.spawnExplosion(tHit.x, tHit.y + 0.5, tHit.z);
+            s.combatSfx.playExplosion();
           }
         }
       }

@@ -25,10 +25,10 @@ export const NATIVE_PIXEL_BUDGET = 9_600_000;
 
 export const QUALITY_TIERS: readonly QualityTier[] = [
   { name: 'Ultra', pixelBudget: NATIVE_PIXEL_BUDGET, maxPixelRatio: 2, msaaSamples: 4, morphologicalAA: true, tarSeal: true, ambientOcclusion: true, bloom: true, reflectionScale: 0.5, shadowMapSize: 2048, vehicleReflectionInterval: 0.46, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, grassDensity: 1, speedLines: 1, coastalAirSteps: 8, exhaustHeat: 1, shutter: true, trafficExhaustMetres: 34 },
-  { name: 'High', pixelBudget: NATIVE_PIXEL_BUDGET, maxPixelRatio: 2, msaaSamples: 4, morphologicalAA: false, tarSeal: true, ambientOcclusion: true, bloom: true, reflectionScale: 0.35, shadowMapSize: 2048, vehicleReflectionInterval: 0.82, treeDetailMetres: 92, hillOakMetres: 1200, townDetailMetres: 165, grassDensity: 0.65, speedLines: 0.8, coastalAirSteps: 5, exhaustHeat: 0.65, shutter: true, trafficExhaustMetres: 28 },
-  { name: 'Medium', pixelBudget: NATIVE_PIXEL_BUDGET, maxPixelRatio: 2, msaaSamples: 4, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: true, reflectionScale: 0.3, shadowMapSize: 1024, vehicleReflectionInterval: 1.36, treeDetailMetres: 70, hillOakMetres: 800, townDetailMetres: 145, grassDensity: 0.35, speedLines: 0.5, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 22 },
-  { name: 'Low', pixelBudget: 2_500_000, maxPixelRatio: 1.5, msaaSamples: 2, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: true, reflectionScale: 0.25, shadowMapSize: 1024, vehicleReflectionInterval: 0, treeDetailMetres: 42, hillOakMetres: 0, townDetailMetres: 110, grassDensity: 0.15, speedLines: 0, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 15 },
-  { name: 'Minimum', pixelBudget: 1_100_000, maxPixelRatio: 1, msaaSamples: 0, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: true, reflectionScale: 0, shadowMapSize: 0, vehicleReflectionInterval: 0, treeDetailMetres: 0, hillOakMetres: 0, townDetailMetres: 82, grassDensity: 0, speedLines: 0, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 0 },
+  { name: 'High', pixelBudget: 3_600_000, maxPixelRatio: 1.5, msaaSamples: 2, morphologicalAA: false, tarSeal: true, ambientOcclusion: false, bloom: true, reflectionScale: 0.3, shadowMapSize: 1024, vehicleReflectionInterval: 1.2, treeDetailMetres: 84, hillOakMetres: 1000, townDetailMetres: 155, grassDensity: 0.5, speedLines: 0.75, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 24 },
+  { name: 'Medium', pixelBudget: 2_600_000, maxPixelRatio: 1.25, msaaSamples: 2, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: true, reflectionScale: 0.25, shadowMapSize: 1024, vehicleReflectionInterval: 1.6, treeDetailMetres: 64, hillOakMetres: 700, townDetailMetres: 135, grassDensity: 0.3, speedLines: 0.4, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 18 },
+  { name: 'Low', pixelBudget: 1_800_000, maxPixelRatio: 1.0, msaaSamples: 0, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: false, reflectionScale: 0.2, shadowMapSize: 512, vehicleReflectionInterval: 0, treeDetailMetres: 42, hillOakMetres: 0, townDetailMetres: 105, grassDensity: 0.12, speedLines: 0, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 12 },
+  { name: 'Minimum', pixelBudget: 1_100_000, maxPixelRatio: 1, msaaSamples: 0, morphologicalAA: false, tarSeal: false, ambientOcclusion: false, bloom: false, reflectionScale: 0, shadowMapSize: 0, vehicleReflectionInterval: 0, treeDetailMetres: 0, hillOakMetres: 0, townDetailMetres: 82, grassDensity: 0, speedLines: 0, coastalAirSteps: 0, exhaustHeat: 0, shutter: false, trafficExhaustMetres: 0 },
 ];
 
 export const START_LEVEL = 1;
@@ -49,7 +49,7 @@ export function budgetedPixelRatio(tier: QualityTier, devicePixelRatio: number, 
 
 export const GOVERNOR = {
   windowMs: 1000,
-  warmupMs: 4000,
+  warmupMs: 2000,
   frameCapMs: 250,
   targetMs: 1000 / 60,
   slowSlack: 1.15,

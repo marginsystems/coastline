@@ -14,9 +14,9 @@ export const CAM = {
   crouchHeight: 1.08,
   baseFov: 64,
   sprintFov: 70,
-  posSmooth: 14,
-  lookSmooth: 18,
-  fovSmooth: 9,
+  boomSmooth: 18,
+  stepSmooth: 22,
+  fovSmooth: 11,
 } as const;
 
 export { chaseViewLabel };
@@ -30,6 +30,7 @@ export interface HybridCamera {
   snapCar(car: CarState): void;
   turnDrive(pixelsX: number, pixelsY: number): void;
   shakeCar(amount: number): void;
+  kickFov(amount: number): void;
   update(
     camera: THREE.PerspectiveCamera,
     player: PlayerState,
@@ -54,6 +55,10 @@ export function createHybridCamera(): HybridCamera {
   const desiredPos = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
   let fov: number = CAM.baseFov;
+  let fovKick = 0;
+  let smoothBoom: number = CAM.footBoom;
+  let smoothPivotY = 1.56;
+  let smoothSide = 1;
   let initialized = false;
   let wasDriving = false;
 
@@ -78,6 +83,9 @@ export function createHybridCamera(): HybridCamera {
     shakeCar(amount) {
       chase.shake(amount);
     },
+    kickFov(amount) {
+      fovKick = Math.min(4.5, fovKick + amount);
+    },
     update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
       const inCar = (player.mode.kind === 'driving' || (player.mode.kind === 'entering-vehicle' && player.mode.phase === 'board')) && vehicle !== null;
 
@@ -97,50 +105,64 @@ export function createHybridCamera(): HybridCamera {
         camera.getWorldDirection(desiredTarget);
         target.copy(camera.position).addScaledVector(desiredTarget, 24);
         fov = camera.fov;
+        fovKick = 0;
         initialized = true;
         return;
       }
 
-      wasDriving = false;
       const viewYaw = wrapAngle(player.yaw + freeLookYaw);
       const viewPitch = clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35);
       const sinY = Math.sin(viewYaw);
       const cosY = Math.cos(viewYaw);
       const cosP = Math.cos(viewPitch);
       const sinP = Math.sin(viewPitch);
-      const sideSign = shoulderLeft ? -1 : 1;
+      const targetSide = shoulderLeft ? -1 : 1;
       const eyeH = player.crouched ? CAM.crouchHeight : CAM.footHeight;
-      const pivotX = player.x - cosY * CAM.footShoulder * sideSign;
-      const pivotY = player.y + eyeH;
-      const pivotZ = player.z + sinY * CAM.footShoulder * sideSign;
+      const rawPivotY = player.y + eyeH;
+
+      if (!initialized || wasDriving) {
+        smoothPivotY = rawPivotY;
+        smoothSide = targetSide;
+        smoothBoom = ads ? CAM.footAdsBoom : CAM.footBoom;
+      } else {
+        smoothPivotY = damp(smoothPivotY, rawPivotY, CAM.stepSmooth, dt);
+        smoothSide = damp(smoothSide, targetSide, 14, dt);
+      }
+      wasDriving = false;
+
+      const pivotX = player.x - cosY * CAM.footShoulder * smoothSide;
+      const pivotY = smoothPivotY;
+      const pivotZ = player.z + sinY * CAM.footShoulder * smoothSide;
 
       const wantBoom = ads ? CAM.footAdsBoom : CAM.footBoom;
       const backX = -sinY * cosP;
       const backY = -sinP;
       const backZ = -cosY * cosP;
       const hitDist = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, { x: backX, y: backY, z: backZ }, wantBoom);
-      const boom = Math.max(0.65, hitDist - 0.18);
+      const clearBoom = Math.max(0.65, hitDist - 0.18);
+      smoothBoom = clearBoom < smoothBoom ? clearBoom : damp(smoothBoom, clearBoom, CAM.boomSmooth, dt);
 
-      desiredPos.set(pivotX + backX * boom, pivotY + backY * boom, pivotZ + backZ * boom);
+      desiredPos.set(pivotX + backX * smoothBoom, pivotY + backY * smoothBoom, pivotZ + backZ * smoothBoom);
       const floor = world.groundAt(desiredPos.x, desiredPos.z) + 0.35;
       if (desiredPos.y < floor) desiredPos.y = floor;
-      desiredTarget.set(pivotX + sinY * cosP * 24, pivotY + sinP * 24, pivotZ + cosY * cosP * 24);
+      desiredTarget.set(pivotX + sinY * cosP * 28, pivotY + sinP * 28, pivotZ + cosY * cosP * 28);
 
-      const targetFov = ads ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting ? CAM.sprintFov : CAM.baseFov;
+      fovKick *= Math.exp(-16 * dt);
+      const targetFov = (ads ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting ? CAM.sprintFov : CAM.baseFov) + fovKick;
       fov = damp(fov, targetFov, CAM.fovSmooth, dt);
 
-      if (!initialized) {
+      const transitioning = player.mode.kind === 'entering-vehicle' || player.mode.kind === 'exiting-vehicle';
+      if (!initialized || !transitioning) {
         position.copy(desiredPos);
         target.copy(desiredTarget);
         initialized = true;
       } else {
-        const smoothPos = player.mode.kind === 'entering-vehicle' || player.mode.kind === 'exiting-vehicle' ? 7 : CAM.posSmooth;
-        position.lerp(desiredPos, 1 - Math.exp(-smoothPos * dt));
-        target.lerp(desiredTarget, 1 - Math.exp(-CAM.lookSmooth * dt));
+        position.lerp(desiredPos, 1 - Math.exp(-9 * dt));
+        target.lerp(desiredTarget, 1 - Math.exp(-12 * dt));
       }
       camera.position.copy(position);
       camera.lookAt(target);
-      if (Math.abs(camera.fov - fov) > 0.05) {
+      if (Math.abs(camera.fov - fov) > 0.04) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }

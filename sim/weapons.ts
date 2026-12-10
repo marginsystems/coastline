@@ -62,23 +62,23 @@ export const RARITY_INDEX: Readonly<Record<Rarity, number>> = {
 export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   ar: {
     id: 'ar', name: 'Assault Rifle', ammo: 'medium', auto: true, damage: 21, headMult: 1.6, legMult: 0.75,
-    pellets: 1, interval: 0.13, mag: 30, reloadSeconds: 2.1, range: 180, spread: 0.008, moveSpread: 0.02,
-    adsSpread: 0.35, falloffFrom: 45, falloffMin: 0.6, zoom: 1.35, recoilUp: 0.012, recoilSide: 0.005,
+    pellets: 1, interval: 0.13, mag: 30, reloadSeconds: 2.0, range: 180, spread: 0.006, moveSpread: 0.016,
+    adsSpread: 0.3, falloffFrom: 45, falloffMin: 0.6, zoom: 1.35, recoilUp: 0.0165, recoilSide: 0.006,
   },
   smg: {
     id: 'smg', name: 'SMG', ammo: 'light', auto: true, damage: 13, headMult: 1.5, legMult: 0.75,
-    pellets: 1, interval: 0.075, mag: 30, reloadSeconds: 1.7, range: 90, spread: 0.02, moveSpread: 0.012,
-    adsSpread: 0.6, falloffFrom: 24, falloffMin: 0.45, zoom: 1.15, recoilUp: 0.006, recoilSide: 0.007,
+    pellets: 1, interval: 0.072, mag: 30, reloadSeconds: 1.6, range: 90, spread: 0.016, moveSpread: 0.012,
+    adsSpread: 0.55, falloffFrom: 24, falloffMin: 0.45, zoom: 1.15, recoilUp: 0.0095, recoilSide: 0.0085,
   },
   shotgun: {
     id: 'shotgun', name: 'Pump Shotgun', ammo: 'shells', auto: false, damage: 12, headMult: 1.5, legMult: 0.8,
-    pellets: 10, interval: 0.92, mag: 5, reloadSeconds: 2.6, range: 42, spread: 0.065, moveSpread: 0.015,
-    adsSpread: 0.8, falloffFrom: 10, falloffMin: 0.25, zoom: 1.1, recoilUp: 0.055, recoilSide: 0.014,
+    pellets: 10, interval: 0.92, mag: 5, reloadSeconds: 2.4, range: 42, spread: 0.058, moveSpread: 0.014,
+    adsSpread: 0.78, falloffFrom: 10, falloffMin: 0.25, zoom: 1.1, recoilUp: 0.078, recoilSide: 0.016,
   },
   sniper: {
     id: 'sniper', name: 'Sniper Rifle', ammo: 'heavy', auto: false, damage: 85, headMult: 2.5, legMult: 0.8,
-    pellets: 1, interval: 1.45, mag: 5, reloadSeconds: 2.8, range: 340, spread: 0.03, moveSpread: 0.045,
-    adsSpread: 0.02, falloffFrom: 300, falloffMin: 1.0, zoom: 3.8, recoilUp: 0.075, recoilSide: 0.016,
+    pellets: 1, interval: 1.45, mag: 5, reloadSeconds: 2.7, range: 340, spread: 0.028, moveSpread: 0.04,
+    adsSpread: 0.015, falloffFrom: 300, falloffMin: 1.0, zoom: 3.8, recoilUp: 0.105, recoilSide: 0.02,
   },
 };
 

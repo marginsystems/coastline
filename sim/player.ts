@@ -4,16 +4,17 @@ import { BTN, type InputFrame } from './input.ts';
 import { WORLD_PHYS, type World } from './world.ts';
 
 export const MOVE = {
-  walkSpeed: 5.2,
-  sprintSpeed: 8.6,
-  crouchSpeed: 3.0,
-  adsSpeed: 3.2,
+  walkSpeed: 5.4,
+  backSpeed: 4.6,
+  sprintSpeed: 7.8,
+  crouchSpeed: 2.8,
+  adsSpeed: 3.4,
   swimSpeed: 4.8,
   slideStartSpeed: 11.4,
   slideMinSpeed: 4.0,
   slideDecay: 4.8,
   slideSlopeAccel: 14,
-  groundAccel: 46,
+  groundAccel: 56,
   airAccel: 14,
   gravity: 24,
   jumpSpeed: 8.8,
@@ -422,7 +423,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   const ads = (frame.b & BTN.ADS) !== 0;
   p.sprinting = !p.crouched && !ads && !healingSlow && (frame.b & BTN.SPRINT) !== 0 && fwdInput > 0;
   if (!p.sliding) {
-    let targetSpeed: number = MOVE.walkSpeed;
+    let targetSpeed: number = fwdInput < 0 ? MOVE.backSpeed : MOVE.walkSpeed;
     if (p.sprinting) targetSpeed = MOVE.sprintSpeed;
     else if (p.crouched) targetSpeed = MOVE.crouchSpeed;
     else if (ads || healingSlow) targetSpeed = MOVE.adsSpeed;

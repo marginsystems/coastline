@@ -17,7 +17,7 @@ export type GaitKey = 'walk' | 'jog' | 'sprint' | 'crouch';
 
 const ARM_BONE = /^DEF-(shoulder|upper_arm|forearm|hand|f_|thumb|palm)/;
 
-const isLowerLod = (o: THREE.Object3D): boolean => /_LOD[12]$/.test(o.name);
+const isLowerLod = (o: THREE.Object3D): boolean => /_LOD[12](?:_|$)/.test(o.name) || (o.parent !== null && /_LOD[12](?:_|$)/.test(o.parent.name));
 const isAccessory = (o: THREE.Object3D): boolean => o.name.startsWith('Accessories');
 
 export function bodyHeightBounds(root: THREE.Object3D): THREE.Box3 {
@@ -33,6 +33,12 @@ export function bodyHeightBounds(root: THREE.Object3D): THREE.Box3 {
 
 export function pinRootMotion(clips: Iterable<THREE.AnimationClip>): void {
   for (const c of clips) {
+    c.tracks = c.tracks.filter((tr) => {
+      const bone = tr.name.split('.')[0] ?? '';
+      if (tr.name.endsWith('.scale')) return false;
+      if (tr.name.endsWith('.position') && bone !== 'DEF-hips' && bone !== 'root') return false;
+      return true;
+    });
     for (const tr of c.tracks) {
       const bone = tr.name.split('.')[0] ?? '';
       if (bone !== 'root' || !tr.name.endsWith('.position')) continue;
@@ -56,6 +62,11 @@ export function legsOnlyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
 
 function makeCharacterReadable(material: THREE.Material): void {
   if (!(material instanceof THREE.MeshStandardMaterial)) return;
+  if (/hair/i.test(material.name)) {
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = -2;
+    material.polygonOffsetUnits = -2;
+  }
   material.customProgramCacheKey = () => 'coastline-character-readable';
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

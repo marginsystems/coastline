@@ -588,12 +588,17 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               if (startReload(h.inv)) events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
             } else {
               const eventsBeforeShot = events.length;
-              const fired = fireActorWeapon(h, allCombatTargets(), (frame.b & BTN.ADS) !== 0, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events);
+              const adsHeld = (frame.b & BTN.ADS) !== 0;
+              const fired = fireActorWeapon(
+                h, allCombatTargets(), adsHeld, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events,
+                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, ads: adsHeld, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw },
+              );
               if (fired) {
                 const def = WEAPONS[activeW.id];
-                h.recoilPitch = Math.min(0.24, h.recoilPitch + def.recoilUp * 2.1);
-                h.recoilYaw = clamp(h.recoilYaw + rng.range(-def.recoilSide, def.recoilSide) * 2.2, -0.09, 0.09);
-                h.bloom = Math.min(0.045, h.bloom + 0.0055);
+                const adsScale = adsHeld ? 0.72 : 1;
+                h.recoilPitch = Math.min(0.28, h.recoilPitch + def.recoilUp * adsScale);
+                h.recoilYaw = clamp(h.recoilYaw + rng.range(-def.recoilSide, def.recoilSide) * adsScale, -0.1, 0.1);
+                h.bloom = Math.min(0.042, h.bloom + 0.0045);
                 if (activeW.mag <= 0 && startReload(h.inv)) {
                   events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
                 }

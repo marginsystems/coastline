@@ -175,6 +175,74 @@ export function applyCombatDamage(
   return { shieldHit, shieldBroken, killed: true };
 }
 
+export interface CameraAimParams {
+  readonly shoulderLeft: boolean;
+  readonly ads: boolean;
+  readonly recoilPitch?: number;
+  readonly recoilYaw?: number;
+}
+
+function convergedAim(
+  shooter: CombatTarget,
+  cam: CameraAimParams,
+  world: World,
+  targets: readonly CombatTarget[],
+  vehicles: readonly Vehicle[],
+  cops: readonly Cop[],
+  range: number,
+): { readonly origin: Vec3; readonly yaw: number; readonly pitch: number } {
+  const p = shooter.player;
+  const viewYaw = p.yaw + (cam.recoilYaw ?? 0);
+  const viewPitch = clamp(p.pitch + (cam.recoilPitch ?? 0), -1.35, 1.35);
+  const sinY = M.sin(viewYaw);
+  const cosY = M.cos(viewYaw);
+  const cosP = M.cos(viewPitch);
+  const sinP = M.sin(viewPitch);
+  const sideSign = cam.shoulderLeft ? -1 : 1;
+  const eyeH = p.crouched ? 1.08 : 1.56;
+  const pivotX = p.x - cosY * 0.65 * sideSign;
+  const pivotY = p.y + eyeH;
+  const pivotZ = p.z + sinY * 0.65 * sideSign;
+  const wantBoom = cam.ads ? 1.75 : 3.65;
+  const backDir: Vec3 = { x: -sinY * cosP, y: -sinP, z: -cosY * cosP };
+  const boomHit = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, backDir, wantBoom);
+  const boom = Math.max(0.65, boomHit - 0.18);
+  const camOrigin: Vec3 = { x: pivotX + backDir.x * boom, y: pivotY + backDir.y * boom, z: pivotZ + backDir.z * boom };
+  const camDir: Vec3 = { x: sinY * cosP, y: sinP, z: cosY * cosP };
+  const startMin = boom + 0.6;
+  const castOrigin: Vec3 = { x: camOrigin.x + camDir.x * startMin, y: camOrigin.y + camDir.y * startMin, z: camOrigin.z + camDir.z * startMin };
+  let best = world.shotRayDist(castOrigin, camDir, range);
+  for (const t of targets) {
+    if (t.id === shooter.id || !t.player.alive) continue;
+    const h = rayHitsCylinder(castOrigin, camDir, best, t.player.x, t.player.y, t.player.z, t.player.height, COMBAT_RULES.hitRadius);
+    if (h) best = h.t;
+  }
+  for (const v of vehicles) {
+    const spec = VEHICLES[v.kind];
+    const th = rayHitsVehicleOBB(castOrigin, camDir, best, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+    if (th !== null) best = th;
+  }
+  for (const cop of cops) {
+    if (cop.mode === 'wrecked') continue;
+    const spec = VEHICLES.cruiser;
+    const th = rayHitsVehicleOBB(castOrigin, camDir, best, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+    if (th !== null) best = th;
+  }
+  const aimX = castOrigin.x + camDir.x * best;
+  const aimY = castOrigin.y + camDir.y * best;
+  const aimZ = castOrigin.z + camDir.z * best;
+  const origin: Vec3 = {
+    x: p.x - cosY * 0.2 * sideSign + sinY * 0.32,
+    y: p.y + (p.crouched ? 0.96 : 1.46),
+    z: p.z + sinY * 0.2 * sideSign + cosY * 0.32,
+  };
+  const dx = aimX - origin.x;
+  const dy = aimY - origin.y;
+  const dz = aimZ - origin.z;
+  const horiz = M.hypot(dx, dz) || 1e-4;
+  return { origin, yaw: M.atan2(dx, dz), pitch: clamp(M.atan2(dy, horiz), -1.42, 1.42) };
+}
+
 export function fireActorWeapon(
   shooter: CombatTarget,
   targets: readonly CombatTarget[],
@@ -187,6 +255,7 @@ export function fireActorWeapon(
   loot: LootState,
   onEliminated: (killerId: number, victimId: number) => void,
   events: SimEvent[],
+  cameraAim?: CameraAimParams,
 ): boolean {
   const slot = activeWeapon(shooter.inv);
   if (!slot || shooter.inv.cooldown > 0 || shooter.inv.reloading > 0 || slot.mag <= 0) return false;
@@ -196,14 +265,17 @@ export function fireActorWeapon(
   shooter.inv.using = null;
 
   const p = shooter.player;
-  const origin: Vec3 = { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z };
+  const aimed = cameraAim
+    ? convergedAim(shooter, cameraAim, world, targets, vehicles, cops, def.range)
+    : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
+  const origin = aimed.origin;
   const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
 
   for (let pellet = 0; pellet < def.pellets; pellet++) {
     const sy = rng.range(-spreadBase, spreadBase);
     const sp = rng.range(-spreadBase, spreadBase);
-    const yaw = p.yaw + sy;
-    const pitch = clamp(p.pitch + sp, -1.45, 1.45);
+    const yaw = aimed.yaw + sy;
+    const pitch = clamp(aimed.pitch + sp, -1.45, 1.45);
     const cp = M.cos(pitch);
     const dir: Vec3 = { x: M.sin(yaw) * cp, y: M.sin(pitch), z: M.cos(yaw) * cp };
     const wallDist = world.shotRayDist(origin, dir, def.range);

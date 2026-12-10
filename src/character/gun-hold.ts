@@ -14,11 +14,58 @@ interface HoldSpec {
 }
 
 const HOLD_SPECS: Readonly<Record<WeaponId, HoldSpec>> = {
-  ar: { pocketIn: 0.045, pocketDown: 0.11, pocketForward: 0.25, gripZ: -0.05, gripY: -0.075, foreZ: 0.24, foreY: -0.035 },
-  smg: { pocketIn: 0.04, pocketDown: 0.12, pocketForward: 0.27, gripZ: -0.03, gripY: -0.065, foreZ: 0.15, foreY: -0.04 },
-  shotgun: { pocketIn: 0.05, pocketDown: 0.10, pocketForward: 0.24, gripZ: -0.07, gripY: -0.06, foreZ: 0.29, foreY: -0.03 },
-  sniper: { pocketIn: 0.045, pocketDown: 0.10, pocketForward: 0.26, gripZ: -0.06, gripY: -0.07, foreZ: 0.32, foreY: -0.035 },
+  ar: { pocketIn: -0.025, pocketDown: 0.085, pocketForward: 0.50, gripZ: -0.21, gripY: -0.12, foreZ: 0.25, foreY: -0.05 },
+  smg: { pocketIn: -0.025, pocketDown: 0.09, pocketForward: 0.49, gripZ: -0.21, gripY: -0.12, foreZ: 0.25, foreY: -0.055 },
+  shotgun: { pocketIn: -0.025, pocketDown: 0.085, pocketForward: 0.50, gripZ: -0.21, gripY: -0.12, foreZ: 0.27, foreY: -0.09 },
+  sniper: { pocketIn: -0.025, pocketDown: 0.08, pocketForward: 0.51, gripZ: -0.21, gripY: -0.12, foreZ: 0.26, foreY: -0.08 },
 };
+
+const FINGER_RE = /^DEF-(?:f_)?(index|middle|ring|pinky|thumb)\.?0?([123])\.?([LR])$/;
+const FIST_CURL: readonly [number, number, number] = [1.05, 1.28, 0.78];
+const TRIGGER_CURL: readonly [number, number, number] = [0.46, 0.68, 0.36];
+const THUMB_CURL: readonly [number, number, number] = [0.22, 0.45, 0.55];
+const FLEX_AXIS = new THREE.Vector3(1, 0, 0);
+const THUMB_AXIS_R = new THREE.Vector3(0, 0, -1);
+const THUMB_AXIS_L = new THREE.Vector3(0, 0, 1);
+const fingerQuat = new THREE.Quaternion();
+
+interface CachedFinger {
+  readonly bone: THREE.Bone;
+  readonly rest: THREE.Quaternion;
+  readonly axis: THREE.Vector3;
+  readonly angle: number;
+}
+
+const fingerCache = new WeakMap<THREE.Object3D, readonly CachedFinger[]>();
+
+function getHandFingers(hand: THREE.Object3D): readonly CachedFinger[] {
+  const cached = fingerCache.get(hand);
+  if (cached) return cached;
+  const list: CachedFinger[] = [];
+  hand.traverse((o) => {
+    if (!(o instanceof THREE.Bone)) return;
+    const m = FINGER_RE.exec(o.name);
+    if (!m) return;
+    const finger = m[1];
+    const joint = Number(m[2]) - 1;
+    const side = m[3];
+    if (joint < 0 || joint > 2) return;
+    const angles = finger === 'thumb' ? THUMB_CURL : finger === 'index' && side === 'R' ? TRIGGER_CURL : FIST_CURL;
+    const axis = finger === 'thumb' ? (side === 'R' ? THUMB_AXIS_R : THUMB_AXIS_L) : FLEX_AXIS;
+    list.push({ bone: o, rest: o.quaternion.clone(), axis, angle: angles[joint] ?? 0.6 });
+  });
+  fingerCache.set(hand, list);
+  return list;
+}
+
+function curlHand(hand: THREE.Object3D, amount: number): void {
+  const w = Math.max(0, Math.min(1, amount));
+  if (w < 0.01) return;
+  for (const f of getHandFingers(hand)) {
+    fingerQuat.setFromAxisAngle(f.axis, f.angle * w);
+    f.bone.quaternion.copy(f.rest).multiply(fingerQuat);
+  }
+}
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 
@@ -63,7 +110,12 @@ export interface GunHold {
   dispose(): void;
 }
 
-export function createGunHold(parentScene: THREE.Object3D): GunHold {
+export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide | null): GunHold {
+  if (armBones) {
+    getHandFingers(armBones.R.end);
+    getHandFingers(armBones.L.end);
+  }
+
   const pivot = new THREE.Group();
   pivot.visible = false;
   parentScene.add(pivot);
@@ -79,6 +131,9 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
 
   let currentId: WeaponId | null = null;
   let currentMesh: THREE.Object3D | null = null;
+  let gripSocket: THREE.Object3D | null = null;
+  let supportSocket: THREE.Object3D | null = null;
+  let muzzleSocket: THREE.Object3D | null = null;
   let currentHealId: HealId | null = null;
   let currentHealMesh: THREE.Object3D | null = null;
   let holdWeight = 0;
@@ -95,6 +150,8 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
   const gunPos = new THREE.Vector3();
   const gripWorld = new THREE.Vector3();
   const foreWorld = new THREE.Vector3();
+  const foreRest = new THREE.Vector3();
+  const foreKey = new THREE.Vector3();
   const poleR = new THREE.Vector3();
   const poleL = new THREE.Vector3();
   const basis = new THREE.Matrix4();
@@ -107,6 +164,9 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
     setWeapon(id, templates) {
       if (id === currentId) return;
       currentId = id;
+      gripSocket = null;
+      supportSocket = null;
+      muzzleSocket = null;
       if (currentMesh) {
         pivot.remove(currentMesh);
         currentMesh = null;
@@ -116,6 +176,9 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       if (!tpl) return;
       currentMesh = tpl.clone(true);
       currentMesh.rotation.y = Math.PI;
+      gripSocket = currentMesh.getObjectByName(`${id}_grip_R`) ?? null;
+      supportSocket = currentMesh.getObjectByName(`${id}_support_L`) ?? null;
+      muzzleSocket = currentMesh.getObjectByName(`${id}_muzzle`) ?? null;
       pivot.add(currentMesh);
     },
     setHealItem(id, templates) {
@@ -133,7 +196,7 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       healPivot.add(currentHealMesh);
     },
     kick(amount) {
-      recoilKick = Math.min(0.14, recoilKick + amount);
+      recoilKick = Math.min(0.18, recoilKick + amount);
     },
     update(dt, showGun, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine) {
       const cp = Math.cos(pitch);
@@ -146,8 +209,8 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       const want = showGun && currentId !== null && currentMesh !== null;
       holdWeight += ((want ? 1 : 0) - holdWeight) * approach(14, dt);
       lowReady += ((sprinting && !ads ? 1 : 0) - lowReady) * approach(10, dt);
-      adsBlend += ((ads ? 1 : 0) - adsBlend) * approach(14, dt);
-      recoilKick *= Math.exp(-16 * dt);
+      adsBlend += ((ads ? 1 : 0) - adsBlend) * approach(16, dt);
+      recoilKick *= Math.exp(-15 * dt);
 
       if (showHeal && currentHealMesh && arms) {
         pivot.visible = false;
@@ -160,6 +223,7 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
         healPivot.quaternion.setFromRotationMatrix(basis);
         poleR.copy(shoulderR).addScaledVector(right, 0.35).addScaledVector(up, -0.75);
         twoBoneIK(arms.R, gunPos, poleR, 1);
+        curlHand(arms.R.end, 0.85);
         return;
       }
       healPivot.visible = false;
@@ -182,6 +246,7 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
         hammerPivot.quaternion.copy(gunQuat);
         poleR.copy(shoulderR).addScaledVector(right, 0.35).addScaledVector(up, -0.78).addScaledVector(fwd, -0.1);
         twoBoneIK(arms.R, gunPos, poleR, 1);
+        curlHand(arms.R.end, 1);
         return;
       }
       hammerPivot.visible = false;
@@ -197,10 +262,10 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       arms.L.upper.getWorldPosition(shoulderL);
       if (spine && shoulderR.lengthSq() < 1e-6) spine.getWorldPosition(shoulderR);
 
-      const inward = spec.pocketIn + lowReady * 0.03 + adsBlend * 0.05;
-      const down = spec.pocketDown + lowReady * 0.07 - adsBlend * 0.04;
-      const forward = spec.pocketForward + adsBlend * 0.03 - recoilKick;
-      const climbPitch = -recoilKick * 2.2;
+      const inward = spec.pocketIn + lowReady * 0.02 + adsBlend * 0.05;
+      const down = spec.pocketDown + lowReady * 0.065 - adsBlend * 0.045;
+      const forward = spec.pocketForward + adsBlend * 0.035 - recoilKick * 0.45;
+      const climbPitch = -recoilKick * 2.4;
 
       const u = reloading ? Math.max(0, Math.min(1, reloadProgress)) : 0;
       const envIn = Math.min(1, u / 0.14);
@@ -211,7 +276,7 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       gunPos
         .copy(shoulderR)
         .addScaledVector(left, inward + reloadWeight * 0.04)
-        .addScaledVector(up, -down + recoilKick * 0.35 + seatBump)
+        .addScaledVector(up, -down + recoilKick * 0.4 + seatBump)
         .addScaledVector(fwd, forward);
 
       basis.makeBasis(left, up, fwd);
@@ -232,7 +297,16 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
       const gunUp = up.set(0, 1, 0).applyQuaternion(gunQuat);
       const gunRight = right.set(-1, 0, 0).applyQuaternion(gunQuat);
 
-      gripWorld.copy(gunPos).addScaledVector(gunFwd, spec.gripZ).addScaledVector(gunUp, spec.gripY);
+      if (gripSocket) {
+        gripSocket.getWorldPosition(gripWorld);
+      } else {
+        gripWorld.copy(gunPos).addScaledVector(gunFwd, spec.gripZ).addScaledVector(gunUp, spec.gripY);
+      }
+
+      const restFore = supportSocket
+        ? supportSocket.getWorldPosition(foreRest)
+        : foreRest.copy(gunPos).addScaledVector(gunFwd, spec.foreZ).addScaledVector(gunUp, spec.foreY);
+
       if (reloading) {
         let lx = 0;
         let ly = spec.foreY;
@@ -261,9 +335,10 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
           ly = -0.13 + (spec.foreY + 0.13) * k;
           lz = 0.06 + (spec.foreZ - 0.06) * k;
         }
-        foreWorld.copy(gunPos).addScaledVector(gunRight, -lx).addScaledVector(gunUp, ly).addScaledVector(gunFwd, lz);
+        foreKey.copy(gunPos).addScaledVector(gunRight, -lx).addScaledVector(gunUp, ly).addScaledVector(gunFwd, lz);
+        foreWorld.copy(restFore).lerp(foreKey, reloadWeight);
       } else {
-        foreWorld.copy(gunPos).addScaledVector(gunFwd, spec.foreZ).addScaledVector(gunUp, spec.foreY);
+        foreWorld.copy(restFore);
       }
 
       poleR.copy(shoulderR).addScaledVector(gunRight, 0.32).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14);
@@ -271,18 +346,16 @@ export function createGunHold(parentScene: THREE.Object3D): GunHold {
 
       twoBoneIK(arms.R, gripWorld, poleR, holdWeight);
       twoBoneIK(arms.L, foreWorld, poleL, holdWeight);
+      curlHand(arms.R.end, holdWeight);
+      curlHand(arms.L.end, reloading ? holdWeight * 0.7 : holdWeight);
     },
     muzzleWorld(out) {
       if (!pivot.visible) return out.set(0, 0, 0);
-      return out.set(0, 0.03, 0.52).applyMatrix4(pivot.matrixWorld);
+      if (muzzleSocket) return muzzleSocket.getWorldPosition(out);
+      return out.set(0, 0.03, 0.56).applyMatrix4(pivot.matrixWorld);
     },
     dispose() {
       parentScene.remove(pivot, hammerPivot, healPivot);
-      hammerPivot.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        child.geometry.dispose();
-        for (const material of Array.isArray(child.material) ? child.material : [child.material]) material.dispose();
-      });
     },
   };
 }

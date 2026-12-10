@@ -153,7 +153,7 @@ export class CharacterRig {
     }
 
     this.feet = createFootPlanter(this.model);
-    this.gunHold = createGunHold(scene);
+    this.gunHold = createGunHold(scene, this.bones.arms);
 
     if (assets.parachute && this.bones.chest) {
       this.parachute = assets.parachute.clone(true);
@@ -217,11 +217,12 @@ export class CharacterRig {
     if (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && speed > 0.35) {
       const moveYaw = Math.atan2(player.vx, player.vz);
       let rel = wrapAngle(moveYaw - player.yaw);
-      if (Math.abs(rel) > Math.PI * 0.56) {
+      if (Math.abs(rel) > Math.PI * 0.55) {
         rel = wrapAngle(rel - Math.PI);
         reverseStride = true;
       }
-      desiredBodyYaw = wrapAngle(player.yaw + clamp(rel, -0.95, 0.95));
+      const turnCap = weapon !== null && !hammerActive ? 0.52 : 0.92;
+      desiredBodyYaw = wrapAngle(player.yaw + clamp(rel, -turnCap, turnCap));
     } else if (mode.kind === 'driving' || mode.kind === 'entering-vehicle' || mode.kind === 'exiting-vehicle') {
       desiredBodyYaw = player.yaw;
     }
@@ -376,7 +377,7 @@ export class CharacterRig {
     this.root.updateMatrixWorld(true);
     this.feet.capture();
     const plantActive =
-      !skipFootIk && !player.ragdoll && (
+      !skipFootIk && !reverseStride && !player.ragdoll && (
         (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
         || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
       );

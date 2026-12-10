@@ -8,9 +8,9 @@ Checked automatically by `test/assets.test.ts`.
 
 | File | Source | Edits | Licence |
 |---|---|---|---|
-| `public/models/character.glb` | MakeHuman CC0 base mesh + Quaternius Universal Animation Library 1 (CC0) | Rigify DEF-* skeleton, 46 UAL1 animations | CC0 1.0 |
-| `public/models/character-ual2-anims.glb` | Quaternius Universal Animation Library 2 Standard (CC0) | Retargeted to DEF-* via `blender/build_character_anims.py` | CC0 1.0 |
-| `public/models/weapons.glb` | Built in Blender for GG No Re No QQ | AR, SMG, Shotgun, Sniper | Own work, MIT |
+| `public/models/character.glb` | Quaternius Universal Base Characters (male) + Modular Character Outfits – Fantasy (Wanderer), from `movement-lab` | Rigged Wanderer character with LOD0/1/2 on Quaternius DEF-* skeleton | CC0 1.0 |
+| `public/models/character-ual2-anims.glb` | Quaternius Universal Animation Library 1 & 2 Standard (CC0) | 27 CC0 locomotion, driving, seating, slide, mantle, chest, consume & combat clips retargeted to Wanderer DEF-* | CC0 1.0 |
+| `public/models/weapons.glb` | Built in Blender for GG No Re No QQ (generator script not included in this repository) | AR, SMG, Shotgun, Sniper with authored grip, support, sight, stock & muzzle sockets | Own work, MIT |
 | `public/models/parachute.glb` | Built in Blender for GG No Re No QQ | Parachute canopy & pack | Own work, MIT |
 | `public/models/chest.glb` | Built in Blender for GG No Re No QQ | Loot chest with animated lid | Own work, MIT |
 | `public/models/supply_drop.glb` | Built in Blender for GG No Re No QQ | Supply drop crate | Own work, MIT |

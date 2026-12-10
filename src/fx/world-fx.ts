@@ -66,10 +66,19 @@ export function createWorldFx(
   const tracers: Tracer[] = [];
   const bursts: BurstOrb[] = [];
   const orbGeo = new THREE.SphereGeometry(0.18, 8, 6);
-  const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffdf7a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-  const muzzleMesh = new THREE.Mesh(orbGeo, muzzleMat);
+  const flashCoreGeo = new THREE.SphereGeometry(0.048, 10, 8);
+  const flashStarGeo = new THREE.PlaneGeometry(0.17, 0.042);
+  const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xfff1be, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const muzzleMesh = new THREE.Group();
+  const flashCore = new THREE.Mesh(flashCoreGeo, muzzleMat);
+  const flashA = new THREE.Mesh(flashStarGeo, muzzleMat);
+  const flashB = new THREE.Mesh(flashStarGeo, muzzleMat);
+  flashB.rotation.z = Math.PI * 0.5;
+  const flashC = new THREE.Mesh(flashStarGeo, muzzleMat);
+  flashC.rotation.y = Math.PI * 0.5;
+  muzzleMesh.add(flashCore, flashA, flashB, flashC);
   muzzleMesh.visible = false;
-  muzzleMesh.layers.set(UNREFLECTED_LAYER);
+  muzzleMesh.traverse((o) => o.layers.set(UNREFLECTED_LAYER));
   group.add(muzzleMesh);
   overlays.push(muzzleMesh);
   let muzzleTimer = 0;
@@ -353,9 +362,10 @@ export function createWorldFx(
     },
     spawnMuzzleFlash(x, y, z) {
       muzzleMesh.position.set(x, y, z);
-      muzzleMesh.scale.setScalar(0.85 + Math.random() * 0.45);
+      muzzleMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      muzzleMesh.scale.setScalar(0.65 + Math.random() * 0.45);
       muzzleMesh.visible = true;
-      muzzleTimer = 0.045;
+      muzzleTimer = 0.038;
     },
     spawnImpactSparks(x, y, z, count = 6, color = 0xffcf5c) {
       for (let i = 0; i < count; i++) {

@@ -65,6 +65,12 @@ async function boot(): Promise<void> {
   stage.renderer.toneMapping = THREE.AgXToneMapping;
   const governor = createQualityGovernor(1);
 
+  const setBoot = (pct: number, text: string): void => {
+    const f = document.getElementById('boot-fill'), l = document.getElementById('boot-label');
+    if (f) f.style.width = `${pct}%`;
+    if (l) l.textContent = text;
+  };
+  setBoot(35, 'Loading Wanderer & Malibu…');
   let heroPaint = paintById(readStorage(PAINT_STORAGE_KEY)).id;
   const [, , townTrees, carVisual, rigPool, parkedFleet, copFleet] = await Promise.all([
     RAPIER.init(),
@@ -75,6 +81,7 @@ async function boot(): Promise<void> {
     loadFleetView('models/car.glb', 24, { prepare: (g) => stage.compile(g) }).catch(() => null),
     loadFleetView('models/traffic/police.glb', 16, { lightbar: true, prepare: (g) => stage.compile(g) }).catch(() => null),
   ]);
+  setBoot(82, 'Building Malibu City…');
 
   const openWorld = buildOpenWorldVenue(venueInfo('world'), stage, true, townTrees);
   const venue = openWorld.venue;
@@ -551,6 +558,7 @@ async function boot(): Promise<void> {
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure + weather.flash * STORM.exposureBoost * (1 - shelter));
     stage.setLensDrops(exposedRain);
+    stage.setWetReflection(roadMoisture);
 
     const driveLook = controls.readDriveLook();
     if (isDriving) cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
@@ -558,18 +566,9 @@ async function boot(): Promise<void> {
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
     const activeW = activeWeapon(human.inv);
     cameraRig.update(
-      stage.camera,
-      player,
-      heroVeh,
-      sim.world,
-      shoulderLeft,
-      adsHeld && !isDriving && buildKind === null,
-      activeW ? WEAPONS[activeW.id].zoom : 1.25,
-      isDriving ? driveLook.back : false,
-      controls.freeLookYaw + human.recoilYaw,
-      controls.freeLookPitch,
-      human.recoilPitch,
-      dt,
+      stage.camera, player, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
+      activeW ? WEAPONS[activeW.id].zoom : 1.25, isDriving ? driveLook.back : false,
+      controls.freeLookYaw + human.recoilYaw, controls.freeLookPitch, human.recoilPitch, dt,
       { x: carX, y: carY, z: carZ, yaw: carYaw },
     );
     stage.camera.updateMatrixWorld();
