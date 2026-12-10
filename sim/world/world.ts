@@ -468,8 +468,8 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       return;
     }
     const top = bottom + height;
-    for (const wall of storefront.wall) {
-      if (bottom < wall.maxY && top >= wall.minY) consider(box(wall));
+    for (const solid of storefront.solids) {
+      if (bottom < solid.maxY && top >= solid.minY) consider(box(solid));
     }
     if (!storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
       consider(box(storefront.pane));

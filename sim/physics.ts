@@ -145,8 +145,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   for (const block of malibu.blocks) {
     const sf = malibu.storefronts.get(block);
     if (sf) {
-      for (const wall of sf.wall) {
-        addBox(RAPIER, world, wall.minX, wall.minY, wall.minZ, wall.maxX, wall.maxY, wall.maxZ);
+      for (const solid of sf.solids) {
+        addBox(RAPIER, world, solid.minX, solid.minY, solid.minZ, solid.maxX, solid.maxY, solid.maxZ);
       }
       const p = sf.pane;
       const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);

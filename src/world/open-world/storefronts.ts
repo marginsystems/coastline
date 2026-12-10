@@ -53,7 +53,7 @@ interface Shard {
 }
 
 function mountStorefront(storefront: Storefront, index: number) {
-  const { width } = storefront, half = width / 2, { height, depth } = STOREFRONT;
+  const { width, fixtures } = storefront, half = width / 2, { height, depth } = STOREFRONT;
   const market = storefront.id === 'main-street-market', style = market ? 1 : 0;
   const group = new THREE.Group(), near = new THREE.Group(), far = new THREE.Group();
   group.name = storefront.label;
@@ -129,23 +129,13 @@ function mountStorefront(storefront: Storefront, index: number) {
   const sideX = half - 0.41;
   if (market) near.add(sceneryModels([{ model: 'register', x: -sideX, y: DETAIL.register.counterY, z: DETAIL.register.z,
     yaw: Math.PI / 2, width: DETAIL.register.width }]));
-  near.add(boxes(market ? [
-    part(-sideX, 0.52, -3.32, 0.76, 1.04, 2.48),
-    part(-sideX, 1.08, -3.32, 0.87, 0.08, 2.62),
-    part(sideX, 0.84, -4.68, 0.58, 1.68, 3.05),
-    ...[0.46, 0.95, 1.48].map((y) => part(sideX - 0.095, y, -4.68, 0.76, 0.08, 3.1)),
-  ] : [
-    part(-sideX, 0.41, -3.72, 0.72, 0.82, 2.68),
-    part(-sideX, 0.87, -3.72, 0.81, 0.11, 2.61),
-    part(sideX, 0.22, -4.38, 0.63, 0.43, 2.44),
-  ], wood));
+  near.add(boxes(fixtures.wood, wood));
   near.add(boxes(market ? [
     part(sideX - 0.14, 1.16, -3.57, 0.42, 0.34, 0.35),
     part(sideX - 0.12, 1.64, -5.14, 0.37, 0.3, 0.58),
     part(-sideX, 1.19, -4.04, 0.46, 0.15, 0.52),
   ] : [
-    part(sideX, 0.46, -4.38, 0.65, 0.16, 2.49),
-    part(sideX + 0.22, 0.72, -4.38, 0.2, 0.57, 2.49),
+    ...fixtures.upholstery,
     part(0, 1.9, -depth + 0.075, 2.38, 0.94, 0.086),
   ], textile));
   near.add(boxes(market ? [
@@ -156,9 +146,9 @@ function mountStorefront(storefront: Storefront, index: number) {
     part(0, height - 0.12, -4.25, 3.68, 0.075, 0.25),
   ], fixture));
   const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.37, 1), new THREE.MeshStandardMaterial({ color: 0x53634e, roughness: 0.88 }));
-  leaf.position.set(market ? -sideX : sideX, 1.01, -1.5);
+  leaf.position.set(fixtures.planter.x, 1.01, fixtures.planter.z);
   leaf.scale.set(0.8, 1.23, 0.8);
-  near.add(leaf, boxes([part(leaf.position.x, 0.34, -1.5, 0.36, 0.68, 0.36)], colouredMetal));
+  near.add(leaf, boxes([fixtures.planter], colouredMetal));
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), reflected);
   pane.position.set(0, height / 2, DETAIL.paneOffset);
   near.add(pane);

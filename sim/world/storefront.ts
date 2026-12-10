@@ -31,8 +31,41 @@ export interface GlassImpact {
   readonly lateralSpeed: number;
 }
 
+type StorefrontId = typeof MALIBU_STOREFRONTS[number]['id'];
+
+interface FixtureBox {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: 0;
+  readonly size: readonly [number, number, number];
+}
+
+function storefrontFixtures(id: StorefrontId, width: number) {
+  const market = id === 'main-street-market';
+  const side = width / 2 - 0.41;
+  const box = (x: number, y: number, z: number, w: number, h: number, d: number): FixtureBox =>
+    ({ x, y, z, yaw: 0, size: [w, h, d] });
+  const wood = market ? [
+    box(-side, 0.52, -3.32, 0.76, 1.04, 2.48),
+    box(-side, 1.08, -3.32, 0.87, 0.08, 2.62),
+    box(side, 0.84, -4.68, 0.58, 1.68, 3.05),
+    ...[0.46, 0.95, 1.48].map((y) => box(side - 0.095, y, -4.68, 0.76, 0.08, 3.1)),
+  ] : [
+    box(-side, 0.41, -3.72, 0.72, 0.82, 2.68),
+    box(-side, 0.87, -3.72, 0.81, 0.11, 2.61),
+    box(side, 0.22, -4.38, 0.63, 0.43, 2.44),
+  ];
+  const upholstery = market ? [] : [
+    box(side, 0.46, -4.38, 0.65, 0.16, 2.49),
+    box(side + 0.22, 0.72, -4.38, 0.2, 0.57, 2.49),
+  ];
+  const planter = box(market ? -side : side, 0.34, -1.5, 0.36, 0.68, 0.36);
+  return { wood, upholstery, planter };
+}
+
 export interface Storefront {
-  readonly id: typeof MALIBU_STOREFRONTS[number]['id'];
+  readonly id: StorefrontId;
   readonly label: string;
   readonly x: number;
   readonly z: number;
@@ -41,6 +74,8 @@ export interface Storefront {
   readonly yaw: number;
   readonly width: number;
   readonly wall: readonly BuildingSolid[];
+  readonly solids: readonly BuildingSolid[];
+  readonly fixtures: ReturnType<typeof storefrontFixtures>;
   readonly pane: BuildingSolid;
   impact: GlassImpact | null;
 }
@@ -69,7 +104,12 @@ export function planStorefronts(blocks: readonly Block[]): ReadonlyMap<Block, St
       solid(-half, half, -STOREFRONT.depth, 0, STOREFRONT.height, block.height),
     ];
     const pane = solid(-half, half, -STOREFRONT.paneDepth, 0, 0, STOREFRONT.height);
-    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, pane, impact: null });
+    const fixtures = storefrontFixtures(id, width);
+    const fixturesInWorld = [...fixtures.wood, ...fixtures.upholstery, fixtures.planter].map((box) => {
+      const [w, h, d] = box.size;
+      return solid(box.x - w / 2, box.x + w / 2, box.z - d / 2, box.z + d / 2, box.y - h / 2, box.y + h / 2);
+    });
+    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, solids: [...wall, ...fixturesInWorld], fixtures, pane, impact: null });
   }
   return storefronts;
 }
