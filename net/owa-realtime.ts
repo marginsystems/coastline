@@ -497,13 +497,14 @@ export function connectOwaRealtime(
       if (!connected) return false;
       const now = performance.now();
       if (event.k === 'shot' || event.k === 'horn') return trySendNow(event, now);
-      if (event.k === 'feat') {
-        if (now - lastFeatSent < OWA_RT.featSendCooldownMs) return false;
-        lastFeatSent = now;
+      if (event.k === 'feat' && now - lastFeatSent < OWA_RT.featSendCooldownMs) return false;
+      if (reliableQueue.length === 0 && trySendNow(event, now)) {
+        if (event.k === 'feat') lastFeatSent = now;
+        return true;
       }
-      if (reliableQueue.length === 0 && trySendNow(event, now)) return true;
       if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
       reliableQueue.push(event);
+      if (event.k === 'feat') lastFeatSent = now;
       return true;
     },
     close() {

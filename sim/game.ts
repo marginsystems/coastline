@@ -466,11 +466,10 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
 
         const slotReq = pressedSlot(frame.b);
         if (slotReq >= 1 && slotReq <= 7) {
-          selectHotbar(h.inv, slotReq);
           const reqHeal = HEAL_BY_SLOT[slotReq];
           if (reqHeal && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {
-            tryStartHeal(h.inv, reqHeal, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield);
-          }
+            if (!tryStartHeal(h.inv, reqHeal, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield) && !h.inv.using) selectHotbar(h.inv, slotReq);
+          } else selectHotbar(h.inv, slotReq);
         }
         if ((frame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(h.inv);
         if ((frame.b & BTN.RELOAD_P) !== 0 && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {

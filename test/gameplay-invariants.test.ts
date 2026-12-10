@@ -170,6 +170,10 @@ test('quick-heal command and dry-fire events work deterministically on foot and 
   sim.step(frames);
   assert.ok(h.inv.using && h.inv.using.heal === 'small_shield', 'quick-heal starts Mini Shield immediately');
 
+  frames.set(1, { b: BTN.ACTIVE | (3 << BTN.SLOT_SHIFT), yaw: h.player.yaw, pitch: 0 });
+  sim.step(frames);
+  assert.ok(h.inv.using && h.inv.using.heal === 'small_shield', 'pressing unstartable heal digit must not cancel active heal');
+
   for (let i = 0; i < 130; i++) {
     frames.set(1, { b: BTN.ACTIVE, yaw: h.player.yaw, pitch: 0 });
     sim.step(frames);
