@@ -12,14 +12,29 @@ const TIER_RANK: Readonly<Record<DamageTier, number>> = {
   headKill: 6,
 };
 
-const MERGE_WITHIN_SECONDS = 0.36;
-const COUNT_UP_RATE = 22;
-const MAX_SIZE_BOOST = 44 / 30;
-const RISE_PX = 28;
-const lifeOf = (tier: DamageTier): number => (tier === 'kill' || tier === 'headKill' ? 1.15 : 0.9);
+const DAMAGE_NUM_TUNE = {
+  mergeWithinSeconds: 0.36,
+  countUpRate: 22,
+  maxSizeBoost: 46 / 30,
+  headBaseScale: 36 / 30,
+  killBaseScale: 40 / 30,
+  headKillBaseScale: 46 / 30,
+  risePx: 28,
+  killLife: 1.15,
+  normalLife: 0.9,
+  headInitialPop: 0.28,
+  baseInitialPop: 0.15,
+} as const;
+const lifeOf = (tier: DamageTier): number => (tier === 'kill' || tier === 'headKill' ? DAMAGE_NUM_TUNE.killLife : DAMAGE_NUM_TUNE.normalLife);
 const sizeFor = (total: number, tier: DamageTier): number => {
-  const base = tier === 'headKill' ? 44 / 30 : tier === 'kill' ? 40 / 30 : 1;
-  return Math.max(base, Math.min(MAX_SIZE_BOOST, 1 + (2 * Math.log2(Math.max(1, total / 20))) / 30));
+  const base = tier === 'headKill'
+    ? DAMAGE_NUM_TUNE.headKillBaseScale
+    : tier === 'kill'
+      ? DAMAGE_NUM_TUNE.killBaseScale
+      : tier === 'head'
+        ? DAMAGE_NUM_TUNE.headBaseScale
+        : 1;
+  return Math.max(base, Math.min(DAMAGE_NUM_TUNE.maxSizeBoost, 1 + (2 * Math.log2(Math.max(1, total / 20))) / 30));
 };
 
 interface FloatingNumber {
@@ -54,7 +69,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
   return {
     spawn(key, x, y, z, amount, tier) {
       if (amount <= 0) return;
-      const open = live.find((d) => d.key === key && time - d.lastHitAt < MERGE_WITHIN_SECONDS);
+      const open = live.find((d) => d.key === key && time - d.lastHitAt < DAMAGE_NUM_TUNE.mergeWithinSeconds);
       if (open) {
         open.total += amount;
         open.x = x;
@@ -85,7 +100,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         total: amount,
         shown: amount,
         tier,
-        pop: 0.15,
+        pop: tier === 'head' || tier === 'headKill' ? DAMAGE_NUM_TUNE.headInitialPop : DAMAGE_NUM_TUNE.baseInitialPop,
         lastHitAt: time,
       });
     },
@@ -108,13 +123,13 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
           d.el.style.opacity = '0';
           continue;
         }
-        d.shown += (d.total - d.shown) * (1 - Math.exp(-COUNT_UP_RATE * dt));
+        d.shown += (d.total - d.shown) * (1 - Math.exp(-DAMAGE_NUM_TUNE.countUpRate * dt));
         const text = String(Math.max(1, Math.round(d.shown)));
         if (d.el.textContent !== text) d.el.textContent = text;
         d.pop *= Math.exp(-10 * dt);
         const popScale = (u < 0.12 ? 0.65 + (u / 0.12) * 0.5 : u < 0.25 ? 1.15 - ((u - 0.12) / 0.13) * 0.15 : 1) + d.pop;
         const sx = (proj.x * 0.5 + 0.5) * w;
-        const sy = (-proj.y * 0.5 + 0.5) * h - RISE_PX * Math.min(1, u * 1.45);
+        const sy = (-proj.y * 0.5 + 0.5) * h - DAMAGE_NUM_TUNE.risePx * Math.min(1, u * 1.45);
         d.el.style.opacity = String(u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3);
         d.el.style.transform = `translate(-50%,-50%) translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(popScale * sizeFor(d.total, d.tier)).toFixed(3)})`;
       }

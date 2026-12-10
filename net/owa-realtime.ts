@@ -30,6 +30,8 @@ export const OWA_RT = {
   maxShotCoord: 10000,
   maxNameLen: 24,
   maxWeaponLabelLen: 28,
+  maxFeatLen: 64,
+  featSendCooldownMs: 2500,
 } as const;
 
 export const POSE_FLAG = {
@@ -49,7 +51,8 @@ export type OwaGameEvent =
   | { readonly k: 'badd'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
   | { readonly k: 'bbreak'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
   | { readonly k: 'drop'; readonly x: number; readonly z: number; readonly yaw: number }
-  | { readonly k: 'horn'; readonly x: number; readonly z: number };
+  | { readonly k: 'horn'; readonly x: number; readonly z: number }
+  | { readonly k: 'feat'; readonly text: string };
 
 export interface DecodedOwaState {
   readonly x: number;
@@ -218,6 +221,13 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     if (!isNum(x) || !isNum(z)) return null;
     return { k, x, z };
   }
+  if (k === 'feat') {
+    const rawText = raw['text'];
+    if (typeof rawText !== 'string') return null;
+    const text = rawText.replace(/[^\x20-\x7e★·×]/g, '').trim().slice(0, OWA_RT.maxFeatLen);
+    if (!text) return null;
+    return { k, text };
+  }
   return null;
 }
 
@@ -229,6 +239,7 @@ function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'bbreak') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'drop') return { k: e.k, x: round2(e.x), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'horn') return { k: e.k, x: round2(e.x), z: round2(e.z) };
+  if (e.k === 'feat') return { k: e.k, text: e.text.replace(/[^\x20-\x7e★·×]/g, '').trim().slice(0, OWA_RT.maxFeatLen) };
   return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
 }
 
@@ -339,6 +350,7 @@ export function connectOwaRealtime(
   let selfId: string | null = null;
   let nextSeq = 1;
   let lastSent = 0;
+  let lastFeatSent = -Infinity;
   let lastPaint = initialPaint;
   const eventStamps: number[] = [];
   const cosmeticStamps: number[] = [];
@@ -485,9 +497,14 @@ export function connectOwaRealtime(
       if (!connected) return false;
       const now = performance.now();
       if (event.k === 'shot' || event.k === 'horn') return trySendNow(event, now);
-      if (reliableQueue.length === 0 && trySendNow(event, now)) return true;
+      if (event.k === 'feat' && now - lastFeatSent < OWA_RT.featSendCooldownMs) return false;
+      if (reliableQueue.length === 0 && trySendNow(event, now)) {
+        if (event.k === 'feat') lastFeatSent = now;
+        return true;
+      }
       if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
       reliableQueue.push(event);
+      if (event.k === 'feat') lastFeatSent = now;
       return true;
     },
     close() {

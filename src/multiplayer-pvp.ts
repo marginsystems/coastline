@@ -64,6 +64,7 @@ export const PVP_RULES = {
   hornCooldownMs: 600,
   hornHearingRange: 140,
   hornMaxVolume: 0.65,
+  featCooldownMs: 3500,
 } as const;
 
 export interface RemoteShotHit {
@@ -252,6 +253,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingRamTimes = new Map<string, number>();
   const incomingBreakTimes = new Map<string, number>();
   const incomingHornTimes = new Map<string, number>();
+  const incomingFeatTimes = new Map<string, number>();
 
   const rememberPiece = (p: BuildPiece, sentOnline: boolean): void => {
     knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sentOnline });
@@ -500,6 +502,12 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         incomingHornTimes.set(fromId, now);
         const vol = PVP_RULES.hornMaxVolume * (1 - dist / PVP_RULES.hornHearingRange);
         deps.audio.play('horn', vol);
+      } else if (event.k === 'feat') {
+        if (!sender) return;
+        const lastFeat = incomingFeatTimes.get(fromId) ?? -Infinity;
+        if (now - lastFeat < PVP_RULES.featCooldownMs) return;
+        incomingFeatTimes.set(fromId, now);
+        deps.onFootHud.pushFeed(`${fromName} · ${event.text}`, 'feat');
       }
     },
   };

@@ -32,6 +32,7 @@ export type SimCommand =
   | { readonly kind: 'respawn' }
   | { readonly kind: 'reset-car' }
   | { readonly kind: 'recall-car' }
+  | { readonly kind: 'quick-heal' }
   | { readonly kind: 'repair' }
   | { readonly kind: 'tune'; readonly tuneId: 'street' | 'drift' | 'grip' }
   | { readonly kind: 'place-build'; readonly buildKind: BuildKind; readonly rotSteps: number }

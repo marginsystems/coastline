@@ -331,9 +331,11 @@
 }
 
 .of-feed {
-  position: absolute;
+  position: fixed;
   right: 22px;
-  top: 84px;
+  top: 108px;
+  z-index: 8;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -348,6 +350,11 @@
   font-size: 11px;
   font-weight: 600;
   color: #f3f6fb;
+}
+
+.of-feed-item.feat {
+  border-right-color: #fbbf24;
+  color: #fef3c7;
 }
 
 .of-bottom {
@@ -495,6 +502,21 @@
   font-weight: 600;
   color: rgba(243, 246, 251, 0.68);
   min-height: 12px;
+}
+
+.of-slot[data-ammo='low'] .of-slot-count {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.of-slot[data-ammo='empty'] .of-slot-count {
+  color: #ff5a4a;
+  font-weight: 800;
+}
+
+.of-slot.active[data-ammo='empty'] {
+  border-color: rgba(255, 90, 74, 0.8);
+  box-shadow: 0 0 12px rgba(255, 90, 74, 0.25);
 }
 
 .of-build-bar {

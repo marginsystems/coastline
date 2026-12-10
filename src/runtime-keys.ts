@@ -1,6 +1,8 @@
 import type { BuildKind } from '../sim/building.ts';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
+import { pickQuickHeal } from '../sim/inventory.ts';
+import { MOVE } from '../sim/player.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
@@ -89,6 +91,17 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.resetRide();
       if (v) deps.cameraRig.snapCar(v.car);
       deps.stage.resetShutter();
+    } else if (e.code === 'KeyU' && !driving && deps.sim.primaryHuman().player.alive) {
+      const me = deps.sim.primaryHuman();
+      if (me.player.ragdoll || me.inv.using) return;
+      const pick = pickQuickHeal(me.inv, me.player.hp, me.player.shield, MOVE.maxHp, MOVE.maxShield);
+      if (!pick) {
+        const full = me.player.hp >= MOVE.maxHp && me.player.shield >= MOVE.maxShield;
+        deps.hud.toast(full ? 'Full HP & Shield' : 'No heals in pack', 'good');
+      } else {
+        deps.setBuildKind(null);
+        deps.controls.queueCommand({ kind: 'quick-heal' });
+      }
     } else if (e.code === 'KeyN' && !driving && !deps.sim.primaryHuman().player.alive) {
       deps.controls.queueCommand({ kind: 'respawn' });
       deps.hud.toast('Respawned on Main Street', 'good');

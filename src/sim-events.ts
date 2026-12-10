@@ -177,6 +177,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
       s.combatSfx.playReload(evt.duration);
+    } else if (evt.kind === 'dry-fire' && evt.actorId === 1) {
+      s.combatSfx.playDryFire();
     } else if (evt.kind === 'kill') {
       s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon})`);
       if (evt.killerId === 1) s.combatSfx.playHit(true, true);

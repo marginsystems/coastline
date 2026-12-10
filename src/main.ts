@@ -247,7 +247,10 @@ async function boot(): Promise<void> {
   });
 
   sim.primaryHuman().cash = garageSession.cash;
-  const freeroamActivity = createFreeroamActivity({ sim, garageSession, hud, hudRoot, audio, combatSfx });
+  const freeroamActivity = createFreeroamActivity({
+    sim, garageSession, hud, hudRoot, audio, combatSfx,
+    onFeat: (text) => net.sendEvent({ k: 'feat', text }),
+  });
   stage.scene.add(freeroamActivity.visuals.group);
   for (const overlay of freeroamActivity.visuals.overlays) stage.hideFromAo(overlay);
   let audioUnlocked = false;

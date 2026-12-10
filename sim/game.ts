@@ -10,7 +10,7 @@ import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, ty
 import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score.ts';
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, HEALS, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, type Inventory } from './inventory.ts';
+import { activeWeapon, completeHealUse, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -360,6 +360,15 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       const events: SimEvent[] = [];
       sim.tick++;
 
+      const respawnFreeroamHuman = (target: HumanActor): void => {
+        const sp = map.playerSpawns[0] ?? { x: 0, y: 0, z: 220, yaw: 0 };
+        target.player.hp = MOVE.maxHp;
+        target.player.shield = 50;
+        target.player.alive = true;
+        giveFreeroamLoadout(target.inv);
+        placePlayerOnFoot(target.player, sp.x, world.groundAt(sp.x, sp.z), sp.z, sp.yaw, false);
+      };
+
       let modeRequest: GameMode | null = null;
       for (const h of humans.values()) {
         const frame = frames.get(h.id) ?? { b: 0, yaw: h.player.yaw, pitch: h.player.pitch };
@@ -367,12 +376,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         if (frame.cmd?.kind === 'leave-br' && mode !== 'freeroam') modeRequest = 'freeroam';
         if (frame.cmd?.kind === 'respawn' && mode === 'freeroam' && !h.player.alive) {
           releaseHumanVehicle(h);
-          const sp = map.playerSpawns[0] ?? { x: 0, y: 0, z: 220, yaw: 0 };
-          h.player.hp = MOVE.maxHp;
-          h.player.shield = 50;
-          h.player.alive = true;
-          giveFreeroamLoadout(h.inv);
-          placePlayerOnFoot(h.player, sp.x, world.groundAt(sp.x, sp.z), sp.z, sp.yaw, false);
+          respawnFreeroamHuman(h);
         }
         if (frame.cmd?.kind === 'reset-car' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
@@ -383,6 +387,10 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world);
           if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
           events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
+        }
+        if (frame.cmd?.kind === 'quick-heal' && h.player.mode.kind === 'on-foot' && h.player.alive && !h.player.ragdoll) {
+          const pick = pickQuickHeal(h.inv, h.player.hp, h.player.shield, MOVE.maxHp, MOVE.maxShield);
+          if (pick) tryStartHeal(h.inv, pick, h.player.hp, h.player.shield, MOVE.maxHp, MOVE.maxShield);
         }
         if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
@@ -451,17 +459,18 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (!p.alive) h.inv.using = null;
           else h.inv.using.remaining -= DT;
           if (h.inv.using && h.inv.using.remaining <= 0) {
-            const def = HEALS[h.inv.using.heal];
-            if (def.stat === 'hp') p.hp = Math.min(MOVE.maxHp, p.hp + def.amount);
-            else p.shield = Math.min(MOVE.maxShield, p.shield + def.amount);
-            h.inv.heals[h.inv.using.heal] = Math.max(0, h.inv.heals[h.inv.using.heal] - 1);
-            h.inv.using = null;
-            if (h.inv.heals[def.id] <= 0) selectHotbar(h.inv, h.inv.lastWeaponSlot + 1);
+            const done = completeHealUse(h.inv, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield);
+            if (done) { p.hp = done.hp; p.shield = done.shield; }
           }
         }
 
         const slotReq = pressedSlot(frame.b);
-        if (slotReq >= 1 && slotReq <= 7) selectHotbar(h.inv, slotReq);
+        if (slotReq >= 1 && slotReq <= 7) {
+          const reqHeal = HEAL_BY_SLOT[slotReq];
+          if (reqHeal && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {
+            if (!tryStartHeal(h.inv, reqHeal, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield) && !h.inv.using) selectHotbar(h.inv, slotReq);
+          } else selectHotbar(h.inv, slotReq);
+        }
         if ((frame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(h.inv);
         if ((frame.b & BTN.RELOAD_P) !== 0 && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {
           if (startReload(h.inv)) {
@@ -567,11 +576,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           }
 
           const healSlot = HEAL_BY_SLOT[h.inv.activeSlot];
-          if (healSlot && (frame.b & BTN.FIRE_P) !== 0 && !h.inv.using && h.inv.heals[healSlot] > 0) {
-            const def = HEALS[healSlot];
-            if (def.stat === 'hp' ? p.hp < MOVE.maxHp : p.shield < MOVE.maxShield) {
-              h.inv.using = { heal: healSlot, remaining: def.useSeconds, total: def.useSeconds };
-            }
+          if (healSlot && (frame.b & BTN.FIRE_P) !== 0) {
+            tryStartHeal(h.inv, healSlot, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield);
           }
 
           const activeW = activeWeapon(h.inv);
@@ -580,6 +586,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (canShoot && trigger && activeW) {
             if (activeW.mag <= 0 && h.inv.reloading <= 0) {
               if (startReload(h.inv)) events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
+              else if ((frame.b & BTN.FIRE_P) !== 0) events.push({ kind: 'dry-fire', actorId: h.id });
             } else {
               const eventsBeforeShot = events.length;
               const adsHeld = (frame.b & BTN.ADS) !== 0;
@@ -722,12 +729,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           primary.respawnTimer += DT;
           if (primary.respawnTimer >= 2.6) {
             primary.respawnTimer = 0;
-            const sp = map.playerSpawns[0] ?? { x: 0, y: 0, z: 220, yaw: 0 };
-            primary.player.hp = MOVE.maxHp;
-            primary.player.shield = 50;
-            primary.player.alive = true;
-            giveFreeroamLoadout(primary.inv);
-            placePlayerOnFoot(primary.player, sp.x, world.groundAt(sp.x, sp.z), sp.z, sp.yaw, false);
+            respawnFreeroamHuman(primary);
           }
         } else primary.respawnTimer = 0;
         const driven = primary.player.mode.kind === 'driving'
@@ -736,15 +738,11 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         let policeTarget = driven?.car;
         let bottom = driven?.air.y ?? primary.player.y;
         if (!policeTarget) {
-          footProxyCar.x = primary.player.x;
-          footProxyCar.z = primary.player.z;
-          footProxyCar.vx = primary.player.vx;
-          footProxyCar.vz = primary.player.vz;
+          footProxyCar.x = primary.player.x; footProxyCar.z = primary.player.z;
+          footProxyCar.vx = primary.player.vx; footProxyCar.vz = primary.player.vz;
           footProxyCar.yaw = primary.player.yaw;
-          footProxyCar.speed = M.hypot(primary.player.vx, primary.player.vz);
-          footProxyCar.forwardSpeed = footProxyCar.speed;
-          policeTarget = footProxyCar;
-          bottom = primary.player.y;
+          footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
+          policeTarget = footProxyCar; bottom = primary.player.y;
         }
         for (const evt of stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom)) {
           if (evt.kind === 'wanted') events.push({ kind: 'wanted', level: evt.level });
