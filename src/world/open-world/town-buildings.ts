@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
-import { lerp } from '../../../sim/math.ts';
-import { buildingFaces, buildingFrontage, FACADE, facadeBayCount, facadeCharacter, facadeTrim, isProceduralBuilding, loadingBays, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
+import { buildingFaces, buildingFrontage, cutsStorefrontEntry, FACADE, facadeCharacter, facadeRandom, facadeTrim, facadeWindowDimensions, facadeWindowGrid, facadeWindowVariation, hasRetailDisplay, isProceduralBuilding, isRetailFront, loadingBays, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
 import type { Block, BlockKind, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { buildSkyline, type SkylinePlan } from '../skyline.ts';
@@ -23,9 +22,7 @@ import { coastalHomeByForm, coastalRoof, entrance, porch, rainGutter, roofGeomet
 
 export const BUILDINGS = {
   shopSign: { width: 5.6, spanShare: 0.36, height: 1.12, depth: 0.23, lift: 0.63, frame: 0.085, parapet: 0.2, housing: 0x4e4b43 },
-  studioHeight: 3.25,
   refreshMetres: 19,
-  maxFloors: 5,
   windowShare: 0.65,
   balconyDepths: [1.35, 1.76, 2.11],
   balconySection: [0.12, 0.37, 0.68],
@@ -73,9 +70,6 @@ export const BUILDINGS = {
   crackSize: [0.55, 0.5],
   crackOffset: [-0.17, -0.22, 0.111],
   decal: { mark: { opacity: 0.72, fade: [20, 39] }, crack: { opacity: 0.85, fade: [13, 26] } },
-  paneWidthRange: [0.93, 1.05],
-  paneHeightRange: [0.9, 1.06],
-  paneVerticalVariation: 0.19,
   officeServiceEvery: [6, 8, 5, 7],
   officeBaysPerSuite: [2, 3, 2, 4],
   officeFloorOn: 0.56,
@@ -130,7 +124,7 @@ function facade(
   const { kind, tone } = block;
   const hood = BUILDINGS.hoods[Math.floor(tone * BUILDINGS.hoods.length)] ?? BUILDINGS.hoods[0];
   const lit = (): number => BUILDINGS.litWindow[Math.floor(tone * BUILDINGS.litWindow.length)] ?? BUILDINGS.litWindow[0];
-  const random = seededRandom(Math.round(tone * 0x7fffffff) ^ Math.round(yaw * 524287));
+  const random = facadeRandom(tone, yaw);
   const home = kind === 'house' ? coastalHomeByForm(form) : null;
   const revealTint = new THREE.Color(wallTint).multiplyScalar(WINDOW_REVEAL.shade).getHex();
   add('wall', 0, appliedHeight - 0.12, 0.11, [span + 0.3, 0.32, 0.38], stone);
@@ -196,10 +190,7 @@ function facade(
   const character = facadeCharacter(kind, tone);
   const punched = character === 'punched';
   const profile = character === 'curtain' ? TOWER_FACADES[form] : undefined;
-  const bays = facadeBayCount(character, span, form);
-  const floors = Math.max(1, Math.min(BUILDINGS.maxFloors, Math.floor(appliedHeight / BUILDINGS.studioHeight)));
-  const bay = span / bays;
-  const floorHeight = appliedHeight / floors;
+  const { bays, floors, bay, floorHeight, bayCentre } = facadeWindowGrid(span, appliedHeight, character, form);
   let signBottom = Infinity, signReach = 0;
   if (front && kind === 'shop') {
     const sign = BUILDINGS.shopSign, width = Math.min(span * sign.spanShare, sign.width);
@@ -211,26 +202,28 @@ function facade(
     add('sign', 0, level, sign.depth + sign.frame / 2, [width, sign.height, 1], 0xffffff);
   }
   const entryColumn = Math.floor(bays / 2);
-  const bayCentre = (column: number): number => -span / 2 + bay * (column + 0.5);
   const glazed = windowPlan(character, face, floors, bays, (tone * 7919 + Math.abs(yaw) * 0.618) % 1);
   for (let floor = 0; floor < floors; floor++) {
     if (home && front && floor === 0) continue;
     const base = floor * floorHeight;
     const occupiedFloor = suites() < BUILDINGS.officeFloorOn;
     let occupiedSuite = false;
-    const retail = floor === 0 && (kind === 'cafe' || (front && (kind === 'shop' || kind === 'tower')));
+    const retail = floor === 0 && (front ? isRetailFront(kind) : kind === 'cafe');
     const [bandY, bandOutset, bandHeight, bandDepth] = FACADE.floorBand;
     if (front && floor > 0) add('wall', 0, base + bandY, bandOutset, [span, bandHeight, bandDepth], stone);
     for (let column = 0; column < bays; column++) {
       const u = bayCentre(column);
       if (column % baysPerSuite === 0) occupiedSuite = suites() < BUILDINGS.officeSuiteOn;
       const serviceBay = profile && floor > 0 && (column + Math.floor(tone * serviceEvery)) % serviceEvery === 0;
-      if (entryWidth > 0 && floor < 2 && Math.abs(u) < (bay + entryWidth) / 2) continue;
-      const variant = Math.floor(random() * 10_000);
-      const occupancy = random(), heightVariation = random(), widthVariation = random();
-      const w = bay * (retail ? 0.86 : profile?.podiumWidth ?? (punched ? WINDOW_PLAN.punchedWidth : BUILDINGS.windowShare)) * lerp(...BUILDINGS.paneWidthRange, widthVariation);
-      const h = floorHeight * (retail ? 0.7 : profile?.podiumHeight ?? (punched ? WINDOW_PLAN.punchedHeight : 0.51)) * lerp(...BUILDINGS.paneHeightRange, heightVariation);
-      const y = base + floorHeight * 0.5 + (heightVariation - 0.5) * BUILDINGS.paneVerticalVariation;
+      if (floor < 2 && cutsStorefrontEntry(u, bay, entryWidth)) continue;
+      const variation = facadeWindowVariation(random);
+      const { variant, occupancy } = variation;
+      const opening = facadeWindowDimensions(
+        bay, floorHeight, profile?.podiumWidth ?? (punched ? WINDOW_PLAN.punchedWidth : BUILDINGS.windowShare),
+        profile?.podiumHeight ?? (punched ? WINDOW_PLAN.punchedHeight : 0.51), variation, retail,
+      );
+      const { width: w, height: h } = opening;
+      const y = base + opening.y;
       const doorway = front && floor === 0 && column === entryColumn && (home !== null || retail || kind === 'office');
       const shopLit = occupancy < BUILDINGS.retailLightShare;
       if (retail && (front || (kind === 'cafe' && face === 'rear'))) storefrontCanopy(add, u, bay, floorHeight, column === entryColumn ? fascia : hood, rail, shopLit, (kind === 'cafe' || kind === 'shop') && (form % 2 === 1), signBottom);
@@ -269,7 +262,7 @@ function facade(
         for (let slat = -2; slat <= 2; slat++) add('metal', shutter, y + slat * h * 0.16, 0.196, [0.34, 0.067, 0.042], home.trim);
       }
 
-      if (front && floor === 0 && w > 1.5 && ((home && column % 2 === 0) || (retail && column % 3 !== 1))) {
+      if (front && floor === 0 && ((home && w > 1.5 && column % 2 === 0) || (retail && hasRetailDisplay(column, w)))) {
         windowRoom(addNear, { x: u, y, width: w, height: h, retail, variant, lit: warm });
       } else if ((!warm && floor < 2 && occupancy > 1 - BUILDINGS.cornerDamageShare)
         || (entryWidth > 0 && floor === 0 && column === 1)) {

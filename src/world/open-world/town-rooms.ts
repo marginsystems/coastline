@@ -1,3 +1,4 @@
+import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-facade.ts';
 import type { AddPart } from './town-architecture.ts';
 
 const ROOM = {
@@ -11,8 +12,6 @@ const ROOM = {
   shadow: 0x343036,
   floor: 0x715d4d,
   glazing: 0xa8b7b5,
-  paneDepth: 0.73,
-  frame: 0.092,
   pleatCount: 5,
   roomLamp: 0xc89461,
   clay: 0x7a5344,
@@ -50,7 +49,7 @@ function plant(add: AddPart, x: number, y: number, depth: number, size: number, 
 
 export function windowRoom(add: AddPart, view: RoomView): void {
   const { x, y, width, height, retail, variant } = view;
-  const { frame, paneDepth } = ROOM;
+  const { frame, depth: paneDepth, thickness } = DISPLAY_GLASS;
   const bottom = y - height / 2;
   const back = ROOM.inside[variant % ROOM.inside.length] ?? ROOM.inside[0];
   const shelf = ROOM.shelf[variant % ROOM.shelf.length] ?? ROOM.shelf[0];
@@ -58,11 +57,9 @@ export function windowRoom(add: AddPart, view: RoomView): void {
   add('metal', x, bottom + 0.02, 0.41, [width, 0.074, 0.7], ROOM.floor);
   for (const side of [-1, 1]) {
     add('metal', x + side * (width / 2 - frame / 2), y, 0.41, [frame, height, 0.68], ROOM.shadow);
-    add('metal', x + side * (width / 2), y, paneDepth, [frame, height + 2 * frame, frame], ROOM.casing);
-    add('metal', x, y + side * (height / 2), paneDepth, [width, frame, frame], ROOM.casing);
   }
-  add('window', x, y, paneDepth, [width - frame, height - frame, 0.028], ROOM.glazing);
-  add('metal', x, y + height * 0.32, paneDepth + 0.03, [width, frame * 0.63, 0.088], ROOM.casing);
+  add('window', x, y, paneDepth, [width - frame, height - frame, thickness], ROOM.glazing);
+  for (const part of displayCaseFrame(x, y, width, height)) add('metal', part.u, part.y, part.outset, part.size, ROOM.casing);
   if (!retail) curtains(add, view, bottom);
   if (retail) {
     const layout = variant % 3;
