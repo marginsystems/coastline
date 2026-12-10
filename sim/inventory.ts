@@ -264,3 +264,24 @@ export function finishReload(inv: Inventory): void {
   weapon.mag += take;
   inv.ammo[def.ammo] -= take;
 }
+
+const titleCase = (word: string): string => (word ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : '');
+
+export function formatWeaponSwapPrompt(inv: Inventory, weapon: WeaponId, rarity: Rarity): string {
+  const name = WEAPONS[weapon].name;
+  const rar = titleCase(rarity);
+  const incomingRank = RARITY_INDEX[rarity];
+  for (let i = 0; i < 2; i++) {
+    const existing = inv.slots[i];
+    if (existing && existing.id === weapon && incomingRank > RARITY_INDEX[existing.rarity]) {
+      return `[F] Upgrade ↑ ${rar} ${name}`;
+    }
+  }
+  if (!inv.slots[0] || !inv.slots[1]) {
+    return `[F] Equip ${rar} ${name}`;
+  }
+  const replaceIdx = inv.activeSlot === 2 ? 1 : inv.activeSlot === 1 ? 0 : inv.lastWeaponSlot;
+  const replaced = inv.slots[replaceIdx];
+  const repLabel = replaced ? WEAPONS[replaced.id].name : 'Weapon';
+  return `[F] Swap ${rar} ${name} (replaces ${repLabel})`;
+}

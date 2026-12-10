@@ -214,10 +214,24 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
 
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
-      reloadRing.classList.toggle('show', reloading && p.alive);
+      const ip = sim.interactPrompt(h.id);
+      const openingChest = ip?.kind === 'chest' && ip.progress > 0;
+      let ringPct: number | null = null;
+      let ringAction = 'reload';
       if (reloading) {
-        const pct = Math.max(0, Math.min(100, (1 - h.inv.reloading / h.inv.reloadTotal) * 100));
-        reloadRing.style.setProperty('--p', `${pct.toFixed(1)}%`);
+        ringPct = (1 - h.inv.reloading / h.inv.reloadTotal) * 100;
+        ringAction = 'reload';
+      } else if (h.inv.using && h.inv.using.total > 0) {
+        ringPct = (1 - h.inv.using.remaining / h.inv.using.total) * 100;
+        ringAction = HEALS[h.inv.using.heal].stat === 'hp' ? 'heal-hp' : 'heal-shield';
+      } else if (openingChest) {
+        ringPct = ip.progress * 100;
+        ringAction = 'chest';
+      }
+      reloadRing.classList.toggle('show', ringPct !== null && p.alive);
+      if (ringPct !== null) {
+        reloadRing.dataset['action'] = ringAction;
+        reloadRing.style.setProperty('--p', `${Math.max(0, Math.min(100, ringPct)).toFixed(1)}%`);
       }
 
       lockHint.hidden = locked || !p.alive;
@@ -268,7 +282,6 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       buildPills.ramp.classList.toggle('active', buildKind === 'ramp');
       buildPills.floor.classList.toggle('active', buildKind === 'floor');
 
-      const ip = sim.interactPrompt(h.id);
       if (ip) {
         prompt.textContent = ip.label;
         prompt.classList.add('show');

@@ -10,7 +10,7 @@ import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, ty
 import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score.ts';
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, completeHealUse, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
+import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -352,7 +352,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       }
       const item = nearestWeaponItem(loot, p.x, p.y, p.z);
       if (item && item.payload.kind === 'weapon') {
-        return { kind: 'weapon', label: `[F] Swap ${WEAPONS[item.payload.weapon].name} (${item.payload.rarity})`, itemId: item.id };
+        return { kind: 'weapon', label: formatWeaponSwapPrompt(h.inv, item.payload.weapon, item.payload.rarity), itemId: item.id };
       }
       return null;
     },

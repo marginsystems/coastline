@@ -194,6 +194,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'chest-opened') {
       s.combatSfx.playChest();
     } else if (evt.kind === 'pickup' && evt.actorId === 1) {
+      s.combatSfx.playPickup();
       s.hud.toast(`Picked up ${evt.label}`, 'good');
     } else if (evt.kind === 'drift-banked' && evt.actorId === 1) {
       s.audio.play('score-bank', 0.7);
