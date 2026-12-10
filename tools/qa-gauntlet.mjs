@@ -25,6 +25,7 @@ const browser = await chromium.launch({
 });
 
 let srv = null;
+let srvExited = false;
 if (ownServer) {
   const portFree = await new Promise((ok) => {
     const probe = createServer();
@@ -38,6 +39,9 @@ if (ownServer) {
   srv = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vite/bin/vite.js'), 'preview', '--port', '4198', '--strictPort'], {
     cwd: process.cwd(),
     stdio: 'ignore',
+  });
+  srv.once('exit', () => {
+    srvExited = true;
   });
 }
 
@@ -57,6 +61,7 @@ try {
       await fetch(targetUrl);
       break;
     } catch (err) {
+      if (srvExited) throw new Error('vite preview exited before serving; dist/ is likely missing, run `npm run build` first');
       if (Date.now() >= deadline) throw err;
       await new Promise((r) => setTimeout(r, 200));
     }
