@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -25,6 +26,15 @@ const browser = await chromium.launch({
 
 let srv = null;
 if (ownServer) {
+  const portFree = await new Promise((ok) => {
+    const probe = createServer();
+    probe.once('error', () => ok(false));
+    probe.listen(4198, () => probe.close(() => ok(true)));
+  });
+  if (!portFree) {
+    console.error('Port 4198 is already in use; stop the process bound to it and re-run.');
+    process.exit(1);
+  }
   srv = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vite/bin/vite.js'), 'preview', '--port', '4198', '--strictPort'], {
     cwd: process.cwd(),
     stdio: 'ignore',
