@@ -9,6 +9,7 @@ import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
 import type { WorldFx } from './fx/world-fx.ts';
+import type { CombatIndicators } from './hud/combat-indicators.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
@@ -29,6 +30,7 @@ export interface SimEventSink {
   readonly hud: RainlineHud;
   readonly onFootHud: OnFootHud;
   readonly damageNumbers: DamageNumbers;
+  readonly combatIndicators?: CombatIndicators;
   readonly garageSession: GarageSession;
   readonly cameraRig: HybridCamera;
   readonly activity: TownActivity;
@@ -154,6 +156,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);
+      s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
       s.combatSfx.playPlayerHit();
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
