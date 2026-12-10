@@ -92,7 +92,9 @@ export function projectWaypoint(
   const maxY = Math.max(minY, height - COMBAT_IND.bottomPadPx);
   const inside = !behind && sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
   if (inside) {
-    return { x: sx, y: sy, offscreen: false, angleDeg: 0 };
+    const insideY =
+      sx < COMBAT_IND.minimapClearX && sy < COMBAT_IND.minimapClearY ? Math.min(maxY, COMBAT_IND.minimapClearY) : sy;
+    return { x: sx, y: insideY, offscreen: false, angleDeg: 0 };
   }
   const dx = sx - halfW;
   const dy = sy - halfH;
