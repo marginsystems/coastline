@@ -304,7 +304,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      if (tier.reflectionScale > 0 && wetReflection > 0.02) reflection.update(renderer, scene, camera);
+      if (tier.reflectionScale > 0 && wetReflection > 0.02) reflection.update(renderer, scene, camera, deltaSeconds);
+      else reflection.invalidate();
       air.update(camera, coastalSun, tier.coastalAirSteps);
       composer.render(deltaSeconds);
       for (const object of unculled) object.frustumCulled = true;
