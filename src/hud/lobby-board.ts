@@ -1,7 +1,8 @@
+import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 
 export const LOBBY_BOARD = {
-  mostWantedKills: 3,
+  mostWantedKills: PVP_RULES.mostWantedKills,
   maxRows: 16,
 } as const;
 

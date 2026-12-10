@@ -34,7 +34,7 @@ import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
-import { createMultiplayerPvp } from './multiplayer-pvp.ts';
+import { createMultiplayerPvp, PVP_RULES } from './multiplayer-pvp.ts';
 import { createNetSession, type RemoteActorView } from './net-session.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import type { MapDot } from './hud/world-hud.ts';
@@ -716,11 +716,12 @@ async function boot(): Promise<void> {
           steerAngle: remote.steer, ground: groundProbe, skipFootIk: true,
         });
       }
-      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: remote.kills >= 3 ? 'bounty' : 'friend', flash: remote.kills >= 3 });
+      const isWanted = remote.kills >= PVP_RULES.mostWantedKills;
+      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: isWanted ? 'bounty' : 'friend', flash: isWanted });
       const tagName = remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name;
       tagViews.push({
         id: String(remote.id), name: tagName,
-        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: remote.kills >= 3,
+        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: isWanted,
       });
     }
     rigPool.prune(activeActorIds);
