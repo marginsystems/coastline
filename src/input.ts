@@ -24,7 +24,7 @@ export interface Controls {
   freeLookPitch: number;
   readonly lastClickWasLock: boolean;
   queueCommand(cmd: SimCommand): void;
-  sample(active: boolean, ads: boolean, driving: boolean): InputFrame;
+  sample(active: boolean, ads: boolean, driving: boolean, takeCommand?: boolean): InputFrame;
   readDriveLook(): DriveLook;
   requestLock(canvas: HTMLCanvasElement): void;
 }
@@ -198,7 +198,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
       return { pixelsX, pixelsY, back: mouseRight || keys.has('KeyC') };
     },
     requestLock,
-    sample(active, ads, driving) {
+    sample(active, ads, driving, takeCommand = true) {
       if (lastDriving !== driving) {
         lastDriving = driving;
         lockAttempted = false;
@@ -235,7 +235,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
       fireEdge = false;
       swapEdge = false;
       slotEdge = 0;
-      const cmd = cmdQueue.shift();
+      const cmd = takeCommand ? cmdQueue.shift() : undefined;
       return cmd ? { b, yaw, pitch, cmd } : { b, yaw, pitch };
     },
   };

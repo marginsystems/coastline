@@ -1,6 +1,6 @@
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
-import { damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
+import { buildPieceBox, damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
 import type { LootState } from './loot.ts';
 import { spawnLoot } from './loot.ts';
@@ -225,6 +225,8 @@ function convergedAim(
   let directTargetHit = false;
   if (builds) {
     for (const bp of builds.pieces) {
+      const box = buildPieceBox(bp);
+      if (castOrigin.x >= box.minX && castOrigin.x <= box.maxX && castOrigin.y >= box.minY && castOrigin.y <= box.maxY && castOrigin.z >= box.minZ && castOrigin.z <= box.maxZ) continue;
       const tb = rayHitsBuildPiece(castOrigin, camDir, best, bp);
       if (tb !== null) {
         best = tb;

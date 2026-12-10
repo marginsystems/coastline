@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 
 const PLAYWRIGHT_CANDIDATES = [
   resolve(process.cwd(), 'node_modules/playwright/index.mjs'),
-  '/Users/maratarguinbaev/Dev/movement-lab/node_modules/playwright/index.mjs',
 ];
 const pwPath = PLAYWRIGHT_CANDIDATES.find((p) => existsSync(p));
 if (!pwPath) {
@@ -18,6 +17,11 @@ const ownServer = !process.env.QA_URL;
 const outDir = process.env.QA_OUT_DIR || resolve(process.cwd(), '.qa-shots');
 if (process.env.QA_SHOTS === '1') mkdirSync(outDir, { recursive: true });
 
+const browser = await chromium.launch({
+  headless: true,
+  args: ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
 let srv = null;
 if (ownServer) {
   srv = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vite/bin/vite.js'), 'preview', '--port', '4198', '--strictPort'], {
@@ -26,11 +30,6 @@ if (ownServer) {
   });
   await new Promise((r) => setTimeout(r, 1500));
 }
-
-const browser = await chromium.launch({
-  headless: true,
-  args: ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-});
 
 const failures = [];
 const consoleErrors = [];

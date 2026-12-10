@@ -407,7 +407,7 @@ async function boot(): Promise<void> {
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
-      const sampled = controls.sample(true, false, isDriving);
+      const sampled = controls.sample(true, false, isDriving, firstSubstep);
       const buildMasked = buildKind && modeKind === 'on-foot'
         ? { ...sampled, b: sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) }
         : sampled;
