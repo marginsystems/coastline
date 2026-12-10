@@ -11,7 +11,7 @@ import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
 import { activeWeapon, addAmmo, addHeal, createInventory, finishReload, giveFreeroamLoadout, HEAL_BY_SLOT, HEALS, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, type Inventory } from './inventory.ts';
 import { addSupplyChest, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
-import { createPlayerState, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
+import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
 import { carTuneFor } from './tuning.ts';
@@ -78,6 +78,7 @@ export interface CoastlineSim {
   interactPrompt(actorId: number): InteractPrompt;
   aliveCount(): number;
   hitActorFromTraffic(actorId: number, carX: number, carZ: number, carVx: number, carVz: number, speed: number): SimEvent[];
+  applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }): { readonly killed: boolean; readonly events: SimEvent[] };
   step(frames: ReadonlyMap<number, InputFrame>): SimEvent[];
   hash(): string;
 }
@@ -325,10 +326,16 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     hitActorFromTraffic(actorId, carX, carZ, carVx, carVz, speed) {
       const evts: SimEvent[] = [];
       const target = humans.get(actorId) ?? bots.find((b) => b.id === actorId);
-      if (target) {
-        strikeTargetWithVehicle(0, 'Traffic', 'Malibu Traffic', target, carX, carZ, carVx, carVz, speed, vehicles, loot, onEliminated(evts), evts);
-      }
+      if (target) strikeTargetWithVehicle(0, 'Traffic', 'Malibu Traffic', target, carX, carZ, carVx, carVz, speed, vehicles, loot, onEliminated(evts), evts);
       return evts;
+    },
+    applyExternalDamage(actorId, attackerName, weaponLabel, damage, fromX, fromZ, launch) {
+      const evts: SimEvent[] = [];
+      const target = humans.get(actorId);
+      if (!target || !target.player.alive) return { killed: false, events: evts };
+      if (launch && target.player.mode.kind === 'on-foot') launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, 1.35);
+      const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ);
+      return { killed: res.killed, events: evts };
     },
     interactPrompt(actorId) {
       const h = humans.get(actorId);
@@ -478,15 +485,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
             if (vehicle) {
               vehicle.driverId = null;
               const exit = findSafeExitSpot(vehicle, world, MOVE.standHeight);
-              p.mode = {
-                kind: 'exiting-vehicle',
-                vehicleId: vehicle.id,
-                progress: 0,
-                duration: MOVE.exitSeconds,
-                exitX: exit.x,
-                exitY: exit.y,
-                exitZ: exit.z,
-              };
+              p.mode = { kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: MOVE.exitSeconds, exitX: exit.x, exitY: exit.y, exitZ: exit.z };
             } else {
               p.mode = { kind: 'on-foot' };
             }
@@ -519,18 +518,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               h.openingChestId = null;
               const needApproach = dist > 0.32;
               p.mode = {
-                kind: 'entering-vehicle',
-                vehicleId: veh.id,
-                phase: needApproach ? 'approach' : 'board',
-                progress: 0,
+                kind: 'entering-vehicle', vehicleId: veh.id, phase: needApproach ? 'approach' : 'board', progress: 0,
                 duration: needApproach ? clamp(dist / MOVE.approachSpeed, 0.16, 0.65) : MOVE.boardSeconds,
-                startX: p.x,
-                startY: p.y,
-                startZ: p.z,
-                startYaw: p.yaw,
-                doorX: door.x,
-                doorY: door.y,
-                doorZ: door.z,
+                startX: p.x, startY: p.y, startZ: p.z, startYaw: p.yaw, doorX: door.x, doorY: door.y, doorZ: door.z,
               };
             } else {
               const chest = nearestClosedChest(loot, p.x, p.y, p.z);
