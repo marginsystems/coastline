@@ -39,6 +39,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let freeLookYaw = 0;
   let freeLookPitch = 0;
   let locked = false;
+  let everLocked = false;
   let shoulderLeft = false;
   let lastDriving = true;
   let lockAttempted = false;
@@ -62,7 +63,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   const markLockRejected = (): void => {
     if (!lockAttempted) return;
     lockAttempted = false;
-    lockRejects++;
+    lockRejects = everLocked ? lockRejects + 1 : INPUT_TUNE.maxLockRejects;
   };
 
   const requestLock = (target: HTMLCanvasElement): void => {
@@ -174,7 +175,10 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   win.document.addEventListener('pointerlockchange', () => {
     locked = win.document.pointerLockElement === canvas;
     lockAttempted = false;
-    if (locked) lockRejects = 0;
+    if (locked) {
+      everLocked = true;
+      lockRejects = 0;
+    }
     if (!locked) {
       mouseLeft = false;
       mouseRight = false;

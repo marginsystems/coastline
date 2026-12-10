@@ -78,7 +78,7 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
   assert.equal(controls.sample(true, false, true).cmd?.kind, 'repair');
 });
 
-test('rejected pointer lock suppresses lock-reacquisition click on retry and falls back only after max rejections', async () => {
+test('pointer lock falls back cleanly when unsupported and retries without firing after an Esc-throttle rejection', async () => {
   const winBus = makeEmitter();
   const docBus = makeEmitter();
   const canvasBus = makeEmitter();
@@ -92,7 +92,7 @@ test('rejected pointer lock suppresses lock-reacquisition click on retry and fal
     addEventListener: canvasBus.addEventListener,
     requestPointerLock() {
       lockRequests++;
-      if (shouldReject) return Promise.reject(new Error('throttled'));
+      if (shouldReject) return Promise.reject(new Error('blocked'));
       docObj.pointerLockElement = canvasObj;
       docBus.emit('pointerlockchange');
       return Promise.resolve();
@@ -111,11 +111,17 @@ test('rejected pointer lock suppresses lock-reacquisition click on retry and fal
   await Promise.resolve();
   await Promise.resolve();
 
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(lockRequests, 1, 'initial rejection when pointer lock never succeeded enters immediate fallback');
+  assert.equal(controls.lastClickWasLock, false);
+  assert.notEqual(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+  winBus.emit('mouseup', { button: 0 });
+
+  controls.sample(true, false, true);
+  controls.sample(true, false, false);
   shouldReject = false;
   canvasBus.emit('mousedown', { button: 0, target: canvasObj });
-  assert.equal(lockRequests, 2);
   assert.equal(controls.locked, true);
-  assert.equal(controls.lastClickWasLock, true, 'lock-acquiring click after rejection must still suppress fire and build');
   assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
 
   docObj.pointerLockElement = null;
@@ -125,14 +131,10 @@ test('rejected pointer lock suppresses lock-reacquisition click on retry and fal
   assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
   await Promise.resolve();
   await Promise.resolve();
-  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
-  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
-  await Promise.resolve();
-  await Promise.resolve();
 
+  shouldReject = false;
   canvasBus.emit('mousedown', { button: 0, target: canvasObj });
-  assert.equal(lockRequests, 4, 'after max consecutive rejections, fallback stops retrying pointer lock');
-  assert.equal(controls.lastClickWasLock, false);
-  assert.notEqual(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
-  winBus.emit('mouseup', { button: 0 });
+  assert.equal(controls.locked, true);
+  assert.equal(controls.lastClickWasLock, true, 'lock-reacquisition click after Esc throttle still suppresses fire and build');
+  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
 });
