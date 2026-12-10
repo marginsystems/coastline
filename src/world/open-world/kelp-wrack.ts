@@ -32,7 +32,8 @@ export const KELP_WRACK = {
   dryDrop: [0.015, 0.025],
   seaLevel: -0.32,
   tint: [1, 0.86, 0.62],
-  roughness: 0.45,
+  roughness: 0.88,
+  specularIntensity: 0.16,
   turn: Math.PI * 2,
   waveWeights: [0.55, 0.3, 0.15],
   waveLengths: [1, 0.37, 0.13],
@@ -125,8 +126,9 @@ export function buildKelpWrack(world: World): THREE.Mesh {
   const texture = new THREE.TextureLoader().load(KELP_WRACK.url);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture, color: new THREE.Color(...KELP_WRACK.tint), roughness: KELP_WRACK.roughness, transparent: true,
+  const material = new THREE.MeshPhysicalMaterial({
+    map: texture, color: new THREE.Color(...KELP_WRACK.tint), roughness: KELP_WRACK.roughness,
+    specularIntensity: KELP_WRACK.specularIntensity, transparent: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   });
   const mesh = new THREE.Mesh(kelpWrackGeometry(world, planKelpWrack(world)), material);
