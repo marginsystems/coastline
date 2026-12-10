@@ -19,6 +19,7 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
   assert.ok(wall);
 
   const behindWallTarget = [{ id: 1, x: wall.x, y: gy, z: wall.z + 5, alive: true, chute: 'none' }];
+  bot.thinkTimer = 0;
   const blockedFrame = botThink(bot, behindWallTarget, sim.loot, sim.zone, sim.world, createRng(1), 0.1, {
     freeroam: true,
     vehicles: sim.vehicles,
@@ -28,6 +29,7 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
 
   bot.player.hp = 35;
   bot.healCooldown = 0;
+  bot.thinkTimer = 0;
   botThink(bot, behindWallTarget, sim.loot, sim.zone, sim.world, createRng(2), 0.1, {
     freeroam: true,
     vehicles: sim.vehicles,
@@ -36,6 +38,7 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
   assert.equal(bot.player.hp, 35 + BOT_TUNE.healAmount, 'wounded bot heals behind cover');
 
   const closeOpenTarget = [{ id: 1, x: 0, y: gy, z: 204, alive: true, chute: 'none' }];
+  bot.thinkTimer = 0;
   const closeFrame = botThink(bot, closeOpenTarget, sim.loot, sim.zone, sim.world, createRng(3), 0.1, {
     freeroam: true,
     vehicles: [],

@@ -30,7 +30,7 @@ let pending: Promise<LocalManifest> | null = null;
 async function fetchManifest(): Promise<LocalManifest> {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname.toLowerCase();
-    if (host !== 'localhost' && host !== '127.0.0.1') return NO_LOCAL_ASSETS;
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return NO_LOCAL_ASSETS;
   }
   try {
     const response = await fetch(LOCAL_ASSETS.manifest);
