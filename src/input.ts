@@ -120,10 +120,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     lastClickWasLock = false;
     if (e.button === 0) {
       if (lastDriving) return;
-      if (!locked && !lockAttempted && lockRejects < INPUT_TUNE.maxLockRejects && typeof canvas.requestPointerLock === 'function') {
-        lockAttempted = true;
+      if (!locked && (lockAttempted || (lockRejects < INPUT_TUNE.maxLockRejects && typeof canvas.requestPointerLock === 'function'))) {
+        if (!lockAttempted) {
+          lockAttempted = true;
+          requestLock(canvas);
+        }
         lastClickWasLock = true;
-        requestLock(canvas);
         return;
       }
       mouseLeft = true;
