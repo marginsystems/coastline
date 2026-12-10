@@ -118,11 +118,9 @@ async function boot(): Promise<void> {
   ]) {
     stage.hideFromAo(overlay);
   }
-
   const sim = createCoastlineSim({ seed: 4242, RAPIER, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   const initialVeh = sim.vehicles[0];
   if (initialVeh) initialVeh.paint = heroPaint;
-
   const hud = createRainlineHud(hudRoot);
   const onFootHud = createOnFootHud(hudRoot);
   const damageNumbers = createDamageNumbers(stage.camera);
@@ -131,9 +129,11 @@ async function boot(): Promise<void> {
   const audio = createAudio();
   const combatSfx = createCombatSfx();
   const sfx = createSfxVariator();
-  const controls = createControls(window, canvas);
+  const controls = createControls(window, canvas, () => {
+    const { player } = sim.primaryHuman();
+    return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
+  });
   controls.yaw = sim.primaryHuman().player.yaw;
-
   let joinShiftApplied = false;
   const net = createNetSession(
     params.get('server'),

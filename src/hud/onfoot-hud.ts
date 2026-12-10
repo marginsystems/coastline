@@ -34,7 +34,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · WASD Move · R Reload · F Enter Car · B Build Hammer');
+  const lockHint = el('div', 'of-lock-hint', 'Click to aim · WASD Move · R Reload · F Enter Car · Y Swap Shoulder · B Build Hammer');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');

@@ -46,6 +46,7 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | --- | --- |
 | `W A S D` | Move |
 | Mouse (click canvas) | Aim (third-person over-the-shoulder) |
+| `Y` | Swap aiming shoulder |
 | `Shift` / `Space` / `C` | Sprint / Jump / Crouch & Sprint-slide |
 | `F` or `E` | Board nearest car (CC0 animation), open chest or supply drop, swap weapon |
 | Left Click | Fire weapon / Use heal / Place Wall, Ramp, or Floor (Build mode) |

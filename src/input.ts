@@ -28,7 +28,7 @@ export interface Controls {
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
-export function createControls(win: Window, canvas: HTMLCanvasElement): Controls {
+export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder: () => boolean): Controls {
   const keys = new Set<string>();
   let mouseLeft = false;
   let mouseRight = false;
@@ -65,7 +65,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     else if (code === 'KeyF') interactFEdge = true;
     else if (code === 'KeyE') interactEEdge = true;
     else if (code === 'KeyQ') swapEdge = true;
-    else if (code === 'KeyV') shoulderLeft = !shoulderLeft;
+    else if (code === 'KeyY' && canSwapShoulder()) shoulderLeft = !shoulderLeft;
     else if (code === 'Digit1') slotEdge = 1;
     else if (code === 'Digit2') slotEdge = 2;
     else if (code === 'Digit3') slotEdge = 3;
