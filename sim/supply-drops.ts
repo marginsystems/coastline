@@ -40,6 +40,22 @@ export function createSupplyDropState(): SupplyDropState {
   return { active: [], nextId: 1, cooldown: SUPPLY_DROP.firstDropSeconds };
 }
 
+export function spawnSupplyDropAt(state: SupplyDropState, world: World, x: number, z: number, yaw: number): FallingDrop {
+  const groundY = world.groundAt(x, z);
+  const drop: FallingDrop = {
+    id: state.nextId++,
+    x,
+    z,
+    groundY,
+    yaw,
+    y: groundY + SUPPLY_DROP.fallFromMetres,
+    t: 0,
+  };
+  state.active.push(drop);
+  state.cooldown = SUPPLY_DROP.intervalSeconds;
+  return drop;
+}
+
 export function stepSupplyDrops(state: SupplyDropState, world: World, rng: Rng, dt: number): { readonly launched: FallingDrop | null; readonly landed: FallingDrop[] } {
   let launched: FallingDrop | null = null;
   const landed: FallingDrop[] = [];
