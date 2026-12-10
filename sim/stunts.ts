@@ -1,0 +1,128 @@
+import { M } from './dmath.ts';
+
+export const STUNT_RULES = {
+  minAirSeconds: 0.72,
+  minDistanceMetres: 12,
+  minPeakLiftMetres: 0.9,
+  minLandingSpeed: 5.5,
+  bigAirMetres: 24,
+  bigAirSeconds: 1.15,
+  insaneMetres: 38,
+  insaneSeconds: 1.55,
+  stuntReward: 75,
+  bigAirReward: 150,
+  insaneReward: 300,
+  cooldownSeconds: 2.0,
+} as const;
+
+export type StuntTier = 'stunt' | 'big-air' | 'insane';
+
+export interface StuntJumpEvent {
+  readonly kind: 'stunt-jump';
+  readonly tier: StuntTier;
+  readonly label: string;
+  readonly distanceMetres: number;
+  readonly airSeconds: number;
+  readonly peakLiftMetres: number;
+  readonly reward: number;
+}
+
+export interface StuntState {
+  airborne: boolean;
+  launchX: number;
+  launchZ: number;
+  airSeconds: number;
+  peakLift: number;
+  cooldown: number;
+  totalJumps: number;
+  bestDistanceMetres: number;
+}
+
+export function createStuntState(): StuntState {
+  return {
+    airborne: false,
+    launchX: 0,
+    launchZ: 0,
+    airSeconds: 0,
+    peakLift: 0,
+    cooldown: 0,
+    totalJumps: 0,
+    bestDistanceMetres: 0,
+  };
+}
+
+export function stepStunts(
+  state: StuntState,
+  driving: boolean,
+  alive: boolean,
+  airborne: boolean,
+  x: number,
+  y: number,
+  z: number,
+  groundY: number,
+  speed: number,
+  dt: number,
+): StuntJumpEvent | null {
+  state.cooldown = Math.max(0, state.cooldown - dt);
+  if (!driving || !alive) {
+    state.airborne = false;
+    state.airSeconds = 0;
+    state.peakLift = 0;
+    return null;
+  }
+
+  if (airborne) {
+    const lift = Math.max(0, y - groundY);
+    if (!state.airborne) {
+      state.airborne = true;
+      state.launchX = x;
+      state.launchZ = z;
+      state.airSeconds = dt;
+      state.peakLift = lift;
+    } else {
+      state.airSeconds += dt;
+      if (lift > state.peakLift) state.peakLift = lift;
+    }
+    return null;
+  }
+
+  if (!state.airborne) return null;
+  const airSeconds = state.airSeconds;
+  const peakLift = state.peakLift;
+  const distanceMetres = M.hypot(x - state.launchX, z - state.launchZ);
+  state.airborne = false;
+  state.airSeconds = 0;
+  state.peakLift = 0;
+
+  if (
+    state.cooldown > 0 ||
+    speed < STUNT_RULES.minLandingSpeed ||
+    airSeconds < STUNT_RULES.minAirSeconds ||
+    distanceMetres < STUNT_RULES.minDistanceMetres ||
+    peakLift < STUNT_RULES.minPeakLiftMetres
+  ) {
+    return null;
+  }
+
+  const tier: StuntTier =
+    distanceMetres >= STUNT_RULES.insaneMetres || airSeconds >= STUNT_RULES.insaneSeconds
+      ? 'insane'
+      : distanceMetres >= STUNT_RULES.bigAirMetres || airSeconds >= STUNT_RULES.bigAirSeconds
+        ? 'big-air'
+        : 'stunt';
+  const reward = tier === 'insane' ? STUNT_RULES.insaneReward : tier === 'big-air' ? STUNT_RULES.bigAirReward : STUNT_RULES.stuntReward;
+  const label = tier === 'insane' ? 'INSANE STUNT' : tier === 'big-air' ? 'BIG AIR' : 'STUNT JUMP';
+  state.cooldown = STUNT_RULES.cooldownSeconds;
+  state.totalJumps++;
+  const roundedDist = Math.round(distanceMetres);
+  if (roundedDist > state.bestDistanceMetres) state.bestDistanceMetres = roundedDist;
+  return {
+    kind: 'stunt-jump',
+    tier,
+    label,
+    distanceMetres: roundedDist,
+    airSeconds,
+    peakLiftMetres: peakLift,
+    reward,
+  };
+}

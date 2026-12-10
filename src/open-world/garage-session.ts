@@ -36,10 +36,22 @@ export interface GarageSession {
   readonly hatchOpen: boolean;
   readonly carbonSpoiler: boolean;
   readonly sportSuspension: boolean;
+  readonly cash: number;
   bankDrift(points: number): number;
+  adjustCash(delta: number): number;
   flash(text: string, tone: 'wanted' | 'clear' | 'busted' | 'ticket'): void;
   step(car: CarState, airborne: boolean, input: CarInput, dt: number, driving: boolean): void;
-  updateHud(sim: CoastlineSim, focusX: number, focusZ: number, focusYaw: number, surface: string, speed: number, driving: boolean, dt: number): void;
+  updateHud(
+    sim: CoastlineSim,
+    focusX: number,
+    focusZ: number,
+    focusYaw: number,
+    surface: string,
+    speed: number,
+    driving: boolean,
+    dt: number,
+    extraDots?: readonly MapDot[],
+  ): void;
 }
 
 export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, hooks: GarageSessionHooks): GarageSession {
@@ -135,10 +147,16 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     get hatchOpen() { return garage !== null && hatchOpen; },
     get carbonSpoiler() { return carbonSpoiler; },
     get sportSuspension() { return ledger.sport(); },
+    get cash() { return ledger.garage().cash; },
     bankDrift(points) {
       const reward = ledger.bank(points);
       if (garage) hud.updateGarage(ledger.garage());
       return reward;
+    },
+    adjustCash(delta) {
+      const total = ledger.adjustCash(delta);
+      if (garage) hud.updateGarage(ledger.garage());
+      return total;
     },
     flash(text, tone) {
       hud.flash(text, tone);
@@ -163,7 +181,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         enterGarage(car, onPad);
       }
     },
-    updateHud(sim, focusX, focusZ, focusYaw, surface, speed, driving, dt) {
+    updateHud(sim, focusX, focusZ, focusYaw, surface, speed, driving, dt, extraDots) {
       routeIn -= dt;
       if (routeIn <= 0) {
         routeIn = LIMITS.routeEverySeconds;
@@ -200,6 +218,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       }
       for (const d of sim.supplyDrops.active) {
         dots.push({ x: d.x, z: d.z, kind: 'drop', flash: true });
+      }
+      if (extraDots) {
+        for (const extra of extraDots) dots.push(extra);
       }
 
       const pad = !driving || garage || speed >= LIMITS.garagePromptMaxSpeed

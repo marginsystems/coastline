@@ -20,21 +20,28 @@ import { createCombatSfx } from './audio/combat-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
 import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
-import { chaseViewLabel, createHybridCamera } from './camera/hybrid-camera.ts';
+import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
 import { createRain } from './fx/rain.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createStorm, stepStorm, STORM } from './fx/storm.ts';
 import { createWorldFx } from './fx/world-fx.ts';
+import { createCombatIndicators } from './hud/combat-indicators.ts';
 import { createDamageNumbers } from './hud/damage-numbers.ts';
+import { createFreeroamActivity } from './hud/freeroam-activity.ts';
+import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
-import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
+import { createStreakCallout } from './hud/streak-callout.ts';
+import { type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
+import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { loadBuildingSun } from './render/building-sun.ts';
-import { createNetSession } from './net-session.ts';
+import { createNetSession, type RemoteActorView } from './net-session.ts';
+import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
+import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO, pursuitIntensity } from './open-world/pursuit-audio.ts';
 import { element, readStorage, writeStorage } from './page.ts';
@@ -122,12 +129,18 @@ async function boot(): Promise<void> {
   const initialVeh = sim.vehicles[0];
   if (initialVeh) initialVeh.paint = heroPaint;
   const hud = createRainlineHud(hudRoot);
-  const onFootHud = createOnFootHud(hudRoot);
+  const audio = createAudio();
+  const combatSfx = createCombatSfx();
+  const onFootHud = createOnFootHud(hudRoot, {
+    onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
+    onHealComplete: () => combatSfx.playHealComplete(),
+  });
+  const combatIndicators = createCombatIndicators(hudRoot);
+  const lobbyBoard = createLobbyBoard(hudRoot);
+  const streakCallout = createStreakCallout(hudRoot);
   const damageNumbers = createDamageNumbers(stage.camera);
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
-  const audio = createAudio();
-  const combatSfx = createCombatSfx();
   const sfx = createSfxVariator();
   const controls = createControls(window, canvas, () => {
     const { player } = sim.primaryHuman();
@@ -135,31 +148,19 @@ async function boot(): Promise<void> {
   });
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
-  const net = createNetSession(
-    params.get('server'),
-    params.get('name') ?? 'Driver',
-    (label, online) => onFootHud.setMultiplayerStatus(label, online),
-    (playerId) => {
-      const slot = Math.max(0, (playerId - 10) % 4);
-      const hv = sim.vehicles[0];
-      if (!hv || joinShiftApplied || slot === 0 || hv.car.speed > 1.5) return;
-      joinShiftApplied = true;
-      const fwdX = Math.sin(hv.car.yaw);
-      const fwdZ = Math.cos(hv.car.yaw);
-      const rightX = Math.cos(hv.car.yaw);
-      const rightZ = -Math.sin(hv.car.yaw);
-      const lateral = (slot % 2) * -3.5;
-      const ahead = Math.floor(slot / 2) * 7.5 + (slot % 2) * 6.0;
-      hv.car.x += fwdX * ahead + rightX * lateral;
-      hv.car.z += fwdZ * ahead + rightZ * lateral;
-      const h = sim.primaryHuman();
-      if (h.player.mode.kind === 'driving') {
-        h.player.x = hv.car.x;
-        h.player.z = hv.car.z;
-      }
-      prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
-    },
-  );
+  const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
+    const slot = Math.max(0, (playerId - 10) % 4);
+    const hv = sim.vehicles[0];
+    if (!hv || joinShiftApplied || slot === 0 || hv.car.speed > 1.5) return;
+    joinShiftApplied = true;
+    const fwdX = Math.sin(hv.car.yaw), fwdZ = Math.cos(hv.car.yaw);
+    const lateral = (slot % 2) * -3.5, ahead = Math.floor(slot / 2) * 7.5 + (slot % 2) * 6.0;
+    hv.car.x += fwdX * ahead + fwdZ * lateral;
+    hv.car.z += fwdZ * ahead - fwdX * lateral;
+    const h = sim.primaryHuman();
+    if (h.player.mode.kind === 'driving') { h.player.x = hv.car.x; h.player.z = hv.car.z; }
+    prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
+  });
   onFootHud.onToggleMultiplayer(() => net.toggle());
 
   const cameraRig = createHybridCamera();
@@ -244,6 +245,10 @@ async function boot(): Promise<void> {
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
   });
 
+  sim.primaryHuman().cash = garageSession.cash;
+  const freeroamActivity = createFreeroamActivity({ sim, garageSession, hud, audio });
+  stage.scene.add(freeroamActivity.visuals.group);
+  for (const overlay of freeroamActivity.visuals.overlays) stage.hideFromAo(overlay);
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
@@ -254,9 +259,6 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
-  canvas.addEventListener('mousedown', () => {
-    if (sim.primaryHuman().player.mode.kind === 'on-foot') controls.requestLock(canvas);
-  });
 
   const storm = createStorm();
   let rainTarget: number | null = params.get('rain') === '1' ? 1 : params.get('rain') === '0' ? 0 : null;
@@ -273,60 +275,12 @@ async function boot(): Promise<void> {
     return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
   };
 
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    const driving = sim.primaryHuman().player.mode.kind === 'driving';
-    if (e.code === 'KeyT') {
-      rainTarget = rainTarget === null ? 1 : rainTarget === 1 ? 0 : null;
-      hud.toast(rainTarget === null ? 'Changing weather' : rainTarget === 1 ? 'Rain' : 'Clearing up', 'good');
-    } else if (e.code === 'KeyG') {
-      const next = nextQualityChoice(hud.quality, QUALITY_TIERS.length);
-      hud.setQuality(next);
-      hud.toast(`Graphics  ${qualityLabel(next, QUALITY_TIERS.map((tier) => tier.name))}`, 'good');
-    } else if (e.code === 'KeyM') {
-      const next = hud.toggleMute();
-      syncAudioSetting(next.volume, next.muted);
-      hud.toast(next.muted ? 'Muted' : 'Sound on', 'good');
-    } else if (e.code === 'KeyH' && driving) {
-      audio.play('horn', 0.7);
-    } else if (e.code === 'KeyV' && driving) {
-      const view = cameraRig.cycleDriveView();
-      stage.resetShutter();
-      hud.toast(`Camera  ${chaseViewLabel(view)}`, 'good');
-    } else if (e.code === 'KeyQ' && driving) {
-      tuneRadio();
-    } else if (e.code === 'KeyE' && driving) {
-      skipRadio();
-    } else if (e.code === 'KeyR' && driving && !garageSession.inGarage) {
-      controls.queueCommand({ kind: 'reset-car' });
-      const v = activeVehicle();
-      carVisual.resetRide?.();
-      if (v) cameraRig.snapCar(v.car);
-      stage.resetShutter();
-    } else if (e.code === 'KeyN' && !driving) {
-      controls.queueCommand({ kind: 'respawn' });
-      hud.toast('Respawned on Main Street', 'good');
-    } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
-      buildKind = buildKind ? null : 'wall';
-      hud.toast(buildKind ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
-    } else if (!driving && e.code === 'KeyZ') {
-      buildKind = buildKind === 'wall' ? null : 'wall';
-    } else if (!driving && e.code === 'KeyX') {
-      buildKind = buildKind === 'ramp' ? null : 'ramp';
-    } else if (!driving && e.code === 'KeyV') {
-      buildKind = buildKind === 'floor' ? null : 'floor';
-    } else if (!driving && buildKind && e.code === 'KeyR') {
-      buildRotSteps = (buildRotSteps + 1) & 3;
-    } else if (!driving && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].includes(e.code)) {
-      buildKind = null;
-    }
-  });
-
-  window.addEventListener('mousedown', (e) => {
-    if (!buildKind || sim.primaryHuman().player.mode.kind !== 'on-foot') return;
-    if (e.button === 0) controls.queueCommand({ kind: 'place-build', buildKind, rotSteps: buildRotSteps });
-    else if (e.button === 2) controls.queueCommand({ kind: 'hammer-swing' });
+  installRuntimeKeys({
+    win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
+    resetRide: () => carVisual.resetRide?.(), tuneRadio, skipRadio, syncAudioSetting,
+    getRainTarget: () => rainTarget, setRainTarget: (next) => { rainTarget = next; },
+    getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
+    getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
 
   const wheelWorld = new THREE.Vector3();
@@ -351,6 +305,8 @@ async function boot(): Promise<void> {
   const copList: FleetCar[] = [];
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
+  const extraDots: MapDot[] = [];
+  let latestRemotes: readonly RemoteActorView[] = [];
 
   await Promise.all([
     stage.compile(stage.scene).catch((error: unknown) => console.error(error)),
@@ -358,14 +314,20 @@ async function boot(): Promise<void> {
   ]);
   stage.primeNextFrame();
 
-  const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
-    activity: openWorld.activity,
-    breakFacadeGlass: openWorld.breakFacadeGlass,
-    playVaried,
-    onClearBuild() { buildKind = null; },
+  const handleStreak = (streak: number): void => {
+    if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);
   };
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
+  const pvp = createMultiplayerPvp({
+    sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
+    dispatchEvents: processEvents, getRemotes: () => latestRemotes, onStreak: handleStreak,
+  });
+  const eventSink = {
+    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
+    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
+    onClearBuild() { buildKind = null; }, onStreak: handleStreak,
+  };
+  net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
 
   const frame = (nowMs: number): void => {
     requestAnimationFrame(frame);
@@ -413,7 +375,7 @@ async function boot(): Promise<void> {
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
-      const sampled = controls.sample(true, false, isDriving);
+      const sampled = controls.sample(true, false, isDriving, firstSubstep);
       const buildMasked = buildKind && modeKind === 'on-foot'
         ? { ...sampled, b: sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) }
         : sampled;
@@ -595,20 +557,20 @@ async function boot(): Promise<void> {
     carFx.beginNearbyExhaust(stage.camera.position.x, stage.camera.position.z, tier.trafficExhaustMetres);
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
 
+    const myRelProg = human.inv.reloading > 0 && human.inv.reloadTotal > 0 ? 1 - human.inv.reloading / human.inv.reloadTotal : 0;
     net.sendPose({
-      x: focusX,
-      y: focusY,
-      z: focusZ,
-      yaw: isDriving && heroVeh ? carYaw : player.yaw,
-      pitch: isDriving ? 0 : player.pitch,
-      hp: player.hp,
-      shield: player.shield,
-      alive: player.alive,
-      driving: isDriving && heroVeh !== null,
-      speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz),
-      paint: heroVeh?.paint ?? heroPaint,
+      x: focusX, y: focusY, z: focusZ,
+      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
+      hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
+      speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
+      weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
+      reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
+      hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });
+    sim.remoteManagedDrops = net.state === 'online' && net.hostId !== null && !net.isRoomHost;
     const remotes = net.remoteActors(dt);
+    latestRemotes = remotes;
+    pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
 
     if (parkedFleet) {
       parkedList.length = 0;
@@ -701,27 +663,24 @@ async function boot(): Promise<void> {
       });
     }
 
-    tagViews.length = 0;
     for (const remote of remotes) {
       if (!remote.driving) {
         activeActorIds.add(remote.id);
         const rig = rigPool.getOrCreate(remote.id, 0x38bdf8);
         rig.update({
-          dt, player: remote.player, weapon: 'ar', activeHeal: null, hammerActive: false, hammerSwing: 0,
-          ads: false, reloading: false, reloadProgress: 0, openingChest: false, consuming: false, steerAngle: 0,
-          ground: groundProbe, skipFootIk: true, useReportedMotion: true,
+          dt, player: remote.player, weapon: remote.weapon, activeHeal: null, hammerActive: remote.hammerActive, hammerSwing: 0,
+          ads: remote.ads, reloading: remote.reloading, reloadProgress: remote.reloadProgress, openingChest: false, consuming: false,
+          steerAngle: remote.steer, ground: groundProbe, skipFootIk: true, useReportedMotion: true,
         });
       }
-      tagViews.push({
-        id: String(remote.id), name: remote.name,
-        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: false,
-      });
     }
     rigPool.prune(activeActorIds);
+    freeroamActivity.step(heroVeh, isDriving, player.alive, elapsed, dt);
+    const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
     nameTags.update(tagViews, stage.camera, dt);
 
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
-      ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds)
+      ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds, sim.vehicles)
       : null;
     fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed);
     fx.syncSupplyDrops(sim.supplyDrops.active, elapsed);
@@ -735,48 +694,37 @@ async function boot(): Promise<void> {
     const pursuit = pursuitIntensity(sim.police.heat.level, POLICE.thresholds.length, nearestChaser, evadeShare(sim.police) > PURSUIT_AUDIO.evadingThreshold);
 
     audio.frame({
-      racing: isDriving && !garageSession.inGarage,
-      rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
-      throttle: isDriving ? lastCarInput.throttle : 0,
-      speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
-      slip: isDriving && heroVeh ? heroVeh.car.slip : 0,
-      drifting: isDriving && Boolean(heroVeh?.car.drifting),
-      handbrake: isDriving && lastCarInput.handbrake,
-      onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
+      racing: isDriving && !garageSession.inGarage, rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
+      throttle: isDriving ? lastCarInput.throttle : 0, speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
+      slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
+      handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
       wallContact: isDriving && Boolean(heroVeh?.car.wallContact) && (heroVeh?.car.speed ?? 0) > 3,
-      boosting: isDriving && Boolean(heroVeh?.car.boosting),
-      rain: liveRain * (1 - shelter),
-      shelter,
-      pursuit,
+      boosting: isDriving && Boolean(heroVeh?.car.boosting), rain: liveRain * (1 - shelter), shelter, pursuit,
     });
-
     hud.update({
-      speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH,
-      gear: heroVeh?.car.gear ?? 0,
-      reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5,
-      rpm: heroVeh?.car.rpm ?? 0,
-      boost: heroVeh?.car.boost ?? 1,
-      boosting: Boolean(heroVeh?.car.boosting),
-      boostCooldown: heroVeh?.car.boostCooldown ?? 0,
-      damage: heroVeh?.car.damage ?? 0,
-      driftPoints: human.drift.current,
-      driftMultiplier: human.drift.multiplier,
-      driftActive: human.drift.active,
-      total: human.drift.total,
-      bestDrift: human.drift.best,
+      speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
+      reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5, rpm: heroVeh?.car.rpm ?? 0,
+      boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
+      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh?.car.damage ?? 0,
+      driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
+      driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
     }, dt);
 
     garageSession.updateHud(
-      sim,
-      focusX,
-      focusZ,
-      focusYaw,
-      heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
-      isDriving ? (heroVeh?.car.speed ?? 0) : 0,
-      isDriving,
-      dt,
+      sim, focusX, focusZ, focusYaw, heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
+      isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
-    onFootHud.update(sim, buildKind, controls.locked, dt);
+    combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
+    streakCallout.update(dt);
+    lobbyBoard.update(net.state === 'online', {
+      name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
+      cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
+      bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
+    }, remotes, focusX, focusZ);
+    onFootHud.update(
+      sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
+      freeroamActivity.objectiveBanner(focusX, focusZ),
+    );
     damageNumbers.update(dt);
 
     if (observeFrame(governor, frameMs)) applyQuality();

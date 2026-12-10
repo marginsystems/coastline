@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
+import { activeWeapon } from '../sim/inventory.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -8,10 +9,13 @@ import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
 import type { WorldFx } from './fx/world-fx.ts';
+import type { CombatIndicators } from './hud/combat-indicators.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
+import type { MultiplayerPvp, RemoteShotHit } from './multiplayer-pvp.ts';
+import type { RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
@@ -27,12 +31,16 @@ export interface SimEventSink {
   readonly hud: RainlineHud;
   readonly onFootHud: OnFootHud;
   readonly damageNumbers: DamageNumbers;
+  readonly combatIndicators?: CombatIndicators;
   readonly garageSession: GarageSession;
   readonly cameraRig: HybridCamera;
   readonly activity: TownActivity;
+  readonly pvp?: MultiplayerPvp;
+  getRemotes?: () => readonly RemoteActorView[];
   readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
+  onStreak?(streak: number): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -44,6 +52,7 @@ const SHOT_KICK = {
 } as const;
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
+  const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
   for (const evt of events) {
     if (evt.kind === 'shot' || evt.kind === 'weapon-fired') {
       let ox = evt.ox;
@@ -72,15 +81,19 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
       const def = WEAPONS[evt.weapon];
+      const remotes = s.getRemotes?.() ?? [];
+      const wSlot = activeWeapon(s.sim.primaryHuman().inv);
+      const remoteHit = evt.impact === 'remote' ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null) : null;
       if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;
         const dz = evt.tz - evt.oz;
         const dist = Math.hypot(dx, dy, dz) || 1;
+        const trafficLimit = remoteHit ? Math.min(dist, remoteHit.t) : dist;
         trafficHit = s.activity.shootTraffic(
           { x: evt.ox, y: evt.oy, z: evt.oz },
           { x: dx / dist, y: dy / dist, z: dz / dist },
-          dist,
+          trafficLimit,
           def.damage,
         );
       }
@@ -94,6 +107,22 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           s.fx.spawnExplosion(x, y + 0.5, z);
           s.combatSfx.playExplosion();
         }
+        s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+      } else if (remoteHit) {
+        s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot);
+        if (remoteHit.remote.owaId) {
+          const prev = pendingRemoteHits.get(remoteHit.remote.owaId);
+          if (prev) {
+            prev.hit = {
+              ...prev.hit,
+              damage: prev.hit.damage + remoteHit.damage,
+              headshot: prev.hit.headshot || remoteHit.headshot,
+            };
+          } else {
+            pendingRemoteHits.set(remoteHit.remote.owaId, { evt, hit: remoteHit });
+          }
+        }
+        s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
         const glass = evt.impact === 'world' && !evt.hitStorefront ? s.breakFacadeGlass(evt) : null;
         s.fx.spawnTracer(ox, oy, oz, glass?.x ?? evt.tx, glass?.y ?? evt.ty, glass?.z ?? evt.tz, evt.headshot);
@@ -102,6 +131,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
         }
+        s.pvp?.relayLocalEvent(evt);
       }
     } else if (evt.kind === 'hit' && evt.shooterId === 1) {
       const tier: DamageTier = evt.kill
@@ -122,13 +152,27 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
       s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
       s.combatSfx.playVehicleHit();
+    } else if (evt.kind === 'build-hit') {
+      s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
+      if (evt.shooterId === 1) {
+        s.damageNumbers.spawn(`build-${evt.pieceId}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
+        s.onFootHud.flashHit(evt.broken ? 'kill' : 'body');
+        s.combatSfx.playHammer(true);
+      }
+    } else if (evt.kind === 'cash' && evt.actorId === 1) {
+      const balance = s.garageSession.adjustCash(evt.delta);
+      s.sim.primaryHuman().cash = balance;
+      if (evt.delta > 0) s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
+    } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
+      s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
     } else if (evt.kind === 'vehicle-explode') {
       s.fx.spawnExplosion(evt.x, evt.y, evt.z);
       s.combatSfx.playExplosion();
       s.cameraRig.shakeCar(0.75);
-      s.hud.toast('Vehicle destroyed', 'best');
+      s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);
+      if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
       s.combatSfx.playPlayerHit();
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
@@ -136,6 +180,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'kill') {
       s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon})`);
       if (evt.killerId === 1) s.combatSfx.playHit(true, true);
+    } else if (evt.kind === 'streak' && evt.actorId === 1) {
+      s.onStreak?.(evt.streak);
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
       s.onClearBuild();
       document.exitPointerLock?.();
@@ -151,6 +197,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.audio.play('score-bank', 0.7);
       s.hud.driftBanked();
       const reward = s.garageSession.bankDrift(evt.points);
+      s.sim.primaryHuman().cash = s.garageSession.cash;
       s.hud.toast(`+${evt.points.toLocaleString('en-US')}${reward > 0 ? `  ·  +$${reward.toLocaleString('en-US')}` : ''}`, 'best');
     } else if (evt.kind === 'wanted') {
       s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
@@ -164,10 +211,19 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.garageSession.flash('BUSTED', 'busted');
     } else if (evt.kind === 'supply-drop') {
       s.hud.toast(evt.stage === 'launched' ? 'Supply Drop incoming over Malibu' : 'Supply Drop touched down', 'best');
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'build-placed') {
       s.combatSfx.playBuild();
+      s.pvp?.relayLocalEvent(evt);
+    } else if (evt.kind === 'build-broken') {
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
+    } else if (evt.kind === 'horn') {
+      s.pvp?.relayLocalEvent(evt);
     }
+  }
+  for (const item of pendingRemoteHits.values()) {
+    s.pvp?.commitShotRemoteHit(item.evt, item.hit);
   }
 }

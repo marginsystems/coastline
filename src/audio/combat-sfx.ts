@@ -1,5 +1,26 @@
 import type { WeaponId } from '../../sim/weapons.ts';
 
+export const COMBAT_SFX_TUNE = {
+  headshotDinkFreqA: 1760,
+  headshotDinkFreqB: 1320,
+  headshotDinkDur: 0.065,
+  headshotDinkVol: 0.14,
+  streakBaseFreq: 523.25,
+  streakStepSemitone: 1.06,
+  streakMaxStep: 5,
+  streakNoteDur: 0.15,
+  streakVol: 0.16,
+  heartbeatFreqA: 64,
+  heartbeatFreqB: 34,
+  heartbeatDur: 0.11,
+  heartbeatSecondDelay: 0.16,
+  heartbeatBaseVol: 0.14,
+  healFreqA: 523.25,
+  healFreqB: 783.99,
+  healDur: 0.18,
+  healVol: 0.15,
+} as const;
+
 export interface CombatSfx {
   unlock(): void;
   setMuted(muted: boolean, volume: number): void;
@@ -14,6 +35,9 @@ export interface CombatSfx {
   playDoor(open: boolean): void;
   playHammer(hit: boolean): void;
   playBuild(): void;
+  playStreak(streak: number): void;
+  playHeartbeat(intensity: number): void;
+  playHealComplete(): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -96,6 +120,14 @@ export function createCombatSfx(): CombatSfx {
         tone(1320, 1760, 0.14, 0.14, 'triangle', 0.06);
       } else if (headshot) {
         tone(1280, 820, 0.08, 0.18, 'triangle');
+        tone(
+          COMBAT_SFX_TUNE.headshotDinkFreqA,
+          COMBAT_SFX_TUNE.headshotDinkFreqB,
+          COMBAT_SFX_TUNE.headshotDinkDur,
+          COMBAT_SFX_TUNE.headshotDinkVol,
+          'sine',
+          0.02,
+        );
       } else {
         tone(640, 390, 0.06, 0.13, 'sine');
       }
@@ -140,6 +172,30 @@ export function createCombatSfx(): CombatSfx {
     playBuild() {
       noise(0.07, 0.16, 700);
       tone(260, 120, 0.07, 0.14, 'triangle');
+    },
+    playStreak(streak) {
+      const steps = Math.min(COMBAT_SFX_TUNE.streakMaxStep, Math.max(0, streak - 2));
+      const root = COMBAT_SFX_TUNE.streakBaseFreq * (COMBAT_SFX_TUNE.streakStepSemitone ** steps);
+      tone(root, root * 1.25, COMBAT_SFX_TUNE.streakNoteDur, COMBAT_SFX_TUNE.streakVol, 'triangle', 0);
+      tone(root * 1.25, root * 1.5, COMBAT_SFX_TUNE.streakNoteDur, COMBAT_SFX_TUNE.streakVol, 'triangle', 0.07);
+      tone(root * 1.5, root * 2, COMBAT_SFX_TUNE.streakNoteDur * 1.4, COMBAT_SFX_TUNE.streakVol * 0.9, 'sine', 0.14);
+    },
+    playHeartbeat(intensity) {
+      const clamped = Math.max(0.15, Math.min(1, intensity));
+      const vol = COMBAT_SFX_TUNE.heartbeatBaseVol * clamped;
+      tone(COMBAT_SFX_TUNE.heartbeatFreqA, COMBAT_SFX_TUNE.heartbeatFreqB, COMBAT_SFX_TUNE.heartbeatDur, vol, 'sine', 0);
+      tone(
+        COMBAT_SFX_TUNE.heartbeatFreqA * 0.9,
+        COMBAT_SFX_TUNE.heartbeatFreqB,
+        COMBAT_SFX_TUNE.heartbeatDur * 0.9,
+        vol * 0.72,
+        'sine',
+        COMBAT_SFX_TUNE.heartbeatSecondDelay,
+      );
+    },
+    playHealComplete() {
+      tone(COMBAT_SFX_TUNE.healFreqA, COMBAT_SFX_TUNE.healFreqB, COMBAT_SFX_TUNE.healDur, COMBAT_SFX_TUNE.healVol, 'sine', 0);
+      tone(COMBAT_SFX_TUNE.healFreqB, COMBAT_SFX_TUNE.healFreqB * 1.25, COMBAT_SFX_TUNE.healDur, COMBAT_SFX_TUNE.healVol * 0.85, 'triangle', 0.09);
     },
   };
 }

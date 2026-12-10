@@ -1,10 +1,27 @@
 import type { BuildKind } from '../../sim/building.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
-import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
+import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
+export const ONFOOT_HUD_TUNE = {
+  lowHpThreshold: 30,
+  heartbeatIntervalSeconds: 1.05,
+} as const;
+
+export interface OnFootHudAudioCues {
+  onHeartbeat(intensity: number): void;
+  onHealComplete(): void;
+}
+
 export interface OnFootHud {
-  update(sim: CoastlineSim, buildKind: BuildKind | null, locked: boolean, dt: number): void;
+  update(
+    sim: CoastlineSim,
+    buildKind: BuildKind | null,
+    locked: boolean,
+    ads: boolean,
+    dt: number,
+    objectiveOverride?: { readonly text: string; readonly kind: 'sprint' } | null,
+  ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
   kickCrosshair(px: number): void;
@@ -20,7 +37,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '
   return node;
 };
 
-export function createOnFootHud(root: HTMLElement): OnFootHud {
+export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCues): OnFootHud {
   const wrap = el('div', 'onfoot-hud');
 
   const damageVignette = el('div', 'of-dmg-vignette');
@@ -28,13 +45,15 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   const deadBanner = el('div', 'of-dead-banner');
   const mpBtn = el('button', 'mp-pill', 'SOLO · CONNECT MULTIPLAYER');
   mpBtn.type = 'button';
+  const objectivePill = el('div', 'of-objective');
 
   const crosshair = el('div', 'of-crosshair');
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
+  const sniperScope = el('div', 'of-sniper-scope');
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · WASD Move · R Reload · F Enter Car · Y Swap Shoulder · B Build Hammer');
+  const lockHint = el('div', 'of-lock-hint', 'Click Aim · WASD · R Reload · F Car · H Coupe · B Build · Y Shoulder · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -44,6 +63,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   const hpVal = el('span', 'of-val', '100');
   const shVal = el('span', 'of-val', '50');
   const woodVal = el('span', 'of-wood', 'WOOD 300');
+  const statsVal = el('span', 'of-stats', '$0 · 0K');
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -52,7 +72,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal);
 
   const hotbar = el('div', 'of-hotbar');
   const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
@@ -74,14 +94,18 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
-  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, wrap);
+  wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
+  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, wrap);
 
   let hitTimer = 0;
   let dmgAlpha = 0;
   let shieldAlpha = 0;
   let xhRadius = 9;
   let xhKick = 0;
+  let heartbeatDue = 0;
+  let wasUsingHeal: { heal: HealId; count: number } | null = null;
+  let prevHp = 100;
+  let prevShield = 50;
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -115,7 +139,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, dt) {
+    update(sim, buildKind, locked, ads, dt, objectiveOverride = null) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -127,6 +151,24 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
       damageVignette.style.opacity = String(Math.min(0.92, Math.max(dmgAlpha, lowHpPulse)));
       shieldFlash.style.opacity = String(shieldAlpha);
 
+      if (audioCues) {
+        if (wasUsingHeal && !h.inv.using && p.alive && h.inv.heals[wasUsingHeal.heal] < wasUsingHeal.count && (p.hp > prevHp || p.shield > prevShield)) {
+          audioCues.onHealComplete();
+        }
+        wasUsingHeal = h.inv.using ? { heal: h.inv.using.heal, count: h.inv.heals[h.inv.using.heal] } : null;
+        prevHp = p.hp;
+        prevShield = p.shield;
+        if (p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold) {
+          heartbeatDue -= dt;
+          if (heartbeatDue <= 0) {
+            heartbeatDue = ONFOOT_HUD_TUNE.heartbeatIntervalSeconds;
+            audioCues.onHeartbeat(1 - p.hp / ONFOOT_HUD_TUNE.lowHpThreshold);
+          }
+        } else {
+          heartbeatDue = 0;
+        }
+      }
+
       if (!p.alive) {
         const left = Math.max(0.1, 2.6 - h.respawnTimer);
         deadBanner.textContent = `ELIMINATED · RESPAWNING IN ${left.toFixed(1)}s`;
@@ -135,14 +177,40 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
         deadBanner.classList.remove('show');
       }
 
+      const drop = sim.supplyDrops.active[0];
+      const bountyBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
+      if (objectiveOverride) {
+        objectivePill.textContent = objectiveOverride.text;
+        objectivePill.dataset['kind'] = objectiveOverride.kind;
+        objectivePill.classList.add('show');
+      } else if (drop) {
+        const dm = Math.round(Math.hypot(drop.x - p.x, drop.z - p.z));
+        objectivePill.textContent = `SUPPLY DROP · ${dm}m · $250`;
+        objectivePill.dataset['kind'] = 'drop';
+        objectivePill.classList.add('show');
+      } else if (bountyBot) {
+        const bm = Math.round(Math.hypot(bountyBot.player.x - p.x, bountyBot.player.z - p.z));
+        objectivePill.textContent = `BOUNTY · ${bountyBot.name} · ${bm}m · $${sim.bounty.reward}`;
+        objectivePill.dataset['kind'] = 'bounty';
+        objectivePill.classList.add('show');
+      } else {
+        objectivePill.classList.remove('show');
+      }
+
       if (!onFoot) return;
 
       const speed = Math.hypot(p.vx, p.vz);
+      const curWeapon = activeWeapon(h.inv);
+      const scopedSniper = curWeapon?.id === 'sniper' && ads && buildKind === null && p.alive && !p.ragdoll;
+      sniperScope.classList.toggle('show', scopedSniper);
       xhKick *= Math.exp(-14 * dt);
-      const targetR = 7 + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
+      const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
+      const targetR = baseR + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
       xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
       crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
-      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll);
+      crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
+      crosshair.dataset['ads'] = ads ? 'on' : 'off';
+      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
 
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       reloadRing.classList.toggle('show', reloading && p.alive);
@@ -158,6 +226,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
       hpVal.textContent = String(Math.ceil(p.hp));
       shVal.textContent = String(Math.ceil(p.shield));
       woodVal.textContent = `WOOD ${h.materials}`;
+      statsVal.textContent = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
 
       for (let i = 0; i < 7; i++) {
         const s = slots[i];
@@ -168,9 +237,11 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
           const w = h.inv.slots[i];
           if (w) {
             const spec = WEAPONS[w.id];
+            s.box.dataset['rarity'] = w.rarity;
             s.name.textContent = spec.name;
             s.count.textContent = `${w.mag}/${h.inv.ammo[spec.ammo]}`;
           } else {
+            delete s.box.dataset['rarity'];
             s.name.textContent = 'Empty';
             s.count.textContent = '';
           }

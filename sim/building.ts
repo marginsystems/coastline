@@ -1,5 +1,7 @@
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { VEHICLES, obbOverlap, type Footprint, type VehicleKind } from './world/vehicle-contact.ts';
+import { pushOutOfBlocks } from './world/world.ts';
 import type { BoxCollider, World } from './world.ts';
 
 export type BuildKind = 'wall' | 'ramp' | 'floor';
@@ -16,6 +18,12 @@ export const BUILD_GRID = {
   materialCost: 10,
   startMaterials: 300,
   harvestReward: 15,
+  placeLift: 0.12,
+  clearanceHeightShare: 0.85,
+  vehicleGap: 2.2,
+  vehicleClearancePad: 0.15,
+  rayMinT: 0.02,
+  rampHitTolerance: 0.14,
 } as const;
 
 export interface BuildPiece {
@@ -54,6 +62,71 @@ export function snapYaw90(yaw: number): number {
   return Math.round(yaw / step) * step;
 }
 
+export interface BuildVehicleBlocker {
+  readonly kind?: VehicleKind;
+  readonly hp: number;
+  readonly car: { readonly x: number; readonly z: number; readonly yaw?: number };
+  readonly air: { readonly y: number };
+}
+
+function buildOverlapsVehicle(
+  checkX: number,
+  gy: number,
+  checkZ: number,
+  body: Footprint,
+  v: BuildVehicleBlocker,
+): boolean {
+  if (v.hp <= 0 || Math.abs(v.air.y - gy) >= BUILD_GRID.vehicleGap) return false;
+  const spec = VEHICLES[v.kind ?? 'coupe'];
+  const pad = BUILD_GRID.vehicleClearancePad;
+  return (
+    obbOverlap(
+      checkX,
+      checkZ,
+      body.yaw,
+      body.halfWidth,
+      body.halfLength,
+      v.car.x,
+      v.car.z,
+      v.car.yaw ?? 0,
+      spec.halfWidth + pad,
+      spec.halfLength + pad,
+    ) !== null
+  );
+}
+
+export function isBuildPlacementClear(
+  kind: BuildKind,
+  gx: number,
+  gy: number,
+  gz: number,
+  snappedYaw: number,
+  world: World,
+  state: BuildState,
+  vehicles?: readonly BuildVehicleBlocker[],
+): boolean {
+  const duplicate = state.pieces.some(
+    (p) =>
+      p.kind === kind &&
+      Math.abs(p.x - gx) < 0.2 &&
+      Math.abs(p.y - gy) < 0.2 &&
+      Math.abs(p.z - gz) < 0.2 &&
+      (kind === 'floor' || Math.abs(M.sin(p.yaw - snappedYaw)) < 0.1),
+  );
+  if (duplicate || state.pieces.length >= BUILD_GRID.maxPieces) return false;
+  const half = BUILD_GRID.cell * 0.5;
+  const checkX = kind === 'wall' ? gx + M.sin(snappedYaw) * half : gx;
+  const checkZ = kind === 'wall' ? gz + M.cos(snappedYaw) * half : gz;
+  const body: Footprint = kind === 'wall'
+    ? { yaw: snappedYaw, halfWidth: half, halfLength: BUILD_GRID.thickness * 0.5 }
+    : { yaw: 0, halfWidth: half, halfLength: half };
+  const reach = M.hypot(half, half);
+  if (world.isDeepWater(gx, gz)) return false;
+  if (pushOutOfBlocks(world.malibu, checkX, checkZ, reach, gy + BUILD_GRID.placeLift, BUILD_GRID.height * BUILD_GRID.clearanceHeightShare, body) !== null) return false;
+  if (vehicles && vehicles.some((v) => buildOverlapsVehicle(checkX, gy, checkZ, body, v))) return false;
+  return true;
+}
+
 export function computeBuildPreview(
   kind: BuildKind,
   px: number,
@@ -63,6 +136,7 @@ export function computeBuildPreview(
   extraRotSteps: number,
   world: World,
   state: BuildState,
+  vehicles?: readonly BuildVehicleBlocker[],
 ): BuildPreview {
   const cell = BUILD_GRID.cell;
   const h = BUILD_GRID.height;
@@ -76,16 +150,7 @@ export function computeBuildPreview(
   const level = Math.max(0, Math.round((py - ground) / h));
   const gy = ground + level * h;
   const snappedYaw = snapYaw90(yaw + extraRotSteps * M.PI * 0.5);
-
-  const duplicate = state.pieces.some(
-    (p) =>
-      p.kind === kind &&
-      Math.abs(p.x - gx) < 0.2 &&
-      Math.abs(p.y - gy) < 0.2 &&
-      Math.abs(p.z - gz) < 0.2 &&
-      (kind === 'floor' || Math.abs(M.sin(p.yaw - snappedYaw)) < 0.1),
-  );
-  const valid = !duplicate && state.pieces.length < BUILD_GRID.maxPieces;
+  const valid = isBuildPlacementClear(kind, gx, gy, gz, snappedYaw, world, state, vehicles);
   return { kind, x: gx, y: gy, z: gz, yaw: snappedYaw, valid };
 }
 
@@ -171,6 +236,67 @@ export function rampPieceSurfaceY(piece: BuildPiece, x: number, z: number): numb
   if (Math.abs(across) > half || along < -half || along > half) return null;
   const u = (along + half) / BUILD_GRID.cell;
   return piece.y + u * BUILD_GRID.height;
+}
+
+export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piece: BuildPiece): number | null {
+  const b = buildPieceBox(piece);
+  let tMin: number = BUILD_GRID.rayMinT;
+  let tMax = maxDist;
+  if (Math.abs(dir.x) < 1e-8) {
+    if (origin.x < b.minX || origin.x > b.maxX) return null;
+  } else {
+    const inv = 1 / dir.x;
+    const a = (b.minX - origin.x) * inv;
+    const c = (b.maxX - origin.x) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
+  if (Math.abs(dir.y) < 1e-8) {
+    if (origin.y < b.minY || origin.y > b.maxY) return null;
+  } else {
+    const inv = 1 / dir.y;
+    const a = (b.minY - origin.y) * inv;
+    const c = (b.maxY - origin.y) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
+  if (Math.abs(dir.z) < 1e-8) {
+    if (origin.z < b.minZ || origin.z > b.maxZ) return null;
+  } else {
+    const inv = 1 / dir.z;
+    const a = (b.minZ - origin.z) * inv;
+    const c = (b.maxZ - origin.z) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
+  if (piece.kind !== 'ramp') return tMin >= BUILD_GRID.rayMinT && tMin <= maxDist ? tMin : null;
+  const half = BUILD_GRID.cell * 0.5;
+  const s = M.sin(piece.yaw);
+  const c = M.cos(piece.yaw);
+  const slope = BUILD_GRID.height / BUILD_GRID.cell;
+  const hitEntryX = origin.x + dir.x * tMin;
+  const hitEntryY = origin.y + dir.y * tMin;
+  const hitEntryZ = origin.z + dir.z * tMin;
+  const entrySurf = rampPieceSurfaceY(piece, hitEntryX, hitEntryZ);
+  if (entrySurf !== null && hitEntryY <= entrySurf + BUILD_GRID.rampHitTolerance) return tMin;
+  const dAlong = dir.x * s + dir.z * c;
+  const oAlong = (origin.x - piece.x) * s + (origin.z - piece.z) * c;
+  const denom = dir.y - slope * dAlong;
+  if (Math.abs(denom) < 1e-7) return null;
+  const tPlane = (piece.y + (oAlong + half) * slope - origin.y) / denom;
+  if (tPlane < tMin || tPlane > tMax) return null;
+  const px = origin.x + dir.x * tPlane;
+  const pz = origin.z + dir.z * tPlane;
+  return rampPieceSurfaceY(piece, px, pz) !== null ? tPlane : null;
 }
 
 export function findBuildPieceInFront(state: BuildState, origin: Vec3, dir: Vec3, maxDist: number): BuildPiece | null {

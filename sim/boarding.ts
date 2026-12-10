@@ -16,7 +16,7 @@ export function stepVehicleTransition(
   if (p.mode.kind === 'entering-vehicle') {
     const m = p.mode;
     const v = vehicles.find((cand) => cand.id === m.vehicleId);
-    if (!v || !p.alive) {
+    if (!v || !p.alive || v.hp <= 0) {
       if (v && v.reservedBy === actorId) v.reservedBy = null;
       p.mode = { kind: 'on-foot' };
       return true;
