@@ -8,6 +8,7 @@ import {
   encodeOwaState,
   findOwaSession,
   isOwaHostedHost,
+  OWA_RT,
   type OwaGameEvent,
   type OwaRealtimeClient,
 } from '../net/owa-realtime.ts';
@@ -40,6 +41,7 @@ export interface NetSession {
   readonly onlineCount: number;
   readonly statusLabel: string;
   readonly selfId: string | null;
+  readonly hostId: string | null;
   readonly isRoomHost: boolean;
   toggle(): void;
   connect(url?: string): void;
@@ -243,6 +245,7 @@ export function createNetSession(
     get onlineCount() { return onlineHumans; },
     get statusLabel() { return labelFor(); },
     get selfId() { return owaClient?.selfId ?? null; },
+    get hostId() { return owaClient?.hostId ?? null; },
     get isRoomHost() { return owaClient?.isHost ?? false; },
     toggle() {
       if (state === 'offline') connect();
@@ -271,7 +274,7 @@ export function createNetSession(
       const seen = new Set<string>();
       if (owaClient && owaClient.connected) {
         for (const r of owaClient.remotes.values()) {
-          if (r.state.length < 9) continue;
+          if (r.state.length < OWA_RT.stateLen) continue;
           const key = `owa:${r.id}`;
           seen.add(key);
           const d = decodeOwaState(r.state);
