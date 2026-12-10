@@ -21,6 +21,7 @@ import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
+import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
 import { botThink, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
@@ -61,6 +62,7 @@ export interface CoastlineSim {
   mode: GameMode;
   wetness: number;
   remoteManagedDrops: boolean;
+  remoteShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null;
   brElapsed: number;
   brFinished: boolean;
   brWinnerName: string | null;
@@ -232,6 +234,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     mode,
     wetness: 0,
     remoteManagedDrops: false,
+    remoteShotClip: null,
     brElapsed: 0,
     brFinished: false,
     brWinnerName: null,
@@ -584,6 +587,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               const fired = fireActorWeapon(
                 h, allCombatTargets(), adsHeld, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events,
                 { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, ads: adsHeld, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw }, builds,
+                h.id === 1 ? sim.remoteShotClip : null,
               );
               if (fired) {
                 const def = WEAPONS[activeW.id];
