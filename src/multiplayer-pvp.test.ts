@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { computeBuildPreview, createBuildState, placeBuildPiece } from '../sim/building.ts';
 import { createPlayerState } from '../sim/player.ts';
-import { checkRemoteShotHit } from './multiplayer-pvp.ts';
+import { createWorld } from '../sim/world.ts';
+import { buildSig, checkRemoteShotHit, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
-function makeRemote(overrides: Partial<RemoteActorView> = {}): RemoteActorView {
-  const player = createPlayerState(0, 0, 12, Math.PI);
+function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
+  const player = createPlayerState(x, y, z, Math.PI);
   return {
     id: 6001,
     owaId: 'peer-2',
@@ -28,20 +30,57 @@ function makeRemote(overrides: Partial<RemoteActorView> = {}): RemoteActorView {
   };
 }
 
-test('remote PvP hit detection scores headshots on foot, car hits while driving, and respects wall occlusion', () => {
-  const foot = makeRemote();
+test('remote PvP hit detection scores headshots, car hits, range bounds, and Malibu building occlusion', () => {
+  const world = createWorld();
+  const foot = makeRemote(0, 0, 12);
   const headHit = checkRemoteShotHit({ x: 0, y: 1.62, z: 0 }, { x: 0, y: 0, z: 1 }, 40, 'ar', 'rare', [foot]);
   assert.ok(headHit);
   assert.equal(headHit.headshot, true);
   assert.equal(headHit.driving, false);
   assert.ok(headHit.damage > 30);
 
-  const occluded = checkRemoteShotHit({ x: 0, y: 1.62, z: 0 }, { x: 0, y: 0, z: 1 }, 6, 'ar', 'rare', [foot]);
-  assert.equal(occluded, null, 'shots stopped by a nearer wall cannot hit a remote player behind it');
+  const outOfRange = checkRemoteShotHit({ x: 0, y: 1.62, z: 0 }, { x: 0, y: 0, z: 1 }, 6, 'ar', 'rare', [foot]);
+  assert.equal(outOfRange, null, 'targets beyond maxDist are excluded');
 
-  const driver = makeRemote({ driving: true, vehicleId: 6001 });
+  const block = world.malibu.blocks[0];
+  assert.ok(block);
+  const bx = (block.minX + block.maxX) * 0.5;
+  const origin = { x: bx, y: 1.5, z: block.minZ - 4 };
+  const behindBuilding = makeRemote(bx, 0, block.maxZ + 4);
+  const wallMaxDist = world.shotRayDist(origin, { x: 0, y: 0, z: 1 }, 60);
+  assert.equal(checkRemoteShotHit(origin, { x: 0, y: 0, z: 1 }, wallMaxDist, 'ar', 'rare', [behindBuilding]), null, 'real Malibu building blocks remote hit');
+
+  const driver = makeRemote(0, 0, 12, { driving: true, vehicleId: 6001 });
   const carHit = checkRemoteShotHit({ x: 0, y: 0.7, z: 0 }, { x: 0, y: 0, z: 1 }, 40, 'ar', 'rare', [driver]);
   assert.ok(carHit);
   assert.equal(carHit.driving, true);
   assert.ok(carHit.damage >= 4);
+});
+
+test('incoming hit and ram validation rejects forged/occluded damage, clamps weapon damage, and distinguishes build yaw', () => {
+  const world = createWorld();
+  const builds = createBuildState();
+  const gy = world.groundAt(0, 220);
+  const victim = createPlayerState(0, gy, 226, Math.PI);
+  const sender = makeRemote(0, gy, 212);
+
+  const valid = validateIncomingHit(sender, victim, { k: 'hit', to: 'me', d: 250, hs: 0, w: 'ar', fx: 0, fz: 212 }, world, builds);
+  assert.ok(valid !== null && valid <= 30, 'valid LOS hit must be clamped to AR damage max');
+
+  const forgedDrift = validateIncomingHit(sender, victim, { k: 'hit', to: 'me', d: 20, hs: 0, w: 'ar', fx: 50, fz: 212 }, world, builds);
+  assert.equal(forgedDrift, null, 'forged origin far from synced sender is rejected');
+
+  const wallPrev = computeBuildPreview('wall', 0, gy, 212, 0, 0, world, builds);
+  assert.equal(wallPrev.valid, true);
+  assert.ok(placeBuildPiece(builds, wallPrev, 1));
+  const blocked = validateIncomingHit(sender, victim, { k: 'hit', to: 'me', d: 20, hs: 0, w: 'ar', fx: 0, fz: 212 }, world, builds);
+  assert.equal(blocked, null, 'incoming hit blocked by wood wall is rejected');
+
+  const onFootRam = validateIncomingRam(sender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 212 });
+  assert.equal(onFootRam, false, 'on-foot peer cannot forge a vehicle ram');
+
+  const carSender = makeRemote(0, gy, 222, { driving: true, speed: 12 });
+  assert.equal(validateIncomingRam(carSender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 }), true);
+
+  assert.notEqual(buildSig('wall', 3.2, 0, 220, 0), buildSig('wall', 3.2, 0, 220, Math.PI * 0.5), 'perpendicular walls at same cell have distinct signatures');
 });
