@@ -31,7 +31,11 @@ export type GameMode = 'freeroam' | 'br';
 export const SIM_RULES = {
   cityBotCount: 8, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
   vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
+  recoilPitchRecovery: 7, recoilYawRecovery: 12,
 } as const;
+
+const recoilPitchDecay = M.exp(-SIM_RULES.recoilPitchRecovery * DT);
+const recoilYawDecay = M.exp(-SIM_RULES.recoilYawRecovery * DT);
 
 export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
@@ -433,8 +437,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         const p = h.player;
         h.inv.cooldown = Math.max(0, h.inv.cooldown - DT);
         h.hammerSwingTimer = Math.max(0, h.hammerSwingTimer - DT);
-        h.recoilPitch = Math.max(0, h.recoilPitch - 0.32 * DT);
-        h.recoilYaw *= M.exp(-12 * DT);
+        h.recoilPitch *= recoilPitchDecay;
+        h.recoilYaw *= recoilYawDecay;
         h.bloom = Math.max(0, h.bloom - 0.08 * DT);
 
         if (h.inv.reloading > 0) {

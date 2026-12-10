@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, type InputFrame } from './input.ts';
 import { createCoastlineSim } from './game.ts';
+import { WEAPONS } from './weapons.ts';
 
 test('default freeroam starts straight inside the Malibu coupe and exits cleanly on interact', () => {
   const sim = createCoastlineSim({ seed: 4242 });
@@ -16,6 +17,27 @@ test('default freeroam starts straight inside the Malibu coupe and exits cleanly
     if (sim.primaryHuman().player.mode.kind === 'on-foot') break;
   }
   assert.equal(sim.primaryHuman().player.mode.kind, 'on-foot');
+});
+
+test('rifle recoil accumulates during a burst and recovers to the same aim after release', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  sim.bots.length = 0;
+  const human = sim.primaryHuman();
+  const frame: InputFrame = { b: BTN.ACTIVE | BTN.FIRE, yaw: 0.35, pitch: 0.02 };
+  const frames = new Map([[1, frame]]);
+  let fired = 0, peak = 0;
+  for (let i = 0; i < sim.tickHz * 1.25; i++) {
+    fired += sim.step(frames).filter((event) => event.kind === 'shot' && event.actorId === 1).length;
+    peak = Math.max(peak, human.recoilPitch);
+  }
+  assert.ok(fired >= 8);
+  assert.ok(peak > WEAPONS.ar.recoilUp * 1.3 && peak < WEAPONS.ar.recoilUp * 3);
+
+  frames.set(1, { ...frame, b: BTN.ACTIVE });
+  for (let i = 0; i < sim.tickHz; i++) sim.step(frames);
+  assert.ok(human.recoilPitch < 0.0001 && Math.abs(human.recoilYaw) < 0.0001);
+  assert.ok(Math.abs(human.player.yaw - frame.yaw) < 1e-7);
+  assert.equal(human.player.pitch, frame.pitch);
 });
 
 test('player boards car via approach/seat choreography, drives, exits cleanly, and drops into BR deterministically', () => {

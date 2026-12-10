@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
-import { clamp, wrapAngle } from '../sim/math.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -45,7 +44,6 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       let oz = evt.oz;
       if (evt.actorId === 1) {
         const rig = s.rigPool.getOrCreate(1);
-        const def = WEAPONS[evt.weapon];
         rig.muzzleWorld(muzzlePos);
         if (muzzlePos.lengthSq() > 0.1) {
           ox = muzzlePos.x;
@@ -55,8 +53,6 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
         rig.kickGun(evt.weapon === 'shotgun' ? 0.14 : evt.weapon === 'sniper' ? 0.16 : 0.08);
         s.cameraRig.kickFov(evt.weapon === 'shotgun' ? 2.4 : evt.weapon === 'sniper' ? 3.2 : 0.75);
-        s.controls.pitch = clamp(s.controls.pitch + def.recoilUp * 0.85, -1.32, 1.32);
-        s.controls.yaw = wrapAngle(s.controls.yaw + (Math.random() - 0.5) * def.recoilSide * 1.1);
         s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 18 : 7.5);
       }
       s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
