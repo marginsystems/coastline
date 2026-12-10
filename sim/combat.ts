@@ -1,4 +1,5 @@
 import { M } from './dmath.ts';
+import { FOOT_VIEW, footViewPivot } from './foot-view.ts';
 import { clamp } from './math.ts';
 import { buildPieceBox, damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
@@ -20,11 +21,13 @@ export const COMBAT_RULES = {
   explosionRadius: 7.5,
   explosionMaxDamage: 85,
   buildTieEps: 0.002,
+  convergenceLead: 0.6,
 } as const;
 
 export type SimEvent =
   | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
-  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' | 'remote' }
+  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' | 'remote'; readonly hitStorefront: boolean }
+  | { readonly kind: 'weapon-fired'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number }
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
@@ -184,7 +187,6 @@ export function applyCombatDamage(
 
 export interface CameraAimParams {
   readonly shoulderLeft: boolean;
-  readonly ads: boolean;
   readonly recoilPitch?: number;
   readonly recoilYaw?: number;
 }
@@ -208,23 +210,16 @@ function convergedAim(
   const cosP = M.cos(viewPitch);
   const sinP = M.sin(viewPitch);
   const sideSign = cam.shoulderLeft ? -1 : 1;
-  const eyeH = p.crouched ? 1.08 : 1.56;
-  const pivotX = p.x - cosY * 0.65 * sideSign;
-  const pivotY = p.y + eyeH;
-  const pivotZ = p.z + sinY * 0.65 * sideSign;
-  const wantBoom = cam.ads ? 1.75 : 3.65;
-  const backDir: Vec3 = { x: -sinY * cosP, y: -sinP, z: -cosY * cosP };
-  const boomHit = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, backDir, wantBoom);
-  const boom = Math.max(0.65, boomHit - 0.18);
-  const camOrigin: Vec3 = { x: pivotX + backDir.x * boom, y: pivotY + backDir.y * boom, z: pivotZ + backDir.z * boom };
+  const eye = { x: p.x, y: p.y + (p.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight), z: p.z };
+  const pivot = footViewPivot(world, eye, sinY, cosY, sideSign);
   const camDir: Vec3 = { x: sinY * cosP, y: sinP, z: cosY * cosP };
   const origin: Vec3 = {
     x: p.x - cosY * 0.2 * sideSign + sinY * 0.32,
     y: p.y + (p.crouched ? 0.96 : 1.46),
     z: p.z + sinY * 0.2 * sideSign + cosY * 0.32,
   };
-  const startMin = Math.max(0.25, boom - 0.15);
-  const castOrigin: Vec3 = { x: camOrigin.x + camDir.x * startMin, y: camOrigin.y + camDir.y * startMin, z: camOrigin.z + camDir.z * startMin };
+  const lead = COMBAT_RULES.convergenceLead;
+  const castOrigin: Vec3 = { x: pivot.x + camDir.x * lead, y: pivot.y + camDir.y * lead, z: pivot.z + camDir.z * lead };
   let best = world.shotRayDist(castOrigin, camDir, range);
   let directTargetHit = false;
   if (builds) {
@@ -316,6 +311,7 @@ export function fireActorWeapon(
     ? convergedAim(shooter, cameraAim, world, targets, vehicles, cops, builds, def.range, extraShotClip)
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
+  events.push({ kind: 'weapon-fired', actorId: shooter.id, weapon: slot.id, ox: origin.x, oy: origin.y, oz: origin.z });
   const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
   const cover: ShotCover = { storefront: null };
   let shatters: Map<Storefront, GlassImpact> | undefined;
@@ -413,6 +409,7 @@ export function fireActorWeapon(
       hitActorId: hitTarget ? hitTarget.target.id : null,
       headshot: hitTarget?.zone === 'head',
       impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitBuild || wallDist < def.range ? 'world' : 'range',
+      hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild,
     });
 
     if (hitTarget) {

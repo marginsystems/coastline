@@ -20,7 +20,7 @@ import { createCombatSfx } from './audio/combat-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
 import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
-import { chaseViewLabel, createHybridCamera } from './camera/hybrid-camera.ts';
+import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
 import { createRain } from './fx/rain.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
@@ -33,11 +33,13 @@ import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { createStreakCallout } from './hud/streak-callout.ts';
-import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
+import { type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
+import { loadBuildingSun } from './render/building-sun.ts';
 import { createNetSession, type RemoteActorView } from './net-session.ts';
+import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
@@ -86,6 +88,7 @@ async function boot(): Promise<void> {
     createCharacterRigPool(stage.scene),
     loadFleetView('models/car.glb', 24, { prepare: (g) => stage.compile(g) }).catch(() => null),
     loadFleetView('models/traffic/police.glb', 16, { lightbar: true, prepare: (g) => stage.compile(g) }).catch(() => null),
+    loadBuildingSun().catch((error: unknown) => console.warn('Could not load the Malibu building shadow bake.', error)),
   ]);
   setBoot(82, 'Building Malibu City…');
 
@@ -93,7 +96,7 @@ async function boot(): Promise<void> {
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
 
-  const rain = createRain(venue.rainColour, venue.rainDensity);
+  const rain = createRain(venue.rainColour, venue.rainDensity, openWorld.storefrontRainRoofs);
   rain.object.layers.set(UNREFLECTED_LAYER);
   stage.scene.add(rain.object);
 
@@ -122,11 +125,9 @@ async function boot(): Promise<void> {
   ]) {
     stage.hideFromAo(overlay);
   }
-
   const sim = createCoastlineSim({ seed: 4242, RAPIER, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   const initialVeh = sim.vehicles[0];
   if (initialVeh) initialVeh.paint = heroPaint;
-
   const hud = createRainlineHud(hudRoot);
   const audio = createAudio();
   const combatSfx = createCombatSfx();
@@ -141,9 +142,11 @@ async function boot(): Promise<void> {
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
   const sfx = createSfxVariator();
-  const controls = createControls(window, canvas);
+  const controls = createControls(window, canvas, () => {
+    const { player } = sim.primaryHuman();
+    return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
+  });
   controls.yaw = sim.primaryHuman().player.yaw;
-
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
     const slot = Math.max(0, (playerId - 10) % 4);
@@ -174,6 +177,7 @@ async function boot(): Promise<void> {
     stage.applyTier(tier);
     venue.sky.setShadowMapSize(tier.shadowMapSize);
     vehicleProbe.setInterval(tier.vehicleReflectionInterval);
+    if (tier.vehicleReflectionInterval === 0) carVisual.setReflectionProbe?.(null);
     venue.road.tarSeal.value = Number(tier.tarSeal);
   };
   const chooseQuality = (choice: QualityChoice): void => {
@@ -271,70 +275,12 @@ async function boot(): Promise<void> {
     return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
   };
 
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    const driving = sim.primaryHuman().player.mode.kind === 'driving';
-    if (e.code === 'KeyT') {
-      rainTarget = rainTarget === null ? 1 : rainTarget === 1 ? 0 : null;
-      hud.toast(rainTarget === null ? 'Changing weather' : rainTarget === 1 ? 'Rain' : 'Clearing up', 'good');
-    } else if (e.code === 'KeyG') {
-      const next = nextQualityChoice(hud.quality, QUALITY_TIERS.length);
-      hud.setQuality(next);
-      hud.toast(`Graphics  ${qualityLabel(next, QUALITY_TIERS.map((tier) => tier.name))}`, 'good');
-    } else if (e.code === 'KeyP') {
-      lobbyBoard.toggle();
-    } else if (e.code === 'KeyJ') {
-      freeroamActivity.toggleSprint(activeVehicle(), driving);
-    } else if (e.code === 'KeyM') {
-      const next = hud.toggleMute();
-      syncAudioSetting(next.volume, next.muted);
-      hud.toast(next.muted ? 'Muted' : 'Sound on', 'good');
-    } else if (e.code === 'KeyH' && driving) {
-      audio.play('horn', 0.7);
-    } else if (e.code === 'KeyV' && driving) {
-      const view = cameraRig.cycleDriveView();
-      stage.resetShutter();
-      hud.toast(`Camera  ${chaseViewLabel(view)}`, 'good');
-    } else if (e.code === 'KeyQ' && driving) {
-      tuneRadio();
-    } else if (e.code === 'KeyE' && driving) {
-      skipRadio();
-    } else if (e.code === 'KeyR' && driving && !garageSession.inGarage) {
-      controls.queueCommand({ kind: 'reset-car' });
-      const v = activeVehicle();
-      carVisual.resetRide?.();
-      if (v) cameraRig.snapCar(v.car);
-      stage.resetShutter();
-    } else if (e.code === 'KeyN' && !driving && !sim.primaryHuman().player.alive) {
-      controls.queueCommand({ kind: 'respawn' });
-      hud.toast('Respawned on Main Street', 'good');
-    } else if (e.code === 'KeyY' && !driving && sim.primaryHuman().player.alive) {
-      const me = sim.primaryHuman();
-      const hv = (me.lastVehicleId !== null ? sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? sim.vehicles[0];
-      if (!hv || hv.hp <= 0) hud.toast('Coupe wrecked · respawning soon', 'bad');
-      else if (me.recallCooldown > 0) hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
-      else controls.queueCommand({ kind: 'recall-car' });
-    } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
-      buildKind = buildKind ? null : 'wall';
-      hud.toast(buildKind ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
-    } else if (!driving && e.code === 'KeyZ') {
-      buildKind = buildKind === 'wall' ? null : 'wall';
-    } else if (!driving && e.code === 'KeyX') {
-      buildKind = buildKind === 'ramp' ? null : 'ramp';
-    } else if (!driving && e.code === 'KeyV') {
-      buildKind = buildKind === 'floor' ? null : 'floor';
-    } else if (!driving && buildKind && e.code === 'KeyR') {
-      buildRotSteps = (buildRotSteps + 1) & 3;
-    } else if (!driving && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].includes(e.code)) {
-      buildKind = null;
-    }
-  });
-
-  canvas.addEventListener('mousedown', (e) => {
-    if (!buildKind || sim.primaryHuman().player.mode.kind !== 'on-foot') return;
-    if (e.button === 0 && !controls.lastClickWasLock) controls.queueCommand({ kind: 'place-build', buildKind, rotSteps: buildRotSteps });
-    else if (e.button === 2) controls.queueCommand({ kind: 'hammer-swing' });
+  installRuntimeKeys({
+    win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
+    resetRide: () => carVisual.resetRide?.(), tuneRadio, skipRadio, syncAudioSetting,
+    getRainTarget: () => rainTarget, setRainTarget: (next) => { rainTarget = next; },
+    getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
+    getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
 
   const wheelWorld = new THREE.Vector3();
@@ -378,7 +324,7 @@ async function boot(): Promise<void> {
   });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
-    activity: openWorld.activity, pvp, getRemotes: () => latestRemotes, playVaried,
+    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; }, onStreak: handleStreak,
   };
   net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
@@ -525,6 +471,7 @@ async function boot(): Promise<void> {
       carVisual.root.position.y = carY;
       carVisual.root.rotation.x = heroVeh.air.pitch;
       carVisual.setHatchOpen?.(garageSession.hatchOpen);
+      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt);
       carVisual.root.updateMatrixWorld(true);
       for (let i = 0; i < carVisual.wheels.length; i++) {
         const w = carVisual.wheels[i];
@@ -550,13 +497,14 @@ async function boot(): Promise<void> {
     }
 
     const focusX = isDriving && heroVeh ? carX : player.x;
+    const focusY = isDriving && heroVeh ? carY : player.y;
     const focusZ = isDriving && heroVeh ? carZ : player.z;
     const focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
 
     venue.sky.follow(focusX, focusZ);
     const drawn = stage.drawnSize();
     const tier = tierAt(governor.level);
-    const shelter = venue.update({
+    const streetShelter = venue.update({
       x: focusX,
       z: focusZ,
       yaw: focusYaw,
@@ -568,6 +516,7 @@ async function boot(): Promise<void> {
       townDetailMetres: tier.townDetailMetres,
       grassDensity: tier.grassDensity,
     });
+    const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
     const exposedRain = clamp(liveRain, 0, 1) * (1 - shelter);
     const roadMoisture = clamp(liveRain, 0, 1);
 
@@ -597,9 +546,9 @@ async function boot(): Promise<void> {
       stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, exposedRain, dt);
     }
     venue.sky.update(stage.camera, elapsed);
-    const probeTex = vehicleProbe.update(focusX, focusZ, elapsed, stage.reflection.strength);
+    const probeTex = heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
     if (probeTex) carVisual.setReflectionProbe?.(probeTex);
-    rain.update(stage.camera, elapsed, liveRain * (1 - shelter));
+    rain.update(stage.camera, elapsed, liveRain * (1 - streetShelter));
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
     const rush = isDriving && heroVeh ? smoothstep(38, CAR.boostTopSpeed, heroVeh.car.speed) : 0;
@@ -610,7 +559,7 @@ async function boot(): Promise<void> {
 
     const myRelProg = human.inv.reloading > 0 && human.inv.reloadTotal > 0 ? 1 - human.inv.reloading / human.inv.reloadTotal : 0;
     net.sendPose({
-      x: isDriving && heroVeh ? carX : player.x, y: isDriving && heroVeh ? carY : player.y, z: isDriving && heroVeh ? carZ : player.z,
+      x: focusX, y: focusY, z: focusZ,
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
@@ -671,6 +620,7 @@ async function boot(): Promise<void> {
       const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
       rig.update({
         dt,
+        simDt: steps * DT,
         player: h.player,
         weapon: wSlot ? wSlot.id : null,
         activeHeal: h.inv.using ? h.inv.using.heal : null,
@@ -696,6 +646,7 @@ async function boot(): Promise<void> {
       const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
       rig.update({
         dt,
+        simDt: steps * DT,
         player: b.player,
         weapon: wSlot ? wSlot.id : null,
         activeHeal: null,
@@ -719,7 +670,7 @@ async function boot(): Promise<void> {
         rig.update({
           dt, player: remote.player, weapon: remote.weapon, activeHeal: null, hammerActive: remote.hammerActive, hammerSwing: 0,
           ads: remote.ads, reloading: remote.reloading, reloadProgress: remote.reloadProgress, openingChest: false, consuming: false,
-          steerAngle: remote.steer, ground: groundProbe, skipFootIk: true,
+          steerAngle: remote.steer, ground: groundProbe, skipFootIk: true, useReportedMotion: true,
         });
       }
     }

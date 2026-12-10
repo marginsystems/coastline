@@ -1,4 +1,5 @@
 import { M } from '../dmath.ts';
+import { lerp } from '../math.ts';
 import { mulberry32 } from '../rng.ts';
 import { nearestRoad, roadSample } from './roads.ts';
 import type { Block, BlockKind, WorldLayout } from './world.ts';
@@ -22,8 +23,65 @@ export const FACADE = {
   pier: { spacing: 3, width: 0.54, reach: 0.31, baseHeight: 0.88, plinthWidth: 0.77, plinthReach: 0.43, corniceClearance: 0.24 },
   skirting: [0.32, 0.09, 0.64, 0.24],
   floorBand: [0.36, 0.19, 0.17, 0.39],
+  warehousePier: { interval: 7.5, width: 0.34, reach: 0.21, clearTop: 0.3, minimumSpan: 9 },
   dock: { maxBays: 5, targetWidth: [6.4, 1.4], widthShare: 0.74, padHeight: 0.4, padDepth: 1.7, padExtraWidth: 0.72 },
 } as const;
+
+export const DISPLAY_GLASS = {
+  depth: 0.73, thickness: 0.028, frame: 0.092,
+  mullion: { heightShare: 0.32, frameShare: 0.63, outset: 0.03, depth: 0.088 },
+} as const;
+
+export function displayCaseFrame(u: number, y: number, width: number, height: number): Trim[] {
+  const { depth, frame, mullion } = DISPLAY_GLASS;
+  const parts: Trim[] = [];
+  for (const side of [-1, 1]) {
+    parts.push({ u: u + side * width / 2, y, outset: depth, size: [frame, height + 2 * frame, frame], finish: 'fascia' });
+    parts.push({ u, y: y + side * height / 2, outset: depth, size: [width, frame, frame], finish: 'fascia' });
+  }
+  parts.push({
+    u, y: y + height * mullion.heightShare, outset: depth + mullion.outset,
+    size: [width, frame * mullion.frameShare, mullion.depth], finish: 'fascia',
+  });
+  return parts;
+}
+const WINDOW_SPACING = {
+  maxFloors: 5, studioHeight: 3.25,
+  paneWidthRange: [0.93, 1.05], paneHeightRange: [0.9, 1.06], verticalVariation: 0.19,
+  retailWidth: 0.86, retailHeight: 0.7,
+} as const;
+
+export const facadeRandom = (tone: number, yaw: number): (() => number) =>
+  mulberry32(Math.round(tone * 0x7fffffff) ^ Math.round(yaw * 524287));
+
+export function facadeWindowVariation(random: () => number) {
+  return { variant: Math.floor(random() * 10_000), occupancy: random(), heightVariation: random(), widthVariation: random() };
+}
+
+export function facadeWindowGrid(span: number, height: number, character: FacadeCharacter, form: number) {
+  const bays = facadeBayCount(character, span, form);
+  const floors = Math.max(1, Math.min(WINDOW_SPACING.maxFloors, Math.floor(height / WINDOW_SPACING.studioHeight)));
+  const bay = span / bays;
+  return { bays, floors, bay, floorHeight: height / floors, bayCentre: (column: number) => -span / 2 + bay * (column + 0.5) };
+}
+
+export function facadeWindowDimensions(
+  bay: number, floorHeight: number, widthShare: number, heightShare: number,
+  { widthVariation, heightVariation }: ReturnType<typeof facadeWindowVariation>,
+  retail: boolean,
+) {
+  const width = bay * (retail ? WINDOW_SPACING.retailWidth : widthShare) * lerp(...WINDOW_SPACING.paneWidthRange, widthVariation);
+  const height = floorHeight * (retail ? WINDOW_SPACING.retailHeight : heightShare) * lerp(...WINDOW_SPACING.paneHeightRange, heightVariation);
+  const y = floorHeight * 0.5 + (heightVariation - 0.5) * WINDOW_SPACING.verticalVariation;
+  return { width, height, y };
+}
+
+export function cutsStorefrontEntry(u: number, bay: number, entryWidth: number): boolean {
+  return entryWidth > 0 && Math.abs(u) < (bay + entryWidth) / 2;
+}
+
+export const hasRetailDisplay = (column: number, width: number): boolean => width > 1.5 && column % 3 !== 1;
+export const isRetailFront = (kind: BlockKind): boolean => kind === 'cafe' || kind === 'shop' || kind === 'tower';
 
 export type FacadeFace = 'front' | 'rear' | 'side';
 export type FacadeCharacter = 'curtain' | 'punched' | 'shopfront' | 'house' | 'plain';
@@ -125,7 +183,17 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
   } else if (kind !== 'house' && front) {
     addBand(FACADE.floorBand, 'stone');
   }
-  if ((kind === 'office' || kind === 'tower') && face !== 'rear') {
+  if (kind === 'warehouse' && !front && span >= FACADE.warehousePier.minimumSpan) {
+    const { interval, width, reach, clearTop } = FACADE.warehousePier;
+    const panels = Math.max(2, Math.round(span / interval));
+    const top = height - clearTop;
+    const bottom = FACADE.skirting[0] + FACADE.skirting[2] / 2;
+    for (let joint = 1; joint < panels; joint++) {
+      const u = (joint / panels - 0.5) * span;
+      parts.push({ u, y: (bottom + top) / 2, outset: reach / 2, size: [width, top - bottom, reach], finish: 'fascia' });
+    }
+  }
+  if (kind === 'office' || kind === 'tower') {
     const pier = FACADE.pier, pierHeight = height - pier.corniceClearance;
     const bays = facadeBayCount(facadeCharacter(kind, block.tone), span, form);
     for (let joint = 0; joint <= bays; joint++) {
@@ -139,13 +207,33 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
   return parts;
 }
 
+function retailDisplayTrim(block: Block, face: Face, frontage: Frontage): Trim[] {
+  if (face.face !== 'front' || !isRetailFront(block.kind)) return [];
+  const { span, yaw, entryWidth } = face;
+  const { bays, bay, floorHeight, bayCentre } = facadeWindowGrid(span, frontage.height, facadeCharacter(block.kind, block.tone), frontage.form);
+  const random = facadeRandom(block.tone, yaw);
+  const display: Trim[] = [];
+  for (let column = 0; column < bays; column++) {
+    const u = bayCentre(column);
+    if (cutsStorefrontEntry(u, bay, entryWidth)) continue;
+    const variation = facadeWindowVariation(random);
+    if (column === Math.floor(bays / 2)) continue;
+    const { width, height, y } = facadeWindowDimensions(bay, floorHeight, 0, 0, variation, true);
+    if (!hasRetailDisplay(column, width)) continue;
+    const reach = DISPLAY_GLASS.depth + DISPLAY_GLASS.thickness / 2;
+    display.push({ u, y, outset: reach / 2, size: [width, height, reach], finish: 'fascia' });
+    display.push(...displayCaseFrame(u, y, width, height));
+  }
+  return display;
+}
+
 export function buildingTrimObstacles(world: WorldLayout) {
   return world.blocks.filter(isProceduralBuilding).flatMap((block) => {
     const frontage = buildingFrontage(world, block);
     return buildingFaces(frontage).flatMap((face) => {
       const { yaw, depth } = face;
       const sine = M.sin(yaw), cosine = M.cos(yaw);
-      return facadeTrim(block, face, frontage.height, frontage.form).map(({ u, y, outset, size: [width, height, length] }) => {
+      return [...facadeTrim(block, face, frontage.height, frontage.form), ...retailDisplayTrim(block, face, frontage)].map(({ u, y, outset, size: [width, height, length] }) => {
         const v = depth / 2 + outset;
         return {
           kind: 'building-trim' as const,

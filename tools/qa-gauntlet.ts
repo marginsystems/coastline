@@ -11,6 +11,10 @@ const QA = {
   pollIntervalMs: 200,
   viewportWidth: 1280,
   viewportHeight: 720,
+  brakeBeforeExitMs: 700,
+  recallSidestepMs: 350,
+  recallWalkAwayMs: 6500,
+  recallToastTimeoutMs: 2500,
 } as const;
 
 interface PlaywrightLocator {
@@ -23,7 +27,7 @@ interface PlaywrightLocator {
 interface PlaywrightPage {
   on(event: string, listener: (arg: unknown) => void): void;
   goto(url: string, opts: { waitUntil: string }): Promise<unknown>;
-  waitForFunction(fn: () => boolean, opts: { timeout: number }): Promise<unknown>;
+  waitForFunction(fn: () => boolean, arg?: unknown, opts?: { timeout: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
   locator(selector: string): PlaywrightLocator;
   screenshot(opts: { path: string }): Promise<unknown>;
@@ -133,7 +137,7 @@ try {
 
   console.log(`Running Coastline QA Gauntlet against ${targetUrl}`);
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.body.dataset['scene'] === 'shown', { timeout: QA.bootTimeoutMs });
+  await page.waitForFunction(() => document.body.dataset['scene'] === 'shown', undefined, { timeout: QA.bootTimeoutMs });
   await page.waitForTimeout(1500);
   check(true, 'Scene booted and reached dataset.scene=shown');
 
@@ -143,6 +147,7 @@ try {
   await page.keyboard.press('KeyV');
   const sawCameraToast = await page.waitForFunction(
     () => (document.querySelector('.toast')?.textContent ?? '').includes('Camera'),
+    undefined,
     { timeout: 3000 },
   ).then(() => true).catch(() => false);
   check(sawCameraToast, 'KeyV while driving cycles drive camera');
@@ -161,6 +166,9 @@ try {
   }
   await page.keyboard.press('KeyJ');
   await page.waitForTimeout(250);
+  await page.keyboard.down('KeyS');
+  await page.waitForTimeout(QA.brakeBeforeExitMs);
+  await page.keyboard.up('KeyS');
 
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1100);
@@ -198,9 +206,14 @@ try {
   check(activeBuildPill.includes('Floor'), `KeyV on foot selects Floor build piece (${activeBuildPill})`);
 
   await page.keyboard.press('KeyZ');
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(QA.recallSidestepMs);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(550);
+  await page.waitForTimeout(QA.recallWalkAwayMs);
   await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
   await page.waitForTimeout(150);
   const woodBefore = await page.locator('.of-wood').textContent();
   await page.mouse.click(640, 360, { button: 'left' });
@@ -216,12 +229,14 @@ try {
   const wpVisible = await page.locator('.of-waypoint.show').count();
   check(wpVisible === 1, '3D/screen-edge objective waypoint renders cleanly');
 
-  await page.keyboard.press('KeyY');
+  await page.keyboard.press('KeyH');
   const sawRecallToast = await page.waitForFunction(
     () => (document.querySelector('.toast')?.textContent ?? '').includes('Coupe delivered to nearest road'),
-    { timeout: 2500 },
+    undefined,
+    { timeout: QA.recallToastTimeoutMs },
   ).then(() => true).catch(() => false);
-  check(sawRecallToast, 'KeyY recalls Malibu coupe cleanly on foot');
+  const recallToastText = (await page.locator('.toast').textContent().catch(() => '')) ?? '';
+  check(sawRecallToast, `KeyH recalls Malibu coupe cleanly on foot (${recallToastText})`);
 
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(150);

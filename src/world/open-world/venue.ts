@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import { onAnyRoad, ROADS, roadIndexAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings, STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { TOWN_LAMPS } from '../../../sim/world/town-fixtures.ts';
@@ -22,12 +24,13 @@ import type { Venue, VenueInfo } from '../venue.ts';
 import { buildCoastalLife, type GullCall } from './coastal-life.ts';
 import { buildCoastalPeople, type CoastalVisitor } from './coastal-people.ts';
 import { buildBeachfront } from './beachfront.ts';
-import { BEACH_SAND_COMMON, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
+import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
 import { hillTerrainMaterial, planarHillUvs } from './hill-terrain.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
 import { buildRoadShoulders } from './road-shoulders.ts';
 import { buildTownActivity, type TownActivity } from './town-activity.ts';
+import type { FacadeShot } from './facade-glass-hit.ts';
 import { buildStorefronts } from './storefronts.ts';
 import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildGarages } from './town-garages.ts';
@@ -298,8 +301,9 @@ function buildGround(world: World): { group: THREE.Group; overlays: readonly THR
   sandGeometry.setAttribute('aSandDampness', new THREE.Float32BufferAttribute(sandDampness, 1));
   sandGeometry.setIndex(indices);
   sandGeometry.computeVertexNormals();
-  const sandMaterial = new THREE.MeshStandardMaterial({
+  const sandMaterial = new THREE.MeshPhysicalMaterial({
     ...surfaceMaps('beach_sand'), color: look.sandColour, roughness: 1, normalScale: new THREE.Vector2(0.64, 0.64),
+    specularIntensity: BEACH_SAND.specularIntensity,
   });
   sandMaterial.customProgramCacheKey = () => 'malibu-trampled-sand';
   const grains = tiledTexture(surfaceUrl('beach_sand', 'diff'), true, 1, 1);
@@ -324,7 +328,7 @@ diffuseColor.rgb *= 1.16 + windRows * sandLod * 0.076 * (1.0 - trample);
 diffuseColor.rgb = sandTrampleColour(diffuseColor.rgb, vSandPoint, trample, vSandDampness);
 diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
       .replace('#include <normal_fragment_maps>', TRAMPLED_NORMAL_FRAGMENT)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.67, vSandDampness);');
+      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT);
   };
   const sand = new THREE.Mesh(sandGeometry, sandMaterial);
   sand.receiveShadow = true;
@@ -446,8 +450,9 @@ function buildHills(world: World, townTrees: readonly TreeSpot[], assets: TownTr
   const forest = hillTrees(world, spots, townTrees, assets);
   group.add(hills, forest.group);
   if (sandDunes.length) {
-    const sandRises = new THREE.Mesh(mergeGeometries(sandDunes), new THREE.MeshStandardMaterial({
-      ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 0.91,
+    const sandRises = new THREE.Mesh(mergeGeometries(sandDunes), new THREE.MeshPhysicalMaterial({
+      ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 1,
+      specularIntensity: BEACH_SAND.specularIntensity,
     }));
     sandRises.receiveShadow = true;
     sandRises.layers.set(UNREFLECTED_LAYER);
@@ -625,6 +630,9 @@ export interface OpenWorldVenue {
   readonly venue: Venue;
   readonly world: World;
   readonly activity: TownActivity;
+  readonly storefrontRainRoofs: readonly BuildingSolid[];
+  storefrontShelter(x: number, y: number, z: number): number;
+  breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   weather(seconds: number, forcedRain: number | null): number;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
@@ -660,7 +668,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const ranges = buildDistantRanges();
   const fallenLogs = buildFallenLogs(world);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
-  group.add(sceneryModels(streetProps(world)), hydrants.group, buildRoadShoulders(world), ranges.group);
+  group.add(sceneryModels(streetProps(world), false, undefined, receiveBuildingSun), hydrants.group, buildRoadShoulders(world), ranges.group);
   group.add(fallenLogs.group);
   group.add(buildHillOutcrops(world));
   const beachSigns = buildBeachSigns(world);
@@ -671,6 +679,9 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const redCurbs = buildRedCurbs(world, crossings);
   group.add(redCurbs.group);
   if (townTrees) group.add(townTrees.group);
+  for (const receiver of [ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group]) {
+    receiveBuildingSun(receiver);
+  }
   const atmosphere: TownWeather = townWeather(0);
   let elapsed = 0;
   const venue: Venue = {
@@ -698,6 +709,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
       storefronts.update(view.x, view.z, detailReach, elapsed);
       beachfront.update();
       hydrants.update();
+      trashBarrels.update();
       latigo.update(view.x, view.z, detailReach);
       coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, atmosphere.day, atmosphere.rain, view.viewportWidth, view.viewportHeight);
       return streets.shelter(view.x, view.z);
@@ -709,6 +721,9 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   };
   return {
     venue, world, activity,
+    storefrontRainRoofs: storefronts.rainRoofs,
+    storefrontShelter: storefronts.shelter,
+    breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, atmosphere.day, atmosphere.rain, offer);
       latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);

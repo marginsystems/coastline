@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CarState } from '../../sim/car.ts';
+import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
 import { clamp, damp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
@@ -7,11 +8,6 @@ import type { World } from '../../sim/world.ts';
 import { ChaseCamera, chaseViewLabel, type CameraMode, type ChaseView } from './chase-camera.ts';
 
 export const CAM = {
-  footBoom: 3.65,
-  footAdsBoom: 1.75,
-  footShoulder: 0.65,
-  footHeight: 1.56,
-  crouchHeight: 1.08,
   baseFov: 64,
   sprintFov: 70,
   boomSmooth: 18,
@@ -58,8 +54,8 @@ export function createHybridCamera(): HybridCamera {
   const desiredTarget = new THREE.Vector3();
   let fov: number = CAM.baseFov;
   let fovKick = 0;
-  let smoothBoom: number = CAM.footBoom;
-  let smoothPivotY = 1.56;
+  let smoothBoom: number = FOOT_VIEW.boom;
+  let smoothPivotY: number = FOOT_VIEW.eyeHeight;
   let smoothSide = 1;
   let initialized = false;
   let wasDriving = false;
@@ -121,29 +117,28 @@ export function createHybridCamera(): HybridCamera {
       const cosP = Math.cos(viewPitch);
       const sinP = Math.sin(viewPitch);
       const targetSide = shoulderLeft ? -1 : 1;
-      const eyeH = player.crouched ? CAM.crouchHeight : CAM.footHeight;
+      const eyeH = player.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
       const rawPivotY = (exit?.exitY ?? player.y) + eyeH;
+      const wantBoom = ads ? FOOT_VIEW.adsBoom : FOOT_VIEW.boom;
 
       if (!initialized || wasDriving) {
         smoothPivotY = rawPivotY;
         smoothSide = targetSide;
-        smoothBoom = ads ? CAM.footAdsBoom : CAM.footBoom;
+        smoothBoom = wantBoom;
       } else {
         smoothPivotY = damp(smoothPivotY, rawPivotY, CAM.stepSmooth, dt);
         smoothSide = damp(smoothSide, targetSide, 14, dt);
       }
       wasDriving = false;
 
-      const pivotX = (exit?.exitX ?? player.x) - cosY * CAM.footShoulder * smoothSide;
-      const pivotY = smoothPivotY;
-      const pivotZ = (exit?.exitZ ?? player.z) + sinY * CAM.footShoulder * smoothSide;
+      const eye = { x: exit?.exitX ?? player.x, y: smoothPivotY, z: exit?.exitZ ?? player.z };
+      const { x: pivotX, y: pivotY, z: pivotZ } = footViewPivot(world, eye, sinY, cosY, smoothSide);
 
-      const wantBoom = ads ? CAM.footAdsBoom : CAM.footBoom;
       const backX = -sinY * cosP;
       const backY = -sinP;
       const backZ = -cosY * cosP;
       const hitDist = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, { x: backX, y: backY, z: backZ }, wantBoom);
-      const clearBoom = Math.max(0.65, hitDist - 0.18);
+      const clearBoom = Math.max(0, hitDist - FOOT_VIEW.rearClearance);
       smoothBoom = clearBoom < smoothBoom ? clearBoom : damp(smoothBoom, clearBoom, CAM.boomSmooth, dt);
 
       desiredPos.set(pivotX + backX * smoothBoom, pivotY + backY * smoothBoom, pivotZ + backZ * smoothBoom);

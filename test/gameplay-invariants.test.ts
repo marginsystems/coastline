@@ -32,7 +32,7 @@ test('point-blank aim convergence hits targets directly in front of the shooter'
     sim.loot,
     () => {},
     events,
-    { shoulderLeft: false, ads: true },
+    { shoulderLeft: false },
     sim.builds,
   );
   assert.equal(fired, true);

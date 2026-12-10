@@ -31,7 +31,7 @@ export interface Controls {
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
-export function createControls(win: Window, canvas: HTMLCanvasElement): Controls {
+export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean): Controls {
   const keys = new Set<string>();
   let mouseLeft = false;
   let mouseRight = false;
@@ -69,7 +69,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
 
   const requestLock = (target: HTMLCanvasElement): void => {
     if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
-      void Promise.resolve(target.requestPointerLock()).catch(markLockRejected);
+      void Promise.resolve(target.requestPointerLock()).then(() => {
+        if (win.document.pointerLockElement !== target) markLockRejected();
+      }, markLockRejected);
     }
   };
 
@@ -80,7 +82,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   win.addEventListener('keydown', (e) => {
     if (isTextField(e.target)) return;
     const code = e.code;
-    if (code === 'Tab' && locked && !lastDriving) {
+    if (code === 'Tab' && locked && (canSwapShoulder ? canSwapShoulder() : !lastDriving)) {
       e.preventDefault();
       if (!keys.has(code)) shoulderLeft = !shoulderLeft;
       keys.add(code);
@@ -95,7 +97,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     else if (code === 'KeyF') interactFEdge = true;
     else if (code === 'KeyE') interactEEdge = true;
     else if (code === 'KeyQ') swapEdge = true;
-    else if (code === 'KeyH' && !lastDriving) shoulderLeft = !shoulderLeft;
+    else if (code === 'KeyY' && (canSwapShoulder ? canSwapShoulder() : !lastDriving)) shoulderLeft = !shoulderLeft;
     else if (code === 'Digit1') slotEdge = 1;
     else if (code === 'Digit2') slotEdge = 2;
     else if (code === 'Digit3') slotEdge = 3;

@@ -1,7 +1,8 @@
-import { FACADE, towerFacadeStyle, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
+import { facadeCharacter, FACADE, towerFacadeStyle, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
-import { stack, type TowerBox } from '../skyline.ts';
+import { PUNCHED_FACADE, stack, type TowerBox } from '../skyline.ts';
+import { TOWER_BALCONY, towerBalconyFloors } from './tower-balconies.ts';
 
 export const TOWN_TOWERS = {
   podium: FACADE.podium,
@@ -16,8 +17,7 @@ export const TOWN_TOWERS = {
     rail: [0x5d6059, 0x424d53, 0x48636b, 0x4d5e61],
     rim: 0.85, rimSeat: 0.07, edge: 0.34, roof: 1.55, spandrel: 0.48,
     verticalBays: [-0.35, -0.12, 0.13, 0.36],
-    balconies: { minHeight: 12, pitch: 6.4, max: 12, depth: 2.38, slab: 0.39, rail: 1.12, widthShare: 0.39, offset: 0.21 },
-    fins: { thickness: 1.1, reach: 1.02 },
+    fins: { thickness: 1.1, reach: 1.02, cornerBays: [-0.35, 0.36] },
   },
   lift: {
     sites: [[-152, -225], [55, -105], [-349, 66]], offset: 0.34, depth: 2.4, width: 4.1,
@@ -92,7 +92,7 @@ function closestTowers(blocks: readonly Block[], markers: readonly (readonly [nu
   return chosen;
 }
 
-function frameSection(parts: TowerPart[], section: TownTowerSection, hasLift: boolean): void {
+function frameSection(parts: TowerPart[], section: TownTowerSection, moduleHeight: number, hasLift: boolean): void {
   const { x, z, base, width, depth, height, facadeForm } = section;
   const frame = TOWN_TOWERS.frame;
   const tint = frame.colours[facadeForm] ?? frame.colours[0];
@@ -102,24 +102,25 @@ function frameSection(parts: TowerPart[], section: TownTowerSection, hasLift: bo
   if (facadeForm === 3) {
     box(parts, [x + width / 2, base + height / 2 + frame.roof / 2, z], [frame.fins.reach, height + frame.roof, depth * frame.edge], tint);
   }
+  const bays = residential ? frame.fins.cornerBays : frame.verticalBays;
   for (const side of [-1, 1]) {
-    for (const bay of frame.verticalBays) {
+    for (const bay of bays) {
+      box(parts, [x + side * width / 2, base + height / 2, z + depth * bay], [frame.fins.reach, height, frame.fins.thickness], tint);
       if (hasLift && side === 1 && bay === frame.verticalBays[3]) continue;
       box(parts, [x + width * bay, base + height / 2, z + side * depth / 2], [frame.fins.thickness, height, frame.fins.reach], tint);
-      if (!residential) box(parts, [x + side * width / 2, base + height / 2, z + depth * bay], [frame.fins.reach, height, frame.fins.thickness], tint);
     }
   }
-  const balcony = frame.balconies;
+  const balcony = TOWER_BALCONY;
   if (residential && height >= balcony.minHeight) {
-    const rows = Math.min(balcony.max, Math.floor(height / balcony.pitch) - 1);
-    for (let row = 1; row <= rows; row++) {
-      const y = base + row * height / (rows + 1);
+    const { storeys, spacing } = towerBalconyFloors(height, moduleHeight);
+    for (let floor = spacing; floor < storeys; floor += spacing) {
+      const y = base + floor * height / storeys;
       const offset = facadeForm === 0 ? -balcony.offset : balcony.offset;
       const reach = balcony.depth;
       const span = width * balcony.widthShare;
-      box(parts, [x + width * offset, y, z + depth / 2 + reach / 2], [span, balcony.slab, reach], tint);
+      box(parts, [x + width * offset, y - balcony.slab / 2, z + depth / 2 + reach / 2], [span, balcony.slab, reach], tint);
       box(parts, [x + width * offset, y + balcony.rail / 2, z + depth / 2 + reach], [span, balcony.rail, frame.spandrel], rail);
-      box(parts, [x + width / 2 + reach / 2, y, z - depth * offset], [reach, balcony.slab, depth * balcony.widthShare], tint);
+      box(parts, [x + width / 2 + reach / 2, y - balcony.slab / 2, z - depth * offset], [reach, balcony.slab, depth * balcony.widthShare], tint);
       box(parts, [x + width / 2 + reach, y + balcony.rail / 2, z - depth * offset], [frame.spandrel, balcony.rail, depth * balcony.widthShare], rail);
     }
   }
@@ -246,7 +247,8 @@ export function planTownTowers(world: World): TownTowerLayout {
       };
     });
     sections.set(block, placed);
-    placed.forEach((section, index) => frameSection(parts, section, index === 0 && liftSites.has(block)));
+    const moduleHeight = facadeCharacter(block.kind, block.tone) === 'punched' ? PUNCHED_FACADE.module[1] : profile.module[1];
+    placed.forEach((section, index) => frameSection(parts, section, moduleHeight, index === 0 && liftSites.has(block)));
     const base = placed[0];
     if (base && liftSites.has(block)) lifts.push(liftFor(parts, base));
   }

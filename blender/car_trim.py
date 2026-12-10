@@ -27,6 +27,8 @@ DOOR_SHEAR = 0.075
 DOOR_LINE_WIDTH = 0.013
 DOOR_SEAM_OFFSET = 0.004
 DOOR_SEAM_STEP = 0.018
+DRIVER_DOOR_RUB_SPAN = (0.809, -0.561)
+DRIVER_DOOR_BELT_REAR = -0.561
 HOOD_LINE_X = 0.72
 HOOD_LINE_SPAN = (COWL + 0.04, 1.88)
 HOOD_LINE_WIDTH = 0.012
@@ -105,7 +107,7 @@ def end_angle(centre_u: float, edge_u: float, x: float) -> float:
     return math.atan2(x, edge_u - centre_u)
 
 
-def rubbing_strips(s: Surface, m: Mats) -> list[bpy.types.Object]:
+def rubbing_strips(s: Surface, m: Mats, driver_parts: list[bpy.types.Object]) -> list[bpy.types.Object]:
     parts: list[bpy.types.Object] = []
     half = lin(WIDTH, 0.0)
     front_edge = FRONT_AXLE + ARCH_REACH_AT_RUB + RUB_ARCH_GAP
@@ -122,26 +124,29 @@ def rubbing_strips(s: Surface, m: Mats) -> list[bpy.types.Object]:
         parts.append(strip(s, "RubStrip", [m.trim], pts, RUB_WIDTH, height=RUB_HEIGHT, offset=0.0))
     door = (FRONT_AXLE - ARCH_REACH_AT_RUB - RUB_ARCH_GAP, REAR_AXLE + ARCH_REACH_AT_RUB + RUB_ARCH_GAP)
     for side in (-1.0, 1.0):
-        line = [Vector(at(side * 3.0, door[0] + (door[1] - door[0]) * k / (RUB_DOOR_SAMPLES - 1), RUB_Z)) for k in range(RUB_DOOR_SAMPLES)]
-        projected = project(s, line, (-side, 0.0, 0.0))
-        if len(projected) > 3:
-            parts.append(strip(s, "RubStrip", [m.trim], projected, RUB_WIDTH, height=RUB_HEIGHT, offset=0.0))
+        front, rear = DRIVER_DOOR_RUB_SPAN
+        spans = [(door[0], door[1], parts)] if side < 0.0 else [
+            (door[0], front, parts), (front, rear, driver_parts), (rear, door[1], parts),
+        ]
+        for from_u, to_u, destination in spans:
+            line = [Vector(at(side * 3.0, from_u + (to_u - from_u) * k / (RUB_DOOR_SAMPLES - 1), RUB_Z)) for k in range(RUB_DOOR_SAMPLES)]
+            projected = project(s, line, (-side, 0.0, 0.0))
+            if len(projected) > 3:
+                destination.append(strip(s, "RubStrip", [m.trim], projected, RUB_WIDTH, height=RUB_HEIGHT, offset=0.0))
     return parts
 
 
-def door_lines(s: Surface, m: Mats) -> list[bpy.types.Object]:
-    parts: list[bpy.types.Object] = []
+def passenger_door_line(s: Surface, m: Mats) -> list[bpy.types.Object]:
     outline = rounded_rect(*DOOR_SIZE, steps=6)
-    for side in (-1.0, 1.0):
-        outline_points = [Vector(at(side * 3.0, DOOR_CENTER[0] + u + DOOR_SHEAR * z, DOOR_CENTER[1] + z)) for u, z in outline]
-        sampled: list[Vector] = []
-        for a, b in pairwise([*outline_points, outline_points[0]]):
-            steps = max(1, math.ceil((a - b).length / DOOR_SEAM_STEP))
-            sampled.extend(a.lerp(b, k / steps) for k in range(steps))
-        projected = project(s, sampled, (-side, 0.0, 0.0))
-        if len(projected) > 3:
-            parts.append(strip(s, "DoorLine", [m.panel_gap], projected, DOOR_LINE_WIDTH, offset=DOOR_SEAM_OFFSET, closed=True))
-    return parts
+    outline_points = [Vector(at(-3.0, DOOR_CENTER[0] + u + DOOR_SHEAR * z, DOOR_CENTER[1] + z)) for u, z in outline]
+    sampled: list[Vector] = []
+    for a, b in pairwise([*outline_points, outline_points[0]]):
+        steps = max(1, math.ceil((a - b).length / DOOR_SEAM_STEP))
+        sampled.extend(a.lerp(b, k / steps) for k in range(steps))
+    projected = project(s, sampled, (1.0, 0.0, 0.0))
+    if len(projected) <= 3:
+        return []
+    return [strip(s, "DoorLine", [m.panel_gap], projected, DOOR_LINE_WIDTH, offset=DOOR_SEAM_OFFSET, closed=True)]
 
 
 def recessed_bezel(body: bpy.types.Object, frame: Frame, name: str, m: Mats, aperture: tuple[float, float, float], depth: float, sections: tuple[tuple[float, float, float, float], ...]) -> bpy.types.Object:
@@ -160,20 +165,21 @@ def recessed_bezel(body: bpy.types.Object, frame: Frame, name: str, m: Mats, ape
     return object_from(bm, name, [m.trim])
 
 
-def door_handles(s: Surface, body: bpy.types.Object, m: Mats) -> list[bpy.types.Object]:
+def door_handles(s: Surface, body: bpy.types.Object, m: Mats, driver_parts: list[bpy.types.Object]) -> list[bpy.types.Object]:
     parts: list[bpy.types.Object] = []
     for side in (-1.0, 1.0):
+        destination = driver_parts if side > 0.0 else parts
         point = at(side * 3.0, HANDLE_U, HANDLE_Z)
         frame = frame_on(s, point, (-side, 0.0, 0.0), UP)
         if frame is None:
             raise RuntimeError("Could not fit the door handle")
-        parts.append(recessed_bezel(body, frame, "HandleBezel", m, HANDLE_APERTURE, HANDLE_DEPTH, HANDLE_BEZEL))
+        destination.append(recessed_bezel(body, frame, "HandleBezel", m, HANDLE_APERTURE, HANDLE_DEPTH, HANDLE_BEZEL))
         lever_points = [
             frame.pt(x + side * shift, y + rise, h + x * side * 0.08)
             for shift, rise, h in HANDLE_LEVER
             for x, y in rounded_rect(*HANDLE_GRIP)
         ]
-        parts.append(hull("FlushHandleLever", lever_points, m.disc, angle=math.radians(48)))
+        destination.append(hull("FlushHandleLever", lever_points, m.disc, angle=math.radians(48)))
         if side < 0.0:
             x, y = HANDLE_LOCK_OFFSET
             lock = Frame(frame.pt(x, y, 0.0), frame.n, frame.b)
@@ -212,14 +218,18 @@ def hood_vents(s: Surface, body: bpy.types.Object, m: Mats) -> list[bpy.types.Ob
     return parts
 
 
-def belt_mouldings(s: Surface, m: Mats) -> list[bpy.types.Object]:
+def belt_mouldings(s: Surface, m: Mats, driver_parts: list[bpy.types.Object]) -> list[bpy.types.Object]:
     parts: list[bpy.types.Object] = []
     u0, u1 = BELT_SPAN
     for side in (-1.0, 1.0):
-        line = [Vector(at(side * 3.0, u, lin(SHOULDER, u) - BELT_DROP)) for u in (u0 + (u1 - u0) * k / 23 for k in range(24))]
-        projected = project(s, line, (-side, 0.0, 0.0))
-        if len(projected) > 3:
-            parts.append(strip(s, "BeltMoulding", [m.accent], projected, BELT_WIDTH, offset=0.0022))
+        spans = [(u0, u1, parts)] if side < 0.0 else [
+            (u0, DRIVER_DOOR_BELT_REAR, driver_parts), (DRIVER_DOOR_BELT_REAR, u1, parts),
+        ]
+        for from_u, to_u, destination in spans:
+            line = [Vector(at(side * 3.0, u, lin(SHOULDER, u) - BELT_DROP)) for u in (from_u + (to_u - from_u) * k / 23 for k in range(24))]
+            projected = project(s, line, (-side, 0.0, 0.0))
+            if len(projected) > 3:
+                destination.append(strip(s, "BeltMoulding", [m.accent], projected, BELT_WIDTH, offset=0.0022))
     return parts
 
 
@@ -393,14 +403,14 @@ def trim_features() -> list[tuple[str, float]]:
     ]
 
 
-def trim(s: Surface, body: bpy.types.Object, m: Mats) -> list[bpy.types.Object]:
+def trim(s: Surface, body: bpy.types.Object, m: Mats, driver_parts: list[bpy.types.Object]) -> list[bpy.types.Object]:
     return (
-        rubbing_strips(s, m)
-        + door_lines(s, m)
-        + door_handles(s, body, m)
+        rubbing_strips(s, m, driver_parts)
+        + passenger_door_line(s, m)
+        + door_handles(s, body, m, driver_parts)
         + hood_lines(s, m)
         + hood_vents(s, body, m)
-        + belt_mouldings(s, m)
+        + belt_mouldings(s, m, driver_parts)
         + front_splitter(m)
         + intercooler(m)
         + side_skirts(m)

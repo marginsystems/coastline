@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { duneScrubPosition } from '../../../sim/world/beach-profile.ts';
 import { BENCH_FALL, CAFE_PATIO, tippedBenchPart, type CafeBench, type PatioPart } from '../../../sim/world/cafe-patio.ts';
 import { beachHeightAt, sandStartAt, shoreAt, type Block, type World } from '../../../sim/world/world.ts';
@@ -346,7 +347,7 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
     group.add(sign);
   }
   group.add(
-    batch('Cafe outdoor parasols', parasols, new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), new THREE.ConeGeometry(0.5, 1, 8, 1, true)),
+    buildingSunSource(batch('Cafe outdoor parasols', parasols, new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), new THREE.ConeGeometry(0.5, 1, 8, 1, true))),
     batch('Cafe gravel forecourts', forecourts, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 4, 3), roughness: 0.95 })),
   );
   return benches;

@@ -1,5 +1,6 @@
 import { PIXEL_STRIPE } from '../render/pixel-stripe.ts';
 import * as THREE from 'three';
+import { BUILDING_SUN_SHADER, buildingSunSource, buildingSunUniforms } from '../render/building-sun.ts';
 import { towerFacadeStyle, TOWER_FACADES } from '../../sim/world/building-facade.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { locate, sampleAt, type Track } from '../../sim/track.ts';
@@ -8,6 +9,7 @@ import { between, seededRandom, type Random } from './random.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from './surfaces.ts';
 import { bannerTexture } from './textures.ts';
 import { WINDOW_ACTIVITY_GLSL } from './window-activity.ts';
+import { TOWER_BALCONY } from './open-world/tower-balconies.ts';
 
 export const SKYLINE = {
   towers: 230,
@@ -88,7 +90,7 @@ varying vec4 vOpening; varying float vFacadeStyle;
 varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
 #ifdef MALIBU_TOWERS
 attribute float aOccupied;
-varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied;
+varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied; varying vec3 vTowerWorld; varying vec3 vTowerBalcony;
 uniform vec4 uTowerGrid;
 #endif
 void main(){
@@ -104,6 +106,12 @@ void main(){
     vTowerBake = (corner + uTowerGrid.z + uv * (uTowerGrid.y - 2.0 * uTowerGrid.z)) / uTowerGrid.w;
     vTowerCells = cells;
     vOccupied = aOccupied;
+    float residential = max(1.0 - step(0.5, aStyle), step(1.5, aStyle) * (1.0 - step(2.5, aStyle)));
+    float balconyOffset = mix(-${TOWER_BALCONY.offset}, ${TOWER_BALCONY.offset}, step(1.5, aStyle));
+    float balconySpacing = max(${TOWER_BALCONY.minFloorSpacing.toFixed(1)}, ceil((cells.y - 1.0) / ${TOWER_BALCONY.maxRows.toFixed(1)}));
+    float balconyFace = residential * step(0.5, normal.x + normal.z) * step(${TOWER_BALCONY.minHeight.toFixed(1)}, size.y);
+    vTowerBalcony = vec3(0.5 + balconyOffset, balconySpacing, balconyFace);
+    vTowerWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
   #endif
   vOpening = aOpening;
   vPunched = aPunched;
@@ -143,7 +151,8 @@ varying vec4 vOpening; varying float vFacadeStyle;
 varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
 #ifdef MALIBU_TOWERS
 uniform sampler2D uTowerLight; uniform float uTowerLightReady; uniform float uTowerSeconds; uniform float uTowerClouds;
-varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied;
+varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied; varying vec3 vTowerWorld; varying vec3 vTowerBalcony;
+${BUILDING_SUN_SHADER}
 ${WINDOW_ACTIVITY_GLSL}
 #endif
 ${PIXEL_STRIPE}
@@ -170,17 +179,22 @@ void main(){
   float sideGap = vSide * step(0.5, mod(cell.x + pierOffset, 2.0));
   float dropped = step(1.0 - mix(${PUNCHED_FACADE.dropout}, ${PUNCHED_FACADE.sideDropout}, vSide), towerHash(cell * 1.7 + vSeed * 53.0));
   float blank = vPunched * max(max(mix(pier, 0.0, vSide), sideGap), dropped);
+  float door = 0.0;
   #ifdef MALIBU_TOWERS
+    float doorRow = step(vTowerBalcony.y, cell.y) * (1.0 - step(0.5, mod(cell.y, vTowerBalcony.y)));
+    float doorSpan = abs((cell.x + 0.5) / vTowerCells.x - vTowerBalcony.x);
+    float doorClearance = max(0.0, ${TOWER_BALCONY.widthShare / 2} - 0.5 / vTowerCells.x);
+    door = vTowerBalcony.z * doorRow * step(doorSpan, doorClearance);
     vec2 activeRoom = floor(vTowerCells * vec2(0.28 + 0.38 * vSeed, 0.39 + 0.28 * vSeed));
     vec2 activeDistance = abs(cell - activeRoom);
     float roomActive = vOccupied * (1.0 - step(0.5, max(activeDistance.x, activeDistance.y)));
-    blank *= 1.0 - roomActive;
-    utility *= 1.0 - roomActive;
+    blank *= 1.0 - max(roomActive, door);
+    utility *= 1.0 - max(roomActive, door);
   #endif
   float lit = step(1.0 - share, occupancy) * floorOn * (1.0 - utility) * (1.0 - blank);
-  float jamb = vOpening.x;
-  float sill = vOpening.y;
-  float head = vOpening.z;
+  float jamb = mix(vOpening.x, ${TOWER_BALCONY.doorJamb}, door);
+  float sill = mix(vOpening.y, ${TOWER_BALCONY.doorSill}, door);
+  float head = mix(vOpening.z, ${TOWER_BALCONY.doorHead}, door);
   float across = smoothstep(jamb - soft.x, jamb + soft.x, f.x) * (1.0 - smoothstep(1.0 - jamb - soft.x, 1.0 - jamb + soft.x, f.x));
   float up = smoothstep(sill - soft.y, sill + soft.y, f.y) * (1.0 - smoothstep(head - soft.y, head + soft.y, f.y));
   float inset = mix(0.085, 0.037, step(2.5, vFacadeStyle));
@@ -201,7 +215,7 @@ void main(){
   float blindHeight = mix(0.28, 0.93, roomSeed);
   float blind = step(0.31, roomSeed) * smoothstep(blindHeight - soft.y, blindHeight + soft.y, f.y);
   float blade = 0.9 + cos(f.y * 90.0) * 0.1 * (1.0 - smoothstep(0.012, 0.048, soft.y));
-  float mullion = 1.0 - stripeCoverage(abs(f.x - 0.5), 0.032, soft.x) * vOpening.w;
+  float mullion = 1.0 - stripeCoverage(abs(f.x - 0.5), 0.032, soft.x) * max(vOpening.w, door);
   vec3 panes = tint * lit * glaze * level * mix(1.0, 0.36 * blade, blind) * mullion * mix(0.73, 1.0, f.y) * lintel;
   float meanShare = uLit * mix(1.0, uOfficeBoost, office * ${SKYLINE_WINDOW_FILTER.meanOfficeLights});
   vec3 blurred = mix(${WARM_BRIGHT}, ${COOL_OFFICE}, office * ${((SKYLINE.coolOffice[0] + SKYLINE.coolOffice[1]) / 2).toFixed(2)}) * meanShare * (1.0 - uDarkFloors) * ${SKYLINE_WINDOW_FILTER.paneEnergy};
@@ -255,6 +269,8 @@ void main(){
       float direct = max(dot(vNormalWorld, vec3(${TOWN_SUN.map((component) => component.toFixed(6)).join(', ')})), 0.0);
       float fallback = 0.23 + direct * 0.8;
       float light = mix(fallback, texture2D(uTowerLight, vTowerBake).r, uTowerLightReady);
+      float visibility = buildingSunVisibility(vTowerWorld, vNormalWorld);
+      light = mix(light, min(light, 0.23 + direct * 0.15), 1.0 - visibility);
       float contrast = mix(light, 0.55, 0.58 * uTowerClouds * uTowerClouds);
       dayFacade *= clamp(0.29 + 1.04 * contrast, 0.42, 1.33);
       if (roomActive > 0.5) dayFacade += windowActivity(uTowerSeconds, fract(vSeed)) * glaze * facade * mix(0.35, 0.82, blind);
@@ -351,6 +367,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
       uCladding: { value: tiledTexture(surfaceUrl('facade', 'diff'), true, 1, 1) },
       uDaylight: { value: bake ? 1 : 0 },
       ...(bake ? {
+        ...buildingSunUniforms,
         uTowerGrid: { value: new THREE.Vector4(bake.columns, bake.tile, bake.guard, bake.size) },
         uTowerLight: { value: light }, uTowerLightReady: lightReady,
         uTowerSeconds: { value: 0 }, uTowerClouds: { value: 0 },
@@ -405,7 +422,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
   });
   spires.frustumCulled = false;
   beacons.frustumCulled = false;
-  group.add(towers, spires, beacons);
+  group.add(bake ? buildingSunSource(towers) : towers, spires, beacons);
 
   const buildingDetails: BoxPlacement[] = [];
   for (const block of plan.streetBlocks) {

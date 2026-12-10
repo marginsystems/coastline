@@ -68,11 +68,14 @@ def rear_cut(margin: float, material: bpy.types.Material) -> bpy.types.Object:
     return slab("HatchCutter", material, [(x, y, HATCH_BOTTOM_Z - margin) for x, y in points], (0.0, 0.0, HATCH_CUT_HEIGHT))
 
 
-def weather_seal(lid: bpy.types.Object, cut: bpy.types.Material, m: Mats) -> bpy.types.Object:
+def weather_seal(
+    panel: bpy.types.Object, cut: bpy.types.Material, material: bpy.types.Material, *,
+    name: str, clearance: float, width: float, recess: float,
+) -> bpy.types.Object:
     lid_mesh = bmesh.new()
-    lid_mesh.from_mesh(lid.data)
+    lid_mesh.from_mesh(panel.data)
     lid_mesh.normal_update()
-    cut_index = lid.data.materials.find(cut.name)
+    cut_index = panel.data.materials.find(cut.name)
     edges: list[tuple[bmesh.types.BMEdge, Vector]] = []
     directions: dict[bmesh.types.BMVert, Vector] = {}
     normals: dict[bmesh.types.BMVert, Vector] = {}
@@ -90,13 +93,13 @@ def weather_seal(lid: bpy.types.Object, cut: bpy.types.Material, m: Mats) -> bpy
             directions[vert] = directions.get(vert, Vector()) + across
             normals[vert] = normals.get(vert, Vector()) + face.normal
     if not edges:
-        raise RuntimeError("The hatch cut produced no sealing edge")
+        raise RuntimeError(f"The cut produced no sealing edge for {name}")
     bm = bmesh.new()
     rows: dict[bmesh.types.BMVert, tuple[bmesh.types.BMVert, bmesh.types.BMVert]] = {}
     for vert, across in directions.items():
         outward = across.normalized()
-        centre = vert.co + outward * (HATCH_CLEARANCE / 2.0) - normals[vert].normalized() * HATCH_SEAL_RECESS
-        spread = outward * (HATCH_SEAL_WIDTH / 2.0)
+        centre = vert.co + outward * (clearance / 2.0) - normals[vert].normalized() * recess
+        spread = outward * (width / 2.0)
         rows[vert] = bm.verts.new(centre - spread), bm.verts.new(centre + spread)
     for edge, normal in edges:
         inner_a, outer_a = rows[edge.verts[0]]
@@ -106,7 +109,7 @@ def weather_seal(lid: bpy.types.Object, cut: bpy.types.Material, m: Mats) -> bpy
         if face.normal.dot(normal) < 0.0:
             face.normal_flip()
     lid_mesh.free()
-    return object_from(bm, "HatchWeatherSeal", [m.trim], recalc=False)
+    return object_from(bm, name, [material], recalc=False)
 
 
 def cargo_liner(m: Mats) -> list[bpy.types.Object]:
@@ -156,7 +159,8 @@ def hatch(surface: Surface, body: bpy.types.Object, m: Mats) -> tuple[list[bpy.t
     split.material_mode = "TRANSFER"
     apply_modifiers(lid)
     bpy.data.objects.remove(cutter, do_unlink=True)
-    seal = weather_seal(lid, lid_cut, m)
+    seal = weather_seal(lid, lid_cut, m.trim, name="HatchWeatherSeal", clearance=HATCH_CLEARANCE,
+                        width=HATCH_SEAL_WIDTH, recess=HATCH_SEAL_RECESS)
     cut_away(body, rear_cut(HATCH_CLEARANCE, body_cut), body_cut)
 
     glazing_cut = bpy.data.materials.new("HatchGlazingCut")

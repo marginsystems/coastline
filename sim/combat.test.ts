@@ -7,6 +7,7 @@ import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng } from './rng.ts';
+import { WEAPONS } from './weapons.ts';
 import { townWeather } from './world/town-weather.ts';
 
 test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-reload fires, and sun shadows stay stable', () => {
@@ -72,6 +73,31 @@ test('shot events distinguish a solid impact from reaching maximum range', () =>
   assert.equal(shoot().impact, 'world');
 });
 
+test('each accepted trigger pull emits one firing cue with every projectile endpoint', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const shooter = sim.primaryHuman();
+  placePlayerOnFoot(shooter.player, 0, 70, 0, 0);
+  giveFreeroamLoadout(shooter.inv);
+  const rng = createRng(42);
+  for (const [hotbar, weapon] of [[1, 'ar'], [2, 'shotgun']] as const) {
+    selectHotbar(shooter.inv, hotbar);
+    const slot = activeWeapon(shooter.inv);
+    assert.ok(slot);
+    assert.equal(slot.id, weapon);
+    const ammo = slot.mag;
+    shooter.inv.cooldown = 0;
+    const events: SimEvent[] = [];
+    const fire = (): boolean => fireActorWeapon(shooter, [], true, 0, sim.world, rng, [], [], sim.loot, () => {}, events);
+    assert.equal(fire(), true);
+    assert.equal(fire(), false);
+    assert.equal(slot.mag, ammo - 1);
+    const cues = events.filter((event) => event.kind === 'weapon-fired');
+    assert.equal(cues.length, 1);
+    assert.equal(cues[0]?.weapon, weapon);
+    assert.equal(events.filter((event) => event.kind === 'shot').length, WEAPONS[weapon].pellets);
+  }
+});
+
 test('a direct shot breaks a storefront after the pellet group while nearer cover protects it', async () => {
   await RAPIER.init();
   for (const physics of [false, true]) {
@@ -100,13 +126,14 @@ test('a direct shot breaks a storefront after the pellet group while nearer cove
 
         const cx = x + nx * 2, cz = z + nz * 2;
         world.dynamicColliders = [{ minX: cx - 0.5, maxX: cx + 0.5, minY: 0, maxY: 2.5, minZ: cz - 0.5, maxZ: cz + 0.5 }];
-        shoot();
+        assert.ok(shoot().every((event) => event.kind !== 'shot' || !event.hitStorefront));
         assert.equal(shop.impact, null, 'nearer cover shields the pane');
 
         world.dynamicColliders = [];
         const paneShots = shoot().filter((event) => event.kind === 'shot');
         assert.ok(paneShots.length > 1);
         assert.ok(paneShots.every((event) => event.impact === 'world'));
+        assert.ok(paneShots.every((event) => event.hitStorefront));
         assert.ok(shop.impact, 'a direct hit breaks the pane');
         assert.equal(target.player.hp, 100);
         assert.equal(world.blockedAt(x, 0, z, 1.7), null, 'the opening admits the player');

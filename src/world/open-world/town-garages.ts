@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { lerp } from '../../../sim/math.ts';
 import type { Garage, World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -151,7 +152,7 @@ export function buildGarages(world: World) {
     mesh.frustumCulled = true;
     mesh.receiveShadow = true;
     mesh.name = `Malibu garage ${key}`;
-    group.add(mesh);
+    group.add(buildingSunSource(mesh));
   }
   const dayColour = new THREE.Color().setRGB(...GARAGE.signDay);
   const nightColour = new THREE.Color().setRGB(...GARAGE.signNight);

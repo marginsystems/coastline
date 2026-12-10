@@ -46,5 +46,16 @@ test('wet-road reflections reuse at most one frame and refresh when the view cha
   reflection.invalidate();
   frame();
   assert.equal(frames, 8);
+  let disposals = 0;
+  reflection.target.addEventListener('dispose', () => { disposals++; });
+  reflection.setSamples(2);
+  assert.equal(reflection.target.samples, 2);
+  assert.equal(disposals, 1);
+  frame();
+  assert.equal(frames, 9);
+  reflection.setSamples(2);
+  assert.equal(disposals, 1);
+  frame();
+  assert.equal(frames, 9);
   reflection.target.dispose();
 });

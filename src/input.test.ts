@@ -54,10 +54,10 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
   assert.equal(floorFrame.b & BTN.SHOULDER_L, 0, 'KeyV must not flip camera shoulder');
   winBus.emit('keyup', { code: 'KeyV' });
 
-  winBus.emit('keydown', { code: 'KeyH', target: null });
+  winBus.emit('keydown', { code: 'KeyY', target: null });
   const shoulderFrame = controls.sample(true, false, false);
-  assert.notEqual(shoulderFrame.b & BTN.SHOULDER_L, 0, 'KeyH on foot toggles left shoulder');
-  winBus.emit('keyup', { code: 'KeyH' });
+  assert.notEqual(shoulderFrame.b & BTN.SHOULDER_L, 0, 'KeyY on foot toggles left shoulder');
+  winBus.emit('keyup', { code: 'KeyY' });
 
   canvasBus.emit('mousedown', { button: 0, target: canvasObj });
   const lockClickFrame = controls.sample(true, false, false);

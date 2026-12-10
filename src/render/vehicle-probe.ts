@@ -7,6 +7,7 @@ const PROBE = {
   far: 1500,
   height: 0.86,
   refreshTravel: 19,
+  viewRadius: 3.4,
 } as const;
 
 export class VehicleProbe {
@@ -19,6 +20,9 @@ export class VehicleProbe {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly included: THREE.Object3D[] = [];
+  private readonly viewProjection = new THREE.Matrix4();
+  private readonly view = new THREE.Frustum();
+  private readonly carBounds = new THREE.Sphere(new THREE.Vector3(), PROBE.viewRadius);
   private face = 0;
   private nextCapture = Number.NEGATIVE_INFINITY;
   private interval = 0;
@@ -75,12 +79,21 @@ export class VehicleProbe {
     this.ready = false;
   }
 
-  update(x: number, z: number, seconds: number, mirror: THREE.IUniform<number>): THREE.Texture | null {
+  update(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, observer: THREE.PerspectiveCamera | null): THREE.Texture | null {
     if (this.interval <= 0) return null;
+    if (observer) {
+      this.viewProjection.multiplyMatrices(observer.projectionMatrix, observer.matrixWorldInverse);
+      this.view.setFromProjectionMatrix(this.viewProjection, observer.coordinateSystem);
+      this.carBounds.center.set(x, y + PROBE.height, z);
+      if (!this.view.intersectsSphere(this.carBounds)) {
+        this.face = 0;
+        return this.ready ? this.target.texture : null;
+      }
+    }
     if (this.face === 0) {
       const travelled = Math.hypot(x - this.camera.position.x, z - this.camera.position.z);
       if (seconds < this.nextCapture && travelled < PROBE.refreshTravel) return this.ready ? this.target.texture : null;
-      this.camera.position.set(x, PROBE.height, z);
+      this.camera.position.set(x, y + PROBE.height, z);
       this.camera.updateMatrixWorld(true);
     }
 

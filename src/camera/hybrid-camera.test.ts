@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three';
+import { createRapierPhysics } from '../../sim/physics.ts';
 import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
 import { stepVehicleTransition } from '../../sim/boarding.ts';
@@ -52,3 +54,38 @@ for (const hood of [false, true]) {
     assert.equal(player.mode.kind, 'on-foot');
   });
 }
+
+test('the on-foot camera stays clear of the Market shelf and back wall', async () => {
+  await RAPIER.init();
+  const world = createWorld();
+  const market = [...world.malibu.storefronts.values()].find((store) => store.id === 'main-street-market');
+  assert.ok(market);
+  const shelf = market.solids.find((solid) => solid.maxY === 1.68);
+  const backWall = market.wall[2];
+  assert.ok(shelf && backWall);
+  const player = createPlayerState(shelf.maxX + 0.42, 0, shelf.maxZ - 0.35, 0);
+  const camera = new THREE.PerspectiveCamera();
+  const rig = createHybridCamera();
+  const frame = (left: boolean, ads: boolean) => rig.update(camera, player, null, world, left, ads, 1, false, 0, 0, 0, 1 / 60);
+
+  const physics = createRapierPhysics(RAPIER, world.malibu);
+  world.phys = physics;
+  try {
+    frame(false, false);
+    assert.ok(camera.position.x > shelf.maxX + 0.2 && camera.position.x < player.x);
+    assert.ok(camera.position.z < player.z - 3);
+    assert.ok(camera.getWorldDirection(new THREE.Vector3()).z > 0.99);
+
+    for (let step = 0; step < 60; step++) frame(true, true);
+    assert.ok(camera.position.x > player.x + 0.6);
+    assert.ok(camera.position.z < player.z - 1.5 && camera.position.z > player.z - 1.7);
+
+    player.x = market.x;
+    player.z = backWall.minZ - 0.39;
+    player.yaw = Math.PI;
+    frame(true, false);
+    assert.ok(camera.position.z < backWall.minZ - 0.1 && camera.position.z > player.z);
+  } finally {
+    physics.dispose();
+  }
+});

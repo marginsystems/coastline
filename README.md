@@ -35,6 +35,8 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `Q` / `E` | Tune FM radio station / Next track |
 | `R` | Reset car to nearest road |
 | `H` | Horn |
+| `J` | Start / cancel Malibu Street Sprint |
+| `P` | Toggle Malibu Live Lobby Scoreboard |
 | `T` | Cycle weather (`Rain` → `Clearing up` → `Changing weather`) |
 | `G` | Cycle graphics quality (`Auto` / `Ultra` / `High` / `Medium` / `Low` / `Minimum`) |
 | `M` | Mute / unmute audio |
@@ -46,6 +48,9 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | --- | --- |
 | `W A S D` | Move |
 | Mouse (click canvas) | Aim (third-person over-the-shoulder) |
+| `Y` | Swap aiming shoulder |
+| `H` | Hail / recall Malibu coupe to nearest road |
+| `P` | Toggle Malibu Live Lobby Scoreboard |
 | `Shift` / `Space` / `C` | Sprint / Jump / Crouch & Sprint-slide |
 | `F` or `E` | Board nearest car (CC0 animation), open chest or supply drop, swap weapon |
 | Left Click | Fire weapon / Use heal / Place Wall, Ramp, or Floor (Build mode) |

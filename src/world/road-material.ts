@@ -12,10 +12,14 @@ export const ROAD = {
   environmentIntensity: 0.58,
   noiseFootprint: [0.21, 0.68],
   paintFootprint: [0.015, 0.065],
+  paintSpecularIntensity: 0.27,
   rippleFootprint: [0.16, 0.85],
   puddleMip: [0.40, 1.65],
   asphaltMip: 3.1,
   puddleRoughness: [0.22, 0.35],
+  puddleGlintKnee: 0.28,
+  puddleGlintRolloff: 2.4,
+  puddleGlintFullCoverage: 0.65,
 } as const;
 
 export const TAR_SNAKES = {
@@ -38,6 +42,7 @@ export const TAR_SNAKES = {
   colour: [0.024, 0.024, 0.026],
   cover: 0.84,
   roughness: 0.62,
+  specularShare: 0.24,
 } as const;
 
 const glsl = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
@@ -149,6 +154,15 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   }
 }`;
 
+const MALIBU_SPECULAR = `#include <lights_fragment_end>
+float tarReflectance = mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle));
+reflectedLight.directSpecular *= tarReflectance;
+reflectedLight.indirectSpecular *= tarReflectance;
+vec3 puddleGlint = reflectedLight.directSpecular;
+float puddlePeak = max(puddleGlint.r, max(puddleGlint.g, puddleGlint.b));
+float puddleRolloff = smoothstep(0.0, ${ROAD.puddleGlintFullCoverage}, puddle) * ${ROAD.puddleGlintRolloff};
+reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintKnee}) * puddleRolloff;`;
+
 export interface RoadSurface {
   readonly material: THREE.MeshStandardMaterial;
   readonly wetness: THREE.IUniform<number>;
@@ -191,6 +205,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
 roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));')
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
+    if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
   return { material, wetness, tarSeal, updateRain(rain, seconds) {
     const amount = Math.max(0, Math.min(1, rain));
@@ -200,8 +215,9 @@ roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 
 }
 
 export function roadPaint(colour: number, roughness: number): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
-    color: colour, roughness, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  const material = new THREE.MeshPhysicalMaterial({
+    color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader

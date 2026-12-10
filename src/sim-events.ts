@@ -18,6 +18,7 @@ import type { MultiplayerPvp, RemoteShotHit } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
+import type { OpenWorldVenue } from './world/open-world/venue.ts';
 import type { TownActivity } from './world/open-world/town-activity.ts';
 
 export interface SimEventSink {
@@ -36,6 +37,7 @@ export interface SimEventSink {
   readonly activity: TownActivity;
   readonly pvp?: MultiplayerPvp;
   getRemotes?: () => readonly RemoteActorView[];
+  readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
   onStreak?(streak: number): void;
@@ -43,11 +45,16 @@ export interface SimEventSink {
 
 const muzzlePos = new THREE.Vector3();
 
+const SHOT_KICK = {
+  shotgun: { gun: 0.14, fov: 2.4, crosshair: 18 },
+  sniper: { gun: 0.16, fov: 3.2, crosshair: 7.5 },
+  standard: { gun: 0.08, fov: 0.75, crosshair: 7.5 },
+} as const;
+
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
   for (const evt of events) {
-    if (evt.kind === 'shot') {
-      const hp = s.sim.primaryHuman().player;
+    if (evt.kind === 'shot' || evt.kind === 'weapon-fired') {
       let ox = evt.ox;
       let oy = evt.oy;
       let oz = evt.oz;
@@ -58,13 +65,20 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           ox = muzzlePos.x;
           oy = muzzlePos.y;
           oz = muzzlePos.z;
-          s.fx.spawnMuzzleFlash(ox, oy, oz);
+          if (evt.kind === 'weapon-fired') s.fx.spawnMuzzleFlash(ox, oy, oz);
         }
-        rig.kickGun(evt.weapon === 'shotgun' ? 0.14 : evt.weapon === 'sniper' ? 0.16 : 0.08);
-        s.cameraRig.kickFov(evt.weapon === 'shotgun' ? 2.4 : evt.weapon === 'sniper' ? 3.2 : 0.75);
-        s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 18 : 7.5);
+        if (evt.kind === 'weapon-fired') {
+          const kick = evt.weapon === 'shotgun' || evt.weapon === 'sniper' ? SHOT_KICK[evt.weapon] : SHOT_KICK.standard;
+          rig.kickGun(kick.gun);
+          s.cameraRig.kickFov(kick.fov);
+          s.onFootHud.kickCrosshair(kick.crosshair);
+        }
       }
-      s.combatSfx.playShot(evt.weapon, Math.hypot(ox - hp.x, oz - hp.z));
+      if (evt.kind === 'weapon-fired') {
+        const listener = s.sim.primaryHuman().player;
+        s.combatSfx.playShot(evt.weapon, Math.hypot(ox - listener.x, oz - listener.z));
+        continue;
+      }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
       const def = WEAPONS[evt.weapon];
       const remotes = s.getRemotes?.() ?? [];
@@ -110,10 +124,11 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
         s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
-        s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
+        const glass = evt.impact === 'world' && !evt.hitStorefront ? s.breakFacadeGlass(evt) : null;
+        s.fx.spawnTracer(ox, oy, oz, glass?.x ?? evt.tx, glass?.y ?? evt.ty, glass?.z ?? evt.tz, evt.headshot);
         if (evt.impact === 'actor') {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
-        } else if (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1)) {
+        } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
         }
         s.pvp?.relayLocalEvent(evt);

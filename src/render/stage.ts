@@ -14,7 +14,7 @@ import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
 import { barrelStrength, createLensShader, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, START_LEVEL, tierAt, type QualityTier } from './quality.ts';
-import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, REFLECTION_MSAA_SAMPLES, UNREFLECTED_LAYER } from './reflection.ts';
+import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
 
 export const RENDER = {
@@ -162,7 +162,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let tier = tierAt(START_LEVEL);
   const gl = renderer.getContext();
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
-  const reflection = new PlanarReflection(supportedSamples(REFLECTION_MSAA_SAMPLES, sampleCounts));
+  const reflection = new PlanarReflection(supportedSamples(tier.msaaSamples, sampleCounts));
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
@@ -224,6 +224,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     tier = next;
     const samples = supportedSamples(next.msaaSamples, sampleCounts);
     scenePass.setSamples(samples);
+    reflection.setSamples(samples);
     ao.enabled = next.ambientOcclusion;
     bloom.enabled = next.bloom;
     if (next.morphologicalAA && !morphology) {

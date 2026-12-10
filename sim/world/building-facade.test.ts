@@ -5,7 +5,7 @@ import { createCar } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
 import { collideCar } from './drive.ts';
-import { FACADE } from './building-facade.ts';
+import { DISPLAY_GLASS, FACADE } from './building-facade.ts';
 import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 
@@ -61,6 +61,47 @@ test('a broken shopfront keeps its approach clear of trim, with and without Rapi
       collideCar(car, malibu, 0);
       assert.equal(car.wallContact, false);
     }
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('a Market display stops a coupe and a character at the visible case front', async () => {
+  await RAPIER.init();
+  const world = createWorld(), malibu = world.malibu;
+  const market = [...malibu.storefronts.values()].find((shop) => shop.id === 'main-street-market');
+  assert.ok(market);
+  const displayReach = DISPLAY_GLASS.depth + DISPLAY_GLASS.thickness / 2;
+  const display = malibu.scenery.obstacles.find((piece) => piece.kind === 'building-trim'
+    && Math.abs(piece.halfLength * 2 - displayReach) < 0.0001
+    && Math.abs(piece.z - (market.z - displayReach / 2)) < 0.001
+    && Math.abs(piece.x - market.x) < 22);
+  assert.ok(display);
+  const bounds = obstacleBounds(display);
+  const car = createCar(malibu.loopTrack);
+  Object.assign(car, { x: display.x, z: bounds.minZ - VEHICLES.coupe.halfLength + 0.08, yaw: 0, vx: 0, vz: 10 });
+  collideCar(car, malibu, 0);
+  assert.ok(car.wallContact && car.z <= bounds.minZ - VEHICLES.coupe.halfLength + 0.01);
+
+  const origin = { x: display.x, y: display.y + display.height / 2, z: bounds.minZ - 0.6 };
+  const { thickness, mullion } = DISPLAY_GLASS;
+  const frameAdvance = mullion.outset + (mullion.depth - thickness) / 2;
+  const atMullion = { ...origin, y: origin.y + display.height * mullion.heightShare };
+  const intoCase = { x: 0, y: 0, z: 1 };
+  const checkRay = (): void => {
+    assert.ok(Math.abs(world.shotRayDist(origin, intoCase, 0.8) - 0.6) < 0.005);
+    assert.ok(Math.abs(world.shotRayDist(atMullion, intoCase, 0.8) - (0.6 - frameAdvance)) < 0.005);
+  };
+  checkRay();
+  assert.ok(world.pushCircleOut(display.x, bounds.minZ - 0.08, 0.24, 0, 1.8));
+
+  const physics = createRapierPhysics(RAPIER, malibu);
+  try {
+    world.phys = physics;
+    checkRay();
+    physics.sync(display.x, 0, origin.z, 1.8);
+    const moved = physics.move(0, -0.03, 0.78);
+    assert.ok(moved.z < 0.49);
   } finally {
     physics.dispose();
   }

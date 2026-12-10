@@ -2,6 +2,31 @@ import * as THREE from 'three';
 import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
 
 export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
+export const PANE_BROKEN_ATTRIBUTE = 'aPaneBroken';
+
+const BROKEN_PANE_GLSL = `
+float shardRim(float along, float seed) {
+  float cell = floor(along);
+  float roll = fract(sin(cell * 71.73 + seed * 139.47) * 35719.21);
+  float peak = mix(0.22, 0.76, fract(roll * 19.07));
+  float local = fract(along);
+  float shape = min(local / peak, (1.0 - local) / (1.0 - peak));
+  return 0.012 + mix(0.024, 0.16, roll) * shape;
+}
+float brokenPaneCoverage(vec2 uv) {
+  float left = uv.x - shardRim(uv.y * 7.5 + 0.13, 1.0);
+  float right = 1.0 - uv.x - shardRim(uv.y * 10.1 + 0.67, 2.0);
+  float bottom = uv.y - shardRim(uv.x * 12.3 + 0.91, 3.0);
+  float top = 1.0 - uv.y - shardRim(uv.x * 8.4 + 0.32, 4.0);
+  return min(min(left, right), min(bottom, top));
+}
+`;
+const brokenPaneFragment = (uv: string) => `
+if (vPaneBroken > 0.5) {
+  float rim = brokenPaneCoverage(${uv});
+  if (rim > 0.0) discard;
+  diffuseColor.rgb *= mix(vec3(1.65, 1.85, 1.9), vec3(0.64, 0.78, 0.85), smoothstep(0.0, 0.017, -rim));
+}`;
 
 const WINDOW_MATERIAL = {
   paneFootprint: [0.18, 0.54],
@@ -14,9 +39,11 @@ export function townWindowMaterials() {
   const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8eb, emissiveIntensity: 0.32, roughness: WINDOW_MATERIAL.litRoughness[0], metalness: 0.22 });
   const paneDay = { value: 0 };
   const paneSeconds = { value: 0 };
-  const paneActivityVertex = 'attribute float aRoomActivity;\nvarying float vRoomActivity;';
+  const paneActivityVertex = `attribute float ${ROOM_ACTIVITY_ATTRIBUTE};\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vRoomActivity;\nvarying float vPaneBroken;`;
   const paneActivityFragment = `uniform float uPaneSeconds;
 varying float vRoomActivity;
+varying float vPaneBroken;
+${BROKEN_PANE_GLSL}
 ${WINDOW_ACTIVITY_GLSL}`;
   lit.customProgramCacheKey = () => 'malibu-lit-window';
   lit.onBeforeCompile = (shader) => {
@@ -27,6 +54,7 @@ ${WINDOW_ACTIVITY_GLSL}`;
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vPaneUv = uv;
 vRoomActivity = aRoomActivity;
+vPaneBroken = aPaneBroken;
 vPaneExtent = 0.0;
 vPaneFacing = normal;
 vec4 paneCentre = vec4(0.0, 0.0, 0.0, 1.0);
@@ -73,12 +101,13 @@ float daylightPane = uPaneDay * smoothstep(0.65, 1.05, vPaneExtent);
 float facing = abs(dot(normalize(cameraPosition - vPaneCentre), normalize(vPaneFacing)));
 float skyShare = (1.0 - facing) * (1.0 - facing) * daylightPane;
 vec3 skyGlass = mix(vec3(0.10, 0.14, 0.16), vec3(0.24, 0.31, 0.34), vPaneUv.y);
-diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.55, daylightPane), skyGlass, skyShare);`)
+diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.55, daylightPane), skyGlass, skyShare);
+${brokenPaneFragment('vPaneUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.litRoughness[1]}, paneSoftening);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance *= interiorShade * diffuseColor.rgb * mix(1.0, ${WINDOW_MATERIAL.minPaneEnergy}, paneSoftening);
-if (vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, roomSeed) * frameFade * (1.0 - paneSoftening) * interiorShade;`);
+totalEmissiveRadiance *= (1.0 - vPaneBroken) * interiorShade * diffuseColor.rgb * mix(1.0, ${WINDOW_MATERIAL.minPaneEnergy}, paneSoftening);
+if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, roomSeed) * frameFade * (1.0 - paneSoftening) * interiorShade;`);
   };
   const glass = new THREE.MeshStandardMaterial({ roughness: WINDOW_MATERIAL.glassRoughness[0], metalness: 0.22, envMapIntensity: 1.4 });
   glass.customProgramCacheKey = () => 'malibu-architectural-glass';
@@ -89,6 +118,7 @@ if (vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, r
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vGlassUv = uv;
 vRoomActivity = aRoomActivity;
+vPaneBroken = aPaneBroken;
 vec4 glassPos = vec4(transformed, 1.0);
 vec3 glassNorm = objectNormal;
 vPaneMetres = vec2(1.0);
@@ -136,11 +166,22 @@ if (shadeStyle < 0.36) {
   float curtain = 1.0 - smoothstep(0.03, 0.07, min(abs(vGlassUv.x - treatment * 0.34), abs(1.0 - vGlassUv.x)));
   paneTone = mix(paneTone, vec3(0.27, 0.25, 0.22), curtain * 0.46);
 }
-diffuseColor.rgb = mix(paneTone * mix(0.45, 1.0, frameEdge), skyTint * 0.72, glassSoftening);`)
+diffuseColor.rgb = mix(paneTone * mix(0.45, 1.0, frameEdge), skyTint * 0.72, glassSoftening);
+${brokenPaneFragment('vGlassUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.glassRoughness[1]}, glassSoftening);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-if (vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, shadeStyle) * frameEdge * (1.0 - glassSoftening) * (1.0 - fresnel);`);
+if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, shadeStyle) * frameEdge * (1.0 - glassSoftening) * (1.0 - fresnel);`);
   };
-  return { lit, glass, paneDay, paneSeconds };
+  const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.26, depthWrite: false, roughness: 0.16, metalness: 0.28 });
+  displayGlass.customProgramCacheKey = () => 'malibu-display-glass';
+  displayGlass.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\n${BROKEN_PANE_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${brokenPaneFragment('vDisplayUv')}`);
+  };
+  return { lit, glass, displayGlass, paneDay, paneSeconds };
 }

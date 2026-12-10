@@ -348,7 +348,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         if (!b || b.height <= y) continue;
         const sf = malibu.storefronts.get(b);
         if (sf) {
-          for (const w of sf.wall) {
+          for (const w of sf.solids) {
             if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
               return w;
             }
@@ -397,7 +397,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           if (!b) continue;
           const storefront = malibu.storefronts.get(b);
           if (storefront) {
-            for (const wall of storefront.wall) consider(wall);
+            for (const solid of storefront.solids) consider(solid);
             if (!storefront.impact) consider(storefront.pane, storefront);
           } else {
             consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });

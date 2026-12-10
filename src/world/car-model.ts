@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarInput, CarState } from '../../sim/car.ts';
+import type { PlayerState } from '../../sim/player.ts';
 import { createSuspension, resetSuspension, stepSuspension, type RideSample, type WheelFootprint } from '../../sim/suspension.ts';
 import { clamp, damp } from '../../sim/math.ts';
 import { loadCoastReflectionMap, vehicleReflections } from '../render/coast-reflections.ts';
 import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { CarDamage } from './car-damage.ts';
+import { createDriverDoorMotion } from './car-door.ts';
 import { createHatchMotion, HATCH_MOTION } from './car-hatch.ts';
 import { carbonSpoilerFinish, CARBON_SPOILER_MATERIAL } from './car-spoiler.ts';
 import { createExhaustBackfire, EXHAUST_OUTLET_NAMES } from './exhaust-backfire.ts';
@@ -56,6 +58,8 @@ export const CAR_LOOK = {
   roughnessFloor: 0.22,
   glassRoughnessFloor: 0.08,
   coatRoughnessFloor: 0.24,
+  paintHighlightKnee: 0.52,
+  paintHighlightShoulder: 0.43,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -142,6 +146,7 @@ export interface CarVisual {
   localToWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3;
   setPaint?(id: string): void;
   setHatchOpen?(open: boolean): void;
+  updateDriverDoor(mode: PlayerState['mode'], car: CarState, dt: number): void;
   setCarbonSpoiler?(fitted: boolean): void;
   setEnvironmentLight?(intensity: number): void;
   setReflectionProbe?(texture: THREE.Texture | null): void;
@@ -186,7 +191,9 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   const suspension = createSuspension(wheelPoints);
   const wheelRadius = wheels[0]?.restY ?? CAR_LOOK.fallbackWheelRadius;
   const hatch = createHatchMotion(chassis);
+  const driverDoor = createDriverDoorMotion(chassis);
   const body = chassis.getObjectByName('Body');
+  const damagePanels = body ? [body, hatch?.pivot, driverDoor?.pivot] : [chassis];
 
   const glass: THREE.Object3D[] = [];
   const materials = standardMaterials(root, glass);
@@ -224,6 +231,27 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
     material.emissiveIntensity = 0;
   }
   const paintMaterials = named('Paint');
+  for (const material of paintMaterials) {
+    material.customProgramCacheKey = () => 'coupe-paint-highlight-rolloff';
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+vec3 paintHighlight = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+#ifdef USE_CLEARCOAT
+  paintHighlight += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
+#endif
+float paintPeak = max(paintHighlight.r, max(paintHighlight.g, paintHighlight.b));
+if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
+  float excess = paintPeak - ${CAR_LOOK.paintHighlightKnee};
+  float retained = (${CAR_LOOK.paintHighlightKnee} + excess / (1.0 + excess / ${CAR_LOOK.paintHighlightShoulder})) / paintPeak;
+  reflectedLight.directSpecular *= retained;
+  reflectedLight.indirectSpecular *= retained;
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularDirect *= retained;
+    clearcoatSpecularIndirect *= retained;
+  #endif
+}`);
+    };
+  }
   const setCarbonSpoiler = carbonSpoilerFinish(hatch?.pivot, paintMaterials[0]);
   const panelGaps = named('PanelGap');
   const debrisPaint = new THREE.Color(CAR_LOOK.fallbackPaint);
@@ -327,7 +355,7 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   return {
     root,
     overlays: [contactShadow, glow, beam, tailSplash, ...cones, ...glass, ...backfire.flames],
-    damage: new CarDamage(body ?? chassis, ...(body && hatch ? [hatch.pivot] : [])),
+    damage: new CarDamage(...damagePanels.filter((panel) => panel !== undefined)),
     wheels: wheelPoints,
     exhausts,
     debrisColours: [debrisPaint, debrisPaint, new THREE.Color(0x0b0b0e), new THREE.Color(0x2a2d33)],
@@ -343,6 +371,9 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
     },
     setHatchOpen(open) {
       hatch?.setOpen(open);
+    },
+    updateDriverDoor(mode, car, dt) {
+      driverDoor?.update(mode, car, dt);
     },
     setCarbonSpoiler,
     ...reflections,

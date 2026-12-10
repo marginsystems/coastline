@@ -14,6 +14,7 @@ import { createStuntState, stepStunts } from '../../sim/stunts.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import { createSprintGateVisuals, type SprintGateVisuals } from '../fx/sprint-gates.ts';
+import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import type { GarageSession } from '../open-world/garage-session.ts';
 import { readStorage, writeStorage } from '../page.ts';
@@ -32,7 +33,7 @@ export const ACTIVITY_AUDIO = {
 
 export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
-  mostWantedKills: 3,
+  mostWantedKills: PVP_RULES.mostWantedKills,
   remoteTagLiftDriving: 0.15,
   remoteTagLiftFoot: 0.1,
   airBannerMinSeconds: 0.35,
