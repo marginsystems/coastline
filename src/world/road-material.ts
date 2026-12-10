@@ -19,6 +19,7 @@ export const ROAD = {
   puddleRoughness: [0.22, 0.35],
   puddleGlintKnee: 0.28,
   puddleGlintRolloff: 2.4,
+  puddleGlintFullCoverage: 0.65,
 } as const;
 
 export const TAR_SNAKES = {
@@ -158,8 +159,9 @@ float tarReflectance = mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - pu
 reflectedLight.directSpecular *= tarReflectance;
 reflectedLight.indirectSpecular *= tarReflectance;
 vec3 puddleGlint = reflectedLight.directSpecular;
-float puddlePeak = max(puddleGlint.r, max(puddleGlint.g, puddleGlint.b)) * puddle;
-reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintKnee}) * ${ROAD.puddleGlintRolloff};`;
+float puddlePeak = max(puddleGlint.r, max(puddleGlint.g, puddleGlint.b));
+float puddleRolloff = smoothstep(0.0, ${ROAD.puddleGlintFullCoverage}, puddle) * ${ROAD.puddleGlintRolloff};
+reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintKnee}) * puddleRolloff;`;
 
 export interface RoadSurface {
   readonly material: THREE.MeshStandardMaterial;
