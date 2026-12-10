@@ -19,6 +19,10 @@ export const BOUNTY_RULES = {
   preferIdealDist: 135,
   preferMinPenalty: 3,
   preferMaxPenalty: 2,
+  recallLeadMeters: 7,
+  recallMinSpacing: 0.5,
+  recallLaneFactor: 0.45,
+  recallLateralSentinel: 1e6,
 } as const;
 
 export interface BountyState {
@@ -85,14 +89,14 @@ export function recallVehicleNear(vehicle: Vehicle, px: number, pz: number, worl
   if (M.hypot(vehicle.car.x - px, vehicle.car.z - pz) < BOUNTY_RULES.recallMinDist) return false;
   const hit = nearestRoadTo(world.malibu, px, pz);
   if (!hit) return false;
-  const step = Math.max(1, Math.round(7 / Math.max(0.5, hit.road.spacing)));
+  const step = Math.max(1, Math.round(BOUNTY_RULES.recallLeadMeters / Math.max(BOUNTY_RULES.recallMinSpacing, hit.road.spacing)));
   const sample = roadSample(hit.road, hit.index + step);
-  const lane = -hit.road.halfWidth * 0.45;
+  const lane = -hit.road.halfWidth * BOUNTY_RULES.recallLaneFactor;
   const x = sample.x + sample.nx * lane;
   const z = sample.z + sample.nz * lane;
   const yaw = M.atan2(sample.tx, sample.tz);
   placeCar(vehicle.car, vehicle.air, x, z, yaw);
   vehicle.air.y = world.groundAt(x, z);
-  vehicle.car.lateral = 1e6;
+  vehicle.car.lateral = BOUNTY_RULES.recallLateralSentinel;
   return true;
 }
