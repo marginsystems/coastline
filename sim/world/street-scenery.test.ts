@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { createCar } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
+import { createWorld } from '../world.ts';
 import { collideCar } from './drive.ts';
 import { MALIBU } from './malibu.ts';
+import { fallenHydrantPose, HYDRANT_FALL } from './hydrant-fall.ts';
 import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
-import { buildWorld, pushOutOfBlocks } from './world.ts';
+import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
 test('rendered trunks, hydrants, planters and bins stop vehicles and intercept rays at their solid height', async () => {
   await RAPIER.init();
@@ -40,6 +42,49 @@ test('rendered trunks, hydrants, planters and bins stop vehicles and intercept r
         assert.equal(physics.ray(aboveTrunk, { x: 0, y: 0, z: 1 }, reach), null, 'tree foliage stays passable');
       }
     }
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('hard hydrant impacts move the solid body down without affecting a slow bump', async () => {
+  await RAPIER.init();
+  const town = buildWorld(MALIBU);
+  const world = createWorld(town);
+  const body = { ...VEHICLES.coupe, yaw: 0 };
+  const radius = Math.hypot(body.halfWidth, body.halfLength);
+  const hydrant = town.scenery.hydrants.find((prop) =>
+    pushOutOfBlocks(town, prop.x, prop.z - 2, radius, prop.y, body.height, body)?.hydrant === prop);
+  assert.ok(hydrant);
+  const car = createCar(town.loopTrack);
+  const aim = { x: 1, y: 0, z: 0 };
+  const upright = { x: hydrant.x - 0.5, y: hydrant.y + hydrant.height * 0.8, z: hydrant.z };
+  const physics = createRapierPhysics(RAPIER, town);
+  try {
+    Object.assign(car, { x: hydrant.x, z: hydrant.z - 2, yaw: 0, vx: 0, vz: HYDRANT_FALL.breakSpeed - 1 });
+    collideCar(car, town, hydrant.y);
+    assert.ok(car.wallContact && car.vz < 0);
+    assert.equal(town.hydrantFalls.size, 0);
+    assert.ok(physics.ray(upright, aim, 1));
+    assert.ok(world.shotRayDist(upright, aim, 1) < 1);
+
+    const highSpeed = HYDRANT_FALL.breakSpeed + 6;
+    Object.assign(car, { x: hydrant.x, z: hydrant.z - 2, vx: 0, vz: highSpeed });
+    collideCar(car, town, hydrant.y);
+    const fall = town.hydrantFalls.get(hydrant);
+    assert.ok(fall);
+    assert.equal(fall.z, 1);
+    assert.ok(car.vz > 0 && car.vz < highSpeed);
+    assert.equal(pushOutOfBlocks(town, hydrant.x, hydrant.z, radius, hydrant.y, body.height, body)?.hydrant, undefined);
+
+    stepBreakableProps(town, HYDRANT_FALL.seconds);
+    assert.equal(physics.ray(upright, aim, 1), null);
+    assert.equal(world.shotRayDist(upright, aim, 1), 1);
+    const { centre } = fallenHydrantPose(hydrant, fall);
+    const downed = { ...centre, x: centre.x - 0.5 };
+    assert.ok(physics.ray(downed, aim, 1));
+    assert.ok(world.shotRayDist(downed, aim, 1) < 1);
+    assert.ok(pushOutOfBlocks(town, centre.x, centre.z, 0.35, hydrant.y, 1.7));
   } finally {
     physics.dispose();
   }

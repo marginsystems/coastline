@@ -3,7 +3,8 @@ import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from 
 import { clamp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
-import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
+import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
+import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
@@ -77,11 +78,13 @@ export interface World extends WorldLayout {
   readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
   readonly lampFalls: Map<TownLamp, LampFall>;
   readonly benchFalls: Map<CafeBench, BenchFall>;
+  readonly hydrantFalls: Map<Hydrant, HydrantFall>;
 }
 
 export function stepBreakableProps(world: World, dt: number): void {
   stepLampFalls(world.lampFalls.values(), dt);
   stepBenchFalls(world.benchFalls.values(), dt);
+  for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
 }
 
 export const WORLD = {
@@ -336,7 +339,7 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
   };
   const scenery = planStreetScenery(layout, crossings);
-  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)), lampFalls: new Map(), benchFalls: new Map() };
+  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)), lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map() };
 }
 
 export function sandStartAt(world: WorldLayout, x: number): number {
@@ -401,7 +404,12 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
   }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
-    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio') continue;
+    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio' && obstacle?.kind !== 'hydrant') continue;
+    const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
+    if (obstacle.kind === 'hydrant' && hydrantFall) {
+      yield fallenHydrantBounds(obstacle, hydrantFall);
+      continue;
+    }
     const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
     const fall = bench && world.benchFalls.get(bench);
     if (obstacle.kind === 'patio' && bench && fall) {
@@ -435,6 +443,7 @@ export interface Push {
   readonly depth: number;
   readonly lamp?: TownLamp;
   readonly bench?: CafeBench;
+  readonly hydrant?: Hydrant;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -489,6 +498,13 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle) return;
+    const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
+    if (obstacle.kind === 'hydrant' && hydrantFall) {
+      if (body) return;
+      const bounds = fallenHydrantBounds(obstacle, hydrantFall);
+      if (bottom < bounds.maxY && bottom + height >= bounds.minY) consider(box(bounds));
+      return;
+    }
     const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
     const fall = bench && world.benchFalls.get(bench);
     if (obstacle.kind === 'patio' && bench && fall) {
@@ -503,7 +519,10 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     }
     if (bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
     const push = pushOutOfObstacle(obstacle, x, z, radius, body);
-    consider(push && bench && body ? { ...push, bench } : push);
+    if (!push || !body) consider(push);
+    else if (bench) consider({ ...push, bench });
+    else if (obstacle.kind === 'hydrant') consider({ ...push, hydrant: obstacle });
+    else consider(push);
   });
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
     const post = world.lampPosts[i];

@@ -8,6 +8,8 @@ import { tippedBenchPart, type CafeBench, type PatioPart } from './world/cafe-pa
 import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
 import { roadSample } from './world/roads.ts';
+import { fallenHydrantPose } from './world/hydrant-fall.ts';
+import type { Hydrant } from './world/street-scenery.ts';
 import type { Storefront } from './world/storefront.ts';
 import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
 import { TOWN } from './world/town.ts';
@@ -184,6 +186,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   }
 
   const benchColliders = new Map<CafeBench, { parts: { part: PatioPart; collider: RapierCollider }[]; elapsed: number }>();
+  const hydrantColliders = new Map<Hydrant, { collider: RapierCollider; elapsed: number }>();
   for (const obstacle of malibu.scenery.obstacles) {
     const halfHeight = obstacle.height * 0.5;
     const collider = obstacle.kind === 'tree'
@@ -191,6 +194,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       : RAPIER.ColliderDesc.cuboid(obstacle.halfWidth, halfHeight, obstacle.halfLength)
         .setRotation({ x: 0, y: M.sin(obstacle.yaw * 0.5), z: 0, w: M.cos(obstacle.yaw * 0.5) });
     const placed = world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
+    if (obstacle.kind === 'hydrant') hydrantColliders.set(obstacle, { collider: placed, elapsed: 0 });
     if (obstacle.kind === 'patio' && obstacle.part.bench) {
       const { bench } = obstacle.part;
       let benchShapes = benchColliders.get(bench);
@@ -274,13 +278,29 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     return dirty;
   };
 
+  const updateHydrantColliders = (): boolean => {
+    let dirty = false;
+    for (const [hydrant, fall] of malibu.hydrantFalls) {
+      const shape = hydrantColliders.get(hydrant);
+      if (!shape || shape.elapsed === fall.elapsed) continue;
+      const { centre, rotation } = fallenHydrantPose(hydrant, fall);
+      shape.collider.setTranslation(centre);
+      shape.collider.setRotation(rotation);
+      shape.elapsed = fall.elapsed;
+      dirty = true;
+    }
+    return dirty;
+  };
+
   updateLampColliders();
   updateBenchColliders();
+  updateHydrantColliders();
   world.step();
 
   const syncStorefronts = (): void => {
     let dirty = updateLampColliders();
     if (updateBenchColliders()) dirty = true;
+    if (updateHydrantColliders()) dirty = true;
     for (const { pane, storefront } of storefrontPanes.values()) {
       if (storefront.impact && pane.isEnabled()) {
         pane.setEnabled(false);

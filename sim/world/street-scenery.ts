@@ -1,3 +1,4 @@
+import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
 import { BENCH_FALL, planCafePatios, type CafePatio, type PatioPart } from './cafe-patio.ts';
@@ -33,10 +34,11 @@ interface StandingProp {
   readonly z: number;
 }
 
-interface Hydrant extends StandingProp {
+export interface Hydrant extends StandingProp, BoxFootprint {
+  readonly kind: 'hydrant';
   readonly model: 'hydrant';
-  readonly yaw: number;
   readonly width: number;
+  readonly height: number;
 }
 
 interface BoxFootprint {
@@ -47,7 +49,8 @@ interface BoxFootprint {
 
 export type StreetObstacle = StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
-  | ({ readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim' } & BoxFootprint)
+  | Hydrant
+  | ({ readonly kind: 'planter' | 'bin' | 'building-trim' } & BoxFootprint)
   | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
 );
 
@@ -79,7 +82,11 @@ function planHydrants(world: WorldLayout): Hydrant[] {
       const z = frame.z + frame.nz * lateral + frame.tz * HYDRANTS.fromLamp;
       if (onAnyRoad(world.index, x, z, HYDRANTS.width / 2)) continue;
       if (world.garages.some((garage) => garageApronDistance(garage, x, z) < HYDRANTS.drivewayClearance)) continue;
-      spots.push({ model: 'hydrant', x, z, y: STREET_CROSSING.walkY, yaw: lamp.yaw, width: HYDRANTS.width });
+      const width = HYDRANTS.width;
+      spots.push({
+        kind: 'hydrant', model: 'hydrant', x, z, y: STREET_CROSSING.walkY, yaw: lamp.yaw, width,
+        halfWidth: width / 2, halfLength: width * HYDRANTS.modelDepth / 2, height: width * HYDRANTS.modelHeight,
+      });
     }
   }
   return spots;
@@ -100,9 +107,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
       obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2, part });
     }
   }
-  for (const { x, y, z, yaw, width } of hydrants) {
-    obstacles.push({ kind: 'hydrant', x, y, z, yaw, halfWidth: width / 2, halfLength: width * HYDRANTS.modelDepth / 2, height: width * HYDRANTS.modelHeight });
-  }
+  obstacles.push(...hydrants);
   for (const spot of trees) {
     const { tall, across, index } = townTreeScale(spot);
     const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
@@ -130,6 +135,12 @@ export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: 
 
 export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof obstacleBounds> {
   const bounds = obstacleBounds(obstacle);
+  if (obstacle.kind === 'hydrant') {
+    bounds.minX -= HYDRANT_FALL.reach;
+    bounds.maxX += HYDRANT_FALL.reach;
+    bounds.minZ -= HYDRANT_FALL.reach;
+    bounds.maxZ += HYDRANT_FALL.reach;
+  }
   if (obstacle.kind === 'patio' && obstacle.part.bench) {
     bounds.minZ -= BENCH_FALL.indexMargin;
     bounds.maxZ += BENCH_FALL.indexMargin;

@@ -25,6 +25,11 @@ export interface SceneryPlacement {
   readonly width: number;
 }
 
+interface SceneryMotion {
+  readonly reach: number;
+  register(spot: SceneryPlacement, setTransform: (matrix: THREE.Matrix4) => void): void;
+}
+
 const CELL_METRES = 80;
 const loader = new GLTFLoader();
 const assets = new Map<SceneryModel, Promise<THREE.Group>>();
@@ -44,7 +49,7 @@ function loadModel(model: SceneryModel): Promise<THREE.Group> {
   return loading;
 }
 
-export function sceneryModels(placements: readonly SceneryPlacement[], castsShadow = false): THREE.Group {
+export function sceneryModels(placements: readonly SceneryPlacement[], castsShadow = false, motion?: SceneryMotion): THREE.Group {
   const group = new THREE.Group();
   const models = new Map<SceneryModel, Map<string, SceneryPlacement[]>>();
   for (const spot of placements) {
@@ -73,19 +78,33 @@ export function sceneryModels(placements: readonly SceneryPlacement[], castsShad
           return new THREE.Matrix4().makeRotationY(spot.yaw).scale(new THREE.Vector3().setScalar(spot.width / sourceWidth))
             .setPosition(spot.x - first.x, spot.y - first.y, spot.z - first.z);
         });
+        const parts: { mesh: THREE.InstancedMesh; transform: THREE.Matrix4 }[] = [];
         scene.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return;
           const batch = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
           const matrix = new THREE.Matrix4();
           matrices.forEach((placement, index) => batch.setMatrixAt(index, matrix.multiplyMatrices(placement, part.matrixWorld)));
           batch.computeBoundingSphere();
+          if (motion && batch.boundingSphere) batch.boundingSphere.radius += motion.reach;
           batch.receiveShadow = true;
           batch.castShadow = castsShadow;
           if (UNREFLECTED_MODELS.has(model)) batch.layers.set(UNREFLECTED_LAYER);
           detail.add(batch);
+          if (motion) parts.push({ mesh: batch, transform: part.matrixWorld });
         });
+        if (motion) {
+          const local = new THREE.Matrix4(), matrix = new THREE.Matrix4(), position = new THREE.Vector3();
+          spots.forEach((spot, index) => motion.register(spot, (world) => {
+            position.setFromMatrixPosition(world).sub(lod.position);
+            local.copy(world).setPosition(position);
+            for (const { mesh, transform } of parts) {
+              mesh.setMatrixAt(index, matrix.multiplyMatrices(local, transform));
+              mesh.instanceMatrix.needsUpdate = true;
+            }
+          }));
+        }
         lod.addLevel(detail, 0);
-        lod.addLevel(new THREE.Group(), VIEW_DISTANCE[model] + spread);
+        lod.addLevel(new THREE.Group(), VIEW_DISTANCE[model] + spread + (motion?.reach ?? 0));
         group.add(lod);
       }
     }).catch((error: unknown) => console.warn(`Could not load scenery model ${model}.`, error));

@@ -46,7 +46,7 @@ import { inPark } from '../../../sim/world/town-planting.ts';
 import { buildTownPlanting } from './town-planting.ts';
 import { buildPavementWear } from './town-pavement.ts';
 import { sceneryModels } from '../scenery-models.ts';
-import { streetProps } from './street-props.ts';
+import { buildHydrants, streetProps } from './street-props.ts';
 import { buildRedCurbs } from './red-curbs.ts';
 import { buildTownStreets } from './town-streets.ts';
 
@@ -651,6 +651,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const beachfront = buildBeachfront(world);
   const streets = buildTownStreets(crossings, townBridge(world), world.loop);
   const lamps = buildLamps(world);
+  const hydrants = buildHydrants(world);
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
   const activity = buildTownActivity(world, crossings, (object) => stage.hideFromAo(object), (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
@@ -659,7 +660,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const ranges = buildDistantRanges();
   const fallenLogs = buildFallenLogs(world);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
-  group.add(sceneryModels(streetProps(world)), buildRoadShoulders(world), ranges.group);
+  group.add(sceneryModels(streetProps(world)), hydrants.group, buildRoadShoulders(world), ranges.group);
   group.add(fallenLogs.group);
   group.add(buildHillOutcrops(world));
   const beachSigns = buildBeachSigns(world);
@@ -696,6 +697,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
       streets.detail(view.x, view.z, detailReach);
       storefronts.update(view.x, view.z, detailReach, elapsed);
       beachfront.update();
+      hydrants.update();
       latigo.update(view.x, view.z, detailReach);
       coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, atmosphere.day, atmosphere.rain, view.viewportWidth, view.viewportHeight);
       return streets.shelter(view.x, view.z);

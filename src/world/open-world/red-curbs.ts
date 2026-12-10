@@ -5,7 +5,6 @@ import type { Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { between, seededRandom } from '../random.ts';
 import { SURFACES, surfaceMaps } from '../surfaces.ts';
-import { streetProps } from './street-props.ts';
 import { STREET_EDGE, streetEdgeProfile, streetGaps, type StreetGap, type StreetGaps } from './town-curbs.ts';
 
 export const RED_CURBS = {
@@ -60,7 +59,7 @@ export function subtractSpans(spans: readonly Span[], holes: readonly Span[]): S
 
 export function planRedCurbs(world: World, crossings: readonly Crossing[]): CurbRun[] {
   const random = seededRandom(world.map.seed ^ RED_CURBS.seed);
-  const hydrants = streetProps(world).filter((spot) => spot.model === 'hydrant');
+  const hydrants = world.scenery.hydrants;
   const runs: CurbRun[] = [];
   for (const road of world.roads.filter((candidate) => candidate.kind === 'street')) {
     const gaps = streetGaps(world, road, crossings);

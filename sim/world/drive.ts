@@ -4,6 +4,7 @@ import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { BENCH_FALL } from './cafe-patio.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
+import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 
@@ -135,6 +136,15 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);
     if (!push) break;
     const closing = -(car.vx * push.nx + car.vz * push.nz);
+    if (push.hydrant && closing >= HYDRANT_FALL.breakSpeed) {
+      const speed = Math.hypot(car.vx, car.vz);
+      world.hydrantFalls.set(push.hydrant, { x: car.vx / speed, z: car.vz / speed, elapsed: 0 });
+      strikeCar(car, closing * HYDRANT_FALL.impactDamage, -push.nx, -push.nz);
+      const lost = closing * (1 - HYDRANT_FALL.retainedSpeed);
+      car.vx += push.nx * lost;
+      car.vz += push.nz * lost;
+      continue;
+    }
     if (push.bench && closing >= BENCH_FALL.breakSpeed) {
       const direction = Math.abs(car.vz) < closing * 0.1 ? push.bench.outward : car.vz < 0 ? -1 : 1;
       world.benchFalls.set(push.bench, { direction, elapsed: 0 });
