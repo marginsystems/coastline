@@ -1,5 +1,6 @@
 import type { InputFrame, SimCommand } from '../sim/input.ts';
 import type { GameMode } from '../sim/game.ts';
+import type { WeaponId } from '../sim/weapons.ts';
 
 export const NET = {
   version: 1,
@@ -25,6 +26,8 @@ export interface ActorSnap {
   readonly chute: 'none' | 'dive' | 'open';
   readonly speed?: number;
   readonly paint?: string;
+  readonly weapon?: WeaponId | null;
+  readonly kills?: number;
 }
 
 export interface PoseUpdate {
@@ -39,6 +42,15 @@ export interface PoseUpdate {
   readonly driving: boolean;
   readonly speed: number;
   readonly paint: string;
+  readonly weapon?: WeaponId | null;
+  readonly crouched?: boolean;
+  readonly ads?: boolean;
+  readonly reloading?: boolean;
+  readonly reloadProgress?: number;
+  readonly ragdoll?: boolean;
+  readonly hammerActive?: boolean;
+  readonly steer?: number;
+  readonly kills?: number;
 }
 
 export interface VehicleSnap {
@@ -109,6 +121,10 @@ function parseSimCommand(value: unknown): SimCommand | undefined {
   return undefined;
 }
 
+function isWeaponId(v: unknown): v is WeaponId {
+  return v === 'ar' || v === 'smg' || v === 'shotgun' || v === 'sniper';
+}
+
 export function parseClientMsg(raw: string): ClientMsg | null {
   let data: unknown;
   try {
@@ -157,7 +173,19 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       || typeof speed !== 'number' || typeof paint !== 'string'
     ) return null;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(yaw) || !Number.isFinite(pitch) || !Number.isFinite(speed)) return null;
-    return { t: 'pose', pose: { x, y, z, yaw, pitch, hp, shield, alive, driving, speed, paint: paint.slice(0, 24) } };
+    const pose: PoseUpdate = {
+      x, y, z, yaw, pitch, hp, shield, alive, driving, speed, paint: paint.slice(0, 24),
+      ...(p['weapon'] === null || isWeaponId(p['weapon']) ? { weapon: p['weapon'] } : {}),
+      ...(typeof p['crouched'] === 'boolean' ? { crouched: p['crouched'] } : {}),
+      ...(typeof p['ads'] === 'boolean' ? { ads: p['ads'] } : {}),
+      ...(typeof p['reloading'] === 'boolean' ? { reloading: p['reloading'] } : {}),
+      ...(typeof p['reloadProgress'] === 'number' && Number.isFinite(p['reloadProgress']) ? { reloadProgress: p['reloadProgress'] } : {}),
+      ...(typeof p['ragdoll'] === 'boolean' ? { ragdoll: p['ragdoll'] } : {}),
+      ...(typeof p['hammerActive'] === 'boolean' ? { hammerActive: p['hammerActive'] } : {}),
+      ...(typeof p['steer'] === 'number' && Number.isFinite(p['steer']) ? { steer: p['steer'] } : {}),
+      ...(typeof p['kills'] === 'number' && Number.isFinite(p['kills']) ? { kills: Math.max(0, Math.floor(p['kills'])) } : {}),
+    };
+    return { t: 'pose', pose };
   }
   if (t === 'switch') {
     const mode = data['mode'];

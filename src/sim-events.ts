@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
+import { activeWeapon } from '../sim/inventory.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -12,6 +13,8 @@ import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
+import type { MultiplayerPvp, RemoteShotHit } from './multiplayer-pvp.ts';
+import type { RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
 import type { TownActivity } from './world/open-world/town-activity.ts';
@@ -29,6 +32,8 @@ export interface SimEventSink {
   readonly garageSession: GarageSession;
   readonly cameraRig: HybridCamera;
   readonly activity: TownActivity;
+  readonly pvp?: MultiplayerPvp;
+  getRemotes?: () => readonly RemoteActorView[];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
 }
@@ -36,6 +41,7 @@ export interface SimEventSink {
 const muzzlePos = new THREE.Vector3();
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
+  const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
   for (const evt of events) {
     if (evt.kind === 'shot') {
       const hp = s.sim.primaryHuman().player;
@@ -58,15 +64,19 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playShot(evt.weapon, Math.hypot(ox - hp.x, oz - hp.z));
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
       const def = WEAPONS[evt.weapon];
+      const remotes = s.getRemotes?.() ?? [];
+      const wSlot = activeWeapon(s.sim.primaryHuman().inv);
+      const remoteHit = evt.impact === 'remote' ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null) : null;
       if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;
         const dz = evt.tz - evt.oz;
         const dist = Math.hypot(dx, dy, dz) || 1;
+        const trafficLimit = remoteHit ? Math.min(dist, remoteHit.t) : dist;
         trafficHit = s.activity.shootTraffic(
           { x: evt.ox, y: evt.oy, z: evt.oz },
           { x: dx / dist, y: dy / dist, z: dz / dist },
-          dist,
+          trafficLimit,
           def.damage,
         );
       }
@@ -80,6 +90,22 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           s.fx.spawnExplosion(x, y + 0.5, z);
           s.combatSfx.playExplosion();
         }
+        s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+      } else if (remoteHit) {
+        s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot);
+        if (remoteHit.remote.owaId) {
+          const prev = pendingRemoteHits.get(remoteHit.remote.owaId);
+          if (prev) {
+            prev.hit = {
+              ...prev.hit,
+              damage: prev.hit.damage + remoteHit.damage,
+              headshot: prev.hit.headshot || remoteHit.headshot,
+            };
+          } else {
+            pendingRemoteHits.set(remoteHit.remote.owaId, { evt, hit: remoteHit });
+          }
+        }
+        s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
         s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
         if (evt.impact === 'actor') {
@@ -87,6 +113,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         } else if (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1)) {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
         }
+        s.pvp?.relayLocalEvent(evt);
       }
     } else if (evt.kind === 'hit' && evt.shooterId === 1) {
       const tier: DamageTier = evt.kill
@@ -161,10 +188,17 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.garageSession.flash('BUSTED', 'busted');
     } else if (evt.kind === 'supply-drop') {
       s.hud.toast(evt.stage === 'launched' ? 'Supply Drop incoming over Malibu' : 'Supply Drop touched down', 'best');
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'build-placed') {
       s.combatSfx.playBuild();
+      s.pvp?.relayLocalEvent(evt);
+    } else if (evt.kind === 'build-broken') {
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
     }
+  }
+  for (const item of pendingRemoteHits.values()) {
+    s.pvp?.commitShotRemoteHit(item.evt, item.hit);
   }
 }

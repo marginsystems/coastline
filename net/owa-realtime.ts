@@ -1,3 +1,7 @@
+import type { BuildKind } from '../sim/building.ts';
+import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
+import type { PoseUpdate } from './protocol.ts';
+
 export const OWA_RT = {
   version: 1,
   siteOrigin: 'https://openwebarcade.com',
@@ -5,8 +9,67 @@ export const OWA_RT = {
   world: 'malibu',
   ticketTimeoutMs: 8000,
   sendEveryMs: 60,
-  stateLen: 10,
+  stateLen: 14,
+  weaponIndexSlot: 10,
+  flagsSlot: 11,
+  auxSlot: 12,
+  killsSlot: 13,
+  missingWeaponIndex: -1,
+  rateWindowMs: 1000,
+  maxEventsPerSec: 18,
+  maxCosmeticPerSec: 10,
+  maxReliableQueue: 24,
+  reliableDrainMs: 90,
+  minHitDamage: 1,
+  maxHitDamage: 250,
+  minRamDamage: 5,
+  maxRamDamage: 120,
+  maxRamHorizSpeed: 16,
+  maxRamUpSpeed: 12,
+  maxIdLen: 48,
+  maxShotCoord: 10000,
+  maxNameLen: 24,
+  maxWeaponLabelLen: 28,
 } as const;
+
+export const POSE_FLAG = {
+  crouched: 1,
+  ads: 2,
+  reloading: 4,
+  ragdoll: 8,
+  hammer: 16,
+  sprint: 32,
+} as const;
+
+export type OwaGameEvent =
+  | { readonly k: 'shot'; readonly w: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hs: 0 | 1; readonly imp: 'a' | 'v' | 'w' | 'r' }
+  | { readonly k: 'hit'; readonly to: string; readonly d: number; readonly hs: 0 | 1; readonly w: WeaponId; readonly fx: number; readonly fz: number }
+  | { readonly k: 'ram'; readonly to: string; readonly d: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly fx: number; readonly fz: number }
+  | { readonly k: 'kill'; readonly by: string; readonly byName: string; readonly w: string }
+  | { readonly k: 'badd'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
+  | { readonly k: 'bbreak'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
+  | { readonly k: 'drop'; readonly x: number; readonly z: number; readonly yaw: number };
+
+export interface DecodedOwaState {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly hp: number;
+  readonly shield: number;
+  readonly alive: boolean;
+  readonly driving: boolean;
+  readonly speed: number;
+  readonly weapon: WeaponId | null;
+  readonly crouched: boolean;
+  readonly ads: boolean;
+  readonly reloading: boolean;
+  readonly ragdoll: boolean;
+  readonly hammerActive: boolean;
+  readonly steerOrReload: number;
+  readonly kills: number;
+}
 
 export interface OwaSession {
   readonly server: string;
@@ -24,13 +87,142 @@ export interface OwaRemotePlayer {
 export interface OwaRealtimeClient {
   readonly connected: boolean;
   readonly selfId: string | null;
+  readonly hostId: string | null;
+  readonly isHost: boolean;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
   sendState(state: readonly number[], paint: string): void;
+  sendEvent(event: OwaGameEvent): boolean;
   close(): void;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isShotCoord = (v: unknown): v is number => isNum(v) && Math.abs(v) <= OWA_RT.maxShotCoord;
+const isWeapon = (v: unknown): v is WeaponId => v === 'ar' || v === 'smg' || v === 'shotgun' || v === 'sniper';
+const isBuildKind = (v: unknown): v is BuildKind => v === 'wall' || v === 'ramp' || v === 'floor';
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+const clampRange = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+export function encodeOwaState(pose: PoseUpdate): number[] {
+  const wIdx = pose.weapon ? WEAPON_IDS.indexOf(pose.weapon) : OWA_RT.missingWeaponIndex;
+  let flags = 0;
+  if (pose.crouched) flags |= POSE_FLAG.crouched;
+  if (pose.ads) flags |= POSE_FLAG.ads;
+  if (pose.reloading) flags |= POSE_FLAG.reloading;
+  if (pose.ragdoll) flags |= POSE_FLAG.ragdoll;
+  if (pose.hammerActive) flags |= POSE_FLAG.hammer;
+  const aux = pose.driving ? (pose.steer ?? 0) : (pose.reloadProgress ?? 0);
+  return [
+    pose.x, pose.y, pose.z, pose.yaw, pose.pitch,
+    pose.hp, pose.shield, pose.alive ? 1 : 0, pose.driving ? 1 : 0, pose.speed,
+    wIdx, flags, aux, pose.kills ?? 0,
+  ];
+}
+
+export function decodeOwaState(s: readonly number[]): DecodedOwaState {
+  const rawW = s[OWA_RT.weaponIndexSlot];
+  const wIdx = rawW === undefined ? OWA_RT.missingWeaponIndex : Math.round(rawW);
+  const weapon = wIdx >= 0 && wIdx < WEAPON_IDS.length ? (WEAPON_IDS[wIdx] ?? null) : null;
+  const flags = Math.round(s[OWA_RT.flagsSlot] ?? 0);
+  return {
+    x: s[0] ?? 0,
+    y: s[1] ?? 0,
+    z: s[2] ?? 0,
+    yaw: s[3] ?? 0,
+    pitch: s[4] ?? 0,
+    hp: s[5] ?? 100,
+    shield: s[6] ?? 50,
+    alive: (s[7] ?? 1) > 0.5,
+    driving: (s[8] ?? 1) > 0.5,
+    speed: s[9] ?? 0,
+    weapon,
+    crouched: (flags & POSE_FLAG.crouched) !== 0,
+    ads: (flags & POSE_FLAG.ads) !== 0,
+    reloading: (flags & POSE_FLAG.reloading) !== 0,
+    ragdoll: (flags & POSE_FLAG.ragdoll) !== 0,
+    hammerActive: (flags & POSE_FLAG.hammer) !== 0,
+    steerOrReload: s[OWA_RT.auxSlot] ?? 0,
+    kills: Math.max(0, Math.round(s[OWA_RT.killsSlot] ?? 0)),
+  };
+}
+
+export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
+  if (!isRecord(raw)) return null;
+  const k = raw['k'];
+  if (k === 'shot') {
+    const w = raw['w'];
+    const imp = raw['imp'];
+    if (!isWeapon(w) || (imp !== 'a' && imp !== 'v' && imp !== 'w' && imp !== 'r')) return null;
+    const ox = raw['ox'], oy = raw['oy'], oz = raw['oz'], tx = raw['tx'], ty = raw['ty'], tz = raw['tz'];
+    if (!isShotCoord(ox) || !isShotCoord(oy) || !isShotCoord(oz) || !isShotCoord(tx) || !isShotCoord(ty) || !isShotCoord(tz)) return null;
+    return { k, w, ox, oy, oz, tx, ty, tz, hs: raw['hs'] === 1 ? 1 : 0, imp };
+  }
+  if (k === 'hit') {
+    const to = raw['to'], d = raw['d'], w = raw['w'], fx = raw['fx'], fz = raw['fz'];
+    if (typeof to !== 'string' || !isNum(d) || !isWeapon(w) || !isNum(fx) || !isNum(fz)) return null;
+    return {
+      k,
+      to: to.slice(0, OWA_RT.maxIdLen),
+      d: clampRange(Math.round(d), OWA_RT.minHitDamage, OWA_RT.maxHitDamage),
+      hs: raw['hs'] === 1 ? 1 : 0,
+      w,
+      fx,
+      fz,
+    };
+  }
+  if (k === 'ram') {
+    const to = raw['to'], d = raw['d'], vx = raw['vx'], vy = raw['vy'], vz = raw['vz'], fx = raw['fx'], fz = raw['fz'];
+    if (typeof to !== 'string' || !isNum(d) || !isNum(vx) || !isNum(vy) || !isNum(vz) || !isNum(fx) || !isNum(fz)) return null;
+    return {
+      k,
+      to: to.slice(0, OWA_RT.maxIdLen),
+      d: clampRange(Math.round(d), OWA_RT.minRamDamage, OWA_RT.maxRamDamage),
+      vx: clampRange(vx, -OWA_RT.maxRamHorizSpeed, OWA_RT.maxRamHorizSpeed),
+      vy: clampRange(vy, 0, OWA_RT.maxRamUpSpeed),
+      vz: clampRange(vz, -OWA_RT.maxRamHorizSpeed, OWA_RT.maxRamHorizSpeed),
+      fx,
+      fz,
+    };
+  }
+  if (k === 'kill') {
+    const by = raw['by'], byName = raw['byName'], w = raw['w'];
+    if (typeof by !== 'string' || typeof byName !== 'string' || typeof w !== 'string') return null;
+    return {
+      k,
+      by: by.slice(0, OWA_RT.maxIdLen),
+      byName: byName.slice(0, OWA_RT.maxNameLen),
+      w: w.slice(0, OWA_RT.maxWeaponLabelLen),
+    };
+  }
+  if (k === 'badd') {
+    const bk = raw['bk'], x = raw['x'], y = raw['y'], z = raw['z'], yaw = raw['yaw'];
+    if (!isBuildKind(bk) || !isNum(x) || !isNum(y) || !isNum(z) || !isNum(yaw)) return null;
+    return { k, bk, x, y, z, yaw };
+  }
+  if (k === 'bbreak') {
+    const bk = raw['bk'], x = raw['x'], y = raw['y'], z = raw['z'], yaw = raw['yaw'];
+    if (!isBuildKind(bk) || !isNum(x) || !isNum(y) || !isNum(z)) return null;
+    return { k, bk, x, y, z, yaw: isNum(yaw) ? yaw : 0 };
+  }
+  if (k === 'drop') {
+    const x = raw['x'], z = raw['z'], yaw = raw['yaw'];
+    if (!isNum(x) || !isNum(z) || !isNum(yaw)) return null;
+    return { k, x, z, yaw };
+  }
+  return null;
+}
+
+function compactEvent(e: OwaGameEvent): Record<string, unknown> {
+  if (e.k === 'shot') return { k: e.k, w: e.w, ox: round2(e.ox), oy: round2(e.oy), oz: round2(e.oz), tx: round2(e.tx), ty: round2(e.ty), tz: round2(e.tz), hs: e.hs, imp: e.imp };
+  if (e.k === 'hit') return { k: e.k, to: e.to, d: Math.round(e.d), hs: e.hs, w: e.w, fx: round2(e.fx), fz: round2(e.fz) };
+  if (e.k === 'ram') return { k: e.k, to: e.to, d: Math.round(e.d), vx: round2(e.vx), vy: round2(e.vy), vz: round2(e.vz), fx: round2(e.fx), fz: round2(e.fz) };
+  if (e.k === 'badd') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
+  if (e.k === 'bbreak') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
+  if (e.k === 'drop') return { k: e.k, x: round2(e.x), z: round2(e.z), yaw: round2(e.yaw) };
+  return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
 }
 
 function isValidSession(raw: unknown): OwaSession | null {
@@ -114,7 +306,7 @@ export async function findOwaSession(): Promise<OwaSession | null> {
 function readPaint(profile: unknown): string {
   if (!isRecord(profile)) return 'cobalt';
   const p = profile['paint'];
-  return typeof p === 'string' && p.length > 0 && p.length <= 24 ? p : 'cobalt';
+  return typeof p === 'string' && p.length > 0 && p.length <= OWA_RT.maxNameLen ? p : 'cobalt';
 }
 
 function readNums(raw: unknown): number[] {
@@ -126,8 +318,6 @@ function readNums(raw: unknown): number[] {
   return out;
 }
 
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-
 export function connectOwaRealtime(
   session: OwaSession,
   initialPaint: string,
@@ -135,6 +325,7 @@ export function connectOwaRealtime(
     onState(state: 'connecting' | 'online' | 'offline'): void;
     onWelcome?(slotIndex: number): void;
     onCount?(totalHumans: number): void;
+    onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
   },
 ): OwaRealtimeClient {
   let connected = false;
@@ -142,12 +333,46 @@ export function connectOwaRealtime(
   let nextSeq = 1;
   let lastSent = 0;
   let lastPaint = initialPaint;
+  const eventStamps: number[] = [];
+  const cosmeticStamps: number[] = [];
+  const reliableQueue: OwaGameEvent[] = [];
   const remotes = new Map<string, OwaRemotePlayer>();
 
   const ws = new WebSocket(session.server);
-  const send = (payload: Record<string, unknown>): void => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+  const send = (payload: Record<string, unknown>): boolean => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(payload));
+    return true;
   };
+
+  const pruneStamps = (now: number): void => {
+    while (eventStamps.length > 0 && now - (eventStamps[0] ?? 0) > OWA_RT.rateWindowMs) eventStamps.shift();
+    while (cosmeticStamps.length > 0 && now - (cosmeticStamps[0] ?? 0) > OWA_RT.rateWindowMs) cosmeticStamps.shift();
+  };
+
+  const trySendNow = (event: OwaGameEvent, now: number): boolean => {
+    if (!connected || ws.readyState !== WebSocket.OPEN) return false;
+    pruneStamps(now);
+    const cosmetic = event.k === 'shot';
+    if (cosmetic && cosmeticStamps.length >= OWA_RT.maxCosmeticPerSec) return false;
+    if (eventStamps.length >= OWA_RT.maxEventsPerSec) return false;
+    if (!send({ t: 'event', e: compactEvent(event) })) return false;
+    eventStamps.push(now);
+    if (cosmetic) cosmeticStamps.push(now);
+    return true;
+  };
+
+  const drainReliable = (): void => {
+    if (!connected || reliableQueue.length === 0) return;
+    const now = performance.now();
+    while (reliableQueue.length > 0) {
+      const head = reliableQueue[0];
+      if (!head || !trySendNow(head, now)) break;
+      reliableQueue.shift();
+    }
+  };
+
+  const drainTimer = window.setInterval(drainReliable, OWA_RT.reliableDrainMs);
 
   const addPlayer = (raw: unknown): void => {
     if (!isRecord(raw)) return;
@@ -157,10 +382,19 @@ export function connectOwaRealtime(
     remotes.set(id, {
       id,
       numericId: 6000 + nextSeq++,
-      name: name.slice(0, 24) || 'Driver',
+      name: name.slice(0, OWA_RT.maxNameLen) || 'Driver',
       paint: readPaint(raw['profile']),
       state: readNums(raw['state']),
     });
+  };
+
+  const electHostId = (): string | null => {
+    if (!connected || !selfId) return null;
+    let best = selfId;
+    for (const otherId of remotes.keys()) {
+      if (otherId < best) best = otherId;
+    }
+    return best;
   };
 
   ws.addEventListener('open', () => {
@@ -197,6 +431,12 @@ export function connectOwaRealtime(
     } else if (t === 'profile' && typeof msg['id'] === 'string') {
       const r = remotes.get(msg['id']);
       if (r) r.paint = readPaint(msg['profile']);
+    } else if (t === 'event' && typeof msg['from'] === 'string') {
+      const parsed = parseOwaGameEvent(msg['e']);
+      if (parsed && msg['from'] !== selfId) {
+        const sender = remotes.get(msg['from']);
+        hooks.onEvent?.(msg['from'], sender?.name ?? 'Rival', parsed);
+      }
     } else if (t === 'snap' && Array.isArray(msg['players'])) {
       for (const row of msg['players']) {
         if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
@@ -207,35 +447,46 @@ export function connectOwaRealtime(
     }
   });
 
-  ws.addEventListener('close', () => {
+  const handleDisconnect = (): void => {
     connected = false;
     remotes.clear();
+    reliableQueue.length = 0;
+    window.clearInterval(drainTimer);
     hooks.onState('offline');
-  });
+  };
 
-  ws.addEventListener('error', () => {
-    connected = false;
-    remotes.clear();
-    hooks.onState('offline');
-  });
+  ws.addEventListener('close', handleDisconnect);
+  ws.addEventListener('error', handleDisconnect);
 
   return {
     get connected() { return connected; },
     get selfId() { return selfId; },
+    get hostId() { return electHostId(); },
+    get isHost() { return selfId !== null && electHostId() === selfId; },
     remotes,
     sendState(state, paint) {
       if (!connected) return;
+      drainReliable();
       const now = performance.now();
       if (paint !== lastPaint) {
-        lastPaint = paint;
-        send({ t: 'profile', profile: { paint } });
+        if (send({ t: 'profile', profile: { paint } })) lastPaint = paint;
       }
       if (now - lastSent < OWA_RT.sendEveryMs) return;
-      lastSent = now;
-      send({ t: 'state', s: state.slice(0, OWA_RT.stateLen).map(round2) });
+      if (send({ t: 'state', s: state.slice(0, OWA_RT.stateLen).map(round2) })) lastSent = now;
+    },
+    sendEvent(event) {
+      if (!connected) return false;
+      const now = performance.now();
+      if (event.k === 'shot') return trySendNow(event, now);
+      if (reliableQueue.length === 0 && trySendNow(event, now)) return true;
+      if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
+      reliableQueue.push(event);
+      return true;
     },
     close() {
       connected = false;
+      reliableQueue.length = 0;
+      window.clearInterval(drainTimer);
       ws.close();
     },
   };
