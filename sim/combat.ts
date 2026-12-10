@@ -23,6 +23,7 @@ export const COMBAT_RULES = {
 export type SimEvent =
   | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
   | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' }
+  | { readonly kind: 'weapon-fired'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number }
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
@@ -270,6 +271,7 @@ export function fireActorWeapon(
     ? convergedAim(shooter, cameraAim, world, targets, vehicles, cops, def.range)
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
+  events.push({ kind: 'weapon-fired', actorId: shooter.id, weapon: slot.id, ox: origin.x, oy: origin.y, oz: origin.z });
   const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
   const cover: ShotCover = { storefront: null };
   let shatters: Map<Storefront, GlassImpact> | undefined;

@@ -7,6 +7,7 @@ import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng } from './rng.ts';
+import { WEAPONS } from './weapons.ts';
 import { townWeather } from './world/town-weather.ts';
 
 test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-reload fires, and sun shadows stay stable', () => {
@@ -70,6 +71,31 @@ test('shot events distinguish a solid impact from reaching maximum range', () =>
   assert.equal(shoot().impact, 'range');
   sim.world.dynamicColliders = [{ minX: -1, maxX: 1, minY: 70, maxY: 76, minZ: 3, maxZ: 4 }];
   assert.equal(shoot().impact, 'world');
+});
+
+test('each accepted trigger pull emits one firing cue with every projectile endpoint', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const shooter = sim.primaryHuman();
+  placePlayerOnFoot(shooter.player, 0, 70, 0, 0);
+  giveFreeroamLoadout(shooter.inv);
+  const rng = createRng(42);
+  for (const [hotbar, weapon] of [[1, 'ar'], [2, 'shotgun']] as const) {
+    selectHotbar(shooter.inv, hotbar);
+    const slot = activeWeapon(shooter.inv);
+    assert.ok(slot);
+    assert.equal(slot.id, weapon);
+    const ammo = slot.mag;
+    shooter.inv.cooldown = 0;
+    const events: SimEvent[] = [];
+    const fire = (): boolean => fireActorWeapon(shooter, [], true, 0, sim.world, rng, [], [], sim.loot, () => {}, events);
+    assert.equal(fire(), true);
+    assert.equal(fire(), false);
+    assert.equal(slot.mag, ammo - 1);
+    const cues = events.filter((event) => event.kind === 'weapon-fired');
+    assert.equal(cues.length, 1);
+    assert.equal(cues[0]?.weapon, weapon);
+    assert.equal(events.filter((event) => event.kind === 'shot').length, WEAPONS[weapon].pellets);
+  }
 });
 
 test('a direct shot breaks a storefront after the pellet group while nearer cover protects it', async () => {

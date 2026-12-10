@@ -35,10 +35,15 @@ export interface SimEventSink {
 
 const muzzlePos = new THREE.Vector3();
 
+const SHOT_KICK = {
+  shotgun: { gun: 0.14, fov: 2.4, crosshair: 18 },
+  sniper: { gun: 0.16, fov: 3.2, crosshair: 7.5 },
+  standard: { gun: 0.08, fov: 0.75, crosshair: 7.5 },
+} as const;
+
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   for (const evt of events) {
-    if (evt.kind === 'shot') {
-      const hp = s.sim.primaryHuman().player;
+    if (evt.kind === 'shot' || evt.kind === 'weapon-fired') {
       let ox = evt.ox;
       let oy = evt.oy;
       let oz = evt.oz;
@@ -49,13 +54,20 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           ox = muzzlePos.x;
           oy = muzzlePos.y;
           oz = muzzlePos.z;
-          s.fx.spawnMuzzleFlash(ox, oy, oz);
+          if (evt.kind === 'weapon-fired') s.fx.spawnMuzzleFlash(ox, oy, oz);
         }
-        rig.kickGun(evt.weapon === 'shotgun' ? 0.14 : evt.weapon === 'sniper' ? 0.16 : 0.08);
-        s.cameraRig.kickFov(evt.weapon === 'shotgun' ? 2.4 : evt.weapon === 'sniper' ? 3.2 : 0.75);
-        s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 18 : 7.5);
+        if (evt.kind === 'weapon-fired') {
+          const kick = evt.weapon === 'shotgun' || evt.weapon === 'sniper' ? SHOT_KICK[evt.weapon] : SHOT_KICK.standard;
+          rig.kickGun(kick.gun);
+          s.cameraRig.kickFov(kick.fov);
+          s.onFootHud.kickCrosshair(kick.crosshair);
+        }
       }
-      s.combatSfx.playShot(evt.weapon, Math.hypot(ox - hp.x, oz - hp.z));
+      if (evt.kind === 'weapon-fired') {
+        const listener = s.sim.primaryHuman().player;
+        s.combatSfx.playShot(evt.weapon, Math.hypot(ox - listener.x, oz - listener.z));
+        continue;
+      }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
       const def = WEAPONS[evt.weapon];
       if (evt.actorId === 1) {
