@@ -49,6 +49,7 @@ export type SimEvent =
   | { readonly kind: 'build-hit'; readonly shooterId: number; readonly pieceId: number; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly broken: boolean }
   | { readonly kind: 'build-broken'; readonly pieceId: number }
   | { readonly kind: 'cash'; readonly actorId: number; readonly delta: number; readonly reason: string }
+  | { readonly kind: 'streak'; readonly actorId: number; readonly streak: number }
   | { readonly kind: 'hammer'; readonly actorId: number; readonly hit: boolean }
   | { readonly kind: 'horn'; readonly vehicleId: number };
 

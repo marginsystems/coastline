@@ -164,10 +164,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playReload(evt.duration);
     } else if (evt.kind === 'kill') {
       s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon})`);
-      if (evt.killerId === 1) {
-        s.combatSfx.playHit(true, true);
-        s.onStreak?.(s.sim.primaryHuman().streak);
-      }
+      if (evt.killerId === 1) s.combatSfx.playHit(true, true);
+    } else if (evt.kind === 'streak' && evt.actorId === 1) {
+      s.onStreak?.(evt.streak);
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
       s.onClearBuild();
       document.exitPointerLock?.();

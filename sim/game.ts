@@ -179,6 +179,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       killer.kills++;
       killer.streak++;
       if (killer.streak > killer.bestStreak) killer.bestStreak = killer.streak;
+      events.push({ kind: 'streak', actorId: killerId, streak: killer.streak });
       killer.player.shield = Math.min(MOVE.maxShield, killer.player.shield + BOUNTY_RULES.siphonShield);
       const isBounty = mode === 'freeroam' && bounty.targetBotId === victimId;
       if (isBounty) {
