@@ -9,7 +9,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import car_textures
-from car_glass import glass, mirrors, remove_aperture_faces
+from car_door import driver_door
+from car_glass import glass, mirror, remove_aperture_faces
 from car_hatch import hatch
 from car_lights import lights
 from car_features import write_features
@@ -67,7 +68,12 @@ def build_car() -> dict[str, float]:
     smooth_by_angle(body, BODY_SMOOTH_ANGLE)
     surface = Surface(body)
     cargo, aperture = hatch(surface, body, m)
-    parts = [body] + cargo + mirrors(m) + lights(surface, m) + trim(surface, body, m) + glass(surface, body, m)
+    driver_parts = mirror(1.0, m)
+    parts = [body] + cargo + mirror(-1.0, m) + lights(surface, m) + trim(surface, body, m, driver_parts)
+    door_seal, door_aperture = driver_door(surface, body, m, driver_parts)
+    parts.append(door_seal)
+    parts += glass(surface, body, m)
+    remove_aperture_faces(body, door_aperture)
     remove_aperture_faces(body, aperture)
     smooth_by_angle(body, BODY_SMOOTH_ANGLE)
     for side in (-1.0, 1.0):

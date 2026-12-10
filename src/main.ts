@@ -505,6 +505,7 @@ async function boot(): Promise<void> {
       carVisual.root.position.y = carY;
       carVisual.root.rotation.x = heroVeh.air.pitch;
       carVisual.setHatchOpen?.(garageSession.hatchOpen);
+      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt);
       carVisual.root.updateMatrixWorld(true);
       for (let i = 0; i < carVisual.wheels.length; i++) {
         const w = carVisual.wheels[i];

@@ -184,12 +184,10 @@ def glass(s: Surface, body: bpy.types.Object, m: Mats) -> list[bpy.types.Object]
     parts = wipers(s, m)
     for side in (-1.0, 1.0):
         for name, span in (("DoorGlass", DOOR_GLASS), ("QuarterGlass", QUARTER_GLASS)):
+            if side > 0.0 and name == "DoorGlass":
+                continue
             parts += panel(s, body, m, cut, name, side_edges(span, side), (-side, 0.0, 0.0), SIDE_GLASS_ROWS, SIDE_CUT_DEPTH, SIDE_FRAME)
     windscreen = screen_edges(SCREEN_BASE, SCREEN_HEADER, lin(EDGE, SCREEN_BASE) - SCREEN_INSET, lin(EDGE, SCREEN_HEADER) - SCREEN_INSET)
     parts += panel(s, body, m, cut, "Windscreen", windscreen, (0.0, 0.0, -1.0), SCREEN_ROWS, SCREEN_CUT_DEPTH, (SCREEN_FRAME, SCREEN_FRAME))
     remove_aperture_faces(body, cut)
     return parts
-
-
-def mirrors(m: Mats) -> list[bpy.types.Object]:
-    return mirror(-1.0, m) + mirror(1.0, m)
