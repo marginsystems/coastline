@@ -81,6 +81,24 @@ export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
   bot.thinkTimer = 0;
 }
 
+export function rallyBotsToSpot(bots: readonly BotActor[], x: number, z: number, maxCount: number, maxRange: number): number {
+  const candidates: { readonly bot: BotActor; readonly d: number }[] = [];
+  for (const bot of bots) {
+    if (!bot.player.alive) continue;
+    const d = M.hypot(bot.player.x - x, bot.player.z - z);
+    if (d <= maxRange) candidates.push({ bot, d });
+  }
+  candidates.sort((a, b) => a.d - b.d);
+  let rallied = 0;
+  for (let i = 0; i < candidates.length && rallied < maxCount; i++) {
+    const entry = candidates[i];
+    if (!entry) continue;
+    alertBot(entry.bot, x, z);
+    rallied++;
+  }
+  return rallied;
+}
+
 export function spawnBots(count: number, world: World, rng: Rng, dropIn = false): BotActor[] {
   const bots: BotActor[] = [];
   const spawns = world.map.playerSpawns;

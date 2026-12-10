@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createPlayerState } from '../../sim/player.ts';
+import type { RemoteActorView } from '../net-session.ts';
+import { buildLobbyRows, LOBBY_BOARD } from './lobby-board.ts';
+
+function makePeer(name: string, kills: number, x: number, z: number): RemoteActorView {
+  return {
+    id: 6000 + kills,
+    owaId: `id-${name}`,
+    name,
+    player: createPlayerState(x, 0, z, 0),
+    vehicleId: null,
+    driving: false,
+    speed: 0,
+    paint: 'cobalt',
+    weapon: 'ar',
+    crouched: false,
+    ads: false,
+    reloading: false,
+    reloadProgress: 0,
+    ragdoll: false,
+    hammerActive: false,
+    steer: 0,
+    kills,
+  };
+}
+
+test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals, and computes distances', () => {
+  const self = { name: 'Me', kills: 2, streak: 2, bestStreak: 4, cash: 800, bounties: 1, driving: true, paint: 'silver' };
+  const rows = buildLobbyRows(
+    self,
+    [makePeer('TopGun', LOBBY_BOARD.mostWantedKills + 1, 30, 40), makePeer('Rookie', 0, 10, 0)],
+    0,
+    0,
+  );
+  assert.equal(rows[0]?.name, 'TopGun');
+  assert.equal(rows[0]?.mostWanted, true);
+  assert.equal(rows[0]?.distanceMetres, 50);
+  assert.equal(rows[1]?.name, 'Me');
+  assert.equal(rows[1]?.isSelf, true);
+  assert.equal(rows[2]?.name, 'Rookie');
+});

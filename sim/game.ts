@@ -24,7 +24,7 @@ import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } 
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
-import { alertBot, botThink, spawnBots, type BotActor, type TargetView } from './bots.ts';
+import { alertBot, botThink, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
 export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
@@ -678,6 +678,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       if (dropTick.launched) events.push({ kind: 'supply-drop', stage: 'launched', x: dropTick.launched.x, z: dropTick.launched.z });
       for (const landed of dropTick.landed) {
         addSupplyChest(loot, landed.x, landed.groundY, landed.z, landed.yaw);
+        if (mode === 'freeroam') rallyBotsToSpot(bots, landed.x, landed.z, 2, 180);
         events.push({ kind: 'supply-drop', stage: 'landed', x: landed.x, z: landed.z });
       }
 

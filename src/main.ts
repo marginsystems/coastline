@@ -26,7 +26,9 @@ import { createRain } from './fx/rain.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createStorm, stepStorm, STORM } from './fx/storm.ts';
 import { createWorldFx } from './fx/world-fx.ts';
+import { createCombatIndicators, type WaypointTarget } from './hud/combat-indicators.ts';
 import { createDamageNumbers } from './hud/damage-numbers.ts';
+import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
@@ -125,6 +127,8 @@ async function boot(): Promise<void> {
 
   const hud = createRainlineHud(hudRoot);
   const onFootHud = createOnFootHud(hudRoot);
+  const combatIndicators = createCombatIndicators(hudRoot);
+  const lobbyBoard = createLobbyBoard(hudRoot);
   const damageNumbers = createDamageNumbers(stage.camera);
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
@@ -135,31 +139,19 @@ async function boot(): Promise<void> {
   controls.yaw = sim.primaryHuman().player.yaw;
 
   let joinShiftApplied = false;
-  const net = createNetSession(
-    params.get('server'),
-    params.get('name') ?? 'Driver',
-    (label, online) => onFootHud.setMultiplayerStatus(label, online),
-    (playerId) => {
-      const slot = Math.max(0, (playerId - 10) % 4);
-      const hv = sim.vehicles[0];
-      if (!hv || joinShiftApplied || slot === 0 || hv.car.speed > 1.5) return;
-      joinShiftApplied = true;
-      const fwdX = Math.sin(hv.car.yaw);
-      const fwdZ = Math.cos(hv.car.yaw);
-      const rightX = Math.cos(hv.car.yaw);
-      const rightZ = -Math.sin(hv.car.yaw);
-      const lateral = (slot % 2) * -3.5;
-      const ahead = Math.floor(slot / 2) * 7.5 + (slot % 2) * 6.0;
-      hv.car.x += fwdX * ahead + rightX * lateral;
-      hv.car.z += fwdZ * ahead + rightZ * lateral;
-      const h = sim.primaryHuman();
-      if (h.player.mode.kind === 'driving') {
-        h.player.x = hv.car.x;
-        h.player.z = hv.car.z;
-      }
-      prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
-    },
-  );
+  const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
+    const slot = Math.max(0, (playerId - 10) % 4);
+    const hv = sim.vehicles[0];
+    if (!hv || joinShiftApplied || slot === 0 || hv.car.speed > 1.5) return;
+    joinShiftApplied = true;
+    const fwdX = Math.sin(hv.car.yaw), fwdZ = Math.cos(hv.car.yaw);
+    const lateral = (slot % 2) * -3.5, ahead = Math.floor(slot / 2) * 7.5 + (slot % 2) * 6.0;
+    hv.car.x += fwdX * ahead + fwdZ * lateral;
+    hv.car.z += fwdZ * ahead - fwdX * lateral;
+    const h = sim.primaryHuman();
+    if (h.player.mode.kind === 'driving') { h.player.x = hv.car.x; h.player.z = hv.car.z; }
+    prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
+  });
   onFootHud.onToggleMultiplayer(() => net.toggle());
 
   const cameraRig = createHybridCamera();
@@ -281,6 +273,8 @@ async function boot(): Promise<void> {
       const next = nextQualityChoice(hud.quality, QUALITY_TIERS.length);
       hud.setQuality(next);
       hud.toast(`Graphics  ${qualityLabel(next, QUALITY_TIERS.map((tier) => tier.name))}`, 'good');
+    } else if (e.code === 'KeyP') {
+      lobbyBoard.toggle();
     } else if (e.code === 'KeyM') {
       const next = hud.toggleMute();
       syncAudioSetting(next.volume, next.muted);
@@ -369,7 +363,7 @@ async function boot(): Promise<void> {
     dispatchEvents: processEvents, getRemotes: () => latestRemotes,
   });
   const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
+    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
     activity: openWorld.activity, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; },
   };
@@ -722,7 +716,7 @@ async function boot(): Promise<void> {
           steerAngle: remote.steer, ground: groundProbe, skipFootIk: true,
         });
       }
-      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: 'friend', flash: false });
+      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: remote.kills >= 3 ? 'bounty' : 'friend', flash: remote.kills >= 3 });
       const tagName = remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name;
       tagViews.push({
         id: String(remote.id), name: tagName,
@@ -767,7 +761,18 @@ async function boot(): Promise<void> {
       sim, focusX, focusZ, focusYaw, heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
-    onFootHud.update(sim, buildKind, controls.locked, dt);
+    const activeDrop = sim.supplyDrops.active[0];
+    const waypoint: WaypointTarget | null = activeDrop
+      ? { kind: 'drop', label: 'DROP', x: activeDrop.x, y: activeDrop.y, z: activeDrop.z }
+      : bBot
+        ? { kind: 'bounty', label: 'BOUNTY', x: bBot.player.x, y: bBot.player.y, z: bBot.player.z }
+        : null;
+    combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
+    lobbyBoard.update(net.state === 'online', {
+      name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
+      cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
+    }, remotes, focusX, focusZ);
+    onFootHud.update(sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt);
     damageNumbers.update(dt);
 
     if (observeFrame(governor, frameMs)) applyQuality();

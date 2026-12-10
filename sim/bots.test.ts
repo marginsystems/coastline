@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeBuildPreview, placeBuildPiece } from './building.ts';
-import { alertBot, BOT_TUNE, botThink } from './bots.ts';
+import { alertBot, BOT_TUNE, botThink, rallyBotsToSpot } from './bots.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
 import { placePlayerOnFoot } from './player.ts';
@@ -51,4 +51,7 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
   assert.equal(bot.goalX, 40);
   assert.equal(bot.goalZ, 260);
   assert.notEqual(alertFrame.b & BTN.FWD, 0);
+
+  const rallied = rallyBotsToSpot(sim.bots, bot.player.x + 25, bot.player.z, 2, 220);
+  assert.ok(rallied >= 1 && rallied <= 2, 'rallyBotsToSpot sends nearest guards to landed supply drop');
 });

@@ -23,6 +23,8 @@ import type { GarageSession } from './open-world/garage-session.ts';
 
 export const PVP_RULES = {
   killReward: 250,
+  mostWantedKills: 3,
+  mostWantedReward: 500,
   ramMinSpeed: 4.0,
   ramRadius: 2.3,
   ramCooldownSeconds: 1.2,
@@ -240,7 +242,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const ramCooldowns = new Map<string, number>();
   const knownBuilds = new Map<number, { readonly kind: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; sentOnline: boolean }>();
   const pendingBreaks: { readonly kind: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }[] = [];
-  const outgoingHits = new Map<string, number>();
+  const outgoingHits = new Map<string, { readonly at: number; readonly mostWanted: boolean }>();
   const incomingHitTimes = new Map<string, number>();
   const incomingRamTimes = new Map<string, number>();
   const incomingBreakTimes = new Map<string, number>();
@@ -306,7 +308,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();
       else deps.combatSfx.playHit(hit.headshot, false);
-      outgoingHits.set(hit.remote.owaId, performance.now());
+      outgoingHits.set(hit.remote.owaId, { at: performance.now(), mostWanted: hit.remote.kills >= PVP_RULES.mostWantedKills });
       deps.net.sendEvent({
         k: 'hit',
         to: hit.remote.owaId,
@@ -386,7 +388,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         deps.audio.play('impact', PVP_RULES.ramImpactVolume);
         deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
         deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, 'body');
-        outgoingHits.set(r.owaId, performance.now());
+        outgoingHits.set(r.owaId, { at: performance.now(), mostWanted: r.kills >= PVP_RULES.mostWantedKills });
         deps.net.sendEvent({ k: 'ram', to: r.owaId, d: dmg, vx, vy, vz, fx: heroVeh.car.x, fz: heroVeh.car.z });
       }
     },
@@ -428,14 +430,15 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (event.k === 'kill') {
         deps.onFootHud.pushFeed(`${event.byName} eliminated ${fromName} (${event.w})`);
         if (myId && event.by === myId) {
-          const hitAt = outgoingHits.get(fromId);
-          if (hitAt !== undefined && now - hitAt <= PVP_RULES.killCreditWindowMs) {
+          const hitRec = outgoingHits.get(fromId);
+          if (hitRec !== undefined && now - hitRec.at <= PVP_RULES.killCreditWindowMs) {
             outgoingHits.delete(fromId);
             me.kills++;
-            const bal = deps.garageSession.adjustCash(PVP_RULES.killReward);
+            const payout = hitRec.mostWanted ? PVP_RULES.mostWantedReward : PVP_RULES.killReward;
+            const bal = deps.garageSession.adjustCash(payout);
             me.cash = bal;
             deps.combatSfx.playHit(true, true);
-            deps.hud.toast(`+$${PVP_RULES.killReward}  ·  Eliminated ${fromName}`, 'best');
+            deps.hud.toast(`+$${payout}  ·  ${hitRec.mostWanted ? 'Most Wanted ' : ''}Eliminated ${fromName}`, 'best');
           }
         }
       } else if (event.k === 'badd') {
