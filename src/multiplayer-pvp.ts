@@ -311,11 +311,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       if (evt.kind === 'build-placed') {
         const piece = deps.sim.builds.pieces.find((p) => p.id === evt.pieceId);
         if (piece) {
-          const online = deps.net.state === 'online';
-          rememberPiece(piece, online);
-          if (online) {
-            deps.net.sendEvent({ k: 'badd', bk: piece.kind, x: piece.x, y: piece.y, z: piece.z, yaw: piece.yaw });
-          }
+          const sentOnline = deps.net.state === 'online'
+            && deps.net.sendEvent({ k: 'badd', bk: piece.kind, x: piece.x, y: piece.y, z: piece.z, yaw: piece.yaw });
+          rememberPiece(piece, sentOnline);
         }
         return;
       }

@@ -27,6 +27,7 @@ export const OWA_RT = {
   maxRamHorizSpeed: 16,
   maxRamUpSpeed: 12,
   maxIdLen: 48,
+  maxShotCoord: 10000,
   maxNameLen: 24,
   maxWeaponLabelLen: 28,
 } as const;
@@ -99,6 +100,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isShotCoord = (v: unknown): v is number => isNum(v) && Math.abs(v) <= OWA_RT.maxShotCoord;
 const isWeapon = (v: unknown): v is WeaponId => v === 'ar' || v === 'smg' || v === 'shotgun' || v === 'sniper';
 const isBuildKind = (v: unknown): v is BuildKind => v === 'wall' || v === 'ramp' || v === 'floor';
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -155,7 +157,7 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     const imp = raw['imp'];
     if (!isWeapon(w) || (imp !== 'a' && imp !== 'v' && imp !== 'w' && imp !== 'r')) return null;
     const ox = raw['ox'], oy = raw['oy'], oz = raw['oz'], tx = raw['tx'], ty = raw['ty'], tz = raw['tz'];
-    if (!isNum(ox) || !isNum(oy) || !isNum(oz) || !isNum(tx) || !isNum(ty) || !isNum(tz)) return null;
+    if (!isShotCoord(ox) || !isShotCoord(oy) || !isShotCoord(oz) || !isShotCoord(tx) || !isShotCoord(ty) || !isShotCoord(tz)) return null;
     return { k, w, ox, oy, oz, tx, ty, tz, hs: raw['hs'] === 1 ? 1 : 0, imp };
   }
   if (k === 'hit') {
