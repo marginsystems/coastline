@@ -173,8 +173,15 @@ export function completeHealUse(
   inv.heals[def.id] = Math.max(0, inv.heals[def.id] - 1);
   inv.using = null;
   const preferred = inv.lastWeaponSlot + 1;
-  if (!selectHotbar(inv, preferred)) {
-    selectHotbar(inv, preferred === 1 ? 2 : 1);
+  if (!selectHotbar(inv, preferred) && !selectHotbar(inv, preferred === 1 ? 2 : 1)) {
+    let fallbackHeal = false;
+    for (let slot = 3; slot <= 7; slot++) {
+      if (selectHotbar(inv, slot)) {
+        fallbackHeal = true;
+        break;
+      }
+    }
+    if (!fallbackHeal && inv.heals[def.id] <= 0) inv.activeSlot = 1;
   }
   return { hp: nextHp, shield: nextShield, heal: def.id };
 }

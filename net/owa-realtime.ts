@@ -31,6 +31,7 @@ export const OWA_RT = {
   maxNameLen: 24,
   maxWeaponLabelLen: 28,
   maxFeatLen: 64,
+  featSendCooldownMs: 2500,
 } as const;
 
 export const POSE_FLAG = {
@@ -349,6 +350,7 @@ export function connectOwaRealtime(
   let selfId: string | null = null;
   let nextSeq = 1;
   let lastSent = 0;
+  let lastFeatSent = -Infinity;
   let lastPaint = initialPaint;
   const eventStamps: number[] = [];
   const cosmeticStamps: number[] = [];
@@ -370,7 +372,7 @@ export function connectOwaRealtime(
   const trySendNow = (event: OwaGameEvent, now: number): boolean => {
     if (!connected || ws.readyState !== WebSocket.OPEN) return false;
     pruneStamps(now);
-    const cosmetic = event.k === 'shot' || event.k === 'horn' || event.k === 'feat';
+    const cosmetic = event.k === 'shot' || event.k === 'horn';
     if (cosmetic && cosmeticStamps.length >= OWA_RT.maxCosmeticPerSec) return false;
     if (eventStamps.length >= OWA_RT.maxEventsPerSec) return false;
     if (!send({ t: 'event', e: compactEvent(event) })) return false;
@@ -494,7 +496,11 @@ export function connectOwaRealtime(
     sendEvent(event) {
       if (!connected) return false;
       const now = performance.now();
-      if (event.k === 'shot' || event.k === 'horn' || event.k === 'feat') return trySendNow(event, now);
+      if (event.k === 'shot' || event.k === 'horn') return trySendNow(event, now);
+      if (event.k === 'feat') {
+        if (now - lastFeatSent < OWA_RT.featSendCooldownMs) return false;
+        lastFeatSent = now;
+      }
       if (reliableQueue.length === 0 && trySendNow(event, now)) return true;
       if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
       reliableQueue.push(event);

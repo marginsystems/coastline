@@ -35,4 +35,11 @@ test('tryStartHeal activates immediately and completeHealUse restores last weapo
   assert.equal(inv.heals.small_shield, 0);
   assert.equal(inv.using, null);
   assert.equal(inv.activeSlot, 2, 'must auto-restore last equipped weapon after healing');
+
+  const unarmed = createInventory();
+  unarmed.heals.small_hp = 1;
+  assert.equal(tryStartHeal(unarmed, 'small_hp', 60, 0), true);
+  assert.equal(unarmed.activeSlot, 3);
+  completeHealUse(unarmed, 60, 0);
+  assert.equal(unarmed.activeSlot, 1, 'unarmed player finishing last heal resets off empty heal slot');
 });
