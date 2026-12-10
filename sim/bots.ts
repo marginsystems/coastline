@@ -30,6 +30,11 @@ export const BOT_TUNE = {
   healCooldownSeconds: 9,
   healAmount: 25,
   alertDurationSeconds: 5,
+  freeroamDropChance: 0.65,
+  freeroamDropJitter: 10,
+  freeroamSpawnJitter: 16,
+  clearSightSkipDot: -3.5,
+  clearSightReachPad: 4.5,
 } as const;
 
 export interface BotActor {
@@ -122,13 +127,13 @@ function hasClearSight(
   ctx?: BotContext,
 ): boolean {
   if (world.shotRayDist(origin, dir, len) < len - 0.8) return false;
-  const maxReachSq = (len + 4.5) * (len + 4.5);
+  const maxReachSq = (len + BOT_TUNE.clearSightReachPad) * (len + BOT_TUNE.clearSightReachPad);
   if (ctx?.vehicles) {
     for (const v of ctx.vehicles) {
       const vx = v.car.x - origin.x;
       const vz = v.car.z - origin.z;
       if (vx * vx + vz * vz > maxReachSq) continue;
-      if (vx * dir.x + vz * dir.z < -3.5) continue;
+      if (vx * dir.x + vz * dir.z < BOT_TUNE.clearSightSkipDot) continue;
       const spec = VEHICLES[v.kind];
       const th = rayHitsVehicleOBB(origin, dir, len - 0.6, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
       if (th !== null) return false;
@@ -139,7 +144,7 @@ function hasClearSight(
       const bx = bp.x - origin.x;
       const bz = bp.z - origin.z;
       if (bx * bx + bz * bz > maxReachSq) continue;
-      if (bx * dir.x + bz * dir.z < -3.5) continue;
+      if (bx * dir.x + bz * dir.z < BOT_TUNE.clearSightSkipDot) continue;
       const tb = rayHitsBuildPiece(origin, dir, len - 0.6, bp);
       if (tb !== null) return false;
     }
@@ -148,18 +153,18 @@ function hasClearSight(
 }
 
 function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContext): void {
-  if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < 0.65) {
+  if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
     const drop = ctx.dropSites[rng.int(0, ctx.dropSites.length)];
     if (drop) {
-      bot.goalX = drop.x + rng.range(-10, 10);
-      bot.goalZ = drop.z + rng.range(-10, 10);
+      bot.goalX = drop.x + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
+      bot.goalZ = drop.z + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
       return;
     }
   }
   const spawns = world.map.playerSpawns;
   const pick = spawns[rng.int(0, spawns.length)] ?? { x: 0, z: 220 };
-  bot.goalX = pick.x + rng.range(-16, 16);
-  bot.goalZ = pick.z + rng.range(-16, 16);
+  bot.goalX = pick.x + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
+  bot.goalZ = pick.z + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
 }
 
 export function botThink(
