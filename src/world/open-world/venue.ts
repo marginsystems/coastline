@@ -449,8 +449,9 @@ function buildHills(world: World, townTrees: readonly TreeSpot[], assets: TownTr
   const forest = hillTrees(world, spots, townTrees, assets);
   group.add(hills, forest.group);
   if (sandDunes.length) {
-    const sandRises = new THREE.Mesh(mergeGeometries(sandDunes), new THREE.MeshStandardMaterial({
-      ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 0.91,
+    const sandRises = new THREE.Mesh(mergeGeometries(sandDunes), new THREE.MeshPhysicalMaterial({
+      ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 1,
+      specularIntensity: BEACH_SAND.specularIntensity,
     }));
     sandRises.receiveShadow = true;
     sandRises.layers.set(UNREFLECTED_LAYER);
