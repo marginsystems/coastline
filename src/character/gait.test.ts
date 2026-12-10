@@ -60,6 +60,7 @@ test('twoBoneIK reaches target and FootPlanter prevents feet from sinking into u
     planter.capture();
     planter.update(1 / 60, {
       active: true,
+      idle: false,
       gaitDriven: false,
       gaitContact: { L: true, R: true },
       gaitSwing: { L: -1, R: -1 },
@@ -70,4 +71,39 @@ test('twoBoneIK reaches target and FootPlanter prevents feet from sinking into u
   }
   const footL = foot.getWorldPosition(new THREE.Vector3());
   assert.ok(footL.y >= 0.13 + planter.restLift - 0.03, `expected left foot lifted onto +0.13m curb, got y=${footL.y}`);
+});
+
+test('idle feet hold their position and orientation through the animated pose and release for the first step', () => {
+  const { root, model } = buildTestLegRig();
+  const foot = model.getObjectByName('DEF-foot.L');
+  const thigh = model.getObjectByName('DEF-thigh.L');
+  const shin = model.getObjectByName('DEF-shin.L');
+  assert.ok(foot instanceof THREE.Bone && thigh instanceof THREE.Bone && shin instanceof THREE.Bone);
+
+  const planter = createFootPlanter(model);
+  const idle = {
+    active: true, idle: true, gaitDriven: false,
+    gaitContact: { L: true, R: true }, gaitSwing: { L: -1, R: -1 },
+    groundY: 0, forward: { x: 0, y: 0, z: 1 }, ground: null,
+  };
+  const centre = new THREE.Vector3();
+  const orientation = new THREE.Quaternion();
+  for (let frame = 0; frame < 90; frame++) {
+    thigh.rotation.x = frame === 0 ? 0 : Math.sin(frame * 0.25) * 0.09;
+    shin.rotation.x = 0.1;
+    foot.rotation.z = frame === 0 ? 0 : Math.sin(frame * 0.17) * 0.3;
+    root.updateMatrixWorld(true);
+    planter.capture();
+    planter.update(1 / 60, idle);
+    if (frame === 59) {
+      foot.getWorldPosition(centre);
+      foot.getWorldQuaternion(orientation);
+    } else if (frame > 59) {
+      assert.ok(foot.getWorldPosition(new THREE.Vector3()).distanceTo(centre) < 0.002);
+      assert.ok(foot.getWorldQuaternion(new THREE.Quaternion()).angleTo(orientation) < 0.002);
+    }
+  }
+  planter.capture();
+  planter.update(1 / 60, { ...idle, idle: false, gaitDriven: true, gaitContact: { L: false, R: true }, gaitSwing: { L: 0.5, R: -1 } });
+  assert.ok(foot.getWorldPosition(new THREE.Vector3()).y > centre.y + 0.03);
 });

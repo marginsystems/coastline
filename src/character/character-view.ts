@@ -29,6 +29,7 @@ export interface CharacterUpdateContext {
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = 0.86;
+const LOCOMOTION = { idleSpeed: 0.14, blendRange: 0.85 } as const;
 
 const LOCO_CLIP: Readonly<Record<GaitKey, string>> = {
   walk: 'Walk_Loop',
@@ -310,7 +311,7 @@ export class CharacterRig {
       this.lastDiscreteKey = discreteRestartKey;
     } else {
       this.lastDiscreteKey = '';
-      const moveWeight = clamp((speed - 0.14) / 0.85, 0, 1);
+      const moveWeight = clamp((speed - LOCOMOTION.idleSpeed) / LOCOMOTION.blendRange, 0, 1);
       const tier: GaitKey = player.crouched ? 'crouch' : speed > 6.6 ? 'sprint' : speed > 3.4 ? 'jog' : 'walk';
       const gaitEntry = this.assets.gait[tier];
       if (moveWeight > 0.01) {
@@ -385,6 +386,7 @@ export class CharacterRig {
     if (!skipFootIk) {
       this.feet.update(dt, {
         active: plantActive,
+        idle: mode.kind === 'on-foot' && discreteClip === null && speed <= LOCOMOTION.idleSpeed,
         gaitDriven,
         gaitContact,
         gaitSwing,

@@ -15,6 +15,9 @@ const GROUND_FOLLOW_RATE = 24;
 const KNEE_POLE_REACH_M = 0.5;
 const KNEE_POLE_FORWARD_M = 0.18;
 const GROUND_PROBE_LIFT_M = 0.55;
+const IDLE_POSE_RELEASE_RATE = 8;
+const IDLE_POSE_SETTLED_RAD = 1e-3;
+const IDLE_POSE_SETTLED_M = 1e-3;
 
 export type GroundProbe = (x: number, y: number, z: number) => number | null;
 
@@ -22,6 +25,12 @@ interface FootStep {
   readonly from: THREE.Vector3;
   readonly to: THREE.Vector3;
   t: number;
+}
+
+interface IdleFootPose {
+  readonly rotation: THREE.Quaternion;
+  ankleX: number;
+  ankleZ: number;
 }
 
 interface FootState {
@@ -32,6 +41,7 @@ interface FootState {
   readonly reach: number;
   lock: THREE.Vector3 | null;
   step: FootStep | null;
+  idlePose: IdleFootPose | null;
   offsetX: number;
   offsetZ: number;
   groundOffset: number;
@@ -43,6 +53,7 @@ interface FootState {
 
 export interface FootPlantInput {
   readonly active: boolean;
+  readonly idle: boolean;
   readonly gaitDriven: boolean;
   readonly gaitContact: Readonly<Record<FootSide, boolean>>;
   readonly gaitSwing: Readonly<Record<FootSide, number>>;
@@ -77,8 +88,9 @@ function legOf(model: THREE.Object3D, side: FootSide): LimbBones {
 export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   const parent = model.parent;
   if (!parent) throw new Error('character model requires a parent standing on the ground');
-  parent.updateMatrixWorld(true);
-  const baseGroundY = parent.getWorldPosition(new THREE.Vector3()).y;
+  const root: THREE.Object3D = parent;
+  root.updateMatrixWorld(true);
+  const baseGroundY = root.getWorldPosition(new THREE.Vector3()).y;
 
   const feet: FootState[] = FOOT_SIDES.map((side) => {
     const leg = legOf(model, side);
@@ -93,6 +105,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       reach: (hipAt.distanceTo(kneeAt) + kneeAt.distanceTo(ankle)) * LOCK_HELD_WITHIN_LEG_REACH,
       lock: null,
       step: null,
+      idlePose: null,
       offsetX: 0,
       offsetZ: 0,
       groundOffset: 0,
@@ -113,11 +126,14 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   const goal = new THREE.Vector3();
   const footQ = new THREE.Quaternion();
   const parentQ = new THREE.Quaternion();
+  const rootQ = new THREE.Quaternion();
+  const ankleRel = new THREE.Vector3();
 
   function solve(f: FootState, w: number, forward: THREE.Vector3Like): void {
     f.leg.end.getWorldPosition(now);
     goal.lerpVectors(now, f.target, w);
-    f.leg.end.getWorldQuaternion(footQ).slerp(f.animQ, w);
+    const target = f.idlePose ? root.getWorldQuaternion(rootQ).multiply(f.idlePose.rotation) : f.animQ;
+    f.leg.end.getWorldQuaternion(footQ).slerp(target, w);
     if (goal.distanceToSquared(now) >= IK_SKIPPED_BELOW_M * IK_SKIPPED_BELOW_M) {
       f.leg.lower.getWorldPosition(knee);
       f.leg.upper.getWorldPosition(hip);
@@ -137,7 +153,12 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   }
 
   function aimAt(f: FootState, ballX: number, ballZ: number, y: number): void {
-    f.target.set(ballX + f.anim.x - f.animBall.x, y, ballZ + f.anim.z - f.animBall.z);
+    if (f.idlePose) {
+      const rel = ankleRel.set(f.idlePose.ankleX, 0, f.idlePose.ankleZ).applyQuaternion(root.getWorldQuaternion(rootQ));
+      f.target.set(ballX + rel.x, y, ballZ + rel.z);
+    } else {
+      f.target.set(ballX + f.anim.x - f.animBall.x, y, ballZ + f.anim.z - f.animBall.z);
+    }
   }
 
   return {
@@ -155,6 +176,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       for (const f of feet) {
         f.lock = null;
         f.step = null;
+        f.idlePose = null;
         f.offsetX = 0;
         f.offsetZ = 0;
         f.groundOffset = 0;
@@ -167,6 +189,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         for (const f of feet) {
           f.lock = null;
           f.step = null;
+          f.idlePose = null;
           f.offsetX = 0;
           f.offsetZ = 0;
         }
@@ -182,7 +205,8 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       const follow = approach(GROUND_FOLLOW_RATE, dt);
 
       for (const f of feet) {
-        const probeY = I.ground ? I.ground(f.animBall.x, f.anim.y + GROUND_PROBE_LIFT_M, f.animBall.z) : null;
+        const contact = I.idle && f.lock ? f.lock : f.animBall;
+        const probeY = I.ground ? I.ground(contact.x, f.anim.y + GROUND_PROBE_LIFT_M, contact.z) : null;
         const groundHere = probeY !== null && Math.abs(probeY - I.groundY) < 0.65 ? probeY : I.groundY;
         f.groundOffset += (groundHere - I.groundY - f.groundOffset) * follow;
 
@@ -214,23 +238,52 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         }
 
         const heelDown = f.anim.y - I.groundY - f.restLift < FOOT_LOCKED_BELOW_LIFT_M;
-        const planted = I.gaitDriven ? I.gaitContact[f.side] : heelDown;
+        const planted = (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
         if (planted && !f.lock) {
           f.lock = new THREE.Vector3(f.animBall.x + f.offsetX, floorY, f.animBall.z + f.offsetZ);
           landed.push(f.side);
         }
-        if (!planted) f.lock = null;
+        if (!planted) {
+          f.lock = null;
+        }
 
         const lock = f.lock;
         if (lock && !I.gaitDriven && other?.lock && !other.step) {
           const trail = Math.hypot(lock.x - f.animBall.x, lock.z - f.animBall.z);
-          const overreached = f.leg.upper.getWorldPosition(hip).distanceTo(lock) > f.reach;
+          const overreached = !I.idle && f.leg.upper.getWorldPosition(hip).distanceTo(lock) > f.reach;
           if (overreached || trail > STEP_WHEN_LOCK_TRAILS_BY_M) {
             f.step = { from: lock.clone(), to: f.animBall.clone(), t: 0 };
             f.lock = null;
+            f.idlePose = null;
             aimAt(f, lock.x, lock.z, floorY);
             solve(f, weight, I.forward);
             continue;
+          }
+        }
+
+        if (I.idle && f.lock && !f.idlePose) {
+          const rootInv = root.getWorldQuaternion(rootQ).invert();
+          const ankle = ankleRel.set(f.anim.x - f.animBall.x, 0, f.anim.z - f.animBall.z).applyQuaternion(rootInv);
+          f.idlePose = {
+            rotation: f.animQ.clone().premultiply(rootInv),
+            ankleX: ankle.x,
+            ankleZ: ankle.z,
+          };
+        } else if (!I.idle && f.idlePose) {
+          const pose = f.idlePose;
+          const k = approach(IDLE_POSE_RELEASE_RATE, dt);
+          const rootInv = root.getWorldQuaternion(rootQ).invert();
+          const animRel = f.animQ.clone().premultiply(rootInv);
+          const animAnkle = ankleRel.set(f.anim.x - f.animBall.x, 0, f.anim.z - f.animBall.z).applyQuaternion(rootInv);
+          pose.rotation.slerp(animRel, k);
+          pose.ankleX += (animAnkle.x - pose.ankleX) * k;
+          pose.ankleZ += (animAnkle.z - pose.ankleZ) * k;
+          if (
+            pose.rotation.angleTo(animRel) < IDLE_POSE_SETTLED_RAD &&
+            Math.abs(animAnkle.x - pose.ankleX) < IDLE_POSE_SETTLED_M &&
+            Math.abs(animAnkle.z - pose.ankleZ) < IDLE_POSE_SETTLED_M
+          ) {
+            f.idlePose = null;
           }
         }
 
