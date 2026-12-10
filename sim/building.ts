@@ -1,6 +1,6 @@
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
-import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import { VEHICLES, type Footprint, type VehicleKind } from './world/vehicle-contact.ts';
 import { pushOutOfBlocks } from './world/world.ts';
 import type { BoxCollider, World } from './world.ts';
 
@@ -18,6 +18,13 @@ export const BUILD_GRID = {
   materialCost: 10,
   startMaterials: 300,
   harvestReward: 15,
+  placeLift: 0.12,
+  clearanceHeightShare: 0.85,
+  vehicleGap: 2.2,
+  vehicleWallPad: 0.25,
+  vehiclePad: 0.85,
+  rayMinT: 0.02,
+  rampHitTolerance: 0.14,
 } as const;
 
 export interface BuildPiece {
@@ -70,7 +77,7 @@ function buildOverlapsVehicle(
   checkZ: number,
   v: BuildVehicleBlocker,
 ): boolean {
-  if (v.hp <= 0 || Math.abs(v.air.y - gy) >= 2.2) return false;
+  if (v.hp <= 0 || Math.abs(v.air.y - gy) >= BUILD_GRID.vehicleGap) return false;
   const spec = VEHICLES[v.kind ?? 'coupe'];
   const yaw = v.car.yaw ?? 0;
   const s = M.sin(yaw);
@@ -79,7 +86,7 @@ function buildOverlapsVehicle(
   const dz = checkZ - v.car.z;
   const lx = dx * c - dz * s;
   const lz = dx * s + dz * c;
-  const pad = kind === 'wall' ? 0.25 : 0.85;
+  const pad = kind === 'wall' ? BUILD_GRID.vehicleWallPad : BUILD_GRID.vehiclePad;
   return Math.abs(lx) < spec.halfWidth + pad && Math.abs(lz) < spec.halfLength + pad;
 }
 
@@ -105,9 +112,12 @@ export function isBuildPlacementClear(
   const half = BUILD_GRID.cell * 0.5;
   const checkX = kind === 'wall' ? gx + M.sin(snappedYaw) * half : gx;
   const checkZ = kind === 'wall' ? gz + M.cos(snappedYaw) * half : gz;
-  const checkR = kind === 'wall' ? 0.38 : 1.05;
+  const body: Footprint = kind === 'wall'
+    ? { yaw: snappedYaw, halfWidth: half, halfLength: BUILD_GRID.thickness * 0.5 }
+    : { yaw: 0, halfWidth: half, halfLength: half };
+  const reach = Math.hypot(half, half);
   if (world.isDeepWater(gx, gz)) return false;
-  if (pushOutOfBlocks(world.malibu, checkX, checkZ, checkR, gy + 0.12, BUILD_GRID.height * 0.85) !== null) return false;
+  if (pushOutOfBlocks(world.malibu, checkX, checkZ, reach, gy + BUILD_GRID.placeLift, BUILD_GRID.height * BUILD_GRID.clearanceHeightShare, body) !== null) return false;
   if (vehicles && vehicles.some((v) => buildOverlapsVehicle(kind, checkX, gy, checkZ, v))) return false;
   return true;
 }
@@ -237,7 +247,7 @@ function slabAxis(o: number, d: number, lo: number, hi: number, tMin: number, tM
 
 export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piece: BuildPiece): number | null {
   const b = buildPieceBox(piece);
-  const rx = slabAxis(origin.x, dir.x, b.minX, b.maxX, 0.02, maxDist);
+  const rx = slabAxis(origin.x, dir.x, b.minX, b.maxX, BUILD_GRID.rayMinT, maxDist);
   if (!rx) return null;
   const ry = slabAxis(origin.y, dir.y, b.minY, b.maxY, rx.min, rx.max);
   if (!ry) return null;
@@ -245,7 +255,7 @@ export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piec
   if (!rz) return null;
   const tMin = rz.min;
   const tMax = rz.max;
-  if (piece.kind !== 'ramp') return tMin >= 0.02 && tMin <= maxDist ? tMin : null;
+  if (piece.kind !== 'ramp') return tMin >= BUILD_GRID.rayMinT && tMin <= maxDist ? tMin : null;
   const half = BUILD_GRID.cell * 0.5;
   const s = M.sin(piece.yaw);
   const c = M.cos(piece.yaw);
@@ -254,7 +264,7 @@ export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piec
   const hitEntryY = origin.y + dir.y * tMin;
   const hitEntryZ = origin.z + dir.z * tMin;
   const entrySurf = rampPieceSurfaceY(piece, hitEntryX, hitEntryZ);
-  if (entrySurf !== null && hitEntryY <= entrySurf + 0.14) return tMin;
+  if (entrySurf !== null && hitEntryY <= entrySurf + BUILD_GRID.rampHitTolerance) return tMin;
   const dAlong = dir.x * s + dir.z * c;
   const oAlong = (origin.x - piece.x) * s + (origin.z - piece.z) * c;
   const denom = dir.y - slope * dAlong;

@@ -427,7 +427,7 @@ export function fireActorWeapon(
         events.push({ kind: 'vehicle-explode', vehicleId: hitVehicle.id, x: hitVehicle.car.x, y: hitVehicle.air.y + 0.8, z: hitVehicle.car.z });
         for (const t of targets) {
           if (!t.player.alive) continue;
-          const insideBlastCar = t.player.mode.kind === 'driving' && t.player.mode.vehicleId === hitVehicle.id;
+          const insideBlastCar = (t.player.mode.kind === 'driving' || t.player.mode.kind === 'exiting-vehicle') && t.player.mode.vehicleId === hitVehicle.id;
           if (insideBlastCar) {
             const exit = findSafeExitSpot(hitVehicle, world, MOVE.standHeight);
             placePlayerOnFoot(t.player, exit.x, exit.y, exit.z, hitVehicle.car.yaw, false);

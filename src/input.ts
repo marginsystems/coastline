@@ -41,7 +41,6 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let shoulderLeft = false;
   let lastDriving = true;
   let lockAttempted = false;
-  let lockRejected = false;
   let lastClickWasLock = false;
   let driveLookX = 0;
   let driveLookY = 0;
@@ -61,7 +60,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   const requestLock = (target: HTMLCanvasElement): void => {
     if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
       void Promise.resolve(target.requestPointerLock()).catch(() => {
-        lockRejected = true;
+        lockAttempted = false;
       });
     }
   };
@@ -114,7 +113,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     lastClickWasLock = false;
     if (e.button === 0) {
       if (lastDriving) return;
-      if (!locked && !lockAttempted && !lockRejected && typeof canvas.requestPointerLock === 'function') {
+      if (!locked && !lockAttempted && typeof canvas.requestPointerLock === 'function') {
         lockAttempted = true;
         lastClickWasLock = true;
         requestLock(canvas);
@@ -169,7 +168,6 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   win.document.addEventListener('pointerlockchange', () => {
     locked = win.document.pointerLockElement === canvas;
     lockAttempted = false;
-    if (locked) lockRejected = false;
     if (!locked) {
       mouseLeft = false;
       mouseRight = false;
