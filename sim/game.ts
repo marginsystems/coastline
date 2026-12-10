@@ -60,6 +60,7 @@ export interface CoastlineSim {
   tick: number;
   mode: GameMode;
   wetness: number;
+  remoteManagedDrops: boolean;
   brElapsed: number;
   brFinished: boolean;
   brWinnerName: string | null;
@@ -230,6 +231,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     tick: 0,
     mode,
     wetness: 0,
+    remoteManagedDrops: false,
     brElapsed: 0,
     brFinished: false,
     brWinnerName: null,
@@ -333,8 +335,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       const evts: SimEvent[] = [];
       const target = humans.get(actorId);
       if (!target || !target.player.alive) return { killed: false, events: evts };
-      if (launch && target.player.mode.kind === 'on-foot') launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, 1.35);
+      const wasOnFoot = target.player.mode.kind === 'on-foot';
       const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ);
+      if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
       return { killed: res.killed, events: evts };
     },
     interactPrompt(actorId) {
@@ -662,7 +665,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
       }
 
-      const dropTick = stepSupplyDrops(supplyDrops, world, rng, DT);
+      const dropTick = stepSupplyDrops(supplyDrops, world, rng, DT, !sim.remoteManagedDrops);
       if (dropTick.launched) events.push({ kind: 'supply-drop', stage: 'launched', x: dropTick.launched.x, z: dropTick.launched.z });
       for (const landed of dropTick.landed) {
         addSupplyChest(loot, landed.x, landed.groundY, landed.z, landed.yaw);
