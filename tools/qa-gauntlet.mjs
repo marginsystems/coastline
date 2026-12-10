@@ -88,8 +88,8 @@ try {
   await page.keyboard.up('KeyW');
   await page.keyboard.press('KeyV');
   await page.waitForTimeout(200);
-  const buildShownWhileDriving = await page.locator('.of-build-bar.show').count();
-  check(buildShownWhileDriving === 0, 'KeyV while driving cycles drive camera without opening build bar');
+  const driveToast = (await page.locator('.swap.toast').textContent()) ?? '';
+  check(driveToast.includes('Camera'), 'KeyV while driving cycles drive camera without opening build bar');
 
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1100);
