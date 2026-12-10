@@ -190,7 +190,7 @@
   display: none;
 }
 
-.of-crosshair[data-ads='on']::before {
+.of-crosshair[data-ads='on']:not([data-weapon='shotgun'])::before {
   content: '';
   position: absolute;
   left: 50%;
