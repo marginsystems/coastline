@@ -17,6 +17,8 @@ export const CAM = {
   boomSmooth: 18,
   stepSmooth: 22,
   fovSmooth: 11,
+  exitPositionSmooth: 24,
+  exitTargetSmooth: 26,
 } as const;
 
 export { chaseViewLabel };
@@ -110,7 +112,9 @@ export function createHybridCamera(): HybridCamera {
         return;
       }
 
-      const viewYaw = wrapAngle(player.yaw + freeLookYaw);
+      const exit = player.mode.kind === 'exiting-vehicle' ? player.mode : null;
+      const facingYaw = exit && vehicle ? vehicle.car.yaw : player.yaw;
+      const viewYaw = wrapAngle(facingYaw + freeLookYaw);
       const viewPitch = clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35);
       const sinY = Math.sin(viewYaw);
       const cosY = Math.cos(viewYaw);
@@ -118,7 +122,7 @@ export function createHybridCamera(): HybridCamera {
       const sinP = Math.sin(viewPitch);
       const targetSide = shoulderLeft ? -1 : 1;
       const eyeH = player.crouched ? CAM.crouchHeight : CAM.footHeight;
-      const rawPivotY = player.y + eyeH;
+      const rawPivotY = (exit?.exitY ?? player.y) + eyeH;
 
       if (!initialized || wasDriving) {
         smoothPivotY = rawPivotY;
@@ -130,9 +134,9 @@ export function createHybridCamera(): HybridCamera {
       }
       wasDriving = false;
 
-      const pivotX = player.x - cosY * CAM.footShoulder * smoothSide;
+      const pivotX = (exit?.exitX ?? player.x) - cosY * CAM.footShoulder * smoothSide;
       const pivotY = smoothPivotY;
-      const pivotZ = player.z + sinY * CAM.footShoulder * smoothSide;
+      const pivotZ = (exit?.exitZ ?? player.z) + sinY * CAM.footShoulder * smoothSide;
 
       const wantBoom = ads ? CAM.footAdsBoom : CAM.footBoom;
       const backX = -sinY * cosP;
@@ -151,14 +155,13 @@ export function createHybridCamera(): HybridCamera {
       const targetFov = (ads ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting ? CAM.sprintFov : CAM.baseFov) + fovKick;
       fov = damp(fov, targetFov, CAM.fovSmooth, dt);
 
-      const transitioning = player.mode.kind === 'entering-vehicle' || player.mode.kind === 'exiting-vehicle';
-      if (!initialized || !transitioning) {
+      if (!initialized || (!exit && player.mode.kind !== 'entering-vehicle')) {
         position.copy(desiredPos);
         target.copy(desiredTarget);
         initialized = true;
       } else {
-        position.lerp(desiredPos, 1 - Math.exp(-9 * dt));
-        target.lerp(desiredTarget, 1 - Math.exp(-12 * dt));
+        position.lerp(desiredPos, 1 - Math.exp(-(exit ? CAM.exitPositionSmooth : 9) * dt));
+        target.lerp(desiredTarget, 1 - Math.exp(-(exit ? CAM.exitTargetSmooth : 12) * dt));
       }
       camera.position.copy(position);
       camera.lookAt(target);
