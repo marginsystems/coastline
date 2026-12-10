@@ -49,6 +49,7 @@ export interface BotActor {
   alertX: number;
   alertZ: number;
   healCooldown: number;
+  cachedTargetId: number | null;
   readonly skill: number;
 }
 
@@ -106,6 +107,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertX: x,
       alertZ: z,
       healCooldown: 0,
+      cachedTargetId: null,
       skill: rng.range(0.45, 0.82),
     });
   }
@@ -120,15 +122,24 @@ function hasClearSight(
   ctx?: BotContext,
 ): boolean {
   if (world.shotRayDist(origin, dir, len) < len - 0.8) return false;
+  const maxReachSq = (len + 4.5) * (len + 4.5);
   if (ctx?.vehicles) {
     for (const v of ctx.vehicles) {
+      const vx = v.car.x - origin.x;
+      const vz = v.car.z - origin.z;
+      if (vx * vx + vz * vz > maxReachSq) continue;
+      if (vx * dir.x + vz * dir.z < -3.5) continue;
       const spec = VEHICLES[v.kind];
       const th = rayHitsVehicleOBB(origin, dir, len - 0.6, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
       if (th !== null) return false;
     }
   }
-  if (ctx?.builds) {
+  if (ctx?.builds && ctx.builds.pieces.length > 0) {
     for (const bp of ctx.builds.pieces) {
+      const bx = bp.x - origin.x;
+      const bz = bp.z - origin.z;
+      if (bx * bx + bz * bz > maxReachSq) continue;
+      if (bx * dir.x + bz * dir.z < -3.5) continue;
       const tb = rayHitsBuildPiece(origin, dir, len - 0.6, bp);
       if (tb !== null) return false;
     }
@@ -182,7 +193,8 @@ export function botThink(
   let yaw = p.yaw;
   let pitch = 0;
 
-  if (bot.thinkTimer <= 0) {
+  const doThink = bot.thinkTimer <= 0;
+  if (doThink) {
     bot.thinkTimer = BOT_TUNE.thinkInterval;
     bot.aimErrorYaw = rng.range(-BOT_TUNE.aimJitter, BOT_TUNE.aimJitter) * (1.25 - bot.skill);
     bot.aimErrorPitch = rng.range(-BOT_TUNE.aimJitter * 0.7, BOT_TUNE.aimJitter * 0.7) * (1.25 - bot.skill);
@@ -220,18 +232,34 @@ export function botThink(
   let nearestEnemy: TargetView | null = null;
   let nearestDist: number = BOT_TUNE.sightRange;
   const eye = { x: p.x, y: p.y + 1.45, z: p.z };
-  for (const t of targets) {
-    if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
-    const d = M.hypot(t.x - p.x, t.z - p.z);
-    if (d < nearestDist) {
-      const dx = t.x - p.x;
-      const dy = t.y + 1.2 - eye.y;
-      const dz = t.z - p.z;
-      const len = M.hypot(dx, dy, dz) || 1;
-      if (hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, world, ctx)) {
-        nearestDist = d;
-        nearestEnemy = t;
+  if (doThink || bot.cachedTargetId === null) {
+    for (const t of targets) {
+      if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
+      const d = M.hypot(t.x - p.x, t.z - p.z);
+      if (d < nearestDist) {
+        const dx = t.x - p.x;
+        const dy = t.y + 1.2 - eye.y;
+        const dz = t.z - p.z;
+        const len = M.hypot(dx, dy, dz) || 1;
+        if (hasClearSight(eye, { x: dx / len, y: dy / len, z: dz / len }, len, world, ctx)) {
+          nearestDist = d;
+          nearestEnemy = t;
+        }
       }
+    }
+    bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
+  } else {
+    const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
+    if (cached) {
+      const d = M.hypot(cached.x - p.x, cached.z - p.z);
+      if (d < BOT_TUNE.sightRange) {
+        nearestEnemy = cached;
+        nearestDist = d;
+      } else {
+        bot.cachedTargetId = null;
+      }
+    } else {
+      bot.cachedTargetId = null;
     }
   }
 
