@@ -1,6 +1,7 @@
 import './styles/hud.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
+import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
@@ -246,7 +247,7 @@ async function boot(): Promise<void> {
   });
 
   sim.primaryHuman().cash = garageSession.cash;
-  const freeroamActivity = createFreeroamActivity({ sim, garageSession, hud, audio });
+  const freeroamActivity = createFreeroamActivity({ sim, garageSession, hud, hudRoot, audio, combatSfx });
   stage.scene.add(freeroamActivity.visuals.group);
   for (const overlay of freeroamActivity.visuals.overlays) stage.hideFromAo(overlay);
   let audioUnlocked = false;
@@ -370,6 +371,7 @@ async function boot(): Promise<void> {
 
     accumulator += dt;
     let steps = 0;
+    let frameCarImpact = 0;
     const frames = new Map<number, InputFrame>();
     let firstSubstep = true;
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
@@ -403,6 +405,7 @@ async function boot(): Promise<void> {
         garageSession.step(hv.car, hv.air.airborne, rawDriveInput, DT, isDriving);
         if (isDriving && !garageSession.inGarage) {
           const bump = openWorld.activity.bump(hv.car, fromX, fromZ, hv.air.y);
+          frameCarImpact = Math.max(frameCarImpact, hv.car.impact, bump.impact);
           if (bump.pedestrian) {
             audio.play('impact', 0.25);
             cameraRig.shakeCar(0.075);
@@ -675,7 +678,7 @@ async function boot(): Promise<void> {
       }
     }
     rigPool.prune(activeActorIds);
-    freeroamActivity.step(heroVeh, isDriving, player.alive, elapsed, dt);
+    freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
     const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
     nameTags.update(tagViews, stage.camera, dt);
 
@@ -720,6 +723,7 @@ async function boot(): Promise<void> {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
       bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
+      bestSpeedKmh: freeroamActivity.bestSpeedKmh(),
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,

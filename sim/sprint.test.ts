@@ -7,6 +7,8 @@ import {
   currentSprintGate,
   nextSprintGate,
   parseSprintBestTimes,
+  parseSprintRecords,
+  serializeSprintRecords,
   SPRINT_COURSES,
   SPRINT_RULES,
   startSprint,
@@ -51,6 +53,7 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
     if (i < state.gates.length - 1) {
       assert.equal(evt.kind, 'sprint-gate');
       assert.equal(evt.reward, SPRINT_RULES.checkpointReward);
+      assert.equal(evt.splitDelta, null, 'first run without prior PB splits yields null splitDelta');
     } else {
       finishEvt = evt;
     }
@@ -65,8 +68,23 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
   assert.equal(state.activeCourseId, null);
   assert.equal(state.completedCount, 1);
 
-  const parsed = parseSprintBestTimes(JSON.stringify(state.bestTimes));
-  assert.equal(parsed['downtown-circuit'], finishEvt.elapsed);
+  const parsedLegacy = parseSprintBestTimes(JSON.stringify(state.bestTimes));
+  assert.equal(parsedLegacy['downtown-circuit'], finishEvt.elapsed);
+
+  const parsedFull = parseSprintRecords(serializeSprintRecords(state));
+  assert.equal(parsedFull.bestTimes['downtown-circuit'], finishEvt.elapsed);
+  assert.equal(parsedFull.bestSplits['downtown-circuit']?.length, SPRINT_COURSES[0]?.gates.length);
+
+  const restored = createSprintState(parsedFull.bestTimes, parsedFull.bestSplits);
+  startSprint(restored, world, 0, 220, 'downtown-circuit');
+  const g0 = currentSprintGate(restored);
+  assert.ok(g0);
+  const fx0 = M.sin(g0.yaw);
+  const fz0 = M.cos(g0.yaw);
+  stepSprint(restored, g0.x - fx0 * 6, g0.y, g0.z - fz0 * 6, true, true, 1.5);
+  const fasterSplit = stepSprint(restored, g0.x + fx0 * 4, g0.y, g0.z + fz0 * 4, true, true, 2.0);
+  assert.ok(fasterSplit && fasterSplit.kind === 'sprint-gate');
+  assert.ok(fasterSplit.splitDelta !== null && fasterSplit.splitDelta < 0, 'faster pace yields negative splitDelta vs PB');
 
   startSprint(state, world, 0, 220, 'coast-harbor-run');
   assert.equal(stepSprint(state, 0, 0, 220, false, true, SPRINT_RULES.onFootGraceSeconds - 1), null);

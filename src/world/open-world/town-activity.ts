@@ -40,6 +40,7 @@ export interface TrafficFootHit {
 export interface TownActivity {
   readonly group: THREE.Group;
   readonly overlays: readonly THREE.Object3D[];
+  readonly trafficCars: readonly { readonly x: number; readonly z: number; readonly yaw: number; readonly speed: number }[];
   step(seconds: number, dt: number, player: CarState): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
@@ -82,7 +83,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   let previousDraw: number | null = null;
 
   return {
-    group, overlays,
+    group, overlays, trafficCars: cars,
     step(seconds, dt, player) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {

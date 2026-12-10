@@ -17,6 +17,7 @@ export interface LobbySelfView {
   readonly paint: string;
   readonly bestSprintSeconds?: number | null;
   readonly bestJumpMetres?: number;
+  readonly bestSpeedKmh?: number;
 }
 
 export interface LobbyRow {
@@ -80,6 +81,9 @@ export function formatLobbyFooter(self: LobbySelfView): string {
   }
   if (self.bestJumpMetres && self.bestJumpMetres > 0) {
     parts.push(`JUMP ${self.bestJumpMetres}m`);
+  }
+  if (self.bestSpeedKmh && self.bestSpeedKmh > 0) {
+    parts.push(`TRAP ${self.bestSpeedKmh} KM/H`);
   }
   return parts.join('  ·  ');
 }

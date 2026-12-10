@@ -67,9 +67,14 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
 
 export type SprintEvent =
   | { readonly kind: 'sprint-started'; readonly courseName: string; readonly gateCount: number }
-  | { readonly kind: 'sprint-gate'; readonly index: number; readonly total: number; readonly elapsed: number; readonly reward: number; readonly gateName: string }
+  | { readonly kind: 'sprint-gate'; readonly index: number; readonly total: number; readonly elapsed: number; readonly splitDelta: number | null; readonly reward: number; readonly gateName: string }
   | { readonly kind: 'sprint-finished'; readonly courseId: string; readonly courseName: string; readonly elapsed: number; readonly parSeconds: number; readonly beatPar: boolean; readonly newBest: boolean; readonly reward: number }
   | { readonly kind: 'sprint-cancelled'; readonly reason: 'manual' | 'abandoned' };
+
+export interface SprintRecords {
+  readonly bestTimes: Record<string, number>;
+  readonly bestSplits: Record<string, number[]>;
+}
 
 export interface SprintState {
   activeCourseId: string | null;
@@ -85,35 +90,77 @@ export interface SprintState {
   hasPrev: boolean;
   firstGateArmed: boolean;
   bestTimes: Record<string, number>;
+  bestSplits: Record<string, number[]>;
+  currentSplits: number[];
   completedCount: number;
   nextCourseCursor: number;
 }
 
-export function parseSprintBestTimes(raw: string | null): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!raw) return out;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return out;
-    const record = parsed as Record<string, unknown>;
-    for (const course of SPRINT_COURSES) {
-      const value = record[course.id];
-      if (
-        typeof value === 'number' &&
-        Number.isFinite(value) &&
-        value >= SPRINT_RULES.minReasonableBestSeconds &&
-        value <= SPRINT_RULES.maxReasonableBestSeconds
-      ) {
-        out[course.id] = value;
-      }
+function validBestTime(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= SPRINT_RULES.minReasonableBestSeconds &&
+    value <= SPRINT_RULES.maxReasonableBestSeconds
+  );
+}
+
+function validSplitArray(raw: unknown, gateCount: number): number[] | null {
+  if (!Array.isArray(raw) || raw.length !== gateCount) return null;
+  const out: number[] = [];
+  let prev = 0;
+  for (const item of raw) {
+    if (typeof item !== 'number' || !Number.isFinite(item) || item <= prev || item > SPRINT_RULES.maxReasonableBestSeconds) {
+      return null;
     }
-  } catch {
-    return out;
+    prev = item;
+    out.push(item);
   }
   return out;
 }
 
-export function createSprintState(bestTimes: Record<string, number> = {}): SprintState {
+export function parseSprintRecords(raw: string | null): SprintRecords {
+  const bestTimes: Record<string, number> = {};
+  const bestSplits: Record<string, number[]> = {};
+  if (!raw) return { bestTimes, bestSplits };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return { bestTimes, bestSplits };
+    const record = parsed as Record<string, unknown>;
+    const timesSource = typeof record['times'] === 'object' && record['times'] !== null
+      ? (record['times'] as Record<string, unknown>)
+      : record;
+    const splitsSource = typeof record['splits'] === 'object' && record['splits'] !== null
+      ? (record['splits'] as Record<string, unknown>)
+      : null;
+    for (const course of SPRINT_COURSES) {
+      const value = timesSource[course.id];
+      if (validBestTime(value)) bestTimes[course.id] = value;
+      if (splitsSource) {
+        const splits = validSplitArray(splitsSource[course.id], course.gates.length);
+        if (splits) bestSplits[course.id] = splits;
+      }
+    }
+  } catch {
+    return { bestTimes, bestSplits };
+  }
+  return { bestTimes, bestSplits };
+}
+
+export function parseSprintBestTimes(raw: string | null): Record<string, number> {
+  return parseSprintRecords(raw).bestTimes;
+}
+
+export function serializeSprintRecords(state: Pick<SprintState, 'bestTimes' | 'bestSplits'>): string {
+  return JSON.stringify({ times: state.bestTimes, splits: state.bestSplits });
+}
+
+export function createSprintState(
+  bestTimes: Record<string, number> = {},
+  bestSplits: Record<string, number[]> = {},
+): SprintState {
+  const copiedSplits: Record<string, number[]> = {};
+  for (const [k, arr] of Object.entries(bestSplits)) copiedSplits[k] = [...arr];
   return {
     activeCourseId: null,
     courseName: '',
@@ -128,6 +175,8 @@ export function createSprintState(bestTimes: Record<string, number> = {}): Sprin
     hasPrev: false,
     firstGateArmed: false,
     bestTimes: { ...bestTimes },
+    bestSplits: copiedSplits,
+    currentSplits: [],
     completedCount: 0,
     nextCourseCursor: 0,
   };
@@ -176,6 +225,7 @@ export function startSprint(
   state.prevZ = z;
   state.hasPrev = true;
   state.firstGateArmed = false;
+  state.currentSplits = [];
   return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length };
 }
 
@@ -188,6 +238,7 @@ export function cancelSprint(state: SprintState, reason: 'manual' | 'abandoned' 
   state.elapsed = 0;
   state.onFootTimer = 0;
   state.hasPrev = false;
+  state.currentSplits = [];
   return { kind: 'sprint-cancelled', reason };
 }
 
@@ -260,13 +311,18 @@ export function stepSprint(
   const lateral = Math.abs((crossX - gate.x) * rx + (crossZ - gate.z) * rz);
   if (lateral > SPRINT_RULES.gateHalfWidth) return null;
 
+  const crossedIdx = state.gateIndex;
+  state.currentSplits.push(state.elapsed);
   state.gateIndex++;
   if (state.gateIndex < state.gates.length) {
+    const prevSplit = state.bestSplits[state.activeCourseId]?.[crossedIdx];
+    const splitDelta = prevSplit !== undefined ? state.elapsed - prevSplit : null;
     return {
       kind: 'sprint-gate',
       index: state.gateIndex,
       total: state.gates.length,
       elapsed: state.elapsed,
+      splitDelta,
       reward: SPRINT_RULES.checkpointReward,
       gateName: gate.name,
     };
@@ -280,7 +336,10 @@ export function stepSprint(
   const prevBest = state.bestTimes[courseId];
   const reasonable = elapsed >= SPRINT_RULES.minReasonableBestSeconds && elapsed <= SPRINT_RULES.maxReasonableBestSeconds;
   const newBest = reasonable && (prevBest === undefined || elapsed < prevBest);
-  if (newBest) state.bestTimes[courseId] = elapsed;
+  if (newBest) {
+    state.bestTimes[courseId] = elapsed;
+    state.bestSplits[courseId] = [...state.currentSplits];
+  }
   state.completedCount++;
   const reward = SPRINT_RULES.finishReward + (beatPar ? SPRINT_RULES.parBonusReward : 0) + (newBest ? SPRINT_RULES.personalBestReward : 0);
   state.activeCourseId = null;
@@ -289,5 +348,6 @@ export function stepSprint(
   state.gateIndex = 0;
   state.elapsed = 0;
   state.onFootTimer = 0;
+  state.currentSplits = [];
   return { kind: 'sprint-finished', courseId, courseName, elapsed, parSeconds, beatPar, newBest, reward };
 }

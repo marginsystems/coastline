@@ -12,7 +12,8 @@ const QA = {
   viewportWidth: 1280,
   viewportHeight: 720,
   brakeBeforeExitMs: 700,
-  recallSidestepMs: 350,
+  recallClearCarMs: 700,
+  recallSidestepMs: 950,
   recallWalkAwayMs: 6500,
   recallToastTimeoutMs: 2500,
 } as const;
@@ -206,6 +207,9 @@ try {
   check(activeBuildPill.includes('Floor'), `KeyV on foot selects Floor build piece (${activeBuildPill})`);
 
   await page.keyboard.press('KeyZ');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(QA.recallClearCarMs);
+  await page.keyboard.up('KeyW');
   await page.keyboard.down('KeyD');
   await page.waitForTimeout(QA.recallSidestepMs);
   await page.keyboard.up('KeyD');

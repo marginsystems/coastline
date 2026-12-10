@@ -1,4 +1,5 @@
 import type { BuildKind } from '../sim/building.ts';
+import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
@@ -69,8 +70,10 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (e.code === 'KeyH' && !driving && deps.sim.primaryHuman().player.alive) {
       const me = deps.sim.primaryHuman();
       const hv = (me.lastVehicleId !== null ? deps.sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? deps.sim.vehicles[0];
+      const dist = hv ? Math.hypot(hv.car.x - me.player.x, hv.car.z - me.player.z) : 0;
       if (!hv || hv.hp <= 0) deps.hud.toast('Coupe wrecked · respawning soon', 'bad');
       else if (me.recallCooldown > 0) deps.hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
+      else if (dist < BOUNTY_RULES.recallMinDist) deps.hud.toast(`Coupe is already nearby (${Math.round(dist)}m)`, 'good');
       else deps.controls.queueCommand({ kind: 'recall-car' });
     } else if (e.code === 'KeyV' && driving) {
       const view = deps.cameraRig.cycleDriveView();
