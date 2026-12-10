@@ -7,6 +7,7 @@ import { BARREL_FALL } from './beach-barrels.ts';
 import { SIGN_FALL } from './beach-signs.ts';
 import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
+import { createSignalFall } from './traffic-signals.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 
@@ -144,6 +145,16 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
       car.z += push.z;
       strikeCar(car, closing * SIGN_FALL.impactDamage, -push.nx, -push.nz);
       const lost = closing * (1 - SIGN_FALL.retainedSpeed);
+      car.vx += push.nx * lost;
+      car.vz += push.nz * lost;
+      continue;
+    }
+    if (push.mast && closing >= LAMP_FALL.breakSpeed) {
+      world.signalFalls.set(push.mast, createSignalFall(push.mast, car.vx, car.vz, closing));
+      car.x += push.x;
+      car.z += push.z;
+      strikeCar(car, closing * LAMP_FALL.impactDamage, -push.nx, -push.nz);
+      const lost = closing * (1 - LAMP_FALL.retainedSpeed);
       car.vx += push.nx * lost;
       car.vz += push.nz * lost;
       continue;

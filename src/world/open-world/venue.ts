@@ -657,7 +657,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const buildings = buildTownBuildings(world);
   const storefronts = buildStorefronts(world.storefronts);
   const beachfront = buildBeachfront(world);
-  const streets = buildTownStreets(crossings, townBridge(world), world.loop);
+  const streets = buildTownStreets(world, crossings, townBridge(world));
   const lamps = buildLamps(world);
   const hydrants = buildHydrants(world);
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);

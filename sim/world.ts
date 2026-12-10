@@ -1,6 +1,7 @@
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
+import { boxDirection } from './world/oriented-box.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { TOWN } from './world/town.ts';
@@ -404,12 +405,11 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           }
         }
         for (const solid of exteriorSolidsNear(malibu, x, z, reach)) {
-          const sign = solid.signBox;
-          if (sign) {
-            const project = (v: Vec3, axis: Vec3) => v.x * axis.x + v.y * axis.y + v.z * axis.z;
-            const local = (v: Vec3): Vec3 => ({ x: project(v, sign.right), y: project(v, sign.up), z: project(v, sign.forward) });
-            const relative = { x: origin.x - sign.centre.x, y: origin.y - sign.centre.y, z: origin.z - sign.centre.z };
-            consider({ minX: -sign.halfX, maxX: sign.halfX, minY: -sign.halfY, maxY: sign.halfY, minZ: -sign.halfZ, maxZ: sign.halfZ }, null, local(relative), local(dir));
+          const box = solid.oriented;
+          if (box) {
+            const relative = { x: origin.x - box.centre.x, y: origin.y - box.centre.y, z: origin.z - box.centre.z };
+            const bounds = { minX: -box.halfX, maxX: box.halfX, minY: -box.halfY, maxY: box.halfY, minZ: -box.halfZ, maxZ: box.halfZ };
+            consider(bounds, null, boxDirection(box, relative), boxDirection(box, dir));
             continue;
           }
           const p = solid.tipped;

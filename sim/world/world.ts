@@ -6,11 +6,13 @@ import { clamp, lerp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
+import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
 import { TOWN, townBridge, townCrossings } from './town.ts';
+import { SIGNAL_MAST, signalBoxes, type SignalFall, type SignalMast } from './traffic-signals.ts';
 import { layoutHome, type HomeLayout } from './home-layout.ts';
 import type { OpeningLot } from './latigo-opening.ts';
 import { planFacades, roadsidePairs, type FacadeIdentity } from './street-variety.ts';
@@ -83,10 +85,12 @@ export interface World extends WorldLayout {
   readonly hydrantFalls: Map<Hydrant, HydrantFall>;
   readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
   readonly signFalls: Map<BeachSign, BeachSignFall>;
+  readonly signalFalls: Map<SignalMast, SignalFall>;
 }
 
 export function stepBreakableProps(world: World, dt: number): void {
   stepLampFalls(world.lampFalls.values(), dt);
+  stepLampFalls(world.signalFalls.values(), dt);
   stepBenchFalls(world.benchFalls.values(), dt);
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
   for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
@@ -355,7 +359,7 @@ export function buildWorld(map: WorldMap): World {
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
-    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(),
+    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(),
   };
 }
 
@@ -428,14 +432,18 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
 
 type TippedPart = ReturnType<typeof tippedBenchPart>;
 
-export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart; readonly signBox?: BeachSignBox }> {
+export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart; readonly oriented?: OrientedBox }> {
   for (const { deck } of world.scenery.cafePatios) {
     if (x + radius >= deck.minX && x - radius <= deck.maxX && z + radius >= deck.minZ && z - radius <= deck.maxZ) yield deck;
   }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
     if (obstacle?.kind === 'beach-sign') {
-      for (const signBox of beachSignBoxes(obstacle, world.signFalls.get(obstacle))) yield { ...signBox.bounds, signBox };
+      for (const oriented of beachSignBoxes(obstacle, world.signFalls.get(obstacle))) yield { ...oriented.bounds, oriented };
+      continue;
+    }
+    if (obstacle?.kind === 'signal-mast') {
+      for (const oriented of signalBoxes(obstacle, world.signalFalls.get(obstacle))) yield { ...oriented.bounds, oriented };
       continue;
     }
     if (obstacle?.kind === 'beach-barrel') {
@@ -486,6 +494,7 @@ export interface Push {
   readonly hydrant?: Hydrant;
   readonly barrel?: BeachBarrel;
   readonly sign?: BeachSign;
+  readonly mast?: SignalMast;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -554,6 +563,20 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
             footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
           : pushOutOfOrientedBox(x, z, radius, footprint);
         if (push) consider(body ? { ...push, sign: obstacle } : push);
+      }
+      return;
+    }
+    if (obstacle.kind === 'signal-mast') {
+      if (Math.abs(obstacle.x - x) > radius + SIGNAL_MAST.fallReach || Math.abs(obstacle.z - z) > radius + SIGNAL_MAST.fallReach) return;
+      const fall = world.signalFalls.get(obstacle);
+      for (const solid of signalBoxes(obstacle, fall)) {
+        if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) continue;
+        const footprint = horizontalFootprint(solid);
+        const push = body
+          ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
+            footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
+          : pushOutOfOrientedBox(x, z, radius, footprint);
+        if (push) consider(body && !fall ? { ...push, mast: obstacle } : push);
       }
       return;
     }
@@ -633,7 +656,7 @@ function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
   return { x: hit.nx * hit.overlap, z: hit.nz * hit.overlap, nx: hit.nx, nz: hit.nz, depth: hit.overlap };
 }
 
-function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign>, x: number, z: number, radius: number, body?: Footprint): Push | null {
+function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign | SignalMast>, x: number, z: number, radius: number, body?: Footprint): Push | null {
   const dx = x - obstacle.x, dz = z - obstacle.z;
   const round = 'radius' in obstacle;
   if (round && !body) {

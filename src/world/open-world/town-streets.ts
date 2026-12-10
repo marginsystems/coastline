@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { Road } from '../../../sim/world/roads.ts';
 import { crossingPoint, signalAt, STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
+import { SIGNAL_MAST, signalFallTransform, type SignalMast } from '../../../sim/world/traffic-signals.ts';
+import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { roadPaint } from '../road-material.ts';
@@ -13,10 +14,7 @@ const STREET = {
   roadPaint: 0xd8d8c9,
   housing: 0x252725,
   pole: 0x67716c,
-  signalHeight: 4.75,
-  signalReach: 5.4,
   signalLens: 0.175,
-  signalSpacing: 0.39,
   visorArc: Math.PI * 1.28,
   visorLength: 0.23,
   visorShade: 0x262721,
@@ -153,6 +151,7 @@ function countdownMaterial(digit: number): THREE.MeshBasicMaterial {
 }
 
 interface SignalFaces {
+  readonly masts: readonly { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number }[];
   readonly light: readonly THREE.InstancedMesh[];
   readonly pedestrian: readonly THREE.InstancedMesh[];
   readonly countdown: THREE.InstancedMesh;
@@ -167,19 +166,18 @@ function facingPlanes(geometry: THREE.BufferGeometry, poses: readonly BoxPlaceme
   return mesh;
 }
 
-function signalFaces(point: Crossing, poles: BoxPlacement[], heads: BoxPlacement[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[]): SignalFaces {
-  const lenses: BoxPlacement[][] = [[], [], []];
+function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[]): SignalFaces {
+  const mounted = masts.map((mast) => {
+    const placement = { mast, poleIndex: poles.length, headIndex: heads.length, visorIndex: visors.length };
+    poles.push(mast.post, mast.arm, mast.base);
+    heads.push(mast.head);
+    visors.push(...mast.lenses);
+    return placement;
+  });
   const pedestrian: BoxPlacement[] = [], timers: BoxPlacement[] = [];
   for (const side of [-1, 1]) {
     const vergeSide = -side;
-    const verge = (point.road.halfWidth + 1.05) * vergeSide;
-    const facing = side > 0 ? Math.PI : 0;
-    const s = side * TOWN.stopOffset;
-    const arm = Math.min(STREET.signalReach, point.road.halfWidth * 0.82);
-    poles.push(part(point, verge, s, STREET.signalHeight / 2, [0.18, STREET.signalHeight, 0.18]));
-    poles.push(part(point, verge - vergeSide * arm / 2, s, STREET.signalHeight, [arm, 0.16, 0.16]));
-    poles.push(part(point, verge, s, 0.16, [0.34, 0.32, 0.34]));
-    heads.push(part(point, verge - arm * vergeSide, s, STREET.signalHeight - 0.48, [0.57, 1.41, 0.4]));
+    const verge = (point.road.halfWidth + SIGNAL_MAST.verge) * vergeSide;
     const walkFacing = vergeSide > 0 ? -Math.PI / 2 : Math.PI / 2;
     heads.push(part(point, verge, -vergeSide * 0.55, 1.93, [0.75, 0.49, 0.38], Math.PI / 2));
     poles.push(part(point, verge, -vergeSide * 0.75, 0.92, [0.12, 1.84, 0.12]));
@@ -187,13 +185,9 @@ function signalFaces(point: Crossing, poles: BoxPlacement[], heads: BoxPlacement
     timers.push(part(point, verge - vergeSide * 0.21, -vergeSide * 0.39, 1.93, [1, 1, 1], walkFacing));
     heads.push(part(point, verge - vergeSide * 0.085, -vergeSide * 0.75, STREET.buttonHeight, [0.12, 0.24, 0.185]));
     buttons.push(part(point, verge - vergeSide * 0.17, -vergeSide * 0.75, STREET.buttonHeight, [0.047, 0.113, 0.106]));
-    for (let i = 0; i < STREET.signalColour.length; i++) {
-      const y = STREET.signalHeight - 0.08 - i * STREET.signalSpacing;
-      lenses[i]?.push(part(point, verge - arm * vergeSide, s - side * 0.212, y, [1, 1, 1], facing));
-      visors.push(part(point, verge - arm * vergeSide, s - side * 0.212, y, [1, 1, 1], facing));
-    }
   }
-  const light = lenses.map((poses, index) => {
+  const light = SIGNAL_MAST.lenses.map((index) => {
+    const poses = masts.flatMap((mast) => mast.lenses.slice(index, index + 1));
     const mesh = facingPlanes(new THREE.CircleGeometry(STREET.signalLens, 20), poses, lensMaterials[index] ?? new THREE.MeshBasicMaterial());
     const tint = new THREE.Color();
     poses.forEach((_, side) => mesh.setColorAt(side, tint.setScalar(0.86 + (side + (point.offset % 4)) * 0.048)));
@@ -208,10 +202,10 @@ function signalFaces(point: Crossing, poles: BoxPlacement[], heads: BoxPlacement
   countdown.visible = false;
   group.add(...viewer, countdown);
   overlays.push(...viewer, countdown);
-  return { light, pedestrian: viewer, countdown };
+  return { masts: mounted, light, pedestrian: viewer, countdown };
 }
 
-export function buildTownStreets(crossings: readonly Crossing[], bridge: Crossing | null, highway?: Road): {
+export function buildTownStreets(world: World, crossings: readonly Crossing[], bridge: Crossing | null): {
   group: THREE.Group; overlays: THREE.Object3D[];
   detail(x: number, z: number, range: number): void;
   update(seconds: number): void; shelter(x: number, z: number): number;
@@ -284,7 +278,8 @@ export function buildTownStreets(crossings: readonly Crossing[], bridge: Crossin
       const destination = index === 0 ? 'HARBOR DISTRICT' : index === 1 ? 'DOWNTOWN' : 'CIVIC CENTER';
       signage(point, point.road.name.toUpperCase(), destination, border, s, STREET.signY, STREET.streetSupports);
     }
-    return signalFaces(point, poles, heads, visors, buttons, group, overlays, walking, signalColours.map((colour) => colour.dark), digits);
+    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, visors, buttons,
+      group, overlays, walking, signalColours.map((colour) => colour.dark), digits);
   });
   const viaduct = bridge ? buildViaduct(bridge) : null;
   if (bridge && viaduct) {
@@ -294,7 +289,7 @@ export function buildTownStreets(crossings: readonly Crossing[], bridge: Crossin
     const y = TOWN.bridge.clearance + VIADUCT.deck / 2 + 0.7;
     for (const side of [-1, 1]) signage(bridge, 'HARBOR VIADUCT', STREET.bridgeClearSign, 0, side * (length + 0.09), y, []);
   }
-  const approach = highway ? highwayApproaches(highway) : null;
+  const approach = highwayApproaches(world.loop);
   if (approach) for (const board of approach.boards) {
     const offset = board.side * (board.point.road.halfWidth + 3.6);
     const facing = board.side * 0.22;
@@ -318,6 +313,35 @@ export function buildTownStreets(crossings: readonly Crossing[], bridge: Crossin
   const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.52 }));
   frames.castShadow = frames.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
+  const animated = new Map<SignalMast, { parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[]; seconds: number }>();
+  const movingBatches = new Set<THREE.InstancedMesh>();
+  for (const face of faces) {
+    face.masts.forEach(({ mast, poleIndex, headIndex, visorIndex }, side) => {
+      const parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[] = [];
+      const keep = (mesh: THREE.InstancedMesh, index: number): void => {
+        const upright = new THREE.Matrix4();
+        mesh.getMatrixAt(index, upright);
+        movingBatches.add(mesh);
+        parts.push({ mesh, index, upright });
+      };
+      keep(frames, poleIndex);
+      keep(frames, poleIndex + 1);
+      keep(housings, headIndex);
+      face.light.forEach((lens, index) => {
+        keep(lens, side);
+        keep(visorBatch, visorIndex + index);
+      });
+      animated.set(mast, { seconds: -1, parts });
+    });
+  }
+  for (const mesh of movingBatches) {
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.computeBoundingSphere();
+    if (mesh.boundingSphere) mesh.boundingSphere.radius += SIGNAL_MAST.fallReach;
+  }
+  const translated = new THREE.Matrix4(), movement = new THREE.Matrix4(), placed = new THREE.Matrix4();
+  const pivotPoint = new THREE.Vector3(), rotation = new THREE.Quaternion(), fixedScale = new THREE.Vector3(1, 1, 1);
+  const darkLens = new THREE.Color(0x292929);
   const mounts = attachments.map(parts => {
     const mesh = boxes(parts, streetMetal);
     mesh.computeBoundingSphere();
@@ -341,6 +365,23 @@ export function buildTownStreets(crossings: readonly Crossing[], bridge: Crossin
     },
     update(seconds) {
       viaduct?.update(seconds);
+      for (const [mast, fall] of world.signalFalls) {
+        const visual = animated.get(mast);
+        if (!visual || visual.seconds === fall.seconds) continue;
+        const { pivot, rotation: tilt } = signalFallTransform(mast, fall);
+        movement.compose(pivotPoint.set(pivot.x, pivot.y, pivot.z), rotation.set(tilt.x, tilt.y, tilt.z, tilt.w), fixedScale);
+        movement.multiply(translated.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+        for (const { mesh, index, upright } of visual.parts) {
+          mesh.setMatrixAt(index, placed.multiplyMatrices(movement, upright));
+          mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+          mesh.instanceMatrix.needsUpdate = true;
+          if (visual.seconds < 0 && mesh.instanceColor) {
+            mesh.setColorAt(index, darkLens);
+            mesh.instanceColor.needsUpdate = true;
+          }
+        }
+        visual.seconds = fall.seconds;
+      }
       crossings.forEach((crossing, i) => {
         const state = signalAt(seconds, crossing.offset);
         const face = faces[i];

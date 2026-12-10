@@ -8,6 +8,7 @@ import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
 import { STREET_CROSSING, type Crossing } from './town.ts';
+import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
 import type { WorldLayout } from './world.ts';
 
@@ -49,7 +50,7 @@ interface BoxFootprint {
   readonly halfLength: number;
 }
 
-export type StreetObstacle = BeachSign | (StandingProp & { readonly height: number } & (
+export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
   | BeachBarrel
   | Hydrant
@@ -63,6 +64,7 @@ export interface StreetScenery {
   readonly hydrants: readonly Hydrant[];
   readonly beachBarrels: readonly BeachBarrel[];
   readonly beachSigns: readonly BeachSign[];
+  readonly signalMasts: ReadonlyMap<string, readonly SignalMast[]>;
   readonly cafePatios: readonly CafePatio[];
   readonly obstacles: readonly StreetObstacle[];
 }
@@ -106,6 +108,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   const hydrants = planHydrants(world);
   const beachBarrels = planBeachBarrels(world);
   const beachSigns = planBeachSigns(world);
+  const signalMasts = new Map(crossings.map((crossing) => [crossing.road.id, planSignalMasts(crossing)]));
   const cafePatios = planCafePatios(world.blocks);
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
   for (const patio of cafePatios) {
@@ -115,6 +118,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     }
   }
   obstacles.push(...hydrants, ...beachBarrels, ...beachSigns);
+  for (const masts of signalMasts.values()) obstacles.push(...masts);
   for (const spot of trees) {
     const { tall, across, index } = townTreeScale(spot);
     const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
@@ -131,13 +135,13 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { x, z, yaw } = bin;
     obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
   }
-  return { planting, trees, hydrants, beachBarrels, beachSigns, cafePatios, obstacles };
+  return { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, obstacles };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
-  if (obstacle.kind === 'beach-sign') {
+  if (obstacle.kind === 'beach-sign' || obstacle.kind === 'signal-mast') {
     const { x, z } = obstacle;
-    const { reach } = SIGN_FALL;
+    const reach = obstacle.kind === 'beach-sign' ? SIGN_FALL.reach : SIGNAL_MAST.fallReach;
     return { minX: x - reach, maxX: x + reach, minZ: z - reach, maxZ: z + reach };
   }
   const reachX = 'radius' in obstacle ? obstacle.radius : hullReach(obstacle, 1, 0);
