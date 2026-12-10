@@ -89,3 +89,30 @@ test('the on-foot camera stays clear of the Market shelf and back wall', async (
     physics.dispose();
   }
 });
+
+test('the elimination camera frames the ground and restores the aim on respawn', () => {
+  const world = createWorld();
+  const [spawn] = world.map.vehicleSpawns;
+  assert.ok(spawn);
+  const player = createPlayerState(spawn.x, world.groundAt(spawn.x, spawn.z), spawn.z, spawn.yaw);
+  player.pitch = 0.32;
+  const camera = new THREE.PerspectiveCamera(64, 16 / 9);
+  const rig = createHybridCamera();
+  const direction = new THREE.Vector3();
+  const frame = (): void => {
+    rig.update(camera, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+    camera.updateMatrixWorld();
+  };
+  frame();
+  const alivePitch = camera.getWorldDirection(direction).y;
+
+  player.alive = false;
+  for (let step = 0; step < 60; step++) frame();
+  assert.ok(camera.getWorldDirection(direction).y < -0.25);
+  const body = new THREE.Vector3(player.x, player.y + 0.12, player.z).project(camera);
+  assert.ok(Math.abs(body.x) < 0.35 && Math.abs(body.y) < 0.6);
+
+  player.alive = true;
+  frame();
+  assert.ok(Math.abs(camera.getWorldDirection(direction).y - alivePitch) < 0.02);
+});

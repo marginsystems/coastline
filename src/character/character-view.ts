@@ -34,6 +34,7 @@ export interface CharacterUpdateContext {
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = 0.86;
 const LOCOMOTION = { idleSpeed: 0.14, blendRange: 0.85, sprintSpeed: 6.6 } as const;
+const DEATH = { clip: 'Death01', floorLift: 0.11, liftStart: 0.65, liftDuration: 0.45 } as const;
 
 const LOCO_CLIP: Readonly<Record<GaitKey, string>> = {
   walk: 'Walk_Loop',
@@ -146,7 +147,7 @@ export class CharacterRig {
 
     const onceSet = new Set([
       'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
-      'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', 'Death01',
+      'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', DEATH.clip,
     ]);
     const phaseSet = new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Fwd_Loop']);
 
@@ -182,6 +183,7 @@ export class CharacterRig {
 
   update(ctx: CharacterUpdateContext): void {
     const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false } = ctx;
+    const respawned = player.alive && this.lastDiscreteKey === 'death';
     if (!this.primedYaw) {
       this.bodyYaw = player.yaw;
       this.primedYaw = true;
@@ -239,7 +241,7 @@ export class CharacterRig {
 
     const yawRate = mode.kind === 'driving' ? 28 : 14;
     this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(desiredBodyYaw - this.bodyYaw) * approach(yawRate, dt));
-    if (player.ragdoll) {
+    if (player.alive && player.ragdoll) {
       this.root.rotation.order = 'YXZ';
       this.root.rotation.set(player.ragdoll.pitch, this.bodyYaw, player.ragdoll.roll);
       this.root.position.y = player.y + 0.34;
@@ -260,10 +262,10 @@ export class CharacterRig {
     let discreteRestartKey = '';
 
     if (!player.alive) {
-      discreteClip = 'Death01';
+      discreteClip = DEATH.clip;
       discreteRestartKey = 'death';
     } else if (player.ragdoll) {
-      discreteClip = this.actions.has('Hit_Knockback') ? 'Hit_Knockback' : 'Death01';
+      discreteClip = this.actions.has('Hit_Knockback') ? 'Hit_Knockback' : DEATH.clip;
       discreteRestartKey = 'ragdoll';
     } else if (mode.kind === 'driving') {
       discreteClip = 'Driving_Loop';
@@ -346,7 +348,7 @@ export class CharacterRig {
       }
     }
 
-    const fade = approach(16, dt);
+    const fade = respawned ? 1 : approach(16, dt);
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
       const next = prev + (target - prev) * fade;
@@ -365,6 +367,11 @@ export class CharacterRig {
       }
     }
     this.mixer.update(dt);
+    if (!player.alive) {
+      const clipTime = this.actions.get(DEATH.clip)?.time ?? 0;
+      const settled = clamp((clipTime - DEATH.liftStart) / DEATH.liftDuration, 0, 1);
+      this.root.position.y += DEATH.floorLift * settled;
+    }
 
     if (this.bones.hips) {
       const leanActive = mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle;

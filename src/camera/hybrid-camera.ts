@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CarState } from '../../sim/car.ts';
 import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
-import { clamp, damp, wrapAngle } from '../../sim/math.ts';
+import { clamp, damp, lerp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { World } from '../../sim/world.ts';
@@ -15,6 +15,10 @@ export const CAM = {
   fovSmooth: 11,
   exitPositionSmooth: 24,
   exitTargetSmooth: 26,
+  deathPitch: -0.4,
+  deathEyeHeight: 0.65,
+  deathBoom: 4.7,
+  deathSmooth: 8,
 } as const;
 
 export { chaseViewLabel };
@@ -57,6 +61,7 @@ export function createHybridCamera(): HybridCamera {
   let smoothBoom: number = FOOT_VIEW.boom;
   let smoothPivotY: number = FOOT_VIEW.eyeHeight;
   let smoothSide = 1;
+  let deathBlend = 0;
   let initialized = false;
   let wasDriving = false;
 
@@ -111,17 +116,22 @@ export function createHybridCamera(): HybridCamera {
       const exit = player.mode.kind === 'exiting-vehicle' ? player.mode : null;
       const facingYaw = exit && vehicle ? vehicle.car.yaw : player.yaw;
       const viewYaw = wrapAngle(facingYaw + freeLookYaw);
-      const viewPitch = clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35);
+      const respawned = player.alive && deathBlend > 0;
+      deathBlend = player.alive ? 0 : damp(deathBlend, 1, CAM.deathSmooth, dt);
+      const aimPitch = clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35);
+      const viewPitch = lerp(aimPitch, CAM.deathPitch, deathBlend);
       const sinY = Math.sin(viewYaw);
       const cosY = Math.cos(viewYaw);
       const cosP = Math.cos(viewPitch);
       const sinP = Math.sin(viewPitch);
-      const targetSide = shoulderLeft ? -1 : 1;
-      const eyeH = player.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
+      const targetSide = lerp(shoulderLeft ? -1 : 1, 0, deathBlend);
+      const standingEye = player.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
+      const eyeH = lerp(standingEye, CAM.deathEyeHeight, deathBlend);
       const rawPivotY = (exit?.exitY ?? player.y) + eyeH;
-      const wantBoom = ads ? FOOT_VIEW.adsBoom : FOOT_VIEW.boom;
+      const aiming = ads && player.alive;
+      const wantBoom = lerp(aiming ? FOOT_VIEW.adsBoom : FOOT_VIEW.boom, CAM.deathBoom, deathBlend);
 
-      if (!initialized || wasDriving) {
+      if (!initialized || wasDriving || respawned) {
         smoothPivotY = rawPivotY;
         smoothSide = targetSide;
         smoothBoom = wantBoom;
@@ -147,7 +157,7 @@ export function createHybridCamera(): HybridCamera {
       desiredTarget.set(pivotX + sinY * cosP * 28, pivotY + sinP * 28, pivotZ + cosY * cosP * 28);
 
       fovKick *= Math.exp(-16 * dt);
-      const targetFov = (ads ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting ? CAM.sprintFov : CAM.baseFov) + fovKick;
+      const targetFov = (aiming ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting && player.alive ? CAM.sprintFov : CAM.baseFov) + fovKick;
       fov = damp(fov, targetFov, CAM.fovSmooth, dt);
 
       if (!initialized || (!exit && player.mode.kind !== 'entering-vehicle')) {
