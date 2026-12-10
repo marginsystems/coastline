@@ -8,6 +8,7 @@ export const COMBAT_IND = {
   bottomPadPx: 108,
   minimapClearX: 244,
   minimapClearY: 258,
+  minimapRampPx: 96,
   waypointHeight: 3.4,
   minDistanceSq: 0.01,
 } as const;
@@ -67,6 +68,14 @@ export function computeDamageBearing(
 const camLocal = new THREE.Vector3();
 const ndcPos = new THREE.Vector3();
 
+function pushBelowMinimap(sx: number, sy: number, maxY: number): number {
+  const rampEnd = COMBAT_IND.minimapClearX + COMBAT_IND.minimapRampPx;
+  if (sx >= rampEnd || sy >= COMBAT_IND.minimapClearY) return sy;
+  const blend = Math.min(1, (rampEnd - sx) / COMBAT_IND.minimapRampPx);
+  const pushed = Math.min(maxY, COMBAT_IND.minimapClearY);
+  return sy + blend * (pushed - sy);
+}
+
 export function projectWaypoint(
   worldX: number,
   worldY: number,
@@ -92,9 +101,7 @@ export function projectWaypoint(
   const maxY = Math.max(minY, height - COMBAT_IND.bottomPadPx);
   const inside = !behind && sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
   if (inside) {
-    const insideY =
-      sx < COMBAT_IND.minimapClearX && sy < COMBAT_IND.minimapClearY ? Math.min(maxY, COMBAT_IND.minimapClearY) : sy;
-    return { x: sx, y: insideY, offscreen: false, angleDeg: 0 };
+    return { x: sx, y: pushBelowMinimap(sx, sy, maxY), offscreen: false, angleDeg: 0 };
   }
   const dx = sx - halfW;
   const dy = sy - halfH;
@@ -105,10 +112,7 @@ export function projectWaypoint(
   const ty = Math.abs(uy) > 1e-4 ? ((uy > 0 ? maxY : minY) - halfH) / uy : Number.POSITIVE_INFINITY;
   const t = Math.min(tx, ty);
   const cx = Math.min(maxX, Math.max(minX, halfW + ux * t));
-  let cy = Math.min(maxY, Math.max(minY, halfH + uy * t));
-  if (cx < COMBAT_IND.minimapClearX && cy < COMBAT_IND.minimapClearY) {
-    cy = Math.min(maxY, COMBAT_IND.minimapClearY);
-  }
+  const cy = pushBelowMinimap(cx, Math.min(maxY, Math.max(minY, halfH + uy * t)), maxY);
   const angleDeg = (Math.atan2(uy, ux) * 180) / Math.PI + 90;
   return { x: cx, y: cy, offscreen: true, angleDeg };
 }
