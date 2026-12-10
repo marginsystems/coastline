@@ -2,7 +2,7 @@ import { M } from './dmath.ts';
 import type { World } from './world.ts';
 
 export const SPRINT_RULES = {
-  gateRadius: 13.5,
+  gateHalfWidth: 11.5,
   gateVerticalTolerance: 6.0,
   onFootGraceSeconds: 12.0,
   preferWithinMetres: 280,
@@ -37,13 +37,13 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
     parSeconds: 65,
     gates: [
       { x: 0, z: 120, yaw: M.PI, name: 'Main & Colony' },
-      { x: 0, z: -80, yaw: M.PI * 0.5, name: 'Sunset Corner' },
+      { x: 0, z: -60, yaw: M.PI, name: 'Sunset Approach' },
       { x: 200, z: -80, yaw: M.PI * 0.5, name: 'Civic Straight' },
       { x: 400, z: 120, yaw: 0, name: 'Rambla Drop' },
       { x: 400, z: 320, yaw: 0, name: 'Surfrider Sweep' },
       { x: 200, z: 520, yaw: -M.PI * 0.5, name: 'PCH Oceanfront' },
-      { x: -200, z: 520, yaw: M.PI, name: 'Webb Hairpin' },
-      { x: -200, z: 320, yaw: M.PI * 0.5, name: 'Surfrider Cut' },
+      { x: -200, z: 520, yaw: -M.PI * 0.5, name: 'Webb Hairpin' },
+      { x: -200, z: 320, yaw: M.PI, name: 'Surfrider Cut' },
       { x: 0, z: 220, yaw: M.PI, name: 'Main Street Finish' },
     ],
   },
@@ -55,8 +55,8 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
       { x: 0, z: 320, yaw: 0, name: 'Surfrider Gate' },
       { x: 200, z: 520, yaw: M.PI * 0.5, name: 'PCH East' },
       { x: 400, z: 520, yaw: M.PI * 0.5, name: 'Rambla Coast' },
-      { x: 700, z: 540, yaw: 0, name: 'Malibu Pier Entry' },
-      { x: 700, z: 690, yaw: 0, name: 'Pier Apex' },
+      { x: 700, z: 580, yaw: 0, name: 'Malibu Pier Entry' },
+      { x: 700, z: 680, yaw: 0, name: 'Pier Apex' },
       { x: 650, z: 120, yaw: -M.PI * 0.5, name: 'Harbor Sprint' },
       { x: 400, z: 120, yaw: -M.PI * 0.5, name: 'Colony West' },
       { x: 0, z: 120, yaw: -M.PI * 0.5, name: 'Downtown Finish' },
@@ -78,6 +78,9 @@ export interface SprintState {
   gateIndex: number;
   elapsed: number;
   onFootTimer: number;
+  prevX: number;
+  prevZ: number;
+  hasPrev: boolean;
   bestTimes: Record<string, number>;
   completedCount: number;
   nextCourseCursor: number;
@@ -116,6 +119,9 @@ export function createSprintState(bestTimes: Record<string, number> = {}): Sprin
     gateIndex: 0,
     elapsed: 0,
     onFootTimer: 0,
+    prevX: 0,
+    prevZ: 0,
+    hasPrev: false,
     bestTimes: { ...bestTimes },
     completedCount: 0,
     nextCourseCursor: 0,
@@ -160,6 +166,9 @@ export function startSprint(
   state.gateIndex = 0;
   state.elapsed = 0;
   state.onFootTimer = 0;
+  state.prevX = x;
+  state.prevZ = z;
+  state.hasPrev = true;
   return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length };
 }
 
@@ -171,6 +180,7 @@ export function cancelSprint(state: SprintState, reason: 'manual' | 'abandoned' 
   state.gateIndex = 0;
   state.elapsed = 0;
   state.onFootTimer = 0;
+  state.hasPrev = false;
   return { kind: 'sprint-cancelled', reason };
 }
 
@@ -198,6 +208,9 @@ export function stepSprint(
   state.elapsed += dt;
   if (!driving) {
     state.onFootTimer += dt;
+    state.prevX = x;
+    state.prevZ = z;
+    state.hasPrev = true;
     if (state.onFootTimer >= SPRINT_RULES.onFootGraceSeconds) {
       return cancelSprint(state, 'abandoned');
     }
@@ -206,9 +219,29 @@ export function stepSprint(
   state.onFootTimer = 0;
   const gate = state.gates[state.gateIndex];
   if (!gate) return cancelSprint(state, 'abandoned');
-  const dist = M.hypot(x - gate.x, z - gate.z);
+
+  const prevX = state.hasPrev ? state.prevX : x;
+  const prevZ = state.hasPrev ? state.prevZ : z;
+  state.prevX = x;
+  state.prevZ = z;
+  state.hasPrev = true;
+
   const dy = Math.abs(y - gate.y);
-  if (dist > SPRINT_RULES.gateRadius || dy > SPRINT_RULES.gateVerticalTolerance) return null;
+  if (dy > SPRINT_RULES.gateVerticalTolerance) return null;
+
+  const fx = M.sin(gate.yaw);
+  const fz = M.cos(gate.yaw);
+  const rx = fz;
+  const rz = -fx;
+  const prevAlong = (prevX - gate.x) * fx + (prevZ - gate.z) * fz;
+  const currAlong = (x - gate.x) * fx + (z - gate.z) * fz;
+  const deltaAlong = currAlong - prevAlong;
+  if (deltaAlong <= 0 || prevAlong > 0 || currAlong < 0) return null;
+  const frac = -prevAlong / deltaAlong;
+  const crossX = prevX + (x - prevX) * frac;
+  const crossZ = prevZ + (z - prevZ) * frac;
+  const lateral = Math.abs((crossX - gate.x) * rx + (crossZ - gate.z) * rz);
+  if (lateral > SPRINT_RULES.gateHalfWidth) return null;
 
   state.gateIndex++;
   if (state.gateIndex < state.gates.length) {

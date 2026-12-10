@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { M } from './dmath.ts';
 import {
   cancelSprint,
   createSprintState,
@@ -13,7 +14,7 @@ import {
 } from './sprint.ts';
 import { createWorld } from './world.ts';
 
-test('Malibu sprint gates sit on real roads, progress on pass-through, pay par/PB bonuses, and abandon if on foot too long', () => {
+test('Malibu sprint gates require directional arch pass-through, pay par/PB bonuses, and abandon if on foot too long', () => {
   const world = createWorld();
   const state = createSprintState();
   const started = startSprint(state, world, 0, 220, 'downtown-circuit');
@@ -25,11 +26,18 @@ test('Malibu sprint gates sit on real roads, progress on pass-through, pay par/P
   assert.ok(first && second);
   assert.notEqual(first.name, second.name);
 
+  assert.equal(stepSprint(state, first.x + 25, first.y, first.z - 5, true, true, 0.5), null, 'bypassing wide outside arch must not advance gate');
+  assert.equal(stepSprint(state, first.x, first.y, first.z - 8, true, true, 0.5), null, 'entering past arch from side must not advance gate');
+  assert.equal(stepSprint(state, first.x, first.y, first.z + 6, true, true, 0.5), null, 'reversing back through arch must not advance gate');
+
   let finishEvt = null;
   for (let i = 0; i < state.gates.length; i++) {
     const g = currentSprintGate(state);
     assert.ok(g);
-    const evt = stepSprint(state, g.x + 2, g.y, g.z - 2, true, true, 5);
+    const fx = M.sin(g.yaw);
+    const fz = M.cos(g.yaw);
+    assert.equal(stepSprint(state, g.x - fx * 6, g.y, g.z - fz * 6, true, true, 2), null);
+    const evt = stepSprint(state, g.x + fx * 4, g.y, g.z + fz * 4, true, true, 3);
     assert.ok(evt);
     if (i < state.gates.length - 1) {
       assert.equal(evt.kind, 'sprint-gate');
