@@ -7,6 +7,8 @@ export const OCEAN = {
   distantRoughness: 0.82,
   waterMetalness: 0.08,
   waterSpecular: 0.59,
+  directGlintKnee: 0.46,
+  directGlintRolloff: 1.65,
   washColour: 0x9cbcb9,
   washOpacity: 0.78,
   foamLight: 0.22,
@@ -49,7 +51,11 @@ if (rippleVisible > 0.0) {
   float ripple = dot(vOcean, vec2(1.71, 1.21)) - uOceanTime * 1.58;
   wave += vec2(0.038, 0.031) * cos(ripple) * rippleVisible;
 }
-normal = normalize(normal + (viewMatrix * vec4(wave.x, 0.0, wave.y, 0.0)).xyz * swellVisible);`);
+normal = normalize(normal + (viewMatrix * vec4(wave.x, 0.0, wave.y, 0.0)).xyz * swellVisible);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+vec3 glint = reflectedLight.directSpecular;
+float peakGlint = max(glint.r, max(glint.g, glint.b));
+reflectedLight.directSpecular /= 1.0 + max(0.0, peakGlint - ${OCEAN.directGlintKnee}) * ${OCEAN.directGlintRolloff};`);
   };
   const surface = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), material);
   surface.name = 'Pacific water to the horizon';
