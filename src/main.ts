@@ -176,6 +176,7 @@ async function boot(): Promise<void> {
     stage.applyTier(tier);
     venue.sky.setShadowMapSize(tier.shadowMapSize);
     vehicleProbe.setInterval(tier.vehicleReflectionInterval);
+    if (tier.vehicleReflectionInterval === 0) carVisual.setReflectionProbe?.(null);
     venue.road.tarSeal.value = Number(tier.tarSeal);
   };
   const chooseQuality = (choice: QualityChoice): void => {
@@ -581,8 +582,10 @@ async function boot(): Promise<void> {
       stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, exposedRain, dt);
     }
     venue.sky.update(stage.camera, elapsed);
-    const probeTex = vehicleProbe.update(focusX, focusZ, elapsed, stage.reflection.strength);
-    if (probeTex) carVisual.setReflectionProbe?.(probeTex);
+    if (heroVeh) {
+      const probeTex = vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
+      if (probeTex) carVisual.setReflectionProbe?.(probeTex);
+    }
     rain.update(stage.camera, elapsed, liveRain * (1 - shelter));
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
