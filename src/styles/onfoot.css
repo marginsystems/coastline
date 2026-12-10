@@ -75,7 +75,7 @@
   text-transform: uppercase;
   color: #fde68a;
   opacity: 0;
-  transition: opacity 0.16s ease;
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy);
   white-space: nowrap;
 }
 
