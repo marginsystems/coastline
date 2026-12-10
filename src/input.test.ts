@@ -77,3 +77,49 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
   assert.equal(controls.sample(true, false, true).cmd?.kind, 'tune');
   assert.equal(controls.sample(true, false, true).cmd?.kind, 'repair');
 });
+
+test('rejected pointer lock retries on next click while allowing fallback fire', async () => {
+  const winBus = makeEmitter();
+  const docBus = makeEmitter();
+  const canvasBus = makeEmitter();
+  let lockRequests = 0;
+  let shouldReject = true;
+  const docObj = {
+    pointerLockElement: null as unknown,
+    addEventListener: docBus.addEventListener,
+  };
+  const canvasObj = {
+    addEventListener: canvasBus.addEventListener,
+    requestPointerLock() {
+      lockRequests++;
+      if (shouldReject) return Promise.reject(new Error('throttled'));
+      docObj.pointerLockElement = canvasObj;
+      docBus.emit('pointerlockchange');
+      return Promise.resolve();
+    },
+  };
+  const winObj = {
+    document: docObj,
+    addEventListener: winBus.addEventListener,
+  };
+  const controls = createControls(winObj as unknown as Window, canvasObj as unknown as HTMLCanvasElement);
+  controls.sample(true, false, false);
+
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(controls.lastClickWasLock, true);
+  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(lockRequests, 2);
+  assert.notEqual(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+  winBus.emit('mouseup', { button: 0 });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  shouldReject = false;
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(lockRequests, 3);
+  assert.equal(controls.locked, true);
+});

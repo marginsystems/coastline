@@ -1,6 +1,6 @@
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
-import { VEHICLES, type Footprint, type VehicleKind } from './world/vehicle-contact.ts';
+import { VEHICLES, obbOverlap, type Footprint, type VehicleKind } from './world/vehicle-contact.ts';
 import { pushOutOfBlocks } from './world/world.ts';
 import type { BoxCollider, World } from './world.ts';
 
@@ -21,8 +21,7 @@ export const BUILD_GRID = {
   placeLift: 0.12,
   clearanceHeightShare: 0.85,
   vehicleGap: 2.2,
-  vehicleWallPad: 0.25,
-  vehiclePad: 0.85,
+  vehicleClearancePad: 0.15,
   rayMinT: 0.02,
   rampHitTolerance: 0.14,
 } as const;
@@ -71,23 +70,29 @@ export interface BuildVehicleBlocker {
 }
 
 function buildOverlapsVehicle(
-  kind: BuildKind,
   checkX: number,
   gy: number,
   checkZ: number,
+  body: Footprint,
   v: BuildVehicleBlocker,
 ): boolean {
   if (v.hp <= 0 || Math.abs(v.air.y - gy) >= BUILD_GRID.vehicleGap) return false;
   const spec = VEHICLES[v.kind ?? 'coupe'];
-  const yaw = v.car.yaw ?? 0;
-  const s = M.sin(yaw);
-  const c = M.cos(yaw);
-  const dx = checkX - v.car.x;
-  const dz = checkZ - v.car.z;
-  const lx = dx * c - dz * s;
-  const lz = dx * s + dz * c;
-  const pad = kind === 'wall' ? BUILD_GRID.vehicleWallPad : BUILD_GRID.vehiclePad;
-  return Math.abs(lx) < spec.halfWidth + pad && Math.abs(lz) < spec.halfLength + pad;
+  const pad = BUILD_GRID.vehicleClearancePad;
+  return (
+    obbOverlap(
+      checkX,
+      checkZ,
+      body.yaw,
+      body.halfWidth,
+      body.halfLength,
+      v.car.x,
+      v.car.z,
+      v.car.yaw ?? 0,
+      spec.halfWidth + pad,
+      spec.halfLength + pad,
+    ) !== null
+  );
 }
 
 export function isBuildPlacementClear(
@@ -115,10 +120,10 @@ export function isBuildPlacementClear(
   const body: Footprint = kind === 'wall'
     ? { yaw: snappedYaw, halfWidth: half, halfLength: BUILD_GRID.thickness * 0.5 }
     : { yaw: 0, halfWidth: half, halfLength: half };
-  const reach = Math.hypot(half, half);
+  const reach = M.hypot(half, half);
   if (world.isDeepWater(gx, gz)) return false;
   if (pushOutOfBlocks(world.malibu, checkX, checkZ, reach, gy + BUILD_GRID.placeLift, BUILD_GRID.height * BUILD_GRID.clearanceHeightShare, body) !== null) return false;
-  if (vehicles && vehicles.some((v) => buildOverlapsVehicle(kind, checkX, gy, checkZ, v))) return false;
+  if (vehicles && vehicles.some((v) => buildOverlapsVehicle(checkX, gy, checkZ, body, v))) return false;
   return true;
 }
 

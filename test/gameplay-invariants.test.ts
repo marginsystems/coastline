@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { BUILD_GRID, computeBuildPreview, placeBuildPiece } from '../sim/building.ts';
+import { BUILD_GRID, computeBuildPreview, isBuildPlacementClear, placeBuildPiece } from '../sim/building.ts';
 import { fireActorWeapon, type SimEvent } from '../sim/combat.ts';
 import { createCoastlineSim } from '../sim/game.ts';
 import { BTN, type InputFrame } from '../sim/input.ts';
@@ -146,4 +146,14 @@ test('freeroam eliminations emit cash rewards and 240 ticks stay finite without 
   for (const v of sim.vehicles) {
     assert.ok(Number.isFinite(v.car.x) && Number.isFinite(v.car.z) && Number.isFinite(v.air.y));
   }
+});
+
+test('build vehicle clearance rejects full-span wall OBB overlapping a parked coupe', () => {
+  const sim = createCoastlineSim({ seed: 2026, startInCar: false });
+  const gy = sim.world.groundAt(0, 220);
+  const coupe = [{ kind: 'coupe' as const, hp: 100, car: { x: 0, z: 220, yaw: 0 }, air: { y: gy } }];
+  const overlapping = isBuildPlacementClear('wall', -1.6, gy, 222.6, Math.PI * 0.5, sim.world, sim.builds, coupe);
+  assert.equal(overlapping, false, 'wall spanning along car length from z=221.0 to 224.2 must be rejected');
+  const clear = isBuildPlacementClear('wall', 0, gy, 224.0, 0, sim.world, sim.builds, coupe);
+  assert.equal(clear, true, 'wall placed clear ahead of coupe must be allowed');
 });
