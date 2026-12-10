@@ -31,6 +31,8 @@ const DETERMINISTIC_SIM = new Set([
   'sim/loot.ts',
   'sim/physics.ts',
   'sim/player.ts',
+  'sim/sprint.ts',
+  'sim/stunts.ts',
   'sim/supply-drops.ts',
   'sim/vehicle-impacts.ts',
   'sim/vehicles.ts',

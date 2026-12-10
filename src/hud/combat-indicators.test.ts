@@ -32,4 +32,9 @@ test('projectWaypoint pins visible targets inside viewport and clamps off-screen
   assert.equal(behind.offscreen, true);
   assert.ok(behind.x >= COMBAT_IND.edgePadPx && behind.x <= 1280 - COMBAT_IND.edgePadPx);
   assert.ok(behind.y >= COMBAT_IND.topPadPx && behind.y <= 720 - COMBAT_IND.bottomPadPx);
+
+  const upperLeft = projectWaypoint(40, 20, 4, cam, 1280, 720);
+  assert.equal(upperLeft.offscreen, true);
+  assert.ok(upperLeft.x >= COMBAT_IND.edgePadPx);
+  assert.ok(upperLeft.y >= COMBAT_IND.minimapClearY, 'left-edge waypoint clears circular minimap');
 });

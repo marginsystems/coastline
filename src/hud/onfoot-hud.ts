@@ -4,7 +4,14 @@ import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
 export interface OnFootHud {
-  update(sim: CoastlineSim, buildKind: BuildKind | null, locked: boolean, ads: boolean, dt: number): void;
+  update(
+    sim: CoastlineSim,
+    buildKind: BuildKind | null,
+    locked: boolean,
+    ads: boolean,
+    dt: number,
+    objectiveOverride?: { readonly text: string; readonly kind: 'sprint' } | null,
+  ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
   kickCrosshair(px: number): void;
@@ -118,7 +125,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, ads, dt) {
+    update(sim, buildKind, locked, ads, dt, objectiveOverride = null) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -140,7 +147,11 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
 
       const drop = sim.supplyDrops.active[0];
       const bountyBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
-      if (drop) {
+      if (objectiveOverride) {
+        objectivePill.textContent = objectiveOverride.text;
+        objectivePill.dataset['kind'] = objectiveOverride.kind;
+        objectivePill.classList.add('show');
+      } else if (drop) {
         const dm = Math.round(Math.hypot(drop.x - p.x, drop.z - p.z));
         objectivePill.textContent = `SUPPLY DROP · ${dm}m · $250`;
         objectivePill.dataset['kind'] = 'drop';

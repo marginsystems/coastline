@@ -26,8 +26,9 @@ import { createRain } from './fx/rain.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createStorm, stepStorm, STORM } from './fx/storm.ts';
 import { createWorldFx } from './fx/world-fx.ts';
-import { createCombatIndicators, type WaypointTarget } from './hud/combat-indicators.ts';
+import { createCombatIndicators } from './hud/combat-indicators.ts';
 import { createDamageNumbers } from './hud/damage-numbers.ts';
+import { createFreeroamActivity } from './hud/freeroam-activity.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
@@ -236,6 +237,9 @@ async function boot(): Promise<void> {
   });
 
   sim.primaryHuman().cash = garageSession.cash;
+  const freeroamActivity = createFreeroamActivity({ sim, garageSession, hud, audio });
+  stage.scene.add(freeroamActivity.visuals.group);
+  for (const overlay of freeroamActivity.visuals.overlays) stage.hideFromAo(overlay);
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
@@ -275,6 +279,8 @@ async function boot(): Promise<void> {
       hud.toast(`Graphics  ${qualityLabel(next, QUALITY_TIERS.map((tier) => tier.name))}`, 'good');
     } else if (e.code === 'KeyP') {
       lobbyBoard.toggle();
+    } else if (e.code === 'KeyJ') {
+      freeroamActivity.toggleSprint(activeVehicle(), driving);
     } else if (e.code === 'KeyM') {
       const next = hud.toggleMute();
       syncAudioSetting(next.volume, next.muted);
@@ -698,14 +704,6 @@ async function boot(): Promise<void> {
       });
     }
 
-    tagViews.length = 0;
-    extraDots.length = 0;
-    if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
-    const bBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
-    if (bBot) {
-      extraDots.push({ x: bBot.player.x, z: bBot.player.z, kind: 'bounty', flash: true });
-      tagViews.push({ id: `bounty-${bBot.id}`, name: `BOUNTY · ${bBot.name} · $${sim.bounty.reward}`, x: bBot.player.x, y: bBot.player.y, z: bBot.player.z, wanted: true });
-    }
     for (const remote of remotes) {
       if (!remote.driving) {
         activeActorIds.add(remote.id);
@@ -716,14 +714,10 @@ async function boot(): Promise<void> {
           steerAngle: remote.steer, ground: groundProbe, skipFootIk: true,
         });
       }
-      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: remote.kills >= 3 ? 'bounty' : 'friend', flash: remote.kills >= 3 });
-      const tagName = remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name;
-      tagViews.push({
-        id: String(remote.id), name: tagName,
-        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: remote.kills >= 3,
-      });
     }
     rigPool.prune(activeActorIds);
+    freeroamActivity.step(heroVeh, isDriving, player.alive, elapsed, dt);
+    const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
     nameTags.update(tagViews, stage.camera, dt);
 
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
@@ -761,18 +755,15 @@ async function boot(): Promise<void> {
       sim, focusX, focusZ, focusYaw, heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
-    const activeDrop = sim.supplyDrops.active[0];
-    const waypoint: WaypointTarget | null = activeDrop
-      ? { kind: 'drop', label: 'DROP', x: activeDrop.x, y: activeDrop.y, z: activeDrop.z }
-      : bBot
-        ? { kind: 'bounty', label: 'BOUNTY', x: bBot.player.x, y: bBot.player.y, z: bBot.player.z }
-        : null;
     combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
     lobbyBoard.update(net.state === 'online', {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
     }, remotes, focusX, focusZ);
-    onFootHud.update(sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt);
+    onFootHud.update(
+      sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
+      freeroamActivity.objectiveBanner(focusX, focusZ),
+    );
     damageNumbers.update(dt);
 
     if (observeFrame(governor, frameMs)) applyQuality();

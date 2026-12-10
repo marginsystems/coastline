@@ -58,7 +58,7 @@ export const MINIMAP = {
 export interface MapDot {
   readonly x: number;
   readonly z: number;
-  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty';
+  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint';
   readonly flash: boolean;
 }
 
@@ -313,6 +313,8 @@ export function createWorldHud(world: World): WorldHud {
         diamond(mark.x, mark.z, '#38bdf8', MINIMAP.garageSize * 0.9);
       } else if (mark.kind === 'bounty') {
         diamond(mark.x, mark.z, blink ? '#f43f5e' : '#fbbf24', MINIMAP.garageSize * 1.05);
+      } else if (mark.kind === 'checkpoint') {
+        diamond(mark.x, mark.z, blink ? '#38bdf8' : '#e0f2fe', MINIMAP.garageSize * 1.12);
       } else {
         const colour = mark.kind === 'friend'
           ? MINIMAP.friendColour

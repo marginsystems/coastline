@@ -3,15 +3,17 @@ import * as THREE from 'three';
 export const COMBAT_IND = {
   maxArcs: 4,
   arcFadeSeconds: 1.15,
-  edgePadPx: 48,
+  edgePadPx: 78,
   topPadPx: 92,
   bottomPadPx: 108,
+  minimapClearX: 244,
+  minimapClearY: 258,
   waypointHeight: 3.4,
   minDistanceSq: 0.01,
 } as const;
 
 export interface WaypointTarget {
-  readonly kind: 'drop' | 'bounty';
+  readonly kind: 'drop' | 'bounty' | 'sprint';
   readonly label: string;
   readonly x: number;
   readonly y: number;
@@ -101,7 +103,10 @@ export function projectWaypoint(
   const ty = Math.abs(uy) > 1e-4 ? ((uy > 0 ? maxY : minY) - halfH) / uy : Number.POSITIVE_INFINITY;
   const t = Math.min(tx, ty);
   const cx = Math.min(maxX, Math.max(minX, halfW + ux * t));
-  const cy = Math.min(maxY, Math.max(minY, halfH + uy * t));
+  let cy = Math.min(maxY, Math.max(minY, halfH + uy * t));
+  if (cx < COMBAT_IND.minimapClearX && cy < COMBAT_IND.minimapClearY) {
+    cy = Math.min(maxY, COMBAT_IND.minimapClearY);
+  }
   const angleDeg = (Math.atan2(uy, ux) * 180) / Math.PI + 90;
   return { x: cx, y: cy, offscreen: true, angleDeg };
 }

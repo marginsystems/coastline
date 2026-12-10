@@ -6,6 +6,18 @@ import type { FallingDrop } from '../../sim/supply-drops.ts';
 import { rarityDef, type WeaponId } from '../../sim/weapons.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
+export const BUILD_DAMAGE_FX = {
+  baseR: 0.71,
+  baseG: 0.52,
+  baseB: 0.32,
+  minShade: 0.34,
+  criticalShare: 0.4,
+  criticalEmissive: 0x3b1808,
+  criticalIntensity: 0.35,
+  damagedRoughness: 0.96,
+  intactRoughness: 0.84,
+} as const;
+
 interface Tracer {
   readonly line: THREE.Line;
   readonly material: THREE.LineBasicMaterial;
@@ -337,9 +349,22 @@ export function createWorldFx(
         }
         mesh.position.set(p.x, p.y, p.z);
         mesh.rotation.set(0, p.yaw, 0);
-        const hpRatio = Math.max(0.25, p.hp / Math.max(1, p.maxHp));
+        const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
+        const shade = BUILD_DAMAGE_FX.minShade + (1 - BUILD_DAMAGE_FX.minShade) * hpRatio;
         if (mesh.material instanceof THREE.MeshStandardMaterial) {
-          mesh.material.color.setRGB(0.71 * hpRatio, 0.52 * hpRatio, 0.32 * hpRatio, THREE.SRGBColorSpace);
+          mesh.material.color.setRGB(
+            BUILD_DAMAGE_FX.baseR * shade,
+            BUILD_DAMAGE_FX.baseG * shade,
+            BUILD_DAMAGE_FX.baseB * shade,
+            THREE.SRGBColorSpace,
+          );
+          mesh.material.roughness = hpRatio < 1 ? BUILD_DAMAGE_FX.damagedRoughness : BUILD_DAMAGE_FX.intactRoughness;
+          if (hpRatio <= BUILD_DAMAGE_FX.criticalShare) {
+            mesh.material.emissive.setHex(BUILD_DAMAGE_FX.criticalEmissive);
+            mesh.material.emissiveIntensity = BUILD_DAMAGE_FX.criticalIntensity * (1 - hpRatio / BUILD_DAMAGE_FX.criticalShare);
+          } else if (mesh.material.emissiveIntensity > 0) {
+            mesh.material.emissiveIntensity = 0;
+          }
         }
       }
       for (const [id, mesh] of buildMeshes.entries()) {

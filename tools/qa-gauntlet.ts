@@ -151,6 +151,17 @@ try {
   const objText = (await page.locator('.of-objective').textContent()) ?? '';
   check(objVisible === 1 && /\d+m\s+·\s+\$\d+/.test(objText), `Live Malibu objective pill active (${objText})`);
 
+  await page.keyboard.press('KeyJ');
+  await page.waitForTimeout(350);
+  const sprintObj = (await page.locator('.of-objective').textContent()) ?? '';
+  const sprintWp = (await page.locator('.of-waypoint.show').textContent()) ?? '';
+  check(sprintObj.includes('SPRINT 1/') && sprintWp.includes('GATE 1/'), `KeyJ launches Malibu Street Sprint (${sprintObj})`);
+  if (process.env['QA_SHOTS'] === '1') {
+    await page.screenshot({ path: resolve(outDir, 'qa-sprint.png') });
+  }
+  await page.keyboard.press('KeyJ');
+  await page.waitForTimeout(250);
+
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1100);
   const onFootActive = await page.locator('.onfoot-hud.active').count();
