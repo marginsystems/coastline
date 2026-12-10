@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { lerp } from '../../../sim/math.ts';
+import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
 import { createLodFade, lodNeeds, type LodSide } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -9,10 +10,8 @@ import type { TreeSpot } from '../trees.ts';
 
 export const STREET_TREES = {
   paths: ['models/malibu-small-tree.glb', 'models/malibu-island-tree.glb'],
-  sizeToHeight: 8.6,
-  crownSpread: [1.16, 1.38],
+  sizeToHeight: TOWN_TREE_SCALE.height,
   underleafShade: 0.72,
-  maxCanopyRadius: 1.84,
   maxDrawDistance: 215,
   detailShare: 0.56,
   fadeWidth: 9,
@@ -38,7 +37,6 @@ interface TreePart {
 
 interface TreeAsset {
   readonly parts: Record<PartName, TreePart>;
-  readonly radius: number;
 }
 
 export type TownTreeAssets = readonly [TreeAsset, TreeAsset];
@@ -79,15 +77,9 @@ async function loadAsset(path: string): Promise<TreeAsset> {
     CrownNear: readTreePart(scene, 'CrownNear'),
     CrownFar: readTreePart(scene, 'CrownFar'),
   };
-  let radius = 0;
-  for (const name of PARTS) {
-    const part = parts[name];
-    const points = part.geometry.getAttribute('position');
-    for (let i = 0; i < points.count; i++) radius = Math.max(radius, Math.hypot(points.getX(i), points.getZ(i)));
-    if (name === 'CrownNear' || name === 'CrownFar') outwardLeafNormals(part.geometry);
-  }
-  if (radius <= 0) throw new Error('Town tree canopy is empty');
-  return { parts, radius };
+  outwardLeafNormals(parts.CrownNear.geometry);
+  outwardLeafNormals(parts.CrownFar.geometry);
+  return { parts };
 }
 
 export function loadTownTreeAssets(): Promise<TownTreeAssets | null> {
@@ -141,13 +133,11 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
   const axis = new THREE.Vector3(0, 1, 0);
   const batches = assets.map((asset, index) => {
     const placements = spots.flatMap((spot): Placement[] => {
-      if (Number(spot.kind === 'broadleaf-compact') !== index) return [];
-      const tall = spot.size * STREET_TREES.sizeToHeight;
-      const spread = STREET_TREES.crownSpread[index] ?? 1;
-      const across = Math.min(tall * spread, (spot.canopyRadius ?? STREET_TREES.maxCanopyRadius) / asset.radius);
+      const scale = townTreeScale(spot);
+      if (scale.index !== index) return [];
       const rotation = new THREE.Quaternion().setFromAxisAngle(axis, random() * Math.PI * 2);
       const position = new THREE.Vector3(spot.x, spot.y, spot.z);
-      const transform = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(across, tall, across));
+      const transform = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(scale.across, scale.tall, scale.across));
       const colour = new THREE.Color().setScalar(between(random, ...STREET_TREES.shade));
       if (spot.tint) colour.multiply(new THREE.Color(...spot.tint));
       return [{ spot, transform, colour }];

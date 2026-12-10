@@ -1,6 +1,7 @@
 import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
 import * as THREE from 'three';
 import { lerp, smoothstep } from '../../../sim/math.ts';
+import { APRON_BACK, apronFrame, apronHalfWidth, GARAGE_SITE } from '../../../sim/world/garage-site.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { WORLD, type Garage, type World } from '../../../sim/world/world.ts';
@@ -8,7 +9,7 @@ import { between, seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
 export const STREET_EDGE = {
-  gradeY: -0.034,
+  gradeY: GARAGE_SITE.gradeY,
   toeBelowRoad: 0.014,
   loweredLip: 0.019,
   gutterLean: 0.025,
@@ -17,14 +18,12 @@ export const STREET_EDGE = {
   backfall: 0.024,
   grassShoulder: 0.36,
   landingMetres: 1.26,
-  driveHalfWidth: 5.6,
+  driveHalfWidth: GARAGE_SITE.driveHalfWidth,
   driveTaper: 2.8,
   drivewayLanding: 0.025,
   apronY: 0.024,
   apronShoulders: 0.32,
   apronMouthShade: 0.94,
-  apronDoorWidth: 5.05,
-  apronWallOverlap: 0.08,
   tileMetres: 2.5,
   curbScanMetres: 2,
   curbTint: 0xf4f2ed,
@@ -44,6 +43,8 @@ export const STREET_EDGE = {
   walkNormal: 0.42,
   curbAggregateFloor: 0.15,
 } as const;
+
+export { garageApronDistance, garageWall } from '../../../sim/world/garage-site.ts';
 
 export type StreetGap = readonly [at: number, halfWidth: number];
 
@@ -213,56 +214,6 @@ export function streetPavement(road: Road, side: number, y: number, junctions: r
     curb: streetRibbon(road, side, curbSections(road, side, rows.map(({ curb }) => curb), junctions), junctions),
     walk: streetRibbon(road, side, rows.map(({ walk }, i) => ({ distance: i * road.spacing, profile: walk, shade: 1, start: false })), junctions),
   };
-}
-
-export function garageWall(garage: Garage): { x: number; z: number; yaw: number; span: number; depth: number } {
-  const { minX, maxX, minZ, maxZ } = garage.building;
-  const sx = Math.sin(garage.yaw), cz = Math.cos(garage.yaw);
-  const crosswise = Math.abs(sx) > Math.abs(cz);
-  const yaw = crosswise ? Math.sign(sx) * Math.PI / 2 : cz < 0 ? Math.PI : 0;
-  return {
-    x: crosswise ? (sx > 0 ? maxX : minX) : (minX + maxX) / 2,
-    z: crosswise ? (minZ + maxZ) / 2 : cz > 0 ? maxZ : minZ,
-    yaw,
-    span: crosswise ? maxZ - minZ : maxX - minX,
-    depth: crosswise ? maxX - minX : maxZ - minZ,
-  };
-}
-
-interface ApronFrame { readonly sine: number; readonly cosine: number; readonly back: number; readonly shear: number }
-const apronFrames = new WeakMap<Garage, ApronFrame>();
-
-function apronFrame(garage: Garage): ApronFrame {
-  const cached = apronFrames.get(garage);
-  if (cached) return cached;
-  const wall = garageWall(garage);
-  const normalX = Math.sin(wall.yaw), normalZ = Math.cos(wall.yaw);
-  const turn = garage.yaw - wall.yaw;
-  const cosine = Math.cos(turn);
-  const normalGap = (wall.x - garage.x) * normalX + (wall.z - garage.z) * normalZ;
-  const frame = {
-    sine: Math.sin(garage.yaw),
-    cosine: Math.cos(garage.yaw),
-    back: (normalGap - STREET_EDGE.apronWallOverlap) / cosine,
-    shear: Math.sin(turn) / cosine,
-  };
-  apronFrames.set(garage, frame);
-  return frame;
-}
-
-const APRON_FRONT = WORLD.garagePadRadius - TOWN.sidewalkWidth;
-const APRON_BACK = -WORLD.garageBack - STREET_EDGE.apronWallOverlap;
-
-function apronHalfWidth(along: number): number {
-  return lerp(STREET_EDGE.apronDoorWidth, STREET_EDGE.driveHalfWidth, smoothstep(APRON_BACK, APRON_FRONT, along));
-}
-
-export function garageApronDistance(garage: Garage, x: number, z: number): number {
-  const { sine, cosine, back, shear } = apronFrame(garage);
-  const dx = x - garage.x, dz = z - garage.z;
-  const along = dx * sine + dz * cosine;
-  const across = dx * cosine - dz * sine;
-  return Math.hypot(Math.max(0, Math.abs(across) - apronHalfWidth(along)), Math.max(0, along - APRON_FRONT, back + across * shear - along));
 }
 
 export function garageApron(garage: Garage, road: Road, at: number, side: number): THREE.BufferGeometry {

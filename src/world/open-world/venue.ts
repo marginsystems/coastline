@@ -42,7 +42,8 @@ import { buildLushGrass, moundGeometry, moundSurfaceHeight } from './lush-grass.
 import { sidewalkTraces } from './sidewalk-traces.ts';
 import { garageApron, STREET_EDGE, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
-import { buildTownPlanting, inPark } from './town-planting.ts';
+import { inPark } from '../../../sim/world/town-planting.ts';
+import { buildTownPlanting } from './town-planting.ts';
 import { buildPavementWear } from './town-pavement.ts';
 import { sceneryModels } from '../scenery-models.ts';
 import { streetProps } from './street-props.ts';
@@ -630,9 +631,9 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   const roads = buildRoads(world, stage, crossings);
   const wear = buildPavementWear(world.pavement, roads.road.wetness);
-  const planting = buildTownPlanting(world, crossings);
+  const planting = buildTownPlanting(world);
   const latigo = buildLatigoFrontage(world);
-  const treeSpots = [...planting.trees, ...latigo.trees];
+  const treeSpots = world.scenery.trees;
   const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
   const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
   const grass = buildLushGrass(world);

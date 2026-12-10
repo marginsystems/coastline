@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
+import { hillsHeightAt, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
 import type { MoundSpec } from '../../../sim/world/malibu.ts';
 import { nearestRoad } from '../../../sim/world/roads.ts';
 import { TOWN_SUN, type TownWeather } from '../../../sim/world/town-weather.ts';
@@ -9,6 +10,8 @@ import { seededRandom } from '../random.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { HILL_TERRAIN } from './hill-terrain.ts';
 import { garageApronDistance } from './town-curbs.ts';
+
+export { HILL_EROSION, HILL_RIDGES, gullyCount, hillsHeightAt, moundErosion, moundRidge, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
 
 export const MEADOW_GROUND = { tileMetres: HILL_TERRAIN.groundMetres, tint: 0xe8e2cc, surface: 'hill_grass' } as const;
 
@@ -27,9 +30,6 @@ export const LUSH_GRASS = {
   sandMargin: 1.5,
   sandFeather: 5,
   shoreMargin: 4,
-  moundSink: 0.35,
-  hillSlopePower: 1.35,
-  ridgeAmplitude: 0.22,
   nearCount: 260_000,
   nearTile: 36,
   nearScale: 0.36,
@@ -78,118 +78,6 @@ export interface LushGrass {
   dispose(): void;
 }
 
-export const HILL_EROSION = {
-  minHeight: 4,
-  gullySpacing: 40,
-  minGullies: 5,
-  depth: 0.085,
-  spurLift: 0.3,
-  width: 0.38,
-  spur: [0.62, 1],
-  warp: 0.95,
-  depthSpread: [0.25, 1.35],
-  bend: 1.4,
-  crest: [0.08, 0.3],
-  profilePower: 1.5,
-  fine: 0.022,
-  fineMetres: [13, 9.5],
-  fineSeed: 0.7,
-  seedX: 0.013,
-  seedZ: 0.029,
-  warpHarmonics: [
-    { order: 2, gain: 1, seed: 1, radial: 0 },
-    { order: 3, gain: 0.6, seed: -1.7, radial: 4 },
-    { order: 5, gain: 0.35, seed: 2.3, radial: -3 },
-  ],
-  hashFrequency: 12.9898,
-  hashSeedFrequency: 78.233,
-  hashScale: 43758.5453,
-} as const;
-
-export function gullyCount(mound: MoundSpec): number {
-  const radius = (mound.rx + mound.rz) / 2;
-  return Math.max(HILL_EROSION.minGullies, Math.round((2 * Math.PI * radius) / HILL_EROSION.gullySpacing));
-}
-
-export function moundErosion(mound: MoundSpec, x: number, z: number): number {
-  if (mound.height < HILL_EROSION.minHeight) return 0;
-  const u = (x - mound.x) / mound.rx;
-  const v = (z - mound.z) / mound.rz;
-  const r = Math.sqrt(u * u + v * v);
-  if (r >= 1) return 0;
-  const theta = Math.atan2(v, u);
-  const seed = mound.x * HILL_EROSION.seedX + mound.z * HILL_EROSION.seedZ;
-  const [lead, second, third] = HILL_EROSION.warpHarmonics;
-  const warp = HILL_EROSION.warp * (
-    lead.gain * Math.sin(lead.order * theta + seed * lead.seed + r * lead.radial)
-    + second.gain * Math.sin(second.order * theta + seed * second.seed + r * second.radial)
-    + third.gain * Math.sin(third.order * theta + seed * third.seed + r * third.radial)
-  ) + r * HILL_EROSION.bend * Math.sin(seed);
-  const count = gullyCount(mound);
-  const phase = (count * theta) / 2 + warp;
-  const channel = Math.abs(Math.sin(phase));
-  const index = Math.floor(phase / Math.PI + 0.5);
-  const which = ((index % count) + count) % count;
-  const pick = Math.abs(Math.sin(which * HILL_EROSION.hashFrequency + seed * HILL_EROSION.hashSeedFrequency)) * HILL_EROSION.hashScale % 1;
-  const [shallow, deep] = HILL_EROSION.depthSpread;
-  const gully = (1 - smoothstep(0, HILL_EROSION.width, channel)) * (shallow + (deep - shallow) * pick);
-  const spur = smoothstep(HILL_EROSION.spur[0], HILL_EROSION.spur[1], channel);
-  const along = Math.sin(Math.PI * r) ** HILL_EROSION.profilePower * smoothstep(HILL_EROSION.crest[0], HILL_EROSION.crest[1], r);
-  const [fineX, fineZ] = HILL_EROSION.fineMetres;
-  const fine = Math.sin((2 * Math.PI * x) / fineX + seed) * Math.sin((2 * Math.PI * z) / fineZ - seed * HILL_EROSION.fineSeed) * HILL_EROSION.fine;
-  return mound.height * along * (HILL_EROSION.depth * (gully - HILL_EROSION.spurLift * spur) + fine);
-}
-
-export const HILL_RIDGES = {
-  minHeight: 10,
-  seed: [0.0173, 0.0311],
-  hashScale: 43758.5453,
-  crest: [0.12, 0.32],
-  axisSpread: 0.7,
-  summitDrop: 0.2,
-  summitWeights: [0.5, 0.5],
-  skew: [0.1, 0.3],
-} as const;
-
-const ridgeHash = (mound: MoundSpec, salt: number): number => {
-  const value = Math.sin(mound.x * HILL_RIDGES.seed[0] + mound.z * HILL_RIDGES.seed[1] + salt * 1.618) * HILL_RIDGES.hashScale;
-  return value - Math.floor(value);
-};
-
-export function moundRidge(mound: MoundSpec, u: number, v: number): { readonly radius: number; readonly summit: number } {
-  const r = Math.hypot(u, v);
-  if (mound.height < HILL_RIDGES.minHeight || r < 1e-9) return { radius: r, summit: 1 };
-  const axis = (mound.rx >= mound.rz ? 0 : Math.PI / 2) + (ridgeHash(mound, 1) - 0.5) * 2 * HILL_RIDGES.axisSpread;
-  const cosine = Math.cos(axis), sine = Math.sin(axis);
-  const along = u * cosine + v * sine, across = v * cosine - u * sine;
-  const crest = lerp(HILL_RIDGES.crest[0], HILL_RIDGES.crest[1], ridgeHash(mound, 2));
-  const reach = Math.hypot(Math.max(Math.abs(along) - crest, 0), across);
-  const rim = Math.hypot(Math.max(Math.abs(along) / r - crest, 0), across / r);
-  const skewSide = ridgeHash(mound, 3) < 0.5 ? -1 : 1;
-  const skew = lerp(HILL_RIDGES.skew[0], HILL_RIDGES.skew[1], ridgeHash(mound, 4)) * skewSide * (across / r);
-  const radius = Math.min(1, reach / rim) ** (1 + skew);
-  const summitEnd = ridgeHash(mound, 5) < 0.5 ? -1 : 1;
-  const t = clamp(along / crest, -1, 1);
-  const shoulder = Math.max(0, -t * summitEnd);
-  const [linear, quadratic] = HILL_RIDGES.summitWeights;
-  const summit = 1 - HILL_RIDGES.summitDrop * shoulder * (linear + quadratic * shoulder);
-  return { radius, summit };
-}
-
-export function moundSurfaceHeight(mound: MoundSpec, x: number, z: number): number {
-  const u = (x - mound.x) / mound.rx;
-  const v = (z - mound.z) / mound.rz;
-  const r2 = u * u + v * v;
-  if (r2 >= 1) return 0;
-  const r = Math.sqrt(r2);
-  const ridge = moundRidge(mound, u, v);
-  const bell = (0.5 + 0.5 * Math.cos(ridge.radius * Math.PI)) ** LUSH_GRASS.hillSlopePower * ridge.summit;
-  const folds = Math.sin(x * 0.015 + z * 0.011) * Math.cos(z * 0.019 - x * 0.008)
-    + 0.45 * Math.sin(x * 0.034 - z * 0.027);
-  const contour = 1 + LUSH_GRASS.ridgeAmplitude * folds * r * (1 - r) * 4;
-  return Math.max(0, mound.height * bell * contour - LUSH_GRASS.moundSink * r - moundErosion(mound, x, z));
-}
-
 export const MOUND_MESH = {
   edgeMetres: 4.5,
   segments: [24, 128],
@@ -226,16 +114,6 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
-}
-
-export function hillsHeightAt(mounds: readonly MoundSpec[], x: number, z: number): number {
-  let height = 0;
-  for (const mound of mounds) {
-    if (Math.abs(x - mound.x) >= mound.rx || Math.abs(z - mound.z) >= mound.rz) continue;
-    const h = moundSurfaceHeight(mound, x, z);
-    if (h > height) height = h;
-  }
-  return height;
 }
 
 export function grassMaskAt(world: World, x: number, z: number): GrassSample {

@@ -6,7 +6,6 @@ import type { World } from '../../../sim/world/world.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
 import { surfaceMaps } from '../surfaces.ts';
-import type { TreeSpot } from '../trees.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { COFFEE_LIGHT_LAYOUT, COFFEE_PARKING } from './latigo-coffee-layout.ts';
 import { coffeeAmbientBake } from './latigo-coffee-light.ts';
@@ -234,10 +233,9 @@ export function buildLatigoFrontage(world: World) {
     return { lot, building, near, far, path, parkingMouth };
   });
   const customers = entries.flatMap(({ lot }) => LATIGO_VISITORS.filter(({ use }) => use === lot.use).map((visitor) => ({ lot, visitor })));
-  const trees: TreeSpot[] = entries.length ? LATIGO_FRONTAGE.planting.map(([x, z, size]) => ({ x, y: 0, z, size, kind: 'broadleaf-compact' })) : [];
   const pose: CoastalPose = { x: 0, y: LATIGO_FRONTAGE.slabY, z: 0, yaw: 0, stride: 0, walking: false, waiting: false };
   return {
-    group, overlays, trees, maxVisitors: customers.length,
+    group, overlays, maxVisitors: customers.length,
     update(x: number, z: number, detail: number) {
       for (const { lot, building, near, far, path, parkingMouth } of entries) {
         const distance = Math.hypot(lot.x - x, lot.z - z);

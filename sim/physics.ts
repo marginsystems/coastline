@@ -167,6 +167,15 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     );
   }
 
+  for (const obstacle of malibu.scenery.obstacles) {
+    const halfHeight = obstacle.height * 0.5;
+    const collider = obstacle.kind === 'tree'
+      ? RAPIER.ColliderDesc.cylinder(halfHeight, obstacle.radius)
+      : RAPIER.ColliderDesc.cuboid(obstacle.halfWidth, halfHeight, obstacle.halfLength)
+        .setRotation({ x: 0, y: M.sin(obstacle.yaw * 0.5), z: 0, w: M.cos(obstacle.yaw * 0.5) });
+    world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
+  }
+
   for (const ramp of malibu.ramps) {
     addRampMesh(RAPIER, world, ramp.x, ramp.z, ramp.yaw, ramp.width, ramp.length, ramp.height);
   }

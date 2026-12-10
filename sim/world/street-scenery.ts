@@ -1,0 +1,112 @@
+import { garageApronDistance } from './garage-site.ts';
+import { LATIGO_FRONTAGE } from './latigo-opening.ts';
+import { onAnyRoad, roadSample } from './roads.ts';
+import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
+import { STREET_CROSSING, type Crossing } from './town.ts';
+import { hullReach } from './vehicle-contact.ts';
+import type { WorldLayout } from './world.ts';
+
+const HYDRANTS = {
+  every: 3,
+  fromLamp: 3,
+  setback: 1.8,
+  width: 0.39,
+  drivewayClearance: 2,
+  modelDepth: 0.524,
+  modelHeight: 2.784,
+} as const;
+
+export const TOWN_TREE_SCALE = {
+  height: 8.6,
+  maxCanopyRadius: 1.84,
+  models: [
+    { canopy: 0.8313666030596262, spread: 1.16, trunkRadius: 0.056, trunkHeight: 0.43 },
+    { canopy: 0.7504615022985283, spread: 1.38, trunkRadius: 0.12, trunkHeight: 0.34 },
+  ],
+} as const;
+
+interface StandingProp {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+interface Hydrant extends StandingProp {
+  readonly model: 'hydrant';
+  readonly yaw: number;
+  readonly width: number;
+}
+
+export type StreetObstacle = StandingProp & { readonly height: number } & (
+  | { readonly kind: 'tree'; readonly radius: number }
+  | { readonly kind: 'hydrant' | 'planter' | 'bin'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
+);
+
+export interface StreetScenery {
+  readonly planting: Yard;
+  readonly trees: readonly TreeSpot[];
+  readonly hydrants: readonly Hydrant[];
+  readonly obstacles: readonly StreetObstacle[];
+}
+
+export function townTreeScale(spot: TreeSpot): { tall: number; across: number; index: 0 | 1 } {
+  const index = spot.kind === 'broadleaf-compact' ? 1 : 0;
+  const model = TOWN_TREE_SCALE.models[index];
+  const tall = spot.size * TOWN_TREE_SCALE.height;
+  const across = Math.min(tall * model.spread, (spot.canopyRadius ?? TOWN_TREE_SCALE.maxCanopyRadius) / model.canopy);
+  return { tall, across, index };
+}
+
+function planHydrants(world: WorldLayout): Hydrant[] {
+  const spots: Hydrant[] = [];
+  for (const { road, lamps } of world.lampRows) {
+    if (road.kind !== 'street') continue;
+    for (const [index, lamp] of lamps.entries()) {
+      if (index % HYDRANTS.every !== 0) continue;
+      const frame = roadSample(road, lamp.index);
+      const lateral = Math.sign(lamp.lateral) * (road.halfWidth + HYDRANTS.setback);
+      const x = frame.x + frame.nx * lateral + frame.tx * HYDRANTS.fromLamp;
+      const z = frame.z + frame.nz * lateral + frame.tz * HYDRANTS.fromLamp;
+      if (onAnyRoad(world.index, x, z, HYDRANTS.width / 2)) continue;
+      if (world.garages.some((garage) => garageApronDistance(garage, x, z) < HYDRANTS.drivewayClearance)) continue;
+      spots.push({ model: 'hydrant', x, z, y: STREET_CROSSING.walkY, yaw: lamp.yaw, width: HYDRANTS.width });
+    }
+  }
+  return spots;
+}
+
+export function planStreetScenery(world: WorldLayout, crossings: readonly Crossing[]): StreetScenery {
+  const planting = planTownPlanting(world, crossings);
+  const trees = [...planting.trees];
+  if (world.blocks.some((block) => block.openingLot)) {
+    for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
+  }
+  const hydrants = planHydrants(world);
+  const obstacles: StreetObstacle[] = [];
+  for (const { x, y, z, yaw, width } of hydrants) {
+    obstacles.push({ kind: 'hydrant', x, y, z, yaw, halfWidth: width / 2, halfLength: width * HYDRANTS.modelDepth / 2, height: width * HYDRANTS.modelHeight });
+  }
+  for (const spot of trees) {
+    const { tall, across, index } = townTreeScale(spot);
+    const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
+    obstacles.push({ kind: 'tree', x: spot.x, y: spot.y, z: spot.z, radius: across * trunkRadius, height: tall * trunkHeight });
+  }
+  for (const bed of planting.beds) {
+    const y = plantingGrade(world, bed.x, bed.z) - PLANTING.groundSink;
+    obstacles.push({ kind: 'planter', x: bed.x, y, z: bed.z, yaw: bed.yaw, halfWidth: bed.width / 2, halfLength: PLANTING.bedDepth / 2, height: bed.height + PLANTING.groundSink });
+  }
+  for (const bin of planting.bins) {
+    const y = plantingGrade(world, bin.x, bin.z) + PLANTING.refusePad[1] - PLANTING.groundSink / 2;
+    const [width, lidHeight, depth] = PLANTING.binLid;
+    const height = PLANTING.binFoot[1] + PLANTING.binBase[1] + lidHeight;
+    const { x, z, yaw } = bin;
+    obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
+  }
+  return { planting, trees, hydrants, obstacles };
+}
+
+export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const reachX = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 1, 0);
+  const reachZ = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 0, 1);
+  return { minX: obstacle.x - reachX, maxX: obstacle.x + reachX, minZ: obstacle.z - reachZ, maxZ: obstacle.z + reachZ };
+}

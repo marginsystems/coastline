@@ -1,3 +1,4 @@
+import type { TreeSpot } from '../../sim/world/town-planting.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { locate, sampleAt, type Track } from '../../sim/track.ts';
@@ -205,15 +206,7 @@ export interface Forest {
   update(x: number, z: number, detailMetres: number): void;
 }
 
-export interface TreeSpot {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly size: number;
-  readonly kind?: 'broadleaf' | 'broadleaf-compact';
-  readonly canopyRadius?: number;
-  readonly tint?: readonly [number, number, number];
-}
+export type { TreeSpot } from '../../sim/world/town-planting.ts';
 
 interface TreePlacement {
   readonly spot: TreeSpot;

@@ -1,5 +1,7 @@
 import { beachRelief } from './beach-profile.ts';
 import { clamp } from '../math.ts';
+import { GARAGE_SITE } from './garage-site.ts';
+import { obstacleBounds, planStreetScenery, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
@@ -45,7 +47,7 @@ interface OverpassSupport {
 
 export type Surface = 'road' | 'sand' | 'grass' | 'water';
 
-export interface World {
+export interface WorldLayout {
   readonly map: WorldMap;
   readonly roads: readonly Road[];
   readonly index: RoadIndex;
@@ -68,6 +70,11 @@ export interface World {
   readonly beachFromX: number;
 }
 
+export interface World extends WorldLayout {
+  readonly scenery: StreetScenery;
+  readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
+}
+
 export const WORLD = {
   streetSetback: 15,
   highwaySetback: 17,
@@ -87,8 +94,8 @@ export const WORLD = {
   warehouseGap: 22,
   roadClearance: 3,
   garageSize: [16, 8, 18],
-  garageBack: 9,
-  garagePadRadius: 9,
+  garageBack: GARAGE_SITE.back,
+  garagePadRadius: GARAGE_SITE.padRadius,
   garageClearance: 30,
   parkClearance: 95,
   cellMetres: 40,
@@ -305,18 +312,25 @@ export function buildWorld(map: WorldMap): World {
   const beachLine: number[] = [];
   for (let x = beachFromX; x <= map.bounds.maxX; x += WORLD.beachStepMetres) beachLine.push(pchZ(loop, x) + loop.halfWidth + WORLD.sandBeyondRoad);
   const bridge = townBridge({ roads });
+  const crossings = townCrossings({ roads });
   const lampRows = map.id === MALIBU.id ? planTownLamps(roads, [
-    ...townCrossings({ roads }), ...(bridge ? [bridge] : []),
+    ...crossings, ...(bridge ? [bridge] : []),
     ...HIGHWAY_GUIDES.positions.map(([at, direction]) => ({ road: loop, s: highwaySignSample(loop, at, direction).s })),
   ], TOWN.sidewalkWidth, index) : [];
   const lampPosts = lampRows.flatMap((row) => row.lamps);
   const facades = planFacades(blocks, roadsidePairs(blocks, index));
   const homes = new Map<Block, HomeLayout>();
   for (const block of blocks) if (block.kind === 'house') homes.set(block, layoutHome(block, index, facades.get(block)?.form ?? 0));
-  return { map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []), garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts, lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX };
+  const layout: WorldLayout = {
+    map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []),
+    garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
+    lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
+  };
+  const scenery = planStreetScenery(layout, crossings);
+  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleBounds)) };
 }
 
-export function sandStartAt(world: World, x: number): number {
+export function sandStartAt(world: WorldLayout, x: number): number {
   const at = clamp(Math.round((x - world.beachFromX) / WORLD.beachStepMetres), 0, world.beachLine.length - 1);
   return world.beachLine[at] ?? world.map.shoreZ;
 }
@@ -357,7 +371,7 @@ export function groundHeight(world: World, x: number, z: number): number {
   return sandHeight > 0 && !onAnyRoad(world.index, x, z) ? sandHeight : 0;
 }
 
-export function blocksNear(world: World, x: number, z: number, radius = 0): readonly number[] {
+export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
   const minCx = Math.floor((x - radius) / WORLD.cellMetres), maxCx = Math.floor((x + radius) / WORLD.cellMetres);
   const minCz = Math.floor((z - radius) / WORLD.cellMetres), maxCz = Math.floor((z + radius) / WORLD.cellMetres);
   if (minCx === maxCx && minCz === maxCz) return world.blockCells.get(blockCellKey(minCx, minCz)) ?? [];
@@ -427,6 +441,11 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (!singleCell) seenBlocks.clear();
   };
   visit(world.blockCells, considerBlock);
+  visit(world.obstacleCells, (i) => {
+    const obstacle = world.scenery.obstacles[i];
+    if (!obstacle || bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
+    consider(pushOutOfObstacle(obstacle, x, z, radius, body));
+  });
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
     const post = world.lampPosts[i];
     if (!post) return;
@@ -458,6 +477,34 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
 function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
   if (!hit) return null;
   return { x: hit.nx * hit.overlap, z: hit.nz * hit.overlap, nx: hit.nx, nz: hit.nz, depth: hit.overlap };
+}
+
+function pushOutOfObstacle(obstacle: StreetObstacle, x: number, z: number, radius: number, body?: Footprint): Push | null {
+  const dx = x - obstacle.x, dz = z - obstacle.z;
+  if (obstacle.kind === 'tree' && !body) {
+    const distance = Math.hypot(dx, dz), depth = radius + obstacle.radius - distance;
+    if (depth <= 0) return null;
+    const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
+    return { x: nx * depth, z: nz * depth, nx, nz, depth };
+  }
+  if (obstacle.kind !== 'tree' && body) {
+    return pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
+      obstacle.x, obstacle.z, obstacle.yaw, obstacle.halfWidth, obstacle.halfLength));
+  }
+  const footprint = obstacle.kind === 'tree' ? body : obstacle;
+  if (!footprint) return null;
+  const sine = Math.sin(footprint.yaw), cosine = Math.cos(footprint.yaw);
+  const direction = obstacle.kind === 'tree' ? -1 : 1;
+  const hit = circleOutOfBox({
+    minX: -footprint.halfWidth, maxX: footprint.halfWidth,
+    minZ: -footprint.halfLength, maxZ: footprint.halfLength,
+  }, direction * (dx * cosine - dz * sine), direction * (dx * sine + dz * cosine),
+  obstacle.kind === 'tree' ? obstacle.radius : radius);
+  if (!hit || hit.depth <= 0) return null;
+  return {
+    x: direction * (hit.x * cosine + hit.z * sine), z: direction * (hit.z * cosine - hit.x * sine),
+    nx: direction * (hit.nx * cosine + hit.nz * sine), nz: direction * (hit.nz * cosine - hit.nx * sine), depth: hit.depth,
+  };
 }
 
 export function circleOutOfBox(block: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, radius: number): Push | null {
