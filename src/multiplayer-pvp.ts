@@ -247,6 +247,15 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     }
   };
 
+  const flushPendingBuilds = (): void => {
+    if (deps.net.state !== 'online') return;
+    for (const build of knownBuilds.values()) {
+      if (build.sentOnline) continue;
+      if (!deps.net.sendEvent({ k: 'badd', bk: build.kind, x: build.x, y: build.y, z: build.z, yaw: build.yaw })) break;
+      build.sentOnline = true;
+    }
+  };
+
   deps.sim.remoteShotClip = (origin, dir, maxDist) => {
     const remotes = deps.getRemotes();
     if (remotes.length === 0) return null;
@@ -298,6 +307,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     },
     relayLocalEvent(evt, txOverride, tyOverride, tzOverride, impOverride, headshotOverride) {
       flushPendingBreaks();
+      flushPendingBuilds();
       if (evt.kind === 'build-placed') {
         const piece = deps.sim.builds.pieces.find((p) => p.id === evt.pieceId);
         if (piece) {
@@ -344,6 +354,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     },
     stepVehicleRams(heroVeh, isDriving, remotes, dt) {
       flushPendingBreaks();
+      flushPendingBuilds();
       for (const [id, left] of ramCooldowns.entries()) {
         if (left <= dt) ramCooldowns.delete(id);
         else ramCooldowns.set(id, left - dt);
