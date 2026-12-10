@@ -202,6 +202,16 @@ try {
   const buildBarHidden = await page.locator('.of-build-bar.show').count();
   check(buildBarHidden === 0, 'Digit1 returns cleanly from build mode to combat weapon');
 
+  const wpVisible = await page.locator('.of-waypoint.show').count();
+  check(wpVisible === 1, '3D/screen-edge objective waypoint renders cleanly');
+
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(150);
+  const lobbyShown = await page.locator('.of-lobby-board.show').count();
+  check(lobbyShown === 1, 'KeyP opens Malibu live lobby scoreboard');
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(120);
+
   const perf = (await page.locator('.perf').textContent().catch(() => '')) || '';
   console.log(`  [INFO] PERF: ${perf}`);
   if (process.env['QA_SHOTS'] === '1') {

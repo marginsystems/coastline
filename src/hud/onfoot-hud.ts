@@ -4,7 +4,7 @@ import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
 export interface OnFootHud {
-  update(sim: CoastlineSim, buildKind: BuildKind | null, locked: boolean, dt: number): void;
+  update(sim: CoastlineSim, buildKind: BuildKind | null, locked: boolean, ads: boolean, dt: number): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
   kickCrosshair(px: number): void;
@@ -32,10 +32,11 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
 
   const crosshair = el('div', 'of-crosshair');
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
+  const sniperScope = el('div', 'of-sniper-scope');
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click aim · WASD Move · R Reload · F Car · Y Call Coupe · B Build · H Shoulder');
+  const lockHint = el('div', 'of-lock-hint', 'Click aim · WASD Move · R Reload · F Car · Y Call Coupe · B Build · H Shoulder · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -76,7 +77,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
+  wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
   root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, wrap);
 
   let hitTimer = 0;
@@ -117,7 +118,7 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, dt) {
+    update(sim, buildKind, locked, ads, dt) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -156,11 +157,17 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
       if (!onFoot) return;
 
       const speed = Math.hypot(p.vx, p.vz);
+      const curWeapon = activeWeapon(h.inv);
+      const scopedSniper = curWeapon?.id === 'sniper' && ads && buildKind === null && p.alive && !p.ragdoll;
+      sniperScope.classList.toggle('show', scopedSniper);
       xhKick *= Math.exp(-14 * dt);
-      const targetR = 7 + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
+      const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
+      const targetR = baseR + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
       xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
       crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
-      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll);
+      crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
+      crosshair.dataset['ads'] = ads ? 'on' : 'off';
+      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
 
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       reloadRing.classList.toggle('show', reloading && p.alive);
