@@ -65,20 +65,17 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const def = WEAPONS[evt.weapon];
       const remotes = s.getRemotes?.() ?? [];
       const wSlot = activeWeapon(s.sim.primaryHuman().inv);
-      const remoteHit = s.pvp?.resolveShotAgainstRemotes(evt, ox, oy, oz, wSlot?.rarity ?? 'rare', remotes) ?? null;
-      if (remoteHit) {
-        s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a');
-        continue;
-      }
+      const remoteHit = s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null;
       if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;
         const dz = evt.tz - evt.oz;
         const dist = Math.hypot(dx, dy, dz) || 1;
+        const trafficLimit = remoteHit ? Math.min(dist, remoteHit.t) : dist;
         trafficHit = s.activity.shootTraffic(
           { x: evt.ox, y: evt.oy, z: evt.oz },
           { x: dx / dist, y: dy / dist, z: dz / dist },
-          dist,
+          trafficLimit,
           def.damage,
         );
       }
@@ -93,6 +90,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           s.combatSfx.playExplosion();
         }
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+      } else if (remoteHit) {
+        s.pvp?.commitShotRemoteHit(evt, remoteHit, ox, oy, oz);
+        s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
         s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
         if (evt.impact === 'actor') {
