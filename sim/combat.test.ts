@@ -32,6 +32,7 @@ test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-rel
   const frames = new Map<number, InputFrame>();
   frames.set(1, { b: BTN.ACTIVE | BTN.FIRE | BTN.FIRE_P, yaw: 0, pitch: -0.1 });
   const evts = sim.step(frames);
+  assert.ok(evts.some((e) => e.kind === 'shot' && e.impact === 'vehicle'));
   assert.ok(evts.some((e) => e.kind === 'vehicle-hit'), 'expected vehicle-hit when shooting coupe');
   assert.ok(evts.some((e) => e.kind === 'reload'), 'expected auto-reload when firing last round');
   assert.ok(coupe.hp < 350);
@@ -51,6 +52,24 @@ test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-rel
   assert.ok(hitEvts.some((e) => e.kind === 'player-damaged'), 'expected player-damaged from traffic impact');
   assert.ok(h.player.ragdoll !== null, 'expected ragdoll launch from traffic car hit');
   assert.ok(h.player.shield < 50 || h.player.hp < 100);
+});
+
+test('shot events distinguish a solid impact from reaching maximum range', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const shooter = sim.primaryHuman();
+  placePlayerOnFoot(shooter.player, 0, 70, 0, 0);
+  shooter.player.pitch = 0.5;
+  const shoot = () => {
+    shooter.inv.cooldown = 0;
+    const events: SimEvent[] = [];
+    assert.ok(fireActorWeapon(shooter, [], true, 0, sim.world, createRng(42), [], [], sim.loot, () => {}, events));
+    const shot = events.find((event) => event.kind === 'shot');
+    assert.ok(shot);
+    return shot;
+  };
+  assert.equal(shoot().impact, 'range');
+  sim.world.dynamicColliders = [{ minX: -1, maxX: 1, minY: 70, maxY: 76, minZ: 3, maxZ: 4 }];
+  assert.equal(shoot().impact, 'world');
 });
 
 test('a direct shot breaks a storefront after the pellet group while nearer cover protects it', async () => {
@@ -87,7 +106,7 @@ test('a direct shot breaks a storefront after the pellet group while nearer cove
         world.dynamicColliders = [];
         const paneShots = shoot().filter((event) => event.kind === 'shot');
         assert.ok(paneShots.length > 1);
-        assert.ok(paneShots.every((event) => event.hitActorId === null));
+        assert.ok(paneShots.every((event) => event.impact === 'world'));
         assert.ok(shop.impact, 'a direct hit breaks the pane');
         assert.equal(target.player.hp, 100);
         assert.equal(world.blockedAt(x, 0, z, 1.7), null, 'the opening admits the player');

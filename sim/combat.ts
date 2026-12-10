@@ -22,7 +22,7 @@ export const COMBAT_RULES = {
 
 export type SimEvent =
   | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
-  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean }
+  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' }
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
@@ -335,6 +335,7 @@ export function fireActorWeapon(
       tz,
       hitActorId: hitTarget ? hitTarget.target.id : null,
       headshot: hitTarget?.zone === 'head',
+      impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : wallDist < def.range ? 'world' : 'range',
     });
 
     if (hitTarget) {

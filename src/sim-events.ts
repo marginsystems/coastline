@@ -55,29 +55,37 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.cameraRig.kickFov(evt.weapon === 'shotgun' ? 2.4 : evt.weapon === 'sniper' ? 3.2 : 0.75);
         s.onFootHud.kickCrosshair(evt.weapon === 'shotgun' ? 18 : 7.5);
       }
-      s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
-      s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, evt.hitActorId !== null ? 5 : 7, evt.hitActorId !== null ? 0xff6b5b : 0xffcf5c);
       s.combatSfx.playShot(evt.weapon, Math.hypot(ox - hp.x, oz - hp.z));
-      if (evt.actorId === 1 && evt.hitActorId === null) {
-        const def = WEAPONS[evt.weapon];
+      let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
+      const def = WEAPONS[evt.weapon];
+      if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;
         const dz = evt.tz - evt.oz;
         const dist = Math.hypot(dx, dy, dz) || 1;
-        const tHit = s.activity.shootTraffic(
+        trafficHit = s.activity.shootTraffic(
           { x: evt.ox, y: evt.oy, z: evt.oz },
           { x: dx / dist, y: dy / dist, z: dz / dist },
           dist,
           def.damage,
         );
-        if (tHit) {
-          s.fx.spawnImpactSparks(tHit.x, tHit.y, tHit.z, tHit.destroyed ? 18 : 8, 0xffa53b);
-          s.damageNumbers.spawn(`traffic-${Math.round(tHit.x)}-${Math.round(tHit.z)}`, tHit.x, tHit.y, tHit.z, def.damage, 'vehicle');
-          s.combatSfx.playVehicleHit();
-          if (tHit.destroyed) {
-            s.fx.spawnExplosion(tHit.x, tHit.y + 0.5, tHit.z);
-            s.combatSfx.playExplosion();
-          }
+      }
+      if (trafficHit) {
+        const { x, y, z, destroyed } = trafficHit;
+        s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot);
+        s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
+        s.damageNumbers.spawn(`traffic-${Math.round(x)}-${Math.round(z)}`, x, y, z, def.damage, 'vehicle');
+        s.combatSfx.playVehicleHit();
+        if (destroyed) {
+          s.fx.spawnExplosion(x, y + 0.5, z);
+          s.combatSfx.playExplosion();
+        }
+      } else {
+        s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
+        if (evt.impact === 'actor') {
+          s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
+        } else if (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1)) {
+          s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
         }
       }
     } else if (evt.kind === 'hit' && evt.shooterId === 1) {
