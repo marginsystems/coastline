@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const PLAYWRIGHT_CANDIDATES = [
   resolve(process.cwd(), 'node_modules/playwright/index.mjs'),
@@ -10,7 +11,7 @@ if (!pwPath) {
   console.error('Playwright not found. Install playwright or set path.');
   process.exit(1);
 }
-const { chromium } = await import(pwPath);
+const { chromium } = await import(pathToFileURL(pwPath).href);
 
 const targetUrl = process.env.QA_URL || 'http://localhost:4198/';
 const ownServer = !process.env.QA_URL;
@@ -28,7 +29,6 @@ if (ownServer) {
     cwd: process.cwd(),
     stdio: 'ignore',
   });
-  await new Promise((r) => setTimeout(r, 1500));
 }
 
 const failures = [];
@@ -41,6 +41,17 @@ const check = (cond, msg) => {
 };
 
 try {
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    try {
+      await fetch(targetUrl);
+      break;
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const page = await ctx.newPage();
   page.on('pageerror', (err) => consoleErrors.push(`PAGEERROR: ${err.message}`));
