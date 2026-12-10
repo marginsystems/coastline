@@ -32,8 +32,10 @@ import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
-import { createNetSession } from './net-session.ts';
+import { createMultiplayerPvp } from './multiplayer-pvp.ts';
+import { createNetSession, type RemoteActorView } from './net-session.ts';
 import { dispatchSimEvents } from './sim-events.ts';
+import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO, pursuitIntensity } from './open-world/pursuit-audio.ts';
 import { element, readStorage, writeStorage } from './page.ts';
@@ -346,6 +348,8 @@ async function boot(): Promise<void> {
   const copList: FleetCar[] = [];
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
+  const extraDots: MapDot[] = [];
+  let latestRemotes: readonly RemoteActorView[] = [];
 
   await Promise.all([
     stage.compile(stage.scene).catch((error: unknown) => console.error(error)),
@@ -353,13 +357,17 @@ async function boot(): Promise<void> {
   ]);
   stage.primeNextFrame();
 
+  const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
+  const pvp = createMultiplayerPvp({
+    sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
+    dispatchEvents: processEvents,
+  });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
-    activity: openWorld.activity,
-    playVaried,
+    activity: openWorld.activity, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; },
   };
-  const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
+  net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
 
   const frame = (nowMs: number): void => {
     requestAnimationFrame(frame);
@@ -586,20 +594,19 @@ async function boot(): Promise<void> {
     carFx.beginNearbyExhaust(stage.camera.position.x, stage.camera.position.z, tier.trafficExhaustMetres);
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
 
+    const myRelProg = human.inv.reloading > 0 && human.inv.reloadTotal > 0 ? 1 - human.inv.reloading / human.inv.reloadTotal : 0;
     net.sendPose({
-      x: isDriving && heroVeh ? carX : player.x,
-      y: isDriving && heroVeh ? carY : player.y,
-      z: isDriving && heroVeh ? carZ : player.z,
-      yaw: isDriving && heroVeh ? carYaw : player.yaw,
-      pitch: isDriving ? 0 : player.pitch,
-      hp: player.hp,
-      shield: player.shield,
-      alive: player.alive,
-      driving: isDriving && heroVeh !== null,
-      speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz),
-      paint: heroVeh?.paint ?? heroPaint,
+      x: isDriving && heroVeh ? carX : player.x, y: isDriving && heroVeh ? carY : player.y, z: isDriving && heroVeh ? carZ : player.z,
+      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
+      hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
+      speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
+      weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
+      reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
+      hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });
     const remotes = net.remoteActors(dt);
+    latestRemotes = remotes;
+    pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
 
     if (parkedFleet) {
       parkedList.length = 0;
@@ -691,19 +698,23 @@ async function boot(): Promise<void> {
     }
 
     tagViews.length = 0;
+    extraDots.length = 0;
+    if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
     for (const remote of remotes) {
       if (!remote.driving) {
         activeActorIds.add(remote.id);
         const rig = rigPool.getOrCreate(remote.id, 0x38bdf8);
         rig.update({
-          dt, player: remote.player, weapon: 'ar', activeHeal: null, hammerActive: false, hammerSwing: 0,
-          ads: false, reloading: false, reloadProgress: 0, openingChest: false, consuming: false, steerAngle: 0,
-          ground: groundProbe, skipFootIk: true,
+          dt, player: remote.player, weapon: remote.weapon, activeHeal: null, hammerActive: remote.hammerActive, hammerSwing: 0,
+          ads: remote.ads, reloading: remote.reloading, reloadProgress: remote.reloadProgress, openingChest: false, consuming: false,
+          steerAngle: remote.steer, ground: groundProbe, skipFootIk: true,
         });
       }
+      if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: 'friend', flash: false });
+      const tagName = remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name;
       tagViews.push({
-        id: String(remote.id), name: remote.name,
-        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: false,
+        id: String(remote.id), name: tagName,
+        x: remote.player.x, y: remote.player.y - (remote.driving ? 0.15 : 0.1), z: remote.player.z, wanted: remote.kills >= 3,
       });
     }
     rigPool.prune(activeActorIds);
@@ -756,14 +767,8 @@ async function boot(): Promise<void> {
     }, dt);
 
     garageSession.updateHud(
-      sim,
-      focusX,
-      focusZ,
-      focusYaw,
-      heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
-      isDriving ? (heroVeh?.car.speed ?? 0) : 0,
-      isDriving,
-      dt,
+      sim, focusX, focusZ, focusYaw, heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
+      isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
     onFootHud.update(sim, buildKind, controls.locked, dt);
     damageNumbers.update(dt);
