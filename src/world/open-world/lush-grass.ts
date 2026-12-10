@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 import type { MoundSpec } from '../../../sim/world/malibu.ts';
 import { nearestRoad } from '../../../sim/world/roads.ts';
-import { townSunZ, type TownWeather } from '../../../sim/world/town-weather.ts';
+import { TOWN_SUN, type TownWeather } from '../../../sim/world/town-weather.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { seededRandom } from '../random.ts';
@@ -652,15 +652,7 @@ export function buildLushGrass(world: World): LushGrass {
       shared.uCenter.value.set(x, z);
       shared.uCar.value.set(x, 0, z);
 
-      const sunX = -Math.cos(weather.angle);
-      const sunY = Math.sin(weather.angle) * 0.82;
-      const sunZ = townSunZ(weather.day);
-      const blend = weather.day * 2 - 1;
-      shared.uSunDir.value.set(
-        sunX * blend,
-        Math.max(Math.abs(sunY), 0.2),
-        sunZ * blend - (1 - Math.abs(blend)) * 0.5,
-      ).normalize();
+      shared.uSunDir.value.set(...TOWN_SUN);
 
       const daySunIntensity = lerp(LUSH_GRASS.daySunStrength, LUSH_GRASS.stormSunStrength, weather.clouds * weather.clouds);
       const moonIntensity = LUSH_GRASS.nightMoonStrength * (1 - weather.clouds * 0.45);

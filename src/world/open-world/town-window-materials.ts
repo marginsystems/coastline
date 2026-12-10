@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
+
+export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
+
+const WINDOW_MATERIAL = {
+  paneFootprint: [0.18, 0.54],
+  litRoughness: [0.25, 0.56],
+  glassRoughness: [0.23, 0.53],
+  minPaneEnergy: 0.38,
+} as const;
+
+export function townWindowMaterials() {
+  const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8eb, emissiveIntensity: 0.32, roughness: WINDOW_MATERIAL.litRoughness[0], metalness: 0.22 });
+  const paneDay = { value: 0 };
+  const paneSeconds = { value: 0 };
+  const paneActivityVertex = 'attribute float aRoomActivity;\nvarying float vRoomActivity;';
+  const paneActivityFragment = `uniform float uPaneSeconds;
+varying float vRoomActivity;
+${WINDOW_ACTIVITY_GLSL}`;
+  lit.customProgramCacheKey = () => 'malibu-lit-window';
+  lit.onBeforeCompile = (shader) => {
+    shader.uniforms.uPaneDay = paneDay;
+    shader.uniforms.uPaneSeconds = paneSeconds;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${paneActivityVertex}\nvarying vec2 vPaneUv;\nvarying vec3 vPaneCentre;\nvarying vec3 vPaneFacing;\nvarying float vPaneExtent;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vPaneUv = uv;
+vRoomActivity = aRoomActivity;
+vPaneExtent = 0.0;
+vPaneFacing = normal;
+vec4 paneCentre = vec4(0.0, 0.0, 0.0, 1.0);
+#ifdef USE_INSTANCING
+  paneCentre = instanceMatrix * paneCentre;
+  vPaneFacing = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vPaneExtent = min(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+#endif
+vPaneCentre = (modelMatrix * paneCentre).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vPaneUv;
+varying vec3 vPaneCentre;
+varying vec3 vPaneFacing;
+varying float vPaneExtent;
+uniform float uPaneDay;
+${paneActivityFragment}
+float paneHash(vec3 p){ return fract(sin(dot(p, vec3(41.7, 87.6, 289.3))) * 43758.5453); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float roomSeed = paneHash(vPaneCentre);
+float roomStyle = paneHash(vPaneCentre + vec3(2.7, 8.2, 1.5));
+vec2 edgeDistance = min(vPaneUv, 1.0 - vPaneUv);
+float frameFade = smoothstep(0.0, 0.08, min(edgeDistance.x, edgeDistance.y));
+vec2 paneFootprint = fwidth(vPaneUv);
+float paneSoftening = smoothstep(${WINDOW_MATERIAL.paneFootprint.join(', ')}, max(paneFootprint.x, paneFootprint.y));
+float interiorShade = mix(0.57, 1.16, smoothstep(0.05, 0.93, vPaneUv.y));
+if (roomStyle < 0.36) {
+  float hem = mix(0.17, 0.83, roomSeed);
+  float band = 0.87 + 0.13 * cos(vPaneUv.y * 46.0) * (1.0 - smoothstep(1.5, 3.14, paneFootprint.y * 46.0));
+  interiorShade *= mix(1.0, band * 0.46, smoothstep(hem - 0.02, hem + 0.02, vPaneUv.y));
+} else if (roomStyle < 0.72) {
+  float gapFrom = mix(0.02, 0.39, roomSeed);
+  float gapTo = mix(0.53, 0.98, roomSeed);
+  float fabric = 1.0 - smoothstep(gapFrom - 0.02, gapFrom + 0.02, vPaneUv.x) * (1.0 - smoothstep(gapTo - 0.02, gapTo + 0.02, vPaneUv.x));
+  float folds = 0.79 + 0.21 * cos(vPaneUv.x * 63.0) * (1.0 - smoothstep(1.5, 3.14, paneFootprint.x * 63.0));
+  interiorShade *= mix(1.0, folds * 0.42, fabric);
+} else {
+  float hotspot = 1.0 - smoothstep(0.08, 0.86, distance(vPaneUv, vec2(mix(0.2, 0.79, roomSeed), 0.77)));
+  interiorShade *= mix(0.53, 1.05, hotspot);
+}
+interiorShade = mix(interiorShade * mix(0.39, 1.0, frameFade), 0.74, paneSoftening) * mix(0.53, 1.19, roomSeed);
+diffuseColor.rgb *= interiorShade;
+float daylightPane = uPaneDay * smoothstep(0.65, 1.05, vPaneExtent);
+float facing = abs(dot(normalize(cameraPosition - vPaneCentre), normalize(vPaneFacing)));
+float skyShare = (1.0 - facing) * (1.0 - facing) * daylightPane;
+vec3 skyGlass = mix(vec3(0.10, 0.14, 0.16), vec3(0.24, 0.31, 0.34), vPaneUv.y);
+diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.55, daylightPane), skyGlass, skyShare);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.litRoughness[1]}, paneSoftening);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance *= interiorShade * diffuseColor.rgb * mix(1.0, ${WINDOW_MATERIAL.minPaneEnergy}, paneSoftening);
+if (vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, roomSeed) * frameFade * (1.0 - paneSoftening) * interiorShade;`);
+  };
+  const glass = new THREE.MeshStandardMaterial({ roughness: WINDOW_MATERIAL.glassRoughness[0], metalness: 0.22, envMapIntensity: 1.4 });
+  glass.customProgramCacheKey = () => 'malibu-architectural-glass';
+  glass.onBeforeCompile = (shader) => {
+    shader.uniforms.uPaneSeconds = paneSeconds;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nvarying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityVertex}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vGlassUv = uv;
+vRoomActivity = aRoomActivity;
+vec4 glassPos = vec4(transformed, 1.0);
+vec3 glassNorm = objectNormal;
+vPaneMetres = vec2(1.0);
+vec4 glassCentre = vec4(0.0, 0.0, 0.0, 1.0);
+#ifdef USE_INSTANCING
+  glassPos = instanceMatrix * glassPos;
+  glassCentre = instanceMatrix * glassCentre;
+  glassNorm = mat3(instanceMatrix) * glassNorm;
+  vPaneMetres = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+#endif
+vGlassWorld = (modelMatrix * glassPos).xyz;
+vGlassCentre = (modelMatrix * glassCentre).xyz;
+vGlassNormal = normalize(mat3(modelMatrix) * glassNorm);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nvarying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityFragment}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 glassView = normalize(cameraPosition - vGlassWorld);
+float fresnel = pow(max(1.0 - abs(dot(normalize(vGlassNormal), glassView)), 0.0), 2.4);
+vec2 edgeDistance = min(vGlassUv, 1.0 - vGlassUv);
+vec2 glassFootprint = fwidth(vGlassUv);
+float glassSoftening = smoothstep(${WINDOW_MATERIAL.paneFootprint.join(', ')}, max(glassFootprint.x, glassFootprint.y));
+float frameEdge = smoothstep(0.0, 0.08, min(edgeDistance.x, edgeDistance.y));
+vec3 skyTint = mix(vec3(0.14, 0.22, 0.28), vec3(0.42, 0.54, 0.64), smoothstep(0.1, 0.95, vGlassUv.y));
+vec3 paneTone = mix(diffuseColor.rgb * 0.7, skyTint, 0.2 + 0.52 * fresnel);
+float shadeStyle = fract(sin(dot(vGlassCentre, vec3(14.1, 57.3, 83.7))) * 12515.3);
+float treatment = fract(shadeStyle * 8.31);
+float reveal = smoothstep(0.85, 1.5, min(vPaneMetres.x, vPaneMetres.y)) * (1.0 - fresnel) * (1.0 - glassSoftening);
+if (reveal > 0.0 && abs(vGlassNormal.y) < 0.5) {
+  vec3 paneRight = normalize(cross(vec3(0.0, 1.0, 0.0), vGlassNormal));
+  vec2 acrossPane = vec2(dot(glassView, paneRight), glassView.y);
+  vec2 rearUv = vGlassUv - acrossPane * (mix(0.65, 1.35, treatment) / max(dot(glassView, vGlassNormal), 0.15)) / max(vPaneMetres, vec2(0.1));
+  vec2 feather = max(glassFootprint * 1.5, vec2(0.009));
+  vec2 backWall = smoothstep(-feather, feather, rearUv) * (1.0 - smoothstep(1.0-feather, 1.0+feather, rearUv));
+  vec3 jamb = mix(vec3(0.13, 0.112, 0.09), vec3(0.24, 0.23, 0.20), smoothstep(0.08, 0.88, rearUv.y));
+  vec3 inside = mix(jamb, vec3(0.105, 0.122, 0.13) * mix(0.8, 1.3, treatment), backWall.x * backWall.y);
+  paneTone = mix(paneTone, inside, reveal * 0.55);
+}
+if (shadeStyle < 0.36) {
+  float bottomBar = mix(0.22, 0.83, treatment);
+  float hem = max(0.025, 0.5 * glassFootprint.y);
+  float shade = smoothstep(bottomBar - hem, bottomBar + hem, vGlassUv.y);
+  float slats = 0.88 + 0.12 * cos(vGlassUv.y * 43.0) * (1.0 - smoothstep(1.5, 3.14, glassFootprint.y * 43.0));
+  paneTone = mix(paneTone, vec3(0.19, 0.185, 0.16) * slats, shade * (0.67 - fresnel * 0.37));
+} else if (shadeStyle < 0.58) {
+  float curtain = 1.0 - smoothstep(0.03, 0.07, min(abs(vGlassUv.x - treatment * 0.34), abs(1.0 - vGlassUv.x)));
+  paneTone = mix(paneTone, vec3(0.27, 0.25, 0.22), curtain * 0.46);
+}
+diffuseColor.rgb = mix(paneTone * mix(0.45, 1.0, frameEdge), skyTint * 0.72, glassSoftening);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.glassRoughness[1]}, glassSoftening);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, shadeStyle) * frameEdge * (1.0 - glassSoftening) * (1.0 - fresnel);`);
+  };
+  return { lit, glass, paneDay, paneSeconds };
+}

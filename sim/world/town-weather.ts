@@ -1,8 +1,9 @@
 import { clamp, lerp, mod, smoothstep } from '../math.ts';
 
 export const TOWN_WEATHER = {
-  daySeconds: 16 * 60,
   startingHour: 16.7,
+  verticalSunScale: 0.82,
+  duskElevation: [0.05, 0.45],
   cloudSeconds: 187,
   firstBandOffset: 0.72,
   cloudBandSeconds: 329,
@@ -20,18 +21,21 @@ export interface TownWeather {
   day: number; dusk: number; angle: number; clouds: number; rain: number;
 }
 
-export function townSunZ(day: number): number {
-  return lerp(...TOWN_WEATHER.sunZ, day);
-}
+const angle = (TOWN_WEATHER.startingHour / 24 - 0.25) * Math.PI * 2;
+const elevation = Math.sin(angle);
+const daylight = smoothstep(...TOWN_WEATHER.twilight, elevation);
+const dusk = 1 - smoothstep(...TOWN_WEATHER.duskElevation, Math.abs(elevation));
+const sunX = -Math.cos(angle);
+const sunY = elevation * TOWN_WEATHER.verticalSunScale;
+const sunZ = lerp(...TOWN_WEATHER.sunZ, daylight);
+const length = Math.hypot(sunX, sunY, sunZ);
+export const TOWN_SUN = [sunX / length, sunY / length, sunZ / length] as const;
 
 export function townWeather(seconds: number, out: TownWeather = { day: 0, dusk: 0, angle: 0, clouds: 0, rain: 0 }): TownWeather {
-  const fixedDay = TOWN_WEATHER.startingHour / 24;
-  const angle = (fixedDay - 0.25) * Math.PI * 2;
-  const elevation = Math.sin(angle);
   const bank = Math.sin((seconds / TOWN_WEATHER.cloudSeconds + TOWN_WEATHER.firstBandOffset) * Math.PI * 2);
   const passing = Math.sin((seconds / TOWN_WEATHER.cloudBandSeconds + TOWN_WEATHER.secondBandOffset) * Math.PI * 2);
-  out.day = smoothstep(...TOWN_WEATHER.twilight, elevation);
-  out.dusk = 1 - smoothstep(0.05, 0.45, Math.abs(elevation));
+  out.day = daylight;
+  out.dusk = dusk;
   out.angle = angle;
   out.clouds = clamp(0.5 + bank * 0.29 + passing * 0.23, 0.13, 0.98);
   out.rain = smoothstep(...TOWN_WEATHER.rain, out.clouds);
