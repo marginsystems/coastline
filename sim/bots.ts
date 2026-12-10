@@ -237,7 +237,7 @@ export function botThink(
   let nearestEnemy: TargetView | null = null;
   let nearestDist: number = BOT_TUNE.sightRange;
   const eye = { x: p.x, y: p.y + 1.45, z: p.z };
-  if (doThink || bot.cachedTargetId === null) {
+  if (doThink) {
     for (const t of targets) {
       if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
       const d = M.hypot(t.x - p.x, t.z - p.z);
@@ -253,7 +253,7 @@ export function botThink(
       }
     }
     bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
-  } else {
+  } else if (bot.cachedTargetId !== null) {
     const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
     if (cached) {
       const d = M.hypot(cached.x - p.x, cached.z - p.z);
