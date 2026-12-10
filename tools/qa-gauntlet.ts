@@ -157,6 +157,9 @@ try {
   const objText = (await page.locator('.of-objective').textContent()) ?? '';
   check(objVisible === 1 && /\d+m\s+·\s+\$\d+/.test(objText), `Live Malibu objective pill active (${objText})`);
 
+  const driveCash = (await page.locator('.score .cash').textContent().catch(() => '')) ?? '';
+  check(/^\$\d/.test(driveCash.trim()), `Driving HUD displays live cash balance (${driveCash.trim()})`);
+
   await page.keyboard.press('KeyJ');
   await page.waitForTimeout(350);
   const sprintObj = (await page.locator('.of-objective').textContent()) ?? '';
@@ -232,11 +235,12 @@ try {
 
   await page.keyboard.press('KeyU');
   const sawQuickHeal = await page.waitForFunction(
-    () => (document.querySelector('.of-prompt.show')?.textContent ?? '').includes('Using Mini Shield'),
+    () => (document.querySelector('.of-prompt.show')?.textContent ?? '').includes('Using Mini Shield')
+      && document.querySelector('.of-reload-ring.show[data-action="heal-shield"]') !== null,
     undefined,
     { timeout: 1500 },
   ).then(() => true).catch(() => false);
-  check(sawQuickHeal, 'KeyU starts smart quick-heal immediately on foot');
+  check(sawQuickHeal, 'KeyU starts smart quick-heal with live shield action ring on foot');
   await page.waitForTimeout(1200);
   const shieldAfterHeal = Number((await page.locator('.of-val').nth(1).textContent()) ?? '0');
   const arRestored = await page.locator('.of-slot.active .of-slot-name').textContent();

@@ -25,6 +25,7 @@ export interface RainlineHudView {
   readonly driftActive: boolean;
   readonly total: number;
   readonly bestDrift: number;
+  readonly cash?: number;
 }
 
 export interface RainlineHud {
@@ -126,9 +127,10 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const score = make('div', 'panel score');
   const total = make('div', 'total', '0');
   const bestDrift = createSwapText('best', 'Best drift 0');
+  const cashReadout = make('div', 'cash', '$0');
   const scoreHead = make('div', 'label panel-head panel-head-right');
   scoreHead.append(make('span', '', 'Score'), createHudIcon('score', 'hud-icon panel-icon'));
-  score.append(scoreHead, total, bestDrift.element);
+  score.append(scoreHead, total, bestDrift.element, cashReadout);
 
   const drift = make('div', 'drift');
   const driftPoints = make('div', 'points', '0');
@@ -164,7 +166,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const perfSize = make('span', 'size', '');
   perf.append(perfFps, perfQuality.element, perfSize);
 
-  const exitHint = make('div', 'drive-exit-hint', 'F · Exit Car   ·   J · Sprint   ·   T · Weather   ·   V · Camera   ·   Q/E · Radio   ·   P · Lobby');
+  const exitHint = make('div', 'drive-exit-hint', 'F · Exit   ·   J · Sprint   ·   H · Horn   ·   V · Camera   ·   Q/E · Radio   ·   T · Weather   ·   P · Lobby');
 
   root.append(score, drift, toast.element, speedo, radio.element, audio.element, perf, exitHint);
 
@@ -180,6 +182,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   let lastNitroText = 'READY';
   let lastDamageText = 'OK';
   let lastTotalText = '0';
+  let lastCash = -1;
   let lastDriftPointsText = '0';
 
   const pulse = (element: HTMLElement, frames: Keyframe[]): void => {
@@ -246,6 +249,15 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       const totalText = Math.max(0, Math.round(totalSpring.x)).toLocaleString('en-US');
       if (totalText !== lastTotalText) { lastTotalText = totalText; total.textContent = totalText; }
       bestDrift.set(`Best drift ${view.bestDrift.toLocaleString('en-US')}`);
+      if (view.cash !== undefined) {
+        const nextCash = Math.max(0, Math.round(view.cash));
+        if (nextCash !== lastCash) {
+          const gained = lastCash >= 0 && nextCash > lastCash;
+          lastCash = nextCash;
+          cashReadout.textContent = `$${nextCash.toLocaleString('en-US')}`;
+          if (gained) pulse(cashReadout, [{ transform: 'scale(1.22)', color: '#fef08a' }, { transform: 'scale(1)', color: '#7dffb0' }]);
+        }
+      }
       drift.classList.toggle('on', view.driftActive && !onFoot);
       if (view.driftActive) {
         const driftPointsText = Math.round(view.driftPoints).toLocaleString('en-US');

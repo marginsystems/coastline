@@ -40,6 +40,12 @@ export const COMBAT_SFX_TUNE = {
   dryFireDur: 0.032,
   dryFireVol: 0.14,
   dryFireNoiseCutoff: 3200,
+  pickupFreqA: 659.25,
+  pickupFreqB: 987.77,
+  pickupDur: 0.075,
+  pickupSecondDelay: 0.045,
+  pickupVol: 0.11,
+  pickupMinIntervalMs: 120,
 } as const;
 
 export interface CombatSfx {
@@ -53,6 +59,7 @@ export interface CombatSfx {
   playPlayerHit(): void;
   playReload(duration: number): void;
   playDryFire(): void;
+  playPickup(): void;
   playChest(): void;
   playDoor(open: boolean): void;
   playHammer(hit: boolean): void;
@@ -68,6 +75,7 @@ export function createCombatSfx(): CombatSfx {
   let ctx: AudioContext | null = null;
   let muted = false;
   let volume = 1;
+  let lastPickupMs = -Infinity;
 
   const ensure = (): AudioContext | null => {
     if (muted || volume <= 0.001) return null;
@@ -185,6 +193,20 @@ export function createCombatSfx(): CombatSfx {
     playDryFire() {
       noise(COMBAT_SFX_TUNE.dryFireDur, COMBAT_SFX_TUNE.dryFireVol * 0.75, COMBAT_SFX_TUNE.dryFireNoiseCutoff);
       tone(COMBAT_SFX_TUNE.dryFireFreqA, COMBAT_SFX_TUNE.dryFireFreqB, COMBAT_SFX_TUNE.dryFireDur, COMBAT_SFX_TUNE.dryFireVol, 'square');
+    },
+    playPickup() {
+      const now = performance.now();
+      if (now - lastPickupMs < COMBAT_SFX_TUNE.pickupMinIntervalMs) return;
+      lastPickupMs = now;
+      tone(COMBAT_SFX_TUNE.pickupFreqA, COMBAT_SFX_TUNE.pickupFreqB, COMBAT_SFX_TUNE.pickupDur, COMBAT_SFX_TUNE.pickupVol, 'triangle', 0);
+      tone(
+        COMBAT_SFX_TUNE.pickupFreqB,
+        COMBAT_SFX_TUNE.pickupFreqB * 1.25,
+        COMBAT_SFX_TUNE.pickupDur,
+        COMBAT_SFX_TUNE.pickupVol * 0.8,
+        'sine',
+        COMBAT_SFX_TUNE.pickupSecondDelay,
+      );
     },
     playChest() {
       tone(523, 784, 0.18, 0.14, 'triangle');

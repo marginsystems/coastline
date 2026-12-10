@@ -714,6 +714,7 @@ async function boot(): Promise<void> {
       boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh?.car.damage ?? 0,
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
+      cash: human.cash,
     }, dt);
 
     garageSession.updateHud(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { completeHealUse, createInventory, giveFreeroamLoadout, pickQuickHeal, tryStartHeal } from './inventory.ts';
+import { completeHealUse, createInventory, formatWeaponSwapPrompt, giveFreeroamLoadout, pickQuickHeal, tryStartHeal } from './inventory.ts';
 
 test('pickQuickHeal prioritizes critical HP, shields when healthy, and smart sizing', () => {
   const inv = createInventory();
@@ -42,4 +42,15 @@ test('tryStartHeal activates immediately and completeHealUse restores last weapo
   assert.equal(unarmed.activeSlot, 3);
   completeHealUse(unarmed, 60, 0);
   assert.equal(unarmed.activeSlot, 1, 'unarmed player finishing last heal resets off empty heal slot');
+});
+
+test('formatWeaponSwapPrompt distinguishes equip, rarity upgrade, and replacement target', () => {
+  const inv = createInventory();
+  assert.equal(formatWeaponSwapPrompt(inv, 'sniper', 'epic'), '[F] Equip Epic Sniper Rifle');
+
+  giveFreeroamLoadout(inv);
+  assert.equal(formatWeaponSwapPrompt(inv, 'ar', 'legendary'), '[F] Upgrade ↑ Legendary Assault Rifle');
+  assert.equal(formatWeaponSwapPrompt(inv, 'sniper', 'rare'), '[F] Swap Rare Sniper Rifle (replaces Assault Rifle)');
+  inv.activeSlot = 2;
+  assert.equal(formatWeaponSwapPrompt(inv, 'smg', 'epic'), '[F] Swap Epic SMG (replaces Pump Shotgun)');
 });

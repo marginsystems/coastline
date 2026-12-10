@@ -251,10 +251,23 @@
   transform: translate(-50%, -50%);
   border-radius: 50%;
   --p: 0%;
-  background: conic-gradient(#62e4ff var(--p), rgba(255, 255, 255, 0.14) var(--p));
+  --ring-col: #62e4ff;
+  background: conic-gradient(var(--ring-col) var(--p), rgba(255, 255, 255, 0.14) var(--p));
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   opacity: 0;
+}
+
+.of-reload-ring[data-action='heal-hp'] {
+  --ring-col: #4ade80;
+}
+
+.of-reload-ring[data-action='heal-shield'] {
+  --ring-col: #38bdf8;
+}
+
+.of-reload-ring[data-action='chest'] {
+  --ring-col: #fbbf24;
 }
 
 .of-reload-ring.show {
@@ -333,7 +346,7 @@
 .of-feed {
   position: fixed;
   right: 22px;
-  top: 108px;
+  top: 126px;
   z-index: 8;
   pointer-events: none;
   display: flex;
