@@ -13,7 +13,7 @@ import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
-import type { MultiplayerPvp } from './multiplayer-pvp.ts';
+import type { MultiplayerPvp, RemoteShotHit } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
@@ -41,6 +41,7 @@ export interface SimEventSink {
 const muzzlePos = new THREE.Vector3();
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
+  const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
   for (const evt of events) {
     if (evt.kind === 'shot') {
       const hp = s.sim.primaryHuman().player;
@@ -91,7 +92,19 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
       } else if (remoteHit) {
-        s.pvp?.commitShotRemoteHit(evt, remoteHit, ox, oy, oz);
+        s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot);
+        if (remoteHit.remote.owaId) {
+          const prev = pendingRemoteHits.get(remoteHit.remote.owaId);
+          if (prev) {
+            prev.hit = {
+              ...prev.hit,
+              damage: prev.hit.damage + remoteHit.damage,
+              headshot: prev.hit.headshot || remoteHit.headshot,
+            };
+          } else {
+            pendingRemoteHits.set(remoteHit.remote.owaId, { evt, hit: remoteHit });
+          }
+        }
         s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
         s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
@@ -184,5 +197,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
     }
+  }
+  for (const item of pendingRemoteHits.values()) {
+    s.pvp?.commitShotRemoteHit(item.evt, item.hit);
   }
 }
