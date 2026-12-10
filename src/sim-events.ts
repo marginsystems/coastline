@@ -14,6 +14,7 @@ import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
+import type { OpenWorldVenue } from './world/open-world/venue.ts';
 import type { TownActivity } from './world/open-world/town-activity.ts';
 
 export interface SimEventSink {
@@ -29,6 +30,7 @@ export interface SimEventSink {
   readonly garageSession: GarageSession;
   readonly cameraRig: HybridCamera;
   readonly activity: TownActivity;
+  readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
 }
@@ -93,10 +95,11 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           s.combatSfx.playExplosion();
         }
       } else {
-        s.fx.spawnTracer(ox, oy, oz, evt.tx, evt.ty, evt.tz, evt.headshot);
+        const glass = evt.impact === 'world' && !evt.hitStorefront ? s.breakFacadeGlass(evt) : null;
+        s.fx.spawnTracer(ox, oy, oz, glass?.x ?? evt.tx, glass?.y ?? evt.ty, glass?.z ?? evt.tz, evt.headshot);
         if (evt.impact === 'actor') {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
-        } else if (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1)) {
+        } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
           s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
         }
       }

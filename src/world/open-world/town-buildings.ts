@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { buildingFaces, buildingFrontage, cutsStorefrontEntry, FACADE, facadeCharacter, facadeRandom, facadeTrim, facadeWindowDimensions, facadeWindowGrid, facadeWindowVariation, hasRetailDisplay, isProceduralBuilding, isRetailFront, loadingBays, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
+import { STOREFRONT, type GlassImpact } from '../../../sim/world/storefront.ts';
 import type { Block, BlockKind, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { buildSkyline, type SkylinePlan } from '../skyline.ts';
@@ -9,7 +10,9 @@ import { buildTownTowerDetails } from './town-tower-details.ts';
 import { createLodFade, LOD_CLASS_ATTRIBUTE } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
-import { ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
+import { PANE_BROKEN_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
+import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './facade-glass-hit.ts';
+import { createGlassShards } from './glass-shards.ts';
 import { buildHomeInterior } from './home-interiors.ts';
 import { shopSigns } from './town-signs.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
@@ -91,15 +94,32 @@ export const BUILDINGS = {
   rearBalconySize: [0.2, 1.38],
   litNightIntensity: 0.9,
   litDayIntensity: 0.14,
+  facadeShardSeeds: [117, 531, 723],
+  facadeShardCount: 26,
+  facadeShardClearance: 0.012,
+  facadePaneWallGap: 0.22,
 } as const;
 
 interface BuildingDetail {
+  readonly block: Block;
+  readonly facadePanes: readonly Piece[];
+  readonly frame: readonly Piece[];
+  readonly nearFrame: readonly Piece[];
   readonly centreX: number; readonly centreZ: number; readonly radius: number;
   readonly pieces: readonly Piece[];
   readonly near: readonly Piece[];
 }
 type Pieces = Record<MaterialKey, Piece[]>;
 const isPane = (kind: MaterialKey): boolean => kind === 'lit' || kind === 'glass';
+const isFrame = ({ kind }: Piece): boolean => kind === 'wall' || kind === 'metal' || kind === 'stucco' || kind === 'brick';
+
+function isWallBackedPane(piece: Piece, block: Block): boolean {
+  if (!(isPane(piece.kind) || piece.kind === 'window') || piece.pitch) return false;
+  const nx = Math.sin(piece.yaw), nz = Math.cos(piece.yaw);
+  const edge = Math.abs(nx) > 0.5 ? (nx > 0 ? block.maxX : block.minX) : (nz > 0 ? block.maxZ : block.minZ);
+  const position = Math.abs(nx) > 0.5 ? piece.x : piece.z;
+  return Math.abs(position - edge) < BUILDINGS.facadePaneWallGap;
+}
 const empty = (): Pieces => ({ wall: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], paving: [], crack: [], mark: [] });
 
 const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => {
@@ -108,7 +128,7 @@ const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => 
 };
 
 function facade(
-  out: Piece[], near: Piece[], balconies: BalconyDoor[], block: Block, frontage: ReturnType<typeof buildingFrontage>,
+  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, block: Block, frontage: ReturnType<typeof buildingFrontage>,
   side: ReturnType<typeof buildingFaces>[number], homeEntry: number | undefined, wallTint: number,
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
@@ -245,7 +265,11 @@ function facade(
       }
       const warm = retail ? shopLit : profile ? occupiedFloor && occupiedSuite : occupancy < BUILDINGS.occupiedShare;
       const paneTint = warm ? BUILDINGS.litWindow[variant % BUILDINGS.litWindow.length] : BUILDINGS.darkGlass[variant % BUILDINGS.darkGlass.length];
-      if (!resident) add(warm ? 'lit' : 'glass', u, y, 0.065, [w, h, 0.08], paneTint ?? BUILDINGS.windowDark);
+      let pane: Piece | undefined;
+      if (!resident) {
+        add(warm ? 'lit' : 'glass', u, y, 0.065, [w, h, 0.08], paneTint ?? BUILDINGS.windowDark);
+        pane = out.at(-1);
+      }
       const surround = resident || retail ? [] : windowSurround(character, w, h);
       for (const piece of surround) addNear('wall', u + piece.u, y + piece.y, piece.outset, piece.size, revealTint);
       add('wall', u, y - h / 2, 0.22, [w + 0.26, 0.16, 0.47], stone);
@@ -263,12 +287,20 @@ function facade(
       }
 
       if (front && floor === 0 && ((home && w > 1.5 && column % 2 === 0) || (retail && hasRetailDisplay(column, w)))) {
+        const first = near.length;
         windowRoom(addNear, { x: u, y, width: w, height: h, retail, variant, lit: warm });
+        const display = near.slice(first).find((part) => part.kind === 'window');
+        if (pane && display) {
+          windowParts.set(pane, display);
+          windowParts.set(display, pane);
+        }
       } else if ((!warm && floor < 2 && occupancy > 1 - BUILDINGS.cornerDamageShare)
         || (entryWidth > 0 && floor === 0 && column === 1)) {
         const [dx, dy, outset] = BUILDINGS.crackOffset;
         const [width, height] = BUILDINGS.crackSize;
         addNear('crack', u + w * dx, y + h * dy, outset, [w * width, h * height, 1], 0xffffff);
+        const decal = near.at(-1);
+        if (pane && decal) windowParts.set(pane, decal);
       }
       if (balcony) {
         const style = (form + Math.floor(tone * 19)) % BUILDINGS.balconyDepths.length;
@@ -335,6 +367,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [], balconies: BalconyDoor[] = [];
   const plan: SkylinePlan = { boxes: [], streetBlocks: [], spires: [], billboards: [] };
   const occupiedPanes = new WeakSet<Piece>();
+  const windowParts = new Map<Piece, Piece>();
   const towerLayout = planTownTowers(world);
   const towerDetails = buildTownTowerDetails(towerLayout);
   group.add(towerDetails.group);
@@ -403,13 +436,17 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     }
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const side of buildingFaces(frontage)) {
-      facade(pieces, near, balconies, block, frontage, side, homePlan?.entry.x, tint);
+      facade(pieces, near, balconies, windowParts, block, frontage, side, homePlan?.entry.x, tint);
     }
     if (!placed && !towerLayout.sites.has(block)) {
       const activePane = pieces.find((piece) => isPane(piece.kind));
       if (activePane) occupiedPanes.add(activePane);
     }
-    detail.push({ centreX: x, centreZ: z, radius: Math.hypot(w, d) / 2, pieces, near });
+    detail.push({
+      block, centreX: x, centreZ: z, radius: Math.hypot(w, d) / 2, pieces, near,
+      facadePanes: pieces.filter((piece) => isWallBackedPane(piece, block)),
+      frame: pieces.filter(isFrame), nearFrame: near.filter(isFrame),
+    });
   }
   const grid = bakeGrid(plan.boxes.length);
   const skyline = plan.boxes.length > 0 ? buildSkyline(plan, {
@@ -417,7 +454,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     ...grid,
   }) : null;
   if (skyline) group.add(skyline);
-  const { lit, glass, paneDay, paneSeconds } = townWindowMaterials();
+  const { lit, glass, displayGlass, paneDay, paneSeconds } = townWindowMaterials();
   const roofing = new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 1, 1), roughness: 0.86 });
   const makeDecal = (kind: FacadeWear): THREE.MeshStandardMaterial => {
     const { opacity, fade } = BUILDINGS.decal[kind];
@@ -433,7 +470,12 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     };
     return material;
   };
-  const overlays: THREE.Object3D[] = [];
+  const glassBursts = BUILDINGS.facadeShardSeeds.map((seed) => ({
+    ...createGlassShards(seed, BUILDINGS.facadeShardCount, 'away-from-wall'),
+    start: 0, width: 0, height: 0, impact: null as GlassImpact | null,
+  }));
+  const overlays: THREE.Object3D[] = glassBursts.map(({ mesh }) => mesh);
+  group.add(...overlays);
   const mats: Record<MaterialKey, THREE.Material> = {
     sign: shopSigns(),
     wall: townMasonry(),
@@ -443,7 +485,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     glass,
     lit,
     roof: roofing, 'hip-roof': roofing, 'shed-roof': roofing,
-    window: new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.26, depthWrite: false, roughness: 0.16, metalness: 0.28 }),
+    window: displayGlass,
     crack: makeDecal('crack'), mark: makeDecal('mark'),
     paving: new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk'), roughness: 0.88 }),
   };
@@ -463,7 +505,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const isDecal = kind === 'crack' || kind === 'mark';
     const shared = kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' ? decal : box;
     const pane = isPane(kind);
-    const geometry = distant && !pane ? shared : shared.clone();
+    const geometry = distant && !pane && kind !== 'window' ? shared : shared.clone();
     let material = mats[kind];
     if (!distant) {
       material = detailMats.get(kind) ?? fading(material);
@@ -471,6 +513,9 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       geometry.setAttribute(LOD_CLASS_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     }
     if (pane) geometry.setAttribute(ROOM_ACTIVITY_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+    if (pane || kind === 'window') {
+      geometry.setAttribute(PANE_BROKEN_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+    }
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.name = `Town ${distant ? 'shell' : 'detail'} ${kind}`;
     mesh.frustumCulled = false;
@@ -522,10 +567,85 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const litMaterials = [lit, ...(litDetail instanceof THREE.MeshStandardMaterial ? [litDetail] : [])];
   let lastX = Infinity, lastZ = Infinity, lastFacade = -1, lastRooms = -1;
   const close: { building: BuildingDetail; distance: number }[] = [];
+  const visible: { building: BuildingDetail; rooms: boolean }[] = [];
+  const uploadedWindows = new Map<Piece, number>();
+  const brokenPanes = new WeakSet<Piece>();
+  const markBroken = (piece: Piece): void => {
+    brokenPanes.add(piece);
+    const mesh = batches.get(piece.kind);
+    const index = uploadedWindows.get(piece);
+    if (!mesh || index === undefined) return;
+    if (piece.kind === 'crack') {
+      mesh.setMatrixAt(index, mat.makeScale(0, 0, 0));
+      mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    } else {
+      const broken = mesh.geometry.getAttribute(PANE_BROKEN_ATTRIBUTE) as THREE.InstancedBufferAttribute;
+      broken.setX(index, 1);
+      broken.addUpdateRange(index, 1);
+      broken.needsUpdate = true;
+    }
+  };
+  const testGlassHit = createFacadeGlassHitTest();
+  let nextBurst = 0;
+  const lodShows = (piece: Piece, end: number): boolean =>
+    Math.hypot(piece.x - fade.centre.value.x, piece.z - fade.centre.value.y) < end;
   return {
     group, overlays, balconies,
+    breakFacadeGlass(shot: FacadeShot, seconds: number) {
+      const { tx, ty, tz } = shot;
+      for (const { building, rooms } of visible) {
+        const { minX, minZ, maxX, maxZ, height: blockHeight } = building.block;
+        if (tx < minX - FACADE_SHOT_REACH || tx > maxX + FACADE_SHOT_REACH ||
+            tz < minZ - FACADE_SHOT_REACH || tz > maxZ + FACADE_SHOT_REACH || ty < 0 || ty > blockHeight) continue;
+        const panes: Piece[] = [];
+        for (const piece of building.facadePanes) {
+          if (brokenPanes.has(piece)) continue;
+          if (lodShows(piece, fade.ends.value.x)) panes.push(piece);
+          const display = windowParts.get(piece);
+          if (rooms && display?.kind === 'window' && lodShows(display, fade.ends.value.y)) panes.push(display);
+        }
+        if (panes.length === 0) continue;
+        const frame = rooms
+          ? [...building.frame, ...building.nearFrame.filter((piece) => lodShows(piece, fade.ends.value.y))]
+          : building.frame;
+        const hit = testGlassHit(shot, panes, frame);
+        if (!hit) continue;
+        const { pane } = hit;
+        if (!uploadedWindows.has(pane)) continue;
+        markBroken(pane);
+        const other = windowParts.get(pane);
+        if (other) markBroken(other);
+
+        const nx = Math.sin(pane.yaw), nz = Math.cos(pane.yaw);
+        const [width, height] = pane.size;
+        const bottom = pane.y - height / 2;
+        const dx = tx - shot.ox, dz = tz - shot.oz;
+        const length = Math.hypot(dx, ty - shot.oy, dz);
+        const burst = glassBursts[nextBurst];
+        nextBurst = (nextBurst + 1) % glassBursts.length;
+        if (burst) {
+          const u = (hit.x - pane.x) * nz - (hit.z - pane.z) * nx;
+          const clearance = BUILDINGS.facadeShardClearance;
+          burst.mesh.position.set(hit.x - nz * u + nx * clearance, bottom, hit.z + nx * u + nz * clearance);
+          burst.mesh.rotation.y = pane.yaw;
+          burst.start = seconds;
+          burst.width = width;
+          burst.height = height;
+          burst.impact = {
+            u,
+            y: hit.y - bottom,
+            inwardSpeed: Math.abs(dx * nx + dz * nz) / length * STOREFRONT.shotShardSpeed,
+            lateralSpeed: (dx * nz - dz * nx) / length * STOREFRONT.shotShardSpeed,
+          };
+        }
+        return hit;
+      }
+      return null;
+    },
     update(x: number, z: number, reach: number, daylight: number, seconds: number, clouds: number) {
       towerDetails.update(seconds);
+      for (const burst of glassBursts) burst.update(seconds - burst.start, burst.impact, burst.width, burst.height);
       paneDay.value = daylight;
       paneSeconds.value = seconds;
       const glow = (1 - daylight) * BUILDINGS.litNightIntensity + daylight * BUILDINGS.litDayIntensity;
@@ -550,20 +670,28 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         if (detailUploaded(distance, uploaded.x)) close.push({ building, distance });
       }
       close.sort((a, b) => a.distance - b.distance);
+      visible.length = 0;
+      uploadedWindows.clear();
       for (const mesh of batches.values()) mesh.count = 0;
       const upload = (parts: readonly Piece[], lodClass: number): void => {
         for (const piece of parts) {
           const mesh = batches.get(piece.kind);
-          if (!mesh) continue;
+          if (!mesh || (piece.kind === 'crack' && brokenPanes.has(piece))) continue;
           mesh.geometry.getAttribute(LOD_CLASS_ATTRIBUTE).setX(mesh.count, lodClass);
           if (isPane(piece.kind)) mesh.geometry.getAttribute(ROOM_ACTIVITY_ATTRIBUTE).setX(mesh.count, Number(occupiedPanes.has(piece)));
+          if (isPane(piece.kind) || piece.kind === 'window') {
+            mesh.geometry.getAttribute(PANE_BROKEN_ATTRIBUTE).setX(mesh.count, Number(brokenPanes.has(piece)));
+          }
+          if (isPane(piece.kind) || piece.kind === 'window' || piece.kind === 'crack') uploadedWindows.set(piece, mesh.count);
           set(mesh, mesh.count++, piece);
         }
       };
       let windows = 0;
       for (const { building, distance } of close.slice(0, BUILDINGS.maxDetailedBlocks)) {
         upload(building.pieces, 0);
-        if (windows < BUILDINGS.maxWindowBlocks && building.near.length && detailUploaded(distance, uploaded.y)) {
+        const rooms = windows < BUILDINGS.maxWindowBlocks && building.near.length > 0 && detailUploaded(distance, uploaded.y);
+        visible.push({ building, rooms });
+        if (rooms) {
           upload(building.near, 1);
           windows++;
         }
@@ -574,7 +702,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
         mesh.instanceMatrix.needsUpdate = true;
-        for (const attributeName of [LOD_CLASS_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE]) {
+        for (const attributeName of [LOD_CLASS_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, PANE_BROKEN_ATTRIBUTE]) {
           const attribute = mesh.geometry.getAttribute(attributeName);
           if (!(attribute instanceof THREE.InstancedBufferAttribute)) continue;
           attribute.clearUpdateRanges();

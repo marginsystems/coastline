@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { STOREFRONT, type GlassImpact, type Storefront } from '../../../sim/world/storefront.ts';
-import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
-import { seededRandom } from '../random.ts';
+import { createGlassShards } from './glass-shards.ts';
 import type { BalconyDoor } from './coastal-people.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
@@ -20,18 +19,7 @@ const DETAIL = {
   balconyY: 3.55,
   balconyDepth: 1.45,
   railHeight: 1.02,
-  shardCount: 36,
-  shardSeconds: 1.04,
-  shardMinSize: 0.105,
-  shardSizeRange: 0.26,
   shardReach: 26,
-  shardGravity: 11,
-  shardMaxInwardSpeed: 15,
-  shardContactPull: 0.23,
-  shardLateralDrift: 0.23,
-  shardDepthSpeed: 0.21,
-  shardSpinPitch: 0.6,
-  shardTiltStep: 0.74,
   paneOffset: -0.03,
   paneRoughness: 0.38,
   paneMetalness: 0.04,
@@ -44,13 +32,6 @@ const DETAIL = {
   awning: [0x3e494a, 0x64654a],
   warmWhite: [0xe7e2d8, 0xf4d7aa],
 } as const;
-
-const SHARD_TRIANGLE = new Float32Array([-0.5, -0.35, 0, 0.48, -0.18, 0, -0.07, 0.58, 0]);
-
-interface Shard {
-  readonly u: number; readonly y: number; readonly vx: number; readonly vy: number; readonly vz: number;
-  readonly size: number; readonly spin: number;
-}
 
 function mountStorefront(storefront: Storefront, index: number) {
   const { width, fixtures } = storefront, half = width / 2, { height, depth } = STOREFRONT;
@@ -168,30 +149,13 @@ function mountStorefront(storefront: Storefront, index: number) {
   near.visible = false;
   group.traverse((object) => { object.frustumCulled = true; });
 
-  const flecks = new THREE.BufferGeometry();
-  flecks.setAttribute('position', new THREE.BufferAttribute(SHARD_TRIANGLE, 3));
-  flecks.computeVertexNormals();
-  const shards = new THREE.InstancedMesh(flecks, new THREE.MeshStandardMaterial({
-    color: 0xafcccf, metalness: 0.59, roughness: 0.3, side: THREE.DoubleSide,
-  }), DETAIL.shardCount);
-  shards.visible = false;
-  shards.frustumCulled = false;
-  shards.layers.set(UNREFLECTED_LAYER);
-  shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  group.add(shards);
-  const random = seededRandom(market ? 109 : 267);
-  const motion: Shard[] = Array.from({ length: DETAIL.shardCount }, () => ({
-    u: (random() - 0.5) * width, y: height * (0.25 + random() * 0.72),
-    vx: (random() - 0.5) * 4.1, vy: random() * 2.15, vz: 0.5 + random() * 3.1,
-    size: DETAIL.shardMinSize + random() * DETAIL.shardSizeRange, spin: 6 + random() * 13,
-  }));
-  const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), rotation = new THREE.Quaternion();
-  const angles = new THREE.Euler(), size = new THREE.Vector3();
+  const shards = createGlassShards(market ? 109 : 267);
+  group.add(shards.mesh);
   let brokenAt = 0, impact: GlassImpact | null = null;
 
   return {
     group, balcony,
-    overlays: glassRails ? [pane, glassRails, shards] : [pane, shards],
+    overlays: glassRails ? [pane, glassRails, shards.mesh] : [pane, shards.mesh],
     update(x: number, z: number, reach: number, seconds: number) {
       const distance = Math.hypot(storefront.x - x, storefront.z - z);
       const limit = Math.min(DETAIL.nearMetres, reach * DETAIL.reducedReachShare);
@@ -202,23 +166,7 @@ function mountStorefront(storefront: Storefront, index: number) {
         brokenAt = seconds;
       }
       pane.visible = paneFittings.visible = distantPane.visible = impact === null;
-      const time = seconds - brokenAt;
-      shards.visible = impact !== null && time >= 0 && time < DETAIL.shardSeconds && distance < DETAIL.shardReach;
-      if (!shards.visible || !impact) return;
-      const { u: contactU, y: contactY, inwardSpeed, lateralSpeed } = impact;
-      const speed = Math.min(inwardSpeed, DETAIL.shardMaxInwardSpeed);
-      const decay = 1 - time / DETAIL.shardSeconds;
-      motion.forEach((shard, i) => {
-        const drift = shard.vx + lateralSpeed * DETAIL.shardLateralDrift;
-        const u = shard.u + (contactU - shard.u) * DETAIL.shardContactPull + drift * time;
-        const height = shard.y + ((contactY ?? shard.y) - shard.y) * DETAIL.shardContactPull;
-        const y = height + shard.vy * time - DETAIL.shardGravity * time * time / 2;
-        const v = -(shard.vz + speed * DETAIL.shardDepthSpeed) * time;
-        const scale = y > 0 ? shard.size * Math.sqrt(decay) : 0;
-        rotation.setFromEuler(angles.set(shard.spin * time + i, shard.spin * time * DETAIL.shardSpinPitch, i * DETAIL.shardTiltStep));
-        shards.setMatrixAt(i, matrix.compose(at.set(u, y, v), rotation, size.setScalar(scale)));
-      });
-      shards.instanceMatrix.needsUpdate = true;
+      shards.update(seconds - brokenAt, distance < DETAIL.shardReach ? impact : null, width, height);
     },
   };
 }

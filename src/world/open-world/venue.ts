@@ -29,6 +29,7 @@ import { hillTerrainMaterial, planarHillUvs } from './hill-terrain.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
 import { buildRoadShoulders } from './road-shoulders.ts';
 import { buildTownActivity, type TownActivity } from './town-activity.ts';
+import type { FacadeShot } from './facade-glass-hit.ts';
 import { buildStorefronts } from './storefronts.ts';
 import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildGarages } from './town-garages.ts';
@@ -627,6 +628,7 @@ export interface OpenWorldVenue {
   readonly venue: Venue;
   readonly world: World;
   readonly activity: TownActivity;
+  breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   weather(seconds: number, forcedRain: number | null): number;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
@@ -714,6 +716,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   };
   return {
     venue, world, activity,
+    breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, atmosphere.day, atmosphere.rain, offer);
       latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);

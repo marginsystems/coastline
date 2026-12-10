@@ -126,13 +126,14 @@ test('a direct shot breaks a storefront after the pellet group while nearer cove
 
         const cx = x + nx * 2, cz = z + nz * 2;
         world.dynamicColliders = [{ minX: cx - 0.5, maxX: cx + 0.5, minY: 0, maxY: 2.5, minZ: cz - 0.5, maxZ: cz + 0.5 }];
-        shoot();
+        assert.ok(shoot().every((event) => event.kind !== 'shot' || !event.hitStorefront));
         assert.equal(shop.impact, null, 'nearer cover shields the pane');
 
         world.dynamicColliders = [];
         const paneShots = shoot().filter((event) => event.kind === 'shot');
         assert.ok(paneShots.length > 1);
         assert.ok(paneShots.every((event) => event.impact === 'world'));
+        assert.ok(paneShots.every((event) => event.hitStorefront));
         assert.ok(shop.impact, 'a direct hit breaks the pane');
         assert.equal(target.player.hp, 100);
         assert.equal(world.blockedAt(x, 0, z, 1.7), null, 'the opening admits the player');

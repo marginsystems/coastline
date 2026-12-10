@@ -360,6 +360,7 @@ async function boot(): Promise<void> {
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
     activity: openWorld.activity,
+    breakFacadeGlass: openWorld.breakFacadeGlass,
     playVaried,
     onClearBuild() { buildKind = null; },
   };
