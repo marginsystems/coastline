@@ -32,6 +32,7 @@ import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
+import { loadBuildingSun } from './render/building-sun.ts';
 import { createNetSession } from './net-session.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
@@ -80,6 +81,7 @@ async function boot(): Promise<void> {
     createCharacterRigPool(stage.scene),
     loadFleetView('models/car.glb', 24, { prepare: (g) => stage.compile(g) }).catch(() => null),
     loadFleetView('models/traffic/police.glb', 16, { lightbar: true, prepare: (g) => stage.compile(g) }).catch(() => null),
+    loadBuildingSun().catch((error: unknown) => console.warn('Could not load the Malibu building shadow bake.', error)),
   ]);
   setBoot(82, 'Building Malibu City…');
 

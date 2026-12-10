@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { lerp } from '../../../sim/math.ts';
 import { buildingFaces, buildingFrontage, FACADE, facadeBayCount, facadeCharacter, facadeTrim, isProceduralBuilding, loadingBays, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
 import type { Block, BlockKind, World } from '../../../sim/world/world.ts';
@@ -337,7 +338,7 @@ export function detailUploaded(edgeDistance: number, end: number): boolean {
   return edgeDistance < end + BUILDINGS.refreshMetres;
 }
 
-export function buildTownBuildings(world: World) {
+export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [], balconies: BalconyDoor[] = [];
   const plan: SkylinePlan = { boxes: [], streetBlocks: [], spires: [], billboards: [] };
   const occupiedPanes = new WeakSet<Piece>();
@@ -502,8 +503,19 @@ export function buildTownBuildings(world: World) {
   for (const key of keys) {
     const pieces = shell[key];
     if (pieces.length > 0) {
-      const mesh = make(key, pieces.length, true);
+      const mesh = buildingSunSource(make(key, pieces.length, true));
       pieces.forEach((piece, index) => set(mesh, index, piece));
+    }
+    if (exportBuildingSun) {
+      const architectural = key !== 'crack' && key !== 'mark' && key !== 'sign' && key !== 'window' && !isPane(key);
+      if (architectural) {
+        const staticParts = detail.flatMap(({ pieces, near }) => [...pieces, ...near]).filter(({ kind }) => kind === key);
+        if (staticParts.length > 0) {
+          const mesh = buildingSunSource(make(key, staticParts.length, true));
+          staticParts.forEach((piece, index) => set(mesh, index, piece));
+        }
+      }
+      continue;
     }
     const counts = detail.map((building) => building.pieces.filter((piece) => piece.kind === key).length).sort((a, b) => b - a);
     const roomCounts = detail.map((building) => building.near.filter((piece) => piece.kind === key).length).sort((a, b) => b - a);

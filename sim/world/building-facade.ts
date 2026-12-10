@@ -22,6 +22,7 @@ export const FACADE = {
   pier: { spacing: 3, width: 0.54, reach: 0.31, baseHeight: 0.88, plinthWidth: 0.77, plinthReach: 0.43, corniceClearance: 0.24 },
   skirting: [0.32, 0.09, 0.64, 0.24],
   floorBand: [0.36, 0.19, 0.17, 0.39],
+  warehousePier: { interval: 7.5, width: 0.34, reach: 0.21, clearTop: 0.3, minimumSpan: 9 },
   dock: { maxBays: 5, targetWidth: [6.4, 1.4], widthShare: 0.74, padHeight: 0.4, padDepth: 1.7, padExtraWidth: 0.72 },
 } as const;
 
@@ -125,7 +126,17 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
   } else if (kind !== 'house' && front) {
     addBand(FACADE.floorBand, 'stone');
   }
-  if ((kind === 'office' || kind === 'tower') && face !== 'rear') {
+  if (kind === 'warehouse' && !front && span >= FACADE.warehousePier.minimumSpan) {
+    const { interval, width, reach, clearTop } = FACADE.warehousePier;
+    const panels = Math.max(2, Math.round(span / interval));
+    const top = height - clearTop;
+    const bottom = FACADE.skirting[0] + FACADE.skirting[2] / 2;
+    for (let joint = 1; joint < panels; joint++) {
+      const u = (joint / panels - 0.5) * span;
+      parts.push({ u, y: (bottom + top) / 2, outset: reach / 2, size: [width, top - bottom, reach], finish: 'fascia' });
+    }
+  }
+  if (kind === 'office' || kind === 'tower') {
     const pier = FACADE.pier, pierHeight = height - pier.corniceClearance;
     const bays = facadeBayCount(facadeCharacter(kind, block.tone), span, form);
     for (let joint = 0; joint <= bays; joint++) {

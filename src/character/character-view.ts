@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { receiveBuildingSun } from '../render/building-sun.ts';
 import type { HealId } from '../../sim/inventory.ts';
 import { clamp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
@@ -120,6 +121,7 @@ export class CharacterRig {
         }
       });
     }
+    receiveBuildingSun(this.model);
     this.root.add(this.model);
     scene.add(this.root);
 

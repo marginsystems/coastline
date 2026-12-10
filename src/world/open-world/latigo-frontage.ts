@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { LATIGO_FRONTAGE, LATIGO_VISITORS, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
 import { lerp } from '../../../sim/math.ts';
 import { nearestRoad, roadPointAt, roadSample } from '../../../sim/world/roads.ts';
@@ -39,7 +40,7 @@ function batch(material: THREE.Material, parts: readonly Piece[], castsShadow = 
   mesh.receiveShadow = true;
   mesh.castShadow = castsShadow;
   mesh.computeBoundingSphere();
-  return mesh;
+  return castsShadow ? buildingSunSource(mesh) : mesh;
 }
 
 function finish(colour: number, roughness = 0.8): THREE.MeshStandardMaterial {
@@ -84,7 +85,7 @@ function top(lot: OpeningLot, kind: Roof, material: THREE.Material) {
   roof.position.set(0, LATIGO_FRONTAGE.slabY + lot.wallHeight, -lot.depth / 2);
   roof.receiveShadow = true;
   roof.castShadow = true;
-  return roof;
+  return buildingSunSource(roof);
 }
 
 function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THREE.Group, paving: THREE.MeshStandardMaterial, gravel: THREE.MeshStandardMaterial): readonly THREE.Object3D[] {

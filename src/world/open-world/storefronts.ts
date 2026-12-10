@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { STOREFRONT, type GlassImpact, type Storefront } from '../../../sim/world/storefront.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
@@ -106,7 +107,7 @@ function mountStorefront(storefront: Storefront, index: number) {
     part(0, (height + balconyY) / 2, 0.13, market ? width * 1.07 : width * 0.68, 0.27, 0.29),
     part(0, balconyY + 2.29, 0.03, market ? 1.6 : 3.2, 0.14, 0.23),
   ], colouredMetal);
-  group.add(deck, facadeTrim, boxes(frameParts, frame), balconyDoor);
+  group.add(buildingSunSource(deck), buildingSunSource(facadeTrim), buildingSunSource(boxes(frameParts, frame)), buildingSunSource(balconyDoor));
   if (glassRails) group.add(glassRails);
   near.add(boxes(market ? [
     part(-widthOfDeck * 0.33, balconyY + 0.29, 0.93, 0.82, 0.58, 0.47),

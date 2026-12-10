@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
@@ -661,7 +662,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const ranges = buildDistantRanges();
   const fallenLogs = buildFallenLogs(world);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
-  group.add(sceneryModels(streetProps(world)), hydrants.group, buildRoadShoulders(world), ranges.group);
+  group.add(sceneryModels(streetProps(world), false, undefined, receiveBuildingSun), hydrants.group, buildRoadShoulders(world), ranges.group);
   group.add(fallenLogs.group);
   group.add(buildHillOutcrops(world));
   const beachSigns = buildBeachSigns(world);
@@ -672,6 +673,9 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const redCurbs = buildRedCurbs(world, crossings);
   group.add(redCurbs.group);
   if (townTrees) group.add(townTrees.group);
+  for (const receiver of [ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group]) {
+    receiveBuildingSun(receiver);
+  }
   const atmosphere: TownWeather = townWeather(0);
   let elapsed = 0;
   const venue: Venue = {

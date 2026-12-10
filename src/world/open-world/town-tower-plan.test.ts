@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { facadeCharacter, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
+import { PUNCHED_FACADE } from '../skyline.ts';
+import { TOWER_BALCONY, towerBalconyFloors } from './tower-balconies.ts';
 import { towerMotion } from './town-tower-details.ts';
 import { bakeGrid, planTownTowers, TOWN_TOWERS } from './town-tower-plan.ts';
 
@@ -24,6 +27,26 @@ test('every Malibu high-rise has an occupied tier or an active construction site
   assert.equal(layout.cranes.length, 2);
   assert.equal(layout.lifts.length, 3);
   assert.ok(layout.parts.length <= 3200);
+});
+
+test('tower balconies land on façade floor lines on both elevations', () => {
+  let matches = 0;
+  for (const [block, tiers] of layout.sections) {
+    for (const section of tiers) {
+      const { facadeForm, height, base, x, z, width, depth } = section;
+      if ((facadeForm !== 0 && facadeForm !== 2) || height < TOWER_BALCONY.minHeight) continue;
+      const module = facadeCharacter(block.kind, block.tone) === 'punched' ? PUNCHED_FACADE.module : TOWER_FACADES[facadeForm].module;
+      const { storeys, spacing } = towerBalconyFloors(height, module[1]);
+      for (let floor = spacing; floor < storeys; floor += spacing) {
+        const slabY = base + floor * height / storeys - TOWER_BALCONY.slab / 2;
+        const slabs = layout.parts.filter((part) => part.at[1] === slabY && part.size[1] === TOWER_BALCONY.slab);
+        assert.ok(slabs.some((part) => part.at[0] === x + width / 2 + TOWER_BALCONY.depth / 2));
+        assert.ok(slabs.some((part) => part.at[2] === z + depth / 2 + TOWER_BALCONY.depth / 2));
+        matches++;
+      }
+    }
+  }
+  assert.ok(matches > 0);
 });
 
 test('the packed Cycles atlas has a guarded tile for every tower face', () => {

@@ -1,0 +1,191 @@
+import * as THREE from 'three';
+import { TOWN_SUN } from '../../sim/world/town-weather.ts';
+
+export const BUILDING_SUN = {
+  files: ['models/scenery/malibu-building-sun.atlas', 'models/scenery/malibu-building-sun.atlas.2'],
+  metres: 36,
+  tile: 176,
+  guard: 2,
+  comparisonBias: 0.035,
+  planeSlopeLimit: 8.0,
+  shadeFloor: 0.19,
+} as const;
+
+const sources = new WeakSet<THREE.Mesh>();
+
+export function buildingSunSource<T extends THREE.Mesh>(mesh: T): T {
+  sources.add(mesh);
+  return mesh;
+}
+
+export const isBuildingSunSource = (mesh: THREE.Mesh): boolean => sources.has(mesh);
+
+export const BUILDING_SUN_DIRECTION = new THREE.Vector3(...TOWN_SUN);
+export const BUILDING_SUN_RIGHT = new THREE.Vector3(0, 1, 0).cross(BUILDING_SUN_DIRECTION).normalize();
+export const BUILDING_SUN_UP = BUILDING_SUN_DIRECTION.clone().cross(BUILDING_SUN_RIGHT);
+
+const vector = ({ x, y, z }: THREE.Vector3): string => `vec3(${x.toFixed(9)}, ${y.toFixed(9)}, ${z.toFixed(9)})`;
+const inner = BUILDING_SUN.tile - 2 * BUILDING_SUN.guard;
+const stepMetres = BUILDING_SUN.metres / inner;
+
+export const BUILDING_SUN_SHADER = `
+uniform sampler2D uBuildingSunPages;
+uniform sampler2D uBuildingSunDepth;
+uniform vec4 uBuildingSunGrid;
+uniform float uBuildingSunDepthStep;
+const vec3 buildingSunDirection = ${vector(BUILDING_SUN_DIRECTION)};
+const vec3 buildingSunRight = ${vector(BUILDING_SUN_RIGHT)};
+const vec3 buildingSunUp = ${vector(BUILDING_SUN_UP)};
+
+float buildingSunTap(ivec2 pixel, float referenceDepth) {
+  vec2 bytes = texelFetch(uBuildingSunDepth, pixel, 0).rg * 255.0;
+  float encoded = dot(bytes, vec2(256.0, 1.0));
+  if (encoded < 0.5) return 1.0;
+  return step((encoded - 1.0) * uBuildingSunDepthStep, referenceDepth);
+}
+
+float buildingSunVisibility(vec3 worldPoint, vec3 surfaceNormal) {
+  if (uBuildingSunDepthStep <= 0.0) return 1.0;
+  float facing = dot(surfaceNormal, buildingSunDirection);
+  if (facing <= 0.0) return 1.0;
+  vec2 cell = vec2(dot(worldPoint, buildingSunRight), dot(worldPoint, buildingSunUp)) / ${BUILDING_SUN.metres.toFixed(1)};
+  vec2 page = floor(cell) - uBuildingSunGrid.xy;
+  if (any(lessThan(page, vec2(0.0))) || any(greaterThanEqual(page, uBuildingSunGrid.zw))) return 1.0;
+  vec4 slot = texelFetch(uBuildingSunPages, ivec2(page), 0);
+  if (slot.w < 0.5) return 1.0;
+
+  vec2 texel = fract(cell) * ${inner.toFixed(1)} + ${(BUILDING_SUN.guard - 0.5).toFixed(1)};
+  ivec2 base = ivec2(slot.xy + floor(texel));
+  vec2 weight = fract(texel);
+  vec2 slope = -vec2(dot(surfaceNormal, buildingSunRight), dot(surfaceNormal, buildingSunUp)) / facing;
+  slope = clamp(slope, -${BUILDING_SUN.planeSlopeLimit.toFixed(1)}, ${BUILDING_SUN.planeSlopeLimit.toFixed(1)}) * ${stepMetres.toFixed(9)};
+  float depth = dot(worldPoint, buildingSunDirection) - slot.z + ${BUILDING_SUN.comparisonBias} - dot(weight, slope);
+  float lower = mix(buildingSunTap(base, depth), buildingSunTap(base + ivec2(1, 0), depth + slope.x), weight.x);
+  float upper = mix(buildingSunTap(base + ivec2(0, 1), depth + slope.y),
+    buildingSunTap(base + ivec2(1, 1), depth + slope.x + slope.y), weight.x);
+  return mix(${BUILDING_SUN.shadeFloor}, 1.0, mix(lower, upper, weight.y));
+}
+`;
+
+interface BuildingSunAtlas {
+  readonly width: number;
+  readonly height: number;
+  readonly minimum: readonly [number, number];
+  readonly cells: readonly [number, number];
+  readonly depthStep: number;
+  readonly basis: readonly (readonly [number, number, number])[];
+  readonly pages: readonly (readonly [x: number, y: number, pixelX: number, pixelY: number, depthOrigin: number])[];
+}
+
+const standardMaterials = new WeakSet<THREE.Material>();
+const uBuildingSunPages = { value: null as THREE.DataTexture | null };
+const uBuildingSunDepth = { value: null as THREE.DataTexture | null };
+const uBuildingSunGrid = { value: new THREE.Vector4() };
+const uBuildingSunDepthStep = { value: 0 };
+export const buildingSunUniforms = { uBuildingSunPages, uBuildingSunDepth, uBuildingSunGrid, uBuildingSunDepthStep };
+
+const directStart = 'getDirectionalLightInfo( directionalLight, directLight );';
+const directFilter = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap';
+const directionalEnd = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+
+function buildingSunLights(): string {
+  const source = THREE.ShaderChunk.lights_fragment_begin;
+  const start = source.indexOf(directStart);
+  const filter = source.indexOf(directFilter, start);
+  const end = source.indexOf(directionalEnd, filter);
+  if (start < 0 || filter < 0 || end < 0) throw new Error('Could not attach the Malibu bake to the directional light');
+  const directional = source.slice(start, end)
+    .replace(directStart, `${directStart}
+      float lightVisibility = directLight.visible
+        ? buildingSunVisibility(vBuildingSunWorld, inverseTransformDirection(nonPerturbedNormal, viewMatrix)) : 1.0;`)
+    .replace(directFilter, 'lightVisibility = min(lightVisibility, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap')
+    .replace('vDirectionalShadowCoord[ i ] ) : 1.0;\n\t\t#endif',
+      'vDirectionalShadowCoord[ i ] ) : 1.0);\n\t\t#endif\n\t\tdirectLight.color *= lightVisibility;');
+  return `${source.slice(0, start)}${directional}${source.slice(end)}`;
+}
+
+function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
+  if (standardMaterials.has(material)) return;
+  standardMaterials.add(material);
+  const previous = material.onBeforeCompile;
+  const programKey = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${programKey}|building-sun`;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, buildingSunUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBuildingSunWorld;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 buildingSunPoint = vec4(transformed, 1.0);
+        #ifdef USE_BATCHING
+          buildingSunPoint = batchingMatrix * buildingSunPoint;
+        #endif
+        #ifdef USE_INSTANCING
+          buildingSunPoint = instanceMatrix * buildingSunPoint;
+        #endif
+        vBuildingSunWorld = (modelMatrix * buildingSunPoint).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}`)
+      .replace('#include <lights_fragment_begin>', buildingSunLights());
+  };
+  material.needsUpdate = true;
+}
+
+export function receiveBuildingSun(group: THREE.Object3D): void {
+  group.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (material instanceof THREE.MeshStandardMaterial) applyBuildingSun(material);
+    }
+  });
+}
+
+export function unpackBuildingSun(buffer: ArrayBuffer): { atlas: BuildingSunAtlas; depth: Uint8Array } {
+  const headerSize = new DataView(buffer).getUint32(0, true);
+  const atlas = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerSize))) as BuildingSunAtlas;
+  const depth = new Uint8Array(buffer, 4 + headerSize);
+  if (depth.length !== atlas.width * atlas.height * 2) throw new Error('Building shadow bake has an unexpected size');
+  let i = 0;
+  for (let y = 0; y < atlas.height; y++) {
+    let previous = 0;
+    for (let x = 0; x < atlas.width; x++) {
+      const low = depth[i] ?? 0, high = depth[i + 1] ?? 0;
+      previous = (previous + low + (high << 8)) & 0xffff;
+      depth[i++] = previous >> 8;
+      depth[i++] = previous & 255;
+    }
+  }
+  return { atlas, depth };
+}
+
+let loadingAtlas: Promise<void> | undefined;
+
+export function loadBuildingSun(): Promise<void> {
+  loadingAtlas ??= (async () => {
+    const pieces = await Promise.all(BUILDING_SUN.files.map(async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Building shadow bake HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }));
+    const stream = new Blob(pieces).stream().pipeThrough(new DecompressionStream('gzip'));
+    const buffer = await new Response(stream).arrayBuffer();
+    const { atlas, depth } = unpackBuildingSun(buffer);
+
+    const [width, height] = atlas.cells;
+    const pages = new Float32Array(width * height * 4);
+    for (const [x, y, pixelX, pixelY, start] of atlas.pages) {
+      const index = 4 * ((y - atlas.minimum[1]) * width + x - atlas.minimum[0]);
+      pages.set([pixelX, pixelY, start, 1], index);
+    }
+    const pageMap = new THREE.DataTexture(pages, width, height, THREE.RGBAFormat, THREE.FloatType);
+    const depthMap = new THREE.DataTexture(depth, atlas.width, atlas.height, THREE.RGFormat, THREE.UnsignedByteType);
+    pageMap.name = 'Malibu building shadow atlas page table';
+    depthMap.name = 'Malibu building shadows from Blender Cycles';
+    for (const texture of [pageMap, depthMap]) texture.needsUpdate = true;
+    uBuildingSunPages.value = pageMap;
+    uBuildingSunDepth.value = depthMap;
+    uBuildingSunGrid.value.set(...atlas.minimum, ...atlas.cells);
+    uBuildingSunDepthStep.value = atlas.depthStep;
+  })();
+  return loadingAtlas;
+}

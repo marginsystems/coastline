@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingSunSource } from '../../render/building-sun.ts';
 import { mod, smoothstep } from '../../../sim/math.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { TOWN_TOWERS, type TowerPart, type TownTowerLayout } from './town-tower-plan.ts';
@@ -38,7 +39,7 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
   const lifts = batch('Malibu exterior elevator cars', layout.lifts.map(({ cabin }) => cabin), metal);
   lifts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   lifts.frustumCulled = false;
-  group.add(batch('Malibu tower architecture and construction', layout.parts, material), lifts);
+  group.add(buildingSunSource(batch('Malibu tower architecture and construction', layout.parts, material)), lifts);
   const booms = layout.cranes.map((crane) => {
     const boom = batch('Malibu construction crane jib', crane.jib, metal);
     boom.position.set(...crane.pivot);
