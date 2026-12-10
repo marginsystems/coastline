@@ -80,6 +80,7 @@ export interface SprintState {
   elapsed: number;
   onFootTimer: number;
   prevX: number;
+  prevY: number;
   prevZ: number;
   hasPrev: boolean;
   firstGateArmed: boolean;
@@ -122,6 +123,7 @@ export function createSprintState(bestTimes: Record<string, number> = {}): Sprin
     elapsed: 0,
     onFootTimer: 0,
     prevX: 0,
+    prevY: 0,
     prevZ: 0,
     hasPrev: false,
     firstGateArmed: false,
@@ -170,6 +172,7 @@ export function startSprint(
   state.elapsed = 0;
   state.onFootTimer = 0;
   state.prevX = x;
+  state.prevY = world.groundAt(x, z);
   state.prevZ = z;
   state.hasPrev = true;
   state.firstGateArmed = false;
@@ -213,6 +216,7 @@ export function stepSprint(
   if (!driving) {
     state.onFootTimer += dt;
     state.prevX = x;
+    state.prevY = y;
     state.prevZ = z;
     state.hasPrev = true;
     if (state.onFootTimer >= SPRINT_RULES.onFootGraceSeconds) {
@@ -225,27 +229,20 @@ export function stepSprint(
   if (!gate) return cancelSprint(state, 'abandoned');
 
   const prevX = state.hasPrev ? state.prevX : x;
+  const prevY = state.hasPrev ? state.prevY : y;
   const prevZ = state.hasPrev ? state.prevZ : z;
+  state.prevX = x;
+  state.prevY = y;
+  state.prevZ = z;
+  state.hasPrev = true;
 
   if (state.gateIndex === 0 && !state.firstGateArmed) {
     const inStartZone =
       M.hypot(x - gate.x, z - gate.z) <= SPRINT_RULES.gateStartRadius &&
       M.hypot(prevX - gate.x, prevZ - gate.z) <= SPRINT_RULES.gateStartRadius;
-    if (inStartZone) {
-      state.prevX = x;
-      state.prevZ = z;
-      state.hasPrev = true;
-      return null;
-    }
+    if (inStartZone) return null;
     state.firstGateArmed = true;
   }
-
-  const dy = Math.abs(y - gate.y);
-  if (dy > SPRINT_RULES.gateVerticalTolerance) return null;
-
-  state.prevX = x;
-  state.prevZ = z;
-  state.hasPrev = true;
 
   const fx = M.sin(gate.yaw);
   const fz = M.cos(gate.yaw);
@@ -257,7 +254,9 @@ export function stepSprint(
   if (deltaAlong <= 0 || prevAlong > 0 || currAlong < 0) return null;
   const frac = -prevAlong / deltaAlong;
   const crossX = prevX + (x - prevX) * frac;
+  const crossY = prevY + (y - prevY) * frac;
   const crossZ = prevZ + (z - prevZ) * frac;
+  if (Math.abs(crossY - gate.y) > SPRINT_RULES.gateVerticalTolerance) return null;
   const lateral = Math.abs((crossX - gate.x) * rx + (crossZ - gate.z) * rz);
   if (lateral > SPRINT_RULES.gateHalfWidth) return null;
 
