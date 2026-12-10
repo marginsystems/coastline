@@ -238,28 +238,46 @@ export function rampPieceSurfaceY(piece: BuildPiece, x: number, z: number): numb
   return piece.y + u * BUILD_GRID.height;
 }
 
-function slabAxis(o: number, d: number, lo: number, hi: number, tMin: number, tMax: number): { readonly min: number; readonly max: number } | null {
-  if (Math.abs(d) < 1e-8) return o < lo || o > hi ? null : { min: tMin, max: tMax };
-  const inv = 1 / d;
-  const a = (lo - o) * inv;
-  const b = (hi - o) * inv;
-  const loT = a < b ? a : b;
-  const hiT = a < b ? b : a;
-  const nextMin = loT > tMin ? loT : tMin;
-  const nextMax = hiT < tMax ? hiT : tMax;
-  return nextMin > nextMax ? null : { min: nextMin, max: nextMax };
-}
-
 export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piece: BuildPiece): number | null {
   const b = buildPieceBox(piece);
-  const rx = slabAxis(origin.x, dir.x, b.minX, b.maxX, BUILD_GRID.rayMinT, maxDist);
-  if (!rx) return null;
-  const ry = slabAxis(origin.y, dir.y, b.minY, b.maxY, rx.min, rx.max);
-  if (!ry) return null;
-  const rz = slabAxis(origin.z, dir.z, b.minZ, b.maxZ, ry.min, ry.max);
-  if (!rz) return null;
-  const tMin = rz.min;
-  const tMax = rz.max;
+  let tMin: number = BUILD_GRID.rayMinT;
+  let tMax = maxDist;
+  if (Math.abs(dir.x) < 1e-8) {
+    if (origin.x < b.minX || origin.x > b.maxX) return null;
+  } else {
+    const inv = 1 / dir.x;
+    const a = (b.minX - origin.x) * inv;
+    const c = (b.maxX - origin.x) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
+  if (Math.abs(dir.y) < 1e-8) {
+    if (origin.y < b.minY || origin.y > b.maxY) return null;
+  } else {
+    const inv = 1 / dir.y;
+    const a = (b.minY - origin.y) * inv;
+    const c = (b.maxY - origin.y) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
+  if (Math.abs(dir.z) < 1e-8) {
+    if (origin.z < b.minZ || origin.z > b.maxZ) return null;
+  } else {
+    const inv = 1 / dir.z;
+    const a = (b.minZ - origin.z) * inv;
+    const c = (b.maxZ - origin.z) * inv;
+    const lo = a < c ? a : c;
+    const hi = a < c ? c : a;
+    if (lo > tMin) tMin = lo;
+    if (hi < tMax) tMax = hi;
+    if (tMin > tMax) return null;
+  }
   if (piece.kind !== 'ramp') return tMin >= BUILD_GRID.rayMinT && tMin <= maxDist ? tMin : null;
   const half = BUILD_GRID.cell * 0.5;
   const s = M.sin(piece.yaw);
