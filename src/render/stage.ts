@@ -12,13 +12,14 @@ import { createEdgeAntialias, hdrSampleCounts, supportedSamples } from './antial
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
-import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
+import { barrelStrength, createLensShader, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, START_LEVEL, tierAt, type QualityTier } from './quality.ts';
 import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, REFLECTION_MSAA_SAMPLES, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
 
 export const RENDER = {
   exposure: 1.15,
+  motionPhaseSeconds: 97,
   near: 0.3,
   far: 1600,
   bloomStrength: 0.36,
@@ -189,7 +190,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let pixelRatio = 1;
   let viewWidth = 1;
   let viewHeight = 1;
-  let gradeSeconds = 0;
   let dropSeconds = 0;
   let primeNext = false;
   let lightsStale = false;
@@ -231,7 +231,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       composer.insertPass(morphology, composer.passes.indexOf(output));
     }
     if (morphology) morphology.enabled = next.morphologicalAA;
-    edgeAntialias.enabled = !next.morphologicalAA && (samples === 0 || ao.enabled);
+    edgeAntialias.enabled = !next.morphologicalAA;
     reflection.strength.value = next.reflectionScale > 0 ? 1 : 0;
     resize();
   }
@@ -288,9 +288,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     render(deltaSeconds) {
       camera.updateMatrixWorld();
-      gradeSeconds = (gradeSeconds + deltaSeconds) % GRADE.grainSeedWrapSeconds;
-      setLensUniform(LENS_TIME, gradeSeconds);
       dropSeconds += deltaSeconds;
+      setLensUniform(LENS_TIME, dropSeconds % RENDER.motionPhaseSeconds);
       setLensUniform(LENS_DROP_SECONDS, dropSeconds);
       if (primeNext) {
         primeNext = false;
