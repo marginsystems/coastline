@@ -6,6 +6,7 @@ export const INPUT_TUNE = {
   adsSensitivityShare: 0.55,
   pitchMin: -1.32,
   pitchMax: 1.32,
+  maxLockRejects: 2,
 } as const;
 
 export interface DriveLook {
@@ -41,7 +42,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let shoulderLeft = false;
   let lastDriving = true;
   let lockAttempted = false;
-  let lockFallback = false;
+  let lockRejects = 0;
   let lastClickWasLock = false;
   let driveLookX = 0;
   let driveLookY = 0;
@@ -58,12 +59,15 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let slotEdge = 0;
   const cmdQueue: SimCommand[] = [];
 
+  const markLockRejected = (): void => {
+    if (!lockAttempted) return;
+    lockAttempted = false;
+    lockRejects++;
+  };
+
   const requestLock = (target: HTMLCanvasElement): void => {
     if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
-      void Promise.resolve(target.requestPointerLock()).catch(() => {
-        lockAttempted = false;
-        lockFallback = true;
-      });
+      void Promise.resolve(target.requestPointerLock()).catch(markLockRejected);
     }
   };
 
@@ -115,13 +119,11 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     lastClickWasLock = false;
     if (e.button === 0) {
       if (lastDriving) return;
-      if (!locked && !lockAttempted && typeof canvas.requestPointerLock === 'function') {
+      if (!locked && !lockAttempted && lockRejects < INPUT_TUNE.maxLockRejects && typeof canvas.requestPointerLock === 'function') {
         lockAttempted = true;
+        lastClickWasLock = true;
         requestLock(canvas);
-        if (!lockFallback) {
-          lastClickWasLock = true;
-          return;
-        }
+        return;
       }
       mouseLeft = true;
       fireEdge = true;
@@ -172,17 +174,14 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   win.document.addEventListener('pointerlockchange', () => {
     locked = win.document.pointerLockElement === canvas;
     lockAttempted = false;
-    if (locked) lockFallback = false;
+    if (locked) lockRejects = 0;
     if (!locked) {
       mouseLeft = false;
       mouseRight = false;
     }
   });
 
-  win.document.addEventListener('pointerlockerror', () => {
-    lockAttempted = false;
-    lockFallback = true;
-  });
+  win.document.addEventListener('pointerlockerror', markLockRejected);
 
   return {
     get yaw() { return yaw; },
@@ -212,7 +211,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
       if (lastDriving !== driving) {
         lastDriving = driving;
         lockAttempted = false;
-        lockFallback = false;
+        lockRejects = 0;
         if (driving) mouseLeft = false;
       }
       let b = 0;

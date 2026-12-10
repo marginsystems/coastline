@@ -78,7 +78,7 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
   assert.equal(controls.sample(true, false, true).cmd?.kind, 'repair');
 });
 
-test('rejected pointer lock retries on next click while allowing fallback fire', async () => {
+test('rejected pointer lock suppresses lock-reacquisition click on retry and falls back only after max rejections', async () => {
   const winBus = makeEmitter();
   const docBus = makeEmitter();
   const canvasBus = makeEmitter();
@@ -111,15 +111,28 @@ test('rejected pointer lock retries on next click while allowing fallback fire',
   await Promise.resolve();
   await Promise.resolve();
 
+  shouldReject = false;
   canvasBus.emit('mousedown', { button: 0, target: canvasObj });
   assert.equal(lockRequests, 2);
-  assert.notEqual(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
-  winBus.emit('mouseup', { button: 0 });
+  assert.equal(controls.locked, true);
+  assert.equal(controls.lastClickWasLock, true, 'lock-acquiring click after rejection must still suppress fire and build');
+  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+
+  docObj.pointerLockElement = null;
+  docBus.emit('pointerlockchange');
+  shouldReject = true;
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+  await Promise.resolve();
+  await Promise.resolve();
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
   await Promise.resolve();
   await Promise.resolve();
 
-  shouldReject = false;
   canvasBus.emit('mousedown', { button: 0, target: canvasObj });
-  assert.equal(lockRequests, 3);
-  assert.equal(controls.locked, true);
+  assert.equal(lockRequests, 4, 'after max consecutive rejections, fallback stops retrying pointer lock');
+  assert.equal(controls.lastClickWasLock, false);
+  assert.notEqual(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+  winBus.emit('mouseup', { button: 0 });
 });
