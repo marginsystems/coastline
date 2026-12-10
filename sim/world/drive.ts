@@ -4,6 +4,7 @@ import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { BENCH_FALL } from './cafe-patio.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { BARREL_FALL } from './beach-barrels.ts';
+import { SIGN_FALL } from './beach-signs.ts';
 import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
@@ -137,6 +138,16 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);
     if (!push) break;
     const closing = -(car.vx * push.nx + car.vz * push.nz);
+    if (push.sign && closing >= SIGN_FALL.breakSpeed) {
+      world.signFalls.set(push.sign, { x: -push.nx, z: -push.nz, elapsed: 0 });
+      car.x += push.x;
+      car.z += push.z;
+      strikeCar(car, closing * SIGN_FALL.impactDamage, -push.nx, -push.nz);
+      const lost = closing * (1 - SIGN_FALL.retainedSpeed);
+      car.vx += push.nx * lost;
+      car.vz += push.nz * lost;
+      continue;
+    }
     if (push.barrel && closing >= BARREL_FALL.breakSpeed) {
       world.barrelFalls.set(push.barrel, { x: -push.nx, z: -push.nz, elapsed: 0 });
       strikeCar(car, closing * BARREL_FALL.impactDamage, -push.nx, -push.nz);

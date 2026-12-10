@@ -385,8 +385,8 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         }
       } else {
         const x = origin.x + dir.x * maxDist * 0.5, z = origin.z + dir.z * maxDist * 0.5, reach = maxDist * 0.55 + 20;
-        const consider = (solid: BoxCollider, storefront: Storefront | null = null): void => {
-          const t = rayHitsBox(origin, dir, best, solid);
+        const consider = (solid: BoxCollider, storefront: Storefront | null = null, start = origin, direction = dir): void => {
+          const t = rayHitsBox(start, direction, best, solid);
           if (t !== null && t < best) {
             best = t;
             closestPane = storefront;
@@ -404,6 +404,14 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           }
         }
         for (const solid of exteriorSolidsNear(malibu, x, z, reach)) {
+          const sign = solid.signBox;
+          if (sign) {
+            const project = (v: Vec3, axis: Vec3) => v.x * axis.x + v.y * axis.y + v.z * axis.z;
+            const local = (v: Vec3): Vec3 => ({ x: project(v, sign.right), y: project(v, sign.up), z: project(v, sign.forward) });
+            const relative = { x: origin.x - sign.centre.x, y: origin.y - sign.centre.y, z: origin.z - sign.centre.z };
+            consider({ minX: -sign.halfX, maxX: sign.halfX, minY: -sign.halfY, maxY: sign.halfY, minZ: -sign.halfZ, maxZ: sign.halfZ }, null, local(relative), local(dir));
+            continue;
+          }
           const p = solid.tipped;
           if (!p) {
             consider(solid);

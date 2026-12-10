@@ -1,4 +1,5 @@
 import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
+import { SIGN_FALL, beachSignBoxes, beachSignFootprint, type BeachSign, type BeachSignBox, type BeachSignFall } from './beach-signs.ts';
 import { beachRelief } from './beach-profile.ts';
 import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from './cafe-patio.ts';
 import { clamp, lerp } from '../math.ts';
@@ -81,6 +82,7 @@ export interface World extends WorldLayout {
   readonly benchFalls: Map<CafeBench, BenchFall>;
   readonly hydrantFalls: Map<Hydrant, HydrantFall>;
   readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
+  readonly signFalls: Map<BeachSign, BeachSignFall>;
 }
 
 export function stepBreakableProps(world: World, dt: number): void {
@@ -88,6 +90,7 @@ export function stepBreakableProps(world: World, dt: number): void {
   stepBenchFalls(world.benchFalls.values(), dt);
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
   for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
+  for (const fall of world.signFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, SIGN_FALL.seconds);
 }
 
 export const WORLD = {
@@ -352,7 +355,7 @@ export function buildWorld(map: WorldMap): World {
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
-    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(),
+    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(),
   };
 }
 
@@ -425,12 +428,16 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
 
 type TippedPart = ReturnType<typeof tippedBenchPart>;
 
-export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart }> {
+export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart; readonly signBox?: BeachSignBox }> {
   for (const { deck } of world.scenery.cafePatios) {
     if (x + radius >= deck.minX && x - radius <= deck.maxX && z + radius >= deck.minZ && z - radius <= deck.maxZ) yield deck;
   }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
+    if (obstacle?.kind === 'beach-sign') {
+      for (const signBox of beachSignBoxes(obstacle, world.signFalls.get(obstacle))) yield { ...signBox.bounds, signBox };
+      continue;
+    }
     if (obstacle?.kind === 'beach-barrel') {
       const barrelFall = world.barrelFalls.get(obstacle);
       yield barrelFall ? fallenBarrelBounds(obstacle, barrelFall)
@@ -478,6 +485,7 @@ export interface Push {
   readonly bench?: CafeBench;
   readonly hydrant?: Hydrant;
   readonly barrel?: BeachBarrel;
+  readonly sign?: BeachSign;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -532,6 +540,23 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle) return;
+    if (obstacle.kind === 'beach-sign') {
+      if (Math.abs(obstacle.x - x) > radius + SIGN_FALL.reach || Math.abs(obstacle.z - z) > radius + SIGN_FALL.reach) return;
+      const fall = world.signFalls.get(obstacle);
+      if (body && fall) return;
+      for (const signBox of beachSignBoxes(obstacle, fall)) {
+        const { bounds, right, up } = signBox;
+        if (bottom >= bounds.maxY || bottom + height < bounds.minY) continue;
+        const ground = Math.hypot(up.x, up.z) > Math.hypot(right.x, right.z) ? up : right;
+        const footprint = beachSignFootprint(signBox, Math.atan2(-ground.z, ground.x));
+        const push = body
+          ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
+            footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
+          : pushOutOfOrientedBox(x, z, radius, footprint);
+        if (push) consider(body ? { ...push, sign: obstacle } : push);
+      }
+      return;
+    }
     if (obstacle.kind === 'beach-barrel') {
       const barrelFall = world.barrelFalls.get(obstacle);
       if (barrelFall) {
@@ -608,7 +633,7 @@ function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
   return { x: hit.nx * hit.overlap, z: hit.nz * hit.overlap, nx: hit.nx, nz: hit.nz, depth: hit.overlap };
 }
 
-function pushOutOfObstacle(obstacle: StreetObstacle, x: number, z: number, radius: number, body?: Footprint): Push | null {
+function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign>, x: number, z: number, radius: number, body?: Footprint): Push | null {
   const dx = x - obstacle.x, dz = z - obstacle.z;
   const round = 'radius' in obstacle;
   if (round && !body) {
@@ -634,6 +659,19 @@ function pushOutOfObstacle(obstacle: StreetObstacle, x: number, z: number, radiu
   return {
     x: direction * (hit.x * cosine + hit.z * sine), z: direction * (hit.z * cosine - hit.x * sine),
     nx: direction * (hit.nx * cosine + hit.nz * sine), nz: direction * (hit.nz * cosine - hit.nx * sine), depth: hit.depth,
+  };
+}
+
+function pushOutOfOrientedBox(x: number, z: number, radius: number, box: Footprint & { x: number; z: number }): Push | null {
+  const { yaw, halfWidth, halfLength } = box;
+  const sine = Math.sin(yaw), cosine = Math.cos(yaw);
+  const dx = x - box.x, dz = z - box.z;
+  const hit = circleOutOfBox({ minX: -halfWidth, maxX: halfWidth, minZ: -halfLength, maxZ: halfLength },
+    dx * cosine - dz * sine, dx * sine + dz * cosine, radius);
+  if (!hit) return null;
+  return {
+    x: hit.x * cosine + hit.z * sine, z: -hit.x * sine + hit.z * cosine,
+    nx: hit.nx * cosine + hit.nz * sine, nz: -hit.nx * sine + hit.nz * cosine, depth: hit.depth,
   };
 }
 
