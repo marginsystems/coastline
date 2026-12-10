@@ -228,7 +228,8 @@ export function stepSprint(
   const parSeconds = state.parSeconds;
   const beatPar = elapsed <= parSeconds;
   const prevBest = state.bestTimes[courseId];
-  const newBest = prevBest === undefined || elapsed < prevBest;
+  const reasonable = elapsed >= SPRINT_RULES.minReasonableBestSeconds && elapsed <= SPRINT_RULES.maxReasonableBestSeconds;
+  const newBest = reasonable && (prevBest === undefined || elapsed < prevBest);
   if (newBest) state.bestTimes[courseId] = elapsed;
   state.completedCount++;
   const reward = SPRINT_RULES.finishReward + (beatPar ? SPRINT_RULES.parBonusReward : 0) + (newBest ? SPRINT_RULES.personalBestReward : 0);

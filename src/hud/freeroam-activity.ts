@@ -184,7 +184,8 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       }
       for (const remote of remotes) {
         const wanted = remote.kills >= ACTIVITY_MARKERS.mostWantedKills;
-        if (remote.player.alive) extraDots.push({ x: remote.player.x, z: remote.player.z, kind: wanted ? 'bounty' : 'friend', flash: wanted });
+        if (!remote.player.alive) continue;
+        extraDots.push({ x: remote.player.x, z: remote.player.z, kind: wanted ? 'bounty' : 'friend', flash: wanted });
         tagViews.push({
           id: String(remote.id),
           name: remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name,
