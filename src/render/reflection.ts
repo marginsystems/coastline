@@ -27,6 +27,13 @@ export class PlanarReflection {
     this.mirrored.layers.set(REFLECTED_LAYER);
   }
 
+  setSamples(samples: number): void {
+    if (this.target.samples === samples) return;
+    this.target.samples = samples;
+    this.target.dispose();
+    this.invalidate();
+  }
+
   setSize(width: number, height: number): void {
     this.target.setSize(Math.max(2, Math.floor(width)), Math.max(2, Math.floor(height)));
     this.invalidate();
