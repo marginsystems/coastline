@@ -12,6 +12,7 @@ export const STOREFRONT = {
   approach: 17,
   breakSpeed: 4.8,
   normalSpeedRetained: 0.74,
+  shotShardSpeed: 7,
 } as const;
 
 export interface BuildingSolid {
@@ -25,6 +26,7 @@ export interface BuildingSolid {
 
 export interface GlassImpact {
   readonly u: number;
+  readonly y?: number;
   readonly inwardSpeed: number;
   readonly lateralSpeed: number;
 }

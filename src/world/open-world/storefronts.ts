@@ -214,13 +214,14 @@ function mountStorefront(storefront: Storefront, index: number) {
       const time = seconds - brokenAt;
       shards.visible = impact !== null && time >= 0 && time < DETAIL.shardSeconds && distance < DETAIL.shardReach;
       if (!shards.visible || !impact) return;
-      const { u: contactU, inwardSpeed, lateralSpeed } = impact;
+      const { u: contactU, y: contactY, inwardSpeed, lateralSpeed } = impact;
       const speed = Math.min(inwardSpeed, DETAIL.shardMaxInwardSpeed);
       const decay = 1 - time / DETAIL.shardSeconds;
       motion.forEach((shard, i) => {
         const drift = shard.vx + lateralSpeed * DETAIL.shardLateralDrift;
         const u = shard.u + (contactU - shard.u) * DETAIL.shardContactPull + drift * time;
-        const y = shard.y + shard.vy * time - DETAIL.shardGravity * time * time / 2;
+        const height = shard.y + ((contactY ?? shard.y) - shard.y) * DETAIL.shardContactPull;
+        const y = height + shard.vy * time - DETAIL.shardGravity * time * time / 2;
         const v = -(shard.vz + speed * DETAIL.shardDepthSpeed) * time;
         const scale = y > 0 ? shard.size * Math.sqrt(decay) : 0;
         rotation.setFromEuler(angles.set(shard.spin * time + i, shard.spin * time * DETAIL.shardSpinPitch, i * DETAIL.shardTiltStep));

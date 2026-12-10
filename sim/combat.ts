@@ -9,8 +9,9 @@ import type { Vec3 } from './vec.ts';
 import type { Vehicle } from './vehicles.ts';
 import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
 import type { Cop } from './world/police.ts';
+import { STOREFRONT, type GlassImpact, type Storefront } from './world/storefront.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
-import type { World } from './world.ts';
+import type { ShotCover, World } from './world.ts';
 
 export const COMBAT_RULES = {
   hitRadius: 0.52,
@@ -270,6 +271,8 @@ export function fireActorWeapon(
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
   const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
+  const cover: ShotCover = { storefront: null };
+  let shatters: Map<Storefront, GlassImpact> | undefined;
 
   for (let pellet = 0; pellet < def.pellets; pellet++) {
     const sy = rng.range(-spreadBase, spreadBase);
@@ -278,7 +281,7 @@ export function fireActorWeapon(
     const pitch = clamp(aimed.pitch + sp, -1.45, 1.45);
     const cp = M.cos(pitch);
     const dir: Vec3 = { x: M.sin(yaw) * cp, y: M.sin(pitch), z: M.cos(yaw) * cp };
-    const wallDist = world.shotRayDist(origin, dir, def.range);
+    const wallDist = world.shotRayDist(origin, dir, def.range, cover);
 
     let bestDist = wallDist;
     let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;
@@ -383,7 +386,20 @@ export function fireActorWeapon(
         hitCop.wreckSeconds = 25;
       }
       events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: -1, copId: hitCop.id, damage: dmg, x: tx, y: ty, z: tz, destroyed });
+    } else if (cover.storefront && !shatters?.has(cover.storefront)) {
+      const pane = cover.storefront;
+      const speed = STOREFRONT.shotShardSpeed;
+      (shatters ??= new Map()).set(pane, {
+        u: (tx - pane.x) * pane.nz - (tz - pane.z) * pane.nx,
+        y: ty,
+        inwardSpeed: Math.abs(dir.x * pane.nx + dir.z * pane.nz) * speed,
+        lateralSpeed: (dir.x * pane.nz - dir.z * pane.nx) * speed,
+      });
     }
+  }
+  if (shatters) {
+    for (const [pane, impact] of shatters) pane.impact = impact;
+    world.phys?.syncStorefronts();
   }
   return true;
 }

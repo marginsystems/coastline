@@ -2,6 +2,7 @@ import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './world/roads.ts';
+import type { Storefront } from './world/storefront.ts';
 import { TOWN } from './world/town.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import {
@@ -42,6 +43,10 @@ export interface BoxCollider {
   readonly maxX: number;
   readonly maxY: number;
   readonly maxZ: number;
+}
+
+export interface ShotCover {
+  storefront: Storefront | null;
 }
 
 export interface VehicleSpawn {
@@ -99,7 +104,7 @@ export interface World {
   sidewalkAt(x: number, z: number): boolean;
   blockedAt(x: number, y: number, z: number, height: number): BoxCollider | null;
   pushCircleOut(x: number, z: number, radius: number, bottom: number, height: number): Push | null;
-  shotRayDist(origin: Vec3, dir: Vec3, maxDist: number): number;
+  shotRayDist(origin: Vec3, dir: Vec3, maxDist: number, cover?: ShotCover): number;
 }
 
 export function walkableMoundHeight(mound: MoundSpec, x: number, z: number): number {
@@ -369,16 +374,23 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
     pushCircleOut(x, z, radius, bottom, height) {
       return pushOutOfBlocks(malibu, x, z, radius, bottom, height);
     },
-    shotRayDist(origin, dir, maxDist) {
+    shotRayDist(origin, dir, maxDist, cover) {
       let best = maxDist;
+      let closestPane: Storefront | null = null;
       if (world.phys) {
         const hit = world.phys.ray(origin, dir, maxDist);
-        if (hit !== null && hit.t < best) best = hit.t;
+        if (hit !== null && hit.t < best) {
+          best = hit.t;
+          closestPane = hit.storefront;
+        }
       } else {
         const x = origin.x + dir.x * maxDist * 0.5, z = origin.z + dir.z * maxDist * 0.5, reach = maxDist * 0.55 + 20;
-        const consider = (solid: BoxCollider): void => {
+        const consider = (solid: BoxCollider, storefront: Storefront | null = null): void => {
           const t = rayHitsBox(origin, dir, best, solid);
-          if (t !== null && t < best) best = t;
+          if (t !== null && t < best) {
+            best = t;
+            closestPane = storefront;
+          }
         };
         for (const idx of blocksNear(malibu, x, z, reach)) {
           const b = malibu.blocks[idx];
@@ -386,7 +398,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const storefront = malibu.storefronts.get(b);
           if (storefront) {
             for (const wall of storefront.wall) consider(wall);
-            if (!storefront.impact) consider(storefront.pane);
+            if (!storefront.impact) consider(storefront.pane, storefront);
           } else {
             consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
           }
@@ -395,7 +407,10 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       }
       for (const c of world.dynamicColliders) {
         const t = rayHitsBox(origin, dir, best, c);
-        if (t !== null && t < best) best = t;
+        if (t !== null && t < best) {
+          best = t;
+          closestPane = null;
+        }
       }
       if (dir.y < -1e-4) {
         const step = 4;
@@ -405,10 +420,12 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const pz = origin.z + dir.z * t;
           if (py <= malibuGroundAt(malibu, px, pz)) {
             best = t;
+            closestPane = null;
             break;
           }
         }
       }
+      if (cover) cover.storefront = closestPane;
       return best;
     },
   };

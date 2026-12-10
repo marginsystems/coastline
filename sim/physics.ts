@@ -7,6 +7,7 @@ import type { Vec3 } from './vec.ts';
 import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
 import { roadSample } from './world/roads.ts';
+import type { Storefront } from './world/storefront.ts';
 import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
 import { TOWN } from './world/town.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
@@ -39,6 +40,7 @@ export interface VehiclePose {
 export interface RayHit {
   readonly t: number;
   readonly ny: number;
+  readonly storefront: Storefront | null;
 }
 
 export interface Physics {
@@ -136,7 +138,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     }
   }
 
-  const storefrontPanes: Array<{ readonly pane: RapierCollider; readonly check: () => boolean }> = [];
+  const storefrontPanes = new Map<number, { readonly pane: RapierCollider; readonly storefront: Storefront }>();
   for (const block of malibu.blocks) {
     const sf = malibu.storefronts.get(block);
     if (sf) {
@@ -146,7 +148,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       const p = sf.pane;
       const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
       paneCol.setEnabled(!sf.impact);
-      storefrontPanes.push({ pane: paneCol, check: () => Boolean(sf.impact) });
+      storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf });
       continue;
     }
     addBox(RAPIER, world, block.minX, 0, block.minZ, block.maxX, block.height, block.maxZ);
@@ -246,10 +248,9 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
 
   const syncStorefronts = (): void => {
     let dirty = updateLampColliders();
-    for (const item of storefrontPanes) {
-      const broken = item.check();
-      if (broken && item.pane.isEnabled()) {
-        item.pane.setEnabled(false);
+    for (const { pane, storefront } of storefrontPanes.values()) {
+      if (storefront.impact && pane.isEnabled()) {
+        pane.setEnabled(false);
         dirty = true;
       }
     }
@@ -278,7 +279,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     ray(o, d, maxDist) {
       syncStorefronts();
       const hit = world.castRayAndGetNormal(new RAPIER.Ray(o, d), maxDist, true, undefined, undefined, col);
-      return hit ? { t: hit.timeOfImpact, ny: hit.normal.y } : null;
+      return hit ? { t: hit.timeOfImpact, ny: hit.normal.y, storefront: storefrontPanes.get(hit.collider.handle)?.storefront ?? null } : null;
     },
     groundRay(x, y, z, maxDepth) {
       const hit = world.castRayAndGetNormal(

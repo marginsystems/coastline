@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import { fireActorWeapon, type SimEvent } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
-import { activeWeapon } from './inventory.ts';
+import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
+import { placePlayerOnFoot } from './player.ts';
+import { createRng } from './rng.ts';
 import { townWeather } from './world/town-weather.ts';
 
 test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-reload fires, and sun shadows stay stable', () => {
@@ -47,4 +51,53 @@ test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-rel
   assert.ok(hitEvts.some((e) => e.kind === 'player-damaged'), 'expected player-damaged from traffic impact');
   assert.ok(h.player.ragdoll !== null, 'expected ragdoll launch from traffic car hit');
   assert.ok(h.player.shield < 50 || h.player.hp < 100);
+});
+
+test('a direct shot breaks a storefront after the pellet group while nearer cover protects it', async () => {
+  await RAPIER.init();
+  for (const physics of [false, true]) {
+    const sim = createCoastlineSim({ seed: 4242, startInCar: false, RAPIER: physics ? RAPIER : null });
+    const world = sim.world;
+    try {
+      const shooter = sim.primaryHuman();
+      const target = sim.addHuman(2, 'Behind the pane');
+      const rng = createRng(42);
+      const shoot = (): SimEvent[] => {
+        shooter.inv.cooldown = 0;
+        const events: SimEvent[] = [];
+        assert.ok(fireActorWeapon(shooter, [target], true, 0, world, rng, [], [], sim.loot, () => {}, events));
+        return events;
+      };
+      assert.equal(world.malibu.storefronts.size, 2);
+      for (const shop of world.malibu.storefronts.values()) {
+        const { x, z, nx, nz } = shop;
+        const yaw = Math.atan2(-nx, -nz);
+        placePlayerOnFoot(shooter.player, x + nx * 4, 0, z + nz * 4, yaw);
+        placePlayerOnFoot(target.player, x - nx * 3, 0, z - nz * 3, yaw);
+        target.player.hp = 100;
+        target.player.shield = 0;
+        giveFreeroamLoadout(shooter.inv);
+        assert.ok(selectHotbar(shooter.inv, 2));
+
+        const cx = x + nx * 2, cz = z + nz * 2;
+        world.dynamicColliders = [{ minX: cx - 0.5, maxX: cx + 0.5, minY: 0, maxY: 2.5, minZ: cz - 0.5, maxZ: cz + 0.5 }];
+        shoot();
+        assert.equal(shop.impact, null, 'nearer cover shields the pane');
+
+        world.dynamicColliders = [];
+        const paneShots = shoot().filter((event) => event.kind === 'shot');
+        assert.ok(paneShots.length > 1);
+        assert.ok(paneShots.every((event) => event.hitActorId === null));
+        assert.ok(shop.impact, 'a direct hit breaks the pane');
+        assert.equal(target.player.hp, 100);
+        assert.equal(world.blockedAt(x, 0, z, 1.7), null, 'the opening admits the player');
+
+        selectHotbar(shooter.inv, 1);
+        assert.ok(shoot().some((event) => event.kind === 'hit' && event.targetId === 2));
+        assert.ok(target.player.hp < 100);
+      }
+    } finally {
+      world.phys?.dispose();
+    }
+  }
 });
