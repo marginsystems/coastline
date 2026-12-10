@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarState } from '../../sim/car.ts';
 import { clamp, damp, dampAngle, lerp, smoothstep, wrapAngle } from '../../sim/math.ts';
+import type { Vec3 } from '../../sim/vec.ts';
 import { createFreeLook, freeLookYaw, resetFreeLook, stepFreeLook, turnFreeLook } from './free-look.ts';
 
 export const CHASE = {
@@ -17,8 +18,6 @@ export const CHASE = {
   turnLookSpeed: [5, 15],
   turnLookDampRate: 6.5,
   turnLookReleaseYaw: 0.26,
-  hoodForward: 0.32,
-  hoodHeight: 1.08,
   hoodLookAhead: 18,
   hoodLookHeight: 0.92,
   hoodFov: 68,
@@ -26,6 +25,7 @@ export const CHASE = {
   hoodFovMaxSpeed: 72,
   hoodFovSpeedShare: 0.6,
   hoodFovDampRate: 5,
+  hoodShakeRadiansPerMetre: 0.072,
   yawRate: 5.8,
   lowSpeedYawRate: 3.8,
   crawlYawRate: 2.3,
@@ -86,6 +86,11 @@ export const CHASE = {
   confinedLiftMax: 3,
   liftDampRate: 5,
   blendSeconds: 0.85,
+} as const;
+
+export const HOOD_MOUNT = {
+  forward: [0, 1.1, 0.78],
+  rear: [0, 1.15, -2.35],
 } as const;
 
 interface Pose {
@@ -187,11 +192,13 @@ export class ChaseCamera {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
-  update(camera: THREE.PerspectiveCamera, car: CarState, x: number, z: number, yaw: number, dt: number, altitude = 0): void {
+  update(camera: THREE.PerspectiveCamera, car: CarState, x: number, z: number, yaw: number, dt: number, altitude = 0, hoodMount?: Vec3): void {
     this.placed = true;
     this.seconds += dt;
     if (this.mode === 'chase') this.chase(car, x, z, yaw, dt);
     else this.orbit(x, z, yaw);
+    const hood = this.mode === 'chase' && this.view === 'hood';
+    if (hood && hoodMount) this.wanted.position.set(hoodMount.x, hoodMount.y - altitude, hoodMount.z);
     this.blend = Math.min(1, this.blend + dt / CHASE.blendSeconds);
     const mix = smoothstep(0, 1, this.blend);
     this.shown.position.lerpVectors(this.from.position, this.wanted.position, mix);
@@ -201,13 +208,19 @@ export class ChaseCamera {
     this.trauma = Math.max(0, this.trauma - CHASE.shakeDecay * dt);
     const speedRumble = this.mode === 'chase' ? smoothstep(CHASE.speedShakeFrom, CHASE.speedShakeTopSpeed, car.speed) * CHASE.speedShakeMax : 0;
     const shake = this.trauma * this.trauma * CHASE.shakeMetres + speedRumble;
+    const shakeMovement = hood ? 0 : shake;
     const t = this.seconds;
     camera.position.set(
-      this.shown.position.x + Math.sin(t * 61) * shake,
-      this.shown.position.y + altitude + Math.sin(t * 47 + 1.3) * shake,
-      this.shown.position.z + Math.sin(t * 53 + 2.1) * shake,
+      this.shown.position.x + Math.sin(t * 61) * shakeMovement,
+      this.shown.position.y + altitude + Math.sin(t * 47 + 1.3) * shakeMovement,
+      this.shown.position.z + Math.sin(t * 53 + 2.1) * shakeMovement,
     );
     camera.lookAt(this.shown.target.x, this.shown.target.y + altitude, this.shown.target.z);
+    if (hood) {
+      const angle = shake * CHASE.hoodShakeRadiansPerMetre;
+      camera.rotateX(Math.sin(t * 47 + 1.3) * angle);
+      camera.rotateY(Math.sin(t * 61) * angle);
+    }
     const targetBank = this.mode === 'chase' && this.view !== 'hood' ? clamp(-car.slip * CHASE.driftBankPerSlip, -CHASE.maxDriftBank, CHASE.maxDriftBank) : 0;
     this.bank = damp(this.bank, targetBank, CHASE.bankDampRate, dt);
     camera.rotateZ(this.bank + Math.sin(t * 39) * shake * 0.06);
@@ -240,7 +253,8 @@ export class ChaseCamera {
       this.fov = damp(this.fov, wantedFov, CHASE.hoodFovDampRate, dt);
       this.cornerLag = damp(this.cornerLag, 0, CHASE.cornerLagRate, dt);
       this.turnLook = damp(this.turnLook, 0, CHASE.turnLookDampRate, dt);
-      this.wanted.position.set(x + carSin * CHASE.hoodForward, CHASE.hoodHeight, z + carCos * CHASE.hoodForward);
+      const [, height, offset] = this.lookingBack ? HOOD_MOUNT.rear : HOOD_MOUNT.forward;
+      this.wanted.position.set(x + carSin * offset, height, z + carCos * offset);
       this.wanted.target.set(x + sin * CHASE.hoodLookAhead, CHASE.hoodLookHeight, z + cos * CHASE.hoodLookAhead);
       this.wanted.fov = this.fov;
       return;

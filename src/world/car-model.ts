@@ -4,6 +4,7 @@ import type { CarInput, CarState } from '../../sim/car.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import { createSuspension, resetSuspension, stepSuspension, type RideSample, type WheelFootprint } from '../../sim/suspension.ts';
 import { clamp, damp } from '../../sim/math.ts';
+import { HOOD_MOUNT } from '../camera/chase-camera.ts';
 import { loadCoastReflectionMap, vehicleReflections } from '../render/coast-reflections.ts';
 import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
@@ -144,6 +145,7 @@ export interface CarVisual {
   resetRide?(): void;
   place(x: number, z: number, yaw: number): void;
   localToWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3;
+  hoodCameraWorld(out: THREE.Vector3, lookingBack: boolean): THREE.Vector3;
   setPaint?(id: string): void;
   setHatchOpen?(open: boolean): void;
   updateDriverDoor(mode: PlayerState['mode'], car: CarState, dt: number): void;
@@ -461,6 +463,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     },
     localToWorld(x, y, z, out) {
       return root.localToWorld(out.set(x, y, z));
+    },
+    hoodCameraWorld(out, lookingBack) {
+      const [x, y, z] = lookingBack ? HOOD_MOUNT.rear : HOOD_MOUNT.forward;
+      return chassis.localToWorld(out.set(x, y, z));
     },
   };
 }

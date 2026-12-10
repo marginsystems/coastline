@@ -4,6 +4,7 @@ import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
 import { clamp, damp, lerp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
+import type { Vec3 } from '../../sim/vec.ts';
 import type { World } from '../../sim/world.ts';
 import { ChaseCamera, chaseViewLabel, type CameraMode, type ChaseView } from './chase-camera.ts';
 
@@ -46,7 +47,7 @@ export interface HybridCamera {
     freeLookPitch: number,
     recoilPitch: number,
     dt: number,
-    carPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number },
+    carPose?: Vec3 & { readonly yaw: number; readonly hoodMount?: Vec3 },
   ): void;
 }
 
@@ -103,7 +104,7 @@ export function createHybridCamera(): HybridCamera {
         const cy = carPose ? carPose.y : vehicle.air.y;
         const cz = carPose ? carPose.z : vehicle.car.z;
         const cyaw = carPose ? carPose.yaw : vehicle.car.yaw;
-        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy);
+        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, carPose?.hoodMount);
         position.copy(camera.position);
         camera.getWorldDirection(desiredTarget);
         target.copy(camera.position).addScaledVector(desiredTarget, 24);

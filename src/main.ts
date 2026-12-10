@@ -288,6 +288,7 @@ async function boot(): Promise<void> {
   });
 
   const wheelWorld = new THREE.Vector3();
+  const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
   const groundProbe = (x: number, y: number, z: number): number | null => sim.world.groundBelow(x, y, z, 1.4);
@@ -536,15 +537,16 @@ async function boot(): Promise<void> {
     stage.setWetReflection(roadMoisture);
 
     const driveLook = controls.readDriveLook();
+    const lookBack = isDriving && driveLook.back;
     if (isDriving) cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
     const adsHeld = (lastFrameBits & BTN.ADS) !== 0;
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
     const activeW = activeWeapon(human.inv);
     cameraRig.update(
       stage.camera, player, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
-      activeW ? WEAPONS[activeW.id].zoom : 1.25, isDriving ? driveLook.back : false,
+      activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
       controls.freeLookYaw + human.recoilYaw, controls.freeLookPitch, human.recoilPitch, dt,
-      { x: carX, y: carY, z: carZ, yaw: carYaw },
+      { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
     );
     stage.camera.updateMatrixWorld();
 

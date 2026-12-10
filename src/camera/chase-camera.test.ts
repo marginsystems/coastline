@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createCar } from '../../sim/car.ts';
+import { createWorld } from '../../sim/world.ts';
+import { ChaseCamera } from './chase-camera.ts';
+
+test('the hood camera shakes in place at its rendered mount on impact', () => {
+  const car = createCar(createWorld().malibu.loopTrack);
+  const camera = new THREE.PerspectiveCamera();
+  const chase = new ChaseCamera();
+  chase.setMode('chase', car);
+  assert.equal(chase.cycleView(), 'hood');
+
+  const mount = new THREE.Vector3(12.65, 2.12, -2.66);
+  const update = () => chase.update(camera, car, 12, -3, 0.6, 1 / 60, 1, mount);
+  update();
+  assert.ok(camera.position.distanceTo(mount) < 0.001);
+  const steady = camera.quaternion.clone();
+
+  chase.shake(1);
+  for (let step = 0; step < 6; step++) {
+    update();
+    assert.ok(camera.position.distanceTo(mount) < 0.001);
+  }
+  assert.ok(camera.quaternion.angleTo(steady) > 0.005);
+
+  chase.lookBack(true);
+  const rearMount = new THREE.Vector3(10.7, 2.25, -4.94);
+  const settle = (target: THREE.Vector3) => {
+    for (let step = 0; step < 60; step++) chase.update(camera, car, 12, -3, 0.6, 1 / 60, 1, target);
+  };
+  chase.update(camera, car, 12, -3, 0.6, 1 / 60, 1, rearMount);
+  assert.ok(camera.position.distanceTo(rearMount) < 0.001);
+  settle(rearMount);
+  assert.ok(camera.position.distanceTo(rearMount) < 0.001);
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  assert.ok(direction.dot(new THREE.Vector3(-Math.sin(0.6), 0, -Math.cos(0.6))) > 0.99);
+
+  chase.lookBack(false);
+  settle(mount);
+  assert.ok(camera.position.distanceTo(mount) < 0.001);
+});
