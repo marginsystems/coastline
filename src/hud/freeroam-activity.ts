@@ -1,10 +1,20 @@
+import * as THREE from 'three';
 import type { CoastlineSim } from '../../sim/game.ts';
+import { createNearMissState, stepNearMiss, type TrafficActorLike } from '../../sim/near-miss.ts';
+import {
+  bestSpeedTrapKmh,
+  createSpeedTrapState,
+  parseSpeedTrapBests,
+  SPEED_TRAP_RULES,
+  stepSpeedTraps,
+} from '../../sim/speed-traps.ts';
 import {
   cancelSprint,
   createSprintState,
   currentSprintGate,
   nextSprintGate,
-  parseSprintBestTimes,
+  parseSprintRecords,
+  serializeSprintRecords,
   SPRINT_RULES,
   startSprint,
   stepSprint,
@@ -13,7 +23,9 @@ import {
 import { createStuntState, stepStunts } from '../../sim/stunts.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
-import { createSprintGateVisuals, type SprintGateVisuals } from '../fx/sprint-gates.ts';
+import type { CombatSfx } from '../audio/combat-sfx.ts';
+import { createSpeedTrapVisuals } from '../fx/speed-trap-visuals.ts';
+import { createSprintGateVisuals } from '../fx/sprint-gates.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import type { GarageSession } from '../open-world/garage-session.ts';
@@ -33,6 +45,8 @@ export const ACTIVITY_AUDIO = {
 
 export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
+  radarMapRangeMetres: 260,
+  radarFlashHoldSeconds: 0.08,
   mostWantedKills: PVP_RULES.mostWantedKills,
   remoteTagLiftDriving: 0.15,
   remoteTagLiftFoot: 0.1,
@@ -43,7 +57,9 @@ export interface FreeroamActivityDeps {
   readonly sim: CoastlineSim;
   readonly garageSession: GarageSession;
   readonly hud: RainlineHud;
+  readonly hudRoot: HTMLElement;
   readonly audio: GameAudio;
+  readonly combatSfx: CombatSfx;
 }
 
 export interface ActivityObjectiveView {
@@ -51,14 +67,28 @@ export interface ActivityObjectiveView {
   readonly kind: 'sprint';
 }
 
+export interface FreeroamActivityVisuals {
+  readonly group: THREE.Group;
+  readonly overlays: readonly THREE.Object3D[];
+}
+
 export interface FreeroamActivity {
   readonly sprint: SprintState;
-  readonly visuals: SprintGateVisuals;
+  readonly visuals: FreeroamActivityVisuals;
   toggleSprint(vehicle: Vehicle | null, driving: boolean): void;
-  step(vehicle: Vehicle | null, driving: boolean, alive: boolean, elapsedSeconds: number, dt: number): void;
+  step(
+    vehicle: Vehicle | null,
+    driving: boolean,
+    alive: boolean,
+    traffic: readonly TrafficActorLike[],
+    carImpact: number,
+    elapsedSeconds: number,
+    dt: number,
+  ): void;
   objectiveBanner(focusX: number, focusZ: number): ActivityObjectiveView | null;
   bestSprintSeconds(): number | null;
   bestJumpMetres(): number;
+  bestSpeedKmh(): number;
   collectMarkers(
     heroVeh: Vehicle | null,
     isDriving: boolean,
@@ -71,9 +101,22 @@ export interface FreeroamActivity {
 }
 
 export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActivity {
-  const sprint = createSprintState(parseSprintBestTimes(readStorage(SPRINT_RULES.storageKey)));
+  const sprintRecords = parseSprintRecords(readStorage(SPRINT_RULES.storageKey));
+  const sprint = createSprintState(sprintRecords.bestTimes, sprintRecords.bestSplits);
   const stunts = createStuntState();
-  const visuals = createSprintGateVisuals();
+  const speedTraps = createSpeedTrapState(deps.sim.world, parseSpeedTrapBests(readStorage(SPEED_TRAP_RULES.storageKey)));
+  const nearMiss = createNearMissState();
+
+  const sprintVisuals = createSprintGateVisuals();
+  const trapVisuals = createSpeedTrapVisuals(speedTraps.traps);
+  const group = new THREE.Group();
+  group.add(sprintVisuals.group, trapVisuals.group);
+  const overlays: THREE.Object3D[] = [...sprintVisuals.overlays, ...trapVisuals.overlays];
+
+  const flashOverlay = document.createElement('div');
+  flashOverlay.className = 'of-radar-flash';
+  deps.hudRoot.append(flashOverlay);
+  let flashTimer = 0;
 
   const awardCash = (delta: number): void => {
     const balance = deps.garageSession.adjustCash(delta);
@@ -82,7 +125,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
 
   return {
     sprint,
-    visuals,
+    visuals: { group, overlays },
     toggleSprint(vehicle, driving) {
       if (sprint.activeCourseId) {
         const cancelled = cancelSprint(sprint, 'manual');
@@ -99,7 +142,12 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         deps.hud.toast(`${started.courseName}  ·  ${started.gateCount} Gates`, 'best');
       }
     },
-    step(vehicle, driving, alive, elapsedSeconds, dt) {
+    step(vehicle, driving, alive, traffic, carImpact, elapsedSeconds, dt) {
+      if (flashTimer > 0) {
+        flashTimer = Math.max(0, flashTimer - dt);
+        if (flashTimer === 0) flashOverlay.classList.remove('show');
+      }
+
       const fx = vehicle ? vehicle.car.x : deps.sim.primaryHuman().player.x;
       const fy = vehicle ? vehicle.air.y : deps.sim.primaryHuman().player.y;
       const fz = vehicle ? vehicle.car.z : deps.sim.primaryHuman().player.z;
@@ -109,10 +157,13 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         if (sEvt.kind === 'sprint-gate') {
           awardCash(sEvt.reward);
           deps.audio.play('score-bank', ACTIVITY_AUDIO.gateVolume, ACTIVITY_AUDIO.gateRate);
-          deps.hud.toast(`GATE ${sEvt.index}/${sEvt.total}  ·  ${sEvt.elapsed.toFixed(1)}s  ·  +$${sEvt.reward}`, 'good');
+          const deltaText = sEvt.splitDelta === null
+            ? ''
+            : `  (${sEvt.splitDelta <= 0 ? '' : '+'}${sEvt.splitDelta.toFixed(1)}s PB)`;
+          deps.hud.toast(`GATE ${sEvt.index}/${sEvt.total}  ·  ${sEvt.elapsed.toFixed(1)}s${deltaText}  ·  +$${sEvt.reward}`, 'good');
         } else if (sEvt.kind === 'sprint-finished') {
           awardCash(sEvt.reward);
-          writeStorage(SPRINT_RULES.storageKey, JSON.stringify(sprint.bestTimes));
+          writeStorage(SPRINT_RULES.storageKey, serializeSprintRecords(sprint));
           deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
           const tags = [sEvt.beatPar ? 'GOLD PAR' : null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
           deps.hud.toast(
@@ -146,14 +197,61 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             'best',
           );
         }
+
+        const trapEvt = stepSpeedTraps(
+          speedTraps,
+          vehicle.car.x,
+          vehicle.air.y,
+          vehicle.car.z,
+          vehicle.car.speed,
+          driving,
+          alive,
+          dt,
+        );
+        if (trapEvt) {
+          awardCash(trapEvt.reward);
+          if (trapEvt.newBest) writeStorage(SPEED_TRAP_RULES.storageKey, JSON.stringify(speedTraps.bestKmh));
+          trapVisuals.flash(trapEvt.trapIndex);
+          flashOverlay.classList.add('show');
+          flashTimer = ACTIVITY_MARKERS.radarFlashHoldSeconds;
+          deps.combatSfx.playRadarFlash();
+          const starStr = '★'.repeat(trapEvt.stars);
+          const pbTag = trapEvt.newBest ? '  ·  NEW PB' : '';
+          deps.hud.toast(
+            `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapEvt.speedKmh} km/h  ${starStr}${pbTag}  ·  +$${trapEvt.reward}`,
+            trapEvt.stars >= 2 || trapEvt.newBest ? 'best' : 'good',
+          );
+        }
+
+        const nmEvt = stepNearMiss(
+          nearMiss,
+          vehicle.car.x,
+          vehicle.car.z,
+          vehicle.car.yaw,
+          vehicle.car.speed,
+          carImpact,
+          driving,
+          alive,
+          vehicle.air.airborne,
+          traffic,
+          dt,
+        );
+        if (nmEvt) {
+          awardCash(nmEvt.reward);
+          deps.combatSfx.playNearMiss(nmEvt.combo);
+          deps.hud.toast(`NEAR MISS ×${nmEvt.combo}  ·  +$${nmEvt.reward}`, nmEvt.combo >= 3 ? 'best' : 'good');
+        }
       } else {
         stepStunts(stunts, false, alive, false, 0, 0, 0, 0, 0, dt);
+        stepSpeedTraps(speedTraps, 0, 0, 0, 0, false, alive, dt);
+        stepNearMiss(nearMiss, 0, 0, 0, 0, 0, false, alive, false, traffic, dt);
       }
 
       const cur = currentSprintGate(sprint);
       const next = nextSprintGate(sprint);
       const isFinal = cur !== null && sprint.gateIndex === sprint.gates.length - 1;
-      visuals.update(cur, next, isFinal, elapsedSeconds);
+      sprintVisuals.update(cur, next, isFinal, elapsedSeconds);
+      trapVisuals.update(speedTraps.cooldowns, elapsedSeconds, dt);
     },
     objectiveBanner(focusX, focusZ) {
       const gate = currentSprintGate(sprint);
@@ -183,12 +281,26 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     bestJumpMetres() {
       return stunts.bestDistanceMetres;
     },
+    bestSpeedKmh() {
+      return bestSpeedTrapKmh(speedTraps);
+    },
     collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews) {
       tagViews.length = 0;
       extraDots.length = 0;
       if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
       const gate = currentSprintGate(sprint);
       if (gate) extraDots.push({ x: gate.x, z: gate.z, kind: 'checkpoint', flash: true });
+
+      const maxRadarSq = ACTIVITY_MARKERS.radarMapRangeMetres ** 2;
+      for (let i = 0; i < speedTraps.traps.length; i++) {
+        const trap = speedTraps.traps[i];
+        if (!trap) continue;
+        const dx = trap.x - focusX;
+        const dz = trap.z - focusZ;
+        if (dx * dx + dz * dz <= maxRadarSq) {
+          extraDots.push({ x: trap.x, z: trap.z, kind: 'radar', flash: (speedTraps.cooldowns[i] ?? 0) <= 0 });
+        }
+      }
 
       const bBot = deps.sim.bounty.targetBotId !== null
         ? deps.sim.bots.find((b) => b.id === deps.sim.bounty.targetBotId && b.player.alive)

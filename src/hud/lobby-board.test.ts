@@ -46,7 +46,8 @@ test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals
   assert.equal(capped.length, LOBBY_BOARD.maxRows);
   assert.equal(capped.some((r) => r.isSelf), true, 'self row must always stay visible in large lobbies');
 
-  const footer = formatLobbyFooter({ ...self, bestSprintSeconds: 54.25, bestJumpMetres: 39 });
+  const footer = formatLobbyFooter({ ...self, bestSprintSeconds: 54.25, bestJumpMetres: 39, bestSpeedKmh: 214 });
   assert.ok(footer.includes('SPRINT PB 54.3s'));
   assert.ok(footer.includes('JUMP 39m'));
+  assert.ok(footer.includes('TRAP 214 KM/H'));
 });

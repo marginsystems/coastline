@@ -33,6 +33,9 @@ export const MINIMAP = {
   copRed: '#ff4a3d',
   copBlue: '#4aa3ff',
   friendColour: '#7dffb0',
+  radarColour: '#f59e0b',
+  radarFlashColour: '#fef08a',
+  radarSizeScale: 0.82,
   dotRadius: 4,
   dotHaloWidth: 1.5,
   rimWidth: 2.5,
@@ -58,7 +61,7 @@ export const MINIMAP = {
 export interface MapDot {
   readonly x: number;
   readonly z: number;
-  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint';
+  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar';
   readonly flash: boolean;
 }
 
@@ -315,6 +318,8 @@ export function createWorldHud(world: World): WorldHud {
         diamond(mark.x, mark.z, blink ? '#f43f5e' : '#fbbf24', MINIMAP.garageSize * 1.05);
       } else if (mark.kind === 'checkpoint') {
         diamond(mark.x, mark.z, blink ? '#38bdf8' : '#e0f2fe', MINIMAP.garageSize * 1.12);
+      } else if (mark.kind === 'radar') {
+        diamond(mark.x, mark.z, mark.flash && blink ? MINIMAP.radarFlashColour : MINIMAP.radarColour, MINIMAP.garageSize * MINIMAP.radarSizeScale);
       } else {
         const colour = mark.kind === 'friend'
           ? MINIMAP.friendColour

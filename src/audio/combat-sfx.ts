@@ -19,6 +19,22 @@ export const COMBAT_SFX_TUNE = {
   healFreqB: 783.99,
   healDur: 0.18,
   healVol: 0.15,
+  radarShutterDur: 0.045,
+  radarShutterVol: 0.22,
+  radarShutterCutoff: 4200,
+  radarPingFreqA: 1046.5,
+  radarPingFreqB: 1567.98,
+  radarPingDur: 0.14,
+  radarPingDelay: 0.045,
+  radarPingVol: 0.16,
+  nearMissWhooshDur: 0.14,
+  nearMissWhooshVol: 0.18,
+  nearMissWhooshCutoff: 1450,
+  nearMissBaseFreq: 587.33,
+  nearMissStepRatio: 1.1225,
+  nearMissChimeDur: 0.11,
+  nearMissChimeDelay: 0.05,
+  nearMissChimeVol: 0.15,
 } as const;
 
 export interface CombatSfx {
@@ -38,6 +54,8 @@ export interface CombatSfx {
   playStreak(streak: number): void;
   playHeartbeat(intensity: number): void;
   playHealComplete(): void;
+  playRadarFlash(): void;
+  playNearMiss(combo: number): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -196,6 +214,24 @@ export function createCombatSfx(): CombatSfx {
     playHealComplete() {
       tone(COMBAT_SFX_TUNE.healFreqA, COMBAT_SFX_TUNE.healFreqB, COMBAT_SFX_TUNE.healDur, COMBAT_SFX_TUNE.healVol, 'sine', 0);
       tone(COMBAT_SFX_TUNE.healFreqB, COMBAT_SFX_TUNE.healFreqB * 1.25, COMBAT_SFX_TUNE.healDur, COMBAT_SFX_TUNE.healVol * 0.85, 'triangle', 0.09);
+    },
+    playRadarFlash() {
+      noise(COMBAT_SFX_TUNE.radarShutterDur, COMBAT_SFX_TUNE.radarShutterVol, COMBAT_SFX_TUNE.radarShutterCutoff, 0);
+      tone(COMBAT_SFX_TUNE.radarPingFreqA, COMBAT_SFX_TUNE.radarPingFreqB, COMBAT_SFX_TUNE.radarPingDur, COMBAT_SFX_TUNE.radarPingVol, 'sine', COMBAT_SFX_TUNE.radarPingDelay);
+      tone(
+        COMBAT_SFX_TUNE.radarPingFreqB,
+        COMBAT_SFX_TUNE.radarPingFreqB * 1.25,
+        COMBAT_SFX_TUNE.radarPingDur,
+        COMBAT_SFX_TUNE.radarPingVol * 0.8,
+        'triangle',
+        COMBAT_SFX_TUNE.radarPingDelay * 2.4,
+      );
+    },
+    playNearMiss(combo) {
+      const steps = Math.max(0, Math.min(COMBAT_SFX_TUNE.streakMaxStep, combo - 1));
+      const freq = COMBAT_SFX_TUNE.nearMissBaseFreq * (COMBAT_SFX_TUNE.nearMissStepRatio ** steps);
+      noise(COMBAT_SFX_TUNE.nearMissWhooshDur, COMBAT_SFX_TUNE.nearMissWhooshVol, COMBAT_SFX_TUNE.nearMissWhooshCutoff, 0);
+      tone(freq, freq * 1.33, COMBAT_SFX_TUNE.nearMissChimeDur, COMBAT_SFX_TUNE.nearMissChimeVol, 'triangle', COMBAT_SFX_TUNE.nearMissChimeDelay);
     },
   };
 }
