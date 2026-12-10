@@ -73,8 +73,8 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   };
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
 
-  bottom.append(vitals, hotbar, buildBar);
-  wrap.append(crosshair, reloadRing, hitmarker, prompt, lockHint, feed, bottom);
+  bottom.append(prompt, vitals, hotbar, buildBar);
+  wrap.append(crosshair, reloadRing, hitmarker, lockHint, feed, bottom);
   root.append(damageVignette, shieldFlash, deadBanner, mpBtn, wrap);
 
   let hitTimer = 0;

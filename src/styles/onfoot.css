@@ -199,8 +199,12 @@
 .of-prompt {
   position: absolute;
   left: 50%;
-  bottom: 132px;
+  bottom: calc(100% + 12px);
   transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  text-align: center;
   padding: 7px 16px;
   border-radius: 999px;
   background: rgba(8, 12, 22, 0.82);
@@ -392,4 +396,41 @@
 .of-bpill.active {
   border-color: #ffb648;
   color: #ffb648;
+}
+
+@media (max-width: 760px) {
+  .of-bottom {
+    width: min(420px, calc(100% - 24px));
+  }
+
+  .of-hotbar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .of-slot {
+    min-width: 0;
+  }
+
+  .of-slot-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .of-vitals {
+    box-sizing: border-box;
+    max-width: 100%;
+    gap: 8px;
+    padding-inline: 8px;
+  }
+
+  .of-bar-row {
+    min-width: 0;
+  }
+
+  .of-build-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
 }
