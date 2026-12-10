@@ -7,6 +7,31 @@
   transform: translateY(16px);
 }
 
+@media (width > 760px) and (not (pointer: coarse)) {
+  .audio {
+    top: calc(100% - var(--audio-bottom) - var(--audio-height));
+    bottom: auto;
+    transition: opacity var(--spring-smooth-ms) var(--spring-smooth), top var(--spring-snappy-ms) var(--spring-snappy);
+  }
+
+  :where(.hud[data-onfoot='on']) .audio {
+    top: 14px;
+  }
+
+  :where(.hud[data-onfoot='on']) .volume {
+    width: 96px;
+  }
+
+  :where(.hud[data-onfoot='on']) .quality-panel {
+    top: 46px;
+    bottom: auto;
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+    transform-origin: right top;
+    transform: translateY(-12px) scale(0.94);
+  }
+}
+
 .mp-pill {
   position: fixed;
   top: 16px;
