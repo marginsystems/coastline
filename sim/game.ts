@@ -28,38 +28,16 @@ export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
 
 export const SIM_RULES = {
-  cityBotCount: 8,
-  brBotCount: 12,
-  brGraceSeconds: 3,
-  vehicleRamMinSpeed: 11,
-  vehicleRamDamagePerSpeed: 3.4,
-  brWinReward: 2500,
-  witnessRange: 95,
-  hornCooldownTicks: 40,
+  cityBotCount: 8, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
+  vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
 } as const;
 
 export interface HumanActor {
-  readonly id: number;
-  readonly name: string;
-  readonly player: PlayerState;
-  readonly inv: Inventory;
-  readonly drift: DriftScore;
-  kills: number;
-  cash: number;
-  materials: number;
-  hammerSwingTimer: number;
-  openingChestId: number | null;
-  openingRemaining: number;
-  openingTotal: number;
-  recoilPitch: number;
-  recoilYaw: number;
-  bloom: number;
-  stormCarry: number;
-  place: number;
-  garageId: string | null;
-  inBrBeacon: boolean;
-  respawnTimer: number;
-  hornReadyTick: number;
+  readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
+  kills: number; cash: number; materials: number; hammerSwingTimer: number;
+  openingChestId: number | null; openingRemaining: number; openingTotal: number;
+  recoilPitch: number; recoilYaw: number; bloom: number; stormCarry: number; place: number;
+  garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number;
 }
 
 export type InteractPrompt =

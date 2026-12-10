@@ -288,7 +288,7 @@ export function fireActorWeapon(
       if (destroyed) {
         events.push({ kind: 'vehicle-explode', vehicleId: hitVehicle.id, x: hitVehicle.car.x, y: hitVehicle.air.y + 0.8, z: hitVehicle.car.z });
         for (const t of targets) {
-          if (!t.player.alive || t.id === shooter.id || t.player.mode.kind !== 'on-foot') continue;
+          if (!t.player.alive || t.player.mode.kind !== 'on-foot') continue;
           const dx = t.player.x - hitVehicle.car.x;
           const dz = t.player.z - hitVehicle.car.z;
           const dist = M.hypot(dx, dz);

@@ -15,25 +15,14 @@ Checked automatically by `test/assets.test.ts`.
 | `public/models/chest.glb` | Built in Blender for GG No Re No QQ | Loot chest with animated lid | Own work, MIT |
 | `public/models/supply_drop.glb` | Built in Blender for GG No Re No QQ | Supply drop crate | Own work, MIT |
 | `public/models/items.glb` | Built in Blender for GG No Re No QQ | Consumable & pickup meshes | Own work, MIT |
-| `public/models/containers.glb` | Built in Blender for GG No Re No QQ | Harbor containers | Own work, MIT |
-| `public/models/yard.glb` | Built in Blender for GG No Re No QQ | Coastal yard props | Own work, MIT |
-| `public/hdr/sky.hdr` | Poly Haven HDRI | Coastal daylight environment | CC0 1.0 |
 
 ## Malibu Open World, Vehicles, Surfaces, & Audio (from Rainline)
 
 | File | Source | Edits | Licence |
 |---|---|---|---|
 | `public/fonts/barlow-ofl.txt` | [The Barlow Project Authors](https://github.com/google/fonts/blob/main/ofl/barlowcondensed/OFL.txt) | None | SIL OFL 1.1 |
-| `public/models/scenery/mountain-road.glb` | [Mountain road](https://sketchfab.com/3d-models/mountain-road-5a7164248a244671953ebde24a7a876b) by Metazeon | Reduced mesh and texture resolution for the hillside backdrop. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/beacon-reef.glb` | [Rock, reef, small island and beacon ver2.0](https://sketchfab.com/3d-models/rock-reef-small-island-and-beacon-ver20-06149d03fbd84d22b05106e20dd7f24b) by Metazeon | Reduced mesh and textures for the offshore reef. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/brno-saucer.glb` | [Ufo Crashste Brno](https://sketchfab.com/3d-models/ufo-crashste-brno-2c2c9220513d425789991a002d918c26) by 3dhdscan | Reduced the scan and made the surface opaque for the sculpture lot. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/night-building.glb` | [Modern Night Building (Game-ready)](https://sketchfab.com/3d-models/modern-night-building-game-ready-b43db251a478413b987f15daa37b44b5) by Ishxxn | Resized and compressed textures, retained the window emission map. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/scenery/abandoned-building.glb` | [Abadoned Building \| Lowpoly](https://sketchfab.com/3d-models/abadoned-building-lowpoly-3b2e12886d00454e8d93e9a4d9419194) by Frid.blend (Fridqeir) | Reduced mesh and compressed textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/scenery/brick-shop.glb` | [Brick Shop Building \| Lowpoly](https://sketchfab.com/3d-models/brick-shop-building-lowpoly-548d4a0e62b54efcab4483fb6d0c3611) by Frid.blend (Fridqeir) | Compressed textures and centred the storefront. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/pine.glb` | [Pine trees pack (lowpoly, game ready, LODs)](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2) by LOLIPOP | Selected one pine at LOD2, removed wind-data vertex colours and resized bark and foliage maps. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/ponderosa-mature.glb` | [Pine Forest at Sunset](https://sketchfab.com/3d-models/pine-forest-at-sunset-bef89be6b189456095db79107045d726) by Jagobo | Extracted and rooted a parent tree, simplified branches and foliage cards, and resized textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/ponderosa-young.glb` | [Pine Forest at Sunset](https://sketchfab.com/3d-models/pine-forest-at-sunset-bef89be6b189456095db79107045d726) by Jagobo | Extracted and rooted a young tree, simplified branches and foliage cards, and resized textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `public/models/scenery/ponderosa-seedling.glb` | [Pine Forest at Sunset](https://sketchfab.com/3d-models/pine-forest-at-sunset-bef89be6b189456095db79107045d726) by Jagobo | Extracted and rooted a seedling, simplified branches and foliage cards, and resized textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/scenery/register.glb` | [Low Poly Cash Register](https://sketchfab.com/3d-models/low-poly-cash-register-f3a551c2c9be419493830b60f01f617f) by Ellis Fossett | Reduced mesh and textures for the market counter. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/traffic/compact.glb` | [VAZ Lada Vesta GFL](https://sketchfab.com/3d-models/vaz-lada-vesta-gfl-a63acb2e5f2b409a924b4c8e88581214) by Nieve5677 | Removed badge and plate detailing, reduced mesh and combined finishes into vertex colours. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/scenery/cone.glb` | [Street Asset Pack](https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48) by vmatthew | Extracted the cone, reduced mesh and textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -43,22 +32,10 @@ Checked automatically by `test/assets.test.ts`.
 | `public/models/scenery/hill-outcrop.glb` | [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03) by Jenelle van Heerden and Dario Barresi, Poly Haven | Decimated to 3000 triangles in Blender, with the scan's normals and Cycles ambient occlusion baked into 1K WebP colour | CC0 1.0 |
 | `public/models/car.glb` | Generated by `blender/build_car.py` | | Own work, MIT |
 | `public/models/car.features.json` | Generated by `blender/build_car.py` | | Own work, MIT |
-| `public/models/coast-rocks.glb` | [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) by Kless Gyzen, Poly Haven | Three scans reduced to at most 540 triangles each, normalized for instancing with shared 1K maps | CC0 1.0 |
 | `public/models/malibu-small-tree.glb` | [Tree Small 02](https://polyhaven.com/a/tree_small_02) by Rico Cilliers, Poly Haven | Bark and branches reduced in Blender, Cycles-baked 512px atlas of connected leaf sprigs, two alpha-cut crown LODs below 900 triangles per tree | CC0 1.0 |
 | `public/models/malibu-island-tree.glb` | [Island Tree 01](https://polyhaven.com/a/island_tree_01) by Rico Cilliers and Rob Tuytel, Poly Haven | As above | CC0 1.0 |
 | `public/models/traffic/sedan.glb` | [Fairheaven LT '80](https://sketchfab.com/3d-models/e2678da920cc4be68dbc193727919ffb) by Daniel Zhabotinsky | Badges and plates removed, meshes joined and reduced, textures reduced, glass and paint recoloured in the game | CC BY 4.0 |
-| `public/models/traffic/wagon.glb` | [Fairheaven SW '84](https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787) by Daniel Zhabotinsky | As above | CC BY 4.0 |
 | `public/models/traffic/police.glb` | [Fairheaven LT '80 Cop Cruiser](https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/hatch.glb` | [Kiri '86](https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/pickup.glb` | [Doutrive '78](https://sketchfab.com/3d-models/30700a84311c4bea9ef722f0773ce92a) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/taxi.glb` | [Canyon '75 Taxi](https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/van.glb` | [Shvan '92](https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/ambulance.glb` | [Shvan '92 Ambulance](https://sketchfab.com/3d-models/2856dd3c61f940909dced9a5c0379484) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/truck.glb` | [LCT 3000 '95](https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/models/traffic/bus.glb` | [Generic Town Bus](https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd) by own.guest | Meshes joined and reduced, flat colours moved to vertex colours | CC BY 4.0 |
-| `public/models/rider/motorcycle.glb` | [Low-Poly Motorcycle # 2](https://sketchfab.com/3d-models/9e79295e99654e2a9fa930b5139a7d84) by Sidra (Sidramax) | One of the two bikes kept, parts joined into body, fork and wheels, resized | CC BY 4.0 |
-| `public/models/rider/shiba.glb` | [Animated Dog - Shiba Inu](https://sketchfab.com/3d-models/9abfce885a834399b2c3ccaed51cd474) by quander | Only the sitting clip kept, renamed Ride | CC BY 4.0 |
-| `public/hdr/dusk_1k.hdr` | [Kloppenheim 02 (Pure Sky)](https://polyhaven.com/a/kloppenheim_02_puresky), Poly Haven | 1k | CC0 1.0 |
 | `public/hdr/autumn_road_1k.hdr` | [Autumn Road](https://polyhaven.com/a/autumn_road), Sergej Majboroda via Poly Haven | 1k vehicle environment fallback | CC0 1.0 |
 | `public/hdr/city_night_1k.hdr` | [Modern Buildings Night](https://polyhaven.com/a/modern_buildings_night), Poly Haven | 1k | CC0 1.0 |
 | `public/textures/asphalt_diff.jpg` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
