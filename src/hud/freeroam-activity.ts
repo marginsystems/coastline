@@ -145,6 +145,8 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             'best',
           );
         }
+      } else {
+        stepStunts(stunts, false, alive, false, 0, 0, 0, 0, 0, dt);
       }
 
       const cur = currentSprintGate(sprint);

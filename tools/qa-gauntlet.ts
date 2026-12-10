@@ -218,7 +218,7 @@ try {
 
   await page.keyboard.press('KeyY');
   const sawRecallToast = await page.waitForFunction(
-    () => (document.querySelector('.toast')?.textContent ?? '').includes('Coupe'),
+    () => (document.querySelector('.toast')?.textContent ?? '').includes('Coupe delivered to nearest road'),
     { timeout: 2500 },
   ).then(() => true).catch(() => false);
   check(sawRecallToast, 'KeyY recalls Malibu coupe cleanly on foot');
