@@ -1,0 +1,289 @@
+import { BUILD_GRID, placeBuildPiece, type BuildKind, type BuildPiece } from '../sim/building.ts';
+import { COMBAT_RULES, rayHitsCylinder, rayHitsVehicleOBB, type SimEvent } from '../sim/combat.ts';
+import type { CoastlineSim } from '../sim/game.ts';
+import { clamp } from '../sim/math.ts';
+import { spawnSupplyDropAt } from '../sim/supply-drops.ts';
+import type { Vec3 } from '../sim/vec.ts';
+import type { Vehicle } from '../sim/vehicles.ts';
+import { WEAPONS, weaponDamageAt, type Rarity, type WeaponId } from '../sim/weapons.ts';
+import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import type { OwaGameEvent } from '../net/owa-realtime.ts';
+import type { GameAudio } from './audio/audio.ts';
+import type { CombatSfx } from './audio/combat-sfx.ts';
+import type { HybridCamera } from './camera/hybrid-camera.ts';
+import type { CharacterRigPool } from './character/character-view.ts';
+import type { WorldFx } from './fx/world-fx.ts';
+import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
+import type { OnFootHud } from './hud/onfoot-hud.ts';
+import type { RainlineHud } from './hud/rainline-hud.ts';
+import type { NetSession, RemoteActorView } from './net-session.ts';
+import type { GarageSession } from './open-world/garage-session.ts';
+
+export const PVP_RULES = {
+  killReward: 250,
+  ramMinSpeed: 4.0,
+  ramRadius: 2.3,
+  ramCooldownSeconds: 1.2,
+  carHitDamageShare: 0.35,
+} as const;
+
+export interface RemoteShotHit {
+  readonly remote: RemoteActorView;
+  readonly t: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly headshot: boolean;
+  readonly driving: boolean;
+  readonly damage: number;
+}
+
+export function checkRemoteShotHit(
+  origin: Vec3,
+  dir: Vec3,
+  maxDist: number,
+  weapon: WeaponId,
+  rarity: Rarity,
+  remotes: readonly RemoteActorView[],
+): RemoteShotHit | null {
+  let best: RemoteShotHit | null = null;
+  let bestDist = maxDist;
+  const spec = VEHICLES.coupe;
+  for (const r of remotes) {
+    if (!r.player.alive || !r.owaId) continue;
+    if (r.driving) {
+      const th = rayHitsVehicleOBB(origin, dir, bestDist, r.player.x, r.player.y, r.player.z, r.player.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (th !== null) {
+        bestDist = th;
+        const raw = weaponDamageAt(weapon, rarity, th, 'body');
+        best = {
+          remote: r,
+          t: th,
+          x: origin.x + dir.x * th,
+          y: origin.y + dir.y * th,
+          z: origin.z + dir.z * th,
+          headshot: false,
+          driving: true,
+          damage: Math.max(4, Math.round(raw * PVP_RULES.carHitDamageShare)),
+        };
+      }
+    } else {
+      const hit = rayHitsCylinder(origin, dir, bestDist, r.player.x, r.player.y, r.player.z, r.player.height, COMBAT_RULES.hitRadius);
+      if (hit) {
+        bestDist = hit.t;
+        best = {
+          remote: r,
+          t: hit.t,
+          x: origin.x + dir.x * hit.t,
+          y: origin.y + dir.y * hit.t,
+          z: origin.z + dir.z * hit.t,
+          headshot: hit.zone === 'head',
+          driving: false,
+          damage: weaponDamageAt(weapon, rarity, hit.t, hit.zone),
+        };
+      }
+    }
+  }
+  return best;
+}
+
+export interface MultiplayerPvpDeps {
+  readonly sim: CoastlineSim;
+  readonly net: NetSession;
+  readonly fx: WorldFx;
+  readonly rigPool: CharacterRigPool;
+  readonly audio: GameAudio;
+  readonly combatSfx: CombatSfx;
+  readonly hud: RainlineHud;
+  readonly onFootHud: OnFootHud;
+  readonly damageNumbers: DamageNumbers;
+  readonly garageSession: GarageSession;
+  readonly cameraRig: HybridCamera;
+  dispatchEvents(events: readonly SimEvent[]): void;
+}
+
+export interface MultiplayerPvp {
+  resolveShotAgainstRemotes(
+    evt: Extract<SimEvent, { kind: 'shot' }>,
+    ox: number,
+    oy: number,
+    oz: number,
+    rarity: Rarity,
+    remotes: readonly RemoteActorView[],
+  ): RemoteShotHit | null;
+  relayLocalEvent(evt: SimEvent, txOverride?: number, tyOverride?: number, tzOverride?: number, impOverride?: 'a' | 'v' | 'w' | 'r'): void;
+  stepVehicleRams(heroVeh: Vehicle | null, isDriving: boolean, remotes: readonly RemoteActorView[], dt: number): void;
+  handleRemoteEvent(fromId: string, fromName: string, event: OwaGameEvent, remotes: readonly RemoteActorView[]): void;
+}
+
+const buildSig = (bk: BuildKind, x: number, y: number, z: number): string =>
+  `${bk}:${Math.round(x * 10)}:${Math.round(y * 10)}:${Math.round(z * 10)}`;
+
+export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
+  const ramCooldowns = new Map<string, number>();
+  const knownBuilds = new Map<number, { readonly kind: BuildKind; readonly x: number; readonly y: number; readonly z: number }>();
+
+  const rememberPiece = (p: BuildPiece): void => {
+    knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z });
+  };
+
+  return {
+    resolveShotAgainstRemotes(evt, ox, oy, oz, rarity, remotes) {
+      if (evt.actorId !== 1 || remotes.length === 0) return null;
+      const dx = evt.tx - evt.ox;
+      const dy = evt.ty - evt.oy;
+      const dz = evt.tz - evt.oz;
+      const dist = Math.hypot(dx, dy, dz) || 1;
+      const hit = checkRemoteShotHit(
+        { x: evt.ox, y: evt.oy, z: evt.oz },
+        { x: dx / dist, y: dy / dist, z: dz / dist },
+        dist,
+        evt.weapon,
+        rarity,
+        remotes,
+      );
+      if (!hit || !hit.remote.owaId) return null;
+      const tier: DamageTier = hit.driving
+        ? 'vehicle'
+        : hit.headshot
+          ? 'head'
+          : hit.remote.player.shield > 0
+            ? 'shield'
+            : 'body';
+      deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, hit.damage, tier);
+      deps.fx.spawnTracer(ox, oy, oz, hit.x, hit.y, hit.z, hit.headshot);
+      deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
+      deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
+      if (hit.driving) deps.combatSfx.playVehicleHit();
+      else deps.combatSfx.playHit(hit.headshot, false);
+      deps.net.sendEvent({
+        k: 'hit',
+        to: hit.remote.owaId,
+        d: hit.damage,
+        hs: hit.headshot ? 1 : 0,
+        w: evt.weapon,
+        fx: evt.ox,
+        fz: evt.oz,
+      });
+      return hit;
+    },
+    relayLocalEvent(evt, txOverride, tyOverride, tzOverride, impOverride) {
+      if (deps.net.state !== 'online') return;
+      if (evt.kind === 'shot' && evt.actorId === 1) {
+        const imp: 'a' | 'v' | 'w' | 'r' = impOverride ?? (evt.impact === 'actor' ? 'a' : evt.impact === 'vehicle' ? 'v' : evt.impact === 'world' ? 'w' : 'r');
+        deps.net.sendEvent({
+          k: 'shot',
+          w: evt.weapon,
+          ox: evt.ox,
+          oy: evt.oy,
+          oz: evt.oz,
+          tx: txOverride ?? evt.tx,
+          ty: tyOverride ?? evt.ty,
+          tz: tzOverride ?? evt.tz,
+          hs: evt.headshot ? 1 : 0,
+          imp,
+        });
+      } else if (evt.kind === 'build-placed') {
+        const piece = deps.sim.builds.pieces.find((p) => p.id === evt.pieceId);
+        if (piece) {
+          rememberPiece(piece);
+          deps.net.sendEvent({ k: 'badd', bk: piece.kind, x: piece.x, y: piece.y, z: piece.z, yaw: piece.yaw });
+        }
+      } else if (evt.kind === 'build-broken') {
+        const cached = knownBuilds.get(evt.pieceId);
+        if (cached) {
+          knownBuilds.delete(evt.pieceId);
+          deps.net.sendEvent({ k: 'bbreak', bk: cached.kind, x: cached.x, y: cached.y, z: cached.z });
+        }
+      } else if (evt.kind === 'supply-drop' && evt.stage === 'launched' && deps.net.isRoomHost) {
+        const drop = deps.sim.supplyDrops.active[deps.sim.supplyDrops.active.length - 1];
+        if (drop) deps.net.sendEvent({ k: 'drop', x: drop.x, z: drop.z, yaw: drop.yaw });
+      }
+    },
+    stepVehicleRams(heroVeh, isDriving, remotes, dt) {
+      for (const [id, left] of ramCooldowns.entries()) {
+        if (left <= dt) ramCooldowns.delete(id);
+        else ramCooldowns.set(id, left - dt);
+      }
+      if (!isDriving || !heroVeh || heroVeh.car.speed < PVP_RULES.ramMinSpeed || deps.net.state !== 'online') return;
+      for (const r of remotes) {
+        if (!r.owaId || r.driving || !r.player.alive || r.ragdoll || ramCooldowns.has(r.owaId)) continue;
+        const dx = r.player.x - heroVeh.car.x;
+        const dz = r.player.z - heroVeh.car.z;
+        if (Math.hypot(dx, dz) > PVP_RULES.ramRadius || Math.abs(r.player.y - heroVeh.air.y) > 1.9) continue;
+        ramCooldowns.set(r.owaId, PVP_RULES.ramCooldownSeconds);
+        const speed = heroVeh.car.speed;
+        const d = Math.hypot(dx, dz) || 1;
+        const dmg = Math.round(clamp(speed * 3.2, 16, 90));
+        const vx = heroVeh.car.vx * 0.85 + (dx / d) * clamp(speed * 0.45, 3, 9);
+        const vz = heroVeh.car.vz * 0.85 + (dz / d) * clamp(speed * 0.45, 3, 9);
+        const vy = clamp(3.6 + speed * 0.24, 4.2, 8.8);
+        deps.audio.play('impact', 0.45);
+        deps.cameraRig.shakeCar(0.18);
+        deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, 'body');
+        deps.net.sendEvent({ k: 'ram', to: r.owaId, d: dmg, vx, vy, vz, fx: heroVeh.car.x, fz: heroVeh.car.z });
+      }
+    },
+    handleRemoteEvent(fromId, fromName, event, remotes) {
+      const me = deps.sim.primaryHuman();
+      const myId = deps.net.selfId;
+      if (event.k === 'shot') {
+        const sender = remotes.find((r) => r.owaId === fromId);
+        if (sender && !sender.driving) {
+          deps.rigPool.getOrCreate(sender.id, 0x38bdf8).kickGun(event.w === 'shotgun' ? 0.14 : 0.08);
+        }
+        deps.fx.spawnMuzzleFlash(event.ox, event.oy, event.oz);
+        deps.fx.spawnTracer(event.ox, event.oy, event.oz, event.tx, event.ty, event.tz, event.hs === 1);
+        if (event.imp === 'a') deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 5, 0xff6b5b);
+        else if (event.imp === 'v' || event.imp === 'w') deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
+        deps.combatSfx.playShot(event.w, Math.hypot(event.ox - me.player.x, event.oz - me.player.z));
+      } else if (event.k === 'hit' && myId && event.to === myId) {
+        const wName = WEAPONS[event.w].name;
+        const res = deps.sim.applyExternalDamage(1, fromName, wName, event.d, event.fx, event.fz);
+        deps.dispatchEvents(res.events);
+        if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: wName });
+      } else if (event.k === 'ram' && myId && event.to === myId) {
+        const res = deps.sim.applyExternalDamage(1, fromName, 'Malibu Coupe', event.d, event.fx, event.fz, { vx: event.vx, vy: event.vy, vz: event.vz });
+        deps.dispatchEvents(res.events);
+        deps.audio.play('impact', 0.5);
+        if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: 'Malibu Coupe' });
+      } else if (event.k === 'kill') {
+        deps.onFootHud.pushFeed(`${event.byName} eliminated ${fromName} (${event.w})`);
+        if (myId && event.by === myId) {
+          me.kills++;
+          const bal = deps.garageSession.adjustCash(PVP_RULES.killReward);
+          me.cash = bal;
+          deps.combatSfx.playHit(true, true);
+          deps.hud.toast(`+$${PVP_RULES.killReward}  ·  Eliminated ${fromName}`, 'best');
+        }
+      } else if (event.k === 'badd') {
+        const sig = buildSig(event.bk, event.x, event.y, event.z);
+        const dup = deps.sim.builds.pieces.some((p) => buildSig(p.kind, p.x, p.y, p.z) === sig);
+        if (!dup && deps.sim.builds.pieces.length < BUILD_GRID.maxPieces) {
+          const placed = placeBuildPiece(deps.sim.builds, { kind: event.bk, x: event.x, y: event.y, z: event.z, yaw: event.yaw, valid: true }, 9000);
+          if (placed) {
+            rememberPiece(placed);
+            deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
+            deps.combatSfx.playBuild();
+          }
+        }
+      } else if (event.k === 'bbreak') {
+        const sig = buildSig(event.bk, event.x, event.y, event.z);
+        const idx = deps.sim.builds.pieces.findIndex((p) => buildSig(p.kind, p.x, p.y, p.z) === sig);
+        if (idx >= 0) {
+          const piece = deps.sim.builds.pieces[idx];
+          if (piece) knownBuilds.delete(piece.id);
+          deps.sim.builds.pieces.splice(idx, 1);
+          deps.sim.builds.version++;
+          deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
+        }
+      } else if (event.k === 'drop') {
+        const dup = deps.sim.supplyDrops.active.some((d) => Math.hypot(d.x - event.x, d.z - event.z) < 8);
+        if (!dup) {
+          spawnSupplyDropAt(deps.sim.supplyDrops, deps.sim.world, event.x, event.z, event.yaw);
+          deps.hud.toast('Supply Drop incoming over Malibu', 'best');
+        }
+      }
+    },
+  };
+}
