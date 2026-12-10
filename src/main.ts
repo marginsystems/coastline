@@ -360,7 +360,7 @@ async function boot(): Promise<void> {
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
-    dispatchEvents: processEvents,
+    dispatchEvents: processEvents, getRemotes: () => latestRemotes,
   });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
