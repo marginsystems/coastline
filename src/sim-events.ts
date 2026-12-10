@@ -156,7 +156,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);
-      s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
+      if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
       s.combatSfx.playPlayerHit();
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
