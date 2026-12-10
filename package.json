@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts'"
+    "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts'",
+    "qa": "node tools/qa-gauntlet.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",

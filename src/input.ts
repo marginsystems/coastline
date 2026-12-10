@@ -6,6 +6,8 @@ export const INPUT_TUNE = {
   adsSensitivityShare: 0.55,
   pitchMin: -1.32,
   pitchMax: 1.32,
+  maxLockRejects: 2,
+  maxQueuedCommands: 16,
 } as const;
 
 export interface DriveLook {
@@ -22,8 +24,9 @@ export interface Controls {
   readonly freeLookActive: boolean;
   freeLookYaw: number;
   freeLookPitch: number;
+  readonly lastClickWasLock: boolean;
   queueCommand(cmd: SimCommand): void;
-  sample(active: boolean, ads: boolean, driving: boolean): InputFrame;
+  sample(active: boolean, ads: boolean, driving: boolean, takeCommand?: boolean): InputFrame;
   readDriveLook(): DriveLook;
   requestLock(canvas: HTMLCanvasElement): void;
 }
@@ -37,7 +40,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let freeLookYaw = 0;
   let freeLookPitch = 0;
   let locked = false;
+  let everLocked = false;
   let shoulderLeft = false;
+  let lastDriving = true;
+  let lockAttempted = false;
+  let lockRejects = 0;
+  let lastClickWasLock = false;
   let driveLookX = 0;
   let driveLookY = 0;
   let lastClientX: number | null = null;
@@ -51,11 +59,33 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   let fireEdge = false;
   let swapEdge = false;
   let slotEdge = 0;
-  let pendingCmd: SimCommand | undefined;
+  const cmdQueue: SimCommand[] = [];
+
+  const markLockRejected = (): void => {
+    if (!lockAttempted) return;
+    lockAttempted = false;
+    lockRejects = everLocked ? lockRejects + 1 : INPUT_TUNE.maxLockRejects;
+  };
+
+  const requestLock = (target: HTMLCanvasElement): void => {
+    if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
+      void Promise.resolve(target.requestPointerLock()).catch(markLockRejected);
+    }
+  };
+
+  const isTextField = (target: EventTarget | null): boolean =>
+    (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) ||
+    (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement);
 
   win.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (isTextField(e.target)) return;
     const code = e.code;
+    if (code === 'Tab' && locked && !lastDriving) {
+      e.preventDefault();
+      if (!keys.has(code)) shoulderLeft = !shoulderLeft;
+      keys.add(code);
+      return;
+    }
     const fresh = !keys.has(code);
     keys.add(code);
     if (!fresh) return;
@@ -65,7 +95,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     else if (code === 'KeyF') interactFEdge = true;
     else if (code === 'KeyE') interactEEdge = true;
     else if (code === 'KeyQ') swapEdge = true;
-    else if (code === 'KeyV') shoulderLeft = !shoulderLeft;
+    else if (code === 'KeyH' && !lastDriving) shoulderLeft = !shoulderLeft;
     else if (code === 'Digit1') slotEdge = 1;
     else if (code === 'Digit2') slotEdge = 2;
     else if (code === 'Digit3') slotEdge = 3;
@@ -88,7 +118,17 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   });
 
   canvas.addEventListener('mousedown', (e) => {
+    lastClickWasLock = false;
     if (e.button === 0) {
+      if (lastDriving) return;
+      if (!locked && (lockAttempted || (lockRejects < INPUT_TUNE.maxLockRejects && typeof canvas.requestPointerLock === 'function'))) {
+        if (!lockAttempted) {
+          lockAttempted = true;
+          requestLock(canvas);
+        }
+        lastClickWasLock = true;
+        return;
+      }
       mouseLeft = true;
       fireEdge = true;
     } else if (e.button === 2) {
@@ -106,7 +146,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
   });
 
   win.addEventListener('wheel', (e) => {
-    if (!locked) return;
+    if (!locked || lastDriving) return;
     if (Math.abs(e.deltaY) > 4) swapEdge = true;
   }, { passive: true });
 
@@ -137,11 +177,18 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
 
   win.document.addEventListener('pointerlockchange', () => {
     locked = win.document.pointerLockElement === canvas;
+    lockAttempted = false;
+    if (locked) {
+      everLocked = true;
+      lockRejects = 0;
+    }
     if (!locked) {
       mouseLeft = false;
       mouseRight = false;
     }
   });
+
+  win.document.addEventListener('pointerlockerror', markLockRejected);
 
   return {
     get yaw() { return yaw; },
@@ -155,8 +202,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
     set freeLookYaw(v) { freeLookYaw = v; },
     get freeLookPitch() { return freeLookPitch; },
     set freeLookPitch(v) { freeLookPitch = v; },
+    get lastClickWasLock() { return lastClickWasLock; },
     queueCommand(cmd) {
-      pendingCmd = cmd;
+      if (cmdQueue.length < INPUT_TUNE.maxQueuedCommands) cmdQueue.push(cmd);
     },
     readDriveLook() {
       const pixelsX = driveLookX;
@@ -165,12 +213,14 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
       driveLookY = 0;
       return { pixelsX, pixelsY, back: mouseRight || keys.has('KeyC') };
     },
-    requestLock(target) {
-      if (win.document.pointerLockElement !== target && typeof target.requestPointerLock === 'function') {
-        void Promise.resolve(target.requestPointerLock()).catch(() => {});
+    requestLock,
+    sample(active, ads, driving, takeCommand = true) {
+      if (lastDriving !== driving) {
+        lastDriving = driving;
+        lockAttempted = false;
+        lockRejects = 0;
+        if (driving) mouseLeft = false;
       }
-    },
-    sample(active, ads, driving) {
       let b = 0;
       if (active) {
         b |= BTN.ACTIVE;
@@ -181,18 +231,18 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
         if (keys.has('Space')) b |= BTN.JUMP;
         if (keys.has('ShiftLeft') || keys.has('ShiftRight')) b |= BTN.SPRINT;
         if (keys.has('KeyC') || keys.has('ControlLeft')) b |= BTN.CROUCH;
-        if (mouseLeft) b |= BTN.FIRE;
+        if (!driving && mouseLeft) b |= BTN.FIRE;
         if (mouseRight || (!driving && ads)) b |= BTN.ADS;
         if (driving ? keys.has('KeyF') : (keys.has('KeyF') || keys.has('KeyE'))) b |= BTN.INTERACT;
-        if (keys.has('KeyH')) b |= BTN.HORN;
+        if (driving && keys.has('KeyH')) b |= BTN.HORN;
         if (shoulderLeft) b |= BTN.SHOULDER_L;
         if (jumpEdge) b |= BTN.JUMP_P;
         if (crouchEdge) b |= BTN.CROUCH_P;
         if (reloadEdge) b |= BTN.RELOAD_P;
         if (driving ? interactFEdge : (interactFEdge || interactEEdge)) b |= BTN.INTERACT_P;
-        if (fireEdge) b |= BTN.FIRE_P;
-        if (swapEdge) b |= BTN.SWAP_P;
-        if (slotEdge > 0) b = withSlot(b, slotEdge);
+        if (!driving && fireEdge) b |= BTN.FIRE_P;
+        if (!driving && swapEdge) b |= BTN.SWAP_P;
+        if (!driving && slotEdge > 0) b = withSlot(b, slotEdge);
       }
       jumpEdge = false;
       crouchEdge = false;
@@ -202,8 +252,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement): Controls
       fireEdge = false;
       swapEdge = false;
       slotEdge = 0;
-      const cmd = pendingCmd;
-      pendingCmd = undefined;
+      const cmd = takeCommand ? cmdQueue.shift() : undefined;
       return cmd ? { b, yaw, pitch, cmd } : { b, yaw, pitch };
     },
   };

@@ -16,7 +16,7 @@ import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
 import { carTuneFor } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
-import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -30,7 +30,7 @@ export type GameMode = 'freeroam' | 'br';
 export const SIM_RULES = {
   cityBotCount: 8, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
   vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
-  recoilPitchRecovery: 7, recoilYawRecovery: 12,
+  recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250,
 } as const;
 
 const recoilPitchDecay = M.exp(-SIM_RULES.recoilPitchRecovery * DT);
@@ -169,7 +169,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     const killer = humans.get(killerId);
     if (killer && killerId !== victimId) {
       killer.kills++;
-      if (mode === 'br') killer.cash += COMBAT_RULES.brKillReward;
+      const reward = mode === 'br' ? COMBAT_RULES.brKillReward : SIM_RULES.killReward;
+      killer.cash += reward;
+      events.push({ kind: 'cash', actorId: killerId, delta: reward, reason: 'Elimination' });
     } else {
       const killerBot = bots.find((b) => b.id === killerId);
       if (killerBot) killerBot.kills++;
@@ -383,16 +385,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
         if (frame.cmd?.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
           if (h.materials >= BUILD_GRID.materialCost) {
-            const preview = computeBuildPreview(
-              frame.cmd.buildKind,
-              h.player.x,
-              h.player.y,
-              h.player.z,
-              h.player.yaw,
-              frame.cmd.rotSteps,
-              world,
-              builds,
-            );
+            const preview = computeBuildPreview(frame.cmd.buildKind, h.player.x, h.player.y, h.player.z, h.player.yaw, frame.cmd.rotSteps, world, builds, vehicles);
             const placed = placeBuildPiece(builds, preview, h.id);
             if (placed) {
               h.materials -= BUILD_GRID.materialCost;
@@ -571,7 +564,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               if (h.openingRemaining <= 0) {
                 spillChest(loot, chest, rng);
                 h.openingChestId = null;
-                events.push({ kind: 'chest-opened', chestId: chest.id });
+                const bonus = chest.special ? SIM_RULES.supplyChestReward : SIM_RULES.chestReward;
+                h.cash += bonus;
+                events.push({ kind: 'chest-opened', chestId: chest.id }, { kind: 'cash', actorId: h.id, delta: bonus, reason: chest.special ? 'Supply Drop' : 'Chest' });
               }
             }
           }
@@ -595,7 +590,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               const adsHeld = (frame.b & BTN.ADS) !== 0;
               const fired = fireActorWeapon(
                 h, allCombatTargets(), adsHeld, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events,
-                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, ads: adsHeld, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw },
+                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, ads: adsHeld, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw }, builds,
               );
               if (fired) {
                 const def = WEAPONS[activeW.id];
@@ -624,6 +619,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         stepVehicle(vehicle, input, world, DT, sim.wetness);
       }
       resolveVehicleContacts(vehicles);
+      stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       stepBreakableProps(world.malibu, DT);
 
       for (const h of humans.values()) {
@@ -709,7 +705,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);
         if ((bFrame.b & BTN.FIRE) !== 0 && canFire) {
-          fireActorWeapon(bot, targets, false, brStorm ? 0.015 : 0.02, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events);
+          fireActorWeapon(bot, targets, false, brStorm ? 0.015 : 0.02, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events, undefined, builds);
         }
         if (brStorm && outsideZone(zone, bot.player.x, bot.player.z) && sim.tick % TICK_HZ === 0) {
           applyCombatDamage(0, 'The Storm', bot, zone.dps, 'Storm', true, vehicles, loot, elimHandler, events);
@@ -751,8 +747,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         for (const evt of stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom)) {
           if (evt.kind === 'wanted') events.push({ kind: 'wanted', level: evt.level });
           else if (evt.kind === 'escaped') events.push({ kind: 'escaped' });
-          else if (evt.kind === 'busted') { primary.cash = Math.max(0, primary.cash - 200); events.push({ kind: 'busted' }); }
-          else if (evt.kind === 'ticket') primary.cash = Math.max(0, primary.cash - evt.fine);
+          else if (evt.kind === 'busted') { primary.cash = Math.max(0, primary.cash - 200); events.push({ kind: 'busted' }, { kind: 'cash', actorId: primary.id, delta: -200, reason: 'Busted' }); }
+          else if (evt.kind === 'ticket') { primary.cash = Math.max(0, primary.cash - evt.fine); events.push({ kind: 'cash', actorId: primary.id, delta: -evt.fine, reason: 'Ticket' }); }
         }
       } else {
         sim.brElapsed += DT;

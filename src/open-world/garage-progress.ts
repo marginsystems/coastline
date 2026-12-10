@@ -41,6 +41,13 @@ export function createGarageLedger(storage: GarageStorage) {
       commit(next);
       return earned;
     },
+    adjustCash(delta: number): number {
+      refresh();
+      if (!Number.isFinite(delta) || delta === 0) return current.cash;
+      const nextCash = Math.min(GARAGE_ECONOMY.maxCash, Math.max(0, Math.round(current.cash + delta)));
+      if (nextCash !== current.cash) commit({ ...current, cash: nextCash });
+      return current.cash;
+    },
     select(id: GarageUpgradeId): GarageProgress {
       refresh();
       commit(selectGarageUpgrade(current, id));

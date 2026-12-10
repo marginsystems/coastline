@@ -107,11 +107,22 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
       s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
       s.combatSfx.playVehicleHit();
+    } else if (evt.kind === 'build-hit') {
+      s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
+      if (evt.shooterId === 1) {
+        s.damageNumbers.spawn(`build-${evt.pieceId}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
+        s.onFootHud.flashHit(evt.broken ? 'kill' : 'body');
+        s.combatSfx.playHammer(true);
+      }
+    } else if (evt.kind === 'cash' && evt.actorId === 1) {
+      const balance = s.garageSession.adjustCash(evt.delta);
+      s.sim.primaryHuman().cash = balance;
+      if (evt.delta > 0) s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
     } else if (evt.kind === 'vehicle-explode') {
       s.fx.spawnExplosion(evt.x, evt.y, evt.z);
       s.combatSfx.playExplosion();
       s.cameraRig.shakeCar(0.75);
-      s.hud.toast('Vehicle destroyed', 'best');
+      s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);
       s.combatSfx.playPlayerHit();
@@ -136,6 +147,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.audio.play('score-bank', 0.7);
       s.hud.driftBanked();
       const reward = s.garageSession.bankDrift(evt.points);
+      s.sim.primaryHuman().cash = s.garageSession.cash;
       s.hud.toast(`+${evt.points.toLocaleString('en-US')}${reward > 0 ? `  ·  +$${reward.toLocaleString('en-US')}` : ''}`, 'best');
     } else if (evt.kind === 'wanted') {
       s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);

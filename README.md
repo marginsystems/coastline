@@ -64,6 +64,13 @@ npm test
 npm run build
 ```
 
+For the optional headless-browser QA gauntlet, install Playwright once and run `npm run qa`:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+npm run qa
+```
+
 ## Layout
 
 | Folder | Purpose |

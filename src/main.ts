@@ -241,6 +241,7 @@ async function boot(): Promise<void> {
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
   });
 
+  sim.primaryHuman().cash = garageSession.cash;
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
@@ -251,9 +252,6 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
-  canvas.addEventListener('mousedown', () => {
-    if (sim.primaryHuman().player.mode.kind === 'on-foot') controls.requestLock(canvas);
-  });
 
   const storm = createStorm();
   let rainTarget: number | null = params.get('rain') === '1' ? 1 : params.get('rain') === '0' ? 0 : null;
@@ -301,7 +299,7 @@ async function boot(): Promise<void> {
       carVisual.resetRide?.();
       if (v) cameraRig.snapCar(v.car);
       stage.resetShutter();
-    } else if (e.code === 'KeyN' && !driving) {
+    } else if (e.code === 'KeyN' && !driving && !sim.primaryHuman().player.alive) {
       controls.queueCommand({ kind: 'respawn' });
       hud.toast('Respawned on Main Street', 'good');
     } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
@@ -320,9 +318,9 @@ async function boot(): Promise<void> {
     }
   });
 
-  window.addEventListener('mousedown', (e) => {
+  canvas.addEventListener('mousedown', (e) => {
     if (!buildKind || sim.primaryHuman().player.mode.kind !== 'on-foot') return;
-    if (e.button === 0) controls.queueCommand({ kind: 'place-build', buildKind, rotSteps: buildRotSteps });
+    if (e.button === 0 && !controls.lastClickWasLock) controls.queueCommand({ kind: 'place-build', buildKind, rotSteps: buildRotSteps });
     else if (e.button === 2) controls.queueCommand({ kind: 'hammer-swing' });
   });
 
@@ -409,7 +407,7 @@ async function boot(): Promise<void> {
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
-      const sampled = controls.sample(true, false, isDriving);
+      const sampled = controls.sample(true, false, isDriving, firstSubstep);
       const buildMasked = buildKind && modeKind === 'on-foot'
         ? { ...sampled, b: sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) }
         : sampled;
@@ -712,7 +710,7 @@ async function boot(): Promise<void> {
     nameTags.update(tagViews, stage.camera, dt);
 
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
-      ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds)
+      ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds, sim.vehicles)
       : null;
     fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed);
     fx.syncSupplyDrops(sim.supplyDrops.active, elapsed);

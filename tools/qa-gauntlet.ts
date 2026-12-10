@@ -1,0 +1,220 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const QA = {
+  port: 4198,
+  defaultUrl: 'http://localhost:4198/',
+  bootTimeoutMs: 30000,
+  pollIntervalMs: 200,
+  viewportWidth: 1280,
+  viewportHeight: 720,
+} as const;
+
+interface PlaywrightLocator {
+  count(): Promise<number>;
+  nth(index: number): PlaywrightLocator;
+  locator(selector: string): PlaywrightLocator;
+  textContent(): Promise<string | null>;
+}
+
+interface PlaywrightPage {
+  on(event: string, listener: (arg: unknown) => void): void;
+  goto(url: string, opts: { waitUntil: string }): Promise<unknown>;
+  waitForFunction(fn: () => boolean, opts: { timeout: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+  locator(selector: string): PlaywrightLocator;
+  screenshot(opts: { path: string }): Promise<unknown>;
+  keyboard: {
+    press(key: string): Promise<void>;
+    down(key: string): Promise<void>;
+    up(key: string): Promise<void>;
+  };
+  mouse: {
+    click(x: number, y: number, opts?: { button?: 'left' | 'right' }): Promise<void>;
+    down(opts?: { button?: 'left' | 'right' }): Promise<void>;
+    up(opts?: { button?: 'left' | 'right' }): Promise<void>;
+  };
+}
+
+interface PlaywrightBrowser {
+  newContext(opts: { viewport: { width: number; height: number } }): Promise<{ newPage(): Promise<PlaywrightPage> }>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightModule {
+  chromium: {
+    launch(opts: { headless: boolean; args: string[] }): Promise<PlaywrightBrowser>;
+  };
+}
+
+const candidates = [
+  process.env['PLAYWRIGHT_PATH'] ?? '',
+  resolve(process.cwd(), 'node_modules/playwright/index.mjs'),
+].filter((p) => p.length > 0);
+
+const pwPath = candidates.find((p) => existsSync(p));
+if (!pwPath) {
+  console.error('Playwright not found. Install it first: npm install --no-save playwright && npx playwright install chromium');
+  process.exit(1);
+}
+
+const pw = (await import(pathToFileURL(pwPath).href)) as PlaywrightModule;
+
+const targetUrl = process.env['QA_URL'] || QA.defaultUrl;
+const ownServer = !process.env['QA_URL'];
+const outDir = process.env['QA_OUT_DIR'] || resolve(process.cwd(), '.qa-shots');
+if (process.env['QA_SHOTS'] === '1') mkdirSync(outDir, { recursive: true });
+
+let srv: ChildProcess | null = null;
+let srvExited = false;
+if (ownServer) {
+  const portFree = await new Promise<boolean>((ok) => {
+    const probe = createServer();
+    probe.once('error', () => ok(false));
+    probe.listen(QA.port, () => probe.close(() => ok(true)));
+  });
+  if (!portFree) {
+    console.error(`Port ${QA.port} is already in use; stop the process bound to it and re-run.`);
+    process.exit(1);
+  }
+  srv = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(QA.port), '--strictPort'], {
+    cwd: process.cwd(),
+    stdio: 'ignore',
+  });
+  srv.once('exit', () => {
+    srvExited = true;
+  });
+}
+
+const browser = await pw.chromium.launch({
+  headless: true,
+  args: ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
+const failures: string[] = [];
+const consoleErrors: string[] = [];
+const httpErrors: string[] = [];
+
+const check = (cond: boolean, msg: string): void => {
+  if (!cond) failures.push(msg);
+  else console.log(`  [PASS] ${msg}`);
+};
+
+try {
+  const deadline = Date.now() + QA.bootTimeoutMs;
+  for (;;) {
+    try {
+      await fetch(targetUrl);
+      break;
+    } catch (err) {
+      if (srvExited) throw new Error('vite preview exited before serving; dist/ is likely missing, run `npm run build` first');
+      if (Date.now() >= deadline) throw err;
+      await new Promise((r) => setTimeout(r, QA.pollIntervalMs));
+    }
+  }
+
+  const ctx = await browser.newContext({ viewport: { width: QA.viewportWidth, height: QA.viewportHeight } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    consoleErrors.push(`PAGEERROR: ${msg}`);
+  });
+  page.on('console', (raw) => {
+    const msg = raw as { type(): string; text(): string };
+    if (msg.type() === 'error') consoleErrors.push(`CONSOLE_ERROR: ${msg.text()}`);
+  });
+  page.on('response', (raw) => {
+    const res = raw as { status(): number; url(): string };
+    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
+  });
+
+  console.log(`Running Coastline QA Gauntlet against ${targetUrl}`);
+  await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.body.dataset['scene'] === 'shown', { timeout: QA.bootTimeoutMs });
+  await page.waitForTimeout(1500);
+  check(true, 'Scene booted and reached dataset.scene=shown');
+
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.press('KeyV');
+  const sawCameraToast = await page.waitForFunction(
+    () => (document.querySelector('.toast')?.textContent ?? '').includes('Camera'),
+    { timeout: 3000 },
+  ).then(() => true).catch(() => false);
+  check(sawCameraToast, 'KeyV while driving cycles drive camera');
+
+  await page.keyboard.press('KeyF');
+  await page.waitForTimeout(1100);
+  const onFootActive = await page.locator('.onfoot-hud.active').count();
+  check(onFootActive === 1, 'KeyF exits Malibu coupe cleanly into on-foot HUD');
+  const staleBuildOnExit = await page.locator('.of-build-bar.show').count();
+  check(staleBuildOnExit === 0, 'KeyV while driving did not leave build mode open on foot');
+
+  const slot1Before = await page.locator('.of-slot').nth(0).locator('.of-slot-count').textContent();
+  await page.mouse.click(640, 360);
+  await page.waitForTimeout(200);
+  const slot1AfterLock = await page.locator('.of-slot').nth(0).locator('.of-slot-count').textContent();
+  check(slot1Before === slot1AfterLock, `Pointer-lock click did not waste ammo (${slot1Before} -> ${slot1AfterLock})`);
+
+  await page.mouse.down({ button: 'left' });
+  await page.waitForTimeout(350);
+  await page.mouse.up({ button: 'left' });
+  await page.waitForTimeout(150);
+  const slot1AfterFire = await page.locator('.of-slot').nth(0).locator('.of-slot-count').textContent();
+  check(slot1AfterFire !== slot1AfterLock, `Firing after lock consumes ammo (${slot1AfterLock} -> ${slot1AfterFire})`);
+
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(300);
+  const reloadShown = await page.locator('.of-reload-ring.show').count();
+  check(reloadShown === 1, 'KeyR shows reload progress ring');
+
+  await page.keyboard.press('KeyB');
+  await page.waitForTimeout(200);
+  const buildBarShown = await page.locator('.of-build-bar.show').count();
+  check(buildBarShown === 1, 'KeyB opens build hammer bar');
+
+  await page.keyboard.press('KeyV');
+  await page.waitForTimeout(150);
+  const activeBuildPill = (await page.locator('.of-bpill.active').textContent()) ?? '';
+  check(activeBuildPill.includes('Floor'), `KeyV on foot selects Floor build piece (${activeBuildPill})`);
+
+  await page.keyboard.press('KeyZ');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(150);
+  const woodBefore = await page.locator('.of-wood').textContent();
+  await page.mouse.click(640, 360, { button: 'left' });
+  await page.waitForTimeout(250);
+  const woodAfter = await page.locator('.of-wood').textContent();
+  check(woodBefore !== woodAfter, `Placing build consumes wood (${woodBefore} -> ${woodAfter})`);
+
+  await page.keyboard.press('Digit1');
+  await page.waitForTimeout(150);
+  const buildBarHidden = await page.locator('.of-build-bar.show').count();
+  check(buildBarHidden === 0, 'Digit1 returns cleanly from build mode to combat weapon');
+
+  const perf = (await page.locator('.perf').textContent().catch(() => '')) || '';
+  console.log(`  [INFO] PERF: ${perf}`);
+  if (process.env['QA_SHOTS'] === '1') {
+    await page.screenshot({ path: `${outDir}/qa-final.png` });
+  }
+
+  check(consoleErrors.length === 0, `Zero console/page errors (got ${consoleErrors.length})`);
+  check(httpErrors.length === 0, `Zero HTTP >= 400 errors (got ${httpErrors.length})`);
+} finally {
+  await browser.close();
+  if (srv) srv.kill();
+}
+
+if (consoleErrors.length > 0) console.error('Console errors:', consoleErrors);
+if (httpErrors.length > 0) console.error('HTTP errors:', httpErrors);
+if (failures.length > 0) {
+  console.error('QA GAUNTLET FAILED:', failures);
+  process.exit(1);
+}
+console.log('QA GAUNTLET PASSED!');

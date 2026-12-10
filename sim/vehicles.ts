@@ -23,16 +23,20 @@ export const VEHICLE_SIM = {
     [0, 0],
   ] as readonly (readonly [number, number])[],
   maxHp: 350,
+  wreckRespawnSeconds: 22,
+  wreckClearRadius: 18,
 } as const;
 
 export interface Vehicle {
   readonly id: number;
   readonly kind: VehicleKind;
+  readonly spawn: VehicleSpawn;
   paint: string;
   tune: CarTune;
   driverId: number | null;
   reservedBy: number | null;
   hp: number;
+  wreckTimer: number;
   readonly car: CarState;
   readonly air: Air;
 }
@@ -65,11 +69,13 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
     return {
       id: idx + 1,
       kind: spec.kind,
+      spawn: spec,
       paint: spec.paint,
       tune: CAR_TUNES.street,
       driverId: null,
       reservedBy: null,
       hp: VEHICLE_SIM.maxHp,
+      wreckTimer: 0,
       car,
       air,
     };
@@ -79,17 +85,46 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
 export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
   const car = vehicle.car;
   const air = vehicle.air;
-  const active = vehicle.driverId !== null || car.speed > 0.12 || air.airborne;
+  const wrecked = vehicle.hp <= 0;
+  const active = (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
   if (!active) {
     car.impact = 0;
     car.wallContact = false;
     air.landed = 0;
     return null;
   }
-  const effective: CarInput = vehicle.driverId !== null
+  const effective: CarInput = !wrecked && vehicle.driverId !== null
     ? input
-    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: car.speed < 6 };
+    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 };
   return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
+}
+
+export function stepVehicleWrecks(
+  vehicles: readonly Vehicle[],
+  observers: readonly { readonly x: number; readonly z: number }[],
+  world: World,
+  dt: number,
+): number[] {
+  const respawned: number[] = [];
+  for (const v of vehicles) {
+    if (v.hp > 0) {
+      v.wreckTimer = 0;
+      continue;
+    }
+    v.driverId = null;
+    v.reservedBy = null;
+    v.wreckTimer += dt;
+    if (v.wreckTimer < VEHICLE_SIM.wreckRespawnSeconds) continue;
+    const tooClose = observers.some((o) => M.hypot(o.x - v.car.x, o.z - v.car.z) < VEHICLE_SIM.wreckClearRadius);
+    if (tooClose) continue;
+    placeCar(v.car, v.air, v.spawn.x, v.spawn.z, v.spawn.yaw);
+    v.air.y = world.groundAt(v.spawn.x, v.spawn.z);
+    v.hp = VEHICLE_SIM.maxHp;
+    v.car.damage = 0;
+    v.wreckTimer = 0;
+    respawned.push(v.id);
+  }
+  return respawned;
 }
 
 export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
@@ -141,7 +176,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   let best: Vehicle | null = null;
   let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
   for (const v of vehicles) {
-    if (v.driverId !== null || v.reservedBy !== null) continue;
+    if (v.hp <= 0 || v.driverId !== null || v.reservedBy !== null) continue;
     if (Math.abs(v.air.y - y) > 2.6) continue;
     const dx = v.car.x - x;
     const dz = v.car.z - z;
