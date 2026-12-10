@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 
 export const BUILDING_SUN = {
-  files: ['models/scenery/malibu-building-sun.atlas', 'models/scenery/malibu-building-sun.atlas.2'],
+  files: ['models/scenery/malibu-building-sun.atlas', 'models/scenery/malibu-building-sun-2.atlas'],
   metres: 36,
   tile: 176,
   guard: 2,

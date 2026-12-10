@@ -183,7 +183,7 @@ def render(vertices, faces, header, texel, depth_range, output):
             compressed = target.getvalue()
         midpoint = (len(compressed) + 1) // 2
         output.write_bytes(compressed[:midpoint])
-        output.with_suffix(output.suffix + '.2').write_bytes(compressed[midpoint:])
+        output.with_name(f'{output.stem}-2{output.suffix}').write_bytes(compressed[midpoint:])
         print(f'Saved {output.name} and its second part ({len(compressed):,} bytes total)', flush=True)
 
 
