@@ -144,7 +144,7 @@ export function validateIncomingRam(
   victim: PlayerState,
   event: Extract<OwaGameEvent, { k: 'ram' }>,
 ): number | null {
-  if (!sender || !sender.player.alive || !sender.driving || !victim.alive) return null;
+  if (!sender || !sender.player.alive || !sender.driving || !victim.alive || victim.mode.kind !== 'on-foot') return null;
   if (sender.speed < PVP_RULES.ramMinSpeed * PVP_RULES.incomingRamSpeedFactor) return null;
   if (Math.hypot(sender.player.x - victim.x, sender.player.z - victim.z) > PVP_RULES.incomingRamMaxDist) return null;
   if (Math.hypot(event.fx - sender.player.x, event.fz - sender.player.z) > PVP_RULES.maxOriginDrift) return null;
@@ -422,14 +422,15 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           }
         }
       } else if (event.k === 'bbreak') {
-        const lastBreak = incomingBreakTimes.get(fromId) ?? -Infinity;
-        if (now - lastBreak < PVP_RULES.incomingBreakCooldownMs) return;
         const sig = buildSig(event.bk, event.x, event.y, event.z, event.yaw);
+        const breakKey = `${fromId}:${sig}`;
+        const lastBreak = incomingBreakTimes.get(breakKey) ?? -Infinity;
+        if (now - lastBreak < PVP_RULES.incomingBreakCooldownMs) return;
         const idx = deps.sim.builds.pieces.findIndex((p) => buildSig(p.kind, p.x, p.y, p.z, p.yaw) === sig);
         if (idx >= 0) {
           const piece = deps.sim.builds.pieces[idx];
           if (!piece || !validateIncomingBuildBreak(sender, piece, deps.sim.world)) return;
-          incomingBreakTimes.set(fromId, now);
+          incomingBreakTimes.set(breakKey, now);
           knownBuilds.delete(piece.id);
           deps.sim.builds.pieces.splice(idx, 1);
           deps.sim.builds.version++;
