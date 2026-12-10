@@ -1,8 +1,9 @@
 import { beachRelief } from './beach-profile.ts';
+import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from './cafe-patio.ts';
 import { clamp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
-import type { LampFall } from './lamp-fall.ts';
-import { obstacleBounds, planStreetScenery, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
+import { stepLampFalls, type LampFall } from './lamp-fall.ts';
+import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
@@ -75,6 +76,12 @@ export interface World extends WorldLayout {
   readonly scenery: StreetScenery;
   readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
   readonly lampFalls: Map<TownLamp, LampFall>;
+  readonly benchFalls: Map<CafeBench, BenchFall>;
+}
+
+export function stepBreakableProps(world: World, dt: number): void {
+  stepLampFalls(world.lampFalls.values(), dt);
+  stepBenchFalls(world.benchFalls.values(), dt);
 }
 
 export const WORLD = {
@@ -329,7 +336,7 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
   };
   const scenery = planStreetScenery(layout, crossings);
-  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleBounds)), lampFalls: new Map() };
+  return { ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)), lampFalls: new Map(), benchFalls: new Map() };
 }
 
 export function sandStartAt(world: WorldLayout, x: number): number {
@@ -377,10 +384,19 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
   return cellsNear(world.blockCells, x, z, radius);
 }
 
-export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid> {
+type TippedPart = ReturnType<typeof tippedBenchPart>;
+
+export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart }> {
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
-    if (obstacle?.kind === 'building-trim' || obstacle?.kind === 'patio') {
+    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio') continue;
+    const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
+    const fall = bench && world.benchFalls.get(bench);
+    if (obstacle.kind === 'patio' && bench && fall) {
+      const tipped = tippedBenchPart(obstacle.part, bench, fall);
+      const { halfX, halfY, halfZ } = tipped;
+      yield { minX: -halfX, maxX: halfX, minY: -halfY, maxY: halfY, minZ: -halfZ, maxZ: halfZ, tipped };
+    } else {
       yield { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
     }
   }
@@ -406,6 +422,7 @@ export interface Push {
   readonly nz: number;
   readonly depth: number;
   readonly lamp?: TownLamp;
+  readonly bench?: CafeBench;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -459,8 +476,22 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   visit(world.blockCells, considerBlock);
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
-    if (!obstacle || bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
-    consider(pushOutOfObstacle(obstacle, x, z, radius, body));
+    if (!obstacle) return;
+    const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
+    const fall = bench && world.benchFalls.get(bench);
+    if (obstacle.kind === 'patio' && bench && fall) {
+      if (body) return;
+      const pose = tippedBenchPart(obstacle.part, bench, fall);
+      const hy = Math.abs(pose.sine) * pose.halfZ + pose.cosine * pose.halfY;
+      const hz = Math.abs(pose.sine) * pose.halfY + pose.cosine * pose.halfZ;
+      if (bottom < pose.y + hy && bottom + height >= pose.y - hy) {
+        consider(box({ minX: pose.x - pose.halfX, maxX: pose.x + pose.halfX, minZ: pose.z - hz, maxZ: pose.z + hz }));
+      }
+      return;
+    }
+    if (bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
+    const push = pushOutOfObstacle(obstacle, x, z, radius, body);
+    consider(push && bench && body ? { ...push, bench } : push);
   });
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
     const post = world.lampPosts[i];

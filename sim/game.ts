@@ -18,9 +18,8 @@ import { carTuneFor } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
-import { stepLampFalls } from './world/lamp-fall.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
-import { garageAt, type Garage, type World as MalibuWorld } from './world/world.ts';
+import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
 import { botThink, spawnBots, type BotActor, type TargetView } from './bots.ts';
@@ -625,7 +624,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         stepVehicle(vehicle, input, world, DT, sim.wetness);
       }
       resolveVehicleContacts(vehicles);
-      stepLampFalls(world.malibu.lampFalls.values(), DT);
+      stepBreakableProps(world.malibu, DT);
 
       for (const h of humans.values()) {
         if (h.player.mode.kind !== 'driving') {

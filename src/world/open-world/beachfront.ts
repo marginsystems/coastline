@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { duneScrubPosition } from '../../../sim/world/beach-profile.ts';
-import { CAFE_PATIO } from '../../../sim/world/cafe-patio.ts';
+import { BENCH_FALL, CAFE_PATIO, tippedBenchPart, type CafeBench, type PatioPart } from '../../../sim/world/cafe-patio.ts';
 import { beachHeightAt, sandStartAt, shoreAt, type Block, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom } from '../random.ts';
@@ -120,6 +120,10 @@ export interface BeachAccess {
 type TintedBox = BoxPlacement & { readonly tint: number };
 type Size = BoxPlacement['size'];
 type BoxList = TintedBox[];
+interface BenchInstance {
+  readonly part: PatioPart;
+  readonly index: number;
+}
 
 function item(list: BoxList, x: number, y: number, z: number, size: Size, tint: number, yaw = 0): void {
   list.push({ x, y, z, size, yaw, tint });
@@ -292,9 +296,10 @@ function furnishLot(world: World, block: Block, index: number, pavers: BoxList, 
   }
 }
 
-function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardware: BoxList, plants: BoxList): void {
+function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardware: BoxList, plants: BoxList): Map<CafeBench, BenchInstance[]> {
+  const benches = new Map<CafeBench, BenchInstance[]>();
   const patios = world.scenery.cafePatios;
-  if (patios.length === 0) return;
+  if (patios.length === 0) return benches;
   const parasols: BoxList = [], forecourts: BoxList = [];
   const signGeometry = new THREE.PlaneGeometry(CAFE.signSize[0], CAFE.signSize[1]);
   for (const { cafe, index, parts, umbrellas } of patios) {
@@ -309,6 +314,12 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
     }
     const wood = CAFE.deckColours[index % CAFE.deckColours.length] ?? CAFE.deckColours[0];
     for (const part of parts) {
+      if (part.bench) {
+        const instance = { part, index: (part.material === 'iron' ? hardware : timber).length };
+        const pieces = benches.get(part.bench);
+        if (pieces) pieces.push(instance);
+        else benches.set(part.bench, [instance]);
+      }
       if (part.material === 'iron') item(hardware, part.x, part.y, part.z, part.size, darkIron);
       else {
         const tint = part.material === 'planter' ? LOT.timber[index] ?? LOT.timber[0] : wood;
@@ -336,9 +347,10 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
     batch('Cafe outdoor parasols', parasols, new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), new THREE.ConeGeometry(0.5, 1, 8, 1, true)),
     batch('Cafe gravel forecourts', forecourts, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 4, 3), roughness: 0.95 })),
   );
+  return benches;
 }
 
-export function buildBeachfront(world: World): { group: THREE.Group; overlays: THREE.Object3D[] } {
+export function buildBeachfront(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
   const group = new THREE.Group();
   group.name = 'Malibu beachfront parcels';
   const pavers: BoxList = [], timber: BoxList = [], hardware: BoxList = [], plants: BoxList = [], yard: BoxList = [], stones: BoxList = [];
@@ -358,7 +370,7 @@ export function buildBeachfront(world: World): { group: THREE.Group; overlays: T
     item(stones, x, size * 0.12, z, [size * 1.92, size * 0.62, size], shade, random() * Math.PI);
 
   }
-  furnishCafes(world, group, timber, hardware, plants);
+  const benches = furnishCafes(world, group, timber, hardware, plants);
   for (const [centre, reach] of world.map.shoreBays ?? []) {
     for (let i = 0; i < LOT.scrubClusters; i++) {
       const x = centre + (random() * 2 - 1) * reach * 0.91;
@@ -398,5 +410,31 @@ export function buildBeachfront(world: World): { group: THREE.Group; overlays: T
   const cobbles = batch('Shingle above high water', stones, new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
     new THREE.IcosahedronGeometry(0.5, 0));
   group.add(ground, wood, fittings, shrubs, yardBeds, cobbles);
-  return { group, overlays: [shrubs] };
+  for (const mesh of [wood, fittings]) {
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (mesh.boundingSphere) mesh.boundingSphere.radius += BENCH_FALL.indexMargin;
+  }
+  const transform = new THREE.Object3D();
+  const renderedFalls = new Map<CafeBench, number>();
+  return {
+    group, overlays: [shrubs],
+    update() {
+      for (const [bench, fall] of world.benchFalls) {
+        const pieces = benches.get(bench);
+        if (!pieces || renderedFalls.get(bench) === fall.elapsed) continue;
+        for (const { part, index } of pieces) {
+          const { x, y, z, pitch } = tippedBenchPart(part, bench, fall);
+          const mesh = part.material === 'iron' ? fittings : wood;
+          transform.position.set(x, y, z);
+          transform.rotation.x = pitch;
+          transform.scale.set(...part.size);
+          transform.updateMatrix();
+          mesh.setMatrixAt(index, transform.matrix);
+          mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+        renderedFalls.set(bench, fall.elapsed);
+      }
+    },
+  };
 }

@@ -1,6 +1,6 @@
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
-import { planCafePatios, type CafePatio } from './cafe-patio.ts';
+import { BENCH_FALL, planCafePatios, type CafePatio, type PatioPart } from './cafe-patio.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
@@ -39,9 +39,16 @@ interface Hydrant extends StandingProp {
   readonly width: number;
 }
 
+interface BoxFootprint {
+  readonly yaw: number;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+}
+
 export type StreetObstacle = StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
-  | { readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim' | 'patio'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
+  | ({ readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim' } & BoxFootprint)
+  | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
 );
 
 export interface StreetScenery {
@@ -88,8 +95,9 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   const cafePatios = planCafePatios(world.blocks);
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
   for (const patio of cafePatios) {
-    for (const { x, y, z, size: [width, height, depth] } of patio.parts) {
-      obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2 });
+    for (const part of patio.parts) {
+      const { x, y, z, size: [width, height, depth] } = part;
+      obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2, part });
     }
   }
   for (const { x, y, z, yaw, width } of hydrants) {
@@ -118,4 +126,13 @@ export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: 
   const reachX = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 1, 0);
   const reachZ = obstacle.kind === 'tree' ? obstacle.radius : hullReach(obstacle, 0, 1);
   return { minX: obstacle.x - reachX, maxX: obstacle.x + reachX, minZ: obstacle.z - reachZ, maxZ: obstacle.z + reachZ };
+}
+
+export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof obstacleBounds> {
+  const bounds = obstacleBounds(obstacle);
+  if (obstacle.kind === 'patio' && obstacle.part.bench) {
+    bounds.minZ -= BENCH_FALL.indexMargin;
+    bounds.maxZ += BENCH_FALL.indexMargin;
+  }
+  return bounds;
 }

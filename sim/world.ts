@@ -403,7 +403,18 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
           }
         }
-        for (const solid of exteriorSolidsNear(malibu, x, z, reach)) consider(solid);
+        for (const solid of exteriorSolidsNear(malibu, x, z, reach)) {
+          const p = solid.tipped;
+          if (!p) {
+            consider(solid);
+            continue;
+          }
+          const dy = origin.y - p.y, dz = origin.z - p.z;
+          const local = { x: origin.x - p.x, y: p.cosine * dy + p.sine * dz, z: p.cosine * dz - p.sine * dy };
+          const localDir = { x: dir.x, y: p.cosine * dir.y + p.sine * dir.z, z: p.cosine * dir.z - p.sine * dir.y };
+          const t = rayHitsBox(local, localDir, best, solid);
+          if (t !== null && t < best) best = t;
+        }
       }
       for (const c of world.dynamicColliders) {
         const t = rayHitsBox(origin, dir, best, c);

@@ -4,6 +4,7 @@ import type { BuildPiece } from './building.ts';
 import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { tippedBenchPart, type CafeBench, type PatioPart } from './world/cafe-patio.ts';
 import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
 import { roadSample } from './world/roads.ts';
@@ -178,13 +179,23 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     );
   }
 
+  const benchColliders = new Map<CafeBench, { parts: { part: PatioPart; collider: RapierCollider }[]; elapsed: number }>();
   for (const obstacle of malibu.scenery.obstacles) {
     const halfHeight = obstacle.height * 0.5;
     const collider = obstacle.kind === 'tree'
       ? RAPIER.ColliderDesc.cylinder(halfHeight, obstacle.radius)
       : RAPIER.ColliderDesc.cuboid(obstacle.halfWidth, halfHeight, obstacle.halfLength)
         .setRotation({ x: 0, y: M.sin(obstacle.yaw * 0.5), z: 0, w: M.cos(obstacle.yaw * 0.5) });
-    world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
+    const placed = world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
+    if (obstacle.kind === 'patio' && obstacle.part.bench) {
+      const { bench } = obstacle.part;
+      let benchShapes = benchColliders.get(bench);
+      if (!benchShapes) {
+        benchShapes = { parts: [], elapsed: 0 };
+        benchColliders.set(bench, benchShapes);
+      }
+      benchShapes.parts.push({ part: obstacle.part, collider: placed });
+    }
   }
 
   for (const ramp of malibu.ramps) {
@@ -243,11 +254,29 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     return dirty;
   };
 
+  const updateBenchColliders = (): boolean => {
+    let dirty = false;
+    for (const [bench, fall] of malibu.benchFalls) {
+      const shapes = benchColliders.get(bench);
+      if (!shapes || shapes.elapsed === fall.elapsed) continue;
+      for (const { part, collider } of shapes.parts) {
+        const { x, y, z, pitch } = tippedBenchPart(part, bench, fall);
+        collider.setTranslation({ x, y, z });
+        collider.setRotation({ x: M.sin(pitch / 2), y: 0, z: 0, w: M.cos(pitch / 2) });
+      }
+      shapes.elapsed = fall.elapsed;
+      dirty = true;
+    }
+    return dirty;
+  };
+
   updateLampColliders();
+  updateBenchColliders();
   world.step();
 
   const syncStorefronts = (): void => {
     let dirty = updateLampColliders();
+    if (updateBenchColliders()) dirty = true;
     for (const { pane, storefront } of storefrontPanes.values()) {
       if (storefront.impact && pane.isEnabled()) {
         pane.setEnabled(false);
