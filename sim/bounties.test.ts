@@ -34,4 +34,11 @@ test('vehicle recall delivers intact coupe to a nearby road lane and refuses wre
 
   coupe.hp = 0;
   assert.equal(recallVehicleNear(coupe, h.player.x, h.player.z, sim.world), false);
+
+  const second = sim.vehicles[1];
+  assert.ok(second);
+  h.lastVehicleId = second.id;
+  const evts = sim.step(new Map([[1, { b: 0, yaw: 0, pitch: 0, cmd: { kind: 'recall-car' } }]]));
+  assert.ok(evts.some((e) => e.kind === 'vehicle-recall' && e.delivered));
+  assert.ok(Math.hypot(second.car.x - h.player.x, second.car.z - h.player.z) < 40);
 });

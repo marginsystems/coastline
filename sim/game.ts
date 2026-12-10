@@ -40,7 +40,7 @@ const recoilYawDecay = M.exp(-SIM_RULES.recoilYawRecovery * DT);
 
 export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
-  kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number;
+  kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
   recoilPitch: number; recoilYaw: number; bloom: number; stormCarry: number; place: number;
   garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number;
@@ -137,6 +137,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     return {
       id, name, player, inv, drift: createDriftScore(), kills: 0, streak: 0, bestStreak: 0, cash: 500,
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
+      lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
       recoilPitch: 0, recoilYaw: 0, bloom: 0, stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0,
     };
@@ -377,8 +378,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (v) resetVehicleToRoad(v, world);
         }
         if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
-          const hero = vehicles[0];
-          const delivered = hero !== undefined && recallVehicleNear(hero, h.player.x, h.player.z, world);
+          const target = (h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : undefined) ?? vehicles[0];
+          const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world);
           if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
           events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
         }
@@ -491,6 +492,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               p.mode = { kind: 'on-foot' };
             }
           } else {
+            h.lastVehicleId = vehicle.id;
             driverFrames.set(vehicle.id, frame);
             if ((frame.b & BTN.HORN) !== 0 && sim.tick >= h.hornReadyTick) {
               h.hornReadyTick = sim.tick + SIM_RULES.hornCooldownTicks;
@@ -511,6 +513,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               const door = driverDoorWorld(veh, world);
               const dist = M.hypot(door.x - p.x, door.z - p.z);
               veh.reservedBy = h.id;
+              h.lastVehicleId = veh.id;
               p.chute = 'none';
               p.sliding = false;
               p.crouched = false;

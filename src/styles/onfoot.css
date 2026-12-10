@@ -396,22 +396,6 @@
   white-space: nowrap;
 }
 
-.of-slot[data-rarity='uncommon'] {
-  border-bottom: 2px solid #58c973;
-}
-
-.of-slot[data-rarity='rare'] {
-  border-bottom: 2px solid #4ea2f0;
-}
-
-.of-slot[data-rarity='epic'] {
-  border-bottom: 2px solid #b06ef2;
-}
-
-.of-slot[data-rarity='legendary'] {
-  border-bottom: 2px solid #f2a83b;
-}
-
 .of-hotbar {
   display: flex;
   gap: 6px;
@@ -434,6 +418,26 @@
   border-color: #62e4ff;
   background: rgba(14, 24, 42, 0.88);
   box-shadow: 0 0 12px rgba(98, 228, 255, 0.25);
+}
+
+.of-slot[data-rarity='uncommon'],
+.of-slot.active[data-rarity='uncommon'] {
+  border-bottom: 2px solid #58c973;
+}
+
+.of-slot[data-rarity='rare'],
+.of-slot.active[data-rarity='rare'] {
+  border-bottom: 2px solid #4ea2f0;
+}
+
+.of-slot[data-rarity='epic'],
+.of-slot.active[data-rarity='epic'] {
+  border-bottom: 2px solid #b06ef2;
+}
+
+.of-slot[data-rarity='legendary'],
+.of-slot.active[data-rarity='legendary'] {
+  border-bottom: 2px solid #f2a83b;
 }
 
 .of-slot-key {
