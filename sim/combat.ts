@@ -28,7 +28,7 @@ export type SimEvent =
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
-  | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX: number; readonly fromZ: number }
+  | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX?: number; readonly fromZ?: number }
   | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
   | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string }
   | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
@@ -153,8 +153,8 @@ export function applyCombatDamage(
     targetId: target.id,
     damage: amount,
     shieldBroken,
-    fromX: fromX ?? p.x,
-    fromZ: fromZ ?? p.z,
+    fromX,
+    fromZ,
   });
   if (p.hp > 0) return { shieldHit, shieldBroken, killed: false };
   p.alive = false;
