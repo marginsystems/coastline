@@ -213,7 +213,7 @@
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  z-index: 5;
+  z-index: 0;
   background:
     linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(243, 246, 251, 0.72) 50%, transparent calc(50% + 0.5px)),
     linear-gradient(to right, transparent calc(50% - 0.5px), rgba(243, 246, 251, 0.72) 50%, transparent calc(50% + 0.5px)),
@@ -533,6 +533,7 @@
   position: absolute;
   left: 50%;
   bottom: 18px;
+  z-index: 2;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
