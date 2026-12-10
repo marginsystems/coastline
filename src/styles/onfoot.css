@@ -57,6 +57,37 @@
   color: #7dffb0;
 }
 
+.of-objective {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  pointer-events: none;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 10, 18, 0.68);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  backdrop-filter: blur(8px);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fde68a;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  white-space: nowrap;
+}
+
+.of-objective[data-kind='bounty'] {
+  border-color: rgba(244, 63, 94, 0.65);
+  color: #fda4af;
+}
+
+.of-objective.show {
+  opacity: 1;
+}
+
 .of-dmg-vignette {
   position: fixed;
   inset: 0;
@@ -250,7 +281,7 @@
 .of-lock-hint {
   position: absolute;
   left: 50%;
-  top: 52px;
+  top: 76px;
   transform: translateX(-50%);
   padding: 5px 13px;
   border-radius: 999px;
@@ -353,6 +384,32 @@
   color: #ffb648;
   padding-left: 8px;
   border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.of-stats {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #7dffb0;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+}
+
+.of-slot[data-rarity='uncommon'] {
+  border-bottom: 2px solid #58c973;
+}
+
+.of-slot[data-rarity='rare'] {
+  border-bottom: 2px solid #4ea2f0;
+}
+
+.of-slot[data-rarity='epic'] {
+  border-bottom: 2px solid #b06ef2;
+}
+
+.of-slot[data-rarity='legendary'] {
+  border-bottom: 2px solid #f2a83b;
 }
 
 .of-hotbar {
