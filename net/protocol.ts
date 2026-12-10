@@ -1,5 +1,6 @@
 import type { InputFrame, SimCommand } from '../sim/input.ts';
 import type { GameMode } from '../sim/game.ts';
+import type { WeaponId } from '../sim/weapons.ts';
 
 export const NET = {
   version: 1,
@@ -39,6 +40,15 @@ export interface PoseUpdate {
   readonly driving: boolean;
   readonly speed: number;
   readonly paint: string;
+  readonly weapon?: WeaponId | null;
+  readonly crouched?: boolean;
+  readonly ads?: boolean;
+  readonly reloading?: boolean;
+  readonly reloadProgress?: number;
+  readonly ragdoll?: boolean;
+  readonly hammerActive?: boolean;
+  readonly steer?: number;
+  readonly kills?: number;
 }
 
 export interface VehicleSnap {
