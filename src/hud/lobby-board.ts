@@ -108,7 +108,7 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
     update(online, self, remotes, focusX, focusZ) {
       if (!isOpen) return;
       const rows = buildLobbyRows(self, remotes, focusX, focusZ);
-      const nextKey = `${online ? 1 : 0}|${self.cash}|${self.streak}|${self.bestStreak}|${self.bounties}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
+      const nextKey = `${online ? 1 : 0}|${remotes.length}|${self.cash}|${self.streak}|${self.bestStreak}|${self.bounties}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
