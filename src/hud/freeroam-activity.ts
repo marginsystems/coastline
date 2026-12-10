@@ -35,6 +35,7 @@ export const ACTIVITY_MARKERS = {
   mostWantedKills: 3,
   remoteTagLiftDriving: 0.15,
   remoteTagLiftFoot: 0.1,
+  airBannerMinSeconds: 0.35,
 } as const;
 
 export interface FreeroamActivityDeps {
@@ -55,6 +56,8 @@ export interface FreeroamActivity {
   toggleSprint(vehicle: Vehicle | null, driving: boolean): void;
   step(vehicle: Vehicle | null, driving: boolean, alive: boolean, elapsedSeconds: number, dt: number): void;
   objectiveBanner(focusX: number, focusZ: number): ActivityObjectiveView | null;
+  bestSprintSeconds(): number | null;
+  bestJumpMetres(): number;
   collectMarkers(
     heroVeh: Vehicle | null,
     isDriving: boolean,
@@ -151,12 +154,31 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     },
     objectiveBanner(focusX, focusZ) {
       const gate = currentSprintGate(sprint);
-      if (!gate) return null;
-      const dist = Math.round(Math.hypot(gate.x - focusX, gate.z - focusZ));
-      return {
-        kind: 'sprint',
-        text: `SPRINT ${sprint.gateIndex + 1}/${sprint.gates.length} · ${sprint.elapsed.toFixed(1)}s · ${dist}m · ${gate.name}`,
-      };
+      if (gate) {
+        const dist = Math.round(Math.hypot(gate.x - focusX, gate.z - focusZ));
+        return {
+          kind: 'sprint',
+          text: `SPRINT ${sprint.gateIndex + 1}/${sprint.gates.length} · ${sprint.elapsed.toFixed(1)}s · ${dist}m · ${gate.name}`,
+        };
+      }
+      if (stunts.airborne && stunts.airSeconds >= ACTIVITY_MARKERS.airBannerMinSeconds) {
+        const airDist = Math.round(Math.hypot(focusX - stunts.launchX, focusZ - stunts.launchZ));
+        return {
+          kind: 'sprint',
+          text: `AIR TIME · ${stunts.airSeconds.toFixed(1)}s · ${airDist}m`,
+        };
+      }
+      return null;
+    },
+    bestSprintSeconds() {
+      let best: number | null = null;
+      for (const t of Object.values(sprint.bestTimes)) {
+        if (best === null || t < best) best = t;
+      }
+      return best;
+    },
+    bestJumpMetres() {
+      return stunts.bestDistanceMetres;
     },
     collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews) {
       tagViews.length = 0;

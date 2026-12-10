@@ -216,6 +216,13 @@ try {
   const wpVisible = await page.locator('.of-waypoint.show').count();
   check(wpVisible === 1, '3D/screen-edge objective waypoint renders cleanly');
 
+  await page.keyboard.press('KeyY');
+  const sawRecallToast = await page.waitForFunction(
+    () => (document.querySelector('.toast')?.textContent ?? '').includes('Coupe'),
+    { timeout: 2500 },
+  ).then(() => true).catch(() => false);
+  check(sawRecallToast, 'KeyY recalls Malibu coupe cleanly on foot');
+
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(150);
   const lobbyShown = await page.locator('.of-lobby-board.show').count();

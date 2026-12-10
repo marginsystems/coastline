@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPlayerState } from '../../sim/player.ts';
 import type { RemoteActorView } from '../net-session.ts';
-import { buildLobbyRows, LOBBY_BOARD } from './lobby-board.ts';
+import { buildLobbyRows, formatLobbyFooter, LOBBY_BOARD } from './lobby-board.ts';
 
 function makePeer(name: string, kills: number, x: number, z: number): RemoteActorView {
   return {
@@ -45,4 +45,8 @@ test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals
   const capped = buildLobbyRows({ ...self, kills: 0 }, crowd, 0, 0);
   assert.equal(capped.length, LOBBY_BOARD.maxRows);
   assert.equal(capped.some((r) => r.isSelf), true, 'self row must always stay visible in large lobbies');
+
+  const footer = formatLobbyFooter({ ...self, bestSprintSeconds: 54.25, bestJumpMetres: 39 });
+  assert.ok(footer.includes('SPRINT PB 54.3s'));
+  assert.ok(footer.includes('JUMP 39m'));
 });

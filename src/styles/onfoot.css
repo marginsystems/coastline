@@ -699,6 +699,59 @@
   color: #ffb648;
 }
 
+.of-streak-banner {
+  position: fixed;
+  left: 50%;
+  top: 112px;
+  transform: translate(-50%, -10px) scale(0.92);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 20px;
+  border-radius: 10px;
+  background: rgba(10, 12, 22, 0.84);
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-bouncy-ms) var(--spring-bouncy);
+}
+
+.of-streak-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.of-streak-banner[data-tier='rampage'],
+.of-streak-banner[data-tier='unstoppable'] {
+  border-color: rgba(244, 63, 94, 0.82);
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.28);
+}
+
+.of-streak-title {
+  font-family: var(--display-face), ui-sans-serif, sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fde68a;
+}
+
+.of-streak-banner[data-tier='rampage'] .of-streak-title,
+.of-streak-banner[data-tier='unstoppable'] .of-streak-title {
+  color: #fda4af;
+}
+
+.of-streak-sub {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(243, 246, 251, 0.78);
+}
+
 @media (max-width: 760px) {
   .of-bottom {
     width: min(420px, calc(100% - 24px));

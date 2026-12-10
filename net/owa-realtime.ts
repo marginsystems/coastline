@@ -48,7 +48,8 @@ export type OwaGameEvent =
   | { readonly k: 'kill'; readonly by: string; readonly byName: string; readonly w: string }
   | { readonly k: 'badd'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
   | { readonly k: 'bbreak'; readonly bk: BuildKind; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }
-  | { readonly k: 'drop'; readonly x: number; readonly z: number; readonly yaw: number };
+  | { readonly k: 'drop'; readonly x: number; readonly z: number; readonly yaw: number }
+  | { readonly k: 'horn'; readonly x: number; readonly z: number };
 
 export interface DecodedOwaState {
   readonly x: number;
@@ -212,6 +213,11 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     if (!isNum(x) || !isNum(z) || !isNum(yaw)) return null;
     return { k, x, z, yaw };
   }
+  if (k === 'horn') {
+    const x = raw['x'], z = raw['z'];
+    if (!isNum(x) || !isNum(z)) return null;
+    return { k, x, z };
+  }
   return null;
 }
 
@@ -222,6 +228,7 @@ function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'badd') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'bbreak') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'drop') return { k: e.k, x: round2(e.x), z: round2(e.z), yaw: round2(e.yaw) };
+  if (e.k === 'horn') return { k: e.k, x: round2(e.x), z: round2(e.z) };
   return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
 }
 

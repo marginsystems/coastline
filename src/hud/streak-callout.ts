@@ -1,0 +1,65 @@
+export const STREAK_CALLOUT = {
+  minStreak: 2,
+  tripleStreak: 3,
+  rampageStreak: 4,
+  unstoppableStreak: 5,
+  showSeconds: 2.15,
+} as const;
+
+export type StreakTier = 'double' | 'triple' | 'rampage' | 'unstoppable';
+
+export interface StreakBadge {
+  readonly title: string;
+  readonly sub: string;
+  readonly tier: StreakTier;
+}
+
+export function streakCalloutFor(streak: number): StreakBadge | null {
+  if (streak < STREAK_CALLOUT.minStreak) return null;
+  if (streak >= STREAK_CALLOUT.unstoppableStreak) {
+    return { title: 'UNSTOPPABLE', sub: `${streak}× ELIMINATION STREAK`, tier: 'unstoppable' };
+  }
+  if (streak >= STREAK_CALLOUT.rampageStreak) {
+    return { title: 'RAMPAGE', sub: `${streak}× ELIMINATION STREAK`, tier: 'rampage' };
+  }
+  if (streak >= STREAK_CALLOUT.tripleStreak) {
+    return { title: 'TRIPLE ELIMINATION', sub: `${streak}× STREAK`, tier: 'triple' };
+  }
+  return { title: 'DOUBLE ELIMINATION', sub: `${streak}× STREAK`, tier: 'double' };
+}
+
+export interface StreakCallout {
+  trigger(streak: number): StreakBadge | null;
+  update(dt: number): void;
+}
+
+export function createStreakCallout(root: HTMLElement): StreakCallout {
+  const banner = document.createElement('div');
+  banner.className = 'of-streak-banner';
+  const titleEl = document.createElement('span');
+  titleEl.className = 'of-streak-title';
+  const subEl = document.createElement('span');
+  subEl.className = 'of-streak-sub';
+  banner.append(titleEl, subEl);
+  root.append(banner);
+
+  let remaining = 0;
+
+  return {
+    trigger(streak) {
+      const badge = streakCalloutFor(streak);
+      if (!badge) return null;
+      titleEl.textContent = badge.title;
+      subEl.textContent = badge.sub;
+      banner.dataset['tier'] = badge.tier;
+      banner.classList.add('show');
+      remaining = STREAK_CALLOUT.showSeconds;
+      return badge;
+    },
+    update(dt) {
+      if (remaining <= 0) return;
+      remaining -= dt;
+      if (remaining <= 0) banner.classList.remove('show');
+    },
+  };
+}

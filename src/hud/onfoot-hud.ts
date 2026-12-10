@@ -3,6 +3,16 @@ import type { CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
+export const ONFOOT_HUD_TUNE = {
+  lowHpThreshold: 30,
+  heartbeatIntervalSeconds: 1.05,
+} as const;
+
+export interface OnFootHudAudioCues {
+  onHeartbeat(intensity: number): void;
+  onHealComplete(): void;
+}
+
 export interface OnFootHud {
   update(
     sim: CoastlineSim,
@@ -27,7 +37,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '
   return node;
 };
 
-export function createOnFootHud(root: HTMLElement): OnFootHud {
+export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCues): OnFootHud {
   const wrap = el('div', 'onfoot-hud');
 
   const damageVignette = el('div', 'of-dmg-vignette');
@@ -92,6 +102,10 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
   let shieldAlpha = 0;
   let xhRadius = 9;
   let xhKick = 0;
+  let heartbeatDue = 0;
+  let wasUsingHeal = false;
+  let prevHp = 100;
+  let prevShield = 50;
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -136,6 +150,24 @@ export function createOnFootHud(root: HTMLElement): OnFootHud {
       const lowHpPulse = p.alive && p.hp < 35 ? (35 - p.hp) / 35 * 0.45 : 0;
       damageVignette.style.opacity = String(Math.min(0.92, Math.max(dmgAlpha, lowHpPulse)));
       shieldFlash.style.opacity = String(shieldAlpha);
+
+      if (audioCues) {
+        if (wasUsingHeal && !h.inv.using && p.alive && (p.hp > prevHp || p.shield > prevShield)) {
+          audioCues.onHealComplete();
+        }
+        wasUsingHeal = h.inv.using !== null;
+        prevHp = p.hp;
+        prevShield = p.shield;
+        if (p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold) {
+          heartbeatDue -= dt;
+          if (heartbeatDue <= 0) {
+            heartbeatDue = ONFOOT_HUD_TUNE.heartbeatIntervalSeconds;
+            audioCues.onHeartbeat(1 - p.hp / ONFOOT_HUD_TUNE.lowHpThreshold);
+          }
+        } else {
+          heartbeatDue = 0;
+        }
+      }
 
       if (!p.alive) {
         const left = Math.max(0.1, 2.6 - h.respawnTimer);

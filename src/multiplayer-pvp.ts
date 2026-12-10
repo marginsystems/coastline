@@ -2,7 +2,7 @@ import { BUILD_GRID, isBuildPlacementClear, placeBuildPiece, rayHitsBuildPiece, 
 import { COMBAT_RULES, rayHitsCylinder, rayHitsVehicleOBB, type SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { clamp } from '../sim/math.ts';
-import type { PlayerState } from '../sim/player.ts';
+import { MOVE, type PlayerState } from '../sim/player.ts';
 import { spawnSupplyDropAt } from '../sim/supply-drops.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
@@ -60,6 +60,10 @@ export const PVP_RULES = {
   ramMaxHeightGap: 1.9,
   ramCarShake: 0.18,
   ramImpactVolume: 0.45,
+  killShieldSiphon: 25,
+  hornCooldownMs: 600,
+  hornHearingRange: 140,
+  hornMaxVolume: 0.65,
 } as const;
 
 export interface RemoteShotHit {
@@ -208,6 +212,7 @@ export interface MultiplayerPvpDeps {
   readonly cameraRig: HybridCamera;
   dispatchEvents(events: readonly SimEvent[]): void;
   getRemotes(): readonly RemoteActorView[];
+  onStreak?(streak: number): void;
 }
 
 export interface MultiplayerPvp {
@@ -246,6 +251,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingHitTimes = new Map<string, number>();
   const incomingRamTimes = new Map<string, number>();
   const incomingBreakTimes = new Map<string, number>();
+  const incomingHornTimes = new Map<string, number>();
 
   const rememberPiece = (p: BuildPiece, sentOnline: boolean): void => {
     knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sentOnline });
@@ -362,6 +368,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (evt.kind === 'supply-drop' && evt.stage === 'launched' && deps.net.isRoomHost) {
         const drop = deps.sim.supplyDrops.active[deps.sim.supplyDrops.active.length - 1];
         if (drop) deps.net.sendEvent({ k: 'drop', x: drop.x, z: drop.z, yaw: drop.yaw });
+      } else if (evt.kind === 'horn') {
+        const veh = deps.sim.vehicles.find((v) => v.id === evt.vehicleId);
+        if (veh) deps.net.sendEvent({ k: 'horn', x: veh.car.x, z: veh.car.z });
       }
     },
     stepVehicleRams(heroVeh, isDriving, remotes, dt) {
@@ -434,10 +443,14 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           if (hitRec !== undefined && now - hitRec.at <= PVP_RULES.killCreditWindowMs) {
             outgoingHits.delete(fromId);
             me.kills++;
+            me.streak++;
+            if (me.streak > me.bestStreak) me.bestStreak = me.streak;
+            if (me.player.alive) me.player.shield = Math.min(MOVE.maxShield, me.player.shield + PVP_RULES.killShieldSiphon);
             const payout = hitRec.mostWanted ? PVP_RULES.mostWantedReward : PVP_RULES.killReward;
             const bal = deps.garageSession.adjustCash(payout);
             me.cash = bal;
             deps.combatSfx.playHit(true, true);
+            deps.onStreak?.(me.streak);
             deps.hud.toast(`+$${payout}  ·  ${hitRec.mostWanted ? 'Most Wanted ' : ''}Eliminated ${fromName}`, 'best');
           }
         }
@@ -478,6 +491,15 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           const spawned = spawnSupplyDropAt(deps.sim.supplyDrops, deps.sim.world, event.x, event.z, event.yaw);
           if (spawned) deps.hud.toast('Supply Drop incoming over Malibu', 'best');
         }
+      } else if (event.k === 'horn') {
+        if (!sender || !sender.player.alive || !sender.driving) return;
+        const lastHorn = incomingHornTimes.get(fromId) ?? -Infinity;
+        if (now - lastHorn < PVP_RULES.hornCooldownMs) return;
+        const dist = Math.hypot(sender.player.x - me.player.x, sender.player.z - me.player.z);
+        if (dist >= PVP_RULES.hornHearingRange) return;
+        incomingHornTimes.set(fromId, now);
+        const vol = PVP_RULES.hornMaxVolume * (1 - dist / PVP_RULES.hornHearingRange);
+        deps.audio.play('horn', vol);
       }
     },
   };

@@ -14,6 +14,8 @@ export interface LobbySelfView {
   readonly bounties: number;
   readonly driving: boolean;
   readonly paint: string;
+  readonly bestSprintSeconds?: number | null;
+  readonly bestJumpMetres?: number;
 }
 
 export interface LobbyRow {
@@ -66,6 +68,21 @@ export function buildLobbyRows(
   return rows.filter((r) => r.isSelf || shownRemotes.has(r));
 }
 
+export function formatLobbyFooter(self: LobbySelfView): string {
+  const parts = [
+    `$${self.cash.toLocaleString('en-US')}`,
+    `STREAK ${self.streak}× (BEST ${self.bestStreak}×)`,
+    `BOUNTIES ${self.bounties}`,
+  ];
+  if (self.bestSprintSeconds !== undefined && self.bestSprintSeconds !== null) {
+    parts.push(`SPRINT PB ${self.bestSprintSeconds.toFixed(1)}s`);
+  }
+  if (self.bestJumpMetres && self.bestJumpMetres > 0) {
+    parts.push(`JUMP ${self.bestJumpMetres}m`);
+  }
+  return parts.join('  ·  ');
+}
+
 export function createLobbyBoard(root: HTMLElement): LobbyBoard {
   const panel = document.createElement('section');
   panel.className = 'of-lobby-board';
@@ -108,7 +125,8 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
     update(online, self, remotes, focusX, focusZ) {
       if (!isOpen) return;
       const rows = buildLobbyRows(self, remotes, focusX, focusZ);
-      const nextKey = `${online ? 1 : 0}|${remotes.length}|${self.cash}|${self.streak}|${self.bestStreak}|${self.bounties}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
+      const footText = formatLobbyFooter(self);
+      const nextKey = `${online ? 1 : 0}|${remotes.length}|${footText}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
@@ -132,7 +150,7 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
         el.append(nameEl, modeEl, distEl, killsEl);
         list.append(el);
       }
-      foot.textContent = `$${self.cash.toLocaleString('en-US')}  ·  STREAK ${self.streak}× (BEST ${self.bestStreak}×)  ·  BOUNTIES ${self.bounties}`;
+      foot.textContent = footText;
     },
   };
 }

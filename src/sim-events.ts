@@ -38,6 +38,7 @@ export interface SimEventSink {
   getRemotes?: () => readonly RemoteActorView[];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
+  onStreak?(streak: number): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -163,7 +164,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playReload(evt.duration);
     } else if (evt.kind === 'kill') {
       s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon})`);
-      if (evt.killerId === 1) s.combatSfx.playHit(true, true);
+      if (evt.killerId === 1) {
+        s.combatSfx.playHit(true, true);
+        s.onStreak?.(s.sim.primaryHuman().streak);
+      }
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
       s.onClearBuild();
       document.exitPointerLock?.();
@@ -201,6 +205,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
+    } else if (evt.kind === 'horn') {
+      s.pvp?.relayLocalEvent(evt);
     }
   }
   for (const item of pendingRemoteHits.values()) {

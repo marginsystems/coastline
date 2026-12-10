@@ -32,6 +32,7 @@ import { createFreeroamActivity } from './hud/freeroam-activity.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
+import { createStreakCallout } from './hud/streak-callout.ts';
 import { nextQualityChoice, qualityLabel, type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
@@ -127,14 +128,18 @@ async function boot(): Promise<void> {
   if (initialVeh) initialVeh.paint = heroPaint;
 
   const hud = createRainlineHud(hudRoot);
-  const onFootHud = createOnFootHud(hudRoot);
+  const audio = createAudio();
+  const combatSfx = createCombatSfx();
+  const onFootHud = createOnFootHud(hudRoot, {
+    onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
+    onHealComplete: () => combatSfx.playHealComplete(),
+  });
   const combatIndicators = createCombatIndicators(hudRoot);
   const lobbyBoard = createLobbyBoard(hudRoot);
+  const streakCallout = createStreakCallout(hudRoot);
   const damageNumbers = createDamageNumbers(stage.camera);
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
-  const audio = createAudio();
-  const combatSfx = createCombatSfx();
   const sfx = createSfxVariator();
   const controls = createControls(window, canvas);
   controls.yaw = sim.primaryHuman().player.yaw;
@@ -363,15 +368,18 @@ async function boot(): Promise<void> {
   ]);
   stage.primeNextFrame();
 
+  const handleStreak = (streak: number): void => {
+    if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);
+  };
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
-    dispatchEvents: processEvents, getRemotes: () => latestRemotes,
+    dispatchEvents: processEvents, getRemotes: () => latestRemotes, onStreak: handleStreak,
   });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
     activity: openWorld.activity, pvp, getRemotes: () => latestRemotes, playVaried,
-    onClearBuild() { buildKind = null; },
+    onClearBuild() { buildKind = null; }, onStreak: handleStreak,
   };
   net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
 
@@ -756,9 +764,11 @@ async function boot(): Promise<void> {
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
     combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
+    streakCallout.update(dt);
     lobbyBoard.update(net.state === 'online', {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
+      bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
