@@ -58,6 +58,8 @@ export const CAR_LOOK = {
   roughnessFloor: 0.22,
   glassRoughnessFloor: 0.08,
   coatRoughnessFloor: 0.24,
+  paintHighlightKnee: 0.52,
+  paintHighlightShoulder: 0.43,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -229,6 +231,27 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
     material.emissiveIntensity = 0;
   }
   const paintMaterials = named('Paint');
+  for (const material of paintMaterials) {
+    material.customProgramCacheKey = () => 'coupe-paint-highlight-rolloff';
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+vec3 paintHighlight = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+#ifdef USE_CLEARCOAT
+  paintHighlight += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
+#endif
+float paintPeak = max(paintHighlight.r, max(paintHighlight.g, paintHighlight.b));
+if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
+  float excess = paintPeak - ${CAR_LOOK.paintHighlightKnee};
+  float retained = (${CAR_LOOK.paintHighlightKnee} + excess / (1.0 + excess / ${CAR_LOOK.paintHighlightShoulder})) / paintPeak;
+  reflectedLight.directSpecular *= retained;
+  reflectedLight.indirectSpecular *= retained;
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularDirect *= retained;
+    clearcoatSpecularIndirect *= retained;
+  #endif
+}`);
+    };
+  }
   const setCarbonSpoiler = carbonSpoilerFinish(hatch?.pivot, paintMaterials[0]);
   const panelGaps = named('PanelGap');
   const debrisPaint = new THREE.Color(CAR_LOOK.fallbackPaint);
