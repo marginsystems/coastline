@@ -372,12 +372,21 @@ export function beachHeightAt(world: World, x: number, z: number, verge = sandSt
 export function groundHeight(world: World, x: number, z: number): number {
   let height = 0;
   for (const ramp of world.ramps) height = Math.max(height, rampHeight(ramp, x, z));
+  const deck = cafeDeckAt(world, x, z);
+  if (deck) return Math.max(height, deck.maxY, beachHeightAt(world, x, z));
   if (height > 0) return height;
   if (z > shoreAt(world.map, x) && !onAnyRoad(world.index, x, z)) return -WORLD.waterDepth;
   const pothole = potholeDepth(world.pavement, x, z);
   if (pothole > 0) return -pothole;
   const sandHeight = beachHeightAt(world, x, z);
   return sandHeight > 0 && !onAnyRoad(world.index, x, z) ? sandHeight : 0;
+}
+
+export function cafeDeckAt(world: World, x: number, z: number): BuildingSolid | undefined {
+  for (const { deck } of world.scenery.cafePatios) {
+    if (x >= deck.minX && x <= deck.maxX && z >= deck.minZ && z <= deck.maxZ) return deck;
+  }
+  return undefined;
 }
 
 export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
@@ -387,6 +396,9 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
 type TippedPart = ReturnType<typeof tippedBenchPart>;
 
 export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart }> {
+  for (const { deck } of world.scenery.cafePatios) {
+    if (x + radius >= deck.minX && x - radius <= deck.maxX && z + radius >= deck.minZ && z - radius <= deck.maxZ) yield deck;
+  }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
     if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio') continue;

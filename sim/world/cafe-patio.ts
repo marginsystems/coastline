@@ -1,4 +1,5 @@
 import { M } from '../dmath.ts';
+import type { BuildingSolid } from './storefront.ts';
 import type { Block } from './world.ts';
 
 export const CAFE_PATIO = {
@@ -82,6 +83,7 @@ export function tippedBenchPart(part: PatioPart, bench: CafeBench, fall: BenchFa
 export interface CafePatio {
   readonly cafe: Block;
   readonly index: number;
+  readonly deck: BuildingSolid;
   readonly parts: readonly PatioPart[];
   readonly umbrellas: readonly { readonly x: number; readonly z: number; readonly column: number }[];
 }
@@ -90,6 +92,8 @@ export function planCafePatios(blocks: readonly Block[]): CafePatio[] {
   return blocks.filter((block) => block.kind === 'cafe').map((cafe, index) => {
     const p = CAFE_PATIO;
     const x = (cafe.minX + cafe.maxX) / 2, width = cafe.maxX - cafe.minX, z = cafe.maxZ;
+    const deckHalfWidth = (width + p.deckWest + p.deckEast) / 2;
+    const deck = { minX: x - deckHalfWidth, maxX: x + deckHalfWidth, minY: 0, maxY: p.deckHeight, minZ: z, maxZ: z + p.deckRun };
     const parts: PatioPart[] = [], umbrellas: CafePatio['umbrellas'][number][] = [];
     const put = (material: PatioPart['material'], x: number, y: number, z: number, size: PatioPart['size'], bench?: CafeBench): void => {
       parts.push({ material, x, y: p.deckHeight + y, z, size, ...(bench ? { bench } : {}) });
@@ -112,6 +116,6 @@ export function planCafePatios(blocks: readonly Block[]): CafePatio[] {
       const px = x + side * (width / 2 - p.planterOffset), pz = z + p.deckRun - p.postSetback;
       put('planter', px, p.planterSize[1] / 2, pz, p.planterSize);
     }
-    return { cafe, index, parts, umbrellas };
+    return { cafe, index, deck, parts, umbrellas };
   });
 }

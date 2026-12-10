@@ -179,6 +179,10 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     );
   }
 
+  for (const { deck } of malibu.scenery.cafePatios) {
+    addBox(RAPIER, world, deck.minX, deck.minY, deck.minZ, deck.maxX, deck.maxY, deck.maxZ);
+  }
+
   const benchColliders = new Map<CafeBench, { parts: { part: PatioPart; collider: RapierCollider }[]; elapsed: number }>();
   for (const obstacle of malibu.scenery.obstacles) {
     const halfHeight = obstacle.height * 0.5;

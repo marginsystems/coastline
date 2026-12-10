@@ -1,12 +1,42 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { createCar } from '../car.ts';
+import { createCar, IDLE_INPUT } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
 import { BENCH_FALL, CAFE_PATIO, stepBenchFalls, tippedBenchPart } from './cafe-patio.ts';
-import { collideCar } from './drive.ts';
+import { collideCar, createAir, stepFreeCar } from './drive.ts';
 import { VEHICLES } from './vehicle-contact.ts';
+
+test('the patio deck supports footsteps, shots and a coupe crossing its edge', async () => {
+  await RAPIER.init();
+  const world = createWorld();
+  const { malibu } = world;
+  const patio = malibu.scenery.cafePatios.find(({ index }) => index === 1);
+  assert.ok(patio);
+  const { deck } = patio;
+  const x = (deck.minX + deck.maxX) / 2;
+  const z = deck.maxZ - 0.35;
+  const physics = createRapierPhysics(RAPIER, malibu);
+  try {
+    for (const phys of [null, physics]) {
+      world.phys = phys;
+      const grounded = world.groundBelow(x, 0.7, z);
+      assert.ok(grounded !== null && Math.abs(grounded - deck.maxY) < 0.001);
+      assert.ok(Math.abs(world.shotRayDist({ x, y: 0.7, z }, { x: 0, y: -1, z: 0 }, 1) - (0.7 - deck.maxY)) < 0.001);
+      assert.ok(world.groundAt(x, deck.maxZ + 0.15) < deck.maxY);
+    }
+    const car = createCar(malibu.loopTrack), air = createAir();
+    Object.assign(car, { x, z: deck.maxZ + 0.02, yaw: Math.PI, vx: 0, vz: -5, speed: 5 });
+    stepFreeCar(car, air, IDLE_INPUT, malibu, 1 / 120);
+    assert.ok(car.z < deck.maxZ);
+    assert.equal(air.y, deck.maxY);
+    assert.equal(air.vy, 0);
+    assert.equal(air.airborne, false);
+  } finally {
+    physics.dispose();
+  }
+});
 
 test('the Saltwater Grill bench stops the coupe and leaves its under-seat gap open', async () => {
   await RAPIER.init();

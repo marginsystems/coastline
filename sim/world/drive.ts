@@ -5,7 +5,7 @@ import { BENCH_FALL } from './cafe-patio.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
-import { groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
+import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 
 export interface Air {
   y: number;
@@ -240,7 +240,8 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
     air.airSeconds = dt;
     air.y += air.vy * dt;
   } else {
-    air.vy = (ground - air.y) / dt;
+    const steppedOntoDeck = ground > groundBefore && ground === cafeDeckAt(world, car.x, car.z)?.maxY;
+    air.vy = steppedOntoDeck ? 0 : (ground - air.y) / dt;
     air.y = ground;
   }
   const climb = car.speed > 1 ? air.vy / Math.max(car.speed, 1) : 0;

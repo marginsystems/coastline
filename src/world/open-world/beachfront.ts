@@ -302,15 +302,17 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
   if (patios.length === 0) return benches;
   const parasols: BoxList = [], forecourts: BoxList = [];
   const signGeometry = new THREE.PlaneGeometry(CAFE.signSize[0], CAFE.signSize[1]);
-  for (const { cafe, index, parts, umbrellas } of patios) {
-    const { deckHeight, deckRun, deckWest, deckEast, umbrellaHeight } = CAFE_PATIO;
+  for (const { cafe, index, deck, parts, umbrellas } of patios) {
+    const { umbrellaHeight } = CAFE_PATIO;
     const { darkIron } = CAFE;
     const x = (cafe.minX + cafe.maxX) / 2, width = cafe.maxX - cafe.minX;
-    const z = cafe.maxZ;
+    const deckRun = deck.maxZ - deck.minZ;
+    const deckY = (deck.minY + deck.maxY) / 2;
+    const deckHeight = deck.maxY - deck.minY;
     const plankCount = Math.ceil(deckRun / LOT.plankEvery), plank = deckRun / plankCount;
     for (let p = 0; p < plankCount; p++) {
       const tint = CAFE.deckColours[(p + index) % CAFE.deckColours.length] ?? CAFE.deckColours[0];
-      item(timber, x, deckHeight / 2, z + (p + 0.5) * plank, [width + deckWest + deckEast, deckHeight, plank - LOT.plankGap], tint);
+      item(timber, x, deckY, deck.minZ + (p + 0.5) * plank, [deck.maxX - deck.minX, deckHeight, plank - LOT.plankGap], tint);
     }
     const wood = CAFE.deckColours[index % CAFE.deckColours.length] ?? CAFE.deckColours[0];
     for (const part of parts) {
@@ -330,7 +332,7 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
       }
     }
     for (const canopy of umbrellas) {
-      item(parasols, canopy.x, deckHeight + umbrellaHeight, canopy.z, CAFE.umbrellaSize, CAFE.shadeTints[(index + canopy.column) % CAFE.shadeTints.length] ?? CAFE.shadeTints[0]);
+      item(parasols, canopy.x, deck.maxY + umbrellaHeight, canopy.z, CAFE.umbrellaSize, CAFE.shadeTints[(index + canopy.column) % CAFE.shadeTints.length] ?? CAFE.shadeTints[0]);
     }
     const from = Math.max(sandStartAt(world, cafe.minX), sandStartAt(world, cafe.maxX)) + CAFE.forecourtSetback;
     const run = cafe.minZ - from;
