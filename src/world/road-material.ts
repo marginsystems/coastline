@@ -12,6 +12,7 @@ export const ROAD = {
   environmentIntensity: 0.58,
   noiseFootprint: [0.21, 0.68],
   paintFootprint: [0.015, 0.065],
+  paintSpecularIntensity: 0.27,
   rippleFootprint: [0.16, 0.85],
   puddleMip: [0.40, 1.65],
   asphaltMip: 3.1,
@@ -207,8 +208,9 @@ roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 
 }
 
 export function roadPaint(colour: number, roughness: number): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
-    color: colour, roughness, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  const material = new THREE.MeshPhysicalMaterial({
+    color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
