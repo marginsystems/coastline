@@ -2,9 +2,10 @@ import { M } from './dmath.ts';
 
 export const NEAR_MISS_RULES = {
   minSpeedMps: 20.8,
+  minRelativeSpeedMps: 10.0,
   minClearanceMetres: 1.5,
   maxClearanceMetres: 3.6,
-  passAlongWindow: 2.2,
+  maxPassStepMetres: 25.0,
   comboWindowSeconds: 4.5,
   maxCombo: 5,
   baseReward: 30,
@@ -18,6 +19,7 @@ export interface TrafficActorLike {
   readonly z: number;
   readonly yaw: number;
   readonly speed: number;
+  readonly wrecked?: boolean;
 }
 
 export interface NearMissEvent {
@@ -32,6 +34,7 @@ export interface NearMissState {
   comboTimer: number;
   graceTimer: number;
   readonly cooldowns: number[];
+  readonly prevAlong: number[];
   totalCount: number;
 }
 
@@ -41,6 +44,7 @@ export function createNearMissState(): NearMissState {
     comboTimer: 0,
     graceTimer: 0,
     cooldowns: [],
+    prevAlong: [],
     totalCount: 0,
   };
 }
@@ -59,6 +63,7 @@ export function stepNearMiss(
   dt: number,
 ): NearMissEvent | null {
   while (state.cooldowns.length < traffic.length) state.cooldowns.push(0);
+  while (state.prevAlong.length < traffic.length) state.prevAlong.push(Number.NaN);
   for (let i = 0; i < state.cooldowns.length; i++) {
     const cur = state.cooldowns[i] ?? 0;
     if (cur > 0) state.cooldowns[i] = Math.max(0, cur - dt);
@@ -68,13 +73,13 @@ export function stepNearMiss(
   if (!driving || !alive) {
     state.combo = 0;
     state.comboTimer = 0;
+    state.prevAlong.fill(Number.NaN);
     return null;
   }
   if (impact > 0) {
     state.combo = 0;
     state.comboTimer = 0;
     state.graceTimer = NEAR_MISS_RULES.collisionGraceSeconds;
-    return null;
   }
   if (state.comboTimer > 0) {
     state.comboTimer -= dt;
@@ -83,32 +88,42 @@ export function stepNearMiss(
       state.comboTimer = 0;
     }
   }
-  if (airborne || state.graceTimer > 0 || Math.abs(speedMps) < NEAR_MISS_RULES.minSpeedMps) return null;
 
   const fx = M.sin(yaw);
   const fz = M.cos(yaw);
+  const canAward = impact <= 0 && !airborne && state.graceTimer <= 0 && speedMps >= NEAR_MISS_RULES.minSpeedMps;
+  let awarded: NearMissEvent | null = null;
+
   for (let i = 0; i < traffic.length; i++) {
-    if ((state.cooldowns[i] ?? 0) > 0) continue;
     const car = traffic[i];
     if (!car) continue;
     const dx = car.x - x;
     const dz = car.z - z;
-    if (Math.abs(dx) > NEAR_MISS_RULES.maxClearanceMetres || Math.abs(dz) > NEAR_MISS_RULES.maxClearanceMetres) continue;
-    const dist = M.hypot(dx, dz);
-    if (dist > NEAR_MISS_RULES.maxClearanceMetres || dist < NEAR_MISS_RULES.minClearanceMetres) continue;
     const along = dx * fx + dz * fz;
-    if (Math.abs(along) > NEAR_MISS_RULES.passAlongWindow) continue;
+    const prev = state.prevAlong[i] ?? Number.NaN;
+    state.prevAlong[i] = along;
+
+    if (awarded || !canAward || car.wrecked || (state.cooldowns[i] ?? 0) > 0) continue;
+    if (!Number.isFinite(prev) || prev <= 0 || along > 0) continue;
+    if (prev - along > NEAR_MISS_RULES.maxPassStepMetres) continue;
+
+    const lateral = Math.abs(dx * fz - dz * fx);
+    if (lateral < NEAR_MISS_RULES.minClearanceMetres || lateral > NEAR_MISS_RULES.maxClearanceMetres) continue;
+
+    const relVx = fx * speedMps - M.sin(car.yaw) * car.speed;
+    const relVz = fz * speedMps - M.cos(car.yaw) * car.speed;
+    if (M.hypot(relVx, relVz) < NEAR_MISS_RULES.minRelativeSpeedMps) continue;
 
     state.cooldowns[i] = NEAR_MISS_RULES.perCarCooldownSeconds;
     state.combo = Math.min(NEAR_MISS_RULES.maxCombo, state.combo + 1);
     state.comboTimer = NEAR_MISS_RULES.comboWindowSeconds;
     state.totalCount++;
-    return {
+    awarded = {
       kind: 'near-miss',
       combo: state.combo,
       reward: NEAR_MISS_RULES.baseReward * state.combo,
-      speedKmh: Math.round(Math.abs(speedMps) * NEAR_MISS_RULES.mpsToKmh),
+      speedKmh: Math.round(speedMps * NEAR_MISS_RULES.mpsToKmh),
     };
   }
-  return null;
+  return awarded;
 }

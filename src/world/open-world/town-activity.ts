@@ -40,7 +40,7 @@ export interface TrafficFootHit {
 export interface TownActivity {
   readonly group: THREE.Group;
   readonly overlays: readonly THREE.Object3D[];
-  readonly trafficCars: readonly { readonly x: number; readonly z: number; readonly yaw: number; readonly speed: number }[];
+  readonly trafficCars: readonly { readonly x: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   step(seconds: number, dt: number, player: CarState): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
@@ -80,10 +80,11 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   const movements = new Float32Array(people.length);
   const visitorPaces = new Float32Array(coastalCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
+  const trafficViews = cars.map((car) => ({ x: car.x, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   let previousDraw: number | null = null;
 
   return {
-    group, overlays, trafficCars: cars,
+    group, overlays, trafficCars: trafficViews,
     step(seconds, dt, player) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {
@@ -97,9 +98,18 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       stepTownTraffic(cars, crossings, signals, dt, player, world);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (car && (trafficHp[i] ?? 140) <= 0) {
+        const wrecked = (trafficHp[i] ?? 140) <= 0;
+        if (car && wrecked) {
           car.speed = 0;
           car.braking = true;
+        }
+        const snap = trafficViews[i];
+        if (car && snap) {
+          snap.x = car.x;
+          snap.z = car.z;
+          snap.yaw = car.yaw;
+          snap.speed = car.speed;
+          snap.wrecked = wrecked;
         }
       }
     },
@@ -185,6 +195,8 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       const prev = trafficHp[hitIndex] ?? 140;
       const next = Math.max(0, prev - damage);
       trafficHp[hitIndex] = next;
+      const snap = trafficViews[hitIndex];
+      if (snap && next <= 0) snap.wrecked = true;
       const car = cars[hitIndex];
       if (car) {
         car.speed *= 0.65;
