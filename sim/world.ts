@@ -7,6 +7,7 @@ import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import {
   beachHeightAt,
   blocksNear,
+  buildingTrimNear,
   buildWorld,
   groundHeight,
   pushOutOfBlocks,
@@ -374,13 +375,23 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         const hit = world.phys.ray(origin, dir, maxDist);
         if (hit !== null && hit.t < best) best = hit.t;
       } else {
-        const near = blocksNear(malibu, origin.x + dir.x * maxDist * 0.5, origin.z + dir.z * maxDist * 0.5, maxDist * 0.55 + 20);
-        for (const idx of near) {
+        const x = origin.x + dir.x * maxDist * 0.5, z = origin.z + dir.z * maxDist * 0.5, reach = maxDist * 0.55 + 20;
+        const consider = (solid: BoxCollider): void => {
+          const t = rayHitsBox(origin, dir, best, solid);
+          if (t !== null && t < best) best = t;
+        };
+        for (const idx of blocksNear(malibu, x, z, reach)) {
           const b = malibu.blocks[idx];
           if (!b) continue;
-          const t = rayHitsBox(origin, dir, best, { minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
-          if (t !== null && t < best) best = t;
+          const storefront = malibu.storefronts.get(b);
+          if (storefront) {
+            for (const wall of storefront.wall) consider(wall);
+            if (!storefront.impact) consider(storefront.pane);
+          } else {
+            consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
+          }
         }
+        for (const trim of buildingTrimNear(malibu, x, z, reach)) consider(trim);
       }
       for (const c of world.dynamicColliders) {
         const t = rayHitsBox(origin, dir, best, c);

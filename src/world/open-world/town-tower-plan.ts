@@ -1,9 +1,10 @@
+import { FACADE, towerFacadeStyle, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
-import { stack, towerFacadeStyle, TOWER_FACADES, type TowerBox } from '../skyline.ts';
+import { stack, type TowerBox } from '../skyline.ts';
 
 export const TOWN_TOWERS = {
-  podium: 14,
+  podium: FACADE.podium,
   widths: [[1, 0.92, 0.82], [1, 0.86, 0.54], [1, 0.76, 0.64], [1, 0.92, 0.71]],
   depths: [[1, 0.80, 0.64], [1, 0.94, 0.78], [1, 0.83, 0.51], [1, 0.66, 0.55]],
   construction: [[-245, -138], [145, 48]],

@@ -10,7 +10,7 @@ import { TOWN, townBridge, townCrossings } from './town.ts';
 import { layoutHome, type HomeLayout } from './home-layout.ts';
 import type { OpeningLot } from './latigo-opening.ts';
 import { planFacades, roadsidePairs, type FacadeIdentity } from './street-variety.ts';
-import { planStorefronts, type Storefront } from './storefront.ts';
+import { planStorefronts, type BuildingSolid, type Storefront } from './storefront.ts';
 import { planPavement, potholeDepth, type Pavement } from './town-pavement.ts';
 import { MALIBU, MALIBU_OVERPASS, type GarageSpec, type MoundSpec, type RampSpec, type StreetBuilding, type WorldMap } from './malibu.ts';
 import { buildRoad, indexRoads, nearestRoad, onAnyRoad, roadAsTrack, roadIndexAt, roadSample, type Road, type RoadHit, type RoadIndex } from './roads.ts';
@@ -374,13 +374,26 @@ export function groundHeight(world: World, x: number, z: number): number {
 }
 
 export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
+  return cellsNear(world.blockCells, x, z, radius);
+}
+
+export function* buildingTrimNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid> {
+  for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
+    const obstacle = world.scenery.obstacles[index];
+    if (obstacle?.kind === 'building-trim') {
+      yield { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
+    }
+  }
+}
+
+function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: number, radius: number): readonly number[] {
   const minCx = Math.floor((x - radius) / WORLD.cellMetres), maxCx = Math.floor((x + radius) / WORLD.cellMetres);
   const minCz = Math.floor((z - radius) / WORLD.cellMetres), maxCz = Math.floor((z + radius) / WORLD.cellMetres);
-  if (minCx === maxCx && minCz === maxCz) return world.blockCells.get(blockCellKey(minCx, minCz)) ?? [];
+  if (minCx === maxCx && minCz === maxCz) return cells.get(blockCellKey(minCx, minCz)) ?? [];
   const found = new Set<number>();
   for (let cx = minCx; cx <= maxCx; cx++) {
     for (let cz = minCz; cz <= maxCz; cz++) {
-      for (const i of world.blockCells.get(blockCellKey(cx, cz)) ?? []) found.add(i);
+      for (const i of cells.get(blockCellKey(cx, cz)) ?? []) found.add(i);
     }
   }
   return [...found];

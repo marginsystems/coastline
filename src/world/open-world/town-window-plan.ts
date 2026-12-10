@@ -1,11 +1,7 @@
-import type { BlockKind } from '../../../sim/world/world.ts';
+import type { FacadeCharacter, FacadeFace } from '../../../sim/world/building-facade.ts';
 import { seededRandom } from '../random.ts';
 
-export type FacadeFace = 'front' | 'rear' | 'side';
-export type FacadeCharacter = 'curtain' | 'punched' | 'shopfront' | 'house' | 'plain';
-
 export const WINDOW_PLAN = {
-  punchedOfficeShare: 0.55,
   pierEvery: 3,
   punchedDropout: 0.1,
   shopUpperDropout: 0.18,
@@ -18,14 +14,6 @@ export const WINDOW_PLAN = {
   punchedHeight: 0.6,
   ventShare: 0.5,
 } as const;
-
-export function facadeCharacter(kind: BlockKind, tone: number): FacadeCharacter {
-  if (kind === 'house') return 'house';
-  if (kind === 'shop' || kind === 'cafe') return 'shopfront';
-  if (kind === 'office') return seededRandom(Math.round(tone * 0x3c6ef372))() < WINDOW_PLAN.punchedOfficeShare ? 'punched' : 'curtain';
-  if (kind === 'tower') return 'curtain';
-  return 'plain';
-}
 
 export type WindowAt = (floor: number, column: number) => boolean;
 

@@ -1,4 +1,5 @@
 import { garageApronDistance } from './garage-site.ts';
+import { buildingTrimObstacles } from './building-facade.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
@@ -39,7 +40,7 @@ interface Hydrant extends StandingProp {
 
 export type StreetObstacle = StandingProp & { readonly height: number } & (
   | { readonly kind: 'tree'; readonly radius: number }
-  | { readonly kind: 'hydrant' | 'planter' | 'bin'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
+  | { readonly kind: 'hydrant' | 'planter' | 'bin' | 'building-trim'; readonly yaw: number; readonly halfWidth: number; readonly halfLength: number }
 );
 
 export interface StreetScenery {
@@ -82,7 +83,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
   const hydrants = planHydrants(world);
-  const obstacles: StreetObstacle[] = [];
+  const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
   for (const { x, y, z, yaw, width } of hydrants) {
     obstacles.push({ kind: 'hydrant', x, y, z, yaw, halfWidth: width / 2, halfLength: width * HYDRANTS.modelDepth / 2, height: width * HYDRANTS.modelHeight });
   }

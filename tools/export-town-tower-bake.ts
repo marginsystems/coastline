@@ -2,7 +2,7 @@ import { MALIBU } from '../sim/world/malibu.ts';
 import { TOWN_SUN } from '../sim/world/town-weather.ts';
 import { buildWorld } from '../sim/world/world.ts';
 import { bakeGrid, planTownTowers, TOWN_TOWERS } from '../src/world/open-world/town-tower-plan.ts';
-import { TOWER_FACADES } from '../src/world/skyline.ts';
+import { TOWER_FACADES } from '../sim/world/building-facade.ts';
 
 const world = buildWorld(MALIBU);
 const towers = planTownTowers(world);

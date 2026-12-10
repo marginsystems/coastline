@@ -1,5 +1,6 @@
 import { PIXEL_STRIPE } from '../render/pixel-stripe.ts';
 import * as THREE from 'three';
+import { towerFacadeStyle, TOWER_FACADES } from '../../sim/world/building-facade.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { locate, sampleAt, type Track } from '../../sim/track.ts';
 import { boxes, type BoxPlacement } from './coast/ribbon.ts';
@@ -68,20 +69,7 @@ export interface TowerBox {
   readonly crown: readonly [number, number, number];
 }
 
-export const TOWER_FACADES = [
-  { module: [2.8, 3.6], opening: [0.23, 0.27, 0.79, 0], podiumBay: 4.5, podiumWidth: 0.49, podiumHeight: 0.48, upperFootprint: 0.91, setbackOffset: 0 },
-  { module: [3.7, 3.1], opening: [0.046, 0.35, 0.76, 0.42], podiumBay: 7.15, podiumWidth: 0.9, podiumHeight: 0.37, upperFootprint: 0.97, setbackOffset: -0.14 },
-  { module: [2, 4.14], opening: [0.21, 0.15, 0.94, 0], podiumBay: 3.75, podiumWidth: 0.47, podiumHeight: 0.71, upperFootprint: 0.85, setbackOffset: 0.28 },
-  { module: [4.45, 3.78], opening: [0.08, 0.11, 0.92, 0.92], podiumBay: 6.25, podiumWidth: 0.81, podiumHeight: 0.74, upperFootprint: 0.89, setbackOffset: -0.31 },
-] as const;
-
 export const PUNCHED_FACADE = { module: [3.4, 3.25], opening: [0.27, 0.3, 0.8, 0], pierEvery: 3, dropout: 0.12, sideDropout: 0.3 } as const;
-
-export function towerFacadeStyle(x: number, z: number): number {
-  let hash = Math.imul(Math.round(x * 12), 0x27d4eb2d) ^ Math.imul(Math.round(z * 12), 0x165667b1);
-  hash = Math.imul(hash ^ (hash >>> 15), 0x85ebca6b);
-  return ((hash ^ (hash >>> 13)) >>> 0) % TOWER_FACADES.length;
-}
 
 interface TowerBake {
   readonly tile: number;
