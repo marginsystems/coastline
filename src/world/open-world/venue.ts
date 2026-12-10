@@ -22,7 +22,7 @@ import type { Venue, VenueInfo } from '../venue.ts';
 import { buildCoastalLife, type GullCall } from './coastal-life.ts';
 import { buildCoastalPeople, type CoastalVisitor } from './coastal-people.ts';
 import { buildBeachfront } from './beachfront.ts';
-import { BEACH_SAND_COMMON, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
+import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
 import { hillTerrainMaterial, planarHillUvs } from './hill-terrain.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
@@ -298,8 +298,9 @@ function buildGround(world: World): { group: THREE.Group; overlays: readonly THR
   sandGeometry.setAttribute('aSandDampness', new THREE.Float32BufferAttribute(sandDampness, 1));
   sandGeometry.setIndex(indices);
   sandGeometry.computeVertexNormals();
-  const sandMaterial = new THREE.MeshStandardMaterial({
+  const sandMaterial = new THREE.MeshPhysicalMaterial({
     ...surfaceMaps('beach_sand'), color: look.sandColour, roughness: 1, normalScale: new THREE.Vector2(0.64, 0.64),
+    specularIntensity: BEACH_SAND.specularIntensity,
   });
   sandMaterial.customProgramCacheKey = () => 'malibu-trampled-sand';
   const grains = tiledTexture(surfaceUrl('beach_sand', 'diff'), true, 1, 1);
@@ -324,7 +325,7 @@ diffuseColor.rgb *= 1.16 + windRows * sandLod * 0.076 * (1.0 - trample);
 diffuseColor.rgb = sandTrampleColour(diffuseColor.rgb, vSandPoint, trample, vSandDampness);
 diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
       .replace('#include <normal_fragment_maps>', TRAMPLED_NORMAL_FRAGMENT)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.67, vSandDampness);');
+      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT);
   };
   const sand = new THREE.Mesh(sandGeometry, sandMaterial);
   sand.receiveShadow = true;
