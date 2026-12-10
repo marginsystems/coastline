@@ -40,4 +40,9 @@ test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals
   assert.equal(rows[1]?.name, 'Me');
   assert.equal(rows[1]?.isSelf, true);
   assert.equal(rows[2]?.name, 'Rookie');
+
+  const crowd = Array.from({ length: LOBBY_BOARD.maxRows + 4 }, (_, i) => makePeer(`Rival${i}`, 10 + i, i * 10, 0));
+  const capped = buildLobbyRows({ ...self, kills: 0 }, crowd, 0, 0);
+  assert.equal(capped.length, LOBBY_BOARD.maxRows);
+  assert.equal(capped.some((r) => r.isSelf), true, 'self row must always stay visible in large lobbies');
 });
