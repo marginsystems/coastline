@@ -1,4 +1,5 @@
 import { M } from './dmath.ts';
+import { FOOT_VIEW, footViewPivot } from './foot-view.ts';
 import { clamp } from './math.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
 import type { LootState } from './loot.ts';
@@ -18,6 +19,7 @@ export const COMBAT_RULES = {
   brKillReward: 350,
   explosionRadius: 7.5,
   explosionMaxDamage: 85,
+  convergenceLead: 0.6,
 } as const;
 
 export type SimEvent =
@@ -179,7 +181,6 @@ export function applyCombatDamage(
 
 export interface CameraAimParams {
   readonly shoulderLeft: boolean;
-  readonly ads: boolean;
   readonly recoilPitch?: number;
   readonly recoilYaw?: number;
 }
@@ -201,18 +202,11 @@ function convergedAim(
   const cosP = M.cos(viewPitch);
   const sinP = M.sin(viewPitch);
   const sideSign = cam.shoulderLeft ? -1 : 1;
-  const eyeH = p.crouched ? 1.08 : 1.56;
-  const pivotX = p.x - cosY * 0.65 * sideSign;
-  const pivotY = p.y + eyeH;
-  const pivotZ = p.z + sinY * 0.65 * sideSign;
-  const wantBoom = cam.ads ? 1.75 : 3.65;
-  const backDir: Vec3 = { x: -sinY * cosP, y: -sinP, z: -cosY * cosP };
-  const boomHit = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, backDir, wantBoom);
-  const boom = Math.max(0.65, boomHit - 0.18);
-  const camOrigin: Vec3 = { x: pivotX + backDir.x * boom, y: pivotY + backDir.y * boom, z: pivotZ + backDir.z * boom };
+  const eye = { x: p.x, y: p.y + (p.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight), z: p.z };
+  const pivot = footViewPivot(world, eye, sinY, cosY, sideSign);
   const camDir: Vec3 = { x: sinY * cosP, y: sinP, z: cosY * cosP };
-  const startMin = boom + 0.6;
-  const castOrigin: Vec3 = { x: camOrigin.x + camDir.x * startMin, y: camOrigin.y + camDir.y * startMin, z: camOrigin.z + camDir.z * startMin };
+  const lead = COMBAT_RULES.convergenceLead;
+  const castOrigin: Vec3 = { x: pivot.x + camDir.x * lead, y: pivot.y + camDir.y * lead, z: pivot.z + camDir.z * lead };
   let best = world.shotRayDist(castOrigin, camDir, range);
   for (const t of targets) {
     if (t.id === shooter.id || !t.player.alive) continue;

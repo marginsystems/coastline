@@ -595,7 +595,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               const adsHeld = (frame.b & BTN.ADS) !== 0;
               const fired = fireActorWeapon(
                 h, allCombatTargets(), adsHeld, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events,
-                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, ads: adsHeld, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw },
+                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw },
               );
               if (fired) {
                 const def = WEAPONS[activeW.id];
