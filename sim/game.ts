@@ -690,6 +690,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (!brStorm && sim.tick % 480 === (bot.id * 37) % 480) {
             const spot = map.playerSpawns[(bot.id + sim.tick) % map.playerSpawns.length] ?? { x: 14, y: 0, z: 248, yaw: 0 };
             bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
+            bot.alertTimer = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
             giveFreeroamLoadout(bot.inv); placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
           }
           return;
