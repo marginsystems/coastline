@@ -24,7 +24,7 @@ export const COMBAT_RULES = {
 
 export type SimEvent =
   | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
-  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' }
+  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' | 'remote' }
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly x: number; readonly y: number; readonly z: number }
@@ -196,6 +196,7 @@ function convergedAim(
   cops: readonly Cop[],
   builds: BuildState | null,
   range: number,
+  extraShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null = null,
 ): { readonly origin: Vec3; readonly yaw: number; readonly pitch: number } {
   const p = shooter.player;
   const viewYaw = p.yaw + (cam.recoilYaw ?? 0);
@@ -260,6 +261,13 @@ function convergedAim(
       directTargetHit = true;
     }
   }
+  if (extraShotClip) {
+    const tr = extraShotClip(castOrigin, camDir, best);
+    if (tr !== null && tr < best) {
+      best = tr;
+      directTargetHit = true;
+    }
+  }
   let aimX = castOrigin.x + camDir.x * best;
   let aimY = castOrigin.y + camDir.y * best;
   let aimZ = castOrigin.z + camDir.z * best;
@@ -292,6 +300,7 @@ export function fireActorWeapon(
   events: SimEvent[],
   cameraAim?: CameraAimParams,
   builds: BuildState | null = null,
+  extraShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null = null,
 ): boolean {
   const slot = activeWeapon(shooter.inv);
   if (!slot || shooter.inv.cooldown > 0 || shooter.inv.reloading > 0 || slot.mag <= 0) return false;
@@ -302,7 +311,7 @@ export function fireActorWeapon(
 
   const p = shooter.player;
   const aimed = cameraAim
-    ? convergedAim(shooter, cameraAim, world, targets, vehicles, cops, builds, def.range)
+    ? convergedAim(shooter, cameraAim, world, targets, vehicles, cops, builds, def.range, extraShotClip)
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
   const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
@@ -333,6 +342,17 @@ export function fireActorWeapon(
       if (hitBuild) bestDist = Math.min(wallDist, buildDist);
     }
 
+    let hitRemote = false;
+    if (extraShotClip) {
+      const clipped = extraShotClip(origin, dir, bestDist);
+      if (clipped !== null && clipped < bestDist) {
+        bestDist = clipped;
+        hitBuild = null;
+        cover.storefront = null;
+        hitRemote = true;
+      }
+    }
+
     let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;
     let hitVehicle: Vehicle | null = null;
     let hitCop: Cop | null = null;
@@ -344,6 +364,7 @@ export function fireActorWeapon(
         bestDist = hit.t;
         hitTarget = { target: t, zone: hit.zone };
         hitBuild = null;
+        hitRemote = false;
       }
     }
 
@@ -356,6 +377,7 @@ export function fireActorWeapon(
         hitVehicle = v;
         hitCop = null;
         hitBuild = null;
+        hitRemote = false;
       }
     }
 
@@ -369,6 +391,7 @@ export function fireActorWeapon(
         hitVehicle = null;
         hitCop = cop;
         hitBuild = null;
+        hitRemote = false;
       }
     }
 
@@ -387,7 +410,7 @@ export function fireActorWeapon(
       tz,
       hitActorId: hitTarget ? hitTarget.target.id : null,
       headshot: hitTarget?.zone === 'head',
-      impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitBuild || wallDist < def.range ? 'world' : 'range',
+      impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitBuild || wallDist < def.range ? 'world' : 'range',
     });
 
     if (hitTarget) {

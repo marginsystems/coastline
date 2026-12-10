@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeBuildPreview, createBuildState, placeBuildPiece } from '../sim/building.ts';
-import { createPlayerState } from '../sim/player.ts';
+import { fireActorWeapon, type SimEvent } from '../sim/combat.ts';
+import { createCoastlineSim } from '../sim/game.ts';
+import { createPlayerState, placePlayerOnFoot } from '../sim/player.ts';
+import { createRng } from '../sim/rng.ts';
 import { createWorld } from '../sim/world.ts';
-import { buildSig, checkRemoteShotHit, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
+import { buildSig, checkRemoteShotHit, PVP_RULES, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
 function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
@@ -83,4 +86,54 @@ test('incoming hit and ram validation rejects forged/occluded damage, clamps wea
   assert.equal(validateIncomingRam(carSender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 }), true);
 
   assert.notEqual(buildSig('wall', 3.2, 0, 220, 0), buildSig('wall', 3.2, 0, 220, Math.PI * 0.5), 'perpendicular walls at same cell have distinct signatures');
+});
+
+test('remote player standing in front of a bot stops the bullet without double-damaging the bot behind', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const shooter = sim.primaryHuman();
+  const botBehind = sim.bots[0];
+  assert.ok(botBehind);
+  const gy = sim.world.groundAt(0, 220);
+  placePlayerOnFoot(shooter.player, 0, gy, 210, 0);
+  placePlayerOnFoot(botBehind.player, 0, gy, 226, Math.PI);
+  botBehind.player.hp = 100;
+  botBehind.player.shield = 50;
+  const frontRemote = makeRemote(0, gy, 218);
+  const clip = (origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number): number | null => {
+    const hit = checkRemoteShotHit(origin, dir, maxDist, 'ar', 'rare', [frontRemote]);
+    return hit ? hit.t : null;
+  };
+  const events: SimEvent[] = [];
+  const fired = fireActorWeapon(
+    shooter,
+    [shooter, botBehind],
+    true,
+    0,
+    sim.world,
+    createRng(11),
+    [],
+    [],
+    sim.loot,
+    () => {},
+    events,
+    undefined,
+    sim.builds,
+    clip,
+  );
+  assert.equal(fired, true);
+  assert.equal(botBehind.player.hp, 100, 'bot behind remote player must take zero damage');
+  assert.equal(botBehind.player.shield, 50);
+  const shot = events.find((e): e is Extract<SimEvent, { kind: 'shot' }> => e.kind === 'shot');
+  assert.ok(shot);
+  assert.equal(shot.impact, 'remote');
+  const dist = Math.hypot(shot.tx - shot.ox, shot.ty - shot.oy, shot.tz - shot.oz);
+  const resolved = checkRemoteShotHit(
+    { x: shot.ox, y: shot.oy, z: shot.oz },
+    { x: (shot.tx - shot.ox) / dist, y: (shot.ty - shot.oy) / dist, z: (shot.tz - shot.oz) / dist },
+    dist + PVP_RULES.clipEps,
+    shot.weapon,
+    'rare',
+    [frontRemote],
+  );
+  assert.ok(resolved && resolved.remote.owaId === 'peer-2');
 });
