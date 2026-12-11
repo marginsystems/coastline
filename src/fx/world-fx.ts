@@ -3,8 +3,33 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BUILD_GRID, type BuildKind, type BuildPiece, type BuildPreview } from '../../sim/building.ts';
 import type { LootChest, LootItem } from '../../sim/loot.ts';
 import type { FallingDrop } from '../../sim/supply-drops.ts';
-import { rarityDef, type WeaponId } from '../../sim/weapons.ts';
+import { rarityDef, type Rarity, type WeaponId } from '../../sim/weapons.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+
+export const LOOT_BEAM_TUNE = {
+  rareHeight: 2.2,
+  epicHeight: 3.1,
+  legendaryHeight: 4.2,
+  rareOpacity: 0.16,
+  epicOpacity: 0.22,
+  legendaryOpacity: 0.28,
+  topRadius: 0.09,
+  bottomRadius: 0.24,
+  pulseSpeed: 3.1,
+  pulseAmp: 0.24,
+} as const;
+
+export interface LootBeamProfile {
+  readonly height: number;
+  readonly opacity: number;
+}
+
+export function lootBeamProfile(rarity: Rarity): LootBeamProfile | null {
+  if (rarity === 'legendary') return { height: LOOT_BEAM_TUNE.legendaryHeight, opacity: LOOT_BEAM_TUNE.legendaryOpacity };
+  if (rarity === 'epic') return { height: LOOT_BEAM_TUNE.epicHeight, opacity: LOOT_BEAM_TUNE.epicOpacity };
+  if (rarity === 'rare') return { height: LOOT_BEAM_TUNE.rareHeight, opacity: LOOT_BEAM_TUNE.rareOpacity };
+  return null;
+}
 
 export const BUILD_DAMAGE_FX = {
   baseR: 0.71,
@@ -101,29 +126,56 @@ export function createWorldFx(
   const buildGroup = new THREE.Group();
   group.add(lootGroup, chestGroup, dropGroup, buildGroup);
 
-  const lootEntries = new Map<number, { readonly root: THREE.Group; readonly spin: THREE.Object3D; readonly ring: THREE.Mesh }>();
-  const chestEntries = new Map<number, { readonly root: THREE.Group; lid: THREE.Object3D | null; opened: boolean; beacon: THREE.Object3D | null }>();
-  const dropEntries = new Map<number, { readonly root: THREE.Group; readonly flare: THREE.Mesh }>();
+  const removeOverlay = (obj: THREE.Object3D): void => {
+    const idx = overlays.indexOf(obj);
+    if (idx >= 0) overlays.splice(idx, 1);
+  };
+
+  const lootEntries = new Map<number, { readonly root: THREE.Group; readonly spin: THREE.Object3D; readonly ring: THREE.Mesh; readonly beam: THREE.Mesh | null; readonly beamOpacity: number }>();
+  const chestEntries = new Map<number, { readonly root: THREE.Group; lid: THREE.Object3D | null; opened: boolean; beacon: THREE.Object3D | null; readonly fallbackMat: THREE.Material | null }>();
+  const dropEntries = new Map<number, { readonly root: THREE.Group; readonly flare: THREE.Mesh; readonly fallbackMat: THREE.Material | null }>();
   const buildMeshes = new Map<number, THREE.Mesh>();
+
+  const clearChestEntries = (): void => {
+    for (const entry of chestEntries.values()) {
+      if (entry.beacon) removeOverlay(entry.beacon);
+      entry.fallbackMat?.dispose();
+    }
+    chestEntries.clear();
+    chestGroup.clear();
+  };
+
+  const clearDropEntries = (): void => {
+    for (const entry of dropEntries.values()) {
+      removeOverlay(entry.flare);
+      entry.fallbackMat?.dispose();
+    }
+    dropEntries.clear();
+    dropGroup.clear();
+  };
 
   let chestTemplate: THREE.Group | null = null;
   let supplyDropTemplate: THREE.Group | null = null;
 
-  const loader = new GLTFLoader();
-  loader.load('models/chest.glb', (gltf) => {
-    chestTemplate = gltf.scene;
-    chestEntries.clear();
-    chestGroup.clear();
-  });
-  loader.load('models/supply_drop.glb', (gltf) => {
-    supplyDropTemplate = gltf.scene;
-    dropEntries.clear();
-    dropGroup.clear();
-  });
+  if (typeof window !== 'undefined') {
+    const loader = new GLTFLoader();
+    loader.load('models/chest.glb', (gltf) => {
+      chestTemplate = gltf.scene;
+      clearChestEntries();
+    });
+    loader.load('models/supply_drop.glb', (gltf) => {
+      supplyDropTemplate = gltf.scene;
+      clearDropEntries();
+    });
+  }
 
   const ammoGeo = new THREE.BoxGeometry(0.36, 0.24, 0.26);
   const ammoMat = new THREE.MeshStandardMaterial({ color: 0x4b5d3f, roughness: 0.62, metalness: 0.35 });
   const ringGeo = new THREE.RingGeometry(0.34, 0.48, 24).rotateX(-Math.PI / 2);
+  const beamGeo = new THREE.CylinderGeometry(LOOT_BEAM_TUNE.topRadius, LOOT_BEAM_TUNE.bottomRadius, 1, 12, 1, true);
+  beamGeo.translate(0, 0.5, 0);
+  const chestFallbackGeo = new THREE.BoxGeometry(0.95, 0.58, 0.55);
+  const dropFallbackGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
 
   const buildGeos: Readonly<Record<BuildKind, THREE.BufferGeometry>> = {
     wall: makeBuildGeometry('wall'),
@@ -222,29 +274,65 @@ export function createWorldFx(
           ring.layers.set(UNREFLECTED_LAYER);
           overlays.push(ring);
           root.add(spin, ring);
+
+          let beam: THREE.Mesh | null = null;
+          let beamOpacity = 0;
+          if (item.payload.kind === 'weapon') {
+            const profile = lootBeamProfile(item.payload.rarity);
+            if (profile) {
+              beamOpacity = profile.opacity;
+              beam = new THREE.Mesh(
+                beamGeo,
+                new THREE.MeshBasicMaterial({
+                  color: ringColor,
+                  transparent: true,
+                  opacity: profile.opacity,
+                  depthWrite: false,
+                  side: THREE.DoubleSide,
+                  blending: THREE.AdditiveBlending,
+                }),
+              );
+              beam.scale.y = profile.height;
+              beam.position.y = 0.04;
+              beam.layers.set(UNREFLECTED_LAYER);
+              overlays.push(beam);
+              root.add(beam);
+            }
+          }
+
           lootGroup.add(root);
-          entry = { root, spin, ring };
+          entry = { root, spin, ring, beam, beamOpacity };
           lootEntries.set(item.id, entry);
         }
         entry.root.position.set(item.x, item.y, item.z);
         entry.spin.position.y = 0.44 + Math.sin(seconds * 2.6 + item.id) * 0.09;
         entry.spin.rotation.y = seconds * 1.4 + item.id;
+        if (entry.beam && entry.beam.material instanceof THREE.MeshBasicMaterial) {
+          entry.beam.material.opacity = entry.beamOpacity * (1 + Math.sin(seconds * LOOT_BEAM_TUNE.pulseSpeed + item.id) * LOOT_BEAM_TUNE.pulseAmp);
+        }
       }
 
       for (const [id, entry] of lootEntries.entries()) {
         if (!activeIds.has(id)) {
           lootGroup.remove(entry.root);
-          overlays.splice(overlays.indexOf(entry.ring), 1);
+          removeOverlay(entry.ring);
           if (entry.ring.material instanceof THREE.MeshBasicMaterial) entry.ring.material.dispose();
+          if (entry.beam) {
+            removeOverlay(entry.beam);
+            if (entry.beam.material instanceof THREE.MeshBasicMaterial) entry.beam.material.dispose();
+          }
           lootEntries.delete(id);
         }
       }
 
+      const activeChestIds = new Set<number>();
       for (const chest of chests) {
+        activeChestIds.add(chest.id);
         let entry = chestEntries.get(chest.id);
         if (!entry) {
           const root = new THREE.Group();
           let lid: THREE.Object3D | null = null;
+          let fallbackMat: THREE.Material | null = null;
           if (chestTemplate) {
             const clone = chestTemplate.clone(true);
             clone.traverse((o) => {
@@ -256,10 +344,8 @@ export function createWorldFx(
             lid = clone.getObjectByName('lid') ?? null;
             root.add(clone);
           } else {
-            const box = new THREE.Mesh(
-              new THREE.BoxGeometry(0.95, 0.58, 0.55),
-              new THREE.MeshStandardMaterial({ color: chest.special ? 0xf59e0b : 0xb45309, roughness: 0.45 }),
-            );
+            fallbackMat = new THREE.MeshStandardMaterial({ color: chest.special ? 0xf59e0b : 0xb45309, roughness: 0.45 });
+            const box = new THREE.Mesh(chestFallbackGeo, fallbackMat);
             box.position.y = 0.29;
             box.castShadow = true;
             box.receiveShadow = true;
@@ -275,18 +361,26 @@ export function createWorldFx(
           root.position.set(chest.x, chest.y, chest.z);
           root.rotation.y = chest.yaw;
           chestGroup.add(root);
-          entry = { root, lid, opened: false, beacon };
+          entry = { root, lid, opened: false, beacon, fallbackMat };
           chestEntries.set(chest.id, entry);
         }
         if (chest.opened && !entry.opened) {
           entry.opened = true;
           if (entry.beacon) {
             entry.root.remove(entry.beacon);
-            overlays.splice(overlays.indexOf(entry.beacon), 1);
+            removeOverlay(entry.beacon);
             entry.beacon = null;
           }
           if (entry.lid) entry.lid.rotation.x = -1.85;
           else entry.root.scale.setScalar(0.72);
+        }
+      }
+      for (const [id, entry] of chestEntries.entries()) {
+        if (!activeChestIds.has(id)) {
+          chestGroup.remove(entry.root);
+          if (entry.beacon) removeOverlay(entry.beacon);
+          entry.fallbackMat?.dispose();
+          chestEntries.delete(id);
         }
       }
     },
@@ -297,6 +391,7 @@ export function createWorldFx(
         let entry = dropEntries.get(d.id);
         if (!entry) {
           const obj = new THREE.Group();
+          let fallbackMat: THREE.Material | null = null;
           if (supplyDropTemplate) {
             const clone = supplyDropTemplate.clone(true);
             clone.traverse((o) => {
@@ -307,10 +402,8 @@ export function createWorldFx(
             });
             obj.add(clone);
           } else {
-            const crate = new THREE.Mesh(
-              new THREE.BoxGeometry(1.15, 1.15, 1.15),
-              new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42, metalness: 0.2 }),
-            );
+            fallbackMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42, metalness: 0.2 });
+            const crate = new THREE.Mesh(dropFallbackGeo, fallbackMat);
             crate.position.y = 0.58;
             crate.castShadow = true;
             obj.add(crate);
@@ -320,7 +413,7 @@ export function createWorldFx(
           obj.add(flare);
           overlays.push(flare);
           dropGroup.add(obj);
-          entry = { root: obj, flare };
+          entry = { root: obj, flare, fallbackMat };
           dropEntries.set(d.id, entry);
         }
         entry.root.position.set(d.x, d.y, d.z);
@@ -329,7 +422,8 @@ export function createWorldFx(
       for (const [id, entry] of dropEntries.entries()) {
         if (!activeIds.has(id)) {
           dropGroup.remove(entry.root);
-          overlays.splice(overlays.indexOf(entry.flare), 1);
+          removeOverlay(entry.flare);
+          entry.fallbackMat?.dispose();
           dropEntries.delete(id);
         }
       }
