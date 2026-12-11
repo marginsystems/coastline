@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeOwaState, encodeOwaState, OWA_RT, parseOwaGameEvent } from './owa-realtime.ts';
+import { decodeOwaState, encodeOwaState, OWA_RT, parseOwaGameEvent, parseOwaWorld } from './owa-realtime.ts';
 
 test('OWA 14-float state encoding preserves weapon, crouch, ADS, reload, ragdoll, hammer, steer and kills', () => {
   const encoded = encodeOwaState({
@@ -71,4 +71,14 @@ test('OWA event parser validates shot, hit, ram, kill, build and drop payloads, 
   assert.equal(parseOwaGameEvent({ k: 'feat', text: '   \n  ' }), null);
   assert.equal(parseOwaGameEvent({ k: 'hit', to: 'p2', d: Number.NaN, hs: 0, w: 'ar', fx: 0, fz: 0 }), null);
   assert.equal(parseOwaGameEvent({ k: 'unknown' }), null);
+});
+
+test('prop events and world baselines keep only short finite number rows', () => {
+  assert.deepEqual(parseOwaGameEvent({ k: 'prop', p: [0, 3, 0.5, -0.5, 2, 0.4, 0] }), { k: 'prop', p: [0, 3, 0.5, -0.5, 2, 0.4, 0] });
+  assert.equal(parseOwaGameEvent({ k: 'prop', p: [0] }), null);
+  assert.equal(parseOwaGameEvent({ k: 'prop', p: [0, 1, Number.NaN] }), null);
+  assert.equal(parseOwaGameEvent({ k: 'prop', p: new Array(OWA_RT.maxPropNums + 1).fill(1) }), null);
+  const world = parseOwaWorld({ t: 'world', layout: 'lamp4.hydrant2', props: [[0, 1, 1, 0, 2, 0.4, 0.9], 'bad', [5, 2, -1, 0.3]] });
+  assert.deepEqual(world, { layout: 'lamp4.hydrant2', props: [[0, 1, 1, 0, 2, 0.4, 0.9], [5, 2, -1, 0.3]] });
+  assert.equal(parseOwaWorld({ t: 'world', layout: 7, props: [] }), null);
 });

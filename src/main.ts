@@ -41,6 +41,7 @@ import { createStreakCallout } from './hud/streak-callout.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
+import { createWorldSync } from './world-sync.ts';
 import { loadBuildingSun } from './render/building-sun.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
@@ -355,7 +356,11 @@ async function boot(): Promise<void> {
     onClearBuild() { buildKind = null; }, onStreak: handleStreak,
     onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
-  net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
+  const worldSync = createWorldSync(sim.world.malibu, net);
+  net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
+    ? worldSync.handleEvent(evt, latestRemotes.find((r) => r.owaId === fromId)?.player ?? null)
+    : pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
+  net.onWorld((world) => worldSync.handleBaseline(world));
 
   const frame = (nowMs: number): void => {
     requestAnimationFrame(frame);
@@ -591,6 +596,7 @@ async function boot(): Promise<void> {
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });
+    worldSync.step();
     sim.remoteManagedDrops = net.state === 'online' && net.hostId !== null && !net.isRoomHost;
     const remotes = net.remoteActors(dt);
     latestRemotes = remotes;

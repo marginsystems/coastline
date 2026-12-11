@@ -32,6 +32,9 @@ export const OWA_RT = {
   maxWeaponLabelLen: 28,
   maxFeatLen: 64,
   featSendCooldownMs: 2500,
+  maxPropNums: 12,
+  maxWorldProps: 4096,
+  maxLayoutLen: 512,
 } as const;
 
 export const POSE_FLAG = {
@@ -53,7 +56,13 @@ export type OwaGameEvent =
   | { readonly k: 'drop'; readonly x: number; readonly z: number; readonly yaw: number }
   | { readonly k: 'horn'; readonly x: number; readonly z: number }
   | { readonly k: 'feat'; readonly text: string }
-  | { readonly k: 'boom'; readonly x: number; readonly y: number; readonly z: number };
+  | { readonly k: 'boom'; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly k: 'prop'; readonly p: readonly number[] };
+
+export interface OwaWorldBaseline {
+  readonly layout: string;
+  readonly props: readonly (readonly number[])[];
+}
 
 export interface DecodedOwaState {
   readonly x: number;
@@ -227,6 +236,10 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     if (!isShotCoord(x) || !isShotCoord(y) || !isShotCoord(z)) return null;
     return { k, x, y, z };
   }
+  if (k === 'prop') {
+    const p = parsePropNums(raw['p']);
+    return p ? { k, p } : null;
+  }
   if (k === 'feat') {
     const rawText = raw['text'];
     if (typeof rawText !== 'string') return null;
@@ -235,6 +248,26 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     return { k, text };
   }
   return null;
+}
+
+function parsePropNums(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > OWA_RT.maxPropNums) return null;
+  const out: number[] = [];
+  for (const v of raw) {
+    if (!isNum(v)) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+export function parseOwaWorld(raw: unknown): OwaWorldBaseline | null {
+  if (!isRecord(raw) || typeof raw['layout'] !== 'string' || raw['layout'].length > OWA_RT.maxLayoutLen || !Array.isArray(raw['props'])) return null;
+  const props: number[][] = [];
+  for (const entry of raw['props'].slice(0, OWA_RT.maxWorldProps)) {
+    const nums = parsePropNums(entry);
+    if (nums) props.push(nums);
+  }
+  return { layout: raw['layout'], props };
 }
 
 function compactEvent(e: OwaGameEvent): Record<string, unknown> {
@@ -246,6 +279,7 @@ function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'drop') return { k: e.k, x: round2(e.x), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'horn') return { k: e.k, x: round2(e.x), z: round2(e.z) };
   if (e.k === 'boom') return { k: e.k, x: round2(e.x), y: round2(e.y), z: round2(e.z) };
+  if (e.k === 'prop') return { k: e.k, p: e.p.slice(0, OWA_RT.maxPropNums) };
   if (e.k === 'feat') return { k: e.k, text: e.text.replace(/[^\x20-\x7e★·×]/g, '').trim().slice(0, OWA_RT.maxFeatLen) };
   return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
 }
@@ -352,6 +386,7 @@ export function connectOwaRealtime(
     onCount?(totalHumans: number): void;
     onPeerChange?(name: string, joined: boolean): void;
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
+    onWorld?(world: OwaWorldBaseline): void;
   },
 ): OwaRealtimeClient {
   let connected = false;
@@ -470,6 +505,9 @@ export function connectOwaRealtime(
         const sender = remotes.get(msg['from']);
         hooks.onEvent?.(msg['from'], sender?.name ?? 'Rival', parsed);
       }
+    } else if (t === 'world') {
+      const world = parseOwaWorld(msg);
+      if (world) hooks.onWorld?.(world);
     } else if (t === 'snap' && Array.isArray(msg['players'])) {
       for (const row of msg['players']) {
         if (!Array.isArray(row) || typeof row[0] !== 'string') continue;

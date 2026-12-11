@@ -86,6 +86,15 @@ export interface RoomSnapshot {
   readonly actors: readonly ActorSnap[];
   readonly vehicles: readonly VehicleSnap[];
   readonly zone: ZoneSnap | null;
+  readonly props?: readonly (readonly number[])[];
+  readonly booms?: readonly BoomSnap[];
+}
+
+export interface BoomSnap {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly tick: number;
 }
 
 export type ClientMsg =

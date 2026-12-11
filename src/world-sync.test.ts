@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { OwaGameEvent } from '../net/owa-realtime.ts';
+import { buildWorld } from '../sim/world/world.ts';
+import { createLampFall } from '../sim/world/lamp-fall.ts';
+import { MALIBU } from '../sim/world/malibu.ts';
+import { encodePropState, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
+import { createWorldSync, WORLD_SYNC } from './world-sync.ts';
+
+function fakeNet(state: 'offline' | 'online', accept = true) {
+  const sent: OwaGameEvent[] = [];
+  return { sent, net: { state, sendEvent: (e: OwaGameEvent) => { if (accept) sent.push(e); return accept; } } };
+}
+
+test('a pole broken in one world falls in another, and only once', () => {
+  const a = buildWorld(MALIBU);
+  const b = buildWorld(MALIBU);
+  const out = fakeNet('online');
+  const syncA = createWorldSync(a, out.net);
+  const inB = fakeNet('online');
+  const syncB = createWorldSync(b, inB.net);
+  const lamp = a.lampPosts[5];
+  assert.ok(lamp);
+  a.lampFalls.set(lamp, createLampFall(3, 9, 12));
+  syncA.step();
+  assert.equal(out.sent.length, 1);
+  const event = out.sent[0];
+  assert.ok(event);
+  assert.equal(syncB.handleEvent(event, { x: lamp.x + 5, z: lamp.z }), true);
+  assert.equal(syncB.handleEvent(event, { x: lamp.x + 5, z: lamp.z }), false);
+  syncB.step();
+  assert.equal(inB.sent.length, 0, 'a remote break is not echoed');
+  assert.equal(readPropStates(b).length, 1);
+});
+
+test('a far or unknown sender cannot break props, and offline breaks are not sent later', () => {
+  const a = buildWorld(MALIBU);
+  const lamp = a.lampPosts[2];
+  assert.ok(lamp);
+  const sync = createWorldSync(a, fakeNet('online').net);
+  const event: OwaGameEvent = { k: 'prop', p: [0, 2, 1, 0, 2, 0.4, 0] };
+  assert.equal(sync.handleEvent(event, null), false);
+  assert.equal(sync.handleEvent(event, { x: lamp.x + WORLD_SYNC.senderReach + 1, z: lamp.z }), false);
+  const offline = fakeNet('offline');
+  const quiet = createWorldSync(a, offline.net);
+  const other = a.lampPosts[7];
+  assert.ok(other);
+  a.lampFalls.set(other, createLampFall(1, 0, 10));
+  quiet.step();
+  assert.equal(offline.sent.length, 0);
+});
+
+test('a late joiner applies the baseline only from a matching layout', () => {
+  const a = buildWorld(MALIBU);
+  const lamp = a.lampPosts[1];
+  assert.ok(lamp);
+  a.lampFalls.set(lamp, createLampFall(0, 1, 10));
+  const props = readPropStates(a).map(encodePropState);
+  const b = buildWorld(MALIBU);
+  const sync = createWorldSync(b, fakeNet('online').net);
+  assert.equal(sync.handleBaseline({ layout: 'other', props }), 0);
+  assert.equal(sync.handleBaseline({ layout: propLayout(b), props }), 1);
+  assert.equal(readPropStates(b).length, 1);
+});

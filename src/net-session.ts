@@ -12,6 +12,7 @@ import {
   OWA_RT,
   type OwaGameEvent,
   type OwaRealtimeClient,
+  type OwaWorldBaseline,
 } from '../net/owa-realtime.ts';
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
@@ -144,6 +145,7 @@ export interface NetSession {
   sendPose(pose: PoseUpdate): void;
   sendEvent(event: OwaGameEvent): boolean;
   onEvent(handler: RemoteEventHandler): void;
+  onWorld(handler: (world: OwaWorldBaseline) => void): void;
   remoteActors(dt: number): readonly RemoteActorView[];
 }
 
@@ -163,6 +165,7 @@ export function createNetSession(
   let wsBaselineSet = false;
   const remotes = new Map<string, RemoteActorView>();
   const eventHandlers: RemoteEventHandler[] = [];
+  const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
 
   const labelFor = (): string => {
     if (state === 'connecting') return 'CONNECTING TO SERVER…';
@@ -253,6 +256,10 @@ export function createNetSession(
             if (seq !== connectSeq || owaClient !== created) return;
             for (const h of eventHandlers) h(fromId, fromName, event);
           },
+          onWorld(world) {
+            if (seq !== connectSeq || owaClient !== created) return;
+            for (const h of worldHandlers) h(world);
+          },
         });
         owaClient = created;
         return;
@@ -336,6 +343,9 @@ export function createNetSession(
     },
     onEvent(handler) {
       eventHandlers.push(handler);
+    },
+    onWorld(handler) {
+      worldHandlers.push(handler);
     },
     remoteActors(dt) {
       if (state !== 'online') return [];
