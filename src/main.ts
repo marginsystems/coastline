@@ -14,6 +14,7 @@ import { BTN, stripEdges, type InputFrame } from '../sim/input.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
+import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
@@ -239,11 +240,23 @@ async function boot(): Promise<void> {
     toast: (text, tone) => hud.toast(text, tone),
     onStartSound: () => audio.play('ui-start', MIX.uiStart),
     onClickSound: () => audio.play('ui-click', MIX.uiClick),
-    onRepair: () => {
+    onRepair: (carDamaged) => {
+      const hv = activeVehicle();
+      const repaired = carDamaged || (hv !== null && hv.hp < VEHICLE_SIM.maxHp);
+      const clearedHeat = sim.police.heat.level > 0;
       controls.queueCommand({ kind: 'repair' });
       carVisual.damage.repair();
       carVisual.resetRide?.();
       carFx.clear();
+      if (repaired || clearedHeat) {
+        combatSfx.playGarageRepair();
+        const msg = repaired && clearedHeat
+          ? 'Coupe repaired to 100%  ·  Police heat cleared'
+          : repaired
+            ? 'Coupe repaired to 100%'
+            : 'Police heat cleared at Garage';
+        hud.toast(msg, 'good');
+      }
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
     onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
@@ -328,6 +341,10 @@ async function boot(): Promise<void> {
     onDriftMilestone: (m) => {
       streakCallout.show({ title: m.title, sub: m.sub, tier: 'drift' });
       combatSfx.playDriftMilestone(m.tier);
+    },
+    onChassisCritical: () => {
+      combatSfx.playChassisCritical();
+      hud.toast('CHASSIS CRITICAL  ·  Repair at any Garage', 'bad');
     },
   });
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
@@ -699,6 +716,7 @@ async function boot(): Promise<void> {
       boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
       boostCooldown: heroVeh?.car.boostCooldown ?? 0,
       driftActive: human.drift.active, driftPoints: human.drift.current,
+      chassisHealth: heroVeh ? Math.max(0, heroVeh.hp / VEHICLE_SIM.maxHp) : 1,
     });
     freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
     const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
