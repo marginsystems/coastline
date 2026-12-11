@@ -63,6 +63,22 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
       { x: 0, z: 120, yaw: -M.PI * 0.5, name: 'Downtown Finish' },
     ],
   },
+  {
+    id: 'latigo-canyon-touge',
+    name: 'Latigo Canyon Touge',
+    parSeconds: 95,
+    gates: [
+      { x: -50, z: -80, yaw: -M.PI * 0.5, name: 'Sunset West' },
+      { x: -280, z: -80, yaw: -M.PI * 0.5, name: 'Cross Creek Entry' },
+      { x: -489.8, z: -145.8, yaw: -0.954, name: 'Latigo Mouth' },
+      { x: -857.2, z: -85.9, yaw: -0.373, name: 'Canyon Apex' },
+      { x: -1218.7, z: 9.7, yaw: -0.62, name: 'West Coast Merge' },
+      { x: -1341, z: 246, yaw: 0.015, name: 'West Bluff Sweep' },
+      { x: -951.3, z: 542.4, yaw: 1.63, name: 'Zuma Straight' },
+      { x: -351.9, z: 519.5, yaw: 1.576, name: 'Beachfront Flats' },
+      { x: 0, z: 440, yaw: M.PI, name: 'Main & PCH Finish' },
+    ],
+  },
 ];
 
 export type SprintEvent =
@@ -94,6 +110,7 @@ export interface SprintState {
   currentSplits: number[];
   completedCount: number;
   nextCourseCursor: number;
+  selectedCourseIndex: number | null;
 }
 
 function validBestTime(value: unknown): value is number {
@@ -179,7 +196,19 @@ export function createSprintState(
     currentSplits: [],
     completedCount: 0,
     nextCourseCursor: 0,
+    selectedCourseIndex: null,
   };
+}
+
+export function cycleSprintCourse(state: SprintState): SprintCourseDef {
+  const next = state.selectedCourseIndex === null ? 0 : (state.selectedCourseIndex + 1) % SPRINT_COURSES.length;
+  state.selectedCourseIndex = next;
+  return SPRINT_COURSES[next] ?? SPRINT_COURSES[0];
+}
+
+export function formatSprintCourseLabel(course: SprintCourseDef, bestSeconds: number | undefined): string {
+  const pb = bestSeconds !== undefined ? ` · PB ${bestSeconds.toFixed(1)}s` : '';
+  return `${course.name} · ${course.gates.length} Gates · Par ${course.parSeconds}s${pb}`;
 }
 
 export function pickSprintCourse(x: number, z: number, cursor: number): SprintCourseDef {
@@ -211,8 +240,11 @@ export function startSprint(
   z: number,
   courseId?: string,
 ): SprintEvent {
-  const course = (courseId ? SPRINT_COURSES.find((c) => c.id === courseId) : null) ?? pickSprintCourse(x, z, state.nextCourseCursor);
-  state.nextCourseCursor = (state.nextCourseCursor + 1) % SPRINT_COURSES.length;
+  const selected = state.selectedCourseIndex !== null ? SPRINT_COURSES[state.selectedCourseIndex] : undefined;
+  const course = (courseId ? SPRINT_COURSES.find((c) => c.id === courseId) : null) ?? selected ?? pickSprintCourse(x, z, state.nextCourseCursor);
+  if (!courseId && selected === undefined) {
+    state.nextCourseCursor = (state.nextCourseCursor + 1) % SPRINT_COURSES.length;
+  }
   state.activeCourseId = course.id;
   state.courseName = course.name;
   state.parSeconds = course.parSeconds;

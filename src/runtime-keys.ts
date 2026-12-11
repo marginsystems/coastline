@@ -63,7 +63,8 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (e.code === 'KeyP') {
       deps.lobbyBoard.toggle();
     } else if (e.code === 'KeyJ') {
-      deps.freeroamActivity.toggleSprint(deps.activeVehicle(), driving);
+      if (e.shiftKey) deps.freeroamActivity.cycleSprintCourse(driving);
+      else deps.freeroamActivity.toggleSprint(deps.activeVehicle(), driving);
     } else if (e.code === 'KeyM') {
       const next = deps.hud.toggleMute();
       deps.syncAudioSetting(next.volume, next.muted);

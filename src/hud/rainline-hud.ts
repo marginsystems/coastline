@@ -178,7 +178,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   showPerf(menu.settings.showFps);
   menu.onChange((next) => showPerf(next.showFps));
 
-  const exitHint = make('div', 'drive-exit-hint', 'F · Exit   ·   J · Sprint   ·   H · Horn   ·   V · Camera   ·   Q/E · Radio   ·   P · Lobby   ·   Esc · Settings');
+  const exitHint = make('div', 'drive-exit-hint', 'F · Exit   ·   J/⇧J · Sprint   ·   H · Horn   ·   V · Camera   ·   Q/E · Radio   ·   P · Lobby   ·   Esc · Settings');
 
   root.append(score, drift, toast.element, speedo, radio.element, audio.element, perf, exitHint, menu.element);
 

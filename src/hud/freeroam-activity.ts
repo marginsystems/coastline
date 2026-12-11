@@ -21,6 +21,8 @@ import {
   cancelSprint,
   createSprintState,
   currentSprintGate,
+  cycleSprintCourse,
+  formatSprintCourseLabel,
   nextSprintGate,
   parseSprintRecords,
   serializeSprintRecords,
@@ -91,6 +93,7 @@ export interface FreeroamActivity {
   readonly sprint: SprintState;
   readonly visuals: FreeroamActivityVisuals;
   toggleSprint(vehicle: Vehicle | null, driving: boolean): void;
+  cycleSprintCourse(driving: boolean): void;
   step(
     vehicle: Vehicle | null,
     driving: boolean,
@@ -159,6 +162,19 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         deps.audio.play('ui-start', ACTIVITY_AUDIO.gateVolume);
         deps.hud.toast(`${started.courseName}  ·  ${started.gateCount} Gates`, 'best');
       }
+    },
+    cycleSprintCourse(driving) {
+      if (!driving) {
+        deps.hud.toast('Get in a car to pick a Malibu Street Sprint', 'bad');
+        return;
+      }
+      if (sprint.activeCourseId) {
+        deps.hud.toast('Press [J] to cancel active Sprint before switching courses', 'good');
+        return;
+      }
+      const next = cycleSprintCourse(sprint);
+      deps.audio.play('ui-click', ACTIVITY_AUDIO.gateVolume);
+      deps.hud.toast(`COURSE  ·  ${formatSprintCourseLabel(next, sprint.bestTimes[next.id])}  ·  [J] Start`, 'good');
     },
     step(vehicle, driving, alive, traffic, carImpact, elapsedSeconds, dt) {
       if (flashTimer > 0) {
