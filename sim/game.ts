@@ -622,17 +622,17 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                 if (activeW.mag <= 0 && startReload(h.inv)) {
                   events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
                 }
-                let hitVeh: Extract<SimEvent, { kind: 'vehicle-hit' }> | null = null, copWrecked = false;
+                let hitCop = false, copWrecked = false, hitCivilian = false;
                 for (let ei = eventsBeforeShot; ei < events.length; ei++) {
                   const ev = events[ei];
                   if (ev?.kind === 'hit') { const hitBot = bots.find((b) => b.id === ev.targetId); if (hitBot) alertBot(hitBot, p.x, p.z); }
-                  else if (ev?.kind === 'vehicle-hit' && (!hitVeh || ev.destroyed)) hitVeh = ev;
+                  else if (ev?.kind === 'vehicle-hit') { if (ev.copId !== null) hitCop = true; else hitCivilian = true; }
                   else if (ev?.kind === 'cop-wrecked') copWrecked = true;
                 }
                 if (mode === 'freeroam' && copWrecked) { h.cash += BOUNTY_RULES.copTakedownReward; events.push({ kind: 'cash', actorId: h.id, delta: BOUNTY_RULES.copTakedownReward, reason: 'Cruiser Takedown' }); }
-                if (mode === 'freeroam' && hitVeh) {
-                  const seen = hitVeh.copId !== null || copWitnesses(police, p.x, p.z, SIM_RULES.witnessRange);
-                  const crime = reportCrime(police, hitVeh.copId === null ? 'hit-traffic' : copWrecked || hitVeh.destroyed ? 'wrecked-cop' : 'hit-cop', seen);
+                if (mode === 'freeroam' && (copWrecked || hitCop || hitCivilian)) {
+                  const seen = copWrecked || hitCop || copWitnesses(police, p.x, p.z, SIM_RULES.witnessRange);
+                  const crime = reportCrime(police, copWrecked ? 'wrecked-cop' : hitCop ? 'hit-cop' : 'hit-traffic', seen);
                   if (crime?.kind === 'wanted') events.push({ kind: 'wanted', level: crime.level });
                 }
               }
