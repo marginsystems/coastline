@@ -42,6 +42,10 @@ export const MINIMAP = {
   chestColour: '#facc15',
   chestSpecialColour: '#fef9c3',
   chestSizeScale: 0.68,
+  rampColour: '#34d399',
+  rampSizeScale: 0.86,
+  rampTriWidth: 0.92,
+  rampTriBase: 0.78,
   dotRadius: 4,
   dotHaloWidth: 1.5,
   rimWidth: 2.5,
@@ -67,7 +71,7 @@ export const MINIMAP = {
 export interface MapDot {
   readonly x: number;
   readonly z: number;
-  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar' | 'drift' | 'chest';
+  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar' | 'drift' | 'chest' | 'ramp';
   readonly flash: boolean;
 }
 
@@ -312,6 +316,19 @@ export function createWorldHud(world: World): WorldHud {
       context.lineWidth = (MINIMAP.dotHaloWidth * unit) / scale;
       context.strokeRect(x - r, z - r, r * 2, r * 2);
     };
+    const triangle = (x: number, z: number, colour: string, radius: number): void => {
+      const r = (radius * unit) / scale;
+      context.beginPath();
+      context.moveTo(x, z - r);
+      context.lineTo(x + r * MINIMAP.rampTriWidth, z + r * MINIMAP.rampTriBase);
+      context.lineTo(x - r * MINIMAP.rampTriWidth, z + r * MINIMAP.rampTriBase);
+      context.closePath();
+      context.fillStyle = colour;
+      context.fill();
+      context.strokeStyle = MINIMAP.playerHaloColour;
+      context.lineWidth = (MINIMAP.dotHaloWidth * unit) / scale;
+      context.stroke();
+    };
     const dot = (x: number, z: number, colour: string, radius: number): void => {
       context.beginPath();
       context.arc(x, z, (radius * unit) / scale, 0, Math.PI * 2);
@@ -338,6 +355,8 @@ export function createWorldHud(world: World): WorldHud {
         diamond(mark.x, mark.z, mark.flash && blink ? MINIMAP.driftFlashColour : MINIMAP.driftColour, MINIMAP.garageSize * MINIMAP.driftSizeScale);
       } else if (mark.kind === 'chest') {
         square(mark.x, mark.z, mark.flash && blink ? MINIMAP.chestSpecialColour : MINIMAP.chestColour, MINIMAP.garageSize * MINIMAP.chestSizeScale);
+      } else if (mark.kind === 'ramp') {
+        triangle(mark.x, mark.z, MINIMAP.rampColour, MINIMAP.garageSize * MINIMAP.rampSizeScale);
       } else {
         const colour = mark.kind === 'friend'
           ? MINIMAP.friendColour

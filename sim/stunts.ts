@@ -12,7 +12,10 @@ export const STUNT_RULES = {
   stuntReward: 75,
   bigAirReward: 150,
   insaneReward: 300,
+  personalBestReward: 100,
   cooldownSeconds: 2.0,
+  storageKey: 'coastline:stunts:v1',
+  maxReasonableBestMetres: 400,
 } as const;
 
 export type StuntTier = 'stunt' | 'big-air' | 'insane';
@@ -24,6 +27,7 @@ export interface StuntJumpEvent {
   readonly distanceMetres: number;
   readonly airSeconds: number;
   readonly peakLiftMetres: number;
+  readonly newBest: boolean;
   readonly reward: number;
 }
 
@@ -38,7 +42,32 @@ export interface StuntState {
   bestDistanceMetres: number;
 }
 
-export function createStuntState(): StuntState {
+export function parseStuntBestMetres(raw: string | null): number {
+  if (!raw) return 0;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const val = typeof parsed === 'number'
+      ? parsed
+      : typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, unknown>)['bestDistanceMetres']
+        : null;
+    if (typeof val === 'number' && Number.isFinite(val) && val >= STUNT_RULES.minDistanceMetres && val <= STUNT_RULES.maxReasonableBestMetres) {
+      return Math.round(val);
+    }
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
+export function serializeStuntBestMetres(bestDistanceMetres: number): string {
+  return JSON.stringify({ bestDistanceMetres: Math.max(0, Math.round(bestDistanceMetres)) });
+}
+
+export function createStuntState(bestDistanceMetres = 0): StuntState {
+  const clamped = Number.isFinite(bestDistanceMetres)
+    ? Math.max(0, Math.min(STUNT_RULES.maxReasonableBestMetres, Math.round(bestDistanceMetres)))
+    : 0;
   return {
     airborne: false,
     launchX: 0,
@@ -47,7 +76,7 @@ export function createStuntState(): StuntState {
     peakLift: 0,
     cooldown: 0,
     totalJumps: 0,
-    bestDistanceMetres: 0,
+    bestDistanceMetres: clamped,
   };
 }
 
@@ -110,12 +139,14 @@ export function stepStunts(
       : distanceMetres >= STUNT_RULES.bigAirMetres || airSeconds >= STUNT_RULES.bigAirSeconds
         ? 'big-air'
         : 'stunt';
-  const reward = tier === 'insane' ? STUNT_RULES.insaneReward : tier === 'big-air' ? STUNT_RULES.bigAirReward : STUNT_RULES.stuntReward;
+  const baseReward = tier === 'insane' ? STUNT_RULES.insaneReward : tier === 'big-air' ? STUNT_RULES.bigAirReward : STUNT_RULES.stuntReward;
   const label = tier === 'insane' ? 'INSANE STUNT' : tier === 'big-air' ? 'BIG AIR' : 'STUNT JUMP';
   state.cooldown = STUNT_RULES.cooldownSeconds;
   state.totalJumps++;
   const roundedDist = Math.round(distanceMetres);
-  if (roundedDist > state.bestDistanceMetres) state.bestDistanceMetres = roundedDist;
+  const newBest = roundedDist > state.bestDistanceMetres && roundedDist <= STUNT_RULES.maxReasonableBestMetres;
+  if (newBest) state.bestDistanceMetres = roundedDist;
+  const reward = baseReward + (newBest ? STUNT_RULES.personalBestReward : 0);
   return {
     kind: 'stunt-jump',
     tier,
@@ -123,6 +154,7 @@ export function stepStunts(
     distanceMetres: roundedDist,
     airSeconds,
     peakLiftMetres: peakLift,
+    newBest,
     reward,
   };
 }
