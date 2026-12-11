@@ -34,9 +34,10 @@ export const TRAFFIC_LOOK = {
   beamLength: 14,
   beamOpacity: 0.16,
   beamColour: [1, 0.93, 0.82],
-  headLampColour: [1.42, 1.29, 1.09],
-  tailIdleColour: [0.62, 0.025, 0.012],
-  tailBrakeColour: [1.82, 0.062, 0.024],
+  headLampColour: [1.58, 1.42, 1.12],
+  headDayScale: 0.62,
+  tailIdleColour: [0.82, 0.036, 0.016],
+  tailBrakeColour: [2.15, 0.075, 0.028],
   tailBrakeScale: 1.18,
   strobeHz: 6.5,
   strobeRed: [3.2, 0.13, 0.1],
@@ -201,6 +202,7 @@ export async function loadTrafficView(coastReflections = false): Promise<Traffic
   const pose: Pose = { position: vec(0, 0, 0), rotation: { x: 0, y: 0, z: 0, w: 1 } };
   const frame: TrackFrame = { x: 0, z: 0, tx: 0, tz: 1, nx: 1, nz: 0 };
   let previousShadow = 0, previousBeam = 0, previousHead = 0, previousTail = 0, previousStrobe = 0;
+  let headScale = 1;
 
   const placeStrobe = (lens: readonly [number, number, number, number, number], facing: THREE.Quaternion, leftColour: THREE.Color, rightColour: THREE.Color, at: number): number => {
     const [x, y, z, width, height] = lens;
@@ -223,7 +225,8 @@ export async function loadTrafficView(coastReflections = false): Promise<Traffic
     ...(setEnvironmentLight ? { setEnvironmentLight } : {}),
     setDaylight(day) {
       beamMaterial.opacity = TRAFFIC_LOOK.beamOpacity * headlightShare(day, HEADLIGHT_DAY.beamShare);
-      headLampMaterial.opacity = headlightShare(day, HEADLIGHT_DAY.glareShare);
+      headLampMaterial.opacity = headlightShare(day, HEADLIGHT_DAY.glareShare * 0.72);
+      headScale = 1 - day * (1 - TRAFFIC_LOOK.headDayScale);
     },
     update(traffic, track, alpha, seconds = 0, exhaust) {
       for (const models of looks.values()) for (const model of models) model.count = 0;
@@ -287,7 +290,7 @@ export async function loadTrafficView(coastReflections = false): Promise<Traffic
         for (const side of SIDES) {
           if (headCount < maxLights) {
             localPoint.set(side * headX, headY, headZ).applyQuaternion(rotation).add(position);
-            auxScale.set(headWidth, headHeight, 1);
+            auxScale.set(headWidth * headScale, headHeight * headScale, 1);
             auxMatrix.compose(localPoint, rotation, auxScale);
             headLampMesh.setMatrixAt(headCount, auxMatrix);
             headCount += 1;

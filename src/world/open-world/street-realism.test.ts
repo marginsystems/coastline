@@ -14,4 +14,13 @@ test('street realism places crooked signs, storm drains, waving flags, benches, 
   for (const sign of plan.signs) {
     assert.ok(Math.hypot(sign.tiltX, sign.tiltZ) >= 0.02, 'every street sign carries subtle natural tilt');
   }
+  assert.ok(plan.meters.length >= 12, `expected >= 12 parking meters, got ${plan.meters.length}`);
+  assert.ok(plan.mailboxes.length >= 4, `expected >= 4 USPS mailboxes, got ${plan.mailboxes.length}`);
+  assert.ok(plan.pedSigns.length >= 4, `expected >= 4 PED XING signs, got ${plan.pedSigns.length}`);
+  assert.ok(plan.treeWells.length >= 6, `expected >= 6 sidewalk tree wells, got ${plan.treeWells.length}`);
+  for (const mb of plan.mailboxes) {
+    for (const bench of plan.benches) {
+      assert.ok(Math.hypot(mb.x - bench.x, mb.z - bench.z) >= 3.3, 'mailboxes stay clear of street benches');
+    }
+  }
 });

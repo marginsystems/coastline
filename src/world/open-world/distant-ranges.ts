@@ -35,10 +35,10 @@ export const DISTANT_RANGES = {
   cloudHeight: 900,
   cloudShade: 0.42,
   cloudSoftness: [0.38, 0.78],
-  chaparral: [0.032, 0.04, 0.022],
-  sage: [0.085, 0.09, 0.062],
-  grass: [0.115, 0.098, 0.062],
-  rock: [0.17, 0.16, 0.145],
+  chaparral: [0.052, 0.062, 0.034],
+  sage: [0.115, 0.118, 0.078],
+  grass: [0.165, 0.132, 0.076],
+  rock: [0.225, 0.195, 0.162],
   mottleMetres: [80, 24],
   grassPatch: [0.55, 0.95],
   grassShare: 0.55,
@@ -46,9 +46,9 @@ export const DISTANT_RANGES = {
   grainMetres: 9,
   grain: [0.8, 1.2],
   grassLean: 0.15,
-  dayHorizon: [0.55, 0.67, 0.76],
-  dayZenith: [0.12, 0.34, 0.63],
-  sunGlow: 0.32,
+  dayHorizon: [0.64, 0.76, 0.86],
+  dayZenith: [0.10, 0.36, 0.74],
+  sunGlow: 0.44,
 } as const;
 
 export type RangeLayer = (typeof DISTANT_RANGES.layers)[number];
@@ -199,8 +199,8 @@ vec3 rangeSky(vec3 dir){
   day += vec3(0.32, 0.126, 0.027) * uTwilight * pow(max(low, 0.0), 7.0) * max(0.0, dot(dir.xz, uSun.xz));
   float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
   day += vec3(1.0, 0.78, 0.47) * exp(-sunAngle * 7.0) * ${glsl(DISTANT_RANGES.sunGlow)} * (1.0 - uClouds * 0.6);
-  vec3 grey = vec3(0.66, 0.7, 0.74) * mix(1.0, 0.42, uClouds);
-  day = mix(day, grey, uClouds * 0.55);
+  vec3 grey = vec3(0.76, 0.79, 0.83) * mix(1.0, 0.46, smoothstep(0.45, 0.95, uClouds));
+  day = mix(day, grey, smoothstep(0.35, 0.92, uClouds) * 0.42);
   return mix(night, day, uDay);
 }
 float rangeCloudShade(vec3 local){

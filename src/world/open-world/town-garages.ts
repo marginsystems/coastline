@@ -5,7 +5,7 @@ import type { Garage, World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
-import { bannerTexture, radialGlowTexture } from '../textures.ts';
+import { radialGlowTexture } from '../textures.ts';
 import { garageWall, STREET_EDGE } from './town-curbs.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 
@@ -45,8 +45,8 @@ const GARAGE = {
     conduit: [0.08, 0.96, 0.13],
     conduitPoint: [0.39, 0.49, 0.06],
   },
-  signDay: [0.76, 0.72, 0.63],
-  signNight: [1.30, 1.09, 0.81],
+  signEmissiveDay: 0.14,
+  signEmissiveNight: 0.88,
   padColour: [0.14, 0.106, 0.058],
   padDayOpacity: 0.18,
   padNightOpacity: 0.78,
@@ -62,8 +62,57 @@ const GARAGE = {
     service: 0x4b5351,
     placard: 0xc3bfaa,
     rust: 0x74655a,
+    lampShade: 0x264438,
+    bollardRed: 0xb6332a,
+    bollardBand: 0xeae6da,
   },
 } as const;
+
+function garageSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return new THREE.CanvasTexture(canvas);
+  const grad = ctx.createLinearGradient(0, 0, 0, 240);
+  grad.addColorStop(0, '#eee6d4');
+  grad.addColorStop(1, '#dfd4be');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 240);
+  ctx.fillStyle = '#1c354c';
+  ctx.fillRect(0, 0, 1024, 24);
+  ctx.fillRect(0, 216, 1024, 24);
+  ctx.fillStyle = '#b4342a';
+  ctx.fillRect(0, 30, 1024, 11);
+  ctx.fillRect(0, 199, 1024, 11);
+  ctx.strokeStyle = '#1c354c';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(24, 49, 976, 142);
+  ctx.fillStyle = '#172738';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 90px Arial, sans-serif';
+  ctx.fillText('MALIBU MOTORS', 512, 107);
+  ctx.fillStyle = '#a82d24';
+  ctx.font = '800 30px Arial, sans-serif';
+  ctx.fillText('GARAGE  ·  TUNE  ·  BODY & PAINT', 512, 167);
+  ctx.fillStyle = 'rgba(72, 58, 42, 0.16)';
+  for (let i = 0; i < 60; i++) {
+    ctx.fillRect((i * 89) % 1000, (i * 53) % 230, 12 + (i % 9) * 5, 2 + (i % 3));
+  }
+  ctx.fillStyle = '#5a5046';
+  for (const rx of [36, 988]) {
+    for (const ry of [60, 180]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
 
 type Batch = 'masonry' | 'concrete' | 'steel' | 'rubber';
 type Part = BoxPlacement & { readonly tint: number };
@@ -115,6 +164,16 @@ function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Par
   add('steel', service, mainsY, mainsZ, mains, f.service);
   add('steel', service, placardY, placardZ, placard, f.placard);
   add('steel', service + conduitPoint[0], conduitPoint[1], conduitPoint[2], conduit, f.rust);
+  const lampY = shellHeight - GARAGE.signTopGap + GARAGE.signSize[1] / 2 + 0.34;
+  for (const lu of [-3.4, 0, 3.4]) {
+    add('steel', lu, lampY, 0.28, [0.06, 0.06, 0.56], f.metal);
+    add('steel', lu, lampY - 0.10, 0.54, [0.34, 0.12, 0.34], f.lampShade);
+  }
+  for (const side of [-1, 1]) {
+    const bu = side * (width / 2 + 0.42);
+    add('steel', bu, STREET_EDGE.apronY + 0.46, 0.52, [0.16, 0.92, 0.16], f.bollardRed);
+    add('steel', bu, STREET_EDGE.apronY + 0.72, 0.52, [0.172, 0.14, 0.172], f.bollardBand);
+  }
 }
 
 export function buildGarages(world: World) {
@@ -124,7 +183,17 @@ export function buildGarages(world: World) {
   const padGeometry = new THREE.PlaneGeometry(GARAGE.padMetres, GARAGE.padMetres).rotateX(-Math.PI / 2);
   const padMaterial = new THREE.MeshBasicMaterial({ map: radialGlowTexture(), color: new THREE.Color().setRGB(...GARAGE.padColour), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const signGeometry = new THREE.PlaneGeometry(...GARAGE.signSize);
-  const signMaterial = new THREE.MeshBasicMaterial({ map: bannerTexture('GARAGE'), color: new THREE.Color().setRGB(...GARAGE.signDay) });
+  const signTex = garageSignTexture();
+  const signMaterial = new THREE.MeshStandardMaterial({
+    map: signTex,
+    roughness: 0.54,
+    metalness: 0.18,
+    emissive: 0xffe8c2,
+    emissiveMap: signTex,
+    emissiveIntensity: 0.16,
+  });
+  const bulbGeo = new THREE.SphereGeometry(0.068, 8, 6);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.85, 1.15) });
   for (const [index, garage] of world.garages.entries()) {
     const wall = garageWall(garage);
     garageParts(garage, wall, index, parts);
@@ -136,6 +205,15 @@ export function buildGarages(world: World) {
     const sign = new THREE.Mesh(signGeometry, signMaterial);
     sign.position.set(wall.x + Math.sin(wall.yaw) * GARAGE.signZ, garage.building.height - GARAGE.signTopGap, wall.z + Math.cos(wall.yaw) * GARAGE.signZ);
     sign.rotation.y = wall.yaw;
+    sign.receiveShadow = true;
+    const lampY = garage.building.height - GARAGE.signTopGap + GARAGE.signSize[1] / 2 + 0.16;
+    const nx = Math.sin(wall.yaw), nz = Math.cos(wall.yaw);
+    for (const lu of [-3.4, 0, 3.4]) {
+      const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+      bulb.position.set(wall.x + lu * nz + nx * 0.54, lampY, wall.z - lu * nx + nz * 0.54);
+      overlays.push(bulb);
+      group.add(bulb);
+    }
     group.add(glow, sign);
   }
   const materials: Record<Batch, THREE.Material> = {
@@ -155,12 +233,11 @@ export function buildGarages(world: World) {
     mesh.name = `Malibu garage ${key}`;
     group.add(buildingSunSource(mesh));
   }
-  const dayColour = new THREE.Color().setRGB(...GARAGE.signDay);
-  const nightColour = new THREE.Color().setRGB(...GARAGE.signNight);
   return {
     group, overlays,
     setLight(day: number): void {
-      signMaterial.color.copy(nightColour).lerp(dayColour, day);
+      signMaterial.emissiveIntensity = lerp(GARAGE.signEmissiveNight, GARAGE.signEmissiveDay, day);
+      bulbMat.color.setRGB(lerp(2.8, 1.5, day), lerp(2.1, 1.25, day), lerp(1.25, 0.85, day));
       padMaterial.opacity = lerp(GARAGE.padNightOpacity, GARAGE.padDayOpacity, day);
     },
   };

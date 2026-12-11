@@ -285,6 +285,10 @@ function facade(
         if (retail || variant % 3 !== 0) trimPane('metal', u + (profile ? 0 : (variant % 3 - 1) * w * 0.19), y, 0.15, [0.084, h, 0.12], frame);
         if (!retail && variant % 4 === 0) trimPane('metal', u, y + h * 0.26, 0.138, [w, 0.083, 0.08], rail);
         if (kind !== 'office' && surround.length === 0) add('wall', u, y + h / 2, 0.15, [w + 0.26, 0.13, 0.34], fascia);
+        if (!retail && floor === 1 && !balcony && (column + variant) % 3 === 0) {
+          addNear('wall', u, y - h / 2 + 0.11, 0.28, [w * 0.78, 0.20, 0.22], 0x9b543a);
+          addNear('wall', u, y - h / 2 + 0.25, 0.28, [w * 0.72, 0.16, 0.20], 0x385735);
+        }
       }
       if (!resident && front && home?.shutters && !retail && w > 1.65) for (const side of [-1, 1]) {
         const shutter = u + side * (w / 2 + (surround.length > 0 ? WINDOW_REVEAL.jamb : 0) + 0.24);

@@ -25,13 +25,16 @@ export const STREET_REALISM = {
   seed: 4131,
 } as const;
 
-export interface CrookedSignSpec {
+export interface PedSignSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly yaw: number;
   readonly tiltX: number;
   readonly tiltZ: number;
+}
+
+export interface CrookedSignSpec extends PedSignSpec {
   readonly kind: 'stop' | 'speed' | 'nopark' | 'coastal';
 }
 
@@ -59,6 +62,10 @@ export interface StreetRealismPlan {
   readonly newsboxes: readonly DrainInletSpec[];
   readonly umbrellas: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly tint: number }[];
   readonly aFrames: readonly DrainInletSpec[];
+  readonly meters: readonly DrainInletSpec[];
+  readonly mailboxes: readonly DrainInletSpec[];
+  readonly pedSigns: readonly PedSignSpec[];
+  readonly treeWells: readonly { readonly x: number; readonly y: number; readonly z: number }[];
   readonly fencePosts: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly span: number }[];
 }
 
@@ -93,6 +100,10 @@ export function planStreetRealism(world: World): StreetRealismPlan {
   const newsboxes: DrainInletSpec[] = [];
   const umbrellas: { x: number; y: number; z: number; yaw: number; tint: number }[] = [];
   const aFrames: DrainInletSpec[] = [];
+  const meters: DrainInletSpec[] = [];
+  const mailboxes: DrainInletSpec[] = [];
+  const pedSigns: PedSignSpec[] = [];
+  const treeWells: { x: number; y: number; z: number }[] = [];
   const fencePosts: { x: number; y: number; z: number; yaw: number; span: number }[] = [];
 
   const kinds: readonly CrookedSignSpec['kind'][] = ['stop', 'speed', 'nopark', 'coastal'];
@@ -193,7 +204,65 @@ export function planStreetRealism(world: World): StreetRealismPlan {
             }
           }
         }
+
+        if (i % 8 === 3 && !nearCut(road, sample.s, cuts.crossings, 3.6) && !nearCut(road, sample.s, cuts.junctions, 4.5) && !nearCut(road, sample.s, sideDrives, 2.8)) {
+          const mLat = side * (road.halfWidth + 0.54);
+          const mx = sample.x + sample.nx * mLat;
+          const mz = sample.z + sample.nz * mLat;
+          const bLat = side * (road.halfWidth + TOWN.sidewalkWidth + 4.8);
+          const bx = sample.x + sample.nx * bLat;
+          const bz = sample.z + sample.nz * bLat;
+          const tooCloseSign = signs.some((s) => (s.x - mx) ** 2 + (s.z - mz) ** 2 < 2.2 * 2.2);
+          if (!tooCloseSign && insideBuilding(world, bx, bz, 2.8) && !onAnyRoad(world.index, mx, mz, -ROADS.kerbWidth + 0.25) && !nearGarageOrGrocery(world, mx, mz, 9.5)) {
+            const faceRoad = roadYaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+            meters.push({ x: mx, y: TOWN.curbHeight, z: mz, yaw: faceRoad });
+          }
+        }
+
+        if (i % stepBench === (side > 0 ? Math.floor(stepBench * 0.72) : Math.floor(stepBench * 0.22)) && !nearCut(road, sample.s, cuts.crossings, 4.0) && !nearCut(road, sample.s, sideDrives, 2.6)) {
+          const boxLat = side * (road.halfWidth + TOWN.sidewalkWidth - 0.68);
+          const bx = sample.x + sample.nx * boxLat;
+          const bz = sample.z + sample.nz * boxLat;
+          const crowded = benches.some((b) => (b.x - bx) ** 2 + (b.z - bz) ** 2 < 3.4 * 3.4)
+            || utilities.some((u) => (u.x - bx) ** 2 + (u.z - bz) ** 2 < 2.6 * 2.6)
+            || newsboxes.some((n) => (n.x - bx) ** 2 + (n.z - bz) ** 2 < 2.6 * 2.6);
+          if (!crowded && !onAnyRoad(world.index, bx, bz, -ROADS.kerbWidth + 0.25) && !insideBuilding(world, bx, bz, 1.1) && !nearGarageOrGrocery(world, bx, bz, 10)) {
+            mailboxes.push({ x: bx, y: TOWN.curbHeight, z: bz, yaw: roadYaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2) });
+          }
+        }
+
+        for (const [crossS] of cuts.crossings) {
+          const ahead = side > 0 ? crossS + 14 : crossS - 14;
+          if (Math.abs(sample.s - ahead) < road.spacing * 0.52) {
+            const pLat = side * (road.halfWidth + 0.70);
+            const px = sample.x + sample.nx * pLat;
+            const pz = sample.z + sample.nz * pLat;
+            const nearSign = signs.some((s) => (s.x - px) ** 2 + (s.z - pz) ** 2 < 2.6 * 2.6)
+              || pedSigns.some((s) => (s.x - px) ** 2 + (s.z - pz) ** 2 < 2.6 * 2.6);
+            if (!nearSign && !onAnyRoad(world.index, px, pz, -ROADS.kerbWidth + 0.25) && !insideBuilding(world, px, pz, 0.8) && !nearGarageOrGrocery(world, px, pz, 8.5)) {
+              const tiltMag = between(random, STREET_REALISM.minTiltRad, STREET_REALISM.maxTiltRad * 0.85);
+              const tiltAng = random() * Math.PI * 2;
+              pedSigns.push({
+                x: px, y: TOWN.curbHeight, z: pz,
+                yaw: roadYaw + (side > 0 ? 0 : Math.PI) + between(random, -0.07, 0.07),
+                tiltX: Math.cos(tiltAng) * tiltMag,
+                tiltZ: Math.sin(tiltAng) * tiltMag,
+              });
+            }
+          }
+        }
       }
+    }
+  }
+
+  for (const tree of world.scenery.trees) {
+    if (tree.y < -0.18 || tree.y > TOWN.curbHeight + 0.25) continue;
+    if (onAnyRoad(world.index, tree.x, tree.z, -ROADS.kerbWidth + 0.35)) continue;
+    if (insideBuilding(world, tree.x, tree.z, 0.85)) continue;
+    if (onAnyRoad(world.index, tree.x, tree.z, 5.5)) {
+      const onWalk = Boolean(onAnyRoad(world.index, tree.x, tree.z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.1));
+      const baseY = onWalk ? TOWN.curbHeight : Math.max(0.055, groundHeight(world, tree.x, tree.z));
+      treeWells.push({ x: tree.x, y: baseY, z: tree.z });
     }
   }
 
@@ -220,7 +289,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
     }
   }
 
-  return { signs, drains, flags, benches, utilities, newsboxes, umbrellas, aFrames, fencePosts };
+  return { signs, drains, flags, benches, utilities, newsboxes, umbrellas, aFrames, meters, mailboxes, pedSigns, treeWells, fencePosts };
 }
 
 function makeSignTexture(kind: CrookedSignSpec['kind']): THREE.CanvasTexture {
@@ -357,6 +426,41 @@ function makeFlagTexture(variant: number): THREE.CanvasTexture {
     ctx.fillRect(56, 84, 144, 10);
     ctx.fillRect(72, 102, 112, 8);
   }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makePedXingTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return new THREE.CanvasTexture(canvas);
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.save();
+  ctx.translate(128, 128);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#ebb61e';
+  ctx.fillRect(-82, -82, 164, 164);
+  ctx.strokeStyle = '#181816';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(-72, -72, 144, 144);
+  ctx.restore();
+  ctx.fillStyle = '#181816';
+  ctx.strokeStyle = '#181816';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(132, 74, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(128, 88); ctx.lineTo(122, 134); ctx.lineTo(100, 178);
+  ctx.moveTo(122, 134); ctx.lineTo(148, 150); ctx.lineTo(156, 180);
+  ctx.moveTo(126, 102); ctx.lineTo(102, 124);
+  ctx.moveTo(126, 102); ctx.lineTo(152, 118);
+  ctx.stroke();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -571,6 +675,61 @@ export function buildStreetRealism(world: World) {
   }
   group.add(instanced(new THREE.BoxGeometry(0.12, 0.96, 0.12), cedarMat, fPosts, 'Coastal lot fence posts', false));
   group.add(instanced(new THREE.BoxGeometry(0.055, 0.10, 1.0), cedarMat, fRails, 'Coastal lot fence rails', false));
+
+  const meterPosts: THREE.Matrix4[] = [];
+  const meterHeads: THREE.Matrix4[] = [];
+  const meterFaces: THREE.Matrix4[] = [];
+  for (const mt of plan.meters) {
+    const base = m4(mt.x, mt.y, mt.z, mt.yaw);
+    meterPosts.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.56, 0)));
+    meterHeads.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.24, 0)));
+    meterFaces.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.26, 0.068)));
+  }
+  const meterHeadMat = new THREE.MeshStandardMaterial({ color: 0x3b4248, roughness: 0.46, metalness: 0.62 });
+  const meterFaceMat = new THREE.MeshStandardMaterial({ color: 0x98c2b8, roughness: 0.22, metalness: 0.15 });
+  group.add(instanced(new THREE.CylinderGeometry(0.024, 0.028, 1.12, 8), galvMat, meterPosts, 'Parking meter posts', false));
+  group.add(instanced(new THREE.BoxGeometry(0.16, 0.30, 0.12), meterHeadMat, meterHeads, 'Parking meter heads', false));
+  group.add(instanced(new THREE.BoxGeometry(0.10, 0.10, 0.02), meterFaceMat, meterFaces, 'Parking meter windows', false));
+
+  const mailBodies: THREE.Matrix4[] = [];
+  const mailTops: THREE.Matrix4[] = [];
+  const mailChutes: THREE.Matrix4[] = [];
+  for (const mb of plan.mailboxes) {
+    const base = m4(mb.x, mb.y, mb.z, mb.yaw);
+    mailBodies.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.58, 0)));
+    mailTops.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.06, 0)).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)));
+    mailChutes.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.88, 0.25)));
+  }
+  const uspsMat = new THREE.MeshStandardMaterial({ color: 0x163a6e, roughness: 0.44, metalness: 0.48 });
+  group.add(instanced(new THREE.BoxGeometry(0.52, 0.96, 0.48), uspsMat, mailBodies, 'USPS mailbox bodies'));
+  group.add(instanced(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 10, 1, false, 0, Math.PI), uspsMat, mailTops, 'USPS mailbox hoods', false));
+  group.add(instanced(new THREE.BoxGeometry(0.38, 0.16, 0.05), galvMat, mailChutes, 'USPS mailbox chutes', false));
+
+  const pedPoles: THREE.Matrix4[] = [];
+  const pedPlates: THREE.Matrix4[] = [];
+  for (const ps of plan.pedSigns) {
+    const h = STREET_REALISM.signHeight;
+    const base = m4(ps.x, ps.y, ps.z, ps.yaw, ps.tiltX, ps.tiltZ);
+    pedPoles.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, h / 2, 0)));
+    pedPlates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, h, 0.032)));
+  }
+  const pedMat = new THREE.MeshStandardMaterial({ map: makePedXingTexture(), alphaTest: 0.35, roughness: 0.42, metalness: 0.12, side: THREE.DoubleSide });
+  group.add(instanced(new THREE.CylinderGeometry(STREET_REALISM.poleRadius, STREET_REALISM.poleRadius * 1.12, STREET_REALISM.signHeight, 8), galvMat, pedPoles, 'PED XING poles'));
+  group.add(instanced(new THREE.PlaneGeometry(0.78, 0.78), pedMat, pedPlates, 'PED XING warning signs', false));
+
+  const wellCurbs: THREE.Matrix4[] = [];
+  const wellMulch: THREE.Matrix4[] = [];
+  for (const tw of plan.treeWells) {
+    const base = m4(tw.x, tw.y, tw.z, 0);
+    wellMulch.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.025, 0)));
+    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.045, 0.66)));
+    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.045, -0.66)));
+    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.66, 0.045, 0)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
+    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.66, 0.045, 0)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
+  }
+  const mulchMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.96, metalness: 0 });
+  group.add(instanced(new THREE.BoxGeometry(1.42, 0.09, 0.11), concreteHoodMat, wellCurbs, 'Sidewalk tree well curbs', false));
+  group.add(instanced(new THREE.BoxGeometry(1.24, 0.05, 1.24), mulchMat, wellMulch, 'Sidewalk tree well mulch', false));
 
   receiveBuildingSun(group);
 
