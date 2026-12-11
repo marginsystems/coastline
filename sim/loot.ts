@@ -12,7 +12,7 @@ export const LOOT_RULES = {
   chestOpenSeconds: 1.15,
   specialChestSeconds: 1.85,
   heightReach: 2.2,
-  maxGroundItems: 220,
+  maxDroppedItems: 96,
   elimDropSpread: 0.72,
 } as const;
 
@@ -98,9 +98,15 @@ export function addSupplyChest(state: LootState, x: number, y: number, z: number
 }
 
 export function spawnLoot(state: LootState, x: number, y: number, z: number, payload: LootPayload, dropped = false): LootItem {
-  while (state.items.length >= LOOT_RULES.maxGroundItems) {
-    const evictIdx = state.items.findIndex((cand) => cand.dropped === true);
-    state.items.splice(evictIdx >= 0 ? evictIdx : 0, 1);
+  if (dropped) {
+    let droppedCount = 0;
+    for (const cand of state.items) if (cand.dropped === true) droppedCount++;
+    while (droppedCount >= LOOT_RULES.maxDroppedItems) {
+      const evictIdx = state.items.findIndex((cand) => cand.dropped === true);
+      if (evictIdx < 0) break;
+      state.items.splice(evictIdx, 1);
+      droppedCount--;
+    }
   }
   const item: LootItem = dropped ? { id: state.nextId++, x, y, z, payload, dropped: true } : { id: state.nextId++, x, y, z, payload };
   state.items.push(item);

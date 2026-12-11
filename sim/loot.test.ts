@@ -22,9 +22,16 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
 
   const staticSeed = createLootState([], [], rng);
   const pinned = spawnLoot(staticSeed, 0, 0, 0, { kind: 'heal', heal: 'medkit', count: 1 }, false);
-  for (let i = 0; i < LOOT_RULES.maxGroundItems + 10; i++) {
+  for (let i = 0; i < LOOT_RULES.maxDroppedItems + 10; i++) {
     spawnLoot(staticSeed, i, 0, 0, { kind: 'ammo', ammo: 'medium', count: 15 }, true);
   }
-  assert.equal(staticSeed.items.length, LOOT_RULES.maxGroundItems);
-  assert.ok(staticSeed.items.some((item) => item.id === pinned.id), 'static map loot survives when dynamic combat drops hit cap');
+  const droppedAtCap = staticSeed.items.filter((item) => item.dropped === true).length;
+  assert.equal(droppedAtCap, LOOT_RULES.maxDroppedItems);
+  assert.ok(staticSeed.items.some((item) => item.id === pinned.id), 'static map loot is never evicted by dynamic drop cap');
+
+  const fullBatch = dropEliminationLoot(staticSeed, 50, 0, 50, inv, false);
+  assert.equal(fullBatch.length, 4);
+  for (const piece of fullBatch) {
+    assert.ok(staticSeed.items.some((item) => item.id === piece.id), 'entire elimination batch remains present in state.items at cap');
+  }
 });
