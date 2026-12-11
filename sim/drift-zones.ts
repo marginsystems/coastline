@@ -326,8 +326,9 @@ export function stepDriftZones(
     }
 
     const absSpeed = Math.abs(speedMps);
-    if (!airborne && drifting && absSpeed >= DRIFT_ZONE_RULES.minDriftSpeedMps && slip >= DRIFT_ZONE_RULES.minDriftSlip) {
-      const slipScale = 1 + Math.min(DRIFT_ZONE_RULES.maxSlipBonus, slip);
+    const absSlip = Math.abs(slip);
+    if (!airborne && drifting && absSpeed >= DRIFT_ZONE_RULES.minDriftSpeedMps && absSlip >= DRIFT_ZONE_RULES.minDriftSlip) {
+      const slipScale = 1 + Math.min(DRIFT_ZONE_RULES.maxSlipBonus, absSlip);
       const speedScale = absSpeed / DRIFT_ZONE_RULES.speedNormMps;
       state.score += DRIFT_ZONE_RULES.pointsPerSecondBase * slipScale * speedScale * dt;
     }

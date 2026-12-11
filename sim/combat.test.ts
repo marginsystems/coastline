@@ -7,6 +7,7 @@ import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng } from './rng.ts';
+import { strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { WEAPONS } from './weapons.ts';
 import { townWeather } from './world/town-weather.ts';
 
@@ -186,4 +187,35 @@ test('rayHitsCylinder registers high-ground top-cap headshots, straight-down sho
   const body = rayHitsCylinder({ x: 0, y: 1.1, z: -5 }, { x: 0, y: 0, z: 1 }, 20, 0, 0, 0, h, r);
   assert.ok(body);
   assert.equal(body.zone, 'body');
+});
+
+test('lethal high-speed vehicle impacts preserve launch ragdoll momentum instead of clamping down to bullet knockback', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const victim = sim.addHuman(2, 'Pedestrian');
+  placePlayerOnFoot(victim.player, 10, 0, 220, 0);
+  victim.player.hp = 20;
+  victim.player.shield = 0;
+
+  const events: SimEvent[] = [];
+  const struck = strikeTargetWithVehicle(1, 'Driver', 'Malibu Coupe', victim, 8, 220, 24, 0, 24, sim.vehicles, sim.loot, () => {}, events);
+  assert.equal(struck, true);
+  assert.equal(victim.player.alive, false);
+  assert.ok(victim.player.ragdoll !== null);
+  assert.ok(Math.hypot(victim.player.vx, victim.player.vz) > 16, `expected high-speed car launch preserved, got vx=${victim.player.vx}`);
+  assert.ok(victim.player.vy > 6, `expected strong vertical car launch preserved, got vy=${victim.player.vy}`);
+  assert.ok(victim.player.ragdoll.timer >= COMBAT_RULES.deathRagdollDuration);
+
+  const midAirVictim = sim.addHuman(3, 'Juggled');
+  placePlayerOnFoot(midAirVictim.player, 10, 0, 220, 0);
+  midAirVictim.player.hp = 100;
+  midAirVictim.player.shield = 0;
+  strikeTargetWithVehicle(1, 'Driver', 'Malibu Coupe', midAirVictim, 8, 220, 6, 0, 6, sim.vehicles, sim.loot, () => {}, events);
+  assert.equal(midAirVictim.player.alive, true);
+  assert.ok(midAirVictim.player.ragdoll !== null && midAirVictim.player.vy > COMBAT_RULES.deathRagdollLift);
+
+  applyCombatDamage(1, 'Shooter', midAirVictim, 120, 'Assault Rifle', false, sim.vehicles, sim.loot, () => {}, events, 10, 230);
+  assert.equal(midAirVictim.player.alive, false);
+  assert.ok(Math.abs(midAirVictim.player.vx) < 0.01, `expected gunfire death launch along shooter axis, got vx=${midAirVictim.player.vx}`);
+  assert.ok(midAirVictim.player.vz < -COMBAT_RULES.deathRagdollSpeed + 0.01, `expected gunfire death launch away from shooter, got vz=${midAirVictim.player.vz}`);
+  assert.ok(Math.abs(midAirVictim.player.vy - COMBAT_RULES.deathRagdollLift) < 0.01);
 });

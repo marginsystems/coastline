@@ -25,6 +25,9 @@ export const COMBAT_RULES = {
   headZoneRatio: 0.78,
   legZoneRatio: 0.42,
   minHitHeight: 0.1,
+  deathRagdollSpeed: 4.8,
+  deathRagdollLift: 3.2,
+  deathRagdollDuration: 2.4,
 } as const;
 
 export type SimEvent =
@@ -163,6 +166,7 @@ export function applyCombatDamage(
   events: SimEvent[],
   fromX?: number,
   fromZ?: number,
+  preserveRagdoll = false,
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
   if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
@@ -202,8 +206,18 @@ export function applyCombatDamage(
     const dz = p.z - fromZ;
     const rawDist = M.hypot(dx, dz);
     distanceMetres = Math.round(rawDist);
-    const d = rawDist || 1;
-    launchPlayerRagdoll(p, (dx / d) * 4.8, 3.2, (dz / d) * 4.8, 2.4);
+    if (preserveRagdoll && p.ragdoll) {
+      p.ragdoll.timer = Math.max(p.ragdoll.timer, COMBAT_RULES.deathRagdollDuration);
+    } else {
+      const d = rawDist || 1;
+      launchPlayerRagdoll(
+        p,
+        (dx / d) * COMBAT_RULES.deathRagdollSpeed,
+        COMBAT_RULES.deathRagdollLift,
+        (dz / d) * COMBAT_RULES.deathRagdollSpeed,
+        COMBAT_RULES.deathRagdollDuration,
+      );
+    }
   }
   const preferShield = shieldBefore > 0 || target.inv.heals.small_shield > 0 || target.inv.heals.large_shield > 0;
   dropEliminationLoot(loot, p.x, p.y, p.z, target.inv, preferShield);
