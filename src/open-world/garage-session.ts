@@ -29,7 +29,21 @@ const LIMITS = {
   garagePromptMaxSpeed: 10,
   routeEverySeconds: 0.75,
   roadLabelEverySeconds: 0.12,
+  offRoadTailMetres: 10,
+  offRoadDirectMetres: 25,
+  arrivalMetres: 30,
 } as const;
+
+function withOffRoadLeg(roadRoute: Route | null, focusX: number, focusZ: number, target: { readonly x: number; readonly z: number } | null): Route | null {
+  if (!roadRoute || !target) return roadRoute;
+  const last = roadRoute.points[roadRoute.points.length - 1];
+  const tailDist = last ? Math.hypot(target.x - last[0], target.z - last[1]) : 0;
+  if (tailDist <= LIMITS.offRoadTailMetres) return roadRoute;
+  if (roadRoute.metres <= LIMITS.offRoadDirectMetres) {
+    return { points: [[focusX, focusZ], [target.x, target.z]], metres: Math.hypot(target.x - focusX, target.z - focusZ) };
+  }
+  return { points: [...roadRoute.points, [target.x, target.z]], metres: roadRoute.metres + tailDist };
+}
 
 export interface GarageSessionHooks {
   toast(text: string, tone: 'good' | 'best' | 'bad'): void;
@@ -77,11 +91,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     ...Array.from(world.storefronts.values(), ({ id, label, x, z, nx, nz }): Destination => ({
       kind: 'place', id, label, x: x + nx * STOREFRONT.approach, z: z + nz * STOREFRONT.approach,
     })),
-    ...world.ramps.map((ramp): Destination => {
-      const road = nearestRoadTo(world, ramp.x, ramp.z);
-      const anchor = road?.road.samples[road.index] ?? ramp;
-      return { kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: anchor.x, z: anchor.z };
-    }),
+    ...world.ramps.map((ramp): Destination => ({
+      kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: ramp.x, z: ramp.z,
+    })),
     { kind: 'place', id: 'pier', label: 'Malibu Pier', x: 700, z: 760 },
     { kind: 'place', id: 'canyon', label: 'Latigo Canyon', x: -900, z: -10 },
     ...DRIFT_ZONES.map((z): Destination => ({ kind: 'place', id: `dz-${z.id}`, label: `Drift · ${z.name}`, x: z.gateA.x, z: z.gateA.z })),
@@ -214,8 +226,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         const target = destination ? placePoint(destination) : null;
         const start = spotNear(world, focusX, focusZ);
         const goal = target ? spotNear(world, target.x, target.z) : null;
-        route = start && goal ? findRoute(graph, start, goal) : null;
-        if (destination && target && Math.hypot(target.x - focusX, target.z - focusZ) < 30) {
+        const roadRoute = start && goal ? findRoute(graph, start, goal) : null;
+        route = withOffRoadLeg(roadRoute, focusX, focusZ, target);
+        if (destination && target && Math.hypot(target.x - focusX, target.z - focusZ) < LIMITS.arrivalMetres) {
           hooks.toast(`Arrived  ${placeLabel(destination)}`, 'good');
           destination = null;
           route = null;
