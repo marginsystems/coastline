@@ -70,4 +70,11 @@ test('foot motion tracker emits footsteps by actual travel, jump/land, slide, ma
   tracker.update(baseSnap({ onFoot: false, x: 80, activeSlot: 1, weapon: 'ar' }));
   tracker.update(baseSnap({ onFoot: true, x: 80, activeSlot: 1, weapon: 'ar' }));
   assert.equal(log.length, countBeforeTeleport, 'exiting a vehicle back to on-foot must not spam weapon draw');
+
+  tracker.update(baseSnap({ x: 80.5, grounded: false, vy: -1.4 }));
+  const beforeCoyote = log.length;
+  tracker.update(baseSnap({ x: 80.8, grounded: false, vy: FOOT_MOTION_TUNE.jumpMinVy + 3 }));
+  assert.equal(log[log.length - 1], 'jump', 'coyote-time jump right after stepping off a ledge must emit jump cue');
+  tracker.update(baseSnap({ x: 81.1, grounded: false, vy: FOOT_MOTION_TUNE.jumpMinVy + 1.5 }));
+  assert.equal(log.length, beforeCoyote + 1, 'continued upward ascent after jump must not double-trigger jump cue');
 });

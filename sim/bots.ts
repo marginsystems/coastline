@@ -37,6 +37,7 @@ export const BOT_TUNE = {
   healCooldownSeconds: 9,
   healAmount: 25,
   alertDurationSeconds: 5,
+  alertArrivalMetres: 8,
   freeroamDropChance: 0.65,
   freeroamDropJitter: 10,
   freeroamSpawnJitter: 16,
@@ -336,11 +337,14 @@ export function botThink(
         }
       }
     } else if (ctx?.freeroam) {
-      if (bot.alertTimer > 0) {
+      if (bot.alertTimer > 0 && M.hypot(bot.alertX - p.x, bot.alertZ - p.z) > BOT_TUNE.alertArrivalMetres) {
         bot.goalX = bot.alertX;
         bot.goalZ = bot.alertZ;
-      } else if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 9 || world.isDeepWater(bot.goalX, bot.goalZ)) {
-        pickFreeroamGoal(bot, world, rng, ctx);
+      } else {
+        bot.alertTimer = 0;
+        if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 9 || world.isDeepWater(bot.goalX, bot.goalZ)) {
+          pickFreeroamGoal(bot, world, rng, ctx);
+        }
       }
     } else if (outsideZone(zone, p.x, p.z) || M.hypot(p.x - zone.nextCx, p.z - zone.nextCz) > zone.nextR * 0.85) {
       bot.goalX = zone.nextCx + rng.range(-zone.nextR * 0.3, zone.nextR * 0.3);
@@ -396,8 +400,8 @@ export function botThink(
   if (weapon) {
     const reserve = bot.inv.ammo[WEAPONS[weapon.id].ammo];
     if (weapon.mag === 0 && reserve > 0) {
-      b |= BTN.RELOAD_P;
-    } else if (altSlot) {
+      if (bot.inv.reloading <= 0) b |= BTN.RELOAD_P;
+    } else if (altSlot && bot.inv.reloading <= 0) {
       const altHasAmmo = altSlot.mag > 0 || bot.inv.ammo[WEAPONS[altSlot.id].ammo] > 0;
       const curEmpty = weapon.mag === 0 && reserve === 0;
       const wantClose = nearestEnemy !== null && nearestDist < BOT_TUNE.closeSwapRange && (altSlot.id === 'shotgun' || altSlot.id === 'smg') && weapon.id !== 'shotgun' && weapon.id !== 'smg';
@@ -427,6 +431,15 @@ export function botThink(
     } else {
       b |= BTN.FWD | BTN.SPRINT;
     }
+  } else if (nearestEnemy && weapon) {
+    const dx = nearestEnemy.x - p.x;
+    const dy = nearestEnemy.y + 1.2 - eye.y;
+    const dz = nearestEnemy.z - p.z;
+    const horiz = M.hypot(dx, dz) || 1;
+    yaw = wrapAngle(M.atan2(dx, dz));
+    pitch = clamp(M.atan2(dy, horiz), -1.1, 1.1);
+    b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
+    b |= BTN.BACK;
   } else {
     const gx = bot.goalX - p.x;
     const gz = bot.goalZ - p.z;

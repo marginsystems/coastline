@@ -67,6 +67,25 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
 
   const rallied = rallyBotsToSpot(sim.bots, bot.player.x + 25, bot.player.z, 2, 220);
   assert.ok(rallied >= 1 && rallied <= 2, 'rallyBotsToSpot sends nearest guards to landed supply drop');
+
+  const slot0 = bot.inv.slots[0];
+  assert.ok(slot0);
+  slot0.mag = 0;
+  bot.inv.reloading = 1.2;
+  bot.inv.reloadTotal = 2.0;
+  bot.thinkTimer = 0;
+  const reloadingFrame = botThink(bot, closeOpenTarget, sim.loot, sim.zone, sim.world, createRng(5), 0.1, {
+    freeroam: true,
+    vehicles: [],
+    builds: sim.builds,
+  });
+  assert.equal(reloadingFrame.b & BTN.SWAP_P, 0, 'actively reloading bot must not cancel its reload to swap weapons');
+  assert.notEqual(reloadingFrame.b & BTN.BACK, 0, 'reloading bot under fire backs away while facing target');
+  assert.equal(reloadingFrame.b & BTN.FIRE, 0);
+
+  alertBot(bot, bot.player.x + 2, bot.player.z + 2);
+  botThink(bot, [], sim.loot, sim.zone, sim.world, createRng(6), 0.1, { freeroam: true });
+  assert.equal(bot.alertTimer, 0, 'reaching an alert spot with no enemy clears alertTimer so bot resumes patrolling');
 });
 
 test('bots receive varied weapon archetypes and respawn away from nearby human players', () => {

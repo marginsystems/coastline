@@ -7,6 +7,7 @@ import {
   formatObjectiveDistance,
   formatSupplyDropObjective,
   selectQuickHealSuggestion,
+  shouldShowSniperScope,
 } from './onfoot-hud.ts';
 
 test('formatEliminatedBanner and formatEmptyMagPrompt produce clear combat prompts', () => {
@@ -75,4 +76,11 @@ test('selectQuickHealSuggestion stays quiet on fresh spawn and mirrors pickQuick
   assert.equal(selectQuickHealSuggestion(inv, 35, 10), null);
   inv.using = null;
   assert.equal(selectQuickHealSuggestion(inv, 35, 10, false), null);
+
+  assert.equal(shouldShowSniperScope('on-foot', 'sniper', true, null, true, false), true);
+  assert.equal(shouldShowSniperScope('entering-vehicle', 'sniper', true, null, true, false), false);
+  assert.equal(shouldShowSniperScope('exiting-vehicle', 'sniper', true, null, true, false), false);
+  assert.equal(shouldShowSniperScope('driving', 'sniper', true, null, true, false), false);
+  assert.equal(shouldShowSniperScope('on-foot', 'ar', true, null, true, false), false);
+  assert.equal(shouldShowSniperScope('on-foot', 'sniper', true, 'wall', true, false), false);
 });
