@@ -7,6 +7,7 @@ import {
   damageBuildPiece,
   findBuildPieceInFront,
   formatBuildPiecePrompt,
+  isBuildPlacementClear,
   placeBuildPiece,
   rampPieceSurfaceY,
 } from './building.ts';
@@ -44,4 +45,37 @@ test('building grid places walls, walkable ramps, and floors and breaks cleanly 
   assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), false);
   assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), true);
   assert.equal(state.pieces.length, 1);
+});
+
+test('1x1 wall boxes allow all four faces, reject shared-edge double walls, and block criss-crossed ramps in the same cell', () => {
+  const world = createWorld();
+  const state = createBuildState();
+  const cellX = 0;
+  const cellZ = Math.round(220 / BUILD_GRID.cell) * BUILD_GRID.cell;
+  const gy = world.groundAt(cellX, cellZ);
+
+  for (let rot = 0; rot < 4; rot++) {
+    const yaw = rot * Math.PI * 0.5;
+    assert.equal(isBuildPlacementClear('wall', cellX, gy, cellZ, yaw, world, state), true, `wall face ${rot} must be clear`);
+    const placed = placeBuildPiece(state, { kind: 'wall', x: cellX, y: gy, z: cellZ, yaw, valid: true }, 1);
+    assert.ok(placed);
+  }
+  assert.equal(state.pieces.length, 4, 'all 4 walls of a 1x1 box fit on one cell');
+
+  const neighborZ = cellZ + BUILD_GRID.cell;
+  assert.equal(
+    isBuildPlacementClear('wall', cellX, gy, neighborZ, Math.PI, world, state),
+    false,
+    'adjacent cell wall facing back onto an already-built shared edge is rejected',
+  );
+
+  const rampCellZ = cellZ + BUILD_GRID.cell * 2;
+  const rgy = world.groundAt(cellX, rampCellZ);
+  assert.equal(isBuildPlacementClear('ramp', cellX, rgy, rampCellZ, 0, world, state), true);
+  assert.ok(placeBuildPiece(state, { kind: 'ramp', x: cellX, y: rgy, z: rampCellZ, yaw: 0, valid: true }, 1));
+  assert.equal(
+    isBuildPlacementClear('ramp', cellX, rgy, rampCellZ, Math.PI * 0.5, world, state),
+    false,
+    'rotated ramp cannot criss-cross an existing ramp in the same cell',
+  );
 });

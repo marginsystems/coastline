@@ -117,18 +117,20 @@ export function isBuildPlacementClear(
   state: BuildState,
   vehicles?: readonly BuildVehicleBlocker[],
 ): boolean {
-  const duplicate = state.pieces.some(
-    (p) =>
-      p.kind === kind &&
-      Math.abs(p.x - gx) < 0.2 &&
-      Math.abs(p.y - gy) < 0.2 &&
-      Math.abs(p.z - gz) < 0.2 &&
-      (kind === 'floor' || Math.abs(M.sin(p.yaw - snappedYaw)) < 0.1),
-  );
-  if (duplicate || state.pieces.length >= BUILD_GRID.maxPieces) return false;
   const half = BUILD_GRID.cell * 0.5;
   const checkX = kind === 'wall' ? gx + M.sin(snappedYaw) * half : gx;
   const checkZ = kind === 'wall' ? gz + M.cos(snappedYaw) * half : gz;
+  const duplicate = state.pieces.some((p) => {
+    if (p.kind !== kind || Math.abs(p.y - gy) >= 0.2) return false;
+    if (kind === 'wall') {
+      if (Math.abs(M.sin(p.yaw - snappedYaw)) >= 0.1) return false;
+      const pwx = p.x + M.sin(p.yaw) * half;
+      const pwz = p.z + M.cos(p.yaw) * half;
+      return Math.abs(pwx - checkX) < 0.2 && Math.abs(pwz - checkZ) < 0.2;
+    }
+    return Math.abs(p.x - gx) < 0.2 && Math.abs(p.z - gz) < 0.2;
+  });
+  if (duplicate || state.pieces.length >= BUILD_GRID.maxPieces) return false;
   const body: Footprint = kind === 'wall'
     ? { yaw: snappedYaw, halfWidth: half, halfLength: BUILD_GRID.thickness * 0.5 }
     : { yaw: 0, halfWidth: half, halfLength: half };
