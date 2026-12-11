@@ -9,5 +9,15 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'rapier', test: /node_modules\/@dimforge\/rapier3d/ },
+            { name: 'three', test: /node_modules\/three/ },
+          ],
+        },
+      },
+    },
   },
 });
