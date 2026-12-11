@@ -188,6 +188,14 @@
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
 }
 
+.of-crosshair[data-ammo='empty'][data-weapon='shotgun']::after {
+  border-color: rgba(255, 118, 102, 0.92);
+}
+
+.of-crosshair[data-ammo='empty'] i {
+  background: #ff7b6b;
+}
+
 .of-crosshair[data-weapon='shotgun'] i {
   display: none;
 }
@@ -277,24 +285,30 @@
   top: 50%;
   width: 18px;
   height: 18px;
-  transform: translate(-50%, -50%) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg) scale(0.72);
   border: 2px solid #ffffff;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.92));
   opacity: 0;
-  transition: opacity 0.1s ease;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-hitmarker[data-tier='head'] {
   border-color: #ffe070;
+  box-shadow: 0 0 8px rgba(255, 224, 112, 0.6);
 }
 
 .of-hitmarker[data-tier='kill'] {
   border-color: #ff5a4a;
   width: 24px;
   height: 24px;
+  box-shadow: 0 0 12px rgba(255, 90, 74, 0.72);
 }
 
 .of-hitmarker.show {
   opacity: 1;
+  transform: translate(-50%, -50%) rotate(45deg) scale(1);
 }
 
 .of-prompt {
@@ -484,6 +498,40 @@
   color: #fde68a;
 }
 
+.of-heal-nudge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7dffb0;
+  max-width: 0;
+  margin-left: -14px;
+  overflow: hidden;
+  opacity: 0;
+  padding-left: 0;
+  border-left: 0 solid rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+  transform: scale(0.9);
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy),
+    max-width var(--spring-snappy-ms) var(--spring-snappy),
+    margin-left var(--spring-snappy-ms) var(--spring-snappy),
+    padding-left var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.of-heal-nudge.show {
+  max-width: 120px;
+  margin-left: 0;
+  opacity: 1;
+  padding-left: 8px;
+  border-left-width: 1px;
+  transform: scale(1);
+}
+
+.of-heal-nudge[data-stat='shield'] {
+  color: #62e4ff;
+}
+
 .of-hotbar {
   display: flex;
   gap: 6px;
@@ -563,6 +611,20 @@
   box-shadow: 0 0 12px rgba(255, 90, 74, 0.25);
 }
 
+.of-slot[data-empty='on'] {
+  opacity: 0.46;
+}
+
+.of-slot[data-suggest='hp'] {
+  border-color: rgba(74, 222, 128, 0.82);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.28);
+}
+
+.of-slot[data-suggest='shield'] {
+  border-color: rgba(98, 228, 255, 0.82);
+  box-shadow: 0 0 10px rgba(98, 228, 255, 0.28);
+}
+
 .of-build-bar {
   display: none;
   gap: 6px;
@@ -610,8 +672,20 @@
   .of-vitals {
     box-sizing: border-box;
     max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     padding-inline: 8px;
+  }
+
+  .of-stance,
+  .of-heal-nudge {
+    margin-left: -8px;
+  }
+
+  .of-stance.show,
+  .of-heal-nudge.show {
+    margin-left: 0;
   }
 
   .of-bar-row {
