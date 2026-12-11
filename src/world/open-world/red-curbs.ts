@@ -81,6 +81,8 @@ export function planRedCurbs(world: World, crossings: readonly Crossing[]): Curb
         ...gaps.crossings.map(([at, half]): Span => [at - half, at + half]),
         ...gaps.drives.filter((drive) => drive.side === side)
           .map(({ at }): Span => [at - STREET_EDGE.driveHalfWidth - STREET_EDGE.driveTaper - RED_CURBS.driveMargin, at + STREET_EDGE.driveHalfWidth + STREET_EDGE.driveTaper + RED_CURBS.driveMargin]),
+        ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side)
+          .map(({ s, halfWidth }): Span => [s - halfWidth - STREET_EDGE.driveTaper - RED_CURBS.driveMargin, s + halfWidth + STREET_EDGE.driveTaper + RED_CURBS.driveMargin]),
         [-Infinity, 0], [road.length, Infinity],
       ];
       for (const [from, to] of subtractSpans(mergeSpans(spans), holes)) runs.push({ road, side, from, to, gaps });

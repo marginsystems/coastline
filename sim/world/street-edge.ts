@@ -1,0 +1,129 @@
+import { STREET_CROSSING, TOWN, townCrossings } from './town.ts';
+import { lerp, smoothstep } from '../math.ts';
+import { GARAGE_SITE } from './garage-site.ts';
+import { nearestRoad, onAnyRoad, roadIndexAt, roadSample, ROADS, type Road } from './roads.ts';
+import type { WorldLayout } from './world.ts';
+
+export const STREET_EDGE_PROFILE = {
+  toeBelowRoad: 0.014,
+  loweredLip: 0.019,
+  gutterLean: 0.025,
+  rollRadius: 0.052,
+  topLength: 0.084,
+  backfall: 0.024,
+  grassShoulder: 0.36,
+  landingMetres: 1.26,
+  driveTaper: 2.8,
+  drivewayLanding: 0.025,
+  apronY: 0.024,
+} as const;
+
+const EDGE_SEARCH = {
+  reach: 18,
+} as const;
+
+export type StreetGap = readonly [at: number, halfWidth: number];
+export type EdgePoint = readonly [out: number, y: number, shade: number];
+
+export interface StreetEdgeCuts {
+  readonly junctions: readonly StreetGap[];
+  readonly crossings: readonly StreetGap[];
+  readonly drives: { readonly [side: number]: readonly StreetGap[] };
+}
+
+export function arcDistance(road: Road, a: number, b: number): number {
+  const d = Math.abs(a - b);
+  return road.closed ? Math.min(d, road.length - d) : d;
+}
+
+function dropAt(road: Road, s: number, cuts: readonly StreetGap[], taper: number): number {
+  let drop = 0;
+  for (const [at, width] of cuts) drop = Math.max(drop, 1 - smoothstep(width, width + taper, arcDistance(road, at, s)));
+  return drop;
+}
+
+export function streetEdgeProfile(road: Road, s: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: readonly EdgePoint[]; walk: readonly EdgePoint[] } {
+  const edge = STREET_EDGE_PROFILE;
+  const junction = dropAt(road, s, junctions, STREET_CROSSING.taper);
+  const crossing = Math.max(junction, dropAt(road, s, crossings, STREET_CROSSING.taper));
+  const drive = dropAt(road, s, drives, edge.driveTaper);
+  const drop = Math.max(crossing, drive);
+  const crest = lerp(TOWN.curbHeight, y + edge.loweredLip, drop);
+  const toe = y - edge.toeBelowRoad;
+  const landing = lerp(lerp(STREET_CROSSING.walkY, crest, crossing), edge.drivewayLanding, drive);
+  const slopeEnd = lerp(STREET_CROSSING.walkY, edge.drivewayLanding, drive);
+  const back = lerp(TOWN.curbHeight - edge.backfall, edge.drivewayLanding, drive);
+  const verge = lerp(GARAGE_SITE.gradeY, edge.apronY, drive);
+  return {
+    curb: [
+      [0, toe, 0.66],
+      [edge.gutterLean, lerp(toe, crest, 0.66), 0.83],
+      [edge.rollRadius, lerp(toe, crest, 0.92), 0.96],
+      [edge.topLength, crest, 1],
+      [TOWN.curbWidth, crest, 0.95],
+    ],
+    walk: [
+      [TOWN.curbWidth, crest, 0.96],
+      [STREET_CROSSING.landingEnd, landing, 1],
+      [STREET_CROSSING.landingEnd + edge.landingMetres, slopeEnd, 0.99],
+      [TOWN.sidewalkWidth - edge.grassShoulder, back, 0.94],
+      [TOWN.sidewalkWidth, verge, 0.76 + drive * 0.18],
+    ],
+  };
+}
+
+const cutCache = new WeakMap<WorldLayout, Map<Road, StreetEdgeCuts>>();
+
+export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdgeCuts> {
+  const cached = cutCache.get(world);
+  if (cached) return cached;
+  const crossings = townCrossings(world);
+  const cuts = new Map<Road, StreetEdgeCuts>();
+  for (const road of world.roads) {
+    if (road.kind !== 'street') continue;
+    const layout = world.map.roads.find((candidate) => candidate.id === road.id);
+    const shared = (x: number, z: number): boolean => world.map.roads.filter((other) => other.points.some(([px, pz]) => px === x && pz === z)).length > 1;
+    const junctions = (layout?.points ?? []).flatMap(([x, z], index): StreetGap[] => {
+      const at = road.controlAt[index];
+      return shared(x, z) && at !== undefined ? [[at, road.halfWidth + TOWN.sidewalkWidth]] : [];
+    });
+    const drives: { [side: number]: StreetGap[] } = { [-1]: [], [1]: [] };
+    for (const garage of world.garages) {
+      const spec = world.map.garages.find((candidate) => candidate.id === garage.id);
+      if (spec?.road !== road.id) continue;
+      drives[spec.side]?.push([roadSample(road, roadIndexAt(road, spec.at)).s, GARAGE_SITE.driveHalfWidth]);
+    }
+    for (const drive of world.grocery?.drives ?? []) {
+      if (drive.road === road.id) drives[drive.side]?.push([drive.s, drive.halfWidth]);
+    }
+    const crossingCuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
+    cuts.set(road, { junctions, crossings: crossingCuts, drives });
+  }
+  cutCache.set(world, cuts);
+  return cuts;
+}
+
+function profileHeight(points: readonly EdgePoint[], out: number): number | null {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (!a || !b || out > b[0]) continue;
+    if (out < a[0]) return null;
+    const t = b[0] > a[0] ? (out - a[0]) / (b[0] - a[0]) : 1;
+    return lerp(a[1], b[1], t);
+  }
+  return null;
+}
+
+export function curbHeightAt(world: WorldLayout, x: number, z: number): number {
+  const hit = nearestRoad(world.index, x, z, EDGE_SEARCH.reach);
+  if (!hit || hit.road.kind !== 'street') return 0;
+  const out = Math.abs(hit.lateral) - hit.road.halfWidth;
+  if (out <= 0 || out >= TOWN.sidewalkWidth) return 0;
+  const cuts = streetEdgeCuts(world).get(hit.road);
+  if (!cuts || onAnyRoad(world.index, x, z, -ROADS.kerbWidth)) return 0;
+  const side = hit.lateral < 0 ? -1 : 1;
+  const s = roadSample(hit.road, hit.index).s;
+  const { curb, walk } = streetEdgeProfile(hit.road, s, 0, cuts.junctions, cuts.crossings, cuts.drives[side] ?? []);
+  const height = profileHeight(curb, out) ?? profileHeight(walk, out) ?? 0;
+  return Math.max(0, height);
+}

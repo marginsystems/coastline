@@ -4,6 +4,7 @@ import { sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../si
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom, type Random } from '../random.ts';
 import { onGround } from '../ground-layers.ts';
+import { coveBeachAccess, publicBeachAccess, type BeachAccess } from './beachfront.ts';
 
 export interface WrackLine {
   readonly offset: number;
@@ -25,6 +26,7 @@ export const KELP_WRACK = {
   lift: 0.035,
   verge: 2.5,
   roadMargin: 3,
+  accessMargin: 1.8,
   dryRows: 13,
   tint: [1, 0.86, 0.62],
   roughness: 0.88,
@@ -57,10 +59,16 @@ function waves(random: Random, metres: number): (x: number) => number {
   return (x) => Math.sin(x / (metres * la) + a) * wa + Math.sin(x / (metres * lb) + b) * wb + Math.sin(x / (metres * lc) + c) * wc;
 }
 
+function onAccessWay(access: readonly BeachAccess[], x: number, z: number): boolean {
+  const reach = KELP_WRACK.accessMargin + Math.hypot(...KELP_WRACK.size) / 2;
+  return access.some((route) => Math.abs(x - route.x) < route.width / 2 + reach && z > Math.min(route.from, route.to) - reach && z < Math.max(route.from, route.to) + reach);
+}
+
 export function planKelpWrack(world: World): KelpClump[] {
   const random = seededRandom(KELP_WRACK.seed);
   const { minX, maxX } = world.map.bounds;
   const clumps: KelpClump[] = [];
+  const access = [...publicBeachAccess(world), ...coveBeachAccess(world)];
   for (const line of WRACK_LINES) {
     const wobble = waves(random, line.wobbleMetres);
     const cover = waves(random, line.wobbleMetres * KELP_WRACK.coverWavelength);
@@ -71,6 +79,7 @@ export function planKelpWrack(world: World): KelpClump[] {
       const z = shoreAt(world.map, cx) - line.offset + wobble(cx) * line.wobble + between(random, -KELP_WRACK.jitter, KELP_WRACK.jitter);
       if (z < sandStartAt(world, cx) + KELP_WRACK.verge) continue;
       if (onAnyRoad(world.index, cx, z, KELP_WRACK.roadMargin)) continue;
+      if (onAccessWay(access, cx, z)) continue;
       const variant = line.variants[Math.floor(random() * line.variants.length)] ?? 0;
       const yaw = (random() < 0.5 ? 0 : Math.PI) + between(random, -KELP_WRACK.yawJitter, KELP_WRACK.yawJitter);
       clumps.push({ x: cx, z, yaw, scale: between(random, line.scale[0], line.scale[1]), variant });

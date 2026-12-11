@@ -10,6 +10,7 @@ import { seededRandom } from '../random.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { HILL_TERRAIN } from './hill-terrain.ts';
 import { garageApronDistance } from './town-curbs.ts';
+import { groceryPaved } from '../../../sim/world/grocery.ts';
 
 export { HILL_EROSION, HILL_RIDGES, gullyCount, hillsHeightAt, moundErosion, moundRidge, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
 
@@ -143,6 +144,8 @@ export function grassMaskAt(world: World, x: number, z: number): GrassSample {
       if (density <= 0) return { height, density: 0, hillShare };
     }
   }
+
+  if (world.grocery && groceryPaved(world.grocery, x, z, LUSH_GRASS.garagePadMargin)) return { height, density: 0, hillShare };
 
   for (const ramp of world.ramps) {
     if (rampHeight(ramp, x, z) > 0) return { height, density: 0, hillShare };

@@ -4,12 +4,17 @@ import { beachRelief } from './beach-profile.ts';
 import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from './cafe-patio.ts';
 import { clamp, lerp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
+import { groceryPaved, planGrocery, type GroceryPlan } from './grocery.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
+import { looseBox, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
 import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
-import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
+import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
+import { circleInsideBounds, circleOutOfBox, circleOutOfMound, pushFromOverlap, pushOutOfObstacle, pushOutOfOrientedBox, type Push } from './push-geometry.ts';
+
+export { circleOutOfBox, type Push };
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
 import { TOWN, townBridge, townCrossings } from './town.ts';
 import { SIGNAL_MAST, signalBoxes, type SignalFall, type SignalMast } from './traffic-signals.ts';
@@ -75,6 +80,7 @@ export interface WorldLayout {
   readonly blockCells: ReadonlyMap<number, readonly number[]>;
   readonly beachLine: readonly number[];
   readonly beachFromX: number;
+  readonly grocery?: GroceryPlan;
 }
 
 export interface World extends WorldLayout {
@@ -86,6 +92,7 @@ export interface World extends WorldLayout {
   readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
   readonly signFalls: Map<BeachSign, BeachSignFall>;
   readonly signalFalls: Map<SignalMast, SignalFall>;
+  readonly looseMotions: Map<Knockable, LooseMotion>;
 }
 
 export function stepBreakableProps(world: World, dt: number): void {
@@ -95,6 +102,10 @@ export function stepBreakableProps(world: World, dt: number): void {
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
   for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
   for (const fall of world.signFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, SIGN_FALL.seconds);
+  for (const [prop, motion] of world.looseMotions) stepLooseMotion(prop, motion, dt, (x, z, reach) => blocksNear(world, x, z, reach).some((i) => {
+    const block = world.blocks[i];
+    return !!block && block.height > prop.y && x + reach > block.minX && x - reach < block.maxX && z + reach > block.minZ && z - reach < block.maxZ;
+  }));
 }
 
 export const WORLD = {
@@ -355,11 +366,12 @@ export function buildWorld(map: WorldMap): World {
     map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
+    ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
-    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(),
+    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
 
@@ -369,7 +381,7 @@ export function sandStartAt(world: WorldLayout, x: number): number {
 }
 
 export function surfaceAt(world: World, x: number, z: number): Surface {
-  if (onAnyRoad(world.index, x, z)) return 'road';
+  if (onAnyRoad(world.index, x, z) || (world.grocery && groceryPaved(world.grocery, x, z))) return 'road';
   if (z > shoreAt(world.map, x)) return 'water';
   if (z > sandStartAt(world, x)) return 'sand';
   return 'grass';
@@ -452,7 +464,7 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
         : { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
       continue;
     }
-    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'patio' && obstacle?.kind !== 'hydrant') continue;
+    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'fixture' && obstacle?.kind !== 'patio' && obstacle?.kind !== 'hydrant') continue;
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
     if (obstacle.kind === 'hydrant' && hydrantFall) {
       yield fallenHydrantBounds(obstacle, hydrantFall);
@@ -481,20 +493,6 @@ function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: 
     }
   }
   return [...found];
-}
-
-export interface Push {
-  readonly x: number;
-  readonly z: number;
-  readonly nx: number;
-  readonly nz: number;
-  readonly depth: number;
-  readonly lamp?: TownLamp;
-  readonly bench?: CafeBench;
-  readonly hydrant?: Hydrant;
-  readonly barrel?: BeachBarrel;
-  readonly sign?: BeachSign;
-  readonly mast?: SignalMast;
 }
 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
@@ -590,6 +588,19 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
         return;
       }
     }
+    const loose = (obstacle.kind === 'loose' || obstacle.kind === 'bin') && world.looseMotions.get(obstacle);
+    if (loose) {
+      const solid = looseBox(obstacle, loose);
+      if (bottom < solid.bounds.maxY && bottom + height >= solid.bounds.minY) {
+        const footprint = horizontalFootprint(solid);
+        const push = body
+          ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
+            footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
+          : pushOutOfOrientedBox(x, z, radius, footprint);
+        if (push) consider(body ? { ...push, loose: obstacle } : push);
+      }
+      return;
+    }
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
     if (obstacle.kind === 'hydrant' && hydrantFall) {
       if (body) return;
@@ -615,6 +626,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     else if (bench) consider({ ...push, bench });
     else if (obstacle.kind === 'hydrant') consider({ ...push, hydrant: obstacle });
     else if (obstacle.kind === 'beach-barrel') consider({ ...push, barrel: obstacle });
+    else if (obstacle.kind === 'loose' || obstacle.kind === 'bin') consider({ ...push, loose: obstacle });
     else consider(push);
   });
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
@@ -648,106 +660,6 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (hit) consider({ x: hit.x * cosine + hit.z * sine, z: -hit.x * sine + hit.z * cosine, nx: hit.nx * cosine + hit.nz * sine, nz: -hit.nx * sine + hit.nz * cosine, depth: hit.depth });
   }
   consider(circleInsideBounds(world.map.bounds, x, z, body ? hullReach(body, 1, 0) : radius, body ? hullReach(body, 0, 1) : radius));
-  return best;
-}
-
-function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
-  if (!hit) return null;
-  return { x: hit.nx * hit.overlap, z: hit.nz * hit.overlap, nx: hit.nx, nz: hit.nz, depth: hit.overlap };
-}
-
-function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign | SignalMast>, x: number, z: number, radius: number, body?: Footprint): Push | null {
-  const dx = x - obstacle.x, dz = z - obstacle.z;
-  const round = 'radius' in obstacle;
-  if (round && !body) {
-    const distance = Math.hypot(dx, dz), depth = radius + obstacle.radius - distance;
-    if (depth <= 0) return null;
-    const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
-    return { x: nx * depth, z: nz * depth, nx, nz, depth };
-  }
-  if (!round && body) {
-    return pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
-      obstacle.x, obstacle.z, obstacle.yaw, obstacle.halfWidth, obstacle.halfLength));
-  }
-  const footprint = round ? body : obstacle;
-  if (!footprint) return null;
-  const sine = Math.sin(footprint.yaw), cosine = Math.cos(footprint.yaw);
-  const direction = round ? -1 : 1;
-  const hit = circleOutOfBox({
-    minX: -footprint.halfWidth, maxX: footprint.halfWidth,
-    minZ: -footprint.halfLength, maxZ: footprint.halfLength,
-  }, direction * (dx * cosine - dz * sine), direction * (dx * sine + dz * cosine),
-  round ? obstacle.radius : radius);
-  if (!hit || hit.depth <= 0) return null;
-  return {
-    x: direction * (hit.x * cosine + hit.z * sine), z: direction * (hit.z * cosine - hit.x * sine),
-    nx: direction * (hit.nx * cosine + hit.nz * sine), nz: direction * (hit.nz * cosine - hit.nx * sine), depth: hit.depth,
-  };
-}
-
-function pushOutOfOrientedBox(x: number, z: number, radius: number, box: Footprint & { x: number; z: number }): Push | null {
-  const { yaw, halfWidth, halfLength } = box;
-  const sine = Math.sin(yaw), cosine = Math.cos(yaw);
-  const dx = x - box.x, dz = z - box.z;
-  const hit = circleOutOfBox({ minX: -halfWidth, maxX: halfWidth, minZ: -halfLength, maxZ: halfLength },
-    dx * cosine - dz * sine, dx * sine + dz * cosine, radius);
-  if (!hit) return null;
-  return {
-    x: hit.x * cosine + hit.z * sine, z: -hit.x * sine + hit.z * cosine,
-    nx: hit.nx * cosine + hit.nz * sine, nz: -hit.nx * sine + hit.nz * cosine, depth: hit.depth,
-  };
-}
-
-export function circleOutOfBox(block: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, radius: number): Push | null {
-  const cx = clamp(x, block.minX, block.maxX), cz = clamp(z, block.minZ, block.maxZ);
-  const dx = x - cx, dz = z - cz;
-  const d2 = dx * dx + dz * dz;
-  if (d2 > radius * radius) return null;
-  if (d2 > 1e-8) {
-    const d = Math.sqrt(d2);
-    return { x: (dx / d) * (radius - d), z: (dz / d) * (radius - d), nx: dx / d, nz: dz / d, depth: radius - d };
-  }
-  const exits = [
-    { depth: x - block.minX + radius, nx: -1, nz: 0 },
-    { depth: block.maxX - x + radius, nx: 1, nz: 0 },
-    { depth: z - block.minZ + radius, nx: 0, nz: -1 },
-    { depth: block.maxZ - z + radius, nx: 0, nz: 1 },
-  ].sort((a, b) => a.depth - b.depth);
-  const exit = exits[0];
-  if (!exit) return null;
-  return { x: exit.nx * exit.depth, z: exit.nz * exit.depth, nx: exit.nx, nz: exit.nz, depth: exit.depth };
-}
-
-function circleOutOfMound(mound: MoundSpec, x: number, z: number, radius: number): Push | null {
-  const ux = (x - mound.x) / (mound.rx + radius), uz = (z - mound.z) / (mound.rz + radius);
-  const r = Math.hypot(ux, uz);
-  if (r >= 1) return null;
-  if (r < 1e-6) return { x: mound.rx + radius, z: 0, nx: 1, nz: 0, depth: mound.rx + radius };
-  const ex = mound.x + (ux / r) * (mound.rx + radius), ez = mound.z + (uz / r) * (mound.rz + radius);
-  const gx = ux / (mound.rx + radius), gz = uz / (mound.rz + radius);
-  const g = Math.hypot(gx, gz) || 1;
-  const depth = Math.hypot(ex - x, ez - z);
-  return { x: ex - x, z: ez - z, nx: gx / g, nz: gz / g, depth };
-}
-
-function circleInsideBounds(bounds: WorldMap['bounds'], x: number, z: number, reachX: number, reachZ: number): Push | null {
-  let best: Push | null = null;
-  if (x - reachX < bounds.minX) {
-    const depth = bounds.minX - (x - reachX);
-    best = { x: depth, z: 0, nx: 1, nz: 0, depth };
-  }
-  if (x + reachX > bounds.maxX) {
-    const depth = x + reachX - bounds.maxX;
-    if (!best || depth > best.depth) best = { x: -depth, z: 0, nx: -1, nz: 0, depth };
-  }
-  if (z - reachZ < bounds.minZ) {
-    const depth = bounds.minZ - (z - reachZ);
-    if (!best || depth > best.depth) best = { x: 0, z: depth, nx: 0, nz: 1, depth };
-  }
-  if (z + reachZ > bounds.maxZ) {
-    const depth = z + reachZ - bounds.maxZ;
-    if (!best || depth > best.depth) best = { x: 0, z: -depth, nx: 0, nz: -1, depth };
-  }
   return best;
 }
 

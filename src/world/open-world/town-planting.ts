@@ -2,16 +2,20 @@ import * as THREE from 'three';
 import { lerp } from '../../../sim/math.ts';
 import { along, PLANTING, plantingGrade, type Site, type Yard } from '../../../sim/world/town-planting.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { looseTilt, type Knockable } from '../../../sim/world/loose-props.ts';
+import { looseDelta } from './loose-prop-pose.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
-interface Part { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly size: readonly [number, number, number]; readonly tint: number; readonly reach: number }
+interface Part { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly size: readonly [number, number, number]; readonly tint: number; readonly reach: number; readonly owner?: Knockable }
 
 function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; plants: Part[] } {
   const stone: Part[] = [], steel: Part[] = [], plants: Part[] = [];
+  const owners = new Map(world.scenery.obstacles.flatMap((obstacle) => obstacle.kind === 'bin' ? [[`${obstacle.x},${obstacle.z}`, obstacle] as const] : []));
+  let owner: Knockable | undefined;
   const add = (batch: Part[], site: Site, y: number, size: Part['size'], tint: number, reach = Infinity): void => {
-    batch.push({ ...site, y, size, tint, reach });
+    batch.push({ ...site, y, size, tint, reach, owner: batch === steel ? owner : undefined });
   };
   for (const bed of yard.beds) {
     const g = plantingGrade(world, bed.x, bed.z);
@@ -33,6 +37,7 @@ function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; 
     }
   }
   for (const bin of yard.bins) {
+    owner = owners.get(`${bin.x},${bin.z}`);
     const g = plantingGrade(world, bin.x, bin.z);
     const pad = PLANTING.refusePad;
     const colour = PLANTING.binTints[Math.floor(bin.shade * PLANTING.binTints.length)] ?? PLANTING.binTints[0];
@@ -68,11 +73,15 @@ export function buildTownPlanting(world: World) {
   });
   const foliage = batches.flatMap((batch) => batch.parts === parts.plants ? [batch.mesh] : []);
   for (const mesh of foliage) mesh.layers.set(UNREFLECTED_LAYER);
-  let lastX = Infinity, lastZ = Infinity, lastRange = -1;
+  let lastX = Infinity, lastZ = Infinity, lastRange = -1, lastKnocks = '';
+  const delta = new THREE.Matrix4();
   return {
     group, foliage,
     update(x: number, z: number, range: number): void {
-      if (range === lastRange && Math.hypot(x - lastX, z - lastZ) < PLANTING.refresh) return;
+      let knocks = '';
+      for (const [prop, motion] of world.looseMotions) if (prop.kind === 'bin') knocks += `${motion.x},${motion.z},${motion.yaw},${looseTilt(motion)};`;
+      if (knocks === lastKnocks && range === lastRange && Math.hypot(x - lastX, z - lastZ) < PLANTING.refresh) return;
+      lastKnocks = knocks;
       lastX = x; lastZ = z; lastRange = range;
       const visibleReach = Math.max(PLANTING.minimumRange, range) + PLANTING.farExtra;
       for (const { parts, mesh } of batches) {
@@ -82,6 +91,8 @@ export function buildTownPlanting(world: World) {
           if ((part.x - x) ** 2 + (part.z - z) ** 2 >= cutoff * cutoff) continue;
           rotation.setFromAxisAngle(axis, part.yaw);
           matrix.compose(position.set(part.x, part.y, part.z), rotation, scale.set(...part.size));
+          const motion = part.owner && world.looseMotions.get(part.owner);
+          if (part.owner && motion) matrix.premultiply(looseDelta(part.owner, motion, delta));
           mesh.setMatrixAt(mesh.count, matrix);
           mesh.setColorAt(mesh.count++, tint.setHex(part.tint));
         }

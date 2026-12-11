@@ -1,0 +1,223 @@
+import * as THREE from 'three';
+import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopSpec, type ShopType, type SignFont } from '../../../sim/world/shop-catalog.ts';
+
+export const SHOP_SIGN = {
+  cellWidth: 512,
+  cellHeight: 104,
+  columns: 4,
+  inset: 22,
+  rule: 3,
+  aspect: 512 / 104,
+  bladeCell: 256,
+  bladeColumns: 4,
+  emissive: 0.32,
+} as const;
+
+const FONTS: Record<SignFont, { readonly face: string; readonly weight: string; readonly scale: number; readonly upper: boolean }> = {
+  serif: { face: 'Georgia, "Times New Roman", serif', weight: 'bold', scale: 0.4, upper: false },
+  sans: { face: '"Helvetica Neue", Helvetica, Arial, sans-serif', weight: 'bold', scale: 0.38, upper: true },
+  script: { face: '"Snell Roundhand", "Brush Script MT", "Segoe Script", cursive', weight: 'bold', scale: 0.48, upper: false },
+  slab: { face: 'Rockwell, "Roboto Slab", "Courier New", serif', weight: 'bold', scale: 0.4, upper: true },
+  condensed: { face: '"Arial Narrow", "Avenir Next Condensed", Impact, sans-serif', weight: 'bold', scale: 0.46, upper: true },
+};
+
+const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
+
+export const signRows = (): number => Math.ceil(SHOP_SIGN_NAMES.length / SHOP_SIGN.columns);
+
+function paintName(paint: CanvasRenderingContext2D, left: number, top: number, name: string, spec: ShopSpec): void {
+  const { cellWidth: width, cellHeight: height, inset, rule } = SHOP_SIGN;
+  const font = FONTS[spec.font];
+  paint.fillStyle = css(spec.fascia);
+  paint.fillRect(left, top, width, height);
+  paint.strokeStyle = css(spec.ink);
+  paint.globalAlpha = 0.55;
+  paint.lineWidth = rule;
+  paint.strokeRect(left + inset / 2, top + inset / 3, width - inset, height - inset * 2 / 3);
+  paint.globalAlpha = 1;
+  paint.fillStyle = css(spec.ink);
+  paint.textAlign = 'center';
+  paint.textBaseline = 'alphabetic';
+  paint.font = `${font.weight} ${Math.round(height * font.scale)}px ${font.face}`;
+  paint.fillText(font.upper ? name.toUpperCase() : name, left + width / 2, top + height * 0.6, width - inset * 2.4);
+  paint.font = `bold ${Math.round(height * 0.13)}px "Helvetica Neue", Arial, sans-serif`;
+  paint.fillText(spec.trade, left + width / 2, top + height * 0.84, width - inset * 3);
+}
+
+export function shopSignMaterial(): THREE.MeshStandardMaterial {
+  const { cellWidth, cellHeight, columns } = SHOP_SIGN;
+  const rows = signRows();
+  const sheet = document.createElement('canvas');
+  sheet.width = cellWidth * columns;
+  sheet.height = cellHeight * rows;
+  const paint = sheet.getContext('2d');
+  if (paint) {
+    let index = 0;
+    for (const type of SHOP_TYPES) {
+      for (const name of SHOP_CATALOG[type].names) {
+        paintName(paint, (index % columns) * cellWidth, Math.floor(index / columns) * cellHeight, name, SHOP_CATALOG[type]);
+        index++;
+      }
+    }
+  }
+  const map = new THREE.CanvasTexture(sheet);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const sign = new THREE.MeshStandardMaterial({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: SHOP_SIGN.emissive });
+  sign.customProgramCacheKey = () => 'malibu-shop-fascia-sign';
+  sign.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+#ifdef USE_INSTANCING
+  float signCell = floor(length(instanceMatrix[2].xyz) + 0.5) - 1.0;
+  vec2 signMetres = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+  float signSpan = signMetres.y * ${SHOP_SIGN.aspect.toFixed(4)} / max(signMetres.x, 0.01);
+  float signU = clamp(0.5 + (uv.x - 0.5) / signSpan, 0.012, 0.988);
+  float signV = clamp(uv.y, 0.03, 0.97);
+  float signColumn = mod(signCell, ${columns.toFixed(1)});
+  float signRow = floor(signCell / ${columns.toFixed(1)});
+  vMapUv = vec2((signColumn + signU) / ${columns.toFixed(1)}, 1.0 - (signRow + 1.0 - signV) / ${rows.toFixed(1)});
+  vEmissiveMapUv = vMapUv;
+#endif`);
+  };
+  return sign;
+}
+
+function drawIcon(paint: CanvasRenderingContext2D, type: ShopType, size: number): void {
+  const s = size;
+  paint.beginPath();
+  switch (type) {
+    case 'bakery':
+      paint.ellipse(0, 0, s * 0.3, s * 0.17, 0, 0, Math.PI * 2);
+      paint.fill();
+      paint.globalCompositeOperation = 'destination-out';
+      for (const at of [-0.14, 0, 0.14]) paint.fillRect(s * at - s * 0.015, -s * 0.12, s * 0.03, s * 0.2);
+      paint.globalCompositeOperation = 'source-over';
+      return;
+    case 'surf':
+      paint.ellipse(0, 0, s * 0.09, s * 0.36, 0.35, 0, Math.PI * 2);
+      paint.fill();
+      return;
+    case 'florist':
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2;
+        paint.moveTo(Math.cos(a) * s * 0.15 + s * 0.1, Math.sin(a) * s * 0.15);
+        paint.arc(Math.cos(a) * s * 0.15, Math.sin(a) * s * 0.15, s * 0.1, 0, Math.PI * 2);
+      }
+      paint.fill();
+      return;
+    case 'books':
+      paint.moveTo(-s * 0.3, -s * 0.18); paint.lineTo(0, -s * 0.1); paint.lineTo(s * 0.3, -s * 0.18);
+      paint.lineTo(s * 0.3, s * 0.2); paint.lineTo(0, s * 0.27); paint.lineTo(-s * 0.3, s * 0.2);
+      paint.fill();
+      return;
+    case 'pharmacy':
+      paint.fillRect(-s * 0.08, -s * 0.28, s * 0.16, s * 0.56);
+      paint.fillRect(-s * 0.28, -s * 0.08, s * 0.56, s * 0.16);
+      return;
+    case 'hardware':
+      paint.save(); paint.rotate(-0.6);
+      paint.fillRect(-s * 0.035, -s * 0.12, s * 0.07, s * 0.42);
+      paint.fillRect(-s * 0.16, -s * 0.2, s * 0.32, s * 0.1);
+      paint.restore();
+      return;
+    case 'boutique':
+      paint.lineWidth = s * 0.04;
+      paint.moveTo(-s * 0.3, s * 0.15); paint.lineTo(0, -s * 0.08); paint.lineTo(s * 0.3, s * 0.15); paint.closePath();
+      paint.moveTo(0, -s * 0.08); paint.arc(0, -s * 0.16, s * 0.07, Math.PI / 2, Math.PI * 1.9, true);
+      paint.stroke();
+      return;
+    case 'cafe':
+      paint.fillRect(-s * 0.18, -s * 0.05, s * 0.3, s * 0.26);
+      paint.lineWidth = s * 0.04;
+      paint.arc(s * 0.14, s * 0.08, s * 0.07, -Math.PI / 2, Math.PI / 2);
+      paint.stroke();
+      paint.beginPath();
+      for (const at of [-0.09, 0.03]) { paint.moveTo(s * at, -s * 0.12); paint.quadraticCurveTo(s * (at + 0.06), -s * 0.2, s * at, -s * 0.3); }
+      paint.stroke();
+      return;
+    case 'deli':
+      paint.moveTo(-s * 0.3, s * 0.18); paint.lineTo(s * 0.3, s * 0.18); paint.lineTo(s * 0.18, -s * 0.18); paint.closePath();
+      paint.fill();
+      paint.globalCompositeOperation = 'destination-out';
+      paint.beginPath(); paint.arc(0, s * 0.06, s * 0.05, 0, Math.PI * 2); paint.arc(s * 0.15, s * 0.1, s * 0.035, 0, Math.PI * 2); paint.fill();
+      paint.globalCompositeOperation = 'source-over';
+      return;
+    case 'bikes':
+      paint.lineWidth = s * 0.04;
+      paint.arc(-s * 0.18, s * 0.1, s * 0.13, 0, Math.PI * 2);
+      paint.moveTo(s * 0.31, s * 0.1); paint.arc(s * 0.18, s * 0.1, s * 0.13, 0, Math.PI * 2);
+      paint.moveTo(-s * 0.18, s * 0.1); paint.lineTo(-s * 0.02, -s * 0.12); paint.lineTo(s * 0.18, s * 0.1); paint.lineTo(0, s * 0.1); paint.closePath();
+      paint.stroke();
+      return;
+    case 'records':
+      paint.arc(0, 0, s * 0.3, 0, Math.PI * 2);
+      paint.fill();
+      paint.globalCompositeOperation = 'destination-out';
+      paint.beginPath(); paint.arc(0, 0, s * 0.03, 0, Math.PI * 2); paint.fill();
+      paint.globalCompositeOperation = 'source-over';
+      return;
+    case 'icecream':
+      paint.moveTo(-s * 0.13, -s * 0.02); paint.lineTo(0, s * 0.32); paint.lineTo(s * 0.13, -s * 0.02); paint.closePath();
+      paint.moveTo(s * 0.15, -s * 0.12); paint.arc(0, -s * 0.12, s * 0.15, 0, Math.PI * 2);
+      paint.fill();
+      return;
+    case 'gallery':
+      paint.lineWidth = s * 0.045;
+      paint.strokeRect(-s * 0.26, -s * 0.2, s * 0.52, s * 0.4);
+      paint.moveTo(-s * 0.2, s * 0.14); paint.lineTo(-s * 0.04, -s * 0.06); paint.lineTo(s * 0.06, s * 0.04); paint.lineTo(s * 0.12, -s * 0.02); paint.lineTo(s * 0.2, s * 0.14);
+      paint.fill();
+      return;
+    case 'laundromat':
+      paint.lineWidth = s * 0.04;
+      paint.strokeRect(-s * 0.22, -s * 0.26, s * 0.44, s * 0.52);
+      paint.moveTo(s * 0.13, s * 0.04); paint.arc(0, s * 0.04, s * 0.13, 0, Math.PI * 2);
+      paint.stroke();
+      return;
+    case 'market':
+      paint.arc(0, s * 0.05, s * 0.22, 0, Math.PI * 2);
+      paint.fill();
+      paint.beginPath(); paint.ellipse(s * 0.08, -s * 0.22, s * 0.1, s * 0.045, -0.5, 0, Math.PI * 2); paint.fill();
+      return;
+  }
+}
+
+export function bladeSignMaterial(): THREE.MeshStandardMaterial {
+  const { bladeCell: cell, bladeColumns: columns } = SHOP_SIGN;
+  const rows = Math.ceil(SHOP_TYPES.length / columns);
+  const sheet = document.createElement('canvas');
+  sheet.width = cell * columns;
+  sheet.height = cell * rows;
+  const paint = sheet.getContext('2d');
+  if (paint) {
+    SHOP_TYPES.forEach((type, i) => {
+      const spec = SHOP_CATALOG[type];
+      paint.save();
+      paint.translate((i % columns + 0.5) * cell, (Math.floor(i / columns) + 0.5) * cell);
+      paint.fillStyle = css(spec.fascia);
+      paint.beginPath();
+      paint.arc(0, 0, cell * 0.47, 0, Math.PI * 2);
+      paint.fill();
+      paint.strokeStyle = css(spec.ink);
+      paint.lineWidth = cell * 0.03;
+      paint.beginPath();
+      paint.arc(0, 0, cell * 0.42, 0, Math.PI * 2);
+      paint.stroke();
+      paint.fillStyle = css(spec.ink);
+      paint.strokeStyle = css(spec.ink);
+      drawIcon(paint, type, cell);
+      paint.restore();
+    });
+  }
+  const map = new THREE.CanvasTexture(sheet);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const blade = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: SHOP_SIGN.emissive });
+  blade.customProgramCacheKey = () => 'malibu-shop-blade-sign';
+  blade.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBladeCell;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+  vMapUv = vec2((mod(aBladeCell, ${columns.toFixed(1)}) + uv.x) / ${columns.toFixed(1)}, 1.0 - (floor(aBladeCell / ${columns.toFixed(1)}) + 1.0 - uv.y) / ${rows.toFixed(1)});
+  vEmissiveMapUv = vMapUv;`);
+  };
+  return blade;
+}

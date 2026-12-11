@@ -4,6 +4,9 @@ import { buildingSunSource } from '../../render/building-sun.ts';
 import { duneScrubPosition } from '../../../sim/world/beach-profile.ts';
 import { BENCH_FALL, CAFE_PATIO, tippedBenchPart, type CafeBench, type PatioPart } from '../../../sim/world/cafe-patio.ts';
 import { beachHeightAt, sandStartAt, shoreAt, type Block, type World } from '../../../sim/world/world.ts';
+import { BEACH_LOT, type BeachLotLayout } from '../../../sim/world/beach-lots.ts';
+import { LOOSE_PROPS, looseTilt, type LooseProp } from '../../../sim/world/loose-props.ts';
+import { looseDelta } from './loose-prop-pose.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom } from '../random.ts';
 import type { BoxPlacement } from '../coast/ribbon.ts';
@@ -13,29 +16,18 @@ import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
 const SEAT = { clearance: 0.012, samples: 6, boxHalfHeight: 0.5, pebbleHalfHeight: 0.4253 } as const;
 
 const LOT = {
+  ...BEACH_LOT,
   driveway: [3.1, 4.05, 4.7],
   drivewayInset: 2.55,
   roadBuffer: 1.7,
-  rearDepth: [3.25, 4.85, 6.2],
   deckShare: 0.72,
   deckHeight: 0.14,
   plankEvery: 0.43,
   plankGap: 0.024,
-  planterOffset: CAFE_PATIO.planterOffset,
-  planterSize: CAFE_PATIO.planterSize,
   shrubSize: [1.35, 1.02, 1.35],
   gardenSize: [1.82, 1.17, 1.72],
   rearGardenOffsets: [2.9, 4.45],
   rearGardenSpread: 0.26,
-  fenceHeight: [0.84, 1.17, 1.45],
-  fenceThickness: 0.11,
-  postSize: 0.14,
-  postEvery: 2.1,
-  boundaryInset: 0.85,
-  sideAhead: 1.6,
-  sideBehind: 1.8,
-  binSize: [0.64, 1.0, 0.67],
-  binLid: [0.71, 0.095, 0.73],
   concrete: 0xb5aa98,
   cement: 0xaaa295,
   timber: [0x84715b, 0x9c8871, 0x6b5b50, 0xb6a58e],
@@ -257,6 +249,8 @@ function buildAccessWays(group: THREE.Group, access: readonly BeachAccess[], pav
   group.add(onGround(batch('Beach access gravel verges', seated(gravel, height, true), new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 7), roughness: 0.94 })), 'lot'));
 }
 
+interface LotBin { readonly prop: LooseProp; readonly pieces: BoxList }
+
 function fence(pieces: BoxList, x: number, front: number, back: number, height: number, tint: number): void {
   item(pieces, x, height * 0.355, (front + back) / 2, [LOT.fenceThickness, height * 0.71, back - front], tint);
   for (let z = front; z <= back; z += LOT.postEvery) {
@@ -264,13 +258,11 @@ function fence(pieces: BoxList, x: number, front: number, back: number, height: 
   }
 }
 
-function furnishLot(world: World, block: Block, index: number, pavers: BoxList, timber: BoxList, hardware: BoxList, plants: BoxList, yard: BoxList): void {
-  const style = index % LOT.driveway.length;
+function furnishLot(world: World, lot: BeachLotLayout, index: number, pavers: BoxList, timber: BoxList, bins: LotBin[], plants: BoxList, yard: BoxList): void {
+  const { block, style, side, fence: boundary, planter, bin } = lot;
   const drivewayWidth = LOT.driveway[style] ?? LOT.driveway[0];
   const deckDepth = LOT.rearDepth[style] ?? LOT.rearDepth[0];
-  const fenceHeight = LOT.fenceHeight[style] ?? LOT.fenceHeight[0];
   const paint = LOT.screens[style] ?? LOT.screens[0];
-  const side = index % 2 === 0 ? 1 : -1;
   const x = (block.minX + block.maxX) / 2, span = block.maxX - block.minX;
   const laneX = side > 0 ? block.maxX - LOT.drivewayInset : block.minX + LOT.drivewayInset;
   const driveFrom = Math.max(sandStartAt(world, laneX - drivewayWidth / 2), sandStartAt(world, laneX + drivewayWidth / 2)) + LOT.roadBuffer;
@@ -298,10 +290,8 @@ function furnishLot(world: World, block: Block, index: number, pavers: BoxList, 
     const tint = LOT.timber[(index + p) % LOT.timber.length] ?? LOT.timber[0];
     item(timber, x, LOT.deckHeight / 2, block.maxZ + (p + 0.5) * plankWidth, [span * LOT.deckShare, LOT.deckHeight, plankWidth - LOT.plankGap], tint);
   }
-  const boundary = side > 0 ? block.maxX + LOT.boundaryInset : block.minX - LOT.boundaryInset;
-  fence(timber, boundary, block.minZ - LOT.sideAhead, block.maxZ + deckDepth + LOT.sideBehind, fenceHeight, paint);
-  const plantX = x - side * span * 0.32;
-  const plantZ = block.maxZ + deckDepth + LOT.planterOffset;
+  fence(timber, boundary.x, boundary.z - boundary.halfLength, boundary.z + boundary.halfLength, boundary.height, paint);
+  const plantX = planter.x, plantZ = planter.z;
   item(pavers, plantX, LOT.planterSize[1] / 2, plantZ, LOT.planterSize, LOT.cement);
   item(plants, plantX, LOT.planterSize[1] + LOT.shrubSize[1] / 2, plantZ, LOT.shrubSize, LOT.shrubs[style] ?? LOT.shrubs[0], block.tone * Math.PI);
   for (const [i, offset] of LOT.rearGardenOffsets.entries()) {
@@ -310,10 +300,11 @@ function furnishLot(world: World, block: Block, index: number, pavers: BoxList, 
     item(plants, gardenX, size[1] / 2, plantZ + offset * (1 + block.tone * 0.35), size,
       LOT.shrubs[(style + i) % LOT.shrubs.length] ?? LOT.shrubs[0], block.tone * Math.PI + i);
   }
-  if (style !== 1) {
-    const binX = x - side * span * 0.4, binZ = block.minZ - LOT.binSize[2] * 0.7;
-    item(hardware, binX, LOT.binSize[1] / 2, binZ, LOT.binSize, LOT.bins[style] ?? LOT.bins[0]);
-    item(hardware, binX, LOT.binSize[1] + LOT.binLid[1] / 2, binZ, LOT.binLid, LOT.bins[0]);
+  if (bin) {
+    const pieces: BoxList = [];
+    item(pieces, bin.x, LOT.binSize[1] / 2, bin.z, LOT.binSize, LOT.bins[style] ?? LOT.bins[0]);
+    item(pieces, bin.x, LOT.binSize[1] + LOT.binLid[1] / 2, bin.z, LOT.binLid, LOT.bins[0]);
+    bins.push({ prop: bin, pieces });
   }
 }
 
@@ -378,7 +369,8 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   group.name = 'Malibu beachfront parcels';
   const pavers: BoxList = [], timber: BoxList = [], hardware: BoxList = [], plants: BoxList = [], yard: BoxList = [], stones: BoxList = [];
   const houses = beachHouseRow(world);
-  houses.forEach((block, index) => furnishLot(world, block, index, pavers, timber, hardware, plants, yard));
+  const bins: LotBin[] = [];
+  world.scenery.beachLots.forEach((lot, index) => furnishLot(world, lot, index, pavers, timber, bins, plants, yard));
   const access = [...publicBeachAccess(world, houses), ...coveBeachAccess(world)];
   buildAccessWays(group, access, pavers, hardware, plants, sandHeight);
   const random = seededRandom(world.map.seed ^ 0x478b);
@@ -432,17 +424,41 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   const yardBeds = batch('Coastal planting beds', seated(yard, sandHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.94 }));
   const cobbles = batch('Shingle above high water', seated(stones, sandHeight, false, SEAT.pebbleHalfHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
     new THREE.IcosahedronGeometry(0.5, 0));
-  for (const surface of [ground, yardBeds, cobbles]) onGround(surface, 'lot');
-  group.add(ground, wood, fittings, shrubs, yardBeds, cobbles);
+  for (const surface of [ground, cobbles]) onGround(surface, 'lot');
+  onGround(yardBeds, 'verge');
+  const binMesh = batch('Beachfront refuse bins', bins.flatMap(({ pieces }) => pieces), new THREE.MeshStandardMaterial({ roughness: 0.76 }));
+  binMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  if (binMesh.boundingSphere) binMesh.boundingSphere.radius += LOOSE_PROPS.reach;
+  group.add(ground, wood, fittings, binMesh, shrubs, yardBeds, cobbles);
   for (const mesh of [wood, fittings]) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     if (mesh.boundingSphere) mesh.boundingSphere.radius += BENCH_FALL.indexMargin;
   }
   const transform = new THREE.Object3D();
   const renderedFalls = new Map<CafeBench, number>();
+  const renderedBins = new Map<LooseProp, string>();
+  const delta = new THREE.Matrix4(), piece = new THREE.Matrix4(), binTransform = new THREE.Object3D();
   return {
     group, overlays: [shrubs],
     update() {
+      let first = 0;
+      for (const { prop, pieces } of bins) {
+        const motion = world.looseMotions.get(prop);
+        const pose = motion ? `${motion.x},${motion.z},${motion.yaw},${looseTilt(motion)}` : '';
+        if (motion && renderedBins.get(prop) !== pose) {
+          renderedBins.set(prop, pose);
+          looseDelta(prop, motion, delta);
+          pieces.forEach((box, i) => {
+            binTransform.position.set(box.x, box.y, box.z);
+            binTransform.rotation.y = box.yaw;
+            binTransform.scale.set(...box.size);
+            binTransform.updateMatrix();
+            binMesh.setMatrixAt(first + i, piece.multiplyMatrices(delta, binTransform.matrix));
+          });
+          binMesh.instanceMatrix.needsUpdate = true;
+        }
+        first += pieces.length;
+      }
       for (const [bench, fall] of world.benchFalls) {
         const pieces = benches.get(bench);
         if (!pieces || renderedFalls.get(bench) === fall.elapsed) continue;

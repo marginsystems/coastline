@@ -1,0 +1,159 @@
+import * as THREE from 'three';
+import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-facade.ts';
+import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
+import { awningShape, SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
+import { interiorCode } from './shop-interiors.ts';
+import type { AddPart, ArchitecturePart } from './town-architecture.ts';
+
+export const SHOPFRONT_LOOK = {
+  paneOutset: 0.065,
+  glazing: 0xa8b7b5,
+  frame: 0x2c2f31,
+  brass: 0xb08d57,
+  lamp: 0xffd9a5,
+  riserShade: 0.72,
+  capShade: 0.62,
+  pilaster: [0.18, 0.16],
+  lampEvery: 2.4,
+  lampArm: [0.04, 0.04, 0.42],
+  lampShade: [0.2, 0.09, 0.16],
+  doorLeaf: 2.2,
+  stile: 0.075,
+  frameDepth: 0.12,
+  sliderHousing: [0.18, 0.22],
+  armSize: 0.035,
+  beamSize: 0.08,
+} as const;
+
+export interface ShopfrontSink {
+  readonly add: AddPart;
+  readonly last: () => ArchitecturePart | undefined;
+  readonly link: (pane: ArchitecturePart, glass: ArchitecturePart) => void;
+}
+
+const shade = (hex: number, amount: number): number => new THREE.Color(hex).multiplyScalar(amount).getHex();
+
+function vitrine(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number): void {
+  const { add } = sink;
+  const spec = SHOP_CATALOG[unit.type];
+  const { depth, thickness, frame } = DISPLAY_GLASS;
+  const height = unit.head - unit.sill, y = unit.sill + height / 2, reach = depth + thickness / 2;
+  add('metal', span.u, unit.sill / 2, reach / 2, [span.width + 0.08, unit.sill, reach + 0.02], shade(spec.fascia, SHOPFRONT_LOOK.riserShade));
+  add('metal', span.u, unit.head + 0.045, reach / 2, [span.width + 0.08, 0.09, reach + 0.03], shade(spec.fascia, SHOPFRONT_LOOK.capShade));
+  add('metal', span.u, unit.sill + 0.02, reach / 2, [span.width - 0.06, 0.04, reach - 0.06], shade(spec.wall, 0.8));
+  add('interior', span.u, y, SHOPFRONT_LOOK.paneOutset, [span.width, height, interiorCode(unit.type)], 0xffffff);
+  const pane = sink.last();
+  add('window', span.u, y, depth, [span.width - frame, height - frame, thickness], SHOPFRONT_LOOK.glazing);
+  const glass = sink.last();
+  if (pane && glass) sink.link(pane, glass);
+  for (const side of [-1, 1]) {
+    add('window', span.u + side * (span.width / 2 - frame / 2), y, reach / 2 + 0.03, [thickness, height - frame, reach - 0.1], SHOPFRONT_LOOK.glazing);
+  }
+  for (const part of displayCaseFrame(span.u, y, span.width, height)) add('metal', part.u, part.y, part.outset, part.size, trim);
+  add('lit', span.u, unit.head - 0.05, reach * 0.55, [span.width * 0.82, 0.03, 0.06], SHOPFRONT_LOOK.lamp);
+}
+
+function door(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number): ArchitecturePart | undefined {
+  const { add } = sink;
+  const { stile, frameDepth, doorLeaf } = SHOPFRONT_LOOK;
+  const top = unit.head;
+  for (const side of [-1, 1]) add('metal', span.u + side * (span.width / 2 + stile / 2), top / 2, frameDepth / 2, [stile, top, frameDepth], trim);
+  if (unit.sliding) {
+    const [height, reach] = SHOPFRONT_LOOK.sliderHousing;
+    add('metal', span.u, top - height / 2, reach / 2 + 0.06, [span.width + 0.2, height, reach], trim);
+    add('metal', span.u, 0.012, 0.16, [span.width, 0.024, 0.08], SHOPFRONT_LOOK.frame);
+    return undefined;
+  }
+  const leaf = Math.min(doorLeaf, top - 0.3);
+  add('metal', span.u, leaf + 0.04, frameDepth / 2, [span.width, 0.08, frameDepth], trim);
+  add('window', span.u, (leaf + 0.08 + top) / 2, frameDepth / 2, [span.width - 0.04, top - leaf - 0.1, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
+  const inner = span.width - stile * 2;
+  for (const side of [-1, 1]) add('metal', span.u + side * (span.width / 2 - stile / 2), leaf / 2, 0.11, [stile, leaf, 0.05], trim);
+  add('metal', span.u, leaf - stile / 2, 0.11, [inner, stile, 0.05], trim);
+  add('metal', span.u, 0.14, 0.11, [inner, 0.28, 0.05], SHOPFRONT_LOOK.brass);
+  add('window', span.u, (leaf + 0.28) / 2, 0.11, [inner, leaf - 0.28 - stile, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
+  const glass = sink.last();
+  add('metal', span.u, 1.05, 0.16, [inner * 0.8, 0.035, 0.035], SHOPFRONT_LOOK.brass);
+  return glass;
+}
+
+function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: number): void {
+  const { add } = sink;
+  const spec = SHOP_CATALOG[unit.type];
+  const entrance = bay.door;
+  if (!entrance) return;
+  const full = bay.role === 'entry';
+  const glazed = full ? { u: bay.u, width: bay.width } : entrance;
+  add('interior', glazed.u, unit.head / 2 + 0.01, SHOPFRONT_LOOK.paneOutset, [glazed.width, unit.head - 0.02, interiorCode(unit.type)], 0xffffff);
+  const pane = sink.last();
+  const glass = door(sink, unit, entrance, trim);
+  if (pane && glass) sink.link(pane, glass);
+  if (!full) return;
+  const side = (bay.width - entrance.width) / 2 - SHOPFRONT_LOOK.stile;
+  if (side < 0.2) return;
+  for (const direction of [-1, 1]) {
+    const u = bay.u + direction * (entrance.width / 2 + SHOPFRONT_LOOK.stile + side / 2);
+    add('metal', u, unit.sill / 2, 0.09, [side, unit.sill, 0.14], shade(spec.fascia, SHOPFRONT_LOOK.riserShade));
+    add('window', u, (unit.sill + unit.head) / 2, 0.1, [side, unit.head - unit.sill, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
+    add('metal', u + direction * side / 2, unit.head / 2, 0.08, [SHOPFRONT_LOOK.stile, unit.head, SHOPFRONT_LOOK.frameDepth], trim);
+  }
+}
+
+function fascia(sink: ShopfrontSink, unit: ShopUnit): void {
+  const { add } = sink;
+  const spec = SHOP_CATALOG[unit.type];
+  const { fasciaGap, fasciaHeight, fasciaDepth } = SHOPFRONT;
+  const y = unit.head + fasciaGap + fasciaHeight / 2;
+  add('metal', unit.u, y, fasciaDepth / 2, [unit.width, fasciaHeight, fasciaDepth], spec.fascia);
+  add('sign', unit.u, y, fasciaDepth + 0.004, [unit.width - 0.08, fasciaHeight - 0.06, 1 + unit.signIndex], 0xffffff);
+  add('metal', unit.u, y + fasciaHeight / 2 + 0.035, fasciaDepth / 2 + 0.03, [unit.width + 0.12, 0.07, fasciaDepth + 0.08], shade(spec.fascia, SHOPFRONT_LOOK.capShade));
+  const [pilasterWidth, pilasterDepth] = SHOPFRONT_LOOK.pilaster;
+  for (const side of [-1, 1]) {
+    add('metal', unit.u + side * (unit.width / 2 + pilasterWidth / 2), (y + fasciaHeight / 2) / 2, pilasterDepth / 2, [pilasterWidth, y + fasciaHeight / 2, pilasterDepth], shade(spec.fascia, SHOPFRONT_LOOK.capShade));
+  }
+  const lamps = Math.max(2, Math.round(unit.width / SHOPFRONT_LOOK.lampEvery));
+  const [armWidth, armHeight, armReach] = SHOPFRONT_LOOK.lampArm;
+  for (let i = 0; i < lamps; i++) {
+    const u = unit.u + ((i + 0.5) / lamps - 0.5) * unit.width;
+    add('metal', u, y + fasciaHeight / 2 + 0.12, fasciaDepth + armReach / 2, [armWidth, armHeight, armReach], SHOPFRONT_LOOK.frame);
+    add('lit', u, y + fasciaHeight / 2 + 0.08, fasciaDepth + armReach, SHOPFRONT_LOOK.lampShade, SHOPFRONT_LOOK.lamp);
+  }
+}
+
+function awningFrame(sink: ShopfrontSink, unit: ShopUnit): void {
+  const { add } = sink;
+  const { mount, reach, fall, overhang, width } = awningShape(unit);
+  const arm = overhang ? SHOPFRONT_LOOK.beamSize : SHOPFRONT_LOOK.armSize;
+  const slope = Math.atan2(fall, reach);
+  add('metal', unit.u, mount - fall - arm / 2, reach, [width, arm, arm], SHOPFRONT_LOOK.frame);
+  add('metal', unit.u, mount + 0.02, 0.04, [width, 0.05, 0.08], SHOPFRONT_LOOK.frame);
+  for (const side of [-1, 1]) {
+    add('metal', unit.u + side * (width / 2 - arm / 2), mount - fall / 2, reach / 2, [arm, arm, Math.hypot(reach, fall)], SHOPFRONT_LOOK.frame, slope);
+  }
+}
+
+function blade(sink: ShopfrontSink, unit: ShopUnit): void {
+  if (unit.blade === 0) return;
+  const u = unit.u + unit.blade * (unit.width / 2 - 0.25);
+  const y = unit.head + SHOPFRONT.fasciaGap + SHOPFRONT.fasciaHeight + 0.62;
+  sink.add('metal', u, y + 0.38, SHOPFRONT.bladeOut / 2, [0.04, 0.04, SHOPFRONT.bladeOut + 0.1], SHOPFRONT_LOOK.frame);
+  sink.add('metal', u, y + 0.38, 0.03, [0.16, 0.2, 0.06], SHOPFRONT_LOOK.frame);
+}
+
+export const bladePosition = (unit: ShopUnit) => ({
+  u: unit.u + unit.blade * (unit.width / 2 - 0.25),
+  y: unit.head + SHOPFRONT.fasciaGap + SHOPFRONT.fasciaHeight + 0.62,
+  outset: SHOPFRONT.bladeOut * 0.55,
+});
+
+export function shopfrontPieces(sink: ShopfrontSink, unit: ShopUnit): void {
+  const spec = SHOP_CATALOG[unit.type];
+  const trim = spec.fascia === 0xf4f6f3 || spec.fascia === 0xf5f4f0 ? SHOPFRONT_LOOK.frame : shade(spec.fascia, 0.55);
+  for (const bay of unit.bays) {
+    if (bay.vitrine) vitrine(sink, unit, bay.vitrine, trim);
+    if (bay.door) entryBay(sink, unit, bay, trim);
+  }
+  fascia(sink, unit);
+  awningFrame(sink, unit);
+  blade(sink, unit);
+}

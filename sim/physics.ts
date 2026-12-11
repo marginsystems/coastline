@@ -8,6 +8,8 @@ import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
 import { tippedBenchPart, type CafeBench, type PatioPart } from './world/cafe-patio.ts';
 import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
+import { looseBox, type Knockable } from './world/loose-props.ts';
+import { groceryDriveNear } from './world/grocery.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
 import { roadSample } from './world/roads.ts';
 import { fallenHydrantPose } from './world/hydrant-fall.ts';
@@ -135,6 +137,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
         const cx = mid.x + mid.nx * lat;
         const cz = mid.z + mid.nz * lat;
         if (malibu.garages.some((g) => M.hypot(g.x - cx, g.z - cz) < 12)) continue;
+        if (malibu.grocery && groceryDriveNear(malibu.grocery, cx, cz, step * 0.5 + TOWN.sidewalkWidth)) continue;
         world.createCollider(
           RAPIER.ColliderDesc.cuboid(TOWN.sidewalkWidth * 0.48, curbTop * 0.5, step * 0.44)
             .setTranslation(cx, curbTop * 0.5, cz)
@@ -193,6 +196,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const barrelColliders = new Map<BeachBarrel, { collider: RapierCollider; elapsed: number }>();
   const signColliders = new Map<BeachSign, { colliders: RapierCollider[]; elapsed: number }>();
   const signalColliders = new Map<SignalMast, { colliders: RapierCollider[]; seconds: number }>();
+  const looseColliders = new Map<Knockable, { collider: RapierCollider; pose: string }>();
   for (const obstacle of malibu.scenery.obstacles) {
     if (obstacle.kind === 'beach-sign') {
       const fall = malibu.signFalls.get(obstacle);
@@ -216,6 +220,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     const placed = world.createCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
     if (obstacle.kind === 'hydrant') hydrantColliders.set(obstacle, { collider: placed, elapsed: 0 });
     if (obstacle.kind === 'beach-barrel') barrelColliders.set(obstacle, { collider: placed, elapsed: 0 });
+    if (obstacle.kind === 'loose' || obstacle.kind === 'bin') looseColliders.set(obstacle, { collider: placed, pose: '' });
     if (obstacle.kind === 'patio' && obstacle.part.bench) {
       const { bench } = obstacle.part;
       let benchShapes = benchColliders.get(bench);
@@ -360,6 +365,22 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     return dirty;
   };
 
+  const updateLooseColliders = (): boolean => {
+    let dirty = false;
+    for (const [prop, motion] of malibu.looseMotions) {
+      const shape = looseColliders.get(prop);
+      if (!shape) continue;
+      const { centre, rotation } = looseBox(prop, motion);
+      const pose = `${centre.x},${centre.y},${centre.z},${rotation.x},${rotation.y},${rotation.z}`;
+      if (shape.pose === pose) continue;
+      shape.collider.setTranslation(centre);
+      shape.collider.setRotation(rotation);
+      shape.pose = pose;
+      dirty = true;
+    }
+    return dirty;
+  };
+
   updateLampColliders();
   updateBenchColliders();
   updateHydrantColliders();
@@ -373,6 +394,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     if (updateBarrelColliders()) dirty = true;
     if (updateSignColliders()) dirty = true;
     if (updateSignalColliders()) dirty = true;
+    if (updateLooseColliders()) dirty = true;
     for (const { pane, storefront } of storefrontPanes.values()) {
       if (storefront.impact && pane.isEnabled()) {
         pane.setEnabled(false);

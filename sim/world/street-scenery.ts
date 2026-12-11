@@ -4,13 +4,17 @@ import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
 import { BENCH_FALL, planCafePatios, type CafePatio, type PatioPart } from './cafe-patio.ts';
+import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
+import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
+import { planStreetFurniture, type StreetFixture } from './street-furniture.ts';
+import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
 import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
-import type { WorldLayout } from './world.ts';
+import { beachHeightAt, type WorldLayout } from './world.ts';
 
 const HYDRANTS = {
   every: 3,
@@ -54,7 +58,11 @@ export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly
   | { readonly kind: 'tree'; readonly radius: number }
   | BeachBarrel
   | Hydrant
-  | ({ readonly kind: 'planter' | 'bin' | 'building-trim' } & BoxFootprint)
+  | ({ readonly kind: 'planter' | 'building-trim' | 'fence' } & BoxFootprint)
+  | ({ readonly kind: 'bin' } & BoxFootprint)
+  | Omit<LooseProp, 'x' | 'y' | 'z' | 'height'>
+  | Omit<StreetFixture, 'x' | 'y' | 'z' | 'height'>
+  | ({ readonly kind: 'fixture' } & BoxFootprint)
   | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
 ));
 
@@ -66,6 +74,8 @@ export interface StreetScenery {
   readonly beachSigns: readonly BeachSign[];
   readonly signalMasts: ReadonlyMap<string, readonly SignalMast[]>;
   readonly cafePatios: readonly CafePatio[];
+  readonly furniture: ReturnType<typeof planStreetFurniture>;
+  readonly beachLots: readonly BeachLotLayout[];
   readonly obstacles: readonly StreetObstacle[];
 }
 
@@ -105,12 +115,14 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   if (world.blocks.some((block) => block.openingLot)) {
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
+  trees.push(...world.grocery?.trees ?? []);
   const hydrants = planHydrants(world);
   const beachBarrels = planBeachBarrels(world);
   const beachSigns = planBeachSigns(world);
   const signalMasts = new Map(crossings.map((crossing) => [crossing.road.id, planSignalMasts(crossing)]));
   const cafePatios = planCafePatios(world.blocks);
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
+  obstacles.push(...shopfrontObstacles(world));
   for (const patio of cafePatios) {
     for (const part of patio.parts) {
       const { x, y, z, size: [width, height, depth] } = part;
@@ -135,7 +147,15 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { x, z, yaw } = bin;
     obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
   }
-  return { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, obstacles };
+  const furniture = planStreetFurniture(world.blocks);
+  obstacles.push(...furniture.loose, ...furniture.fixtures);
+  const beachLots = planBeachLots(world.blocks, (x, z) => beachHeightAt(world, x, z));
+  for (const lot of beachLots) {
+    obstacles.push(lot.fence, lot.planter);
+    if (lot.bin) obstacles.push(lot.bin);
+  }
+  obstacles.push(...world.grocery?.obstacles ?? []);
+  return { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, beachLots, obstacles };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
@@ -151,7 +171,8 @@ export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: 
 
 export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof obstacleBounds> {
   const bounds = obstacleBounds(obstacle);
-  const reach = obstacle.kind === 'hydrant' ? HYDRANT_FALL.reach : obstacle.kind === 'beach-barrel' ? BARREL_FALL.reach : 0;
+  const reach = obstacle.kind === 'hydrant' ? HYDRANT_FALL.reach : obstacle.kind === 'beach-barrel' ? BARREL_FALL.reach
+    : obstacle.kind === 'loose' || obstacle.kind === 'bin' ? LOOSE_PROPS.reach + obstacle.height : 0;
   if (reach) {
     bounds.minX -= reach;
     bounds.maxX += reach;

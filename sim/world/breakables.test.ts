@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import { createCar, type CarState } from '../car.ts';
+import { DT } from '../clock.ts';
+import { createRapierPhysics } from '../physics.ts';
+import { POLE_BREAK, PROP_RESPONSE, type PoleKind } from './breakables.ts';
+import { collideCar } from './drive.ts';
+import { looseBox, looseResting, LOOSE_PROPS, type Knockable } from './loose-props.ts';
+import { MALIBU } from './malibu.ts';
+import type { Push } from './push-geometry.ts';
+import type { StreetObstacle } from './street-scenery.ts';
+import { VEHICLES } from './vehicle-contact.ts';
+import { buildWorld, pushOutOfBlocks, stepBreakableProps, type World } from './world.ts';
+
+const BODY = VEHICLES.coupe;
+const REACH = Math.hypot(BODY.halfWidth, BODY.halfLength);
+const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+
+interface Approach { readonly x: number; readonly z: number; readonly yaw: number }
+
+function approach(world: World, x: number, z: number, bottom: number, tag: (push: Push) => boolean): Approach | null {
+  for (const yaw of HEADINGS) {
+    for (const gap of [2, 2.3, 2.6]) {
+      const ax = x - Math.sin(yaw) * gap, az = z - Math.cos(yaw) * gap;
+      const push = pushOutOfBlocks(world, ax, az, REACH, bottom, BODY.height, { ...BODY, yaw });
+      if (push && tag(push)) return { x: ax, z: az, yaw };
+    }
+  }
+  return null;
+}
+
+function clearApproach(world: World, obstacle: StreetObstacle, roomBeyond = 0): Approach | null {
+  const index = world.scenery.obstacles.indexOf(obstacle);
+  const obstacleCells = new Map(Array.from(world.obstacleCells, ([key, entries]) => [key, entries.filter((i) => i !== index)]));
+  const without = { ...world, obstacleCells };
+  for (let turn = 0; turn < 16; turn++) {
+    const yaw = turn * Math.PI / 8;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const ahead = (step: number): boolean => !pushOutOfBlocks(without, obstacle.x + dx * step, obstacle.z + dz * step, 0.5, obstacle.y, 1);
+    if (roomBeyond > 0 && ![0.5, 1, 1.5, 2].filter((step) => step <= roomBeyond).every(ahead)) continue;
+    for (let gap = 1.8; gap <= 3.2; gap += 0.1) {
+      const ax = obstacle.x - dx * gap, az = obstacle.z - dz * gap;
+      const body = { ...BODY, yaw };
+      if (pushOutOfBlocks(without, ax, az, REACH, obstacle.y, BODY.height, body) || pushOutOfBlocks(without, ax - dx * 2, az - dz * 2, REACH, obstacle.y, BODY.height, body)) continue;
+      const hit = pushOutOfBlocks(world, ax, az, REACH, obstacle.y, BODY.height, body);
+      if (hit && hit.nx * dx + hit.nz * dz < -0.92) return { x: ax, z: az, yaw };
+    }
+  }
+  return null;
+}
+
+function ram(world: World, from: Approach, speed: number, bottom: number): CarState {
+  const car = createCar(world.loopTrack);
+  Object.assign(car, { x: from.x, z: from.z, yaw: from.yaw, vx: Math.sin(from.yaw) * speed, vz: Math.cos(from.yaw) * speed });
+  collideCar(car, world, bottom);
+  return car;
+}
+
+const forward = (car: CarState, from: Approach): number => car.vx * Math.sin(from.yaw) + car.vz * Math.cos(from.yaw);
+
+interface PoleCase {
+  readonly name: string;
+  readonly kind: PoleKind;
+  readonly find: (world: World) => { readonly x: number; readonly z: number; readonly bottom: number; readonly tag: (push: Push) => boolean; readonly broken: () => boolean } | null;
+}
+
+const lampOn = (roadKind: string): PoleCase['find'] => (world) => {
+  for (const row of world.lampRows) {
+    if (row.road.kind !== roadKind) continue;
+    for (const lamp of row.lamps) {
+      const tag = (push: Push): boolean => push.lamp === lamp;
+      if (approach(world, lamp.x, lamp.z, 0, tag)) return { x: lamp.x, z: lamp.z, bottom: 0, tag, broken: () => world.lampFalls.has(lamp) };
+    }
+  }
+  return null;
+};
+
+const POLES: readonly PoleCase[] = [
+  { name: 'street lamp', kind: 'street-lamp', find: lampOn('street') },
+  { name: 'highway lamp', kind: 'street-lamp', find: lampOn('highway') },
+  { name: 'canyon lamp', kind: 'street-lamp', find: lampOn('canyon') },
+  {
+    name: 'signal mast', kind: 'signal-mast', find: (world) => {
+      for (const masts of world.scenery.signalMasts.values()) for (const mast of masts) {
+        const tag = (push: Push): boolean => push.mast === mast;
+        if (approach(world, mast.x, mast.z, 0, tag)) return { x: mast.x, z: mast.z, bottom: 0, tag, broken: () => world.signalFalls.has(mast) };
+      }
+      return null;
+    },
+  },
+  {
+    name: 'beach sign', kind: 'beach-sign', find: (world) => {
+      for (const sign of world.scenery.beachSigns) {
+        const tag = (push: Push): boolean => push.sign === sign;
+        if (approach(world, sign.x, sign.z, 0, tag)) return { x: sign.x, z: sign.z, bottom: 0, tag, broken: () => world.signFalls.has(sign) };
+      }
+      return null;
+    },
+  },
+];
+
+for (const pole of POLES) {
+  test(`a ${pole.name} holds below its break speed, then breaks, slows the car and stays down`, () => {
+    const world = buildWorld(MALIBU);
+    const target = pole.find(world);
+    assert.ok(target, `no reachable ${pole.name}`);
+    const from = approach(world, target.x, target.z, target.bottom, target.tag);
+    assert.ok(from);
+    const rule = POLE_BREAK[pole.kind];
+    const slow = ram(world, from, rule.breakSpeed - 0.5, target.bottom);
+    assert.equal(target.broken(), false);
+    assert.ok(forward(slow, from) <= 0);
+    const speed = rule.breakSpeed + 2;
+    const fast = ram(world, from, speed, target.bottom);
+    assert.ok(target.broken());
+    assert.ok(forward(fast, from) > 0 && forward(fast, from) < speed);
+    for (let t = 0; t < 30; t += 0.5) stepBreakableProps(world, 0.5);
+    assert.ok(target.broken());
+    assert.equal(approach(world, target.x, target.z, target.bottom, target.tag), null);
+  });
+}
+
+const KNOCKABLE_MODELS = ['delivery-box', 'refuse-bin', 'cafe-chair', 'cafe-table', 'service-bin', 'lot-bin'] as const;
+
+function knockables(world: World): Knockable[] {
+  return world.scenery.obstacles.flatMap((obstacle): Knockable[] => obstacle.kind === 'loose' || obstacle.kind === 'bin' ? [obstacle] : []);
+}
+
+function isolate(world: World, prop: Knockable): World {
+  const keep = (i: number): boolean => {
+    const other = world.scenery.obstacles[i];
+    return other === prop || (other?.kind !== 'loose' && other?.kind !== 'bin');
+  };
+  return { ...world, obstacleCells: new Map(Array.from(world.obstacleCells, ([key, entries]) => [key, entries.filter(keep)])) };
+}
+
+const modelOf = (prop: Knockable): string => prop.kind === 'bin' ? 'service-bin' : prop.model;
+
+test('every light prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
+  const world = buildWorld(MALIBU);
+  for (const model of KNOCKABLE_MODELS) {
+    const props = knockables(world).filter((prop) => modelOf(prop) === model);
+    assert.ok(props.length > 0, `no ${model} placed`);
+    let checked = false;
+    for (const prop of props) {
+      const isolated = isolate(world, prop);
+      const roomy = clearApproach(isolated, prop, 2);
+      const from = roomy ?? clearApproach(isolated, prop);
+      if (!from) continue;
+      const crawl = ram(isolated, from, LOOSE_PROPS.knockSpeed * 0.7, prop.y);
+      assert.ok(crawl.wallContact && forward(crawl, from) < LOOSE_PROPS.knockSpeed * 0.7, `${model} should block a crawl`);
+      assert.equal(world.looseMotions.has(prop), false, `${model} must not be knocked by a crawl`);
+      const speed = 9;
+      const car = ram(isolated, from, speed, prop.y);
+      const motion = world.looseMotions.get(prop);
+      assert.ok(motion, `${model} should be knocked`);
+      assert.ok(forward(car, from) > speed * 0.85, `${model} barely slows the car`);
+      for (let i = 0; i < 600; i++) stepBreakableProps(world, DT);
+      assert.ok(looseResting(motion));
+      const moved = Math.hypot(motion.x - prop.x, motion.z - prop.z);
+      assert.ok(moved > (roomy ? 0.3 : 0.05) && moved <= LOOSE_PROPS.reach + 1e-6, `${model} moved ${moved}`);
+      assert.ok(motion.vx * Math.sin(from.yaw) + motion.vz * Math.cos(from.yaw) >= 0);
+      const box = looseBox(prop, motion);
+      assert.ok(pushOutOfBlocks(world, box.centre.x, box.centre.z, 0.35, prop.y, 1.78), `${model} stays solid on foot where it lands`);
+      checked = true;
+      break;
+    }
+    assert.ok(checked, `no ${model} with a clear approach`);
+  }
+});
+
+test('heavy fixtures and planters stay solid at speed', () => {
+  const world = buildWorld(MALIBU);
+  for (const kind of ['fixture', 'planter', 'tree', 'fence'] as const) {
+    const solid = world.scenery.obstacles.find((obstacle) => obstacle.kind === kind && clearApproach(world, obstacle));
+    assert.ok(solid, `no reachable ${kind}`);
+    const from = clearApproach(world, solid);
+    assert.ok(from);
+    const car = ram(world, from, 14, solid.y);
+    assert.ok(forward(car, from) <= 0, `${kind} should stop the car`);
+  }
+});
+
+test('every placed street obstacle has a declared response and a Rapier collider for players on foot', async () => {
+  await RAPIER.init();
+  const world = buildWorld(MALIBU);
+  const physics = createRapierPhysics(RAPIER, world);
+  try {
+    const kinds = new Set<StreetObstacle['kind']>();
+    for (const obstacle of world.scenery.obstacles) {
+      kinds.add(obstacle.kind);
+      assert.ok(obstacle.kind in PROP_RESPONSE);
+      if (obstacle.kind === 'building-trim' || obstacle.kind === 'beach-sign' || obstacle.kind === 'signal-mast') continue;
+      const y = obstacle.y + obstacle.height / 2;
+      const down = physics.ray({ x: obstacle.x, y: y + 3, z: obstacle.z }, { x: 0, y: -1, z: 0 }, 3.2);
+      assert.ok(down && down.t < 3.05, `${obstacle.kind} ${'model' in obstacle ? obstacle.model : ''} at ${obstacle.x.toFixed(1)},${obstacle.z.toFixed(1)} has no collider`);
+    }
+    for (const kind of ['loose', 'fixture', 'bin', 'planter', 'patio', 'hydrant', 'fence'] as const) assert.ok(kinds.has(kind), `no ${kind} placed`);
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('knocked props settle identically across two runs', () => {
+  const run = (): string => {
+    const world = buildWorld(MALIBU);
+    const trace: number[] = [];
+    for (const prop of knockables(world)) {
+      const from = clearApproach(world, prop);
+      if (from) ram(world, from, 11, prop.y);
+    }
+    for (let i = 0; i < 480; i++) stepBreakableProps(world, DT);
+    for (const motion of world.looseMotions.values()) trace.push(motion.x, motion.z, motion.yaw, motion.elapsed);
+    return trace.join(',');
+  };
+  const first = run();
+  assert.ok(first.length > 0);
+  assert.equal(first, run());
+});
+
+test('a knocked prop takes its Rapier collider with it', async () => {
+  await RAPIER.init();
+  const world = buildWorld(MALIBU);
+  const physics = createRapierPhysics(RAPIER, world);
+  try {
+    const prop = knockables(world).find((candidate) => clearApproach(isolate(world, candidate), candidate, 2));
+    assert.ok(prop);
+    const from = clearApproach(isolate(world, prop), prop, 2);
+    assert.ok(from);
+    const top = prop.y + prop.height + 2;
+    const down = { x: 0, y: -1, z: 0 };
+    assert.ok(physics.ray({ x: prop.x, y: top, z: prop.z }, down, prop.height + 2.2));
+    ram(isolate(world, prop), from, 11, prop.y);
+    for (let i = 0; i < 600; i++) stepBreakableProps(world, DT);
+    physics.syncStorefronts();
+    const motion = world.looseMotions.get(prop);
+    assert.ok(motion);
+    const box = looseBox(prop, motion);
+    assert.ok(Math.hypot(box.centre.x - prop.x, box.centre.z - prop.z) > 1);
+    const hit = physics.ray({ x: box.centre.x, y: top, z: box.centre.z }, down, top - prop.y + 0.2);
+    assert.ok(hit && Math.abs(top - hit.t - box.bounds.maxY) < 0.05, `collider top ${hit ? top - hit.t : "none"} vs ${box.bounds.maxY}`);
+    const rest = physics.ray({ x: prop.x, y: top, z: prop.z }, down, top - prop.y - 0.05);
+    assert.equal(rest, null);
+  } finally {
+    physics.dispose();
+  }
+});

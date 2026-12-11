@@ -1,6 +1,7 @@
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
+import { insideRect } from './grocery.ts';
 import { garageApronDistance, garageWall, GARAGE_SITE } from './garage-site.ts';
 import { hillsHeightAt } from './mound-height.ts';
 import { nearestRoad, onAnyRoad, roadSample, ROADS } from './roads.ts';
@@ -133,6 +134,7 @@ function clearSite(world: WorldLayout, crossings: readonly Crossing[], spot: Gro
   if (world.garages.some((garage) => garageApronDistance(garage, x, z) < radius + PLANTING.sidewalkBuffer)) return false;
   if (world.ramps.some((ramp) => M.hypot(x - ramp.x, z - ramp.z) < M.hypot(ramp.length, ramp.width) / 2 + radius)) return false;
   if (world.lampPosts.some((lamp) => M.hypot(x - lamp.x, z - lamp.z) < PLANTING.lampClearance + radius)) return false;
+  if (world.grocery && insideRect(world.grocery.site, x, z, radius)) return false;
   for (const id of blocksNear(world, x, z, radius)) {
     const block = world.blocks[id];
     if (!block) continue;

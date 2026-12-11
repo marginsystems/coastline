@@ -20,6 +20,9 @@ export const SIGNAL_MAST = {
   lenses: [0, 1, 2],
   fallReach: 8,
   twistFraction: 0.72,
+  breakSpeed: 9.5,
+  retainedSpeed: 0.6,
+  impactDamage: 0.5,
 } as const;
 
 export interface SignalPiece {

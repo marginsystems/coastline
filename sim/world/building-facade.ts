@@ -80,8 +80,6 @@ export function cutsStorefrontEntry(u: number, bay: number, entryWidth: number):
   return entryWidth > 0 && Math.abs(u) < (bay + entryWidth) / 2;
 }
 
-export const hasRetailDisplay = (column: number, width: number): boolean => width > 1.5 && column % 3 !== 1;
-export const isRetailFront = (kind: BlockKind): boolean => kind === 'cafe' || kind === 'shop' || kind === 'tower';
 
 export type FacadeFace = 'front' | 'rear' | 'side';
 export type FacadeCharacter = 'curtain' | 'punched' | 'shopfront' | 'house' | 'plain';
@@ -207,33 +205,13 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
   return parts;
 }
 
-function retailDisplayTrim(block: Block, face: Face, frontage: Frontage): Trim[] {
-  if (face.face !== 'front' || !isRetailFront(block.kind)) return [];
-  const { span, yaw, entryWidth } = face;
-  const { bays, bay, floorHeight, bayCentre } = facadeWindowGrid(span, frontage.height, facadeCharacter(block.kind, block.tone), frontage.form);
-  const random = facadeRandom(block.tone, yaw);
-  const display: Trim[] = [];
-  for (let column = 0; column < bays; column++) {
-    const u = bayCentre(column);
-    if (cutsStorefrontEntry(u, bay, entryWidth)) continue;
-    const variation = facadeWindowVariation(random);
-    if (column === Math.floor(bays / 2)) continue;
-    const { width, height, y } = facadeWindowDimensions(bay, floorHeight, 0, 0, variation, true);
-    if (!hasRetailDisplay(column, width)) continue;
-    const reach = DISPLAY_GLASS.depth + DISPLAY_GLASS.thickness / 2;
-    display.push({ u, y, outset: reach / 2, size: [width, height, reach], finish: 'fascia' });
-    display.push(...displayCaseFrame(u, y, width, height));
-  }
-  return display;
-}
-
 export function buildingTrimObstacles(world: WorldLayout) {
   return world.blocks.filter(isProceduralBuilding).flatMap((block) => {
     const frontage = buildingFrontage(world, block);
     return buildingFaces(frontage).flatMap((face) => {
       const { yaw, depth } = face;
       const sine = M.sin(yaw), cosine = M.cos(yaw);
-      return [...facadeTrim(block, face, frontage.height, frontage.form), ...retailDisplayTrim(block, face, frontage)].map(({ u, y, outset, size: [width, height, length] }) => {
+      return facadeTrim(block, face, frontage.height, frontage.form).map(({ u, y, outset, size: [width, height, length] }) => {
         const v = depth / 2 + outset;
         return {
           kind: 'building-trim' as const,

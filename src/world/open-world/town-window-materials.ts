@@ -4,7 +4,7 @@ import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
 export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
 export const PANE_BROKEN_ATTRIBUTE = 'aPaneBroken';
 
-const BROKEN_PANE_GLSL = `
+export const BROKEN_PANE_GLSL = `
 float shardRim(float along, float seed) {
   float cell = floor(along);
   float roll = fract(sin(cell * 71.73 + seed * 139.47) * 35719.21);
@@ -21,7 +21,7 @@ float brokenPaneCoverage(vec2 uv) {
   return min(min(left, right), min(bottom, top));
 }
 `;
-const brokenPaneFragment = (uv: string) => `
+export const brokenPaneFragment = (uv: string) => `
 if (vPaneBroken > 0.5) {
   float rim = brokenPaneCoverage(${uv});
   if (rim > 0.0) discard;

@@ -43,14 +43,16 @@ interface Strip {
 }
 
 export function roadStrip(road: Road, a: Strip, b: Strip, vScale: number, include: (s: number) => boolean = () => true): THREE.BufferGeometry {
-  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const positions: number[] = [], uvs: number[] = [], across: number[] = [], indices: number[] = [];
   const count = road.samples.length + (road.closed ? 1 : 0);
+  const span = b.lateral - a.lateral;
   for (let i = 0; i < count; i++) {
     const sample = roadSample(road, i);
     const s = i * road.spacing;
-    for (const edge of [a, b]) {
+    for (const [edge, toward] of [[a, span], [b, -span]] as const) {
       positions.push(sample.x + sample.nx * edge.lateral, edge.y, sample.z + sample.nz * edge.lateral);
       uvs.push(edge.u, s * vScale);
+      across.push(sample.nx * toward, sample.nz * toward);
     }
     if (i === count - 1 || !include(s)) continue;
     const k = i * 2;
@@ -60,6 +62,7 @@ export function roadStrip(road: Road, a: Strip, b: Strip, vScale: number, includ
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aPaintAcross', new THREE.Float32BufferAttribute(across, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -142,7 +145,10 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
     if (road.kind !== 'street') return;
     const curbCrossings = gaps.crossings;
     for (const side of [1, -1]) {
-      const driveCuts = drives.filter((drive) => drive.side === side).map(({ at }) => [at, STREET_EDGE.driveHalfWidth] as const);
+      const driveCuts = [
+        ...drives.filter((drive) => drive.side === side).map(({ at }) => [at, STREET_EDGE.driveHalfWidth] as const),
+        ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }) => [s, halfWidth] as const),
+      ];
       const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts);
       walks.push(edge.walk);
       streetWalks.push(edge.walk);

@@ -17,6 +17,7 @@ import { wheelRoadOffset } from '../sim/suspension.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
+import { carGroundAt } from '../sim/world/wheel-ground.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
@@ -87,7 +88,7 @@ async function boot(): Promise<void> {
     loadTownTreeAssets(),
     loadCar(heroPaint, true),
     createCharacterRigPool(stage.scene),
-    loadFleetView('models/car.glb', 24, { prepare: (g) => stage.compile(g) }).catch(() => null),
+    loadFleetView('models/car.glb', 32, { prepare: (g) => stage.compile(g) }).catch(() => null),
     loadFleetView('models/traffic/police.glb', 16, { lightbar: true, prepare: (g) => stage.compile(g) }).catch(() => null),
     loadBuildingSun().catch((error: unknown) => console.warn('Could not load the Malibu building shadow bake.', error)),
   ]);
@@ -482,6 +483,7 @@ async function boot(): Promise<void> {
       carVisual.root.rotation.order = 'YXZ';
       carVisual.root.position.y = carY;
       carVisual.root.rotation.x = heroVeh.air.pitch;
+      carVisual.root.rotation.z = heroVeh.air.roll;
       carVisual.setHatchOpen?.(garageSession.hatchOpen);
       carVisual.updateDriverDoor(player.mode, heroVeh.car, dt);
       carVisual.root.updateMatrixWorld(true);
@@ -489,7 +491,7 @@ async function boot(): Promise<void> {
         const w = carVisual.wheels[i];
         if (!w) continue;
         carVisual.localToWorld(w.x, 0, w.z, wheelWorld);
-        wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, groundHeight(sim.world.malibu, wheelWorld.x, wheelWorld.z));
+        wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, carGroundAt(sim.world.malibu, wheelWorld.x, wheelWorld.z), w.x, heroVeh.air.roll);
       }
       const wallAhead = sim.world.shotRayDist(
         { x: carX, y: carY + 0.72, z: carZ },

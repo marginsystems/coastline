@@ -216,6 +216,7 @@ function buildMapMeta(malibu: MalibuWorld): CoastlineMapMeta {
     { x: 580, z: 118, yaw: M.PI * 0.5, kind: 'coupe', paint: 'cream' },
     { x: -404, z: 320, yaw: 0, kind: 'coupe', paint: 'white' },
     { x: 204, z: 516, yaw: -M.PI * 0.5, kind: 'coupe', paint: 'black' },
+    ...(malibu.grocery?.parked ?? []).map(({ x, z, yaw, paint }): VehicleSpawn => ({ x, z, yaw, kind: 'coupe', paint })),
   ];
 
   const startX = heroX + heroLeftX * 3.1 - heroFwdX * 1.4;

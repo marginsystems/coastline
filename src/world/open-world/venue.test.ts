@@ -27,6 +27,7 @@ const GROUND_BUILDERS = [
   'venue.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
   'town-garages.ts', 'lush-grass.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
+  'grocery-lot.ts', 'grocery-store.ts',
 ];
 const GUARD_SURFACES = [
   'Malibu asphalt', 'Malibu white lines', 'Malibu yellow lines', 'Malibu sidewalks and garage aprons', 'Malibu red curb paint',
@@ -65,6 +66,7 @@ async function malibuGround(): Promise<THREE.Group> {
     (await import('./delineators.ts')).buildDelineators(world),
     (await import('./trash-barrels.ts')).buildTrashBarrels(world, ground.sandHeight).group,
     (await import('./beach-signs.ts')).buildBeachSigns(world).group,
+    (await import('./grocery-view.ts')).buildGrocery(world).group,
   ];
   const wear = (await import('./town-pavement.ts')).buildPavementWear(world.pavement, { value: 0 });
   const placed = new Map<THREE.InstancedMesh, Map<string, THREE.Matrix4>>();

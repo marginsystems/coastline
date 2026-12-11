@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["sim/**/*.ts", "src/**/*.ts", "net/**/*.ts", "test/**/*.ts"]
+  "include": ["sim/**/*.ts", "src/**/*.ts", "net/**/*.ts", "test/**/*.ts", "tools/road-shimmer.ts", "tools/road-shimmer-page.ts"]
 }

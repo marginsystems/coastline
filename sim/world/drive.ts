@@ -1,17 +1,13 @@
 import { CAR, COASTING, driveCar, finishCarStep, followTrack, strikeCar, type CarDrive, type CarHandling, type CarInput, type CarState, type VehicleGrip } from '../car.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
-import { BENCH_FALL } from './cafe-patio.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
-import { BARREL_FALL } from './beach-barrels.ts';
-import { SIGN_FALL } from './beach-signs.ts';
-import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
-import { HYDRANT_FALL } from './hydrant-fall.ts';
-import { createSignalFall } from './traffic-signals.ts';
+import { breakOnImpact } from './breakables.ts';
 import { hullReach, VEHICLES } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
+import { createWheelRide, resetWheelRide, rideCurbs, type WheelRide } from './wheel-ground.ts';
 
-export interface Air {
+export interface Air extends WheelRide {
   y: number;
   vy: number;
   airborne: boolean;
@@ -79,7 +75,7 @@ export const CITY_HANDLING: CarHandling = {
 };
 
 export function createAir(): Air {
-  return { y: 0, vy: 0, airborne: false, airSeconds: 0, landed: 0, surface: 'road', waterSeconds: 0, pitch: 0 };
+  return { y: 0, vy: 0, airborne: false, airSeconds: 0, landed: 0, surface: 'road', waterSeconds: 0, pitch: 0, ...createWheelRide() };
 }
 
 export function placeCar(car: CarState, air: Air, x: number, z: number, yaw: number): void {
@@ -114,6 +110,7 @@ export function placeCar(car: CarState, air: Air, x: number, z: number, yaw: num
   air.waterSeconds = 0;
   air.pitch = 0;
   air.landed = 0;
+  resetWheelRide(air);
 }
 
 function bounce(car: CarState, push: Push): void {
@@ -139,60 +136,7 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);
     if (!push) break;
     const closing = -(car.vx * push.nx + car.vz * push.nz);
-    if (push.sign && closing >= SIGN_FALL.breakSpeed) {
-      world.signFalls.set(push.sign, { x: -push.nx, z: -push.nz, elapsed: 0 });
-      car.x += push.x;
-      car.z += push.z;
-      strikeCar(car, closing * SIGN_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - SIGN_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
-    if (push.mast && closing >= LAMP_FALL.breakSpeed) {
-      world.signalFalls.set(push.mast, createSignalFall(push.mast, car.vx, car.vz, closing));
-      car.x += push.x;
-      car.z += push.z;
-      strikeCar(car, closing * LAMP_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - LAMP_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
-    if (push.barrel && closing >= BARREL_FALL.breakSpeed) {
-      world.barrelFalls.set(push.barrel, { x: -push.nx, z: -push.nz, elapsed: 0 });
-      strikeCar(car, closing * BARREL_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - BARREL_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
-    if (push.hydrant && closing >= HYDRANT_FALL.breakSpeed) {
-      const speed = Math.hypot(car.vx, car.vz);
-      world.hydrantFalls.set(push.hydrant, { x: car.vx / speed, z: car.vz / speed, elapsed: 0 });
-      strikeCar(car, closing * HYDRANT_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - HYDRANT_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
-    if (push.bench && closing >= BENCH_FALL.breakSpeed) {
-      const direction = Math.abs(car.vz) < closing * 0.1 ? push.bench.outward : car.vz < 0 ? -1 : 1;
-      world.benchFalls.set(push.bench, { direction, elapsed: 0 });
-      strikeCar(car, closing * BENCH_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - BENCH_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
-    if (push.lamp && closing >= LAMP_FALL.breakSpeed) {
-      world.lampFalls.set(push.lamp, createLampFall(car.vx, car.vz, closing));
-      strikeCar(car, closing * LAMP_FALL.impactDamage, -push.nx, -push.nz);
-      const lost = closing * (1 - LAMP_FALL.retainedSpeed);
-      car.vx += push.nx * lost;
-      car.vz += push.nz * lost;
-      continue;
-    }
+    if (breakOnImpact(world, car, push, closing)) continue;
     car.wallNx = -push.nx;
     car.wallNz = -push.nz;
     bounce(car, push);
@@ -236,6 +180,7 @@ function fly(car: CarState, input: CarInput, dt: number): void {
 }
 
 export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: World, dt: number, tune: CarTune = CAR_TUNES.street, wetness = 0): Storefront | null {
+  air.y -= air.curb;
   const x0 = car.x, z0 = car.z, yaw0 = car.yaw, y0 = air.y;
   const groundBefore = groundHeight(world, x0, z0);
   car.impact = 0;
@@ -285,8 +230,11 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
     air.vy = steppedOntoDeck ? 0 : (ground - air.y) / dt;
     air.y = ground;
   }
+  const thump = rideCurbs(car, air, world, !air.airborne, dt);
+  air.landed = Math.max(air.landed, thump);
+  air.y += air.curb;
   const climb = car.speed > 1 ? air.vy / Math.max(car.speed, 1) : 0;
-  const targetPitch = clamp(-climb * DRIVE.pitchPerClimb, -DRIVE.maxPitch, DRIVE.maxPitch);
+  const targetPitch = clamp(-climb * DRIVE.pitchPerClimb + air.curbPitch, -DRIVE.maxPitch, DRIVE.maxPitch);
   air.pitch = damp(air.pitch, targetPitch, DRIVE.pitchDampRate, dt);
   const shattered = strikeStorefront(car, world, x0, z0, yaw0, y0, air.y);
   collideCar(car, world, air.y);

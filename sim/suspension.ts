@@ -107,6 +107,7 @@ export function stepSuspension(state: Suspension, load: Load, dt: number, ride?:
   heave.x = clamp(heave.x, -SUSPENSION.maxHeave, SUSPENSION.maxHeave);
 }
 
-export function wheelRoadOffset(wheelZ: number, bodyY: number, bodyPitch: number, roadY: number): number {
-  return (roadY - bodyY + Math.sin(bodyPitch) * wheelZ) / Math.cos(bodyPitch);
+export function wheelRoadOffset(wheelZ: number, bodyY: number, bodyPitch: number, roadY: number, wheelX = 0, bodyRoll = 0): number {
+  const pitchCos = Math.cos(bodyPitch);
+  return (roadY - bodyY + Math.sin(bodyPitch) * wheelZ - Math.sin(bodyRoll) * pitchCos * wheelX) / (pitchCos * Math.cos(bodyRoll));
 }

@@ -1,0 +1,143 @@
+import { M } from '../dmath.ts';
+import { clamp } from '../math.ts';
+import { orientedBox, type OrientedBox, type Rotation } from './oriented-box.ts';
+import { hullReach } from './vehicle-contact.ts';
+
+export const LOOSE_PROPS = {
+  knockSpeed: 1.2,
+  restitution: 0.35,
+  tangentShare: 0.3,
+  maxLaunch: 24,
+  friction: 7.5,
+  spinPerSpeed: 0.55,
+  maxSpin: 9,
+  spinDecay: 2.4,
+  toppleSpeed: 2.6,
+  toppleSeconds: 0.34,
+  reach: 12,
+  carMass: 1380,
+  impactDamage: 0.06,
+  masses: { 'delivery-box': 9, 'refuse-bin': 22, 'service-bin': 38, 'cafe-chair': 6, 'cafe-table': 17, 'lot-bin': 20 },
+} as const;
+
+export type LooseModel = keyof typeof LOOSE_PROPS.masses;
+
+export interface LooseProp {
+  readonly kind: 'loose';
+  readonly model: LooseModel;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+  readonly height: number;
+}
+
+export interface ServiceBin {
+  readonly kind: 'bin';
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+  readonly height: number;
+}
+
+export type Knockable = LooseProp | ServiceBin;
+
+export interface LooseMotion {
+  x: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  spin: number;
+  readonly fallX: number;
+  readonly fallZ: number;
+  readonly topples: boolean;
+  elapsed: number;
+}
+
+export const looseMass = (prop: Knockable): number =>
+  prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : LOOSE_PROPS.masses[prop.model];
+
+export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion): LooseMotion {
+  const share = LOOSE_PROPS.carMass / (LOOSE_PROPS.carMass + looseMass(prop));
+  const away = closing * (1 + LOOSE_PROPS.restitution) * share;
+  const along = carVx * nz - carVz * nx;
+  const tangent = along * LOOSE_PROPS.tangentShare;
+  let vx = -nx * away + nz * tangent, vz = -nz * away - nx * tangent;
+  const speed = M.hypot(vx, vz);
+  if (speed > LOOSE_PROPS.maxLaunch) {
+    vx *= LOOSE_PROPS.maxLaunch / speed;
+    vz *= LOOSE_PROPS.maxLaunch / speed;
+  }
+  const launched = Math.min(speed, LOOSE_PROPS.maxLaunch) || 1;
+  return {
+    x: from?.x ?? prop.x, z: from?.z ?? prop.z, yaw: from?.yaw ?? prop.yaw, vx, vz,
+    spin: clamp(Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
+    fallX: vx / launched, fallZ: vz / launched,
+    topples: (from?.topples ?? false) || closing >= LOOSE_PROPS.toppleSpeed,
+    elapsed: from?.topples ? from.elapsed : 0,
+  };
+}
+
+export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number, blocked: (x: number, z: number, reach: number) => boolean): void {
+  motion.elapsed += dt;
+  const speed = M.hypot(motion.vx, motion.vz);
+  if (speed > 0) {
+    const keep = Math.max(0, speed - LOOSE_PROPS.friction * dt) / speed;
+    motion.vx *= keep;
+    motion.vz *= keep;
+  }
+  const x = motion.x + motion.vx * dt, z = motion.z + motion.vz * dt;
+  const reach = Math.max(prop.halfWidth, prop.halfLength);
+  const travel = M.hypot(x - prop.x, z - prop.z);
+  if (travel > LOOSE_PROPS.reach || blocked(x, z, reach)) {
+    motion.vx = 0;
+    motion.vz = 0;
+  } else {
+    motion.x = x;
+    motion.z = z;
+  }
+  motion.spin *= M.exp(-LOOSE_PROPS.spinDecay * dt);
+  if (motion.vx === 0 && motion.vz === 0) motion.spin = 0;
+  motion.yaw += motion.spin * dt;
+}
+
+export const looseResting = (motion: LooseMotion): boolean =>
+  motion.vx === 0 && motion.vz === 0 && (!motion.topples || motion.elapsed >= LOOSE_PROPS.toppleSeconds);
+
+export function looseTilt(motion: LooseMotion): number {
+  if (!motion.topples) return 0;
+  const t = clamp(motion.elapsed / LOOSE_PROPS.toppleSeconds, 0, 1);
+  return M.PI / 2 * t * t;
+}
+
+function multiply(a: Rotation, b: Rotation): Rotation {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+
+export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
+  const yaw = motion?.yaw ?? prop.yaw;
+  const halfHeight = prop.height / 2;
+  const spin: Rotation = { x: 0, y: M.sin(yaw / 2), z: 0, w: M.cos(yaw / 2) };
+  if (!motion) return orientedBox({ x: prop.x, y: prop.y + halfHeight, z: prop.z }, spin, prop.halfWidth, halfHeight, prop.halfLength);
+  const tilt = looseTilt(motion);
+  const reach = hullReach({ yaw, halfWidth: prop.halfWidth, halfLength: prop.halfLength }, motion.fallX, motion.fallZ);
+  const along = reach - reach * M.cos(tilt) + halfHeight * M.sin(tilt);
+  const up = reach * M.sin(tilt) + halfHeight * M.cos(tilt);
+  const half = M.sin(tilt / 2);
+  const lean: Rotation = { x: motion.fallZ * half, y: 0, z: -motion.fallX * half, w: M.cos(tilt / 2) };
+  return orientedBox(
+    { x: motion.x + motion.fallX * along, y: prop.y + up, z: motion.z + motion.fallZ * along },
+    multiply(lean, spin), prop.halfWidth, halfHeight, prop.halfLength,
+  );
+}

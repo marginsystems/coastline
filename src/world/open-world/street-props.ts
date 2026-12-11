@@ -1,23 +1,56 @@
 import * as THREE from 'three';
 import { fallenHydrantPose, HYDRANT_FALL } from '../../../sim/world/hydrant-fall.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { LOOSE_PROPS, looseTilt, type LooseProp } from '../../../sim/world/loose-props.ts';
+import { STREET_FURNITURE } from '../../../sim/world/street-furniture.ts';
+import { loosePoseMatrix } from './loose-prop-pose.ts';
 import { sceneryModels, type SceneryPlacement } from '../scenery-models.ts';
-
-const SHOP_DELIVERY = { boxWidth: 0.62, frontage: 0.36, doorClearance: 0.6 };
 
 export function streetProps(world: World): SceneryPlacement[] {
   const spots: SceneryPlacement[] = [];
   for (const block of world.blocks) {
     const building = block.streetBuilding;
     if (!building) continue;
-    const { model, x, z, yaw, width, depth } = building;
+    const { model, x, z, yaw, width } = building;
     spots.push({ model, x, z, yaw, width, y: 0 });
-    if (model === 'brick-shop') {
-      spots.push({ model: 'delivery-box', x: x + width * SHOP_DELIVERY.frontage, y: 0, z: z + depth / 2 + SHOP_DELIVERY.doorClearance,
-        yaw, width: SHOP_DELIVERY.boxWidth });
-    }
   }
   return spots;
+}
+
+export function loosePlacement(prop: LooseProp): SceneryPlacement | null {
+  if (prop.model !== 'delivery-box' && prop.model !== 'refuse-bin') return null;
+  const shape = prop.model === 'delivery-box' ? STREET_FURNITURE.deliveryBox.shape : STREET_FURNITURE.refuseBinShape;
+  return { model: prop.model, x: prop.x, y: prop.y, z: prop.z, yaw: prop.yaw, width: prop.halfWidth * 2 / shape[0] };
+}
+
+export function buildLooseModels(world: World) {
+  const views = new Map<SceneryPlacement, { prop: LooseProp; setTransform(matrix: THREE.Matrix4): void; pose: string }>();
+  const spots = new Map<SceneryPlacement, LooseProp>();
+  for (const prop of world.scenery.furniture.loose) {
+    const spot = loosePlacement(prop);
+    if (spot) spots.set(spot, prop);
+  }
+  const group = sceneryModels([...spots.keys()], false, {
+    reach: LOOSE_PROPS.reach,
+    register(spot, setTransform) {
+      const prop = spots.get(spot);
+      if (prop) views.set(spot, { prop, setTransform, pose: '' });
+    },
+  });
+  const matrix = new THREE.Matrix4(), scale = new THREE.Matrix4();
+  return {
+    group,
+    update() {
+      for (const [spot, view] of views) {
+        const motion = world.looseMotions.get(view.prop);
+        if (!motion) continue;
+        const pose = `${motion.x},${motion.z},${motion.yaw},${looseTilt(motion)}`;
+        if (view.pose === pose) continue;
+        view.setTransform(loosePoseMatrix(view.prop, motion, matrix).multiply(scale.makeScale(spot.width, spot.width, spot.width)));
+        view.pose = pose;
+      }
+    },
+  };
 }
 
 export function buildHydrants(world: World) {

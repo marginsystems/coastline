@@ -1,7 +1,8 @@
 import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
 import * as THREE from 'three';
-import { lerp, smoothstep } from '../../../sim/math.ts';
+import { lerp } from '../../../sim/math.ts';
 import { APRON_BACK, apronFrame, apronHalfWidth, GARAGE_SITE } from '../../../sim/world/garage-site.ts';
+import { arcDistance, STREET_EDGE_PROFILE, streetEdgeProfile, type EdgePoint, type StreetGap } from '../../../sim/world/street-edge.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { WORLD, type Garage, type World } from '../../../sim/world/world.ts';
@@ -10,19 +11,9 @@ import { surfaceMaps } from '../surfaces.ts';
 import { coveredGaps, otherRoadsCover } from './road-junctions.ts';
 
 export const STREET_EDGE = {
+  ...STREET_EDGE_PROFILE,
   gradeY: GARAGE_SITE.gradeY,
-  toeBelowRoad: 0.014,
-  loweredLip: 0.019,
-  gutterLean: 0.025,
-  rollRadius: 0.052,
-  topLength: 0.084,
-  backfall: 0.024,
-  grassShoulder: 0.36,
-  landingMetres: 1.26,
   driveHalfWidth: GARAGE_SITE.driveHalfWidth,
-  driveTaper: 2.8,
-  drivewayLanding: 0.025,
-  apronY: 0.024,
   apronShoulders: 0.32,
   apronMouthShade: 0.94,
   tileMetres: 2.5,
@@ -49,7 +40,7 @@ const STREET_FOOTPRINT = { key: 'sidewalks', width: (other: Road): number => oth
 
 export { garageApronDistance, garageWall } from '../../../sim/world/garage-site.ts';
 
-export type StreetGap = readonly [at: number, halfWidth: number];
+export type { StreetGap } from '../../../sim/world/street-edge.ts';
 
 export interface StreetDrive {
   readonly garage: Garage;
@@ -83,47 +74,7 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
 }
 
 export const sideJunctions = (gaps: StreetGaps, side: number): StreetGap[] => [...gaps.junctions, ...(side > 0 ? gaps.right : gaps.left)];
-type EdgePoint = readonly [out: number, y: number, shade: number];
-
-function arcDistance(road: Road, a: number, b: number): number {
-  const d = Math.abs(a - b);
-  return road.closed ? Math.min(d, road.length - d) : d;
-}
-
-function dropAt(road: Road, s: number, cuts: readonly StreetGap[], taper: number): number {
-  let drop = 0;
-  for (const [at, width] of cuts) drop = Math.max(drop, 1 - smoothstep(width, width + taper, arcDistance(road, at, s)));
-  return drop;
-}
-
-export function streetEdgeProfile(road: Road, s: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: readonly EdgePoint[]; walk: readonly EdgePoint[] } {
-  const junction = dropAt(road, s, junctions, STREET_CROSSING.taper);
-  const crossing = Math.max(junction, dropAt(road, s, crossings, STREET_CROSSING.taper));
-  const drive = dropAt(road, s, drives, STREET_EDGE.driveTaper);
-  const drop = Math.max(crossing, drive);
-  const crest = lerp(TOWN.curbHeight, y + STREET_EDGE.loweredLip, drop);
-  const toe = y - STREET_EDGE.toeBelowRoad;
-  const landing = lerp(lerp(STREET_CROSSING.walkY, crest, crossing), STREET_EDGE.drivewayLanding, drive);
-  const slopeEnd = lerp(STREET_CROSSING.walkY, STREET_EDGE.drivewayLanding, drive);
-  const back = lerp(TOWN.curbHeight - STREET_EDGE.backfall, STREET_EDGE.drivewayLanding, drive);
-  const verge = lerp(STREET_EDGE.gradeY, STREET_EDGE.apronY, drive);
-  return {
-    curb: [
-      [0, toe, 0.66],
-      [STREET_EDGE.gutterLean, lerp(toe, crest, 0.66), 0.83],
-      [STREET_EDGE.rollRadius, lerp(toe, crest, 0.92), 0.96],
-      [STREET_EDGE.topLength, crest, 1],
-      [TOWN.curbWidth, crest, 0.95],
-    ],
-    walk: [
-      [TOWN.curbWidth, crest, 0.96],
-      [STREET_CROSSING.landingEnd, landing, 1],
-      [STREET_CROSSING.landingEnd + STREET_EDGE.landingMetres, slopeEnd, 0.99],
-      [TOWN.sidewalkWidth - STREET_EDGE.grassShoulder, back, 0.94],
-      [TOWN.sidewalkWidth, verge, 0.76 + drive * 0.18],
-    ],
-  };
-}
+export { streetEdgeProfile };
 
 function edgeGeometry(positions: number[], uvs: number[], shades: number[], indices: number[]): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();

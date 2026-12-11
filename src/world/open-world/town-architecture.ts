@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { FacadeWear } from './town-facade-wear.ts';
 
 export type Roof = 'roof' | 'hip-roof' | 'shed-roof';
-export type MaterialKey = 'wall' | 'stucco' | 'brick' | 'sign' | 'metal' | 'glass' | 'lit' | 'paving' | 'window' | FacadeWear | Roof;
+export type MaterialKey = 'wall' | 'stucco' | 'brick' | 'sign' | 'metal' | 'glass' | 'lit' | 'paving' | 'window' | 'interior' | FacadeWear | Roof;
 export interface ArchitecturePart {
   readonly kind: MaterialKey;
   readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch?: number;
@@ -96,29 +96,6 @@ const PORCH = {
   matReach: 0.58,
   matSize: [0.94, 0.025, 0.48],
   matTint: 0x4a4037,
-} as const;
-
-const CANOPY = {
-  fabricReach: 1.52,
-  fabricFall: 0.49,
-  fabricValance: 0.21,
-  canvasRibs: 5,
-  canvasThickness: 0.075,
-  seamTint: 0xc6b897,
-  bayShare: 0.91,
-  depth: 1.24,
-  mountingHeight: 0.93,
-  thickness: 0.11,
-  fasciaHeight: 0.26,
-  fasciaDepth: 0.1,
-  bracketInset: 0.41,
-  bracketHeight: 0.3,
-  bracketWidth: 0.09,
-  lightWidthShare: 0.43,
-  lightDepth: 0.17,
-  lightThickness: 0.065,
-  litTint: 0xffd9a5,
-  unlitTint: 0xb2afa3,
 } as const;
 
 const GUTTER = {
@@ -224,30 +201,6 @@ export function porch(add: AddPart, style: CoastalHome, entry: number, span: num
       for (const at of PORCH.balusterSpans) add('metal', entry + side * deckWidth * at, PORCH.balusterBase, reach * PORCH.railReach, PORCH.balusterSize, style.trim);
     }
   }
-}
-
-export function storefrontCanopy(add: AddPart, u: number, bay: number, floorHeight: number, colour: number, trim: number, lit: boolean, canvas = false, ceiling = Infinity): void {
-  const { bayShare, depth, mountingHeight, thickness, fasciaHeight, fasciaDepth, bracketInset, bracketHeight, bracketWidth } = CANOPY;
-  const y = Math.min(floorHeight * mountingHeight, ceiling - thickness / 2);
-  const width = bay * bayShare;
-  if (canvas) {
-    const { fabricReach: reach, fabricFall: fall, canvasRibs: ribs, canvasThickness: thickness, fabricValance: valance } = CANOPY;
-    const slope = Math.atan2(fall, reach);
-    add('metal', u, y - fall / 2, reach / 2, [width, thickness, Math.hypot(reach, fall)], colour, slope);
-    add('metal', u, y - fall - valance / 2, reach, [width, valance, thickness], colour);
-    for (let rib = 1; rib < ribs; rib++) {
-      const offset = width * (rib / ribs - 0.5);
-      add('metal', u + offset, y - fall / 2 + thickness / 2, reach / 2, [thickness, thickness / 2, Math.hypot(reach, fall)], CANOPY.seamTint, slope);
-    }
-    add(lit ? 'lit' : 'metal', u, y - fall - valance - CANOPY.lightThickness / 2, reach,
-      [width * CANOPY.lightWidthShare, CANOPY.lightThickness, CANOPY.lightDepth], lit ? CANOPY.litTint : CANOPY.unlitTint);
-    return;
-  }
-  add('metal', u, y, depth / 2, [width, thickness, depth], colour);
-  add('metal', u, y - (fasciaHeight - thickness) / 2, depth, [width, fasciaHeight, fasciaDepth], colour);
-  for (const side of [-1, 1]) add('metal', u + width * bracketInset * side, y - bracketHeight / 2, depth / 4, [bracketWidth, bracketHeight, depth / 2], trim);
-  add(lit ? 'lit' : 'metal', u, y - (thickness + CANOPY.lightThickness) / 2, depth / 2,
-    [width * CANOPY.lightWidthShare, CANOPY.lightThickness, CANOPY.lightDepth], lit ? CANOPY.litTint : CANOPY.unlitTint);
 }
 
 export function rainGutter(add: AddPart, span: number, wallTop: number, colour: number, side: -1 | 1): void {

@@ -21,6 +21,10 @@ export const ROAD = {
   puddleGlintKnee: 0.28,
   puddleGlintRolloff: 2.4,
   puddleGlintFullCoverage: 0.65,
+  specularKernel: 0.5,
+  specularKernelMax: 0.18,
+  paintPixels: 1.6,
+  paintEdgePixels: 1,
 } as const;
 
 export const TAR_SNAKES = {
@@ -138,6 +142,50 @@ diffuseColor.rgb *= mix(1.0, mix(0.91, 1.11, exposedStone), nearGrit);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.155, 0.111), vergeWear * 0.24 * (1.0 - uWetness * 0.48));
 ${TAR_SEAL}`;
 
+const SPECULAR_ANTIALIAS = `vec3 roadMipNormal = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+float roadMipLength = clamp(length(roadMipNormal), 0.001, 1.0);
+float roadToksvig = (1.0 - roadMipLength) / roadMipLength;
+vec3 roadNormalDx = dFdx(normal), roadNormalDy = dFdy(normal);
+float roadKernel = min(${glsl(ROAD.specularKernel)} * (dot(roadNormalDx, roadNormalDx) + dot(roadNormalDy, roadNormalDy)) + 2.0 * roadToksvig, ${glsl(ROAD.specularKernelMax)});
+float roadAlpha = roughnessFactor * roughnessFactor;
+roughnessFactor = sqrt(sqrt(roadAlpha * roadAlpha + roadKernel));`;
+
+const PAINT_FOOTPRINT = `vec4 paintEdge = vec4(0.0);
+#ifdef USE_INSTANCING
+mat4 paintClip = projectionMatrix * modelViewMatrix * instanceMatrix;
+vec4 paintCentre = paintClip * vec4(0.0, transformed.y, 0.0, 1.0);
+vec4 paintSideX = paintClip * vec4(1.0, transformed.y, 0.0, 1.0);
+vec4 paintSideZ = paintClip * vec4(0.0, transformed.y, 1.0, 1.0);
+if (paintCentre.w > 0.0 && paintSideX.w > 0.0 && paintSideZ.w > 0.0) {
+  vec2 paintScreen = paintCentre.xy / paintCentre.w;
+  float paintX = max(length((paintSideX.xy / paintSideX.w - paintScreen) * uPaintViewport * 0.5), 0.0001);
+  float paintZ = max(length((paintSideZ.xy / paintSideZ.w - paintScreen) * uPaintViewport * 0.5), 0.0001);
+  transformed.x *= (max(paintX, ${glsl(ROAD.paintPixels)}) + 2.0 * ${glsl(ROAD.paintEdgePixels)}) / paintX;
+  transformed.z *= (max(paintZ, ${glsl(ROAD.paintPixels)}) + 2.0 * ${glsl(ROAD.paintEdgePixels)}) / paintZ;
+  paintEdge = vec4(transformed.x, transformed.z, 1.0, 1.0);
+}
+#else
+vec3 paintSpan = vec3(aPaintAcross.x, 0.0, aPaintAcross.y);
+if (dot(paintSpan, paintSpan) > 0.0) {
+  mat4 paintClip = projectionMatrix * modelViewMatrix;
+  vec4 paintHere = paintClip * vec4(transformed, 1.0);
+  vec4 paintThere = paintClip * vec4(transformed + paintSpan, 1.0);
+  if (paintHere.w > 0.0 && paintThere.w > 0.0) {
+    float paintWidth = max(length((paintThere.xy / paintThere.w - paintHere.xy / paintHere.w) * uPaintViewport * 0.5), 0.0001);
+    float paintGrow = (max(paintWidth, ${glsl(ROAD.paintPixels)}) + 2.0 * ${glsl(ROAD.paintEdgePixels)}) / paintWidth;
+    transformed -= paintSpan * (paintGrow - 1.0) * 0.5;
+    paintEdge = vec4(mix(-paintGrow, paintGrow, uv.x) * 0.5, 0.0, 1.0, 0.0);
+  }
+}
+#endif
+vPaintEdge = paintEdge;`;
+
+const PAINT_COVERAGE = `float paintAxis(float across, float footprint, float enabled) {
+  float halfPixels = max(0.5 / footprint, ${glsl(ROAD.paintPixels)} * 0.5);
+  float covered = clamp(halfPixels - abs(across) / footprint + 0.5, 0.0, 1.0) * min(1.0, 0.5 / footprint / halfPixels);
+  return mix(1.0, covered, enabled);
+}`;
+
 const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   vec3 roadView = normalize(cameraPosition - vRoadWorld);
   float roadFresnel = 0.025 + 0.975 * pow(max(1.0 - roadView.y, 0.0), 5.0);
@@ -204,7 +252,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))
       .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * scan.g, ${glsl(TAR_SNAKES.roughness)}, tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
 roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SPECULAR_ANTIALIAS}\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));`)
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
@@ -218,12 +266,22 @@ roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 
 export function roadPaint(colour: number, roughness: number): THREE.MeshStandardMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
+    transparent: true,
+    depthWrite: false,
     ...groundOffset('paint'),
   });
+  const viewport: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 1) };
+  material.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget();
+    if (target) viewport.value.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(viewport.value);
+  };
   material.onBeforeCompile = (shader) => {
+    shader.uniforms['uPaintViewport'] = viewport;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;')
+      .replace('#include <common>', '#include <common>\nuniform vec2 uPaintViewport;\nattribute vec2 aPaintAcross;\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\nvarying vec4 vPaintEdge;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+${PAINT_FOOTPRINT}
 vec4 paintPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   paintPosition = instanceMatrix * paintPosition;
@@ -231,7 +289,7 @@ vec4 paintPosition = vec4(transformed, 1.0);
 vPaintWorld = (modelMatrix * paintPosition).xz;
 vPaintAcross = uv.x;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\n${ROAD_NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\nvarying vec4 vPaintEdge;\n${ROAD_NOISE}\n${PAINT_COVERAGE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float paintFootprint = length(fwidth(vPaintWorld));
 float nearPaint = 1.0 - smoothstep(${ROAD.paintFootprint.join(', ')}, paintFootprint);
@@ -239,7 +297,9 @@ float flecks = filteredRoadNoise(vPaintWorld * 37.0, paintFootprint * 37.0);
 float paintWeather = filteredRoadNoise(vPaintWorld * 3.6, paintFootprint * 3.6);
 float edgeDistance = min(vPaintAcross, 1.0 - vPaintAcross);
 float chipped = smoothstep(0.56, 0.82, flecks * 0.66 + paintWeather * 0.34 - edgeDistance * 0.32);
-diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.2 * paintWeather), vec3(0.078, 0.079, 0.081), chipped * nearPaint * 0.85);`);
+diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.2 * paintWeather), vec3(0.078, 0.079, 0.081), chipped * nearPaint * 0.85);
+vec2 paintEdgeFootprint = max(fwidth(vPaintEdge.xy), vec2(0.00001));
+diffuseColor.a *= paintAxis(vPaintEdge.x, paintEdgeFootprint.x, vPaintEdge.z) * paintAxis(vPaintEdge.y, paintEdgeFootprint.y, vPaintEdge.w);`);
   };
   return material;
 }

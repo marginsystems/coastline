@@ -7,11 +7,12 @@ import { createWorld } from '../world.ts';
 import { collideCar } from './drive.ts';
 import { MALIBU } from './malibu.ts';
 import { fallenHydrantPose, HYDRANT_FALL } from './hydrant-fall.ts';
+import { LOOSE_PROPS } from './loose-props.ts';
 import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
-test('rendered trunks, hydrants, planters and bins stop vehicles and intercept rays at their solid height', async () => {
+test('rendered trunks, hydrants and planters stop vehicles, bins stop a crawl, and all intercept rays at their solid height', async () => {
   await RAPIER.init();
   const world = buildWorld(MALIBU);
   const physics = createRapierPhysics(RAPIER, world);
@@ -29,7 +30,7 @@ test('rendered trunks, hydrants, planters and bins stop vehicles and intercept r
 
       const car = createCar(world.loopTrack);
       const startZ = obstacle.z - 2;
-      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: 9 });
+      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: kind === 'bin' ? LOOSE_PROPS.knockSpeed * 0.8 : 9 });
       collideCar(car, world, obstacle.y);
       assert.ok(car.wallContact && car.z < startZ && car.vz <= 0, `${kind} should stop a head-on impact`);
 

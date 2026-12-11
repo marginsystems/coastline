@@ -1,6 +1,7 @@
 import { LATIGO_FRONTAGE, LATIGO_LOTS } from '../../../sim/world/latigo-opening.ts';
+import { COFFEE_PARKING, coffeeChairPieces, coffeeTablePieces, STREET_FURNITURE, type CoffeeBox } from '../../../sim/world/street-furniture.ts';
 
-export type CoffeeBox = readonly [x: number, y: number, z: number, width: number, height: number, depth: number];
+export type { CoffeeBox };
 
 const lot = LATIGO_LOTS[0];
 const { apron, overhang } = LATIGO_FRONTAGE.lots.coffee;
@@ -23,15 +24,9 @@ const frame: readonly CoffeeBox[] = [
 ];
 
 const tables: CoffeeBox[] = [], chairs: CoffeeBox[] = [];
-for (const [x, z] of [[-3.77, 2.01], [-0.32, 1.89]] as const) {
-  tables.push([x, 0.82, z, 0.79, 0.084, 0.67], [x, 0.443, z, 0.105, 0.734, 0.105], [x, 0.128, z, 0.52, 0.096, 0.46]);
-  for (const side of [-1, 1]) {
-    const seat = x + side * 0.73;
-    chairs.push([seat, 0.51, z, 0.47, 0.083, 0.46], [seat + side * 0.2, 0.79, z, 0.09, 0.51, 0.45]);
-    for (const a of [-1, 1]) for (const b of [-1, 1]) {
-      chairs.push([seat + a * 0.16, 0.30, z + b * 0.16, 0.067, 0.44, 0.067]);
-    }
-  }
+for (const [x, z] of STREET_FURNITURE.coffeeTables) {
+  tables.push(...coffeeTablePieces(x, z));
+  for (const side of [-1, 1]) chairs.push(...coffeeChairPieces(x, z, side));
 }
 
 export const COFFEE_LIGHT_LAYOUT = {
@@ -48,9 +43,4 @@ export const COFFEE_LIGHT_LAYOUT = {
   slab: [0, slabY / 2, (apron + apronBack) / 2, lot.width, slabY, apron - apronBack] as const satisfies CoffeeBox,
 } as const;
 
-export const COFFEE_PARKING = {
-  pad: [-8.65, 0.023, -1.55, 4.2, 0.046, 4.9] as const satisfies CoffeeBox,
-  car: { x: -8.61, y: 0.046, z: -1.51, yaw: 0, length: 4.43 },
-  stops: [[-9.18, 0.11, -3.65, 0.42, 0.15, 0.23], [-8.05, 0.11, -3.65, 0.42, 0.15, 0.23]] as const satisfies readonly CoffeeBox[],
-  access: { apron: 0.9, entry: -8.65, accessWidth: 3.4, startY: 0.046 },
-} as const;
+export { COFFEE_PARKING };

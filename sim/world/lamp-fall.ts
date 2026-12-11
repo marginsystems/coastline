@@ -2,7 +2,7 @@ import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 
 export const LAMP_FALL = {
-  breakSpeed: 12,
+  breakSpeed: 9,
   retainedSpeed: 0.64,
   impactDamage: 0.45,
   initialRate: [1.3, 3] as const,
