@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeOwaState, encodeOwaState, OWA_RT, parseOwaGameEvent, parseOwaWorld } from './owa-realtime.ts';
+import { decodeOwaState, encodeOwaState, enqueueReliableEvent, OWA_RT, parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from './owa-realtime.ts';
 
 test('OWA 14-float state encoding preserves weapon, crouch, ADS, reload, ragdoll, hammer, steer and kills', () => {
   const encoded = encodeOwaState({
@@ -81,4 +81,29 @@ test('prop events and world baselines keep only short finite number rows', () =>
   const world = parseOwaWorld({ t: 'world', layout: 'lamp4.hydrant2', props: [[0, 1, 1, 0, 2, 0.4, 0.9], 'bad', [5, 2, -1, 0.3]] });
   assert.deepEqual(world, { layout: 'lamp4.hydrant2', props: [[0, 1, 1, 0, 2, 0.4, 0.9], [5, 2, -1, 0.3]] });
   assert.equal(parseOwaWorld({ t: 'world', layout: 7, props: [] }), null);
+});
+
+test('enqueueReliableEvent prioritizes combat events ahead of prop/feat traffic and evicts low-priority events when full', () => {
+  const queue: OwaGameEvent[] = [];
+  assert.equal(enqueueReliableEvent(queue, { k: 'prop', p: [0, 1] }, 3), true);
+  assert.equal(enqueueReliableEvent(queue, { k: 'prop', p: [0, 2] }, 3), true);
+  assert.equal(enqueueReliableEvent(queue, { k: 'feat', text: 'Big Air' }, 3), true);
+  assert.equal(enqueueReliableEvent(queue, { k: 'prop', p: [0, 3] }, 3), false, 'full queue drops extra low-priority prop');
+
+  const hit: OwaGameEvent = { k: 'hit', to: 'p2', d: 28, hs: 0, w: 'ar', fx: 0, fz: 0 };
+  const kill: OwaGameEvent = { k: 'kill', by: 'p1', byName: 'Alex', w: 'Assault Rifle' };
+  assert.equal(enqueueReliableEvent(queue, hit, 3), true, 'high-priority hit evicts oldest prop and jumps ahead');
+  assert.equal(enqueueReliableEvent(queue, kill, 3), true, 'high-priority kill preserves combat FIFO behind hit');
+  assert.deepEqual(
+    queue.map((e) => e.k),
+    ['hit', 'kill', 'feat'],
+  );
+
+  const boom: OwaGameEvent = { k: 'boom', x: 1, y: 0, z: 2 };
+  assert.equal(enqueueReliableEvent(queue, boom, 3), true);
+  assert.deepEqual(
+    queue.map((e) => e.k),
+    ['hit', 'kill', 'boom'],
+  );
+  assert.equal(enqueueReliableEvent(queue, hit, 3), false, 'full high-priority queue refuses overflow cleanly');
 });

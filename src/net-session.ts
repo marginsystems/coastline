@@ -27,6 +27,7 @@ export const NET_RAGDOLL = {
 export const NET_BLEND = {
   rate: 14,
   snapDistSq: 225,
+  snapDy: 4,
   minDt: 1e-4,
   crouchHeight: 1.12,
   standHeight: 1.78,
@@ -68,14 +69,16 @@ export interface RemotePoseSample {
 export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, dt: number, blend: number): void {
   const p = view.player;
   const dx = sample.x - p.x;
+  const dy = sample.y - p.y;
   const dz = sample.z - p.z;
-  const snap = dx * dx + dz * dz > NET_BLEND.snapDistSq;
+  const respawned = !p.alive && sample.alive;
+  const snap = respawned || dx * dx + dz * dz > NET_BLEND.snapDistSq || Math.abs(dy) > NET_BLEND.snapDy;
   const f = snap ? 1 : blend;
   const modeChanged = view.driving !== sample.driving;
   p.vx = dt > NET_BLEND.minDt && !snap ? (dx * f) / dt : 0;
   p.vz = dt > NET_BLEND.minDt && !snap ? (dz * f) / dt : 0;
   p.x += dx * f;
-  p.y += (sample.y - p.y) * f;
+  p.y += dy * f;
   p.z += dz * f;
   p.yaw = blendAngle(p.yaw, sample.yaw, f);
   p.pitch += (sample.pitch - p.pitch) * f;
