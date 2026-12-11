@@ -12,10 +12,11 @@ const TIER_RANK: Readonly<Record<DamageTier, number>> = {
   headKill: 6,
 };
 
-const DAMAGE_NUM_TUNE = {
+export const DAMAGE_NUM_TUNE = {
   mergeWithinSeconds: 0.36,
   countUpRate: 22,
   maxSizeBoost: 46 / 30,
+  shieldBreakBaseScale: 35 / 30,
   headBaseScale: 36 / 30,
   killBaseScale: 40 / 30,
   headKillBaseScale: 46 / 30,
@@ -24,6 +25,7 @@ const DAMAGE_NUM_TUNE = {
   normalLife: 0.9,
   headInitialPop: 0.28,
   baseInitialPop: 0.15,
+  behindCamZ: -0.05,
 } as const;
 const lifeOf = (tier: DamageTier): number => (tier === 'kill' || tier === 'headKill' ? DAMAGE_NUM_TUNE.killLife : DAMAGE_NUM_TUNE.normalLife);
 const sizeFor = (total: number, tier: DamageTier): number => {
@@ -33,9 +35,32 @@ const sizeFor = (total: number, tier: DamageTier): number => {
       ? DAMAGE_NUM_TUNE.killBaseScale
       : tier === 'head'
         ? DAMAGE_NUM_TUNE.headBaseScale
-        : 1;
+        : tier === 'shieldBreak'
+          ? DAMAGE_NUM_TUNE.shieldBreakBaseScale
+          : 1;
   return Math.max(base, Math.min(DAMAGE_NUM_TUNE.maxSizeBoost, 1 + (2 * Math.log2(Math.max(1, total / 20))) / 30));
 };
+
+const camLocal = new THREE.Vector3();
+const projVec = new THREE.Vector3();
+
+export function projectDamagePoint(
+  worldX: number,
+  worldY: number,
+  worldZ: number,
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+): { readonly sx: number; readonly sy: number } | null {
+  camLocal.set(worldX, worldY, worldZ).applyMatrix4(camera.matrixWorldInverse);
+  if (camLocal.z >= DAMAGE_NUM_TUNE.behindCamZ) return null;
+  projVec.set(worldX, worldY, worldZ).project(camera);
+  if (projVec.z > 1 || projVec.z < -1 || !Number.isFinite(projVec.x) || !Number.isFinite(projVec.y)) return null;
+  return {
+    sx: (projVec.x * 0.5 + 0.5) * width,
+    sy: (-projVec.y * 0.5 + 0.5) * height,
+  };
+}
 
 interface FloatingNumber {
   readonly el: HTMLDivElement;
@@ -63,7 +88,6 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
   document.body.appendChild(layer);
 
   const live: FloatingNumber[] = [];
-  const proj = new THREE.Vector3();
   let time = 0;
 
   return {
@@ -100,7 +124,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         total: amount,
         shown: amount,
         tier,
-        pop: tier === 'head' || tier === 'headKill' ? DAMAGE_NUM_TUNE.headInitialPop : DAMAGE_NUM_TUNE.baseInitialPop,
+        pop: tier === 'head' || tier === 'headKill' || tier === 'shieldBreak' ? DAMAGE_NUM_TUNE.headInitialPop : DAMAGE_NUM_TUNE.baseInitialPop,
         lastHitAt: time,
       });
     },
@@ -118,8 +142,8 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
           live.splice(i, 1);
           continue;
         }
-        proj.set(d.x, d.y, d.z).project(camera);
-        if (proj.z > 1) {
+        const screen = projectDamagePoint(d.x, d.y, d.z, camera, w, h);
+        if (!screen) {
           d.el.style.opacity = '0';
           continue;
         }
@@ -128,8 +152,8 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         if (d.el.textContent !== text) d.el.textContent = text;
         d.pop *= Math.exp(-10 * dt);
         const popScale = (u < 0.12 ? 0.65 + (u / 0.12) * 0.5 : u < 0.25 ? 1.15 - ((u - 0.12) / 0.13) * 0.15 : 1) + d.pop;
-        const sx = (proj.x * 0.5 + 0.5) * w;
-        const sy = (-proj.y * 0.5 + 0.5) * h - DAMAGE_NUM_TUNE.risePx * Math.min(1, u * 1.45);
+        const sx = screen.sx;
+        const sy = screen.sy - DAMAGE_NUM_TUNE.risePx * Math.min(1, u * 1.45);
         d.el.style.opacity = String(u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3);
         d.el.style.transform = `translate(-50%,-50%) translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(popScale * sizeFor(d.total, d.tier)).toFixed(3)})`;
       }
