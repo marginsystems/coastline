@@ -1,9 +1,26 @@
 import { M } from './dmath.ts';
 import type { Rng } from './rng.ts';
-import { AMMO, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
+import { AMMO, rarityDef, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
 import { addAmmo, addHeal, HEALS, pickupWeapon, type HealId, type Inventory } from './inventory.ts';
 import type { PlayerState } from './player.ts';
 import type { Spot as SpawnSpot } from './world.ts';
+
+export function formatWeaponLootLabel(weapon: WeaponId, rarity: Rarity, upgraded = false): string {
+  const prefix = upgraded ? '↑ ' : '';
+  return `${prefix}${rarityDef(rarity).name} ${WEAPONS[weapon].name}`;
+}
+
+export function formatAmmoPickupLabel(ammo: AmmoType, count: number): string {
+  const name = AMMO[ammo].name;
+  return ammo === 'shells' ? `+${count} ${name}` : `+${count} ${name} Ammo`;
+}
+
+export function formatChestCashReason(special: boolean, spilled: readonly LootItem[]): string {
+  const base = special ? 'Supply Drop' : 'Chest';
+  const weaponItem = spilled.find((item) => item.payload.kind === 'weapon');
+  if (!weaponItem || weaponItem.payload.kind !== 'weapon') return base;
+  return `${base} · ${formatWeaponLootLabel(weaponItem.payload.weapon, weaponItem.payload.rarity)}`;
+}
 
 export const LOOT_RULES = {
   autoPickupRadius: 1.55,
@@ -208,7 +225,7 @@ export function collectAutoPickups(
         const left = item.payload.count - added;
         if (left > 0) loot.items[i] = { ...item, payload: { ...item.payload, count: left } };
         else loot.items.splice(i, 1);
-        onPickup(actorId, `+${added} ${item.payload.ammo}`);
+        onPickup(actorId, formatAmmoPickupLabel(item.payload.ammo, added));
       }
     } else if (item.payload.kind === 'heal') {
       const added = addHeal(inv, item.payload.heal, item.payload.count);
@@ -225,7 +242,7 @@ export function collectAutoPickups(
       const dropped = pickupWeapon(inv, weaponId, item.payload.rarity, item.payload.mag, false);
       if ((hadFree && !holdsSame) || dropped) {
         loot.items.splice(i, 1);
-        onPickup(actorId, WEAPONS[item.payload.weapon].name);
+        onPickup(actorId, formatWeaponLootLabel(weaponId, item.payload.rarity, dropped !== null));
         if (dropped) swapped.push({ kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
       }
     }

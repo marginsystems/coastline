@@ -11,7 +11,7 @@ import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
 import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
-import { addSupplyChest, collectAutoPickups, createLootState, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
+import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
@@ -25,7 +25,7 @@ import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } 
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
-import { alertBot, botThink, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
+import { alertBot, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
 export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
@@ -557,7 +557,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                   const dropped = pickupWeapon(h.inv, wItem.payload.weapon, wItem.payload.rarity, wItem.payload.mag, true);
                   const idx = loot.items.indexOf(wItem);
                   if (idx >= 0) loot.items.splice(idx, 1);
-                  events.push({ kind: 'pickup', actorId: h.id, label: WEAPONS[wItem.payload.weapon].name });
+                  events.push({ kind: 'pickup', actorId: h.id, label: formatWeaponLootLabel(wItem.payload.weapon, wItem.payload.rarity) });
                   if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
                 }
               }
@@ -574,11 +574,11 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
             } else {
               h.openingRemaining -= DT;
               if (h.openingRemaining <= 0) {
-                spillChest(loot, chest, rng);
+                const spilled = spillChest(loot, chest, rng);
                 h.openingChestId = null;
                 const bonus = chest.special ? SIM_RULES.supplyChestReward : SIM_RULES.chestReward;
                 h.cash += bonus;
-                events.push({ kind: 'chest-opened', chestId: chest.id }, { kind: 'cash', actorId: h.id, delta: bonus, reason: chest.special ? 'Supply Drop' : 'Chest' });
+                events.push({ kind: 'chest-opened', chestId: chest.id }, { kind: 'cash', actorId: h.id, delta: bonus, reason: formatChestCashReason(chest.special, spilled) });
               }
             }
           }
@@ -705,10 +705,10 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, DT);
         if (!bot.player.alive) {
           if (!brStorm && sim.tick % 480 === (bot.id * 37) % 480) {
-            const spot = map.playerSpawns[(bot.id + sim.tick) % map.playerSpawns.length] ?? { x: 14, y: 0, z: 248, yaw: 0 };
+            const spot = pickBotRespawnSpot(map.playerSpawns, Array.from(humans.values(), (h) => h.player), bot.id + sim.tick) ?? { x: 14, y: 0, z: 248, yaw: 0 };
             bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
             bot.alertTimer = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
-            giveFreeroamLoadout(bot.inv); placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
+            giveBotFreeroamLoadout(bot.inv, bot.id + sim.tick, rng); placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
           }
           return;
         }

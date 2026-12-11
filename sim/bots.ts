@@ -10,12 +10,19 @@ import type { LootState } from './loot.ts';
 import type { Vehicle } from './vehicles.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { outsideZone, type ZoneState } from './zone.ts';
-import { WEAPONS } from './weapons.ts';
+import { WEAPONS, type Rarity, type WeaponId } from './weapons.ts';
 import type { World } from './world.ts';
 
 export const BOT_NAMES: readonly string[] = [
   'Surfer99', 'PCH_Drift', 'LatigoKid', 'PierSniper', 'MalibuGhost', 'SunsetAce',
   'HarborWolf', 'TopangaFox', 'CanyonRun', 'CoastViper', 'WaveRider', 'CivicHero',
+];
+
+export const BOT_LOADOUTS: readonly (readonly [WeaponId, WeaponId])[] = [
+  ['ar', 'shotgun'],
+  ['smg', 'sniper'],
+  ['ar', 'smg'],
+  ['sniper', 'shotgun'],
 ];
 
 export const BOT_TUNE = {
@@ -35,7 +42,57 @@ export const BOT_TUNE = {
   freeroamSpawnJitter: 16,
   clearSightSkipDot: -3.5,
   clearSightReachPad: 4.5,
+  respawnMinHumanDist: 45,
+  rareLoadoutChance: 0.16,
+  uncommonLoadoutChance: 0.46,
 } as const;
+
+function rollBotRarity(rng: Rng): Rarity {
+  const v = rng.next();
+  if (v < BOT_TUNE.rareLoadoutChance) return 'rare';
+  if (v < BOT_TUNE.uncommonLoadoutChance) return 'uncommon';
+  return 'common';
+}
+
+export function giveBotFreeroamLoadout(inv: Inventory, loadoutIndex: number, rng: Rng): void {
+  giveFreeroamLoadout(inv);
+  const idx = ((loadoutIndex % BOT_LOADOUTS.length) + BOT_LOADOUTS.length) % BOT_LOADOUTS.length;
+  const pair = BOT_LOADOUTS[idx] ?? BOT_LOADOUTS[0];
+  if (!pair) return;
+  const [primary, secondary] = pair;
+  inv.slots = [
+    { id: primary, rarity: rollBotRarity(rng), mag: WEAPONS[primary].mag },
+    { id: secondary, rarity: rollBotRarity(rng), mag: WEAPONS[secondary].mag },
+  ];
+  inv.activeSlot = 1;
+  inv.lastWeaponSlot = 0;
+}
+
+export function pickBotRespawnSpot<T extends { readonly x: number; readonly z: number }>(
+  spawns: readonly T[],
+  avoid: readonly { readonly x: number; readonly z: number }[],
+  startIndex: number,
+): T | null {
+  if (spawns.length === 0) return null;
+  const start = ((startIndex % spawns.length) + spawns.length) % spawns.length;
+  let bestSpot = spawns[start] ?? spawns[0] ?? null;
+  let bestMinDist = -1;
+  for (let offset = 0; offset < spawns.length; offset++) {
+    const spot = spawns[(start + offset) % spawns.length];
+    if (!spot) continue;
+    let minDist = Number.POSITIVE_INFINITY;
+    for (const pt of avoid) {
+      const d = M.hypot(spot.x - pt.x, spot.z - pt.z);
+      if (d < minDist) minDist = d;
+    }
+    if (minDist >= BOT_TUNE.respawnMinHumanDist) return spot;
+    if (minDist > bestMinDist) {
+      bestMinDist = minDist;
+      bestSpot = spot;
+    }
+  }
+  return bestSpot;
+}
 
 export interface BotActor {
   readonly id: number;
@@ -112,7 +169,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
     const player = createPlayerState(x, groundY, z, rng.range(-M.PI, M.PI));
     placePlayerOnFoot(player, x, groundY, z, player.yaw, dropIn);
     const inv = createInventory();
-    if (!dropIn) giveFreeroamLoadout(inv);
+    if (!dropIn) giveBotFreeroamLoadout(inv, i, rng);
     bots.push({
       id: 100 + i,
       name: BOT_NAMES[i % BOT_NAMES.length] ?? `Bot${i + 1}`,
@@ -302,7 +359,7 @@ export function botThink(
       const altHasAmmo = altSlot.mag > 0 || bot.inv.ammo[WEAPONS[altSlot.id].ammo] > 0;
       const curEmpty = weapon.mag === 0 && reserve === 0;
       const wantClose = nearestEnemy !== null && nearestDist < BOT_TUNE.closeSwapRange && (altSlot.id === 'shotgun' || altSlot.id === 'smg') && weapon.id !== 'shotgun' && weapon.id !== 'smg';
-      const wantFar = nearestEnemy !== null && nearestDist > BOT_TUNE.farSwapRange && (altSlot.id === 'ar' || altSlot.id === 'sniper') && weapon.id === 'shotgun';
+      const wantFar = nearestEnemy !== null && nearestDist > BOT_TUNE.farSwapRange && (altSlot.id === 'ar' || altSlot.id === 'sniper') && (weapon.id === 'shotgun' || weapon.id === 'smg');
       if (altHasAmmo && (curEmpty || wantClose || wantFar)) b |= BTN.SWAP_P;
     }
   }
