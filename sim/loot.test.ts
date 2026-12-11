@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInventory, giveFreeroamLoadout } from './inventory.ts';
-import { collectAutoPickups, createLootState, dropEliminationLoot, LOOT_RULES, spawnLoot } from './loot.ts';
+import {
+  collectAutoPickups,
+  createLootState,
+  dropEliminationLoot,
+  formatAmmoPickupLabel,
+  formatChestCashReason,
+  formatWeaponLootLabel,
+  isWeaponUpgrade,
+  LOOT_RULES,
+  spawnLoot,
+  spillChest,
+} from './loot.ts';
 import { createPlayerState } from './player.ts';
 import { createRng } from './rng.ts';
 
@@ -48,6 +59,20 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
   spawnLoot(swapState, 0.2, 0, 0, { kind: 'weapon', weapon: 'ar', rarity: 'legendary', mag: 30 }, false);
   const picked: string[] = [];
   collectAutoPickups(1, player, swapInv, swapState, (_, label) => picked.push(label));
-  assert.ok(picked.some((l) => l.includes('Assault Rifle')), 'auto-upgrades weapon rarity');
+  assert.ok(picked.includes('↑ Legendary Assault Rifle'), 'auto-upgrades weapon rarity with upgrade callout');
+  assert.ok(picked.includes('+20 Medium Ammo'), 'formats ammo pickup with clean readable label');
   assert.equal(swapInv.ammo.medium, 20, 'adjacent ammo item is not skipped when swapped weapon spawns at cap');
+
+  assert.equal(formatAmmoPickupLabel('shells', 10), '+10 Shells');
+  assert.equal(formatWeaponLootLabel('sniper', 'epic'), 'Epic Sniper Rifle');
+  assert.equal(isWeaponUpgrade('ar', 'legendary', { id: 'ar', rarity: 'rare' }), true);
+  assert.equal(isWeaponUpgrade('ar', 'common', { id: 'ar', rarity: 'rare' }), false);
+  assert.equal(isWeaponUpgrade('sniper', 'legendary', { id: 'ar', rarity: 'common' }), false);
+  assert.equal(isWeaponUpgrade('ar', 'legendary', null), false);
+  const chestState = createLootState([], [{ x: 5, y: 0, z: 5, yaw: 0 }], rng);
+  const chest = chestState.chests[0];
+  assert.ok(chest);
+  const spilled = spillChest(chestState, chest, rng);
+  const reason = formatChestCashReason(chest.special, spilled);
+  assert.ok(reason.startsWith('Supply Drop · '), 'special chest cash reason includes spilled weapon');
 });

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeBuildPreview, placeBuildPiece } from './building.ts';
-import { alertBot, BOT_TUNE, botThink, rallyBotsToSpot } from './bots.ts';
+import { alertBot, BOT_LOADOUTS, BOT_TUNE, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot } from './bots.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
+import { createInventory } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng } from './rng.ts';
 
@@ -54,4 +55,34 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
 
   const rallied = rallyBotsToSpot(sim.bots, bot.player.x + 25, bot.player.z, 2, 220);
   assert.ok(rallied >= 1 && rallied <= 2, 'rallyBotsToSpot sends nearest guards to landed supply drop');
+});
+
+test('bots receive varied weapon archetypes and respawn away from nearby human players', () => {
+  const rng = createRng(91);
+  const primaries = new Set<string>();
+  const secondaries = new Set<string>();
+  for (let i = 0; i < BOT_LOADOUTS.length; i++) {
+    const inv = createInventory();
+    giveBotFreeroamLoadout(inv, i, rng);
+    assert.ok(inv.slots[0] && inv.slots[1]);
+    primaries.add(inv.slots[0].id);
+    secondaries.add(inv.slots[1].id);
+  }
+  assert.ok(primaries.size >= 3, 'freeroam bots span AR, SMG, and Sniper primaries');
+  assert.ok(secondaries.size >= 3, 'freeroam bots span Shotgun, Sniper, and SMG secondaries');
+
+  const spawns = [
+    { x: 0, z: 0 },
+    { x: 12, z: 10 },
+    { x: 120, z: 0 },
+  ];
+  const safe = pickBotRespawnSpot(spawns, [{ x: 2, z: 3 }], 0);
+  assert.deepEqual(safe, { x: 120, z: 0 }, 'skips spawn points within respawnMinHumanDist');
+
+  const crowded = pickBotRespawnSpot(
+    [{ x: 0, z: 0 }, { x: 25, z: 0 }],
+    [{ x: 2, z: 0 }],
+    0,
+  );
+  assert.deepEqual(crowded, { x: 25, z: 0 }, 'falls back to furthest spawn when all spots are crowded');
 });
