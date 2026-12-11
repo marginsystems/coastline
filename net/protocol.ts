@@ -122,11 +122,6 @@ function parseSimCommand(value: unknown): SimCommand | undefined {
     const tuneId = value['tuneId'];
     return tuneId === 'street' || tuneId === 'drift' || tuneId === 'grip' ? { kind, tuneId } : undefined;
   }
-  if (kind === 'garage-upgrades') {
-    const ecu = value['ecu'];
-    const roadTyres = value['roadTyres'];
-    return typeof ecu === 'boolean' && typeof roadTyres === 'boolean' ? { kind, ecu, roadTyres } : undefined;
-  }
   if (kind === 'place-build') {
     const buildKind = value['buildKind'];
     const rotSteps = value['rotSteps'];

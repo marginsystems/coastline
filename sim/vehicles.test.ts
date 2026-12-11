@@ -186,7 +186,7 @@ test('applyGaragePerformance and sim garage-upgrades boost coupe acceleration an
 
   const stockSim = createCoastlineSim({ seed: 77, startInCar: true });
   const ecuSim = createCoastlineSim({ seed: 77, startInCar: true });
-  ecuSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'garage-upgrades', ecu: true, roadTyres: true } }]]));
+  ecuSim.setGarageUpgrades(1, { ecu: true, roadTyres: true });
   ecuSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'tune', tuneId: 'grip' } }]]));
   stockSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'tune', tuneId: 'grip' } }]]));
 
@@ -204,6 +204,6 @@ test('applyGaragePerformance and sim garage-upgrades boost coupe acceleration an
     `ECU tune must noticeably out-accelerate stock (${ecuVeh.car.speed.toFixed(2)} vs ${stockVeh.car.speed.toFixed(2)} m/s)`,
   );
 
-  ecuSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'garage-upgrades', ecu: false, roadTyres: false } }]]));
+  ecuSim.setGarageUpgrades(1, { ecu: false, roadTyres: false });
   assert.equal(ecuVeh.tune, CAR_TUNES.grip);
 });

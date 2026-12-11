@@ -255,7 +255,7 @@ async function boot(): Promise<void> {
       }
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
-    onPerformanceUpgrades: (ecu, roadTyres) => controls.queueCommand({ kind: 'garage-upgrades', ecu, roadTyres }), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
+    onPerformanceUpgrades: (ecu, roadTyres) => sim.setGarageUpgrades(1, { ecu, roadTyres }), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
   });
 
   sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });

@@ -82,6 +82,7 @@ export interface CoastlineSim {
   primaryHuman(): HumanActor;
   switchMode(mode: GameMode): SimEvent[];
   interactPrompt(actorId: number): InteractPrompt;
+  setGarageUpgrades(actorId: number, upgrades: GaragePerformanceFlags): void;
   aliveCount(): number;
   hitActorFromTraffic(actorId: number, carX: number, carZ: number, carVx: number, carVz: number, speed: number): SimEvent[];
   applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }): { readonly killed: boolean; readonly events: SimEvent[] };
@@ -261,6 +262,13 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       if (!first) throw new Error('no human actor in sim');
       return first;
     },
+    setGarageUpgrades(actorId, upgrades) {
+      const h = humans.get(actorId);
+      if (!h) return;
+      h.garageUpgrades = { ecu: upgrades.ecu, roadTyres: upgrades.roadTyres };
+      h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades);
+      if (h.player.mode.kind === 'driving') { const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1)); if (v) v.tune = h.resolvedTune; }
+    },
     switchMode(nextMode) {
       mode = nextMode;
       sim.mode = nextMode;
@@ -410,7 +418,6 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
         }
         if (frame.cmd?.kind === 'tune') { h.tuneId = frame.cmd.tuneId; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
-        if (frame.cmd?.kind === 'garage-upgrades') { h.garageUpgrades = { ecu: frame.cmd.ecu, roadTyres: frame.cmd.roadTyres }; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
         if (frame.cmd?.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
           if (h.materials >= BUILD_GRID.materialCost) {
             const preview = computeBuildPreview(frame.cmd.buildKind, h.player.x, h.player.y, h.player.z, h.player.yaw, frame.cmd.rotSteps, world, builds, vehicles);
