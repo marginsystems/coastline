@@ -1,13 +1,50 @@
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
-import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
+import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
+import { MOVE } from '../../sim/player.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
   lowAmmoRatio: 0.25,
   heartbeatIntervalSeconds: 1.05,
+  quickHealHpThreshold: 70,
+  quickHealShieldThreshold: 25,
 } as const;
+
+const QUICK_HEAL_SHORT: Readonly<Record<HealId, string>> = {
+  small_hp: 'BANDAGE',
+  large_hp: 'FIRST AID',
+  medkit: 'MED KIT',
+  small_shield: 'MINI SHIELD',
+  large_shield: 'BIG SHIELD',
+};
+
+export interface QuickHealSuggestion {
+  readonly heal: HealId;
+  readonly slot: number;
+  readonly stat: 'hp' | 'shield';
+  readonly label: string;
+}
+
+export function selectQuickHealSuggestion(
+  inv: Inventory,
+  hp: number,
+  shield: number,
+  alive = true,
+): QuickHealSuggestion | null {
+  if (!alive || inv.using) return null;
+  if (hp > ONFOOT_HUD_TUNE.quickHealHpThreshold && shield > ONFOOT_HUD_TUNE.quickHealShieldThreshold) return null;
+  const heal = pickQuickHeal(inv, hp, shield, MOVE.maxHp, MOVE.maxShield);
+  if (!heal) return null;
+  const def = HEALS[heal];
+  return {
+    heal,
+    slot: def.slot,
+    stat: def.stat,
+    label: `[U] ${QUICK_HEAL_SHORT[heal]}`,
+  };
+}
 
 export interface EliminationRecap {
   readonly killerName: string;
@@ -84,6 +121,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const woodVal = el('span', 'of-wood', 'WOOD 300');
   const statsVal = el('span', 'of-stats', '$0 · 0K');
   const stanceTag = el('span', 'of-stance', '');
+  const healNudge = el('span', 'of-heal-nudge', '');
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -92,7 +130,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, stanceTag);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, stanceTag, healNudge);
 
   const hotbar = el('div', 'of-hotbar');
   const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
@@ -232,13 +270,14 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
       const crouchTighten = p.crouched && !p.sliding && curWeapon?.id !== 'shotgun' ? -2 : 0;
       const targetR = Math.max(3, baseR + crouchTighten + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick);
+      const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
       crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
       crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
       crosshair.dataset['ads'] = ads ? 'on' : 'off';
+      crosshair.dataset['ammo'] = curWeapon && curWeapon.mag <= 0 && !reloading ? 'empty' : 'ok';
       crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
 
-      const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       const ip = sim.interactPrompt(h.id);
       const openingChest = ip?.kind === 'chest' && ip.progress > 0;
       let ringPct: number | null = null;
@@ -273,6 +312,12 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         stanceTag.textContent = stanceText;
         stanceTag.dataset['mode'] = p.sliding ? 'slide' : 'crouch';
       }
+      const healSuggestion = selectQuickHealSuggestion(h.inv, p.hp, p.shield, p.alive && !p.ragdoll);
+      healNudge.classList.toggle('show', healSuggestion !== null);
+      if (healSuggestion) {
+        healNudge.textContent = healSuggestion.label;
+        healNudge.dataset['stat'] = healSuggestion.stat;
+      }
 
       for (let i = 0; i < 7; i++) {
         const s = slots[i];
@@ -280,6 +325,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         const slotNum = i + 1;
         s.box.classList.toggle('active', buildKind === null && h.inv.activeSlot === slotNum);
         if (i < 2) {
+          delete s.box.dataset['empty'];
+          delete s.box.dataset['suggest'];
           const w = h.inv.slots[i];
           if (w) {
             const spec = WEAPONS[w.id];
@@ -298,6 +345,10 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         } else {
           const healId = HEAL_BY_SLOT[slotNum];
           const qty = healId ? h.inv.heals[healId] : 0;
+          if (qty <= 0) s.box.dataset['empty'] = 'on';
+          else delete s.box.dataset['empty'];
+          if (healSuggestion && healSuggestion.slot === slotNum) s.box.dataset['suggest'] = healSuggestion.stat;
+          else delete s.box.dataset['suggest'];
           s.name.textContent = healId ? HEALS[healId].name : 'Empty';
           s.count.textContent = qty > 0 ? `×${qty}` : '';
         }

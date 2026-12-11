@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatEliminatedBanner, formatEmptyMagPrompt } from './onfoot-hud.ts';
+import { createInventory, giveFreeroamLoadout } from '../../sim/inventory.ts';
+import { formatEliminatedBanner, formatEmptyMagPrompt, selectQuickHealSuggestion } from './onfoot-hud.ts';
 
 test('formatEliminatedBanner and formatEmptyMagPrompt produce clear combat prompts', () => {
   assert.equal(formatEliminatedBanner(null, 2.4), 'ELIMINATED · RESPAWNING IN 2.4s');
@@ -19,4 +20,42 @@ test('formatEliminatedBanner and formatEmptyMagPrompt produce clear combat promp
   assert.equal(formatEliminatedBanner(null, null), 'ELIMINATED');
   assert.equal(formatEmptyMagPrompt('Assault Rifle', 60), '[R] Reload Assault Rifle');
   assert.equal(formatEmptyMagPrompt('Pump Shotgun', 0), 'Pump Shotgun Empty · [Q] Switch Weapon');
+});
+
+test('selectQuickHealSuggestion stays quiet on fresh spawn and mirrors pickQuickHeal when hurt', () => {
+  const inv = createInventory();
+  giveFreeroamLoadout(inv);
+
+  assert.equal(selectQuickHealSuggestion(inv, 100, 50), null);
+
+  assert.deepEqual(selectQuickHealSuggestion(inv, 100, 20), {
+    heal: 'small_shield',
+    slot: 6,
+    stat: 'shield',
+    label: '[U] MINI SHIELD',
+  });
+
+  inv.heals.small_shield = 0;
+  assert.equal(selectQuickHealSuggestion(inv, 100, 20), null);
+
+  assert.deepEqual(selectQuickHealSuggestion(inv, 65, 50), {
+    heal: 'small_hp',
+    slot: 3,
+    stat: 'hp',
+    label: '[U] BANDAGE',
+  });
+
+  inv.heals.medkit = 1;
+  inv.heals.small_shield = 1;
+  assert.deepEqual(selectQuickHealSuggestion(inv, 35, 10), {
+    heal: 'medkit',
+    slot: 5,
+    stat: 'hp',
+    label: '[U] MED KIT',
+  });
+
+  inv.using = { heal: 'medkit', remaining: 2, total: 3.5 };
+  assert.equal(selectQuickHealSuggestion(inv, 35, 10), null);
+  inv.using = null;
+  assert.equal(selectQuickHealSuggestion(inv, 35, 10, false), null);
 });
