@@ -18,6 +18,8 @@ export const DRIFT_MILESTONES: readonly DriftMilestone[] = [
 export const DRIVE_FEEDBACK_TUNE = {
   nitroMinReady: CAR.boostMinToFire,
   driftResetDropPoints: 1,
+  chassisCriticalShare: 0.25,
+  chassisRecoverShare: 0.4,
 } as const;
 
 export interface DriveFeedbackSnapshot {
@@ -29,11 +31,13 @@ export interface DriveFeedbackSnapshot {
   readonly boostCooldown: number;
   readonly driftActive: boolean;
   readonly driftPoints: number;
+  readonly chassisHealth?: number;
 }
 
 export interface DriveFeedbackHooks {
   onNitroReady(): void;
   onDriftMilestone(milestone: DriftMilestone): void;
+  onChassisCritical?(): void;
 }
 
 export interface DriveFeedbackTracker {
@@ -54,31 +58,41 @@ export function createDriveFeedbackTracker(hooks: DriveFeedbackHooks): DriveFeed
   let nitroNeedsCue = false;
   let highestDriftTier = 0;
   let prevDriftPoints = 0;
+  let chassisWarned = false;
 
-  const reset = (): void => {
+  const reset = (health: number): void => {
     nitroNeedsCue = false;
     highestDriftTier = 0;
     prevDriftPoints = 0;
+    chassisWarned = health <= DRIVE_FEEDBACK_TUNE.chassisCriticalShare;
   };
 
   return {
     update(snap) {
+      const health = snap.chassisHealth ?? 1;
       const active = snap.driving && snap.alive && !snap.inGarage;
       if (!initialized) {
         initialized = true;
         wasActive = active;
-        reset();
+        reset(health);
         return;
       }
       if (!active) {
         wasActive = false;
-        reset();
+        reset(health);
         return;
       }
       if (!wasActive) {
         wasActive = true;
-        reset();
+        reset(health);
         return;
+      }
+
+      if (health >= DRIVE_FEEDBACK_TUNE.chassisRecoverShare) {
+        chassisWarned = false;
+      } else if (health > 0 && health <= DRIVE_FEEDBACK_TUNE.chassisCriticalShare && !chassisWarned) {
+        chassisWarned = true;
+        hooks.onChassisCritical?.();
       }
 
       const nitroUnavailable = !snap.boosting && (snap.boostCooldown > 0 || snap.boost < DRIVE_FEEDBACK_TUNE.nitroMinReady);

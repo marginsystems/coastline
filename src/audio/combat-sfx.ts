@@ -159,6 +159,23 @@ export const COMBAT_SFX_TUNE = {
   driftMilestoneVol: 0.14,
   driftMilestoneSecondVolScale: 0.9,
   driftMilestoneThirdVolScale: 0.82,
+  chassisWarnFreqA: 740,
+  chassisWarnFreqB: 554.37,
+  chassisWarnDur: 0.095,
+  chassisWarnDelay: 0.14,
+  chassisWarnVol: 0.15,
+  repairNoiseDur: 0.055,
+  repairNoiseCutoff: 2400,
+  repairNoiseVol: 0.13,
+  repairFreqA: 523.25,
+  repairFreqB: 659.25,
+  repairFreqC: 783.99,
+  repairFreqD: 1046.5,
+  repairToneDur: 0.14,
+  repairDelayA: 0.05,
+  repairDelayB: 0.12,
+  repairVol: 0.14,
+  repairSecondVolScale: 0.88,
 } as const;
 
 export interface CombatSfx {
@@ -193,6 +210,8 @@ export interface CombatSfx {
   playWeaponDraw(weapon: WeaponId): void;
   playNitroReady(): void;
   playDriftMilestone(tier: 1 | 2 | 3): void;
+  playChassisCritical(): void;
+  playGarageRepair(): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -531,6 +550,22 @@ export function createCombatSfx(): CombatSfx {
           COMBAT_SFX_TUNE.driftMilestoneDelay * 2,
         );
       }
+    },
+    playChassisCritical() {
+      tone(COMBAT_SFX_TUNE.chassisWarnFreqA, COMBAT_SFX_TUNE.chassisWarnFreqB, COMBAT_SFX_TUNE.chassisWarnDur, COMBAT_SFX_TUNE.chassisWarnVol, 'square', 0);
+      tone(COMBAT_SFX_TUNE.chassisWarnFreqA, COMBAT_SFX_TUNE.chassisWarnFreqB, COMBAT_SFX_TUNE.chassisWarnDur, COMBAT_SFX_TUNE.chassisWarnVol, 'square', COMBAT_SFX_TUNE.chassisWarnDelay);
+    },
+    playGarageRepair() {
+      noise(COMBAT_SFX_TUNE.repairNoiseDur, COMBAT_SFX_TUNE.repairNoiseVol, COMBAT_SFX_TUNE.repairNoiseCutoff, 0);
+      tone(COMBAT_SFX_TUNE.repairFreqA, COMBAT_SFX_TUNE.repairFreqB, COMBAT_SFX_TUNE.repairToneDur, COMBAT_SFX_TUNE.repairVol, 'triangle', COMBAT_SFX_TUNE.repairDelayA);
+      tone(
+        COMBAT_SFX_TUNE.repairFreqC,
+        COMBAT_SFX_TUNE.repairFreqD,
+        COMBAT_SFX_TUNE.repairToneDur,
+        COMBAT_SFX_TUNE.repairVol * COMBAT_SFX_TUNE.repairSecondVolScale,
+        'sine',
+        COMBAT_SFX_TUNE.repairDelayB,
+      );
     },
   };
 }

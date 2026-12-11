@@ -55,3 +55,35 @@ test('drive feedback tracker fires nitro-ready once after cooldown/refill and su
   tracker.update(snap({ driftActive: true, driftPoints: 1600 }));
   assert.deepEqual(milestones, [1, 2, 3, 1], 'new drift chain resets milestones cleanly');
 });
+
+test('drive feedback tracker fires chassis-critical once below 25% with repair hysteresis and zero-hp guard', () => {
+  let warnings = 0;
+  const tracker = createDriveFeedbackTracker({
+    onNitroReady: () => {},
+    onDriftMilestone: () => {},
+    onChassisCritical: () => { warnings += 1; },
+  });
+
+  tracker.update(snap({ chassisHealth: 1 }));
+  tracker.update(snap({ chassisHealth: 0.4 }));
+  assert.equal(warnings, 0);
+  tracker.update(snap({ chassisHealth: 0.24 }));
+  assert.equal(warnings, 1, 'crossing into critical range fires warning once');
+  tracker.update(snap({ chassisHealth: 0.12 }));
+  assert.equal(warnings, 1, 'remaining critical does not spam warning');
+  tracker.update(snap({ chassisHealth: 0.3 }));
+  tracker.update(snap({ chassisHealth: 0.2 }));
+  assert.equal(warnings, 1, 'hysteresis prevents re-trigger below recovery share');
+  tracker.update(snap({ chassisHealth: 1.0 }));
+  tracker.update(snap({ chassisHealth: 0.2 }));
+  assert.equal(warnings, 2, 're-arms cleanly after garage repair');
+
+  tracker.update(snap({ chassisHealth: 1.0 }));
+  tracker.update(snap({ chassisHealth: 0 }));
+  assert.equal(warnings, 2, 'instant destruction at 0 health does not fire warning');
+
+  tracker.update(snap({ driving: false, chassisHealth: 0.15 }));
+  tracker.update(snap({ driving: true, chassisHealth: 0.15 }));
+  tracker.update(snap({ driving: true, chassisHealth: 0.15 }));
+  assert.equal(warnings, 2, 'entering an already critical coupe does not spam warning');
+});

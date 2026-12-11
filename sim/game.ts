@@ -18,7 +18,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { carTuneFor } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -402,7 +402,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
         if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) { v.hp = 350; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
+          if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
         }
         if (frame.cmd?.kind === 'tune' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));

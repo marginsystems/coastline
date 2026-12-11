@@ -32,6 +32,7 @@ const LIMITS = {
   offRoadTailMetres: 10,
   offRoadDirectMetres: 25,
   arrivalMetres: 30,
+  repairDamageThreshold: 0.04,
 } as const;
 
 function withOffRoadLeg(roadRoute: Route | null, focusX: number, focusZ: number, target: { readonly x: number; readonly z: number } | null): Route | null {
@@ -49,7 +50,7 @@ export interface GarageSessionHooks {
   toast(text: string, tone: 'good' | 'best' | 'bad'): void;
   onStartSound(): void;
   onClickSound(): void;
-  onRepair(): void;
+  onRepair(carDamaged: boolean): void;
   onCarbonSpoiler(fitted: boolean): void;
   onCashChange?(cash: number): void;
 }
@@ -121,11 +122,12 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   const enterGarage = (car: CarState, at: Garage): void => {
     garage = at;
     hatchOpen = false;
+    const carDamaged = car.damage >= LIMITS.repairDamageThreshold;
     car.vx = 0;
     car.vz = 0;
     car.damage = 0;
     car.impact = 0;
-    hooks.onRepair();
+    hooks.onRepair(carDamaged);
     garageExit.armed = false;
     const choices: GarageChoice[] = places
       .filter((p) => !(p.kind === 'garage' && p.garage === at))
