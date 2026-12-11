@@ -14,6 +14,7 @@ export const BUILD_GRID = {
   pieceHp: 150,
   hammerDamage: 55,
   hammerReach: 4.2,
+  hammerEyeHeight: 1.35,
   placeDistance: 4.0,
   materialCost: 10,
   startMaterials: 300,
@@ -25,6 +26,17 @@ export const BUILD_GRID = {
   rayMinT: 0.02,
   rampHitTolerance: 0.14,
 } as const;
+
+export const BUILD_KIND_LABELS: Readonly<Record<BuildKind, string>> = {
+  wall: 'Wall',
+  ramp: 'Ramp',
+  floor: 'Floor',
+} as const;
+
+export function formatBuildPiecePrompt(piece: Pick<BuildPiece, 'kind' | 'hp' | 'maxHp'>): string {
+  const hp = Math.max(0, Math.ceil(piece.hp));
+  return `${BUILD_KIND_LABELS[piece.kind]} · ${hp}/${piece.maxHp} HP · [RMB] Harvest (+${BUILD_GRID.harvestReward} Wood)`;
+}
 
 export interface BuildPiece {
   readonly id: number;

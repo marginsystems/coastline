@@ -3,7 +3,7 @@ import { DRIFT_ZONES } from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { SPEED_TRAPS } from '../../sim/speed-traps.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
-import { GARAGE_ECONOMY, parseGarageProgress } from '../../sim/world/garage-upgrades.ts';
+import { GARAGE_ECONOMY, GARAGE_UPGRADES, parseGarageProgress } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { STOREFRONT } from '../../sim/world/storefront.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
@@ -31,6 +31,7 @@ export interface GarageSessionHooks {
   onClickSound(): void;
   onRepair(): void;
   onCarbonSpoiler(fitted: boolean): void;
+  onCashChange?(cash: number): void;
 }
 
 export interface GarageSession {
@@ -136,13 +137,22 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   });
   hud.onUpgrade((id) => {
     if (!garage) return;
+    const wasOwned = ledger.garage().owned.includes(id);
     const progress = ledger.select(id);
     hud.updateGarage(progress);
     if (id === 'carbon-spoiler') {
       carbonSpoiler = progress.fitted.includes(id);
       hooks.onCarbonSpoiler(carbonSpoiler);
     }
-    hooks.onClickSound();
+    const newlyPurchased = !wasOwned && progress.owned.includes(id);
+    if (newlyPurchased) {
+      hooks.onCashChange?.(progress.cash);
+      const upgradeName = GARAGE_UPGRADES.find((u) => u.id === id)?.name ?? id;
+      hooks.toast(`Purchased & fitted ${upgradeName}`, 'best');
+      hooks.onStartSound();
+    } else {
+      hooks.onClickSound();
+    }
   });
   hud.onDriveOut(() => {
     exitAsked = true;

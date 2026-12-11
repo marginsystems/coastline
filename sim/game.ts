@@ -423,7 +423,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           h.hammerSwingTimer = 0.36;
           const cp = M.cos(h.player.pitch);
           const dir = { x: M.sin(h.player.yaw) * cp, y: M.sin(h.player.pitch), z: M.cos(h.player.yaw) * cp };
-          const hitPiece = findBuildPieceInFront(builds, { x: h.player.x, y: h.player.y + 1.35, z: h.player.z }, dir, BUILD_GRID.hammerReach);
+          const hitPiece = findBuildPieceInFront(builds, { x: h.player.x, y: h.player.y + BUILD_GRID.hammerEyeHeight, z: h.player.z }, dir, BUILD_GRID.hammerReach);
           if (hitPiece) {
             const broken = damageBuildPiece(builds, hitPiece.id, BUILD_GRID.hammerDamage);
             h.materials += BUILD_GRID.harvestReward;

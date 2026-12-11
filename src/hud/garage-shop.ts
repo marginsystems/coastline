@@ -3,6 +3,13 @@ import { createSwapText } from './swap-text.ts';
 
 const cashText = (amount: number): string => '$' + amount.toLocaleString('en-US');
 
+export function formatUpgradeAction(price: number, cash: number, owned: boolean, fitted: boolean): string {
+  if (fitted) return 'Remove';
+  if (owned) return 'Install';
+  if (cash >= price) return 'Buy ' + cashText(price);
+  return 'Need ' + cashText(Math.max(1, price - cash));
+}
+
 export function createGarageShop() {
   const element = document.createElement('div');
   element.className = 'garage-shop';
@@ -10,7 +17,7 @@ export function createGarageShop() {
   cash.element.setAttribute('aria-live', 'polite');
   const balance = document.createElement('div');
   balance.className = 'garage-balance';
-  balance.append('Drift cash', cash.element);
+  balance.append('Malibu cash', cash.element);
   const handlers: ((id: GarageUpgradeId) => void)[] = [];
 
   const cards = GARAGE_UPGRADES.map((upgrade) => {
@@ -32,7 +39,7 @@ export function createGarageShop() {
   });
   const hint = document.createElement('small');
   hint.className = 'garage-hint';
-  hint.textContent = 'Bank drifts in Malibu to earn cash.';
+  hint.textContent = 'Earn cash from drifts, sprints, speed traps, stunts, bounties & escapes.';
   element.append(balance, ...cards.map((card) => card.row), hint);
 
   return {
@@ -41,9 +48,9 @@ export function createGarageShop() {
       cash.set(cashText(progress.cash));
       for (const { upgrade, row, action } of cards) {
         const owned = progress.owned.includes(upgrade.id), fitted = progress.fitted.includes(upgrade.id);
-        const label = fitted ? 'Remove' : owned ? 'Install' : 'Buy ' + cashText(upgrade.price);
+        const label = formatUpgradeAction(upgrade.price, progress.cash, owned, fitted);
         action.textContent = label;
-        action.setAttribute('aria-label', label + ' · ' + upgrade.name);
+        action.setAttribute('aria-label', `${label} · ${upgrade.name} (${cashText(upgrade.price)})`);
         action.disabled = !owned && progress.cash < upgrade.price;
         row.toggleAttribute('data-fitted', fitted);
       }

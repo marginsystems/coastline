@@ -59,6 +59,7 @@ export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
   radarMapRangeMetres: 260,
   driftMapRangeMetres: 280,
+  chestMapRangeMetres: 95,
   radarFlashHoldSeconds: 0.08,
   featMinJumpMetres: 28,
   featMinTrapStars: 2,
@@ -391,6 +392,15 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       tagViews.length = 0;
       extraDots.length = 0;
       if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
+      if (!isDriving) {
+        const maxChestSq = ACTIVITY_MARKERS.chestMapRangeMetres ** 2;
+        for (const chest of deps.sim.loot.chests) {
+          if (chest.opened) continue;
+          const dx = chest.x - focusX;
+          const dz = chest.z - focusZ;
+          if (dx * dx + dz * dz <= maxChestSq) extraDots.push({ x: chest.x, z: chest.z, kind: 'chest', flash: chest.special });
+        }
+      }
       const gate = currentSprintGate(sprint);
       if (gate) extraDots.push({ x: gate.x, z: gate.z, kind: 'checkpoint', flash: true });
 

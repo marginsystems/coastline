@@ -244,6 +244,7 @@ async function boot(): Promise<void> {
       carFx.clear();
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
+    onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
   });
 
   sim.primaryHuman().cash = garageSession.cash;
