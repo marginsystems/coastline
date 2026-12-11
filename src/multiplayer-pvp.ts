@@ -21,6 +21,7 @@ import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
+import { formatSupplyDropToast } from './sim-events.ts';
 
 export const PVP_RULES = {
   killReward: 250,
@@ -81,6 +82,17 @@ export function incomingCarDamage(validDamage: number, weapon: WeaponId): number
 export function incomingBlastDamage(victim: PlayerState, x: number, y: number, z: number): number {
   if (!victim.alive || victim.mode.kind !== 'on-foot' || Math.abs(victim.y - y) > WRECK_BLAST.heightReach) return 0;
   return Math.round(WRECK_BLAST.playerMaxDamage * blastShare(Math.hypot(victim.x - x, victim.z - z), WRECK_BLAST.playerRadius));
+}
+
+export function formatPvpElimToast(
+  victimName: string,
+  payout: number,
+  mostWanted: boolean,
+  shieldGained: number,
+): string {
+  const roundedShield = Math.round(shieldGained);
+  const siphonPart = roundedShield > 0 ? `  ·  +${roundedShield} SH` : '';
+  return `+$${payout}${siphonPart}  ·  ${mostWanted ? 'Most Wanted ' : ''}Eliminated ${victimName}`;
 }
 
 export interface RemoteShotHit {
@@ -471,13 +483,16 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
             me.kills++;
             me.streak++;
             if (me.streak > me.bestStreak) me.bestStreak = me.streak;
+            const shieldBefore = me.player.shield;
             if (me.player.alive) me.player.shield = Math.min(MOVE.maxShield, me.player.shield + PVP_RULES.killShieldSiphon);
+            const shieldGained = me.player.alive ? me.player.shield - shieldBefore : 0;
             const payout = hitRec.mostWanted ? PVP_RULES.mostWantedReward : PVP_RULES.killReward;
             const bal = deps.garageSession.adjustCash(payout);
             me.cash = bal;
+            deps.onFootHud.flashHit('kill');
             deps.combatSfx.playHit(true, true);
             deps.onStreak?.(me.streak);
-            deps.hud.toast(`+$${payout}  ·  ${hitRec.mostWanted ? 'Most Wanted ' : ''}Eliminated ${fromName}`, 'best');
+            deps.hud.toast(formatPvpElimToast(fromName, payout, hitRec.mostWanted, shieldGained), 'best');
           }
         }
       } else if (event.k === 'badd') {
@@ -515,7 +530,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const dup = deps.sim.supplyDrops.active.some((d) => Math.hypot(d.x - event.x, d.z - event.z) < PVP_RULES.dropDedupeRadius);
         if (!dup) {
           const spawned = spawnSupplyDropAt(deps.sim.supplyDrops, deps.sim.world, event.x, event.z, event.yaw);
-          if (spawned) deps.hud.toast('Supply Drop incoming over Malibu', 'best');
+          if (spawned) deps.hud.toast(formatSupplyDropToast('launched', me.player.x, me.player.z, event.x, event.z), 'best');
         }
       } else if (event.k === 'horn') {
         if (!sender || !sender.player.alive || !sender.driving) return;

@@ -6,7 +6,7 @@ import { createCoastlineSim } from '../sim/game.ts';
 import { createPlayerState, placePlayerOnFoot } from '../sim/player.ts';
 import { createRng } from '../sim/rng.ts';
 import { createWorld } from '../sim/world.ts';
-import { buildSig, checkRemoteShotHit, incomingBlastDamage, incomingCarDamage, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
+import { buildSig, checkRemoteShotHit, formatPvpElimToast, incomingBlastDamage, incomingCarDamage, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
 function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
@@ -161,4 +161,11 @@ test('incoming hits on a driver turn back into full car damage, capped per weapo
   assert.ok(incomingBlastDamage(near, 0, 0, 0) > incomingBlastDamage(createPlayerState(5, 0, 0), 0, 0, 0));
   assert.equal(incomingBlastDamage(far, 0, 0, 0), 0);
   assert.equal(incomingBlastDamage(high, 0, 0, 0), 0);
+});
+
+test('formatPvpElimToast highlights shield siphon only when rounded shield gain is positive and marks Most Wanted bounties', () => {
+  assert.equal(formatPvpElimToast('Rival', 250, false, 25), '+$250  ·  +25 SH  ·  Eliminated Rival');
+  assert.equal(formatPvpElimToast('Boss', 500, true, 12.4), '+$500  ·  +12 SH  ·  Most Wanted Eliminated Boss');
+  assert.equal(formatPvpElimToast('Rival', 250, false, 0.2), '+$250  ·  Eliminated Rival');
+  assert.equal(formatPvpElimToast('Rival', 250, false, 0), '+$250  ·  Eliminated Rival');
 });
