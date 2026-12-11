@@ -27,6 +27,12 @@ export const COMBAT_RULES = {
   deathRagdollSpeed: 4.8,
   deathRagdollLift: 3.2,
   deathRagdollDuration: 2.4,
+  crouchSpreadScale: 0.72,
+  airSpreadShare: 0.75,
+  shotgunCenterShare: 0.24,
+  shotgunRingMin: 0.38,
+  shotgunSectorJitterMin: 0.15,
+  shotgunSectorJitterMax: 0.85,
 } as const;
 
 export type SimEvent =
@@ -333,6 +339,46 @@ function convergedAim(
   return { origin, yaw: M.atan2(dx, dz), pitch: clamp(M.atan2(dy, horiz), -1.42, 1.42) };
 }
 
+export function computeShotSpread(
+  weaponId: WeaponId,
+  bloom: number,
+  speed: number,
+  ads: boolean,
+  crouched: boolean,
+  sliding: boolean,
+  grounded: boolean,
+): number {
+  const def = WEAPONS[weaponId];
+  const moveAdd = speed > 1 ? def.moveSpread : 0;
+  const airAdd = !grounded ? def.moveSpread * COMBAT_RULES.airSpreadShare : 0;
+  const crouchMult = crouched && !sliding && weaponId !== 'shotgun' ? COMBAT_RULES.crouchSpreadScale : 1;
+  return (def.spread + bloom + moveAdd + airAdd) * crouchMult * (ads ? def.adsSpread : 1);
+}
+
+export function pelletSpreadOffset(
+  pelletIndex: number,
+  pelletCount: number,
+  spread: number,
+  rng: Rng,
+): { readonly yaw: number; readonly pitch: number } {
+  if (spread <= 0) return { yaw: 0, pitch: 0 };
+  if (pelletCount <= 1) {
+    const angle = rng.range(0, M.PI * 2);
+    const radius = Math.sqrt(rng.next()) * spread;
+    return { yaw: M.cos(angle) * radius, pitch: M.sin(angle) * radius };
+  }
+  if (pelletIndex === 0) {
+    const angle = rng.range(0, M.PI * 2);
+    const radius = rng.range(0, COMBAT_RULES.shotgunCenterShare) * spread;
+    return { yaw: M.cos(angle) * radius, pitch: M.sin(angle) * radius };
+  }
+  const ringCount = pelletCount - 1;
+  const sector = pelletIndex - 1;
+  const angle = ((sector + rng.range(COMBAT_RULES.shotgunSectorJitterMin, COMBAT_RULES.shotgunSectorJitterMax)) / ringCount) * M.PI * 2;
+  const radius = rng.range(COMBAT_RULES.shotgunRingMin, 1) * spread;
+  return { yaw: M.cos(angle) * radius, pitch: M.sin(angle) * radius };
+}
+
 export function fireActorWeapon(
   shooter: CombatTarget,
   targets: readonly CombatTarget[],
@@ -362,15 +408,14 @@ export function fireActorWeapon(
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
   events.push({ kind: 'weapon-fired', actorId: shooter.id, weapon: slot.id, ox: origin.x, oy: origin.y, oz: origin.z });
-  const spreadBase = (def.spread + bloom + (M.hypot(p.vx, p.vz) > 1 ? def.moveSpread : 0)) * (ads ? def.adsSpread : 1);
+  const spreadBase = computeShotSpread(slot.id, bloom, M.hypot(p.vx, p.vz), ads, p.crouched, p.sliding, p.grounded);
   const cover: ShotCover = { storefront: null };
   let shatters: Map<Storefront, GlassImpact> | undefined;
 
   for (let pellet = 0; pellet < def.pellets; pellet++) {
-    const sy = rng.range(-spreadBase, spreadBase);
-    const sp = rng.range(-spreadBase, spreadBase);
-    const yaw = aimed.yaw + sy;
-    const pitch = clamp(aimed.pitch + sp, -1.45, 1.45);
+    const off = pelletSpreadOffset(pellet, def.pellets, spreadBase, rng);
+    const yaw = aimed.yaw + off.yaw;
+    const pitch = clamp(aimed.pitch + off.pitch, -1.45, 1.45);
     const cp = M.cos(pitch);
     const dir: Vec3 = { x: M.sin(yaw) * cp, y: M.sin(pitch), z: M.cos(yaw) * cp };
     const wallDist = world.shotRayDist(origin, dir, def.range, cover);
