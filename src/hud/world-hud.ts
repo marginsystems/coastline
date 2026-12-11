@@ -108,6 +108,7 @@ export interface WorldHud {
   onHatch(handler: () => void): void;
   setHatchOpen(open: boolean): void;
   onDestination(handler: (id: string) => void): void;
+  setActiveDestination(id: string): void;
   flash(text: string, tone: 'wanted' | 'clear' | 'busted' | 'ticket'): void;
 }
 
@@ -516,12 +517,11 @@ export function createWorldHud(world: World): WorldHud {
       routeList.replaceChildren(...destinations.map((choice) => {
         const button = make('button', 'route-choice', choice.label);
         button.type = 'button';
+        button.dataset['destId'] = choice.id;
         button.classList.toggle('active', choice.id === current);
         button.addEventListener('click', () => {
           button.blur();
-          const clearing = button.classList.contains('active');
-          for (const other of routeList.children) other.classList.toggle('active', !clearing && other === button);
-          for (const handler of destinationHandlers) handler(clearing ? '' : choice.id);
+          for (const handler of destinationHandlers) handler(choice.id);
         });
         return button;
       }));
@@ -538,6 +538,11 @@ export function createWorldHud(world: World): WorldHud {
     onHatch(handler) { hatchHandlers.push(handler); },
     setHatchOpen(open) { hatch.setAttribute('aria-pressed', String(open)); },
     onDestination(handler) { destinationHandlers.push(handler); },
+    setActiveDestination(id) {
+      for (const child of routeList.children) {
+        if (child instanceof HTMLElement) child.classList.toggle('active', id.length > 0 && child.dataset['destId'] === id);
+      }
+    },
     flash(text, tone) {
       banner.element.dataset['tone'] = tone;
       banner.set(text);

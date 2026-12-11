@@ -111,14 +111,16 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
 
   hud.onDestination((id) => {
     hooks.onClickSound();
-    if (!id) {
+    if (!id || (destination && placeId(destination) === id)) {
       destination = null;
       route = null;
+      hud.setActiveDestination('');
       hooks.toast('GPS route cleared', 'good');
       return;
     }
     destination = places.find((p) => placeId(p) === id) ?? null;
     routeIn = 0;
+    hud.setActiveDestination(destination ? placeId(destination) : '');
     if (destination) hooks.toast(`GPS  ${placeLabel(destination)}`, 'good');
   });
   hud.onHatch(() => {
@@ -203,6 +205,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
           hooks.toast(`Arrived  ${placeLabel(destination)}`, 'best');
           destination = null;
           route = null;
+          hud.setActiveDestination('');
         }
       }
 
