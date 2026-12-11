@@ -1,3 +1,4 @@
+import { groundLift, groundOffset, highestUnder, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BARREL_FALL, fallenBarrelPose, type BarrelFall, type BeachBarrel } from '../../../sim/world/beach-barrels.ts';
@@ -8,7 +9,6 @@ const TRASH_BARRELS = {
   url: 'models/scenery/trash-barrel.glb',
   shadowUrl: 'models/scenery/trash-barrel-shadow.png',
   shadowReach: 3.2,
-  shadowLift: 0.02,
   shadowOpacity: 0.75,
 } as const;
 
@@ -25,14 +25,14 @@ function barrelMatrix(barrel: BeachBarrel, target: THREE.Matrix4, fall?: BarrelF
   return target.compose(new THREE.Vector3(barrel.x, barrel.y, barrel.z), standing, new THREE.Vector3(1, 1, 1));
 }
 
-function shadowMatrix(world: World, barrel: BeachBarrel, target: THREE.Matrix4): THREE.Matrix4 {
+function shadowMatrix(surface: (x: number, z: number) => number, barrel: BeachBarrel, target: THREE.Matrix4): THREE.Matrix4 {
   const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), barrel.yaw);
   const reach = TRASH_BARRELS.shadowReach;
-  const y = sandSurfaceHeight(world, barrel.x, barrel.z) + TRASH_BARRELS.shadowLift;
+  const y = highestUnder(surface, barrel.x, barrel.z, reach / Math.SQRT2) + groundLift('contact');
   return target.compose(new THREE.Vector3(barrel.x, y, barrel.z), spin, new THREE.Vector3(reach, 1, reach));
 }
 
-export function buildTrashBarrels(world: World) {
+export function buildTrashBarrels(world: World, surface: (x: number, z: number) => number = (x, z) => sandSurfaceHeight(world, x, z)) {
   const barrels = world.scenery.beachBarrels;
   const group = new THREE.Group();
   group.name = 'Beach trash barrels';
@@ -42,11 +42,11 @@ export function buildTrashBarrels(world: World) {
   const indices = new Map(barrels.map((barrel, index) => [barrel, index]));
   const moved = new Map<BeachBarrel, number>();
   if (!barrels.length) return { group, overlays: [], update() {} };
-  const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+  const shadows = onGround(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
     color: 0x000000, map: new THREE.TextureLoader().load(TRASH_BARRELS.shadowUrl), transparent: true,
-    opacity: TRASH_BARRELS.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  }), barrels.length);
-  barrels.forEach((barrel, index) => shadows.setMatrixAt(index, shadowMatrix(world, barrel, matrix)));
+    opacity: TRASH_BARRELS.shadowOpacity, depthWrite: false, ...groundOffset('contact'),
+  }), barrels.length), 'contact');
+  barrels.forEach((barrel, index) => shadows.setMatrixAt(index, shadowMatrix(surface, barrel, matrix)));
   shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   shadows.computeBoundingSphere();
   shadows.layers.set(UNREFLECTED_LAYER);

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../../sim/weapons.ts';
 import { measureClipGait, measureStance, type ClipGait, type Stance } from './gait.ts';
+import { measureGaitTable, type GaitTable } from './locomotion.ts';
 
 export const CHARACTER_SPEC = {
   url: 'models/character.glb',
@@ -15,7 +16,15 @@ export const CHARACTER_SPEC = {
 
 export type GaitKey = 'walk' | 'jog' | 'sprint' | 'crouch';
 
+export const GAIT_CLIPS: Readonly<Record<GaitKey, string>> = {
+  walk: 'Walk_Loop',
+  jog: 'Jog_Fwd_Loop',
+  sprint: 'Sprint_Loop',
+  crouch: 'Crouch_Fwd_Loop',
+};
+
 const ARM_BONE = /^DEF-(shoulder|upper_arm|forearm|hand|f_|thumb|palm)/;
+const LEG_BONE = /^(root|DEF-(hips|thigh|shin|foot|toe))/;
 
 const isLowerLod = (o: THREE.Object3D): boolean => /_LOD[12](?:_|$)/.test(o.name) || (o.parent !== null && /_LOD[12](?:_|$)/.test(o.parent.name));
 const isAccessory = (o: THREE.Object3D): boolean => o.name.startsWith('Accessories');
@@ -60,6 +69,11 @@ export function legsOnlyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
   return new THREE.AnimationClip(`${clip.name}_legs`, clip.duration, tracks);
 }
 
+export function upperBodyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const tracks = clip.tracks.filter((t) => !LEG_BONE.test(t.name.split('.')[0] ?? ''));
+  return new THREE.AnimationClip(`${clip.name}_upper`, clip.duration, tracks);
+}
+
 function makeCharacterReadable(material: THREE.Material): void {
   if (!(material instanceof THREE.MeshStandardMaterial)) return;
   if (/hair/i.test(material.name)) {
@@ -84,6 +98,7 @@ export interface CharacterAssets {
   readonly clips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly legsClips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly gait: Readonly<Record<GaitKey, ClipGait>>;
+  readonly locomotion: GaitTable;
   readonly standStance: Stance;
   readonly crouchStance: Stance;
   readonly weapons: ReadonlyMap<WeaponId, THREE.Object3D>;
@@ -107,16 +122,33 @@ function prepareMeshFlags(root: THREE.Object3D): void {
   });
 }
 
+export interface LoadedGltf {
+  readonly scene: THREE.Group;
+  readonly animations: readonly THREE.AnimationClip[];
+}
+
+export interface CharacterSources {
+  readonly character: LoadedGltf;
+  readonly animations: LoadedGltf | null;
+  readonly weapons: LoadedGltf | null;
+  readonly items: LoadedGltf | null;
+  readonly parachute: LoadedGltf | null;
+}
+
 async function loadAll(): Promise<CharacterAssets> {
   const loader = new GLTFLoader();
-  const [charGltf, ual2Gltf, weaponsGltf, itemsGltf, chuteGltf] = await Promise.all([
+  const [character, animations, weapons, items, parachute] = await Promise.all([
     loader.loadAsync(CHARACTER_SPEC.url),
     loader.loadAsync(CHARACTER_SPEC.ual2Url).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.weaponsUrl).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.itemsUrl).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.parachuteUrl).catch(() => null),
   ]);
+  return buildCharacterAssets({ character, animations, weapons, items, parachute });
+}
 
+export function buildCharacterAssets(sources: CharacterSources): CharacterAssets {
+  const { character: charGltf, animations: ual2Gltf, weapons: weaponsGltf, items: itemsGltf, parachute: chuteGltf } = sources;
   const template = charGltf.scene;
   prepareMeshFlags(template);
 
@@ -152,24 +184,24 @@ async function loadAll(): Promise<CharacterAssets> {
   const standMeasured = idleClip ? measureStance(measureOn, idleClip) : { stance: { L: { x: 0.11, z: 0 }, R: { x: -0.11, z: 0 } }, minSoleY: 0 };
   const crouchMeasured = crouchIdleClip ? measureStance(measureOn, crouchIdleClip) : standMeasured;
 
-  const measureKey = (name: string, fallback: number): ClipGait => {
-    const c = clips.get(name);
-    if (!c) {
-      return {
-        strideLength: fallback,
-        duration: 0.85,
-        contacts: { L: { down: 0.05, up: 0.5, travel: fallback * 0.45 }, R: { down: 0.55, up: 0.0, travel: fallback * 0.45 } },
-      };
-    }
-    return measureClipGait(measureOn, c, fallback);
+  const gaitClip = (key: GaitKey): THREE.AnimationClip => {
+    const c = clips.get(GAIT_CLIPS[key]);
+    if (!c) throw new Error(`${CHARACTER_SPEC.ual2Url} has no clip ${GAIT_CLIPS[key]}`);
+    return c;
   };
-
+  const gaitAnimations: Record<GaitKey, THREE.AnimationClip> = {
+    walk: gaitClip('walk'),
+    jog: gaitClip('jog'),
+    sprint: gaitClip('sprint'),
+    crouch: gaitClip('crouch'),
+  };
   const gait: Record<GaitKey, ClipGait> = {
-    walk: measureKey('Walk_Loop', 1.45),
-    jog: measureKey('Jog_Fwd_Loop', 2.25),
-    sprint: measureKey('Sprint_Loop', 2.95),
-    crouch: measureKey('Crouch_Fwd_Loop', 1.15),
+    walk: measureClipGait(measureOn, gaitAnimations.walk),
+    jog: measureClipGait(measureOn, gaitAnimations.jog),
+    sprint: measureClipGait(measureOn, gaitAnimations.sprint),
+    crouch: measureClipGait(measureOn, gaitAnimations.crouch),
   };
+  const locomotion = measureGaitTable(measureOn, gaitAnimations, gait);
 
   const weapons = new Map<WeaponId, THREE.Object3D>();
   if (weaponsGltf) {
@@ -225,6 +257,7 @@ async function loadAll(): Promise<CharacterAssets> {
     clips,
     legsClips,
     gait,
+    locomotion,
     standStance: standMeasured.stance,
     crouchStance: crouchMeasured.stance,
     weapons,

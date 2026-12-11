@@ -16,6 +16,8 @@ export const CAM = {
   fovSmooth: 11,
   exitPositionSmooth: 24,
   exitTargetSmooth: 26,
+  footShakeMetres: 0.32,
+  footShakeDecay: 2.2,
   deathPitch: -0.4,
   deathEyeHeight: 0.65,
   deathBoom: 4.7,
@@ -33,6 +35,9 @@ export interface HybridCamera {
   snapCar(car: CarState): void;
   turnDrive(pixelsX: number, pixelsY: number): void;
   shakeCar(amount: number): void;
+  setShakeScale(scale: number): void;
+  setFovOffset(degrees: number): void;
+  shake(amount: number): void;
   kickFov(amount: number): void;
   update(
     camera: THREE.PerspectiveCamera,
@@ -58,6 +63,8 @@ export function createHybridCamera(): HybridCamera {
   const desiredPos = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
   let fov: number = CAM.baseFov;
+  let fovOffset = 0;
+  let shakeScale = 1;
   let fovKick = 0;
   let smoothBoom: number = FOOT_VIEW.boom;
   let smoothPivotY: number = FOOT_VIEW.eyeHeight;
@@ -65,6 +72,8 @@ export function createHybridCamera(): HybridCamera {
   let deathBlend = 0;
   let initialized = false;
   let wasDriving = false;
+  let footTrauma = 0;
+  let shakeClock = 0;
 
   return {
     position,
@@ -87,10 +96,24 @@ export function createHybridCamera(): HybridCamera {
     shakeCar(amount) {
       chase.shake(amount);
     },
+    setShakeScale(scale) {
+      shakeScale = scale;
+      chase.setShakeScale(scale);
+      if (scale === 0) footTrauma = 0;
+    },
+    setFovOffset(degrees) {
+      fovOffset = degrees;
+      chase.setFovOffset(degrees);
+    },
+    shake(amount) {
+      chase.shake(amount);
+      footTrauma = Math.min(1, footTrauma + amount * shakeScale);
+    },
     kickFov(amount) {
       fovKick = Math.min(4.5, fovKick + amount);
     },
     update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
+      footTrauma = Math.max(0, footTrauma - CAM.footShakeDecay * dt);
       const inCar = (player.mode.kind === 'driving' || (player.mode.kind === 'entering-vehicle' && player.mode.phase === 'board')) && vehicle !== null;
 
       if (inCar && vehicle) {
@@ -108,7 +131,7 @@ export function createHybridCamera(): HybridCamera {
         position.copy(camera.position);
         camera.getWorldDirection(desiredTarget);
         target.copy(camera.position).addScaledVector(desiredTarget, 24);
-        fov = camera.fov;
+        fov = camera.fov - fovOffset;
         fovKick = 0;
         initialized = true;
         return;
@@ -169,10 +192,12 @@ export function createHybridCamera(): HybridCamera {
         position.lerp(desiredPos, 1 - Math.exp(-(exit ? CAM.exitPositionSmooth : 9) * dt));
         target.lerp(desiredTarget, 1 - Math.exp(-(exit ? CAM.exitTargetSmooth : 12) * dt));
       }
-      camera.position.copy(position);
+      shakeClock += dt;
+      const jolt = footTrauma * footTrauma * CAM.footShakeMetres;
+      camera.position.set(position.x + Math.sin(shakeClock * 59) * jolt, position.y + Math.sin(shakeClock * 47 + 1.3) * jolt, position.z + Math.sin(shakeClock * 53 + 2.1) * jolt);
       camera.lookAt(target);
-      if (Math.abs(camera.fov - fov) > 0.04) {
-        camera.fov = fov;
+      if (Math.abs(camera.fov - (fov + fovOffset)) > 0.04) {
+        camera.fov = fov + fovOffset;
         camera.updateProjectionMatrix();
       }
     },

@@ -1,3 +1,4 @@
+import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade, type LodSide } from '../../render/lod-fade.ts';
@@ -106,7 +107,7 @@ export function buildPedestrianView(capacity: number) {
   const texture = contactTexture();
   const shadowMaterial = new THREE.MeshBasicMaterial({
     map: texture, transparent: true, opacity: PEOPLE.contact.opacity, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    ...groundOffset('contact'),
   });
   contactFade.apply(shadowMaterial, 'near');
   const shadow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMaterial, capacity);

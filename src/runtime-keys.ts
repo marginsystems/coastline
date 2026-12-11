@@ -8,11 +8,9 @@ import type { GameAudio } from './audio/audio.ts';
 import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
 import type { FreeroamActivity } from './hud/freeroam-activity.ts';
 import type { LobbyBoard } from './hud/lobby-board.ts';
-import { nextQualityChoice, qualityLabel } from './hud/quality-control.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
-import { QUALITY_TIERS } from './render/quality.ts';
 import type { Stage } from './render/stage.ts';
 
 const RUNTIME_KEYS = {
@@ -37,8 +35,6 @@ export interface RuntimeKeyDeps {
   readonly tuneRadio: () => void;
   readonly skipRadio: () => void;
   readonly syncAudioSetting: (volume: number, muted: boolean) => void;
-  readonly getRainTarget: () => number | null;
-  readonly setRainTarget: (next: number | null) => void;
   readonly getBuildKind: () => BuildKind | null;
   readonly setBuildKind: (next: BuildKind | null) => void;
   readonly getBuildRotSteps: () => number;
@@ -46,19 +42,24 @@ export interface RuntimeKeyDeps {
 }
 
 export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
+  deps.win.document.addEventListener('pointerlockchange', () => {
+    if (deps.win.document.pointerLockElement !== null || deps.hud.menu.isOpen) return;
+    const mode = deps.sim.primaryHuman().player.mode.kind;
+    if (mode === 'on-foot' && deps.sim.primaryHuman().player.alive) deps.hud.menu.open();
+  });
+  deps.hud.menu.onClose(() => {
+    if (deps.sim.primaryHuman().player.mode.kind !== 'on-foot' || typeof deps.canvas.requestPointerLock !== 'function') return;
+    void Promise.resolve(deps.canvas.requestPointerLock()).catch(() => undefined);
+  });
   deps.win.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const driving = deps.sim.primaryHuman().player.mode.kind === 'driving';
-    if (e.code === 'KeyT') {
-      const cur = deps.getRainTarget();
-      const next = cur === null ? 1 : cur === 1 ? 0 : null;
-      deps.setRainTarget(next);
-      deps.hud.toast(next === null ? 'Changing weather' : next === 1 ? 'Rain' : 'Clearing up', 'good');
-    } else if (e.code === 'KeyG') {
-      const next = nextQualityChoice(deps.hud.quality, QUALITY_TIERS.length);
-      deps.hud.setQuality(next);
-      deps.hud.toast(`Graphics  ${qualityLabel(next, QUALITY_TIERS.map((tier) => tier.name))}`, 'good');
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      deps.hud.menu.toggle();
+    } else if (deps.hud.menu.isOpen) {
+      return;
     } else if (e.code === 'KeyP') {
       deps.lobbyBoard.toggle();
     } else if (e.code === 'KeyJ') {

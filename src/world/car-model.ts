@@ -154,7 +154,15 @@ export interface CarVisual {
   setReflectionProbe?(texture: THREE.Texture | null): void;
   setCoastFallback?(enabled: boolean): void;
   setDaylight?(day: number): void;
+  setWrecked?(wrecked: boolean): void;
 }
+
+export const CAR_WRECK = {
+  charColour: 0x120f0d,
+  charShare: 0.88,
+  roughness: 0.96,
+  metalness: 0.12,
+} as const;
 
 function standardMaterials(object: THREE.Object3D, glass: THREE.Object3D[]): THREE.MeshStandardMaterial[] {
   const found = new Set<THREE.MeshStandardMaterial>();
@@ -270,6 +278,35 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     }
   };
   applyPaint(initialPaintId);
+  let paintId = initialPaintId;
+  let wrecked = false;
+  const charColour = new THREE.Color(CAR_WRECK.charColour);
+  const pristine = materials.map((material) => ({ material, colour: material.color.clone(), roughness: material.roughness, metalness: material.metalness }));
+  const charBody = (): void => {
+    for (const { material } of pristine) {
+      if (material.name === 'Glass') continue;
+      material.color.lerp(charColour, CAR_WRECK.charShare);
+      material.roughness = CAR_WRECK.roughness;
+      material.metalness = Math.min(material.metalness, CAR_WRECK.metalness);
+    }
+  };
+  const setWrecked = (next: boolean): void => {
+    if (next === wrecked) return;
+    wrecked = next;
+    if (next) charBody();
+    else {
+      for (const { material, colour, roughness, metalness } of pristine) {
+        material.color.copy(colour);
+        material.roughness = roughness;
+        material.metalness = metalness;
+      }
+      applyPaint(paintId);
+    }
+    for (const pane of glass) pane.visible = !next;
+    if (hatch) hatch.pivot.visible = !next;
+    if (driverDoor) driverDoor.pivot.visible = !next;
+    for (const material of named('Headlight')) material.emissiveIntensity = next ? 0 : CAR_LOOK.headlightEmissive;
+  };
 
   const lamps: THREE.SpotLight[] = [];
   const cones: THREE.Mesh[] = [];
@@ -366,8 +403,11 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       root.rotation.y = yaw;
     },
     setPaint(id) {
+      paintId = id;
       applyPaint(id);
+      if (wrecked) charBody();
     },
+    setWrecked,
     setDaylight(day) {
       daylightBeam = headlightShare(day, HEADLIGHT_DAY.beamShare);
     },
@@ -460,6 +500,15 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       pulsePhase += dt * 38;
       nitroLevel = damp(nitroLevel, car.boosting ? 1 : 0, 14, dt);
       nitroGlow.intensity = CAR_LOOK.nitroGlowIntensity * nitroLevel * (0.85 + 0.15 * Math.sin(pulsePhase));
+      glow.visible = !wrecked;
+      if (!wrecked) return;
+      for (const lamp of lamps) lamp.intensity = 0;
+      beam.visible = false;
+      for (const cone of cones) cone.visible = false;
+      brakeGlow.intensity = 0;
+      nitroGlow.intensity = 0;
+      tailSplashMaterial.opacity = 0;
+      for (const material of [...tails, ...stops, ...reverses]) material.emissiveIntensity = 0;
     },
     localToWorld(x, y, z, out) {
       return root.localToWorld(out.set(x, y, z));

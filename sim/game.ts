@@ -17,6 +17,7 @@ import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
 import { carTuneFor } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
+import { damageDrivenVehicle } from './vehicle-wreck.ts';
 import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
@@ -84,6 +85,7 @@ export interface CoastlineSim {
   aliveCount(): number;
   hitActorFromTraffic(actorId: number, carX: number, carZ: number, carVx: number, carVz: number, speed: number): SimEvent[];
   applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }): { readonly killed: boolean; readonly events: SimEvent[] };
+  applyExternalVehicleDamage(actorId: number, attackerName: string, damage: number, fromX: number, fromZ: number): { readonly destroyed: boolean; readonly killed: boolean; readonly events: SimEvent[] };
   step(frames: ReadonlyMap<number, InputFrame>): SimEvent[];
   hash(): string;
 }
@@ -334,6 +336,10 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ);
       if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
       return { killed: res.killed, events: evts };
+    },
+    applyExternalVehicleDamage(actorId, attackerName, damage, fromX, fromZ) {
+      const events: SimEvent[] = [], target = humans.get(actorId), scene = { vehicles, targets: allCombatTargets(), world, loot, onEliminated: onEliminated(events), events };
+      return { ...(target ? damageDrivenVehicle(target, damage, { id: 0, name: attackerName }, fromX, fromZ, scene) : { destroyed: false, killed: false }), events };
     },
     interactPrompt(actorId) {
       const h = humans.get(actorId);

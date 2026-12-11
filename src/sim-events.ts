@@ -9,6 +9,7 @@ import type { CombatSfx } from './audio/combat-sfx.ts';
 import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
+import { wreckShake, type VehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { CombatIndicators } from './hud/combat-indicators.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
@@ -25,6 +26,7 @@ import type { TownActivity } from './world/open-world/town-activity.ts';
 export interface SimEventSink {
   readonly sim: CoastlineSim;
   readonly fx: WorldFx;
+  readonly wrecks: VehicleWreckFx;
   readonly rigPool: CharacterRigPool;
   readonly controls: Controls;
   readonly audio: GameAudio;
@@ -55,9 +57,16 @@ const SHOT_KICK = {
 
 const SIM_EVENT_TUNE = {
   copWreckLift: 0.5,
-  copWreckShake: 0.42,
   ticketFailVolume: 0.45,
+  trafficWreckLift: 0.5,
 } as const;
+
+function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
+  const listener = s.sim.primaryHuman().player;
+  s.wrecks.blast(x, y, z, s.sim.world.groundAt(x, z), lingering);
+  s.combatSfx.playExplosion();
+  s.cameraRig.shake(wreckShake(Math.hypot(x - listener.x, y - listener.y, z - listener.z)));
+}
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
@@ -111,10 +120,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
         s.damageNumbers.spawn(`traffic-${Math.round(x)}-${Math.round(z)}`, x, y, z, def.damage, 'vehicle');
         s.combatSfx.playVehicleHit();
-        if (destroyed) {
-          s.fx.spawnExplosion(x, y + 0.5, z);
-          s.combatSfx.playExplosion();
-        }
+        if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
       } else if (remoteHit) {
         s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot);
@@ -174,10 +180,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
       s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
     } else if (evt.kind === 'vehicle-explode') {
-      s.fx.spawnExplosion(evt.x, evt.y, evt.z);
-      s.combatSfx.playExplosion();
-      s.cameraRig.shakeCar(0.75);
-      s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
+      bigBlast(s, evt.x, evt.y, evt.z, evt.vehicleId <= 0);
+      if (evt.driverId === 1) s.hud.toast('Your coupe exploded · a fresh one respawns in 22s', 'bad');
+      else if (evt.vehicleId > 0) s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);
       if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
@@ -221,9 +227,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.garageSession.flash(`LOST THEM  ${stars}`, 'clear');
       if (evt.level >= BOUNTY_RULES.featMinEscapeLevel) s.onFeat?.(`Escaped ${stars} Police Pursuit`);
     } else if (evt.kind === 'cop-wrecked') {
-      s.fx.spawnExplosion(evt.x, evt.y + SIM_EVENT_TUNE.copWreckLift, evt.z);
-      s.combatSfx.playExplosion();
-      s.cameraRig.shakeCar(SIM_EVENT_TUNE.copWreckShake);
+      bigBlast(s, evt.x, evt.y + SIM_EVENT_TUNE.copWreckLift, evt.z, true);
     } else if (evt.kind === 'ticket') {
       s.audio.play('drift-fail', SIM_EVENT_TUNE.ticketFailVolume);
       s.garageSession.flash(`TICKET  -$${evt.fine}`, 'ticket');

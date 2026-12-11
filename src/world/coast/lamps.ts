@@ -1,3 +1,4 @@
+import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { lampFallAngle, lampFallLift, type LampFall } from '../../../sim/world/lamp-fall.ts';
@@ -101,9 +102,7 @@ export function lampPoolMaterial(colour: readonly [number, number, number], inst
     blendSrc: THREE.DstColorFactor,
     blendDst: THREE.OneFactor,
     depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
+    ...groundOffset('contact'),
     fog: false,
   });
 }

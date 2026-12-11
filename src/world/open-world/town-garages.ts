@@ -7,6 +7,7 @@ import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { bannerTexture, radialGlowTexture } from '../textures.ts';
 import { garageWall, STREET_EDGE } from './town-curbs.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
 
 const GARAGE = {
   opening: [9, 4.15],
@@ -50,7 +51,6 @@ const GARAGE = {
   padDayOpacity: 0.18,
   padNightOpacity: 0.78,
   padMetres: 14,
-  padLift: 0.01,
   finish: {
     wall: [0xc2baa8, 0xacb7b4, 0xbbb2a1, 0xaeb5b5],
     concrete: 0xa7a397,
@@ -128,8 +128,9 @@ export function buildGarages(world: World) {
   for (const [index, garage] of world.garages.entries()) {
     const wall = garageWall(garage);
     garageParts(garage, wall, index, parts);
-    const glow = new THREE.Mesh(padGeometry, padMaterial);
-    glow.position.set(garage.x, STREET_EDGE.apronY + GARAGE.padLift, garage.z);
+    const glow = onGround(new THREE.Mesh(padGeometry, padMaterial), 'contact');
+    glow.name = 'Malibu garage light pad';
+    glow.position.set(garage.x, STREET_EDGE.apronY + GARAGE.sillRise + groundLift('contact'), garage.z);
     glow.layers.set(UNREFLECTED_LAYER);
     overlays.push(glow);
     const sign = new THREE.Mesh(signGeometry, signMaterial);

@@ -3,6 +3,7 @@ import { onAnyRoad } from '../../../sim/world/roads.ts';
 import { sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { between, seededRandom, type Random } from '../random.ts';
+import { onGround } from '../ground-layers.ts';
 
 export interface WrackLine {
   readonly offset: number;
@@ -78,7 +79,7 @@ export function planKelpWrack(world: World): KelpClump[] {
   return clumps;
 }
 
-export function kelpWrackGeometry(world: World, clumps: readonly KelpClump[]): THREE.BufferGeometry {
+export function kelpWrackGeometry(world: World, clumps: readonly KelpClump[], surface: (x: number, z: number) => number = (x, z) => sandSurfaceHeight(world, x, z)): THREE.BufferGeometry {
   const [columns, rows] = KELP_WRACK.atlas;
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
   const corners = [[-0.5, -0.5, 0, 1], [0.5, -0.5, 1, 1], [0.5, 0.5, 1, 0], [-0.5, 0.5, 0, 0]] as const;
@@ -89,7 +90,7 @@ export function kelpWrackGeometry(world: World, clumps: readonly KelpClump[]): T
       const along = a * KELP_WRACK.size[0] * clump.scale, across = b * KELP_WRACK.size[1] * clump.scale;
       const x = clump.x + along * cos - across * sin;
       const z = clump.z + along * sin + across * cos;
-      positions.push(x, sandSurfaceHeight(world, x, z) + KELP_WRACK.lift, z);
+      positions.push(x, surface(x, z) + KELP_WRACK.lift, z);
       uvs.push(cellU + u / columns, 1 - (cellV + v / rows));
     }
     const base = index * 4;
@@ -103,16 +104,16 @@ export function kelpWrackGeometry(world: World, clumps: readonly KelpClump[]): T
   return geometry;
 }
 
-export function buildKelpWrack(world: World): THREE.Mesh {
+export function buildKelpWrack(world: World, surface?: (x: number, z: number) => number): THREE.Mesh {
   const texture = new THREE.TextureLoader().load(KELP_WRACK.url);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   const material = new THREE.MeshPhysicalMaterial({
     map: texture, color: new THREE.Color(...KELP_WRACK.tint), roughness: KELP_WRACK.roughness,
     specularIntensity: KELP_WRACK.specularIntensity, transparent: true,
-    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+    depthWrite: false,
   });
-  const mesh = new THREE.Mesh(kelpWrackGeometry(world, planKelpWrack(world)), material);
+  const mesh = onGround(new THREE.Mesh(kelpWrackGeometry(world, planKelpWrack(world), surface), material), 'marks');
   mesh.name = 'Malibu kelp wrack';
   mesh.receiveShadow = true;
   mesh.layers.set(UNREFLECTED_LAYER);

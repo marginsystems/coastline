@@ -1,3 +1,4 @@
+import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
 import { sampleAt, type Track, type TrackSample } from '../../sim/track.ts';
 import { lightConeGeometry, lightConeMaterial } from './light-cone.ts';
@@ -113,7 +114,7 @@ export function buildScenery(track: Track): Scenery {
   const poolGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const poolMesh = new THREE.InstancedMesh(poolGeometry, new THREE.MeshBasicMaterial({
     map: radialGlowTexture(), color: new THREE.Color().setRGB(SCENERY.lampColour[0] * SCENERY.lampPoolStrength, SCENERY.lampColour[1] * SCENERY.lampPoolStrength, SCENERY.lampColour[2] * SCENERY.lampPoolStrength),
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact'),
   }), pools.length);
   const matrix = new THREE.Matrix4();
   pools.forEach((pool, i) => {

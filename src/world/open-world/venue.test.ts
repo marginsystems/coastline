@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import * as THREE from 'three';
+
+const canvas = new Proxy({}, {
+  get: (_target, key) => {
+    if (key === 'canvas') return {};
+    if (key === 'measureText') return () => ({ width: 10 });
+    if (key === 'createLinearGradient' || key === 'createRadialGradient' || key === 'createPattern') return () => ({ addColorStop: () => undefined });
+    if (key === 'getImageData' || key === 'createImageData') {
+      return (_x: number, _y: number, width = 4, height = 4) => ({ data: new Uint8ClampedArray(Math.max(1, width * height * 4)), width, height });
+    }
+    return () => undefined;
+  },
+  set: () => true,
+});
+const element = (): object => ({
+  width: 1, height: 1, style: {}, getContext: () => canvas, toDataURL: () => '',
+  addEventListener: () => undefined, removeEventListener: () => undefined, setAttribute: () => undefined,
+});
+Object.assign(globalThis, { document: { createElement: element, createElementNS: element }, self: globalThis, window: globalThis });
+process.on('unhandledRejection', () => undefined);
+Object.assign(console, { warn: () => undefined, error: () => undefined });
+
+const GROUND_BUILDERS = [
+  'venue.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
+  'town-garages.ts', 'lush-grass.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
+  'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
+];
+const GUARD_SURFACES = [
+  'Malibu asphalt', 'Malibu white lines', 'Malibu yellow lines', 'Malibu sidewalks and garage aprons', 'Malibu red curb paint',
+  'Malibu crossing paint', 'Malibu beach sand', 'Malibu grass field', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
+  'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam',
+];
+const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
+
+async function malibuGround(): Promise<THREE.Group> {
+  const { buildWorld } = await import('../../../sim/world/world.ts');
+  const { MALIBU } = await import('../../../sim/world/malibu.ts');
+  const { townBridge, townCrossings } = await import('../../../sim/world/town.ts');
+  const { PlanarReflection } = await import('../../render/reflection.ts');
+  const venue = await import('./venue.ts');
+  const world = buildWorld(MALIBU);
+  const crossings = townCrossings(world);
+  const ground = venue.buildGround(world);
+  const pieces: THREE.Object3D[] = [
+    ground.group,
+    (await import('./road-surfaces.ts')).buildRoads(world, new PlanarReflection(1), crossings).group,
+    venue.buildHills(world, [], null).group,
+    venue.buildRamps(world).group,
+    (await import('./town-streets.ts')).buildTownStreets(world, crossings, townBridge(world)).group,
+    (await import('./red-curbs.ts')).buildRedCurbs(world, crossings).group,
+    (await import('./road-shoulders.ts')).buildRoadShoulders(world),
+    (await import('./latigo-frontage.ts')).buildLatigoFrontage(world).group,
+    (await import('./town-garages.ts')).buildGarages(world).group,
+    (await import('./lush-grass.ts')).buildLushGrass(world).group,
+    (await import('./town-planting.ts')).buildTownPlanting(world).group,
+    (await import('./beachfront.ts')).buildBeachfront(world, ground.sandHeight).group,
+    (await import('./town-buildings.ts')).buildTownBuildings(world).group,
+    (await import('./storefronts.ts')).buildStorefronts(world.storefronts).group,
+    (await import('./hill-outcrops.ts')).buildHillOutcrops(world),
+    (await import('./fallen-logs.ts')).buildFallenLogs(world).group,
+    (await import('./street-props.ts')).buildHydrants(world).group,
+    (await import('./delineators.ts')).buildDelineators(world),
+    (await import('./trash-barrels.ts')).buildTrashBarrels(world, ground.sandHeight).group,
+    (await import('./beach-signs.ts')).buildBeachSigns(world).group,
+  ];
+  const wear = (await import('./town-pavement.ts')).buildPavementWear(world.pavement, { value: 0 });
+  const placed = new Map<THREE.InstancedMesh, Map<string, THREE.Matrix4>>();
+  const matrix = new THREE.Matrix4();
+  const far = 1e5;
+  for (const defect of world.pavement.defects) {
+    wear.update(defect.x + far, defect.z + far);
+    wear.update(defect.x, defect.z);
+    for (const child of wear.group.children) {
+      if (!(child instanceof THREE.InstancedMesh)) continue;
+      const seen = placed.get(child) ?? new Map<string, THREE.Matrix4>();
+      placed.set(child, seen);
+      for (let i = 0; i < child.count; i++) {
+        child.getMatrixAt(i, matrix);
+        seen.set(matrix.elements.map((value) => value.toFixed(3)).join(','), matrix.clone());
+      }
+    }
+  }
+  for (const [mesh, seen] of placed) {
+    const every = new THREE.InstancedMesh(mesh.geometry, mesh.material, seen.size);
+    every.name = mesh.name;
+    every.userData = mesh.userData;
+    every.renderOrder = mesh.renderOrder;
+    [...seen.values()].forEach((at, i) => every.setMatrixAt(i, at));
+    pieces.push(every);
+  }
+  const group = new THREE.Group();
+  group.add(...pieces);
+  return group;
+}
+
+test('no two Malibu ground surfaces fight for depth', async () => {
+  const { groundOverlaps, layerMismatches, scanGround, summarizeOverlaps } = await import('../ground-overlap.ts');
+  const ground = await malibuGround();
+  const scan = scanGround(ground);
+  const names = new Set(scan.surfaces.map((surface) => surface.name.split(' < ')[0]));
+  for (const name of GUARD_SURFACES) assert.ok(names.has(name), `the guard never scanned ${name}`);
+  assert.deepEqual(layerMismatches(ground), []);
+  assert.deepEqual(summarizeOverlaps(groundOverlaps(scan)), []);
+});
+
+test('every open-world module that lays ground is built by the depth guard', () => {
+  const guarded = new Set([...GROUND_BUILDERS, ...MOVING_SURFACES]);
+  for (const name of readdirSync('src/world/open-world').filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))) {
+    const source = readFileSync(`src/world/open-world/${name}`, 'utf8');
+    if (/\bonGround\(|\bgroundLift\(|\bgroundOffset\(/.test(source)) assert.ok(guarded.has(name), `${name} lays ground but the depth guard does not build it`);
+  }
+});
+
+test('every Malibu junction is trimmed exactly and leaves no hole in the road', async () => {
+  const { buildWorld } = await import('../../../sim/world/world.ts');
+  const { MALIBU } = await import('../../../sim/world/malibu.ts');
+  const { roadSample } = await import('../../../sim/world/roads.ts');
+  const { trimJunctions, zipRun } = await import('./road-junctions.ts');
+  const world = buildWorld(MALIBU);
+  const trimmed = trimJunctions(world.roads);
+  assert.deepEqual(trimmed.filter((ribbon) => !ribbon.exact).map((ribbon) => ribbon.road.id), []);
+  const cell = 8, cells = new Map<string, number[][]>();
+  for (const ribbon of trimmed) {
+    for (const [p, q, r] of ribbon.runs.flatMap(zipRun)) {
+      const triangle = [p.x, p.z, q.x, q.z, r.x, r.z];
+      for (let cx = Math.floor(Math.min(p.x, q.x, r.x) / cell); cx <= Math.floor(Math.max(p.x, q.x, r.x) / cell); cx++) {
+        for (let cz = Math.floor(Math.min(p.z, q.z, r.z) / cell); cz <= Math.floor(Math.max(p.z, q.z, r.z) / cell); cz++) {
+          const key = cx + ',' + cz;
+          cells.set(key, [...(cells.get(key) ?? []), triangle]);
+        }
+      }
+    }
+  }
+  const covered = (x: number, z: number): boolean => (cells.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []).some(([ax = 0, az = 0, bx = 0, bz = 0, cx = 0, cz = 0]) => {
+    const slack = -1e-6;
+    const d1 = (bx - ax) * (z - az) - (bz - az) * (x - ax), d2 = (cx - bx) * (z - bz) - (cz - bz) * (x - bx), d3 = (ax - cx) * (z - cz) - (az - cz) * (x - cx);
+    return (d1 >= slack && d2 >= slack && d3 >= slack) || (d1 <= -slack && d2 <= -slack && d3 <= -slack);
+  });
+  const holes: string[] = [];
+  for (const road of world.roads) {
+    const count = road.samples.length - (road.closed ? 0 : 1);
+    for (let i = 0; i < count; i++) {
+      const a = roadSample(road, i), b = roadSample(road, i + 1);
+      for (const t of [0.25, 0.75]) {
+        for (const across of [-0.95, -0.5, 0, 0.5, 0.95]) {
+          const lateral = across * road.halfWidth;
+          const x = a.x + a.nx * lateral + (b.x + b.nx * lateral - a.x - a.nx * lateral) * t;
+          const z = a.z + a.nz * lateral + (b.z + b.nz * lateral - a.z - a.nz * lateral) * t;
+          if (!covered(x, z)) holes.push(road.id + ' ' + x.toFixed(2) + ',' + z.toFixed(2));
+        }
+      }
+    }
+  }
+  assert.deepEqual(holes.slice(0, 20), []);
+});

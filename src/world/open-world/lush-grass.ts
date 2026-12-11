@@ -98,7 +98,8 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
       const angle = (segment / segments) * Math.PI * 2;
       const x = mound.x + Math.cos(angle) * r * mound.rx;
       const z = mound.z + Math.sin(angle) * r * mound.rz;
-      positions.push(x, ring === rings ? MOUND_MESH.baseDrop : moundSurfaceHeight(mound, x, z), z);
+      const height = moundSurfaceHeight(mound, x, z);
+      positions.push(x, ring === rings || height <= 0 ? MOUND_MESH.baseDrop : height, z);
     }
   }
   const at = (ring: number, segment: number): number => (ring === 0 ? 0 : 1 + (ring - 1) * segments + (segment % segments));

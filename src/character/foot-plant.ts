@@ -65,6 +65,9 @@ export interface FootPlanter {
   readonly weight: number;
   readonly landed: readonly FootSide[];
   readonly restLift: number;
+  animatedBall(side: FootSide): THREE.Vector3;
+  locked(side: FootSide): boolean;
+  stepping(side: FootSide): boolean;
   capture(): void;
   replant(): void;
   update(dt: number, input: FootPlantInput): void;
@@ -168,6 +171,17 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
     get weight() { return weight; },
     get restLift() { return feet[0]?.restLift ?? 0.09; },
     landed,
+    animatedBall(side) {
+      const f = feet.find((x) => x.side === side);
+      if (!f) throw new Error(`no foot ${side}`);
+      return f.animBall;
+    },
+    stepping(side) {
+      return (feet.find((x) => x.side === side)?.step ?? null) !== null;
+    },
+    locked(side) {
+      return (feet.find((x) => x.side === side)?.lock ?? null) !== null;
+    },
     capture() {
       for (const f of feet) {
         f.leg.end.getWorldPosition(f.anim);

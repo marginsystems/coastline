@@ -1,10 +1,9 @@
 import { CAR } from '../../sim/car.ts';
 import type { CarTuneId } from '../../sim/tuning.ts';
-import { QUALITY_TIERS } from '../render/quality.ts';
 import { springEasing, springSeconds, stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createAudioControl, type AudioSetting } from './audio-control.ts';
 import { createHudIcon, type HudIconName } from './icons.ts';
-import { createQualityControl, defaultQuality, type QualityChoice } from './quality-control.ts';
+import { createGameMenu, type GameMenu } from './game-menu.ts';
 import { createRadioControl } from './radio-control.ts';
 import { createSwapText } from './swap-text.ts';
 import { createTuneControl } from './tune-control.ts';
@@ -40,13 +39,16 @@ export interface RainlineHud {
   readonly audio: AudioSetting;
   onAudio(handler: (setting: AudioSetting) => void): void;
   toggleMute(): AudioSetting;
-  readonly quality: QualityChoice;
-  onQuality(handler: (choice: QualityChoice) => void): void;
-  setQuality(choice: QualityChoice): void;
+  readonly menu: GameMenu;
   readonly tune: CarTuneId;
   onTune(handler: (tune: CarTuneId) => void): void;
-  perf(fps: number, quality: string, width: number, height: number): void;
+  perf(fps: number, width: number, height: number): void;
 }
+
+const SETTINGS_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+<path d="M4 7h9M19 7h1M4 12h3M13 12h7M4 17h10M20 17h0"/>
+<circle cx="16" cy="7" r="2.4"/><circle cx="10" cy="12" r="2.4"/><circle cx="17" cy="17" r="2.4"/>
+</svg>`;
 
 const HUD = {
   toastSeconds: 2.2,
@@ -155,20 +157,30 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
 
   const storage = localStorageOrNull();
   const audio = createAudioControl(storage);
-  const quality = createQualityControl(storage, QUALITY_TIERS.map((tier) => tier.name), defaultQuality(window.matchMedia('(pointer: coarse)').matches));
-  const tune = createTuneControl(storage, () => quality.close());
-  quality.panel.append(tune.element);
-  audio.element.append(quality.element);
+  const menu = createGameMenu(storage);
+  const tune = createTuneControl(storage);
+  menu.appendSection('Handling', tune.element);
+  const settingsToggle = make('button', 'settings-toggle');
+  settingsToggle.type = 'button';
+  settingsToggle.setAttribute('aria-label', 'Settings');
+  settingsToggle.innerHTML = SETTINGS_ICON;
+  settingsToggle.addEventListener('click', () => {
+    settingsToggle.blur();
+    menu.toggle();
+  });
+  audio.element.append(settingsToggle);
   const radio = createRadioControl();
   const perf = make('div', 'perf');
   const perfFps = make('span', 'fps', '-- fps');
-  const perfQuality = createSwapText('quality', '');
   const perfSize = make('span', 'size', '');
-  perf.append(perfFps, perfQuality.element, perfSize);
+  perf.append(perfFps, perfSize);
+  const showPerf = (on: boolean): void => { perf.classList.toggle('hidden', !on); };
+  showPerf(menu.settings.showFps);
+  menu.onChange((next) => showPerf(next.showFps));
 
-  const exitHint = make('div', 'drive-exit-hint', 'F · Exit   ·   J · Sprint   ·   H · Horn   ·   V · Camera   ·   Q/E · Radio   ·   T · Weather   ·   P · Lobby');
+  const exitHint = make('div', 'drive-exit-hint', 'F · Exit   ·   J · Sprint   ·   H · Horn   ·   V · Camera   ·   Q/E · Radio   ·   P · Lobby   ·   Esc · Settings');
 
-  root.append(score, drift, toast.element, speedo, radio.element, audio.element, perf, exitHint);
+  root.append(score, drift, toast.element, speedo, radio.element, audio.element, perf, exitHint, menu.element);
 
   const totalSpring: SpringState = { x: 0, v: 0 };
   let toastTimer = 0;
@@ -275,14 +287,11 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
     get audio() { return audio.setting; },
     onAudio(handler) { audio.onChange(handler); },
     toggleMute() { return audio.toggleMute(); },
-    get quality() { return quality.choice; },
-    onQuality(handler) { quality.onChange(handler); },
-    setQuality(choice) { quality.set(choice); },
+    menu,
     get tune() { return tune.tune; },
     onTune(handler) { tune.onChange(handler); },
-    perf(fps, qualityName, width, height) {
+    perf(fps, width, height) {
       perfFps.textContent = formatPerfFps(fps);
-      perfQuality.set(qualityName);
       perfSize.textContent = `${width}×${height}`;
     },
   };

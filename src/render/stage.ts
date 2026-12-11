@@ -12,14 +12,13 @@ import { createEdgeAntialias, hdrSampleCounts, supportedSamples } from './antial
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
-import { barrelStrength, createLensShader, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
-import { budgetedPixelRatio, START_LEVEL, tierAt, type QualityTier } from './quality.ts';
-import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
+import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
+import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
+import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, REFLECTION_MSAA_SAMPLES, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
 
 export const RENDER = {
   exposure: 1.15,
-  motionPhaseSeconds: 97,
   near: 0.3,
   far: 1600,
   bloomStrength: 0.36,
@@ -131,7 +130,7 @@ export interface Stage {
   resetShutter(): void;
   setLens(rush: number, boosting: boolean, forwardSpeed: number, vehicle: THREE.Matrix4, seconds: number): void;
   setLensDrops(amount: number): void;
-  setWetReflection(wetness: number): void;
+  setMotionEffects(on: boolean): void;
   setExhaustHeat(model: THREE.Matrix4, pipes: readonly THREE.Vector3[], viewHeight: number, speed: number, throttle: number, wetness: number, dt: number): void;
   setCoastalSun(sun: CoastalSun | undefined): void;
   setExposure(exposure: number): void;
@@ -159,10 +158,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   camera.layers.enable(UNREFLECTED_LAYER);
   scene.add(camera);
 
-  let tier = tierAt(START_LEVEL);
+  let tier = FULL_QUALITY;
   const gl = renderer.getContext();
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
-  const reflection = new PlanarReflection(supportedSamples(tier.msaaSamples, sampleCounts));
+  const reflection = new PlanarReflection(supportedSamples(REFLECTION_MSAA_SAMPLES, sampleCounts));
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
@@ -190,10 +189,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let pixelRatio = 1;
   let viewWidth = 1;
   let viewHeight = 1;
+  let gradeSeconds = 0;
   let dropSeconds = 0;
+  let motionEffects = true;
   let primeNext = false;
   let lightsStale = false;
-  let wetReflection = 0;
   const noLights = new THREE.Object3D();
   const unculled: THREE.Object3D[] = [];
 
@@ -224,7 +224,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     tier = next;
     const samples = supportedSamples(next.msaaSamples, sampleCounts);
     scenePass.setSamples(samples);
-    reflection.setSamples(samples);
     ao.enabled = next.ambientOcclusion;
     bloom.enabled = next.bloom;
     if (next.morphologicalAA && !morphology) {
@@ -232,7 +231,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       composer.insertPass(morphology, composer.passes.indexOf(output));
     }
     if (morphology) morphology.enabled = next.morphologicalAA;
-    edgeAntialias.enabled = !next.morphologicalAA;
+    edgeAntialias.enabled = !next.morphologicalAA && (samples === 0 || ao.enabled);
     reflection.strength.value = next.reflectionScale > 0 ? 1 : 0;
     resize();
   }
@@ -250,18 +249,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     resetShutter() { shutter.reset(); },
     setLens(rush, boosting, forwardSpeed, vehicle, seconds) {
       setLensUniform('uBarrel', barrelStrength(camera.fov));
-      const shutterScale = shutter.update(camera, vehicle, seconds, forwardSpeed, tier.shutter);
+      const shutterScale = shutter.update(camera, vehicle, seconds, forwardSpeed, tier.shutter && motionEffects);
       setLensUniform('uShutter', shutterScale * (boosting ? RENDER.nitroShutter : 1));
-      setLensUniform(LENS_SPEED_LINES, speedLineStrength(forwardSpeed, tier.speedLines));
+      setLensUniform(LENS_SPEED_LINES, speedLineStrength(forwardSpeed, motionEffects ? tier.speedLines : 0));
       const radial = rush * RENDER.radialBlur + (boosting ? RENDER.nitroRadialBlur : 0);
-      setLensUniform(LENS_BLUR, !tier.shutter && forwardSpeed > 0 ? radial : 0);
+      setLensUniform(LENS_BLUR, motionEffects && !tier.shutter && forwardSpeed > 0 ? radial : 0);
       setLensUniform(LENS_ABERRATION, rush * RENDER.rushAberration + (boosting ? RENDER.nitroAberration : 0));
       setLensUniform(LENS_VIGNETTE, RENDER.vignetteBase + rush * RENDER.vignetteSpeedBoost + (boosting ? RENDER.nitroVignette : 0));
     },
     setLensDrops(amount) { setLensUniform(LENS_DROPS, amount); },
-    setWetReflection(wetness) {
-      wetReflection = wetness;
-      reflection.strength.value = tier.reflectionScale > 0 && wetness > 0.02 ? 1 : 0;
+    setMotionEffects(on) {
+      motionEffects = on;
+      if (!on) shutter.reset();
     },
     setExhaustHeat(model, pipes, viewHeight, speed, throttle, wetness, dt) {
       heat.update(camera, model, pipes, viewHeight, tier.ambientOcclusion ? tier.exhaustHeat : 0, speed, throttle, wetness, dt);
@@ -289,8 +288,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     render(deltaSeconds) {
       camera.updateMatrixWorld();
+      gradeSeconds = (gradeSeconds + deltaSeconds) % GRADE.grainSeedWrapSeconds;
+      setLensUniform(LENS_TIME, gradeSeconds);
       dropSeconds += deltaSeconds;
-      setLensUniform(LENS_TIME, dropSeconds % RENDER.motionPhaseSeconds);
       setLensUniform(LENS_DROP_SECONDS, dropSeconds);
       if (primeNext) {
         primeNext = false;
@@ -305,8 +305,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      if (tier.reflectionScale > 0 && wetReflection > 0.02) reflection.update(renderer, scene, camera, deltaSeconds);
-      else reflection.invalidate();
+      if (tier.reflectionScale > 0) reflection.update(renderer, scene, camera, deltaSeconds);
       air.update(camera, coastalSun, tier.coastalAirSteps);
       composer.render(deltaSeconds);
       for (const object of unculled) object.frustumCulled = true;

@@ -143,6 +143,8 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
       );
       if (!hit) continue;
       const closing = exchangeMomentum(a.car, b.car, specA.mass, specB.mass, hit);
+      a.car.speed = M.hypot(a.car.vx, a.car.vz);
+      b.car.speed = M.hypot(b.car.vx, b.car.vz);
       if (closing > 3) {
         strikeCar(a.car, closing * 0.55, hit.nx, hit.nz);
         strikeCar(b.car, closing * 0.55, -hit.nx, -hit.nz);

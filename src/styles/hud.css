@@ -324,13 +324,6 @@ body:not([data-scene='shown']) #game {
   background: var(--ink);
 }
 
-.quality {
-  position: relative;
-  display: grid;
-  place-items: center;
-  margin-left: 2px;
-}
-
 .settings-toggle {
   display: grid;
   place-items: center;
@@ -348,29 +341,7 @@ body:not([data-scene='shown']) #game {
 
 .settings-toggle:hover { transform: scale(1.1); background: rgba(255, 255, 255, 0.1); }
 .settings-toggle:active { transform: scale(0.9); }
-.quality.open .settings-toggle { background: rgba(255, 255, 255, 0.16); }
 
-.quality-panel {
-  position: absolute;
-  right: -16px;
-  bottom: 52px;
-  display: grid;
-  gap: 4px;
-  min-width: 168px;
-  padding: 12px;
-  border-radius: var(--radius);
-  background: rgba(8, 10, 18, 0.94);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  transform: translateY(12px) scale(0.94);
-  transform-origin: right bottom;
-  pointer-events: none;
-  visibility: hidden;
-  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), visibility var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy);
-}
-
-.quality.open .quality-panel { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
-.quality-panel .label { margin: 0 0 6px 8px; }
 .settings-group { display: grid; gap: 4px; margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .traffic-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
 .tune-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
@@ -410,8 +381,10 @@ body:not([data-scene='shown']) #game {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
-  transition: opacity var(--spring-smooth-ms) var(--spring-smooth);
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), transform var(--spring-smooth-ms) var(--spring-smooth);
 }
+
+.perf.hidden { opacity: 0; transform: translateY(6px); }
 
 .drift {
   position: absolute;
@@ -666,7 +639,6 @@ body:not([data-scene='shown']) #game {
   .lap .now, .score .total { font-size: 22px; }
   .audio { right: max(14px, env(safe-area-inset-right)); bottom: auto; top: 102px; height: 38px; padding: 0 10px 0 6px; gap: 6px; }
   .volume { width: 72px; }
-  .quality-panel { bottom: auto; top: 46px; max-height: calc(100vh - 184px); max-height: calc(100dvh - 184px); overflow-y: auto; transform-origin: right top; transform: translateY(-12px) scale(0.94); }
   .radio { left: max(14px, env(safe-area-inset-left)); bottom: 26px; min-width: 0; max-width: 152px; box-sizing: border-box; padding: 8px 10px; gap: 8px; }
   .radio-meta { min-width: 0; }
   .radio-station { display: none; }

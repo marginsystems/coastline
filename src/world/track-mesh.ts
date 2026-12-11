@@ -1,3 +1,4 @@
+import { onGround } from './ground-layers.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleAt, type Track, type TrackSample } from '../../sim/track.ts';
@@ -106,7 +107,7 @@ export function buildTrackMeshes(track: Track, reflection: PlanarReflection): Tr
   const hw = track.halfWidth, kerbOuter = hw + track.kerbWidth, wall = track.wallOffset;
 
   const road = createRoadSurface(reflection, hw, hw);
-  const roadMesh = new THREE.Mesh(strip(track, { lateral: -hw, y: 0, u: -hw / ROAD.tileMetres }, { lateral: hw, y: 0, u: hw / ROAD.tileMetres }, { step: 1, vScale: 1 / ROAD.tileMetres }), road.material);
+  const roadMesh = onGround(new THREE.Mesh(strip(track, { lateral: -hw, y: 0, u: -hw / ROAD.tileMetres }, { lateral: hw, y: 0, u: hw / ROAD.tileMetres }, { step: 1, vScale: 1 / ROAD.tileMetres }), road.material), 'pavement');
   roadMesh.receiveShadow = true;
   roadMesh.layers.set(UNREFLECTED_LAYER);
   group.add(roadMesh);
@@ -117,7 +118,7 @@ export function buildTrackMeshes(track: Track, reflection: PlanarReflection): Tr
   const dashes = strip(track, { lateral: -TRACK_LOOK.lineWidth / 2, y: TRACK_LOOK.overlayHeight, u: 0 }, { lateral: TRACK_LOOK.lineWidth / 2, y: TRACK_LOOK.overlayHeight, u: 1 }, {
     step: 1, vScale: 1, include: (sample) => Math.floor(sample.s / TRACK_LOOK.dashMetres) % 3 === 0,
   });
-  const lines = new THREE.Mesh(mergeGeometries([edgeLines, dashes]), paint);
+  const lines = onGround(new THREE.Mesh(mergeGeometries([edgeLines, dashes]), paint), 'paint');
   lines.receiveShadow = true;
   group.add(lines);
   overlays.push(lines);
@@ -163,7 +164,7 @@ export function buildTrackMeshes(track: Track, reflection: PlanarReflection): Tr
   group.add(boxes(placements(0.02, TRACK_LOOK.reflectorHousingSize), darkFrame), boxes(placements(0.054, TRACK_LOOK.reflectorFaceSize), reflector));
 
   const start = sampleAt(track, 0);
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, 2), new THREE.MeshStandardMaterial({ map: checkerTexture(32, 4), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const line = onGround(new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, 2), new THREE.MeshStandardMaterial({ map: checkerTexture(32, 4), roughness: 0.5 })), 'marks');
   line.rotation.set(-Math.PI / 2, Math.atan2(start.tx, start.tz), 0, 'YXZ');
   line.position.set(start.x, TRACK_LOOK.overlayHeight, start.z);
   line.receiveShadow = true;

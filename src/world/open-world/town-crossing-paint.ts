@@ -18,7 +18,7 @@ export function crossingBands(halfWidth: number, ladder: boolean): CrossingBand[
   const count = Math.max(1, Math.floor((span * 2 + gap) / (stripeWidth + gap)));
   const band = (index: number): CrossingBand => ({
     lateral: (index - (count - 1) / 2) * (stripeWidth + gap),
-    along: 0, width: stripeWidth, length: TOWN.crossWidth,
+    along: 0, width: stripeWidth, length: TOWN.crossWidth - (ladder ? 2 * border : 0),
   });
   const stripes = Array.from({ length: count }, (_, index) => band(index));
   if (ladder) for (const side of [-1, 1]) {

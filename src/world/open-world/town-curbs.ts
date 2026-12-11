@@ -7,6 +7,7 @@ import { STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts
 import { WORLD, type Garage, type World } from '../../../sim/world/world.ts';
 import { between, seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
+import { coveredGaps, otherRoadsCover } from './road-junctions.ts';
 
 export const STREET_EDGE = {
   gradeY: GARAGE_SITE.gradeY,
@@ -44,6 +45,8 @@ export const STREET_EDGE = {
   curbAggregateFloor: 0.15,
 } as const;
 
+const STREET_FOOTPRINT = { key: 'sidewalks', width: (other: Road): number => other.kind === 'street' ? TOWN.sidewalkWidth : 0 } as const;
+
 export { garageApronDistance, garageWall } from '../../../sim/world/garage-site.ts';
 
 export type StreetGap = readonly [at: number, halfWidth: number];
@@ -58,6 +61,8 @@ export interface StreetGaps {
   readonly junctions: readonly StreetGap[];
   readonly crossings: readonly StreetGap[];
   readonly drives: readonly StreetDrive[];
+  readonly left: readonly StreetGap[];
+  readonly right: readonly StreetGap[];
 }
 
 export function streetGaps(world: World, road: Road, crossings: readonly Crossing[]): StreetGaps {
@@ -72,8 +77,12 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
     return spec?.road === road.id ? [{ garage, side: spec.side, at: roadSample(road, roadIndexAt(road, spec.at)).s }] : [];
   });
   const cuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
-  return { junctions, crossings: cuts, drives };
+  const others = otherRoadsCover(world.roads, road, STREET_FOOTPRINT);
+  const band = (side: number): StreetGap[] => road.kind === 'street' ? coveredGaps(road, others, side * road.halfWidth, side * (road.halfWidth + TOWN.sidewalkWidth)) : [];
+  return { junctions, crossings: cuts, drives, left: band(-1), right: band(1) };
 }
+
+export const sideJunctions = (gaps: StreetGaps, side: number): StreetGap[] => [...gaps.junctions, ...(side > 0 ? gaps.right : gaps.left)];
 type EdgePoint = readonly [out: number, y: number, shade: number];
 
 function arcDistance(road: Road, a: number, b: number): number {

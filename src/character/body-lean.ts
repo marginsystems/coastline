@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { wrapAngle } from '../../sim/math.ts';
 import { rotateBoneWorld } from './ik.ts';
+import { LEGS_FOLLOW } from './legs-follow.ts';
+
+export const CHEST_AIM = {
+  blendRate: 11,
+  maxTwistRadians: LEGS_FOLLOW.trailChestAtMostRadians,
+  pitchShare: 0.32,
+  maxPitchRadians: 0.35,
+  headPitchShare: 0.25,
+  maxHeadPitchRadians: 0.25,
+} as const;
 
 interface Spring {
   x: number;
@@ -104,17 +114,18 @@ export function createChestAim(): ChestAim {
   let blend = 0;
   return {
     apply(dt, aimYaw, aimPitch, bodyYaw, active, spines, head) {
-      blend += ((active ? 1 : 0) - blend) * approach(11, dt);
+      const C = CHEST_AIM;
+      blend += ((active ? 1 : 0) - blend) * approach(C.blendRate, dt);
       if (blend < 1e-3 || spines.length === 0) return;
-      const twist = THREE.MathUtils.clamp(wrapAngle(aimYaw - bodyYaw), -1.15, 1.15) * blend;
+      const twist = THREE.MathUtils.clamp(wrapAngle(aimYaw - bodyYaw), -C.maxTwistRadians, C.maxTwistRadians) * blend;
       const share = spines.length;
-      const pitchShare = THREE.MathUtils.clamp(-aimPitch * 0.32, -0.35, 0.35) * blend;
+      const pitchShare = THREE.MathUtils.clamp(-aimPitch * C.pitchShare, -C.maxPitchRadians, C.maxPitchRadians) * blend;
       for (const bone of spines) {
         bone.rotation.y += twist / share;
         bone.rotation.x += pitchShare / share;
       }
       if (head) {
-        head.rotation.x += THREE.MathUtils.clamp(-aimPitch * 0.25, -0.25, 0.25) * blend;
+        head.rotation.x += THREE.MathUtils.clamp(-aimPitch * C.headPitchShare, -C.maxHeadPitchRadians, C.maxHeadPitchRadians) * blend;
       }
     },
   };

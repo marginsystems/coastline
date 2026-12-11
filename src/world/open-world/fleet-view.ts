@@ -1,3 +1,4 @@
+import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -18,6 +19,7 @@ export const FLEET_LOOK = {
   minFrontReach: 1.6,
   minRearReach: -1.6,
   dimShade: 0.35,
+  charColour: 0x16120f,
   dimLampSize: 0.01,
   strobeRed: [4.4, 0.16, 0.12],
   strobeBlue: [0.18, 0.72, 4.6],
@@ -95,6 +97,7 @@ export interface FleetCar {
   readonly paint: number | null;
   readonly strobe: boolean;
   readonly dim: boolean;
+  readonly charred?: boolean;
   readonly exhaust?: { readonly key: ExhaustKey; readonly speed: number };
   readonly braking?: boolean;
   readonly boosting?: boolean;
@@ -252,7 +255,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const heads = glow(capacity * 2), tails = glow(capacity * 2), boosts = glow(capacity * 2);
   const shadows = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: FLEET_LOOK.shadowOpacity * opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: FLEET_LOOK.shadowOpacity * opacity, depthWrite: false, ...groundOffset('contact') }),
     capacity,
   );
   shadows.frustumCulled = false;
@@ -306,7 +309,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         matrix.compose(position.set(car.x, car.y, car.z), rotation, flat);
         for (const part of parts) {
           part.mesh.setMatrixAt(i, matrix);
-          if (part.painted) part.mesh.setColorAt(i, colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
+          if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
         }
         wheelRig.updateCar(i, car.exhaust?.key ?? i, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds);
         shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));

@@ -22,6 +22,7 @@ interface Piece {
   wx: number; wy: number; wz: number;
   sx: number; sy: number; sz: number;
   age: number;
+  floor: number;
   resting: boolean;
   colour: THREE.Color | null;
 }
@@ -49,7 +50,7 @@ export class Debris {
     return this.pieces.length;
   }
 
-  spawn(x: number, y: number, z: number, awayX: number, awayZ: number, speed: number, count: number, colours: readonly THREE.Color[]): void {
+  spawn(x: number, y: number, z: number, awayX: number, awayZ: number, speed: number, count: number, colours: readonly THREE.Color[], floorY = 0, sizeScale = 1): void {
     if (this.clearing) this.finishClear();
     for (let i = 0; i < Math.min(count, DEBRIS.maxPerHit); i++) {
       const angle = Math.atan2(awayX, awayZ) + (Math.random() - 0.5) * 2 * DEBRIS.spread;
@@ -60,8 +61,9 @@ export class Debris {
         vx: Math.sin(angle) * pace, vy: 1.5 + Math.random() * speed * 0.45, vz: Math.cos(angle) * pace,
         rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
         wx: (Math.random() - 0.5) * 18, wy: (Math.random() - 0.5) * 18, wz: (Math.random() - 0.5) * 18,
-        sx: 0.08 + Math.random() * 0.3, sy: 0.02 + Math.random() * 0.05, sz: 0.06 + Math.random() * 0.22,
+        sx: (0.08 + Math.random() * 0.3) * sizeScale, sy: 0.02 + Math.random() * 0.05, sz: (0.06 + Math.random() * 0.22) * sizeScale,
         age: 0,
+        floor: floorY,
         resting: false,
         colour: colour ? colour.clone() : null,
       };
@@ -109,7 +111,7 @@ export class Debris {
         piece.rx += piece.wx * dt;
         piece.ry += piece.wy * dt;
         piece.rz += piece.wz * dt;
-        const floor = piece.sy * 0.5 + 0.01;
+        const floor = piece.floor + piece.sy * 0.5 + 0.01;
         if (piece.y < floor) {
           piece.y = floor;
           piece.vy = -piece.vy * DEBRIS.bounce;

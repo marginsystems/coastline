@@ -5,7 +5,8 @@ import type { Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { between, seededRandom } from '../random.ts';
 import { SURFACES, surfaceMaps } from '../surfaces.ts';
-import { STREET_EDGE, streetEdgeProfile, streetGaps, type StreetGap, type StreetGaps } from './town-curbs.ts';
+import { sideJunctions, STREET_EDGE, streetEdgeProfile, streetGaps, type StreetGap, type StreetGaps } from './town-curbs.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
 
 export const RED_CURBS = {
   url: 'textures/red-curb.webp',
@@ -14,15 +15,12 @@ export const RED_CURBS = {
   cornerLength: [3.5, 7.5],
   hydrantReach: 4.6,
   driveMargin: 0.4,
-  rowMetres: 0.5,
   tileMetres: 4,
-  lift: 0.004,
-  streetLift: 0.004,
+  minimumRun: 0.5,
+  lift: 0.007,
   roughness: 0.82,
   alphaTest: 0.5,
   hydrantSearch: 12,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2,
 } as const;
 
 export type Span = readonly [from: number, to: number];
@@ -54,7 +52,7 @@ export function subtractSpans(spans: readonly Span[], holes: readonly Span[]): S
       return [...(cut > from ? [[from, cut] as const] : []), ...(end < to ? [[end, to] as const] : [])];
     });
   }
-  return pieces.filter(([from, to]) => to - from > RED_CURBS.rowMetres);
+  return pieces.filter(([from, to]) => to - from > RED_CURBS.minimumRun);
 }
 
 export function planRedCurbs(world: World, crossings: readonly Crossing[]): CurbRun[] {
@@ -79,7 +77,7 @@ export function planRedCurbs(world: World, crossings: readonly Crossing[]): Curb
         spans.push([s - RED_CURBS.hydrantReach, s + RED_CURBS.hydrantReach]);
       }
       const holes: Span[] = [
-        ...gaps.junctions.map(([at, half]): Span => [at - half, at + half]),
+        ...sideJunctions(gaps, side).map(([at, half]): Span => [at - half, at + half]),
         ...gaps.crossings.map(([at, half]): Span => [at - half, at + half]),
         ...gaps.drives.filter((drive) => drive.side === side)
           .map(({ at }): Span => [at - STREET_EDGE.driveHalfWidth - STREET_EDGE.driveTaper - RED_CURBS.driveMargin, at + STREET_EDGE.driveHalfWidth + STREET_EDGE.driveTaper + RED_CURBS.driveMargin]),
@@ -96,19 +94,23 @@ function offsetProfile(profile: readonly (readonly [number, number, number])[]):
     const before = profile[Math.max(0, k - 1)] ?? profile[k], after = profile[Math.min(profile.length - 1, k + 1)] ?? profile[k];
     const dx = (after?.[0] ?? out) - (before?.[0] ?? out), dy = (after?.[1] ?? y) - (before?.[1] ?? y);
     const length = Math.hypot(dx, dy) || 1;
-    return [out - (dy / length) * RED_CURBS.lift, y + (dx / length) * RED_CURBS.lift];
+    return [Math.max(0, out - (dy / length) * RED_CURBS.lift), y + (dx / length) * RED_CURBS.lift];
   });
 }
 
 export function curbPaintGeometry(run: CurbRun, gaps: { junctions: readonly StreetGap[]; crossings: readonly StreetGap[]; drives: readonly StreetGap[] }): THREE.BufferGeometry {
   const { road, side, from, to } = run;
-  const rows = Math.max(1, Math.ceil((to - from) / RED_CURBS.rowMetres));
+  const stations = [from];
+  for (let i = Math.floor(from / road.spacing) + 1; i * road.spacing < to; i++) stations.push(i * road.spacing);
+  stations.push(to);
+  const curbAt = (s: number) => streetEdgeProfile(road, s, groundLift('pavement'), gaps.junctions, gaps.crossings, gaps.drives).curb;
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
   let stride = 0;
-  for (let row = 0; row <= rows; row++) {
-    const s = from + ((to - from) * row) / rows;
+  for (const [row, s] of stations.entries()) {
     const point = roadPointAt(road, s);
-    const profile = offsetProfile(streetEdgeProfile(road, s, RED_CURBS.streetLift, gaps.junctions, gaps.crossings, gaps.drives).curb);
+    const low = Math.floor(s / road.spacing) * road.spacing, t = (s - low) / road.spacing;
+    const before = curbAt(low), after = curbAt(low + road.spacing);
+    const profile = offsetProfile(before.map(([out, y, tone], k): [number, number, number] => [out, y + ((after[k]?.[1] ?? y) - y) * t, tone]));
     stride = profile.length;
     const total = profile.reduce((sum, [out, y], k) => sum + (k ? Math.hypot(out - (profile[k - 1]?.[0] ?? out), y - (profile[k - 1]?.[1] ?? y)) : 0), 0) || 1;
     let across = 0;
@@ -141,7 +143,7 @@ export function buildRedCurbs(world: World, crossings: readonly Crossing[]): { g
   if (!runs.length) return { group, overlays };
   const pieces = runs.map((run) => {
     const drives = run.gaps.drives.filter((drive) => drive.side === run.side).map(({ at }): StreetGap => [at, STREET_EDGE.driveHalfWidth]);
-    return curbPaintGeometry(run, { junctions: run.gaps.junctions, crossings: run.gaps.crossings, drives });
+    return curbPaintGeometry(run, { junctions: sideJunctions(run.gaps, run.side), crossings: run.gaps.crossings, drives });
   });
   const merged = mergeGeometries(pieces);
   if (!merged) return { group, overlays };
@@ -150,10 +152,10 @@ export function buildRedCurbs(world: World, crossings: readonly Crossing[]): { g
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = SURFACES.anisotropy;
   const { normalMap, roughnessMap } = surfaceMaps('kerb', 1, RED_CURBS.tileMetres / STREET_EDGE.curbScanMetres);
-  const mesh = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({
+  const mesh = onGround(new THREE.Mesh(merged, new THREE.MeshStandardMaterial({
     map: texture, normalMap, roughnessMap, roughness: RED_CURBS.roughness, alphaTest: RED_CURBS.alphaTest,
-    polygonOffset: true, polygonOffsetFactor: RED_CURBS.polygonOffsetFactor, polygonOffsetUnits: RED_CURBS.polygonOffsetUnits,
-  }));
+  })), 'paint');
+  mesh.name = 'Malibu red curb paint';
   mesh.receiveShadow = true;
   group.add(mesh);
   overlays.push(mesh);

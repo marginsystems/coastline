@@ -3,6 +3,7 @@ import './styles/dashboard.css';
 import './styles/onfoot.css';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
+import './styles/menu.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { computeBuildPreview, type BuildKind } from '../sim/building.ts';
@@ -11,7 +12,7 @@ import { DT } from '../sim/clock.ts';
 import { carInputFromFrame, createCoastlineSim } from '../sim/game.ts';
 import { BTN, stripEdges, type InputFrame } from '../sim/input.ts';
 import { activeWeapon } from '../sim/inventory.ts';
-import { clamp, damp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
+import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { evadeShare, POLICE } from '../sim/world/police.ts';
@@ -24,9 +25,8 @@ import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
 import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
-import { createRain } from './fx/rain.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
-import { createStorm, stepStorm, STORM } from './fx/storm.ts';
+import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import { createWorldFx } from './fx/world-fx.ts';
 import { createCombatIndicators } from './hud/combat-indicators.ts';
 import { createDamageNumbers } from './hud/damage-numbers.ts';
@@ -35,7 +35,6 @@ import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { createStreakCallout } from './hud/streak-callout.ts';
-import { type QualityChoice } from './hud/quality-control.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
@@ -47,8 +46,8 @@ import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO, pursuitIntensity } from './open-world/pursuit-audio.ts';
 import { element, readStorage, writeStorage } from './page.ts';
-import { createQualityGovernor, observeFrame, QUALITY_TIERS, setManualLevel, tierAt } from './render/quality.ts';
-import { UNREFLECTED_LAYER } from './render/reflection.ts';
+import { FULL_QUALITY } from './render/quality.ts';
+import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
@@ -73,7 +72,6 @@ async function boot(): Promise<void> {
 
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;
-  const governor = createQualityGovernor(1);
 
   const setBoot = (pct: number, text: string): void => {
     const f = document.getElementById('boot-fill'), l = document.getElementById('boot-label');
@@ -98,10 +96,6 @@ async function boot(): Promise<void> {
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
 
-  const rain = createRain(venue.rainColour, venue.rainDensity, openWorld.storefrontRainRoofs);
-  rain.object.layers.set(UNREFLECTED_LAYER);
-  stage.scene.add(rain.object);
-
   const carFx = createRainlineCarFx(stage);
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
   stage.scene.add(fx.group);
@@ -123,7 +117,6 @@ async function boot(): Promise<void> {
     ...(copFleet ? [...copFleet.glass, ...copFleet.overlays] : []),
     ...carFx.overlays,
     ...fx.overlays,
-    rain.object,
   ]) {
     stage.hideFromAo(overlay);
   }
@@ -182,20 +175,18 @@ async function boot(): Promise<void> {
     return push.depth;
   });
 
-  const applyQuality = (): void => {
-    const tier = tierAt(governor.level);
-    stage.applyTier(tier);
-    venue.sky.setShadowMapSize(tier.shadowMapSize);
-    vehicleProbe.setInterval(tier.vehicleReflectionInterval);
-    if (tier.vehicleReflectionInterval === 0) carVisual.setReflectionProbe?.(null);
-    venue.road.tarSeal.value = Number(tier.tarSeal);
+  stage.applyTier(FULL_QUALITY);
+  venue.sky.setShadowMapSize(FULL_QUALITY.shadowMapSize);
+  vehicleProbe.setInterval(FULL_QUALITY.vehicleReflectionInterval);
+  venue.road.tarSeal.value = Number(FULL_QUALITY.tarSeal);
+  const applySettings = (settings: GameSettings): void => {
+    cameraRig.setFovOffset(settings.fovOffset);
+    cameraRig.setShakeScale(settings.cameraShake ? 1 : 0);
+    controls.sensitivity = settings.sensitivity;
+    stage.setMotionEffects(settings.motionEffects);
   };
-  const chooseQuality = (choice: QualityChoice): void => {
-    setManualLevel(governor, choice === 'auto' ? null : choice);
-    applyQuality();
-  };
-  chooseQuality(hud.quality);
-  hud.onQuality(chooseQuality);
+  applySettings(hud.menu.settings);
+  hud.menu.onChange(applySettings);
 
   const syncAudioSetting = (volume: number, muted: boolean): void => {
     audio.setVolume(volume, muted);
@@ -273,9 +264,6 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
-  const storm = createStorm();
-  let rainTarget: number | null = params.get('rain') === '1' ? 1 : params.get('rain') === '0' ? 0 : null;
-  let rainStrength = rainTarget === 1 ? 1 : 0;
   let buildKind: BuildKind | null = null;
   let buildRotSteps = 0;
   let heroVehicleId = initialVeh?.id ?? 1;
@@ -291,7 +279,6 @@ async function boot(): Promise<void> {
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
     resetRide: () => carVisual.resetRide?.(), tuneRadio, skipRadio, syncAudioSetting,
-    getRainTarget: () => rainTarget, setRainTarget: (next) => { rainTarget = next; },
     getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
     getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
@@ -313,6 +300,8 @@ async function boot(): Promise<void> {
   let wasBoosting = false;
   let wasOnRoad = true;
   let perfDue = 0;
+  let fpsFrames = 0;
+  let fpsMs = 0;
   let sceneShown = false;
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
@@ -337,7 +326,7 @@ async function boot(): Promise<void> {
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, onStreak: handleStreak,
   });
   const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
+    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; }, onStreak: handleStreak,
     onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
@@ -351,12 +340,9 @@ async function boot(): Promise<void> {
     const dt = clamp(frameMs / 1000, 1 / 240, 0.08);
     elapsed += dt;
 
-    rainStrength = damp(rainStrength, openWorld.weather(elapsed, rainTarget), 0.6, dt);
-    const weather = stepStorm(storm, rainStrength, dt);
-    const liveRain = clamp(rainStrength * weather.rainScale * venue.rainAmount, 0, 1.15);
-    venue.road.updateRain(liveRain, dt);
-    sim.wetness = clamp(liveRain, 0, 1);
-    if (weather.thunder) audio.play(Math.random() < 0.5 ? 'thunder-1' : 'thunder-2', 0.38 + Math.random() * 0.3);
+    openWorld.weather(elapsed, 0);
+    venue.road.updateRain(0, dt);
+    sim.wetness = 0;
 
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
@@ -520,7 +506,7 @@ async function boot(): Promise<void> {
 
     venue.sky.follow(focusX, focusZ);
     const drawn = stage.drawnSize();
-    const tier = tierAt(governor.level);
+    const tier = FULL_QUALITY;
     const streetShelter = venue.update({
       x: focusX,
       z: focusZ,
@@ -534,17 +520,13 @@ async function boot(): Promise<void> {
       grassDensity: tier.grassDensity,
     });
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
-    const exposedRain = clamp(liveRain, 0, 1) * (1 - shelter);
-    const roadMoisture = clamp(liveRain, 0, 1);
 
     if (heroVeh) {
-      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, roadMoisture, isDriving && !garageSession.inGarage);
+      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage);
     }
 
     stage.setCoastalSun(venue.sky.coastalSun);
-    stage.setExposure(venue.sky.exposure + weather.flash * STORM.exposureBoost * (1 - shelter));
-    stage.setLensDrops(exposedRain);
-    stage.setWetReflection(roadMoisture);
+    stage.setExposure(venue.sky.exposure);
 
     const driveLook = controls.readDriveLook();
     const lookBack = isDriving && driveLook.back;
@@ -561,12 +543,11 @@ async function boot(): Promise<void> {
     stage.camera.updateMatrixWorld();
 
     if (heroVeh) {
-      stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, exposedRain, dt);
+      stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, 0, dt);
     }
     venue.sky.update(stage.camera, elapsed);
     const probeTex = heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
     if (probeTex) carVisual.setReflectionProbe?.(probeTex);
-    rain.update(stage.camera, elapsed, liveRain * (1 - streetShelter));
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
     const rush = isDriving && heroVeh ? smoothstep(38, CAR.boostTopSpeed, heroVeh.car.speed) : 0;
@@ -596,7 +577,7 @@ async function boot(): Promise<void> {
         if (heroVeh && v.id === heroVeh.id) continue;
         parkedList.push({
           x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch,
-          paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
+          paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
           exhaust: { key: v, speed: v.car.speed },
         });
       }
@@ -628,7 +609,8 @@ async function boot(): Promise<void> {
     const axes = stage.camera.matrixWorld.elements;
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
-    carFx.update(dt, exposedRain);
+    carFx.update(dt, 0);
+    eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 
     activeActorIds.clear();
     for (const h of sim.humans.values()) {
@@ -725,7 +707,7 @@ async function boot(): Promise<void> {
       slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
       handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
       wallContact: isDriving && Boolean(heroVeh?.car.wallContact) && (heroVeh?.car.speed ?? 0) > 3,
-      boosting: isDriving && Boolean(heroVeh?.car.boosting), rain: liveRain * (1 - shelter), shelter, pursuit,
+      boosting: isDriving && Boolean(heroVeh?.car.boosting), rain: 0, shelter, pursuit,
     });
     hud.update({
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
@@ -755,11 +737,14 @@ async function boot(): Promise<void> {
     );
     damageNumbers.update(dt);
 
-    if (observeFrame(governor, frameMs)) applyQuality();
+    fpsFrames += 1;
+    fpsMs += frameMs;
     perfDue -= dt;
     if (perfDue <= 0) {
       perfDue = PERF_READOUT_SECONDS;
-      hud.perf(governor.fps, `${governor.auto ? 'Auto ' : ''}${tierAt(governor.level).name}`, drawn.width, drawn.height);
+      hud.perf(fpsMs > 0 ? (1000 * fpsFrames) / fpsMs : 0, drawn.width, drawn.height);
+      fpsFrames = 0;
+      fpsMs = 0;
     }
 
     stage.render(dt);

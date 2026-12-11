@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { indexRoads, onAnyRoad, roadSample, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
+import { indexRoads, onAnyRoad, ROADS, roadSample, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
+import { TOWN } from '../../../sim/world/town.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
 import { sandStartAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
@@ -11,7 +13,6 @@ export const ROAD_SHOULDERS = {
   swingWeights: [0.5, 0.5],
   midpoint: 0.5,
   tuck: 0.08,
-  y: -0.012,
   stepMetres: 2,
   tileMetres: 7,
   blockMargin: 0.4,
@@ -46,7 +47,7 @@ function blocked(world: World, others: RoadIndex, x: number, z: number): boolean
   const margin = ROAD_SHOULDERS.blockMargin;
   if (world.blocks.some((block) => x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin)) return true;
   if (z > sandStartAt(world, x) - ROAD_SHOULDERS.sandMargin) return true;
-  return onAnyRoad(others, x, z) !== null;
+  return onAnyRoad(others, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + margin) !== null;
 }
 
 export function shoulderStrips(world: World): ShoulderStrip[] {
@@ -105,7 +106,7 @@ export function shoulderGeometry(strips: readonly ShoulderStrip[]): THREE.Buffer
   for (const strip of strips) {
     const first = positions.length / 3;
     for (const { ix, iz, ox, oz } of strip) {
-      positions.push(ix, ROAD_SHOULDERS.y, iz, ox, ROAD_SHOULDERS.y, oz);
+      positions.push(ix, groundLift('verge'), iz, ox, groundLift('verge'), oz);
       uvs.push(ix / tile, iz / tile, ox / tile, oz / tile);
       fades.push(0, 1);
     }
@@ -156,7 +157,7 @@ diffuseColor.rgb *= mix(${ROAD_SHOULDERS.edgeShade.toFixed(2)}, 1.0, smoothstep(
 }
 
 export function buildRoadShoulders(world: World): THREE.Mesh {
-  const mesh = new THREE.Mesh(shoulderGeometry(shoulderStrips(world)), shoulderMaterial());
+  const mesh = onGround(new THREE.Mesh(shoulderGeometry(shoulderStrips(world)), shoulderMaterial()), 'verge');
   mesh.name = 'Malibu dirt road shoulders';
   mesh.receiveShadow = true;
   mesh.layers.set(UNREFLECTED_LAYER);

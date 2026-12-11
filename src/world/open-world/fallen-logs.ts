@@ -1,3 +1,4 @@
+import { groundLift, groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { onAnyRoad, roadSample } from '../../../sim/world/roads.ts';
@@ -23,7 +24,6 @@ export const FALLEN_LOGS = {
   blockMargin: 3,
   shadowReach: 5.797,
   shadowOpacity: 0.6,
-  shadowLift: 0.025,
   normalStep: 0.75,
   bleach: [1.6, 1.5, 1.36],
 } as const;
@@ -102,13 +102,14 @@ function shadowDecals(world: World, logs: readonly FallenLog[]): THREE.Instanced
   const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const material = new THREE.MeshBasicMaterial({
     color: 0x000000, map: new THREE.TextureLoader().load(FALLEN_LOGS.shadowUrl), transparent: true,
-    opacity: FALLEN_LOGS.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    opacity: FALLEN_LOGS.shadowOpacity, depthWrite: false, ...groundOffset('contact'),
   });
-  const decals = new THREE.InstancedMesh(plane, material, logs.length);
+  const decals = onGround(new THREE.InstancedMesh(plane, material, logs.length), 'contact');
+  decals.name = 'Malibu fallen log shadows';
   const matrix = new THREE.Matrix4(), tilt = new THREE.Quaternion(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   logs.forEach((log, index) => {
     const reach = FALLEN_LOGS.shadowReach * log.scale;
-    const ground = hillsHeightAt(world.mounds, log.x, log.z) + FALLEN_LOGS.shadowLift;
+    const ground = hillsHeightAt(world.mounds, log.x, log.z) + groundLift('contact');
     tilt.setFromUnitVectors(up, groundNormal(world, log.x, log.z)).multiply(turn.setFromAxisAngle(up, log.yaw));
     decals.setMatrixAt(index, matrix.compose(new THREE.Vector3(log.x, ground, log.z), tilt, new THREE.Vector3(reach, 1, reach)));
   });

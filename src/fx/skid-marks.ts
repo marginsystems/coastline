@@ -1,9 +1,9 @@
+import { groundLift, onGround } from '../world/ground-layers.ts';
 import * as THREE from 'three';
 
 export const SKID = {
   segments: 3600,
   width: 0.3,
-  height: 0.004,
   minStep: 0.25,
   maxStep: 4,
   opacity: 0.62,
@@ -40,8 +40,8 @@ export class SkidMarks {
     geometry.setAttribute('position', this.positions);
     geometry.setAttribute('color', this.colours);
     geometry.setIndex(indices);
-    this.material = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
-    this.object = new THREE.Mesh(geometry, this.material);
+    this.material = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.object = onGround(new THREE.Mesh(geometry, this.material), 'marks');
     this.object.frustumCulled = false;
     for (let i = 0; i < wheels; i++) this.trails.push({ x: 0, z: 0, leftX: 0, leftZ: 0, rightX: 0, rightZ: 0, alpha: 0, drawing: false, started: false });
   }
@@ -95,16 +95,16 @@ export class SkidMarks {
     const p = this.positions.array;
     const pBase = i * 12;
     p[pBase] = startLeftX;
-    p[pBase + 1] = SKID.height;
+    p[pBase + 1] = groundLift('pavement') + groundLift('marks');
     p[pBase + 2] = startLeftZ;
     p[pBase + 3] = startRightX;
-    p[pBase + 4] = SKID.height;
+    p[pBase + 4] = groundLift('pavement') + groundLift('marks');
     p[pBase + 5] = startRightZ;
     p[pBase + 6] = leftX;
-    p[pBase + 7] = SKID.height;
+    p[pBase + 7] = groundLift('pavement') + groundLift('marks');
     p[pBase + 8] = leftZ;
     p[pBase + 9] = rightX;
-    p[pBase + 10] = SKID.height;
+    p[pBase + 10] = groundLift('pavement') + groundLift('marks');
     p[pBase + 11] = rightZ;
     const c = this.colours.array;
     const cBase = i * 16;

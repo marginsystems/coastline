@@ -5,8 +5,8 @@ const TRACES = {
   seed: 71419,
   squareMetresPerMark: 36,
   paperShare: 0.095,
-  minimumUp: 0.998,
   lift: 0.0015,
+  minimumUp: 0.998,
   gumRadius: [0.013, 0.031],
   paperRadius: [0.035, 0.087],
   gum: [0x807c76, 0xaca59a, 0x6e6964],
@@ -61,7 +61,7 @@ export function sidewalkTraces(walks: readonly THREE.BufferGeometry[]): THREE.Me
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   geometry.setAttribute('aTraceCentre', new THREE.Float32BufferAttribute(centres, 3));
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98 });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTraceCentre;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>

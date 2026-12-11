@@ -9,6 +9,7 @@ import { crossingBands, pedestrianIndicator } from './town-crossing-paint.ts';
 import { buildViaduct, highwayApproaches, VIADUCT } from './town-viaduct.ts';
 import { between, seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
+import { onGround } from '../ground-layers.ts';
 
 const STREET = {
   roadPaint: 0xd8d8c9,
@@ -49,6 +50,9 @@ const STREET = {
   wearMarkHeight: [1, 3],
   bridgeGrey: 0x7f8079,
   lineHeight: 0.024,
+  coverHeight: 0.026,
+  slatHeight: 0.014,
+  slatSink: 0.002,
   sidewalkPad: 25,
   tactileFromRoad: 0.51,
   tactileWidth: 0.54,
@@ -269,8 +273,8 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
         const dotY = padY + STREET.tactileThickness + STREET.tactileDotThickness / 2;
         tactile.push(part(point, tactileLateral + lateral, row * 0.28, dotY, [...STREET.tactileDotBlock]));
       }
-      utility.push(part(point, side * (width - 0.45), side * (TOWN.stopOffset + 2.15), STREET.lineHeight, [0.61, 0.026, 0.91]));
-      for (let slot = -2; slot <= 2; slot++) drains.push(part(point, side * (width - 0.45), side * (TOWN.stopOffset + 2.15) + slot * 0.13, STREET.lineHeight + 0.016, [0.49, 0.009, 0.046]));
+      utility.push(part(point, side * (width - 0.45), side * (TOWN.stopOffset + 2.15), STREET.lineHeight, [0.61, STREET.coverHeight, 0.91]));
+      for (let slot = -2; slot <= 2; slot++) drains.push(part(point, side * (width - 0.45), side * (TOWN.stopOffset + 2.15) + slot * 0.13, STREET.lineHeight + STREET.coverHeight / 2 + STREET.slatHeight / 2 - STREET.slatSink, [0.49, STREET.slatHeight, 0.046]));
     }
     if (index <= 2) {
       const border = -(width + 2.45);
@@ -295,7 +299,8 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     const facing = board.side * 0.22;
     signage(board.point, board.title, board.subtitle, offset, facing, STREET.signY, STREET.highwaySupports);
   }
-  const paint = boxes(markings, roadPaint(STREET.roadPaint, 0.83));
+  const paint = onGround(boxes(markings, roadPaint(STREET.roadPaint, 0.83)), 'paint');
+  paint.name = 'Malibu crossing paint';
   paint.receiveShadow = true;
   paint.layers.set(UNREFLECTED_LAYER);
   overlays.push(paint);

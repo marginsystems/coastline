@@ -6,6 +6,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { radialGlowTexture } from '../textures.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
 
 export const VIADUCT = {
   deck: 0.88,
@@ -18,6 +19,7 @@ export const VIADUCT = {
   lightPanels: [-0.66, 0, 0.62],
   stairs: 32,
   stairRun: 0.29,
+  railStagger: 0.02,
   stairWidth: 1.58,
   fenceEvery: 1.54,
   poolGain: 0.045,
@@ -111,7 +113,7 @@ export function viaductParts(bridge: Crossing): ViaductParts {
     const along = index % 2 ? 1.2 : -0.9;
     framing.push(part(bridge, x, along, VIADUCT.deckLightHeight + 0.13, [0.9, 0.21, 0.52]));
     fixtures.push(part(bridge, x, along, VIADUCT.deckLightHeight, [0.67, 0.09, 0.34]));
-    lampPads.push(part(bridge, x, along, 0.019, [7.5, 0.01, 8.4]));
+    lampPads.push(part(bridge, x, along, groundLift('contact'), [7.5, 0.01, 8.4]));
   }
   return materials;
 }
@@ -132,7 +134,8 @@ export function highwayApproaches(road: Road): { rails: BoxPlacement[]; markers:
       const shot: Crossing = { ...sample, road, offset: 0 };
       const verge = side * (road.halfWidth + 1.3);
       rails.push(part(shot, verge, 0, 0.42, [0.16, 0.84, 0.15]));
-      rails.push(part(shot, verge, VIADUCT.postEvery / 2, 0.6, [0.17, 0.19, VIADUCT.postEvery + 0.07]));
+      const step = Math.round(q / VIADUCT.postEvery) % 2 === 0 ? 0 : VIADUCT.railStagger;
+      rails.push(part(shot, verge, VIADUCT.postEvery / 2, 0.6, [0.17 - step, 0.19 + step, VIADUCT.postEvery + 0.07]));
       if (Math.round(q / VIADUCT.postEvery) % Math.round(VIADUCT.edgeMarkerEvery / VIADUCT.postEvery) === 0) {
         markers.push(part(shot, verge, 0, 0.75, [0.13, 0.13, 0.19]));
       }
@@ -151,9 +154,9 @@ export function buildViaduct(bridge: Crossing): { group: THREE.Group; overlays: 
   const trim = boxes(pieces.trim, new THREE.MeshStandardMaterial({ color: 0x818982, roughness: 0.73, metalness: 0.39 }));
   const safety = boxes(pieces.safety, new THREE.MeshStandardMaterial({ color: 0xae894c, roughness: 0.59, emissive: 0x504223, emissiveIntensity: 0.21 }));
   const lit = boxes(pieces.fixtures, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+  const glow = onGround(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
     map: radialGlowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-  }), pieces.lampPads.length);
+  }), pieces.lampPads.length), 'contact');
   const matrix = new THREE.Matrix4();
   pieces.lampPads.forEach((spot, i) => {
     glow.setMatrixAt(i, matrix.makeScale(spot.size[0], 1, spot.size[2]).setPosition(spot.x, spot.y, spot.z));

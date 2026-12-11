@@ -6,7 +6,7 @@ import { createCoastlineSim } from '../sim/game.ts';
 import { createPlayerState, placePlayerOnFoot } from '../sim/player.ts';
 import { createRng } from '../sim/rng.ts';
 import { createWorld } from '../sim/world.ts';
-import { buildSig, checkRemoteShotHit, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
+import { buildSig, checkRemoteShotHit, incomingBlastDamage, incomingCarDamage, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
 function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
@@ -148,4 +148,17 @@ test('remote player standing in front of a bot stops the bullet without double-d
     [frontRemote],
   );
   assert.ok(resolved && resolved.remote.owaId === 'peer-2');
+});
+
+test('incoming hits on a driver turn back into full car damage, capped per weapon, and car blasts fall off with distance', () => {
+  const raw = 21;
+  assert.ok(Math.abs(incomingCarDamage(Math.round(raw * PVP_RULES.carHitDamageShare), 'ar') - raw) <= 1);
+  assert.ok(incomingCarDamage(250, 'ar') < 250);
+  const near = createPlayerState(2, 0, 0);
+  const far = createPlayerState(30, 0, 0);
+  const high = createPlayerState(1, 12, 0);
+  assert.ok(incomingBlastDamage(near, 0, 0, 0) > 0);
+  assert.ok(incomingBlastDamage(near, 0, 0, 0) > incomingBlastDamage(createPlayerState(5, 0, 0), 0, 0, 0));
+  assert.equal(incomingBlastDamage(far, 0, 0, 0), 0);
+  assert.equal(incomingBlastDamage(high, 0, 0, 0), 0);
 });

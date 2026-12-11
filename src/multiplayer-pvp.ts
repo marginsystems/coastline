@@ -5,6 +5,7 @@ import { clamp } from '../sim/math.ts';
 import { MOVE, type PlayerState } from '../sim/player.ts';
 import { spawnSupplyDropAt } from '../sim/supply-drops.ts';
 import type { Vec3 } from '../sim/vec.ts';
+import { blastShare, WRECK_BLAST } from '../sim/vehicle-wreck.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import { WEAPONS, weaponDamageAt, type Rarity, type WeaponId } from '../sim/weapons.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
@@ -65,7 +66,22 @@ export const PVP_RULES = {
   hornHearingRange: 140,
   hornMaxVolume: 0.65,
   featCooldownMs: 3500,
+  boomSenderReach: 16,
+  boomCooldownMs: 6000,
+  boomDrivingWindowMs: 2500,
+  boomLabel: 'Car Explosion',
 } as const;
+
+export function incomingCarDamage(validDamage: number, weapon: WeaponId): number {
+  const def = WEAPONS[weapon];
+  const cap = weaponDamageAt(weapon, 'legendary', 0, 'body') * def.pellets;
+  return Math.min(cap, Math.round(validDamage / PVP_RULES.carHitDamageShare));
+}
+
+export function incomingBlastDamage(victim: PlayerState, x: number, y: number, z: number): number {
+  if (!victim.alive || victim.mode.kind !== 'on-foot' || Math.abs(victim.y - y) > WRECK_BLAST.heightReach) return 0;
+  return Math.round(WRECK_BLAST.playerMaxDamage * blastShare(Math.hypot(victim.x - x, victim.z - z), WRECK_BLAST.playerRadius));
+}
 
 export interface RemoteShotHit {
   readonly remote: RemoteActorView;
@@ -254,6 +270,8 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingBreakTimes = new Map<string, number>();
   const incomingHornTimes = new Map<string, number>();
   const incomingFeatTimes = new Map<string, number>();
+  const incomingBoomTimes = new Map<string, number>();
+  const lastSeenDriving = new Map<string, number>();
 
   const rememberPiece = (p: BuildPiece, sentOnline: boolean): void => {
     knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sentOnline });
@@ -370,6 +388,8 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (evt.kind === 'supply-drop' && evt.stage === 'launched' && deps.net.isRoomHost) {
         const drop = deps.sim.supplyDrops.active[deps.sim.supplyDrops.active.length - 1];
         if (drop) deps.net.sendEvent({ k: 'drop', x: drop.x, z: drop.z, yaw: drop.yaw });
+      } else if (evt.kind === 'vehicle-explode' && evt.vehicleId > 0 && evt.driverId === 1) {
+        deps.net.sendEvent({ k: 'boom', x: evt.x, y: evt.y, z: evt.z });
       } else if (evt.kind === 'horn') {
         const veh = deps.sim.vehicles.find((v) => v.id === evt.vehicleId);
         if (veh) deps.net.sendEvent({ k: 'horn', x: veh.car.x, z: veh.car.z });
@@ -382,6 +402,8 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (left <= dt) ramCooldowns.delete(id);
         else ramCooldowns.set(id, left - dt);
       }
+      const seenAt = performance.now();
+      for (const r of remotes) if (r.owaId && r.driving) lastSeenDriving.set(r.owaId, seenAt);
       if (!isDriving || !heroVeh || heroVeh.car.speed < PVP_RULES.ramMinSpeed || deps.net.state !== 'online') return;
       for (const r of remotes) {
         if (!r.owaId || r.driving || !r.player.alive || r.ragdoll || ramCooldowns.has(r.owaId)) continue;
@@ -425,7 +447,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (validDmg === null) return;
         incomingHitTimes.set(fromId, now);
         const wName = WEAPONS[event.w].name;
-        const res = deps.sim.applyExternalDamage(1, fromName, wName, validDmg, event.fx, event.fz);
+        const res = me.player.mode.kind === 'driving'
+          ? deps.sim.applyExternalVehicleDamage(1, fromName, incomingCarDamage(validDmg, event.w), event.fx, event.fz)
+          : deps.sim.applyExternalDamage(1, fromName, wName, validDmg, event.fx, event.fz);
         deps.dispatchEvents(res.events);
         if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: wName });
       } else if (event.k === 'ram' && myId && event.to === myId) {
@@ -502,6 +526,19 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         incomingHornTimes.set(fromId, now);
         const vol = PVP_RULES.hornMaxVolume * (1 - dist / PVP_RULES.hornHearingRange);
         deps.audio.play('horn', vol);
+      } else if (event.k === 'boom') {
+        if (!sender || Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.boomSenderReach) return;
+        if (now - (incomingBoomTimes.get(fromId) ?? -Infinity) < PVP_RULES.boomCooldownMs) return;
+        if (now - (lastSeenDriving.get(fromId) ?? -Infinity) > PVP_RULES.boomDrivingWindowMs) return;
+        incomingBoomTimes.set(fromId, now);
+        deps.dispatchEvents([{ kind: 'vehicle-explode', vehicleId: -1, driverId: null, attackerId: 0, x: event.x, y: event.y, z: event.z }]);
+        const blast = incomingBlastDamage(me.player, event.x, event.y, event.z);
+        if (blast <= 0) return;
+        const dx = me.player.x - event.x, dz = me.player.z - event.z, d = Math.hypot(dx, dz) || 1, share = blast / WRECK_BLAST.playerMaxDamage;
+        const launch = { vx: (dx / d) * WRECK_BLAST.playerLaunch * share, vy: WRECK_BLAST.playerLift * share + WRECK_BLAST.playerLiftBase, vz: (dz / d) * WRECK_BLAST.playerLaunch * share };
+        const res = deps.sim.applyExternalDamage(1, fromName, PVP_RULES.boomLabel, blast, event.x, event.z, launch);
+        deps.dispatchEvents(res.events);
+        if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: PVP_RULES.boomLabel });
       } else if (event.k === 'feat') {
         if (!sender) return;
         const lastFeat = incomingFeatTimes.get(fromId) ?? -Infinity;

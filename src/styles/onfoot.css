@@ -22,14 +22,6 @@
     width: 96px;
   }
 
-  :where(.hud[data-onfoot='on']) .quality-panel {
-    top: 46px;
-    bottom: auto;
-    max-height: calc(100dvh - 100px);
-    overflow-y: auto;
-    transform-origin: right top;
-    transform: translateY(-12px) scale(0.94);
-  }
 }
 
 .mp-pill {

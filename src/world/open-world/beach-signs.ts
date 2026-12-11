@@ -1,3 +1,4 @@
+import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BEACH_SIGNS, SIGN_FALL, beachSignPose, type BeachSign, type BeachSignFall } from '../../../sim/world/beach-signs.ts';
@@ -35,14 +36,14 @@ export function buildBeachSigns(world: World) {
   };
   const shadowMaterial = new THREE.MeshBasicMaterial({
     color: 0x000000, map: new THREE.TextureLoader().load(SIGN_MODELS.shadowUrl), transparent: true,
-    opacity: SIGN_MODELS.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    opacity: SIGN_MODELS.shadowOpacity, depthWrite: false, ...groundOffset('contact'),
   });
   const reach = SIGN_MODELS.shadowReach;
   const shadowScale = new THREE.Vector3(reach, 1, reach);
   const byVariant = BEACH_SIGNS.variants.map((variant) => {
     const members = signs.filter((sign) => sign.variant === variant);
     const batches: { mesh: THREE.InstancedMesh; transform: THREE.Matrix4 }[] = [];
-    const shadows = new THREE.InstancedMesh(signShadowGeometry(variant), shadowMaterial, members.length);
+    const shadows = onGround(new THREE.InstancedMesh(signShadowGeometry(variant), shadowMaterial, members.length), 'contact');
     members.forEach((sign, index) => {
       const y = sign.y + BEACH_SIGNS.sink + SIGN_MODELS.shadowLift;
       const transform = world.signFalls.has(sign) ? matrix.makeScale(0, 0, 0)

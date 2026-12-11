@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createFootPlanter } from './foot-plant.ts';
-import { inContactWindow, swingProgress } from './gait.ts';
+import { inContactWindow, measureClipGait, swingProgress } from './gait.ts';
 import { twoBoneIK } from './ik.ts';
 
 function buildTestLegRig(): { readonly root: THREE.Group; readonly model: THREE.Group } {
@@ -32,6 +32,11 @@ function buildTestLegRig(): { readonly root: THREE.Group; readonly model: THREE.
   root.updateMatrixWorld(true);
   return { root, model };
 }
+
+test('gait measurement refuses a clip whose planted feet never travel instead of guessing a stride', () => {
+  const { model } = buildTestLegRig();
+  assert.throws(() => measureClipGait(model, new THREE.AnimationClip('Stand_Still', 1, [])), /do not travel/);
+});
 
 test('gait contact windows and swing progress cover full stride cycle cleanly', () => {
   const win = { down: 0.1, up: 0.55, travel: 0.7 };

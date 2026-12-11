@@ -51,6 +51,6 @@ export const COFFEE_LIGHT_LAYOUT = {
 export const COFFEE_PARKING = {
   pad: [-8.65, 0.023, -1.55, 4.2, 0.046, 4.9] as const satisfies CoffeeBox,
   car: { x: -8.61, y: 0.046, z: -1.51, yaw: 0, length: 4.43 },
-  stops: [[-9.18, 0.12, -3.65, 0.42, 0.15, 0.23], [-8.05, 0.12, -3.65, 0.42, 0.15, 0.23]] as const satisfies readonly CoffeeBox[],
-  access: { apron: 0.88, entry: -8.65, accessWidth: 3.4, startY: 0.045 },
+  stops: [[-9.18, 0.11, -3.65, 0.42, 0.15, 0.23], [-8.05, 0.11, -3.65, 0.42, 0.15, 0.23]] as const satisfies readonly CoffeeBox[],
+  access: { apron: 0.9, entry: -8.65, accessWidth: 3.4, startY: 0.046 },
 } as const;

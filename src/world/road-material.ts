@@ -1,3 +1,4 @@
+import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
 import { finiteRgb } from '../render/lens-pass.ts';
 import type { PlanarReflection } from '../render/reflection.ts';
@@ -217,7 +218,7 @@ roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 
 export function roadPaint(colour: number, roughness: number): THREE.MeshStandardMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    ...groundOffset('paint'),
   });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader

@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import type { DefectKind, Pavement, PavementDefect } from '../../../sim/world/town-pavement.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { seededRandom } from '../random.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
 
 const WEAR = {
   texels: 128,
-  height: 0.016,
   viewRadius: 135,
   updateSpacing: 16,
   patchOpacity: 0.69,
+  wetGloss: 0.33,
+  potholeWetGloss: 0.58,
   paint: ['#55565a', '#444448', '#504a45'],
 } as const;
 
@@ -104,13 +106,12 @@ export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<nu
   group.name = 'Malibu pavement repairs';
   const kindOrder: readonly DefectKind[] = ['repair', 'tar', 'seam', 'pothole'];
   const tile = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const batches: { spots: PavementDefect[]; mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> }[] = [];
+  const batches: { spots: PavementDefect[]; mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>; wetGloss: number }[] = [];
   for (const kind of kindOrder) {
     const spots = pavement.defects.filter((defect) => defect.kind === kind);
     if (spots.length === 0) continue;
     const material = new THREE.MeshStandardMaterial({
       map: defectTexture(kind), transparent: true, depthWrite: false, roughness: 0.87,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     const mesh = new THREE.InstancedMesh(tile, material, spots.length);
     mesh.name = 'Pavement ' + kind;
@@ -119,10 +120,10 @@ export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<nu
     mesh.layers.set(UNREFLECTED_LAYER);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    mesh.renderOrder = kind === 'pothole' ? 2 : 1;
+    onGround(mesh, 'wear');
     group.add(mesh);
     overlays.push(mesh);
-    batches.push({ spots, mesh });
+    batches.push({ spots, mesh, wetGloss: kind === 'pothole' ? WEAR.potholeWetGloss : WEAR.wetGloss });
   }
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), scale = new THREE.Vector3();
   const turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -130,8 +131,8 @@ export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<nu
   return {
     group, overlays,
     update(x, z) {
-      for (const { mesh } of batches) {
-        mesh.material.roughness = 0.89 - wetness.value * (mesh.renderOrder === 2 ? 0.58 : 0.33);
+      for (const { mesh, wetGloss } of batches) {
+        mesh.material.roughness = 0.89 - wetness.value * wetGloss;
         mesh.material.color.setScalar(1 - wetness.value * 0.3);
       }
       if ((x - lastX) ** 2 + (z - lastZ) ** 2 < WEAR.updateSpacing ** 2) return;
@@ -140,7 +141,7 @@ export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<nu
         mesh.count = 0;
         for (const spot of spots) {
           if ((spot.x - x) ** 2 + (spot.z - z) ** 2 > WEAR.viewRadius ** 2) continue;
-          mesh.setMatrixAt(mesh.count++, matrix.compose(position.set(spot.x, WEAR.height, spot.z), turn.setFromAxisAngle(up, spot.yaw), scale.set(spot.width, 1, spot.length)));
+          mesh.setMatrixAt(mesh.count++, matrix.compose(position.set(spot.x, groundLift('pavement') + groundLift('wear'), spot.z), turn.setFromAxisAngle(up, spot.yaw), scale.set(spot.width, 1, spot.length)));
         }
         mesh.visible = mesh.count > 0;
         if (mesh.visible) {

@@ -40,6 +40,7 @@ const DETERMINISTIC_SIM = new Set([
   'sim/stunts.ts',
   'sim/supply-drops.ts',
   'sim/vehicle-impacts.ts',
+  'sim/vehicle-wreck.ts',
   'sim/vehicles.ts',
   'sim/world.ts',
   'sim/zone.ts',

@@ -115,6 +115,8 @@ export class ChaseCamera {
   private fov: number = CHASE.fov;
   private bank = 0;
   private trauma = 0;
+  private shakeScale = 1;
+  private fovOffset = 0;
   private seconds = 0;
   private mode: CameraMode = 'orbit';
   private view: ChaseView = 'far';
@@ -189,7 +191,16 @@ export class ChaseCamera {
   }
 
   shake(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
+    this.trauma = Math.min(1, this.trauma + amount * this.shakeScale);
+  }
+
+  setShakeScale(scale: number): void {
+    this.shakeScale = scale;
+    if (scale === 0) this.trauma = 0;
+  }
+
+  setFovOffset(degrees: number): void {
+    this.fovOffset = degrees;
   }
 
   update(camera: THREE.PerspectiveCamera, car: CarState, x: number, z: number, yaw: number, dt: number, altitude = 0, hoodMount?: Vec3): void {
@@ -224,8 +235,8 @@ export class ChaseCamera {
     const targetBank = this.mode === 'chase' && this.view !== 'hood' ? clamp(-car.slip * CHASE.driftBankPerSlip, -CHASE.maxDriftBank, CHASE.maxDriftBank) : 0;
     this.bank = damp(this.bank, targetBank, CHASE.bankDampRate, dt);
     camera.rotateZ(this.bank + Math.sin(t * 39) * shake * 0.06);
-    if (Math.abs(camera.fov - this.shown.fov) > 0.01) {
-      camera.fov = this.shown.fov;
+    if (Math.abs(camera.fov - (this.shown.fov + this.fovOffset)) > 0.01) {
+      camera.fov = this.shown.fov + this.fovOffset;
       camera.updateProjectionMatrix();
     }
   }

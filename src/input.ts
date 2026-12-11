@@ -20,6 +20,7 @@ export interface Controls {
   yaw: number;
   pitch: number;
   readonly locked: boolean;
+  sensitivity: number;
   readonly lookBehind: boolean;
   readonly freeLookActive: boolean;
   freeLookYaw: number;
@@ -40,6 +41,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let freeLookYaw = 0;
   let freeLookPitch = 0;
   let locked = false;
+  let sensitivity = 1;
   let everLocked = false;
   let shoulderLeft = false;
   let lastDriving = true;
@@ -154,7 +156,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
 
   win.addEventListener('mousemove', (e) => {
     if (locked) {
-      const sens = INPUT_TUNE.mouseSensitivity * (mouseRight ? INPUT_TUNE.adsSensitivityShare : 1);
+      const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight ? INPUT_TUNE.adsSensitivityShare : 1);
       if (keys.has('AltLeft') || keys.has('AltRight')) {
         freeLookYaw = wrapAngle(freeLookYaw - e.movementX * sens);
         freeLookPitch = clamp(freeLookPitch - e.movementY * sens, -0.7, 0.7);
@@ -198,6 +200,8 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     get pitch() { return pitch; },
     set pitch(v) { pitch = clamp(v, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax); },
     get locked() { return locked; },
+    get sensitivity() { return sensitivity; },
+    set sensitivity(v) { sensitivity = clamp(v, 0.2, 3); },
     get lookBehind() { return mouseRight || keys.has('KeyC'); },
     get freeLookActive() { return keys.has('AltLeft') || keys.has('AltRight'); },
     get freeLookYaw() { return freeLookYaw; },

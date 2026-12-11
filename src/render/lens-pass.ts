@@ -38,6 +38,7 @@ export const LENS_BLUR = 'uBlur';
 export const LENS_ABERRATION = 'uAberration';
 export const LENS_VIGNETTE = 'uVignette';
 export const LENS_SATURATION = 'uSaturation';
+export const LENS_GRAIN = 'uGrain';
 export const LENS_TIME = 'uTime';
 export const LENS_DROPS = 'uDrops';
 export const LENS_DROP_SECONDS = 'uDropSeconds';
@@ -53,7 +54,11 @@ export const LENS_DROPLETS = {
   centreShare: 0.08,
   presentShare: 0.32,
 } as const;
-const GRADE = { saturation: 0.94 } as const;
+export const GRADE = {
+  saturation: 0.94,
+  grain: 0.012,
+  grainSeedWrapSeconds: 97,
+} as const;
 export const HDR_CEILING = 16;
 export const BLOOM_TEXEL_READ = 'vec4 texel = texture2D( tDiffuse, vUv );';
 export const finiteChannel = (channel: string, ceiling: number): string => `( ${channel} >= 0.0 ? min( ${channel}, ${ceiling.toFixed(1)} ) : 0.0 )`;
@@ -68,7 +73,7 @@ export function guardedHighPass(fragmentShader: string): string {
 
 export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTexture | null = null, near = 0.3, far = 1600, shutter = new CameraShutter(), air = new CoastalAir()): LensShader {
   return {
-    uniforms: { tDiffuse: { value: null }, [LENS_BLUR]: { value: 0 }, [LENS_SPEED_LINES]: { value: 0 }, [LENS_ABERRATION]: { value: 0 }, [LENS_VIGNETTE]: { value: 0.5 }, [LENS_SATURATION]: { value: GRADE.saturation }, [LENS_TIME]: { value: 0 }, [LENS_DROPS]: { value: 0 }, [LENS_DROP_SECONDS]: { value: 0 }, [LENS_ASPECT]: { value: 1 },
+    uniforms: { tDiffuse: { value: null }, [LENS_BLUR]: { value: 0 }, [LENS_SPEED_LINES]: { value: 0 }, [LENS_ABERRATION]: { value: 0 }, [LENS_VIGNETTE]: { value: 0.5 }, [LENS_SATURATION]: { value: GRADE.saturation }, [LENS_GRAIN]: { value: GRADE.grain }, [LENS_TIME]: { value: 0 }, [LENS_DROPS]: { value: 0 }, [LENS_DROP_SECONDS]: { value: 0 }, [LENS_ASPECT]: { value: 1 },
       [LENS_HEAT_COUNT]: { value: 0 }, [LENS_HEAT_STRENGTH]: { value: 0 },
       uBarrel: { value: 0 }, uShutter: { value: 0 }, uPreviousClip: { value: shutter.previousClipFromClip },
       uVehicleFromClip: { value: shutter.vehicleFromClip }, uScreenSize: { value: shutter.screenSize },
@@ -78,7 +83,7 @@ export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTex
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `#include <packing>
-uniform sampler2D tDiffuse; uniform float uSpeedLines; uniform float uBlur; uniform float uAberration; uniform float uVignette; uniform float uSaturation; uniform float uTime; uniform float uDrops; uniform float uDropSeconds; uniform float uAspect; varying vec2 vUv;
+uniform sampler2D tDiffuse; uniform float uSpeedLines; uniform float uBlur; uniform float uAberration; uniform float uVignette; uniform float uSaturation; uniform float uGrain; uniform float uTime; uniform float uDrops; uniform float uDropSeconds; uniform float uAspect; varying vec2 vUv;
 uniform sampler2D uHeatDepth; uniform vec2 uHeatClip; uniform int uHeatCount; uniform float uHeatStrength;
 uniform vec4 uHeatBounds[${EXHAUST_HEAT.plumes}], uHeatSegments[${EXHAUST_HEAT.plumes}], uHeatShapes[${EXHAUST_HEAT.plumes}];
 uniform float uBarrel, uShutter;
@@ -205,6 +210,8 @@ void main(){
   if(uSpeedLines > 0.0) colour += vec3(uSpeedLines * speedLine(vUv));
   float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
   colour = max(mix(vec3(luma), colour, uSaturation), 0.0);
+  float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  colour *= 1.0 + grain * uGrain;
   gl_FragColor = vec4(colour, 1.0);
 }`,
   };

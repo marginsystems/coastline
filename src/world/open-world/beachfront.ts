@@ -1,3 +1,4 @@
+import { onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { duneScrubPosition } from '../../../sim/world/beach-profile.ts';
@@ -8,6 +9,8 @@ import { between, seededRandom } from '../random.ts';
 import type { BoxPlacement } from '../coast/ribbon.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
+
+const SEAT = { clearance: 0.012, samples: 6, boxHalfHeight: 0.5, pebbleHalfHeight: 0.4253 } as const;
 
 const LOT = {
   driveway: [3.1, 4.05, 4.7],
@@ -71,7 +74,7 @@ const ACCESS = {
   coveSetback: 11,
   dryShoreBuffer: 8,
   vergeBuffer: 1.1,
-  slabLength: 3.25,
+  slabLength: 1,
   joint: 0.04,
   slabHeight: 0.085,
   gravelHeight: 0.035,
@@ -128,6 +131,23 @@ interface BenchInstance {
 
 function item(list: BoxList, x: number, y: number, z: number, size: Size, tint: number, yaw = 0): void {
   list.push({ x, y, z, size, yaw, tint });
+}
+
+function seated(list: readonly TintedBox[], height: (x: number, z: number) => number, dropBuried = false, halfHeight: number = SEAT.boxHalfHeight): TintedBox[] {
+  return list.flatMap((box) => {
+    const [width, tall, depth] = box.size;
+    const cos = Math.cos(box.yaw), sin = Math.sin(box.yaw);
+    let ground = Infinity;
+    for (let i = 0; i <= SEAT.samples; i++) {
+      for (let j = 0; j <= SEAT.samples; j++) {
+        const along = (i / SEAT.samples - 0.5) * width, across = (j / SEAT.samples - 0.5) * depth;
+        ground = Math.min(ground, height(box.x + along * cos + across * sin, box.z - along * sin + across * cos));
+      }
+    }
+    if (dropBuried && ground > box.y + tall / 2) return [];
+    const need = ground + SEAT.clearance - (box.y - tall * halfHeight);
+    return [{ ...box, y: box.y + need }];
+  });
 }
 
 function batch(name: string, placements: readonly TintedBox[], material: THREE.Material, geometry: THREE.BufferGeometry = new THREE.BoxGeometry()): THREE.InstancedMesh {
@@ -205,7 +225,7 @@ function signFace(title: string, subtitle: string, background: string): THREE.Me
   return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0x828a83, emissiveIntensity: 0.23, roughness: 0.74 });
 }
 
-function buildAccessWays(group: THREE.Group, access: readonly BeachAccess[], pavers: BoxList, hardware: BoxList, plants: BoxList): void {
+function buildAccessWays(group: THREE.Group, access: readonly BeachAccess[], pavers: BoxList, hardware: BoxList, plants: BoxList, height: (x: number, z: number) => number): void {
   if (access.length === 0) return;
   const face = signFace('PUBLIC BEACH', 'SHORELINE ACCESS', '#284952');
   const panel = new THREE.PlaneGeometry(ACCESS.signWidth, ACCESS.signHeight);
@@ -215,9 +235,9 @@ function buildAccessWays(group: THREE.Group, access: readonly BeachAccess[], pav
     const length = to - from;
     const slabs = Math.ceil(length / ACCESS.slabLength);
     const bay = length / slabs;
-    item(gravel, x, ACCESS.gravelHeight / 2, (from + to) / 2,
-      [width + ACCESS.gravelExtra, ACCESS.gravelHeight, length], ACCESS.sandTint);
     for (let i = 0; i < slabs; i++) {
+      item(gravel, x, ACCESS.gravelHeight / 2, from + (i + 0.5) * bay,
+        [width + ACCESS.gravelExtra, ACCESS.gravelHeight, bay], ACCESS.sandTint);
       item(pavers, x, ACCESS.slabHeight / 2, from + (i + 0.5) * bay,
         [width, ACCESS.slabHeight, bay - ACCESS.joint], ACCESS.slabTint);
     }
@@ -234,7 +254,7 @@ function buildAccessWays(group: THREE.Group, access: readonly BeachAccess[], pav
     sign.rotation.y = Math.PI;
     group.add(sign);
   }
-  group.add(batch('Beach access gravel verges', gravel, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 7), roughness: 0.94 })));
+  group.add(onGround(batch('Beach access gravel verges', seated(gravel, height, true), new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 7), roughness: 0.94 })), 'lot'));
 }
 
 function fence(pieces: BoxList, x: number, front: number, back: number, height: number, tint: number): void {
@@ -348,19 +368,19 @@ function furnishCafes(world: World, group: THREE.Group, timber: BoxList, hardwar
   }
   group.add(
     buildingSunSource(batch('Cafe outdoor parasols', parasols, new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), new THREE.ConeGeometry(0.5, 1, 8, 1, true))),
-    batch('Cafe gravel forecourts', forecourts, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 4, 3), roughness: 0.95 })),
+    onGround(batch('Cafe gravel forecourts', forecourts, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 4, 3), roughness: 0.95 })), 'lot'),
   );
   return benches;
 }
 
-export function buildBeachfront(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
+export function buildBeachfront(world: World, sandHeight: (x: number, z: number) => number = (x, z) => beachHeightAt(world, x, z)): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
   const group = new THREE.Group();
   group.name = 'Malibu beachfront parcels';
   const pavers: BoxList = [], timber: BoxList = [], hardware: BoxList = [], plants: BoxList = [], yard: BoxList = [], stones: BoxList = [];
   const houses = beachHouseRow(world);
   houses.forEach((block, index) => furnishLot(world, block, index, pavers, timber, hardware, plants, yard));
   const access = [...publicBeachAccess(world, houses), ...coveBeachAccess(world)];
-  buildAccessWays(group, access, pavers, hardware, plants);
+  buildAccessWays(group, access, pavers, hardware, plants, sandHeight);
   const random = seededRandom(world.map.seed ^ 0x478b);
   for (let i = 0; i < LOT.shoreDetailCount; i++) {
     const x = between(random, world.map.bounds.minX, world.map.bounds.maxX);
@@ -402,16 +422,17 @@ export function buildBeachfront(world: World): { group: THREE.Group; overlays: T
       item(plants, x, tuft * 0.36, z, [tuft * 2.1, tuft, tuft * 1.22], LOT.shrubs[i % LOT.shrubs.length] ?? LOT.shrubs[0], theta);
     }
   }
-  const ground = batch('Beachfront pavers and planters', pavers, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
+  const ground = batch('Beachfront pavers and planters', seated(pavers, sandHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
   const wood = batch('Weathered decks and privacy screens', timber, new THREE.MeshStandardMaterial({
     normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 2, 1),
     normalScale: new THREE.Vector2(0.37, 0.37), roughness: 0.85,
   }));
   const fittings = batch('Beachfront utility fittings', hardware, new THREE.MeshStandardMaterial({ roughness: 0.76 }));
   const shrubs = shrubBatch(plants);
-  const yardBeds = batch('Coastal planting beds', yard, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.94 }));
-  const cobbles = batch('Shingle above high water', stones, new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
+  const yardBeds = batch('Coastal planting beds', seated(yard, sandHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.94 }));
+  const cobbles = batch('Shingle above high water', seated(stones, sandHeight, false, SEAT.pebbleHalfHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
     new THREE.IcosahedronGeometry(0.5, 0));
+  for (const surface of [ground, yardBeds, cobbles]) onGround(surface, 'lot');
   group.add(ground, wood, fittings, shrubs, yardBeds, cobbles);
   for (const mesh of [wood, fittings]) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

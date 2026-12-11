@@ -1,3 +1,4 @@
+import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -150,12 +151,12 @@ export async function loadTrafficView(coastReflections = false): Promise<Traffic
   const maxStrobes = maxLights * 2;
   const shadowMesh = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: TRAFFIC_LOOK.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: TRAFFIC_LOOK.shadowOpacity, depthWrite: false, ...groundOffset('contact') }),
     TRAFFIC.count,
   );
   const beamMesh = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(TRAFFIC_LOOK.beamWidth, TRAFFIC_LOOK.beamLength).rotateX(-Math.PI / 2).rotateY(Math.PI),
-    new THREE.MeshBasicMaterial({ map: headlightBeamTexture(), color: new THREE.Color().setRGB(...TRAFFIC_LOOK.beamColour), transparent: true, opacity: TRAFFIC_LOOK.beamOpacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }),
+    new THREE.MeshBasicMaterial({ map: headlightBeamTexture(), color: new THREE.Color().setRGB(...TRAFFIC_LOOK.beamColour), transparent: true, opacity: TRAFFIC_LOOK.beamOpacity, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact') }),
     TRAFFIC.count,
   );
   const glowMap = radialGlowTexture();

@@ -1,3 +1,4 @@
+import { onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { LATIGO_FRONTAGE, LATIGO_VISITORS, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
@@ -20,7 +21,7 @@ const FRONTAGE = {
   nearVisitorReach: 80,
   lowVisitorReach: 53,
   roofEave: 0.48,
-  access: { roadReach: 28, shoulder: 1.22, vergeY: 0.017, apronOverlap: 0.03, mouthFlare: 0.58 },
+  access: { roadReach: 28, shoulder: 1.22, vergeY: 0.017, mouthFlare: 0.58 },
   sign: { width: 512, height: 128, title: 55, subhead: 20, baseline: 65, subheadAt: 105, maxText: 480 },
   colours: {
     cream: 0xe6d7b8, plaster: 0x9caa9a, olive: 0x52654d, lining: 0x927358,
@@ -182,7 +183,7 @@ function accessPath(
   { apron, entry, accessWidth, startY = LATIGO_FRONTAGE.slabY }:
     { readonly apron: number; readonly entry: number; readonly accessWidth: number; readonly startY?: number } = LATIGO_FRONTAGE.lots[lot.use],
 ): THREE.Mesh | null {
-  const { roadReach, shoulder, vergeY, apronOverlap, mouthFlare } = FRONTAGE.access;
+  const { roadReach, shoulder, vergeY, mouthFlare } = FRONTAGE.access;
   const start = openingFrontPoint(lot, entry, apron);
   const hit = nearestRoad(world.index, start.x, start.z, roadReach);
   if (!hit) return null;
@@ -192,7 +193,7 @@ function accessPath(
   const offset = Math.sign(lateral) * (road.halfWidth + shoulder);
   const corners = [-1, 1].flatMap((side) => {
     const edge = roadPointAt(road, sample.s + side * (accessWidth / 2 + mouthFlare));
-    const threshold = openingFrontPoint(lot, entry - side * along * accessWidth / 2, apron - apronOverlap);
+    const threshold = openingFrontPoint(lot, entry - side * along * accessWidth / 2, apron);
     return [threshold.x, startY, threshold.z,
       edge.x + offset * edge.nx, vergeY, edge.z + offset * edge.nz];
   });
@@ -201,7 +202,9 @@ function accessPath(
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2));
   geometry.setIndex([0, 1, 2, 2, 1, 3]);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(geometry, material.clone());
+  mesh.name = 'Latigo access path';
+  onGround(mesh, 'lot');
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -222,7 +225,7 @@ export function buildLatigoFrontage(world: World) {
     building.add(near, far);
     if (lot.use === 'coffee') overlays.push(...coffee(lot, building, near, far, paved, gravel));
     else {
-      building.add(batch(paved, [[0, LATIGO_FRONTAGE.slabY / 2, edge.apron / 2 - 0.04, lot.width, LATIGO_FRONTAGE.slabY, edge.apron + 0.08]]));
+      building.add(onGround(batch(paved, [[0, LATIGO_FRONTAGE.slabY / 2, edge.apron / 2 - 0.04, lot.width, LATIGO_FRONTAGE.slabY, edge.apron + 0.08]]), 'pavement'));
       if (lot.use === 'repair') repair(lot, building, near);
       else cottage(lot, building, near);
     }

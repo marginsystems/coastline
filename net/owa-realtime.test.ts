@@ -65,6 +65,8 @@ test('OWA event parser validates shot, hit, ram, kill, build and drop payloads, 
   });
   assert.deepEqual(parseOwaGameEvent({ k: 'horn', x: 10.5, z: 220.25 }), { k: 'horn', x: 10.5, z: 220.25 });
   assert.equal(parseOwaGameEvent({ k: 'horn', x: Number.NaN, z: 0 }), null);
+  assert.deepEqual(parseOwaGameEvent({ k: 'boom', x: 12.5, y: 3, z: -40.25 }), { k: 'boom', x: 12.5, y: 3, z: -40.25 });
+  assert.equal(parseOwaGameEvent({ k: 'boom', x: 1, y: 'up', z: 0 }), null);
   assert.deepEqual(parseOwaGameEvent({ k: 'feat', text: '214 km/h at PCH ★★★\n\x07' }), { k: 'feat', text: '214 km/h at PCH ★★★' });
   assert.equal(parseOwaGameEvent({ k: 'feat', text: '   \n  ' }), null);
   assert.equal(parseOwaGameEvent({ k: 'hit', to: 'p2', d: Number.NaN, hs: 0, w: 'ar', fx: 0, fz: 0 }), null);
