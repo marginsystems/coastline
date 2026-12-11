@@ -18,6 +18,7 @@ import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
+import { createFootMotionTracker, FOOT_MOTION_TUNE } from './audio/foot-motion-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
 import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
@@ -165,6 +166,14 @@ async function boot(): Promise<void> {
   onFootHud.onToggleMultiplayer(() => net.toggle());
 
   const cameraRig = createHybridCamera();
+  const footMotion = createFootMotionTracker({
+    onStep: (surface, sprinting, crouched) => combatSfx.playFootstep(surface, sprinting, crouched),
+    onJump: () => combatSfx.playJump(),
+    onLand: (intensity) => combatSfx.playLand(intensity),
+    onSlideStart: () => { combatSfx.playSlide(); cameraRig.kickFov(FOOT_MOTION_TUNE.slideFovKick); },
+    onMantleStart: () => { combatSfx.playMantle(); cameraRig.kickFov(FOOT_MOTION_TUNE.mantleFovKick); },
+    onWeaponDraw: (weapon) => combatSfx.playWeaponDraw(weapon),
+  });
   cameraRig.setConfine((pos) => {
     const push = pushOutOfBlocks(openWorld.world, pos.x, pos.z, CAMERA_RADIUS, pos.y);
     if (!push) return 0;
@@ -684,6 +693,14 @@ async function boot(): Promise<void> {
       }
     }
     rigPool.prune(activeActorIds);
+    footMotion.update({
+      onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
+      x: player.x, z: player.z, vy: player.vy, grounded: player.grounded,
+      sprinting: player.sprinting, crouched: player.crouched, sliding: player.sliding,
+      mantling: player.mantle !== null, swimming: player.swimming,
+      surface: sim.world.surfaceAt(player.x, player.z), activeSlot: human.inv.activeSlot,
+      weapon: buildKind === null && activeW ? activeW.id : null,
+    });
     freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
     const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
     nameTags.update(tagViews, stage.camera, dt);

@@ -65,6 +65,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const shVal = el('span', 'of-val', '50');
   const woodVal = el('span', 'of-wood', 'WOOD 300');
   const statsVal = el('span', 'of-stats', '$0 · 0K');
+  const stanceTag = el('span', 'of-stance', '');
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -73,7 +74,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, stanceTag);
 
   const hotbar = el('div', 'of-hotbar');
   const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
@@ -206,7 +207,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       sniperScope.classList.toggle('show', scopedSniper);
       xhKick *= Math.exp(-14 * dt);
       const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
-      const targetR = baseR + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick;
+      const crouchTighten = p.crouched && !p.sliding && curWeapon?.id !== 'shotgun' ? -2 : 0;
+      const targetR = Math.max(3, baseR + crouchTighten + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick);
       xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
       crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
       crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
@@ -242,6 +244,12 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       shVal.textContent = String(Math.ceil(p.shield));
       woodVal.textContent = `WOOD ${h.materials}`;
       statsVal.textContent = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
+      const stanceText = p.sliding ? 'SLIDE' : p.crouched ? 'CROUCH' : '';
+      stanceTag.classList.toggle('show', stanceText.length > 0);
+      if (stanceText) {
+        stanceTag.textContent = stanceText;
+        stanceTag.dataset['mode'] = p.sliding ? 'slide' : 'crouch';
+      }
 
       for (let i = 0; i < 7; i++) {
         const s = slots[i];
