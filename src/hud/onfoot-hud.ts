@@ -15,11 +15,11 @@ export interface EliminationRecap {
   readonly distanceMetres?: number;
 }
 
-export function formatEliminatedBanner(recap: EliminationRecap | null, secondsLeft: number): string {
-  const timer = Math.max(0.1, secondsLeft).toFixed(1);
-  if (!recap) return `ELIMINATED · RESPAWNING IN ${timer}s`;
+export function formatEliminatedBanner(recap: EliminationRecap | null, secondsLeft: number | null): string {
+  const respawnPart = secondsLeft !== null ? ` · RESPAWNING IN ${Math.max(0.1, secondsLeft).toFixed(1)}s` : '';
+  if (!recap) return `ELIMINATED${respawnPart}`;
   const distPart = recap.distanceMetres !== undefined && recap.distanceMetres > 0 ? ` · ${recap.distanceMetres}m` : '';
-  return `ELIMINATED BY ${recap.killerName} · ${recap.weapon}${distPart} · RESPAWNING IN ${timer}s`;
+  return `ELIMINATED BY ${recap.killerName} · ${recap.weapon}${distPart}${respawnPart}`;
 }
 
 export function formatEmptyMagPrompt(weaponName: string, reserveAmmo: number): string {
@@ -194,7 +194,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       }
 
       if (!p.alive) {
-        const left = Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer);
+        const left = sim.mode === 'freeroam' ? Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer) : null;
         deadBanner.textContent = formatEliminatedBanner(lastRecap, left);
         deadBanner.classList.add('show');
       } else {
