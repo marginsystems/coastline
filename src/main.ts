@@ -19,6 +19,7 @@ import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
+import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
 import { createFootMotionTracker, FOOT_MOTION_TUNE } from './audio/foot-motion-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
@@ -321,6 +322,13 @@ async function boot(): Promise<void> {
   const handleStreak = (streak: number): void => {
     if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);
   };
+  const driveFeedback = createDriveFeedbackTracker({
+    onNitroReady: () => combatSfx.playNitroReady(),
+    onDriftMilestone: (m) => {
+      streakCallout.show({ title: m.title, sub: m.sub, tier: 'drift' });
+      combatSfx.playDriftMilestone(m.tier);
+    },
+  });
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
@@ -683,6 +691,12 @@ async function boot(): Promise<void> {
       mantling: player.mantle !== null, swimming: player.swimming,
       surface: sim.world.surfaceAt(player.x, player.z), activeSlot: human.inv.activeSlot,
       weapon: buildKind === null && activeW ? activeW.id : null,
+    });
+    driveFeedback.update({
+      driving: isDriving, alive: player.alive, inGarage: garageSession.inGarage,
+      boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
+      boostCooldown: heroVeh?.car.boostCooldown ?? 0,
+      driftActive: human.drift.active, driftPoints: human.drift.current,
     });
     freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
     const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);

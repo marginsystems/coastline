@@ -230,6 +230,11 @@
   box-shadow: 0 0 22px rgba(244, 63, 94, 0.28);
 }
 
+.of-streak-banner[data-tier='drift'] {
+  border-color: rgba(255, 92, 184, 0.82);
+  box-shadow: 0 0 22px rgba(255, 92, 184, 0.28);
+}
+
 .of-streak-title {
   font-family: var(--display-face), ui-sans-serif, sans-serif;
   font-size: 20px;
@@ -241,6 +246,10 @@
 .of-streak-banner[data-tier='rampage'] .of-streak-title,
 .of-streak-banner[data-tier='unstoppable'] .of-streak-title {
   color: #fda4af;
+}
+
+.of-streak-banner[data-tier='drift'] .of-streak-title {
+  color: #fbcfe8;
 }
 
 .of-streak-sub {

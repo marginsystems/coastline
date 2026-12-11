@@ -141,6 +141,24 @@ export const COMBAT_SFX_TUNE = {
   drawArToneB: 320,
   drawArToneVolScale: 0.85,
   drawArToneDelay: 0.02,
+  nitroReadyFreqA: 587.33,
+  nitroReadyFreqB: 880,
+  nitroReadyFreqC: 1174.66,
+  nitroReadyDur: 0.11,
+  nitroReadyDelay: 0.055,
+  nitroReadyVol: 0.11,
+  nitroReadySecondVolScale: 0.85,
+  driftMilestoneBaseFreq: 493.88,
+  driftMilestoneStepRatio: 1.1892,
+  driftMilestoneIntervalA: 1.25,
+  driftMilestoneIntervalB: 1.5,
+  driftMilestoneIntervalC: 2.0,
+  driftMilestoneDur: 0.13,
+  driftMilestoneTailScale: 1.35,
+  driftMilestoneDelay: 0.06,
+  driftMilestoneVol: 0.14,
+  driftMilestoneSecondVolScale: 0.9,
+  driftMilestoneThirdVolScale: 0.82,
 } as const;
 
 export interface CombatSfx {
@@ -173,6 +191,8 @@ export interface CombatSfx {
   playSlide(): void;
   playMantle(): void;
   playWeaponDraw(weapon: WeaponId): void;
+  playNitroReady(): void;
+  playDriftMilestone(tier: 1 | 2 | 3): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -477,6 +497,39 @@ export function createCombatSfx(): CombatSfx {
       } else {
         noise(COMBAT_SFX_TUNE.drawArDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawArVolScale, COMBAT_SFX_TUNE.drawArCutoff, 0);
         tone(COMBAT_SFX_TUNE.drawArToneA, COMBAT_SFX_TUNE.drawArToneB, COMBAT_SFX_TUNE.drawArDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawArToneVolScale, 'triangle', COMBAT_SFX_TUNE.drawArToneDelay);
+      }
+    },
+    playNitroReady() {
+      tone(COMBAT_SFX_TUNE.nitroReadyFreqA, COMBAT_SFX_TUNE.nitroReadyFreqB, COMBAT_SFX_TUNE.nitroReadyDur, COMBAT_SFX_TUNE.nitroReadyVol, 'sine', 0);
+      tone(
+        COMBAT_SFX_TUNE.nitroReadyFreqB,
+        COMBAT_SFX_TUNE.nitroReadyFreqC,
+        COMBAT_SFX_TUNE.nitroReadyDur,
+        COMBAT_SFX_TUNE.nitroReadyVol * COMBAT_SFX_TUNE.nitroReadySecondVolScale,
+        'triangle',
+        COMBAT_SFX_TUNE.nitroReadyDelay,
+      );
+    },
+    playDriftMilestone(tier) {
+      const root = COMBAT_SFX_TUNE.driftMilestoneBaseFreq * (COMBAT_SFX_TUNE.driftMilestoneStepRatio ** (tier - 1));
+      tone(root, root * COMBAT_SFX_TUNE.driftMilestoneIntervalA, COMBAT_SFX_TUNE.driftMilestoneDur, COMBAT_SFX_TUNE.driftMilestoneVol, 'triangle', 0);
+      tone(
+        root * COMBAT_SFX_TUNE.driftMilestoneIntervalA,
+        root * COMBAT_SFX_TUNE.driftMilestoneIntervalB,
+        COMBAT_SFX_TUNE.driftMilestoneDur,
+        COMBAT_SFX_TUNE.driftMilestoneVol * COMBAT_SFX_TUNE.driftMilestoneSecondVolScale,
+        'sine',
+        COMBAT_SFX_TUNE.driftMilestoneDelay,
+      );
+      if (tier >= 2) {
+        tone(
+          root * COMBAT_SFX_TUNE.driftMilestoneIntervalB,
+          root * COMBAT_SFX_TUNE.driftMilestoneIntervalC,
+          COMBAT_SFX_TUNE.driftMilestoneDur * COMBAT_SFX_TUNE.driftMilestoneTailScale,
+          COMBAT_SFX_TUNE.driftMilestoneVol * COMBAT_SFX_TUNE.driftMilestoneThirdVolScale,
+          'sine',
+          COMBAT_SFX_TUNE.driftMilestoneDelay * 2,
+        );
       }
     },
   };

@@ -6,7 +6,7 @@ export const STREAK_CALLOUT = {
   showSeconds: 2.15,
 } as const;
 
-export type StreakTier = 'double' | 'triple' | 'rampage' | 'unstoppable';
+export type StreakTier = 'double' | 'triple' | 'rampage' | 'unstoppable' | 'drift';
 
 export interface StreakBadge {
   readonly title: string;
@@ -30,6 +30,7 @@ export function streakCalloutFor(streak: number): StreakBadge | null {
 
 export interface StreakCallout {
   trigger(streak: number): StreakBadge | null;
+  show(badge: StreakBadge): void;
   update(dt: number): void;
 }
 
@@ -45,17 +46,22 @@ export function createStreakCallout(root: HTMLElement): StreakCallout {
 
   let remaining = 0;
 
+  const showBadge = (badge: StreakBadge): void => {
+    titleEl.textContent = badge.title;
+    subEl.textContent = badge.sub;
+    banner.dataset['tier'] = badge.tier;
+    banner.classList.add('show');
+    remaining = STREAK_CALLOUT.showSeconds;
+  };
+
   return {
     trigger(streak) {
       const badge = streakCalloutFor(streak);
       if (!badge) return null;
-      titleEl.textContent = badge.title;
-      subEl.textContent = badge.sub;
-      banner.dataset['tier'] = badge.tier;
-      banner.classList.add('show');
-      remaining = STREAK_CALLOUT.showSeconds;
+      showBadge(badge);
       return badge;
     },
+    show: showBadge,
     update(dt) {
       if (remaining <= 0) return;
       remaining -= dt;

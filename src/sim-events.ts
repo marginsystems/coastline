@@ -59,6 +59,7 @@ const SIM_EVENT_TUNE = {
   copWreckLift: 0.5,
   ticketFailVolume: 0.45,
   trafficWreckLift: 0.5,
+  featMinDriftPoints: 4000,
 } as const;
 
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
@@ -216,6 +217,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const reward = s.garageSession.bankDrift(evt.points);
       s.sim.primaryHuman().cash = s.garageSession.cash;
       s.hud.toast(`+${evt.points.toLocaleString('en-US')}${reward > 0 ? `  ·  +$${reward.toLocaleString('en-US')}` : ''}`, 'best');
+      if (evt.points >= SIM_EVENT_TUNE.featMinDriftPoints) s.onFeat?.(`Banked ${evt.points.toLocaleString('en-US')} PT Drift`);
     } else if (evt.kind === 'wanted') {
       s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
       s.playVaried('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);
