@@ -458,6 +458,20 @@
   white-space: nowrap;
 }
 
+.of-stance {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #62e4ff;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+}
+
+.of-stance[data-mode='slide'] {
+  color: #fde68a;
+}
+
 .of-hotbar {
   display: flex;
   gap: 6px;

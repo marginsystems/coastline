@@ -1,4 +1,5 @@
 import type { WeaponId } from '../../sim/weapons.ts';
+import type { Surface } from '../../sim/world/world.ts';
 
 export const COMBAT_SFX_TUNE = {
   headshotDinkFreqA: 1760,
@@ -62,6 +63,29 @@ export const COMBAT_SFX_TUNE = {
   bountyDur: 0.19,
   bountyDelay: 0.075,
   bountyVol: 0.17,
+  stepRoadCutoff: 950,
+  stepSandCutoff: 1950,
+  stepGrassCutoff: 1450,
+  stepWaterCutoff: 2400,
+  stepBaseVol: 0.065,
+  stepSprintScale: 1.35,
+  stepCrouchScale: 0.52,
+  stepDur: 0.048,
+  jumpFreqA: 170,
+  jumpFreqB: 290,
+  jumpDur: 0.085,
+  jumpVol: 0.075,
+  landBaseVol: 0.16,
+  landFreqA: 125,
+  landFreqB: 42,
+  landDur: 0.12,
+  slideDur: 0.34,
+  slideVol: 0.14,
+  slideCutoff: 1350,
+  mantleDur: 0.085,
+  mantleVol: 0.11,
+  mantleSecondDelay: 0.08,
+  drawVol: 0.11,
 } as const;
 
 export interface CombatSfx {
@@ -88,6 +112,12 @@ export interface CombatSfx {
   playDriftZone(stars: 0 | 1 | 2 | 3): void;
   playPursuitEscaped(level: number): void;
   playBountyClaimed(): void;
+  playFootstep(surface: Surface, sprinting: boolean, crouched: boolean): void;
+  playJump(): void;
+  playLand(intensity: number): void;
+  playSlide(): void;
+  playMantle(): void;
+  playWeaponDraw(weapon: WeaponId): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -305,6 +335,58 @@ export function createCombatSfx(): CombatSfx {
       tone(COMBAT_SFX_TUNE.bountyFreqA, COMBAT_SFX_TUNE.bountyFreqB, COMBAT_SFX_TUNE.bountyDur, COMBAT_SFX_TUNE.bountyVol, 'triangle', 0);
       tone(COMBAT_SFX_TUNE.bountyFreqB, COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyDur, COMBAT_SFX_TUNE.bountyVol * 0.95, 'triangle', COMBAT_SFX_TUNE.bountyDelay);
       tone(COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyFreqC * 1.25, COMBAT_SFX_TUNE.bountyDur * 1.4, COMBAT_SFX_TUNE.bountyVol * 0.85, 'sine', COMBAT_SFX_TUNE.bountyDelay * 2);
+    },
+    playFootstep(surface, sprinting, crouched) {
+      const scale = sprinting ? COMBAT_SFX_TUNE.stepSprintScale : crouched ? COMBAT_SFX_TUNE.stepCrouchScale : 1;
+      const vol = COMBAT_SFX_TUNE.stepBaseVol * scale;
+      const cutoff = surface === 'sand'
+        ? COMBAT_SFX_TUNE.stepSandCutoff
+        : surface === 'water'
+          ? COMBAT_SFX_TUNE.stepWaterCutoff
+          : surface === 'grass'
+            ? COMBAT_SFX_TUNE.stepGrassCutoff
+            : COMBAT_SFX_TUNE.stepRoadCutoff;
+      const jitter = 0.92 + Math.random() * 0.16;
+      noise(COMBAT_SFX_TUNE.stepDur, vol, cutoff * jitter);
+      if (surface === 'road') {
+        tone(110 * jitter, 52, COMBAT_SFX_TUNE.stepDur * 0.85, vol * 0.85, 'triangle');
+      }
+    },
+    playJump() {
+      noise(0.06, COMBAT_SFX_TUNE.jumpVol * 0.7, 900);
+      tone(COMBAT_SFX_TUNE.jumpFreqA, COMBAT_SFX_TUNE.jumpFreqB, COMBAT_SFX_TUNE.jumpDur, COMBAT_SFX_TUNE.jumpVol, 'sine');
+    },
+    playLand(intensity) {
+      const clamped = Math.max(0.15, Math.min(1, intensity));
+      const vol = COMBAT_SFX_TUNE.landBaseVol * clamped;
+      noise(COMBAT_SFX_TUNE.landDur, vol * 0.8, 720);
+      tone(COMBAT_SFX_TUNE.landFreqA, COMBAT_SFX_TUNE.landFreqB, COMBAT_SFX_TUNE.landDur, vol, 'triangle');
+    },
+    playSlide() {
+      noise(COMBAT_SFX_TUNE.slideDur, COMBAT_SFX_TUNE.slideVol, COMBAT_SFX_TUNE.slideCutoff);
+      tone(220, 88, COMBAT_SFX_TUNE.slideDur * 0.6, COMBAT_SFX_TUNE.slideVol * 0.55, 'triangle');
+    },
+    playMantle() {
+      noise(COMBAT_SFX_TUNE.mantleDur, COMBAT_SFX_TUNE.mantleVol, 1100, 0);
+      tone(150, 95, COMBAT_SFX_TUNE.mantleDur, COMBAT_SFX_TUNE.mantleVol * 0.9, 'triangle', 0);
+      noise(COMBAT_SFX_TUNE.mantleDur * 0.9, COMBAT_SFX_TUNE.mantleVol * 0.85, 850, COMBAT_SFX_TUNE.mantleSecondDelay);
+    },
+    playWeaponDraw(weapon) {
+      if (weapon === 'shotgun') {
+        noise(0.055, COMBAT_SFX_TUNE.drawVol, 1750, 0);
+        tone(340, 210, 0.05, COMBAT_SFX_TUNE.drawVol, 'square', 0);
+        noise(0.06, COMBAT_SFX_TUNE.drawVol * 0.9, 2200, 0.065);
+        tone(420, 560, 0.05, COMBAT_SFX_TUNE.drawVol * 0.85, 'triangle', 0.065);
+      } else if (weapon === 'sniper') {
+        noise(0.07, COMBAT_SFX_TUNE.drawVol * 1.1, 1450, 0);
+        tone(280, 440, 0.075, COMBAT_SFX_TUNE.drawVol, 'triangle', 0.03);
+      } else if (weapon === 'smg') {
+        noise(0.04, COMBAT_SFX_TUNE.drawVol * 0.85, 2900, 0);
+        tone(620, 440, 0.04, COMBAT_SFX_TUNE.drawVol * 0.8, 'square', 0);
+      } else {
+        noise(0.05, COMBAT_SFX_TUNE.drawVol * 0.9, 2300, 0);
+        tone(460, 320, 0.05, COMBAT_SFX_TUNE.drawVol * 0.85, 'triangle', 0.02);
+      }
     },
   };
 }
