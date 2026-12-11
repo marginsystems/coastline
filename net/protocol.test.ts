@@ -30,4 +30,10 @@ test('protocol parses valid hello, input, switch, and chat frames and rejects ma
   assert.equal(pose.pose.crouched, true);
   assert.equal(pose.pose.ads, true);
   assert.equal(pose.pose.kills, 4);
+
+  const quickHeal = parseClientMsg(JSON.stringify({
+    t: 'input',
+    frame: { b: 1, yaw: 0, pitch: 0, cmd: { kind: 'quick-heal' } },
+  }));
+  assert.deepEqual(quickHeal, { t: 'input', frame: { b: 1, yaw: 0, pitch: 0, cmd: { kind: 'quick-heal' } } });
 });

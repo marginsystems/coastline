@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DT } from './clock.ts';
 import { M } from './dmath.ts';
+import { createCoastlineSim } from './game.ts';
+import { BTN } from './input.ts';
+import { CAR_TUNES } from './tuning.ts';
 import {
+  applyGaragePerformance,
   findSafeExitSpot,
   nearestEnterableVehicle,
   resetVehicleToRoad,
@@ -14,6 +18,7 @@ import {
   type ExitWorldQuery,
 } from './vehicles.ts';
 import { placeCar } from './world/drive.ts';
+import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { createWorld } from './world.ts';
 
@@ -168,4 +173,37 @@ test('resetVehicleToRoad picks a nearby clear road slot when another vehicle occ
     `expected reset coupe to clear parked car by >= ${VEHICLE_SIM.spawnVehicleClearRadius}m, got ${separation.toFixed(2)}m`,
   );
   assert.equal(world.isDeepWater(car.car.x, car.car.z), false);
+});
+
+test('applyGaragePerformance and sim garage-upgrades boost coupe acceleration and compose across handling presets', () => {
+  const stock = applyGaragePerformance(CAR_TUNES.street, { ecu: false, roadTyres: false });
+  assert.equal(stock, CAR_TUNES.street);
+
+  const upgraded = applyGaragePerformance(CAR_TUNES.drift, { ecu: true, roadTyres: true });
+  assert.equal(upgraded.id, 'drift');
+  assert.ok(Math.abs(upgraded.accelScale - CAR_TUNES.drift.accelScale * GARAGE_ECONOMY.ecuPull) < 1e-6);
+  assert.equal(upgraded.roadTyres, true);
+
+  const stockSim = createCoastlineSim({ seed: 77, startInCar: true });
+  const ecuSim = createCoastlineSim({ seed: 77, startInCar: true });
+  ecuSim.setGarageUpgrades(1, { ecu: true, roadTyres: true });
+  ecuSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'tune', tuneId: 'grip' } }]]));
+  stockSim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0, cmd: { kind: 'tune', tuneId: 'grip' } }]]));
+
+  for (let i = 0; i < 120; i++) {
+    stockSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD, yaw: 0, pitch: 0 }]]));
+    ecuSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD, yaw: 0, pitch: 0 }]]));
+  }
+  const stockVeh = stockSim.vehicles[0];
+  const ecuVeh = ecuSim.vehicles[0];
+  assert.ok(stockVeh && ecuVeh);
+  assert.equal(ecuVeh.tune.id, 'grip');
+  assert.equal(ecuVeh.tune.roadTyres, true);
+  assert.ok(
+    ecuVeh.car.speed > stockVeh.car.speed + 0.5,
+    `ECU tune must noticeably out-accelerate stock (${ecuVeh.car.speed.toFixed(2)} vs ${stockVeh.car.speed.toFixed(2)} m/s)`,
+  );
+
+  ecuSim.setGarageUpgrades(1, { ecu: false, roadTyres: false });
+  assert.equal(ecuVeh.tune, CAR_TUNES.grip);
 });

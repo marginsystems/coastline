@@ -255,10 +255,10 @@ async function boot(): Promise<void> {
       }
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
-    onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
+    onPerformanceUpgrades: (ecu, roadTyres) => sim.setGarageUpgrades(1, { ecu, roadTyres }), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
   });
 
-  sim.primaryHuman().cash = garageSession.cash;
+  sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
   const freeroamActivity = createFreeroamActivity({
     sim, garageSession, hud, hudRoot, audio, combatSfx,
     onFeat: (text) => net.sendEvent({ k: 'feat', text }),
