@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { SimEvent } from '../sim/combat.ts';
-import type { CoastlineSim } from '../sim/game.ts';
+import { SIM_RULES, type CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
@@ -63,6 +63,30 @@ const SIM_EVENT_TUNE = {
   killFeedMinDistMetres: 15,
   longshotMinMetres: 45,
 } as const;
+
+const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+export function compassBearing(dx: number, dz: number): string {
+  const angle = Math.atan2(dx, -dz);
+  const idx = ((Math.round(angle / (Math.PI / 4)) % COMPASS_8.length) + COMPASS_8.length) % COMPASS_8.length;
+  return COMPASS_8[idx] ?? 'N';
+}
+
+export function formatSupplyDropToast(
+  stage: 'launched' | 'landed',
+  fromX: number,
+  fromZ: number,
+  dropX: number,
+  dropZ: number,
+): string {
+  const dx = dropX - fromX;
+  const dz = dropZ - fromZ;
+  const dist = Math.round(Math.hypot(dx, dz));
+  const dir = dist > 0 ? ` ${compassBearing(dx, dz)}` : '';
+  return stage === 'launched'
+    ? `Supply Drop incoming  ·  ${dist}m${dir}`
+    : `Supply Drop landed  ·  ${dist}m${dir}  ·  $${SIM_RULES.supplyChestReward}`;
+}
 
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
   const listener = s.sim.primaryHuman().player;
@@ -254,7 +278,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playBountyClaimed();
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
     } else if (evt.kind === 'supply-drop') {
-      s.hud.toast(evt.stage === 'launched' ? 'Supply Drop incoming over Malibu' : 'Supply Drop touched down', 'best');
+      const me = s.sim.primaryHuman().player;
+      s.hud.toast(formatSupplyDropToast(evt.stage, me.x, me.z, evt.x, evt.z), 'best');
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'build-placed') {
       s.combatSfx.playBuild();

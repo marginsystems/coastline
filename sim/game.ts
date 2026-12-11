@@ -558,7 +558,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                   const idx = loot.items.indexOf(wItem);
                   if (idx >= 0) loot.items.splice(idx, 1);
                   events.push({ kind: 'pickup', actorId: h.id, label: WEAPONS[wItem.payload.weapon].name });
-                  if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
+                  if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
                 }
               }
             }

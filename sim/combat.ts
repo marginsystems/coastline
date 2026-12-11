@@ -4,7 +4,7 @@ import { clamp } from './math.ts';
 import { buildPieceBox, damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
 import type { LootState } from './loot.ts';
-import { spawnLoot } from './loot.ts';
+import { dropEliminationLoot } from './loot.ts';
 import { launchPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { Vec3 } from './vec.ts';
@@ -183,9 +183,8 @@ export function applyCombatDamage(
     const d = rawDist || 1;
     launchPlayerRagdoll(p, (dx / d) * 4.8, 3.2, (dz / d) * 4.8, 2.4);
   }
-  for (const slot of target.inv.slots) {
-    if (slot) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: slot.id, rarity: slot.rarity, mag: slot.mag });
-  }
+  const preferShield = shieldBefore > 0 || target.inv.heals.small_shield > 0 || target.inv.heals.large_shield > 0;
+  dropEliminationLoot(loot, p.x, p.y, p.z, target.inv, preferShield);
   events.push({
     kind: 'kill',
     killerId: shooterId,

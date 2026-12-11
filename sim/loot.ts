@@ -12,6 +12,8 @@ export const LOOT_RULES = {
   chestOpenSeconds: 1.15,
   specialChestSeconds: 1.85,
   heightReach: 2.2,
+  maxDroppedItems: 96,
+  elimDropSpread: 0.72,
 } as const;
 
 export type LootPayload =
@@ -25,6 +27,7 @@ export interface LootItem {
   readonly y: number;
   readonly z: number;
   readonly payload: LootPayload;
+  readonly dropped?: boolean;
 }
 
 export interface LootChest {
@@ -94,10 +97,44 @@ export function addSupplyChest(state: LootState, x: number, y: number, z: number
   return chest;
 }
 
-export function spawnLoot(state: LootState, x: number, y: number, z: number, payload: LootPayload): LootItem {
-  const item: LootItem = { id: state.nextId++, x, y, z, payload };
+export function spawnLoot(state: LootState, x: number, y: number, z: number, payload: LootPayload, dropped = false): LootItem {
+  if (dropped) {
+    let droppedCount = 0;
+    for (const cand of state.items) if (cand.dropped === true) droppedCount++;
+    while (droppedCount >= LOOT_RULES.maxDroppedItems) {
+      const evictIdx = state.items.findIndex((cand) => cand.dropped === true);
+      if (evictIdx < 0) break;
+      state.items.splice(evictIdx, 1);
+      droppedCount--;
+    }
+  }
+  const item: LootItem = dropped ? { id: state.nextId++, x, y, z, payload, dropped: true } : { id: state.nextId++, x, y, z, payload };
   state.items.push(item);
   return item;
+}
+
+export function dropEliminationLoot(
+  state: LootState,
+  x: number,
+  y: number,
+  z: number,
+  inv: Inventory,
+  preferShield: boolean,
+): LootItem[] {
+  const out: LootItem[] = [];
+  const spread = LOOT_RULES.elimDropSpread;
+  const s0 = inv.slots[0];
+  const s1 = inv.slots[1];
+  if (s0) out.push(spawnLoot(state, x - spread, y, z, { kind: 'weapon', weapon: s0.id, rarity: s0.rarity, mag: s0.mag }, true));
+  if (s1) out.push(spawnLoot(state, x + spread, y, z, { kind: 'weapon', weapon: s1.id, rarity: s1.rarity, mag: s1.mag }, true));
+  const primary = s0 ?? s1;
+  if (primary) {
+    const ammoType = WEAPONS[primary.id].ammo;
+    out.push(spawnLoot(state, x, y, z + spread, { kind: 'ammo', ammo: ammoType, count: AMMO[ammoType].pickup }, true));
+  }
+  const heal: HealId = preferShield ? 'small_shield' : 'small_hp';
+  out.push(spawnLoot(state, x, y, z - spread, { kind: 'heal', heal, count: 1 }, true));
+  return out;
 }
 
 export function spillChest(state: LootState, chest: LootChest, rng: Rng): LootItem[] {
@@ -188,7 +225,7 @@ export function collectAutoPickups(
       if ((hadFree && !holdsSame) || dropped) {
         loot.items.splice(i, 1);
         onPickup(actorId, WEAPONS[item.payload.weapon].name);
-        if (dropped) spawnLoot(loot, player.x, player.y, player.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
+        if (dropped) spawnLoot(loot, player.x, player.y, player.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
       }
     }
   }
