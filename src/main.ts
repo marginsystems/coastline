@@ -552,7 +552,7 @@ async function boot(): Promise<void> {
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
 
     if (heroVeh) {
-      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage);
+      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage, heroVeh.air.airborne);
     }
 
     stage.setCoastalSun(venue.sky.coastalSun);
@@ -745,7 +745,7 @@ async function boot(): Promise<void> {
       slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
       handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
       wallContact: isDriving && Boolean(heroVeh?.car.wallContact) && (heroVeh?.car.speed ?? 0) > 3,
-      boosting: isDriving && Boolean(heroVeh?.car.boosting), rain: 0, shelter, pursuit,
+      boosting: isDriving && Boolean(heroVeh?.car.boosting), airborne: isDriving && Boolean(heroVeh?.air.airborne), rain: 0, shelter, pursuit,
     });
     hud.update({
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
