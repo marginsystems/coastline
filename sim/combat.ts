@@ -166,6 +166,7 @@ export function applyCombatDamage(
   events: SimEvent[],
   fromX?: number,
   fromZ?: number,
+  preserveRagdoll = false,
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
   if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
@@ -205,8 +206,7 @@ export function applyCombatDamage(
     const dz = p.z - fromZ;
     const rawDist = M.hypot(dx, dz);
     distanceMetres = Math.round(rawDist);
-    const keepMomentum = p.ragdoll !== null && (M.hypot(p.vx, p.vz) > COMBAT_RULES.deathRagdollSpeed || p.vy > COMBAT_RULES.deathRagdollLift);
-    if (keepMomentum && p.ragdoll) {
+    if (preserveRagdoll && p.ragdoll) {
       p.ragdoll.timer = Math.max(p.ragdoll.timer, COMBAT_RULES.deathRagdollDuration);
     } else {
       const d = rawDist || 1;

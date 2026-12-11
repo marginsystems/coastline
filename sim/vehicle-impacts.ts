@@ -42,7 +42,7 @@ export function strikeTargetWithVehicle(
   const launchVz = carVz * 0.85 + (dz / d) * clamp(speed * 0.45, 3, 9);
   const launchVy = clamp(3.6 + speed * 0.24, 4.2, 8.8);
   launchPlayerRagdoll(p, launchVx, launchVy, launchVz, clamp(0.95 + speed * 0.04, 1.0, 2.0));
-  const res = applyCombatDamage(attackerId, attackerName, target, dmg, weaponLabel, false, vehicles, loot, onEliminated, events, carX, carZ);
+  const res = applyCombatDamage(attackerId, attackerName, target, dmg, weaponLabel, false, vehicles, loot, onEliminated, events, carX, carZ, true);
   events.push({
     kind: 'hit',
     shooterId: attackerId,
