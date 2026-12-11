@@ -99,24 +99,19 @@ export function findActiveSupplyDropTarget(
   x: number,
   z: number,
 ): ActiveSupplyDropTarget | null {
-  let bestFalling: FallingDrop | null = null;
-  let bestFallingD2 = Number.POSITIVE_INFINITY;
+  let best: ActiveSupplyDropTarget | null = null;
+  let bestD2 = Number.POSITIVE_INFINITY;
   for (const d of drops.active) {
     const dx = d.x - x;
     const dz = d.z - z;
     const d2 = dx * dx + dz * dz;
-    if (d2 < bestFallingD2) {
-      bestFallingD2 = d2;
-      bestFalling = d;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = { stage: 'falling', x: d.x, y: d.y, z: d.z };
     }
-  }
-  if (bestFalling) {
-    return { stage: 'falling', x: bestFalling.x, y: bestFalling.y, z: bestFalling.z };
   }
 
   const nearSq = SUPPLY_DROP.landedBeaconNearMetres * SUPPLY_DROP.landedBeaconNearMetres;
-  let bestChest: Pick<LootChest, 'x' | 'y' | 'z'> | null = null;
-  let bestChestD2 = Number.POSITIVE_INFINITY;
   for (const chest of chests) {
     if (!chest.fromSupplyDrop || chest.opened) continue;
     const dx = chest.x - x;
@@ -126,15 +121,12 @@ export function findActiveSupplyDropTarget(
       (b) => b.remaining > 0 && (b.x - chest.x) * (b.x - chest.x) + (b.z - chest.z) * (b.z - chest.z) <= SUPPLY_DROP.landedMatchRadiusSq,
     );
     if (!hasLiveBeacon && d2 > nearSq) continue;
-    if (d2 < bestChestD2) {
-      bestChestD2 = d2;
-      bestChest = chest;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = { stage: 'landed', x: chest.x, y: chest.y, z: chest.z };
     }
   }
-  if (bestChest) {
-    return { stage: 'landed', x: bestChest.x, y: bestChest.y, z: bestChest.z };
-  }
-  return null;
+  return best;
 }
 
 export function createSupplyDropState(): SupplyDropState {

@@ -95,6 +95,21 @@ test('findActiveSupplyDropTarget tracks falling drops, persists landed drop ches
   const trackedNear = findActiveSupplyDropTarget(drops, loot.chests, landedDrop.x + 60, landedDrop.z);
   assert.equal(trackedNear?.stage, 'landed', 'approaching an unopened supply chest re-acquires the objective');
 
+  drops.active.push({
+    id: 99,
+    x: landedDrop.x + 500,
+    z: landedDrop.z,
+    groundY: 0,
+    yaw: 0,
+    y: 45,
+    t: 5,
+  });
+  const keepCloseLanded = findActiveSupplyDropTarget(drops, loot.chests, landedDrop.x + 25, landedDrop.z);
+  assert.equal(keepCloseLanded?.stage, 'landed', 'nearby landed chest stays locked over a distant falling drop');
+  const preferCloseFalling = findActiveSupplyDropTarget(drops, loot.chests, landedDrop.x + 480, landedDrop.z);
+  assert.equal(preferCloseFalling?.stage, 'falling', 'closer falling drop wins over a distant landed chest');
+  drops.active.length = 0;
+
   chest.opened = true;
   assert.equal(findActiveSupplyDropTarget(drops, loot.chests, landedDrop.x + 10, landedDrop.z), null, 'opening the supply chest clears tracking immediately');
 });
