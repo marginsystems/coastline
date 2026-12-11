@@ -43,12 +43,15 @@ export function formatWreckedRecallToast(
   if (remaining > 0) {
     return `Coupe wrecked · respawning in ${Math.max(1, Math.ceil(remaining))}s`;
   }
-  if (otherObserverBlocked) {
-    return 'Coupe waiting for area near wreck to clear';
-  }
   const localClear = VEHICLE_SIM.wreckClearRadius - localDistToWreck;
   if (localClear > 0) {
-    return `Step back from wreck (${Math.max(1, Math.ceil(localClear))}m) to respawn coupe`;
+    const metres = Math.max(1, Math.ceil(localClear));
+    return otherObserverBlocked
+      ? `Step back (${metres}m) and clear area near wreck to respawn coupe`
+      : `Step back from wreck (${metres}m) to respawn coupe`;
+  }
+  if (otherObserverBlocked) {
+    return 'Coupe waiting for area near wreck to clear';
   }
   return 'Coupe respawning now';
 }
