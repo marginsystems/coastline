@@ -77,7 +77,11 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     ...Array.from(world.storefronts.values(), ({ id, label, x, z, nx, nz }): Destination => ({
       kind: 'place', id, label, x: x + nx * STOREFRONT.approach, z: z + nz * STOREFRONT.approach,
     })),
-    ...world.ramps.map((ramp): Destination => ({ kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: ramp.x, z: ramp.z })),
+    ...world.ramps.map((ramp): Destination => {
+      const road = nearestRoadTo(world, ramp.x, ramp.z);
+      const anchor = road?.road.samples[road.index] ?? ramp;
+      return { kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: anchor.x, z: anchor.z };
+    }),
     { kind: 'place', id: 'pier', label: 'Malibu Pier', x: 700, z: 760 },
     { kind: 'place', id: 'canyon', label: 'Latigo Canyon', x: -900, z: -10 },
     ...DRIFT_ZONES.map((z): Destination => ({ kind: 'place', id: `dz-${z.id}`, label: `Drift · ${z.name}`, x: z.gateA.x, z: z.gateA.z })),
