@@ -40,8 +40,8 @@ export type SimEvent =
   | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean }
   | { readonly kind: 'chest-opened'; readonly chestId: number }
   | { readonly kind: 'pickup'; readonly actorId: number; readonly label: string }
-  | { readonly kind: 'drift-banked'; readonly actorId: number; readonly points: number }
-  | { readonly kind: 'drift-failed'; readonly actorId: number }
+  | { readonly kind: 'drift-banked'; readonly actorId: number; readonly points: number; readonly best: boolean }
+  | { readonly kind: 'drift-failed'; readonly actorId: number; readonly lost: number }
   | { readonly kind: 'wanted'; readonly level: number }
   | { readonly kind: 'escaped'; readonly level: number; readonly reward: number }
   | { readonly kind: 'busted'; readonly fine: number }
