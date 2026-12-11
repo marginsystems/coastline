@@ -154,6 +154,14 @@
   color: rgba(243, 246, 251, 0.78);
   pointer-events: none;
   white-space: nowrap;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.hud[data-onfoot='on'] .drive-exit-hint {
+  opacity: 0;
+  transform: translate(-50%, 14px);
 }
 
 .onfoot-hud {

@@ -6,8 +6,8 @@ import { stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createGarageShop } from './garage-shop.ts';
 import { createHudIcon } from './icons.ts';
 import { createSwapText } from './swap-text.ts';
-import { arrestVisual, starVisual } from './world-hud-visuals.ts';
-export { arrestVisual, starVisual } from './world-hud-visuals.ts';
+import { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
+export { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
 import '../styles/world.css';
 
 export const MINIMAP = {
@@ -50,6 +50,7 @@ export const MINIMAP = {
   dotHaloWidth: 1.5,
   rimWidth: 2.5,
   rimInset: 2,
+  rimClampInsetMetres: 28,
   rimIdleRgb: [220, 232, 248],
   rimIdleAlpha: 0.22,
   rimRedRgb: [255, 74, 61],
@@ -73,6 +74,7 @@ export interface MapDot {
   readonly z: number;
   readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar' | 'drift' | 'chest' | 'ramp';
   readonly flash: boolean;
+  readonly pinToRim?: boolean;
 }
 
 export interface WorldHudView {
@@ -341,23 +343,31 @@ export function createWorldHud(world: World): WorldHud {
     };
     for (const garageSpot of world.garages) diamond(garageSpot.x, garageSpot.z, MINIMAP.garageColour, MINIMAP.garageSize);
     const blink = Math.floor(seconds * 6) % 2 === 0;
+    const rimRadius = MINIMAP.metresAcross * 0.5 - MINIMAP.rimClampInsetMetres;
     for (const mark of view.dots) {
+      const shouldPin =
+        mark.pinToRim === true ||
+        mark.kind === 'drop' ||
+        mark.kind === 'bounty' ||
+        mark.kind === 'checkpoint' ||
+        mark.kind === 'car';
+      const pos = shouldPin ? clampMinimapObjective(view.x, view.z, mark.x, mark.z, rimRadius) : mark;
       if (mark.kind === 'drop') {
-        diamond(mark.x, mark.z, blink ? '#fde047' : '#f59e0b', MINIMAP.garageSize);
+        diamond(pos.x, pos.z, blink ? '#fde047' : '#f59e0b', MINIMAP.garageSize);
       } else if (mark.kind === 'car') {
-        diamond(mark.x, mark.z, '#38bdf8', MINIMAP.garageSize * 0.9);
+        diamond(pos.x, pos.z, '#38bdf8', MINIMAP.garageSize * 0.9);
       } else if (mark.kind === 'bounty') {
-        diamond(mark.x, mark.z, blink ? '#f43f5e' : '#fbbf24', MINIMAP.garageSize * 1.05);
+        diamond(pos.x, pos.z, blink ? '#f43f5e' : '#fbbf24', MINIMAP.garageSize * 1.05);
       } else if (mark.kind === 'checkpoint') {
-        diamond(mark.x, mark.z, blink ? '#38bdf8' : '#e0f2fe', MINIMAP.garageSize * 1.12);
+        diamond(pos.x, pos.z, blink ? '#38bdf8' : '#e0f2fe', MINIMAP.garageSize * 1.12);
       } else if (mark.kind === 'radar') {
-        diamond(mark.x, mark.z, mark.flash && blink ? MINIMAP.radarFlashColour : MINIMAP.radarColour, MINIMAP.garageSize * MINIMAP.radarSizeScale);
+        diamond(pos.x, pos.z, mark.flash && blink ? MINIMAP.radarFlashColour : MINIMAP.radarColour, MINIMAP.garageSize * MINIMAP.radarSizeScale);
       } else if (mark.kind === 'drift') {
-        diamond(mark.x, mark.z, mark.flash && blink ? MINIMAP.driftFlashColour : MINIMAP.driftColour, MINIMAP.garageSize * MINIMAP.driftSizeScale);
+        diamond(pos.x, pos.z, mark.flash && blink ? MINIMAP.driftFlashColour : MINIMAP.driftColour, MINIMAP.garageSize * MINIMAP.driftSizeScale);
       } else if (mark.kind === 'chest') {
-        square(mark.x, mark.z, mark.flash && blink ? MINIMAP.chestSpecialColour : MINIMAP.chestColour, MINIMAP.garageSize * MINIMAP.chestSizeScale);
+        square(pos.x, pos.z, mark.flash && blink ? MINIMAP.chestSpecialColour : MINIMAP.chestColour, MINIMAP.garageSize * MINIMAP.chestSizeScale);
       } else if (mark.kind === 'ramp') {
-        triangle(mark.x, mark.z, MINIMAP.rampColour, MINIMAP.garageSize * MINIMAP.rampSizeScale);
+        triangle(pos.x, pos.z, MINIMAP.rampColour, MINIMAP.garageSize * MINIMAP.rampSizeScale);
       } else {
         const colour = mark.kind === 'friend'
           ? MINIMAP.friendColour
@@ -366,7 +376,7 @@ export function createWorldHud(world: World): WorldHud {
             : mark.flash && blink
               ? MINIMAP.copBlue
               : MINIMAP.copRed;
-        dot(mark.x, mark.z, colour, MINIMAP.dotRadius);
+        dot(pos.x, pos.z, colour, MINIMAP.dotRadius);
       }
     }
     context.restore();
