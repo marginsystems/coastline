@@ -4,6 +4,7 @@ import { between, seededRandom } from '../random.ts';
 const WEAR = {
   crackSize: [256, 96],
   markSize: [512, 192],
+  muralSize: [768, 320],
   chip: [70, 61],
   spokes: [0.18, 0.91, 2.06, 3.62, 4.23, 5.48],
   strokeWidth: 1.45,
@@ -27,7 +28,7 @@ const WEAR = {
 } as const;
 
 type Stroke = ReadonlyArray<readonly [number, number]>;
-export type FacadeWear = 'crack' | 'mark';
+export type FacadeWear = 'crack' | 'mark' | 'mural';
 
 function stroke(context: CanvasRenderingContext2D, points: Stroke): void {
   context.beginPath();
@@ -35,15 +36,103 @@ function stroke(context: CanvasRenderingContext2D, points: Stroke): void {
   context.stroke();
 }
 
+function paintCoastalMural(context: CanvasRenderingContext2D, width: number, height: number, random: () => number): void {
+  const sky = context.createLinearGradient(0, 14, 0, height - 14);
+  sky.addColorStop(0, 'rgba(238,224,196,0.92)');
+  sky.addColorStop(0.56, 'rgba(236,198,154,0.92)');
+  sky.addColorStop(1, 'rgba(226,214,192,0.92)');
+  context.fillStyle = sky;
+  context.fillRect(10, 10, width - 20, height - 20);
+
+  context.strokeStyle = 'rgba(28,62,88,0.88)';
+  context.lineWidth = 8;
+  context.strokeRect(18, 18, width - 36, height - 36);
+  context.strokeStyle = 'rgba(188,78,52,0.82)';
+  context.lineWidth = 3;
+  context.strokeRect(28, 28, width - 56, height - 56);
+
+  const sun = context.createRadialGradient(width * 0.5, 138, 16, width * 0.5, 138, 96);
+  sun.addColorStop(0, 'rgba(244,194,94,0.92)');
+  sun.addColorStop(0.68, 'rgba(216,104,64,0.88)');
+  sun.addColorStop(1, 'rgba(216,104,64,0)');
+  context.fillStyle = sun;
+  context.beginPath();
+  context.arc(width * 0.5, 138, 96, 0, Math.PI * 2);
+  context.fill();
+
+  const drawWave = (yBase: number, amp: number, colour: string): void => {
+    context.fillStyle = colour;
+    context.beginPath();
+    context.moveTo(32, height - 32);
+    for (let x = 32; x <= width - 32; x += 12) {
+      const t = (x - 32) / (width - 64);
+      const y = yBase + Math.sin(t * Math.PI * 4.5) * amp + Math.cos(t * Math.PI * 2.2) * (amp * 0.45);
+      context.lineTo(x, y);
+    }
+    context.lineTo(width - 32, height - 32);
+    context.closePath();
+    context.fill();
+  };
+  drawWave(214, 11, 'rgba(38,108,128,0.88)');
+  drawWave(234, 9, 'rgba(56,144,156,0.86)');
+  drawWave(256, 7, 'rgba(232,226,208,0.82)');
+
+  const drawPalm = (px: number, dir: number): void => {
+    context.strokeStyle = 'rgba(26,48,64,0.86)';
+    context.lineWidth = 7;
+    context.beginPath();
+    context.moveTo(px, height - 34);
+    context.quadraticCurveTo(px + dir * 22, 166, px + dir * 10, 96);
+    context.stroke();
+    const cx = px + dir * 10;
+    const cy = 96;
+    context.lineWidth = 4;
+    for (const [dx, dy] of [[-44, -8], [-38, 16], [-18, -28], [16, -26], [42, -10], [38, 18]] as const) {
+      context.beginPath();
+      context.moveTo(cx, cy);
+      context.quadraticCurveTo(cx + dx * 0.55, cy + dy * 0.4 - 10, cx + dx, cy + dy);
+      context.stroke();
+    }
+  };
+  drawPalm(96, 1);
+  drawPalm(width - 96, -1);
+
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = '900 72px Georgia, serif';
+  context.fillStyle = 'rgba(24,44,62,0.88)';
+  context.fillText('MALIBU COAST', width * 0.5 + 3, 126 + 3);
+  context.fillStyle = 'rgba(248,240,222,0.95)';
+  context.fillText('MALIBU COAST', width * 0.5, 126);
+  context.strokeStyle = 'rgba(28,62,88,0.75)';
+  context.lineWidth = 2;
+  context.strokeText('MALIBU COAST', width * 0.5, 126);
+
+  context.fillStyle = 'rgba(26,52,72,0.90)';
+  context.fillRect(width * 0.5 - 196, 166, 392, 30);
+  context.fillStyle = 'rgba(246,236,214,0.94)';
+  context.font = '800 18px Arial, sans-serif';
+  context.fillText('PACIFIC COAST HWY  ·  EST. 1938', width * 0.5, 182);
+
+  context.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 620; i++) {
+    context.fillStyle = `rgba(0,0,0,${0.14 + random() * 0.38})`;
+    context.fillRect(random() * width, random() * height, 2 + random() * 8, 1 + random() * 3);
+  }
+  context.globalCompositeOperation = 'source-over';
+}
+
 export function facadeWearTexture(kind: FacadeWear): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = kind === 'crack' ? WEAR.crackSize : WEAR.markSize;
+  [canvas.width, canvas.height] = kind === 'crack' ? WEAR.crackSize : kind === 'mural' ? WEAR.muralSize : WEAR.markSize;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not create facade wear texture');
   context.lineCap = 'round';
   context.lineJoin = 'round';
-  const random = seededRandom(kind === 'crack' ? 271 : 192);
-  if (kind === 'crack') {
+  const random = seededRandom(kind === 'crack' ? 271 : kind === 'mural' ? 509 : 192);
+  if (kind === 'mural') {
+    paintCoastalMural(context, canvas.width, canvas.height, random);
+  } else if (kind === 'crack') {
     const [x, y] = WEAR.chip;
     context.fillStyle = 'rgba(71,78,77,0.71)';
     context.beginPath();

@@ -145,6 +145,14 @@ function furnitureGeometry(kind: 'table' | 'chair'): THREE.BufferGeometry {
     piece(new THREE.CylinderGeometry(0.33, 0.33, 0.03, 20), 0, 0.745, 0, 0xffffff);
     piece(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8), 0, 0.37, 0, 0x2a2b2c);
     piece(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 14), 0, 0.015, 0, 0x2a2b2c);
+    for (const [cx, cz] of [[-0.12, 0.08], [0.11, -0.09]] as const) {
+      piece(new THREE.CylinderGeometry(0.062, 0.048, 0.012, 12), cx, 0.766, cz, 0xede8dc);
+      piece(new THREE.CylinderGeometry(0.036, 0.030, 0.068, 10), cx, 0.802, cz, 0xf6f2e8);
+      piece(new THREE.CylinderGeometry(0.031, 0.031, 0.008, 10), cx, 0.834, cz, 0x2b1b12);
+    }
+    piece(new THREE.BoxGeometry(0.088, 0.11, 0.014), 0.04, 0.812, 0.16, 0xe8dec6, 0.18);
+    piece(new THREE.BoxGeometry(0.088, 0.11, 0.014), 0.04, 0.812, 0.184, 0xd8c8a8, -0.18);
+    piece(new THREE.BoxGeometry(0.072, 0.024, 0.016), 0.04, 0.842, 0.155, 0x983d2d, 0.18);
   } else {
     piece(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 14), 0, 0.46, 0, 0xffffff);
     piece(new THREE.BoxGeometry(0.36, 0.3, 0.025), 0, 0.68, -0.17, 0xffffff, -0.12);

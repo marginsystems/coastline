@@ -44,6 +44,7 @@ import { buildLushGrass, moundGeometry, moundSurfaceHeight } from './lush-grass.
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
 import { buildTownPalms } from './town-palms.ts';
 import { buildCoastalShrubs } from './coastal-shrubs.ts';
+import { buildCoastalProps } from './coastal-props.ts';
 import { buildStreetRealism } from './street-realism.ts';
 import { inPark } from '../../../sim/world/town-planting.ts';
 import { buildTownPlanting } from './town-planting.ts';
@@ -551,6 +552,7 @@ interface BuiltParts {
   readonly streetPropsGroup: THREE.Object3D;
   readonly palms: ReturnType<typeof buildTownPalms>;
   readonly shrubs: ReturnType<typeof buildCoastalShrubs>;
+  readonly planters: ReturnType<typeof buildCoastalProps>;
   readonly streetRealism: ReturnType<typeof buildStreetRealism>;
 }
 
@@ -559,12 +561,12 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife,
     activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
-    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, streetRealism,
+    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, streetRealism,
   } = parts;
   const group = new THREE.Group();
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
-  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, streetRealism.group);
+  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   for (const receiver of [ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
@@ -592,6 +594,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       townTrees?.update(view.x, view.z, view.treeDetailMetres, atmosphere.day);
       palms.update(view.x, view.z, elapsed);
       shrubs.update(view.x, view.z, elapsed);
+      planters.update(view.x, view.z, elapsed);
       streetRealism.update(elapsed);
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
@@ -614,6 +617,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       grass.dispose();
       coastLife.dispose();
       shrubs.dispose();
+      planters.dispose();
     },
   };
   return {
@@ -659,6 +663,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
   const palms = buildTownPalms(world);
   const shrubs = buildCoastalShrubs(world);
+  const planters = buildCoastalProps(world);
   const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
   const grass = buildLushGrass(world);
   const ramps = buildRamps(world);
@@ -690,6 +695,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
     streetPropsGroup: sceneryModels(streetProps(world), false, undefined, receiveBuildingSun),
     palms,
     shrubs,
+    planters,
     streetRealism: buildStreetRealism(world),
   });
 }
@@ -717,12 +723,14 @@ export async function buildOpenWorldVenueAsync(
   const ground = buildGround(world);
   const beachfront = buildBeachfront(world, ground.sandHeight);
   const ranges = buildDistantRanges(sky.dome);
-  await step(0.64, 'Planting Coastal Foliage…', 'Placing mature street trees, palms, grass & planters');
+  await step(0.63, 'Planting Coastal Foliage…', 'Placing mature street trees, palms, agave & planters');
   const treeSpots = world.scenery.trees;
   const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
   const palms = buildTownPalms(world);
   const shrubs = buildCoastalShrubs(world);
+  const planters = buildCoastalProps(world);
   const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
+  await step(0.67, 'Growing Coastal Grass…', 'Seeding hillside wildflower meadows & roadside verges');
   const grass = buildLushGrass(world);
   const planting = buildTownPlanting(world);
   const hillOutcrops = buildHillOutcrops(world);
@@ -753,6 +761,6 @@ export async function buildOpenWorldVenueAsync(
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
     ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
-    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, streetRealism,
+    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, streetRealism,
   });
 }

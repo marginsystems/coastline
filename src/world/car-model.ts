@@ -44,8 +44,8 @@ export const CAR_LOOK = {
   url: 'models/car.glb',
   steerAngle: 0.52,
   wheelspinSpeed: 15,
-  environmentScale: 0.83,
-  glassReflection: 0.91,
+  environmentScale: 0.94,
+  glassReflection: 0.94,
   panelGapPaintShare: 0.25,
   panelGapBase: 0x18191b,
   headlightEmissive: 6.2,
@@ -57,11 +57,11 @@ export const CAR_LOOK = {
   tailColour: [1.0, 0.06, 0.02],
   reverseEmissive: 5.6,
   reverseColour: [0.95, 0.98, 1],
-  roughnessFloor: 0.22,
-  glassRoughnessFloor: 0.08,
-  coatRoughnessFloor: 0.24,
-  paintHighlightKnee: 0.52,
-  paintHighlightShoulder: 0.43,
+  roughnessFloor: 0.17,
+  glassRoughnessFloor: 0.06,
+  coatRoughnessFloor: 0.16,
+  paintHighlightKnee: 0.62,
+  paintHighlightShoulder: 0.48,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -186,9 +186,22 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   const chassis = new THREE.Group();
   root.add(chassis);
   const wheels: Wheel[] = [];
+  const rotorGeo = new THREE.CylinderGeometry(0.168, 0.168, 0.022, 18).rotateZ(Math.PI / 2);
+  const rotorMat = new THREE.MeshStandardMaterial({ color: 0xa6aeb6, metalness: 0.88, roughness: 0.30 });
+  const caliperGeo = new THREE.BoxGeometry(0.052, 0.115, 0.095);
+  const caliperMat = new THREE.MeshStandardMaterial({ color: 0xb62420, metalness: 0.45, roughness: 0.32 });
   for (const node of [...gltf.scene.children]) {
     if (node.name.startsWith('Wheel')) {
       const spin = node.children.find((child) => child.name.endsWith('_Spin')) ?? node;
+      const sideSign = Math.sign(node.position.x) || 1;
+      const rotor = new THREE.Mesh(rotorGeo, rotorMat);
+      rotor.name = `${node.name}_BrakeRotor`;
+      rotor.position.set(-sideSign * 0.032, 0, 0);
+      spin.add(rotor);
+      const caliper = new THREE.Mesh(caliperGeo, caliperMat);
+      caliper.name = `${node.name}_BrakeCaliper`;
+      caliper.position.set(-sideSign * 0.026, 0.04, node.position.z > 0 ? -0.115 : 0.115);
+      node.add(caliper);
       wheels.push({ pivot: node, spin, front: node.position.z > 0, restY: node.position.y });
       root.add(node);
     } else chassis.add(node);

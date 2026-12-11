@@ -33,7 +33,8 @@ export const RENDER = {
   aoDenoiseSamples: 6,
   reflectionFrameInterval: 3,
   compileBatchSize: 3,
-  uniformWarmBatch: 4,
+  textureWarmBatch: 4,
+  uniformWarmBatch: 2,
   vignetteBase: 0.32,
   vignetteSpeedBoost: 0.10,
   nitroVignette: 0.03,
@@ -147,6 +148,44 @@ export interface Stage {
   primeNextFrame(): void;
   drawnSize(): { width: number; height: number };
   render(deltaSeconds: number): void;
+}
+
+export function compileMaterialKey(material: THREE.Material, object: THREE.Mesh): string {
+  const has = (k: string): string => (Reflect.get(material, k) ? '1' : '0');
+  const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
+  const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
+  const geoColor = object.geometry.hasAttribute('color') ? '1' : '0';
+  return `${material.type}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:m${morphs}:gc${geoColor}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
+}
+
+export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
+  const seen = new Set<string>();
+  const targets: THREE.Mesh[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(object.material) ? object.material : [object.material];
+    const key = mats.map((m) => compileMaterialKey(m, object)).join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    targets.push(object);
+  });
+  return targets;
+}
+
+export function collectCompileTextures(root: THREE.Object3D): THREE.Texture[] {
+  const seen = new Set<THREE.Texture>();
+  const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap'] as const;
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(object.material) ? object.material : [object.material];
+    for (const mat of mats) {
+      for (const k of keys) {
+        const value: unknown = Reflect.get(mat, k);
+        if (value instanceof THREE.Texture) seen.add(value);
+      }
+    }
+  });
+  return [...seen];
 }
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
@@ -284,38 +323,58 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       renderer.setRenderTarget(scenePass.target);
       const compiled = renderer.compileAsync(object, camera, scene);
       renderer.setRenderTarget(previous);
-      lightsStale = true;
       await compiled;
+      await renderer.compileAsync(noLights, camera, scene);
+      lightsStale = false;
     },
     async compileInSlices(root, yieldStep, onSlice) {
       steadyShadows.steady(root);
-      const seen = new Set<string>();
-      const targets: THREE.Object3D[] = [];
-      const materialKey = (m: THREE.Material, object: THREE.Mesh): string => {
-        const has = (k: string): string => (Reflect.get(m, k) ? '1' : '0');
-        const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
-        return `${m.type}:${m.customProgramCacheKey()}:${inst}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('vertexColors')}${m.transparent ? 't' : 'o'}${m.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
-      };
-      root.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(object.material) ? object.material : [object.material];
-        const key = mats.map((m) => materialKey(m, object)).join('|');
-        if (seen.has(key)) return;
-        seen.add(key);
-        targets.push(object);
-      });
+      const textures = collectCompileTextures(root);
+      for (let i = 0; i < textures.length; i += RENDER.textureWarmBatch) {
+        const end = Math.min(textures.length, i + RENDER.textureWarmBatch);
+        for (let j = i; j < end; j++) {
+          const tex = textures[j];
+          if (tex) renderer.initTexture(tex);
+        }
+        await yieldStep();
+      }
+      const targets = collectCompileTargets(root);
       const total = Math.max(1, targets.length);
       for (let i = 0; i < targets.length; i += RENDER.compileBatchSize) {
         const batch = targets.slice(i, i + RENDER.compileBatchSize);
+        const hidden: THREE.Object3D[] = [];
+        const zeroCount: THREE.InstancedMesh[] = [];
+        for (const item of batch) {
+          let cur: THREE.Object3D | null = item;
+          while (cur) {
+            if (!cur.visible) {
+              cur.visible = true;
+              hidden.push(cur);
+            }
+            cur = cur.parent;
+          }
+          if (item instanceof THREE.InstancedMesh && item.count === 0) {
+            item.count = 1;
+            zeroCount.push(item);
+          }
+        }
         const previous = renderer.getRenderTarget();
-        renderer.setRenderTarget(scenePass.target);
-        const jobs = batch.map((item) => renderer.compileAsync(item, camera, scene));
-        renderer.setRenderTarget(previous);
-        await Promise.all(jobs);
+        try {
+          renderer.setRenderTarget(scenePass.target);
+          const jobs = batch.map((item) => renderer.compileAsync(item, camera, scene));
+          renderer.setRenderTarget(previous);
+          await Promise.all(jobs);
+        } finally {
+          renderer.setRenderTarget(previous);
+          for (const inst of zeroCount) inst.count = 0;
+          for (const obj of hidden) obj.visible = false;
+        }
         onSlice?.(Math.min(targets.length, i + batch.length), total);
         await yieldStep();
       }
-      lightsStale = true;
+      await renderer.compileAsync(noLights, camera, scene);
+      lightsStale = false;
+      await yieldStep();
       holdPrograms(renderer);
       const programs = renderer.info.programs ?? [];
       for (let i = 0; i < programs.length; i += RENDER.uniformWarmBatch) {
@@ -323,6 +382,24 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         for (let j = i; j < end; j++) programs[j]?.getUniforms();
         await yieldStep();
       }
+      if (bloom.enabled) {
+        bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      lens.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+      await yieldStep();
+      output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+      await yieldStep();
+      if (edgeAntialias.enabled) {
+        edgeAntialias.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      if (morphology?.enabled) {
+        morphology.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      renderer.setRenderTarget(null);
+      holdPrograms(renderer);
     },
     primeNextFrame() {
       steadyShadows.steady(scene);
