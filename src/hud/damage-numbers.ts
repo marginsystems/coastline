@@ -25,8 +25,14 @@ export const DAMAGE_NUM_TUNE = {
   normalLife: 0.9,
   headInitialPop: 0.28,
   baseInitialPop: 0.15,
+  mergePopBump: 0.16,
+  maxPop: 0.42,
   behindCamZ: -0.05,
 } as const;
+
+export function nextMergedPop(currentPop: number): number {
+  return Math.min(DAMAGE_NUM_TUNE.maxPop, Math.max(0, currentPop) + DAMAGE_NUM_TUNE.mergePopBump);
+}
 const lifeOf = (tier: DamageTier): number => (tier === 'kill' || tier === 'headKill' ? DAMAGE_NUM_TUNE.killLife : DAMAGE_NUM_TUNE.normalLife);
 const sizeFor = (total: number, tier: DamageTier): number => {
   const base = tier === 'headKill'
@@ -101,7 +107,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         open.z = z;
         open.lastHitAt = time;
         open.t = Math.min(open.t, 0.12);
-        open.pop += 0.28;
+        open.pop = nextMergedPop(open.pop);
         if (TIER_RANK[tier] > TIER_RANK[open.tier]) {
           open.tier = tier;
           open.el.className = `dn ${tier}`;
@@ -111,6 +117,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
       }
       const el = document.createElement('div');
       el.className = `dn ${tier}`;
+      el.style.opacity = '0';
       el.textContent = String(Math.max(1, Math.round(amount)));
       layer.appendChild(el);
       live.push({
