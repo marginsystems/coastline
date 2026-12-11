@@ -108,6 +108,7 @@ export interface WorldHud {
   onHatch(handler: () => void): void;
   setHatchOpen(open: boolean): void;
   onDestination(handler: (id: string) => void): void;
+  setActiveDestination(id: string): void;
   flash(text: string, tone: 'wanted' | 'clear' | 'busted' | 'ticket'): void;
 }
 
@@ -501,7 +502,7 @@ export function createWorldHud(world: World): WorldHud {
       );
       where.set(view.road);
       gpsRow.classList.toggle('active', view.metres !== null);
-      gps.set(view.metres === null ? '' : `${view.destination}  ·  ${view.metres < 1000 ? `${Math.round(view.metres / 10) * 10} m` : `${(view.metres / 1000).toFixed(1)} km`}`);
+      gps.set(view.metres === null ? '' : `${view.destination}  ·  ${view.metres < 1000 ? `${Math.max(10, Math.round(view.metres / 10) * 10)} m` : `${(view.metres / 1000).toFixed(1)} km`}`);
       online.element.classList.toggle('active', view.online.length > 0);
       online.set(view.online);
       prompt.set(view.garagePrompt ?? '');
@@ -516,10 +517,10 @@ export function createWorldHud(world: World): WorldHud {
       routeList.replaceChildren(...destinations.map((choice) => {
         const button = make('button', 'route-choice', choice.label);
         button.type = 'button';
+        button.dataset['destId'] = choice.id;
         button.classList.toggle('active', choice.id === current);
         button.addEventListener('click', () => {
           button.blur();
-          for (const other of routeList.children) other.classList.toggle('active', other === button);
           for (const handler of destinationHandlers) handler(choice.id);
         });
         return button;
@@ -537,6 +538,11 @@ export function createWorldHud(world: World): WorldHud {
     onHatch(handler) { hatchHandlers.push(handler); },
     setHatchOpen(open) { hatch.setAttribute('aria-pressed', String(open)); },
     onDestination(handler) { destinationHandlers.push(handler); },
+    setActiveDestination(id) {
+      for (const child of routeList.children) {
+        if (child instanceof HTMLElement) child.classList.toggle('active', id.length > 0 && child.dataset['destId'] === id);
+      }
+    },
     flash(text, tone) {
       banner.element.dataset['tone'] = tone;
       banner.set(text);
