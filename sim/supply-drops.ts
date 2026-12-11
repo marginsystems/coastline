@@ -7,6 +7,7 @@ export const SUPPLY_DROP = {
   fallFromMetres: 72,
   fallSpeed: 5.2,
   intervalSeconds: 45,
+  retryDelaySeconds: 5,
   firstDropSeconds: 4,
   maxActiveDrops: 2,
   jitterMetres: 12,
@@ -75,19 +76,21 @@ export function isClearDropSpot(world: DropWorldQuery, x: number, z: number): bo
   return world.pushCircleOut(x, z, SUPPLY_DROP.clearRadius, bottom, SUPPLY_DROP.clearHeight) === null;
 }
 
-export function pickClearDropSpot(world: DropWorldQuery, rng: Rng): readonly [number, number] {
+export function pickClearDropSpot(world: DropWorldQuery, rng: Rng): readonly [number, number] | null {
   const baseIdx = rng.int(0, MALIBU_DROP_SITES.length);
-  const primary = MALIBU_DROP_SITES[baseIdx] ?? [100, 20];
-  for (let attempt = 0; attempt < SUPPLY_DROP.placementTries; attempt++) {
-    const x = primary[0] + rng.range(-SUPPLY_DROP.jitterMetres, SUPPLY_DROP.jitterMetres);
-    const z = primary[1] + rng.range(-SUPPLY_DROP.jitterMetres, SUPPLY_DROP.jitterMetres);
-    if (isClearDropSpot(world, x, z)) return [x, z];
+  const primary = MALIBU_DROP_SITES[baseIdx];
+  if (primary) {
+    for (let attempt = 0; attempt < SUPPLY_DROP.placementTries; attempt++) {
+      const x = primary[0] + rng.range(-SUPPLY_DROP.jitterMetres, SUPPLY_DROP.jitterMetres);
+      const z = primary[1] + rng.range(-SUPPLY_DROP.jitterMetres, SUPPLY_DROP.jitterMetres);
+      if (isClearDropSpot(world, x, z)) return [x, z];
+    }
   }
   for (let offset = 0; offset < MALIBU_DROP_SITES.length; offset++) {
     const site = MALIBU_DROP_SITES[(baseIdx + offset) % MALIBU_DROP_SITES.length];
     if (site && isClearDropSpot(world, site[0], site[1])) return site;
   }
-  return primary;
+  return null;
 }
 
 export function findActiveSupplyDropTarget(
@@ -175,20 +178,25 @@ export function stepSupplyDrops(
   if (allowLaunch) {
     state.cooldown -= dt;
     if (state.cooldown <= 0 && state.active.length < SUPPLY_DROP.maxActiveDrops) {
-      const [x, z] = pickClearDropSpot(world, rng);
-      const groundY = world.groundAt(x, z);
-      const drop: FallingDrop = {
-        id: state.nextId++,
-        x,
-        z,
-        groundY,
-        yaw: rng.range(0, M.PI * 2),
-        y: groundY + SUPPLY_DROP.fallFromMetres,
-        t: 0,
-      };
-      state.active.push(drop);
-      launched = drop;
-      state.cooldown = SUPPLY_DROP.intervalSeconds;
+      const spot = pickClearDropSpot(world, rng);
+      if (spot) {
+        const [x, z] = spot;
+        const groundY = world.groundAt(x, z);
+        const drop: FallingDrop = {
+          id: state.nextId++,
+          x,
+          z,
+          groundY,
+          yaw: rng.range(0, M.PI * 2),
+          y: groundY + SUPPLY_DROP.fallFromMetres,
+          t: 0,
+        };
+        state.active.push(drop);
+        launched = drop;
+        state.cooldown = SUPPLY_DROP.intervalSeconds;
+      } else {
+        state.cooldown = SUPPLY_DROP.retryDelaySeconds;
+      }
     }
   }
 

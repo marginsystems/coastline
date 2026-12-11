@@ -25,7 +25,9 @@ test('all Malibu supply drop anchors and 100 seeded picks land on clear, dry gro
   }
   const rng = createRng(1337);
   for (let i = 0; i < 100; i++) {
-    const [x, z] = pickClearDropSpot(world, rng);
+    const spot = pickClearDropSpot(world, rng);
+    assert.ok(spot, `seeded drop #${i} must find a clear spot on Malibu`);
+    const [x, z] = spot;
     assert.equal(
       isClearDropSpot(world, x, z),
       true,
@@ -34,7 +36,7 @@ test('all Malibu supply drop anchors and 100 seeded picks land on clear, dry gro
   }
 });
 
-test('pickClearDropSpot skips water and blocked candidates to select an open landing spot', () => {
+test('pickClearDropSpot skips water and blocked candidates and defers launch when no site is clear', () => {
   const safeSite = MALIBU_DROP_SITES[MALIBU_DROP_SITES.length - 1] ?? [-200, 20];
   const mockWorld: DropWorldQuery = {
     groundAt: () => 0,
@@ -42,9 +44,21 @@ test('pickClearDropSpot skips water and blocked candidates to select an open lan
     blockedAt: () => null,
     pushCircleOut: () => null,
   };
-  const [x, z] = pickClearDropSpot(mockWorld, createRng(9));
-  assert.equal(x, safeSite[0]);
-  assert.equal(z, safeSite[1]);
+  const picked = pickClearDropSpot(mockWorld, createRng(9));
+  assert.deepEqual(picked, safeSite);
+
+  const floodedWorld: DropWorldQuery = {
+    groundAt: () => -2,
+    isDeepWater: () => true,
+    blockedAt: () => null,
+    pushCircleOut: () => null,
+  };
+  assert.equal(pickClearDropSpot(floodedWorld, createRng(9)), null);
+  const drops = createSupplyDropState();
+  const deferred = stepSupplyDrops(drops, floodedWorld, createRng(9), SUPPLY_DROP.firstDropSeconds + 0.1, true);
+  assert.equal(deferred.launched, null);
+  assert.equal(drops.active.length, 0);
+  assert.equal(drops.cooldown, SUPPLY_DROP.retryDelaySeconds);
 });
 
 test('findActiveSupplyDropTarget tracks falling drops, persists landed drop chests, and expires cleanly', () => {
