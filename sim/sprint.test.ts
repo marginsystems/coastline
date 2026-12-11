@@ -136,3 +136,39 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
     }
   }
 });
+
+test('starting a sprint on the approach side within gateStartRadius credits Gate 1 while starting on the arch line does not auto-credit', () => {
+  const world = createWorld();
+  const nearApproach = createSprintState();
+  const gateDef = SPRINT_COURSES[0].gates[0];
+  assert.ok(gateDef);
+  const fx = M.sin(gateDef.yaw);
+  const fz = M.cos(gateDef.yaw);
+  const startX = gateDef.x - fx * 14;
+  const startZ = gateDef.z - fz * 14;
+  const gateY = world.groundAt(gateDef.x, gateDef.z);
+
+  startSprint(nearApproach, world, startX, startZ, 'downtown-circuit');
+  assert.equal(nearApproach.firstGateArmed, true);
+  assert.equal(stepSprint(nearApproach, gateDef.x - fx * 2, gateY, gateDef.z - fz * 2, true, true, 0.5), null);
+  const credited = stepSprint(nearApproach, gateDef.x + fx * 3, gateY, gateDef.z + fz * 3, true, true, 0.5);
+  assert.ok(credited && credited.kind === 'sprint-gate', 'driving straight through Gate 1 from 14m ahead must credit Gate 1');
+  assert.equal(credited.index, 1);
+
+  const onLine = createSprintState();
+  startSprint(onLine, world, gateDef.x - fx * 0.5, gateDef.z - fz * 0.5, 'downtown-circuit');
+  assert.equal(onLine.firstGateArmed, false);
+  assert.equal(
+    stepSprint(onLine, gateDef.x + fx * 2, gateY, gateDef.z + fz * 2, true, true, 0.2),
+    null,
+    'creeping across Gate 1 when spawned straddling the line must not auto-credit',
+  );
+  assert.equal(
+    stepSprint(onLine, gateDef.x - fx * 6, gateY, gateDef.z - fz * 6, true, true, 0.5),
+    null,
+    'backing up behind approach distance arms Gate 1 without crediting in reverse',
+  );
+  assert.equal(onLine.firstGateArmed, true);
+  const afterBackUp = stepSprint(onLine, gateDef.x + fx * 3, gateY, gateDef.z + fz * 3, true, true, 0.5);
+  assert.ok(afterBackUp && afterBackUp.kind === 'sprint-gate', 'crossing Gate 1 after backing up to approach distance must credit Gate 1');
+});

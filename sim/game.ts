@@ -7,7 +7,7 @@ import { clamp } from './math.ts';
 import { DT, TICK_HZ } from './clock.ts';
 import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
-import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score.ts';
+import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
 import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
@@ -388,7 +388,11 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
         if (frame.cmd?.kind === 'reset-car' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) resetVehicleToRoad(v, world);
+          if (v) {
+            resetVehicleToRoad(v, world);
+            const rd = settleDriftScore(h.drift, false);
+            if (rd?.kind === 'fail') events.push({ kind: 'drift-failed', actorId: h.id, lost: rd.lost });
+          }
         }
         if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
           const target = (h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : undefined) ?? vehicles[0];
@@ -641,52 +645,44 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       stepBreakableProps(world.malibu, DT);
 
       for (const h of humans.values()) {
-        if (h.player.mode.kind !== 'driving') {
+        const vid = h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : null;
+        const v = vid !== null ? vehicles.find((cand) => cand.id === vid) ?? null : null;
+        let dEvt: DriftEvent | null = null;
+        if (!v) {
           h.garageId = null;
-          continue;
+          if (h.drift.active) {
+            const lastV = h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : null;
+            const canBank = h.player.alive && h.player.ragdoll === null && (!lastV || (lastV.hp > 0 && lastV.car.impact <= DRIFT_SCORE.failImpact));
+            dEvt = settleDriftScore(h.drift, canBank);
+          }
+        } else {
+          const seat = driverSeatWorld(v);
+          h.player.x = seat.x; h.player.y = seat.y; h.player.z = seat.z;
+          h.player.vx = v.car.vx; h.player.vz = v.car.vz; h.player.yaw = v.car.yaw;
+          dEvt = stepDriftScore(h.drift, { slip: v.car.slip, speed: v.car.speed, onRoad: v.car.onRoad, grounded: !v.air.airborne, impact: v.car.impact }, DT);
+          const nearG = garageAt(world.malibu, v.car.x, v.car.z);
+          h.garageId = nearG ? nearG.id : null;
+          if (v.car.speed >= 3.6) {
+            for (const t of allCombatTargets()) {
+              if (!t.player.alive) continue;
+              if (M.hypot(t.player.x - v.car.x, t.player.z - v.car.z) < 2.25 && Math.abs(t.player.y - v.air.y) < 1.8) {
+                strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events);
+              }
+            }
+            for (let i = builds.pieces.length - 1; i >= 0; i--) {
+              const bp = builds.pieces[i];
+              if (!bp) continue;
+              if (M.hypot(bp.x - v.car.x, bp.z - v.car.z) < 2.4 && Math.abs(bp.y - v.air.y) < 2.2) {
+                if (damageBuildPiece(builds, bp.id, 200)) events.push({ kind: 'build-broken', pieceId: bp.id });
+              }
+            }
+          }
         }
-        const vid = h.player.mode.vehicleId;
-        const v = vehicles.find((cand) => cand.id === vid);
-        if (!v) continue;
-        const seat = driverSeatWorld(v);
-        h.player.x = seat.x;
-        h.player.y = seat.y;
-        h.player.z = seat.z;
-        h.player.vx = v.car.vx;
-        h.player.vz = v.car.vz;
-        h.player.yaw = v.car.yaw;
-
-        const dEvt = stepDriftScore(h.drift, {
-          slip: v.car.slip,
-          speed: v.car.speed,
-          onRoad: v.car.onRoad,
-          grounded: !v.air.airborne,
-          impact: v.car.impact,
-        }, DT);
         if (dEvt?.kind === 'bank') {
           h.cash += Math.round(dEvt.points * 0.25);
           events.push({ kind: 'drift-banked', actorId: h.id, points: dEvt.points, best: dEvt.best });
         } else if (dEvt?.kind === 'fail') {
           events.push({ kind: 'drift-failed', actorId: h.id, lost: dEvt.lost });
-        }
-
-        const nearG = garageAt(world.malibu, v.car.x, v.car.z);
-        h.garageId = nearG ? nearG.id : null;
-
-        if (v.car.speed >= 3.6) {
-          for (const t of allCombatTargets()) {
-            if (!t.player.alive) continue;
-            if (M.hypot(t.player.x - v.car.x, t.player.z - v.car.z) < 2.25 && Math.abs(t.player.y - v.air.y) < 1.8) {
-              strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events);
-            }
-          }
-          for (let i = builds.pieces.length - 1; i >= 0; i--) {
-            const bp = builds.pieces[i];
-            if (!bp) continue;
-            if (M.hypot(bp.x - v.car.x, bp.z - v.car.z) < 2.4 && Math.abs(bp.y - v.air.y) < 2.2) {
-              if (damageBuildPiece(builds, bp.id, 200)) events.push({ kind: 'build-broken', pieceId: bp.id });
-            }
-          }
         }
       }
 

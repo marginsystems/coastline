@@ -217,7 +217,7 @@ export class ChaseCamera {
     this.shown.fov = lerp(this.from.fov, this.wanted.fov, mix);
 
     this.trauma = Math.max(0, this.trauma - CHASE.shakeDecay * dt);
-    const speedRumble = this.mode === 'chase' ? smoothstep(CHASE.speedShakeFrom, CHASE.speedShakeTopSpeed, car.speed) * CHASE.speedShakeMax : 0;
+    const speedRumble = this.mode === 'chase' ? smoothstep(CHASE.speedShakeFrom, CHASE.speedShakeTopSpeed, car.speed) * CHASE.speedShakeMax * this.shakeScale : 0;
     const shake = this.trauma * this.trauma * CHASE.shakeMetres + speedRumble;
     const shakeMovement = hood ? 0 : shake;
     const t = this.seconds;
