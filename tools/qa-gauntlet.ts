@@ -30,6 +30,7 @@ interface PlaywrightPage {
   goto(url: string, opts: { waitUntil: string }): Promise<unknown>;
   waitForFunction(fn: () => boolean, arg?: unknown, opts?: { timeout: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  evaluate<T>(fn: () => T | Promise<T>): Promise<T>;
   locator(selector: string): PlaywrightLocator;
   screenshot(opts: { path: string }): Promise<unknown>;
   keyboard: {
@@ -249,7 +250,20 @@ try {
     return match ? Number(match[1]) : 0;
   };
   const miniBefore = parseSlotQty((await page.locator('.of-slot').nth(5).locator('.of-slot-count').textContent()) ?? '');
-  const shieldBefore = Number((await page.locator('.of-val').nth(1).textContent()) ?? '0');
+  const shieldWatch = page.evaluate(() => new Promise<{ readonly maxGain: number; readonly finalShield: number }>((resolve) => {
+    const read = (): number => Number(document.querySelectorAll('.of-val')[1]?.textContent ?? '0');
+    let prev = read();
+    let maxGain = 0;
+    const endAt = performance.now() + 1450;
+    const tick = (): void => {
+      const cur = read();
+      if (cur > prev) maxGain = Math.max(maxGain, cur - prev);
+      prev = cur;
+      if (performance.now() < endAt) requestAnimationFrame(tick);
+      else resolve({ maxGain, finalShield: cur });
+    };
+    requestAnimationFrame(tick);
+  }));
   await page.keyboard.press('KeyU');
   const sawQuickHeal = await page.waitForFunction(
     () => (document.querySelector('.of-prompt.show')?.textContent ?? '').includes('Using Mini Shield')
@@ -258,13 +272,12 @@ try {
     { timeout: 1500 },
   ).then(() => true).catch(() => false);
   check(sawQuickHeal, 'KeyU starts smart quick-heal with live shield action ring on foot');
-  await page.waitForTimeout(1200);
+  const healObs = await shieldWatch;
   const miniAfter = parseSlotQty((await page.locator('.of-slot').nth(5).locator('.of-slot-count').textContent()) ?? '');
-  const shieldAfterHeal = Number((await page.locator('.of-val').nth(1).textContent()) ?? '0');
   const arRestored = await page.locator('.of-slot.active .of-slot-name').textContent();
   check(
-    miniAfter < miniBefore && shieldAfterHeal > shieldBefore && arRestored === 'Assault Rifle',
-    `Quick-heal consumed Mini Shield (${miniBefore} -> ${miniAfter}), boosted shield (${shieldBefore} -> ${shieldAfterHeal}), and restored ${arRestored}`,
+    miniAfter < miniBefore && healObs.maxGain > 0 && arRestored === 'Assault Rifle',
+    `Quick-heal consumed Mini Shield (${miniBefore} -> ${miniAfter}), gained +${healObs.maxGain} shield (now ${healObs.finalShield}), and restored ${arRestored}`,
   );
 
   const wpVisible = await page.locator('.of-waypoint.show').count();
