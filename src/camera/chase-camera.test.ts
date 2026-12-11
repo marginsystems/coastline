@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createCar } from '../../sim/car.ts';
 import { createWorld } from '../../sim/world.ts';
-import { ChaseCamera } from './chase-camera.ts';
+import { ChaseCamera, CHASE } from './chase-camera.ts';
 
 test('the hood camera shakes in place at its rendered mount on impact', () => {
   const car = createCar(createWorld().malibu.loopTrack);
@@ -40,4 +40,49 @@ test('the hood camera shakes in place at its rendered mount on impact', () => {
   chase.lookBack(false);
   settle(mount);
   assert.ok(camera.position.distanceTo(mount) < 0.001);
+});
+
+test('setShakeScale(0) suppresses high-speed rumble in both chase and hood views', () => {
+  const car = createCar(createWorld().malibu.loopTrack);
+  car.speed = CHASE.speedShakeTopSpeed;
+  const camera = new THREE.PerspectiveCamera();
+  const chase = new ChaseCamera();
+  chase.setMode('chase', car);
+  chase.setShakeScale(0);
+  const mount = new THREE.Vector3(12.65, 2.12, -2.66);
+  chase.cycleView();
+
+  chase.update(camera, car, 12, -3, 0, 1 / 60, 1, mount);
+  const steadyQuat = camera.quaternion.clone();
+  for (let step = 0; step < 12; step++) {
+    chase.update(camera, car, 12, -3, 0, 1 / 60, 1, mount);
+    assert.ok(camera.quaternion.angleTo(steadyQuat) < 1e-6, 'hood view must not rumble when camera shake is off');
+  }
+
+  chase.setShakeScale(1);
+  let maxHoodAngle = 0;
+  for (let step = 0; step < 12; step++) {
+    chase.update(camera, car, 12, -3, 0, 1 / 60, 1, mount);
+    maxHoodAngle = Math.max(maxHoodAngle, camera.quaternion.angleTo(steadyQuat));
+  }
+  assert.ok(maxHoodAngle > 1e-4, 'hood view should rumble at top speed when camera shake is enabled');
+
+  chase.cycleView();
+  chase.cycleView();
+  chase.setShakeScale(0);
+  const camOff = new THREE.PerspectiveCamera();
+  const camOn = new THREE.PerspectiveCamera();
+  const chaseOff = new ChaseCamera();
+  const chaseOn = new ChaseCamera();
+  chaseOff.setMode('chase', car);
+  chaseOn.setMode('chase', car);
+  chaseOff.setShakeScale(0);
+  chaseOn.setShakeScale(1);
+  let maxDelta = 0;
+  for (let step = 0; step < 12; step++) {
+    chaseOff.update(camOff, car, 12, -3, 0, 1 / 60, 1);
+    chaseOn.update(camOn, car, 12, -3, 0, 1 / 60, 1);
+    maxDelta = Math.max(maxDelta, camOff.position.distanceTo(camOn.position));
+  }
+  assert.ok(maxDelta > 0.005, 'chase view top-speed rumble must scale with setShakeScale');
 });

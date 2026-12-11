@@ -5,6 +5,7 @@ export const SPRINT_RULES = {
   gateHalfWidth: 11.5,
   gateVerticalTolerance: 6.0,
   gateStartRadius: 30,
+  gateArmApproachMetres: 4,
   onFootGraceSeconds: 12.0,
   preferWithinMetres: 280,
   checkpointReward: 50,
@@ -233,6 +234,12 @@ export function pickSprintCourse(x: number, z: number, cursor: number): SprintCo
   return best;
 }
 
+function isGateApproachArmed(gate: SprintGate, x: number, z: number): boolean {
+  if (M.hypot(x - gate.x, z - gate.z) > SPRINT_RULES.gateStartRadius) return true;
+  const along = (x - gate.x) * M.sin(gate.yaw) + (z - gate.z) * M.cos(gate.yaw);
+  return along <= -SPRINT_RULES.gateArmApproachMetres;
+}
+
 export function startSprint(
   state: SprintState,
   world: Pick<World, 'groundAt'>,
@@ -256,7 +263,8 @@ export function startSprint(
   state.prevY = world.groundAt(x, z);
   state.prevZ = z;
   state.hasPrev = true;
-  state.firstGateArmed = false;
+  const firstGate = state.gates[0];
+  state.firstGateArmed = firstGate !== undefined && isGateApproachArmed(firstGate, x, z);
   state.currentSplits = [];
   return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length, parSeconds: course.parSeconds };
 }
@@ -320,11 +328,8 @@ export function stepSprint(
   state.hasPrev = true;
 
   if (state.gateIndex === 0 && !state.firstGateArmed) {
-    const inStartZone =
-      M.hypot(x - gate.x, z - gate.z) <= SPRINT_RULES.gateStartRadius &&
-      M.hypot(prevX - gate.x, prevZ - gate.z) <= SPRINT_RULES.gateStartRadius;
-    if (inStartZone) return null;
-    state.firstGateArmed = true;
+    if (isGateApproachArmed(gate, x, z)) state.firstGateArmed = true;
+    return null;
   }
 
   const fx = M.sin(gate.yaw);

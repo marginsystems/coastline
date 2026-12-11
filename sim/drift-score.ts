@@ -42,11 +42,21 @@ function endRun(score: DriftScore): void {
   score.grace = 0;
 }
 
+export function settleDriftScore(score: DriftScore, bank: boolean): DriftEvent | null {
+  if (!score.active) return null;
+  const points = Math.round(score.current);
+  endRun(score);
+  if (!bank) return { kind: 'fail', lost: points };
+  if (points <= 0) return null;
+  const best = points > score.best;
+  score.total += points;
+  score.best = Math.max(score.best, points);
+  return { kind: 'bank', points, best };
+}
+
 export function stepDriftScore(score: DriftScore, sample: DriftSample, dt: number): DriftEvent | null {
   if (score.active && sample.impact > DRIFT_SCORE.failImpact) {
-    const lost = Math.round(score.current);
-    endRun(score);
-    return { kind: 'fail', lost };
+    return settleDriftScore(score, false);
   }
   const sliding = Math.abs(sample.slip) > DRIFT_SCORE.minSlip && sample.speed > DRIFT_SCORE.minSpeed && sample.grounded !== false;
   if (sliding) {
@@ -66,10 +76,5 @@ export function stepDriftScore(score: DriftScore, sample: DriftSample, dt: numbe
   if (!score.active) return null;
   score.grace -= dt;
   if (score.grace > 0) return null;
-  const points = Math.round(score.current);
-  const best = points > score.best;
-  score.total += points;
-  score.best = Math.max(score.best, points);
-  endRun(score);
-  return { kind: 'bank', points, best };
+  return settleDriftScore(score, true);
 }
