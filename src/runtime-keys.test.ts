@@ -38,6 +38,36 @@ test('formatWreckedRecallToast reports respawn countdown and wreck clearance dis
     formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 1, VEHICLE_SIM.wreckClearRadius + 4, false),
     'Coupe respawning now',
   );
+  assert.equal(
+    formatWreckedRecallToast(
+      VEHICLE_SIM.wreckRespawnSeconds + 1,
+      VEHICLE_SIM.wreckClearRadius + 20,
+      false,
+      VEHICLE_SIM.wreckClearRadius - 5.2,
+      false,
+    ),
+    'Step back from spawn (6m) to respawn coupe',
+  );
+  assert.equal(
+    formatWreckedRecallToast(
+      VEHICLE_SIM.wreckRespawnSeconds + 1,
+      VEHICLE_SIM.wreckClearRadius + 20,
+      false,
+      VEHICLE_SIM.wreckClearRadius - 5.2,
+      true,
+    ),
+    'Step back (6m) and clear spawn area to respawn coupe',
+  );
+  assert.equal(
+    formatWreckedRecallToast(
+      VEHICLE_SIM.wreckRespawnSeconds + 1,
+      VEHICLE_SIM.wreckClearRadius + 20,
+      false,
+      VEHICLE_SIM.wreckClearRadius + 20,
+      true,
+    ),
+    'Coupe waiting for spawn area to clear',
+  );
 });
 
 test('canUseOnFootShortcut rejects vehicle boarding/exiting transitions and eliminated players', () => {

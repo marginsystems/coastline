@@ -61,3 +61,28 @@ test('entering a vehicle aborts cleanly to on-foot if another driver claims it m
   assert.equal(car.reservedBy, null);
   assert.equal(events.length, 0);
 });
+
+test('exiting a vehicle resets stale sky or ground pitch to horizon level', () => {
+  const world = createWorld();
+  const vehicles = spawnVehicles(world.map.vehicleSpawns, world);
+  const car = vehicles[0];
+  assert.ok(car);
+  const ground = world.groundAt(car.car.x, car.car.z);
+
+  const p = createPlayerState(car.car.x, ground, car.car.z, car.car.yaw);
+  p.pitch = 1.2;
+  p.mode = {
+    kind: 'exiting-vehicle',
+    vehicleId: car.id,
+    progress: 0.95,
+    duration: MOVE.exitSeconds,
+    exitX: car.car.x + 1.6,
+    exitY: ground,
+    exitZ: car.car.z,
+  };
+  const events: SimEvent[] = [];
+  stepVehicleTransition(1, p, vehicles, world, 0.1, events);
+  assert.equal(p.mode.kind, 'on-foot');
+  assert.equal(p.pitch, MOVE.exitPitch);
+  assert.ok(events.some((e) => e.kind === 'exit-vehicle'));
+});

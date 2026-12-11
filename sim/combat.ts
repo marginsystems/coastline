@@ -41,6 +41,7 @@ export type SimEvent =
   | { readonly kind: 'dry-fire'; readonly actorId: number }
   | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string; readonly distanceMetres?: number }
   | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
+  | { readonly kind: 'vehicle-reset'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'exit-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean }

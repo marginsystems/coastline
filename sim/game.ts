@@ -390,6 +390,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
           if (v) {
             resetVehicleToRoad(v, world, vehicles);
+            events.push({ kind: 'vehicle-reset', actorId: h.id, vehicleId: v.id });
             const rd = settleDriftScore(h.drift, false);
             if (rd?.kind === 'fail') events.push({ kind: 'drift-failed', actorId: h.id, lost: rd.lost });
           }
