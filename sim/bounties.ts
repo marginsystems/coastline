@@ -25,6 +25,13 @@ export const BOUNTY_RULES = {
   recallMinSpacing: 0.5,
   recallLaneFactor: 0.45,
   recallLateralSentinel: 1e6,
+  recallPlayerClearance: 3.2,
+  recallVehicleClearance: 5.2,
+  recallCarProbeRadius: 1.6,
+  recallCarProbeLift: 0.25,
+  recallCarProbeHeight: 1.8,
+  recallSlotMultipliers: [1, -1, 2, -2, 3, -3] as readonly number[],
+  recallLaneSigns: [-1, 1] as readonly number[],
   escapeRewards: [0, 100, 225, 400, 600, 900],
   copTakedownReward: 175,
   bustedFine: 200,
@@ -90,21 +97,56 @@ export function stepBounty(
   return best;
 }
 
-export function recallVehicleNear(vehicle: Vehicle, px: number, pz: number, world: World): boolean {
+function isRecallSpotClear(
+  x: number,
+  z: number,
+  px: number,
+  pz: number,
+  world: World,
+  vehicleId: number,
+  others: readonly Vehicle[],
+): boolean {
+  if (world.isDeepWater(x, z)) return false;
+  if (M.hypot(x - px, z - pz) < BOUNTY_RULES.recallPlayerClearance) return false;
+  for (const other of others) {
+    if (other.id === vehicleId) continue;
+    if (M.hypot(other.car.x - x, other.car.z - z) < BOUNTY_RULES.recallVehicleClearance) return false;
+  }
+  const y = world.groundAt(x, z);
+  const probeY = y + BOUNTY_RULES.recallCarProbeLift;
+  if (world.blockedAt(x, probeY, z, BOUNTY_RULES.recallCarProbeHeight) !== null) return false;
+  if (world.pushCircleOut(x, z, BOUNTY_RULES.recallCarProbeRadius, probeY, BOUNTY_RULES.recallCarProbeHeight) !== null) return false;
+  return true;
+}
+
+export function recallVehicleNear(
+  vehicle: Vehicle,
+  px: number,
+  pz: number,
+  world: World,
+  others: readonly Vehicle[] = [],
+): boolean {
   if (vehicle.hp <= 0 || vehicle.driverId !== null || vehicle.reservedBy !== null) return false;
   if (M.hypot(vehicle.car.x - px, vehicle.car.z - pz) < BOUNTY_RULES.recallMinDist) return false;
   const hit = nearestRoadTo(world.malibu, px, pz);
   if (!hit) return false;
   const step = Math.max(1, Math.round(BOUNTY_RULES.recallLeadMeters / Math.max(BOUNTY_RULES.recallMinSpacing, hit.road.spacing)));
-  const sample = roadSample(hit.road, hit.index + step);
-  const lane = -hit.road.halfWidth * BOUNTY_RULES.recallLaneFactor;
-  const x = sample.x + sample.nx * lane;
-  const z = sample.z + sample.nz * lane;
-  const yaw = M.atan2(sample.tx, sample.tz);
-  placeCar(vehicle.car, vehicle.air, x, z, yaw);
-  vehicle.air.y = world.groundAt(x, z);
-  vehicle.car.lateral = BOUNTY_RULES.recallLateralSentinel;
-  return true;
+  const laneMag = hit.road.halfWidth * BOUNTY_RULES.recallLaneFactor;
+  for (const mul of BOUNTY_RULES.recallSlotMultipliers) {
+    const sample = roadSample(hit.road, hit.index + step * mul);
+    for (const laneSign of BOUNTY_RULES.recallLaneSigns) {
+      const lane = laneSign * laneMag;
+      const x = sample.x + sample.nx * lane;
+      const z = sample.z + sample.nz * lane;
+      if (!isRecallSpotClear(x, z, px, pz, world, vehicle.id, others)) continue;
+      const yaw = M.atan2(sample.tx * -laneSign, sample.tz * -laneSign);
+      placeCar(vehicle.car, vehicle.air, x, z, yaw);
+      vehicle.air.y = world.groundAt(x, z);
+      vehicle.car.lateral = BOUNTY_RULES.recallLateralSentinel;
+      return true;
+    }
+  }
+  return false;
 }
 
 export function pursuitEscapeReward(level: number): number {

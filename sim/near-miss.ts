@@ -93,6 +93,7 @@ export function stepNearMiss(
   const fz = M.cos(yaw);
   const canAward = impact <= 0 && !airborne && state.graceTimer <= 0 && speedMps >= NEAR_MISS_RULES.minSpeedMps;
   let awarded: NearMissEvent | null = null;
+  let totalReward = 0;
 
   for (let i = 0; i < traffic.length; i++) {
     const car = traffic[i];
@@ -103,7 +104,7 @@ export function stepNearMiss(
     const prev = state.prevAlong[i] ?? Number.NaN;
     state.prevAlong[i] = along;
 
-    if (awarded || !canAward || car.wrecked || (state.cooldowns[i] ?? 0) > 0) continue;
+    if (!canAward || car.wrecked || (state.cooldowns[i] ?? 0) > 0) continue;
     if (!Number.isFinite(prev) || prev <= 0 || along > 0) continue;
     if (prev - along > NEAR_MISS_RULES.maxPassStepMetres) continue;
 
@@ -118,10 +119,11 @@ export function stepNearMiss(
     state.combo = Math.min(NEAR_MISS_RULES.maxCombo, state.combo + 1);
     state.comboTimer = NEAR_MISS_RULES.comboWindowSeconds;
     state.totalCount++;
+    totalReward += NEAR_MISS_RULES.baseReward * state.combo;
     awarded = {
       kind: 'near-miss',
       combo: state.combo,
-      reward: NEAR_MISS_RULES.baseReward * state.combo,
+      reward: totalReward,
       speedKmh: Math.round(speedMps * NEAR_MISS_RULES.mpsToKmh),
     };
   }

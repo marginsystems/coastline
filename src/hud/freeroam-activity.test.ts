@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   formatDriftZoneProgress,
   formatNearMissToast,
+  formatSpeedTrapMissToast,
   formatSprintStartToast,
   shouldAnnounceNearMissFeat,
   sprintGateTone,
@@ -27,6 +28,10 @@ test('formatSprintStartToast and sprintGateTone reflect par time and PB split pa
   assert.equal(sprintGateTone(1.2), 'good');
   assert.equal(sprintGateTone(null), 'good');
   assert.equal(formatNearMissToast(5, 154, 150), 'NEAR MISS ×5  ·  154 km/h  ·  +$150');
+  assert.equal(
+    formatSpeedTrapMissToast('Main Street Strip', 106, 115),
+    'SPEED TRAP  ·  Main Street Strip  ·  106 / 115 km/h needed for ★',
+  );
   assert.equal(shouldAnnounceNearMissFeat(3, 4), false);
   assert.equal(shouldAnnounceNearMissFeat(4, 5), true);
   assert.equal(shouldAnnounceNearMissFeat(5, 5), false);

@@ -58,4 +58,16 @@ test('near-miss tracker requires pass transition and relative speed, skips wreck
   );
   assert.equal(fresh.combo, 0);
   assert.ok(fresh.graceTimer > 0);
+
+  const split = createNearMissState();
+  const twinCars = [
+    { x: -2.4, z: 20, yaw: 0, speed: 10, wrecked: false },
+    { x: 2.4, z: 20, yaw: 0, speed: 10, wrecked: false },
+  ];
+  assert.equal(stepNearMiss(split, 0, 18, 0, 32, 0, true, true, false, twinCars, 0.05), null);
+  const doublePass = stepNearMiss(split, 0, 22, 0, 32, 0, true, true, false, twinCars, 0.05);
+  assert.ok(doublePass);
+  assert.equal(doublePass.combo, 2, 'threading between two cars on the same tick credits both');
+  assert.equal(doublePass.reward, NEAR_MISS_RULES.baseReward + NEAR_MISS_RULES.baseReward * 2);
+  assert.equal(split.totalCount, 2);
 });

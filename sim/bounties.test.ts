@@ -42,6 +42,15 @@ test('vehicle recall delivers intact coupe to a nearby road lane and refuses wre
   const evts = sim.step(new Map([[1, { b: 0, yaw: 0, pitch: 0, cmd: { kind: 'recall-car' } }]]));
   assert.ok(evts.some((e) => e.kind === 'vehicle-recall' && e.delivered));
   assert.ok(Math.hypot(second.car.x - h.player.x, second.car.z - h.player.z) < 40);
+  assert.ok(
+    Math.hypot(second.car.x - coupe.car.x, second.car.z - coupe.car.z) >= BOUNTY_RULES.recallVehicleClearance,
+    'recalled coupe must avoid spawning inside an already-parked vehicle at the primary road slot',
+  );
+  assert.ok(
+    Math.hypot(second.car.x - h.player.x, second.car.z - h.player.z) >= BOUNTY_RULES.recallPlayerClearance,
+    'recalled coupe must stay clear of the standing player',
+  );
+  assert.equal(sim.world.isDeepWater(second.car.x, second.car.z), false);
 });
 
 test('pursuit escape, cruiser takedown, ticket, and busted events award/deduct cash and halt vehicle on bust', () => {

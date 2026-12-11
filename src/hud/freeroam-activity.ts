@@ -104,6 +104,10 @@ export function formatNearMissToast(combo: number, speedKmh: number, reward: num
   return `NEAR MISS ×${combo}  ·  ${speedKmh} km/h  ·  +$${reward}`;
 }
 
+export function formatSpeedTrapMissToast(trapName: string, speedKmh: number, targetKmh: number): string {
+  return `SPEED TRAP  ·  ${trapName}  ·  ${speedKmh} / ${targetKmh} km/h needed for ★`;
+}
+
 export function shouldAnnounceNearMissFeat(prevCombo: number, nextCombo: number): boolean {
   return prevCombo < NEAR_MISS_RULES.maxCombo && nextCombo >= NEAR_MISS_RULES.maxCombo;
 }
@@ -265,6 +269,8 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           groundY,
           vehicle.car.speed,
           dt,
+          deps.sim.world.isDeepWater(vehicle.car.x, vehicle.car.z),
+          vehicle.car.wallContact || vehicle.hp <= 0,
         );
         if (jump) {
           awardCash(jump.reward);
@@ -290,7 +296,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           alive,
           dt,
         );
-        if (trapEvt) {
+        if (trapEvt?.kind === 'speed-trap') {
           awardCash(trapEvt.reward);
           if (trapEvt.newBest) writeStorage(SPEED_TRAP_RULES.storageKey, JSON.stringify(speedTraps.bestKmh));
           trapVisuals.flash(trapEvt.trapIndex);
@@ -306,6 +312,8 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           if (trapEvt.stars >= ACTIVITY_MARKERS.featMinTrapStars) {
             deps.onFeat?.(`${trapEvt.speedKmh} km/h at ${trapEvt.trapName} ${starStr}`);
           }
+        } else if (trapEvt?.kind === 'speed-trap-miss') {
+          deps.hud.toast(formatSpeedTrapMissToast(trapEvt.trapName, trapEvt.speedKmh, trapEvt.targetKmh), 'bad');
         }
 
         const prevNearMissCombo = nearMiss.combo;

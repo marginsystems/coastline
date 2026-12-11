@@ -52,11 +52,22 @@ test('Malibu speed traps trigger bidirectionally above target km/h, award stars/
 
   stepSpeedTraps(state, trap.x - fx * 6, trap.y, trap.z - fz * 6, 65, true, true, 0.1);
   const threeStar = stepSpeedTraps(state, trap.x + fx * 6, trap.y, trap.z + fz * 6, 65, true, true, 0.1);
-  assert.ok(threeStar && threeStar.stars === 3 && threeStar.newBest === true);
+  assert.ok(threeStar && threeStar.kind === 'speed-trap' && threeStar.stars === 3 && threeStar.newBest === true);
   assert.equal(threeStar.reward, SPEED_TRAP_RULES.tier3Reward + SPEED_TRAP_RULES.personalBestBonus);
 
   const parsed = parseSpeedTrapBests(JSON.stringify({ ...state.bestKmh, fake: 999, 'sunset-blvd': 10 }));
   assert.equal(parsed[trap.id], threeStar.speedKmh);
   assert.equal(parsed['fake'], undefined);
   assert.equal(parsed['sunset-blvd'], undefined);
+
+  const nearMissState = createSpeedTrapState(world);
+  stepSpeedTraps(nearMissState, trap.x - fx * 6, trap.y, trap.z - fz * 6, 29, true, true, 0.1);
+  const closeMiss = stepSpeedTraps(nearMissState, trap.x + fx * 6, trap.y, trap.z + fz * 6, 29, true, true, 0.1);
+  assert.ok(closeMiss && closeMiss.kind === 'speed-trap-miss');
+  assert.equal(closeMiss.trapId, trap.id);
+  assert.equal(closeMiss.targetKmh, trap.targetKmh);
+  assert.equal(nearMissState.cooldowns[0], 0, 'a close miss must not lock out a real speed trap hit');
+
+  const quickPass = stepSpeedTraps(nearMissState, trap.x - fx * 6, trap.y, trap.z - fz * 6, 40, true, true, 0.1);
+  assert.ok(quickPass && quickPass.kind === 'speed-trap', 'a real fast pass right after a close miss must still pay out');
 });

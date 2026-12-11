@@ -396,7 +396,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }
         if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
           const target = (h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : undefined) ?? vehicles[0];
-          const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world);
+          const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world, vehicles);
           if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
           events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
         }

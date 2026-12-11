@@ -33,4 +33,19 @@ test('stunt tracker awards tiered air-time jump payouts, PB bonuses, and persist
   assert.equal(normal.tier, 'stunt');
   assert.equal(normal.newBest, false);
   assert.equal(normal.reward, STUNT_RULES.stuntReward);
+
+  stepStunts(state, true, true, false, 20, 0, 0, 0, 18, STUNT_RULES.cooldownSeconds + 0.1);
+  assert.equal(stepStunts(state, true, true, true, 0, 3.0, 0, 0, 26, 0.9), null);
+  assert.equal(
+    stepStunts(state, true, true, false, 28, 0, 0, 0, 18, 0.1, true, false),
+    null,
+    'splashing down into deep ocean water must not award a stunt jump',
+  );
+
+  assert.equal(stepStunts(state, true, true, true, 0, 3.0, 0, 0, 26, 0.9), null);
+  assert.equal(
+    stepStunts(state, true, true, false, 28, 0, 0, 0, 18, 0.1, false, true),
+    null,
+    'landing directly into a wall crash must not award a stunt jump',
+  );
 });
