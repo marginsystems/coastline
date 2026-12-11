@@ -1,14 +1,14 @@
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 const COAST_GRADE = {
-  slate: [0.92, 0.99, 1.07],
-  amber: [1.065, 1.015, 0.91],
+  slate: [0.91, 0.985, 1.08],
+  amber: [1.078, 1.02, 0.895],
   shadowFade: [0.035, 0.30],
   warmRange: [0.03, 0.22],
   whiteFade: [0.54, 0.94],
   contrastRange: [0.04, 0.28],
-  contrastGain: [-0.18, 0.19],
-  saturation: 1.05,
+  contrastGain: [-0.16, 0.21],
+  saturation: 1.065,
 } as const;
 
 const grade = `vec3 coastGrade(vec3 rgb) {

@@ -29,10 +29,12 @@ export const STREET_EDGE = {
   jointShade: 0.74,
   straightError: 0.00015,
   profileError: 0.00008,
-  walkJointMetres: 3.2,
-  jointWidth: 0.013,
+  walkJointMetres: 1.85,
+  walkAcrossJointMetres: 1.95,
+  gutterJointMetres: 3.0,
+  jointWidth: 0.015,
   curbNormal: 0.45,
-  walkNormal: 0.42,
+  walkNormal: 0.44,
   curbAggregateFloor: 0.15,
   gutterWidth: 0.56,
   gutterCrease: 0.12,
@@ -224,7 +226,7 @@ export function garageApron(garage: Garage, road: Road, at: number, side: number
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
-export function streetConcrete(curb: boolean, wetness: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+export function streetConcrete(curb: boolean, wetness: THREE.IUniform<number>, gutter = false): THREE.MeshStandardMaterial {
   const relief = curb ? STREET_EDGE.curbNormal : STREET_EDGE.walkNormal;
   const material = new THREE.MeshStandardMaterial({
     ...surfaceMaps(curb ? 'kerb' : 'sidewalk', curb ? STREET_EDGE.tileMetres / STREET_EDGE.curbScanMetres : 1), vertexColors: true, roughness: 0.96, normalScale: new THREE.Vector2(relief, relief),
@@ -233,23 +235,47 @@ export function streetConcrete(curb: boolean, wetness: THREE.IUniform<number>): 
   const dry = material.color;
   const damp = new THREE.Color(curb ? STREET_EDGE.curbTintWet : STREET_EDGE.sidewalkTintWet);
   const wetTint = new THREE.Color(damp.r / dry.r, damp.g / dry.g, damp.b / dry.b);
-  material.customProgramCacheKey = () => curb ? 'malibu-concrete-curb' : 'malibu-concrete-walk';
+  material.customProgramCacheKey = () => curb ? 'malibu-concrete-curb' : gutter ? 'malibu-concrete-gutter' : 'malibu-concrete-walk';
+  const slabShader = curb
+    ? 'float recess = 0.0;\nvec3 slabTint = vec3(1.0);'
+    : gutter
+      ? `float along = vMapUv.y * ${STREET_EDGE.tileMetres.toFixed(3)};
+float across = vMapUv.x * ${STREET_EDGE.tileMetres.toFixed(3)};
+float period = ${STREET_EDGE.gutterJointMetres.toFixed(3)};
+float joint = abs(mod(along + period * 0.5, period) - period * 0.5);
+float pixel = max(fwidth(along), 0.001);
+float recess = stripeCoverage(joint, ${STREET_EDGE.jointWidth.toFixed(3)}, pixel) * (1.0 - smoothstep(0.06, 0.28, pixel));
+float creaseStain = 1.0 - smoothstep(0.03, 0.22, abs(across + 0.11));
+vec3 slabTint = vec3(1.0 - creaseStain * 0.17);`
+      : `float along = vMapUv.y * ${STREET_EDGE.tileMetres.toFixed(3)};
+float across = vMapUv.x * ${STREET_EDGE.tileMetres.toFixed(3)};
+float period = ${STREET_EDGE.walkJointMetres.toFixed(3)};
+float acrossPeriod = ${STREET_EDGE.walkAcrossJointMetres.toFixed(3)};
+float jointAlong = abs(mod(along + period * 0.5, period) - period * 0.5);
+float jointAcross = abs(mod(across + acrossPeriod * 0.5, acrossPeriod) - acrossPeriod * 0.5);
+float pixelAlong = max(fwidth(along), 0.001);
+float pixelAcross = max(fwidth(across), 0.001);
+float width = ${STREET_EDGE.jointWidth.toFixed(3)};
+float recessAlong = stripeCoverage(jointAlong, width, pixelAlong) * (1.0 - smoothstep(0.06, 0.28, pixelAlong));
+float interiorWalk = smoothstep(0.45, 0.72, across) * (1.0 - smoothstep(3.45, 3.80, across));
+float recessAcross = stripeCoverage(jointAcross, width * 0.92, pixelAcross) * (1.0 - smoothstep(0.06, 0.28, pixelAcross)) * interiorWalk;
+float recess = max(recessAlong, recessAcross);
+vec2 slabId = vec2(floor(along / period), floor(across / acrossPeriod));
+float slabRand = slabHash(slabId);
+float slabWarm = slabHash(slabId + vec2(19.0, 7.0));
+vec3 slabTint = mix(vec3(1.015, 1.005, 0.986), vec3(0.982, 0.991, 1.009), slabWarm) * mix(0.935, 1.045, slabRand);`;
+  const wetGloss = gutter ? '0.30' : '0.24';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPavementWet = wetness;
     shader.uniforms.uPavementTint = { value: wetTint };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uPavementWet;\nuniform vec3 uPavementTint;\n${PIXEL_STRIPE}`)
+      .replace('#include <common>', `#include <common>\nuniform float uPavementWet;\nuniform vec3 uPavementTint;\nfloat slabHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${PIXEL_STRIPE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 ${curb ? `diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ${STREET_EDGE.curbAggregateFloor.toFixed(3)}, 0.24);` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-${curb ? 'float recess = 0.0;' : `float along = vMapUv.y * ${STREET_EDGE.tileMetres.toFixed(3)};
-float period = ${STREET_EDGE.walkJointMetres.toFixed(3)};
-float joint = abs(mod(along + period * 0.5, period) - period * 0.5);
-float pixel = max(fwidth(along), 0.001);
-float width = ${STREET_EDGE.jointWidth.toFixed(3)};
-float recess = stripeCoverage(joint, width, pixel) * (1.0 - smoothstep(0.06, 0.28, pixel));`}
-diffuseColor.rgb *= mix(vec3(1.0), uPavementTint, uPavementWet) * (1.0 - recess * 0.37);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= 1.0 - uPavementWet * 0.24;');
+${slabShader}
+diffuseColor.rgb *= slabTint * mix(vec3(1.0), uPavementTint, uPavementWet) * (1.0 - recess * 0.44);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`);
   };
   return material;
 }

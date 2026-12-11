@@ -31,13 +31,13 @@ export const NIGHT = {
 } as const;
 
 const DAY = {
-  exposure: 1.09,
-  sunColour: 0xffdcb0,
-  sunIntensity: 5.0,
+  exposure: 1.10,
+  sunColour: 0xffd6a0,
+  sunIntensity: 5.35,
   stormSunIntensity: 1.15,
-  skyColour: 0x9ac8f6,
-  skyFill: 0.78,
-  groundBounce: 0x907c64,
+  skyColour: 0x8ec0f2,
+  skyFill: 0.74,
+  groundBounce: 0x9b8062,
   stormGroundBounce: 0x48494a,
   stormFill: 0.80,
   streetShadowHalfExtent: 56,
@@ -51,7 +51,7 @@ const DAY = {
   probeSigma: 0.12,
   probeBlend: [0.55, 0.94],
   probeIntensity: [0.64, 0.34],
-  fog: 0xbcd0e2,
+  fog: 0xc8d2dc,
   stormFog: 0x686e78,
   clearDensity: 0.00058,
   stormDensity: 0.0026,
@@ -96,9 +96,9 @@ void main(){
   float cloudFloor = mix(0.5, mix(0.77, 0.24, smoothstep(0.18, 0.92, uClouds)), uTown);
   float cloud = smoothstep(cloudFloor, cloudFloor + 0.32, cells) * smoothstep(mix(-0.02, -0.04, uTown), 0.26, dir.y);
   if(uTown > 0.5) {
-    vec3 skyDay = mix(vec3(0.09, 0.36, 0.78), vec3(0.66, 0.80, 0.91), pow(max(low, 0.0), 2.2));
-    float warmBand = (0.35 + uTwilight * 0.65) * pow(max(low, 0.0), 4.8) * max(0.0, dot(dir.xz, uSun.xz) * 0.65 + 0.35);
-    skyDay += vec3(0.46, 0.24, 0.08) * warmBand;
+    vec3 skyDay = mix(vec3(0.08, 0.34, 0.78), vec3(0.72, 0.81, 0.88), pow(max(low, 0.0), 2.1));
+    float warmBand = (0.40 + uTwilight * 0.65) * pow(max(low, 0.0), 4.4) * max(0.0, dot(dir.xz, uSun.xz) * 0.65 + 0.35);
+    skyDay += vec3(0.56, 0.28, 0.09) * warmBand;
     colour = mix(colour, skyDay, uDay);
     float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
     float sun = (1.0 - smoothstep(0.013, 0.022, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
@@ -118,7 +118,7 @@ void main(){
   float moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * (1.0 - uDay);
   float halo = exp(-angle * 9.0);
   colour += vec3(0.75, 0.82, 1.0) * halo * uHalo * moonVisible * (1.0 - cloud * 0.5);
-  vec3 sunlitCloud = mix(vec3(0.96, 0.93, 0.88), vec3(0.46, 0.50, 0.55), smoothstep(0.50, 0.88, uClouds));
+  vec3 sunlitCloud = mix(vec3(0.98, 0.93, 0.84), vec3(0.46, 0.50, 0.55), smoothstep(0.50, 0.88, uClouds));
   colour = mix(colour, sunlitCloud, cloud * uDay * 0.82);
   colour += vec3(0.1, 0.11, 0.16) * cloud * (0.5 + 1.5 * exp(-angle * 3.0)) * (1.0 - uDay);
   float disc = 1.0 - smoothstep(0.03, 0.034, angle);

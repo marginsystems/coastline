@@ -12,7 +12,7 @@ import { surfaceMaps } from '../surfaces.ts';
 import { onGround } from '../ground-layers.ts';
 
 const STREET = {
-  roadPaint: 0xd8d8c9,
+  roadPaint: 0xd6d3c4,
   housing: 0x202325,
   pole: 0x9aa2a4,
   backplateBorder: 0xe6b822,
@@ -368,7 +368,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     const facing = board.side * 0.22;
     signage(board.point, board.title, board.subtitle, offset, facing, STREET.signY, STREET.highwaySupports);
   }
-  const paint = onGround(boxes(markings, roadPaint(STREET.roadPaint, 0.83)), 'paint');
+  const paint = onGround(boxes(markings, roadPaint(STREET.roadPaint, 0.86, true)), 'paint');
   paint.name = 'Malibu crossing paint';
   paint.receiveShadow = true;
   paint.layers.set(UNREFLECTED_LAYER);

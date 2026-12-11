@@ -121,7 +121,7 @@ float binder = mix(0.84, 1.12, smoothstep(0.21, 0.79, resurfacing));
 float distanceFilter = smoothstep(${ROAD.rippleFootprint.join(', ')}, roadFootprint);
 #include <map_fragment>
 diffuseColor.rgb *= binder * mix(1.04, 0.69, damp)
-  * (1.0 - wheelPath * 0.07 - puddle * 0.15 - pavingJoin * 0.18)
+  * (1.0 - wheelPath * 0.11 - puddle * 0.15 - pavingJoin * 0.18)
   * mix(0.93, 1.09, aggregate);`;
 
 const MALIBU_ASPHALT = `
@@ -251,7 +251,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
       .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}`)
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))
       .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * scan.g, ${glsl(TAR_SNAKES.roughness)}, tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
-roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
+roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) * (1.0 - wheelPath * 0.11) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SPECULAR_ANTIALIAS}\nnormal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.9, distanceFilter)));`)
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
@@ -263,19 +263,29 @@ roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) + shoulder * 
   } };
 }
 
-export function roadPaint(colour: number, roughness: number): THREE.MeshStandardMaterial {
+export function roadPaint(colour: number, roughness: number, scuffed = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
     transparent: true,
     depthWrite: false,
     ...groundOffset('paint'),
   });
+  material.customProgramCacheKey = () => scuffed ? 'malibu-road-paint-scuffed' : 'malibu-road-paint';
   const viewport: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 1) };
   material.onBeforeRender = (renderer) => {
     const target = renderer.getRenderTarget();
     if (target) viewport.value.set(target.width, target.height);
     else renderer.getDrawingBufferSize(viewport.value);
   };
+  const scuffShader = scuffed ? `
+float midPaint = 1.0 - smoothstep(0.035, 0.24, paintFootprint);
+float macroWear = filteredRoadNoise(vPaintWorld * 0.88 + vec2(11.3, 4.7), paintFootprint * 0.88);
+float tireBands = filteredRoadNoise(vec2(vPaintWorld.x * 1.45, vPaintWorld.y * 0.36) + vec2(3.1, 19.4), paintFootprint * 1.1);
+float tireGrime = smoothstep(0.42, 0.80, tireBands * 0.66 + macroWear * 0.34);
+float scuffFlake = smoothstep(0.62, 0.86, flecks * 0.44 + paintWeather * 0.34 + tireGrime * 0.34 - edgeDistance * 0.20) * midPaint;
+diffuseColor.rgb *= mix(1.0, 0.74, tireGrime * 0.58);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.082, 0.084, 0.088), scuffFlake * 0.65);
+diffuseColor.a *= 1.0 - scuffFlake * 0.34;` : '';
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uPaintViewport'] = viewport;
     shader.vertexShader = shader.vertexShader
@@ -297,7 +307,7 @@ float flecks = filteredRoadNoise(vPaintWorld * 37.0, paintFootprint * 37.0);
 float paintWeather = filteredRoadNoise(vPaintWorld * 3.6, paintFootprint * 3.6);
 float edgeDistance = min(vPaintAcross, 1.0 - vPaintAcross);
 float chipped = smoothstep(0.56, 0.82, flecks * 0.66 + paintWeather * 0.34 - edgeDistance * 0.32);
-diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.2 * paintWeather), vec3(0.078, 0.079, 0.081), chipped * nearPaint * 0.85);
+diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.2 * paintWeather), vec3(0.078, 0.079, 0.081), chipped * nearPaint * 0.85);${scuffShader}
 vec2 paintEdgeFootprint = max(fwidth(vPaintEdge.xy), vec2(0.00001));
 diffuseColor.a *= paintAxis(vPaintEdge.x, paintEdgeFootprint.x, vPaintEdge.z) * paintAxis(vPaintEdge.y, paintEdgeFootprint.y, vPaintEdge.w);`);
   };

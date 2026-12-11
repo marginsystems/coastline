@@ -177,7 +177,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const curbFaces = onGround(new THREE.Mesh(mergeGeometries(curbs), streetConcrete(true, surface.wetness)), 'pavement');
   curbFaces.name = 'Malibu rolled concrete curbs';
   curbFaces.receiveShadow = true;
-  const gutterPans = onGround(new THREE.Mesh(mergeGeometries(gutters), streetConcrete(false, surface.wetness)), 'lot');
+  const gutterPans = onGround(new THREE.Mesh(mergeGeometries(gutters), streetConcrete(false, surface.wetness, true)), 'lot');
   gutterPans.name = 'Malibu American concrete gutter pans';
   gutterPans.receiveShadow = true;
   const traces = onGround(sidewalkTraces(streetWalks), 'marks');
