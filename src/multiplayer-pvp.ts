@@ -71,7 +71,28 @@ export const PVP_RULES = {
   boomCooldownMs: 6000,
   boomDrivingWindowMs: 2500,
   boomLabel: 'Car Explosion',
+  remoteBuildHearingRange: 65,
+  remoteBreakSparkCount: 12,
+  remoteBreakSparkColor: 0xd9a05b,
 } as const;
+
+export function classifyRemoteHitFeedback(
+  driving: boolean,
+  headshot: boolean,
+  shieldBefore: number,
+  damage: number,
+): { readonly tier: DamageTier; readonly shieldBroken: boolean } {
+  if (driving) return { tier: 'vehicle', shieldBroken: false };
+  const shieldBroken = shieldBefore > 0 && damage >= shieldBefore;
+  const tier: DamageTier = headshot
+    ? 'head'
+    : shieldBroken
+      ? 'shieldBreak'
+      : shieldBefore > 0
+        ? 'shield'
+        : 'body';
+  return { tier, shieldBroken };
+}
 
 export function incomingCarDamage(validDamage: number, weapon: WeaponId): number {
   const def = WEAPONS[weapon];
@@ -334,18 +355,13 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     commitShotRemoteHit(evt, hit) {
       if (!hit.remote.owaId) return;
       const damage = Math.min(hit.damage, OWA_RT.maxHitDamage);
-      const tier: DamageTier = hit.driving
-        ? 'vehicle'
-        : hit.headshot
-          ? 'head'
-          : hit.remote.player.shield > 0
-            ? 'shield'
-            : 'body';
-      deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, tier);
+      const feedback = classifyRemoteHitFeedback(hit.driving, hit.headshot, hit.remote.player.shield, damage);
+      deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier);
       deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();
       else deps.combatSfx.playHit(hit.headshot, false);
+      if (feedback.shieldBroken) deps.combatSfx.playShieldBreak();
       outgoingHits.set(hit.remote.owaId, { at: performance.now(), mostWanted: hit.remote.kills >= PVP_RULES.mostWantedKills });
       deps.net.sendEvent({
         k: 'hit',
@@ -432,7 +448,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const vy = clamp(PVP_RULES.ramLiftBase + speed * PVP_RULES.ramLiftPerSpeed, PVP_RULES.ramLiftMin, PVP_RULES.ramLiftMax);
         deps.audio.play('impact', PVP_RULES.ramImpactVolume);
         deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
-        deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, 'body');
+        const feedback = classifyRemoteHitFeedback(false, false, r.player.shield, dmg);
+        deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, feedback.tier);
+        if (feedback.shieldBroken) deps.combatSfx.playShieldBreak();
         outgoingHits.set(r.owaId, { at: performance.now(), mostWanted: r.kills >= PVP_RULES.mostWantedKills });
         deps.net.sendEvent({ k: 'ram', to: r.owaId, d: dmg, vx, vy, vz, fx: heroVeh.car.x, fz: heroVeh.car.z });
       }
@@ -507,7 +525,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           if (placed) {
             rememberPiece(placed, true);
             deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
-            deps.combatSfx.playBuild();
+            if (Math.hypot(event.x - me.player.x, event.z - me.player.z) < PVP_RULES.remoteBuildHearingRange) {
+              deps.combatSfx.playBuild();
+            }
           }
         }
       } else if (event.k === 'bbreak') {
@@ -524,6 +544,16 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           deps.sim.builds.pieces.splice(idx, 1);
           deps.sim.builds.version++;
           deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
+          deps.fx.spawnImpactSparks(
+            piece.x,
+            piece.y + BUILD_GRID.height * 0.5,
+            piece.z,
+            PVP_RULES.remoteBreakSparkCount,
+            PVP_RULES.remoteBreakSparkColor,
+          );
+          if (Math.hypot(piece.x - me.player.x, piece.z - me.player.z) < PVP_RULES.remoteBuildHearingRange) {
+            deps.combatSfx.playHammer(true);
+          }
         }
       } else if (event.k === 'drop') {
         if (deps.net.hostId !== fromId) return;
