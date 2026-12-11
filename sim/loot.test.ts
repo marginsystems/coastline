@@ -98,4 +98,8 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
     assert.ok(item.z <= 5.4, `elimination drop must avoid wall at z>5.4, got z=${item.z}`);
     assert.ok(Math.abs(item.y - wallWorld.groundAt(item.x, item.z)) < 1e-6, 'mid-air elimination loot must ground cleanly');
   }
+
+  const oceanWorld = { groundAt: () => -3, isDeepWater: () => true, blockedAt: () => null };
+  const oceanDrops = dropEliminationLoot(walledState, 0, 0, 800, inv, true, oceanWorld);
+  assert.equal(oceanDrops.length, 0, 'eliminations over deep ocean must skip unreachable underwater loot drops');
 });
