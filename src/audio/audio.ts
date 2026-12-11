@@ -67,6 +67,7 @@ export interface AudioFrame {
   readonly rain: number;
   readonly shelter?: number;
   readonly pursuit?: number;
+  readonly engineScale?: number;
 }
 
 export interface GameAudio {
@@ -114,6 +115,15 @@ export function engineToneGain(shelter: number, boosting: boolean, racing: boole
   return MIX.tunnelResonanceDb * clamp01(shelter)
     + (boosting ? MIX.nitroPresenceDb : 0)
     + (racing ? clamp01(throttle) * MIX.throttleGrowlDb : 0);
+}
+
+export function computeEngineVolume(frame: Pick<AudioFrame, 'racing' | 'throttle' | 'rpm' | 'engineScale'>): number {
+  const scale = frame.engineScale === undefined ? 1 : clamp01(frame.engineScale);
+  if (scale <= 0) return 0;
+  const base = frame.racing
+    ? MIX.engine * (MIX.engineBaseShare + MIX.engineThrottleShare * clamp01(frame.throttle) + MIX.engineRpmShare * clamp01(frame.rpm))
+    : MIX.engine * MIX.lobbyEngine;
+  return base * scale;
 }
 
 export function createAudio(): GameAudio {
@@ -320,9 +330,7 @@ export function createAudio(): GameAudio {
       if (!rig || !loaded) return;
       const speed01 = clamp01(frame.speed / MIX.speedRef);
       const shelter = clamp01(frame.shelter ?? 0);
-      const engineVolume = frame.racing
-        ? MIX.engine * (MIX.engineBaseShare + MIX.engineThrottleShare * frame.throttle + MIX.engineRpmShare * frame.rpm)
-        : MIX.engine * MIX.lobbyEngine;
+      const engineVolume = computeEngineVolume(frame);
       const mix = engineMix(frame.racing ? frame.rpm : 0.2, availableLoops);
       for (const layer of ENGINE_LAYERS) {
         const part = mix.find((entry) => entry.name === layer);
@@ -336,11 +344,11 @@ export function createAudio(): GameAudio {
       setLoop('rain-loop', MIX.rain * frame.rain);
       setLoop('rain-heavy-loop', MIX.rain * MIX.heavyRainShare * heavyRain);
       const windShelter = 1 - shelter * (1 - MIX.tunnelWindKeep);
-      setLoop('wind-loop', MIX.wind * speed01 * speed01 * windShelter, 0.8 + speed01 * 0.5);
-      setLoop('road-wet-loop', frame.onRoad ? MIX.road * speed01 * frame.rain : 0, 0.8 + speed01 * 0.5);
-      setLoop('gravel-loop', !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0, 0.8 + speed01 * 0.6);
-      setLoop('scrape-loop', frame.wallContact ? MIX.scrape * clamp01(frame.speed / MIX.scrapeSpeedRef) : 0, 0.8 + speed01 * 0.5);
-      setLoop('nitro-loop', frame.boosting ? MIX.nitro : 0, MIX.nitroBaseRate + speed01 * MIX.nitroSpeedRate);
+      setLoop('wind-loop', frame.racing ? MIX.wind * speed01 * speed01 * windShelter : 0, 0.8 + speed01 * 0.5);
+      setLoop('road-wet-loop', frame.racing && frame.onRoad ? MIX.road * speed01 * frame.rain : 0, 0.8 + speed01 * 0.5);
+      setLoop('gravel-loop', frame.racing && !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0, 0.8 + speed01 * 0.6);
+      setLoop('scrape-loop', frame.racing && frame.wallContact ? MIX.scrape * clamp01(frame.speed / MIX.scrapeSpeedRef) : 0, 0.8 + speed01 * 0.5);
+      setLoop('nitro-loop', frame.racing && frame.boosting ? MIX.nitro : 0, MIX.nitroBaseRate + speed01 * MIX.nitroSpeedRate);
       const pursuit = clamp01(frame.pursuit ?? 0);
       setLoop('police-siren-loop', pursuit > 0.01 ? MIX.siren * pursuit : 0, 0.94 + pursuit * 0.14);
       const now = rig.context.currentTime;

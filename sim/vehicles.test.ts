@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DT } from './clock.ts';
-import { findSafeExitSpot, nearestEnterableVehicle, spawnVehicles, stepVehicle, VEHICLE_SIM, type ExitWorldQuery } from './vehicles.ts';
+import { M } from './dmath.ts';
+import {
+  findSafeExitSpot,
+  nearestEnterableVehicle,
+  resetVehicleToRoad,
+  resolveVehicleContacts,
+  spawnVehicles,
+  stepVehicle,
+  stepVehicleWrecks,
+  VEHICLE_SIM,
+  type ExitWorldQuery,
+} from './vehicles.ts';
+import { placeCar } from './world/drive.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { createWorld } from './world.ts';
 
@@ -76,4 +88,84 @@ test('findSafeExitSpot avoids wall capsule clips, prefers dry ground over deep w
     Math.abs(roofExit.y - (VEHICLES[coupe.kind].height + VEHICLE_SIM.roofExitLift)) < 1e-6,
     `boxed-in roof fallback must place player on roof, got y=${roofExit.y}`,
   );
+});
+
+test('resolveVehicleContacts ignores vertically separated airborne cars jumping over a parked roof', () => {
+  const world = createWorld();
+  const vehicles = spawnVehicles(world.map.vehicleSpawns.slice(0, 2), world);
+  const a = vehicles[0];
+  const b = vehicles[1];
+  assert.ok(a && b);
+
+  const ground = world.groundAt(a.car.x, a.car.z);
+  placeCar(a.car, a.air, a.car.x, a.car.z, 0);
+  placeCar(b.car, b.air, a.car.x, a.car.z + 3.2, 0);
+  a.air.y = ground + VEHICLES[b.kind].height + 0.5;
+  a.car.vx = 0;
+  a.car.vz = 32;
+  a.car.speed = 32;
+  b.air.y = ground;
+  b.car.vx = 0;
+  b.car.vz = 0;
+  b.car.speed = 0;
+
+  resolveVehicleContacts([a, b]);
+  assert.equal(a.car.vz, 32);
+  assert.equal(b.car.speed, 0);
+  assert.equal(a.car.impact, 0);
+
+  a.air.y = ground;
+  resolveVehicleContacts([a, b]);
+  assert.ok(a.car.vz < 32 && b.car.speed > 0, 'ground-level overlap must transfer momentum');
+});
+
+test('stepVehicleWrecks defers respawn when an observer or another vehicle occupies the spawn point', () => {
+  const world = createWorld();
+  const vehicles = spawnVehicles(world.map.vehicleSpawns.slice(0, 2), world);
+  const wreck = vehicles[0];
+  const blocker = vehicles[1];
+  assert.ok(wreck && blocker);
+
+  const farX = wreck.spawn.x + 120;
+  const farZ = wreck.spawn.z + 120;
+  placeCar(wreck.car, wreck.air, farX, farZ, 0);
+  wreck.hp = 0;
+  wreck.wreckTimer = VEHICLE_SIM.wreckRespawnSeconds;
+
+  const blockedByObserver = stepVehicleWrecks([wreck], [{ x: wreck.spawn.x, z: wreck.spawn.z }], world, 0.1);
+  assert.equal(blockedByObserver.length, 0);
+  assert.equal(wreck.hp, 0);
+
+  placeCar(blocker.car, blocker.air, wreck.spawn.x, wreck.spawn.z, 0);
+  const blockedByVehicle = stepVehicleWrecks([wreck, blocker], [], world, 0.1);
+  assert.equal(blockedByVehicle.length, 0);
+  assert.equal(wreck.hp, 0);
+
+  placeCar(blocker.car, blocker.air, wreck.spawn.x + 40, wreck.spawn.z + 40, 0);
+  const cleared = stepVehicleWrecks([wreck, blocker], [], world, 0.1);
+  assert.deepEqual(cleared, [wreck.id]);
+  assert.equal(wreck.hp, VEHICLE_SIM.maxHp);
+});
+
+test('resetVehicleToRoad picks a nearby clear road slot when another vehicle occupies the default lane spot', () => {
+  const world = createWorld();
+  const vehicles = spawnVehicles(world.map.vehicleSpawns.slice(0, 2), world);
+  const car = vehicles[0];
+  const parked = vehicles[1];
+  assert.ok(car && parked);
+
+  resetVehicleToRoad(car, world, []);
+  const primaryX = car.car.x;
+  const primaryZ = car.car.z;
+
+  placeCar(parked.car, parked.air, primaryX, primaryZ, car.car.yaw);
+  placeCar(car.car, car.air, primaryX + 1.5, primaryZ, 0);
+
+  resetVehicleToRoad(car, world, [car, parked]);
+  const separation = M.hypot(car.car.x - parked.car.x, car.car.z - parked.car.z);
+  assert.ok(
+    separation >= VEHICLE_SIM.spawnVehicleClearRadius - 1e-3,
+    `expected reset coupe to clear parked car by >= ${VEHICLE_SIM.spawnVehicleClearRadius}m, got ${separation.toFixed(2)}m`,
+  );
+  assert.equal(world.isDeepWater(car.car.x, car.car.z), false);
 });
