@@ -56,3 +56,29 @@ test('Malibu drift zones start bidirectionally, score active drifts, pay star+PB
   const offCourse = stepDriftZones(state, surf.gateB.x, gy, surf.gateB.z + 500, 22, 0, false, false, true, true, false, 0.1);
   assert.ok(offCourse && offCourse.kind === 'drift-zone-cancelled' && offCourse.reason === 'off-course');
 });
+
+test('drift zones score negative and positive signed car slip symmetrically', () => {
+  const world = createWorld();
+  const surf = DRIFT_ZONES[0];
+  assert.ok(surf);
+  const gy = world.groundAt(surf.gateA.x, surf.gateA.z);
+  const fx = M.sin(surf.gateA.yaw);
+  const fz = M.cos(surf.gateA.yaw);
+
+  const runWithSlip = (signedSlip: number): number => {
+    const s = createDriftZoneState(world);
+    stepDriftZones(s, surf.gateA.x - fx * 4, gy, surf.gateA.z - fz * 4, 24, 0, false, false, true, true, false, 0.1);
+    const start = stepDriftZones(s, surf.gateA.x + fx * 4, gy, surf.gateA.z + fz * 4, 24, signedSlip, true, false, true, true, false, 0.1);
+    assert.ok(start && start.kind === 'drift-zone-started');
+    for (let i = 0; i < 20; i++) {
+      const x = surf.gateA.x + 12 + i * 5;
+      stepDriftZones(s, x, gy, surf.gateA.z, 25, signedSlip, true, false, true, true, false, 0.15);
+    }
+    return s.score;
+  };
+
+  const posScore = runWithSlip(0.72);
+  const negScore = runWithSlip(-0.72);
+  assert.ok(posScore > 1000, 'positive slip must earn drift zone points');
+  assert.ok(Math.abs(negScore - posScore) < 1e-6, `negative slip must score identically to positive slip (${negScore} vs ${posScore})`);
+});

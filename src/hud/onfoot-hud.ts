@@ -135,7 +135,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const vitals = el('div', 'of-vitals');
   const hpFill = el('div', 'of-bar-fill hp');
   const shFill = el('div', 'of-bar-fill sh');
-  const hpVal = el('span', 'of-val', '100');
+  const hpVal = el('span', 'of-val hp-val', '100');
   const shVal = el('span', 'of-val', '50');
   const woodVal = el('span', 'of-wood', 'WOOD 300');
   const statsVal = el('span', 'of-stats', '$0 · 0K');
@@ -317,6 +317,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
 
       lockHint.hidden = locked || !p.alive;
 
+      vitals.dataset['lowHp'] = p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold ? 'on' : 'off';
       hpFill.style.width = `${Math.max(0, Math.min(100, p.hp))}%`;
       shFill.style.width = `${Math.max(0, Math.min(100, p.shield))}%`;
       hpVal.textContent = String(Math.ceil(p.hp));

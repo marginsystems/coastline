@@ -112,8 +112,9 @@
   position: fixed;
   left: 50%;
   top: 42%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(0.94);
   z-index: 10;
+  max-width: min(760px, calc(100vw - 32px));
   padding: 12px 24px;
   border-radius: 8px;
   background: rgba(12, 8, 12, 0.85);
@@ -122,14 +123,18 @@
   font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.1em;
+  text-align: center;
   color: #ff6b5b;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.16s ease;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-dead-banner.show {
   opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
 }
 
 .drive-exit-hint {
@@ -261,6 +266,7 @@
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   opacity: 0;
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-reload-ring[data-action='heal-hp'] {
@@ -315,7 +321,7 @@
   position: absolute;
   left: 50%;
   bottom: calc(100% + 12px);
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(6px);
   box-sizing: border-box;
   width: max-content;
   max-width: 100%;
@@ -330,11 +336,14 @@
   text-transform: uppercase;
   color: #f3f6fb;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-prompt.show {
   opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 .of-lock-hint {
@@ -402,6 +411,19 @@
   background: rgba(8, 10, 18, 0.72);
   border: 1px solid rgba(243, 246, 251, 0.14);
   backdrop-filter: blur(8px);
+  transition: border-color var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.of-vitals[data-low-hp='on'] {
+  border-color: rgba(255, 90, 74, 0.56);
+}
+
+.of-vitals[data-low-hp='on'] .of-bar-fill.hp {
+  background: linear-gradient(90deg, #dc2626, #ff5a4a);
+}
+
+.of-vitals[data-low-hp='on'] .hp-val {
+  color: #ff7a6b;
 }
 
 .of-bar-row {
@@ -548,6 +570,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    border-color var(--spring-snappy-ms) var(--spring-snappy),
+    box-shadow var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-slot.active {
