@@ -10,6 +10,8 @@ export const COMBAT_IND = {
   minimapClearY: 258,
   minimapRampPx: 96,
   waypointHeight: 3.4,
+  behindCamZ: -0.05,
+  minDirLen: 1e-4,
   minDistanceSq: 0.01,
 } as const;
 
@@ -87,24 +89,31 @@ export function projectWaypoint(
   const halfW = width * 0.5;
   const halfH = height * 0.5;
   camLocal.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ).applyMatrix4(camera.matrixWorldInverse);
-  const behind = camLocal.z >= -0.05;
-  ndcPos.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ).project(camera);
-  let sx = (ndcPos.x * 0.5 + 0.5) * width;
-  let sy = (0.5 - ndcPos.y * 0.5) * height;
-  if (behind) {
-    sx = width - sx;
-    sy = height - sy;
-  }
+  const behind = camLocal.z >= COMBAT_IND.behindCamZ;
   const minX = COMBAT_IND.edgePadPx;
   const maxX = Math.max(minX, width - COMBAT_IND.edgePadPx);
   const minY = COMBAT_IND.topPadPx;
   const maxY = Math.max(minY, height - COMBAT_IND.bottomPadPx);
-  const inside = !behind && sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
-  if (inside) {
-    return { x: sx, y: pushBelowMinimap(sx, sy, maxY), offscreen: false, angleDeg: 0 };
+  let dx: number;
+  let dy: number;
+  if (!behind) {
+    ndcPos.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ).project(camera);
+    const sx = (ndcPos.x * 0.5 + 0.5) * width;
+    const sy = (0.5 - ndcPos.y * 0.5) * height;
+    const inside = sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+    if (inside) {
+      return { x: sx, y: pushBelowMinimap(sx, sy, maxY), offscreen: false, angleDeg: 0 };
+    }
+    dx = sx - halfW;
+    dy = sy - halfH;
+  } else {
+    dx = camLocal.x;
+    dy = -camLocal.y;
+    if (Math.hypot(dx, dy) < COMBAT_IND.minDirLen) {
+      dx = 0;
+      dy = 1;
+    }
   }
-  const dx = sx - halfW;
-  const dy = sy - halfH;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len;
   const uy = dy / len;

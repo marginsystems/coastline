@@ -35,6 +35,11 @@ export const MOVE = {
   mantleMaxHeight: 1.48,
   mantleMinHeight: 0.48,
   mantleDuration: 0.46,
+  mantleProbeDist: 0.78,
+  mantleProbeBottomLift: 0.22,
+  mantleClearTopLift: 0.08,
+  mantleMaxVy: 4,
+  ragdollForceRecoverSeconds: 2.5,
   approachSpeed: 3.4,
   boardSeconds: 0.62,
   exitSeconds: 0.54,
@@ -169,6 +174,9 @@ export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: 
   p.vz = vz;
   p.grounded = false;
   p.sliding = false;
+  p.crouched = false;
+  p.sprinting = false;
+  p.height = MOVE.standHeight;
   p.mantle = null;
   p.chute = 'none';
   const speed = M.hypot(vx, vz);
@@ -192,8 +200,10 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
     p.vx *= -0.35;
     p.vz *= -0.35;
   } else {
-    p.x = nx;
-    p.z = nz;
+    const bounds = world.malibu.map.bounds;
+    const pad = WORLD_PHYS.playerRadius + 1;
+    p.x = clamp(nx, bounds.minX + pad, bounds.maxX - pad);
+    p.z = clamp(nz, bounds.minZ + pad, bounds.maxZ - pad);
   }
   const g = world.groundAt(p.x, p.z);
   if (ny <= g) {
@@ -220,7 +230,7 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   rd.roll = wrapAngle(rd.roll + rd.spin * dt * (hSpeed > 0.6 ? 1 : 0.2));
   if (p.alive) {
     rd.timer -= dt;
-    if (rd.timer <= 0 && hSpeed < 1.2 && p.grounded) {
+    if ((rd.timer <= 0 && hSpeed < 1.2 && p.grounded) || rd.timer <= -MOVE.ragdollForceRecoverSeconds) {
       p.ragdoll = null;
       p.vx = 0;
       p.vz = 0;
@@ -450,13 +460,13 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     p.coyote = 0;
     p.jumpBuf = 0;
     p.jumpEvent = true;
-  } else if (wantJump && !p.grounded && p.vy < 4) {
-    const probeX = p.x + sinY * 0.78;
-    const probeZ = p.z + cosY * 0.78;
-    const obstacle = world.blockedAt(probeX, p.y + 0.22, probeZ, p.height);
+  } else if (p.jumpBuf > 0 && !p.grounded && p.vy < MOVE.mantleMaxVy) {
+    const probeX = p.x + sinY * MOVE.mantleProbeDist;
+    const probeZ = p.z + cosY * MOVE.mantleProbeDist;
+    const obstacle = world.blockedAt(probeX, p.y + MOVE.mantleProbeBottomLift, probeZ, p.height);
     if (obstacle) {
       const climb = obstacle.maxY - p.y;
-      if (climb >= MOVE.mantleMinHeight && climb <= MOVE.mantleMaxHeight && !world.blockedAt(probeX, obstacle.maxY + 0.08, probeZ, MOVE.standHeight)) {
+      if (climb >= MOVE.mantleMinHeight && climb <= MOVE.mantleMaxHeight && !world.blockedAt(probeX, obstacle.maxY + MOVE.mantleClearTopLift, probeZ, MOVE.standHeight)) {
         p.mantle = {
           t: 0,
           dur: MOVE.mantleDuration,
@@ -470,6 +480,10 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
           dz: cosY,
           rise: climb,
         };
+        p.jumpBuf = 0;
+        p.sliding = false;
+        p.crouched = false;
+        p.height = MOVE.standHeight;
         p.vx = 0;
         p.vy = 0;
         p.vz = 0;

@@ -187,6 +187,10 @@ export function completeHealUse(
 }
 
 export function swapWeaponSlot(inv: Inventory): boolean {
+  if (inv.activeSlot > 2) {
+    const preferred = inv.lastWeaponSlot + 1;
+    return selectHotbar(inv, preferred) || selectHotbar(inv, preferred === 1 ? 2 : 1);
+  }
   const next = inv.activeSlot === 1 ? 2 : 1;
   return selectHotbar(inv, next);
 }
@@ -213,7 +217,10 @@ export function pickupWeapon(inv: Inventory, id: WeaponId, rarity: Rarity, mag: 
     if (existing && existing.id === id) {
       if (incomingRank > RARITY_INDEX[existing.rarity]) {
         inv.slots[i] = incoming;
-        if (inv.activeSlot === i + 1) inv.reloading = 0;
+        if (inv.activeSlot === i + 1) {
+          inv.reloading = 0;
+          inv.reloadTotal = 0;
+        }
         return existing;
       }
       if (!forceSwap) return null;
@@ -238,6 +245,7 @@ export function pickupWeapon(inv: Inventory, id: WeaponId, rarity: Rarity, mag: 
   inv.activeSlot = replaceIdx + 1;
   inv.lastWeaponSlot = replaceIdx;
   inv.reloading = 0;
+  inv.reloadTotal = 0;
   return dropped;
 }
 

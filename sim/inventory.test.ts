@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { completeHealUse, createInventory, formatWeaponSwapPrompt, giveFreeroamLoadout, pickQuickHeal, tryStartHeal } from './inventory.ts';
+import { completeHealUse, createInventory, formatWeaponSwapPrompt, giveFreeroamLoadout, pickQuickHeal, pickupWeapon, startReload, swapWeaponSlot, tryStartHeal } from './inventory.ts';
 
 test('pickQuickHeal prioritizes critical HP, shields when healthy, and smart sizing', () => {
   const inv = createInventory();
@@ -53,4 +53,26 @@ test('formatWeaponSwapPrompt distinguishes equip, rarity upgrade, and replacemen
   assert.equal(formatWeaponSwapPrompt(inv, 'sniper', 'rare'), '[F] Swap Rare Sniper Rifle (replaces Assault Rifle)');
   inv.activeSlot = 2;
   assert.equal(formatWeaponSwapPrompt(inv, 'smg', 'epic'), '[F] Swap Epic SMG (replaces Pump Shotgun)');
+});
+
+test('swapWeaponSlot restores lastWeaponSlot from heal slot and pickupWeapon clears reloadTotal', () => {
+  const inv = createInventory();
+  giveFreeroamLoadout(inv);
+  inv.activeSlot = 2;
+  inv.lastWeaponSlot = 1;
+  assert.equal(tryStartHeal(inv, 'small_shield', 100, 50), true);
+  assert.equal(inv.activeSlot, 6);
+
+  assert.equal(swapWeaponSlot(inv), true);
+  assert.equal(inv.activeSlot, 2, 'swapping off a heal slot must restore the previously held weapon slot');
+  assert.equal(inv.using, null);
+
+  const weapon = inv.slots[1];
+  assert.ok(weapon);
+  weapon.mag = 0;
+  assert.equal(startReload(inv), true);
+  assert.ok(inv.reloadTotal > 0);
+  pickupWeapon(inv, 'shotgun', 'epic', 6, false);
+  assert.equal(inv.reloading, 0);
+  assert.equal(inv.reloadTotal, 0, 'rarity upgrade on active slot must clear reloadTotal');
 });
