@@ -82,7 +82,7 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
 ];
 
 export type SprintEvent =
-  | { readonly kind: 'sprint-started'; readonly courseName: string; readonly gateCount: number }
+  | { readonly kind: 'sprint-started'; readonly courseName: string; readonly gateCount: number; readonly parSeconds: number }
   | { readonly kind: 'sprint-gate'; readonly index: number; readonly total: number; readonly elapsed: number; readonly splitDelta: number | null; readonly reward: number; readonly gateName: string }
   | { readonly kind: 'sprint-finished'; readonly courseId: string; readonly courseName: string; readonly elapsed: number; readonly parSeconds: number; readonly beatPar: boolean; readonly newBest: boolean; readonly reward: number }
   | { readonly kind: 'sprint-cancelled'; readonly reason: 'manual' | 'abandoned' };
@@ -258,7 +258,7 @@ export function startSprint(
   state.hasPrev = true;
   state.firstGateArmed = false;
   state.currentSplits = [];
-  return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length };
+  return { kind: 'sprint-started', courseName: course.name, gateCount: state.gates.length, parSeconds: course.parSeconds };
 }
 
 export function cancelSprint(state: SprintState, reason: 'manual' | 'abandoned' = 'manual'): SprintEvent | null {

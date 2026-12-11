@@ -3,6 +3,7 @@ import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { SimEvent } from '../sim/combat.ts';
 import { SIM_RULES, type CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
+import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -210,8 +211,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
     } else if (evt.kind === 'vehicle-explode') {
       bigBlast(s, evt.x, evt.y, evt.z, evt.vehicleId <= 0);
-      if (evt.driverId === 1) s.hud.toast('Your coupe exploded · a fresh one respawns in 22s', 'bad');
-      else if (evt.vehicleId > 0) s.hud.toast('Vehicle wrecked · fresh coupe respawns in 22s', 'best');
+      if (evt.driverId === 1) s.hud.toast(`Your coupe exploded · a fresh one respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'bad');
+      else if (evt.vehicleId > 0) s.hud.toast(`Vehicle wrecked · fresh coupe respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'best');
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       s.onFootHud.flashDamaged(evt.shieldBroken);

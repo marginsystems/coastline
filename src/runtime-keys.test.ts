@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BUILD_GRID } from '../sim/building.ts';
-import { evaluateBuildClick } from './runtime-keys.ts';
+import { VEHICLE_SIM } from '../sim/vehicles.ts';
+import { evaluateBuildClick, formatWreckedRecallToast } from './runtime-keys.ts';
 
 test('evaluateBuildClick distinguishes insufficient wood, blocked placement, and valid build clicks', () => {
   const lowWood = evaluateBuildClick(BUILD_GRID.materialCost - 1, true);
@@ -14,4 +15,19 @@ test('evaluateBuildClick distinguishes insufficient wood, blocked placement, and
 
   const valid = evaluateBuildClick(BUILD_GRID.materialCost, true);
   assert.equal(valid.ok, true);
+});
+
+test('formatWreckedRecallToast reports respawn countdown and wreck clearance distance', () => {
+  assert.equal(
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds - 8.2, 5),
+    'Coupe wrecked · respawning in 9s',
+  );
+  assert.equal(
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius - 6.3),
+    'Step back from wreck (7m) to respawn coupe',
+  );
+  assert.equal(
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 1, VEHICLE_SIM.wreckClearRadius + 4),
+    'Coupe respawning now',
+  );
 });
