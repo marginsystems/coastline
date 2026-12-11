@@ -12,8 +12,13 @@ export const INPUT_TUNE = {
   wheelSwapCooldownMs: 180,
 } as const;
 
-export function shouldAcceptWheelSwap(deltaY: number, nowMs: number, lastSwapMs: number): boolean {
-  return Math.abs(deltaY) > INPUT_TUNE.wheelDeadzonePx && nowMs - lastSwapMs >= INPUT_TUNE.wheelSwapCooldownMs;
+export function stepWheelSwap(
+  deltaY: number,
+  nowMs: number,
+  lastEventMs: number,
+): { readonly swap: boolean; readonly lastEventMs: number } {
+  if (Math.abs(deltaY) <= INPUT_TUNE.wheelDeadzonePx) return { swap: false, lastEventMs };
+  return { swap: nowMs - lastEventMs >= INPUT_TUNE.wheelSwapCooldownMs, lastEventMs: nowMs };
 }
 
 export interface DriveLook {
@@ -68,7 +73,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let fireEdge = false;
   let swapEdge = false;
   let slotEdge = 0;
-  let lastWheelSwapMs = -Infinity;
+  let lastWheelEventMs = -Infinity;
   const weaponSwapHandlers: (() => void)[] = [];
   const cmdQueue: SimCommand[] = [];
 
@@ -160,9 +165,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
 
   win.addEventListener('wheel', (e) => {
     if (!locked || lastDriving) return;
-    const now = performance.now();
-    if (shouldAcceptWheelSwap(e.deltaY, now, lastWheelSwapMs)) {
-      lastWheelSwapMs = now;
+    const res = stepWheelSwap(e.deltaY, performance.now(), lastWheelEventMs);
+    lastWheelEventMs = res.lastEventMs;
+    if (res.swap) {
       swapEdge = true;
       for (const h of weaponSwapHandlers) h();
     }

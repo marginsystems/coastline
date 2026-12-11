@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN } from '../sim/input.ts';
-import { createControls, INPUT_TUNE, shouldAcceptWheelSwap } from './input.ts';
+import { createControls, INPUT_TUNE, stepWheelSwap } from './input.ts';
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -139,11 +139,23 @@ test('pointer lock falls back cleanly when unsupported and retries without firin
   assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
 });
 
-test('shouldAcceptWheelSwap filters tiny jitter and debounces rapid trackpad bursts', () => {
-  assert.equal(shouldAcceptWheelSwap(2, 1000, -Infinity), false);
-  assert.equal(shouldAcceptWheelSwap(12, 1000, -Infinity), true);
-  assert.equal(shouldAcceptWheelSwap(12, 1000 + INPUT_TUNE.wheelSwapCooldownMs - 10, 1000), false);
-  assert.equal(shouldAcceptWheelSwap(-12, 1000 + INPUT_TUNE.wheelSwapCooldownMs, 1000), true);
+test('stepWheelSwap filters jitter and debounces sustained trackpad momentum tails to one swap', () => {
+  const jitter = stepWheelSwap(2, 1000, -Infinity);
+  assert.equal(jitter.swap, false);
+  assert.equal(jitter.lastEventMs, -Infinity);
+
+  const first = stepWheelSwap(18, 1000, jitter.lastEventMs);
+  assert.equal(first.swap, true);
+  assert.equal(first.lastEventMs, 1000);
+
+  let last = first.lastEventMs;
+  for (const t of [1080, 1160, 1240, 1320, 1400]) {
+    const tail = stepWheelSwap(12, t, last);
+    assert.equal(tail.swap, false, `momentum event at ${t}ms stays suppressed`);
+    last = tail.lastEventMs;
+  }
+  const nextFlick = stepWheelSwap(-14, last + INPUT_TUNE.wheelSwapCooldownMs, last);
+  assert.equal(nextFlick.swap, true, 'fresh flick after momentum stops triggers next swap');
 });
 
 test('ControlLeft emits crouch edge for sprint-sliding and wheel swap notifies listeners once per flick', () => {
