@@ -160,6 +160,17 @@ try {
   const driveCash = (await page.locator('.score .cash').textContent().catch(() => '')) ?? '';
   check(/^\$\d/.test(driveCash.trim()), `Driving HUD displays live cash balance (${driveCash.trim()})`);
 
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.press('KeyJ');
+  await page.keyboard.up('ShiftLeft');
+  const sawCourseToast = await page.waitForFunction(
+    () => (document.querySelector('.toast')?.textContent ?? '').includes('COURSE  ·  '),
+    undefined,
+    { timeout: 2500 },
+  ).then(() => true).catch(() => false);
+  const courseToastText = (await page.locator('.toast').textContent().catch(() => '')) ?? '';
+  check(sawCourseToast, `Shift+J cycles Malibu Street Sprint course (${courseToastText})`);
+
   await page.keyboard.press('KeyJ');
   await page.waitForTimeout(350);
   const sprintObj = (await page.locator('.of-objective').textContent()) ?? '';

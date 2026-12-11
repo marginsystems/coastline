@@ -5,6 +5,8 @@ import {
   cancelSprint,
   createSprintState,
   currentSprintGate,
+  cycleSprintCourse,
+  formatSprintCourseLabel,
   nextSprintGate,
   parseSprintBestTimes,
   parseSprintRecords,
@@ -94,4 +96,42 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
   startSprint(state, world, 0, 220, 'downtown-circuit');
   const manual = cancelSprint(state, 'manual');
   assert.ok(manual && manual.kind === 'sprint-cancelled' && manual.reason === 'manual');
+
+  const pickerState = createSprintState({ 'latigo-canyon-touge': 88.4 });
+  const c0 = cycleSprintCourse(pickerState);
+  const c1 = cycleSprintCourse(pickerState);
+  const c2 = cycleSprintCourse(pickerState);
+  assert.equal(c0.id, 'downtown-circuit');
+  assert.equal(c1.id, 'coast-harbor-run');
+  assert.equal(c2.id, 'latigo-canyon-touge');
+  assert.ok(formatSprintCourseLabel(c2, pickerState.bestTimes[c2.id]).includes('PB 88.4s'));
+  const pickedStart = startSprint(pickerState, world, 0, 220);
+  assert.equal(pickedStart.kind, 'sprint-started');
+  assert.equal(pickerState.activeCourseId, 'latigo-canyon-touge');
+  assert.equal(pickerState.gates.length, 9);
+
+  for (const course of SPRINT_COURSES) {
+    for (const gate of course.gates) {
+      let aligned = false;
+      for (const road of world.malibu.roads) {
+        const samples = road.samples;
+        for (let idx = 0; idx < samples.length; idx++) {
+          const sample = samples[idx];
+          if (!sample || Math.hypot(sample.x - gate.x, sample.z - gate.z) > 1.2) continue;
+          const a = samples[Math.max(0, idx - 1)];
+          const b = samples[Math.min(samples.length - 1, idx + 1)];
+          if (!a || !b) continue;
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len <= 0) continue;
+          const dot = Math.abs(Math.sin(gate.yaw) * ((b.x - a.x) / len) + Math.cos(gate.yaw) * ((b.z - a.z) / len));
+          if (dot >= 0.99) {
+            aligned = true;
+            break;
+          }
+        }
+        if (aligned) break;
+      }
+      assert.ok(aligned, `${course.id}/${gate.name} must sit on and align with a Malibu road`);
+    }
+  }
 });
