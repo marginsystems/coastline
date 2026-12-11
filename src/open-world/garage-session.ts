@@ -1,26 +1,14 @@
 import type { CarInput, CarState } from '../../sim/car.ts';
-import { DRIFT_ZONES } from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
-import { SPEED_TRAPS } from '../../sim/speed-traps.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
 import { GARAGE_ECONOMY, GARAGE_UPGRADES, parseGarageProgress } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
-import { STOREFRONT } from '../../sim/world/storefront.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
 import { createWorldHud, type GarageChoice, type MapDot } from '../hud/world-hud.ts';
 import { readStorage, writeStorage } from '../page.ts';
+import { buildGarageDestinations, withOffRoadLeg, type GarageDestination } from './garage-destinations.ts';
 import { createGarageExitState, stepGarageExit } from './garage-exit.ts';
 import { createGarageLedger } from './garage-progress.ts';
-
-type Destination =
-  | { readonly kind: 'garage'; readonly garage: Garage }
-  | { readonly kind: 'place'; readonly id: string; readonly label: string; readonly x: number; readonly z: number };
-
-const RAMP_LABELS: Readonly<Record<string, string>> = {
-  'beach-ramp': 'Ramp · Beach',
-  'beach-kicker': 'Ramp · Pier Beach',
-  'park-ramp': 'Ramp · Civic Park',
-} as const;
 
 const LIMITS = {
   garageEnterSpeed: 9,
@@ -29,22 +17,9 @@ const LIMITS = {
   garagePromptMaxSpeed: 10,
   routeEverySeconds: 0.75,
   roadLabelEverySeconds: 0.12,
-  offRoadTailMetres: 10,
-  offRoadDirectMetres: 25,
   arrivalMetres: 30,
   repairDamageThreshold: 0.04,
 } as const;
-
-function withOffRoadLeg(roadRoute: Route | null, focusX: number, focusZ: number, target: { readonly x: number; readonly z: number } | null): Route | null {
-  if (!roadRoute || !target) return roadRoute;
-  const last = roadRoute.points[roadRoute.points.length - 1];
-  const tailDist = last ? Math.hypot(target.x - last[0], target.z - last[1]) : 0;
-  if (tailDist <= LIMITS.offRoadTailMetres) return roadRoute;
-  if (roadRoute.metres <= LIMITS.offRoadDirectMetres) {
-    return { points: [[focusX, focusZ], [target.x, target.z]], metres: Math.hypot(target.x - focusX, target.z - focusZ) };
-  }
-  return { points: [...roadRoute.points, [target.x, target.z]], metres: roadRoute.metres + tailDist };
-}
 
 export interface GarageSessionHooks {
   toast(text: string, tone: 'good' | 'best' | 'bad'): void;
@@ -87,24 +62,10 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let carbonSpoiler = parseGarageProgress(storage.read(GARAGE_ECONOMY.storageKey)).fitted.includes('carbon-spoiler');
   hooks.onCarbonSpoiler(carbonSpoiler);
 
-  const places: Destination[] = [
-    ...world.garages.map((g): Destination => ({ kind: 'garage', garage: g })),
-    ...Array.from(world.storefronts.values(), ({ id, label, x, z, nx, nz }): Destination => ({
-      kind: 'place', id, label, x: x + nx * STOREFRONT.approach, z: z + nz * STOREFRONT.approach,
-    })),
-    ...world.ramps.map((ramp): Destination => ({
-      kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: ramp.x, z: ramp.z,
-    })),
-    { kind: 'place', id: 'pier', label: 'Malibu Pier', x: 700, z: 760 },
-    { kind: 'place', id: 'canyon', label: 'Latigo Canyon', x: -900, z: -10 },
-    ...DRIFT_ZONES.map((z): Destination => ({ kind: 'place', id: `dz-${z.id}`, label: `Drift · ${z.name}`, x: z.gateA.x, z: z.gateA.z })),
-    ...SPEED_TRAPS
-      .filter((t) => t.id === 'pch-oceanfront' || t.id === 'sunset-blvd')
-      .map((t): Destination => ({ kind: 'place', id: `trap-${t.id}`, label: `Trap · ${t.name}`, x: t.x, z: t.z })),
-  ];
-  const placeId = (p: Destination): string => (p.kind === 'garage' ? p.garage.id : p.id);
-  const placeLabel = (p: Destination): string => (p.kind === 'garage' ? p.garage.name : p.label);
-  const placePoint = (p: Destination): { x: number; z: number } => (p.kind === 'garage' ? { x: p.garage.x, z: p.garage.z } : { x: p.x, z: p.z });
+  const places = buildGarageDestinations(world);
+  const placeId = (p: GarageDestination): string => (p.kind === 'garage' ? p.garage.id : p.id);
+  const placeLabel = (p: GarageDestination): string => (p.kind === 'garage' ? p.garage.name : p.label);
+  const placePoint = (p: GarageDestination): { x: number; z: number } => (p.kind === 'garage' ? { x: p.garage.x, z: p.garage.z } : { x: p.x, z: p.z });
 
   let garage: Garage | null = null;
   let hatchOpen = false;
@@ -112,7 +73,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let mustLeavePad = false;
   let exitAsked = false;
   const garageExit = createGarageExitState();
-  let destination: Destination | null = null;
+  let destination: GarageDestination | null = null;
   let route: Route | null = null;
   let routeIn = 0;
   let roadLabelIn = 0;
@@ -149,6 +110,13 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   };
 
   hud.onDestination((id) => {
+    hooks.onClickSound();
+    if (!id) {
+      destination = null;
+      route = null;
+      hooks.toast('GPS route cleared', 'good');
+      return;
+    }
     destination = places.find((p) => placeId(p) === id) ?? null;
     routeIn = 0;
     if (destination) hooks.toast(`GPS  ${placeLabel(destination)}`, 'good');
@@ -231,7 +199,8 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         const roadRoute = start && goal ? findRoute(graph, start, goal) : null;
         route = withOffRoadLeg(roadRoute, focusX, focusZ, target);
         if (destination && target && Math.hypot(target.x - focusX, target.z - focusZ) < LIMITS.arrivalMetres) {
-          hooks.toast(`Arrived  ${placeLabel(destination)}`, 'good');
+          hooks.onStartSound();
+          hooks.toast(`Arrived  ${placeLabel(destination)}`, 'best');
           destination = null;
           route = null;
         }
