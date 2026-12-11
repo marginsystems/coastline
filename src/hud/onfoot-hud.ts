@@ -1,5 +1,5 @@
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
-import type { CoastlineSim } from '../../sim/game.ts';
+import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
@@ -7,7 +7,6 @@ export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
   lowAmmoRatio: 0.25,
   heartbeatIntervalSeconds: 1.05,
-  respawnSeconds: 2.6,
 } as const;
 
 export interface EliminationRecap {
@@ -195,7 +194,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       }
 
       if (!p.alive) {
-        const left = Math.max(0.1, ONFOOT_HUD_TUNE.respawnSeconds - h.respawnTimer);
+        const left = Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer);
         deadBanner.textContent = formatEliminatedBanner(lastRecap, left);
         deadBanner.classList.add('show');
       } else {

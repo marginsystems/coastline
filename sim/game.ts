@@ -33,7 +33,7 @@ export type GameMode = 'freeroam' | 'br';
 export const SIM_RULES = {
   cityBotCount: 8, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
   vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
-  recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250,
+  recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250, freeroamRespawnSeconds: 2.6,
 } as const;
 
 const recoilPitchDecay = M.exp(-SIM_RULES.recoilPitchRecovery * DT);
@@ -735,7 +735,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         stepBounty(bounty, bots, primary.player.x, primary.player.z, DT);
         if (!primary.player.alive) {
           primary.respawnTimer += DT;
-          if (primary.respawnTimer >= 2.6) {
+          if (primary.respawnTimer >= SIM_RULES.freeroamRespawnSeconds) {
             primary.respawnTimer = 0;
             respawnFreeroamHuman(primary);
           }
