@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createWorldFx, lootBeamProfile } from './world-fx.ts';
+import * as THREE from 'three';
+import { createWorldFx, FX_LIMITS, lootBeamProfile } from './world-fx.ts';
 
 test('lootBeamProfile scales beacon height and opacity for rare through legendary weapons', () => {
   assert.equal(lootBeamProfile('common'), null);
@@ -34,4 +35,29 @@ test('world-fx adds and cleanly prunes rarity beams, chest beacons, and supply d
   assert.equal(fx.overlays.length, baseOverlays + 1);
   fx.syncSupplyDrops([], 3.0);
   assert.equal(fx.overlays.length, baseOverlays);
+});
+
+test('world-fx bursts start at full initial opacity and enforce tracer/burst pool caps', () => {
+  const fx = createWorldFx(new Map(), new Map());
+  const baseChildren = fx.group.children.length;
+
+  fx.spawnImpactSparks(0, 1, 0, 8);
+  fx.update(0.001);
+  const sparkMeshes = fx.group.children.slice(baseChildren);
+  assert.equal(sparkMeshes.length, 8);
+  for (const child of sparkMeshes) {
+    assert.ok(child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial);
+    assert.ok(child.material.opacity > 0.95, `expected full initial spark opacity, got ${child.material.opacity}`);
+  }
+
+  for (let i = 0; i < FX_LIMITS.maxTracers + 25; i++) {
+    fx.spawnTracer(0, 1, 0, 10, 1, 0, false);
+  }
+  for (let i = 0; i < 12; i++) {
+    fx.spawnExplosion(i * 2, 1, 0);
+  }
+  assert.equal(fx.group.children.length, baseChildren + FX_LIMITS.maxTracers + FX_LIMITS.maxBursts);
+
+  fx.update(5);
+  assert.equal(fx.group.children.length, baseChildren);
 });

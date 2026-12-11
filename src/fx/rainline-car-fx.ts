@@ -33,6 +33,40 @@ export const CAR_FX = {
   impactContactHeight: 0.5,
 } as const;
 
+export interface CarSurfaceFxSample {
+  readonly sliding: number;
+  readonly spinning: number;
+  readonly smokeRate: number;
+  readonly sprayRate: number;
+  readonly canMarkSkid: boolean;
+}
+
+export function computeCarSurfaceFx(
+  car: Pick<CarState, 'drifting' | 'slip' | 'speed' | 'wheelSpin' | 'onRoad'>,
+  handbrake: boolean,
+  roadMoisture: number,
+  exposedRain: number,
+  activeDrive: boolean,
+  airborne: boolean,
+): CarSurfaceFxSample {
+  if (airborne) {
+    return { sliding: 0, spinning: 0, smokeRate: 0, sprayRate: 0, canMarkSkid: false };
+  }
+  const sliding = car.drifting && car.speed > 4 ? clamp((Math.abs(car.slip) - 0.1) * 2.2, 0, 1) : 0;
+  const spinning = car.wheelSpin > 0.4 ? 0.6 : 0;
+  const tyreDemand = tyreSmokeDemand(car, handbrake, roadMoisture);
+  const dirtRate = car.onRoad ? 0 : clamp(car.speed / 20, 0, 1) * VAPOUR.dustRate;
+  const smokeRate = tyreDemand * VAPOUR.tyreRate + dirtRate;
+  const sprayRate = car.onRoad ? smoothstep(...VAPOUR.spraySpeed, car.speed) * VAPOUR.sprayRate * exposedRain : 0;
+  return {
+    sliding,
+    spinning,
+    smokeRate,
+    sprayRate,
+    canMarkSkid: activeDrive && car.onRoad && car.speed > 3,
+  };
+}
+
 export interface RainlineCarFx {
   readonly overlays: readonly THREE.Object3D[];
   readonly offerExhaust: OfferExhaust;
@@ -40,7 +74,7 @@ export interface RainlineCarFx {
   onShift(): void;
   onImpact(car: CarState, airY: number, carVisual: CarVisual): { readonly sound: 'impact-heavy' | 'impact' | 'impact-light'; readonly loudness: number; readonly shake: number } | null;
   stepWallScrape(car: CarState, airY: number, dt: number): void;
-  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean): void;
+  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean): void;
   update(dt: number, exposedRain: number): void;
   clear(): void;
 }
@@ -109,18 +143,15 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
         burst(sparks, contact.x, airY + CAR_FX.impactContactHeight, contact.z, SCRAPE.count, SCRAPE.scatter, SCRAPE.colour);
       }
     },
-    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive) {
-      const sliding = car.drifting && car.speed > 4 ? clamp((Math.abs(car.slip) - 0.1) * 2.2, 0, 1) : 0;
-      const spinning = car.wheelSpin > 0.4 ? 0.6 : 0;
-      const tyreDemand = tyreSmokeDemand(car, input.handbrake, roadMoisture);
-      const dirtRate = car.onRoad ? 0 : clamp(car.speed / 20, 0, 1) * VAPOUR.dustRate;
-      const smokeRate = tyreDemand * VAPOUR.tyreRate + dirtRate;
+    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false) {
+      const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, exposedRain, activeDrive, airborne);
+      const { sliding, spinning, smokeRate } = surfaceFx;
       smokeDebt += smokeRate * dt;
-      sprayDebt += (car.onRoad ? smoothstep(...VAPOUR.spraySpeed, car.speed) * VAPOUR.sprayRate * exposedRain : 0) * dt;
+      sprayDebt += surfaceFx.sprayRate * dt;
       carVisual.wheels.forEach((wheel, i) => {
         carVisual.localToWorld(wheel.x, 0.05, wheel.z, point);
-        const marking = car.onRoad && car.speed > 3 && (sliding > 0.15 || (wheel.rear && (input.handbrake || spinning > 0)));
-        if (marking && activeDrive) skids.mark(i, point.x, point.z, wheel.rear ? Math.max(sliding, 0.5) : sliding * 0.8);
+        const marking = surfaceFx.canMarkSkid && (sliding > 0.15 || (wheel.rear && (input.handbrake || spinning > 0)));
+        if (marking) skids.mark(i, point.x, point.z, wheel.rear ? Math.max(sliding, 0.5) : sliding * 0.8);
         else skids.lift(i);
       });
       while (smokeDebt >= 1) {

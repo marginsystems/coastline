@@ -43,6 +43,15 @@ export const BUILD_DAMAGE_FX = {
   intactRoughness: 0.84,
 } as const;
 
+export const FX_LIMITS = {
+  maxTracers: 48,
+  maxBursts: 120,
+  sparkMinLife: 0.22,
+  sparkLifeSpan: 0.18,
+  explosionMinLife: 0.7,
+  explosionLifeSpan: 0.45,
+} as const;
+
 interface Tracer {
   readonly line: THREE.Line;
   readonly material: THREE.LineBasicMaterial;
@@ -214,10 +223,27 @@ export function createWorldFx(
     blending: THREE.AdditiveBlending,
   });
 
+  const pushBurst = (entry: BurstOrb): void => {
+    while (bursts.length >= FX_LIMITS.maxBursts) {
+      const oldest = bursts.shift();
+      if (!oldest) break;
+      group.remove(oldest.mesh);
+      if (oldest.mesh.material instanceof THREE.Material) oldest.mesh.material.dispose();
+    }
+    bursts.push(entry);
+  };
+
   return {
     group,
     overlays,
     spawnTracer(ox, oy, oz, tx, ty, tz, headshot) {
+      while (tracers.length >= FX_LIMITS.maxTracers) {
+        const oldest = tracers.shift();
+        if (!oldest) break;
+        group.remove(oldest.line);
+        oldest.line.geometry.dispose();
+        oldest.material.dispose();
+      }
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, oy, oz), new THREE.Vector3(tx, ty, tz)]);
       const mat = new THREE.LineBasicMaterial({ color: headshot ? 0xf59e0b : 0xfef08a, transparent: true, opacity: 0.92 });
       const line = new THREE.Line(geo, mat);
@@ -495,13 +521,14 @@ export function createWorldFx(
         group.add(mesh);
         const ang = Math.random() * Math.PI * 2;
         const spd = 2.5 + Math.random() * 5.5;
-        bursts.push({
+        const life = FX_LIMITS.sparkMinLife + Math.random() * FX_LIMITS.sparkLifeSpan;
+        pushBurst({
           mesh,
           vx: Math.cos(ang) * spd,
           vy: 1.5 + Math.random() * 4.2,
           vz: Math.sin(ang) * spd,
-          life: 0.22 + Math.random() * 0.18,
-          maxLife: 0.4,
+          life,
+          maxLife: life,
           startScale: 0.35,
           endScale: 0.04,
           gravity: 14,
@@ -514,7 +541,7 @@ export function createWorldFx(
       fire.position.set(x, y, z);
       fire.layers.set(UNREFLECTED_LAYER);
       group.add(fire);
-      bursts.push({ mesh: fire, vx: 0, vy: 2.2, vz: 0, life: 0.55, maxLife: 0.55, startScale: 3.5, endScale: 16.5, gravity: -1.5 });
+      pushBurst({ mesh: fire, vx: 0, vy: 2.2, vz: 0, life: 0.55, maxLife: 0.55, startScale: 3.5, endScale: 16.5, gravity: -1.5 });
       for (let i = 0; i < 16; i++) {
         const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffb347 : 0x333740, transparent: true, opacity: 0.9, depthWrite: false });
         const mesh = new THREE.Mesh(orbGeo, mat);
@@ -523,13 +550,14 @@ export function createWorldFx(
         group.add(mesh);
         const ang = Math.random() * Math.PI * 2;
         const spd = 4 + Math.random() * 9;
-        bursts.push({
+        const life = FX_LIMITS.explosionMinLife + Math.random() * FX_LIMITS.explosionLifeSpan;
+        pushBurst({
           mesh,
           vx: Math.cos(ang) * spd,
           vy: 4 + Math.random() * 8,
           vz: Math.sin(ang) * spd,
-          life: 0.7 + Math.random() * 0.45,
-          maxLife: 1.15,
+          life,
+          maxLife: life,
           startScale: 0.9,
           endScale: 3.2,
           gravity: 11,

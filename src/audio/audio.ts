@@ -68,6 +68,7 @@ export interface AudioFrame {
   readonly shelter?: number;
   readonly pursuit?: number;
   readonly engineScale?: number;
+  readonly airborne?: boolean;
 }
 
 export interface GameAudio {
@@ -124,6 +125,24 @@ export function computeEngineVolume(frame: Pick<AudioFrame, 'racing' | 'throttle
     ? MIX.engine * (MIX.engineBaseShare + MIX.engineThrottleShare * clamp01(frame.throttle) + MIX.engineRpmShare * clamp01(frame.rpm))
     : MIX.engine * MIX.lobbyEngine;
   return base * scale;
+}
+
+export function computeSurfaceLoops(
+  frame: Pick<AudioFrame, 'racing' | 'airborne' | 'drifting' | 'onRoad' | 'slip' | 'speed' | 'rain'>,
+  hasDeepSkid: boolean,
+): { readonly skid: number; readonly skidDeep: number; readonly roadWet: number; readonly gravel: number } {
+  const grounded = frame.racing && !frame.airborne;
+  const speed01 = clamp01(frame.speed / MIX.speedRef);
+  const sliding = grounded && frame.drifting && frame.onRoad
+    ? clamp01((Math.abs(frame.slip) - 0.1) * 2.2) * clamp01(frame.speed / MIX.skidSpeedRef)
+    : 0;
+  const deep = clamp01((Math.abs(frame.slip) - 0.45) * 3) * (hasDeepSkid ? 1 : 0);
+  return {
+    skid: MIX.skid * sliding * (1 - deep * 0.7),
+    skidDeep: MIX.skid * sliding * deep,
+    roadWet: grounded && frame.onRoad ? MIX.road * speed01 * frame.rain : 0,
+    gravel: grounded && !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0,
+  };
 }
 
 export function createAudio(): GameAudio {
@@ -336,17 +355,16 @@ export function createAudio(): GameAudio {
         const part = mix.find((entry) => entry.name === layer);
         setLoop(layer, part ? part.volume * engineVolume : 0, part ? part.rate : 1);
       }
-      const sliding = frame.racing && frame.drifting && frame.onRoad ? clamp01((Math.abs(frame.slip) - 0.1) * 2.2) * clamp01(frame.speed / MIX.skidSpeedRef) : 0;
-      const deep = clamp01((Math.abs(frame.slip) - 0.45) * 3) * (loops.has('skid-loop-2') ? 1 : 0);
-      setLoop('skid-loop', MIX.skid * sliding * (1 - deep * 0.7), 0.9 + speed01 * 0.3);
-      setLoop('skid-loop-2', MIX.skid * sliding * deep, 0.9 + speed01 * 0.25);
+      const surface = computeSurfaceLoops(frame, loops.has('skid-loop-2'));
+      setLoop('skid-loop', surface.skid, 0.9 + speed01 * 0.3);
+      setLoop('skid-loop-2', surface.skidDeep, 0.9 + speed01 * 0.25);
       const heavyRain = clamp01((frame.rain - MIX.heavyRainStart) / (1 - MIX.heavyRainStart));
       setLoop('rain-loop', MIX.rain * frame.rain);
       setLoop('rain-heavy-loop', MIX.rain * MIX.heavyRainShare * heavyRain);
       const windShelter = 1 - shelter * (1 - MIX.tunnelWindKeep);
       setLoop('wind-loop', frame.racing ? MIX.wind * speed01 * speed01 * windShelter : 0, 0.8 + speed01 * 0.5);
-      setLoop('road-wet-loop', frame.racing && frame.onRoad ? MIX.road * speed01 * frame.rain : 0, 0.8 + speed01 * 0.5);
-      setLoop('gravel-loop', frame.racing && !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0, 0.8 + speed01 * 0.6);
+      setLoop('road-wet-loop', surface.roadWet, 0.8 + speed01 * 0.5);
+      setLoop('gravel-loop', surface.gravel, 0.8 + speed01 * 0.6);
       setLoop('scrape-loop', frame.racing && frame.wallContact ? MIX.scrape * clamp01(frame.speed / MIX.scrapeSpeedRef) : 0, 0.8 + speed01 * 0.5);
       setLoop('nitro-loop', frame.racing && frame.boosting ? MIX.nitro : 0, MIX.nitroBaseRate + speed01 * MIX.nitroSpeedRate);
       const pursuit = clamp01(frame.pursuit ?? 0);

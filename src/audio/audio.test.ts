@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeEngineVolume, engineToneGain, MIX, musicDuckGain } from './audio.ts';
+import { computeEngineVolume, computeSurfaceLoops, engineToneGain, MIX, musicDuckGain } from './audio.ts';
 
 test('computeEngineVolume silences engine on foot while keeping garage idle and full driving output', () => {
   assert.equal(
@@ -25,4 +25,31 @@ test('computeEngineVolume silences engine on foot while keeping garage idle and 
 
   assert.ok(musicDuckGain(true, 1) >= MIX.music * MIX.minMusicShare - 1e-6);
   assert.ok(engineToneGain(1, true, true, 1) > engineToneGain(0, false, false, 0));
+});
+
+test('computeSurfaceLoops silences tire skid, wet road, and off-road gravel loops while airborne', () => {
+  const groundDrift = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: true, onRoad: true, slip: 0.7, speed: 35, rain: 0.8 },
+    true,
+  );
+  assert.ok(groundDrift.skid > 0 && groundDrift.skidDeep > 0 && groundDrift.roadWet > 0);
+  assert.equal(groundDrift.gravel, 0);
+
+  const groundSand = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: false, onRoad: false, slip: 0, speed: 24, rain: 0 },
+    true,
+  );
+  assert.ok(groundSand.gravel > 0);
+
+  const airOverSand = computeSurfaceLoops(
+    { racing: true, airborne: true, drifting: true, onRoad: false, slip: 0.8, speed: 40, rain: 1 },
+    true,
+  );
+  assert.deepEqual(airOverSand, { skid: 0, skidDeep: 0, roadWet: 0, gravel: 0 });
+
+  const airOverRoad = computeSurfaceLoops(
+    { racing: true, airborne: true, drifting: true, onRoad: true, slip: 0.8, speed: 40, rain: 1 },
+    true,
+  );
+  assert.deepEqual(airOverRoad, { skid: 0, skidDeep: 0, roadWet: 0, gravel: 0 });
 });
