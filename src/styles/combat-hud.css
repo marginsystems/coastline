@@ -81,6 +81,11 @@
   color: #bae6fd;
 }
 
+.of-waypoint[data-kind='drift'] {
+  border-color: rgba(255, 92, 184, 0.8);
+  color: #fbcfe8;
+}
+
 .of-waypoint.show {
   opacity: 0.94;
 }

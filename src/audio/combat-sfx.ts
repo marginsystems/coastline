@@ -46,6 +46,11 @@ export const COMBAT_SFX_TUNE = {
   pickupSecondDelay: 0.045,
   pickupVol: 0.11,
   pickupMinIntervalMs: 120,
+  driftZoneBaseFreq: 440,
+  driftZoneStepRatio: 1.1892,
+  driftZoneDur: 0.14,
+  driftZoneDelay: 0.065,
+  driftZoneVol: 0.16,
 } as const;
 
 export interface CombatSfx {
@@ -69,6 +74,7 @@ export interface CombatSfx {
   playHealComplete(): void;
   playRadarFlash(): void;
   playNearMiss(combo: number): void;
+  playDriftZone(stars: 0 | 1 | 2 | 3): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -264,6 +270,16 @@ export function createCombatSfx(): CombatSfx {
       const freq = COMBAT_SFX_TUNE.nearMissBaseFreq * (COMBAT_SFX_TUNE.nearMissStepRatio ** steps);
       noise(COMBAT_SFX_TUNE.nearMissWhooshDur, COMBAT_SFX_TUNE.nearMissWhooshVol, COMBAT_SFX_TUNE.nearMissWhooshCutoff, 0);
       tone(freq, freq * 1.33, COMBAT_SFX_TUNE.nearMissChimeDur, COMBAT_SFX_TUNE.nearMissChimeVol, 'triangle', COMBAT_SFX_TUNE.nearMissChimeDelay);
+    },
+    playDriftZone(stars) {
+      const root = COMBAT_SFX_TUNE.driftZoneBaseFreq * (COMBAT_SFX_TUNE.driftZoneStepRatio ** stars);
+      tone(root, root * 1.25, COMBAT_SFX_TUNE.driftZoneDur, COMBAT_SFX_TUNE.driftZoneVol, 'triangle', 0);
+      if (stars >= 1) {
+        tone(root * 1.25, root * 1.5, COMBAT_SFX_TUNE.driftZoneDur, COMBAT_SFX_TUNE.driftZoneVol * 0.9, 'sine', COMBAT_SFX_TUNE.driftZoneDelay);
+      }
+      if (stars >= 2) {
+        tone(root * 1.5, root * 2, COMBAT_SFX_TUNE.driftZoneDur * 1.3, COMBAT_SFX_TUNE.driftZoneVol * 0.85, 'sine', COMBAT_SFX_TUNE.driftZoneDelay * 2);
+      }
     },
   };
 }

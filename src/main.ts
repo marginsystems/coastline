@@ -729,7 +729,7 @@ async function boot(): Promise<void> {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
       bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
-      bestSpeedKmh: freeroamActivity.bestSpeedKmh(),
+      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(),
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,

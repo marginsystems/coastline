@@ -18,6 +18,7 @@ export interface LobbySelfView {
   readonly bestSprintSeconds?: number | null;
   readonly bestJumpMetres?: number;
   readonly bestSpeedKmh?: number;
+  readonly bestDriftZoneScore?: number;
 }
 
 export interface LobbyRow {
@@ -84,6 +85,9 @@ export function formatLobbyFooter(self: LobbySelfView): string {
   }
   if (self.bestSpeedKmh && self.bestSpeedKmh > 0) {
     parts.push(`TRAP ${self.bestSpeedKmh} KM/H`);
+  }
+  if (self.bestDriftZoneScore && self.bestDriftZoneScore > 0) {
+    parts.push(`DZ ${self.bestDriftZoneScore.toLocaleString('en-US')}`);
   }
   return parts.join('  ·  ');
 }

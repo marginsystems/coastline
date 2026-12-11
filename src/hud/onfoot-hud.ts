@@ -21,7 +21,7 @@ export interface OnFootHud {
     locked: boolean,
     ads: boolean,
     dt: number,
-    objectiveOverride?: { readonly text: string; readonly kind: 'sprint' } | null,
+    objectiveOverride?: { readonly text: string; readonly kind: 'sprint' | 'drift' } | null,
   ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
