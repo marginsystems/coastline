@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compassBearing, formatDriftBankedToast, formatDriftFailedToast, formatSupplyDropToast } from './sim-events.ts';
+import { createCoastlineSim } from '../sim/game.ts';
+import { MOVE } from '../sim/player.ts';
+import {
+  compassBearing,
+  dispatchSimEvents,
+  formatDriftBankedToast,
+  formatDriftFailedToast,
+  formatSupplyDropToast,
+  type SimEventSink,
+} from './sim-events.ts';
 
 test('compassBearing matches Malibu north=-Z orientation and formatSupplyDropToast includes distance, direction, and payout', () => {
   assert.equal(compassBearing(0, -100), 'N');
@@ -20,4 +29,48 @@ test('drift banked and failed formatters surface NEW BEST above threshold and su
   assert.equal(formatDriftBankedToast(1200, 0, false), '+1,200');
   assert.equal(formatDriftFailedToast(45), null);
   assert.equal(formatDriftFailedToast(1450), 'Drift lost  ·  -1,450 PTS');
+});
+
+test('dispatchSimEvents snaps chase camera after vehicle-reset and resets aim pitch/freelook on exit-vehicle', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const veh = sim.vehicles[0];
+  assert.ok(veh);
+  const human = sim.primaryHuman();
+  human.player.yaw = 0.85;
+  human.player.pitch = MOVE.exitPitch;
+
+  let snappedCar: unknown = null;
+  let resetRideCount = 0;
+  let doorPlayed = false;
+  const toasts: string[] = [];
+  const sounds: string[] = [];
+  const controls = { yaw: 0, pitch: 1.1, freeLookYaw: 0.4, freeLookPitch: -0.3 };
+
+  const sink = {
+    sim,
+    controls,
+    audio: { play(name: string) { sounds.push(name); } },
+    combatSfx: { playDoor() { doorPlayed = true; } },
+    hud: { toast(msg: string) { toasts.push(msg); } },
+    cameraRig: { snapCar(car: unknown) { snappedCar = car; } },
+    onVehicleReset() { resetRideCount++; },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'vehicle-reset', actorId: 1, vehicleId: veh.id },
+      { kind: 'exit-vehicle', actorId: 1, vehicleId: veh.id },
+    ],
+    sink,
+  );
+
+  assert.equal(snappedCar, veh.car);
+  assert.equal(resetRideCount, 1);
+  assert.ok(sounds.includes('ui-click'));
+  assert.ok(toasts.includes('Coupe reset to road'));
+  assert.equal(doorPlayed, true);
+  assert.equal(controls.yaw, human.player.yaw);
+  assert.equal(controls.pitch, MOVE.exitPitch);
+  assert.equal(controls.freeLookYaw, 0);
+  assert.equal(controls.freeLookPitch, 0);
 });

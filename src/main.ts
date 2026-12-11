@@ -290,7 +290,7 @@ async function boot(): Promise<void> {
 
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
-    resetRide: () => carVisual.resetRide?.(), tuneRadio, skipRadio, syncAudioSetting,
+    tuneRadio, skipRadio, syncAudioSetting,
     getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
     getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
@@ -353,7 +353,7 @@ async function boot(): Promise<void> {
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
-    onClearBuild() { buildKind = null; }, onStreak: handleStreak,
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak,
     onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
   const worldSync = createWorldSync(sim.world.malibu, net);

@@ -100,6 +100,7 @@ export function stepVehicleTransition(
     p.vz = 0;
     p.grounded = u >= 0.82;
     p.yaw = wrapAngle(v.car.yaw + wrapAngle(wrapAngle(v.car.yaw + M.PI * 0.5) - v.car.yaw) * clamp(u * 1.4, 0, 1));
+    p.pitch = lerp(p.pitch, MOVE.exitPitch, clamp(u * 1.4, 0, 1));
     if (u >= 1) {
       p.mode = { kind: 'on-foot' };
       p.x = m.exitX;
@@ -110,6 +111,7 @@ export function stepVehicleTransition(
       p.vy = 0;
       p.grounded = true;
       p.yaw = v.car.yaw;
+      p.pitch = MOVE.exitPitch;
       events.push({ kind: 'exit-vehicle', actorId, vehicleId: v.id });
     }
     return true;

@@ -43,6 +43,7 @@ export const MOVE = {
   approachSpeed: 3.4,
   boardSeconds: 0.62,
   exitSeconds: 0.54,
+  exitPitch: -0.06,
   maxHp: 100,
   maxShield: 100,
 } as const;

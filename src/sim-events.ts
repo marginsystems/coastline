@@ -44,6 +44,7 @@ export interface SimEventSink {
   readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
+  onVehicleReset?(): void;
   onStreak?(streak: number): void;
   onFeat?(text: string): void;
 }
@@ -64,6 +65,7 @@ const SIM_EVENT_TUNE = {
   killFeedMinDistMetres: 15,
   longshotMinMetres: 45,
   recallHornVolume: 0.36,
+  resetClickVolume: 0.42,
   driftFailVolume: 0.62,
   driftFailToastMinPoints: 100,
   bestDriftMinPoints: 500,
@@ -227,6 +229,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
       if (evt.delivered) s.audio.play('horn', SIM_EVENT_TUNE.recallHornVolume);
       s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
+    } else if (evt.kind === 'vehicle-reset' && evt.actorId === 1) {
+      const veh = s.sim.vehicles.find((v) => v.id === evt.vehicleId);
+      s.onVehicleReset?.();
+      if (veh) s.cameraRig.snapCar(veh.car);
+      s.audio.play('ui-click', SIM_EVENT_TUNE.resetClickVolume);
+      s.hud.toast('Coupe reset to road', 'good');
     } else if (evt.kind === 'vehicle-explode') {
       bigBlast(s, evt.x, evt.y, evt.z, evt.vehicleId <= 0);
       if (evt.driverId === 1) s.hud.toast(`Your coupe exploded · a fresh one respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'bad');
@@ -265,7 +273,11 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.audio.play('engine-start', MIX.engineStart);
     } else if (evt.kind === 'exit-vehicle' && evt.actorId === 1) {
       s.combatSfx.playDoor(true);
-      s.controls.yaw = s.sim.primaryHuman().player.yaw;
+      const me = s.sim.primaryHuman().player;
+      s.controls.yaw = me.yaw;
+      s.controls.pitch = me.pitch;
+      s.controls.freeLookYaw = 0;
+      s.controls.freeLookPitch = 0;
     } else if (evt.kind === 'chest-opened') {
       s.combatSfx.playChest();
     } else if (evt.kind === 'pickup' && evt.actorId === 1) {

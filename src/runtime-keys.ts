@@ -42,6 +42,8 @@ export function formatWreckedRecallToast(
   wreckTimer: number,
   localDistToWreck: number,
   otherObserverBlocked = false,
+  localDistToSpawn = Number.POSITIVE_INFINITY,
+  spawnBlocked = false,
 ): string {
   const remaining = VEHICLE_SIM.wreckRespawnSeconds - wreckTimer;
   if (remaining > 0) {
@@ -56,6 +58,16 @@ export function formatWreckedRecallToast(
   }
   if (otherObserverBlocked) {
     return 'Coupe waiting for area near wreck to clear';
+  }
+  const spawnClear = VEHICLE_SIM.wreckClearRadius - localDistToSpawn;
+  if (spawnClear > 0) {
+    const metres = Math.max(1, Math.ceil(spawnClear));
+    return spawnBlocked
+      ? `Step back (${metres}m) and clear spawn area to respawn coupe`
+      : `Step back from spawn (${metres}m) to respawn coupe`;
+  }
+  if (spawnBlocked) {
+    return 'Coupe waiting for spawn area to clear';
   }
   return 'Coupe respawning now';
 }
@@ -73,7 +85,6 @@ export interface RuntimeKeyDeps {
   readonly lobbyBoard: LobbyBoard;
   readonly freeroamActivity: FreeroamActivity;
   readonly activeVehicle: () => Vehicle | null;
-  readonly resetRide: () => void;
   readonly tuneRadio: () => void;
   readonly skipRadio: () => void;
   readonly syncAudioSetting: (volume: number, muted: boolean) => void;
@@ -130,18 +141,27 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (e.code === 'KeyH' && onFoot) {
       const hv = (me.lastVehicleId !== null ? deps.sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? deps.sim.vehicles[0];
       const dist = hv ? Math.hypot(hv.car.x - me.player.x, hv.car.z - me.player.z) : 0;
+      const spawnDist = hv ? Math.hypot(hv.spawn.x - me.player.x, hv.spawn.z - me.player.z) : Number.POSITIVE_INFINITY;
       let otherObserverBlocked = false;
+      let spawnBlocked = false;
       if (hv && hv.hp <= 0) {
         for (const human of deps.sim.humans.values()) {
           if (human.id === me.id) continue;
           if (Math.hypot(hv.car.x - human.player.x, hv.car.z - human.player.z) < VEHICLE_SIM.wreckClearRadius) {
             otherObserverBlocked = true;
-            break;
           }
+          if (Math.hypot(hv.spawn.x - human.player.x, hv.spawn.z - human.player.z) < VEHICLE_SIM.wreckClearRadius) {
+            spawnBlocked = true;
+          }
+        }
+        if (!spawnBlocked) {
+          spawnBlocked = deps.sim.vehicles.some(
+            (other) => other.id !== hv.id && Math.hypot(other.car.x - hv.spawn.x, other.car.z - hv.spawn.z) < VEHICLE_SIM.spawnVehicleClearRadius,
+          );
         }
       }
       if (!hv) deps.hud.toast('No coupe available', 'bad');
-      else if (hv.hp <= 0) deps.hud.toast(formatWreckedRecallToast(hv.wreckTimer, dist, otherObserverBlocked), 'bad');
+      else if (hv.hp <= 0) deps.hud.toast(formatWreckedRecallToast(hv.wreckTimer, dist, otherObserverBlocked, spawnDist, spawnBlocked), 'bad');
       else if (me.recallCooldown > 0) deps.hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
       else if (dist < BOUNTY_RULES.recallMinDist) deps.hud.toast(`Coupe is already nearby (${Math.round(dist)}m)`, 'good');
       else deps.controls.queueCommand({ kind: 'recall-car' });
@@ -155,12 +175,6 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.skipRadio();
     } else if (e.code === 'KeyR' && driving && !deps.garageSession.inGarage) {
       deps.controls.queueCommand({ kind: 'reset-car' });
-      const v = deps.activeVehicle();
-      deps.resetRide();
-      if (v) deps.cameraRig.snapCar(v.car);
-      deps.stage.resetShutter();
-      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-      deps.hud.toast('Coupe reset to road', 'good');
     } else if (e.code === 'KeyU' && onFoot) {
       if (me.player.ragdoll || me.inv.using) return;
       const pick = pickQuickHeal(me.inv, me.player.hp, me.player.shield, MOVE.maxHp, MOVE.maxShield);
