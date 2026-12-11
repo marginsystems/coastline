@@ -8,6 +8,7 @@ export const NAME_TAGS = {
   edge: 1.15,
   farScale: 0.8,
   removeBelow: 0.01,
+  behindCamZ: -0.05,
 } as const;
 
 export interface NameTagView {
@@ -44,7 +45,7 @@ export function createNameTags(): NameTags {
   const element = document.createElement('div');
   element.className = 'name-tags';
   const tags = new Map<string, Tag>();
-  const point = new THREE.Vector3(), eye = new THREE.Vector3();
+  const point = new THREE.Vector3(), eye = new THREE.Vector3(), camLocal = new THREE.Vector3();
 
   const show = (tag: Tag): void => {
     tag.element.style.opacity = clamp01(tag.fade.x).toFixed(3);
@@ -70,8 +71,9 @@ export function createNameTags(): NameTags {
         tag.element.classList.toggle('name-tag-wanted', view.wanted);
         point.set(view.x, view.y + NAME_TAGS.lift, view.z);
         const distance = point.distanceTo(eye);
+        camLocal.copy(point).applyMatrix4(camera.matrixWorldInverse);
         point.project(camera);
-        const onScreen = Math.abs(point.z) < 1 && Math.abs(point.x) < NAME_TAGS.edge && Math.abs(point.y) < NAME_TAGS.edge;
+        const onScreen = camLocal.z < NAME_TAGS.behindCamZ && Math.abs(point.z) < 1 && Math.abs(point.x) < NAME_TAGS.edge && Math.abs(point.y) < NAME_TAGS.edge;
         stepSpring(tag.fade, onScreen ? reachFor(distance) : 0, UI_SPRINGS.smooth, dt);
         show(tag);
         if (onScreen && tag.fade.x >= NAME_TAGS.removeBelow) {

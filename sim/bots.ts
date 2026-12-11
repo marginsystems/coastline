@@ -45,7 +45,50 @@ export const BOT_TUNE = {
   respawnMinHumanDist: 45,
   rareLoadoutChance: 0.16,
   uncommonLoadoutChance: 0.46,
+  spawnJitter: 18,
+  spawnEdgePad: 30,
+  spawnJitterTries: 12,
+  spawnClearRadius: 0.45,
+  spawnClearBottomLift: 0.15,
+  goalClearTries: 6,
 } as const;
+
+export type BotSpotWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut' | 'map'>;
+
+export function isClearBotSpot(
+  world: Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>,
+  x: number,
+  z: number,
+): boolean {
+  if (world.isDeepWater(x, z)) return false;
+  const groundY = world.groundAt(x, z);
+  const bottom = groundY + BOT_TUNE.spawnClearBottomLift;
+  if (world.blockedAt(x, bottom, z, MOVE.standHeight)) return false;
+  return world.pushCircleOut(x, z, BOT_TUNE.spawnClearRadius, bottom, MOVE.standHeight) === null;
+}
+
+export function pickClearBotSpot(
+  world: BotSpotWorldQuery,
+  anchorX: number,
+  anchorZ: number,
+  jitter: number,
+  rng: Rng,
+  tries: number = BOT_TUNE.spawnJitterTries,
+): readonly [number, number] {
+  const limit = world.map.playableHalf - BOT_TUNE.spawnEdgePad;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const x = clamp(anchorX + rng.range(-jitter, jitter), -limit, limit);
+    const z = clamp(anchorZ + rng.range(-jitter, jitter), -limit, limit);
+    if (isClearBotSpot(world, x, z)) return [x, z];
+  }
+  const clampedX = clamp(anchorX, -limit, limit);
+  const clampedZ = clamp(anchorZ, -limit, limit);
+  if (isClearBotSpot(world, clampedX, clampedZ)) return [clampedX, clampedZ];
+  for (const s of world.map.playerSpawns) {
+    if (isClearBotSpot(world, s.x, s.z)) return [s.x, s.z];
+  }
+  return [clampedX, clampedZ];
+}
 
 function rollBotRarity(rng: Rng): Rarity {
   const v = rng.next();
@@ -161,10 +204,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
   const spawns = world.map.playerSpawns;
   for (let i = 0; i < count; i++) {
     const spot = spawns[(i + 1) % spawns.length] ?? { x: 0, y: 0, z: 0, yaw: 0 };
-    const ox = rng.range(-18, 18);
-    const oz = rng.range(-18, 18);
-    const x = clamp(spot.x + ox, -world.map.playableHalf + 30, world.map.playableHalf - 30);
-    const z = clamp(spot.z + oz, -world.map.playableHalf + 30, world.map.playableHalf - 30);
+    const [x, z] = pickClearBotSpot(world, spot.x, spot.z, BOT_TUNE.spawnJitter, rng);
     const groundY = world.groundAt(x, z);
     const player = createPlayerState(x, groundY, z, rng.range(-M.PI, M.PI));
     placePlayerOnFoot(player, x, groundY, z, player.yaw, dropIn);
@@ -233,15 +273,17 @@ function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContex
   if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
     const drop = ctx.dropSites[rng.int(0, ctx.dropSites.length)];
     if (drop) {
-      bot.goalX = drop.x + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
-      bot.goalZ = drop.z + rng.range(-BOT_TUNE.freeroamDropJitter, BOT_TUNE.freeroamDropJitter);
+      const [gx, gz] = pickClearBotSpot(world, drop.x, drop.z, BOT_TUNE.freeroamDropJitter, rng, BOT_TUNE.goalClearTries);
+      bot.goalX = gx;
+      bot.goalZ = gz;
       return;
     }
   }
   const spawns = world.map.playerSpawns;
   const pick = spawns[rng.int(0, spawns.length)] ?? { x: 0, z: 220 };
-  bot.goalX = pick.x + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
-  bot.goalZ = pick.z + rng.range(-BOT_TUNE.freeroamSpawnJitter, BOT_TUNE.freeroamSpawnJitter);
+  const [gx, gz] = pickClearBotSpot(world, pick.x, pick.z, BOT_TUNE.freeroamSpawnJitter, rng, BOT_TUNE.goalClearTries);
+  bot.goalX = gx;
+  bot.goalZ = gz;
 }
 
 export function botThink(

@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeBuildPreview, placeBuildPiece } from './building.ts';
-import { alertBot, BOT_LOADOUTS, BOT_TUNE, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot } from './bots.ts';
+import {
+  alertBot,
+  BOT_LOADOUTS,
+  BOT_TUNE,
+  botThink,
+  giveBotFreeroamLoadout,
+  isClearBotSpot,
+  pickBotRespawnSpot,
+  pickClearBotSpot,
+  rallyBotsToSpot,
+  spawnBots,
+  type BotSpotWorldQuery,
+} from './bots.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
 import { createInventory } from './inventory.ts';
@@ -85,4 +97,32 @@ test('bots receive varied weapon archetypes and respawn away from nearby human p
     0,
   );
   assert.deepEqual(crowded, { x: 25, z: 0 }, 'falls back to furthest spawn when all spots are crowded');
+});
+
+test('spawnBots and pickClearBotSpot keep every Malibu street bot out of buildings and deep water', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  for (const seed of [1, 7, 42, 999]) {
+    const spawned = spawnBots(12, sim.world, createRng(seed), false);
+    for (const bot of spawned) {
+      assert.equal(
+        isClearBotSpot(sim.world, bot.player.x, bot.player.z),
+        true,
+        `seed ${seed} bot ${bot.name} at (${bot.player.x.toFixed(1)}, ${bot.player.z.toFixed(1)}) must not spawn inside a wall or deep water`,
+      );
+    }
+  }
+
+  const mockWorld: BotSpotWorldQuery = {
+    groundAt: () => 0,
+    isDeepWater: (x) => x < 80,
+    blockedAt: () => null,
+    pushCircleOut: () => null,
+    map: {
+      ...sim.world.map,
+      playerSpawns: [{ x: 100, y: 0, z: 50, yaw: 0 }],
+    },
+  };
+  const [px, pz] = pickClearBotSpot(mockWorld, 0, 0, 18, createRng(3));
+  assert.equal(px, 100);
+  assert.equal(pz, 50);
 });
