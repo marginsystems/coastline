@@ -66,7 +66,6 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const woodVal = el('span', 'of-wood', 'WOOD 300');
   const statsVal = el('span', 'of-stats', '$0 · 0K');
   const stanceTag = el('span', 'of-stance', '');
-  stanceTag.hidden = true;
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -246,7 +245,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       woodVal.textContent = `WOOD ${h.materials}`;
       statsVal.textContent = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
       const stanceText = p.sliding ? 'SLIDE' : p.crouched ? 'CROUCH' : '';
-      stanceTag.hidden = !stanceText;
+      stanceTag.classList.toggle('show', stanceText.length > 0);
       if (stanceText) {
         stanceTag.textContent = stanceText;
         stanceTag.dataset['mode'] = p.sliding ? 'slide' : 'crouch';

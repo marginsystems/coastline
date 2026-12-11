@@ -71,21 +71,76 @@ export const COMBAT_SFX_TUNE = {
   stepSprintScale: 1.35,
   stepCrouchScale: 0.52,
   stepDur: 0.048,
+  stepJitterMin: 0.92,
+  stepJitterSpan: 0.16,
+  stepRoadToneA: 110,
+  stepRoadToneB: 52,
+  stepRoadToneDurScale: 0.85,
+  stepRoadToneVolScale: 0.85,
+  jumpNoiseDur: 0.06,
+  jumpNoiseVolScale: 0.7,
+  jumpNoiseCutoff: 900,
   jumpFreqA: 170,
   jumpFreqB: 290,
   jumpDur: 0.085,
   jumpVol: 0.075,
+  landMinIntensity: 0.15,
   landBaseVol: 0.16,
+  landNoiseVolScale: 0.8,
+  landNoiseCutoff: 720,
   landFreqA: 125,
   landFreqB: 42,
   landDur: 0.12,
   slideDur: 0.34,
   slideVol: 0.14,
   slideCutoff: 1350,
+  slideToneA: 220,
+  slideToneB: 88,
+  slideToneDurScale: 0.6,
+  slideToneVolScale: 0.55,
   mantleDur: 0.085,
   mantleVol: 0.11,
+  mantleCutoffA: 1100,
+  mantleCutoffB: 850,
+  mantleToneA: 150,
+  mantleToneB: 95,
+  mantleToneVolScale: 0.9,
+  mantleSecondDurScale: 0.9,
+  mantleSecondVolScale: 0.85,
   mantleSecondDelay: 0.08,
   drawVol: 0.11,
+  drawShotgunNoiseADur: 0.055,
+  drawShotgunCutoffA: 1750,
+  drawShotgunToneA1: 340,
+  drawShotgunToneA2: 210,
+  drawShotgunToneADur: 0.05,
+  drawShotgunNoiseBDur: 0.06,
+  drawShotgunCutoffB: 2200,
+  drawShotgunDelayB: 0.065,
+  drawShotgunVolBScale: 0.9,
+  drawShotgunToneB1: 420,
+  drawShotgunToneB2: 560,
+  drawShotgunToneBVolScale: 0.85,
+  drawSniperNoiseDur: 0.07,
+  drawSniperVolScale: 1.1,
+  drawSniperCutoff: 1450,
+  drawSniperToneA: 280,
+  drawSniperToneB: 440,
+  drawSniperToneDur: 0.075,
+  drawSniperToneDelay: 0.03,
+  drawSmgDur: 0.04,
+  drawSmgVolScale: 0.85,
+  drawSmgCutoff: 2900,
+  drawSmgToneA: 620,
+  drawSmgToneB: 440,
+  drawSmgToneVolScale: 0.8,
+  drawArDur: 0.05,
+  drawArVolScale: 0.9,
+  drawArCutoff: 2300,
+  drawArToneA: 460,
+  drawArToneB: 320,
+  drawArToneVolScale: 0.85,
+  drawArToneDelay: 0.02,
 } as const;
 
 export interface CombatSfx {
@@ -346,46 +401,82 @@ export function createCombatSfx(): CombatSfx {
           : surface === 'grass'
             ? COMBAT_SFX_TUNE.stepGrassCutoff
             : COMBAT_SFX_TUNE.stepRoadCutoff;
-      const jitter = 0.92 + Math.random() * 0.16;
+      const jitter = COMBAT_SFX_TUNE.stepJitterMin + Math.random() * COMBAT_SFX_TUNE.stepJitterSpan;
       noise(COMBAT_SFX_TUNE.stepDur, vol, cutoff * jitter);
       if (surface === 'road') {
-        tone(110 * jitter, 52, COMBAT_SFX_TUNE.stepDur * 0.85, vol * 0.85, 'triangle');
+        tone(
+          COMBAT_SFX_TUNE.stepRoadToneA * jitter,
+          COMBAT_SFX_TUNE.stepRoadToneB,
+          COMBAT_SFX_TUNE.stepDur * COMBAT_SFX_TUNE.stepRoadToneDurScale,
+          vol * COMBAT_SFX_TUNE.stepRoadToneVolScale,
+          'triangle',
+        );
       }
     },
     playJump() {
-      noise(0.06, COMBAT_SFX_TUNE.jumpVol * 0.7, 900);
+      noise(COMBAT_SFX_TUNE.jumpNoiseDur, COMBAT_SFX_TUNE.jumpVol * COMBAT_SFX_TUNE.jumpNoiseVolScale, COMBAT_SFX_TUNE.jumpNoiseCutoff);
       tone(COMBAT_SFX_TUNE.jumpFreqA, COMBAT_SFX_TUNE.jumpFreqB, COMBAT_SFX_TUNE.jumpDur, COMBAT_SFX_TUNE.jumpVol, 'sine');
     },
     playLand(intensity) {
-      const clamped = Math.max(0.15, Math.min(1, intensity));
+      const clamped = Math.max(COMBAT_SFX_TUNE.landMinIntensity, Math.min(1, intensity));
       const vol = COMBAT_SFX_TUNE.landBaseVol * clamped;
-      noise(COMBAT_SFX_TUNE.landDur, vol * 0.8, 720);
+      noise(COMBAT_SFX_TUNE.landDur, vol * COMBAT_SFX_TUNE.landNoiseVolScale, COMBAT_SFX_TUNE.landNoiseCutoff);
       tone(COMBAT_SFX_TUNE.landFreqA, COMBAT_SFX_TUNE.landFreqB, COMBAT_SFX_TUNE.landDur, vol, 'triangle');
     },
     playSlide() {
       noise(COMBAT_SFX_TUNE.slideDur, COMBAT_SFX_TUNE.slideVol, COMBAT_SFX_TUNE.slideCutoff);
-      tone(220, 88, COMBAT_SFX_TUNE.slideDur * 0.6, COMBAT_SFX_TUNE.slideVol * 0.55, 'triangle');
+      tone(
+        COMBAT_SFX_TUNE.slideToneA,
+        COMBAT_SFX_TUNE.slideToneB,
+        COMBAT_SFX_TUNE.slideDur * COMBAT_SFX_TUNE.slideToneDurScale,
+        COMBAT_SFX_TUNE.slideVol * COMBAT_SFX_TUNE.slideToneVolScale,
+        'triangle',
+      );
     },
     playMantle() {
-      noise(COMBAT_SFX_TUNE.mantleDur, COMBAT_SFX_TUNE.mantleVol, 1100, 0);
-      tone(150, 95, COMBAT_SFX_TUNE.mantleDur, COMBAT_SFX_TUNE.mantleVol * 0.9, 'triangle', 0);
-      noise(COMBAT_SFX_TUNE.mantleDur * 0.9, COMBAT_SFX_TUNE.mantleVol * 0.85, 850, COMBAT_SFX_TUNE.mantleSecondDelay);
+      noise(COMBAT_SFX_TUNE.mantleDur, COMBAT_SFX_TUNE.mantleVol, COMBAT_SFX_TUNE.mantleCutoffA, 0);
+      tone(
+        COMBAT_SFX_TUNE.mantleToneA,
+        COMBAT_SFX_TUNE.mantleToneB,
+        COMBAT_SFX_TUNE.mantleDur,
+        COMBAT_SFX_TUNE.mantleVol * COMBAT_SFX_TUNE.mantleToneVolScale,
+        'triangle',
+        0,
+      );
+      noise(
+        COMBAT_SFX_TUNE.mantleDur * COMBAT_SFX_TUNE.mantleSecondDurScale,
+        COMBAT_SFX_TUNE.mantleVol * COMBAT_SFX_TUNE.mantleSecondVolScale,
+        COMBAT_SFX_TUNE.mantleCutoffB,
+        COMBAT_SFX_TUNE.mantleSecondDelay,
+      );
     },
     playWeaponDraw(weapon) {
       if (weapon === 'shotgun') {
-        noise(0.055, COMBAT_SFX_TUNE.drawVol, 1750, 0);
-        tone(340, 210, 0.05, COMBAT_SFX_TUNE.drawVol, 'square', 0);
-        noise(0.06, COMBAT_SFX_TUNE.drawVol * 0.9, 2200, 0.065);
-        tone(420, 560, 0.05, COMBAT_SFX_TUNE.drawVol * 0.85, 'triangle', 0.065);
+        noise(COMBAT_SFX_TUNE.drawShotgunNoiseADur, COMBAT_SFX_TUNE.drawVol, COMBAT_SFX_TUNE.drawShotgunCutoffA, 0);
+        tone(COMBAT_SFX_TUNE.drawShotgunToneA1, COMBAT_SFX_TUNE.drawShotgunToneA2, COMBAT_SFX_TUNE.drawShotgunToneADur, COMBAT_SFX_TUNE.drawVol, 'square', 0);
+        noise(
+          COMBAT_SFX_TUNE.drawShotgunNoiseBDur,
+          COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawShotgunVolBScale,
+          COMBAT_SFX_TUNE.drawShotgunCutoffB,
+          COMBAT_SFX_TUNE.drawShotgunDelayB,
+        );
+        tone(
+          COMBAT_SFX_TUNE.drawShotgunToneB1,
+          COMBAT_SFX_TUNE.drawShotgunToneB2,
+          COMBAT_SFX_TUNE.drawShotgunToneADur,
+          COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawShotgunToneBVolScale,
+          'triangle',
+          COMBAT_SFX_TUNE.drawShotgunDelayB,
+        );
       } else if (weapon === 'sniper') {
-        noise(0.07, COMBAT_SFX_TUNE.drawVol * 1.1, 1450, 0);
-        tone(280, 440, 0.075, COMBAT_SFX_TUNE.drawVol, 'triangle', 0.03);
+        noise(COMBAT_SFX_TUNE.drawSniperNoiseDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawSniperVolScale, COMBAT_SFX_TUNE.drawSniperCutoff, 0);
+        tone(COMBAT_SFX_TUNE.drawSniperToneA, COMBAT_SFX_TUNE.drawSniperToneB, COMBAT_SFX_TUNE.drawSniperToneDur, COMBAT_SFX_TUNE.drawVol, 'triangle', COMBAT_SFX_TUNE.drawSniperToneDelay);
       } else if (weapon === 'smg') {
-        noise(0.04, COMBAT_SFX_TUNE.drawVol * 0.85, 2900, 0);
-        tone(620, 440, 0.04, COMBAT_SFX_TUNE.drawVol * 0.8, 'square', 0);
+        noise(COMBAT_SFX_TUNE.drawSmgDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawSmgVolScale, COMBAT_SFX_TUNE.drawSmgCutoff, 0);
+        tone(COMBAT_SFX_TUNE.drawSmgToneA, COMBAT_SFX_TUNE.drawSmgToneB, COMBAT_SFX_TUNE.drawSmgDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawSmgToneVolScale, 'square', 0);
       } else {
-        noise(0.05, COMBAT_SFX_TUNE.drawVol * 0.9, 2300, 0);
-        tone(460, 320, 0.05, COMBAT_SFX_TUNE.drawVol * 0.85, 'triangle', 0.02);
+        noise(COMBAT_SFX_TUNE.drawArDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawArVolScale, COMBAT_SFX_TUNE.drawArCutoff, 0);
+        tone(COMBAT_SFX_TUNE.drawArToneA, COMBAT_SFX_TUNE.drawArToneB, COMBAT_SFX_TUNE.drawArDur, COMBAT_SFX_TUNE.drawVol * COMBAT_SFX_TUNE.drawArToneVolScale, 'triangle', COMBAT_SFX_TUNE.drawArToneDelay);
       }
     },
   };

@@ -463,9 +463,29 @@
   font-weight: 800;
   letter-spacing: 0.1em;
   color: #62e4ff;
-  padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  max-width: 0;
+  margin-left: -14px;
+  overflow: hidden;
+  opacity: 0;
+  padding-left: 0;
+  border-left: 0 solid rgba(255, 255, 255, 0.16);
   white-space: nowrap;
+  transform: scale(0.9);
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-snappy-ms) var(--spring-snappy),
+    max-width var(--spring-snappy-ms) var(--spring-snappy),
+    margin-left var(--spring-snappy-ms) var(--spring-snappy),
+    padding-left var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.of-stance.show {
+  max-width: 72px;
+  margin-left: 0;
+  opacity: 1;
+  padding-left: 8px;
+  border-left-width: 1px;
+  transform: scale(1);
 }
 
 .of-stance[data-mode='slide'] {
