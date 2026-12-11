@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatDriftZoneProgress, formatSprintStartToast, sprintGateTone } from './freeroam-activity.ts';
+import { formatDriftZoneProgress, formatNearMissToast, formatSprintStartToast, sprintGateTone } from './freeroam-activity.ts';
 
 test('formatDriftZoneProgress shows next star target across all star tiers', () => {
   const zone = { target1: 1200, target2: 2400, target3: 4000 };
@@ -20,4 +20,5 @@ test('formatSprintStartToast and sprintGateTone reflect par time and PB split pa
   assert.equal(sprintGateTone(0), 'good');
   assert.equal(sprintGateTone(1.2), 'good');
   assert.equal(sprintGateTone(null), 'good');
+  assert.equal(formatNearMissToast(5, 154, 150), 'NEAR MISS ×5  ·  154 km/h  ·  +$150');
 });

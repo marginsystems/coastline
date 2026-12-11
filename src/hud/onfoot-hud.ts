@@ -3,6 +3,7 @@ import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
 import { MOVE } from '../../sim/player.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
+import { compassBearing } from '../sim-events.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
@@ -61,6 +62,13 @@ export function formatEliminatedBanner(recap: EliminationRecap | null, secondsLe
 
 export function formatEmptyMagPrompt(weaponName: string, reserveAmmo: number): string {
   return reserveAmmo > 0 ? `[R] Reload ${weaponName}` : `${weaponName} Empty · [Q] Switch Weapon`;
+}
+
+export function formatObjectiveDistance(fromX: number, fromZ: number, toX: number, toZ: number): string {
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
+  const dist = Math.round(Math.hypot(dx, dz));
+  return dist > 0 ? `${dist}m ${compassBearing(dx, dz)}` : '0m';
 }
 
 export interface OnFootHudAudioCues {
@@ -247,13 +255,11 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         objectivePill.dataset['kind'] = objectiveOverride.kind;
         objectivePill.classList.add('show');
       } else if (drop) {
-        const dm = Math.round(Math.hypot(drop.x - p.x, drop.z - p.z));
-        objectivePill.textContent = `SUPPLY DROP · ${dm}m · $250`;
+        objectivePill.textContent = `SUPPLY DROP · ${formatObjectiveDistance(p.x, p.z, drop.x, drop.z)} · $${SIM_RULES.supplyChestReward}`;
         objectivePill.dataset['kind'] = 'drop';
         objectivePill.classList.add('show');
       } else if (bountyBot) {
-        const bm = Math.round(Math.hypot(bountyBot.player.x - p.x, bountyBot.player.z - p.z));
-        objectivePill.textContent = `BOUNTY · ${bountyBot.name} · ${bm}m · $${sim.bounty.reward}`;
+        objectivePill.textContent = `BOUNTY · ${bountyBot.name} · ${formatObjectiveDistance(p.x, p.z, bountyBot.player.x, bountyBot.player.z)} · $${sim.bounty.reward}`;
         objectivePill.dataset['kind'] = 'bounty';
         objectivePill.classList.add('show');
       } else {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInventory, giveFreeroamLoadout } from '../../sim/inventory.ts';
-import { formatEliminatedBanner, formatEmptyMagPrompt, selectQuickHealSuggestion } from './onfoot-hud.ts';
+import { formatEliminatedBanner, formatEmptyMagPrompt, formatObjectiveDistance, selectQuickHealSuggestion } from './onfoot-hud.ts';
 
 test('formatEliminatedBanner and formatEmptyMagPrompt produce clear combat prompts', () => {
   assert.equal(formatEliminatedBanner(null, 2.4), 'ELIMINATED · RESPAWNING IN 2.4s');
@@ -20,6 +20,9 @@ test('formatEliminatedBanner and formatEmptyMagPrompt produce clear combat promp
   assert.equal(formatEliminatedBanner(null, null), 'ELIMINATED');
   assert.equal(formatEmptyMagPrompt('Assault Rifle', 60), '[R] Reload Assault Rifle');
   assert.equal(formatEmptyMagPrompt('Pump Shotgun', 0), 'Pump Shotgun Empty · [Q] Switch Weapon');
+  assert.equal(formatObjectiveDistance(0, 0, 0, -120), '120m N');
+  assert.equal(formatObjectiveDistance(0, 0, 90, 90), '127m SE');
+  assert.equal(formatObjectiveDistance(10, 10, 10, 10), '0m');
 });
 
 test('selectQuickHealSuggestion stays quiet on fresh spawn and mirrors pickQuickHeal when hurt', () => {

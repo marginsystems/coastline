@@ -160,7 +160,7 @@ try {
     { timeout: 4000 },
   ).then(() => true).catch(() => false);
   const objText = (await page.locator('.of-objective').textContent()) ?? '';
-  check(objVisible && /\d+m\s+·\s+\$\d+/.test(objText), `Live Malibu objective pill active (${objText})`);
+  check(objVisible && /\d+m(?:\s+[NSEW]{1,2})?\s+·\s+\$\d+/.test(objText), `Live Malibu objective pill active (${objText})`);
 
   const driveCash = (await page.locator('.score .cash').textContent().catch(() => '')) ?? '';
   check(/^\$\d/.test(driveCash.trim()), `Driving HUD displays live cash balance (${driveCash.trim()})`);
