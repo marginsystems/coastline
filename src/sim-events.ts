@@ -64,6 +64,9 @@ const SIM_EVENT_TUNE = {
   killFeedMinDistMetres: 15,
   longshotMinMetres: 45,
   recallHornVolume: 0.36,
+  driftFailVolume: 0.62,
+  driftFailToastMinPoints: 100,
+  bestDriftMinPoints: 500,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -88,6 +91,18 @@ export function formatSupplyDropToast(
   return stage === 'launched'
     ? `Supply Drop incoming  ·  ${dist}m${dir}`
     : `Supply Drop landed  ·  ${dist}m${dir}  ·  $${SIM_RULES.supplyChestReward}`;
+}
+
+export function formatDriftBankedToast(points: number, reward: number, best: boolean): string {
+  const bestPart = best && points >= SIM_EVENT_TUNE.bestDriftMinPoints ? '  ·  NEW BEST' : '';
+  const rewardPart = reward > 0 ? `  ·  +$${reward.toLocaleString('en-US')}` : '';
+  return `+${points.toLocaleString('en-US')}${bestPart}${rewardPart}`;
+}
+
+export function formatDriftFailedToast(lost: number): string | null {
+  return lost >= SIM_EVENT_TUNE.driftFailToastMinPoints
+    ? `Drift lost  ·  -${lost.toLocaleString('en-US')} PTS`
+    : null;
 }
 
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
@@ -257,8 +272,15 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.hud.driftBanked();
       const reward = s.garageSession.bankDrift(evt.points);
       s.sim.primaryHuman().cash = s.garageSession.cash;
-      s.hud.toast(`+${evt.points.toLocaleString('en-US')}${reward > 0 ? `  ·  +$${reward.toLocaleString('en-US')}` : ''}`, 'best');
+      s.hud.toast(formatDriftBankedToast(evt.points, reward, evt.best), 'best');
       if (evt.points >= SIM_EVENT_TUNE.featMinDriftPoints) s.onFeat?.(`Banked ${evt.points.toLocaleString('en-US')} PT Drift`);
+    } else if (evt.kind === 'drift-failed' && evt.actorId === 1) {
+      const msg = formatDriftFailedToast(evt.lost);
+      if (msg) {
+        s.audio.play('drift-fail', SIM_EVENT_TUNE.driftFailVolume);
+        s.hud.driftFailed();
+        s.hud.toast(msg, 'bad');
+      }
     } else if (evt.kind === 'wanted') {
       s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
       s.playVaried('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);

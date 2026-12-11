@@ -665,9 +665,9 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         }, DT);
         if (dEvt?.kind === 'bank') {
           h.cash += Math.round(dEvt.points * 0.25);
-          events.push({ kind: 'drift-banked', actorId: h.id, points: dEvt.points });
+          events.push({ kind: 'drift-banked', actorId: h.id, points: dEvt.points, best: dEvt.best });
         } else if (dEvt?.kind === 'fail') {
-          events.push({ kind: 'drift-failed', actorId: h.id });
+          events.push({ kind: 'drift-failed', actorId: h.id, lost: dEvt.lost });
         }
 
         const nearG = garageAt(world.malibu, v.car.x, v.car.z);
