@@ -84,6 +84,16 @@ test('stepRemotePose smoothly interpolates yaw, pitch, and steer while snapping 
   assert.ok(Math.abs(view.player.yaw - 0.9) < 1e-6);
   assert.ok(Math.abs(view.player.pitch - 0.35) < 1e-6);
   assert.equal(view.steer, 0.6);
+
+  stepRemotePose(view, makeSample({ x: 20, y: 0, z: 30, alive: false, driving: false }), 0.05, 1);
+  stepRemotePose(view, makeSample({ x: 28, y: 0, z: 34, alive: true, driving: false }), 0.05, 0.25);
+  assert.equal(view.player.x, 28, 'nearby respawn must snap immediately instead of gliding from corpse');
+  assert.equal(view.player.z, 34);
+  assert.equal(view.player.vx, 0);
+  assert.equal(view.player.vz, 0);
+
+  stepRemotePose(view, makeSample({ x: 28, y: NET_BLEND.snapDy + 2, z: 34, alive: true, driving: false }), 0.05, 0.25);
+  assert.equal(view.player.y, NET_BLEND.snapDy + 2, 'large vertical teleport must snap immediately');
 });
 
 test('formatPeerChangeFeed formats clean Malibu join and leave feed messages with fallback name', () => {

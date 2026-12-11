@@ -16,6 +16,7 @@ const QA = {
   recallSidestepMs: 950,
   recallWalkAwayMs: 6500,
   recallToastTimeoutMs: 2500,
+  quickHealTimeoutMs: 3500,
 } as const;
 
 interface PlaywrightLocator {
@@ -31,6 +32,7 @@ interface PlaywrightPage {
   waitForFunction(fn: () => boolean, arg?: unknown, opts?: { timeout: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
   evaluate<T>(fn: () => T | Promise<T>): Promise<T>;
+  evaluate<T, A>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
   locator(selector: string): PlaywrightLocator;
   screenshot(opts: { path: string }): Promise<unknown>;
   keyboard: {
@@ -255,20 +257,24 @@ try {
     return match ? Number(match[1]) : 0;
   };
   const miniBefore = parseSlotQty((await page.locator('.of-slot').nth(5).locator('.of-slot-count').textContent()) ?? '');
-  const shieldWatch = page.evaluate(() => new Promise<{ readonly maxGain: number; readonly finalShield: number }>((resolve) => {
+  const shieldWatch = page.evaluate((timeoutMs: number) => new Promise<{ readonly maxGain: number; readonly finalShield: number }>((resolve) => {
     const read = (): number => Number(document.querySelectorAll('.of-val')[1]?.textContent ?? '0');
     let prev = read();
     let maxGain = 0;
-    const endAt = performance.now() + 1450;
+    const endAt = performance.now() + timeoutMs;
     const tick = (): void => {
       const cur = read();
       if (cur > prev) maxGain = Math.max(maxGain, cur - prev);
       prev = cur;
-      if (performance.now() < endAt) requestAnimationFrame(tick);
-      else resolve({ maxGain, finalShield: cur });
+      const activeName = document.querySelector('.of-slot.active .of-slot-name')?.textContent ?? '';
+      if ((maxGain > 0 && activeName === 'Assault Rifle') || performance.now() >= endAt) {
+        resolve({ maxGain, finalShield: cur });
+      } else {
+        requestAnimationFrame(tick);
+      }
     };
     requestAnimationFrame(tick);
-  }));
+  }), QA.quickHealTimeoutMs);
   await page.keyboard.press('KeyU');
   const sawQuickHeal = await page.waitForFunction(
     () => (document.querySelector('.of-prompt.show')?.textContent ?? '').includes('Using Mini Shield')

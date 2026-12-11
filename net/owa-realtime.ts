@@ -117,8 +117,27 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isShotCoord = (v: unknown): v is number => isNum(v) && Math.abs(v) <= OWA_RT.maxShotCoord;
 const isWeapon = (v: unknown): v is WeaponId => v === 'ar' || v === 'smg' || v === 'shotgun' || v === 'sniper';
 const isBuildKind = (v: unknown): v is BuildKind => v === 'wall' || v === 'ramp' || v === 'floor';
+const isLowPriorityEvent = (event: OwaGameEvent): boolean => event.k === 'prop' || event.k === 'feat';
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const clampRange = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+export function enqueueReliableEvent(queue: OwaGameEvent[], event: OwaGameEvent, maxLen: number): boolean {
+  if (maxLen <= 0) return false;
+  if (isLowPriorityEvent(event)) {
+    if (queue.length >= maxLen) return false;
+    queue.push(event);
+    return true;
+  }
+  const firstLow = queue.findIndex(isLowPriorityEvent);
+  if (queue.length >= maxLen) {
+    if (firstLow < 0) return false;
+    queue.splice(firstLow, 1);
+  }
+  const insertAt = queue.findIndex(isLowPriorityEvent);
+  if (insertAt < 0) queue.push(event);
+  else queue.splice(insertAt, 0, event);
+  return true;
+}
 
 export function encodeOwaState(pose: PoseUpdate): number[] {
   const wIdx = pose.weapon ? WEAPON_IDS.indexOf(pose.weapon) : OWA_RT.missingWeaponIndex;
@@ -518,7 +537,10 @@ export function connectOwaRealtime(
     }
   });
 
+  let closed = false;
   const handleDisconnect = (): void => {
+    if (closed) return;
+    closed = true;
     connected = false;
     remotes.clear();
     reliableQueue.length = 0;
@@ -554,12 +576,12 @@ export function connectOwaRealtime(
         if (event.k === 'feat') lastFeatSent = now;
         return true;
       }
-      if (reliableQueue.length >= OWA_RT.maxReliableQueue) return false;
-      reliableQueue.push(event);
-      if (event.k === 'feat') lastFeatSent = now;
-      return true;
+      const queued = enqueueReliableEvent(reliableQueue, event, OWA_RT.maxReliableQueue);
+      if (queued && event.k === 'feat') lastFeatSent = now;
+      return queued;
     },
     close() {
+      closed = true;
       connected = false;
       reliableQueue.length = 0;
       window.clearInterval(drainTimer);
