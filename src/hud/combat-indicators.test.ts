@@ -37,4 +37,18 @@ test('projectWaypoint pins visible targets inside viewport and clamps off-screen
   assert.equal(upperLeft.offscreen, true);
   assert.ok(upperLeft.x >= COMBAT_IND.edgePadPx);
   assert.ok(upperLeft.y >= COMBAT_IND.minimapClearY, 'left-edge waypoint clears circular minimap');
+
+  const exactSideRight = projectWaypoint(-10, 2 - COMBAT_IND.waypointHeight, 0, cam, 1280, 720);
+  assert.equal(exactSideRight.offscreen, true);
+  assert.ok(Number.isFinite(exactSideRight.x) && Number.isFinite(exactSideRight.y) && Number.isFinite(exactSideRight.angleDeg));
+  assert.ok(Math.abs(exactSideRight.x - (1280 - COMBAT_IND.edgePadPx)) < 1, 'target at exact 90deg right camera plane pins to right edge without NaN');
+
+  const nearPlaneRight = projectWaypoint(-10, 2 - COMBAT_IND.waypointHeight, 0.02, cam, 1280, 720);
+  assert.equal(nearPlaneRight.offscreen, true);
+  assert.ok(Math.abs(nearPlaneRight.x - (1280 - COMBAT_IND.edgePadPx)) < 1, 'target inside [-0.05, 0] near-plane band must not flip to left edge');
+
+  const deadBehind = projectWaypoint(0, 2 - COMBAT_IND.waypointHeight, -20, cam, 1280, 720);
+  assert.equal(deadBehind.offscreen, true);
+  assert.ok(Number.isFinite(deadBehind.x) && Number.isFinite(deadBehind.y));
+  assert.ok(Math.abs(deadBehind.y - (720 - COMBAT_IND.bottomPadPx)) < 1, 'target dead-center behind pins cleanly to bottom edge');
 });
