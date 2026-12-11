@@ -1,5 +1,5 @@
 import { stepVehicleTransition } from './boarding.ts';
-import { BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
+import { applyPoliceEvents, BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
 import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
 import { M } from './dmath.ts';
@@ -182,6 +182,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       events.push({ kind: 'streak', actorId: killerId, streak: killer.streak });
       killer.player.shield = Math.min(MOVE.maxShield, killer.player.shield + BOUNTY_RULES.siphonShield);
       const isBounty = mode === 'freeroam' && bounty.targetBotId === victimId;
+      const claimedName = isBounty ? bounty.targetName : '';
       if (isBounty) {
         bounty.targetBotId = null;
         bounty.targetName = '';
@@ -192,6 +193,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       const reward = isBounty ? BOUNTY_RULES.reward + streakExtra : (mode === 'br' ? COMBAT_RULES.brKillReward : SIM_RULES.killReward) + streakExtra;
       killer.cash += reward;
       const reason = isBounty ? `Bounty · ${killer.streak}×` : killer.streak > 1 ? `${killer.streak}× Streak` : 'Elimination';
+      if (isBounty) events.push({ kind: 'bounty-claimed', actorId: killerId, targetName: claimedName || 'Target', reward });
       events.push({ kind: 'cash', actorId: killerId, delta: reward, reason });
     } else {
       const killerBot = bots.find((b) => b.id === killerId);
@@ -744,12 +746,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        for (const evt of stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom)) {
-          if (evt.kind === 'wanted') events.push({ kind: 'wanted', level: evt.level });
-          else if (evt.kind === 'escaped') events.push({ kind: 'escaped' });
-          else if (evt.kind === 'busted') { primary.cash = Math.max(0, primary.cash - 200); events.push({ kind: 'busted' }, { kind: 'cash', actorId: primary.id, delta: -200, reason: 'Busted' }); }
-          else if (evt.kind === 'ticket') { primary.cash = Math.max(0, primary.cash - evt.fine); events.push({ kind: 'cash', actorId: primary.id, delta: -evt.fine, reason: 'Ticket' }); }
-        }
+        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom), primary, driven ?? null, world, events);
       } else {
         sim.brElapsed += DT;
         if (stepZone(zone, map.brRadius, rng, DT)) events.push({ kind: 'zone-closing', phase: zone.phase + 1 });

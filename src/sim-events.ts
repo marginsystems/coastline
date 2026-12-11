@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { SimEvent } from '../sim/combat.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
@@ -41,6 +42,7 @@ export interface SimEventSink {
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
   onStreak?(streak: number): void;
+  onFeat?(text: string): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -49,6 +51,12 @@ const SHOT_KICK = {
   shotgun: { gun: 0.14, fov: 2.4, crosshair: 18 },
   sniper: { gun: 0.16, fov: 3.2, crosshair: 7.5 },
   standard: { gun: 0.08, fov: 0.75, crosshair: 7.5 },
+} as const;
+
+const SIM_EVENT_TUNE = {
+  copWreckLift: 0.5,
+  copWreckShake: 0.42,
+  ticketFailVolume: 0.45,
 } as const;
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
@@ -208,10 +216,23 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.cameraRig.shakeCar(0.25);
       s.garageSession.flash(evt.level === 1 ? 'PULL OVER  ★' : `WANTED  ${'★'.repeat(evt.level)}`, 'wanted');
     } else if (evt.kind === 'escaped') {
-      s.garageSession.flash('LOST THEM', 'clear');
+      const stars = '★'.repeat(Math.max(1, Math.min(5, evt.level)));
+      s.combatSfx.playPursuitEscaped(evt.level);
+      s.garageSession.flash(`LOST THEM  ${stars}`, 'clear');
+      if (evt.level >= BOUNTY_RULES.featMinEscapeLevel) s.onFeat?.(`Escaped ${stars} Police Pursuit`);
+    } else if (evt.kind === 'cop-wrecked') {
+      s.fx.spawnExplosion(evt.x, evt.y + SIM_EVENT_TUNE.copWreckLift, evt.z);
+      s.combatSfx.playExplosion();
+      s.cameraRig.shakeCar(SIM_EVENT_TUNE.copWreckShake);
+    } else if (evt.kind === 'ticket') {
+      s.audio.play('drift-fail', SIM_EVENT_TUNE.ticketFailVolume);
+      s.garageSession.flash(`TICKET  -$${evt.fine}`, 'ticket');
     } else if (evt.kind === 'busted') {
       s.audio.play('drift-fail', 0.8);
-      s.garageSession.flash('BUSTED', 'busted');
+      s.garageSession.flash(`BUSTED  -$${evt.fine}`, 'busted');
+    } else if (evt.kind === 'bounty-claimed' && evt.actorId === 1) {
+      s.combatSfx.playBountyClaimed();
+      s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
     } else if (evt.kind === 'supply-drop') {
       s.hud.toast(evt.stage === 'launched' ? 'Supply Drop incoming over Malibu' : 'Supply Drop touched down', 'best');
       s.pvp?.relayLocalEvent(evt);

@@ -25,6 +25,7 @@ const RAW_RANDOM = /\bMath\.random\b/;
 const DETERMINISTIC_SIM = new Set([
   'sim/boarding.ts',
   'sim/bots.ts',
+  'sim/bounties.ts',
   'sim/building.ts',
   'sim/combat.ts',
   'sim/drift-zones.ts',

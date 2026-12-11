@@ -44,8 +44,11 @@ export type SimEvent =
   | { readonly kind: 'drift-banked'; readonly actorId: number; readonly points: number }
   | { readonly kind: 'drift-failed'; readonly actorId: number }
   | { readonly kind: 'wanted'; readonly level: number }
-  | { readonly kind: 'escaped' }
-  | { readonly kind: 'busted' }
+  | { readonly kind: 'escaped'; readonly level: number; readonly reward: number }
+  | { readonly kind: 'busted'; readonly fine: number }
+  | { readonly kind: 'ticket'; readonly fine: number }
+  | { readonly kind: 'cop-wrecked'; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'bounty-claimed'; readonly actorId: number; readonly targetName: string; readonly reward: number }
   | { readonly kind: 'br-result'; readonly won: boolean; readonly place: number; readonly kills: number; readonly reward: number }
   | { readonly kind: 'zone-closing'; readonly phase: number }
   | { readonly kind: 'supply-drop'; readonly stage: 'launched' | 'landed'; readonly x: number; readonly z: number }
