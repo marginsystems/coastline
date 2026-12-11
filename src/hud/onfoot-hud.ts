@@ -1,4 +1,4 @@
-import type { BuildKind } from '../../sim/building.ts';
+import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
@@ -301,6 +301,20 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         } else if (h.inv.using) {
           prompt.textContent = `Using ${HEALS[h.inv.using.heal].name} (${h.inv.using.remaining.toFixed(1)}s)`;
           prompt.classList.add('show');
+        } else if (buildKind !== null && p.alive) {
+          const cp = Math.cos(p.pitch);
+          const aimed = findBuildPieceInFront(
+            sim.builds,
+            { x: p.x, y: p.y + BUILD_GRID.hammerEyeHeight, z: p.z },
+            { x: Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: Math.cos(p.yaw) * cp },
+            BUILD_GRID.hammerReach,
+          );
+          if (aimed) {
+            prompt.textContent = formatBuildPiecePrompt(aimed);
+            prompt.classList.add('show');
+          } else {
+            prompt.classList.remove('show');
+          }
         } else {
           prompt.classList.remove('show');
         }
