@@ -1,4 +1,4 @@
-import type { BuildKind } from '../sim/building.ts';
+import { BUILD_GRID, computeBuildPreview, type BuildKind } from '../sim/building.ts';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { pickQuickHeal } from '../sim/inventory.ts';
@@ -15,8 +15,24 @@ import type { Stage } from './render/stage.ts';
 
 const RUNTIME_KEYS = {
   hornVolume: 0.7,
+  clickVolume: 0.42,
+  rotateRate: 1.18,
   weaponSlotCodes: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'],
 } as const;
+
+export type BuildClickCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string };
+
+export function evaluateBuildClick(materials: number, previewValid: boolean): BuildClickCheck {
+  if (materials < BUILD_GRID.materialCost) {
+    return { ok: false, message: `Need ${BUILD_GRID.materialCost} Wood  ·  [RMB] Hammer to harvest` };
+  }
+  if (!previewValid) {
+    return { ok: false, message: 'Blocked  ·  Rotate [R] or move clear' };
+  }
+  return { ok: true };
+}
 
 export interface RuntimeKeyDeps {
   readonly win: Window;
@@ -45,7 +61,10 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
   deps.win.document.addEventListener('pointerlockchange', () => {
     if (deps.win.document.pointerLockElement !== null || deps.hud.menu.isOpen) return;
     const mode = deps.sim.primaryHuman().player.mode.kind;
-    if (mode === 'on-foot' && deps.sim.primaryHuman().player.alive) deps.hud.menu.open();
+    if (mode === 'on-foot' && deps.sim.primaryHuman().player.alive) {
+      deps.lobbyBoard.close();
+      deps.hud.menu.open();
+    }
   });
   deps.hud.menu.onClose(() => {
     if (deps.sim.primaryHuman().player.mode.kind !== 'on-foot' || typeof deps.canvas.requestPointerLock !== 'function') return;
@@ -57,7 +76,12 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     const driving = deps.sim.primaryHuman().player.mode.kind === 'driving';
     if (e.code === 'Escape') {
       e.preventDefault();
-      deps.hud.menu.toggle();
+      if (!deps.hud.menu.isOpen && deps.lobbyBoard.open) {
+        deps.lobbyBoard.close();
+      } else {
+        deps.lobbyBoard.close();
+        deps.hud.menu.toggle();
+      }
     } else if (deps.hud.menu.isOpen) {
       return;
     } else if (e.code === 'KeyP') {
@@ -93,6 +117,8 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.resetRide();
       if (v) deps.cameraRig.snapCar(v.car);
       deps.stage.resetShutter();
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+      deps.hud.toast('Coupe reset to road', 'good');
     } else if (e.code === 'KeyU' && !driving && deps.sim.primaryHuman().player.alive) {
       const me = deps.sim.primaryHuman();
       if (me.player.ragdoll || me.inv.using) return;
@@ -107,18 +133,23 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (e.code === 'KeyN' && !driving && !deps.sim.primaryHuman().player.alive) {
       deps.controls.queueCommand({ kind: 'respawn' });
       deps.hud.toast('Respawned on Main Street', 'good');
-    } else if (!driving && (e.code === 'KeyB' || e.code === 'Digit8')) {
+    } else if (!driving && deps.sim.primaryHuman().player.alive && (e.code === 'KeyB' || e.code === 'Digit8')) {
       const next = deps.getBuildKind() ? null : 'wall';
       deps.setBuildKind(next);
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
       deps.hud.toast(next ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
-    } else if (!driving && e.code === 'KeyZ') {
+    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyZ') {
       deps.setBuildKind(deps.getBuildKind() === 'wall' ? null : 'wall');
-    } else if (!driving && e.code === 'KeyX') {
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyX') {
       deps.setBuildKind(deps.getBuildKind() === 'ramp' ? null : 'ramp');
-    } else if (!driving && e.code === 'KeyV') {
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyV') {
       deps.setBuildKind(deps.getBuildKind() === 'floor' ? null : 'floor');
-    } else if (!driving && deps.getBuildKind() && e.code === 'KeyR') {
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+    } else if (!driving && deps.sim.primaryHuman().player.alive && deps.getBuildKind() && e.code === 'KeyR') {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
     } else if (!driving && (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code)) {
       deps.setBuildKind(null);
     }
@@ -126,9 +157,21 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
 
   deps.canvas.addEventListener('mousedown', (e) => {
     const buildKind = deps.getBuildKind();
-    if (!buildKind || deps.sim.primaryHuman().player.mode.kind !== 'on-foot') return;
+    const me = deps.sim.primaryHuman();
+    if (!buildKind || deps.hud.menu.isOpen || me.player.mode.kind !== 'on-foot' || !me.player.alive) return;
     if (e.button === 0 && !deps.controls.lastClickWasLock) {
-      deps.controls.queueCommand({ kind: 'place-build', buildKind, rotSteps: deps.getBuildRotSteps() });
+      const rotSteps = deps.getBuildRotSteps();
+      const preview = computeBuildPreview(
+        buildKind, me.player.x, me.player.y, me.player.z, me.player.yaw, rotSteps,
+        deps.sim.world, deps.sim.builds, deps.sim.vehicles,
+      );
+      const verdict = evaluateBuildClick(me.materials, preview.valid);
+      if (!verdict.ok) {
+        deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+        deps.hud.toast(verdict.message, 'bad');
+        return;
+      }
+      deps.controls.queueCommand({ kind: 'place-build', buildKind, rotSteps });
     } else if (e.button === 2) {
       deps.controls.queueCommand({ kind: 'hammer-swing' });
     }
