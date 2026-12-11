@@ -74,7 +74,33 @@ export const PVP_RULES = {
   remoteBuildHearingRange: 65,
   remoteBreakSparkCount: 12,
   remoteBreakSparkColor: 0xd9a05b,
+  shieldPredictWindowMs: 600,
 } as const;
+
+export interface PredictedShieldEntry {
+  shield: number;
+  lastSync: number;
+  at: number;
+}
+
+export function consumePredictedShield(
+  cache: Map<string, PredictedShieldEntry>,
+  peerId: string,
+  syncedShield: number,
+  damage: number,
+  nowMs: number,
+): number {
+  const prev = cache.get(peerId);
+  const expired = !prev || nowMs - prev.at > PVP_RULES.shieldPredictWindowMs;
+  const healed = prev !== undefined && syncedShield > prev.lastSync;
+  const effective = expired || healed ? syncedShield : Math.min(prev.shield, syncedShield);
+  cache.set(peerId, {
+    shield: Math.max(0, effective - damage),
+    lastSync: syncedShield,
+    at: nowMs,
+  });
+  return effective;
+}
 
 export function classifyRemoteHitFeedback(
   driving: boolean,
@@ -305,6 +331,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingFeatTimes = new Map<string, number>();
   const incomingBoomTimes = new Map<string, number>();
   const lastSeenDriving = new Map<string, number>();
+  const predictedShields = new Map<string, PredictedShieldEntry>();
 
   const rememberPiece = (p: BuildPiece, sentOnline: boolean): void => {
     knownBuilds.set(p.id, { kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sentOnline });
@@ -354,15 +381,19 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
     },
     commitShotRemoteHit(evt, hit) {
       if (!hit.remote.owaId) return;
+      const now = performance.now();
       const damage = Math.min(hit.damage, OWA_RT.maxHitDamage);
-      const feedback = classifyRemoteHitFeedback(hit.driving, hit.headshot, hit.remote.player.shield, damage);
+      const effectiveShield = hit.driving
+        ? 0
+        : consumePredictedShield(predictedShields, hit.remote.owaId, hit.remote.player.shield, damage, now);
+      const feedback = classifyRemoteHitFeedback(hit.driving, hit.headshot, effectiveShield, damage);
       deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier);
       deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();
       else deps.combatSfx.playHit(hit.headshot, false);
       if (feedback.shieldBroken) deps.combatSfx.playShieldBreak();
-      outgoingHits.set(hit.remote.owaId, { at: performance.now(), mostWanted: hit.remote.kills >= PVP_RULES.mostWantedKills });
+      outgoingHits.set(hit.remote.owaId, { at: now, mostWanted: hit.remote.kills >= PVP_RULES.mostWantedKills });
       deps.net.sendEvent({
         k: 'hit',
         to: hit.remote.owaId,
@@ -448,10 +479,12 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const vy = clamp(PVP_RULES.ramLiftBase + speed * PVP_RULES.ramLiftPerSpeed, PVP_RULES.ramLiftMin, PVP_RULES.ramLiftMax);
         deps.audio.play('impact', PVP_RULES.ramImpactVolume);
         deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
-        const feedback = classifyRemoteHitFeedback(false, false, r.player.shield, dmg);
+        const now = performance.now();
+        const effectiveShield = consumePredictedShield(predictedShields, r.owaId, r.player.shield, dmg, now);
+        const feedback = classifyRemoteHitFeedback(false, false, effectiveShield, dmg);
         deps.damageNumbers.spawn(`ram-${r.id}`, r.player.x, r.player.y + 1.1, r.player.z, dmg, feedback.tier);
         if (feedback.shieldBroken) deps.combatSfx.playShieldBreak();
-        outgoingHits.set(r.owaId, { at: performance.now(), mostWanted: r.kills >= PVP_RULES.mostWantedKills });
+        outgoingHits.set(r.owaId, { at: now, mostWanted: r.kills >= PVP_RULES.mostWantedKills });
         deps.net.sendEvent({ k: 'ram', to: r.owaId, d: dmg, vx, vy, vz, fx: heroVeh.car.x, fz: heroVeh.car.z });
       }
     },

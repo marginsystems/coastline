@@ -10,6 +10,7 @@ import {
   buildSig,
   checkRemoteShotHit,
   classifyRemoteHitFeedback,
+  consumePredictedShield,
   formatPvpElimToast,
   incomingBlastDamage,
   incomingCarDamage,
@@ -17,6 +18,7 @@ import {
   validateIncomingBuildBreak,
   validateIncomingHit,
   validateIncomingRam,
+  type PredictedShieldEntry,
 } from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
@@ -188,4 +190,18 @@ test('classifyRemoteHitFeedback distinguishes vehicle, headshot, shield, shieldB
   assert.deepEqual(classifyRemoteHitFeedback(false, false, 50, 50), { tier: 'shieldBreak', shieldBroken: true });
   assert.deepEqual(classifyRemoteHitFeedback(false, false, 50, 24), { tier: 'shield', shieldBroken: false });
   assert.deepEqual(classifyRemoteHitFeedback(false, false, 0, 24), { tier: 'body', shieldBroken: false });
+
+  const cache = new Map<string, PredictedShieldEntry>();
+  const s1 = consumePredictedShield(cache, 'p2', 50, 24, 1000);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s1, 24), { tier: 'shield', shieldBroken: false });
+  const s2 = consumePredictedShield(cache, 'p2', 50, 24, 1090);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s2, 24), { tier: 'shield', shieldBroken: false });
+  const s3 = consumePredictedShield(cache, 'p2', 26, 24, 1180);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s3, 24), { tier: 'shieldBreak', shieldBroken: true });
+  const s4 = consumePredictedShield(cache, 'p2', 2, 24, 1270);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s4, 24), { tier: 'body', shieldBroken: false });
+  const healed = consumePredictedShield(cache, 'p2', 25, 24, 1360);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, healed, 24), { tier: 'shield', shieldBroken: false });
+  const expired = consumePredictedShield(cache, 'p2', 50, 50, 1360 + PVP_RULES.shieldPredictWindowMs + 10);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, expired, 50), { tier: 'shieldBreak', shieldBroken: true });
 });
