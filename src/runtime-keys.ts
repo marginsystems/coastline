@@ -2,7 +2,7 @@ import { BUILD_GRID, computeBuildPreview, type BuildKind } from '../sim/building
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { pickQuickHeal } from '../sim/inventory.ts';
-import { MOVE } from '../sim/player.ts';
+import { MOVE, type PlayerMode } from '../sim/player.ts';
 import { VEHICLE_SIM, type Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
@@ -19,6 +19,10 @@ const RUNTIME_KEYS = {
   rotateRate: 1.18,
   weaponSlotCodes: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'],
 } as const;
+
+export function canUseOnFootShortcut(modeKind: PlayerMode['kind'], alive: boolean): boolean {
+  return alive && modeKind === 'on-foot';
+}
 
 export type BuildClickCheck =
   | { readonly ok: true }
@@ -98,7 +102,10 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
   deps.win.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    const driving = deps.sim.primaryHuman().player.mode.kind === 'driving';
+    const me = deps.sim.primaryHuman();
+    const modeKind = me.player.mode.kind;
+    const driving = modeKind === 'driving';
+    const onFoot = canUseOnFootShortcut(modeKind, me.player.alive);
     if (e.code === 'Escape') {
       e.preventDefault();
       if (!deps.hud.menu.isOpen && deps.lobbyBoard.open) {
@@ -120,8 +127,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.hud.toast(next.muted ? 'Muted' : 'Sound on', 'good');
     } else if (e.code === 'KeyH' && driving) {
       deps.audio.play('horn', RUNTIME_KEYS.hornVolume);
-    } else if (e.code === 'KeyH' && !driving && deps.sim.primaryHuman().player.alive) {
-      const me = deps.sim.primaryHuman();
+    } else if (e.code === 'KeyH' && onFoot) {
       const hv = (me.lastVehicleId !== null ? deps.sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? deps.sim.vehicles[0];
       const dist = hv ? Math.hypot(hv.car.x - me.player.x, hv.car.z - me.player.z) : 0;
       let otherObserverBlocked = false;
@@ -155,8 +161,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.stage.resetShutter();
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
       deps.hud.toast('Coupe reset to road', 'good');
-    } else if (e.code === 'KeyU' && !driving && deps.sim.primaryHuman().player.alive) {
-      const me = deps.sim.primaryHuman();
+    } else if (e.code === 'KeyU' && onFoot) {
       if (me.player.ragdoll || me.inv.using) return;
       const pick = pickQuickHeal(me.inv, me.player.hp, me.player.shield, MOVE.maxHp, MOVE.maxShield);
       if (!pick) {
@@ -166,24 +171,24 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
         deps.setBuildKind(null);
         deps.controls.queueCommand({ kind: 'quick-heal' });
       }
-    } else if (e.code === 'KeyN' && !driving && !deps.sim.primaryHuman().player.alive) {
+    } else if (e.code === 'KeyN' && !driving && !me.player.alive) {
       deps.controls.queueCommand({ kind: 'respawn' });
       deps.hud.toast('Respawned on Main Street', 'good');
-    } else if (!driving && deps.sim.primaryHuman().player.alive && (e.code === 'KeyB' || e.code === 'Digit8')) {
+    } else if (onFoot && (e.code === 'KeyB' || e.code === 'Digit8')) {
       const next = deps.getBuildKind() ? null : 'wall';
       deps.setBuildKind(next);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
       deps.hud.toast(next ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
-    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyZ') {
+    } else if (onFoot && e.code === 'KeyZ') {
       deps.setBuildKind(deps.getBuildKind() === 'wall' ? null : 'wall');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyX') {
+    } else if (onFoot && e.code === 'KeyX') {
       deps.setBuildKind(deps.getBuildKind() === 'ramp' ? null : 'ramp');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-    } else if (!driving && deps.sim.primaryHuman().player.alive && e.code === 'KeyV') {
+    } else if (onFoot && e.code === 'KeyV') {
       deps.setBuildKind(deps.getBuildKind() === 'floor' ? null : 'floor');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-    } else if (!driving && deps.sim.primaryHuman().player.alive && deps.getBuildKind() && e.code === 'KeyR') {
+    } else if (onFoot && deps.getBuildKind() && e.code === 'KeyR') {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
     } else if (!driving && (e.code === 'KeyQ' || (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code))) {
