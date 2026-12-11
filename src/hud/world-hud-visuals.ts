@@ -26,3 +26,23 @@ export function arrestVisual(value: number): { readonly opacity: string; readonl
     transform: `translateY(${((1 - shown) * WORLD_HUD_VISUALS.arrestOffsetPx).toFixed(2)}px) scale(${(WORLD_HUD_VISUALS.arrestBaseScale + WORLD_HUD_VISUALS.arrestActiveScale * shown).toFixed(3)})`,
   };
 }
+
+export function clampMinimapObjective(
+  playerX: number,
+  playerZ: number,
+  targetX: number,
+  targetZ: number,
+  maxRadius: number,
+): { readonly x: number; readonly z: number; readonly clamped: boolean } {
+  if (!Number.isFinite(targetX) || !Number.isFinite(targetZ) || maxRadius <= 0) {
+    return { x: playerX, z: playerZ, clamped: false };
+  }
+  const dx = targetX - playerX;
+  const dz = targetZ - playerZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist <= maxRadius || dist <= 1e-6) {
+    return { x: targetX, z: targetZ, clamped: false };
+  }
+  const ratio = maxRadius / dist;
+  return { x: playerX + dx * ratio, z: playerZ + dz * ratio, clamped: true };
+}

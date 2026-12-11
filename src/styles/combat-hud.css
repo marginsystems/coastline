@@ -99,6 +99,15 @@
   border-bottom: 7px solid currentColor;
 }
 
+.of-waypoint:not(.offscreen) .of-wp-arrow {
+  width: 6px;
+  height: 6px;
+  border: none;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
 .of-lobby-board {
   position: fixed;
   left: 50%;

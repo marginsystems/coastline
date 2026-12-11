@@ -214,7 +214,6 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       onFoot = next;
       if (next) root.dataset['onfoot'] = 'on';
       else delete root.dataset['onfoot'];
-      exitHint.hidden = next;
     },
     onRadioStation(handler) { radio?.onStation(handler); },
     onRadioNext(handler) { radio?.onNext(handler); },
@@ -265,9 +264,11 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
         const nextCash = Math.max(0, Math.round(view.cash));
         if (nextCash !== lastCash) {
           const gained = lastCash >= 0 && nextCash > lastCash;
+          const spent = lastCash >= 0 && nextCash < lastCash;
           lastCash = nextCash;
           cashReadout.textContent = `$${nextCash.toLocaleString('en-US')}`;
           if (gained) pulse(cashReadout, [{ transform: 'scale(1.22)', color: '#fef08a' }, { transform: 'scale(1)', color: '#7dffb0' }]);
+          else if (spent) pulse(cashReadout, [{ transform: 'scale(0.92)', color: '#ff6b5b' }, { transform: 'scale(1)', color: '#7dffb0' }]);
         }
       }
       drift.classList.toggle('on', view.driftActive && !onFoot);

@@ -452,7 +452,14 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         if (limitSq <= 0) continue;
         const dx = chest.x - focusX;
         const dz = chest.z - focusZ;
-        if (dx * dx + dz * dz <= limitSq) extraDots.push({ x: chest.x, z: chest.z, kind: 'chest', flash: chest.special });
+        if (dx * dx + dz * dz <= limitSq) {
+          extraDots.push({
+            x: chest.x,
+            z: chest.z,
+            kind: chest.fromSupplyDrop ? 'drop' : 'chest',
+            flash: Boolean(chest.fromSupplyDrop) || chest.special,
+          });
+        }
       }
       if (isDriving) {
         const maxRampSq = ACTIVITY_MARKERS.rampMapRangeMetres ** 2;
@@ -479,7 +486,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       const maxDriftSq = ACTIVITY_MARKERS.driftMapRangeMetres ** 2;
       const activeDriftExit = activeDriftExitGate(driftZones);
       if (activeDriftExit) {
-        extraDots.push({ x: activeDriftExit.x, z: activeDriftExit.z, kind: 'drift', flash: true });
+        extraDots.push({ x: activeDriftExit.x, z: activeDriftExit.z, kind: 'drift', flash: true, pinToRim: true });
       } else {
         for (let i = 0; i < driftZones.zones.length; i++) {
           const z = driftZones.zones[i];
