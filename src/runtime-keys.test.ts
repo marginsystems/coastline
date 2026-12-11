@@ -23,15 +23,19 @@ test('formatWreckedRecallToast reports respawn countdown and wreck clearance dis
     'Coupe wrecked · respawning in 9s',
   );
   assert.equal(
-    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius - 6.3),
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius - 6.3, false),
     'Step back from wreck (7m) to respawn coupe',
   );
   assert.equal(
-    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius + 7, VEHICLE_SIM.wreckClearRadius - 4),
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius - 6.3, true),
     'Coupe waiting for area near wreck to clear',
   );
   assert.equal(
-    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 1, VEHICLE_SIM.wreckClearRadius + 4),
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 2, VEHICLE_SIM.wreckClearRadius + 7, true),
+    'Coupe waiting for area near wreck to clear',
+  );
+  assert.equal(
+    formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 1, VEHICLE_SIM.wreckClearRadius + 4, false),
     'Coupe respawning now',
   );
 });
