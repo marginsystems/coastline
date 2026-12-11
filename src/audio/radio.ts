@@ -77,7 +77,7 @@ export function nextStation(radio: RadioState): RadioStation {
 
 export function nextTrack(radio: RadioState): RadioTrack | null {
   const station = currentStation(radio);
-  if (station.tracks.length === 0) return null;
+  if (station.tracks.length <= 1) return null;
   radio.trackIndex = (radio.trackIndex + 1) % station.tracks.length;
   return currentTrack(radio);
 }

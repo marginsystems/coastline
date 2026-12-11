@@ -6,7 +6,20 @@ import { createCoastlineSim } from '../sim/game.ts';
 import { createPlayerState, placePlayerOnFoot } from '../sim/player.ts';
 import { createRng } from '../sim/rng.ts';
 import { createWorld } from '../sim/world.ts';
-import { buildSig, checkRemoteShotHit, formatPvpElimToast, incomingBlastDamage, incomingCarDamage, PVP_RULES, validateIncomingBuildBreak, validateIncomingHit, validateIncomingRam } from './multiplayer-pvp.ts';
+import {
+  buildSig,
+  checkRemoteShotHit,
+  classifyRemoteHitFeedback,
+  consumePredictedShield,
+  formatPvpElimToast,
+  incomingBlastDamage,
+  incomingCarDamage,
+  PVP_RULES,
+  validateIncomingBuildBreak,
+  validateIncomingHit,
+  validateIncomingRam,
+  type PredictedShieldEntry,
+} from './multiplayer-pvp.ts';
 import type { RemoteActorView } from './net-session.ts';
 
 function makeRemote(x: number, y: number, z: number, overrides: Partial<RemoteActorView> = {}): RemoteActorView {
@@ -168,4 +181,27 @@ test('formatPvpElimToast highlights shield siphon only when rounded shield gain 
   assert.equal(formatPvpElimToast('Boss', 500, true, 12.4), '+$500  ·  +12 SH  ·  Most Wanted Eliminated Boss');
   assert.equal(formatPvpElimToast('Rival', 250, false, 0.2), '+$250  ·  Eliminated Rival');
   assert.equal(formatPvpElimToast('Rival', 250, false, 0), '+$250  ·  Eliminated Rival');
+});
+
+test('classifyRemoteHitFeedback distinguishes vehicle, headshot, shield, shieldBreak, and body hits', () => {
+  assert.deepEqual(classifyRemoteHitFeedback(true, true, 50, 80), { tier: 'vehicle', shieldBroken: false });
+  assert.deepEqual(classifyRemoteHitFeedback(false, true, 50, 60), { tier: 'head', shieldBroken: true });
+  assert.deepEqual(classifyRemoteHitFeedback(false, true, 50, 30), { tier: 'head', shieldBroken: false });
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, 50, 50), { tier: 'shieldBreak', shieldBroken: true });
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, 50, 24), { tier: 'shield', shieldBroken: false });
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, 0, 24), { tier: 'body', shieldBroken: false });
+
+  const cache = new Map<string, PredictedShieldEntry>();
+  const s1 = consumePredictedShield(cache, 'p2', 50, 24, 1000);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s1, 24), { tier: 'shield', shieldBroken: false });
+  const s2 = consumePredictedShield(cache, 'p2', 50, 24, 1090);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s2, 24), { tier: 'shield', shieldBroken: false });
+  const s3 = consumePredictedShield(cache, 'p2', 26, 24, 1180);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s3, 24), { tier: 'shieldBreak', shieldBroken: true });
+  const s4 = consumePredictedShield(cache, 'p2', 2, 24, 1270);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, s4, 24), { tier: 'body', shieldBroken: false });
+  const healed = consumePredictedShield(cache, 'p2', 25, 24, 1360);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, healed, 24), { tier: 'shield', shieldBroken: false });
+  const expired = consumePredictedShield(cache, 'p2', 50, 50, 1360 + PVP_RULES.shieldPredictWindowMs + 10);
+  assert.deepEqual(classifyRemoteHitFeedback(false, false, expired, 50), { tier: 'shieldBreak', shieldBroken: true });
 });
