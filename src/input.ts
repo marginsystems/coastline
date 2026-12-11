@@ -8,7 +8,13 @@ export const INPUT_TUNE = {
   pitchMax: 1.32,
   maxLockRejects: 2,
   maxQueuedCommands: 16,
+  wheelDeadzonePx: 4,
+  wheelSwapCooldownMs: 180,
 } as const;
+
+export function shouldAcceptWheelSwap(deltaY: number, nowMs: number, lastSwapMs: number): boolean {
+  return Math.abs(deltaY) > INPUT_TUNE.wheelDeadzonePx && nowMs - lastSwapMs >= INPUT_TUNE.wheelSwapCooldownMs;
+}
 
 export interface DriveLook {
   readonly pixelsX: number;
@@ -26,6 +32,7 @@ export interface Controls {
   freeLookYaw: number;
   freeLookPitch: number;
   readonly lastClickWasLock: boolean;
+  onWeaponSwap(handler: () => void): void;
   queueCommand(cmd: SimCommand): void;
   sample(active: boolean, ads: boolean, driving: boolean, takeCommand?: boolean): InputFrame;
   readDriveLook(): DriveLook;
@@ -61,6 +68,8 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let fireEdge = false;
   let swapEdge = false;
   let slotEdge = 0;
+  let lastWheelSwapMs = -Infinity;
+  const weaponSwapHandlers: (() => void)[] = [];
   const cmdQueue: SimCommand[] = [];
 
   const markLockRejected = (): void => {
@@ -94,7 +103,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     keys.add(code);
     if (!fresh) return;
     if (code === 'Space') jumpEdge = true;
-    else if (code === 'KeyC') crouchEdge = true;
+    else if (code === 'KeyC' || code === 'ControlLeft') crouchEdge = true;
     else if (code === 'KeyR') reloadEdge = true;
     else if (code === 'KeyF') interactFEdge = true;
     else if (code === 'KeyE') interactEEdge = true;
@@ -151,7 +160,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
 
   win.addEventListener('wheel', (e) => {
     if (!locked || lastDriving) return;
-    if (Math.abs(e.deltaY) > 4) swapEdge = true;
+    const now = performance.now();
+    if (shouldAcceptWheelSwap(e.deltaY, now, lastWheelSwapMs)) {
+      lastWheelSwapMs = now;
+      swapEdge = true;
+      for (const h of weaponSwapHandlers) h();
+    }
   }, { passive: true });
 
   win.addEventListener('mousemove', (e) => {
@@ -209,6 +223,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     get freeLookPitch() { return freeLookPitch; },
     set freeLookPitch(v) { freeLookPitch = v; },
     get lastClickWasLock() { return lastClickWasLock; },
+    onWeaponSwap(handler) {
+      weaponSwapHandlers.push(handler);
+    },
     queueCommand(cmd) {
       if (cmdQueue.length < INPUT_TUNE.maxQueuedCommands) cmdQueue.push(cmd);
     },

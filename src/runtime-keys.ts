@@ -92,6 +92,9 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     if (deps.sim.primaryHuman().player.mode.kind !== 'on-foot' || typeof deps.canvas.requestPointerLock !== 'function') return;
     void Promise.resolve(deps.canvas.requestPointerLock()).catch(() => undefined);
   });
+  deps.controls.onWeaponSwap(() => {
+    if (!deps.hud.menu.isOpen && deps.sim.primaryHuman().player.mode.kind === 'on-foot') deps.setBuildKind(null);
+  });
   deps.win.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -183,7 +186,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (!driving && deps.sim.primaryHuman().player.alive && deps.getBuildKind() && e.code === 'KeyR') {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
-    } else if (!driving && (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code)) {
+    } else if (!driving && (e.code === 'KeyQ' || (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code))) {
       deps.setBuildKind(null);
     }
   });
