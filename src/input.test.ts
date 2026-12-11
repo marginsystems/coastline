@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN } from '../sim/input.ts';
-import { createControls } from './input.ts';
+import { createControls, INPUT_TUNE, stepWheelSwap } from './input.ts';
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -137,4 +137,60 @@ test('pointer lock falls back cleanly when unsupported and retries without firin
   assert.equal(controls.locked, true);
   assert.equal(controls.lastClickWasLock, true, 'lock-reacquisition click after Esc throttle still suppresses fire and build');
   assert.equal(controls.sample(true, false, false).b & BTN.FIRE_P, 0);
+});
+
+test('stepWheelSwap filters jitter and debounces sustained trackpad momentum tails to one swap', () => {
+  const jitter = stepWheelSwap(2, 1000, -Infinity);
+  assert.equal(jitter.swap, false);
+  assert.equal(jitter.lastEventMs, -Infinity);
+
+  const first = stepWheelSwap(18, 1000, jitter.lastEventMs);
+  assert.equal(first.swap, true);
+  assert.equal(first.lastEventMs, 1000);
+
+  let last = first.lastEventMs;
+  for (const t of [1080, 1160, 1240, 1320, 1400]) {
+    const tail = stepWheelSwap(12, t, last);
+    assert.equal(tail.swap, false, `momentum event at ${t}ms stays suppressed`);
+    last = tail.lastEventMs;
+  }
+  const nextFlick = stepWheelSwap(-14, last + INPUT_TUNE.wheelSwapCooldownMs, last);
+  assert.equal(nextFlick.swap, true, 'fresh flick after momentum stops triggers next swap');
+});
+
+test('ControlLeft emits crouch edge for sprint-sliding and wheel swap notifies listeners once per flick', () => {
+  const winBus = makeEmitter();
+  const docBus = makeEmitter();
+  const canvasBus = makeEmitter();
+  const docObj = {
+    pointerLockElement: null as unknown,
+    addEventListener: docBus.addEventListener,
+  };
+  const canvasObj = {
+    addEventListener: canvasBus.addEventListener,
+  };
+  const winObj = {
+    document: docObj,
+    addEventListener: winBus.addEventListener,
+  };
+  const controls = createControls(winObj as unknown as Window, canvasObj as unknown as HTMLCanvasElement);
+  let swapCallbacks = 0;
+  controls.onWeaponSwap(() => { swapCallbacks++; });
+
+  controls.sample(true, false, false);
+  winBus.emit('keydown', { code: 'ControlLeft', target: null });
+  const first = controls.sample(true, false, false);
+  assert.notEqual(first.b & BTN.CROUCH, 0, 'ControlLeft holds crouch bit');
+  assert.notEqual(first.b & BTN.CROUCH_P, 0, 'ControlLeft triggers crouch press edge for sprint slide');
+  const second = controls.sample(true, false, false);
+  assert.notEqual(second.b & BTN.CROUCH, 0, 'ControlLeft remains held');
+  assert.equal(second.b & BTN.CROUCH_P, 0, 'crouch press edge clears after first tick');
+
+  docObj.pointerLockElement = canvasObj;
+  docBus.emit('pointerlockchange');
+  winBus.emit('wheel', { deltaY: 18 });
+  winBus.emit('wheel', { deltaY: 16 });
+  const afterWheel = controls.sample(true, false, false);
+  assert.notEqual(afterWheel.b & BTN.SWAP_P, 0, 'wheel flick triggers weapon swap');
+  assert.equal(swapCallbacks, 1, 'rapid consecutive wheel events within cooldown debounce to one swap');
 });
