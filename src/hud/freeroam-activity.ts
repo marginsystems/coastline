@@ -10,7 +10,7 @@ import {
   type DriftZoneDef,
 } from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
-import { createNearMissState, stepNearMiss, type TrafficActorLike } from '../../sim/near-miss.ts';
+import { createNearMissState, NEAR_MISS_RULES, stepNearMiss, type TrafficActorLike } from '../../sim/near-miss.ts';
 import {
   bestSpeedTrapKmh,
   createSpeedTrapState,
@@ -97,6 +97,14 @@ export function formatSprintStartToast(courseName: string, gateCount: number, pa
 
 export function sprintGateTone(splitDelta: number | null): 'best' | 'good' {
   return splitDelta !== null && splitDelta < 0 ? 'best' : 'good';
+}
+
+export function formatNearMissToast(combo: number, speedKmh: number, reward: number): string {
+  return `NEAR MISS ×${combo}  ·  ${speedKmh} km/h  ·  +$${reward}`;
+}
+
+export function shouldAnnounceNearMissFeat(prevCombo: number, nextCombo: number): boolean {
+  return prevCombo < NEAR_MISS_RULES.maxCombo && nextCombo >= NEAR_MISS_RULES.maxCombo;
 }
 
 export interface FreeroamActivityDeps {
@@ -299,6 +307,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           }
         }
 
+        const prevNearMissCombo = nearMiss.combo;
         const nmEvt = stepNearMiss(
           nearMiss,
           vehicle.car.x,
@@ -315,7 +324,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         if (nmEvt) {
           awardCash(nmEvt.reward);
           deps.combatSfx.playNearMiss(nmEvt.combo);
-          deps.hud.toast(`NEAR MISS ×${nmEvt.combo}  ·  +$${nmEvt.reward}`, nmEvt.combo >= 3 ? 'best' : 'good');
+          deps.hud.toast(formatNearMissToast(nmEvt.combo, nmEvt.speedKmh, nmEvt.reward), nmEvt.combo >= 3 ? 'best' : 'good');
+          if (shouldAnnounceNearMissFeat(prevNearMissCombo, nmEvt.combo)) {
+            deps.onFeat?.(`×${nmEvt.combo} Near Miss Streak at ${nmEvt.speedKmh} km/h`);
+          }
         }
 
         const dzEvt = stepDriftZones(
