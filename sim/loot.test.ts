@@ -8,6 +8,7 @@ import {
   formatAmmoPickupLabel,
   formatChestCashReason,
   formatWeaponLootLabel,
+  isWeaponUpgrade,
   LOOT_RULES,
   spawnLoot,
   spillChest,
@@ -64,6 +65,10 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
 
   assert.equal(formatAmmoPickupLabel('shells', 10), '+10 Shells');
   assert.equal(formatWeaponLootLabel('sniper', 'epic'), 'Epic Sniper Rifle');
+  assert.equal(isWeaponUpgrade('ar', 'legendary', { id: 'ar', rarity: 'rare' }), true);
+  assert.equal(isWeaponUpgrade('ar', 'common', { id: 'ar', rarity: 'rare' }), false);
+  assert.equal(isWeaponUpgrade('sniper', 'legendary', { id: 'ar', rarity: 'common' }), false);
+  assert.equal(isWeaponUpgrade('ar', 'legendary', null), false);
   const chestState = createLootState([], [{ x: 5, y: 0, z: 5, yaw: 0 }], rng);
   const chest = chestState.chests[0];
   assert.ok(chest);

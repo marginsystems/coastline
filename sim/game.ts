@@ -11,7 +11,7 @@ import { createDriftScore, stepDriftScore, type DriftScore } from './drift-score
 import { createHasher } from './hash.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
 import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
-import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
+import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
@@ -557,7 +557,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                   const dropped = pickupWeapon(h.inv, wItem.payload.weapon, wItem.payload.rarity, wItem.payload.mag, true);
                   const idx = loot.items.indexOf(wItem);
                   if (idx >= 0) loot.items.splice(idx, 1);
-                  events.push({ kind: 'pickup', actorId: h.id, label: formatWeaponLootLabel(wItem.payload.weapon, wItem.payload.rarity) });
+                  events.push({ kind: 'pickup', actorId: h.id, label: formatWeaponLootLabel(wItem.payload.weapon, wItem.payload.rarity, isWeaponUpgrade(wItem.payload.weapon, wItem.payload.rarity, dropped)) });
                   if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
                 }
               }

@@ -1,9 +1,17 @@
 import { M } from './dmath.ts';
 import type { Rng } from './rng.ts';
-import { AMMO, rarityDef, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
+import { AMMO, RARITY_INDEX, rarityDef, WEAPONS, WEAPON_IDS, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
 import { addAmmo, addHeal, HEALS, pickupWeapon, type HealId, type Inventory } from './inventory.ts';
 import type { PlayerState } from './player.ts';
 import type { Spot as SpawnSpot } from './world.ts';
+
+export function isWeaponUpgrade(
+  weapon: WeaponId,
+  rarity: Rarity,
+  dropped: { readonly id: WeaponId; readonly rarity: Rarity } | null,
+): boolean {
+  return dropped !== null && dropped.id === weapon && RARITY_INDEX[rarity] > RARITY_INDEX[dropped.rarity];
+}
 
 export function formatWeaponLootLabel(weapon: WeaponId, rarity: Rarity, upgraded = false): string {
   const prefix = upgraded ? '↑ ' : '';
@@ -242,7 +250,7 @@ export function collectAutoPickups(
       const dropped = pickupWeapon(inv, weaponId, item.payload.rarity, item.payload.mag, false);
       if ((hadFree && !holdsSame) || dropped) {
         loot.items.splice(i, 1);
-        onPickup(actorId, formatWeaponLootLabel(weaponId, item.payload.rarity, dropped !== null));
+        onPickup(actorId, formatWeaponLootLabel(weaponId, item.payload.rarity, isWeaponUpgrade(weaponId, item.payload.rarity, dropped)));
         if (dropped) swapped.push({ kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
       }
     }
