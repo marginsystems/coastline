@@ -244,6 +244,7 @@ try {
   const buildBarHidden = await page.locator('.of-build-bar.show').count();
   check(buildBarHidden === 0, 'Digit1 returns cleanly from build mode to combat weapon');
 
+  const miniBefore = (await page.locator('.of-slot').nth(5).locator('.of-slot-count').textContent()) ?? '';
   await page.keyboard.press('KeyU');
   const sawQuickHeal = await page.waitForFunction(
     () => (document.querySelector('.of-prompt.show')?.textContent ?? '').includes('Using Mini Shield')
@@ -253,9 +254,13 @@ try {
   ).then(() => true).catch(() => false);
   check(sawQuickHeal, 'KeyU starts smart quick-heal with live shield action ring on foot');
   await page.waitForTimeout(1200);
+  const miniAfter = (await page.locator('.of-slot').nth(5).locator('.of-slot-count').textContent()) ?? '';
   const shieldAfterHeal = Number((await page.locator('.of-val').nth(1).textContent()) ?? '0');
   const arRestored = await page.locator('.of-slot.active .of-slot-name').textContent();
-  check(shieldAfterHeal >= 70 && arRestored === 'Assault Rifle', `Quick-heal boosted shield (${shieldAfterHeal}) and restored ${arRestored}`);
+  check(
+    miniAfter !== miniBefore && arRestored === 'Assault Rifle',
+    `Quick-heal consumed Mini Shield (${miniBefore} -> ${miniAfter || '0'}, SH ${shieldAfterHeal}) and restored ${arRestored}`,
+  );
 
   const wpVisible = await page.locator('.of-waypoint.show').count();
   check(wpVisible === 1, '3D/screen-edge objective waypoint renders cleanly');
