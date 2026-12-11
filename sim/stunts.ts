@@ -91,6 +91,8 @@ export function stepStunts(
   groundY: number,
   speed: number,
   dt: number,
+  inWater = false,
+  crashed = false,
 ): StuntJumpEvent | null {
   state.cooldown = Math.max(0, state.cooldown - dt);
   if (!driving || !alive) {
@@ -125,6 +127,9 @@ export function stepStunts(
 
   if (
     state.cooldown > 0 ||
+    inWater ||
+    crashed ||
+    distanceMetres > STUNT_RULES.maxReasonableBestMetres ||
     speed < STUNT_RULES.minLandingSpeed ||
     airSeconds < STUNT_RULES.minAirSeconds ||
     distanceMetres < STUNT_RULES.minDistanceMetres ||

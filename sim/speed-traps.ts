@@ -5,6 +5,8 @@ export const SPEED_TRAP_RULES = {
   verticalTolerance: 5.5,
   maxStepMetres: 40,
   cooldownSeconds: 14,
+  missCooldownSeconds: 6,
+  missMinShare: 0.75,
   tier2OverKmh: 35,
   tier3OverKmh: 70,
   tier1Reward: 75,
@@ -40,7 +42,7 @@ export interface SpeedTrapNode extends SpeedTrapDef {
   readonly y: number;
 }
 
-export interface SpeedTrapEvent {
+export interface SpeedTrapHitEvent {
   readonly kind: 'speed-trap';
   readonly trapIndex: number;
   readonly trapId: string;
@@ -52,9 +54,21 @@ export interface SpeedTrapEvent {
   readonly reward: number;
 }
 
+export interface SpeedTrapMissEvent {
+  readonly kind: 'speed-trap-miss';
+  readonly trapIndex: number;
+  readonly trapId: string;
+  readonly trapName: string;
+  readonly speedKmh: number;
+  readonly targetKmh: number;
+}
+
+export type SpeedTrapEvent = SpeedTrapHitEvent | SpeedTrapMissEvent;
+
 export interface SpeedTrapState {
   readonly traps: readonly SpeedTrapNode[];
   readonly cooldowns: number[];
+  readonly missCooldowns: number[];
   readonly bestKmh: Record<string, number>;
   prevX: number;
   prevY: number;
@@ -94,6 +108,7 @@ export function createSpeedTrapState(
   return {
     traps: SPEED_TRAPS.map((t) => ({ ...t, y: world.groundAt(t.x, t.z) })),
     cooldowns: SPEED_TRAPS.map(() => 0),
+    missCooldowns: SPEED_TRAPS.map(() => 0),
     bestKmh: { ...bestKmh },
     prevX: 0,
     prevY: 0,
@@ -124,6 +139,8 @@ export function stepSpeedTraps(
   for (let i = 0; i < state.cooldowns.length; i++) {
     const cur = state.cooldowns[i] ?? 0;
     if (cur > 0) state.cooldowns[i] = Math.max(0, cur - dt);
+    const mCur = state.missCooldowns[i] ?? 0;
+    if (mCur > 0) state.missCooldowns[i] = Math.max(0, mCur - dt);
   }
   if (!driving || !alive) {
     state.hasPrev = false;
@@ -149,7 +166,11 @@ export function stepSpeedTraps(
   for (let i = 0; i < state.traps.length; i++) {
     if ((state.cooldowns[i] ?? 0) > 0) continue;
     const trap = state.traps[i];
-    if (!trap || speedKmh < trap.targetKmh) continue;
+    if (!trap) continue;
+    const minFeedbackKmh = Math.round(trap.targetKmh * SPEED_TRAP_RULES.missMinShare);
+    if (speedKmh < minFeedbackKmh) continue;
+    const isHit = speedKmh >= trap.targetKmh;
+    if (!isHit && (state.missCooldowns[i] ?? 0) > 0) continue;
     const fx = M.sin(trap.yaw);
     const fz = M.cos(trap.yaw);
     const rx = fz;
@@ -167,7 +188,20 @@ export function stepSpeedTraps(
     const lateral = Math.abs((crossX - trap.x) * rx + (crossZ - trap.z) * rz);
     if (lateral > trap.halfWidth) continue;
 
+    if (!isHit) {
+      state.missCooldowns[i] = SPEED_TRAP_RULES.missCooldownSeconds;
+      return {
+        kind: 'speed-trap-miss',
+        trapIndex: i,
+        trapId: trap.id,
+        trapName: trap.name,
+        speedKmh,
+        targetKmh: trap.targetKmh,
+      };
+    }
+
     state.cooldowns[i] = SPEED_TRAP_RULES.cooldownSeconds;
+    state.missCooldowns[i] = 0;
     state.triggeredCount++;
     const over = speedKmh - trap.targetKmh;
     const stars: 1 | 2 | 3 = over >= SPEED_TRAP_RULES.tier3OverKmh
