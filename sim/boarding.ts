@@ -16,7 +16,7 @@ export function stepVehicleTransition(
   if (p.mode.kind === 'entering-vehicle') {
     const m = p.mode;
     const v = vehicles.find((cand) => cand.id === m.vehicleId);
-    if (!v || !p.alive || v.hp <= 0) {
+    if (!v || !p.alive || v.hp <= 0 || (v.driverId !== null && v.driverId !== actorId)) {
       if (v && v.reservedBy === actorId) v.reservedBy = null;
       p.mode = { kind: 'on-foot' };
       return true;
@@ -103,7 +103,7 @@ export function stepVehicleTransition(
     if (u >= 1) {
       p.mode = { kind: 'on-foot' };
       p.x = m.exitX;
-      p.y = world.groundAt(m.exitX, m.exitZ);
+      p.y = Math.max(world.groundAt(m.exitX, m.exitZ), m.exitY);
       p.z = m.exitZ;
       p.vx = v.car.vx * 0.18;
       p.vz = v.car.vz * 0.18;

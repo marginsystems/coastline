@@ -333,7 +333,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       const target = humans.get(actorId);
       if (!target || !target.player.alive) return { killed: false, events: evts };
       const wasOnFoot = target.player.mode.kind === 'on-foot';
-      const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ);
+      const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ, false, world);
       if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
       return { killed: res.killed, events: evts };
     },
@@ -578,7 +578,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
             } else {
               h.openingRemaining -= DT;
               if (h.openingRemaining <= 0) {
-                const spilled = spillChest(loot, chest, rng);
+                const spilled = spillChest(loot, chest, rng, world);
                 h.openingChestId = null;
                 const bonus = chest.special ? SIM_RULES.supplyChestReward : SIM_RULES.chestReward;
                 h.cash += bonus;
@@ -666,7 +666,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
             for (const t of allCombatTargets()) {
               if (!t.player.alive) continue;
               if (M.hypot(t.player.x - v.car.x, t.player.z - v.car.z) < 2.25 && Math.abs(t.player.y - v.air.y) < 1.8) {
-                strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events);
+                strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events, world);
               }
             }
             for (let i = builds.pieces.length - 1; i >= 0; i--) {
@@ -720,7 +720,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           fireActorWeapon(bot, targets, false, brStorm ? 0.015 : 0.02, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events, undefined, builds);
         }
         if (brStorm && outsideZone(zone, bot.player.x, bot.player.z) && sim.tick % TICK_HZ === 0) {
-          applyCombatDamage(0, 'The Storm', bot, zone.dps, 'Storm', true, vehicles, loot, elimHandler, events);
+          applyCombatDamage(0, 'The Storm', bot, zone.dps, 'Storm', true, vehicles, loot, elimHandler, events, undefined, undefined, false, world);
         }
       };
 
@@ -759,7 +759,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (h.stormCarry >= 1) {
             const dmg = Math.floor(h.stormCarry);
             h.stormCarry -= dmg;
-            applyCombatDamage(0, 'The Storm', h, dmg, 'Storm', true, vehicles, loot, elimHandler, events);
+            applyCombatDamage(0, 'The Storm', h, dmg, 'Storm', true, vehicles, loot, elimHandler, events, undefined, undefined, false, world);
           }
         }
         if (!sim.brFinished && sim.aliveCount() <= 1) {

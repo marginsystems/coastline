@@ -3,8 +3,7 @@ import { FOOT_VIEW, footViewPivot } from './foot-view.ts';
 import { clamp } from './math.ts';
 import { buildPieceBox, damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
-import type { LootState } from './loot.ts';
-import { dropEliminationLoot } from './loot.ts';
+import { dropEliminationLoot, type LootState, type LootWorldQuery } from './loot.ts';
 import { launchPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { Vec3 } from './vec.ts';
@@ -167,6 +166,7 @@ export function applyCombatDamage(
   fromX?: number,
   fromZ?: number,
   preserveRagdoll = false,
+  world?: LootWorldQuery,
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
   if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
@@ -220,7 +220,7 @@ export function applyCombatDamage(
     }
   }
   const preferShield = shieldBefore > 0 || target.inv.heals.small_shield > 0 || target.inv.heals.large_shield > 0;
-  dropEliminationLoot(loot, p.x, p.y, p.z, target.inv, preferShield);
+  dropEliminationLoot(loot, p.x, p.y, p.z, target.inv, preferShield, world);
   events.push({
     kind: 'kill',
     killerId: shooterId,
@@ -463,7 +463,7 @@ export function fireActorWeapon(
 
     if (hitTarget) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);
-      const res = applyCombatDamage(shooter.id, shooter.name, hitTarget.target, dmg, def.name, false, vehicles, loot, onEliminated, events, origin.x, origin.z);
+      const res = applyCombatDamage(shooter.id, shooter.name, hitTarget.target, dmg, def.name, false, vehicles, loot, onEliminated, events, origin.x, origin.z, false, world);
       events.push({
         kind: 'hit',
         shooterId: shooter.id,

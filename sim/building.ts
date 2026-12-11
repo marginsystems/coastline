@@ -135,7 +135,7 @@ export function isBuildPlacementClear(
     ? { yaw: snappedYaw, halfWidth: half, halfLength: BUILD_GRID.thickness * 0.5 }
     : { yaw: 0, halfWidth: half, halfLength: half };
   const reach = M.hypot(half, half);
-  if (world.isDeepWater(gx, gz)) return false;
+  if (world.isDeepWater(gx, gz) || world.isDeepWater(checkX, checkZ)) return false;
   if (pushOutOfBlocks(world.malibu, checkX, checkZ, reach, gy + BUILD_GRID.placeLift, BUILD_GRID.height * BUILD_GRID.clearanceHeightShare, body) !== null) return false;
   if (vehicles && vehicles.some((v) => buildOverlapsVehicle(checkX, gy, checkZ, body, v))) return false;
   return true;
@@ -314,6 +314,16 @@ export function rayHitsBuildPiece(origin: Vec3, dir: Vec3, maxDist: number, piec
 }
 
 export function findBuildPieceInFront(state: BuildState, origin: Vec3, dir: Vec3, maxDist: number): BuildPiece | null {
+  let rayBest: BuildPiece | null = null;
+  let rayDist = maxDist;
+  for (const piece of state.pieces) {
+    const t = rayHitsBuildPiece(origin, dir, rayDist, piece);
+    if (t !== null && t < rayDist) {
+      rayDist = t;
+      rayBest = piece;
+    }
+  }
+  if (rayBest) return rayBest;
   let best: BuildPiece | null = null;
   let bestDist = maxDist;
   for (const piece of state.pieces) {
