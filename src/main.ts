@@ -331,6 +331,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; }, onStreak: handleStreak,
+    onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
   net.onEvent((fromId, fromName, evt) => pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
 

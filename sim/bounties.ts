@@ -1,7 +1,9 @@
 import type { BotActor } from './bots.ts';
+import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { Vehicle } from './vehicles.ts';
 import { placeCar } from './world/drive.ts';
+import type { PoliceEvent } from './world/police.ts';
 import { roadSample } from './world/roads.ts';
 import { nearestRoadTo } from './world/world.ts';
 import type { World } from './world.ts';
@@ -23,6 +25,10 @@ export const BOUNTY_RULES = {
   recallMinSpacing: 0.5,
   recallLaneFactor: 0.45,
   recallLateralSentinel: 1e6,
+  escapeRewards: [0, 100, 225, 400, 600, 900],
+  copTakedownReward: 175,
+  bustedFine: 200,
+  featMinEscapeLevel: 2,
 } as const;
 
 export interface BountyState {
@@ -99,4 +105,60 @@ export function recallVehicleNear(vehicle: Vehicle, px: number, pz: number, worl
   vehicle.air.y = world.groundAt(x, z);
   vehicle.car.lateral = BOUNTY_RULES.recallLateralSentinel;
   return true;
+}
+
+export function pursuitEscapeReward(level: number): number {
+  const clamped = Math.max(0, Math.min(BOUNTY_RULES.escapeRewards.length - 1, Math.round(level)));
+  return BOUNTY_RULES.escapeRewards[clamped] ?? 0;
+}
+
+export function applyPoliceEvents(
+  policeEvents: readonly PoliceEvent[],
+  primary: { readonly id: number; cash: number },
+  driven: Vehicle | null,
+  world: Pick<World, 'groundAt'>,
+  events: SimEvent[],
+): void {
+  for (const evt of policeEvents) {
+    if (evt.kind === 'wanted') {
+      events.push({ kind: 'wanted', level: evt.level });
+    } else if (evt.kind === 'escaped') {
+      const reward = pursuitEscapeReward(evt.level);
+      primary.cash += reward;
+      events.push({ kind: 'escaped', level: evt.level, reward });
+      if (reward > 0) {
+        events.push({
+          kind: 'cash',
+          actorId: primary.id,
+          delta: reward,
+          reason: `Escaped ${'★'.repeat(Math.max(1, Math.min(5, evt.level)))} Pursuit`,
+        });
+      }
+    } else if (evt.kind === 'cop-wrecked') {
+      primary.cash += BOUNTY_RULES.copTakedownReward;
+      events.push(
+        { kind: 'cop-wrecked', x: evt.cop.x, y: world.groundAt(evt.cop.x, evt.cop.z), z: evt.cop.z },
+        { kind: 'cash', actorId: primary.id, delta: BOUNTY_RULES.copTakedownReward, reason: 'Cruiser Takedown' },
+      );
+    } else if (evt.kind === 'busted') {
+      primary.cash = Math.max(0, primary.cash - BOUNTY_RULES.bustedFine);
+      if (driven) {
+        driven.car.vx = 0;
+        driven.car.vz = 0;
+        driven.car.speed = 0;
+        driven.car.forwardSpeed = 0;
+        driven.car.impact = 0;
+      }
+      events.push(
+        { kind: 'busted', fine: BOUNTY_RULES.bustedFine },
+        { kind: 'cash', actorId: primary.id, delta: -BOUNTY_RULES.bustedFine, reason: 'Busted' },
+      );
+    } else if (evt.kind === 'ticket') {
+      primary.cash = Math.max(0, primary.cash - evt.fine);
+      events.push(
+        { kind: 'ticket', fine: evt.fine },
+        { kind: 'cash', actorId: primary.id, delta: -evt.fine, reason: 'Ticket' },
+      );
+    }
+  }
 }

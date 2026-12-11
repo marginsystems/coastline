@@ -51,6 +51,17 @@ export const COMBAT_SFX_TUNE = {
   driftZoneDur: 0.14,
   driftZoneDelay: 0.065,
   driftZoneVol: 0.16,
+  escapeBaseFreq: 392,
+  escapeStepRatio: 1.09,
+  escapeDur: 0.16,
+  escapeDelay: 0.07,
+  escapeVol: 0.17,
+  bountyFreqA: 523.25,
+  bountyFreqB: 659.25,
+  bountyFreqC: 1046.5,
+  bountyDur: 0.19,
+  bountyDelay: 0.075,
+  bountyVol: 0.17,
 } as const;
 
 export interface CombatSfx {
@@ -75,6 +86,8 @@ export interface CombatSfx {
   playRadarFlash(): void;
   playNearMiss(combo: number): void;
   playDriftZone(stars: 0 | 1 | 2 | 3): void;
+  playPursuitEscaped(level: number): void;
+  playBountyClaimed(): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -280,6 +293,18 @@ export function createCombatSfx(): CombatSfx {
       if (stars >= 2) {
         tone(root * 1.5, root * 2, COMBAT_SFX_TUNE.driftZoneDur * 1.3, COMBAT_SFX_TUNE.driftZoneVol * 0.85, 'sine', COMBAT_SFX_TUNE.driftZoneDelay * 2);
       }
+    },
+    playPursuitEscaped(level) {
+      const clamped = Math.max(1, Math.min(5, Math.round(level)));
+      const root = COMBAT_SFX_TUNE.escapeBaseFreq * (COMBAT_SFX_TUNE.escapeStepRatio ** (clamped - 1));
+      tone(root, root * 1.25, COMBAT_SFX_TUNE.escapeDur, COMBAT_SFX_TUNE.escapeVol, 'triangle', 0);
+      tone(root * 1.25, root * 1.5, COMBAT_SFX_TUNE.escapeDur, COMBAT_SFX_TUNE.escapeVol * 0.9, 'sine', COMBAT_SFX_TUNE.escapeDelay);
+      tone(root * 1.5, root * 2, COMBAT_SFX_TUNE.escapeDur * 1.35, COMBAT_SFX_TUNE.escapeVol * 0.85, 'sine', COMBAT_SFX_TUNE.escapeDelay * 2);
+    },
+    playBountyClaimed() {
+      tone(COMBAT_SFX_TUNE.bountyFreqA, COMBAT_SFX_TUNE.bountyFreqB, COMBAT_SFX_TUNE.bountyDur, COMBAT_SFX_TUNE.bountyVol, 'triangle', 0);
+      tone(COMBAT_SFX_TUNE.bountyFreqB, COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyDur, COMBAT_SFX_TUNE.bountyVol * 0.95, 'triangle', COMBAT_SFX_TUNE.bountyDelay);
+      tone(COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyFreqC * 1.25, COMBAT_SFX_TUNE.bountyDur * 1.4, COMBAT_SFX_TUNE.bountyVol * 0.85, 'sine', COMBAT_SFX_TUNE.bountyDelay * 2);
     },
   };
 }
