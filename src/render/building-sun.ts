@@ -8,7 +8,7 @@ export const BUILDING_SUN = {
   guard: 2,
   comparisonBias: 0.035,
   planeSlopeLimit: 8.0,
-  shadeFloor: 0.19,
+  shadeFloor: 0.23,
 } as const;
 
 const sources = new WeakSet<THREE.Mesh>();
@@ -63,7 +63,14 @@ float buildingSunVisibility(vec3 worldPoint, vec3 surfaceNormal) {
   float lower = mix(buildingSunTap(base, depth), buildingSunTap(base + ivec2(1, 0), depth + slope.x), weight.x);
   float upper = mix(buildingSunTap(base + ivec2(0, 1), depth + slope.y),
     buildingSunTap(base + ivec2(1, 1), depth + slope.x + slope.y), weight.x);
-  return mix(${BUILDING_SUN.shadeFloor}, 1.0, mix(lower, upper, weight.y));
+  float centerVis = mix(lower, upper, weight.y);
+  float penumbra = (
+    buildingSunTap(base + ivec2(-1, -1), depth - slope.x - slope.y) +
+    buildingSunTap(base + ivec2(2, -1), depth + slope.x * 2.0 - slope.y) +
+    buildingSunTap(base + ivec2(-1, 2), depth - slope.x + slope.y * 2.0) +
+    buildingSunTap(base + ivec2(2, 2), depth + slope.x * 2.0 + slope.y * 2.0)
+  ) * 0.25;
+  return mix(${BUILDING_SUN.shadeFloor}, 1.0, mix(centerVis, penumbra, 0.34));
 }
 `;
 

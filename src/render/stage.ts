@@ -14,8 +14,11 @@ import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
 import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
-import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, REFLECTION_MSAA_SAMPLES, UNREFLECTED_LAYER } from './reflection.ts';
+import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
+import { holdPrograms } from '../three-kit/held-programs.ts';
+import { nextPoseTick } from '../three-kit/pose-once.ts';
+import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
 
 export const RENDER = {
   exposure: 1.15,
@@ -26,8 +29,11 @@ export const RENDER = {
   bloomThreshold: 1.08,
   aoIntensity: 0.9,
   aoScale: 0.5,
-  aoSamples: 8,
-  aoDenoiseSamples: 8,
+  aoSamples: 6,
+  aoDenoiseSamples: 6,
+  reflectionFrameInterval: 3,
+  compileBatchSize: 3,
+  uniformWarmBatch: 4,
   vignetteBase: 0.32,
   vignetteSpeedBoost: 0.10,
   nitroVignette: 0.03,
@@ -137,6 +143,7 @@ export interface Stage {
   setSaturation(saturation: number): void;
   applyTier(tier: QualityTier): void;
   compile(object: THREE.Object3D): Promise<void>;
+  compileInSlices(root: THREE.Object3D, yieldStep: () => Promise<void>, onSlice?: (done: number, total: number) => void): Promise<void>;
   primeNextFrame(): void;
   drawnSize(): { width: number; height: number };
   render(deltaSeconds: number): void;
@@ -161,7 +168,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let tier = FULL_QUALITY;
   const gl = renderer.getContext();
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
-  const reflection = new PlanarReflection(supportedSamples(REFLECTION_MSAA_SAMPLES, sampleCounts));
+  const reflection = new PlanarReflection(0);
+  const steadyShadows = createSteadyShadows();
+  let frameCounter = 0;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
@@ -192,10 +201,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let gradeSeconds = 0;
   let dropSeconds = 0;
   let motionEffects = true;
-  let primeNext = false;
   let lightsStale = false;
   const noLights = new THREE.Object3D();
-  const unculled: THREE.Object3D[] = [];
 
   const setLensUniform = (name: string, value: number): void => {
     const uniform = lens.uniforms[name];
@@ -226,12 +233,13 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     scenePass.setSamples(samples);
     ao.enabled = next.ambientOcclusion;
     bloom.enabled = next.bloom;
-    if (next.morphologicalAA && !morphology) {
+    const useMorphology = next.morphologicalAA && samples === 0;
+    if (useMorphology && !morphology) {
       morphology = new SMAAPass();
       composer.insertPass(morphology, composer.passes.indexOf(output));
     }
-    if (morphology) morphology.enabled = next.morphologicalAA;
-    edgeAntialias.enabled = !next.morphologicalAA && (samples === 0 || ao.enabled);
+    if (morphology) morphology.enabled = useMorphology;
+    edgeAntialias.enabled = !useMorphology && samples === 0;
     reflection.strength.value = next.reflectionScale > 0 ? 1 : 0;
     resize();
   }
@@ -279,37 +287,70 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       lightsStale = true;
       await compiled;
     },
+    async compileInSlices(root, yieldStep, onSlice) {
+      steadyShadows.steady(root);
+      const seen = new Set<string>();
+      const targets: THREE.Object3D[] = [];
+      const materialKey = (m: THREE.Material, object: THREE.Mesh): string => {
+        const has = (k: string): string => (Reflect.get(m, k) ? '1' : '0');
+        const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
+        return `${m.type}:${m.customProgramCacheKey()}:${inst}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('vertexColors')}${m.transparent ? 't' : 'o'}${m.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
+      };
+      root.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(object.material) ? object.material : [object.material];
+        const key = mats.map((m) => materialKey(m, object)).join('|');
+        if (seen.has(key)) return;
+        seen.add(key);
+        targets.push(object);
+      });
+      const total = Math.max(1, targets.length);
+      for (let i = 0; i < targets.length; i += RENDER.compileBatchSize) {
+        const batch = targets.slice(i, i + RENDER.compileBatchSize);
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(scenePass.target);
+        const jobs = batch.map((item) => renderer.compileAsync(item, camera, scene));
+        renderer.setRenderTarget(previous);
+        await Promise.all(jobs);
+        onSlice?.(Math.min(targets.length, i + batch.length), total);
+        await yieldStep();
+      }
+      lightsStale = true;
+      holdPrograms(renderer);
+      const programs = renderer.info.programs ?? [];
+      for (let i = 0; i < programs.length; i += RENDER.uniformWarmBatch) {
+        const end = Math.min(programs.length, i + RENDER.uniformWarmBatch);
+        for (let j = i; j < end; j++) programs[j]?.getUniforms();
+        await yieldStep();
+      }
+    },
     primeNextFrame() {
-      for (const program of renderer.info.programs ?? []) program.getUniforms();
-      primeNext = true;
+      steadyShadows.steady(scene);
+      holdPrograms(renderer);
     },
     drawnSize() {
       return { width: Math.round(viewWidth * pixelRatio), height: Math.round(viewHeight * pixelRatio) };
     },
     render(deltaSeconds) {
+      nextPoseTick();
+      steadyShadows.sweep(scene);
       camera.updateMatrixWorld();
       gradeSeconds = (gradeSeconds + deltaSeconds) % GRADE.grainSeedWrapSeconds;
       setLensUniform(LENS_TIME, gradeSeconds);
       dropSeconds += deltaSeconds;
       setLensUniform(LENS_DROP_SECONDS, dropSeconds);
-      if (primeNext) {
-        primeNext = false;
-        scene.traverse((object) => {
-          if (!object.frustumCulled) return;
-          object.frustumCulled = false;
-          unculled.push(object);
-        });
-      }
       if (lightsStale) {
         lightsStale = false;
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      if (tier.reflectionScale > 0) reflection.update(renderer, scene, camera, deltaSeconds);
+      frameCounter += 1;
+      if (tier.reflectionScale > 0 && frameCounter > 1 && (frameCounter === 2 || frameCounter % RENDER.reflectionFrameInterval === 0)) {
+        reflection.update(renderer, scene, camera, deltaSeconds);
+      }
       air.update(camera, coastalSun, tier.coastalAirSteps);
       composer.render(deltaSeconds);
-      for (const object of unculled) object.frustumCulled = true;
-      unculled.length = 0;
+      holdPrograms(renderer);
     },
   };
 }

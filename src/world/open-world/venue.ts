@@ -42,6 +42,8 @@ import { buildBeachSigns } from './beach-signs.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
 import { buildLushGrass, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
+import { buildTownPalms } from './town-palms.ts';
+import { buildStreetRealism } from './street-realism.ts';
 import { inPark } from '../../../sim/world/town-planting.ts';
 import { buildTownPlanting } from './town-planting.ts';
 import { buildPavementWear } from './town-pavement.ts';
@@ -52,6 +54,7 @@ import { buildTownStreets } from './town-streets.ts';
 import { buildRoads } from './road-surfaces.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceHeights } from '../ground-overlap.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 
 export const OPEN_WORLD_LOOK = {
   rainColour: [0.5, 0.58, 0.75],
@@ -506,51 +509,66 @@ export interface OpenWorldVenue {
   gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number): GullCall | null;
 }
 
-export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null): OpenWorldVenue {
-  const world = buildWorld(MALIBU);
-  const crossings = townCrossings(world);
-  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
-  const roads = buildRoads(world, stage.reflection, crossings);
-  const wear = buildPavementWear(world.pavement, roads.road.wetness);
-  const planting = buildTownPlanting(world);
-  const latigo = buildLatigoFrontage(world);
-  const treeSpots = world.scenery.trees;
-  const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
-  const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
-  const grass = buildLushGrass(world);
-  const ramps = buildRamps(world);
-  const garages = buildGarages(world);
-  const rails = buildRails(world);
-  const buildings = buildTownBuildings(world);
-  const storefronts = buildStorefronts(world.storefronts);
-  const ground = buildGround(world);
-  const beachfront = buildBeachfront(world, ground.sandHeight);
-  const streets = buildTownStreets(world, crossings, townBridge(world));
-  const lamps = buildLamps(world);
-  const hydrants = buildHydrants(world);
-  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
-  const activity = buildTownActivity(world, crossings, (object) => stage.hideFromAo(object), (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
+export interface VenueBuildProgress {
+  (fraction: number, label: string, detail: string): Promise<void>;
+}
+
+interface BuiltParts {
+  readonly info: VenueInfo;
+  readonly world: World;
+  readonly sky: ReturnType<typeof createNightSky>;
+  readonly roads: ReturnType<typeof buildRoads>;
+  readonly wear: ReturnType<typeof buildPavementWear>;
+  readonly planting: ReturnType<typeof buildTownPlanting>;
+  readonly latigo: ReturnType<typeof buildLatigoFrontage>;
+  readonly townTrees: ReturnType<typeof buildTownTrees> | null;
+  readonly hills: ReturnType<typeof buildHills>;
+  readonly grass: ReturnType<typeof buildLushGrass>;
+  readonly ramps: ReturnType<typeof buildRamps>;
+  readonly garages: ReturnType<typeof buildGarages>;
+  readonly rails: ReturnType<typeof buildRails>;
+  readonly buildings: ReturnType<typeof buildTownBuildings>;
+  readonly storefronts: ReturnType<typeof buildStorefronts>;
+  readonly ground: ReturnType<typeof buildGround>;
+  readonly beachfront: ReturnType<typeof buildBeachfront>;
+  readonly streets: ReturnType<typeof buildTownStreets>;
+  readonly lamps: ReturnType<typeof buildLamps>;
+  readonly hydrants: ReturnType<typeof buildHydrants>;
+  readonly coastPeople: ReturnType<typeof buildCoastalPeople>;
+  readonly coastLife: ReturnType<typeof buildCoastalLife>;
+  readonly activity: TownActivity;
+  readonly ranges: ReturnType<typeof buildDistantRanges>;
+  readonly fallenLogs: ReturnType<typeof buildFallenLogs>;
+  readonly grocery: ReturnType<typeof buildGrocery>;
+  readonly looseModels: ReturnType<typeof buildLooseModels>;
+  readonly beachSigns: ReturnType<typeof buildBeachSigns>;
+  readonly trashBarrels: ReturnType<typeof buildTrashBarrels>;
+  readonly redCurbs: ReturnType<typeof buildRedCurbs>;
+  readonly roadShoulders: THREE.Object3D;
+  readonly hillOutcrops: THREE.Object3D;
+  readonly delineators: THREE.Object3D;
+  readonly streetPropsGroup: THREE.Object3D;
+  readonly palms: ReturnType<typeof buildTownPalms>;
+  readonly streetRealism: ReturnType<typeof buildStreetRealism>;
+}
+
+function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
+  const {
+    info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife,
+    activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
+    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, streetRealism,
+  } = parts;
   const group = new THREE.Group();
-  const ranges = buildDistantRanges(sky.dome);
-  const fallenLogs = buildFallenLogs(world);
-  const grocery = buildGrocery(world);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
-  group.add(sceneryModels(streetProps(world), false, undefined, receiveBuildingSun), hydrants.group, buildRoadShoulders(world), ranges.group);
-  group.add(fallenLogs.group, grocery.group);
-  const looseModels = buildLooseModels(world);
-  group.add(looseModels.group);
-  group.add(buildHillOutcrops(world));
-  const beachSigns = buildBeachSigns(world);
-  group.add(beachSigns.group);
-  const trashBarrels = buildTrashBarrels(world, ground.sandHeight);
-  group.add(trashBarrels.group);
-  group.add(buildDelineators(world));
-  const redCurbs = buildRedCurbs(world, crossings);
-  group.add(redCurbs.group);
+  group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
+  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   for (const receiver of [ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
+  }
+  for (const staticPart of [roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group, hillOutcrops, delineators, redCurbs.group, streetRealism.group]) {
+    freezeStaticTransforms(staticPart);
   }
   const atmosphere: TownWeather = townWeather(0);
   let elapsed = 0;
@@ -570,6 +588,8 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
       wear.update(view.x, view.z);
       hills.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, view.hillOakMetres);
       townTrees?.update(view.x, view.z, view.treeDetailMetres, atmosphere.day);
+      palms.update(view.x, view.z, elapsed);
+      streetRealism.update(elapsed);
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;
@@ -621,4 +641,111 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
       return atmosphere.rain;
     },
   };
+}
+
+export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null): OpenWorldVenue {
+  const world = buildWorld(MALIBU);
+  const crossings = townCrossings(world);
+  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
+  const roads = buildRoads(world, stage.reflection, crossings);
+  const wear = buildPavementWear(world.pavement, roads.road.wetness);
+  const planting = buildTownPlanting(world);
+  const latigo = buildLatigoFrontage(world);
+  const treeSpots = world.scenery.trees;
+  const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
+  const palms = buildTownPalms(world);
+  const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
+  const grass = buildLushGrass(world);
+  const ramps = buildRamps(world);
+  const garages = buildGarages(world);
+  const rails = buildRails(world);
+  const buildings = buildTownBuildings(world);
+  const storefronts = buildStorefronts(world.storefronts);
+  const ground = buildGround(world);
+  const beachfront = buildBeachfront(world, ground.sandHeight);
+  const streets = buildTownStreets(world, crossings, townBridge(world));
+  const lamps = buildLamps(world);
+  const hydrants = buildHydrants(world);
+  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
+  const activity = buildTownActivity(world, crossings, (object) => stage.hideFromAo(object), (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
+  return assembleOpenWorldVenue({
+    info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
+    ranges: buildDistantRanges(sky.dome),
+    fallenLogs: buildFallenLogs(world),
+    grocery: buildGrocery(world),
+    looseModels: buildLooseModels(world),
+    beachSigns: buildBeachSigns(world),
+    trashBarrels: buildTrashBarrels(world, ground.sandHeight),
+    redCurbs: buildRedCurbs(world, crossings),
+    roadShoulders: buildRoadShoulders(world),
+    hillOutcrops: buildHillOutcrops(world),
+    delineators: buildDelineators(world),
+    streetPropsGroup: sceneryModels(streetProps(world), false, undefined, receiveBuildingSun),
+    palms,
+    streetRealism: buildStreetRealism(world),
+  });
+}
+
+export async function buildOpenWorldVenueAsync(
+  info: VenueInfo,
+  stage: Stage,
+  initiallyActive = true,
+  townTreeAssets: TownTreeAssets | null = null,
+  onStep?: VenueBuildProgress,
+): Promise<OpenWorldVenue> {
+  const step = async (fraction: number, label: string, detail: string): Promise<void> => {
+    if (onStep) await onStep(fraction, label, detail);
+  };
+  await step(0.44, 'Shaping Malibu Coastline…', 'Plotting PCH, Main Street & canyon layout');
+  const world = buildWorld(MALIBU);
+  const crossings = townCrossings(world);
+  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
+  await step(0.50, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');
+  const roads = buildRoads(world, stage.reflection, crossings);
+  const wear = buildPavementWear(world.pavement, roads.road.wetness);
+  const redCurbs = buildRedCurbs(world, crossings);
+  const roadShoulders = buildRoadShoulders(world);
+  await step(0.57, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
+  const ground = buildGround(world);
+  const beachfront = buildBeachfront(world, ground.sandHeight);
+  const ranges = buildDistantRanges(sky.dome);
+  await step(0.64, 'Planting Coastal Foliage…', 'Placing mature street trees, palms, grass & planters');
+  const treeSpots = world.scenery.trees;
+  const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
+  const palms = buildTownPalms(world);
+  const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
+  const grass = buildLushGrass(world);
+  const planting = buildTownPlanting(world);
+  const hillOutcrops = buildHillOutcrops(world);
+  const fallenLogs = buildFallenLogs(world);
+  await step(0.71, 'Building Storefronts…', 'Constructing Main Street cafes, awnings & skyline');
+  const buildings = buildTownBuildings(world);
+  const storefronts = buildStorefronts(world.storefronts);
+  const latigo = buildLatigoFrontage(world);
+  const grocery = buildGrocery(world);
+  await step(0.77, 'Placing Street Details…', 'Mounting signals, lamps, hydrants, signs & props');
+  const streets = buildTownStreets(world, crossings, townBridge(world));
+  const lamps = buildLamps(world);
+  const garages = buildGarages(world);
+  const ramps = buildRamps(world);
+  const rails = buildRails(world);
+  const hydrants = buildHydrants(world);
+  const looseModels = buildLooseModels(world);
+  const beachSigns = buildBeachSigns(world);
+  const trashBarrels = buildTrashBarrels(world, ground.sandHeight);
+  const delineators = buildDelineators(world);
+  const streetPropsGroup = sceneryModels(streetProps(world), false, undefined, receiveBuildingSun);
+  const streetRealism = buildStreetRealism(world);
+  await step(0.83, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');
+  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
+  const activity = buildTownActivity(world, crossings, (object) => stage.hideFromAo(object), (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
+  return assembleOpenWorldVenue({
+    info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
+    ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
+    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, streetRealism,
+  });
 }

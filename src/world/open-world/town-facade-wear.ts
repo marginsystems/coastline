@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { between, seededRandom } from '../random.ts';
 
 const WEAR = {
-  size: [256, 96],
+  crackSize: [256, 96],
+  markSize: [512, 192],
   chip: [70, 61],
   spokes: [0.18, 0.91, 2.06, 3.62, 4.23, 5.48],
   strokeWidth: 1.45,
@@ -11,19 +12,18 @@ const WEAR = {
   spokeBend: 5,
   branchAlong: 13,
   branchAcross: 12,
-  paintWidth: 4.8,
-  loosePaintWidth: 1.8,
-  abrasionPasses: 280,
+  abrasionPasses: 420,
   letters: [
-    [[28, 28], [25, 64], [53, 62]],
-    [[72, 62], [62, 55], [65, 37], [78, 28], [87, 38], [85, 54], [72, 62]],
-    [[97, 32], [101, 63], [114, 48], [121, 62], [132, 28]],
-    [[151, 34], [186, 26]],
-    [[170, 32], [164, 65]],
-    [[200, 31], [195, 62]],
-    [[212, 59], [216, 33], [229, 32], [236, 40], [229, 53], [212, 59]],
-    [[55, 73], [112, 69], [186, 70], [221, 63]],
+    [[44, 52], [36, 134], [92, 128]],
+    [[126, 132], [108, 110], [116, 68], [142, 52], [164, 72], [156, 114], [126, 132]],
+    [[182, 58], [190, 130], [218, 92], [234, 128], [254, 54]],
+    [[278, 66], [344, 48]],
+    [[314, 60], [302, 132]],
+    [[366, 58], [358, 128]],
+    [[388, 124], [396, 60], [424, 56], [438, 76], [424, 106], [388, 124]],
+    [[82, 152], [208, 142], [342, 146], [426, 132]],
   ],
+  drips: [[44, 132, 34], [128, 132, 26], [190, 128, 42], [304, 130, 38], [392, 122, 28], [422, 132, 22]],
 } as const;
 
 type Stroke = ReadonlyArray<readonly [number, number]>;
@@ -37,7 +37,7 @@ function stroke(context: CanvasRenderingContext2D, points: Stroke): void {
 
 export function facadeWearTexture(kind: FacadeWear): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = WEAR.size;
+  [canvas.width, canvas.height] = kind === 'crack' ? WEAR.crackSize : WEAR.markSize;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not create facade wear texture');
   context.lineCap = 'round';
@@ -59,17 +59,42 @@ export function facadeWearTexture(kind: FacadeWear): THREE.CanvasTexture {
       stroke(context, [middle, [middle[0] + dx * WEAR.branchAlong - dy * WEAR.branchAcross, middle[1] + dy * WEAR.branchAlong + dx * WEAR.branchAcross]]);
     }
   } else {
-    context.strokeStyle = 'rgba(203,199,176,0.87)';
-    context.lineWidth = WEAR.paintWidth;
+    context.fillStyle = 'rgba(232,216,184,0.86)';
+    context.fillRect(448, 34, 48, 66);
+    context.fillStyle = 'rgba(210,74,56,0.82)';
+    context.fillRect(452, 42, 40, 18);
+    context.fillStyle = 'rgba(34,42,54,0.78)';
+    context.fillRect(454, 66, 36, 8);
+    context.fillRect(454, 78, 28, 6);
+    context.fillStyle = 'rgba(42,138,154,0.82)';
+    context.fillRect(10, 42, 34, 48);
+    context.fillStyle = 'rgba(244,234,210,0.85)';
+    context.fillRect(14, 52, 26, 12);
+
+    context.strokeStyle = 'rgba(24,26,32,0.86)';
+    context.lineWidth = 17;
     for (const line of WEAR.letters) stroke(context, line);
-    context.strokeStyle = 'rgba(147,158,137,0.78)';
-    context.lineWidth = WEAR.loosePaintWidth;
-    stroke(context, [[14, 55], [11, 67], [16, 66]]);
-    stroke(context, [[181, 61], [180, 69]]);
+
+    const gradient = context.createLinearGradient(0, 46, 0, 148);
+    gradient.addColorStop(0, 'rgba(242,182,78,0.92)');
+    gradient.addColorStop(0.55, 'rgba(226,92,66,0.90)');
+    gradient.addColorStop(1, 'rgba(72,158,178,0.88)');
+    context.strokeStyle = gradient;
+    context.lineWidth = 10.5;
+    for (const line of WEAR.letters) stroke(context, line);
+
+    context.strokeStyle = 'rgba(248,244,232,0.82)';
+    context.lineWidth = 2.6;
+    for (const line of WEAR.letters) stroke(context, line.map(([px, py]) => [px - 3, py - 3] as const));
+
+    context.strokeStyle = 'rgba(226,92,66,0.72)';
+    context.lineWidth = 3.2;
+    for (const [dx, dy, len] of WEAR.drips) stroke(context, [[dx, dy], [dx + 1, dy + len]]);
+
     context.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < WEAR.abrasionPasses; i++) {
-      context.fillStyle = `rgba(0,0,0,${0.3 + random() * 0.66})`;
-      context.fillRect(random() * canvas.width, random() * canvas.height, 1 + random() * 3, 1);
+      context.fillStyle = `rgba(0,0,0,${0.22 + random() * 0.56})`;
+      context.fillRect(random() * canvas.width, random() * canvas.height, 1 + random() * 4, 1 + random() * 2);
     }
   }
   const texture = new THREE.CanvasTexture(canvas);

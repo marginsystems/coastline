@@ -34,6 +34,9 @@ export const STREET_EDGE = {
   curbNormal: 0.45,
   walkNormal: 0.42,
   curbAggregateFloor: 0.15,
+  gutterWidth: 0.56,
+  gutterCrease: 0.12,
+  gutterLipLift: 0.004,
 } as const;
 
 const STREET_FOOTPRINT = { key: 'sidewalks', width: (other: Road): number => other.kind === 'street' ? TOWN.sidewalkWidth : 0 } as const;
@@ -167,12 +170,26 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
-export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry } {
+export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry; gutter: THREE.BufferGeometry } {
   const count = road.samples.length + (road.closed ? 1 : 0);
   const rows = Array.from({ length: count }, (_, i) => streetEdgeProfile(road, i * road.spacing, y, junctions, crossings, drives));
+  const gutterY = y + STREET_EDGE.gutterLipLift;
+  const gutterProfile: readonly EdgePoint[] = [
+    [-STREET_EDGE.gutterWidth, gutterY, 0.72],
+    [-STREET_EDGE.gutterWidth + 0.06, gutterY, 0.94],
+    [-STREET_EDGE.gutterCrease, gutterY, 0.88],
+    [0.01, gutterY, 0.52],
+  ];
+  const gutterRows: ConcreteRow[] = Array.from({ length: count }, (_, i) => ({
+    distance: i * road.spacing,
+    profile: gutterProfile,
+    shade: 0.96 + Math.sin(i * 1.7 + side) * 0.04,
+    start: false,
+  }));
   return {
     curb: streetRibbon(road, side, curbSections(road, side, rows.map(({ curb }) => curb), junctions), junctions),
     walk: streetRibbon(road, side, rows.map(({ walk }, i) => ({ distance: i * road.spacing, profile: walk, shade: 1, start: false })), junctions),
+    gutter: streetRibbon(road, side, gutterRows, [...junctions, ...crossings, ...drives]),
   };
 }
 

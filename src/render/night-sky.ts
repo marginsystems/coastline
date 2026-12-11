@@ -31,30 +31,30 @@ export const NIGHT = {
 } as const;
 
 const DAY = {
-  exposure: 0.86,
-  sunColour: 0xffe8cc,
-  sunIntensity: 2.84,
-  stormSunIntensity: 0.89,
-  skyColour: 0xc5dbef,
-  skyFill: 0.66,
-  groundBounce: 0x676454,
+  exposure: 1.09,
+  sunColour: 0xffdcb0,
+  sunIntensity: 5.0,
+  stormSunIntensity: 1.15,
+  skyColour: 0x9ac8f6,
+  skyFill: 0.78,
+  groundBounce: 0x907c64,
   stormGroundBounce: 0x48494a,
-  stormFill: 0.83,
-  streetShadowHalfExtent: 52,
+  stormFill: 0.80,
+  streetShadowHalfExtent: 56,
   streetShadowDistance: 150,
   streetShadowBias: -0.00025,
   streetNormalBias: 0.031,
-  streetShadowRadius: [0.9, 1.6],
+  streetShadowRadius: [1.3, 2.0],
   starCloudFade: [0.43, 0.91],
-  probeClouds: 0.49,
+  probeClouds: 0.16,
   probeDirection: [0.25, 0.86, -0.43],
   probeSigma: 0.12,
   probeBlend: [0.55, 0.94],
-  probeIntensity: [0.39, 0.24],
-  fog: 0x87979c,
+  probeIntensity: [0.64, 0.34],
+  fog: 0xbcd0e2,
   stormFog: 0x686e78,
-  clearDensity: 0.00128,
-  stormDensity: 0.0028,
+  clearDensity: 0.00058,
+  stormDensity: 0.0026,
 } as const;
 
 const STARS = {
@@ -93,16 +93,16 @@ void main(){
   vec2 drift = dir.xz / max(dir.y + 0.35, 0.05) * 1.6 + vec2(uTime * 0.004, 0.0);
   float cells = skyNoise(drift) * 0.6 + skyNoise(drift * 2.3 + 7.0) * 0.4;
   if(uTown > 0.5) cells = mix(cells, skyNoise(drift * 5.7 - 12.0), 0.13);
-  float cloudFloor = mix(0.5, mix(0.67, 0.25, uClouds), uTown);
-  float cloud = smoothstep(cloudFloor, cloudFloor + 0.35, cells) * smoothstep(mix(-0.02, -0.08, uTown), 0.25, dir.y);
+  float cloudFloor = mix(0.5, mix(0.77, 0.24, smoothstep(0.18, 0.92, uClouds)), uTown);
+  float cloud = smoothstep(cloudFloor, cloudFloor + 0.32, cells) * smoothstep(mix(-0.02, -0.04, uTown), 0.26, dir.y);
   if(uTown > 0.5) {
-    vec3 skyDay = mix(vec3(0.12, 0.34, 0.63), vec3(0.55, 0.67, 0.76), pow(max(low, 0.0), 2.2));
-    float warmBand = uTwilight * pow(max(low, 0.0), 7.0) * max(0.0, dot(dir.xz, uSun.xz));
-    skyDay += vec3(0.32, 0.126, 0.027) * warmBand;
+    vec3 skyDay = mix(vec3(0.09, 0.36, 0.78), vec3(0.66, 0.80, 0.91), pow(max(low, 0.0), 2.2));
+    float warmBand = (0.35 + uTwilight * 0.65) * pow(max(low, 0.0), 4.8) * max(0.0, dot(dir.xz, uSun.xz) * 0.65 + 0.35);
+    skyDay += vec3(0.46, 0.24, 0.08) * warmBand;
     colour = mix(colour, skyDay, uDay);
     float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
     float sun = (1.0 - smoothstep(0.013, 0.022, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
-    colour += vec3(1.0, 0.78, 0.47) * (sun * 4.1 + exp(-sunAngle * 7.0) * 0.39) * uDay * (1.0 - cloud * 0.85);
+    colour += vec3(1.0, 0.82, 0.50) * (sun * 5.2 + exp(-sunAngle * 6.0) * 0.56) * uDay * (1.0 - cloud * 0.72);
   }
   vec3 grid = dir * 220.0;
   vec3 cell = floor(grid);
@@ -118,8 +118,8 @@ void main(){
   float moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * (1.0 - uDay);
   float halo = exp(-angle * 9.0);
   colour += vec3(0.75, 0.82, 1.0) * halo * uHalo * moonVisible * (1.0 - cloud * 0.5);
-  vec3 silverCloud = vec3(0.66, 0.7, 0.74) * mix(1.0, 0.42, uClouds);
-  colour = mix(colour, silverCloud, cloud * uDay * 0.91);
+  vec3 sunlitCloud = mix(vec3(0.96, 0.93, 0.88), vec3(0.46, 0.50, 0.55), smoothstep(0.50, 0.88, uClouds));
+  colour = mix(colour, sunlitCloud, cloud * uDay * 0.82);
   colour += vec3(0.1, 0.11, 0.16) * cloud * (0.5 + 1.5 * exp(-angle * 3.0)) * (1.0 - uDay);
   float disc = 1.0 - smoothstep(0.03, 0.034, angle);
   float craters = 0.8 + 0.2 * skyNoise(dir.xy * 70.0 + dir.z * 31.0);

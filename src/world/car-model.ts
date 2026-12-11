@@ -48,13 +48,14 @@ export const CAR_LOOK = {
   glassReflection: 0.91,
   panelGapPaintShare: 0.25,
   panelGapBase: 0x18191b,
-  headlightEmissive: 2.2,
-  tailEmissive: 0.57,
-  brakeEmissive: 2.35,
+  headlightEmissive: 6.2,
+  tailEmissive: 1.75,
+  brakeIdleEmissive: 0.55,
+  brakeEmissive: 5.4,
   stopPedalThreshold: 0.05,
   reverseLampSpeed: 0.4,
-  tailColour: [0.82, 0.018, 0.008],
-  reverseEmissive: 3.4,
+  tailColour: [1.0, 0.06, 0.02],
+  reverseEmissive: 5.6,
   reverseColour: [0.95, 0.98, 1],
   roughnessFloor: 0.22,
   glassRoughnessFloor: 0.08,
@@ -217,18 +218,18 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   }));
   const reflections = vehicleReflections(coastEnvironment, reflectiveFinishes);
   for (const material of named('Headlight')) {
-    material.emissive.setRGB(1, 0.96, 0.88);
+    material.emissive.setRGB(1, 0.97, 0.90);
     material.emissiveIntensity = CAR_LOOK.headlightEmissive;
   }
   const tails = named('Taillight');
   for (const material of tails) {
-    material.emissive.setRGB(1, 1, 1);
+    material.emissive.setRGB(1, 0.14, 0.06);
     material.emissiveIntensity = CAR_LOOK.tailEmissive;
   }
   const stops = named('BrakeLens');
   for (const material of stops) {
-    material.emissive.setRGB(1, 1, 1);
-    material.emissiveIntensity = 0;
+    material.emissive.setRGB(1, 0.08, 0.03);
+    material.emissiveIntensity = CAR_LOOK.brakeIdleEmissive;
   }
   const cargoLenses = named('CargoLampLens');
   for (const material of cargoLenses) {
@@ -477,8 +478,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       brakeLevel = damp(brakeLevel, braking, 18, dt);
       if (stops.length === 0) {
         for (const material of tails) material.emissiveIntensity = CAR_LOOK.tailEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.tailEmissive) * brakeLevel;
+      } else {
+        for (const material of tails) material.emissiveIntensity = CAR_LOOK.tailEmissive + brakeLevel * 1.4;
       }
-      for (const material of stops) material.emissiveIntensity = CAR_LOOK.brakeEmissive * brakeLevel;
+      for (const material of stops) material.emissiveIntensity = CAR_LOOK.brakeIdleEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.brakeIdleEmissive) * brakeLevel;
       const cargoShare = (hatch?.pivot.rotation.x ?? 0) / HATCH_MOTION.openRadians;
       const cargoLight = HATCH_MOTION.cargoLight;
       for (const material of cargoLenses) material.emissiveIntensity = cargoLight.lensGlow * cargoShare;

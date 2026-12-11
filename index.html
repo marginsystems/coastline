@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#05070b" />
+    <meta name="theme-color" content="#070b12" />
     <title>Coastline · Malibu Open World</title>
     <meta name="description" content="Drive Malibu in a Kaldera GT-5 coupe, step out on foot to loot, shoot, and build structures in one open coastal city." />
     <meta property="og:type" content="website" />
@@ -17,21 +17,120 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <style>
-      #boot-screen { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: radial-gradient(circle at 50% 38%, #121c2c 0%, #05070b 75%); color: #eef2f7; font-family: system-ui, -apple-system, sans-serif; transition: opacity 280ms ease; }
-      body[data-scene="shown"] #boot-screen { opacity: 0; pointer-events: none; }
-      .boot-card { display: grid; gap: 12px; width: min(320px, 82vw); text-align: center; }
-      .boot-title { font-size: 28px; font-weight: 900; letter-spacing: 0.16em; }
-      .boot-sub { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: #8fb4d8; text-transform: uppercase; }
-      .boot-bar { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
-      .boot-fill { height: 100%; width: 22%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #7dffb0); transition: width 240ms ease; }
+      #boot-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(ellipse 75% 42% at 50% 62%, rgba(246, 173, 94, 0.14) 0%, rgba(246, 173, 94, 0) 68%),
+          radial-gradient(circle at 50% 34%, #152338 0%, #09101a 56%, #05080f 100%);
+        color: #f3f6fa;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
+      }
+      body[data-scene="shown"] #boot-screen {
+        opacity: 0;
+        transform: scale(1.025);
+        pointer-events: none;
+      }
+      .boot-card {
+        display: grid;
+        gap: 14px;
+        width: min(360px, 84vw);
+        text-align: center;
+      }
+      .boot-crest {
+        width: 44px;
+        height: 44px;
+        margin: 0 auto 2px;
+        border-radius: 999px;
+        border: 1.5px solid rgba(255, 224, 178, 0.24);
+        border-top-color: #f6b76b;
+        border-right-color: #56c2f6;
+        animation: boot-orbit 1.35s linear infinite;
+        will-change: transform;
+      }
+      .boot-title {
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: 0.22em;
+        text-indent: 0.22em;
+        background: linear-gradient(180deg, #ffffff 0%, #dbe8f5 72%, #f4c992 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .boot-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+      }
+      .boot-sub {
+        color: #9dc2e6;
+        text-align: left;
+      }
+      .boot-pct {
+        color: #f6c484;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-bar {
+        position: relative;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+      .boot-fill {
+        height: 100%;
+        width: 100%;
+        transform-origin: left center;
+        transform: scaleX(0.08);
+        border-radius: 999px;
+        background: linear-gradient(90deg, #38bdf8 0%, #6ce8be 55%, #f6b76b 100%);
+        will-change: transform;
+      }
+      .boot-bar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
+        transform: translateX(-100%);
+        animation: boot-sheen 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        will-change: transform;
+      }
+      .boot-detail {
+        min-height: 16px;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        color: rgba(203, 217, 232, 0.68);
+      }
+      @keyframes boot-orbit {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes boot-sheen {
+        to { transform: translateX(100%); }
+      }
     </style>
   </head>
   <body>
     <div id="boot-screen">
       <div class="boot-card">
+        <div class="boot-crest" aria-hidden="true"></div>
         <div class="boot-title">COASTLINE</div>
-        <div class="boot-sub" id="boot-label">Loading Malibu…</div>
+        <div class="boot-meta">
+          <div class="boot-sub" id="boot-label">Loading Malibu…</div>
+          <div class="boot-pct" id="boot-pct">8%</div>
+        </div>
         <div class="boot-bar"><div class="boot-fill" id="boot-fill"></div></div>
+        <div class="boot-detail" id="boot-detail">Preparing coastal highway & daylight</div>
       </div>
     </div>
     <canvas id="game"></canvas>

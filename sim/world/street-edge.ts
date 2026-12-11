@@ -5,11 +5,11 @@ import { nearestRoad, onAnyRoad, roadIndexAt, roadSample, ROADS, type Road } fro
 import type { WorldLayout } from './world.ts';
 
 export const STREET_EDGE_PROFILE = {
-  toeBelowRoad: 0.014,
+  toeBelowRoad: 0.016,
   loweredLip: 0.019,
-  gutterLean: 0.025,
-  rollRadius: 0.052,
-  topLength: 0.084,
+  gutterLean: 0.018,
+  rollRadius: 0.040,
+  topLength: 0.072,
   backfall: 0.024,
   grassShoulder: 0.36,
   landingMetres: 1.26,
@@ -56,11 +56,11 @@ export function streetEdgeProfile(road: Road, s: number, y: number, junctions: r
   const verge = lerp(GARAGE_SITE.gradeY, edge.apronY, drive);
   return {
     curb: [
-      [0, toe, 0.66],
-      [edge.gutterLean, lerp(toe, crest, 0.66), 0.83],
-      [edge.rollRadius, lerp(toe, crest, 0.92), 0.96],
-      [edge.topLength, crest, 1],
-      [TOWN.curbWidth, crest, 0.95],
+      [0, toe, 0.44],
+      [edge.gutterLean, lerp(toe, crest, 0.72), 0.62],
+      [edge.rollRadius, lerp(toe, crest, 0.96), 1.04],
+      [edge.topLength, crest, 1.02],
+      [TOWN.curbWidth, crest, 0.96],
     ],
     walk: [
       [TOWN.curbWidth, crest, 0.96],

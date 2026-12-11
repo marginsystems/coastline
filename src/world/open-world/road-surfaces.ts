@@ -105,7 +105,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
   const asphalt: THREE.BufferGeometry[] = [], deck: THREE.BufferGeometry[] = [], paint: THREE.BufferGeometry[] = [], walks: THREE.BufferGeometry[] = [];
   const streetWalks: THREE.BufferGeometry[] = [];
-  const curbs: THREE.BufferGeometry[] = [], yellow: THREE.BufferGeometry[] = [];
+  const curbs: THREE.BufferGeometry[] = [], gutters: THREE.BufferGeometry[] = [], yellow: THREE.BufferGeometry[] = [];
   const markers: RoadMarker[] = [];
   const y = groundLift('pavement'), line = y + groundLift('paint');
   const ribbons = trimJunctions(world.roads);
@@ -153,6 +153,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
       walks.push(edge.walk);
       streetWalks.push(edge.walk);
       curbs.push(edge.curb);
+      gutters.push(edge.gutter);
     }
   });
   const roads = onGround(new THREE.Mesh(mergeGeometries(asphalt), surface.material), 'pavement');
@@ -176,9 +177,12 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const curbFaces = onGround(new THREE.Mesh(mergeGeometries(curbs), streetConcrete(true, surface.wetness)), 'pavement');
   curbFaces.name = 'Malibu rolled concrete curbs';
   curbFaces.receiveShadow = true;
+  const gutterPans = onGround(new THREE.Mesh(mergeGeometries(gutters), streetConcrete(false, surface.wetness)), 'lot');
+  gutterPans.name = 'Malibu American concrete gutter pans';
+  gutterPans.receiveShadow = true;
   const traces = onGround(sidewalkTraces(streetWalks), 'marks');
-  overlays.push(traces);
-  group.add(roads, lines, yellowLines, sidewalks, curbFaces, pierDeck, traces, buildRoadMarkers(markers));
+  overlays.push(traces, gutterPans);
+  group.add(roads, lines, yellowLines, sidewalks, curbFaces, gutterPans, pierDeck, traces, buildRoadMarkers(markers));
   const pier = world.roads.find((road) => road.kind === 'pier');
   if (pier) {
     const pilings: THREE.BufferGeometry[] = [];

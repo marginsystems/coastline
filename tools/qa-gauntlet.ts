@@ -140,8 +140,9 @@ try {
   console.log(`Running Coastline QA Gauntlet against ${targetUrl}`);
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.body.dataset['scene'] === 'shown', undefined, { timeout: QA.bootTimeoutMs });
+  const shownAtMs = await page.evaluate(() => Number(document.body.dataset['shownAtMs'] ?? NaN));
   await page.waitForTimeout(1500);
-  check(true, 'Scene booted and reached dataset.scene=shown');
+  check(Number.isFinite(shownAtMs) && shownAtMs > 0 && shownAtMs < QA.bootTimeoutMs, `Scene booted and reached dataset.scene=shown (${shownAtMs}ms)`);
 
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(700);

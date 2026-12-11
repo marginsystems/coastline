@@ -13,8 +13,10 @@ import { onGround } from '../ground-layers.ts';
 
 const STREET = {
   roadPaint: 0xd8d8c9,
-  housing: 0x252725,
-  pole: 0x67716c,
+  housing: 0x202325,
+  pole: 0x9aa2a4,
+  backplateBorder: 0xe6b822,
+  backplateBody: 0x16181a,
   signalLens: 0.175,
   visorArc: Math.PI * 1.28,
   visorLength: 0.23,
@@ -154,8 +156,30 @@ function countdownMaterial(digit: number): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ map, toneMapped: false });
 }
 
+function mastBladeTexture(label: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return new THREE.CanvasTexture(canvas);
+  ctx.fillStyle = '#19543d';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#eef0e6';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(8, 8, 496, 112);
+  ctx.fillStyle = '#f2f3ea';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 58px Arial, sans-serif';
+  ctx.fillText(label.toUpperCase(), 256, 66, 464);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 interface SignalFaces {
-  readonly masts: readonly { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number }[];
+  readonly masts: readonly { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number; backplateIndex: number; rearClampIndex: number; bladeMesh?: THREE.Mesh }[];
   readonly light: readonly THREE.InstancedMesh[];
   readonly pedestrian: readonly THREE.InstancedMesh[];
   readonly countdown: THREE.InstancedMesh;
@@ -170,11 +194,52 @@ function facingPlanes(geometry: THREE.BufferGeometry, poses: readonly BoxPlaceme
   return mesh;
 }
 
-function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[]): SignalFaces {
+function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], backplates: BoxPlacement[], rearClamps: BoxPlacement[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[], mastBladeGeo: THREE.BufferGeometry, mastBladeMats: Map<string, THREE.MeshStandardMaterial[]>, bladeEdgeMat: THREE.MeshStandardMaterial): SignalFaces {
+  const bladeName = point.road.name.replace(/Street/i, 'St').replace(/Highway/i, 'Hwy');
+  let bladeMats = mastBladeMats.get(bladeName);
+  if (!bladeMats) {
+    const faceMat = new THREE.MeshStandardMaterial({ map: mastBladeTexture(bladeName), roughness: 0.44, metalness: 0.14 });
+    bladeMats = [bladeEdgeMat, bladeEdgeMat, bladeEdgeMat, bladeEdgeMat, faceMat, faceMat];
+    mastBladeMats.set(bladeName, bladeMats);
+  }
   const mounted = masts.map((mast) => {
-    const placement = { mast, poleIndex: poles.length, headIndex: heads.length, visorIndex: visors.length };
+    const placement: { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number; backplateIndex: number; rearClampIndex: number; bladeMesh?: THREE.Mesh } = {
+      mast, poleIndex: poles.length, headIndex: heads.length, visorIndex: visors.length, backplateIndex: backplates.length, rearClampIndex: rearClamps.length,
+    };
     poles.push(mast.post, mast.arm, mast.base);
     heads.push(mast.head);
+    const lens0 = mast.lenses[0];
+    const facingYaw = lens0 ? lens0.yaw : mast.yaw;
+    const fx = Math.sin(facingYaw), fz = Math.cos(facingYaw);
+    const [hw, hh, hd] = mast.head.size;
+    backplates.push({
+      x: mast.head.x + fx * (hd * 0.34),
+      y: mast.head.y,
+      z: mast.head.z + fz * (hd * 0.34),
+      yaw: facingYaw,
+      size: [hw + 0.17, hh + 0.17, 0.036],
+    });
+    heads.push({
+      x: mast.head.x + fx * (hd * 0.39),
+      y: mast.head.y,
+      z: mast.head.z + fz * (hd * 0.39),
+      yaw: facingYaw,
+      size: [hw + 0.08, hh + 0.08, 0.032],
+    });
+    rearClamps.push(
+      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y + hh * 0.32, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.24, 0.12, 0.10] },
+      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y - hh * 0.30, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.24, 0.12, 0.10] },
+      { x: mast.head.x - fx * (hd * 0.55), y: mast.head.y + 0.04, z: mast.head.z - fz * (hd * 0.55), yaw: facingYaw, size: [0.09, hh * 0.72, 0.08] },
+    );
+    const armMidX = mast.post.x + (mast.arm.x - mast.post.x) * 0.92;
+    const armMidZ = mast.post.z + (mast.arm.z - mast.post.z) * 0.92;
+    const blade = new THREE.Mesh(mastBladeGeo, bladeMats);
+    blade.position.set(armMidX, mast.arm.y - 0.31, armMidZ);
+    blade.rotation.y = facingYaw;
+    blade.castShadow = true;
+    blade.receiveShadow = true;
+    group.add(blade);
+    placement.bladeMesh = blade;
     visors.push(...mast.lenses);
     return placement;
   });
@@ -216,6 +281,10 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
 } {
   const group = new THREE.Group();
   const markings: BoxPlacement[] = [], poles: BoxPlacement[] = [], heads: BoxPlacement[] = [], concrete: BoxPlacement[] = [];
+  const backplates: BoxPlacement[] = [], rearClamps: BoxPlacement[] = [];
+  const mastBladeGeo = new THREE.BoxGeometry(1.78, 0.42, 0.045);
+  const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0x164231, roughness: 0.5, metalness: 0.25 });
+  const mastBladeMats = new Map<string, THREE.MeshStandardMaterial[]>();
   const overlays: THREE.Object3D[] = [];
   const utility: BoxPlacement[] = [], visors: BoxPlacement[] = [], buttons: BoxPlacement[] = [], tactile: BoxPlacement[] = [];
   const drains: BoxPlacement[] = [];
@@ -282,8 +351,8 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       const destination = index === 0 ? 'HARBOR DISTRICT' : index === 1 ? 'DOWNTOWN' : 'CIVIC CENTER';
       signage(point, point.road.name.toUpperCase(), destination, border, s, STREET.signY, STREET.streetSupports);
     }
-    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, visors, buttons,
-      group, overlays, walking, signalColours.map((colour) => colour.dark), digits);
+    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, backplates, rearClamps, visors, buttons,
+      group, overlays, walking, signalColours.map((colour) => colour.dark), digits, mastBladeGeo, mastBladeMats, bladeEdgeMat);
   });
   const viaduct = bridge ? buildViaduct(bridge) : null;
   if (bridge && viaduct) {
@@ -304,7 +373,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   paint.receiveShadow = true;
   paint.layers.set(UNREFLECTED_LAYER);
   overlays.push(paint);
-  const streetMetal = new THREE.MeshStandardMaterial({ color: STREET.pole, metalness: 0.45, roughness: 0.58 });
+  const streetMetal = new THREE.MeshStandardMaterial({ color: STREET.pole, metalness: 0.56, roughness: 0.44 });
   const cement = boxes(concrete, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 1, 1), color: STREET.bridgeGrey, roughness: 0.9 }));
   cement.castShadow = true;
   cement.receiveShadow = true;
@@ -315,13 +384,17 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   fittings.receiveShadow = true;
   const covers = boxes(utility, new THREE.MeshStandardMaterial({ color: STREET.utilityCover, roughness: 0.78, metalness: 0.4 }));
   const frames = boxes([...poles, ...sheet, ...(approach?.rails ?? [])], streetMetal);
-  const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.52 }));
+  const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.48 }));
+  const backplateBatch = boxes(backplates, new THREE.MeshStandardMaterial({ color: STREET.backplateBorder, roughness: 0.42, metalness: 0.12 }));
+  const rearClampBatch = boxes(rearClamps, streetMetal);
   frames.castShadow = frames.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
-  const animated = new Map<SignalMast, { parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[]; seconds: number }>();
+  backplateBatch.castShadow = backplateBatch.receiveShadow = true;
+  rearClampBatch.castShadow = rearClampBatch.receiveShadow = true;
+  const animated = new Map<SignalMast, { parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[]; blade?: { mesh: THREE.Mesh; upright: THREE.Matrix4 }; seconds: number }>();
   const movingBatches = new Set<THREE.InstancedMesh>();
   for (const face of faces) {
-    face.masts.forEach(({ mast, poleIndex, headIndex, visorIndex }, side) => {
+    face.masts.forEach(({ mast, poleIndex, headIndex, visorIndex, backplateIndex, rearClampIndex, bladeMesh }, side) => {
       const parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[] = [];
       const keep = (mesh: THREE.InstancedMesh, index: number): void => {
         const upright = new THREE.Matrix4();
@@ -332,11 +405,21 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       keep(frames, poleIndex);
       keep(frames, poleIndex + 1);
       keep(housings, headIndex);
+      keep(housings, headIndex + 1);
+      keep(backplateBatch, backplateIndex);
+      keep(rearClampBatch, rearClampIndex);
+      keep(rearClampBatch, rearClampIndex + 1);
+      keep(rearClampBatch, rearClampIndex + 2);
       face.light.forEach((lens, index) => {
         keep(lens, side);
         keep(visorBatch, visorIndex + index);
       });
-      animated.set(mast, { seconds: -1, parts });
+      let blade: { mesh: THREE.Mesh; upright: THREE.Matrix4 } | undefined;
+      if (bladeMesh) {
+        bladeMesh.updateMatrix();
+        blade = { mesh: bladeMesh, upright: bladeMesh.matrix.clone() };
+      }
+      animated.set(mast, { seconds: -1, parts, blade });
     });
   }
   for (const mesh of movingBatches) {
@@ -356,7 +439,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     group.add(mesh);
     return { mesh, origin: parts[0] };
   });
-  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, housings, ...signs);
+  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, housings, backplateBatch, rearClampBatch, ...signs);
   if (approach && approach.markers.length > 0) {
     const markers = boxes(approach.markers, new THREE.MeshStandardMaterial({ color: 0xc8b88a, roughness: 0.48, emissive: 0x665838, emissiveIntensity: 0.26 }));
     group.add(markers);
@@ -384,6 +467,12 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
             mesh.setColorAt(index, darkLens);
             mesh.instanceColor.needsUpdate = true;
           }
+        }
+        if (visual.blade) {
+          placed.multiplyMatrices(movement, visual.blade.upright);
+          visual.blade.mesh.matrixAutoUpdate = false;
+          visual.blade.mesh.matrix.copy(placed);
+          visual.blade.mesh.matrixWorldNeedsUpdate = true;
         }
         visual.seconds = fall.seconds;
       }

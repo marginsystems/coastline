@@ -4,6 +4,8 @@ import type { HealId } from '../../sim/inventory.ts';
 import { clamp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { WeaponId } from '../../sim/weapons.ts';
+import { createRestingGroup } from '../three-kit/freeze-static.ts';
+import { poseOncePerTick } from '../three-kit/pose-once.ts';
 import { createBodyLean, createChestAim } from './body-lean.ts';
 import { GAIT_CLIPS, loadCharacterAssets, upperBodyClip, type CharacterAssets } from './character-assets.ts';
 import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-plant.ts';
@@ -86,7 +88,7 @@ function collectBones(model: THREE.Object3D): RigBones {
 }
 
 export class CharacterRig {
-  readonly root = new THREE.Group();
+  readonly root = createRestingGroup('CharacterRig');
   private readonly model: THREE.Object3D;
   private readonly assets: CharacterAssets;
   private readonly mixer: THREE.AnimationMixer;
@@ -146,6 +148,7 @@ export class CharacterRig {
       });
     }
     receiveBuildingSun(this.model);
+    poseOncePerTick(this.model);
     this.root.add(this.model);
     scene.add(this.root);
 

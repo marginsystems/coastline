@@ -67,16 +67,16 @@ export const BUILDINGS = {
   occupiedShare: 0.34,
   retailLightShare: 0.73,
   cornerDamageShare: 0.042,
-  graffitiShare: 0.21,
-  graffitiOutset: 0.018,
-  graffitiHeight: 0.87,
-  graffitiWidth: 2.6,
-  graffitiY: 0.88,
-  graffitiSideShare: 0.29,
+  graffitiShare: 0.86,
+  graffitiOutset: 0.025,
+  graffitiHeight: 1.48,
+  graffitiWidth: 4.1,
+  graffitiY: 1.52,
+  graffitiSideShare: 0.16,
   storeMarkSideShare: -0.27,
   crackSize: [0.55, 0.5],
   crackOffset: [-0.17, -0.22, 0.111],
-  decal: { mark: { opacity: 0.72, fade: [20, 39] }, crack: { opacity: 0.85, fade: [13, 26] } },
+  decal: { mark: { opacity: 0.86, fade: [32, 64] }, crack: { opacity: 0.85, fade: [13, 26] } },
   officeServiceEvery: [6, 8, 5, 7],
   officeBaysPerSuite: [2, 3, 2, 4],
   officeFloorOn: 0.56,
@@ -160,9 +160,18 @@ function facade(
     add('wall', trim.u, trim.y, trim.outset, trim.size, trim.finish === 'stone' ? stone : fascia);
   }
   if (front && home) timberEaves(add, home, span, appliedHeight);
-  if ((entryWidth > 0 || (!front && (kind === 'warehouse' || kind === 'tower' || kind === 'office') && random() < BUILDINGS.graffitiShare)) && span > FACADE.bayWidth) {
+  if ((entryWidth > 0 || (!front && (kind === 'warehouse' || kind === 'tower' || kind === 'office' || kind === 'shop' || kind === 'cafe') && random() < BUILDINGS.graffitiShare)) && span > FACADE.bayWidth) {
     const tagU = span * (entryWidth > 0 ? BUILDINGS.storeMarkSideShare : BUILDINGS.graffitiSideShare);
     addNear('mark', tagU, BUILDINGS.graffitiY, BUILDINGS.graffitiOutset, [BUILDINGS.graffitiWidth, BUILDINGS.graffitiHeight, 1], 0xffffff);
+  }
+  if (!front && !home && span > FACADE.bayWidth * 1.2) {
+    add('wall', 0, 0.36, 0.045, [span + 0.06, 0.72, 0.09], fascia);
+    const conduitU = span * -0.42;
+    add('metal', conduitU, appliedHeight * 0.48, 0.085, [0.12, appliedHeight * 0.94, 0.12], rail);
+    add('metal', conduitU + 0.18, appliedHeight * 0.34, 0.075, [0.07, appliedHeight * 0.66, 0.07], BUILDINGS.hvacTint);
+    addNear('metal', conduitU + 0.62, 1.52, 0.14, [0.68, 0.86, 0.26], BUILDINGS.hvacTint);
+    addNear('metal', span * 0.34, 3.25, 0.24, [1.08, 0.74, 0.46], BUILDINGS.hvacTint);
+    addNear('metal', span * 0.34 - 0.18, 3.25, 0.48, [0.52, 0.52, 0.03], rail);
   }
   if (kind === 'warehouse') {
     add('metal', 0, appliedHeight * 0.61, 0.09, [span, 0.24, 0.23], fascia);
