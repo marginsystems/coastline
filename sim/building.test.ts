@@ -38,6 +38,13 @@ test('building grid places walls, walkable ramps, and floors and breaks cleanly 
     BUILD_GRID.hammerReach,
   );
   assert.equal(frontWall?.id, wall.id);
+  const obliqueWall = findBuildPieceInFront(
+    state,
+    { x: wall.x + BUILD_GRID.cell * 0.44, y: wall.y + BUILD_GRID.hammerEyeHeight, z: wall.z + BUILD_GRID.cell * 0.5 - 1.2 },
+    { x: 0, y: 0, z: 1 },
+    BUILD_GRID.hammerReach,
+  );
+  assert.equal(obliqueWall?.id, wall.id, 'aiming directly at the outer edge of a wall must target it via exact raycast');
   assert.equal(formatBuildPiecePrompt(wall), 'Wall · 150/150 HP · [RMB] Harvest (+15 Wood)');
 
   assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), false);

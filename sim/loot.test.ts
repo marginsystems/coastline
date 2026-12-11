@@ -75,4 +75,41 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
   const spilled = spillChest(chestState, chest, rng);
   const reason = formatChestCashReason(chest.special, spilled);
   assert.ok(reason.startsWith('Supply Drop · '), 'special chest cash reason includes spilled weapon');
+
+  const wallWorld = {
+    groundAt: (x: number, z: number) => 2 + x * 0.05 + z * 0.01,
+    isDeepWater: () => false,
+    blockedAt: (x: number, _y: number, z: number) =>
+      z > 5.4 ? { minX: -50, minY: 0, minZ: 5.4, maxX: 50, maxY: 8, maxZ: 20 } : null,
+  };
+  const walledState = createLootState([], [{ x: 0, y: 0, z: 5, yaw: 0 }], rng);
+  const walledChest = walledState.chests[0];
+  assert.ok(walledChest);
+  const safeSpill = spillChest(walledState, walledChest, rng, wallWorld);
+  assert.equal(safeSpill.length, 3);
+  for (const item of safeSpill) {
+    assert.ok(item.z <= 5.4, `spilled chest loot must avoid wall at z>5.4, got z=${item.z}`);
+    assert.ok(Math.abs(item.y - wallWorld.groundAt(item.x, item.z)) < 1e-6, 'spilled chest loot must snap to groundAt');
+  }
+
+  const airElim = dropEliminationLoot(walledState, 0, 9.5, 5, inv, false, wallWorld);
+  assert.equal(airElim.length, 4);
+  for (let i = 0; i < airElim.length; i++) {
+    const item = airElim[i];
+    assert.ok(item);
+    assert.ok(item.z <= 5.4, `elimination drop must avoid wall at z>5.4, got z=${item.z}`);
+    assert.ok(Math.abs(item.y - wallWorld.groundAt(item.x, item.z)) < 1e-6, 'mid-air elimination loot must ground cleanly');
+    for (let j = i + 1; j < airElim.length; j++) {
+      const other = airElim[j];
+      assert.ok(other);
+      assert.ok(
+        Math.hypot(item.x - other.x, item.z - other.z) >= LOOT_RULES.minDropSeparation - 1e-6,
+        'elimination drops near a wall must stay fanned apart instead of stacking on one point',
+      );
+    }
+  }
+
+  const stateBoundOcean = createLootState([], [], rng, { groundAt: () => -3, isDeepWater: () => true, blockedAt: () => null });
+  const oceanDrops = dropEliminationLoot(stateBoundOcean, 0, 0, 800, inv, true);
+  assert.equal(oceanDrops.length, 0, 'LootState-bound world rejects underwater elimination drops even when caller omits world');
 });

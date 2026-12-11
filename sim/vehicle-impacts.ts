@@ -1,7 +1,7 @@
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts';
-import type { LootState } from './loot.ts';
+import type { LootState, LootWorldQuery } from './loot.ts';
 import { launchPlayerRagdoll } from './player.ts';
 import type { Vehicle } from './vehicles.ts';
 import type { Cop } from './world/police.ts';
@@ -30,6 +30,7 @@ export function strikeTargetWithVehicle(
   loot: LootState,
   onEliminated: (killerId: number, victimId: number) => void,
   events: SimEvent[],
+  world?: LootWorldQuery,
 ): boolean {
   const p = target.player;
   if (!p.alive || p.mode.kind !== 'on-foot' || p.ragdoll) return false;
@@ -42,7 +43,7 @@ export function strikeTargetWithVehicle(
   const launchVz = carVz * 0.85 + (dz / d) * clamp(speed * 0.45, 3, 9);
   const launchVy = clamp(3.6 + speed * 0.24, 4.2, 8.8);
   launchPlayerRagdoll(p, launchVx, launchVy, launchVz, clamp(0.95 + speed * 0.04, 1.0, 2.0));
-  const res = applyCombatDamage(attackerId, attackerName, target, dmg, weaponLabel, false, vehicles, loot, onEliminated, events, carX, carZ, true);
+  const res = applyCombatDamage(attackerId, attackerName, target, dmg, weaponLabel, false, vehicles, loot, onEliminated, events, carX, carZ, true, world);
   events.push({
     kind: 'hit',
     shooterId: attackerId,
@@ -76,7 +77,7 @@ export function resolveCopPedestrianHits(
     for (const t of targets) {
       if (!t.player.alive || t.player.mode.kind !== 'on-foot' || t.player.ragdoll) continue;
       if (M.hypot(t.player.x - cop.x, t.player.z - cop.z) < IMPACT_RULES.copRadius && Math.abs(t.player.y - copGround) < 1.8) {
-        strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', t, cop.x, cop.z, vx, vz, cop.speed, vehicles, loot, onEliminated, events);
+        strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', t, cop.x, cop.z, vx, vz, cop.speed, vehicles, loot, onEliminated, events, world);
       }
     }
   }
