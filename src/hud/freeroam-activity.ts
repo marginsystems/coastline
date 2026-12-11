@@ -103,6 +103,10 @@ export function formatNearMissToast(combo: number, speedKmh: number, reward: num
   return `NEAR MISS ×${combo}  ·  ${speedKmh} km/h  ·  +$${reward}`;
 }
 
+export function shouldAnnounceNearMissFeat(prevCombo: number, nextCombo: number): boolean {
+  return prevCombo < NEAR_MISS_RULES.maxCombo && nextCombo >= NEAR_MISS_RULES.maxCombo;
+}
+
 export interface FreeroamActivityDeps {
   readonly sim: CoastlineSim;
   readonly garageSession: GarageSession;
@@ -303,6 +307,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           }
         }
 
+        const prevNearMissCombo = nearMiss.combo;
         const nmEvt = stepNearMiss(
           nearMiss,
           vehicle.car.x,
@@ -320,7 +325,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           awardCash(nmEvt.reward);
           deps.combatSfx.playNearMiss(nmEvt.combo);
           deps.hud.toast(formatNearMissToast(nmEvt.combo, nmEvt.speedKmh, nmEvt.reward), nmEvt.combo >= 3 ? 'best' : 'good');
-          if (nmEvt.combo >= NEAR_MISS_RULES.maxCombo) {
+          if (shouldAnnounceNearMissFeat(prevNearMissCombo, nmEvt.combo)) {
             deps.onFeat?.(`×${nmEvt.combo} Near Miss Streak at ${nmEvt.speedKmh} km/h`);
           }
         }
