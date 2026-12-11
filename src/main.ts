@@ -42,7 +42,7 @@ import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { loadBuildingSun } from './render/building-sun.ts';
-import { createNetSession, type RemoteActorView } from './net-session.ts';
+import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import type { MapDot } from './hud/world-hud.ts';
@@ -158,7 +158,7 @@ async function boot(): Promise<void> {
     const h = sim.primaryHuman();
     if (h.player.mode.kind === 'driving') { h.player.x = hv.car.x; h.player.z = hv.car.z; }
     prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
-  });
+  }, (name, joined) => onFootHud.pushFeed(formatPeerChangeFeed(name, joined), 'feat'));
   onFootHud.onToggleMultiplayer(() => net.toggle());
 
   const cameraRig = createHybridCamera();

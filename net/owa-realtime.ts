@@ -350,6 +350,7 @@ export function connectOwaRealtime(
     onState(state: 'connecting' | 'online' | 'offline'): void;
     onWelcome?(slotIndex: number): void;
     onCount?(totalHumans: number): void;
+    onPeerChange?(name: string, joined: boolean): void;
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
   },
 ): OwaRealtimeClient {
@@ -400,18 +401,21 @@ export function connectOwaRealtime(
 
   const drainTimer = window.setInterval(drainReliable, OWA_RT.reliableDrainMs);
 
-  const addPlayer = (raw: unknown): void => {
-    if (!isRecord(raw)) return;
+  const addPlayer = (raw: unknown): OwaRemotePlayer | null => {
+    if (!isRecord(raw)) return null;
     const id = raw['id'];
     const name = raw['name'];
-    if (typeof id !== 'string' || typeof name !== 'string' || id === selfId) return;
-    remotes.set(id, {
+    if (typeof id !== 'string' || typeof name !== 'string' || id === selfId) return null;
+    const prev = remotes.get(id);
+    const entry: OwaRemotePlayer = {
       id,
-      numericId: 6000 + nextSeq++,
-      name: name.slice(0, OWA_RT.maxNameLen) || 'Driver',
+      numericId: prev?.numericId ?? 6000 + nextSeq++,
+      name: name.trim().slice(0, OWA_RT.maxNameLen) || 'Driver',
       paint: readPaint(raw['profile']),
       state: readNums(raw['state']),
-    });
+    };
+    remotes.set(id, entry);
+    return prev ? null : entry;
   };
 
   const electHostId = (): string | null => {
@@ -449,11 +453,14 @@ export function connectOwaRealtime(
       hooks.onCount?.(remotes.size + 1);
       hooks.onWelcome?.(10 + remotes.size);
     } else if (t === 'join') {
-      addPlayer(msg['player']);
+      const added = addPlayer(msg['player']);
       hooks.onCount?.(remotes.size + 1);
+      if (added) hooks.onPeerChange?.(added.name, true);
     } else if (t === 'leave' && typeof msg['id'] === 'string') {
+      const leaving = remotes.get(msg['id']);
       remotes.delete(msg['id']);
       hooks.onCount?.(remotes.size + 1);
+      if (leaving) hooks.onPeerChange?.(leaving.name, false);
     } else if (t === 'profile' && typeof msg['id'] === 'string') {
       const r = remotes.get(msg['id']);
       if (r) r.paint = readPaint(msg['profile']);

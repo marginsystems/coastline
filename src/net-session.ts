@@ -1,4 +1,5 @@
 import type { InputFrame } from '../sim/input.ts';
+import { wrapAngle } from '../sim/math.ts';
 import { createPlayerState, type PlayerState } from '../sim/player.ts';
 import type { WeaponId } from '../sim/weapons.ts';
 import { connectNetClient, type ConnectionState, type NetClient } from '../net/client.ts';
@@ -21,6 +22,91 @@ export const NET_RAGDOLL = {
   spinDecay: 2.2,
   pitchRate: 3.4,
 } as const;
+
+export const NET_BLEND = {
+  rate: 14,
+  snapDistSq: 225,
+  minDt: 1e-4,
+  crouchHeight: 1.12,
+  standHeight: 1.78,
+  wsActorIdBase: 5000,
+} as const;
+
+export function blendAngle(current: number, target: number, factor: number): number {
+  return wrapAngle(current + wrapAngle(target - current) * factor);
+}
+
+export function formatPeerChangeFeed(name: string, joined: boolean): string {
+  const clean = name.trim() || 'Driver';
+  return `${clean} ${joined ? 'joined' : 'left'} Malibu`;
+}
+
+export interface RemotePoseSample {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly hp: number;
+  readonly shield: number;
+  readonly alive: boolean;
+  readonly driving: boolean;
+  readonly speed: number;
+  readonly paint: string;
+  readonly weapon: WeaponId | null;
+  readonly crouched: boolean;
+  readonly ads: boolean;
+  readonly reloading: boolean;
+  readonly reloadProgress: number;
+  readonly ragdoll: boolean;
+  readonly hammerActive: boolean;
+  readonly steer: number;
+  readonly kills: number;
+}
+
+export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, dt: number, blend: number): void {
+  const p = view.player;
+  const dx = sample.x - p.x;
+  const dz = sample.z - p.z;
+  const snap = dx * dx + dz * dz > NET_BLEND.snapDistSq;
+  const f = snap ? 1 : blend;
+  const modeChanged = view.driving !== sample.driving;
+  p.vx = dt > NET_BLEND.minDt && !snap ? (dx * f) / dt : 0;
+  p.vz = dt > NET_BLEND.minDt && !snap ? (dz * f) / dt : 0;
+  p.x += dx * f;
+  p.y += (sample.y - p.y) * f;
+  p.z += dz * f;
+  p.yaw = blendAngle(p.yaw, sample.yaw, f);
+  p.pitch += (sample.pitch - p.pitch) * f;
+  p.hp = sample.hp;
+  p.shield = sample.shield;
+  p.alive = sample.alive;
+  p.crouched = sample.crouched;
+  p.height = sample.crouched ? NET_BLEND.crouchHeight : NET_BLEND.standHeight;
+  p.ragdoll = sample.ragdoll
+    ? (p.ragdoll ?? { timer: 0, roll: 0, pitch: NET_RAGDOLL.initPitch, spin: NET_RAGDOLL.initSpin })
+    : null;
+  if (p.ragdoll) {
+    p.ragdoll.timer += dt;
+    p.ragdoll.spin *= Math.exp(-NET_RAGDOLL.spinDecay * dt);
+    p.ragdoll.roll += p.ragdoll.spin * dt;
+    p.ragdoll.pitch += (NET_RAGDOLL.restPitch - p.ragdoll.pitch) * Math.min(1, dt * NET_RAGDOLL.pitchRate);
+  }
+  view.vehicleId = sample.driving ? view.id : null;
+  view.driving = sample.driving;
+  view.speed = sample.speed;
+  view.paint = sample.paint;
+  view.weapon = sample.weapon;
+  view.crouched = sample.crouched;
+  view.ads = sample.ads;
+  view.reloading = sample.reloading;
+  view.reloadProgress = sample.reloadProgress;
+  view.ragdoll = sample.ragdoll;
+  view.hammerActive = sample.hammerActive;
+  view.steer = snap || modeChanged ? sample.steer : view.steer + (sample.steer - view.steer) * f;
+  view.kills = sample.kills;
+  p.mode = sample.driving ? { kind: 'driving', vehicleId: view.id } : { kind: 'on-foot' };
+}
 
 export interface RemoteActorView {
   readonly id: number;
@@ -66,6 +152,7 @@ export function createNetSession(
   playerName: string,
   onStatus: (label: string, online: boolean) => void,
   onWelcome?: (playerId: number) => void,
+  onPeerChange?: (name: string, joined: boolean) => void,
 ): NetSession {
   const defaultLocalUrl = initialUrl ?? `ws://${window.location.hostname || 'localhost'}:${NET.defaultPort}/play`;
   let client: NetClient | null = null;
@@ -73,6 +160,7 @@ export function createNetSession(
   let state: ConnectionState = 'offline';
   let onlineHumans = 1;
   let connectSeq = 0;
+  let wsBaselineSet = false;
   const remotes = new Map<string, RemoteActorView>();
   const eventHandlers: RemoteEventHandler[] = [];
 
@@ -96,6 +184,7 @@ export function createNetSession(
     owaClient = null;
     state = 'offline';
     onlineHumans = 1;
+    wsBaselineSet = false;
     remotes.clear();
     notify();
   };
@@ -108,6 +197,7 @@ export function createNetSession(
           state = next;
           if (next === 'offline') {
             onlineHumans = 1;
+            wsBaselineSet = false;
             remotes.clear();
           }
           notify();
@@ -155,6 +245,10 @@ export function createNetSession(
             onlineHumans = total;
             notify();
           },
+          onPeerChange(name, joined) {
+            if (seq !== connectSeq || owaClient !== created) return;
+            onPeerChange?.(name, joined);
+          },
           onEvent(fromId, fromName, event) {
             if (seq !== connectSeq || owaClient !== created) return;
             for (const h of eventHandlers) h(fromId, fromName, event);
@@ -181,78 +275,38 @@ export function createNetSession(
     owaId: string | null,
     numericId: number,
     name: string,
-    x: number,
-    y: number,
-    z: number,
-    yaw: number,
-    pitch: number,
-    hp: number,
-    shield: number,
-    alive: boolean,
-    driving: boolean,
-    speed: number,
-    paint: string,
-    weapon: WeaponId | null,
-    crouched: boolean,
-    ads: boolean,
-    reloading: boolean,
-    reloadProgress: number,
-    ragdoll: boolean,
-    hammerActive: boolean,
-    steer: number,
-    kills: number,
+    sample: RemotePoseSample,
     dt: number,
     blend: number,
+    notifyJoin: boolean,
   ): void => {
     let view = remotes.get(key);
     if (!view) {
-      const p = createPlayerState(x, y, z, yaw);
+      const p = createPlayerState(sample.x, sample.y, sample.z, sample.yaw);
+      p.pitch = sample.pitch;
       view = {
-        id: numericId, owaId, name, player: p, vehicleId: driving ? numericId : null,
-        driving, speed, paint, weapon, crouched, ads, reloading, reloadProgress, ragdoll, hammerActive, steer, kills,
+        id: numericId,
+        owaId,
+        name,
+        player: p,
+        vehicleId: sample.driving ? numericId : null,
+        driving: sample.driving,
+        speed: sample.speed,
+        paint: sample.paint,
+        weapon: sample.weapon,
+        crouched: sample.crouched,
+        ads: sample.ads,
+        reloading: sample.reloading,
+        reloadProgress: sample.reloadProgress,
+        ragdoll: sample.ragdoll,
+        hammerActive: sample.hammerActive,
+        steer: sample.steer,
+        kills: sample.kills,
       };
       remotes.set(key, view);
+      if (notifyJoin) onPeerChange?.(name, true);
     }
-    const p = view.player;
-    const dx = x - p.x;
-    const dz = z - p.z;
-    const snap = dx * dx + dz * dz > 225;
-    const f = snap ? 1 : blend;
-    p.vx = dt > 1e-4 && !snap ? (dx * f) / dt : 0;
-    p.vz = dt > 1e-4 && !snap ? (dz * f) / dt : 0;
-    p.x += dx * f;
-    p.y += (y - p.y) * f;
-    p.z += dz * f;
-    p.yaw = yaw;
-    p.pitch = pitch;
-    p.hp = hp;
-    p.shield = shield;
-    p.alive = alive;
-    p.crouched = crouched;
-    p.height = crouched ? 1.12 : 1.78;
-    p.ragdoll = ragdoll
-      ? (p.ragdoll ?? { timer: 0, roll: 0, pitch: NET_RAGDOLL.initPitch, spin: NET_RAGDOLL.initSpin })
-      : null;
-    if (p.ragdoll) {
-      p.ragdoll.timer += dt;
-      p.ragdoll.spin *= Math.exp(-NET_RAGDOLL.spinDecay * dt);
-      p.ragdoll.roll += p.ragdoll.spin * dt;
-      p.ragdoll.pitch += (NET_RAGDOLL.restPitch - p.ragdoll.pitch) * Math.min(1, dt * NET_RAGDOLL.pitchRate);
-    }
-    view.vehicleId = driving ? numericId : null;
-    view.driving = driving;
-    view.speed = speed;
-    view.paint = paint;
-    view.weapon = weapon;
-    view.crouched = crouched;
-    view.ads = ads;
-    view.reloading = reloading;
-    view.reloadProgress = reloadProgress;
-    view.ragdoll = ragdoll;
-    view.hammerActive = hammerActive;
-    view.steer = steer;
-    view.kills = kills;
-    p.mode = driving ? { kind: 'driving', vehicleId: numericId } : { kind: 'on-foot' };
+    stepRemotePose(view, sample, dt, blend);
   };
 
   return {
@@ -285,8 +339,9 @@ export function createNetSession(
     },
     remoteActors(dt) {
       if (state !== 'online') return [];
-      const blend = 1 - Math.exp(-14 * dt);
+      const blend = 1 - Math.exp(-NET_BLEND.rate * dt);
       const seen = new Set<string>();
+      const hasFeed = owaClient ? owaClient.connected : Boolean(client && client.latest);
       if (owaClient && owaClient.connected) {
         for (const r of owaClient.remotes.values()) {
           if (r.state.length < OWA_RT.stateLen) continue;
@@ -295,9 +350,15 @@ export function createNetSession(
           const d = decodeOwaState(r.state);
           blendRemote(
             key, r.id, r.numericId, r.name,
-            d.x, d.y, d.z, d.yaw, d.pitch, d.hp, d.shield, d.alive, d.driving, d.speed, r.paint,
-            d.weapon, d.crouched, d.ads, d.reloading, d.driving ? 0 : d.steerOrReload,
-            d.ragdoll, d.hammerActive, d.driving ? d.steerOrReload : 0, d.kills, dt, blend,
+            {
+              x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, hp: d.hp, shield: d.shield,
+              alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, weapon: d.weapon,
+              crouched: d.crouched, ads: d.ads, reloading: d.reloading,
+              reloadProgress: d.driving ? 0 : d.steerOrReload,
+              ragdoll: d.ragdoll, hammerActive: d.hammerActive,
+              steer: d.driving ? d.steerOrReload : 0, kills: d.kills,
+            },
+            dt, blend, false,
           );
         }
         const total = owaClient.remotes.size + 1;
@@ -317,14 +378,26 @@ export function createNetSession(
           const key = `ws:${a.id}`;
           seen.add(key);
           blendRemote(
-            key, null, 5000 + a.id, a.name,
-            a.x, a.y, a.z, a.yaw, a.pitch, a.hp, a.shield, a.alive, a.vehicleId !== null,
-            a.speed ?? 0, a.paint ?? 'cobalt', a.weapon === undefined ? 'ar' : a.weapon, false, false, false, 0, false, false, 0, a.kills ?? 0, dt, blend,
+            key, null, NET_BLEND.wsActorIdBase + a.id, a.name,
+            {
+              x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, hp: a.hp, shield: a.shield,
+              alive: a.alive, driving: a.vehicleId !== null, speed: a.speed ?? 0,
+              paint: a.paint ?? 'cobalt', weapon: a.weapon === undefined ? 'ar' : a.weapon,
+              crouched: false, ads: false, reloading: false, reloadProgress: 0,
+              ragdoll: false, hammerActive: false, steer: 0, kills: a.kills ?? 0,
+            },
+            dt, blend, wsBaselineSet,
           );
         }
       }
-      for (const key of remotes.keys()) {
-        if (!seen.has(key)) remotes.delete(key);
+      if (hasFeed) {
+        for (const [key, view] of remotes) {
+          if (!seen.has(key)) {
+            remotes.delete(key);
+            if (!owaClient && wsBaselineSet) onPeerChange?.(view.name, false);
+          }
+        }
+        if (!owaClient && client && client.latest) wsBaselineSet = true;
       }
       return Array.from(remotes.values());
     },
