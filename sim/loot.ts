@@ -62,6 +62,7 @@ export interface LootChest {
   readonly z: number;
   readonly yaw: number;
   readonly special: boolean;
+  readonly fromSupplyDrop?: boolean;
   opened: boolean;
 }
 
@@ -117,7 +118,7 @@ export function createLootState(lootSpots: readonly SpawnSpot[], chestSpots: rea
 }
 
 export function addSupplyChest(state: LootState, x: number, y: number, z: number, yaw: number): LootChest {
-  const chest: LootChest = { id: state.nextId++, x, y, z, yaw, special: true, opened: false };
+  const chest: LootChest = { id: state.nextId++, x, y, z, yaw, special: true, fromSupplyDrop: true, opened: false };
   state.chests.push(chest);
   return chest;
 }

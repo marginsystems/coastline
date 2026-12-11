@@ -39,6 +39,7 @@ import {
   stepStunts,
   STUNT_RULES,
 } from '../../sim/stunts.ts';
+import { findActiveSupplyDropTarget, SUPPLY_DROP } from '../../sim/supply-drops.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import type { CombatSfx } from '../audio/combat-sfx.ts';
@@ -435,14 +436,15 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       tagViews.length = 0;
       extraDots.length = 0;
       if (!isDriving && heroVeh && heroVeh.hp > 0) extraDots.push({ x: heroVeh.car.x, z: heroVeh.car.z, kind: 'car', flash: false });
-      if (!isDriving) {
-        const maxChestSq = ACTIVITY_MARKERS.chestMapRangeMetres ** 2;
-        for (const chest of deps.sim.loot.chests) {
-          if (chest.opened) continue;
-          const dx = chest.x - focusX;
-          const dz = chest.z - focusZ;
-          if (dx * dx + dz * dz <= maxChestSq) extraDots.push({ x: chest.x, z: chest.z, kind: 'chest', flash: chest.special });
-        }
+      const maxChestSq = ACTIVITY_MARKERS.chestMapRangeMetres ** 2;
+      const maxSupplyChestSq = SUPPLY_DROP.landedMapRangeMetres ** 2;
+      for (const chest of deps.sim.loot.chests) {
+        if (chest.opened) continue;
+        const limitSq = chest.fromSupplyDrop ? maxSupplyChestSq : isDriving ? 0 : maxChestSq;
+        if (limitSq <= 0) continue;
+        const dx = chest.x - focusX;
+        const dz = chest.z - focusZ;
+        if (dx * dx + dz * dz <= limitSq) extraDots.push({ x: chest.x, z: chest.z, kind: 'chest', flash: chest.special });
       }
       if (isDriving) {
         const maxRampSq = ACTIVITY_MARKERS.rampMapRangeMetres ** 2;
@@ -520,9 +522,15 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       if (activeDriftExit) {
         return { kind: 'drift', label: 'DRIFT EXIT', x: activeDriftExit.x, y: activeDriftExit.y, z: activeDriftExit.z };
       }
-      const activeDrop = deps.sim.supplyDrops.active[0];
+      const activeDrop = findActiveSupplyDropTarget(deps.sim.supplyDrops, deps.sim.loot.chests, focusX, focusZ);
       if (activeDrop) {
-        return { kind: 'drop', label: 'DROP', x: activeDrop.x, y: activeDrop.y, z: activeDrop.z };
+        return {
+          kind: 'drop',
+          label: activeDrop.stage === 'landed' ? 'DROP CHEST' : 'DROP',
+          x: activeDrop.x,
+          y: activeDrop.y,
+          z: activeDrop.z,
+        };
       }
       if (bBot && bDist > ACTIVITY_MARKERS.bountyTagMaxMetres) {
         return { kind: 'bounty', label: 'BOUNTY', x: bBot.player.x, y: bBot.player.y, z: bBot.player.z };

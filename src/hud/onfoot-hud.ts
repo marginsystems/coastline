@@ -2,6 +2,7 @@ import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKi
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
 import { MOVE } from '../../sim/player.ts';
+import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
 
@@ -69,6 +70,16 @@ export function formatObjectiveDistance(fromX: number, fromZ: number, toX: numbe
   const dz = toZ - fromZ;
   const dist = Math.round(Math.hypot(dx, dz));
   return dist > 0 ? `${dist}m ${compassBearing(dx, dz)}` : '0m';
+}
+
+export function formatSupplyDropObjective(
+  target: Pick<ActiveSupplyDropTarget, 'stage' | 'x' | 'z'>,
+  fromX: number,
+  fromZ: number,
+  reward: number = SIM_RULES.supplyChestReward,
+): string {
+  const title = target.stage === 'landed' ? 'SUPPLY DROP LANDED' : 'SUPPLY DROP';
+  return `${title} · ${formatObjectiveDistance(fromX, fromZ, target.x, target.z)} · $${reward}`;
 }
 
 export interface OnFootHudAudioCues {
@@ -248,14 +259,14 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         deadBanner.classList.remove('show');
       }
 
-      const drop = sim.supplyDrops.active[0];
+      const drop = findActiveSupplyDropTarget(sim.supplyDrops, sim.loot.chests, p.x, p.z);
       const bountyBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
       if (objectiveOverride) {
         objectivePill.textContent = objectiveOverride.text;
         objectivePill.dataset['kind'] = objectiveOverride.kind;
         objectivePill.classList.add('show');
       } else if (drop) {
-        objectivePill.textContent = `SUPPLY DROP · ${formatObjectiveDistance(p.x, p.z, drop.x, drop.z)} · $${SIM_RULES.supplyChestReward}`;
+        objectivePill.textContent = formatSupplyDropObjective(drop, p.x, p.z);
         objectivePill.dataset['kind'] = 'drop';
         objectivePill.classList.add('show');
       } else if (bountyBot) {
