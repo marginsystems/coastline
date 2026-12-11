@@ -93,6 +93,11 @@
   color: #bae6fd;
 }
 
+.of-objective[data-kind='drift'] {
+  border-color: rgba(255, 92, 184, 0.78);
+  color: #fbcfe8;
+}
+
 .of-dmg-vignette {
   position: fixed;
   inset: 0;

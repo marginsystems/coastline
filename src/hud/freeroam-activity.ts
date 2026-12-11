@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import {
+  activeDriftExitGate,
+  bestDriftZoneScore,
+  createDriftZoneState,
+  DRIFT_ZONE_RULES,
+  driftZoneStars,
+  parseDriftZoneBests,
+  stepDriftZones,
+} from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { createNearMissState, stepNearMiss, type TrafficActorLike } from '../../sim/near-miss.ts';
 import {
@@ -24,6 +33,7 @@ import { createStuntState, stepStunts } from '../../sim/stunts.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import type { CombatSfx } from '../audio/combat-sfx.ts';
+import { createDriftZoneVisuals } from '../fx/drift-zone-visuals.ts';
 import { createSpeedTrapVisuals } from '../fx/speed-trap-visuals.ts';
 import { createSprintGateVisuals } from '../fx/sprint-gates.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
@@ -46,9 +56,11 @@ export const ACTIVITY_AUDIO = {
 export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
   radarMapRangeMetres: 260,
+  driftMapRangeMetres: 280,
   radarFlashHoldSeconds: 0.08,
   featMinJumpMetres: 28,
   featMinTrapStars: 2,
+  featMinDriftStars: 2,
   mostWantedKills: PVP_RULES.mostWantedKills,
   remoteTagLiftDriving: 0.15,
   remoteTagLiftFoot: 0.1,
@@ -67,7 +79,7 @@ export interface FreeroamActivityDeps {
 
 export interface ActivityObjectiveView {
   readonly text: string;
-  readonly kind: 'sprint';
+  readonly kind: 'sprint' | 'drift';
 }
 
 export interface FreeroamActivityVisuals {
@@ -92,6 +104,7 @@ export interface FreeroamActivity {
   bestSprintSeconds(): number | null;
   bestJumpMetres(): number;
   bestSpeedKmh(): number;
+  bestDriftZoneScore(): number;
   collectMarkers(
     heroVeh: Vehicle | null,
     isDriving: boolean,
@@ -108,13 +121,15 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   const sprint = createSprintState(sprintRecords.bestTimes, sprintRecords.bestSplits);
   const stunts = createStuntState();
   const speedTraps = createSpeedTrapState(deps.sim.world, parseSpeedTrapBests(readStorage(SPEED_TRAP_RULES.storageKey)));
+  const driftZones = createDriftZoneState(deps.sim.world, parseDriftZoneBests(readStorage(DRIFT_ZONE_RULES.storageKey)));
   const nearMiss = createNearMissState();
 
   const sprintVisuals = createSprintGateVisuals();
   const trapVisuals = createSpeedTrapVisuals(speedTraps.traps);
+  const driftVisuals = createDriftZoneVisuals(driftZones.zones);
   const group = new THREE.Group();
-  group.add(sprintVisuals.group, trapVisuals.group);
-  const overlays: THREE.Object3D[] = [...sprintVisuals.overlays, ...trapVisuals.overlays];
+  group.add(sprintVisuals.group, trapVisuals.group, driftVisuals.group);
+  const overlays: THREE.Object3D[] = [...sprintVisuals.overlays, ...trapVisuals.overlays, ...driftVisuals.overlays];
 
   const flashOverlay = document.createElement('div');
   flashOverlay.className = 'of-radar-flash';
@@ -251,10 +266,54 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           deps.combatSfx.playNearMiss(nmEvt.combo);
           deps.hud.toast(`NEAR MISS ×${nmEvt.combo}  ·  +$${nmEvt.reward}`, nmEvt.combo >= 3 ? 'best' : 'good');
         }
+
+        const dzEvt = stepDriftZones(
+          driftZones,
+          vehicle.car.x,
+          vehicle.air.y,
+          vehicle.car.z,
+          vehicle.car.speed,
+          vehicle.car.slip,
+          vehicle.car.drifting,
+          vehicle.air.airborne,
+          driving,
+          alive,
+          sprint.activeCourseId !== null,
+          dt,
+        );
+        if (dzEvt) {
+          if (dzEvt.kind === 'drift-zone-started') {
+            deps.combatSfx.playDriftZone(0);
+            deps.hud.toast(`DRIFT ZONE  ·  ${dzEvt.zoneName}  ·  Target ${dzEvt.target1.toLocaleString('en-US')}`, 'best');
+          } else if (dzEvt.kind === 'drift-zone-finished') {
+            if (dzEvt.stars > 0) {
+              awardCash(dzEvt.reward);
+              if (dzEvt.newBest) writeStorage(DRIFT_ZONE_RULES.storageKey, JSON.stringify(driftZones.bestScores));
+              deps.combatSfx.playDriftZone(dzEvt.stars);
+              const starStr = '★'.repeat(dzEvt.stars);
+              const pbTag = dzEvt.newBest ? '  ·  NEW PB' : '';
+              deps.hud.toast(
+                `DRIFT ZONE  ·  ${dzEvt.zoneName}  ·  ${dzEvt.score.toLocaleString('en-US')} PTS  ${starStr}${pbTag}  ·  +$${dzEvt.reward}`,
+                dzEvt.stars >= 2 || dzEvt.newBest ? 'best' : 'good',
+              );
+              if (dzEvt.stars >= ACTIVITY_MARKERS.featMinDriftStars) {
+                deps.onFeat?.(`${dzEvt.score.toLocaleString('en-US')} pts at ${dzEvt.zoneName} ${starStr}`);
+              }
+            } else {
+              deps.hud.toast(
+                `DRIFT ZONE  ·  ${dzEvt.score.toLocaleString('en-US')} / ${dzEvt.target1.toLocaleString('en-US')} PTS needed for ★`,
+                'bad',
+              );
+            }
+          } else if (dzEvt.kind === 'drift-zone-cancelled') {
+            deps.hud.toast(`Drift Zone ${dzEvt.reason === 'off-course' ? 'off course' : 'cancelled'}`, 'bad');
+          }
+        }
       } else {
         stepStunts(stunts, false, alive, false, 0, 0, 0, 0, 0, dt);
         stepSpeedTraps(speedTraps, 0, 0, 0, 0, false, alive, dt);
         stepNearMiss(nearMiss, 0, 0, 0, 0, 0, false, alive, false, traffic, dt);
+        stepDriftZones(driftZones, 0, 0, 0, 0, 0, false, false, false, alive, sprint.activeCourseId !== null, dt);
       }
 
       const cur = currentSprintGate(sprint);
@@ -262,6 +321,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       const isFinal = cur !== null && sprint.gateIndex === sprint.gates.length - 1;
       sprintVisuals.update(cur, next, isFinal, elapsedSeconds);
       trapVisuals.update(speedTraps.cooldowns, elapsedSeconds, dt);
+      driftVisuals.update(driftZones.activeIndex, driftZones.exitSide, driftZones.cooldowns, elapsedSeconds);
     },
     objectiveBanner(focusX, focusZ) {
       const gate = currentSprintGate(sprint);
@@ -271,6 +331,20 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           kind: 'sprint',
           text: `SPRINT ${sprint.gateIndex + 1}/${sprint.gates.length} · ${sprint.elapsed.toFixed(1)}s · ${dist}m · ${gate.name}`,
         };
+      }
+      if (driftZones.activeIndex !== null) {
+        const zone = driftZones.zones[driftZones.activeIndex];
+        const exitGate = activeDriftExitGate(driftZones);
+        if (zone && exitGate) {
+          const pts = Math.round(driftZones.score);
+          const stars = driftZoneStars(zone, pts);
+          const dist = Math.round(Math.hypot(exitGate.x - focusX, exitGate.z - focusZ));
+          const starPart = stars > 0 ? ` · ${'★'.repeat(stars)}` : '';
+          return {
+            kind: 'drift',
+            text: `DRIFT ZONE · ${pts.toLocaleString('en-US')} PTS${starPart} · ${dist}m · ${zone.name}`,
+          };
+        }
       }
       if (stunts.airborne && stunts.airSeconds >= ACTIVITY_MARKERS.airBannerMinSeconds) {
         const airDist = Math.round(Math.hypot(focusX - stunts.launchX, focusZ - stunts.launchZ));
@@ -294,6 +368,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     bestSpeedKmh() {
       return bestSpeedTrapKmh(speedTraps);
     },
+    bestDriftZoneScore() {
+      return bestDriftZoneScore(driftZones);
+    },
     collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews) {
       tagViews.length = 0;
       extraDots.length = 0;
@@ -309,6 +386,23 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         const dz = trap.z - focusZ;
         if (dx * dx + dz * dz <= maxRadarSq) {
           extraDots.push({ x: trap.x, z: trap.z, kind: 'radar', flash: (speedTraps.cooldowns[i] ?? 0) <= 0 });
+        }
+      }
+
+      const maxDriftSq = ACTIVITY_MARKERS.driftMapRangeMetres ** 2;
+      const activeDriftExit = activeDriftExitGate(driftZones);
+      if (activeDriftExit) {
+        extraDots.push({ x: activeDriftExit.x, z: activeDriftExit.z, kind: 'drift', flash: true });
+      } else {
+        for (let i = 0; i < driftZones.zones.length; i++) {
+          const z = driftZones.zones[i];
+          if (!z) continue;
+          const armed = (driftZones.cooldowns[i] ?? 0) <= 0;
+          for (const g of [z.gateA, z.gateB]) {
+            const dx = g.x - focusX;
+            const dz = g.z - focusZ;
+            if (dx * dx + dz * dz <= maxDriftSq) extraDots.push({ x: g.x, z: g.z, kind: 'drift', flash: armed });
+          }
         }
       }
 
@@ -345,6 +439,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
 
       if (gate) {
         return { kind: 'sprint', label: `GATE ${sprint.gateIndex + 1}/${sprint.gates.length}`, x: gate.x, y: gate.y, z: gate.z };
+      }
+      if (activeDriftExit) {
+        return { kind: 'drift', label: 'DRIFT EXIT', x: activeDriftExit.x, y: activeDriftExit.y, z: activeDriftExit.z };
       }
       const activeDrop = deps.sim.supplyDrops.active[0];
       if (activeDrop) {

@@ -27,6 +27,7 @@ const DETERMINISTIC_SIM = new Set([
   'sim/bots.ts',
   'sim/building.ts',
   'sim/combat.ts',
+  'sim/drift-zones.ts',
   'sim/game.ts',
   'sim/inventory.ts',
   'sim/loot.ts',

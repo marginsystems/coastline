@@ -1,5 +1,7 @@
 import type { CarInput, CarState } from '../../sim/car.ts';
+import { DRIFT_ZONES } from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
+import { SPEED_TRAPS } from '../../sim/speed-traps.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
 import { GARAGE_ECONOMY, parseGarageProgress } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
@@ -71,6 +73,10 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     ...world.ramps.slice(0, 1).map((ramp): Destination => ({ kind: 'place', id: ramp.id, label: 'Beach ramp', x: ramp.x, z: ramp.z - 40 })),
     { kind: 'place', id: 'pier', label: 'Malibu Pier', x: 700, z: 760 },
     { kind: 'place', id: 'canyon', label: 'Latigo Canyon', x: -900, z: -10 },
+    ...DRIFT_ZONES.map((z): Destination => ({ kind: 'place', id: `dz-${z.id}`, label: `Drift · ${z.name}`, x: z.gateA.x, z: z.gateA.z })),
+    ...SPEED_TRAPS
+      .filter((t) => t.id === 'pch-oceanfront' || t.id === 'sunset-blvd')
+      .map((t): Destination => ({ kind: 'place', id: `trap-${t.id}`, label: `Trap · ${t.name}`, x: t.x, z: t.z })),
   ];
   const placeId = (p: Destination): string => (p.kind === 'garage' ? p.garage.id : p.id);
   const placeLabel = (p: Destination): string => (p.kind === 'garage' ? p.garage.name : p.label);
