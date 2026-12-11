@@ -6,8 +6,8 @@ import { createRapierPhysics } from '../../sim/physics.ts';
 import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
 import { stepVehicleTransition } from '../../sim/boarding.ts';
-import { createWorld } from '../../sim/world.ts';
-import { createHybridCamera } from './hybrid-camera.ts';
+import { createWorld, WORLD_PHYS } from '../../sim/world.ts';
+import { CAM, cameraFloorHeight, createHybridCamera } from './hybrid-camera.ts';
 
 for (const hood of [false, true]) {
   test(`the ${hood ? 'hood' : 'chase'} camera blends toward the exit before the player leaves the seat`, () => {
@@ -115,4 +115,41 @@ test('the elimination camera frames the ground and restores the aim on respawn',
   player.alive = true;
   frame();
   assert.ok(Math.abs(camera.getWorldDirection(direction).y - alivePitch) < 0.02);
+});
+
+test('the on-foot camera stays above sea level while swimming in the ocean', () => {
+  const world = createWorld();
+  let oceanX = 0;
+  let oceanZ = 0;
+  let found = false;
+  for (let z = 300; z <= 900 && !found; z += 16) {
+    for (let x = -400; x <= 400 && !found; x += 24) {
+      if (world.isDeepWater(x, z)) {
+        oceanX = x;
+        oceanZ = z;
+        found = true;
+      }
+    }
+  }
+  assert.ok(found, 'expected deep Pacific Ocean water sample in Malibu');
+  assert.equal(cameraFloorHeight(world, oceanX, oceanZ), Math.max(world.groundAt(oceanX, oceanZ), WORLD_PHYS.seaLevel) + CAM.floorClearance);
+  assert.equal(
+    cameraFloorHeight({ groundAt: () => -3.5, surfaceAt: () => 'water' }, 0, 0),
+    WORLD_PHYS.seaLevel + CAM.floorClearance,
+  );
+  assert.equal(
+    cameraFloorHeight({ groundAt: () => -3.5, surfaceAt: () => 'road' }, 0, 0),
+    -3.5 + CAM.floorClearance,
+  );
+
+  const player = createPlayerState(oceanX, WORLD_PHYS.seaLevel - 0.6, oceanZ, 0);
+  player.swimming = true;
+  player.pitch = 0.7;
+  const camera = new THREE.PerspectiveCamera(64, 16 / 9);
+  const rig = createHybridCamera();
+  rig.update(camera, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+  assert.ok(
+    camera.position.y >= WORLD_PHYS.seaLevel + CAM.floorClearance - 1e-4,
+    `expected camera above ocean surface, got y=${camera.position.y.toFixed(3)}`,
+  );
 });

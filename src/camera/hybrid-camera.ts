@@ -5,7 +5,7 @@ import { clamp, damp, lerp, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { Vec3 } from '../../sim/vec.ts';
-import type { World } from '../../sim/world.ts';
+import { WORLD_PHYS, type World } from '../../sim/world.ts';
 import { ChaseCamera, chaseViewLabel, type CameraMode, type ChaseView } from './chase-camera.ts';
 
 export const CAM = {
@@ -22,7 +22,14 @@ export const CAM = {
   deathEyeHeight: 0.65,
   deathBoom: 4.7,
   deathSmooth: 8,
+  floorClearance: 0.35,
 } as const;
+
+export function cameraFloorHeight(world: Pick<World, 'groundAt' | 'surfaceAt'>, x: number, z: number): number {
+  const ground = world.groundAt(x, z);
+  const surface = world.surfaceAt(x, z) === 'water' ? Math.max(ground, WORLD_PHYS.seaLevel) : ground;
+  return surface + CAM.floorClearance;
+}
 
 export { chaseViewLabel };
 
@@ -176,7 +183,7 @@ export function createHybridCamera(): HybridCamera {
       smoothBoom = clearBoom < smoothBoom ? clearBoom : damp(smoothBoom, clearBoom, CAM.boomSmooth, dt);
 
       desiredPos.set(pivotX + backX * smoothBoom, pivotY + backY * smoothBoom, pivotZ + backZ * smoothBoom);
-      const floor = world.groundAt(desiredPos.x, desiredPos.z) + 0.35;
+      const floor = cameraFloorHeight(world, desiredPos.x, desiredPos.z);
       if (desiredPos.y < floor) desiredPos.y = floor;
       desiredTarget.set(pivotX + sinY * cosP * 28, pivotY + sinP * 28, pivotZ + cosY * cosP * 28);
 

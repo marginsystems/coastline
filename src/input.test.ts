@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN } from '../sim/input.ts';
-import { createControls, INPUT_TUNE, stepWheelSwap } from './input.ts';
+import { createControls, INPUT_TUNE, sanitizeMouseDelta, stepWheelSwap } from './input.ts';
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -193,4 +193,44 @@ test('ControlLeft emits crouch edge for sprint-sliding and wheel swap notifies l
   const afterWheel = controls.sample(true, false, false);
   assert.notEqual(afterWheel.b & BTN.SWAP_P, 0, 'wheel flick triggers weapon swap');
   assert.equal(swapCallbacks, 1, 'rapid consecutive wheel events within cooldown debounce to one swap');
+});
+
+test('mousemove rejects Chromium pointer-lock spikes and routes locked deltas to drive look while driving', () => {
+  assert.deepEqual(sanitizeMouseDelta(12, -8), { dx: 12, dy: -8 });
+  assert.deepEqual(sanitizeMouseDelta(850, 0), { dx: 0, dy: 0 });
+  assert.deepEqual(sanitizeMouseDelta(Number.NaN, 5), { dx: 0, dy: 0 });
+
+  const winBus = makeEmitter();
+  const docBus = makeEmitter();
+  const canvasBus = makeEmitter();
+  const docObj = {
+    pointerLockElement: null as unknown,
+    addEventListener: docBus.addEventListener,
+  };
+  const canvasObj = {
+    addEventListener: canvasBus.addEventListener,
+  };
+  const winObj = {
+    document: docObj,
+    addEventListener: winBus.addEventListener,
+  };
+  const controls = createControls(winObj as unknown as Window, canvasObj as unknown as HTMLCanvasElement);
+  docObj.pointerLockElement = canvasObj;
+  docBus.emit('pointerlockchange');
+
+  controls.sample(true, false, false);
+  const startYaw = controls.yaw;
+  winBus.emit('mousemove', { movementX: 900, movementY: -600 });
+  assert.equal(controls.yaw, startYaw, 'huge pointer-lock spike must not snap aim');
+
+  winBus.emit('mousemove', { movementX: 25, movementY: -10 });
+  assert.notEqual(controls.yaw, startYaw, 'normal on-foot mouse delta rotates aim');
+  const footYaw = controls.yaw;
+
+  controls.sample(true, false, true);
+  winBus.emit('mousemove', { movementX: 30, movementY: 14 });
+  assert.equal(controls.yaw, footYaw, 'locked mousemove while driving must not spin hidden on-foot yaw');
+  const look = controls.readDriveLook();
+  assert.equal(look.pixelsX, 30);
+  assert.equal(look.pixelsY, 14);
 });

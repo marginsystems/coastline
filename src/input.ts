@@ -10,7 +10,16 @@ export const INPUT_TUNE = {
   maxQueuedCommands: 16,
   wheelDeadzonePx: 4,
   wheelSwapCooldownMs: 180,
+  maxMouseDeltaPx: 240,
 } as const;
+
+export function sanitizeMouseDelta(dx: number, dy: number): { readonly dx: number; readonly dy: number } {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { dx: 0, dy: 0 };
+  if (Math.abs(dx) > INPUT_TUNE.maxMouseDeltaPx || Math.abs(dy) > INPUT_TUNE.maxMouseDeltaPx) {
+    return { dx: 0, dy: 0 };
+  }
+  return { dx, dy };
+}
 
 export function stepWheelSwap(
   deltaY: number,
@@ -175,20 +184,28 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
 
   win.addEventListener('mousemove', (e) => {
     if (locked) {
+      const { dx, dy } = sanitizeMouseDelta(e.movementX, e.movementY);
+      if (dx === 0 && dy === 0) return;
+      if (lastDriving) {
+        driveLookX += dx;
+        driveLookY += dy;
+        return;
+      }
       const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight ? INPUT_TUNE.adsSensitivityShare : 1);
       if (keys.has('AltLeft') || keys.has('AltRight')) {
-        freeLookYaw = wrapAngle(freeLookYaw - e.movementX * sens);
-        freeLookPitch = clamp(freeLookPitch - e.movementY * sens, -0.7, 0.7);
+        freeLookYaw = wrapAngle(freeLookYaw - dx * sens);
+        freeLookPitch = clamp(freeLookPitch - dy * sens, -0.7, 0.7);
       } else {
-        yaw = wrapAngle(yaw - e.movementX * sens);
-        pitch = clamp(pitch - e.movementY * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
+        yaw = wrapAngle(yaw - dx * sens);
+        pitch = clamp(pitch - dy * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
       }
       return;
     }
     if (e.target === canvas) {
       if (lastClientX !== null && lastClientY !== null) {
-        driveLookX += e.clientX - lastClientX;
-        driveLookY += e.clientY - lastClientY;
+        const { dx, dy } = sanitizeMouseDelta(e.clientX - lastClientX, e.clientY - lastClientY);
+        driveLookX += dx;
+        driveLookY += dy;
       }
       lastClientX = e.clientX;
       lastClientY = e.clientY;
@@ -247,6 +264,10 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         lastDriving = driving;
         lockAttempted = false;
         lockRejects = 0;
+        driveLookX = 0;
+        driveLookY = 0;
+        lastClientX = null;
+        lastClientY = null;
         if (driving) mouseLeft = false;
       }
       let b = 0;
