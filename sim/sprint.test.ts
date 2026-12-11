@@ -23,6 +23,7 @@ test('Malibu sprint gates require directional arch pass-through, pay par/PB bonu
   const state = createSprintState();
   const started = startSprint(state, world, 0, 220, 'downtown-circuit');
   assert.equal(started.kind, 'sprint-started');
+  assert.equal(started.parSeconds, SPRINT_COURSES[0]?.parSeconds);
   assert.equal(state.gates.length, SPRINT_COURSES[0]?.gates.length);
 
   const first = currentSprintGate(state);

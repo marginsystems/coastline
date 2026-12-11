@@ -3,7 +3,7 @@ import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { pickQuickHeal } from '../sim/inventory.ts';
 import { MOVE } from '../sim/player.ts';
-import type { Vehicle } from '../sim/vehicles.ts';
+import { VEHICLE_SIM, type Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
 import type { FreeroamActivity } from './hud/freeroam-activity.ts';
@@ -32,6 +32,28 @@ export function evaluateBuildClick(materials: number, previewValid: boolean): Bu
     return { ok: false, message: 'Blocked  ·  Rotate [R] or move clear' };
   }
   return { ok: true };
+}
+
+export function formatWreckedRecallToast(
+  wreckTimer: number,
+  localDistToWreck: number,
+  otherObserverBlocked = false,
+): string {
+  const remaining = VEHICLE_SIM.wreckRespawnSeconds - wreckTimer;
+  if (remaining > 0) {
+    return `Coupe wrecked · respawning in ${Math.max(1, Math.ceil(remaining))}s`;
+  }
+  const localClear = VEHICLE_SIM.wreckClearRadius - localDistToWreck;
+  if (localClear > 0) {
+    const metres = Math.max(1, Math.ceil(localClear));
+    return otherObserverBlocked
+      ? `Step back (${metres}m) and clear area near wreck to respawn coupe`
+      : `Step back from wreck (${metres}m) to respawn coupe`;
+  }
+  if (otherObserverBlocked) {
+    return 'Coupe waiting for area near wreck to clear';
+  }
+  return 'Coupe respawning now';
 }
 
 export interface RuntimeKeyDeps {
@@ -99,7 +121,18 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       const me = deps.sim.primaryHuman();
       const hv = (me.lastVehicleId !== null ? deps.sim.vehicles.find((v) => v.id === me.lastVehicleId) : undefined) ?? deps.sim.vehicles[0];
       const dist = hv ? Math.hypot(hv.car.x - me.player.x, hv.car.z - me.player.z) : 0;
-      if (!hv || hv.hp <= 0) deps.hud.toast('Coupe wrecked · respawning soon', 'bad');
+      let otherObserverBlocked = false;
+      if (hv && hv.hp <= 0) {
+        for (const human of deps.sim.humans.values()) {
+          if (human.id === me.id) continue;
+          if (Math.hypot(hv.car.x - human.player.x, hv.car.z - human.player.z) < VEHICLE_SIM.wreckClearRadius) {
+            otherObserverBlocked = true;
+            break;
+          }
+        }
+      }
+      if (!hv) deps.hud.toast('No coupe available', 'bad');
+      else if (hv.hp <= 0) deps.hud.toast(formatWreckedRecallToast(hv.wreckTimer, dist, otherObserverBlocked), 'bad');
       else if (me.recallCooldown > 0) deps.hud.toast(`Coupe recall in ${Math.ceil(me.recallCooldown)}s`, 'good');
       else if (dist < BOUNTY_RULES.recallMinDist) deps.hud.toast(`Coupe is already nearby (${Math.round(dist)}m)`, 'good');
       else deps.controls.queueCommand({ kind: 'recall-car' });

@@ -7,6 +7,7 @@ import {
   driftZoneStars,
   parseDriftZoneBests,
   stepDriftZones,
+  type DriftZoneDef,
 } from '../../sim/drift-zones.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { createNearMissState, stepNearMiss, type TrafficActorLike } from '../../sim/near-miss.ts';
@@ -76,6 +77,27 @@ export const ACTIVITY_MARKERS = {
   remoteTagLiftFoot: 0.1,
   airBannerMinSeconds: 0.35,
 } as const;
+
+export function formatDriftZoneProgress(
+  zone: Pick<DriftZoneDef, 'target1' | 'target2' | 'target3'>,
+  score: number,
+): string {
+  const pts = Math.max(0, Math.round(score));
+  const stars = driftZoneStars(zone, pts);
+  const ptsStr = pts.toLocaleString('en-US');
+  if (stars === 0) return `${ptsStr} / ${zone.target1.toLocaleString('en-US')} PTS (★)`;
+  if (stars === 1) return `${ptsStr} / ${zone.target2.toLocaleString('en-US')} PTS (★ → ★★)`;
+  if (stars === 2) return `${ptsStr} / ${zone.target3.toLocaleString('en-US')} PTS (★★ → ★★★)`;
+  return `${ptsStr} PTS · ★★★`;
+}
+
+export function formatSprintStartToast(courseName: string, gateCount: number, parSeconds: number): string {
+  return `${courseName}  ·  ${gateCount} Gates  ·  Par ${parSeconds}s`;
+}
+
+export function sprintGateTone(splitDelta: number | null): 'best' | 'good' {
+  return splitDelta !== null && splitDelta < 0 ? 'best' : 'good';
+}
 
 export interface FreeroamActivityDeps {
   readonly sim: CoastlineSim;
@@ -168,7 +190,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       const started = startSprint(sprint, deps.sim.world, vehicle.car.x, vehicle.car.z);
       if (started.kind === 'sprint-started') {
         deps.audio.play('ui-start', ACTIVITY_AUDIO.gateVolume);
-        deps.hud.toast(`${started.courseName}  ·  ${started.gateCount} Gates`, 'best');
+        deps.hud.toast(formatSprintStartToast(started.courseName, started.gateCount, started.parSeconds), 'best');
       }
     },
     cycleSprintCourse(driving) {
@@ -202,7 +224,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           const deltaText = sEvt.splitDelta === null
             ? ''
             : `  (${sEvt.splitDelta <= 0 ? '' : '+'}${sEvt.splitDelta.toFixed(1)}s PB)`;
-          deps.hud.toast(`GATE ${sEvt.index}/${sEvt.total}  ·  ${sEvt.elapsed.toFixed(1)}s${deltaText}  ·  +$${sEvt.reward}`, 'good');
+          deps.hud.toast(
+            `GATE ${sEvt.index}/${sEvt.total}  ·  ${sEvt.elapsed.toFixed(1)}s${deltaText}  ·  +$${sEvt.reward}`,
+            sprintGateTone(sEvt.splitDelta),
+          );
         } else if (sEvt.kind === 'sprint-finished') {
           awardCash(sEvt.reward);
           writeStorage(SPRINT_RULES.storageKey, serializeSprintRecords(sprint));
@@ -362,13 +387,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         const zone = driftZones.zones[driftZones.activeIndex];
         const exitGate = activeDriftExitGate(driftZones);
         if (zone && exitGate) {
-          const pts = Math.round(driftZones.score);
-          const stars = driftZoneStars(zone, pts);
           const dist = Math.round(Math.hypot(exitGate.x - focusX, exitGate.z - focusZ));
-          const starPart = stars > 0 ? ` · ${'★'.repeat(stars)}` : '';
           return {
             kind: 'drift',
-            text: `DRIFT ZONE · ${pts.toLocaleString('en-US')} PTS${starPart} · ${dist}m · ${zone.name}`,
+            text: `DRIFT ZONE · ${formatDriftZoneProgress(zone, driftZones.score)} · ${dist}m · ${zone.name}`,
           };
         }
       }
