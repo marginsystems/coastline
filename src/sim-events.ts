@@ -107,9 +107,10 @@ export function formatDriftFailedToast(lost: number): string | null {
 
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
   const listener = s.sim.primaryHuman().player;
+  const dist = Math.hypot(x - listener.x, y - listener.y, z - listener.z);
   s.wrecks.blast(x, y, z, s.sim.world.groundAt(x, z), lingering);
-  s.combatSfx.playExplosion();
-  s.cameraRig.shake(wreckShake(Math.hypot(x - listener.x, y - listener.y, z - listener.z)));
+  s.combatSfx.playExplosion(dist);
+  s.cameraRig.shake(wreckShake(dist));
 }
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
@@ -144,7 +145,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const def = WEAPONS[evt.weapon];
       const remotes = s.getRemotes?.() ?? [];
       const wSlot = activeWeapon(s.sim.primaryHuman().inv);
-      const remoteHit = evt.impact === 'remote' ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null) : null;
+      const remoteHit = evt.actorId === 1 && evt.impact === 'remote'
+        ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null)
+        : null;
       if (evt.actorId === 1) {
         const dx = evt.tx - evt.ox;
         const dy = evt.ty - evt.oy;
@@ -244,6 +247,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         : '';
       s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon}${distPart})`);
       if (evt.victimId === 1) {
+        s.onClearBuild();
         s.onFootHud.setEliminatedBy({ killerName: evt.killerName, weapon: evt.weapon, distanceMetres: evt.distanceMetres });
       }
       if (evt.killerId === 1) {

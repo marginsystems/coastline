@@ -176,7 +176,27 @@ export const COMBAT_SFX_TUNE = {
   repairDelayB: 0.12,
   repairVol: 0.14,
   repairSecondVolScale: 0.88,
+  shotMaxDistance: 200,
+  explosionMaxDistance: 280,
+  explosionNoiseDur: 0.65,
+  explosionNoiseVol: 0.52,
+  explosionNoiseCutoffNear: 360,
+  explosionNoiseCutoffFar: 170,
+  explosionToneFreqA: 110,
+  explosionToneFreqB: 26,
+  explosionToneDur: 0.55,
+  explosionToneVol: 0.45,
+  attenuationLinearShare: 0.35,
+  attenuationQuadShare: 0.65,
 } as const;
+
+export function distanceAttenuation(distance: number, maxDistance: number): number {
+  if (!Number.isFinite(distance) || maxDistance <= 0) return 0;
+  const clamped = Math.max(0, distance);
+  if (clamped >= maxDistance) return 0;
+  const u = 1 - clamped / maxDistance;
+  return u * (COMBAT_SFX_TUNE.attenuationLinearShare + COMBAT_SFX_TUNE.attenuationQuadShare * u);
+}
 
 export interface CombatSfx {
   unlock(): void;
@@ -185,7 +205,7 @@ export interface CombatSfx {
   playHit(headshot: boolean, kill: boolean): void;
   playShieldBreak(): void;
   playVehicleHit(): void;
-  playExplosion(): void;
+  playExplosion(distance?: number): void;
   playPlayerHit(): void;
   playReload(duration: number): void;
   playDryFire(): void;
@@ -274,7 +294,8 @@ export function createCombatSfx(): CombatSfx {
       volume = nextVolume;
     },
     playShot(weapon, distance) {
-      const att = Math.max(0.08, 1 - distance / 180);
+      const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.shotMaxDistance);
+      if (att <= 0) return;
       if (weapon === 'shotgun') {
         noise(0.18, 0.34 * att, 650);
         tone(140, 38, 0.14, 0.28 * att, 'sawtooth');
@@ -315,9 +336,21 @@ export function createCombatSfx(): CombatSfx {
       noise(0.06, 0.2, 2200);
       tone(480, 180, 0.07, 0.16, 'square');
     },
-    playExplosion() {
-      noise(0.65, 0.52, 320);
-      tone(110, 26, 0.55, 0.45, 'sawtooth');
+    playExplosion(distance = 0) {
+      const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.explosionMaxDistance);
+      if (att <= 0) return;
+      const frac = Math.min(1, Math.max(0, distance) / COMBAT_SFX_TUNE.explosionMaxDistance);
+      const cutoff =
+        COMBAT_SFX_TUNE.explosionNoiseCutoffNear +
+        (COMBAT_SFX_TUNE.explosionNoiseCutoffFar - COMBAT_SFX_TUNE.explosionNoiseCutoffNear) * frac;
+      noise(COMBAT_SFX_TUNE.explosionNoiseDur, COMBAT_SFX_TUNE.explosionNoiseVol * att, cutoff);
+      tone(
+        COMBAT_SFX_TUNE.explosionToneFreqA,
+        COMBAT_SFX_TUNE.explosionToneFreqB,
+        COMBAT_SFX_TUNE.explosionToneDur,
+        COMBAT_SFX_TUNE.explosionToneVol * att,
+        'sawtooth',
+      );
     },
     playPlayerHit() {
       noise(0.12, 0.28, 520);

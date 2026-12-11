@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BUILD_GRID } from '../sim/building.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
-import { evaluateBuildClick, formatWreckedRecallToast } from './runtime-keys.ts';
+import { canUseOnFootShortcut, evaluateBuildClick, formatWreckedRecallToast } from './runtime-keys.ts';
 
 test('evaluateBuildClick distinguishes insufficient wood, blocked placement, and valid build clicks', () => {
   const lowWood = evaluateBuildClick(BUILD_GRID.materialCost - 1, true);
@@ -38,4 +38,12 @@ test('formatWreckedRecallToast reports respawn countdown and wreck clearance dis
     formatWreckedRecallToast(VEHICLE_SIM.wreckRespawnSeconds + 1, VEHICLE_SIM.wreckClearRadius + 4, false),
     'Coupe respawning now',
   );
+});
+
+test('canUseOnFootShortcut rejects vehicle boarding/exiting transitions and eliminated players', () => {
+  assert.equal(canUseOnFootShortcut('on-foot', true), true);
+  assert.equal(canUseOnFootShortcut('on-foot', false), false);
+  assert.equal(canUseOnFootShortcut('driving', true), false);
+  assert.equal(canUseOnFootShortcut('entering-vehicle', true), false);
+  assert.equal(canUseOnFootShortcut('exiting-vehicle', true), false);
 });
