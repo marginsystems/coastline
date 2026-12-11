@@ -31,7 +31,13 @@ import {
   stepSprint,
   type SprintState,
 } from '../../sim/sprint.ts';
-import { createStuntState, stepStunts } from '../../sim/stunts.ts';
+import {
+  createStuntState,
+  parseStuntBestMetres,
+  serializeStuntBestMetres,
+  stepStunts,
+  STUNT_RULES,
+} from '../../sim/stunts.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import type { CombatSfx } from '../audio/combat-sfx.ts';
@@ -60,6 +66,7 @@ export const ACTIVITY_MARKERS = {
   radarMapRangeMetres: 260,
   driftMapRangeMetres: 280,
   chestMapRangeMetres: 95,
+  rampMapRangeMetres: 320,
   radarFlashHoldSeconds: 0.08,
   featMinJumpMetres: 28,
   featMinTrapStars: 2,
@@ -123,7 +130,7 @@ export interface FreeroamActivity {
 export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActivity {
   const sprintRecords = parseSprintRecords(readStorage(SPRINT_RULES.storageKey));
   const sprint = createSprintState(sprintRecords.bestTimes, sprintRecords.bestSplits);
-  const stunts = createStuntState();
+  const stunts = createStuntState(parseStuntBestMetres(readStorage(STUNT_RULES.storageKey)));
   const speedTraps = createSpeedTrapState(deps.sim.world, parseSpeedTrapBests(readStorage(SPEED_TRAP_RULES.storageKey)));
   const driftZones = createDriftZoneState(deps.sim.world, parseDriftZoneBests(readStorage(DRIFT_ZONE_RULES.storageKey)));
   const nearMiss = createNearMissState();
@@ -227,12 +234,14 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         );
         if (jump) {
           awardCash(jump.reward);
+          if (jump.newBest) writeStorage(STUNT_RULES.storageKey, serializeStuntBestMetres(stunts.bestDistanceMetres));
           deps.audio.play('score-bank', ACTIVITY_AUDIO.stuntVolume, ACTIVITY_AUDIO.stuntRate);
+          const pbTag = jump.newBest ? '  ·  NEW PB' : '';
           deps.hud.toast(
-            `${jump.label}  ·  ${jump.distanceMetres}m  (${jump.airSeconds.toFixed(1)}s AIR)  ·  +$${jump.reward}`,
+            `${jump.label}  ·  ${jump.distanceMetres}m  (${jump.airSeconds.toFixed(1)}s AIR)${pbTag}  ·  +$${jump.reward}`,
             'best',
           );
-          if (jump.distanceMetres >= ACTIVITY_MARKERS.featMinJumpMetres) {
+          if (jump.newBest || jump.distanceMetres >= ACTIVITY_MARKERS.featMinJumpMetres) {
             deps.onFeat?.(`${jump.label} · ${jump.distanceMetres}m`);
           }
         }
@@ -399,6 +408,14 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           const dx = chest.x - focusX;
           const dz = chest.z - focusZ;
           if (dx * dx + dz * dz <= maxChestSq) extraDots.push({ x: chest.x, z: chest.z, kind: 'chest', flash: chest.special });
+        }
+      }
+      if (isDriving) {
+        const maxRampSq = ACTIVITY_MARKERS.rampMapRangeMetres ** 2;
+        for (const ramp of deps.sim.world.malibu.ramps) {
+          const dx = ramp.x - focusX;
+          const dz = ramp.z - focusZ;
+          if (dx * dx + dz * dz <= maxRampSq) extraDots.push({ x: ramp.x, z: ramp.z, kind: 'ramp', flash: false });
         }
       }
       const gate = currentSprintGate(sprint);

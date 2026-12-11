@@ -16,6 +16,12 @@ type Destination =
   | { readonly kind: 'garage'; readonly garage: Garage }
   | { readonly kind: 'place'; readonly id: string; readonly label: string; readonly x: number; readonly z: number };
 
+const RAMP_LABELS: Readonly<Record<string, string>> = {
+  'beach-ramp': 'Ramp · Beach',
+  'beach-kicker': 'Ramp · Pier Beach',
+  'park-ramp': 'Ramp · Civic Park',
+} as const;
+
 const LIMITS = {
   garageEnterSpeed: 9,
   garageCooldownSeconds: 4.5,
@@ -71,7 +77,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     ...Array.from(world.storefronts.values(), ({ id, label, x, z, nx, nz }): Destination => ({
       kind: 'place', id, label, x: x + nx * STOREFRONT.approach, z: z + nz * STOREFRONT.approach,
     })),
-    ...world.ramps.slice(0, 1).map((ramp): Destination => ({ kind: 'place', id: ramp.id, label: 'Beach ramp', x: ramp.x, z: ramp.z - 40 })),
+    ...world.ramps.map((ramp): Destination => ({ kind: 'place', id: ramp.id, label: RAMP_LABELS[ramp.id] ?? `Ramp · ${ramp.id}`, x: ramp.x, z: ramp.z })),
     { kind: 'place', id: 'pier', label: 'Malibu Pier', x: 700, z: 760 },
     { kind: 'place', id: 'canyon', label: 'Latigo Canyon', x: -900, z: -10 },
     ...DRIFT_ZONES.map((z): Destination => ({ kind: 'place', id: `dz-${z.id}`, label: `Drift · ${z.name}`, x: z.gateA.x, z: z.gateA.z })),
