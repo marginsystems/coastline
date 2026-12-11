@@ -1,9 +1,9 @@
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
-import { MOVE } from '../../sim/player.ts';
+import { MOVE, type PlayerMode } from '../../sim/player.ts';
 import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
-import { WEAPONS } from '../../sim/weapons.ts';
+import { WEAPONS, type WeaponId } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
 
 export const ONFOOT_HUD_TUNE = {
@@ -59,6 +59,17 @@ export function formatEliminatedBanner(recap: EliminationRecap | null, secondsLe
   if (!recap) return `ELIMINATED${respawnPart}`;
   const distPart = recap.distanceMetres !== undefined && recap.distanceMetres > 0 ? ` · ${recap.distanceMetres}m` : '';
   return `ELIMINATED BY ${recap.killerName} · ${recap.weapon}${distPart}${respawnPart}`;
+}
+
+export function shouldShowSniperScope(
+  modeKind: PlayerMode['kind'],
+  weaponId: WeaponId | null,
+  ads: boolean,
+  buildKind: BuildKind | null,
+  alive: boolean,
+  ragdoll: boolean,
+): boolean {
+  return modeKind === 'on-foot' && weaponId === 'sniper' && ads && buildKind === null && alive && !ragdoll;
 }
 
 export function formatEmptyMagPrompt(weaponName: string, reserveAmmo: number): string {
@@ -277,11 +288,15 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         objectivePill.classList.remove('show');
       }
 
-      if (!onFoot) return;
+      if (!onFoot) {
+        sniperScope.classList.remove('show');
+        return;
+      }
 
+      const activeOnFoot = p.mode.kind === 'on-foot';
       const speed = Math.hypot(p.vx, p.vz);
       const curWeapon = activeWeapon(h.inv);
-      const scopedSniper = curWeapon?.id === 'sniper' && ads && buildKind === null && p.alive && !p.ragdoll;
+      const scopedSniper = shouldShowSniperScope(p.mode.kind, curWeapon?.id ?? null, ads, buildKind, p.alive, p.ragdoll !== null);
       sniperScope.classList.toggle('show', scopedSniper);
       xhKick *= Math.exp(-14 * dt);
       const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
@@ -293,7 +308,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
       crosshair.dataset['ads'] = ads ? 'on' : 'off';
       crosshair.dataset['ammo'] = curWeapon && curWeapon.mag <= 0 && !reloading ? 'empty' : 'ok';
-      crosshair.classList.toggle('show', buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
+      crosshair.classList.toggle('show', activeOnFoot && buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
 
       const ip = sim.interactPrompt(h.id);
       const openingChest = ip?.kind === 'chest' && ip.progress > 0;
@@ -315,7 +330,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         reloadRing.style.setProperty('--p', `${Math.max(0, Math.min(100, ringPct)).toFixed(1)}%`);
       }
 
-      lockHint.hidden = locked || !p.alive;
+      lockHint.hidden = locked || !p.alive || !activeOnFoot;
 
       vitals.dataset['lowHp'] = p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold ? 'on' : 'off';
       hpFill.style.width = `${Math.max(0, Math.min(100, p.hp))}%`;

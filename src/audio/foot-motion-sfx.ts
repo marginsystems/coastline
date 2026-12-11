@@ -50,6 +50,7 @@ export function createFootMotionTracker(hooks: FootMotionHooks): FootMotionTrack
   let wasOnFoot = false;
   let prevX = 0;
   let prevZ = 0;
+  let prevVy = 0;
   let prevGrounded = true;
   let prevSliding = false;
   let prevMantling = false;
@@ -60,6 +61,7 @@ export function createFootMotionTracker(hooks: FootMotionHooks): FootMotionTrack
   const resetMotion = (snap: FootMotionSnapshot): void => {
     prevX = snap.x;
     prevZ = snap.z;
+    prevVy = snap.vy;
     prevGrounded = snap.grounded;
     prevSliding = snap.sliding;
     prevMantling = snap.mantling;
@@ -97,7 +99,14 @@ export function createFootMotionTracker(hooks: FootMotionHooks): FootMotionTrack
       if (snap.sliding && !prevSliding) hooks.onSlideStart();
       if (snap.mantling && !prevMantling) hooks.onMantleStart();
 
-      if (prevGrounded && !snap.grounded && snap.vy >= FOOT_MOTION_TUNE.jumpMinVy) {
+      const jumped =
+        !snap.grounded &&
+        !snap.swimming &&
+        !snap.mantling &&
+        snap.vy >= FOOT_MOTION_TUNE.jumpMinVy &&
+        (prevGrounded || prevVy < FOOT_MOTION_TUNE.jumpMinVy * 0.5);
+      if (jumped) {
+        peakFallSpeed = 0;
         hooks.onJump();
       }
       if (snap.mantling || snap.swimming) {
@@ -140,6 +149,7 @@ export function createFootMotionTracker(hooks: FootMotionHooks): FootMotionTrack
 
       prevX = snap.x;
       prevZ = snap.z;
+      prevVy = snap.vy;
       prevGrounded = snap.grounded;
       prevSliding = snap.sliding;
       prevMantling = snap.mantling;
