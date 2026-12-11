@@ -100,7 +100,7 @@ diffuseColor.rgb *= interiorShade;
 float daylightPane = uPaneDay * smoothstep(0.65, 1.05, vPaneExtent);
 float facing = abs(dot(normalize(cameraPosition - vPaneCentre), normalize(vPaneFacing)));
 float skyShare = (1.0 - facing) * (1.0 - facing) * daylightPane;
-vec3 skyGlass = mix(vec3(0.18, 0.28, 0.38), vec3(0.46, 0.62, 0.78), vPaneUv.y);
+vec3 skyGlass = mix(vec3(0.56, 0.48, 0.40), vec3(0.32, 0.54, 0.78), smoothstep(0.05, 0.92, vPaneUv.y));
 diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.62, daylightPane), skyGlass, skyShare);
 ${brokenPaneFragment('vPaneUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -141,8 +141,9 @@ vec2 edgeDistance = min(vGlassUv, 1.0 - vGlassUv);
 vec2 glassFootprint = fwidth(vGlassUv);
 float glassSoftening = smoothstep(${WINDOW_MATERIAL.paneFootprint.join(', ')}, max(glassFootprint.x, glassFootprint.y));
 float frameEdge = smoothstep(0.0, 0.08, min(edgeDistance.x, edgeDistance.y));
-vec3 skyTint = mix(vec3(0.20, 0.34, 0.48), vec3(0.56, 0.72, 0.88), smoothstep(0.08, 0.95, vGlassUv.y));
-vec3 paneTone = mix(diffuseColor.rgb * 0.74, skyTint, 0.26 + 0.58 * fresnel);
+vec3 skyTint = mix(vec3(0.46, 0.44, 0.40), vec3(0.36, 0.58, 0.80), smoothstep(0.06, 0.94, vGlassUv.y));
+float lintelShade = mix(0.68, 1.0, smoothstep(0.0, 0.18, 1.0 - vGlassUv.y));
+vec3 paneTone = mix(diffuseColor.rgb * 0.72, skyTint, 0.28 + 0.60 * fresnel);
 float shadeStyle = fract(sin(dot(vGlassCentre, vec3(14.1, 57.3, 83.7))) * 12515.3);
 float treatment = fract(shadeStyle * 8.31);
 float reveal = smoothstep(0.85, 1.5, min(vPaneMetres.x, vPaneMetres.y)) * (1.0 - fresnel) * (1.0 - glassSoftening);
@@ -152,21 +153,21 @@ if (reveal > 0.0 && abs(vGlassNormal.y) < 0.5) {
   vec2 rearUv = vGlassUv - acrossPane * (mix(0.65, 1.35, treatment) / max(dot(glassView, vGlassNormal), 0.15)) / max(vPaneMetres, vec2(0.1));
   vec2 feather = max(glassFootprint * 1.5, vec2(0.009));
   vec2 backWall = smoothstep(-feather, feather, rearUv) * (1.0 - smoothstep(1.0-feather, 1.0+feather, rearUv));
-  vec3 jamb = mix(vec3(0.19, 0.165, 0.135), vec3(0.36, 0.33, 0.28), smoothstep(0.08, 0.88, rearUv.y));
-  vec3 inside = mix(jamb, vec3(0.16, 0.175, 0.185) * mix(0.85, 1.35, treatment), backWall.x * backWall.y);
-  paneTone = mix(paneTone, inside, reveal * 0.58);
+  vec3 jamb = mix(vec3(0.24, 0.20, 0.16), vec3(0.44, 0.39, 0.32), smoothstep(0.08, 0.88, rearUv.y));
+  vec3 inside = mix(jamb, vec3(0.18, 0.19, 0.20) * mix(0.85, 1.40, treatment), backWall.x * backWall.y);
+  paneTone = mix(paneTone, inside, reveal * 0.62);
 }
 if (shadeStyle < 0.42) {
   float bottomBar = mix(0.22, 0.83, treatment);
   float hem = max(0.025, 0.5 * glassFootprint.y);
   float shade = smoothstep(bottomBar - hem, bottomBar + hem, vGlassUv.y);
-  float slats = 0.86 + 0.14 * cos(vGlassUv.y * 46.0) * (1.0 - smoothstep(1.5, 3.14, glassFootprint.y * 46.0));
-  paneTone = mix(paneTone, vec3(0.46, 0.43, 0.37) * slats, shade * (0.68 - fresnel * 0.35));
+  float slats = 0.84 + 0.16 * cos(vGlassUv.y * 46.0) * (1.0 - smoothstep(1.5, 3.14, glassFootprint.y * 46.0));
+  paneTone = mix(paneTone, vec3(0.50, 0.46, 0.39) * slats, shade * (0.72 - fresnel * 0.34));
 } else if (shadeStyle < 0.68) {
   float curtain = 1.0 - smoothstep(0.03, 0.08, min(abs(vGlassUv.x - treatment * 0.34), abs(1.0 - vGlassUv.x)));
-  paneTone = mix(paneTone, vec3(0.52, 0.48, 0.42), curtain * 0.52);
+  paneTone = mix(paneTone, vec3(0.56, 0.51, 0.44), curtain * 0.54);
 }
-diffuseColor.rgb = mix(paneTone * mix(0.45, 1.0, frameEdge), skyTint * 0.72, glassSoftening);
+diffuseColor.rgb = mix(paneTone * lintelShade * mix(0.44, 1.0, frameEdge), skyTint * 0.74, glassSoftening);
 ${brokenPaneFragment('vGlassUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.glassRoughness[1]}, glassSoftening);`)

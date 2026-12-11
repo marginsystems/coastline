@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
 export const OCEAN = {
-  offshoreColour: 0x426575,
-  waterRoughness: 0.44,
+  offshoreColour: 0x3b6578,
+  waterRoughness: 0.38,
   distantRoughness: 0.82,
   waterMetalness: 0.08,
-  waterSpecular: 0.59,
-  directGlintKnee: 0.46,
-  directGlintRolloff: 1.65,
-  washColour: 0x9cbcb9,
-  washOpacity: 0.78,
-  foamLight: 0.22,
+  waterSpecular: 0.62,
+  directGlintKnee: 0.52,
+  directGlintRolloff: 1.55,
+  washColour: 0x9ec4c2,
+  washOpacity: 0.82,
+  foamLight: 0.24,
   washRows: 12,
   swellLift: 0.14,
 } as const;
@@ -36,8 +36,9 @@ float oceanScale = length(fwidth(vOcean));
 float swellA = dot(vOcean, vec2(0.098, 0.24)) + uOceanTime * 0.85;
 float swellB = dot(vOcean, vec2(-0.28, 0.39)) - uOceanTime * 1.26;
 float swellVisible = 1.0 - smoothstep(0.30, 2.4, oceanScale);
-float oceanTone = 0.94 + (sin(swellA) * 0.075 + sin(swellB) * 0.045) * swellVisible;
-diffuseColor.rgb *= oceanTone;`)
+float oceanTone = 0.94 + (sin(swellA) * 0.08 + sin(swellB) * 0.05) * swellVisible;
+vec3 waveTint = mix(vec3(0.86, 0.94, 1.03), vec3(1.10, 1.13, 1.04), clamp(0.5 + (sin(swellA) * 0.35 + sin(swellB) * 0.25) * swellVisible, 0.0, 1.0));
+diffuseColor.rgb *= waveTint * oceanTone;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(${OCEAN.distantRoughness}, roughnessFactor, swellVisible);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -89,10 +90,13 @@ float border = smoothstep(0.025, 0.11, vWash.x) * (1.0 - smoothstep(0.75, 1.0, v
 float uneven = sin(vWash.y * 2.65 + sin(vWash.y * 0.77) * 1.3) * 0.09;
 float front = sin(vWash.x * 26.0 + uneven * 15.1 + uOceanTime * 1.43);
 float back = sin(vWash.x * 46.5 + uneven * 10.3 + uOceanTime * 1.83);
-float foam = smoothstep(0.53, 0.92, front) * (0.80 + 0.20 * back);
-float broken = 0.61 + 0.39 * smoothstep(-0.34, 0.44, sin(vWash.y * 7.84 + back + uOceanTime * 0.24));
-diffuseColor.a *= (0.12 + foam * broken * washDetail) * border;
-diffuseColor.rgb *= 0.75 + foam * 0.44;`);
+float foam = smoothstep(0.50, 0.90, front) * (0.80 + 0.20 * back);
+float crest = smoothstep(0.68, 0.96, front * 0.72 + back * 0.28);
+float broken = 0.62 + 0.38 * smoothstep(-0.34, 0.44, sin(vWash.y * 7.84 + back + uOceanTime * 0.24));
+float lacy = 0.76 + 0.24 * sin(vWash.x * 84.0 + vWash.y * 19.0 - uOceanTime * 2.1) * washDetail;
+diffuseColor.a *= (0.14 + (foam * 0.85 + crest * 0.35) * broken * lacy * washDetail) * border;
+vec3 foamTone = mix(vec3(0.72, 0.89, 0.91), vec3(1.06, 1.04, 1.00), clamp(foam * 0.65 + crest * 0.55, 0.0, 1.0));
+diffuseColor.rgb *= foamTone;`);
   };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'Shorebreak and tidal wash';

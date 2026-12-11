@@ -374,6 +374,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   paint.layers.set(UNREFLECTED_LAYER);
   overlays.push(paint);
   const streetMetal = new THREE.MeshStandardMaterial({ color: STREET.pole, metalness: 0.56, roughness: 0.44 });
+  const signBackingMetal = new THREE.MeshStandardMaterial({ color: 0x767c7e, metalness: 0.24, roughness: 0.78 });
   const cement = boxes(concrete, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 1, 1), color: STREET.bridgeGrey, roughness: 0.9 }));
   cement.castShadow = true;
   cement.receiveShadow = true;
@@ -383,11 +384,13 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const fittings = boxes([...buttons, ...tactile], new THREE.MeshStandardMaterial({ color: STREET.pushButton, roughness: 0.78 }));
   fittings.receiveShadow = true;
   const covers = boxes(utility, new THREE.MeshStandardMaterial({ color: STREET.utilityCover, roughness: 0.78, metalness: 0.4 }));
-  const frames = boxes([...poles, ...sheet, ...(approach?.rails ?? [])], streetMetal);
+  const frames = boxes([...poles, ...(approach?.rails ?? [])], streetMetal);
+  const signBackings = boxes(sheet, signBackingMetal);
   const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.48 }));
   const backplateBatch = boxes(backplates, new THREE.MeshStandardMaterial({ color: STREET.backplateBorder, roughness: 0.42, metalness: 0.12 }));
   const rearClampBatch = boxes(rearClamps, streetMetal);
   frames.castShadow = frames.receiveShadow = true;
+  signBackings.castShadow = signBackings.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
   backplateBatch.castShadow = backplateBatch.receiveShadow = true;
   rearClampBatch.castShadow = rearClampBatch.receiveShadow = true;
@@ -439,7 +442,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     group.add(mesh);
     return { mesh, origin: parts[0] };
   });
-  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, housings, backplateBatch, rearClampBatch, ...signs);
+  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, signBackings, housings, backplateBatch, rearClampBatch, ...signs);
   if (approach && approach.markers.length > 0) {
     const markers = boxes(approach.markers, new THREE.MeshStandardMaterial({ color: 0xc8b88a, roughness: 0.48, emissive: 0x665838, emissiveIntensity: 0.26 }));
     group.add(markers);
