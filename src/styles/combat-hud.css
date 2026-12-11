@@ -187,6 +187,46 @@
   color: #fde68a;
 }
 
+.of-lb-records {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.of-lb-rec {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(243, 246, 251, 0.09);
+}
+
+.of-lb-rec.achieved {
+  border-color: rgba(125, 255, 176, 0.32);
+  background: rgba(125, 255, 176, 0.08);
+}
+
+.of-lb-rec-lbl {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(243, 246, 251, 0.56);
+}
+
+.of-lb-rec-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(243, 246, 251, 0.72);
+}
+
+.of-lb-rec.achieved .of-lb-rec-val {
+  color: #7dffb0;
+}
+
 .of-lb-foot {
   padding-top: 8px;
   border-top: 1px solid rgba(243, 246, 251, 0.14);

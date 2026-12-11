@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInventory, giveFreeroamLoadout } from './inventory.ts';
-import { createLootState, dropEliminationLoot, LOOT_RULES, spawnLoot } from './loot.ts';
+import { collectAutoPickups, createLootState, dropEliminationLoot, LOOT_RULES, spawnLoot } from './loot.ts';
+import { createPlayerState } from './player.ts';
 import { createRng } from './rng.ts';
 
 test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps ground items by pruning dropped loot first', () => {
@@ -34,4 +35,19 @@ test('dropEliminationLoot fans weapons plus ammo and heal, and spawnLoot caps gr
   for (const piece of fullBatch) {
     assert.ok(staticSeed.items.some((item) => item.id === piece.id), 'entire elimination batch remains present in state.items at cap');
   }
+
+  const swapState = createLootState([], [], rng);
+  for (let i = 0; i < LOOT_RULES.maxDroppedItems; i++) {
+    spawnLoot(swapState, 999, 0, 999, { kind: 'ammo', ammo: 'light', count: 10 }, true);
+  }
+  const player = createPlayerState(0, 0, 0, 0);
+  const swapInv = createInventory();
+  giveFreeroamLoadout(swapInv);
+  swapInv.ammo.medium = 0;
+  spawnLoot(swapState, 0.2, 0, 0, { kind: 'ammo', ammo: 'medium', count: 20 }, false);
+  spawnLoot(swapState, 0.2, 0, 0, { kind: 'weapon', weapon: 'ar', rarity: 'legendary', mag: 30 }, false);
+  const picked: string[] = [];
+  collectAutoPickups(1, player, swapInv, swapState, (_, label) => picked.push(label));
+  assert.ok(picked.some((l) => l.includes('Assault Rifle')), 'auto-upgrades weapon rarity');
+  assert.equal(swapInv.ammo.medium, 20, 'adjacent ammo item is not skipped when swapped weapon spawns at cap');
 });
