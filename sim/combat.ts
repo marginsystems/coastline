@@ -33,7 +33,7 @@ export type SimEvent =
   | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX?: number; readonly fromZ?: number }
   | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
   | { readonly kind: 'dry-fire'; readonly actorId: number }
-  | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string }
+  | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string; readonly distanceMetres?: number }
   | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
   | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'exit-vehicle'; readonly actorId: number; readonly vehicleId: number }
@@ -174,16 +174,27 @@ export function applyCombatDamage(
     }
     p.mode = { kind: 'on-foot' };
   }
+  let distanceMetres: number | undefined;
   if (fromX !== undefined && fromZ !== undefined) {
     const dx = p.x - fromX;
     const dz = p.z - fromZ;
-    const d = M.hypot(dx, dz) || 1;
+    const rawDist = M.hypot(dx, dz);
+    distanceMetres = Math.round(rawDist);
+    const d = rawDist || 1;
     launchPlayerRagdoll(p, (dx / d) * 4.8, 3.2, (dz / d) * 4.8, 2.4);
   }
   for (const slot of target.inv.slots) {
     if (slot) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: slot.id, rarity: slot.rarity, mag: slot.mag });
   }
-  events.push({ kind: 'kill', killerId: shooterId, killerName: shooterName, victimId: target.id, victimName: target.name, weapon: weaponLabel });
+  events.push({
+    kind: 'kill',
+    killerId: shooterId,
+    killerName: shooterName,
+    victimId: target.id,
+    victimName: target.name,
+    weapon: weaponLabel,
+    ...(distanceMetres !== undefined ? { distanceMetres } : {}),
+  });
   onEliminated(shooterId, target.id);
   return { shieldHit, shieldBroken, killed: true };
 }

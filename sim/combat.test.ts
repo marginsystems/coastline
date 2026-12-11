@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { fireActorWeapon, type SimEvent } from './combat.ts';
+import { applyCombatDamage, fireActorWeapon, type SimEvent } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
@@ -146,4 +146,18 @@ test('a direct shot breaks a storefront after the pellet group while nearer cove
       world.phys?.dispose();
     }
   }
+});
+
+test('applyCombatDamage records kill distance when shooter coordinates are provided', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const victim = sim.addHuman(2, 'Target');
+  placePlayerOnFoot(victim.player, 30, 0, 40, 0);
+  victim.player.hp = 20;
+  victim.player.shield = 0;
+  const events: SimEvent[] = [];
+  const res = applyCombatDamage(1, 'Driver', victim, 50, 'Sniper Rifle', false, sim.vehicles, sim.loot, () => {}, events, 0, 0);
+  assert.equal(res.killed, true);
+  const killEvt = events.find((e) => e.kind === 'kill');
+  assert.ok(killEvt && killEvt.kind === 'kill');
+  assert.equal(killEvt.distanceMetres, 50);
 });

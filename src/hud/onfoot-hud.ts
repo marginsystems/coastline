@@ -1,5 +1,5 @@
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
-import type { CoastlineSim } from '../../sim/game.ts';
+import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, type HealId } from '../../sim/inventory.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
 
@@ -8,6 +8,23 @@ export const ONFOOT_HUD_TUNE = {
   lowAmmoRatio: 0.25,
   heartbeatIntervalSeconds: 1.05,
 } as const;
+
+export interface EliminationRecap {
+  readonly killerName: string;
+  readonly weapon: string;
+  readonly distanceMetres?: number;
+}
+
+export function formatEliminatedBanner(recap: EliminationRecap | null, secondsLeft: number | null): string {
+  const respawnPart = secondsLeft !== null ? ` · RESPAWNING IN ${Math.max(0.1, secondsLeft).toFixed(1)}s` : '';
+  if (!recap) return `ELIMINATED${respawnPart}`;
+  const distPart = recap.distanceMetres !== undefined && recap.distanceMetres > 0 ? ` · ${recap.distanceMetres}m` : '';
+  return `ELIMINATED BY ${recap.killerName} · ${recap.weapon}${distPart}${respawnPart}`;
+}
+
+export function formatEmptyMagPrompt(weaponName: string, reserveAmmo: number): string {
+  return reserveAmmo > 0 ? `[R] Reload ${weaponName}` : `${weaponName} Empty · [Q] Switch Weapon`;
+}
 
 export interface OnFootHudAudioCues {
   onHeartbeat(intensity: number): void;
@@ -25,6 +42,7 @@ export interface OnFootHud {
   ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
+  setEliminatedBy(recap: EliminationRecap): void;
   kickCrosshair(px: number): void;
   pushFeed(text: string, tone?: 'kill' | 'feat'): void;
   setMultiplayerStatus(text: string, online: boolean): void;
@@ -108,6 +126,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let wasUsingHeal: { heal: HealId; count: number } | null = null;
   let prevHp = 100;
   let prevShield = 50;
+  let lastRecap: EliminationRecap | null = null;
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -124,6 +143,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     flashDamaged(shieldBroken) {
       dmgAlpha = Math.min(1, dmgAlpha + 0.72);
       if (shieldBroken) shieldAlpha = 1;
+    },
+    setEliminatedBy(recap) {
+      lastRecap = recap;
     },
     kickCrosshair(px) {
       xhKick = Math.min(28, xhKick + px);
@@ -172,10 +194,11 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       }
 
       if (!p.alive) {
-        const left = Math.max(0.1, 2.6 - h.respawnTimer);
-        deadBanner.textContent = `ELIMINATED · RESPAWNING IN ${left.toFixed(1)}s`;
+        const left = sim.mode === 'freeroam' ? Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer) : null;
+        deadBanner.textContent = formatEliminatedBanner(lastRecap, left);
         deadBanner.classList.add('show');
       } else {
+        lastRecap = null;
         deadBanner.classList.remove('show');
       }
 
@@ -315,6 +338,10 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
           } else {
             prompt.classList.remove('show');
           }
+        } else if (buildKind === null && p.alive && w && w.mag <= 0) {
+          const spec = WEAPONS[w.id];
+          prompt.textContent = formatEmptyMagPrompt(spec.name, h.inv.ammo[spec.ammo]);
+          prompt.classList.add('show');
         } else {
           prompt.classList.remove('show');
         }

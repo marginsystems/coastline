@@ -60,6 +60,8 @@ const SIM_EVENT_TUNE = {
   ticketFailVolume: 0.45,
   trafficWreckLift: 0.5,
   featMinDriftPoints: 4000,
+  killFeedMinDistMetres: 15,
+  longshotMinMetres: 45,
 } as const;
 
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
@@ -195,8 +197,20 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'dry-fire' && evt.actorId === 1) {
       s.combatSfx.playDryFire();
     } else if (evt.kind === 'kill') {
-      s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon})`);
-      if (evt.killerId === 1) s.combatSfx.playHit(true, true);
+      const distPart = evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.killFeedMinDistMetres
+        ? ` · ${evt.distanceMetres}m`
+        : '';
+      s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon}${distPart})`);
+      if (evt.victimId === 1) {
+        s.onFootHud.setEliminatedBy({ killerName: evt.killerName, weapon: evt.weapon, distanceMetres: evt.distanceMetres });
+      }
+      if (evt.killerId === 1) {
+        s.combatSfx.playHit(true, true);
+        if (evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.longshotMinMetres) {
+          s.hud.toast(`LONGSHOT  ·  ${evt.distanceMetres}m  ·  ${evt.victimName}`, 'best');
+          s.onFeat?.(`${evt.distanceMetres}m ${evt.weapon} Longshot`);
+        }
+      }
     } else if (evt.kind === 'streak' && evt.actorId === 1) {
       s.onStreak?.(evt.streak);
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
