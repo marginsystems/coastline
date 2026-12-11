@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GROCERY, type GroceryPlan, type Stall } from '../../../sim/world/grocery.ts';
 import { GROCERY_STORE, type Fixture, type Rect } from '../../../sim/world/grocery-store.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
-import { surfaceMaps } from '../surfaces.ts';
+import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { canvasTexture, decals, flatRects, slopedRect, spanMesh, type Quad, type Span } from './grocery-mesh.ts';
 
 export const GROCERY_LOT_LOOK = {
@@ -305,7 +305,7 @@ export function buildGroceryLot(plan: GroceryPlan): GroceryLot {
   const kerbs = onGround(spanMesh([...plan.islands.flatMap(islandSpans), ...perimeterSpans(plan)], concrete, 'Saltgrass lot kerbs'), 'pavement');
   const k = GROCERY.kerb.width;
   const soil = onGround(new THREE.Mesh(flatRects(plan.islands.map((island) => ({ minX: island.minX + k, maxX: island.maxX - k, minZ: island.minZ + k, maxZ: island.maxZ - k })), GROCERY.soilY, L.soilTile),
-    new THREE.MeshStandardMaterial({ ...surfaceMaps('bark', 1, 1), color: L.soil, roughness: 1 })), 'verge');
+    new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: L.soil, roughness: 1 })), 'verge');
   soil.name = 'Saltgrass island mulch';
   soil.receiveShadow = true;
   const lamps = new THREE.MeshStandardMaterial({ color: 0x2b2d30, emissive: L.lamp.colour, emissiveIntensity: L.lamp.day, roughness: 0.5 });

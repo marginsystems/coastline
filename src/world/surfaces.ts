@@ -15,7 +15,15 @@ export interface SurfaceMaps {
   readonly roughnessMap: THREE.Texture;
 }
 
-export const surfaceUrl = (name: SurfaceName, kind: 'diff' | 'nor_gl' | 'rough'): string => `${SURFACES.directory}/${name}_${kind}.jpg`;
+export const UNROUGH_SURFACES = ['grass', 'bark', 'hill_rock'] as const satisfies readonly SurfaceName[];
+
+export type RoughSurface = Exclude<SurfaceName, typeof UNROUGH_SURFACES[number]>;
+
+export function surfaceUrl(name: SurfaceName, kind: 'diff' | 'nor_gl'): string;
+export function surfaceUrl(name: RoughSurface, kind: 'diff' | 'nor_gl' | 'rough'): string;
+export function surfaceUrl(name: SurfaceName, kind: 'diff' | 'nor_gl' | 'rough'): string {
+  return `${SURFACES.directory}/${name}_${kind}.jpg`;
+}
 
 const loader = new THREE.TextureLoader();
 const compressedScans = new Map<string, THREE.CompressedTexture>();
@@ -90,7 +98,7 @@ export function tiledTexture(url: string, colour: boolean, repeatU: number, repe
   return texture;
 }
 
-export function surfaceMaps(name: SurfaceName, repeatU: number = 1, repeatV: number = repeatU): SurfaceMaps {
+export function surfaceMaps(name: RoughSurface, repeatU: number = 1, repeatV: number = repeatU): SurfaceMaps {
   return {
     map: tiledTexture(surfaceUrl(name, 'diff'), true, repeatU, repeatV),
     normalMap: tiledTexture(surfaceUrl(name, 'nor_gl'), false, repeatU, repeatV),
