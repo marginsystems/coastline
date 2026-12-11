@@ -28,6 +28,16 @@ export const VEHICLE_SIM = {
   maxHp: 350,
   wreckRespawnSeconds: 22,
   wreckClearRadius: 18,
+  spawnVehicleClearRadius: 6,
+  resetLaneFactor: 0.45,
+  resetStepMetres: 7,
+  resetMinSpacing: 0.5,
+  resetCarProbeRadius: 1.6,
+  resetCarProbeLift: 0.25,
+  resetCarProbeHeight: 1.8,
+  resetSlotMultipliers: [0, 1, -1, 2, -2, 3, -3] as readonly number[],
+  resetLaneSigns: [-1, 1] as readonly number[],
+  resetLateralSentinel: 1e6,
 } as const;
 
 export interface Vehicle {
@@ -118,8 +128,14 @@ export function stepVehicleWrecks(
     v.reservedBy = null;
     v.wreckTimer += dt;
     if (v.wreckTimer < VEHICLE_SIM.wreckRespawnSeconds) continue;
-    const tooClose = observers.some((o) => M.hypot(o.x - v.car.x, o.z - v.car.z) < VEHICLE_SIM.wreckClearRadius);
-    if (tooClose) continue;
+    const wreckWatched = observers.some((o) => M.hypot(o.x - v.car.x, o.z - v.car.z) < VEHICLE_SIM.wreckClearRadius);
+    if (wreckWatched) continue;
+    const spawnWatched = observers.some((o) => M.hypot(o.x - v.spawn.x, o.z - v.spawn.z) < VEHICLE_SIM.wreckClearRadius);
+    if (spawnWatched) continue;
+    const spawnOccupied = vehicles.some(
+      (o) => o.id !== v.id && M.hypot(o.car.x - v.spawn.x, o.car.z - v.spawn.z) < VEHICLE_SIM.spawnVehicleClearRadius,
+    );
+    if (spawnOccupied) continue;
     placeCar(v.car, v.air, v.spawn.x, v.spawn.z, v.spawn.yaw);
     v.air.y = world.groundAt(v.spawn.x, v.spawn.z);
     v.hp = VEHICLE_SIM.maxHp;
@@ -140,6 +156,7 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
       if (!b) continue;
       if (Math.abs(a.car.x - b.car.x) > 8 || Math.abs(a.car.z - b.car.z) > 8) continue;
       const specB = VEHICLES[b.kind];
+      if (a.air.y >= b.air.y + specB.height || b.air.y >= a.air.y + specA.height) continue;
       const hit = obbOverlap(
         a.car.x, a.car.z, a.car.yaw, specA.halfWidth, specA.halfLength,
         b.car.x, b.car.z, b.car.yaw, specB.halfWidth, specB.halfLength,
@@ -221,14 +238,49 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
   return { x: vehicle.car.x, y: roofY + VEHICLE_SIM.roofExitLift, z: vehicle.car.z };
 }
 
-export function resetVehicleToRoad(vehicle: Vehicle, world: World): void {
+function isResetSpotClear(
+  x: number,
+  z: number,
+  world: World,
+  vehicleId: number,
+  others: readonly Vehicle[],
+): boolean {
+  if (world.isDeepWater(x, z)) return false;
+  for (const other of others) {
+    if (other.id === vehicleId) continue;
+    if (M.hypot(other.car.x - x, other.car.z - z) < VEHICLE_SIM.spawnVehicleClearRadius) return false;
+  }
+  const y = world.groundAt(x, z);
+  const probeY = y + VEHICLE_SIM.resetCarProbeLift;
+  if (world.blockedAt(x, probeY, z, VEHICLE_SIM.resetCarProbeHeight) !== null) return false;
+  if (world.pushCircleOut(x, z, VEHICLE_SIM.resetCarProbeRadius, probeY, VEHICLE_SIM.resetCarProbeHeight) !== null) return false;
+  return true;
+}
+
+export function resetVehicleToRoad(vehicle: Vehicle, world: World, others: readonly Vehicle[] = []): void {
   const hit = nearestRoadTo(world.malibu, vehicle.car.x, vehicle.car.z);
   if (!hit) return;
-  const sample = roadSample(hit.road, hit.index);
-  const lane = -hit.road.halfWidth * 0.45;
-  const x = sample.x + sample.nx * lane;
-  const z = sample.z + sample.nz * lane;
-  placeCar(vehicle.car, vehicle.air, x, z, M.atan2(sample.tx, sample.tz));
+  const step = Math.max(1, Math.round(VEHICLE_SIM.resetStepMetres / Math.max(VEHICLE_SIM.resetMinSpacing, hit.road.spacing)));
+  const laneMag = hit.road.halfWidth * VEHICLE_SIM.resetLaneFactor;
+  for (const mul of VEHICLE_SIM.resetSlotMultipliers) {
+    const sample = roadSample(hit.road, hit.index + step * mul);
+    for (const laneSign of VEHICLE_SIM.resetLaneSigns) {
+      const lane = laneSign * laneMag;
+      const x = sample.x + sample.nx * lane;
+      const z = sample.z + sample.nz * lane;
+      if (!isResetSpotClear(x, z, world, vehicle.id, others)) continue;
+      const yaw = M.atan2(sample.tx * -laneSign, sample.tz * -laneSign);
+      placeCar(vehicle.car, vehicle.air, x, z, yaw);
+      vehicle.air.y = world.groundAt(x, z);
+      vehicle.car.lateral = VEHICLE_SIM.resetLateralSentinel;
+      return;
+    }
+  }
+  const fallback = roadSample(hit.road, hit.index);
+  const lane = -laneMag;
+  const x = fallback.x + fallback.nx * lane;
+  const z = fallback.z + fallback.nz * lane;
+  placeCar(vehicle.car, vehicle.air, x, z, M.atan2(fallback.tx, fallback.tz));
   vehicle.air.y = world.groundAt(x, z);
-  vehicle.car.lateral = 1e6;
+  vehicle.car.lateral = VEHICLE_SIM.resetLateralSentinel;
 }

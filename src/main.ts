@@ -740,7 +740,7 @@ async function boot(): Promise<void> {
     const pursuit = pursuitIntensity(sim.police.heat.level, POLICE.thresholds.length, nearestChaser, evadeShare(sim.police) > PURSUIT_AUDIO.evadingThreshold);
 
     audio.frame({
-      racing: isDriving && !garageSession.inGarage, rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
+      racing: isDriving && !garageSession.inGarage, engineScale: isDriving ? 1 : 0, rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
       throttle: isDriving ? lastCarInput.throttle : 0, speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
       slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
       handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
@@ -758,7 +758,7 @@ async function boot(): Promise<void> {
     }, dt);
 
     garageSession.updateHud(
-      sim, focusX, focusZ, focusYaw, heroVeh?.air.surface ?? sim.world.surfaceAt(focusX, focusZ),
+      sim, focusX, focusZ, focusYaw, isDriving && heroVeh ? heroVeh.air.surface : sim.world.surfaceAt(focusX, focusZ),
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
     combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
