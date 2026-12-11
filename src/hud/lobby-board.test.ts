@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPlayerState } from '../../sim/player.ts';
 import type { RemoteActorView } from '../net-session.ts';
-import { buildLobbyRows, formatLobbyFooter, LOBBY_BOARD } from './lobby-board.ts';
+import { buildLobbyRecords, buildLobbyRows, formatLobbyFooter, LOBBY_BOARD } from './lobby-board.ts';
 
 function makePeer(name: string, kills: number, x: number, z: number): RemoteActorView {
   return {
@@ -51,4 +51,19 @@ test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals
   assert.ok(footer.includes('JUMP 39m'));
   assert.ok(footer.includes('TRAP 214 KM/H'));
   assert.ok(footer.includes('DZ 4,320'));
+
+  const emptyRecs = buildLobbyRecords(self);
+  assert.equal(emptyRecs.length, 4);
+  assert.ok(emptyRecs.every((r) => !r.achieved && r.value === '--'));
+
+  const filledRecs = buildLobbyRecords({ ...self, bestSprintSeconds: 54.25, bestJumpMetres: 39, bestSpeedKmh: 214, bestDriftZoneScore: 4320 });
+  assert.deepEqual(
+    filledRecs.map((r) => [r.label, r.value, r.achieved]),
+    [
+      ['SPRINT PB', '54.3s', true],
+      ['BEST JUMP', '39m', true],
+      ['SPEED TRAP', '214 KM/H', true],
+      ['DRIFT ZONE', '4,320', true],
+    ],
+  );
 });

@@ -71,6 +71,25 @@ export function buildLobbyRows(
   return rows.filter((r) => r.isSelf || shownRemotes.has(r));
 }
 
+export interface LobbyRecordTile {
+  readonly label: string;
+  readonly value: string;
+  readonly achieved: boolean;
+}
+
+export function buildLobbyRecords(self: LobbySelfView): readonly LobbyRecordTile[] {
+  const sprint = self.bestSprintSeconds;
+  const jump = self.bestJumpMetres ?? 0;
+  const trap = self.bestSpeedKmh ?? 0;
+  const dz = self.bestDriftZoneScore ?? 0;
+  return [
+    { label: 'SPRINT PB', value: sprint !== undefined && sprint !== null ? `${sprint.toFixed(1)}s` : '--', achieved: sprint !== undefined && sprint !== null },
+    { label: 'BEST JUMP', value: jump > 0 ? `${jump}m` : '--', achieved: jump > 0 },
+    { label: 'SPEED TRAP', value: trap > 0 ? `${trap} KM/H` : '--', achieved: trap > 0 },
+    { label: 'DRIFT ZONE', value: dz > 0 ? dz.toLocaleString('en-US') : '--', achieved: dz > 0 },
+  ];
+}
+
 export function formatLobbyFooter(self: LobbySelfView): string {
   const parts = [
     `$${self.cash.toLocaleString('en-US')}`,
@@ -108,10 +127,13 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
   const list = document.createElement('div');
   list.className = 'of-lb-list';
 
+  const records = document.createElement('div');
+  records.className = 'of-lb-records';
+
   const foot = document.createElement('div');
   foot.className = 'of-lb-foot';
 
-  panel.append(head, list, foot);
+  panel.append(head, list, records, foot);
   root.append(panel);
 
   let isOpen = false;
@@ -139,7 +161,7 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
-      badge.textContent = online ? `ONLINE · ${remotes.length + 1} IN MALIBU` : 'SOLO SESSION · [P] CLOSE';
+      badge.textContent = online ? `ONLINE · ${remotes.length + 1} IN MALIBU · [P] CLOSE` : 'SOLO SESSION · [P] CLOSE';
       list.textContent = '';
       for (const row of rows) {
         const el = document.createElement('div');
@@ -158,6 +180,19 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
         killsEl.textContent = `${row.kills}K`;
         el.append(nameEl, modeEl, distEl, killsEl);
         list.append(el);
+      }
+      records.textContent = '';
+      for (const tile of buildLobbyRecords(self)) {
+        const card = document.createElement('div');
+        card.className = tile.achieved ? 'of-lb-rec achieved' : 'of-lb-rec';
+        const lbl = document.createElement('span');
+        lbl.className = 'of-lb-rec-lbl';
+        lbl.textContent = tile.label;
+        const val = document.createElement('span');
+        val.className = 'of-lb-rec-val';
+        val.textContent = tile.value;
+        card.append(lbl, val);
+        records.append(card);
       }
       foot.textContent = footText;
     },

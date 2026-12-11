@@ -62,6 +62,7 @@ const SIM_EVENT_TUNE = {
   featMinDriftPoints: 4000,
   killFeedMinDistMetres: 15,
   longshotMinMetres: 45,
+  recallHornVolume: 0.36,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -205,6 +206,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.sim.primaryHuman().cash = balance;
       if (evt.delta > 0) s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
     } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
+      if (evt.delivered) s.audio.play('horn', SIM_EVENT_TUNE.recallHornVolume);
       s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
     } else if (evt.kind === 'vehicle-explode') {
       bigBlast(s, evt.x, evt.y, evt.z, evt.vehicleId <= 0);

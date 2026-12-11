@@ -196,6 +196,7 @@ export function collectAutoPickups(
   onPickup: (actorId: number, label: string) => void,
 ): void {
   if (!player.alive || player.mode.kind !== 'on-foot' || player.chute !== 'none') return;
+  const swapped: LootPayload[] = [];
   for (let i = loot.items.length - 1; i >= 0; i--) {
     const item = loot.items[i];
     if (!item) continue;
@@ -225,8 +226,11 @@ export function collectAutoPickups(
       if ((hadFree && !holdsSame) || dropped) {
         loot.items.splice(i, 1);
         onPickup(actorId, WEAPONS[item.payload.weapon].name);
-        if (dropped) spawnLoot(loot, player.x, player.y, player.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
+        if (dropped) swapped.push({ kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag });
       }
     }
+  }
+  for (const payload of swapped) {
+    spawnLoot(loot, player.x, player.y, player.z, payload, true);
   }
 }
