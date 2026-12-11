@@ -15,10 +15,10 @@ import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashRea
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
-import { carTuneFor } from './tuning.ts';
+import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -44,7 +44,7 @@ export interface HumanActor {
   kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
   recoilPitch: number; recoilYaw: number; bloom: number; stormCarry: number; place: number;
-  garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number;
+  garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
 }
 
 export type InteractPrompt =
@@ -141,7 +141,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
       lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
-      recoilPitch: 0, recoilYaw: 0, bloom: 0, stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0,
+      recoilPitch: 0, recoilYaw: 0, bloom: 0, stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
     };
   };
 
@@ -409,10 +409,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
           if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
         }
-        if (frame.cmd?.kind === 'tune' && h.player.mode.kind === 'driving') {
-          const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) v.tune = carTuneFor(frame.cmd.tuneId);
-        }
+        if (frame.cmd?.kind === 'tune') { h.tuneId = frame.cmd.tuneId; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
+        if (frame.cmd?.kind === 'garage-upgrades') { h.garageUpgrades = { ecu: frame.cmd.ecu, roadTyres: frame.cmd.roadTyres }; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
         if (frame.cmd?.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
           if (h.materials >= BUILD_GRID.materialCost) {
             const preview = computeBuildPreview(frame.cmd.buildKind, h.player.x, h.player.y, h.player.z, h.player.yaw, frame.cmd.rotSteps, world, builds, vehicles);
@@ -515,7 +513,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
               p.mode = { kind: 'on-foot' };
             }
           } else {
-            h.lastVehicleId = vehicle.id;
+            h.lastVehicleId = vehicle.id; if (vehicle.tune !== h.resolvedTune) vehicle.tune = h.resolvedTune;
             driverFrames.set(vehicle.id, frame);
             if ((frame.b & BTN.HORN) !== 0 && sim.tick >= h.hornReadyTick) {
               h.hornReadyTick = sim.tick + SIM_RULES.hornCooldownTicks;

@@ -35,6 +35,7 @@ export type SimCommand =
   | { readonly kind: 'quick-heal' }
   | { readonly kind: 'repair' }
   | { readonly kind: 'tune'; readonly tuneId: 'street' | 'drift' | 'grip' }
+  | { readonly kind: 'garage-upgrades'; readonly ecu: boolean; readonly roadTyres: boolean }
   | { readonly kind: 'place-build'; readonly buildKind: BuildKind; readonly rotSteps: number }
   | { readonly kind: 'hammer-swing' };
 

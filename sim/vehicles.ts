@@ -2,6 +2,7 @@ import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
 import { CAR_TUNES, type CarTune } from './tuning.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
+import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
@@ -39,6 +40,20 @@ export const VEHICLE_SIM = {
   resetLaneSigns: [-1, 1] as readonly number[],
   resetLateralSentinel: 1e6,
 } as const;
+
+export interface GaragePerformanceFlags {
+  readonly ecu: boolean;
+  readonly roadTyres: boolean;
+}
+
+export function applyGaragePerformance(base: CarTune, upgrades: GaragePerformanceFlags): CarTune {
+  if (!upgrades.ecu && !upgrades.roadTyres) return base;
+  return {
+    ...base,
+    accelScale: base.accelScale * (upgrades.ecu ? GARAGE_ECONOMY.ecuPull : 1),
+    roadTyres: Boolean(base.roadTyres) || upgrades.roadTyres,
+  };
+}
 
 export interface Vehicle {
   readonly id: number;
