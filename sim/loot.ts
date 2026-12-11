@@ -43,6 +43,9 @@ export const LOOT_RULES = {
   elimDropSpread: 0.72,
   dropProbeLift: 0.15,
   dropProbeHeight: 1.0,
+  minDropSeparation: 0.35,
+  elimFallbackScales: [1, 0.55] as readonly number[],
+  elimFallbackAngles: [0, M.PI * 0.25, -M.PI * 0.25, M.PI * 0.5, -M.PI * 0.5, M.PI * 0.75, -M.PI * 0.75, M.PI] as readonly number[],
   chestSpillFallbacks: [0, M.PI, M.PI * 0.5, -M.PI * 0.5] as readonly number[],
 } as const;
 
@@ -74,6 +77,7 @@ export interface LootChest {
 export interface LootState {
   readonly items: LootItem[];
   readonly chests: LootChest[];
+  readonly world?: LootWorldQuery;
   nextId: number;
 }
 
@@ -95,8 +99,13 @@ function pickHeal(rng: Rng): HealId {
   return 'medkit';
 }
 
-export function createLootState(lootSpots: readonly SpawnSpot[], chestSpots: readonly SpawnSpot[], rng: Rng): LootState {
-  const state: LootState = { items: [], chests: [], nextId: 1 };
+export function createLootState(
+  lootSpots: readonly SpawnSpot[],
+  chestSpots: readonly SpawnSpot[],
+  rng: Rng,
+  world?: LootWorldQuery,
+): LootState {
+  const state: LootState = world ? { items: [], chests: [], world, nextId: 1 } : { items: [], chests: [], nextId: 1 };
   for (const spot of lootSpots) {
     const wid = rng.pick(WEAPON_IDS) ?? 'ar';
     const rarity = rollRarity(rng, 0);
@@ -151,18 +160,32 @@ function isClearLootSpot(x: number, z: number, world: LootWorldQuery): { readonl
 }
 
 function resolveLootDropSpot(
-  x: number,
-  y: number,
-  z: number,
-  fallbackX: number,
-  fallbackZ: number,
+  baseX: number,
+  baseY: number,
+  baseZ: number,
+  dx: number,
+  dz: number,
+  used: { readonly x: number; readonly z: number }[],
   world?: LootWorldQuery,
 ): { readonly x: number; readonly y: number; readonly z: number } | null {
-  if (!world) return { x, y, z };
-  const probe = isClearLootSpot(x, z, world);
-  if (probe.clear) return { x, y: probe.y, z };
-  const fb = isClearLootSpot(fallbackX, fallbackZ, world);
-  if (fb.clear) return { x: fallbackX, y: fb.y, z: fallbackZ };
+  if (!world) return { x: baseX + dx, y: baseY, z: baseZ + dz };
+  const radius = M.hypot(dx, dz);
+  const baseAngle = M.atan2(dx, dz);
+  for (const scale of LOOT_RULES.elimFallbackScales) {
+    const r = radius * scale;
+    for (const rot of LOOT_RULES.elimFallbackAngles) {
+      const cx = rot === 0 && scale === 1 ? baseX + dx : baseX + M.sin(baseAngle + rot) * r;
+      const cz = rot === 0 && scale === 1 ? baseZ + dz : baseZ + M.cos(baseAngle + rot) * r;
+      if (used.some((u) => M.hypot(u.x - cx, u.z - cz) < LOOT_RULES.minDropSeparation)) continue;
+      const probe = isClearLootSpot(cx, cz, world);
+      if (probe.clear) {
+        used.push({ x: cx, z: cz });
+        return { x: cx, y: probe.y, z: cz };
+      }
+    }
+  }
+  const fb = isClearLootSpot(baseX, baseZ, world);
+  if (fb.clear) return { x: baseX, y: fb.y, z: baseZ };
   return null;
 }
 
@@ -173,33 +196,39 @@ export function dropEliminationLoot(
   z: number,
   inv: Inventory,
   preferShield: boolean,
-  world?: LootWorldQuery,
+  world: LootWorldQuery | undefined = state.world,
 ): LootItem[] {
   const out: LootItem[] = [];
+  const used: { readonly x: number; readonly z: number }[] = [];
   const spread = LOOT_RULES.elimDropSpread;
   const s0 = inv.slots[0];
   const s1 = inv.slots[1];
   if (s0) {
-    const pt = resolveLootDropSpot(x - spread, y, z, x, z, world);
+    const pt = resolveLootDropSpot(x, y, z, -spread, 0, used, world);
     if (pt) out.push(spawnLoot(state, pt.x, pt.y, pt.z, { kind: 'weapon', weapon: s0.id, rarity: s0.rarity, mag: s0.mag }, true));
   }
   if (s1) {
-    const pt = resolveLootDropSpot(x + spread, y, z, x, z, world);
+    const pt = resolveLootDropSpot(x, y, z, spread, 0, used, world);
     if (pt) out.push(spawnLoot(state, pt.x, pt.y, pt.z, { kind: 'weapon', weapon: s1.id, rarity: s1.rarity, mag: s1.mag }, true));
   }
   const primary = s0 ?? s1;
   if (primary) {
     const ammoType = WEAPONS[primary.id].ammo;
-    const pt = resolveLootDropSpot(x, y, z + spread, x, z, world);
+    const pt = resolveLootDropSpot(x, y, z, 0, spread, used, world);
     if (pt) out.push(spawnLoot(state, pt.x, pt.y, pt.z, { kind: 'ammo', ammo: ammoType, count: AMMO[ammoType].pickup }, true));
   }
   const heal: HealId = preferShield ? 'small_shield' : 'small_hp';
-  const pt = resolveLootDropSpot(x, y, z - spread, x, z, world);
+  const pt = resolveLootDropSpot(x, y, z, 0, -spread, used, world);
   if (pt) out.push(spawnLoot(state, pt.x, pt.y, pt.z, { kind: 'heal', heal, count: 1 }, true));
   return out;
 }
 
-export function spillChest(state: LootState, chest: LootChest, rng: Rng, world?: LootWorldQuery): LootItem[] {
+export function spillChest(
+  state: LootState,
+  chest: LootChest,
+  rng: Rng,
+  world: LootWorldQuery | undefined = state.world,
+): LootItem[] {
   if (chest.opened) return [];
   chest.opened = true;
   const spawned: LootItem[] = [];

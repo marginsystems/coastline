@@ -115,7 +115,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
   const builds = createBuildState();
   const supplyDrops = createSupplyDropState();
   const bounty = createBountyState();
-  let loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(1));
+  let loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(1), world);
   let zone = createZone(map.brRadius, rng.fork(2), map.brCenterX, map.brCenterZ);
   let mode: GameMode = options.initialMode ?? 'freeroam';
 
@@ -268,7 +268,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       resetVehicles();
       const firstCar = vehicles[0]?.car ?? footProxyCar;
       clearHeat(police, world.malibu, firstCar);
-      loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(10));
+      loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(10), world);
       zone = createZone(map.brRadius, rng.fork(20), map.brCenterX, map.brCenterZ);
       sim.brElapsed = 0;
       sim.brFinished = false;
@@ -325,7 +325,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     hitActorFromTraffic(actorId, carX, carZ, carVx, carVz, speed) {
       const evts: SimEvent[] = [];
       const target = humans.get(actorId) ?? bots.find((b) => b.id === actorId);
-      if (target) strikeTargetWithVehicle(0, 'Traffic', 'Malibu Traffic', target, carX, carZ, carVx, carVz, speed, vehicles, loot, onEliminated(evts), evts);
+      if (target) strikeTargetWithVehicle(0, 'Traffic', 'Malibu Traffic', target, carX, carZ, carVx, carVz, speed, vehicles, loot, onEliminated(evts), evts, world);
       return evts;
     },
     applyExternalDamage(actorId, attackerName, weaponLabel, damage, fromX, fromZ, launch) {
