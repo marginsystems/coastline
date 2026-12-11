@@ -21,6 +21,10 @@ export const COMBAT_RULES = {
   brKillReward: 350,
   buildTieEps: 0.002,
   convergenceLead: 0.6,
+  rayMinDist: 0.05,
+  headZoneRatio: 0.78,
+  legZoneRatio: 0.42,
+  minHitHeight: 0.1,
 } as const;
 
 export type SimEvent =
@@ -67,27 +71,45 @@ export interface CombatTarget {
 }
 
 export function rayHitsCylinder(o: Vec3, d: Vec3, maxDist: number, tx: number, ty: number, tz: number, h: number, r: number): { readonly t: number; readonly zone: 'head' | 'body' | 'legs' } | null {
+  if (h <= 0 || r <= 0) return null;
+  const minT = COMBAT_RULES.rayMinDist;
   const ocX = o.x - tx;
   const ocZ = o.z - tz;
   const a = d.x * d.x + d.z * d.z;
-  let tHit: number | null = null;
+  let tRadMin = Number.NEGATIVE_INFINITY;
+  let tRadMax = Number.POSITIVE_INFINITY;
   if (a > 1e-6) {
     const b = 2 * (ocX * d.x + ocZ * d.z);
     const c = ocX * ocX + ocZ * ocZ - r * r;
     const disc = b * b - 4 * a * c;
     if (disc < 0) return null;
     const root = Math.sqrt(disc);
-    const t0 = (-b - root) / (2 * a);
-    const t1 = (-b + root) / (2 * a);
-    tHit = t0 > 0.05 ? t0 : t1 > 0.05 ? t1 : null;
-  } else if (ocX * ocX + ocZ * ocZ <= r * r) {
-    tHit = 0.05;
+    tRadMin = (-b - root) / (2 * a);
+    tRadMax = (-b + root) / (2 * a);
+  } else if (ocX * ocX + ocZ * ocZ > r * r) {
+    return null;
   }
+
+  let tYMin = Number.NEGATIVE_INFINITY;
+  let tYMax = Number.POSITIVE_INFINITY;
+  if (Math.abs(d.y) > 1e-7) {
+    const invY = 1 / d.y;
+    const y0 = (ty - o.y) * invY;
+    const y1 = (ty + h - o.y) * invY;
+    tYMin = Math.min(y0, y1);
+    tYMax = Math.max(y0, y1);
+  } else if (o.y < ty || o.y > ty + h) {
+    return null;
+  }
+
+  const tEnter = Math.max(tRadMin, tYMin);
+  const tExit = Math.min(tRadMax, tYMax);
+  if (tEnter > tExit) return null;
+  const tHit = tEnter > minT ? tEnter : tExit > minT ? tExit : null;
   if (tHit === null || tHit >= maxDist) return null;
-  const hitY = o.y + d.y * tHit;
-  if (hitY < ty || hitY > ty + h) return null;
-  const rel = (hitY - ty) / Math.max(0.1, h);
-  const zone: 'head' | 'body' | 'legs' = rel >= 0.78 ? 'head' : rel <= 0.42 ? 'legs' : 'body';
+  const hitY = clamp(o.y + d.y * tHit, ty, ty + h);
+  const rel = (hitY - ty) / Math.max(COMBAT_RULES.minHitHeight, h);
+  const zone: 'head' | 'body' | 'legs' = rel >= COMBAT_RULES.headZoneRatio ? 'head' : rel <= COMBAT_RULES.legZoneRatio ? 'legs' : 'body';
   return { t: tHit, zone };
 }
 

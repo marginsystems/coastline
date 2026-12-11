@@ -6,7 +6,7 @@ import { roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import { nearestRoadTo } from './world/world.ts';
-import type { BoxCollider, VehicleSpawn, World } from './world.ts';
+import { WORLD_PHYS, type BoxCollider, type VehicleSpawn, type World } from './world.ts';
 
 export const VEHICLE_SIM = {
   enterRadius: 4.5,
@@ -22,6 +22,9 @@ export const VEHICLE_SIM = {
     [0, 3.2],
     [0, 0],
   ] as readonly (readonly [number, number])[],
+  roofExitLift: 0.1,
+  exitProbeLift: 0.08,
+  exitDropTolerance: 0.2,
   maxHp: 350,
   wreckRespawnSeconds: 22,
   wreckClearRadius: 18,
@@ -191,16 +194,31 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   return best;
 }
 
-export function findSafeExitSpot(vehicle: Vehicle, world: World, playerHeight: number): { readonly x: number; readonly y: number; readonly z: number } {
-  for (const [lx, lz] of VEHICLE_SIM.exitFallbackLocal) {
-    const pt = carLocalToWorld(vehicle.car, vehicle.air.y, lx, 0, lz);
-    const ground = world.groundAt(pt.x, pt.z);
-    const y = lx === 0 && lz === 0 ? vehicle.air.y + VEHICLES[vehicle.kind].height + 0.1 : Math.max(ground, vehicle.air.y - 0.2);
-    if (!world.blockedAt(pt.x, y + 0.08, pt.z, playerHeight)) {
-      return { x: pt.x, y: ground, z: pt.z };
+export type ExitWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>;
+
+export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, playerHeight: number): { readonly x: number; readonly y: number; readonly z: number } {
+  const roofY = vehicle.air.y + VEHICLES[vehicle.kind].height + VEHICLE_SIM.roofExitLift;
+  const isClear = (x: number, bottomY: number, z: number): boolean => {
+    const probeY = bottomY + VEHICLE_SIM.exitProbeLift;
+    if (world.blockedAt(x, probeY, z, playerHeight)) return false;
+    return world.pushCircleOut(x, z, WORLD_PHYS.playerRadius, probeY, playerHeight) === null;
+  };
+  for (const allowWater of [false, true]) {
+    for (const [lx, lz] of VEHICLE_SIM.exitFallbackLocal) {
+      if (lx === 0 && lz === 0) continue;
+      const pt = carLocalToWorld(vehicle.car, vehicle.air.y, lx, 0, lz);
+      if (!allowWater && world.isDeepWater(pt.x, pt.z)) continue;
+      const ground = world.groundAt(pt.x, pt.z);
+      const checkY = Math.max(ground, vehicle.air.y - VEHICLE_SIM.exitDropTolerance);
+      if (isClear(pt.x, checkY, pt.z)) {
+        return { x: pt.x, y: ground, z: pt.z };
+      }
     }
   }
-  return { x: vehicle.car.x, y: vehicle.air.y + VEHICLES[vehicle.kind].height + 0.2, z: vehicle.car.z };
+  if (isClear(vehicle.car.x, roofY, vehicle.car.z)) {
+    return { x: vehicle.car.x, y: roofY, z: vehicle.car.z };
+  }
+  return { x: vehicle.car.x, y: roofY + VEHICLE_SIM.roofExitLift, z: vehicle.car.z };
 }
 
 export function resetVehicleToRoad(vehicle: Vehicle, world: World): void {

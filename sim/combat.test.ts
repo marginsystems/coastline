@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { applyCombatDamage, fireActorWeapon, type SimEvent } from './combat.ts';
+import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, rayHitsCylinder, type SimEvent } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
@@ -160,4 +160,30 @@ test('applyCombatDamage records kill distance when shooter coordinates are provi
   const killEvt = events.find((e) => e.kind === 'kill');
   assert.ok(killEvt && killEvt.kind === 'kill');
   assert.equal(killEvt.distanceMetres, 50);
+});
+
+test('rayHitsCylinder registers high-ground top-cap headshots, straight-down shots, upward shots, and misses cleanly above head', () => {
+  const r = COMBAT_RULES.hitRadius;
+  const h = 1.78;
+  const invSqrt2 = 1 / Math.sqrt(2);
+
+  const highGround = rayHitsCylinder({ x: 0, y: 4, z: -2.5 }, { x: 0, y: -invSqrt2, z: invSqrt2 }, 20, 0, 0, 0, h, r);
+  assert.ok(highGround, 'angled high-ground shot through top cap must register');
+  assert.equal(highGround.zone, 'head');
+
+  const straightDown = rayHitsCylinder({ x: 0.1, y: 6, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 0, 0, 0, h, r);
+  assert.ok(straightDown, 'vertical shot straight down onto head must register');
+  assert.equal(straightDown.zone, 'head');
+  assert.ok(Math.abs(straightDown.t - (6 - h)) < 1e-6);
+
+  const upward = rayHitsCylinder({ x: 0, y: -2, z: -1.5 }, { x: 0, y: invSqrt2, z: invSqrt2 }, 20, 0, 0, 0, h, r);
+  assert.ok(upward, 'upward shot piercing bottom cap must register');
+  assert.equal(upward.zone, 'legs');
+
+  const missAbove = rayHitsCylinder({ x: 0, y: 5, z: -2.5 }, { x: 0, y: -invSqrt2, z: invSqrt2 }, 20, 0, 0, 0, h, r);
+  assert.equal(missAbove, null, 'shot passing cleanly over head must miss');
+
+  const body = rayHitsCylinder({ x: 0, y: 1.1, z: -5 }, { x: 0, y: 0, z: 1 }, 20, 0, 0, 0, h, r);
+  assert.ok(body);
+  assert.equal(body.zone, 'body');
 });
