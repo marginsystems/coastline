@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, rayHitsCylinder, type SimEvent } from './combat.ts';
+import { BOUNTY_RULES } from './bounties.ts';
+import { applyCombatDamage, COMBAT_RULES, computeShotSpread, fireActorWeapon, pelletSpreadOffset, rayHitsCylinder, type SimEvent } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
@@ -218,4 +219,66 @@ test('lethal high-speed vehicle impacts preserve launch ragdoll momentum instead
   assert.ok(Math.abs(midAirVictim.player.vx) < 0.01, `expected gunfire death launch along shooter axis, got vx=${midAirVictim.player.vx}`);
   assert.ok(midAirVictim.player.vz < -COMBAT_RULES.deathRagdollSpeed + 0.01, `expected gunfire death launch away from shooter, got vz=${midAirVictim.player.vz}`);
   assert.ok(Math.abs(midAirVictim.player.vy - COMBAT_RULES.deathRagdollLift) < 0.01);
+});
+
+test('computeShotSpread reflects crouch tightening and air penalty, and pelletSpreadOffset distributes buckshot evenly', () => {
+  const standAr = computeShotSpread('ar', 0.01, 0, false, false, false, true);
+  const crouchAr = computeShotSpread('ar', 0.01, 0, false, true, false, true);
+  const slideAr = computeShotSpread('ar', 0.01, 5, false, true, true, true);
+  const airAr = computeShotSpread('ar', 0.01, 0, false, false, false, false);
+  assert.ok(crouchAr < standAr, 'crouching stationary must tighten AR spread');
+  assert.ok(airAr > standAr, 'jumping must widen AR spread');
+  assert.ok(slideAr > crouchAr, 'sliding must not apply stationary crouch tightening');
+
+  const standSg = computeShotSpread('shotgun', 0, 0, false, false, false, true);
+  const crouchSg = computeShotSpread('shotgun', 0, 0, false, true, false, true);
+  assert.equal(crouchSg, standSg, 'shotgun spread stays consistent while crouched');
+
+  const rng = createRng(99);
+  const spread = 0.06;
+  const center = pelletSpreadOffset(0, WEAPONS.shotgun.pellets, spread, rng);
+  assert.ok(Math.hypot(center.yaw, center.pitch) <= spread * COMBAT_RULES.shotgunCenterShare + 1e-6);
+
+  const ringAngles: number[] = [];
+  for (let i = 1; i < WEAPONS.shotgun.pellets; i++) {
+    const off = pelletSpreadOffset(i, WEAPONS.shotgun.pellets, spread, rng);
+    const r = Math.hypot(off.yaw, off.pitch);
+    assert.ok(r >= spread * COMBAT_RULES.shotgunRingMin - 1e-6 && r <= spread + 1e-6);
+    ringAngles.push(Math.atan2(off.pitch, off.yaw));
+  }
+  const quads = new Set(ringAngles.map((a) => Math.floor(((a + Math.PI) / (Math.PI * 2)) * 4) % 4));
+  assert.equal(quads.size, 4, 'buckshot ring pellets must cover all four quadrants');
+});
+
+test('destroying a Malibu police cruiser with gunfire awards Cruiser Takedown cash and escalates wanted heat', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const h = sim.primaryHuman();
+  const cop = sim.police.cops[0];
+  assert.ok(cop);
+  const coupe = sim.vehicles[0];
+  assert.ok(coupe);
+  h.player.x = coupe.car.x;
+  h.player.z = coupe.car.z - 12;
+  h.player.y = sim.world.groundAt(h.player.x, h.player.z);
+  h.player.yaw = 0;
+  h.player.pitch = -0.1;
+  cop.x = h.player.x;
+  cop.z = h.player.z + 6;
+  cop.yaw = 0;
+  cop.mode = 'patrol';
+  cop.health = 0.6;
+  selectHotbar(h.inv, 2);
+  h.inv.cooldown = 0;
+
+  const cashBefore = h.cash;
+  const frames = new Map<number, InputFrame>();
+  frames.set(1, { b: BTN.ACTIVE | BTN.FIRE | BTN.FIRE_P, yaw: 0, pitch: -0.1 });
+  const evts = sim.step(frames);
+  assert.ok(evts.some((e) => e.kind === 'cop-wrecked'), 'expected cop-wrecked event on shotgun blast');
+  assert.ok(
+    evts.some((e) => e.kind === 'cash' && e.actorId === 1 && e.delta === BOUNTY_RULES.copTakedownReward && e.reason === 'Cruiser Takedown'),
+    'expected Cruiser Takedown cash reward when destroying cruiser on foot',
+  );
+  assert.equal(h.cash, cashBefore + BOUNTY_RULES.copTakedownReward);
+  assert.ok(sim.police.heat.level >= 1, 'destroying a cruiser on foot must trigger police heat');
 });
