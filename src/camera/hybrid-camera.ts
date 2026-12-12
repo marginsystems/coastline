@@ -246,7 +246,7 @@ export function createHybridCamera(): HybridCamera {
         const cy = carPose ? carPose.y : vehicle.air.y;
         const cz = carPose ? carPose.z : vehicle.car.z;
         const cyaw = carPose ? carPose.yaw : vehicle.car.yaw;
-        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, carPose?.hoodMount);
+        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, vehicle.kind === 'coupe' ? carPose?.hoodMount : undefined, vehicle.kind);
         if (handoff > 0) {
           handoff = Math.max(0, handoff - dt);
           const t = handoff / CAM.boardHandoffSeconds;

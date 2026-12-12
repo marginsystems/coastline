@@ -1,3 +1,4 @@
+import { doorTransform, separateDoors } from './fleet-doors.ts';
 import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -97,6 +98,8 @@ export interface FleetCar {
   readonly z: number;
   readonly yaw: number;
   readonly pitch: number;
+  readonly driverDoor?: number;
+  readonly passengerDoor?: number;
   readonly paint: number | null;
   readonly strobe: boolean;
   readonly dim: boolean;
@@ -121,6 +124,7 @@ export interface FleetView {
 }
 
 interface Part {
+  readonly side: number;
   readonly mesh: THREE.InstancedMesh;
   readonly painted: boolean;
 }
@@ -176,12 +180,14 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     pieces.set(material, list);
   });
   const group = new THREE.Group();
+  const panelTransform = doorTransform();
   const wheelRig = buildWheelRigFromPieces(wheelSources, capacity, group, seeThrough);
   const glass: THREE.Object3D[] = [];
   const parts: Part[] = [];
   for (const [material, list] of pieces) {
     const geometry = list.length === 1 && list[0] ? list[0] : mergeGeometries(list);
-    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    const doors = url.includes('traffic/') && ['Body', 'Trim', 'Glass', 'Interior'].includes(material.name);
+    const sections = doors ? separateDoors(geometry) : [{ geometry, side: 0 }];
     const painted = FLEET_LOOK.paintMaterials.some((name) => name === material.name) && material instanceof THREE.MeshStandardMaterial && !material.map;
     const isGlass = material.name === FLEET_LOOK.glassMaterial;
     if (material instanceof THREE.MeshStandardMaterial) {
@@ -199,18 +205,26 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       }
       if (painted) material.color.set(0xffffff);
     }
+    if (isGlass && doors) {
+      material.transparent = true;
+      material.opacity = 0.26;
+      material.depthWrite = false;
+    }
     if (seeThrough) {
       material.transparent = true;
       material.opacity = opacity;
     }
-    if (isGlass) glass.push(mesh);
-    mesh.castShadow = !isGlass && !seeThrough;
-    mesh.receiveShadow = !isGlass && !seeThrough;
-    mesh.frustumCulled = false;
-    mesh.count = 0;
-    if (painted) mesh.setColorAt(0, UNTINTED);
-    group.add(mesh);
-    parts.push({ mesh, painted });
+    for (const section of sections) {
+      const mesh = new THREE.InstancedMesh(section.geometry, material, capacity);
+      if (isGlass) glass.push(mesh);
+      mesh.castShadow = !isGlass && !seeThrough;
+      mesh.receiveShadow = !isGlass && !seeThrough;
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      if (painted) mesh.setColorAt(0, UNTINTED);
+      group.add(mesh);
+      parts.push({ mesh, painted, side: section.side });
+    }
   }
   const halfWidth = Math.max(FLEET_LOOK.minHalfWidth, (bounds.max.x - bounds.min.x) / 2), front = Math.max(FLEET_LOOK.minFrontReach, bounds.max.z), rear = Math.min(FLEET_LOOK.minRearReach, bounds.min.z);
   const fallbackPipe = trafficTailpipe(halfWidth, rear);
@@ -321,7 +335,8 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         rotation.setFromEuler(euler.set(bodyPitch, car.yaw, 0));
         matrix.compose(position.set(car.x, car.y, car.z), rotation, flat);
         for (const part of parts) {
-          part.mesh.setMatrixAt(i, matrix);
+          const door = part.side > 0 ? car.driverDoor : car.passengerDoor;
+          part.mesh.setMatrixAt(i, panelTransform(matrix, part.side, door ?? 0));
           if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
         }
         wheelRig.updateCar(i, car.exhaust?.key ?? i, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds);

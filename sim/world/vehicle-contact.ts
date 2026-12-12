@@ -49,6 +49,7 @@ export const hullReach = ({ yaw, halfWidth, halfLength }: Footprint, nx: number,
 export const VEHICLES = {
   coupe: { mass: 1380, halfWidth: 0.985, halfLength: 2.27, height: 1.28, wheelbase: 2.5, steerAngle: 0.62, dragArea: 0.70, friction: 1.04, rolling: 0.014 },
   sedan: { mass: 1610, halfWidth: 0.98, halfLength: 2.46, height: 1.45 },
+  ambulance: { mass: 2720, halfWidth: 1.085, halfLength: 2.65, height: 2.55 },
   cruiser: { mass: 1870, halfWidth: 0.93, halfLength: 2.55, height: 1.58 },
 } as const;
 

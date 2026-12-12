@@ -386,7 +386,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
       s.playVaried('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);
       s.cameraRig.shakeCar(0.25);
-      s.garageSession.flash(evt.level === 1 ? 'PULL OVER  ★' : `WANTED  ${'★'.repeat(evt.level)}`, 'wanted');
+      s.garageSession.flash(evt.level === 1 && s.sim.primaryHuman().player.mode.kind === 'driving' ? 'PULL OVER  ★' : `WANTED  ${'★'.repeat(evt.level)}`, 'wanted');
     } else if (evt.kind === 'escaped') {
       const stars = '★'.repeat(Math.max(1, Math.min(5, evt.level)));
       s.combatSfx.playPursuitEscaped(evt.level);

@@ -426,6 +426,13 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     },
     syncVehicles(vehicles, ignoreVehicleId = null) {
       let dirty = false;
+      const present = new Set(vehicles.map((v) => v.id));
+      for (const [id, entry] of vehicleColliders) {
+        if (present.has(id)) continue;
+        world.removeCollider(entry.col, false);
+        vehicleColliders.delete(id);
+        dirty = true;
+      }
       for (const v of vehicles) {
         let entry = vehicleColliders.get(v.id);
         const spec = VEHICLES[v.kind];

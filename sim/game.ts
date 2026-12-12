@@ -1,5 +1,7 @@
+import { createStreetFleet } from './street-fleet.ts';
+import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
-import { beginBoarding, stepVehicleTransition } from './boarding.ts';
+import { stepVehicleTransition } from './boarding.ts';
 import { applyPoliceEvents, BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
 import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
@@ -20,7 +22,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -79,6 +81,7 @@ export interface CoastlineSim {
   loot: LootState;
   zone: ZoneState;
   readonly police: Police;
+  readonly street: ReturnType<typeof createStreetFleet>;
   addHuman(id: number, name: string): HumanActor;
   removeHuman(id: number): void;
   primaryHuman(): HumanActor;
@@ -103,7 +106,7 @@ export function carInputFromFrame(frame: InputFrame): CarInput {
   };
 }
 
-export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | null; malibu?: MalibuWorld; initialMode?: GameMode; startInCar?: boolean } = {}): CoastlineSim {
+export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number; RAPIER?: Rapier | null; malibu?: MalibuWorld; initialMode?: GameMode; startInCar?: boolean } = {}): CoastlineSim {
   const seed = options.seed ?? 4242;
   const world = createWorld(options.malibu);
   const map = world.map;
@@ -114,6 +117,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
   const bots: BotActor[] = [];
   const vehicles = spawnVehicles(map.vehicleSpawns, world);
   const police = createPolice(world.malibu);
+  const street = createStreetFleet(world, vehicles, police, options.traffic ?? []);
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
   const supplyDrops = createSupplyDropState();
@@ -175,6 +179,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     const out: CombatTarget[] = [];
     for (const h of humans.values()) out.push(h);
     for (const b of bots) out.push(b);
+    if (mode === 'freeroam') out.push(...street.patrols.targets());
     return out;
   };
 
@@ -240,7 +245,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     set loot(next) { loot = next; },
     get zone() { return zone; },
     set zone(next) { zone = next; },
-    police,
+    police, street,
     addHuman(id, name) {
       const existing = humans.get(id);
       if (existing) return existing;
@@ -276,6 +281,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       sim.mode = nextMode;
       rng = createRng(seed + sim.tick + (nextMode === 'br' ? 997 : 31));
       resetVehicles();
+      street.reset();
       const firstCar = vehicles[0]?.car ?? footProxyCar;
       clearHeat(police, world.malibu, firstCar);
       loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(10), world);
@@ -361,8 +367,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         if (g && mode === 'freeroam') return { kind: 'garage', label: `Garage · ${g.name}`, garage: g };
         return null;
       }
-      const veh = nearestEnterableVehicle(vehicles, p.x, p.y, p.z);
-      if (veh) return { kind: 'vehicle', label: '[F] Enter Malibu Coupe', vehicleId: veh.id };
+      const veh = street.nearest(p);
+      if (veh) return { kind: 'vehicle', label: street.label(veh), vehicleId: veh.id };
       const chest = nearestClosedChest(loot, p.x, p.y, p.z);
       if (chest) {
         const progress = h.openingChestId === chest.id && h.openingTotal > 0 ? 1 - h.openingRemaining / h.openingTotal : 0;
@@ -446,16 +452,13 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       }
 
       if (modeRequest) events.push(...sim.switchMode(modeRequest));
-
       const driverFrames = new Map<number, InputFrame>();
       const elimHandler = onEliminated(events);
 
+      street.refresh(mode === 'freeroam');
       if (world.phys) {
         world.phys.syncBuiltPieces(builds.pieces, builds.version);
-        world.phys.syncVehicles(
-          vehicles.map((v) => ({ id: v.id, kind: v.kind, x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw })),
-          null,
-        );
+        world.phys.syncVehicles(street.fleet.map((v) => ({ id: v.id, kind: v.kind, x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw })));
       }
 
       for (const h of humans.values()) {
@@ -506,7 +509,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         const interactPressed = (frame.b & BTN.INTERACT_P) !== 0;
 
         if (p.mode.kind === 'entering-vehicle') world.dynamicColliders = builds.pieces.map((bp) => buildPieceBox(bp));
-        const transitioning = stepVehicleTransition(h.id, p, vehicles, world, DT, events, frame);
+        const transitioning = stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame);
         world.dynamicColliders = [];
         if (transitioning) continue;
 
@@ -531,17 +534,17 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           }
         } else if (p.alive) {
           const builtBoxes = builds.pieces.map((bp) => buildPieceBox(bp));
-          world.dynamicColliders = [...vehicleCoverColliders(vehicles), ...builtBoxes];
+          world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builtBoxes];
           stepPlayerOnFoot(p, frame, world, DT, h.inv.using !== null);
           world.dynamicColliders = [];
           tryAutoPickups(h.id, p, h.inv, events);
           h.inBrBeacon = false;
 
           if (interactPressed) {
-            const veh = nearestEnterableVehicle(vehicles, p.x, p.y, p.z);
+            const veh = street.nearest(p);
             if (veh) {
               world.dynamicColliders = builtBoxes;
-              const started = beginBoarding(h.id, p, veh, vehicles, world, frame.b);
+              const started = street.board(h.id, p, veh, frame.b, events);
               world.dynamicColliders = [];
               if (started) {
                 h.lastVehicleId = veh.id;
@@ -619,7 +622,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
                 let hitCop = false, copWrecked = false, hitCivilian = false;
                 for (let ei = eventsBeforeShot; ei < events.length; ei++) {
                   const ev = events[ei];
-                  if (ev?.kind === 'hit') { const hitBot = bots.find((b) => b.id === ev.targetId); if (hitBot) alertBot(hitBot, p.x, p.z); }
+                  if (ev?.kind === 'hit') { const hitBot = bots.find((b) => b.id === ev.targetId); if (hitBot) alertBot(hitBot, p.x, p.z); else if (street.patrols.isOfficer(ev.targetId)) hitCop = true; }
                   else if (ev?.kind === 'vehicle-hit') { if (ev.copId !== null) hitCop = true; else hitCivilian = true; }
                   else if (ev?.kind === 'cop-wrecked') copWrecked = true;
                 }
@@ -712,7 +715,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         bot.inv.cooldown = Math.max(0, bot.inv.cooldown - DT);
         if (bot.inv.reloading > 0) { bot.inv.reloading -= DT; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
         const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, { freeroam: !brStorm, vehicles, builds, dropSites });
-        world.dynamicColliders = [...vehicleCoverColliders(vehicles), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
+        world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);
@@ -748,7 +751,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom), primary, driven ?? null, world, events);
+        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven), primary, driven ?? null, world, events);
+        street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;
         if (stepZone(zone, map.brRadius, rng, DT)) events.push({ kind: 'zone-closing', phase: zone.phase + 1 });

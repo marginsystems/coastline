@@ -257,7 +257,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         x: focusX,
         z: focusZ,
         yaw: focusYaw,
-        wanted: sim.police.heat.level,
+        driving, wanted: sim.police.heat.level,
         evade: evadeShare(sim.police),
         bust: bustShare(sim.police),
         pullOver: pullOverShare(sim.police),

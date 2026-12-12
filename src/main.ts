@@ -17,7 +17,8 @@ import { wheelRoadOffset } from '../sim/suspension.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { evadeShare, POLICE } from '../sim/world/police.ts';
-import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
+import { emergencyView } from './world/open-world/emergency.ts';
+import { pushOutOfBlocks } from '../sim/world/world.ts';
 import { carGroundAt } from '../sim/world/wheel-ground.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
@@ -125,7 +126,7 @@ async function boot(): Promise<void> {
   ]) stage.hideFromAo(overlay);
   progress.setTarget(0.87, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
   await progress.yieldFrame();
-  const sim = createCoastlineSim({ seed: 4242, RAPIER, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
+  const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   const initialVeh = sim.vehicles[0];
   if (initialVeh) initialVeh.paint = heroPaint;
   const hud = createRainlineHud(hudRoot);
@@ -320,6 +321,7 @@ async function boot(): Promise<void> {
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
+  const emergency = emergencyView(stage.scene, rigPool);
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
   const extraDots: MapDot[] = [];
@@ -384,7 +386,7 @@ async function boot(): Promise<void> {
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
     if (heroBefore) {
-      openWorld.activity.step(elapsed, dt, heroBefore.car);
+      openWorld.activity.step(elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player);
     }
 
     footCandidates.length = 0;
@@ -487,7 +489,9 @@ async function boot(): Promise<void> {
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
     if (heroVeh) {
+      carVisual.root.visible = heroVeh.kind === 'coupe';
       if (heroVeh.id !== heroVehicleId) {
+        prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
         heroVehicleId = heroVeh.id;
         heroPaint = heroVeh.paint;
         carVisual.setPaint?.(heroVeh.paint);
@@ -601,7 +605,7 @@ async function boot(): Promise<void> {
     if (parkedFleet) {
       parkedList.length = 0;
       for (const v of sim.vehicles) {
-        if (heroVeh && v.id === heroVeh.id) continue;
+        if (v.kind !== 'coupe' || (heroVeh && v.id === heroVeh.id)) continue;
         parkedList.push({
           x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch,
           paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
@@ -618,17 +622,11 @@ async function boot(): Promise<void> {
       }
       parkedFleet.update(parkedList, elapsed, stage.camera, exhaustOffer);
     }
-    if (copFleet) {
-      copList.length = 0;
-      for (const cop of sim.mode === 'freeroam' ? sim.police.cops : []) {
-        copList.push({
-          x: cop.x, y: groundHeight(sim.world.malibu, cop.x, cop.z), z: cop.z, yaw: cop.yaw, pitch: 0,
-          paint: null, strobe: cop.mode === 'chase' || sim.police.heat.level > 0, dim: cop.mode === 'wrecked',
-          exhaust: { key: cop, speed: cop.speed },
-        });
-      }
-      copFleet.update(copList, elapsed, stage.camera, exhaustOffer);
-    }
+    activeActorIds.clear();
+    copList.length = 0;
+    openWorld.activity.claimed.length = 0;
+    emergency(sim, activeActorIds, openWorld.activity.claimed, copList, groundProbe, dt, elapsed);
+    copFleet?.update(copList, elapsed, stage.camera, exhaustOffer);
 
     openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, elapsed, stage.camera, exhaustOffer, (offer) =>
       openWorld.visitors(focusX, focusZ, elapsed, tier.treeDetailMetres, offer),
@@ -639,7 +637,6 @@ async function boot(): Promise<void> {
     carFx.update(dt, exposedRain);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 
-    activeActorIds.clear();
     for (const h of sim.humans.values()) {
       activeActorIds.add(h.id);
       const rig = rigPool.getOrCreate(h.id);

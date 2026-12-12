@@ -61,6 +61,7 @@ export interface Vehicle {
   readonly id: number;
   readonly kind: VehicleKind;
   readonly spawn: VehicleSpawn;
+  readonly livery?: number | null;
   paint: string;
   tune: CarTune;
   driverId: number | null;

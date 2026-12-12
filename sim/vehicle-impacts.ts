@@ -4,7 +4,9 @@ import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts
 import type { LootState, LootWorldQuery } from './loot.ts';
 import { launchPlayerRagdoll } from './player.ts';
 import type { Vehicle } from './vehicles.ts';
-import type { Cop } from './world/police.ts';
+import { DT } from './clock.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
+import { POLICE, type Cop } from './world/police.ts';
 import type { World } from './world.ts';
 
 export const IMPACT_RULES = {
@@ -13,7 +15,8 @@ export const IMPACT_RULES = {
   maxDamage: 92,
   minDamage: 14,
   carRadius: 2.15,
-  copRadius: 2.15,
+  clearance: 0.39,
+  arrest: 0.52,
 } as const;
 
 export function strikeTargetWithVehicle(
@@ -76,8 +79,15 @@ export function resolveCopPedestrianHits(
     const copGround = world.groundAt(cop.x, cop.z);
     for (const t of targets) {
       if (!t.player.alive || t.player.mode.kind !== 'on-foot' || t.player.ragdoll) continue;
-      if (M.hypot(t.player.x - cop.x, t.player.z - cop.z) < IMPACT_RULES.copRadius && Math.abs(t.player.y - copGround) < 1.8) {
-        strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', t, cop.x, cop.z, vx, vz, cop.speed, vehicles, loot, onEliminated, events, world);
+      const dx = t.player.x - cop.x, dz = t.player.z - cop.z;
+      const side = dx * M.cos(cop.yaw) - dz * M.sin(cop.yaw);
+      const ahead = dz * M.cos(cop.yaw) + dx * M.sin(cop.yaw);
+      if (ahead < 0 || ahead > VEHICLES.cruiser.halfLength + IMPACT_RULES.clearance + cop.speed * DT
+        || Math.abs(side) > VEHICLES.cruiser.halfWidth + IMPACT_RULES.clearance || Math.abs(t.player.y - copGround) >= VEHICLES.cruiser.height) continue;
+      if (strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', t, cop.x, cop.z, vx, vz, cop.speed, vehicles, loot, onEliminated, events, world)) {
+        cop.speed *= IMPACT_RULES.arrest;
+        cop.hitCooldown = POLICE.hitCooldownSeconds;
+        break;
       }
     }
   }

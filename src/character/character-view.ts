@@ -41,6 +41,7 @@ export interface CharacterUpdateContext {
   readonly openingChest: boolean;
   readonly consuming: boolean;
   readonly vehicle?: Vehicle;
+  readonly passenger?: boolean;
   readonly steerAngle: number;
   readonly ground: GroundProbe | null;
   readonly skipFootIk?: boolean;
@@ -527,7 +528,7 @@ export class CharacterRig {
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
     this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
 
-    this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle);
+    this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ctx.passenger);
 
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';
@@ -543,7 +544,7 @@ export class CharacterRig {
 
 export interface CharacterRigPool {
   readonly assets: CharacterAssets;
-  getOrCreate(id: number, tintHex?: number): CharacterRig;
+  getOrCreate(id: number, tintHex?: number, grounded?: boolean): CharacterRig;
   prune(activeIds: ReadonlySet<number>): void;
 }
 
@@ -553,10 +554,10 @@ export async function createCharacterRigPool(scene: THREE.Scene): Promise<Charac
   const contact = contactShadowTexture();
   return {
     assets,
-    getOrCreate(id, tintHex) {
+    getOrCreate(id, tintHex, grounded) {
       let rig = rigs.get(id);
       if (!rig) {
-        rig = new CharacterRig(assets, scene, tintHex, id === 1 ? contact : undefined);
+        rig = new CharacterRig(assets, scene, tintHex, id === 1 || grounded ? contact : undefined);
         rigs.set(id, rig);
       }
       return rig;

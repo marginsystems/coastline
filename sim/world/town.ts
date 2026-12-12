@@ -212,6 +212,9 @@ export function bumpPedestrian(ped: Pedestrian, car: CarState, fromX: number, fr
 }
 
 export interface TownCar {
+  taken?: boolean;
+  integrity?: number;
+  readonly ambulance?: boolean;
   readonly road: Road;
   readonly paint: number;
   s: number; speed: number; turn: number; direction: 1 | -1; x: number; z: number; yaw: number; braking: boolean;
@@ -240,7 +243,7 @@ export function createTownTraffic(world: World): TownCar[] {
     return positions.map((s, index): TownCar => {
       const car: TownCar = { road, s, speed: TOWN.vehicleSpeed, turn: 0, direction: index === 1 ? -1 : 1, x: 0, z: 0, yaw: 0, braking: false, offsetX: 0, offsetZ: 0, shoveX: 0, shoveZ: 0, paint: PAINTS[(index + roadIndex) % PAINTS.length] ?? 0x888888 };
       poseTraffic(car);
-      return car;
+      return index === 2 && roadIndex < 2 ? { ...car, ambulance: true, paint: 0xffffff } : car;
     });
   });
 }
@@ -252,6 +255,7 @@ function signedDistance(car: TownCar, to: number): number {
 
 export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Crossing[], states: readonly SignalState[], dt: number, player?: { readonly x: number; readonly z: number }, world?: World): void {
   for (const car of cars) {
+    if (car.taken || car.integrity === 0) continue;
     settleTraffic(car, dt);
     const road = car.road;
     if (car.turn > 0) {
@@ -273,7 +277,7 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
       if (distance >= 0 && distance < TOWN.carApproach) stop = Math.min(stop, distance);
     }
     for (const other of cars) {
-      if (other === car || other.road !== road || other.direction !== car.direction) continue;
+      if (other.taken || other === car || other.road !== road || other.direction !== car.direction) continue;
       const gap = signedDistance(car, other.s);
       if (gap > 0) stop = Math.min(stop, Math.max(0, gap - TOWN.followingDistance));
     }
@@ -314,7 +318,7 @@ function settleTraffic(car: TownCar, dt: number): void {
 
 function confineTraffic(car: TownCar, world: World | undefined): void {
   if (!world || Math.hypot(car.offsetX, car.offsetZ) < TOWN.movingTolerance) return;
-  const { halfWidth, halfLength, height } = VEHICLES.sedan;
+  const { halfWidth, halfLength, height } = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
   const push = pushOutOfBlocks(world, car.x, car.z, Math.hypot(halfWidth, halfLength), 0, height, { yaw: car.yaw, halfWidth, halfLength });
   if (!push) return;
   car.x += push.x; car.z += push.z;
@@ -324,7 +328,7 @@ function confineTraffic(car: TownCar, world: World | undefined): void {
 }
 
 export function bumpTownTraffic(car: CarState, other: TownCar, bottom: number): number {
-  const player = VEHICLES.coupe, sedan = VEHICLES.sedan;
+  const player = VEHICLES.coupe, sedan = other.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
   if (bottom >= sedan.height || (car.x - other.x) ** 2 + (car.z - other.z) ** 2 > TOWN.impactReach ** 2) return 0;
   const hit = obbOverlap(car.x, car.z, car.yaw, player.halfWidth, player.halfLength, other.x, other.z, other.yaw, sedan.halfWidth, sedan.halfLength);
   if (!hit) return 0;

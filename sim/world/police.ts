@@ -9,6 +9,7 @@ export { obbOverlap } from './vehicle-contact.ts';
 export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
 
 export interface Cop {
+  deployed?: boolean;
   readonly id: number;
   x: number;
   z: number;
@@ -63,6 +64,7 @@ export type PoliceEvent =
 
 export const POLICE = {
   patrolSpeed: 13,
+  dismountDistance: 10, stopForFoot: 7,
   laneShare: 0.45,
   chaseSpeeds: [0, 29, 34, 39, 44, 50],
   maxChasers: [0, 1, 2, 3, 4, 5],
@@ -196,7 +198,7 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
     if (cop.mode !== 'chase') continue;
     const home = roadSample(cop.home.road, roadIndexAt(cop.home.road, cop.home.s));
     const unseen = Math.hypot(cop.x - player.x, cop.z - player.z) > sightRange(0) && Math.hypot(home.x - player.x, home.z - player.z) > sightRange(0);
-    if (unseen) sendHome(cop);
+    if (unseen && !cop.deployed) sendHome(cop);
     else cop.mode = 'returning';
   }
   police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => cop.id <= world.map.patrols.length || cop.mode === 'returning' || cop.mode === 'wrecked'));
@@ -379,7 +381,7 @@ function separateCops(cops: readonly Cop[], world: World): void {
   }
 }
 
-export function stepPolice(police: Police, world: World, car: CarState, dt: number, random: () => number, bottom = 0): PoliceEvent[] {
+export function stepPolice(police: Police, world: World, car: CarState, dt: number, random: () => number, bottom = 0, onFoot = false): PoliceEvent[] {
   const events: PoliceEvent[] = [];
   const heat = police.heat;
   let leashed: Cop[] | null = null;
@@ -402,6 +404,7 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
       }
       continue;
     }
+    if (cop.deployed) { cop.speed = 0; continue; }
     if (cop.mode === 'patrol') stepPatrol(cop, dt);
     else if (cop.mode === 'returning') {
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
@@ -417,7 +420,9 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
     } else {
       const gap = Math.hypot(car.x - cop.x, car.z - cop.z);
       const top = POLICE.chaseSpeeds[heat.level] ?? POLICE.patrolSpeed;
-      if (heat.level === 1) {
+      if (onFoot && gap < POLICE.dismountDistance && (heat.level === 1 || cop.hitCooldown > 0 || cop.id % 2 === 0 || cop.speed < 2)) {
+        drive(cop, world, car.x, car.z, Math.max(0, gap - POLICE.stopForFoot), true, dt);
+      } else if (heat.level === 1) {
         const behindX = car.x - Math.sin(car.yaw) * POLICE.pullOverBehind;
         const behindZ = car.z - Math.cos(car.yaw) * POLICE.pullOverBehind;
         const behindGap = Math.hypot(behindX - cop.x, behindZ - cop.z);
@@ -435,7 +440,7 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
         continue;
       }
     }
-    if (bottom >= VEHICLES.cruiser.height) continue;
+    if (onFoot || bottom >= VEHICLES.cruiser.height) continue;
     const impact = touchPlayer(cop, car, world);
     if (impact < POLICE.hitFrom || cop.hitCooldown > 0) continue;
     cop.hitCooldown = POLICE.hitCooldownSeconds;
@@ -492,7 +497,7 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
   if (heat.level === 1) {
     heat.bustSeconds = Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
     const officerClose = chasers.some((cop) => Math.hypot(cop.x - car.x, cop.z - car.z) < POLICE.pullOverRadius);
-    if (car.speed < POLICE.pullOverSpeed && officerClose) {
+    if (!onFoot && car.speed < POLICE.pullOverSpeed && officerClose) {
       heat.pullOverSeconds += dt;
       if (heat.pullOverSeconds >= POLICE.pullOverSeconds) {
         const crime = heat.lastCrime;
@@ -511,7 +516,7 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
     return events;
   }
   heat.pullOverSeconds = 0;
-  const rate = bustRate(chasers, car);
+  const rate = onFoot ? 0 : bustRate(chasers, car);
   heat.bustSeconds = rate > 0 ? heat.bustSeconds + rate * dt : Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
   if (heat.bustSeconds >= POLICE.bustSeconds) {
     clearHeat(police, world, car);

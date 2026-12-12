@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
+import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { damp, smoothstep } from '../../../sim/math.ts';
-import { bumpPedestrian, bumpTownTraffic, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing } from '../../../sim/world/town.ts';
+import { bumpPedestrian, bumpTownTraffic, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
@@ -38,10 +39,12 @@ export interface TrafficFootHit {
 }
 
 export interface TownActivity {
+  readonly cars: TownCar[];
+  readonly claimed: FleetCar[];
   readonly group: THREE.Group;
   readonly overlays: readonly THREE.Object3D[];
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
-  step(seconds: number, dt: number, player: CarState): void;
+  step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -58,7 +61,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   };
   const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
   const cars = createTownTraffic(world);
-  const vehicleViews: FleetCar[] = [];
+  const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null;
   let disposed = false;
   if (cars.length > 0) {
@@ -84,7 +87,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   let previousDraw: number | null = null;
 
   return {
-    group, overlays, trafficCars: trafficViews,
+    group, overlays, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
     step(seconds, dt, player) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {
@@ -136,9 +139,10 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       walkers.finish();
       if (!fleet) return;
       vehicleViews.length = 0;
+      vehicleViews.push(...claimed);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (!car || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
+        if (!car || car.taken || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
         const wrecked = (trafficHp[i] ?? 140) <= 0;
         vehicleViews.push({ x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
       }
@@ -153,23 +157,23 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
           pedestrian = true;
         }
       }
-      for (const vehicle of cars) impact = Math.max(impact, bumpTownTraffic(car, vehicle, bottom));
+      for (const vehicle of cars) if (!vehicle.taken) impact = Math.max(impact, bumpTownTraffic(car, vehicle, bottom));
       return { pedestrian, impact };
     },
     checkFootHits(actors) {
       const hits: TrafficFootHit[] = [];
       for (const car of cars) {
-        if (car.speed < 3.6) continue;
+        if (car.taken || car.speed < IMPACT_RULES.minHitSpeed) continue;
+        const shape = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
         const sinY = Math.sin(car.yaw);
         const cosY = Math.cos(car.yaw);
         for (const a of actors) {
-          if (Math.abs(a.y) > 1.8) continue;
+          if (Math.abs(a.y) > shape.height) continue;
           const dx = a.x - car.x;
           const dz = a.z - car.z;
-          if (dx * dx + dz * dz > 7.5) continue;
           const lx = dx * cosY - dz * sinY;
           const lz = dx * sinY + dz * cosY;
-          if (Math.abs(lx) < 1.15 && Math.abs(lz) < 2.45) {
+          if (Math.abs(lx) < shape.halfWidth + IMPACT_RULES.clearance && lz >= 0 && lz < shape.halfLength + IMPACT_RULES.clearance) {
             hits.push({ actorId: a.id, carX: car.x, carZ: car.z, carVx: sinY * car.speed, carVz: cosY * car.speed, speed: car.speed });
             car.speed *= 0.55;
             car.braking = true;
@@ -181,10 +185,10 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
     shootTraffic(origin, dir, maxDist, damage) {
       let bestDist = maxDist;
       let hitIndex = -1;
-      const spec = VEHICLES.sedan;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (!car) continue;
+        if (!car || car.taken) continue;
+        const spec = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
         const t = rayHitsVehicleOBB(origin, dir, bestDist, car.x, 0, car.z, car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
         if (t !== null) {
           bestDist = t;
@@ -199,11 +203,12 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       if (snap && next <= 0) snap.wrecked = true;
       const car = cars[hitIndex];
       if (car) {
+        car.integrity = next;
         car.speed *= 0.65;
         car.braking = true;
       }
       return {
-        index: hitIndex,
+        index: cars.slice(0, hitIndex).filter((c) => !c.taken).length,
         x: origin.x + dir.x * bestDist,
         y: origin.y + dir.y * bestDist,
         z: origin.z + dir.z * bestDist,

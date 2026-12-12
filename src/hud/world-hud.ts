@@ -86,6 +86,7 @@ export interface WorldHudView {
   readonly evade: number;
   readonly bust: number;
   readonly pullOver: number;
+  readonly driving?: boolean;
   readonly route: readonly (readonly [number, number])[] | null;
   readonly destination: string;
   readonly metres: number | null;
@@ -473,7 +474,7 @@ export function createWorldHud(world: World): WorldHud {
           star.style.transform = next.transform;
         }
       });
-      const stopping = view.wanted === 1 && view.pullOver > MINIMAP.arrestShowFrom;
+      const stopping = view.driving && view.wanted === 1 && view.pullOver > MINIMAP.arrestShowFrom;
       const stopProgress = stopping ? view.pullOver : view.bust;
       stepSpring(bust, stopProgress, UI_SPRINGS.snappy, dt);
       const bustTransform = `scaleX(${clamp(bust.x, 0, 1).toFixed(3)})`;
@@ -515,7 +516,7 @@ export function createWorldHud(world: World): WorldHud {
               ? 'PULL OVER'
               : escaping
                 ? 'LOSING THEM'
-                : view.wanted === 1
+                : view.driving && view.wanted === 1
                   ? 'PULL OVER  ·  STOP FOR TICKET'
                   : 'WANTED',
       );
