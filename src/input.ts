@@ -53,7 +53,7 @@ export interface Controls {
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
-export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean): Controls {
+export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean, building?: () => boolean): Controls {
   const keys = new Set<string>();
   let mouseLeft = false;
   let mouseRight = false;
@@ -113,6 +113,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
       keys.add(code);
       return;
     }
+    if ((code === 'KeyQ' || code === 'KeyR' || code === 'KeyE') && (building?.() || e.repeat)) return;
     const fresh = !keys.has(code);
     keys.add(code);
     if (!fresh) return;

@@ -206,11 +206,11 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   }
   const buildBar = el('div', 'of-build-bar');
   const buildPills: Record<BuildKind, HTMLElement> = {
-    wall: el('span', 'of-bpill', '[Z] Wall'),
-    ramp: el('span', 'of-bpill', '[X] Ramp'),
-    floor: el('span', 'of-bpill', '[V] Floor'),
+    wall: el('span', 'of-bpill', '[R] Wall'),
+    ramp: el('span', 'of-bpill', '[Q] Stairs'),
+    floor: el('span', 'of-bpill', '[E] Floor'),
   };
-  buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[R] Rotate · LMB Place · RMB Hammer'));
+  buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[T] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
   wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, bottom);
@@ -615,7 +615,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
           hammerSlot.active = nextHammerActive;
           hammerSlot.box.classList.toggle('active', nextHammerActive);
         }
-        const nextHammerCount = buildKind ? buildKind.toUpperCase() : 'Build';
+        const nextHammerCount = buildKind === 'ramp' ? 'STAIRS' : buildKind ? buildKind.toUpperCase() : 'Build';
         if (nextHammerCount !== hammerSlot.countText) {
           hammerSlot.countText = nextHammerCount;
           hammerSlot.count.textContent = nextHammerCount;

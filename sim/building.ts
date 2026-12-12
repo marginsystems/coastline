@@ -9,6 +9,7 @@ export type BuildKind = 'wall' | 'ramp' | 'floor';
 export const BUILD_GRID = {
   cell: 3.2,
   height: 3.0,
+  stairCount: 18,
   thickness: 0.22,
   maxPieces: 96,
   pieceHp: 150,
@@ -16,6 +17,7 @@ export const BUILD_GRID = {
   hammerReach: 4.2,
   hammerEyeHeight: 1.35,
   placeDistance: 4.0,
+  besideCarDistance: 2.65,
   materialCost: 10,
   startMaterials: 300,
   harvestReward: 15,
@@ -29,7 +31,7 @@ export const BUILD_GRID = {
 
 export const BUILD_KIND_LABELS: Readonly<Record<BuildKind, string>> = {
   wall: 'Wall',
-  ramp: 'Ramp',
+  ramp: 'Stairs',
   floor: 'Floor',
 } as const;
 
@@ -165,6 +167,19 @@ export function computeBuildPreview(
   const gy = ground + level * h;
   const snappedYaw = snapYaw90(yaw + extraRotSteps * M.PI * 0.5);
   const valid = isBuildPlacementClear(kind, gx, gy, gz, snappedYaw, world, state, vehicles);
+  if (!valid && kind !== 'wall' && vehicles && M.hypot(px - gx, pz - gz) < BUILD_GRID.placeDistance) {
+    const body = { yaw: 0, halfWidth: cell / 2, halfLength: cell / 2 };
+    const beside = vehicles.some((v) => M.hypot(px - v.car.x, pz - v.car.z) < BUILD_GRID.besideCarDistance
+      && buildOverlapsVehicle(gx, gy, gz, body, v));
+    if (beside && isBuildPlacementClear(kind, gx, gy, gz, snappedYaw, world, state)) {
+      const x = gx + (Math.abs(fx) > Math.abs(fz) ? Math.sign(fx) * cell : 0);
+      const z = gz + (Math.abs(fx) <= Math.abs(fz) ? Math.sign(fz) * cell : 0);
+      const y = world.groundAt(x, z) + level * h;
+      if (isBuildPlacementClear(kind, x, y, z, snappedYaw, world, state, vehicles)) {
+        return { kind, x, y, z, yaw: snappedYaw, valid: true };
+      }
+    }
+  }
   return { kind, x: gx, y: gy, z: gz, yaw: snappedYaw, valid };
 }
 

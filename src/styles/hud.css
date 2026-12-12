@@ -1,28 +1,21 @@
 @font-face {
-  font-family: 'Barlow Condensed';
-  src: url('./fonts/barlow-condensed-600.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 600;
+  font-family: 'Saira';
+  src: url('./fonts/saira-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-stretch: 75% 100%;
   font-display: swap;
 }
 
 @font-face {
-  font-family: 'Barlow Condensed';
-  src: url('./fonts/barlow-condensed-800.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 800;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Manrope';
-  src: url('./fonts/manrope-latin.woff2') format('woff2');
-  font-weight: 400 800;
+  font-family: 'Saira Display';
+  src: url('./fonts/saira-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-variation-settings: 'wdth' 78;
   font-display: swap;
 }
 
 :root {
-  --ui-face: 'Manrope', system-ui, sans-serif;
+  --ui-face: 'Saira', system-ui, sans-serif;
   --ink: #f3f6fb;
   --dim: rgba(243, 246, 251, 0.62);
   --glass: rgba(8, 10, 18, 0.5);
@@ -32,7 +25,7 @@
   --red: #ff5a4a;
   --green: #7dffb0;
   --radius: 6px;
-  --display-face: 'Barlow Condensed', 'Arial Narrow', ui-sans-serif, system-ui, sans-serif;
+  --display-face: 'Saira Display', 'Arial Narrow', ui-sans-serif, system-ui, sans-serif;
   font-family: var(--ui-face);
 }
 

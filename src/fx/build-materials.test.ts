@@ -33,7 +33,9 @@ test('makeFramedBuildGeometry preserves exact BUILD_GRID dimensions while adding
     const slopeY = BUILD_GRID.height * (vz / BUILD_GRID.cell + 0.5);
     maxAboveSlope = Math.max(maxAboveSlope, vy - slopeY);
   }
-  assert.ok(Math.abs(maxAboveSlope) < 1e-4, `expected ramp top face flush with walkable slope, got offset ${maxAboveSlope}`);
+  const halfRise = BUILD_GRID.height / (2 * BUILD_GRID.stairCount);
+  assert.ok(Math.abs(maxAboveSlope - halfRise) < 1e-4, `treads straddle the slope by half a rise, got ${maxAboveSlope}`);
+  assert.ok(rampPos.count >= BUILD_GRID.stairCount * 24);
 
   wall.dispose();
   floor.dispose();
