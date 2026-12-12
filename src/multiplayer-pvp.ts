@@ -15,6 +15,7 @@ import type { GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
+import { classifyBulletImpact } from './fx/ballistic-fx.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
@@ -388,7 +389,12 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         : consumePredictedShield(predictedShields, hit.remote.owaId, hit.remote.player.shield, damage, now);
       const feedback = classifyRemoteHitFeedback(hit.driving, hit.headshot, effectiveShield, damage);
       deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier, hit.remote.player);
-      deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
+      if (deps.fx.spawnSurfaceImpact) {
+        const hitSurface = hit.driving ? 'metal' : feedback.tier === 'shield' || feedback.tier === 'shieldBreak' ? 'shield' : 'flesh';
+        deps.fx.spawnSurfaceImpact(hit.x, hit.y, hit.z, hit.x - evt.ox, hit.y - evt.oy, hit.z - evt.oz, hitSurface, feedback.shieldBroken || hit.headshot);
+      } else {
+        deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
+      }
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();
       else deps.combatSfx.playHit(hit.headshot, false);
@@ -497,10 +503,27 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (sender && !sender.driving) {
           deps.rigPool.getOrCreate(sender.id, 0x38bdf8).kickGun(event.w === 'shotgun' ? 0.14 : 0.08);
         }
-        deps.fx.spawnMuzzleFlash(event.ox, event.oy, event.oz);
-        deps.fx.spawnTracer(event.ox, event.oy, event.oz, event.tx, event.ty, event.tz, event.hs === 1);
-        if (event.imp === 'a') deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 5, 0xff6b5b);
-        else if (event.imp === 'v' || event.imp === 'w') deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
+        deps.fx.spawnMuzzleFlash(event.ox, event.oy, event.oz, event.w);
+        deps.fx.spawnTracer(event.ox, event.oy, event.oz, event.tx, event.ty, event.tz, event.hs === 1, event.w);
+        const dx = event.tx - event.ox;
+        const dy = event.ty - event.oy;
+        const dz = event.tz - event.oz;
+        if (event.imp === 'a') {
+          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, 'flesh', event.hs === 1);
+          else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 5, 0xff6b5b);
+        } else if (event.imp === 'v' || event.imp === 'w') {
+          const surface = event.imp === 'v'
+            ? 'metal'
+            : classifyBulletImpact({
+                impact: 'world',
+                surface: deps.sim.world.surfaceAt(event.tx, event.tz),
+                deepWater: deps.sim.world.isDeepWater(event.tx, event.tz),
+                heightAboveGround: event.ty - deps.sim.world.groundAt(event.tx, event.tz),
+              });
+          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper');
+          else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
+          deps.combatSfx.playBulletImpact?.(surface, Math.hypot(event.tx - me.player.x, event.tz - me.player.z));
+        }
         deps.combatSfx.playShot(event.w, Math.hypot(event.ox - me.player.x, event.oz - me.player.z));
       } else if (event.k === 'hit' && myId && event.to === myId) {
         const minMs = WEAPONS[event.w].interval * 1000 * PVP_RULES.incomingHitMinRatio;
@@ -577,13 +600,17 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           deps.sim.builds.pieces.splice(idx, 1);
           deps.sim.builds.version++;
           deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
-          deps.fx.spawnImpactSparks(
-            piece.x,
-            piece.y + BUILD_GRID.height * 0.5,
-            piece.z,
-            PVP_RULES.remoteBreakSparkCount,
-            PVP_RULES.remoteBreakSparkColor,
-          );
+          if (deps.fx.spawnSurfaceImpact) {
+            deps.fx.spawnSurfaceImpact(piece.x, piece.y + BUILD_GRID.height * 0.5, piece.z, 0, -0.3, 0, 'wood', true);
+          } else {
+            deps.fx.spawnImpactSparks(
+              piece.x,
+              piece.y + BUILD_GRID.height * 0.5,
+              piece.z,
+              PVP_RULES.remoteBreakSparkCount,
+              PVP_RULES.remoteBreakSparkColor,
+            );
+          }
           if (Math.hypot(piece.x - me.player.x, piece.z - me.player.z) < PVP_RULES.remoteBuildHearingRange) {
             deps.combatSfx.playHammer(true);
           }

@@ -5,6 +5,13 @@ import type { LootChest, LootItem } from '../../sim/loot.ts';
 import type { FallingDrop } from '../../sim/supply-drops.ts';
 import { rarityDef, type Rarity, type WeaponId } from '../../sim/weapons.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+import {
+  BALLISTIC_FX,
+  createBallisticFx,
+  MUZZLE_FLASH_SCALE,
+  type BallisticFxStats,
+  type BulletSurface,
+} from './ballistic-fx.ts';
 
 export const LOOT_BEAM_TUNE = {
   rareHeight: 2.2,
@@ -44,43 +51,27 @@ export const BUILD_DAMAGE_FX = {
 } as const;
 
 export const FX_LIMITS = {
-  maxTracers: 48,
-  maxBursts: 120,
-  sparkMinLife: 0.22,
-  sparkLifeSpan: 0.18,
-  explosionMinLife: 0.7,
-  explosionLifeSpan: 0.45,
+  maxTracers: BALLISTIC_FX.maxTracers,
+  maxBursts: BALLISTIC_FX.sparkCapacity,
+  maxShells: BALLISTIC_FX.maxShells,
+  maxRipples: BALLISTIC_FX.maxRipples,
+  muzzleFlashSeconds: 0.042,
 } as const;
-
-interface Tracer {
-  readonly line: THREE.Line;
-  readonly material: THREE.LineBasicMaterial;
-  life: number;
-}
-
-interface BurstOrb {
-  readonly mesh: THREE.Mesh;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  readonly maxLife: number;
-  readonly startScale: number;
-  readonly endScale: number;
-  readonly gravity: number;
-}
 
 export interface WorldFx {
   readonly group: THREE.Group;
   readonly overlays: THREE.Object3D[];
-  spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean): void;
-  spawnMuzzleFlash(x: number, y: number, z: number): void;
+  spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
+  spawnMuzzleFlash(x: number, y: number, z: number, weapon?: WeaponId): void;
+  spawnShellCasing?(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId): void;
+  spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean): void;
   spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
   spawnExplosion(x: number, y: number, z: number): void;
   syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number): void;
   syncSupplyDrops(drops: readonly FallingDrop[], seconds: number): void;
   syncBuilds(pieces: readonly BuildPiece[], preview: BuildPreview | null): void;
   update(dt: number): void;
+  ballisticStats?(): BallisticFxStats;
 }
 
 function makeBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
@@ -109,9 +100,9 @@ export function createWorldFx(
 ): WorldFx {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
-  const tracers: Tracer[] = [];
-  const bursts: BurstOrb[] = [];
-  const orbGeo = new THREE.SphereGeometry(0.18, 8, 6);
+  const ballistic = createBallisticFx();
+  group.add(ballistic.group);
+  overlays.push(...ballistic.overlays);
   const flashCoreGeo = new THREE.SphereGeometry(0.048, 10, 8);
   const flashStarGeo = new THREE.PlaneGeometry(0.17, 0.042);
   const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xfff1be, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -143,7 +134,11 @@ export function createWorldFx(
   const lootEntries = new Map<number, { readonly root: THREE.Group; readonly spin: THREE.Object3D; readonly ring: THREE.Mesh; readonly beam: THREE.Mesh | null; readonly beamOpacity: number }>();
   const chestEntries = new Map<number, { readonly root: THREE.Group; lid: THREE.Object3D | null; opened: boolean; beacon: THREE.Object3D | null; readonly fallbackMat: THREE.Material | null }>();
   const dropEntries = new Map<number, { readonly root: THREE.Group; readonly flare: THREE.Mesh; readonly fallbackMat: THREE.Material | null }>();
-  const buildMeshes = new Map<number, THREE.Mesh>();
+  const buildMeshes = new Map<number, { readonly mesh: THREE.Mesh; lastHpRatio: number }>();
+  const activeLootIds = new Set<number>();
+  const activeChestIds = new Set<number>();
+  const activeDropIds = new Set<number>();
+  const activeBuildIds = new Set<number>();
 
   const clearChestEntries = (): void => {
     for (const entry of chestEntries.values()) {
@@ -223,38 +218,16 @@ export function createWorldFx(
     blending: THREE.AdditiveBlending,
   });
 
-  const pushBurst = (entry: BurstOrb): void => {
-    while (bursts.length >= FX_LIMITS.maxBursts) {
-      const oldest = bursts.shift();
-      if (!oldest) break;
-      group.remove(oldest.mesh);
-      if (oldest.mesh.material instanceof THREE.Material) oldest.mesh.material.dispose();
-    }
-    bursts.push(entry);
-  };
-
   return {
     group,
     overlays,
-    spawnTracer(ox, oy, oz, tx, ty, tz, headshot) {
-      while (tracers.length >= FX_LIMITS.maxTracers) {
-        const oldest = tracers.shift();
-        if (!oldest) break;
-        group.remove(oldest.line);
-        oldest.line.geometry.dispose();
-        oldest.material.dispose();
-      }
-      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, oy, oz), new THREE.Vector3(tx, ty, tz)]);
-      const mat = new THREE.LineBasicMaterial({ color: headshot ? 0xf59e0b : 0xfef08a, transparent: true, opacity: 0.92 });
-      const line = new THREE.Line(geo, mat);
-      line.layers.set(UNREFLECTED_LAYER);
-      group.add(line);
-      tracers.push({ line, material: mat, life: 0.085 });
+    spawnTracer(ox, oy, oz, tx, ty, tz, headshot, weapon = 'ar') {
+      ballistic.spawnTracer(ox, oy, oz, tx, ty, tz, headshot, weapon);
     },
     syncLoot(items, chests, seconds) {
-      const activeIds = new Set<number>();
+      activeLootIds.clear();
       for (const item of items) {
-        activeIds.add(item.id);
+        activeLootIds.add(item.id);
         let entry = lootEntries.get(item.id);
         if (!entry) {
           const root = new THREE.Group();
@@ -339,7 +312,7 @@ export function createWorldFx(
       }
 
       for (const [id, entry] of lootEntries.entries()) {
-        if (!activeIds.has(id)) {
+        if (!activeLootIds.has(id)) {
           lootGroup.remove(entry.root);
           removeOverlay(entry.ring);
           if (entry.ring.material instanceof THREE.MeshBasicMaterial) entry.ring.material.dispose();
@@ -351,7 +324,7 @@ export function createWorldFx(
         }
       }
 
-      const activeChestIds = new Set<number>();
+      activeChestIds.clear();
       for (const chest of chests) {
         activeChestIds.add(chest.id);
         let entry = chestEntries.get(chest.id);
@@ -411,9 +384,9 @@ export function createWorldFx(
       }
     },
     syncSupplyDrops(drops, seconds) {
-      const activeIds = new Set<number>();
+      activeDropIds.clear();
       for (const d of drops) {
-        activeIds.add(d.id);
+        activeDropIds.add(d.id);
         let entry = dropEntries.get(d.id);
         if (!entry) {
           const obj = new THREE.Group();
@@ -446,7 +419,7 @@ export function createWorldFx(
         entry.root.rotation.set(Math.sin(seconds * 1.4 + d.id) * 0.08, d.yaw, Math.cos(seconds * 1.1 + d.id) * 0.08);
       }
       for (const [id, entry] of dropEntries.entries()) {
-        if (!activeIds.has(id)) {
+        if (!activeDropIds.has(id)) {
           dropGroup.remove(entry.root);
           removeOverlay(entry.flare);
           entry.fallbackMat?.dispose();
@@ -455,42 +428,44 @@ export function createWorldFx(
       }
     },
     syncBuilds(pieces, preview) {
-      const activeIds = new Set<number>();
+      activeBuildIds.clear();
       for (const p of pieces) {
-        activeIds.add(p.id);
-        let mesh = buildMeshes.get(p.id);
-        if (!mesh) {
+        activeBuildIds.add(p.id);
+        let entry = buildMeshes.get(p.id);
+        if (!entry) {
           const mat = new THREE.MeshStandardMaterial({ color: 0xb68652, roughness: 0.84, metalness: 0.04 });
-          mesh = new THREE.Mesh(buildGeos[p.kind], mat);
+          const mesh = new THREE.Mesh(buildGeos[p.kind], mat);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           buildGroup.add(mesh);
-          buildMeshes.set(p.id, mesh);
+          entry = { mesh, lastHpRatio: -1 };
+          buildMeshes.set(p.id, entry);
         }
-        mesh.position.set(p.x, p.y, p.z);
-        mesh.rotation.set(0, p.yaw, 0);
+        entry.mesh.position.set(p.x, p.y, p.z);
+        entry.mesh.rotation.set(0, p.yaw, 0);
         const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
-        const shade = BUILD_DAMAGE_FX.minShade + (1 - BUILD_DAMAGE_FX.minShade) * hpRatio;
-        if (mesh.material instanceof THREE.MeshStandardMaterial) {
-          mesh.material.color.setRGB(
+        if (Math.abs(hpRatio - entry.lastHpRatio) > 0.002 && entry.mesh.material instanceof THREE.MeshStandardMaterial) {
+          entry.lastHpRatio = hpRatio;
+          const shade = BUILD_DAMAGE_FX.minShade + (1 - BUILD_DAMAGE_FX.minShade) * hpRatio;
+          entry.mesh.material.color.setRGB(
             BUILD_DAMAGE_FX.baseR * shade,
             BUILD_DAMAGE_FX.baseG * shade,
             BUILD_DAMAGE_FX.baseB * shade,
             THREE.SRGBColorSpace,
           );
-          mesh.material.roughness = hpRatio < 1 ? BUILD_DAMAGE_FX.damagedRoughness : BUILD_DAMAGE_FX.intactRoughness;
+          entry.mesh.material.roughness = hpRatio < 1 ? BUILD_DAMAGE_FX.damagedRoughness : BUILD_DAMAGE_FX.intactRoughness;
           if (hpRatio <= BUILD_DAMAGE_FX.criticalShare) {
-            mesh.material.emissive.setHex(BUILD_DAMAGE_FX.criticalEmissive);
-            mesh.material.emissiveIntensity = BUILD_DAMAGE_FX.criticalIntensity * (1 - hpRatio / BUILD_DAMAGE_FX.criticalShare);
-          } else if (mesh.material.emissiveIntensity > 0) {
-            mesh.material.emissiveIntensity = 0;
+            entry.mesh.material.emissive.setHex(BUILD_DAMAGE_FX.criticalEmissive);
+            entry.mesh.material.emissiveIntensity = BUILD_DAMAGE_FX.criticalIntensity * (1 - hpRatio / BUILD_DAMAGE_FX.criticalShare);
+          } else if (entry.mesh.material.emissiveIntensity > 0) {
+            entry.mesh.material.emissiveIntensity = 0;
           }
         }
       }
-      for (const [id, mesh] of buildMeshes.entries()) {
-        if (!activeIds.has(id)) {
-          buildGroup.remove(mesh);
-          if (mesh.material instanceof THREE.MeshStandardMaterial) mesh.material.dispose();
+      for (const [id, entry] of buildMeshes.entries()) {
+        if (!activeBuildIds.has(id)) {
+          buildGroup.remove(entry.mesh);
+          if (entry.mesh.material instanceof THREE.MeshStandardMaterial) entry.mesh.material.dispose();
           buildMeshes.delete(id);
         }
       }
@@ -505,101 +480,36 @@ export function createWorldFx(
         ghostMesh.visible = false;
       }
     },
-    spawnMuzzleFlash(x, y, z) {
+    spawnMuzzleFlash(x, y, z, weapon = 'ar') {
+      const scale = MUZZLE_FLASH_SCALE[weapon];
       muzzleMesh.position.set(x, y, z);
       muzzleMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-      muzzleMesh.scale.setScalar(0.65 + Math.random() * 0.45);
+      muzzleMesh.scale.setScalar((0.68 + Math.random() * 0.42) * scale);
       muzzleMesh.visible = true;
-      muzzleTimer = 0.038;
+      muzzleTimer = FX_LIMITS.muzzleFlashSeconds;
+      ballistic.flashMuzzleLight(x, y, z, weapon);
+    },
+    spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar') {
+      ballistic.spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon);
+    },
+    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false) {
+      ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense);
     },
     spawnImpactSparks(x, y, z, count = 6, color = 0xffcf5c) {
-      for (let i = 0; i < count; i++) {
-        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-        const mesh = new THREE.Mesh(orbGeo, mat);
-        mesh.position.set(x, y, z);
-        mesh.layers.set(UNREFLECTED_LAYER);
-        group.add(mesh);
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 2.5 + Math.random() * 5.5;
-        const life = FX_LIMITS.sparkMinLife + Math.random() * FX_LIMITS.sparkLifeSpan;
-        pushBurst({
-          mesh,
-          vx: Math.cos(ang) * spd,
-          vy: 1.5 + Math.random() * 4.2,
-          vz: Math.sin(ang) * spd,
-          life,
-          maxLife: life,
-          startScale: 0.35,
-          endScale: 0.04,
-          gravity: 14,
-        });
-      }
+      ballistic.spawnSparks(x, y, z, count, color);
     },
     spawnExplosion(x, y, z) {
-      const fireMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
-      const fire = new THREE.Mesh(orbGeo, fireMat);
-      fire.position.set(x, y, z);
-      fire.layers.set(UNREFLECTED_LAYER);
-      group.add(fire);
-      pushBurst({ mesh: fire, vx: 0, vy: 2.2, vz: 0, life: 0.55, maxLife: 0.55, startScale: 3.5, endScale: 16.5, gravity: -1.5 });
-      for (let i = 0; i < 16; i++) {
-        const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffb347 : 0x333740, transparent: true, opacity: 0.9, depthWrite: false });
-        const mesh = new THREE.Mesh(orbGeo, mat);
-        mesh.position.set(x, y, z);
-        mesh.layers.set(UNREFLECTED_LAYER);
-        group.add(mesh);
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 4 + Math.random() * 9;
-        const life = FX_LIMITS.explosionMinLife + Math.random() * FX_LIMITS.explosionLifeSpan;
-        pushBurst({
-          mesh,
-          vx: Math.cos(ang) * spd,
-          vy: 4 + Math.random() * 8,
-          vz: Math.sin(ang) * spd,
-          life,
-          maxLife: life,
-          startScale: 0.9,
-          endScale: 3.2,
-          gravity: 11,
-        });
-      }
+      ballistic.spawnExplosionBurst(x, y, z);
     },
     update(dt) {
       if (muzzleTimer > 0) {
         muzzleTimer -= dt;
         if (muzzleTimer <= 0) muzzleMesh.visible = false;
       }
-      for (let i = tracers.length - 1; i >= 0; i--) {
-        const t = tracers[i];
-        if (!t) continue;
-        t.life -= dt;
-        if (t.life <= 0) {
-          group.remove(t.line);
-          t.line.geometry.dispose();
-          t.material.dispose();
-          tracers.splice(i, 1);
-        }
-      }
-      for (let i = bursts.length - 1; i >= 0; i--) {
-        const b = bursts[i];
-        if (!b) continue;
-        b.life -= dt;
-        if (b.life <= 0) {
-          group.remove(b.mesh);
-          if (b.mesh.material instanceof THREE.Material) b.mesh.material.dispose();
-          bursts.splice(i, 1);
-          continue;
-        }
-        b.vy -= b.gravity * dt;
-        b.mesh.position.x += b.vx * dt;
-        b.mesh.position.y += b.vy * dt;
-        b.mesh.position.z += b.vz * dt;
-        const u = 1 - b.life / b.maxLife;
-        b.mesh.scale.setScalar(b.startScale + (b.endScale - b.startScale) * u);
-        if (b.mesh.material instanceof THREE.MeshBasicMaterial) {
-          b.mesh.material.opacity = Math.max(0, 1 - u);
-        }
-      }
+      ballistic.update(dt);
+    },
+    ballisticStats() {
+      return ballistic.stats();
     },
   };
 }

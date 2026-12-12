@@ -5,11 +5,13 @@ import { SIM_RULES, type CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
+import { WORLD_PHYS } from '../sim/world.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
 import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
+import { classifyBulletImpact, waterSurfaceHit } from './fx/ballistic-fx.ts';
 import { wreckShake, type VehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { CombatIndicators } from './hud/combat-indicators.ts';
@@ -69,6 +71,7 @@ const SIM_EVENT_TUNE = {
   driftFailVolume: 0.62,
   driftFailToastMinPoints: 100,
   bestDriftMinPoints: 500,
+  botMuzzleFlashRange: 65,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -122,6 +125,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       let ox = evt.ox;
       let oy = evt.oy;
       let oz = evt.oz;
+      const listener = s.sim.primaryHuman().player;
       if (evt.actorId === 1) {
         const rig = s.rigPool.getOrCreate(1);
         rig.muzzleWorld(muzzlePos);
@@ -129,7 +133,11 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           ox = muzzlePos.x;
           oy = muzzlePos.y;
           oz = muzzlePos.z;
-          if (evt.kind === 'weapon-fired') s.fx.spawnMuzzleFlash(ox, oy, oz);
+          if (evt.kind === 'weapon-fired') {
+            s.fx.spawnMuzzleFlash(ox, oy, oz, evt.weapon);
+            s.fx.spawnShellCasing?.(ox, oy, oz, Math.sin(listener.yaw), Math.cos(listener.yaw), s.sim.world.groundAt(listener.x, listener.z), evt.weapon);
+            s.combatSfx.playShellClink?.(s.sim.world.surfaceAt(listener.x, listener.z));
+          }
         }
         if (evt.kind === 'weapon-fired') {
           const kick = evt.weapon === 'shotgun' || evt.weapon === 'sniper' ? SHOT_KICK[evt.weapon] : SHOT_KICK.standard;
@@ -139,8 +147,11 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
       }
       if (evt.kind === 'weapon-fired') {
-        const listener = s.sim.primaryHuman().player;
-        s.combatSfx.playShot(evt.weapon, Math.hypot(ox - listener.x, oz - listener.z));
+        const shotDist = Math.hypot(ox - listener.x, oz - listener.z);
+        if (evt.actorId !== 1 && shotDist <= SIM_EVENT_TUNE.botMuzzleFlashRange) {
+          s.fx.spawnMuzzleFlash(ox, oy, oz, evt.weapon);
+        }
+        s.combatSfx.playShot(evt.weapon, shotDist);
         continue;
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
@@ -150,10 +161,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const remoteHit = evt.actorId === 1 && evt.impact === 'remote'
         ? (s.pvp?.findShotRemoteHit(evt, wSlot?.rarity ?? 'rare', remotes) ?? null)
         : null;
+      const dx = evt.tx - evt.ox;
+      const dy = evt.ty - evt.oy;
+      const dz = evt.tz - evt.oz;
       if (evt.actorId === 1) {
-        const dx = evt.tx - evt.ox;
-        const dy = evt.ty - evt.oy;
-        const dz = evt.tz - evt.oz;
         const dist = Math.hypot(dx, dy, dz) || 1;
         const trafficLimit = remoteHit ? Math.min(dist, remoteHit.t) : dist;
         trafficHit = s.activity.shootTraffic(
@@ -165,14 +176,15 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
       if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
-        s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot);
-        s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
+        s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed);
+        else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
         s.damageNumbers.spawn(`traffic-${index}`, x, y, z, def.damage, 'vehicle', s.activity.trafficCars[index]);
         s.combatSfx.playVehicleHit();
         if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
       } else if (remoteHit) {
-        s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot);
+        s.fx.spawnTracer(ox, oy, oz, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.headshot, evt.weapon);
         if (remoteHit.remote.owaId) {
           const prev = pendingRemoteHits.get(remoteHit.remote.owaId);
           if (prev) {
@@ -188,11 +200,33 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.pvp?.relayLocalEvent(evt, remoteHit.x, remoteHit.y, remoteHit.z, remoteHit.driving ? 'v' : 'a', remoteHit.headshot);
       } else {
         const glass = evt.impact === 'world' && !evt.hitStorefront ? s.breakFacadeGlass(evt) : null;
-        s.fx.spawnTracer(ox, oy, oz, glass?.x ?? evt.tx, glass?.y ?? evt.ty, glass?.z ?? evt.tz, evt.headshot);
-        if (evt.impact === 'actor') {
-          s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
+        const rawWaterHit = !glass && (evt.impact === 'world' || evt.impact === 'range')
+          ? waterSurfaceHit(evt.ox, evt.oy, evt.oz, evt.tx, evt.ty, evt.tz, WORLD_PHYS.seaLevel)
+          : null;
+        const waterHit = rawWaterHit && (s.sim.world.isDeepWater(rawWaterHit.x, rawWaterHit.z) || s.sim.world.surfaceAt(rawWaterHit.x, rawWaterHit.z) === 'water')
+          ? rawWaterHit
+          : null;
+        const endX = glass?.x ?? waterHit?.x ?? evt.tx;
+        const endY = glass?.y ?? waterHit?.y ?? evt.ty;
+        const endZ = glass?.z ?? waterHit?.z ?? evt.tz;
+        s.fx.spawnTracer(ox, oy, oz, endX, endY, endZ, evt.headshot, evt.weapon);
+        if (waterHit) {
+          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(waterHit.x, waterHit.y, waterHit.z, dx, dy, dz, 'water', evt.weapon === 'sniper');
+          else s.fx.spawnImpactSparks(waterHit.x, waterHit.y, waterHit.z, 7, 0xe0f2fe);
+          s.combatSfx.playBulletImpact?.('water', Math.hypot(waterHit.x - listener.x, waterHit.z - listener.z));
+        } else if (evt.impact === 'actor' && evt.actorId !== 1) {
+          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, 'flesh', evt.headshot);
+          else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
         } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
-          s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
+          const surface = classifyBulletImpact({
+            impact: evt.impact,
+            surface: s.sim.world.surfaceAt(evt.tx, evt.tz),
+            deepWater: s.sim.world.isDeepWater(evt.tx, evt.tz),
+            heightAboveGround: evt.ty - s.sim.world.groundAt(evt.tx, evt.tz),
+          });
+          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper');
+          else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
+          s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z));
         }
         s.pvp?.relayLocalEvent(evt);
       }
@@ -206,22 +240,38 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
             : evt.shieldHit
               ? 'shield'
               : 'body';
+      const shooter = s.sim.primaryHuman().player;
+      const hitSurface = evt.shieldHit || evt.shieldBroken ? 'shield' : 'flesh';
+      if (s.fx.spawnSurfaceImpact) {
+        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, hitSurface, evt.shieldBroken || evt.headshot);
+      } else {
+        s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.shieldBroken ? 10 : 5, hitSurface === 'shield' ? 0x38bdf8 : 0xff6b5b);
+      }
       const target = s.sim.humans.get(evt.targetId)?.player ?? s.sim.bots.find((b) => b.id === evt.targetId)?.player;
       s.damageNumbers.spawn(`actor-${evt.targetId}`, evt.x, evt.y, evt.z, evt.damage, tier, target);
       s.onFootHud.flashHit(evt.kill ? 'kill' : evt.headshot ? 'head' : 'body');
       s.combatSfx.playHit(evt.headshot, evt.kill);
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'vehicle-hit' && evt.shooterId === 1) {
+      const shooter = s.sim.primaryHuman().player;
       s.damageNumbers.spawn(`veh-${evt.vehicleId}-${evt.copId ?? 0}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
-      s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
+      if (s.fx.spawnSurfaceImpact) {
+        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed);
+      } else {
+        s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
+      }
       s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
       s.combatSfx.playVehicleHit();
     } else if (evt.kind === 'build-hit') {
-      s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
+      if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken);
+      else s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
       if (evt.shooterId === 1) {
         s.damageNumbers.spawn(`build-${evt.pieceId}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
         s.onFootHud.flashHit(evt.broken ? 'kill' : 'body');
         s.combatSfx.playHammer(true);
+      } else {
+        const listener = s.sim.primaryHuman().player;
+        s.combatSfx.playBulletImpact?.('wood', Math.hypot(evt.x - listener.x, evt.z - listener.z));
       }
     } else if (evt.kind === 'cash' && evt.actorId === 1) {
       const balance = s.garageSession.adjustCash(evt.delta);

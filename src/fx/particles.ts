@@ -22,6 +22,7 @@ export interface ParticleOptions {
   readonly additive: boolean;
   readonly gravity: number;
   readonly drag: number;
+  readonly floorY?: number;
 }
 
 const STRIDE = 16;
@@ -132,9 +133,10 @@ void main(){
       if (age >= life) continue;
       let vx = at(r + 3) * drag, vy = (at(r + 4) - this.options.gravity * dt) * drag, vz = at(r + 5) * drag;
       const x = at(r) + vx * dt, rawY = at(r + 1) + vy * dt, z = at(r + 2) + vz * dt;
+      const floorY = this.options.floorY ?? PARTICLE.floorY;
       let y = rawY;
-      if (rawY <= PARTICLE.floorY) {
-        y = PARTICLE.floorY;
+      if (rawY <= floorY) {
+        y = floorY;
         if (this.options.gravity > 0 && vy < -PARTICLE.bounceMinSpeed) {
           vy = -vy * PARTICLE.bounceRestitution;
           vx *= PARTICLE.bounceFriction;
