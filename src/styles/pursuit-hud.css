@@ -1,0 +1,273 @@
+.police-dispatch-banner {
+  position: absolute;
+  top: 110px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 13;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 48px));
+  padding: 7px 15px 7px 12px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(98, 228, 255, 0.28);
+  background: linear-gradient(160deg, rgba(14, 18, 30, 0.86), rgba(7, 9, 16, 0.94));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 18px rgba(98, 228, 255, 0.14);
+  color: var(--ink);
+  font: 700 12px/1.25 var(--ui-face);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-12px) scale(0.96);
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), transform var(--spring-bouncy-ms) var(--spring-bouncy), border-color var(--spring-smooth-ms) var(--spring-smooth), box-shadow var(--spring-smooth-ms) var(--spring-smooth);
+  will-change: transform, opacity;
+}
+
+.police-dispatch-banner::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px rgba(98, 228, 255, 0.85);
+  animation: dispatch-beacon 0.9s ease-in-out infinite alternate;
+}
+
+.police-dispatch-banner.active,
+.police-dispatch-banner[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.police-dispatch-banner[data-tone='alert'] {
+  border-color: rgba(255, 90, 74, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 22px rgba(255, 90, 74, 0.24);
+}
+
+.police-dispatch-banner[data-tone='alert']::before {
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(255, 90, 74, 0.9);
+  animation: dispatch-siren 0.55s steps(2, end) infinite;
+}
+
+.police-dispatch-banner[data-tone='chopper'] {
+  border-color: rgba(255, 182, 72, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 22px rgba(255, 182, 72, 0.24);
+}
+
+.police-dispatch-banner[data-tone='chopper']::before {
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(255, 182, 72, 0.9);
+}
+
+.police-dispatch-banner[data-tone='stealth'] {
+  border-color: rgba(125, 255, 176, 0.44);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 20px rgba(125, 255, 176, 0.2);
+}
+
+.police-dispatch-banner[data-tone='stealth']::before {
+  background: var(--green);
+  box-shadow: 0 0 10px rgba(125, 255, 176, 0.85);
+}
+
+.police-dispatch-banner .dispatch-channel {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(98, 228, 255, 0.14);
+  color: var(--cyan);
+  font: 800 10px/1 var(--display-face);
+  letter-spacing: 0.16em;
+}
+
+.police-dispatch-banner[data-tone='alert'] .dispatch-channel {
+  background: rgba(255, 90, 74, 0.18);
+  color: var(--red);
+}
+
+.police-dispatch-banner[data-tone='chopper'] .dispatch-channel {
+  background: rgba(255, 182, 72, 0.18);
+  color: var(--amber);
+}
+
+.police-dispatch-banner[data-tone='stealth'] .dispatch-channel {
+  background: rgba(125, 255, 176, 0.16);
+  color: var(--green);
+}
+
+.police-dispatch-banner .dispatch-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stealth-evade-pill {
+  position: absolute;
+  top: 152px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 255, 176, 0.45);
+  background: linear-gradient(160deg, rgba(10, 28, 24, 0.84), rgba(6, 16, 15, 0.92));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(125, 255, 176, 0.18), 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 20px rgba(52, 211, 153, 0.22);
+  color: var(--green);
+  font: 800 11px/1 var(--ui-face);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), transform var(--spring-bouncy-ms) var(--spring-bouncy), box-shadow var(--spring-smooth-ms) var(--spring-smooth);
+  will-change: transform, opacity;
+}
+
+.stealth-evade-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 9px rgba(125, 255, 176, 0.9);
+  animation: stealth-pulse 1.3s ease-in-out infinite alternate;
+}
+
+.stealth-evade-pill.active,
+.stealth-evade-pill[data-active='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.stealth-evade-pill .stealth-mult {
+  color: var(--ink);
+  font-family: var(--display-face);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.flat-tyre-badge {
+  position: absolute;
+  bottom: 274px;
+  right: 24px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 13px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 182, 72, 0.52);
+  background: linear-gradient(160deg, rgba(30, 16, 14, 0.86), rgba(14, 8, 10, 0.94));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 26px rgba(0, 0, 0, 0.5), 0 0 20px rgba(255, 140, 64, 0.22);
+  color: var(--amber);
+  font: 800 11.5px/1 var(--ui-face);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(14px) scale(0.94);
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy), border-color var(--spring-smooth-ms) var(--spring-smooth), color var(--spring-smooth-ms) var(--spring-smooth);
+  will-change: transform, opacity;
+}
+
+.flat-tyre-badge.active,
+.flat-tyre-badge[data-active='true'] {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.flat-tyre-badge.critical,
+.flat-tyre-badge[data-severity='critical'] {
+  border-color: rgba(255, 90, 74, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.54), 0 0 24px rgba(255, 90, 74, 0.34);
+  color: var(--red);
+  animation: flat-tyre-alert 0.6s ease-in-out infinite alternate;
+}
+
+.flat-tyre-badge .tyre-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 6px);
+  gap: 3px 5px;
+}
+
+.flat-tyre-badge .tyre-pip {
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
+  background: rgba(243, 246, 251, 0.22);
+  transition: background-color var(--spring-snappy-ms) var(--spring-snappy), box-shadow var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.flat-tyre-badge .tyre-pip.punctured {
+  background: var(--red);
+  box-shadow: 0 0 8px rgba(255, 90, 74, 0.9);
+}
+
+@keyframes dispatch-beacon {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0.38; transform: scale(0.8); }
+}
+
+@keyframes dispatch-siren {
+  0% { background: var(--red); box-shadow: 0 0 10px rgba(255, 90, 74, 0.95); }
+  50% { background: #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.95); }
+}
+
+@keyframes stealth-pulse {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0.42; transform: scale(0.84); }
+}
+
+@keyframes flat-tyre-alert {
+  from { border-color: rgba(255, 90, 74, 0.72); }
+  to { border-color: rgba(255, 182, 72, 0.42); }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .police-dispatch-banner {
+    top: max(68px, env(safe-area-inset-top));
+    max-width: calc(100% - 28px);
+    padding: 5px 11px 5px 9px;
+    font-size: 10px;
+    gap: 7px;
+  }
+
+  .stealth-evade-pill {
+    top: 112px;
+    padding: 5px 11px;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+  }
+
+  .flat-tyre-badge {
+    bottom: 236px;
+    right: max(14px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .police-dispatch-banner::before,
+  .stealth-evade-pill::before,
+  .flat-tyre-badge.critical,
+  .flat-tyre-badge[data-severity='critical'] {
+    animation: none;
+  }
+}

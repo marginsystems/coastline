@@ -51,6 +51,7 @@ import { createFreeroamActivity } from './hud/freeroam-activity.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
+import { createPursuitOverlay } from './hud/pursuit-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
@@ -146,6 +147,7 @@ async function boot(): Promise<void> {
     onHealComplete: () => combatSfx.playHealComplete(),
   }, stage.camera);
   const combatIndicators = createCombatIndicators(hudRoot);
+  const pursuitOverlay = createPursuitOverlay(stage.scene, hudRoot);
   const lobbyBoard = createLobbyBoard(hudRoot);
   const streakCallout = createStreakCallout(hudRoot);
   const damageNumbers = createDamageNumbers(stage.camera);
@@ -304,15 +306,8 @@ async function boot(): Promise<void> {
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const ejection = createEjectionFrame();
-  let accumulator = 0;
-  let lastFrameMs = performance.now();
-  let lastCarInput = IDLE_INPUT;
-  let lastFrameBits = 0;
-  let perfDue = 0;
-  let fpsFrames = 0;
-  let fpsMs = 0;
-  let sceneShown = false;
-  let wasInGarage = false;
+  let accumulator = 0, lastFrameMs = performance.now(), lastCarInput = IDLE_INPUT, lastFrameBits = 0, lastShelter = 0;
+  let perfDue = 0, fpsFrames = 0, fpsMs = 0, sceneShown = false, wasInGarage = false;
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
@@ -362,7 +357,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }), onPoliceDispatch: pursuitOverlay.showDispatch,
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -405,6 +400,8 @@ async function boot(): Promise<void> {
       }
     }
 
+    sim.shelter = lastShelter;
+    sim.headlightsOff = garageSession.headlightsOff;
     accumulator += dt;
     let steps = 0;
     let frameCarImpact = 0;
@@ -545,18 +542,13 @@ async function boot(): Promise<void> {
     const detailViewport = stage.detailViewportSize();
     const tier = FULL_QUALITY;
     const streetShelter = venue.update({
-      x: focusX,
-      z: focusZ,
-      yaw: focusYaw,
-      trackIndex: heroVeh?.car.trackIndex ?? 0,
-      viewportWidth: detailViewport.width,
-      viewportHeight: detailViewport.height,
-      treeDetailMetres: tier.treeDetailMetres,
-      hillOakMetres: tier.hillOakMetres,
-      townDetailMetres: tier.townDetailMetres,
-      grassDensity: tier.grassDensity,
+      x: focusX, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
+      viewportWidth: detailViewport.width, viewportHeight: detailViewport.height,
+      treeDetailMetres: tier.treeDetailMetres, hillOakMetres: tier.hillOakMetres,
+      townDetailMetres: tier.townDetailMetres, grassDensity: tier.grassDensity,
     });
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
+    lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
     if (heroVeh) carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / VEHICLE_SIM.maxHp, heroVeh.hp <= 0);
 
@@ -743,6 +735,7 @@ async function boot(): Promise<void> {
     fx.update(dt);
     const throwFrame = throwCtrl.step(sim, controls, buildKind, dt);
     throwableFx.sync(sim.throwables.projectiles, sim.throwables.clouds, throwFrame.preview, throwFrame.previewKind, elapsed, dt);
+    pursuitOverlay.update(sim.police.tactics, sim.police.heat.level, sim.world.groundAt, heroVeh?.car.structure?.wheels ?? null, isDriving, elapsed, dt);
 
     const driveAud = driveAudio.step({
       isDriving, inGarage: garageSession.inGarage, heroVeh, lastCarInput,

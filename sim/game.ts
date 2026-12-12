@@ -70,6 +70,8 @@ export interface CoastlineSim {
   tick: number;
   mode: GameMode;
   wetness: number;
+  shelter: number;
+  headlightsOff: boolean;
   remoteManagedDrops: boolean;
   remoteShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null;
   brElapsed: number;
@@ -235,6 +237,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     tick: 0,
     mode,
     wetness: 0,
+    shelter: 0,
+    headlightsOff: false,
     remoteManagedDrops: false,
     remoteShotClip: null,
     brElapsed: 0,
@@ -680,7 +684,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds), primary, driven ?? null, world, events);
+        applyPoliceEvents(
+          stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }),
+          primary,
+          driven ?? null,
+          world,
+          events,
+        );
         street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;

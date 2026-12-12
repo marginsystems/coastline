@@ -6,6 +6,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
+import type { PursuitDispatchTone } from '../sim/world/pursuit-tactics.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import { lowAmmoCue, type CombatSfx } from './audio/combat-sfx.ts';
 import type { ReloadAudio } from './audio/reload-audio.ts';
@@ -59,6 +60,7 @@ export interface SimEventSink {
   onKillConfirm?(victimName: string, weapon: string, distanceMetres?: number): void;
   onDriftBanked?(points: number): void;
   onFeat?(text: string): void;
+  onPoliceDispatch?(line: string, tone: PursuitDispatchTone): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -90,6 +92,8 @@ const SIM_EVENT_TUNE = {
   shieldBreakDuckStrength: 0.82,
   criticalHpDuckStrength: 0.62,
   killFovKick: 1.5,
+  spikeHitVolume: 0.65,
+  spikeHitShake: 0.32,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -461,6 +465,18 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'busted') {
       s.audio.play('drift-fail', 0.8);
       s.garageSession.flash(`BUSTED  -$${evt.fine}`, 'busted');
+    } else if (evt.kind === 'police-dispatch') {
+      if (evt.tone !== 'stealth') {
+        s.playVaried('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);
+      }
+      s.onPoliceDispatch?.(evt.line, evt.tone);
+    } else if (evt.kind === 'spike-hit') {
+      s.audio.play('impact', SIM_EVENT_TUNE.spikeHitVolume);
+      s.cameraRig.shakeCar(SIM_EVENT_TUNE.spikeHitShake);
+      s.hud.toast(
+        evt.count === 1 ? 'SPIKE STRIP  ·  1 TYRE PUNCTURED' : `SPIKE STRIP  ·  ${evt.count} TYRES PUNCTURED`,
+        'bad',
+      );
     } else if (evt.kind === 'bounty-claimed' && evt.actorId === 1) {
       s.combatSfx.playBountyClaimed();
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);

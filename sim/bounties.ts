@@ -201,6 +201,10 @@ export function applyPoliceEvents(
         { kind: 'ticket', fine: evt.fine },
         { kind: 'cash', actorId: primary.id, delta: -evt.fine, reason: 'Ticket' },
       );
+    } else if (evt.kind === 'dispatch') {
+      events.push({ kind: 'police-dispatch', line: evt.line, tone: evt.tone });
+    } else if (evt.kind === 'spike-hit') {
+      events.push({ kind: 'spike-hit', count: evt.count });
     }
   }
 }

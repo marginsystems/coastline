@@ -502,6 +502,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         dots,
         online: '',
         garagePrompt: garage ? 'Throttle to drive out' : pad ? `${pad.name}  ·  pull onto the light` : null,
+        pursuit: sim.mode === 'freeroam' && sim.police.heat.level > 0 ? sim.police.tactics : undefined,
       }, dt);
 
       const pin = destination ? placePoint(destination) : null;
