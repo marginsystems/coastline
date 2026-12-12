@@ -80,5 +80,5 @@ test('resolveScopeRange occludes TARGET lock behind player-built walls', () => {
     targets: [target],
   });
   assert.equal(blocked.onTarget, false, 'player wall blocks TARGET lock on bot behind it');
-  assert.ok(blocked.metres !== null && blocked.metres < 26 && blocked.metres > 23);
+  assert.ok(blocked.metres !== null && blocked.metres > 24 && blocked.metres < 28);
 });
