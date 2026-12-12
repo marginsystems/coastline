@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import type { World } from '../../../sim/world/world.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { sprayAtlas } from './coastal-sprays.ts';
+import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
+
+const SHRUBS = {
+  budget: 768, end: 118, fade: 84, step: 6, offset: 8, threshold: 0.29,
+  lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
+} as const;
+
+const MOVE = `
+#include <begin_vertex>
+vec2 base = instanceMatrix[3].xz;
+vec2 separation = base - bedFocus;
+float reach = length(separation);
+float sway = sin(dot(base,vec2(0.79,0.21)) + position.x * 2.7 + bedClock * 2.26);
+float flutter = sin(position.z * 9.7 + bedClock * 4.17 + base.x);
+float fade = 1.0 - smoothstep(${SHRUBS.fade}.0, ${SHRUBS.end}.0, reach);
+float force = 1.0 - smoothstep(${SHRUBS.bendStart}, ${SHRUBS.bendEnd}, reach);
+vec2 away = separation / max(0.18,reach);
+vec2 direction = vec2(dot(away, normalize(instanceMatrix[0].xz)), dot(away, normalize(instanceMatrix[2].xz)));
+transformed.xz += position.y * position.y * vec2(1.0,0.37) * ${SHRUBS.lean} * (sway + 0.26 * flutter);
+transformed.xz += direction * force * position.y * 0.64;
+transformed.y *= 1.0 - 0.91 * force;
+transformed *= fade;`;
+
+export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
+  const clock = { value: 0 }, focus = { value: new THREE.Vector2() };
+  const atlas = sprayAtlas();
+  const material = new THREE.MeshStandardMaterial({
+    map: atlas, vertexColors: true, side: THREE.DoubleSide, roughness: SHRUBS.leaf,
+    alphaTest: SHRUBS.threshold, alphaToCoverage: true,
+  });
+  const geometry = coastalCrown();
+  const variety = new THREE.InstancedBufferAttribute(new Float32Array(SHRUBS.budget), 1).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('shrubType', variety);
+  const customDepth = leafDepthMaterial(material);
+  for (const m of [material, customDepth]) {
+    m.customProgramCacheKey = () => 'coastal-spray-' + m.type;
+    m.onBeforeCompile = shader => {
+      shader.uniforms.bedFocus = focus;
+      shader.uniforms.bedClock = clock;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float bedClock;\nuniform vec2 bedFocus;\nattribute float shrubType;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += shrubType * 0.25;\n#endif')
+        .replace('#include <begin_vertex>', MOVE);
+      shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader, m === customDepth ? SHRUBS.threshold : undefined);
+      if (m === material) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        normal *= faceDirection;`);
+    };
+  }
+  const mesh = new THREE.InstancedMesh(geometry, material, SHRUBS.budget);
+  mesh.name = SHRUBS.name;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.layers.set(UNREFLECTED_LAYER);
+  mesh.customDepthMaterial = customDepth;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.count = 0;
+  receiveBuildingSun(mesh);
+  const cache = new Map<Rail, Crown[]>();
+  let lastX = Infinity, lastZ = Infinity;
+  function place(crowns: readonly Crown[], x: number, z: number) {
+    for (const { matrix, kind } of crowns) {
+      if (mesh.count >= SHRUBS.budget) break;
+      if ((x - matrix.elements[12]) ** 2 + (z - matrix.elements[14]) ** 2 > (SHRUBS.end + SHRUBS.step) ** 2) continue;
+      mesh.setMatrixAt(mesh.count, matrix);
+      variety.setX(mesh.count++, kind);
+    }
+  }
+  return {
+    mesh,
+    update(x: number, z: number, density: number, seconds: number) {
+      mesh.visible = density > 0;
+      focus.value.set(x, z);
+      clock.value = seconds;
+      if (!mesh.visible || Math.hypot(x - lastX, z - lastZ) < SHRUBS.step) return;
+      lastX = x;
+      lastZ = z;
+      mesh.count = 0;
+      place(palms, x, z);
+      for (const rail of world.scenery.sidewalk.street.fencePosts) {
+        if ((x - rail.x) ** 2 + (z - rail.z) ** 2 > (SHRUBS.end + SHRUBS.step + SHRUBS.offset + rail.span / 2) ** 2) continue;
+        let bed = cache.get(rail);
+        if (!bed) {
+          bed = setbackBed(world, rail);
+          cache.set(rail, bed);
+        }
+        place(bed, x, z);
+      }
+      mesh.instanceMatrix.needsUpdate = variety.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere) mesh.boundingSphere.radius += 1.2;
+    },
+    dispose() {
+      mesh.dispose();
+      geometry.dispose();
+      atlas?.dispose();
+      material.dispose();
+      customDepth.dispose();
+      cache.clear();
+    },
+  };
+}
