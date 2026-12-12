@@ -66,6 +66,7 @@ export const MINIMAP = {
   arrestShowFrom: 0.01,
   arrestUrgentFrom: 0.65,
   evadeShowFrom: 0.05,
+  evadeHideBelow: 0.015,
   stars: 5,
 } as const;
 
@@ -181,7 +182,10 @@ export function createWorldHud(world: World): WorldHud {
     starElements.push(star);
   }
   const heatLabel = createSwapText('heat', '');
-  wanted.append(stars, heatLabel.element);
+  const heatLine = make('div', 'heat-line');
+  const escapeValue = make('span', 'escape-value');
+  heatLine.append(heatLabel.element, escapeValue);
+  wanted.append(stars, heatLine);
   const arrest = make('div', 'panel arrest');
   const arrestHead = make('div', 'arrest-head');
   const arrestLabel = createSwapText('arrest-label', 'ARREST');
@@ -253,6 +257,7 @@ export function createWorldHud(world: World): WorldHud {
   const bust: SpringState = { x: 0, v: 0 };
   const arrestShown: SpringState = { x: 0, v: 0 };
   const wantedGlow: SpringState = { x: 0, v: 0 };
+  let escaping = false;
   const evadeBlend: SpringState = { x: 0, v: 0 };
   const lastStarOpacity: string[] = starElements.map(() => '');
   const lastStarTransform: string[] = starElements.map(() => '');
@@ -478,7 +483,9 @@ export function createWorldHud(world: World): WorldHud {
       }
       stepSpring(arrestShown, view.wanted > 0 && stopProgress > MINIMAP.arrestShowFrom ? 1 : 0, UI_SPRINGS.bouncy, dt);
       stepSpring(wantedGlow, view.wanted > 0 ? 1 : 0, UI_SPRINGS.smooth, dt);
-      stepSpring(evadeBlend, view.wanted > 0 && view.evade > MINIMAP.evadeShowFrom ? 1 : 0, UI_SPRINGS.smooth, dt);
+      escaping = view.wanted > 0 && !stopping && view.bust <= MINIMAP.evadeShowFrom
+        && view.evade > (escaping ? MINIMAP.evadeHideBelow : MINIMAP.evadeShowFrom);
+      stepSpring(evadeBlend, escaping ? 1 : 0, UI_SPRINGS.smooth, dt);
       const arrestStyle = arrestVisual(arrestShown.x);
       if (arrestStyle.opacity !== lastArrestOpacity) {
         lastArrestOpacity = arrestStyle.opacity;
@@ -492,11 +499,13 @@ export function createWorldHud(world: World): WorldHud {
       arrest.classList.toggle('urgent', !stopping && view.bust > MINIMAP.arrestUrgentFrom);
       wanted.classList.toggle('hot', view.wanted > 0);
       wanted.classList.toggle('pullover', view.wanted === 1);
-      wanted.classList.toggle('evading', view.evade > MINIMAP.evadeShowFrom);
+      wanted.classList.toggle('evading', escaping);
       redrawIn -= dt;
       if (redrawIn > 0) return;
       redrawIn = MINIMAP.redrawSeconds;
       arrestLabel.set(stopping ? 'PULLING OVER' : 'ARREST');
+      const percent = escaping ? `${Math.round(view.evade * 100)}%` : '';
+      if (escapeValue.textContent !== percent) escapeValue.textContent = percent;
       heatLabel.set(
         view.wanted === 0
           ? ''
@@ -504,8 +513,8 @@ export function createWorldHud(world: World): WorldHud {
             ? 'STOPPING FOR TICKET'
             : view.bust > MINIMAP.evadeShowFrom
               ? 'PULL OVER'
-              : view.evade > MINIMAP.evadeShowFrom
-                ? `LOSING THEM ${Math.round(view.evade * 100)}%`
+              : escaping
+                ? 'LOSING THEM'
                 : view.wanted === 1
                   ? 'PULL OVER  ·  STOP FOR TICKET'
                   : 'WANTED',

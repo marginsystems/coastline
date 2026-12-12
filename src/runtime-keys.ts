@@ -33,7 +33,7 @@ export function evaluateBuildClick(materials: number, previewValid: boolean): Bu
     return { ok: false, message: `Need ${BUILD_GRID.materialCost} Wood  ·  [RMB] Hammer to harvest` };
   }
   if (!previewValid) {
-    return { ok: false, message: 'Blocked  ·  Rotate [R] or move clear' };
+    return { ok: false, message: 'Blocked  ·  Rotate [T] or move clear' };
   }
   return { ok: true };
 }
@@ -192,7 +192,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       const next = deps.getBuildKind() ? null : 'wall';
       deps.setBuildKind(next);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-      deps.hud.toast(next ? 'Build Hammer · Wall [Z] Ramp [X] Floor [V]' : 'Combat Mode', 'good');
+      deps.hud.toast(next ? 'Build Hammer · Stairs [Q] Wall [R] Floor [E]' : 'Combat Mode', 'good');
     } else if (onFoot && e.code === 'KeyZ') {
       deps.setBuildKind(deps.getBuildKind() === 'wall' ? null : 'wall');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
@@ -202,7 +202,10 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (onFoot && e.code === 'KeyV') {
       deps.setBuildKind(deps.getBuildKind() === 'floor' ? null : 'floor');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-    } else if (onFoot && deps.getBuildKind() && e.code === 'KeyR') {
+    } else if (onFoot && deps.getBuildKind() && (e.code === 'KeyQ' || e.code === 'KeyR' || e.code === 'KeyE')) {
+      deps.setBuildKind(e.code === 'KeyQ' ? 'ramp' : e.code === 'KeyR' ? 'wall' : 'floor');
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+    } else if (onFoot && deps.getBuildKind() && e.code === 'KeyT') {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
     } else if (!driving && (e.code === 'KeyQ' || (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code))) {

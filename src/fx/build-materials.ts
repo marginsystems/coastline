@@ -38,7 +38,6 @@ export const BUILD_TIMBER = {
   nailBumpBoost: 18,
   nailRowYShare: 0.52,
   nailColumns: [0.06, 0.5, 0.94] as readonly number[],
-  rampCleatOffsetShare: 0.42,
   roughBase: 212,
   roughSeam: 244,
   roughGrainSpan: 24,
@@ -212,16 +211,19 @@ export function makeFramedBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
       boxPart(mw, innerH, mt, 0, 0, 0),
     );
   } else {
+    const run = c / BUILD_GRID.stairCount;
+    const rise = h / BUILD_GRID.stairCount;
+    const incline = -Math.atan2(h, c);
     const len = Math.hypot(c, h);
-    const innerW = c - fw * 2;
-    parts.push(
-      boxPart(innerW, pt, len, 0, -pt * 0.5, 0),
-      boxPart(fw, t, len, c * 0.5 - fw * 0.5, -t * 0.5, 0),
-      boxPart(fw, t, len, -(c * 0.5 - fw * 0.5), -t * 0.5, 0),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, len * BUILD_TIMBER.rampCleatOffsetShare),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, 0),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, -len * BUILD_TIMBER.rampCleatOffsetShare),
-    );
+    for (const x of [-(c - fw) / 2, 0, (c - fw) / 2]) {
+      const stringer = boxPart(fw, t, len, x, -t / 2, 0);
+      parts.push(stringer.rotateX(incline).translate(0, h / 2 - rise / 2, 0));
+    }
+    for (let i = 0; i <= BUILD_GRID.stairCount; i++) {
+      const from = Math.max(0, (i - 0.5) * run);
+      const to = Math.min(c, (i + 0.5) * run);
+      parts.push(boxPart(c, rise, to - from, 0, (i - 0.5) * rise, (from + to - c) / 2));
+    }
   }
 
   const merged = mergeGeometries(parts, false);
@@ -230,9 +232,6 @@ export function makeFramedBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
 
   if (kind === 'wall') {
     merged.translate(0, h * 0.5, c * 0.5);
-  } else if (kind === 'ramp') {
-    merged.rotateX(-Math.atan2(h, c));
-    merged.translate(0, h * 0.5, 0);
   }
   merged.computeBoundingBox();
   return merged;

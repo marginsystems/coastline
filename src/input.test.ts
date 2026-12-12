@@ -40,7 +40,19 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
     document: docObj,
     addEventListener: winBus.addEventListener,
   };
-  const controls = createControls(winObj as unknown as Window, canvasObj as unknown as HTMLCanvasElement);
+  let building = true;
+  const controls = createControls(winObj as unknown as Window, canvasObj as unknown as HTMLCanvasElement, undefined, () => building);
+  for (const [code, edge] of [['KeyQ', BTN.SWAP_P], ['KeyR', BTN.RELOAD_P], ['KeyE', BTN.INTERACT_P]] as const) {
+    building = true;
+    winBus.emit('keydown', { code });
+    const chosen = controls.sample(true, false, false);
+    assert.equal(chosen.b & (edge | BTN.INTERACT), 0);
+    winBus.emit('keyup', { code });
+    building = false;
+    winBus.emit('keydown', { code });
+    assert.equal(controls.sample(true, false, false).b & edge, edge);
+    winBus.emit('keyup', { code });
+  }
 
   controls.sample(true, false, true);
   winBus.emit('keydown', { code: 'KeyQ', target: null });

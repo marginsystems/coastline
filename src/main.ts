@@ -138,10 +138,11 @@ async function boot(): Promise<void> {
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
   const sfx = createSfxVariator();
+  let buildKind: BuildKind | null = null;
   const controls = createControls(window, canvas, () => {
     const { player } = sim.primaryHuman();
     return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
-  });
+  }, () => buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot');
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
@@ -279,7 +280,6 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
-  let buildKind: BuildKind | null = null;
   let buildRotSteps = 0;
   let heroVehicleId = initialVeh?.id ?? 1;
 
@@ -302,7 +302,7 @@ async function boot(): Promise<void> {
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
-  const groundProbe = groundProbeFor(sim.world);
+  const groundProbe = groundProbeFor(sim.world, sim.builds);
 
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   let accumulator = 0;
