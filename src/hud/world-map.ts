@@ -136,6 +136,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', 'Malibu World Map');
   root.setAttribute('aria-hidden', 'true');
+  root.inert = true;
 
   const shell = make('div', 'wm-shell');
   const stageWrap = make('div', 'wm-stage');
@@ -187,7 +188,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     btn.addEventListener('click', () => {
       activeFilter = id;
       for (const b of filterBtns) b.btn.classList.toggle('active', b.id === activeFilter);
-      rebuildList();
+      syncList(true);
       drawNow();
       hooks.onClickSound();
     });
@@ -196,6 +197,25 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   });
 
   const list = make('div', 'wm-list');
+  const listRows = pois.map((poi) => {
+    const btn = make('button', 'wm-item');
+    btn.type = 'button';
+    const dot = make('span', 'wm-item-dot');
+    dot.style.background = WORLD_MAP.poiColours[poi.kind];
+    const name = make('span', 'wm-item-name', poi.label);
+    const distEl = make('span', 'wm-item-dist', '');
+    btn.append(dot, name, distEl);
+    btn.addEventListener('click', () => {
+      hooks.onSelectPin(poi.x, poi.z, poi.label, poi.id);
+      const clamped = clampMapCenter(poi.x, poi.z, bounds);
+      centerX = clamped.x;
+      centerZ = clamped.z;
+      zoom = Math.max(zoom, WORLD_MAP.focusZoom);
+      drawNow();
+    });
+    list.append(btn);
+    return { poi, btn, distEl, lastDistText: '' };
+  });
   sidebar.append(head, activeBox, filterRow, list);
   shell.append(stageWrap, sidebar);
   root.append(shell);
@@ -240,33 +260,28 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     }
   };
 
-  const rebuildList = (): void => {
+  const syncList = (reorder: boolean): void => {
     const px = lastFrame?.x ?? 0;
     const pz = lastFrame?.z ?? 0;
-    const filtered = pois
-      .filter((p) => matchesMapFilter(p.kind, activeFilter))
-      .map((p) => ({ poi: p, dist: Math.hypot(p.x - px, p.z - pz) }))
-      .sort((a, b) => a.dist - b.dist);
     const dest = lastFrame?.destination ?? '';
-    list.replaceChildren(...filtered.map(({ poi, dist }) => {
-      const btn = make('button', 'wm-item');
-      btn.type = 'button';
-      btn.classList.toggle('active', dest === poi.label);
-      const dot = make('span', 'wm-item-dot');
-      dot.style.background = WORLD_MAP.poiColours[poi.kind];
-      const name = make('span', 'wm-item-name', poi.label);
-      const d = make('span', 'wm-item-dist', formatMapDistance(dist));
-      btn.append(dot, name, d);
-      btn.addEventListener('click', () => {
-        hooks.onSelectPin(poi.x, poi.z, poi.label, poi.id);
-        const clamped = clampMapCenter(poi.x, poi.z, bounds);
-        centerX = clamped.x;
-        centerZ = clamped.z;
-        zoom = Math.max(zoom, WORLD_MAP.focusZoom);
-        drawNow();
-      });
-      return btn;
+    const entries = listRows.map((row) => ({
+      row,
+      visible: matchesMapFilter(row.poi.kind, activeFilter),
+      dist: Math.hypot(row.poi.x - px, row.poi.z - pz),
     }));
+    for (const { row, visible, dist } of entries) {
+      row.btn.hidden = !visible;
+      row.btn.classList.toggle('active', dest === row.poi.label);
+      const distText = formatMapDistance(dist);
+      if (distText !== row.lastDistText) {
+        row.lastDistText = distText;
+        row.distEl.textContent = distText;
+      }
+    }
+    if (reorder) {
+      entries.sort((a, b) => a.dist - b.dist);
+      for (const { row } of entries) list.append(row.btn);
+    }
   };
 
   const drawNow = (): void => {
@@ -531,6 +546,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     isOpen = next;
     root.classList.toggle('open', isOpen);
     root.setAttribute('aria-hidden', String(!isOpen));
+    root.inert = !isOpen;
     hooks.onClickSound();
     if (isOpen) {
       if (typeof document !== 'undefined') document.exitPointerLock?.();
@@ -540,7 +556,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
         centerZ = clamped.z;
       }
       zoom = WORLD_MAP.openZoom;
-      rebuildList();
+      syncList(true);
       drawNow();
     } else {
       dragging = false;
@@ -568,11 +584,11 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
           ? `${formatMapDistance(frame.metres)}  ·  ~${estimateEtaSeconds(frame.metres)}s drive`
           : 'Click anywhere on the map or pick a spot below';
         clearBtn.hidden = !hasRoute;
-        rebuildList();
+        syncList(false);
       }
       if (frame.elapsed - lastListAt > WORLD_MAP.listRefreshSeconds) {
         lastListAt = frame.elapsed;
-        rebuildList();
+        syncList(false);
       }
       if (forceDraw || frame.elapsed - lastDrawAt >= WORLD_MAP.redrawSeconds) {
         lastDrawAt = frame.elapsed;

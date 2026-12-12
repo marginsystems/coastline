@@ -9,13 +9,16 @@
   background: rgba(5, 9, 16, 0.72);
   backdrop-filter: blur(10px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), visibility 0s linear var(--spring-smooth-ms);
 }
 
 .wm-backdrop.open {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), visibility 0s linear 0s;
 }
 
 .wm-shell {
@@ -225,6 +228,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.wm-item[hidden] {
+  display: none;
 }
 
 .wm-item {
