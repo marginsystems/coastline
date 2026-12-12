@@ -251,20 +251,64 @@ void main(){
     dayWall *= mix(1.0, ${SKYLINE_REVEAL.frameShade.toFixed(2)}, (frameBand - sillLip) * facade);
     dayWall *= mix(1.0, ${SKYLINE_REVEAL.sillLight.toFixed(2)}, sillLip * facade);
     vec3 revealTint = dayWall * mix(0.31, 0.83, smoothstep(0.0, inset, sillReveal)) * lintel;
-    vec3 reflectedSky = mix(vec3(0.095, 0.14, 0.16), vec3(0.28, 0.39, 0.47), vRise);
     vec3 sight = normalize(vToCamera);
-    vec3 reflected = reflect(-sight, vNormalWorld);
-    float graze = 1.0 - clamp(dot(vNormalWorld, sight), 0.0, 1.0);
-    float elevation = reflected.y + (roomSeed - 0.5) * 0.035;
-    float horizon = smoothstep(-0.12, 0.32, elevation);
-    float run = sin(dot(reflected.xz, vec2(7.4, 5.1)) + vSeed * 12.0);
-    vec3 surroundings = mix(vec3(0.069, 0.091, 0.096), vec3(0.35, 0.46, 0.54), horizon);
-    surroundings *= 0.88 + 0.12 * run;
-    reflectedSky = mix(reflectedSky, surroundings, mix(0.52, 0.90, graze));
-    reflectedSky *= skin * (0.79 + 0.21 * mullion) * (0.88 + 0.25 * roomSeed);
-    vec3 blindTint = mix(vec3(0.28, 0.29, 0.27), vec3(0.37, 0.34, 0.28), floorSeed);
-    reflectedSky = mix(reflectedSky, blindTint * blade * daylightFace, blind * 0.74) * lintel;
-    vec3 dayFacade = mix(mix(dayWall, revealTint, pane * facade), reflectedSky, glaze * facade);
+    vec3 nWorld = normalize(vNormalWorld);
+    vec3 refUp = abs(nWorld.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 faceRight = normalize(cross(refUp, nWorld));
+    vec2 paneUv = clamp(vec2((f.x - jamb) / max(1.0 - 2.0 * jamb, 0.1), (f.y - sill) / max(head - sill, 0.1)), 0.0, 1.0);
+    vec2 paneTilt = (paneUv - 0.5) * 0.026 + vec2(roomSeed - 0.5, floorSeed - 0.5) * 0.038;
+    vec3 glassNorm = normalize(nWorld + faceRight * paneTilt.x + vec3(0.0, 1.0, 0.0) * paneTilt.y);
+    vec3 reflected = reflect(-sight, glassNorm);
+    float ndotv = clamp(dot(glassNorm, sight), 0.0, 1.0);
+    float fresnel = 0.06 + 0.94 * pow(max(1.0 - ndotv, 0.0), 3.8);
+    float reflUp = clamp(reflected.y, 0.0, 1.0);
+    vec3 skyReflect = mix(vec3(0.32, 0.44, 0.56), vec3(0.06, 0.19, 0.46), pow(max(reflUp, 0.0), 0.55));
+    float reflCloud = sin(dot(reflected.xz / max(reflected.y + 0.32, 0.08), vec2(2.6, 1.9)) + vSeed * 9.0) * 0.5 + 0.5;
+    skyReflect = mix(skyReflect, vec3(0.72, 0.70, 0.66), smoothstep(0.55, 0.88, reflCloud) * smoothstep(0.03, 0.34, reflected.y) * 0.46);
+    float reflSun = max(dot(reflected, vec3(${TOWN_SUN.map((component) => component.toFixed(6)).join(', ')})), 0.0);
+    skyReflect += vec3(1.0, 0.84, 0.56) * (pow(max(reflSun, 0.0), 26.0) * 0.95 + pow(max(reflSun, 0.0), 6.0) * 0.16);
+    float oppBand = smoothstep(-0.28, 0.02, reflected.y);
+    float oppRun = 0.80 + 0.20 * sin(dot(reflected.xz, vec2(7.4, 5.1)) + vSeed * 12.0);
+    vec3 surroundings = mix(vec3(0.04, 0.046, 0.054), vec3(0.22, 0.19, 0.15) * oppRun, oppBand);
+    vec3 reflectedSky = mix(surroundings, skyReflect, smoothstep(-0.04, 0.08, reflected.y));
+    vec3 interior = vec3(0.045, 0.052, 0.060) * mix(0.78, 1.22, roomSeed);
+    if (abs(nWorld.y) < 0.5 && detail > 0.05) {
+      vec3 ray = vec3(-dot(sight, faceRight), -sight.y, max(dot(sight, nWorld), 0.12));
+      float rDepth = mix(0.95, 1.55, fract(roomSeed * 9.3));
+      float rtx = abs(ray.x) > 0.0001 ? ((ray.x > 0.0 ? 1.0 : 0.0) - paneUv.x) / ray.x : 99.0;
+      float rty = abs(ray.y) > 0.0001 ? ((ray.y > 0.0 ? 1.0 : 0.0) - paneUv.y) / ray.y : 99.0;
+      float rtz = rDepth / ray.z;
+      float rt = min(min(rtx, rty), rtz);
+      vec2 rHit = clamp(paneUv + ray.xy * rt, 0.0, 1.0);
+      float rZ = clamp(ray.z * rt / max(rDepth, 0.01), 0.0, 1.0);
+      float rFall = mix(1.06, 0.24, pow(max(rZ, 0.0), 0.72));
+      vec3 rWall = mix(vec3(0.16, 0.15, 0.13), vec3(0.11, 0.135, 0.15), office);
+      if (rty <= rtx && rty <= rtz) {
+        if (ray.y > 0.0) {
+          vec3 ceilBase = mix(vec3(0.22, 0.21, 0.19), vec3(0.18, 0.20, 0.22), office) * rFall;
+          float stripX = 1.0 - smoothstep(0.15, 0.23, abs(rHit.x - 0.5));
+          float stripZ = smoothstep(0.18, 0.24, rZ) * (1.0 - smoothstep(0.72, 0.78, rZ));
+          vec3 ceilLamp = mix(vec3(1.0, 0.80, 0.50), vec3(0.84, 0.92, 1.0), office);
+          interior = ceilBase + ceilLamp * stripX * stripZ * mix(0.24, 0.65, max(office * 0.72, lit)) * (0.40 + 0.60 * occupancy);
+        } else {
+          float sunFloor = 1.0 - smoothstep(0.04, 0.45, rZ);
+          interior = mix(vec3(0.09, 0.072, 0.055), vec3(0.11, 0.12, 0.13), office) * (rFall * 0.74 + sunFloor * 0.42);
+        }
+      } else if (rtx <= rtz) {
+        interior = rWall * mix(0.70, 1.14, ray.x > 0.0 ? 1.0 : 0.0) * rFall;
+      } else {
+        float backArt = smoothstep(0.22, 0.26, rHit.x) * (1.0 - smoothstep(0.74, 0.78, rHit.x)) * smoothstep(0.44, 0.48, rHit.y) * (1.0 - smoothstep(0.78, 0.82, rHit.y));
+        interior = rWall * rFall * 0.74;
+        interior = mix(interior, vec3(0.08, 0.095, 0.115) * rFall, backArt * 0.65);
+      }
+      interior = mix(vec3(0.055, 0.062, 0.070), interior, detail);
+    }
+    vec3 blindTint = mix(vec3(0.18, 0.175, 0.16), vec3(0.24, 0.22, 0.19), floorSeed);
+    interior = mix(interior, blindTint * blade * daylightFace, blind * 0.76);
+    vec3 glassTint = mix(vec3(0.84, 0.92, 1.0), skin, 0.14);
+    vec3 glassTone = mix(interior, reflectedSky * glassTint, clamp(0.16 + fresnel * 0.76, 0.0, 0.90));
+    glassTone *= (0.76 + 0.24 * mullion) * lintel;
+    vec3 dayFacade = mix(mix(dayWall, revealTint, pane * facade), glassTone, glaze * facade);
     #ifdef MALIBU_TOWERS
       float direct = max(dot(vNormalWorld, vec3(${TOWN_SUN.map((component) => component.toFixed(6)).join(', ')})), 0.0);
       float fallback = 0.23 + direct * 0.8;
