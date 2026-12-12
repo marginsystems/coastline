@@ -1,0 +1,487 @@
+.garage-specs {
+  display: grid;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(5, 8, 15, 0.56);
+}
+
+.garage-tune-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.garage-specs-heading {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+
+.garage-tune-pills {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.garage-tune-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  outline: none;
+  transition: transform var(--spring-bouncy-ms) var(--spring-bouncy), background-color var(--spring-smooth-ms) var(--spring-smooth), color var(--spring-smooth-ms) var(--spring-smooth), border-color var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.garage-tune-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+  transform: scale(1.03);
+}
+
+.garage-tune-pill:active {
+  transform: scale(0.96);
+}
+
+.garage-tune-pill.active,
+.garage-tune-pill[aria-pressed='true'] {
+  border-color: rgba(98, 228, 255, 0.52);
+  background: rgba(98, 228, 255, 0.16);
+  color: var(--ink);
+}
+
+.garage-tune-pill:focus-visible {
+  border-color: var(--cyan);
+  background: rgba(98, 228, 255, 0.22);
+  color: var(--ink);
+}
+
+.garage-spec-list {
+  display: grid;
+  gap: 5px;
+}
+
+.garage-spec-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 8px;
+}
+
+.garage-spec-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.garage-spec-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.garage-spec-fill,
+.garage-spec-delta {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--spring-snappy-ms) var(--spring-snappy), background-color var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.garage-spec-fill {
+  background: linear-gradient(90deg, rgba(98, 228, 255, 0.72), var(--cyan));
+}
+
+.garage-spec-row[data-delta='up'] .garage-spec-delta {
+  background: var(--green);
+  box-shadow: 0 0 10px rgba(125, 255, 176, 0.55);
+}
+
+.garage-spec-row[data-delta='down'] .garage-spec-delta {
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(255, 90, 74, 0.55);
+}
+
+.garage-spec-readout {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  font-family: var(--display-face);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.garage-spec-value {
+  color: var(--ink);
+}
+
+.garage-spec-diff {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.garage-spec-row[data-delta='up'] .garage-spec-diff {
+  color: var(--green);
+}
+
+.garage-spec-row[data-delta='down'] .garage-spec-diff {
+  color: var(--red);
+}
+
+.garage-style-panel {
+  display: grid;
+  gap: 11px;
+  padding: 2px 0 4px;
+}
+
+.garage-style-group {
+  display: grid;
+  gap: 6px;
+}
+
+.garage-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.garage-style-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.garage-style-active {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.garage-swatch-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.garage-swatch-grid.paint-grid,
+.garage-swatch-grid.underglow-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.garage-swatch-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px 2px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: transform var(--spring-bouncy-ms) var(--spring-bouncy), border-color var(--spring-smooth-ms) var(--spring-smooth), background-color var(--spring-smooth-ms) var(--spring-smooth), opacity var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.garage-swatch-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  transform: scale(1.06);
+}
+
+.garage-swatch-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.garage-swatch-btn.active,
+.garage-swatch-btn[aria-pressed='true'] {
+  border-color: var(--cyan);
+  background: rgba(98, 228, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(98, 228, 255, 0.35);
+}
+
+.garage-swatch-btn:focus-visible {
+  border-color: var(--cyan);
+  background: rgba(98, 228, 255, 0.2);
+}
+
+.garage-swatch-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
+.garage-swatch-chip {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--swatch, #7d8896);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.38), inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.underglow-grid .garage-swatch-btn:not([data-off='true']) .garage-swatch-chip {
+  box-shadow: 0 0 8px var(--swatch, #4ae8ff), inset 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+.garage-swatch-btn[data-off='true'] .garage-swatch-chip::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--red);
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.garage-swatch-price {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--amber);
+  line-height: 1.1;
+}
+
+.garage-swatch-price:empty {
+  display: none;
+}
+
+.garage-chip-grid {
+  display: grid;
+  gap: 5px;
+}
+
+.garage-chip-grid.rim-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.garage-chip-grid.tint-grid,
+.garage-chip-grid.headlight-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.garage-chip-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 5px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: transform var(--spring-bouncy-ms) var(--spring-bouncy), border-color var(--spring-smooth-ms) var(--spring-smooth), background-color var(--spring-smooth-ms) var(--spring-smooth), color var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.garage-chip-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--ink);
+  transform: scale(1.03);
+}
+
+.garage-chip-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.garage-chip-btn.active,
+.garage-chip-btn[aria-pressed='true'] {
+  border-color: var(--cyan);
+  background: rgba(98, 228, 255, 0.16);
+  color: var(--ink);
+}
+
+.garage-chip-btn:focus-visible {
+  border-color: var(--cyan);
+  background: rgba(98, 228, 255, 0.22);
+  color: var(--ink);
+}
+
+.garage-chip-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+  transform: none;
+}
+
+.garage-chip-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--swatch, #c6cdd6);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 0 6px rgba(0, 0, 0, 0.45);
+}
+
+.headlight-grid .garage-chip-dot {
+  box-shadow: 0 0 8px var(--swatch, #fff5dc);
+}
+
+.garage-chip-name {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.garage-chip-price {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--amber);
+  line-height: 1;
+}
+
+.garage-chip-price:empty {
+  display: none;
+}
+
+.garage-armory-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.armory-section-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  padding-top: 2px;
+}
+
+.armory-list {
+  display: grid;
+  gap: 4px;
+}
+
+.armory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.armory-row:last-child {
+  border-bottom: 0;
+}
+
+.armory-info {
+  min-width: 0;
+}
+
+.armory-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.armory-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.armory-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--rarity-color, rgba(255, 255, 255, 0.28)) 55%, transparent);
+  background: color-mix(in srgb, var(--rarity-color, rgba(255, 255, 255, 0.14)) 18%, transparent);
+  color: var(--rarity-color, var(--dim));
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+
+.armory-desc {
+  display: block;
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.armory-action.route-choice {
+  padding: 0 9px;
+  letter-spacing: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.armory-action:disabled {
+  opacity: 0.54;
+  cursor: default;
+  transform: none;
+}
+
+.armory-row[data-maxed] .armory-action {
+  color: var(--green);
+}
+
+.armory-row[data-owned]:not([data-maxed]) .armory-action:not(:disabled) {
+  color: var(--cyan);
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .garage-specs {
+    gap: 6px;
+    padding: 8px 9px;
+  }
+
+  .garage-spec-row {
+    grid-template-columns: 58px minmax(0, 1fr) 48px;
+    gap: 6px;
+  }
+
+  .garage-swatch-grid.paint-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .garage-chip-grid.rim-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .garage-chip-btn {
+    min-height: 34px;
+    padding: 4px 3px;
+  }
+
+  .armory-row {
+    padding: 4px 0;
+  }
+}

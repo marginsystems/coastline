@@ -19,6 +19,10 @@ export function createGarageShop() {
   balance.className = 'garage-balance';
   balance.append('Malibu cash', cash.element);
   const handlers: ((id: GarageUpgradeId) => void)[] = [];
+  const hoverHandlers: ((id: GarageUpgradeId | null) => void)[] = [];
+  const emitHover = (id: GarageUpgradeId | null): void => {
+    for (const handler of hoverHandlers) handler(id);
+  };
 
   const cards = GARAGE_UPGRADES.map((upgrade) => {
     const row = document.createElement('div');
@@ -34,6 +38,10 @@ export function createGarageShop() {
     action.addEventListener('click', () => {
       for (const handler of handlers) handler(upgrade.id);
     });
+    row.addEventListener('mouseenter', () => emitHover(upgrade.id));
+    row.addEventListener('mouseleave', () => emitHover(null));
+    action.addEventListener('focus', () => emitHover(upgrade.id));
+    action.addEventListener('blur', () => emitHover(null));
     row.append(info, action);
     return { upgrade, row, action };
   });
@@ -56,5 +64,6 @@ export function createGarageShop() {
       }
     },
     onSelect(handler: (id: GarageUpgradeId) => void) { handlers.push(handler); },
+    onHover(handler: (id: GarageUpgradeId | null) => void) { hoverHandlers.push(handler); },
   };
 }

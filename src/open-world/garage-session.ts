@@ -2,15 +2,30 @@ import type { MedalRecords } from '../../sim/activity-medals.ts';
 import { createChassis } from '../../sim/chassis.ts';
 import type { CarInput, CarState } from '../../sim/car.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
+import { applyArmoryPurchase } from '../../sim/garage-armory.ts';
+import {
+  computeCoupeSpecs,
+  COSMETICS_STORAGE,
+  findUnderglowCosmetic,
+  parseGarageCosmetics,
+  previewUpgradeSpecs,
+  selectCosmetic,
+  serializeGarageCosmetics,
+  STOCK_PAINTS,
+  type GarageCosmetics,
+} from '../../sim/garage-cosmetics.ts';
+import type { Inventory } from '../../sim/inventory.ts';
+import { carTuneFor, type CarTuneId } from '../../sim/tuning.ts';
 import type { GaragePerformanceFlags } from '../../sim/vehicles.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
-import { GARAGE_UPGRADES, type GarageProgress } from '../../sim/world/garage-upgrades.ts';
+import { GARAGE_UPGRADES, type GarageProgress, type GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
 import type { WaypointTarget } from '../hud/combat-indicators.ts';
 import { createWorldHud, type GarageChoice, type MapDot } from '../hud/world-hud.ts';
 import { createWorldMap } from '../hud/world-map.ts';
 import { readStorage, writeStorage } from '../page.ts';
+import { PAINT_STORAGE_KEY } from '../world/car-model.ts';
 import { buildGarageDestinations, withOffRoadLeg, type GarageDestination } from './garage-destinations.ts';
 import { createGarageExitState, stepGarageExit } from './garage-exit.ts';
 import { createGarageLedger } from './garage-progress.ts';
@@ -34,6 +49,11 @@ export interface GarageSessionHooks {
   onCarbonSpoiler(fitted: boolean): void;
   onPerformanceUpgrades?(upgrades: GaragePerformanceFlags): void;
   onCashChange?(cash: number): void;
+  onCosmetics?(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
+  onTuneSelect?(tuneId: CarTuneId): void;
+  getTune?(): CarTuneId;
+  getLoadout?(): { readonly inv: Inventory; readonly materials: number };
+  onArmoryMaterials?(materialsDelta: number): void;
 }
 
 export interface GarageSession {
@@ -43,6 +63,12 @@ export interface GarageSession {
   readonly sportSuspension: boolean;
   readonly cash: number;
   readonly mapOpen: boolean;
+  readonly cosmetics: GarageCosmetics;
+  readonly underglowActive: boolean;
+  readonly headlightsOff: boolean;
+  toggleUnderglow(): { readonly active: boolean; readonly message: string };
+  toggleHeadlights(): boolean;
+  syncTune(tuneId: CarTuneId): void;
   toggleMap(): void;
   closeMap(): void;
   onMapClose(handler: () => void): void;
@@ -80,8 +106,43 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   });
   const initialProgress = ledger.garage();
   let carbonSpoiler = initialProgress.fitted.includes('carbon-spoiler');
+  const rawCosmetics = readStorage(COSMETICS_STORAGE.storageKey);
+  let cosmetics = parseGarageCosmetics(rawCosmetics);
+  if (rawCosmetics === null) {
+    const legacyPaint = readStorage(PAINT_STORAGE_KEY);
+    const stock = STOCK_PAINTS.find((p) => p.id === legacyPaint);
+    if (stock) cosmetics = { ...cosmetics, paint: stock.id };
+  }
+  let underglowOn = cosmetics.underglow !== 'off';
+  let headlightsOff = false;
+  let hoveredUpgrade: GarageUpgradeId | null = null;
+  const saveCosmetics = (): void => {
+    writeStorage(COSMETICS_STORAGE.storageKey, serializeGarageCosmetics(cosmetics));
+    writeStorage(PAINT_STORAGE_KEY, cosmetics.paint);
+  };
+  const currentTuneId = (): CarTuneId => hooks.getTune?.() ?? 'street';
+  const refreshSpecs = (): void => {
+    const tune = carTuneFor(currentTuneId());
+    const fitted = ledger.garage().fitted;
+    if (hoveredUpgrade) {
+      const sample = previewUpgradeSpecs(tune, fitted, hoveredUpgrade);
+      hud.updateSpecs(sample.current, sample.preview);
+    } else {
+      hud.updateSpecs(computeCoupeSpecs(tune, fitted), null);
+    }
+    hud.setGarageTune(tune.id);
+  };
+  const refreshGaragePanels = (): void => {
+    const progress = ledger.garage();
+    hud.updateGarage(progress);
+    hud.updateCosmetics(cosmetics, progress.cash);
+    const loadout = hooks.getLoadout?.();
+    if (loadout) hud.updateArmory(loadout.inv, loadout.materials, progress.cash);
+    refreshSpecs();
+  };
   hooks.onCarbonSpoiler(carbonSpoiler);
   hooks.onPerformanceUpgrades?.(perfFlags(initialProgress));
+  hooks.onCosmetics?.(cosmetics, underglowOn, headlightsOff);
 
   type ActiveDestination =
     | GarageDestination
@@ -172,14 +233,17 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       .map((p) => ({ id: placeId(p), label: placeLabel(p) }));
     const progress = ledger.garage();
     carbonSpoiler = progress.fitted.includes('carbon-spoiler');
+    hoveredUpgrade = null;
     hooks.onCarbonSpoiler(carbonSpoiler);
     hooks.onPerformanceUpgrades?.(perfFlags(progress));
     hud.openGarage(at.name, choices, destination ? placeId(destination) : '', progress);
+    refreshGaragePanels();
     hooks.onStartSound();
   };
 
   const exitGarage = (): void => {
     garage = null;
+    hoveredUpgrade = null;
     garageExit.armed = false;
     garageCooldown = LIMITS.garageCooldownSeconds;
     mustLeavePad = true;
@@ -213,7 +277,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     const wasOwned = before.owned.includes(id);
     const wasFitted = before.fitted.includes(id);
     const progress = ledger.select(id);
-    hud.updateGarage(progress);
+    refreshGaragePanels();
     if (id === 'carbon-spoiler') {
       carbonSpoiler = progress.fitted.includes(id);
       hooks.onCarbonSpoiler(carbonSpoiler);
@@ -235,6 +299,60 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       hooks.onClickSound();
     }
   });
+  hud.onUpgradeHover((id) => {
+    if (!garage) return;
+    hoveredUpgrade = id;
+    refreshSpecs();
+  });
+  hud.onGarageTune((id) => {
+    if (!garage) return;
+    hooks.onClickSound();
+    hooks.onTuneSelect?.(id);
+    refreshSpecs();
+  });
+  hud.onCosmetic((category, id) => {
+    if (!garage) return;
+    const beforeCash = ledger.garage().cash;
+    const result = selectCosmetic(cosmetics, beforeCash, category, id);
+    if (!result.changed) {
+      hooks.onClickSound();
+      return;
+    }
+    cosmetics = result.state;
+    if (category === 'underglow') underglowOn = cosmetics.underglow !== 'off';
+    if (result.cashDelta !== 0) {
+      const nextCash = ledger.adjustCash(result.cashDelta);
+      hooks.onCashChange?.(nextCash);
+    }
+    saveCosmetics();
+    hooks.onCosmetics?.(cosmetics, underglowOn, headlightsOff);
+    refreshGaragePanels();
+    if (result.purchased) {
+      hooks.toast(`Unlocked ${result.label}`, 'best');
+      hooks.onStartSound();
+    } else {
+      hooks.toast(`Equipped ${result.label}`, 'good');
+      hooks.onClickSound();
+    }
+  });
+  hud.onArmory((offerId) => {
+    if (!garage) return;
+    const loadout = hooks.getLoadout?.();
+    if (!loadout) return;
+    const result = applyArmoryPurchase(loadout.inv, loadout.materials, ledger.garage().cash, offerId);
+    if (!result.ok) {
+      hooks.onClickSound();
+      return;
+    }
+    if (result.cashSpent > 0) {
+      const nextCash = ledger.adjustCash(-result.cashSpent);
+      hooks.onCashChange?.(nextCash);
+    }
+    if (result.materialsDelta !== 0) hooks.onArmoryMaterials?.(result.materialsDelta);
+    refreshGaragePanels();
+    hooks.toast(result.label, 'best');
+    hooks.onStartSound();
+  });
   hud.onDriveOut(() => {
     exitAsked = true;
   });
@@ -246,6 +364,34 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     get sportSuspension() { return ledger.sport(); },
     get cash() { return ledger.garage().cash; },
     get mapOpen() { return worldMap.open; },
+    get cosmetics() { return cosmetics; },
+    get underglowActive() { return underglowOn && cosmetics.underglow !== 'off'; },
+    get headlightsOff() { return headlightsOff; },
+    toggleUnderglow() {
+      const unlocked = cosmetics.owned.includes(COSMETICS_STORAGE.underglowKitKey);
+      if (!unlocked) {
+        return { active: false, message: 'Underglow locked  ·  Unlock in Garage Style ($240)' };
+      }
+      if (cosmetics.underglow === 'off') {
+        cosmetics = { ...cosmetics, underglow: 'cyan' };
+        underglowOn = true;
+        saveCosmetics();
+      } else {
+        underglowOn = !underglowOn;
+      }
+      hooks.onCosmetics?.(cosmetics, underglowOn, headlightsOff);
+      const glow = findUnderglowCosmetic(cosmetics.underglow);
+      return { active: underglowOn, message: underglowOn ? `Underglow  ${glow.name}` : 'Underglow  OFF' };
+    },
+    toggleHeadlights() {
+      headlightsOff = !headlightsOff;
+      hooks.onCosmetics?.(cosmetics, underglowOn, headlightsOff);
+      return headlightsOff;
+    },
+    syncTune(tuneId) {
+      hud.setGarageTune(tuneId);
+      if (garage) refreshSpecs();
+    },
     toggleMap() { worldMap.toggle(); },
     closeMap() { worldMap.close(); },
     onMapClose(handler) { mapCloseHandlers.push(handler); },
@@ -262,12 +408,12 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     },
     bankDrift(points) {
       const reward = ledger.bank(points);
-      if (garage) hud.updateGarage(ledger.garage());
+      if (garage) refreshGaragePanels();
       return reward;
     },
     adjustCash(delta) {
       const total = ledger.adjustCash(delta);
-      if (garage) hud.updateGarage(ledger.garage());
+      if (garage) refreshGaragePanels();
       return total;
     },
     flash(text, tone) {
