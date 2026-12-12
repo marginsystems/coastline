@@ -7,6 +7,8 @@ import { createRapierPhysics } from '../physics.ts';
 import { POLE_BREAK, PROP_RESPONSE, type PoleKind } from './breakables.ts';
 import { collideCar } from './drive.ts';
 import { looseMass, looseBox, looseShapes, looseResting, LOOSE_PROPS, type Knockable } from './loose-props.ts';
+import { horizontalFootprint } from './oriented-box.ts';
+import { PLANTING } from './town-planting.ts';
 import { MALIBU } from './malibu.ts';
 import type { Push } from './push-geometry.ts';
 import type { StreetObstacle } from './street-scenery.ts';
@@ -161,6 +163,28 @@ function strikeAgain(world: World, prop: Knockable): boolean {
   }
   return false;
 }
+
+test('every loose part and service cart pad starts clear of walls and neighboring objects', () => {
+  const world = buildWorld(MALIBU);
+  const props = knockables(world);
+  assert.equal(props.filter(p => p.kind === 'bin').length, world.scenery.planting.bins.length);
+  for (const prop of props) {
+    const where = modelOf(prop) + ' at ' + [prop.x, prop.z].join(', ');
+    for (const part of looseShapes(prop)) {
+      const foot = horizontalFootprint(part);
+      const radius = Math.hypot(foot.halfWidth, foot.halfLength);
+      const hit = pushOutOfBlocks(world, foot.x, foot.z, radius, part.bounds.minY,
+        part.bounds.maxY - part.bounds.minY, foot, prop);
+      assert.equal(hit, null, where);
+    }
+    if (prop.kind !== 'bin') continue;
+    const [width, height, depth] = PLANTING.refusePad;
+    const pad = { yaw: prop.yaw, halfWidth: width / 2, halfLength: depth / 2 };
+    const hit = pushOutOfBlocks(world, prop.x, prop.z, Math.hypot(width, depth) / 2, prop.y - height,
+      prop.height + height, pad, prop);
+    assert.equal(hit, null, 'service pad for ' + where);
+  }
+});
 
 test('every loose prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
   const world = buildWorld(MALIBU);

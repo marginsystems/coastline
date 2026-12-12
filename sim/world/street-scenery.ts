@@ -120,7 +120,9 @@ function planHydrants(world: WorldLayout): Hydrant[] {
 }
 
 export function planStreetScenery(world: WorldLayout, crossings: readonly Crossing[]): StreetScenery {
-  const planting = planTownPlanting(world, crossings);
+  const architecture = buildingTrimObstacles(world);
+  const shops = shopfrontObstacles(world);
+  const planting = planTownPlanting(world, crossings, [...architecture, ...shops.filter(o => o.kind === 'building-trim')]);
   const trees = [...planting.trees];
   if (world.blocks.some((block) => block.openingLot)) {
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
@@ -133,9 +135,9 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   const cafePatios = planCafePatios(world.blocks);
   const access = planBeachAccess(world);
   const cafePanels = cafePatios.map(({ cafe }) => cafePanel(world, cafe));
-  const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
+  const obstacles: StreetObstacle[] = architecture;
   obstacles.push(...access.map(({ sign }) => sign), ...cafePanels);
-  obstacles.push(...shopfrontObstacles(world));
+  obstacles.push(...shops);
   for (const patio of cafePatios) obstacles.push(...patio.bodies);
   obstacles.push(...hydrants, ...beachBarrels, ...beachSigns);
   for (const masts of signalMasts.values()) obstacles.push(...masts);

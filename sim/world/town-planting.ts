@@ -1,3 +1,4 @@
+import { obbOverlap } from './vehicle-contact.ts';
 import { onParkPath } from './park-paths.ts';
 import { inLoadingLane } from './building-facade.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
@@ -61,6 +62,7 @@ export const PLANTING = {
   garageBinU: 7.42,
   garageBinSetback: 0.92,
   binShare: 0.44,
+  cartClearance: 0.06, cartOffsets: [[0, 0.52], [0, 1.48], [-1.6, 1.48], [1.6, 1.48], [-3.2, 0.52], [3.2, 0.52]],
   binBase: [0.72, 0.99, 0.67],
   binFoot: [0.67, 0.12, 0.59],
   binLid: [0.79, 0.105, 0.73],
@@ -211,7 +213,9 @@ function plantStreetVerges(world: WorldLayout, crossings: readonly Crossing[], {
   }
 }
 
-export function planTownPlanting(world: WorldLayout, crossings: readonly Crossing[]): Yard {
+type CartObstacle = Site & { readonly y: number; readonly halfWidth: number; readonly halfLength: number };
+
+export function planTownPlanting(world: WorldLayout, crossings: readonly Crossing[], trim: readonly CartObstacle[]): Yard {
   const trees: TreeSpot[] = [], beds: Bed[] = [], bins: Bin[] = [];
   const random = seededRandom(world.map.seed + PLANTING.seedSalt);
   const binRadius = M.hypot(PLANTING.refusePad[0], PLANTING.refusePad[2]) / 2;
@@ -295,9 +299,39 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
   const shops = planShopStreet(world);
   const lanes = [...world.loadingLanes, ...shops.aisles];
   const patio = shops.patio.map(({ prop }) => prop);
+  const parked: Bin[] = [];
+  const cartHeight = PLANTING.refusePad[1] + PLANTING.binFoot[1] + PLANTING.binBase[1] + PLANTING.binLid[1];
+  const clearLane = (b: Site) => !inLoadingLane(lanes, b, binRadius)
+    && !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength));
+  const padWidth = PLANTING.refusePad[0] / 2 + PLANTING.cartClearance;
+  const padDepth = PLANTING.refusePad[2] / 2 + PLANTING.cartClearance;
+  const clearance = M.hypot(padWidth, padDepth);
+  const clearTrim = (b: Site) => {
+    const top = binPadGrade(world, b.x, b.z) + cartHeight + PLANTING.cartClearance;
+    return !trim.some(t => t.y < top && Math.abs(t.x - b.x) <= t.halfWidth + t.halfLength + clearance
+      && Math.abs(t.z - b.z) <= t.halfWidth + t.halfLength + clearance
+      && obbOverlap(b.x, b.z, b.yaw, padWidth, padDepth, t.x, t.z, t.yaw, t.halfWidth, t.halfLength));
+  };
+  for (const bin of bins) {
+    if (!clearLane(bin)) continue;
+    if (clearTrim(bin)) {
+      parked.push(bin);
+      continue;
+    }
+    for (const [u, v] of PLANTING.cartOffsets) {
+      const spot = along(bin, u, v);
+      if (!clearLane(spot) || !clearSite(world, crossings, spot, binRadius, cartHeight)) continue;
+      if (beds.some(bed => bedDistance(spot, bed) < binRadius)) continue;
+      if (trees.some(t => M.hypot(t.x - spot.x, t.z - spot.z) < PLANTING.treeRadius + binRadius)) continue;
+      if (bins.some(b => b !== bin && M.hypot(b.x - spot.x, b.z - spot.z) < 2 * binRadius)) continue;
+      if (parked.some(b => M.hypot(b.x - spot.x, b.z - spot.z) < 2 * binRadius) || !clearTrim(spot)) continue;
+      parked.push({ ...spot, shade: bin.shade });
+      break;
+    }
+  }
   return {
     trees: trees.filter((t) => offTrail(t) && !inLoadingLane(lanes, t, PLANTING.treeRadius) && !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
     beds: beds.filter((b) => !inLoadingLane(lanes, b, M.hypot(b.width, PLANTING.bedDepth) / 2) && !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
-    bins: bins.filter((b) => !inLoadingLane(lanes, b, binRadius) && !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
+    bins: parked,
   };
 }

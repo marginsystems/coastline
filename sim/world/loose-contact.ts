@@ -6,7 +6,8 @@ import { hillsHeightAt } from './mound-height.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
 import { onAnyRoad } from './roads.ts';
-import { timingGrade } from './sidewalk.ts';
+import { PLANTING } from './town-planting.ts';
+import { streetPropGrade } from './sidewalk.ts';
 import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { parkingHeight } from './street-furniture.ts';
@@ -66,8 +67,17 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
 
 export function supportLoose(world: World, prop: Knockable, motion: LooseMotion) {
   const { centre } = looseBox(prop, motion);
-  if (prop.kind === 'loose' && prop.model === 'timing-post') {
-    motion.grade = timingGrade(world, centre.x, centre.z);
+  if (prop.kind === 'bin') {
+    const dx = centre.x - prop.x, dz = centre.z - prop.z;
+    const cos = M.cos(prop.yaw), sin = M.sin(prop.yaw);
+    const [w, , d] = PLANTING.refusePad;
+    if (Math.abs(dx * cos - dz * sin) <= w / 2 && Math.abs(dx * sin + dz * cos) <= d / 2) {
+      motion.grade = prop.y;
+      return;
+    }
+  }
+  if (prop.kind === 'bin' || prop.model === 'timing-post') {
+    motion.grade = streetPropGrade(world, centre.x, centre.z);
     return;
   }
   const base = groundHeight(world, centre.x, centre.z);

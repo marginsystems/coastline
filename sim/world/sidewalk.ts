@@ -71,7 +71,7 @@ function crossingFixtures(world: PlacementWorld, crossings: readonly Crossing[])
   return { signals, guides };
 }
 
-export function timingGrade(world: PlacementWorld, x: number, z: number) {
+export function streetPropGrade(world: PlacementWorld, x: number, z: number) {
   const paved = curbHeightAt(world, x, z) || shopPavingHeight(world, x, z) || groundHeight(world, x, z);
   if (paved || onAnyRoad(world.index, x, z)) return paved;
   return hillsHeightAt(world.mounds, x, z) || SIDEWALK.timingVerge;
@@ -125,7 +125,7 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
       const cos = M.cos(point.yaw), sin = M.sin(point.yaw);
       for (const shift of SIDEWALK.timingAdjust) {
         const x = point.x + cos * offset + sin * shift, z = point.z - sin * offset + cos * shift;
-        const prop = body('timing-post', { x, z, yaw: point.yaw, y: timingGrade(world, x, z) }, SIDEWALK.timingPost);
+        const prop = body('timing-post', { x, z, yaw: point.yaw, y: streetPropGrade(world, x, z) }, SIDEWALK.timingPost);
         if (occupied(prop)) continue;
         clearAround(prop, SIDEWALK.timingSetback);
         obstacles.push(prop);

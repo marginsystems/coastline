@@ -10,6 +10,22 @@ import { horizontalFootprint } from './oriented-box.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
+test('a service cart stays on its plinth at low speed then drops to the apron after clearing it', () => {
+  const world = buildWorld(MALIBU);
+  const bin = world.scenery.obstacles.find(o => o.kind === 'bin' && Math.hypot(o.x - 13.56, o.z - 163.58) < 0.01);
+  assert.ok(bin?.kind === 'bin');
+  const motion = knockLoose(bin, -1.3, 0, 1, 0, 1.3);
+  world.looseMotions.set(bin, motion);
+  for (let tick = 0; tick < 120; tick++) stepBreakableProps(world, DT);
+  assert.ok(looseResting(motion) && motion.x < bin.x && motion.grade === bin.y);
+  const next = knockLoose(bin, -2.2, 0, 1, 0, 2.2, motion);
+  world.looseMotions.set(bin, next);
+  for (let tick = 0; tick < 120; tick++) stepBreakableProps(world, DT);
+  assert.ok(looseResting(next) && next.x < bin.x - 0.6);
+  assert.ok(next.grade !== undefined && next.grade < bin.y);
+  assert.equal(looseBox(bin, next).bounds.minY.toFixed(3), '0.055');
+});
+
 test('a fast meter transfers momentum to the flagpole and leaves the two solids separated', () => {
   const world = buildWorld(MALIBU);
   const street = world.scenery.sidewalk.street;

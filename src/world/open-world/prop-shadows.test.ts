@@ -9,7 +9,7 @@ import { propShadows } from './prop-shadows.ts';
 
 test('one contact follows a tipped post off a raised curb and leaves no ghost when the camera returns', () => {
   const world = buildWorld(MALIBU);
-  const bin = world.scenery.obstacles.find((item) => item.kind === 'bin' && Math.hypot(item.x - 14.08, item.z - 163.58) < 0.01);
+  const bin = world.scenery.obstacles.find((item) => item.kind === 'bin' && Math.hypot(item.x - 13.56, item.z - 163.58) < 0.01);
   assert.ok(bin && bin.y > 0.055);
   const prop = world.scenery.sidewalk.street.meters.find((p) => Math.hypot(p.x + 6.54, p.z - 165) < 0.01)?.prop;
   assert.ok(prop);
@@ -26,6 +26,7 @@ test('one contact follows a tipped post off a raised curb and leaves no ghost wh
   }
   update(prop.x, prop.z);
   assert.equal(matches(prop.x, prop.y, prop.z), 1);
+  assert.equal(matches(bin.x, bin.y, bin.z), 1);
   const revision = mesh.instanceMatrix.version;
   update(prop.x, prop.z);
   assert.equal(mesh.instanceMatrix.version, revision);
