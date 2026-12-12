@@ -20,6 +20,7 @@ export const SHOP_DISPLAY = {
   groove: 0x141318,
   paper: 0xeee6d5,
   glow: 0.38,
+  displayLight: 0.26,
   speakerTile: 15,
   sleeveStride: 0.202,
   leather: [0x743a26, 0xc17e43, 0x282222],
@@ -74,15 +75,18 @@ export function displayMaterial(): THREE.MeshStandardMaterial {
   material.customProgramCacheKey = () => 'malibu-shop-display';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aDisplay;\nvarying float vPrint;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aDisplay;\nvarying float vPrint;\nvarying float vShelfLight;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 vPrint = step(0.0, uv.x);
+float accent = 0.33 + 0.67 * max(0.0, dot(normal, normalize(vec3(-0.18, 0.91, 0.46))));
+vShelfLight = accent * smoothstep(0.0, 0.36, position.y) * (1.0 - vPrint);
 vec2 local = vec2(mix(uv.x, 1.0 - uv.x, aDisplay.y), uv.y);
 vMapUv = (vec2(mod(aDisplay.x, 4.0), 3.0 - floor(aDisplay.x / 4.0)) + local) * 0.25;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vPrint;')
+      .replace('#include <common>', '#include <common>\nvarying float vPrint;\nvarying float vShelfLight;')
       .replace('#include <map_fragment>', 'if (vPrint > 0.5) diffuseColor *= texture2D(map, vMapUv);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vShelfLight * ${SHOP_DISPLAY.displayLight} * vec3(1.0, 0.84, 0.65);
 totalEmissiveRadiance += diffuseColor.rgb * mix(0.045, ${SHOP_DISPLAY.glow}, vPrint);`);
   };
   return material;

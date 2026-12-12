@@ -92,6 +92,14 @@ await build({ root, plugins: [{
       .replace('const venue = openWorld.venue;',m=>m+'window.milestones.world=performance.now();')
       .replace('  await stage.compileInSlices(', 'window.milestones.compile=performance.now();await stage.compileInSlices(')
       .replace('    lastFrameMs = nowMs;',m=>m+'window.last=nowMs;')
+      .replace("const input = controls.sample(true, false, isDriving, firstSubstep);", m => m+`
+      if(window.cruise && isDriving && heroBefore) {
+        const car=heroBefore.car;
+        const bearing=Math.atan2(-Math.sin(car.yaw),-Math.cos(car.yaw));
+        const target=Math.max(-0.47,Math.min(0.47,(2.83-car.x)*0.16));
+        const diff=target-bearing+car.yawRate*0.22+car.steer*0.10;
+        input.b=BTN.ACTIVE|(car.speed<7.9?BTN.FWD:0)|(diff>0.012?BTN.RIGHT:diff<-.012?BTN.LEFT:0);
+      }`)
       .replace('    const probeTex = sceneShown', '    const probeTex = !window.skip && sceneShown')
       .replace('    requestAnimationFrame(frame);', '    window.nextFrame=frame;')
        .replace('      carVisual.place(carX, carZ, carYaw);', m=>
@@ -210,8 +218,8 @@ try {
 
   };
   for(const name of selected)if(name in views)await shot(name,views[name]);
-  if(selected.includes('drive')||selected.includes('rail')){
-    if(selected.includes('rail'))await page.evaluate(()=>window.rail=true);else
+  if(selected.includes('drive')||selected.includes('rail')||selected.includes('cruise')){
+    if(selected.includes('cruise'))await page.evaluate(()=>window.cruise=true);else if(selected.includes('rail'))await page.evaluate(()=>window.rail=true);else
     await page.keyboard.down('KeyW');
     for(const sec of [2,5,9,14,20,30,40,50,60]){
       await page.evaluate(s=>{window.skip=true;window.tick??=window.last;for(let i=0;i<185&&window.t<s-.08;i++)window.nextFrame(window.tick+=80);window.skip=false;},sec);
