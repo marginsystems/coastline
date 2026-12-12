@@ -314,7 +314,7 @@ export function createImpactDecals(): ImpactDecals {
         }
         TMP_POS.set(slot.x, slot.y, slot.z);
         TMP_QUAT.set(slot.qx, slot.qy, slot.qz, slot.qw);
-        TMP_SCALE.setScalar(slot.size * (0.4 + 0.6 * fade));
+        TMP_SCALE.setScalar(slot.size * fade);
         TMP_MAT.compose(TMP_POS, TMP_QUAT, TMP_SCALE);
         bulletMesh.setMatrixAt(live, TMP_MAT);
         bulletMesh.setColorAt(live, TMP_COLOR.setHex(slot.colourHex));
@@ -337,7 +337,7 @@ export function createImpactDecals(): ImpactDecals {
         }
         TMP_POS.set(slot.x, slot.y, slot.z);
         TMP_QUAT.setFromAxisAngle(UP_AXIS, slot.spin);
-        TMP_SCALE.setScalar(slot.radius * 2 * (0.55 + 0.45 * fade));
+        TMP_SCALE.setScalar(slot.radius * 2 * fade);
         TMP_MAT.compose(TMP_POS, TMP_QUAT, TMP_SCALE);
         scorchMesh.setMatrixAt(live, TMP_MAT);
         scorchMesh.setColorAt(live, SCORCH_COLOR);

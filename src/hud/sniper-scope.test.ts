@@ -5,6 +5,7 @@ import {
   createScopeState,
   formatScopeRange,
   formatScopeZoom,
+  resolveScopeRange,
   stepScopeState,
 } from './sniper-scope.ts';
 
@@ -57,4 +58,27 @@ test('formatScopeRange and formatScopeZoom clamp sky hits and extreme FOVs clean
   assert.equal(formatScopeZoom(64 / 3.8), '3.8×');
   assert.equal(formatScopeZoom(64), '1.0×');
   assert.equal(formatScopeZoom(2), '8.0×');
+});
+
+test('resolveScopeRange occludes TARGET lock behind player-built walls', () => {
+  const target = { alive: true, x: 0, y: 0, z: 60 };
+  const clear = resolveScopeRange({
+    ox: 0, oy: 1.5, oz: 0,
+    dx: 0, dy: 0, dz: 1,
+    worldDist: 200,
+    builds: [],
+    targets: [target],
+  });
+  assert.equal(clear.onTarget, true);
+  assert.ok(clear.metres !== null && Math.abs(clear.metres - 60) < 1);
+
+  const blocked = resolveScopeRange({
+    ox: 0, oy: 1.5, oz: 0,
+    dx: 0, dy: 0, dz: 1,
+    worldDist: 200,
+    builds: [{ id: 1, kind: 'wall', x: 0, y: 0, z: 25, yaw: 0, hp: 150, maxHp: 150, ownerId: 1 }],
+    targets: [target],
+  });
+  assert.equal(blocked.onTarget, false, 'player wall blocks TARGET lock on bot behind it');
+  assert.ok(blocked.metres !== null && blocked.metres < 26 && blocked.metres > 23);
 });

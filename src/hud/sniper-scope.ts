@@ -1,3 +1,4 @@
+import { rayHitsBuildPiece, type BuildPiece } from '../../sim/building.ts';
 import { FOOT_VIEW } from '../../sim/foot-view.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { clamp } from '../../sim/math.ts';
@@ -123,6 +124,49 @@ export function formatScopeZoom(fov: number, baseFov: number = SNIPER_SCOPE.base
   return `${Math.max(1, baseFov / safeFov).toFixed(1)}×`;
 }
 
+export interface ScopeRangeQuery {
+  readonly ox: number;
+  readonly oy: number;
+  readonly oz: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly dz: number;
+  readonly worldDist: number;
+  readonly builds: readonly BuildPiece[];
+  readonly targets: readonly { readonly alive: boolean; readonly x: number; readonly y: number; readonly z: number }[];
+}
+
+export function resolveScopeRange(q: ScopeRangeQuery): ScopeRangeSample {
+  const origin = { x: q.ox, y: q.oy, z: q.oz };
+  const dir = { x: q.dx, y: q.dy, z: q.dz };
+  let bestDist = Math.min(SNIPER_SCOPE.maxRangeMetres, q.worldDist);
+  for (const piece of q.builds) {
+    const t = rayHitsBuildPiece(origin, dir, bestDist, piece);
+    if (t !== null && t < bestDist) bestDist = t;
+  }
+  let onTarget = false;
+  const radiusSq = SNIPER_SCOPE.botAimRadius * SNIPER_SCOPE.botAimRadius;
+  for (const target of q.targets) {
+    if (!target.alive) continue;
+    const rx = target.x - q.ox;
+    const ry = target.y + SNIPER_SCOPE.botCenterHeight - q.oy;
+    const rz = target.z - q.oz;
+    const proj = rx * q.dx + ry * q.dy + rz * q.dz;
+    if (proj <= 1 || proj >= bestDist) continue;
+    const px = rx - q.dx * proj;
+    const py = ry - q.dy * proj;
+    const pz = rz - q.dz * proj;
+    if (px * px + py * py + pz * pz <= radiusSq) {
+      bestDist = proj;
+      onTarget = true;
+    }
+  }
+  return {
+    metres: bestDist >= SNIPER_SCOPE.skyCutoffMetres ? null : bestDist,
+    onTarget,
+  };
+}
+
 export function measureScopeRange(sim: CoastlineSim): ScopeRangeSample {
   const p = sim.primaryHuman().player;
   const eyeH = p.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
@@ -134,28 +178,17 @@ export function measureScopeRange(sim: CoastlineSim): ScopeRangeSample {
   const dy = Math.sin(p.pitch);
   const dz = Math.cos(p.yaw) * cp;
   const worldDist = sim.world.shotRayDist({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, SNIPER_SCOPE.maxRangeMetres);
-  let bestDist = worldDist;
-  let onTarget = false;
-  const radiusSq = SNIPER_SCOPE.botAimRadius * SNIPER_SCOPE.botAimRadius;
-  for (const bot of sim.bots) {
-    if (!bot.player.alive) continue;
-    const rx = bot.player.x - ox;
-    const ry = bot.player.y + SNIPER_SCOPE.botCenterHeight - oy;
-    const rz = bot.player.z - oz;
-    const proj = rx * dx + ry * dy + rz * dz;
-    if (proj <= 1 || proj >= bestDist) continue;
-    const px = rx - dx * proj;
-    const py = ry - dy * proj;
-    const pz = rz - dz * proj;
-    if (px * px + py * py + pz * pz <= radiusSq) {
-      bestDist = proj;
-      onTarget = true;
-    }
-  }
-  return {
-    metres: bestDist >= SNIPER_SCOPE.skyCutoffMetres ? null : bestDist,
-    onTarget,
-  };
+  return resolveScopeRange({
+    ox,
+    oy,
+    oz,
+    dx,
+    dy,
+    dz,
+    worldDist,
+    builds: sim.builds.pieces,
+    targets: sim.bots.map((b) => b.player),
+  });
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
