@@ -1,3 +1,4 @@
+import { streetSections } from './street-sections.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pierDeckMaterial } from './pier-deck.ts';
@@ -173,7 +174,8 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const yellowLines = onGround(new THREE.Mesh(mergeGeometries(yellow), roadPaint(look.centreYellow, look.yellowRoughness)), 'paint');
   yellowLines.name = 'Malibu yellow lines';
   yellowLines.receiveShadow = true;
-  overlays.push(lines, yellowLines);
+  const stripeSections = [...streetSections(lines), ...streetSections(yellowLines)];
+  overlays.push(...stripeSections);
   const sidewalks = onGround(new THREE.Mesh(mergeGeometries(walks), streetConcrete(false, surface.wetness)), 'pavement');
   sidewalks.name = 'Malibu sidewalks and garage aprons';
   sidewalks.receiveShadow = true;
@@ -188,8 +190,10 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   gutterPans.name = 'Malibu American concrete gutter pans';
   gutterPans.receiveShadow = true;
   const traces = onGround(sidewalkTraces(streetWalks), 'marks');
-  overlays.push(traces, gutterPans);
-  group.add(roads, lines, yellowLines, sidewalks, curbFaces, gutterPans, pierDeck, traces, buildRoadMarkers(markers));
+  const drainage = streetSections(gutterPans);
+  overlays.push(traces, ...drainage);
+  group.add(...streetSections(roads), ...stripeSections, ...streetSections(sidewalks), ...streetSections(curbFaces),
+    ...drainage, pierDeck, traces, buildRoadMarkers(markers));
   const pier = world.roads.find((road) => road.kind === 'pier');
   if (pier) {
     const pilings: THREE.BufferGeometry[] = [];
