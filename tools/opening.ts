@@ -70,7 +70,7 @@ await build({ root, plugins: [{
       .replace("const input = controls.sample(true, false, isDriving, firstSubstep);", m => m+`
       if(window.cruise && isDriving && heroBefore) {
         const car=heroBefore.car;
-        const bearing=Math.atan2(-Math.sin(car.yaw),-Math.cos(car.yaw));
+        const bearing=Math.atan2(Math.sin(car.yaw),-Math.cos(car.yaw));
         const target=Math.max(-0.47,Math.min(0.47,(2.83-car.x)*0.16));
         const diff=target-bearing+car.yawRate*0.22+car.steer*0.10;
         input.b=BTN.ACTIVE|(car.speed<7.9?BTN.FWD:0)|(diff>0.012?BTN.RIGHT:diff<-.012?BTN.LEFT:0);
