@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
 import { LOCAL_REFLECTION_GLSL, streetReflection } from '../../render/street-reflections.ts';
-import { inkAtlas, LETTERING_FRAGMENT, LETTERING_VERTEX } from './shop-glass.ts';
+import { inkAtlas, LETTERING_FRAGMENT, LETTERING_VERTEX, SHOP_INK } from './shop-glass.ts';
 import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
 
 export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
