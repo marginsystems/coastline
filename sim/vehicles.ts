@@ -158,11 +158,12 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
     car.vx *= keep;
     car.vz *= keep;
   }
+  const normal: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
+    ? input
+    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
   const effective: CarInput = empStalled
-    ? { ...IDLE_INPUT, brake: car.speed > 0.25 ? 0.55 : 0, handbrake: vehicle.driverId === null && (wrecked || car.speed < 6) }
-    : delivery ?? (!wrecked && vehicle.driverId !== null
-      ? input
-      : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
+    ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
+    : normal;
   return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
 }
 
