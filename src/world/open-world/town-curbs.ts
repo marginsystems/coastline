@@ -227,6 +227,12 @@ export function garageApron(garage: Garage, road: Road, at: number, side: number
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
+const SOILING = {
+  grit: 0.16,
+  tideMark: 0.095,
+  deposit: 0.18,
+} as const;
+
 export function streetConcrete(curb: boolean, wetness: THREE.IUniform<number>, gutter = false): THREE.MeshStandardMaterial {
   const relief = curb ? STREET_EDGE.curbNormal : STREET_EDGE.walkNormal;
   const material = new THREE.MeshStandardMaterial({
@@ -247,7 +253,8 @@ float joint = abs(mod(along + period * 0.5, period) - period * 0.5);
 float pixel = max(fwidth(along), 0.001);
 float recess = stripeCoverage(joint, ${STREET_EDGE.jointWidth.toFixed(3)}, pixel) * (1.0 - smoothstep(0.06, 0.28, pixel));
 float creaseStain = 1.0 - smoothstep(0.03, 0.22, abs(across + 0.11));
-vec3 slabTint = vec3(1.0 - creaseStain * 0.17);`
+float residue = 1.0 - smoothstep(0.0, 0.11, joint);
+vec3 slabTint = vec3(1.0 - creaseStain * 0.28 - residue * ${SOILING.deposit} * (1.0 - smoothstep(0.06, 0.28, pixel)));`
       : `float along = vMapUv.y * ${STREET_EDGE.tileMetres.toFixed(3)};
 float across = vMapUv.x * ${STREET_EDGE.tileMetres.toFixed(3)};
 float period = ${STREET_EDGE.walkJointMetres.toFixed(3)};
@@ -264,7 +271,14 @@ float recess = max(recessAlong, recessAcross);
 vec2 slabId = vec2(floor(along / period), floor(across / acrossPeriod));
 float slabRand = slabHash(slabId);
 float slabWarm = slabHash(slabId + vec2(19.0, 7.0));
-vec3 slabTint = mix(vec3(1.015, 1.005, 0.986), vec3(0.982, 0.991, 1.009), slabWarm) * mix(0.91, 1.045, slabRand);`;
+vec3 slabTint = mix(vec3(1.04, 1.0, 0.936), vec3(0.94, 0.97, 1.025), slabWarm) * mix(0.85, 1.09, slabRand);
+float walkEdge = min(jointAlong, mix(0.32, jointAcross, interiorWalk));
+float grime = 1.0 - smoothstep(0.0, ${SOILING.tideMark}, walkEdge);
+float walkFootprint = max(pixelAlong, pixelAcross);
+float debris = sampledDiffuseColor.r * 2.7 + slabRand * 0.23;
+float walkFade = 1.0 - smoothstep(0.04, 0.24, walkFootprint);
+slabTint *= 1.0 - grime * clamp(1.0 - debris, 0.16, 0.50) * walkFade;
+slabTint *= 1.0 + (clamp(debris, 0.0, 1.0) - 0.52) * ${SOILING.grit} * walkFade;`;
   const wetGloss = gutter ? '0.30' : '0.24';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPavementWet = wetness;

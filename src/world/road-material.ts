@@ -25,6 +25,14 @@ export const ROAD = {
   specularKernelMax: 0.18,
   paintPixels: 1.6,
   paintEdgePixels: 1,
+  asphaltMipBias: 6,
+  aggregateRepeats: 2.37,
+  wheelGloss: 0.045,
+  dryGlint: 0.52,
+  paintLoss: 0.63,
+  erosion: [0.55, 0.73],
+  roadSweep: 4.7,
+  dryTar: 0.87,
 } as const;
 
 export const TAR_SNAKES = {
@@ -148,6 +156,18 @@ diffuseColor.rgb *= binder * mix(1.06, 0.68, damp)
   * mix(0.91, 1.11, aggregate);`;
 
 const MALIBU_ASPHALT = `
+vec3 pavingMean = textureLod(map, vMapUv, ${ROAD.asphaltMipBias.toFixed(1)}).rgb;
+vec3 mineral = texture2D(map, (mat2(0.8, -0.6, 0.6, 0.8) * vRoadWorld.xz) * ${ROAD.aggregateRepeats} / ${ROAD.scannedTileMetres.toFixed(1)}).rgb;
+vec3 pavingBase = mix(pavingMean, mineral, 0.39);
+vec3 roadGrain = (sampledDiffuseColor.rgb - pavingMean) * mix(0.69, 0.33, distanceFilter);
+float laneFilth = (1.0 - shoulder) * (0.97 - 0.058 * wheelPath - 0.07 * oilStrip) + shoulder;
+diffuseColor.rgb = diffuse * max(vec3(0.018), pavingBase + roadGrain) * laneFilth
+  * mix(0.92, 1.08, resurfacing) * mix(0.98, 0.65, damp) * (1.0 - pavingJoin * 0.29);
+vec2 pathScale = vec2(${ROAD.roadSweep}, 0.215);
+float rubber = filteredRoadNoise(roadMetres * pathScale, length(fwidth(roadMetres * pathScale)));
+float wheelTrace = (1.0 - smoothstep(0.095, 0.36, abs(abs(lanePosition) - 0.81 + (aggregate - 0.5) * 0.18))) * wheelPath;
+float traffic = smoothstep(0.20, 0.72, drainage * 0.38 + rubber * 0.62);
+diffuseColor.rgb *= 1.0 - 0.16 * traffic * wheelTrace - 0.026 * wheelPath;
 vec4 scan = texture2D(roughnessMap, vRoughnessMapUv);
 float gutter = 1.0 - smoothstep(0.2, 2.05, abs(roadEdge - acrossRoad));
 float basin = 0.56 * drainage + 0.24 * resurfacing + 0.13 * aggregate + 0.24 * gutter + 0.055 * wheelPath;
@@ -159,12 +179,14 @@ float dampRim = smoothstep(-0.12 - edgeWidth, -edgeWidth, level);
 dampRim *= smoothstep(0.0, 0.12, uStandingWater);
 damp = max(damp, dampRim * 0.84);
 diffuseColor.rgb *= mix(1.0, 0.54, dampRim) * mix(1.0, 0.78, puddle);
-float nearGrit = 1.0 - smoothstep(0.04, 0.24, roadFootprint);
+float nearGrit = 1.0 - smoothstep(0.035, 0.19, roadFootprint);
 float exposedStone = smoothstep(0.38, 0.72, filteredRoadNoise(vRoadWorld.xz * 5.8 + 31.0, roadFootprint * 5.8));
 float microQuartz = smoothstep(0.62, 0.88, filteredRoadNoise(vRoadWorld.xz * 19.0 + 7.3, roadFootprint * 19.0));
 float vergeWear = smoothstep(0.24, 0.84, mix(aggregate, resurfacing, 0.42)) * max(shoulder, gutter * 0.55);
-diffuseColor.rgb *= mix(1.0, mix(0.87, 1.16, exposedStone) + microQuartz * 0.07, nearGrit);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.20, 0.145), vergeWear * 0.28 * (1.0 - uWetness * 0.48));
+diffuseColor.rgb *= mix(1.0, mix(0.96, 1.04, exposedStone) + microQuartz * 0.18, nearGrit);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.20, 0.145), vergeWear * 0.25 * (1.0 - uWetness * 0.48));
+float roadLip = 1.0 - smoothstep(0.06, 0.38, abs(roadEdge - acrossRoad - 0.09));
+diffuseColor.rgb *= 1.0 - roadLip * (0.16 + 0.24 * exposedStone) * (1.0 - distanceFilter);
 ${TAR_SEAL}`;
 
 const SPECULAR_ANTIALIAS = `vec3 roadMipNormal = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
@@ -233,7 +255,8 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
 }`;
 
 const MALIBU_SPECULAR = `#include <lights_fragment_end>
-float tarReflectance = mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle));
+float drySurface = 1.0 - smoothstep(0.08, 0.65, max(damp, puddle));
+float tarReflectance = mix(mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle)), ${ROAD.dryGlint} * (1.0 - tarSeal * 0.23), drySurface);
 reflectedLight.directSpecular *= tarReflectance;
 reflectedLight.indirectSpecular *= tarReflectance;
 vec3 puddleGlint = reflectedLight.directSpecular;
@@ -284,8 +307,8 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}`)
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))
-      .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * mix(0.84, 1.0, scan.g), ${glsl(TAR_SNAKES.roughness)}, tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
-roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) * (1.0 - wheelPath * 0.13 - oilStrip * 0.07) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * mix(0.85, 1.0, scan.g) - wheelTrace * traffic * ${ROAD.wheelGloss}, mix(${ROAD.dryTar}, ${glsl(TAR_SNAKES.roughness)}, damp), tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
+roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) * (1.0 - wheelPath * ${wornMalibu ? "0.036" : "0.13"} - oilStrip * 0.07) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 float grainClose = (1.0 - smoothstep(0.025, 0.15, roadFootprint)) * (1.0 - puddle * 0.92);
 if (grainClose > 0.01) {
@@ -358,6 +381,14 @@ float edgeDistance = min(vPaintAcross, 1.0 - vPaintAcross);
 float chipped = smoothstep(0.56, 0.82, flecks * 0.66 + paintWeather * 0.34 - edgeDistance * 0.32);
 diffuseColor.rgb = mix(diffuseColor.rgb * (0.8 + 0.2 * paintWeather), vec3(0.078, 0.079, 0.081), chipped * nearPaint * 0.85);${scuffShader}
 vec2 paintEdgeFootprint = max(fwidth(vPaintEdge.xy), vec2(0.00001));
+float chipScale = max(length(dFdx(vPaintWorld)), length(dFdy(vPaintWorld)));
+float edgeBias = smoothstep(0.22, 0.5, max(abs(vPaintEdge.x), abs(vPaintEdge.y)));
+float flakes = filteredRoadNoise(vPaintWorld * 17.33 + 3.58, chipScale * 17.33);
+float abrasion = filteredRoadNoise(vPaintWorld * 1.28 + 18.4, chipScale * 1.28);
+float bare = smoothstep(${ROAD.erosion.join(', ')}, 0.44 * flakes + 0.34 * flecks + 0.22 * abrasion + 0.14 * edgeBias);
+float readable = 1.0 - smoothstep(0.017, 0.16, chipScale);
+diffuseColor.a *= 1.0 - ${ROAD.paintLoss} * bare * readable;
+diffuseColor.rgb *= mix(0.77, 1.0, smoothstep(0.13, 0.84, abrasion));
 diffuseColor.a *= paintAxis(vPaintEdge.x, paintEdgeFootprint.x, vPaintEdge.z) * paintAxis(vPaintEdge.y, paintEdgeFootprint.y, vPaintEdge.w);`);
   };
   return material;
