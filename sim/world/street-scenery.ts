@@ -12,10 +12,10 @@ import { planSidewalk } from './sidewalk.ts';
 import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
-import { planStreetFurniture, type StreetFixture } from './street-furniture.ts';
+import { planStreetFurniture } from './street-furniture.ts';
 import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
-import { binPadGrade, PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
+import { binPadGrade, PLANTING, planTownPlanting, type TreeSpot, type Yard } from './town-planting.ts';
 import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
@@ -63,16 +63,16 @@ export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly
   | { readonly kind: 'tree'; readonly radius: number }
   | BeachBarrel
   | Hydrant
-  | ({ readonly kind: 'planter' | 'building-trim' } & BoxFootprint)
+  | ({ readonly kind: 'building-trim' } & BoxFootprint)
   | ({ readonly kind: 'bin' } & BoxFootprint)
   | Omit<LooseProp, 'x' | 'y' | 'z' | 'height'>
-  | Omit<StreetFixture, 'x' | 'y' | 'z' | 'height'>
   | ({ readonly kind: 'fixture'; readonly mountable?: true } & BoxFootprint)
 ));
 
 export interface StreetScenery {
   readonly sidewalk: ReturnType<typeof planSidewalk>;
   readonly planting: Yard;
+  readonly beds: readonly LooseProp[];
   readonly trees: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
   readonly beachBarrels: readonly BeachBarrel[];
@@ -144,10 +144,12 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
     obstacles.push({ kind: 'tree', x: spot.x, y: spot.y, z: spot.z, radius: across * trunkRadius, height: tall * trunkHeight });
   }
+  const beds: LooseProp[] = [];
   for (const bed of planting.beds) {
-    const y = plantingGrade(world, bed.x, bed.z) - PLANTING.groundSink;
-    obstacles.push({ kind: 'planter', x: bed.x, y, z: bed.z, yaw: bed.yaw, halfWidth: bed.width / 2, halfLength: PLANTING.bedDepth / 2, height: bed.height + PLANTING.groundSink });
+    const y = Math.max(0, binPadGrade(world, bed.x, bed.z));
+    beds.push({ kind: 'loose', model: 'concrete-planter', x: bed.x, y, z: bed.z, yaw: bed.yaw, halfWidth: bed.width / 2, halfLength: PLANTING.bedDepth / 2, height: bed.height });
   }
+  obstacles.push(...beds);
   for (const bin of planting.bins) {
     const y = binPadGrade(world, bin.x, bin.z) + PLANTING.refusePad[1] - PLANTING.groundSink / 2;
     const [width, lidHeight, depth] = PLANTING.binLid;
@@ -165,7 +167,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...world.grocery?.obstacles ?? []);
   const pier = planPier(world.roads);
   obstacles.push(...pier);
-  const scenery = { pier, planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
+  const scenery = { pier, planting, beds, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
   const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
   const stands = planLifeguardTowers({ ...world, scenery }, access, sidewalk.racks);
   obstacles.push(...stands.map((stand) => stand.prop));

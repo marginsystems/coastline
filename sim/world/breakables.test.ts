@@ -173,9 +173,9 @@ test('every loose prop model is placed, stops a crawling car, and is knocked cle
   }
 });
 
-test('heavy fixtures and planters stay solid at speed', () => {
+test('permanent fixtures and trees stay solid at speed', () => {
   const world = buildWorld(MALIBU);
-  for (const kind of ['fixture', 'planter', 'tree'] as const) {
+  for (const kind of ['fixture', 'tree'] as const) {
     const solid = world.scenery.obstacles.find((obstacle) => obstacle.kind === kind && clearApproach(world, obstacle));
     assert.ok(solid, `no reachable ${kind}`);
     const from = clearApproach(world, solid);
@@ -207,7 +207,7 @@ test('every placed street obstacle has a declared response and a Rapier collider
       const down = physics.ray({ x: obstacle.x, y: y + 3, z: obstacle.z }, { x: 0, y: -1, z: 0 }, 3.2);
       assert.ok(down && down.t < 3.05, `${obstacle.kind} ${'model' in obstacle ? obstacle.model : ''} at ${obstacle.x.toFixed(1)},${obstacle.z.toFixed(1)} has no collider`);
     }
-    for (const kind of ['loose', 'fixture', 'bin', 'planter', 'hydrant'] as const) assert.ok(kinds.has(kind), `no ${kind} placed`);
+    for (const kind of ['loose', 'fixture', 'bin', 'hydrant'] as const) assert.ok(kinds.has(kind), `no ${kind} placed`);
   } finally {
     physics.dispose();
   }

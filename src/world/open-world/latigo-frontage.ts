@@ -7,9 +7,7 @@ import { nearestRoad, roadPointAt, roadSample } from '../../../sim/world/roads.t
 import type { World } from '../../../sim/world/world.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
-import { LOOSE_PROPS, looseTilt } from '../../../sim/world/loose-props.ts';
-import type { CoffeeFurniture } from '../../../sim/world/street-furniture.ts';
-import { looseDelta } from './loose-prop-pose.ts';
+import { latigoParking } from './latigo-parking.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { COFFEE_LIGHT_LAYOUT, COFFEE_PARKING } from './latigo-coffee-layout.ts';
@@ -92,21 +90,7 @@ function top(lot: OpeningLot, kind: Roof, material: THREE.Material) {
   return buildingSunSource(roof);
 }
 
-interface CoffeeMover { readonly item: CoffeeFurniture; readonly mesh: THREE.InstancedMesh; readonly from: number; readonly building: THREE.Group; pose: string }
-
-function furnitureBatch(material: THREE.Material, items: readonly CoffeeFurniture[], building: THREE.Group, movers: CoffeeMover[]): THREE.InstancedMesh {
-  const mesh = batch(material, items.flatMap(({ pieces }) => pieces), true);
-  if (mesh.boundingSphere) mesh.boundingSphere.radius += LOOSE_PROPS.reach;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  let from = 0;
-  for (const item of items) {
-    movers.push({ item, mesh, from, building, pose: '' });
-    from += item.pieces.length;
-  }
-  return mesh;
-}
-
-function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THREE.Group, paving: THREE.MeshStandardMaterial, gravel: THREE.MeshStandardMaterial, furniture: readonly CoffeeFurniture[], movers: CoffeeMover[]): readonly THREE.Object3D[] {
+function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THREE.Group, paving: THREE.MeshStandardMaterial, gravel: THREE.MeshStandardMaterial): readonly THREE.Object3D[] {
   const bake = coffeeAmbientBake();
   const stucco = townMasonry(3.8, 'stucco');
   stucco.color.setHex(F.cream);
@@ -118,10 +102,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
   const awning = batch(olive, COFFEE_LIGHT_LAYOUT.canopy, true);
   awning.name = 'Latigo Coffee canopy';
   const patio = batch(bake(paving.clone(), 'apron'), [COFFEE_LIGHT_LAYOUT.slab]);
-  const { x, y, z, yaw, length } = COFFEE_PARKING.car;
-  group.add(awning, patio, batch(gravel, [COFFEE_PARKING.pad]), batch(paving, COFFEE_PARKING.stops),
-    sceneryModels([{ model: 'parked-sedan', x, y, z, yaw, width: length }], true));
-  near.add(furnitureBatch(wood, furniture.filter(({ prop }) => prop.model === 'cafe-table'), group, movers), furnitureBatch(finish(F.patioChair), furniture.filter(({ prop }) => prop.model === 'cafe-chair'), group, movers));
+  group.add(awning, patio, batch(gravel, [COFFEE_PARKING.pad]));
   const plate = sign('LATIGO COFFEE', 'COFFEE  /  PIE  /  TO GO', '#e2cfa4', '#344337', 5.6, 0.66);
   plate.position.set(-0.62, 3.43, 0.165);
   const returnSign = sign('LATIGO COFFEE', 'ESPRESSO  /  BAKERY', '#657059', '#f5e3bc', 5.15, 1.13);
@@ -230,8 +211,8 @@ export function buildLatigoFrontage(world: World) {
   const lots = world.blocks.flatMap(({ openingLot }) => openingLot ? [openingLot] : []);
   const paved = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 3, 1), color: F.deck, roughness: 0.91, side: THREE.DoubleSide });
   const gravel = new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 2), color: F.parking, roughness: 0.98, side: THREE.DoubleSide });
-  const movers: CoffeeMover[] = [];
-  const moved = new THREE.Matrix4(), delta = new THREE.Matrix4(), toLot = new THREE.Matrix4(), piece = new THREE.Matrix4();
+  const parking = latigoParking(world);
+  group.add(parking.group);
   const entries = lots.map((lot) => {
     const building = new THREE.Group(), near = new THREE.Group(), far = new THREE.Group();
     const edge = LATIGO_FRONTAGE.lots[lot.use];
@@ -242,8 +223,7 @@ export function buildLatigoFrontage(world: World) {
     building.add(near, far);
     if (lot.use === 'coffee') {
       building.updateMatrix();
-      const furniture = world.scenery.furniture.coffee.filter(({ prop }) => Math.hypot(prop.x - lot.x, prop.z - lot.z) < lot.width + lot.depth);
-      overlays.push(...coffee(lot, building, near, far, paved, gravel, furniture, movers));
+      overlays.push(...coffee(lot, building, near, far, paved, gravel));
     }
     else {
       building.add(onGround(batch(paved, [[0, LATIGO_FRONTAGE.slabY / 2, edge.apron / 2 - 0.04, lot.width, LATIGO_FRONTAGE.slabY, edge.apron + 0.08]]), 'pavement'));
@@ -262,20 +242,7 @@ export function buildLatigoFrontage(world: World) {
   return {
     group, overlays, maxVisitors: customers.length,
     update(x: number, z: number, detail: number) {
-      for (const mover of movers) {
-        const motion = world.looseMotions.get(mover.item.prop);
-        if (!motion) continue;
-        const pose = `${motion.x},${motion.z},${motion.yaw},${looseTilt(motion)}`;
-        if (mover.pose === pose) continue;
-        mover.pose = pose;
-        looseDelta(mover.item.prop, motion, delta);
-        toLot.copy(mover.building.matrix).invert().multiply(delta).multiply(mover.building.matrix);
-        mover.item.pieces.forEach(([px, py, pz, width, height, depth], index) => {
-          piece.makeScale(width, height, depth).setPosition(px, py, pz);
-          mover.mesh.setMatrixAt(mover.from + index, moved.multiplyMatrices(toLot, piece));
-        });
-        mover.mesh.instanceMatrix.needsUpdate = true;
-      }
+      parking.update();
       for (const { lot, building, near, far, path, parkingMouth } of entries) {
         const distance = Math.hypot(lot.x - x, lot.z - z);
         building.visible = distance < FRONTAGE.reach;

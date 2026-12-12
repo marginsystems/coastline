@@ -12,7 +12,7 @@ import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
-test('rendered trunks, hydrants and planters stop vehicles, bins stop a crawl, and all intercept rays at their solid height', async () => {
+test('rendered trunks, hydrants stop vehicles, planters and bins stop a crawl, and all intercept rays at their solid height', async () => {
   await RAPIER.init();
   const world = buildWorld(MALIBU);
   const physics = createRapierPhysics(RAPIER, world);
@@ -22,7 +22,7 @@ test('rendered trunks, hydrants and planters stop vehicles, bins stop a crawl, a
   try {
     for (const kind of kinds) {
       const obstacle = world.scenery.obstacles.find((candidate, index) => {
-        if (candidate.kind !== kind) return false;
+        if (kind === 'planter' ? candidate.kind !== 'loose' || candidate.model !== 'concrete-planter' : candidate.kind !== kind) return false;
         const obstacleCells = new Map(Array.from(world.obstacleCells, ([key, entries]) => [key, entries.filter((i) => i !== index)]));
         return !pushOutOfBlocks({ ...world, obstacleCells }, candidate.x, candidate.z - 2, radius, candidate.y, body.height, body);
       });
@@ -30,7 +30,7 @@ test('rendered trunks, hydrants and planters stop vehicles, bins stop a crawl, a
 
       const car = createCar(world.loopTrack);
       const startZ = obstacle.z - 2;
-      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: kind === 'bin' ? LOOSE_PROPS.knockSpeed * 0.8 : 9 });
+      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: kind === 'bin' || kind === 'planter' ? LOOSE_PROPS.knockSpeed * 0.8 : 9 });
       collideCar(car, world, obstacle.y);
       assert.ok(car.wallContact && car.z < startZ && car.vz <= 0, `${kind} should stop a head-on impact`);
 

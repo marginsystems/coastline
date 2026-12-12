@@ -43,15 +43,15 @@ export const PLANTING = {
   bedFrame: 0.12,
   mulch: 0x64513f,
   concrete: [0xb4b0a1, 0x97998f, 0x837a67],
-  shrubs: [0x949f77, 0x879169, 0xa1a684, 0x778e70, 0x8b9272],
+  shrubs: [0xf9ffd3, 0xcee8e2, 0xfdeca7, 0xcaf2e5, 0xf4e8cd],
   shrubScale: [0.43, 0.83],
   walkingStrip: 1.5,
+  warehouseSetback: 1.78,
   commercialEntrance: 2.1,
   shrubRows: [-0.29, 0.035, 0.29],
   shrubSpread: 0.32,
-  shrubLift: 0.38,
-  shrubWidth: 2,
-  shrubDepth: 1.58,
+  shrubWidth: 1.42,
+  shrubDepth: 1.39,
   shrubMix: 0.31,
   binLabelHeight: 0.8,
   garageTreeSetback: 5.9,
@@ -262,7 +262,8 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
     const { face, span } = front;
     const side = random() < 0.5 ? -1 : 1;
     const position = side * span * between(random, ...PLANTING.bedShoulder);
-    if (random() < PLANTING.bedShare) bed(along(face, position, PLANTING.walkingStrip + PLANTING.bedDepth / 2));
+    const setback = block.kind === 'warehouse' ? PLANTING.warehouseSetback : PLANTING.walkingStrip;
+    if (random() < PLANTING.bedShare) bed(along(face, position, setback + PLANTING.bedDepth / 2));
     if (random() < PLANTING.treeLotShare) {
       const gap = between(random, ...PLANTING.treeCornerGap);
       const offset = between(random, ...PLANTING.treeLotReturn);

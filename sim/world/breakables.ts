@@ -20,7 +20,6 @@ export type PropResponse = 'solid' | 'topples' | 'breaks' | 'knocked';
 
 export const PROP_RESPONSE = {
   tree: 'solid',
-  planter: 'solid',
   'building-trim': 'solid',
   fixture: 'solid',
   hydrant: 'topples',

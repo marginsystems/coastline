@@ -12,6 +12,8 @@ export const LOOSE_PROPS = {
   rollingResistance: 1.35,
   cartTip: 4.3,
   cabinTip: 10.5,
+  sedanTip: 26, planterTip: 17, wheelStopTip: 6.8,
+  heavySpin: 0.17,
   spinPerSpeed: 0.55,
   maxSpin: 9,
   spinDecay: 2.4,
@@ -23,6 +25,7 @@ export const LOOSE_PROPS = {
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
+    'parked-sedan': 1260, 'wheel-stop': 34, 'concrete-planter': 860,
     lifeguard: 980, 'fallen-log': 83,
     'pier-rail': 66, 'pier-light': 85,
     'beach-panel': 61, 'cedar-planter': 92, 'picnic-table': 71, 'picnic-bench': 27,
@@ -88,9 +91,13 @@ export interface LooseMotion {
 export const looseMass = (prop: Knockable): number =>
   prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : LOOSE_PROPS.masses[prop.model];
 
+const TIP: Partial<Record<LooseModel, number>> = {
+  'parked-sedan': LOOSE_PROPS.sedanTip, 'concrete-planter': LOOSE_PROPS.planterTip, 'wheel-stop': LOOSE_PROPS.wheelStopTip,
+  lifeguard: LOOSE_PROPS.cabinTip, trolley: LOOSE_PROPS.cartTip,
+} as const;
+
 export const toppleSpeed = (prop: Knockable): number =>
-  prop.kind === 'loose' && prop.model === 'lifeguard' ? LOOSE_PROPS.cabinTip
-    : prop.kind === 'loose' && prop.model === 'trolley' ? LOOSE_PROPS.cartTip : LOOSE_PROPS.toppleSpeed;
+  (prop.kind === 'loose' && TIP[prop.model]) || LOOSE_PROPS.toppleSpeed;
 
 export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion): LooseMotion {
   const share = LOOSE_PROPS.carMass / (LOOSE_PROPS.carMass + looseMass(prop));
@@ -105,9 +112,11 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
     vz *= LOOSE_PROPS.maxLaunch / speed;
   }
   const launched = Math.min(speed, LOOSE_PROPS.maxLaunch) || 1;
+  const heavy = prop.kind === 'loose' && (prop.model === 'parked-sedan' || prop.model === 'concrete-planter');
+  const spin = heavy ? along * LOOSE_PROPS.heavySpin : Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed;
   return {
     x: from?.x ?? prop.x, z: from?.z ?? prop.z, yaw: from?.yaw ?? prop.yaw, vx, vz,
-    spin: clamp(Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
+    spin: clamp(spin, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
     fallX: from?.topples ? from.fallX : vx / launched, fallZ: from?.topples ? from.fallZ : vz / launched,
     topples: (from?.topples ?? false) || closing >= toppleSpeed(prop),
     revision: (from?.revision ?? 0) + 1, grade: from?.grade,

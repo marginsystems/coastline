@@ -7,7 +7,8 @@ import type { Push } from './push-geometry.ts';
 import { onAnyRoad } from './roads.ts';
 import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
-import { groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
+import { parkingHeight } from './street-furniture.ts';
+import { blocksNear, groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
 
 const CONTACT = {
   passes: 4, sleep: 0.12, transfer: 0.52, bounce: 0.16, slide: 0.9, skin: 0.001,
@@ -60,6 +61,10 @@ export function supportLoose(world: World, prop: Knockable, motion: LooseMotion)
     const sink = prop.height * FALLEN_LOGS.sinkShare;
     if (!curb && base === 0 && !onAnyRoad(world.index, centre.x, centre.z, 0)) motion.grade = ground - sink;
     else motion.grade = Math.max(motion.grade, ground - sink);
+  }
+  for (const i of blocksNear(world, centre.x, centre.z, 12)) {
+    const lot = world.blocks[i]?.openingLot;
+    if (lot) motion.grade = Math.max(motion.grade, parkingHeight(lot, centre.x, centre.z));
   }
 }
 
