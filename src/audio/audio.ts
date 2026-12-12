@@ -41,6 +41,12 @@ export const MIX = {
   nitroSpeedRate: 0.35,
   heavyRainStart: 0.55,
   heavyRainShare: 0.55,
+  rainShelterKeep: 0.38,
+  wetSkidDrop: 0.35,
+  wetSkidPitchDrop: 0.14,
+  brakeLockupMinSpeed: 10,
+  brakeLockupSpeedRef: 18,
+  brakeLockupShare: 0.44,
   tunnelWindKeep: 0.45,
   windBoostGain: 0.28,
   windAirGain: 0.22,
@@ -67,10 +73,12 @@ export interface AudioFrame {
   readonly slip: number;
   readonly drifting: boolean;
   readonly handbrake: boolean;
+  readonly braking?: boolean;
   readonly onRoad: boolean;
   readonly wallContact: boolean;
   readonly boosting: boolean;
   readonly rain: number;
+  readonly wetness?: number;
   readonly shelter?: number;
   readonly pursuit?: number;
   readonly engineScale?: number;
@@ -133,20 +141,40 @@ export function computeEngineVolume(frame: Pick<AudioFrame, 'racing' | 'throttle
   return base * scale;
 }
 
+export function computeRainLoops(
+  rain: number,
+  shelter = 0,
+): { readonly light: number; readonly heavy: number } {
+  const r = clamp01(rain);
+  const shelterScale = 1 - clamp01(shelter) * (1 - MIX.rainShelterKeep);
+  const heavy = clamp01((r - MIX.heavyRainStart) / (1 - MIX.heavyRainStart));
+  return {
+    light: MIX.rain * r * shelterScale,
+    heavy: MIX.rain * MIX.heavyRainShare * heavy * shelterScale,
+  };
+}
+
 export function computeSurfaceLoops(
-  frame: Pick<AudioFrame, 'racing' | 'airborne' | 'drifting' | 'onRoad' | 'slip' | 'speed' | 'rain'>,
+  frame: Pick<AudioFrame, 'racing' | 'airborne' | 'drifting' | 'onRoad' | 'slip' | 'speed' | 'rain'>
+    & Partial<Pick<AudioFrame, 'wetness' | 'braking' | 'handbrake'>>,
   hasDeepSkid: boolean,
 ): { readonly skid: number; readonly skidDeep: number; readonly roadWet: number; readonly gravel: number } {
   const grounded = frame.racing && !frame.airborne;
   const speed01 = clamp01(frame.speed / MIX.speedRef);
+  const wet = Math.max(clamp01(frame.rain), clamp01(frame.wetness ?? 0));
+  const wetSkidScale = 1 - wet * MIX.wetSkidDrop;
   const sliding = grounded && frame.drifting && frame.onRoad
     ? clamp01((Math.abs(frame.slip) - 0.1) * 2.2) * clamp01(frame.speed / MIX.skidSpeedRef)
     : 0;
-  const deep = clamp01((Math.abs(frame.slip) - 0.45) * 3) * (hasDeepSkid ? 1 : 0);
+  const lockup = grounded && !frame.drifting && frame.onRoad && (frame.braking || frame.handbrake) && frame.speed > MIX.brakeLockupMinSpeed
+    ? clamp01((frame.speed - MIX.brakeLockupMinSpeed) / MIX.brakeLockupSpeedRef) * MIX.brakeLockupShare
+    : 0;
+  const skidIntensity = Math.max(sliding, lockup);
+  const deep = clamp01((Math.abs(frame.slip) - 0.45) * 3) * (hasDeepSkid && frame.drifting ? 1 : 0);
   return {
-    skid: MIX.skid * sliding * (1 - deep * 0.7),
-    skidDeep: MIX.skid * sliding * deep,
-    roadWet: grounded && frame.onRoad ? MIX.road * speed01 * frame.rain : 0,
+    skid: MIX.skid * skidIntensity * (1 - deep * 0.7) * wetSkidScale,
+    skidDeep: MIX.skid * sliding * deep * wetSkidScale,
+    roadWet: grounded && frame.onRoad ? MIX.road * speed01 * wet : 0,
     gravel: grounded && !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0,
   };
 }
@@ -376,11 +404,13 @@ export function createAudio(): GameAudio {
         setLoop(layer, part ? part.volume * engineVolume : 0, part ? part.rate : 1);
       }
       const surface = computeSurfaceLoops(frame, loops.has('skid-loop-2'));
-      setLoop('skid-loop', surface.skid, 0.9 + speed01 * 0.3);
-      setLoop('skid-loop-2', surface.skidDeep, 0.9 + speed01 * 0.25);
-      const heavyRain = clamp01((frame.rain - MIX.heavyRainStart) / (1 - MIX.heavyRainStart));
-      setLoop('rain-loop', MIX.rain * frame.rain);
-      setLoop('rain-heavy-loop', MIX.rain * MIX.heavyRainShare * heavyRain);
+      const wet = Math.max(clamp01(frame.rain), clamp01(frame.wetness ?? 0));
+      const skidPitchDrop = wet * MIX.wetSkidPitchDrop;
+      setLoop('skid-loop', surface.skid, 0.9 + speed01 * 0.3 - skidPitchDrop);
+      setLoop('skid-loop-2', surface.skidDeep, 0.9 + speed01 * 0.25 - skidPitchDrop);
+      const rainLoops = computeRainLoops(frame.rain, shelter);
+      setLoop('rain-loop', rainLoops.light);
+      setLoop('rain-heavy-loop', rainLoops.heavy);
       const wind = computeWindLoop(frame);
       setLoop('wind-loop', wind.volume, wind.rate);
       setLoop('road-wet-loop', surface.roadWet, 0.8 + speed01 * 0.5);

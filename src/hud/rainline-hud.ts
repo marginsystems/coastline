@@ -1,5 +1,6 @@
 import { CAR } from '../../sim/car.ts';
 import type { CarTuneId } from '../../sim/tuning.ts';
+import { formatTurboPsi } from '../audio/turbo-synth.ts';
 import { springEasing, springSeconds, stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createAudioControl, type AudioSetting } from './audio-control.ts';
 import { createHudIcon, type HudIconName } from './icons.ts';
@@ -25,6 +26,8 @@ export interface RainlineHudView {
   readonly total: number;
   readonly bestDrift: number;
   readonly cash?: number;
+  readonly draft?: number;
+  readonly turboPsi?: number;
 }
 
 export interface RainlineHud {
@@ -60,6 +63,7 @@ const HUD = {
   damageWarn: 0.35,
   damageCritical: 0.7,
   boostFullMark: 0.985,
+  draftShowThreshold: 0.18,
 } as const;
 
 type NitroState = 'firing' | 'cooling' | 'refill' | 'ready';
@@ -142,6 +146,8 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const toast = createSwapText('toast');
 
   const speedo = make('div', 'panel speedo');
+  const draftTag = make('div', 'draft-tag');
+  draftTag.append(createHudIcon('slipstream', 'hud-icon draft-icon'), make('span', '', 'SLIPSTREAM'));
   const speedRow = make('div', 'telemetry-top');
   const gearBadge = make('div', 'gear-badge');
   const gear = createSwapText('gear', '1');
@@ -153,7 +159,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const rpmMeter = makeMeter('rpm', 'RPM', 'rpm', '1.0k');
   const nitroMeter = makeMeter('nitro', 'Nitro', 'boost', 'READY');
   const damageMeter = makeMeter('chassis', 'Chassis', 'damage', 'OK');
-  speedo.append(speedRow, rpmMeter.root, nitroMeter.root, damageMeter.root);
+  speedo.append(draftTag, speedRow, rpmMeter.root, nitroMeter.root, damageMeter.root);
 
   const storage = localStorageOrNull();
   const audio = createAudioControl(storage);
@@ -205,6 +211,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   let lastBoosting = false;
   let lastDamageSeverity = '';
   let lastDriftOn = false;
+  let lastDrafting = false;
 
   const pulse = (element: HTMLElement, frames: Keyframe[]): void => {
     element.animate(frames, { duration: springSeconds(UI_SPRINGS.bouncy) * 1000, easing: springEasing(UI_SPRINGS.bouncy) });
@@ -242,8 +249,11 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       if (speedText !== lastSpeedText) { lastSpeedText = speedText; speed.textContent = speedText; }
       gear.set(view.reversing ? 'R' : String(view.gear + 1));
       const rpmK = HUD.rpmIdleK + view.rpm * (HUD.rpmMaxK - HUD.rpmIdleK);
-      const rpmText = `${rpmK.toFixed(1)}k`;
+      const psiLabel = formatTurboPsi(view.turboPsi ?? 0);
+      const rpmText = psiLabel ? `${rpmK.toFixed(1)}k · ${psiLabel}` : `${rpmK.toFixed(1)}k`;
       if (rpmText !== lastRpmText) { lastRpmText = rpmText; rpmMeter.status.textContent = rpmText; }
+      const nextDrafting = !onFoot && (view.draft ?? 0) >= HUD.draftShowThreshold;
+      if (nextDrafting !== lastDrafting) { lastDrafting = nextDrafting; speedo.classList.toggle('drafting', nextDrafting); }
       const nextRedline = view.rpm >= HUD.redlineRpm && !view.reversing;
       if (nextRedline !== lastRedline) { lastRedline = nextRedline; speedo.classList.toggle('redline', nextRedline); }
 

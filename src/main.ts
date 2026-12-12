@@ -19,7 +19,6 @@ import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
-import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
 import { carGroundAt } from '../sim/world/wheel-ground.ts';
@@ -28,6 +27,7 @@ import { createCoastalAmbience } from './audio/coastal-ambience.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
 import { createDriveAcousticsTracker } from './audio/drive-acoustics.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
+import { createDriveAudioCoordinator } from './drive-audio-frame.ts';
 import { createFootMotionTracker, FOOT_MOTION_TUNE } from './audio/foot-motion-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
@@ -57,7 +57,6 @@ import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
-import { PURSUIT_AUDIO, pursuitIntensity } from './open-world/pursuit-audio.ts';
 import { element, readStorage, writeStorage } from './page.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { GameSettings } from './hud/game-settings.ts';
@@ -131,6 +130,7 @@ async function boot(): Promise<void> {
   if (initialVeh) initialVeh.paint = heroPaint;
   const hud = createRainlineHud(hudRoot);
   const audio = createAudio();
+  const driveAudio = createDriveAudioCoordinator(audio);
   const combatSfx = createCombatSfx(), coastalAmbience = createCoastalAmbience();
   const onFootHud = createOnFootHud(hudRoot, {
     onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
@@ -198,7 +198,7 @@ async function boot(): Promise<void> {
   hud.menu.onChange(applySettings);
 
   const syncAudioSetting = (volume: number, muted: boolean): void => {
-    audio.setVolume(volume, muted); combatSfx.setMuted(muted, volume); coastalAmbience.setMuted(muted, volume);
+    audio.setVolume(volume, muted); driveAudio.setVolume(volume, muted); combatSfx.setMuted(muted, volume); coastalAmbience.setMuted(muted, volume);
   };
   syncAudioSetting(hud.audio.volume, hud.audio.muted);
   hud.onAudio((setting) => syncAudioSetting(setting.volume, setting.muted));
@@ -277,7 +277,7 @@ async function boot(): Promise<void> {
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
     audioUnlocked = true;
-    audio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
+    audio.unlock(); driveAudio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
     audio.music('radio');
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -731,19 +731,10 @@ async function boot(): Promise<void> {
     fx.syncBuilds(sim.builds.pieces, buildPreview);
     fx.update(dt);
 
-    let nearestChaser = Number.POSITIVE_INFINITY;
-    for (const cop of sim.police.cops) {
-      if (cop.mode === 'chase') nearestChaser = Math.min(nearestChaser, Math.hypot(cop.x - focusX, cop.z - focusZ));
-    }
-    const pursuit = pursuitIntensity(sim.police.heat.level, POLICE.thresholds.length, nearestChaser, evadeShare(sim.police) > PURSUIT_AUDIO.evadingThreshold);
-
-    audio.frame({
-      racing: isDriving && !garageSession.inGarage, engineScale: isDriving || garageSession.inGarage ? 1 : 0, rpm: isDriving && heroVeh ? heroVeh.car.rpm : 0,
-      throttle: isDriving ? lastCarInput.throttle : 0, speed: isDriving && heroVeh ? heroVeh.car.speed : 0,
-      slip: isDriving && heroVeh ? heroVeh.car.slip : 0, drifting: isDriving && Boolean(heroVeh?.car.drifting),
-      handbrake: isDriving && lastCarInput.handbrake, onRoad: isDriving && Boolean(heroVeh?.car.onRoad),
-      wallContact: isDriving && Boolean(heroVeh?.car.wallContact) && (heroVeh?.car.speed ?? 0) > 3,
-      boosting: isDriving && Boolean(heroVeh?.car.boosting), airborne: isDriving && Boolean(heroVeh?.air.airborne), rain: 0, shelter, pursuit,
+    const driveAud = driveAudio.step({
+      isDriving, inGarage: garageSession.inGarage, heroVeh, lastCarInput,
+      focusX, focusZ, focusYaw, rain: atmo.rain, wetness: atmo.wetness, shelter,
+      police: sim.police, traffic: openWorld.activity.trafficCars, axes: getListenerAxes(), elapsed, dt,
     });
     hud.update({
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
@@ -752,7 +743,7 @@ async function boot(): Promise<void> {
       boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh ? Math.max(heroVeh.car.damage, 1 - heroVeh.hp / VEHICLE_SIM.maxHp) : 0,
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
-      cash: human.cash,
+      cash: human.cash, draft: driveAud.draft, turboPsi: driveAud.turbo.psi,
     }, dt);
 
     garageSession.updateHud(
