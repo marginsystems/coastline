@@ -1,7 +1,7 @@
 import { entryJoinery, homePorch } from './home-porch.ts';
 import { HOME, type HomeLayout, type RoomWall } from '../../../sim/world/home-layout.ts';
 import { entrance, type AddPart, type ArchitecturePart, type CoastalHome } from './town-architecture.ts';
-import { addressCell, SHOP_SIGN } from './shop-signs.ts';
+import { addressCell, SHOP_SIGN, TRADE_TILES } from './shop-signs.ts';
 
 const ROOM = {
   brass: 0xc19a61,
@@ -51,7 +51,7 @@ export function buildHomeInterior(plan: HomeLayout, home: CoastalHome, form: num
   const door = plan.entry.x;
   const h = ROOM.plaqueHeight, w = h * SHOP_SIGN.aspect / SHOP_SIGN.plaquesPerCell;
   add('metal', door, 1.988, 0.235, [w + 0.015, h + 0.015, 0.032], ROOM.brass);
-  add('sign', door, 1.988, 0.254, [w, h, addressCell(address)], 0xffffff);
+  add('sign', door, 1.988, 0.254, [w, h, addressCell(TRADE_TILES + address)], 0xffffff);
   add('metal', door, 0.84, 0.237, [0.345, 0.112, 0.033], ROOM.brass);
   add('metal', door, 0.84, 0.257, [0.294, 0.066, 0.012], ROOM.letterSlot);
   add('metal', door, 0.851, 0.268, [0.284, 0.044, 0.012], ROOM.brass);

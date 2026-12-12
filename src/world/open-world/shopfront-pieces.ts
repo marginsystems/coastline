@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-facade.ts';
 import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
 import { SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
-import { signSize } from './shop-signs.ts';
+import { signSize, tradeTile } from './shop-signs.ts';
 import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
 import type { AddPart, ArchitecturePart } from './town-architecture.ts';
@@ -170,4 +170,9 @@ export function shopfrontPieces(sink: ShopfrontSink, unit: ShopUnit): void {
   fascia(sink, unit);
   awningFrame(sink, unit);
   blade(sink, unit);
+  const panel = unit.bays.find(bay => bay.vitrine)?.vitrine;
+  if (panel && panel.width > 1.5 && (unit.type === 'surf' || unit.id % 3 === 0)) {
+    const offset = DISPLAY_GLASS.depth + DISPLAY_GLASS.thickness / 2 + 0.016;
+    sink.add('sign', panel.u + panel.width / 2 - 0.58, unit.sill * 0.52, offset, [0.56, 0.24, tradeTile(unit.type)], 0xffffff);
+  }
 }

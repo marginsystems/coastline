@@ -42,7 +42,7 @@ function plant(add: AddPart, x: number, y: number, depth: number, size: number, 
   add('metal', x, y + size * 0.54, depth, [size * 0.067, size * 0.32, size * 0.067], ROOM.floor);
   for (const axis of [-1, 0, 1]) {
     add('metal', x + axis * size * 0.22, y + size * (0.76 - Math.abs(axis) * 0.1), depth - axis * size * 0.13,
-      [size * 0.35, size * 0.33, size * 0.29], axis === 0 ? greens : ROOM.olive[1]);
+      [size * 0.35, size * 0.33, size * 0.29], axis === 0 ? greens : ROOM.olive[1], 0, true);
   }
 }
 

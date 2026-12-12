@@ -1,3 +1,5 @@
+import { FACADE } from '../../../sim/world/building-facade.ts';
+import { seededRandom } from '../random.ts';
 import * as THREE from 'three';
 import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopSpec, type ShopType, type SignFont } from '../../../sim/world/shop-catalog.ts';
 
@@ -48,7 +50,7 @@ export function addressTile(index: number) {
 
 function paintAddress(paint: CanvasRenderingContext2D, index: number): void {
   const { firstHouse, cellHeight, plaqueScale } = SHOP_SIGN;
-  const rect = addressTile(index);
+  const rect = addressTile(TRADE_TILES + index);
   const width = rect.width * plaqueScale;
   const x = 0, y = 0;
   paint.save();
@@ -100,9 +102,49 @@ function paintName(paint: CanvasRenderingContext2D, left: number, top: number, n
   paint.fillText(spec.trade, left + width / 2, top + height * 0.84);
 }
 
+const TRADE_LABELS = ['DING REPAIR', 'FRESH DAILY', 'OPEN DAILY', 'LOCAL GOODS', 'VINYL & TAPES'] as const;
+export const TRADE_TILES = FACADE.dock.maxBays + TRADE_LABELS.length;
+export function tradeTile(type: ShopType): number {
+  const label = type === 'surf' ? 0 : type === 'bakery' || type === 'cafe' ? 1 : type === 'boutique' || type === 'florist' ? 3 : type === 'records' ? 4 : 2;
+  return addressCell(FACADE.dock.maxBays + label);
+}
+
+function paintTrade(paint: CanvasRenderingContext2D, index: number): void {
+  const random = seededRandom(index + 91);
+  const { x, y, width: w, height: h } = addressTile(index);
+  const freight = index < FACADE.dock.maxBays;
+  const label = freight ? `BAY 0${index + 1}` : TRADE_LABELS[index - FACADE.dock.maxBays] ?? '';
+  paint.save();
+  paint.translate(x, y);
+  paint.fillStyle = freight ? '#d1bb84' : '#153432';
+  paint.fillRect(0, 0, w, h);
+  paint.fillStyle = freight ? '#302b23' : '#f3e4c6';
+  paint.strokeStyle = paint.fillStyle;
+  paint.lineWidth = 1.75;
+  paint.strokeRect(4, 4, w - 8, h - 8);
+  paint.textBaseline = 'middle';
+  paint.textAlign = 'center';
+  paint.font = freight ? 'bold 34px sans-serif' : 'bold 21px sans-serif';
+  paint.fillText(label, w / 2, h * 0.41, w - 26);
+  paint.font = 'bold 10px sans-serif';
+  paint.fillText(freight ? 'KEEP CLEAR' : 'M A L I B U', w / 2, h * 0.76);
+  for (const u of [10, w - 10]) for (const v of [10, h - 10]) {
+    paint.fillStyle = '#45372d';
+    paint.fillRect(u - 2, v - 2, 4, 4);
+    paint.fillStyle = '#bfac84';
+    paint.fillRect(u - 1.5, v - 2, 3, 2);
+  }
+  paint.fillStyle = '#765941';
+  for (let i = 0; i < 420; i++) {
+    paint.globalAlpha = 0.33 * random();
+    paint.fillRect(random() * (w - 4), random() * (h - 3), 0.8 + 2.7 * random(), 0.35 + random());
+  }
+  paint.restore();
+}
+
 export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
   const { cellWidth, cellHeight, columns } = SHOP_SIGN;
-  const rows = signRows(homes);
+  const rows = signRows(homes + TRADE_TILES);
   const sheet = document.createElement('canvas');
   sheet.width = cellWidth * columns;
   sheet.height = cellHeight * rows;
@@ -115,6 +157,7 @@ export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
         index++;
       }
     }
+    for (let i = 0; i < TRADE_TILES; i++) paintTrade(paint, i);
     for (let i = 0; i < homes; i++) paintAddress(paint, i);
   }
   const map = new THREE.CanvasTexture(sheet);

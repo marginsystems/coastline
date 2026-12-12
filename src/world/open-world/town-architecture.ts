@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import type { FacadeWear } from './town-facade-wear.ts';
 
 export type Roof = 'roof' | 'hip-roof' | 'shed-roof';
-export type MaterialKey = 'wall' | 'timber' | 'stucco' | 'brick' | 'sign' | 'metal' | 'glass' | 'lit' | 'paving' | 'window' | 'interior' | FacadeWear | Roof;
+export type MaterialKey = 'garden' | 'wall' | 'timber' | 'stucco' | 'brick' | 'sign' | 'metal' | 'glass' | 'lit' | 'paving' | 'window' | 'interior' | FacadeWear | Roof;
 export interface ArchitecturePart {
   readonly kind: MaterialKey;
+  readonly planted?: boolean;
   readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch?: number;
   readonly size: readonly [number, number, number]; readonly tint: number;
 }
-export type AddPart = (kind: MaterialKey, x: number, y: number, depth: number, size: ArchitecturePart['size'], tint: number, pitch?: number) => void;
+export type AddPart = (kind: MaterialKey, x: number, y: number, depth: number, size: ArchitecturePart['size'], tint: number, pitch?: number, planted?: boolean) => void;
 
 const COAST_HOMES = [
   { name: 'stucco', roof: 'hip-roof', rise: 1.95, eave: 0.62, walls: 0xf1dfd0, roofing: 0xb0634e, trim: 0xebe3d5, door: 0x5c4d45, shutters: false },
@@ -174,4 +175,13 @@ export function coastalRoof(
   if (style.name === 'craftsman' || style.name === 'cottage') {
     out.push({ kind: 'wall', x: x + width * COASTAL_ROOF.flueOffsetX, z: z - depth * COASTAL_ROOF.flueSetback, y: height + style.rise * COASTAL_ROOF.flueRise, yaw: 0, size: ARCHITECTURE.houseFlue, tint: style.walls });
   }
+}
+
+export function pieceWriter() {
+  const mat = new THREE.Matrix4(), point = new THREE.Vector3(), scale = new THREE.Vector3();
+  const orientation = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion(), tint = new THREE.Color();
+  return (mesh: THREE.InstancedMesh, index: number, piece: ArchitecturePart): void => {
+    mesh.setMatrixAt(index, mat.compose(point.set(piece.x, piece.y, piece.z), turn.setFromEuler(orientation.set(piece.pitch ?? 0, piece.yaw, 0)), scale.set(...piece.size)));
+    mesh.setColorAt(index, tint.setHex(piece.tint));
+  };
 }

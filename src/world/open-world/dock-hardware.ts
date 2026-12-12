@@ -1,3 +1,4 @@
+import { addressCell } from './shop-signs.ts';
 import type { AddPart } from './town-architecture.ts';
 
 const LOADING = {
@@ -7,8 +8,9 @@ const LOADING = {
   scuff: 0x55534a, sill: 2.343, latch: 1.157, curtain: 0.282,
 } as const;
 
-export function dockHardware(add: AddPart, near: AddPart, u: number, width: number, variant: number) {
+export function dockHardware(add: AddPart, near: AddPart, u: number, width: number, variant: number, bay: number) {
   const span = width / 2;
+  near('sign', u, 3.625, 0.307, [0.84, 0.36, addressCell(bay)], 0xffffff);
   const panes = Math.max(2, Math.floor(width / LOADING.spacing));
   const different = variant % 3;
   const centre = LOADING.sill + (different === 2 ? 0.43 : 0);
