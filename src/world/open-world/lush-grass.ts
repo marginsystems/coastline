@@ -1,5 +1,6 @@
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
+import { roadsideBlooms } from './roadside-blooms.ts';
 import { buildVerge } from './grass-verge.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
@@ -581,8 +582,8 @@ export function buildLushGrass(world: World): LushGrass {
 
   const group = new THREE.Group();
   group.name = 'Malibu lush grass';
-  const verge = buildVerge(world);
-  group.add(near.mesh, far.mesh, verge.mesh);
+  const verge = buildVerge(world), blooms = roadsideBlooms(world);
+  group.add(near.mesh, far.mesh, verge.mesh, blooms.mesh);
   const sunScratch = new THREE.Color();
   const layers: readonly GrassLayer[] = [near, far];
   let lastDensity = -1;
@@ -601,6 +602,7 @@ export function buildLushGrass(world: World): LushGrass {
         }
       }
       verge.update(x, z, clamped, seconds);
+      blooms.update(x, z, clamped, seconds);
       if (clamped <= 0) return;
 
       shared.uTime.value = seconds;
@@ -625,6 +627,7 @@ export function buildLushGrass(world: World): LushGrass {
     },
     dispose() {
       verge.dispose();
+      blooms.dispose();
       fieldTexture.dispose();
       shared.uMeadowColour.value.dispose();
       for (const layer of layers) {

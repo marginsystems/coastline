@@ -165,7 +165,7 @@ export function inPark(world: WorldLayout, x: number, z: number, margin = 0): bo
   return world.map.parks.some(([cx, cz]) => Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= PLANTING.parkHalfWidth - margin);
 }
 
-function inRampApproach(world: WorldLayout, x: number, z: number): boolean {
+export function inRampApproach(world: WorldLayout, x: number, z: number): boolean {
   return world.ramps.some((ramp) => {
     const dx = x - ramp.x, dz = z - ramp.z;
     const sine = M.sin(ramp.yaw), cosine = M.cos(ramp.yaw);

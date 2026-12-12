@@ -25,13 +25,13 @@ Object.assign(console, { warn: () => undefined, error: () => undefined });
 
 const GROUND_BUILDERS = [
   'venue.ts', 'park-walks.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
-  'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
+  'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'roadside-blooms.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
   'grocery-lot.ts', 'grocery-store.ts', 'market-cart.ts', 'market-entrance.ts', 'prop-shadows.ts', 'gutter-life.ts',
 ];
 const GUARD_SURFACES = [
   'Malibu asphalt', 'Malibu white lines', 'Malibu yellow lines', 'Malibu sidewalks and garage aprons', 'Malibu red curb paint',
-  'Malibu crossing paint', 'Malibu beach sand', 'Malibu grass field', 'Compacted park trail', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
+  'Malibu crossing paint', 'Malibu beach sand', 'Roadside aloe', 'Malibu grass field', 'Compacted park trail', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam', 'Gutter runoff',
 ];
 const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
@@ -50,6 +50,9 @@ async function malibuGround(): Promise<THREE.Group> {
   const gutters = (await import('./gutter-life.ts')).createGutterLife(world.scenery.sidewalk.street.drains);
   gutters.update(1, -2.7, 220, 0.68, 0.87);
   assert.ok(gutters.pools.count > 0);
+  const grass = (await import('./lush-grass.ts')).buildLushGrass(world);
+  const { townWeather } = await import('../../../sim/world/town-weather.ts');
+  grass.update(-2.7, 220, 1, 1, townWeather(1), 576);
   const pieces: THREE.Object3D[] = [
     shade.mesh, gutters.pools,
     ground.group,
@@ -61,7 +64,7 @@ async function malibuGround(): Promise<THREE.Group> {
     (await import('./road-shoulders.ts')).buildRoadShoulders(world),
     (await import('./latigo-frontage.ts')).buildLatigoFrontage(world).group,
     (await import('./town-garages.ts')).buildGarages(world).group,
-    (await import('./lush-grass.ts')).buildLushGrass(world).group,
+    grass.group,
     (await import('./town-planting.ts')).buildTownPlanting(world).group,
     (await import('./beachfront.ts')).buildBeachfront(world, ground.sandHeight).group,
     (await import('./town-buildings.ts')).buildTownBuildings(world).group,
