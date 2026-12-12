@@ -5,9 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  tests:
+  street:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,4 +16,19 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
-      - run: node --test --test-name-pattern='pushing up|stowing the handset|gestures, tool|forward strides' src/character/character-view.test.ts && npm run typecheck
+      - run: npm run typecheck && node tools/stage-step.ts && npx vite build
+      - run: |
+          npm install --no-save playwright --no-audit --no-fund
+          npx playwright install chromium --only-shell
+      - run: |
+          npm run preview -- --port 4198 --strictPort &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          sleep 3
+          node tools/stage-play.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: street
+          path: shots/
+          retention-days: 1
