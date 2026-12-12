@@ -28,7 +28,7 @@ const CONTACT = {
 const CARRY = {
   back: 0.11, down: 0.36, out: 0.15, pitch: 1.08, yaw: -0.38, roll: 0.5,
   aimIn: 0.066, aimLift: 0.104, aimBack: 0.008, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
-  runRoll: 0.043, runYaw: 0.029, runPitch: 0.023,
+  firing: 0.01, jogDrop: 0.45, jogStart: 2.2, jogEnd: 5.1, runRoll: 0.043, runYaw: 0.029, runPitch: 0.023,
   recoilLift: 0.34, recoilTravel: 0.52, recoilPitch: 1.32,
 } as const;
 
@@ -118,7 +118,7 @@ export interface GunHold {
     reloadProgress: number,
     arms: ArmsBySide | null,
     spine: THREE.Bone | null,
-    phase: number,
+    phase: number, speed?: number,
   ): void;
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
@@ -225,7 +225,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
     kick(amount) {
       motion.kick(amount);
     },
-    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase) {
+    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase, speed = 0) {
       const cp = Math.cos(pitch);
       fwd.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize();
       left.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -237,7 +237,8 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       showModel(swap.shown);
       const want = carry && currentId !== null && currentMesh !== null;
       holdWeight += ((want ? 1 : 0) - holdWeight) * approach(14, dt);
-      lowReady += ((sprinting && !ads ? 1 : 0) - lowReady) * approach(10, dt);
+      const running = sprinting ? 1 : CARRY.jogDrop * THREE.MathUtils.smoothstep(speed, CARRY.jogStart, CARRY.jogEnd);
+      lowReady += ((ads || reloading || motion.recoil > CARRY.firing ? 0 : running) - lowReady) * approach(10, dt);
       const recoilKick = motion.recoil * (1 - swap.sight * 0.34);
 
       if (showHeal && currentHealMesh && arms) {

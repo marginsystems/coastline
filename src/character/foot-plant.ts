@@ -18,13 +18,31 @@ const KNEE_POLE_FORWARD_M = 0.18;
 const GROUND_PROBE_LIFT_M = 0.55;
 const IDLE_POSE_RELEASE_SECONDS = 0.32;
 
-const SOLE = {
-  heel: -0.065, toe: 0.20, halfWidth: 0.052, clearance: 0.003, reachMargin: 0.003,
+export const SOLE = {
+  heel: -0.072, toe: 0.213, halfWidth: 0.062, clearance: 0.003, reachMargin: 0.003,
   toeRelease: 0.018, swingReach: 0.468, pushOff: 0.505, toeLift: 0.058,
   maxDrop: 0.24, maxStep: 0.58, kneeOut: 0.15, settleDistance: 0.085, pivotWidth: 0.085, stopWindow: 0.32, turnLimit: 0.73, swingClearance: 0.022,
 } as const;
 
 export type GroundProbe = (x: number, y: number, z: number) => number | null;
+
+function groundHeight(ground: GroundProbe, base: number, x: number, z: number): number {
+  const y = ground(x, base + GROUND_PROBE_LIFT_M, z);
+  return y !== null && Math.abs(y - base) < SOLE.maxStep ? y : base;
+}
+
+const soleForward = new THREE.Vector3();
+const soleSide = new THREE.Vector3();
+
+export function soleSurface(ground: GroundProbe, base: number, x: number, z: number, rotation: THREE.Quaternion): number {
+  soleForward.set(0, 0, 1).applyQuaternion(rotation);
+  soleSide.set(SOLE.halfWidth, 0, 0).applyQuaternion(rotation);
+  const edge = (along: number): number => {
+    const px = x + soleForward.x * along, pz = z + soleForward.z * along;
+    return Math.max(groundHeight(ground, base, px - soleSide.x, pz - soleSide.z), groundHeight(ground, base, px + soleSide.x, pz + soleSide.z));
+  };
+  return Math.max(edge(SOLE.heel), edge(SOLE.toe), edge(0));
+}
 
 interface FootStep {
   readonly from: THREE.Vector3;
@@ -49,6 +67,7 @@ interface FootState {
   readonly restLift: number;
   readonly reach: number;
   lock: THREE.Vector3 | null;
+  pivotLift: number;
   pushOff: boolean;
   step: FootStep | null;
   idlePose: IdleFootPose | null;
@@ -123,7 +142,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       ball,
       restLift: Math.max(0.06, ankle.y - baseGroundY),
       reach: (hipAt.distanceTo(kneeAt) + kneeAt.distanceTo(ankle)) * LOCK_HELD_WITHIN_LEG_REACH,
-      lock: null, pushOff: false,
+      lock: null, pivotLift: 0, pushOff: false,
       step: null,
       idlePose: null,
       offsetX: 0,
@@ -142,26 +161,14 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
   const hips = model.getObjectByName('DEF-hips');
   const toeOffset = new THREE.Vector3();
   const soleQ = new THREE.Quaternion();
-  const soleForward = new THREE.Vector3();
-  const soleSide = new THREE.Vector3();
   const hipPosition = new THREE.Vector3();
 
   function surface(f: FootState, I: FootPlantInput, ballX: number, ballZ: number): number {
     if (!I.ground) return I.groundY;
-    const sample = (x: number, z: number): number => {
-      const y = I.ground?.(x, I.groundY + GROUND_PROBE_LIFT_M, z);
-      return y != null && Math.abs(y - I.groundY) < SOLE.maxStep ? y : I.groundY;
-    };
-    if (!directional) return sample(ballX, ballZ);
+    if (!directional) return groundHeight(I.ground, I.groundY, ballX, ballZ);
     const x = ballX + f.anim.x - f.animBall.x, z = ballZ + f.anim.z - f.animBall.z;
     soleQ.copy(f.restQ).invert().premultiply(f.animQ);
-    soleForward.set(0, 0, 1).applyQuaternion(soleQ);
-    soleSide.set(SOLE.halfWidth, 0, 0).applyQuaternion(soleQ);
-    const edge = (along: number): number => {
-      const px = x + soleForward.x * along, pz = z + soleForward.z * along;
-      return Math.max(sample(px - soleSide.x, pz - soleSide.z), sample(px + soleSide.x, pz + soleSide.z));
-    };
-    return Math.max(edge(SOLE.heel), edge(SOLE.toe), sample(ballX, ballZ));
+    return soleSurface(I.ground, I.groundY, x, z, soleQ);
   }
 
   function pivot(f: FootState, forward: THREE.Vector3Like): void {
@@ -267,12 +274,13 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         if (pose) {
           f.leg.end.getWorldPosition(f.anim);
           f.leg.end.getWorldQuaternion(f.animQ);
-          pose.placeFoot(f.side, root, f.anim, f.animQ, f.restQ, f.restLift + SOLE.clearance);
+          f.pivotLift = pose.placeFoot(f.side, root, f.anim, f.animQ, f.restQ, f.restLift + SOLE.clearance);
           f.ball.quaternion.copy(f.toeQ);
           f.animBall.copy(f.anim).add(toeOffset.copy(f.toBall).multiplyScalar(root.scale.y).applyQuaternion(f.animQ));
           continue;
         }
         f.leg.end.getWorldPosition(f.anim);
+        f.pivotLift = 0;
         f.ball.getWorldPosition(f.animBall);
         f.leg.end.getWorldQuaternion(f.animQ);
       }
@@ -330,7 +338,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         const swing = I.gaitDriven ? I.gaitSwing[f.side] : -1;
         const clearance = directional ? SOLE.swingClearance : SWING_CLEARANCE_M;
         const release = directional ? easeInOut(Math.min(1, Math.max(0, Math.min(swing, 1 - swing) / SOLE.toeRelease))) : 1;
-        const swingLift = swing >= 0 ? floorY + release * FOOT_LOCKED_BELOW_LIFT_M + Math.sin(Math.PI * swing) * clearance : -Infinity;
+        const swingLift = swing >= 0 ? floorY + f.pivotLift + release * FOOT_LOCKED_BELOW_LIFT_M + Math.sin(Math.PI * swing) * clearance : -Infinity;
         const animClampedY = Math.max(f.anim.y + f.groundOffset, floorY);
         const y = Math.max(animClampedY, swingLift);
         const other = feet.find((o) => o !== f);
@@ -356,7 +364,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         }
 
         const heelDown = f.anim.y - I.groundY - ankleHeight < FOOT_LOCKED_BELOW_LIFT_M;
-        const rolling = directional && swing >= 0 && y - floorY <= FOOT_LOCKED_BELOW_LIFT_M;
+        const rolling = directional && swing >= 0 && y - floorY - f.pivotLift <= FOOT_LOCKED_BELOW_LIFT_M;
         const planted = rolling || (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
         if (!planted || !I.gaitDriven) f.pushOff = false;
         if (planted && !f.lock && !f.pushOff) {
@@ -401,7 +409,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         if (f.lock) {
           f.offsetX = f.lock.x - f.animBall.x;
           f.offsetZ = f.lock.z - f.animBall.z;
-          aimAt(f, f.lock.x, f.lock.z, rolling ? y : floorY);
+          aimAt(f, f.lock.x, f.lock.z, rolling ? y : floorY + f.pivotLift);
         } else {
           f.offsetX *= catchUp;
           f.offsetZ *= catchUp;

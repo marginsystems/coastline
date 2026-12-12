@@ -2,10 +2,11 @@ import { stepVehicleTransition } from '../../sim/boarding.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Scene, SkinnedMesh, Vector3 } from 'three';
-import { createPlayerState } from '../../sim/player.ts';
-import { driverSeatWorld, spawnVehicles } from '../../sim/vehicles.ts';
+import { createPlayerState, MOVE } from '../../sim/player.ts';
+import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createWorld } from '../../sim/world.ts';
 import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
+import { groundProbeFor } from './ground-probe.ts';
 import { CharacterRig } from './character-view.ts';
 
 test('the seated rig fits the cushion, pedal box and steering wheel even on a turned car', async () => {
@@ -85,4 +86,53 @@ test('the outer shoe clears a raised curb even when the exit point itself is on 
     }
   }
   assert.equal(player.mode.kind, 'on-foot');
+});
+
+test('leaving a parked coupe plants the driver’s first step directly on the Main Street curb', async () => {
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  Object.assign(vehicle.car, { x: -4.25, z: 188, yaw: Math.PI });
+  const seat = driverSeatWorld(vehicle);
+  const parking = findSafeExitSpot(vehicle, world, MOVE.standHeight);
+  const exit = { x: vehicle.car.x - 1.68, y: vehicle.air.y, z: vehicle.car.z + 0.57 };
+  assert.ok(parking.x > exit.x + 0.15);
+  const ground = groundProbeFor(world);
+  const top = ground(exit.x - 0.14, 0.55, exit.z);
+  assert.ok(top !== null && top > exit.y + 0.14);
+  const assets = await loadCharacterAssetsFromDisk();
+  for (const hz of [22, 60]) {
+    const rig = new CharacterRig(assets, new Scene());
+    const player = createPlayerState(seat.x, seat.y, seat.z, vehicle.car.yaw);
+    player.mode = { kind: 'driving', vehicleId: vehicle.id };
+    const shoes = rig.root.getObjectByName('Footwear'), ankle = rig.root.getObjectByName('DEF-footL');
+    assert.ok(shoes instanceof SkinnedMesh && ankle);
+    const point = new Vector3(), plant = new Vector3();
+    for (let i = -10; i < hz * (MOVE.exitSeconds + 0.2); i++) {
+      if (i === 0) {
+        player.mode = {
+          kind: 'exiting-vehicle', vehicleId: vehicle.id, duration: MOVE.exitSeconds,
+          progress: 0, exitX: exit.x, exitY: exit.y, exitZ: exit.z,
+        };
+      }
+      if (i >= 0) stepVehicleTransition(1, player, [vehicle], world, 1 / hz, []);
+      rig.update({
+        dt: 1 / hz, player, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+        reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+      });
+      if (i < hz * MOVE.exitSeconds * 0.5) continue;
+      rig.root.updateMatrixWorld(true);
+      for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+        shoes.getVertexPosition(j, point).applyMatrix4(shoes.matrixWorld);
+        if (point.y > 0.21) continue;
+        const y = ground(point.x, 0.55, point.z);
+        assert.ok(y !== null && point.y >= y - 0.003, [hz, i, point.y, y].join(' '));
+      }
+      if (i < hz * MOVE.exitSeconds * 0.775) continue;
+      ankle.getWorldPosition(point);
+      if (!plant.lengthSq()) plant.copy(point);
+      assert.ok(point.y > top + 0.08 && point.y < top + 0.103);
+      assert.ok(plant.distanceTo(point) < 0.014, [hz, i, plant.distanceTo(point)].join(' '));
+    }
+  }
 });

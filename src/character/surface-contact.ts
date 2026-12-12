@@ -5,7 +5,7 @@ import { legOf, type GroundProbe } from './foot-plant.ts';
 import { parentWorldQuaternionInverse, twoBoneIK } from './ik.ts';
 
 const SUPPORT = {
-  cell: 0.045, lift: 0.42, margin: 0.009, maxRise: 0.34, release: 13,
+  cell: 0.045, lift: 0.42, margin: 0.004, maxRise: 0.34, release: 13,
   footCell: 0.024, kneeForward: 0.48, sides: 3,
 } as const;
 const surfaces = new WeakMap<THREE.BufferGeometry, number[]>();

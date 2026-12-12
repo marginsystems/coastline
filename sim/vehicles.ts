@@ -5,6 +5,7 @@ import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from '
 import { CAR_TUNES, type CarTune } from './tuning.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
+import { curbHeightAt } from './world/street-edge.ts';
 import { roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
@@ -30,6 +31,7 @@ export const VEHICLE_SIM = {
   ] as readonly (readonly [number, number])[],
   roofExitLift: 0.1,
   exitProbeLift: 0.08,
+  exitFootprint: 0.224, exitLevelTolerance: 0.066, exitAdjust: [-0.2, 0.24],
   exitDropTolerance: 0.2,
   maxHp: 350,
   wreckRespawnSeconds: 22,
@@ -257,7 +259,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   return best;
 }
 
-export type ExitWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>;
+export type ExitWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'> & Partial<Pick<World, 'malibu'>>;
 
 export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, playerHeight: number): { readonly x: number; readonly y: number; readonly z: number } {
   const roofY = vehicle.air.y + VEHICLES[vehicle.kind].height + VEHICLE_SIM.roofExitLift;
@@ -265,6 +267,18 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
     const probeY = bottomY + VEHICLE_SIM.exitProbeLift;
     if (world.blockedAt(x, probeY, z, playerHeight)) return false;
     return world.pushCircleOut(x, z, WORLD_PHYS.playerRadius, probeY, playerHeight) === null;
+  };
+  const level = (lx: number, lz: number, base: number): boolean => {
+    if (!world.malibu) return true;
+    const radius = VEHICLE_SIM.exitFootprint;
+    for (const dx of [-radius, radius]) {
+      for (const dz of [-radius, radius]) {
+        const foot = carLocalToWorld(vehicle.car, vehicle.air.y, lx + dx, 0, lz + dz);
+        const surface = curbHeightAt(world.malibu, foot.x, foot.z) || world.groundAt(foot.x, foot.z);
+        if (Math.abs(surface - base) > VEHICLE_SIM.exitLevelTolerance) return false;
+      }
+    }
+    return true;
   };
   for (const allowWater of [false, true]) {
     for (const [lx, lz] of VEHICLE_SIM.exitFallbackLocal) {
@@ -274,6 +288,15 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
       const ground = world.groundAt(pt.x, pt.z);
       const checkY = Math.max(ground, vehicle.air.y - VEHICLE_SIM.exitDropTolerance);
       if (isClear(pt.x, checkY, pt.z)) {
+        if (lx > 0 && !level(lx, lz, ground)) {
+          for (const offset of VEHICLE_SIM.exitAdjust) {
+            const other = carLocalToWorld(vehicle.car, vehicle.air.y, lx + offset, 0, lz);
+            const y = world.groundAt(other.x, other.z);
+            if (world.isDeepWater(other.x, other.z) || Math.abs(y - ground) > WORLD_PHYS.sidewalkCurbHeight) continue;
+            if (!level(lx + offset, lz, y) || !isClear(other.x, Math.max(y, vehicle.air.y - VEHICLE_SIM.exitDropTolerance), other.z)) continue;
+            return { x: other.x, y, z: other.z };
+          }
+        }
         return { x: pt.x, y: ground, z: pt.z };
       }
     }
