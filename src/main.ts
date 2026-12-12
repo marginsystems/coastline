@@ -555,7 +555,7 @@ async function boot(): Promise<void> {
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
 
     if (heroVeh) {
-      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage, heroVeh.air.airborne);
+      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / VEHICLE_SIM.maxHp, heroVeh.hp <= 0);
     }
 
     stage.setCoastalSun(venue.sky.coastalSun);
@@ -752,7 +752,7 @@ async function boot(): Promise<void> {
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
       reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5, rpm: heroVeh?.car.rpm ?? 0,
       boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
-      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh?.car.damage ?? 0,
+      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh ? Math.max(heroVeh.car.damage, 1 - heroVeh.hp / VEHICLE_SIM.maxHp) : 0,
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
       cash: human.cash,

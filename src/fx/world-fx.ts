@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BUILD_GRID, type BuildKind, type BuildPiece, type BuildPreview } from '../../sim/building.ts';
+import type { BuildKind, BuildPiece, BuildPreview } from '../../sim/building.ts';
 import type { LootChest, LootItem } from '../../sim/loot.ts';
 import type { FallingDrop } from '../../sim/supply-drops.ts';
 import { rarityDef, type Rarity, type WeaponId } from '../../sim/weapons.ts';
@@ -12,6 +12,7 @@ import {
   type BallisticFxStats,
   type BulletSurface,
 } from './ballistic-fx.ts';
+import { createBuildPieceMaterial, createBuildTimberMaps, makeFramedBuildGeometry } from './build-materials.ts';
 
 export const LOOT_BEAM_TUNE = {
   rareHeight: 2.2,
@@ -72,26 +73,6 @@ export interface WorldFx {
   syncBuilds(pieces: readonly BuildPiece[], preview: BuildPreview | null): void;
   update(dt: number): void;
   ballisticStats?(): BallisticFxStats;
-}
-
-function makeBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
-  const c = BUILD_GRID.cell;
-  const h = BUILD_GRID.height;
-  const t = BUILD_GRID.thickness;
-  if (kind === 'floor') {
-    return new THREE.BoxGeometry(c, t, c);
-  }
-  if (kind === 'wall') {
-    const geo = new THREE.BoxGeometry(c, h, t);
-    geo.translate(0, h * 0.5, c * 0.5);
-    return geo;
-  }
-  const len = Math.hypot(c, h);
-  const angle = Math.atan2(h, c);
-  const geo = new THREE.BoxGeometry(c, t, len);
-  geo.rotateX(-angle);
-  geo.translate(0, h * 0.5, 0);
-  return geo;
 }
 
 export function createWorldFx(
@@ -181,10 +162,11 @@ export function createWorldFx(
   const chestFallbackGeo = new THREE.BoxGeometry(0.95, 0.58, 0.55);
   const dropFallbackGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
 
+  const buildMaps = createBuildTimberMaps();
   const buildGeos: Readonly<Record<BuildKind, THREE.BufferGeometry>> = {
-    wall: makeBuildGeometry('wall'),
-    ramp: makeBuildGeometry('ramp'),
-    floor: makeBuildGeometry('floor'),
+    wall: makeFramedBuildGeometry('wall'),
+    ramp: makeFramedBuildGeometry('ramp'),
+    floor: makeFramedBuildGeometry('floor'),
   };
 
   const ghostMatValid = new THREE.MeshBasicMaterial({
@@ -433,7 +415,7 @@ export function createWorldFx(
         activeBuildIds.add(p.id);
         let entry = buildMeshes.get(p.id);
         if (!entry) {
-          const mat = new THREE.MeshStandardMaterial({ color: 0xb68652, roughness: 0.84, metalness: 0.04 });
+          const mat = createBuildPieceMaterial(buildMaps);
           const mesh = new THREE.Mesh(buildGeos[p.kind], mat);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
@@ -447,10 +429,13 @@ export function createWorldFx(
         if (Math.abs(hpRatio - entry.lastHpRatio) > 0.002 && entry.mesh.material instanceof THREE.MeshStandardMaterial) {
           entry.lastHpRatio = hpRatio;
           const shade = BUILD_DAMAGE_FX.minShade + (1 - BUILD_DAMAGE_FX.minShade) * hpRatio;
+          const baseR = buildMaps ? 1 : BUILD_DAMAGE_FX.baseR;
+          const baseG = buildMaps ? 1 : BUILD_DAMAGE_FX.baseG;
+          const baseB = buildMaps ? 1 : BUILD_DAMAGE_FX.baseB;
           entry.mesh.material.color.setRGB(
-            BUILD_DAMAGE_FX.baseR * shade,
-            BUILD_DAMAGE_FX.baseG * shade,
-            BUILD_DAMAGE_FX.baseB * shade,
+            baseR * shade,
+            baseG * shade,
+            baseB * shade,
             THREE.SRGBColorSpace,
           );
           entry.mesh.material.roughness = hpRatio < 1 ? BUILD_DAMAGE_FX.damagedRoughness : BUILD_DAMAGE_FX.intactRoughness;

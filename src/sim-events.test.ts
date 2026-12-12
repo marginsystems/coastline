@@ -41,7 +41,7 @@ test('dispatchSimEvents snaps chase camera after vehicle-reset and resets aim pi
 
   let snappedCar: unknown = null;
   let resetRideCount = 0;
-  let doorPlayed = false;
+  const doorCalls: boolean[] = [];
   const toasts: string[] = [];
   const sounds: string[] = [];
   const controls = { yaw: 0, pitch: 1.1, freeLookYaw: 0.4, freeLookPitch: -0.3 };
@@ -50,15 +50,17 @@ test('dispatchSimEvents snaps chase camera after vehicle-reset and resets aim pi
     sim,
     controls,
     audio: { play(name: string) { sounds.push(name); } },
-    combatSfx: { playDoor() { doorPlayed = true; } },
+    combatSfx: { playDoor(open: boolean) { doorCalls.push(open); } },
     hud: { toast(msg: string) { toasts.push(msg); } },
     cameraRig: { snapCar(car: unknown) { snappedCar = car; } },
+    onClearBuild() {},
     onVehicleReset() { resetRideCount++; },
   } as unknown as SimEventSink;
 
   dispatchSimEvents(
     [
       { kind: 'vehicle-reset', actorId: 1, vehicleId: veh.id },
+      { kind: 'enter-vehicle', actorId: 1, vehicleId: veh.id },
       { kind: 'exit-vehicle', actorId: 1, vehicleId: veh.id },
     ],
     sink,
@@ -67,8 +69,9 @@ test('dispatchSimEvents snaps chase camera after vehicle-reset and resets aim pi
   assert.equal(snappedCar, veh.car);
   assert.equal(resetRideCount, 1);
   assert.ok(sounds.includes('ui-click'));
+  assert.ok(sounds.includes('engine-start'));
   assert.ok(toasts.includes('Coupe reset to road'));
-  assert.equal(doorPlayed, true);
+  assert.deepEqual(doorCalls, [false, true]);
   assert.equal(controls.yaw, human.player.yaw);
   assert.equal(controls.pitch, MOVE.exitPitch);
   assert.equal(controls.freeLookYaw, 0);

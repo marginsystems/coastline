@@ -227,6 +227,25 @@ export const COMBAT_SFX_TUNE = {
   shellClinkDur: 0.028,
   shellClinkVol: 0.032,
   shellClinkMinIntervalMs: 95,
+  doorOpenLatchDur: 0.032,
+  doorOpenLatchVol: 0.12,
+  doorOpenLatchCutoff: 2300,
+  doorOpenLatchFreqA: 1240,
+  doorOpenLatchFreqB: 680,
+  doorOpenSwingDelay: 0.045,
+  doorOpenSwingDur: 0.11,
+  doorOpenSwingVol: 0.09,
+  doorOpenSwingFreqA: 220,
+  doorOpenSwingFreqB: 105,
+  doorCloseLatchDur: 0.03,
+  doorCloseLatchVol: 0.13,
+  doorCloseLatchCutoff: 1950,
+  doorCloseThudDelay: 0.04,
+  doorCloseThudDur: 0.12,
+  doorCloseThudVol: 0.22,
+  doorCloseThudCutoff: 520,
+  doorCloseThudFreqA: 118,
+  doorCloseThudFreqB: 42,
 } as const;
 
 export function distanceAttenuation(distance: number, maxDistance: number): number {
@@ -432,7 +451,15 @@ export function createCombatSfx(): CombatSfx {
       tone(659, 1046, 0.24, 0.11, 'sine');
     },
     playDoor(open) {
-      tone(open ? 190 : 140, open ? 110 : 75, 0.08, 0.14, 'triangle');
+      if (open) {
+        noise(COMBAT_SFX_TUNE.doorOpenLatchDur, COMBAT_SFX_TUNE.doorOpenLatchVol, COMBAT_SFX_TUNE.doorOpenLatchCutoff, 0);
+        tone(COMBAT_SFX_TUNE.doorOpenLatchFreqA, COMBAT_SFX_TUNE.doorOpenLatchFreqB, COMBAT_SFX_TUNE.doorOpenLatchDur, COMBAT_SFX_TUNE.doorOpenLatchVol * 0.75, 'square', 0);
+        tone(COMBAT_SFX_TUNE.doorOpenSwingFreqA, COMBAT_SFX_TUNE.doorOpenSwingFreqB, COMBAT_SFX_TUNE.doorOpenSwingDur, COMBAT_SFX_TUNE.doorOpenSwingVol, 'triangle', COMBAT_SFX_TUNE.doorOpenSwingDelay);
+      } else {
+        noise(COMBAT_SFX_TUNE.doorCloseLatchDur, COMBAT_SFX_TUNE.doorCloseLatchVol, COMBAT_SFX_TUNE.doorCloseLatchCutoff, 0);
+        noise(COMBAT_SFX_TUNE.doorCloseThudDur, COMBAT_SFX_TUNE.doorCloseThudVol, COMBAT_SFX_TUNE.doorCloseThudCutoff, COMBAT_SFX_TUNE.doorCloseThudDelay);
+        tone(COMBAT_SFX_TUNE.doorCloseThudFreqA, COMBAT_SFX_TUNE.doorCloseThudFreqB, COMBAT_SFX_TUNE.doorCloseThudDur, COMBAT_SFX_TUNE.doorCloseThudVol, 'sine', COMBAT_SFX_TUNE.doorCloseThudDelay);
+      }
     },
     playHammer(hit) {
       noise(0.08, hit ? 0.26 : 0.12, hit ? 920 : 1400);

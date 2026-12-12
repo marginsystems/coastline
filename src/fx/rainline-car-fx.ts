@@ -24,6 +24,51 @@ export const CAR_FX = {
   wreckSmokeFromDamage: 0.45,
   wreckColour: [0.06, 0.06, 0.07],
   wreckAlpha: 0.4,
+  steamFromDamage: 0.35,
+  heavyFromDamage: 0.65,
+  criticalFromDamage: 0.85,
+  steamMinRate: 4,
+  steamMaxRate: 12,
+  heavySmokeMinRate: 10,
+  heavySmokeMaxRate: 20,
+  criticalSmokeRate: 24,
+  heavySparkMinRate: 3,
+  heavySparkMaxRate: 8,
+  criticalSparkRate: 12,
+  criticalFlameMinRate: 16,
+  criticalFlameMaxRate: 26,
+  steamColour: [0.84, 0.87, 0.9] as readonly [number, number, number],
+  steamAlpha: 0.28,
+  steamStartSize: 0.36,
+  steamEndSize: 1.85,
+  steamLifeMin: 0.75,
+  steamLifeSpan: 0.55,
+  steamRiseMin: 1.5,
+  steamRiseSpan: 1.2,
+  hoodSpreadX: 0.75,
+  hoodFlameSpreadX: 0.55,
+  hoodVelCarry: 0.42,
+  hoodSteamJitter: 0.6,
+  hoodFlameJitter: 0.9,
+  hoodSparkSpeed: 3.4,
+  hoodSparkMinSpeedShare: 0.4,
+  hoodSparkSpeedSpanShare: 0.6,
+  hoodSparkRiseMin: 2.2,
+  hoodSparkRiseSpan: 2.4,
+  hoodSparkLifeMin: 0.2,
+  hoodSparkLifeSpan: 0.22,
+  hoodSparkStartSize: 0.14,
+  hoodSparkEndSize: 0.02,
+  hoodFlameRiseMin: 1.3,
+  hoodFlameRiseSpan: 1.4,
+  hoodFlameLifeMin: 0.14,
+  hoodFlameLifeSpan: 0.14,
+  hoodFlameStartSize: 0.42,
+  hoodFlameEndSize: 0.12,
+  hoodFlameCoreShare: 0.45,
+  hoodFlameAlpha: 0.95,
+  hoodFlameCore: [1.0, 0.78, 0.3] as readonly [number, number, number],
+  hoodFlameOuter: [1.0, 0.42, 0.1] as readonly [number, number, number],
   impactSoundFrom: 1.5,
   heavyImpact: 12,
   mediumImpact: 5,
@@ -67,6 +112,54 @@ export function computeCarSurfaceFx(
   };
 }
 
+export type HoodDamageStage = 'clean' | 'warn' | 'heavy' | 'critical';
+
+export interface HoodDamageFxSample {
+  readonly stage: HoodDamageStage;
+  readonly steamRate: number;
+  readonly smokeRate: number;
+  readonly sparkRate: number;
+  readonly flameRate: number;
+}
+
+export function computeHoodDamageFx(damageShare: number, wrecked = false): HoodDamageFxSample {
+  if (wrecked) {
+    return { stage: 'clean', steamRate: 0, smokeRate: 0, sparkRate: 0, flameRate: 0 };
+  }
+  const d = Number.isFinite(damageShare) ? clamp(damageShare, 0, 1) : 0;
+  if (d < CAR_FX.steamFromDamage) {
+    return { stage: 'clean', steamRate: 0, smokeRate: 0, sparkRate: 0, flameRate: 0 };
+  }
+  if (d < CAR_FX.heavyFromDamage) {
+    const t = (d - CAR_FX.steamFromDamage) / (CAR_FX.heavyFromDamage - CAR_FX.steamFromDamage);
+    return {
+      stage: 'warn',
+      steamRate: lerp(CAR_FX.steamMinRate, CAR_FX.steamMaxRate, t),
+      smokeRate: 0,
+      sparkRate: 0,
+      flameRate: 0,
+    };
+  }
+  if (d < CAR_FX.criticalFromDamage) {
+    const t = (d - CAR_FX.heavyFromDamage) / (CAR_FX.criticalFromDamage - CAR_FX.heavyFromDamage);
+    return {
+      stage: 'heavy',
+      steamRate: CAR_FX.steamMinRate,
+      smokeRate: lerp(CAR_FX.heavySmokeMinRate, CAR_FX.heavySmokeMaxRate, t),
+      sparkRate: lerp(CAR_FX.heavySparkMinRate, CAR_FX.heavySparkMaxRate, t),
+      flameRate: 0,
+    };
+  }
+  const t = (d - CAR_FX.criticalFromDamage) / (1 - CAR_FX.criticalFromDamage);
+  return {
+    stage: 'critical',
+    steamRate: 0,
+    smokeRate: CAR_FX.criticalSmokeRate,
+    sparkRate: CAR_FX.criticalSparkRate,
+    flameRate: lerp(CAR_FX.criticalFlameMinRate, CAR_FX.criticalFlameMaxRate, t),
+  };
+}
+
 export interface RainlineCarFx {
   readonly overlays: readonly THREE.Object3D[];
   readonly offerExhaust: OfferExhaust;
@@ -74,7 +167,7 @@ export interface RainlineCarFx {
   onShift(): void;
   onImpact(car: CarState, airY: number, carVisual: CarVisual): { readonly sound: 'impact-heavy' | 'impact' | 'impact-light'; readonly loudness: number; readonly shake: number } | null;
   stepWallScrape(car: CarState, airY: number, dt: number): void;
-  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean): void;
+  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean, chassisDamage?: number, wrecked?: boolean): void;
   update(dt: number, exposedRain: number): void;
   clear(): void;
 }
@@ -99,6 +192,9 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
   let sprayDebt = 0;
   let flameDebt = 0;
   let wreckDebt = 0;
+  let steamDebt = 0;
+  let hoodSparkDebt = 0;
+  let hoodFlameDebt = 0;
   let nextSmokeWheel = 0;
   let nextSprayWheel = 0;
 
@@ -143,7 +239,7 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
         burst(sparks, contact.x, airY + CAR_FX.impactContactHeight, contact.z, SCRAPE.count, SCRAPE.scatter, SCRAPE.colour);
       }
     },
-    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false) {
+    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false, chassisDamage = 0, wrecked = false) {
       const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, exposedRain, activeDrive, airborne);
       const { sliding, spinning, smokeRate } = surfaceFx;
       smokeDebt += smokeRate * dt;
@@ -184,14 +280,59 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
           colour: VAPOUR.sprayColour, alpha: VAPOUR.sprayAlpha, tile: VAPOUR_TILE.spray,
         });
       }
-      wreckDebt += (car.damage > CAR_FX.wreckSmokeFromDamage ? car.damage * CAR_FX.wreckSmokePerSecond : 0) * dt;
-      while (wreckDebt >= 1) {
-        wreckDebt -= 1;
-        carVisual.localToWorld(CAR_LOOK.hood[0] + (Math.random() - 0.5) * 0.8, CAR_LOOK.hood[1], CAR_LOOK.hood[2], point);
+      const hoodFx = computeHoodDamageFx(Math.max(car.damage, chassisDamage), wrecked);
+      steamDebt += hoodFx.steamRate * dt;
+      while (steamDebt >= 1) {
+        steamDebt -= 1;
+        carVisual.localToWorld(CAR_LOOK.hood[0] + (Math.random() - 0.5) * CAR_FX.hoodSpreadX, CAR_LOOK.hood[1], CAR_LOOK.hood[2], point);
         smoke.spawn({
           x: point.x, y: point.y, z: point.z,
-          vx: car.vx * 0.4 + (Math.random() - 0.5), vy: 1.4 + Math.random() * 1.4, vz: car.vz * 0.4 + (Math.random() - 0.5),
+          vx: car.vx * CAR_FX.hoodVelCarry + (Math.random() - 0.5) * CAR_FX.hoodSteamJitter,
+          vy: CAR_FX.steamRiseMin + Math.random() * CAR_FX.steamRiseSpan,
+          vz: car.vz * CAR_FX.hoodVelCarry + (Math.random() - 0.5) * CAR_FX.hoodSteamJitter,
+          life: CAR_FX.steamLifeMin + Math.random() * CAR_FX.steamLifeSpan,
+          startSize: CAR_FX.steamStartSize, endSize: CAR_FX.steamEndSize,
+          colour: CAR_FX.steamColour, alpha: CAR_FX.steamAlpha, tile: VAPOUR_TILE.exhaust,
+        });
+      }
+      wreckDebt += hoodFx.smokeRate * dt;
+      while (wreckDebt >= 1) {
+        wreckDebt -= 1;
+        carVisual.localToWorld(CAR_LOOK.hood[0] + (Math.random() - 0.5) * CAR_FX.hoodSpreadX, CAR_LOOK.hood[1], CAR_LOOK.hood[2], point);
+        smoke.spawn({
+          x: point.x, y: point.y, z: point.z,
+          vx: car.vx * CAR_FX.hoodVelCarry + (Math.random() - 0.5), vy: 1.4 + Math.random() * 1.4, vz: car.vz * CAR_FX.hoodVelCarry + (Math.random() - 0.5),
           life: 1 + Math.random() * 0.8, startSize: 0.7, endSize: 3.2, colour: CAR_FX.wreckColour, alpha: CAR_FX.wreckAlpha, tile: VAPOUR_TILE.dust,
+        });
+      }
+      hoodSparkDebt += hoodFx.sparkRate * dt;
+      while (hoodSparkDebt >= 1) {
+        hoodSparkDebt -= 1;
+        carVisual.localToWorld(CAR_LOOK.hood[0] + (Math.random() - 0.5) * CAR_FX.hoodSpreadX, CAR_LOOK.hood[1], CAR_LOOK.hood[2], point);
+        const ang = Math.random() * Math.PI * 2;
+        const speed = CAR_FX.hoodSparkSpeed * (CAR_FX.hoodSparkMinSpeedShare + Math.random() * CAR_FX.hoodSparkSpeedSpanShare);
+        sparks.spawn({
+          x: point.x, y: point.y, z: point.z,
+          vx: car.vx * CAR_FX.hoodVelCarry + Math.cos(ang) * speed,
+          vy: CAR_FX.hoodSparkRiseMin + Math.random() * CAR_FX.hoodSparkRiseSpan,
+          vz: car.vz * CAR_FX.hoodVelCarry + Math.sin(ang) * speed,
+          life: CAR_FX.hoodSparkLifeMin + Math.random() * CAR_FX.hoodSparkLifeSpan,
+          startSize: CAR_FX.hoodSparkStartSize, endSize: CAR_FX.hoodSparkEndSize,
+          colour: CAR_FX.flameAmber, alpha: 1,
+        });
+      }
+      hoodFlameDebt += hoodFx.flameRate * dt;
+      while (hoodFlameDebt >= 1) {
+        hoodFlameDebt -= 1;
+        carVisual.localToWorld(CAR_LOOK.hood[0] + (Math.random() - 0.5) * CAR_FX.hoodFlameSpreadX, CAR_LOOK.hood[1], CAR_LOOK.hood[2], point);
+        sparks.spawn({
+          x: point.x, y: point.y, z: point.z,
+          vx: car.vx * CAR_FX.hoodVelCarry + (Math.random() - 0.5) * CAR_FX.hoodFlameJitter,
+          vy: CAR_FX.hoodFlameRiseMin + Math.random() * CAR_FX.hoodFlameRiseSpan,
+          vz: car.vz * CAR_FX.hoodVelCarry + (Math.random() - 0.5) * CAR_FX.hoodFlameJitter,
+          life: CAR_FX.hoodFlameLifeMin + Math.random() * CAR_FX.hoodFlameLifeSpan,
+          startSize: CAR_FX.hoodFlameStartSize, endSize: CAR_FX.hoodFlameEndSize,
+          colour: Math.random() < CAR_FX.hoodFlameCoreShare ? CAR_FX.hoodFlameCore : CAR_FX.hoodFlameOuter, alpha: CAR_FX.hoodFlameAlpha,
         });
       }
       if (activeDrive) playerExhaust.emit(car, carVisual, input.throttle, exposedRain, dt);
@@ -220,7 +361,7 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
       debris.clear();
       nearbyExhaust.clear();
       playerExhaust.clear();
-      smokeDebt = sprayDebt = flameDebt = wreckDebt = 0;
+      smokeDebt = sprayDebt = flameDebt = wreckDebt = steamDebt = hoodSparkDebt = hoodFlameDebt = 0;
       for (let i = 0; i < 4; i++) skids.lift(i);
     },
   };
