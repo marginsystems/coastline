@@ -99,3 +99,85 @@ test('traffic damage uses the car identity across different impact positions', (
   dispatchSimEvents([shot, shot, shot], sink);
   assert.deepEqual(labels, ['traffic-0', 'traffic-0', 'traffic-1']);
 });
+
+test('dispatchSimEvents ejects shell casings, intercepts ocean splashes at sea level, and routes shield vs flesh hit impacts', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const shells: string[] = [];
+  const surfaces: string[] = [];
+  const impactSounds: string[] = [];
+  const tracerEnds: number[] = [];
+  const relayed: { readonly ty: number | undefined; readonly imp: string | undefined }[] = [];
+
+  let oceanX = 0;
+  let oceanZ = 0;
+  for (let z = 200; z <= 950; z += 25) {
+    if (sim.world.isDeepWater(0, z)) {
+      oceanX = 0;
+      oceanZ = z;
+      break;
+    }
+  }
+  assert.ok(oceanZ > 0, 'expected Malibu Pacific Ocean coordinate');
+
+  const sink = {
+    sim,
+    rigPool: {
+      getOrCreate: () => ({
+        muzzleWorld(out: { set(x: number, y: number, z: number): void }) {
+          out.set(oceanX, 2, oceanZ - 10);
+        },
+        kickGun() {},
+      }),
+    },
+    activity: { trafficCars: [], shootTraffic: () => null },
+    fx: {
+      spawnMuzzleFlash() {},
+      spawnShellCasing(_x: number, _y: number, _z: number, _dx: number, _dz: number, _gy: number, weapon?: string) {
+        shells.push(weapon ?? 'ar');
+      },
+      spawnTracer(_ox: number, _oy: number, _oz: number, _tx: number, ty: number) {
+        tracerEnds.push(ty);
+      },
+      spawnSurfaceImpact(_x: number, _y: number, _z: number, _dx: number, _dy: number, _dz: number, surface: string) {
+        surfaces.push(surface);
+      },
+      spawnImpactSparks() {},
+    },
+    cameraRig: { kickFov() {} },
+    onFootHud: { kickCrosshair() {}, flashHit() {} },
+    damageNumbers: { spawn() {} },
+    combatSfx: {
+      playShot() {},
+      playShellClink() {},
+      playBulletImpact(surface: string) { impactSounds.push(surface); },
+      playHit() {},
+      playShieldBreak() {},
+    },
+    breakFacadeGlass: () => null,
+    pvp: {
+      relayLocalEvent(_evt: unknown, _tx?: number, ty?: number, _tz?: number, imp?: string) {
+        relayed.push({ ty, imp });
+      },
+    },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'weapon-fired', actorId: 1, weapon: 'shotgun', ox: oceanX, oy: 2, oz: oceanZ - 10 },
+      {
+        kind: 'shot', actorId: 1, weapon: 'shotgun',
+        ox: oceanX, oy: 1.68, oz: oceanZ - 10, tx: oceanX, ty: -2.32, tz: oceanZ + 10,
+        hitActorId: null, headshot: false, impact: 'world', hitStorefront: false,
+      },
+      { kind: 'hit', shooterId: 1, targetId: 99, damage: 25, headshot: false, shieldHit: true, shieldBroken: true, kill: false, x: 0, y: 1, z: 5 },
+      { kind: 'hit', shooterId: 1, targetId: 99, damage: 35, headshot: true, shieldHit: false, shieldBroken: false, kill: false, x: 0, y: 1, z: 5 },
+    ],
+    sink,
+  );
+
+  assert.deepEqual(shells, ['shotgun']);
+  assert.ok(Math.abs((tracerEnds[0] ?? 0) - (-0.32)) < 1e-4, `expected water-surface tracer end, got ${tracerEnds[0]}`);
+  assert.ok(Math.abs((relayed[0]?.ty ?? 0) - (-0.32)) < 1e-4 && relayed[0]?.imp === 'w');
+  assert.deepEqual(surfaces, ['water', 'shield', 'flesh']);
+  assert.deepEqual(impactSounds, ['water']);
+});

@@ -1,5 +1,6 @@
 import type { WeaponId } from '../../sim/weapons.ts';
 import type { Surface } from '../../sim/world/world.ts';
+import type { BulletSurface } from '../fx/ballistic-fx.ts';
 
 export const COMBAT_SFX_TUNE = {
   headshotDinkFreqA: 1760,
@@ -188,6 +189,44 @@ export const COMBAT_SFX_TUNE = {
   explosionToneVol: 0.45,
   attenuationLinearShare: 0.35,
   attenuationQuadShare: 0.65,
+  impactMaxDistance: 95,
+  impactMinIntervalMs: 32,
+  impactWaterFreqA: 340,
+  impactWaterFreqB: 135,
+  impactWaterDur: 0.14,
+  impactWaterCutoff: 2400,
+  impactWaterVol: 0.16,
+  impactMetalFreqA: 1960,
+  impactMetalFreqB: 1280,
+  impactMetalDur: 0.085,
+  impactMetalCutoff: 3100,
+  impactMetalVol: 0.14,
+  impactConcreteFreqA: 280,
+  impactConcreteFreqB: 95,
+  impactConcreteDur: 0.065,
+  impactConcreteCutoff: 1450,
+  impactConcreteVol: 0.12,
+  impactSandFreqA: 115,
+  impactSandFreqB: 48,
+  impactSandDur: 0.08,
+  impactSandCutoff: 950,
+  impactSandVol: 0.11,
+  impactGrassFreqA: 140,
+  impactGrassFreqB: 58,
+  impactGrassDur: 0.075,
+  impactGrassCutoff: 1150,
+  impactGrassVol: 0.1,
+  impactWoodFreqA: 250,
+  impactWoodFreqB: 105,
+  impactWoodDur: 0.075,
+  impactWoodCutoff: 1350,
+  impactWoodVol: 0.13,
+  shellClinkBounceDelay: 0.11,
+  shellClinkFreqA: 4650,
+  shellClinkFreqB: 3850,
+  shellClinkDur: 0.028,
+  shellClinkVol: 0.032,
+  shellClinkMinIntervalMs: 95,
 } as const;
 
 export function distanceAttenuation(distance: number, maxDistance: number): number {
@@ -232,6 +271,8 @@ export interface CombatSfx {
   playDriftMilestone(tier: 1 | 2 | 3): void;
   playChassisCritical(): void;
   playGarageRepair(): void;
+  playBulletImpact?(surface: BulletSurface, distance: number): void;
+  playShellClink?(surface: Surface): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -239,6 +280,8 @@ export function createCombatSfx(): CombatSfx {
   let muted = false;
   let volume = 1;
   let lastPickupMs = -Infinity;
+  let lastImpactMs = -Infinity;
+  let lastClinkMs = -Infinity;
 
   const ensure = (): AudioContext | null => {
     if (muted || volume <= 0.001) return null;
@@ -599,6 +642,43 @@ export function createCombatSfx(): CombatSfx {
         'sine',
         COMBAT_SFX_TUNE.repairDelayB,
       );
+    },
+    playBulletImpact(surface, distance) {
+      if (surface === 'flesh' || surface === 'shield') return;
+      const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.impactMaxDistance);
+      if (att <= 0) return;
+      const now = performance.now();
+      if (now - lastImpactMs < COMBAT_SFX_TUNE.impactMinIntervalMs) return;
+      lastImpactMs = now;
+      const jitter = 0.92 + Math.random() * 0.16;
+      if (surface === 'water') {
+        noise(COMBAT_SFX_TUNE.impactWaterDur, COMBAT_SFX_TUNE.impactWaterVol * att, COMBAT_SFX_TUNE.impactWaterCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactWaterFreqA * jitter, COMBAT_SFX_TUNE.impactWaterFreqB, COMBAT_SFX_TUNE.impactWaterDur * 0.85, COMBAT_SFX_TUNE.impactWaterVol * 0.85 * att, 'sine');
+      } else if (surface === 'metal') {
+        noise(COMBAT_SFX_TUNE.impactMetalDur * 0.7, COMBAT_SFX_TUNE.impactMetalVol * att, COMBAT_SFX_TUNE.impactMetalCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactMetalFreqA * jitter, COMBAT_SFX_TUNE.impactMetalFreqB * jitter, COMBAT_SFX_TUNE.impactMetalDur, COMBAT_SFX_TUNE.impactMetalVol * 0.9 * att, 'triangle');
+      } else if (surface === 'sand') {
+        noise(COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * att, COMBAT_SFX_TUNE.impactSandCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactSandFreqA * jitter, COMBAT_SFX_TUNE.impactSandFreqB, COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * 0.85 * att, 'sine');
+      } else if (surface === 'grass') {
+        noise(COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * att, COMBAT_SFX_TUNE.impactGrassCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactGrassFreqA * jitter, COMBAT_SFX_TUNE.impactGrassFreqB, COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * 0.85 * att, 'triangle');
+      } else if (surface === 'wood') {
+        noise(COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * att, COMBAT_SFX_TUNE.impactWoodCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactWoodFreqA * jitter, COMBAT_SFX_TUNE.impactWoodFreqB, COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * 0.9 * att, 'triangle');
+      } else {
+        noise(COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * att, COMBAT_SFX_TUNE.impactConcreteCutoff * jitter);
+        tone(COMBAT_SFX_TUNE.impactConcreteFreqA * jitter, COMBAT_SFX_TUNE.impactConcreteFreqB, COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * 0.75 * att, 'triangle');
+      }
+    },
+    playShellClink(surface) {
+      if (surface !== 'road') return;
+      const now = performance.now();
+      if (now - lastClinkMs < COMBAT_SFX_TUNE.shellClinkMinIntervalMs) return;
+      lastClinkMs = now;
+      const jitter = 0.94 + Math.random() * 0.14;
+      tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur, COMBAT_SFX_TUNE.shellClinkVol, 'sine', 0);
+      tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter * 1.05, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur * 0.85, COMBAT_SFX_TUNE.shellClinkVol * 0.55, 'sine', COMBAT_SFX_TUNE.shellClinkBounceDelay);
     },
   };
 }
