@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const canvas = new Proxy({}, {
   get: (_target, key) => {
     if (key === 'canvas') return {};
-    if (key === 'createLinearGradient') return () => ({ addColorStop: () => undefined });
+    if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => ({ addColorStop: () => undefined });
     if (key === 'measureText') return () => ({ width: 10 });
     return () => undefined;
   },

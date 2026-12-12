@@ -157,14 +157,14 @@ test('every light prop model is placed, stops a crawling car, and is knocked cle
       const retained = 1 - share * (1 + LOOSE_PROPS.restitution);
       assert.ok(forward(car, from) >= speed * Math.min(0.85, retained - 0.001), `${model} respects its mass`);
       if (share > 0.12) assert.ok(forward(car, from) < speed * 0.88, `${model} must absorb momentum`);
-      for (let i = 0; i < 600; i++) stepBreakableProps(world, DT);
+      for (let i = 0; i < 600; i++) stepBreakableProps(isolated, DT);
       const settled = world.looseMotions.get(prop);
       assert.ok(settled && looseResting(settled), `${model} must come to rest`);
       const moved = Math.hypot(settled.x - prop.x, settled.z - prop.z);
       assert.ok(moved > (roomy ? 0.3 : 0.05) && moved <= LOOSE_PROPS.reach + 1e-6, `${model} moved ${moved}`);
       assert.ok(settled.vx * Math.sin(from.yaw) + settled.vz * Math.cos(from.yaw) >= 0);
       const box = looseBox(prop, settled);
-      assert.ok(pushOutOfBlocks(world, box.centre.x, box.centre.z, 0.35, box.bounds.minY, 1.78), `${model} stays solid on foot where it lands`);
+      assert.ok(pushOutOfBlocks(isolated, box.centre.x, box.centre.z, 0.35, box.bounds.minY, 1.78), `${model} stays solid on foot where it lands`);
       checked = true;
       break;
     }

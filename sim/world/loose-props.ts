@@ -16,11 +16,13 @@ export const LOOSE_PROPS = {
   spinDecay: 2.4,
   toppleSpeed: 2.6,
   toppleSeconds: 0.34,
+  unstableAspect: 1.25,
   reach: 48,
   indexPadding: 3,
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
+    'pier-rail': 66, 'pier-light': 85,
     'beach-panel': 61, 'cedar-planter': 92, 'picnic-table': 71, 'picnic-bench': 27,
     gondola: 156, 'produce-stand': 96, checkout: 142, 'ice-chest': 146, 'water-pallet': 360, 'wood-pallet': 210,
     'cart-bay': 490, 'cart-return': 109, trolley: 22, 'lot-light': 132, 'market-sign': 155,
@@ -127,8 +129,12 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
   const tiltShare = motion.topples ? Math.min(1, motion.elapsed / LOOSE_PROPS.toppleSeconds) : 0;
   motion.yaw += motion.spin * dt * (1 - tiltShare);
   if (tiltShare > 0) {
-    const turn = M.PI / 2;
-    const angle = M.atan2(motion.fallX, motion.fallZ) - motion.yaw;
+    const long = Math.max(prop.halfLength, prop.halfWidth);
+    const short = Math.min(prop.halfLength, prop.halfWidth);
+    const broad = long * 2 > prop.height * LOOSE_PROPS.unstableAspect && long > short * LOOSE_PROPS.unstableAspect;
+    const turn = broad ? M.PI : M.PI / 2;
+    const offset = broad && long === prop.halfLength ? M.PI / 2 : 0;
+    const angle = M.atan2(motion.fallX, motion.fallZ) - motion.yaw - offset;
     const settle = dt / Math.max(dt, LOOSE_PROPS.toppleSeconds - motion.elapsed + dt);
     motion.yaw += (angle - Math.round(angle / turn) * turn) * settle;
   }

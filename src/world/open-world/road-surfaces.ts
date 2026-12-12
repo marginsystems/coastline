@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { roadSample, type Road } from '../../../sim/world/roads.ts';
+import { pierDeckMaterial } from './pier-deck.ts';
+import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { shoreAt, type World } from '../../../sim/world/world.ts';
 import type { PlanarReflection } from '../../render/reflection.ts';
@@ -28,7 +29,13 @@ export const ROAD_SURFACES = {
   crossingGap: 3.1,
   pierTint: 0x7b634d,
   pierRoughness: 0.9,
-  pilingEveryMetres: 12,
+  pilingEveryMetres: 6,
+  fascia: [0.21, 0.38],
+  deckThickness: 0.055,
+  bearer: [0.27, 0.31],
+  tie: [0.15, 0.23],
+  braceDip: 1.22,
+  braceRun: 1.85,
   pilingDepth: 6,
   pilingMetres: 0.5,
   pilingInset: 0.4,
@@ -113,7 +120,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
     const hw = road.halfWidth;
     const ribbon = ribbons[index];
     if (road.kind === 'pier') {
-      if (ribbon) deck.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, null));
+      if (ribbon) deck.push(ribbonGeometry(ribbon, y, hw * 2, null));
       return;
     }
     if (ribbon) asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset]));
@@ -171,7 +178,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   sidewalks.name = 'Malibu sidewalks and garage aprons';
   sidewalks.receiveShadow = true;
   const wood = new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: look.pierTint, roughness: look.pierRoughness });
-  const pierDeck = onGround(new THREE.Mesh(mergeGeometries(deck), wood), 'pavement');
+  const pierDeck = onGround(new THREE.Mesh(mergeGeometries(deck), pierDeckMaterial()), 'pavement');
   pierDeck.name = 'Malibu pier deck';
   pierDeck.receiveShadow = true;
   const curbFaces = onGround(new THREE.Mesh(mergeGeometries(curbs), streetConcrete(true, surface.wetness)), 'pavement');
@@ -187,10 +194,38 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   if (pier) {
     const pilings: THREE.BufferGeometry[] = [];
     for (let s = 0; s < pier.length; s += look.pilingEveryMetres) {
-      const sample = roadSample(pier, Math.round(s / pier.spacing));
+      const sample = roadPointAt(pier, s);
       if (sample.z < shoreAt(world.map, sample.x) - look.pilingShoreReach) continue;
+      const length = Math.min(pier.length - s, look.pilingEveryMetres);
+      const along = roadPointAt(pier, s + length / 2);
+      const angle = Math.atan2(along.tx, along.tz);
+      const [width, depth] = look.fascia;
+      const under = look.deckThickness;
+      const skirt = new THREE.BoxGeometry(pier.halfWidth * 2, under, length);
+      const triangles = skirt.getIndex();
+      if (!triangles) throw new Error('Pier soffit requires indexed faces');
+      const shell = skirt.groups.filter((g) => g.materialIndex !== 2)
+        .flatMap((g) => Array.from(triangles.array.slice(g.start, g.start + g.count)));
+      skirt.clearGroups();
+      skirt.setIndex(shell);
+      pilings.push(skirt.rotateY(angle).translate(along.x, -under / 2, along.z));
+      const [beam, web] = look.bearer;
+      pilings.push(new THREE.BoxGeometry(pier.halfWidth * 2, beam, web).rotateY(angle)
+        .translate(sample.x, -under - depth - beam / 2, sample.z));
       for (const side of [1, -1]) {
+        for (const offset of [pier.halfWidth - width / 2, pier.halfWidth / 2]) {
+          pilings.push(new THREE.BoxGeometry(width, depth, length).rotateY(angle)
+            .translate(along.x + side * along.nx * offset, -under - depth / 2, along.z + side * along.nz * offset));
+        }
         const lateral = side * (pier.halfWidth - look.pilingInset);
+        const reach = Math.hypot(look.braceDip, look.braceRun);
+        for (const end of [-1, 1]) {
+          if (s + end * look.braceRun > pier.length) continue;
+          const brace = roadPointAt(pier, s + end * look.braceRun / 2);
+          pilings.push(new THREE.BoxGeometry(look.tie[0], look.tie[1], reach)
+            .rotateX(-end * Math.atan2(look.braceDip, look.braceRun)).rotateY(angle)
+            .translate(brace.x + brace.nx * lateral, -under - depth - look.braceDip / 2, brace.z + brace.nz * lateral));
+        }
         pilings.push(new THREE.CylinderGeometry(look.pilingMetres / 2, look.pilingMetres / 2, look.pilingDepth, look.pilingSides, 1, true).translate(sample.x + sample.nx * lateral, -look.pilingDepth / 2, sample.z + sample.nz * lateral));
       }
     }

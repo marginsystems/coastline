@@ -1,3 +1,4 @@
+import { planPier } from './pier.ts';
 import { cafePanel, planBeachAccess } from './beach-access.ts';
 import { BARREL_FALL, planBeachBarrels, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, planBeachSigns, type BeachSign } from './beach-signs.ts';
@@ -78,6 +79,7 @@ export interface StreetScenery {
   readonly cafePatios: readonly CafePatio[];
   readonly furniture: ReturnType<typeof planStreetFurniture>;
   readonly access: ReturnType<typeof planBeachAccess>;
+  readonly pier: readonly LooseProp[];
   readonly cafePanels: readonly LooseProp[];
   readonly beachLots: readonly BeachLotLayout[];
   readonly obstacles: readonly StreetObstacle[];
@@ -157,7 +159,9 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     if (lot.bin) obstacles.push(lot.bin);
   }
   obstacles.push(...world.grocery?.obstacles ?? []);
-  const scenery = { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
+  const pier = planPier(world.roads);
+  obstacles.push(...pier);
+  const scenery = { pier, planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
   const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
   return { ...scenery, sidewalk };
 }

@@ -1,4 +1,5 @@
 import { ACCESS, CAFE_SIGN, type planBeachAccess } from '../../../sim/world/beach-access.ts';
+import { buildPierRails } from './pier-rails.ts';
 import { propInstances } from './prop-instances.ts';
 export { coveBeachAccess, publicBeachAccess, type BeachAccess } from '../../../sim/world/beach-access.ts';
 import { onGround } from '../ground-layers.ts';
@@ -372,7 +373,9 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   }
   const slabs = seated(pavers, sandHeight);
   const ground = batch('Beachfront pavers and planters', slabs, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
-  const wood = batch('Weathered decks and privacy screens', timber, beachTimber());
+  const cedar = beachTimber();
+  const wood = batch('Weathered decks and privacy screens', timber, cedar);
+  group.add(buildPierRails(world.scenery.pier, moving, cedar));
   const fittings = batch('Beachfront utility fittings', hardware, new THREE.MeshStandardMaterial({ roughness: 0.76 }));
   const shrubs = shrubBatch(plants);
   bindPieces(moving, slabs, ground);
