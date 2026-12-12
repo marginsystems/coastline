@@ -1,5 +1,6 @@
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHOP_CATALOG, SHOP_TYPES } from '../../../sim/world/shop-catalog.ts';
 import { closedShopDoor, SHOP_DOOR, shopDoorSlide, stepShopDoor, type ShopDoorState } from '../../../sim/world/shop-doors.ts';
@@ -102,7 +103,7 @@ function awningPlacements(units: readonly ShopUnit[]): Placed[] {
   });
 }
 
-function furnitureGeometry(kind: 'table' | 'chair'): THREE.BufferGeometry {
+export function furnitureGeometry(kind: 'table' | 'chair'): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const piece = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, hex: number, tilt = 0): void => {
     geometry.rotateX(tilt);
@@ -111,27 +112,51 @@ function furnitureGeometry(kind: 'table' | 'chair'): THREE.BufferGeometry {
     for (let i = 0; i < count; i++) colour.toArray(tints, i * 3);
     geometry.setAttribute('color', new THREE.BufferAttribute(tints, 3));
     geometry.deleteAttribute('uv');
-    parts.push(geometry);
+    parts.push(geometry.index ? geometry.toNonIndexed() : geometry);
   };
   if (kind === 'table') {
-    piece(new THREE.CylinderGeometry(0.33, 0.33, 0.03, 20), 0, 0.745, 0, 0xffffff);
+    piece(new THREE.CylinderGeometry(0.322, 0.32, 0.029, 36), 0, 0.744, 0, 0xfff9ec);
+    piece(new THREE.TorusGeometry(0.321, 0.009, 6, 36), 0, 0.745, 0, 0xb9ab84, Math.PI / 2);
+    piece(new THREE.CylinderGeometry(0.15, 0.06, 0.05, 16), 0, 0.705, 0, 0x43433e);
+    piece(new THREE.CylinderGeometry(0.05, 0.147, 0.105, 16), 0, 0.072, 0, 0x424440);
+    for (const y of [0.129, 0.64]) piece(new THREE.CylinderGeometry(0.038, 0.04, 0.019, 12), 0, y, 0, 0x988254);
     piece(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8), 0, 0.37, 0, 0x2a2b2c);
     piece(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 14), 0, 0.015, 0, 0x2a2b2c);
     for (const [cx, cz] of [[-0.12, 0.08], [0.11, -0.09]] as const) {
       piece(new THREE.CylinderGeometry(0.062, 0.048, 0.012, 12), cx, 0.766, cz, 0xede8dc);
       piece(new THREE.CylinderGeometry(0.036, 0.030, 0.068, 10), cx, 0.802, cz, 0xf6f2e8);
       piece(new THREE.CylinderGeometry(0.031, 0.031, 0.008, 10), cx, 0.834, cz, 0x2b1b12);
+      piece(new THREE.TorusGeometry(0.019, 0.004, 5, 10), cx + Math.sign(cx) * 0.039, 0.805, cz, 0xf6f2e8);
     }
     piece(new THREE.BoxGeometry(0.088, 0.11, 0.014), 0.04, 0.812, 0.16, 0xe8dec6, 0.18);
     piece(new THREE.BoxGeometry(0.088, 0.11, 0.014), 0.04, 0.812, 0.184, 0xd8c8a8, -0.18);
     piece(new THREE.BoxGeometry(0.072, 0.024, 0.016), 0.04, 0.842, 0.155, 0x983d2d, 0.18);
   } else {
-    piece(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 14), 0, 0.46, 0, 0xffffff);
-    piece(new THREE.BoxGeometry(0.36, 0.3, 0.025), 0, 0.68, -0.17, 0xffffff, -0.12);
-    for (const [x, z] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]] as const) {
-      piece(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 6), x, 0.23, z, 0x2a2b2c);
+    const steel = 0x575956, bolt = 0xb7a988;
+    const tube = (points: THREE.Vector3[], radius: number, segments: number) => {
+      const curve = new THREE.CatmullRomCurve3(points);
+      piece(new THREE.TubeGeometry(curve, segments, radius, 6, false), 0, 0, 0, steel);
+    };
+    const pt = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    for (const s of [-1, 1]) {
+      tube([pt(s * 0.177, 0.012, 0.177), pt(s * 0.155, 0.39, 0.143), pt(s * 0.153, 0.423, 0.111),
+        pt(s * 0.153, 0.423, -0.112), pt(s * 0.155, 0.39, -0.145), pt(s * 0.177, 0.012, -0.179)], 0.014, 14);
+      for (const z of [-0.178, 0.177]) piece(new THREE.CylinderGeometry(0.017, 0.018, 0.032, 8), s * 0.177, 0.016, z, 0x292823);
+      piece(new THREE.CylinderGeometry(0.009, 0.009, 0.34, 6).rotateZ(Math.PI / 2), 0, 0.22, s * 0.16, steel);
     }
-    for (const side of [-1, 1]) piece(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6), side * 0.16, 0.66, -0.15, 0x2a2b2c, -0.12);
+    tube([pt(-0.155, 0.39, -0.145), pt(-0.165, 0.72, -0.194), pt(-0.153, 0.802, -0.201),
+      pt(-0.104, 0.83, -0.202), pt(0.104, 0.83, -0.202), pt(0.153, 0.802, -0.201),
+      pt(0.165, 0.72, -0.194), pt(0.155, 0.39, -0.145)], 0.013, 20);
+    for (let i = 0; i < 5; i++) {
+      const z = 0.078 * (i - 2);
+      piece(new RoundedBoxGeometry(0.399, 0.024, 0.068, 1, 0.006), 0, 0.448 + z * z * 0.28, z, i % 2 ? 0xfff8e4 : 0xf6ebd0);
+      for (const side of [-1, 1]) piece(new THREE.CylinderGeometry(0.005, 0.006, 0.004, 6), side * 0.154, 0.46 + z * z * 0.28, z, bolt);
+    }
+    for (let i = 0; i < 3; i++) {
+      const y = 0.606 + i * 0.075, z = -0.156 - 0.011 * i;
+      piece(new RoundedBoxGeometry(0.38, 0.063, 0.02, 1, 0.005), 0, y, z, i === 1 ? 0xeddfc1 : 0xfff7e2, -0.13);
+      for (const side of [-1, 1]) piece(new THREE.CylinderGeometry(0.006, 0.006, 0.054, 6), side * 0.162, y, z - 0.015, bolt, Math.PI / 2);
+    }
   }
   return mergeGeometries(parts, false) ?? new THREE.BoxGeometry(0.1, 0.1, 0.1);
 }

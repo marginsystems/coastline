@@ -25,7 +25,7 @@ Object.assign(console, { warn: () => undefined, error: () => undefined });
 
 const GROUND_BUILDERS = [
   'venue.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
-  'town-garages.ts', 'lush-grass.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
+  'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
   'grocery-lot.ts', 'grocery-store.ts',
 ];

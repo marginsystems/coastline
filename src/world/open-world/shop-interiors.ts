@@ -75,7 +75,7 @@ attribute float ${PANE_BROKEN_ATTRIBUTE};
 varying float vPaneBroken;
 varying vec2 vRoomUv;
 varying vec3 vRoomWorld;
-varying vec3 vRoomCentre;
+flat varying vec3 vRoomCentre;
 varying vec3 vRoomRight;
 varying vec3 vRoomOut;
 varying vec3 vRoomSize;`)
@@ -106,7 +106,7 @@ uniform float uHasAtlas;
 varying float vPaneBroken;
 varying vec2 vRoomUv;
 varying vec3 vRoomWorld;
-varying vec3 vRoomCentre;
+flat varying vec3 vRoomCentre;
 varying vec3 vRoomRight;
 varying vec3 vRoomOut;
 varying vec3 vRoomSize;

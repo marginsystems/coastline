@@ -5,7 +5,7 @@ import type { LooseProp } from './loose-props.ts';
 import type { PatioPart } from './cafe-patio.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './roads.ts';
 import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopType } from './shop-catalog.ts';
-import type { Block, WorldLayout } from './world.ts';
+import { blocksNear, type Block, type WorldLayout } from './world.ts';
 
 export const SHOPFRONT = {
   sill: 0.46,
@@ -35,6 +35,7 @@ export const SHOPFRONT = {
   bladeOut: 0.95,
   bistroEvery: 2.5,
   bistroSetback: 1.95,
+  apronDepth: 3.3, apronTop: 0.055, parasolHeight: 2.27,
   tableSize: [0.66, 0.76, 0.66],
   chairSize: [0.44, 0.86, 0.44],
   chairSpread: 0.62,
@@ -258,6 +259,23 @@ export function planShopStreet(world: WorldLayout): ShopStreet {
   return street;
 }
 
+export function shopPavingHeight(world: WorldLayout, x: number, z: number): number {
+  const faces = planShopStreet(world).faces;
+  for (const index of blocksNear(world, x, z, SHOPFRONT.apronDepth)) {
+    const block = world.blocks[index];
+    const sides = block && faces.get(block);
+    if (!sides) continue;
+    for (const units of sides.values()) {
+      const f = units[0]?.face;
+      if (!f) continue;
+      const sx = M.sin(f.yaw), sz = M.cos(f.yaw);
+      const out = (x - f.x) * sx + (z - f.z) * sz;
+      if (out >= 0 && out <= SHOPFRONT.apronDepth && Math.abs((x - f.x) * sz - (z - f.z) * sx) <= f.span / 2) return SHOPFRONT.apronTop;
+    }
+  }
+  return 0;
+}
+
 export function shopUnitsOn(world: WorldLayout, block: Block, quarter: number): readonly ShopUnit[] | null {
   return planShopStreet(world).faces.get(block)?.get(quarter) ?? null;
 }
@@ -288,6 +306,7 @@ function planShopDoors(units: readonly ShopUnit[]): ShopDoor[] {
 
 function planShopPatios(world: WorldLayout, units: readonly ShopUnit[]): ShopPatioPiece[] {
   const pieces: ShopPatioPiece[] = [];
+  let tables = 0;
   const clear = (x: number, z: number): boolean => !onAnyRoad(world.index, x, z, SHOPFRONT.roadClearance);
   for (const unit of units) {
     const spec = SHOP_CATALOG[unit.type];
@@ -297,7 +316,8 @@ function planShopPatios(world: WorldLayout, units: readonly ShopUnit[]): ShopPat
       const yaw = face.yaw;
       const prop: LooseProp = {
         kind: 'loose', model: kind === 'table' ? 'cafe-table' : kind === 'chair' ? 'cafe-chair' : 'awning-post',
-        ...at, y: kind === 'post' ? 0 : 0.03, yaw, halfWidth: size[0] / 2, halfLength: size[2] / 2, height: size[1],
+        ...at, y: SHOPFRONT.apronTop, yaw, halfWidth: size[0] / 2, halfLength: size[2] / 2,
+        height: kind === 'table' && ++tables % 2 === 0 ? SHOPFRONT.parasolHeight : size[1],
       };
       pieces.push({ unit, kind, yaw, prop, part: { material, x: at.x, y: prop.y + size[1] / 2, z: at.z, size } });
     };

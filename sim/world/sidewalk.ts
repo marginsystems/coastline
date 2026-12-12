@@ -1,5 +1,5 @@
 import { SIDEWALK } from './street-dimensions.ts';
-import { planShopStreet } from './shopfronts.ts';
+import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { SPEED_TRAPS } from '../speed-traps.ts';
 import { garageWall } from './garage-site.ts';
 import { STREET_EDGE_PROFILE as STREET_EDGE, curbHeightAt } from './street-edge.ts';
@@ -115,13 +115,14 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
   function place<T extends DrainInletSpec>(spots: readonly T[], model: LooseModel, size: Size | ((spot: T) => Size)) {
     const accepted: (T & { readonly prop: LooseProp })[] = [];
     for (const spot of spots) {
-      const prop = body(model, spot, typeof size === 'function' ? size(spot) : size);
+      const grade = model === 'delineator' ? spot.y : curbHeightAt(world, spot.x, spot.z) || shopPavingHeight(world, spot.x, spot.z) || spot.y;
+      const prop = body(model, { ...spot, y: grade }, typeof size === 'function' ? size(spot) : size);
       if (occupied(prop)) continue;
       const r = M.hypot(prop.halfWidth, prop.halfLength);
       if (world.mounds.some((m) => M.hypot((m.x - prop.x) / (m.rx + r), (m.z - prop.z) / (m.rz + r)) < 1)) continue;
       reserve(prop);
       obstacles.push(prop);
-      accepted.push({ ...spot, prop });
+      accepted.push({ ...spot, y: grade, prop });
     }
     return accepted;
   }

@@ -253,11 +253,9 @@ export function planStreetRealism(world: World): StreetRealismPlan {
     }
   }
 
-  let tableCount = 0;
   for (const item of planShopStreet(world).patio) {
     if (item.kind !== 'table') continue;
-    tableCount += 1;
-    if (tableCount % 2 === 0) {
+    if (item.prop.height > item.part.size[1]) {
       umbrellas.push({
         prop: item.prop,
         x: item.part.x,

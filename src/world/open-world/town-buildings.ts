@@ -15,10 +15,11 @@ import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './
 import { createGlassShards } from './glass-shards.ts';
 import { buildHomeInterior } from './home-interiors.ts';
 import { shopSignMaterial, SHOP_SIGN } from './shop-signs.ts';
+import { pavingMaterial } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
 import { shopfrontPieces } from './shopfront-pieces.ts';
-import { planShopStreet, type ShopUnit } from '../../../sim/world/shopfronts.ts';
+import { SHOPFRONT, planShopStreet, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
 import type { BalconyDoor } from './coastal-people.ts';
@@ -28,7 +29,6 @@ import { windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-w
 import { coastalHomeByForm, coastalRoof, entrance, porch, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 
 export const BUILDINGS = {
-  apronDepth: 3.3,
   refreshMetres: 19,
   windowShare: 0.65,
   balconyDepths: [1.35, 1.76, 2.11],
@@ -84,6 +84,7 @@ export const BUILDINGS = {
   officePanelTints: [0x8c8980, 0x687276, 0x9c9b90, 0x4f5c5e],
   officeFrameTints: [0x655d51, 0x899090, 0x585c59, 0x4e5d61],
   asphalt: 0x4b4c52,
+  apronTint: 0xaaa497,
   roof: 0x6c7274,
   upperRoofTint: 0x46494c,
   hvacTint: 0x9da3a6,
@@ -507,8 +508,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       facade(pieces, near, balconies, windowParts, block, frontage, side, homePlan?.entry.x, tint, units);
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
-      const out = side.depth / 2 + BUILDINGS.apronDepth / 2;
-      shell.paving.push({ kind: 'paving', x: x + nx * out, y: 0.027, z: z + nz * out, yaw: side.yaw, size: [side.span, 0.055, BUILDINGS.apronDepth], tint: BUILDINGS.asphalt });
+      const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
+      shell.paving.push({ kind: 'paving', x: x + nx * out, y: SHOPFRONT.apronTop / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
     }
     if (!placed && !towerLayout.sites.has(block)) {
       const activePane = pieces.find((piece) => isPane(piece.kind));
@@ -561,7 +562,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     window: displayGlass,
     interior: interior.material,
     crack: makeDecal('crack'), mark: makeDecal('mark'), mural: makeDecal('mural'),
-    paving: new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk'), roughness: 0.88 }),
+    paving: pavingMaterial(),
   };
   const box = new THREE.BoxGeometry(), decal = new THREE.PlaneGeometry();
   const roofs = { roof: roofGeometry('roof'), 'hip-roof': roofGeometry('hip-roof'), 'shed-roof': roofGeometry('shed-roof') };

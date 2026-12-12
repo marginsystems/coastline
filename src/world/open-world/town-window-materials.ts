@@ -50,7 +50,7 @@ ${WINDOW_ACTIVITY_GLSL}`;
     shader.uniforms.uPaneDay = paneDay;
     shader.uniforms.uPaneSeconds = paneSeconds;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${paneActivityVertex}\nvarying vec2 vPaneUv;\nvarying vec3 vPaneCentre;\nvarying vec3 vPaneFacing;\nvarying float vPaneExtent;`)
+      .replace('#include <common>', `#include <common>\n${paneActivityVertex}\nvarying vec2 vPaneUv;\nflat varying vec3 vPaneCentre;\nvarying vec3 vPaneFacing;\nvarying float vPaneExtent;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vPaneUv = uv;
 vRoomActivity = aRoomActivity;
@@ -67,7 +67,7 @@ vPaneCentre = (modelMatrix * paneCentre).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec2 vPaneUv;
-varying vec3 vPaneCentre;
+flat varying vec3 vPaneCentre;
 varying vec3 vPaneFacing;
 varying float vPaneExtent;
 uniform float uPaneDay;
@@ -114,7 +114,7 @@ if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowAct
   glass.onBeforeCompile = (shader) => {
     shader.uniforms.uPaneSeconds = paneSeconds;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nvarying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityVertex}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nflat varying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityVertex}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vGlassUv = uv;
 vRoomActivity = aRoomActivity;
@@ -133,7 +133,7 @@ vGlassWorld = (modelMatrix * glassPos).xyz;
 vGlassCentre = (modelMatrix * glassCentre).xyz;
 vGlassNormal = normalize(mat3(modelMatrix) * glassNorm);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nvarying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityFragment}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nflat varying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityFragment}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 glassView = normalize(cameraPosition - vGlassWorld);
 float fresnel = pow(max(1.0 - abs(dot(normalize(vGlassNormal), glassView)), 0.0), 2.4);

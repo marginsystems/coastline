@@ -2,6 +2,7 @@ import { M } from '../dmath.ts';
 import { looseBox, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
+import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
 
@@ -49,7 +50,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
 export function supportLoose(world: World, prop: Knockable, motion: LooseMotion) {
   const { centre } = looseBox(prop, motion);
   const base = groundHeight(world, centre.x, centre.z);
-  const curb = curbHeightAt(world, centre.x, centre.z);
+  const curb = curbHeightAt(world, centre.x, centre.z) || shopPavingHeight(world, centre.x, centre.z);
   motion.grade = curb > 0 ? Math.max(base, curb) : base;
 }
 

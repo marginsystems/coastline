@@ -1,3 +1,4 @@
+import { buildVerge } from './grass-verge.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 import { hillsHeightAt, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
@@ -538,7 +539,8 @@ export function buildLushGrass(world: World): LushGrass {
 
   const group = new THREE.Group();
   group.name = 'Malibu lush grass';
-  group.add(near.mesh, far.mesh);
+  const verge = buildVerge(world);
+  group.add(near.mesh, far.mesh, verge.mesh);
   const sunScratch = new THREE.Color();
   const layers: readonly GrassLayer[] = [near, far];
   let lastDensity = -1;
@@ -556,6 +558,7 @@ export function buildLushGrass(world: World): LushGrass {
           layer.mesh.visible = count > 0;
         }
       }
+      verge.update(x, z, clamped);
       if (clamped <= 0) return;
 
       shared.uTime.value = seconds;
@@ -579,6 +582,7 @@ export function buildLushGrass(world: World): LushGrass {
       shared.uGroundColour.value.copy(GRASS_PALETTE.nightGround).lerp(GRASS_PALETTE.dayGround, weather.day).multiplyScalar(groundStrength);
     },
     dispose() {
+      verge.dispose();
       fieldTexture.dispose();
       shared.uMeadowColour.value.dispose();
       for (const layer of layers) {

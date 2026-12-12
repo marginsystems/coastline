@@ -1,0 +1,125 @@
+import * as THREE from 'three';
+import { garageApronDistance } from '../../../sim/world/garage-site.ts';
+import { groceryPaved } from '../../../sim/world/grocery.ts';
+import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
+import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
+import { TOWN } from '../../../sim/world/town.ts';
+import { blocksNear, sandStartAt, type World } from '../../../sim/world/world.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { groundLift } from '../ground-layers.ts';
+import { seededRandom } from '../random.ts';
+
+const VERGE = {
+  depth: 1.32, margin: 0.19, radius: 25, refresh: 5, gap: 0.24, maxCount: 3500, bladesAcross: 3, chunk: 16, seed: 6761,
+  blades: 19, colours: [0x758648, 0x839359, 0x727e48, 0x969556, 0x526f3e, 0xb4a16b],
+} as const;
+
+function cluster() {
+  const positions: number[] = [], colors: number[] = [];
+  const rand = seededRandom(VERGE.seed);
+  for (let i = 0; i < VERGE.blades; i++) {
+    const a = rand() * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+    const spread = rand() * 0.125;
+    const x = spread * dx, z = spread * dz;
+    const h = 0.057 + rand() * 0.119, r = rand() * 0.006 + 0.002;
+    const bend = h * (0.22 + rand() * 0.54);
+    const mx = x + bend * dx * 0.34, mz = z + bend * dz * 0.34;
+    const left = [x - dz * r, 0, z + dx * r], right = [x + dz * r, 0, z - dx * r];
+    const ml = [mx - dz * r * 0.63, h * 0.58, mz + dx * r * 0.63];
+    const mr = [mx + dz * r * 0.63, h * 0.58, mz - dx * r * 0.63];
+    positions.push(...left, ...right, ...ml, ...ml, ...right, ...mr, ...ml, ...mr, x + bend * dx, h, z + bend * dz);
+    const tip = 0.95 + rand() * 0.36;
+    for (const k of [0.25, 0.32, 0.77, 0.77, 0.32, 0.85, 0.77, 0.85, tip]) colors.push(k, k, k * 0.88);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function clearGrass(world: World, x: number, z: number) {
+  if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.09)) return false;
+  if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
+  if (world.garages.some((g) => Math.abs(g.x - x) < 40 && Math.abs(g.z - z) < 40 && garageApronDistance(g, x, z) < VERGE.margin)) return false;
+  if (z >= sandStartAt(world, x) || shopPavingHeight(world, x, z) > 0) return false;
+  for (const index of blocksNear(world, x, z, VERGE.margin)) {
+    const block = world.blocks[index];
+    if (block && x >= block.minX - VERGE.margin && x <= block.maxX + VERGE.margin &&
+      z >= block.minZ - VERGE.margin && z <= block.maxZ + VERGE.margin) return false;
+  }
+  return true;
+}
+
+export function buildVerge(world: World) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(cluster(), material, VERGE.maxCount);
+  mesh.name = 'Mown street margins';
+  mesh.layers.set(UNREFLECTED_LAYER);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0;
+  const pose = new THREE.Matrix4(), scale = new THREE.Vector3(), tint = new THREE.Color();
+  const chunks = world.roads.filter((r) => r.kind === 'street').flatMap((road) => {
+    const offset = road.halfWidth + TOWN.sidewalkWidth;
+    const step = Math.max(1, Math.round(road.spacing / VERGE.gap));
+    return Array.from({ length: Math.ceil(road.samples.length / VERGE.chunk) }, (_, i) => ({
+      offset, step, spacing: road.spacing,
+      samples: road.samples.slice(i * VERGE.chunk, (i + 1) * VERGE.chunk),
+      mask: new Uint8Array(VERGE.chunk * 2 * step * VERGE.bladesAcross),
+    }));
+  });
+  const floor = groundLift('terrain') - 0.006;
+  let cx = Infinity, cz = Infinity, quality = 0;
+  return {
+    mesh,
+    update(x: number, z: number, density: number) {
+      mesh.visible = density > 0;
+      if (!mesh.visible || (Math.hypot(cx - x, cz - z) < VERGE.refresh && quality === density)) return;
+      cx = x;
+      cz = z;
+      quality = density;
+      let count = 0;
+      for (const { samples, mask, offset, step, spacing } of chunks) {
+        const start = samples[0];
+        const maxDist = VERGE.radius + offset + VERGE.depth + spacing * VERGE.chunk;
+        if (!start || Math.abs(start.x - x) > maxDist || Math.abs(start.z - z) > maxDist) continue;
+        const width = step * VERGE.bladesAcross;
+        for (let i = 0; i < samples.length; i++) {
+          const p = samples[i];
+          if (!p) continue;
+          for (const side of [-1, 1]) {
+            const across = offset + VERGE.depth * 0.5;
+            if (Math.abs(p.x + side * across * p.nx - x) > VERGE.radius + 2 ||
+              Math.abs(p.z + side * across * p.nz - z) > VERGE.radius + 2) continue;
+            const base = (i * 2 + (side > 0 ? 1 : 0)) * width;
+            const rand = seededRandom(VERGE.seed ^ Math.round(p.x * 32749 + p.z * 7177) ^ side);
+            const height = 0.72 + 0.23 * Math.sin(p.x * 1.1 + p.z * 1.53);
+            for (let j = 0; j < width; j++) {
+              const along = (rand() - 0.5) * spacing;
+              const out = side * (offset + VERGE.margin + rand() * VERGE.depth);
+              const px = p.x + out * p.nx + along * p.tx, pz = p.z + out * p.nz + along * p.tz;
+              const yaw = rand() * Math.PI * 2, h = height * (0.66 + 0.82 * rand());
+              const paint = VERGE.colours[Math.floor(rand() * VERGE.colours.length)];
+              if (rand() > density || (px - x) ** 2 + (pz - z) ** 2 > VERGE.radius ** 2 || count >= VERGE.maxCount) continue;
+              if (!mask[base + j]) mask[base + j] = clearGrass(world, px, pz) ? 1 : 2;
+              if (mask[base + j] !== 1) continue;
+              pose.makeRotationY(yaw).scale(scale.set(1, h, 1)).setPosition(px, floor, pz);
+              mesh.setMatrixAt(count, pose);
+              mesh.setColorAt(count++, tint.set(paint ?? 0x80944c));
+            }
+          }
+        }
+      }
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    },
+    dispose() {
+      mesh.dispose();
+      mesh.geometry.dispose();
+      material.dispose();
+    },
+  };
+}

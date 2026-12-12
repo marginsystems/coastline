@@ -1,3 +1,6 @@
+import { buildStreetCabinets } from './street-cabinets.ts';
+import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
+import { bindParasols, parasolGeometry } from './cafe-parasol.ts';
 import { agePanel, signHardware, signPlate } from './sign-hardware.ts';
 import { buildBenches } from './street-bench.ts';
 import { buildParkingMeters } from './parking-meter.ts';
@@ -263,9 +266,7 @@ export function buildStreetRealism(world: World) {
   const darkVoidMat = new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.98, metalness: 0 });
   const concreteHoodMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.94 });
   const cedarMat = new THREE.MeshStandardMaterial({ color: 0x7c5434, roughness: 0.82 });
-  const utilMat = new THREE.MeshStandardMaterial({ color: 0x626b66, roughness: 0.62, metalness: 0.35 });
-  const newsMat = new THREE.MeshStandardMaterial({ color: 0x275786, roughness: 0.46, metalness: 0.42 });
-  const fabricMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide });
+  const fabricMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
 
   const m4 = (x: number, y: number, z: number, yaw: number, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1): THREE.Matrix4 => {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, yaw, rz, 'YXZ'));
@@ -325,26 +326,19 @@ export function buildStreetRealism(world: World) {
   const benches = buildBenches(world);
   group.add(benches.group);
 
-  const utilBoxes = plan.utilities.map((u) => m4(u.x, u.y + 0.68, u.z, u.yaw));
-  const utilBases = plan.utilities.map((u) => m4(u.x, u.y + 0.08, u.z, u.yaw));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.76, 1.24, 0.56), utilMat, utilBoxes, 'Municipal utility cabinets'), plan.utilities));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.86, 0.16, 0.66), concreteHoodMat, utilBases, 'Utility plinths'), plan.utilities));
-
-  const newsBodies = plan.newsboxes.map((n) => m4(n.x, n.y + 0.52, n.z, n.yaw));
-  const newsWindows = plan.newsboxes.map((n) => m4(n.x, n.y + 0.72, n.z, n.yaw).multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.23)));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.48, 1.04, 0.44), newsMat, newsBodies, 'Newspaper boxes'), plan.newsboxes));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.36, 0.34, 0.02), concreteHoodMat, newsWindows, 'Newspaper fronts', false), plan.newsboxes));
+  const cabinets = buildStreetCabinets(world);
+  group.add(cabinets.group);
 
   const umbPoles: THREE.Matrix4[] = [];
   const umbCanopies: THREE.Matrix4[] = [];
   const umbColors: THREE.Color[] = [];
   for (const u of plan.umbrellas) {
-    umbPoles.push(m4(u.x, u.y + 1.05, u.z, u.yaw));
-    umbCanopies.push(m4(u.x, u.y + 2.08, u.z, u.yaw));
+    umbPoles.push(m4(u.x, u.y + u.prop.height / 2, u.z, u.yaw));
+    umbCanopies.push(m4(u.x, u.y + u.prop.height, u.z, u.yaw));
     umbColors.push(new THREE.Color(u.tint));
   }
-  group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.022, 0.022, 2.1, 8), ironMat, umbPoles, 'Cafe umbrella poles', false), plan.umbrellas));
-  group.add(moving.batch(instanced(new THREE.ConeGeometry(0.96, 0.38, 8, 1, true), fabricMat, umbCanopies, 'Cafe patio umbrellas', true, umbColors), plan.umbrellas));
+  group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.019, 0.023, SHOPFRONT.parasolHeight, 10), ironMat, umbPoles, 'Cafe umbrella poles', false), plan.umbrellas));
+  group.add(bindParasols(world, moving, instanced(parasolGeometry(), fabricMat, umbCanopies, 'Cafe patio umbrellas', true, umbColors)));
 
   const afFrames: THREE.Matrix4[] = [];
   const afBoards: THREE.Matrix4[] = [];
@@ -373,30 +367,6 @@ export function buildStreetRealism(world: World) {
   const meters = buildParkingMeters(world);
   group.add(meters.group);
 
-  const mailBodies: THREE.Matrix4[] = [];
-  const mailTops: THREE.Matrix4[] = [];
-  const mailChutes: THREE.Matrix4[] = [], mailInsets: THREE.Matrix4[] = [];
-  for (const mb of plan.mailboxes) {
-    const base = m4(mb.x, mb.y, mb.z, mb.yaw);
-    mailTops.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.06, 0)).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)));
-    const part = (x: number, y: number, z: number, w: number, h: number, d: number) =>
-      base.clone().multiply(new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z));
-    mailBodies.push(part(0, 0.58, 0, 0.52, 0.96, 0.48));
-    for (const side of [-1, 1]) {
-      for (const end of [-1, 1]) mailBodies.push(part(side * 0.194, 0.055, end * 0.176, 0.115, 0.118, 0.14));
-      mailChutes.push(part(side * 0.144, 0.957, 0.295, 0.019, 0.018, 0.08));
-    }
-    mailChutes.push(part(0, 0.956, 0.331, 0.304, 0.024, 0.019), part(0, 0.897, 0.249, 0.414, 0.18, 0.028));
-    mailInsets.push(part(0, 0.901, 0.268, 0.369, 0.075, 0.014), part(0, 0.72, 0.242, 0.461, 0.008, 0.01));
-    mailChutes.push(part(0, 0.528, 0.243, 0.224, 0.147, 0.009));
-    for (let row = 0; row < 4; row++) mailInsets.push(part(0, 0.567 - row * 0.025, 0.25, row === 0 ? 0.13 : 0.177, 0.01, 0.007));
-  }
-  const uspsMat = new THREE.MeshStandardMaterial({ color: 0x163a6e, roughness: 0.44, metalness: 0.48 });
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(), uspsMat, mailBodies, 'USPS mailbox bodies'), plan.mailboxes));
-  group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 10, 1, false, 0, Math.PI), uspsMat, mailTops, 'USPS mailbox hoods', false), plan.mailboxes));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(), galvMat, mailChutes, 'USPS mailbox chutes', false), plan.mailboxes));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(), darkVoidMat, mailInsets, 'Collection slots and pickup times', false), plan.mailboxes));
-
   const wellCurbs: THREE.Matrix4[] = [];
   const wellMulch: THREE.Matrix4[] = [];
   for (const tw of plan.treeWells) {
@@ -421,6 +391,7 @@ export function buildStreetRealism(world: World) {
       for (const update of signUpdates) update(x, z);
       benches.update(x, z);
       meters.update(x, z);
+      cabinets.update(x, z);
       timeUniform.value = seconds;
     },
   };
