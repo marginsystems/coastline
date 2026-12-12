@@ -13,7 +13,20 @@ export const ONFOOT_HUD_TUNE = {
   heartbeatIntervalSeconds: 1.05,
   quickHealHpThreshold: 70,
   quickHealShieldThreshold: 25,
+  opacityZeroCutoff: 0.001,
+  opacityFullCutoff: 0.999,
 } as const;
+
+export function formatBarScale(value: number, max = 100): string {
+  const ratio = Number.isFinite(value) && max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  return `scaleX(${ratio.toFixed(3)})`;
+}
+
+export function formatOpacity(value: number): string {
+  if (!Number.isFinite(value) || value <= ONFOOT_HUD_TUNE.opacityZeroCutoff) return '0';
+  if (value >= ONFOOT_HUD_TUNE.opacityFullCutoff) return '1';
+  return value.toFixed(3);
+}
 
 const QUICK_HEAL_SHORT: Readonly<Record<HealId, string>> = {
   small_hp: 'BANDAGE',
@@ -164,15 +177,32 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, stanceTag, healNudge);
 
   const hotbar = el('div', 'of-hotbar');
-  const slots: { box: HTMLElement; name: HTMLElement; count: HTMLElement }[] = [];
+  interface HotbarSlotCache {
+    readonly box: HTMLElement;
+    readonly name: HTMLElement;
+    readonly count: HTMLElement;
+    active: boolean;
+    rarity: string;
+    ammo: string;
+    empty: boolean;
+    suggest: string;
+    nameText: string;
+    countText: string;
+  }
+  const slots: HotbarSlotCache[] = [];
   for (let i = 1; i <= 8; i++) {
     const box = el('div', 'of-slot');
     box.append(el('span', 'of-slot-key', i === 8 ? 'B' : String(i)));
-    const name = el('span', 'of-slot-name', i === 8 ? 'Hammer' : '');
+    const initialName = i === 8 ? 'Hammer' : '';
+    const name = el('span', 'of-slot-name', initialName);
     const count = el('span', 'of-slot-count', '');
     box.append(name, count);
     hotbar.append(box);
-    slots.push({ box, name, count });
+    slots.push({
+      box, name, count,
+      active: false, rarity: '', ammo: '', empty: false, suggest: '',
+      nameText: initialName, countText: '',
+    });
   }
   const buildBar = el('div', 'of-build-bar');
   const buildPills: Record<BuildKind, HTMLElement> = {
@@ -195,6 +225,41 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let prevHp = 100;
   let prevShield = 50;
   let lastRecap: EliminationRecap | null = null;
+  let lastOnFoot = false;
+  let lastDmgOpacity = '0';
+  let lastShieldOpacity = '0';
+  let lastDeadShow = false;
+  let lastDeadText = '';
+  let lastObjShow = false;
+  let lastObjKind = '';
+  let lastObjText = '';
+  let lastScopeShow = false;
+  let lastXhR = '';
+  let lastXhWeapon = '';
+  let lastXhAds = '';
+  let lastXhAmmo = '';
+  let lastXhShow = false;
+  let lastRingShow = false;
+  let lastRingAction = '';
+  let lastRingPct = '';
+  let lastLockHidden = false;
+  let lastLowHp = '';
+  let lastHpScale = '';
+  let lastShScale = '';
+  let lastHpText = '100';
+  let lastShText = '50';
+  let lastWoodText = 'WOOD 300';
+  let lastStatsText = '$0 · 0K';
+  let lastStanceShow = false;
+  let lastStanceText = '';
+  let lastStanceMode = '';
+  let lastHealShow = false;
+  let lastHealText = '';
+  let lastHealStat = '';
+  let lastBuildShow = false;
+  let lastBuildKind: BuildKind | null = null;
+  let lastPromptShow = false;
+  let lastPromptText = '';
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -235,13 +300,24 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
-      wrap.classList.toggle('active', onFoot);
+      if (onFoot !== lastOnFoot) {
+        lastOnFoot = onFoot;
+        wrap.classList.toggle('active', onFoot);
+      }
 
       dmgAlpha = Math.max(0, dmgAlpha - dt * 2.1);
       shieldAlpha = Math.max(0, shieldAlpha - dt * 2.6);
       const lowHpPulse = p.alive && p.hp < 35 ? (35 - p.hp) / 35 * 0.45 : 0;
-      damageVignette.style.opacity = String(Math.min(0.92, Math.max(dmgAlpha, lowHpPulse)));
-      shieldFlash.style.opacity = String(shieldAlpha);
+      const nextDmgOpacity = formatOpacity(Math.min(0.92, Math.max(dmgAlpha, lowHpPulse)));
+      if (nextDmgOpacity !== lastDmgOpacity) {
+        lastDmgOpacity = nextDmgOpacity;
+        damageVignette.style.opacity = nextDmgOpacity;
+      }
+      const nextShieldOpacity = formatOpacity(shieldAlpha);
+      if (nextShieldOpacity !== lastShieldOpacity) {
+        lastShieldOpacity = nextShieldOpacity;
+        shieldFlash.style.opacity = nextShieldOpacity;
+      }
 
       if (audioCues) {
         if (wasUsingHeal && !h.inv.using && p.alive && h.inv.heals[wasUsingHeal.heal] < wasUsingHeal.count && (p.hp > prevHp || p.shield > prevShield)) {
@@ -261,35 +337,60 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         }
       }
 
-      if (!p.alive) {
+      const deadShow = !p.alive;
+      if (deadShow) {
         const left = sim.mode === 'freeroam' ? Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer) : null;
-        deadBanner.textContent = formatEliminatedBanner(lastRecap, left);
-        deadBanner.classList.add('show');
+        const deadText = formatEliminatedBanner(lastRecap, left);
+        if (deadText !== lastDeadText) {
+          lastDeadText = deadText;
+          deadBanner.textContent = deadText;
+        }
       } else {
         lastRecap = null;
-        deadBanner.classList.remove('show');
+      }
+      if (deadShow !== lastDeadShow) {
+        lastDeadShow = deadShow;
+        deadBanner.classList.toggle('show', deadShow);
       }
 
       const drop = findActiveSupplyDropTarget(sim.supplyDrops, sim.loot.chests, p.x, p.z);
       const bountyBot = sim.bounty.targetBotId !== null ? sim.bots.find((b) => b.id === sim.bounty.targetBotId && b.player.alive) : null;
+      let objShow = false;
+      let objKind = '';
+      let objText = '';
       if (objectiveOverride) {
-        objectivePill.textContent = objectiveOverride.text;
-        objectivePill.dataset['kind'] = objectiveOverride.kind;
-        objectivePill.classList.add('show');
+        objShow = true;
+        objKind = objectiveOverride.kind;
+        objText = objectiveOverride.text;
       } else if (drop) {
-        objectivePill.textContent = formatSupplyDropObjective(drop, p.x, p.z);
-        objectivePill.dataset['kind'] = 'drop';
-        objectivePill.classList.add('show');
+        objShow = true;
+        objKind = 'drop';
+        objText = formatSupplyDropObjective(drop, p.x, p.z);
       } else if (bountyBot) {
-        objectivePill.textContent = `BOUNTY · ${bountyBot.name} · ${formatObjectiveDistance(p.x, p.z, bountyBot.player.x, bountyBot.player.z)} · $${sim.bounty.reward}`;
-        objectivePill.dataset['kind'] = 'bounty';
-        objectivePill.classList.add('show');
-      } else {
-        objectivePill.classList.remove('show');
+        objShow = true;
+        objKind = 'bounty';
+        objText = `BOUNTY · ${bountyBot.name} · ${formatObjectiveDistance(p.x, p.z, bountyBot.player.x, bountyBot.player.z)} · $${sim.bounty.reward}`;
+      }
+      if (objShow) {
+        if (objText !== lastObjText) {
+          lastObjText = objText;
+          objectivePill.textContent = objText;
+        }
+        if (objKind !== lastObjKind) {
+          lastObjKind = objKind;
+          objectivePill.dataset['kind'] = objKind;
+        }
+      }
+      if (objShow !== lastObjShow) {
+        lastObjShow = objShow;
+        objectivePill.classList.toggle('show', objShow);
       }
 
       if (!onFoot) {
-        sniperScope.classList.remove('show');
+        if (lastScopeShow) {
+          lastScopeShow = false;
+          sniperScope.classList.remove('show');
+        }
         return;
       }
 
@@ -297,15 +398,38 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const speed = Math.hypot(p.vx, p.vz);
       const curWeapon = activeWeapon(h.inv);
       const scopedSniper = shouldShowSniperScope(p.mode.kind, curWeapon?.id ?? null, ads, buildKind, p.alive, p.ragdoll !== null);
-      sniperScope.classList.toggle('show', scopedSniper);
+      if (scopedSniper !== lastScopeShow) {
+        lastScopeShow = scopedSniper;
+        sniperScope.classList.toggle('show', scopedSniper);
+      }
       const targetR = curWeapon ? spreadRadius(curWeapon.id, h.bloom, speed, ads, p.crouched, p.sliding, p.grounded, camera?.fov ?? 64, window.innerHeight) : 5;
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       const xhRadius = reticle.update(dt, targetR);
-      crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
-      crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
-      crosshair.dataset['ads'] = ads ? 'on' : 'off';
-      crosshair.dataset['ammo'] = curWeapon && curWeapon.mag <= 0 && !reloading ? 'empty' : 'ok';
-      crosshair.classList.toggle('show', activeOnFoot && buildKind === null && p.alive && !p.ragdoll && !scopedSniper);
+      const nextXhR = `${xhRadius.toFixed(1)}px`;
+      if (nextXhR !== lastXhR) {
+        lastXhR = nextXhR;
+        crosshair.style.setProperty('--r', nextXhR);
+      }
+      const nextXhWeapon = curWeapon ? curWeapon.id : 'none';
+      if (nextXhWeapon !== lastXhWeapon) {
+        lastXhWeapon = nextXhWeapon;
+        crosshair.dataset['weapon'] = nextXhWeapon;
+      }
+      const nextXhAds = ads ? 'on' : 'off';
+      if (nextXhAds !== lastXhAds) {
+        lastXhAds = nextXhAds;
+        crosshair.dataset['ads'] = nextXhAds;
+      }
+      const nextXhAmmo = curWeapon && curWeapon.mag <= 0 && !reloading ? 'empty' : 'ok';
+      if (nextXhAmmo !== lastXhAmmo) {
+        lastXhAmmo = nextXhAmmo;
+        crosshair.dataset['ammo'] = nextXhAmmo;
+      }
+      const nextXhShow = activeOnFoot && buildKind === null && p.alive && !p.ragdoll && !scopedSniper;
+      if (nextXhShow !== lastXhShow) {
+        lastXhShow = nextXhShow;
+        crosshair.classList.toggle('show', nextXhShow);
+      }
 
       const ip = sim.interactPrompt(h.id);
       const openingChest = ip?.kind === 'chest' && ip.progress > 0;
@@ -321,90 +445,203 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         ringPct = ip.progress * 100;
         ringAction = 'chest';
       }
-      reloadRing.classList.toggle('show', ringPct !== null && p.alive);
+      const nextRingShow = ringPct !== null && p.alive;
+      if (nextRingShow !== lastRingShow) {
+        lastRingShow = nextRingShow;
+        reloadRing.classList.toggle('show', nextRingShow);
+      }
       if (ringPct !== null) {
-        reloadRing.dataset['action'] = ringAction;
-        reloadRing.style.setProperty('--p', `${Math.max(0, Math.min(100, ringPct)).toFixed(1)}%`);
+        if (ringAction !== lastRingAction) {
+          lastRingAction = ringAction;
+          reloadRing.dataset['action'] = ringAction;
+        }
+        const nextPct = `${Math.max(0, Math.min(100, ringPct)).toFixed(1)}%`;
+        if (nextPct !== lastRingPct) {
+          lastRingPct = nextPct;
+          reloadRing.style.setProperty('--p', nextPct);
+        }
       }
 
-      lockHint.hidden = locked || !p.alive || !activeOnFoot;
+      const nextLockHidden = locked || !p.alive || !activeOnFoot;
+      if (nextLockHidden !== lastLockHidden) {
+        lastLockHidden = nextLockHidden;
+        lockHint.hidden = nextLockHidden;
+      }
 
-      vitals.dataset['lowHp'] = p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold ? 'on' : 'off';
-      hpFill.style.width = `${Math.max(0, Math.min(100, p.hp))}%`;
-      shFill.style.width = `${Math.max(0, Math.min(100, p.shield))}%`;
-      hpVal.textContent = String(Math.ceil(p.hp));
-      shVal.textContent = String(Math.ceil(p.shield));
-      woodVal.textContent = `WOOD ${h.materials}`;
-      statsVal.textContent = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
+      const nextLowHp = p.alive && p.hp < ONFOOT_HUD_TUNE.lowHpThreshold ? 'on' : 'off';
+      if (nextLowHp !== lastLowHp) {
+        lastLowHp = nextLowHp;
+        vitals.dataset['lowHp'] = nextLowHp;
+      }
+      const nextHpScale = formatBarScale(p.hp, MOVE.maxHp);
+      if (nextHpScale !== lastHpScale) {
+        lastHpScale = nextHpScale;
+        hpFill.style.transform = nextHpScale;
+      }
+      const nextShScale = formatBarScale(p.shield, MOVE.maxShield);
+      if (nextShScale !== lastShScale) {
+        lastShScale = nextShScale;
+        shFill.style.transform = nextShScale;
+      }
+      const nextHpText = String(Math.ceil(p.hp));
+      if (nextHpText !== lastHpText) {
+        lastHpText = nextHpText;
+        hpVal.textContent = nextHpText;
+      }
+      const nextShText = String(Math.ceil(p.shield));
+      if (nextShText !== lastShText) {
+        lastShText = nextShText;
+        shVal.textContent = nextShText;
+      }
+      const nextWoodText = `WOOD ${h.materials}`;
+      if (nextWoodText !== lastWoodText) {
+        lastWoodText = nextWoodText;
+        woodVal.textContent = nextWoodText;
+      }
+      const nextStatsText = `$${h.cash.toLocaleString('en-US')} · ${h.kills}K${h.streak > 1 ? ` · ${h.streak}×` : ''}`;
+      if (nextStatsText !== lastStatsText) {
+        lastStatsText = nextStatsText;
+        statsVal.textContent = nextStatsText;
+      }
       const stanceText = p.sliding ? 'SLIDE' : p.crouched ? 'CROUCH' : '';
-      stanceTag.classList.toggle('show', stanceText.length > 0);
-      if (stanceText) {
-        stanceTag.textContent = stanceText;
-        stanceTag.dataset['mode'] = p.sliding ? 'slide' : 'crouch';
+      const stanceShow = stanceText.length > 0;
+      if (stanceShow !== lastStanceShow) {
+        lastStanceShow = stanceShow;
+        stanceTag.classList.toggle('show', stanceShow);
+      }
+      if (stanceShow) {
+        if (stanceText !== lastStanceText) {
+          lastStanceText = stanceText;
+          stanceTag.textContent = stanceText;
+        }
+        const nextMode = p.sliding ? 'slide' : 'crouch';
+        if (nextMode !== lastStanceMode) {
+          lastStanceMode = nextMode;
+          stanceTag.dataset['mode'] = nextMode;
+        }
       }
       const healSuggestion = selectQuickHealSuggestion(h.inv, p.hp, p.shield, p.alive && !p.ragdoll);
-      healNudge.classList.toggle('show', healSuggestion !== null);
+      const healShow = healSuggestion !== null;
+      if (healShow !== lastHealShow) {
+        lastHealShow = healShow;
+        healNudge.classList.toggle('show', healShow);
+      }
       if (healSuggestion) {
-        healNudge.textContent = healSuggestion.label;
-        healNudge.dataset['stat'] = healSuggestion.stat;
+        if (healSuggestion.label !== lastHealText) {
+          lastHealText = healSuggestion.label;
+          healNudge.textContent = healSuggestion.label;
+        }
+        if (healSuggestion.stat !== lastHealStat) {
+          lastHealStat = healSuggestion.stat;
+          healNudge.dataset['stat'] = healSuggestion.stat;
+        }
       }
 
       for (let i = 0; i < 7; i++) {
         const s = slots[i];
         if (!s) continue;
         const slotNum = i + 1;
-        s.box.classList.toggle('active', buildKind === null && h.inv.activeSlot === slotNum);
+        const nextActive = buildKind === null && h.inv.activeSlot === slotNum;
+        if (nextActive !== s.active) {
+          s.active = nextActive;
+          s.box.classList.toggle('active', nextActive);
+        }
         if (i < 2) {
-          delete s.box.dataset['empty'];
-          delete s.box.dataset['suggest'];
+          if (s.empty) {
+            s.empty = false;
+            delete s.box.dataset['empty'];
+          }
+          if (s.suggest !== '') {
+            s.suggest = '';
+            delete s.box.dataset['suggest'];
+          }
           const w = h.inv.slots[i];
-          if (w) {
-            const spec = WEAPONS[w.id];
-            s.box.dataset['rarity'] = w.rarity;
-            if (w.mag === 0) s.box.dataset['ammo'] = 'empty';
-            else if (w.mag <= Math.ceil(spec.mag * ONFOOT_HUD_TUNE.lowAmmoRatio)) s.box.dataset['ammo'] = 'low';
+          const nextRarity = w ? w.rarity : '';
+          const spec = w ? WEAPONS[w.id] : null;
+          const nextAmmo = w && spec
+            ? (w.mag === 0 ? 'empty' : w.mag <= Math.ceil(spec.mag * ONFOOT_HUD_TUNE.lowAmmoRatio) ? 'low' : '')
+            : '';
+          const nextName = spec ? spec.name : 'Empty';
+          const nextCount = w && spec ? `${w.mag}/${h.inv.ammo[spec.ammo]}` : '';
+          if (nextRarity !== s.rarity) {
+            s.rarity = nextRarity;
+            if (nextRarity) s.box.dataset['rarity'] = nextRarity;
+            else delete s.box.dataset['rarity'];
+          }
+          if (nextAmmo !== s.ammo) {
+            s.ammo = nextAmmo;
+            if (nextAmmo) s.box.dataset['ammo'] = nextAmmo;
             else delete s.box.dataset['ammo'];
-            s.name.textContent = spec.name;
-            s.count.textContent = `${w.mag}/${h.inv.ammo[spec.ammo]}`;
-          } else {
-            delete s.box.dataset['rarity'];
-            delete s.box.dataset['ammo'];
-            s.name.textContent = 'Empty';
-            s.count.textContent = '';
+          }
+          if (nextName !== s.nameText) {
+            s.nameText = nextName;
+            s.name.textContent = nextName;
+          }
+          if (nextCount !== s.countText) {
+            s.countText = nextCount;
+            s.count.textContent = nextCount;
           }
         } else {
           const healId = HEAL_BY_SLOT[slotNum];
           const qty = healId ? h.inv.heals[healId] : 0;
-          if (qty <= 0) s.box.dataset['empty'] = 'on';
-          else delete s.box.dataset['empty'];
-          if (healSuggestion && healSuggestion.slot === slotNum) s.box.dataset['suggest'] = healSuggestion.stat;
-          else delete s.box.dataset['suggest'];
-          s.name.textContent = healId ? HEALS[healId].name : 'Empty';
-          s.count.textContent = qty > 0 ? `×${qty}` : '';
+          const nextEmpty = qty <= 0;
+          const nextSuggest = healSuggestion && healSuggestion.slot === slotNum ? healSuggestion.stat : '';
+          const nextName = healId ? HEALS[healId].name : 'Empty';
+          const nextCount = qty > 0 ? `×${qty}` : '';
+          if (nextEmpty !== s.empty) {
+            s.empty = nextEmpty;
+            if (nextEmpty) s.box.dataset['empty'] = 'on';
+            else delete s.box.dataset['empty'];
+          }
+          if (nextSuggest !== s.suggest) {
+            s.suggest = nextSuggest;
+            if (nextSuggest) s.box.dataset['suggest'] = nextSuggest;
+            else delete s.box.dataset['suggest'];
+          }
+          if (nextName !== s.nameText) {
+            s.nameText = nextName;
+            s.name.textContent = nextName;
+          }
+          if (nextCount !== s.countText) {
+            s.countText = nextCount;
+            s.count.textContent = nextCount;
+          }
         }
       }
       const hammerSlot = slots[7];
       if (hammerSlot) {
-        hammerSlot.box.classList.toggle('active', buildKind !== null);
-        hammerSlot.name.textContent = 'Hammer';
-        hammerSlot.count.textContent = buildKind ? buildKind.toUpperCase() : 'Build';
+        const nextHammerActive = buildKind !== null;
+        if (nextHammerActive !== hammerSlot.active) {
+          hammerSlot.active = nextHammerActive;
+          hammerSlot.box.classList.toggle('active', nextHammerActive);
+        }
+        const nextHammerCount = buildKind ? buildKind.toUpperCase() : 'Build';
+        if (nextHammerCount !== hammerSlot.countText) {
+          hammerSlot.countText = nextHammerCount;
+          hammerSlot.count.textContent = nextHammerCount;
+        }
       }
-      buildBar.classList.toggle('show', buildKind !== null);
-      buildPills.wall.classList.toggle('active', buildKind === 'wall');
-      buildPills.ramp.classList.toggle('active', buildKind === 'ramp');
-      buildPills.floor.classList.toggle('active', buildKind === 'floor');
+      const nextBuildShow = buildKind !== null;
+      if (nextBuildShow !== lastBuildShow) {
+        lastBuildShow = nextBuildShow;
+        buildBar.classList.toggle('show', nextBuildShow);
+      }
+      if (buildKind !== lastBuildKind) {
+        lastBuildKind = buildKind;
+        buildPills.wall.classList.toggle('active', buildKind === 'wall');
+        buildPills.ramp.classList.toggle('active', buildKind === 'ramp');
+        buildPills.floor.classList.toggle('active', buildKind === 'floor');
+      }
 
+      let nextPromptText = '';
       if (ip) {
-        prompt.textContent = ip.label;
-        prompt.classList.add('show');
+        nextPromptText = ip.label;
       } else {
-        const w = activeWeapon(h.inv);
+        const w = curWeapon;
         if (reloading && w) {
-          prompt.textContent = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;
-          prompt.classList.add('show');
+          nextPromptText = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;
         } else if (h.inv.using) {
-          prompt.textContent = `Using ${HEALS[h.inv.using.heal].name} (${h.inv.using.remaining.toFixed(1)}s)`;
-          prompt.classList.add('show');
+          nextPromptText = `Using ${HEALS[h.inv.using.heal].name} (${h.inv.using.remaining.toFixed(1)}s)`;
         } else if (buildKind !== null && p.alive) {
           const cp = Math.cos(p.pitch);
           const aimed = findBuildPieceInFront(
@@ -413,19 +650,20 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
             { x: Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: Math.cos(p.yaw) * cp },
             BUILD_GRID.hammerReach,
           );
-          if (aimed) {
-            prompt.textContent = formatBuildPiecePrompt(aimed);
-            prompt.classList.add('show');
-          } else {
-            prompt.classList.remove('show');
-          }
+          if (aimed) nextPromptText = formatBuildPiecePrompt(aimed);
         } else if (buildKind === null && p.alive && w && w.mag <= 0) {
           const spec = WEAPONS[w.id];
-          prompt.textContent = formatEmptyMagPrompt(spec.name, h.inv.ammo[spec.ammo]);
-          prompt.classList.add('show');
-        } else {
-          prompt.classList.remove('show');
+          nextPromptText = formatEmptyMagPrompt(spec.name, h.inv.ammo[spec.ammo]);
         }
+      }
+      const nextPromptShow = nextPromptText.length > 0;
+      if (nextPromptShow && nextPromptText !== lastPromptText) {
+        lastPromptText = nextPromptText;
+        prompt.textContent = nextPromptText;
+      }
+      if (nextPromptShow !== lastPromptShow) {
+        lastPromptShow = nextPromptShow;
+        prompt.classList.toggle('show', nextPromptShow);
       }
     },
   };

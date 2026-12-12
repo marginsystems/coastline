@@ -13,6 +13,8 @@ export const COMBAT_IND = {
   behindCamZ: -0.05,
   minDirLen: 1e-4,
   minDistanceSq: 0.01,
+  fallbackWidth: 1280,
+  fallbackHeight: 720,
 } as const;
 
 export interface WaypointTarget {
@@ -48,6 +50,8 @@ interface DamageArcSlot {
   fromX: number;
   fromZ: number;
   remaining: number;
+  lastOpacity: string;
+  lastTransform: string;
 }
 
 export function computeDamageBearing(
@@ -134,8 +138,9 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
   for (let i = 0; i < COMBAT_IND.maxArcs; i++) {
     const arc = document.createElement('div');
     arc.className = 'of-dmg-arc';
+    arc.style.opacity = '0';
     wrap.append(arc);
-    slots.push({ el: arc, fromX: 0, fromZ: 0, remaining: 0 });
+    slots.push({ el: arc, fromX: 0, fromZ: 0, remaining: 0, lastOpacity: '0', lastTransform: '' });
   }
 
   const wp = document.createElement('div');
@@ -148,7 +153,30 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
   wrap.append(wp);
   root.append(wrap);
 
+  let width = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : COMBAT_IND.fallbackWidth;
+  let height = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : COMBAT_IND.fallbackHeight;
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        width = rect.width;
+        height = rect.height;
+      }
+    }).observe(wrap);
+  } else if (typeof window !== 'undefined') {
+    window.addEventListener('resize', () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+    });
+  }
+
   let cursor = 0;
+  let lastWpShow = false;
+  let lastWpKind = '';
+  let lastWpOffscreen = false;
+  let lastWpTransform = '';
+  let lastArrowTransform = '';
+  let lastWpText = '';
 
   return {
     element: wrap,
@@ -163,31 +191,63 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
     update(playerX, playerZ, playerYaw, camera, waypoint, dt) {
       for (const slot of slots) {
         if (slot.remaining <= 0) {
-          if (slot.el.style.opacity !== '0') slot.el.style.opacity = '0';
+          if (slot.lastOpacity !== '0') {
+            slot.lastOpacity = '0';
+            slot.el.style.opacity = '0';
+          }
           continue;
         }
         slot.remaining = Math.max(0, slot.remaining - dt);
         const alpha = slot.remaining / COMBAT_IND.arcFadeSeconds;
         const deg = (computeDamageBearing(playerX, playerZ, playerYaw, slot.fromX, slot.fromZ) * 180) / Math.PI;
-        slot.el.style.opacity = alpha.toFixed(3);
-        slot.el.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        const nextOpacity = alpha.toFixed(3);
+        if (nextOpacity !== slot.lastOpacity) {
+          slot.lastOpacity = nextOpacity;
+          slot.el.style.opacity = nextOpacity;
+        }
+        const nextTransform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        if (nextTransform !== slot.lastTransform) {
+          slot.lastTransform = nextTransform;
+          slot.el.style.transform = nextTransform;
+        }
       }
 
       if (!waypoint) {
-        wp.classList.remove('show');
+        if (lastWpShow) {
+          lastWpShow = false;
+          wp.classList.remove('show');
+        }
         return;
       }
-      const w = wrap.clientWidth || window.innerWidth || 1280;
-      const h = wrap.clientHeight || window.innerHeight || 720;
-      const proj = projectWaypoint(waypoint.x, waypoint.y, waypoint.z, camera, w, h);
+      const proj = projectWaypoint(waypoint.x, waypoint.y, waypoint.z, camera, width, height);
       const dist = Math.round(Math.hypot(waypoint.x - playerX, waypoint.z - playerZ));
-      wp.dataset['kind'] = waypoint.kind;
-      wp.classList.toggle('offscreen', proj.offscreen);
-      wp.classList.add('show');
-      wp.style.transform = `translate(${proj.x.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -50%)`;
-      wpArrow.style.transform = proj.offscreen ? `rotate(${proj.angleDeg.toFixed(1)}deg)` : '';
+      if (waypoint.kind !== lastWpKind) {
+        lastWpKind = waypoint.kind;
+        wp.dataset['kind'] = waypoint.kind;
+      }
+      if (proj.offscreen !== lastWpOffscreen) {
+        lastWpOffscreen = proj.offscreen;
+        wp.classList.toggle('offscreen', proj.offscreen);
+      }
+      if (!lastWpShow) {
+        lastWpShow = true;
+        wp.classList.add('show');
+      }
+      const nextWpTransform = `translate(${proj.x.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -50%)`;
+      if (nextWpTransform !== lastWpTransform) {
+        lastWpTransform = nextWpTransform;
+        wp.style.transform = nextWpTransform;
+      }
+      const nextArrowTransform = proj.offscreen ? `rotate(${proj.angleDeg.toFixed(1)}deg)` : '';
+      if (nextArrowTransform !== lastArrowTransform) {
+        lastArrowTransform = nextArrowTransform;
+        wpArrow.style.transform = nextArrowTransform;
+      }
       const nextText = `${waypoint.label} · ${dist}m`;
-      if (wpText.textContent !== nextText) wpText.textContent = nextText;
+      if (nextText !== lastWpText) {
+        lastWpText = nextText;
+        wpText.textContent = nextText;
+      }
     },
   };
 }

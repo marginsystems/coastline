@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInventory, giveFreeroamLoadout } from '../../sim/inventory.ts';
 import {
+  formatBarScale,
   formatEliminatedBanner,
   formatEmptyMagPrompt,
   formatObjectiveDistance,
+  formatOpacity,
   formatSupplyDropObjective,
   selectQuickHealSuggestion,
   shouldShowSniperScope,
@@ -83,4 +85,19 @@ test('selectQuickHealSuggestion stays quiet on fresh spawn and mirrors pickQuick
   assert.equal(shouldShowSniperScope('driving', 'sniper', true, null, true, false), false);
   assert.equal(shouldShowSniperScope('on-foot', 'ar', true, null, true, false), false);
   assert.equal(shouldShowSniperScope('on-foot', 'sniper', true, 'wall', true, false), false);
+});
+
+test('formatBarScale and formatOpacity clamp bounds and quantize steady-state HUD values cleanly', () => {
+  assert.equal(formatBarScale(100, 100), 'scaleX(1.000)');
+  assert.equal(formatBarScale(50, 100), 'scaleX(0.500)');
+  assert.equal(formatBarScale(-10, 100), 'scaleX(0.000)');
+  assert.equal(formatBarScale(150, 100), 'scaleX(1.000)');
+  assert.equal(formatBarScale(Number.NaN, 100), 'scaleX(0.000)');
+
+  assert.equal(formatOpacity(0), '0');
+  assert.equal(formatOpacity(0.0004), '0');
+  assert.equal(formatOpacity(0.9995), '1');
+  assert.equal(formatOpacity(1.4), '1');
+  assert.equal(formatOpacity(0.45), '0.450');
+  assert.equal(formatOpacity(Number.NaN), '0');
 });

@@ -196,6 +196,12 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   let lastTotalText = '0';
   let lastCash = -1;
   let lastDriftPointsText = '0';
+  let lastRedline = false;
+  let lastNitroState = '';
+  let lastRefilling = false;
+  let lastBoosting = false;
+  let lastDamageSeverity = '';
+  let lastDriftOn = false;
 
   const pulse = (element: HTMLElement, frames: Keyframe[]): void => {
     element.animate(frames, { duration: springSeconds(UI_SPRINGS.bouncy) * 1000, easing: springEasing(UI_SPRINGS.bouncy) });
@@ -235,14 +241,15 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       const rpmK = HUD.rpmIdleK + view.rpm * (HUD.rpmMaxK - HUD.rpmIdleK);
       const rpmText = `${rpmK.toFixed(1)}k`;
       if (rpmText !== lastRpmText) { lastRpmText = rpmText; rpmMeter.status.textContent = rpmText; }
-      speedo.classList.toggle('redline', view.rpm >= HUD.redlineRpm && !view.reversing);
+      const nextRedline = view.rpm >= HUD.redlineRpm && !view.reversing;
+      if (nextRedline !== lastRedline) { lastRedline = nextRedline; speedo.classList.toggle('redline', nextRedline); }
 
       const cooldown = view.boostCooldown ?? 0;
       const nitroState = nitroStateOf(view.boost, view.boosting, cooldown);
       const refilling = nitroState === 'ready' && view.boost < HUD.boostFullMark;
-      nitroMeter.root.dataset['state'] = nitroState;
-      nitroMeter.root.classList.toggle('charging', refilling);
-      nitroMeter.bar.classList.toggle('firing', view.boosting);
+      if (nitroState !== lastNitroState) { lastNitroState = nitroState; nitroMeter.root.dataset['state'] = nitroState; }
+      if (refilling !== lastRefilling) { lastRefilling = refilling; nitroMeter.root.classList.toggle('charging', refilling); }
+      if (view.boosting !== lastBoosting) { lastBoosting = view.boosting; nitroMeter.bar.classList.toggle('firing', view.boosting); }
       const nitroText = nitroState === 'cooling'
         ? `${NITRO_LABELS.cooling} ${cooldown.toFixed(1)}s`
         : refilling
@@ -253,7 +260,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       if (nitroText !== lastNitroText) { lastNitroText = nitroText; nitroMeter.status.textContent = nitroText; }
 
       const damageSeverity = view.damage >= HUD.damageCritical ? 'critical' : view.damage >= HUD.damageWarn ? 'warn' : view.damage >= HUD.damageVisible ? 'scuffed' : 'clean';
-      damageMeter.root.dataset['severity'] = damageSeverity;
+      if (damageSeverity !== lastDamageSeverity) { lastDamageSeverity = damageSeverity; damageMeter.root.dataset['severity'] = damageSeverity; }
       const damageText = damageSeverity === 'clean' ? 'OK' : `${Math.round(view.damage * 100)}%`;
       if (damageText !== lastDamageText) { lastDamageText = damageText; damageMeter.status.textContent = damageText; }
 
@@ -271,7 +278,8 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
           else if (spent) pulse(cashReadout, [{ transform: 'scale(0.92)', color: '#ff6b5b' }, { transform: 'scale(1)', color: '#7dffb0' }]);
         }
       }
-      drift.classList.toggle('on', view.driftActive && !onFoot);
+      const nextDriftOn = view.driftActive && !onFoot;
+      if (nextDriftOn !== lastDriftOn) { lastDriftOn = nextDriftOn; drift.classList.toggle('on', nextDriftOn); }
       if (view.driftActive) {
         const driftPointsText = Math.round(view.driftPoints).toLocaleString('en-US');
         if (driftPointsText !== lastDriftPointsText) { lastDriftPointsText = driftPointsText; driftPoints.textContent = driftPointsText; }

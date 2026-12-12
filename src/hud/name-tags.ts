@@ -9,6 +9,8 @@ export const NAME_TAGS = {
   farScale: 0.8,
   removeBelow: 0.01,
   behindCamZ: -0.05,
+  fallbackWidth: 1280,
+  fallbackHeight: 720,
 } as const;
 
 export interface NameTagView {
@@ -29,6 +31,10 @@ interface Tag {
   readonly element: HTMLElement;
   readonly fade: SpringState;
   seen: boolean;
+  nameText: string;
+  wanted: boolean;
+  lastOpacity: string;
+  lastTransform: string;
 }
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
@@ -46,29 +52,56 @@ export function createNameTags(): NameTags {
   element.className = 'name-tags';
   const tags = new Map<string, Tag>();
   const point = new THREE.Vector3(), eye = new THREE.Vector3(), camLocal = new THREE.Vector3();
+  let width = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : NAME_TAGS.fallbackWidth;
+  let height = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : NAME_TAGS.fallbackHeight;
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        width = rect.width;
+        height = rect.height;
+      }
+    }).observe(element);
+  } else if (typeof window !== 'undefined') {
+    window.addEventListener('resize', () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+    });
+  }
 
   const show = (tag: Tag): void => {
-    tag.element.style.opacity = clamp01(tag.fade.x).toFixed(3);
+    const nextOpacity = clamp01(tag.fade.x).toFixed(3);
+    if (nextOpacity !== tag.lastOpacity) {
+      tag.lastOpacity = nextOpacity;
+      tag.element.style.opacity = nextOpacity;
+    }
   };
 
   return {
     element,
     update(views, camera, dt) {
+      if (views.length === 0 && tags.size === 0) return;
       for (const tag of tags.values()) tag.seen = false;
-      const width = element.clientWidth, height = element.clientHeight;
       camera.getWorldPosition(eye);
       for (const view of views) {
         let tag = tags.get(view.id);
         if (!tag) {
           const label = document.createElement('div');
           label.className = 'name-tag';
+          label.style.opacity = '0';
           element.append(label);
-          tag = { element: label, fade: { x: 0, v: 0 }, seen: true };
+          tag = { element: label, fade: { x: 0, v: 0 }, seen: true, nameText: '', wanted: false, lastOpacity: '0', lastTransform: '' };
           tags.set(view.id, tag);
         }
         tag.seen = true;
-        if (tag.element.textContent !== view.name) tag.element.textContent = view.name;
-        tag.element.classList.toggle('name-tag-wanted', view.wanted);
+        if (tag.nameText !== view.name) {
+          tag.nameText = view.name;
+          tag.element.textContent = view.name;
+        }
+        if (tag.wanted !== view.wanted) {
+          tag.wanted = view.wanted;
+          tag.element.classList.toggle('name-tag-wanted', view.wanted);
+        }
         point.set(view.x, view.y + NAME_TAGS.lift, view.z);
         const distance = point.distanceTo(eye);
         camLocal.copy(point).applyMatrix4(camera.matrixWorldInverse);
@@ -78,7 +111,11 @@ export function createNameTags(): NameTags {
         show(tag);
         if (onScreen && tag.fade.x >= NAME_TAGS.removeBelow) {
           const scale = scaleFor(distance);
-          tag.element.style.transform = `translate(${(((point.x + 1) / 2) * width).toFixed(1)}px, ${(((1 - point.y) / 2) * height).toFixed(1)}px) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+          const nextTransform = `translate(${(((point.x + 1) / 2) * width).toFixed(1)}px, ${(((1 - point.y) / 2) * height).toFixed(1)}px) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+          if (nextTransform !== tag.lastTransform) {
+            tag.lastTransform = nextTransform;
+            tag.element.style.transform = nextTransform;
+          }
         }
       }
       for (const [id, tag] of tags) {
