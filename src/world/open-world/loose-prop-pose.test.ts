@@ -25,7 +25,7 @@ test('a freshly knocked prop renders exactly at its resting pose', () => {
     close(loosePoseMatrix(prop, motion, new THREE.Matrix4()), looseRestMatrix(prop, new THREE.Matrix4()), label);
     close(looseDelta(prop, motion, new THREE.Matrix4()), new THREE.Matrix4(), label);
   }
-  assert.equal(seen.size, 6);
+  assert.deepEqual(seen, new Set(Object.keys(LOOSE_PROPS.masses)));
 });
 
 test('the rendered pose of a toppled prop matches its collider box', () => {

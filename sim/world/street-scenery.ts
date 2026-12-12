@@ -4,6 +4,7 @@ import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
 import { BENCH_FALL, planCafePatios, type CafePatio, type PatioPart } from './cafe-patio.ts';
+import { planSidewalk } from './sidewalk.ts';
 import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
@@ -67,6 +68,7 @@ export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly
 ));
 
 export interface StreetScenery {
+  readonly sidewalk: ReturnType<typeof planSidewalk>;
   readonly planting: Yard;
   readonly trees: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
@@ -155,7 +157,9 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     if (lot.bin) obstacles.push(lot.bin);
   }
   obstacles.push(...world.grocery?.obstacles ?? []);
-  return { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, beachLots, obstacles };
+  const scenery = { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, beachLots, obstacles };
+  const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
+  return { ...scenery, sidewalk };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

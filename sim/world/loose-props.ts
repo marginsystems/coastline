@@ -17,7 +17,12 @@ export const LOOSE_PROPS = {
   reach: 12,
   carMass: 1380,
   impactDamage: 0.06,
-  masses: { 'delivery-box': 9, 'refuse-bin': 22, 'service-bin': 38, 'cafe-chair': 6, 'cafe-table': 17, 'lot-bin': 20 },
+  masses: {
+    'parking-meter': 34, mailbox: 58, 'street-sign': 14, 'pedestrian-sign': 13, flagpole: 46, bench: 55,
+    'utility-box': 94, newsbox: 28, 'menu-board': 6, 'fence-panel': 24, 'surf-rack': 37, 'flower-pot': 31,
+    delineator: 4, 'awning-post': 23, 'walk-signal': 32, 'speed-camera': 47, bollard: 36, 'guide-sign': 105,
+    'delivery-box': 9, 'refuse-bin': 22, 'service-bin': 38, 'cafe-chair': 6, 'cafe-table': 17, 'lot-bin': 20,
+  },
 } as const;
 
 export type LooseModel = keyof typeof LOOSE_PROPS.masses;
@@ -78,13 +83,14 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
   return {
     x: from?.x ?? prop.x, z: from?.z ?? prop.z, yaw: from?.yaw ?? prop.yaw, vx, vz,
     spin: clamp(Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
-    fallX: vx / launched, fallZ: vz / launched,
+    fallX: from?.topples ? from.fallX : vx / launched, fallZ: from?.topples ? from.fallZ : vz / launched,
     topples: (from?.topples ?? false) || closing >= LOOSE_PROPS.toppleSpeed,
     elapsed: from?.topples ? from.elapsed : 0,
   };
 }
 
 export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number, blocked: (x: number, z: number, reach: number) => boolean): void {
+  if (looseResting(motion)) return;
   motion.elapsed += dt;
   const speed = M.hypot(motion.vx, motion.vz);
   if (speed > 0) {
@@ -126,11 +132,16 @@ function multiply(a: Rotation, b: Rotation): Rotation {
 }
 
 export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
-  const yaw = motion?.yaw ?? prop.yaw;
+  const tilt = motion ? looseTilt(motion) : 0;
+  let yaw = motion?.yaw ?? prop.yaw;
+  if (motion && tilt > 0) {
+    const turn = M.PI / 2;
+    const angle = M.atan2(motion.fallX, motion.fallZ) - yaw;
+    yaw += (angle - Math.round(angle / turn) * turn) * M.sin(tilt) ** 2;
+  }
   const halfHeight = prop.height / 2;
   const spin: Rotation = { x: 0, y: M.sin(yaw / 2), z: 0, w: M.cos(yaw / 2) };
   if (!motion) return orientedBox({ x: prop.x, y: prop.y + halfHeight, z: prop.z }, spin, prop.halfWidth, halfHeight, prop.halfLength);
-  const tilt = looseTilt(motion);
   const reach = hullReach({ yaw, halfWidth: prop.halfWidth, halfLength: prop.halfLength }, motion.fallX, motion.fallZ);
   const along = reach - reach * M.cos(tilt) + halfHeight * M.sin(tilt);
   const up = reach * M.sin(tilt) + halfHeight * M.cos(tilt);

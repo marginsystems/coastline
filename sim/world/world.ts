@@ -9,7 +9,7 @@ import { stepLampFalls, type LampFall } from './lamp-fall.ts';
 import { looseBox, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
 import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
-import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetScenery } from './street-scenery.ts';
+import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { circleInsideBounds, circleOutOfBox, circleOutOfMound, pushFromOverlap, pushOutOfObstacle, pushOutOfOrientedBox, type Push } from './push-geometry.ts';
@@ -83,6 +83,8 @@ export interface WorldLayout {
   readonly grocery?: GroceryPlan;
 }
 
+export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
+
 export interface World extends WorldLayout {
   readonly scenery: StreetScenery;
   readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
@@ -127,8 +129,8 @@ export const WORLD = {
   warehouseGap: 22,
   roadClearance: 3,
   garageSize: [16, 8, 18],
-  garageBack: GARAGE_SITE.back,
-  garagePadRadius: GARAGE_SITE.padRadius,
+  get garageBack() { return GARAGE_SITE.back; },
+  get garagePadRadius() { return GARAGE_SITE.padRadius; },
   garageClearance: 30,
   parkClearance: 95,
   cellMetres: 40,
@@ -418,7 +420,7 @@ export function sandSurfaceHeight(world: WorldLayout, x: number, z: number): num
   return lerp(dry(dryEnd), SAND_SURFACE.seaLevel, Math.min((z - dryEnd) / SAND_SURFACE.wetMetres, 1));
 }
 
-export function groundHeight(world: World, x: number, z: number): number {
+export function groundHeight(world: PlacementWorld, x: number, z: number): number {
   let height = 0;
   for (const ramp of world.ramps) height = Math.max(height, rampHeight(ramp, x, z));
   const deck = cafeDeckAt(world, x, z);
@@ -431,7 +433,7 @@ export function groundHeight(world: World, x: number, z: number): number {
   return sandHeight > 0 && !onAnyRoad(world.index, x, z) ? sandHeight : 0;
 }
 
-export function cafeDeckAt(world: World, x: number, z: number): BuildingSolid | undefined {
+export function cafeDeckAt(world: PlacementWorld, x: number, z: number): BuildingSolid | undefined {
   for (const { deck } of world.scenery.cafePatios) {
     if (x >= deck.minX && x <= deck.maxX && z >= deck.minZ && z <= deck.maxZ) return deck;
   }
@@ -498,7 +500,7 @@ function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
 const seenBlocks = new Set<number>();
 
-export function pushOutOfBlocks(world: World, x: number, z: number, radius: number, bottom = 0, height = 0, body?: Footprint): Push | null {
+export function pushOutOfBlocks(world: World, x: number, z: number, radius: number, bottom = 0, height = 0, body?: Footprint, ignore?: StreetObstacle): Push | null {
   let best: Push | null = null;
   const consider = (push: Push | null): void => {
     if (push && (!best || push.depth > best.depth)) best = push;
@@ -546,7 +548,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   visit(world.blockCells, considerBlock);
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
-    if (!obstacle) return;
+    if (!obstacle || obstacle === ignore) return;
     if (obstacle.kind === 'beach-sign') {
       if (Math.abs(obstacle.x - x) > radius + SIGN_FALL.reach || Math.abs(obstacle.z - z) > radius + SIGN_FALL.reach) return;
       const fall = world.signFalls.get(obstacle);
@@ -589,6 +591,10 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       }
     }
     const loose = (obstacle.kind === 'loose' || obstacle.kind === 'bin') && world.looseMotions.get(obstacle);
+    if (obstacle.kind === 'loose' || obstacle.kind === 'bin') {
+      const reach = radius + obstacle.halfWidth + obstacle.halfLength + (loose ? obstacle.height + obstacle.halfWidth + obstacle.halfLength : 0);
+      if (Math.abs((loose ? loose.x : obstacle.x) - x) > reach || Math.abs((loose ? loose.z : obstacle.z) - z) > reach) return;
+    }
     if (loose) {
       const solid = looseBox(obstacle, loose);
       if (bottom < solid.bounds.maxY && bottom + height >= solid.bounds.minY) {

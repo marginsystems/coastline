@@ -24,8 +24,8 @@ function frame(s: number, lateral: number) {
   return { x: sample.x + sample.nx * lateral, z: sample.z + sample.nz * lateral, yaw: Math.atan2(sample.tx, sample.tz), nx: sample.nx, nz: sample.nz, road };
 }
 
-function launch(lateral: number, angle: number, speed: number) {
-  const start = frame(60, lateral);
+function launch(lateral: number, angle: number, speed: number, along = 60) {
+  const start = frame(along, lateral);
   const car = createCar(world.loopTrack);
   const air = createAir();
   const towardRight = Math.sign(Math.sin(start.yaw) * start.nz - Math.cos(start.yaw) * start.nx) || 1;
@@ -51,7 +51,8 @@ test('each wheel samples its own curb height so a car astride the curb rolls tow
 
 test('mounting a curb lifts, pitches and rolls the body and jolts the car', () => {
   const road = street();
-  const { car, air } = launch(road.halfWidth - 3, 0.5, 12);
+  const openCurb = 426;
+  const { car, air } = launch(road.halfWidth - 3, 0.5, 12, openCurb);
   let peakLift = 0, nosePitch = 0, peakRoll = 0, strike = 0, scrubbed = false;
   for (let i = 0; i < 120; i++) {
     const before = car.speed;

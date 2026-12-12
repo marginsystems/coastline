@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import type { SpeedTrapNode } from '../../sim/speed-traps.ts';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { World } from '../../sim/world/world.ts';
+import { loosePoseMatrix } from '../world/open-world/loose-prop-pose.ts';
+import { radialGlowTexture } from '../world/textures.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
 export const SPEED_TRAP_FX = {
-  curbInset: 0.8,
   poleRadius: 0.11,
   poleBaseScale: 1.15,
   poleHeight: 3.1,
@@ -14,10 +16,10 @@ export const SPEED_TRAP_FX = {
   headDepth: 0.36,
   headLiftRatio: 0.35,
   headColor: 0x0f172a,
-  lensRadius: 0.15,
+  lensRadius: 0.108,
   lensSegments: 14,
-  lensOffsetZ: 0.19,
-  haloRadius: 0.32,
+  lensOffsetZ: 0.22,
+  haloRadius: 0.46,
   armedColor: 0xf59e0b,
   cooldownColor: 0x334155,
   flashColor: 0xffffff,
@@ -37,8 +39,10 @@ export interface SpeedTrapVisuals {
   update(cooldowns: readonly number[], seconds: number, dt: number): void;
 }
 
-export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTrapVisuals {
+export function createSpeedTrapVisuals(world: World): SpeedTrapVisuals {
   const group = new THREE.Group();
+  const traps = world.scenery.sidewalk.cameras;
+  const units: THREE.Group[] = [];
   const overlays: THREE.Object3D[] = [];
   const poleGeo = new THREE.CylinderGeometry(
     SPEED_TRAP_FX.poleRadius,
@@ -47,9 +51,13 @@ export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTr
     SPEED_TRAP_FX.poleSegments,
   );
   poleGeo.translate(0, SPEED_TRAP_FX.poleHeight * 0.5, 0);
-  const headGeo = new THREE.BoxGeometry(SPEED_TRAP_FX.headWidth, SPEED_TRAP_FX.headHeight, SPEED_TRAP_FX.headDepth);
+  const headGeo = new RoundedBoxGeometry(SPEED_TRAP_FX.headWidth, SPEED_TRAP_FX.headHeight, SPEED_TRAP_FX.headDepth, 2, 0.04);
   const lensGeo = new THREE.CircleGeometry(SPEED_TRAP_FX.lensRadius, SPEED_TRAP_FX.lensSegments);
-  const haloGeo = new THREE.CircleGeometry(SPEED_TRAP_FX.haloRadius, SPEED_TRAP_FX.lensSegments);
+  const haloGeo = new THREE.PlaneGeometry(SPEED_TRAP_FX.haloRadius * 2, SPEED_TRAP_FX.haloRadius * 2);
+  const glow = radialGlowTexture();
+  const collar = new THREE.CylinderGeometry(0.116, 0.16, 0.22, 12).translate(0, 0.11, 0);
+  const rim = new THREE.CylinderGeometry(0.133, 0.142, 0.064, 24).rotateX(Math.PI / 2);
+  const trim = new THREE.MeshStandardMaterial({ color: 0x626973, metalness: 0.48, roughness: 0.45 });
 
   const poleMat = new THREE.MeshStandardMaterial({ color: SPEED_TRAP_FX.poleColor, roughness: 0.45, metalness: 0.65 });
   const headMat = new THREE.MeshStandardMaterial({ color: SPEED_TRAP_FX.headColor, roughness: 0.35, metalness: 0.5 });
@@ -59,16 +67,12 @@ export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTr
   const flashTimers: number[] = [];
 
   for (const trap of traps) {
-    const fx = Math.sin(trap.yaw);
-    const fz = Math.cos(trap.yaw);
-    const rx = fz;
-    const rz = -fx;
-    const sideOffset = trap.halfWidth - SPEED_TRAP_FX.curbInset;
     const headY = SPEED_TRAP_FX.poleHeight + SPEED_TRAP_FX.headHeight * SPEED_TRAP_FX.headLiftRatio;
 
     const unit = new THREE.Group();
-    unit.position.set(trap.x + rx * sideOffset, trap.y, trap.z + rz * sideOffset);
-    unit.rotation.y = trap.yaw;
+    unit.matrixAutoUpdate = false;
+    loosePoseMatrix(trap, world.looseMotions.get(trap), unit.matrix);
+    units.push(unit);
 
     const pole = new THREE.Mesh(poleGeo, poleMat);
     const head = new THREE.Mesh(headGeo, headMat);
@@ -81,6 +85,7 @@ export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTr
       side: THREE.DoubleSide,
     });
     const haloMat = new THREE.MeshBasicMaterial({
+      map: glow,
       color: SPEED_TRAP_FX.armedColor,
       transparent: true,
       opacity: SPEED_TRAP_FX.armedHaloOpacity,
@@ -101,6 +106,12 @@ export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTr
     haloBack.position.set(0, headY, -(SPEED_TRAP_FX.lensOffsetZ + 0.01));
     haloBack.rotation.y = Math.PI;
 
+    unit.add(new THREE.Mesh(collar, trim));
+    for (const side of [-1, 1]) {
+      const bezel = new THREE.Mesh(rim, trim);
+      bezel.position.set(0, headY, side * 0.187);
+      unit.add(bezel);
+    }
     unit.add(pole, head, lensFront, lensBack, haloFront, haloBack);
     unit.traverse((child) => {
       child.layers.set(UNREFLECTED_LAYER);
@@ -121,6 +132,12 @@ export function createSpeedTrapVisuals(traps: readonly SpeedTrapNode[]): SpeedTr
     update(cooldowns, seconds, dt) {
       const pulse = SPEED_TRAP_FX.pulseMin + SPEED_TRAP_FX.pulseSwing * (0.5 + 0.5 * Math.sin(seconds * SPEED_TRAP_FX.pulseSpeed));
       for (let i = 0; i < lensMats.length; i++) {
+        const owner = traps[i], unit = units[i];
+        const motion = owner && world.looseMotions.get(owner);
+        if (owner && unit && motion) {
+          loosePoseMatrix(owner, motion, unit.matrix);
+          unit.matrixWorldNeedsUpdate = true;
+        }
         const mat = lensMats[i];
         const halo = haloMats[i];
         if (!mat || !halo) continue;

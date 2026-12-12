@@ -1,9 +1,11 @@
+import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHOP_CATALOG, SHOP_TYPES } from '../../../sim/world/shop-catalog.ts';
 import { closedShopDoor, SHOP_DOOR, shopDoorSlide, stepShopDoor, type ShopDoorState } from '../../../sim/world/shop-doors.ts';
 import { faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } from '../../../sim/world/shopfronts.ts';
-import type { WorldLayout } from '../../../sim/world/world.ts';
+import type { LooseProp } from '../../../sim/world/loose-props.ts';
+import type { World, WorldLayout } from '../../../sim/world/world.ts';
 import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, SHOP_AWNING } from './shop-awnings.ts';
 import { displayMaterial, displayPlacements, shopDisplayGeometry } from './shop-displays.ts';
 import { bladePosition, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
@@ -23,6 +25,7 @@ export const SHOP_STREET = {
 } as const;
 
 interface Placed {
+  readonly prop?: LooseProp;
   readonly x: number;
   readonly z: number;
   readonly matrix: THREE.Matrix4;
@@ -59,11 +62,12 @@ function batch(name: string, geometry: THREE.BufferGeometry, material: THREE.Mat
   return { mesh, placed, attributes };
 }
 
-function refresh({ mesh, placed, attributes }: Batch, x: number, z: number, reach: number): void {
+function refresh({ mesh, placed, attributes }: Batch, x: number, z: number, reach: number, moving: ReturnType<typeof propInstances>): void {
   let count = 0;
   for (const item of placed) {
     if ((item.x - x) ** 2 + (item.z - z) ** 2 > reach * reach) continue;
     mesh.setMatrixAt(count, item.matrix);
+    if (item.prop) moving.bind(item.prop, mesh, count);
     if (item.colour) mesh.setColorAt(count, item.colour);
     attributes.forEach((attribute, a) => {
       const values = item.attributes?.[a] ?? [];
@@ -134,22 +138,23 @@ function furnitureGeometry(kind: 'table' | 'chair'): THREE.BufferGeometry {
 function patioPlacements(world: WorldLayout) {
   const tables: Placed[] = [], chairs: Placed[] = [], posts: Placed[] = [];
   let side = -1;
-  for (const { unit, kind, part, yaw } of planShopStreet(world).patio) {
+  for (const { unit, kind, part, yaw, prop } of planShopStreet(world).patio) {
     const tint = new THREE.Color(SHOP_STREET.chairPaints[unit.variant % SHOP_STREET.chairPaints.length] ?? 0x1e1f21);
     if (kind === 'table') {
       side = -1;
-      tables.push({ x: part.x, z: part.z, matrix: at(part.x, 0.03, part.z, yaw), colour: new THREE.Color(SHOP_STREET.tableTops[unit.variant % SHOP_STREET.tableTops.length] ?? 0xeeeae2) });
+      tables.push({ prop, x: part.x, z: part.z, matrix: at(part.x, prop.y, part.z, yaw), colour: new THREE.Color(SHOP_STREET.tableTops[unit.variant % SHOP_STREET.tableTops.length] ?? 0xeeeae2) });
     } else if (kind === 'chair') {
-      chairs.push({ x: part.x, z: part.z, matrix: at(part.x, 0.03, part.z, yaw - side * Math.PI / 2 + (unit.variant % 7 - 3) * 0.05), colour: tint });
+      chairs.push({ prop, x: part.x, z: part.z, matrix: at(part.x, prop.y, part.z, yaw - side * Math.PI / 2 + (unit.variant % 7 - 3) * 0.05), colour: tint });
       side = 1;
     } else {
-      posts.push({ x: part.x, z: part.z, matrix: at(part.x, part.y, part.z, yaw, part.size), colour: new THREE.Color(SHOPFRONT_LOOK.frame) });
+      posts.push({ prop, x: part.x, z: part.z, matrix: at(part.x, part.y, part.z, yaw, part.size), colour: new THREE.Color(SHOPFRONT_LOOK.frame) });
     }
   }
   return { tables, chairs, posts };
 }
 
-export function buildShopStreet(world: WorldLayout) {
+export function buildShopStreet(world: World) {
+  const moving = propInstances(world);
   const street = planShopStreet(world);
   const group = new THREE.Group();
   group.name = 'Malibu shopfronts';
@@ -223,12 +228,14 @@ export function buildShopStreet(world: WorldLayout) {
       if ((x - lastX) ** 2 + (z - lastZ) ** 2 > SHOP_STREET.refreshMetres ** 2) {
         lastX = x;
         lastZ = z;
-        for (const item of batches) refresh(item, x, z, SHOP_STREET.reach);
+        moving.clear();
+        for (const item of batches) refresh(item, x, z, SHOP_STREET.reach, moving);
         nearDoors.length = 0;
         for (const entry of doors) {
           if ((entry.door.x - x) ** 2 + (entry.door.z - z) ** 2 < SHOP_STREET.doorReach ** 2) nearDoors.push(entry);
         }
       }
+      moving.update();
       nearDoors.forEach(({ door, state }, index) => {
         const sensor = faceToWorld(door.unit.face, door.u, SHOP_DOOR.sensorOutset);
         stepShopDoor(state, Math.hypot(sensor.x - x, sensor.z - z), dt);

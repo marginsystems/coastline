@@ -25,7 +25,9 @@ test('building grid places walls, walkable ramps, and floors and breaks cleanly 
   const dup = computeBuildPreview('wall', 0, 0, 220, 0, 0, world, state);
   assert.equal(dup.valid, false);
 
-  const rampPrev = computeBuildPreview('ramp', 10, 0, 220, 0, 0, world, state);
+  const fence = computeBuildPreview('ramp', 10, 0, 220, 0, 0, world, state);
+  assert.equal(fence.valid, false, 'a ramp cannot occupy the sidewalk fence');
+  const rampPrev = computeBuildPreview('ramp', 4, 0, 220, 0, 0, world, state);
   const ramp = placeBuildPiece(state, rampPrev, 1);
   assert.ok(ramp);
   const midY = rampPieceSurfaceY(ramp, ramp.x, ramp.z);

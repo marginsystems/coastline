@@ -171,7 +171,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   const nearMiss = createNearMissState();
 
   const sprintVisuals = createSprintGateVisuals();
-  const trapVisuals = createSpeedTrapVisuals(speedTraps.traps);
+  const trapVisuals = createSpeedTrapVisuals(deps.sim.world.malibu);
   const driftVisuals = createDriftZoneVisuals(driftZones.zones);
   const group = new THREE.Group();
   group.add(sprintVisuals.group, trapVisuals.group, driftVisuals.group);

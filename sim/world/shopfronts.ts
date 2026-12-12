@@ -1,6 +1,7 @@
 import { M } from '../dmath.ts';
 import { mulberry32 } from '../rng.ts';
 import { buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
+import type { LooseProp } from './loose-props.ts';
 import type { PatioPart } from './cafe-patio.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './roads.ts';
 import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopType } from './shop-catalog.ts';
@@ -37,6 +38,7 @@ export const SHOPFRONT = {
   tableSize: [0.66, 0.76, 0.66],
   chairSize: [0.44, 0.86, 0.44],
   chairSpread: 0.62,
+  doorMargin: 0.14,
   postSize: [0.07, 0.07],
   roadClearance: 0.9,
   seed: 0x5f3759df,
@@ -88,6 +90,7 @@ export interface ShopUnit {
 }
 
 export interface ShopPatioPiece {
+  readonly prop: LooseProp;
   readonly unit: ShopUnit;
   readonly kind: 'table' | 'chair' | 'post';
   readonly part: PatioPart;
@@ -291,7 +294,12 @@ function planShopPatios(world: WorldLayout, units: readonly ShopUnit[]): ShopPat
     const { face } = unit;
     const put = (kind: ShopPatioPiece['kind'], u: number, outset: number, size: readonly [number, number, number], material: PatioPart['material']): void => {
       const at = faceToWorld(face, u, outset);
-      pieces.push({ unit, kind, yaw: face.yaw, part: { material, x: at.x, y: size[1] / 2, z: at.z, size } });
+      const yaw = face.yaw;
+      const prop: LooseProp = {
+        kind: 'loose', model: kind === 'table' ? 'cafe-table' : kind === 'chair' ? 'cafe-chair' : 'awning-post',
+        ...at, y: kind === 'post' ? 0 : 0.03, yaw, halfWidth: size[0] / 2, halfLength: size[2] / 2, height: size[1],
+      };
+      pieces.push({ unit, kind, yaw, prop, part: { material, x: at.x, y: prop.y + size[1] / 2, z: at.z, size } });
     };
     if (spec.awningStyle === 'overhang') {
       const { reach, mount, fall } = awningShape(unit);
@@ -304,11 +312,20 @@ function planShopPatios(world: WorldLayout, units: readonly ShopUnit[]): ShopPat
     }
     if (!spec.patio) continue;
     const sets = Math.max(1, Math.min(SHOPFRONT.maxBistroSets, Math.floor(unit.width / SHOPFRONT.bistroEvery)));
+    const placed: number[] = [];
     for (let i = 0; i < sets; i++) {
-      const u = unit.u + ((i + 0.5) / sets - 0.5) * unit.width;
+      const centreU = unit.u + ((i + 0.5) / sets - 0.5) * unit.width;
+      const extent = SHOPFRONT.chairSpread + SHOPFRONT.chairSize[0] / 2 + SHOPFRONT.doorMargin;
+      const edges = unit.width / 2 - extent;
+      const u = [centreU, unit.u - edges, unit.u + edges].find((candidate) =>
+        Math.abs(candidate - unit.u) <= edges &&
+        unit.bays.every(({ door }) => !door || Math.abs(candidate - door.u) >= door.width / 2 + extent) &&
+        placed.every((other) => Math.abs(candidate - other) > extent * 2));
+      if (u === undefined) continue;
       const outset = SHOPFRONT.bistroSetback + (i % 2) * 0.18;
       const centre = faceToWorld(face, u, outset);
       if (!clear(centre.x, centre.z)) continue;
+      placed.push(u);
       put('table', u, outset, SHOPFRONT.tableSize, 'wood');
       for (const side of [-1, 1]) put('chair', u + side * SHOPFRONT.chairSpread, outset + side * 0.08, SHOPFRONT.chairSize, 'iron');
     }
@@ -340,9 +357,5 @@ export function shopfrontObstacles(world: WorldLayout) {
       }
     }
   }
-  const patio = street.patio.map(({ part, yaw }) => ({
-    kind: 'patio' as const, x: part.x, y: part.y - part.size[1] / 2, z: part.z, yaw,
-    height: part.size[1], halfWidth: part.size[0] / 2, halfLength: part.size[2] / 2, part,
-  }));
-  return [...obstacles, ...patio];
+  return [...obstacles, ...street.patio.map((item) => item.prop)];
 }

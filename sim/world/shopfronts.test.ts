@@ -78,8 +78,11 @@ test('bistro furniture stands off the road, under the shop, and is solid in the 
     const toWall = (part.x - unit.face.x) * Math.sin(unit.face.yaw) + (part.z - unit.face.z) * Math.cos(unit.face.yaw);
     assert.ok(toWall > SHOPFRONT.bistroSetback - 0.5 && toWall < SHOPFRONT.overhangReach);
   }
-  const solids = new Set(world.scenery.obstacles.flatMap((obstacle) => (obstacle.kind === 'patio' ? [obstacle.part] : [])));
-  for (const { part } of street.patio) assert.ok(solids.has(part));
+  const solids = new Set(world.scenery.obstacles);
+  for (const { prop } of street.patio) {
+    assert.ok(solids.has(prop));
+    assert.equal(prop.kind, 'loose');
+  }
 });
 
 test('sliding doors sit on the entry bays of sliding-door shops', () => {

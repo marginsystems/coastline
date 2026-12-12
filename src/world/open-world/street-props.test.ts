@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { PROP_RESPONSE } from '../../../sim/world/breakables.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
@@ -40,8 +41,16 @@ test('every rendered street placement is a building, and every sim light prop ha
   for (const spot of streetProps(world)) assert.equal(MODEL_ROLE[spot.model], 'building', `${spot.model} is rendered without a collider`);
   const loose = world.scenery.obstacles.flatMap((obstacle) => obstacle.kind === 'loose' ? [obstacle] : []);
   for (const model of ['delivery-box', 'refuse-bin', 'cafe-chair', 'cafe-table', 'lot-bin'] as const) assert.ok(loose.some((prop) => prop.model === model), `no ${model} placed`);
+  const s = world.scenery.sidewalk;
+  const { street } = s;
+  const placed = new Set([
+    ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
+    ...[...street.signs, ...street.pedSigns, ...street.flags, ...street.benches, ...street.meters,
+      ...street.mailboxes, ...street.fencePosts, ...street.aFrames, ...street.newsboxes, ...street.utilities,
+      ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
+  ]);
   for (const prop of loose) {
-    const viewed = loosePlacement(prop) !== null || world.scenery.furniture.coffee.some((item) => item.prop === prop) || world.scenery.beachLots.some((lot) => lot.bin === prop);
+    const viewed = placed.has(prop) || loosePlacement(prop) !== null || world.scenery.furniture.coffee.some((item) => item.prop === prop) || world.scenery.beachLots.some((lot) => lot.bin === prop);
     assert.ok(viewed, `${prop.model} has a collider but no view`);
   }
   for (const obstacle of world.scenery.obstacles) assert.ok(obstacle.kind in PROP_RESPONSE);

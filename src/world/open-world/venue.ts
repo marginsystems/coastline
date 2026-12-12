@@ -550,7 +550,7 @@ interface BuiltParts {
   readonly redCurbs: ReturnType<typeof buildRedCurbs>;
   readonly roadShoulders: THREE.Object3D;
   readonly hillOutcrops: THREE.Object3D;
-  readonly delineators: THREE.Object3D;
+  readonly delineators: ReturnType<typeof buildDelineators>;
   readonly streetPropsGroup: THREE.Object3D;
   readonly palms: ReturnType<typeof buildTownPalms>;
   readonly shrubs: ReturnType<typeof buildCoastalShrubs>;
@@ -601,7 +601,8 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       planters.update(view.x, view.z, elapsed);
       surfRacks.update(view.x, view.z);
       beachProps.update(view.x, view.z);
-      streetRealism.update(elapsed);
+      delineators.update();
+      streetRealism.update(elapsed, view.x, view.z);
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;

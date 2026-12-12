@@ -1,0 +1,147 @@
+import { SIDEWALK } from './street-dimensions.ts';
+import { planShopStreet } from './shopfronts.ts';
+import { SPEED_TRAPS } from '../speed-traps.ts';
+import { garageWall } from './garage-site.ts';
+import { STREET_EDGE_PROFILE as STREET_EDGE, curbHeightAt } from './street-edge.ts';
+import { M } from '../dmath.ts';
+import { planCoastalPlanters } from './coastal-props.ts';
+import { DELINEATORS, planDelineators } from './delineators.ts';
+import type { LooseModel, LooseProp } from './loose-props.ts';
+import { planMalibuSurfRacks, SURF_RACK_PROPS } from './malibu-surf-props.ts';
+import { planStreetRealism, type DrainInletSpec } from './street-realism.ts';
+import type { StreetObstacle } from './street-scenery.ts';
+import { HIGHWAY_GUIDES, highwaySignSample } from './town-fixtures.ts';
+import { planPalmSpots } from './town-palms.ts';
+import { crossingPoint, type Crossing } from './town.ts';
+import { SIGNAL_MAST } from './traffic-signals.ts';
+import { obbOverlap } from './vehicle-contact.ts';
+import type { PlacementWorld } from './world.ts';
+
+type Size = readonly [number, number, number];
+type Footprint = Pick<LooseProp, 'x' | 'z' | 'yaw' | 'halfWidth' | 'halfLength'>;
+
+function reservations() {
+  const grid = new Map<number, Footprint[]>();
+  function visit(box: Footprint, reserve: boolean): boolean {
+    const r = box.halfWidth + box.halfLength + SIDEWALK.gap;
+    for (let x = Math.floor((box.x - r) / SIDEWALK.cell); x <= Math.floor((box.x + r) / SIDEWALK.cell); x++) {
+      for (let z = Math.floor((box.z - r) / SIDEWALK.cell); z <= Math.floor((box.z + r) / SIDEWALK.cell); z++) {
+        const key = x * 65536 + z;
+        const row = grid.get(key);
+        if (reserve) {
+          if (row) row.push(box);
+          else grid.set(key, [box]);
+        } else if (row) {
+          for (const b of row) {
+            if (obbOverlap(box.x, box.z, box.yaw, box.halfWidth + SIDEWALK.gap, box.halfLength + SIDEWALK.gap,
+              b.x, b.z, b.yaw, b.halfWidth, b.halfLength)) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+  return { reserve: (b: Footprint) => visit(b, true), occupied: (b: Footprint) => visit(b, false) };
+}
+
+function body(model: LooseModel, { x, y, z, yaw }: DrainInletSpec, [halfWidth, height, halfLength]: Size): LooseProp {
+  return { kind: 'loose', model, x, y, z, yaw, halfWidth, height, halfLength };
+}
+
+function crossingFixtures(world: PlacementWorld, crossings: readonly Crossing[]) {
+  const signals = crossings.map((point) => [1, -1].map((side) => {
+    const at = crossingPoint(point, side * (point.road.halfWidth + SIGNAL_MAST.verge), -side * SIDEWALK.signalAlong);
+    return body('walk-signal', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.pedestrian);
+  }));
+  const guide = (point: Crossing, lateral: number, along: number) => {
+    const at = crossingPoint(point, lateral, along - Math.sign(along) * SIDEWALK.guideOffset);
+    return body('guide-sign', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.guide);
+  };
+  const guides = crossings.slice(0, 3).map((point) => guide(point, -point.road.halfWidth - SIDEWALK.guideFromRoad, SIDEWALK.guideAlong));
+  for (const [at, direction] of HIGHWAY_GUIDES.positions) {
+    const point = { ...highwaySignSample(world.loop, at, direction), road: world.loop, offset: 0 };
+    guides.push(guide(point, -direction * (world.loop.halfWidth + SIDEWALK.highwayFromRoad), -direction * SIDEWALK.highwayAlong));
+  }
+  return { signals, guides };
+}
+
+export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[], crossings: readonly Crossing[]) {
+  const { reserve, occupied } = reservations();
+  const { signals, guides } = crossingFixtures(world, crossings);
+  const cameras = SPEED_TRAPS.map((trap) => {
+    const distance = trap.halfWidth - SIDEWALK.cameraInset;
+    const x = trap.x + M.cos(trap.yaw) * distance, z = trap.z - M.sin(trap.yaw) * distance;
+    return body('speed-camera', { x, y: curbHeightAt(world, x, z), z, yaw: trap.yaw }, SIDEWALK.camera);
+  });
+  const bollards = world.garages.flatMap((garage) => {
+    const wall = garageWall(garage);
+    const nx = M.sin(wall.yaw), nz = M.cos(wall.yaw);
+    return [-1, 1].map((side) => {
+      const x = wall.x + SIDEWALK.doorSide * side * nz + SIDEWALK.standOff * nx;
+      const z = wall.z - SIDEWALK.doorSide * side * nx + SIDEWALK.standOff * nz;
+      return body('bollard', { x, y: STREET_EDGE.apronY, z, yaw: wall.yaw }, SIDEWALK.bollard);
+    });
+  });
+  obstacles.push(...signals.flat(), ...guides, ...cameras, ...bollards);
+  function clearAround({ x, z }: { x: number; z: number }, radius: number) {
+    reserve({ x, z, halfWidth: radius, halfLength: radius, yaw: 0 });
+  }
+  if (world.grocery) {
+    const { minX, minZ, maxX, maxZ } = world.grocery.site;
+    reserve({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 });
+  }
+  for (const support of world.overpassSupports) {
+    reserve({ ...support, yaw: M.atan2(support.sine, support.cosine), halfWidth: support.bounds.maxX, halfLength: support.bounds.maxZ });
+  }
+  for (const { x, z, yaw, width } of planShopStreet(world).doors) {
+    reserve({ x: x + M.sin(yaw) * SIDEWALK.access, z: z + M.cos(yaw) * SIDEWALK.access, yaw, halfWidth: width / 2, halfLength: SIDEWALK.access });
+  }
+  for (const lamp of world.lampPosts) clearAround(lamp, 0.24);
+  for (const item of obstacles) {
+    if (item.y > 2.3) continue;
+    if ('halfWidth' in item) reserve(item);
+    else clearAround(item, item.kind === 'tree' ? item.radius : 0.25);
+  }
+  const raw = planStreetRealism(world);
+  for (const well of raw.treeWells) clearAround(well, SIDEWALK.treeWell);
+  const palms = planPalmSpots(world).filter((p) => {
+    const radius = SIDEWALK.palmRadius * p.scale;
+    const box = { ...p, halfWidth: radius, halfLength: radius };
+    if (occupied(box)) return false;
+    reserve(box);
+    obstacles.push({ kind: 'tree', x: p.x, y: p.y, z: p.z, radius, height: SIDEWALK.palmHeight * p.scale });
+    return true;
+  });
+  function place<T extends DrainInletSpec>(spots: readonly T[], model: LooseModel, size: Size | ((spot: T) => Size)) {
+    const accepted: (T & { readonly prop: LooseProp })[] = [];
+    for (const spot of spots) {
+      const prop = body(model, spot, typeof size === 'function' ? size(spot) : size);
+      if (occupied(prop)) continue;
+      const r = M.hypot(prop.halfWidth, prop.halfLength);
+      if (world.mounds.some((m) => M.hypot((m.x - prop.x) / (m.rx + r), (m.z - prop.z) / (m.rz + r)) < 1)) continue;
+      reserve(prop);
+      obstacles.push(prop);
+      accepted.push({ ...spot, prop });
+    }
+    return accepted;
+  }
+  const street = {
+    ...raw,
+    pedSigns: place(raw.pedSigns, 'pedestrian-sign', SIDEWALK.sign),
+    signs: place(raw.signs, 'street-sign', SIDEWALK.sign),
+    meters: place(raw.meters, 'parking-meter', SIDEWALK.meter),
+    mailboxes: place(raw.mailboxes, 'mailbox', SIDEWALK.mailbox),
+    benches: place(raw.benches, 'bench', SIDEWALK.bench),
+    flags: place(raw.flags, 'flagpole', SIDEWALK.pole),
+    utilities: place(raw.utilities, 'utility-box', SIDEWALK.utility),
+    newsboxes: place(raw.newsboxes, 'newsbox', SIDEWALK.newsbox),
+    aFrames: place(raw.aFrames, 'menu-board', SIDEWALK.board),
+    fencePosts: place(raw.fencePosts, 'fence-panel', (f) => [0.06, 0.94, f.span * 0.48]),
+  };
+  const planters = place(planCoastalPlanters(world), 'flower-pot', ({ scale }) =>
+    [SIDEWALK.potRadius * scale, SIDEWALK.potHeight * scale, SIDEWALK.potRadius * scale]);
+  const racks = place(planMalibuSurfRacks(world, planters), 'surf-rack', ({ scale }) =>
+    [SURF_RACK_PROPS.halfWidth * scale, SIDEWALK.rackHeight * scale, SURF_RACK_PROPS.halfDepth * scale]);
+  const delineators = place(planDelineators(world).map((p) => ({ ...p, y: DELINEATORS.y })), 'delineator', SIDEWALK.marker);
+  return { street, planters, racks, palms, delineators, signals, guides, cameras, bollards };
+}

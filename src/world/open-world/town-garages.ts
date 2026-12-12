@@ -1,3 +1,4 @@
+import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { lerp } from '../../../sim/math.ts';
@@ -169,11 +170,6 @@ function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Par
     add('steel', lu, lampY, 0.28, [0.06, 0.06, 0.56], f.metal);
     add('steel', lu, lampY - 0.10, 0.54, [0.34, 0.12, 0.34], f.lampShade);
   }
-  for (const side of [-1, 1]) {
-    const bu = side * (width / 2 + 0.42);
-    add('steel', bu, STREET_EDGE.apronY + 0.46, 0.52, [0.16, 0.92, 0.16], f.bollardRed);
-    add('steel', bu, STREET_EDGE.apronY + 0.72, 0.52, [0.172, 0.14, 0.172], f.bollardBand);
-  }
 }
 
 export function buildGarages(world: World) {
@@ -216,6 +212,19 @@ export function buildGarages(world: World) {
     }
     group.add(glow, sign);
   }
+  const moving = propInstances(world);
+  const guards = world.scenery.sidewalk.bollards;
+  for (const band of [false, true]) {
+    const shape = new THREE.CylinderGeometry(band ? 0.086 : 0.08, band ? 0.086 : 0.08, band ? 0.14 : 0.92, 12);
+    const paint = new THREE.MeshStandardMaterial({ color: band ? GARAGE.finish.bollardBand : GARAGE.finish.bollardRed, roughness: 0.54 });
+    const posts = new THREE.InstancedMesh(shape, paint, guards.length);
+    posts.castShadow = posts.receiveShadow = true;
+    guards.forEach((guard, i) => {
+      posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(guard.x, guard.y + (band ? 0.72 : 0.46), guard.z));
+      moving.bind(guard, posts, i);
+    });
+    group.add(posts);
+  }
   const materials: Record<Batch, THREE.Material> = {
     masonry: townMasonry(GARAGE.claddingMetres),
     concrete: townMasonry(MASONRY_TILE.stucco, 'stucco'),
@@ -236,6 +245,7 @@ export function buildGarages(world: World) {
   return {
     group, overlays,
     setLight(day: number): void {
+      moving.update();
       signMaterial.emissiveIntensity = lerp(GARAGE.signEmissiveNight, GARAGE.signEmissiveDay, day);
       bulbMat.color.setRGB(lerp(2.8, 1.5, day), lerp(2.1, 1.25, day), lerp(1.25, 0.85, day));
       padMaterial.opacity = lerp(GARAGE.padNightOpacity, GARAGE.padDayOpacity, day);

@@ -31,18 +31,15 @@ function approach(world: World, x: number, z: number, bottom: number, tag: (push
 }
 
 function clearApproach(world: World, obstacle: StreetObstacle, roomBeyond = 0): Approach | null {
-  const index = world.scenery.obstacles.indexOf(obstacle);
-  const obstacleCells = new Map(Array.from(world.obstacleCells, ([key, entries]) => [key, entries.filter((i) => i !== index)]));
-  const without = { ...world, obstacleCells };
   for (let turn = 0; turn < 16; turn++) {
     const yaw = turn * Math.PI / 8;
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
-    const ahead = (step: number): boolean => !pushOutOfBlocks(without, obstacle.x + dx * step, obstacle.z + dz * step, 0.5, obstacle.y, 1);
+    const ahead = (step: number): boolean => !pushOutOfBlocks(world, obstacle.x + dx * step, obstacle.z + dz * step, 0.5, obstacle.y, 1, undefined, obstacle);
     if (roomBeyond > 0 && ![0.5, 1, 1.5, 2].filter((step) => step <= roomBeyond).every(ahead)) continue;
     for (let gap = 1.8; gap <= 3.2; gap += 0.1) {
       const ax = obstacle.x - dx * gap, az = obstacle.z - dz * gap;
       const body = { ...BODY, yaw };
-      if (pushOutOfBlocks(without, ax, az, REACH, obstacle.y, BODY.height, body) || pushOutOfBlocks(without, ax - dx * 2, az - dz * 2, REACH, obstacle.y, BODY.height, body)) continue;
+      if (pushOutOfBlocks(world, ax, az, REACH, obstacle.y, BODY.height, body, obstacle) || pushOutOfBlocks(world, ax - dx * 2, az - dz * 2, REACH, obstacle.y, BODY.height, body, obstacle)) continue;
       const hit = pushOutOfBlocks(world, ax, az, REACH, obstacle.y, BODY.height, body);
       if (hit && hit.nx * dx + hit.nz * dz < -0.92) return { x: ax, z: az, yaw };
     }
@@ -121,7 +118,7 @@ for (const pole of POLES) {
   });
 }
 
-const KNOCKABLE_MODELS = ['delivery-box', 'refuse-bin', 'cafe-chair', 'cafe-table', 'service-bin', 'lot-bin'] as const;
+const KNOCKABLE_MODELS = Object.keys(LOOSE_PROPS.masses);
 
 function knockables(world: World): Knockable[] {
   return world.scenery.obstacles.flatMap((obstacle): Knockable[] => obstacle.kind === 'loose' || obstacle.kind === 'bin' ? [obstacle] : []);

@@ -1,3 +1,4 @@
+import { planShopStreet } from './shopfronts.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
@@ -288,5 +289,10 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
     }
   }
   plantStreetVerges(world, crossings, { trees, beds, bins }, binRadius);
-  return { trees, beds, bins };
+  const patio = planShopStreet(world).patio.map(({ prop }) => prop);
+  return {
+    trees: trees.filter((t) => !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
+    beds: beds.filter((b) => !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
+    bins: bins.filter((b) => !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
+  };
 }
