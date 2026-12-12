@@ -204,6 +204,12 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
     } else if (e.code === 'KeyR' && driving && !deps.garageSession.inGarage) {
       deps.controls.queueCommand({ kind: 'reset-car' });
+    } else if (e.code === 'KeyG' && driving && !deps.garageSession.inGarage) {
+      deps.controls.queueCommand({ kind: 'toggle-transmission' });
+    } else if (e.code === 'KeyZ' && driving && !deps.garageSession.inGarage && me.manualDrive.mode === 'manual') {
+      deps.controls.queueCommand({ kind: 'shift-down' });
+    } else if (e.code === 'KeyX' && driving && !deps.garageSession.inGarage && me.manualDrive.mode === 'manual') {
+      deps.controls.queueCommand({ kind: 'shift-up' });
     } else if (onFoot && e.code === 'KeyI') {
       deps.hud.toast(me.player.walking ? 'Jog' : 'Walk · Shift to sprint', 'good');
     } else if (onFoot && e.code === 'Digit0' && !deps.getBuildKind() && !me.inv.using) {

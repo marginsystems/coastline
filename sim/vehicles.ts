@@ -2,6 +2,7 @@ import { CHASSIS, createChassis, stepChassis } from './chassis.ts';
 import { clamp } from './math.ts';
 import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
+import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import { CAR_TUNES, type CarTune } from './tuning.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
@@ -132,7 +133,15 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
   });
 }
 
-export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
+export function stepVehicle(
+  vehicle: Vehicle,
+  input: CarInput,
+  world: World,
+  dt: number,
+  wetness = 0,
+  manualDrive?: ManualDriveState,
+  onLaunchFired?: () => void,
+): Storefront | null {
   const car = vehicle.car;
   const air = vehicle.air;
   car.armorScale = vehicle.tune.armorScale ?? 1;
@@ -164,7 +173,32 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
   const effective: CarInput = empStalled
     ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
     : normal;
-  return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
+  const mStep = manualDrive && !wrecked && vehicle.driverId !== null
+    ? stepManualDrive(manualDrive, {
+      speed: car.speed,
+      forwardSpeed: car.forwardSpeed,
+      throttle: effective.throttle,
+      brake: effective.brake,
+      handbrake: effective.handbrake,
+      airborne: air.airborne,
+      dt,
+    })
+    : null;
+  if (mStep?.launchFired) onLaunchFired?.();
+  const driveInput: CarInput = mStep?.launchStaging
+    ? { ...effective, throttle: 0, brake: 0, handbrake: true, boost: false }
+    : effective;
+  const driveTune: CarTune = mStep && mStep.accelScale !== 1
+    ? { ...vehicle.tune, accelScale: vehicle.tune.accelScale * mStep.accelScale }
+    : vehicle.tune;
+  const storefront = stepFreeCar(car, air, driveInput, world.malibu, dt, driveTune, wetness);
+  if (mStep) {
+    if (mStep.overrideGear !== null) car.gear = mStep.overrideGear;
+    if (mStep.overrideRpm !== null && (mStep.launchStaging || car.forwardSpeed >= -0.5)) {
+      car.rpm = mStep.overrideRpm;
+    }
+  }
+  return storefront;
 }
 
 export function stepVehicleWrecks(

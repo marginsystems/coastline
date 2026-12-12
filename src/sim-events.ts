@@ -94,6 +94,15 @@ const SIM_EVENT_TUNE = {
   killFovKick: 1.5,
   spikeHitVolume: 0.65,
   spikeHitShake: 0.32,
+  manualClickVolume: 0.32,
+  perfectShiftVolume: 0.36,
+  perfectShiftRate: 1.32,
+  downshiftClickRate: 0.84,
+  upshiftClickRate: 1.12,
+  overrevClickRate: 0.62,
+  launchControlVolume: 0.48,
+  launchControlRate: 1.18,
+  launchControlShake: 0.18,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -521,6 +530,28 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playHammer(evt.hit);
     } else if (evt.kind === 'horn') {
       s.pvp?.relayLocalEvent(evt);
+    } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {
+      if (evt.action === 'mode') {
+        s.audio.play('ui-click', SIM_EVENT_TUNE.resetClickVolume);
+        s.hud.toast(
+          evt.mode === 'manual' ? 'Transmission  ·  MANUAL [Z/X Shift]' : 'Transmission  ·  AUTOMATIC',
+          evt.mode === 'manual' ? 'best' : 'good',
+        );
+      } else if (evt.action === 'perfect') {
+        s.audio.play('score-bank', SIM_EVENT_TUNE.perfectShiftVolume, SIM_EVENT_TUNE.perfectShiftRate);
+        s.hud.toast(`PERFECT SHIFT  ·  GEAR ${evt.gear + 1}`, 'best');
+      } else if (evt.action === 'down') {
+        s.audio.play('ui-click', SIM_EVENT_TUNE.manualClickVolume, SIM_EVENT_TUNE.downshiftClickRate);
+      } else if (evt.action === 'blocked') {
+        s.audio.play('ui-click', SIM_EVENT_TUNE.manualClickVolume, SIM_EVENT_TUNE.overrevClickRate);
+        s.hud.toast('OVERREV GUARD  ·  Too fast for downshift', 'bad');
+      } else {
+        s.audio.play('ui-click', SIM_EVENT_TUNE.manualClickVolume, SIM_EVENT_TUNE.upshiftClickRate);
+      }
+    } else if (evt.kind === 'launch-control' && evt.actorId === 1) {
+      s.audio.play('score-bank', SIM_EVENT_TUNE.launchControlVolume, SIM_EVENT_TUNE.launchControlRate);
+      s.cameraRig.shakeCar(SIM_EVENT_TUNE.launchControlShake);
+      s.hud.toast('2-STEP LAUNCH CONTROL', 'best');
     }
   }
   for (const item of pendingRemoteHits.values()) {

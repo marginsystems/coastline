@@ -161,7 +161,7 @@
 
 .flat-tyre-badge {
   position: absolute;
-  bottom: 274px;
+  bottom: 332px;
   right: 24px;
   z-index: 12;
   display: inline-flex;
@@ -256,7 +256,7 @@
   }
 
   .flat-tyre-badge {
-    bottom: 236px;
+    bottom: 292px;
     right: max(14px, env(safe-area-inset-right));
     padding: 5px 10px;
     font-size: 10px;

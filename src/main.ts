@@ -53,6 +53,7 @@ import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
 import { createPursuitOverlay } from './hud/pursuit-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
+import { buildDriveTelemetryView } from './hud/drive-telemetry.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
@@ -750,6 +751,7 @@ async function boot(): Promise<void> {
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
       cash: human.cash, draft: driveAud.draft, turboPsi: driveAud.turbo.psi,
+      telemetry: heroVeh ? buildDriveTelemetryView(heroVeh.car, human.manualDrive) : undefined,
     }, dt);
 
     garageSession.updateHud(
