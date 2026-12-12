@@ -21,11 +21,12 @@ import { groundHeight, pushOutOfBlocks } from '../sim/world/world.ts';
 import { carGroundAt } from '../sim/world/wheel-ground.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
+import { createDriveAcousticsTracker } from './audio/drive-acoustics.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
 import { createFootMotionTracker, FOOT_MOTION_TUNE } from './audio/foot-motion-sfx.ts';
 import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
-import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
+import { RADIO_STATICS, type ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor, distantRig } from './character/ground-probe.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
@@ -309,11 +310,6 @@ async function boot(): Promise<void> {
   let lastFrameMs = performance.now();
   let lastCarInput = IDLE_INPUT;
   let lastFrameBits = 0;
-  let lastThrottle = 0;
-  let throttleHeld = 0;
-  let boostHeld = 0;
-  let wasBoosting = false;
-  let wasOnRoad = true;
   let perfDue = 0;
   let fpsFrames = 0;
   let fpsMs = 0;
@@ -337,6 +333,13 @@ async function boot(): Promise<void> {
   const handleStreak = (streak: number): void => {
     if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);
   };
+  const driveAcoustics = createDriveAcousticsTracker({
+    playVaried,
+    playSound: (name, vol) => audio.play(name, vol),
+    playSuspensionThump: (intensity, hard) => combatSfx.playSuspensionThump?.(intensity, hard),
+    onShift: () => carFx.onShift(),
+    shakeCar: (amount) => cameraRig.shakeCar(amount),
+  });
   const driveFeedback = createDriveFeedbackTracker({
     onNitroReady: () => combatSfx.playNitroReady(),
     onDriftMilestone: (m) => {
@@ -448,28 +451,13 @@ async function boot(): Promise<void> {
             audio.play(hit.sound, hit.loudness, 0.9 + Math.random() * 0.2);
             cameraRig.shakeCar(hit.shake);
           }
-          if (hv.car.gear > gearBefore) {
-            playVaried('gear', GEAR_SHIFTS, SFX_PACE.gearShiftCooldown, 0.36);
-            carFx.onShift();
-          }
-          if (hv.car.boosting && !wasBoosting) {
-            playVaried('boost-start', BOOST_STARTS, SFX_PACE.boostStartCooldown, 0.65);
-            boostHeld = 0;
-          }
-          if (hv.car.boosting) boostHeld += DT;
-          if (!hv.car.boosting && wasBoosting && boostHeld >= SFX_PACE.boostEndMinHold) {
-            playVaried('boost-end', BOOST_ENDS, SFX_PACE.boostEndCooldown, 0.42);
-          }
-          wasBoosting = hv.car.boosting;
-          if (lastCarInput.throttle > 0.7) throttleHeld += DT;
-          if (lastThrottle > 0.7 && lastCarInput.throttle < 0.2 && throttleHeld >= SFX_PACE.blowoffMinHold && hv.car.rpm > 0.65 && hv.car.speed > 20) {
-            playVaried('blowoff', TURBO_BLOWOFFS, SFX_PACE.blowoffCooldown, 0.38);
-            if (Math.random() < SFX_PACE.backfireChance) playVaried('backfire', BACKFIRES, SFX_PACE.backfireCooldown, 0.42);
-          }
-          if (lastCarInput.throttle <= 0.7) throttleHeld = 0;
-          lastThrottle = lastCarInput.throttle;
-          if (hv.car.onRoad && !wasOnRoad && hv.car.speed > 10) audio.play('splash', 0.5);
-          wasOnRoad = hv.car.onRoad;
+          driveAcoustics.step({
+            gearBefore, gearAfter: hv.car.gear, rpm: hv.car.rpm, throttle: lastCarInput.throttle,
+            speed: hv.car.speed, reversing: hv.car.forwardSpeed < -0.5, boosting: hv.car.boosting, onRoad: hv.car.onRoad, surface: hv.air.surface,
+            wetness: sim.wetness, curbStrike: hv.air.curbStrike, landed: hv.air.landed, hadCrashImpact: hit !== null, dt: DT,
+          });
+        } else {
+          driveAcoustics.reset();
         }
       }
       processEvents(events);

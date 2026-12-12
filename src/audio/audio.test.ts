@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeEngineVolume, computeSurfaceLoops, engineToneGain, MIX, musicDuckGain } from './audio.ts';
+import { computeEngineVolume, computeSurfaceLoops, computeWindLoop, engineToneGain, MIX, musicDuckGain } from './audio.ts';
 
 test('computeEngineVolume silences engine on foot while keeping garage idle and full driving output', () => {
   assert.equal(
@@ -52,4 +52,20 @@ test('computeSurfaceLoops silences tire skid, wet road, and off-road gravel loop
     true,
   );
   assert.deepEqual(airOverRoad, { skid: 0, skidDeep: 0, roadWet: 0, gravel: 0 });
+});
+
+test('computeWindLoop stays silent on foot, scales with speed/boost/airborne, and softens under shelter', () => {
+  const onFoot = computeWindLoop({ racing: false, speed: 50, boosting: true, airborne: true, shelter: 0 });
+  assert.equal(onFoot.volume, 0);
+
+  const cruise = computeWindLoop({ racing: true, speed: 30, boosting: false, airborne: false, shelter: 0 });
+  const fast = computeWindLoop({ racing: true, speed: 60, boosting: false, airborne: false, shelter: 0 });
+  const boosted = computeWindLoop({ racing: true, speed: 60, boosting: true, airborne: false, shelter: 0 });
+  const jumping = computeWindLoop({ racing: true, speed: 60, boosting: false, airborne: true, shelter: 0 });
+  const sheltered = computeWindLoop({ racing: true, speed: 60, boosting: false, airborne: false, shelter: 1 });
+
+  assert.ok(cruise.volume > 0 && fast.volume > cruise.volume);
+  assert.ok(boosted.volume > fast.volume && boosted.rate > fast.rate);
+  assert.ok(jumping.volume > fast.volume);
+  assert.ok(sheltered.volume < fast.volume && sheltered.volume > 0);
 });
