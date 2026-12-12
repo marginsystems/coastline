@@ -1,13 +1,12 @@
 import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, beachSignBoxes, beachSignFootprint, type BeachSign, type BeachSignBox, type BeachSignFall } from './beach-signs.ts';
 import { beachRelief } from './beach-profile.ts';
-import { stepBenchFalls, tippedBenchPart, type BenchFall, type CafeBench } from './cafe-patio.ts';
 import { clamp, lerp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { groceryPaved, planGrocery, type GroceryPlan } from './grocery.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
 import { stepLooseContacts } from './loose-contact.ts';
-import { looseBox, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
+import { looseShapes, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
 import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
@@ -90,7 +89,6 @@ export interface World extends WorldLayout {
   readonly scenery: StreetScenery;
   readonly obstacleCells: Map<number, number[]>;
   readonly lampFalls: Map<TownLamp, LampFall>;
-  readonly benchFalls: Map<CafeBench, BenchFall>;
   readonly hydrantFalls: Map<Hydrant, HydrantFall>;
   readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
   readonly signFalls: Map<BeachSign, BeachSignFall>;
@@ -101,7 +99,6 @@ export interface World extends WorldLayout {
 export function stepBreakableProps(world: World, dt: number): void {
   stepLampFalls(world.lampFalls.values(), dt);
   stepLampFalls(world.signalFalls.values(), dt);
-  stepBenchFalls(world.benchFalls.values(), dt);
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
   for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
   for (const fall of world.signFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, SIGN_FALL.seconds);
@@ -406,7 +403,7 @@ export function buildWorld(map: WorldMap): World {
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
-    lampFalls: new Map(), benchFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
+    lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
 
@@ -481,9 +478,8 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
   return cellsNear(world.blockCells, x, z, radius);
 }
 
-type TippedPart = ReturnType<typeof tippedBenchPart>;
 
-export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly tipped?: TippedPart; readonly oriented?: OrientedBox }> {
+export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly oriented?: OrientedBox }> {
   for (const { deck } of world.scenery.cafePatios) {
     if (x + radius >= deck.minX && x - radius <= deck.maxX && z + radius >= deck.minZ && z - radius <= deck.maxZ) yield deck;
   }
@@ -503,21 +499,17 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
         : { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
       continue;
     }
-    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'fixture' && obstacle?.kind !== 'patio' && obstacle?.kind !== 'hydrant') continue;
+    if (obstacle?.kind === 'loose' && obstacle.parts) {
+      for (const oriented of looseShapes(obstacle, world.looseMotions.get(obstacle))) yield { ...oriented.bounds, oriented };
+      continue;
+    }
+    if (obstacle?.kind !== 'building-trim' && obstacle?.kind !== 'fixture' && obstacle?.kind !== 'hydrant') continue;
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);
     if (obstacle.kind === 'hydrant' && hydrantFall) {
       yield fallenHydrantBounds(obstacle, hydrantFall);
       continue;
     }
-    const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
-    const fall = bench && world.benchFalls.get(bench);
-    if (obstacle.kind === 'patio' && bench && fall) {
-      const tipped = tippedBenchPart(obstacle.part, bench, fall);
-      const { halfX, halfY, halfZ } = tipped;
-      yield { minX: -halfX, maxX: halfX, minY: -halfY, maxY: halfY, minZ: -halfZ, maxZ: halfZ, tipped };
-    } else {
-      yield { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
-    }
+    yield { ...obstacleBounds(obstacle), minY: obstacle.y, maxY: obstacle.y + obstacle.height };
   }
 }
 
@@ -632,9 +624,9 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       const reach = radius + obstacle.halfWidth + obstacle.halfLength + (loose ? obstacle.height + obstacle.halfWidth + obstacle.halfLength : 0);
       if (Math.abs((loose ? loose.x : obstacle.x) - x) > reach || Math.abs((loose ? loose.z : obstacle.z) - z) > reach) return;
     }
-    if (loose) {
-      const solid = looseBox(obstacle, loose);
-      if (bottom < solid.bounds.maxY && bottom + height >= solid.bounds.minY) {
+    if (loose || (obstacle.kind === 'loose' && obstacle.parts)) {
+      for (const solid of looseShapes(obstacle, loose || undefined)) {
+        if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) continue;
         const footprint = horizontalFootprint(solid);
         const push = body
           ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
@@ -651,23 +643,10 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       if (bottom < bounds.maxY && bottom + height >= bounds.minY) consider(box(bounds));
       return;
     }
-    const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
-    const fall = bench && world.benchFalls.get(bench);
-    if (obstacle.kind === 'patio' && bench && fall) {
-      if (body) return;
-      const pose = tippedBenchPart(obstacle.part, bench, fall);
-      const hy = Math.abs(pose.sine) * pose.halfZ + pose.cosine * pose.halfY;
-      const hz = Math.abs(pose.sine) * pose.halfY + pose.cosine * pose.halfZ;
-      if (bottom < pose.y + hy && bottom + height >= pose.y - hy) {
-        consider(box({ minX: pose.x - pose.halfX, maxX: pose.x + pose.halfX, minZ: pose.z - hz, maxZ: pose.z + hz }));
-      }
-      return;
-    }
     if (bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
     if (body && obstacle.kind === 'fixture' && 'mountable' in obstacle && obstacle.mountable) return;
     const push = pushOutOfObstacle(obstacle, x, z, radius, body);
     if (!push || !body) consider(push);
-    else if (bench) consider({ ...push, bench });
     else if (obstacle.kind === 'hydrant') consider({ ...push, hydrant: obstacle });
     else if (obstacle.kind === 'beach-barrel') consider({ ...push, barrel: obstacle });
     else if (obstacle.kind === 'loose' || obstacle.kind === 'bin') consider({ ...push, loose: obstacle });

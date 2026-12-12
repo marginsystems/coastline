@@ -94,7 +94,7 @@ export interface ShopPatioPiece {
   readonly prop: LooseProp;
   readonly unit: ShopUnit;
   readonly kind: 'table' | 'chair' | 'post';
-  readonly part: PatioPart;
+  readonly part: Omit<PatioPart, 'prop'>;
   readonly yaw: number;
 }
 

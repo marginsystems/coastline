@@ -1,7 +1,6 @@
 import { clamp } from '../math.ts';
 import type { BeachBarrel } from './beach-barrels.ts';
 import type { BeachSign } from './beach-signs.ts';
-import type { CafeBench } from './cafe-patio.ts';
 import type { Knockable } from './loose-props.ts';
 import type { MoundSpec, WorldMap } from './malibu.ts';
 import type { Hydrant, StreetObstacle } from './street-scenery.ts';
@@ -16,7 +15,6 @@ export interface Push {
   readonly nz: number;
   readonly depth: number;
   readonly lamp?: TownLamp;
-  readonly bench?: CafeBench;
   readonly hydrant?: Hydrant;
   readonly barrel?: BeachBarrel;
   readonly sign?: BeachSign;

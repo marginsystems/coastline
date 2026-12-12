@@ -3,7 +3,7 @@ import type { LooseProp } from './loose-props.ts';
 import type { Block } from './world.ts';
 
 export const BEACH_LOT = {
-  styles: 3,
+  styles: 3, joint: 0.014,
   rearDepth: [3.25, 4.85, 6.2],
   planterOffset: CAFE_PATIO.planterOffset,
   planterSize: CAFE_PATIO.planterSize,
@@ -22,34 +22,12 @@ export const BEACH_LOT = {
   binlessStyle: 1,
 } as const;
 
-export interface LotFence {
-  readonly kind: 'fence';
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly yaw: number;
-  readonly halfWidth: number;
-  readonly halfLength: number;
-  readonly height: number;
-}
-
-export interface LotPlanter {
-  readonly kind: 'planter';
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly yaw: number;
-  readonly halfWidth: number;
-  readonly halfLength: number;
-  readonly height: number;
-}
-
 export interface BeachLotLayout {
   readonly block: Block;
   readonly style: number;
   readonly side: 1 | -1;
-  readonly fence: LotFence;
-  readonly planter: LotPlanter;
+  readonly panels: readonly LooseProp[];
+  readonly planter: LooseProp;
   readonly bin: LooseProp | null;
 }
 
@@ -65,14 +43,20 @@ export function planBeachLots(blocks: readonly Block[], ground: (x: number, z: n
     const deckDepth = BEACH_LOT.rearDepth[style] ?? BEACH_LOT.rearDepth[0];
     const fenceHeight = BEACH_LOT.fenceHeight[style] ?? BEACH_LOT.fenceHeight[0];
     const front = block.minZ - BEACH_LOT.sideAhead, back = block.maxZ + deckDepth + BEACH_LOT.sideBehind;
-    const fence: LotFence = {
-      kind: 'fence', x: side > 0 ? block.maxX + BEACH_LOT.boundaryInset : block.minX - BEACH_LOT.boundaryInset, y: 0, z: (front + back) / 2, yaw: 0,
-      halfWidth: BEACH_LOT.postSize / 2, halfLength: (back - front) / 2, height: fenceHeight,
-    };
+    const fx = side > 0 ? block.maxX + BEACH_LOT.boundaryInset : block.minX - BEACH_LOT.boundaryInset;
+    const count = Math.ceil((back - front) / BEACH_LOT.postEvery);
+    const spanZ = (back - front) / count;
+    const panels = Array.from({ length: count }, (_, i): LooseProp => {
+      const z = front + spanZ * (i + 0.5);
+      return {
+        kind: 'loose', model: 'fence-panel', x: fx, y: ground(fx, z), z, yaw: 0,
+        halfWidth: BEACH_LOT.postSize / 2, halfLength: (spanZ - BEACH_LOT.joint) / 2, height: fenceHeight,
+      };
+    });
     const plantX = x - side * span * BEACH_LOT.planterShare, plantZ = block.maxZ + deckDepth + BEACH_LOT.planterOffset;
     const [planterWidth, planterHeight, planterDepth] = BEACH_LOT.planterSize;
-    const planter: LotPlanter = {
-      kind: 'planter', x: plantX, y: ground(plantX, plantZ), z: plantZ, yaw: 0,
+    const planter: LooseProp = {
+      kind: 'loose', model: 'cedar-planter', x: plantX, y: ground(plantX, plantZ), z: plantZ, yaw: 0,
       halfWidth: planterWidth / 2, halfLength: planterDepth / 2, height: planterHeight,
     };
     const [binWidth, binHeight, binDepth] = BEACH_LOT.binSize;
@@ -80,6 +64,6 @@ export function planBeachLots(blocks: readonly Block[], ground: (x: number, z: n
       kind: 'loose', model: 'lot-bin', x: x - side * span * BEACH_LOT.binShare, y: 0, z: block.minZ - binDepth * BEACH_LOT.binAhead, yaw: 0,
       halfWidth: binWidth / 2, halfLength: binDepth / 2, height: binHeight + BEACH_LOT.binLid[1],
     };
-    return { block, style, side, fence, planter, bin };
+    return { block, style, side, panels, planter, bin };
   });
 }

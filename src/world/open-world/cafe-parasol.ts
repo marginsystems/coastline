@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
+import type { LooseProp } from '../../../sim/world/loose-props.ts';
 import type { World } from '../../../sim/world/world.ts';
 import type { propInstances } from './prop-instances.ts';
 
@@ -37,14 +37,18 @@ export function parasolGeometry() {
 }
 
 export function bindParasols(world: World, moving: ReturnType<typeof propInstances>, mesh: THREE.InstancedMesh) {
+  return foldParasols(world.scenery.sidewalk.street.umbrellas, moving, mesh);
+}
+
+export function foldParasols(spots: readonly { readonly prop: LooseProp }[], moving: ReturnType<typeof propInstances>, mesh: THREE.InstancedMesh) {
   const fold = new THREE.Matrix4(), composed = new THREE.Matrix4();
-  world.scenery.sidewalk.street.umbrellas.forEach(({ prop }, i) => {
+  spots.forEach(({ prop }, i) => {
     const upright = new THREE.Matrix4();
     mesh.getMatrixAt(i, upright);
     moving.link(prop, (delta) => {
       const open = THREE.MathUtils.smoothstep(delta.elements[5], 0.38, 0.98);
       const width = THREE.MathUtils.lerp(SHADE.folded, 1, open);
-      const length = THREE.MathUtils.lerp(SHOPFRONT.parasolHeight * 0.94, 1, open);
+      const length = THREE.MathUtils.lerp(prop.height * 0.94, 1, open);
       fold.makeScale(width, length, width);
       composed.multiplyMatrices(delta, upright).multiply(fold);
       mesh.setMatrixAt(i, composed);

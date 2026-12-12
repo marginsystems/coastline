@@ -2,7 +2,6 @@ import { strikeCar, type CarState } from '../car.ts';
 import { M } from '../dmath.ts';
 import { BARREL_FALL } from './beach-barrels.ts';
 import { SIGN_FALL } from './beach-signs.ts';
-import { BENCH_FALL } from './cafe-patio.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
 import { knockLoose, LOOSE_PROPS, looseMass } from './loose-props.ts';
@@ -22,10 +21,8 @@ export type PropResponse = 'solid' | 'topples' | 'breaks' | 'knocked';
 export const PROP_RESPONSE = {
   tree: 'solid',
   planter: 'solid',
-  fence: 'solid',
   'building-trim': 'solid',
   fixture: 'solid',
-  patio: 'topples',
   hydrant: 'topples',
   'beach-barrel': 'topples',
   'beach-sign': 'breaks',
@@ -67,11 +64,6 @@ function breakRule(world: World, push: Push, car: CarState, closing: number): { 
     const speed = M.hypot(car.vx, car.vz);
     world.hydrantFalls.set(push.hydrant, { x: car.vx / speed, z: car.vz / speed, elapsed: 0 });
     return { rule: HYDRANT_FALL, depenetrate: false };
-  }
-  if (push.bench && closing >= BENCH_FALL.breakSpeed) {
-    const direction = Math.abs(car.vz) < closing * 0.1 ? push.bench.outward : car.vz < 0 ? -1 : 1;
-    world.benchFalls.set(push.bench, { direction, elapsed: 0 });
-    return { rule: BENCH_FALL, depenetrate: false };
   }
   if (push.lamp && closing >= LAMP_FALL.breakSpeed) {
     world.lampFalls.set(push.lamp, createLampFall(car.vx, car.vz, closing));

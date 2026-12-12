@@ -1,6 +1,5 @@
 import { supportLoose } from './loose-contact.ts';
 import { M } from '../dmath.ts';
-import type { CafeBench } from './cafe-patio.ts';
 import { looseResting, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
 import type { StreetObstacle } from './street-scenery.ts';
 import type { TownLamp } from './town-fixtures.ts';
@@ -20,7 +19,7 @@ export const PROP_SYNC = {
   senderReach: 60,
 } as const;
 
-export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'bench', 'loose'] as const;
+export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'retired', 'loose'] as const;
 
 export type PropClass = typeof PROP_CLASSES[number];
 
@@ -28,7 +27,6 @@ export type PropState =
   | { readonly c: 'lamp'; readonly i: number; readonly x: number; readonly z: number; readonly rate: number; readonly contactTime: number; readonly t: number }
   | { readonly c: 'mast'; readonly i: number; readonly x: number; readonly z: number; readonly rate: number; readonly contactTime: number; readonly twist: number; readonly t: number }
   | { readonly c: 'sign' | 'barrel' | 'hydrant'; readonly i: number; readonly x: number; readonly z: number; readonly t: number }
-  | { readonly c: 'bench'; readonly i: number; readonly direction: 1 | -1; readonly t: number }
   | {
       readonly c: 'loose'; readonly i: number; readonly x: number; readonly z: number; readonly yaw: number;
       readonly vx: number; readonly vz: number; readonly spin: number; readonly fallX: number; readonly fallZ: number;
@@ -38,8 +36,6 @@ export type PropState =
 interface PropIndex {
   readonly obstacleIds: ReadonlyMap<StreetObstacle, number>;
   readonly lampIds: ReadonlyMap<TownLamp, number>;
-  readonly benchIds: ReadonlyMap<CafeBench, number>;
-  readonly benches: ReadonlyMap<number, CafeBench>;
   readonly layout: string;
 }
 
@@ -49,22 +45,15 @@ function propIndex(world: World): PropIndex {
   const cached = indexes.get(world);
   if (cached) return cached;
   const obstacleIds = new Map<StreetObstacle, number>();
-  const benchIds = new Map<CafeBench, number>();
-  const benches = new Map<number, CafeBench>();
   const counts = new Map<string, number>();
   world.scenery.obstacles.forEach((obstacle, i) => {
     if (!obstacleIds.has(obstacle)) obstacleIds.set(obstacle, i);
     counts.set(obstacle.kind, (counts.get(obstacle.kind) ?? 0) + 1);
-    const bench = obstacle.kind === 'patio' ? obstacle.part.bench : undefined;
-    if (bench && !benchIds.has(bench)) {
-      benchIds.set(bench, i);
-      benches.set(i, bench);
-    }
   });
   const lampIds = new Map<TownLamp, number>();
   world.lampPosts.forEach((lamp, i) => lampIds.set(lamp, i));
   const layout = [`lamp${world.lampPosts.length}`, ...Array.from(counts, ([kind, n]) => `${kind}${n}`)].join('.');
-  const built: PropIndex = { obstacleIds, lampIds, benchIds, benches, layout };
+  const built: PropIndex = { obstacleIds, lampIds, layout };
   indexes.set(world, built);
   return built;
 }
@@ -106,10 +95,6 @@ function propEntries(world: World): PropEntry[] {
       return i === undefined ? null : { c, i, x: f.x, z: f.z, t: f.elapsed };
     } });
   }
-  for (const [bench, f] of world.benchFalls) out.push({ prop: bench, fall: f, state: () => {
-    const i = index.benchIds.get(bench);
-    return i === undefined ? null : { c: 'bench', i, direction: f.direction, t: f.elapsed };
-  } });
   for (const [prop, m] of world.looseMotions) out.push({ prop, fall: m, motion: m, state: () => {
     const i = index.obstacleIds.get(prop);
     return i === undefined ? null : looseState(i, m);
@@ -148,13 +133,6 @@ function placeProp(world: World, state: PropState, settling?: WeakSet<object>): 
     const fall = { x: state.x, z: state.z, rate: state.rate, contactTime: state.contactTime, seconds: state.t };
     world.lampFalls.set(lamp, fall);
     return [lamp, fall];
-  }
-  if (state.c === 'bench') {
-    const bench = propIndex(world).benches.get(state.i);
-    if (!bench || world.benchFalls.has(bench)) return null;
-    const fall = { direction: state.direction, elapsed: state.t };
-    world.benchFalls.set(bench, fall);
-    return [bench, fall];
   }
   const obstacle = world.scenery.obstacles[state.i];
   if (state.c === 'mast') {
@@ -205,7 +183,6 @@ export function encodePropState(s: PropState): number[] {
   const code = PROP_CLASSES.indexOf(s.c);
   if (s.c === 'lamp') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.t)];
   if (s.c === 'mast') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.twist), fin(s.t)];
-  if (s.c === 'bench') return [code, s.i, s.direction, fin(s.t)];
   if (s.c === 'loose') return [code, s.i, fin(s.x), fin(s.z), fin(s.yaw), fin(s.vx), fin(s.vz), fin(s.spin), fin(s.fallX), fin(s.fallZ), 2 * (s.revision - 1) + Number(s.topples), fin(s.t)];
   return [code, s.i, fin(s.x), fin(s.z), fin(s.t)];
 }
@@ -220,13 +197,8 @@ export function decodePropState(world: World, raw: unknown): PropState | null {
   const at = (k: number): number => nums[k] ?? 0;
   const c = PROP_CLASSES[at(0)];
   const i = at(1);
-  if (c === undefined || !Number.isInteger(i) || i < 0) return null;
+  if (c === undefined || c === 'retired' || !Number.isInteger(i) || i < 0) return null;
   const t = clamp(nums[nums.length - 1] ?? 0, 0, PROP_SYNC.maxSeconds);
-  const index = propIndex(world);
-  if (c === 'bench') {
-    if (nums.length !== 4 || !index.benches.has(i)) return null;
-    return { c, i, direction: at(2) < 0 ? -1 : 1, t };
-  }
   if (c === 'lamp' ? i >= world.lampPosts.length : !world.scenery.obstacles[i]) return null;
   const kind = world.scenery.obstacles[i]?.kind;
   const direction = unit(at(2), at(3));

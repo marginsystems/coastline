@@ -1,9 +1,10 @@
+import { cafePanel, planBeachAccess } from './beach-access.ts';
 import { BARREL_FALL, planBeachBarrels, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, planBeachSigns, type BeachSign } from './beach-signs.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
 import { garageApronDistance } from './garage-site.ts';
 import { buildingTrimObstacles } from './building-facade.ts';
-import { BENCH_FALL, planCafePatios, type CafePatio, type PatioPart } from './cafe-patio.ts';
+import { planCafePatios, type CafePatio } from './cafe-patio.ts';
 import { planSidewalk } from './sidewalk.ts';
 import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
@@ -59,12 +60,11 @@ export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly
   | { readonly kind: 'tree'; readonly radius: number }
   | BeachBarrel
   | Hydrant
-  | ({ readonly kind: 'planter' | 'building-trim' | 'fence' } & BoxFootprint)
+  | ({ readonly kind: 'planter' | 'building-trim' } & BoxFootprint)
   | ({ readonly kind: 'bin' } & BoxFootprint)
   | Omit<LooseProp, 'x' | 'y' | 'z' | 'height'>
   | Omit<StreetFixture, 'x' | 'y' | 'z' | 'height'>
   | ({ readonly kind: 'fixture'; readonly mountable?: true } & BoxFootprint)
-  | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
 ));
 
 export interface StreetScenery {
@@ -77,6 +77,8 @@ export interface StreetScenery {
   readonly signalMasts: ReadonlyMap<string, readonly SignalMast[]>;
   readonly cafePatios: readonly CafePatio[];
   readonly furniture: ReturnType<typeof planStreetFurniture>;
+  readonly access: ReturnType<typeof planBeachAccess>;
+  readonly cafePanels: readonly LooseProp[];
   readonly beachLots: readonly BeachLotLayout[];
   readonly obstacles: readonly StreetObstacle[];
 }
@@ -123,14 +125,12 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   const beachSigns = planBeachSigns(world);
   const signalMasts = new Map(crossings.map((crossing) => [crossing.road.id, planSignalMasts(crossing)]));
   const cafePatios = planCafePatios(world.blocks);
+  const access = planBeachAccess(world);
+  const cafePanels = cafePatios.map(({ cafe }) => cafePanel(world, cafe));
   const obstacles: StreetObstacle[] = buildingTrimObstacles(world);
+  obstacles.push(...access.map(({ sign }) => sign), ...cafePanels);
   obstacles.push(...shopfrontObstacles(world));
-  for (const patio of cafePatios) {
-    for (const part of patio.parts) {
-      const { x, y, z, size: [width, height, depth] } = part;
-      obstacles.push({ kind: 'patio', x, y: y - height / 2, z, yaw: 0, height, halfWidth: width / 2, halfLength: depth / 2, part });
-    }
-  }
+  for (const patio of cafePatios) obstacles.push(...patio.bodies);
   obstacles.push(...hydrants, ...beachBarrels, ...beachSigns);
   for (const masts of signalMasts.values()) obstacles.push(...masts);
   for (const spot of trees) {
@@ -153,11 +153,11 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...furniture.loose, ...furniture.fixtures);
   const beachLots = planBeachLots(world.blocks, (x, z) => beachHeightAt(world, x, z));
   for (const lot of beachLots) {
-    obstacles.push(lot.fence, lot.planter);
+    obstacles.push(...lot.panels, lot.planter);
     if (lot.bin) obstacles.push(lot.bin);
   }
   obstacles.push(...world.grocery?.obstacles ?? []);
-  const scenery = { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, beachLots, obstacles };
+  const scenery = { planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
   const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
   return { ...scenery, sidewalk };
 }
@@ -182,10 +182,6 @@ export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof
     bounds.maxX += reach;
     bounds.minZ -= reach;
     bounds.maxZ += reach;
-  }
-  if (obstacle.kind === 'patio' && obstacle.part.bench) {
-    bounds.minZ -= BENCH_FALL.indexMargin;
-    bounds.maxZ += BENCH_FALL.indexMargin;
   }
   return bounds;
 }

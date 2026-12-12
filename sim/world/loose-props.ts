@@ -21,6 +21,7 @@ export const LOOSE_PROPS = {
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
+    'beach-panel': 61, 'cedar-planter': 92, 'picnic-table': 71, 'picnic-bench': 27,
     gondola: 156, 'produce-stand': 96, checkout: 142, 'ice-chest': 146, 'water-pallet': 360, 'wood-pallet': 210,
     'cart-bay': 490, 'cart-return': 109, trolley: 22, 'lot-light': 132, 'market-sign': 155,
     'parking-meter': 34, mailbox: 58, 'street-sign': 14, 'pedestrian-sign': 13, flagpole: 46, bench: 55,
@@ -32,7 +33,15 @@ export const LOOSE_PROPS = {
 
 export type LooseModel = keyof typeof LOOSE_PROPS.masses;
 
+export interface LoosePart {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly size: readonly [number, number, number];
+}
+
 export interface LooseProp {
+  readonly parts?: readonly LoosePart[];
   readonly kind: 'loose';
   readonly model: LooseModel;
   readonly x: number;
@@ -158,4 +167,14 @@ export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
     { x: motion.x + motion.fallX * along, y: (motion.grade ?? prop.y) + up, z: motion.z + motion.fallZ * along },
     multiply(lean, spin), prop.halfWidth, halfHeight, prop.halfLength,
   );
+}
+
+export function looseShapes(prop: Knockable, motion?: LooseMotion) {
+  const box = looseBox(prop, motion);
+  if (prop.kind !== 'loose' || !prop.parts?.length) return [box];
+  const { centre, right, up, forward, rotation } = box;
+  return prop.parts.map(({ x, y, z, size }) => {
+    const at = (axis: 'x' | 'y' | 'z') => centre[axis] + x * right[axis] + y * up[axis] + z * forward[axis];
+    return orientedBox({ x: at('x'), y: at('y'), z: at('z') }, rotation, size[0] / 2, size[1] / 2, size[2] / 2);
+  });
 }

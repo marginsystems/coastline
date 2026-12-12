@@ -49,9 +49,9 @@ test('every breakable class survives the wire and lands on the same prop in anot
   const hydrant = a.scenery.obstacles[obstacleIndex(a, 'hydrant')];
   assert.ok(hydrant?.kind === 'hydrant');
   a.hydrantFalls.set(hydrant, { x: -1, z: 0, elapsed: 0.1 });
-  const patio = a.scenery.obstacles.find((o) => o.kind === 'patio' && o.part.bench);
-  assert.ok(patio?.kind === 'patio' && patio.part.bench);
-  a.benchFalls.set(patio.part.bench, { direction: -1, elapsed: 0.3 });
+  const bench = a.scenery.obstacles.find((o) => o.kind === 'loose' && o.model === 'picnic-bench');
+  assert.ok(bench?.kind === 'loose');
+  a.looseMotions.set(bench, knockLoose(bench, 0, 8, 0, -1, 8));
   const loose = a.scenery.obstacles.find((o) => o.kind === 'loose' || o.kind === 'bin');
   assert.ok(loose && (loose.kind === 'loose' || loose.kind === 'bin'));
   a.looseMotions.set(loose, knockLoose(loose, 10, 0, -1, 0, 8));

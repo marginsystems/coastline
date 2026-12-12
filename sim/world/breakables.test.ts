@@ -6,7 +6,7 @@ import { DT } from '../clock.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { POLE_BREAK, PROP_RESPONSE, type PoleKind } from './breakables.ts';
 import { collideCar } from './drive.ts';
-import { looseMass, looseBox, looseResting, LOOSE_PROPS, type Knockable } from './loose-props.ts';
+import { looseMass, looseBox, looseShapes, looseResting, LOOSE_PROPS, type Knockable } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
 import type { Push } from './push-geometry.ts';
 import type { StreetObstacle } from './street-scenery.ts';
@@ -174,7 +174,7 @@ test('every light prop model is placed, stops a crawling car, and is knocked cle
 
 test('heavy fixtures and planters stay solid at speed', () => {
   const world = buildWorld(MALIBU);
-  for (const kind of ['fixture', 'planter', 'tree', 'fence'] as const) {
+  for (const kind of ['fixture', 'planter', 'tree'] as const) {
     const solid = world.scenery.obstacles.find((obstacle) => obstacle.kind === kind && clearApproach(world, obstacle));
     assert.ok(solid, `no reachable ${kind}`);
     const from = clearApproach(world, solid);
@@ -194,11 +194,19 @@ test('every placed street obstacle has a declared response and a Rapier collider
       kinds.add(obstacle.kind);
       assert.ok(obstacle.kind in PROP_RESPONSE);
       if (obstacle.kind === 'building-trim' || obstacle.kind === 'beach-sign' || obstacle.kind === 'signal-mast') continue;
+      if (obstacle.kind === 'loose' && obstacle.parts) {
+        assert.ok(obstacle.parts.length);
+        for (const shape of looseShapes(obstacle)) {
+          const hit = physics.ray(shape.centre, { x: 0, y: 1, z: 0 }, 0.002);
+          assert.equal(hit?.t, 0, obstacle.model + ' missing part at ' + JSON.stringify(shape.centre));
+        }
+        continue;
+      }
       const y = obstacle.y + obstacle.height / 2;
       const down = physics.ray({ x: obstacle.x, y: y + 3, z: obstacle.z }, { x: 0, y: -1, z: 0 }, 3.2);
       assert.ok(down && down.t < 3.05, `${obstacle.kind} ${'model' in obstacle ? obstacle.model : ''} at ${obstacle.x.toFixed(1)},${obstacle.z.toFixed(1)} has no collider`);
     }
-    for (const kind of ['loose', 'fixture', 'bin', 'planter', 'patio', 'hydrant', 'fence'] as const) assert.ok(kinds.has(kind), `no ${kind} placed`);
+    for (const kind of ['loose', 'fixture', 'bin', 'planter', 'hydrant'] as const) assert.ok(kinds.has(kind), `no ${kind} placed`);
   } finally {
     physics.dispose();
   }
@@ -232,7 +240,8 @@ test('a knocked prop takes its Rapier collider with it', async () => {
     assert.ok(from);
     const top = prop.y + prop.height + 2;
     const down = { x: 0, y: -1, z: 0 };
-    assert.ok(physics.ray({ x: prop.x, y: top, z: prop.z }, down, prop.height + 2.2));
+    const original = looseShapes(prop);
+    for (const { centre } of original) assert.equal(physics.ray(centre, down, 0.002)?.t, 0);
     ram(isolate(world, prop), from, 11, prop.y);
     for (let i = 0; i < 600; i++) stepBreakableProps(world, DT);
     physics.syncStorefronts();
@@ -240,10 +249,12 @@ test('a knocked prop takes its Rapier collider with it', async () => {
     assert.ok(motion);
     const box = looseBox(prop, motion);
     assert.ok(Math.hypot(box.centre.x - prop.x, box.centre.z - prop.z) > 1);
-    const hit = physics.ray({ x: box.centre.x, y: top, z: box.centre.z }, down, top - prop.y + 0.2);
-    assert.ok(hit && Math.abs(top - hit.t - box.bounds.maxY) < 0.05, `collider top ${hit ? top - hit.t : "none"} vs ${box.bounds.maxY}`);
-    const rest = physics.ray({ x: prop.x, y: top, z: prop.z }, down, top - prop.y - 0.05);
-    assert.equal(rest, null);
+    const moved = looseShapes(prop, motion);
+    for (const { centre } of moved) assert.equal(physics.ray(centre, down, 0.002)?.t, 0);
+    const highest = moved.reduce((a, b) => a.bounds.maxY >= b.bounds.maxY ? a : b);
+    const hit = physics.ray({ ...highest.centre, y: top }, down, top - prop.y + 0.2);
+    assert.ok(hit && Math.abs(top - hit.t - highest.bounds.maxY) < 0.05);
+    for (const { centre } of original) assert.equal(physics.ray({ ...centre, y: top }, down, top - prop.y - 0.05), null);
   } finally {
     physics.dispose();
   }

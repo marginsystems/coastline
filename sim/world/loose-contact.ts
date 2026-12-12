@@ -1,5 +1,5 @@
 import { M } from '../dmath.ts';
-import { toppleSpeed, looseBox, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { toppleSpeed, looseBox, looseShapes, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
 import { shopPavingHeight } from './shopfronts.ts';
@@ -56,11 +56,14 @@ export function supportLoose(world: World, prop: Knockable, motion: LooseMotion)
 
 function separate(world: World, prop: Knockable, motion: LooseMotion) {
   for (let pass = 0; pass < CONTACT.passes; pass++) {
-    const box = looseBox(prop, motion);
-    const footprint = horizontalFootprint(box);
-    const { x, z, halfWidth, halfLength } = footprint;
-    const hit = pushOutOfBlocks(world, x, z, M.hypot(halfWidth, halfLength), box.bounds.minY,
-      box.bounds.maxY - box.bounds.minY, footprint, prop);
+    let hit: Push | null = null;
+    for (const box of looseShapes(prop, motion)) {
+      const footprint = horizontalFootprint(box);
+      const { x, z, halfWidth, halfLength } = footprint;
+      const contact = pushOutOfBlocks(world, x, z, M.hypot(halfWidth, halfLength), box.bounds.minY,
+        box.bounds.maxY - box.bounds.minY, footprint, prop);
+      if (contact && (!hit || contact.depth > hit.depth)) hit = contact;
+    }
     if (!hit) break;
     bounce(world, prop, motion, hit);
   }

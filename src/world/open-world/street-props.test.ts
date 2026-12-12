@@ -45,6 +45,9 @@ test('every rendered street placement is a building, and each street collider ha
   const { street } = s;
   const market = new Set(world.grocery?.bodies.values());
   const placed = new Set([
+    ...world.scenery.access.map(({ sign }) => sign), ...world.scenery.cafePanels,
+    ...world.scenery.cafePatios.flatMap(({ parts }) => parts.map((part) => part.prop)),
+    ...world.scenery.beachLots.flatMap(({ panels, planter }) => [...panels, planter]),
     ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
     ...[...street.signs, ...street.pedSigns, ...street.flags, ...street.benches, ...street.meters,
       ...street.mailboxes, ...street.fencePosts, ...street.aFrames, ...street.newsboxes, ...street.utilities,
