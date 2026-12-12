@@ -375,7 +375,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       ctx.fill();
     }
 
-    ctx.font = '700 11px var(--ui-face, sans-serif)';
+    ctx.font = '700 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
