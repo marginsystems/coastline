@@ -51,7 +51,7 @@ export const TOWN = {
   turnFromEnds: 28,
   signalApproach: 4,
   playerLaneReach: 2.1,
-  traffic: [['harbor', 188, 382, 610], ['avenue-0', 118, 414, 830], ['coast-loop', 580, 2860, 3810]],
+  traffic: [['harbor', 188, 382, 610], ['avenue-0', 118, 414, 830], ['coast-loop', 580, 2860, 3810], ['avenue-0', 348], ['avenue-0', 375]],
 } as const;
 
 export const STREET_CROSSING = {

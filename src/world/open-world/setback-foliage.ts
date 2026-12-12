@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { World } from '../../../sim/world/world.ts';
+import { blocksNear, type World, type Block } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 
@@ -61,6 +62,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   mesh.count = 0;
   receiveBuildingSun(mesh);
   const cache = new Map<Rail, Crown[]>();
+  const walls = new Map<Block, Crown[]>();
   let lastX = Infinity, lastZ = Infinity;
   const visible: Crown[] = [];
   function distanceSquared({ matrix }: Crown, x: number, z: number) {
@@ -92,6 +94,16 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
         }
         collect(bed, x, z);
       }
+      for (const index of blocksNear(world, x, z, SHRUBS.end + SHRUBS.step + WALL_REACH)) {
+        const block = world.blocks[index];
+        if (!block) continue;
+        let bed = walls.get(block);
+        if (!bed) {
+          bed = wallBed(world, block);
+          walls.set(block, bed);
+        }
+        collect(bed, x, z);
+      }
       if (visible.length > SHRUBS.budget) {
         visible.sort((a, b) => distanceSquared(a, x, z) - distanceSquared(b, x, z));
         visible.length = SHRUBS.budget;
@@ -112,6 +124,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       customDepth.dispose();
       visible.length = 0;
       cache.clear();
+      walls.clear();
     },
   };
 }
