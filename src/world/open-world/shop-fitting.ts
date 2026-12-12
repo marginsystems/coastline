@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const HARDWARE = {
   brass: 0xd7ad66, black: 0x282829, rubber: 0x27272a, chrome: 0xc3c2b8, frame: 0x67bbb6,
@@ -39,8 +38,8 @@ function pieces() {
 export function entryHardware() {
   const { add, rod, finish } = pieces();
   const { plate, rail, pull, brass, black, chrome, tread } = HARDWARE;
-  add(new THREE.BoxGeometry(1, 0.026, 0.19), [0, 0.07, 0.208], chrome);
-  for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.975, 0.006, 0.018), [0, 0.085, 0.168 + i * 0.036], tread);
+  add(new THREE.BoxGeometry(1, 0.026, 0.19), [0, 0.068, 0.208], chrome);
+  for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.975, 0.006, 0.018), [0, 0.083, 0.168 + i * 0.036], tread);
   for (const y of [0.406, 1.08, 1.96]) {
     rod([-0.469, y - 0.057, rail], [-0.469, y + 0.057, rail], 0.014, chrome);
     for (const u of [-0.492, -0.444]) add(new THREE.BoxGeometry(0.032, 0.087, 0.012), [u, y, plate], brass);
@@ -106,7 +105,7 @@ export function bicycleDisplay() {
     const cable = new THREE.CatmullRomCurve3([new THREE.Vector3(...end), new THREE.Vector3(0.575, y + 0.521, z + side * 0.068), new THREE.Vector3(...crown)]);
     add(new THREE.TubeGeometry(cable, 7, 0.003, 4), [0, 0, 0], d.black);
   }
-  add(new RoundedBoxGeometry(0.194, 0.108, 0.019, 1, 0.006), [0.675, 0.193, 0.421], 0xf4e3bf);
+  add(new THREE.BoxGeometry(0.194, 0.108, 0.019), [0.675, 0.193, 0.421], 0xf4e3bf);
   for (const a of [0.184, 0.198, 0.227]) add(new THREE.BoxGeometry(a > 0.21 ? 0.132 : 0.086, 0.007, 0.002), [0.675, a, 0.431], d.black);
   const geo = finish();
   const uv = geo.getAttribute('uv');

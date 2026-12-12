@@ -15,7 +15,7 @@ import { createLodFade, LOD_CLASS_ATTRIBUTE } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { glassLettering, SHOP_INK } from './shop-glass.ts';
-import { PANE_BROKEN_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
+import { attachPaneAttributes, PANE_BROKEN_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
 import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './facade-glass-hit.ts';
 import { createGlassShards } from './glass-shards.ts';
 import { beachTimber } from './beach-timber.ts';
@@ -588,11 +588,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       detailMats.set(kind, material);
       geometry.setAttribute(LOD_CLASS_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     }
-    if (pane) geometry.setAttribute(ROOM_ACTIVITY_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
-    if (kind === 'window') geometry.setAttribute(SHOP_INK, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
-    if (pane || kind === 'window') {
-      geometry.setAttribute(PANE_BROKEN_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
-    }
+    if (pane || kind === 'window') attachPaneAttributes(geometry, count, pane);
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.name = `Town ${distant ? 'shell' : 'detail'} ${kind}`;
     mesh.frustumCulled = false;

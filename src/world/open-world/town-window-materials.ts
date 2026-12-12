@@ -393,3 +393,9 @@ ${LETTERING_FRAGMENT}
   };
   return { lit, glass, displayGlass, paneDay, paneSeconds };
 }
+
+export function attachPaneAttributes(geometry: THREE.BufferGeometry, count: number, room: boolean) {
+  for (const name of [room ? ROOM_ACTIVITY_ATTRIBUTE : SHOP_INK, PANE_BROKEN_ATTRIBUTE]) {
+    geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+  }
+}
