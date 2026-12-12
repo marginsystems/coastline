@@ -518,7 +518,7 @@ export class CharacterRig {
         active: aimActive, snap, influence: waking ? eased((progress - RECOVERY.settle) / (1 - RECOVERY.settle)) : 1,
         yaw: aimYaw, pitch: aimPitch, armed: armedOnFoot, ads,
         crouch: this.stridePose.crouch, move: this.stridePose.move, lateral: this.stridePose.move * this.stride.cycle.x,
-        forward: this.stride.cycle.z, jog: this.stride.tierWeights.jog ?? 0, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
+        duty: this.stride.cycle.duty, forward: this.stride.cycle.z, jog: this.stride.tierWeights.jog ?? 0, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0, kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);
     }
@@ -558,7 +558,7 @@ export class CharacterRig {
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const onPhone = !!ctx.phone && carry && !gesture && !reloading && legsLead;
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
-    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0);
+    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0, this.chestAim.travelYaw);
 
     if (onPhone) this.handset ??= createPhonePose(this.root);
     this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);

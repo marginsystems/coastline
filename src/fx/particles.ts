@@ -191,9 +191,9 @@ void main(){
   }
 }
 
-export function burst(pool: Particles, x: number, y: number, z: number, count: number, speed: number, colour: readonly [number, number, number]): void {
+export function burst(pool: Particles, x: number, y: number, z: number, count: number, speed: number, colour: readonly [number, number, number], scale = 1): void {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2, lift = Math.random();
-    pool.spawn({ x, y, z, vx: Math.cos(angle) * speed * Math.random(), vy: lift * speed * PARTICLE.burstLift, vz: Math.sin(angle) * speed * Math.random(), life: PARTICLE.burstLifeMin + Math.random() * PARTICLE.burstLifeRange, startSize: PARTICLE.burstStartSize, endSize: PARTICLE.burstEndSize, colour, alpha: 1 });
+    pool.spawn({ x, y, z, vx: Math.cos(angle) * speed * Math.random(), vy: lift * speed * PARTICLE.burstLift, vz: Math.sin(angle) * speed * Math.random(), life: PARTICLE.burstLifeMin + Math.random() * PARTICLE.burstLifeRange, startSize: PARTICLE.burstStartSize * scale, endSize: PARTICLE.burstEndSize * scale, colour, alpha: 1 });
   }
 }

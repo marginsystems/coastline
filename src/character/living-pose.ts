@@ -17,7 +17,7 @@ const REST = {
 } as const;
 
 const SWING = {
-  kneeLead: 0.88, arm: 0.26, wrist: 0.044, drop: 0.37, lift: 0.215, returnLift: 0.065, inward: 0.09,
+  walkLead: 0.19, pendulum: 0.156, walkDrop: 0.555, walkInward: 0.019, relaxed: 0.65, kneeLead: 0.88, arm: 0.26, wrist: 0.044, drop: 0.37, lift: 0.215, returnLift: 0.065, inward: 0.09,
   elbow: 0.055, trail: 0.50, elbowDrop: 0.21, effort: 0.9, sprint: 0.055, width: 0.046,
 } as const;
 
@@ -163,18 +163,19 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
       const run = smooth(speed, MOVE.casualSpeed, MOVE.walkSpeed);
       const sprint = smooth(speed, MOVE.walkSpeed, MOVE.sprintSpeed);
       const direction = (p.vx * forward.x + p.vz * forward.z) / Math.max(1, speed);
-      const weight = run * smooth(direction, 0, 1) * SWING.effort;
+      const walk = smooth(speed, 0, MOVE.casualSpeed) * (1 - run);
+      const weight = (walk * SWING.relaxed + run * SWING.effort) * smooth(direction, 0, 1);
       if (weight > 0) {
-        const beat = Math.cos(stridePhase * Math.PI * 2 + SWING.kneeLead);
+        const beat = Math.cos(stridePhase * Math.PI * 2 + mix(SWING.walkLead, SWING.kneeLead, run));
         for (const key of ['L', 'R'] as const) {
           const arm = body.arms[key], sign = key === 'L' ? 1 : -1;
           const drive = -sign * beat;
           arm.upper.getWorldPosition(target);
           pole.copy(target).addScaledVector(side, sign * SWING.elbow).addScaledVector(forward, -SWING.trail);
           pole.y -= SWING.elbowDrop;
-          target.addScaledVector(forward, SWING.wrist + drive * (SWING.arm + SWING.sprint * sprint));
-          target.addScaledVector(side, sign * (SWING.width - SWING.inward * Math.max(0, drive)));
-          target.y += (drive > 0 ? SWING.lift : SWING.returnLift) * drive * drive - SWING.drop;
+          target.addScaledVector(forward, SWING.wrist + drive * mix(SWING.pendulum, SWING.arm + SWING.sprint * sprint, run));
+          target.addScaledVector(side, sign * (SWING.width - mix(SWING.walkInward, SWING.inward, run) * Math.max(0, drive)));
+          target.y += (drive > 0 ? SWING.lift : SWING.returnLift) * drive * drive * run - mix(SWING.walkDrop, SWING.drop, run);
           twoBoneIK(arm, target, pole, weight);
         }
       }

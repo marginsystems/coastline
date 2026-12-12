@@ -25,8 +25,14 @@ test('side steps open the hips toward travel without turning the player broadsid
   assert.ok(Math.abs(headingFor(Math.PI)) < 1e-9);
   for (let a = -Math.PI; a <= Math.PI; a += 0.05) {
     assert.ok(Math.abs(headingFor(a)) <= LOCOMOTION_TUNING.maxLegsOffAimRadians);
-    assert.ok(Math.abs(headingFor(a)) < Math.PI / 6);
+    if (Math.abs(a) >= Math.PI / 2) assert.ok(Math.abs(headingFor(a)) < Math.PI / 6);
   }
+});
+
+test('forward diagonals point both knees down the lane and mirror across the aim line', () => {
+  const diagonal = Math.PI / 4;
+  assert.ok(Math.abs(headingFor(diagonal) - diagonal) < 0.09);
+  assert.equal(headingFor(-diagonal), -headingFor(diagonal));
 });
 
 test('a reversal redirects the stride without rewinding the animation', () => {

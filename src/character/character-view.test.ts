@@ -518,3 +518,42 @@ test('a jump, fresh draw and curb drop preserve the outgoing motion', async () =
   assert.ok(rig.root.position.y < 0.09);
   rig.dispose(scene);
 });
+
+test('forward diagonal strides keep the knees in their lanes, rotate the chest and hold the plant', async () => {
+  const { player, frame, bone, position, rig } = await character();
+  const chest = bone('DEF-spine003'), q = new THREE.Quaternion();
+  const across = new THREE.Vector3(1, 0, 0).applyQuaternion(chest.getWorldQuaternion(q).invert());
+  for (const weapon of [null, 'ar'] as const) {
+    for (const speed of [MOVE.casualSpeed, MOVE.walkSpeed, MOVE.sprintSpeed]) {
+      for (const sign of [1, -1]) {
+        const lane = new THREE.Vector3(1, 0, -sign).normalize();
+        player.vx = sign * speed * Math.SQRT1_2;
+        player.vz = speed * Math.SQRT1_2;
+        player.sprinting = speed === MOVE.sprintSpeed;
+        player.wishing = true;
+        let low = Infinity, high = -Infinity, count = 0;
+        let plant: THREE.Vector3 | undefined;
+        for (let i = 0; i < 100; i++) {
+          player.x += player.vx / 60;
+          player.z += player.vz / 60;
+          frame({ weapon, ground: () => 0 });
+          if (i < 30) continue;
+          const knees = position('DEF-shinL').sub(position('DEF-shinR')).dot(lane);
+          const feet = position('DEF-footL').sub(position('DEF-footR')).dot(lane);
+          assert.ok(knees > 0.13 && knees < 0.35 && feet > 0.1, [weapon, speed, sign, knees, feet].join(' '));
+          const side = across.clone().applyQuaternion(chest.getWorldQuaternion(q));
+          const angle = Math.atan2(-side.z, side.x);
+          low = Math.min(low, angle);
+          high = Math.max(high, angle);
+          const toe = position('DEF-toeL');
+          if (plant && rig.gaitContact.L) {
+            assert.ok(Math.hypot(toe.x - plant.x, toe.z - plant.z) < 0.003);
+            count++;
+          }
+          plant = rig.gaitContact.L ? toe : undefined;
+        }
+        assert.ok(count >= 8 && high - low > 0.26, [speed, sign, count, high - low].join(' '));
+      }
+    }
+  }
+});

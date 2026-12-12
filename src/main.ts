@@ -1,3 +1,4 @@
+import { createEjectionFrame } from './character/ejection-frame.ts';
 import { crashScale } from '../sim/ejection.ts';
 import './styles/hud.css';
 import './styles/dashboard.css';
@@ -38,6 +39,7 @@ import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor, distantRig } from './character/ground-probe.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
+import { createWindshieldBurst } from './fx/windshield.ts';
 import { createThrowableFx } from './fx/throwable-fx.ts';
 import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import { createWorldFx } from './fx/world-fx.ts';
@@ -297,8 +299,9 @@ async function boot(): Promise<void> {
   const wheelYOffsets = new Float32Array(4);
   const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
   const groundProbe = groundProbeFor(sim.world, sim.builds);
-
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
+  const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
+  const ejection = createEjectionFrame();
   let accumulator = 0;
   let lastFrameMs = performance.now();
   let lastCarInput = IDLE_INPUT;
@@ -433,9 +436,14 @@ async function boot(): Promise<void> {
       const gearBefore = hv?.car.gear ?? 0;
       const fromX = hv?.car.x ?? 0;
       const fromZ = hv?.car.z ?? 0;
-
+      const intact = isDriving && hv && !hv.car.structure?.glass;
+      ejection.capture(sim.primaryHuman().player);
       const events = sim.step(frames);
       const recovering = sim.primaryHuman().player;
+      if (isDriving && recovering.ragdoll?.ejected) {
+        accumulator = DT + (accumulator - DT) * crashScale(recovering);
+        if (hv && intact) glass.burst(hv);
+      }
       if (recovering.recovery > 0 || recovering.ragdoll?.ejected) {
         controls.yaw = recovering.yaw;
         controls.pitch = recovering.pitch;
@@ -475,6 +483,7 @@ async function boot(): Promise<void> {
     const alpha = accumulator / DT;
     const human = sim.primaryHuman();
     const player = human.player;
+    const presented = ejection.sample(player, alpha);
     const heroVeh = activeVehicle();
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
@@ -569,7 +578,7 @@ async function boot(): Promise<void> {
     hudRoot.classList.toggle('recovering', player.recovery > 0);
     const activeW = activeWeapon(human.inv);
     cameraRig.update(
-      stage.camera, player, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
+      stage.camera, presented, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
       activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
       controls.freeLookYaw + human.recoilYaw, controls.freeLookPitch, human.recoilPitch, dt,
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
@@ -641,6 +650,7 @@ async function boot(): Promise<void> {
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain);
+    glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 
     for (const h of sim.humans.values()) {
@@ -650,7 +660,7 @@ async function boot(): Promise<void> {
       rig.update({
         dt,
         simDt: steps * DT,
-        player: h.player,
+        player: h === human ? presented : h.player,
         weapon: h.id === 1 && phone.open ? null : activeWeapon(h.inv)?.id ?? null,
         phone: h.id === 1 && phone.open,
         activeHeal: h.inv.using ? h.inv.using.heal : null,

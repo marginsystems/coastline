@@ -68,6 +68,7 @@ export const FLEET_LOOK = {
   boostRearOffset: 0.08,
   headColour: [2.15, 2.0, 1.65],
   headSize: 0.34,
+  lampCrush: 0.36,
   lampHeight: 0.68,
   lampEdgeShare: 0.68,
 } as const;
@@ -366,11 +367,12 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           const pipe = pipes[pipes.length > 1 ? Math.floor(seconds * FLEET_LOOK.pipePulseHz) % pipes.length : 0] ?? fallbackPipe;
           exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed }, pipe);
         }
-        const tailSize = car.dim ? FLEET_LOOK.dimLampSize : car.braking ? FLEET_LOOK.brakeSize : FLEET_LOOK.tailSize;
+        const broken = car.structure && (car.structure.debris.nose || car.structure.crush.nose > FLEET_LOOK.lampCrush);
+        const tailSize = car.dim || (car.structure && (car.structure.debris.tail || car.structure.crush.tail > FLEET_LOOK.lampCrush)) ? FLEET_LOOK.dimLampSize : car.braking ? FLEET_LOOK.brakeSize : FLEET_LOOK.tailSize;
         const tailTint = car.braking && !car.dim ? brake : tail;
         for (const side of SIDES) {
           toWorld(side * halfWidth * FLEET_LOOK.lampEdgeShare, FLEET_LOOK.lampHeight, front);
-          light(heads, i * 2 + (side > 0 ? 1 : 0), car.dim ? FLEET_LOOK.dimLampSize : FLEET_LOOK.headSize, head);
+          light(heads, i * 2 + (side > 0 ? 1 : 0), car.dim || broken ? FLEET_LOOK.dimLampSize : FLEET_LOOK.headSize, head);
           toWorld(side * halfWidth * FLEET_LOOK.lampEdgeShare, FLEET_LOOK.lampHeight, rear);
           light(tails, i * 2 + (side > 0 ? 1 : 0), tailSize, tailTint, FLEET_LOOK.tailHeightShare);
         }

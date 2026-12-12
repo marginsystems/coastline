@@ -7,7 +7,7 @@ export const LOCOMOTION_TUNING = {
   moveStartsAtSpeed: 0.14,
   moveFullOverSpeed: 0.85,
   directionHeldBelowSpeed: 0.35,
-  maxLegsOffAimRadians: 0.49,
+  maxLegsOffAimRadians: 0.71,
   directionRate: 72,
   tierSpeedFallPerSecond: 8,
   wishHoldsStrideSeconds: 0.2,
@@ -105,7 +105,7 @@ export function createStride(): Stride {
         const follow = standing > L.standingSecondsThatRestartStride ? 1 : 1 - Math.exp(-L.directionRate * dt);
         cycle.x += (Math.sin(dir) - cycle.x) * follow;
         cycle.z += (Math.cos(dir) - cycle.z) * follow;
-        legsOffset = headingFor(dir);
+        legsOffset = headingFor(Math.atan2(cycle.x, cycle.z));
       }
       const moveBySpeed = clamp01((I.speed - L.moveStartsAtSpeed) / L.moveFullOverSpeed);
       slowFor = moveBySpeed >= 1 ? 0 : slowFor + dt;

@@ -5,13 +5,13 @@ import type { LocomotionTier, TierWeights } from './locomotion.ts';
 
 const SECTORS = [
   { name: 'F', yaw: 0, reach: 1, width: 0.068, stagger: 0, fold: 1 },
-  { name: 'FL', yaw: 0.46, reach: 0.94, width: 0.081, stagger: -0.027, fold: 0.9 },
+  { name: 'FL', yaw: 0.706, reach: 0.985, width: 0.073, stagger: -0.006, fold: 0.99 },
   { name: 'L', yaw: 0.49, reach: 0.683, width: 0.213, stagger: 0.021, fold: 0.44 },
   { name: 'BL', yaw: -0.42, reach: 0.84, width: 0.094, stagger: 0.037, fold: 0.39 },
   { name: 'B', yaw: 0, reach: 0.9, width: 0.083, stagger: 0, fold: 0.46 },
   { name: 'BR', yaw: 0.42, reach: 0.84, width: 0.094, stagger: -0.037, fold: 0.39 },
   { name: 'R', yaw: -0.49, reach: 0.683, width: 0.213, stagger: -0.021, fold: 0.44 },
-  { name: 'FR', yaw: -0.46, reach: 0.94, width: 0.081, stagger: 0.027, fold: 0.9 },
+  { name: 'FR', yaw: -0.706, reach: 0.985, width: 0.073, stagger: 0.006, fold: 0.99 },
 ] as const;
 
 const CYCLES = {

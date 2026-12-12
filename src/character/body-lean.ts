@@ -7,7 +7,9 @@ export const CHEST_AIM = {
   blendRate: 14, shoulderAngle: -0.24, adsAngle: -0.31, pitchShare: 0.43,
   sideLean: 0.22, maxPitch: 1.16, maxSpineTurn: 1.26, neckShare: 0.42,
   upright: -0.19, crouchPitch: 0.33, runPitch: 0.24, idlePitch: 0.045,
-  drivePitch: 0.19, sprintPitch: 0.049, travelPitch: 0.085, adsBrace: 0.46, shoulderSwing: 0.14, freeSwing: 0.19, shoulderRoll: 0.055, compression: 0.043, loadLag: 0.46, armLead: 0.68,
+  drivePitch: 0.19, sprintPitch: 0.049, travelPitch: 0.085, adsBrace: 0.46, shoulderSwing: 0.16, freeSwing: 0.19, shoulderRoll: 0.055, compression: 0.043, loadLag: 0.46, armLead: 0.68,
+  walkTurn: 0.29, runTurn: 0.39, armedTurn: 0.31, release: 0.64, supportLag: 0.35,
+  bank: 0.31, strideBank: 0.032, followHz: 3.8, followDamping: 0.84, headFollow: 0.26,
   headBias: 0.035, yawRate: 9, pitchRate: 8, lookDamping: 0.93,
 } as const;
 
@@ -97,6 +99,7 @@ interface LookInput {
   readonly lateral: number;
   readonly forward: number;
   readonly phase: number;
+  readonly duty: number;
   readonly sprint: number;
   readonly jog: number;
   readonly move: number;
@@ -105,7 +108,7 @@ interface LookInput {
 }
 
 export function createChestAim() {
-  const yaw = motionSpring(), pitch = motionSpring(), lean = motionSpring();
+  const yaw = motionSpring(), pitch = motionSpring(), lean = motionSpring(), turn = motionSpring();
   const current = new THREE.Quaternion(), target = new THREE.Quaternion();
   const axis = new THREE.Vector3(), angles = new THREE.Euler(0, 0, 0, 'YXZ');
   let blend = 0, shoulder = 0, sight = 0;
@@ -126,6 +129,7 @@ export function createChestAim() {
   }
 
   return {
+    get travelYaw() { return turn.value * blend; },
     apply(dt: number, input: LookInput, spines: readonly THREE.Bone[], head: THREE.Bone | null) {
       const C = CHEST_AIM, chest = spines[spines.length - 1];
       const k = input.snap ? 1 : approach(C.blendRate, dt);
@@ -136,6 +140,7 @@ export function createChestAim() {
         yaw.reset(input.yaw);
         pitch.reset(input.pitch);
         lean.reset();
+        turn.reset();
       }
       if (blend < 0.001 || !chest) return;
       const facing = yaw.step(yaw.value + wrapAngle(input.yaw - yaw.value), C.yawRate, C.lookDamping, dt);
@@ -144,18 +149,29 @@ export function createChestAim() {
       const running = input.move * (1 - input.crouch * 0.72);
       const swing = running * (1 - sight * 0.78) * (1 - input.reload * 0.65);
       const pace = input.jog + input.sprint;
-      const drive = (C.runPitch + C.travelPitch * pace + C.drivePitch * input.forward * pace
+      const diagonal = THREE.MathUtils.smoothstep(input.forward, 0, Math.SQRT1_2);
+      const forward = input.forward > 0 ? diagonal : input.forward;
+      const freedom = (1 - sight) * (1 - input.reload) * (1 - input.crouch);
+      const follow = input.armed ? C.armedTurn * (0.57 + pace * 0.43) : THREE.MathUtils.lerp(C.walkTurn, C.runTurn, pace);
+      const direction = input.lateral * diagonal * freedom;
+      const travel = turn.step(direction * follow, C.followHz, C.followDamping, dt);
+      const open = shoulder * (1 - running * freedom * diagonal * C.release);
+      const drive = (C.runPitch + C.travelPitch * pace + C.drivePitch * forward * pace
         + C.sprintPitch * input.sprint) * (1 - sight * C.adsBrace);
-      const roll = lean.step(-input.lateral * C.sideLean * (1 - sight * C.adsBrace), 3.6, 0.86, dt) + swing * Math.sin(beat) * C.shoulderRoll;
-      const incline = C.upright + C.idlePitch + input.crouch * C.crouchPitch + running * drive + C.compression * swing * Math.sin(beat * 2 - C.loadLag);
+      const load = beat - Math.PI * input.duty - C.supportLag;
+      const bank = input.lateral * C.sideLean * (1 - diagonal * (1 - C.bank)) * (1 - sight * C.adsBrace);
+      const roll = lean.step(-bank, 3.6, 0.86, dt)
+        + swing * (Math.sin(beat) * C.shoulderRoll - Math.cos(load) * C.strideBank);
+      const incline = C.upright + C.idlePitch + input.crouch * C.crouchPitch + running * drive
+        + C.compression * swing * Math.cos(load * 2) * (0.55 + 0.45 * pace);
       const arc = input.armed ? C.shoulderSwing : C.freeSwing;
       const lead = input.armed ? -C.loadLag : C.armLead * pace;
-      const twist = swing * Math.cos(beat + lead) * arc * input.forward;
-      target.setFromEuler(angles.set(incline - elevation * C.pitchShare - input.kick, facing + shoulder + twist - input.reload * 0.2, roll, 'YXZ'));
+      const twist = swing * Math.cos(beat + lead) * arc * forward;
+      target.setFromEuler(angles.set(incline - elevation * C.pitchShare - input.kick, facing + travel + open + twist - input.reload * 0.2, roll, 'YXZ'));
       distribute(chest, spines, C.maxSpineTurn);
       if (head) {
         const neck = head.parent;
-        target.setFromEuler(angles.set(C.headBias - elevation + input.reload * 0.25, facing, roll * 0.18 - sight * 0.045, 'YXZ'));
+        target.setFromEuler(angles.set(C.headBias - elevation + input.reload * 0.25, facing + travel * C.headFollow, roll * 0.18 - sight * 0.045, 'YXZ'));
         distribute(head, neck instanceof THREE.Bone ? [neck, head] : [head], C.maxSpineTurn, true);
       }
     },

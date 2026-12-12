@@ -204,15 +204,20 @@ export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: 
   };
 }
 
+export function ragdollTravel(p: PlayerState, elapsed: number) {
+  const clearance = p.ragdoll?.ejected ? clamp(1 - elapsed / MOVE.windshieldClear, 0, 1) : 0;
+  const held = (p.vx * M.cos(p.yaw) - p.vz * M.sin(p.yaw)) * clearance;
+  return { vx: p.vx - held * M.cos(p.yaw), vz: p.vz + held * M.sin(p.yaw) };
+}
+
 export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boolean {
   const rd = p.ragdoll;
   if (!rd) return false;
   rd.elapsed += dt;
   p.vy -= MOVE.gravity * dt;
-  const clearance = rd.ejected ? clamp(1 - rd.elapsed / MOVE.windshieldClear, 0, 1) : 0;
-  const held = (p.vx * M.cos(p.yaw) - p.vz * M.sin(p.yaw)) * clearance;
-  const nx = p.x + (p.vx - held * M.cos(p.yaw)) * dt;
-  const nz = p.z + (p.vz + held * M.sin(p.yaw)) * dt;
+  const { vx, vz } = ragdollTravel(p, rd.elapsed);
+  const nx = p.x + vx * dt;
+  const nz = p.z + vz * dt;
   const ny = p.y + p.vy * dt;
   const blocked = world.blockedAt(nx, Math.max(ny + 0.25, p.y + 0.25), nz, 0.9);
   if (blocked) {

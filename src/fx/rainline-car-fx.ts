@@ -57,7 +57,7 @@ export const CAR_FX = {
   hoodSparkRiseSpan: 2.4,
   hoodSparkLifeMin: 0.2,
   hoodSparkLifeSpan: 0.22,
-  hoodSparkStartSize: 0.14,
+  hoodSparkStartSize: 0.045,
   hoodSparkEndSize: 0.02,
   hoodFlameRiseMin: 1.3,
   hoodFlameRiseSpan: 1.4,
@@ -76,6 +76,7 @@ export const CAR_FX = {
   debrisPerImpactSpeed: 0.8,
   debrisSpeedShare: 0.5,
   impactContactHeight: 0.5,
+  impactSparkScale: 0.19,
 } as const;
 
 export interface CarSurfaceFxSample {
@@ -224,7 +225,7 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
       const shake = clamp(impact / 16, 0.15, 1);
       const contact = bodyContact(car, car.impactNx, car.impactNz);
       point.set(contact.x, airY + CAR_FX.impactContactHeight, contact.z);
-      burst(sparks, point.x, point.y, point.z, Math.round(clamp(impact * 2, 6, 40)), 4 + impact * 0.4, [3.2, 1.6, 0.4]);
+      burst(sparks, point.x, point.y, point.z, Math.round(clamp(impact * 2, 6, 40)), 4 + impact * 0.4, [3.2, 1.6, 0.4], CAR_FX.impactSparkScale);
       if (impact > CAR.damageFreeImpact) {
         if (!car.structure) carVisual.damage.hit(contact.sideways, contact.forwards, impact);
         if (impact >= CAR_FX.debrisFromImpact) {

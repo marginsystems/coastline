@@ -118,7 +118,7 @@ export interface GunHold {
     reloadProgress: number,
     arms: ArmsBySide | null,
     spine: THREE.Bone | null,
-    phase: number, speed?: number,
+    phase: number, speed?: number, travelYaw?: number,
   ): void;
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
@@ -227,7 +227,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
     kick(amount) {
       motion.kick(amount);
     },
-    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase, speed = 0) {
+    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase, speed = 0, travelYaw = 0) {
       const cp = Math.cos(pitch);
       fwd.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize();
       left.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -303,6 +303,11 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         return;
       }
       pivot.visible = true;
+      const carryTurn = travelYaw * lowReady * (1 - swap.sight);
+      fwd.applyAxisAngle(vertical, carryTurn);
+      left.applyAxisAngle(vertical, carryTurn);
+      up.applyAxisAngle(vertical, carryTurn);
+      right.copy(left).negate();
       const spec = HOLD_SPECS[currentId];
 
       const collar = arms.L.upper.parent;

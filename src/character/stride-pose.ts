@@ -45,7 +45,7 @@ export function createStridePose(): StridePose {
       const { duty, z } = stride.cycle;
       const pace = (stride.tierWeights.jog ?? 0) + (stride.tierWeights.sprint ?? 0);
       const push = THREE.MathUtils.lerp(POSE.walkRoll, POSE.runRoll, pace) + (POSE.sprintRoll - POSE.runRoll) * (stride.tierWeights.sprint ?? 0);
-      const intensity = gaitDriven ? move * Math.max(0, z) * (1 - crouch) : 0;
+      const intensity = gaitDriven ? move * smooth(z, 0, Math.SQRT1_2) * (1 - crouch) : 0;
       for (const side of ['L', 'R'] as const) {
         const swing = stride.swing[side];
         const phase = (stride.phase + (side === 'L' ? 0 : 0.5)) % 1;
