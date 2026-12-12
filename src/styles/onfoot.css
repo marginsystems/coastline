@@ -414,7 +414,7 @@
   background: rgba(8, 10, 18, 0.72);
   border: 1px solid rgba(243, 246, 251, 0.14);
   backdrop-filter: blur(8px);
-  transition: border-color var(--spring-snappy-ms) var(--spring-snappy);
+  transition: border-color var(--spring-snappy-ms) var(--spring-snappy), opacity var(--spring-snappy-ms) var(--spring-snappy);
 }
 
 .of-vitals[data-low-hp='on'] {
@@ -727,4 +727,17 @@
     flex-wrap: wrap;
     justify-content: center;
   }
+}
+
+:where(.hud) :where(.of-hotbar, .of-stats, .score, .radar, .minimap, .drift, .radio, .speedo) {
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.hud.recovering .of-hotbar,
+.hud.recovering .of-vitals,
+.hud.recovering .of-stats,
+.hud.recovering .speedo,
+.hud.recovering :is(.score, .radar, .minimap, .drift, .radio) {
+  opacity: 0;
+  pointer-events: none;
 }

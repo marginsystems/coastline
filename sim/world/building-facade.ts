@@ -1,3 +1,4 @@
+import { WARD } from './hospital.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
 import { mulberry32 } from '../rng.ts';
@@ -120,8 +121,9 @@ export function buildingFrontage(world: WorldLayout, block: Block) {
   const height = kind === 'office' || kind === 'tower' ? Math.min(FACADE.podium, block.height) : block.height;
   const form = world.facades.get(block)?.form ?? towerFacadeStyle(x, z);
   const storefront = world.storefronts.get(block);
-  const yaw = storefront?.yaw ?? world.homes.get(block)?.yaw ?? facingRoad(world, x, z);
-  return { x, z, width, depth, height, form, yaw, entryWidth: storefront?.width ?? 0 };
+  const hospital = world.hospitals.has(block);
+  const yaw = hospital ? 0 : storefront?.yaw ?? world.homes.get(block)?.yaw ?? facingRoad(world, x, z);
+  return { x, z, width, depth, height, form, yaw, entryWidth: hospital ? WARD.width : storefront?.width ?? 0 };
 }
 
 type Frontage = ReturnType<typeof buildingFrontage>;

@@ -448,7 +448,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const home = kind === 'house' ? coastalHomeByForm(form) : null;
     const tint = new THREE.Color(home?.walls ?? palette(kind, tone))
       .multiply(new THREE.Color(BUILDINGS.finishTints[look?.finish ?? 0] ?? BUILDINGS.finishTints[0])).getHex();
-    const storefront = world.storefronts.get(block);
+    const storefront = world.storefronts.get(block) ?? world.hospitals.get(block);
     const homePlan = world.homes.get(block);
     const rooms = homePlan && home ? buildHomeInterior(homePlan, home, form, tint, homeCount++) : null;
     const firedBrick = (kind === 'warehouse' || kind === 'shop') && (look?.finish ?? 0) % 2 === 1;

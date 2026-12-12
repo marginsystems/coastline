@@ -116,7 +116,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     const me = deps.sim.primaryHuman();
     const modeKind = me.player.mode.kind;
     const driving = modeKind === 'driving';
-    const onFoot = canUseOnFootShortcut(modeKind, me.player.alive);
+    const onFoot = canUseOnFootShortcut(modeKind, me.player.alive) && me.player.recovery <= 0;
     if (e.code === 'Escape') {
       e.preventDefault();
       if (!deps.hud.menu.isOpen && deps.lobbyBoard.open) {
@@ -189,9 +189,8 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
         deps.setBuildKind(null);
         deps.controls.queueCommand({ kind: 'quick-heal' });
       }
-    } else if (e.code === 'KeyN' && !driving && !me.player.alive) {
+    } else if (e.code === 'KeyN' && deps.sim.mode === 'freeroam' && !driving && !me.player.alive) {
       deps.controls.queueCommand({ kind: 'respawn' });
-      deps.hud.toast('Respawned on Main Street', 'good');
     } else if (onFoot && (e.code === 'KeyB' || e.code === 'Digit8')) {
       const next = deps.getBuildKind() ? null : 'wall';
       deps.setBuildKind(next);

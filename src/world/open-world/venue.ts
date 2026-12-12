@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildHospitals } from './hospitals.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import { onAnyRoad, ROADS, type Road } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings, TOWN } from '../../../sim/world/town.ts';
@@ -568,6 +569,8 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
   const group = new THREE.Group();
+  const hospitals = buildHospitals(world);
+  group.add(hospitals.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
@@ -607,6 +610,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;
+      hospitals.update(view.x, view.z, elapsed);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
       streets.detail(view.x, view.z, detailReach);

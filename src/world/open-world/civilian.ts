@@ -17,6 +17,7 @@ const CAST = {
   hair: [0x342322, 0x965937, 0x503329, 0xd09856, 0x52463c, 0x261e26],
   man: ['SimpleParted', 'Buzzed'],
   woman: ['Long', 'Buns', 'BuzzedFemale'],
+  scrubs: 0x20babc, coat: 0xffffff, uniform: 0x165b7e,
   maleScale: 0.976, femaleScale: 0.955,
   heel: 0.09, toe: 0.018, clearance: 0.007, soleBand: 0.022,
   sitting: 0.155, ankleForward: 0.74, kneeHeight: 0.9,
@@ -25,7 +26,7 @@ const CAST = {
 } as const;
 
 type Frame = 'man' | 'woman';
-export type CivilianStyle = 'street' | 'balcony' | 'seated' | 'beach';
+export type CivilianStyle = 'street' | 'balcony' | 'seated' | 'beach' | 'nurse' | 'doctor';
 
 export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
   const clips = new Map(assets.clips);
@@ -96,16 +97,40 @@ function soles(geometry: THREE.BufferGeometry) {
   return indices;
 }
 
+function createUniform(style: 'nurse' | 'doctor') {
+  const group = new THREE.Group();
+  const piece = (x: number, y: number, z: number, geo: THREE.BufferGeometry, color: number) => {
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color }));
+    mesh.position.set(x, y, z);
+    mesh.layers.set(UNREFLECTED_LAYER);
+    group.add(mesh);
+  };
+  piece(0.09, -0.08, 0.145, new THREE.BoxGeometry(0.092, 0.071, 0.009), CAST.coat);
+  piece(0.09, -0.05, 0.152, new THREE.BoxGeometry(0.094, 0.016, 0.009), CAST.uniform);
+  piece(0.064, -0.084, 0.152, new THREE.BoxGeometry(0.026, 0.032, 0.009), CAST.scrubs);
+  if (style === 'doctor') {
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.07, -0.18, 0.15), new THREE.Vector3(-0.11, 0.02, 0.11),
+      new THREE.Vector3(0, 0.065, -0.09), new THREE.Vector3(0.11, 0.02, 0.11), new THREE.Vector3(0.028, -0.14, 0.15),
+    ]);
+    piece(0, 0, 0, new THREE.TubeGeometry(path, 24, 0.009, 6), CAST.uniform);
+    piece(-0.07, -0.18, 0.15, new THREE.CylinderGeometry(0.031, 0.031, 0.016, 10).rotateX(Math.PI / 2), 0x94a2b4);
+  }
+  return group;
+}
+
 function createCivilian(cast: Cast, frame: Frame) {
   const root = new THREE.Group();
   const model = cloneSkinned(cast[frame]);
   root.add(model);
   root.name = 'Coastline resident';
+  const patterns = new Map<THREE.MeshStandardMaterial, THREE.Texture | null>();
   const parts: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   model.traverse((mesh) => {
     if (!(mesh instanceof THREE.SkinnedMesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) return;
     mesh.material = mesh.material.clone();
     makeCharacterReadable(mesh.material);
+    patterns.set(mesh.material, mesh.material.map);
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.layers.set(UNREFLECTED_LAYER);
@@ -123,6 +148,8 @@ function createCivilian(cast: Cast, frame: Frame) {
   const head = joint('head'), hip = joint('hips');
   const shoes = parts.find((part) => part.name === 'Peasant_Feet');
   const samples = shoes ? soles(shoes.geometry) : [];
+  const chest = joint('spine003');
+  let insignia: THREE.Group | undefined;
   const legs = (['L', 'R'] as const).map((side) => ({
     upper: joint('thigh' + side), lower: joint('shin' + side), end: joint('foot' + side), toe: joint('toe' + side),
   }));
@@ -145,15 +172,20 @@ function createCivilian(cast: Cast, frame: Frame) {
   let lastSeed = -1, lastStyle: CivilianStyle | undefined, sampled = -Infinity;
   function dress(packed: number, style: CivilianStyle) {
     const haircut = choice(CAST[frame], packed >>> 6);
-    const shirt = choice(style === 'street' || style === 'balcony' ? CAST.shirts : CAST.beach, packed >>> 13);
+    const medical = style === 'doctor' || style === 'nurse';
+    const shirt = medical ? style === 'doctor' ? CAST.coat : CAST.scrubs : choice(style === 'street' || style === 'balcony' ? CAST.shirts : CAST.beach, packed >>> 13);
     const hair = choice(CAST.hair, packed >>> 20);
     for (const part of parts) {
       const material = part.material;
+      if (part.name === 'Peasant_Body' || part.name === 'Peasant_Legs') {
+        const pattern = medical ? null : patterns.get(material) ?? null;
+        if (material.map !== pattern) { material.map = pattern; material.needsUpdate = true; }
+      }
       if (part.name.startsWith('Hair_')) {
         part.visible = part.name === 'Hair_' + haircut || (part.name === 'Hair_Beard' && (packed & 8) !== 0);
         material.color.setHex(hair);
       } else if (/skin/i.test(material.name)) material.color.setHex(choice(CAST.skin, packed >>> 3));
-      else if (part.name.startsWith('Peasant_Legs')) material.color.setHex(choice(CAST.trousers, packed >>> 10));
+      else if (part.name.startsWith('Peasant_Legs')) material.color.setHex(medical ? style === 'doctor' ? CAST.uniform : CAST.scrubs : choice(CAST.trousers, packed >>> 10));
       else if (part.name.startsWith('Peasant_Feet')) material.color.setHex(choice(CAST.trousers, packed >>> 17));
       else if (material.name === 'MI_Peasant') material.color.setHex(shirt);
     }
@@ -161,6 +193,12 @@ function createCivilian(cast: Cast, frame: Frame) {
   return {
     root,
     pose(ped: CoastalPose, packed: number, style: CivilianStyle, time: number, pace: number, fallen: number, distance: number, stature: number) {
+      const medical = style === 'nurse' || style === 'doctor';
+      if (medical && !insignia) {
+        insignia = createUniform(style);
+        root.add(insignia);
+      }
+      if (insignia) insignia.visible = medical;
       const changed = lastSeed !== packed || lastStyle !== style;
       if (changed) dress(packed, style);
       lastSeed = packed;
@@ -218,8 +256,12 @@ function createCivilian(cast: Cast, frame: Frame) {
         floor = Math.min(floor, root.worldToLocal(hip.getWorldPosition(point)).y - CAST.sitting);
       }
       model.position.y = CAST.clearance - floor;
+      if (medical && insignia) root.worldToLocal(chest.getWorldPosition(insignia.position));
     },
     dispose() {
+      insignia?.traverse((part) => {
+        if (part instanceof THREE.Mesh) { part.geometry.dispose(); part.material.dispose(); }
+      });
       mixer.stopAllAction();
       for (const part of parts) part.material.dispose();
       parts[0]?.skeleton.dispose();

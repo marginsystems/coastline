@@ -176,7 +176,7 @@ export function applyCombatDamage(
   world?: LootWorldQuery,
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
-  if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
+  if (!p.alive || p.recovery > 0 || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
   p.gesture = null;
   const shieldBefore = p.shield;
   let remaining = amount;

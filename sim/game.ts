@@ -1,3 +1,4 @@
+import { recoverActor } from './recovery.ts';
 import { beginBoarding, stepVehicleTransition } from './boarding.ts';
 import { applyPoliceEvents, BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
 import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
@@ -340,7 +341,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     applyExternalDamage(actorId, attackerName, weaponLabel, damage, fromX, fromZ, launch) {
       const evts: SimEvent[] = [];
       const target = humans.get(actorId);
-      if (!target || !target.player.alive) return { killed: false, events: evts };
+      if (!target || !target.player.alive || target.player.recovery > 0 || damage <= 0) return { killed: false, events: evts };
       const wasOnFoot = target.player.mode.kind === 'on-foot';
       const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ, false, world);
       if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
@@ -352,7 +353,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
     },
     interactPrompt(actorId) {
       const h = humans.get(actorId);
-      if (!h || !h.player.alive) return null;
+      if (!h || !h.player.alive || h.player.recovery > 0) return null;
       const p = h.player;
       if (p.mode.kind === 'entering-vehicle' || p.mode.kind === 'exiting-vehicle') return null;
       if (p.mode.kind === 'driving') {
@@ -378,12 +379,8 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       sim.tick++;
 
       const respawnFreeroamHuman = (target: HumanActor): void => {
-        const sp = map.playerSpawns[0] ?? { x: 0, y: 0, z: 220, yaw: 0 };
-        target.player.hp = MOVE.maxHp;
-        target.player.shield = 50;
-        target.player.alive = true;
-        giveFreeroamLoadout(target.inv);
-        placePlayerOnFoot(target.player, sp.x, world.groundAt(sp.x, sp.z), sp.z, sp.yaw, false);
+        recoverActor(target, world);
+        if (target === sim.primaryHuman()) clearHeat(police, world.malibu, target.player);
       };
 
       let modeRequest: GameMode | null = null;
@@ -391,6 +388,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
         const frame = frames.get(h.id) ?? { b: 0, yaw: h.player.yaw, pitch: h.player.pitch };
         if (frame.cmd?.kind === 'join-br' && mode !== 'br') modeRequest = 'br';
         if (frame.cmd?.kind === 'leave-br' && mode !== 'freeroam') modeRequest = 'freeroam';
+        if (h.player.recovery > 0) continue;
         if (frame.cmd?.kind === 'respawn' && mode === 'freeroam' && !h.player.alive) {
           releaseHumanVehicle(h);
           respawnFreeroamHuman(h);
@@ -463,6 +461,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
       for (const h of humans.values()) {
         const frame = frames.get(h.id) ?? { b: 0, yaw: h.player.yaw, pitch: h.player.pitch };
         const p = h.player;
+        if (p.recovery > 0) { p.recovery = Math.max(0, p.recovery - DT); continue; }
         h.inv.cooldown = Math.max(0, h.inv.cooldown - DT);
         h.hammerSwingTimer = Math.max(0, h.hammerSwingTimer - DT);
         h.recallCooldown = Math.max(0, h.recallCooldown - DT);

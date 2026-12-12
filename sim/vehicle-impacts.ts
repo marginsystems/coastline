@@ -33,7 +33,7 @@ export function strikeTargetWithVehicle(
   world?: LootWorldQuery,
 ): boolean {
   const p = target.player;
-  if (!p.alive || p.mode.kind !== 'on-foot' || p.ragdoll) return false;
+  if (!p.alive || p.recovery > 0 || p.mode.kind !== 'on-foot' || p.ragdoll) return false;
   if (speed < IMPACT_RULES.minHitSpeed) return false;
   const dmg = Math.round(clamp(speed * IMPACT_RULES.damagePerSpeed, IMPACT_RULES.minDamage, IMPACT_RULES.maxDamage));
   const dx = p.x - carX;

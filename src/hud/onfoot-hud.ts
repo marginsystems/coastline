@@ -1,3 +1,4 @@
+import { nearestHospital } from '../../sim/world/hospital.ts';
 import { createReticle, spreadRadius } from './crosshair.ts';
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
@@ -638,7 +639,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         nextPromptText = ip.label;
       } else {
         const w = curWeapon;
-        if (p.gesture) {
+        if (p.recovery > 0) {
+          nextPromptText = (nearestHospital(sim.world.malibu.hospitals, p.x, p.z)?.name ?? 'Malibu') + ' Hospital  •  Recovery';
+        } else if (p.gesture) {
           nextPromptText = p.gesture === 'dance' ? '[G] Stop dancing' : p.gesture === 'talk' ? '[K] Stop gesturing' : '[L] Unfold arms';
         } else if (reloading && w) {
           nextPromptText = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;

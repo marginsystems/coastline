@@ -1,3 +1,4 @@
+import { WARD } from './world/hospital.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
@@ -131,6 +132,9 @@ function isOnStreetSidewalk(malibu: MalibuWorld, x: number, z: number): boolean 
 }
 
 export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): number {
+  for (const h of malibu.hospitals.values()) {
+    if (z <= h.z && z > h.z - WARD.depth && Math.abs(x - h.x) < WARD.width / 2) return WARD.floor;
+  }
   let y = 0;
   for (const ramp of malibu.ramps) y = Math.max(y, rampHeight(ramp, x, z));
   if (y > 0.01) return y;
@@ -349,13 +353,14 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         const b = malibu.blocks[idx];
         if (!b || b.height <= y) continue;
         const sf = malibu.storefronts.get(b);
-        if (sf) {
-          for (const w of sf.solids) {
+        const room = sf ?? malibu.hospitals.get(b);
+        if (room) {
+          for (const w of room.solids) {
             if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
               return w;
             }
           }
-          if (!sf.impact) {
+          if (sf && !sf.impact) {
             const p = sf.pane;
             if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
               return p;
@@ -398,9 +403,10 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const b = malibu.blocks[idx];
           if (!b) continue;
           const storefront = malibu.storefronts.get(b);
-          if (storefront) {
-            for (const solid of storefront.solids) consider(solid);
-            if (!storefront.impact) consider(storefront.pane, storefront);
+          const room = storefront ?? malibu.hospitals.get(b);
+          if (room) {
+            for (const solid of room.solids) consider(solid);
+            if (storefront && !storefront.impact) consider(storefront.pane, storefront);
           } else {
             consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
           }

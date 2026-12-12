@@ -438,6 +438,13 @@ async function boot(): Promise<void> {
       const fromZ = hv?.car.z ?? 0;
 
       const events = sim.step(frames);
+      const recovering = sim.primaryHuman().player;
+      if (recovering.recovery > 0) {
+        controls.yaw = recovering.yaw;
+        controls.pitch = recovering.pitch;
+        buildKind = null;
+        lastFrameBits = 0;
+      }
       if (hv) {
         garageSession.step(hv.car, hv.air.airborne, rawDriveInput, DT, isDriving);
         if (isDriving && !garageSession.inGarage) {
@@ -552,6 +559,7 @@ async function boot(): Promise<void> {
     const adsHeld = (lastFrameBits & BTN.ADS) !== 0 && human.inv.reloading <= 0 && activeWeapon(human.inv) !== null;
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
     hudRoot.classList.toggle('left-shoulder', shoulderLeft);
+    hudRoot.classList.toggle('recovering', player.recovery > 0);
     const activeW = activeWeapon(human.inv);
     cameraRig.update(
       stage.camera, player, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
@@ -580,7 +588,7 @@ async function boot(): Promise<void> {
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
-      gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
+      recovery: player.recovery, gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });

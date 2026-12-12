@@ -119,6 +119,7 @@ export interface PlayerState {
   wishing: boolean;
   gesture: 'dance' | 'talk' | 'fold' | null;
   walking: boolean;
+  recovery: number;
   airTime: number;
   jumpEvent: boolean;
   landSpeed: number;
@@ -140,7 +141,7 @@ export function createPlayerState(x: number, y: number, z: number, yaw = 0): Pla
   return {
     x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0,
     grounded: true, crouched: false, sliding: false, sprinting: false, swimming: false,
-    gesture: null, walking: false, wishing: false, airTime: 0, jumpEvent: false, landSpeed: 0, mantle: null, ragdoll: null,
+    gesture: null, walking: false, recovery: 0, wishing: false, airTime: 0, jumpEvent: false, landSpeed: 0, mantle: null, ragdoll: null,
     chute: 'none', chuteLocked: false, coyote: 0, jumpBuf: 0, slideTimer: 0,
     height: MOVE.standHeight, hp: MOVE.maxHp, shield: 0, alive: true, mode: { kind: 'on-foot' },
   };
@@ -162,6 +163,7 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
   p.swimming = false;
   p.gesture = null;
   p.walking = false;
+  p.recovery = 0;
   p.wishing = false;
   p.airTime = 0;
   p.jumpEvent = false;
@@ -178,6 +180,7 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
 }
 
 export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: number, duration = 1.35): void {
+  if (p.recovery > 0) return;
   p.vx = vx;
   p.vy = vy;
   p.vz = vz;

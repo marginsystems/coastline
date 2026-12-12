@@ -1,3 +1,4 @@
+import { planHospitals, type Hospital } from './hospital.ts';
 import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, beachSignBoxes, beachSignFootprint, type BeachSign, type BeachSignBox, type BeachSignFall } from './beach-signs.ts';
 import { beachRelief } from './beach-profile.ts';
@@ -67,6 +68,7 @@ export interface WorldLayout {
   readonly loopTrack: Track;
   readonly blocks: readonly Block[];
   readonly facades: ReadonlyMap<Block, FacadeIdentity>;
+  readonly hospitals: ReadonlyMap<Block, Hospital>;
   readonly homes: ReadonlyMap<Block, HomeLayout>;
   readonly storefronts: ReadonlyMap<Block, Storefront>;
   readonly garages: readonly Garage[];
@@ -395,7 +397,7 @@ export function buildWorld(map: WorldMap): World {
   const homes = new Map<Block, HomeLayout>();
   for (const block of blocks) if (block.kind === 'house') homes.set(block, layoutHome(block, index, facades.get(block)?.form ?? 0));
   const layout: WorldLayout = {
-    map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []),
+    map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, hospitals: planHospitals(map.id === MALIBU.id ? blocks : []), storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
@@ -543,15 +545,16 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const block = world.blocks[i];
     if (!block || block.height <= bottom) return;
     const storefront = world.storefronts.get(block);
-    if (!storefront) {
+    const interior = storefront ?? world.hospitals.get(block);
+    if (!interior) {
       consider(box(block));
       return;
     }
     const top = bottom + height;
-    for (const solid of storefront.solids) {
+    for (const solid of interior.solids) {
       if (bottom < solid.maxY && top >= solid.minY) consider(box(solid));
     }
-    if (!storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
+    if (storefront && !storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
       consider(box(storefront.pane));
     }
   };

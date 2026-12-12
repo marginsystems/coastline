@@ -149,10 +149,12 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const storefrontPanes = new Map<number, { readonly pane: RapierCollider; readonly storefront: Storefront }>();
   for (const block of malibu.blocks) {
     const sf = malibu.storefronts.get(block);
-    if (sf) {
-      for (const solid of sf.solids) {
+    const room = sf ?? malibu.hospitals.get(block);
+    if (room) {
+      for (const solid of room.solids) {
         addBox(RAPIER, world, solid.minX, solid.minY, solid.minZ, solid.maxX, solid.maxY, solid.maxZ);
       }
+      if (!sf) continue;
       const p = sf.pane;
       const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
       paneCol.setEnabled(!sf.impact);

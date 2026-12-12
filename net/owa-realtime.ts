@@ -47,6 +47,7 @@ export const POSE_FLAG = {
   dance: 64,
   talk: 128,
   fold: 256,
+  recoveryShift: 9, recoveryHz: 60, recoveryMask: 255,
 } as const;
 
 export type OwaGameEvent =
@@ -84,6 +85,7 @@ export interface DecodedOwaState {
   readonly reloading: boolean;
   readonly ragdoll: boolean;
   readonly hammerActive: boolean;
+  readonly recovery: number;
   readonly gesture: 'dance' | 'talk' | 'fold' | null;
   readonly sprinting: boolean;
   readonly steerOrReload: number;
@@ -146,7 +148,7 @@ export function enqueueReliableEvent(queue: OwaGameEvent[], event: OwaGameEvent,
 
 export function encodeOwaState(pose: PoseUpdate): number[] {
   const wIdx = pose.weapon ? WEAPON_IDS.indexOf(pose.weapon) : OWA_RT.missingWeaponIndex;
-  let flags = 0;
+  let flags = Math.min(POSE_FLAG.recoveryMask, Math.max(0, Math.round((pose.recovery ?? 0) * POSE_FLAG.recoveryHz))) << POSE_FLAG.recoveryShift;
   if (pose.gesture) flags |= POSE_FLAG[pose.gesture];
   if (pose.sprinting) flags |= POSE_FLAG.sprint;
   if (pose.crouched) flags |= POSE_FLAG.crouched;
@@ -179,6 +181,7 @@ export function decodeOwaState(s: readonly number[]): DecodedOwaState {
     driving: (s[8] ?? 1) > 0.5,
     speed: s[9] ?? 0,
     weapon,
+    recovery: ((flags >>> POSE_FLAG.recoveryShift) & POSE_FLAG.recoveryMask) / POSE_FLAG.recoveryHz,
     gesture: flags & POSE_FLAG.dance ? 'dance' : flags & POSE_FLAG.talk ? 'talk' : flags & POSE_FLAG.fold ? 'fold' : null,
     sprinting: (flags & POSE_FLAG.sprint) !== 0,
     crouched: (flags & POSE_FLAG.crouched) !== 0,
