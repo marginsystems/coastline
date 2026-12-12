@@ -10,7 +10,7 @@ export const TOWN_WEATHER = {
   secondBandOffset: 0.22,
   twilight: [-0.17, 0.35],
   rain: [0.64, 0.84],
-  sunZ: [-0.37, 0.28],
+  sunZ: [-0.37, 0.095],
   faultyPeriod: 7.8,
   faultyBurst: 0.56,
   faultyDuty: 13,

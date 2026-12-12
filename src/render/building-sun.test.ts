@@ -48,3 +48,10 @@ test('the Latigo Coffee awning casts a baked shadow down the wall with a sunlit 
   assert.ok(upper > 1.5 && upper < 2.2);
   assert.ok(lower < BUILDING_SUN.comparisonBias);
 });
+
+test('the opening crosswalk catches low sun before the first block of shade', () => {
+  for (const z of [220, 212, 204]) {
+    assert.ok(occluderDistance(new Vector3(-2.7, 0.1, z)) < BUILDING_SUN.comparisonBias);
+  }
+  assert.ok(occluderDistance(new Vector3(-2.7, 0.1, 190)) > 20);
+});

@@ -32,40 +32,40 @@ export const NIGHT = {
 } as const;
 
 const DAY = {
-  exposure: 1.08,
-  sunColour: 0xffd59c,
-  sunIntensity: 7.08,
+  exposure: 1.18,
+  sunColour: 0xffdeae,
+  sunIntensity: 9.15,
   stormSunIntensity: 1.2,
-  skyColour: 0x6eaef2,
-  skyFill: 0.54,
-  groundBounce: 0xa6825b,
+  skyColour: 0x94c1f1,
+  skyFill: 0.62,
+  groundBounce: 0xc69d74,
   stormGroundBounce: 0x48494a,
   stormFill: 0.78,
   streetShadowHalfExtent: 42,
   streetShadowDistance: 150,
   streetShadowBias: -0.00013,
   streetNormalBias: 0.021,
-  streetShadowRadius: [1.02, 2.4],
+  streetShadowRadius: [1.18, 2.65],
   starCloudFade: [0.43, 0.91],
   probeClouds: 0.16,
   probeDirection: [0.25, 0.86, -0.43],
   probeSigma: 0.04,
   probeBlend: [0.55, 0.94],
-  probeIntensity: [0.88, 0.42],
+  probeIntensity: [0.81, 0.43],
   fog: 0xcbd7e4,
   stormFog: 0x686e78,
-  clearDensity: 0.00038,
+  clearDensity: 0.00031,
   stormDensity: 0.0025,
   hdrSunU: 0.5952,
-  hdrExposure: 1.72,
+  hdrExposure: 1.42,
   hazeKnee: 0.68,
   hazeHeadroom: 0.37,
-  sunsetSunColour: 0xff8c44,
+  sunsetSunColour: 0xffa46d,
   sunsetSunIntensity: 5.85,
   sunsetSkyColour: 0x5c6da8,
   sunsetSkyFill: 0.62,
   sunsetGroundBounce: 0x8c5640,
-  sunsetFog: 0xc27b62,
+  sunsetFog: 0xc8907e,
   sunsetStormFog: 0x454958,
   sunsetExposure: 1.12,
   sunsetDensity: 0.00062,
@@ -120,7 +120,9 @@ void main(){
       float skyV = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.002, 0.998);
       vec3 photoSky = texture2D(uDaySky, vec2(skyU, skyV)).rgb * ${DAY.hdrExposure};
       float photoLum = dot(photoSky, vec3(0.2126, 0.7152, 0.0722));
-      photoSky = mix(vec3(photoLum), photoSky, 1.18);
+      float openSky = smoothstep(0.04, 0.48, rise) * (1.0 - stormDeck);
+      photoSky = max(vec3(0.0), mix(vec3(photoLum), photoSky, 1.16 + 0.18 * openSky));
+      photoSky *= mix(vec3(1.0), vec3(0.70, 0.91, 1.04), openSky);
       photoSky *= 1.0 / (1.0 + max(photoLum - 2.4, 0.0) * 0.22);
       photoSky *= mix(vec3(1.01, 1.02, 1.04), vec3(1.12, 0.99, 0.85), uTwilight * 0.55);
       vec3 overcastPhoto = vec3(dot(photoSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.56, 0.62, 0.70);
@@ -144,13 +146,13 @@ void main(){
     vec2 dirXz = dirHoriz > 0.0001 ? dir.xz / dirHoriz : vec2(1.0, 0.0);
     vec2 sunXz = sunHoriz > 0.0001 ? uSun.xz / sunHoriz : vec2(1.0, 0.0);
     float sunForward = max(0.0, dot(dirXz, sunXz) * 0.62 + 0.38);
-    float warmBand = (0.34 + uTwilight * 0.62 + uSunset * 0.85) * pow(max(low, 0.0), mix(4.2, 3.2, uSunset)) * sunForward;
+    float warmBand = (0.34 + uTwilight * 0.55 + uSunset * 0.50) * pow(max(low, 0.0), mix(4.2, 3.2, uSunset)) * sunForward;
     vec3 horizonGlow = mix(vec3(0.58, 0.29, 0.09), vec3(1.15, 0.40, 0.12), uSunset);
     skyDay += horizonGlow * warmBand * (1.0 - stormDeck * 0.72);
     colour = mix(colour, skyDay, uDay);
     float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
-    float sun = (1.0 - smoothstep(0.012, 0.021, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
-    float sunHaze = exp(-sunAngle * mix(5.8, 3.8, uSunset)) * mix(0.52, 0.78, uSunset) + exp(-sunAngle * 16.0) * mix(0.85, 1.05, uSunset);
+    float sun = (1.0 - smoothstep(0.004, 0.007, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
+    float sunHaze = exp(-sunAngle * mix(5.8, 3.8, uSunset)) * mix(0.26, 0.54, uSunset) + exp(-sunAngle * 16.0) * mix(0.57, 0.90, uSunset);
     float sunClear = mix(1.0 - cloud * 0.72, 1.0 - stormDeck * 0.82, uDaySkyReady);
     vec3 sunTint = mix(vec3(1.0, 0.84, 0.54), vec3(1.0, 0.54, 0.24), uSunset) * uDay * sunClear;
     colour += sunTint * sunHaze;
@@ -159,7 +161,7 @@ void main(){
       float excess = max(luma - ${DAY.hazeKnee}, 0.0);
       colour *= 1.0 - excess * excess / ((excess + ${DAY.hazeHeadroom}) * max(luma, 0.0001));
     }
-    colour += sunTint * sun * 5.0;
+    if (!uProbe) colour += sunTint * sun * 16.0;
   }
   vec3 grid = dir * 220.0;
   vec3 cell = floor(grid);

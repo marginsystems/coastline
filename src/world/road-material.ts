@@ -46,8 +46,8 @@ export const TAR_SNAKES = {
   crackHalfWidth: 0.019,
   colour: [0.036, 0.038, 0.042],
   cover: 0.64,
-  roughness: 0.44,
-  specularShare: 0.72,
+  roughness: 0.65,
+  specularShare: 0.46,
 } as const;
 
 const glsl = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));

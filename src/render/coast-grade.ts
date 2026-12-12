@@ -1,27 +1,27 @@
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 const COAST_GRADE = {
-  slate: [0.89, 0.96, 1.09],
-  amber: [1.095, 1.022, 0.88],
-  shadowFade: [0.025, 0.28],
-  warmRange: [0.025, 0.20],
-  whiteFade: [0.56, 0.95],
-  contrastRange: [0.035, 0.29],
-  contrastGain: [-0.24, 0.27],
-  saturation: 1.095,
+  whiteBalance: [1.022, 1.006, 0.979],
+  toe: [0.012, 0.22],
+  highlight: [0.55, 0.97],
+  shoulder: 0.20,
+  shadow: 0.18,
+  saturation: 1.07,
 } as const;
 
 const grade = `vec3 coastGrade(vec3 rgb) {
   const vec3 weights = vec3(0.2126, 0.7152, 0.0722);
-  float luma = dot(rgb, weights);
-  float shade = 1.0 - smoothstep(${COAST_GRADE.shadowFade.join(', ')}, luma);
-  float warm = smoothstep(${COAST_GRADE.warmRange.join(', ')}, rgb.r - rgb.b);
-  vec3 tint = mix(vec3(1.0), vec3(${COAST_GRADE.slate.join(', ')}), shade * (1.0 - warm));
-  tint *= mix(vec3(1.0), vec3(${COAST_GRADE.amber.join(', ')}), warm * (1.0 - smoothstep(${COAST_GRADE.whiteFade.join(', ')}, luma)));
-  vec3 tinted = rgb * tint;
-  float gain = mix(${COAST_GRADE.contrastGain.join(', ')}, smoothstep(${COAST_GRADE.contrastRange.join(', ')}, luma));
-  float level = luma + gain * luma * (1.0 - luma) * (1.0 - smoothstep(${COAST_GRADE.whiteFade.join(', ')}, luma));
-  return clamp(mix(vec3(level), tinted * (level / max(dot(tinted, weights), 0.00001)), ${COAST_GRADE.saturation}), 0.0, 1.0);
+  float y = dot(rgb, weights);
+  float toe = 1.0 - smoothstep(${COAST_GRADE.toe.join(', ')}, y);
+  float high = smoothstep(${COAST_GRADE.highlight.join(', ')}, y);
+  float gain = mix(${COAST_GRADE.shoulder}, -${COAST_GRADE.shadow}, toe);
+  float level = y + gain * y * (1.0 - y);
+  vec3 adapted = rgb * mix(vec3(${COAST_GRADE.whiteBalance.join(', ')}), vec3(1.0), high);
+  vec3 chroma = (adapted - dot(adapted, weights)) * (level / max(dot(adapted, weights), 0.00001));
+  float limitHi = (1.0 - level) / max(max(chroma.r, chroma.g), max(chroma.b, 0.00001));
+  float limitLo = -level / min(min(chroma.r, chroma.g), min(chroma.b, -0.00001));
+  float saturation = mix(${COAST_GRADE.saturation}, 0.96, high);
+  return vec3(level) + chroma * min(saturation, min(limitHi, limitLo));
 }`;
 
 const TONE_MAP_ANCHOR = 'AgXToneMapping( gl_FragColor.rgb )';

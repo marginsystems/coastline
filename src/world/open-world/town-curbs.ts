@@ -19,6 +19,7 @@ export const STREET_EDGE = {
   tileMetres: 2.5,
   curbScanMetres: 2,
   curbTint: 0xf4f2ed,
+  concreteRoughness: [0.79, 0.99],
   sidewalkTint: 0xf2f1ec,
   sidewalkTintWet: 0xbcbab7,
   curbTintWet: 0xbfbdb8,
@@ -263,7 +264,7 @@ float recess = max(recessAlong, recessAcross);
 vec2 slabId = vec2(floor(along / period), floor(across / acrossPeriod));
 float slabRand = slabHash(slabId);
 float slabWarm = slabHash(slabId + vec2(19.0, 7.0));
-vec3 slabTint = mix(vec3(1.015, 1.005, 0.986), vec3(0.982, 0.991, 1.009), slabWarm) * mix(0.935, 1.045, slabRand);`;
+vec3 slabTint = mix(vec3(1.015, 1.005, 0.986), vec3(0.982, 0.991, 1.009), slabWarm) * mix(0.91, 1.045, slabRand);`;
   const wetGloss = gutter ? '0.30' : '0.24';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPavementWet = wetness;
@@ -275,7 +276,7 @@ ${curb ? `diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ${STREET_EDGE.curbA
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${slabShader}
 diffuseColor.rgb *= slabTint * mix(vec3(1.0), uPavementTint, uPavementWet) * (1.0 - recess * 0.44);`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`);
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(${STREET_EDGE.concreteRoughness.join(', ')}, roughnessFactor) * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`);
   };
   return material;
 }

@@ -6,8 +6,10 @@ export const COASTAL_AIR = {
   highSun: [0.26, 0.58],
   overcast: [0.54, 0.88],
   maxMetres: 68,
-  density: 0.0025,
+  density: 0.00082,
   samples: 8,
+  extinction: [0.00037, 0.00030, 0.00023],
+  marineLayer: [0.37, 0.51, 0.68],
 } as const;
 
 export interface CoastalSun {
@@ -64,14 +66,20 @@ uniform float uAirStrength;
 uniform vec3 uAirColour, uAirOrigin, uAirSun;
 uniform mat4 uAirWorld, uAirLight;
 uniform highp sampler2DShadow uAirShadow;
-vec3 coastalScatter(vec2 uv){
+vec3 coastalScatter(vec2 uv, vec3 radiance){
   float depth = texture2D(uHeatDepth, uv).r;
   vec4 hit = uAirWorld * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec3 delta = hit.xyz / max(hit.w, 0.00001) - uAirOrigin;
   float metres = length(delta);
   vec3 ray = delta / max(metres, 0.001);
-  float facing = smoothstep(0.42, 0.98, dot(ray, uAirSun));
-  if(facing <= 0.0) return vec3(0.0);
+  float alignment = max(dot(ray, uAirSun), 0.0);
+  float facing = alignment * alignment * alignment;
+  float path = max(0.0, min(metres, 750.0) - 14.0);
+  float layer = 1.0 - smoothstep(0.01, 0.28, ray.y);
+  vec3 transmission = exp(-vec3(${COASTAL_AIR.extinction.join(', ')}) * path * layer * min(uAirStrength, 1.0));
+  vec3 inscatter = vec3(${COASTAL_AIR.marineLayer.join(', ')}) * (1.0 - 0.22 * alignment) + uAirColour * facing * 0.24;
+  if(depth < 1.0) radiance = mix(inscatter, radiance, transmission);
+  if(facing <= 0.045 || depth >= 1.0) return radiance;
   float stride = min(metres, ${COASTAL_AIR.maxMetres.toFixed(1)}) / float(max(uAirSteps, 1));
   vec3 start = (uAirLight * vec4(uAirOrigin, 1.0)).xyz;
   vec3 stepLight = (uAirLight * vec4(ray * stride, 0.0)).xyz;
@@ -84,5 +92,5 @@ vec3 coastalScatter(vec2 uv){
     float coverage = smoothstep(0.0, 0.07, min(min(border.x, border.y), border.z));
     litMetres += stride * coverage * texture(uAirShadow, p);
   }
-  return uAirColour * (litMetres * ${COASTAL_AIR.density} * uAirStrength * facing);
+  return radiance + uAirColour * (litMetres * ${COASTAL_AIR.density} * uAirStrength * facing);
 }`;

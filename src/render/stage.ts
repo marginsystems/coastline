@@ -24,18 +24,18 @@ export const RENDER = {
   exposure: 1.15,
   near: 0.3,
   far: 1600,
-  bloomStrength: 0.36,
-  bloomRadius: 0.56,
-  bloomThreshold: 1.08,
-  aoIntensity: 0.9,
+  bloomStrength: 0.19,
+  bloomRadius: 0.42,
+  bloomThreshold: 1.36,
+  aoIntensity: 1.04,
   aoScale: 0.5,
-  aoSamples: 6,
+  aoSamples: 8,
   aoDenoiseSamples: 6,
   reflectionFrameInterval: 3,
   compileBatchSize: 12,
   textureWarmBatch: 10,
   uniformWarmBatch: 10,
-  vignetteBase: 0.32,
+  vignetteBase: 0.19,
   vignetteSpeedBoost: 0.10,
   nitroVignette: 0.03,
   nitroShutter: 1.25,
@@ -188,8 +188,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   composer.addPass(scenePass);
   const ao = new SceneAoPass(scene, camera, scenePass.depth, RENDER.aoScale);
   ao.blendIntensity = RENDER.aoIntensity;
-  ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.4, thickness: 1.6, scale: 1.25, samples: RENDER.aoSamples, screenSpaceRadius: false });
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
+  ao.updateGtaoMaterial({ radius: 0.86, distanceExponent: 1.55, thickness: 0.58, scale: 1.44, samples: RENDER.aoSamples, screenSpaceRadius: false });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 0.34, normalPhi: 4, radius: 4, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
   composer.addPass(ao);
   const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), RENDER.bloomStrength, RENDER.bloomRadius, RENDER.bloomThreshold);
   bloom.materialHighPassFilter.fragmentShader = guardedHighPass(bloom.materialHighPassFilter.fragmentShader);

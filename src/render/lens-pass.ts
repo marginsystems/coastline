@@ -56,7 +56,7 @@ export const LENS_DROPLETS = {
 } as const;
 export const GRADE = {
   saturation: 0.94,
-  grain: 0.012,
+  grain: 0.005,
   grainSeedWrapSeconds: 97,
 } as const;
 export const HDR_CEILING = 16;
@@ -203,7 +203,7 @@ void main(){
     colour.r = mix(colour.r, lensTap(source + shift).r, 0.5);
     colour.b = mix(colour.b, lensTap(source - shift).b, 0.5);
   }
-  if(uAirSteps > 0) colour += coastalScatter(source);
+  if(uAirSteps > 0) colour = coastalScatter(source, colour);
   colour *= 1.0 - ${LENS_DROPLETS.rimDarkening.toFixed(2)} * wet * smoothstep(0.45, 1.0, length(drop.xy));
   colour += ${LENS_DROPLETS.highlight.toFixed(2)} * wet * (1.0 - smoothstep(0.0, 0.35, length(drop.xy - vec2(-0.3, 0.35))));
   colour *= mix(1.0, 1.0 - smoothstep(0.3, 0.95, reach), uVignette);
