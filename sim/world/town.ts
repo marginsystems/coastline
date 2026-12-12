@@ -110,12 +110,16 @@ export function signalAt(seconds: number, offset: number): SignalState {
 }
 
 export interface WalkPoint { readonly x: number; readonly z: number; readonly needsWalk: boolean; readonly y: number }
-export interface Pedestrian {
+export interface PedestrianBody {
+  x: number; z: number; y: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
+  down: number; grace: number; vx: number; vz: number;
+}
+
+export interface Pedestrian extends PedestrianBody {
   readonly crossing: Crossing;
   readonly route: readonly WalkPoint[];
   readonly speed: number;
-  x: number; z: number; y: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
-  next: number; crossingStarted: boolean; down: number; grace: number; vx: number; vz: number;
+  next: number; crossingStarted: boolean;
 }
 
 export function crossingPoint(crossing: Crossing, lateral: number, longitudinal: number): { x: number; z: number } {
@@ -141,7 +145,7 @@ export function createPedestrian(crossing: Crossing, index: number): Pedestrian 
   };
 }
 
-export function stepPedestrian(ped: Pedestrian, signal: SignalState, dt: number): void {
+export function stepPedestrianFall(ped: PedestrianBody, dt: number): boolean {
   ped.grace = Math.max(0, ped.grace - dt);
   ped.walking = false;
   ped.waiting = false;
@@ -152,8 +156,13 @@ export function stepPedestrian(ped: Pedestrian, signal: SignalState, dt: number)
     ped.vz *= decay;
     ped.x += ped.vx * dt;
     ped.z += ped.vz * dt;
-    return;
+    return true;
   }
+  return false;
+}
+
+export function stepPedestrian(ped: Pedestrian, signal: SignalState, dt: number): void {
+  if (stepPedestrianFall(ped, dt)) return;
   const goal = ped.route[ped.next];
   if (!goal) return;
   const dx = goal.x - ped.x, dz = goal.z - ped.z;
@@ -192,7 +201,7 @@ function segmentDistanceSquared(px: number, pz: number, ax: number, az: number, 
   return (px - ax - dx * t) ** 2 + (pz - az - dz * t) ** 2;
 }
 
-export function bumpPedestrian(ped: Pedestrian, car: CarState, fromX: number, fromZ: number, bottom: number): boolean {
+export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number, fromZ: number, bottom: number): boolean {
   const speed = Math.hypot(car.vx, car.vz);
   if (ped.down > 0 || ped.grace > 0 || bottom > ped.y + TOWN.pedHeight || speed < TOWN.impactFloor) return false;
   let nearest = Infinity;

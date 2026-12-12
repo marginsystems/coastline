@@ -1,3 +1,4 @@
+import { onGardenPath } from './garden-path.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { roadsideBlooms } from './roadside-blooms.ts';
@@ -201,10 +202,10 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
   return geometry;
 }
 
-export function grassMaskAt(world: World, x: number, z: number): GrassSample {
+export function grassMaskAt(world: World, x: number, z: number, cellReach = 0): GrassSample {
   const height = hillsHeightAt(world.mounds, x, z);
   const hillShare = clamp(height / 18, 0, 1);
-  if (onParkPath(world.trails, x, z, PARK_PATH.shoulder) || z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
+  if (onGardenPath(world, x, z, cellReach) || onParkPath(world.trails, x, z, PARK_PATH.shoulder) || z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
     return { height, density: 0, hillShare };
   }
   const sandEdge = sandStartAt(world, x) - LUSH_GRASS.sandMargin;
@@ -262,6 +263,7 @@ export function bakeGrassField(world: World): BakedGrassField {
   const spanZ = maxZ - minZ;
   const width = LUSH_GRASS.fieldWidth;
   const height = LUSH_GRASS.fieldHeight;
+  const cellReach = Math.hypot(spanX / (width - 1), spanZ / (height - 1));
   const halfData = new Uint16Array(width * height * 4);
   for (let row = 0; row < height; row++) {
     const z = minZ + (row / (height - 1)) * spanZ;
@@ -269,7 +271,7 @@ export function bakeGrassField(world: World): BakedGrassField {
     const centre = path && path.at(z - path.z);
     for (let col = 0; col < width; col++) {
       const x = minX + (col / (width - 1)) * spanX;
-      const sample = grassMaskAt(world, x, z);
+      const sample = grassMaskAt(world, x, z, cellReach);
       const offset = (row * width + col) * 4;
       halfData[offset] = THREE.DataUtils.toHalfFloat(sample.height);
       halfData[offset + 1] = THREE.DataUtils.toHalfFloat(sample.density);

@@ -26,7 +26,9 @@ import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { forestOf, type Forest, type TreeSpot } from '../trees.ts';
 import type { Venue, VenueInfo } from '../venue.ts';
 import { buildCoastalLife, type GullCall } from './coastal-life.ts';
-import { buildCoastalPeople, type CoastalVisitor } from './coastal-people.ts';
+import { hasCourt } from './garden-path.ts';
+import { gardenTrail } from './garden-trail.ts';
+import { buildCoastalPeople, strollingWeather, type CoastalVisitor } from './coastal-people.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
@@ -203,6 +205,7 @@ diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
   group.add(grass, sand, sea, kelp, ...parkWalks(world.trails));
+  if (hasCourt(world)) group.add(gardenTrail());
   return { group, overlays: [kelp], sandHeight };
 }
 
@@ -655,6 +658,7 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
       }
       const sunsetMix = Math.max(0, Math.min(1, sunset));
       lightingDay = atmosphere.day * (1 - sunsetMix * 0.66);
+      activity.setStrolling(strollingWeather(lightingDay, atmosphere.rain));
       sky.setTownWeather(atmosphere, sunsetMix);
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);

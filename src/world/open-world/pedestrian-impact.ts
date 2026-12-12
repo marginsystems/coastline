@@ -1,12 +1,12 @@
 import { rayHitsCylinder } from '../../../sim/combat.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
-import { TOWN, type Pedestrian } from '../../../sim/world/town.ts';
+import { TOWN, type PedestrianBody } from '../../../sim/world/town.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
 const RESPONSE = { impulse: 1.65, radius: 0.28, seated: 1.04, peak: 0.105, release: 0.52 } as const;
 
-type Visible = { pose: Vec3; key: number; person?: Pedestrian; seated: boolean };
+type Visible = { pose: Vec3; key: number; person?: PedestrianBody; seated: boolean };
 
 export function createPedestrianImpact() {
   const candidates: Visible[] = [];
@@ -18,7 +18,7 @@ export function createPedestrianImpact() {
       candidates.length = 0;
       for (const [key, start] of reactions) if (now - start >= RESPONSE.release || now < start) reactions.delete(key);
     },
-    observe(key: number, pose: CoastalPose, seated: boolean, person?: Pedestrian) {
+    observe(key: number, pose: CoastalPose, seated: boolean, person?: PedestrianBody) {
       if (!person?.down) candidates.push({ key, pose: person ?? { x: pose.x, y: pose.y, z: pose.z }, person, seated });
       const start = reactions.get(key);
       if (start === undefined) return 0;

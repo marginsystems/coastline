@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { plantedBorder } from './garden-border.ts';
+import { gardenShrubs } from './garden-shrubs.ts';
 import { setbackFoliage } from './setback-foliage.ts';
 import { softFootprint } from './setback-planting.ts';
 import { insideRect } from '../../../sim/world/grocery.ts';
@@ -96,13 +98,19 @@ export function buildCoastalShrubs(world: World) {
     const kind = tint < d.flowerTint ? 1 : tint < d.silverTint ? 2 : 3;
     return [{ matrix, radius: width, kind }];
   });
-  const beds = setbackFoliage(world, crowns);
+  const beds = setbackFoliage(world, [...crowns, ...gardenShrubs(world)]);
   group.add(beds.mesh);
+  const border = plantedBorder(world);
+  if (border) group.add(border.mesh);
   return {
     group, spots,
     update(x: number, z: number, seconds: number, density = 1) {
       beds.update(x, z, density, seconds);
+      border?.update(x, z, seconds, density);
     },
-    dispose: beds.dispose,
+    dispose() {
+      beds.dispose();
+      border?.dispose();
+    },
   };
 }

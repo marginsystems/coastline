@@ -28,6 +28,8 @@ const VISITORS = {
   colour: [0x5f8c9d, 0xa66f5e, 0xd4b894, 0x7b896d, 0xc2b493],
 } as const;
 
+export const strollingWeather = (day: number, rain: number) => day >= VISITORS.daytime && rain <= VISITORS.maxWalkRain;
+
 export interface CoastalPose {
   x: number; y: number; z: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
 }
@@ -117,7 +119,7 @@ export function buildCoastalPeople(world: World, balconies: readonly BalconyDoor
         if ((door.x - x) ** 2 + (door.z - z) ** 2 >= balconyLimit) continue;
         if (balconyPose(door, seconds, pose)) offer(pose, door.seed, 'balcony', index);
       }
-      if (day < VISITORS.daytime || rain > VISITORS.maxWalkRain) return;
+      if (!strollingWeather(day, rain)) return;
       const towelKey = balconies.length, walkerKey = towelKey + towels.length;
       if (rain <= VISITORS.maxTowelRain) for (const [index, towel] of towels.entries()) {
         if ((towel.x - x) ** 2 + (towel.z - z) ** 2 >= beachLimit) continue;
