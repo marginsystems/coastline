@@ -28,6 +28,36 @@ export const MEADOW_GROUND = {
   closeShare: 0.77,
 } as const;
 
+const LATIGO = {
+  start: 370, inland: 489, centre: 72, width: 172, end: 327,
+  axisX: [0.291, 0.087, 0.83], axisZ: [-0.239, 0.33, -1.2], detail: 0.42, speckle: 0.43,
+  frequency: 0.16, warp: 2.28, grain: 4.4, midpoint: 0.15,
+  dry: 0.61, drift: 0.18, low: 0.28, high: 0.97, luminance: [0.28, 0.62, 0.10],
+  hay: [3.85, 2.64, 1.05], dust: [1.74, 1.26, 0.72], damp: 0.30,
+  clump: [0.42, 0.74], stem: 1.19,
+} as const;
+
+const LATIGO_MASK = `
+float latigoMask(vec2 p) {
+  return smoothstep(${LATIGO.start}.0, ${LATIGO.inland}.0, -p.x)
+    * (1.0 - smoothstep(${LATIGO.width}.0, ${LATIGO.end}.0, abs(p.y + ${LATIGO.centre}.0)));
+}`;
+
+const LATIGO_DRY = `
+${LATIGO_MASK}
+vec3 canyonSoil(vec3 base, vec2 p, float tuft) {
+  float mask = latigoMask(p);
+  if (mask == 0.0) return base;
+  vec3 ridge = sin(p.x * vec3(${LATIGO.axisX.join(', ')}) + p.y * vec3(${LATIGO.axisZ.join(', ')}));
+  float patchValue = ridge.x * ridge.y + ridge.z * ${LATIGO.detail};
+  patchValue += ${LATIGO.speckle} * sin(p.y * ${LATIGO.frequency} + ridge.y * ${LATIGO.warp});
+  patchValue += clamp((tuft - ${LATIGO.midpoint}) * ${LATIGO.grain}, -1.0, 1.0);
+  float dry = smoothstep(${LATIGO.low}, ${LATIGO.high}, ${LATIGO.dry} + ${LATIGO.drift} * patchValue);
+  float value = dot(base, vec3(${LATIGO.luminance.join(', ')}));
+  vec3 straw = mix(vec3(${LATIGO.dust.join(', ')}), vec3(${LATIGO.hay.join(', ')}), dry);
+  return mix(base, value * straw, mask * mix(${LATIGO.damp}, 1.0, dry));
+}`;
+
 export function meadowMaterial(): THREE.MeshStandardMaterial {
   const ground = MEADOW_GROUND;
   const map = tiledTexture(surfaceUrl(ground.surface, 'diff'), true, 1, 1);
@@ -38,7 +68,10 @@ export function meadowMaterial(): THREE.MeshStandardMaterial {
   });
   material.customProgramCacheKey = () => 'malibu-verge';
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+${LATIGO_DRY}`)
+      .replace('#include <map_fragment>', `
 vec3 sod = texture2D(map, vMapUv).rgb;
 vec3 scatter = texture2D(map, mat2(0.73, -0.54, 0.54, 0.73) * vMapUv).rgb;
 vec3 soilPatch = texture2D(map, vMapUv * ${(ground.tileMetres / ground.patchMetres).toFixed(4)}, 3.0).rgb;
@@ -49,7 +82,8 @@ float worn = smoothstep(0.14, 0.33, soilPatch.r) * smoothstep(0.25, 0.40, scatte
 verge *= mix(0.77, 1.09, rootShade);
 verge = mix(verge, vec3(0.24, 0.15, 0.072), worn * 0.65);
 verge *= mix(vec3(1.13, 0.82, 0.68), vec3(0.68, 1.10, 0.90), damp);
-diffuseColor.rgb *= verge * (0.85 + 1.04 * soilPatch.g);`)
+diffuseColor.rgb *= verge * (0.85 + 1.04 * soilPatch.g);
+diffuseColor.rgb = canyonSoil(diffuseColor.rgb, vMapUv * ${ground.tileMetres}, soilPatch.g);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directSpecular *= 0.19;
 reflectedLight.indirectSpecular *= 0.28;`);
@@ -260,6 +294,7 @@ const GRASS_NOISE = `
 `;
 
 const GRASS_VERT = `
+  ${LATIGO_MASK}
   #include <common>
   #include <fog_pars_vertex>
   ${GRASS_NOISE}
@@ -309,6 +344,7 @@ const GRASS_VERT = `
     float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.75, 1.0, tuft);
     float keep = inBounds * step(0.08 + fract(rnd.w * 7.31) * 0.87, coverage);
     float tall = (0.72 + 0.58 * tuft) * (1.0 + 0.75 * hd.b);
+    tall *= 1.0 + ${LATIGO.stem} * latigoMask(world) * smoothstep(${LATIGO.clump.join(', ')}, clump);
     float s = (0.58 + rnd.w * 0.75) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
     float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
     vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
@@ -362,6 +398,7 @@ const GRASS_VERT = `
 `;
 
 const GRASS_FRAG = `
+  ${LATIGO_DRY}
   #include <common>
   #include <fog_pars_fragment>
   ${BUILDING_SUN_SHADER}
@@ -391,6 +428,7 @@ const GRASS_FRAG = `
     tip *= mix(vec3(0.55, 1.02, 0.68), vec3(1.0), smoothstep(0.3, 6.0, vWorld.y));
     tip = mix(root * ${HILL_TERRAIN.canopy.tipLift}, tip, ${HILL_TERRAIN.canopy.tipShare});
     vec3 albedo = mix(root, tip, smoothstep(0.12, 1.0, h));
+    albedo = canyonSoil(albedo, vRootAt, meadow.g);
     albedo *= mix(1.0, 0.91, smoothstep(0.0, 0.45, abs(vParams.y - 0.5)));
     albedo *= vParams.w * mix(0.54, 1.04, smoothstep(0.0, 0.66, h));
 

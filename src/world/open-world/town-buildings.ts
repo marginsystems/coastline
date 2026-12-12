@@ -1,4 +1,5 @@
 import { solarShade, wallFittings } from './facade-fittings.ts';
+import { castScreen, screenFinish } from './cast-screen.ts';
 import { condenserBox, condenserFinish } from './condenser.ts';
 import { onGround } from '../ground-layers.ts';
 import { harborApron, paintLoadingZones, paveHarbor } from './harbor-paving.ts';
@@ -126,7 +127,7 @@ function isWallBackedPane(piece: Piece, block: Block): boolean {
   const position = Math.abs(nx) > 0.5 ? piece.x : piece.z;
   return Math.abs(position - edge) < BUILDINGS.facadePaneWallGap;
 }
-const empty = (): Pieces => ({ condenser: [], garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
+const empty = (): Pieces => ({ relief: [], condenser: [], garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
 const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => {
   const colours = BUILDINGS.walls[kind];
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
@@ -413,7 +414,8 @@ function facade(
   if (front && home) {
     rainGutter(add, span, appliedHeight, home.trim, tone < BUILDINGS.gutterSideSwitch ? -1 : 1);
   }
-  fittings.finish();
+  const relief = face === 'side' && !home && !units && (kind === 'tower' || kind === 'office' || kind === 'shop');
+  fittings.finish(relief ? tone : undefined);
 }
 export function detailEnds(reach: number): { readonly facade: number; readonly rooms: number } {
   const middle = BUILDINGS.detailFadeMetres / 2;
@@ -549,7 +551,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   group.add(...overlays);
   overlays.push(...shopStreet.overlays);
   const mats: Record<MaterialKey, THREE.Material> = {
-    condenser: condenserFinish(), sign: shopSignMaterial(homeCount),
+    relief: screenFinish(), condenser: condenserFinish(), sign: shopSignMaterial(homeCount),
     wall: townMasonry(),
     stucco: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     brick: townMasonry(MASONRY_TILE.brick, 'brick'),
@@ -575,7 +577,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const detailMats = new Map<MaterialKey, THREE.Material>();
   const make = (kind: MaterialKey, count: number, distant: boolean): THREE.InstancedMesh => {
     const isDecal = kind === 'crack' || kind === 'mark' || kind === 'mural';
-    const shared = kind === 'condenser' ? condenserBox() : kind === 'garden' ? gardenGeometry() : kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' || kind === 'interior' ? decal : box;
+    const shared = kind === 'relief' ? castScreen() : kind === 'condenser' ? condenserBox() : kind === 'garden' ? gardenGeometry() : kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' || kind === 'interior' ? decal : box;
     const pane = isPane(kind);
     const geometry = distant && !pane && kind !== 'window' ? shared : shared.clone();
     let material = mats[kind];
@@ -613,7 +615,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       pieces.forEach((piece, index) => set(mesh, index, piece));
     }
     if (exportBuildingSun) {
-      const architectural = key !== 'garden' && key !== 'crack' && key !== 'mark' && key !== 'mural' && key !== 'sign' && key !== 'window' && !isPane(key);
+      const architectural = key !== 'relief' && key !== 'garden' && key !== 'crack' && key !== 'mark' && key !== 'mural' && key !== 'sign' && key !== 'window' && !isPane(key);
       if (architectural) {
         const staticParts = detail.flatMap(({ pieces, near }) => [...pieces, ...near]).filter(({ kind }) => kind === key);
         if (staticParts.length > 0) {

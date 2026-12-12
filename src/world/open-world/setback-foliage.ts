@@ -4,6 +4,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { wallBed, WALL_REACH } from './wall-bed.ts';
+import { canyonBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 
@@ -62,6 +63,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   mesh.count = 0;
   receiveBuildingSun(mesh);
   const cache = new Map<Rail, Crown[]>();
+  const canyon = canyonBeds(world);
   const walls = new Map<Block, Crown[]>();
   let lastX = Infinity, lastZ = Infinity;
   const visible: Crown[] = [];
@@ -85,6 +87,10 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       mesh.count = 0;
       visible.length = 0;
       collect(palms, x, z);
+      const reach = SHRUBS.end + SHRUBS.step;
+      for (const bed of canyon) {
+        if ((x - bed.x) ** 2 + (z - bed.z) ** 2 <= (reach + bed.radius) ** 2) collect(bed.plants(), x, z);
+      }
       for (const rail of world.scenery.sidewalk.street.fencePosts) {
         if ((x - rail.x) ** 2 + (z - rail.z) ** 2 > (SHRUBS.end + SHRUBS.step + SHRUBS.offset + rail.span / 2) ** 2) continue;
         let bed = cache.get(rail);
@@ -125,6 +131,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       visible.length = 0;
       cache.clear();
       walls.clear();
+      canyon.length = 0;
     },
   };
 }

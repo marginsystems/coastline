@@ -33,6 +33,15 @@ function room(world: World, x: number, z: number, radius: number) {
   return !inLoadingLane(world.loadingLanes, { x, z }, r) && softFootprint(world, x, z, r);
 }
 
+export function plantCrown(world: World, bed: Crown[], x: number, z: number, width: number, height: number, kind: number, yaw: number) {
+  const radius = width * WALL.reach;
+  if (!room(world, x, z, radius)) return;
+  const matrix = new THREE.Matrix4().makeRotationY(yaw);
+  matrix.scale(new THREE.Vector3(width, height, width));
+  matrix.setPosition(x, groundLift('terrain') - WALL.sink, z);
+  bed.push({ matrix, radius, kind });
+}
+
 export function wallBed(world: World, block: Block): Crown[] {
   const bed: Crown[] = [];
   if (!isProceduralBuilding(block) || world.hospitals.has(block)) return bed;
@@ -45,12 +54,7 @@ export function wallBed(world: World, block: Block): Crown[] {
     const plane = { x: building.x, z: building.z, yaw: face.yaw };
     const plant = (u: number, d: number, width: number, height: number, kind: number) => {
       const { x, z } = faceToWorld(plane, u, d + face.depth / 2);
-      const radius = width * WALL.reach;
-      const matrix = new THREE.Matrix4().makeRotationY(rand() * Math.PI * 2);
-      if (!room(world, x, z, radius)) return;
-      matrix.scale(new THREE.Vector3(width, height, width));
-      matrix.setPosition(x, groundLift('terrain') - WALL.sink, z);
-      bed.push({ matrix, radius, kind });
+      plantCrown(world, bed, x, z, width, height, kind, rand() * Math.PI * 2);
     };
     if (face.span >= WALL.broad && rand() > WALL.free) {
       const start = (rand() - 0.5) * face.span * WALL.middle;

@@ -1,6 +1,11 @@
 import type { AddPart } from './town-architecture.ts';
 
 const FIT = {
+  relief: {
+    width: 1.25, height: 2.50, depth: 0.185, heightAt: 6.05, gap: 0.12, levels: 3,
+    columns: [-0.30, 0.22, -0.10, 0.39], limit: 2, spacing: 4.25, minSpan: 14,
+    stone: [0xd7c6a0, 0x985644, 0xe4e3d4, 0x59777b, 0xb88051, 0xdfd7b9],
+  },
   margin: 0.22, separation: 0.096, reveal: 0.15, line: 0.012,
   graphic: [4.1, 1.48], graphicHeight: 1.59, graphicScale: [1, 0.78, 0.63],
   unit: [1.04, 0.74, 0.43], unitHeight: 3.21, saddle: [1.25, 0.98],
@@ -71,7 +76,7 @@ export function wallFittings(span: number, top: number, entrance: number, mainSi
     graphic(u: number) { tag = u; },
     condenser(u: number) { unit = u; },
     vent(u: number, y: number) { vents.push({ u, y }); },
-    finish() {
+    finish(reliefTone?: number) {
       const y = Math.min(FIT.unitHeight, top - FIT.eaves - FIT.saddle[1] / 2);
       if (unit !== undefined && y >= FIT.minUnit) {
         const centre = openWall(span, boxes, unit, y, FIT.saddle);
@@ -113,6 +118,23 @@ export function wallFittings(span: number, top: number, entrance: number, mainSi
         add('metal', u, vent.y, FIT.ventBase, FIT.ventCover, FIT.zinc);
         add('metal', u, vent.y, FIT.ventInset, FIT.ventMouth, FIT.slot);
         for (let i = -2; i <= 2; i++) near('metal', u, vent.y + i * FIT.ventGap, FIT.ventFace, FIT.ventStrip, FIT.zinc);
+      }
+      const screen = FIT.relief;
+      if (reliefTone === undefined || span < screen.minSpan) return;
+      const tint = screen.stone[Math.floor(reliefTone * screen.stone.length)] ?? screen.stone[0];
+      const used: number[] = [];
+      const { width, height, depth } = screen;
+      for (const bias of screen.columns) {
+        const u = openWall(span, boxes, span * bias, screen.heightAt, [width, height]);
+        if (u === null || used.some(other => Math.abs(other - u) < screen.spacing)) continue;
+        if (Math.abs(u - span * bias) > screen.spacing) continue;
+        for (let i = 0; i < screen.levels; i++) {
+          const y = screen.heightAt + (height + screen.gap) * i;
+          if (y + height / 2 > top - FIT.eaves || openWall(span, boxes, u, y, [width, height]) !== u) break;
+          near('relief', u, y, depth / 2, [width, height, depth], tint);
+        }
+        used.push(u);
+        if (used.length >= screen.limit) break;
       }
     },
   };
