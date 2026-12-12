@@ -5,7 +5,7 @@ import { rotateBoneWorld, twoBoneIK, type ArmsBySide } from './ik.ts';
 const PHONE = {
   width: 0.078, height: 0.154, depth: 0.012, radius: 0.008, edge: 0.006,
   wrist: [-0.145, -0.06, 0.335], elbow: [-0.47, -0.62, 0.09],
-  offset: [0.032, 0.082, 0.04], tilt: 0.46, nod: 0.32, raise: 14,
+  offset: [0.032, 0.082, 0.04], tilt: 0.46, nod: 0.32, duration: 0.24,
 } as const;
 
 export function createPhonePose(root: THREE.Object3D) {
@@ -20,12 +20,14 @@ export function createPhonePose(root: THREE.Object3D) {
   prop.add(back, screen);
   root.add(prop);
   const goal = new THREE.Vector3(), pole = goal.clone(), right = goal.clone(), centre = goal.clone();
-  let weight = 0;
+  let phase = 0;
   return {
-    update(active: boolean, dt: number, arms: ArmsBySide | null, chest: THREE.Bone | null, head: THREE.Bone | null) {
+    update(active: boolean, dt: number, arms: ArmsBySide | null, chest: THREE.Bone | null, head: THREE.Bone | null, release: boolean) {
       prop.visible = active && !!arms && !!chest;
-      if (!active || !arms || !chest) { weight = 0; return; }
-      weight += (1 - weight) * (1 - Math.exp(-dt * PHONE.raise));
+      if ((!active && !release) || !arms || !chest) { phase = 0; return; }
+      phase = THREE.MathUtils.clamp(phase + (active ? dt : -dt) / PHONE.duration, 0, 1);
+      if (!phase) return;
+      const weight = THREE.MathUtils.smoothstep(phase, 0, 1);
       chest.getWorldPosition(centre);
       goal.set(...PHONE.wrist).applyQuaternion(root.quaternion).add(centre);
       pole.set(...PHONE.elbow).applyQuaternion(root.quaternion).add(centre);

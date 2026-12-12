@@ -21,7 +21,7 @@ const HOLD_SPECS: Readonly<Record<WeaponId, HoldSpec>> = {
 };
 
 const CONTACT = {
-  gripX: 0.034, gripY: -0.059, gripZ: 0.081, supportX: 0.009, shoulderForward: 0.49,
+  raiseSeconds: 0.19, lowerSeconds: 0.22, gripX: 0.034, gripY: -0.059, gripZ: 0.081, supportX: 0.009, shoulderForward: 0.49,
   magazineDepth: 0.11, shellDepth: 0.013, grabBlend: 0.1,
 } as const;
 
@@ -151,6 +151,8 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
   let currentHealId: HealId | null = null;
   let currentHealMesh: THREE.Object3D | null = null;
   let holdWeight = 0;
+  let toolPhase = 0, toolYaw = 0;
+  const toolWrist = new THREE.Vector3(), toolElbow = new THREE.Vector3();
   let lowReady = 0;
   const motion = createEquipmentMotion();
   const primary = createHandPose(), support = createHandPose();
@@ -241,18 +243,31 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       lowReady += ((ads || reloading || motion.recoil > CARRY.firing ? 0 : running) - lowReady) * approach(10, dt);
       const recoilKick = motion.recoil * (1 - swap.sight * 0.34);
 
+      const holding = (showHeal && currentHealMesh !== null) || showHammer;
+      toolPhase = THREE.MathUtils.clamp(toolPhase + (holding ? dt / CONTACT.raiseSeconds : -dt / CONTACT.lowerSeconds), 0, 1);
+      if (!holding && !carry) toolPhase = 0;
+      const toolWeight = THREE.MathUtils.smoothstep(toolPhase, 0, 1);
+      if (arms && toolWeight && !holding) {
+        arms.R.upper.getWorldPosition(shoulderR);
+        gunPos.copy(toolWrist).applyAxisAngle(vertical, yaw - toolYaw).add(shoulderR);
+        poleR.copy(toolElbow).applyAxisAngle(vertical, yaw - toolYaw).add(shoulderR);
+        twoBoneIK(arms.R, gunPos, poleR, toolWeight);
+      }
       if (showHeal && currentHealMesh && arms) {
         pivot.visible = false;
         hammerPivot.visible = false;
         healPivot.visible = true;
         arms.R.upper.getWorldPosition(shoulderR);
         gunPos.copy(shoulderR).addScaledVector(fwd, 0.28).addScaledVector(up, -0.06).addScaledVector(left, 0.08);
-        healPivot.position.copy(gunPos);
         basis.makeBasis(left, up, fwd);
         healPivot.quaternion.setFromRotationMatrix(basis);
         poleR.copy(shoulderR).addScaledVector(right, 0.35).addScaledVector(up, -0.75);
-        twoBoneIK(arms.R, gunPos, poleR, 1);
-        curlHand(arms.R.end, 0.85);
+        toolYaw = yaw;
+        toolWrist.copy(gunPos).sub(shoulderR);
+        toolElbow.copy(poleR).sub(shoulderR);
+        twoBoneIK(arms.R, gunPos, poleR, toolWeight);
+        arms.R.end.getWorldPosition(healPivot.position);
+        curlHand(arms.R.end, toolWeight * 0.85);
         return;
       }
       healPivot.visible = false;
@@ -271,11 +286,14 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         gunQuat.setFromRotationMatrix(basis);
         extraQuat.setFromEuler(euler.set(0.35 + swingU * 1.15, -0.2, 0.15));
         gunQuat.multiply(extraQuat);
-        hammerPivot.position.copy(gunPos);
         hammerPivot.quaternion.copy(gunQuat);
         poleR.copy(shoulderR).addScaledVector(right, 0.35).addScaledVector(up, -0.78).addScaledVector(fwd, -0.1);
-        twoBoneIK(arms.R, gunPos, poleR, 1);
-        curlHand(arms.R.end, 1);
+        toolYaw = yaw;
+        toolWrist.copy(gunPos).sub(shoulderR);
+        toolElbow.copy(poleR).sub(shoulderR);
+        twoBoneIK(arms.R, gunPos, poleR, toolWeight);
+        arms.R.end.getWorldPosition(hammerPivot.position);
+        curlHand(arms.R.end, toolWeight);
         return;
       }
       hammerPivot.visible = false;
@@ -365,11 +383,12 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       poleR.copy(shoulderR).addScaledVector(gunRight, 0.32).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14);
       poleL.copy(shoulderL).addScaledVector(gunRight, -0.28).addScaledVector(gunUp, -0.92).addScaledVector(gunFwd, -0.1);
 
-      twoBoneIK(arms.R, gripWorld, poleR, holdWeight);
+      const gripWeight = holdWeight * (1 - toolWeight);
+      twoBoneIK(arms.R, gripWorld, poleR, gripWeight);
       twoBoneIK(arms.L, foreWorld, poleL, holdWeight);
-      primary.follow(arms.R.end, holdWeight);
+      primary.follow(arms.R.end, gripWeight);
       support.follow(arms.L.end, holdWeight * (1 - swap.release));
-      curlHand(arms.R.end, holdWeight);
+      curlHand(arms.R.end, gripWeight);
       curlHand(arms.L.end, holdWeight * (1 - 0.6 * swap.release - 0.08 * reload.weight));
     },
     muzzleWorld(out) {

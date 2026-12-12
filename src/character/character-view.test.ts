@@ -405,3 +405,116 @@ test('forward strides roll over the planted toe and swing the free arms opposite
     if (!weapon) assert.ok(samples > 20 && opposition > samples * 0.7, [opposition, samples].join(' '));
   }
 });
+
+test('sprinting into a slide and pushing up into a crouch keeps the shoes clear without a head snap', async () => {
+  for (const hz of [22, 30, 60]) {
+    const { rig, player, frame, position, bone, scene } = await character();
+    const shoes = bone('Footwear'), vertex = new THREE.Vector3();
+    assert.ok(shoes instanceof THREE.SkinnedMesh);
+    const count = shoes.geometry.getAttribute('position').count;
+    for (const weapon of [null, 'ar'] as const) {
+      let head = 0, lowest = Infinity, peak = 0, floor = Infinity;
+      for (let i = -Math.round(hz * 0.7); i < hz * 1.4; i++) {
+        const t = i / hz;
+        player.wishing = true;
+        player.sprinting = t < 0;
+        player.sliding = t >= 0 && t < 0.85;
+        player.crouched = t >= 0 && t < 1.2;
+        player.vz = player.sprinting ? MOVE.sprintSpeed : player.sliding
+          ? MOVE.slideStartSpeed - t * MOVE.slideDecay : player.crouched ? MOVE.crouchSpeed : MOVE.walkSpeed;
+        player.z += player.vz / hz;
+        frame({ dt: 1 / hz, weapon, ground: () => 0 });
+        const y = position('DEF-head').y;
+        if (t >= 0) {
+          lowest = Math.min(lowest, y);
+          peak = Math.max(peak, Math.abs(y - head) * hz);
+          for (let j = 0; j < count; j++) {
+            shoes.getVertexPosition(j, vertex).applyMatrix4(shoes.matrixWorld);
+            floor = Math.min(floor, vertex.y);
+          }
+          if (weapon && t > 0.48 && t < 0.8) {
+            const contact = position('DEF-hand.R').addScaledVector(new THREE.Vector3(0, 1, 0)
+              .applyQuaternion(bone('DEF-hand.R').getWorldQuaternion(new THREE.Quaternion())), 0.106);
+            assert.ok(contact.distanceTo(position('ar_grip_R')) < 0.015, String(t));
+          }
+        }
+        head = y;
+      }
+      assert.ok(floor >= -0.001, String(floor));
+      assert.ok(lowest < 0.62 && head > 1.25, String([lowest, head]));
+      assert.ok(peak < 6.5, String([weapon, hz, peak]));
+    }
+    rig.dispose(scene);
+  }
+});
+
+
+test('stowing the handset eases the wrist back into idle or a new draw', async () => {
+  for (const weapon of [null, 'ar'] as const) {
+    const { frame, position, rig, scene } = await character();
+    for (let i = 0; i < 25; i++) frame({ phone: true, weapon: null });
+    let wrist = position('DEF-handR'), peak = 0;
+    for (let i = 0; i < 24; i++) {
+      frame({ weapon });
+      const next = position('DEF-handR');
+      peak = Math.max(peak, next.distanceTo(wrist));
+      wrist = next;
+    }
+    assert.ok(peak < 0.14, String([weapon, peak]));
+    rig.dispose(scene);
+  }
+});
+
+test('gestures, tool use and collapse keep the visible soles above street level', async () => {
+  const { rig, frame, player, bone, scene, position } = await character();
+  const mesh = bone('Footwear'), point = new THREE.Vector3();
+  assert.ok(mesh instanceof THREE.SkinnedMesh);
+  const count = mesh.geometry.getAttribute('position').count;
+  let minimum = Infinity, handStep = 0;
+  const step = (hammerActive = false) => {
+    const wrist = position('DEF-handR');
+    frame({ dt: 1 / 30, ground: () => 0, weapon: null, hammerActive });
+    for (let j = 0; j < count; j++) {
+      mesh.getVertexPosition(j, point).applyMatrix4(mesh.matrixWorld);
+      minimum = Math.min(minimum, point.y);
+    }
+    return position('DEF-handR').distanceTo(wrist);
+  };
+  for (const gesture of ['fold', 'dance', 'talk'] as const) {
+    for (let i = 0; i < 15; i++) step();
+    player.gesture = gesture;
+    for (let i = 0; i < 36; i++) step();
+    player.gesture = null;
+  }
+  for (let i = 0; i < 25; i++) step();
+  for (let i = 0; i < 30; i++) handStep = Math.max(handStep, step(i < 15));
+  assert.ok(handStep < 0.2, String(handStep));
+  player.alive = false;
+  for (let i = 0; i < 46; i++) step();
+  assert.ok(minimum > -0.001, String(minimum));
+  rig.dispose(scene);
+});
+
+test('a jump, fresh draw and curb drop preserve the outgoing motion', async () => {
+  for (const phone of [true, false]) {
+    const { rig, frame, player, scene, position } = await character();
+    for (let i = 0; i < 24; i++) frame({ phone, hammerActive: !phone, weapon: phone ? null : 'ar' });
+    const wrist = position('DEF-handR');
+    player.grounded = !phone;
+    player.jumpEvent = phone;
+    player.vy = phone ? MOVE.jumpSpeed : 0;
+    frame();
+    const shift = wrist.distanceTo(position('DEF-handR'));
+    assert.ok(shift < 0.065, String([phone, shift]));
+    rig.dispose(scene);
+  }
+  const { rig, frame, player, scene } = await character();
+  player.sliding = player.crouched = true;
+  for (let i = 0; i < 40; i++) frame({ weapon: null, ground: () => 0.17 });
+  const raised = rig.root.position.y;
+  frame({ weapon: null, ground: () => 0 });
+  assert.ok(raised > 0.15 && rig.root.position.y < raised && rig.root.position.y > raised - 0.07);
+  for (let i = 0; i < 20; i++) frame({ weapon: null, ground: () => 0 });
+  assert.ok(rig.root.position.y < 0.09);
+  rig.dispose(scene);
+});
