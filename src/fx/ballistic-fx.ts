@@ -6,9 +6,11 @@ import { radialGlowTexture, smokeTexture } from '../world/textures.ts';
 import {
   BALLISTIC_FX,
   classifyBulletImpact,
+  EXPLOSION_BURST,
   IMPACT_PROFILES,
   MUZZLE_FLASH_SCALE,
   MUZZLE_LIGHT_PEAK,
+  SHELL_SCALE,
   tracerSegment,
   tracerStyle,
   waterSurfaceHit,
@@ -319,12 +321,12 @@ export function createBallisticFx(): BallisticFx {
       muzzleGlowNow = muzzleGlowPeak;
       const scale = MUZZLE_FLASH_SCALE[weapon];
       sparks.spawn({
-        x, y, z, vx: 0, vy: 0.25, vz: 0,
+        x, y, z, vx: 0, vy: BALLISTIC_FX.muzzleBloomRise, vz: 0,
         life: BALLISTIC_FX.muzzleLightDuration,
-        startSize: 0.62 * scale,
-        endSize: 0.14 * scale,
+        startSize: BALLISTIC_FX.muzzleBloomStartSize * scale,
+        endSize: BALLISTIC_FX.muzzleBloomEndSize * scale,
         colour: MUZZLE_BLOOM_COLOUR,
-        alpha: 0.82,
+        alpha: BALLISTIC_FX.muzzleBloomAlpha,
       });
     },
     spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar', onBounce) {
@@ -339,9 +341,9 @@ export function createBallisticFx(): BallisticFx {
       const rightSpeed = BALLISTIC_FX.shellRightSpeedMin + Math.random() * BALLISTIC_FX.shellRightSpeedSpan;
       const fwdJitter = (Math.random() - 0.6) * BALLISTIC_FX.shellForwardJitter;
       slot.active = true;
-      slot.x = x + rx * 0.08 - fx * 0.14;
-      slot.y = y + 0.03;
-      slot.z = z + rz * 0.08 - fz * 0.14;
+      slot.x = x + rx * BALLISTIC_FX.shellEjectRightOffset - fx * BALLISTIC_FX.shellEjectBackOffset;
+      slot.y = y + BALLISTIC_FX.shellEjectUpOffset;
+      slot.z = z + rz * BALLISTIC_FX.shellEjectRightOffset - fz * BALLISTIC_FX.shellEjectBackOffset;
       slot.vx = rx * rightSpeed + fx * fwdJitter;
       slot.vy = BALLISTIC_FX.shellUpSpeedMin + Math.random() * BALLISTIC_FX.shellUpSpeedSpan;
       slot.vz = rz * rightSpeed + fz * fwdJitter;
@@ -354,7 +356,7 @@ export function createBallisticFx(): BallisticFx {
       slot.groundY = groundY;
       slot.age = 0;
       slot.shotgun = weapon === 'shotgun';
-      slot.scale = weapon === 'sniper' ? 1.25 : weapon === 'shotgun' ? 1.32 : weapon === 'smg' ? 0.84 : 1;
+      slot.scale = SHELL_SCALE[weapon];
       slot.onBounce = onBounce ?? null;
     },
     spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
@@ -364,7 +366,7 @@ export function createBallisticFx(): BallisticFx {
       const bx = len > 0.001 ? -dirX / len : 0;
       const by = len > 0.001 ? -dirY / len : 1;
       const bz = len > 0.001 ? -dirZ / len : 0;
-      const mult = intense ? 1.65 : 1;
+      const mult = intense ? BALLISTIC_FX.impactIntenseCountMult : 1;
       const dustCount = Math.round(profile.dustCount * mult);
       const sparkCount = Math.round(profile.sparkCount * mult);
       for (let i = 0; i < dustCount; i++) {
@@ -372,13 +374,13 @@ export function createBallisticFx(): BallisticFx {
         const spread = 0.4 + Math.random() * 0.9;
         const spd = profile.dustSpeed * (0.55 + Math.random() * 0.75);
         dust.spawn({
-          x: x + bx * 0.06, y: y + 0.04, z: z + bz * 0.06,
+          x: x + bx * BALLISTIC_FX.impactDustBackOffset, y: y + BALLISTIC_FX.impactDustUpOffset, z: z + bz * BALLISTIC_FX.impactDustBackOffset,
           vx: bx * spd * 0.65 + Math.cos(ang) * spread * spd * 0.5,
           vy: Math.max(0.2, by * spd * 0.35 + profile.dustLift * (0.45 + Math.random() * 0.7)),
           vz: bz * spd * 0.65 + Math.sin(ang) * spread * spd * 0.5,
           life: profile.dustLife * (0.75 + Math.random() * 0.5),
-          startSize: profile.dustStartSize * (intense ? 1.25 : 1),
-          endSize: profile.dustEndSize * (intense ? 1.35 : 1),
+          startSize: profile.dustStartSize * (intense ? BALLISTIC_FX.impactIntenseDustStartMult : 1),
+          endSize: profile.dustEndSize * (intense ? BALLISTIC_FX.impactIntenseDustEndMult : 1),
           colour: profile.dustColour, alpha: profile.dustAlpha, tile: profile.dustTile, floorY: bounceY,
         });
       }
@@ -387,12 +389,12 @@ export function createBallisticFx(): BallisticFx {
         const spread = 0.35 + Math.random() * 0.85;
         const spd = profile.sparkSpeed * (0.5 + Math.random() * 0.8);
         sparks.spawn({
-          x: x + bx * 0.04, y: y + 0.03, z: z + bz * 0.04,
+          x: x + bx * BALLISTIC_FX.impactSparkBackOffset, y: y + BALLISTIC_FX.impactSparkUpOffset, z: z + bz * BALLISTIC_FX.impactSparkBackOffset,
           vx: bx * spd * 0.72 + Math.cos(ang) * spread * spd * 0.55,
           vy: by * spd * 0.3 + profile.sparkLift * (0.35 + Math.random() * 0.95),
           vz: bz * spd * 0.72 + Math.sin(ang) * spread * spd * 0.55,
           life: profile.sparkLife * (0.65 + Math.random() * 0.65),
-          startSize: profile.sparkStartSize * (intense ? 1.3 : 1),
+          startSize: profile.sparkStartSize * (intense ? BALLISTIC_FX.impactIntenseSparkStartMult : 1),
           endSize: profile.sparkEndSize,
           colour: i % 2 === 0 ? profile.sparkColour : profile.sparkAltColour, alpha: 1, floorY: bounceY,
         });
@@ -404,30 +406,35 @@ export function createBallisticFx(): BallisticFx {
       const colour: readonly [number, number, number] = [TEMP_COLOR.r, TEMP_COLOR.g, TEMP_COLOR.b];
       for (let i = 0; i < count; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = 2.5 + Math.random() * 5.5;
+        const spd = BALLISTIC_FX.sparkMinSpeed + Math.random() * BALLISTIC_FX.sparkSpeedSpan;
         sparks.spawn({
-          x, y, z, vx: Math.cos(ang) * spd, vy: 1.5 + Math.random() * 4.2, vz: Math.sin(ang) * spd,
-          life: 0.22 + Math.random() * 0.18, startSize: 0.16, endSize: 0.025, colour, alpha: 0.96,
+          x, y, z, vx: Math.cos(ang) * spd, vy: BALLISTIC_FX.sparkMinLift + Math.random() * BALLISTIC_FX.sparkLiftSpan, vz: Math.sin(ang) * spd,
+          life: BALLISTIC_FX.sparkMinLife + Math.random() * BALLISTIC_FX.sparkLifeSpan,
+          startSize: BALLISTIC_FX.sparkStartSize, endSize: BALLISTIC_FX.sparkEndSize, colour, alpha: BALLISTIC_FX.sparkAlpha,
         });
       }
     },
     spawnExplosionBurst(x, y, z) {
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < EXPLOSION_BURST.dustCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = 2.8 + Math.random() * 7.2;
+        const spd = EXPLOSION_BURST.dustMinSpeed + Math.random() * EXPLOSION_BURST.dustSpeedSpan;
         dust.spawn({
-          x, y: y + 0.25, z, vx: Math.cos(ang) * spd, vy: 2.5 + Math.random() * 5.5, vz: Math.sin(ang) * spd,
-          life: 0.8 + Math.random() * 0.5, startSize: 0.85, endSize: 3.1,
-          colour: [0.22, 0.21, 0.2], alpha: 0.65, tile: VAPOUR_TILE.exhaust,
+          x, y: y + EXPLOSION_BURST.dustLiftOffset, z,
+          vx: Math.cos(ang) * spd, vy: EXPLOSION_BURST.dustMinRise + Math.random() * EXPLOSION_BURST.dustRiseSpan, vz: Math.sin(ang) * spd,
+          life: EXPLOSION_BURST.dustMinLife + Math.random() * EXPLOSION_BURST.dustLifeSpan,
+          startSize: EXPLOSION_BURST.dustStartSize, endSize: EXPLOSION_BURST.dustEndSize,
+          colour: EXPLOSION_BURST.dustColour, alpha: EXPLOSION_BURST.dustAlpha, tile: VAPOUR_TILE.exhaust,
         });
       }
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < EXPLOSION_BURST.sparkCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = 4.2 + Math.random() * 9.5;
+        const spd = EXPLOSION_BURST.sparkMinSpeed + Math.random() * EXPLOSION_BURST.sparkSpeedSpan;
         sparks.spawn({
-          x, y: y + 0.2, z, vx: Math.cos(ang) * spd, vy: 3.2 + Math.random() * 7.8, vz: Math.sin(ang) * spd,
-          life: 0.55 + Math.random() * 0.45, startSize: 0.48, endSize: 0.08,
-          colour: i % 2 === 0 ? [1.0, 0.62, 0.16] : [1.0, 0.88, 0.42], alpha: 1,
+          x, y: y + EXPLOSION_BURST.sparkLiftOffset, z,
+          vx: Math.cos(ang) * spd, vy: EXPLOSION_BURST.sparkMinRise + Math.random() * EXPLOSION_BURST.sparkRiseSpan, vz: Math.sin(ang) * spd,
+          life: EXPLOSION_BURST.sparkMinLife + Math.random() * EXPLOSION_BURST.sparkLifeSpan,
+          startSize: EXPLOSION_BURST.sparkStartSize, endSize: EXPLOSION_BURST.sparkEndSize,
+          colour: i % 2 === 0 ? EXPLOSION_BURST.sparkColourA : EXPLOSION_BURST.sparkColourB, alpha: 1,
         });
       }
     },
@@ -468,7 +475,7 @@ export function createBallisticFx(): BallisticFx {
             s.onBounce = null;
             cb(s.x, s.z);
           }
-          if (s.vy < -0.45) {
+          if (s.vy < -BALLISTIC_FX.shellBounceMinSpeed) {
             s.vy = -s.vy * BALLISTIC_FX.shellBounce;
             s.vx *= BALLISTIC_FX.shellFriction;
             s.vz *= BALLISTIC_FX.shellFriction;
@@ -477,17 +484,17 @@ export function createBallisticFx(): BallisticFx {
             s.avz *= BALLISTIC_FX.shellFriction;
           } else {
             s.vy = 0;
-            s.vx *= 0.8;
-            s.vz *= 0.8;
-            s.avx *= 0.5;
-            s.avy *= 0.5;
-            s.avz *= 0.5;
+            s.vx *= BALLISTIC_FX.shellSettleLinearDamp;
+            s.vz *= BALLISTIC_FX.shellSettleLinearDamp;
+            s.avx *= BALLISTIC_FX.shellSettleSpinDamp;
+            s.avy *= BALLISTIC_FX.shellSettleSpinDamp;
+            s.avz *= BALLISTIC_FX.shellSettleSpinDamp;
           }
         }
         s.rx += s.avx * dt;
         s.ry += s.avy * dt;
         s.rz += s.avz * dt;
-        const fadeOut = clamp((BALLISTIC_FX.shellLife - s.age) / 0.25, 0, 1);
+        const fadeOut = clamp((BALLISTIC_FX.shellLife - s.age) / BALLISTIC_FX.shellFadeOutSeconds, 0, 1);
         TEMP_POS.set(s.x, s.y, s.z);
         TEMP_EULER.set(s.rx, s.ry, s.rz);
         TEMP_QUAT.setFromEuler(TEMP_EULER);
