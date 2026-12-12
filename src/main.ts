@@ -7,6 +7,7 @@ import { createPhone } from './hud/phone.ts';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
+import './styles/tactical-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
@@ -37,6 +38,7 @@ import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor, distantRig } from './character/ground-probe.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
+import { createThrowableFx } from './fx/throwable-fx.ts';
 import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import { createWorldFx } from './fx/world-fx.ts';
 import { createCombatIndicators } from './hud/combat-indicators.ts';
@@ -56,6 +58,7 @@ import { createAtmosphereController } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
+import { createThrowableController } from './throwable-controller.ts';
 import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
 import { element, readStorage } from './page.ts';
@@ -117,10 +120,11 @@ async function boot(): Promise<void> {
   window.addEventListener('pagehide', () => atmosphere.dispose(), { once: true });
   const carFx = createRainlineCarFx(stage);
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
+  const throwableFx = createThrowableFx();
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(heroPaint);
   for (const group of [carVisual.root, parkedFleet?.group, copFleet?.group]) if (group) receiveBuildingSun(group);
-  stage.scene.add(fx.group, carVisual.root);
+  stage.scene.add(fx.group, throwableFx.group, carVisual.root);
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   if (copFleet) stage.scene.add(copFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
@@ -279,10 +283,11 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
+  const throwCtrl = createThrowableController(combatSfx);
   const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
-    tuneRadio, skipRadio, syncAudioSetting,
+    tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl,
     getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
     getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
@@ -349,7 +354,7 @@ async function boot(): Promise<void> {
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
   const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
+    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
@@ -724,6 +729,8 @@ async function boot(): Promise<void> {
     fx.syncSupplyDrops(sim.supplyDrops.active, elapsed);
     fx.syncBuilds(sim.builds.pieces, buildPreview);
     fx.update(dt);
+    const throwFrame = throwCtrl.step(sim, controls, buildKind, dt);
+    throwableFx.sync(sim.throwables.projectiles, sim.throwables.clouds, throwFrame.preview, throwFrame.previewKind, elapsed, dt);
 
     const driveAud = driveAudio.step({
       isDriving, inGarage: garageSession.inGarage, heroVeh, lastCarInput,
@@ -754,7 +761,7 @@ async function boot(): Promise<void> {
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
-      freeroamActivity.objectiveBanner(focusX, focusZ), (lastFrameBits & BTN.SPRINT) !== 0,
+      freeroamActivity.objectiveBanner(focusX, focusZ), (lastFrameBits & BTN.SPRINT) !== 0, throwFrame.cookHud,
     );
     damageNumbers.update(dt);
     fpsFrames += 1;

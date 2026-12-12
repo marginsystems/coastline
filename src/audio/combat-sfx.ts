@@ -70,7 +70,35 @@ export interface CombatSfx {
   playSuspensionThump?(intensity: number, hardLanding?: boolean): void;
   playBulletWhiz?(proximity: number, pan: number, supersonic: boolean): void;
   triggerAdrenalineDuck?(strength: number): void;
+  playPinPull?(): void;
+  playGrenadeBounce?(distance: number, pan: number, speed: number): void;
+  playSmokeHiss?(distance: number, pan: number): void;
+  playEmpBlast?(distance: number, pan: number): void;
 }
+
+const THROWABLE_SFX = {
+  pinFreqA: 1750,
+  pinFreqB: 2680,
+  pinDur: 0.055,
+  pinVol: 0.24,
+  bounceMaxDist: 45,
+  bounceFreqA: 920,
+  bounceFreqB: 420,
+  bounceDur: 0.06,
+  bounceVol: 0.26,
+  smokeMaxDist: 65,
+  smokeDur: 0.65,
+  smokeCutoff: 2400,
+  smokeVol: 0.34,
+  empMaxDist: 90,
+  empFreqA: 880,
+  empFreqB: 72,
+  empDur: 0.44,
+  empVol: 0.48,
+  empSparkFreqA: 2400,
+  empSparkFreqB: 640,
+  empSparkDur: 0.22,
+} as const;
 
 export function createCombatSfx(): CombatSfx {
   let ctx: AudioContext | null = null;
@@ -566,6 +594,30 @@ export function createCombatSfx(): CombatSfx {
       busFilter.frequency.cancelScheduledValues(now);
       busFilter.frequency.setTargetAtTime(target, now, COMBAT_SFX_TUNE.duckAttackSeconds);
       busFilter.frequency.setTargetAtTime(SPATIAL_AUDIO.openCutoffHz, now + COMBAT_SFX_TUNE.duckHoldSeconds, SPATIAL_AUDIO.duckRecoverSeconds * COMBAT_SFX_TUNE.duckReleaseMultiplier);
+    },
+    playPinPull() {
+      tone(THROWABLE_SFX.pinFreqA, THROWABLE_SFX.pinFreqB, THROWABLE_SFX.pinDur, THROWABLE_SFX.pinVol, 'triangle', 0);
+      noise(0.04, 0.14, 3800, 0.015);
+    },
+    playGrenadeBounce(distance, pan, speed) {
+      const att = distanceAttenuation(distance, THROWABLE_SFX.bounceMaxDist);
+      if (att <= 0) return;
+      const scale = Math.min(1, Math.max(0.25, speed / 12)) * att;
+      tone(THROWABLE_SFX.bounceFreqA, THROWABLE_SFX.bounceFreqB, THROWABLE_SFX.bounceDur, THROWABLE_SFX.bounceVol * scale, 'triangle', 0, pan);
+      noise(0.03, THROWABLE_SFX.bounceVol * 0.55 * scale, 2600, 0, pan);
+    },
+    playSmokeHiss(distance, pan) {
+      const att = distanceAttenuation(distance, THROWABLE_SFX.smokeMaxDist);
+      if (att <= 0) return;
+      noise(THROWABLE_SFX.smokeDur, THROWABLE_SFX.smokeVol * att, THROWABLE_SFX.smokeCutoff, 0, pan);
+      tone(340, 180, 0.12, 0.18 * att, 'sine', 0, pan);
+    },
+    playEmpBlast(distance, pan) {
+      const att = distanceAttenuation(distance, THROWABLE_SFX.empMaxDist);
+      if (att <= 0) return;
+      tone(THROWABLE_SFX.empFreqA, THROWABLE_SFX.empFreqB, THROWABLE_SFX.empDur, THROWABLE_SFX.empVol * att, 'sawtooth', 0, pan);
+      tone(THROWABLE_SFX.empSparkFreqA, THROWABLE_SFX.empSparkFreqB, THROWABLE_SFX.empSparkDur, THROWABLE_SFX.empVol * 0.55 * att, 'sine', 0.03, pan);
+      noise(0.26, THROWABLE_SFX.empVol * 0.6 * att, 3400, 0, pan);
     },
   };
 }

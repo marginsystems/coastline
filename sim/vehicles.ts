@@ -81,6 +81,7 @@ export interface Vehicle {
   driverId: number | null;
   reservedBy: number | null;
   doorHold: number;
+  empStallTimer?: number;
   hp: number;
   wreckTimer: number;
   readonly car: CarState;
@@ -122,6 +123,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
       driverId: null,
       reservedBy: null,
       doorHold: 0,
+      empStallTimer: 0,
       hp: VEHICLE_SIM.maxHp,
       wreckTimer: 0,
       car,
@@ -139,9 +141,11 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
     stepChassis(car.structure, car.speed, dt, car, air.y);
   }
   const wrecked = vehicle.hp <= 0;
+  vehicle.empStallTimer = Math.max(0, (vehicle.empStallTimer ?? 0) - dt);
+  const empStalled = (vehicle.empStallTimer ?? 0) > 0;
   vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
     ? 0 : Math.max(0, vehicle.doorHold - dt);
-  const delivery = !wrecked && vehicle.driverId === null && vehicle.reservedBy === null ? vehicle.delivery : undefined;
+  const delivery = !wrecked && !empStalled && vehicle.driverId === null && vehicle.reservedBy === null ? vehicle.delivery : undefined;
   const active = delivery !== undefined || (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
   if (!active) {
     car.impact = 0;
@@ -154,9 +158,12 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
     car.vx *= keep;
     car.vz *= keep;
   }
-  const effective: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
+  const normal: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
     ? input
     : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
+  const effective: CarInput = empStalled
+    ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
+    : normal;
   return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
 }
 

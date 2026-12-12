@@ -7,6 +7,7 @@ import { activeWeapon, type Inventory } from './inventory.ts';
 import { dropEliminationLoot, type LootState, type LootWorldQuery } from './loot.ts';
 import { launchPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
+import type { ThrowableKind } from './throwables.ts';
 import type { Vec3 } from './vec.ts';
 import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
@@ -72,7 +73,11 @@ export type SimEvent =
   | { readonly kind: 'cash'; readonly actorId: number; readonly delta: number; readonly reason: string }
   | { readonly kind: 'streak'; readonly actorId: number; readonly streak: number }
   | { readonly kind: 'hammer'; readonly actorId: number; readonly hit: boolean }
-  | { readonly kind: 'horn'; readonly vehicleId: number };
+  | { readonly kind: 'horn'; readonly vehicleId: number }
+  | { readonly kind: 'throwable-thrown'; readonly actorId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'throwable-bounce'; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly speed: number; readonly surface: 'ground' | 'wall' }
+  | { readonly kind: 'throwable-detonate'; readonly ownerId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly radius: number }
+  | { readonly kind: 'emp-stall'; readonly vehicleId: number; readonly copId: number | null; readonly duration: number; readonly x: number; readonly y: number; readonly z: number };
 
 export interface CombatTarget {
   readonly id: number;
