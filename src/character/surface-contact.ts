@@ -46,7 +46,7 @@ export function createSurfaceContact(model: THREE.Object3D) {
   let lastSupport: SupportPose = null;
   let settlement = 0;
   return (root: THREE.Object3D, ground: GroundProbe | null, base: number, support: SupportPose, dt: number) => {
-    if (lastSupport !== support || support === 'slide') settlement = 0;
+    if (lastSupport !== support || !ground) settlement = 0;
     lastSupport = support;
     if (!ground) return;
     probes.clear();

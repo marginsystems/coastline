@@ -383,11 +383,12 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       poleR.copy(shoulderR).addScaledVector(gunRight, 0.32).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14);
       poleL.copy(shoulderL).addScaledVector(gunRight, -0.28).addScaledVector(gunUp, -0.92).addScaledVector(gunFwd, -0.1);
 
-      twoBoneIK(arms.R, gripWorld, poleR, holdWeight);
+      const gripWeight = holdWeight * (1 - toolWeight);
+      twoBoneIK(arms.R, gripWorld, poleR, gripWeight);
       twoBoneIK(arms.L, foreWorld, poleL, holdWeight);
-      primary.follow(arms.R.end, holdWeight);
+      primary.follow(arms.R.end, gripWeight);
       support.follow(arms.L.end, holdWeight * (1 - swap.release));
-      curlHand(arms.R.end, holdWeight);
+      curlHand(arms.R.end, gripWeight);
       curlHand(arms.L.end, holdWeight * (1 - 0.6 * swap.release - 0.08 * reload.weight));
     },
     muzzleWorld(out) {

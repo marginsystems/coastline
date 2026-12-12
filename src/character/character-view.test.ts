@@ -494,3 +494,27 @@ test('gestures, tool use and collapse keep the visible soles above street level'
   assert.ok(minimum > -0.001, String(minimum));
   rig.dispose(scene);
 });
+
+test('a jump, fresh draw and curb drop preserve the outgoing motion', async () => {
+  for (const phone of [true, false]) {
+    const { rig, frame, player, scene, position } = await character();
+    for (let i = 0; i < 24; i++) frame({ phone, hammerActive: !phone, weapon: phone ? null : 'ar' });
+    const wrist = position('DEF-handR');
+    player.grounded = !phone;
+    player.jumpEvent = phone;
+    player.vy = phone ? MOVE.jumpSpeed : 0;
+    frame();
+    const shift = wrist.distanceTo(position('DEF-handR'));
+    assert.ok(shift < 0.065, String([phone, shift]));
+    rig.dispose(scene);
+  }
+  const { rig, frame, player, scene } = await character();
+  player.sliding = player.crouched = true;
+  for (let i = 0; i < 40; i++) frame({ weapon: null, ground: () => 0.17 });
+  const raised = rig.root.position.y;
+  frame({ weapon: null, ground: () => 0 });
+  assert.ok(raised > 0.15 && rig.root.position.y < raised && rig.root.position.y > raised - 0.07);
+  for (let i = 0; i < 20; i++) frame({ weapon: null, ground: () => 0 });
+  assert.ok(rig.root.position.y < 0.09);
+  rig.dispose(scene);
+});

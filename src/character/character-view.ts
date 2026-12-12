@@ -557,21 +557,19 @@ export class CharacterRig {
     this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const onPhone = !!ctx.phone && carry && !gesture && !reloading && legsLead;
-    if (!onPhone) this.handset?.update(false, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture && legsLead);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
     this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0);
 
-    if (onPhone) {
-      this.handset ??= createPhonePose(this.root);
-      this.handset.update(true, dt, this.bones.arms, this.bones.chest, this.bones.head, false);
-    }
+    if (onPhone) this.handset ??= createPhonePose(this.root);
+    this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
 
     this.fall(this.root, player, ground, dt);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
-    if (!skipFootIk && (transfer || support || gesture)) {
-      this.surfaceContact(this.root, ground, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
+    if (!lowPose) {
+      const probe = !skipFootIk && (transfer || support || gesture) ? ground : null;
+      this.surfaceContact(this.root, probe, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
     }
     const stepDown = !skipFootIk && (transfer || recovering || lowPose || !!support || !!gesture);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw, stepDown ? ground : null,
