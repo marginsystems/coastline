@@ -7,7 +7,7 @@ import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
-import type { CombatSfx } from './audio/combat-sfx.ts';
+import { lowAmmoCue, type CombatSfx } from './audio/combat-sfx.ts';
 import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
@@ -47,6 +47,7 @@ export interface SimEventSink {
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
   onVehicleReset?(): void;
+  onVehicleShot?(vehicleId: number, x: number, z: number, damage: number, destroyed: boolean): void;
   onStreak?(streak: number): void;
   onFeat?(text: string): void;
 }
@@ -56,7 +57,8 @@ const muzzlePos = new THREE.Vector3();
 const SHOT_KICK = {
   shotgun: { gun: 0.14, fov: 2.4, crosshair: 18 },
   sniper: { gun: 0.16, fov: 3.2, crosshair: 7.5 },
-  standard: { gun: 0.08, fov: 0.75, crosshair: 7.5 },
+  smg: { gun: 0.055, fov: 0.52, crosshair: 6 },
+  ar: { gun: 0.09, fov: 0.85, crosshair: 8 },
 } as const;
 
 const SIM_EVENT_TUNE = {
@@ -72,6 +74,9 @@ const SIM_EVENT_TUNE = {
   driftFailToastMinPoints: 100,
   bestDriftMinPoints: 500,
   botMuzzleFlashRange: 65,
+  vehicleShotShakeMin: 0.08,
+  vehicleShotShakePerDamage: 0.0045,
+  vehicleShotShakeMax: 0.32,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -144,18 +149,21 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           }
         }
         if (evt.kind === 'weapon-fired') {
-          const kick = evt.weapon === 'shotgun' || evt.weapon === 'sniper' ? SHOT_KICK[evt.weapon] : SHOT_KICK.standard;
+          const kick = SHOT_KICK[evt.weapon];
           rig.kickGun(kick.gun);
           s.cameraRig.kickFov(kick.fov);
           s.onFootHud.kickCrosshair(kick.crosshair);
         }
       }
       if (evt.kind === 'weapon-fired') {
-        const shotDist = Math.hypot(ox - listener.x, oz - listener.z);
+        const shotDist = evt.actorId === 1 ? 0 : Math.hypot(ox - listener.x, oz - listener.z);
         if (evt.actorId !== 1 && shotDist <= SIM_EVENT_TUNE.botMuzzleFlashRange) {
           s.fx.spawnMuzzleFlash(ox, oy, oz, evt.weapon);
         }
-        s.combatSfx.playShot(evt.weapon, shotDist);
+        const cue = evt.actorId === 1 && evt.magRemaining !== undefined && evt.magCapacity !== undefined
+          ? lowAmmoCue(evt.magRemaining, evt.magCapacity)
+          : { intensity: 0, empty: false };
+        s.combatSfx.playShot(evt.weapon, shotDist, cue.intensity, cue.empty);
         continue;
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
@@ -262,16 +270,29 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.onFootHud.flashHit(evt.kill ? 'kill' : evt.headshot ? 'head' : 'body');
       s.combatSfx.playHit(evt.headshot, evt.kill);
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
-    } else if (evt.kind === 'vehicle-hit' && evt.shooterId === 1) {
-      const shooter = s.sim.primaryHuman().player;
-      s.damageNumbers.spawn(`veh-${evt.vehicleId}-${evt.copId ?? 0}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
-      if (s.fx.spawnSurfaceImpact) {
-        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed, s.sim.world.groundAt(evt.x, evt.z));
+    } else if (evt.kind === 'vehicle-hit') {
+      if (evt.vehicleId > 0) s.onVehicleShot?.(evt.vehicleId, evt.x, evt.z, evt.damage, evt.destroyed);
+      if (evt.shooterId === 1) {
+        const shooter = s.sim.primaryHuman().player;
+        s.damageNumbers.spawn(`veh-${evt.vehicleId}-${evt.copId ?? 0}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
+        if (s.fx.spawnSurfaceImpact) {
+          s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed, s.sim.world.groundAt(evt.x, evt.z));
+        } else {
+          s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
+        }
+        s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
+        s.combatSfx.playVehicleHit();
       } else {
-        s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
+        const listener = s.sim.primaryHuman().player;
+        if (listener.mode.kind === 'driving' && listener.mode.vehicleId === evt.vehicleId) {
+          const jolt = Math.min(
+            SIM_EVENT_TUNE.vehicleShotShakeMax,
+            Math.max(SIM_EVENT_TUNE.vehicleShotShakeMin, evt.damage * SIM_EVENT_TUNE.vehicleShotShakePerDamage),
+          );
+          s.cameraRig.shakeCar(jolt);
+          s.combatSfx.playVehicleHit();
+        }
       }
-      s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
-      s.combatSfx.playVehicleHit();
     } else if (evt.kind === 'build-hit') {
       if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken, s.sim.world.groundAt(evt.x, evt.z));
       else s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
@@ -302,8 +323,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       else if (evt.vehicleId > 0) s.hud.toast(`Vehicle wrecked · fresh coupe respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'best');
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
+      const me = s.sim.primaryHuman().player;
       s.onFootHud.flashDamaged(evt.shieldBroken);
       if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
+      s.cameraRig.flinch?.(evt.fromX, evt.fromZ, me.x, me.z, me.yaw, evt.damage, evt.shieldBroken);
       s.combatSfx.playPlayerHit();
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();
     } else if (evt.kind === 'reload' && evt.actorId === 1) {

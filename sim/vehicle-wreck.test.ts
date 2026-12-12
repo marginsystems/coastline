@@ -12,6 +12,7 @@ import { blastShare, damageDrivenVehicle, damageVehicle, detonateVehicle, WRECK_
 import { IDLE_INPUT } from './car.ts';
 import { placeCar } from './world/drive.ts';
 import { resolveVehicleContacts, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
 
 function arena(): { readonly sim: CoastlineSim; readonly a: Vehicle; readonly b: Vehicle; readonly c: Vehicle } {
   const sim = createCoastlineSim({ seed: 4242, startInCar: false });
@@ -189,9 +190,20 @@ test('every vehicle hp-loss path emits vehicle-explode when it destroys a car', 
   driver.player.mode = { kind: 'driving', vehicleId: remote.a.id };
   remote.a.driverId = 1;
   const remoteEvents: SimEvent[] = [];
+  remote.a.car.yaw = 0;
   const first = damageDrivenVehicle(driver, 100, { id: 0, name: 'Remote' }, remote.a.car.x, remote.a.car.z - 20, scene(remote.sim, [driver], remoteEvents));
   assert.deepEqual(first, { destroyed: false, killed: false });
   assert.equal(driver.player.hp, MOVE.maxHp, 'bullets into a car hit the car, not the driver');
+  const rearHit = remoteEvents.find((e) => e.kind === 'vehicle-hit');
+  assert.ok(rearHit && rearHit.kind === 'vehicle-hit');
+  assert.ok(Math.abs(rearHit.x - remote.a.car.x) < 1e-4);
+  assert.ok(Math.abs(rearHit.z - (remote.a.car.z - VEHICLES[remote.a.kind].halfLength)) < 1e-4, 'rear peer hit projects to rear bumper');
+  const sideEvents: SimEvent[] = [];
+  damageDrivenVehicle(driver, 25, { id: 0, name: 'Remote' }, remote.a.car.x + 20, remote.a.car.z, scene(remote.sim, [driver], sideEvents));
+  const sideHit = sideEvents.find((e) => e.kind === 'vehicle-hit');
+  assert.ok(sideHit && sideHit.kind === 'vehicle-hit');
+  assert.ok(Math.abs(sideHit.x - (remote.a.car.x + VEHICLES[remote.a.kind].halfWidth)) < 1e-4, 'side peer hit projects to facing door');
+  assert.ok(Math.abs(sideHit.z - remote.a.car.z) < 1e-4);
   const second = damageDrivenVehicle(driver, VEHICLE_SIM.maxHp, { id: 0, name: 'Remote' }, remote.a.car.x, remote.a.car.z - 20, scene(remote.sim, [driver], remoteEvents));
   assert.equal(second.destroyed, true);
   assert.ok(remoteEvents.some((e) => e.kind === 'vehicle-explode' && e.vehicleId === remote.a.id), 'remote kill explodes');

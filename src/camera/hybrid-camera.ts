@@ -18,7 +18,19 @@ export const CAM = {
   rollGain: 0.13,
   rollHz: 6,
   rollDamping: 0.58,
-  rollLimit: 0.012,
+  rollLimit: 0.032,
+  flinchRollBase: 0.16,
+  flinchRollPerDamage: 0.0045,
+  flinchRollMax: 0.42,
+  flinchTraumaBase: 0.14,
+  flinchTraumaPerDamage: 0.0055,
+  flinchTraumaMax: 0.48,
+  flinchShieldBreakBonus: 0.18,
+  flinchFovBase: 0.65,
+  flinchFovPerDamage: 0.028,
+  flinchFovMax: 2.2,
+  flinchDriveShakeScale: 0.75,
+  flinchSideDeadzone: 0.15,
   stepSmooth: 22,
   fovSmooth: 11,
   exitPositionSmooth: 24,
@@ -38,6 +50,47 @@ export function cameraFloorHeight(world: Pick<World, 'groundAt' | 'surfaceAt'>, 
   return surface + CAM.floorClearance;
 }
 
+export interface DamageFlinchSample {
+  readonly rollImpulse: number;
+  readonly trauma: number;
+  readonly fovKick: number;
+}
+
+export function computeDamageFlinch(
+  playerX: number,
+  playerZ: number,
+  playerYaw: number,
+  fromX: number | undefined,
+  fromZ: number | undefined,
+  damage: number,
+  shieldBroken: boolean,
+  fallbackSide = 1,
+): DamageFlinchSample {
+  const safeDamage = Number.isFinite(damage) && damage > 0 ? damage : 0;
+  if (safeDamage <= 0 && !shieldBroken) {
+    return { rollImpulse: 0, trauma: 0, fovKick: 0 };
+  }
+  const bonus = shieldBroken ? CAM.flinchShieldBreakBonus : 0;
+  const trauma = clamp(CAM.flinchTraumaBase + safeDamage * CAM.flinchTraumaPerDamage + bonus, 0, CAM.flinchTraumaMax);
+  const fovKick = clamp(CAM.flinchFovBase + safeDamage * CAM.flinchFovPerDamage + (shieldBroken ? 0.6 : 0), 0, CAM.flinchFovMax);
+  const rollMag = clamp(CAM.flinchRollBase + safeDamage * CAM.flinchRollPerDamage + bonus * 0.6, 0, CAM.flinchRollMax);
+  let sideDir = fallbackSide >= 0 ? 1 : -1;
+  if (fromX !== undefined && fromZ !== undefined && Number.isFinite(fromX) && Number.isFinite(fromZ)) {
+    const dx = fromX - playerX;
+    const dz = fromZ - playerZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 1e-4) {
+      const rightX = -Math.cos(playerYaw);
+      const rightZ = Math.sin(playerYaw);
+      const rightDot = (dx * rightX + dz * rightZ) / dist;
+      if (Math.abs(rightDot) >= CAM.flinchSideDeadzone) {
+        sideDir = rightDot > 0 ? 1 : -1;
+      }
+    }
+  }
+  return { rollImpulse: sideDir * rollMag, trauma, fovKick };
+}
+
 export { chaseViewLabel };
 
 export interface HybridCamera {
@@ -53,6 +106,15 @@ export interface HybridCamera {
   setFovOffset(degrees: number): void;
   shake(amount: number): void;
   kickFov(amount: number): void;
+  flinch?(
+    fromX: number | undefined,
+    fromZ: number | undefined,
+    playerX: number,
+    playerZ: number,
+    playerYaw: number,
+    damage: number,
+    shieldBroken: boolean,
+  ): void;
   update(
     camera: THREE.PerspectiveCamera,
     player: PlayerState,
@@ -132,6 +194,18 @@ export function createHybridCamera(): HybridCamera {
       roll.kick(side * amount * CAM.rollGain * shakeScale);
       side *= -1;
       fovKick = Math.min(4.5, fovKick + amount);
+    },
+    flinch(fromX, fromZ, playerX, playerZ, playerYaw, damage, shieldBroken) {
+      if (shakeScale <= 0) return;
+      const sample = computeDamageFlinch(playerX, playerZ, playerYaw, fromX, fromZ, damage, shieldBroken, side);
+      side *= -1;
+      if (wasDriving) {
+        chase.shake(sample.trauma * CAM.flinchDriveShakeScale);
+        return;
+      }
+      roll.kick(sample.rollImpulse * shakeScale);
+      footTrauma = Math.min(1, footTrauma + sample.trauma * shakeScale);
+      fovKick = Math.min(4.5, fovKick + sample.fovKick * shakeScale);
     },
     update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
       footTrauma = Math.max(0, footTrauma - CAM.footShakeDecay * dt);

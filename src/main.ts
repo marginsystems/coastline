@@ -56,7 +56,7 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import { loadCar, PAINT_STORAGE_KEY, paintById, worldToCarLocal } from './world/car-model.ts';
 import { loadFleetView, type FleetCar } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { loadTownTreeAssets } from './world/open-world/town-trees.ts';
@@ -356,8 +356,8 @@ async function boot(): Promise<void> {
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak,
-    onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
+    onVehicleShot(vid: number, x: number, z: number, dmg: number) { const hv = vid === heroVehicleId ? activeVehicle() : null; if (!hv) return; const p = worldToCarLocal(hv.car.x, hv.car.z, hv.car.yaw, x, z); carVisual.damage.bulletHit(p.x, p.z, dmg); },
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -532,10 +532,7 @@ async function boot(): Promise<void> {
       carVisual.root.updateMatrixWorld(true);
     }
 
-    const focusX = isDriving && heroVeh ? carX : player.x;
-    const focusY = isDriving && heroVeh ? carY : player.y;
-    const focusZ = isDriving && heroVeh ? carZ : player.z;
-    const focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
+    const focusX = isDriving && heroVeh ? carX : player.x, focusY = isDriving && heroVeh ? carY : player.y, focusZ = isDriving && heroVeh ? carZ : player.z, focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
 
     venue.sky.follow(focusX, focusZ);
     const detailViewport = stage.detailViewportSize();

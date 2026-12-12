@@ -246,7 +246,41 @@ export const COMBAT_SFX_TUNE = {
   doorCloseThudCutoff: 520,
   doorCloseThudFreqA: 118,
   doorCloseThudFreqB: 42,
+  shotJitterMin: 0.96,
+  shotJitterSpan: 0.08,
+  lowAmmoThresholdShare: 0.25,
+  lowAmmoFreqMin: 1380,
+  lowAmmoFreqMax: 2240,
+  lowAmmoFreqDropShare: 0.72,
+  lowAmmoDur: 0.036,
+  lowAmmoVolMin: 0.045,
+  lowAmmoVolMax: 0.115,
+  lowAmmoNoiseCutoff: 3400,
+  lowAmmoNoiseVolScale: 0.55,
+  boltLockDelay: 0.026,
+  boltLockFreqA: 1920,
+  boltLockFreqB: 980,
+  boltLockDur: 0.042,
+  boltLockVol: 0.125,
+  boltLockNoiseCutoff: 3800,
 } as const;
+
+export interface LowAmmoCue {
+  readonly intensity: number;
+  readonly empty: boolean;
+}
+
+export function lowAmmoCue(magRemaining: number, magCapacity: number): LowAmmoCue {
+  if (!Number.isFinite(magRemaining) || !Number.isFinite(magCapacity) || magCapacity <= 0) {
+    return { intensity: 0, empty: false };
+  }
+  const rem = Math.max(0, Math.floor(magRemaining));
+  const cap = Math.max(1, Math.floor(magCapacity));
+  const threshold = Math.max(1, Math.floor(cap * COMBAT_SFX_TUNE.lowAmmoThresholdShare));
+  if (rem > threshold) return { intensity: 0, empty: false };
+  const intensity = 1 - rem / (threshold + 1);
+  return { intensity, empty: rem === 0 };
+}
 
 export function distanceAttenuation(distance: number, maxDistance: number): number {
   if (!Number.isFinite(distance) || maxDistance <= 0) return 0;
@@ -259,7 +293,7 @@ export function distanceAttenuation(distance: number, maxDistance: number): numb
 export interface CombatSfx {
   unlock(): void;
   setMuted(muted: boolean, volume: number): void;
-  playShot(weapon: WeaponId, distance: number): void;
+  playShot(weapon: WeaponId, distance: number, lowAmmoIntensity?: number, magEmpty?: boolean): void;
   playHit(headshot: boolean, kill: boolean): void;
   playShieldBreak(): void;
   playVehicleHit(): void;
@@ -355,21 +389,33 @@ export function createCombatSfx(): CombatSfx {
       muted = nextMuted;
       volume = nextVolume;
     },
-    playShot(weapon, distance) {
+    playShot(weapon, distance, lowAmmoIntensity = 0, magEmpty = false) {
       const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.shotMaxDistance);
       if (att <= 0) return;
+      const jitter = COMBAT_SFX_TUNE.shotJitterMin + Math.random() * COMBAT_SFX_TUNE.shotJitterSpan;
       if (weapon === 'shotgun') {
-        noise(0.18, 0.34 * att, 650);
-        tone(140, 38, 0.14, 0.28 * att, 'sawtooth');
+        noise(0.18, 0.34 * att, 650 * jitter);
+        tone(140 * jitter, 38, 0.14, 0.28 * att, 'sawtooth');
       } else if (weapon === 'smg') {
-        noise(0.07, 0.18 * att, 1800);
-        tone(290, 95, 0.06, 0.12 * att, 'square');
+        noise(0.07, 0.18 * att, 1800 * jitter);
+        tone(290 * jitter, 95, 0.06, 0.12 * att, 'square');
       } else if (weapon === 'sniper') {
-        noise(0.16, 0.36 * att, 950);
-        tone(170, 42, 0.16, 0.3 * att, 'sawtooth');
+        noise(0.16, 0.36 * att, 950 * jitter);
+        tone(170 * jitter, 42, 0.16, 0.3 * att, 'sawtooth');
       } else {
-        noise(0.11, 0.24 * att, 1150);
-        tone(210, 62, 0.1, 0.2 * att, 'sawtooth');
+        noise(0.11, 0.24 * att, 1150 * jitter);
+        tone(210 * jitter, 62, 0.1, 0.2 * att, 'sawtooth');
+      }
+      if (distance <= 1 && lowAmmoIntensity > 0) {
+        const lvl = Math.min(1, lowAmmoIntensity);
+        const pingFreq = COMBAT_SFX_TUNE.lowAmmoFreqMin + (COMBAT_SFX_TUNE.lowAmmoFreqMax - COMBAT_SFX_TUNE.lowAmmoFreqMin) * lvl;
+        const pingVol = COMBAT_SFX_TUNE.lowAmmoVolMin + (COMBAT_SFX_TUNE.lowAmmoVolMax - COMBAT_SFX_TUNE.lowAmmoVolMin) * lvl;
+        tone(pingFreq, pingFreq * COMBAT_SFX_TUNE.lowAmmoFreqDropShare, COMBAT_SFX_TUNE.lowAmmoDur, pingVol, 'triangle', 0);
+        noise(COMBAT_SFX_TUNE.lowAmmoDur, pingVol * COMBAT_SFX_TUNE.lowAmmoNoiseVolScale, COMBAT_SFX_TUNE.lowAmmoNoiseCutoff, 0);
+        if (magEmpty) {
+          noise(COMBAT_SFX_TUNE.boltLockDur, COMBAT_SFX_TUNE.boltLockVol * 0.75, COMBAT_SFX_TUNE.boltLockNoiseCutoff, COMBAT_SFX_TUNE.boltLockDelay);
+          tone(COMBAT_SFX_TUNE.boltLockFreqA, COMBAT_SFX_TUNE.boltLockFreqB, COMBAT_SFX_TUNE.boltLockDur, COMBAT_SFX_TUNE.boltLockVol, 'square', COMBAT_SFX_TUNE.boltLockDelay);
+        }
       }
     },
     playHit(headshot, kill) {

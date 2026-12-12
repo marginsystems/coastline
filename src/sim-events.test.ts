@@ -184,3 +184,55 @@ test('dispatchSimEvents ejects shell casings, intercepts ocean splashes at sea l
   assert.deepEqual(surfaces, ['water', 'shield', 'flesh']);
   assert.deepEqual(impactSounds, ['water']);
 });
+
+test('dispatchSimEvents forwards low-ammo cues, directional damage flinch, and enemy vehicle gunfire dents + cabin shake', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const veh = sim.vehicles[0];
+  assert.ok(veh);
+  const me = sim.primaryHuman().player;
+  me.mode = { kind: 'driving', vehicleId: veh.id };
+
+  const shotArgs: { readonly weapon: string; readonly low: number; readonly empty: boolean }[] = [];
+  const flinches: { readonly dmg: number; readonly broke: boolean }[] = [];
+  const vehicleShots: { readonly id: number; readonly dmg: number }[] = [];
+  const carShakes: number[] = [];
+  let vehHitSfx = 0;
+
+  const sink = {
+    sim,
+    rigPool: { getOrCreate: () => ({ muzzleWorld() {}, kickGun() {} }) },
+    fx: { spawnMuzzleFlash() {}, spawnShellCasing() {} },
+    cameraRig: {
+      kickFov() {},
+      shakeCar(amount: number) { carShakes.push(amount); },
+      flinch(_fx: number | undefined, _fz: number | undefined, _px: number, _pz: number, _yaw: number, dmg: number, broke: boolean) {
+        flinches.push({ dmg, broke });
+      },
+    },
+    onFootHud: { kickCrosshair() {}, flashDamaged() {} },
+    combatIndicators: { pushDamage() {} },
+    combatSfx: {
+      playShot(weapon: string, _dist: number, low = 0, empty = false) { shotArgs.push({ weapon, low, empty }); },
+      playPlayerHit() {},
+      playShieldBreak() {},
+      playVehicleHit() { vehHitSfx++; },
+    },
+    onVehicleShot(id: number, _x: number, _z: number, dmg: number) { vehicleShots.push({ id, dmg }); },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'weapon-fired', actorId: 1, weapon: 'ar', ox: 0, oy: 1, oz: 0, magRemaining: 0, magCapacity: 30 },
+      { kind: 'player-damaged', targetId: 1, damage: 32, shieldBroken: true, fromX: me.x - 12, fromZ: me.z },
+      { kind: 'vehicle-hit', shooterId: 99, vehicleId: veh.id, copId: null, damage: 28, x: veh.car.x + 0.85, y: veh.air.y + 0.8, z: veh.car.z, destroyed: false },
+    ],
+    sink,
+  );
+
+  assert.deepEqual(shotArgs, [{ weapon: 'ar', low: 1, empty: true }]);
+  assert.deepEqual(flinches, [{ dmg: 32, broke: true }]);
+  assert.deepEqual(vehicleShots, [{ id: veh.id, dmg: 28 }]);
+  assert.equal(vehHitSfx, 1);
+  assert.equal(carShakes.length, 1);
+  assert.ok((carShakes[0] ?? 0) >= 0.08);
+});
