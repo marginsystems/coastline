@@ -32,11 +32,14 @@ export const BOT_TUNE = {
   farSwapRange: 22,
   thinkInterval: 0.3,
   strafeFlipSeconds: 1.4,
+  strafeProbeMetres: 1.35,
   aimJitter: 0.085,
   healThresholdHp: 48,
   healCooldownSeconds: 9,
   healAmount: 25,
+  disengageRange: 28,
   alertDurationSeconds: 5,
+  flankAlertSeconds: 3.8,
   alertArrivalMetres: 8,
   freeroamDropChance: 0.65,
   freeroamDropJitter: 10,
@@ -52,7 +55,60 @@ export const BOT_TUNE = {
   spawnClearRadius: 0.45,
   spawnClearBottomLift: 0.15,
   goalClearTries: 6,
+  initialBurstSeconds: 0.85,
+  panicCloseRange: 8,
+  longRangeBurstScaleFrom: 34,
+  longRangePauseMult: 1.35,
+  pushSprintPad: 6,
+  stuckCheckMinGoalDist: 3.5,
+  stuckMinMoveMetres: 0.35,
+  stuckRepickSeconds: 1.5,
+  aheadProbeMetres: 1.1,
+  aheadProbeLift: 0.3,
+  goalStopMetres: 2.5,
 } as const;
+
+export interface BotWeaponProfile {
+  readonly preferredMin: number;
+  readonly preferredMax: number;
+  readonly burstMin: number;
+  readonly burstMax: number;
+  readonly pauseMin: number;
+  readonly pauseMax: number;
+  readonly crouchAim: boolean;
+}
+
+export const BOT_WEAPON_PROFILES: Readonly<Record<WeaponId, BotWeaponProfile>> = {
+  ar: { preferredMin: 14, preferredMax: 34, burstMin: 0.55, burstMax: 1.0, pauseMin: 0.24, pauseMax: 0.44, crouchAim: false },
+  smg: { preferredMin: 7, preferredMax: 20, burstMin: 0.75, burstMax: 1.2, pauseMin: 0.2, pauseMax: 0.36, crouchAim: false },
+  shotgun: { preferredMin: 4, preferredMax: 12, burstMin: 1.1, burstMax: 1.5, pauseMin: 0.15, pauseMax: 0.25, crouchAim: false },
+  sniper: { preferredMin: 24, preferredMax: 60, burstMin: 0.9, burstMax: 1.4, pauseMin: 0.32, pauseMax: 0.55, crouchAim: true },
+} as const;
+
+export function pickOpenStrafeDir(
+  world: Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  height: number,
+  preferred: 1 | -1,
+): 1 | -1 {
+  const sinY = M.sin(yaw);
+  const cosY = M.cos(yaw);
+  const probe = BOT_TUNE.strafeProbeMetres;
+  const isOpen = (dir: 1 | -1): boolean => {
+    const px = x - cosY * dir * probe;
+    const pz = z + sinY * dir * probe;
+    if (world.isDeepWater(px, pz)) return false;
+    const bottom = Math.max(y, world.groundAt(px, pz)) + BOT_TUNE.spawnClearBottomLift;
+    if (world.blockedAt(px, bottom, pz, height)) return false;
+    return world.pushCircleOut(px, pz, BOT_TUNE.spawnClearRadius, bottom, height) === null;
+  };
+  if (isOpen(preferred)) return preferred;
+  const alt: 1 | -1 = preferred === 1 ? -1 : 1;
+  return isOpen(alt) ? alt : preferred;
+}
 
 export type BotSpotWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut' | 'map'>;
 
@@ -156,6 +212,11 @@ export interface BotActor {
   alertZ: number;
   healCooldown: number;
   cachedTargetId: number | null;
+  burstTimer: number;
+  burstPausing: boolean;
+  progressX: number;
+  progressZ: number;
+  stuckTimer: number;
   readonly skill: number;
 }
 
@@ -229,6 +290,11 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertZ: z,
       healCooldown: 0,
       cachedTargetId: null,
+      burstTimer: BOT_TUNE.initialBurstSeconds,
+      burstPausing: false,
+      progressX: x,
+      progressZ: z,
+      stuckTimer: 0,
       skill: rng.range(0.45, 0.82),
     });
   }
@@ -304,9 +370,11 @@ export function botThink(
   bot.strafeTimer -= dt;
   bot.alertTimer = Math.max(0, bot.alertTimer - dt);
   bot.healCooldown = Math.max(0, bot.healCooldown - dt);
+  let strafeFlipped = false;
   if (bot.strafeTimer <= 0) {
     bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
     bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds * 1.4);
+    strafeFlipped = true;
   }
 
   if (p.chute !== 'none') {
@@ -357,6 +425,7 @@ export function botThink(
     }
   }
 
+  const prevTargetId = bot.cachedTargetId;
   let nearestEnemy: TargetView | null = null;
   let nearestDist: number = BOT_TUNE.sightRange;
   const eye = { x: p.x, y: p.y + 1.45, z: p.z };
@@ -375,6 +444,18 @@ export function botThink(
         }
       }
     }
+    if (!nearestEnemy && prevTargetId !== null && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp) {
+      const lost = targets.find((t) => t.id === prevTargetId && t.alive && t.chute === 'none') ?? null;
+      if (lost && M.hypot(lost.x - p.x, lost.z - p.z) < BOT_TUNE.sightRange) {
+        bot.alertTimer = BOT_TUNE.flankAlertSeconds;
+        bot.alertX = lost.x;
+        bot.alertZ = lost.z;
+        if (ctx?.freeroam) {
+          bot.goalX = lost.x;
+          bot.goalZ = lost.z;
+        }
+      }
+    }
     bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
   } else if (bot.cachedTargetId !== null) {
     const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
@@ -388,6 +469,15 @@ export function botThink(
         nearestEnemy = cached;
         nearestDist = d;
       } else {
+        if (bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp && d < BOT_TUNE.sightRange) {
+          bot.alertTimer = BOT_TUNE.flankAlertSeconds;
+          bot.alertX = cached.x;
+          bot.alertZ = cached.z;
+          if (ctx?.freeroam) {
+            bot.goalX = cached.x;
+            bot.goalZ = cached.z;
+          }
+        }
         bot.cachedTargetId = null;
       }
     } else {
@@ -417,17 +507,55 @@ export function botThink(
   }
 
   if (nearestEnemy && weapon && weapon.mag > 0) {
+    const prof = BOT_WEAPON_PROFILES[weapon.id];
     const dx = nearestEnemy.x - p.x;
     const dy = nearestEnemy.y + 1.2 - eye.y;
     const dz = nearestEnemy.z - p.z;
     const horiz = M.hypot(dx, dz) || 1;
     yaw = wrapAngle(M.atan2(dx, dz) + bot.aimErrorYaw);
     pitch = clamp(M.atan2(dy, horiz) + bot.aimErrorPitch, -1.1, 1.1);
+    if (prevTargetId === null) {
+      bot.burstPausing = false;
+      bot.burstTimer = rng.range(prof.burstMin, prof.burstMax);
+    }
+    bot.stuckTimer = 0;
+    bot.progressX = p.x;
+    bot.progressZ = p.z;
     if (nearestDist < BOT_TUNE.engageRange) {
-      b |= BTN.FIRE | BTN.FIRE_P;
-      b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
-      if (nearestDist > 26) b |= BTN.FWD;
-      else if (nearestDist < 10) b |= BTN.BACK;
+      bot.burstTimer -= dt;
+      if (bot.burstTimer <= 0) {
+        bot.burstPausing = !bot.burstPausing;
+        if (bot.burstPausing) {
+          const rangeMult = nearestDist > BOT_TUNE.longRangeBurstScaleFrom ? BOT_TUNE.longRangePauseMult : 1;
+          bot.burstTimer = rng.range(prof.pauseMin, prof.pauseMax) * rangeMult;
+        } else {
+          bot.burstTimer = rng.range(prof.burstMin, prof.burstMax);
+          bot.aimErrorYaw = rng.range(-BOT_TUNE.aimJitter, BOT_TUNE.aimJitter) * (1.25 - bot.skill);
+          bot.aimErrorPitch = rng.range(-BOT_TUNE.aimJitter * 0.7, BOT_TUNE.aimJitter * 0.7) * (1.25 - bot.skill);
+        }
+      }
+      const firingNow = !bot.burstPausing || nearestDist <= BOT_TUNE.panicCloseRange;
+      if (firingNow) b |= BTN.FIRE | BTN.FIRE_P;
+      if (doThink || strafeFlipped) {
+        const openDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
+        if (openDir !== bot.strafeDir) {
+          bot.strafeDir = openDir;
+          bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds);
+        }
+      }
+      const wounded = p.hp < BOT_TUNE.healThresholdHp && bot.healCooldown <= 0 && nearestDist < BOT_TUNE.disengageRange;
+      const steadyCrouch = prof.crouchAim && firingNow && !wounded && nearestDist >= prof.preferredMin;
+      if (steadyCrouch) {
+        b |= BTN.CROUCH;
+      } else {
+        b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
+      }
+      if (wounded || nearestDist < prof.preferredMin) {
+        b |= BTN.BACK;
+      } else if (nearestDist > prof.preferredMax) {
+        b |= BTN.FWD;
+        if (!firingNow && nearestDist > prof.preferredMax + BOT_TUNE.pushSprintPad) b |= BTN.SPRINT;
+      }
     } else {
       b |= BTN.FWD | BTN.SPRINT;
     }
@@ -438,17 +566,47 @@ export function botThink(
     const horiz = M.hypot(dx, dz) || 1;
     yaw = wrapAngle(M.atan2(dx, dz));
     pitch = clamp(M.atan2(dy, horiz), -1.1, 1.1);
+    if (doThink || strafeFlipped) bot.strafeDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
     b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
     b |= BTN.BACK;
   } else {
+    bot.burstPausing = false;
+    bot.burstTimer = BOT_TUNE.initialBurstSeconds;
+    const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
+    if (doThink) {
+      if (preDist > BOT_TUNE.stuckCheckMinGoalDist && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {
+        bot.stuckTimer += BOT_TUNE.thinkInterval;
+        if (bot.stuckTimer >= BOT_TUNE.stuckRepickSeconds) {
+          bot.stuckTimer = 0;
+          bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
+          bot.alertTimer = 0;
+          if (ctx?.freeroam) pickFreeroamGoal(bot, world, rng, ctx);
+          else {
+            const ang = rng.range(0, M.PI * 2);
+            const rad = rng.range(0, Math.max(12, zone.r * 0.65));
+            bot.goalX = zone.cx + M.cos(ang) * rad;
+            bot.goalZ = zone.cz + M.sin(ang) * rad;
+          }
+        }
+      } else {
+        bot.stuckTimer = 0;
+      }
+      bot.progressX = p.x;
+      bot.progressZ = p.z;
+    }
     const gx = bot.goalX - p.x;
     const gz = bot.goalZ - p.z;
-    if (M.hypot(gx, gz) > 2.5) {
+    const goalDist = M.hypot(gx, gz);
+    if (goalDist > BOT_TUNE.goalStopMetres) {
       yaw = M.atan2(gx, gz);
       b |= BTN.FWD | BTN.SPRINT;
-      if (world.blockedAt(p.x + M.sin(yaw) * 1.1, p.y + 0.3, p.z + M.cos(yaw) * 1.1, p.height)) {
+      const aheadX = p.x + M.sin(yaw) * BOT_TUNE.aheadProbeMetres;
+      const aheadZ = p.z + M.cos(yaw) * BOT_TUNE.aheadProbeMetres;
+      const aheadWater = world.isDeepWater(aheadX, aheadZ);
+      if (aheadWater || world.blockedAt(aheadX, p.y + BOT_TUNE.aheadProbeLift, aheadZ, p.height)) {
+        bot.strafeDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
         b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
-        b |= BTN.JUMP_P;
+        if (!aheadWater) b |= BTN.JUMP_P;
       }
     }
     if (!weapon) b |= BTN.INTERACT_P;
