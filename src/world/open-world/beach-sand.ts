@@ -13,13 +13,13 @@ export const BEACH_SAND = {
   shadeRange: [0.45, 1.5],
   contrast: [1.25, 2.4],
   contrastFootprint: [0.004, 0.03],
-  normalShare: 1.6,
-  dryRoughness: [0.58, 1],
-  dampRoughness: [0.48, 0.82],
-  specularIntensity: 0.28,
+  normalShare: 1.75,
+  dryRoughness: [0.64, 0.98],
+  dampRoughness: [0.11, 0.36],
+  specularIntensity: 0.48,
   mottleMetres: [23, 7.5],
-  mottle: [0.1, 0.05],
-  wetMottle: 0.4,
+  mottle: [0.11, 0.06],
+  wetMottle: 0.35,
 } as const;
 
 const glsl = (value: number): string => Number.isInteger(value) ? `${value}.0` : `${value}`;
@@ -69,7 +69,8 @@ export const TRAMPLED_NORMAL_FRAGMENT = THREE.ShaderChunk.normal_fragment_maps.r
 export const SAND_ROUGHNESS_FRAGMENT = `#include <roughnessmap_fragment>
 float drySandRoughness = mix(${BEACH_SAND.dryRoughness.map(glsl).join(', ')}, roughnessFactor);
 float dampSandRoughness = mix(${BEACH_SAND.dampRoughness.map(glsl).join(', ')}, roughnessFactor);
-roughnessFactor = mix(drySandRoughness, dampSandRoughness, vSandDampness);`;
+float swashFilm = smoothstep(0.62, 0.94, vSandDampness);
+roughnessFactor = mix(mix(drySandRoughness, dampSandRoughness, vSandDampness), 0.09, swashFilm);`;
 
 export function trampledSandUniforms(): { uTrampleColour: THREE.IUniform<THREE.Texture>; uTrampleNormal: THREE.IUniform<THREE.Texture> } {
   return {
