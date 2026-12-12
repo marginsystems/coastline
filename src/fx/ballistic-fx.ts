@@ -17,7 +17,7 @@ import {
   type TracerSegment,
   type TracerStyle,
 } from './ballistic-profiles.ts';
-import { Particles } from './particles.ts';
+import { PARTICLE, Particles } from './particles.ts';
 import { VAPOUR, VAPOUR_TILE } from './vehicle-vapour.ts';
 
 export {
@@ -114,7 +114,7 @@ export interface BallisticFx {
   spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
   flashMuzzleLight(x: number, y: number, z: number, weapon?: WeaponId): void;
   spawnShellCasing(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId): void;
-  spawnSurfaceImpact(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean): void;
+  spawnSurfaceImpact(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
   spawnSparks(x: number, y: number, z: number, count: number, colorHex: number): void;
   spawnExplosionBurst(x: number, y: number, z: number): void;
   update(dt: number): void;
@@ -148,7 +148,6 @@ export function createBallisticFx(): BallisticFx {
     additive: false,
     gravity: BALLISTIC_FX.dustGravity,
     drag: BALLISTIC_FX.dustDrag,
-    floorY: BALLISTIC_FX.particleFloorY,
   });
   const sparks = new Particles({
     capacity: BALLISTIC_FX.sparkCapacity,
@@ -156,7 +155,6 @@ export function createBallisticFx(): BallisticFx {
     additive: true,
     gravity: BALLISTIC_FX.sparkGravity,
     drag: BALLISTIC_FX.sparkDrag,
-    floorY: BALLISTIC_FX.particleFloorY,
   });
   dust.object.layers.set(UNREFLECTED_LAYER);
   sparks.object.layers.set(UNREFLECTED_LAYER);
@@ -357,8 +355,9 @@ export function createBallisticFx(): BallisticFx {
       slot.shotgun = weapon === 'shotgun';
       slot.scale = weapon === 'sniper' ? 1.25 : weapon === 'shotgun' ? 1.32 : weapon === 'smg' ? 0.84 : 1;
     },
-    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false) {
+    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
       const profile = IMPACT_PROFILES[surface];
+      const bounceY = floorY !== undefined ? floorY : surface === 'water' ? y : PARTICLE.floorY;
       const len = Math.hypot(dirX, dirY, dirZ);
       const bx = len > 0.001 ? -dirX / len : 0;
       const by = len > 0.001 ? -dirY / len : 1;
@@ -378,7 +377,7 @@ export function createBallisticFx(): BallisticFx {
           life: profile.dustLife * (0.75 + Math.random() * 0.5),
           startSize: profile.dustStartSize * (intense ? 1.25 : 1),
           endSize: profile.dustEndSize * (intense ? 1.35 : 1),
-          colour: profile.dustColour, alpha: profile.dustAlpha, tile: profile.dustTile,
+          colour: profile.dustColour, alpha: profile.dustAlpha, tile: profile.dustTile, floorY: bounceY,
         });
       }
       for (let i = 0; i < sparkCount; i++) {
@@ -393,7 +392,7 @@ export function createBallisticFx(): BallisticFx {
           life: profile.sparkLife * (0.65 + Math.random() * 0.65),
           startSize: profile.sparkStartSize * (intense ? 1.3 : 1),
           endSize: profile.sparkEndSize,
-          colour: i % 2 === 0 ? profile.sparkColour : profile.sparkAltColour, alpha: 1,
+          colour: i % 2 === 0 ? profile.sparkColour : profile.sparkAltColour, alpha: 1, floorY: bounceY,
         });
       }
       if (profile.ripple) spawnRipple(x, y, z);

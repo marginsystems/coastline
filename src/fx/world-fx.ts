@@ -64,7 +64,7 @@ export interface WorldFx {
   spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
   spawnMuzzleFlash(x: number, y: number, z: number, weapon?: WeaponId): void;
   spawnShellCasing?(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId): void;
-  spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean): void;
+  spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
   spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
   spawnExplosion(x: number, y: number, z: number): void;
   syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number): void;
@@ -492,8 +492,8 @@ export function createWorldFx(
     spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar') {
       ballistic.spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon);
     },
-    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false) {
-      ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense);
+    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
+      ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense, floorY);
     },
     spawnImpactSparks(x, y, z, count = 6, color = 0xffcf5c) {
       ballistic.spawnSparks(x, y, z, count, color);

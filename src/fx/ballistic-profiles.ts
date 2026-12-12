@@ -48,7 +48,6 @@ export const BALLISTIC_FX = {
   dustDrag: 2.1,
   sparkGravity: 13.5,
   sparkDrag: 1.35,
-  particleFloorY: -10,
 } as const;
 
 export const MUZZLE_LIGHT_PEAK: Readonly<Record<WeaponId, number>> = {

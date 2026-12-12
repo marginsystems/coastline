@@ -177,7 +177,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);
-        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed);
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z));
         else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
         s.damageNumbers.spawn(`traffic-${index}`, x, y, z, def.damage, 'vehicle', s.activity.trafficCars[index]);
         s.combatSfx.playVehicleHit();
@@ -211,24 +211,30 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const endZ = glass?.z ?? waterHit?.z ?? evt.tz;
         s.fx.spawnTracer(ox, oy, oz, endX, endY, endZ, evt.headshot, evt.weapon);
         if (waterHit) {
-          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(waterHit.x, waterHit.y, waterHit.z, dx, dy, dz, 'water', evt.weapon === 'sniper');
+          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(waterHit.x, waterHit.y, waterHit.z, dx, dy, dz, 'water', evt.weapon === 'sniper', WORLD_PHYS.seaLevel);
           else s.fx.spawnImpactSparks(waterHit.x, waterHit.y, waterHit.z, 7, 0xe0f2fe);
           s.combatSfx.playBulletImpact?.('water', Math.hypot(waterHit.x - listener.x, waterHit.z - listener.z));
-        } else if (evt.impact === 'actor' && evt.actorId !== 1) {
-          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, 'flesh', evt.headshot);
-          else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
-        } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
-          const surface = classifyBulletImpact({
-            impact: evt.impact,
-            surface: s.sim.world.surfaceAt(evt.tx, evt.tz),
-            deepWater: s.sim.world.isDeepWater(evt.tx, evt.tz),
-            heightAboveGround: evt.ty - s.sim.world.groundAt(evt.tx, evt.tz),
-          });
-          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper');
-          else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
-          s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z));
+          s.pvp?.relayLocalEvent(evt, waterHit.x, waterHit.y, waterHit.z, 'w');
+        } else {
+          if (evt.impact === 'actor' && evt.actorId !== 1) {
+            if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, 'flesh', evt.headshot, s.sim.world.groundAt(evt.tx, evt.tz));
+            else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
+          } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
+            const groundY = s.sim.world.groundAt(evt.tx, evt.tz);
+            const surface = classifyBulletImpact({
+              impact: evt.impact,
+              surface: s.sim.world.surfaceAt(evt.tx, evt.tz),
+              deepWater: s.sim.world.isDeepWater(evt.tx, evt.tz),
+              heightAboveGround: evt.ty - groundY,
+            });
+            const floorY = surface === 'water' ? Math.max(groundY, WORLD_PHYS.seaLevel) : groundY;
+            if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper', floorY);
+            else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
+            s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z));
+          }
+          if (glass) s.pvp?.relayLocalEvent(evt, glass.x, glass.y, glass.z, 'w');
+          else s.pvp?.relayLocalEvent(evt);
         }
-        s.pvp?.relayLocalEvent(evt);
       }
     } else if (evt.kind === 'hit' && evt.shooterId === 1) {
       const tier: DamageTier = evt.kill
@@ -243,7 +249,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const shooter = s.sim.primaryHuman().player;
       const hitSurface = evt.shieldHit || evt.shieldBroken ? 'shield' : 'flesh';
       if (s.fx.spawnSurfaceImpact) {
-        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, hitSurface, evt.shieldBroken || evt.headshot);
+        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, hitSurface, evt.shieldBroken || evt.headshot, s.sim.world.groundAt(evt.x, evt.z));
       } else {
         s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.shieldBroken ? 10 : 5, hitSurface === 'shield' ? 0x38bdf8 : 0xff6b5b);
       }
@@ -256,14 +262,14 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const shooter = s.sim.primaryHuman().player;
       s.damageNumbers.spawn(`veh-${evt.vehicleId}-${evt.copId ?? 0}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
       if (s.fx.spawnSurfaceImpact) {
-        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed);
+        s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed, s.sim.world.groundAt(evt.x, evt.z));
       } else {
         s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
       }
       s.onFootHud.flashHit(evt.destroyed ? 'kill' : 'body');
       s.combatSfx.playVehicleHit();
     } else if (evt.kind === 'build-hit') {
-      if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken);
+      if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken, s.sim.world.groundAt(evt.x, evt.z));
       else s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
       if (evt.shooterId === 1) {
         s.damageNumbers.spawn(`build-${evt.pieceId}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');

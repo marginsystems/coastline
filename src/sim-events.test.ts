@@ -106,6 +106,7 @@ test('dispatchSimEvents ejects shell casings, intercepts ocean splashes at sea l
   const surfaces: string[] = [];
   const impactSounds: string[] = [];
   const tracerEnds: number[] = [];
+  const relayed: { readonly ty: number | undefined; readonly imp: string | undefined }[] = [];
 
   let oceanX = 0;
   let oceanZ = 0;
@@ -153,6 +154,11 @@ test('dispatchSimEvents ejects shell casings, intercepts ocean splashes at sea l
       playShieldBreak() {},
     },
     breakFacadeGlass: () => null,
+    pvp: {
+      relayLocalEvent(_evt: unknown, _tx?: number, ty?: number, _tz?: number, imp?: string) {
+        relayed.push({ ty, imp });
+      },
+    },
   } as unknown as SimEventSink;
 
   dispatchSimEvents(
@@ -171,6 +177,7 @@ test('dispatchSimEvents ejects shell casings, intercepts ocean splashes at sea l
 
   assert.deepEqual(shells, ['shotgun']);
   assert.ok(Math.abs((tracerEnds[0] ?? 0) - (-0.32)) < 1e-4, `expected water-surface tracer end, got ${tracerEnds[0]}`);
+  assert.ok(Math.abs((relayed[0]?.ty ?? 0) - (-0.32)) < 1e-4 && relayed[0]?.imp === 'w');
   assert.deepEqual(surfaces, ['water', 'shield', 'flesh']);
   assert.deepEqual(impactSounds, ['water']);
 });

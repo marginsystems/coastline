@@ -391,7 +391,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier, hit.remote.player);
       if (deps.fx.spawnSurfaceImpact) {
         const hitSurface = hit.driving ? 'metal' : feedback.tier === 'shield' || feedback.tier === 'shieldBreak' ? 'shield' : 'flesh';
-        deps.fx.spawnSurfaceImpact(hit.x, hit.y, hit.z, hit.x - evt.ox, hit.y - evt.oy, hit.z - evt.oz, hitSurface, feedback.shieldBroken || hit.headshot);
+        deps.fx.spawnSurfaceImpact(hit.x, hit.y, hit.z, hit.x - evt.ox, hit.y - evt.oy, hit.z - evt.oz, hitSurface, feedback.shieldBroken || hit.headshot, deps.sim.world.groundAt(hit.x, hit.z));
       } else {
         deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
       }
@@ -509,18 +509,20 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const dy = event.ty - event.oy;
         const dz = event.tz - event.oz;
         if (event.imp === 'a') {
-          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, 'flesh', event.hs === 1);
+          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, 'flesh', event.hs === 1, deps.sim.world.groundAt(event.tx, event.tz));
           else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 5, 0xff6b5b);
         } else if (event.imp === 'v' || event.imp === 'w') {
+          const groundY = deps.sim.world.groundAt(event.tx, event.tz);
           const surface = event.imp === 'v'
             ? 'metal'
             : classifyBulletImpact({
                 impact: 'world',
                 surface: deps.sim.world.surfaceAt(event.tx, event.tz),
                 deepWater: deps.sim.world.isDeepWater(event.tx, event.tz),
-                heightAboveGround: event.ty - deps.sim.world.groundAt(event.tx, event.tz),
+                heightAboveGround: event.ty - groundY,
               });
-          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper');
+          const floorY = surface === 'water' ? event.ty : groundY;
+          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper', floorY);
           else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
           deps.combatSfx.playBulletImpact?.(surface, Math.hypot(event.tx - me.player.x, event.tz - me.player.z));
         }
@@ -601,7 +603,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           deps.sim.builds.version++;
           deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
           if (deps.fx.spawnSurfaceImpact) {
-            deps.fx.spawnSurfaceImpact(piece.x, piece.y + BUILD_GRID.height * 0.5, piece.z, 0, -0.3, 0, 'wood', true);
+            deps.fx.spawnSurfaceImpact(piece.x, piece.y + BUILD_GRID.height * 0.5, piece.z, 0, -0.3, 0, 'wood', true, piece.y);
           } else {
             deps.fx.spawnImpactSparks(
               piece.x,
