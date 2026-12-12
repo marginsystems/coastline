@@ -1,3 +1,4 @@
+import { sectors } from './visibility.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -27,15 +28,18 @@ export function buildDelineators(world: World) {
   void new GLTFLoader().loadAsync(DELINEATORS.url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
+    const cells = sectors(posts);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
-      const batch = new THREE.InstancedMesh(part.geometry, part.material, posts.length);
-      posts.forEach((post, index) => batch.setMatrixAt(index, placed.multiplyMatrices(delineatorMatrix(post, matrix), part.matrixWorld)));
-      batch.computeBoundingSphere();
-      batch.castShadow = true;
-      batch.receiveShadow = true;
-      batch.layers.set(UNREFLECTED_LAYER);
-      group.add(moving.batch(batch, posts));
+      for (const cell of cells) {
+        const batch = new THREE.InstancedMesh(part.geometry, part.material, cell.length);
+        cell.forEach((post, index) => batch.setMatrixAt(index, placed.multiplyMatrices(delineatorMatrix(post, matrix), part.matrixWorld)));
+        batch.computeBoundingSphere();
+        batch.castShadow = true;
+        batch.receiveShadow = true;
+        batch.layers.set(UNREFLECTED_LAYER);
+        group.add(moving.batch(batch, cell));
+      }
     });
   }).catch((error: unknown) => console.warn('Could not load delineator posts.', error));
   return group;

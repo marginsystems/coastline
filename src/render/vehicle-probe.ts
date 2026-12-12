@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UNREFLECTED_LAYER } from './reflection.ts';
 
 const PROBE = {
   layer: 2,
@@ -43,7 +44,7 @@ export class VehicleProbe {
     this.included.push(dome);
     const include = (object: THREE.Object3D): void => {
       if (object instanceof THREE.Light) object.layers.enable(PROBE.layer);
-      if (!(object instanceof THREE.Mesh)) return;
+      if (!(object instanceof THREE.Mesh) || object.layers.isEnabled(UNREFLECTED_LAYER)) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (object.name === 'Skyline facades' || materials.every((material) => material instanceof THREE.MeshStandardMaterial)) {
         object.layers.enable(PROBE.layer);

@@ -1,3 +1,4 @@
+import { FleetVisibility } from './visibility.ts';
 import { frameGeometry, panelMotion, splitBody, type Section } from '../crash-body.ts';
 import type { Chassis } from '../../../sim/chassis.ts';
 import { doorTransform, separateDoors } from './fleet-doors.ts';
@@ -317,6 +318,8 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const flat = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), yawOnly = new THREE.Quaternion(), shadowMatrix = new THREE.Matrix4();
   const lampMeshes: readonly THREE.InstancedMesh[] = [heads, tails];
   const overlays: THREE.Object3D[] = lightbarRig ? [lightbarRig.lenses, lightbarRig.strobes, lightbarRig.halos, heads, tails, boosts, shadows] : [heads, tails, boosts, shadows];
+  const selection = new FleetVisibility();
+  const slots = new Uint32Array(capacity);
   let previousShown = 0, previousBoosts = 0, previousStrobes = 0, previousHalos = 0;
   const batches = group.children.filter((child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh);
   const showFilled = (): void => showFilledBatches(batches);
@@ -335,7 +338,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     overlays,
     glass,
     update(cars, seconds, camera, exhaust) {
-      const shown = Math.min(cars.length, capacity);
+      const shown = selection.select(camera, cars, slots);
       if (shown === 0 && previousShown === 0) {
         showFilled();
         return;
@@ -344,7 +347,9 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       const wheelDt = wheelRig.begin(seconds);
       let strobeCount = 0, haloCount = 0, boostCount = 0;
       for (let i = 0; i < shown; i++) {
-        const car = cars[i];
+        const index = slots[i];
+        if (index === undefined) continue;
+        const car = cars[index];
         if (!car) continue;
         const bodyPitch = car.pitch + (car.braking && !car.dim ? 0.024 : 0);
         rotation.setFromEuler(euler.set(bodyPitch, car.yaw, 0));
@@ -354,7 +359,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           part.mesh.setMatrixAt(i, motion(panelTransform(matrix, part.side, door ?? 0), part.tag, car.structure));
           if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
         }
-        wheelRig.updateCar(i, car.exhaust?.key ?? i, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure);
+        wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure);
         shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
         origin.set(car.x, car.y, car.z);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
@@ -378,7 +383,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         if (!lightbarRig) continue;
         toWorld(0, lightbarRig.barY, lightbarRig.barZ);
         lightbarRig.bar.setMatrixAt(i, barMatrix.compose(local, rotation, flat));
-        const phase = car.strobe && !car.dim ? lightbarPhase(seconds, i * FLEET_LOOK.flashOffsetStep) : 0;
+        const phase = car.strobe && !car.dim ? lightbarPhase(seconds, index * FLEET_LOOK.flashOffsetStep) : 0;
         const dark = car.dim ? FLEET_LOOK.dimShade : 1;
         for (const side of SIDES) {
           const redSide = side > 0;

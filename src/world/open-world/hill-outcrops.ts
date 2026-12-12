@@ -1,3 +1,4 @@
+import { sectors } from './visibility.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
@@ -126,16 +127,19 @@ export function buildHillOutcrops(world: World): THREE.Group {
   void new GLTFLoader().loadAsync(HILL_OUTCROPS.url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
+    const cells = sectors(rocks);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
       const material = Array.isArray(part.material) ? part.material.map(weatheredStone) : weatheredStone(part.material);
-      const batch = new THREE.InstancedMesh(part.geometry, material, rocks.length);
-      rocks.forEach((rock, index) => batch.setMatrixAt(index, placed.multiplyMatrices(rockMatrix(rock, matrix), part.matrixWorld)));
-      batch.computeBoundingSphere();
-      batch.castShadow = true;
-      batch.receiveShadow = true;
-      batch.layers.set(UNREFLECTED_LAYER);
-      group.add(batch);
+      for (const cell of cells) {
+        const batch = new THREE.InstancedMesh(part.geometry, material, cell.length);
+        cell.forEach((rock, index) => batch.setMatrixAt(index, placed.multiplyMatrices(rockMatrix(rock, matrix), part.matrixWorld)));
+        batch.computeBoundingSphere();
+        batch.castShadow = true;
+        batch.receiveShadow = true;
+        batch.layers.set(UNREFLECTED_LAYER);
+        group.add(batch);
+      }
     });
   }).catch((error: unknown) => console.warn('Could not load hill outcrops.', error));
   return group;

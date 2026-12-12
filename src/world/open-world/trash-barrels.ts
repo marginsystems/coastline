@@ -1,3 +1,4 @@
+import { sectors } from './visibility.ts';
 import { groundLift, groundOffset, highestUnder, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -39,7 +40,11 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
   group.name = 'Beach trash barrels';
   const matrix = new THREE.Matrix4();
   const placed = new THREE.Matrix4();
-  const batches: { mesh: THREE.InstancedMesh; transform: THREE.Matrix4 }[] = [];
+  const cells = sectors(barrels).map((items) => ({
+    items, batches: new Array<{ mesh: THREE.InstancedMesh; transform: THREE.Matrix4 }>(),
+  }));
+  const slots = new Map<BeachBarrel, { batches: typeof cells[number]['batches']; slot: number }>();
+  for (const { items, batches } of cells) items.forEach((item, slot) => slots.set(item, { batches, slot }));
   const indices = new Map(barrels.map((barrel, index) => [barrel, index]));
   const moved = new Map<BeachBarrel, number>();
   if (!barrels.length) return { group, overlays: [], update() {} };
@@ -57,18 +62,20 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
     const tint = new THREE.Color();
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
-      const batch = new THREE.InstancedMesh(part.geometry, part.material, barrels.length);
-      barrels.forEach((barrel, index) => {
-        batch.setMatrixAt(index, placed.multiplyMatrices(barrelMatrix(barrel, matrix, world.barrelFalls.get(barrel)), part.matrixWorld));
-        batch.setColorAt(index, tint.setScalar(barrel.tint));
-      });
-      batch.computeBoundingSphere();
-      if (batch.boundingSphere) batch.boundingSphere.radius += BARREL_FALL.reach;
-      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      batch.castShadow = true;
-      batch.receiveShadow = true;
-      group.add(batch);
-      batches.push({ mesh: batch, transform: part.matrixWorld });
+      for (const { items, batches } of cells) {
+        const batch = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+        items.forEach((barrel, index) => {
+          batch.setMatrixAt(index, placed.multiplyMatrices(barrelMatrix(barrel, matrix, world.barrelFalls.get(barrel)), part.matrixWorld));
+          batch.setColorAt(index, tint.setScalar(barrel.tint));
+        });
+        batch.computeBoundingSphere();
+        if (batch.boundingSphere) batch.boundingSphere.radius += BARREL_FALL.reach;
+        batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        batch.castShadow = true;
+        batch.receiveShadow = true;
+        group.add(batch);
+        batches.push({ mesh: batch, transform: part.matrixWorld });
+      }
     });
   }).catch((error: unknown) => console.warn('Could not load trash barrels.', error));
   return {
@@ -83,10 +90,12 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
           shadows.instanceMatrix.needsUpdate = true;
         }
         barrelMatrix(barrel, matrix, fall);
-        for (const { mesh, transform } of batches) {
-          mesh.setMatrixAt(index, placed.multiplyMatrices(matrix, transform));
+        const batch = slots.get(barrel);
+        if (!batch) continue;
+        for (const { mesh, transform } of batch.batches) {
+          mesh.setMatrixAt(batch.slot, placed.multiplyMatrices(matrix, transform));
           mesh.boundingSphere = null;
-          mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+          mesh.instanceMatrix.addUpdateRange(batch.slot * 16, 16);
           mesh.instanceMatrix.needsUpdate = true;
         }
         moved.set(barrel, fall.slide?.stamp ?? fall.elapsed);

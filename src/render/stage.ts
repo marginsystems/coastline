@@ -32,9 +32,9 @@ export const RENDER = {
   aoSamples: 6,
   aoDenoiseSamples: 6,
   reflectionFrameInterval: 3,
-  compileBatchSize: 3,
-  textureWarmBatch: 4,
-  uniformWarmBatch: 2,
+  compileBatchSize: 12,
+  textureWarmBatch: 10,
+  uniformWarmBatch: 10,
   vignetteBase: 0.32,
   vignetteSpeedBoost: 0.10,
   nitroVignette: 0.03,
@@ -318,6 +318,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       const targets = collectCompileTargets(root);
       const total = Math.max(1, targets.length);
+      const view = new THREE.Group();
       for (let i = 0; i < targets.length; i += RENDER.compileBatchSize) {
         const batch = targets.slice(i, i + RENDER.compileBatchSize);
         const hidden: THREE.Object3D[] = [];
@@ -339,10 +340,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         const previous = renderer.getRenderTarget();
         try {
           renderer.setRenderTarget(scenePass.target);
-          const jobs = batch.map((item) => renderer.compileAsync(item, camera, scene));
+          view.children.push(...batch);
+          const ready = renderer.compileAsync(view, camera, scene);
           renderer.setRenderTarget(previous);
-          await Promise.all(jobs);
+          await ready;
         } finally {
+          view.children.length = 0;
           renderer.setRenderTarget(previous);
           for (const inst of zeroCount) inst.count = 0;
           for (const obj of hidden) obj.visible = false;
