@@ -9,6 +9,8 @@ export const HILL_TERRAIN = {
   rockMetres: 17,
   rockSlope: [0.14, 0.34],
   rockNoise: 0.22,
+  beds: [0.78, 1.08],
+  branchShade: [0.71, 0.78, 0.54],
   patchMetres: 150,
   speckleMetres: 38,
   dryTint: [1.04, 0.98, 0.84],
@@ -38,7 +40,7 @@ export const HILL_TERRAIN = {
   chaparral: {
     patchMetres: 64,
     detailMetres: 17,
-    edge: [0.5, 0.56],
+    edge: [0.40, 0.70],
     northBias: 0.22,
     slopeBias: 0.3,
     rise: [0.8, 5],
@@ -51,7 +53,7 @@ export const HILL_TERRAIN = {
     crownLight: [0.55, 1.35],
     shadow: [0.018, 0.024, 0.01],
     leaf: [0.085, 0.105, 0.032],
-    rockShow: 0.45,
+    rockShow: 0.57,
     textureShare: [0.65, 1.3],
   },
 } as const;
@@ -140,8 +142,14 @@ if (hillScrub > 0.0) {
   hillClump = mix(${glslFloat(HILL_TERRAIN.chaparral.crownAverage)}, hillClump, hillCrownSharp);
   hillChaparral = mix(vec3(${glslList(HILL_TERRAIN.chaparral.shadow)}), mix(vec3(${glslList(HILL_TERRAIN.chaparral.leaf)}), vec3(${glslList(HILL_TERRAIN.chaparral.grey)}), fract(hillCrown.y * 7.31)), clamp(hillClump, 0.0, 1.4)) * mix(${glslList(HILL_TERRAIN.chaparral.textureShare)}, hillNearLight);
 }
+float bedrock = vHillWorld.y + dot(vHillWorld.xz, vec2(0.09, 0.13)) + 5.2 * hillSpeckle;
+float hillBedding = hillNoise(vec2(dot(vHillWorld.xz, vec2(0.11, -0.07)), bedrock * 0.73));
+hillBedding = mix(hillBedding, 0.5, smoothstep(0.40, 1.45, fwidth(bedrock)));
 float hillRockShare = smoothstep(${glslList(HILL_TERRAIN.rockSlope)}, hillSlope + (hillSpeckle - 0.5) * ${glslFloat(HILL_TERRAIN.rockNoise)});
-vec3 hillSurface = mix(hillGround, hillRockSample(vHillWorld, hillUp), hillRockShare);
+vec3 stone = hillRockSample(vHillWorld, hillUp) * mix(${glslList(HILL_TERRAIN.beds)}, hillBedding);
+float brush = smoothstep(0.36, 0.72, hillScrubField + (hillSpeckle - 0.5) * 0.41);
+hillGround *= mix(vec3(1.0), vec3(${glslList(HILL_TERRAIN.branchShade)}), brush);
+vec3 hillSurface = mix(hillGround, stone, hillRockShare);
 diffuseColor.rgb *= mix(hillSurface, hillChaparral, hillScrub * (1.0 - hillRockShare * ${glslFloat(HILL_TERRAIN.chaparral.rockShow)}));
 #endif`;
 

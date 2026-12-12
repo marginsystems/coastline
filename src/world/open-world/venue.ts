@@ -19,7 +19,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { Stage } from '../../render/stage.ts';
 import { buildStreetLamps, type StreetLamps } from '../coast/lamps.ts';
 import { type LineSegment, type ThinLines, thinLines } from '../coast/thin-line.ts';
-import { OCEAN, oceanSurface, oceanWash } from '../ocean.ts';
+import { oceanSurface } from '../ocean.ts';
 import { seededRandom } from '../random.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { forestOf, type Forest, type TreeSpot } from '../trees.ts';
@@ -74,9 +74,6 @@ export const OPEN_WORLD_LOOK = {
   dryBeachRows: 13,
   sandBeyondShore: 70,
   sandDepth: 1.4,
-  washReach: 21,
-  washLift: 0.016,
-  washArcTile: 9,
   seaLevel: -0.32,
   seaSize: 9000,
   backdropDetail: 0.35,
@@ -115,7 +112,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   const grassMaterial = meadowMaterial();
   const field: number[] = [], fieldUvs: number[] = [], fieldIndices: number[] = [];
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [], sandDampness: number[] = [];
-  const washPositions: number[] = [], washUvs: number[] = [], washIndices: number[] = [];
+  const coast: { x: number; z: number }[] = [];
   const reach = 600;
   let columns = 0, nearestShore = Infinity;
   for (let x = minX - reach; x <= maxX + reach; x += look.sandStepMetres) {
@@ -140,20 +137,11 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
       uvs.push(x / look.sandTileMetres, z / look.sandTileMetres);
       sandDampness.push(dampness);
     }
-    const washY = look.seaLevel + look.washLift;
-    for (let row = 0; row < OCEAN.washRows; row++) {
-      const t = row / (OCEAN.washRows - 1);
-      washPositions.push(x, washY, shore + look.washReach * t);
-      washUvs.push(t, x / look.washArcTile);
-    }
+    coast.push({ x, z: shore });
     columns++;
   }
   for (let c = 0; c < columns - 1; c++) {
     const i = c * 2;
-    for (let row = 0; row < OCEAN.washRows - 1; row++) {
-      const j = c * OCEAN.washRows + row;
-      washIndices.push(j, j + 1, j + OCEAN.washRows, j + 1, j + OCEAN.washRows + 1, j + OCEAN.washRows);
-    }
     fieldIndices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
     const stride = look.dryBeachRows + 2;
     for (let r = 0; r < stride - 1; r++) {
@@ -210,17 +198,11 @@ diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
   sand.name = 'Malibu beach sand';
   sand.receiveShadow = true;
   sand.layers.set(UNREFLECTED_LAYER);
-  const washGeometry = new THREE.BufferGeometry();
-  washGeometry.setAttribute('position', new THREE.Float32BufferAttribute(washPositions, 3));
-  washGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(washUvs, 2));
-  washGeometry.setIndex(washIndices);
-  washGeometry.computeVertexNormals();
-  const wash = oceanWash(washGeometry);
-  const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20);
+  const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20, coast);
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
-  group.add(grass, sand, sea, wash, kelp, ...parkWalks(world.trails));
-  return { group, overlays: [wash, kelp], sandHeight };
+  group.add(grass, sand, sea, kelp, ...parkWalks(world.trails));
+  return { group, overlays: [kelp], sandHeight };
 }
 
 interface Backdrop {

@@ -23,14 +23,14 @@ export const DISTANT_RANGES = {
   massifMetres: 9000,
   massif: [0.55, 1.3],
   gullyMetres: 150,
-  gullyDepth: 0.14,
-  airTint: 0.9,
-  gullyReach: 0.18,
+  gullyDepth: 0.19,
+  airTint: 0.78,
+  gullyReach: 0.32,
   gullyBend: 0.35,
   faceRise: 0.75,
   seaSide: [0.05, 0.5],
-  extinctionMetres: 24500,
-  lowHaze: 0.62,
+  extinctionMetres: 21500,
+  lowHaze: 1.18,
   clearHaze: 0.74,
   cloudHeight: 900,
   cloudShade: 0.42,
@@ -38,7 +38,10 @@ export const DISTANT_RANGES = {
   chaparral: [0.044, 0.058, 0.032],
   sage: [0.112, 0.118, 0.074],
   grass: [0.188, 0.146, 0.080],
-  rock: [0.275, 0.228, 0.175],
+  rock: [0.184, 0.149, 0.114],
+  sandstone: [0.89, 0.78, 0.56],
+  shadeTint: [0.68, 0.83, 1.04],
+  airBlue: [0.63, 0.78, 1.0],
   mottleMetres: [80, 24],
   grassPatch: [0.52, 0.92],
   grassShare: 0.60,
@@ -113,11 +116,15 @@ export function gully(angle: number, layer: RangeLayer, rise: number): number {
 export function rangeHeight(angle: number, rise: number, layer: RangeLayer): number {
   const crest = crestElevation(angle, layer) * layer.radius;
   const body = crestElevation(angle, layer, DISTANT_RANGES.bodyOctaves) * layer.radius;
+  return faceHeight(crest, body, landShare(angle), gully(angle, layer, rise), rise);
+}
+
+function faceHeight(crest: number, body: number, land: number, drainage: number, rise: number): number {
   const profile = rise ** DISTANT_RANGES.faceRise;
   const detail = rise ** DISTANT_RANGES.detailRise;
-  const carve = DISTANT_RANGES.gullyDepth * crest * gully(angle, layer, rise) * rise * (1 - rise) * 4;
+  const carve = DISTANT_RANGES.gullyDepth * crest * drainage * rise * (1 - rise) * 4;
   const top = DISTANT_RANGES.baseDrop + (body - DISTANT_RANGES.baseDrop) * profile + (crest - body) * detail - carve;
-  return DISTANT_RANGES.baseDrop + (top - DISTANT_RANGES.baseDrop) * landShare(angle);
+  return DISTANT_RANGES.baseDrop + (top - DISTANT_RANGES.baseDrop) * land;
 }
 
 export function hazeShare(distance: number, rise: number): number {
@@ -133,17 +140,23 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
   const indices: number[] = [];
   layers.forEach((layer, index) => {
     const base = index * perLayer;
-    for (let row = 0; row <= rows; row++) {
-      const rise = row / rows;
-      const radius = layer.radius - DISTANT_RANGES.faceDepth * (1 - rise);
-      for (let segment = 0; segment <= segments; segment++) {
-        const angle = (segment / segments) * Math.PI * 2;
-        const carve = gully(angle, layer, rise) * rise * (1 - rise) * DISTANT_RANGES.faceDepth * DISTANT_RANGES.gullyReach;
+    for (let segment = 0; segment <= segments; segment++) {
+      const angle = (segment / segments) * Math.PI * 2;
+      const land = landShare(angle);
+      const crest = crestElevation(angle, layer) * layer.radius;
+      const body = crestElevation(angle, layer, DISTANT_RANGES.bodyOctaves) * layer.radius;
+      const along = alongMetres(angle, layer);
+      const x = Math.cos(angle), z = Math.sin(angle);
+      for (let row = 0; row <= rows; row++) {
+        const rise = row / rows;
+        const valley = gully(angle, layer, rise);
+        const carve = valley * rise * (1 - rise) * DISTANT_RANGES.faceDepth * DISTANT_RANGES.gullyReach;
+        const radius = layer.radius - DISTANT_RANGES.faceDepth * (1 - rise) + carve;
         const i = base + row * (segments + 1) + segment;
-        positions[i * 3] = Math.cos(angle) * (radius + carve);
-        positions[i * 3 + 1] = rangeHeight(angle, rise, layer);
-        positions[i * 3 + 2] = Math.sin(angle) * (radius + carve);
-        virtual[i * 3] = alongMetres(angle, layer);
+        positions[i * 3] = x * radius;
+        positions[i * 3 + 1] = faceHeight(crest, body, land, valley, rise);
+        positions[i * 3 + 2] = z * radius;
+        virtual[i * 3] = along;
         virtual[i * 3 + 1] = rise;
         virtual[i * 3 + 2] = layer.distance;
       }
@@ -218,18 +231,29 @@ vec2 rangeCoarse = vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_R
 vec2 rangeFine = vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_RANGES.mottleMetres[1])};
 float rangePatch = rangeDetail(rangeCoarse) * 0.6 + rangeDetail(rangeFine + 13.0) * 0.4;
 float rangeLean = smoothstep(0.0, 1.0, rangeUp.y);
-float rangeStrata = sin(vRange.y * 28.0 + rangePatch * 6.2) * 0.5 + 0.5;
+vec2 ridgePlane = vec2(vRange.x, vRangeLocal.y * 1.7);
+float folds = rangeDetail(ridgePlane / vec2(130.0, 60.0));
+float slopeAlong = dot(rangeUp.xz, normalize(vec2(-vRangeLocal.z, vRangeLocal.x)));
+float cut = (folds - 0.5) * 32.0 + (rangePatch - 0.5) * 15.0;
+float bed = ridgePlane.y + ridgePlane.x * 0.08 + cut;
+float rangeStrata = rangeDetail(vec2(ridgePlane.x / 82.0, bed / 5.7));
+float runnel = rangeDetail(vec2((ridgePlane.x + cut * 2.3 + ridgePlane.y * 0.32) / 14.0, ridgePlane.y / 37.0));
+float narrow = smoothstep(0.34, 0.89, runnel * 0.86 + (0.5 - rangePatch) * 0.27);
 float rangeGrass = smoothstep(${glsl(DISTANT_RANGES.grassPatch[0])}, ${glsl(DISTANT_RANGES.grassPatch[1])}, rangePatch + rangeLean * ${glsl(DISTANT_RANGES.grassLean)}) * (1.0 - smoothstep(0.55, 0.95, vRange.y));
-float rangeRock = smoothstep(0.52, 0.76, rangeDetail(rangeFine * 0.7 + 41.0) * 0.72 + rangeStrata * 0.28) * smoothstep(0.32, 0.92, vRange.y);
+float rangeRock = smoothstep(0.44, 0.9, 0.36 * (1.0 - rangeLean) + 0.31 * rangeStrata + 0.20 * folds + 0.16 * abs(slopeAlong)) * smoothstep(0.04, 0.65, vRange.y);
 vec3 rangeShrub = mix(${vec3(DISTANT_RANGES.chaparral)}, ${vec3(DISTANT_RANGES.sage)}, smoothstep(0.15, 0.95, rangePatch) * ${glsl(DISTANT_RANGES.sageShare)});
 float rangeGrain = rangeDetail(vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_RANGES.grainMetres)} + 71.0);
 float rangeRidgeCut = rangeDetail(vec2(vRange.x / 65.0, vRange.y * 4.5) + 23.0) - rangeDetail(vec2((vRange.x + 28.0) / 65.0, vRange.y * 4.5) + 23.0);
-float rangeCanyonRelief = clamp(0.84 + rangeRidgeCut * 1.45, 0.58, 1.24);
+float rangeCanyonRelief = clamp(0.94 + rangeRidgeCut * 0.83 - narrow * 0.31, 0.52, 1.23);
 vec3 rangeAlbedo = mix(mix(rangeShrub, ${vec3(DISTANT_RANGES.grass)}, rangeGrass * ${glsl(DISTANT_RANGES.grassShare)}), ${vec3(DISTANT_RANGES.rock)}, rangeRock * 0.68) * mix(${glsl(DISTANT_RANGES.grain[0])}, ${glsl(DISTANT_RANGES.grain[1])}, rangeGrain) * rangeCanyonRelief;
-diffuseColor.rgb = rangeAlbedo;`;
+float rangeAspect = smoothstep(-0.26, 0.42, dot(rangeUp, uSun));
+float ravine = smoothstep(0.44, 0.84, 0.48 * rangePatch + 0.52 * runnel);
+rangeAlbedo *= mix(vec3(1.0), ${vec3(DISTANT_RANGES.sandstone)}, rangeRock * (1.0 - rangeStrata));
+diffuseColor.rgb = mix(rangeAlbedo, rangeShrub * 0.52, ravine * 0.68);`;
 
 const RANGE_LIGHT = `#include <lights_fragment_end>
-reflectedLight.directDiffuse *= rangeCloudShade(vRangeLocal) * mix(0.88, 1.28, smoothstep(0.25, 0.95, vRange.y));`;
+reflectedLight.directDiffuse *= rangeCloudShade(vRangeLocal) * mix(0.65, 1.34, rangeAspect) * (1.0 - 0.32 * narrow);
+reflectedLight.indirectDiffuse *= mix(${vec3(DISTANT_RANGES.shadeTint)}, vec3(1.0), rangeAspect) * mix(0.75, 1.05, vRange.y);`;
 
 const RANGE_HAZE = `vec3 rangeView = normalize(vRangeLocal - vec3(0.0, 2.0, 0.0));
 float rangeThickness = 1.0 + ${glsl(DISTANT_RANGES.lowHaze)} * (1.0 - vRange.y);
@@ -239,6 +263,10 @@ vec3 rangeAir = mix(fogColor, rangeSky(rangeView), uDay * 0.85 + 0.15);
 #else
 vec3 rangeAir = rangeSky(rangeView);
 #endif
+float rangeSun = pow(max(dot(uSun, rangeView), 0.0), 9.0);
+float rangeClear = (1.0 - uClouds) * uDay;
+rangeHaze = clamp(rangeHaze * (1.0 + 0.28 * uClouds + rangeSun * 0.36 * rangeClear), 0.0, 1.0);
+rangeAir *= mix(vec3(1.0), ${vec3(DISTANT_RANGES.airBlue)}, (1.0 - rangeSun) * rangeClear);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, rangeAir * ${glsl(DISTANT_RANGES.airTint)}, rangeHaze);`;
 
 export interface DistantRanges {
