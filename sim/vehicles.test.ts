@@ -18,6 +18,7 @@ import {
   type ExitWorldQuery,
 } from './vehicles.ts';
 import { placeCar } from './world/drive.ts';
+import { damageVehicle } from './vehicle-wreck.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { createWorld } from './world.ts';
@@ -206,4 +207,51 @@ test('applyGaragePerformance and sim garage-upgrades boost coupe acceleration an
 
   ecuSim.setGarageUpgrades(1, { ecu: false, roadTyres: false });
   assert.equal(ecuVeh.tune, CAR_TUNES.grip);
+});
+
+test('expanded garage upgrades improve braking, nitro boost, and chassis armor in sim', () => {
+  const full = applyGaragePerformance(CAR_TUNES.street, {
+    ecu: false,
+    roadTyres: false,
+    brakes: true,
+    nitro: true,
+    armor: true,
+  });
+  assert.equal(full.brakeScale, GARAGE_ECONOMY.brakeScale);
+  assert.equal(full.boostScale, GARAGE_ECONOMY.boostScale);
+  assert.equal(full.boostRechargeScale, GARAGE_ECONOMY.boostRechargeScale);
+  assert.equal(full.armorScale, GARAGE_ECONOMY.armorScale);
+
+  const stockSim = createCoastlineSim({ seed: 88, startInCar: true });
+  const nitroSim = createCoastlineSim({ seed: 88, startInCar: true });
+  nitroSim.setGarageUpgrades(1, { ecu: false, roadTyres: false, brakes: true, nitro: true, armor: true });
+
+  for (let i = 0; i < 60; i++) {
+    stockSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD | BTN.SPRINT, yaw: 0, pitch: 0 }]]));
+    nitroSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD | BTN.SPRINT, yaw: 0, pitch: 0 }]]));
+  }
+  const sVeh = stockSim.vehicles[0];
+  const nVeh = nitroSim.vehicles[0];
+  assert.ok(sVeh && nVeh);
+  assert.ok(nVeh.car.speed > sVeh.car.speed + 0.5, 'Twin-stage nitro accelerates faster');
+  assert.ok(nVeh.car.boost > sVeh.car.boost, 'Twin-stage nitro drains slower');
+
+  sVeh.car.vx = Math.sin(sVeh.car.yaw) * 30;
+  sVeh.car.vz = Math.cos(sVeh.car.yaw) * 30;
+  sVeh.car.speed = 30;
+  sVeh.car.forwardSpeed = 30;
+  nVeh.car.vx = Math.sin(nVeh.car.yaw) * 30;
+  nVeh.car.vz = Math.cos(nVeh.car.yaw) * 30;
+  nVeh.car.speed = 30;
+  nVeh.car.forwardSpeed = 30;
+  for (let i = 0; i < 30; i++) {
+    stockSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.BACK, yaw: 0, pitch: 0 }]]));
+    nitroSim.step(new Map([[1, { b: BTN.ACTIVE | BTN.BACK, yaw: 0, pitch: 0 }]]));
+  }
+  assert.ok(nVeh.car.speed < sVeh.car.speed - 0.5, 'Carbon-ceramic brakes decelerate measurably faster');
+
+  const hpBefore = sVeh.hp;
+  damageVehicle(sVeh, 100);
+  damageVehicle(nVeh, 100);
+  assert.ok(nVeh.hp > sVeh.hp + 25 && sVeh.hp === hpBefore - 100, 'Reinforced chassis absorbs 35% of vehicle damage');
 });

@@ -1,3 +1,4 @@
+import type { MedalSummary } from '../../sim/activity-medals.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 
@@ -19,6 +20,7 @@ export interface LobbySelfView {
   readonly bestJumpMetres?: number;
   readonly bestSpeedKmh?: number;
   readonly bestDriftZoneScore?: number;
+  readonly medalSummary?: MedalSummary;
 }
 
 export interface LobbyRow {
@@ -107,6 +109,10 @@ export function formatLobbyFooter(self: LobbySelfView): string {
   }
   if (self.bestDriftZoneScore && self.bestDriftZoneScore > 0) {
     parts.push(`DZ ${self.bestDriftZoneScore.toLocaleString('en-US')}`);
+  }
+  if (self.medalSummary && self.medalSummary.earned > 0) {
+    const m = self.medalSummary;
+    parts.push(`MEDALS ${m.earned}/${m.total} (${m.gold}G ${m.silver}S ${m.bronze}B)`);
   }
   return parts.join('  ·  ');
 }

@@ -264,7 +264,7 @@ async function boot(): Promise<void> {
       }
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
-    onPerformanceUpgrades: (ecu, roadTyres) => sim.setGarageUpgrades(1, { ecu, roadTyres }), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
+    onPerformanceUpgrades: (u) => sim.setGarageUpgrades(1, u), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
   });
 
   sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
@@ -366,7 +366,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => streakCallout.show(killConfirmBadge(v, w, d)), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -757,7 +757,7 @@ async function boot(): Promise<void> {
 
     garageSession.updateHud(
       sim, focusX, focusZ, focusYaw, isDriving && heroVeh ? heroVeh.air.surface : sim.world.surfaceAt(focusX, focusZ),
-      isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
+      isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots, freeroamActivity.medalRecords(),
     );
     combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint ?? garageSession.gpsWaypoint(sim.world.groundAt), dt);
     streakCallout.update(dt);
@@ -765,7 +765,7 @@ async function boot(): Promise<void> {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
       bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
-      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(),
+      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(), medalSummary: freeroamActivity.medalSummary(),
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,

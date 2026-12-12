@@ -274,7 +274,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     setGarageUpgrades(actorId, upgrades) {
       const h = humans.get(actorId);
       if (!h) return;
-      h.garageUpgrades = { ecu: upgrades.ecu, roadTyres: upgrades.roadTyres };
+      h.garageUpgrades = { ...upgrades };
       h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades);
       if (h.player.mode.kind === 'driving') { const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1)); if (v) v.tune = h.resolvedTune; }
     },

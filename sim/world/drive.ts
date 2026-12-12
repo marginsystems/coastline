@@ -242,7 +242,7 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
   const hint = Math.abs(car.lateral) < DRIVE.loopReach ? car.trackIndex : null;
   followTrack(car, world.loopTrack, hint);
   if (air.airborne) car.drifting = false;
-  finishCarStep(car, input, offRoad, drive, dt, !air.airborne && air.surface !== 'water');
+  finishCarStep(car, input, offRoad, drive, dt, !air.airborne && air.surface !== 'water', tune);
   if (air.airborne || air.surface === 'sand' || air.surface === 'grass') car.onRoad = false;
   return shattered;
 }

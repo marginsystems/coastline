@@ -9,6 +9,11 @@ export interface CarTune {
   readonly lateralLimitScale: number;
   readonly driftYawScale: number;
   readonly roadTyres?: boolean;
+  readonly brakeScale?: number;
+  readonly boostScale?: number;
+  readonly boostDrainScale?: number;
+  readonly boostRechargeScale?: number;
+  readonly armorScale?: number;
 }
 
 export const TUNE_STORAGE_KEY = 'rainline.tune';

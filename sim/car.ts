@@ -304,18 +304,30 @@ function rpmFor(forwardSpeed: number, gear: number): number {
   return clamp(0.28 + 0.72 * (Math.abs(forwardSpeed) - low) / (high - low), 0.2, 1);
 }
 
-function driveAcceleration(input: CarInput, forwardSpeed: number, boosting: boolean, thrust: number, draft: number, accelScale: number, handbrakeDecel: number, dt: number): number {
+function driveAcceleration(
+  input: CarInput,
+  forwardSpeed: number,
+  boosting: boolean,
+  thrust: number,
+  draft: number,
+  accelScale: number,
+  handbrakeDecel: number,
+  dt: number,
+  brakeScale = 1,
+  boostScale = 1,
+): number {
   let next = forwardSpeed;
   if (input.throttle > 0) {
-    if (next < -0.5) next = Math.min(0, next + CAR.brakeDecel * input.throttle * dt);
+    if (next < -0.5) next = Math.min(0, next + CAR.brakeDecel * brakeScale * input.throttle * dt);
     else {
-      const top = (boosting ? CAR.boostTopSpeed : CAR.topSpeed) + draft * DRAFT.topSpeedBonus;
-      const pull = (CAR.engineAccel * accelScale * (1 + draft * DRAFT.accelBonus)) + (boosting ? CAR.boostAccel : 0);
+      const boostTopBonus = boostScale > 1 ? 4.5 * (boostScale - 1) : 0;
+      const top = (boosting ? CAR.boostTopSpeed + boostTopBonus : CAR.topSpeed) + draft * DRAFT.topSpeedBonus;
+      const pull = (CAR.engineAccel * accelScale * (1 + draft * DRAFT.accelBonus)) + (boosting ? CAR.boostAccel * boostScale : 0);
       next += input.throttle * pull * thrust * Math.max(0, 1 - (Math.max(next, 0) / top) ** 2) * dt;
     }
   }
   if (input.brake > 0) {
-    if (next > 0.5) next = Math.max(0, next - CAR.brakeDecel * input.brake * dt);
+    if (next > 0.5) next = Math.max(0, next - CAR.brakeDecel * brakeScale * input.brake * dt);
     else next -= input.brake * CAR.reverseAccel * Math.max(0, 1 - (Math.abs(Math.min(next, 0)) / CAR.reverseTopSpeed) ** 2) * dt;
   }
   if (input.throttle === 0 && input.brake === 0) next -= Math.sign(next) * Math.min(CAR.engineBrake * dt, Math.abs(next));
@@ -431,11 +443,12 @@ export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: n
   const boosting = input.boost && input.throttle > 0.1 && (canContinue || canIgnite);
   const slideThrust = car.drifting ? CAR.driftThrust : 1;
   const thrust = (powerOver ? CAR.donutThrust : slideThrust) * (1 - CAR.damagedPullLoss * car.damage);
-  const wantedSpeed = driveAcceleration(input, forward, boosting, thrust, draft, tune.accelScale, handling.handbrakeDecel, dt);
+  const wantedSpeed = driveAcceleration(input, forward, boosting, thrust, draft, tune.accelScale, handling.handbrakeDecel, dt, tune.brakeScale ?? 1, tune.boostScale ?? 1);
   const damping = 1 - Math.exp(-car.grip * (offRoad ? CAR.offRoadGrip : 1) * dt);
   const lateralAssist = vehicle && car.drifting ? vehicle.slideCorneringScale : 1;
   const requested = Math.hypot(wantedSpeed - forward, lateral * damping / lateralAssist);
-  const available = vehicle ? Math.min(1, vehicle.tyreAcceleration * dt / Math.max(requested, CAR.nearZero)) : 1;
+  const tyreScale = boosting ? (tune.boostScale ?? 1) : (input.brake > 0 && forward > 0.5 ? (tune.brakeScale ?? 1) : 1);
+  const available = vehicle ? Math.min(1, vehicle.tyreAcceleration * tyreScale * dt / Math.max(requested, CAR.nearZero)) : 1;
   const driven = vehicle ? lerp(forward, wantedSpeed, available) : wantedSpeed;
   car.longAccel = damp(car.longAccel, (driven - forward) / dt, 8, dt);
   forward = driven;
@@ -510,7 +523,7 @@ export function followTrack(car: CarState, track: Track, hint: number | null): v
   car.progress = location.progress;
 }
 
-export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, drive: CarDrive, dt: number, grounded = true): void {
+export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, drive: CarDrive, dt: number, grounded = true, tune?: CarTune): void {
   const { boosting, steerCurve, traction, draft } = drive;
 
   car.speed = Math.hypot(car.vx, car.vz);
@@ -523,7 +536,7 @@ export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, 
   car.boosting = boosting;
   if (boosting) {
     car.boostRechargeTime = 0;
-    car.boost = Math.max(0, car.boost - CAR.boostDrain * dt);
+    car.boost = Math.max(0, car.boost - CAR.boostDrain * (tune?.boostDrainScale ?? 1) * dt);
     if (car.boost <= CAR.nearZero) {
       car.boost = 0;
       car.boosting = false;
@@ -544,7 +557,7 @@ export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, 
       car.boostRechargeTime = Math.min(CAR.boostRechargeRampSeconds, car.boostRechargeTime + dt);
       const ramp = lerp(CAR.boostRechargeRampMin, CAR.boostRechargeRampMax, car.boostRechargeTime / CAR.boostRechargeRampSeconds);
       const speedShare = smoothstep(CAR.boostRechargeMinSpeed, CAR.boostRechargeSpeedRef, car.speed);
-      const recharge = (CAR.boostRechargeBase + CAR.boostRechargeSpeedBonus * speedShare) * ramp;
+      const recharge = (CAR.boostRechargeBase + CAR.boostRechargeSpeedBonus * speedShare) * ramp * (tune?.boostRechargeScale ?? 1);
       car.boost = Math.min(BOOST_FULL, car.boost + (recharge + earning + draftGain) * dt);
     }
   }
@@ -571,5 +584,5 @@ export function stepCar(car: CarState, input: CarInput, track: Track, dt: number
   const drive = driveCar(car, input, offRoad, dt, options);
   followTrack(car, track, car.trackIndex);
   collideWithWalls(car, track, dt);
-  finishCarStep(car, input, offRoad, drive, dt);
+  finishCarStep(car, input, offRoad, drive, dt, true, options.tune);
 }

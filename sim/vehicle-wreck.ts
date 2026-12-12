@@ -55,9 +55,10 @@ export function blastShare(dist: number, radius: number): number {
 
 export function damageVehicle(vehicle: Vehicle, amount: number): boolean {
   if (amount <= 0) return false;
-  vehicle.car.damage = Math.min(1, vehicle.car.damage + amount / WRECK_BLAST.wearPerHp);
+  const scaled = amount * (vehicle.tune.armorScale ?? 1);
+  vehicle.car.damage = Math.min(1, vehicle.car.damage + scaled / WRECK_BLAST.wearPerHp);
   if (vehicle.hp <= 0) return false;
-  vehicle.hp = Math.max(0, vehicle.hp - amount);
+  vehicle.hp = Math.max(0, vehicle.hp - scaled);
   return vehicle.hp <= 0;
 }
 

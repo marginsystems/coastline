@@ -1,8 +1,10 @@
+import type { MedalRecords } from '../../sim/activity-medals.ts';
 import { createChassis } from '../../sim/chassis.ts';
 import type { CarInput, CarState } from '../../sim/car.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
+import type { GaragePerformanceFlags } from '../../sim/vehicles.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
-import { GARAGE_UPGRADES } from '../../sim/world/garage-upgrades.ts';
+import { GARAGE_UPGRADES, type GarageProgress } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
 import type { WaypointTarget } from '../hud/combat-indicators.ts';
@@ -30,7 +32,7 @@ export interface GarageSessionHooks {
   onClickSound(): void;
   onRepair(carDamaged: boolean): void;
   onCarbonSpoiler(fitted: boolean): void;
-  onPerformanceUpgrades?(ecu: boolean, roadTyres: boolean): void;
+  onPerformanceUpgrades?(upgrades: GaragePerformanceFlags): void;
   onCashChange?(cash: number): void;
 }
 
@@ -59,6 +61,7 @@ export interface GarageSession {
     driving: boolean,
     dt: number,
     extraDots?: readonly MapDot[],
+    medals?: Readonly<MedalRecords>,
   ): void;
 }
 
@@ -68,10 +71,17 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   hudRoot.append(hud.element);
   const storage = { read: readStorage, write: writeStorage };
   const ledger = createGarageLedger(storage);
+  const perfFlags = (p: GarageProgress): GaragePerformanceFlags => ({
+    ecu: p.fitted.includes('ecu'),
+    roadTyres: p.fitted.includes('tyres'),
+    brakes: p.fitted.includes('brakes'),
+    nitro: p.fitted.includes('nitro'),
+    armor: p.fitted.includes('armor'),
+  });
   const initialProgress = ledger.garage();
   let carbonSpoiler = initialProgress.fitted.includes('carbon-spoiler');
   hooks.onCarbonSpoiler(carbonSpoiler);
-  hooks.onPerformanceUpgrades?.(initialProgress.fitted.includes('ecu'), initialProgress.fitted.includes('tyres'));
+  hooks.onPerformanceUpgrades?.(perfFlags(initialProgress));
 
   type ActiveDestination =
     | GarageDestination
@@ -163,7 +173,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     const progress = ledger.garage();
     carbonSpoiler = progress.fitted.includes('carbon-spoiler');
     hooks.onCarbonSpoiler(carbonSpoiler);
-    hooks.onPerformanceUpgrades?.(progress.fitted.includes('ecu'), progress.fitted.includes('tyres'));
+    hooks.onPerformanceUpgrades?.(perfFlags(progress));
     hud.openGarage(at.name, choices, destination ? placeId(destination) : '', progress);
     hooks.onStartSound();
   };
@@ -208,8 +218,8 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       carbonSpoiler = progress.fitted.includes(id);
       hooks.onCarbonSpoiler(carbonSpoiler);
     }
-    if (id === 'ecu' || id === 'tyres') {
-      hooks.onPerformanceUpgrades?.(progress.fitted.includes('ecu'), progress.fitted.includes('tyres'));
+    if (id === 'ecu' || id === 'tyres' || id === 'brakes' || id === 'nitro' || id === 'armor') {
+      hooks.onPerformanceUpgrades?.(perfFlags(progress));
     }
     const isFitted = progress.fitted.includes(id);
     const upgradeName = GARAGE_UPGRADES.find((u) => u.id === id)?.name ?? id;
@@ -283,7 +293,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         enterGarage(car, onPad);
       }
     },
-    updateHud(sim, focusX, focusZ, focusYaw, surface, speed, driving, dt, extraDots) {
+    updateHud(sim, focusX, focusZ, focusYaw, surface, speed, driving, dt, extraDots, medals) {
       mapElapsed += dt;
       lastFocusX = focusX;
       lastFocusZ = focusZ;
@@ -360,6 +370,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         metres: route ? route.metres : null,
         dots,
         elapsed: mapElapsed,
+        medals,
       });
     },
   };

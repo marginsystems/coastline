@@ -5,6 +5,9 @@ export const GARAGE_UPGRADES = [
   { id: 'tyres', name: 'Road tyres', description: 'More grip, especially in the rain', price: 180 },
   { id: 'ecu', name: 'ECU tune', description: 'Stronger pull under throttle', price: 260 },
   { id: 'carbon-spoiler', name: 'Carbon-fiber spoiler', description: 'Clear-coated carbon weave', price: 220 },
+  { id: 'brakes', name: 'Carbon-ceramic brakes', description: 'Shorter stops and sharper turn-in', price: 360 },
+  { id: 'nitro', name: 'Twin-stage nitro', description: 'Stronger boost pull & faster tank recharge', price: 540 },
+  { id: 'armor', name: 'Reinforced chassis', description: '35% tougher against gunfire & impacts', price: 700 },
 ] as const;
 
 export type GarageUpgradeId = (typeof GARAGE_UPGRADES)[number]['id'];
@@ -15,7 +18,18 @@ export interface GarageProgress {
   readonly fitted: readonly GarageUpgradeId[];
 }
 
-export const GARAGE_ECONOMY = { storageKey: 'rainline.garage-upgrades', version: 1, pointsPerDollar: 4, maxCash: 999_999, ecuPull: 1.12 } as const;
+export const GARAGE_ECONOMY = {
+  storageKey: 'rainline.garage-upgrades',
+  version: 1,
+  pointsPerDollar: 4,
+  maxCash: 999_999,
+  ecuPull: 1.12,
+  brakeScale: 1.24,
+  boostScale: 1.22,
+  boostDrainScale: 0.78,
+  boostRechargeScale: 1.38,
+  armorScale: 0.65,
+} as const;
 
 export const emptyGarageProgress = (): GarageProgress => ({ cash: 0, owned: [], fitted: [] });
 
@@ -57,7 +71,20 @@ export function selectGarageUpgrade(state: GarageProgress, id: GarageUpgradeId):
 }
 
 export function garageTune(tune: CarTune, state: GarageProgress): CarTune {
-  const ecu = state.fitted.includes('ecu'), tyres = state.fitted.includes('tyres');
-  if (!ecu && !tyres) return tune;
-  return { ...tune, accelScale: tune.accelScale * (ecu ? GARAGE_ECONOMY.ecuPull : 1), roadTyres: tyres };
+  const ecu = state.fitted.includes('ecu');
+  const tyres = state.fitted.includes('tyres');
+  const brakes = state.fitted.includes('brakes');
+  const nitro = state.fitted.includes('nitro');
+  const armor = state.fitted.includes('armor');
+  if (!ecu && !tyres && !brakes && !nitro && !armor) return tune;
+  return {
+    ...tune,
+    accelScale: tune.accelScale * (ecu ? GARAGE_ECONOMY.ecuPull : 1),
+    roadTyres: Boolean(tune.roadTyres) || tyres,
+    brakeScale: (tune.brakeScale ?? 1) * (brakes ? GARAGE_ECONOMY.brakeScale : 1),
+    boostScale: (tune.boostScale ?? 1) * (nitro ? GARAGE_ECONOMY.boostScale : 1),
+    boostDrainScale: (tune.boostDrainScale ?? 1) * (nitro ? GARAGE_ECONOMY.boostDrainScale : 1),
+    boostRechargeScale: (tune.boostRechargeScale ?? 1) * (nitro ? GARAGE_ECONOMY.boostRechargeScale : 1),
+    armorScale: (tune.armorScale ?? 1) * (armor ? GARAGE_ECONOMY.armorScale : 1),
+  };
 }
