@@ -44,6 +44,7 @@ export interface RainlineHud {
   toggleMute(): AudioSetting;
   readonly menu: GameMenu;
   readonly tune: CarTuneId;
+  setTune(tune: CarTuneId): void;
   onTune(handler: (tune: CarTuneId) => void): void;
   perf(fps: number, width: number, height: number): void;
 }
@@ -311,6 +312,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
     toggleMute() { return audio.toggleMute(); },
     menu,
     get tune() { return tune.tune; },
+    setTune(id) { tune.set(id); },
     onTune(handler) { tune.onChange(handler); },
     perf(fps, width, height) {
       perfFps.textContent = formatPerfFps(fps);

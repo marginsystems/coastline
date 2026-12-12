@@ -1,3 +1,11 @@
+import {
+  CUSTOM_PAINTS,
+  findHeadlightTintCosmetic,
+  findRimFinishCosmetic,
+  findUnderglowCosmetic,
+  findWindowTintCosmetic,
+  type GarageCosmetics,
+} from '../../sim/garage-cosmetics.ts';
 import { tyreContact } from './tyre-contact.ts';
 import { articulateBody } from './crash-body.ts';
 import { CHASSIS, wheelAt } from '../../sim/chassis.ts';
@@ -37,6 +45,9 @@ export const CAR_PAINTS: readonly CarPaint[] = [
   { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.62, roughness: 0.15 },
   { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.18, roughness: 0.18 },
   { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.68, roughness: 0.14 },
+  ...CUSTOM_PAINTS.map((p) => ({
+    id: p.id, name: p.name, swatch: p.swatch, colour: p.colour, metalness: p.metalness, roughness: p.roughness,
+  })),
 ];
 
 export const PAINT_STORAGE_KEY = 'rainline.paint';
@@ -44,6 +55,24 @@ export const PAINT_STORAGE_KEY = 'rainline.paint';
 export const paintById = (id: string | null): CarPaint => CAR_PAINTS.find((paint) => paint.id === id) ?? CAR_PAINTS[0] ?? {
   id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16,
 };
+
+export function applyCarCosmetics(
+  carVisual: CarVisual,
+  cosmetics: GarageCosmetics,
+  underglowOn: boolean,
+  headlightsOff: boolean,
+): void {
+  carVisual.setPaint?.(cosmetics.paint);
+  const glow = findUnderglowCosmetic(cosmetics.underglow);
+  carVisual.setUnderglow?.(glow.colour, underglowOn && glow.id !== 'off');
+  const rim = findRimFinishCosmetic(cosmetics.rimFinish);
+  carVisual.setRimFinish?.(rim.colour, rim.metalness, rim.roughness);
+  const tint = findWindowTintCosmetic(cosmetics.windowTint);
+  carVisual.setWindowTint?.(tint.colour, tint.opacity);
+  const lamp = findHeadlightTintCosmetic(cosmetics.headlightTint);
+  carVisual.setHeadlightTint?.(lamp.rgb, lamp.colour);
+  carVisual.setHeadlightsOff?.(headlightsOff);
+}
 
 export const CAR_LOOK = {
   url: 'models/car.glb',
@@ -122,6 +151,8 @@ export const CAR_LOOK = {
   underglow: [0.08, 1.1, 1.9],
   underglowSize: [3.6, 6],
   underglowOpacity: 0,
+  underglowActiveOpacity: 0.54,
+  underglowColorGain: 1.35,
   fallbackWheelRadius: 0.325,
   fallbackPaint: 0x7a8594,
   hood: [0, 0.78, 1.38],
@@ -155,6 +186,11 @@ export interface CarVisual {
   localToWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3;
   hoodCameraWorld(out: THREE.Vector3, lookingBack: boolean): THREE.Vector3;
   setPaint?(id: string): void;
+  setUnderglow?(hex: number, active: boolean): void;
+  setRimFinish?(hex: number, metalness: number, roughness: number): void;
+  setWindowTint?(hex: number, opacity: number): void;
+  setHeadlightTint?(rgb: readonly [number, number, number], hex: number): void;
+  setHeadlightsOff?(off: boolean): void;
   setHatchOpen?(open: boolean): void;
   updateDriverDoor(mode: PlayerState['mode'], car: CarState, dt: number, held: boolean): void;
   setCarbonSpoiler?(fitted: boolean): void;
@@ -324,8 +360,17 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     for (const material of [...paintMaterials, ...named('Glass')]) vehicleFacadeFallback(material, fallback);
   }
   const setCarbonSpoiler = carbonSpoilerFinish(hatch?.pivot, paintMaterials[0]);
+  const rimMaterials = named('Rim');
+  const glassMaterials = named('Glass');
   const panelGaps = named('PanelGap');
   const debrisPaint = new THREE.Color(CAR_LOOK.fallbackPaint);
+  let rimCustom: { readonly hex: number; readonly metalness: number; readonly roughness: number } | null = null;
+  let tintCustom: { readonly hex: number; readonly opacity: number } | null = null;
+  let headlightRgb: readonly [number, number, number] = [1, 0.97, 0.90];
+  let headlightHex = 0xfff2dc;
+  let headlightsOff = false;
+  let underglowHex = 0x000000;
+  let underglowOn = false;
   const applyPaint = (id: string | null): void => {
     const preset = paintById(id);
     debrisPaint.setHex(preset.colour);
@@ -336,6 +381,21 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     }
     for (const material of panelGaps) {
       material.color.setHex(CAR_LOOK.panelGapBase).lerp(debrisPaint, CAR_LOOK.panelGapPaintShare);
+    }
+  };
+  const applyRimFinish = (): void => {
+    if (!rimCustom) return;
+    for (const material of rimMaterials) {
+      material.color.setHex(rimCustom.hex);
+      material.metalness = rimCustom.metalness;
+      material.roughness = Math.max(rimCustom.roughness, CAR_LOOK.roughnessFloor);
+    }
+  };
+  const applyWindowTint = (): void => {
+    if (!tintCustom) return;
+    for (const material of glassMaterials) {
+      material.color.setHex(tintCustom.hex);
+      material.opacity = tintCustom.opacity;
     }
   };
   applyPaint(initialPaintId);
@@ -362,11 +422,13 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
         material.metalness = metalness;
       }
       applyPaint(paintId);
+      applyRimFinish();
+      applyWindowTint();
     }
     for (const pane of glass) pane.visible = !next;
     if (hatch) hatch.pivot.visible = !next;
     if (driverDoor) driverDoor.pivot.visible = !next;
-    for (const material of headlamps) material.emissiveIntensity = next ? 0 : lensLevel;
+    for (const material of headlamps) material.emissiveIntensity = next || headlightsOff ? 0 : lensLevel;
   };
 
   const lamps: THREE.SpotLight[] = [];
@@ -403,9 +465,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   contactShadow.position.y = CAR_LOOK.shadowHeight;
   contactShadow.layers.set(UNREFLECTED_LAYER);
 
+  const glowMaterial = new THREE.MeshBasicMaterial({ map: radialGlowTexture(), color: new THREE.Color().setRGB(...CAR_LOOK.underglow), transparent: true, opacity: CAR_LOOK.underglowOpacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
   const glow = new THREE.Mesh(
     new THREE.PlaneGeometry(...CAR_LOOK.underglowSize).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: radialGlowTexture(), color: new THREE.Color().setRGB(...CAR_LOOK.underglow), transparent: true, opacity: CAR_LOOK.underglowOpacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
+    glowMaterial,
   );
   glow.position.y = CAR_LOOK.overlayHeight;
   glow.layers.set(UNREFLECTED_LAYER);
@@ -468,11 +531,48 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       applyPaint(id);
       if (wrecked) charBody();
     },
+    setUnderglow(hex, active) {
+      underglowHex = hex;
+      underglowOn = active && hex !== 0;
+      if (underglowOn) {
+        glowMaterial.color.setHex(underglowHex).multiplyScalar(CAR_LOOK.underglowColorGain);
+        glowMaterial.opacity = CAR_LOOK.underglowActiveOpacity;
+      } else {
+        glowMaterial.opacity = 0;
+      }
+      glow.visible = !wrecked && underglowOn;
+    },
+    setRimFinish(hex, metalness, roughness) {
+      rimCustom = { hex, metalness, roughness };
+      if (!wrecked) applyRimFinish();
+    },
+    setWindowTint(hex, opacity) {
+      tintCustom = { hex, opacity };
+      applyWindowTint();
+    },
+    setHeadlightTint(rgb, hex) {
+      headlightRgb = rgb;
+      headlightHex = hex;
+      for (const lens of headlamps) lens.emissive.setRGB(rgb[0], rgb[1], rgb[2]);
+      for (const lamp of lamps) lamp.color.setHex(headlightHex);
+      beamMaterial.color.setRGB(rgb[0], rgb[1], rgb[2]);
+      const coneCol = coneMaterial.uniforms['uColour'];
+      if (coneCol?.value instanceof THREE.Vector3) coneCol.value.set(rgb[0], rgb[1], rgb[2]);
+    },
+    setHeadlightsOff(off) {
+      headlightsOff = off;
+      for (const lens of headlamps) lens.emissiveIntensity = wrecked || headlightsOff ? 0 : lensLevel;
+    },
     setWrecked,
     setDaylight(day) {
       daylightBeam = headlightShare(day, HEADLIGHT_DAY.beamShare);
       lensLevel = CAR_LOOK.headlightEmissive * headlightShare(day, CAR_LOOK.runningLight);
-      if (!wrecked) for (const lens of headlamps) lens.emissiveIntensity = lensLevel;
+      if (!wrecked) {
+        for (const lens of headlamps) {
+          lens.emissive.setRGB(headlightRgb[0], headlightRgb[1], headlightRgb[2]);
+          lens.emissiveIntensity = headlightsOff ? 0 : lensLevel;
+        }
+      }
     },
     setHatchOpen(open) {
       hatch?.setOpen(open);
@@ -503,18 +603,19 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       const targetConeScale = clamp((wallAheadMetres - CAR_LOOK.headlampZ) / CAR_LOOK.beamConeLength, CAR_LOOK.coneMinScale, 1);
       beamLengthScale = Math.min(damp(beamLengthScale, targetBeamScale, CAR_LOOK.beamDampRate, dt), targetBeamScale);
       coneLengthScale = Math.min(damp(coneLengthScale, targetConeScale, CAR_LOOK.beamDampRate, dt), targetConeScale);
-      for (const lamp of lamps) lamp.intensity = CAR_LOOK.headlampIntensity * lampScale * daylightBeam;
-      beam.visible = beamLengthScale > CAR_LOOK.beamHideThreshold;
+      const lightMult = headlightsOff ? 0 : daylightBeam;
+      for (const lamp of lamps) lamp.intensity = CAR_LOOK.headlampIntensity * lampScale * lightMult;
+      beam.visible = !headlightsOff && beamLengthScale > CAR_LOOK.beamHideThreshold;
       beam.scale.z = beamLengthScale;
       beam.position.z = CAR_LOOK.beamStartZ + (CAR_LOOK.beamSize[1] * beamLengthScale) / 2;
-      beamMaterial.opacity = CAR_LOOK.beamOpacity * beamAlpha * daylightBeam;
-      const showCones = coneLengthScale > CAR_LOOK.beamHideThreshold;
+      beamMaterial.opacity = CAR_LOOK.beamOpacity * beamAlpha * lightMult;
+      const showCones = !headlightsOff && coneLengthScale > CAR_LOOK.beamHideThreshold;
       for (const cone of cones) {
         cone.visible = showCones;
         cone.scale.z = coneLengthScale;
       }
       const coneStrength = coneMaterial.uniforms['uStrength'];
-      if (coneStrength) coneStrength.value = CAR_LOOK.beamConeStrength * lampScale * daylightBeam;
+      if (coneStrength) coneStrength.value = CAR_LOOK.beamConeStrength * lampScale * lightMult;
       if (car.gear > lastGear && car.forwardSpeed > CAR_LOOK.backfireMinSpeed && input.throttle > CAR_LOOK.backfireUpshiftThrottle) {
         shiftSquat = -CAR_LOOK.shiftSquatPitch;
       }
@@ -579,7 +680,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       pulsePhase += dt * 38;
       nitroLevel = damp(nitroLevel, car.boosting ? 1 : 0, 14, dt);
       nitroGlow.intensity = CAR_LOOK.nitroGlowIntensity * nitroLevel * (0.85 + 0.15 * Math.sin(pulsePhase));
-      glow.visible = !wrecked;
+      glow.visible = !wrecked && underglowOn;
       if (!wrecked) return;
       for (const lamp of lamps) lamp.intensity = 0;
       beam.visible = false;

@@ -1,8 +1,13 @@
+import type { ArmoryOfferId } from '../../sim/garage-armory.ts';
+import type { CosmeticCategory, CosmeticOptionId, CoupeSpecs, GarageCosmetics } from '../../sim/garage-cosmetics.ts';
+import type { Inventory } from '../../sim/inventory.ts';
+import type { CarTuneId } from '../../sim/tuning.ts';
 import type { Road } from '../../sim/world/roads.ts';
 import type { GarageProgress, GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import type { World } from '../../sim/world/world.ts';
 import { clamp, lerp } from '../../sim/math.ts';
 import { stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
+import { createCoupeSpecBars, createGarageArmoryPanel, createGarageStylePanel } from './garage-customizer.ts';
 import { createGarageShop } from './garage-shop.ts';
 import { createHudIcon } from './icons.ts';
 import { createSwapText } from './swap-text.ts';
@@ -107,6 +112,14 @@ export interface WorldHud {
   openGarage(name: string, destinations: readonly GarageChoice[], current: string, progress: GarageProgress): void;
   updateGarage(progress: GarageProgress): void;
   onUpgrade(handler: (id: GarageUpgradeId) => void): void;
+  onUpgradeHover(handler: (id: GarageUpgradeId | null) => void): void;
+  updateSpecs(current: CoupeSpecs, preview?: CoupeSpecs | null): void;
+  setGarageTune(id: CarTuneId): void;
+  onGarageTune(handler: (id: CarTuneId) => void): void;
+  updateCosmetics(cosmetics: GarageCosmetics, cash: number): void;
+  onCosmetic(handler: (category: CosmeticCategory, id: CosmeticOptionId) => void): void;
+  updateArmory(inv: Inventory, materials: number, cash: number): void;
+  onArmory(handler: (id: ArmoryOfferId) => void): void;
   closeGarage(): void;
   onDriveOut(handler: () => void): void;
   onHatch(handler: () => void): void;
@@ -224,21 +237,34 @@ export function createWorldHud(world: World): WorldHud {
   const garageTitle = createSwapText('garage-title', '');
   const routeList = make('div', 'garage-routes');
   const shop = createGarageShop();
+  const specBars = createCoupeSpecBars();
+  const stylePanel = createGarageStylePanel();
+  const armoryPanel = createGarageArmoryPanel();
   const garageContent = make('div', 'garage-content');
-  garageContent.append(shop.element, routeList);
+  garageContent.append(specBars.element, shop.element, stylePanel.element, armoryPanel.element, routeList);
   const garageTabs = make('div', 'garage-tabs');
   const upgradesTab = make('button', 'route-choice', 'Upgrades');
+  const styleTab = make('button', 'route-choice', 'Style');
+  const armoryTab = make('button', 'route-choice', 'Armory');
   const gpsTab = make('button', 'route-choice', 'GPS');
-  const showUpgrades = (show: boolean): void => {
-    shop.element.hidden = !show;
-    routeList.hidden = show;
-    upgradesTab.setAttribute('aria-pressed', String(show));
-    gpsTab.setAttribute('aria-pressed', String(!show));
+  type GarageTab = 'upgrades' | 'style' | 'armory' | 'gps';
+  const showTab = (tab: GarageTab): void => {
+    specBars.element.hidden = tab !== 'upgrades';
+    shop.element.hidden = tab !== 'upgrades';
+    stylePanel.element.hidden = tab !== 'style';
+    armoryPanel.element.hidden = tab !== 'armory';
+    routeList.hidden = tab !== 'gps';
+    upgradesTab.setAttribute('aria-pressed', String(tab === 'upgrades'));
+    styleTab.setAttribute('aria-pressed', String(tab === 'style'));
+    armoryTab.setAttribute('aria-pressed', String(tab === 'armory'));
+    gpsTab.setAttribute('aria-pressed', String(tab === 'gps'));
   };
-  upgradesTab.type = gpsTab.type = 'button';
-  upgradesTab.addEventListener('click', () => showUpgrades(true));
-  gpsTab.addEventListener('click', () => showUpgrades(false));
-  garageTabs.append(upgradesTab, gpsTab);
+  upgradesTab.type = styleTab.type = armoryTab.type = gpsTab.type = 'button';
+  upgradesTab.addEventListener('click', () => showTab('upgrades'));
+  styleTab.addEventListener('click', () => showTab('style'));
+  armoryTab.addEventListener('click', () => showTab('armory'));
+  gpsTab.addEventListener('click', () => showTab('gps'));
+  garageTabs.append(upgradesTab, styleTab, armoryTab, gpsTab);
   garage.inert = true;
   const driveOut = make('button', 'start drive-out', 'Drive out');
   driveOut.type = 'button';
@@ -544,7 +570,7 @@ export function createWorldHud(world: World): WorldHud {
     openGarage(name, destinations, current, progress) {
       garageTitle.set(name);
       shop.set(progress);
-      showUpgrades(true);
+      showTab('upgrades');
       garage.inert = false;
       hatch.setAttribute('aria-pressed', 'false');
       routeList.replaceChildren(...destinations.map((choice) => {
@@ -562,6 +588,14 @@ export function createWorldHud(world: World): WorldHud {
     },
     updateGarage(progress) { shop.set(progress); },
     onUpgrade(handler) { shop.onSelect(handler); },
+    onUpgradeHover(handler) { shop.onHover(handler); },
+    updateSpecs(current, preview = null) { specBars.setSpecs(current, preview); },
+    setGarageTune(id) { specBars.setTune(id); },
+    onGarageTune(handler) { specBars.onTune(handler); },
+    updateCosmetics(cosmetics, cash) { stylePanel.set(cosmetics, cash); },
+    onCosmetic(handler) { stylePanel.onSelect(handler); },
+    updateArmory(inv, materials, cash) { armoryPanel.set(inv, materials, cash); },
+    onArmory(handler) { armoryPanel.onSelect(handler); },
     closeGarage() {
       garage.inert = true;
       delete root.dataset['garage'];

@@ -223,8 +223,8 @@
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: 10px;
   box-sizing: border-box;
-  width: min(330px, calc(100% - 32px));
-  max-height: calc(100% - 162px);
+  width: min(374px, calc(100% - 32px));
+  max-height: calc(100% - 216px);
   overflow: hidden;
   overscroll-behavior: contain;
   padding: 15px 16px;
@@ -243,11 +243,11 @@
 
 .world-hud[data-garage] .garage { opacity: 1; pointer-events: auto; transform: translateX(0) scale(1); }
 .garage .garage-title { font-size: 26px; font-weight: 900; font-style: italic; }
-.garage-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.garage-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 10px; }
 .garage-routes, .garage-shop { display: grid; gap: 6px; }
 .garage [hidden] { display: none; }
-.garage-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.garage-tabs .route-choice { text-align: center; }
+.garage-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.garage-tabs .route-choice { padding: 0 6px; font-size: 12px; letter-spacing: 0.04em; text-align: center; }
 .garage-tabs .route-choice[aria-pressed='true'] { color: var(--ink); background: rgba(98, 228, 255, 0.14); }
 .garage-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: stretch; }
 .garage-actions .garage-hatch { height: auto; min-height: 36px; padding: 0 9px; text-align: center; }

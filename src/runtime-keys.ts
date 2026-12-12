@@ -3,6 +3,7 @@ import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { pickQuickHeal } from '../sim/inventory.ts';
 import { MOVE, type PlayerMode } from '../sim/player.ts';
+import { CAR_TUNE_IDS } from '../sim/tuning.ts';
 import { VEHICLE_SIM, type Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
@@ -184,6 +185,19 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.tuneRadio();
     } else if (e.code === 'KeyE' && driving) {
       deps.skipRadio();
+    } else if (e.code === 'KeyL' && driving && !deps.garageSession.inGarage) {
+      const dark = deps.garageSession.toggleHeadlights();
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+      deps.hud.toast(dark ? 'Headlights  OFF (Stealth)' : 'Headlights  ON', 'good');
+    } else if (e.code === 'KeyU' && driving && !deps.garageSession.inGarage) {
+      const result = deps.garageSession.toggleUnderglow();
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+      deps.hud.toast(result.message, result.active ? 'best' : 'good');
+    } else if (e.code === 'KeyT' && driving && !deps.garageSession.inGarage) {
+      const idx = CAR_TUNE_IDS.indexOf(deps.hud.tune);
+      const next = CAR_TUNE_IDS[(idx + 1) % CAR_TUNE_IDS.length] ?? 'street';
+      deps.hud.setTune(next);
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
     } else if (e.code === 'KeyR' && driving && !deps.garageSession.inGarage) {
       deps.controls.queueCommand({ kind: 'reset-car' });
     } else if (onFoot && e.code === 'KeyI') {

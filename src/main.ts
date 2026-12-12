@@ -6,6 +6,7 @@ import './styles/phone.css';
 import { createPhone } from './hud/phone.ts';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
+import './styles/garage-studio.css';
 import './styles/menu.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
@@ -29,9 +30,9 @@ import { createDriveAcousticsTracker } from './audio/drive-acoustics.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
 import { createDriveAudioCoordinator } from './drive-audio-frame.ts';
 import { createFootMotionTracker, FOOT_MOTION_TUNE } from './audio/foot-motion-sfx.ts';
-import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADIO_STORAGE_KEY, stationDisplay } from './audio/radio.ts';
-import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
-import { RADIO_STATICS, type ShotSound } from './audio/sounds.ts';
+import { createRadioSession } from './audio/radio-session.ts';
+import { createSfxVariator } from './audio/sfx-variation.ts';
+import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor, distantRig } from './character/ground-probe.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
@@ -57,13 +58,13 @@ import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import type { MapDot } from './hud/world-hud.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
-import { element, readStorage, writeStorage } from './page.ts';
+import { element, readStorage } from './page.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import { applyCarCosmetics, loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { loadFleetView, type FleetCar } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { loadTownTreeAssets } from './world/open-world/town-trees.ts';
@@ -211,35 +212,16 @@ async function boot(): Promise<void> {
     return true;
   };
 
-  const radio = createRadio(readStorage(RADIO_STORAGE_KEY));
-  const syncRadio = (announce = false): void => {
-    const station = currentStation(radio);
-    const trackNow = currentTrack(radio);
-    hud.setRadio(stationDisplay(station), trackNow?.title ?? '', station.tracks.length > 1);
-    audio.setRadioTrack(trackNow, station.tracks.length === 1, () => {
-      nextTrack(radio);
-      syncRadio(true);
-    });
-    if (announce) hud.toast(trackNow ? `${station.dial} FM  ${trackNow.title}` : station.name, 'good');
+  const { tuneRadio, skipRadio } = createRadioSession(hud, audio, playVaried);
+  let buildRotSteps = 0;
+  let heroVehicleId = initialVeh?.id ?? 1;
+  const activeVehicle = () => {
+    const m = sim.primaryHuman().player.mode;
+    if (m.kind === 'driving' || m.kind === 'entering-vehicle' || m.kind === 'exiting-vehicle') {
+      return sim.vehicles.find((v) => v.id === m.vehicleId) ?? sim.vehicles[0] ?? null;
+    }
+    return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
   };
-  syncRadio();
-  const tuneRadio = (): void => {
-    nextStation(radio);
-    writeStorage(RADIO_STORAGE_KEY, currentStation(radio).id);
-    playVaried('radio-static', RADIO_STATICS, SFX_PACE.radioStaticCooldown, 0.45);
-    syncRadio(true);
-  };
-  const skipRadio = (): void => {
-    if (!nextTrack(radio)) return;
-    playVaried('radio-static', RADIO_STATICS, SFX_PACE.radioStaticCooldown, 0.35);
-    syncRadio(true);
-  };
-  hud.onRadioStation(tuneRadio);
-  hud.onRadioNext(skipRadio);
-  hud.onTune((id) => {
-    controls.queueCommand({ kind: 'tune', tuneId: id });
-    hud.toast(`Handling  ${id.toUpperCase()}`, 'good');
-  });
 
   const garageSession = createGarageSession(openWorld.world, hudRoot, {
     toast: (text, tone) => hud.toast(text, tone),
@@ -265,6 +247,20 @@ async function boot(): Promise<void> {
     },
     onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
     onPerformanceUpgrades: (u) => sim.setGarageUpgrades(1, u), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
+    onCosmetics: (c, glow, dark) => {
+      heroPaint = c.paint;
+      const hv = activeVehicle();
+      if (hv) hv.paint = c.paint;
+      applyCarCosmetics(carVisual, c, glow, dark);
+    },
+    onTuneSelect: (id) => hud.setTune(id), getTune: () => hud.tune,
+    getLoadout: () => { const h = sim.primaryHuman(); return { inv: h.inv, materials: h.materials }; },
+    onArmoryMaterials: (delta) => { const h = sim.primaryHuman(); h.materials = Math.min(999, Math.max(0, h.materials + delta)); },
+  });
+  hud.onTune((id) => {
+    controls.queueCommand({ kind: 'tune', tuneId: id });
+    garageSession.syncTune(id);
+    hud.toast(`Handling  ${id.toUpperCase()}`, 'good');
   });
 
   sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
@@ -282,17 +278,6 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
-
-  let buildRotSteps = 0;
-  let heroVehicleId = initialVeh?.id ?? 1;
-
-  const activeVehicle = () => {
-    const m = sim.primaryHuman().player.mode;
-    if (m.kind === 'driving' || m.kind === 'entering-vehicle' || m.kind === 'exiting-vehicle') {
-      return sim.vehicles.find((v) => v.id === m.vehicleId) ?? sim.vehicles[0] ?? null;
-    }
-    return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
-  };
 
   const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
   installRuntimeKeys({
@@ -317,6 +302,7 @@ async function boot(): Promise<void> {
   let fpsFrames = 0;
   let fpsMs = 0;
   let sceneShown = false;
+  let wasInGarage = false;
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
@@ -563,7 +549,15 @@ async function boot(): Promise<void> {
 
     const driveLook = controls.readDriveLook();
     const lookBack = isDriving && driveLook.back;
-    if (isDriving) cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
+    if (isDriving && heroVeh) {
+      if (garageSession.inGarage !== wasInGarage) {
+        wasInGarage = garageSession.inGarage;
+        cameraRig.setDriveMode(wasInGarage ? 'orbit' : 'chase', heroVeh.car);
+      }
+      cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
+    } else {
+      wasInGarage = false;
+    }
     const adsHeld = (lastFrameBits & BTN.ADS) !== 0 && human.inv.reloading <= 0 && activeWeapon(human.inv) !== null;
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
     hudRoot.classList.toggle('left-shoulder', shoulderLeft);
