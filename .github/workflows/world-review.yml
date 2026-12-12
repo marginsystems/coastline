@@ -5,6 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm install --no-save --no-fund --no-audit ws@8
+      - run: node tools/measure.mjs
+      - run: npm test > results.log 2>&1 || (grep -A30 'not ok' results.log && exit 1)
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: |
+            results.log
+            relay.json
+          retention-days: 2
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 39
@@ -15,6 +38,9 @@ jobs:
           - {series: streets, views: "spawn,main,lowtide,surfrider,cafe,offAxis", weather: ""}
           - {series: craft, views: "trade0,trade1,trade2,trade3,lowtide", weather: ""}
           - {series: extra, views: "glassWalk,corner", weather: ""}
+          - {series: profile, views: "probe", weather: ""}
+          - {series: wet, views: "main,lowtide", weather: "?weather=rain"}
+          - {series: dusk, views: "main,lowtide", weather: "?lighting=sunset"}
     steps:
       - uses: actions/checkout@v4
         with:

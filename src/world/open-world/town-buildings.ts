@@ -14,6 +14,7 @@ import { buildTownTowerDetails } from './town-tower-details.ts';
 import { createLodFade, LOD_CLASS_ATTRIBUTE } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
+import { glassLettering, SHOP_INK } from './shop-glass.ts';
 import { PANE_BROKEN_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
 import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './facade-glass-hit.ts';
 import { createGlassShards } from './glass-shards.ts';
@@ -588,6 +589,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       geometry.setAttribute(LOD_CLASS_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     }
     if (pane) geometry.setAttribute(ROOM_ACTIVITY_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+    if (kind === 'window') geometry.setAttribute(SHOP_INK, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     if (pane || kind === 'window') {
       geometry.setAttribute(PANE_BROKEN_ATTRIBUTE, new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     }
@@ -755,6 +757,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
           const mesh = batches.get(piece.kind);
           if (!mesh || (piece.kind === 'crack' && brokenPanes.has(piece))) continue;
           mesh.geometry.getAttribute(LOD_CLASS_ATTRIBUTE).setX(mesh.count, lodClass);
+          if (piece.kind === 'window') mesh.geometry.getAttribute(SHOP_INK).setX(mesh.count, glassLettering.get(piece) ?? 0);
           if (isPane(piece.kind)) mesh.geometry.getAttribute(ROOM_ACTIVITY_ATTRIBUTE).setX(mesh.count, Number(occupiedPanes.has(piece)));
           if (isPane(piece.kind) || piece.kind === 'window') {
             mesh.geometry.getAttribute(PANE_BROKEN_ATTRIBUTE).setX(mesh.count, Number(brokenPanes.has(piece)));
@@ -779,7 +782,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
         mesh.instanceMatrix.needsUpdate = true;
-        for (const attributeName of [LOD_CLASS_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, PANE_BROKEN_ATTRIBUTE]) {
+        for (const attributeName of [LOD_CLASS_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, PANE_BROKEN_ATTRIBUTE, SHOP_INK]) {
           const attribute = mesh.geometry.getAttribute(attributeName);
           if (!(attribute instanceof THREE.InstancedBufferAttribute)) continue;
           attribute.clearUpdateRanges();

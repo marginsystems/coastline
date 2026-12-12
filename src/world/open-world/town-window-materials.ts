@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
 import { LOCAL_REFLECTION_GLSL, streetReflection } from '../../render/street-reflections.ts';
+import { inkAtlas, LETTERING_FRAGMENT, LETTERING_VERTEX } from './shop-glass.ts';
 import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
 
 export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
@@ -365,15 +366,17 @@ outgoingLight = sash(outgoingLight, vGlassUv, vPaneMetres, glassFootprint, uPane
 #include <opaque_fragment>`);
   };
   const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });
-  displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v2';
+  const ink = inkAtlas();
+  displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v3';
   displayGlass.onBeforeCompile = (shader) => {
+    shader.uniforms.uShopInk = { value: ink };
     Object.assign(shader.uniforms, streetReflection);
     shader.uniforms.uPaneDay = paneDay;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;');
+      .replace('#include <common>', `#include <common>\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nattribute float aShopInk;\nvarying vec3 vInk;\nflat varying vec2 vInkTile;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;\n${LETTERING_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nuniform float uPaneDay;\n${BROKEN_PANE_GLSL}\n${INTERIOR_ROOM_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nvarying vec3 vInk;\nflat varying vec2 vInkTile;\nuniform sampler2D uShopInk;\nuniform float uPaneDay;\n${BROKEN_PANE_GLSL}\n${INTERIOR_ROOM_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat grazing = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
 vec3 displayView = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
 vec3 displayNormal = inverseTransformDirection(normalize(vNormal), viewMatrix);
@@ -385,6 +388,7 @@ ${brokenPaneFragment('vDisplayUv')}`)
       .replace('#include <opaque_fragment>', `if (vPaneBroken < 0.5) {
   outgoingLight = outgoingLight * (0.06 + 0.08 * deposit) + streetImage * vec3(1.05, 1.14, 1.19);
 }
+${LETTERING_FRAGMENT}
 #include <opaque_fragment>`);
   };
   return { lit, glass, displayGlass, paneDay, paneSeconds };
