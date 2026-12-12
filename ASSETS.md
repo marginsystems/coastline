@@ -41,7 +41,7 @@ Checked automatically by `test/assets.test.ts`.
 | `public/models/malibu-island-tree.glb` | [Island Tree 01](https://polyhaven.com/a/island_tree_01) by Rico Cilliers and Rob Tuytel, Poly Haven | As above | CC0 1.0 |
 | `public/models/traffic/sedan.glb` | [Fairheaven LT '80](https://sketchfab.com/3d-models/e2678da920cc4be68dbc193727919ffb) by Daniel Zhabotinsky | Badges and plates removed, meshes joined and reduced, textures reduced, glass and paint recoloured in the game | CC BY 4.0 |
 | `public/models/traffic/police.glb` | [Fairheaven LT '80 Cop Cruiser](https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74) by Daniel Zhabotinsky | As above | CC BY 4.0 |
-| `public/hdr/autumn_road_1k.hdr` | [Autumn Road](https://polyhaven.com/a/autumn_road), Sergej Majboroda via Poly Haven | 1k vehicle environment fallback | CC0 1.0 |
+| `public/hdr/malibu_sky_1k.hdr` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest via Poly Haven | 1k daylight coastal sky dome & vehicle environment IBL | CC0 1.0 |
 | `public/hdr/city_night_1k.hdr` | [Modern Buildings Night](https://polyhaven.com/a/modern_buildings_night), Poly Haven | 1k | CC0 1.0 |
 | `public/textures/asphalt_diff.jpg` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
 | `public/textures/asphalt_diff.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |

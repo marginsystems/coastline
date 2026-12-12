@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 
-const COAST_PHOTO = 'hdr/autumn_road_1k.hdr';
+const COAST_PHOTO = 'hdr/malibu_sky_1k.hdr';
 
 interface ReflectiveFinish {
   readonly material: THREE.MeshStandardMaterial;
@@ -19,6 +19,9 @@ let coastMap: Promise<THREE.Texture | null> | undefined;
 export function loadCoastReflectionMap(): Promise<THREE.Texture | null> {
   coastMap ??= new HDRLoader().loadAsync(COAST_PHOTO).then((texture) => {
     texture.mapping = THREE.EquirectangularReflectionMapping;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
     return texture;
   }).catch((error: unknown) => {
     console.warn('Could not load coastal vehicle reflections.', error);

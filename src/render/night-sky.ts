@@ -3,6 +3,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { lerp, smoothstep } from '../../sim/math.ts';
 import { TOWN_SUN, type TownWeather } from '../../sim/world/town-weather.ts';
 import { coastalSunStrength } from './coastal-air.ts';
+import { loadCoastReflectionMap } from './coast-reflections.ts';
 import { createShadowLight, type Sky } from './sky.ts';
 import { skyEnvironment } from './sky-environment.ts';
 
@@ -31,30 +32,32 @@ export const NIGHT = {
 } as const;
 
 const DAY = {
-  exposure: 1.10,
-  sunColour: 0xffd6a0,
-  sunIntensity: 5.35,
-  stormSunIntensity: 1.15,
-  skyColour: 0x8ec0f2,
-  skyFill: 0.74,
-  groundBounce: 0x9b8062,
+  exposure: 1.08,
+  sunColour: 0xffd59c,
+  sunIntensity: 6.45,
+  stormSunIntensity: 1.2,
+  skyColour: 0x6eaef2,
+  skyFill: 0.54,
+  groundBounce: 0xa6825b,
   stormGroundBounce: 0x48494a,
-  stormFill: 0.80,
+  stormFill: 0.78,
   streetShadowHalfExtent: 56,
   streetShadowDistance: 150,
   streetShadowBias: -0.00025,
   streetNormalBias: 0.031,
-  streetShadowRadius: [1.3, 2.0],
+  streetShadowRadius: [1.15, 2.0],
   starCloudFade: [0.43, 0.91],
   probeClouds: 0.16,
   probeDirection: [0.25, 0.86, -0.43],
-  probeSigma: 0.12,
+  probeSigma: 0.04,
   probeBlend: [0.55, 0.94],
-  probeIntensity: [0.64, 0.34],
-  fog: 0xc8d2dc,
+  probeIntensity: [0.88, 0.42],
+  fog: 0xcbd7e4,
   stormFog: 0x686e78,
-  clearDensity: 0.00058,
-  stormDensity: 0.0026,
+  clearDensity: 0.00042,
+  stormDensity: 0.0025,
+  hdrSunU: 0.5952,
+  hdrExposure: 1.72,
 } as const;
 
 const STARS = {
@@ -76,6 +79,7 @@ void main(){
 
 const SKY_FRAGMENT = `uniform vec3 uMoon; uniform float uTime; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uDisc; uniform float uHalo;
 uniform vec3 uSun; uniform float uDay; uniform float uClouds; uniform float uTwilight; uniform float uTown;
+uniform sampler2D uDaySky; uniform float uDaySkyReady;
 varying vec3 vDirection;
 float skyHash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float skyHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -93,16 +97,32 @@ void main(){
   vec2 drift = dir.xz / max(dir.y + 0.35, 0.05) * 1.6 + vec2(uTime * 0.004, 0.0);
   float cells = skyNoise(drift) * 0.6 + skyNoise(drift * 2.3 + 7.0) * 0.4;
   if(uTown > 0.5) cells = mix(cells, skyNoise(drift * 5.7 - 12.0), 0.13);
+  float stormDeck = smoothstep(0.56, 0.94, uClouds);
   float cloudFloor = mix(0.5, mix(0.77, 0.24, smoothstep(0.18, 0.92, uClouds)), uTown);
   float cloud = smoothstep(cloudFloor, cloudFloor + 0.32, cells) * smoothstep(mix(-0.02, -0.04, uTown), 0.26, dir.y);
   if(uTown > 0.5) {
-    vec3 skyDay = mix(vec3(0.08, 0.34, 0.78), vec3(0.72, 0.81, 0.88), pow(max(low, 0.0), 2.1));
-    float warmBand = (0.40 + uTwilight * 0.65) * pow(max(low, 0.0), 4.4) * max(0.0, dot(dir.xz, uSun.xz) * 0.65 + 0.35);
-    skyDay += vec3(0.56, 0.28, 0.09) * warmBand;
+    vec3 skyDay = mix(vec3(0.06, 0.29, 0.76), vec3(0.72, 0.82, 0.90), pow(max(low, 0.0), 2.15));
+    if(uDaySkyReady > 0.5) {
+      float sunAz = atan(uSun.z, uSun.x);
+      float dirAz = atan(dir.z, dir.x);
+      float skyU = fract((dirAz - sunAz) / 6.2831853 + ${DAY.hdrSunU});
+      float skyV = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.002, 0.998);
+      vec3 photoSky = texture2D(uDaySky, vec2(skyU, skyV)).rgb * ${DAY.hdrExposure};
+      float photoLum = dot(photoSky, vec3(0.2126, 0.7152, 0.0722));
+      photoSky = mix(vec3(photoLum), photoSky, 1.18);
+      photoSky *= 1.0 / (1.0 + max(photoLum - 2.4, 0.0) * 0.22);
+      photoSky *= mix(vec3(1.01, 1.02, 1.04), vec3(1.12, 0.99, 0.85), uTwilight * 0.55);
+      vec3 overcastPhoto = vec3(dot(photoSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.68, 0.72, 0.78);
+      skyDay = mix(photoSky, overcastPhoto, stormDeck * 0.72);
+    }
+    float warmBand = (0.34 + uTwilight * 0.62) * pow(max(low, 0.0), 4.2) * max(0.0, dot(dir.xz, uSun.xz) * 0.62 + 0.38);
+    skyDay += vec3(0.58, 0.29, 0.09) * warmBand * (1.0 - stormDeck * 0.75);
     colour = mix(colour, skyDay, uDay);
     float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
-    float sun = (1.0 - smoothstep(0.013, 0.022, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
-    colour += vec3(1.0, 0.82, 0.50) * (sun * 5.2 + exp(-sunAngle * 6.0) * 0.56) * uDay * (1.0 - cloud * 0.72);
+    float sun = (1.0 - smoothstep(0.012, 0.021, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
+    float sunHaze = exp(-sunAngle * 5.8) * 0.52 + exp(-sunAngle * 18.0) * 0.85;
+    float sunClear = mix(1.0 - cloud * 0.72, 1.0 - stormDeck * 0.82, uDaySkyReady);
+    colour += vec3(1.0, 0.84, 0.54) * (sun * 5.0 + sunHaze) * uDay * sunClear;
   }
   vec3 grid = dir * 220.0;
   vec3 cell = floor(grid);
@@ -118,8 +138,9 @@ void main(){
   float moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * (1.0 - uDay);
   float halo = exp(-angle * 9.0);
   colour += vec3(0.75, 0.82, 1.0) * halo * uHalo * moonVisible * (1.0 - cloud * 0.5);
-  vec3 sunlitCloud = mix(vec3(0.98, 0.93, 0.84), vec3(0.46, 0.50, 0.55), smoothstep(0.50, 0.88, uClouds));
-  colour = mix(colour, sunlitCloud, cloud * uDay * 0.82);
+  vec3 sunlitCloud = mix(vec3(0.98, 0.93, 0.84), vec3(0.46, 0.50, 0.56), smoothstep(0.50, 0.88, uClouds));
+  float synthCloudMix = mix(cloud * 0.82, cloud * stormDeck * 0.78, uDaySkyReady);
+  colour = mix(colour, sunlitCloud, synthCloudMix * uDay);
   colour += vec3(0.1, 0.11, 0.16) * cloud * (0.5 + 1.5 * exp(-angle * 3.0)) * (1.0 - uDay);
   float disc = 1.0 - smoothstep(0.03, 0.034, angle);
   float craters = 0.8 + 0.2 * skyNoise(dir.xy * 70.0 + dir.z * 31.0);
@@ -143,6 +164,8 @@ export function loadNightPhoto(): Promise<THREE.DataTexture | null> {
 
 export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, initiallyActive = true, lighting: 'circuit' | 'town' = 'circuit'): NightSky {
   const direction = new THREE.Vector3(...NIGHT.moonDirection).normalize();
+  const fallbackDaySky = new THREE.DataTexture(new Uint8Array([120, 168, 224, 255]), 1, 1);
+  fallbackDaySky.needsUpdate = true;
   const uniforms = {
     uMoon: { value: direction.clone() },
     uTime: { value: 0 },
@@ -156,6 +179,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     uClouds: { value: 0 },
     uTwilight: { value: 0 },
     uTown: { value: 0 },
+    uDaySky: { value: fallbackDaySky as THREE.Texture },
+    uDaySkyReady: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, fog: false });
   const geometry = new THREE.SphereGeometry(1, 48, 24);
@@ -172,16 +197,23 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const pmrem = new THREE.PMREMGenerator(renderer);
   let nightEnv: THREE.Texture | null = skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
   let dayEnv: THREE.Texture | null = null;
-  if (lighting === 'town') {
+  const bakeDayEnvironment = (photo: THREE.Texture | null): THREE.Texture => {
     const daylight = material.clone();
     daylight.uniforms.uTown = { value: 1 };
     daylight.uniforms.uDay = { value: 1 };
     daylight.uniforms.uClouds = { value: DAY.probeClouds };
-    daylight.uniforms.uSun = { value: new THREE.Vector3(...DAY.probeDirection).normalize() };
+    daylight.uniforms.uTwilight = { value: 0.35 };
+    daylight.uniforms.uSun = { value: new THREE.Vector3(...TOWN_SUN).normalize() };
+    daylight.uniforms.uDaySky = { value: photo ?? fallbackDaySky };
+    daylight.uniforms.uDaySkyReady = { value: photo ? 1 : 0 };
     probe.material = daylight;
-    dayEnv = skyEnvironment(renderer, skyOnly, DAY.probeSigma, 1, 400);
+    const baked = skyEnvironment(renderer, skyOnly, DAY.probeSigma, 1, 400);
     probe.material = material;
     daylight.dispose();
+    return baked;
+  };
+  if (lighting === 'town') {
+    dayEnv = bakeDayEnvironment(null);
   }
   let nightIntensity: number = NIGHT.environmentIntensity;
   let probeDay = 0;
@@ -228,6 +260,17 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   };
   applyActive(initiallyActive);
 
+  if (lighting === 'town') {
+    void loadCoastReflectionMap().then((photo) => {
+      if (!photo || disposed) return;
+      uniforms.uDaySky.value = photo;
+      uniforms.uDaySkyReady.value = 1;
+      const previous = dayEnv;
+      dayEnv = bakeDayEnvironment(photo);
+      applyEnvironment();
+      previous?.dispose();
+    });
+  }
   void loadNightPhoto().then((photo) => {
     if (!photo) return;
     if (disposed) {
@@ -307,6 +350,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
         pmrem.dispose();
       }
       moon.light.shadow.map?.dispose();
+      fallbackDaySky.dispose();
       geometry.dispose();
       material.dispose();
     },
