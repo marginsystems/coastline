@@ -47,6 +47,7 @@ test('entering a vehicle aborts cleanly to on-foot if another driver claims it m
     phase: 'approach',
     progress: 0.3,
     duration: 0.4,
+    retreat: false, seat: { ...driverSeatWorld(car), yaw: car.car.yaw },
     path: [], remaining: 0, open: false, held: 0,
     startYaw: 0,
     doorX: car.car.x + 1.5,
@@ -200,4 +201,32 @@ test('an already-open door skips the handle reach and starts the seat motion imm
   assert.ok(p.mode.duration < MOVE.boardSeconds);
   stepVehicleTransition(1, p, [v], world, 0.12, []);
   assert.ok(Math.hypot(p.x - door.x, p.z - door.z) > 0.02);
+});
+
+test('losing the car or moving during the seat motion reverses through the doorway without a jump', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const door = driverDoorWorld(v, world);
+  for (const wreck of [true, false]) {
+    v.hp = 100;
+    v.doorHold = 0;
+    const p = createPlayerState(door.x, door.y, door.z, v.car.yaw - Math.PI / 2);
+    assert.ok(beginBoarding(1, p, v, [v], world, 0));
+    const events: SimEvent[] = [];
+    for (let i = 0; i < 140; i++) stepVehicleTransition(1, p, [v], world, 1 / 120, events);
+    assert.ok(Math.hypot(p.x - door.x, p.z - door.z) > 0.65);
+    if (wreck) v.hp = 0;
+    for (let i = 0; i < 120 && p.mode.kind === 'entering-vehicle'; i++) {
+      const { x, z } = p;
+      const b = !wreck && !i ? BTN.LEFT : 0;
+      stepVehicleTransition(1, p, [v], world, 1 / 120, events, { b, yaw: 0, pitch: 0 });
+      assert.ok(Math.hypot(p.x - x, p.z - z) < 0.03);
+    }
+    assert.equal(p.mode.kind, 'on-foot');
+    assert.equal(v.reservedBy, null);
+    assert.equal(v.driverId, null);
+    assert.equal(events.length, 0);
+    assert.ok(Math.hypot(p.x - door.x, p.z - door.z) < 0.001);
+  }
 });

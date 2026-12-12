@@ -58,6 +58,7 @@ export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehic
     kind: 'entering-vehicle', vehicleId: v.id, phase: 'approach', progress: 0,
     duration: Math.max(BOARDING.minDuration, remaining / MOVE.approachSpeed),
     path, remaining, startYaw: p.yaw, doorX: door.x, doorY: door.y, doorZ: door.z,
+    seat: { ...driverSeatWorld(v), yaw: v.car.yaw }, retreat: false,
     open: v.doorHold > 0, held: buttons & BOARDING.movement,
   };
   return true;
@@ -108,6 +109,17 @@ function guide(p: PlayerState, m: Entry, v: Vehicle, vehicles: readonly Vehicle[
   return true;
 }
 
+function placeInDoorway(p: PlayerState, m: Entry): void {
+  const t = clamp((boardProgress(m) - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart), 0, 1);
+  const seat = m.seat;
+  const arc = -BOARDING.entryArcAft * M.sin(t * M.PI);
+  p.x = lerp(m.doorX, seat.x, eased(t)) + M.sin(seat.yaw) * arc;
+  p.z = lerp(m.doorZ, seat.z, eased(t)) + M.cos(seat.yaw) * arc;
+  p.y = lerp(m.doorY, seat.y, eased(t));
+  p.grounded = t === 0;
+  p.yaw = wrapAngle(seat.yaw - M.PI * 0.5 * (1 - eased(t / BOARDING.entryTurnEnd)));
+}
+
 export function stepVehicleTransition(
   actorId: number,
   p: PlayerState,
@@ -123,34 +135,29 @@ export function stepVehicleTransition(
     const buttons = frame?.b ?? 0;
     const interrupt = (buttons & ((BOARDING.movement & ~m.held) | BOARDING.cancel)) !== 0;
     m.held &= buttons;
-    const guiding = m.phase === 'approach' || boardProgress(m) < BOARDING.boardSlideStart;
+    const atSeat = m.phase === 'board' && boardProgress(m) > BOARDING.boardSlideStart;
     if (!v || !p.alive || v.hp <= 0 || v.reservedBy !== actorId || v.driverId !== null || v.air.airborne
-      || v.car.speed > VEHICLE_SIM.boardSpeedLimit || (guiding && interrupt)
+      || v.car.speed > VEHICLE_SIM.boardSpeedLimit || interrupt || m.retreat
       || (m.phase === 'approach' && !guide(p, m, v, vehicles, world, dt))) {
-      if (v && v.reservedBy === actorId) v.reservedBy = null;
-      if (!guiding && p.alive) {
-        p.x = m.doorX;
-        p.z = m.doorZ;
-        p.y = world.groundAt(p.x, p.z);
-      }
       p.wishing = false;
       p.vx = p.vy = p.vz = 0;
+      if (atSeat && p.alive) {
+        m.retreat = true;
+        m.progress = Math.max(m.open ? 0 : BOARDING.boardSlideStart, m.progress - dt / m.duration);
+        placeInDoorway(p, m);
+        if (boardProgress(m) > BOARDING.boardSlideStart) return true;
+        if (v && v.reservedBy === actorId) v.doorHold = VEHICLE_SIM.doorHoldSeconds;
+      }
+      if (v && v.reservedBy === actorId) v.reservedBy = null;
       p.mode = { kind: 'on-foot' };
       if (frame) p.yaw = frame.yaw;
       return true;
     }
     if (m.phase === 'approach') return true;
     m.progress = Math.min(1, m.progress + dt / m.duration);
-    const u = boardProgress(m);
-    const t = clamp((u - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart), 0, 1);
-    const seat = driverSeatWorld(v);
-    const arc = -BOARDING.entryArcAft * M.sin(t * M.PI);
-    p.x = lerp(m.doorX, seat.x, eased(t)) + M.sin(v.car.yaw) * arc;
-    p.z = lerp(m.doorZ, seat.z, eased(t)) + M.cos(v.car.yaw) * arc;
-    p.y = lerp(m.doorY, seat.y, eased(t));
-    p.grounded = t === 0;
-    p.yaw = wrapAngle(v.car.yaw - M.PI * 0.5 * (1 - eased(t / BOARDING.entryTurnEnd)));
-    if (u >= 1) {
+    m.seat = { ...driverSeatWorld(v), yaw: v.car.yaw };
+    placeInDoorway(p, m);
+    if (m.progress >= 1) {
       v.driverId = actorId;
       v.reservedBy = null;
       v.doorHold = 0;

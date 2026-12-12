@@ -13,6 +13,7 @@ const DRIVER_DOOR = {
   handleOffset: 1.06,
   handleHeight: 0.85,
   closeRate: 11,
+  openRate: 36,
   restAngle: 0.001,
 } as const;
 
@@ -46,9 +47,9 @@ export function createDriverDoorMotion(chassis: Object3D) {
     update(mode: PlayerState['mode'], car: DoorCarPose, dt: number, held = false) {
       const target = driverDoorTarget(mode, car, held);
       const previous = pivot.rotation.y;
-      pivot.rotation.y = target - previous <= DRIVER_DOOR.restAngle
+      pivot.rotation.y = Math.abs(target - previous) <= DRIVER_DOOR.restAngle
         ? target
-        : damp(previous, target, DRIVER_DOOR.closeRate, dt);
+        : damp(previous, target, target < previous ? DRIVER_DOOR.openRate : DRIVER_DOOR.closeRate, dt);
     },
   };
 }

@@ -60,6 +60,8 @@ export type PlayerMode =
       remaining: number;
       held: number;
       open: boolean;
+      retreat: boolean;
+      seat: { x: number; y: number; z: number; yaw: number };
       startYaw: number;
       doorX: number;
       doorY: number;
