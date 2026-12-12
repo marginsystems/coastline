@@ -1,3 +1,4 @@
+import { inLoadingLane } from './building-facade.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
@@ -53,7 +54,6 @@ export const PLANTING = {
   shrubWidth: 1.42,
   shrubDepth: 1.39,
   shrubMix: 0.31,
-  binLabelHeight: 0.8,
   garageTreeSetback: 5.9,
   garageBedSetback: 2.6,
   garageBedU: 8.45,
@@ -63,13 +63,8 @@ export const PLANTING = {
   binBase: [0.72, 0.99, 0.67],
   binFoot: [0.67, 0.12, 0.59],
   binLid: [0.79, 0.105, 0.73],
-  binLabel: [0.16, 0.09, 0.018],
-  binTints: [0x414b42, 0x555854, 0x4e5f61],
-  binLidTint: 0x353a36,
-  binLabelTint: 0xaba893,
   refusePad: [1.07, 0.09, 1.02],
   refresh: 10,
-  binLabelReach: 20,
   minimumRange: 48,
   farExtra: 18,
   seedSalt: 69,
@@ -297,8 +292,8 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
   plantStreetVerges(world, crossings, { trees, beds, bins }, binRadius);
   const patio = planShopStreet(world).patio.map(({ prop }) => prop);
   return {
-    trees: trees.filter((t) => !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
-    beds: beds.filter((b) => !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
-    bins: bins.filter((b) => !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
+    trees: trees.filter((t) => !inLoadingLane(world.loadingLanes, t, PLANTING.treeRadius) && !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
+    beds: beds.filter((b) => !inLoadingLane(world.loadingLanes, b, M.hypot(b.width, PLANTING.bedDepth) / 2) && !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
+    bins: bins.filter((b) => !inLoadingLane(world.loadingLanes, b, binRadius) && !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
   };
 }

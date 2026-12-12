@@ -1,3 +1,4 @@
+import { inLoadingLane, loadingAccess } from './building-facade.ts';
 import { planHospitals, type Hospital } from './hospital.ts';
 import { DETACHED, type Breakaway } from './detached.ts';
 import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
@@ -20,6 +21,7 @@ export { circleOutOfBox, type Push };
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
 import { TOWN, townBridge, townCrossings } from './town.ts';
 import { SIGNAL_MAST, signalBoxes, type SignalFall, type SignalMast } from './traffic-signals.ts';
+import { brickEntry } from './brick-shop.ts';
 import { layoutHome, type HomeLayout } from './home-layout.ts';
 import type { OpeningLot } from './latigo-opening.ts';
 import { planFacades, roadsidePairs, type FacadeIdentity } from './street-variety.ts';
@@ -32,6 +34,7 @@ export type BlockKind = 'tower' | 'office' | 'shop' | 'cafe' | 'house' | 'wareho
 
 export interface Block {
   readonly streetBuilding?: StreetBuilding;
+  readonly brickEntry?: ReturnType<typeof brickEntry>;
   readonly openingLot?: OpeningLot;
   readonly kind: BlockKind;
   readonly minX: number;
@@ -77,6 +80,7 @@ export interface WorldLayout {
   readonly mounds: readonly MoundSpec[];
   readonly overpassSupports: readonly OverpassSupport[];
   readonly pavement: Pavement;
+  readonly loadingLanes: ReturnType<typeof loadingAccess>;
   readonly lampRows: readonly LampRow[];
   readonly lampPosts: readonly TownLamp[];
   readonly lampCells: ReadonlyMap<number, readonly number[]>;
@@ -356,7 +360,7 @@ export function buildWorld(map: WorldMap): World {
   }
   for (const building of map.streetBuildings ?? []) {
     const { x, z, width, depth, height, model } = building;
-    candidates.push({ kind: model === 'brick-shop' ? 'shop' : 'warehouse', streetBuilding: building,
+    candidates.push({ kind: model === 'brick-shop' ? 'shop' : 'warehouse', streetBuilding: building, brickEntry: brickEntry(building),
       minX: x - width / 2, maxX: x + width / 2, minZ: z - depth / 2, maxZ: z + depth / 2, height, tone: 0.5 });
   }
   for (const lot of map.openingLots ?? []) {
@@ -391,16 +395,20 @@ export function buildWorld(map: WorldMap): World {
   for (let x = beachFromX; x <= map.bounds.maxX; x += WORLD.beachStepMetres) beachLine.push(pchZ(loop, x) + loop.halfWidth + WORLD.sandBeyondRoad);
   const bridge = townBridge({ roads });
   const crossings = townCrossings({ roads });
-  const lampRows = map.id === MALIBU.id ? planTownLamps(roads, [
+  const rows = map.id === MALIBU.id ? planTownLamps(roads, [
     ...crossings, ...(bridge ? [bridge] : []),
     ...HIGHWAY_GUIDES.positions.map(([at, direction]) => ({ road: loop, s: highwaySignSample(loop, at, direction).s })),
   ], TOWN.sidewalkWidth, index) : [];
-  const lampPosts = lampRows.flatMap((row) => row.lamps);
   const facades = planFacades(blocks, roadsidePairs(blocks, index));
   const homes = new Map<Block, HomeLayout>();
   for (const block of blocks) if (block.kind === 'house') homes.set(block, layoutHome(block, index, facades.get(block)?.form ?? 0));
+  const sites = map.id === MALIBU.id ? blocks : [];
+  const frontage = { index, blocks, facades, homes, hospitals: planHospitals(sites), storefronts: planStorefronts(sites) };
+  const loadingLanes = loadingAccess(frontage);
+  const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(loadingLanes, lamp, TOWN_LAMPS.baseWidth / 2)) }));
+  const lampPosts = lampRows.flatMap((row) => row.lamps);
   const layout: WorldLayout = {
-    map, roads, index, loop, loopTrack: roadAsTrack(loop), blocks, facades, homes, hospitals: planHospitals(map.id === MALIBU.id ? blocks : []), storefronts: planStorefronts(map.id === MALIBU.id ? blocks : []),
+    map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes,
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
@@ -566,7 +574,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const block = world.blocks[i];
     if (!block || block.height <= bottom) return;
     const storefront = world.storefronts.get(block);
-    const interior = storefront ?? world.hospitals.get(block);
+    const interior = storefront ?? world.hospitals.get(block) ?? block.brickEntry;
     if (!interior) {
       consider(box(block));
       return;

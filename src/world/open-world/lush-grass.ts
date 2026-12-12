@@ -1,3 +1,4 @@
+import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { buildVerge } from './grass-verge.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
@@ -185,10 +186,12 @@ export function grassMaskAt(world: World, x: number, z: number): GrassSample {
     }
   }
 
-  const nearby = blocksNear(world, x, z, LUSH_GRASS.blockMargin + LUSH_GRASS.blockFeather);
+  const nearby = blocksNear(world, x, z, Math.max(LUSH_GRASS.blockMargin + LUSH_GRASS.blockFeather, APRON.reach + APRON.shoulder + APRON.kerbLap));
   for (const index of nearby) {
     const block = world.blocks[index];
     if (!block) continue;
+    const pad = harborApron(world, block);
+    if (pad && onApron(pad, x, z)) return { height, density: 0, hillShare };
     const dx = Math.max(block.minX - x, 0, x - block.maxX);
     const dz = Math.max(block.minZ - z, 0, z - block.maxZ);
     const dist = Math.hypot(dx, dz);

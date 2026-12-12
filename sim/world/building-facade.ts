@@ -26,7 +26,7 @@ export const FACADE = {
   skirting: [0.32, 0.09, 0.64, 0.24],
   floorBand: [0.36, 0.19, 0.17, 0.39],
   warehousePier: { interval: 7.5, width: 0.34, reach: 0.21, clearTop: 0.3, minimumSpan: 9 },
-  dock: { maxBays: 5, targetWidth: [6.4, 1.4], widthShare: 0.74, padHeight: 0.4, padDepth: 1.7, padExtraWidth: 0.72 },
+  dock: { approach: 14, laneHalf: 1.74, laneShare: 0.44, maxBays: 5, targetWidth: [6.4, 1.4], widthShare: 0.74, padHeight: 0.4, padDepth: 1.7, padExtraWidth: 0.72 },
 } as const;
 
 export const DISPLAY_GLASS = {
@@ -115,7 +115,9 @@ export function isProceduralBuilding(block: Block): block is Block & {
   return block.kind !== 'garage' && block.kind !== 'roadside' && !block.streetBuilding;
 }
 
-export function buildingFrontage(world: WorldLayout, block: Block) {
+type FrontageMap = Pick<WorldLayout, 'blocks' | 'index' | 'hospitals' | 'storefronts' | 'homes' | 'facades'>;
+
+export function buildingFrontage(world: FrontageMap, block: Block) {
   const { minX, maxX, minZ, maxZ, kind } = block;
   const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
   const width = maxX - minX, depth = maxZ - minZ;
@@ -123,7 +125,8 @@ export function buildingFrontage(world: WorldLayout, block: Block) {
   const form = world.facades.get(block)?.form ?? towerFacadeStyle(x, z);
   const storefront = world.storefronts.get(block);
   const hospital = world.hospitals.has(block);
-  const yaw = hospital ? 0 : storefront?.yaw ?? world.homes.get(block)?.yaw ?? facingRoad(world, x, z);
+  const road = hospital ? 0 : storefront?.yaw ?? world.homes.get(block)?.yaw ?? facingRoad(world, x, z);
+  const yaw = kind === 'warehouse' && !block.streetBuilding ? dockDirection(world, block, road) : road;
   return { x, z, width, depth, height, form, yaw, entryWidth: hospital ? WARD.width : storefront?.width ?? 0 };
 }
 
@@ -138,7 +141,7 @@ export function buildingFaces(frontage: Frontage) {
   });
 }
 
-function facingRoad(world: WorldLayout, x: number, z: number): number {
+function facingRoad(world: FrontageMap, x: number, z: number): number {
   const hit = nearestRoad(world.index, x, z, FACADE.roadReach);
   if (!hit) return 0;
   const target = roadSample(hit.road, hit.index);
@@ -151,6 +154,42 @@ export function loadingBays(span: number, form: number) {
   const count = Math.min(FACADE.dock.maxBays, Math.max(2, Math.round(span / (base + form * variation))));
   const gap = span / (count + 1);
   return Array.from({ length: count }, (_, i) => ({ u: -span / 2 + (i + 1) * gap, width: gap * FACADE.dock.widthShare }));
+}
+
+export function loadingHalfWidth(width: number) {
+  return Math.min(FACADE.dock.laneHalf, width * FACADE.dock.laneShare);
+}
+
+function dockDirection(world: FrontageMap, block: Block, road: number) {
+  for (const turn of [0, 1, -1, 2]) {
+    const yaw = road + turn * M.PI / 2;
+    const dx = Math.round(M.sin(yaw)) * FACADE.dock.approach, dz = Math.round(M.cos(yaw)) * FACADE.dock.approach;
+    if (!world.blocks.some(other => other !== block && other.minX < block.maxX + dx && other.maxX > block.minX + dx &&
+      other.minZ < block.maxZ + dz && other.maxZ > block.minZ + dz)) return yaw;
+  }
+  return road;
+}
+
+export function loadingAccess(world: FrontageMap) {
+  return world.blocks.flatMap((block) => {
+    if (block.kind !== 'warehouse' || !isProceduralBuilding(block)) return [];
+    const front = buildingFrontage(world, block);
+    const face = buildingFaces(front)[0];
+    if (!face) return [];
+    const nx = M.sin(face.yaw), nz = M.cos(face.yaw);
+    const lateral = Math.abs(nx) > 0.5;
+    const reach = FACADE.dock.approach / 2;
+    const v = face.depth / 2 + reach;
+    return loadingBays(face.span, front.form).map(({ u, width }) => {
+      const x = front.x + nx * v + nz * u, z = front.z + nz * v - nx * u;
+      const half = loadingHalfWidth(width);
+      return { x, z, nx, nz, yaw: 0, halfWidth: lateral ? reach : half, halfLength: lateral ? half : reach };
+    });
+  });
+}
+
+export function inLoadingLane(lanes: ReturnType<typeof loadingAccess>, at: { x: number; z: number }, margin: number) {
+  return lanes.some(lane => Math.abs(at.x - lane.x) < lane.halfWidth + margin && Math.abs(at.z - lane.z) < lane.halfLength + margin);
 }
 
 type Face = ReturnType<typeof buildingFaces>[number];

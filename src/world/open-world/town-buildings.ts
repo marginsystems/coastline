@@ -1,3 +1,6 @@
+import { onGround } from '../ground-layers.ts';
+import { harborApron, paintLoadingZones, paveHarbor } from './harbor-paving.ts';
+import { dockHardware } from './dock-hardware.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { buildingFaces, buildingFrontage, cutsStorefrontEntry, FACADE, facadeCharacter, facadeRandom, facadeTrim, facadeWindowDimensions, facadeWindowGrid, facadeWindowVariation, isProceduralBuilding, loadingBays, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
@@ -83,7 +86,6 @@ export const BUILDINGS = {
   officeSuiteOn: 0.47,
   officePanelTints: [0x8c8980, 0x687276, 0x9c9b90, 0x4f5c5e],
   officeFrameTints: [0x655d51, 0x899090, 0x585c59, 0x4e5d61],
-  asphalt: 0x4b4c52,
   apronTint: 0xaaa497,
   roof: 0x6c7274,
   upperRoofTint: 0x46494c,
@@ -228,6 +230,7 @@ function facade(
         add('metal', u + side * wide / 2, dock.foot + high / 2, dock.railOutset, [dock.railWidth, high, dock.railWidth], rail);
         addNear('metal', u + side * wide * dock.bumperInset, 0.24, 1.73, dock.bumperSize, dock.rubber);
       }
+      dockHardware(add, addNear, u, wide, i + form);
       add('metal', u, 4.5, 0.8, [wide + 0.5, 0.16, 1.6], rail);
       add(i % 2 === 0 ? 'lit' : 'glass', u, appliedHeight * 0.73, 0.14, [wide, 0.9, 0.12], i % 2 === 0 ? lit() : BUILDINGS.windowDark);
     }
@@ -344,7 +347,6 @@ function facade(
         add('metal', shutter, y, 0.13, [0.42, h, 0.103], home.door);
         for (let slat = -2; slat <= 2; slat++) add('metal', shutter, y + slat * h * 0.16, 0.196, [0.34, 0.067, 0.042], home.trim);
       }
-
       if (front && floor === 0 && home && w > 1.5 && column % 2 === 0) {
         const first = near.length;
         windowRoom(addNear, { x: u, y, width: w, height: h, variant });
@@ -411,7 +413,6 @@ function facade(
     rainGutter(add, span, appliedHeight, home.trim, tone < BUILDINGS.gutterSideSwitch ? -1 : 1);
   }
 }
-
 export function detailEnds(reach: number): { readonly facade: number; readonly rooms: number } {
   const middle = BUILDINGS.detailFadeMetres / 2;
   return { facade: reach + middle, rooms: Math.min(BUILDINGS.windowReach, reach * BUILDINGS.windowReachShare) + middle };
@@ -433,8 +434,11 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const interior = shopInteriorMaterial();
   const towerDetails = buildTownTowerDetails(towerLayout);
   group.add(towerDetails.group);
+  const stripes: Piece[] = [];
   let homeCount = 0;
   for (const block of world.blocks) {
+    const apron = harborApron(world, block);
+    if (apron) paveHarbor(apron, shell.paving, stripes);
     if (!isProceduralBuilding(block)) continue;
     const { kind, tone } = block;
     const frontage = buildingFrontage(world, block);
@@ -493,10 +497,6 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       if (!towerLayout.sites.has(block)) {
         for (const part of roofline(roofRandom, { kind, x, z, width: w, depth: d, height, face, tint, reserved })) shell[part.kind].push(part);
       }
-    }
-    if (kind === 'warehouse') {
-      const side = Math.abs(Math.sin(face)) > 0.5 ? w : d;
-      shell.paving.push({ kind: 'paving', x: x + Math.sin(face) * (side / 2), y: 0.027, z: z + Math.cos(face) * (side / 2), yaw: face, size: [Math.abs(Math.sin(face)) > 0.5 ? d : w, 0.055, 4.8], tint: BUILDINGS.asphalt });
     }
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
@@ -607,12 +607,14 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     mesh.setMatrixAt(index, mat.compose(point.set(piece.x, piece.y, piece.z), turn.setFromEuler(orientation.set(piece.pitch ?? 0, piece.yaw, 0)), scale.set(...piece.size)));
     mesh.setColorAt(index, tint.setHex(piece.tint));
   };
+  if (stripes.length) group.add(onGround(paintLoadingZones(stripes), 'paint'));
   const keys = Object.keys(shell) as MaterialKey[];
   const batches = new Map<MaterialKey, THREE.InstancedMesh>();
   for (const key of keys) {
     const pieces = shell[key];
     if (pieces.length > 0) {
       const mesh = buildingSunSource(make(key, pieces.length, true));
+      if (key === 'paving') onGround(mesh, 'lot');
       pieces.forEach((piece, index) => set(mesh, index, piece));
     }
     if (exportBuildingSun) {

@@ -1,3 +1,4 @@
+import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import * as THREE from 'three';
 import { garageApronDistance } from '../../../sim/world/garage-site.ts';
 import { groceryPaved } from '../../../sim/world/grocery.ts';
@@ -43,8 +44,10 @@ export function clearGrass(world: World, x: number, z: number) {
   if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
   if (world.garages.some((g) => Math.abs(g.x - x) < 40 && Math.abs(g.z - z) < 40 && garageApronDistance(g, x, z) < VERGE.margin)) return false;
   if (z >= sandStartAt(world, x) || shopPavingHeight(world, x, z) > 0) return false;
-  for (const index of blocksNear(world, x, z, VERGE.margin)) {
+  for (const index of blocksNear(world, x, z, APRON.reach + APRON.shoulder + APRON.kerbLap)) {
     const block = world.blocks[index];
+    const pad = block && harborApron(world, block);
+    if (pad && onApron(pad, x, z)) return false;
     if (block && x >= block.minX - VERGE.margin && x <= block.maxX + VERGE.margin &&
       z >= block.minZ - VERGE.margin && z <= block.maxZ + VERGE.margin) return false;
   }

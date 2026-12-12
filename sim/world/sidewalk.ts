@@ -92,6 +92,7 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
     const { minX, minZ, maxX, maxZ } = world.grocery.site;
     reserve({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 });
   }
+  for (const lane of world.loadingLanes) reserve(lane);
   for (const support of world.overpassSupports) {
     reserve({ ...support, yaw: M.atan2(support.sine, support.cosine), halfWidth: support.bounds.maxX, halfLength: support.bounds.maxZ });
   }

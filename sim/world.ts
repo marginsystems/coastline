@@ -353,7 +353,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         const b = malibu.blocks[idx];
         if (!b || b.height <= y) continue;
         const sf = malibu.storefronts.get(b);
-        const room = sf ?? malibu.hospitals.get(b);
+        const room = sf ?? malibu.hospitals.get(b) ?? b.brickEntry;
         if (room) {
           for (const w of room.solids) {
             if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
@@ -403,7 +403,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const b = malibu.blocks[idx];
           if (!b) continue;
           const storefront = malibu.storefronts.get(b);
-          const room = storefront ?? malibu.hospitals.get(b);
+          const room = storefront ?? malibu.hospitals.get(b) ?? b.brickEntry;
           if (room) {
             for (const solid of room.solids) consider(solid);
             if (storefront && !storefront.impact) consider(storefront.pane, storefront);

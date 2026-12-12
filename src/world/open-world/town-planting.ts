@@ -1,3 +1,4 @@
+import { cartShade, serviceCartGeometry } from './service-cart.ts';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { lerp } from '../../../sim/math.ts';
@@ -16,8 +17,8 @@ const CASTING = {
 
 interface Part { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly size: readonly [number, number, number]; readonly tint: number; readonly reach: number; readonly owner?: Knockable }
 
-function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; plants: Part[] } {
-  const stone: Part[] = [], steel: Part[] = [], plants: Part[] = [];
+function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; plants: Part[]; carts: Part[] } {
+  const stone: Part[] = [], steel: Part[] = [], plants: Part[] = [], carts: Part[] = [];
   const owners = new Map(world.scenery.obstacles.flatMap((obstacle) => obstacle.kind === 'bin' ? [[`${obstacle.x},${obstacle.z}`, obstacle] as const] : []));
   let owner: Knockable | undefined;
   const add = (batch: Part[], site: Site, y: number, size: Part['size'], tint: number, reach = Infinity): void => {
@@ -62,16 +63,11 @@ function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; 
     owner = owners.get(`${bin.x},${bin.z}`);
     const g = binPadGrade(world, bin.x, bin.z);
     const pad = PLANTING.refusePad;
-    const colour = PLANTING.binTints[Math.floor(bin.shade * PLANTING.binTints.length)] ?? PLANTING.binTints[0];
+    if (!owner) throw new Error('Unregistered service cart');
     add(stone, bin, g + pad[1] / 2 - PLANTING.groundSink / 2, pad, PLANTING.concrete[1]);
-    const cap = g + pad[1] - PLANTING.groundSink / 2;
-    const base = PLANTING.binBase, foot = PLANTING.binFoot, lid = PLANTING.binLid;
-    add(steel, bin, cap + foot[1] * 0.5, foot, PLANTING.binLidTint);
-    add(steel, bin, cap + foot[1] + base[1] * 0.5, base, colour);
-    add(steel, bin, cap + foot[1] + base[1] + lid[1] * 0.5, lid, PLANTING.binLidTint);
-    add(steel, along(bin, 0, base[2] / 2), cap + base[1] * PLANTING.binLabelHeight, PLANTING.binLabel, PLANTING.binLabelTint, PLANTING.binLabelReach);
+    add(carts, bin, owner.y, [1, 1, 1], cartShade(bin.shade));
   }
-  return { stone, steel, plants };
+  return { stone, steel, plants, carts };
 }
 
 export function buildTownPlanting(world: World) {
@@ -82,13 +78,15 @@ export function buildTownPlanting(world: World) {
   const metal = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.17 });
   const batches = [
     { name: 'planters', parts: parts.stone, material: new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk'), roughness: 0.96 }), geometry: new RoundedBoxGeometry(1, 1, 1, 1, CASTING.bevel) },
-    { name: 'service bins', parts: parts.steel, material: metal, geometry: new THREE.BoxGeometry() },
+    { name: 'planter drains', parts: parts.steel, material: metal, geometry: new THREE.BoxGeometry() },
+    { name: 'service bins', parts: parts.carts, material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.71 }), geometry: serviceCartGeometry() },
     { name: 'planter shrubs', parts: parts.plants, material: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.75 }), geometry: coastalRosette() },
   ].map(({ name, parts, material, geometry }) => {
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
     mesh.name = `Malibu ${name}`;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.receiveShadow = true;
+    mesh.castShadow = name === 'service bins';
     mesh.count = 0;
     group.add(mesh);
     return { parts, mesh };
