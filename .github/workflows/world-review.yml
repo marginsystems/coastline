@@ -35,11 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {series: approach, views: "spawn,median,verge,hedge,gate,main,corner,gutter,parkWest", weather: ""}
-          - {series: bramble, views: "grove,homes,highway,downtown,porch,market,harbor", weather: ""}
-          - {series: profile, views: "probe", weather: ""}
-          - {series: dusk, views: "spawn,hedge,main", weather: "?lighting=sunset"}
-          - {series: wet, views: "spawn,main,verge", weather: "?weather=rain"}
+          - {series: craft, views: "trade1,lowtide", weather: ""}
+          - {series: streets, views: "main,spawn", weather: ""}
     steps:
       - uses: actions/checkout@v4
         with:
