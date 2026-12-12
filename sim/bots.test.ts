@@ -5,11 +5,13 @@ import {
   alertBot,
   BOT_LOADOUTS,
   BOT_TUNE,
+  BOT_WEAPON_PROFILES,
   botThink,
   giveBotFreeroamLoadout,
   isClearBotSpot,
   pickBotRespawnSpot,
   pickClearBotSpot,
+  pickOpenStrafeDir,
   rallyBotsToSpot,
   spawnBots,
   type BotSpotWorldQuery,
@@ -144,4 +146,108 @@ test('spawnBots and pickClearBotSpot keep every Malibu street bot out of buildin
   const [px, pz] = pickClearBotSpot(mockWorld, 0, 0, 18, createRng(3));
   assert.equal(px, 100);
   assert.equal(pz, 50);
+});
+
+test('pickOpenStrafeDir flips away from walls and deep water toward open space', () => {
+  const rightBlocked = {
+    groundAt: () => 0,
+    isDeepWater: () => false,
+    blockedAt: (x: number) => (x < -0.5 ? { minX: -2, maxX: -0.5, minY: 0, maxY: 3, minZ: -2, maxZ: 2 } : null),
+    pushCircleOut: () => null,
+  };
+  assert.equal(pickOpenStrafeDir(rightBlocked, 0, 0, 0, 0, 1.8, 1), -1);
+  assert.equal(pickOpenStrafeDir(rightBlocked, 0, 0, 0, 0, 1.8, -1), -1);
+
+  const leftWater = {
+    groundAt: () => 0,
+    isDeepWater: (x: number) => x > 0.5,
+    blockedAt: () => null,
+    pushCircleOut: () => null,
+  };
+  assert.equal(pickOpenStrafeDir(leftWater, 0, 0, 0, 0, 1.8, -1), 1);
+});
+
+test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal, corner flank pursuit, and stuck recovery', () => {
+  const sim = createCoastlineSim({ seed: 515, startInCar: false });
+  const bot = sim.bots[0];
+  assert.ok(bot);
+  const gy = sim.world.groundAt(0, 220);
+  placePlayerOnFoot(bot.player, 0, gy, 212, 0);
+  bot.inv.slots = [
+    { id: 'ar', rarity: 'common', mag: 30 },
+    { id: 'shotgun', rarity: 'common', mag: 5 },
+  ];
+  bot.inv.activeSlot = 1;
+
+  const midTarget = [{ id: 1, x: 0, y: gy, z: 234, alive: true, chute: 'none' }];
+  const rng = createRng(19);
+  let sawFire = false;
+  let sawPause = false;
+  bot.thinkTimer = 0;
+  for (let i = 0; i < 40; i++) {
+    const f = botThink(bot, midTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+    if ((f.b & BTN.FIRE) !== 0) sawFire = true;
+    else sawPause = true;
+  }
+  assert.ok(sawFire && sawPause, 'AR bot should cycle between controlled fire bursts and breath pauses');
+
+  bot.player.hp = 30;
+  bot.healCooldown = 5;
+  bot.thinkTimer = 0;
+  const woundedFrame = botThink(bot, midTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  assert.notEqual(woundedFrame.b & BTN.BACK, 0, 'wounded bot under fire backpedals even while heal is on cooldown');
+
+  bot.player.hp = 100;
+  bot.burstPausing = true;
+  bot.burstTimer = 5;
+  bot.burstWeapon = 'shotgun';
+  bot.inv.slots[0] = { id: 'sniper', rarity: 'rare', mag: 5 };
+  bot.cachedTargetId = 1;
+  const farTarget = [{ id: 1, x: 0, y: gy, z: 248, alive: true, chute: 'none' }];
+  const sniperFrame = botThink(bot, farTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  assert.equal(bot.burstWeapon, 'sniper', 'weapon change mid-engagement resets burst state to the new weapon');
+  assert.equal(bot.burstPausing, false);
+  assert.notEqual(sniperFrame.b & BTN.FIRE, 0);
+  assert.notEqual(sniperFrame.b & BTN.CROUCH, 0, 'sniper bot crouches to steady shots at range');
+
+  const wallPrev = computeBuildPreview('wall', 0, gy, 215, 0, 0, sim.world, sim.builds);
+  assert.equal(wallPrev.valid, true);
+  const wall = placeBuildPiece(sim.builds, wallPrev, 1);
+  assert.ok(wall);
+  const sightedPos = { x: farTarget[0]?.x ?? 0, z: farTarget[0]?.z ?? 248 };
+  bot.alertTimer = 0;
+  bot.thinkTimer = 0;
+  const relocatedHidden = [{ id: 1, x: wall.x + 1.2, y: gy, z: wall.z + 18, alive: true, chute: 'none' }];
+  botThink(bot, relocatedHidden, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  assert.ok(bot.alertTimer > 0, 'healthy bot pursues last-known corner position when enemy ducks behind cover');
+  assert.equal(bot.goalX, sightedPos.x, 'pursuit targets last sighted X, not hidden live X');
+  assert.equal(bot.goalZ, sightedPos.z, 'pursuit targets last sighted Z, not hidden live Z');
+
+  const zoneIn = { ...sim.zone, cx: 0, cz: 220, r: 120, nextCx: 0, nextCz: 220, nextR: 120 };
+  bot.alertTimer = 0;
+  bot.cachedTargetId = 1;
+  bot.lastSeenX = sightedPos.x;
+  bot.lastSeenZ = sightedPos.z;
+  bot.hasLastSeen = true;
+  bot.thinkTimer = 0;
+  botThink(bot, relocatedHidden, sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
+  assert.ok(bot.alertTimer > 0, 'zone-mode bot pursues last-known corner inside the safe zone');
+  assert.equal(bot.goalX, sightedPos.x);
+  assert.equal(bot.goalZ, sightedPos.z);
+
+  bot.cachedTargetId = null;
+  bot.alertTimer = 0;
+  bot.goalX = bot.player.x + 40;
+  bot.goalZ = bot.player.z;
+  const stuckGoalX = bot.goalX;
+  const stuckGoalZ = bot.goalZ;
+  bot.progressX = bot.player.x;
+  bot.progressZ = bot.player.z;
+  bot.stuckTimer = 0;
+  for (let i = 0; i < 7; i++) {
+    bot.thinkTimer = 0;
+    botThink(bot, [], sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
+  }
+  assert.ok(bot.goalX !== stuckGoalX || bot.goalZ !== stuckGoalZ, 'stuck zone bot repicks a clear goal after stalling');
+  assert.equal(isClearBotSpot(sim.world, bot.goalX, bot.goalZ), true, 'stuck zone repick stays out of buildings and deep water');
 });
