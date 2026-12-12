@@ -120,12 +120,6 @@ async function boot(): Promise<void> {
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   if (copFleet) stage.scene.add(copFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
-  stage.clearAoHidden();
-  for (const overlay of [
-    ...venue.overlays, ...atmosphere.overlays, ...openWorld.activity.overlays, ...carVisual.overlays, ...carFx.overlays, ...fx.overlays,
-    ...(parkedFleet ? [...parkedFleet.glass, ...parkedFleet.overlays] : []),
-    ...(copFleet ? [...copFleet.glass, ...copFleet.overlays] : []),
-  ]) stage.hideFromAo(overlay);
   progress.setTarget(0.87, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
   await progress.yieldFrame();
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
@@ -276,7 +270,6 @@ async function boot(): Promise<void> {
     onFeat: (text) => net.sendEvent({ k: 'feat', text }),
   });
   stage.scene.add(freeroamActivity.visuals.group);
-  for (const overlay of freeroamActivity.visuals.overlays) stage.hideFromAo(overlay);
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;

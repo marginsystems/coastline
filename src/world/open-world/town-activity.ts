@@ -43,7 +43,6 @@ export interface TownActivity {
   readonly cars: TownCar[];
   readonly claimed: FleetCar[];
   readonly group: THREE.Group;
-  readonly overlays: readonly THREE.Object3D[];
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
@@ -53,13 +52,8 @@ export interface TownActivity {
   dispose(): void;
 }
 
-export function buildTownActivity(world: World, crossings: readonly Crossing[], hideFromAo: (object: THREE.Object3D) => void, prepare: (object: THREE.Object3D) => Promise<void>, coastalCapacity = 0): TownActivity {
+export function buildTownActivity(world: World, crossings: readonly Crossing[], prepare: (object: THREE.Object3D) => Promise<void>, coastalCapacity = 0): TownActivity {
   const group = new THREE.Group();
-  const overlays: THREE.Object3D[] = [];
-  const registerOverlay = (object: THREE.Object3D): void => {
-    overlays.push(object);
-    hideFromAo(object);
-  };
   const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
   const cars = createTownTraffic(world);
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
@@ -73,13 +67,11 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       }
       fleet = view;
       group.add(view.group);
-      for (const overlay of [...view.glass, ...view.overlays]) registerOverlay(overlay);
     }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const walkers = buildPedestrianView(people.length + coastalCapacity);
   for (const mesh of walkers.objects) {
     group.add(mesh);
-    registerOverlay(mesh);
   }
   const movements = new Float32Array(people.length);
   const visitorPaces = new Float32Array(coastalCapacity);
@@ -88,7 +80,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   let previousDraw: number | null = null;
 
   return {
-    group, overlays, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    group, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
     step(seconds, dt, player) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {

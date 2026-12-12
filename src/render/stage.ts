@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SceneAoPass } from './scene-depth.ts';
 import { coastGradedOutput } from './coast-grade.ts';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
@@ -14,7 +14,7 @@ import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
 import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
-import { COLOR_ONLY_RESOLVE, PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
+import { PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
 import { holdPrograms } from '../three-kit/held-programs.ts';
 import { nextPoseTick } from '../three-kit/pose-once.ts';
@@ -45,32 +45,8 @@ export const RENDER = {
   nitroAberration: 0.001,
 } as const;
 
-class SceneAoPass extends GTAOPass {
-  readonly hidden: THREE.Object3D[] = [];
-  private readonly toggled: THREE.Object3D[] = [];
-
-  override render(...args: Parameters<GTAOPass['render']>): void {
-    this.toggled.length = 0;
-    for (let i = 0; i < this.hidden.length; i++) {
-      const object = this.hidden[i];
-      if (!object || !object.visible) continue;
-      object.visible = false;
-      this.toggled.push(object);
-    }
-    super.render(...args);
-    for (let i = 0; i < this.toggled.length; i++) {
-      const object = this.toggled[i];
-      if (object) object.visible = true;
-    }
-    this.toggled.length = 0;
-  }
-
-  override setSize(width: number, height: number): void {
-    super.setSize(Math.max(2, Math.round(width * RENDER.aoScale)), Math.max(2, Math.round(height * RENDER.aoScale)));
-  }
-}
-
-class MultisampledScenePass extends Pass {
+export class MultisampledScenePass extends Pass {
+  readonly depth = new THREE.DepthTexture(2, 2, THREE.UnsignedIntType);
   readonly target: THREE.WebGLRenderTarget;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
@@ -83,7 +59,7 @@ class MultisampledScenePass extends Pass {
     this.scene = scene;
     this.camera = camera;
     this.needsSwap = false;
-    this.target = new THREE.WebGLRenderTarget(2, 2, { ...COLOR_ONLY_RESOLVE, type: THREE.HalfFloatType, samples, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.target = new THREE.WebGLRenderTarget(2, 2, { depthTexture: this.depth, resolveDepthBuffer: true, resolveStencilBuffer: false, type: THREE.HalfFloatType, samples, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.copyMaterial = new THREE.ShaderMaterial({
       uniforms: { tDiffuse: this.source, opacity: { value: 1 } },
       vertexShader: CopyShader.vertexShader,
@@ -105,18 +81,15 @@ class MultisampledScenePass extends Pass {
   }
 
   override render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
-    const direct = this.target.samples === 0;
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(direct ? readBuffer : this.target);
+    renderer.setRenderTarget(this.target);
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
     renderer.shadowMap.needsUpdate = true;
     renderer.render(this.scene, this.camera);
-    if (!direct) {
-      this.source.value = this.target.texture;
-      renderer.setRenderTarget(readBuffer);
-      this.copy.render(renderer);
-    }
+    this.source.value = this.target.texture;
+    renderer.setRenderTarget(readBuffer);
+    this.copy.render(renderer);
     renderer.autoClear = autoClear;
   }
 
@@ -132,8 +105,6 @@ export interface Stage {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly reflection: PlanarReflection;
-  hideFromAo(object: THREE.Object3D): void;
-  clearAoHidden(): void;
   resetShutter(): void;
   setLens(rush: number, boosting: boolean, forwardSpeed: number, vehicle: THREE.Matrix4, seconds: number): void;
   setLensDrops(amount: number): void;
@@ -215,7 +186,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
-  const ao = new SceneAoPass(scene, camera, 2, 2);
+  const ao = new SceneAoPass(scene, camera, scenePass.depth, RENDER.aoScale);
   ao.blendIntensity = RENDER.aoIntensity;
   ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.4, thickness: 1.6, scale: 1.25, samples: RENDER.aoSamples, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
@@ -295,8 +266,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     scene,
     camera,
     reflection,
-    hideFromAo(object) { ao.hidden.push(object); },
-    clearAoHidden() { ao.hidden.length = 0; },
     resetShutter() { shutter.reset(); },
     setLens(rush, boosting, forwardSpeed, vehicle, seconds) {
       setLensUniform('uBarrel', barrelStrength(camera.fov));

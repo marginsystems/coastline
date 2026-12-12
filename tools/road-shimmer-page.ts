@@ -92,7 +92,6 @@ async function run(): Promise<void> {
   const openWorld = buildOpenWorldVenue(venueInfo('world'), stage, true, townTrees);
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
-  for (const overlay of [...venue.overlays, ...openWorld.activity.overlays]) stage.hideFromAo(overlay);
   stage.applyTier(FULL_QUALITY);
   venue.sky.setShadowMapSize(FULL_QUALITY.shadowMapSize);
   venue.road.tarSeal.value = Number(FULL_QUALITY.tarSeal);
