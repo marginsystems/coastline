@@ -144,7 +144,9 @@ diffuseColor.rgb *= mix(1.0, (0.86 + 0.22 * pleatRib) * mix(0.92, 1.10, veinGrai
 float palmBacklit = pow(max(dot(-palmView, ${PALM_SUN}), 0.0), 3.0);
 float palmThin = smoothstep(0.18, 0.92, vPalmUv.y);
 vec3 sssTint = vec3(0.46, 0.62, 0.14) * diffuseColor.rgb * 1.85;
-outgoingLight += sssTint * (palmBacklit * 0.72 + 0.16) * palmThin;
+float transmitted = 0.34 + 0.66 * smoothstep(0.016, 0.35, length(reflectedLight.directDiffuse));
+outgoingLight *= mix(vec3(0.78, 0.84, 0.74), vec3(1.16, 1.08, 0.82), palmThin);
+outgoingLight += sssTint * (palmBacklit * 0.93 + 0.13) * palmThin * transmitted;
 #include <opaque_fragment>`);
     }
   };

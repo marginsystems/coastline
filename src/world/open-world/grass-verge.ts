@@ -7,13 +7,14 @@ import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
 import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
 import { TOWN } from '../../../sim/world/town.ts';
 import { blocksNear, sandStartAt, type World } from '../../../sim/world/world.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift } from '../ground-layers.ts';
 import { seededRandom } from '../random.ts';
 
 const VERGE = {
   depth: 1.32, margin: 0.19, radius: 25, refresh: 5, gap: 0.24, maxCount: 3500, bladesAcross: 3, chunk: 16, seed: 6761,
-  blades: 19, colours: [0x758648, 0x839359, 0x727e48, 0x969556, 0x526f3e, 0xb4a16b],
+  blades: 19, colours: [0x647639, 0x7d8a4a, 0x637445, 0x8a894a, 0x516337, 0xa5965a],
 } as const;
 
 function cluster() {
@@ -23,7 +24,7 @@ function cluster() {
     const a = rand() * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
     const spread = rand() * 0.125;
     const x = spread * dx, z = spread * dz;
-    const h = 0.057 + rand() * 0.119, r = rand() * 0.006 + 0.002;
+    const h = 0.044 + rand() * 0.102, r = rand() * 0.006 + 0.002;
     const bend = h * (0.22 + rand() * 0.54);
     const mx = x + bend * dx * 0.34, mz = z + bend * dz * 0.34;
     const left = [x - dz * r, 0, z + dx * r], right = [x + dz * r, 0, z - dx * r];
@@ -57,8 +58,26 @@ export function clearGrass(world: World, x: number, z: number) {
 }
 
 export function buildVerge(world: World) {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const time = { value: 0 };
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.96 });
+  material.customProgramCacheKey = () => 'coastal-margins';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uVergeSeconds = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uVergeSeconds;')
+      .replace('#include <project_vertex>', `
+vec2 root = instanceMatrix[3].xz;
+float wind = sin(dot(root, vec2(0.55, 0.29)) - uVergeSeconds * 1.9);
+float trim = 1.0 - smoothstep(14.0, ${(VERGE.radius - VERGE.refresh).toFixed(1)}, distance(root, cameraPosition.xz));
+transformed.y *= trim;
+transformed.xz += vec2(0.82, 0.45) * transformed.y * transformed.y * (1.1 + 0.86 * wind);
+#include <project_vertex>`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directSpecular *= 0.19;
+reflectedLight.indirectSpecular *= 0.28;`);
+  };
   const mesh = new THREE.InstancedMesh(cluster(), material, VERGE.maxCount);
+  receiveBuildingSun(mesh);
   mesh.name = 'Mown street margins';
   mesh.layers.set(UNREFLECTED_LAYER);
   mesh.receiveShadow = true;
@@ -79,7 +98,8 @@ export function buildVerge(world: World) {
   let cx = Infinity, cz = Infinity, quality = 0;
   return {
     mesh,
-    update(x: number, z: number, density: number) {
+    update(x: number, z: number, density: number, seconds = 0) {
+      time.value = seconds;
       mesh.visible = density > 0;
       if (!mesh.visible || (Math.hypot(cx - x, cz - z) < VERGE.refresh && quality === density)) return;
       cx = x;

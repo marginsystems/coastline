@@ -9,7 +9,8 @@ import { nearestRoad } from '../../../sim/world/roads.ts';
 import { TOWN_SUN, type TownWeather } from '../../../sim/world/town-weather.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { seededRandom } from '../random.ts';
+import { BUILDING_SUN_SHADER, buildingSunUniforms } from '../../render/building-sun.ts';
+import { GrassPatches, GRASS_CELL_VERTEX } from './grass-patches.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { HILL_TERRAIN } from './hill-terrain.ts';
 import { garageApronDistance } from './town-curbs.ts';
@@ -19,9 +20,9 @@ export { HILL_EROSION, HILL_RIDGES, gullyCount, hillsHeightAt, moundErosion, mou
 
 export const MEADOW_GROUND = {
   tileMetres: 2.8,
-  tint: 0xa0c085,
+  tint: 0x91ac79,
   surface: 'grass',
-  normalScale: 0.82,
+  normalScale: 0.56,
   patchMetres: 16,
   closeShare: 0.77,
 } as const;
@@ -42,8 +43,15 @@ vec3 scatter = texture2D(map, mat2(0.73, -0.54, 0.54, 0.73) * vMapUv).rgb;
 vec3 soilPatch = texture2D(map, vMapUv * ${(ground.tileMetres / ground.patchMetres).toFixed(4)}, 3.0).rgb;
 float damp = smoothstep(0.11, 0.32, soilPatch.g);
 vec3 verge = mix(scatter, sod, ${ground.closeShare});
+float rootShade = smoothstep(0.045, 0.23, scatter.g);
+float worn = smoothstep(0.14, 0.33, soilPatch.r) * smoothstep(0.25, 0.40, scatter.r);
+verge *= mix(0.77, 1.09, rootShade);
+verge = mix(verge, vec3(0.24, 0.15, 0.072), worn * 0.65);
 verge *= mix(vec3(1.13, 0.82, 0.68), vec3(0.68, 1.10, 0.90), damp);
-diffuseColor.rgb *= verge * (0.72 + 1.25 * soilPatch.g);`);
+diffuseColor.rgb *= verge * (0.85 + 1.04 * soilPatch.g);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directSpecular *= 0.19;
+reflectedLight.indirectSpecular *= 0.28;`);
   };
   return material;
 }
@@ -66,23 +74,24 @@ export const LUSH_GRASS = {
   shoreMargin: 4,
   nearCount: 260_000,
   nearTile: 36,
-  nearScale: 0.235,
-  nearWidth: 0.071,
-  nearSegments: 3,
+  nearScale: 0.174,
+  nearWidth: 0.092,
+  nearSegments: 2,
+  nearLeaves: 2,
   farCount: 180_000,
   farTile: 120,
   farInner: 14,
-  farScale: 0.225,
+  farScale: 0.191,
   farWidth: 0.108,
   farSegments: 2,
   bladePixels: [0.21, 0.62],
   farSkyNormal: 0.15,
-  nearSkyNormal: 0.25,
+  nearSkyNormal: 0.39,
   carRadius: 2.8,
-  daySunStrength: 1.25,
+  daySunStrength: 1.62,
   stormSunStrength: 0.72,
   nightMoonStrength: 0.19,
-  daySkyStrength: 0.68,
+  daySkyStrength: 0.78,
   nightSkyStrength: 0.10,
   dayGroundStrength: 0.21,
   nightGroundStrength: 0.05,
@@ -253,7 +262,7 @@ const GRASS_VERT = `
   #include <common>
   #include <fog_pars_vertex>
   ${GRASS_NOISE}
-  attribute vec4 rnd;
+  ${GRASS_CELL_VERTEX}
   uniform sampler2D uField;
   uniform vec4 uFieldBounds;
   uniform vec2 uParkZ;
@@ -271,8 +280,15 @@ const GRASS_VERT = `
   varying vec2 vRootAt;
 
   void main() {
-    vec2 local = rnd.xy * uTile;
-    vec2 world = uCenter + mod(local - uCenter + 0.5 * uTile, uTile) - 0.5 * uTile;
+    int patchSlot = gl_InstanceID / uPerPatch;
+    vec2 origin = texelFetch(uOrigins, ivec2(patchSlot, 0), 0).xy;
+    vec4 rnd = bladeSeed(ivec2(origin), uint(gl_InstanceID % uPerPatch));
+    rnd.z *= 6.2831853;
+    if (position.z > 0.5) {
+      rnd.z += 2.36 + 1.28 * rnd.w;
+      rnd.w = fract(rnd.w + 0.43);
+    }
+    vec2 world = (origin + rnd.xy) * uPatch;
     vec2 tuv = (world - uFieldBounds.xy) / uFieldBounds.zw;
     float inBounds = step(0.0, tuv.x) * step(tuv.x, 1.0) * step(0.0, tuv.y) * step(tuv.y, 1.0);
     vec2 texels = vec2(textureSize(uField, 0));
@@ -282,22 +298,30 @@ const GRASS_VERT = `
     float dist = length(world - uCenter);
     float fade = 1.0 - smoothstep(uTile * 0.24, uTile * 0.49, dist);
     if (uInner > 0.0) fade *= smoothstep(uInner * 0.45, uInner, dist);
+    if (inBounds == 0.0 || fade == 0.0 || hd.g <= 0.03) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     float clump = gNoise(world * 0.32) * 0.66 + gNoise(world * 1.55) * 0.34;
     float field = gNoise(world * ${HILL_TERRAIN.canopy.fieldScale} + ${HILL_TERRAIN.canopy.fieldOffset.toFixed(1)});
     float tuft = smoothstep(0.18, 0.78, clump);
-    float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.62, 1.0, tuft);
+    float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.75, 1.0, tuft);
     float keep = inBounds * step(0.08 + fract(rnd.w * 7.31) * 0.87, coverage);
-    float tall = (0.58 + 0.72 * tuft) * (1.0 + 0.75 * hd.b);
-    float s = (0.68 + rnd.w * 0.58) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
+    float tall = (0.72 + 0.58 * tuft) * (1.0 + 0.75 * hd.b);
+    float s = (0.58 + rnd.w * 0.75) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
     float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
     vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
     float bladePixels = 0.5 * uViewportHeight * projectionMatrix[1][1] * uWidth * s / max(depth, 0.1);
     s *= smoothstep(${LUSH_GRASS.bladePixels.join(', ')}, bladePixels);
 
+    if (s < 0.004) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     float h = uv.y;
     float xSide = uv.x;
-    float lean = 0.34 + 0.5 * fract(rnd.w * 5.13);
+    float lean = 0.44 + 0.59 * fract(rnd.w * 5.13);
     float curve = -lean * h * h;
 
     float front = dot(world, vec2(0.55, 0.29)) - uTime * 1.9 + clump * 2.6;
@@ -339,6 +363,7 @@ const GRASS_VERT = `
 const GRASS_FRAG = `
   #include <common>
   #include <fog_pars_fragment>
+  ${BUILDING_SUN_SHADER}
   uniform vec3 uSunDir;
   uniform vec3 uSunColour;
   uniform vec3 uSkyColour;
@@ -357,16 +382,16 @@ const GRASS_FRAG = `
 
   void main() {
     float h = clamp(vParams.x, 0.0, 1.0);
-    float field = vParams.z * mix(0.56, 1.0, smoothstep(0.3, 6.0, vWorld.y));
+    float field = vParams.z * mix(0.81, 1.0, smoothstep(0.3, 6.0, vWorld.y));
     vec3 meadow = textureLod(uMeadowColour, vRootAt / uMeadowTile, 3.0).rgb * uMeadowTint;
     vec3 soilTint = mix(vec3(${HILL_TERRAIN.canopy.lushSoil.join(', ')}), vec3(${HILL_TERRAIN.canopy.drySoil.join(', ')}), field);
-    vec3 root = meadow * soilTint * vec3(0.58, 0.8, 0.52);
+    vec3 root = meadow * soilTint * vec3(0.76, 0.93, 0.70);
     vec3 tip = mix(uStemGreen, uStemDry, smoothstep(${HILL_TERRAIN.canopy.dryField.join(', ')}, field));
     tip *= mix(vec3(0.55, 1.02, 0.68), vec3(1.0), smoothstep(0.3, 6.0, vWorld.y));
     tip = mix(root * ${HILL_TERRAIN.canopy.tipLift}, tip, ${HILL_TERRAIN.canopy.tipShare});
     vec3 albedo = mix(root, tip, smoothstep(0.12, 1.0, h));
     albedo *= mix(1.0, 0.91, smoothstep(0.0, 0.45, abs(vParams.y - 0.5)));
-    albedo *= vParams.w * mix(0.36, 0.91, smoothstep(0.0, 0.66, h));
+    albedo *= vParams.w * mix(0.54, 1.04, smoothstep(0.0, 0.66, h));
 
     vec3 viewDir = normalize(cameraPosition - vWorld);
     vec3 n = vN;
@@ -377,12 +402,13 @@ const GRASS_FRAG = `
     float ndl = clamp((dot(n, uSunDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
     vec3 amb = mix(uGroundColour, uSkyColour, n.y * 0.5 + 0.5);
     float back = clamp((dot(viewDir, -uSunDir) + 0.5) / 1.5, 0.0, 1.0);
-    vec3 col = albedo * (amb + uSunColour * ndl);
-    col += albedo * uSunColour * back * back * 0.1 * h;
+    float direct = buildingSunVisibility(vWorld, vec3(0.0, 1.0, 0.0));
+    vec3 col = albedo * (amb * (0.88 + 0.12 * direct) + uSunColour * ndl * direct);
+    col += albedo * uSunColour * back * back * 0.28 * h * direct;
 
     vec3 hv = normalize(uSunDir + viewDir);
     float sheen = pow(max(dot(n, hv), 0.0), 15.0) * mix(0.012, 0.026, uWetness);
-    col += uSunColour * sheen * h * h;
+    col += uSunColour * sheen * h * h * direct;
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -391,19 +417,23 @@ const GRASS_FRAG = `
   }
 `;
 
-function bladeGeometry(segments: number): THREE.BufferGeometry {
+function bladeGeometry(segments: number, leaves: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const v = i / segments;
-    positions.push(-0.5, v, 0, 0.5, v, 0);
-    uvs.push(0, v, 1, v);
-  }
-  for (let i = 0; i < segments; i++) {
-    const a = i * 2;
-    if (i === segments - 1) indices.push(a, a + 1, a + 2);
-    else indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  for (let leaf = 0; leaf < leaves; leaf++) {
+    const start = positions.length / 3;
+    for (let i = 0; i <= segments; i++) {
+      const v = i / segments;
+      positions.push(-0.5, v, leaf);
+      uvs.push(0, v);
+      if (i === segments) break;
+      positions.push(0.5, v, leaf);
+      uvs.push(1, v);
+      const a = start + i * 2;
+      indices.push(a, a + 1, a + 2);
+      if (i + 1 < segments) indices.push(a + 1, a + 3, a + 2);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -443,7 +473,8 @@ interface SharedGrassUniforms {
 
 interface GrassLayer {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  readonly maxCount: number;
+  readonly quota: THREE.IUniform<number>;
+  readonly patches: GrassPatches;
 }
 
 function buildGrassLayer(
@@ -457,23 +488,16 @@ function buildGrassLayer(
   seed: number,
   fieldTexture: THREE.DataTexture,
   bounds: THREE.Vector4,
-  shared: SharedGrassUniforms,
+  baked: BakedGrassField, shared: SharedGrassUniforms,
 ): GrassLayer {
-  const base = bladeGeometry(segments);
+  const base = bladeGeometry(segments, inner > 0 ? 1 : LUSH_GRASS.nearLeaves);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.index = base.index;
   geometry.setAttribute('position', base.getAttribute('position'));
   geometry.setAttribute('uv', base.getAttribute('uv'));
-  const random = seededRandom(seed);
-  const rnd = new Float32Array(maxCount * 4);
-  for (let i = 0; i < maxCount; i++) {
-    rnd[i * 4] = random();
-    rnd[i * 4 + 1] = random();
-    rnd[i * 4 + 2] = random() * Math.PI * 2;
-    rnd[i * 4 + 3] = random();
-  }
-  geometry.setAttribute('rnd', new THREE.InstancedBufferAttribute(rnd, 4));
-  geometry.instanceCount = maxCount;
+  const patches = new GrassPatches(baked, tile, maxCount);
+  const quota = { value: patches.perPatch };
+  geometry.instanceCount = 0;
 
   const material = new THREE.ShaderMaterial({
     vertexShader: GRASS_VERT,
@@ -497,7 +521,10 @@ function buildGrassLayer(
       },
     ]),
   });
-  Object.assign(material.uniforms, shared);
+  Object.assign(material.uniforms, shared, buildingSunUniforms, {
+    uOrigins: { value: patches.table }, uPerPatch: quota,
+    uPatch: { value: patches.spacing }, uSeed: { value: seed >>> 0 },
+  });
   const fieldUniform = material.uniforms['uField'];
   if (fieldUniform) fieldUniform.value = fieldTexture;
 
@@ -505,7 +532,11 @@ function buildGrassLayer(
   mesh.name = inner > 0 ? 'Lush grass far' : 'Lush grass near';
   mesh.frustumCulled = false;
   mesh.layers.set(UNREFLECTED_LAYER);
-  return { mesh, maxCount };
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    const center = shared.uCenter.value;
+    geometry.instanceCount = quota.value * patches.collect(camera, center.x, center.y);
+  };
+  return { mesh, patches, quota };
 }
 
 export function buildLushGrass(world: World): LushGrass {
@@ -541,11 +572,11 @@ export function buildLushGrass(world: World): LushGrass {
 
   const near = buildGrassLayer(
     LUSH_GRASS.nearCount, LUSH_GRASS.nearTile, 0, LUSH_GRASS.nearScale, LUSH_GRASS.nearWidth,
-    LUSH_GRASS.nearSkyNormal, LUSH_GRASS.nearSegments, world.map.seed + 71, fieldTexture, bounds, shared,
+    LUSH_GRASS.nearSkyNormal, LUSH_GRASS.nearSegments, world.map.seed + 71, fieldTexture, bounds, baked, shared,
   );
   const far = buildGrassLayer(
     LUSH_GRASS.farCount, LUSH_GRASS.farTile, LUSH_GRASS.farInner, LUSH_GRASS.farScale, LUSH_GRASS.farWidth,
-    LUSH_GRASS.farSkyNormal, LUSH_GRASS.farSegments, world.map.seed + 83, fieldTexture, bounds, shared,
+    LUSH_GRASS.farSkyNormal, LUSH_GRASS.farSegments, world.map.seed + 83, fieldTexture, bounds, baked, shared,
   );
 
   const group = new THREE.Group();
@@ -564,12 +595,12 @@ export function buildLushGrass(world: World): LushGrass {
       if (clamped !== lastDensity) {
         lastDensity = clamped;
         for (const layer of layers) {
-          const count = Math.round(layer.maxCount * clamped);
-          layer.mesh.geometry.instanceCount = count;
+          const count = Math.round(layer.patches.perPatch * clamped);
+          layer.quota.value = count;
           layer.mesh.visible = count > 0;
         }
       }
-      verge.update(x, z, clamped);
+      verge.update(x, z, clamped, seconds);
       if (clamped <= 0) return;
 
       shared.uTime.value = seconds;
@@ -597,6 +628,7 @@ export function buildLushGrass(world: World): LushGrass {
       fieldTexture.dispose();
       shared.uMeadowColour.value.dispose();
       for (const layer of layers) {
+        layer.patches.table.dispose();
         layer.mesh.geometry.dispose();
         layer.mesh.material.dispose();
       }

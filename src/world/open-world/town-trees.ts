@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { lerp } from '../../../sim/math.ts';
 import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
 import { createLodFade, lodNeeds, type LodSide } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -12,20 +13,19 @@ import type { TreeSpot } from '../trees.ts';
 export const STREET_TREES = {
   paths: ['models/malibu-small-tree.glb', 'models/malibu-island-tree.glb'],
   sizeToHeight: TOWN_TREE_SCALE.height,
-  underleafShade: 0.74,
   maxDrawDistance: 215,
   detailShare: 0.56,
   fadeWidth: 9,
   refresh: 4,
   anisotropy: 8,
-  alphaCutoff: 0.34,
+  alphaCutoff: 0.30,
   normalBlend: 0.52,
   crownCentre: 0.72,
-  crownSpreadGain: 1.14,
-  crownHeightGain: 1.07,
+  crownSpreadGain: 1.38,
+  crownHeightGain: 1.03,
   leafWrapDay: 0.20,
-  leafAlbedoGain: 1.48,
-  leafRoughness: 0.56,
+  leafAlbedoGain: 1.67,
+  leafRoughness: 0.71,
   leafEnvIntensity: 0.92,
   leafWrapNight: 0.012,
   swayAmplitude: 0.022,
@@ -125,7 +125,7 @@ transformed.z += cos(uTreeTime * 1.42 + treePhase + transformed.y * 4.0) * ${(ST
 function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<number>, time: THREE.IUniform<number>): THREE.MeshStandardMaterial {
   const material = source.clone();
   material.color.multiplyScalar(STREET_TREES.leafAlbedoGain);
-  material.color.multiply(new THREE.Color(0xdbe8ba));
+  material.color.multiply(new THREE.Color(0xc4e594));
   material.roughness = STREET_TREES.leafRoughness;
   material.envMapIntensity = STREET_TREES.leafEnvIntensity;
   material.side = THREE.DoubleSide;
@@ -141,7 +141,7 @@ function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<n
       .replace('#include <common>', '#include <common>\nuniform float uTreeTime;\nvarying float vCrownLight;\nvarying vec3 vLeafWorld;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${TREE_WIND_VERTEX}
-vCrownLight = smoothstep(0.34, 0.96, position.y + 0.16 * normal.y);
+vCrownLight = smoothstep(0.32, 1.02, position.y + 0.19 * normal.y + 0.13 * sin(dot(position, vec3(21.0, 9.0, -28.0))));
 vec4 leafW = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   leafW = instanceMatrix * leafW;
@@ -155,8 +155,9 @@ vLeafWorld = (modelMatrix * leafW).xyz;`);
       `vec3 leafView = normalize(cameraPosition - vLeafWorld);
 float leafBacklit = pow(max(dot(-leafView, ${TREE_SUN}), 0.0), 2.8);
 float dayScale = clamp(uCanopyWrap / ${STREET_TREES.leafWrapDay}, 0.0, 1.0);
-vec3 sssGlow = diffuseColor.rgb * vec3(0.84, 1.14, 0.36) * (leafBacklit * 0.42 + 0.05) * dayScale * mix(0.35, 1.0, vCrownLight);
-outgoingLight *= mix(${STREET_TREES.underleafShade}, 1.0, vCrownLight);
+float sunlit = smoothstep(0.018, 0.38, length(reflectedLight.directDiffuse));
+vec3 sssGlow = diffuseColor.rgb * vec3(0.94, 1.25, 0.34) * (leafBacklit * (0.20 + 0.56 * sunlit) + 0.05) * dayScale * mix(0.35, 1.0, vCrownLight);
+outgoingLight *= mix(vec3(0.67, 0.78, 0.73), vec3(1.10, 1.04, 0.88), vCrownLight);
 outgoingLight += diffuseColor.rgb * uCanopyWrap * mix(0.36, 0.96, vCrownLight) + sssGlow;
 #include <opaque_fragment>`,
     );
@@ -217,6 +218,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
         fade.apply(depth, side);
         mesh.customDepthMaterial = depth;
       }
+      receiveBuildingSun(mesh);
       group.add(mesh);
       return { mesh, side };
     });
