@@ -44,7 +44,7 @@ import { createFreeroamActivity } from './hud/freeroam-activity.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags, type NameTagView } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
-import { createStreakCallout } from './hud/streak-callout.ts';
+import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
@@ -365,7 +365,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => streakCallout.show(killConfirmBadge(v, w, d)), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -768,7 +768,7 @@ async function boot(): Promise<void> {
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
-      freeroamActivity.objectiveBanner(focusX, focusZ),
+      freeroamActivity.objectiveBanner(focusX, focusZ), (lastFrameBits & BTN.SPRINT) !== 0,
     );
     damageNumbers.update(dt);
     fpsFrames += 1;

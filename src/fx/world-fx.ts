@@ -15,6 +15,7 @@ import {
   type BulletSurface,
 } from './ballistic-fx.ts';
 import { createBuildPieceMaterial, createBuildTimberMaps, makeFramedBuildGeometry } from './build-materials.ts';
+import { createImpactDecals } from './impact-decals.ts';
 
 export const LOOT_BEAM_TUNE = {
   rareHeight: 2.2,
@@ -69,7 +70,8 @@ export interface WorldFx {
   spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
   spawnMuzzleFlash(x: number, y: number, z: number, weapon?: WeaponId): void;
   spawnShellCasing?(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId, onBounce?: (x: number, z: number) => void): void;
-  spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
+  spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number, leaveDecal?: boolean): void;
+  spawnScorch?(x: number, groundY: number, z: number, radius?: number): void;
   spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
   spawnExplosion(x: number, y: number, z: number): void;
   syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number, surface?: (x: number, z: number) => number): void;
@@ -86,8 +88,9 @@ export function createWorldFx(
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
   const ballistic = createBallisticFx();
-  group.add(ballistic.group);
-  overlays.push(...ballistic.overlays);
+  const decals = createImpactDecals();
+  group.add(ballistic.group, decals.group);
+  overlays.push(...ballistic.overlays, ...decals.overlays);
   const flashCoreGeo = new THREE.SphereGeometry(0.048, 10, 8);
   const flashStarGeo = new THREE.PlaneGeometry(0.17, 0.042);
   const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xfff1be, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -483,8 +486,15 @@ export function createWorldFx(
     spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar', onBounce) {
       ballistic.spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon, onBounce);
     },
-    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
+    spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY, leaveDecal = true) {
       ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense, floorY);
+      if (leaveDecal) {
+        const heightAboveGround = floorY !== undefined ? Math.max(0, y - floorY) : 0;
+        decals.spawnBulletHole(x, y, z, dirX, dirY, dirZ, surface, heightAboveGround, intense);
+      }
+    },
+    spawnScorch(x, groundY, z, radius) {
+      decals.spawnScorch(x, groundY, z, radius);
     },
     spawnImpactSparks(x, y, z, count = 6, color = 0xffcf5c) {
       ballistic.spawnSparks(x, y, z, count, color);
@@ -498,6 +508,7 @@ export function createWorldFx(
         if (muzzleTimer <= 0) muzzleMesh.visible = false;
       }
       ballistic.update(dt);
+      decals.update(dt);
     },
     ballisticStats() {
       return ballistic.stats();

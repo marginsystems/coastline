@@ -52,6 +52,7 @@ export interface SimEventSink {
   onVehicleReset?(): void;
   onVehicleShot?(vehicleId: number, x: number, z: number, damage: number, destroyed: boolean): void;
   onStreak?(streak: number): void;
+  onKillConfirm?(victimName: string, weapon: string, distanceMetres?: number): void;
   onFeat?(text: string): void;
 }
 
@@ -83,6 +84,7 @@ const SIM_EVENT_TUNE = {
   criticalHpDuckThreshold: 25,
   shieldBreakDuckStrength: 0.82,
   criticalHpDuckStrength: 0.62,
+  killFovKick: 1.5,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -130,7 +132,9 @@ function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: b
   const dist = Math.hypot(x - listener.x, y - listener.y, z - listener.z);
   const axes = listenerAxes(s, listener.yaw);
   const pan = computeStereoPan(x, z, listener.x, listener.z, axes.rightX, axes.rightZ);
-  s.wrecks.blast(x, y, z, s.sim.world.groundAt(x, z), lingering);
+  const groundY = s.sim.world.groundAt(x, z);
+  s.wrecks.blast(x, y, z, groundY, lingering);
+  s.fx.spawnScorch?.(x, groundY, z);
   s.combatSfx.playExplosion(dist, pan);
   s.cameraRig.shake(wreckShake(dist));
 }
@@ -206,7 +210,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);
-        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z));
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z), false);
         else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
         s.damageNumbers.spawn(`traffic-${index}`, x, y, z, def.damage, 'vehicle', s.activity.trafficCars[index]);
         s.combatSfx.playVehicleHit();
@@ -266,7 +270,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
               heightAboveGround: evt.ty - groundY,
             });
             const floorY = surface === 'water' ? Math.max(groundY, WORLD_PHYS.seaLevel) : groundY;
-            if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper', floorY);
+            if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper', floorY, evt.impact === 'world');
             else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
             const pan = computeStereoPan(evt.tx, evt.tz, listener.x, listener.z, axes.rightX, axes.rightZ);
             s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z), pan);
@@ -303,7 +307,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const shooter = s.sim.primaryHuman().player;
         s.damageNumbers.spawn(`veh-${evt.vehicleId}-${evt.copId ?? 0}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
         if (s.fx.spawnSurfaceImpact) {
-          s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed, s.sim.world.groundAt(evt.x, evt.z));
+          s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, evt.x - shooter.x, evt.y - (shooter.y + 1.4), evt.z - shooter.z, 'metal', evt.destroyed, s.sim.world.groundAt(evt.x, evt.z), false);
         } else {
           s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.destroyed ? 18 : 9, 0xffb347);
         }
@@ -321,7 +325,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
       }
     } else if (evt.kind === 'build-hit') {
-      if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken, s.sim.world.groundAt(evt.x, evt.z));
+      if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.x, evt.y, evt.z, 0, -0.3, 0, 'wood', evt.broken, s.sim.world.groundAt(evt.x, evt.z), false);
       else s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, evt.broken ? 14 : 6, 0xd9a05b);
       if (evt.shooterId === 1) {
         s.damageNumbers.spawn(`build-${evt.pieceId}`, evt.x, evt.y, evt.z, evt.damage, 'vehicle');
@@ -380,6 +384,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
       if (evt.killerId === 1) {
         s.combatSfx.playHit(true, true);
+        s.cameraRig.kickFov(SIM_EVENT_TUNE.killFovKick);
+        s.onKillConfirm?.(evt.victimName, evt.weapon, evt.distanceMetres);
         if (evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.longshotMinMetres) {
           s.hud.toast(`LONGSHOT  ·  ${evt.distanceMetres}m  ·  ${evt.victimName}`, 'best');
           s.onFeat?.(`${evt.distanceMetres}m ${evt.weapon} Longshot`);
