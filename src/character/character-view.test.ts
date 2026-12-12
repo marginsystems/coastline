@@ -405,3 +405,63 @@ test('forward strides roll over the planted toe and swing the free arms opposite
     if (!weapon) assert.ok(samples > 20 && opposition > samples * 0.7, [opposition, samples].join(' '));
   }
 });
+
+test('sprinting into a slide and pushing up into a crouch keeps the shoes clear without a head snap', async () => {
+  for (const hz of [22, 30, 60]) {
+    const { rig, player, frame, position, bone, scene } = await character();
+    const shoes = bone('Footwear'), vertex = new THREE.Vector3();
+    assert.ok(shoes instanceof THREE.SkinnedMesh);
+    const count = shoes.geometry.getAttribute('position').count;
+    for (const weapon of [null, 'ar'] as const) {
+      let head = 0, lowest = Infinity, peak = 0, floor = Infinity;
+      for (let i = -Math.round(hz * 0.7); i < hz * 1.4; i++) {
+        const t = i / hz;
+        player.wishing = true;
+        player.sprinting = t < 0;
+        player.sliding = t >= 0 && t < 0.85;
+        player.crouched = t >= 0 && t < 1.2;
+        player.vz = player.sprinting ? MOVE.sprintSpeed : player.sliding
+          ? MOVE.slideStartSpeed - t * MOVE.slideDecay : player.crouched ? MOVE.crouchSpeed : MOVE.walkSpeed;
+        player.z += player.vz / hz;
+        frame({ dt: 1 / hz, weapon, ground: () => 0 });
+        const y = position('DEF-head').y;
+        if (t >= 0) {
+          lowest = Math.min(lowest, y);
+          peak = Math.max(peak, Math.abs(y - head) * hz);
+          for (let j = 0; j < count; j++) {
+            shoes.getVertexPosition(j, vertex).applyMatrix4(shoes.matrixWorld);
+            floor = Math.min(floor, vertex.y);
+          }
+          if (weapon && t > 0.48 && t < 0.8) {
+            const contact = position('DEF-hand.R').addScaledVector(new THREE.Vector3(0, 1, 0)
+              .applyQuaternion(bone('DEF-hand.R').getWorldQuaternion(new THREE.Quaternion())), 0.106);
+            assert.ok(contact.distanceTo(position('ar_grip_R')) < 0.015, String(t));
+          }
+        }
+        head = y;
+      }
+      assert.ok(floor >= -0.001, String(floor));
+      assert.ok(lowest < 0.62 && head > 1.25, String([lowest, head]));
+      assert.ok(peak < 6.5, String([weapon, hz, peak]));
+    }
+    rig.dispose(scene);
+  }
+});
+
+
+test('stowing the handset eases the wrist back into idle or a new draw', async () => {
+  for (const weapon of [null, 'ar'] as const) {
+    const { frame, position, rig, scene } = await character();
+    for (let i = 0; i < 25; i++) frame({ phone: true, weapon: null });
+    let wrist = position('DEF-handR'), peak = 0;
+    for (let i = 0; i < 24; i++) {
+      frame({ weapon });
+      const next = position('DEF-handR');
+      peak = Math.max(peak, next.distanceTo(wrist));
+      wrist = next;
+    }
+    assert.ok(peak < 0.14, String([weapon, peak]));
+    rig.dispose(scene);
+  }
+});
+
