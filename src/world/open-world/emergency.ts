@@ -63,24 +63,60 @@ function rearMedicalCompartment() {
   return { root, lamps };
 }
 
-function uniform(model: THREE.Object3D) {
-  const C = SERVICES, cap = new THREE.Group();
-  const head = model.getObjectByName('DEF-head'), chest = model.getObjectByName('DEF-spine003');
-  const fabric = new THREE.MeshStandardMaterial({ color: C.cap });
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.097, 0.1, 0.08, 14), fabric);
-  top.scale.z = 1.16;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.174, 0.014, 0.114), fabric);
-  visor.position.set(0, -0.033, 0.096);
-  cap.add(top, visor);
-  const pin = new THREE.Mesh(new THREE.BoxGeometry(0.037, 0.035, 0.013), new THREE.MeshStandardMaterial({ color: C.badge }));
-  pin.position.set(0, 0, 0.113);
+function patrolAccessories() {
+  const fabric = new THREE.MeshStandardMaterial({ color: SERVICES.cap, roughness: 0.84 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x0c1521, roughness: 0.36 });
+  const gold = new THREE.MeshStandardMaterial({ color: SERVICES.badge, metalness: 0.54, roughness: 0.38 });
+  const seal = new THREE.MeshStandardMaterial({ color: SERVICES.navy });
+  const cap = new THREE.Group();
+  const profile = [[0.087, -0.04], [0.092, -0.033], [0.093, -0.007], [0.092, 0.008], [0.082, 0.028],
+    [0.06, 0.042], [0.027, 0.051], [0, 0.053]] as const;
+  const crown = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 32), fabric);
+  crown.scale.z = 1.27;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.092, 0.022, 32), trim);
+  band.position.y = -0.025;
+  band.scale.z = 1.27;
+  const bill = new THREE.CylinderGeometry(0.091, 0.09, 0.005, 32);
+  const pos = bill.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) - 2.1 * pos.getX(i) ** 2);
+  bill.computeVertexNormals();
+  const visor = new THREE.Mesh(bill, trim);
+  visor.scale.z = 0.89;
+  visor.position.set(0, -0.036, 0.097);
+  visor.rotation.x = 0.11;
+  cap.add(crown, band, visor);
+  const badge = new THREE.Group();
+  const outline = new THREE.Shape();
+  outline.moveTo(0, 0.026);
+  outline.lineTo(0.021, 0.018);
+  outline.quadraticCurveTo(0.023, -0.014, 0, -0.026);
+  outline.quadraticCurveTo(-0.023, -0.014, -0.021, 0.018);
+  outline.closePath();
+  const shield = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: 0.003, bevelSize: 0.001, bevelThickness: 0.001, bevelSegments: 1 }), gold);
+  const inset = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), seal);
+  inset.position.z = 0.0045;
+  const centre = new THREE.Mesh(new THREE.CircleGeometry(0.008, 6), gold);
+  centre.position.z = 0.005;
+  badge.add(shield, inset, centre);
+  const pin = badge.clone();
+  pin.scale.setScalar(0.65);
+  pin.position.set(0, 0.001, 0.118);
+  pin.rotation.x = -0.29;
   cap.add(pin);
-  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.062, 0.012), new THREE.MeshStandardMaterial({ color: C.badge, metalness: 0.5 }));
+  return { cap, badge };
+}
+
+let accessories: ReturnType<typeof patrolAccessories> | undefined;
+
+function uniform(model: THREE.Object3D) {
+  const C = SERVICES;
+  accessories ??= patrolAccessories();
+  const head = model.getObjectByName('DEF-head'), chest = model.getObjectByName('DEF-spine003');
   model.traverse((o) => {
-    if (o instanceof THREE.SkinnedMesh && o.material.name === 'MI_Peasant') {
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      const top = o.geometry.boundingBox?.max.y ?? 0;
-      o.material.color.setHex(top < 0.6 ? C.boots : top < 1.1 ? C.trousers : C.navy);
+    if (o instanceof THREE.SkinnedMesh && o.material instanceof THREE.MeshStandardMaterial) {
+      if (o.name.startsWith('Hair_')) o.visible = o.name === 'Hair_short04';
+      if (o.name !== 'Footwear' && o.name !== 'Trousers' && o.name !== 'Shirt') return;
+      o.material.color.setHex(o.name === 'Footwear' ? C.boots : o.name === 'Trousers' ? C.trousers : C.navy);
       o.material.map = null;
       o.material.needsUpdate = true;
     }
@@ -92,8 +128,8 @@ function uniform(model: THREE.Object3D) {
     part.position.set(x, y, z).multiplyScalar(factor);
     joint.add(part);
   };
-  fit(head, cap, 0, 0.185, 0);
-  fit(chest, badge, 0.085, -0.055, 0.148);
+  fit(head, accessories.cap.clone(), 0, 0.181, -0.013);
+  fit(chest, accessories.badge.clone(), 0.084, 0.016, 0.131);
 }
 
 function door(mode: PlayerState['mode'], v: Vehicle, passenger: boolean) {

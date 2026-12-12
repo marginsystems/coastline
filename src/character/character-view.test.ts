@@ -192,8 +192,13 @@ test('stepping out of a car restores standing scale without lifting the soles of
 
 test('standing at ease moves the waist, hands, lids and gaze while the boots stay put', async () => {
   const { rig, frame, position, bone } = await character();
-  const face = bone('Character_1'), eyes = bone('Character_3');
+  const face = bone('Head'), eyes = bone('Eyes');
   assert.ok(face instanceof THREE.SkinnedMesh && eyes instanceof THREE.SkinnedMesh);
+  const upper = face.userData['upperLid'], lower = face.userData['lowerLid'];
+  assert.ok(Number.isInteger(upper) && Number.isInteger(lower) && upper !== lower);
+  const positions = face.geometry.getAttribute('position');
+  assert.ok(positions.getY(upper) - positions.getY(lower) > 0.005);
+  assert.equal(eyes.material.name, 'Iris');
   const heights: number[] = [], looks: number[] = [], wrists: number[] = [];
   let closed = false, opened = false;
   const toe = new THREE.Vector3(), vertex = new THREE.Vector3();
@@ -213,8 +218,8 @@ test('standing at ease moves the waist, hands, lids and gaze while the boots sta
     wrists.push(position('DEF-handR').x);
     looks.push(eyes.morphTargetInfluences?.[0] ?? 0);
     if ((face.morphTargetInfluences?.[0] ?? 0) > 0.99) {
-      const top = face.getVertexPosition(386, vertex).y;
-      const bottom = face.getVertexPosition(412, vertex).y;
+      const top = face.getVertexPosition(upper, vertex).y;
+      const bottom = face.getVertexPosition(lower, vertex).y;
       assert.ok(Math.abs(top - bottom) < 0.003);
       assert.ok((eyes.morphTargetInfluences?.[1] ?? 0) > 0.99);
       closed = true;
@@ -247,4 +252,30 @@ test('successive jumps alternate the leading knee and unfold before touchdown', 
     step();
   }
   assert.ok((peaks[0] ?? 0) < -0.09 && (peaks[1] ?? 0) > 0.09 && (peaks[2] ?? 0) < -0.09, String(peaks));
+});
+
+test('pruning releases all cloned surfaces and the skeleton but leaves shared accessories intact', async () => {
+  const scene = new THREE.Scene(), assets = await loadCharacterAssetsFromDisk();
+  const source = new THREE.MeshBasicMaterial(), mesh = new THREE.Mesh(new THREE.BoxGeometry(), [source, source]);
+  mesh.name = 'StaticClothing';
+  assets.template.add(mesh);
+  const rig = new CharacterRig(assets, scene);
+  const clothing = rig.root.getObjectByName(mesh.name), face = rig.root.getObjectByName('Head');
+  assert.ok(clothing instanceof THREE.Mesh && Array.isArray(clothing.material) && face instanceof THREE.SkinnedMesh);
+  const extra = new THREE.Mesh(mesh.geometry, source);
+  clothing.add(extra);
+  let shared = 0, released = 0;
+  source.addEventListener('dispose', () => { shared++; });
+  face.skeleton.computeBoneTexture();
+  assert.ok(face.skeleton.boneTexture);
+  for (const resource of [...clothing.material, face.material, face.skeleton.boneTexture]) {
+    resource.addEventListener('dispose', () => { released++; });
+  }
+  rig.dispose(scene);
+  assert.equal(face.skeleton.boneTexture, null);
+  assert.equal(released, 4);
+  assert.equal(shared, 0);
+  assets.template.remove(mesh);
+  mesh.geometry.dispose();
+  source.dispose();
 });

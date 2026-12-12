@@ -1,6 +1,7 @@
 import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
-import { createCrowd, loadCast, type CivilianStyle } from './civilian.ts';
+import { skinTone } from '../../character/appearance.ts';
+import { createCrowd, loadCast, shirtTint, trouserTint, type CivilianStyle } from './civilian.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -27,11 +28,7 @@ const PEOPLE = {
   poseScale: [1.0, 0.96, 1.045, 0.98, 1.02],
   shoulderScale: [0.95, 1.03, 1.07, 0.97, 1.01],
   depths: [0.97, 1.03, 1.06, 0.96, 1.01],
-  skin: [0xc89572, 0x7c503a, 0xd8b090, 0xac7c5c, 0x99654d, 0xdfb494],
-  jackets: [0x2a3b4e, 0x5c4434, 0x394f3c, 0x1e242c, 0x867866, 0x7c3e32, 0x435668, 0xc4b69e, 0x546458, 0x8c563a],
-  beach: [0xdad0bc, 0x3b7688, 0x96826c, 0xb8684e, 0xe8e0ce, 0x456b56, 0x547292, 0xc89852],
-  trousers: [0x28364a, 0x3a3d42, 0x20262e, 0x625a4e, 0x31404c, 0x1c2026, 0x4d565e],
-  shorts: [0x58666b, 0x8a785c, 0x3a4b5c, 0x786454, 0x4c524a],
+  untexturedSkin: 0xd7a887, untexturedDenim: 0x645f61,
   contact: { size: 32, opacity: 0.58, lift: 0.009, width: 0.9, depth: 1.1 },
 } as const;
 
@@ -44,10 +41,6 @@ interface Batch {
   readonly bottom: THREE.InstancedBufferAttribute;
   readonly skin: THREE.InstancedBufferAttribute;
   readonly attributes: readonly THREE.InstancedBufferAttribute[];
-}
-
-function tintAt(colours: readonly number[], code: number): number {
-  return colours[code % colours.length] ?? 0x817666;
 }
 
 function contactTexture(): THREE.DataTexture {
@@ -139,14 +132,16 @@ export function buildPedestrianView(capacity: number) {
   const turn = new THREE.Quaternion(), fall = new THREE.Quaternion();
   const cameraMatrix = new THREE.Matrix4(), frustum = new THREE.Frustum(), body = new THREE.Sphere(point, PEOPLE.cullRadius);
   const colour = new THREE.Color();
+  const complexion = new THREE.Color(PEOPLE.untexturedSkin), denim = new THREE.Color(PEOPLE.untexturedDenim);
   const left = footPose(), right = footPose();
   const update = (attribute: THREE.InstancedBufferAttribute, count: number): void => {
     attribute.clearUpdateRanges();
     attribute.addUpdateRange(0, count * attribute.itemSize);
     attribute.needsUpdate = true;
   };
-  const paint = (attribute: THREE.InstancedBufferAttribute, index: number, rgb: number): void => {
+  const paint = (attribute: THREE.InstancedBufferAttribute, index: number, rgb: number, base?: THREE.Color): void => {
     colour.setHex(rgb);
+    if (base) colour.multiply(base);
     attribute.setXYZ(index, colour.r, colour.g, colour.b);
   };
 
@@ -200,9 +195,9 @@ export function buildPedestrianView(capacity: number) {
           rightArm, rightArm - (seated ? 0.76 : PEOPLE.restingElbow));
         const gaze = ped.waiting ? Math.sin(time * 1.1 + (packed & 63)) * PEOPLE.waitLook : armSwing * 0.12;
         batch.look.setXYZW(index, gaze, beach ? 1 : 0, (packed & 255) / 255, (packed >>> 23) / 511);
-        paint(batch.top, index, tintAt(beach ? PEOPLE.beach : PEOPLE.jackets, packed >>> 8));
-        paint(batch.bottom, index, tintAt(beach ? PEOPLE.shorts : PEOPLE.trousers, packed >>> 17));
-        paint(batch.skin, index, tintAt(PEOPLE.skin, packed >>> 5));
+        paint(batch.top, index, shirtTint(style, packed));
+        paint(batch.bottom, index, trouserTint(style, packed), style === 'doctor' || style === 'nurse' ? undefined : denim);
+        paint(batch.skin, index, skinTone(packed), complexion);
       }
       if (distance < pedestrianContactEnd()) {
         const { width, depth: length, lift } = PEOPLE.contact;

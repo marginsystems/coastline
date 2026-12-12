@@ -11,37 +11,47 @@ const SKIN = `
 vec3 feature = vec3(abs(vRest.x), vRest.yz);
 float nearSkin = 1.0 - smoothstep(0.0002, 0.00125, length(fwidth(vRest)));
 float pores = skinGrain(floor(vRest * 950.0)) - 0.5;
-float chin = 1.0 - smoothstep(1.579, 1.653, feature.y - feature.x * 0.44);
-float whiskers = smoothstep(0.016, 0.067, feature.z) * chin;
-float beard = smoothstep(1.544, 1.579, feature.y) * whiskers;
-float socket = 1.0 - smoothstep(0.35, 1.38, length((feature - vec3(0.034, 1.703, 0.081)) / vec3(0.027, 0.016, 0.032)));
-float flush = 1.0 - smoothstep(0.0, 1.0, length((feature - vec3(0.051, 1.66, 0.066)) / vec3(0.038, 0.026, 0.052)));
-float hairline = smoothstep(1.739, 1.794, feature.y);
-diffuseColor.rgb *= vec3(1.14, 1.026, 0.986) + vec3(0.06, -0.036, -0.036) * flush;
-diffuseColor.rgb *= 1.0 - 0.23 * socket - 0.20 * hairline;
-diffuseColor.rgb *= 1.0 - vec3(0.23, 0.19, 0.12) * beard + pores * nearSkin * (0.073 + 0.59 * beard);
-roughnessFactor = clamp(0.62 + beard * 0.18 + nearSkin * pores * 0.22 - smoothstep(0.093, 0.115, feature.z) * 0.23, 0.34, 0.94);`;
+diffuseColor.rgb *= 1.0 + pores * nearSkin * 0.11;
+roughnessFactor = clamp(0.62 + nearSkin * pores * 0.18 - smoothstep(0.075, 0.10, feature.z) * 0.13, 0.39, 0.87);`;
+
+const EYES = `
+#ifdef USE_MAP
+vec2 irisOffset = vMapUv - (vMapUv.y < 0.5 ? vec2(0.707, 0.296) : vec2(0.294, 0.702));
+float irisRadius = length(irisOffset);
+float feather = max(fwidth(irisRadius), 0.001);
+float pupil = 1.0 - smoothstep(0.032 - feather, 0.036 + feather, irisRadius);
+float iris = 1.0 - smoothstep(0.084 - feather, 0.091 + feather, irisRadius);
+float glint = 1.0 - smoothstep(0.008 - feather, 0.012 + feather, length(irisOffset + vec2(0.032, 0.033)));
+diffuseColor.rgb *= vec3(0.78, 0.84, 0.85) * (1.0 - 0.42 * iris);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.006), pupil);
+diffuseColor.rgb += 0.52 * glint * (1.0 - smoothstep(0.009, 0.035, feather));
+#endif
+roughnessFactor = 0.21;`;
+
+const STUBBLE = `
+float jaw = 1.0 - smoothstep(1.595, 1.641, feature.y - feature.x * 0.45);
+float lip = smoothstep(1.632, 1.639, feature.y) * (1.0 - smoothstep(1.642, 1.652, feature.y)) * (1.0 - smoothstep(0.018, 0.032, feature.x));
+float growth = max(jaw, lip) * smoothstep(1.574, 1.603, feature.y) * smoothstep(0.003, 0.057, feature.z);
+diffuseColor.rgb *= 1.0 - vec3(0.38, 0.31, 0.26) * growth + nearSkin * pores * growth * 0.55;
+roughnessFactor += growth * 0.11;`;
 
 const FABRIC = `
-float boot = 1.0 - smoothstep(0.40, 0.46, vRest.y);
-float collar = 1.0 - smoothstep(0.075, 0.20, length((vRest - vec3(0.0, 1.57, 0.01)) * vec3(1.0, 1.5, 1.0)));
-float cuff = 1.0 - smoothstep(0.0, 0.047, abs(vRest.y - 0.432));
 vec2 threads = vec2(vRest.x + vRest.z * 0.82, vRest.y) * 1430.0;
 float nearCloth = 1.0 - smoothstep(0.6, 3.14, length(fwidth(threads)));
 float weave = sin(threads.x) * sin(threads.y) * nearCloth;
 float fibre = skinGrain(floor(vRest * 235.0)) - 0.5;
 float closeUp = 1.0 - smoothstep(0.001, 0.0065, length(fwidth(vRest)));
-diffuseColor.rgb *= 1.0 - 0.32 * collar - 0.13 * cuff + (1.0 - boot) * weave * 0.073 + fibre * closeUp * 0.115;
-diffuseColor.rgb += vec3(0.019, 0.013, 0.008) * (1.0 - smoothstep(0.01, 0.14, vRest.y)) * (1.0 + fibre * closeUp);
-roughnessFactor = mix(0.89, 0.53, boot) + 0.11 * fibre * closeUp;`;
+diffuseColor.rgb *= 1.0 + weave * 0.073 + fibre * closeUp * 0.115;
+roughnessFactor = 0.86 + 0.11 * fibre * closeUp;`;
 
 function surface(name: string): string {
-  if (name === 'Head_Skin') return SKIN;
-  if (name === 'MI_Peasant') return FABRIC;
-  if (name === 'M_Char_Eyes' || name === 'MI_Eyes') return 'roughnessFactor = 0.28; diffuseColor.rgb *= 0.84;';
-  if (name === 'brows') return 'diffuseColor.rgb += vec3(0.027, 0.013, 0.009); roughnessFactor = 0.89;';
-  if (/hair/i.test(name)) return 'diffuseColor.rgb += vec3(0.009, 0.006, 0.004); roughnessFactor = 0.47;';
-  return 'roughnessFactor = 0.76;';
+  if (name === 'Skin') return SKIN;
+  if (name === 'Shirting' || name === 'Denim') return FABRIC;
+  if (name === 'Iris') return EYES;
+  if (name === 'Complexion') return SKIN + STUBBLE;
+  if (name === 'Brows') return 'diffuseColor.rgb += vec3(0.029, 0.018, 0.012); roughnessFactor = 0.87;';
+  if (name === 'Hair') return 'roughnessFactor = 0.58;';
+  return 'roughnessFactor = 0.68;';
 }
 
 export function makeCharacterReadable(material: THREE.Material): void {

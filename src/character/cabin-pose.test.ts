@@ -22,7 +22,7 @@ test('the seated rig fits the cushion, pedal box and steering wheel even on a tu
       activeHeal: null, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: null,
     });
     if (i === 0 || i === 29) {
-      const hair = rig.root.getObjectByName('Character_9');
+      const hair = rig.root.getObjectByName('Hair_short01');
       assert.ok(hair instanceof SkinnedMesh);
       rig.root.updateMatrixWorld(true);
       const v = new Vector3();

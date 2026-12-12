@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { loadCharacterAssetsFromDisk, parseCharacterGlb } from '../../../test/character-rig.ts';
 import { createCrowd, prepareCast } from './civilian.ts';
 
-test('residents keep faces, hair and grounded boots while walking and resting, and reuse their rig when they return', async () => {
+test('residents keep faces, hair and grounded shoes while walking and resting, and reuse their rig when they return', async () => {
   const cast = prepareCast(await loadCharacterAssetsFromDisk(), await parseCharacterGlb('models/civilians.glb'));
   const group = new THREE.Group(), crowd = createCrowd(cast, group);
   const ped = { x: 6, y: 0.17, z: -3, yaw: 0.6, stride: 0, walking: true, waiting: false };
   const position = new THREE.Vector3();
   const residents = [22, 23].map((seed) => {
     const actor = crowd.next(seed), root = actor.root;
-    const shoes = root.getObjectByName('Peasant_Feet');
+    const shoes = root.getObjectByName('Footwear');
     assert.ok(shoes instanceof THREE.SkinnedMesh);
     const hand = root.getObjectByName('DEF-handL');
     assert.ok(hand);

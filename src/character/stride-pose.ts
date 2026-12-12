@@ -6,7 +6,7 @@ import type { Stride } from './locomotion.ts';
 const POSE = {
   stance: 0.138, stagger: 0.063, crouchWidth: 0.04, ankleBehind: 0.055, footTurn: 0.11,
   crouchHz: 3.9, crouchDamping: 0.88, travelRate: 19,
-  landingDip: 0.078, stand: 0.923, crouch: 0.53, crouchBack: 0.105, toeReach: 0.20, heel: 0.065,
+  landingDip: 0.078, stand: 0.928, crouch: 0.53, crouchBack: 0.105, toeReach: 0.20, heel: 0.065,
 } as const;
 
 export interface StridePose {

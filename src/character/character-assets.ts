@@ -1,6 +1,7 @@
 import { makeCharacterReadable } from './surface.ts';
 import { buildDirectionalClips } from './eight-way.ts';
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../../sim/weapons.ts';
@@ -86,10 +87,16 @@ export interface CharacterAssets {
   readonly weapons: ReadonlyMap<WeaponId, THREE.Object3D>;
   readonly items: ReadonlyMap<string, THREE.Object3D>;
   readonly parachute: THREE.Object3D | null;
-  instance(): THREE.Object3D;
+  instance(owned?: Set<THREE.Material | THREE.Skeleton>): THREE.Object3D;
 }
 
 let cached: Promise<CharacterAssets> | null = null;
+
+function copySurface(source: THREE.Material) {
+  const copy = source.clone();
+  makeCharacterReadable(copy);
+  return copy;
+}
 
 function prepareMeshFlags(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -118,7 +125,7 @@ export interface CharacterSources {
 }
 
 async function loadAll(): Promise<CharacterAssets> {
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const [character, animations, weapons, items, parachute] = await Promise.all([
     loader.loadAsync(CHARACTER_SPEC.url),
     loader.loadAsync(CHARACTER_SPEC.ual2Url).catch(() => null),
@@ -251,22 +258,20 @@ export function buildCharacterAssets(sources: CharacterSources): CharacterAssets
     weapons,
     items,
     parachute,
-    instance() {
+    instance(owned) {
       const model = cloneSkinned(template);
       prepareMeshFlags(model);
-      const patched = new Set<THREE.Material>();
+      let shared: THREE.Skeleton | undefined;
       model.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
-        const own = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
-        o.material = own;
-        const list = Array.isArray(own) ? own : [own];
-        for (const m of list) {
-          if (!patched.has(m)) {
-            makeCharacterReadable(m);
-            patched.add(m);
-          }
+        if (o instanceof THREE.SkinnedMesh) {
+          shared ??= o.skeleton;
+          o.skeleton = shared;
         }
+        o.material = Array.isArray(o.material) ? o.material.map(copySurface) : copySurface(o.material);
+        for (const surface of Array.isArray(o.material) ? o.material : [o.material]) owned?.add(surface);
       });
+      if (shared) owned?.add(shared);
       return model;
     },
   };

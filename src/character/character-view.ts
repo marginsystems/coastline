@@ -1,3 +1,4 @@
+import { dressPlayer } from './appearance.ts';
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
 import { createBedTransfer } from './bed-transfer.ts';
@@ -111,6 +112,7 @@ function collectBones(model: THREE.Object3D): RigBones {
 export class CharacterRig {
   readonly root = createRestingGroup('CharacterRig');
   private readonly model: THREE.Object3D;
+  private readonly owned = new Set<THREE.Material | THREE.Skeleton>();
   private readonly assets: CharacterAssets;
   private readonly mixer: THREE.AnimationMixer;
   private readonly bones: RigBones;
@@ -163,17 +165,8 @@ export class CharacterRig {
 
   constructor(assets: CharacterAssets, scene: THREE.Scene, tintHex?: number, contact?: THREE.Texture, seed = 1) {
     this.assets = assets;
-    this.model = assets.instance();
-    if (tintHex !== undefined) {
-      const tint = new THREE.Color(tintHex);
-      this.model.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial && m.name === 'MI_Peasant') m.color.lerp(tint, 0.57);
-        }
-      });
-    }
+    this.model = assets.instance(this.owned);
+    dressPlayer(this.model, seed, tintHex);
     receiveBuildingSun(this.model);
     poseOncePerTick(this.model);
     this.root.add(this.model);
@@ -551,6 +544,9 @@ export class CharacterRig {
     scene.remove(this.root);
     this.shadows?.dispose();
     this.gunHold.dispose();
+    this.mixer.stopAllAction();
+    for (const resource of this.owned) resource.dispose();
+    this.owned.clear();
   }
 }
 

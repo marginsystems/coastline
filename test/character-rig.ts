@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { buildCharacterAssets, CHARACTER_SPEC, type CharacterAssets, type LoadedGltf } from '../src/character/character-assets.ts';
 
@@ -48,7 +49,7 @@ function withoutTextures(buf: Buffer): ArrayBuffer {
 }
 
 export async function parseCharacterGlb(url: string): Promise<LoadedGltf> {
-  const gltf = await new GLTFLoader().parseAsync(withoutTextures(readFileSync(join('public', url))), '');
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(withoutTextures(readFileSync(join('public', url))), '');
   return { scene: gltf.scene, animations: gltf.animations };
 }
 
