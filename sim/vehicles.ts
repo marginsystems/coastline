@@ -51,14 +51,22 @@ export const VEHICLE_SIM = {
 export interface GaragePerformanceFlags {
   readonly ecu: boolean;
   readonly roadTyres: boolean;
+  readonly brakes?: boolean;
+  readonly nitro?: boolean;
+  readonly armor?: boolean;
 }
 
 export function applyGaragePerformance(base: CarTune, upgrades: GaragePerformanceFlags): CarTune {
-  if (!upgrades.ecu && !upgrades.roadTyres) return base;
+  if (!upgrades.ecu && !upgrades.roadTyres && !upgrades.brakes && !upgrades.nitro && !upgrades.armor) return base;
   return {
     ...base,
     accelScale: base.accelScale * (upgrades.ecu ? GARAGE_ECONOMY.ecuPull : 1),
     roadTyres: Boolean(base.roadTyres) || upgrades.roadTyres,
+    brakeScale: (base.brakeScale ?? 1) * (upgrades.brakes ? GARAGE_ECONOMY.brakeScale : 1),
+    boostScale: (base.boostScale ?? 1) * (upgrades.nitro ? GARAGE_ECONOMY.boostScale : 1),
+    boostDrainScale: (base.boostDrainScale ?? 1) * (upgrades.nitro ? GARAGE_ECONOMY.boostDrainScale : 1),
+    boostRechargeScale: (base.boostRechargeScale ?? 1) * (upgrades.nitro ? GARAGE_ECONOMY.boostRechargeScale : 1),
+    armorScale: (base.armorScale ?? 1) * (upgrades.armor ? GARAGE_ECONOMY.armorScale : 1),
   };
 }
 
@@ -125,6 +133,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
 export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
   const car = vehicle.car;
   const air = vehicle.air;
+  car.armorScale = vehicle.tune.armorScale ?? 1;
   if (car.structure) {
     car.structure.speedBefore = car.forwardSpeed;
     stepChassis(car.structure, car.speed, dt, car, air.y);

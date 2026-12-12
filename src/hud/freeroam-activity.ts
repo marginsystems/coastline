@@ -1,5 +1,23 @@
 import * as THREE from 'three';
 import {
+  MEDAL_RULES,
+  awardActivityMedal,
+  countMedals,
+  medalLabel,
+  parseMedalRecords,
+  serializeMedalRecords,
+  sprintMedalFor,
+  starsToMedal,
+  type MedalRecords,
+  type MedalSummary,
+  type MedalTier,
+} from '../../sim/activity-medals.ts';
+import {
+  createContractState,
+  formatContractHud,
+  stepContract,
+} from '../../sim/street-contracts.ts';
+import {
   activeDriftExitGate,
   bestDriftZoneScore,
   createDriftZoneState,
@@ -151,6 +169,10 @@ export interface FreeroamActivity {
   bestJumpMetres(): number;
   bestSpeedKmh(): number;
   bestDriftZoneScore(): number;
+  medalRecords(): Readonly<MedalRecords>;
+  medalSummary(): MedalSummary;
+  recordDriftPoints(points: number): void;
+  recordKill(): void;
   collectMarkers(
     heroVeh: Vehicle | null,
     isDriving: boolean,
@@ -169,6 +191,36 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   const speedTraps = createSpeedTrapState(deps.sim.world, parseSpeedTrapBests(readStorage(SPEED_TRAP_RULES.storageKey)));
   const driftZones = createDriftZoneState(deps.sim.world, parseDriftZoneBests(readStorage(DRIFT_ZONE_RULES.storageKey)));
   const nearMiss = createNearMissState();
+  let medals: MedalRecords = parseMedalRecords(readStorage(MEDAL_RULES.storageKey));
+  const contracts = createContractState(Math.floor(Date.now() / 60000));
+  let pendingDriftPoints = 0;
+  let pendingKills = 0;
+
+  const contractCard = document.createElement('div');
+  contractCard.className = 'of-contract-pill';
+  const contractHead = document.createElement('div');
+  contractHead.className = 'of-contract-head';
+  const contractKicker = document.createElement('span');
+  contractKicker.className = 'of-contract-kicker';
+  contractKicker.textContent = 'CONTRACT';
+  const contractReward = document.createElement('span');
+  contractReward.className = 'of-contract-reward';
+  contractHead.append(contractKicker, contractReward);
+  const contractBody = document.createElement('div');
+  contractBody.className = 'of-contract-body';
+  const contractTitle = document.createElement('span');
+  contractTitle.className = 'of-contract-title';
+  const contractProg = document.createElement('span');
+  contractProg.className = 'of-contract-prog';
+  contractBody.append(contractTitle, contractProg);
+  const contractTrack = document.createElement('div');
+  contractTrack.className = 'of-contract-track';
+  const contractFill = document.createElement('div');
+  contractFill.className = 'of-contract-fill';
+  contractTrack.append(contractFill);
+  contractCard.append(contractHead, contractBody, contractTrack);
+  deps.hudRoot.append(contractCard);
+  let lastContractKey = '';
 
   const sprintVisuals = createSprintGateVisuals();
   const trapVisuals = createSpeedTrapVisuals(deps.sim.world.malibu);
@@ -185,6 +237,16 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   const awardCash = (delta: number): void => {
     const balance = deps.garageSession.adjustCash(delta);
     deps.sim.primaryHuman().cash = balance;
+  };
+
+  const claimMedal = (activityId: string, achieved: MedalTier, activityName: string): { readonly label: string; readonly bonusCash: number } | null => {
+    const res = awardActivityMedal(medals, activityId, achieved);
+    if (!res.upgraded) return null;
+    medals = res.records;
+    writeStorage(MEDAL_RULES.storageKey, serializeMedalRecords(medals));
+    if (res.bonusCash > 0) awardCash(res.bonusCash);
+    if (res.next === 'gold') deps.onFeat?.(`Gold Medal · ${activityName}`);
+    return { label: `${medalLabel(res.next)} MEDAL`, bonusCash: res.bonusCash };
   };
 
   return {
@@ -245,9 +307,12 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           awardCash(sEvt.reward);
           writeStorage(SPRINT_RULES.storageKey, serializeSprintRecords(sprint));
           deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
-          const tags = [sEvt.beatPar ? 'GOLD PAR' : null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
+          const medal = sprintMedalFor(sEvt.elapsed, sEvt.parSeconds);
+          const medalGain = claimMedal(`sprint:${sEvt.courseId}`, medal, sEvt.courseName);
+          const totalReward = sEvt.reward + (medalGain?.bonusCash ?? 0);
+          const tags = [medalGain?.label ?? null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
           deps.hud.toast(
-            `${sEvt.courseName}  ·  ${sEvt.elapsed.toFixed(1)}s${tags ? `  ·  ${tags}` : ''}  ·  +$${sEvt.reward}`,
+            `${sEvt.courseName}  ·  ${sEvt.elapsed.toFixed(1)}s${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
             'best',
           );
           deps.onFeat?.(`${sEvt.courseName} in ${sEvt.elapsed.toFixed(1)}s`);
@@ -256,6 +321,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         }
       }
 
+      let frameJumpMetres = 0;
+      let frameTrapHits = 0;
+      let frameNearMisses = 0;
       if (vehicle) {
         const groundY = deps.sim.world.groundAt(vehicle.car.x, vehicle.car.z);
         const jump = stepStunts(
@@ -273,6 +341,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           vehicle.car.wallContact || vehicle.hp <= 0,
         );
         if (jump) {
+          frameJumpMetres = jump.distanceMetres;
           awardCash(jump.reward);
           if (jump.newBest) writeStorage(STUNT_RULES.storageKey, serializeStuntBestMetres(stunts.bestDistanceMetres));
           deps.audio.play('score-bank', ACTIVITY_AUDIO.stuntVolume, ACTIVITY_AUDIO.stuntRate);
@@ -297,17 +366,20 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           dt,
         );
         if (trapEvt?.kind === 'speed-trap') {
+          frameTrapHits = 1;
           awardCash(trapEvt.reward);
           if (trapEvt.newBest) writeStorage(SPEED_TRAP_RULES.storageKey, JSON.stringify(speedTraps.bestKmh));
           trapVisuals.flash(trapEvt.trapIndex);
           flashOverlay.classList.add('show');
           flashTimer = ACTIVITY_MARKERS.radarFlashHoldSeconds;
           deps.combatSfx.playRadarFlash();
+          const medalGain = claimMedal(`trap-${trapEvt.trapId}`, starsToMedal(trapEvt.stars), trapEvt.trapName);
+          const totalReward = trapEvt.reward + (medalGain?.bonusCash ?? 0);
           const starStr = '★'.repeat(trapEvt.stars);
-          const pbTag = trapEvt.newBest ? '  ·  NEW PB' : '';
+          const tags = [medalGain?.label ?? null, trapEvt.newBest ? 'NEW PB' : null].filter(Boolean).join('  ·  ');
           deps.hud.toast(
-            `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapEvt.speedKmh} km/h  ${starStr}${pbTag}  ·  +$${trapEvt.reward}`,
-            trapEvt.stars >= 2 || trapEvt.newBest ? 'best' : 'good',
+            `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapEvt.speedKmh} km/h  ${starStr}${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
+            trapEvt.stars >= 2 || trapEvt.newBest || medalGain !== null ? 'best' : 'good',
           );
           if (trapEvt.stars >= ACTIVITY_MARKERS.featMinTrapStars) {
             deps.onFeat?.(`${trapEvt.speedKmh} km/h at ${trapEvt.trapName} ${starStr}`);
@@ -331,6 +403,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           dt,
         );
         if (nmEvt) {
+          frameNearMisses = 1;
           awardCash(nmEvt.reward);
           deps.combatSfx.playNearMiss(nmEvt.combo);
           deps.hud.toast(formatNearMissToast(nmEvt.combo, nmEvt.speedKmh, nmEvt.reward), nmEvt.combo >= 3 ? 'best' : 'good');
@@ -362,11 +435,13 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
               awardCash(dzEvt.reward);
               if (dzEvt.newBest) writeStorage(DRIFT_ZONE_RULES.storageKey, JSON.stringify(driftZones.bestScores));
               deps.combatSfx.playDriftZone(dzEvt.stars);
+              const medalGain = claimMedal(`dz-${dzEvt.zoneId}`, starsToMedal(dzEvt.stars), dzEvt.zoneName);
+              const totalReward = dzEvt.reward + (medalGain?.bonusCash ?? 0);
               const starStr = '★'.repeat(dzEvt.stars);
-              const pbTag = dzEvt.newBest ? '  ·  NEW PB' : '';
+              const tags = [medalGain?.label ?? null, dzEvt.newBest ? 'NEW PB' : null].filter(Boolean).join('  ·  ');
               deps.hud.toast(
-                `DRIFT ZONE  ·  ${dzEvt.zoneName}  ·  ${dzEvt.score.toLocaleString('en-US')} PTS  ${starStr}${pbTag}  ·  +$${dzEvt.reward}`,
-                dzEvt.stars >= 2 || dzEvt.newBest ? 'best' : 'good',
+                `DRIFT ZONE  ·  ${dzEvt.zoneName}  ·  ${dzEvt.score.toLocaleString('en-US')} PTS  ${starStr}${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
+                dzEvt.stars >= 2 || dzEvt.newBest || medalGain !== null ? 'best' : 'good',
               );
               if (dzEvt.stars >= ACTIVITY_MARKERS.featMinDriftStars) {
                 deps.onFeat?.(`${dzEvt.score.toLocaleString('en-US')} pts at ${dzEvt.zoneName} ${starStr}`);
@@ -386,6 +461,39 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         stepSpeedTraps(speedTraps, 0, 0, 0, 0, false, alive, dt);
         stepNearMiss(nearMiss, 0, 0, 0, 0, 0, false, alive, false, traffic, dt);
         stepDriftZones(driftZones, 0, 0, 0, 0, 0, false, false, false, alive, sprint.activeCourseId !== null, dt);
+      }
+
+      const contractEvt = stepContract(
+        contracts,
+        {
+          driving,
+          alive,
+          speedMps: vehicle ? vehicle.car.speed : 0,
+          driftBankedPoints: pendingDriftPoints,
+          nearMisses: frameNearMisses,
+          speedTrapHits: frameTrapHits,
+          kills: pendingKills,
+          jumpMetres: frameJumpMetres,
+        },
+        dt,
+      );
+      pendingDriftPoints = 0;
+      pendingKills = 0;
+      if (contractEvt) {
+        awardCash(contractEvt.reward);
+        deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
+        deps.hud.toast(`CONTRACT COMPLETE  ·  ${contractEvt.title}  ·  +$${contractEvt.reward}`, 'best');
+        deps.onFeat?.(`Contract · ${contractEvt.title}`);
+      }
+      const cHud = formatContractHud(contracts);
+      const nextContractKey = `${cHud.coolingDown ? 1 : 0}|${cHud.title}|${cHud.progressText}|${cHud.ratio.toFixed(2)}`;
+      if (nextContractKey !== lastContractKey) {
+        lastContractKey = nextContractKey;
+        contractCard.classList.toggle('cooling', cHud.coolingDown);
+        contractTitle.textContent = cHud.coolingDown ? 'Next contract incoming…' : cHud.title;
+        contractProg.textContent = cHud.coolingDown ? '' : cHud.progressText;
+        contractReward.textContent = cHud.coolingDown ? '' : `+$${cHud.reward}`;
+        contractFill.style.transform = `scaleX(${cHud.coolingDown ? 0 : cHud.ratio.toFixed(3)})`;
       }
 
       const cur = currentSprintGate(sprint);
@@ -439,6 +547,18 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     },
     bestDriftZoneScore() {
       return bestDriftZoneScore(driftZones);
+    },
+    medalRecords() {
+      return medals;
+    },
+    medalSummary() {
+      return countMedals(medals);
+    },
+    recordDriftPoints(points) {
+      if (Number.isFinite(points) && points > 0) pendingDriftPoints += points;
+    },
+    recordKill() {
+      pendingKills += 1;
     },
     collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews) {
       tagViews.length = 0;

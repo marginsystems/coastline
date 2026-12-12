@@ -236,9 +236,9 @@
 
 .wm-item {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 10px 1fr 22px auto;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid rgba(148, 178, 214, 0.12);
@@ -265,6 +265,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.wm-item-medal {
+  min-width: 18px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font: 800 10px/1 var(--ui-face, sans-serif);
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.wm-item-medal:empty {
+  visibility: hidden;
+}
+
+.wm-item-medal[data-tier='gold'] {
+  background: rgba(250, 204, 21, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.72);
+  color: #fde047;
+}
+
+.wm-item-medal[data-tier='silver'] {
+  background: rgba(203, 213, 225, 0.18);
+  border: 1px solid rgba(203, 213, 225, 0.6);
+  color: #e2e8f0;
+}
+
+.wm-item-medal[data-tier='bronze'] {
+  background: rgba(217, 119, 6, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fdba74;
 }
 
 .wm-item-dist {

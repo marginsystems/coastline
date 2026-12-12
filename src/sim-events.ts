@@ -53,6 +53,7 @@ export interface SimEventSink {
   onVehicleShot?(vehicleId: number, x: number, z: number, damage: number, destroyed: boolean): void;
   onStreak?(streak: number): void;
   onKillConfirm?(victimName: string, weapon: string, distanceMetres?: number): void;
+  onDriftBanked?(points: number): void;
   onFeat?(text: string): void;
 }
 
@@ -415,6 +416,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.hud.driftBanked();
       const reward = s.garageSession.bankDrift(evt.points);
       s.sim.primaryHuman().cash = s.garageSession.cash;
+      s.onDriftBanked?.(evt.points);
       s.hud.toast(formatDriftBankedToast(evt.points, reward, evt.best), 'best');
       if (evt.points >= SIM_EVENT_TUNE.featMinDriftPoints) s.onFeat?.(`Banked ${evt.points.toLocaleString('en-US')} PT Drift`);
     } else if (evt.kind === 'drift-failed' && evt.actorId === 1) {

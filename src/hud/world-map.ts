@@ -1,3 +1,4 @@
+import type { MedalRecords, MedalTier } from '../../sim/activity-medals.ts';
 import { clamp } from '../../sim/math.ts';
 import type { Road } from '../../sim/world/roads.ts';
 import { shoreAt, type World as MalibuWorld } from '../../sim/world/world.ts';
@@ -34,6 +35,7 @@ export interface WorldMapFrame {
   readonly metres: number | null;
   readonly dots: readonly MapDot[];
   readonly elapsed: number;
+  readonly medals?: Readonly<MedalRecords>;
 }
 
 export interface WorldMapHooks {
@@ -203,8 +205,9 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     const dot = make('span', 'wm-item-dot');
     dot.style.background = WORLD_MAP.poiColours[poi.kind];
     const name = make('span', 'wm-item-name', poi.label);
+    const medalEl = make('span', 'wm-item-medal', '');
     const distEl = make('span', 'wm-item-dist', '');
-    btn.append(dot, name, distEl);
+    btn.append(dot, name, medalEl, distEl);
     btn.addEventListener('click', () => {
       hooks.onSelectPin(poi.x, poi.z, poi.label, poi.id);
       const clamped = clampMapCenter(poi.x, poi.z, bounds);
@@ -214,7 +217,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       drawNow();
     });
     list.append(btn);
-    return { poi, btn, distEl, lastDistText: '' };
+    return { poi, btn, medalEl, distEl, lastDistText: '', lastMedal: 'none' as MedalTier };
   });
   sidebar.append(head, activeBox, filterRow, list);
   shell.append(stageWrap, sidebar);
@@ -272,6 +275,12 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     for (const { row, visible, dist } of entries) {
       row.btn.hidden = !visible;
       row.btn.classList.toggle('active', dest === row.poi.label);
+      const medal = lastFrame?.medals?.[row.poi.id] ?? 'none';
+      if (medal !== row.lastMedal) {
+        row.lastMedal = medal;
+        row.medalEl.dataset['tier'] = medal;
+        row.medalEl.textContent = medal === 'gold' ? 'G' : medal === 'silver' ? 'S' : medal === 'bronze' ? 'B' : '';
+      }
       const distText = formatMapDistance(dist);
       if (distText !== row.lastDistText) {
         row.lastDistText = distText;
