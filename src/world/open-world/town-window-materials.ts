@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
+import { LOCAL_REFLECTION_GLSL, streetReflection } from '../../render/street-reflections.ts';
 import { WINDOW_ACTIVITY_GLSL } from '../window-activity.ts';
 
 export const ROOM_ACTIVITY_ATTRIBUTE = 'aRoomActivity';
@@ -39,6 +40,7 @@ const WINDOW_MATERIAL = {
 const SUN_LITERAL = `vec3(${TOWN_SUN.map((c) => c.toFixed(6)).join(', ')})`;
 
 const INTERIOR_ROOM_GLSL = `
+${LOCAL_REFLECTION_GLSL}
 float roomNoise2(vec2 p) {
   vec2 c = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -48,28 +50,26 @@ float roomNoise2(vec2 p) {
   float e = fract(sin(dot(c + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
   return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
-vec3 floatGlassReflection(vec3 viewDir, vec3 worldNormal, vec2 uv, float seed, float dayMix) {
+vec3 floatGlassReflection(vec3 pos, vec3 viewDir, vec3 worldNormal, vec2 uv, float seed, float dayMix) {
   vec3 refUp = abs(worldNormal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   vec3 paneRight = normalize(cross(refUp, worldNormal));
-  vec2 pillow = (uv - 0.5) * 0.036 + vec2(fract(seed * 17.3) - 0.5, fract(seed * 29.1) - 0.5) * 0.048;
+  vec2 pillow = (uv - 0.5) * 0.009 + vec2(fract(seed * 17.3) - 0.5, fract(seed * 29.1) - 0.5) * 0.012;
   vec3 glassNorm = normalize(worldNormal + paneRight * pillow.x + vec3(0.0, 1.0, 0.0) * pillow.y);
   vec3 refl = reflect(-viewDir, glassNorm);
   float up = clamp(refl.y, 0.0, 1.0);
   vec3 skyZenith = vec3(0.055, 0.19, 0.48);
   vec3 skyHorizon = vec3(0.38, 0.50, 0.62);
   vec3 sky = mix(skyHorizon, skyZenith, pow(max(up, 0.0), 0.52));
-  float cloudDrift = roomNoise2(refl.xz / max(refl.y + 0.28, 0.08) * 1.45 + vec2(seed * 5.0, 2.3));
+  float cloudDrift = roomNoise2(refl.xz / max(refl.y + 0.28, 0.08) * 1.45 + vec2(0.7, 2.3));
   float cumulus = smoothstep(0.48, 0.80, cloudDrift) * smoothstep(0.03, 0.34, refl.y);
   sky = mix(sky, vec3(0.78, 0.76, 0.72), cumulus * 0.55);
   float sunAlign = max(dot(refl, ${SUN_LITERAL}), 0.0);
   sky += vec3(1.0, 0.84, 0.56) * (pow(max(sunAlign, 0.0), 28.0) * 1.15 + pow(max(sunAlign, 0.0), 6.0) * 0.18);
-  float streetBand = smoothstep(-0.30, 0.02, refl.y);
-  float buildingSilhouette = step(0.42, roomNoise2(vec2(atan(refl.z, refl.x) * 6.5 + seed * 3.1, 1.7)));
-  vec3 oppositeFacade = mix(vec3(0.16, 0.13, 0.10), vec3(0.32, 0.27, 0.21), buildingSilhouette);
-  vec3 groundRefl = mix(vec3(0.038, 0.042, 0.048), oppositeFacade, streetBand);
+  vec3 groundRefl = mix(vec3(0.038, 0.042, 0.048), vec3(0.16, 0.15, 0.14), smoothstep(-0.30, 0.02, refl.y));
   vec3 dayRefl = mix(groundRefl, sky, smoothstep(-0.04, 0.08, refl.y));
   vec3 nightRefl = mix(vec3(0.015, 0.018, 0.026), vec3(0.035, 0.055, 0.095), smoothstep(-0.05, 0.35, refl.y));
-  return mix(nightRefl, dayRefl, dayMix);
+  float coverage;
+  return localReflection(pos, refl, mix(nightRefl, dayRefl, dayMix), dayMix, coverage);
 }
 vec4 parallaxInteriorRoom(vec2 uv, vec3 viewDir, vec3 worldNormal, vec2 paneMetres, float seed, float style, float lampBoost) {
   vec3 paneRight = normalize(cross(vec3(0.0, 1.0, 0.0), worldNormal));
@@ -160,8 +160,9 @@ varying float vPaneBroken;
 ${BROKEN_PANE_GLSL}
 ${WINDOW_ACTIVITY_GLSL}
 ${INTERIOR_ROOM_GLSL}`;
-  lit.customProgramCacheKey = () => 'malibu-lit-window-v3';
+  lit.customProgramCacheKey = () => 'malibu-lit-window-v4';
   lit.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, streetReflection);
     shader.uniforms.uPaneDay = paneDay;
     shader.uniforms.uPaneSeconds = paneSeconds;
     shader.vertexShader = shader.vertexShader
@@ -233,8 +234,8 @@ if (roomStyle < 0.34) {
 }
 float lintelShade = mix(0.46, 1.0, smoothstep(0.0, 0.18, 1.0 - vPaneUv.y));
 roomRadiance *= lintelShade * mix(0.32, 1.0, frameFade);
-vec3 glassRefl = floatGlassReflection(viewDir, faceNorm, vPaneUv, roomSeed, uPaneDay);
-float glassShare = clamp(0.14 + fresnel * 0.74, 0.0, 0.88);
+vec3 glassRefl = floatGlassReflection(vPaneWorld, viewDir, faceNorm, vPaneUv, roomSeed, uPaneDay);
+float glassShare = clamp(0.15 + uPaneDay * 0.12 + fresnel * 0.71, 0.0, 0.88);
 diffuseColor.rgb = paneTint * mix(vec3(0.024, 0.028, 0.034), treatAlbedo * 0.65, treatCoverage * (1.0 - glassShare * 0.65)) * lintelShade * mix(0.38, 1.0, frameFade);
 ${brokenPaneFragment('vPaneUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -247,8 +248,9 @@ outgoingLight = (outgoingLight - totalEmissiveRadiance) * mix(0.24, 0.74, treatC
 #include <opaque_fragment>`);
   };
   const glass = new THREE.MeshStandardMaterial({ roughness: WINDOW_MATERIAL.glassRoughness[0], metalness: 0.04, envMapIntensity: 0.68 });
-  glass.customProgramCacheKey = () => 'malibu-architectural-glass-v3';
+  glass.customProgramCacheKey = () => 'malibu-architectural-glass-v4';
   glass.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, streetReflection);
     shader.uniforms.uPaneDay = paneDay;
     shader.uniforms.uPaneSeconds = paneSeconds;
     shader.vertexShader = shader.vertexShader
@@ -285,7 +287,7 @@ float frameEdge = smoothstep(0.0, 0.075, min(edgeDistance.x, edgeDistance.y));
 float lintelShade = mix(0.42, 1.0, smoothstep(0.0, 0.18, 1.0 - vGlassUv.y));
 float shadeStyle = fract(sin(dot(vGlassCentre, vec3(14.1, 57.3, 83.7))) * 12515.3);
 float treatment = fract(shadeStyle * 8.31);
-vec3 glassRefl = floatGlassReflection(glassView, glassNorm, vGlassUv, shadeStyle, uPaneDay);
+vec3 glassRefl = floatGlassReflection(vGlassWorld, glassView, glassNorm, vGlassUv, shadeStyle, uPaneDay);
 vec3 interiorTone = paneTint * 0.065;
 float roomLamp = 0.0;
 float treatCoverage = 0.0;
@@ -319,7 +321,7 @@ if (vPaneMetres.x > 0.95 && shadeStyle > 0.44) {
   float midBar = 1.0 - smoothstep(0.014, max(0.024, glassFootprint.x * 1.4), abs(vGlassUv.x - 0.5));
   interiorTone = mix(interiorTone, vec3(0.025, 0.026, 0.028), midBar * (1.0 - glassSoftening) * 0.85);
 }
-float glassMix = clamp(0.16 + fresnel * 0.76, 0.0, 0.90);
+float glassMix = clamp(0.18 + uPaneDay * 0.11 + fresnel * 0.70, 0.0, 0.90);
 diffuseColor.rgb = paneTint * mix(vec3(0.022, 0.026, 0.032), treatAlbedo * 0.58, treatCoverage * (1.0 - glassMix * 0.65)) * lintelShade * mix(0.36, 1.0, frameEdge);
 ${brokenPaneFragment('vGlassUv')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -334,16 +336,27 @@ outgoingLight = (outgoingLight - totalEmissiveRadiance) * mix(0.20, 0.70, treatC
 #include <opaque_fragment>`);
   };
   const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });
-  displayGlass.customProgramCacheKey = () => 'malibu-display-glass';
+  displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v2';
   displayGlass.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, streetReflection);
+    shader.uniforms.uPaneDay = paneDay;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\n${BROKEN_PANE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nuniform float uPaneDay;\n${BROKEN_PANE_GLSL}\n${INTERIOR_ROOM_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat grazing = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
-diffuseColor.a += 0.24 * grazing * grazing;
-${brokenPaneFragment('vDisplayUv')}`);
+vec3 displayView = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
+vec3 displayNormal = inverseTransformDirection(normalize(vNormal), viewMatrix);
+vec3 displayWorld = cameraPosition - displayView * length(vViewPosition);
+vec3 streetImage = floatGlassReflection(displayWorld, displayView, displayNormal, vDisplayUv, 0.5, uPaneDay);
+float deposit = 1.0 - smoothstep(0.0, 0.12, vDisplayUv.y);
+diffuseColor.a += 0.48 * grazing * grazing + 0.055 * deposit + 0.10 * uPaneDay;
+${brokenPaneFragment('vDisplayUv')}`)
+      .replace('#include <opaque_fragment>', `if (vPaneBroken < 0.5) {
+  outgoingLight = outgoingLight * (0.06 + 0.08 * deposit) + streetImage * vec3(1.05, 1.14, 1.19);
+}
+#include <opaque_fragment>`);
   };
   return { lit, glass, displayGlass, paneDay, paneSeconds };
 }

@@ -59,3 +59,38 @@ test('wet-road reflections reuse at most one frame and refresh when the view cha
   assert.equal(frames, 9);
   reflection.target.dispose();
 });
+
+test('dry streets skip planar draws and re-wet streets refresh before sampling', () => {
+  const reflection = new PlanarReflection();
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.y = 2;
+  camera.updateMatrixWorld();
+  const scene = new THREE.Scene();
+  let frames = 0;
+  const renderer = {
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    clear() {},
+    render() { frames++; },
+  };
+  const frame = () => reflection.update(renderer, scene, camera, 1 / 60);
+  reflection.setWater(0, 0);
+  assert.equal(reflection.needsCapture, false);
+  frame();
+  assert.equal(frames, 0);
+  reflection.setWater(1, 0);
+  assert.ok(reflection.needsCapture);
+  frame();
+  assert.equal(reflection.strength.value, 1);
+  reflection.setWater(0, 0.5);
+  frame();
+  assert.equal(frames, 1);
+  reflection.setWater(0, 0);
+  assert.equal(reflection.strength.value, 0);
+  reflection.setWater(0.05, 0);
+  assert.ok(reflection.needsCapture);
+  frame();
+  assert.equal(frames, 2);
+  assert.ok(reflection.strength.value > 0 && reflection.strength.value < 1);
+  reflection.target.dispose();
+});

@@ -254,7 +254,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }
     if (morphology) morphology.enabled = useMorphology;
     edgeAntialias.enabled = !useMorphology && samples === 0;
-    reflection.strength.value = next.reflectionScale > 0 ? 1 : 0;
+    reflection.invalidate();
     resize();
   }
 
@@ -406,7 +406,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       renderer.shadowMap.needsUpdate = false;
       frameCounter += 1;
-      if (tier.reflectionScale > 0 && frameCounter > 1 && (frameCounter === 2 || frameCounter % RENDER.reflectionFrameInterval === 0)) {
+      if (tier.reflectionScale > 0 && (reflection.needsCapture || frameCounter % RENDER.reflectionFrameInterval === 0)) {
         reflection.update(renderer, scene, camera, deltaSeconds);
       }
       air.update(camera, coastalSun, tier.coastalAirSteps);

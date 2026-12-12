@@ -8,6 +8,7 @@ import type { PlayerState } from '../../sim/player.ts';
 import { createSuspension, resetSuspension, stepSuspension, type RideSample, type WheelFootprint } from '../../sim/suspension.ts';
 import { clamp, damp } from '../../sim/math.ts';
 import { HOOD_MOUNT } from '../camera/chase-camera.ts';
+import { vehicleFacadeFallback } from '../render/street-reflections.ts';
 import { loadCoastReflectionMap, vehicleReflections } from '../render/coast-reflections.ts';
 import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
@@ -318,6 +319,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
 }`);
     };
   }
+  const fallback = { value: coastReflections ? 1 : 0 };
+  if (coastReflections) {
+    for (const material of [...paintMaterials, ...named('Glass')]) vehicleFacadeFallback(material, fallback);
+  }
   const setCarbonSpoiler = carbonSpoilerFinish(hatch?.pivot, paintMaterials[0]);
   const panelGaps = named('PanelGap');
   const debrisPaint = new THREE.Color(CAR_LOOK.fallbackPaint);
@@ -477,6 +482,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     },
     setCarbonSpoiler,
     ...reflections,
+    setReflectionProbe(texture) {
+      fallback.value = texture ? 0 : 1;
+      reflections.setReflectionProbe(texture);
+    },
     resetRide() {
       resetSuspension(suspension);
       backfire.reset();

@@ -5,6 +5,8 @@ export const UNREFLECTED_LAYER = 1;
 export const REFLECTION_MSAA_SAMPLES = 4;
 export const COLOR_ONLY_RESOLVE: Pick<THREE.RenderTargetOptions, 'resolveDepthBuffer' | 'resolveStencilBuffer'> = { resolveDepthBuffer: false, resolveStencilBuffer: false };
 
+const WATER_VISIBILITY = { onset: 0.012, full: 0.12 } as const;
+
 const MAX_REUSE_FRAME_SECONDS = 1 / 45;
 const MAX_REUSE_TRANSLATION_SQUARED = 0.18 ** 2;
 const MIN_REUSE_ORIENTATION_DOT = Math.cos(THREE.MathUtils.degToRad(0.125));
@@ -12,7 +14,8 @@ const MIN_REUSE_ORIENTATION_DOT = Math.cos(THREE.MathUtils.degToRad(0.125));
 export class PlanarReflection {
   readonly target: THREE.WebGLRenderTarget;
   readonly textureMatrix = new THREE.Matrix4();
-  readonly strength: THREE.IUniform<number> = { value: 1 };
+  readonly strength: THREE.IUniform<number> = { value: 0 };
+  private coverage = 1;
   private readonly mirrored = new THREE.PerspectiveCamera();
   private readonly eye = new THREE.Vector3();
   private readonly rotation = new THREE.Matrix4();
@@ -39,17 +42,29 @@ export class PlanarReflection {
     this.invalidate();
   }
 
+  setWater(rain: number, retained: number): void {
+    this.coverage = THREE.MathUtils.smoothstep(Math.max(rain, retained), WATER_VISIBILITY.onset, WATER_VISIBILITY.full);
+    if (!this.coverage) this.invalidate();
+  }
+
+  get needsCapture(): boolean {
+    return this.coverage > 0 && this.strength.value === 0;
+  }
+
   invalidate(): void {
+    this.strength.value = 0;
     this.canReuse = false;
   }
 
   update(renderer: Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setRenderTarget' | 'clear' | 'render'>,
     scene: THREE.Scene, camera: THREE.PerspectiveCamera, deltaSeconds: number): void {
+    if (!this.coverage) return;
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     if (this.eye.y <= 0) {
       this.invalidate();
       return;
     }
+    this.strength.value = this.coverage;
     camera.getWorldQuaternion(this.eyeOrientation);
     if (this.canReuse && deltaSeconds <= MAX_REUSE_FRAME_SECONDS
       && this.eye.distanceToSquared(this.renderedEye) <= MAX_REUSE_TRANSLATION_SQUARED

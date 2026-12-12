@@ -154,8 +154,9 @@ float basin = 0.56 * drainage + 0.24 * resurfacing + 0.13 * aggregate + 0.24 * g
 float depression = basin + (0.49 - scan.r) * 0.23;
 float level = depression - mix(1.10, 0.53, uStandingWater);
 float edgeWidth = max(0.014, fwidth(level));
-puddle = smoothstep(-edgeWidth, edgeWidth, level);
+puddle = smoothstep(-edgeWidth, edgeWidth, level) * smoothstep(0.02, 0.18, uStandingWater);
 float dampRim = smoothstep(-0.12 - edgeWidth, -edgeWidth, level);
+dampRim *= smoothstep(0.0, 0.12, uStandingWater);
 damp = max(damp, dampRim * 0.84);
 diffuseColor.rgb *= mix(1.0, 0.54, dampRim) * mix(1.0, 0.78, puddle);
 float nearGrit = 1.0 - smoothstep(0.04, 0.24, roadFootprint);
@@ -225,7 +226,9 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   vec3 roadSample = textureLod(tReflection, roadUv, max(surfaceMip, footprintMip)).rgb;
   vec3 roadMirror = ${finiteRgb('roadSample')};
   if (vReflectionCoord.w > 0.0) {
-    outgoingLight += roadMirror * roadFresnel * mix(0.32, 1.32, puddle) * ${retained ? 'max(damp, puddle)' : 'damp'} * uMirror * uMirrorGain * roadBorder.x * roadBorder.y;
+    float film = ${retained ? 'max(damp, puddle)' : 'damp'};
+    float reflected = min(0.92, roadFresnel * mix(0.22, 1.0, puddle) * film * uMirror * uMirrorGain * roadBorder.x * roadBorder.y);
+    outgoingLight = mix(outgoingLight, roadMirror + reflectedLight.directSpecular, reflected);
   }
 }`;
 
@@ -301,7 +304,10 @@ normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFi
     wetness.value = THREE.MathUtils.lerp(ROAD.dryWetness, 1, amount);
     rainRate.value = amount;
     roadTime.value += Math.min(Math.max(0, seconds), 0.1);
-    if (wornMalibu) retained.value = standingWater(retained.value, amount, seconds);
+    if (wornMalibu) {
+      retained.value = standingWater(retained.value, amount, seconds);
+      reflection.setWater(amount, retained.value);
+    }
   } };
 }
 
