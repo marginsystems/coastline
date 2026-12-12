@@ -1,3 +1,5 @@
+import { solarShade, wallFittings } from './facade-fittings.ts';
+import { condenserBox, condenserFinish } from './condenser.ts';
 import { onGround } from '../ground-layers.ts';
 import { harborApron, paintLoadingZones, paveHarbor } from './harbor-paving.ts';
 import { gardenGeometry, gardenMaterial, displayGarden } from './window-gardens.ts';
@@ -58,8 +60,8 @@ export const BUILDINGS = {
     house: [0xead9c3, 0xc3d3ca, 0xf2e4cc],
     shop: [0xd9b8a0, 0xe4dcc8, 0xb2c9bf],
     cafe: [0xd7ddd2, 0xe1d0b1],
-    office: [0xb4bec4, 0xd4cab8, 0xa8b6be],
-    tower: [0xc6c8be, 0x9faab6, 0xc2b7ac],
+    office: [0xb9cfc9, 0xe5c4a5, 0x889995, 0xe9d9bd, 0x9da3a6],
+    tower: [0xdac8ae, 0xa1b4b5, 0xcf9374, 0xe0dbca, 0x98aba7],
     warehouse: [0x99a7b0, 0xc4b59b, 0xb29686],
     garage: [0xafa696],
   },
@@ -72,11 +74,8 @@ export const BUILDINGS = {
   occupiedShare: 0.34,
   retailLightShare: 0.73,
   cornerDamageShare: 0.042,
-  graffitiShare: 0.86,
+  graffitiShare: 0.38,
   graffitiOutset: 0.025,
-  graffitiHeight: 1.48,
-  graffitiWidth: 4.1,
-  graffitiY: 1.52,
   graffitiSideShare: 0.16,
   storeMarkSideShare: -0.27,
   crackSize: [0.55, 0.5],
@@ -127,7 +126,7 @@ function isWallBackedPane(piece: Piece, block: Block): boolean {
   const position = Math.abs(nx) > 0.5 ? piece.x : piece.z;
   return Math.abs(position - edge) < BUILDINGS.facadePaneWallGap;
 }
-const empty = (): Pieces => ({ garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
+const empty = (): Pieces => ({ condenser: [], garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
 const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => {
   const colours = BUILDINGS.walls[kind];
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
@@ -144,7 +143,8 @@ function facade(
     const v = depth / 2 + outset;
     parts.push({ kind, x: x + u * cosine + v * sine, y, z: z - u * sine + v * cosine, yaw, size, tint, pitch, planted });
   };
-  const add = facadeParts(out), addNear = facadeParts(near);
+  const fittings = wallFittings(span, appliedHeight, entryWidth, facadeParts(out), facadeParts(near));
+  const { add, near: addNear } = fittings;
   for (const unit of units ?? []) {
     shopfrontPieces({ add, last: () => out.at(-1), link: (pane, glass) => { windowParts.set(pane, glass); windowParts.set(glass, pane); } }, unit);
   }
@@ -195,9 +195,7 @@ function facade(
   };
   if ((entryWidth > 0 || (!front && (kind === 'warehouse' || kind === 'tower' || kind === 'office' || kind === 'shop' || kind === 'cafe') && random() < BUILDINGS.graffitiShare)) && span > FACADE.bayWidth) {
     const tagU = entryWidth > 0 ? span * BUILDINGS.storeMarkSideShare : span >= 24 ? span * 0.04 : span * BUILDINGS.graffitiSideShare;
-    if (!muralBay || Math.abs(tagU - muralBay.u) >= (muralBay.width + BUILDINGS.graffitiWidth) / 2 + 0.45) {
-      addNear('mark', tagU, BUILDINGS.graffitiY, BUILDINGS.graffitiOutset, [BUILDINGS.graffitiWidth, BUILDINGS.graffitiHeight, 1], 0xffffff);
-    }
+    fittings.graphic(tagU);
   }
   if (!front && !home && units === null && entryWidth === 0 && span > FACADE.bayWidth * 1.2) {
     add('wall', 0, 0.36, 0.045, [span + 0.06, 0.72, 0.09], fascia);
@@ -206,16 +204,11 @@ function facade(
     }
     if (appliedHeight >= 6.5) add('wall', 0, 4.35, 0.085, [span + 0.12, 0.22, 0.18], stone);
     const conduitU = span * -0.42;
-    add('metal', conduitU, appliedHeight * 0.48, 0.085, [0.12, appliedHeight * 0.94, 0.12], rail);
-    add('metal', conduitU + 0.18, appliedHeight * 0.34, 0.075, [0.07, appliedHeight * 0.66, 0.07], BUILDINGS.hvacTint);
-    if (!muralBay || Math.abs(conduitU + 0.62 - muralBay.u) >= muralBay.width / 2 + 0.42) {
-      addNear('metal', conduitU + 0.62, 1.52, 0.14, [0.68, 0.86, 0.26], BUILDINGS.hvacTint);
-    }
+    add('metal', conduitU, appliedHeight * 0.48, 0.06, [0.12, appliedHeight * 0.94, 0.12], rail);
+    add('metal', conduitU + 0.18, appliedHeight * 0.34, 0.035, [0.07, appliedHeight * 0.66, 0.07], BUILDINGS.hvacTint);
+    fittings.panel(conduitU + 0.62);
     const acU = muralBay ? (muralBay.u >= 0 ? -span * 0.34 : span * 0.34) : span * 0.34;
-    if (!muralBay || Math.abs(acU - muralBay.u) >= muralBay.width / 2 + 1.15) {
-      addNear('metal', acU, 3.25, 0.24, [1.08, 0.74, 0.46], BUILDINGS.hvacTint);
-      addNear('metal', acU - 0.18, 3.25, 0.48, [0.52, 0.52, 0.03], rail);
-    }
+    fittings.condenser(acU);
   }
   if (kind === 'warehouse') {
     placeMural();
@@ -236,7 +229,7 @@ function facade(
       add('metal', u, 4.5, 0.8, [wide + 0.5, 0.16, 1.6], rail);
       add(i % 2 === 0 ? 'lit' : 'glass', u, appliedHeight * 0.73, 0.14, [wide, 0.9, 0.12], i % 2 === 0 ? lit() : BUILDINGS.windowDark);
     }
-    return;
+    return fittings.finish();
   }
   if (face === 'rear' && home) {
     const { rearGlazingShare, rearGlassHeight, rearGlassSill, rearBackset, rearFrame, rearFrameDepth, rearBalconySize } = BUILDINGS;
@@ -261,7 +254,7 @@ function facade(
         add('metal', u, level + BUILDINGS.railHeight / 2, reach, [rearFrame, BUILDINGS.railHeight, rearFrame], home.door);
       }
     }
-    return;
+    return fittings.finish();
   }
   if (!front && !units && (kind === 'shop' || kind === 'house')) {
     const windowY = appliedHeight * 0.53;
@@ -270,7 +263,7 @@ function facade(
       && windowY - 0.62 < 2.55 + muralBay.width / 4.8;
     if (muralBay && !windowOverlapsMural) placeMural();
     add('glass', 0, windowY, 0.05, [span * 0.18, 1.18, 0.08], BUILDINGS.windowDark);
-    return;
+    return fittings.finish();
   }
   const suites = seededRandom(Math.round(tone * 0x5ffebc21));
   const serviceEvery = BUILDINGS.officeServiceEvery[form] ?? BUILDINGS.officeServiceEvery[0];
@@ -333,6 +326,9 @@ function facade(
       if (!resident) {
         add(warm ? 'lit' : 'glass', u, y, 0.065, [w, h, 0.08], paneTint ?? BUILDINGS.windowDark);
         pane = out.at(-1);
+      }
+      if (!balcony && floor > 0 && (kind === 'tower' || kind === 'office')) {
+        solarShade(add, addNear, tone, bay, column, u, y, w, h, appliedHeight);
       }
       const surround = resident || retail ? [] : windowSurround(character, w, h);
       for (const piece of surround) addNear('wall', u + piece.u, y + piece.y, piece.outset, piece.size, revealTint);
@@ -411,13 +407,13 @@ function facade(
     const vents = 1 + Math.floor(random() * Math.min(3, floors));
     for (let i = 0; i < vents; i++) {
       const at = (random() - 0.5) * span * 0.6, level = (Math.floor(random() * floors) + 0.72) * floorHeight;
-      add('metal', at, level, 0.06, [0.9, 0.55, 0.12], BUILDINGS.hvacTint);
-      for (let slat = -1; slat <= 1; slat++) add('metal', at, level + slat * 0.15, 0.13, [0.82, 0.05, 0.06], rail);
+      if (!units) fittings.vent(at, level);
     }
   }
   if (front && home) {
     rainGutter(add, span, appliedHeight, home.trim, tone < BUILDINGS.gutterSideSwitch ? -1 : 1);
   }
+  fittings.finish();
 }
 export function detailEnds(reach: number): { readonly facade: number; readonly rooms: number } {
   const middle = BUILDINGS.detailFadeMetres / 2;
@@ -553,7 +549,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   group.add(...overlays);
   overlays.push(...shopStreet.overlays);
   const mats: Record<MaterialKey, THREE.Material> = {
-    sign: shopSignMaterial(homeCount),
+    condenser: condenserFinish(), sign: shopSignMaterial(homeCount),
     wall: townMasonry(),
     stucco: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     brick: townMasonry(MASONRY_TILE.brick, 'brick'),
@@ -579,7 +575,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const detailMats = new Map<MaterialKey, THREE.Material>();
   const make = (kind: MaterialKey, count: number, distant: boolean): THREE.InstancedMesh => {
     const isDecal = kind === 'crack' || kind === 'mark' || kind === 'mural';
-    const shared = kind === 'garden' ? gardenGeometry() : kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' || kind === 'interior' ? decal : box;
+    const shared = kind === 'condenser' ? condenserBox() : kind === 'garden' ? gardenGeometry() : kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' || kind === 'interior' ? decal : box;
     const pane = isPane(kind);
     const geometry = distant && !pane && kind !== 'window' ? shared : shared.clone();
     let material = mats[kind];

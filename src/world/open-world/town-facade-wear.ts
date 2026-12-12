@@ -22,7 +22,9 @@ const WEAR = {
     [[314, 60], [302, 132]],
     [[366, 58], [358, 128]],
     [[388, 124], [396, 60], [424, 56], [438, 76], [424, 106], [388, 124]],
-    [[82, 152], [208, 142], [342, 146], [426, 132]],
+    [[488, 47], [458, 52], [448, 121], [484, 114]],
+    [[456, 85], [478, 81]],
+    [[82, 152], [208, 142], [342, 146], [478, 132]],
   ],
   drips: [[44, 132, 34], [128, 132, 26], [190, 128, 42], [304, 130, 38], [392, 122, 28], [422, 132, 22]],
 } as const;
@@ -148,13 +150,6 @@ export function facadeWearTexture(kind: FacadeWear): THREE.CanvasTexture {
       stroke(context, [middle, [middle[0] + dx * WEAR.branchAlong - dy * WEAR.branchAcross, middle[1] + dy * WEAR.branchAlong + dx * WEAR.branchAcross]]);
     }
   } else {
-    context.fillStyle = 'rgba(232,216,184,0.86)';
-    context.fillRect(448, 34, 48, 66);
-    context.fillStyle = 'rgba(210,74,56,0.82)';
-    context.fillRect(452, 42, 40, 18);
-    context.fillStyle = 'rgba(34,42,54,0.78)';
-    context.fillRect(454, 66, 36, 8);
-    context.fillRect(454, 78, 28, 6);
     context.fillStyle = 'rgba(42,138,154,0.82)';
     context.fillRect(10, 42, 34, 48);
     context.fillStyle = 'rgba(244,234,210,0.85)';
