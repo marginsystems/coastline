@@ -417,7 +417,7 @@ async function boot(): Promise<void> {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
       phone.step(openWorld.activity.pedestrians);
-      const input = controls.sample(true, false, isDriving, firstSubstep);
+      const input = controls.sample(!garageSession.mapOpen, false, isDriving, firstSubstep);
       if (phone.open) buildKind = null;
       const sampled = phone.open ? { ...input, b: input.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) } : input;
       const buildMasked = buildKind && modeKind === 'on-foot'
@@ -758,7 +758,7 @@ async function boot(): Promise<void> {
       sim, focusX, focusZ, focusYaw, isDriving && heroVeh ? heroVeh.air.surface : sim.world.surfaceAt(focusX, focusZ),
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots,
     );
-    combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint, dt);
+    combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint ?? garageSession.gpsWaypoint(sim.world.groundAt), dt);
     streakCallout.update(dt);
     lobbyBoard.update(net.state === 'online', {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,

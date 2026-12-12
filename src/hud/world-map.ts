@@ -1,0 +1,583 @@
+import { clamp } from '../../sim/math.ts';
+import type { Road } from '../../sim/world/roads.ts';
+import { shoreAt, type World as MalibuWorld } from '../../sim/world/world.ts';
+import type { MapDot } from './world-hud.ts';
+import {
+  WORLD_MAP,
+  basePixelsPerMetre,
+  buildMapPois,
+  clampMapCenter,
+  describeCustomPin,
+  estimateEtaSeconds,
+  findClosestPoi,
+  formatMapDistance,
+  mapPixelToWorld,
+  matchesMapFilter,
+  playerMapHeadingRadians,
+  worldToMapPixel,
+  type MapFilter,
+  type MapPoi,
+  type MapViewState,
+} from './world-map-math.ts';
+import '../styles/world-map.css';
+
+export { WORLD_MAP, type MapFilter, type MapPoi } from './world-map-math.ts';
+
+export interface WorldMapFrame {
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly route: readonly (readonly [number, number])[] | null;
+  readonly destination: string;
+  readonly pinX: number | null;
+  readonly pinZ: number | null;
+  readonly metres: number | null;
+  readonly dots: readonly MapDot[];
+  readonly elapsed: number;
+}
+
+export interface WorldMapHooks {
+  onSelectPin(x: number, z: number, label: string, presetId?: string): void;
+  onClearPin(): void;
+  onClickSound(): void;
+  onClose?(): void;
+}
+
+export interface WorldMapOverlay {
+  readonly element: HTMLElement;
+  readonly open: boolean;
+  toggle(): void;
+  close(): void;
+  update(frame: WorldMapFrame): void;
+}
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ''): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function drawStaticAtlas(world: MalibuWorld): { readonly canvas: HTMLCanvasElement; readonly minX: number; readonly minZ: number } {
+  const { minX, maxX, minZ, maxZ } = world.map.bounds;
+  const margin = WORLD_MAP.atlasMargin;
+  const scale = WORLD_MAP.atlasScale;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil((maxX - minX + margin * 2) * scale);
+  canvas.height = Math.ceil((maxZ - minZ + margin * 2) * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { canvas, minX: minX - margin, minZ: minZ - margin };
+  const px = (x: number): number => (x - minX + margin) * scale;
+  const pz = (z: number): number => (z - minZ + margin) * scale;
+
+  ctx.fillStyle = '#121923';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (const mound of world.mounds) {
+    ctx.fillStyle = 'rgba(56, 82, 62, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(px(mound.x), pz(mound.z), mound.rx * scale, mound.rz * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  const stepX = 24;
+  ctx.moveTo(0, canvas.height);
+  for (let wx = minX - margin; wx <= maxX + margin; wx += stepX) {
+    ctx.lineTo(px(wx), pz(shoreAt(world.map, wx) - 24));
+  }
+  ctx.lineTo(canvas.width, canvas.height);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(184, 158, 114, 0.28)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(0, canvas.height);
+  for (let wx = minX - margin; wx <= maxX + margin; wx += stepX) {
+    ctx.lineTo(px(wx), pz(shoreAt(world.map, wx)));
+  }
+  ctx.lineTo(canvas.width, canvas.height);
+  ctx.closePath();
+  const seaGrad = ctx.createLinearGradient(0, pz(world.map.shoreZ - 30), 0, canvas.height);
+  seaGrad.addColorStop(0, 'rgba(32, 92, 126, 0.72)');
+  seaGrad.addColorStop(1, 'rgba(12, 42, 68, 0.92)');
+  ctx.fillStyle = seaGrad;
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(218, 228, 242, 0.11)';
+  for (const block of world.blocks) {
+    ctx.fillRect(px(block.minX), pz(block.minZ), (block.maxX - block.minX) * scale, (block.maxZ - block.minZ) * scale);
+  }
+
+  const drawRoad = (road: Road): void => {
+    ctx.strokeStyle = WORLD_MAP.roadColour[road.kind];
+    ctx.lineWidth = Math.max(1.5, road.halfWidth * 2 * scale * WORLD_MAP.roadScale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    road.samples.forEach((sample, i) => (i === 0 ? ctx.moveTo(px(sample.x), pz(sample.z)) : ctx.lineTo(px(sample.x), pz(sample.z))));
+    if (road.closed) ctx.closePath();
+    ctx.stroke();
+  };
+  for (const road of world.roads) if (road.kind !== 'highway') drawRoad(road);
+  for (const road of world.roads) if (road.kind === 'highway') drawRoad(road);
+  return { canvas, minX: minX - margin, minZ: minZ - margin };
+}
+
+export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: WorldMapHooks): WorldMapOverlay {
+  const pois = buildMapPois(world);
+  const bounds = world.map.bounds;
+  const worldSpanX = bounds.maxX - bounds.minX + WORLD_MAP.atlasMargin * 2;
+  const worldSpanZ = bounds.maxZ - bounds.minZ + WORLD_MAP.atlasMargin * 2;
+  let atlas: { readonly canvas: HTMLCanvasElement; readonly minX: number; readonly minZ: number } | null = null;
+
+  const root = make('div', 'wm-backdrop');
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  root.setAttribute('aria-label', 'Malibu World Map');
+  root.setAttribute('aria-hidden', 'true');
+
+  const shell = make('div', 'wm-shell');
+  const stageWrap = make('div', 'wm-stage');
+  const canvas = make('canvas', 'wm-canvas');
+  const controlsBar = make('div', 'wm-controls');
+  const zoomInBtn = make('button', 'wm-ctrl-btn', '+');
+  const zoomOutBtn = make('button', 'wm-ctrl-btn', '−');
+  const centerBtn = make('button', 'wm-ctrl-btn', '◎');
+  zoomInBtn.type = zoomOutBtn.type = centerBtn.type = 'button';
+  zoomInBtn.title = 'Zoom in';
+  zoomOutBtn.title = 'Zoom out';
+  centerBtn.title = 'Center on player';
+  controlsBar.append(zoomInBtn, zoomOutBtn, centerBtn);
+
+  const compass = make('div', 'wm-compass', 'N');
+  const cursorTag = make('div', 'wm-cursor-tag', 'Malibu');
+  const hintBar = make('div', 'wm-hint', 'LEFT CLICK · SET GPS PIN  ·  RIGHT CLICK · CLEAR  ·  DRAG · PAN  ·  SCROLL · ZOOM');
+  stageWrap.append(canvas, controlsBar, compass, cursorTag, hintBar);
+
+  const sidebar = make('aside', 'wm-sidebar');
+  const head = make('div', 'wm-head');
+  const titleWrap = make('div', 'wm-title-wrap');
+  titleWrap.append(make('div', 'wm-kicker', 'MALIBU NAVIGATION'), make('h2', 'wm-title', 'COASTLINE MAP'));
+  const closeBtn = make('button', 'wm-close', '×');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', 'Close map');
+  head.append(titleWrap, closeBtn);
+
+  const activeBox = make('div', 'wm-active');
+  const activeTitle = make('div', 'wm-active-name', 'No GPS route set');
+  const activeMeta = make('div', 'wm-active-meta', 'Click anywhere on the map or pick a spot below');
+  const clearBtn = make('button', 'wm-clear', 'Clear GPS');
+  clearBtn.type = 'button';
+  clearBtn.hidden = true;
+  activeBox.append(activeTitle, activeMeta, clearBtn);
+
+  const filterRow = make('div', 'wm-filters');
+  const filters: readonly (readonly [MapFilter, string])[] = [
+    ['all', 'All'],
+    ['garages', 'Services'],
+    ['landmarks', 'Places'],
+    ['activities', 'Events'],
+  ];
+  let activeFilter: MapFilter = 'all';
+  const filterBtns = filters.map(([id, label]) => {
+    const btn = make('button', 'wm-filter', label);
+    btn.type = 'button';
+    btn.classList.toggle('active', id === activeFilter);
+    btn.addEventListener('click', () => {
+      activeFilter = id;
+      for (const b of filterBtns) b.btn.classList.toggle('active', b.id === activeFilter);
+      rebuildList();
+      drawNow();
+      hooks.onClickSound();
+    });
+    filterRow.append(btn);
+    return { id, btn };
+  });
+
+  const list = make('div', 'wm-list');
+  sidebar.append(head, activeBox, filterRow, list);
+  shell.append(stageWrap, sidebar);
+  root.append(shell);
+  parent.append(root);
+
+  let isOpen = false;
+  let zoom: number = WORLD_MAP.minZoom;
+  let centerX = (bounds.minX + bounds.maxX) * 0.5;
+  let centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
+  let lastFrame: WorldMapFrame | null = null;
+  let hoveredPoi: MapPoi | null = null;
+  let dragging = false;
+  let dragMoved = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragOriginCenterX = 0;
+  let dragOriginCenterZ = 0;
+  let lastDrawAt = -1;
+  let lastDestKey = '';
+  let lastListAt = -1;
+  let lastCursorLabel = '';
+
+  const currentView = (): MapViewState => ({
+    centerX,
+    centerZ,
+    zoom,
+    width: Math.max(1, canvas.clientWidth || 720),
+    height: Math.max(1, canvas.clientHeight || 540),
+    worldSpanX,
+    worldSpanZ,
+  });
+
+  const resizeCanvas = (): void => {
+    const w = Math.max(1, Math.round(stageWrap.clientWidth));
+    const h = Math.max(1, Math.round(stageWrap.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextW = Math.round(w * dpr);
+    const nextH = Math.round(h * dpr);
+    if (canvas.width !== nextW || canvas.height !== nextH) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+    }
+  };
+
+  const rebuildList = (): void => {
+    const px = lastFrame?.x ?? 0;
+    const pz = lastFrame?.z ?? 0;
+    const filtered = pois
+      .filter((p) => matchesMapFilter(p.kind, activeFilter))
+      .map((p) => ({ poi: p, dist: Math.hypot(p.x - px, p.z - pz) }))
+      .sort((a, b) => a.dist - b.dist);
+    const dest = lastFrame?.destination ?? '';
+    list.replaceChildren(...filtered.map(({ poi, dist }) => {
+      const btn = make('button', 'wm-item');
+      btn.type = 'button';
+      btn.classList.toggle('active', dest === poi.label);
+      const dot = make('span', 'wm-item-dot');
+      dot.style.background = WORLD_MAP.poiColours[poi.kind];
+      const name = make('span', 'wm-item-name', poi.label);
+      const d = make('span', 'wm-item-dist', formatMapDistance(dist));
+      btn.append(dot, name, d);
+      btn.addEventListener('click', () => {
+        hooks.onSelectPin(poi.x, poi.z, poi.label, poi.id);
+        const clamped = clampMapCenter(poi.x, poi.z, bounds);
+        centerX = clamped.x;
+        centerZ = clamped.z;
+        zoom = Math.max(zoom, WORLD_MAP.focusZoom);
+        drawNow();
+      });
+      return btn;
+    }));
+  };
+
+  const drawNow = (): void => {
+    if (!isOpen || !lastFrame) return;
+    resizeCanvas();
+    if (!atlas) atlas = drawStaticAtlas(world);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const view = currentView();
+    const dpr = canvas.width / Math.max(1, view.width);
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#0d141d';
+    ctx.fillRect(0, 0, view.width, view.height);
+
+    const ppm = basePixelsPerMetre(view);
+    const topLeft = worldToMapPixel(atlas.minX, atlas.minZ, view);
+    const drawW = (atlas.canvas.width / WORLD_MAP.atlasScale) * ppm;
+    const drawH = (atlas.canvas.height / WORLD_MAP.atlasScale) * ppm;
+    ctx.drawImage(atlas.canvas, topLeft.x, topLeft.y, drawW, drawH);
+
+    if (lastFrame.route && lastFrame.route.length > 1) {
+      const trace = (colour: string, width: number): void => {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        lastFrame?.route?.forEach(([rx, rz], idx) => {
+          const pt = worldToMapPixel(rx, rz, view);
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+      };
+      trace(WORLD_MAP.routeHaloColour, WORLD_MAP.routeHaloWidth);
+      trace(WORLD_MAP.routeColour, WORLD_MAP.routeWidth);
+    }
+
+    const labelQueue: { readonly text: string; readonly x: number; readonly y: number; readonly highlight: boolean }[] = [];
+    for (const poi of pois) {
+      if (!matchesMapFilter(poi.kind, activeFilter)) continue;
+      const pt = worldToMapPixel(poi.x, poi.z, view);
+      if (pt.x < -24 || pt.x > view.width + 24 || pt.y < -24 || pt.y > view.height + 24) continue;
+      const isHover = hoveredPoi?.id === poi.id;
+      const colour = WORLD_MAP.poiColours[poi.kind];
+      const r = isHover ? 7 : 5;
+      ctx.fillStyle = 'rgba(5, 9, 16, 0.9)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r + 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (poi.kind === 'hospital') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(pt.x - 3, pt.y - 1, 6, 2);
+        ctx.fillRect(pt.x - 1, pt.y - 3, 2, 6);
+      }
+      if (isHover || zoom >= WORLD_MAP.labelZoomThreshold || poi.kind === 'garage' || poi.kind === 'hospital') {
+        labelQueue.push({ text: poi.label, x: pt.x + r + 5, y: pt.y, highlight: isHover });
+      }
+    }
+
+    for (const dot of lastFrame.dots) {
+      if (dot.kind === 'radar' || dot.kind === 'drift' || dot.kind === 'ramp' || dot.kind === 'chest') continue;
+      const pt = worldToMapPixel(dot.x, dot.z, view);
+      if (pt.x < -16 || pt.x > view.width + 16 || pt.y < -16 || pt.y > view.height + 16) continue;
+      const colour = dot.kind === 'cop'
+        ? (dot.flash && Math.floor(lastFrame.elapsed * 6) % 2 === 0 ? WORLD_MAP.dotColours.copBlue : WORLD_MAP.dotColours.cop)
+        : dot.kind === 'bounty'
+          ? WORLD_MAP.dotColours.bounty
+          : dot.kind === 'drop'
+            ? WORLD_MAP.dotColours.drop
+            : dot.kind === 'friend'
+              ? WORLD_MAP.dotColours.friend
+              : dot.kind === 'checkpoint'
+                ? WORLD_MAP.dotColours.checkpoint
+                : dot.kind === 'car'
+                  ? WORLD_MAP.dotColours.car
+                  : WORLD_MAP.dotColours.bot;
+      const r = dot.kind === 'bounty' || dot.kind === 'drop' ? 6 : 4;
+      ctx.fillStyle = 'rgba(5, 9, 16, 0.9)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r + 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.font = '700 11px var(--ui-face, sans-serif)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = 'rgba(5, 9, 16, 0.92)';
+    for (const lbl of labelQueue) {
+      ctx.strokeText(lbl.text, lbl.x, lbl.y);
+      ctx.fillStyle = lbl.highlight ? '#ffffff' : '#dbe6f5';
+      ctx.fillText(lbl.text, lbl.x, lbl.y);
+    }
+
+    if (lastFrame.pinX !== null && lastFrame.pinZ !== null) {
+      const pinPt = worldToMapPixel(lastFrame.pinX, lastFrame.pinZ, view);
+      const pulse = 0.5 + 0.5 * Math.sin(lastFrame.elapsed * WORLD_MAP.pinPulseHz * Math.PI * 2);
+      ctx.strokeStyle = `rgba(98, 228, 255, ${(0.85 - pulse * 0.5).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(pinPt.x, pinPt.y, 9 + pulse * 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#050810';
+      ctx.beginPath();
+      ctx.arc(pinPt.x, pinPt.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = WORLD_MAP.routeColour;
+      ctx.beginPath();
+      ctx.arc(pinPt.x, pinPt.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const mePt = worldToMapPixel(lastFrame.x, lastFrame.z, view);
+    ctx.save();
+    ctx.translate(mePt.x, mePt.y);
+    ctx.rotate(playerMapHeadingRadians(lastFrame.yaw));
+    ctx.fillStyle = '#050810';
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(8, 8);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(6, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  };
+
+  const applyZoom = (factor: number, pivotPx?: { readonly x: number; readonly y: number }): void => {
+    const view = currentView();
+    const before = pivotPx ? mapPixelToWorld(pivotPx.x, pivotPx.y, view) : null;
+    zoom = clamp(zoom * factor, WORLD_MAP.minZoom, WORLD_MAP.maxZoom);
+    if (before && pivotPx) {
+      const after = mapPixelToWorld(pivotPx.x, pivotPx.y, { ...view, zoom });
+      const clamped = clampMapCenter(centerX + (before.x - after.x), centerZ + (before.z - after.z), bounds);
+      centerX = clamped.x;
+      centerZ = clamped.z;
+    }
+    drawNow();
+  };
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    applyZoom(e.deltaY < 0 ? WORLD_MAP.wheelZoomStep : 1 / WORLD_MAP.wheelZoomStep, {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    });
+  }, { passive: false });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    dragMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragOriginCenterX = centerX;
+    dragOriginCenterZ = centerZ;
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const view = currentView();
+    if (dragging) {
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.hypot(dx, dy) >= WORLD_MAP.dragThresholdPx) dragMoved = true;
+      if (dragMoved) {
+        const ppm = Math.max(1e-5, basePixelsPerMetre(view));
+        const clamped = clampMapCenter(dragOriginCenterX - dx / ppm, dragOriginCenterZ - dy / ppm, bounds);
+        centerX = clamped.x;
+        centerZ = clamped.z;
+        drawNow();
+      }
+      return;
+    }
+    const worldPt = mapPixelToWorld(px, py, view);
+    const snapMetres = WORLD_MAP.poiSnapPx / Math.max(1e-5, basePixelsPerMetre(view));
+    const visiblePois = pois.filter((p) => matchesMapFilter(p.kind, activeFilter));
+    const nextHover = findClosestPoi(visiblePois, worldPt.x, worldPt.z, snapMetres);
+    const nextLabel = nextHover ? nextHover.label : describeCustomPin(world, worldPt.x, worldPt.z).replace(/^Pin · /, '');
+    if (nextLabel !== lastCursorLabel) {
+      lastCursorLabel = nextLabel;
+      cursorTag.textContent = nextLabel;
+    }
+    if (nextHover?.id !== hoveredPoi?.id) {
+      hoveredPoi = nextHover;
+      canvas.style.cursor = nextHover ? 'pointer' : 'crosshair';
+      drawNow();
+    }
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (dragMoved || e.button !== 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const view = currentView();
+    const worldPt = mapPixelToWorld(e.clientX - rect.left, e.clientY - rect.top, view);
+    const snapMetres = WORLD_MAP.poiSnapPx / Math.max(1e-5, basePixelsPerMetre(view));
+    const visiblePois = pois.filter((p) => matchesMapFilter(p.kind, activeFilter));
+    const snapped = findClosestPoi(visiblePois, worldPt.x, worldPt.z, snapMetres);
+    if (snapped) {
+      hooks.onSelectPin(snapped.x, snapped.z, snapped.label, snapped.id);
+    } else {
+      hooks.onSelectPin(worldPt.x, worldPt.z, describeCustomPin(world, worldPt.x, worldPt.z));
+    }
+    drawNow();
+  });
+
+  canvas.addEventListener('pointercancel', () => {
+    dragging = false;
+  });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    hooks.onClearPin();
+    drawNow();
+  });
+
+  zoomInBtn.addEventListener('click', () => { applyZoom(WORLD_MAP.buttonZoomStep); hooks.onClickSound(); });
+  zoomOutBtn.addEventListener('click', () => { applyZoom(1 / WORLD_MAP.buttonZoomStep); hooks.onClickSound(); });
+  centerBtn.addEventListener('click', () => {
+    if (lastFrame) {
+      const clamped = clampMapCenter(lastFrame.x, lastFrame.z, bounds);
+      centerX = clamped.x;
+      centerZ = clamped.z;
+      zoom = Math.max(zoom, WORLD_MAP.focusZoom);
+      drawNow();
+    }
+    hooks.onClickSound();
+  });
+  clearBtn.addEventListener('click', () => { hooks.onClearPin(); drawNow(); });
+  closeBtn.addEventListener('click', () => setOpen(false));
+  root.addEventListener('click', (e) => { if (e.target === root) setOpen(false); });
+
+  const setOpen = (next: boolean): void => {
+    if (isOpen === next) return;
+    isOpen = next;
+    root.classList.toggle('open', isOpen);
+    root.setAttribute('aria-hidden', String(!isOpen));
+    hooks.onClickSound();
+    if (isOpen) {
+      if (typeof document !== 'undefined') document.exitPointerLock?.();
+      if (lastFrame) {
+        const clamped = clampMapCenter(lastFrame.x, lastFrame.z, bounds);
+        centerX = clamped.x;
+        centerZ = clamped.z;
+      }
+      zoom = WORLD_MAP.openZoom;
+      rebuildList();
+      drawNow();
+    } else {
+      dragging = false;
+      hoveredPoi = null;
+      hooks.onClose?.();
+    }
+  };
+
+  return {
+    element: root,
+    get open() { return isOpen; },
+    toggle() { setOpen(!isOpen); },
+    close() { setOpen(false); },
+    update(frame) {
+      lastFrame = frame;
+      if (!isOpen) return;
+      const destKey = `${frame.destination}|${frame.metres !== null ? Math.round(frame.metres / 10) : -1}|${frame.pinX !== null ? Math.round(frame.pinX) : 'x'}|${frame.pinZ !== null ? Math.round(frame.pinZ) : 'z'}|${frame.route?.length ?? 0}`;
+      let forceDraw = false;
+      if (destKey !== lastDestKey) {
+        lastDestKey = destKey;
+        forceDraw = true;
+        const hasRoute = frame.destination.length > 0 && frame.metres !== null;
+        activeTitle.textContent = hasRoute ? frame.destination : 'No GPS route set';
+        activeMeta.textContent = hasRoute && frame.metres !== null
+          ? `${formatMapDistance(frame.metres)}  ·  ~${estimateEtaSeconds(frame.metres)}s drive`
+          : 'Click anywhere on the map or pick a spot below';
+        clearBtn.hidden = !hasRoute;
+        rebuildList();
+      }
+      if (frame.elapsed - lastListAt > WORLD_MAP.listRefreshSeconds) {
+        lastListAt = frame.elapsed;
+        rebuildList();
+      }
+      if (forceDraw || frame.elapsed - lastDrawAt >= WORLD_MAP.redrawSeconds) {
+        lastDrawAt = frame.elapsed;
+        drawNow();
+      }
+    },
+  };
+}
