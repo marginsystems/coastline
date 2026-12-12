@@ -59,3 +59,16 @@ test('the draw finishes inside the existing slot switch interval', () => {
     assert.ok(Math.abs(ready.lowered) < 0.025);
   }
 });
+
+test('holster lowers the old model, draws from the hip and never leaks a model into a seat', () => {
+  const motion = createEquipmentMotion();
+  motion.update(0, 'ar', true, false, false);
+  const lower = motion.update(0.05, null, true, false, false);
+  assert.equal(lower.shown, 'ar');
+  assert.ok(lower.lowered > 0.25 && lower.lowered < 1);
+  assert.equal(motion.update(0.12, null, true, false, false).shown, null);
+  const draw = motion.update(0.02, 'shotgun', true, false, false);
+  assert.equal(draw.shown, 'shotgun');
+  assert.ok(draw.lowered > 0.65);
+  assert.equal(motion.update(0.01, 'shotgun', false, false, false).shown, null);
+});

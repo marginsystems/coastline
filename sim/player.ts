@@ -5,6 +5,7 @@ import { WORLD_PHYS, type World } from './world.ts';
 
 export const MOVE = {
   walkSpeed: 5.4,
+  casualSpeed: 1.65,
   backSpeed: 4.6,
   sprintSpeed: 7.8,
   crouchSpeed: 2.8,
@@ -116,6 +117,8 @@ export interface PlayerState {
   sprinting: boolean;
   swimming: boolean;
   wishing: boolean;
+  gesture: 'dance' | 'talk' | 'fold' | null;
+  walking: boolean;
   airTime: number;
   jumpEvent: boolean;
   landSpeed: number;
@@ -137,7 +140,7 @@ export function createPlayerState(x: number, y: number, z: number, yaw = 0): Pla
   return {
     x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0,
     grounded: true, crouched: false, sliding: false, sprinting: false, swimming: false,
-    wishing: false, airTime: 0, jumpEvent: false, landSpeed: 0, mantle: null, ragdoll: null,
+    gesture: null, walking: false, wishing: false, airTime: 0, jumpEvent: false, landSpeed: 0, mantle: null, ragdoll: null,
     chute: 'none', chuteLocked: false, coyote: 0, jumpBuf: 0, slideTimer: 0,
     height: MOVE.standHeight, hp: MOVE.maxHp, shield: 0, alive: true, mode: { kind: 'on-foot' },
   };
@@ -157,6 +160,8 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
   p.sliding = false;
   p.sprinting = false;
   p.swimming = false;
+  p.gesture = null;
+  p.walking = false;
   p.wishing = false;
   p.airTime = 0;
   p.jumpEvent = false;
@@ -212,7 +217,10 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   const g = world.groundAt(p.x, p.z);
   if (ny <= g) {
     p.y = g;
-    if (p.vy < -3.2) {
+    if (!p.alive) {
+      p.vx = p.vy = p.vz = rd.spin = 0;
+      p.grounded = true;
+    } else if (p.vy < -3.2) {
       p.vy = -p.vy * 0.32;
       p.vx *= 0.72;
       p.vz *= 0.72;
@@ -440,6 +448,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     let targetSpeed: number = fwdInput < 0 ? MOVE.backSpeed : MOVE.walkSpeed;
     if (p.sprinting) targetSpeed = MOVE.sprintSpeed;
     else if (p.crouched) targetSpeed = MOVE.crouchSpeed;
+    else if (p.walking) targetSpeed = MOVE.casualSpeed;
     else if (ads || healingSlow) targetSpeed = MOVE.adsSpeed;
     const accel = p.grounded ? MOVE.groundAccel : MOVE.airAccel;
     const targetVx = wishX * targetSpeed;

@@ -187,7 +187,7 @@ export function completeHealUse(
 }
 
 export function swapWeaponSlot(inv: Inventory): boolean {
-  if (inv.activeSlot > 2) {
+  if (inv.activeSlot === 0 || inv.activeSlot > 2) {
     const preferred = inv.lastWeaponSlot + 1;
     return selectHotbar(inv, preferred) || selectHotbar(inv, preferred === 1 ? 2 : 1);
   }

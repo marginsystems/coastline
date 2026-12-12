@@ -6,18 +6,18 @@ import type { LocomotionTier, TierWeights } from './locomotion.ts';
 const SECTORS = [
   { name: 'F', yaw: 0, reach: 1, width: 0.068, stagger: 0, fold: 1 },
   { name: 'FL', yaw: 0.46, reach: 0.94, width: 0.081, stagger: -0.027, fold: 0.9 },
-  { name: 'L', yaw: 0.49, reach: 0.725, width: 0.133, stagger: -0.074, fold: 0.33 },
+  { name: 'L', yaw: 0.49, reach: 0.76, width: 0.12, stagger: -0.074, fold: 0.33 },
   { name: 'BL', yaw: -0.42, reach: 0.84, width: 0.094, stagger: 0.037, fold: 0.39 },
   { name: 'B', yaw: 0, reach: 0.9, width: 0.083, stagger: 0, fold: 0.46 },
   { name: 'BR', yaw: 0.42, reach: 0.84, width: 0.094, stagger: -0.037, fold: 0.39 },
-  { name: 'R', yaw: -0.49, reach: 0.725, width: 0.133, stagger: 0.074, fold: 0.33 },
+  { name: 'R', yaw: -0.49, reach: 0.76, width: 0.12, stagger: 0.074, fold: 0.33 },
   { name: 'FR', yaw: -0.46, reach: 0.94, width: 0.081, stagger: 0.027, fold: 0.9 },
 ] as const;
 
 const CYCLES = {
   walk:   { stride: 1.53, duty: 0.48, hip: 0.849, lift: 0.114, roll: 0.40, bob: 0.025, wind: 0.11, pitch: 0.30, sway: 0.032, width: 0.022 },
-  jog:    { stride: 3.64, duty: 0.18, hip: 0.809, lift: 0.26, roll: 0.87, bob: 0.065, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
-  sprint: { stride: 4.5, duty: 0.15, hip: 0.799, lift: 0.345, roll: 1.04, bob: 0.078, wind: 0.19, pitch: 0.50, sway: 0.019, width: -0.003 },
+  jog:    { stride: 3.36, duty: 0.204, hip: 0.797, lift: 0.297, roll: 0.87, bob: 0.065, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
+  sprint: { stride: 4.18, duty: 0.166, hip: 0.79, lift: 0.376, roll: 1.04, bob: 0.078, wind: 0.19, pitch: 0.50, sway: 0.019, width: -0.003 },
   crouch: { stride: 1.65, duty: 0.4, hip: 0.525, lift: 0.13, roll: 0.32, bob: 0.027, wind: 0.11, pitch: 0.59, sway: 0.043, width: 0.048 },
 } as const;
 

@@ -282,3 +282,20 @@ test('destroying a Malibu police cruiser with gunfire awards Cruiser Takedown ca
   assert.equal(h.cash, cashBefore + BOUNTY_RULES.copTakedownReward);
   assert.ok(sim.police.heat.level >= 1, 'destroying a cruiser on foot must trigger police heat');
 });
+
+test('an ordinary grounded elimination stops movement without launching the body', () => {
+  const sim = createCoastlineSim({ seed: 42, startInCar: false });
+  const h = sim.primaryHuman();
+  const p = h.player;
+  p.vx = 4;
+  p.vz = 2;
+  p.sliding = true;
+  p.grounded = true;
+  const { x, z } = p;
+  applyCombatDamage(2, 'Opponent', h, 300, 'AR', false, sim.vehicles, sim.loot, () => {}, [], x - 4, z - 3);
+  assert.equal(p.alive, false);
+  assert.equal(p.ragdoll, null);
+  assert.equal(p.sliding, false);
+  for (let i = 0; i < sim.tickHz; i++) sim.step(new Map());
+  assert.deepEqual([p.x, p.z, p.vx, p.vy, p.vz], [x, z, 0, 0, 0]);
+});

@@ -5,7 +5,7 @@ Open-source Malibu open-world driving and third-person shooter/builder client bu
 Coastline combines **Rainline** and **GG No Re No QQ** into one unified **Malibu City** open world with a clean split:
 
 - **In the car = Rainline:** You load straight into the Kaldera GT-5 coupe at Main Street Garage in verbatim Rainline Malibu — exact roads, curbs, traffic lights, crosswalks, pedestrians, traffic, police cruisers, drive-in garages, ocean, beach, trees, dynamic weather, standing puddles & planar reflections, storm lightning & thunder, raindrops on the lens, exhaust & wet tyre spray, FM radio, quality governor (`Ultra` default), and Rainline's `ChaseCamera` + HUD.
-- **Out of the car = GG No Re No QQ:** Press `F` to step out into the exact Quaternius CC0 `character.glb` rig with measured locomotion gait, 2-bone leg IK (`FootPlanter`), retargeted CC0 UAL2 clips (`Slide`, `Mantle`, `Chest_Open`, `Consume`, `Hit_Knockback`), 2-handed `weapons.glb` gun holds, `items.glb` heals & shields, `chest.glb` loot chests, parachuting `supply_drop.glb` supply drops, Fortnite-style **Build & Hammer** mechanics (3.2 m grid Walls, Ramps, Floors with Rapier 3D colliders), and 8 roaming armed Malibu bots.
+- **Out of the car = GG No Re No QQ:** Press `F` to step out into the exact Quaternius CC0 `character.glb` rig with measured locomotion gait, 2-bone leg IK (`FootPlanter`), retargeted CC0 UAL2 clips (`Slide`, `Mantle`, `Chest_Open`, `Consume`, `Hit_Knockback`), 2-handed `weapons.glb` gun holds, `items.glb` heals & shields, `chest.glb` loot chests, parachuting `supply_drop.glb` supply drops, Fortnite-style **Build & Hammer** mechanics (3.2 m grid Walls, Stairs, Floors with Rapier 3D colliders), and 8 roaming armed Malibu bots.
 - **Open-Source Client / Closed-Source Server:** This repository is the MIT-licensed open-source client, deterministic simulation (`sim/`), and network protocol (`net/`). The authoritative multiplayer game server lives separately in the private `marginsystems/coastline-server` repository, which pins this client as its `client/` submodule.
 
 ## Run locally
@@ -53,11 +53,13 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `P` | Toggle Malibu Live Lobby Scoreboard |
 | `Shift` / `Space` / `C` | Sprint / Jump / Crouch & Sprint-slide |
 | `F` or `E` | Board nearest car (CC0 animation), open chest or supply drop, swap weapon |
-| Left Click | Fire weapon / Use heal / Place Wall, Ramp, or Floor (Build mode) |
+| Left Click | Fire weapon / Use heal / Place Wall, Stairs, or Floor (Build mode) |
 | Right Click | Aim down sights / Swing Build Hammer to harvest & demolish (Build mode) |
 | `1`–`7` / Wheel | Hotbar slots (1–2 weapons, 3–7 heals & shields) |
 | `B` or `8` | Toggle Build Hammer mode |
-| `Z` / `X` / `V` | Select **Wall** / **Ramp** / **Floor** build piece |
+| `0` / `I` | Holster or draw / toggle walking pace |
+| `G` / `K` / `L` | Dance / gesture / fold arms. Move or press again to stop. |
+| `Z` / `X` / `V` | Select **Wall** / **Stairs** / **Floor** build piece |
 | `Q` / `R` / `E` | Select **Stairs** / **Wall** / **Floor** in build mode |
 | `T` | Rotate build piece 90° in build mode |
 | `R` | Reload weapon outside build mode |

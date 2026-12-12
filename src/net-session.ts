@@ -44,6 +44,8 @@ export function formatPeerChangeFeed(name: string, joined: boolean): string {
 }
 
 export interface RemotePoseSample {
+  readonly gesture?: PlayerState['gesture'];
+  readonly sprinting?: boolean;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -85,6 +87,8 @@ export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, 
   p.hp = sample.hp;
   p.shield = sample.shield;
   p.alive = sample.alive;
+  p.gesture = sample.gesture ?? null;
+  p.sprinting = sample.sprinting ?? false;
   p.crouched = sample.crouched;
   p.height = sample.crouched ? NET_BLEND.crouchHeight : NET_BLEND.standHeight;
   p.ragdoll = sample.ragdoll
@@ -366,7 +370,7 @@ export function createNetSession(
             {
               x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, hp: d.hp, shield: d.shield,
               alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, weapon: d.weapon,
-              crouched: d.crouched, ads: d.ads, reloading: d.reloading,
+              gesture: d.gesture, sprinting: d.sprinting, crouched: d.crouched, ads: d.ads, reloading: d.reloading,
               reloadProgress: d.driving ? 0 : d.steerOrReload,
               ragdoll: d.ragdoll, hammerActive: d.hammerActive,
               steer: d.driving ? d.steerOrReload : 0, kills: d.kills,

@@ -416,7 +416,7 @@ async function boot(): Promise<void> {
       const isDriving = modeKind === 'driving';
       const sampled = controls.sample(true, false, isDriving, firstSubstep);
       const buildMasked = buildKind && modeKind === 'on-foot'
-        ? { ...sampled, b: sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) }
+        ? { ...sampled, b: (sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P | BTN.HOLSTER_P)) | BTN.BUILD }
         : sampled;
       if (firstSubstep) net.sendInput(buildMasked);
       let stepInput = firstSubstep ? buildMasked : stripEdges(buildMasked);
@@ -549,7 +549,7 @@ async function boot(): Promise<void> {
     const driveLook = controls.readDriveLook();
     const lookBack = isDriving && driveLook.back;
     if (isDriving) cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
-    const adsHeld = (lastFrameBits & BTN.ADS) !== 0;
+    const adsHeld = (lastFrameBits & BTN.ADS) !== 0 && human.inv.reloading <= 0 && activeWeapon(human.inv) !== null;
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
     hudRoot.classList.toggle('left-shoulder', shoulderLeft);
     const activeW = activeWeapon(human.inv);
@@ -580,7 +580,7 @@ async function boot(): Promise<void> {
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
-      weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
+      gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
     });

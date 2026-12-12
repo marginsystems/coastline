@@ -20,6 +20,7 @@ const IDLE_POSE_RELEASE_SECONDS = 0.32;
 
 const SOLE = {
   heel: -0.065, toe: 0.20, halfWidth: 0.052, clearance: 0.003, reachMargin: 0.003,
+  toeRelease: 0.075,
   maxDrop: 0.24, maxStep: 0.58, kneeOut: 0.15, settleDistance: 0.085, pivotWidth: 0.085, stopWindow: 0.32, turnLimit: 0.73, swingClearance: 0.022,
 } as const;
 
@@ -325,7 +326,8 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         const floorY = I.groundY + ankleHeight + f.groundOffset;
         const swing = I.gaitDriven ? I.gaitSwing[f.side] : -1;
         const clearance = directional ? SOLE.swingClearance : SWING_CLEARANCE_M;
-        const swingLift = swing >= 0 ? floorY + FOOT_LOCKED_BELOW_LIFT_M + Math.sin(Math.PI * swing) * clearance : -Infinity;
+        const release = directional ? easeInOut(Math.min(1, Math.max(0, Math.min(swing, 1 - swing) / SOLE.toeRelease))) : 1;
+        const swingLift = swing >= 0 ? floorY + release * FOOT_LOCKED_BELOW_LIFT_M + Math.sin(Math.PI * swing) * clearance : -Infinity;
         const animClampedY = Math.max(f.anim.y + f.groundOffset, floorY);
         const y = Math.max(animClampedY, swingLift);
         const other = feet.find((o) => o !== f);
@@ -351,7 +353,8 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         }
 
         const heelDown = f.anim.y - I.groundY - ankleHeight < FOOT_LOCKED_BELOW_LIFT_M;
-        const planted = (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
+        const rolling = directional && swing >= 0 && y - floorY <= FOOT_LOCKED_BELOW_LIFT_M;
+        const planted = rolling || (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
         if (planted && !f.lock) {
           f.lock = new THREE.Vector3(f.animBall.x + f.offsetX, floorY, f.animBall.z + f.offsetZ);
           landed.push(f.side);
@@ -394,7 +397,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         if (f.lock) {
           f.offsetX = f.lock.x - f.animBall.x;
           f.offsetZ = f.lock.z - f.animBall.z;
-          aimAt(f, f.lock.x, f.lock.z, floorY);
+          aimAt(f, f.lock.x, f.lock.z, rolling ? y : floorY);
         } else {
           f.offsetX *= catchUp;
           f.offsetZ *= catchUp;

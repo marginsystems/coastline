@@ -13,7 +13,9 @@ export const CAM = {
   baseFov: 64,
   sprintFov: 70,
   boomSmooth: 18,
-  aimHz: 4.5,
+  aimHz: 5.3,
+  aimPivotRate: 42,
+  aimRollShare: 0.14,
   aimDamping: 0.9,
   rollGain: 0.13,
   rollHz: 6,
@@ -294,8 +296,8 @@ export function createHybridCamera(): HybridCamera {
         smoothBoom = wantBoom;
         zoom.reset(wantBoom);
       } else {
-        smoothPivotY = damp(smoothPivotY, rawPivotY, CAM.stepSmooth, dt);
-        smoothSide = damp(smoothSide, targetSide, 14, dt);
+        smoothPivotY = damp(smoothPivotY, rawPivotY, aiming ? CAM.aimPivotRate : CAM.stepSmooth, dt);
+        smoothSide = damp(smoothSide, targetSide, aiming ? CAM.aimPivotRate : 14, dt);
       }
       wasDriving = false;
 
@@ -332,7 +334,7 @@ export function createHybridCamera(): HybridCamera {
       const jolt = footTrauma * footTrauma * CAM.footShakeMetres;
       camera.position.set(position.x + Math.sin(shakeClock * 59) * jolt, position.y + Math.sin(shakeClock * 47 + 1.3) * jolt, position.z + Math.sin(shakeClock * 53 + 2.1) * jolt);
       camera.lookAt(target);
-      camera.rotateZ(clamp(roll.step(0, CAM.rollHz, CAM.rollDamping, dt), -CAM.rollLimit, CAM.rollLimit) * (aiming ? 0.5 : 1));
+      camera.rotateZ(clamp(roll.step(0, CAM.rollHz, CAM.rollDamping, dt), -CAM.rollLimit, CAM.rollLimit) * (aiming ? CAM.aimRollShare : 1));
       if (Math.abs(camera.fov - (fov + fovOffset)) > 0.04) {
         camera.fov = fov + fovOffset;
         camera.updateProjectionMatrix();

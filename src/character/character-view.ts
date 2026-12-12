@@ -50,7 +50,8 @@ const SEATED_SCALE = 0.86;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
 const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
-const DEATH = { clip: 'Death01', floorLift: 0.11, liftStart: 0.65, liftDuration: 0.45 } as const;
+const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
+const DEATH = { clip: 'Death01', floorLift: 0.079, liftStart: 0.685, liftDuration: 0.59 } as const;
 
 const DIRECTIONAL = /^(walk|jog|sprint|crouch)_(F|FL|L|BL|B|BR|R|FR)$/;
 
@@ -258,6 +259,7 @@ export class CharacterRig {
     this.landTimer = Math.max(0, this.landTimer - dt);
 
     const mode = player.mode;
+    const gesture = mode.kind === 'on-foot' && player.alive && !hammerActive && !player.ragdoll ? player.gesture : null;
     const trackMotion = !useReportedMotion && mode.kind === 'on-foot' && player.alive && player.grounded
       && !player.sliding && !player.mantle && !player.ragdoll && !player.swimming && player.chute === 'none';
     const move = this.groundMotion.update(simDt, player, trackMotion);
@@ -313,7 +315,8 @@ export class CharacterRig {
       if (act && w > 0.001) targets.set(act, (targets.get(act) ?? 0) + w);
     };
 
-    const armedOnFoot = mode.kind === 'on-foot' && player.alive && !player.ragdoll && weapon !== null && !hammerActive && player.chute === 'none' && !player.swimming && !player.mantle && !openingChest && !consuming;
+    const carry = mode.kind === 'on-foot' && player.alive && !player.ragdoll && !hammerActive && player.chute === 'none' && !player.swimming && !player.mantle && !openingChest && !consuming;
+    const armedOnFoot = carry && !gesture && weapon !== null;
     const showHammer = mode.kind === 'on-foot' && player.alive && !player.ragdoll && (hammerActive || hammerSwing > 0) && player.chute === 'none' && !player.swimming && !player.mantle && !openingChest && !consuming;
     const showHeal = mode.kind === 'on-foot' && player.alive && !player.ragdoll && consuming && activeHeal !== null;
     let discreteClip: string | null = null;
@@ -339,6 +342,9 @@ export class CharacterRig {
     } else if (mode.kind === 'exiting-vehicle') {
       discreteClip = 'Sitting_Exit';
       discreteRestartKey = `exit-${mode.vehicleId}`;
+    } else if (gesture && this.actions.has(GESTURE[gesture])) {
+      discreteClip = GESTURE[gesture];
+      discreteRestartKey = gesture;
     } else if (player.chute !== 'none') {
       discreteClip = 'Jump_Loop';
       discreteRestartKey = 'chute';
@@ -441,7 +447,7 @@ export class CharacterRig {
     this.stridePose.update(dt, this.stride, player.crouched, snap, gaitDriven);
     if (this.bones.hips) {
       pose?.placeHips(this.root, this.bones.hips, this.landTimer / LOCOMOTION.landingSeconds);
-      const leanActive = mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle;
+      const leanActive = !gesture && strideActive && player.alive && player.grounded && !player.sliding && !player.mantle;
       this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive }, this.bones.hips);
     }
 
@@ -454,11 +460,11 @@ export class CharacterRig {
       }
       if (this.bones.head) this.bones.head.rotation.y += steerLean * 0.55;
     } else {
-      const aimActive = strideActive && player.chute === 'none' && !player.mantle && !player.swimming && !player.sliding && !openingChest && !consuming;
+      const aimActive = !gesture && strideActive && player.chute === 'none' && !player.mantle && !player.swimming && !player.sliding && !openingChest && !consuming;
       this.chestAim.apply(dt, {
         active: aimActive, snap, yaw: aimYaw, pitch: aimPitch, armed: armedOnFoot, ads,
         crouch: this.stridePose.crouch, move: this.stridePose.move, lateral: this.stridePose.move * this.stride.cycle.x,
-        forward: this.stride.cycle.z, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
+        forward: this.stride.cycle.z, jog: this.stride.tierWeights.jog ?? 0, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0, kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);
     }
@@ -488,10 +494,10 @@ export class CharacterRig {
     }
 
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw);
-    this.gunHold.setWeapon(weapon, this.assets.weapons);
+    this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
-    this.gunHold.update(dt, armedOnFoot, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
+    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
 
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle);
 

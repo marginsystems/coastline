@@ -175,6 +175,10 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.skipRadio();
     } else if (e.code === 'KeyR' && driving && !deps.garageSession.inGarage) {
       deps.controls.queueCommand({ kind: 'reset-car' });
+    } else if (onFoot && e.code === 'KeyI') {
+      deps.hud.toast(me.player.walking ? 'Jog' : 'Walk · Shift to sprint', 'good');
+    } else if (onFoot && e.code === 'Digit0' && !deps.getBuildKind() && !me.inv.using) {
+      deps.hud.toast(me.inv.activeSlot === 0 ? 'Draw' : 'Hands free · G Dance · K Gesture · L Fold arms', 'good');
     } else if (e.code === 'KeyU' && onFoot) {
       if (me.player.ragdoll || me.inv.using) return;
       const pick = pickQuickHeal(me.inv, me.player.hp, me.player.shield, MOVE.maxHp, MOVE.maxShield);

@@ -177,6 +177,7 @@ export function applyCombatDamage(
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
   if (!p.alive || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
+  p.gesture = null;
   const shieldBefore = p.shield;
   let remaining = amount;
   let shieldHit = false;
@@ -198,6 +199,10 @@ export function applyCombatDamage(
   });
   if (p.hp > 0) return { shieldHit, shieldBroken, killed: false };
   p.alive = false;
+  if (p.grounded && !p.ragdoll) {
+    p.vx = p.vy = p.vz = 0;
+    p.sliding = p.sprinting = p.wishing = false;
+  }
   if (p.mode.kind !== 'on-foot') {
     const vid = p.mode.vehicleId;
     const v = vehicles.find((cand) => cand.id === vid);
@@ -215,7 +220,7 @@ export function applyCombatDamage(
     distanceMetres = Math.round(rawDist);
     if (preserveRagdoll && p.ragdoll) {
       p.ragdoll.timer = Math.max(p.ragdoll.timer, COMBAT_RULES.deathRagdollDuration);
-    } else {
+    } else if (p.ragdoll || !p.grounded) {
       const d = rawDist || 1;
       launchPlayerRagdoll(
         p,

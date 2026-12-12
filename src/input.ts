@@ -81,6 +81,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let interactEEdge = false;
   let fireEdge = false;
   let swapEdge = false;
+  let actionEdges = 0;
   let slotEdge = 0;
   let lastWheelEventMs = -Infinity;
   const weaponSwapHandlers: (() => void)[] = [];
@@ -124,6 +125,11 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     else if (code === 'KeyE') interactEEdge = true;
     else if (code === 'KeyQ') swapEdge = true;
     else if (code === 'KeyY' && (canSwapShoulder ? canSwapShoulder() : !lastDriving)) shoulderLeft = !shoulderLeft;
+    else if (code === 'Digit0') actionEdges |= BTN.HOLSTER_P;
+    else if (code === 'KeyI') actionEdges |= BTN.WALK_P;
+    else if (code === 'KeyG') actionEdges |= BTN.DANCE_P;
+    else if (code === 'KeyK') actionEdges |= BTN.TALK_P;
+    else if (code === 'KeyL') actionEdges |= BTN.FOLD_P;
     else if (code === 'Digit1') slotEdge = 1;
     else if (code === 'Digit2') slotEdge = 2;
     else if (code === 'Digit3') slotEdge = 3;
@@ -291,6 +297,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         if (reloadEdge) b |= BTN.RELOAD_P;
         if (driving ? interactFEdge : (interactFEdge || interactEEdge)) b |= BTN.INTERACT_P;
         if (!driving && fireEdge) b |= BTN.FIRE_P;
+        if (!driving) b |= actionEdges;
         if (!driving && swapEdge) b |= BTN.SWAP_P;
         if (!driving && slotEdge > 0) b = withSlot(b, slotEdge);
       }
@@ -300,6 +307,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
       interactFEdge = false;
       interactEEdge = false;
       fireEdge = false;
+      actionEdges = 0;
       swapEdge = false;
       slotEdge = 0;
       const cmd = takeCommand ? cmdQueue.shift() : undefined;

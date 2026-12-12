@@ -9,6 +9,7 @@ import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
 import { createHasher } from './hash.ts';
+import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
 import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
@@ -482,6 +483,7 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           }
         }
 
+        stepExpression(p, h.inv, frame.b);
         const slotReq = pressedSlot(frame.b);
         if (slotReq >= 1 && slotReq <= 7) {
           const reqHeal = HEAL_BY_SLOT[slotReq];

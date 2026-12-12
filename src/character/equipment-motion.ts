@@ -14,7 +14,7 @@ const smooth = (t: number): number => {
 
 export function createEquipmentMotion() {
   const swap = motionSpring(), aim = motionSpring(), kick = motionSpring();
-  let shown: WeaponId | null = null, fired = false;
+  let shown: WeaponId | null = null, fired = false, initialized = false;
   return {
     get recoil() { return Math.min(MOTION.maxKick, Math.max(0, kick.value)); },
     kick(amount: number) {
@@ -22,9 +22,11 @@ export function createEquipmentMotion() {
       kick.kick(MOTION.kickVelocity * amount);
     },
     update(dt: number, wanted: WeaponId | null, visible: boolean, ads: boolean, reloading: boolean) {
-      if (!visible || !wanted || !shown || fired) {
-        shown = wanted;
-        swap.reset();
+      if (!visible || !initialized || !shown || fired) {
+        const draw = initialized && visible && wanted && !shown && !fired;
+        shown = visible ? wanted : null;
+        initialized = true;
+        swap.reset(draw ? 1 : 0);
         if (!visible) aim.reset();
         if (!visible) kick.reset();
       }
@@ -32,7 +34,7 @@ export function createEquipmentMotion() {
       let t = dt;
       while (t > 0) {
         const step = Math.min(MOTION.maxStep, t);
-        if (shown !== wanted) {
+        if (visible && shown !== wanted) {
           if (swap.step(MOTION.lowerPast, MOTION.lowerHz, 1, step) >= 1) {
             shown = wanted;
             swap.reset(1);
@@ -43,7 +45,7 @@ export function createEquipmentMotion() {
       }
       kick.step(0, MOTION.kickHz, MOTION.kickDamping, dt);
       const lowered = Math.max(-0.025, Math.min(1, swap.value));
-      const sight = aim.step(Number(visible && ads && !reloading && shown === wanted), MOTION.aimHz, MOTION.aimDamping, dt);
+      const sight = aim.step(Number(visible && !!shown && ads && !reloading && shown === wanted), MOTION.aimHz, MOTION.aimDamping, dt);
       return { shown, lowered, sight: sight * (1 - lowered), release: smooth((lowered - 0.08) / 0.62) };
     },
   };

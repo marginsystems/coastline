@@ -10,6 +10,7 @@
   font-family: 'Saira Display';
   src: url('./fonts/saira-latin.woff2') format('woff2');
   font-weight: 400 900;
+  font-stretch: 78%;
   font-variation-settings: 'wdth' 78;
   font-display: swap;
 }

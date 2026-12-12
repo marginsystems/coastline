@@ -425,7 +425,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         lastXhAmmo = nextXhAmmo;
         crosshair.dataset['ammo'] = nextXhAmmo;
       }
-      const nextXhShow = activeOnFoot && buildKind === null && p.alive && !p.ragdoll && !scopedSniper;
+      const nextXhShow = activeOnFoot && !p.gesture && curWeapon !== null && buildKind === null && p.alive && !p.ragdoll && !scopedSniper;
       if (nextXhShow !== lastXhShow) {
         lastXhShow = nextXhShow;
         crosshair.classList.toggle('show', nextXhShow);
@@ -638,7 +638,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         nextPromptText = ip.label;
       } else {
         const w = curWeapon;
-        if (reloading && w) {
+        if (p.gesture) {
+          nextPromptText = p.gesture === 'dance' ? '[G] Stop dancing' : p.gesture === 'talk' ? '[K] Stop gesturing' : '[L] Unfold arms';
+        } else if (reloading && w) {
           nextPromptText = `Reloading ${WEAPONS[w.id].name} (${h.inv.reloading.toFixed(1)}s)`;
         } else if (h.inv.using) {
           nextPromptText = `Using ${HEALS[h.inv.using.heal].name} (${h.inv.using.remaining.toFixed(1)}s)`;

@@ -106,7 +106,7 @@ export interface GunHold {
   kick(amount: number): void;
   update(
     dt: number,
-    showGun: boolean,
+    carry: boolean,
     showHammer: boolean,
     hammerSwing: number,
     showHeal: boolean,
@@ -225,7 +225,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
     kick(amount) {
       motion.kick(amount);
     },
-    update(dt, showGun, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase) {
+    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase) {
       const cp = Math.cos(pitch);
       fwd.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize();
       left.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -233,9 +233,9 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       left.crossVectors(up, fwd).normalize();
       right.copy(left).negate();
 
-      const swap = motion.update(dt, requested, showGun, ads, reloading);
+      const swap = motion.update(dt, requested, carry, ads, reloading);
       showModel(swap.shown);
-      const want = showGun && currentId !== null && currentMesh !== null;
+      const want = carry && currentId !== null && currentMesh !== null;
       holdWeight += ((want ? 1 : 0) - holdWeight) * approach(14, dt);
       lowReady += ((sprinting && !ads ? 1 : 0) - lowReady) * approach(10, dt);
       const recoilKick = motion.recoil * (1 - swap.sight * 0.34);

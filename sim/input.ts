@@ -20,11 +20,18 @@ export const BTN = {
   SHOULDER_L: 1 << 16,
   ACTIVE: 1 << 17,
   HORN: 1 << 18,
+  HOLSTER_P: 1 << 22,
+  WALK_P: 1 << 23,
+  DANCE_P: 1 << 24,
+  TALK_P: 1 << 25,
+  FOLD_P: 1 << 26,
+  BUILD: 1 << 27,
   SLOT_SHIFT: 19,
   SLOT_MASK: 7 << 19,
 } as const;
 
-export const EDGE_BITS = BTN.JUMP_P | BTN.CROUCH_P | BTN.RELOAD_P | BTN.INTERACT_P | BTN.FIRE_P | BTN.SWAP_P | BTN.SLOT_MASK;
+export const EDGE_BITS = BTN.JUMP_P | BTN.CROUCH_P | BTN.RELOAD_P | BTN.INTERACT_P | BTN.FIRE_P | BTN.SWAP_P | BTN.SLOT_MASK
+  | BTN.HOLSTER_P | BTN.WALK_P | BTN.DANCE_P | BTN.TALK_P | BTN.FOLD_P;
 
 export type SimCommand =
   | { readonly kind: 'join-br' }

@@ -241,3 +241,17 @@ test('only the wreck module and player combat write hp losses', () => {
     });
   }
 });
+
+test('a grounded lethal wreck impact stops the victim in place while survivors are thrown', () => {
+  const { sim, a } = arena();
+  const down = target(7, a.car.x - 2, a.air.y, a.car.z);
+  const standing = target(8, a.car.x - 2, a.air.y, a.car.z + 1);
+  down.player.hp = 1;
+  down.player.vx = 4;
+  a.hp = 0;
+  detonateVehicle(a, a.car.x, a.car.z - 10, { id: 9, name: 'Shooter' }, scene(sim, [down, standing], []));
+  assert.equal(down.player.alive, false);
+  assert.equal(down.player.vx, 0);
+  assert.equal(down.player.ragdoll, null);
+  assert.ok(standing.player.alive && standing.player.ragdoll);
+});
