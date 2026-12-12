@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import { createRapierPhysics } from './physics.ts';
 import { BTN } from './input.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
 import { createWorld, WORLD_PHYS, type BoxCollider } from './world.ts';
@@ -61,4 +63,36 @@ test('ragdoll resets crouch posture, clamps inside world bounds, and force-recov
   const active = stepPlayerRagdoll(p, world, 0.1);
   assert.equal(active, false, 'living player must recover after max ragdoll safety timeout');
   assert.equal(p.ragdoll, null);
+});
+
+test('slides use resolved travel at a sedan bumper and retain glancing motion', async () => {
+  await RAPIER.init();
+  const world = createWorld();
+  world.phys = createRapierPhysics(RAPIER, world.malibu);
+  const dt = 1 / 60;
+  try {
+    const y = world.groundAt(0, 220);
+    world.phys.syncVehicles([{ id: 1, x: 0, y, z: 223, yaw: 0, kind: 'sedan' }]);
+    const slide = (vx: number, vz: number) => {
+      const p = createPlayerState(0, y, 220);
+      p.vx = vx;
+      p.vz = vz;
+      p.sprinting = true;
+      const step = (edge: number) => stepPlayerOnFoot(p, { b: BTN.ACTIVE | BTN.CROUCH | edge, yaw: 0, pitch: 0 }, world, dt);
+      step(BTN.CROUCH_P);
+      for (let i = 0; i < 3 && p.sliding; i++) step(0);
+      return p;
+    };
+    const blocked = slide(0, MOVE.sprintSpeed);
+    assert.equal(blocked.sliding, false);
+    assert.equal(blocked.slideTimer, 0);
+    assert.ok(Math.abs(blocked.vz) < MOVE.slideMinSpeed);
+    const glancing = slide(5.5, 5.5);
+    assert.ok(glancing.sliding && glancing.vx > MOVE.slideMinSpeed && Math.abs(glancing.vz) < 0.1);
+    world.phys.syncVehicles([]);
+    const free = slide(0, MOVE.sprintSpeed);
+    assert.ok(free.sliding && free.vz > MOVE.sprintSpeed && free.z > 220.65);
+  } finally {
+    world.phys.dispose();
+  }
 });

@@ -14,6 +14,7 @@ export const MOVE = {
   slideStartSpeed: 11.4,
   slideMinSpeed: 4.0,
   slideDecay: 4.8,
+  slideTravelTolerance: 0.02,
   slideSlopeAccel: 14,
   groundAccel: 56,
   airAccel: 14,
@@ -516,5 +517,19 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   }
 
   p.vy -= MOVE.gravity * dt;
+  const x = p.x, z = p.z;
   resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+  if (p.sliding && dt > 0) {
+    const vx = (p.x - x) / dt, vz = (p.z - z) / dt;
+    const travel = M.hypot(vx, vz);
+    if (travel < MOVE.slideMinSpeed) {
+      p.sliding = false;
+      p.slideTimer = 0;
+      p.vx = vx;
+      p.vz = vz;
+    } else if (travel < M.hypot(p.vx, p.vz) * (1 - MOVE.slideTravelTolerance)) {
+      p.vx = vx;
+      p.vz = vz;
+    }
+  }
 }
