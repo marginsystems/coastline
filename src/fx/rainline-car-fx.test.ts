@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeCarSurfaceFx } from './rainline-car-fx.ts';
+import { computeCarSurfaceFx, computeHoodDamageFx } from './rainline-car-fx.ts';
 
 test('computeCarSurfaceFx suppresses wheel smoke, dust, spray, and skid marks while airborne', () => {
   const driftRoad = computeCarSurfaceFx(
@@ -57,4 +57,26 @@ test('computeCarSurfaceFx suppresses wheel smoke, dust, spray, and skid marks wh
     sprayRate: 0,
     canMarkSkid: false,
   });
+});
+
+test('computeHoodDamageFx progresses from steam to heavy smoke/sparks to critical flames and yields to wreck fx once destroyed', () => {
+  const clean = computeHoodDamageFx(0.2);
+  assert.equal(clean.stage, 'clean');
+  assert.equal(clean.steamRate + clean.smokeRate + clean.sparkRate + clean.flameRate, 0);
+
+  const warn = computeHoodDamageFx(0.5);
+  assert.equal(warn.stage, 'warn');
+  assert.ok(warn.steamRate > 0 && warn.smokeRate === 0 && warn.flameRate === 0);
+
+  const heavy = computeHoodDamageFx(0.75);
+  assert.equal(heavy.stage, 'heavy');
+  assert.ok(heavy.smokeRate > 0 && heavy.sparkRate > 0 && heavy.flameRate === 0);
+
+  const crit = computeHoodDamageFx(0.92);
+  assert.equal(crit.stage, 'critical');
+  assert.ok(crit.smokeRate > heavy.smokeRate && crit.sparkRate > heavy.sparkRate && crit.flameRate > 0);
+
+  const wrecked = computeHoodDamageFx(1, true);
+  assert.equal(wrecked.stage, 'clean');
+  assert.equal(wrecked.smokeRate + wrecked.flameRate, 0);
 });
