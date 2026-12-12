@@ -142,6 +142,7 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
     },
     update(dt) {
       time += dt;
+      if (live.length === 0) return;
       const w = window.innerWidth;
       const h = window.innerHeight;
       for (let i = live.length - 1; i >= 0; i--) {
