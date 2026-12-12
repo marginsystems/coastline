@@ -9,6 +9,8 @@ export const LOOSE_PROPS = {
   tangentShare: 0.3,
   maxLaunch: 24,
   friction: 7.5,
+  rollingResistance: 1.35,
+  cartTip: 4.3,
   spinPerSpeed: 0.55,
   maxSpin: 9,
   spinDecay: 2.4,
@@ -19,6 +21,8 @@ export const LOOSE_PROPS = {
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
+    gondola: 156, 'produce-stand': 96, checkout: 142, 'ice-chest': 146, 'water-pallet': 360, 'wood-pallet': 210,
+    'cart-bay': 490, 'cart-return': 109, trolley: 22, 'lot-light': 132, 'market-sign': 155,
     'parking-meter': 34, mailbox: 58, 'street-sign': 14, 'pedestrian-sign': 13, flagpole: 46, bench: 55,
     'utility-box': 94, newsbox: 28, 'menu-board': 6, 'fence-panel': 24, 'surf-rack': 37, 'flower-pot': 31,
     delineator: 4, 'awning-post': 23, 'walk-signal': 32, 'speed-camera': 47, bollard: 36, 'guide-sign': 105,
@@ -71,6 +75,9 @@ export interface LooseMotion {
 export const looseMass = (prop: Knockable): number =>
   prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : LOOSE_PROPS.masses[prop.model];
 
+export const toppleSpeed = (prop: Knockable): number =>
+  prop.kind === 'loose' && prop.model === 'trolley' ? LOOSE_PROPS.cartTip : LOOSE_PROPS.toppleSpeed;
+
 export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion): LooseMotion {
   const share = LOOSE_PROPS.carMass / (LOOSE_PROPS.carMass + looseMass(prop));
   const away = closing * (1 + LOOSE_PROPS.restitution) * share;
@@ -87,18 +94,20 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
     x: from?.x ?? prop.x, z: from?.z ?? prop.z, yaw: from?.yaw ?? prop.yaw, vx, vz,
     spin: clamp(Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
     fallX: from?.topples ? from.fallX : vx / launched, fallZ: from?.topples ? from.fallZ : vz / launched,
-    topples: (from?.topples ?? false) || closing >= LOOSE_PROPS.toppleSpeed,
+    topples: (from?.topples ?? false) || closing >= toppleSpeed(prop),
     revision: (from?.revision ?? 0) + 1, grade: from?.grade,
     elapsed: from?.topples ? from.elapsed : 0,
   };
 }
 
-export function stepLooseMotion(motion: LooseMotion, dt: number): void {
+export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number): void {
   if (looseResting(motion)) return;
   motion.elapsed += dt;
   const speed = M.hypot(motion.vx, motion.vz);
   if (speed > 0) {
-    const keep = Math.max(0, speed - LOOSE_PROPS.friction * dt) / speed;
+    const rolling = !motion.topples && prop.kind === 'loose' && prop.model === 'trolley';
+    const drag = rolling ? LOOSE_PROPS.rollingResistance : LOOSE_PROPS.friction;
+    const keep = Math.max(0, speed - drag * dt) / speed;
     motion.vx *= keep;
     motion.vz *= keep;
   }

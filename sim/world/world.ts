@@ -660,6 +660,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       return;
     }
     if (bottom >= obstacle.y + obstacle.height || bottom + height < obstacle.y) return;
+    if (body && obstacle.kind === 'fixture' && 'mountable' in obstacle && obstacle.mountable) return;
     const push = pushOutOfObstacle(obstacle, x, z, radius, body);
     if (!push || !body) consider(push);
     else if (bench) consider({ ...push, bench });

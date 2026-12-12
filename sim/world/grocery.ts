@@ -1,5 +1,6 @@
 import { M } from '../dmath.ts';
-import { boxFixture, planStore, type Fixture, type Rect, type StoreLayout } from './grocery-store.ts';
+import type { LooseProp, LooseModel } from './loose-props.ts';
+import { GROCERY_STORE, type FixtureKind, boxFixture, planStore, type Fixture, type Rect, type StoreLayout } from './grocery-store.ts';
 import { nearestRoad, type RoadIndex } from './roads.ts';
 import type { StreetObstacle } from './street-scenery.ts';
 import type { TreeSpot } from './town-planting.ts';
@@ -38,7 +39,7 @@ export const GROCERY = {
   looseCarts: [[27.2, 63.4, 0.45], [45.6, 103.2, 1.9], [63.8, 62.6, -0.7]],
   corral: { width: 1.7, length: 4.4, height: 1.05 },
   cart: { width: 0.58, length: 0.95, height: 1.0 },
-  pole: { width: 0.3, height: 9.2 },
+  pole: { width: 0.64, height: 9.2 },
   pylon: { x: 11.5, z: 104, width: 2.4, depth: 0.5, height: 6.4, post: 0.45 },
   tree: { size: 0.72, canopy: 2.6, offset: 3.1 },
   strips: {
@@ -104,6 +105,7 @@ export interface GroceryPlan {
   readonly lots: readonly Fixture[];
   readonly trees: readonly TreeSpot[];
   readonly parked: readonly ParkedCar[];
+  readonly bodies: ReadonlyMap<Fixture, LooseProp>;
   readonly obstacles: readonly StreetObstacle[];
 }
 
@@ -172,7 +174,7 @@ function lotFixtures(stalls: readonly Stall[], islands: readonly Island[]): Fixt
     fixtures.push(boxFixture('kerb', island.minX, island.maxX, island.minZ, island.maxZ, 0, k.height));
     if (island.light) {
       const x = (island.minX + island.maxX) / 2, z = (island.minZ + island.maxZ) / 2;
-      fixtures.push(boxFixture('pole', x - G.pole.width / 2, x + G.pole.width / 2, z - G.pole.width / 2, z + G.pole.width / 2, 0, G.pole.height));
+      fixtures.push(boxFixture('pole', x - G.pole.width / 2, x + G.pole.width / 2, z - G.pole.width / 2, z + G.pole.width / 2, k.height, G.pole.height - k.height));
     }
   }
   const c = G.corral, cart = G.cart;
@@ -202,9 +204,19 @@ function planTrees(islands: readonly Island[]): TreeSpot[] {
   return trees;
 }
 
+const FIXTURE_MODELS = {
+  wall: null, glass: null, kerb: null, cooler: null,
+  shelf: 'gondola', produce: 'produce-stand', checkout: 'checkout', freezer: 'ice-chest', water: 'water-pallet',
+  firewood: 'wood-pallet', 'cart-bay': 'cart-bay', bollard: 'bollard', corral: 'cart-return', cart: 'trolley',
+  pole: 'lot-light', pylon: 'market-sign',
+} as const satisfies Record<FixtureKind, LooseModel | null>;
+
 export function fixtureObstacle(fixture: Fixture): StreetObstacle {
   const { x, y, z, yaw, width, depth, height } = fixture;
-  return { kind: 'fixture', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height };
+  const model = FIXTURE_MODELS[fixture.kind];
+  const pose = { x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height };
+  if (fixture.kind === 'kerb') return { kind: 'fixture', mountable: true, ...pose };
+  return model ? { kind: 'loose', model, ...pose } : { kind: 'fixture', ...pose };
 }
 
 export function planGrocery(index: RoadIndex): GroceryPlan {
@@ -217,15 +229,37 @@ export function planGrocery(index: RoadIndex): GroceryPlan {
     const stall = byKey.get(`${row}:${half}:${at}`);
     return stall && stall.use === 'open' ? [{ x: stall.x, z: stall.z, yaw: stall.yaw, paint }] : [];
   });
-  const solids = [...store.fixtures, ...lots];
+  const bodies = new Map<Fixture, LooseProp>();
+  const obstacles = [...store.fixtures, ...lots].map((fixture) => {
+    const body = fixtureObstacle(fixture);
+    if (body.kind === 'loose') bodies.set(fixture, body);
+    return body;
+  });
   return {
     site: G.site, lot: G.lot, lotY: G.lotY, store, stalls, islands, drives: planDrives(index), arrows: planArrows(),
-    lots, trees: planTrees(islands), parked, obstacles: solids.map(fixtureObstacle),
+    lots, trees: planTrees(islands), parked, bodies, obstacles,
   };
 }
 
 export const insideRect = (rect: Rect, x: number, z: number, margin = 0): boolean =>
   x >= rect.minX - margin && x <= rect.maxX + margin && z >= rect.minZ - margin && z <= rect.maxZ + margin;
+
+export function marketGrade(plan: GroceryPlan, x: number, z: number): number {
+  if (!insideRect(plan.site, x, z)) return 0;
+  if (z > plan.store.apron.maxZ && z < plan.lot.minZ && x >= plan.store.apron.minX && x <= plan.store.apron.maxX) {
+    if (Math.abs(x - plan.store.door.x) >= GROCERY_STORE.apron.crossingHalf) return GROCERY_STORE.apron.kerbHeight;
+    const t = (z - plan.store.apron.maxZ) / (plan.lot.minZ - plan.store.apron.maxZ);
+    return GROCERY_STORE.floorY + (plan.lotY - GROCERY_STORE.floorY) * t;
+  }
+  if (insideRect(plan.store.footprint, x, z) || insideRect(plan.store.apron, x, z)) return GROCERY_STORE.floorY;
+  if (plan.islands.some((island) => insideRect(island, x, z))) return G.kerb.height;
+  if (insideRect(plan.lot, x, z)) return plan.lotY;
+  const entry = plan.drives.find((drive) => insideRect(drive.surface, x, z));
+  if (!entry) return 0;
+  const r = entry.surface;
+  const t = entry.road === G.entries[0].road ? (r.maxX - x) / (r.maxX - r.minX) : (z - r.minZ) / (r.maxZ - r.minZ);
+  return plan.lotY + (entry.fromY - plan.lotY) * t;
+}
 
 export function groceryPaved(plan: GroceryPlan, x: number, z: number, margin = 0): boolean {
   if (insideRect(plan.lot, x, z, margin) || insideRect(plan.store.footprint, x, z, margin) || insideRect(plan.store.apron, x, z, margin)) return true;

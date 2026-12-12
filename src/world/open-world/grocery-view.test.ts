@@ -5,6 +5,7 @@ import * as THREE from 'three';
 const canvas = new Proxy({}, {
   get: (_target, key) => {
     if (key === 'canvas') return {};
+    if (key === 'createLinearGradient') return () => ({ addColorStop: () => undefined });
     if (key === 'measureText') return () => ({ width: 10 });
     return () => undefined;
   },
@@ -103,5 +104,64 @@ test('the sidewalk drops to a curb cut at both grocery entries and stays raised 
     assert.ok(at(drive.s) < 0.06, `${drive.road} cut at ${drive.s} is ${at(drive.s)}`);
     assert.ok(at(drive.s + drive.halfWidth + 6) > 0.1, `${drive.road} raised past the cut`);
     assert.ok(at(drive.s - drive.halfWidth - 6) > 0.1, `${drive.road} raised before the cut`);
+  }
+});
+
+test('all market bodies require a bound view and produce remains stocked near either end', async () => {
+  const { buildWorld } = await import('../../../sim/world/world.ts');
+  const { MALIBU } = await import('../../../sim/world/malibu.ts');
+  const { buildGrocery } = await import('./grocery-view.ts');
+  const world = buildWorld(MALIBU);
+  const plan = world.grocery;
+  assert.ok(plan);
+  const site = buildGrocery(world);
+  const fruit = site.group.getObjectByName('Saltgrass produce');
+  assert.ok(fruit);
+  for (const z of [71, -5, 71]) {
+    site.update(25, z, 0, 1);
+    assert.ok(fruit.visible);
+    site.update(25, 90, 0, 1);
+    assert.ok(!fruit.visible);
+  }
+  const cart = plan.lots.find((spot) => spot.kind === 'cart');
+  assert.ok(cart);
+  assert.ok(plan.bodies.has(cart));
+  const lots = plan.lots.filter((spot) => spot !== cart);
+  assert.throws(() => buildGrocery({ ...world, grocery: { ...plan, lots } }), /Unbound Saltgrass cart/);
+});
+
+test('rolling and tipped carts keep their wheels, handles and wire baskets aligned with the solid', async () => {
+  const { buildWorld, stepBreakableProps } = await import('../../../sim/world/world.ts');
+  const { MALIBU } = await import('../../../sim/world/malibu.ts');
+  const { knockLoose, looseBox, looseResting } = await import('../../../sim/world/loose-props.ts');
+  const { loosePoseMatrix } = await import('./loose-prop-pose.ts');
+  const { buildGrocery } = await import('./grocery-view.ts');
+  const world = buildWorld(MALIBU);
+  const plan = world.grocery;
+  assert.ok(plan);
+  const spot = plan.lots.find((f) => f.kind === 'cart');
+  assert.ok(spot);
+  const body = plan.bodies.get(spot);
+  assert.ok(body);
+  const store = buildGrocery(world);
+  const parts = ['wheels', 'handles', 'baskets'].map((name) => store.group.getObjectByName('Saltgrass cart ' + name));
+  const actual = new THREE.Matrix4(), expected = new THREE.Matrix4();
+  for (const speed of [-2.2, 9]) {
+    const hit = knockLoose(body, speed, 0, -Math.sign(speed), 0, Math.abs(speed), world.looseMotions.get(body));
+    world.looseMotions.set(body, hit);
+    assert.equal(hit.topples, speed > 0);
+    for (let step = 0; step < 330; step++) {
+      stepBreakableProps(world, 1 / 60);
+      store.update(body.x, body.z, step / 60, 1);
+      loosePoseMatrix(body, world.looseMotions.get(body), expected);
+      for (const mesh of parts) {
+        assert.ok(mesh instanceof THREE.InstancedMesh);
+        mesh.getMatrixAt(plan.lots.filter((f) => f.kind === 'corral').length * 3, actual);
+        actual.elements.forEach((v, i) => assert.ok(Math.abs(v - (expected.elements[i] ?? NaN)) < 0.00002, mesh.name));
+      }
+    }
+    const m = world.looseMotions.get(body);
+    assert.ok(m && looseResting(m));
+    assert.ok(Math.abs(looseBox(body, m).bounds.minY - plan.lotY) < 0.001);
   }
 });

@@ -36,13 +36,14 @@ test('no street prop model is placed only in render code', () => {
   }
 });
 
-test('every rendered street placement is a building, and every sim light prop has a view', () => {
+test('every rendered street placement is a building, and each street collider has a view', () => {
   const world = buildWorld(MALIBU);
   for (const spot of streetProps(world)) assert.equal(MODEL_ROLE[spot.model], 'building', `${spot.model} is rendered without a collider`);
   const loose = world.scenery.obstacles.flatMap((obstacle) => obstacle.kind === 'loose' ? [obstacle] : []);
   for (const model of ['delivery-box', 'refuse-bin', 'cafe-chair', 'cafe-table', 'lot-bin'] as const) assert.ok(loose.some((prop) => prop.model === model), `no ${model} placed`);
   const s = world.scenery.sidewalk;
   const { street } = s;
+  const market = new Set(world.grocery?.bodies.values());
   const placed = new Set([
     ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
     ...[...street.signs, ...street.pedSigns, ...street.flags, ...street.benches, ...street.meters,
@@ -50,6 +51,7 @@ test('every rendered street placement is a building, and every sim light prop ha
       ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
   ]);
   for (const prop of loose) {
+    if (market.has(prop)) continue;
     const viewed = placed.has(prop) || loosePlacement(prop) !== null || world.scenery.furniture.coffee.some((item) => item.prop === prop) || world.scenery.beachLots.some((lot) => lot.bin === prop);
     assert.ok(viewed, `${prop.model} has a collider but no view`);
   }

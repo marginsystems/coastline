@@ -1,3 +1,4 @@
+import { marketGrade } from './grocery.ts';
 import { STREET_CROSSING, TOWN, townCrossings } from './town.ts';
 import { lerp, smoothstep } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
@@ -115,6 +116,8 @@ function profileHeight(points: readonly EdgePoint[], out: number): number | null
 }
 
 export function curbHeightAt(world: WorldLayout, x: number, z: number): number {
+  const lot = world.grocery && marketGrade(world.grocery, x, z);
+  if (lot) return lot;
   const hit = nearestRoad(world.index, x, z, EDGE_SEARCH.reach);
   if (!hit || hit.road.kind !== 'street') return 0;
   const out = Math.abs(hit.lateral) - hit.road.halfWidth;

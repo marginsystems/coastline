@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { MarketBodies } from './market-bodies.ts';
+import { baskets, type Cart } from './market-cart.ts';
 import { GROCERY, type GroceryPlan, type Stall } from '../../../sim/world/grocery.ts';
 import { GROCERY_STORE, type Fixture, type Rect } from '../../../sim/world/grocery-store.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
@@ -23,16 +25,7 @@ export const GROCERY_LOT_LOOK = {
   pole: { colour: 0x4b5157, radius: 0.11, base: 0.32, baseHeight: 0.55, arm: 1.3, head: [0.95, 0.16, 0.45] },
   lamp: { colour: 0xfff0d2, day: 0.05, night: 4.2 },
   corral: { rail: 0x9aa3ab, bar: 0.05, heights: [0.55, 1.0], sign: 0x1d5aa8 },
-  cart: {
-    metal: 0xbfc4ca, handle: 0xc2312a, wheel: 0x1c1d20, nest: 0.3, perBayRow: 14,
-    frame: [
-    [-0.28, 0.28, 0.52, 0.55, -0.42, 0.36], [-0.29, -0.26, 0.55, 0.98, -0.42, 0.36], [0.26, 0.29, 0.55, 0.98, -0.42, 0.36],
-    [-0.28, 0.28, 0.55, 0.98, -0.44, -0.41], [-0.28, 0.28, 0.95, 0.98, -0.42, 0.36], [-0.28, 0.28, 0.42, 0.45, -0.36, 0.3],
-    [-0.27, -0.24, 0.1, 0.98, 0.36, 0.39], [0.24, 0.27, 0.1, 0.98, 0.36, 0.39], [-0.24, -0.21, 0.1, 0.52, -0.36, -0.33], [0.21, 0.24, 0.1, 0.52, -0.36, -0.33],
-    ],
-    handleBar: [[-0.3, 0.3, 0.99, 1.04, 0.42, 0.47]],
-    wheels: [[-0.27, -0.23, 0, 0.1, 0.36, 0.42], [0.23, 0.27, 0, 0.1, 0.36, 0.42], [-0.24, -0.2, 0, 0.1, -0.36, -0.3], [0.2, 0.24, 0, 0.1, -0.36, -0.3]],
-  },
+  cart: { nest: 0.32, perBayRow: 14 },
   pylon: { frame: 0x26463f, face: '#f6f1e4', ink: '#1f4a3f', accent: '#d2502c', cabinet: [2.4, 2.2, 0.45], post: 0.2, lift: 3.9 },
   reach: 900,
   detail: 220,
@@ -182,17 +175,17 @@ function kit(parts: readonly Span[], transforms: readonly Transform[], material:
   return mesh;
 }
 
-function cartTransforms(plan: GroceryPlan): Transform[] {
-  const carts: Transform[] = [];
+function cartTransforms(plan: GroceryPlan): Cart[] {
+  const carts: Cart[] = [];
   for (const fixture of plan.lots) {
-    if (fixture.kind === 'cart') carts.push({ x: fixture.x, y: fixture.y, z: fixture.z, yaw: fixture.yaw });
-    if (fixture.kind === 'corral') for (let i = 0; i < 3; i++) carts.push({ x: fixture.x - 1.3 + i * L.cart.nest, y: fixture.y, z: fixture.z, yaw: Math.PI / 2 });
+    if (fixture.kind === 'cart') carts.push({ owner: fixture, x: fixture.x, y: fixture.y, z: fixture.z, yaw: fixture.yaw });
+    if (fixture.kind === 'corral') for (let i = 0; i < 3; i++) carts.push({ owner: fixture, x: fixture.x - 1.3 + i * L.cart.nest, y: fixture.y, z: fixture.z, yaw: Math.PI / 2 });
   }
   const bay = plan.store.fixtures.find((fixture) => fixture.kind === 'cart-bay');
   if (bay) {
     for (let row = 0; row < GROCERY_STORE.cartBay.rows; row++) {
       const z = bay.z - bay.depth / 2 + (row + 0.5) * bay.depth / GROCERY_STORE.cartBay.rows;
-      for (let i = 0; i < L.cart.perBayRow; i++) carts.push({ x: bay.x - bay.width / 2 + 0.7 + i * L.cart.nest, y: bay.y, z, yaw: -Math.PI / 2 });
+      for (let i = 0; i < L.cart.perBayRow; i++) carts.push({ owner: bay, x: bay.x - bay.width / 2 + 0.7 + i * L.cart.nest, y: bay.y, z, yaw: -Math.PI / 2 });
     }
   }
   return carts;
@@ -209,16 +202,16 @@ function corralSpans(fixture: Fixture): Span[] {
   return spans;
 }
 
-function poles(plan: GroceryPlan, lampMaterial: THREE.MeshStandardMaterial): THREE.Object3D[] {
+function poles(plan: GroceryPlan, moving: MarketBodies, lampMaterial: THREE.MeshStandardMaterial): THREE.Object3D[] {
   const p = L.pole;
   const spots = plan.lots.filter((fixture) => fixture.kind === 'pole');
-  const shaft = new THREE.CylinderGeometry(p.radius * 0.8, p.radius, GROCERY.pole.height, 10);
+  const shaft = new THREE.CylinderGeometry(p.radius * 0.8, p.radius, GROCERY.pole.height - GROCERY.kerb.height, 12);
   const shafts = new THREE.InstancedMesh(shaft, standard(p.colour, 0.5, 0.6), spots.length);
   const base = new THREE.InstancedMesh(new THREE.CylinderGeometry(p.base, p.base, p.baseHeight, 12), standard(L.concrete, 0.9), spots.length);
   const matrix = new THREE.Matrix4();
   spots.forEach((spot, i) => {
-    shafts.setMatrixAt(i, matrix.makeTranslation(spot.x, GROCERY.pole.height / 2, spot.z));
-    base.setMatrixAt(i, matrix.makeTranslation(spot.x, p.baseHeight / 2, spot.z));
+    shafts.setMatrixAt(i, matrix.makeTranslation(spot.x, spot.y + spot.height / 2, spot.z));
+    base.setMatrixAt(i, matrix.makeTranslation(spot.x, spot.y + p.baseHeight / 2, spot.z));
   });
   shafts.name = 'Saltgrass lot light poles';
   base.name = 'Saltgrass lot pole footings';
@@ -229,10 +222,10 @@ function poles(plan: GroceryPlan, lampMaterial: THREE.MeshStandardMaterial): THR
     arms.push([spot.x - 0.05, spot.x + 0.05, y - 0.3, y - 0.2, spot.z - p.arm, spot.z + p.arm]);
     for (const dz of [-p.arm, p.arm]) heads.push([spot.x - hw / 2, spot.x + hw / 2, y - 0.3 - hh, y - 0.3, spot.z + dz - hd / 2, spot.z + dz + hd / 2]);
   }
-  return [shafts, base, spanMesh(arms, standard(p.colour, 0.5, 0.6), 'Saltgrass lot light arms'), spanMesh(heads, lampMaterial, 'Saltgrass lot luminaires')];
+  return [shafts, base, spanMesh(arms, standard(p.colour, 0.5, 0.6), 'Saltgrass lot light arms'), spanMesh(heads, lampMaterial, 'Saltgrass lot luminaires')].map((mesh) => moving.batch(mesh, spots));
 }
 
-function pylon(plan: GroceryPlan): THREE.Object3D[] {
+function pylon(plan: GroceryPlan, moving: MarketBodies): THREE.Object3D[] {
   const spot = plan.lots.find((fixture) => fixture.kind === 'pylon');
   if (!spot) return [];
   const p = L.pylon;
@@ -266,7 +259,7 @@ function pylon(plan: GroceryPlan): THREE.Object3D[] {
     plane.name = 'Saltgrass pylon face';
     return plane;
   });
-  return [posts, cabinet, ...sides];
+  return [moving.batch(posts, [spot]), moving.batch(cabinet, [spot]), ...sides.map((side) => moving.single(side, spot))];
 }
 
 export interface GroceryLot {
@@ -277,7 +270,7 @@ export interface GroceryLot {
   update(x: number, z: number): void;
 }
 
-export function buildGroceryLot(plan: GroceryPlan): GroceryLot {
+export function buildGroceryLot(plan: GroceryPlan, moving: MarketBodies): GroceryLot {
   const group = new THREE.Group();
   group.name = 'Saltgrass Market lot';
   const detail = new THREE.Group();
@@ -312,15 +305,13 @@ export function buildGroceryLot(plan: GroceryPlan): GroceryLot {
   const carts = cartTransforms(plan);
   const corrals = plan.lots.filter((fixture) => fixture.kind === 'corral');
   const rail = standard(L.corral.rail, 0.35, 0.8);
-  const corralMeshes = corrals.map((corral) => kit(corralSpans(corral), [{ x: corral.x, y: corral.y, z: corral.z, yaw: corral.yaw }], rail, 'Saltgrass cart corral'));
+  const corralMeshes = corrals.map((corral) => moving.batch(kit(corralSpans(corral), [{ x: corral.x, y: corral.y, z: corral.z, yaw: corral.yaw }], rail, 'Saltgrass cart corral'), [corral]));
   detail.add(
-    kit(L.cart.frame, carts, standard(L.cart.metal, 0.35, 0.85), 'Saltgrass carts'),
-    kit(L.cart.handleBar, carts, standard(L.cart.handle, 0.5), 'Saltgrass cart handles'),
-    onGround(kit(L.cart.wheels, carts, standard(L.cart.wheel, 0.8), 'Saltgrass cart wheels'), 'contact'),
+    ...baskets(carts, moving),
     ...corralMeshes,
   );
-  const signs = pylon(plan);
-  group.add(slab, lines, bays, hatches, arrows, kerbs, soil, ...poles(plan, lamps), ...signs, detail);
+  const signs = pylon(plan, moving);
+  group.add(slab, lines, bays, hatches, arrows, kerbs, soil, ...poles(plan, moving, lamps), ...signs, detail);
   const signMaterials = signs.flatMap((object) => object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial && object.material.emissiveMap ? [object.material] : []);
   const centreX = (plan.site.minX + plan.site.maxX) / 2, centreZ = (plan.site.minZ + plan.site.maxZ) / 2;
   return {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { marketBodies } from './market-bodies.ts';
 import { lerp } from '../../../sim/math.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildGroceryLot, GROCERY_LOT_LOOK } from './grocery-lot.ts';
@@ -15,13 +16,16 @@ export function buildGrocery(world: World): GroceryView {
   group.name = 'Saltgrass Market site';
   const plan = world.grocery;
   if (!plan) return { group, overlays: [], update: () => undefined };
-  const lot = buildGroceryLot(plan);
-  const store = buildGroceryStore(plan.store);
+  const moving = marketBodies(world, plan);
+  const lot = buildGroceryLot(plan, moving);
+  const store = buildGroceryStore(plan.store, moving);
+  moving.verify();
   group.add(lot.group, store.group);
   return {
     group,
     overlays: [...lot.overlays, ...store.overlays],
     update(x, z, seconds, day) {
+      moving.update();
       lot.update(x, z);
       store.update(x, z, seconds);
       const night = 1 - day;

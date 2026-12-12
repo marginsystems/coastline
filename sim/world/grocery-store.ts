@@ -12,7 +12,7 @@ export const GROCERY_STORE = {
   glass: { halfWidth: 11, height: 3.4 },
   door: { x: 52.5, halfWidth: 1.9, height: 2.6, sensor: 4.6, openSeconds: 0.8 },
   apron: { minZ: 54, maxZ: 59, kerbWidth: 0.2, kerbHeight: 0.15, crossingHalf: 3.5 },
-  shelving: { fromX: 33, step: 3.6, count: 13, minZ: 23, maxZ: 40, width: 1.3, height: 1.9 },
+  shelving: { sections: 8, joint: 0.006, fromX: 33, step: 3.6, count: 13, minZ: 23, maxZ: 40, width: 1.3, height: 1.9 },
   coolers: { fromX: 24, toX: 81, depth: 1.1, height: 2.2 },
   produce: { xs: [25.2, 28.6], zs: [26, 30.5, 35, 39.5], width: 1.7, height: 0.9, depth: 2.9 },
   checkouts: { xs: [31, 34.6, 38.2, 41.8, 45.4], z: 46.2, width: 0.85, height: 0.95, depth: 4.2 },
@@ -98,7 +98,11 @@ function interior(): Fixture[] {
   const sh = S.shelving;
   for (let i = 0; i < sh.count; i++) {
     const x = sh.fromX + i * sh.step;
-    fixtures.push(boxFixture('shelf', x - sh.width / 2, x + sh.width / 2, sh.minZ, sh.maxZ, y, sh.height));
+    const depth = (sh.maxZ - sh.minZ) / sh.sections;
+    for (let section = 0; section < sh.sections; section++) {
+      const start = sh.minZ + depth * section;
+      fixtures.push(boxFixture('shelf', x - sh.width / 2, x + sh.width / 2, start + sh.joint, start + depth - sh.joint, y, sh.height));
+    }
   }
   const back = minZ + S.wall;
   fixtures.push(boxFixture('cooler', Math.max(S.coolers.fromX, minX + S.wall), Math.min(S.coolers.toX, maxX - S.wall), back, back + S.coolers.depth, y, S.coolers.height));

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { deliveries, iceHardware } from './market-entrance.ts';
+import { cartonStock, fruitCrates, coolerDoors } from './market-stock.ts';
+import type { MarketBodies } from './market-bodies.ts';
 import { GROCERY } from '../../../sim/world/grocery.ts';
 import { doorSlide, doorWanted, GROCERY_STORE, stepDoor, type Fixture, type StoreLayout } from '../../../sim/world/grocery-store.ts';
 import { onGround } from '../ground-layers.ts';
@@ -20,19 +23,18 @@ export const GROCERY_STORE_LOOK = {
   glass: { colour: 0x9fb8bd, opacity: 0.22, roughness: 0.04 },
   awning: { depth: 2.2, thickness: 0.22, y: 3.55, colour: 0x2f5a4f },
   sign: { width: 1024, height: 192, metres: [25, 4.6], y: 8.7, face: '#f7f1e3', ink: '#21493f', accent: '#d2502c' },
-  signDay: 0.35,
+  signDay: 0.08,
   signNight: 1.9,
-  shelf: { frame: 0xe3e4e1, levels: [0.25, 0.7, 1.15, 1.6], product: [0.34, 0.32, 0.26], spacing: 0.42 },
-  products: [0xd23b2f, 0xf0b429, 0x2e7d4f, 0x2f6fb0, 0xf2f0e6, 0x8a4b2a, 0xe57a2e, 0x7b3fa0, 0x4fb3bf, 0xc8d64a],
-  produce: { table: 0x8a6a48, piles: [0x4f9a3a, 0xc9312b, 0xf2a531, 0xe8d54a, 0x7bb04a, 0x9b3c6b] },
-  cooler: { body: 0xf1f2f0, glow: 0xe9f6ff, glowIntensity: 1.4 },
+  shelf: { frame: 0xe3e4e1, levels: [0.25, 0.7, 1.15, 1.6], product: [0.276, 0.292, 0.21], spacing: 0.303 },
+  produce: { table: 0x644733 },
+  cooler: { body: 0x42474a },
   checkout: { counter: 0x3b4a52, belt: 0x161718, light: 0xf2d25a },
-  ceilingLight: { colour: 0xfffaf0, intensity: 2.4 },
+  ceilingLight: { colour: 0xfffaf0, intensity: 1.06 },
   freezer: { body: 0xf4f6f8, label: '#1f6fd0' },
-  pallet: { wood: 0xb08a5a, water: 0x3d8fd6, firewood: 0x7a5232 },
   bollard: 0xe3b52b,
   hvac: [[34, 30, 3.2, 1.4, 2.4], [58, 34, 3.6, 1.6, 2.6], [72, 26, 2.8, 1.2, 2.2]],
   interiorReach: 140,
+  displayReach: 37,
   reach: 900,
 } as const;
 
@@ -71,6 +73,18 @@ function shell(store: StoreLayout, glow: THREE.MeshStandardMaterial): THREE.Obje
   const { minX, maxX, minZ, maxZ } = store.footprint;
   const h = S.height;
   const stucco = new THREE.MeshStandardMaterial({ ...surfaceMaps('stucco', 0.25, 0.25), color: L.stucco, roughness: 0.9 });
+  stucco.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+    vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vec2 wallUV = uv * vec2(abs(normal.x) > 0.5 ? size.z : size.x, size.y) * 0.29;
+    vMapUv = wallUV;
+    vNormalMapUv = wallUV;
+    vRoughnessMapUv = wallUV;`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    diffuseColor.rgb *= mix(vec3(0.49,0.44,0.39), vec3(1.), smoothstep(0.0,0.23,vMapUv.y));
+    float joint = abs(fract(vMapUv.x * 0.81) - 0.5);
+    diffuseColor.rgb *= mix(0.65,1.0,smoothstep(0.,0.0017 + fwidth(vMapUv.x),joint));`);
+  };
   const walls = spanMesh(store.fixtures.filter((fixture) => fixture.kind === 'wall').map((fixture) => fixtureSpan(fixture)), stucco, 'Saltgrass walls');
   const roof = spanMesh([[minX, maxX, h - 0.2, h + 0.05, minZ, maxZ]], standard(L.roof, 0.85), 'Saltgrass roof');
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX - 2 * S.wall, maxZ - minZ - 2 * S.wall), standard(L.ceiling, 0.9));
@@ -135,56 +149,39 @@ function glazing(store: StoreLayout): { objects: THREE.Object3D[]; leaves: THREE
   return { objects: [...panes, spanMesh(mullions, frame, 'Saltgrass mullions'), ...leaves], leaves };
 }
 
-function shelving(store: StoreLayout): THREE.Object3D[] {
+function shelving(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   const random = seededRandom(9137);
   const shelves = store.fixtures.filter((fixture) => fixture.kind === 'shelf');
   const sh = L.shelf;
   const boards: Span[] = [];
-  const products: { x: number; y: number; z: number; colour: number; scale: number }[] = [];
+  const products: { x: number; y: number; z: number; scale: number }[] = [];
   for (const shelf of shelves) {
     const [minX, maxX, , , minZ, maxZ] = fixtureSpan(shelf);
     const mid = shelf.x;
     boards.push([mid - 0.04, mid + 0.04, shelf.y, shelf.y + shelf.height, minZ, maxZ]);
     for (const level of sh.levels) boards.push([minX, maxX, shelf.y + level - 0.03, shelf.y + level, minZ, maxZ]);
     for (const side of [-1, 1]) for (const level of sh.levels) {
-      let colour = sh.levels.indexOf(level);
       for (let z = minZ + sh.spacing / 2; z < maxZ - sh.spacing / 2; z += sh.spacing) {
-        if (random() < 0.18) colour = Math.floor(random() * L.products.length);
-        const tone = L.products[colour % L.products.length] ?? 0xffffff;
-        products.push({ x: mid + side * (maxX - minX) / 4, y: shelf.y + level, z, colour: tone, scale: 0.75 + random() * 0.3 });
+        products.push({ x: mid + side * (maxX - minX) * 0.373, y: shelf.y + level, z, scale: 0.82 + random() * 0.18 });
       }
     }
   }
   const [pw, ph, pd] = sh.product;
-  const items = new THREE.InstancedMesh(new THREE.BoxGeometry(pd, ph, pw), new THREE.MeshStandardMaterial({ roughness: 0.6 }), products.length);
-  const matrix = new THREE.Matrix4(), colour = new THREE.Color(), unit = new THREE.Quaternion();
+  const items = new THREE.InstancedMesh(new THREE.BoxGeometry(pd, ph, pw), cartonStock(), products.length);
+  const matrix = new THREE.Matrix4(), unit = new THREE.Quaternion();
   products.forEach((item, i) => {
     items.setMatrixAt(i, matrix.compose(new THREE.Vector3(item.x, item.y + ph * item.scale / 2, item.z), unit, new THREE.Vector3(1, item.scale, 1)));
-    items.setColorAt(i, colour.setHex(item.colour));
   });
   items.instanceMatrix.needsUpdate = true;
   items.name = 'Saltgrass shelf products';
   items.computeBoundingSphere();
-  return [onGround(spanMesh(boards, standard(sh.frame, 0.5, 0.3), 'Saltgrass gondolas'), 'contact'), items];
+  const steel = onGround(spanMesh(boards, standard(sh.frame, 0.5, 0.3), 'Saltgrass gondolas'), 'contact');
+  return [moving.batch(steel, shelves), moving.batch(items, shelves)];
 }
 
-function departments(store: StoreLayout): THREE.Object3D[] {
-  const random = seededRandom(4421);
+function departments(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   const coolers = store.fixtures.filter((fixture) => fixture.kind === 'cooler');
-  const glow = new THREE.MeshStandardMaterial({ color: L.cooler.glow, emissive: L.cooler.glow, emissiveIntensity: L.cooler.glowIntensity, roughness: 0.3 });
-  const coolerFaces = coolers.map((cooler): Span => [cooler.x - cooler.width / 2 + 0.2, cooler.x + cooler.width / 2 - 0.2, cooler.y + 0.3, cooler.y + cooler.height - 0.25, cooler.z + cooler.depth / 2, cooler.z + cooler.depth / 2 + 0.02]);
   const produce = store.fixtures.filter((fixture) => fixture.kind === 'produce');
-  const piles: { span: Span; colour: number }[] = [];
-  for (const stand of produce) {
-    for (let i = 0; i < 3; i++) {
-      const z0 = stand.z - stand.depth / 2 + i * stand.depth / 3;
-      const colour = L.produce.piles[Math.floor(random() * L.produce.piles.length)] ?? 0x4f9a3a;
-      piles.push({ span: [stand.x - stand.width / 2 + 0.1, stand.x + stand.width / 2 - 0.1, stand.y + stand.height, stand.y + stand.height + 0.18, z0 + 0.06, z0 + stand.depth / 3 - 0.06], colour });
-    }
-  }
-  const pileMesh = spanMesh(piles.map(({ span }) => span), new THREE.MeshStandardMaterial({ roughness: 0.7 }), 'Saltgrass produce');
-  const tint = new THREE.Color();
-  piles.forEach(({ colour }, i) => pileMesh.setColorAt(i, tint.setHex(colour)));
   const checkouts = store.fixtures.filter((fixture) => fixture.kind === 'checkout');
   const belts = checkouts.map((counter): Span => [counter.x - counter.width / 2 + 0.08, counter.x + counter.width / 2 - 0.08, counter.y + counter.height, counter.y + counter.height + 0.03, counter.z - counter.depth / 2 + 0.1, counter.z + counter.depth / 6]);
   const registers = checkouts.map((counter): Span => [counter.x - 0.25, counter.x + 0.25, counter.y + counter.height, counter.y + counter.height + 0.32, counter.z + counter.depth / 3 - 0.2, counter.z + counter.depth / 3 + 0.2]);
@@ -192,14 +189,14 @@ function departments(store: StoreLayout): THREE.Object3D[] {
   const laneCaps = checkouts.map((counter): Span => [counter.x - 0.18, counter.x + 0.18, counter.y + 2.3, counter.y + 2.62, counter.z + counter.depth / 2 - 0.16, counter.z + counter.depth / 2]);
   return [
     spanMesh(coolers.map((fixture) => fixtureSpan(fixture)), standard(L.cooler.body, 0.4), 'Saltgrass coolers'),
-    spanMesh(coolerFaces, glow, 'Saltgrass cooler doors'),
-    spanMesh(produce.map((fixture) => fixtureSpan(fixture)), standard(L.produce.table, 0.8), 'Saltgrass produce stands'),
-    pileMesh,
-    spanMesh(checkouts.map((fixture) => fixtureSpan(fixture)), standard(L.checkout.counter, 0.6), 'Saltgrass checkouts'),
-    spanMesh(belts, standard(L.checkout.belt, 0.9), 'Saltgrass checkout belts'),
-    spanMesh(registers, standard(0x22262a, 0.4, 0.3), 'Saltgrass registers'),
-    spanMesh(laneLights, standard(0x9aa0a6, 0.4, 0.6), 'Saltgrass lane poles'),
-    spanMesh(laneCaps, new THREE.MeshStandardMaterial({ color: L.checkout.light, emissive: L.checkout.light, emissiveIntensity: 1.2 }), 'Saltgrass lane lights'),
+    ...coolerDoors(coolers),
+    moving.batch(spanMesh(produce.map((fixture) => fixtureSpan({ ...fixture, height: fixture.height - 0.14 })), standard(L.produce.table, 0.8), 'Saltgrass produce stands'), produce),
+    ...fruitCrates(produce, moving),
+    moving.batch(spanMesh(checkouts.map((fixture) => fixtureSpan(fixture)), standard(L.checkout.counter, 0.6), 'Saltgrass checkouts'), checkouts),
+    moving.batch(spanMesh(belts, standard(L.checkout.belt, 0.9), 'Saltgrass checkout belts'), checkouts),
+    moving.batch(spanMesh(registers, standard(0x22262a, 0.4, 0.3), 'Saltgrass registers'), checkouts),
+    moving.batch(spanMesh(laneLights, standard(0x9aa0a6, 0.4, 0.6), 'Saltgrass lane poles'), checkouts),
+    moving.batch(spanMesh(laneCaps, new THREE.MeshStandardMaterial({ color: L.checkout.light, emissive: L.checkout.light, emissiveIntensity: 1.2 }), 'Saltgrass lane lights'), checkouts),
   ];
 }
 
@@ -209,9 +206,8 @@ function lights(store: StoreLayout): THREE.Object3D {
   return placedMesh(store.lights.map(({ x, z }) => ({ x, y: S.lights.y + 0.12, z, yaw: 0, size: [w, 0.06, d] })), material, 'Saltgrass ceiling lights');
 }
 
-function entrance(store: StoreLayout): THREE.Object3D[] {
+function entrance(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   const pick = (kind: Fixture['kind']): Fixture[] => store.fixtures.filter((fixture) => fixture.kind === kind);
-  const deck = S.pallet.deck;
   const pallets = [...pick('water'), ...pick('firewood')];
   const label = canvasTexture(256, 96, (paint) => {
     paint.fillStyle = '#f4f6f8';
@@ -223,12 +219,12 @@ function entrance(store: StoreLayout): THREE.Object3D[] {
     paint.fillText('ICE', 128, 50);
   });
   const freezers = pick('freezer');
-  const labels = freezers.map((freezer) => {
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(freezer.width * 0.7, freezer.height * 0.42), new THREE.MeshStandardMaterial({ map: label, roughness: 0.5 }));
-    plane.position.set(freezer.x, freezer.y + freezer.height * 0.6, freezer.z + freezer.depth / 2 + 0.005);
+  const labels = freezers.flatMap((freezer) => [-1, 1].map((side) => {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.28), new THREE.MeshStandardMaterial({ map: label, roughness: 0.73 }));
+    plane.position.set(freezer.x + side * freezer.width * 0.24 - 0.035, freezer.y + freezer.height * 0.45, freezer.z + freezer.depth / 2 + 0.005);
     plane.name = 'Saltgrass ice label';
-    return plane;
-  });
+    return moving.single(plane, freezer);
+  }));
   const bay = pick('cart-bay');
   const bayRails: Span[] = bay.flatMap((fixture): Span[] => {
     const [minX, maxX, y, top, minZ, maxZ] = fixtureSpan(fixture);
@@ -239,17 +235,11 @@ function entrance(store: StoreLayout): THREE.Object3D[] {
   S.bollards.xs.forEach((x, i) => bollard.setMatrixAt(i, matrix.makeTranslation(x, S.floorY + S.bollards.height / 2, S.bollards.z)));
   bollard.name = 'Saltgrass bollards';
   bollard.castShadow = true;
-  const stacks = pallets.map((pallet): Span => [pallet.x - pallet.width / 2 + 0.05, pallet.x + pallet.width / 2 - 0.05, pallet.y + deck, pallet.y + pallet.height, pallet.z - pallet.depth / 2 + 0.05, pallet.z + pallet.depth / 2 - 0.05]);
-  const stackMesh = spanMesh(stacks, new THREE.MeshStandardMaterial({ roughness: 0.55 }), 'Saltgrass pallet goods');
-  const tint = new THREE.Color();
-  pallets.forEach((pallet, i) => stackMesh.setColorAt(i, tint.setHex(pallet.kind === 'water' ? L.pallet.water : L.pallet.firewood)));
   return [
-    spanMesh(freezers.map((fixture) => fixtureSpan(fixture)), standard(L.freezer.body, 0.35, 0.2), 'Saltgrass ice freezer'),
-    ...labels,
-    onGround(spanMesh(pallets.map((pallet): Span => [pallet.x - pallet.width / 2, pallet.x + pallet.width / 2, pallet.y, pallet.y + deck, pallet.z - pallet.depth / 2, pallet.z + pallet.depth / 2]), standard(L.pallet.wood, 0.9), 'Saltgrass pallet decks'), 'contact'),
-    stackMesh,
-    spanMesh(bayRails, standard(0x9aa3ab, 0.35, 0.8), 'Saltgrass cart bay rails'),
-    bollard,
+    moving.batch(spanMesh(freezers.map((fixture) => fixtureSpan(fixture)), standard(L.freezer.body, 0.35, 0.2), 'Saltgrass ice freezer'), freezers),
+    ...labels, ...iceHardware(freezers, moving), ...deliveries(pallets, moving),
+    moving.batch(spanMesh(bayRails, standard(0x9aa3ab, 0.35, 0.8), 'Saltgrass cart bay rails'), bay),
+    moving.batch(bollard, pick('bollard')),
   ];
 }
 
@@ -260,12 +250,12 @@ export interface GroceryStoreView {
   update(x: number, z: number, seconds: number): void;
 }
 
-export function buildGroceryStore(store: StoreLayout): GroceryStoreView {
+export function buildGroceryStore(store: StoreLayout, moving: MarketBodies): GroceryStoreView {
   const group = new THREE.Group();
   group.name = 'Saltgrass Market';
   const interior = new THREE.Group();
   const signTexture = storeSign();
-  const sign = new THREE.MeshStandardMaterial({ map: signTexture, emissiveMap: signTexture, emissive: 0xffffff, emissiveIntensity: L.signDay, roughness: 0.45 });
+  const sign = new THREE.MeshStandardMaterial({ map: signTexture, emissiveMap: signTexture, emissive: 0xffffff, emissiveIntensity: L.signDay, roughness: 0.94, color: 0xb9b8ae });
   const apronMaterial = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 0.4, 0.4), color: L.apron, roughness: 0.92 });
   const { apron, floor, door, frontZ } = store;
   const crossing = { minX: door.x - S.apron.crossingHalf, maxX: door.x + S.apron.crossingHalf, minZ: apron.maxZ, maxZ: S.apron.maxZ };
@@ -280,8 +270,10 @@ export function buildGroceryStore(store: StoreLayout): GroceryStoreView {
   tiles.name = 'Saltgrass sales floor';
   tiles.receiveShadow = true;
   const glass = glazing(store);
-  interior.add(...shelving(store), ...departments(store), lights(store));
-  group.add(slab, ramp, kerbs, tiles, ...shell(store, sign), ...glass.objects, ...entrance(store), interior);
+  interior.add(...shelving(store, moving), ...departments(store, moving), lights(store));
+  const stands = store.fixtures.filter((spot) => spot.kind === 'produce');
+  const fruit = interior.getObjectByName('Saltgrass produce');
+  group.add(slab, ramp, kerbs, tiles, ...shell(store, sign), ...glass.objects, ...entrance(store, moving), interior);
   let open = 0, last = Number.NaN;
   const centreX = (store.footprint.minX + store.footprint.maxX) / 2, centreZ = (store.footprint.minZ + store.footprint.maxZ) / 2;
   return {
@@ -292,6 +284,7 @@ export function buildGroceryStore(store: StoreLayout): GroceryStoreView {
       const distance = Math.hypot(x - centreX, z - centreZ);
       group.visible = distance < L.reach;
       interior.visible = distance < L.interiorReach;
+      if (fruit) fruit.visible = moving.nearby(stands, x, z, L.displayReach);
       open = stepDoor(open, doorWanted(store, x, z), dt);
       const slide = doorSlide(open);
       for (const leaf of glass.leaves) {

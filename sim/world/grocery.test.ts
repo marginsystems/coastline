@@ -8,6 +8,7 @@ import { createWorld } from '../world.ts';
 import { GROCERY, groceryPaved, insideRect, planGrocery, type GroceryPlan } from './grocery.ts';
 import { MALIBU } from './malibu.ts';
 import { nearestRoad } from './roads.ts';
+import { curbHeightAt } from './street-edge.ts';
 import { TOWN, townCrossings } from './town.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, surfaceAt, type World } from './world.ts';
@@ -102,13 +103,20 @@ test('cars and players hit the store, islands, poles, corrals and carts, and gro
   const physics = createRapierPhysics(RAPIER, world);
   try {
     const kinds = new Set(plan.obstacles.map((obstacle) => obstacle.kind));
-    assert.deepEqual([...kinds], ['fixture']);
+    assert.deepEqual(kinds, new Set(['fixture', 'loose']));
+    for (const fixture of [...plan.store.fixtures, ...plan.lots]) {
+      if (['wall', 'glass', 'cooler', 'kerb'].includes(fixture.kind)) continue;
+      const body = plan.bodies.get(fixture);
+      assert.ok(body && world.scenery.obstacles.includes(body), fixture.kind);
+      assert.equal(pushOutOfBlocks(world, body.x, body.z, Math.hypot(body.halfWidth, body.halfLength), body.y, body.height, body, body), null, fixture.kind);
+    }
     const body = { ...VEHICLES.coupe, yaw: 0 };
     for (const kind of ['wall', 'kerb', 'pole', 'corral', 'cart', 'shelf', 'pylon'] as const) {
       const fixture = [...plan.store.fixtures, ...plan.lots].find((candidate) => candidate.kind === kind);
       assert.ok(fixture, `the plan has a ${kind}`);
       assert.ok(pushOutOfBlocks(world, fixture.x, fixture.z, 0.4, fixture.y, 1.7), `a player walks through a ${kind}`);
-      assert.ok(pushOutOfBlocks(world, fixture.x, fixture.z + fixture.depth / 2 + 0.5, 3, 0, body.height, body), `a car drives through a ${kind}`);
+      if (kind === 'kerb') assert.equal(curbHeightAt(world, fixture.x, fixture.z), fixture.height, 'wheels climb the entry curb');
+      else assert.ok(pushOutOfBlocks(world, fixture.x, fixture.z + fixture.depth / 2 + 0.5, 3, 0, body.height, body), `a car drives through a ${kind}`);
       const origin = { x: fixture.x, y: fixture.y + Math.min(fixture.height, 1) / 2, z: fixture.z + fixture.depth / 2 + 2 };
       const hit = physics.ray(origin, { x: 0, y: 0, z: -1 }, 4);
       assert.ok(hit && hit.t < 2.2, `rapier misses a ${kind}`);

@@ -1,5 +1,5 @@
 import { M } from '../dmath.ts';
-import { looseBox, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { toppleSpeed, looseBox, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
 import { shopPavingHeight } from './shopfronts.ts';
@@ -27,7 +27,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
       loss -= gain;
       const vx = (other?.vx ?? 0) - gain * nx;
       const vz = (other?.vz ?? 0) - gain * nz;
-      const topples = other?.topples || gain >= LOOSE_PROPS.toppleSpeed;
+      const topples = other?.topples || gain >= toppleSpeed(loose);
       const spin = (m.vx * nz - m.vz * nx) * LOOSE_PROPS.spinPerSpeed;
       if (other && !looseResting(other) && other.topples === topples) {
         world.looseMotions.set(loose, { ...other, vx, vz, revision: other.revision + 1 });
@@ -74,7 +74,7 @@ export function stepLooseContacts(world: World, dt: number) {
     if (looseResting(m)) continue;
     const steps = Math.min(CONTACT.maxSteps, Math.max(1, Math.ceil(M.hypot(m.vx, m.vz) * dt / CONTACT.maxStep)));
     for (let i = 0; i < steps; i++) {
-      stepLooseMotion(m, dt / steps);
+      stepLooseMotion(prop, m, dt / steps);
       supportLoose(world, prop, m);
       separate(world, prop, m);
       indexLoose(world, prop, m);

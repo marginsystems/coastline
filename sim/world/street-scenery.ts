@@ -63,7 +63,7 @@ export type StreetObstacle = BeachSign | SignalMast | (StandingProp & { readonly
   | ({ readonly kind: 'bin' } & BoxFootprint)
   | Omit<LooseProp, 'x' | 'y' | 'z' | 'height'>
   | Omit<StreetFixture, 'x' | 'y' | 'z' | 'height'>
-  | ({ readonly kind: 'fixture' } & BoxFootprint)
+  | ({ readonly kind: 'fixture'; readonly mountable?: true } & BoxFootprint)
   | ({ readonly kind: 'patio'; readonly part: PatioPart } & BoxFootprint)
 ));
 
