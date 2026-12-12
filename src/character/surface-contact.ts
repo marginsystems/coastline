@@ -4,6 +4,8 @@ import { FOOT_SIDES, type FootSide } from './gait.ts';
 import { legOf, type GroundProbe } from './foot-plant.ts';
 import { parentWorldQuaternionInverse, twoBoneIK } from './ik.ts';
 
+type SupportPose = RagdollState | 'slide' | 'death' | null;
+
 const SUPPORT = {
   cell: 0.045, lift: 0.42, margin: 0.004, maxRise: 0.34, release: 13,
   footCell: 0.024, kneeForward: 0.48, sides: 3,
@@ -41,9 +43,9 @@ export function createSurfaceContact(model: THREE.Object3D) {
   const q = new THREE.Quaternion(), inverse = q.clone();
   const deficit: Record<FootSide, number> = { L: 0, R: 0 };
   const probes = new Map<number, number | null>();
-  let lastFall: RagdollState | null = null;
+  let lastFall: SupportPose = null;
   let settlement = 0;
-  return (root: THREE.Object3D, ground: GroundProbe | null, base: number, fall: RagdollState | null, dt: number) => {
+  return (root: THREE.Object3D, ground: GroundProbe | null, base: number, fall: SupportPose, dt: number) => {
     if (lastFall !== fall) settlement = 0;
     lastFall = fall;
     if (!ground) return;

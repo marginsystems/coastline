@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
-      - run: node tools/poses.ts
+      - run: node tools/poses.ts && node --test src/character/*.test.ts && npm run build
