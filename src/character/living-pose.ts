@@ -17,8 +17,8 @@ const REST = {
 } as const;
 
 const SWING = {
-  kneeLead: 0.88, arm: 0.26, wrist: 0.044, drop: 0.39, lift: 0.136, inward: 0.105,
-  elbow: 0.157, trail: 0.47, effort: 0.8, sprint: 0.055, width: 0.028,
+  kneeLead: 0.88, arm: 0.26, wrist: 0.044, drop: 0.37, lift: 0.215, returnLift: 0.065, inward: 0.09,
+  elbow: 0.055, trail: 0.50, elbowDrop: 0.21, effort: 0.9, sprint: 0.055, width: 0.046,
 } as const;
 
 const FLIGHT = {
@@ -171,10 +171,10 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
           const drive = -sign * beat;
           arm.upper.getWorldPosition(target);
           pole.copy(target).addScaledVector(side, sign * SWING.elbow).addScaledVector(forward, -SWING.trail);
-          pole.y -= SWING.drop;
+          pole.y -= SWING.elbowDrop;
           target.addScaledVector(forward, SWING.wrist + drive * (SWING.arm + SWING.sprint * sprint));
           target.addScaledVector(side, sign * (SWING.width - SWING.inward * Math.max(0, drive)));
-          target.y += SWING.lift * drive * drive - SWING.drop;
+          target.y += (drive > 0 ? SWING.lift : SWING.returnLift) * drive * drive - SWING.drop;
           twoBoneIK(arm, target, pole, weight);
         }
       }

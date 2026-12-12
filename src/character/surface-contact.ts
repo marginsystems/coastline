@@ -43,11 +43,11 @@ export function createSurfaceContact(model: THREE.Object3D) {
   const q = new THREE.Quaternion(), inverse = q.clone();
   const deficit: Record<FootSide, number> = { L: 0, R: 0 };
   const probes = new Map<number, number | null>();
-  let lastFall: SupportPose = null;
+  let lastSupport: SupportPose = null;
   let settlement = 0;
-  return (root: THREE.Object3D, ground: GroundProbe | null, base: number, fall: SupportPose, dt: number) => {
-    if (lastFall !== fall || fall === 'slide') settlement = 0;
-    lastFall = fall;
+  return (root: THREE.Object3D, ground: GroundProbe | null, base: number, support: SupportPose, dt: number) => {
+    if (lastSupport !== support || support === 'slide') settlement = 0;
+    lastSupport = support;
     if (!ground) return;
     probes.clear();
     root.updateMatrixWorld(true);
@@ -55,12 +55,12 @@ export function createSurfaceContact(model: THREE.Object3D) {
     let penetration = 0;
     for (const mesh of body) {
       const shoe = mesh.name === 'Footwear';
-      if (!mesh.visible || (!fall && !shoe)) continue;
+      if (!mesh.visible || (!support && !shoe)) continue;
       const positions = mesh.geometry.getAttribute('position');
       for (const i of samples(mesh)) {
         mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
         const side = positions.getX(i) > 0 ? 'L' : 'R';
-        const previous = fall ? penetration : deficit[side];
+        const previous = support ? penetration : deficit[side];
         if (point.y + previous > base + SUPPORT.maxRise + SUPPORT.margin) continue;
         const bin = shoe ? SUPPORT.footCell : SUPPORT.cell;
         const x = Math.round(point.x / bin), z = Math.round(point.z / bin);
@@ -72,11 +72,11 @@ export function createSurfaceContact(model: THREE.Object3D) {
         }
         if (height === null || height > base + SUPPORT.maxRise) continue;
         const amount = height + SUPPORT.margin - point.y;
-        if (fall) penetration = Math.max(amount, penetration);
+        if (support) penetration = Math.max(amount, penetration);
         else deficit[side] = Math.max(deficit[side], amount);
       }
     }
-    if (fall) {
+    if (support) {
       settlement = Math.max(penetration, settlement * Math.exp(-dt * SUPPORT.release));
       root.position.y += settlement;
       root.updateMatrixWorld(true);

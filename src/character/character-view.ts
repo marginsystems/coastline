@@ -513,7 +513,7 @@ export class CharacterRig {
       if (this.bones.head) this.bones.head.rotation.y += steerLean * 0.55;
     } else {
       const waking = recovering && progress > RECOVERY.settle;
-      const aimActive = !gesture && !lowPose && (strideActive || waking) && player.chute === 'none' && !player.mantle && !player.swimming && !player.sliding && !openingChest && !consuming;
+      const aimActive = !gesture && !lowPose && (strideActive || waking) && player.chute === 'none' && !player.mantle && !player.swimming && !openingChest && !consuming;
       this.chestAim.apply(dt, {
         active: aimActive, snap, influence: waking ? eased((progress - RECOVERY.settle) / (1 - RECOVERY.settle)) : 1,
         yaw: aimYaw, pitch: aimPitch, armed: armedOnFoot, ads,
