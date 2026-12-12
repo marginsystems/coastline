@@ -21,9 +21,10 @@ import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { evadeShare, POLICE } from '../sim/world/police.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
-import { pushOutOfBlocks } from '../sim/world/world.ts';
+import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
 import { carGroundAt } from '../sim/world/wheel-ground.ts';
 import { createAudio, MIX } from './audio/audio.ts';
+import { createCoastalAmbience } from './audio/coastal-ambience.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
 import { createDriveAcousticsTracker } from './audio/drive-acoustics.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
@@ -129,7 +130,7 @@ async function boot(): Promise<void> {
   if (initialVeh) initialVeh.paint = heroPaint;
   const hud = createRainlineHud(hudRoot);
   const audio = createAudio();
-  const combatSfx = createCombatSfx();
+  const combatSfx = createCombatSfx(), coastalAmbience = createCoastalAmbience();
   const onFootHud = createOnFootHud(hudRoot, {
     onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
     onHealComplete: () => combatSfx.playHealComplete(),
@@ -196,8 +197,7 @@ async function boot(): Promise<void> {
   hud.menu.onChange(applySettings);
 
   const syncAudioSetting = (volume: number, muted: boolean): void => {
-    audio.setVolume(volume, muted);
-    combatSfx.setMuted(muted, volume);
+    audio.setVolume(volume, muted); combatSfx.setMuted(muted, volume); coastalAmbience.setMuted(muted, volume);
   };
   syncAudioSetting(hud.audio.volume, hud.audio.muted);
   hud.onAudio((setting) => syncAudioSetting(setting.volume, setting.muted));
@@ -276,8 +276,7 @@ async function boot(): Promise<void> {
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
     audioUnlocked = true;
-    audio.unlock();
-    combatSfx.unlock();
+    audio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
     audio.music('radio');
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -356,14 +355,16 @@ async function boot(): Promise<void> {
       hud.toast('CHASSIS CRITICAL  ·  Repair at any Garage', 'bad');
     },
   });
+  const getListenerAxes = () => { const e = stage.camera.matrixWorld.elements; return { rightX: e[0] ?? 1, rightZ: e[2] ?? 0 }; };
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
-    dispatchEvents: processEvents, getRemotes: () => latestRemotes, onStreak: handleStreak,
+    dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
-    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
+    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
+    onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
@@ -638,6 +639,7 @@ async function boot(): Promise<void> {
     const axes = stage.camera.matrixWorld.elements;
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
+    coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 

@@ -1,277 +1,10 @@
 import type { WeaponId } from '../../sim/weapons.ts';
 import type { Surface } from '../../sim/world/world.ts';
 import type { BulletSurface } from '../fx/ballistic-fx.ts';
+import { COMBAT_SFX_TUNE } from './combat-sfx-tune.ts';
+import { computeDistanceFilter, SPATIAL_AUDIO } from './spatial-audio.ts';
 
-export const COMBAT_SFX_TUNE = {
-  headshotDinkFreqA: 1760,
-  headshotDinkFreqB: 1320,
-  headshotDinkDur: 0.065,
-  headshotDinkVol: 0.14,
-  streakBaseFreq: 523.25,
-  streakStepSemitone: 1.06,
-  streakMaxStep: 5,
-  streakNoteDur: 0.15,
-  streakVol: 0.16,
-  heartbeatFreqA: 64,
-  heartbeatFreqB: 34,
-  heartbeatDur: 0.11,
-  heartbeatSecondDelay: 0.16,
-  heartbeatBaseVol: 0.14,
-  healFreqA: 523.25,
-  healFreqB: 783.99,
-  healDur: 0.18,
-  healVol: 0.15,
-  radarShutterDur: 0.045,
-  radarShutterVol: 0.22,
-  radarShutterCutoff: 4200,
-  radarPingFreqA: 1046.5,
-  radarPingFreqB: 1567.98,
-  radarPingDur: 0.14,
-  radarPingDelay: 0.045,
-  radarPingVol: 0.16,
-  nearMissWhooshDur: 0.14,
-  nearMissWhooshVol: 0.18,
-  nearMissWhooshCutoff: 1450,
-  nearMissBaseFreq: 587.33,
-  nearMissStepRatio: 1.1225,
-  nearMissChimeDur: 0.11,
-  nearMissChimeDelay: 0.05,
-  nearMissChimeVol: 0.15,
-  dryFireFreqA: 1450,
-  dryFireFreqB: 520,
-  dryFireDur: 0.032,
-  dryFireVol: 0.14,
-  dryFireNoiseCutoff: 3200,
-  pickupFreqA: 659.25,
-  pickupFreqB: 987.77,
-  pickupDur: 0.075,
-  pickupSecondDelay: 0.045,
-  pickupVol: 0.11,
-  pickupMinIntervalMs: 120,
-  driftZoneBaseFreq: 440,
-  driftZoneStepRatio: 1.1892,
-  driftZoneDur: 0.14,
-  driftZoneDelay: 0.065,
-  driftZoneVol: 0.16,
-  escapeBaseFreq: 392,
-  escapeStepRatio: 1.09,
-  escapeDur: 0.16,
-  escapeDelay: 0.07,
-  escapeVol: 0.17,
-  bountyFreqA: 523.25,
-  bountyFreqB: 659.25,
-  bountyFreqC: 1046.5,
-  bountyDur: 0.19,
-  bountyDelay: 0.075,
-  bountyVol: 0.17,
-  stepRoadCutoff: 950,
-  stepSandCutoff: 1950,
-  stepGrassCutoff: 1450,
-  stepWaterCutoff: 2400,
-  stepBaseVol: 0.065,
-  stepSprintScale: 1.35,
-  stepCrouchScale: 0.52,
-  stepDur: 0.048,
-  stepJitterMin: 0.92,
-  stepJitterSpan: 0.16,
-  stepRoadToneA: 110,
-  stepRoadToneB: 52,
-  stepRoadToneDurScale: 0.85,
-  stepRoadToneVolScale: 0.85,
-  jumpNoiseDur: 0.06,
-  jumpNoiseVolScale: 0.7,
-  jumpNoiseCutoff: 900,
-  jumpFreqA: 170,
-  jumpFreqB: 290,
-  jumpDur: 0.085,
-  jumpVol: 0.075,
-  landMinIntensity: 0.15,
-  landBaseVol: 0.16,
-  landNoiseVolScale: 0.8,
-  landNoiseCutoff: 720,
-  landFreqA: 125,
-  landFreqB: 42,
-  landDur: 0.12,
-  slideDur: 0.34,
-  slideVol: 0.14,
-  slideCutoff: 1350,
-  slideToneA: 220,
-  slideToneB: 88,
-  slideToneDurScale: 0.6,
-  slideToneVolScale: 0.55,
-  mantleDur: 0.085,
-  mantleVol: 0.11,
-  mantleCutoffA: 1100,
-  mantleCutoffB: 850,
-  mantleToneA: 150,
-  mantleToneB: 95,
-  mantleToneVolScale: 0.9,
-  mantleSecondDurScale: 0.9,
-  mantleSecondVolScale: 0.85,
-  mantleSecondDelay: 0.08,
-  drawVol: 0.11,
-  drawShotgunNoiseADur: 0.055,
-  drawShotgunCutoffA: 1750,
-  drawShotgunToneA1: 340,
-  drawShotgunToneA2: 210,
-  drawShotgunToneADur: 0.05,
-  drawShotgunNoiseBDur: 0.06,
-  drawShotgunCutoffB: 2200,
-  drawShotgunDelayB: 0.065,
-  drawShotgunVolBScale: 0.9,
-  drawShotgunToneB1: 420,
-  drawShotgunToneB2: 560,
-  drawShotgunToneBVolScale: 0.85,
-  drawSniperNoiseDur: 0.07,
-  drawSniperVolScale: 1.1,
-  drawSniperCutoff: 1450,
-  drawSniperToneA: 280,
-  drawSniperToneB: 440,
-  drawSniperToneDur: 0.075,
-  drawSniperToneDelay: 0.03,
-  drawSmgDur: 0.04,
-  drawSmgVolScale: 0.85,
-  drawSmgCutoff: 2900,
-  drawSmgToneA: 620,
-  drawSmgToneB: 440,
-  drawSmgToneVolScale: 0.8,
-  drawArDur: 0.05,
-  drawArVolScale: 0.9,
-  drawArCutoff: 2300,
-  drawArToneA: 460,
-  drawArToneB: 320,
-  drawArToneVolScale: 0.85,
-  drawArToneDelay: 0.02,
-  nitroReadyFreqA: 587.33,
-  nitroReadyFreqB: 880,
-  nitroReadyFreqC: 1174.66,
-  nitroReadyDur: 0.11,
-  nitroReadyDelay: 0.055,
-  nitroReadyVol: 0.11,
-  nitroReadySecondVolScale: 0.85,
-  driftMilestoneBaseFreq: 493.88,
-  driftMilestoneStepRatio: 1.1892,
-  driftMilestoneIntervalA: 1.25,
-  driftMilestoneIntervalB: 1.5,
-  driftMilestoneIntervalC: 2.0,
-  driftMilestoneDur: 0.13,
-  driftMilestoneTailScale: 1.35,
-  driftMilestoneDelay: 0.06,
-  driftMilestoneVol: 0.14,
-  driftMilestoneSecondVolScale: 0.9,
-  driftMilestoneThirdVolScale: 0.82,
-  chassisWarnFreqA: 740,
-  chassisWarnFreqB: 554.37,
-  chassisWarnDur: 0.095,
-  chassisWarnDelay: 0.14,
-  chassisWarnVol: 0.15,
-  repairNoiseDur: 0.055,
-  repairNoiseCutoff: 2400,
-  repairNoiseVol: 0.13,
-  repairFreqA: 523.25,
-  repairFreqB: 659.25,
-  repairFreqC: 783.99,
-  repairFreqD: 1046.5,
-  repairToneDur: 0.14,
-  repairDelayA: 0.05,
-  repairDelayB: 0.12,
-  repairVol: 0.14,
-  repairSecondVolScale: 0.88,
-  shotMaxDistance: 200,
-  explosionMaxDistance: 280,
-  explosionNoiseDur: 0.65,
-  explosionNoiseVol: 0.52,
-  explosionNoiseCutoffNear: 360,
-  explosionNoiseCutoffFar: 170,
-  explosionToneFreqA: 110,
-  explosionToneFreqB: 26,
-  explosionToneDur: 0.55,
-  explosionToneVol: 0.45,
-  attenuationLinearShare: 0.35,
-  attenuationQuadShare: 0.65,
-  impactMaxDistance: 95,
-  impactMinIntervalMs: 32,
-  impactWaterFreqA: 340,
-  impactWaterFreqB: 135,
-  impactWaterDur: 0.14,
-  impactWaterCutoff: 2400,
-  impactWaterVol: 0.16,
-  impactMetalFreqA: 1960,
-  impactMetalFreqB: 1280,
-  impactMetalDur: 0.085,
-  impactMetalCutoff: 3100,
-  impactMetalVol: 0.14,
-  impactConcreteFreqA: 280,
-  impactConcreteFreqB: 95,
-  impactConcreteDur: 0.065,
-  impactConcreteCutoff: 1450,
-  impactConcreteVol: 0.12,
-  impactSandFreqA: 115,
-  impactSandFreqB: 48,
-  impactSandDur: 0.08,
-  impactSandCutoff: 950,
-  impactSandVol: 0.11,
-  impactGrassFreqA: 140,
-  impactGrassFreqB: 58,
-  impactGrassDur: 0.075,
-  impactGrassCutoff: 1150,
-  impactGrassVol: 0.1,
-  impactWoodFreqA: 250,
-  impactWoodFreqB: 105,
-  impactWoodDur: 0.075,
-  impactWoodCutoff: 1350,
-  impactWoodVol: 0.13,
-  shellClinkBounceDelay: 0.11,
-  shellClinkFreqA: 4650,
-  shellClinkFreqB: 3850,
-  shellClinkDur: 0.028,
-  shellClinkVol: 0.032,
-  shellClinkMinIntervalMs: 95,
-  doorOpenLatchDur: 0.032,
-  doorOpenLatchVol: 0.12,
-  doorOpenLatchCutoff: 2300,
-  doorOpenLatchFreqA: 1240,
-  doorOpenLatchFreqB: 680,
-  doorOpenSwingDelay: 0.045,
-  doorOpenSwingDur: 0.11,
-  doorOpenSwingVol: 0.09,
-  doorOpenSwingFreqA: 220,
-  doorOpenSwingFreqB: 105,
-  doorCloseLatchDur: 0.03,
-  doorCloseLatchVol: 0.13,
-  doorCloseLatchCutoff: 1950,
-  doorCloseThudDelay: 0.04,
-  doorCloseThudDur: 0.12,
-  doorCloseThudVol: 0.22,
-  doorCloseThudCutoff: 520,
-  doorCloseThudFreqA: 118,
-  doorCloseThudFreqB: 42,
-  shotJitterMin: 0.96,
-  shotJitterSpan: 0.08,
-  lowAmmoThresholdShare: 0.25,
-  lowAmmoFreqMin: 1380,
-  lowAmmoFreqMax: 2240,
-  lowAmmoFreqDropShare: 0.72,
-  lowAmmoDur: 0.036,
-  lowAmmoVolMin: 0.045,
-  lowAmmoVolMax: 0.115,
-  lowAmmoNoiseCutoff: 3400,
-  lowAmmoNoiseVolScale: 0.55,
-  boltLockDelay: 0.026,
-  boltLockFreqA: 1920,
-  boltLockFreqB: 980,
-  boltLockDur: 0.042,
-  boltLockVol: 0.125,
-  boltLockNoiseCutoff: 3800,
-  thumpFreqA: 96,
-  thumpFreqB: 34,
-  thumpDur: 0.095,
-  thumpHardDur: 0.145,
-  thumpBaseVol: 0.19,
-  thumpNoiseCutoff: 390,
-  thumpNoiseVolScale: 0.65,
-  thumpMinIntervalMs: 90,
-} as const;
+export { COMBAT_SFX_TUNE };
 
 export interface LowAmmoCue {
   readonly intensity: number;
@@ -301,11 +34,11 @@ export function distanceAttenuation(distance: number, maxDistance: number): numb
 export interface CombatSfx {
   unlock(): void;
   setMuted(muted: boolean, volume: number): void;
-  playShot(weapon: WeaponId, distance: number, lowAmmoIntensity?: number, magEmpty?: boolean): void;
+  playShot(weapon: WeaponId, distance: number, lowAmmoIntensity?: number, magEmpty?: boolean, pan?: number): void;
   playHit(headshot: boolean, kill: boolean): void;
   playShieldBreak(): void;
   playVehicleHit(): void;
-  playExplosion(distance?: number): void;
+  playExplosion(distance?: number, pan?: number): void;
   playPlayerHit(): void;
   playReload(duration: number): void;
   playDryFire(): void;
@@ -332,30 +65,53 @@ export interface CombatSfx {
   playDriftMilestone(tier: 1 | 2 | 3): void;
   playChassisCritical(): void;
   playGarageRepair(): void;
-  playBulletImpact?(surface: BulletSurface, distance: number): void;
+  playBulletImpact?(surface: BulletSurface, distance: number, pan?: number): void;
   playShellClink?(surface: Surface): void;
   playSuspensionThump?(intensity: number, hardLanding?: boolean): void;
+  playBulletWhiz?(proximity: number, pan: number, supersonic: boolean): void;
+  triggerAdrenalineDuck?(strength: number): void;
 }
 
 export function createCombatSfx(): CombatSfx {
   let ctx: AudioContext | null = null;
+  let busFilter: BiquadFilterNode | null = null;
   let muted = false;
   let volume = 1;
   let lastPickupMs = -Infinity;
   let lastImpactMs = -Infinity;
   let lastClinkMs = -Infinity;
   let lastThumpMs = -Infinity;
+  let lastWhizMs = -Infinity;
 
   const ensure = (): AudioContext | null => {
     if (muted || volume <= 0.001) return null;
     if (!ctx && typeof window !== 'undefined' && typeof window.AudioContext === 'function') {
       ctx = new window.AudioContext();
+      busFilter = ctx.createBiquadFilter();
+      busFilter.type = 'lowpass';
+      busFilter.frequency.value = SPATIAL_AUDIO.openCutoffHz;
+      busFilter.connect(ctx.destination);
     }
     if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {});
     return ctx;
   };
 
-  const tone = (freqA: number, freqB: number, dur: number, vol: number, type: OscillatorType = 'triangle', delay = 0): void => {
+  const connectOut = (ac: AudioContext, node: AudioNode, pan: number, endSource: AudioScheduledSourceNode): void => {
+    const dest = busFilter ?? ac.destination;
+    if (Math.abs(pan) <= COMBAT_SFX_TUNE.panDeadzone || typeof ac.createStereoPanner !== 'function') {
+      node.connect(dest);
+      return;
+    }
+    const panner = ac.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    node.connect(panner).connect(dest);
+    endSource.onended = () => {
+      node.disconnect();
+      panner.disconnect();
+    };
+  };
+
+  const tone = (freqA: number, freqB: number, dur: number, vol: number, type: OscillatorType = 'triangle', delay = 0, pan = 0): void => {
     const ac = ensure();
     if (!ac) return;
     const now = ac.currentTime + delay;
@@ -366,12 +122,13 @@ export function createCombatSfx(): CombatSfx {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqB), now + dur);
     gain.gain.setValueAtTime(Math.max(0.0001, vol * volume), now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    osc.connect(gain).connect(ac.destination);
+    osc.connect(gain);
+    connectOut(ac, gain, pan, osc);
     osc.start(now);
     osc.stop(now + dur);
   };
 
-  const noise = (dur: number, vol: number, cutoff: number, delay = 0): void => {
+  const noise = (dur: number, vol: number, cutoff: number, delay = 0, pan = 0, filterType: BiquadFilterType = 'bandpass'): void => {
     const ac = ensure();
     if (!ac) return;
     const samples = Math.max(256, Math.floor(ac.sampleRate * dur));
@@ -381,13 +138,14 @@ export function createCombatSfx(): CombatSfx {
     const src = ac.createBufferSource();
     src.buffer = buf;
     const filter = ac.createBiquadFilter();
-    filter.type = 'bandpass';
+    filter.type = filterType;
     filter.frequency.value = cutoff;
     const gain = ac.createGain();
     const now = ac.currentTime + delay;
     gain.gain.setValueAtTime(Math.max(0.0001, vol * volume), now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    src.connect(filter).connect(gain).connect(ac.destination);
+    src.connect(filter).connect(gain);
+    connectOut(ac, gain, pan, src);
     src.start(now);
   };
 
@@ -399,22 +157,27 @@ export function createCombatSfx(): CombatSfx {
       muted = nextMuted;
       volume = nextVolume;
     },
-    playShot(weapon, distance, lowAmmoIntensity = 0, magEmpty = false) {
+    playShot(weapon, distance, lowAmmoIntensity = 0, magEmpty = false, pan = 0) {
       const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.shotMaxDistance);
       if (att <= 0) return;
+      const distFx = computeDistanceFilter(distance);
       const jitter = COMBAT_SFX_TUNE.shotJitterMin + Math.random() * COMBAT_SFX_TUNE.shotJitterSpan;
       if (weapon === 'shotgun') {
-        noise(0.18, 0.34 * att, 650 * jitter);
-        tone(140 * jitter, 38, 0.14, 0.28 * att, 'sawtooth');
+        noise(0.18, 0.34 * att, Math.min(650 * jitter, distFx.cutoffHz), 0, pan);
+        tone(140 * jitter, 38, 0.14, 0.28 * att, 'sawtooth', 0, pan);
       } else if (weapon === 'smg') {
-        noise(0.07, 0.18 * att, 1800 * jitter);
-        tone(290 * jitter, 95, 0.06, 0.12 * att, 'square');
+        noise(0.07, 0.18 * att, Math.min(1800 * jitter, distFx.cutoffHz), 0, pan);
+        tone(290 * jitter, 95, 0.06, 0.12 * att, 'square', 0, pan);
       } else if (weapon === 'sniper') {
-        noise(0.16, 0.36 * att, 950 * jitter);
-        tone(170 * jitter, 42, 0.16, 0.3 * att, 'sawtooth');
+        noise(0.16, 0.36 * att, Math.min(950 * jitter, distFx.cutoffHz), 0, pan);
+        tone(170 * jitter, 42, 0.16, 0.3 * att, 'sawtooth', 0, pan);
       } else {
-        noise(0.11, 0.24 * att, 1150 * jitter);
-        tone(210 * jitter, 62, 0.1, 0.2 * att, 'sawtooth');
+        noise(0.11, 0.24 * att, Math.min(1150 * jitter, distFx.cutoffHz), 0, pan);
+        tone(210 * jitter, 62, 0.1, 0.2 * att, 'sawtooth', 0, pan);
+      }
+      if (distFx.tailVol > 0) {
+        const tailScale = weapon === 'sniper' || weapon === 'shotgun' ? 1.25 : weapon === 'smg' ? 0.65 : 1;
+        noise(distFx.tailDur, distFx.tailVol * att * tailScale, distFx.tailCutoffHz, distFx.tailDelay, pan, 'lowpass');
       }
       if (distance <= 1 && lowAmmoIntensity > 0) {
         const lvl = Math.min(1, lowAmmoIntensity);
@@ -454,20 +217,22 @@ export function createCombatSfx(): CombatSfx {
       noise(0.06, 0.2, 2200);
       tone(480, 180, 0.07, 0.16, 'square');
     },
-    playExplosion(distance = 0) {
+    playExplosion(distance = 0, pan = 0) {
       const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.explosionMaxDistance);
       if (att <= 0) return;
       const frac = Math.min(1, Math.max(0, distance) / COMBAT_SFX_TUNE.explosionMaxDistance);
       const cutoff =
         COMBAT_SFX_TUNE.explosionNoiseCutoffNear +
         (COMBAT_SFX_TUNE.explosionNoiseCutoffFar - COMBAT_SFX_TUNE.explosionNoiseCutoffNear) * frac;
-      noise(COMBAT_SFX_TUNE.explosionNoiseDur, COMBAT_SFX_TUNE.explosionNoiseVol * att, cutoff);
+      noise(COMBAT_SFX_TUNE.explosionNoiseDur, COMBAT_SFX_TUNE.explosionNoiseVol * att, cutoff, 0, pan);
       tone(
         COMBAT_SFX_TUNE.explosionToneFreqA,
         COMBAT_SFX_TUNE.explosionToneFreqB,
         COMBAT_SFX_TUNE.explosionToneDur,
         COMBAT_SFX_TUNE.explosionToneVol * att,
         'sawtooth',
+        0,
+        pan,
       );
     },
     playPlayerHit() {
@@ -726,7 +491,7 @@ export function createCombatSfx(): CombatSfx {
         COMBAT_SFX_TUNE.repairDelayB,
       );
     },
-    playBulletImpact(surface, distance) {
+    playBulletImpact(surface, distance, pan = 0) {
       if (surface === 'flesh' || surface === 'shield') return;
       const att = distanceAttenuation(distance, COMBAT_SFX_TUNE.impactMaxDistance);
       if (att <= 0) return;
@@ -735,23 +500,23 @@ export function createCombatSfx(): CombatSfx {
       lastImpactMs = now;
       const jitter = 0.92 + Math.random() * 0.16;
       if (surface === 'water') {
-        noise(COMBAT_SFX_TUNE.impactWaterDur, COMBAT_SFX_TUNE.impactWaterVol * att, COMBAT_SFX_TUNE.impactWaterCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactWaterFreqA * jitter, COMBAT_SFX_TUNE.impactWaterFreqB, COMBAT_SFX_TUNE.impactWaterDur * 0.85, COMBAT_SFX_TUNE.impactWaterVol * 0.85 * att, 'sine');
+        noise(COMBAT_SFX_TUNE.impactWaterDur, COMBAT_SFX_TUNE.impactWaterVol * att, COMBAT_SFX_TUNE.impactWaterCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactWaterFreqA * jitter, COMBAT_SFX_TUNE.impactWaterFreqB, COMBAT_SFX_TUNE.impactWaterDur * 0.85, COMBAT_SFX_TUNE.impactWaterVol * 0.85 * att, 'sine', 0, pan);
       } else if (surface === 'metal') {
-        noise(COMBAT_SFX_TUNE.impactMetalDur * 0.7, COMBAT_SFX_TUNE.impactMetalVol * att, COMBAT_SFX_TUNE.impactMetalCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactMetalFreqA * jitter, COMBAT_SFX_TUNE.impactMetalFreqB * jitter, COMBAT_SFX_TUNE.impactMetalDur, COMBAT_SFX_TUNE.impactMetalVol * 0.9 * att, 'triangle');
+        noise(COMBAT_SFX_TUNE.impactMetalDur * 0.7, COMBAT_SFX_TUNE.impactMetalVol * att, COMBAT_SFX_TUNE.impactMetalCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactMetalFreqA * jitter, COMBAT_SFX_TUNE.impactMetalFreqB * jitter, COMBAT_SFX_TUNE.impactMetalDur, COMBAT_SFX_TUNE.impactMetalVol * 0.9 * att, 'triangle', 0, pan);
       } else if (surface === 'sand') {
-        noise(COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * att, COMBAT_SFX_TUNE.impactSandCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactSandFreqA * jitter, COMBAT_SFX_TUNE.impactSandFreqB, COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * 0.85 * att, 'sine');
+        noise(COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * att, COMBAT_SFX_TUNE.impactSandCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactSandFreqA * jitter, COMBAT_SFX_TUNE.impactSandFreqB, COMBAT_SFX_TUNE.impactSandDur, COMBAT_SFX_TUNE.impactSandVol * 0.85 * att, 'sine', 0, pan);
       } else if (surface === 'grass') {
-        noise(COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * att, COMBAT_SFX_TUNE.impactGrassCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactGrassFreqA * jitter, COMBAT_SFX_TUNE.impactGrassFreqB, COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * 0.85 * att, 'triangle');
+        noise(COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * att, COMBAT_SFX_TUNE.impactGrassCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactGrassFreqA * jitter, COMBAT_SFX_TUNE.impactGrassFreqB, COMBAT_SFX_TUNE.impactGrassDur, COMBAT_SFX_TUNE.impactGrassVol * 0.85 * att, 'triangle', 0, pan);
       } else if (surface === 'wood') {
-        noise(COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * att, COMBAT_SFX_TUNE.impactWoodCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactWoodFreqA * jitter, COMBAT_SFX_TUNE.impactWoodFreqB, COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * 0.9 * att, 'triangle');
+        noise(COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * att, COMBAT_SFX_TUNE.impactWoodCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactWoodFreqA * jitter, COMBAT_SFX_TUNE.impactWoodFreqB, COMBAT_SFX_TUNE.impactWoodDur, COMBAT_SFX_TUNE.impactWoodVol * 0.9 * att, 'triangle', 0, pan);
       } else {
-        noise(COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * att, COMBAT_SFX_TUNE.impactConcreteCutoff * jitter);
-        tone(COMBAT_SFX_TUNE.impactConcreteFreqA * jitter, COMBAT_SFX_TUNE.impactConcreteFreqB, COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * 0.75 * att, 'triangle');
+        noise(COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * att, COMBAT_SFX_TUNE.impactConcreteCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.impactConcreteFreqA * jitter, COMBAT_SFX_TUNE.impactConcreteFreqB, COMBAT_SFX_TUNE.impactConcreteDur, COMBAT_SFX_TUNE.impactConcreteVol * 0.75 * att, 'triangle', 0, pan);
       }
     },
     playShellClink(surface) {
@@ -774,6 +539,33 @@ export function createCombatSfx(): CombatSfx {
       const jitter = COMBAT_SFX_TUNE.stepJitterMin + Math.random() * COMBAT_SFX_TUNE.stepJitterSpan;
       tone(COMBAT_SFX_TUNE.thumpFreqA * jitter, COMBAT_SFX_TUNE.thumpFreqB, dur, vol, 'sine');
       noise(dur * COMBAT_SFX_TUNE.landNoiseVolScale, vol * COMBAT_SFX_TUNE.thumpNoiseVolScale, COMBAT_SFX_TUNE.thumpNoiseCutoff * jitter);
+    },
+    playBulletWhiz(proximity, pan, supersonic) {
+      if (!Number.isFinite(proximity) || proximity <= 0) return;
+      const now = performance.now();
+      if (now - lastWhizMs < COMBAT_SFX_TUNE.whizMinIntervalMs) return;
+      lastWhizMs = now;
+      const lvl = Math.min(1, proximity);
+      const jitter = COMBAT_SFX_TUNE.stepJitterMin + Math.random() * COMBAT_SFX_TUNE.stepJitterSpan;
+      if (supersonic) {
+        noise(COMBAT_SFX_TUNE.whizCrackDur, COMBAT_SFX_TUNE.whizCrackVol * lvl, COMBAT_SFX_TUNE.whizCrackCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.whizCrackFreqA * jitter, COMBAT_SFX_TUNE.whizCrackFreqB, COMBAT_SFX_TUNE.whizCrackDur, COMBAT_SFX_TUNE.whizCrackVol * 0.7 * lvl, 'sawtooth', 0, pan);
+        noise(COMBAT_SFX_TUNE.whizZipDur, COMBAT_SFX_TUNE.whizZipVol * lvl, COMBAT_SFX_TUNE.whizZipCutoff * jitter, COMBAT_SFX_TUNE.whizZipDelay, pan);
+        tone(COMBAT_SFX_TUNE.whizZipFreqA * jitter, COMBAT_SFX_TUNE.whizZipFreqB, COMBAT_SFX_TUNE.whizZipDur, COMBAT_SFX_TUNE.whizZipVol * 0.65 * lvl, 'sine', COMBAT_SFX_TUNE.whizZipDelay, pan);
+      } else {
+        noise(COMBAT_SFX_TUNE.whizSubsonicDur, COMBAT_SFX_TUNE.whizSubsonicVol * lvl, COMBAT_SFX_TUNE.whizSubsonicCutoff * jitter, 0, pan);
+        tone(COMBAT_SFX_TUNE.whizSubsonicFreqA * jitter, COMBAT_SFX_TUNE.whizSubsonicFreqB, COMBAT_SFX_TUNE.whizSubsonicDur, COMBAT_SFX_TUNE.whizSubsonicVol * 0.7 * lvl, 'triangle', 0, pan);
+      }
+    },
+    triggerAdrenalineDuck(strength) {
+      const ac = ensure();
+      if (!ac || !busFilter || !Number.isFinite(strength) || strength <= 0) return;
+      const s = Math.min(1, strength);
+      const now = ac.currentTime;
+      const target = SPATIAL_AUDIO.openCutoffHz + (SPATIAL_AUDIO.duckCutoffHz - SPATIAL_AUDIO.openCutoffHz) * s;
+      busFilter.frequency.cancelScheduledValues(now);
+      busFilter.frequency.setTargetAtTime(target, now, COMBAT_SFX_TUNE.duckAttackSeconds);
+      busFilter.frequency.setTargetAtTime(SPATIAL_AUDIO.openCutoffHz, now + COMBAT_SFX_TUNE.duckHoldSeconds, SPATIAL_AUDIO.duckRecoverSeconds * COMBAT_SFX_TUNE.duckReleaseMultiplier);
     },
   };
 }
