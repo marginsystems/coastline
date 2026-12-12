@@ -26,7 +26,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
   const v = closing * (1 + CONTACT.bounce);
   let loss = v;
   const source = fixtureFrom(hit);
-  if (source) {
+  if (source && !m.replicated) {
     const mass = RELEASE_MASSES['kind' in source ? source.kind : 'street-lamp'];
     const share = looseMass(prop) / (looseMass(prop) + mass);
     const equivalent = closing * share * (1 + mass / LOOSE_PROPS.carMass);
@@ -36,7 +36,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
       if (motion) loss -= Math.min(loss, Math.max(0, -motion.vx * nx - motion.vz * nz));
     }
   }
-  if (loose) {
+  if (loose && !m.replicated) {
     const share = looseMass(prop) / (looseMass(prop) + looseMass(loose));
     const gain = v * share;
     if (gain > CONTACT.transfer || (other && !looseResting(other))) {
@@ -46,7 +46,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
       const topples = other?.topples || gain >= toppleSpeed(loose);
       const spin = (m.vx * nz - m.vz * nx) * LOOSE_PROPS.spinPerSpeed;
       if (other && !looseResting(other) && other.topples === topples) {
-        world.looseMotions.set(loose, { ...other, vx, vz, revision: other.revision + 1 });
+        world.looseMotions.set(loose, { ...other, replicated: false, vx, vz, revision: other.revision + 1 });
       } else {
         world.looseMotions.set(loose, {
           x: other?.x ?? loose.x, z: other?.z ?? loose.z, yaw: other?.yaw ?? loose.yaw,

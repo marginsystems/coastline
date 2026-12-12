@@ -64,7 +64,10 @@ export function propLayout(world: World): string {
   return propIndex(world).layout;
 }
 
-const fin = (v: number): number => Math.round(v * PROP_SYNC.precision) / PROP_SYNC.precision;
+function fin(value: number): number {
+  const rounded = Math.round(value * PROP_SYNC.precision);
+  return rounded === 0 ? 0 : rounded / PROP_SYNC.precision;
+}
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 function unit(x: number, z: number): { readonly x: number; readonly z: number } | null {
@@ -191,6 +194,7 @@ function placeProp(world: World, state: PropState, settling?: WeakSet<object>): 
   const current = world.looseMotions.get(prop);
   if (current && current.revision > state.revision) return null;
   const fall = {
+    replicated: settling !== undefined,
     duration: prop.kind === 'loose' ? prop.release?.duration : undefined,
     x: state.x, z: state.z, yaw: state.yaw, vx: state.vx, vz: state.vz, spin: state.spin,
     fallX: state.fallX, fallZ: state.fallZ, topples: state.topples, elapsed: state.t, revision: state.revision,

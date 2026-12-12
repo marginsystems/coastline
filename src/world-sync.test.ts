@@ -1,3 +1,5 @@
+import { createCar } from '../sim/car.ts';
+import { collideCar } from '../sim/world/drive.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from '../net/owa-realtime.ts';
@@ -156,4 +158,50 @@ test('each movable family survives peer delivery, duplicate suppression and a fr
   for (const recipient of [b, c]) {
     assert.deepEqual(readPropStates(recipient).map(encodePropState), baseline.props);
   }
+});
+
+test('the Main Street flagpole follows the meter driver across asymmetric stepping and a late join', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU), c = buildWorld(MALIBU);
+  const out = fakeNet('online'), replies = fakeNet('online');
+  const sender = createWorldSync(a, out.net), peer = createWorldSync(b, replies.net);
+  const joined = createWorldSync(c, fakeNet('online').net);
+  const car = createCar(a.loopTrack);
+  const meter = a.scenery.sidewalk.street.meters.find(i => Math.hypot(i.x + 6.54, i.z - 165) < 0.01)?.prop;
+  const pole = a.scenery.sidewalk.street.flags.find(i => Math.hypot(i.x + 9.45, i.z - 165) < 0.01)?.prop;
+  assert.ok(meter && pole);
+  Object.assign(car, { x: meter.x + 2.29, z: meter.z, yaw: -Math.PI / 2, vx: -11, vz: 0 });
+  collideCar(car, a, meter.y);
+  assert.ok(a.looseMotions.has(meter));
+  sender.step();
+  const launch = out.sent.shift();
+  assert.ok(launch && peer.handleEvent(launch, car));
+  for (let i = 0; i < 120; i++) {
+    stepBreakableProps(b, DT);
+    peer.step();
+  }
+  assert.equal(replies.sent.length, 0);
+  for (let i = 0; i < 600; i++) stepBreakableProps(a, DT);
+  assert.ok(a.looseMotions.has(pole));
+  sender.step();
+  for (const outbound of out.sent) {
+    const event = parseOwaGameEvent(JSON.parse(JSON.stringify(outbound)));
+    assert.ok(event);
+    assert.equal(peer.handleEvent(event, car), true);
+    assert.equal(peer.handleEvent(event, car), false);
+  }
+  assert.equal(peer.handleEvent(launch, car), false);
+  peer.step();
+  assert.equal(replies.sent.length, 0);
+  const props = readPropStates(a).map(encodePropState);
+  assert.equal(joined.handleBaseline({ layout: propLayout(a), props }), props.length);
+  for (const w of [b, c]) assert.deepEqual(readPropStates(w).map(encodePropState), props);
+  const replica = b.scenery.sidewalk.street.meters.find(i => i.x === meter.x && i.z === meter.z)?.prop;
+  assert.ok(replica);
+  const rest = b.looseMotions.get(replica);
+  assert.ok(rest);
+  b.looseMotions.set(replica, knockLoose(replica, 0, 9, 0, -1, 9, rest));
+  peer.step();
+  const repeat = replies.sent.shift();
+  assert.ok(repeat && sender.handleEvent(repeat, rest));
+  assert.equal(sender.handleEvent(launch, car), false);
 });

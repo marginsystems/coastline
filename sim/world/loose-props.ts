@@ -79,6 +79,7 @@ export interface ServiceBin {
 export type Knockable = LooseProp | ServiceBin;
 
 export interface LooseMotion {
+  readonly replicated?: boolean;
   x: number;
   z: number;
   yaw: number;
