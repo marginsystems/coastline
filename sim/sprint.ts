@@ -85,7 +85,7 @@ export const SPRINT_COURSES: readonly [SprintCourseDef, ...SprintCourseDef[]] = 
 export type SprintEvent =
   | { readonly kind: 'sprint-started'; readonly courseName: string; readonly gateCount: number; readonly parSeconds: number }
   | { readonly kind: 'sprint-gate'; readonly index: number; readonly total: number; readonly elapsed: number; readonly splitDelta: number | null; readonly reward: number; readonly gateName: string }
-  | { readonly kind: 'sprint-finished'; readonly courseId: string; readonly courseName: string; readonly elapsed: number; readonly parSeconds: number; readonly beatPar: boolean; readonly newBest: boolean; readonly reward: number }
+  | { readonly kind: 'sprint-finished'; readonly courseId: string; readonly courseName: string; readonly elapsed: number; readonly parSeconds: number; readonly beatPar: boolean; readonly newBest: boolean; readonly reward: number; readonly splits: readonly number[] }
   | { readonly kind: 'sprint-cancelled'; readonly reason: 'manual' | 'abandoned' };
 
 export interface SprintRecords {
@@ -373,9 +373,10 @@ export function stepSprint(
   const prevBest = state.bestTimes[courseId];
   const reasonable = elapsed >= SPRINT_RULES.minReasonableBestSeconds && elapsed <= SPRINT_RULES.maxReasonableBestSeconds;
   const newBest = reasonable && (prevBest === undefined || elapsed < prevBest);
+  const finishedSplits = [...state.currentSplits];
   if (newBest) {
     state.bestTimes[courseId] = elapsed;
-    state.bestSplits[courseId] = [...state.currentSplits];
+    state.bestSplits[courseId] = [...finishedSplits];
   }
   state.completedCount++;
   const reward = SPRINT_RULES.finishReward + (beatPar ? SPRINT_RULES.parBonusReward : 0) + (newBest ? SPRINT_RULES.personalBestReward : 0);
@@ -386,5 +387,5 @@ export function stepSprint(
   state.elapsed = 0;
   state.onFootTimer = 0;
   state.currentSplits = [];
-  return { kind: 'sprint-finished', courseId, courseName, elapsed, parSeconds, beatPar, newBest, reward };
+  return { kind: 'sprint-finished', courseId, courseName, elapsed, parSeconds, beatPar, newBest, reward, splits: finishedSplits };
 }
