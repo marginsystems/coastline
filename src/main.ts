@@ -10,6 +10,7 @@ import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
 import './styles/tactical-hud.css';
 import './styles/gunplay-hud.css';
+import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
@@ -84,10 +85,7 @@ import { createBootProgress } from './boot-progress.ts';
 import { prepareSurfaceScans } from './world/surfaces.ts';
 import { venueInfo } from './world/venue.ts';
 
-const METRES_PER_SECOND_TO_KMH = 3.6;
-const PERF_READOUT_SECONDS = 0.5;
-const CAMERA_RADIUS = 0.7;
-const MAX_STEPS_PER_FRAME = 6;
+const METRES_PER_SECOND_TO_KMH = 3.6, PERF_READOUT_SECONDS = 0.5, CAMERA_RADIUS = 0.7, MAX_STEPS_PER_FRAME = 6;
 
 async function boot(): Promise<void> {
   installSpringVariables(document.documentElement.style);

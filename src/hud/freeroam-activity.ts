@@ -76,6 +76,7 @@ import { readStorage, writeStorage } from '../page.ts';
 import type { WaypointTarget } from './combat-indicators.ts';
 import type { NameTagView } from './name-tags.ts';
 import type { RainlineHud } from './rainline-hud.ts';
+import { createSprintGhostSession } from './sprint-ghost-hud.ts';
 import type { MapDot } from './world-hud.ts';
 
 export const ACTIVITY_AUDIO = {
@@ -229,10 +230,11 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   let lastContractKey = '';
 
   const sprintVisuals = createSprintGateVisuals();
+  const sprintGhost = createSprintGhostSession(deps.hudRoot);
   const trapVisuals = createSpeedTrapVisuals(deps.sim.world.malibu);
   const driftVisuals = createDriftZoneVisuals(driftZones.zones, deps.sim.world.malibu);
   const group = new THREE.Group();
-  group.add(sprintVisuals.group, trapVisuals.group, driftVisuals.group);
+  group.add(sprintVisuals.group, sprintGhost.group, trapVisuals.group, driftVisuals.group);
   const overlays: THREE.Object3D[] = [...sprintVisuals.overlays, ...trapVisuals.overlays, ...driftVisuals.overlays];
 
   const flashOverlay = document.createElement('div');
@@ -270,7 +272,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     toggleSprint(vehicle, driving) {
       if (sprint.activeCourseId) {
         const cancelled = cancelSprint(sprint, 'manual');
-        if (cancelled) deps.hud.toast('Street Sprint cancelled', 'good');
+        if (cancelled) {
+          sprintGhost.onCancel();
+          deps.hud.toast('Street Sprint cancelled', 'good');
+        }
         return;
       }
       if (!driving || !vehicle || vehicle.hp <= 0) {
@@ -278,7 +283,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         return;
       }
       const started = startSprint(sprint, deps.sim.world, vehicle.car.x, vehicle.car.z);
-      if (started.kind === 'sprint-started') {
+      if (started.kind === 'sprint-started' && sprint.activeCourseId) {
+        const cid = sprint.activeCourseId;
+        sprintGhost.onStart(cid, sprint.bestTimes[cid] ?? null, sprint.bestSplits[cid]);
         deps.audio.play('ui-start', ACTIVITY_AUDIO.gateVolume);
         deps.hud.toast(formatSprintStartToast(started.courseName, started.gateCount, started.parSeconds), 'best');
       }
@@ -310,6 +317,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       if (sEvt) {
         if (sEvt.kind === 'sprint-gate') {
           awardCash(sEvt.reward);
+          sprintGhost.onGate(sEvt.elapsed, sEvt.index - 1, sEvt.total, sprint.parSeconds);
           deps.audio.play('score-bank', ACTIVITY_AUDIO.gateVolume, ACTIVITY_AUDIO.gateRate);
           const deltaText = sEvt.splitDelta === null
             ? ''
@@ -329,6 +337,19 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
             + (sEvt.newBest ? CAREER_REP.awards.sprintPbBonus : 0);
           deps.onCareerAward?.(sprintRep, sEvt.newBest ? 'Sprint PB' : 'Sprint Complete', { sprints: 1 });
           const totalReward = sEvt.reward + (medalGain?.bonusCash ?? 0);
+          sprintGhost.onFinish({
+            courseId: sEvt.courseId,
+            courseName: sEvt.courseName,
+            elapsed: sEvt.elapsed,
+            parSeconds: sEvt.parSeconds,
+            beatPar: sEvt.beatPar,
+            newBest: sEvt.newBest,
+            totalReward,
+            repEarned: sprintRep,
+            medalTier: medal,
+            splits: sEvt.splits,
+            finalPose: vehicle ? { x: vehicle.car.x, y: vehicle.air.y, z: vehicle.car.z, yaw: vehicle.car.yaw } : null,
+          });
           const tags = [medalGain?.label ?? null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
           deps.hud.toast(
             `${sEvt.courseName}  ·  ${sEvt.elapsed.toFixed(1)}s${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
@@ -336,6 +357,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           );
           deps.onFeat?.(`${sEvt.courseName} in ${sEvt.elapsed.toFixed(1)}s`);
         } else if (sEvt.kind === 'sprint-cancelled' && sEvt.reason === 'abandoned') {
+          sprintGhost.onCancel();
           deps.hud.toast('Street Sprint abandoned', 'bad');
         }
       }
@@ -520,6 +542,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       const next = nextSprintGate(sprint);
       const isFinal = cur !== null && sprint.gateIndex === sprint.gates.length - 1;
       sprintVisuals.update(cur, next, isFinal, elapsedSeconds);
+      sprintGhost.step(sprint.activeCourseId, sprint.elapsed, vehicle, driving, elapsedSeconds, dt);
       trapVisuals.update(speedTraps.cooldowns, elapsedSeconds, dt);
       driftVisuals.update(driftZones.activeIndex, driftZones.exitSide, driftZones.cooldowns, elapsedSeconds);
     },
