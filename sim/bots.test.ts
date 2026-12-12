@@ -214,23 +214,26 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   assert.equal(wallPrev.valid, true);
   const wall = placeBuildPiece(sim.builds, wallPrev, 1);
   assert.ok(wall);
+  const sightedPos = { x: farTarget[0]?.x ?? 0, z: farTarget[0]?.z ?? 248 };
   bot.alertTimer = 0;
-  bot.cachedTargetId = 1;
   bot.thinkTimer = 0;
-  const tuckedTarget = [{ id: 1, x: wall.x, y: gy, z: wall.z + 12, alive: true, chute: 'none' }];
-  botThink(bot, tuckedTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  const relocatedHidden = [{ id: 1, x: wall.x + 1.2, y: gy, z: wall.z + 18, alive: true, chute: 'none' }];
+  botThink(bot, relocatedHidden, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
   assert.ok(bot.alertTimer > 0, 'healthy bot pursues last-known corner position when enemy ducks behind cover');
-  assert.equal(bot.goalX, tuckedTarget[0]?.x);
-  assert.equal(bot.goalZ, tuckedTarget[0]?.z);
+  assert.equal(bot.goalX, sightedPos.x, 'pursuit targets last sighted X, not hidden live X');
+  assert.equal(bot.goalZ, sightedPos.z, 'pursuit targets last sighted Z, not hidden live Z');
 
   const zoneIn = { ...sim.zone, cx: 0, cz: 220, r: 120, nextCx: 0, nextCz: 220, nextR: 120 };
   bot.alertTimer = 0;
   bot.cachedTargetId = 1;
+  bot.lastSeenX = sightedPos.x;
+  bot.lastSeenZ = sightedPos.z;
+  bot.hasLastSeen = true;
   bot.thinkTimer = 0;
-  botThink(bot, tuckedTarget, sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
+  botThink(bot, relocatedHidden, sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
   assert.ok(bot.alertTimer > 0, 'zone-mode bot pursues last-known corner inside the safe zone');
-  assert.equal(bot.goalX, tuckedTarget[0]?.x);
-  assert.equal(bot.goalZ, tuckedTarget[0]?.z);
+  assert.equal(bot.goalX, sightedPos.x);
+  assert.equal(bot.goalZ, sightedPos.z);
 
   bot.cachedTargetId = null;
   bot.alertTimer = 0;

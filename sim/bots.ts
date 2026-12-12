@@ -212,6 +212,9 @@ export interface BotActor {
   alertZ: number;
   healCooldown: number;
   cachedTargetId: number | null;
+  lastSeenX: number;
+  lastSeenZ: number;
+  hasLastSeen: boolean;
   burstWeapon: WeaponId | null;
   burstTimer: number;
   burstPausing: boolean;
@@ -291,6 +294,9 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertZ: z,
       healCooldown: 0,
       cachedTargetId: null,
+      lastSeenX: x,
+      lastSeenZ: z,
+      hasLastSeen: false,
       burstWeapon: null,
       burstTimer: BOT_TUNE.initialBurstSeconds,
       burstPausing: false,
@@ -468,18 +474,20 @@ export function botThink(
         }
       }
     }
-    if (!nearestEnemy && prevTargetId !== null && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp) {
+    if (!nearestEnemy && prevTargetId !== null && bot.hasLastSeen && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp) {
       const lost = targets.find((t) => t.id === prevTargetId && t.alive && t.chute === 'none') ?? null;
-      if (lost && M.hypot(lost.x - p.x, lost.z - p.z) < BOT_TUNE.sightRange) {
-        if (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, lost.x, lost.z))) {
+      if (lost && M.hypot(bot.lastSeenX - p.x, bot.lastSeenZ - p.z) < BOT_TUNE.sightRange) {
+        if (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, bot.lastSeenX, bot.lastSeenZ))) {
           bot.alertTimer = BOT_TUNE.flankAlertSeconds;
-          bot.alertX = lost.x;
-          bot.alertZ = lost.z;
-          bot.goalX = lost.x;
-          bot.goalZ = lost.z;
+          bot.alertX = bot.lastSeenX;
+          bot.alertZ = bot.lastSeenZ;
+          bot.goalX = bot.lastSeenX;
+          bot.goalZ = bot.lastSeenZ;
         }
       }
+      bot.hasLastSeen = false;
     }
+    if (!nearestEnemy) bot.hasLastSeen = false;
     bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
   } else if (bot.cachedTargetId !== null) {
     const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
@@ -493,18 +501,25 @@ export function botThink(
         nearestEnemy = cached;
         nearestDist = d;
       } else {
-        if (bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp && d < BOT_TUNE.sightRange && (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, cached.x, cached.z)))) {
+        if (bot.hasLastSeen && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp && M.hypot(bot.lastSeenX - p.x, bot.lastSeenZ - p.z) < BOT_TUNE.sightRange && (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, bot.lastSeenX, bot.lastSeenZ)))) {
           bot.alertTimer = BOT_TUNE.flankAlertSeconds;
-          bot.alertX = cached.x;
-          bot.alertZ = cached.z;
-          bot.goalX = cached.x;
-          bot.goalZ = cached.z;
+          bot.alertX = bot.lastSeenX;
+          bot.alertZ = bot.lastSeenZ;
+          bot.goalX = bot.lastSeenX;
+          bot.goalZ = bot.lastSeenZ;
         }
+        bot.hasLastSeen = false;
         bot.cachedTargetId = null;
       }
     } else {
+      bot.hasLastSeen = false;
       bot.cachedTargetId = null;
     }
+  }
+  if (nearestEnemy) {
+    bot.lastSeenX = nearestEnemy.x;
+    bot.lastSeenZ = nearestEnemy.z;
+    bot.hasLastSeen = true;
   }
 
   const weapon = activeWeapon(bot.inv);
