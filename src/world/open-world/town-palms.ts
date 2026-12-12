@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import type { World } from '../../../sim/world/world.ts';
-import { TOWN_PALMS, type PalmSpot } from '../../../sim/world/town-palms.ts';
+import { TOWN_PALMS } from '../../../sim/world/town-palms.ts';
+import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
 
 export * from '../../../sim/world/town-palms.ts';
 
@@ -10,11 +11,16 @@ export function planPalmSpots(world: World) {
   return world.scenery.sidewalk.palms;
 }
 
+type PalmKind = 'trunk' | 'skirt' | 'crown';
+
 interface PalmPart {
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.MeshStandardMaterial;
+  readonly kind: PalmKind;
   readonly isCrown: boolean;
 }
+
+const PALM_SUN = `vec3(${TOWN_SUN.map((c) => c.toFixed(6)).join(', ')})`;
 
 let cachedParts: Promise<readonly PalmPart[] | null> | undefined;
 
@@ -24,17 +30,20 @@ function extractPalmParts(scene: THREE.Group): PalmPart[] {
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const sourceMat = Array.isArray(object.material) ? object.material[0] : object.material;
-    const isCrown = object.name.toLowerCase().includes('crown');
+    const lower = object.name.toLowerCase();
+    const kind: PalmKind = lower.includes('crown') ? 'crown' : lower.includes('skirt') ? 'skirt' : 'trunk';
+    const isCrown = kind === 'crown';
     const geometry = object.geometry.clone();
     geometry.applyMatrix4(object.matrixWorld);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: geometry.hasAttribute('color'),
-      roughness: isCrown ? 0.56 : 0.92,
+      roughness: isCrown ? 0.36 : kind === 'skirt' ? 0.90 : 0.88,
       metalness: 0,
-      side: isCrown ? THREE.DoubleSide : (sourceMat instanceof THREE.Material ? sourceMat.side : THREE.FrontSide),
+      envMapIntensity: isCrown ? 1.15 : 0.72,
+      side: isCrown || kind === 'skirt' ? THREE.DoubleSide : (sourceMat instanceof THREE.Material ? sourceMat.side : THREE.FrontSide),
       color: sourceMat instanceof THREE.MeshStandardMaterial ? sourceMat.color : 0xffffff,
     });
-    parts.push({ geometry, material: mat, isCrown });
+    parts.push({ geometry, material: mat, kind, isCrown });
   });
   return parts;
 }
@@ -50,39 +59,105 @@ export function loadPalmParts(): Promise<readonly PalmPart[] | null> {
   return cachedParts;
 }
 
-function palmWindVertex(isCrown: boolean): string {
+function palmWindVertex(kind: PalmKind): string {
+  const isCrown = kind === 'crown';
   return `#include <begin_vertex>
 vec3 palmAnchor = vec3(0.0);
 #ifdef USE_INSTANCING
   palmAnchor = instanceMatrix[3].xyz;
 #endif
-float palmHeight = clamp(transformed.y / 12.2, 0.0, 1.25);
+float palmHeight = clamp(transformed.y / 12.6, 0.0, 1.25);
 float palmBend = palmHeight * palmHeight;
 float palmPhase = dot(palmAnchor.xz, vec2(0.11, 0.07));
 float palmGust = sin(uPalmTime * ${TOWN_PALMS.swayFrequency.toFixed(2)} + palmPhase) * 0.65 + sin(uPalmTime * 2.85 + palmPhase * 1.9) * 0.35;
-float palmFlutter = ${isCrown ? 'sin(uPalmTime * 4.6 + transformed.x * 2.1 + transformed.z * 1.8 + palmPhase) * 0.055 * smoothstep(0.7, 1.05, palmHeight)' : '0.0'};
+float palmFlutter = ${isCrown ? '(sin(uPalmTime * 4.8 + transformed.x * 2.3 + transformed.z * 1.9 + palmPhase) * 0.068 + sin(uPalmTime * 8.1 + transformed.x * 5.2 - transformed.z * 4.4) * 0.022) * smoothstep(0.66, 1.04, palmHeight)' : '0.0'};
 transformed.x += (palmGust * ${TOWN_PALMS.swayAmplitude.toFixed(2)} * palmBend) + palmFlutter;
-transformed.z += (cos(uPalmTime * 1.28 + palmPhase) * 0.14 * palmBend) + palmFlutter * 0.7;`;
+transformed.z += (cos(uPalmTime * 1.28 + palmPhase) * 0.15 * palmBend) + palmFlutter * 0.72;
+transformed.y += ${isCrown ? 'palmFlutter * 0.32' : '0.0'};`;
 }
 
-function applyPalmWind(material: THREE.MeshStandardMaterial, timeUniform: THREE.IUniform<number>, isCrown: boolean): void {
-  material.customProgramCacheKey = () => isCrown ? 'malibu-palm-crown-wind' : 'malibu-palm-trunk-wind';
+const PALM_NOISE_GLSL = `
+float palmHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float palmNoise(vec2 p){
+  vec2 c = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(palmHash(c), palmHash(c + vec2(1.0, 0.0)), f.x), mix(palmHash(c + vec2(0.0, 1.0)), palmHash(c + vec2(1.0, 1.0)), f.x), f.y);
+}
+`;
+
+function applyPalmSurface(material: THREE.MeshStandardMaterial, timeUniform: THREE.IUniform<number>, kind: PalmKind): void {
+  material.customProgramCacheKey = () => `malibu-palm-${kind}-v2`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPalmTime = timeUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uPalmTime;')
-      .replace('#include <begin_vertex>', palmWindVertex(isCrown));
+      .replace('#include <common>', '#include <common>\nuniform float uPalmTime;\nvarying vec2 vPalmUv;\nvarying vec3 vPalmWorld;\nvarying vec3 vPalmLocal;')
+      .replace('#include <begin_vertex>', `${palmWindVertex(kind)}
+vPalmUv = uv;
+vPalmLocal = transformed;
+vec4 palmW = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  palmW = instanceMatrix * palmW;
+#endif
+vPalmWorld = (modelMatrix * palmW).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vPalmUv;\nvarying vec3 vPalmWorld;\nvarying vec3 vPalmLocal;\n${PALM_NOISE_GLSL}`);
+    if (kind === 'trunk') {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float barkFootprint = length(fwidth(vPalmWorld));
+float barkDetail = 1.0 - smoothstep(0.04, 0.22, barkFootprint);
+float ringCoord = vPalmUv.y * 5.8 + palmNoise(vec2(vPalmUv.x * 10.0, vPalmUv.y * 1.4)) * 0.65;
+float ringGroove = smoothstep(0.18, 0.85, 0.5 + 0.5 * sin(ringCoord * 6.28318));
+float diamondScar = smoothstep(0.24, 0.82, 0.5 + 0.5 * sin(vPalmUv.x * 50.265 + vPalmUv.y * 11.5) * sin(vPalmUv.x * 50.265 - vPalmUv.y * 11.5));
+float fibers = palmNoise(vec2(vPalmUv.x * 96.0, vPalmUv.y * 7.5));
+float crackFissure = smoothstep(0.62, 0.90, palmNoise(vec2(vPalmUv.x * 42.0, vPalmUv.y * 3.2) + 13.7));
+float barkGrain = mix(1.0, (0.76 + 0.22 * ringGroove + 0.14 * diamondScar) * mix(0.84, 1.14, fibers) * (1.0 - crackFissure * 0.26), barkDetail);
+float sunWeathered = smoothstep(1.2, 8.8, vPalmLocal.y) * (1.0 - smoothstep(9.8, 12.2, vPalmLocal.y));
+vec3 silverTint = mix(vec3(1.0), vec3(1.08, 1.06, 1.04), sunWeathered * 0.65);
+diffuseColor.rgb *= barkGrain * silverTint;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor + (1.0 - ringGroove) * 0.10 - fibers * 0.06, 0.72, 0.98);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (barkDetail > 0.01) {
+  float dRing = cos(ringCoord * 6.28318) * 0.42;
+  float dFiber = (fibers - 0.5) * 0.52 + (diamondScar - 0.5) * 0.36;
+  vec3 barkBump = (viewMatrix * vec4(dFiber, dRing, dFiber * 0.6, 0.0)).xyz * barkDetail * 0.34;
+  normal = normalize(normal + barkBump);
+}`);
+    } else if (kind === 'skirt') {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float skirtFoot = length(fwidth(vPalmWorld));
+float skirtDetail = 1.0 - smoothstep(0.05, 0.28, skirtFoot);
+float skirtRibs = 0.5 + 0.5 * sin(vPalmUv.x * 56.0 + palmNoise(vPalmUv * 8.0) * 1.4);
+float dryStraw = palmNoise(vec2(vPalmUv.x * 24.0, vPalmUv.y * 12.0) + 7.1);
+diffuseColor.rgb *= mix(1.0, (0.76 + 0.34 * skirtRibs) * mix(0.84, 1.18, dryStraw), skirtDetail);`);
+    } else {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float frondFoot = length(fwidth(vPalmWorld));
+float frondDetail = 1.0 - smoothstep(0.05, 0.30, frondFoot);
+float pleatRib = 0.5 + 0.5 * cos((vPalmUv.x - 0.5) * 28.0);
+float veinGrain = palmNoise(vec2(vPalmUv.x * 16.0, vPalmUv.y * 34.0));
+diffuseColor.rgb *= mix(1.0, (0.86 + 0.22 * pleatRib) * mix(0.92, 1.10, veinGrain), frondDetail);`)
+        .replace('#include <opaque_fragment>', `vec3 palmView = normalize(cameraPosition - vPalmWorld);
+float palmBacklit = pow(max(dot(-palmView, ${PALM_SUN}), 0.0), 3.0);
+float palmThin = smoothstep(0.18, 0.92, vPalmUv.y);
+vec3 sssTint = vec3(0.46, 0.62, 0.14) * diffuseColor.rgb * 1.85;
+outgoingLight += sssTint * (palmBacklit * 0.72 + 0.16) * palmThin;
+#include <opaque_fragment>`);
+    }
   };
 }
 
-function palmWindDepthMaterial(timeUniform: THREE.IUniform<number>, isCrown: boolean, side: THREE.Side): THREE.MeshDepthMaterial {
+function palmWindDepthMaterial(timeUniform: THREE.IUniform<number>, kind: PalmKind, side: THREE.Side): THREE.MeshDepthMaterial {
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side });
-  depth.customProgramCacheKey = () => isCrown ? 'malibu-palm-crown-wind-depth' : 'malibu-palm-trunk-wind-depth';
+  depth.customProgramCacheKey = () => `malibu-palm-${kind}-wind-depth-v2`;
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uPalmTime = timeUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uPalmTime;')
-      .replace('#include <begin_vertex>', palmWindVertex(isCrown));
+      .replace('#include <begin_vertex>', palmWindVertex(kind));
   };
   return depth;
 }
@@ -141,12 +216,12 @@ export function buildTownPalms(world: World) {
     if (!parts || spots.length === 0) return;
     for (const part of parts) {
       const material = part.material.clone();
-      applyPalmWind(material, timeUniform, part.isCrown);
+      applyPalmSurface(material, timeUniform, part.kind);
       const mesh = new THREE.InstancedMesh(part.geometry, material, spots.length);
-      mesh.name = part.isCrown ? 'Malibu palm crowns' : 'Malibu palm trunks';
+      mesh.name = part.kind === 'crown' ? 'Malibu palm crowns' : part.kind === 'skirt' ? 'Malibu palm skirts' : 'Malibu palm trunks';
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.customDepthMaterial = palmWindDepthMaterial(timeUniform, part.isCrown, part.material.side);
+      mesh.customDepthMaterial = palmWindDepthMaterial(timeUniform, part.kind, part.material.side);
       mesh.count = 0;
       mesh.visible = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

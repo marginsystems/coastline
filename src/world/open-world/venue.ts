@@ -279,7 +279,7 @@ export function hillOakSpots(spots: readonly TreeSpot[], seed: number): TreeSpot
 interface HillTrees {
   readonly group: THREE.Group;
   readonly foliage: THREE.Object3D[];
-  update(x: number, z: number, detail: number, day: number, reach: number): void;
+  update(x: number, z: number, detail: number, day: number, reach: number, seconds?: number): void;
 }
 
 function hillTrees(world: World, spots: readonly TreeSpot[], townTrees: readonly TreeSpot[], assets: TownTreeAssets | null): HillTrees {
@@ -594,8 +594,8 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     update(view) {
       ranges.update(view.x, view.z);
       wear.update(view.x, view.z);
-      hills.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, view.hillOakMetres);
-      townTrees?.update(view.x, view.z, view.treeDetailMetres, atmosphere.day);
+      hills.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, view.hillOakMetres, elapsed);
+      townTrees?.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, undefined, elapsed);
       palms.update(view.x, view.z, elapsed);
       shrubs.update(view.x, view.z, elapsed);
       planters.update(view.x, view.z, elapsed);

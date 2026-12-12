@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { lerp } from '../../../sim/math.ts';
 import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
+import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
 import { createLodFade, lodNeeds, type LodSide } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -11,21 +12,28 @@ import type { TreeSpot } from '../trees.ts';
 export const STREET_TREES = {
   paths: ['models/malibu-small-tree.glb', 'models/malibu-island-tree.glb'],
   sizeToHeight: TOWN_TREE_SCALE.height,
-  underleafShade: 0.72,
+  underleafShade: 0.74,
   maxDrawDistance: 215,
   detailShare: 0.56,
   fadeWidth: 9,
   refresh: 4,
   anisotropy: 8,
-  alphaCutoff: 0.42,
-  normalBlend: 0.48,
+  alphaCutoff: 0.34,
+  normalBlend: 0.52,
   crownCentre: 0.72,
-  leafWrapDay: 0.23,
-  leafAlbedoGain: 1.52,
+  crownSpreadGain: 1.14,
+  crownHeightGain: 1.07,
+  leafWrapDay: 0.20,
+  leafAlbedoGain: 1.48,
+  leafRoughness: 0.56,
+  leafEnvIntensity: 0.92,
   leafWrapNight: 0.012,
-  shade: [0.87, 1.06],
+  swayAmplitude: 0.022,
+  shade: [0.88, 1.12],
   seed: 193,
 } as const;
+
+const TREE_SUN = `vec3(${TOWN_SUN.map((c) => c.toFixed(6)).join(', ')})`;
 
 type PartName = 'Bark' | 'Branches' | 'CrownNear' | 'CrownFar';
 const PARTS: readonly PartName[] = ['Bark', 'Branches', 'CrownNear', 'CrownFar'];
@@ -55,17 +63,22 @@ function readTreePart(group: THREE.Group, name: PartName): TreePart {
   return { geometry, material: mesh.material };
 }
 
-function outwardLeafNormals(geometry: THREE.BufferGeometry): void {
+function prepareCrownGeometry(geometry: THREE.BufferGeometry): void {
   const positions = geometry.getAttribute('position');
   const normals = geometry.getAttribute('normal');
   const outward = new THREE.Vector3(), surface = new THREE.Vector3();
-  for (let i = 0; i < normals.count; i++) {
-    outward.set(positions.getX(i), positions.getY(i) - STREET_TREES.crownCentre, positions.getZ(i)).normalize();
+  for (let i = 0; i < positions.count; i++) {
+    const px = positions.getX(i) * STREET_TREES.crownSpreadGain;
+    const py = STREET_TREES.crownCentre + (positions.getY(i) - STREET_TREES.crownCentre) * STREET_TREES.crownHeightGain;
+    const pz = positions.getZ(i) * STREET_TREES.crownSpreadGain;
+    positions.setXYZ(i, px, py, pz);
+    outward.set(px, py - STREET_TREES.crownCentre, pz).normalize();
     surface.set(normals.getX(i), normals.getY(i), normals.getZ(i));
     if (surface.dot(outward) < 0) surface.negate();
     surface.lerp(outward, STREET_TREES.normalBlend).normalize();
     normals.setXYZ(i, surface.x, surface.y, surface.z);
   }
+  positions.needsUpdate = true;
   normals.needsUpdate = true;
 }
 
@@ -77,8 +90,8 @@ async function loadAsset(path: string): Promise<TreeAsset> {
     CrownNear: readTreePart(scene, 'CrownNear'),
     CrownFar: readTreePart(scene, 'CrownFar'),
   };
-  outwardLeafNormals(parts.CrownNear.geometry);
-  outwardLeafNormals(parts.CrownFar.geometry);
+  prepareCrownGeometry(parts.CrownNear.geometry);
+  prepareCrownGeometry(parts.CrownFar.geometry);
   return { parts };
 }
 
@@ -97,38 +110,80 @@ interface Placement {
   readonly colour: THREE.Color;
 }
 
-function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+const TREE_WIND_VERTEX = `
+vec3 treeAnchor = vec3(0.0);
+#ifdef USE_INSTANCING
+  treeAnchor = instanceMatrix[3].xyz;
+#endif
+float treeCrownMask = smoothstep(0.28, 0.96, transformed.y);
+float treePhase = dot(treeAnchor.xz, vec2(0.19, 0.13));
+float treeBreeze = sin(uTreeTime * 1.75 + treePhase) * 0.65 + sin(uTreeTime * 3.9 + transformed.x * 7.5 + transformed.z * 6.2 + treePhase) * 0.35;
+transformed.x += treeBreeze * ${STREET_TREES.swayAmplitude.toFixed(4)} * treeCrownMask;
+transformed.z += cos(uTreeTime * 1.42 + treePhase + transformed.y * 4.0) * ${(STREET_TREES.swayAmplitude * 0.72).toFixed(4)} * treeCrownMask;
+`;
+
+function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<number>, time: THREE.IUniform<number>): THREE.MeshStandardMaterial {
   const material = source.clone();
   material.color.multiplyScalar(STREET_TREES.leafAlbedoGain);
+  material.color.multiply(new THREE.Color(0xdbe8ba));
+  material.roughness = STREET_TREES.leafRoughness;
+  material.envMapIntensity = STREET_TREES.leafEnvIntensity;
   material.side = THREE.DoubleSide;
   material.transparent = false;
   material.depthWrite = true;
   material.alphaTest = STREET_TREES.alphaCutoff;
   material.alphaToCoverage = true;
-  material.customProgramCacheKey = () => 'town-canopy';
+  material.customProgramCacheKey = () => 'town-canopy-v2';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCanopyWrap = wrap;
+    shader.uniforms.uTreeTime = time;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vCrownLight;')
+      .replace('#include <common>', '#include <common>\nuniform float uTreeTime;\nvarying float vCrownLight;\nvarying vec3 vLeafWorld;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vCrownLight = smoothstep(0.38, 0.97, position.y + 0.14 * normal.y);`);
+${TREE_WIND_VERTEX}
+vCrownLight = smoothstep(0.34, 0.96, position.y + 0.16 * normal.y);
+vec4 leafW = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  leafW = instanceMatrix * leafW;
+#endif
+vLeafWorld = (modelMatrix * leafW).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uCanopyWrap;\nvarying float vCrownLight;');
+      .replace('#include <common>', '#include <common>\nuniform float uCanopyWrap;\nvarying float vCrownLight;\nvarying vec3 vLeafWorld;');
     shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
-      `outgoingLight *= mix(${STREET_TREES.underleafShade}, 1.0, vCrownLight);
-outgoingLight += diffuseColor.rgb * uCanopyWrap * mix(0.42, 1.15, vCrownLight);
+      `vec3 leafView = normalize(cameraPosition - vLeafWorld);
+float leafBacklit = pow(max(dot(-leafView, ${TREE_SUN}), 0.0), 2.8);
+float dayScale = clamp(uCanopyWrap / ${STREET_TREES.leafWrapDay}, 0.0, 1.0);
+vec3 sssGlow = diffuseColor.rgb * vec3(0.84, 1.14, 0.36) * (leafBacklit * 0.42 + 0.05) * dayScale * mix(0.35, 1.0, vCrownLight);
+outgoingLight *= mix(${STREET_TREES.underleafShade}, 1.0, vCrownLight);
+outgoingLight += diffuseColor.rgb * uCanopyWrap * mix(0.36, 0.96, vCrownLight) + sssGlow;
 #include <opaque_fragment>`,
     );
   };
   return material;
 }
 
+function swayLeafDepthMaterial(source: THREE.MeshStandardMaterial, time: THREE.IUniform<number>): THREE.MeshDepthMaterial {
+  const depth = leafDepthMaterial(source);
+  const previous = depth.onBeforeCompile;
+  const key = depth.customProgramCacheKey();
+  depth.customProgramCacheKey = () => `${key}|tree-wind`;
+  depth.onBeforeCompile = (shader, renderer) => {
+    previous.call(depth, shader, renderer);
+    shader.uniforms.uTreeTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTreeTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TREE_WIND_VERTEX}`);
+  };
+  return depth;
+}
+
 export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAssets) {
   const group = new THREE.Group(), foliage: THREE.Object3D[] = [];
   const fade = createLodFade(STREET_TREES.fadeWidth, 0);
   const wrap: THREE.IUniform<number> = { value: STREET_TREES.leafWrapDay };
+  const time: THREE.IUniform<number> = { value: 0 };
   const random = seededRandom(STREET_TREES.seed);
   const axis = new THREE.Vector3(0, 1, 0);
   const batches = assets.map((asset, index) => {
@@ -138,14 +193,16 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       const rotation = new THREE.Quaternion().setFromAxisAngle(axis, random() * Math.PI * 2);
       const position = new THREE.Vector3(spot.x, spot.y, spot.z);
       const transform = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(scale.across, scale.tall, scale.across));
-      const colour = new THREE.Color().setScalar(between(random, ...STREET_TREES.shade));
+      const shade = between(random, ...STREET_TREES.shade);
+      const warmShift = between(random, 0.94, 1.07);
+      const colour = new THREE.Color(shade * warmShift, shade * 1.02, shade * (2 - warmShift));
       if (spot.tint) colour.multiply(new THREE.Color(...spot.tint));
       return [{ spot, transform, colour }];
     });
     const meshes = PARTS.map((name) => {
       const source = asset.parts[name];
       const side: LodSide | null = name === 'CrownNear' ? 'near' : name === 'CrownFar' ? 'far' : null;
-      const material = side ? leafMaterial(source.material, wrap) : source.material;
+      const material = side ? leafMaterial(source.material, wrap, time) : source.material;
       const mesh = new THREE.InstancedMesh(source.geometry, material, placements.length);
       mesh.name = `Malibu tree ${index} ${name}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -156,7 +213,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
         fade.apply(material, side);
         mesh.layers.set(UNREFLECTED_LAYER);
         foliage.push(mesh);
-        const depth = leafDepthMaterial(material);
+        const depth = swayLeafDepthMaterial(material, time);
         fade.apply(depth, side);
         mesh.customDepthMaterial = depth;
       }
@@ -168,8 +225,9 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
   let lastX = Infinity, lastZ = Infinity, lastLow = -1, lastHigh = -1, lastReach = -1;
   return {
     group, foliage,
-    update(x: number, z: number, detail: number, day: number, reach: number = STREET_TREES.maxDrawDistance): void {
+    update(x: number, z: number, detail: number, day: number, reach: number = STREET_TREES.maxDrawDistance, seconds: number = 0): void {
       wrap.value = lerp(STREET_TREES.leafWrapNight, STREET_TREES.leafWrapDay, day);
+      time.value = seconds;
       fade.follow(x, z);
       fade.setEnds(detail > 0 ? detail * STREET_TREES.detailShare : 0);
       const { low, high } = fade.extent;
