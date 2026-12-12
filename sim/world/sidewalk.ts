@@ -1,3 +1,4 @@
+import { PARK_PATH } from './park-paths.ts';
 import { guideAssembly, highwayRails } from './highway-rails.ts';
 import { SIDEWALK } from './street-dimensions.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
@@ -91,6 +92,12 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
   if (world.grocery) {
     const { minX, minZ, maxX, maxZ } = world.grocery.site;
     reserve({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 });
+  }
+  for (const path of world.trails) {
+    for (const end of [-1, 1]) {
+      const offset = end * PARK_PATH.reach;
+      reserve({ x: path.at(offset), z: path.z + offset, yaw: 0, halfWidth: PARK_PATH.mouth / 2, halfLength: PARK_PATH.nearGate });
+    }
   }
   for (const lane of world.loadingLanes) reserve(lane);
   for (const support of world.overpassSupports) {

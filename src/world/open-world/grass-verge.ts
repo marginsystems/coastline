@@ -1,3 +1,4 @@
+import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import * as THREE from 'three';
 import { garageApronDistance } from '../../../sim/world/garage-site.ts';
@@ -40,6 +41,7 @@ function cluster() {
 }
 
 export function clearGrass(world: World, x: number, z: number) {
+  if (onParkPath(world.trails, x, z, PARK_PATH.shoulder)) return false;
   if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.09)) return false;
   if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
   if (world.garages.some((g) => Math.abs(g.x - x) < 40 && Math.abs(g.z - z) < 40 && garageApronDistance(g, x, z) < VERGE.margin)) return false;

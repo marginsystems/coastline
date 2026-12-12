@@ -1,3 +1,4 @@
+import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { buildVerge } from './grass-verge.ts';
 import * as THREE from 'three';
@@ -152,7 +153,7 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
 export function grassMaskAt(world: World, x: number, z: number): GrassSample {
   const height = hillsHeightAt(world.mounds, x, z);
   const hillShare = clamp(height / 18, 0, 1);
-  if (z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
+  if (onParkPath(world.trails, x, z, PARK_PATH.shoulder) || z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
     return { height, density: 0, hillShare };
   }
   const sandEdge = sandStartAt(world, x) - LUSH_GRASS.sandMargin;

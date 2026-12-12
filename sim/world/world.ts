@@ -1,3 +1,4 @@
+import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { inLoadingLane, loadingAccess } from './building-facade.ts';
 import { planHospitals, type Hospital } from './hospital.ts';
 import { DETACHED, type Breakaway } from './detached.ts';
@@ -80,6 +81,7 @@ export interface WorldLayout {
   readonly mounds: readonly MoundSpec[];
   readonly overpassSupports: readonly OverpassSupport[];
   readonly pavement: Pavement;
+  readonly trails: ParkPaths;
   readonly loadingLanes: ReturnType<typeof loadingAccess>;
   readonly lampRows: readonly LampRow[];
   readonly lampPosts: readonly TownLamp[];
@@ -408,7 +410,7 @@ export function buildWorld(map: WorldMap): World {
   const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(loadingLanes, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
   const layout: WorldLayout = {
-    map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes,
+    map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),

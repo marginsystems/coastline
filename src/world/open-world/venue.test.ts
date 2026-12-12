@@ -24,14 +24,14 @@ process.on('unhandledRejection', () => undefined);
 Object.assign(console, { warn: () => undefined, error: () => undefined });
 
 const GROUND_BUILDERS = [
-  'venue.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
+  'venue.ts', 'park-walks.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
   'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
   'grocery-lot.ts', 'grocery-store.ts', 'market-cart.ts', 'market-entrance.ts', 'prop-shadows.ts',
 ];
 const GUARD_SURFACES = [
   'Malibu asphalt', 'Malibu white lines', 'Malibu yellow lines', 'Malibu sidewalks and garage aprons', 'Malibu red curb paint',
-  'Malibu crossing paint', 'Malibu beach sand', 'Malibu grass field', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
+  'Malibu crossing paint', 'Malibu beach sand', 'Malibu grass field', 'Compacted park trail', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam',
 ];
 const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];

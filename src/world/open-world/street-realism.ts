@@ -3,6 +3,7 @@ import { buildStreetCabinets } from './street-cabinets.ts';
 import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
 import { bindParasols, parasolGeometry } from './cafe-parasol.ts';
 import { agePanel, signHardware, signPlate } from './sign-hardware.ts';
+import { vergeFence } from './verge-fence.ts';
 import { buildBenches } from './street-bench.ts';
 import { buildParkingMeters } from './parking-meter.ts';
 import { nearbyProps, propInstances } from './prop-instances.ts';
@@ -354,16 +355,8 @@ export function buildStreetRealism(world: World) {
   group.add(moving.batch(instanced(new THREE.BoxGeometry(0.62, 0.96, 0.036), cedarMat, afFrames, 'Cafe A-frame wooden stands'), plan.aFrames));
   group.add(moving.batch(instanced(new THREE.PlaneGeometry(0.576, 0.72), chalkMat, afBoards, 'Cafe A-frame chalkboards', false), plan.aFrames));
 
-  const fPosts: THREE.Matrix4[] = [];
-  const fRails: THREE.Matrix4[] = [];
-  for (const f of plan.fencePosts) {
-    const base = m4(f.x, f.y, f.z, f.yaw);
-    fPosts.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.46, 0)));
-    fRails.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.74, 0)).multiply(new THREE.Matrix4().makeScale(1, 1, f.span * 0.96)));
-    fRails.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.40, 0)).multiply(new THREE.Matrix4().makeScale(1, 1, f.span * 0.96)));
-  }
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.12, 0.96, 0.12), cedarMat, fPosts, 'Coastal lot fence posts', false), plan.fencePosts));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.055, 0.10, 1.0), cedarMat, fRails, 'Coastal lot fence rails', false), plan.fencePosts));
+  const fences = vergeFence(world, benches.map);
+  group.add(fences.group);
 
   const meters = buildParkingMeters(world);
   group.add(meters.group);
@@ -394,6 +387,7 @@ export function buildStreetRealism(world: World) {
       moving.update();
       for (const update of signUpdates) update(x, z);
       benches.update(x, z);
+      fences.update(x, z);
       meters.update(x, z);
       cabinets.update(x, z);
       timeUniform.value = seconds;

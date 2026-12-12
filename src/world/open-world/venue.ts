@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import { onAnyRoad, ROADS, type Road } from '../../../sim/world/roads.ts';
@@ -216,7 +217,7 @@ diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
   const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20);
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
-  group.add(grass, sand, sea, wash, kelp);
+  group.add(grass, sand, sea, wash, kelp, ...parkWalks(world.trails));
   return { group, overlays: [wash, kelp], sandHeight };
 }
 

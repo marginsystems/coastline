@@ -115,5 +115,5 @@ export function buildBenches(world: World) {
   const map = cedar();
   batch(wood, new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.0018, roughness: 0.79 }), 'Weathered cedar bench slats').castShadow = true;
   batch(frame, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.53 }), 'Cast bench frames and fasteners').castShadow = true;
-  return { group, update };
+  return { group, update, map };
 }
