@@ -103,7 +103,7 @@ export function createThrowableController(combatSfx: CombatSfx): ThrowableContro
         previewKind: activeKind,
         cookHud: {
           kind: activeKind,
-          progress: Math.min(1, cookSeconds / Math.max(0.2, def.fuse - THROWABLE_SIM.minCookFuse)),
+          progress: Math.min(1, cookSeconds / maxCook),
           remaining,
         },
       };

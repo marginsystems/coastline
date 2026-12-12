@@ -15,6 +15,7 @@ import {
   fragDamageFalloff,
   spawnThrowable,
   THROWABLE_DEFS,
+  THROWABLE_SIM,
   type ThrowableSimEvent,
   type ThrowableState,
 } from './throwables.ts';
@@ -120,7 +121,7 @@ export function processHumanCommands(
     } else if (cmd.kind === 'cycle-throwable' && h.player.mode.kind === 'on-foot' && h.player.alive) {
       cycleThrowable(h.inv);
     } else if (cmd.kind === 'throw-grenade' && h.player.mode.kind === 'on-foot' && h.player.alive && !h.player.ragdoll && !h.player.swimming) {
-      if (consumeThrowable(h.inv, cmd.throwable)) {
+      if (ctx.throwables.projectiles.length < THROWABLE_SIM.maxActive && consumeThrowable(h.inv, cmd.throwable)) {
         const eyeY = h.player.y + (h.player.crouched ? THROW_ORIGIN.crouchEyeHeight : THROW_ORIGIN.eyeHeight);
         const fx = M.sin(frame.yaw);
         const fz = M.cos(frame.yaw);

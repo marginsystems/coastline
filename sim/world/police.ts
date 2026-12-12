@@ -4,7 +4,7 @@ import { clamp, wrapAngle } from '../math.ts';
 import { isSegmentBlockedBySmoke, type SmokeCloud } from '../throwables.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
-import { nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
+import { groundHeight, nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
 
 export { obbOverlap } from './vehicle-contact.ts';
 
@@ -538,8 +538,9 @@ export function stepPolice(
     if ((cop.empStallSeconds ?? 0) > 0) return false;
     if (Math.hypot(cop.x - car.x, cop.z - car.z) >= range) return false;
     if (hasSmoke && smokeClouds) {
+      const copY = groundHeight(world, cop.x, cop.z) + 1.2;
       return !isSegmentBlockedBySmoke(
-        cop.x, bottom + 1.2, cop.z,
+        cop.x, copY, cop.z,
         car.x, bottom + 1.2, car.z,
         smokeClouds,
       );

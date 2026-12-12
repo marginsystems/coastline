@@ -431,6 +431,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
 
       if (!onFoot) {
         sniperScope.update(false, false, false, 0, camera?.fov ?? 64, sim, dt);
+        if (lastCookShow) { lastCookShow = false; cookRing.classList.remove('show'); }
+        if (lastCookUrgent) { lastCookUrgent = false; cookRing.classList.remove('urgent'); }
+        if (lastThrowCooking) { lastThrowCooking = false; throwBadge.classList.remove('cooking'); }
         return;
       }
 

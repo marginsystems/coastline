@@ -234,9 +234,11 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
     } else if (onFoot && !deps.getBuildKind() && e.code === 'KeyT') {
-      if (!deps.throwables?.startCook(deps.sim, deps.getBuildKind())) {
+      if ((me.inv.throwables[me.inv.activeThrowable] ?? 0) <= 0) {
         const cur = THROWABLE_DEFS[me.inv.activeThrowable];
         deps.hud.toast(`Out of ${cur.name}s  ·  [9] Cycle`, 'bad');
+      } else {
+        deps.throwables?.startCook(deps.sim, deps.getBuildKind());
       }
     } else if (onFoot && !deps.getBuildKind() && e.code === 'Digit9') {
       deps.throwables?.cancelCook();
