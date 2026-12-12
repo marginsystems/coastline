@@ -1,3 +1,18 @@
+import {
+  archetypeBurstTiming,
+  archetypeLoadoutFor,
+  beginBotRetreat,
+  clearBotRetreat,
+  createBotTacticalState,
+  decideBotThrowable,
+  noteBotDamaged,
+  pickTacticalRetreatSpot,
+  shouldBotRetreatToHeal,
+  tickBotTacticalState,
+  tuneWeaponRangeForArchetype,
+  type BotTacticalState,
+  type BotThrowableDecision,
+} from './bot-tactics.ts';
 import { rayHitsBuildPiece, type BuildState } from './building.ts';
 import { rayHitsVehicleOBB } from './combat.ts';
 import { M } from './dmath.ts';
@@ -222,6 +237,7 @@ export interface BotActor {
   progressX: number;
   progressZ: number;
   stuckTimer: number;
+  readonly tactics: BotTacticalState;
   readonly skill: number;
 }
 
@@ -230,6 +246,9 @@ export interface TargetView {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly vx?: number;
+  readonly vz?: number;
+  readonly driving?: boolean;
   readonly alive: boolean;
   readonly chute: string;
 }
@@ -240,6 +259,8 @@ export interface BotContext {
   readonly builds?: BuildState | null;
   readonly dropSites?: readonly { readonly x: number; readonly z: number }[];
   readonly smokeClouds?: readonly SmokeCloud[];
+  readonly globalThrowCooldown?: number;
+  readonly onThrow?: (decision: BotThrowableDecision) => void;
 }
 
 export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
@@ -247,6 +268,7 @@ export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
   bot.alertX = fromX;
   bot.alertZ = fromZ;
   bot.thinkTimer = 0;
+  noteBotDamaged(bot.tactics);
 }
 
 export function rallyBotsToSpot(bots: readonly BotActor[], x: number, z: number, maxCount: number, maxRange: number): number {
@@ -277,9 +299,15 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
     const player = createPlayerState(x, groundY, z, rng.range(-M.PI, M.PI));
     placePlayerOnFoot(player, x, groundY, z, player.yaw, dropIn);
     const inv = createInventory();
-    if (!dropIn) giveBotFreeroamLoadout(inv, i, rng);
+    const id = 100 + i;
+    const tactics = createBotTacticalState(id);
+    if (!dropIn) {
+      giveBotFreeroamLoadout(inv, i, rng);
+      const stock = archetypeLoadoutFor(tactics.archetype).throwables;
+      inv.throwables = { frag: stock.frag, smoke: stock.smoke, emp: stock.emp };
+    }
     bots.push({
-      id: 100 + i,
+      id,
       name: BOT_NAMES[i % BOT_NAMES.length] ?? `Bot${i + 1}`,
       player,
       inv,
@@ -305,6 +333,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       progressX: x,
       progressZ: z,
       stuckTimer: 0,
+      tactics,
       skill: rng.range(0.45, 0.82),
     });
   }
@@ -405,10 +434,13 @@ export function botThink(
   bot.strafeTimer -= dt;
   bot.alertTimer = Math.max(0, bot.alertTimer - dt);
   bot.healCooldown = Math.max(0, bot.healCooldown - dt);
+  tickBotTacticalState(bot.tactics, dt);
+  if (p.hp >= BOT_TUNE.healThresholdHp && bot.tactics.retreatTimer > 0) clearBotRetreat(bot.tactics);
+  const archTiming = archetypeBurstTiming(bot.tactics.archetype, 1, 1, BOT_TUNE.strafeFlipSeconds);
   let strafeFlipped = false;
   if (bot.strafeTimer <= 0) {
     bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
-    bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds * 1.4);
+    bot.strafeTimer = rng.range(0.8, archTiming.strafeFlipSeconds * 1.4);
     strafeFlipped = true;
   }
 
@@ -549,11 +581,42 @@ export function botThink(
   if (!nearestEnemy && p.hp < BOT_TUNE.healThresholdHp && bot.healCooldown <= 0) {
     p.hp = Math.min(MOVE.maxHp, p.hp + BOT_TUNE.healAmount);
     bot.healCooldown = BOT_TUNE.healCooldownSeconds;
+    clearBotRetreat(bot.tactics);
     b |= BTN.CROUCH;
+  }
+
+  if (doThink && nearestEnemy && ctx?.onThrow && bot.inv.reloading <= 0 && !p.ragdoll && !p.swimming) {
+    const targetHasBuildCover = Boolean(
+      ctx.builds?.pieces.some((bp) => M.hypot(bp.x - nearestEnemy.x, bp.z - nearestEnemy.z) < 4.5),
+    );
+    const decision = decideBotThrowable({
+      archetype: bot.tactics.archetype,
+      botX: p.x,
+      botY: p.y,
+      botZ: p.z,
+      botHp: p.hp,
+      botMaxHp: MOVE.maxHp,
+      stock: bot.inv.throwables,
+      throwCooldown: bot.tactics.throwCooldown,
+      globalCooldown: ctx.globalThrowCooldown ?? 0,
+      targetX: nearestEnemy.x,
+      targetY: nearestEnemy.y,
+      targetZ: nearestEnemy.z,
+      targetVx: nearestEnemy.vx ?? 0,
+      targetVz: nearestEnemy.vz ?? 0,
+      targetInVehicle: Boolean(nearestEnemy.driving),
+      targetMovingSpeed: M.hypot(nearestEnemy.vx ?? 0, nearestEnemy.vz ?? 0),
+      hasLineOfSight: true,
+      targetHasBuildCover,
+      rng,
+    });
+    if (decision) ctx.onThrow(decision);
   }
 
   if (nearestEnemy && weapon && weapon.mag > 0) {
     const prof = BOT_WEAPON_PROFILES[weapon.id];
+    const tunedRange = tuneWeaponRangeForArchetype(bot.tactics.archetype, prof.preferredMin, prof.preferredMax);
+    const burst = archetypeBurstTiming(bot.tactics.archetype, prof.burstMin, prof.burstMax, BOT_TUNE.strafeFlipSeconds);
     const dx = nearestEnemy.x - p.x;
     const dy = nearestEnemy.y + 1.2 - eye.y;
     const dz = nearestEnemy.z - p.z;
@@ -562,7 +625,7 @@ export function botThink(
     pitch = clamp(M.atan2(dy, horiz) + bot.aimErrorPitch, -1.1, 1.1);
     if (prevTargetId === null || bot.burstWeapon !== weapon.id) {
       bot.burstPausing = false;
-      bot.burstTimer = rng.range(prof.burstMin, prof.burstMax);
+      bot.burstTimer = rng.range(burst.burstMin, burst.burstMax);
       bot.burstWeapon = weapon.id;
     }
     bot.stuckTimer = 0;
@@ -576,32 +639,47 @@ export function botThink(
           const rangeMult = nearestDist > BOT_TUNE.longRangeBurstScaleFrom ? BOT_TUNE.longRangePauseMult : 1;
           bot.burstTimer = rng.range(prof.pauseMin, prof.pauseMax) * rangeMult;
         } else {
-          bot.burstTimer = rng.range(prof.burstMin, prof.burstMax);
+          bot.burstTimer = rng.range(burst.burstMin, burst.burstMax);
           bot.aimErrorYaw = rng.range(-BOT_TUNE.aimJitter, BOT_TUNE.aimJitter) * (1.25 - bot.skill);
           bot.aimErrorPitch = rng.range(-BOT_TUNE.aimJitter * 0.7, BOT_TUNE.aimJitter * 0.7) * (1.25 - bot.skill);
         }
       }
       const firingNow = !bot.burstPausing || nearestDist <= BOT_TUNE.panicCloseRange;
       if (firingNow) b |= BTN.FIRE | BTN.FIRE_P;
+      const retreating = shouldBotRetreatToHeal(p.hp, MOVE.maxHp, nearestDist, true, bot.tactics);
+      if (retreating && bot.tactics.coverGoalX === null) {
+        const cover = pickTacticalRetreatSpot(
+          p.x,
+          p.z,
+          nearestEnemy.x,
+          nearestEnemy.z,
+          (ctx?.vehicles ?? []).map((v) => ({ x: v.car.x, z: v.car.z })),
+          (cx, cz) => isClearBotSpot(world, cx, cz),
+        );
+        if (cover) beginBotRetreat(bot.tactics, cover);
+      }
       if (doThink || strafeFlipped) {
-        const openDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
+        const preferDir: 1 | -1 = retreating && bot.tactics.coverGoalX !== null && bot.tactics.coverGoalZ !== null
+          ? ((bot.tactics.coverGoalX - p.x) * -M.cos(yaw) + (bot.tactics.coverGoalZ - p.z) * M.sin(yaw) >= 0 ? 1 : -1)
+          : bot.strafeDir;
+        const openDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, preferDir);
         if (openDir !== bot.strafeDir) {
           bot.strafeDir = openDir;
-          bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds);
+          bot.strafeTimer = rng.range(0.8, burst.strafeFlipSeconds);
         }
       }
       const wounded = p.hp < BOT_TUNE.healThresholdHp && nearestDist < BOT_TUNE.disengageRange;
-      const steadyCrouch = prof.crouchAim && firingNow && !wounded && nearestDist >= prof.preferredMin;
+      const steadyCrouch = (prof.crouchAim || burst.preferCrouch) && firingNow && !wounded && !retreating && nearestDist >= tunedRange.min;
       if (steadyCrouch) {
         b |= BTN.CROUCH;
       } else {
         b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
       }
-      if (wounded || nearestDist < prof.preferredMin) {
+      if (wounded || retreating || nearestDist < tunedRange.min) {
         b |= BTN.BACK;
-      } else if (nearestDist > prof.preferredMax) {
+      } else if (nearestDist > tunedRange.max) {
         b |= BTN.FWD;
-        if (!firingNow && nearestDist > prof.preferredMax + BOT_TUNE.pushSprintPad) b |= BTN.SPRINT;
+        if (!firingNow && nearestDist > tunedRange.max + BOT_TUNE.pushSprintPad) b |= BTN.SPRINT;
       }
     } else {
       b |= BTN.FWD | BTN.SPRINT;
@@ -620,6 +698,10 @@ export function botThink(
     bot.burstWeapon = null;
     bot.burstPausing = false;
     bot.burstTimer = BOT_TUNE.initialBurstSeconds;
+    if (bot.tactics.retreatTimer > 0 && bot.tactics.coverGoalX !== null && bot.tactics.coverGoalZ !== null) {
+      bot.goalX = bot.tactics.coverGoalX;
+      bot.goalZ = bot.tactics.coverGoalZ;
+    }
     const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
     if (doThink) {
       if (preDist > BOT_TUNE.stuckCheckMinGoalDist && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {

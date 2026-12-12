@@ -105,6 +105,8 @@ const SIM_EVENT_TUNE = {
   launchControlVolume: 0.48,
   launchControlRate: 1.18,
   launchControlShake: 0.18,
+  botThrowCueMaxDist: 42,
+  botThrowCueSpeed: 6,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -517,6 +519,14 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playBountyClaimed();
       s.onCareerAward?.(CAREER_REP.awards.bounty, 'Bounty Claimed', { bounties: 1 });
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
+    } else if (evt.kind === 'throwable-thrown' && evt.actorId !== 1) {
+      const listener = s.sim.primaryHuman().player;
+      const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
+      if (dist <= SIM_EVENT_TUNE.botThrowCueMaxDist) {
+        const axes = listenerAxes(s, listener.yaw);
+        const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+        s.combatSfx.playGrenadeBounce?.(dist, pan, SIM_EVENT_TUNE.botThrowCueSpeed);
+      }
     } else if (evt.kind === 'throwable-bounce') {
       const listener = s.sim.primaryHuman().player;
       const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);

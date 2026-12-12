@@ -21,6 +21,8 @@ import {
   type BotThrowableDecisionInput,
 } from './bot-tactics.ts';
 import { M } from './dmath.ts';
+import { createCoastlineSim } from './game.ts';
+import { placePlayerOnFoot } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import {
   computeThrowVelocity,
@@ -548,4 +550,30 @@ test('tactical state helpers manage cooldowns, damage memory, and cover-retreat 
   assert.equal(state.retreatTimer, 0);
   assert.equal(state.coverGoalX, null);
   assert.equal(state.coverGoalZ, null);
+});
+
+test('sim integration lets Tactician bots deploy live EMP throwables against nearby driven vehicles', () => {
+  const sim = createCoastlineSim({ seed: 77, startInCar: true });
+  const veh = sim.vehicles[0];
+  assert.ok(veh);
+  const tactician = sim.bots.find((b) => b.tactics.archetype === 'tactician');
+  assert.ok(tactician, 'spawned Malibu bots should include a Tactician');
+  const tx = veh.car.x;
+  const tz = veh.car.z + 18;
+  placePlayerOnFoot(tactician.player, tx, sim.world.groundAt(tx, tz), tz, Math.PI, false);
+  tactician.inv.throwables = { frag: 0, smoke: 0, emp: 2 };
+  tactician.tactics.throwCooldown = 0;
+
+  let sawEmpThrow = false;
+  for (let i = 0; i < 60 && !sawEmpThrow; i++) {
+    tactician.thinkTimer = 0;
+    const evts = sim.step(new Map([[1, { b: 0, yaw: veh.car.yaw, pitch: 0 }]]));
+    if (evts.some((e) => e.kind === 'throwable-thrown' && e.actorId === tactician.id && e.throwable === 'emp')) {
+      sawEmpThrow = true;
+    }
+  }
+  assert.equal(sawEmpThrow, true, 'Tactician should throw an EMP grenade at an in-range driven coupe');
+  assert.equal(tactician.inv.throwables.emp, 1, 'bot EMP throw consumes one EMP from inventory');
+  assert.ok(tactician.tactics.throwCooldown > 0, 'bot throw cooldown activates after throwing');
+  assert.ok(sim.throwables.projectiles.some((p) => p.ownerId === tactician.id && p.kind === 'emp'));
 });
