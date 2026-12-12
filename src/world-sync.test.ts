@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { OwaGameEvent } from '../net/owa-realtime.ts';
+import { releaseFixture } from '../sim/world/detached.ts';
 import { knockLoose } from '../sim/world/loose-props.ts';
 import { DT } from '../sim/clock.ts';
 import { buildWorld, stepBreakableProps } from '../sim/world/world.ts';
@@ -99,4 +100,28 @@ test('a meter sends one launch and one rest pose per strike, including a distant
   const props = readPropStates(a).map(encodePropState);
   assert.equal(createWorldSync(c, fakeNet('online').net).handleBaseline({ layout: propLayout(a), props }), 1);
   assert.deepEqual(readPropStates(c).map(encodePropState), props);
+});
+
+test('a released lamp uses the event budget, requires a nearby sender and keeps its settled movement in a baseline', () => {
+  const origin = buildWorld(MALIBU), peer = buildWorld(MALIBU);
+  const { net, sent } = fakeNet('online');
+  const host = createWorldSync(origin, net), other = createWorldSync(peer, fakeNet('online').net);
+  const lamp = origin.lampPosts.find((p) => Math.hypot(p.x - 9.4, p.z - 179) < 0.1);
+  assert.ok(lamp);
+  releaseFixture(origin, lamp, -4, 11, 0, -1, 11);
+  host.step();
+  const event = sent[0];
+  assert.ok(sent.length === 1 && event && event.k === 'prop' && event.p.length === 12);
+  assert.equal(other.handleEvent(event, { x: lamp.x + 100, z: lamp.z }), false);
+  assert.equal(peer.released.size, 0);
+  assert.equal(other.handleEvent(event, lamp), true);
+  assert.equal(other.handleEvent(event, lamp), false);
+  for (let i = 0; i < 420; i++) {
+    stepBreakableProps(origin, DT);
+    stepBreakableProps(peer, DT);
+  }
+  host.step();
+  const props = readPropStates(origin).map(encodePropState);
+  assert.equal(other.handleBaseline({ layout: propLayout(origin), props }), props.length);
+  assert.deepEqual(readPropStates(peer).map(encodePropState), props);
 });

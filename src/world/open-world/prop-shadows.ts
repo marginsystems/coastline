@@ -11,7 +11,8 @@ const SHADE = {
 } as const;
 
 export function shadowFootprint(prop: Knockable, motion?: LooseMotion) {
-  const foot = motion ? horizontalFootprint(looseBox(prop, motion)) : prop;
+  const shaft = prop.kind === 'loose' && prop.release?.shapes()[0];
+  const foot = motion ? horizontalFootprint(shaft || looseBox(prop, motion)) : prop;
   const y = (motion?.grade ?? prop.y) + SHADE.lift;
   return { x: foot.x, z: foot.z, y, yaw: foot.yaw, width: foot.halfWidth * SHADE.size + SHADE.penumbra, depth: foot.halfLength * SHADE.size + SHADE.penumbra };
 }

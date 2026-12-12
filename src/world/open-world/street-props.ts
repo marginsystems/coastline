@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fallenHydrantPose, HYDRANT_FALL } from '../../../sim/world/hydrant-fall.ts';
+import { fallenHydrantPose } from '../../../sim/world/hydrant-fall.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { LOOSE_PROPS, looseTilt, type LooseProp } from '../../../sim/world/loose-props.ts';
 import { STREET_FURNITURE } from '../../../sim/world/street-furniture.ts';
@@ -53,13 +53,21 @@ export function buildLooseModels(world: World) {
   };
 }
 
+const HYDRANT_PAINT = { metalness: 0.14, roughness: 0.58 } as const;
+
 export function buildHydrants(world: World) {
   const views = new Map<SceneryPlacement, { setTransform(matrix: THREE.Matrix4): void; elapsed: number }>();
-  const group = sceneryModels(world.scenery.hydrants, false, {
-    reach: HYDRANT_FALL.reach,
+  const group = sceneryModels(world.scenery.hydrants, true, {
+    reach: LOOSE_PROPS.reach,
     register(spot, setTransform) {
       views.set(spot, { setTransform, elapsed: 0 });
     },
+  }, (batch) => {
+    if (!(batch.material instanceof THREE.MeshStandardMaterial)) return;
+    const enamel = batch.material.clone();
+    enamel.metalness = HYDRANT_PAINT.metalness;
+    enamel.roughness = HYDRANT_PAINT.roughness;
+    batch.material = enamel;
   });
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), size = new THREE.Vector3();
   const orientation = new THREE.Quaternion();
@@ -68,13 +76,13 @@ export function buildHydrants(world: World) {
     update() {
       for (const [hydrant, fall] of world.hydrantFalls) {
         const view = views.get(hydrant);
-        if (!view || view.elapsed === fall.elapsed) continue;
+        if (!view || view.elapsed === (fall.slide?.stamp ?? fall.elapsed)) continue;
         const { pivot, rotation } = fallenHydrantPose(hydrant, fall);
         position.set(pivot.x, pivot.y, pivot.z);
         orientation.set(rotation.x, rotation.y, rotation.z, rotation.w);
         matrix.compose(position, orientation, size.setScalar(hydrant.width));
         view.setTransform(matrix);
-        view.elapsed = fall.elapsed;
+        view.elapsed = fall.slide?.stamp ?? fall.elapsed;
       }
     },
   };

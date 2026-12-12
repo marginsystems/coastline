@@ -11,6 +11,7 @@ export const HYDRANT_FALL = {
 } as const;
 
 export interface HydrantFall {
+  readonly slide?: import('./detached.ts').Slide;
   readonly x: number;
   readonly z: number;
   elapsed: number;
@@ -26,7 +27,7 @@ export function fallenHydrantPose(hydrant: Hydrant, fall: HydrantFall) {
     Math.abs(M.cos(hydrant.yaw) * fall.x - M.sin(hydrant.yaw) * fall.z) * hydrant.halfWidth
     + Math.abs(M.sin(hydrant.yaw) * fall.x + M.cos(hydrant.yaw) * fall.z) * hydrant.halfLength
   );
-  const pivot: Vec3 = { x: hydrant.x, y: hydrant.y + lift, z: hydrant.z };
+  const pivot: Vec3 = { x: fall.slide?.x ?? hydrant.x, y: (fall.slide?.y ?? hydrant.y) + lift, z: fall.slide?.z ?? hydrant.z };
   const halfHeight = hydrant.height / 2;
   const centre: Vec3 = {
     x: pivot.x + fall.x * sin * halfHeight,

@@ -50,6 +50,7 @@ export interface BeachSign {
 }
 
 export interface BeachSignFall {
+  readonly slide?: import('./detached.ts').Slide;
   readonly x: number;
   readonly z: number;
   elapsed: number;
@@ -127,7 +128,10 @@ export function beachSignPose(sign: BeachSign, fall?: BeachSignFall) {
   const t = fall ? fall.elapsed / SIGN_FALL.seconds : 0;
   const progress = t * (2 - t);
   const lean = M.hypot(sign.leanX, sign.leanZ);
-  const spin = { x: 0, y: M.sin(sign.yaw / 2), z: 0, w: M.cos(sign.yaw / 2) };
+  const turn = fall?.slide ? M.atan2(fall.x, fall.z) - sign.yaw : 0;
+  const roll = turn - Math.round(turn / M.PI) * M.PI;
+  const yaw = sign.yaw + roll * progress * progress;
+  const spin = { x: 0, y: M.sin(yaw / 2), z: 0, w: M.cos(yaw / 2) };
   const standing = lean ? multiply(tilt(sign.leanX / lean, sign.leanZ / lean, lean * (1 - progress)), spin) : spin;
   const rotation = fall && progress > 0 ? multiply(tilt(fall.x, fall.z, M.PI / 2 * progress), standing) : standing;
   const { x, y, z, w } = rotation;
@@ -140,7 +144,7 @@ export function beachSignPose(sign: BeachSign, fall?: BeachSignFall) {
     return { part, hx: extent('x'), hy: extent('y'), hz: extent('z') };
   });
   const clearance = parts.reduce((lift, { part, hy }) => Math.max(lift, hy - up.y * part.y - forward.y * part.z), 0);
-  const pivot = { x: sign.x, y: sign.y + clearance * progress, z: sign.z };
+  const pivot = { x: fall?.slide?.x ?? sign.x, y: (fall?.slide?.y ?? sign.y) + clearance * progress, z: fall?.slide?.z ?? sign.z };
   return { pivot, rotation, right, up, forward, parts };
 }
 

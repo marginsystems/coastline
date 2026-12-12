@@ -19,7 +19,8 @@ function barrelMatrix(barrel: BeachBarrel, target: THREE.Matrix4, fall?: BarrelF
   const standing = lean.multiply(spin);
   if (fall && fall.elapsed > 0) {
     const { pivot, rotation } = fallenBarrelPose(barrel, fall);
-    const fallen = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w).multiply(spin.clone().invert()).multiply(standing);
+    const fallen = new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
+    fallen.multiply(spin.clone().invert().multiply(standing).slerp(new THREE.Quaternion(), Math.min(1, fall.elapsed / BARREL_FALL.seconds)));
     return target.compose(new THREE.Vector3(pivot.x, pivot.y, pivot.z), fallen, new THREE.Vector3(1, 1, 1));
   }
   return target.compose(new THREE.Vector3(barrel.x, barrel.y, barrel.z), standing, new THREE.Vector3(1, 1, 1));
@@ -75,7 +76,7 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
     update() {
       for (const [barrel, fall] of world.barrelFalls) {
         const index = indices.get(barrel);
-        if (index === undefined || fall.elapsed === 0 || moved.get(barrel) === fall.elapsed) continue;
+        if (index === undefined || fall.elapsed === 0 || moved.get(barrel) === (fall.slide?.stamp ?? fall.elapsed)) continue;
         if (!moved.has(barrel)) {
           shadows.setMatrixAt(index, matrix.makeScale(0, 0, 0));
           shadows.instanceMatrix.addUpdateRange(index * 16, 16);
@@ -84,10 +85,11 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
         barrelMatrix(barrel, matrix, fall);
         for (const { mesh, transform } of batches) {
           mesh.setMatrixAt(index, placed.multiplyMatrices(matrix, transform));
+          mesh.boundingSphere = null;
           mesh.instanceMatrix.addUpdateRange(index * 16, 16);
           mesh.instanceMatrix.needsUpdate = true;
         }
-        moved.set(barrel, fall.elapsed);
+        moved.set(barrel, fall.slide?.stamp ?? fall.elapsed);
       }
     },
   };

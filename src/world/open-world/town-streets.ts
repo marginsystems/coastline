@@ -478,6 +478,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       face.matrixWorldNeedsUpdate = true;
     });
   });
+  const movedBounds = new THREE.Sphere();
   const shown: number[] = crossings.map(() => -1);
   return {
     group, overlays,
@@ -490,15 +491,17 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       viaduct?.update(seconds);
       for (const [mast, fall] of world.signalFalls) {
         const visual = animated.get(mast);
-        if (!visual || visual.seconds === fall.seconds) continue;
+        if (!visual || visual.seconds === (fall.slide?.stamp ?? fall.seconds)) continue;
         const { pivot, rotation: tilt } = signalFallTransform(mast, fall);
         movement.compose(pivotPoint.set(pivot.x, pivot.y, pivot.z), rotation.set(tilt.x, tilt.y, tilt.z, tilt.w), fixedScale);
-        movement.multiply(translated.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+        movement.multiply(translated.makeTranslation(-mast.x, -mast.base.size[1], -mast.z));
         for (const { mesh, index, upright } of visual.parts) {
           mesh.setMatrixAt(index, placed.multiplyMatrices(movement, upright));
+          const bounds = mesh.geometry.boundingSphere;
+          if (bounds) mesh.boundingSphere?.union(movedBounds.copy(bounds).applyMatrix4(placed));
           mesh.instanceMatrix.addUpdateRange(index * 16, 16);
           mesh.instanceMatrix.needsUpdate = true;
-          if (visual.seconds < 0 && mesh.instanceColor) {
+          if (visual.seconds === -1 && mesh.instanceColor) {
             mesh.setColorAt(index, darkLens);
             mesh.instanceColor.needsUpdate = true;
           }
@@ -509,7 +512,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
           visual.blade.mesh.matrix.copy(placed);
           visual.blade.mesh.matrixWorldNeedsUpdate = true;
         }
-        visual.seconds = fall.seconds;
+        visual.seconds = fall.slide?.stamp ?? fall.seconds;
       }
       crossings.forEach((crossing, i) => {
         const state = signalAt(seconds, crossing.offset);

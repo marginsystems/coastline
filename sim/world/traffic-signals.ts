@@ -116,8 +116,10 @@ export function signalFallTransform(mast: SignalMast, fall: SignalFall) {
   const halfAngle = Math.min(lampFallAngle(fall), limit) / 2;
   const sin = M.sin(halfAngle);
   const tilt = { x: fall.z * sin, y: 0, z: -fall.x * sin, w: M.cos(halfAngle) };
+  const height = mast.base.size[1];
+  const drop = fall.slide ? (height - mast.head.size[2] / 2) * M.sin(halfAngle * 2) : 0;
   return {
-    pivot: { x: mast.x, y: mast.base.size[1], z: mast.z },
+    pivot: { x: fall.slide?.x ?? mast.x, y: height + (fall.slide?.y ?? 0) - drop, z: fall.slide?.z ?? mast.z },
     rotation: rotateWithYaw(tilt, M.sin(twist / 2), M.cos(twist / 2)),
   };
 }
@@ -131,7 +133,7 @@ export function signalBoxes(mast: SignalMast, fall?: SignalFall) {
     const [width, height, depth] = part.size;
     if (!transform || !axes || part === mast.base) return orientedBox(part, standing, width / 2, height / 2, depth / 2);
     const { pivot, rotation: tilt } = transform;
-    const x = part.x - pivot.x, y = part.y - pivot.y, z = part.z - pivot.z;
+    const x = part.x - mast.x, y = part.y - mast.base.size[1], z = part.z - mast.z;
     const { right, up, forward } = axes;
     const centre = {
       x: pivot.x + right.x * x + up.x * y + forward.x * z,

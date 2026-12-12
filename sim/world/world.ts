@@ -1,4 +1,5 @@
 import { planHospitals, type Hospital } from './hospital.ts';
+import { DETACHED, type Breakaway } from './detached.ts';
 import { BARREL_FALL, fallenBarrelBounds, type BarrelFall, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, beachSignBoxes, beachSignFootprint, type BeachSign, type BeachSignBox, type BeachSignFall } from './beach-signs.ts';
 import { beachRelief } from './beach-profile.ts';
@@ -7,7 +8,7 @@ import { GARAGE_SITE } from './garage-site.ts';
 import { groceryPaved, planGrocery, type GroceryPlan } from './grocery.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
 import { stepLooseContacts } from './loose-contact.ts';
-import { looseShapes, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
+import { looseShapes, LOOSE_PROPS, type Knockable, type LooseMotion, type LooseProp } from './loose-props.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
 import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
@@ -95,6 +96,7 @@ export interface World extends WorldLayout {
   readonly barrelFalls: Map<BeachBarrel, BarrelFall>;
   readonly signFalls: Map<BeachSign, BeachSignFall>;
   readonly signalFalls: Map<SignalMast, SignalFall>;
+  readonly released: Map<Breakaway | StreetObstacle, LooseProp>;
   readonly looseMotions: Map<Knockable, LooseMotion>;
 }
 
@@ -285,6 +287,7 @@ const blockCellKey = (cx: number, cz: number): number => (cx + 2048) * 4096 + (c
 const movedCells = new WeakMap<World, Map<Knockable, { i: number; x: number; z: number }>>();
 
 export function indexLoose(world: World, prop: Knockable, motion: LooseMotion) {
+  if (prop.kind === 'loose' && prop.release) return;
   let moved = movedCells.get(world);
   const prior = moved?.get(prop);
   const from = prior ?? prop;
@@ -405,7 +408,7 @@ export function buildWorld(map: WorldMap): World {
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
-    lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
+    released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
 
@@ -481,12 +484,30 @@ export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0)
 }
 
 
+function* releasedNear(world: World, x: number, z: number, radius: number) {
+  const reach = radius + DETACHED.reach;
+  for (const prop of world.released.values()) {
+    const m = world.looseMotions.get(prop);
+    if (m && Math.abs(x - m.x) <= reach && Math.abs(z - m.z) <= reach) yield prop;
+  }
+}
+
 export function* exteriorSolidsNear(world: World, x: number, z: number, radius: number): Iterable<BuildingSolid & { readonly oriented?: OrientedBox }> {
   for (const { deck } of world.scenery.cafePatios) {
     if (x + radius >= deck.minX && x - radius <= deck.maxX && z + radius >= deck.minZ && z - radius <= deck.maxZ) yield deck;
   }
+  for (const prop of releasedNear(world, x, z, radius)) {
+    for (const oriented of looseShapes(prop)) yield { ...oriented.bounds, oriented };
+  }
   for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
     const obstacle = world.scenery.obstacles[index];
+    if (obstacle && world.released.has(obstacle)) {
+      if (obstacle.kind === 'signal-mast') {
+        const base = signalBoxes(obstacle)[0];
+        if (base) yield { ...base.bounds, oriented: base };
+      }
+      continue;
+    }
     if (obstacle?.kind === 'beach-sign') {
       for (const oriented of beachSignBoxes(obstacle, world.signFalls.get(obstacle))) yield { ...oriented.bounds, oriented };
       continue;
@@ -577,10 +598,24 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     }
     if (!singleCell) seenBlocks.clear();
   };
+  const movingContact = (prop: Knockable, solid: OrientedBox) => {
+    if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) return;
+    const footprint = horizontalFootprint(solid);
+    const push = body
+      ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
+        footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
+      : pushOutOfOrientedBox(x, z, radius, footprint);
+    if (push) consider(body ? { ...push, loose: prop } : push);
+  };
+  for (const prop of releasedNear(world, x, z, radius)) {
+    if (prop !== ignore) for (const solid of looseShapes(prop)) movingContact(prop, solid);
+  }
   visit(world.blockCells, considerBlock);
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;
+    const released = world.released.get(obstacle);
+    if (released && (obstacle.kind !== 'signal-mast' || released === ignore)) return;
     if (obstacle.kind === 'beach-sign') {
       if (Math.abs(obstacle.x - x) > radius + SIGN_FALL.reach || Math.abs(obstacle.z - z) > radius + SIGN_FALL.reach) return;
       const fall = world.signFalls.get(obstacle);
@@ -601,14 +636,14 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (obstacle.kind === 'signal-mast') {
       if (Math.abs(obstacle.x - x) > radius + SIGNAL_MAST.fallReach || Math.abs(obstacle.z - z) > radius + SIGNAL_MAST.fallReach) return;
       const fall = world.signalFalls.get(obstacle);
-      for (const solid of signalBoxes(obstacle, fall)) {
+      for (const solid of released ? signalBoxes(obstacle).slice(0, 1) : signalBoxes(obstacle, fall)) {
         if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) continue;
         const footprint = horizontalFootprint(solid);
         const push = body
           ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
             footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
           : pushOutOfOrientedBox(x, z, radius, footprint);
-        if (push) consider(body && !fall ? { ...push, mast: obstacle } : push);
+        if (push) consider(body && !released && !fall ? { ...push, mast: obstacle } : push);
       }
       return;
     }
@@ -628,15 +663,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       if (Math.abs((loose ? loose.x : obstacle.x) - x) > reach || Math.abs((loose ? loose.z : obstacle.z) - z) > reach) return;
     }
     if (loose || (obstacle.kind === 'loose' && obstacle.parts)) {
-      for (const solid of looseShapes(obstacle, loose || undefined)) {
-        if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) continue;
-        const footprint = horizontalFootprint(solid);
-        const push = body
-          ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
-            footprint.x, footprint.z, footprint.yaw, footprint.halfWidth, footprint.halfLength))
-          : pushOutOfOrientedBox(x, z, radius, footprint);
-        if (push) consider(body ? { ...push, loose: obstacle } : push);
-      }
+      for (const solid of looseShapes(obstacle, loose || undefined)) movingContact(obstacle, solid);
       return;
     }
     const hydrantFall = obstacle.kind === 'hydrant' && world.hydrantFalls.get(obstacle);

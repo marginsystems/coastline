@@ -45,6 +45,7 @@ export interface BeachBarrel {
 }
 
 export interface BarrelFall {
+  readonly slide?: import('./detached.ts').Slide;
   readonly x: number;
   readonly z: number;
   elapsed: number;
@@ -90,8 +91,8 @@ export function fallenBarrelPose(barrel: BeachBarrel, fall: BarrelFall) {
   const halfSin = M.sin(angle / 2), halfCos = M.cos(angle / 2);
   const yawSin = M.sin(barrel.yaw / 2), yawCos = M.cos(barrel.yaw / 2);
   const axis = { x: fall.x * sin, y: cos, z: fall.z * sin };
-  const slide = BARREL_FALL.skid * progress;
-  const pivot = { x: barrel.x + fall.x * slide, y: barrel.y + barrel.radius * sin, z: barrel.z + fall.z * slide };
+  const slide = fall.slide ? 0 : BARREL_FALL.skid * progress;
+  const pivot = { x: fall.slide?.x ?? barrel.x + fall.x * slide, y: (fall.slide?.y ?? barrel.y) + barrel.radius * sin, z: fall.slide?.z ?? barrel.z + fall.z * slide };
   const halfHeight = barrel.height / 2;
   const centre = { x: pivot.x + axis.x * halfHeight, y: pivot.y + axis.y * halfHeight, z: pivot.z + axis.z * halfHeight };
   const rotation = {

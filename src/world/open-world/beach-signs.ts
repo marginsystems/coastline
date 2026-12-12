@@ -95,7 +95,7 @@ export function buildBeachSigns(world: World) {
       for (const [sign, fall] of world.signFalls) {
         const index = indices.get(sign);
         const variant = byVariant[sign.variant];
-        if (index === undefined || !variant || fall.elapsed === 0 || moved.get(sign) === fall.elapsed) continue;
+        if (index === undefined || !variant || fall.elapsed === 0 || moved.get(sign) === (fall.slide?.stamp ?? fall.elapsed)) continue;
         const { batches, shadows } = variant;
         if (!moved.has(sign)) {
           shadows.setMatrixAt(index, matrix.makeScale(0, 0, 0));
@@ -105,10 +105,11 @@ export function buildBeachSigns(world: World) {
         setPose(sign, fall);
         for (const { mesh, transform } of batches) {
           mesh.setMatrixAt(index, placed.multiplyMatrices(matrix, transform));
+          mesh.boundingSphere = null;
           mesh.instanceMatrix.addUpdateRange(index * 16, 16);
           mesh.instanceMatrix.needsUpdate = true;
         }
-        moved.set(sign, fall.elapsed);
+        moved.set(sign, fall.slide?.stamp ?? fall.elapsed);
       }
     },
   };

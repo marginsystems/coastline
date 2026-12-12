@@ -1,5 +1,5 @@
 import type { OwaGameEvent, OwaWorldBaseline } from '../net/owa-realtime.ts';
-import { createPropTracker, decodePropState, encodePropState, PROP_SYNC, propAnchor, propLayout, type PropState } from '../sim/world/prop-sync.ts';
+import { createPropTracker, decodePropState, encodePropState, motionRevision, PROP_SYNC, propAnchor, propLayout, type PropState } from '../sim/world/prop-sync.ts';
 import type { World } from '../sim/world/world.ts';
 
 export const WORLD_SYNC = {
@@ -42,10 +42,8 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
       const state = decodePropState(world, event.p);
       const anchor = state && propAnchor(world, state);
       if (!state || !anchor || Math.hypot(anchor.x - sender.x, anchor.z - sender.z) > WORLD_SYNC.senderReach) return false;
-      if (state.c === 'loose') {
-        const prop = world.scenery.obstacles[state.i];
-        if (prop?.kind !== 'loose' && prop?.kind !== 'bin') return false;
-        const current = world.looseMotions.get(prop)?.revision ?? 0;
+      if (state.c === 'loose' || state.c === 'released') {
+        const current = motionRevision(world, state);
         if (state.revision - current > PROP_SYNC.maxSkip) return false;
         if (Math.hypot(anchor.x - state.x, anchor.z - state.z) > PROP_SYNC.senderReach) return false;
       }

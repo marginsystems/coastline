@@ -6,7 +6,7 @@ import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
 import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
-import { lampFallAngle, lampFallLift } from './world/lamp-fall.ts';
+import { lampFallAngle, lampBoxes } from './world/lamp-fall.ts';
 import { looseShapes, looseTilt, type Knockable } from './world/loose-props.ts';
 import { groceryDriveNear } from './world/grocery.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
@@ -173,14 +173,14 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     );
   }
 
-  const lampColliders = new Map<TownLamp, RapierCollider>();
-  const lampAngles = new Map<TownLamp, number>();
+  const lampColliders = new Map<TownLamp, RapierCollider[]>();
+  const lampAngles = new Map<TownLamp, string>();
   for (const post of malibu.lampPosts) {
-    const shaft = world.createCollider(
-      RAPIER.ColliderDesc.cylinder(TOWN_LAMPS.height * 0.5, TOWN_LAMPS.postWidth * 0.65)
-        .setTranslation(post.x, post.base + TOWN_LAMPS.height * 0.5, post.z),
-    );
-    lampColliders.set(post, shaft);
+    const shapes = lampBoxes(post).map(({ centre, rotation, halfX, halfY, halfZ }, i) => {
+      const desc = i === 0 ? RAPIER.ColliderDesc.cylinder(halfY, halfX) : RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ);
+      return world.createCollider(desc.setTranslation(centre.x, centre.y, centre.z).setRotation(rotation));
+    });
+    lampColliders.set(post, shapes);
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(TOWN_LAMPS.baseWidth * 0.5, TOWN_LAMPS.baseHeight * 0.5, TOWN_LAMPS.baseWidth * 0.5)
         .setTranslation(post.x, post.base + TOWN_LAMPS.baseHeight * 0.5, post.z)
@@ -267,19 +267,14 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const updateLampColliders = (): boolean => {
     let dirty = false;
     for (const [post, fall] of malibu.lampFalls) {
-      const shaft = lampColliders.get(post);
-      const angle = lampFallAngle(fall);
-      if (!shaft || lampAngles.get(post) === angle) continue;
-      const halfHeight = TOWN_LAMPS.height * 0.5;
-      const along = M.sin(angle) * halfHeight;
-      const sine = M.sin(angle * 0.5);
-      shaft.setTranslation({
-        x: post.x + fall.x * along,
-        y: post.base + lampFallLift(angle) + M.cos(angle) * halfHeight,
-        z: post.z + fall.z * along,
+      const shapes = lampColliders.get(post);
+      const stamp = `${fall.slide?.stamp},${lampFallAngle(fall)}`;
+      if (!shapes || lampAngles.get(post) === stamp) continue;
+      lampBoxes(post, fall).forEach(({ centre, rotation }, i) => {
+        shapes[i]?.setTranslation(centre);
+        shapes[i]?.setRotation(rotation);
       });
-      shaft.setRotation({ x: fall.z * sine, y: 0, z: -fall.x * sine, w: M.cos(angle * 0.5) });
-      lampAngles.set(post, angle);
+      lampAngles.set(post, stamp);
       dirty = true;
     }
     return dirty;
@@ -289,11 +284,11 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     let dirty = false;
     for (const [hydrant, fall] of malibu.hydrantFalls) {
       const shape = hydrantColliders.get(hydrant);
-      if (!shape || shape.elapsed === fall.elapsed) continue;
+      if (!shape || shape.elapsed === (fall.slide?.stamp ?? fall.elapsed)) continue;
       const { centre, rotation } = fallenHydrantPose(hydrant, fall);
       shape.collider.setTranslation(centre);
       shape.collider.setRotation(rotation);
-      shape.elapsed = fall.elapsed;
+      shape.elapsed = fall.slide?.stamp ?? fall.elapsed;
       dirty = true;
     }
     return dirty;
@@ -303,11 +298,11 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     let dirty = false;
     for (const [barrel, fall] of malibu.barrelFalls) {
       const shape = barrelColliders.get(barrel);
-      if (!shape || shape.elapsed === fall.elapsed) continue;
+      if (!shape || shape.elapsed === (fall.slide?.stamp ?? fall.elapsed)) continue;
       const { centre, rotation } = fallenBarrelPose(barrel, fall);
       shape.collider.setTranslation(centre);
       shape.collider.setRotation(rotation);
-      shape.elapsed = fall.elapsed;
+      shape.elapsed = fall.slide?.stamp ?? fall.elapsed;
       dirty = true;
     }
     return dirty;
@@ -317,13 +312,13 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     let dirty = false;
     for (const [sign, fall] of malibu.signFalls) {
       const shape = signColliders.get(sign);
-      if (!shape || shape.elapsed === fall.elapsed) continue;
+      if (!shape || shape.elapsed === (fall.slide?.stamp ?? fall.elapsed)) continue;
       beachSignBoxes(sign, fall).forEach(({ centre, rotation }, index) => {
         const collider = shape.colliders[index];
         collider?.setTranslation(centre);
         collider?.setRotation(rotation);
       });
-      shape.elapsed = fall.elapsed;
+      shape.elapsed = fall.slide?.stamp ?? fall.elapsed;
       dirty = true;
     }
     return dirty;
@@ -333,14 +328,14 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     let dirty = false;
     for (const [mast, fall] of malibu.signalFalls) {
       const shape = signalColliders.get(mast);
-      if (!shape || shape.seconds === fall.seconds) continue;
+      if (!shape || shape.seconds === (fall.slide?.stamp ?? fall.seconds)) continue;
       signalBoxes(mast, fall).forEach(({ centre, rotation }, index) => {
         if (index === 0) return;
         const collider = shape.colliders[index];
         collider?.setTranslation(centre);
         collider?.setRotation(rotation);
       });
-      shape.seconds = fall.seconds;
+      shape.seconds = fall.slide?.stamp ?? fall.seconds;
       dirty = true;
     }
     return dirty;

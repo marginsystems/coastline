@@ -1,3 +1,4 @@
+import type { Release } from './detached.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { orientedBox, type OrientedBox, type Rotation } from './oriented-box.ts';
@@ -38,7 +39,9 @@ export const LOOSE_PROPS = {
   },
 } as const;
 
-export type LooseModel = keyof typeof LOOSE_PROPS.masses;
+export const RELEASE_MASSES = { 'street-lamp': 143, 'signal-mast': 247, 'beach-barrel': 27, hydrant: 85, 'beach-sign': 19 } as const;
+const MASSES = { ...LOOSE_PROPS.masses, ...RELEASE_MASSES };
+export type LooseModel = keyof typeof MASSES;
 
 export interface LoosePart {
   readonly x: number;
@@ -48,6 +51,7 @@ export interface LoosePart {
 }
 
 export interface LooseProp {
+  readonly release?: Release;
   readonly parts?: readonly LoosePart[];
   readonly kind: 'loose';
   readonly model: LooseModel;
@@ -86,10 +90,11 @@ export interface LooseMotion {
   elapsed: number;
   grade?: number;
   readonly revision: number;
+  readonly duration?: number;
 }
 
 export const looseMass = (prop: Knockable): number =>
-  prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : LOOSE_PROPS.masses[prop.model];
+  prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : MASSES[prop.model];
 
 const TIP: Partial<Record<LooseModel, number>> = {
   'parked-sedan': LOOSE_PROPS.sedanTip, 'concrete-planter': LOOSE_PROPS.planterTip, 'wheel-stop': LOOSE_PROPS.wheelStopTip,
@@ -119,6 +124,7 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
     spin: clamp(spin, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
     fallX: from?.topples ? from.fallX : vx / launched, fallZ: from?.topples ? from.fallZ : vz / launched,
     topples: (from?.topples ?? false) || closing >= toppleSpeed(prop),
+    duration: prop.kind === 'loose' ? prop.release?.duration : undefined,
     revision: (from?.revision ?? 0) + 1, grade: from?.grade,
     elapsed: from?.topples ? from.elapsed : 0,
   };
@@ -137,6 +143,7 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
   }
   motion.x += motion.vx * dt;
   motion.z += motion.vz * dt;
+  if (prop.kind === 'loose' && prop.release) return;
   motion.spin *= M.exp(-LOOSE_PROPS.spinDecay * dt);
   if (motion.vx === 0 && motion.vz === 0) motion.spin = 0;
   const tiltShare = motion.topples ? Math.min(1, motion.elapsed / LOOSE_PROPS.toppleSeconds) : 0;
@@ -154,7 +161,7 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
 }
 
 export const looseResting = (motion: LooseMotion): boolean =>
-  motion.vx === 0 && motion.vz === 0 && (!motion.topples || motion.elapsed >= LOOSE_PROPS.toppleSeconds);
+  motion.vx === 0 && motion.vz === 0 && (!motion.topples || motion.elapsed >= (motion.duration ?? LOOSE_PROPS.toppleSeconds));
 
 export function looseTilt(motion: LooseMotion): number {
   if (!motion.topples) return 0;
@@ -189,6 +196,7 @@ export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
 }
 
 export function looseShapes(prop: Knockable, motion?: LooseMotion) {
+  if (prop.kind === 'loose' && prop.release) return prop.release.shapes();
   const box = looseBox(prop, motion);
   if (prop.kind !== 'loose' || !prop.parts?.length) return [box];
   const { centre, right, up, forward, rotation } = box;

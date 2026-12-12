@@ -1,6 +1,7 @@
+import { breakParameters, fixtureFrom, releaseFixture } from './detached.ts';
 import { FALLEN_LOGS } from './fallen-logs.ts';
 import { M } from '../dmath.ts';
-import { toppleSpeed, looseBox, looseShapes, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { RELEASE_MASSES, toppleSpeed, looseBox, looseShapes, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
 import { hillsHeightAt } from './mound-height.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
@@ -24,6 +25,17 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
   if (closing <= 0) return;
   const v = closing * (1 + CONTACT.bounce);
   let loss = v;
+  const source = fixtureFrom(hit);
+  if (source) {
+    const mass = RELEASE_MASSES['kind' in source ? source.kind : 'street-lamp'];
+    const share = looseMass(prop) / (looseMass(prop) + mass);
+    const equivalent = closing * share * (1 + mass / LOOSE_PROPS.carMass);
+    if (equivalent >= breakParameters(source).breakSpeed) {
+      const released = releaseFixture(world, source, m.vx, m.vz, nx, nz, equivalent);
+      const motion = world.looseMotions.get(released);
+      if (motion) loss -= Math.min(loss, Math.max(0, -motion.vx * nx - motion.vz * nz));
+    }
+  }
   if (loose) {
     const share = looseMass(prop) / (looseMass(prop) + looseMass(loose));
     const gain = v * share;
@@ -38,7 +50,7 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
       } else {
         world.looseMotions.set(loose, {
           x: other?.x ?? loose.x, z: other?.z ?? loose.z, yaw: other?.yaw ?? loose.yaw,
-          grade: other?.grade, vx, vz, spin: Math.min(LOOSE_PROPS.maxSpin, Math.max(-LOOSE_PROPS.maxSpin, spin)),
+          duration: other?.duration, grade: other?.grade, vx, vz, spin: Math.min(LOOSE_PROPS.maxSpin, Math.max(-LOOSE_PROPS.maxSpin, spin)),
           fallX: other?.topples ? other.fallX : -nx, fallZ: other?.topples ? other.fallZ : -nz,
           elapsed: other?.topples ? other.elapsed : 0, topples, revision: (other?.revision ?? 0) + 1,
         });
@@ -70,6 +82,7 @@ export function supportLoose(world: World, prop: Knockable, motion: LooseMotion)
 
 function separate(world: World, prop: Knockable, motion: LooseMotion) {
   for (let pass = 0; pass < CONTACT.passes; pass++) {
+    if (prop.kind === 'loose') prop.release?.update(motion);
     let hit: Push | null = null;
     for (const box of looseShapes(prop, motion)) {
       const footprint = horizontalFootprint(box);
@@ -100,5 +113,6 @@ export function stepLooseContacts(world: World, dt: number) {
         break;
       }
     }
+    if (prop.kind === 'loose') prop.release?.update(m);
   }
 }

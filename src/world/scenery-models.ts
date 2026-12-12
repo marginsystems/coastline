@@ -95,12 +95,17 @@ export function sceneryModels(placements: readonly SceneryPlacement[], castsShad
           if (motion) parts.push({ mesh: batch, transform: part.matrixWorld });
         });
         if (motion) {
+          const movedBounds = new THREE.Sphere();
           const local = new THREE.Matrix4(), matrix = new THREE.Matrix4(), position = new THREE.Vector3();
           spots.forEach((spot, index) => motion.register(spot, (world) => {
             position.setFromMatrixPosition(world).sub(lod.position);
             local.copy(world).setPosition(position);
+            const limit = lod.levels[1];
+            if (limit) limit.distance = Math.max(limit.distance, VIEW_DISTANCE[model] + position.length());
             for (const { mesh, transform } of parts) {
               mesh.setMatrixAt(index, matrix.multiplyMatrices(local, transform));
+              const bounds = mesh.geometry.boundingSphere;
+              if (bounds) mesh.boundingSphere?.union(movedBounds.copy(bounds).applyMatrix4(matrix));
               mesh.instanceMatrix.needsUpdate = true;
             }
           }));

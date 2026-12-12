@@ -1,13 +1,11 @@
 import { strikeCar, type CarState } from '../car.ts';
-import { M } from '../dmath.ts';
-import { BARREL_FALL } from './beach-barrels.ts';
+import { breakParameters, fixtureFrom, releaseFixture } from './detached.ts';
 import { SIGN_FALL } from './beach-signs.ts';
-import { HYDRANT_FALL } from './hydrant-fall.ts';
-import { createLampFall, LAMP_FALL } from './lamp-fall.ts';
+import { LAMP_FALL } from './lamp-fall.ts';
 import { knockLoose, LOOSE_PROPS, looseMass } from './loose-props.ts';
 import type { Push } from './push-geometry.ts';
 import type { StreetObstacle } from './street-scenery.ts';
-import { createSignalFall, SIGNAL_MAST } from './traffic-signals.ts';
+import { SIGNAL_MAST } from './traffic-signals.ts';
 import type { World } from './world.ts';
 
 export interface BreakRule {
@@ -33,9 +31,9 @@ export const PROP_RESPONSE = {
 export type PoleKind = 'street-lamp' | 'signal-mast' | 'beach-sign';
 
 export const POLE_BREAK = {
-  'street-lamp': LAMP_FALL,
-  'signal-mast': SIGNAL_MAST,
-  'beach-sign': SIGN_FALL,
+  get 'street-lamp'() { return LAMP_FALL; },
+  get 'signal-mast'() { return SIGNAL_MAST; },
+  get 'beach-sign'() { return SIGN_FALL; },
 } as const satisfies Record<PoleKind, BreakRule>;
 
 function knockRule(world: World, push: Push, car: CarState, closing: number): BreakRule | null {
@@ -47,26 +45,12 @@ function knockRule(world: World, push: Push, car: CarState, closing: number): Br
 }
 
 function breakRule(world: World, push: Push, car: CarState, closing: number): { rule: BreakRule; depenetrate: boolean } | null {
-  if (push.sign && closing >= SIGN_FALL.breakSpeed) {
-    world.signFalls.set(push.sign, { x: -push.nx, z: -push.nz, elapsed: 0 });
-    return { rule: SIGN_FALL, depenetrate: true };
-  }
-  if (push.mast && closing >= SIGNAL_MAST.breakSpeed) {
-    world.signalFalls.set(push.mast, createSignalFall(push.mast, car.vx, car.vz, closing));
-    return { rule: SIGNAL_MAST, depenetrate: true };
-  }
-  if (push.barrel && closing >= BARREL_FALL.breakSpeed) {
-    world.barrelFalls.set(push.barrel, { x: -push.nx, z: -push.nz, elapsed: 0 });
-    return { rule: BARREL_FALL, depenetrate: false };
-  }
-  if (push.hydrant && closing >= HYDRANT_FALL.breakSpeed) {
-    const speed = M.hypot(car.vx, car.vz);
-    world.hydrantFalls.set(push.hydrant, { x: car.vx / speed, z: car.vz / speed, elapsed: 0 });
-    return { rule: HYDRANT_FALL, depenetrate: false };
-  }
-  if (push.lamp && closing >= LAMP_FALL.breakSpeed) {
-    world.lampFalls.set(push.lamp, createLampFall(car.vx, car.vz, closing));
-    return { rule: LAMP_FALL, depenetrate: false };
+  const source = fixtureFrom(push);
+  if (source) {
+    const rule = breakParameters(source);
+    if (closing < rule.breakSpeed) return null;
+    releaseFixture(world, source, car.vx, car.vz, push.nx, push.nz, closing);
+    return { rule, depenetrate: true };
   }
   const knocked = knockRule(world, push, car, closing);
   return knocked ? { rule: knocked, depenetrate: true } : null;
