@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
+import { CAREER_REP, driftBankRep, type CareerStats } from '../sim/career-rep.ts';
 import type { SimEvent } from '../sim/combat.ts';
 import { SIM_RULES, type CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
@@ -61,6 +62,7 @@ export interface SimEventSink {
   onDriftBanked?(points: number): void;
   onFeat?(text: string): void;
   onPoliceDispatch?(line: string, tone: PursuitDispatchTone): void;
+  onCareerAward?(repDelta: number, reason: string, statsDelta?: Partial<CareerStats>): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -159,6 +161,7 @@ function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: b
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
+  const headshotKillVictims = new Set<number>();
   for (const evt of events) {
     if (evt.kind === 'shot' || evt.kind === 'weapon-fired') {
       let ox = evt.ox;
@@ -298,6 +301,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         }
       }
     } else if (evt.kind === 'hit' && evt.shooterId === 1) {
+      if (evt.kill && evt.headshot) headshotKillVictims.add(evt.targetId);
       const tier: DamageTier = evt.kill
         ? (evt.headshot ? 'headKill' : 'kill')
         : evt.headshot
@@ -361,7 +365,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'cash' && evt.actorId === 1) {
       const balance = s.garageSession.adjustCash(evt.delta);
       s.sim.primaryHuman().cash = balance;
-      if (evt.delta > 0) s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
+      if (evt.delta > 0) {
+        s.onCareerAward?.(0, 'Cash', { cashEarned: evt.delta });
+        s.hud.toast(`+$${evt.delta.toLocaleString('en-US')}  ·  ${evt.reason}`, 'best');
+      }
     } else if (evt.kind === 'vehicle-recall' && evt.actorId === 1) {
       if (evt.delivered) s.audio.play('horn', SIM_EVENT_TUNE.recallHornVolume);
       s.hud.toast(evt.delivered ? 'Coupe delivered to nearest road' : "Coupe can't be recalled from here", evt.delivered ? 'good' : 'bad');
@@ -416,7 +423,24 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.combatSfx.playHit(true, true);
         s.cameraRig.kickFov(SIM_EVENT_TUNE.killFovKick);
         s.onKillConfirm?.(evt.victimName, evt.weapon, evt.distanceMetres);
-        if (evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.longshotMinMetres) {
+        const wasHeadshot = headshotKillVictims.has(evt.victimId);
+        const isLongshot = evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.longshotMinMetres;
+        const killRep = CAREER_REP.awards.kill
+          + (wasHeadshot ? CAREER_REP.awards.headshotBonus : 0)
+          + (isLongshot ? CAREER_REP.awards.longshotBonus : 0);
+        const killReason = wasHeadshot && isLongshot
+          ? 'Headshot Longshot'
+          : wasHeadshot
+            ? 'Headshot Elimination'
+            : isLongshot
+              ? 'Longshot Elimination'
+              : 'Elimination';
+        s.onCareerAward?.(killRep, killReason, {
+          kills: 1,
+          headshots: wasHeadshot ? 1 : 0,
+          longestKillMetres: evt.distanceMetres,
+        });
+        if (isLongshot && evt.distanceMetres !== undefined) {
           s.hud.toast(`LONGSHOT  ·  ${evt.distanceMetres}m  ·  ${evt.victimName}`, 'best');
           s.onFeat?.(`${evt.distanceMetres}m ${evt.weapon} Longshot`);
         }
@@ -447,6 +471,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const reward = s.garageSession.bankDrift(evt.points);
       s.sim.primaryHuman().cash = s.garageSession.cash;
       s.onDriftBanked?.(evt.points);
+      s.onCareerAward?.(driftBankRep(evt.points), evt.best ? 'Best Drift Chain' : 'Drift Banked', { driftPoints: evt.points });
       s.hud.toast(formatDriftBankedToast(evt.points, reward, evt.best), 'best');
       if (evt.points >= SIM_EVENT_TUNE.featMinDriftPoints) s.onFeat?.(`Banked ${evt.points.toLocaleString('en-US')} PT Drift`);
     } else if (evt.kind === 'drift-failed' && evt.actorId === 1) {
@@ -464,10 +489,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'escaped') {
       const stars = '★'.repeat(Math.max(1, Math.min(5, evt.level)));
       s.combatSfx.playPursuitEscaped(evt.level);
+      s.onCareerAward?.(CAREER_REP.awards.escapePerStar * Math.max(1, evt.level), 'Pursuit Escaped', { escapes: 1 });
       s.garageSession.flash(`LOST THEM  ${stars}`, 'clear');
       if (evt.level >= BOUNTY_RULES.featMinEscapeLevel) s.onFeat?.(`Escaped ${stars} Police Pursuit`);
     } else if (evt.kind === 'cop-wrecked') {
       bigBlast(s, evt.x, evt.y + SIM_EVENT_TUNE.copWreckLift, evt.z, true);
+      s.onCareerAward?.(CAREER_REP.awards.copTakedown, 'Cruiser Takedown', { copTakedowns: 1 });
     } else if (evt.kind === 'ticket') {
       s.audio.play('drift-fail', SIM_EVENT_TUNE.ticketFailVolume);
       s.garageSession.flash(`TICKET  -$${evt.fine}`, 'ticket');
@@ -488,6 +515,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       );
     } else if (evt.kind === 'bounty-claimed' && evt.actorId === 1) {
       s.combatSfx.playBountyClaimed();
+      s.onCareerAward?.(CAREER_REP.awards.bounty, 'Bounty Claimed', { bounties: 1 });
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
     } else if (evt.kind === 'throwable-bounce') {
       const listener = s.sim.primaryHuman().player;
@@ -539,6 +567,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         );
       } else if (evt.action === 'perfect') {
         s.audio.play('score-bank', SIM_EVENT_TUNE.perfectShiftVolume, SIM_EVENT_TUNE.perfectShiftRate);
+        s.onCareerAward?.(CAREER_REP.awards.perfectShift, 'Perfect Shift');
         s.hud.toast(`PERFECT SHIFT  ·  GEAR ${evt.gear + 1}`, 'best');
       } else if (evt.action === 'down') {
         s.audio.play('ui-click', SIM_EVENT_TUNE.manualClickVolume, SIM_EVENT_TUNE.downshiftClickRate);
@@ -550,6 +579,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
     } else if (evt.kind === 'launch-control' && evt.actorId === 1) {
       s.audio.play('score-bank', SIM_EVENT_TUNE.launchControlVolume, SIM_EVENT_TUNE.launchControlRate);
+      s.onCareerAward?.(CAREER_REP.awards.launchControl, 'Launch Control');
       s.cameraRig.shakeCar(SIM_EVENT_TUNE.launchControlShake);
       s.hud.toast('2-STEP LAUNCH CONTROL', 'best');
     }

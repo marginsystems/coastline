@@ -46,6 +46,7 @@ import { createThrowableFx } from './fx/throwable-fx.ts';
 import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import { createWorldFx } from './fx/world-fx.ts';
 import { createCombatIndicators } from './hud/combat-indicators.ts';
+import { createCareerSession } from './hud/career-session.ts';
 import { createDamageNumbers } from './hud/damage-numbers.ts';
 import { createFreeroamActivity } from './hud/freeroam-activity.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
@@ -275,9 +276,10 @@ async function boot(): Promise<void> {
   });
 
   sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
+  const sendFeat = (text: string): void => { net.sendEvent({ k: 'feat', text }); };
+  const career = createCareerSession({ hudRoot, audio, combatSfx, streakCallout, onFeat: sendFeat });
   const freeroamActivity = createFreeroamActivity({
-    sim, garageSession, hud, hudRoot, audio, combatSfx,
-    onFeat: (text) => net.sendEvent({ k: 'feat', text }),
+    sim, garageSession, hud, hudRoot, audio, combatSfx, onFeat: sendFeat, onCareerAward: career.award,
   });
   stage.scene.add(freeroamActivity.visuals.group);
   let audioUnlocked = false;
@@ -358,7 +360,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }), onPoliceDispatch: pursuitOverlay.showDispatch,
+    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -759,12 +761,13 @@ async function boot(): Promise<void> {
       isDriving ? (heroVeh?.car.speed ?? 0) : 0, isDriving, dt, extraDots, freeroamActivity.medalRecords(),
     );
     combatIndicators.update(focusX, focusZ, focusYaw, stage.camera, waypoint ?? garageSession.gpsWaypoint(sim.world.groundAt), dt);
-    streakCallout.update(dt);
+    streakCallout.update(dt); career.update(dt);
     lobbyBoard.update(net.state === 'online', {
       name: params.get('name') ?? 'Driver', kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? heroPaint,
       bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
-      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(), medalSummary: freeroamActivity.medalSummary(),
+      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(),
+      medalSummary: freeroamActivity.medalSummary(), career: career.state,
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
