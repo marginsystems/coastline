@@ -102,7 +102,7 @@ test('formatRankProgress and formatAccoladeUnlockLine summarize progression and 
   );
 });
 
-test('enqueueCareerAward never drops a milestone for plain REP gains or milestone overflow', () => {
+test('enqueueCareerAward enforces maxSize while preventing lower-priority gains from evicting milestones', () => {
   const rankUp = (label: string) => ({
     repGained: 200,
     bonusRep: 0,
@@ -111,6 +111,15 @@ test('enqueueCareerAward never drops a milestone for plain REP gains or mileston
     rankInfo: rankInfoForRep(200),
     rankedUp: true,
     unlockedAccolades: [],
+  });
+  const accolade = (label: string) => ({
+    repGained: 50,
+    bonusRep: 50,
+    reason: label,
+    prevRank: 1,
+    rankInfo: rankInfoForRep(50),
+    rankedUp: false,
+    unlockedAccolades: [{ id: 'sharpshooter' as const, name: 'Sharpshooter', previousTier: 'none' as const, tier: 'bronze' as const, bonusRep: 50 }],
   });
   const plain = (label: string) => ({
     repGained: 15,
@@ -124,12 +133,15 @@ test('enqueueCareerAward never drops a milestone for plain REP gains or mileston
 
   const queue = [rankUp('R1'), rankUp('R2')];
   assert.equal(enqueueCareerAward(queue, plain('Plain'), 2), false);
+  assert.equal(enqueueCareerAward(queue, accolade('Acc'), 2), false);
   assert.deepEqual(queue.map((q) => q.reason), ['R1', 'R2']);
 
   assert.equal(enqueueCareerAward(queue, rankUp('R3'), 2), true);
-  assert.deepEqual(queue.map((q) => q.reason), ['R1', 'R2', 'R3']);
+  assert.equal(queue.length, 2);
+  assert.deepEqual(queue.map((q) => q.reason), ['R2', 'R3']);
 
-  const mixed = [plain('P1'), rankUp('R1')];
-  assert.equal(enqueueCareerAward(mixed, rankUp('R2'), 2), true);
-  assert.deepEqual(mixed.map((q) => q.reason), ['R1', 'R2']);
+  const mixed = [accolade('A1'), plain('P1')];
+  assert.equal(enqueueCareerAward(mixed, rankUp('R1'), 2), true);
+  assert.equal(mixed.length, 2);
+  assert.deepEqual(mixed.map((q) => q.reason), ['A1', 'R1']);
 });

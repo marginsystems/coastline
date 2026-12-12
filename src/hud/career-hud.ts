@@ -117,23 +117,36 @@ function isMilestoneAward(result: CareerAwardResult): boolean {
   return result.rankedUp || result.unlockedAccolades.length > 0;
 }
 
+function awardPriority(result: CareerAwardResult): number {
+  if (result.rankedUp) return 2;
+  if (result.unlockedAccolades.length > 0) return 1;
+  return 0;
+}
+
 export function enqueueCareerAward(
   queue: CareerAwardResult[],
   incoming: CareerAwardResult,
   maxSize: number = CAREER_HUD.maxQueueSize,
 ): boolean {
-  const incomingMilestone = isMilestoneAward(incoming);
+  if (maxSize <= 0) return false;
   if (queue.length < maxSize) {
     queue.push(incoming);
     return true;
   }
-  const nonMilestoneIndex = queue.findIndex((item) => !isMilestoneAward(item));
-  if (nonMilestoneIndex >= 0) {
-    queue.splice(nonMilestoneIndex, 1);
-    queue.push(incoming);
-    return true;
+  const incomingPrio = awardPriority(incoming);
+  let lowestIdx = 0;
+  let lowestPrio = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    if (!item) continue;
+    const prio = awardPriority(item);
+    if (prio < lowestPrio) {
+      lowestPrio = prio;
+      lowestIdx = i;
+    }
   }
-  if (!incomingMilestone) return false;
+  if (incomingPrio < lowestPrio) return false;
+  queue.splice(lowestIdx, 1);
   queue.push(incoming);
   return true;
 }
