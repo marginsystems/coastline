@@ -5,6 +5,7 @@ import { SIDEWALK } from '../../../sim/world/street-dimensions.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { crossingPoint, signalAt, STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
+import { signalSteel } from './signal-steel.ts';
 import { SIGNAL_MAST, signalFallTransform, type SignalMast } from '../../../sim/world/traffic-signals.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -29,7 +30,6 @@ const STREET = {
   pushButton: 0xd2a048,
   buttonHeight: 1.05,
   gasket: 0x1b1b17,
-  clamp: 0x434c50,
   signWidth: GUIDE.width,
   signHeight: GUIDE.height,
   signY: GUIDE.y,
@@ -146,7 +146,7 @@ function mastBladeTexture(label: string): THREE.CanvasTexture {
 
 interface SignalFaces {
   readonly walkers: readonly { pole: number; head: number; button: number }[];
-  readonly masts: readonly { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number; backplateIndex: number; rearClampIndex: number; bladeMesh?: THREE.Mesh }[];
+  readonly masts: readonly { mast: SignalMast; headIndex: number; visorIndex: number; backplateIndex: number; mastIndex: number; bladeMesh?: THREE.Mesh }[];
   readonly light: readonly THREE.InstancedMesh[];
   readonly pedestrian: readonly THREE.InstancedMesh[];
   readonly countdown: THREE.InstancedMesh;
@@ -161,7 +161,7 @@ function facingPlanes(geometry: THREE.BufferGeometry, poses: readonly BoxPlaceme
   return mesh;
 }
 
-function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], backplates: BoxPlacement[], rearClamps: BoxPlacement[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[], mastBladeGeo: THREE.BufferGeometry, mastBladeMats: Map<string, THREE.MeshStandardMaterial[]>, bladeEdgeMat: THREE.MeshStandardMaterial): SignalFaces {
+function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], backplates: BoxPlacement[], supports: SignalMast[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[], mastBladeGeo: THREE.BufferGeometry, mastBladeMats: Map<string, THREE.MeshStandardMaterial[]>, bladeEdgeMat: THREE.MeshStandardMaterial): SignalFaces {
   const bladeName = point.road.name.replace(/Street/i, 'St').replace(/Highway/i, 'Hwy');
   let bladeMats = mastBladeMats.get(bladeName);
   if (!bladeMats) {
@@ -170,10 +170,9 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
     mastBladeMats.set(bladeName, bladeMats);
   }
   const mounted = masts.map((mast) => {
-    const placement: { mast: SignalMast; poleIndex: number; headIndex: number; visorIndex: number; backplateIndex: number; rearClampIndex: number; bladeMesh?: THREE.Mesh } = {
-      mast, poleIndex: poles.length, headIndex: heads.length, visorIndex: visors.length, backplateIndex: backplates.length, rearClampIndex: rearClamps.length,
+    const placement: { mast: SignalMast; headIndex: number; visorIndex: number; backplateIndex: number; mastIndex: number; bladeMesh?: THREE.Mesh } = {
+      mast, headIndex: heads.length, visorIndex: visors.length, backplateIndex: backplates.length, mastIndex: supports.length,
     };
-    poles.push(mast.post, mast.arm, mast.base);
     heads.push(mast.head);
     const lens0 = mast.lenses[0];
     const facingYaw = lens0 ? lens0.yaw : mast.yaw;
@@ -193,11 +192,7 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
       yaw: facingYaw,
       size: [hw + 0.08, hh + 0.08, 0.032],
     });
-    rearClamps.push(
-      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y + hh * 0.32, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.2, 0.086, 0.10] },
-      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y - hh * 0.30, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.2, 0.086, 0.10] },
-      { x: mast.head.x - fx * (hd * 0.55), y: mast.head.y + 0.04, z: mast.head.z - fz * (hd * 0.55), yaw: facingYaw, size: [0.074, hh * 0.72, 0.08] },
-    );
+    supports.push(mast);
     const armMidX = mast.post.x + (mast.arm.x - mast.post.x) * 0.92;
     const armMidZ = mast.post.z + (mast.arm.z - mast.post.z) * 0.92;
     const blade = new THREE.Mesh(mastBladeGeo, bladeMats);
@@ -250,7 +245,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
 } {
   const group = new THREE.Group();
   const markings: BoxPlacement[] = [], poles: BoxPlacement[] = [], heads: BoxPlacement[] = [], concrete: BoxPlacement[] = [];
-  const backplates: BoxPlacement[] = [], rearClamps: BoxPlacement[] = [];
+  const backplates: BoxPlacement[] = [], supports: SignalMast[] = [];
   const mastBladeGeo = new THREE.BoxGeometry(1.78, 0.42, 0.045);
   const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0x164231, roughness: 0.5, metalness: 0.25 });
   const mastBladeMats = new Map<string, THREE.MeshStandardMaterial[]>();
@@ -334,7 +329,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       const destination = index === 0 ? 'HARBOR DISTRICT' : index === 1 ? 'DOWNTOWN' : 'CIVIC CENTER';
       signage(point, point.road.name.toUpperCase(), destination, border, s, STREET.signY, STREET.streetSupports);
     }
-    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, backplates, rearClamps, visors, buttons,
+    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, backplates, supports, visors, buttons,
       group, overlays, walking, signalColours.map((colour) => colour.dark), digits, mastBladeGeo, mastBladeMats, bladeEdgeMat);
   });
   const viaduct = bridge ? buildViaduct(bridge) : null;
@@ -375,16 +370,18 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   signBackings.geometry = shell;
   const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.48 }));
   const backplateBatch = boxes(backplates, new THREE.MeshStandardMaterial({ color: STREET.backplateBorder, roughness: 0.42, metalness: 0.12 }));
-  const rearClampBatch = boxes(rearClamps, new THREE.MeshStandardMaterial({ color: STREET.clamp, metalness: 0.55, roughness: 0.52 }));
+  const steel = signalSteel(supports);
+  group.add(steel.shafts, steel.covers, steel.anchors, ...steel.arms.values());
+  frames.geometry.dispose();
+  frames.geometry = new THREE.CylinderGeometry(0.45, 0.5, 1, 10);
   frames.castShadow = frames.receiveShadow = true;
   signBackings.castShadow = signBackings.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
   backplateBatch.castShadow = backplateBatch.receiveShadow = true;
-  rearClampBatch.castShadow = rearClampBatch.receiveShadow = true;
   const animated = new Map<SignalMast, { parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[]; blade?: { mesh: THREE.Mesh; upright: THREE.Matrix4 }; seconds: number }>();
   const movingBatches = new Set<THREE.InstancedMesh>();
   for (const face of faces) {
-    face.masts.forEach(({ mast, poleIndex, headIndex, visorIndex, backplateIndex, rearClampIndex, bladeMesh }, side) => {
+    face.masts.forEach(({ mast, headIndex, visorIndex, backplateIndex, mastIndex, bladeMesh }, side) => {
       const parts: { mesh: THREE.InstancedMesh; index: number; upright: THREE.Matrix4 }[] = [];
       const keep = (mesh: THREE.InstancedMesh, index: number): void => {
         const upright = new THREE.Matrix4();
@@ -392,14 +389,14 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
         movingBatches.add(mesh);
         parts.push({ mesh, index, upright });
       };
-      keep(frames, poleIndex);
-      keep(frames, poleIndex + 1);
       keep(housings, headIndex);
       keep(housings, headIndex + 1);
       keep(backplateBatch, backplateIndex);
-      keep(rearClampBatch, rearClampIndex);
-      keep(rearClampBatch, rearClampIndex + 1);
-      keep(rearClampBatch, rearClampIndex + 2);
+      const arm = steel.mounts[mastIndex];
+      if (!arm) throw new Error('Missing signal arm');
+      keep(arm.batch, arm.row);
+      keep(steel.shafts, mastIndex);
+      keep(steel.covers, mastIndex);
       face.light.forEach((lens, index) => {
         keep(lens, side);
         keep(visorBatch, visorIndex + index);
@@ -429,7 +426,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     group.add(mesh);
     return { mesh, origin: world.scenery.sidewalk.guides[i] };
   });
-  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, signBackings, housings, backplateBatch, rearClampBatch, ...signs);
+  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, signBackings, housings, backplateBatch, ...signs);
   const loose = propInstances(world);
   group.add(guardrailRuns(world, loose));
   faces.forEach((face, i) => {

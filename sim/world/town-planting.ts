@@ -292,10 +292,12 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
   }
   plantStreetVerges(world, crossings, { trees, beds, bins }, binRadius);
   const offTrail = (tree: TreeSpot) => !onParkPath(world.trails, tree.x, tree.z, PLANTING.treeRadius);
-  const patio = planShopStreet(world).patio.map(({ prop }) => prop);
+  const shops = planShopStreet(world);
+  const lanes = [...world.loadingLanes, ...shops.aisles];
+  const patio = shops.patio.map(({ prop }) => prop);
   return {
-    trees: trees.filter((t) => offTrail(t) && !inLoadingLane(world.loadingLanes, t, PLANTING.treeRadius) && !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
-    beds: beds.filter((b) => !inLoadingLane(world.loadingLanes, b, M.hypot(b.width, PLANTING.bedDepth) / 2) && !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
-    bins: bins.filter((b) => !inLoadingLane(world.loadingLanes, b, binRadius) && !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
+    trees: trees.filter((t) => offTrail(t) && !inLoadingLane(lanes, t, PLANTING.treeRadius) && !patio.some((p) => M.hypot(t.x - p.x, t.z - p.z) < PLANTING.treeRadius + M.hypot(p.halfWidth, p.halfLength))),
+    beds: beds.filter((b) => !inLoadingLane(lanes, b, M.hypot(b.width, PLANTING.bedDepth) / 2) && !patio.some((p) => bedDistance(p, b) < M.hypot(p.halfWidth, p.halfLength) + PLANTING.groundSink)),
+    bins: bins.filter((b) => !inLoadingLane(lanes, b, binRadius) && !patio.some((p) => M.hypot(b.x - p.x, b.z - p.z) < binRadius + M.hypot(p.halfWidth, p.halfLength))),
   };
 }

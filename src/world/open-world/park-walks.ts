@@ -5,6 +5,7 @@ import { seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
 const WALK = {
+  aggregate: 2.3, sand: [0.235, 0.184, 0.127],
   seed: 2184, rows: 426, pitch: 1.85, surface: -0.022, skirt: -0.056, crown: 0.01, scuff: 0.13,
   wear: [0x827352, 0x988469, 0xad926f, 0xe5c99e, 0xf4dbae, 0xd4bb94, 0xf4d6ab, 0xe8c9a5, 0xb79976, 0x908062, 0x746545],
   profile: [-1.17, -1.04, -0.97, -0.75, -0.42, 0, 0.41, 0.73, 0.94, 1.06, 1.16],
@@ -47,6 +48,11 @@ export function parkWalks(paths: ParkPaths) {
   const material = new THREE.MeshStandardMaterial({
     ...surfaceMaps('gravel'), vertexColors: true, roughness: 0.99, normalScale: new THREE.Vector2(0.43, 0.43),
   });
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+vec3 gravel = texture2D(map, vMapUv).rgb;
+diffuseColor.rgb *= vec3(${WALK.sand.join(', ')}) + gravel * ${WALK.aggregate};`);
+  };
   return paths.map(path => {
     const mesh = onGround(new THREE.Mesh(trailGeometry(path), material), 'lot');
     mesh.name = 'Compacted park trail';

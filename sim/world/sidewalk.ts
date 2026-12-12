@@ -103,9 +103,7 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
   for (const support of world.overpassSupports) {
     reserve({ ...support, yaw: M.atan2(support.sine, support.cosine), halfWidth: support.bounds.maxX, halfLength: support.bounds.maxZ });
   }
-  for (const { x, z, yaw, width } of planShopStreet(world).doors) {
-    reserve({ x: x + M.sin(yaw) * SIDEWALK.access, z: z + M.cos(yaw) * SIDEWALK.access, yaw, halfWidth: width / 2, halfLength: SIDEWALK.access });
-  }
+  for (const { access } of planShopStreet(world).entries) reserve(access);
   for (const lamp of world.lampPosts) clearAround(lamp, 0.24);
   for (const item of obstacles) {
     if (item.y > 2.3) continue;

@@ -4,8 +4,8 @@ import { buildingFaces, buildingFrontage, cutsStorefrontEntry, facadeCharacter, 
 import { MALIBU } from './malibu.ts';
 import { onAnyRoad } from './roads.ts';
 import { namesRealBrand, SHOP_CATALOG } from './shop-catalog.ts';
-import { faceToWorld, planShopStreet, shopfrontObstacles, SHOPFRONT, vitrineBox } from './shopfronts.ts';
-import { buildWorld } from './world.ts';
+import { faceToWorld, planShopStreet, shopPavingHeight, shopfrontObstacles, SHOPFRONT, vitrineBox } from './shopfronts.ts';
+import { buildWorld, pushOutOfBlocks } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const street = planShopStreet(world);
@@ -90,5 +90,27 @@ test('sliding doors sit on the entry bays of sliding-door shops', () => {
   for (const door of street.doors) {
     assert.ok(door.unit.sliding && SHOP_CATALOG[door.unit.type].slidingDoor);
     assert.ok(door.unit.bays.some((bay) => bay.door?.u === door.u));
+  }
+});
+
+test('every retail door has a clear approach including the last step onto the public sidewalk', () => {
+  const bays = street.units.flatMap(u => u.bays.filter(b => b.door));
+  assert.equal(street.entries.length, bays.length);
+  assert.ok(street.entries.some(e => !e.unit.sliding && e.unit.name === 'Low Tide Boards' && e.run > SHOPFRONT.apronDepth));
+  assert.equal(street.doors.length, street.entries.filter(e => e.unit.sliding).length);
+  assert.ok(street.entries.filter(e => e.run > SHOPFRONT.apronDepth).length >= 780);
+  for (const entry of street.entries) {
+    assert.equal(street.approach.get(entry.unit), entry);
+    assert.ok(entry.access.halfWidth >= entry.width / 2);
+    for (const side of [-1, 1]) {
+      const edge = faceToWorld(entry.unit.face, entry.u + side * (entry.width / 2 - 0.005), entry.run - 0.01);
+      assert.equal(shopPavingHeight(world, edge.x, edge.z), SHOPFRONT.apronTop, entry.unit.name);
+    }
+    for (let d = 1; d <= entry.run + 0.45; d += 0.09) {
+      const { x, z } = faceToWorld(entry.unit.face, entry.u, d);
+      const where = [entry.unit.name, x, z].join(' ');
+      assert.equal(pushOutOfBlocks(world, x, z, 0.43, SHOPFRONT.apronTop, 1.73), null, where);
+      if (d < entry.run - 0.001) assert.equal(shopPavingHeight(world, x, z), SHOPFRONT.apronTop, where);
+    }
   }
 });

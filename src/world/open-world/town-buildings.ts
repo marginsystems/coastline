@@ -19,7 +19,7 @@ import { createGlassShards } from './glass-shards.ts';
 import { beachTimber } from './beach-timber.ts';
 import { buildHomeInterior } from './home-interiors.ts';
 import { shopSignMaterial, SHOP_SIGN } from './shop-signs.ts';
-import { pavingMaterial } from './shop-paving.ts';
+import { paveShopEntries, pavingMaterial } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
 import { shopfrontPieces } from './shopfront-pieces.ts';
@@ -429,6 +429,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const windowParts = new Map<Piece, Piece>();
   const towerLayout = planTownTowers(world);
   const shops = planShopStreet(world);
+  paveShopEntries(shops.entries, shell.paving, BUILDINGS.apronTint);
   const shopStreet = buildShopStreet(world);
   group.add(shopStreet.group);
   const interior = shopInteriorMaterial();

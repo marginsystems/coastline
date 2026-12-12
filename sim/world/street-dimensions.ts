@@ -15,7 +15,7 @@ export const STREET_REALISM = {
 } as const;
 
 export const SIDEWALK = {
-  access: 1.65, cell: 5, gap: 0.055, treeWell: 0.72, palmRadius: 0.46, palmHeight: 9,
+  cell: 5, gap: 0.055, treeWell: 0.72, palmRadius: 0.46, palmHeight: 9,
   meter: [0.155, 1.52, 0.124], bench: [0.87, 0.93, 0.33], newsbox: [0.24, 1.04, 0.24],
   mailbox: [0.26, 1.3, 0.32], utility: [0.43, 1.3, 0.33], board: [0.31, 0.97, 0.27],
   pedestrian: [0.11, 2.18, 0.11], sign: [0.098, STREET_REALISM.signHeight + 0.38, 0.098],

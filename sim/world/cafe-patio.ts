@@ -7,7 +7,7 @@ export const CAFE_PATIO = {
   deckRun: 8.2,
   deckWest: 0.52,
   deckEast: 0.54,
-  columns: [-0.31, 0.02, 0.35],
+  columns: [-0.31, 0.105, 0.35],
   benchRows: [-0.82, 0.82],
   tableAt: 3.67,
   tableHeight: 0.77,

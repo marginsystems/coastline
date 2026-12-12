@@ -49,6 +49,7 @@ diffuseColor.rgb *= verge * (0.72 + 1.25 * soilPatch.g);`);
 }
 
 export const LUSH_GRASS = {
+  pathFade: [1.96, 2.25],
   fieldWidth: 512,
   fieldHeight: 320,
   roadQueryReach: 20,
@@ -212,9 +213,10 @@ export function bakeGrassField(world: World): BakedGrassField {
   const width = LUSH_GRASS.fieldWidth;
   const height = LUSH_GRASS.fieldHeight;
   const halfData = new Uint16Array(width * height * 4);
-  const one = THREE.DataUtils.toHalfFloat(1);
   for (let row = 0; row < height; row++) {
     const z = minZ + (row / (height - 1)) * spanZ;
+    const path = world.trails.find(p => Math.abs(p.z - z) <= PARK_PATH.reach + spanZ / (height - 1));
+    const centre = path && path.at(z - path.z);
     for (let col = 0; col < width; col++) {
       const x = minX + (col / (width - 1)) * spanX;
       const sample = grassMaskAt(world, x, z);
@@ -222,7 +224,7 @@ export function bakeGrassField(world: World): BakedGrassField {
       halfData[offset] = THREE.DataUtils.toHalfFloat(sample.height);
       halfData[offset + 1] = THREE.DataUtils.toHalfFloat(sample.density);
       halfData[offset + 2] = THREE.DataUtils.toHalfFloat(sample.hillShare);
-      halfData[offset + 3] = one;
+      halfData[offset + 3] = THREE.DataUtils.toHalfFloat(centre === undefined ? PARK_PATH.reach : x - centre);
     }
   }
   return { width, height, minX, minZ, spanX, spanZ, halfData };
@@ -254,6 +256,7 @@ const GRASS_VERT = `
   attribute vec4 rnd;
   uniform sampler2D uField;
   uniform vec4 uFieldBounds;
+  uniform vec2 uParkZ;
   uniform float uTile;
   uniform float uInner;
   uniform float uTime;
@@ -273,7 +276,9 @@ const GRASS_VERT = `
     vec2 tuv = (world - uFieldBounds.xy) / uFieldBounds.zw;
     float inBounds = step(0.0, tuv.x) * step(tuv.x, 1.0) * step(0.0, tuv.y) * step(tuv.y, 1.0);
     vec2 texels = vec2(textureSize(uField, 0));
-    vec3 hd = texture2D(uField, clamp((tuv * (texels - 1.0) + 0.5) / texels, vec2(0.0), vec2(1.0))).rgb;
+    vec4 hd = texture2D(uField, clamp((tuv * (texels - 1.0) + 0.5) / texels, vec2(0.0), vec2(1.0)));
+    vec2 pathZ = abs(vec2(world.y) - uParkZ);
+    if (min(pathZ.x, pathZ.y) <= ${PARK_PATH.reach}) hd.g *= smoothstep(${LUSH_GRASS.pathFade.join(', ')}, abs(hd.a));
     float dist = length(world - uCenter);
     float fade = 1.0 - smoothstep(uTile * 0.24, uTile * 0.49, dist);
     if (uInner > 0.0) fade *= smoothstep(uInner * 0.45, uInner, dist);
@@ -428,6 +433,7 @@ interface SharedGrassUniforms {
   uWetness: THREE.IUniform<number>;
   uMeadowColour: THREE.IUniform<THREE.Texture>;
   uCenter: THREE.IUniform<THREE.Vector2>;
+  uParkZ: THREE.IUniform<THREE.Vector2>;
   uCar: THREE.IUniform<THREE.Vector3>;
   uSunDir: THREE.IUniform<THREE.Vector3>;
   uSunColour: THREE.IUniform<THREE.Color>;
@@ -525,6 +531,7 @@ export function buildLushGrass(world: World): LushGrass {
     uWetness: { value: 0 },
     uMeadowColour: { value: tiledTexture(surfaceUrl(MEADOW_GROUND.surface, 'diff'), true, 1, 1) },
     uCenter: { value: new THREE.Vector2() },
+    uParkZ: { value: new THREE.Vector2(world.trails[0]?.z ?? (baked.minZ - PARK_PATH.reach * 2), world.trails[1]?.z ?? (baked.minZ - PARK_PATH.reach * 2)) },
     uCar: { value: new THREE.Vector3(0, -100, 0) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.35).normalize() },
     uSunColour: { value: new THREE.Color() },

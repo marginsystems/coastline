@@ -1,6 +1,7 @@
+import { TOWN } from './town.ts';
 import { M } from '../dmath.ts';
 import { mulberry32 } from '../rng.ts';
-import { buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
+import { type FrontageMap, type loadingAccess, buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
 import type { LooseProp } from './loose-props.ts';
 import type { PatioPart } from './cafe-patio.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './roads.ts';
@@ -35,6 +36,7 @@ export const SHOPFRONT = {
   bladeOut: 0.95,
   bistroEvery: 2.5,
   bistroSetback: 1.95,
+  walk: { halfWidth: 0.64, run: 7, probe: 4, reach: 38, maxOffset: 1, lap: 0.19, exit: 0.94, base: -0.06 },
   apronDepth: 3.3, apronTop: 0.055, parasolHeight: 2.27,
   tableSize: [0.66, 0.76, 0.66],
   chairSize: [0.44, 0.86, 0.44],
@@ -107,7 +109,15 @@ export interface ShopDoor {
   readonly width: number;
 }
 
+export interface Approach extends ShopDoor {
+  readonly run: number;
+  readonly access: { x: number; z: number; yaw: number; halfWidth: number; halfLength: number };
+}
+
 export interface ShopStreet {
+  readonly entries: readonly Approach[];
+  readonly aisles: ReturnType<typeof loadingAccess>;
+  readonly approach: ReadonlyMap<ShopUnit, Approach>;
   readonly faces: ReadonlyMap<Block, ReadonlyMap<number, readonly ShopUnit[]>>;
   readonly units: readonly ShopUnit[];
   readonly patio: readonly ShopPatioPiece[];
@@ -119,7 +129,7 @@ export const faceToWorld = (face: Pick<ShopFace, 'x' | 'z' | 'yaw'>, u: number, 
   return { x: face.x + u * cosine + outset * sine, z: face.z - u * sine + outset * cosine };
 };
 
-function retailRoad(world: WorldLayout, block: Block, quarter: number, face: { readonly yaw: number; readonly depth: number }, frontage: ReturnType<typeof buildingFrontage>): { readonly road: string; readonly along: number } | null {
+function retailRoad(world: FrontageMap, block: Block, quarter: number, face: { readonly yaw: number; readonly depth: number }, frontage: ReturnType<typeof buildingFrontage>): { readonly road: string; readonly along: number } | null {
   const nx = M.sin(face.yaw), nz = M.cos(face.yaw);
   const cx = frontage.x + nx * face.depth / 2, cz = frontage.z + nz * face.depth / 2;
   const hit = nearestRoad(world.index, cx + nx * SHOPFRONT.roadProbe, cz + nz * SHOPFRONT.roadProbe, SHOPFRONT.roadReach);
@@ -191,7 +201,7 @@ function chooseType(random: () => number, used: ReadonlySet<string>, block: Bloc
 
 const plans = new WeakMap<readonly Block[], ShopStreet>();
 
-export function planShopStreet(world: WorldLayout): ShopStreet {
+export function planShopStreet(world: FrontageMap): ShopStreet {
   const cached = plans.get(world.blocks);
   if (cached) return cached;
   const faces = new Map<Block, Map<number, ShopUnit[]>>();
@@ -254,14 +264,22 @@ export function planShopStreet(world: WorldLayout): ShopStreet {
       faces.set(block, byQuarter);
     }
   }
-  const street: ShopStreet = { faces, units, patio: planShopPatios(world, units), doors: planShopDoors(units) };
+  const entries = planShopDoors(world, units);
+  const aisles = entries.map(({ access: a }) => {
+    const span = Math.abs(M.sin(a.yaw)) > 0.5;
+    return { x: a.x, z: a.z, nx: M.sin(a.yaw), nz: M.cos(a.yaw), halfWidth: span ? a.halfLength : a.halfWidth, halfLength: span ? a.halfWidth : a.halfLength, yaw: 0 };
+  });
+  const street: ShopStreet = {
+    faces, units, entries, aisles, approach: new Map(entries.map(e => [e.unit, e])),
+    patio: planShopPatios(world, units), doors: entries.filter(e => e.unit.sliding),
+  };
   plans.set(world.blocks, street);
   return street;
 }
 
 export function shopPavingHeight(world: WorldLayout, x: number, z: number): number {
-  const faces = planShopStreet(world).faces;
-  for (const index of blocksNear(world, x, z, SHOPFRONT.apronDepth)) {
+  const { faces, approach } = planShopStreet(world);
+  for (const index of blocksNear(world, x, z, SHOPFRONT.walk.run)) {
     const block = world.blocks[index];
     const sides = block && faces.get(block);
     if (!sides) continue;
@@ -270,7 +288,13 @@ export function shopPavingHeight(world: WorldLayout, x: number, z: number): numb
       if (!f) continue;
       const sx = M.sin(f.yaw), sz = M.cos(f.yaw);
       const out = (x - f.x) * sx + (z - f.z) * sz;
-      if (out >= 0 && out <= SHOPFRONT.apronDepth && Math.abs((x - f.x) * sz - (z - f.z) * sx) <= f.span / 2) return SHOPFRONT.apronTop;
+      const u = (x - f.x) * sz - (z - f.z) * sx;
+      if (out < 0 || out > SHOPFRONT.walk.run || Math.abs(u) > f.span / 2) continue;
+      if (out <= SHOPFRONT.apronDepth) return SHOPFRONT.apronTop;
+      for (const unit of units) {
+        const e = approach.get(unit);
+        if (e && out <= e.run && Math.abs(u - e.u) <= e.access.halfWidth) return SHOPFRONT.apronTop;
+      }
     }
   }
   return 0;
@@ -291,20 +315,31 @@ export function awningShape(unit: ShopUnit) {
   };
 }
 
-function planShopDoors(units: readonly ShopUnit[]): ShopDoor[] {
-  const doors: ShopDoor[] = [];
+function planShopDoors(world: FrontageMap, units: readonly ShopUnit[]): Approach[] {
+  const doors: Approach[] = [];
+  const { apronDepth, walk } = SHOPFRONT;
   for (const unit of units) {
-    if (!unit.sliding) continue;
-    for (const bay of unit.bays) {
-      if (!bay.door) continue;
-      const at = faceToWorld(unit.face, bay.door.u, 0);
-      doors.push({ unit, x: at.x, z: at.z, yaw: unit.face.yaw, u: bay.door.u, width: bay.door.width });
+    const yaw = unit.face.yaw, nx = M.sin(yaw), nz = M.cos(yaw);
+    for (const { door } of unit.bays) {
+      if (!door) continue;
+      const at = faceToWorld(unit.face, door.u, 0);
+      const hit = nearestRoad(world.index, at.x + nx * walk.probe, at.z + nz * walk.probe, walk.reach);
+      let run: number = apronDepth;
+      if (hit && hit.road.kind === 'street') {
+        const pt = roadSample(hit.road, hit.index);
+        const x = pt.x - at.x, z = pt.z - at.z;
+        const end = x * nx + z * nz - hit.road.halfWidth - TOWN.sidewalkWidth;
+        if (end > apronDepth && end <= walk.run && Math.abs(x * nz - z * nx) <= walk.maxOffset) run = end;
+      }
+      const halfLength = (run + walk.exit) / 2;
+      const access = { ...faceToWorld(unit.face, door.u, halfLength), yaw, halfWidth: Math.max(walk.halfWidth, door.width / 2), halfLength };
+      doors.push({ unit, ...at, yaw, u: door.u, width: door.width, run, access });
     }
   }
   return doors;
 }
 
-function planShopPatios(world: WorldLayout, units: readonly ShopUnit[]): ShopPatioPiece[] {
+function planShopPatios(world: FrontageMap, units: readonly ShopUnit[]): ShopPatioPiece[] {
   const pieces: ShopPatioPiece[] = [];
   let tables = 0;
   const clear = (x: number, z: number): boolean => !onAnyRoad(world.index, x, z, SHOPFRONT.roadClearance);

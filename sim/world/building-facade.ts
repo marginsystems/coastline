@@ -115,7 +115,7 @@ export function isProceduralBuilding(block: Block): block is Block & {
   return block.kind !== 'garage' && block.kind !== 'roadside' && !block.streetBuilding;
 }
 
-type FrontageMap = Pick<WorldLayout, 'blocks' | 'index' | 'hospitals' | 'storefronts' | 'homes' | 'facades'>;
+export type FrontageMap = Pick<WorldLayout, 'blocks' | 'index' | 'hospitals' | 'storefronts' | 'homes' | 'facades'>;
 
 export function buildingFrontage(world: FrontageMap, block: Block) {
   const { minX, maxX, minZ, maxZ, kind } = block;

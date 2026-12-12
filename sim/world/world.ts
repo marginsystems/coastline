@@ -1,4 +1,5 @@
 import { parkPaths, type ParkPaths } from './park-paths.ts';
+import { planShopStreet } from './shopfronts.ts';
 import { inLoadingLane, loadingAccess } from './building-facade.ts';
 import { planHospitals, type Hospital } from './hospital.ts';
 import { DETACHED, type Breakaway } from './detached.ts';
@@ -407,7 +408,8 @@ export function buildWorld(map: WorldMap): World {
   const sites = map.id === MALIBU.id ? blocks : [];
   const frontage = { index, blocks, facades, homes, hospitals: planHospitals(sites), storefronts: planStorefronts(sites) };
   const loadingLanes = loadingAccess(frontage);
-  const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(loadingLanes, lamp, TOWN_LAMPS.baseWidth / 2)) }));
+  const paths = [...loadingLanes, ...planShopStreet(frontage).aisles];
+  const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(paths, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
   const layout: WorldLayout = {
     map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),

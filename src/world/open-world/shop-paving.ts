@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { faceToWorld, SHOPFRONT, type Approach } from '../../../sim/world/shopfronts.ts';
+import type { ArchitecturePart } from './town-architecture.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
 export function pavingMaterial() {
@@ -16,4 +18,15 @@ vec2 seam = smoothstep(vec2(0.002), vec2(0.003) + fwidth(vMapUv) * 2.0, joint);
 diffuseColor.rgb *= mix(0.64, 1.0, min(seam.x, seam.y));`);
   };
   return paving;
+}
+
+export function paveShopEntries(entries: readonly Approach[], paving: ArchitecturePart[], tint: number) {
+  const { apronDepth, apronTop, walk } = SHOPFRONT;
+  for (const { unit, u, yaw, run, access } of entries) {
+    if (run <= apronDepth) continue;
+    const depth = run + walk.lap - apronDepth;
+    const at = faceToWorld(unit.face, u, apronDepth + depth / 2);
+    paving.push({ kind: 'paving', ...at, y: (apronTop + walk.base) / 2, yaw,
+      size: [2 * access.halfWidth, apronTop - walk.base, depth], tint });
+  }
 }
