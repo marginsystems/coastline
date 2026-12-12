@@ -15,7 +15,7 @@ export const ROAD = {
   paintFootprint: [0.025, 0.14],
   paintSpecularIntensity: 0.24,
   rippleFootprint: [0.16, 0.85],
-  puddleMip: [0.05, 1.15],
+  puddleMip: [0.52, 1.35],
   asphaltMip: 2.9,
   puddleRoughness: [0.055, 0.19],
   puddleGlintKnee: 0.42,
@@ -119,13 +119,14 @@ vec2 puddleRipples(vec2 pos, float time, float detail) {
     vec2 f = fract(p);
     float h1 = roadHash(cell + fi * 31.0);
     float h2 = roadHash(cell * 1.7 + vec2(7.3, 19.1) + fi * 13.0);
-    float life = fract(time * mix(1.35, 1.85, h1) + h2);
+    float life = fract(time * mix(1.02, 1.37, h1) + h2);
     vec2 center = vec2(0.24 + 0.52 * h1, 0.24 + 0.52 * h2);
     vec2 delta = f - center;
     float d = length(delta);
     float radius = life * 0.46;
     float ring = sin((d - radius) * 44.0) * exp(-abs(d - radius) * 18.0) * (1.0 - life) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.32, 0.48, d));
-    offset += normalize(delta + vec2(0.0001)) * ring;
+    float fadeEdge = smoothstep(0.0, 0.09, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
+    offset += delta * inversesqrt(dot(delta, delta) + 0.0004) * ring * fadeEdge;
   }
   return offset * detail;
 }`;
@@ -173,7 +174,7 @@ float gutter = 1.0 - smoothstep(0.2, 2.05, abs(roadEdge - acrossRoad));
 float basin = 0.56 * drainage + 0.24 * resurfacing + 0.13 * aggregate + 0.24 * gutter + 0.055 * wheelPath;
 float depression = basin + (0.49 - scan.r) * 0.23;
 float level = depression - mix(1.10, 0.53, uStandingWater);
-float edgeWidth = max(0.014, fwidth(level));
+float edgeWidth = max(0.024, fwidth(level) * 1.35);
 puddle = smoothstep(-edgeWidth, edgeWidth, level) * smoothstep(0.02, 0.18, uStandingWater);
 float dampRim = smoothstep(-0.12 - edgeWidth, -edgeWidth, level);
 dampRim *= smoothstep(0.0, 0.12, uStandingWater);
@@ -238,7 +239,7 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   float roadFresnel = 0.032 + 0.968 * pow(max(1.0 - roadView.y, 0.0), 4.8);
   float rippleMask = (1.0 - smoothstep(0.03, 0.16, roadFootprint)) * puddle * uRainRate;
   vec2 dropWave = puddleRipples(vRoadWorld.xz, uRoadTime, rippleMask);
-  vec2 roadRipple = (texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0) * mix(0.032, 0.0022, puddle) * (1.0 - distanceFilter) + dropWave * 0.012;
+  vec2 roadRipple = (texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0) * mix(0.032, 0.0022, puddle) * (1.0 - distanceFilter) + dropWave * 0.006;
   vec2 roadUv = vReflectionCoord.xy / max(vReflectionCoord.w, 0.0001) + roadRipple;
   vec2 roadBorder = smoothstep(vec2(0.0), vec2(0.016), min(roadUv, 1.0 - roadUv));
   vec2 roadTexels = fwidth(roadUv) * vec2(textureSize(tReflection, 0));
@@ -269,7 +270,7 @@ export interface RoadSurface {
   readonly retained: THREE.IUniform<number>;
   readonly wetness: THREE.IUniform<number>;
   readonly tarSeal: THREE.IUniform<number>;
-  updateRain(rain: number, seconds: number): void;
+  updateRain(rain: number, seconds: number, frameSeconds?: number): void;
 }
 
 export function createRoadSurface(reflection: PlanarReflection, laneWidth: number, edge: number, mirrorGain: number = 1, wornMalibu: boolean = false): RoadSurface {
@@ -322,11 +323,11 @@ normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFi
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
-  return { material, wetness, retained, tarSeal, updateRain(rain, seconds) {
+  return { material, wetness, retained, tarSeal, updateRain(rain, seconds, frameSeconds = seconds) {
     const amount = Math.max(0, Math.min(1, rain));
     wetness.value = THREE.MathUtils.lerp(ROAD.dryWetness, 1, amount);
     rainRate.value = amount;
-    roadTime.value += Math.min(Math.max(0, seconds), 0.1);
+    roadTime.value += Math.min(Math.max(0, frameSeconds), 0.1);
     if (wornMalibu) {
       retained.value = standingWater(retained.value, amount, seconds);
       reflection.setWater(amount, retained.value);

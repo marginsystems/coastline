@@ -191,19 +191,13 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       }
     } else if (e.code === 'KeyN' && deps.sim.mode === 'freeroam' && !driving && !me.player.alive) {
       deps.controls.queueCommand({ kind: 'respawn' });
-    } else if (onFoot && (e.code === 'KeyB' || e.code === 'Digit8')) {
+    } else if (onFoot && (e.code === 'KeyB' || e.code === 'KeyZ' || e.code === 'Digit8')) {
       const next = deps.getBuildKind() ? null : 'wall';
       deps.setBuildKind(next);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
       deps.hud.toast(next ? 'Build Hammer · Stairs [Q] Wall [R] Floor [E]' : 'Combat Mode', 'good');
-    } else if (onFoot && e.code === 'KeyZ') {
-      deps.setBuildKind(deps.getBuildKind() === 'wall' ? null : 'wall');
-      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
     } else if (onFoot && e.code === 'KeyX') {
       deps.setBuildKind(deps.getBuildKind() === 'ramp' ? null : 'ramp');
-      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
-    } else if (onFoot && e.code === 'KeyV') {
-      deps.setBuildKind(deps.getBuildKind() === 'floor' ? null : 'floor');
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
     } else if (onFoot && deps.getBuildKind() && (e.code === 'KeyQ' || e.code === 'KeyR' || e.code === 'KeyE')) {
       deps.setBuildKind(e.code === 'KeyQ' ? 'ramp' : e.code === 'KeyR' ? 'wall' : 'floor');

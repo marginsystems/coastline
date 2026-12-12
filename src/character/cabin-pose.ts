@@ -14,11 +14,11 @@ const CABIN = {
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
   outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.16,
   kneeHeight: 0.65, kneeZ: 0.72, poleSpread: 0.25,
-  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.33, hipLock: 0.68,
+  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.33, hipLock: 0.68, exitSettle: 0.28, exitWidth: 0.138, exitStagger: 0.063, exitBack: 0.055,
   reachBend: 0.55, reachEnd: 0.23, release: 0.31, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.74,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,
-  kneeBlend: 0.19, exitBlend: 0.18,
+  kneeBlend: 0.19, exitBlend: 0.14,
 } as const;
 
 export function createCabinPose(model: THREE.Object3D) {
@@ -81,6 +81,14 @@ export function createCabinPose(model: THREE.Object3D) {
         lerp(outsideY + CABIN.ankle, CABIN.pedalHeight, step) + CABIN.sillLift * Math.sin(step * Math.PI),
         lerp(CABIN.outsideFootZ + sign * CABIN.stagger, CABIN.pedalZ, step),
       ).applyQuaternion(yaw).add(origin);
+      if (exiting && t < CABIN.exitSettle) {
+        const stand = eased(1 - t / CABIN.exitSettle);
+        pole.set(sign * CABIN.exitWidth, CABIN.ankle, sign * CABIN.exitStagger - CABIN.exitBack).applyQuaternion(yaw);
+        pole.x += mode.exitX;
+        pole.y += mode.exitY;
+        pole.z += mode.exitZ;
+        target.lerp(pole, stand);
+      }
       pole.set(seat * lerp(CABIN.outsideFootX, CABIN.pedalX, step) + sign * CABIN.poleSpread, CABIN.kneeHeight, CABIN.kneeZ).applyQuaternion(yaw).add(origin);
       leg.end.getWorldQuaternion(original);
       twoBoneIK(leg, target, pole, weight);

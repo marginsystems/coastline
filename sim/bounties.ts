@@ -97,7 +97,7 @@ export function stepBounty(
   return best;
 }
 
-function isRecallSpotClear(
+export function isRecallSpotClear(
   x: number,
   z: number,
   px: number,
@@ -126,7 +126,7 @@ export function recallVehicleNear(
   world: World,
   others: readonly Vehicle[] = [],
 ): boolean {
-  if (vehicle.hp <= 0 || vehicle.driverId !== null || vehicle.reservedBy !== null) return false;
+  if (vehicle.delivery || vehicle.hp <= 0 || vehicle.driverId !== null || vehicle.reservedBy !== null) return false;
   if (M.hypot(vehicle.car.x - px, vehicle.car.z - pz) < BOUNTY_RULES.recallMinDist) return false;
   const hit = nearestRoadTo(world.malibu, px, pz);
   if (!hit) return false;

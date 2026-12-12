@@ -6,25 +6,25 @@ import type { LocomotionTier, TierWeights } from './locomotion.ts';
 const SECTORS = [
   { name: 'F', yaw: 0, reach: 1, width: 0.068, stagger: 0, fold: 1 },
   { name: 'FL', yaw: 0.46, reach: 0.94, width: 0.081, stagger: -0.027, fold: 0.9 },
-  { name: 'L', yaw: 0.49, reach: 0.76, width: 0.12, stagger: -0.074, fold: 0.33 },
+  { name: 'L', yaw: 0.49, reach: 0.655, width: 0.211, stagger: 0.021, fold: 0.44 },
   { name: 'BL', yaw: -0.42, reach: 0.84, width: 0.094, stagger: 0.037, fold: 0.39 },
   { name: 'B', yaw: 0, reach: 0.9, width: 0.083, stagger: 0, fold: 0.46 },
   { name: 'BR', yaw: 0.42, reach: 0.84, width: 0.094, stagger: -0.037, fold: 0.39 },
-  { name: 'R', yaw: -0.49, reach: 0.76, width: 0.12, stagger: 0.074, fold: 0.33 },
+  { name: 'R', yaw: -0.49, reach: 0.655, width: 0.211, stagger: -0.021, fold: 0.44 },
   { name: 'FR', yaw: -0.46, reach: 0.94, width: 0.081, stagger: 0.027, fold: 0.9 },
 ] as const;
 
 const CYCLES = {
-  walk:   { stride: 1.53, duty: 0.48, hip: 0.849, lift: 0.114, roll: 0.40, bob: 0.025, wind: 0.11, pitch: 0.30, sway: 0.032, width: 0.022 },
-  jog:    { stride: 3.36, duty: 0.204, hip: 0.797, lift: 0.297, roll: 0.87, bob: 0.065, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
+  walk:   { stride: 1.47, duty: 0.492, hip: 0.853, lift: 0.098, roll: 0.40, bob: 0.025, wind: 0.11, pitch: 0.30, sway: 0.032, width: 0.022 },
+  jog:    { stride: 3.14, duty: 0.228, hip: 0.795, lift: 0.26, roll: 0.84, bob: 0.054, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
   sprint: { stride: 4.18, duty: 0.166, hip: 0.79, lift: 0.376, roll: 1.04, bob: 0.078, wind: 0.19, pitch: 0.50, sway: 0.019, width: -0.003 },
-  crouch: { stride: 1.65, duty: 0.4, hip: 0.525, lift: 0.13, roll: 0.32, bob: 0.027, wind: 0.11, pitch: 0.59, sway: 0.043, width: 0.048 },
+  crouch: { stride: 1.63, duty: 0.463, hip: 0.614, lift: 0.104, roll: 0.29, bob: 0.021, wind: 0.1, pitch: 0.44, sway: 0.033, width: 0.032 },
 } as const;
 
 const KEYS = {
   frames: 40, step: Math.PI / 4, footYaw: 0.09, hipRoll: 0.053,
-  hipBack: 0.048, crouchBack: 0.16, kneeOut: 0.083, ankleBack: 0.064,
-  heelKick: 0.14, drive: 0.13, sideDuty: 0.84, sideWind: 0.047,
+  hipBack: 0.048, crouchBack: 0.13, kneeOut: 0.083, ankleBack: 0.064,
+  heelKick: 0.14, drive: 0.13, sideDuty: 1.14, closeStep: 0.79, sideLead: 2.15, sideGather: 0.72, closeDuty: 0.86, sideWind: 0.081, load: 0.49, sweep: 0.105,
 } as const;
 
 type Sector = typeof SECTORS[number];
@@ -36,8 +36,22 @@ export function directionPair(angle: number) {
   return { a, b, weight: sector - i };
 }
 
-function dutyScale(sector: Sector): number {
-  return sector.name === 'L' || sector.name === 'R' ? KEYS.sideDuty : 1;
+function dutyFor(tier: LocomotionTier, lateral: boolean): number {
+  const share = CYCLES[tier].duty;
+  if (!lateral) return share;
+  return share * (tier === 'jog' || tier === 'sprint' ? KEYS.sideDuty : KEYS.closeDuty);
+}
+
+function lateral(sector: Sector) {
+  return sector.name === 'L' || sector.name === 'R';
+}
+
+function reachFor(tier: LocomotionTier, sector: Sector): number {
+  return sector.reach * (lateral(sector) && (tier === 'walk' || tier === 'crouch') ? KEYS.closeStep : 1);
+}
+
+function support(tier: LocomotionTier, sector: Sector): number {
+  return reachFor(tier, sector) * dutyFor(tier, lateral(sector));
 }
 
 export function strideTiming(angle: number, tiers: TierWeights) {
@@ -45,12 +59,10 @@ export function strideTiming(angle: number, tiers: TierWeights) {
   let length = 0, duty = 0;
   for (const name of Object.keys(tiers) as LocomotionTier[]) {
     const cycle = CYCLES[name], w = tiers[name] ?? 0;
-    length += w * cycle.stride;
-    duty += w * cycle.duty * cycle.stride;
+    length += w * cycle.stride * THREE.MathUtils.lerp(reachFor(name, a), reachFor(name, b), weight);
+    duty += w * cycle.stride * THREE.MathUtils.lerp(support(name, a), support(name, b), weight);
   }
-  const reach = THREE.MathUtils.lerp(a.reach, b.reach, weight);
-  const plant = THREE.MathUtils.lerp(a.reach * dutyScale(a), b.reach * dutyScale(b), weight);
-  return { length: length * reach, duty: duty * plant / (length * reach) };
+  return { length, duty: duty / length };
 }
 
 function bone(root: THREE.Object3D, name: string): THREE.Bone {
@@ -86,8 +98,9 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
   const clips = SECTORS.map((sector, index) => {
     const dir = index * KEYS.step - sector.yaw;
     const dx = Math.sin(dir), dz = Math.cos(dir);
-    const duty = profile.duty * dutyScale(sector);
-    const span = profile.stride * sector.reach * duty;
+    const sideStep = lateral(sector);
+    const duty = dutyFor(tier, sideStep);
+    const span = profile.stride * reachFor(tier, sector) * duty;
     const rotations = joints.map(() => [] as number[]), translations: number[] = [];
     for (const phase of times) {
       const beat = (phase - duty / 2) * Math.PI * 2;
@@ -96,7 +109,7 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
       const back = tier === 'crouch' ? KEYS.crouchBack : KEYS.hipBack;
       const turn = -profile.wind * Math.cos(beat + Math.PI * duty) * dz + KEYS.sideWind * dx * Math.sin(beat);
       joints.forEach((j, i) => j.quaternion.copy(rest[i] ?? j.quaternion));
-      hip.position.copy(parent.worldToLocal(goal.set(profile.sway * weight, profile.hip + bounce, -back)));
+      hip.position.copy(parent.worldToLocal(goal.set(profile.sway * weight * (1 + Math.abs(dx) * KEYS.load), profile.hip + bounce, -back)));
       hip.quaternion.copy(inverse).multiply(foot.setFromEuler(angles.set(profile.pitch, turn, KEYS.hipRoll * weight)));
       hip.updateMatrixWorld(true);
       for (const side of FOOT_SIDES) {
@@ -105,11 +118,18 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
         const t = Math.max(0, (local - duty) / (1 - duty));
         const rise = Math.sin(Math.PI * t) ** 2;
         const kick = rise * (1 - t) * sector.fold;
-        const travel = span * (t > 0 ? t * t * (3 - 2 * t) - 0.5 : 0.5 - local / duty);
+        const sweep = profile.stride * sector.reach * (1 - duty) * t * (1 - t)
+          * (Math.exp(-(1 - t) / KEYS.sweep) - Math.exp(-t / KEYS.sweep));
+        const leading = dx * sign > 0;
+        const open = leading ? 1 - t : t;
+        const lead = KEYS.sideLead * open ** 5 - KEYS.sideGather * (1 - open) ** 5;
+        const follow = t * (1 - t) * (leading ? lead : -lead);
+        const progress = sideStep ? t + follow : t * t * (3 - 2 * t);
+        const travel = span * (t > 0 ? progress - 0.5 : 0.5 - local / duty) + (sideStep ? 0 : sweep);
         const lift = profile.lift * (0.64 + 0.36 * sector.fold) * rise * (1.45 - 0.9 * t);
-        const drive = Math.sin(t * Math.PI * 2) * KEYS.drive * sector.fold * profile.roll;
-        const recovery = KEYS.heelKick * kick * profile.roll * Math.abs(dz) + drive;
-        const width = sector.width + profile.width;
+        const drive = Math.sin(t * Math.PI * 2) * KEYS.drive * sector.fold * profile.roll * rise;
+        const recovery = sideStep ? 0 : KEYS.heelKick * kick * profile.roll * Math.abs(dz) + drive;
+        const width = sector.width + (sideStep ? profile.width * 0.5 : profile.width);
         goal.set(sign * width + dx * (travel - recovery), sole + lift, -KEYS.ankleBack + sign * sector.stagger + dz * travel - recovery * dz);
         limb.upper.getWorldPosition(pole);
         pole.x += sign * KEYS.kneeOut;
@@ -136,7 +156,7 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
 export function phaseForTier(tier: LocomotionTier, phase: number, duty: number, lateral = false): number {
   const half = phase >= 0.5 ? 0.5 : 0;
   const local = phase - half;
-  const end = CYCLES[tier].duty * (lateral ? KEYS.sideDuty : 1);
+  const end = dutyFor(tier, lateral);
   if (local < duty) return half + local * end / duty;
   return half + end + (local - duty) * (0.5 - end) / (0.5 - duty);
 }

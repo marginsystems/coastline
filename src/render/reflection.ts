@@ -16,6 +16,7 @@ export class PlanarReflection {
   readonly textureMatrix = new THREE.Matrix4();
   readonly strength: THREE.IUniform<number> = { value: 0 };
   private coverage = 1;
+  private raining = false;
   private readonly mirrored = new THREE.PerspectiveCamera();
   private readonly eye = new THREE.Vector3();
   private readonly rotation = new THREE.Matrix4();
@@ -43,6 +44,7 @@ export class PlanarReflection {
   }
 
   setWater(rain: number, retained: number): void {
+    this.raining = rain > WATER_VISIBILITY.onset;
     this.coverage = THREE.MathUtils.smoothstep(Math.max(rain, retained), WATER_VISIBILITY.onset, WATER_VISIBILITY.full);
     if (!this.coverage) this.invalidate();
   }
@@ -66,7 +68,7 @@ export class PlanarReflection {
     }
     this.strength.value = this.coverage;
     camera.getWorldQuaternion(this.eyeOrientation);
-    if (this.canReuse && deltaSeconds <= MAX_REUSE_FRAME_SECONDS
+    if (!this.raining && this.canReuse && deltaSeconds <= MAX_REUSE_FRAME_SECONDS
       && this.eye.distanceToSquared(this.renderedEye) <= MAX_REUSE_TRANSLATION_SQUARED
       && Math.abs(this.eyeOrientation.dot(this.renderedOrientation)) >= MIN_REUSE_ORIENTATION_DOT
       && this.mirrored.projectionMatrix.equals(camera.projectionMatrix)) {

@@ -154,7 +154,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click Aim · WASD · R Reload · U Heal · F Car · H Coupe · B Build · Y Shoulder · P Lobby');
+  const lockHint = el('div', 'of-lock-hint', 'Click to aim · V Zoom · R Reload · F Car · N Phone · Z Build · Y Shoulder · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -193,7 +193,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const slots: HotbarSlotCache[] = [];
   for (let i = 1; i <= 8; i++) {
     const box = el('div', 'of-slot');
-    box.append(el('span', 'of-slot-key', i === 8 ? 'B' : String(i)));
+    box.append(el('span', 'of-slot-key', i === 8 ? 'Z' : String(i)));
     const initialName = i === 8 ? 'Hammer' : '';
     const name = el('span', 'of-slot-name', initialName);
     const count = el('span', 'of-slot-count', '');

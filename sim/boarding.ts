@@ -9,7 +9,8 @@ import type { World } from './world.ts';
 
 export const BOARDING = {
   minDuration: 0.05,
-  acceleration: 8,
+  acceleration: 15,
+  cornerSpeed: 2.25, cornerRadius: 1.06,
   turnSpeed: 7.5,
   turnTolerance: 0.02,
   doorTolerance: 0.12,
@@ -43,7 +44,7 @@ export function eased(t: number): number {
 }
 
 export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehicles: readonly Vehicle[], world: World, buttons: number): boolean {
-  if (!p.alive || !p.grounded || p.swimming || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
+  if (v.delivery || !p.alive || !p.grounded || p.swimming || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
     || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;
   const door = driverDoorWorld(v, world);
   const path = doorRoute(p, door, v, vehicles, world);
@@ -68,7 +69,9 @@ function guide(p: PlayerState, m: Entry, v: Vehicle, vehicles: readonly Vehicle[
   const door = driverDoorWorld(v, world);
   if (span(door, { x: m.doorX, z: m.doorZ }) > BOARDING.doorTolerance || Math.abs(door.y - m.doorY) > MOVE.stepHeight) return false;
   if (m.open) v.doorHold = VEHICLE_SIM.doorHoldSeconds;
-  const maxSpeed = Math.min(MOVE.approachSpeed, M.hypot(p.vx, p.vz) + dt * BOARDING.acceleration,
+  const corner = m.path.length > 1 ? m.path[0] : undefined;
+  const cornerLimit = corner ? lerp(BOARDING.cornerSpeed, MOVE.approachSpeed, eased(span(p, corner) / BOARDING.cornerRadius)) : MOVE.approachSpeed;
+  const maxSpeed = Math.min(cornerLimit, M.hypot(p.vx, p.vz) + dt * BOARDING.acceleration,
     Math.sqrt(2 * BOARDING.acceleration * m.remaining));
   let budget = dt * maxSpeed;
   let x = p.x, z = p.z;

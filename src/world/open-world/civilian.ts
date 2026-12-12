@@ -215,7 +215,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   }
   return {
     root,
-    pose(ped: CoastalPose, packed: number, style: CivilianStyle, time: number, pace: number, fallen: number, distance: number, stature: number) {
+    pose(ped: CoastalPose, packed: number, style: CivilianStyle, time: number, pace: number, fallen: number, distance: number, stature: number, flinch = 0) {
       const medical = style === 'nurse' || style === 'doctor';
       if (medical && !insignia) {
         insignia = createUniform();
@@ -234,7 +234,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       root.position.set(ped.x, ped.y, ped.z);
       root.rotation.y = ped.yaw;
       root.scale.setScalar(stature);
-      if (!changed && !fallen && distance > CAST.far && time >= sampled && time - sampled < 1 / CAST.distantHz) return;
+      if (!changed && !flinch && !fallen && distance > CAST.far && time >= sampled && time - sampled < 1 / CAST.distantHz) return;
       sampled = time;
       const seated = style === 'seated';
       const clock = time * (0.87 + (packed & 15) / 64) + (packed >>> 8) % 71;
@@ -243,7 +243,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated ? 0 : pace * (1 - fallen));
       idle((clock / 3) % 1, standing - folded);
       sit((clock / 4) % 1, Number(seated));
-      fall(0.999, fallen);
+      fall(0.16 + 0.839 * fallen, fallen);
       fold?.((clock / 4) % 1, folded);
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
       nod?.(yes, standing * Math.sin(yes * Math.PI));
@@ -253,6 +253,11 @@ function createCivilian(cast: Cast, frame: Frame) {
       const release = THREE.MathUtils.smoothstep(blinkPhase, CAST.blinkRelease, CAST.blinkEnd);
       eyelids(Math.max(fallen, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - fallen));
       head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - fallen)));
+      if (flinch) {
+        chest.rotation.x -= 0.38 * flinch;
+        head.rotation.x += 0.28 * flinch;
+        chest.rotation.z += 0.15 * flinch;
+      }
       model.position.y = 0;
       root.updateMatrixWorld(true);
       let floor = Infinity;

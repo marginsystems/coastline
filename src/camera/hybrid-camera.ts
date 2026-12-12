@@ -1,6 +1,7 @@
 import { EJECT } from '../../sim/ejection.ts';
 import { WARD } from '../../sim/world/hospital.ts';
 import * as THREE from 'three';
+import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import type { CarState } from '../../sim/car.ts';
 import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../sim/math.ts';
@@ -45,6 +46,7 @@ export const CAM = {
   boardingEye: 0.99,
   boardingBoom: 4.18,
   boardingPitch: -0.2,
+  boardingSky: 0.105, roofMargin: 0.24, orbitSlope: 0.44, orbitFollow: 12, orbitRaise: 15,
   transitionRate: 9,
   standHold: 0.085,
   exitPositionSmooth: 24,
@@ -166,6 +168,7 @@ export function createHybridCamera(): HybridCamera {
   let deathBlend = 0;
   let initialized = false;
   let wasDriving = false;
+  let roofBlend = 0;
   let boardingYaw = 0, framing = 0, standHold = 0;
   let wasGuided = false;
   let handoff = 0;
@@ -275,7 +278,8 @@ export function createHybridCamera(): HybridCamera {
       const exit = player.mode.kind === 'exiting-vehicle' ? player.mode : null;
       if (entry && vehicle) {
         if (!wasGuided) boardingYaw = entry.startYaw;
-        const desiredYaw = vehicle.car.yaw - CAM.approachViewAngle;
+        const orbiting = Math.abs(freeLookYaw) + Math.abs(freeLookPitch) > 0.001;
+        const desiredYaw = orbiting ? boardingYaw : vehicle.car.yaw - CAM.approachViewAngle;
         boardingYaw = wrapAngle(boardingYaw + damp(0, wrapAngle(desiredYaw - boardingYaw), CAM.approachYawSmooth, dt));
       }
       const facingYaw = entry ? boardingYaw : exit && vehicle ? vehicle.car.yaw : player.yaw;
@@ -290,14 +294,27 @@ export function createHybridCamera(): HybridCamera {
       const aimPitch = lerp(clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35), EJECT.cameraPitch, fall ? 1 - down : 0);
       standHold = exit ? CAM.standHold : Math.max(0, standHold - dt);
       framing = standHold > 0 ? 1 : damp(framing, entry ? 1 : 0, CAM.transitionRate, dt);
-      const viewPitch = lerp(lerp(lerp(aimPitch, CAM.boardingPitch, framing), CAM.deathPitch, deathBlend), CAM.wakePitch, wake);
       const sinY = Math.sin(viewYaw);
       const cosY = Math.cos(viewYaw);
+      const atDoor = entry?.phase === 'board' ? entry : null;
+      const anchorX = atDoor?.doorX ?? player.x, anchorZ = atDoor?.doorZ ?? player.z;
+      let overRoof = 0;
+      if (entry && vehicle) {
+        const dx = anchorX - vehicle.car.x, dz = anchorZ - vehicle.car.z;
+        const toward = (sinY * dx + cosY * dz) / Math.max(0.01, Math.hypot(dx, dz));
+        overRoof = smoothstep(-0.25, 0.44, toward);
+      }
+      roofBlend = entry ? damp(roofBlend, overRoof, CAM.orbitRaise, dt) : 0;
+      const manualPitch = Math.min(CAM.boardingSky, CAM.boardingPitch + (entry ? freeLookPitch : 0));
+      const boardPitch = lerp(manualPitch, Math.min(manualPitch, -CAM.orbitSlope), roofBlend);
+      const viewPitch = lerp(lerp(lerp(aimPitch, boardPitch, framing), CAM.deathPitch, deathBlend), CAM.wakePitch, wake);
       const cosP = Math.cos(viewPitch);
       const sinP = Math.sin(viewPitch);
       const targetSide = entry ? 0 : lerp(shoulderLeft ? -1 : 1, 0, Math.max(wake, deathBlend, crash));
       const standingEye = player.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
-      const eyeH = lerp(lerp(standingEye, CAM.boardingEye, framing), CAM.deathEyeHeight, deathBlend);
+      const roof = entry && vehicle ? vehicle.air.y - player.y + VEHICLES[vehicle.kind].height + CAM.roofMargin : CAM.boardingEye;
+      const boardHeight = lerp(CAM.boardingEye, Math.max(CAM.boardingEye, roof), roofBlend);
+      const eyeH = lerp(lerp(standingEye, boardHeight, framing), CAM.deathEyeHeight, deathBlend);
       const rawPivotY = (exit?.exitY ?? player.y) + lerp(lerp(eyeH, CAM.wakeEye, wake), EJECT.cameraHeight, fall ? 1 - down : 0);
       const aiming = !fall && ads && player.alive && !entry && !exit;
       const wantBoom = lerp(lerp(lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend), CAM.wakeDistance, wake), EJECT.distance, crash);
@@ -313,8 +330,7 @@ export function createHybridCamera(): HybridCamera {
       }
       wasDriving = false;
 
-      const atDoor = entry?.phase === 'board' ? entry : null;
-      const eye = { x: atDoor?.doorX ?? exit?.exitX ?? player.x, y: smoothPivotY, z: atDoor?.doorZ ?? exit?.exitZ ?? player.z + CAM.wakeCentre * wake };
+      const eye = { x: exit?.exitX ?? anchorX, y: smoothPivotY, z: exit?.exitZ ?? anchorZ + CAM.wakeCentre * wake };
       const { x: pivotX, y: pivotY, z: pivotZ } = footViewPivot(world, eye, sinY, cosY, smoothSide);
 
       const backX = -sinY * cosP;
@@ -322,7 +338,7 @@ export function createHybridCamera(): HybridCamera {
       const backZ = -cosY * cosP;
       const zoomed = zoom.step(wantBoom, CAM.aimHz, CAM.aimDamping, dt);
       const rayStart = { x: pivotX, y: pivotY, z: pivotZ }, rayDir = { x: backX, y: backY, z: backZ };
-      const hitDist = fall && world.phys ? world.phys.ray(rayStart, rayDir, zoomed, true)?.t ?? zoomed
+      const hitDist = (fall || entry) && world.phys ? world.phys.ray(rayStart, rayDir, zoomed, true)?.t ?? zoomed
         : world.shotRayDist(rayStart, rayDir, zoomed);
       const clearBoom = Math.max(0, hitDist - FOOT_VIEW.rearClearance);
       smoothBoom = fall?.ejected && fall.elapsed < 0.1 ? clearBoom : clearBoom < smoothBoom ? clearBoom : damp(smoothBoom, clearBoom, CAM.boomSmooth, dt);
@@ -331,6 +347,7 @@ export function createHybridCamera(): HybridCamera {
       const floor = cameraFloorHeight(world, desiredPos.x, desiredPos.z);
       if (desiredPos.y < floor) desiredPos.y = floor;
       desiredTarget.set(pivotX + sinY * cosP * 28, pivotY + sinP * 28, pivotZ + cosY * cosP * 28);
+      if (entry) desiredTarget.set(pivotX, pivotY, pivotZ);
 
       fovKick *= Math.exp(-16 * dt);
       const targetFov = (aiming ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting && player.alive ? CAM.sprintFov : CAM.baseFov) + fovKick;
@@ -341,8 +358,9 @@ export function createHybridCamera(): HybridCamera {
         target.copy(desiredTarget);
         initialized = true;
       } else {
-        position.lerp(desiredPos, 1 - Math.exp(-(exit ? CAM.exitPositionSmooth : 9) * dt));
-        target.lerp(desiredTarget, 1 - Math.exp(-(exit ? CAM.exitTargetSmooth : 12) * dt));
+        position.lerp(desiredPos, 1 - Math.exp(-(exit ? CAM.exitPositionSmooth : CAM.orbitFollow) * dt));
+        if (entry) target.copy(desiredTarget);
+        else target.lerp(desiredTarget, 1 - Math.exp(-CAM.exitTargetSmooth * dt));
       }
       shakeClock += dt;
       const jolt = footTrauma * footTrauma * CAM.footShakeMetres;

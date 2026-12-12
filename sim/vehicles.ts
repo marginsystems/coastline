@@ -67,6 +67,7 @@ export interface Vehicle {
   readonly livery?: number | null;
   paint: string;
   tune: CarTune;
+  delivery?: CarInput;
   driverId: number | null;
   reservedBy: number | null;
   doorHold: number;
@@ -129,21 +130,22 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
   const wrecked = vehicle.hp <= 0;
   vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
     ? 0 : Math.max(0, vehicle.doorHold - dt);
-  const active = (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
+  const delivery = !wrecked && vehicle.driverId === null && vehicle.reservedBy === null ? vehicle.delivery : undefined;
+  const active = delivery !== undefined || (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
   if (!active) {
     car.impact = 0;
     car.wallContact = false;
     air.landed = 0;
     return null;
   }
-  if (vehicle.driverId === null && !air.airborne && car.speed > 0) {
+  if (!delivery && vehicle.driverId === null && !air.airborne && car.speed > 0) {
     const keep = Math.max(0, 1 - dt * VEHICLE_SIM.parkingDecel / car.speed);
     car.vx *= keep;
     car.vz *= keep;
   }
-  const effective: CarInput = !wrecked && vehicle.driverId !== null
+  const effective: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
     ? input
-    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 };
+    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
   return stepFreeCar(car, air, effective, world.malibu, dt, vehicle.tune, wetness);
 }
 
@@ -242,7 +244,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   let best: Vehicle | null = null;
   let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
   for (const v of vehicles) {
-    if (v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
+    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
     if (Math.abs(v.air.y - y) > 2.6) continue;
     const dx = v.car.x - x;
     const dz = v.car.z - z;

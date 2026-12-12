@@ -31,7 +31,6 @@ export const RENDER = {
   aoScale: 0.5,
   aoSamples: 8,
   aoDenoiseSamples: 6,
-  reflectionFrameInterval: 3,
   compileBatchSize: 12,
   textureWarmBatch: 10,
   uniformWarmBatch: 10,
@@ -182,7 +181,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
   const reflection = new PlanarReflection(0);
   const steadyShadows = createSteadyShadows();
-  let frameCounter = 0;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
@@ -405,8 +403,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      frameCounter += 1;
-      if (tier.reflectionScale > 0 && (reflection.needsCapture || frameCounter % RENDER.reflectionFrameInterval === 0)) {
+      if (tier.reflectionScale > 0) {
         reflection.update(renderer, scene, camera, deltaSeconds);
       }
       air.update(camera, coastalSun, tier.coastalAirSteps);

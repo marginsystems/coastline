@@ -5,6 +5,8 @@ export const LEGS_FOLLOW = {
   settledWithinRadians: 0.05,
   catchUpRate: 12,
   followWhileMovingRate: 16,
+  trackingRate: 72,
+  trackingAngle: 0.12,
   trailChestAtMostRadians: 0.97,
 } as const;
 
@@ -34,7 +36,9 @@ export function stepLegsFollow(legs: LegsFollow, chestYaw: number, moving: boole
   if (moving || Math.abs(off) > F.holdWhileChestTurnsRadians) legs.catchingUp = true;
   let rel = legsRel;
   if (legs.catchingUp) {
-    rel += off * approach(moving ? F.followWhileMovingRate : F.catchUpRate, dt);
+    const tracking = Math.max(0, 1 - Math.abs(off) / F.trackingAngle);
+    const rate = F.followWhileMovingRate + (F.trackingRate - F.followWhileMovingRate) * tracking;
+    rel += off * approach(moving ? rate : F.catchUpRate, dt);
     if (!moving && Math.abs(targetRel - rel) < F.settledWithinRadians) legs.catchingUp = false;
   }
   rel = Math.max(-F.trailChestAtMostRadians, Math.min(F.trailChestAtMostRadians, rel));

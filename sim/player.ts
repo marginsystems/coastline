@@ -42,7 +42,7 @@ export const MOVE = {
   mantleMaxVy: 4,
   windshieldClear: 0.115,
   ragdollForceRecoverSeconds: 2.5,
-  approachSpeed: 2.1,
+  approachSpeed: 5.15,
   boardSeconds: 1.48,
   exitSeconds: 1.18,
   exitPitch: -0.06,

@@ -1,3 +1,4 @@
+import { stepVehicleTransition } from '../../sim/boarding.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Scene, SkinnedMesh, Vector3 } from 'three';
@@ -46,4 +47,42 @@ test('the seated rig fits the cushion, pedal box and steering wheel even on a tu
     const grip = local('hand' + side);
     assert.ok(grip.distanceTo(new Vector3(side === 'L' ? 0.52 : 0.21, 0.745, 0.175)) < 0.1);
   }
+});
+
+test('the outer shoe clears a raised curb even when the exit point itself is on the road', async () => {
+  const rig = new CharacterRig(await loadCharacterAssetsFromDisk(), new Scene());
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.yaw = 0;
+  const seat = driverSeatWorld(vehicle), x = vehicle.car.x, z = vehicle.car.z;
+  const player = createPlayerState(seat.x, seat.y, seat.z);
+  const ground = (px: number) => vehicle.air.y + (px > x + 1.55 ? 0.16 : 0);
+  const shoes = rig.root.getObjectByName('Footwear'), point = new Vector3();
+  assert.ok(shoes instanceof SkinnedMesh);
+  player.mode = { kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: 1, exitX: x + 1.52, exitZ: z - 0.5, exitY: vehicle.air.y };
+  const feet = ['DEF-footL', 'DEF-footR'].map(name => {
+    const ankle = rig.root.getObjectByName(name);
+    assert.ok(ankle);
+    return { ankle, previous: new Vector3() };
+  });
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) {
+    stepVehicleTransition(1, player, [vehicle], world, dt, []);
+    rig.update({
+      dt, player, vehicle, weapon: null, hammerActive: false, hammerSwing: 0, activeHeal: null,
+      reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+    });
+    rig.root.updateMatrixWorld(true);
+    for (const { ankle, previous } of feet) {
+      ankle.getWorldPosition(point);
+      if (i === 59) assert.ok(previous.distanceTo(point) < 0.035, ankle.name + ' ' + previous.distanceTo(point));
+      previous.copy(point);
+    }
+    for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+      shoes.getVertexPosition(j, point).applyMatrix4(shoes.matrixWorld);
+      assert.ok(point.y >= ground(point.x) - 0.005, i + ' ' + point.toArray());
+    }
+  }
+  assert.equal(player.mode.kind, 'on-foot');
 });

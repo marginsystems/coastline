@@ -153,7 +153,7 @@ export function buildPedestrianView(capacity: number) {
       crowd?.begin();
       far.mesh.count = shadow.count = 0;
     },
-    add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number) {
+    add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number, flinch = 0) {
       const beach = style === 'seated' || style === 'beach';
       const seated = style === 'seated';
       const packed = Math.imul(seed + 0x521b, 0x5bd1e995) >>> 0;
@@ -171,10 +171,10 @@ export function buildPedestrianView(capacity: number) {
       const sides = pedestrianSides(distance, pedestrianDetailEnd(detail));
       if (!inView) return;
       if (crowd && sides.near) {
-        crowd.next(packed).pose(ped, packed, style, time, pace, fallen, distance, stature);
+        crowd.next(packed).pose(ped, packed, style, time, pace, fallen, distance, stature, flinch);
       } else {
         turn.setFromAxisAngle(yAxis, ped.yaw);
-        turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall));
+        turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall - flinch * 0.18));
         actor.compose(point.set(ped.x, elevation, ped.z), turn, scale.set(shoulders * stature, stature, depth * stature));
         walkingFoot(ped.stride, -1, pace, bob, left);
         walkingFoot(ped.stride, 1, pace, bob, right);

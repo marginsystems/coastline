@@ -1,0 +1,82 @@
+.coast-phone {
+  position: absolute;
+  right: clamp(16px, 4vw, 84px);
+  bottom: clamp(110px, 18vh, 190px);
+  width: clamp(206px, 18vw, 260px);
+  z-index: 23;
+  color: #ecfcff;
+  font: 600 14px/1.35 var(--ui-face);
+  padding: 7px;
+  background: #070b10;
+  border: 2px solid #61717b;
+  border-radius: 34px;
+  box-shadow: 2px 24px 52px #01132280, inset 0 0 0 2px #121a21;
+  pointer-events: auto;
+}
+.coast-phone:not([hidden]) { animation: raise-phone .32s var(--spring-snappy); }
+@keyframes raise-phone {
+  from { opacity: 0; transform: translateY(48px) rotate(4deg); }
+  to { opacity: 1; transform: none; }
+}
+.phone-screen {
+  overflow: hidden;
+  border-radius: 26px;
+  padding: 13px 18px 17px;
+  background: linear-gradient(#fb9272, #fec197 27%, #082531 41%);
+}
+.phone-screen header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  letter-spacing: .09em;
+  color: #132333;
+}
+.phone-screen i { display: block; background: #070b10; border-radius: 16px; width: 36%; height: 16px; }
+.phone-screen svg { display: block; width: calc(100% + 36px); margin: 6px -18px 0; }
+.phone-service { color: #75e5d2; font-size: 11px; letter-spacing: .18em; margin-top: 10px; }
+.phone-screen h2 { font-size: 25px; margin: 3px 0; letter-spacing: -.03em; }
+.phone-screen p { color: #d0e5ed; font-size: 14px; min-height: 4.2em; margin: 6px 0 12px; }
+.phone-screen button {
+  display: block;
+  font: 750 15px var(--ui-face);
+  color: #092e38;
+  background: #89ecd2;
+  border: 0;
+  border-radius: 24px;
+  width: 100%;
+  padding: 11px 5px;
+  cursor: pointer;
+}
+.phone-screen button:hover { background: #caf9e9; }
+.phone-screen small { display: block; text-align: center; margin-top: 14px; color: #a3bfcc; }
+@media (max-height: 580px) {
+  .coast-phone { bottom: 12px; transform-origin: right bottom; scale: .8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coast-phone:not([hidden]) { animation: none; }
+}
+
+.pickup-marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  color: #afffef;
+  background: #082531ed;
+  border: 1px solid #89ecd2;
+  border-radius: 18px;
+  padding: 4px 11px;
+  font: 750 12px/1.35 var(--ui-face);
+  text-transform: uppercase;
+  white-space: nowrap;
+  letter-spacing: .09em;
+  pointer-events: none;
+}
+.pickup-marker::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px);
+  bottom: -6px;
+  border: solid transparent;
+  border-width: 5px 5px 0;
+  border-top-color: #89ecd2;
+}

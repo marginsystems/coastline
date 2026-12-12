@@ -76,7 +76,7 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
         transitionSeconds = Math.max(0, transitionSeconds - dt);
         rainDt = weatherMode === 'rain' ? dt * 6.0 : weatherMode === 'clear' ? dt * 28 : dt;
       }
-      openWorld.venue.road.updateRain(rain, rainDt);
+      openWorld.venue.road.updateRain(rain, rainDt, dt);
       const roadWetness = Math.max(0, Math.min(1, (openWorld.venue.road.wetness.value - ROAD.dryWetness) / (1 - ROAD.dryWetness)));
       setTownMasonryWetness(roadWetness);
       return { rain, wetness: roadWetness, sunset };

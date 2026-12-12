@@ -279,3 +279,91 @@ test('pruning releases all cloned surfaces and the skeleton but leaves shared ac
   mesh.geometry.dispose();
   source.dispose();
 });
+
+test('a side run spends half its cycle supporting weight and reverses without a pelvis snap', async () => {
+  for (const hz of [22, 60]) {
+    const { rig, player, frame, position } = await character();
+    let support = 0, previous = 0, peak = 0;
+    for (let i = 0; i < 3 * hz; i++) {
+      player.vx = i < hz * 2 ? 5.4 : -5.4;
+      player.x += player.vx / hz;
+      frame({ dt: 1 / hz });
+      const height = position('DEF-head').y;
+      if (i >= hz && i < 2 * hz && (rig.gaitContact.L || rig.gaitContact.R)) support++;
+      if (i >= hz) peak = Math.max(peak, Math.abs(height - previous));
+      previous = height;
+    }
+    assert.ok(support >= hz * 0.44, String(support));
+    assert.ok(peak < 0.085, String(peak));
+  }
+});
+
+test('jump and crouch keep head movement continuous relative to the moving capsule', async () => {
+  const { player, frame, position } = await character();
+  let last = 0;
+  for (let i = 0; i < 200; i++) {
+    const t = (i - 30) / 60;
+    player.grounded = t < 0 || t >= 0.7;
+    player.vy = player.grounded ? 0 : 7 - 20 * t;
+    player.airTime = player.grounded ? 0 : t;
+    player.y = player.grounded ? 0 : t * (7 - 10 * t);
+    player.jumpEvent = i === 30;
+    player.landSpeed = i === 72 ? 7 : 0;
+    player.crouched = i > 100 && i < 155;
+    frame();
+    const height = position('DEF-head').y - player.y;
+    if (i > 15) assert.ok(Math.abs(height - last) < 0.055, String(i) + ' ' + (height - last));
+    last = height;
+  }
+});
+
+test('a fall across the curb keeps the head, clothing and limbs above both surfaces', async () => {
+  const { rig, player, frame } = await character();
+  player.grounded = true;
+  const point = new THREE.Vector3();
+  const ground = (_x: number, _y: number, z: number) => z > 0.24 ? 0.16 : 0;
+  for (const pitch of [1.6, -1.5]) {
+    player.ragdoll = { timer: 1.9, elapsed: 0.7, roll: 0.6, pitch, spin: 0, ejected: true };
+    for (let i = 0; i < 8; i++) frame({ ground, weapon: null });
+    let deepest = Infinity;
+    rig.root.traverseVisible(mesh => {
+      if (!(mesh instanceof THREE.SkinnedMesh)) return;
+      for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+        deepest = Math.min(deepest, point.y - ground(point.x, point.y, point.z));
+      }
+    });
+    assert.ok(deepest >= -0.005 && deepest < 0.035, String(deepest));
+  }
+});
+
+test('the phone is raised with the wrist and stowed when the screen closes', async () => {
+  const { frame, position, bone, player } = await character();
+  player.grounded = true;
+  for (let i = 0; i < 25; i++) frame({ phone: true, weapon: null });
+  assert.ok(position('Handset').distanceTo(position('DEF-hand.R')) < 0.12);
+  assert.ok(position('Handset').z > 0.2);
+  frame();
+  assert.equal(bone('Handset').visible, false);
+});
+
+test('lead and trailing feet keep separate lanes without a split at walk, crouch, aim and jog speeds', async () => {
+  for (const hz of [22, 60]) {
+    const { frame, position, player, rig } = await character();
+    for (const speed of [1.65, -2.8, 3.4, -5.4, 5.4]) {
+      player.vx = speed;
+      player.wishing = true;
+      player.crouched = speed === -2.8;
+      for (let i = 0; i < hz * 2; i++) {
+        player.x += speed / hz;
+        frame({ dt: 1 / hz, ads: speed === 3.4 });
+        if (i < hz * 0.6) continue;
+        const axis = new THREE.Vector3(Math.cos(rig.facingYaw), 0, -Math.sin(rig.facingYaw));
+        for (const joint of ['foot', 'shin']) {
+          const gap = position('DEF-' + joint + '.L').sub(position('DEF-' + joint + '.R')).dot(axis);
+          assert.ok(gap > 0.105 && gap < 0.78, [speed, hz, joint, gap].join(' '));
+        }
+      }
+    }
+  }
+});

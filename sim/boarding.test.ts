@@ -136,7 +136,7 @@ test('driver-side exit waits for door swing before stepping out and arcs aft beh
   assert.ok(pRoof.y > seat.y + 0.05, 'roof exit starts lifting immediately without waiting for driver door swing');
 });
 
-test('walks around the bodywork at a bounded pace from either end or side of a rotated car', () => {
+test('runs around the bodywork at a bounded pace from either end or side of a rotated car', () => {
   const world = createWorld();
   const [v] = spawnVehicles(world.map.vehicleSpawns, world);
   assert.ok(v);
@@ -144,6 +144,7 @@ test('walks around the bodywork at a bounded pace from either end or side of a r
   v.car.yaw = 0.74;
   v.air.y = 0;
   const door = driverDoorWorld(v, flat);
+  let fastest = 0;
   for (let i = 0; i < 8; i++) {
     const start = carLocalToWorld(v.car, 0, Math.cos(i * Math.PI / 4) * 3, 0, Math.sin(i * Math.PI / 4) * 3.9);
     const p = createPlayerState(start.x, 0, start.z, 0);
@@ -155,6 +156,7 @@ test('walks around the bodywork at a bounded pace from either end or side of a r
       const walking = p.mode.phase === 'approach';
       stepVehicleTransition(1, p, [v], flat, 1 / 120, events);
       if (!walking) continue;
+      fastest = Math.max(fastest, Math.hypot(p.x - x, p.z - z) * 120);
       const dx = p.x - v.car.x, dz = p.z - v.car.z;
       const c = Math.cos(v.car.yaw), s = Math.sin(v.car.yaw);
       assert.ok(Math.abs(dx * c - dz * s) > 1.3 || Math.abs(dx * s + dz * c) > 2.6);
@@ -164,6 +166,7 @@ test('walks around the bodywork at a bounded pace from either end or side of a r
     assert.equal(v.driverId, 1);
     assert.equal(events.length, 1);
   }
+  assert.ok(fastest > 4.8);
 });
 
 test('release and re-press, direction change, or a newly blocked path cancels guidance and releases the seat', () => {

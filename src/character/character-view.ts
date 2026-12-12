@@ -1,3 +1,5 @@
+import { createPhonePose } from './phone-pose.ts';
+import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
@@ -32,6 +34,7 @@ export interface CharacterUpdateContext {
   readonly dt: number;
   readonly simDt?: number;
   readonly player: PlayerState;
+  readonly phone?: boolean;
   readonly weapon: WeaponId | null;
   readonly activeHeal: HealId | null;
   readonly hammerActive: boolean;
@@ -125,6 +128,8 @@ export class CharacterRig {
   private readonly transfer: ReturnType<typeof createBedTransfer>;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private readonly life: ReturnType<typeof createLivingPose>;
+  private handset?: ReturnType<typeof createPhonePose>;
+  private readonly surfaceContact: ReturnType<typeof createSurfaceContact>;
   private readonly fall: ReturnType<typeof createFallPose>;
   private readonly cabin: ReturnType<typeof createCabinPose>;
   private readonly legActions = new Map<string, THREE.AnimationAction>();
@@ -210,6 +215,7 @@ export class CharacterRig {
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
     this.life = createLivingPose(this.model, seed);
+    this.surfaceContact = createSurfaceContact(this.model);
     this.fall = createFallPose(this.model, this.bones.arms);
     if (contact) this.shadows = createFootShadow(scene, this.root, contact);
     this.transfer = createBedTransfer(this.model);
@@ -290,6 +296,8 @@ export class CharacterRig {
     this.root.scale.setScalar(this.currentScale);
     this.root.position.set(player.x, player.y, player.z);
 
+    const exit = mode.kind === 'exiting-vehicle' && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
+    const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
     const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
     const legsLead = strideActive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none';
     const frameTravel = Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ);
@@ -313,6 +321,7 @@ export class CharacterRig {
     } else {
       const yawRate = mode.kind === 'driving' ? 28 : 14;
       this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(player.yaw - this.bodyYaw) * approach(yawRate, dt));
+      if (standingUp && ctx.vehicle) this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(ctx.vehicle.car.yaw - this.bodyYaw) * standingUp);
       snapLegs(this.legs, this.bodyYaw);
     }
     this.root.rotation.order = 'XYZ';
@@ -470,10 +479,14 @@ export class CharacterRig {
       this.root.position.y += DEATH.floorLift * settled;
     }
 
-    const pose = legsLead && !skipFootIk && (!discreteClip || discreteRestartKey === 'land' || discreteRestartKey === 'consume' || discreteRestartKey === 'chest') ? this.stridePose : undefined;
-    this.stridePose.update(dt, this.stride, player.crouched, snap, gaitDriven);
+    const canPlant = !discreteClip || discreteRestartKey === 'land' || discreteRestartKey === 'consume' || discreteRestartKey === 'chest';
+    const pose = exit || (legsLead && !skipFootIk && canPlant) ? this.stridePose : undefined;
+    this.stridePose.update(dt, this.stride, player.crouched, snap, gaitDriven, exit);
     if (this.bones.hips) {
-      pose?.placeHips(this.root, this.bones.hips, this.landTimer / LOCOMOTION.landingSeconds);
+      if (discreteClip === 'Jump_Start' || (discreteClip === 'Jump_Loop' && player.chute === 'none')) {
+        this.stridePose.airborne(this.bones.hips, this.root, dt);
+      }
+      pose?.placeHips(this.root, this.bones.hips, this.landTimer / LOCOMOTION.landingSeconds, exit ? standingUp : 1);
       const leanActive = !gesture && strideActive && player.alive && player.grounded && !player.sliding && !player.mantle;
       this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive }, this.bones.hips);
     }
@@ -501,15 +514,14 @@ export class CharacterRig {
       !armedOnFoot && !showHammer && !showHeal && !gesture && !openingChest && !consuming,
       player.chute === 'none' && (discreteClip === 'Jump_Start' || discreteClip === 'Jump_Loop'),
       launch, touchdown, this.landTimer / LOCOMOTION.landingSeconds);
-    this.contactNow.L = gaitDriven && gaitContact.L;
-    this.contactNow.R = gaitDriven && gaitContact.R;
     this.root.updateMatrixWorld(true);
     if (recovering) this.transfer(progress, player.y, player.z);
+    if (standingUp) this.feet.replant();
     this.feet.capture(pose);
     const plantActive =
       !skipFootIk && !recovering && !player.ragdoll && (
         (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
-        || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
+        || standingUp > 0 || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
       );
     this.forwardVec.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw));
     if (skipFootIk) this.feet.replant();
@@ -526,15 +538,23 @@ export class CharacterRig {
       });
     }
 
+    for (const side of FOOT_SIDES) this.contactNow[side] = gaitDriven && gaitContact[side] && this.feet.locked(side);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw);
     this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
     this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
 
+    const onPhone = !!ctx.phone && carry && !gesture && !reloading && player.grounded && !player.sliding;
+    if (onPhone) this.handset ??= createPhonePose(this.root);
+    this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head);
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ctx.passenger);
 
     this.fall(this.root, player, ground, dt);
+    const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
+    if (!skipFootIk && (transfer || player.ragdoll)) {
+      this.surfaceContact(this.root, ground, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, player.ragdoll, dt);
+    }
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';
     }
@@ -543,6 +563,7 @@ export class CharacterRig {
   dispose(scene: THREE.Scene): void {
     scene.remove(this.root);
     this.shadows?.dispose();
+    this.handset?.dispose();
     this.gunHold.dispose();
     this.mixer.stopAllAction();
     for (const resource of this.owned) resource.dispose();

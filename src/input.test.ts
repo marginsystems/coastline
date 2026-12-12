@@ -19,7 +19,7 @@ function makeEmitter() {
   };
 }
 
-test('controls isolate KeyV build floor from shoulder flip, suppress stray pointer-lock shots, and preserve FIFO commands', () => {
+test('controls isolate KeyV zoom from shoulder flip, suppress stray pointer-lock shots, and preserve FIFO commands', () => {
   const winBus = makeEmitter();
   const docBus = makeEmitter();
   const canvasBus = makeEmitter();
@@ -62,9 +62,15 @@ test('controls isolate KeyV build floor from shoulder flip, suppress stray point
 
   controls.sample(true, false, false);
   winBus.emit('keydown', { code: 'KeyV', target: null });
-  const floorFrame = controls.sample(true, false, false);
-  assert.equal(floorFrame.b & BTN.SHOULDER_L, 0, 'KeyV must not flip camera shoulder');
+  const zoomFrame = controls.sample(true, false, false);
+  assert.equal(zoomFrame.b & BTN.SHOULDER_L, 0, 'KeyV must not flip camera shoulder');
+  assert.ok(zoomFrame.b & BTN.ADS);
+  building = true;
+  assert.equal(controls.sample(true, false, false).b & BTN.ADS, 0);
+  building = false;
+  assert.equal(controls.sample(true, false, true).b & BTN.ADS, 0);
   winBus.emit('keyup', { code: 'KeyV' });
+  assert.equal(controls.sample(true, false, false).b & BTN.ADS, 0);
 
   winBus.emit('keydown', { code: 'KeyY', target: null });
   const shoulderFrame = controls.sample(true, false, false);
@@ -245,4 +251,27 @@ test('mousemove rejects Chromium pointer-lock spikes and routes locked deltas to
   const look = controls.readDriveLook();
   assert.equal(look.pixelsX, 30);
   assert.equal(look.pixelsY, 14);
+});
+
+test('looking around the doorway works with and without pointer lock and leaves aim alone', () => {
+  const win = makeEmitter(), doc = makeEmitter(), canvas = makeEmitter();
+  const document = { ...doc, pointerLockElement: null as unknown };
+  let entering = true;
+  const controls = createControls({ ...win, document } as unknown as Window, canvas as unknown as HTMLCanvasElement, undefined, undefined, () => entering);
+  controls.sample(true, false, false);
+  const yaw = controls.yaw;
+  win.emit('mousemove', { clientX: 100, clientY: 100, target: canvas });
+  win.emit('mousemove', { clientX: 111, clientY: 116, target: canvas });
+  const free = controls.freeLookYaw;
+  assert.ok(free < 0 && controls.freeLookPitch < 0);
+  document.pointerLockElement = canvas;
+  doc.emit('pointerlockchange');
+  win.emit('mousemove', { movementX: 19, movementY: -28 });
+  controls.sample(true, false, false);
+  assert.ok(controls.freeLookYaw < free && controls.freeLookPitch > 0);
+  assert.equal(controls.yaw, yaw);
+  entering = false;
+  controls.sample(true, false, false);
+  assert.equal(controls.freeLookYaw, 0);
+  assert.equal(controls.freeLookPitch, 0);
 });

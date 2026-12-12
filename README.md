@@ -62,10 +62,11 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | Left Click | Fire weapon / Use heal / Place Wall, Stairs, or Floor (Build mode) |
 | Right Click | Aim down sights / Swing Build Hammer to harvest & demolish (Build mode) |
 | `1`–`7` / Wheel | Hotbar slots (1–2 weapons, 3–7 heals & shields) |
-| `B` or `8` | Toggle Build Hammer mode |
 | `0` / `I` | Holster or draw / toggle walking pace |
 | `G` / `K` / `L` | Dance / gesture / fold arms. Move or press again to stop. |
-| `Z` / `X` / `V` | Select **Wall** / **Stairs** / **Floor** build piece |
+| `V` (hold) | Zoom on foot. Left-click to fire while holding V. |
+| `Z` / `B` / `8` | Toggle build mode. X selects stairs directly. |
+| `N` / `Enter` | Open the phone on foot in free roam, then call or cancel a car delivery. N closes the phone. |
 | `Q` / `R` / `E` | Select **Stairs** / **Wall** / **Floor** in build mode |
 | `T` | Rotate build piece 90° in build mode |
 | `R` | Reload weapon outside build mode |

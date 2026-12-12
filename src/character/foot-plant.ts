@@ -20,7 +20,7 @@ const IDLE_POSE_RELEASE_SECONDS = 0.32;
 
 const SOLE = {
   heel: -0.065, toe: 0.20, halfWidth: 0.052, clearance: 0.003, reachMargin: 0.003,
-  toeRelease: 0.075,
+  toeRelease: 0.018, swingReach: 0.468, pushOff: 0.505, toeLift: 0.058,
   maxDrop: 0.24, maxStep: 0.58, kneeOut: 0.15, settleDistance: 0.085, pivotWidth: 0.085, stopWindow: 0.32, turnLimit: 0.73, swingClearance: 0.022,
 } as const;
 
@@ -49,6 +49,7 @@ interface FootState {
   readonly restLift: number;
   readonly reach: number;
   lock: THREE.Vector3 | null;
+  pushOff: boolean;
   step: FootStep | null;
   idlePose: IdleFootPose | null;
   offsetX: number;
@@ -122,7 +123,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       ball,
       restLift: Math.max(0.06, ankle.y - baseGroundY),
       reach: (hipAt.distanceTo(kneeAt) + kneeAt.distanceTo(ankle)) * LOCK_HELD_WITHIN_LEG_REACH,
-      lock: null,
+      lock: null, pushOff: false,
       step: null,
       idlePose: null,
       offsetX: 0,
@@ -285,6 +286,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         f.offsetX = 0;
         f.offsetZ = 0;
         f.groundOffset = 0;
+        f.pushOff = false;
       }
     },
     update(dt, I) {
@@ -292,6 +294,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       weight += ((I.active ? 1 : 0) - weight) * approach(PLANTING_BLEND_RATE, dt);
       if (!I.active) {
         for (const f of feet) {
+          f.pushOff = false;
           f.lock = null;
           f.step = null;
           f.idlePose = null;
@@ -355,7 +358,8 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         const heelDown = f.anim.y - I.groundY - ankleHeight < FOOT_LOCKED_BELOW_LIFT_M;
         const rolling = directional && swing >= 0 && y - floorY <= FOOT_LOCKED_BELOW_LIFT_M;
         const planted = rolling || (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
-        if (planted && !f.lock) {
+        if (!planted || !I.gaitDriven) f.pushOff = false;
+        if (planted && !f.lock && !f.pushOff) {
           f.lock = new THREE.Vector3(f.animBall.x + f.offsetX, floorY, f.animBall.z + f.offsetZ);
           landed.push(f.side);
         }
@@ -407,6 +411,25 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       if (directional) {
         for (const f of feet) {
           if (!I.gaitDriven && (!stopping || lastForward.dot(I.forward) < Math.cos(SOLE.turnLimit))) pivot(f, I.forward);
+          if (I.gaitDriven && f.lock) {
+            f.leg.upper.getWorldPosition(hip);
+            const reach = Math.hypot(f.target.x - hip.x, f.target.z - hip.z);
+            if (reach > SOLE.pushOff * root.scale.y) {
+              f.lock = null;
+              f.pushOff = true;
+            }
+          }
+          if (I.gaitDriven && !f.lock) {
+            if (f.pushOff) f.target.y = Math.max(f.target.y, I.groundY + f.restLift + SOLE.toeLift);
+            f.leg.upper.getWorldPosition(hip);
+            const dx = f.target.x - hip.x, dz = f.target.z - hip.z;
+            const radius = Math.hypot(dx, dz);
+            const reach = SOLE.swingReach * root.scale.y;
+            if (radius > reach) {
+              f.target.x = hip.x + dx * reach / radius;
+              f.target.z = hip.z + dz * reach / radius;
+            }
+          }
           const x = f.target.x + f.animBall.x - f.anim.x, z = f.target.z + f.animBall.z - f.anim.z;
           f.floor = surface(f, I, x, z);
           f.target.y += f.floor - I.groundY;

@@ -8,6 +8,7 @@ import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
@@ -41,6 +42,7 @@ export interface TrafficFootHit {
 
 export interface TownActivity {
   readonly cars: TownCar[];
+  readonly pedestrians: readonly { x: number; z: number }[];
   readonly claimed: FleetCar[];
   readonly group: THREE.Group;
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
@@ -48,7 +50,7 @@ export interface TownActivity {
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
-  shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean } | null;
+  shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number, pedestrianLimit?: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly pedestrian?: boolean; readonly destroyed: boolean } | null;
   dispose(): void;
 }
 
@@ -73,6 +75,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   for (const mesh of walkers.objects) {
     group.add(mesh);
   }
+  const impacts = createPedestrianImpact();
   const movements = new Float32Array(people.length);
   const visitorPaces = new Float32Array(coastalCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
@@ -80,7 +83,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   let previousDraw: number | null = null;
 
   return {
-    group, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    group, cars, claimed, pedestrians: people, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
     step(seconds, dt, player) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {
@@ -114,6 +117,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       const dt = Math.max(0, Math.min(0.1, seconds - (previousDraw ?? seconds)));
       previousDraw = seconds;
       walkers.begin(camera, x, z);
+      impacts.begin(seconds);
       people.forEach((ped, index) => {
         const distance = (ped.x - x) ** 2 + (ped.z - z) ** 2;
         if (distance >= limit ** 2) return;
@@ -121,13 +125,13 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         const fallen = ped.down > 0 ? smoothstep(0, LIFE.fallInSeconds, fallAge) * smoothstep(0, LIFE.getUpSeconds, ped.down) : 0;
         const pace = damp(movements[index] ?? 0, ped.walking ? 1 : 0, GAIT.stopDamping, dt);
         movements[index] = pace;
-        walkers.add(ped, index, seconds, pace, fallen, 'street', distance, detail);
+        walkers.add(ped, index, seconds, pace, fallen, 'street', distance, detail, impacts.observe(index, ped, false, ped));
       });
       visitors?.((person, seed, style, key) => {
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
-        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail);
+        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, impacts.observe(people.length + key, person, style === 'seated'));
       });
       walkers.finish();
       if (!fleet) return;
@@ -174,7 +178,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       }
       return hits;
     },
-    shootTraffic(origin, dir, maxDist, damage) {
+    shootTraffic(origin, dir, maxDist, damage, pedestrianLimit = maxDist) {
       let bestDist = maxDist;
       let hitIndex = -1;
       for (let i = 0; i < cars.length; i++) {
@@ -187,6 +191,8 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
           hitIndex = i;
         }
       }
+      const person = impacts.hit(origin, dir, Math.min(bestDist, pedestrianLimit));
+      if (person) return person;
       if (hitIndex < 0) return null;
       const prev = trafficHp[hitIndex] ?? 140;
       const next = Math.max(0, prev - damage);

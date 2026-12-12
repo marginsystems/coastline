@@ -184,9 +184,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           { x: dx / dist, y: dy / dist, z: dz / dist },
           trafficLimit,
           def.damage,
+          dist,
         );
       }
-      if (trafficHit) {
+      if (trafficHit?.pedestrian) {
+        s.fx.spawnTracer(ox, oy, oz, trafficHit.x, trafficHit.y, trafficHit.z, false, evt.weapon);
+      } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);
         if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z));

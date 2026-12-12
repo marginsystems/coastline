@@ -2,6 +2,8 @@ import { crashScale } from '../sim/ejection.ts';
 import './styles/hud.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
+import './styles/phone.css';
+import { createPhone } from './hud/phone.ts';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/menu.css';
@@ -143,7 +145,7 @@ async function boot(): Promise<void> {
   const controls = createControls(window, canvas, () => {
     const { player } = sim.primaryHuman();
     return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
-  }, () => buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot');
+  }, () => buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot', () => sim.primaryHuman().player.mode.kind === 'entering-vehicle');
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
@@ -292,6 +294,7 @@ async function boot(): Promise<void> {
     return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
   };
 
+  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
     tuneRadio, skipRadio, syncAudioSetting,
@@ -412,7 +415,10 @@ async function boot(): Promise<void> {
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
-      const sampled = controls.sample(true, false, isDriving, firstSubstep);
+      phone.step(openWorld.activity.pedestrians);
+      const input = controls.sample(true, false, isDriving, firstSubstep);
+      if (phone.open) buildKind = null;
+      const sampled = phone.open ? { ...input, b: input.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) } : input;
       const buildMasked = buildKind && modeKind === 'on-foot'
         ? { ...sampled, b: (sampled.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P | BTN.HOLSTER_P)) | BTN.BUILD }
         : sampled;
@@ -568,6 +574,7 @@ async function boot(): Promise<void> {
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
     );
     stage.camera.updateMatrixWorld();
+    phone.showPickup();
     atmosphere.updateVisuals(stage.camera.position, stage, elapsed, atmo.rain, shelter, atmo.sunset);
 
     if (heroVeh) stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
@@ -605,7 +612,7 @@ async function boot(): Promise<void> {
         if (v.kind !== 'coupe' || (heroVeh && v.id === heroVeh.id)) continue;
         parkedList.push({
           x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch,
-          structure: v.car.structure, paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
+          structure: v.car.structure, paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
           exhaust: { key: v, speed: v.car.speed },
         });
       }
@@ -642,7 +649,8 @@ async function boot(): Promise<void> {
         dt,
         simDt: steps * DT,
         player: h.player,
-        weapon: activeWeapon(h.inv)?.id ?? null,
+        weapon: h.id === 1 && phone.open ? null : activeWeapon(h.inv)?.id ?? null,
+        phone: h.id === 1 && phone.open,
         activeHeal: h.inv.using ? h.inv.using.heal : null,
         hammerActive: h.id === 1 && buildKind !== null,
         hammerSwing: h.hammerSwingTimer,

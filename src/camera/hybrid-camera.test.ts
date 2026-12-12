@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three';
 import { createRapierPhysics } from '../../sim/physics.ts';
-import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
-import { stepVehicleTransition } from '../../sim/boarding.ts';
+import { beginBoarding, stepVehicleTransition } from '../../sim/boarding.ts';
 import { createWorld, WORLD_PHYS } from '../../sim/world.ts';
 import { CAM, cameraFloorHeight, computeDamageFlinch, createHybridCamera } from './hybrid-camera.ts';
 
@@ -184,4 +184,32 @@ test('computeDamageFlinch rolls away from flanking gunfire, amplifies shield bre
   rigA.update(camA, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
   rigB.update(camB, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
   assert.ok(camA.fov > camB.fov + 0.05, 'flinch should punch camera FOV when shakeScale > 0');
+});
+
+test('a manual orbit over the car keeps the driver in frame through boarding', async () => {
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  const door = driverDoorWorld(vehicle, world);
+  const player = createPlayerState(door.x, door.y, door.z, vehicle.car.yaw);
+  assert.ok(beginBoarding(1, player, vehicle, [vehicle], world, 0));
+  await RAPIER.init();
+  const phys = createRapierPhysics(RAPIER, world.malibu);
+  world.phys = phys;
+  try {
+    phys.syncVehicles([{ id: vehicle.id, kind: vehicle.kind, x: vehicle.car.x, y: vehicle.air.y, z: vehicle.car.z, yaw: vehicle.car.yaw }]);
+    const camera = new THREE.PerspectiveCamera(64, 16 / 9);
+    const rig = createHybridCamera();
+    for (let i = 0; i < 60; i++) {
+      const offset = Math.min(1, i / 26) * Math.PI / 2;
+      rig.update(camera, player, vehicle, world, false, false, 1, false, offset, 0.49, 0, 1 / 60);
+      camera.updateMatrixWorld();
+      const centre = new THREE.Vector3(door.x, door.y + 1, door.z);
+      assert.ok(camera.position.distanceTo(centre) > 2.3);
+      assert.ok(Math.abs(centre.project(camera).y) < 0.67);
+    }
+    assert.ok(camera.position.y > vehicle.air.y + 1.6);
+  } finally {
+    phys.dispose();
+  }
 });

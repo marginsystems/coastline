@@ -53,10 +53,11 @@ export interface Controls {
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
-export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean, building?: () => boolean): Controls {
+export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean, building?: () => boolean, boarding?: () => boolean): Controls {
   const keys = new Set<string>();
   let mouseLeft = false;
   let mouseRight = false;
+  const keyZoom = () => keys.has('KeyV') && !lastDriving && !building?.();
   let yaw = 0;
   let pitch = -0.06;
   let freeLookYaw = 0;
@@ -189,6 +190,11 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     }
   }, { passive: true });
 
+  const orbit = (dx: number, dy: number, sens = INPUT_TUNE.mouseSensitivity * sensitivity) => {
+    freeLookYaw = wrapAngle(freeLookYaw - dx * sens);
+    freeLookPitch = clamp(freeLookPitch - dy * sens, -0.7, 0.7);
+  };
+
   win.addEventListener('mousemove', (e) => {
     if (locked) {
       const { dx, dy } = sanitizeMouseDelta(e.movementX, e.movementY);
@@ -198,10 +204,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         driveLookY += dy;
         return;
       }
-      const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight ? INPUT_TUNE.adsSensitivityShare : 1);
-      if (keys.has('AltLeft') || keys.has('AltRight')) {
-        freeLookYaw = wrapAngle(freeLookYaw - dx * sens);
-        freeLookPitch = clamp(freeLookPitch - dy * sens, -0.7, 0.7);
+      const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight || keyZoom() ? INPUT_TUNE.adsSensitivityShare : 1);
+      if (boarding?.() || keys.has('AltLeft') || keys.has('AltRight')) {
+        orbit(dx, dy, sens);
       } else {
         yaw = wrapAngle(yaw - dx * sens);
         pitch = clamp(pitch - dy * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
@@ -211,8 +216,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     if (e.target === canvas) {
       if (lastClientX !== null && lastClientY !== null) {
         const { dx, dy } = sanitizeMouseDelta(e.clientX - lastClientX, e.clientY - lastClientY);
-        driveLookX += dx;
-        driveLookY += dy;
+        if (boarding?.()) {
+          orbit(dx, dy);
+        } else {
+          driveLookX += dx;
+          driveLookY += dy;
+        }
       }
       lastClientX = e.clientX;
       lastClientY = e.clientY;
@@ -267,6 +276,9 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     },
     requestLock,
     sample(active, ads, driving, takeCommand = true) {
+      if (!boarding?.() && !keys.has('AltLeft') && !keys.has('AltRight')) {
+        freeLookYaw = freeLookPitch = 0;
+      }
       if (lastDriving !== driving) {
         lastDriving = driving;
         lockAttempted = false;
@@ -288,7 +300,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         if (keys.has('ShiftLeft') || keys.has('ShiftRight')) b |= BTN.SPRINT;
         if (keys.has('KeyC') || keys.has('ControlLeft')) b |= BTN.CROUCH;
         if (!driving && mouseLeft) b |= BTN.FIRE;
-        if (mouseRight || (!driving && ads)) b |= BTN.ADS;
+        if (mouseRight || (!driving && (ads || keyZoom()))) b |= BTN.ADS;
         if (driving ? keys.has('KeyF') : (keys.has('KeyF') || keys.has('KeyE'))) b |= BTN.INTERACT;
         if (driving && keys.has('KeyH')) b |= BTN.HORN;
         if (shoulderLeft) b |= BTN.SHOULDER_L;
