@@ -16,7 +16,7 @@ import { townWeather, type TownWeather } from '../../../sim/world/town-weather.t
 import { beachHeightAt, buildWorld, sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { canopyViews } from './canopy-views.ts';
+import { instanceViews } from './instance-views.ts';
 import type { Stage } from '../../render/stage.ts';
 import { buildStreetLamps, type StreetLamps } from '../coast/lamps.ts';
 import { type LineSegment, type ThinLines, thinLines } from '../coast/thin-line.ts';
@@ -562,9 +562,9 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
-  const trees = [hills.group, palms.group];
-  if (townTrees) trees.push(townTrees.group);
-  const views = canopyViews(stage.scene, trees, sky.coastalSun?.light);
+  const batches = [hills.group, palms.group, streetRealism.group, buildings.shopGroup];
+  if (townTrees) batches.push(townTrees.group);
+  const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
   for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
   }

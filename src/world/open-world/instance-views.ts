@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { canopyTravel } from './canopy-shadows.ts';
 
+const fixtures = new WeakSet<THREE.InstancedMesh>();
+
+export function rigidFixture(mesh: THREE.InstancedMesh) {
+  if (mesh.morphTexture || Object.values(mesh.geometry.attributes).some(a =>
+    a instanceof THREE.InstancedBufferAttribute ||
+    (a instanceof THREE.InterleavedBufferAttribute && a.data instanceof THREE.InstancedInterleavedBuffer)
+  )) return mesh;
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+  mesh.frustumCulled = false;
+  fixtures.add(mesh);
+  return mesh;
+}
+
 interface Batch {
   mesh: THREE.InstancedMesh;
   positions: Float32Array;
@@ -34,7 +47,7 @@ const exchange = (b: Batch, count: number) => {
   b.mesh.count = count;
 };
 
-export function canopyViews(scene: THREE.Scene, roots: readonly THREE.Group[], sun?: THREE.DirectionalLight) {
+export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[], sun?: THREE.DirectionalLight) {
   const eye = new THREE.Frustum(), matrix = new THREE.Matrix4(), ball = new THREE.Sphere();
   const cache = new WeakMap<THREE.InstancedMesh, Batch>();
   const packed: Batch[] = [];
@@ -44,7 +57,8 @@ export function canopyViews(scene: THREE.Scene, roots: readonly THREE.Group[], s
   const visit = (object: THREE.Object3D) => {
     if (!(object instanceof THREE.InstancedMesh) || !object.layers.test(layers) || object.count === 0) return;
     const local = object.geometry.boundingSphere;
-    const travel = canopyTravel(object);
+    const fixture = fixtures.has(object);
+    const travel = fixture ? 0 : canopyTravel(object);
     if (travel === undefined || !local || !(object.instanceMatrix.array instanceof Float32Array)) return;
     if (object.instanceColor && !(object.instanceColor.array instanceof Float32Array)) return;
     let batch = cache.get(object);
@@ -52,6 +66,7 @@ export function canopyViews(scene: THREE.Scene, roots: readonly THREE.Group[], s
       batch = prepare(object, travel);
       cache.set(object, batch);
     }
+    const caster = !fixture || object.castShadow;
     const colour = object.instanceColor?.array;
     let keep = 0;
     for (let i = 0; i < object.count; i++) {
@@ -59,7 +74,7 @@ export function canopyViews(scene: THREE.Scene, roots: readonly THREE.Group[], s
       ball.copy(local);
       ball.radius += batch.travel;
       ball.applyMatrix4(matrix).applyMatrix4(object.matrixWorld);
-      if (!eye.intersectsSphere(ball) && !light?.intersectsSphere(ball)) continue;
+      if (!eye.intersectsSphere(ball) && !(caster && light?.intersectsSphere(ball))) continue;
       matrix.toArray(batch.positions, keep * 16);
       if (colour) {
         for (let k = 0; k < 3; k++) batch.colours[keep * 3 + k] = colour[i * 3 + k] ?? 1;

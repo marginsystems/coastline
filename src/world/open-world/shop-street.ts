@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -218,6 +219,7 @@ export function buildShopStreet(world: World) {
   );
   for (const item of batches) {
     item.mesh.castShadow = item !== awnings && item !== blades;
+    if (!item.attributes.length) rigidFixture(item.mesh);
     group.add(item.mesh);
   }
   const doors = street.doors.map((door) => ({ door, state: closedShopDoor() }));

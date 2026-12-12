@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { limitCanopyShadows } from './canopy-shadows.ts';
-import { canopyViews } from './canopy-views.ts';
+import { instanceViews, rigidFixture } from './instance-views.ts';
 
 function setup(withSun = true) {
   const scene = new THREE.Scene(), root = new THREE.Group();
@@ -23,7 +23,7 @@ function setup(withSun = true) {
   }
   limitCanopyShadows(mesh, 'palm');
   const before = scene.onBeforeRender, after = scene.onAfterRender;
-  const views = canopyViews(scene, [root], withSun ? sun : undefined);
+  const views = instanceViews(scene, [root], withSun ? sun : undefined);
   const start = (needsUpdate: boolean) => {
     const renderer = { shadowMap: { enabled: true, needsUpdate, autoUpdate: false } };
     Reflect.apply(scene.onBeforeRender, scene, [renderer, scene, camera]);
@@ -89,6 +89,55 @@ test('does not modify hidden vegetation, excluded layers or unregistered instanc
   start(false);
   assert.equal(mesh.count, 4);
   assert.equal(extra.count, 1);
+  end();
+  views.dispose();
+});
+
+test('rigid batches track moving slots and keep only shadow casters outside the eye', () => {
+  const { root, start, end, views, scene } = setup();
+  const fixture = rigidFixture(new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 4));
+  root.add(fixture);
+  root.position.x = -2;
+  scene.updateMatrixWorld();
+  const pose = new THREE.Matrix4();
+  for (const [i, x] of [-20, 22, 3, 7.3].entries()) {
+    fixture.setMatrixAt(i, pose.makeTranslation(x, 0, 0));
+    fixture.setColorAt(i, new THREE.Color(i, 0, 0));
+  }
+  const slots = () => Array.from({ length: fixture.count }, (_, i) => fixture.instanceColor?.getX(i));
+  const original = fixture.instanceMatrix.array;
+  start(true);
+  assert.deepEqual(slots(), [2, 3]);
+  end();
+  fixture.castShadow = true;
+  start(true);
+  assert.deepEqual(slots(), [1, 2, 3]);
+  start(false);
+  assert.deepEqual(slots(), [2, 3]);
+  views.restore();
+  assert.equal(fixture.instanceMatrix.array, original);
+  fixture.setMatrixAt(0, pose.makeScale(3, 1, 1).setPosition(-4.1, 0, 0));
+  fixture.setMatrixAt(2, pose.makeRotationX(1.5).setPosition(0, 0, 80));
+  start(false);
+  assert.deepEqual(slots(), [0, 3]);
+  end();
+  assert.deepEqual(slots(), [0, 1, 2, 3]);
+  fixture.getMatrixAt(2, pose);
+  assert.equal(pose.elements[14], 80);
+  views.dispose();
+});
+
+test('shader-specific slot data stays in place even when the corresponding mesh is out of view', () => {
+  const { root, start, end, views } = setup();
+  const geometry = new THREE.BoxGeometry();
+  geometry.setAttribute('aStyle', new THREE.InstancedBufferAttribute(new Float32Array([3, 4]), 1));
+  geometry.computeBoundingSphere();
+  const mesh = rigidFixture(new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 2));
+  mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(50, 0, 0));
+  root.add(mesh);
+  start(false);
+  assert.equal(mesh.count, 2);
+  assert.equal(mesh.frustumCulled, true);
   end();
   views.dispose();
 });

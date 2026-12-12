@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { surfaceMaps } from '../surfaces.ts';
 import { propShadows } from './prop-shadows.ts';
@@ -307,9 +308,9 @@ export function buildStreetRealism(world: World) {
     drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.148, 0.08, 0)));
     drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.009, 0)));
   }
-  group.add(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods'));
-  group.add(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false));
-  group.add(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false));
+  group.add(rigidFixture(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods')));
+  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false)));
+  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false)));
 
   const flagPoles: THREE.Matrix4[] = [];
   const flagArms: THREE.Matrix4[] = [];
@@ -344,7 +345,7 @@ export function buildStreetRealism(world: World) {
     umbColors.push(new THREE.Color(u.tint));
   }
   group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.019, 0.023, SHOPFRONT.parasolHeight, 10), ironMat, umbPoles, 'Cafe umbrella poles', false), plan.umbrellas));
-  group.add(bindParasols(world, moving, instanced(parasolGeometry(), fabricMat, umbCanopies, 'Cafe patio umbrellas', true, umbColors)));
+  group.add(rigidFixture(bindParasols(world, moving, instanced(parasolGeometry(), fabricMat, umbCanopies, 'Cafe patio umbrellas', true, umbColors))));
 
   const afFrames: THREE.Matrix4[] = [];
   const afBoards: THREE.Matrix4[] = [];

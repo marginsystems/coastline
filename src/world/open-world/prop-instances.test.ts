@@ -6,6 +6,7 @@ import { knockLoose } from '../../../sim/world/loose-props.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld, stepBreakableProps } from '../../../sim/world/world.ts';
 import { loosePoseMatrix } from './loose-prop-pose.ts';
+import { instanceViews } from './instance-views.ts';
 import { nearbyProps } from './prop-instances.ts';
 
 test('both halves of a meter retain the collider transform across culling and a second hit', () => {
@@ -15,9 +16,21 @@ test('both halves of a meter retain the collider transform across culling and a 
   const { prop, x, z } = meter;
   const view = nearbyProps(world, [meter]);
   const meshes = ['face', 'body'].map((name) => view.batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), name));
+  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.01, 80);
+  const scene = new THREE.Scene();
+  scene.add(view.group);
+  camera.layers.enableAll();
+  const views = instanceViews(scene, [view.group]);
   function verify() {
     const expected = loosePoseMatrix(prop, world.looseMotions.get(prop), new THREE.Matrix4());
     view.update(x, z);
+    for (const offset of [100, 0]) {
+      camera.position.set(expected.elements[12] + offset, expected.elements[13], expected.elements[14] + 8);
+      camera.updateMatrixWorld();
+      Reflect.apply(scene.onBeforeRender, scene, [{ shadowMap: { enabled: false } }, scene, camera]);
+      assert.ok(meshes.every(mesh => mesh.count === (offset ? 0 : 1)));
+      Reflect.apply(scene.onAfterRender, scene, []);
+    }
     for (const mesh of meshes) {
       assert.equal(mesh.count, 1);
       const actual = new THREE.Matrix4();
@@ -37,6 +50,7 @@ test('both halves of a meter retain the collider transform across culling and a 
   world.looseMotions.set(prop, knockLoose(prop, 4, 0, -1, 0, 4, world.looseMotions.get(prop)));
   for (let tick = 0; tick < 60; tick++) stepBreakableProps(world, DT);
   verify();
+  views.dispose();
 });
 
 test('a stationary viewer sees moving hardware enter and leave the batch', () => {

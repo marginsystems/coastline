@@ -661,7 +661,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const lodShows = (piece: Piece, end: number): boolean =>
     Math.hypot(piece.x - fade.centre.value.x, piece.z - fade.centre.value.y) < end;
   return {
-    group, overlays, balconies,
+    group, overlays, balconies, shopGroup: shopStreet.group,
     breakFacadeGlass(shot: FacadeShot, seconds: number) {
       const { tx, ty, tz } = shot;
       for (const { building, rooms } of visible) {

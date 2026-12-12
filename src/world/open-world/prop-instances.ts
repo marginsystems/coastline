@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import * as THREE from 'three';
 import { looseResting, type Knockable, type LooseMotion } from '../../../sim/world/loose-props.ts';
@@ -74,7 +75,7 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
     mesh.count = 0;
     mesh.name = name;
     mesh.layers.set(UNREFLECTED_LAYER);
-    mesh.frustumCulled = false;
+    rigidFixture(mesh);
     mesh.receiveShadow = true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(mesh);
