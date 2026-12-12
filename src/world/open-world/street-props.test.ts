@@ -43,8 +43,15 @@ test('every rendered street placement is a building, and each street collider ha
   for (const model of ['delivery-box', 'refuse-bin', 'cafe-chair', 'cafe-table', 'lot-bin'] as const) assert.ok(loose.some((prop) => prop.model === model), `no ${model} placed`);
   const s = world.scenery.sidewalk;
   const { street } = s;
-  const market = new Set(world.grocery?.bodies.values());
+  const registered = new Set(loose);
+  for (const prop of world.scenery.furniture.loose) {
+    assert.ok(loosePlacement(prop) || world.scenery.furniture.coffee.some(item => item.prop === prop), prop.model);
+  }
   const placed = new Set([
+    ...(world.grocery?.bodies.values() ?? []), ...world.scenery.furniture.loose,
+    ...world.scenery.furniture.coffee.map(item => item.prop),
+    ...world.scenery.beachLots.flatMap(lot => lot.bin ?? []),
+    ...world.scenery.cafePatios.flatMap(({ umbrellas }) => umbrellas.map(item => item.prop)),
     ...world.scenery.beds, ...world.scenery.furniture.fixtures,
     ...world.scenery.logs.map((spot) => spot.prop),
     ...world.scenery.stands.map((spot) => spot.prop), ...world.scenery.pier,
@@ -56,11 +63,9 @@ test('every rendered street placement is a building, and each street collider ha
       ...street.mailboxes, ...street.fencePosts, ...street.aFrames, ...street.newsboxes, ...street.utilities,
       ...s.rails, ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
   ]);
-  for (const prop of loose) {
-    if (market.has(prop)) continue;
-    const viewed = placed.has(prop) || loosePlacement(prop) !== null || world.scenery.furniture.coffee.some((item) => item.prop === prop) || world.scenery.beachLots.some((lot) => lot.bin === prop);
-    assert.ok(viewed, `${prop.model} has a collider but no view`);
-  }
+  for (const prop of placed) assert.ok(registered.has(prop), `${prop.model} at ${prop.x},${prop.z} has no collision body`);
+  for (const prop of loose) assert.ok(placed.has(prop), `${prop.model} has a collider but no view`);
+  assert.equal(registered.size, loose.length, 'an item was registered twice');
   for (const obstacle of world.scenery.obstacles) assert.ok(obstacle.kind in PROP_RESPONSE);
   assert.ok(world.scenery.furniture.fixtures.some((fixture) => fixture.model === 'parked-sedan'));
 });

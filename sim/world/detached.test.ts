@@ -18,11 +18,16 @@ function contact(world: World, x: number, y: number, z: number, tag: Breakaway |
       const at = { x: x - gap * dx, z: z - gap * dz };
       const hit = pushOutOfBlocks(world, at.x, at.z, radius, y, VEHICLES.coupe.height, { ...VEHICLES.coupe, yaw });
       if (hit && hit.nx * dx + hit.nz * dz < -0.85 && (fixtureFrom(hit) === tag || hit.loose === tag)) {
-        return { ...at, yaw, dx, dz };
+        return { ...at, yaw, dx, dz, nx: hit.nx, nz: hit.nz };
       }
     }
   }
   return null;
+}
+
+function fixturesIn(a: World): Breakaway[] {
+  return [...a.lampPosts, ...a.scenery.beachSigns, ...a.scenery.beachBarrels, ...a.scenery.hydrants,
+    ...Array.from(a.scenery.signalMasts.values()).flat()];
 }
 
 function settle(world: World) {
@@ -38,10 +43,8 @@ function decode(world: World, state: PropState) {
 test('each breakaway assembly slides, keeps walking contact and takes a second reversing hit with peer correction and late join', () => {
   const a = buildWorld(MALIBU), b = buildWorld(MALIBU), late = buildWorld(MALIBU);
   const out = createPropTracker(a), live = createPropTracker(b), join = createPropTracker(late);
-  const fixtures: Breakaway[] = [...a.lampPosts, ...a.scenery.beachSigns, ...a.scenery.beachBarrels, ...a.scenery.hydrants,
-    ...Array.from(a.scenery.signalMasts.values()).flat()];
   const pending = new Set(Object.keys(RELEASE_MASSES));
-  for (const source of fixtures) {
+  for (const source of fixturesIn(a)) {
     const kind = 'kind' in source ? source.kind : 'street-lamp';
     if (!pending.has(kind)) continue;
     const y = 'kind' in source ? source.y : source.base;
@@ -129,5 +132,35 @@ test('a sliding mailbox can dislodge a barrel while a light marker at the same s
       const slide = world.looseMotions.get(released);
       assert.ok(slide && looseResting(slide) && slide.x > barrel.x + 0.4);
     }
+  }
+});
+
+test('glancing, fast and reverse hits dislodge each breakaway above its normal speed threshold', () => {
+  for (const mode of ['glancing', 'fast', 'reverse']) {
+    const world = buildWorld(MALIBU);
+    const pending = new Set(Object.keys(RELEASE_MASSES));
+    for (const source of fixturesIn(world)) {
+      const kind = 'kind' in source ? source.kind : 'street-lamp';
+      if (!pending.has(kind)) continue;
+      const y = 'kind' in source ? source.y : source.base;
+      const at = contact(world, source.x, y, source.z, source);
+      if (!at) continue;
+      const car = createCar(world.loopTrack);
+      const speed = mode === 'fast' ? 42 : breakParameters(source).breakSpeed + 2;
+      const lateral = mode === 'glancing' ? speed * 1.5 : 0;
+      const yaw = at.yaw + (mode === 'reverse' ? Math.PI : 0);
+      const reverseSpeed = -(speed / (at.dx * -at.nx + at.dz * -at.nz));
+      const vx = mode === 'reverse' ? Math.sin(yaw) * reverseSpeed : -at.nx * speed + at.nz * lateral;
+      const vz = mode === 'reverse' ? Math.cos(yaw) * reverseSpeed : -at.nz * speed - at.nx * lateral;
+      const forwardSpeed = vx * Math.sin(yaw) + vz * Math.cos(yaw);
+      Object.assign(car, { x: at.x, z: at.z, yaw, vx, vz, forwardSpeed, speed: Math.hypot(vx, vz) });
+      if (mode === 'reverse') assert.ok(car.forwardSpeed < 0, kind);
+      assert.ok(-car.vx * at.nx - car.vz * at.nz > breakParameters(source).breakSpeed, kind);
+      collideCar(car, world, y);
+      const released = world.released.get(source);
+      assert.ok(released && world.looseMotions.has(released), mode + ' ' + kind);
+      pending.delete(kind);
+    }
+    assert.deepEqual([...pending], [], mode);
   }
 });

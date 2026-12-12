@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { OwaGameEvent } from '../net/owa-realtime.ts';
+import { parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from '../net/owa-realtime.ts';
 import { releaseFixture } from '../sim/world/detached.ts';
-import { knockLoose } from '../sim/world/loose-props.ts';
+import { knockLoose, LOOSE_PROPS } from '../sim/world/loose-props.ts';
 import { DT } from '../sim/clock.ts';
 import { buildWorld, stepBreakableProps } from '../sim/world/world.ts';
 import { createLampFall } from '../sim/world/lamp-fall.ts';
@@ -124,4 +124,36 @@ test('a released lamp uses the event budget, requires a nearby sender and keeps 
   const props = readPropStates(origin).map(encodePropState);
   assert.equal(other.handleBaseline({ layout: propLayout(origin), props }), props.length);
   assert.deepEqual(readPropStates(peer).map(encodePropState), props);
+});
+
+test('each movable family survives peer delivery, duplicate suppression and a fresh client baseline', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU), c = buildWorld(MALIBU);
+  const out = fakeNet('online'), replies = fakeNet('online');
+  const sender = createWorldSync(a, out.net), peer = createWorldSync(b, replies.net);
+  const joined = createWorldSync(c, fakeNet('online').net);
+  const sent = new Set<string>();
+  for (const prop of a.scenery.obstacles) {
+    if (prop.kind !== 'loose' && prop.kind !== 'bin') continue;
+    const model = prop.kind === 'bin' ? 'service-bin' : prop.model;
+    if (sent.has(model)) continue;
+    sent.add(model);
+    a.looseMotions.set(prop, knockLoose(prop, 0, 8, 0, -1, 8));
+    sender.step();
+    assert.equal(out.sent.length, 1, model);
+    const decoded = parseOwaGameEvent(JSON.parse(JSON.stringify(out.sent.shift())));
+    assert.ok(decoded && decoded.k === 'prop', model);
+    assert.ok(peer.handleEvent(decoded, prop), model);
+    assert.equal(peer.handleEvent(decoded, prop), false, model);
+  }
+  assert.deepEqual(sent, new Set(Object.keys(LOOSE_PROPS.masses)));
+  peer.step();
+  assert.equal(replies.sent.length, 0);
+  const snapshot = readPropStates(a).map(encodePropState);
+  const baseline = parseOwaWorld(JSON.parse(JSON.stringify({ layout: propLayout(a), props: snapshot })));
+  assert.ok(baseline);
+  assert.equal(joined.handleBaseline(baseline), sent.size);
+  assert.equal(joined.handleBaseline(baseline), 0);
+  for (const recipient of [b, c]) {
+    assert.deepEqual(readPropStates(recipient).map(encodePropState), baseline.props);
+  }
 });

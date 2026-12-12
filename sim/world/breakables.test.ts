@@ -47,9 +47,16 @@ function clearApproach(world: World, obstacle: StreetObstacle, roomBeyond = 0): 
   return null;
 }
 
-function ram(world: World, from: Approach, speed: number, bottom: number): CarState {
+function ram(world: World, from: Approach, speed: number, bottom: number, reverse = false, lateral = 0): CarState {
   const car = createCar(world.loopTrack);
-  Object.assign(car, { x: from.x, z: from.z, yaw: from.yaw, vx: Math.sin(from.yaw) * speed, vz: Math.cos(from.yaw) * speed });
+  const yaw = from.yaw + (reverse ? Math.PI : 0), forwardSpeed = reverse ? -speed : speed;
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const vx = dx * forwardSpeed + dz * lateral, vz = dz * forwardSpeed - dx * lateral;
+  Object.assign(car, { x: from.x, z: from.z, yaw, vx, vz, forwardSpeed, speed: Math.hypot(vx, vz) });
+  if (reverse) {
+    assert.ok(car.vx * Math.sin(car.yaw) + car.vz * Math.cos(car.yaw) < 0);
+    assert.ok(forward(car, from) > 0);
+  }
   collideCar(car, world, bottom);
   return car;
 }
@@ -134,6 +141,27 @@ function isolate(world: World, prop: Knockable): World {
 
 const modelOf = (prop: Knockable): string => prop.kind === 'bin' ? 'service-bin' : prop.model;
 
+function strikeAgain(world: World, prop: Knockable): boolean {
+  const motion = world.looseMotions.get(prop);
+  if (!motion || !looseResting(motion)) return false;
+  for (const part of looseShapes(prop, motion)) {
+    const { x, z } = part.centre;
+    for (let turn = 0; turn < 16; turn++) {
+      const yaw = turn * Math.PI / 8;
+      const dx = Math.sin(yaw), dz = Math.cos(yaw);
+      const bottom = motion.grade ?? prop.y;
+      for (let distance = REACH + Math.hypot(part.halfX, part.halfZ, part.halfY); distance > 0; distance -= 0.12) {
+        const pose = { x: x - dx * distance, z: z - dz * distance, yaw };
+        const hit = pushOutOfBlocks(world, pose.x, pose.z, REACH, bottom, BODY.height, { ...BODY, yaw });
+        if (hit?.loose !== prop || hit.nx * dx + hit.nz * dz > -0.55) continue;
+        ram(world, pose, 8, bottom);
+        return (world.looseMotions.get(prop)?.revision ?? 0) > motion.revision;
+      }
+    }
+  }
+  return false;
+}
+
 test('every loose prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
   const world = buildWorld(MALIBU);
   for (const model of KNOCKABLE_MODELS) {
@@ -149,6 +177,14 @@ test('every loose prop model is placed, stops a crawling car, and is knocked cle
       const crawl = ram(isolated, from, LOOSE_PROPS.knockSpeed * 0.7, prop.y);
       assert.ok(crawl.wallContact && forward(crawl, from) < LOOSE_PROPS.knockSpeed * 0.7, `${model} should block a crawl`);
       assert.equal(world.looseMotions.has(prop), false, `${model} must not be knocked by a crawl`);
+      for (const [speed, reverse, lateral] of [[4, false, 0], [42, false, 0], [8, true, 0], [4, false, 6]] as const) {
+        world.looseMotions.clear();
+        ram(isolated, from, speed, prop.y, reverse, lateral);
+        const hit = world.looseMotions.get(prop);
+        assert.ok(hit && hit.revision === 1, JSON.stringify({ model, speed, reverse, lateral }));
+        assert.ok(hit.vx * Math.sin(from.yaw) + hit.vz * Math.cos(from.yaw) > 0, model);
+      }
+      world.looseMotions.clear();
       const speed = 9;
       const car = ram(isolated, from, speed, prop.y);
       const motion = world.looseMotions.get(prop);
@@ -166,6 +202,7 @@ test('every loose prop model is placed, stops a crawling car, and is knocked cle
       assert.ok(settled.vx * Math.sin(from.yaw) + settled.vz * Math.cos(from.yaw) >= 0);
       const box = looseBox(prop, settled);
       assert.ok(pushOutOfBlocks(isolated, box.centre.x, box.centre.z, 0.35, box.bounds.minY, 1.78), `${model} stays solid on foot where it lands`);
+      assert.ok(strikeAgain(isolated, prop), model + ' repeat');
       checked = true;
       break;
     }
