@@ -13,6 +13,7 @@ import type { World } from '../sim/world.ts';
 import { OWA_RT, type OwaGameEvent } from '../net/owa-realtime.ts';
 import type { GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
+import { computeBulletWhiz, computeStereoPan, type ListenerAxes } from './audio/spatial-audio.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
 import { classifyBulletImpact } from './fx/ballistic-fx.ts';
@@ -289,6 +290,7 @@ export interface MultiplayerPvpDeps {
   readonly cameraRig: HybridCamera;
   dispatchEvents(events: readonly SimEvent[]): void;
   getRemotes(): readonly RemoteActorView[];
+  getListenerAxes?: () => ListenerAxes;
   onStreak?(streak: number): void;
 }
 
@@ -508,6 +510,14 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const dx = event.tx - event.ox;
         const dy = event.ty - event.oy;
         const dz = event.tz - event.oz;
+        const axes = deps.getListenerAxes ? deps.getListenerAxes() : { rightX: -Math.cos(me.player.yaw), rightZ: Math.sin(me.player.yaw) };
+        if (me.player.alive) {
+          const whiz = computeBulletWhiz(
+            event.ox, event.oy, event.oz, event.tx, event.ty, event.tz,
+            me.player.x, me.player.y, me.player.z, axes.rightX, axes.rightZ, event.w,
+          );
+          if (whiz) deps.combatSfx.playBulletWhiz?.(whiz.proximity, whiz.pan, whiz.supersonic);
+        }
         if (event.imp === 'a') {
           if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, 'flesh', event.hs === 1, deps.sim.world.groundAt(event.tx, event.tz));
           else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 5, 0xff6b5b);
@@ -524,9 +534,11 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           const floorY = surface === 'water' ? event.ty : groundY;
           if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper', floorY);
           else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
-          deps.combatSfx.playBulletImpact?.(surface, Math.hypot(event.tx - me.player.x, event.tz - me.player.z));
+          const impactPan = computeStereoPan(event.tx, event.tz, me.player.x, me.player.z, axes.rightX, axes.rightZ);
+          deps.combatSfx.playBulletImpact?.(surface, Math.hypot(event.tx - me.player.x, event.tz - me.player.z), impactPan);
         }
-        deps.combatSfx.playShot(event.w, Math.hypot(event.ox - me.player.x, event.oz - me.player.z));
+        const shotPan = computeStereoPan(event.ox, event.oz, me.player.x, me.player.z, axes.rightX, axes.rightZ);
+        deps.combatSfx.playShot(event.w, Math.hypot(event.ox - me.player.x, event.oz - me.player.z), 0, false, shotPan);
       } else if (event.k === 'hit' && myId && event.to === myId) {
         const minMs = WEAPONS[event.w].interval * 1000 * PVP_RULES.incomingHitMinRatio;
         const lastHit = incomingHitTimes.get(fromId) ?? -Infinity;
@@ -632,7 +644,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (dist >= PVP_RULES.hornHearingRange) return;
         incomingHornTimes.set(fromId, now);
         const vol = PVP_RULES.hornMaxVolume * (1 - dist / PVP_RULES.hornHearingRange);
-        deps.audio.play('horn', vol);
+        const axes = deps.getListenerAxes ? deps.getListenerAxes() : { rightX: -Math.cos(me.player.yaw), rightZ: Math.sin(me.player.yaw) };
+        const hornPan = computeStereoPan(sender.player.x, sender.player.z, me.player.x, me.player.z, axes.rightX, axes.rightZ);
+        deps.audio.play('horn', vol, 1, hornPan);
       } else if (event.k === 'boom') {
         if (!sender || Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.boomSenderReach) return;
         if (now - (incomingBoomTimes.get(fromId) ?? -Infinity) < PVP_RULES.boomCooldownMs) return;

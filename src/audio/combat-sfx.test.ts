@@ -26,6 +26,11 @@ test('combat sfx handles surface bullet impacts and shell clinks safely without 
   assert.doesNotThrow(() => sfx.playShellClink?.('road'));
   assert.doesNotThrow(() => sfx.playShellClink?.('sand'));
   assert.doesNotThrow(() => sfx.playShot('ar', 0, 0.85, true));
+  assert.doesNotThrow(() => sfx.playShot('sniper', 90, 0, false, -0.7));
+  assert.doesNotThrow(() => sfx.playExplosion(55, 0.6));
+  assert.doesNotThrow(() => sfx.playBulletWhiz?.(0.8, 0.55, true));
+  assert.doesNotThrow(() => sfx.playBulletWhiz?.(0.6, -0.45, false));
+  assert.doesNotThrow(() => sfx.triggerAdrenalineDuck?.(0.8));
   assert.doesNotThrow(() => sfx.playSuspensionThump?.(0.6, false));
   assert.doesNotThrow(() => sfx.playSuspensionThump?.(1, true));
 });
