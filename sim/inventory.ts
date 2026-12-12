@@ -1,3 +1,4 @@
+import { THROWABLE_DEFS, THROWABLE_KINDS, type ThrowableKind } from './throwables.ts';
 import { AMMO, RARITY_INDEX, WEAPONS, rarityDef, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
 
 export type HealId = 'small_hp' | 'large_hp' | 'medkit' | 'small_shield' | 'large_shield';
@@ -54,6 +55,8 @@ export interface Inventory {
   lastWeaponSlot: 0 | 1;
   ammo: Record<AmmoType, number>;
   heals: Record<HealId, number>;
+  throwables: Record<ThrowableKind, number>;
+  activeThrowable: ThrowableKind;
   cooldown: number;
   reloading: number;
   reloadTotal: number;
@@ -67,6 +70,8 @@ export function createInventory(): Inventory {
     lastWeaponSlot: 0,
     ammo: { light: 0, medium: 0, shells: 0, heavy: 0 },
     heals: { small_hp: 0, large_hp: 0, medkit: 0, small_shield: 0, large_shield: 0 },
+    throwables: { frag: 0, smoke: 0, emp: 0 },
+    activeThrowable: 'frag',
     cooldown: 0,
     reloading: 0,
     reloadTotal: 0,
@@ -83,6 +88,12 @@ export function giveFreeroamLoadout(inv: Inventory): void {
   inv.lastWeaponSlot = 0;
   inv.ammo = { light: 90, medium: 120, shells: 18, heavy: 6 };
   inv.heals = { small_hp: 2, large_hp: 0, medkit: 0, small_shield: 1, large_shield: 0 };
+  inv.throwables = {
+    frag: THROWABLE_DEFS.frag.startCount,
+    smoke: THROWABLE_DEFS.smoke.startCount,
+    emp: THROWABLE_DEFS.emp.startCount,
+  };
+  inv.activeThrowable = 'frag';
   inv.cooldown = 0;
   inv.reloading = 0;
   inv.reloadTotal = 0;
@@ -292,4 +303,35 @@ export function formatWeaponSwapPrompt(inv: Inventory, weapon: WeaponId, rarity:
   const replaced = inv.slots[replaceIdx];
   const repLabel = replaced ? WEAPONS[replaced.id].name : 'Weapon';
   return `[F] Swap ${rar} ${name} (replaces ${repLabel})`;
+}
+
+export function cycleThrowable(inv: Inventory): ThrowableKind {
+  const curIdx = THROWABLE_KINDS.indexOf(inv.activeThrowable);
+  for (let offset = 1; offset <= THROWABLE_KINDS.length; offset++) {
+    const candidate = THROWABLE_KINDS[(curIdx + offset) % THROWABLE_KINDS.length] ?? 'frag';
+    if (inv.throwables[candidate] > 0) {
+      inv.activeThrowable = candidate;
+      return candidate;
+    }
+  }
+  const next = THROWABLE_KINDS[(curIdx + 1) % THROWABLE_KINDS.length] ?? 'frag';
+  inv.activeThrowable = next;
+  return next;
+}
+
+export function addThrowable(inv: Inventory, kind: ThrowableKind, count: number): number {
+  const cap = THROWABLE_DEFS[kind].maxCarry;
+  const before = inv.throwables[kind];
+  inv.throwables[kind] = Math.min(cap, before + Math.max(0, Math.floor(count)));
+  return inv.throwables[kind] - before;
+}
+
+export function consumeThrowable(inv: Inventory, kind: ThrowableKind): boolean {
+  if (inv.throwables[kind] <= 0) return false;
+  inv.throwables[kind]--;
+  if (inv.throwables[kind] <= 0 && inv.activeThrowable === kind) {
+    const fallback = THROWABLE_KINDS.find((k) => inv.throwables[k] > 0);
+    if (fallback) inv.activeThrowable = fallback;
+  }
+  return true;
 }

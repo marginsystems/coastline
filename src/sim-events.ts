@@ -13,6 +13,7 @@ import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
 import { classifyBulletImpact, waterSurfaceHit } from './fx/ballistic-fx.ts';
+import type { ThrowableFx } from './fx/throwable-fx.ts';
 import { wreckShake, type VehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { CombatIndicators } from './hud/combat-indicators.ts';
@@ -31,6 +32,7 @@ export interface SimEventSink {
   readonly sim: CoastlineSim;
   readonly fx: WorldFx;
   readonly wrecks: VehicleWreckFx;
+  readonly throwableFx?: ThrowableFx;
   readonly rigPool: CharacterRigPool;
   readonly controls: Controls;
   readonly audio: GameAudio;
@@ -447,6 +449,34 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'bounty-claimed' && evt.actorId === 1) {
       s.combatSfx.playBountyClaimed();
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
+    } else if (evt.kind === 'throwable-bounce') {
+      const listener = s.sim.primaryHuman().player;
+      const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
+      const axes = listenerAxes(s, listener.yaw);
+      const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+      s.combatSfx.playGrenadeBounce?.(dist, pan, evt.speed);
+    } else if (evt.kind === 'throwable-detonate') {
+      const listener = s.sim.primaryHuman().player;
+      const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
+      const axes = listenerAxes(s, listener.yaw);
+      const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+      if (evt.throwable === 'frag') {
+        bigBlast(s, evt.x, evt.y, evt.z, false);
+      } else if (evt.throwable === 'smoke') {
+        s.combatSfx.playSmokeHiss?.(dist, pan);
+      } else {
+        s.throwableFx?.triggerEmpPulse(evt.x, evt.y, evt.z, evt.radius);
+        s.combatSfx.playEmpBlast?.(dist, pan);
+        s.cameraRig.shake(wreckShake(dist) * 0.72);
+      }
+    } else if (evt.kind === 'emp-stall') {
+      const me = s.sim.primaryHuman().player;
+      if (me.mode.kind === 'driving' && me.mode.vehicleId === evt.vehicleId) {
+        s.cameraRig.shakeCar(0.28);
+        s.hud.toast(`EMP HIT  ·  Engine stalled (${evt.duration.toFixed(1)}s)`, 'bad');
+      } else if (evt.copId !== null) {
+        s.hud.toast('EMP DISABLED CRUISER', 'best');
+      }
     } else if (evt.kind === 'supply-drop') {
       const me = s.sim.primaryHuman().player;
       s.hud.toast(formatSupplyDropToast(evt.stage, me.x, me.z, evt.x, evt.z), 'best');

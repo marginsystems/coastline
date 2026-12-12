@@ -3,6 +3,7 @@ import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { pickQuickHeal } from '../sim/inventory.ts';
 import { MOVE, type PlayerMode } from '../sim/player.ts';
+import { THROWABLE_DEFS } from '../sim/throwables.ts';
 import { CAR_TUNE_IDS } from '../sim/tuning.ts';
 import { VEHICLE_SIM, type Vehicle } from '../sim/vehicles.ts';
 import type { GameAudio } from './audio/audio.ts';
@@ -13,6 +14,7 @@ import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { Controls } from './input.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import type { Stage } from './render/stage.ts';
+import type { ThrowableController } from './throwable-controller.ts';
 
 const RUNTIME_KEYS = {
   hornVolume: 0.7,
@@ -93,6 +95,7 @@ export interface RuntimeKeyDeps {
   readonly setBuildKind: (next: BuildKind | null) => void;
   readonly getBuildRotSteps: () => number;
   readonly setBuildRotSteps: (next: number) => void;
+  readonly throwables?: ThrowableController;
 }
 
 export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
@@ -230,9 +233,27 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     } else if (onFoot && deps.getBuildKind() && e.code === 'KeyT') {
       deps.setBuildRotSteps((deps.getBuildRotSteps() + 1) & 3);
       deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume, RUNTIME_KEYS.rotateRate);
+    } else if (onFoot && !deps.getBuildKind() && e.code === 'KeyT') {
+      if (!deps.throwables?.startCook(deps.sim, deps.getBuildKind())) {
+        const cur = THROWABLE_DEFS[me.inv.activeThrowable];
+        deps.hud.toast(`Out of ${cur.name}s  ·  [9] Cycle`, 'bad');
+      }
+    } else if (onFoot && !deps.getBuildKind() && e.code === 'Digit9') {
+      deps.throwables?.cancelCook();
+      deps.controls.queueCommand({ kind: 'cycle-throwable' });
+      deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
     } else if (!driving && (e.code === 'KeyQ' || (RUNTIME_KEYS.weaponSlotCodes as readonly string[]).includes(e.code))) {
       deps.setBuildKind(null);
     }
+  });
+
+  deps.win.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyT' && deps.throwables?.cooking) {
+      deps.throwables.releaseCook(deps.controls);
+    }
+  });
+  deps.win.addEventListener('blur', () => {
+    deps.throwables?.cancelCook();
   });
 
   deps.canvas.addEventListener('mousedown', (e) => {

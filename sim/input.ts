@@ -1,4 +1,5 @@
 import type { BuildKind } from './building.ts';
+import type { ThrowableKind } from './throwables.ts';
 
 export const BTN = {
   FWD: 1 << 0,
@@ -43,7 +44,9 @@ export type SimCommand =
   | { readonly kind: 'repair' }
   | { readonly kind: 'tune'; readonly tuneId: 'street' | 'drift' | 'grip' }
   | { readonly kind: 'place-build'; readonly buildKind: BuildKind; readonly rotSteps: number }
-  | { readonly kind: 'hammer-swing' };
+  | { readonly kind: 'hammer-swing' }
+  | { readonly kind: 'cycle-throwable' }
+  | { readonly kind: 'throw-grenade'; readonly throwable: ThrowableKind; readonly cookSeconds: number };
 
 export interface InputFrame {
   readonly b: number;

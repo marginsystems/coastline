@@ -1,11 +1,10 @@
 import { ejectDriver } from './ejection.ts';
-import { createChassis } from './chassis.ts';
 import { createStreetFleet } from './street-fleet.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
 import { stepVehicleTransition } from './boarding.ts';
-import { applyPoliceEvents, BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
-import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
+import { applyPoliceEvents, BOUNTY_RULES, createBountyState, stepBounty, type BountyState } from './bounties.ts';
+import { BUILD_GRID, buildPieceBox, createBuildState, damageBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
@@ -13,18 +12,20 @@ import { DT, TICK_HZ } from './clock.ts';
 import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
+import { processHumanCommands, resolveThrowableEvents } from './game-commands.ts';
 import { createHasher } from './hash.ts';
 import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickQuickHeal, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
+import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
+import { createThrowableState, stepThrowables, type ThrowableState } from './throwables.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, resetVehicleToRoad, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -78,6 +79,7 @@ export interface CoastlineSim {
   readonly bots: BotActor[];
   readonly vehicles: Vehicle[];
   readonly builds: BuildState;
+  readonly throwables: ThrowableState;
   readonly supplyDrops: SupplyDropState;
   readonly bounty: BountyState;
   loot: LootState;
@@ -122,6 +124,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   const street = createStreetFleet(world, vehicles, police, options.traffic ?? []);
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
+  const throwables = createThrowableState();
   const supplyDrops = createSupplyDropState();
   const bounty = createBountyState();
   let loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(1), world);
@@ -241,6 +244,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     bots,
     vehicles,
     builds,
+    throwables,
     supplyDrops,
     bounty,
     get loot() { return loot; },
@@ -284,6 +288,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       rng = createRng(seed + sim.tick + (nextMode === 'br' ? 997 : 31));
       resetVehicles();
       street.reset();
+      throwables.projectiles.length = 0;
+      throwables.clouds.length = 0;
       const firstCar = vehicles[0]?.car ?? footProxyCar;
       clearHeat(police, world.malibu, firstCar);
       loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(10), world);
@@ -311,6 +317,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           h.inv.activeSlot = 1;
           h.inv.ammo = { light: 0, medium: 0, shells: 0, heavy: 0 };
           h.inv.heals = { small_hp: 0, large_hp: 0, medkit: 0, small_shield: 0, large_shield: 0 };
+          h.inv.throwables = { frag: 0, smoke: 0, emp: 0 };
+          h.inv.activeThrowable = 'frag';
           h.inv.using = null;
           h.inv.reloading = 0;
           placePlayerOnFoot(h.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, spot.yaw, true);
@@ -390,67 +398,9 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         if (target === sim.primaryHuman()) clearHeat(police, world.malibu, target.player);
       };
 
-      let modeRequest: GameMode | null = null;
-      for (const h of humans.values()) {
-        const frame = frames.get(h.id) ?? { b: 0, yaw: h.player.yaw, pitch: h.player.pitch };
-        if (frame.cmd?.kind === 'join-br' && mode !== 'br') modeRequest = 'br';
-        if (frame.cmd?.kind === 'leave-br' && mode !== 'freeroam') modeRequest = 'freeroam';
-        if (h.player.recovery > 0) continue;
-        if (frame.cmd?.kind === 'respawn' && mode === 'freeroam' && !h.player.alive) {
-          releaseHumanVehicle(h);
-          respawnFreeroamHuman(h);
-        }
-        if (frame.cmd?.kind === 'reset-car' && h.player.mode.kind === 'driving') {
-          const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) {
-            resetVehicleToRoad(v, world, vehicles);
-            events.push({ kind: 'vehicle-reset', actorId: h.id, vehicleId: v.id });
-            const rd = settleDriftScore(h.drift, false);
-            if (rd?.kind === 'fail') events.push({ kind: 'drift-failed', actorId: h.id, lost: rd.lost });
-          }
-        }
-        if (frame.cmd?.kind === 'recall-car' && h.player.mode.kind === 'on-foot' && h.player.alive && h.recallCooldown <= 0) {
-          const target = (h.lastVehicleId !== null ? vehicles.find((cand) => cand.id === h.lastVehicleId) : undefined) ?? vehicles[0];
-          const delivered = target !== undefined && recallVehicleNear(target, h.player.x, h.player.z, world, vehicles);
-          if (delivered) h.recallCooldown = BOUNTY_RULES.recallCooldownSeconds;
-          events.push({ kind: 'vehicle-recall', actorId: h.id, delivered });
-        }
-        if (frame.cmd?.kind === 'quick-heal' && h.player.mode.kind === 'on-foot' && h.player.alive && !h.player.ragdoll) {
-          const pick = pickQuickHeal(h.inv, h.player.hp, h.player.shield, MOVE.maxHp, MOVE.maxShield);
-          if (pick) tryStartHeal(h.inv, pick, h.player.hp, h.player.shield, MOVE.maxHp, MOVE.maxShield);
-        }
-        if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
-          const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; v.car.structure = createChassis(v.kind); clearHeat(police, world.malibu, v.car); }
-        }
-        if (frame.cmd?.kind === 'tune') { h.tuneId = frame.cmd.tuneId; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
-        if (frame.cmd?.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
-          if (h.materials >= BUILD_GRID.materialCost) {
-            const preview = computeBuildPreview(frame.cmd.buildKind, h.player.x, h.player.y, h.player.z, h.player.yaw, frame.cmd.rotSteps, world, builds, vehicles);
-            const placed = placeBuildPiece(builds, preview, h.id);
-            if (placed) {
-              h.materials -= BUILD_GRID.materialCost;
-              h.hammerSwingTimer = 0.28;
-              events.push({ kind: 'build-placed', pieceId: placed.id });
-            }
-          }
-        }
-        if (frame.cmd?.kind === 'hammer-swing' && h.player.mode.kind === 'on-foot' && h.player.alive && h.hammerSwingTimer <= 0) {
-          h.hammerSwingTimer = 0.36;
-          const cp = M.cos(h.player.pitch);
-          const dir = { x: M.sin(h.player.yaw) * cp, y: M.sin(h.player.pitch), z: M.cos(h.player.yaw) * cp };
-          const hitPiece = findBuildPieceInFront(builds, { x: h.player.x, y: h.player.y + BUILD_GRID.hammerEyeHeight, z: h.player.z }, dir, BUILD_GRID.hammerReach);
-          if (hitPiece) {
-            const broken = damageBuildPiece(builds, hitPiece.id, BUILD_GRID.hammerDamage);
-            h.materials += BUILD_GRID.harvestReward;
-            if (broken) events.push({ kind: 'build-broken', pieceId: hitPiece.id });
-            events.push({ kind: 'hammer', actorId: h.id, hit: true });
-          } else {
-            h.materials += 6;
-            events.push({ kind: 'hammer', actorId: h.id, hit: false });
-          }
-        }
-      }
+      const modeRequest = processHumanCommands(frames, events, {
+        mode, humans, vehicles, builds, throwables, police, world, releaseHumanVehicle, respawnFreeroamHuman,
+      });
 
       if (modeRequest) events.push(...sim.switchMode(modeRequest));
       const driverFrames = new Map<number, InputFrame>();
@@ -696,6 +646,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         events.push({ kind: 'supply-drop', stage: 'landed', x: landed.x, z: landed.z });
       }
 
+      const throwEvents = stepThrowables(throwables, world, DT);
+      if (throwEvents.length > 0) {
+        resolveThrowableEvents(throwEvents, events, {
+          mode, targets: allCombatTargets(), bots, vehicles, builds, police, loot, world, onEliminated: elimHandler,
+        });
+      }
+
       const targets = allCombatTargets();
       const targetViews: TargetView[] = targets.map((t) => ({ id: t.id, x: t.player.x, y: t.player.y, z: t.player.z, alive: t.player.alive, chute: t.player.chute }));
       const dropSites = supplyDrops.active.map((d) => ({ x: d.x, z: d.z }));
@@ -713,7 +670,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         if (bot.player.ragdoll) return;
         bot.inv.cooldown = Math.max(0, bot.inv.cooldown - DT);
         if (bot.inv.reloading > 0) { bot.inv.reloading -= DT; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
-        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, { freeroam: !brStorm, vehicles, builds, dropSites });
+        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, { freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds });
         world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
@@ -750,7 +707,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven), primary, driven ?? null, world, events);
+        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds), primary, driven ?? null, world, events);
         street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;

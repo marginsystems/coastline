@@ -5,6 +5,7 @@ import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
 import { MOVE, type PlayerMode } from '../../sim/player.ts';
 import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
+import { THROWABLE_DEFS, type ThrowableKind } from '../../sim/throwables.ts';
 import { WEAPONS, type WeaponId } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
 import { createSniperScope } from './sniper-scope.ts';
@@ -114,6 +115,12 @@ export interface OnFootHudAudioCues {
   onHealComplete(): void;
 }
 
+export interface ThrowableCookHud {
+  readonly kind: ThrowableKind;
+  readonly progress: number;
+  readonly remaining: number;
+}
+
 export interface OnFootHud {
   update(
     sim: CoastlineSim,
@@ -123,6 +130,7 @@ export interface OnFootHud {
     dt: number,
     objectiveOverride?: { readonly text: string; readonly kind: 'sprint' | 'drift' } | null,
     holdBreath?: boolean,
+    throwableCook?: ThrowableCookHud | null,
   ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
@@ -154,9 +162,14 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
   const sniperScope = createSniperScope(wrap);
   const reloadRing = el('div', 'of-reload-ring');
+  const cookRing = el('div', 'of-cook-ring');
+  const empStallPill = el('div', 'emp-stall-pill');
+  const empStallLabel = el('span', '', 'EMP STALLED');
+  const empStallTimer = el('span', 'emp-stall-timer', '0.0s');
+  empStallPill.append(empStallLabel, empStallTimer);
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · V Zoom · R Reload · F Car · N Phone · Z Build · Y Shoulder · P Lobby');
+  const lockHint = el('div', 'of-lock-hint', 'Click to aim · V Zoom · R Reload · T Throw · 9 Cycle · F Car · Z Build · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -169,6 +182,12 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const statsVal = el('span', 'of-stats', '$0 · 0K');
   const stanceTag = el('span', 'of-stance', '');
   const healNudge = el('span', 'of-heal-nudge', '');
+  const throwBadge = el('div', 'of-throwable-badge');
+  throwBadge.dataset['kind'] = 'frag';
+  const throwKey = el('span', 'of-throwable-key', 'T');
+  const throwName = el('span', 'of-throwable-name', 'FRAG');
+  const throwCount = el('span', 'of-throwable-count', '×2');
+  throwBadge.append(throwKey, throwName, throwCount);
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -177,7 +196,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, stanceTag, healNudge);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, throwBadge, stanceTag, healNudge);
 
   const hotbar = el('div', 'of-hotbar');
   interface HotbarSlotCache {
@@ -216,8 +235,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[T] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(crosshair, reloadRing, hitmarker, lockHint, bottom);
-  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, feed, wrap);
+  wrap.append(crosshair, reloadRing, cookRing, hitmarker, lockHint, bottom);
+  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, empStallPill, feed, wrap);
 
   let hitTimer = 0;
   let dmgAlpha = 0;
@@ -262,6 +281,15 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let lastBuildKind: BuildKind | null = null;
   let lastPromptShow = false;
   let lastPromptText = '';
+  let lastThrowKind: ThrowableKind = 'frag';
+  let lastThrowCount = '';
+  let lastThrowEmpty = false;
+  let lastThrowCooking = false;
+  let lastCookShow = false;
+  let lastCookUrgent = false;
+  let lastCookPct = '';
+  let lastEmpShow = false;
+  let lastEmpText = '';
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -298,7 +326,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, ads, dt, objectiveOverride = null, holdBreath = false) {
+    update(sim, buildKind, locked, ads, dt, objectiveOverride = null, holdBreath = false, throwableCook = null) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -340,6 +368,19 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       }
 
       const deadShow = !p.alive;
+      const drivenVeh = p.mode.kind === 'driving'
+        ? sim.vehicles.find((v) => v.id === (p.mode.kind === 'driving' ? p.mode.vehicleId : -1)) ?? null
+        : null;
+      const empRemain = drivenVeh?.empStallTimer ?? 0;
+      const empShow = empRemain > 0.05;
+      if (empShow !== lastEmpShow) {
+        lastEmpShow = empShow;
+        empStallPill.classList.toggle('show', empShow);
+      }
+      if (empShow) {
+        const nextEmp = `${empRemain.toFixed(1)}s`;
+        if (nextEmp !== lastEmpText) { lastEmpText = nextEmp; empStallTimer.textContent = nextEmp; }
+      }
       if (deadShow) {
         const left = sim.mode === 'freeroam' ? Math.max(0.1, SIM_RULES.freeroamRespawnSeconds - h.respawnTimer) : null;
         const deadText = formatEliminatedBanner(lastRecap, left);
@@ -618,6 +659,31 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         }
       }
       const nextBuildShow = buildKind !== null;
+      const activeT = throwableCook ? throwableCook.kind : h.inv.activeThrowable;
+      const tCount = h.inv.throwables[activeT] ?? 0;
+      const nextThrowEmpty = tCount <= 0;
+      const nextThrowCooking = throwableCook !== null;
+      if (activeT !== lastThrowKind) {
+        lastThrowKind = activeT;
+        throwBadge.dataset['kind'] = activeT;
+        throwName.textContent = THROWABLE_DEFS[activeT].short;
+        cookRing.dataset['kind'] = activeT;
+      }
+      const nextThrowText = `×${tCount}`;
+      if (nextThrowText !== lastThrowCount) { lastThrowCount = nextThrowText; throwCount.textContent = nextThrowText; }
+      if (nextThrowEmpty !== lastThrowEmpty) { lastThrowEmpty = nextThrowEmpty; throwBadge.classList.toggle('empty', nextThrowEmpty); }
+      if (nextThrowCooking !== lastThrowCooking) { lastThrowCooking = nextThrowCooking; throwBadge.classList.toggle('cooking', nextThrowCooking); }
+      const cookShow = nextThrowCooking && activeOnFoot && p.alive;
+      if (cookShow !== lastCookShow) { lastCookShow = cookShow; cookRing.classList.toggle('show', cookShow); }
+      if (cookShow && throwableCook) {
+        const nextCookPct = `${Math.max(0, Math.min(100, throwableCook.progress * 100)).toFixed(1)}%`;
+        if (nextCookPct !== lastCookPct) { lastCookPct = nextCookPct; cookRing.style.setProperty('--p', nextCookPct); }
+        const urgent = throwableCook.remaining <= 0.7;
+        if (urgent !== lastCookUrgent) { lastCookUrgent = urgent; cookRing.classList.toggle('urgent', urgent); }
+      } else if (lastCookUrgent) {
+        lastCookUrgent = false;
+        cookRing.classList.remove('urgent');
+      }
       if (nextBuildShow !== lastBuildShow) {
         lastBuildShow = nextBuildShow;
         buildBar.classList.toggle('show', nextBuildShow);

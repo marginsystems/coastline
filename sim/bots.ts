@@ -7,6 +7,7 @@ import { activeWeapon, createInventory, giveFreeroamLoadout, type Inventory } fr
 import { createPlayerState, MOVE, placePlayerOnFoot, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { LootState } from './loot.ts';
+import { isSegmentBlockedBySmoke, type SmokeCloud } from './throwables.ts';
 import type { Vehicle } from './vehicles.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { outsideZone, type ZoneState } from './zone.ts';
@@ -238,6 +239,7 @@ export interface BotContext {
   readonly vehicles?: readonly Vehicle[];
   readonly builds?: BuildState | null;
   readonly dropSites?: readonly { readonly x: number; readonly z: number }[];
+  readonly smokeClouds?: readonly SmokeCloud[];
 }
 
 export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
@@ -340,6 +342,13 @@ function hasClearSight(
       const tb = rayHitsBuildPiece(origin, dir, len - 0.6, bp);
       if (tb !== null) return false;
     }
+  }
+  if (ctx?.smokeClouds && ctx.smokeClouds.length > 0) {
+    if (isSegmentBlockedBySmoke(
+      origin.x, origin.y, origin.z,
+      origin.x + dir.x * len, origin.y + dir.y * len, origin.z + dir.z * len,
+      ctx.smokeClouds,
+    )) return false;
   }
   return true;
 }

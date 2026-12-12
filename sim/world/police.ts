@@ -1,6 +1,7 @@
 import { createChassis, strikeBody, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
 import { clamp, wrapAngle } from '../math.ts';
+import { isSegmentBlockedBySmoke, type SmokeCloud } from '../throwables.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
 import { nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
@@ -11,6 +12,7 @@ export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
 
 export interface Cop {
   deployed?: boolean;
+  empStallSeconds?: number;
   structure?: Chassis;
   readonly id: number;
   x: number;
@@ -389,13 +391,32 @@ function separateCops(cops: readonly Cop[], world: World): void {
   }
 }
 
-export function stepPolice(police: Police, world: World, car: CarState, dt: number, random: () => number, bottom = 0, onFoot = false): PoliceEvent[] {
+export function stepPolice(
+  police: Police,
+  world: World,
+  car: CarState,
+  dt: number,
+  random: () => number,
+  bottom = 0,
+  onFoot = false,
+  smokeClouds?: readonly SmokeCloud[],
+): PoliceEvent[] {
   const events: PoliceEvent[] = [];
   const heat = police.heat;
   let leashed: Cop[] | null = null;
   for (const cop of police.cops) {
     snapPrevious(cop);
     cop.hitCooldown = Math.max(0, cop.hitCooldown - dt);
+    if (cop.empStallSeconds && cop.empStallSeconds > 0) {
+      cop.empStallSeconds = Math.max(0, cop.empStallSeconds - dt);
+      const coast = Math.exp(-3.6 * dt);
+      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+      cop.speed *= coast;
+      cop.slip *= coast;
+      pushCopOutOfBlocks(cop, world);
+      continue;
+    }
     if (cop.mode === 'wrecked') {
       cop.speed *= Math.exp(-3 * dt);
       cop.x += Math.sin(cop.yaw) * cop.speed * dt;
@@ -512,7 +533,19 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
   }
   const range = sightRange(heat.level);
   const chasers = police.cops.filter((cop) => cop.mode === 'chase');
-  const seen = chasers.some((cop) => Math.hypot(cop.x - car.x, cop.z - car.z) < range);
+  const hasSmoke = Boolean(smokeClouds && smokeClouds.length > 0);
+  const seen = chasers.some((cop) => {
+    if ((cop.empStallSeconds ?? 0) > 0) return false;
+    if (Math.hypot(cop.x - car.x, cop.z - car.z) >= range) return false;
+    if (hasSmoke && smokeClouds) {
+      return !isSegmentBlockedBySmoke(
+        cop.x, bottom + 1.2, cop.z,
+        car.x, bottom + 1.2, car.z,
+        smokeClouds,
+      );
+    }
+    return true;
+  });
   heat.evadeSeconds = seen ? 0 : heat.evadeSeconds + dt;
   if (heat.level === 1) {
     heat.bustSeconds = Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
