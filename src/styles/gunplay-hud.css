@@ -1,3 +1,8 @@
+.of-wood,
+.of-stats {
+  white-space: nowrap;
+}
+
 .of-fire-mode-pill {
   display: inline-flex;
   align-items: center;

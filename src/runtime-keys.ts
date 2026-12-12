@@ -1,7 +1,8 @@
 import { BUILD_GRID, computeBuildPreview, type BuildKind } from '../sim/building.ts';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import type { CoastlineSim } from '../sim/game.ts';
-import { pickQuickHeal } from '../sim/inventory.ts';
+import { availableFireModes, cycleFireMode, defaultFireMode, fireModeLabel } from '../sim/gunplay.ts';
+import { activeWeapon, pickQuickHeal } from '../sim/inventory.ts';
 import { MOVE, type PlayerMode } from '../sim/player.ts';
 import { THROWABLE_DEFS } from '../sim/throwables.ts';
 import { CAR_TUNE_IDS } from '../sim/tuning.ts';
@@ -239,6 +240,15 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
         deps.hud.toast(`Out of ${cur.name}s  ·  [9] Cycle`, 'bad');
       } else {
         deps.throwables?.startCook(deps.sim, deps.getBuildKind());
+      }
+    } else if (onFoot && !deps.getBuildKind() && e.code === 'Backquote') {
+      const w = activeWeapon(me.inv);
+      if (w && availableFireModes(w.id).length > 1) {
+        const curMode = me.gunplay.weaponId === w.id ? me.gunplay.fireMode : defaultFireMode(w.id);
+        const nextMode = cycleFireMode(w.id, curMode);
+        deps.controls.queueCommand({ kind: 'cycle-fire-mode' });
+        deps.audio.play('ui-click', RUNTIME_KEYS.clickVolume);
+        deps.hud.toast(`Fire Mode  ·  ${fireModeLabel(nextMode)}`, 'good');
       }
     } else if (onFoot && !deps.getBuildKind() && e.code === 'Digit9') {
       deps.throwables?.cancelCook();

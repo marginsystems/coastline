@@ -7,16 +7,16 @@ import { applyPoliceEvents, BOUNTY_RULES, createBountyState, stepBounty, type Bo
 import { BUILD_GRID, buildPieceBox, createBuildState, damageBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
 import { M } from './dmath.ts';
-import { clamp } from './math.ts';
 import { DT, TICK_HZ } from './clock.ts';
 import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
-import { processHumanCommands, resolveThrowableEvents } from './game-commands.ts';
+import { processHumanCommands, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
+import { createGunplayState, type GunplayState } from './gunplay.ts';
 import { createHasher } from './hash.ts';
 import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
+import { completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -27,12 +27,12 @@ import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-imp
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
 import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
-import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
+import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
-import { alertBot, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
+import { botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
 export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
@@ -50,7 +50,7 @@ export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
   kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
-  recoilPitch: number; recoilYaw: number; bloom: number; stormCarry: number; place: number;
+  recoilPitch: number; recoilYaw: number; swayPitch: number; swayYaw: number; bloom: number; readonly gunplay: GunplayState; stormCarry: number; place: number;
   garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
 }
 
@@ -153,7 +153,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
       lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
-      recoilPitch: 0, recoilYaw: 0, bloom: 0, stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
+      recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
     };
   };
 
@@ -421,12 +421,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         h.recallCooldown = Math.max(0, h.recallCooldown - DT);
         h.recoilPitch *= recoilPitchDecay;
         h.recoilYaw *= recoilYawDecay;
-        h.bloom = Math.max(0, h.bloom - 0.08 * DT);
 
-        if (h.inv.reloading > 0) {
-          h.inv.reloading -= DT;
-          if (h.inv.reloading <= 0) finishReload(h.inv);
-        }
+        const reloadBeforeSwap = h.inv.reloading > 0;
         if (h.inv.using) {
           if (!p.alive) h.inv.using = null;
           else h.inv.using.remaining -= DT;
@@ -445,12 +441,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           } else selectHotbar(h.inv, slotReq);
         }
         if ((frame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(h.inv);
-        if ((frame.b & BTN.RELOAD_P) !== 0 && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {
-          if (startReload(h.inv)) {
-            const w = activeWeapon(h.inv);
-            if (w) events.push({ kind: 'reload', actorId: h.id, weapon: w.id, duration: h.inv.reloadTotal });
-          }
-        }
+        if (reloadBeforeSwap && h.inv.reloading <= 0) events.push({ kind: 'reload-cancel', actorId: h.id });
+        stepHumanReload(h, frame, events);
 
         if (p.ragdoll) {
           stepPlayerRagdoll(p, world, DT);
@@ -546,46 +538,11 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             tryStartHeal(h.inv, healSlot, p.hp, p.shield, MOVE.maxHp, MOVE.maxShield);
           }
 
-          const activeW = activeWeapon(h.inv);
-          const canShoot = activeW && p.chute === 'none' && !p.swimming && !p.mantle && (mode === 'freeroam' || sim.brElapsed >= SIM_RULES.brGraceSeconds);
-          const trigger = activeW ? (WEAPONS[activeW.id].auto ? (frame.b & BTN.FIRE) !== 0 : (frame.b & BTN.FIRE_P) !== 0) : false;
-          if (canShoot && trigger && activeW) {
-            if (activeW.mag <= 0 && h.inv.reloading <= 0) {
-              if (startReload(h.inv)) events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
-              else if ((frame.b & BTN.FIRE_P) !== 0) events.push({ kind: 'dry-fire', actorId: h.id });
-            } else {
-              const eventsBeforeShot = events.length;
-              const adsHeld = (frame.b & BTN.ADS) !== 0;
-              const fired = fireActorWeapon(
-                h, allCombatTargets(), adsHeld, h.bloom, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events,
-                { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw }, builds,
-                h.id === 1 ? sim.remoteShotClip : null,
-              );
-              if (fired) {
-                const def = WEAPONS[activeW.id];
-                const adsScale = adsHeld ? 0.72 : 1;
-                h.recoilPitch = Math.min(0.28, h.recoilPitch + def.recoilUp * adsScale);
-                h.recoilYaw = clamp(h.recoilYaw + rng.range(-def.recoilSide, def.recoilSide) * adsScale, -0.1, 0.1);
-                h.bloom = Math.min(0.042, h.bloom + 0.0045);
-                if (activeW.mag <= 0 && startReload(h.inv)) {
-                  events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
-                }
-                let hitCop = false, copWrecked = false, hitCivilian = false;
-                for (let ei = eventsBeforeShot; ei < events.length; ei++) {
-                  const ev = events[ei];
-                  if (ev?.kind === 'hit') { const hitBot = bots.find((b) => b.id === ev.targetId); if (hitBot) alertBot(hitBot, p.x, p.z); else if (street.patrols.isOfficer(ev.targetId)) hitCop = true; }
-                  else if (ev?.kind === 'vehicle-hit') { if (ev.copId !== null) hitCop = true; else hitCivilian = true; }
-                  else if (ev?.kind === 'cop-wrecked') copWrecked = true;
-                }
-                if (mode === 'freeroam' && copWrecked) { h.cash += BOUNTY_RULES.copTakedownReward; events.push({ kind: 'cash', actorId: h.id, delta: BOUNTY_RULES.copTakedownReward, reason: 'Cruiser Takedown' }); }
-                if (mode === 'freeroam' && (copWrecked || hitCop || hitCivilian)) {
-                  const seen = copWrecked || hitCop || copWitnesses(police, p.x, p.z, SIM_RULES.witnessRange);
-                  const crime = reportCrime(police, copWrecked ? 'wrecked-cop' : hitCop ? 'hit-cop' : 'hit-traffic', seen);
-                  if (crime?.kind === 'wanted') events.push({ kind: 'wanted', level: crime.level });
-                }
-              }
-            }
-          }
+          stepHumanFire(h, frame, events, {
+            mode, brElapsed: sim.brElapsed, brGraceSeconds: SIM_RULES.brGraceSeconds, witnessRange: SIM_RULES.witnessRange,
+            targets: allCombatTargets, bots, vehicles, builds, police, loot, world, rng,
+            isOfficer: (id) => street.patrols.isOfficer(id), remoteShotClip: sim.remoteShotClip, onEliminated: elimHandler,
+          });
         }
       }
 

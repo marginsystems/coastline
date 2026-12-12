@@ -8,6 +8,7 @@ import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import { lowAmmoCue, type CombatSfx } from './audio/combat-sfx.ts';
+import type { ReloadAudio } from './audio/reload-audio.ts';
 import { computeBulletWhiz, computeStereoPan, type ListenerAxes } from './audio/spatial-audio.ts';
 import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
@@ -37,6 +38,7 @@ export interface SimEventSink {
   readonly controls: Controls;
   readonly audio: GameAudio;
   readonly combatSfx: CombatSfx;
+  readonly reloadAudio?: ReloadAudio;
   readonly hud: RainlineHud;
   readonly onFootHud: OnFootHud;
   readonly damageNumbers: DamageNumbers;
@@ -301,9 +303,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
       const target = s.sim.humans.get(evt.targetId)?.player ?? s.sim.bots.find((b) => b.id === evt.targetId)?.player;
       s.damageNumbers.spawn(`actor-${evt.targetId}`, evt.x, evt.y, evt.z, evt.damage, tier, target);
-      s.onFootHud.flashHit(evt.kill ? 'kill' : evt.headshot ? 'head' : 'body');
-      s.combatSfx.playHit(evt.headshot, evt.kill);
-      if (evt.shieldBroken) s.combatSfx.playShieldBreak();
+      s.onFootHud.flashHit(evt.kill ? 'kill' : evt.headshot ? 'head' : evt.shieldBroken ? 'shieldBreak' : evt.shieldHit ? 'shield' : 'body');
+      if (!evt.kill) s.combatSfx.playHit(evt.headshot, false);
+      if (evt.shieldHit || evt.shieldBroken) {
+        if (s.reloadAudio) s.reloadAudio.playShieldHit(evt.shieldBroken);
+        else if (evt.shieldBroken) s.combatSfx.playShieldBreak();
+      }
     } else if (evt.kind === 'vehicle-hit') {
       if (evt.vehicleId > 0) s.onVehicleShot?.(evt.vehicleId, evt.x, evt.z, evt.damage, evt.destroyed);
       if (evt.shooterId === 1) {
@@ -373,7 +378,16 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.onAdrenalineDuck?.(SIM_EVENT_TUNE.criticalHpDuckStrength);
       }
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
-      s.combatSfx.playReload(evt.duration);
+      if (s.reloadAudio) s.reloadAudio.startReload(evt.weapon, evt.duration);
+      else s.combatSfx.playReload(evt.duration);
+    } else if (evt.kind === 'reload-cancel' && evt.actorId === 1) {
+      s.reloadAudio?.cancelReload();
+    } else if (evt.kind === 'reload-shell' && evt.actorId === 1) {
+      s.reloadAudio?.playShellInsert();
+    } else if (evt.kind === 'active-reload' && evt.actorId === 1) {
+      if (evt.perfect) s.reloadAudio?.cancelReload();
+      s.reloadAudio?.playActiveReload(evt.perfect);
+      s.hud.toast(evt.perfect ? 'PERFECT RELOAD' : 'RELOAD JAMMED', evt.perfect ? 'best' : 'bad');
     } else if (evt.kind === 'dry-fire' && evt.actorId === 1) {
       s.combatSfx.playDryFire();
     } else if (evt.kind === 'kill') {
@@ -398,6 +412,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.onStreak?.(evt.streak);
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
       s.onClearBuild();
+      s.reloadAudio?.cancelReload();
       if (typeof document !== 'undefined') document.exitPointerLock?.();
       s.combatSfx.playDoor(false);
       s.audio.play('engine-start', MIX.engineStart);

@@ -2,14 +2,31 @@ import { alertBot, type BotActor } from './bots.ts';
 import { BOUNTY_RULES, recallVehicleNear } from './bounties.ts';
 import { BUILD_GRID, computeBuildPreview, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createChassis } from './chassis.ts';
-import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts';
+import { applyCombatDamage, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
+import { DT } from './clock.ts';
 import { M } from './dmath.ts';
+import { clamp } from './math.ts';
 import { settleDriftScore } from './drift-score.ts';
+import {
+  ACTIVE_RELOAD,
+  availableFireModes,
+  computeShotBallistics,
+  cycleFireMode,
+  evaluateActiveReload,
+  GUNPLAY_TUNE,
+  resetGunplayForWeapon,
+  SHELL_RELOAD,
+  stepGunplay,
+  stepShellReload,
+} from './gunplay.ts';
 import type { GameMode, HumanActor } from './game.ts';
-import type { InputFrame } from './input.ts';
-import { consumeThrowable, cycleThrowable, pickQuickHeal, tryStartHeal } from './inventory.ts';
+import { BTN, type InputFrame } from './input.ts';
+import { activeWeapon, clearReloadState, consumeThrowable, cycleThrowable, finishReload, pickQuickHeal, startReload, tryStartHeal } from './inventory.ts';
 import type { LootState } from './loot.ts';
 import { launchPlayerRagdoll, MOVE } from './player.ts';
+import type { Rng } from './rng.ts';
+import type { Vec3 } from './vec.ts';
+import { rarityDef, WEAPONS } from './weapons.ts';
 import {
   computeThrowVelocity,
   fragDamageFalloff,
@@ -117,6 +134,13 @@ export function processHumanCommands(
       } else {
         h.materials += 6;
         events.push({ kind: 'hammer', actorId: h.id, hit: false });
+      }
+    } else if (cmd.kind === 'cycle-fire-mode' && h.player.mode.kind === 'on-foot' && h.player.alive) {
+      const w = activeWeapon(h.inv);
+      if (w && availableFireModes(w.id).length > 1) {
+        h.gunplay.fireMode = cycleFireMode(w.id, h.gunplay.fireMode);
+        h.gunplay.burstRemaining = 0;
+        h.gunplay.burstTimer = 0;
       }
     } else if (cmd.kind === 'cycle-throwable' && h.player.mode.kind === 'on-foot' && h.player.alive) {
       cycleThrowable(h.inv);
@@ -359,4 +383,175 @@ export function resolveThrowableEvents(
       }
     }
   }
+}
+
+export function stepHumanReload(h: HumanActor, frame: InputFrame, events: SimEvent[]): void {
+  const p = h.player;
+  const reloadingBefore = h.inv.reloading > 0;
+  let completed = false;
+  if (h.inv.reloading > 0) {
+    const curW = activeWeapon(h.inv);
+    if (!p.alive || p.mode.kind !== 'on-foot' || !curW) {
+      clearReloadState(h.inv);
+    } else if (h.inv.shellReloading && curW.id === 'shotgun') {
+      const def = WEAPONS.shotgun;
+      const rMult = Math.max(0.5, rarityDef(curW.rarity).reloadMult);
+      const sh = stepShellReload(h.inv.reloading, curW.mag, def.mag, h.inv.ammo[def.ammo], DT / rMult);
+      if (sh.shellsLoaded > 0) {
+        curW.mag += sh.shellsLoaded;
+        h.inv.ammo[def.ammo] -= sh.shellsLoaded;
+        events.push({ kind: 'reload-shell', actorId: h.id });
+      }
+      if (sh.done) {
+        clearReloadState(h.inv);
+        completed = true;
+      } else {
+        h.inv.reloading = sh.timer;
+        if (sh.shellsLoaded > 0) h.inv.reloadTotal = SHELL_RELOAD.perShellSec;
+      }
+    } else {
+      h.inv.reloading -= DT;
+      if (h.inv.reloading <= 0) {
+        finishReload(h.inv);
+        completed = true;
+      }
+    }
+  }
+  if ((frame.b & BTN.RELOAD_P) !== 0 && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll) {
+    if (h.inv.reloading > 0 && !h.inv.shellReloading && h.inv.reloadTotal > 0) {
+      const prog = 1 - h.inv.reloading / h.inv.reloadTotal;
+      const verdict = evaluateActiveReload(prog, Boolean(h.inv.activeReloadAttempted));
+      if (verdict === 'perfect') {
+        h.inv.activeReloadAttempted = true;
+        h.inv.activeReloadResult = 'perfect';
+        h.inv.reloading *= ACTIVE_RELOAD.perfectRemainScale;
+        events.push({ kind: 'active-reload', actorId: h.id, perfect: true });
+      } else if (verdict === 'jam') {
+        h.inv.activeReloadAttempted = true;
+        h.inv.activeReloadResult = 'jam';
+        h.inv.reloading += ACTIVE_RELOAD.jamPenaltySec;
+        h.inv.reloadTotal += ACTIVE_RELOAD.jamPenaltySec;
+        events.push({ kind: 'active-reload', actorId: h.id, perfect: false });
+      }
+    } else if (startReload(h.inv, true)) {
+      const w = activeWeapon(h.inv);
+      if (w && !h.inv.shellReloading) events.push({ kind: 'reload', actorId: h.id, weapon: w.id, duration: h.inv.reloadTotal });
+    }
+  }
+  if (reloadingBefore && !completed && h.inv.reloading <= 0) {
+    events.push({ kind: 'reload-cancel', actorId: h.id });
+  }
+}
+
+export interface HumanFireContext {
+  readonly mode: GameMode;
+  readonly brElapsed: number;
+  readonly brGraceSeconds: number;
+  readonly witnessRange: number;
+  readonly targets: () => CombatTarget[];
+  readonly bots: readonly BotActor[];
+  readonly vehicles: readonly Vehicle[];
+  readonly builds: BuildState;
+  readonly police: Police;
+  readonly loot: LootState;
+  readonly world: World;
+  readonly rng: Rng;
+  readonly isOfficer: (id: number) => boolean;
+  readonly remoteShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null;
+  readonly onEliminated: (killerId: number, victimId: number) => void;
+}
+
+export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent[], ctx: HumanFireContext): void {
+  const p = h.player;
+  const activeW = activeWeapon(h.inv);
+  if (activeW && h.gunplay.weaponId !== activeW.id) resetGunplayForWeapon(h.gunplay, activeW.id);
+  const adsHeld = (frame.b & BTN.ADS) !== 0 && h.inv.reloading <= 0 && activeW !== null;
+  const holdBreath = (frame.b & BTN.SPRINT) !== 0;
+  const canShoot = activeW && p.chute === 'none' && !p.swimming && !p.mantle && (ctx.mode === 'freeroam' || ctx.brElapsed >= ctx.brGraceSeconds);
+  if (!canShoot || !activeW || h.inv.reloading > 0) h.gunplay.burstRemaining = 0;
+  if (canShoot && activeW && activeW.id === 'shotgun' && h.inv.shellReloading && activeW.mag > 0 && (frame.b & BTN.FIRE_P) !== 0) {
+    clearReloadState(h.inv);
+    events.push({ kind: 'reload-cancel', actorId: h.id });
+  }
+  if (canShoot && activeW && h.gunplay.fireMode === 'burst' && (frame.b & BTN.FIRE_P) !== 0 && h.gunplay.burstRemaining <= 0 && h.inv.cooldown <= 0 && h.inv.reloading <= 0) {
+    h.gunplay.burstRemaining = GUNPLAY_TUNE.burstCount;
+    h.gunplay.burstTimer = 0;
+  }
+  const trigger = activeW
+    ? h.gunplay.fireMode === 'auto'
+      ? (frame.b & BTN.FIRE) !== 0
+      : h.gunplay.fireMode === 'burst'
+        ? (h.gunplay.burstRemaining > 0 && h.gunplay.burstTimer <= 0)
+        : (frame.b & BTN.FIRE_P) !== 0
+    : false;
+  let firedThisTick = false;
+  if (canShoot && trigger && activeW) {
+    if (activeW.mag <= 0 && h.inv.reloading <= 0) {
+      h.gunplay.burstRemaining = 0;
+      if (startReload(h.inv, true)) {
+        if (!h.inv.shellReloading) events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
+      } else if ((frame.b & BTN.FIRE_P) !== 0) {
+        events.push({ kind: 'dry-fire', actorId: h.id });
+      }
+    } else if (h.inv.cooldown <= 0 && h.inv.reloading <= 0) {
+      const eventsBeforeShot = events.length;
+      const bal = computeShotBallistics(
+        h.gunplay, activeW.id,
+        { ads: adsHeld, moving: M.hypot(p.vx, p.vz) > 0.35, crouched: p.crouched, airborne: !p.grounded, fireMode: h.gunplay.fireMode },
+        () => ctx.rng.next(),
+      );
+      const fired = fireActorWeapon(
+        h, ctx.targets(), adsHeld, h.gunplay.bloom, ctx.world, ctx.rng, ctx.vehicles, ctx.mode === 'freeroam' ? ctx.police.cops : [], ctx.loot, ctx.onEliminated, events,
+        { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, recoilPitch: h.recoilPitch + h.swayPitch, recoilYaw: h.recoilYaw + h.swayYaw, spreadOverride: bal.spreadRad }, ctx.builds,
+        h.id === 1 ? ctx.remoteShotClip : null,
+      );
+      if (fired) {
+        firedThisTick = true;
+        h.recoilPitch = Math.min(0.32, h.recoilPitch + bal.kickPitch);
+        h.recoilYaw = clamp(h.recoilYaw + bal.kickYaw, -0.14, 0.14);
+        if (h.gunplay.fireMode === 'burst' && h.gunplay.burstRemaining > 0) {
+          h.gunplay.burstRemaining--;
+          if (h.gunplay.burstRemaining > 0) {
+            h.inv.cooldown = GUNPLAY_TUNE.burstIntervalSec;
+            h.gunplay.burstTimer = GUNPLAY_TUNE.burstIntervalSec;
+          } else {
+            h.inv.cooldown = WEAPONS[activeW.id].interval + GUNPLAY_TUNE.burstCooldownBonusSec;
+          }
+        }
+        if (activeW.mag <= 0 && startReload(h.inv, true)) {
+          h.gunplay.burstRemaining = 0;
+          if (!h.inv.shellReloading) events.push({ kind: 'reload', actorId: h.id, weapon: activeW.id, duration: h.inv.reloadTotal });
+        }
+        let hitCop = false;
+        let copWrecked = false;
+        let hitCivilian = false;
+        for (let ei = eventsBeforeShot; ei < events.length; ei++) {
+          const ev = events[ei];
+          if (ev?.kind === 'hit') {
+            const hitBot = ctx.bots.find((b) => b.id === ev.targetId);
+            if (hitBot) alertBot(hitBot, p.x, p.z);
+            else if (ctx.isOfficer(ev.targetId)) hitCop = true;
+          } else if (ev?.kind === 'vehicle-hit') {
+            if (ev.copId !== null) hitCop = true;
+            else hitCivilian = true;
+          } else if (ev?.kind === 'cop-wrecked') {
+            copWrecked = true;
+          }
+        }
+        if (ctx.mode === 'freeroam' && copWrecked) {
+          h.cash += BOUNTY_RULES.copTakedownReward;
+          events.push({ kind: 'cash', actorId: h.id, delta: BOUNTY_RULES.copTakedownReward, reason: 'Cruiser Takedown' });
+        }
+        if (ctx.mode === 'freeroam' && (copWrecked || hitCop || hitCivilian)) {
+          const seen = copWrecked || hitCop || copWitnesses(ctx.police, p.x, p.z, ctx.witnessRange);
+          const crime = reportCrime(ctx.police, copWrecked ? 'wrecked-cop' : hitCop ? 'hit-cop' : 'hit-traffic', seen);
+          if (crime?.kind === 'wanted') events.push({ kind: 'wanted', level: crime.level });
+        }
+      }
+    }
+  }
+  const gpStep = stepGunplay(h.gunplay, activeW?.id ?? 'ar', DT, adsHeld, holdBreath, firedThisTick);
+  h.bloom = h.gunplay.bloom;
+  h.swayPitch = gpStep.swayPitch;
+  h.swayYaw = gpStep.swayYaw;
 }
