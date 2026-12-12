@@ -96,17 +96,20 @@ export interface RuntimeKeyDeps {
 
 export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
   deps.win.document.addEventListener('pointerlockchange', () => {
-    if (deps.win.document.pointerLockElement !== null || deps.hud.menu.isOpen) return;
+    if (deps.win.document.pointerLockElement !== null || deps.hud.menu.isOpen || deps.garageSession.mapOpen) return;
     const mode = deps.sim.primaryHuman().player.mode.kind;
     if (mode === 'on-foot' && deps.sim.primaryHuman().player.alive) {
       deps.lobbyBoard.close();
       deps.hud.menu.open();
     }
   });
-  deps.hud.menu.onClose(() => {
+  const requestOnFootLock = (): void => {
+    if (deps.hud.menu.isOpen || deps.garageSession.mapOpen) return;
     if (deps.sim.primaryHuman().player.mode.kind !== 'on-foot' || typeof deps.canvas.requestPointerLock !== 'function') return;
     void Promise.resolve(deps.canvas.requestPointerLock()).catch(() => undefined);
-  });
+  };
+  deps.hud.menu.onClose(requestOnFootLock);
+  deps.garageSession.onMapClose(requestOnFootLock);
   deps.controls.onWeaponSwap(() => {
     if (!deps.hud.menu.isOpen && deps.sim.primaryHuman().player.mode.kind === 'on-foot') deps.setBuildKind(null);
   });
@@ -119,23 +122,31 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     const onFoot = canUseOnFootShortcut(modeKind, me.player.alive) && me.player.recovery <= 0;
     if (e.code === 'Escape') {
       e.preventDefault();
-      if (!deps.hud.menu.isOpen && deps.lobbyBoard.open) {
+      if (!deps.hud.menu.isOpen && deps.garageSession.mapOpen) {
+        deps.garageSession.closeMap();
+      } else if (!deps.hud.menu.isOpen && deps.lobbyBoard.open) {
         deps.lobbyBoard.close();
       } else {
+        deps.garageSession.closeMap();
         deps.lobbyBoard.close();
         deps.hud.menu.toggle();
       }
     } else if (deps.hud.menu.isOpen) {
+      return;
+    } else if (e.code === 'KeyO') {
+      deps.lobbyBoard.close();
+      deps.garageSession.toggleMap();
+    } else if (e.code === 'KeyM') {
+      const next = deps.hud.toggleMute();
+      deps.syncAudioSetting(next.volume, next.muted);
+      deps.hud.toast(next.muted ? 'Muted' : 'Sound on', 'good');
+    } else if (deps.garageSession.mapOpen) {
       return;
     } else if (e.code === 'KeyP') {
       deps.lobbyBoard.toggle();
     } else if (e.code === 'KeyJ') {
       if (e.shiftKey) deps.freeroamActivity.cycleSprintCourse(driving);
       else deps.freeroamActivity.toggleSprint(deps.activeVehicle(), driving);
-    } else if (e.code === 'KeyM') {
-      const next = deps.hud.toggleMute();
-      deps.syncAudioSetting(next.volume, next.muted);
-      deps.hud.toast(next.muted ? 'Muted' : 'Sound on', 'good');
     } else if (e.code === 'KeyH' && driving) {
       deps.audio.play('horn', RUNTIME_KEYS.hornVolume);
     } else if (e.code === 'KeyH' && onFoot) {
@@ -213,7 +224,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
   deps.canvas.addEventListener('mousedown', (e) => {
     const buildKind = deps.getBuildKind();
     const me = deps.sim.primaryHuman();
-    if (!buildKind || deps.hud.menu.isOpen || me.player.mode.kind !== 'on-foot' || !me.player.alive) return;
+    if (!buildKind || deps.hud.menu.isOpen || deps.garageSession.mapOpen || me.player.mode.kind !== 'on-foot' || !me.player.alive) return;
     if (e.button === 0 && !deps.controls.lastClickWasLock) {
       const rotSteps = deps.getBuildRotSteps();
       const preview = computeBuildPreview(

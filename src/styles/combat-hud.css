@@ -86,6 +86,11 @@
   color: #fbcfe8;
 }
 
+.of-waypoint[data-kind='gps'] {
+  border-color: rgba(98, 228, 255, 0.85);
+  color: #cffafe;
+}
+
 .of-waypoint.show {
   opacity: 0.94;
 }
