@@ -35,8 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {series: course, views: "spawn,cruise", weather: ""}
+          - {series: profile, views: "probe", weather: ""}
           - {series: high, views: "aerial,highway,coastBend,main,spawn", weather: ""}
+          - {series: wet, views: "main,lowtide", weather: "?weather=rain"}
     steps:
       - uses: actions/checkout@v4
         with:
