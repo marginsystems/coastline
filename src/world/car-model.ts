@@ -151,7 +151,7 @@ export interface CarVisual {
   hoodCameraWorld(out: THREE.Vector3, lookingBack: boolean): THREE.Vector3;
   setPaint?(id: string): void;
   setHatchOpen?(open: boolean): void;
-  updateDriverDoor(mode: PlayerState['mode'], car: CarState, dt: number): void;
+  updateDriverDoor(mode: PlayerState['mode'], car: CarState, dt: number, held: boolean): void;
   setCarbonSpoiler?(fitted: boolean): void;
   setEnvironmentLight?(intensity: number): void;
   setReflectionProbe?(texture: THREE.Texture | null): void;
@@ -453,8 +453,8 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setHatchOpen(open) {
       hatch?.setOpen(open);
     },
-    updateDriverDoor(mode, car, dt) {
-      driverDoor?.update(mode, car, dt);
+    updateDriverDoor(mode, car, dt, held) {
+      driverDoor?.update(mode, car, dt, held);
     },
     setCarbonSpoiler,
     ...reflections,

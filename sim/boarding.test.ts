@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BOARDING, stepVehicleTransition } from './boarding.ts';
+import { BTN } from './input.ts';
+import { beginBoarding, BOARDING, stepVehicleTransition } from './boarding.ts';
 import type { SimEvent } from './combat.ts';
 import { createPlayerState, MOVE } from './player.ts';
-import { driverSeatWorld, spawnVehicles } from './vehicles.ts';
+import { carLocalToWorld, driverDoorWorld, driverSeatWorld, spawnVehicles } from './vehicles.ts';
 import { createWorld } from './world.ts';
 
 test('exiting onto an elevated roof preserves m.exitY instead of dropping through the vehicle to ground', () => {
@@ -46,9 +47,8 @@ test('entering a vehicle aborts cleanly to on-foot if another driver claims it m
     phase: 'approach',
     progress: 0.3,
     duration: 0.4,
-    startX: p.x,
-    startY: p.y,
-    startZ: p.z,
+    retreat: false, seat: { ...driverSeatWorld(car), yaw: car.car.yaw },
+    path: [], remaining: 0, open: false, held: 0,
     startYaw: 0,
     doorX: car.car.x + 1.5,
     doorY: p.y,
@@ -134,4 +134,99 @@ test('driver-side exit waits for door swing before stepping out and arcs aft beh
   };
   stepVehicleTransition(1, pRoof, vehicles, world, MOVE.exitSeconds * 0.18, events);
   assert.ok(pRoof.y > seat.y + 0.05, 'roof exit starts lifting immediately without waiting for driver door swing');
+});
+
+test('walks around the bodywork at a bounded pace from either end or side of a rotated car', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const flat = { ...world, groundAt: () => 0, blockedAt: () => null, isDeepWater: () => false };
+  v.car.yaw = 0.74;
+  v.air.y = 0;
+  const door = driverDoorWorld(v, flat);
+  for (let i = 0; i < 8; i++) {
+    const start = carLocalToWorld(v.car, 0, Math.cos(i * Math.PI / 4) * 3, 0, Math.sin(i * Math.PI / 4) * 3.9);
+    const p = createPlayerState(start.x, 0, start.z, 0);
+    const events: SimEvent[] = [];
+    v.driverId = null;
+    assert.ok(beginBoarding(1, p, v, [v], flat, 0));
+    for (let tick = 0; tick < 1200 && p.mode.kind === 'entering-vehicle'; tick++) {
+      const { x, z } = p;
+      const walking = p.mode.phase === 'approach';
+      stepVehicleTransition(1, p, [v], flat, 1 / 120, events);
+      if (!walking) continue;
+      const dx = p.x - v.car.x, dz = p.z - v.car.z;
+      const c = Math.cos(v.car.yaw), s = Math.sin(v.car.yaw);
+      assert.ok(Math.abs(dx * c - dz * s) > 1.3 || Math.abs(dx * s + dz * c) > 2.6);
+      assert.ok(Math.hypot(p.x - x, p.z - z) <= MOVE.approachSpeed / 120 + 1e-6);
+      if (p.mode.phase === 'board') assert.ok(Math.hypot(p.x - door.x, p.z - door.z) < 0.01);
+    }
+    assert.equal(v.driverId, 1);
+    assert.equal(events.length, 1);
+  }
+});
+
+test('release and re-press, direction change, or a newly blocked path cancels guidance and releases the seat', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const start = carLocalToWorld(v.car, 0, -2, 0, 0);
+  const flat = { ...world, groundAt: () => 0, isDeepWater: () => false };
+  const box = { minX: start.x - 1, minY: 0, minZ: start.z - 1, maxX: start.x + 1, maxY: 2, maxZ: start.z + 1 };
+  for (const buttons of [[BTN.FWD, BTN.RIGHT], [BTN.FWD, 0, BTN.FWD], [BTN.FWD, BTN.JUMP_P], [BTN.FWD, -1]]) {
+    const p = createPlayerState(start.x, 0, start.z, 0);
+    flat.blockedAt = () => null;
+    assert.ok(beginBoarding(1, p, v, [v], flat, BTN.FWD));
+    for (const b of buttons) {
+      assert.equal(p.mode.kind, 'entering-vehicle');
+      if (b === -1) flat.blockedAt = () => box;
+      stepVehicleTransition(1, p, [v], flat, 1 / 120, [], { b: Math.max(0, b), yaw: 1, pitch: 0 });
+    }
+    assert.equal(p.mode.kind, 'on-foot');
+    assert.equal(v.reservedBy, null);
+    assert.equal(p.vx, 0);
+  }
+});
+
+test('an already-open door skips the handle reach and starts the seat motion immediately', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const door = driverDoorWorld(v, world);
+  const p = createPlayerState(door.x, door.y, door.z, v.car.yaw - Math.PI / 2);
+  v.doorHold = 1;
+  assert.ok(beginBoarding(1, p, v, [v], world, 0));
+  stepVehicleTransition(1, p, [v], world, 1 / 60, []);
+  assert.ok(p.mode.kind === 'entering-vehicle' && p.mode.phase === 'board');
+  assert.ok(p.mode.duration < MOVE.boardSeconds);
+  stepVehicleTransition(1, p, [v], world, 0.12, []);
+  assert.ok(Math.hypot(p.x - door.x, p.z - door.z) > 0.02);
+});
+
+test('losing the car or moving during the seat motion reverses through the doorway without a jump', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const door = driverDoorWorld(v, world);
+  for (const wreck of [true, false]) {
+    v.hp = 100;
+    v.doorHold = 0;
+    const p = createPlayerState(door.x, door.y, door.z, v.car.yaw - Math.PI / 2);
+    assert.ok(beginBoarding(1, p, v, [v], world, 0));
+    const events: SimEvent[] = [];
+    for (let i = 0; i < 140; i++) stepVehicleTransition(1, p, [v], world, 1 / 120, events);
+    assert.ok(Math.hypot(p.x - door.x, p.z - door.z) > 0.65);
+    if (wreck) v.hp = 0;
+    for (let i = 0; i < 120 && p.mode.kind === 'entering-vehicle'; i++) {
+      const { x, z } = p;
+      const b = !wreck && !i ? BTN.LEFT : 0;
+      stepVehicleTransition(1, p, [v], world, 1 / 120, events, { b, yaw: 0, pitch: 0 });
+      assert.ok(Math.hypot(p.x - x, p.z - z) < 0.03);
+    }
+    assert.equal(p.mode.kind, 'on-foot');
+    assert.equal(v.reservedBy, null);
+    assert.equal(v.driverId, null);
+    assert.equal(events.length, 0);
+    assert.ok(Math.hypot(p.x - door.x, p.z - door.z) < 0.001);
+  }
 });

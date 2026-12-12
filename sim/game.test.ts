@@ -11,7 +11,7 @@ test('default freeroam starts straight inside the Malibu coupe and exits cleanly
   map.set(1, { b: BTN.ACTIVE | BTN.INTERACT_P, yaw: 0, pitch: 0 });
   sim.step(map);
   assert.equal(sim.primaryHuman().player.mode.kind, 'exiting-vehicle');
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < sim.tickHz * 2; i++) {
     map.set(1, { b: BTN.ACTIVE, yaw: 0, pitch: 0 });
     sim.step(map);
     if (sim.primaryHuman().player.mode.kind === 'on-foot') break;
@@ -55,7 +55,7 @@ test('player boards car via approach/seat choreography, drives, exits cleanly, a
     assert.equal(sim.primaryHuman().player.mode.kind, 'entering-vehicle');
 
     let entered = false;
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < sim.tickHz * 8; i++) {
       map.set(1, { b: BTN.ACTIVE, yaw: 0, pitch: 0 });
       const evts = sim.step(map);
       if (evts.some((e) => e.kind === 'enter-vehicle')) entered = true;
@@ -75,7 +75,7 @@ test('player boards car via approach/seat choreography, drives, exits cleanly, a
     assert.equal(sim.primaryHuman().player.mode.kind, 'exiting-vehicle');
 
     let exited = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < sim.tickHz * 2; i++) {
       map.set(1, { b: BTN.ACTIVE, yaw: 0, pitch: 0 });
       const evts = sim.step(map);
       if (evts.some((e) => e.kind === 'exit-vehicle')) exited = true;

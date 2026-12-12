@@ -40,9 +40,9 @@ export const MOVE = {
   mantleClearTopLift: 0.08,
   mantleMaxVy: 4,
   ragdollForceRecoverSeconds: 2.5,
-  approachSpeed: 3.4,
-  boardSeconds: 0.62,
-  exitSeconds: 0.54,
+  approachSpeed: 2.1,
+  boardSeconds: 1.48,
+  exitSeconds: 1.18,
   exitPitch: -0.06,
   maxHp: 100,
   maxShield: 100,
@@ -56,9 +56,12 @@ export type PlayerMode =
       phase: 'approach' | 'board';
       progress: number;
       duration: number;
-      startX: number;
-      startY: number;
-      startZ: number;
+      path: { readonly x: number; readonly z: number }[];
+      remaining: number;
+      held: number;
+      open: boolean;
+      retreat: boolean;
+      seat: { x: number; y: number; z: number; yaw: number };
       startYaw: number;
       doorX: number;
       doorY: number;

@@ -12,12 +12,14 @@ import { WORLD_PHYS, type BoxCollider, type VehicleSpawn, type World } from './w
 export const VEHICLE_SIM = {
   enterRadius: 4.5,
   doorLocalX: 1.52,
-  doorLocalZ: -0.1,
+  doorLocalZ: -0.57,
+  doorHoldSeconds: 2.2,
+  boardSpeedLimit: 0.45,
   seatLocalX: 0.42,
-  seatLocalY: -0.16,
-  seatLocalZ: -0.12,
+  seatLocalY: 0,
+  seatLocalZ: 0.05,
   exitFallbackLocal: [
-    [1.68, -0.1],
+    [1.68, -0.57],
     [-1.68, -0.1],
     [0, -3.2],
     [0, 3.2],
@@ -63,6 +65,7 @@ export interface Vehicle {
   tune: CarTune;
   driverId: number | null;
   reservedBy: number | null;
+  doorHold: number;
   hp: number;
   wreckTimer: number;
   readonly car: CarState;
@@ -102,6 +105,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
       tune: CAR_TUNES.street,
       driverId: null,
       reservedBy: null,
+      doorHold: 0,
       hp: VEHICLE_SIM.maxHp,
       wreckTimer: 0,
       car,
@@ -114,6 +118,8 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
   const car = vehicle.car;
   const air = vehicle.air;
   const wrecked = vehicle.hp <= 0;
+  vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
+    ? 0 : Math.max(0, vehicle.doorHold - dt);
   const active = (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
   if (!active) {
     car.impact = 0;
@@ -213,7 +219,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   let best: Vehicle | null = null;
   let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
   for (const v of vehicles) {
-    if (v.hp <= 0 || v.driverId !== null || v.reservedBy !== null) continue;
+    if (v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
     if (Math.abs(v.air.y - y) > 2.6) continue;
     const dx = v.car.x - x;
     const dz = v.car.z - z;
