@@ -59,7 +59,7 @@ const SEATED_SCALE = 0.86;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
 const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
-const TRANSITION = { descend: 0.235, rise: 0.275, settle: 0.08, gestureRate: 8.5, seatLift: 0.072 } as const;
+const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 25, gestureRate: 7.5 } as const;
 const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.079, liftStart: 0.685, liftDuration: 0.59 } as const;
 
@@ -143,7 +143,8 @@ export class CharacterRig {
   private primedYaw = false;
   private jumpTimer = 0;
   private landTimer = 0;
-  private slidePhase = 0;
+  private slideTime = 0;
+  private riseTime = 0;
   private lastModeKind: PlayerState['mode']['kind'] = 'on-foot';
   private lastDiscreteKey = '';
   private currentScale = 1;
@@ -299,12 +300,10 @@ export class CharacterRig {
     const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
     const onGround = strideActive && player.grounded && !player.mantle && !player.swimming && player.chute === 'none';
     const sliding = onGround && player.sliding;
-    const fromSlide = eased(this.slidePhase);
-    this.slidePhase = snap || !onGround ? Number(sliding)
-      : clamp(this.slidePhase + (sliding ? dt / TRANSITION.descend : -dt / TRANSITION.rise), 0, 1);
-    const slide = eased(this.slidePhase);
-    const lowPose = onGround && slide > TRANSITION.settle;
-    const legsLead = onGround && !player.sliding && !lowPose;
+    this.slideTime = sliding ? this.slideTime + dt : 0;
+    this.riseTime = sliding ? TRANSITION.rise : onGround && !snap ? Math.max(0, this.riseTime - dt) : 0;
+    const lowPose = sliding || this.riseTime > 0;
+    const legsLead = onGround && !lowPose;
     const frameTravel = Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ);
     this.lastRootX = player.x;
     this.lastRootZ = player.z;
@@ -376,9 +375,13 @@ export class CharacterRig {
     } else if (player.swimming) {
       discreteClip = speed > 0.5 ? 'Swim_Fwd_Loop' : 'Swim_Idle_Loop';
       discreteRestartKey = `swim-${discreteClip}`;
-    } else if (player.sliding) {
-      discreteClip = this.actions.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Fwd_Loop';
-      discreteRestartKey = 'slide';
+    } else if (sliding) {
+      discreteClip = this.slideTime < TRANSITION.descend && this.actions.has('Slide_Start') ? 'Slide_Start'
+        : this.actions.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Fwd_Loop';
+      discreteRestartKey = discreteClip;
+    } else if (lowPose && this.actions.has('Slide_Exit')) {
+      discreteClip = 'Slide_Exit';
+      discreteRestartKey = discreteClip;
     } else if (openingChest && this.actions.has('Chest_Open')) {
       discreteClip = 'Chest_Open';
       discreteRestartKey = 'chest';
@@ -416,6 +419,7 @@ export class CharacterRig {
       const act = this.actions.get(discreteClip);
       if (act && discreteRestartKey !== this.lastDiscreteKey) {
         act.reset();
+        if (discreteClip === 'Slide_Exit') act.time = TRANSITION.push;
         act.play();
         this.playing.add(act);
       }
@@ -459,12 +463,10 @@ export class CharacterRig {
       }
     }
 
-    const changingSlide = onGround && fromSlide !== slide && !snap;
-    const fade = snap ? 1 : changingSlide ? (slide - fromSlide) / (Number(sliding) - fromSlide)
-      : approach(greeting ? TRANSITION.gestureRate : 16, dt);
+    const fade = snap ? 1 : approach(lowPose ? TRANSITION.slideRate : greeting ? TRANSITION.gestureRate : 16, dt);
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
-      const rate = this.phaseDriven.has(act) && !snap && !changingSlide && gaitDriven ? approach(LOCOMOTION.directionalFade, dt) : fade;
+      const rate = this.phaseDriven.has(act) && !snap && gaitDriven ? approach(LOCOMOTION.directionalFade, dt) : fade;
       const next = prev + (target - prev) * rate;
       this.weights.set(act, next);
       if (next < 0.002 && target === 0) {
@@ -480,7 +482,6 @@ export class CharacterRig {
       if (motion) act.time = phaseForTier(motion.tier, this.stride.phase, this.stride.cycle.duty, motion.lateral);
     }
     this.mixer.update(dt);
-    if (slide > 0) this.root.position.y += slide * TRANSITION.seatLift;
     if (!player.alive) {
       const clipTime = this.actions.get(DEATH.clip)?.time ?? 0;
       const settled = clamp((clipTime - DEATH.liftStart) / DEATH.liftDuration, 0, 1);
@@ -561,7 +562,7 @@ export class CharacterRig {
 
     this.fall(this.root, player, ground, dt);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
-    const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : lowPose || sliding ? 'slide' : null);
+    const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : lowPose ? 'slide' : null);
     if (!skipFootIk && (transfer || support || gesture)) {
       this.surfaceContact(this.root, ground, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
     }
