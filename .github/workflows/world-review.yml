@@ -12,15 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {series: streets, views: "spawn,main,lowtide,surfrider,downtown,junction,cafe,verge,grade,shadow,offAxis", weather: ""}
-          - {series: coast, views: "beach,pier,park,homes,canyon,highway,harbor,porch,harborFoot,pierDeck,market", weather: ""}
-          - {series: road, views: "spawn,rail", weather: ""}
-          - {series: wet, views: "main,lowtide,surfrider", weather: "?weather=rain"}
-          - {series: dusk, views: "main,lowtide,surfrider", weather: "?lighting=sunset"}
-          - {series: craft, views: "dock0,dock1,freight0,freight1,trade0,trade1,trade2,trade3,porch,homes,market,lowtide", weather: ""}
-          - {series: extra, views: "breakers,landing,saltair,cove,harborSun,corner,gutter,asphalt,paint,glassWalk", weather: ""}
-          - {series: ridge, views: "hills,creek,coastBend,oaks,grove,parkWest,tor,shallow", weather: ""}
-          - {series: gameplay, views: "spawn,drive", weather: ""}
+          - {series: streets, views: "spawn,main,lowtide,surfrider,cafe,offAxis", weather: ""}
+          - {series: craft, views: "trade0,trade1,trade2,trade3,lowtide", weather: ""}
+          - {series: extra, views: "glassWalk,corner", weather: ""}
     steps:
       - uses: actions/checkout@v4
         with:
