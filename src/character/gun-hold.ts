@@ -28,6 +28,7 @@ const CONTACT = {
 const CARRY = {
   back: 0.11, down: 0.36, out: 0.15, pitch: 1.08, yaw: -0.38, roll: 0.5,
   aimIn: 0.066, aimLift: 0.104, aimBack: 0.008, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
+  runRoll: 0.043, runYaw: 0.029, runPitch: 0.023,
   recoilLift: 0.34, recoilTravel: 0.52, recoilPitch: 1.32,
 } as const;
 
@@ -117,6 +118,7 @@ export interface GunHold {
     reloadProgress: number,
     arms: ArmsBySide | null,
     spine: THREE.Bone | null,
+    phase: number,
   ): void;
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
@@ -223,7 +225,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
     kick(amount) {
       motion.kick(amount);
     },
-    update(dt, showGun, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine) {
+    update(dt, showGun, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase) {
       const cp = Math.cos(pitch);
       fwd.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize();
       left.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -302,9 +304,11 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         .addScaledVector(fwd, forward);
       basis.makeBasis(left, up, fwd);
       gunQuat.setFromRotationMatrix(basis);
-      const tiltPitch = lowReady * 0.48 + reload.pitch - recoilKick * CARRY.recoilPitch + lower * CARRY.pitch;
-      const tiltYaw = lowReady * 0.38 + reload.weight * CARRY.reloadYaw + lower * CARRY.yaw;
-      const tiltRoll = reload.roll + lower * CARRY.roll;
+      const beat = phase * Math.PI * 2;
+      const swing = lowReady * (1 - swap.sight) * (1 - reload.weight);
+      const tiltPitch = lowReady * 0.48 + CARRY.runPitch * swing * Math.sin(beat * 2) + reload.pitch - recoilKick * CARRY.recoilPitch + lower * CARRY.pitch;
+      const tiltYaw = lowReady * 0.38 + CARRY.runYaw * swing * Math.cos(beat) + reload.weight * CARRY.reloadYaw + lower * CARRY.yaw;
+      const tiltRoll = CARRY.runRoll * swing * Math.sin(beat) + reload.roll + lower * CARRY.roll;
       if (Math.abs(tiltPitch) > 0.002 || Math.abs(tiltYaw) > 0.002 || Math.abs(tiltRoll) > 0.002) {
         extraQuat.setFromEuler(euler.set(tiltPitch, tiltYaw, tiltRoll));
         gunQuat.multiply(extraQuat);

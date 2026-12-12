@@ -146,3 +146,46 @@ test('the pivot step keeps the boots and knees on their own side through a fast 
     }
   }
 });
+
+test('an armed runner drives the chest, clears the ground and stays in a narrow lane across eight directions at 22 fps', async () => {
+  const { player, frame, position } = await character();
+  const dt = 1 / 22;
+  for (let i = 0; i < 8; i++) {
+    const yaw = i * Math.PI / 4, speed = i >= 3 && i <= 5 ? 4.6 : 5.4;
+    const direction = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const across = new THREE.Vector3(direction.z, 0, -direction.x);
+    Object.assign(player, { vx: speed * direction.x, vz: speed * direction.z, wishing: true });
+    const heights: number[] = [], twist: number[] = [];
+    let reach = 0, lift = 0;
+    for (let f = 0; f < 46; f++) {
+      player.x += dt * player.vx;
+      player.z += dt * player.vz;
+      frame({ dt });
+      if (f < 17) continue;
+      const feet = position('DEF-footL').sub(position('DEF-footR'));
+      const pelvis = position('DEF-hips');
+      heights.push(pelvis.y);
+      twist.push(position('DEF-upper_armL').z - position('DEF-upper_armR').z);
+      lift = Math.max(lift, Math.abs(feet.y));
+      reach = Math.max(reach, Math.abs(feet.dot(direction)));
+      assert.ok(Math.abs(feet.dot(across)) < 0.30);
+      if (i === 0 || i === 1 || i === 7) assert.ok(position('DEF-spine003').sub(pelvis).dot(direction) > 0.045);
+    }
+    assert.ok(lift > 0.14 && reach > 0.4, String(i));
+    assert.ok(Math.max(...heights) - Math.min(...heights) > 0.035);
+    if (i === 0) assert.ok(Math.max(...twist) - Math.min(...twist) > 0.055);
+  }
+});
+
+test('stepping out of a car restores standing scale without lifting the soles off the street', async () => {
+  const { player, frame, rig } = await character();
+  const soles = soleSamples(rig.root);
+  player.mode = { kind: 'driving', vehicleId: 1 };
+  for (let i = 0; i < 36; i++) frame();
+  player.mode = { kind: 'on-foot' };
+  for (let i = 0; i < 18; i++) {
+    frame();
+    if (i === 0) assert.ok(rig.root.scale.y < 0.92);
+    for (const height of Object.values(soles(() => 0))) assert.ok(height >= -0.002 && height < 0.008, String(height));
+  }
+});

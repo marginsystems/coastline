@@ -1,18 +1,15 @@
 import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createCrowd, loadCast, type CivilianStyle } from './civilian.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { CoastalPose } from './coastal-people.ts';
-import { pedestrianDepthMaterial, pedestrianMaterial } from './pedestrian-material.ts';
+import { pedestrianMaterial } from './pedestrian-material.ts';
 import { buildPedestrianGeometry } from './pedestrian-mesh.ts';
 import { footPose, GAIT, walkingFoot } from './town-gait.ts';
 
-type VisitorStyle = 'street' | 'beach' | 'seated' | 'balcony';
-
 const PEOPLE = {
-  modelUrl: 'models/malibu-pedestrian.glb',
   nearMetres: 78,
   nearLowMetres: 58,
   shadowMetres: 54,
@@ -67,54 +64,6 @@ function contactTexture(): THREE.DataTexture {
   return texture;
 }
 
-let loadedPedestrianGeometry: Promise<THREE.BufferGeometry | null> | undefined;
-
-function decodePedestrianGlb(scene: THREE.Group): THREE.BufferGeometry | null {
-  let found: THREE.BufferGeometry | null = null;
-  scene.traverse((object) => {
-    if (found || !(object instanceof THREE.Mesh)) return;
-    const src = object.geometry;
-    const uv0 = src.getAttribute('uv');
-    const uv1 = src.getAttribute('uv1');
-    const col1 = src.getAttribute('color_1');
-    const col0 = src.getAttribute('color');
-    const col = col1 ?? col0;
-    if (!uv0 || !uv1) return;
-    const geo = src.clone();
-    const count = uv0.count;
-    const bones = new Float32Array(count * 3);
-    const cloth = new Float32Array(count * 2);
-    for (let i = 0; i < count; i++) {
-      bones[i * 3] = Math.round(uv0.getX(i) * 16);
-      bones[i * 3 + 1] = Math.round((1 - uv0.getY(i)) * 16);
-      bones[i * 3 + 2] = uv1.getX(i);
-      cloth[i * 2] = Math.round((1 - uv1.getY(i)) * 16);
-      const raw = col ? col.getX(i) : 0.82;
-      const linear = col1 ? (Math.max(raw, 0.001) ** (1 / 2.2)) : raw;
-      cloth[i * 2 + 1] = Math.max(0.72, Math.min(1.06, linear * 1.15));
-    }
-    geo.setAttribute('aBone', new THREE.Float32BufferAttribute(bones, 3));
-    geo.setAttribute('aCloth', new THREE.Float32BufferAttribute(cloth, 2));
-    geo.deleteAttribute('uv');
-    geo.deleteAttribute('uv1');
-    geo.deleteAttribute('color');
-    geo.deleteAttribute('color_1');
-    found = geo;
-  });
-  return found;
-}
-
-function loadPedestrianGeometry(): Promise<THREE.BufferGeometry | null> {
-  if (typeof document === 'undefined') return Promise.resolve(null);
-  loadedPedestrianGeometry ??= new GLTFLoader().loadAsync(PEOPLE.modelUrl)
-    .then((gltf) => decodePedestrianGlb(gltf.scene))
-    .catch((error: unknown) => {
-      console.warn('Using fallback Malibu pedestrian geometry.', error);
-      return null;
-    });
-  return loadedPedestrianGeometry;
-}
-
 export function pedestrianSides(distance: number, end: number): { readonly near: boolean; readonly far: boolean } {
   return { near: distance < end, far: distance >= end };
 }
@@ -129,33 +78,31 @@ export function pedestrianContactEnd(): number {
 
 export function buildPedestrianView(capacity: number) {
   const contactFade = createLodFade(PEOPLE.shadowFadeMetres, pedestrianContactEnd());
-  const nearMat = pedestrianMaterial();
+  const residents = new THREE.Group();
+  let crowd: ReturnType<typeof createCrowd> | undefined;
   const farMat = pedestrianMaterial();
-  const depthMat = pedestrianDepthMaterial();
 
-  const attachInstanceAttributes = (geometry: THREE.BufferGeometry, existing?: Batch) => {
-    const bind = (key: string, size: number, prev?: THREE.InstancedBufferAttribute): THREE.InstancedBufferAttribute => {
-      const attr = prev ?? new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage);
+  const attachInstanceAttributes = (geometry: THREE.BufferGeometry) => {
+    const bind = (key: string, size: number): THREE.InstancedBufferAttribute => {
+      const attr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute(key, attr);
       return attr;
     };
-    const legs = bind('aLegs', 4, existing?.legs);
-    const arms = bind('aArms', 4, existing?.arms);
-    const look = bind('aLook', 4, existing?.look);
-    const top = bind('aTopTint', 3, existing?.top);
-    const bottom = bind('aBottomTint', 3, existing?.bottom);
-    const skin = bind('aSkinTint', 3, existing?.skin);
+    const legs = bind('aLegs', 4);
+    const arms = bind('aArms', 4);
+    const look = bind('aLook', 4);
+    const top = bind('aTopTint', 3);
+    const bottom = bind('aBottomTint', 3);
+    const skin = bind('aSkinTint', 3);
     return { legs, arms, look, top, bottom, skin };
   };
 
-  const make = (detailed: boolean, name: string): Batch => {
-    const geometry = buildPedestrianGeometry(detailed);
+  const make = (name: string): Batch => {
+    const geometry = buildPedestrianGeometry(false);
     const attrs = attachInstanceAttributes(geometry);
-    const mesh = new THREE.InstancedMesh(geometry, detailed ? nearMat : farMat, capacity);
+    const mesh = new THREE.InstancedMesh(geometry, farMat, capacity);
     mesh.name = name;
-    mesh.castShadow = detailed;
     mesh.receiveShadow = true;
-    if (detailed) mesh.customDepthMaterial = depthMat;
     mesh.count = 0;
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -164,18 +111,13 @@ export function buildPedestrianView(capacity: number) {
     return { mesh, ...attrs, attributes: [mesh.instanceMatrix, attrs.legs, attrs.arms, attrs.look, attrs.top, attrs.bottom, attrs.skin] };
   };
 
-  const near = make(true, 'Malibu pedestrian near mesh');
-  const far = make(false, 'Malibu pedestrian far mesh');
+  const far = make('Malibu distant pedestrians');
   let disposed = false;
-
-  void loadPedestrianGeometry().then((glbGeo) => {
-    if (disposed || !glbGeo) return;
-    const upgraded = glbGeo.clone();
-    attachInstanceAttributes(upgraded, near);
-    const old = near.mesh.geometry;
-    near.mesh.geometry = upgraded;
-    old.dispose();
-  });
+  if (typeof document !== 'undefined') {
+    void loadCast().then((cast) => {
+      if (!disposed) crowd = createCrowd(cast, residents);
+    });
+  }
 
   const texture = contactTexture();
   const shadowMaterial = new THREE.MeshBasicMaterial({
@@ -190,7 +132,7 @@ export function buildPedestrianView(capacity: number) {
   shadow.frustumCulled = false;
   shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   shadow.layers.set(UNREFLECTED_LAYER);
-  const objects = [near.mesh, far.mesh, shadow];
+  const objects = [residents, far.mesh, shadow];
 
   const yAxis = new THREE.Vector3(0, 1, 0), xAxis = new THREE.Vector3(1, 0, 0);
   const actor = new THREE.Matrix4(), point = new THREE.Vector3(), scale = new THREE.Vector3();
@@ -213,9 +155,10 @@ export function buildPedestrianView(capacity: number) {
     begin(camera: THREE.Camera, x: number, z: number) {
       contactFade.follow(x, z);
       frustum.setFromProjectionMatrix(cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const object of objects) object.count = 0;
+      crowd?.begin();
+      far.mesh.count = shadow.count = 0;
     },
-    add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: VisitorStyle, distanceSquared: number, detail: number) {
+    add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number) {
       const beach = style === 'seated' || style === 'beach';
       const seated = style === 'seated';
       const packed = Math.imul(seed + 0x521b, 0x5bd1e995) >>> 0;
@@ -231,17 +174,20 @@ export function buildPedestrianView(capacity: number) {
       const inView = frustum.intersectsSphere(body);
       const distance = Math.sqrt(distanceSquared);
       const sides = pedestrianSides(distance, pedestrianDetailEnd(detail));
-      if (!inView && !sides.near) return;
-      turn.setFromAxisAngle(yAxis, ped.yaw);
-      turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall));
-      actor.compose(point.set(ped.x, elevation, ped.z), turn, scale.set(shoulders * stature, stature, depth * stature));
-      walkingFoot(ped.stride, -1, pace, bob, left);
-      walkingFoot(ped.stride, 1, pace, bob, right);
-      if (seated) {
-        left.kneeY = 0.092; left.kneeZ = 0.417; left.y = -0.206; left.z = 0.71;
-        right.kneeY = 0.025; right.kneeZ = 0.426; right.y = -0.212; right.z = 0.772;
-      }
-      const write = (batch: Batch): void => {
+      if (!inView) return;
+      if (crowd && sides.near) {
+        crowd.next(packed).pose(ped, packed, style, time, pace, fallen, distance, stature);
+      } else {
+        turn.setFromAxisAngle(yAxis, ped.yaw);
+        turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall));
+        actor.compose(point.set(ped.x, elevation, ped.z), turn, scale.set(shoulders * stature, stature, depth * stature));
+        walkingFoot(ped.stride, -1, pace, bob, left);
+        walkingFoot(ped.stride, 1, pace, bob, right);
+        if (seated) {
+          left.kneeY = 0.092; left.kneeZ = 0.417; left.y = -0.206; left.z = 0.71;
+          right.kneeY = 0.025; right.kneeZ = 0.426; right.y = -0.212; right.z = 0.772;
+        }
+        const batch = far;
         const index = batch.mesh.count++;
         batch.mesh.setMatrixAt(index, actor);
         batch.legs.setXYZW(index, Math.atan2(-left.kneeZ, -left.kneeY), Math.atan2(left.kneeZ - left.z, left.kneeY - left.y),
@@ -257,10 +203,8 @@ export function buildPedestrianView(capacity: number) {
         paint(batch.top, index, tintAt(beach ? PEOPLE.beach : PEOPLE.jackets, packed >>> 8));
         paint(batch.bottom, index, tintAt(beach ? PEOPLE.shorts : PEOPLE.trousers, packed >>> 17));
         paint(batch.skin, index, tintAt(PEOPLE.skin, packed >>> 5));
-      };
-      if (sides.near) write(near);
-      if (inView && sides.far) write(far);
-      if (inView && distance < pedestrianContactEnd()) {
+      }
+      if (distance < pedestrianContactEnd()) {
         const { width, depth: length, lift } = PEOPLE.contact;
         turn.setFromAxisAngle(yAxis, ped.yaw);
         scale.set(width * stature, 1, (length + 0.49 * fallen) * stature);
@@ -268,23 +212,20 @@ export function buildPedestrianView(capacity: number) {
       }
     },
     finish() {
-      for (const batch of [near, far]) {
-        batch.mesh.visible = batch.mesh.count > 0;
-        if (!batch.mesh.visible) continue;
-        for (const attribute of batch.attributes) update(attribute, batch.mesh.count);
-      }
+      crowd?.finish();
+      far.mesh.visible = far.mesh.count > 0;
+      if (far.mesh.visible) for (const attribute of far.attributes) update(attribute, far.mesh.count);
       shadow.visible = shadow.count > 0;
       if (shadow.visible) update(shadow.instanceMatrix, shadow.count);
     },
     dispose() {
       disposed = true;
-      for (const object of objects) {
+      crowd?.dispose();
+      for (const object of [far.mesh, shadow]) {
         object.geometry.dispose();
         object.dispose();
       }
-      nearMat.dispose();
       farMat.dispose();
-      depthMat.dispose();
       shadowMaterial.dispose();
       texture.dispose();
     },

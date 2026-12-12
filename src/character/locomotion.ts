@@ -1,23 +1,14 @@
+import { directionPair, strideTiming } from './eight-way.ts';
 import { wrapAngle } from '../../sim/math.ts';
 import { MOVE } from '../../sim/player.ts';
-import type * as THREE from 'three';
-import { FOOT_SIDES, measureLayeredGait, type ClipGait, type FootContact, type FootSide, type Stance } from './gait.ts';
+import { FOOT_SIDES, type ClipGait, type FootSide, type Stance } from './gait.ts';
 
 export const LOCOMOTION_TUNING = {
   moveStartsAtSpeed: 0.14,
   moveFullOverSpeed: 0.85,
   directionHeldBelowSpeed: 0.35,
-  maxLegsOffAimRadians: 0.39,
-  maxStride: 3.25,
-  sprintStride: 3.95,
-  sidewaysStride: 2.42,
-  crouchStride: 1.54,
-  forwardPlant: 0.61,
-  sidewaysPlant: 0.35,
-  walkDuty: 0.52,
-  crouchDuty: 0.42,
-  directionRate: 22,
-  blendSamples: 5,
+  maxLegsOffAimRadians: 0.49,
+  directionRate: 72,
   tierSpeedFallPerSecond: 8,
   wishHoldsStrideSeconds: 0.2,
   standingSecondsThatRestartStride: 0.25,
@@ -31,20 +22,6 @@ export type LocomotionTier = 'walk' | 'jog' | 'sprint' | 'crouch';
 export const TIER_NAMES: readonly LocomotionTier[] = ['walk', 'jog', 'sprint', 'crouch'];
 export type GaitClips = Readonly<Record<LocomotionTier, ClipGait>>;
 export type TierWeights = Partial<Record<LocomotionTier, number>>;
-export type BlendPair = 'walkJog' | 'jogSprint';
-const BLEND_TIERS: Readonly<Record<BlendPair, readonly [LocomotionTier, LocomotionTier]>> = { walkJog: ['walk', 'jog'], jogSprint: ['jog', 'sprint'] };
-
-export interface GaitTable {
-  readonly clips: GaitClips;
-  readonly crouch: ClipGait;
-  readonly blends: Readonly<Record<BlendPair, readonly ClipGait[]>>;
-}
-
-export interface ResolvedGait {
-  readonly strideLength: number;
-  readonly contacts: Readonly<Record<FootSide, FootContact>>;
-}
-
 const wrap01 = (x: number): number => ((x % 1) + 1) % 1;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
@@ -57,24 +34,6 @@ export function clipPhase(clips: GaitClips, tier: LocomotionTier, phase: number)
   return wrap01(phase + clips[tier].contacts.L.down);
 }
 
-export function measureGaitTable(model: THREE.Object3D, animations: Readonly<Record<LocomotionTier, THREE.AnimationClip>>, clips: GaitClips): GaitTable {
-  const layered = (tiers: readonly (readonly [LocomotionTier, number])[]): ClipGait =>
-    measureLayeredGait(model, tiers.map(([t, w]) => `${t}*${w.toFixed(2)}`).join('+'), 1, tiers.filter(([, w]) => w > 0).map(([tier, weight]) => ({
-      clip: animations[tier],
-      weight,
-      phaseAt: (p: number) => clipPhase(clips, tier, p),
-    })));
-  const blend = (pair: BlendPair): ClipGait[] => {
-    const [a, b] = BLEND_TIERS[pair];
-    const n = LOCOMOTION_TUNING.blendSamples;
-    return Array.from({ length: n }, (_, k) => {
-      const w = k / (n - 1);
-      return layered([[a, 1 - w], [b, w]]);
-    });
-  };
-  return { clips, crouch: layered([['crouch', 1]]), blends: { walkJog: blend('walkJog'), jogSprint: blend('jogSprint') } };
-}
-
 export function tierWeightsFor(clips: GaitClips, speed: number, crouch: boolean, sprinting: boolean): TierWeights {
   const L = LOCOMOTION_TUNING;
   if (crouch) return { crouch: 1 };
@@ -84,35 +43,6 @@ export function tierWeightsFor(clips: GaitClips, speed: number, crouch: boolean,
   return { walk: 1 - jog, jog: jog * (1 - sprint), sprint: jog * sprint };
 }
 
-function phaseLerp(a: number, b: number, t: number): number {
-  const d = wrap01(b - a + 0.5) - 0.5;
-  return wrap01(a + d * t);
-}
-
-function lerpGait(a: ClipGait, b: ClipGait, t: number): ResolvedGait {
-  const side = (s: FootSide): FootContact => ({
-    down: phaseLerp(a.contacts[s].down, b.contacts[s].down, t),
-    up: phaseLerp(a.contacts[s].up, b.contacts[s].up, t),
-    travel: a.contacts[s].travel + (b.contacts[s].travel - a.contacts[s].travel) * t,
-  });
-  return { strideLength: a.strideLength + (b.strideLength - a.strideLength) * t, contacts: { L: side('L'), R: side('R') } };
-}
-
-export function resolveGait(table: GaitTable, weights: Readonly<TierWeights>): ResolvedGait {
-  if ((weights.crouch ?? 0) > 0) return table.crouch;
-  const walk = weights.walk ?? 0, jog = weights.jog ?? 0, sprint = weights.sprint ?? 0;
-  const pair: BlendPair = sprint > 0 ? 'jogSprint' : 'walkJog';
-  const total = walk + jog + sprint;
-  if (!(total > 0)) throw new Error('no locomotion tier carries weight');
-  const w = pair === 'jogSprint' ? sprint / total : jog / total;
-  const samples = table.blends[pair];
-  const x = clamp01(w) * (samples.length - 1);
-  const i = Math.min(samples.length - 2, Math.floor(x));
-  const a = samples[i], b = samples[i + 1];
-  if (!a || !b) throw new Error(`gait table has no ${pair} samples`);
-  return lerpGait(a, b, x - i);
-}
-
 export function leadFootStanceFraction(leadAhead: number, stanceTravel: number): number {
   const m = LOCOMOTION_TUNING.leadFootStanceMargin;
   const f = stanceTravel > 0 ? 0.5 - leadAhead / stanceTravel : 0.5;
@@ -120,7 +50,8 @@ export function leadFootStanceFraction(leadAhead: number, stanceTravel: number):
 }
 
 export function headingFor(travelOffAim: number): number {
-  return Math.sin(travelOffAim) * LOCOMOTION_TUNING.maxLegsOffAimRadians;
+  const { a, b, weight } = directionPair(travelOffAim);
+  return a.yaw + (b.yaw - a.yaw) * weight;
 }
 
 export interface StepCycle {
@@ -149,7 +80,7 @@ export interface Stride {
   readonly strideLength: number;
   readonly contact: Readonly<Record<FootSide, boolean>>;
   readonly swing: Readonly<Record<FootSide, number>>;
-  advance(dt: number, input: StrideInput, gait: GaitTable, stances: { readonly stand: Stance; readonly crouch: Stance } | null): void;
+  advance(dt: number, input: StrideInput, gait: GaitClips, stances: { readonly stand: Stance; readonly crouch: Stance } | null): void;
 }
 
 export function createStride(): Stride {
@@ -180,13 +111,11 @@ export function createStride(): Stride {
       slowFor = moveBySpeed >= 1 ? 0 : slowFor + dt;
       move = I.wishing && slowFor < L.wishHoldsStrideSeconds ? 1 : moveBySpeed;
       tierSpeed = Math.max(I.speed, tierSpeed - L.tierSpeedFallPerSecond * dt);
-      tierWeights = tierWeightsFor(gait.clips, tierSpeed, I.crouch, I.sprinting);
-      const resolved = resolveGait(gait, tierWeights);
-      const lateral = Math.abs(cycle.x);
-      const full = L.maxStride + (L.sprintStride - L.maxStride) * (tierWeights.sprint ?? 0);
-      strideLength = I.crouch ? L.crouchStride : Math.min(resolved.strideLength, full + (L.sidewaysStride - full) * lateral);
-      cycle.span = Math.min(strideLength * (I.crouch ? L.crouchDuty : L.walkDuty), L.forwardPlant + (L.sidewaysPlant - L.forwardPlant) * lateral);
-      cycle.duty = cycle.span / strideLength;
+      tierWeights = tierWeightsFor(gait, tierSpeed, I.crouch, I.sprinting);
+      const timing = strideTiming(Math.atan2(cycle.x, cycle.z), tierWeights);
+      strideLength = timing.length;
+      cycle.duty = timing.duty;
+      cycle.span = timing.length * timing.duty;
       if (move > 0 && standing > L.standingSecondsThatRestartStride) {
         const stance = I.crouch ? stances?.crouch : stances?.stand;
         const lead = stance ? stance.L.x * cycle.x + stance.L.z * cycle.z : 0;

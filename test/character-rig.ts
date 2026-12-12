@@ -47,7 +47,7 @@ function withoutTextures(buf: Buffer): ArrayBuffer {
   return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
 }
 
-async function parse(url: string): Promise<LoadedGltf> {
+export async function parseCharacterGlb(url: string): Promise<LoadedGltf> {
   const gltf = await new GLTFLoader().parseAsync(withoutTextures(readFileSync(join('public', url))), '');
   return { scene: gltf.scene, animations: gltf.animations };
 }
@@ -55,7 +55,7 @@ async function parse(url: string): Promise<LoadedGltf> {
 let loading: Promise<CharacterAssets> | null = null;
 
 export function loadCharacterAssetsFromDisk(): Promise<CharacterAssets> {
-  loading ??= Promise.all([parse(CHARACTER_SPEC.url), parse(CHARACTER_SPEC.ual2Url), parse(CHARACTER_SPEC.weaponsUrl)]).then(([character, animations, weapons]) =>
+  loading ??= Promise.all([parseCharacterGlb(CHARACTER_SPEC.url), parseCharacterGlb(CHARACTER_SPEC.ual2Url), parseCharacterGlb(CHARACTER_SPEC.weaponsUrl)]).then(([character, animations, weapons]) =>
     buildCharacterAssets({ character, animations, weapons, items: null, parachute: null }),
   );
   return loading;

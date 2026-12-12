@@ -9,6 +9,7 @@ Checked automatically by `test/assets.test.ts`.
 | File | Source | Edits | Licence |
 |---|---|---|---|
 | `public/models/character.glb` | Quaternius Universal Base Characters (male) + Modular Character Outfits – Fantasy (Wanderer), from `movement-lab` | Rigged Wanderer character with LOD0/1/2 on Quaternius DEF-* skeleton | CC0 1.0 |
+| `public/models/civilians.glb` | Quaternius [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) and [Modular Character Outfits – Fantasy](https://quaternius.com/packs/modularcharacteroutfitsfantasy.html), Standard, Universal Animation Library 2 Standard | Folded arms and nod clips plus male and female heads, brows, eyes, hair, beard and Peasant outfit pieces from the CC0 assemblies in the-lost-storm, combined and mapped to Coastline’s DEF skeleton | CC0 1.0 |
 | `public/models/character-ual2-anims.glb` | Quaternius Universal Animation Library 1 & 2 Standard (CC0) | 27 CC0 locomotion, driving, seating, slide, mantle, chest, consume & combat clips retargeted to Wanderer DEF-* | CC0 1.0 |
 | `public/models/weapons.glb` | Built in Blender for GG No Re No QQ (generator script not included in this repository) | AR, SMG, Shotgun, Sniper with authored grip, support, sight, stock & muzzle sockets | Own work, MIT |
 | `public/models/parachute.glb` | Built in Blender for GG No Re No QQ | Parachute canopy & pack | Own work, MIT |

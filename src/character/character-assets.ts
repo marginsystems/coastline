@@ -1,9 +1,10 @@
+import { buildDirectionalClips } from './eight-way.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../../sim/weapons.ts';
 import { measureClipGait, measureStance, type ClipGait, type Stance } from './gait.ts';
-import { measureGaitTable, type GaitTable } from './locomotion.ts';
+import { clipPhase, TIER_NAMES } from './locomotion.ts';
 
 export const CHARACTER_SPEC = {
   url: 'models/character.glb',
@@ -74,7 +75,7 @@ export function upperBodyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
   return new THREE.AnimationClip(`${clip.name}_upper`, clip.duration, tracks);
 }
 
-function makeCharacterReadable(material: THREE.Material): void {
+export function makeCharacterReadable(material: THREE.Material): void {
   if (!(material instanceof THREE.MeshStandardMaterial)) return;
   if (/hair/i.test(material.name)) {
     material.polygonOffset = true;
@@ -98,7 +99,6 @@ export interface CharacterAssets {
   readonly clips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly legsClips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly gait: Readonly<Record<GaitKey, ClipGait>>;
-  readonly locomotion: GaitTable;
   readonly standStance: Stance;
   readonly crouchStance: Stance;
   readonly weapons: ReadonlyMap<WeaponId, THREE.Object3D>;
@@ -201,7 +201,14 @@ export function buildCharacterAssets(sources: CharacterSources): CharacterAssets
     sprint: measureClipGait(measureOn, gaitAnimations.sprint),
     crouch: measureClipGait(measureOn, gaitAnimations.crouch),
   };
-  const locomotion = measureGaitTable(measureOn, gaitAnimations, gait);
+  const rig = cloneSkinned(template);
+  rig.updateMatrixWorld(true);
+  for (const tier of TIER_NAMES) {
+    for (const clip of buildDirectionalClips(rig, tier, gaitAnimations[tier], clipPhase(gait, tier, 0))) {
+      clips.set(clip.name, clip);
+      legsClips.set(clip.name, legsOnlyClip(clip));
+    }
+  }
 
   const weapons = new Map<WeaponId, THREE.Object3D>();
   if (weaponsGltf) {
@@ -257,7 +264,6 @@ export function buildCharacterAssets(sources: CharacterSources): CharacterAssets
     clips,
     legsClips,
     gait,
-    locomotion,
     standStance: standMeasured.stance,
     crouchStance: crouchMeasured.stance,
     weapons,

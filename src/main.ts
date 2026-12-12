@@ -60,6 +60,7 @@ import { loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { loadFleetView, type FleetCar } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { loadTownTreeAssets } from './world/open-world/town-trees.ts';
+import { loadCast } from './world/open-world/civilian.ts';
 import { buildOpenWorldVenueAsync } from './world/open-world/venue.ts';
 import { createBootProgress } from './boot-progress.ts';
 import { prepareSurfaceScans } from './world/surfaces.ts';
@@ -93,7 +94,7 @@ async function boot(): Promise<void> {
     track(prepareSurfaceScans(stage.renderer), 'PBR surface maps ready'),
     track(loadTownTreeAssets(), 'Coastal tree canopies ready'),
     track(loadCar(heroPaint, true), 'Kaldera GT-5 coupe ready'),
-    track(createCharacterRigPool(stage.scene), 'Character rigs ready'),
+    track(Promise.all([createCharacterRigPool(stage.scene), loadCast()]).then(([pool]) => pool), 'Character rigs ready'),
     track(loadFleetView('models/car.glb', 32).catch(() => null), 'Street fleet ready'),
     track(loadFleetView('models/traffic/police.glb', 16, { lightbar: true }).catch(() => null), 'Malibu cruisers ready'),
     track(loadBuildingSun().catch((error: unknown) => console.warn('Could not load the Malibu building shadow bake.', error)), 'Cycles shadow atlas ready'),

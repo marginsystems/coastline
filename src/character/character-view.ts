@@ -7,7 +7,7 @@ import type { WeaponId } from '../../sim/weapons.ts';
 import { createRestingGroup } from '../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../three-kit/pose-once.ts';
 import { createBodyLean, createChestAim } from './body-lean.ts';
-import { GAIT_CLIPS, loadCharacterAssets, upperBodyClip, type CharacterAssets } from './character-assets.ts';
+import { loadCharacterAssets, upperBodyClip, type CharacterAssets } from './character-assets.ts';
 import { contactShadowTexture } from '../world/textures.ts';
 import { createFootShadow } from './foot-shadow.ts';
 import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-plant.ts';
@@ -16,8 +16,9 @@ import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
 import type { ArmsBySide } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
+import { directionPair, phaseForTier } from './eight-way.ts';
 import { createStridePose } from './stride-pose.ts';
-import { clipPhase, createStride, TIER_NAMES, type LocomotionTier, type Stride } from './locomotion.ts';
+import { createStride, TIER_NAMES, type LocomotionTier, type Stride } from './locomotion.ts';
 
 export interface CharacterUpdateContext {
   readonly dt: number;
@@ -42,11 +43,11 @@ export interface CharacterUpdateContext {
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = 0.86;
-const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, maxFrameTravel: 1.5 } as const;
+const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
 const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.11, liftStart: 0.65, liftDuration: 0.45 } as const;
 
-const TIER_BY_CLIP: ReadonlyMap<string, LocomotionTier> = new Map(TIER_NAMES.map((tier) => [GAIT_CLIPS[tier], tier]));
+const DIRECTIONAL = /^(walk|jog|sprint|crouch)_(F|FL|L|BL|B|BR|R|FR)$/;
 
 interface RigBones {
   readonly hips: THREE.Bone | null;
@@ -112,7 +113,7 @@ export class CharacterRig {
   private readonly stridePose = createStridePose();
   private readonly stride = createStride();
   private readonly legs = createLegsFollow(0);
-  private readonly phaseTier = new Map<THREE.AnimationAction, LocomotionTier>();
+  private readonly phaseDriven = new Map<THREE.AnimationAction, { tier: LocomotionTier; lateral: boolean }>();
   private lastRootX = 0;
   private lastRootZ = 0;
   private bodyYaw = 0;
@@ -150,7 +151,7 @@ export class CharacterRig {
         if (!(o instanceof THREE.Mesh)) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) m.color.lerp(tint, 0.35);
+          if (m instanceof THREE.MeshStandardMaterial && m.name === 'MI_Peasant') m.color.lerp(tint, 0.57);
         }
       });
     }
@@ -165,10 +166,10 @@ export class CharacterRig {
     const register = (map: Map<string, THREE.AnimationAction>, name: string, clip: THREE.AnimationClip, once: boolean, phaseDriven: boolean): void => {
       const act = this.mixer.clipAction(clip, this.model);
       act.setEffectiveWeight(0);
-      const tier = TIER_BY_CLIP.get(name);
-      if (phaseDriven && tier) {
+      if (phaseDriven) {
         act.timeScale = 0;
-        this.phaseTier.set(act, tier);
+        const tier = TIER_NAMES.find((t) => name.startsWith(t + '_'));
+        if (tier) this.phaseDriven.set(act, { tier, lateral: /_[LR]$/.test(name) });
       }
       if (once) {
         act.setLoop(THREE.LoopOnce, 1);
@@ -182,16 +183,15 @@ export class CharacterRig {
       'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
       'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', DEATH.clip,
     ]);
-    const phaseSet = new Set<string>(TIER_BY_CLIP.keys());
 
     for (const [name, clip] of assets.clips) {
-      register(this.actions, name, clip, onceSet.has(name), phaseSet.has(name));
+      register(this.actions, name, clip, onceSet.has(name), DIRECTIONAL.test(name));
     }
     const overlay = assets.clips.get(ARMED_OVERLAY.clip);
     if (overlay) register(this.actions, ARMED_OVERLAY.key, upperBodyClip(overlay), false, false);
     for (const [name, clip] of assets.legsClips) {
-      if (phaseSet.has(name) || name === 'Idle_Loop' || name === 'Crouch_Idle_Loop') {
-        register(this.legActions, name, clip, false, phaseSet.has(name));
+      if (DIRECTIONAL.test(name) || name === 'Idle_Loop' || name === 'Crouch_Idle_Loop') {
+        register(this.legActions, name, clip, false, DIRECTIONAL.test(name));
       }
     }
 
@@ -281,7 +281,7 @@ export class CharacterRig {
         crouch: player.crouched,
         sprinting: player.sprinting,
         wishing: player.wishing,
-      }, this.assets.locomotion, { stand: this.assets.standStance, crouch: this.assets.crouchStance });
+      }, this.assets.gait, { stand: this.assets.standStance, crouch: this.assets.crouchStance });
     }
     if (legsLead) {
       const moving = this.stride.move > 0;
@@ -385,10 +385,12 @@ export class CharacterRig {
       const idleMap = useLegSplit ? this.legActions : this.actions;
       const moveMap = useLegSplit ? this.legActions : this.actions;
       addTarget(idleMap.get(idleName) ?? this.actions.get(idleName), 1 - moveWeight);
+      const { a, b, weight } = directionPair(Math.atan2(this.stride.cycle.x, this.stride.cycle.z));
       for (const tier of TIER_NAMES) {
-        const tw = this.stride.tierWeights[tier] ?? 0;
-        const moveName = GAIT_CLIPS[tier];
-        addTarget(moveMap.get(moveName) ?? this.actions.get(moveName), moveWeight * tw);
+        const amount = moveWeight * (this.stride.tierWeights[tier] ?? 0);
+        if (!amount) continue;
+        addTarget(moveMap.get(tier + '_' + a.name), amount * (1 - weight));
+        addTarget(moveMap.get(tier + '_' + b.name), amount * weight);
       }
       if (useLegSplit) {
         addTarget(this.actions.get(ARMED_OVERLAY.key), ARMED_OVERLAY.weight);
@@ -398,7 +400,8 @@ export class CharacterRig {
     const fade = snap ? 1 : approach(16, dt);
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
-      const next = prev + (target - prev) * fade;
+      const rate = this.phaseDriven.has(act) && !snap && gaitDriven ? approach(LOCOMOTION.directionalFade, dt) : fade;
+      const next = prev + (target - prev) * rate;
       this.weights.set(act, next);
       if (next < 0.002 && target === 0) {
         if (this.playing.delete(act)) act.stop();
@@ -409,8 +412,8 @@ export class CharacterRig {
         this.playing.add(act);
       }
       act.setEffectiveWeight(next);
-      const tier = this.phaseTier.get(act);
-      if (tier) act.time = clipPhase(this.assets.gait, tier, this.stride.phase) * act.getClip().duration;
+      const motion = this.phaseDriven.get(act);
+      if (motion) act.time = phaseForTier(motion.tier, this.stride.phase, this.stride.cycle.duty, motion.lateral);
     }
     this.mixer.update(dt);
     if (!player.alive) {
@@ -420,7 +423,7 @@ export class CharacterRig {
     }
 
     const pose = legsLead && !skipFootIk && (!discreteClip || discreteRestartKey === 'land' || discreteRestartKey === 'consume' || discreteRestartKey === 'chest') ? this.stridePose : undefined;
-    this.stridePose.update(dt, this.stride, player.yaw, this.bodyYaw, player.crouched, snap, gaitDriven);
+    this.stridePose.update(dt, this.stride, player.crouched, snap, gaitDriven);
     if (this.bones.hips) {
       pose?.placeHips(this.root, this.bones.hips, this.landTimer / LOCOMOTION.landingSeconds);
       const leanActive = mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle;
@@ -440,6 +443,7 @@ export class CharacterRig {
       this.chestAim.apply(dt, {
         active: aimActive, snap, yaw: aimYaw, pitch: aimPitch, armed: armedOnFoot, ads,
         crouch: this.stridePose.crouch, move: this.stridePose.move, lateral: this.stridePose.move * this.stride.cycle.x,
+        forward: this.stride.cycle.z, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0, kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);
     }
@@ -472,7 +476,7 @@ export class CharacterRig {
     this.gunHold.setWeapon(weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
-    this.gunHold.update(dt, armedOnFoot, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest);
+    this.gunHold.update(dt, armedOnFoot, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
 
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';

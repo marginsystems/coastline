@@ -1,5 +1,6 @@
 const GROUND_MOTION = {
-  RESPONSE: 16,
+  RESPONSE: 32,
+  COAST: 16,
   MAX_FRAME_TRAVEL: 1.5,
 } as const;
 
@@ -28,7 +29,8 @@ export function createGroundMotion() {
         motion.x = player.vx;
         motion.z = player.vz;
       } else if (dt > 0) {
-        const share = 1 - Math.exp(-GROUND_MOTION.RESPONSE * dt);
+        const rate = dx === 0 && dz === 0 ? GROUND_MOTION.COAST : GROUND_MOTION.RESPONSE;
+        const share = 1 - Math.exp(-rate * dt);
         motion.x += (dx / dt - motion.x) * share;
         motion.z += (dz / dt - motion.z) * share;
         const travelSpeed = Math.hypot(motion.x, motion.z);
