@@ -1,7 +1,11 @@
 import { HOME, type HomeLayout, type RoomWall } from '../../../sim/world/home-layout.ts';
 import { entrance, type AddPart, type ArchitecturePart, type CoastalHome } from './town-architecture.ts';
+import { addressCell, SHOP_SIGN } from './shop-signs.ts';
 
 const ROOM = {
+  brass: 0xc19a61,
+  letterSlot: 0x1b1511,
+  plaqueHeight: 0.18,
   floor: [0xa48e73, 0xab9d86, 0x867d6f, 0xa99989],
   plaster: [0xbcb0a1, 0x9caa9c, 0xc4bda9, 0xabb1b3],
   fabric: [0x718777, 0x837e6a, 0x6b7c87, 0x886e63],
@@ -21,7 +25,7 @@ const ROOM = {
   fixtureSize: [1.31, 0.07, 0.23],
 } as const;
 
-export function buildHomeInterior(plan: HomeLayout, home: CoastalHome, form: number, wallTint: number): {
+export function buildHomeInterior(plan: HomeLayout, home: CoastalHome, form: number, wallTint: number, address: number): {
   readonly shell: readonly ArchitecturePart[];
   readonly front: readonly ArchitecturePart[];
   readonly interior: readonly ArchitecturePart[];
@@ -36,6 +40,14 @@ export function buildHomeInterior(plan: HomeLayout, home: CoastalHome, form: num
   for (const wall of plan.shell) solid(shell, wall, wallTint);
   const add: AddPart = (kind, x, y, outset, size, tint) => push(front, kind, x, y, frontZ + outset, size, tint);
   entrance(add, plan.entry.x, 0, plan.entry.width, home.door, home.trim, false);
+  const door = plan.entry.x;
+  const h = ROOM.plaqueHeight, w = h * SHOP_SIGN.aspect / SHOP_SIGN.plaquesPerCell;
+  add('metal', door, 1.988, 0.235, [w + 0.015, h + 0.015, 0.032], ROOM.brass);
+  add('sign', door, 1.988, 0.254, [w, h, addressCell(address)], 0xffffff);
+  add('metal', door, 0.84, 0.237, [0.345, 0.112, 0.033], ROOM.brass);
+  add('metal', door, 0.84, 0.257, [0.294, 0.066, 0.012], ROOM.letterSlot);
+  add('metal', door, 0.851, 0.268, [0.284, 0.044, 0.012], ROOM.brass);
+  add('metal', door, 0.876, 0.273, [0.31, 0.012, 0.032], ROOM.brass);
   const { window: bay } = plan, { frame, frameReturn, windowDepth } = ROOM;
   const cy = (bay.bottom + bay.top) / 2, height = bay.top - bay.bottom;
   add('window', bay.x, cy, -frameReturn, [bay.width, height, windowDepth], ROOM.glass);

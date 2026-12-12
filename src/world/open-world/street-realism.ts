@@ -693,17 +693,27 @@ export function buildStreetRealism(world: World) {
 
   const mailBodies: THREE.Matrix4[] = [];
   const mailTops: THREE.Matrix4[] = [];
-  const mailChutes: THREE.Matrix4[] = [];
+  const mailChutes: THREE.Matrix4[] = [], mailInsets: THREE.Matrix4[] = [];
   for (const mb of plan.mailboxes) {
     const base = m4(mb.x, mb.y, mb.z, mb.yaw);
-    mailBodies.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.58, 0)));
     mailTops.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.06, 0)).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)));
-    mailChutes.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.88, 0.25)));
+    const part = (x: number, y: number, z: number, w: number, h: number, d: number) =>
+      base.clone().multiply(new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z));
+    mailBodies.push(part(0, 0.58, 0, 0.52, 0.96, 0.48));
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) mailBodies.push(part(side * 0.194, 0.055, end * 0.176, 0.115, 0.118, 0.14));
+      mailChutes.push(part(side * 0.144, 0.957, 0.295, 0.019, 0.018, 0.08));
+    }
+    mailChutes.push(part(0, 0.956, 0.331, 0.304, 0.024, 0.019), part(0, 0.897, 0.249, 0.414, 0.18, 0.028));
+    mailInsets.push(part(0, 0.901, 0.268, 0.369, 0.075, 0.014), part(0, 0.72, 0.242, 0.461, 0.008, 0.01));
+    mailChutes.push(part(0, 0.528, 0.243, 0.224, 0.147, 0.009));
+    for (let row = 0; row < 4; row++) mailInsets.push(part(0, 0.567 - row * 0.025, 0.25, row === 0 ? 0.13 : 0.177, 0.01, 0.007));
   }
   const uspsMat = new THREE.MeshStandardMaterial({ color: 0x163a6e, roughness: 0.44, metalness: 0.48 });
-  group.add(instanced(new THREE.BoxGeometry(0.52, 0.96, 0.48), uspsMat, mailBodies, 'USPS mailbox bodies'));
+  group.add(instanced(new THREE.BoxGeometry(), uspsMat, mailBodies, 'USPS mailbox bodies'));
   group.add(instanced(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 10, 1, false, 0, Math.PI), uspsMat, mailTops, 'USPS mailbox hoods', false));
-  group.add(instanced(new THREE.BoxGeometry(0.38, 0.16, 0.05), galvMat, mailChutes, 'USPS mailbox chutes', false));
+  group.add(instanced(new THREE.BoxGeometry(), galvMat, mailChutes, 'USPS mailbox chutes', false));
+  group.add(instanced(new THREE.BoxGeometry(), darkVoidMat, mailInsets, 'Collection slots and pickup times', false));
 
   const pedPoles: THREE.Matrix4[] = [];
   const pedPlates: THREE.Matrix4[] = [];

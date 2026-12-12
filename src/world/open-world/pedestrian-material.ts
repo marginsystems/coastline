@@ -150,6 +150,9 @@ if (slot < 0.5) {
 float weave = sin(rest.x * 520.0 + rest.y * 490.0) * sin(rest.y * 440.0 - rest.z * 530.0);
 float weaveLod = 1.0 - smoothstep(0.0014, 0.005, scaleOnScreen);
 npc *= 1.0 + weave * weaveLod * 0.032 * (1.0 - step(2.5, slot));
+float collar = 1.0 - smoothstep(0.035, 0.16, abs(rest.y - 0.52));
+float waist = 1.0 - smoothstep(0.025, 0.10, abs(rest.y));
+npc *= 1.0 - collar * 0.2 - waist * 0.12;
 diffuseColor.rgb *= npc;
 `;
 
@@ -159,7 +162,7 @@ transformed = mix(npcA.rotation * transformed + npcA.offset, npcB.rotation * tra
 `;
 
 export function pedestrianMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.02 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.91, metalness: 0, side: THREE.DoubleSide });
   material.customProgramCacheKey = () => 'pedestrian-instanced-skin-v2';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader

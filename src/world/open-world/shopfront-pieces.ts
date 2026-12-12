@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-facade.ts';
 import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
-import { awningShape, SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
+import { SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
+import { signSize } from './shop-signs.ts';
+import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
 import type { AddPart, ArchitecturePart } from './town-architecture.ts';
 
@@ -102,10 +104,22 @@ function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: numbe
 function fascia(sink: ShopfrontSink, unit: ShopUnit): void {
   const { add } = sink;
   const spec = SHOP_CATALOG[unit.type];
-  const { fasciaGap, fasciaHeight, fasciaDepth } = SHOPFRONT;
+  const { fasciaGap } = SHOPFRONT;
+  const { setback: fasciaDepth } = awningFrameShape(unit);
+  const fasciaHeight = SHOPFRONT.fasciaHeight + 0.13;
   const y = unit.head + fasciaGap + fasciaHeight / 2;
   add('metal', unit.u, y, fasciaDepth / 2, [unit.width, fasciaHeight, fasciaDepth], spec.fascia);
-  add('sign', unit.u, y, fasciaDepth + 0.004, [unit.width - 0.08, fasciaHeight - 0.06, 1 + unit.signIndex], 0xffffff);
+  const [width, height] = signSize(unit.width - 0.12, fasciaHeight - 0.045);
+  add('sign', unit.u, y, fasciaDepth + 0.012, [width, height, 1 + unit.signIndex], 0xffffff);
+  const wing = (unit.width - width) / 2;
+  if (wing > 0.4) {
+    for (const side of [-1, 1]) {
+      for (const offset of [-0.052, 0.052]) {
+        add('metal', unit.u + side * (width + wing) / 2, y + offset, fasciaDepth + 0.008,
+          [wing - 0.36, 0.018, 0.016], spec.ink);
+      }
+    }
+  }
   add('metal', unit.u, y + fasciaHeight / 2 + 0.035, fasciaDepth / 2 + 0.03, [unit.width + 0.12, 0.07, fasciaDepth + 0.08], shade(spec.fascia, SHOPFRONT_LOOK.capShade));
   const [pilasterWidth, pilasterDepth] = SHOPFRONT_LOOK.pilaster;
   for (const side of [-1, 1]) {
@@ -122,13 +136,13 @@ function fascia(sink: ShopfrontSink, unit: ShopUnit): void {
 
 function awningFrame(sink: ShopfrontSink, unit: ShopUnit): void {
   const { add } = sink;
-  const { mount, reach, fall, overhang, width } = awningShape(unit);
+  const { mount, reach, fall, overhang, width, setback } = awningFrameShape(unit);
   const arm = overhang ? SHOPFRONT_LOOK.beamSize : SHOPFRONT_LOOK.armSize;
   const slope = Math.atan2(fall, reach);
-  add('metal', unit.u, mount - fall - arm / 2, reach, [width, arm, arm], SHOPFRONT_LOOK.frame);
-  add('metal', unit.u, mount + 0.02, 0.04, [width, 0.05, 0.08], SHOPFRONT_LOOK.frame);
+  add('metal', unit.u, mount - fall - arm / 2, setback + reach - arm, [width, arm, arm], SHOPFRONT_LOOK.frame);
+  add('metal', unit.u, mount - 0.035, setback / 2, [width, 0.07, setback], SHOPFRONT_LOOK.frame);
   for (const side of [-1, 1]) {
-    add('metal', unit.u + side * (width / 2 - arm / 2), mount - fall / 2, reach / 2, [arm, arm, Math.hypot(reach, fall)], SHOPFRONT_LOOK.frame, slope);
+    add('metal', unit.u + side * (width / 2 - arm / 2), mount - fall / 2 - arm, setback + reach / 2, [arm, arm, Math.hypot(reach, fall)], SHOPFRONT_LOOK.frame, slope);
   }
 }
 

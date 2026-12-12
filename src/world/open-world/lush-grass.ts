@@ -14,7 +14,36 @@ import { groceryPaved } from '../../../sim/world/grocery.ts';
 
 export { HILL_EROSION, HILL_RIDGES, gullyCount, hillsHeightAt, moundErosion, moundRidge, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
 
-export const MEADOW_GROUND = { tileMetres: HILL_TERRAIN.groundMetres, tint: 0xe8e2cc, surface: 'hill_grass' } as const;
+export const MEADOW_GROUND = {
+  tileMetres: 2.8,
+  tint: 0xa0c085,
+  surface: 'grass',
+  normalScale: 0.82,
+  patchMetres: 16,
+  closeShare: 0.77,
+} as const;
+
+export function meadowMaterial(): THREE.MeshStandardMaterial {
+  const ground = MEADOW_GROUND;
+  const map = tiledTexture(surfaceUrl(ground.surface, 'diff'), true, 1, 1);
+  const normalMap = tiledTexture(surfaceUrl(ground.surface, 'nor_gl'), false, 1, 1);
+  const material = new THREE.MeshStandardMaterial({
+    map, normalMap, normalScale: new THREE.Vector2(ground.normalScale, ground.normalScale),
+    roughness: 0.96, color: ground.tint,
+  });
+  material.customProgramCacheKey = () => 'malibu-verge';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+vec3 sod = texture2D(map, vMapUv).rgb;
+vec3 scatter = texture2D(map, mat2(0.73, -0.54, 0.54, 0.73) * vMapUv).rgb;
+vec3 soilPatch = texture2D(map, vMapUv * ${(ground.tileMetres / ground.patchMetres).toFixed(4)}, 3.0).rgb;
+float damp = smoothstep(0.11, 0.32, soilPatch.g);
+vec3 verge = mix(scatter, sod, ${ground.closeShare});
+verge *= mix(vec3(1.13, 0.82, 0.68), vec3(0.68, 1.10, 0.90), damp);
+diffuseColor.rgb *= verge * (0.72 + 1.25 * soilPatch.g);`);
+  };
+  return material;
+}
 
 export const LUSH_GRASS = {
   fieldWidth: 512,
@@ -22,7 +51,7 @@ export const LUSH_GRASS = {
   roadQueryReach: 20,
   streetClearance: 4.8,
   openRoadClearance: 3.8,
-  roadFeather: 6.2,
+  roadFeather: 4.2,
   blockMargin: 1.4,
   blockFeather: 2.8,
   garagePadMargin: 1.4,
@@ -33,16 +62,16 @@ export const LUSH_GRASS = {
   shoreMargin: 4,
   nearCount: 260_000,
   nearTile: 36,
-  nearScale: 0.36,
-  nearWidth: 0.077,
+  nearScale: 0.235,
+  nearWidth: 0.071,
   nearSegments: 3,
   farCount: 180_000,
   farTile: 120,
   farInner: 14,
-  farScale: 0.32,
-  farWidth: 0.13,
+  farScale: 0.225,
+  farWidth: 0.108,
   farSegments: 2,
-  bladePixels: [0.45, 0.95],
+  bladePixels: [0.21, 0.62],
   farSkyNormal: 0.15,
   nearSkyNormal: 0.25,
   carRadius: 2.8,
@@ -246,10 +275,10 @@ const GRASS_VERT = `
     float clump = gNoise(world * 0.32) * 0.66 + gNoise(world * 1.55) * 0.34;
     float field = gNoise(world * ${HILL_TERRAIN.canopy.fieldScale} + ${HILL_TERRAIN.canopy.fieldOffset.toFixed(1)});
     float tuft = smoothstep(0.18, 0.78, clump);
-    float coverage = hd.g * mix(0.42, 1.0, tuft);
+    float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.62, 1.0, tuft);
     float keep = inBounds * step(0.08 + fract(rnd.w * 7.31) * 0.87, coverage);
-    float tall = (0.65 + 0.67 * tuft) * (1.0 + 0.35 * hd.b);
-    float s = (0.68 + rnd.w * 0.58) * tall * fade * keep * uBaseScale * mix(0.29, 1.0, smoothstep(0.12, 0.92, hd.g));
+    float tall = (0.58 + 0.72 * tuft) * (1.0 + 0.75 * hd.b);
+    float s = (0.68 + rnd.w * 0.58) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
     float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
     vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
@@ -318,15 +347,16 @@ const GRASS_FRAG = `
 
   void main() {
     float h = clamp(vParams.x, 0.0, 1.0);
-    float field = vParams.z;
+    float field = vParams.z * mix(0.56, 1.0, smoothstep(0.3, 6.0, vWorld.y));
     vec3 meadow = textureLod(uMeadowColour, vRootAt / uMeadowTile, 3.0).rgb * uMeadowTint;
     vec3 soilTint = mix(vec3(${HILL_TERRAIN.canopy.lushSoil.join(', ')}), vec3(${HILL_TERRAIN.canopy.drySoil.join(', ')}), field);
-    vec3 root = meadow * soilTint;
+    vec3 root = meadow * soilTint * vec3(0.58, 0.8, 0.52);
     vec3 tip = mix(uStemGreen, uStemDry, smoothstep(${HILL_TERRAIN.canopy.dryField.join(', ')}, field));
+    tip *= mix(vec3(0.55, 1.02, 0.68), vec3(1.0), smoothstep(0.3, 6.0, vWorld.y));
     tip = mix(root * ${HILL_TERRAIN.canopy.tipLift}, tip, ${HILL_TERRAIN.canopy.tipShare});
     vec3 albedo = mix(root, tip, smoothstep(0.12, 1.0, h));
     albedo *= mix(1.0, 0.91, smoothstep(0.0, 0.45, abs(vParams.y - 0.5)));
-    albedo *= vParams.w * mix(0.68, 1.03, smoothstep(0.0, 0.66, h));
+    albedo *= vParams.w * mix(0.36, 0.91, smoothstep(0.0, 0.66, h));
 
     vec3 viewDir = normalize(cameraPosition - vWorld);
     vec3 n = vN;

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SHOP_CATALOG, SHOP_TYPES, type ShopType } from '../../../sim/world/shop-catalog.ts';
+import { SHOP_CATALOG, SHOP_TYPES } from '../../../sim/world/shop-catalog.ts';
 import { closedShopDoor, SHOP_DOOR, shopDoorSlide, stepShopDoor, type ShopDoorState } from '../../../sim/world/shop-doors.ts';
-import { awningShape, faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } from '../../../sim/world/shopfronts.ts';
+import { faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { WorldLayout } from '../../../sim/world/world.ts';
-import { AWNING_ATTRIBUTES, awningGeometry, awningMaterial, SHOP_AWNING } from './shop-awnings.ts';
-import { SHOP_DISPLAY, shopDisplayGeometry } from './shop-displays.ts';
+import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, SHOP_AWNING } from './shop-awnings.ts';
+import { displayMaterial, displayPlacements, shopDisplayGeometry } from './shop-displays.ts';
 import { bladePosition, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
 import { bladeSignMaterial } from './shop-signs.ts';
 
@@ -13,9 +13,6 @@ export const SHOP_STREET = {
   reach: 135,
   refreshMetres: 9,
   doorReach: 45,
-  displayHeight: 2.3,
-  displayLift: 0.04,
-  displayGlow: 0.05,
   bladeSize: 0.72,
   doorGlass: 0x9fb3b6,
   chairPaints: [0x2f4f3a, 0x1e1f21, 0xb58a5a, 0x7a2e24, 0x2b5f7a, 0xe8e2d0],
@@ -81,41 +78,11 @@ function refresh({ mesh, placed, attributes }: Batch, x: number, z: number, reac
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 }
 
-function displayPlacements(units: readonly ShopUnit[]): Map<ShopType, Placed[]> {
-  const byType = new Map<ShopType, Placed[]>(SHOP_TYPES.map((type) => [type, []]));
-  for (const unit of units) {
-    const list = byType.get(unit.type);
-    if (!list) continue;
-    const scale = Math.min(1, (unit.head - unit.sill) / SHOP_STREET.displayHeight);
-    for (const bay of unit.bays) {
-      if (!bay.vitrine) continue;
-      const modules = Math.max(1, Math.round(bay.vitrine.width / SHOP_DISPLAY.moduleWidth));
-      const width = bay.vitrine.width / modules;
-      for (let k = 0; k < modules; k++) {
-        const u = bay.vitrine.u - bay.vitrine.width / 2 + (k + 0.5) * width;
-        const spot = faceToWorld(unit.face, u, SHOPFRONT_LOOK.paneOutset);
-        list.push({ x: spot.x, z: spot.z, matrix: at(spot.x, unit.sill + SHOP_STREET.displayLift, spot.z, unit.face.yaw, [width / SHOP_DISPLAY.moduleWidth * 0.97, scale, scale]) });
-      }
-    }
-  }
-  return byType;
-}
-
-function displayMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
-  material.customProgramCacheKey = () => 'malibu-shop-display';
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${SHOP_STREET.displayGlow.toFixed(2)};`);
-  };
-  return material;
-}
-
 function awningPlacements(units: readonly ShopUnit[]): Placed[] {
   return units.map((unit) => {
     const spec = SHOP_CATALOG[unit.type];
-    const { mount, reach, fall, width, overhang } = awningShape(unit);
-    const spot = faceToWorld(unit.face, unit.u, 0.02);
+    const { mount, reach, fall, width, overhang, setback } = awningFrameShape(unit);
+    const spot = faceToWorld(unit.face, unit.u, setback);
     const [first, second] = spec.awning;
     const a = new THREE.Color(first), b = new THREE.Color(spec.awningStyle === 'solid' ? first : second);
     return {
@@ -187,10 +154,10 @@ export function buildShopStreet(world: WorldLayout) {
   const group = new THREE.Group();
   group.name = 'Malibu shopfronts';
   const batches: Batch[] = [];
+  const displays = displayPlacements(street.units);
   const material = displayMaterial();
-  for (const [type, placed] of displayPlacements(street.units)) {
-    if (placed.length === 0) continue;
-    batches.push(batch(`Shop display ${type}`, shopDisplayGeometry(type, SHOP_TYPES.indexOf(type) * 7919 + 17), material, placed));
+  for (const [kind, placed] of displays) {
+    if (placed.length > 0) batches.push(batch(`Shop display ${kind}`, shopDisplayGeometry(kind), material, placed, [['aDisplay', 2]]));
   }
   const wind = { seconds: { value: 0 }, gust: { value: 0.5 } };
   const awnings = batch('Shop awnings', awningGeometry(), awningMaterial(wind), awningPlacements(street.units),
@@ -244,6 +211,7 @@ export function buildShopStreet(world: WorldLayout) {
   const nearDoors: typeof doors = [];
   return {
     group,
+    overlays: [awnings.mesh, panes],
     doors,
     update(x: number, z: number, seconds: number) {
       const dt = Math.min(SHOP_STREET.maxStep, Math.max(0, seconds - lastSeconds));

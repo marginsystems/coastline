@@ -20,6 +20,10 @@ Checked automatically by `test/assets.test.ts`.
 
 | File | Source | Edits | Licence |
 |---|---|---|---|
+| `src/styles/fonts/manrope-latin.woff2` | [Manrope](https://fonts.google.com/specimen/Manrope), The Manrope Project Authors | Google Fonts Latin variable subset, weights 400–800 | SIL OFL 1.1 |
+| `public/fonts/manrope-ofl.txt` | [The Manrope Project Authors](https://github.com/google/fonts/blob/main/ofl/manrope/OFL.txt) | None | SIL OFL 1.1 |
+| `public/textures/shop-displays.webp` | Original Malibu retail merchandise generated with OpenAI ImageGen for Coastline | 4×4 sRGB WebP display atlas | Own work, MIT |
+| `public/textures/shop-rooms.webp` | Original Malibu store aisles generated with OpenAI ImageGen for Coastline | 4×4 sRGB WebP interior atlas | Own work, MIT |
 | `public/fonts/barlow-ofl.txt` | [The Barlow Project Authors](https://github.com/google/fonts/blob/main/ofl/barlowcondensed/OFL.txt) | None | SIL OFL 1.1 |
 | `public/models/scenery/abandoned-building.glb` | [Abadoned Building \| Lowpoly](https://sketchfab.com/3d-models/abadoned-building-lowpoly-3b2e12886d00454e8d93e9a4d9419194) by Frid.blend (Fridqeir) | Reduced mesh and compressed textures. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `public/models/scenery/brick-shop.glb` | [Brick Shop Building \| Lowpoly](https://sketchfab.com/3d-models/brick-shop-building-lowpoly-548d4a0e62b54efcab4483fb6d0c3611) by Frid.blend (Fridqeir) | Compressed textures and centred the storefront. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

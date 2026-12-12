@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopSpec, type ShopType, type SignFont } from '../../../sim/world/shop-catalog.ts';
 
 export const SHOP_SIGN = {
-  cellWidth: 512,
-  cellHeight: 104,
+  cellWidth: 896,
+  cellHeight: 128,
   columns: 4,
   inset: 22,
   rule: 3,
-  aspect: 512 / 104,
+  aspect: 7,
+  plaquesPerCell: 3,
+  firstHouse: 1201,
   bladeCell: 256,
   bladeColumns: 4,
-  emissive: 0.32,
+  emissive: 0.48,
 } as const;
 
 const FONTS: Record<SignFont, { readonly face: string; readonly weight: string; readonly scale: number; readonly upper: boolean }> = {
@@ -23,7 +25,39 @@ const FONTS: Record<SignFont, { readonly face: string; readonly weight: string; 
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 
-export const signRows = (): number => Math.ceil(SHOP_SIGN_NAMES.length / SHOP_SIGN.columns);
+export const signRows = (homes = 0): number => Math.ceil((SHOP_SIGN_NAMES.length + homes / SHOP_SIGN.plaquesPerCell) / SHOP_SIGN.columns);
+
+export function addressCell(index: number): number {
+  return SHOP_SIGN_NAMES.length + index + 1;
+}
+
+function paintAddress(paint: CanvasRenderingContext2D, index: number): void {
+  const { columns, cellWidth, cellHeight, plaquesPerCell, firstHouse } = SHOP_SIGN;
+  const cell = SHOP_SIGN_NAMES.length + Math.floor(index / plaquesPerCell);
+  const width = cellWidth / plaquesPerCell;
+  const x = (cell % columns) * cellWidth + (index % plaquesPerCell) * width;
+  const y = Math.floor(cell / columns) * cellHeight;
+  paint.fillStyle = '#10232b';
+  paint.fillRect(x, y, width, cellHeight);
+  paint.strokeStyle = '#ceaf70';
+  paint.lineWidth = 3;
+  paint.strokeRect(x + 8, y + 8, width - 16, cellHeight - 16);
+  paint.fillStyle = '#ffedc1';
+  paint.font = 'bold 87px Georgia, serif';
+  paint.textAlign = 'center';
+  paint.textBaseline = 'middle';
+  paint.fillText(String(firstHouse + index), x + width / 2, y + cellHeight / 2);
+  for (const offset of [21, width - 21]) {
+    paint.beginPath();
+    paint.arc(x + offset, y + cellHeight / 2, 4, 0, Math.PI * 2);
+    paint.fill();
+  }
+}
+
+export function signSize(available: number, height: number): readonly [number, number] {
+  const width = Math.min(available, height * SHOP_SIGN.aspect);
+  return [width, width / SHOP_SIGN.aspect];
+}
 
 function paintName(paint: CanvasRenderingContext2D, left: number, top: number, name: string, spec: ShopSpec): void {
   const { cellWidth: width, cellHeight: height, inset, rule } = SHOP_SIGN;
@@ -38,15 +72,19 @@ function paintName(paint: CanvasRenderingContext2D, left: number, top: number, n
   paint.fillStyle = css(spec.ink);
   paint.textAlign = 'center';
   paint.textBaseline = 'alphabetic';
-  paint.font = `${font.weight} ${Math.round(height * font.scale)}px ${font.face}`;
-  paint.fillText(font.upper ? name.toUpperCase() : name, left + width / 2, top + height * 0.6, width - inset * 2.4);
-  paint.font = `bold ${Math.round(height * 0.13)}px "Helvetica Neue", Arial, sans-serif`;
-  paint.fillText(spec.trade, left + width / 2, top + height * 0.84, width - inset * 3);
+  const title = font.upper ? name.toUpperCase() : name;
+  const start = height * font.scale * 1.24;
+  paint.font = `${font.weight} ${start}px ${font.face}`;
+  const size = start * Math.min(1, (width - inset * 3) / Math.max(1, paint.measureText(title).width));
+  paint.font = `${font.weight} ${size}px ${font.face}`;
+  paint.fillText(title, left + width / 2, top + height * 0.59);
+  paint.font = `bold ${Math.round(height * 0.155)}px "Helvetica Neue", Arial, sans-serif`;
+  paint.fillText(spec.trade, left + width / 2, top + height * 0.84);
 }
 
-export function shopSignMaterial(): THREE.MeshStandardMaterial {
+export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
   const { cellWidth, cellHeight, columns } = SHOP_SIGN;
-  const rows = signRows();
+  const rows = signRows(homes);
   const sheet = document.createElement('canvas');
   sheet.width = cellWidth * columns;
   sheet.height = cellHeight * rows;
@@ -59,20 +97,25 @@ export function shopSignMaterial(): THREE.MeshStandardMaterial {
         index++;
       }
     }
+    for (let i = 0; i < homes; i++) paintAddress(paint, i);
   }
   const map = new THREE.CanvasTexture(sheet);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const sign = new THREE.MeshStandardMaterial({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: SHOP_SIGN.emissive });
-  sign.customProgramCacheKey = () => 'malibu-shop-fascia-sign';
+  sign.customProgramCacheKey = () => `malibu-shop-fascia-sign-${rows}`;
   sign.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_INSTANCING
   float signCell = floor(length(instanceMatrix[2].xyz) + 0.5) - 1.0;
-  vec2 signMetres = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
-  float signSpan = signMetres.y * ${SHOP_SIGN.aspect.toFixed(4)} / max(signMetres.x, 0.01);
-  float signU = clamp(0.5 + (uv.x - 0.5) / signSpan, 0.012, 0.988);
-  float signV = clamp(uv.y, 0.03, 0.97);
+  float signU = mix(0.005, 0.995, uv.x);
+  float signV = mix(0.005, 0.995, uv.y);
+  float address = signCell - ${SHOP_SIGN_NAMES.length.toFixed(1)};
+  if (address >= 0.0) {
+    const float count = ${SHOP_SIGN.plaquesPerCell.toFixed(1)};
+    signU = (signU + mod(address, count)) / count;
+    signCell = ${SHOP_SIGN_NAMES.length.toFixed(1)} + floor(address / count);
+  }
   float signColumn = mod(signCell, ${columns.toFixed(1)});
   float signRow = floor(signCell / ${columns.toFixed(1)});
   vMapUv = vec2((signColumn + signU) / ${columns.toFixed(1)}, 1.0 - (signRow + 1.0 - signV) / ${rows.toFixed(1)});

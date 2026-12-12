@@ -99,7 +99,7 @@ if (ownServer) {
 
 const browser = await pw.chromium.launch({
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: ['--mute-audio', '--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
 const failures: string[] = [];

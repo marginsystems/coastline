@@ -18,7 +18,7 @@ export const SURF_RACK_PROPS = {
   halfWidth: 0.94,
   halfDepth: 0.33,
   minSpacing: 13,
-  surfShopSpacing: 6.5,
+  surfShopSpacing: 5.5,
   beachSpacing: 24,
   scaleRange: [0.96, 1.08],
   drawReach: 165,
@@ -28,7 +28,7 @@ export const SURF_RACK_PROPS = {
 } as const;
 
 const COASTAL_SHOP_TYPES = new Set([
-  'surf', 'cafe', 'boutique', 'bakery', 'deli', 'icecream', 'market', 'florist', 'gallery', 'records', 'bikes',
+  'surf', 'boutique', 'bikes', 'cafe', 'icecream', 'gallery', 'deli',
 ]);
 
 export interface SurfRackSpot {
@@ -142,7 +142,7 @@ export function planMalibuSurfRacks(world: World): SurfRackSpot[] {
         const y = Math.max(0.055, curbHeightAt(world, point.x, point.z));
         if (tryPlace(point.x, y, point.z, unit.face.yaw, minGap)) {
           placed = true;
-          break;
+          if (unit.type !== 'surf') break;
         }
       }
       if (placed) break;

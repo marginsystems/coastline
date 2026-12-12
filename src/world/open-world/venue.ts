@@ -40,7 +40,7 @@ import { buildFallenLogs } from './fallen-logs.ts';
 import { buildHillOutcrops } from './hill-outcrops.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
-import { buildLushGrass, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
+import { buildLushGrass, MEADOW_GROUND, meadowMaterial, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
 import { buildTownPalms } from './town-palms.ts';
 import { buildCoastalShrubs } from './coastal-shrubs.ts';
@@ -108,7 +108,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   const look = OPEN_WORLD_LOOK;
   const group = new THREE.Group();
   const { minX, maxX } = world.map.bounds;
-  const grassMaterial = hillTerrainMaterial();
+  const grassMaterial = meadowMaterial();
   const field: number[] = [], fieldUvs: number[] = [], fieldIndices: number[] = [];
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [], sandDampness: number[] = [];
   const washPositions: number[] = [], washUvs: number[] = [], washIndices: number[] = [];
@@ -161,7 +161,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(field, 3));
   grassGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(fieldUvs, 2));
   grassGeometry.setIndex(fieldIndices);
-  planarHillUvs(grassGeometry);
+  planarHillUvs(grassGeometry, MEADOW_GROUND.tileMetres);
   grassGeometry.computeVertexNormals();
   const grass = onGround(new THREE.Mesh(grassGeometry, grassMaterial), 'terrain');
   grass.name = 'Malibu grass field';

@@ -285,10 +285,8 @@
 }
 
 .of-streak-title {
-  font-family: var(--display-face), ui-sans-serif, sans-serif;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
+  font: 800 19px/1.25 var(--ui-face);
+  letter-spacing: 0.035em;
   color: #fde68a;
 }
 

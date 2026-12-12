@@ -61,10 +61,8 @@
   background: rgba(8, 10, 18, 0.68);
   border: 1px solid rgba(251, 191, 36, 0.55);
   backdrop-filter: blur(8px);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 750 12px/1.35 var(--ui-face);
+  letter-spacing: 0.035em;
   color: #fde68a;
   opacity: 0;
   transition: opacity var(--spring-snappy-ms) var(--spring-snappy);

@@ -16,7 +16,6 @@ const PEOPLE = {
   nearMetres: 78,
   nearLowMetres: 58,
   shadowMetres: 54,
-  lodFadeMetres: 8,
   shadowFadeMetres: 6,
   cullRadius: 1.12,
   uprightHip: GAIT.hipHeight,
@@ -36,7 +35,7 @@ const PEOPLE = {
   beach: [0xdad0bc, 0x3b7688, 0x96826c, 0xb8684e, 0xe8e0ce, 0x456b56, 0x547292, 0xc89852],
   trousers: [0x28364a, 0x3a3d42, 0x20262e, 0x625a4e, 0x31404c, 0x1c2026, 0x4d565e],
   shorts: [0x58666b, 0x8a785c, 0x3a4b5c, 0x786454, 0x4c524a],
-  contact: { size: 16, opacity: 0.42, lift: 0.009, width: 0.82, depth: 0.88 },
+  contact: { size: 32, opacity: 0.58, lift: 0.009, width: 0.9, depth: 1.1 },
 } as const;
 
 interface Batch {
@@ -116,12 +115,12 @@ function loadPedestrianGeometry(): Promise<THREE.BufferGeometry | null> {
   return loadedPedestrianGeometry;
 }
 
-export function pedestrianSides(distance: number, low: number, high = low): { readonly near: boolean; readonly far: boolean } {
-  return { near: distance < high, far: distance >= low - PEOPLE.lodFadeMetres };
+export function pedestrianSides(distance: number, end: number): { readonly near: boolean; readonly far: boolean } {
+  return { near: distance < end, far: distance >= end };
 }
 
 export function pedestrianDetailEnd(detail: number): number {
-  return (detail >= 70 ? PEOPLE.nearMetres : PEOPLE.nearLowMetres) + PEOPLE.lodFadeMetres / 2;
+  return detail >= 70 ? PEOPLE.nearMetres : PEOPLE.nearLowMetres;
 }
 
 export function pedestrianContactEnd(): number {
@@ -129,14 +128,10 @@ export function pedestrianContactEnd(): number {
 }
 
 export function buildPedestrianView(capacity: number) {
-  const bodyFade = createLodFade(PEOPLE.lodFadeMetres, pedestrianDetailEnd(0));
   const contactFade = createLodFade(PEOPLE.shadowFadeMetres, pedestrianContactEnd());
   const nearMat = pedestrianMaterial();
   const farMat = pedestrianMaterial();
   const depthMat = pedestrianDepthMaterial();
-  bodyFade.apply(nearMat, 'near');
-  bodyFade.apply(farMat, 'far');
-  bodyFade.apply(depthMat, 'near');
 
   const attachInstanceAttributes = (geometry: THREE.BufferGeometry, existing?: Batch) => {
     const bind = (key: string, size: number, prev?: THREE.InstancedBufferAttribute): THREE.InstancedBufferAttribute => {
@@ -216,7 +211,6 @@ export function buildPedestrianView(capacity: number) {
   return {
     objects,
     begin(camera: THREE.Camera, x: number, z: number) {
-      bodyFade.follow(x, z);
       contactFade.follow(x, z);
       frustum.setFromProjectionMatrix(cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const object of objects) object.count = 0;
@@ -235,9 +229,8 @@ export function buildPedestrianView(capacity: number) {
       const elevation = ped.y + (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature;
       point.set(ped.x, elevation, ped.z);
       const inView = frustum.intersectsSphere(body);
-      bodyFade.setEnds(pedestrianDetailEnd(detail));
       const distance = Math.sqrt(distanceSquared);
-      const sides = pedestrianSides(distance, bodyFade.extent.low.x, bodyFade.extent.high.x);
+      const sides = pedestrianSides(distance, pedestrianDetailEnd(detail));
       if (!inView && !sides.near) return;
       turn.setFromAxisAngle(yAxis, ped.yaw);
       turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall));

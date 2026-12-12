@@ -10,6 +10,7 @@ import { buildViaduct, highwayApproaches, VIADUCT } from './town-viaduct.ts';
 import { between, seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { onGround } from '../ground-layers.ts';
+import { signalMaterial, SIGNAL_OPTICS } from './signal-optics.ts';
 
 const STREET = {
   roadPaint: 0xd6d3c4,
@@ -17,15 +18,13 @@ const STREET = {
   pole: 0x9aa2a4,
   backplateBorder: 0xe6b822,
   backplateBody: 0x16181a,
-  signalLens: 0.175,
   visorArc: Math.PI * 1.28,
   visorLength: 0.23,
   visorShade: 0x262721,
   pushButton: 0xd2a048,
   buttonHeight: 1.05,
   gasket: 0x1b1b17,
-  lensGain: 2.9,
-  signalColour: [0xe92722, 0xffa526, 0x50cb89],
+  clamp: 0x434c50,
   signWidth: 7.5,
   signHeight: 2.1,
   signY: 4.1,
@@ -227,9 +226,9 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
       size: [hw + 0.08, hh + 0.08, 0.032],
     });
     rearClamps.push(
-      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y + hh * 0.32, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.24, 0.12, 0.10] },
-      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y - hh * 0.30, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.24, 0.12, 0.10] },
-      { x: mast.head.x - fx * (hd * 0.55), y: mast.head.y + 0.04, z: mast.head.z - fz * (hd * 0.55), yaw: facingYaw, size: [0.09, hh * 0.72, 0.08] },
+      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y + hh * 0.32, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.2, 0.086, 0.10] },
+      { x: mast.head.x - fx * (hd * 0.54), y: mast.head.y - hh * 0.30, z: mast.head.z - fz * (hd * 0.54), yaw: facingYaw, size: [0.2, 0.086, 0.10] },
+      { x: mast.head.x - fx * (hd * 0.55), y: mast.head.y + 0.04, z: mast.head.z - fz * (hd * 0.55), yaw: facingYaw, size: [0.074, hh * 0.72, 0.08] },
     );
     const armMidX = mast.post.x + (mast.arm.x - mast.post.x) * 0.92;
     const armMidZ = mast.post.z + (mast.arm.z - mast.post.z) * 0.92;
@@ -257,7 +256,7 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
   }
   const light = SIGNAL_MAST.lenses.map((index) => {
     const poses = masts.flatMap((mast) => mast.lenses.slice(index, index + 1));
-    const mesh = facingPlanes(new THREE.CircleGeometry(STREET.signalLens, 20), poses, lensMaterials[index] ?? new THREE.MeshBasicMaterial());
+    const mesh = facingPlanes(new THREE.PlaneGeometry(SIGNAL_OPTICS.span, SIGNAL_OPTICS.span), poses, lensMaterials[index] ?? new THREE.MeshBasicMaterial());
     const tint = new THREE.Color();
     poses.forEach((_, side) => mesh.setColorAt(side, tint.setScalar(0.86 + (side + (point.offset % 4)) * 0.048)));
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -290,9 +289,9 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const drains: BoxPlacement[] = [];
   const walking = [false, true].map((walk) => new THREE.MeshBasicMaterial({ map: walkTexture(walk), toneMapped: false }));
   const digits = Array.from({ length: TOWN.clearSeconds + 1 }, (_, digit) => countdownMaterial(digit));
-  const signalColours = STREET.signalColour.map((colour) => ({
-    bright: new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(STREET.lensGain) }),
-    dark: new THREE.MeshStandardMaterial({ color: new THREE.Color(colour).multiplyScalar(0.13), roughness: 0.48 }),
+  const signalColours = SIGNAL_OPTICS.colour.map((_, index) => ({
+    bright: signalMaterial(index, true),
+    dark: signalMaterial(index, false),
   }));
   const signs: THREE.Mesh[] = [], attachments: BoxPlacement[][] = [];
   const sheet: BoxPlacement[] = [];
@@ -378,7 +377,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const cement = boxes(concrete, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 1, 1), color: STREET.bridgeGrey, roughness: 0.9 }));
   cement.castShadow = true;
   cement.receiveShadow = true;
-  const visorGeometry = new THREE.CylinderGeometry(STREET.signalLens * 1.17, STREET.signalLens * 1.17, STREET.visorLength, 12, 1, true, -STREET.visorArc / 2, STREET.visorArc);
+  const visorGeometry = new THREE.CylinderGeometry(SIGNAL_OPTICS.radius * 1.17, SIGNAL_OPTICS.radius * 1.17, STREET.visorLength, 12, 1, true, -STREET.visorArc / 2, STREET.visorArc);
   visorGeometry.rotateX(-Math.PI / 2).translate(0, 0, STREET.visorLength * 0.46);
   const visorBatch = facingPlanes(visorGeometry, visors, new THREE.MeshStandardMaterial({ color: STREET.visorShade, roughness: 0.69, side: THREE.DoubleSide }));
   const fittings = boxes([...buttons, ...tactile], new THREE.MeshStandardMaterial({ color: STREET.pushButton, roughness: 0.78 }));
@@ -388,7 +387,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const signBackings = boxes(sheet, signBackingMetal);
   const housings = boxes(heads, new THREE.MeshStandardMaterial({ color: STREET.housing, roughness: 0.48 }));
   const backplateBatch = boxes(backplates, new THREE.MeshStandardMaterial({ color: STREET.backplateBorder, roughness: 0.42, metalness: 0.12 }));
-  const rearClampBatch = boxes(rearClamps, streetMetal);
+  const rearClampBatch = boxes(rearClamps, new THREE.MeshStandardMaterial({ color: STREET.clamp, metalness: 0.55, roughness: 0.52 }));
   frames.castShadow = frames.receiveShadow = true;
   signBackings.castShadow = signBackings.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
@@ -432,7 +431,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   }
   const translated = new THREE.Matrix4(), movement = new THREE.Matrix4(), placed = new THREE.Matrix4();
   const pivotPoint = new THREE.Vector3(), rotation = new THREE.Quaternion(), fixedScale = new THREE.Vector3(1, 1, 1);
-  const darkLens = new THREE.Color(0x292929);
+  const darkLens = new THREE.Color(0x020202);
   const mounts = attachments.map(parts => {
     const mesh = boxes(parts, streetMetal);
     mesh.computeBoundingSphere();

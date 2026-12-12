@@ -174,7 +174,7 @@ roughnessFactor = mix(roughnessFactor, ${WINDOW_MATERIAL.glassRoughness[1]}, gla
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, shadeStyle) * frameEdge * (1.0 - glassSoftening) * (1.0 - fresnel);`);
   };
-  const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.26, depthWrite: false, roughness: 0.16, metalness: 0.28 });
+  const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });
   displayGlass.customProgramCacheKey = () => 'malibu-display-glass';
   displayGlass.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -182,7 +182,9 @@ if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowAct
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\n${BROKEN_PANE_GLSL}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${brokenPaneFragment('vDisplayUv')}`);
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat grazing = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+diffuseColor.a += 0.24 * grazing * grazing;
+${brokenPaneFragment('vDisplayUv')}`);
   };
   return { lit, glass, displayGlass, paneDay, paneSeconds };
 }
