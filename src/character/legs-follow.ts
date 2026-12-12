@@ -3,9 +3,9 @@ import { wrapAngle } from '../../sim/math.ts';
 export const LEGS_FOLLOW = {
   holdWhileChestTurnsRadians: 0.6,
   settledWithinRadians: 0.05,
-  catchUpRate: 9,
+  catchUpRate: 12,
   followWhileMovingRate: 16,
-  trailChestAtMostRadians: 1.95,
+  trailChestAtMostRadians: 0.97,
 } as const;
 
 export interface LegsFollow {

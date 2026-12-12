@@ -27,6 +27,7 @@ import { createRadio, currentStation, currentTrack, nextStation, nextTrack, RADI
 import { createSfxVariator, SFX_PACE } from './audio/sfx-variation.ts';
 import { BACKFIRES, BOOST_ENDS, BOOST_STARTS, GEAR_SHIFTS, RADIO_STATICS, TURBO_BLOWOFFS, type ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
+import { groundProbeFor, distantRig } from './character/ground-probe.ts';
 import { createCharacterRigPool } from './character/character-view.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
@@ -128,7 +129,7 @@ async function boot(): Promise<void> {
   const onFootHud = createOnFootHud(hudRoot, {
     onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
     onHealComplete: () => combatSfx.playHealComplete(),
-  });
+  }, stage.camera);
   const combatIndicators = createCombatIndicators(hudRoot);
   const lobbyBoard = createLobbyBoard(hudRoot);
   const streakCallout = createStreakCallout(hudRoot);
@@ -300,7 +301,7 @@ async function boot(): Promise<void> {
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
-  const groundProbe = (x: number, y: number, z: number): number | null => sim.world.groundBelow(x, y, z, 1.4);
+  const groundProbe = groundProbeFor(sim.world);
 
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   let accumulator = 0;
@@ -564,6 +565,7 @@ async function boot(): Promise<void> {
     if (isDriving) cameraRig.turnDrive(driveLook.pixelsX, driveLook.pixelsY);
     const adsHeld = (lastFrameBits & BTN.ADS) !== 0;
     const shoulderLeft = (lastFrameBits & BTN.SHOULDER_L) !== 0;
+    hudRoot.classList.toggle('left-shoulder', shoulderLeft);
     const activeW = activeWeapon(human.inv);
     cameraRig.update(
       stage.camera, player, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
@@ -648,16 +650,16 @@ async function boot(): Promise<void> {
     for (const h of sim.humans.values()) {
       activeActorIds.add(h.id);
       const rig = rigPool.getOrCreate(h.id);
-      const wSlot = activeWeapon(h.inv);
       const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
       rig.update({
         dt,
         simDt: steps * DT,
         player: h.player,
-        weapon: wSlot ? wSlot.id : null,
+        weapon: activeWeapon(h.inv)?.id ?? null,
         activeHeal: h.inv.using ? h.inv.using.heal : null,
         hammerActive: h.id === 1 && buildKind !== null,
         hammerSwing: h.hammerSwingTimer,
+        recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw,
         ads: h.id === 1 && adsHeld && h.player.mode.kind === 'on-foot' && buildKind === null,
         reloading: h.inv.reloading > 0,
         reloadProgress: relProg,
@@ -672,15 +674,12 @@ async function boot(): Promise<void> {
       if (!b) continue;
       activeActorIds.add(b.id);
       const rig = rigPool.getOrCreate(b.id, botTints[i % botTints.length]);
-      const wSlot = activeWeapon(b.inv);
-      const dx = b.player.x - focusX;
-      const dz = b.player.z - focusZ;
       const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
       rig.update({
         dt,
         simDt: steps * DT,
         player: b.player,
-        weapon: wSlot ? wSlot.id : null,
+        weapon: activeWeapon(b.inv)?.id ?? null,
         activeHeal: null,
         hammerActive: false,
         hammerSwing: 0,
@@ -691,7 +690,7 @@ async function boot(): Promise<void> {
         consuming: false,
         steerAngle: 0,
         ground: groundProbe,
-        skipFootIk: dx * dx + dz * dz > 3600,
+        skipFootIk: distantRig(b.player, focusX, focusZ),
       });
     }
 
@@ -702,7 +701,7 @@ async function boot(): Promise<void> {
         rig.update({
           dt, player: remote.player, weapon: remote.weapon, activeHeal: null, hammerActive: remote.hammerActive, hammerSwing: 0,
           ads: remote.ads, reloading: remote.reloading, reloadProgress: remote.reloadProgress, openingChest: false, consuming: false,
-          steerAngle: remote.steer, ground: groundProbe, skipFootIk: true, useReportedMotion: true,
+          steerAngle: remote.steer, ground: groundProbe, skipFootIk: distantRig(remote.player, focusX, focusZ), useReportedMotion: true,
         });
       }
     }

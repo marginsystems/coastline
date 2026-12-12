@@ -1,3 +1,4 @@
+import { createReticle, spreadRadius } from './crosshair.ts';
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
@@ -123,7 +124,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '
   return node;
 };
 
-export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCues): OnFootHud {
+export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCues, camera?: { readonly fov: number }): OnFootHud {
   const wrap = el('div', 'onfoot-hud');
 
   const damageVignette = el('div', 'of-dmg-vignette');
@@ -188,8 +189,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let hitTimer = 0;
   let dmgAlpha = 0;
   let shieldAlpha = 0;
-  let xhRadius = 9;
-  let xhKick = 0;
+  const reticle = createReticle();
   let heartbeatDue = 0;
   let wasUsingHeal: { heal: HealId; count: number } | null = null;
   let prevHp = 100;
@@ -216,7 +216,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       lastRecap = recap;
     },
     kickCrosshair(px) {
-      xhKick = Math.min(28, xhKick + px);
+      reticle.kick(px);
     },
     pushFeed(text, tone = 'kill') {
       const item = el('div', tone === 'feat' ? 'of-feed-item feat' : 'of-feed-item', text);
@@ -298,12 +298,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const curWeapon = activeWeapon(h.inv);
       const scopedSniper = shouldShowSniperScope(p.mode.kind, curWeapon?.id ?? null, ads, buildKind, p.alive, p.ragdoll !== null);
       sniperScope.classList.toggle('show', scopedSniper);
-      xhKick *= Math.exp(-14 * dt);
-      const baseR = curWeapon?.id === 'shotgun' ? 20 : ads ? 4 : 7;
-      const crouchTighten = p.crouched && !p.sliding && curWeapon?.id !== 'shotgun' ? -2 : 0;
-      const targetR = Math.max(3, baseR + crouchTighten + h.bloom * 480 + (speed > 1 ? 5 : 0) + (!p.grounded ? 7 : 0) + xhKick);
+      const targetR = curWeapon ? spreadRadius(curWeapon.id, h.bloom, speed, ads, p.crouched, p.sliding, p.grounded, camera?.fov ?? 64, window.innerHeight) : 5;
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
-      xhRadius += (targetR - xhRadius) * Math.min(1, dt * 18);
+      const xhRadius = reticle.update(dt, targetR);
       crosshair.style.setProperty('--r', `${xhRadius.toFixed(1)}px`);
       crosshair.dataset['weapon'] = curWeapon ? curWeapon.id : 'none';
       crosshair.dataset['ads'] = ads ? 'on' : 'off';

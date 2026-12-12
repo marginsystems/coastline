@@ -1,3 +1,4 @@
+import { springValue, UI_SPRINGS } from '../ui-spring.ts';
 import * as THREE from 'three';
 
 export type DamageTier = 'body' | 'shield' | 'shieldBreak' | 'head' | 'kill' | 'headKill' | 'vehicle';
@@ -20,13 +21,14 @@ export const DAMAGE_NUM_TUNE = {
   headBaseScale: 36 / 30,
   killBaseScale: 40 / 30,
   headKillBaseScale: 46 / 30,
-  risePx: 28,
+  risePx: 24, liftPx: 29, offsetPx: 34, rowGapPx: 78, settleRate: 11, followLimit: 4,
+  scaleIn: 0.63, scaleTime: 1.45, fadeStart: 0.68,
   killLife: 1.15,
   normalLife: 0.9,
-  headInitialPop: 0.28,
-  baseInitialPop: 0.15,
+  headInitialPop: 0.09,
+  baseInitialPop: 0,
   mergePopBump: 0.16,
-  maxPop: 0.42,
+  maxPop: 0.29,
   behindCamZ: -0.05,
 } as const;
 
@@ -68,12 +70,16 @@ export function projectDamagePoint(
   };
 }
 
+type Anchor = Readonly<THREE.Vector3Like>;
+
 interface FloatingNumber {
   readonly el: HTMLDivElement;
   readonly key: string;
-  x: number;
-  y: number;
-  z: number;
+  readonly offset: THREE.Vector3;
+  readonly origin: THREE.Vector3;
+  anchor: Anchor | undefined;
+  readonly lane: number;
+  age: number;
   t: number;
   life: number;
   total: number;
@@ -84,7 +90,7 @@ interface FloatingNumber {
 }
 
 export interface DamageNumbers {
-  spawn(key: string, x: number, y: number, z: number, amount: number, tier: DamageTier): void;
+  spawn(key: string, x: number, y: number, z: number, amount: number, tier: DamageTier, anchor?: Anchor): void;
   update(dt: number): void;
 }
 
@@ -97,14 +103,11 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
   let time = 0;
 
   return {
-    spawn(key, x, y, z, amount, tier) {
+    spawn(key, x, y, z, amount, tier, anchor) {
       if (amount <= 0) return;
       const open = live.find((d) => d.key === key && time - d.lastHitAt < DAMAGE_NUM_TUNE.mergeWithinSeconds);
       if (open) {
         open.total += amount;
-        open.x = x;
-        open.y = y + 0.22;
-        open.z = z;
         open.lastHitAt = time;
         open.t = Math.min(open.t, 0.12);
         open.pop = nextMergedPop(open.pop);
@@ -120,12 +123,14 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
       el.style.opacity = '0';
       el.textContent = String(Math.max(1, Math.round(amount)));
       layer.appendChild(el);
+      let lane = 0;
+      while (live.some((d) => d.key === key && d.lane === lane)) lane++;
       live.push({
         el,
         key,
-        x,
-        y: y + 0.22,
-        z,
+        origin: new THREE.Vector3(x, y, z),
+        offset: anchor ? new THREE.Vector3(x - anchor.x, y - anchor.y, z - anchor.z) : new THREE.Vector3(),
+        anchor, lane, age: 0,
         t: 0,
         life: lifeOf(tier),
         total: amount,
@@ -143,13 +148,21 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         const d = live[i];
         if (!d) continue;
         d.t += dt;
+        d.age += dt;
         const u = d.t / d.life;
         if (u >= 1) {
           d.el.remove();
           live.splice(i, 1);
           continue;
         }
-        const screen = projectDamagePoint(d.x, d.y, d.z, camera, w, h);
+        const C = DAMAGE_NUM_TUNE;
+        const at = d.origin;
+        if (d.anchor) {
+          const point = camLocal.set(d.anchor.x, d.anchor.y, d.anchor.z).add(d.offset);
+          if (point.distanceToSquared(at) > C.followLimit ** 2) d.anchor = undefined;
+          else at.copy(point);
+        }
+        const screen = projectDamagePoint(at.x, at.y, at.z, camera, w, h);
         if (!screen) {
           d.el.style.opacity = '0';
           continue;
@@ -157,11 +170,11 @@ export function createDamageNumbers(camera: THREE.Camera): DamageNumbers {
         d.shown += (d.total - d.shown) * (1 - Math.exp(-DAMAGE_NUM_TUNE.countUpRate * dt));
         const text = String(Math.max(1, Math.round(d.shown)));
         if (d.el.textContent !== text) d.el.textContent = text;
-        d.pop *= Math.exp(-10 * dt);
-        const popScale = (u < 0.12 ? 0.65 + (u / 0.12) * 0.5 : u < 0.25 ? 1.15 - ((u - 0.12) / 0.13) * 0.15 : 1) + d.pop;
-        const sx = screen.sx;
-        const sy = screen.sy - DAMAGE_NUM_TUNE.risePx * Math.min(1, u * 1.45);
-        d.el.style.opacity = String(u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3);
+        d.pop *= Math.exp(-C.settleRate * dt);
+        const popScale = C.scaleIn + (1 - C.scaleIn) * springValue(UI_SPRINGS.bouncy, d.age * C.scaleTime) + d.pop;
+        const sx = screen.sx + (d.lane % 2 === 0 ? C.offsetPx : -C.offsetPx);
+        const sy = screen.sy - C.liftPx - Math.floor(d.lane / 2) * C.rowGapPx - C.risePx * (1 - Math.exp(-4 * d.age));
+        d.el.style.opacity = String(Math.min(1, (1 - u) / (1 - C.fadeStart)));
         d.el.style.transform = `translate(-50%,-50%) translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(popScale * sizeFor(d.total, d.tier)).toFixed(3)})`;
       }
     },

@@ -40,12 +40,12 @@ export interface TrafficFootHit {
 export interface TownActivity {
   readonly group: THREE.Group;
   readonly overlays: readonly THREE.Object3D[];
-  readonly trafficCars: readonly { readonly x: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
+  readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   step(seconds: number, dt: number, player: CarState): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
-  shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number): { readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean } | null;
+  shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean } | null;
   dispose(): void;
 }
 
@@ -80,7 +80,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   const movements = new Float32Array(people.length);
   const visitorPaces = new Float32Array(coastalCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
-  const trafficViews = cars.map((car) => ({ x: car.x, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
+  const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   let previousDraw: number | null = null;
 
   return {
@@ -203,6 +203,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         car.braking = true;
       }
       return {
+        index: hitIndex,
         x: origin.x + dir.x * bestDist,
         y: origin.y + dir.y * bestDist,
         z: origin.z + dir.z * bestDist,

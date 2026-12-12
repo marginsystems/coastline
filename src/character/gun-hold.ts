@@ -1,24 +1,35 @@
 import * as THREE from 'three';
 import type { HealId } from '../../sim/inventory.ts';
 import type { WeaponId } from '../../sim/weapons.ts';
-import { twoBoneIK, type ArmsBySide } from './ik.ts';
+import { createEquipmentMotion, reloadPose } from './equipment-motion.ts';
+import { createHandPose } from './hand-pose.ts';
+import { rotateBoneWorld, twoBoneIK, type ArmsBySide } from './ik.ts';
 
 interface HoldSpec {
   readonly pocketIn: number;
   readonly pocketDown: number;
   readonly pocketForward: number;
-  readonly gripZ: number;
-  readonly gripY: number;
   readonly foreZ: number;
   readonly foreY: number;
 }
 
 const HOLD_SPECS: Readonly<Record<WeaponId, HoldSpec>> = {
-  ar: { pocketIn: -0.025, pocketDown: 0.085, pocketForward: 0.50, gripZ: -0.21, gripY: -0.12, foreZ: 0.25, foreY: -0.05 },
-  smg: { pocketIn: -0.025, pocketDown: 0.09, pocketForward: 0.49, gripZ: -0.21, gripY: -0.12, foreZ: 0.25, foreY: -0.055 },
-  shotgun: { pocketIn: -0.025, pocketDown: 0.085, pocketForward: 0.50, gripZ: -0.21, gripY: -0.12, foreZ: 0.27, foreY: -0.09 },
-  sniper: { pocketIn: -0.025, pocketDown: 0.08, pocketForward: 0.51, gripZ: -0.21, gripY: -0.12, foreZ: 0.26, foreY: -0.08 },
+  ar: { pocketIn: 0.045, pocketDown: 0.085, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
+  smg: { pocketIn: 0.045, pocketDown: 0.09, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
+  shotgun: { pocketIn: 0.045, pocketDown: 0.085, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
+  sniper: { pocketIn: 0.045, pocketDown: 0.08, pocketForward: 0.41, foreZ: 0.18, foreY: -0.032 },
 };
+
+const CONTACT = {
+  gripX: 0.034, gripY: -0.059, gripZ: 0.081, supportX: 0.009, shoulderForward: 0.49,
+  magazineDepth: 0.11, shellDepth: 0.013, grabBlend: 0.1,
+} as const;
+
+const CARRY = {
+  back: 0.11, down: 0.36, out: 0.15, pitch: 1.08, yaw: -0.38, roll: 0.5,
+  aimIn: 0.066, aimLift: 0.104, aimBack: 0.008, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
+  recoilLift: 0.34, recoilTravel: 0.52, recoilPitch: 1.32,
+} as const;
 
 const FINGER_RE = /^DEF-(?:f_)?(index|middle|ring|pinky|thumb)\.?0?([123])\.?([LR])$/;
 const FIST_CURL: readonly [number, number, number] = [1.05, 1.28, 0.78];
@@ -88,6 +99,7 @@ function buildHammerMesh(): THREE.Group {
 
 export interface GunHold {
   readonly pivot: THREE.Group;
+  readonly recoil: number;
   setWeapon(id: WeaponId | null, templates: ReadonlyMap<WeaponId, THREE.Object3D>): void;
   setHealItem(id: HealId | null, templates: ReadonlyMap<string, THREE.Object3D>): void;
   kick(amount: number): void;
@@ -138,19 +150,28 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
   let currentHealMesh: THREE.Object3D | null = null;
   let holdWeight = 0;
   let lowReady = 0;
-  let adsBlend = 0;
-  let recoilKick = 0;
+  const motion = createEquipmentMotion();
+  const primary = createHandPose(), support = createHandPose();
+  let requested: WeaponId | null = null;
+  let sources: ReadonlyMap<WeaponId, THREE.Object3D> = new Map();
+  let mag: THREE.Object3D | null = null;
+  const magOrigin = new THREE.Vector3();
+  const home = new THREE.Vector3();
+  const offset = new THREE.Vector3();
 
+  const vertical = new THREE.Vector3(0, 1, 0);
   const shoulderR = new THREE.Vector3();
   const shoulderL = new THREE.Vector3();
   const fwd = new THREE.Vector3();
   const left = new THREE.Vector3();
   const right = new THREE.Vector3();
   const up = new THREE.Vector3();
+  const gunFwd = new THREE.Vector3();
   const gunPos = new THREE.Vector3();
   const gripWorld = new THREE.Vector3();
   const foreWorld = new THREE.Vector3();
   const foreRest = new THREE.Vector3();
+  const palmOffset = new THREE.Vector3();
   const foreKey = new THREE.Vector3();
   const poleR = new THREE.Vector3();
   const poleL = new THREE.Vector3();
@@ -159,27 +180,31 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
   const extraQuat = new THREE.Quaternion();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+  function showModel(id: WeaponId | null): void {
+    if (id === currentId) return;
+    currentId = id;
+    if (currentMesh) pivot.remove(currentMesh);
+    currentMesh = id ? sources.get(id)?.clone(true) ?? null : null;
+    gripSocket = currentMesh?.getObjectByName(`${id}_grip_R`) ?? null;
+    supportSocket = currentMesh?.getObjectByName(`${id}_support_L`) ?? null;
+    muzzleSocket = currentMesh?.getObjectByName(`${id}_muzzle`) ?? null;
+    const spec = id ? HOLD_SPECS[id] : null;
+    gripSocket?.position.set(CONTACT.gripX, CONTACT.gripY, CONTACT.gripZ);
+    if (spec) supportSocket?.position.set(CONTACT.supportX, spec.foreY, -spec.foreZ);
+    mag = currentMesh?.getObjectByName(id === 'shotgun' ? 'shotgun_shell' : `${id}_mag`) ?? null;
+    if (mag) magOrigin.copy(mag.position);
+    if (currentMesh) {
+      currentMesh.rotation.y = Math.PI;
+      pivot.add(currentMesh);
+    }
+  }
+
   return {
     pivot,
+    get recoil() { return motion.recoil; },
     setWeapon(id, templates) {
-      if (id === currentId) return;
-      currentId = id;
-      gripSocket = null;
-      supportSocket = null;
-      muzzleSocket = null;
-      if (currentMesh) {
-        pivot.remove(currentMesh);
-        currentMesh = null;
-      }
-      if (!id) return;
-      const tpl = templates.get(id);
-      if (!tpl) return;
-      currentMesh = tpl.clone(true);
-      currentMesh.rotation.y = Math.PI;
-      gripSocket = currentMesh.getObjectByName(`${id}_grip_R`) ?? null;
-      supportSocket = currentMesh.getObjectByName(`${id}_support_L`) ?? null;
-      muzzleSocket = currentMesh.getObjectByName(`${id}_muzzle`) ?? null;
-      pivot.add(currentMesh);
+      requested = id;
+      sources = templates;
     },
     setHealItem(id, templates) {
       if (id === currentHealId) return;
@@ -196,7 +221,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       healPivot.add(currentHealMesh);
     },
     kick(amount) {
-      recoilKick = Math.min(0.18, recoilKick + amount);
+      motion.kick(amount);
     },
     update(dt, showGun, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine) {
       const cp = Math.cos(pitch);
@@ -206,11 +231,12 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       left.crossVectors(up, fwd).normalize();
       right.copy(left).negate();
 
+      const swap = motion.update(dt, requested, showGun, ads, reloading);
+      showModel(swap.shown);
       const want = showGun && currentId !== null && currentMesh !== null;
       holdWeight += ((want ? 1 : 0) - holdWeight) * approach(14, dt);
       lowReady += ((sprinting && !ads ? 1 : 0) - lowReady) * approach(10, dt);
-      adsBlend += ((ads ? 1 : 0) - adsBlend) * approach(16, dt);
-      recoilKick *= Math.exp(-15 * dt);
+      const recoilKick = motion.recoil * (1 - swap.sight * 0.34);
 
       if (showHeal && currentHealMesh && arms) {
         pivot.visible = false;
@@ -251,39 +277,34 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       }
       hammerPivot.visible = false;
 
-      if (!want || !currentId || holdWeight < 0.02 || !arms) {
+      if (!want || !currentId || !currentMesh || holdWeight < 0.02 || !arms) {
         pivot.visible = false;
         return;
       }
       pivot.visible = true;
       const spec = HOLD_SPECS[currentId];
 
+      const collar = arms.L.upper.parent;
+      if (collar instanceof THREE.Bone && collar.name === 'DEF-shoulderL') {
+        rotateBoneWorld(collar, vertical, -CONTACT.shoulderForward * holdWeight * (1 - swap.release));
+      }
       arms.R.upper.getWorldPosition(shoulderR);
       arms.L.upper.getWorldPosition(shoulderL);
       if (spine && shoulderR.lengthSq() < 1e-6) spine.getWorldPosition(shoulderR);
 
-      const inward = spec.pocketIn + lowReady * 0.02 + adsBlend * 0.05;
-      const down = spec.pocketDown + lowReady * 0.065 - adsBlend * 0.045;
-      const forward = spec.pocketForward + adsBlend * 0.035 - recoilKick * 0.45;
-      const climbPitch = -recoilKick * 2.4;
-
-      const u = reloading ? Math.max(0, Math.min(1, reloadProgress)) : 0;
-      const envIn = Math.min(1, u / 0.14);
-      const envOut = Math.min(1, (1 - u) / 0.16);
-      const reloadWeight = reloading ? Math.min(envIn, envOut) : 0;
-      const seatBump = reloading && u > 0.68 && u < 0.78 ? Math.sin(((u - 0.68) / 0.1) * Math.PI) * 0.035 : 0;
-
-      gunPos
-        .copy(shoulderR)
-        .addScaledVector(left, inward + reloadWeight * 0.04)
-        .addScaledVector(up, -down + recoilKick * 0.4 + seatBump)
+      const reload = reloadPose(reloading && currentId === requested ? reloadProgress : 0, currentId === 'shotgun');
+      const lower = swap.lowered;
+      const inward = spec.pocketIn + lowReady * 0.04 + swap.sight * CARRY.aimIn - lower * CARRY.out - reload.weight * CARRY.reloadOut;
+      const down = spec.pocketDown + lowReady * 0.085 - swap.sight * CARRY.aimLift + lower * CARRY.down;
+      const forward = spec.pocketForward - swap.sight * CARRY.aimBack - recoilKick * CARRY.recoilTravel - lower * CARRY.back - reload.weight * CARRY.reloadBack;
+      gunPos.copy(shoulderR).addScaledVector(left, inward)
+        .addScaledVector(up, -down + recoilKick * CARRY.recoilLift + reload.seat)
         .addScaledVector(fwd, forward);
-
       basis.makeBasis(left, up, fwd);
       gunQuat.setFromRotationMatrix(basis);
-      const tiltPitch = lowReady * 0.42 + reloadWeight * 0.28 + climbPitch;
-      const tiltYaw = lowReady * 0.38 + reloadWeight * 0.22;
-      const tiltRoll = reloadWeight * 0.46;
+      const tiltPitch = lowReady * 0.48 + reload.pitch - recoilKick * CARRY.recoilPitch + lower * CARRY.pitch;
+      const tiltYaw = lowReady * 0.38 + reload.weight * CARRY.reloadYaw + lower * CARRY.yaw;
+      const tiltRoll = reload.roll + lower * CARRY.roll;
       if (Math.abs(tiltPitch) > 0.002 || Math.abs(tiltYaw) > 0.002 || Math.abs(tiltRoll) > 0.002) {
         extraQuat.setFromEuler(euler.set(tiltPitch, tiltYaw, tiltRoll));
         gunQuat.multiply(extraQuat);
@@ -293,52 +314,47 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       pivot.quaternion.copy(gunQuat);
       pivot.updateMatrixWorld(true);
 
-      const gunFwd = fwd.set(0, 0, 1).applyQuaternion(gunQuat);
+      gunFwd.set(0, 0, 1).applyQuaternion(gunQuat);
       const gunUp = up.set(0, 1, 0).applyQuaternion(gunQuat);
       const gunRight = right.set(-1, 0, 0).applyQuaternion(gunQuat);
 
       if (gripSocket) {
         gripSocket.getWorldPosition(gripWorld);
       } else {
-        gripWorld.copy(gunPos).addScaledVector(gunFwd, spec.gripZ).addScaledVector(gunUp, spec.gripY);
+        gripWorld.copy(gunPos).addScaledVector(gunFwd, -CONTACT.gripZ).addScaledVector(gunUp, CONTACT.gripY);
       }
 
       const restFore = supportSocket
         ? supportSocket.getWorldPosition(foreRest)
         : foreRest.copy(gunPos).addScaledVector(gunFwd, spec.foreZ).addScaledVector(gunUp, spec.foreY);
 
-      if (reloading) {
-        let lx = 0;
-        let ly = spec.foreY;
-        let lz = spec.foreZ;
-        if (u < 0.22) {
-          const k = u / 0.22;
-          ly = spec.foreY + (-0.14 - spec.foreY) * k;
-          lz = spec.foreZ + (0.06 - spec.foreZ) * k;
-        } else if (u < 0.48) {
-          const k = (u - 0.22) / 0.26;
-          lx = 0.14 * k;
-          ly = -0.14 + (-0.38 + 0.14) * k;
-          lz = 0.06 + (-0.12 - 0.06) * k;
-        } else if (u < 0.72) {
-          const k = (u - 0.48) / 0.24;
-          lx = 0.14 * (1 - k);
-          ly = -0.38 + (-0.13 + 0.38) * k;
-          lz = -0.12 + (0.06 + 0.12) * k;
-        } else if (u < 0.88) {
-          const k = (u - 0.72) / 0.16;
-          lx = -0.04 * Math.sin(k * Math.PI);
-          ly = -0.13 + (0.05 + 0.13) * Math.sin(k * Math.PI);
-          lz = 0.06 - 0.12 * Math.sin(k * Math.PI);
-        } else {
-          const k = (u - 0.88) / 0.12;
-          ly = -0.13 + (spec.foreY + 0.13) * k;
-          lz = 0.06 + (spec.foreZ - 0.06) * k;
-        }
-        foreKey.copy(gunPos).addScaledVector(gunRight, -lx).addScaledVector(gunUp, ly).addScaledVector(gunFwd, lz);
-        foreWorld.copy(restFore).lerp(foreKey, reloadWeight);
+      const reach = arms.L.lower.getWorldPosition(home).distanceTo(shoulderL) + arms.L.end.getWorldPosition(offset).distanceTo(home);
+      primary.wrist('R', gripWorld, gunFwd, gunUp, gunRight);
+      support.wrist('L', restFore, gunFwd, gunUp, gunRight);
+      support.support(restFore, shoulderL, gunFwd, reach);
+      if (mag) {
+        mag.position.copy(magOrigin);
+        home.copy(magOrigin).applyMatrix4(currentMesh.matrixWorld);
       } else {
-        foreWorld.copy(restFore);
+        home.copy(gunPos).addScaledVector(gunFwd, 0.09);
+      }
+      const depth = currentId === 'shotgun' ? CONTACT.shellDepth : CONTACT.magazineDepth;
+      foreKey.copy(home).addScaledVector(gunUp, -depth);
+      palmOffset.copy(foreKey);
+      support.wrist('L', foreKey, gunFwd, gunUp, gunRight, reload.reach);
+      palmOffset.sub(foreKey);
+      offset.copy(left).multiplyScalar(reload.across).addScaledVector(fwd, -reload.back);
+      offset.y -= reload.down;
+      foreWorld.copy(restFore).lerp(foreKey, reload.reach).add(offset);
+      if (swap.release > 0) {
+        home.copy(shoulderL).addScaledVector(left, 0.08).addScaledVector(fwd, 0.22);
+        home.y -= 0.35;
+        foreWorld.lerp(home, swap.release);
+      }
+      foreWorld.sub(shoulderL).clampLength(0, reach).add(shoulderL);
+      if (mag && reload.down > 0) {
+        home.copy(foreWorld).add(palmOffset).addScaledVector(gunUp, depth);
+        mag.position.copy(currentMesh.worldToLocal(home)).lerp(magOrigin, 1 - Math.min(1, reload.carry / CONTACT.grabBlend));
       }
 
       poleR.copy(shoulderR).addScaledVector(gunRight, 0.32).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14);
@@ -346,8 +362,10 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
 
       twoBoneIK(arms.R, gripWorld, poleR, holdWeight);
       twoBoneIK(arms.L, foreWorld, poleL, holdWeight);
+      primary.follow(arms.R.end, holdWeight);
+      support.follow(arms.L.end, holdWeight * (1 - swap.release));
       curlHand(arms.R.end, holdWeight);
-      curlHand(arms.L.end, reloading ? holdWeight * 0.7 : holdWeight);
+      curlHand(arms.L.end, holdWeight * (1 - 0.6 * swap.release - 0.08 * reload.weight));
     },
     muzzleWorld(out) {
       if (!pivot.visible) return out.set(0, 0, 0);

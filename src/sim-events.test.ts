@@ -74,3 +74,28 @@ test('dispatchSimEvents snaps chase camera after vehicle-reset and resets aim pi
   assert.equal(controls.freeLookYaw, 0);
   assert.equal(controls.freeLookPitch, 0);
 });
+
+test('traffic damage uses the car identity across different impact positions', () => {
+  const trafficCars = [{ x: 0, y: 0, z: 8 }, { x: 2, y: 0, z: 9 }];
+  const impacts = [{ index: 0, x: 0.4 }, { index: 0, x: 0.6 }, { index: 1, x: 0.6 }];
+  const labels: string[] = [];
+  const sink = {
+    sim: createCoastlineSim({ seed: 7 }),
+    rigPool: { getOrCreate: () => ({ muzzleWorld() {} }) },
+    activity: { trafficCars, shootTraffic: () => ({ ...impacts.shift(), y: 1, z: 8, destroyed: false }) },
+    fx: { spawnTracer() {}, spawnImpactSparks() {} },
+    combatSfx: { playVehicleHit() {} },
+    damageNumbers: {
+      spawn(key: string, _x: number, _y: number, _z: number, _damage: number, _tier: string, anchor: unknown) {
+        assert.equal(anchor, trafficCars[labels.length < 2 ? 0 : 1]);
+        labels.push(key);
+      },
+    },
+  } as unknown as SimEventSink;
+  const shot = {
+    kind: 'shot', actorId: 1, weapon: 'shotgun', ox: 0, oy: 1, oz: 0, tx: 0, ty: 1, tz: 30,
+    hitActorId: null, headshot: false, impact: 'range', hitStorefront: false,
+  } as const;
+  dispatchSimEvents([shot, shot, shot], sink);
+  assert.deepEqual(labels, ['traffic-0', 'traffic-0', 'traffic-1']);
+});

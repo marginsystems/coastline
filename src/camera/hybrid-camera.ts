@@ -6,12 +6,19 @@ import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { Vec3 } from '../../sim/vec.ts';
 import { WORLD_PHYS, type World } from '../../sim/world.ts';
+import { motionSpring } from '../motion-spring.ts';
 import { ChaseCamera, chaseViewLabel, type CameraMode, type ChaseView } from './chase-camera.ts';
 
 export const CAM = {
   baseFov: 64,
   sprintFov: 70,
   boomSmooth: 18,
+  aimHz: 4.5,
+  aimDamping: 0.9,
+  rollGain: 0.13,
+  rollHz: 6,
+  rollDamping: 0.58,
+  rollLimit: 0.012,
   stepSmooth: 22,
   fovSmooth: 11,
   exitPositionSmooth: 24,
@@ -73,6 +80,8 @@ export function createHybridCamera(): HybridCamera {
   let fovOffset = 0;
   let shakeScale = 1;
   let fovKick = 0;
+  const roll = motionSpring(), zoom = motionSpring(FOOT_VIEW.boom);
+  let side = 1;
   let smoothBoom: number = FOOT_VIEW.boom;
   let smoothPivotY: number = FOOT_VIEW.eyeHeight;
   let smoothSide = 1;
@@ -106,7 +115,10 @@ export function createHybridCamera(): HybridCamera {
     setShakeScale(scale) {
       shakeScale = scale;
       chase.setShakeScale(scale);
-      if (scale === 0) footTrauma = 0;
+      if (scale === 0) {
+        footTrauma = 0;
+        roll.reset();
+      }
     },
     setFovOffset(degrees) {
       fovOffset = degrees;
@@ -117,6 +129,8 @@ export function createHybridCamera(): HybridCamera {
       footTrauma = Math.min(1, footTrauma + amount * shakeScale);
     },
     kickFov(amount) {
+      roll.kick(side * amount * CAM.rollGain * shakeScale);
+      side *= -1;
       fovKick = Math.min(4.5, fovKick + amount);
     },
     update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
@@ -140,6 +154,7 @@ export function createHybridCamera(): HybridCamera {
         target.copy(camera.position).addScaledVector(desiredTarget, 24);
         fov = camera.fov - fovOffset;
         fovKick = 0;
+        roll.reset();
         initialized = true;
         return;
       }
@@ -166,6 +181,7 @@ export function createHybridCamera(): HybridCamera {
         smoothPivotY = rawPivotY;
         smoothSide = targetSide;
         smoothBoom = wantBoom;
+        zoom.reset(wantBoom);
       } else {
         smoothPivotY = damp(smoothPivotY, rawPivotY, CAM.stepSmooth, dt);
         smoothSide = damp(smoothSide, targetSide, 14, dt);
@@ -178,7 +194,8 @@ export function createHybridCamera(): HybridCamera {
       const backX = -sinY * cosP;
       const backY = -sinP;
       const backZ = -cosY * cosP;
-      const hitDist = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, { x: backX, y: backY, z: backZ }, wantBoom);
+      const zoomed = zoom.step(wantBoom, CAM.aimHz, CAM.aimDamping, dt);
+      const hitDist = world.shotRayDist({ x: pivotX, y: pivotY, z: pivotZ }, { x: backX, y: backY, z: backZ }, zoomed);
       const clearBoom = Math.max(0, hitDist - FOOT_VIEW.rearClearance);
       smoothBoom = clearBoom < smoothBoom ? clearBoom : damp(smoothBoom, clearBoom, CAM.boomSmooth, dt);
 
@@ -203,6 +220,7 @@ export function createHybridCamera(): HybridCamera {
       const jolt = footTrauma * footTrauma * CAM.footShakeMetres;
       camera.position.set(position.x + Math.sin(shakeClock * 59) * jolt, position.y + Math.sin(shakeClock * 47 + 1.3) * jolt, position.z + Math.sin(shakeClock * 53 + 2.1) * jolt);
       camera.lookAt(target);
+      camera.rotateZ(clamp(roll.step(0, CAM.rollHz, CAM.rollDamping, dt), -CAM.rollLimit, CAM.rollLimit) * (aiming ? 0.5 : 1));
       if (Math.abs(camera.fov - (fov + fovOffset)) > 0.04) {
         camera.fov = fov + fovOffset;
         camera.updateProjectionMatrix();

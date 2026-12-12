@@ -164,10 +164,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         );
       }
       if (trafficHit) {
-        const { x, y, z, destroyed } = trafficHit;
+        const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot);
         s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
-        s.damageNumbers.spawn(`traffic-${Math.round(x)}-${Math.round(z)}`, x, y, z, def.damage, 'vehicle');
+        s.damageNumbers.spawn(`traffic-${index}`, x, y, z, def.damage, 'vehicle', s.activity.trafficCars[index]);
         s.combatSfx.playVehicleHit();
         if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
@@ -206,7 +206,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
             : evt.shieldHit
               ? 'shield'
               : 'body';
-      s.damageNumbers.spawn(`actor-${evt.targetId}`, evt.x, evt.y, evt.z, evt.damage, tier);
+      const target = s.sim.humans.get(evt.targetId)?.player ?? s.sim.bots.find((b) => b.id === evt.targetId)?.player;
+      s.damageNumbers.spawn(`actor-${evt.targetId}`, evt.x, evt.y, evt.z, evt.damage, tier, target);
       s.onFootHud.flashHit(evt.kill ? 'kill' : evt.headshot ? 'head' : 'body');
       s.combatSfx.playHit(evt.headshot, evt.kill);
       if (evt.shieldBroken) s.combatSfx.playShieldBreak();

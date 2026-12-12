@@ -387,7 +387,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         ? 0
         : consumePredictedShield(predictedShields, hit.remote.owaId, hit.remote.player.shield, damage, now);
       const feedback = classifyRemoteHitFeedback(hit.driving, hit.headshot, effectiveShield, damage);
-      deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier);
+      deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier, hit.remote.player);
       deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
       deps.onFootHud.flashHit(hit.headshot ? 'head' : 'body');
       if (hit.driving) deps.combatSfx.playVehicleHit();

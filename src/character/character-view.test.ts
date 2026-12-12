@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createPlayerState } from '../../sim/player.ts';
+import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
+import { CharacterRig, type CharacterUpdateContext } from './character-view.ts';
+import { FOOT_SIDES, type FootSide } from './gait.ts';
+
+async function character() {
+  const scene = new THREE.Scene();
+  const rig = new CharacterRig(await loadCharacterAssetsFromDisk(), scene);
+  const player = createPlayerState(0, 0, 0);
+  const frame = (options: Partial<CharacterUpdateContext> = {}) => {
+    rig.update({
+      dt: 1 / 60, player, weapon: 'ar', activeHeal: null, hammerActive: false, hammerSwing: 0,
+      ads: false, reloading: false, openingChest: false, consuming: false, steerAngle: 0, ground: null, ...options,
+    });
+    scene.updateMatrixWorld(true);
+  };
+  const bone = (name: string) => {
+    const joint = scene.getObjectByName(name) ?? scene.getObjectByName(name.replace(/\.([LR])$/, '$1'));
+    assert.ok(joint, name);
+    return joint;
+  };
+  const position = (name: string) => bone(name).getWorldPosition(new THREE.Vector3());
+  return { rig, player, frame, scene, bone, position };
+}
+
+function soleSamples(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const points: { mesh: THREE.SkinnedMesh; index: number; side: FootSide }[] = [];
+  const point = new THREE.Vector3();
+  root.traverseVisible((mesh) => {
+    if (!(mesh instanceof THREE.SkinnedMesh)) return;
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let index = 0; index < count; index++) {
+      mesh.getVertexPosition(index, point).applyMatrix4(mesh.matrixWorld);
+      if (point.y < 0.1) points.push({ mesh, index, side: point.x > 0 ? 'L' : 'R' });
+    }
+  });
+  assert.ok(points.length > 100);
+  return (floor: (x: number, z: number) => number) => {
+    const clearance = { L: Infinity, R: Infinity };
+    for (const { mesh, index, side } of points) {
+      mesh.getVertexPosition(index, point).applyMatrix4(mesh.matrixWorld);
+      clearance[side] = Math.min(clearance[side], point.y - floor(point.x, point.z));
+    }
+    return clearance;
+  };
+}
+
+test('the skinned soles reach both levels at a curb with the capsule on either side', async () => {
+  const { rig, player, frame } = await character();
+  const measure = soleSamples(rig.root);
+  const floor = (x: number) => x > 0 ? 0.17 : 0;
+  for (const y of [0, 0.17]) {
+    player.y = y;
+    for (let i = 0; i < 25; i++) {
+      frame({ ground: floor });
+      for (const clearance of Object.values(measure(floor))) {
+        assert.ok(clearance >= -0.001 && clearance < 0.01, String(clearance));
+      }
+    }
+  }
+});
+
+test('running, crouching and reversing at 22 and 60 fps keep the boot mesh out of the pavement', async () => {
+  for (const hz of [22, 60]) {
+    const { rig, player, frame } = await character();
+    const measure = soleSamples(rig.root);
+    for (const [vx, vz, crouched] of [[0, 5.4, false], [0, 7.8, false], [5.4, 0, false], [-5.4, 0, false], [0, -2.8, true], [0, 0, false]] as const) {
+      Object.assign(player, { vx, vz, crouched, sprinting: vz > 6 });
+      for (let i = 0; i < hz; i++) {
+        player.x += vx / hz;
+        player.z += vz / hz;
+        frame({ dt: 1 / hz });
+        const soles = measure(() => 0);
+        for (const side of FOOT_SIDES) {
+          assert.ok(soles[side] > -0.003, `${hz} fps ${side}: ${soles[side]}`);
+          if (rig.gaitContact[side]) assert.ok(soles[side] < 0.012, `${hz} fps: ${soles[side]}`);
+        }
+        if (vx && i > hz / 2) {
+          assert.equal(Math.sign(rig.facingYaw), Math.sign(vx));
+          assert.ok(Math.abs(rig.facingYaw) < Math.PI / 6);
+        }
+      }
+    }
+  }
+});
+
+test('the gaze follows pitch and yaw in a crouch while small turns keep both boots planted', async () => {
+  const { frame, position, player, bone } = await character();
+  player.crouched = true;
+  frame();
+  const planted = position('DEF-toe.L');
+  player.yaw = 0.43;
+  player.pitch = 0.51;
+  for (let i = 0; i < 30; i++) frame({ ads: true });
+  const look = bone('DEF-head').getWorldDirection(new THREE.Vector3());
+  assert.ok(Math.abs(Math.asin(look.y) - player.pitch) < 0.07);
+  assert.ok(Math.abs(Math.atan2(look.x, look.z) - player.yaw) < 0.04);
+  assert.ok(position('DEF-toe.L').distanceTo(planted) < 0.004);
+  assert.ok(position('DEF-head').y < 1.28);
+});
+
+test('the hands follow the equipped model, reload moves the magazine and a swap changes meshes at the low point', async () => {
+  const { frame, scene, position, rig, bone } = await character();
+  for (let i = 0; i < 40; i++) frame();
+  const reach = (hand: string) => position(hand).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(bone(hand).getWorldQuaternion(new THREE.Quaternion())), 0.106);
+  const ready = rig.muzzleWorld(new THREE.Vector3());
+  for (const ads of [true, false]) {
+    for (let i = 0; i < 30; i++) frame({ ads });
+    const support = reach('DEF-hand.L').sub(position('ar_support_L'));
+    assert.ok(Math.hypot(support.x, support.y) < 0.014 && Math.abs(support.z) < 0.04);
+    assert.ok(reach('DEF-hand.R').distanceTo(position('ar_grip_R')) < 0.01);
+  }
+  const home = bone('ar_mag').position.clone();
+  frame({ reloading: true, reloadProgress: 0.45 });
+  assert.ok(bone('ar_mag').position.distanceTo(home) > 0.18);
+  frame();
+  assert.ok(bone('ar_mag').position.distanceTo(home) < 0.001);
+  frame({ weapon: 'shotgun' });
+  assert.ok(scene.getObjectByName('ar'));
+  for (let i = 0; i < 12 && scene.getObjectByName('ar'); i++) frame({ weapon: 'shotgun' });
+  assert.ok(scene.getObjectByName('shotgun'));
+  assert.ok(rig.muzzleWorld(new THREE.Vector3()).y < ready.y - 0.6);
+  for (let i = 0; i < 40; i++) frame({ weapon: 'shotgun' });
+  assert.ok(Math.abs(rig.muzzleWorld(new THREE.Vector3()).y - ready.y) < 0.06);
+});
+
+test('the pivot step keeps the boots and knees on their own side through a fast turn', async () => {
+  for (const hz of [22, 60]) {
+    const { rig, player, frame, position } = await character();
+    frame();
+    for (const direction of [1, -1]) {
+      const start = player.yaw;
+      for (let i = 1; i <= hz; i++) {
+        player.yaw = start + direction * Math.min(Math.PI, 20 * i / hz);
+        frame({ dt: 1 / hz });
+        const left = new THREE.Vector3(Math.cos(rig.facingYaw), 0, -Math.sin(rig.facingYaw));
+        for (const joint of ['foot', 'shin']) {
+          const separation = position('DEF-' + joint + '.L').sub(position('DEF-' + joint + '.R')).dot(left);
+          assert.ok(separation > 0.12, joint + ' ' + separation);
+        }
+      }
+    }
+  }
+});

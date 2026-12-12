@@ -33,20 +33,20 @@ test('while moving the legs keep up with the chest', () => {
   assert.ok(Math.abs(chestTwist(legs, 0.4)) < 0.01);
 });
 
-test('while strafing the legs turn to the travel direction and the chest stays on the aim', () => {
+test('while strafing the legs take a partial turn and the chest stays on the aim', () => {
   const legs = createLegsFollow(0);
-  for (let i = 0; i < 30; i++) stepLegsFollow(legs, 0, true, dt, -Math.PI / 2);
-  assert.ok(Math.abs(legs.yaw + Math.PI / 2) < 0.01);
-  assert.ok(Math.abs(chestTwist(legs, 0) - Math.PI / 2) < 0.01);
+  for (let i = 0; i < 30; i++) stepLegsFollow(legs, 0, true, dt, -0.39);
+  assert.ok(Math.abs(legs.yaw + 0.39) < 0.01);
+  assert.ok(Math.abs(chestTwist(legs, 0) - 0.39) < 0.01);
 });
 
 test('reversing a strafe swings the legs through the aim side instead of pinning them behind', () => {
   const legs = createLegsFollow(1.6);
-  for (let i = 0; i < 60; i++) stepLegsFollow(legs, 0, true, dt, -Math.PI / 2);
-  assert.ok(Math.abs(legs.yaw + Math.PI / 2) < 0.02, `legs at ${legs.yaw}`);
+  for (let i = 0; i < 60; i++) stepLegsFollow(legs, 0, true, dt, -0.39);
+  assert.ok(Math.abs(legs.yaw + 0.39) < 0.02, `legs at ${legs.yaw}`);
   const wide = createLegsFollow(LEGS_FOLLOW.trailChestAtMostRadians);
-  for (let i = 0; i < 60; i++) stepLegsFollow(wide, 0, true, dt, -1.8);
-  assert.ok(Math.abs(wide.yaw + 1.8) < 0.02, `legs at ${wide.yaw}`);
+  for (let i = 0; i < 60; i++) stepLegsFollow(wide, 0, true, dt, -0.46);
+  assert.ok(Math.abs(wide.yaw + 0.46) < 0.02, `legs at ${wide.yaw}`);
 });
 
 test('the legs turn the short way across the back', () => {

@@ -55,8 +55,8 @@ async function parse(url: string): Promise<LoadedGltf> {
 let loading: Promise<CharacterAssets> | null = null;
 
 export function loadCharacterAssetsFromDisk(): Promise<CharacterAssets> {
-  loading ??= Promise.all([parse(CHARACTER_SPEC.url), parse(CHARACTER_SPEC.ual2Url)]).then(([character, animations]) =>
-    buildCharacterAssets({ character, animations, weapons: null, items: null, parachute: null }),
+  loading ??= Promise.all([parse(CHARACTER_SPEC.url), parse(CHARACTER_SPEC.ual2Url), parse(CHARACTER_SPEC.weaponsUrl)]).then(([character, animations, weapons]) =>
+    buildCharacterAssets({ character, animations, weapons, items: null, parachute: null }),
   );
   return loading;
 }

@@ -48,6 +48,7 @@ interface PlaywrightPage {
 }
 
 interface PlaywrightBrowser {
+  newBrowserCDPSession(): Promise<{ send(method: 'Browser.getBrowserCommandLine'): Promise<{ arguments: string[] }> }>;
   newContext(opts: { viewport: { width: number; height: number } }): Promise<{ newPage(): Promise<PlaywrightPage> }>;
   close(): Promise<void>;
 }
@@ -99,7 +100,7 @@ if (ownServer) {
 
 const browser = await pw.chromium.launch({
   headless: true,
-  args: ['--mute-audio', '--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: ['--mute-audio', '--enable-automation', '--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
 const failures: string[] = [];
@@ -112,6 +113,9 @@ const check = (cond: boolean, msg: string): void => {
 };
 
 try {
+  const cdp = await browser.newBrowserCDPSession();
+  const command = await cdp.send('Browser.getBrowserCommandLine');
+  if (!command.arguments.includes('--mute-audio')) throw new Error('Playtest browser is not muted');
   const deadline = Date.now() + QA.bootTimeoutMs;
   for (;;) {
     try {

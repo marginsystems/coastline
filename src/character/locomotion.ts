@@ -1,15 +1,22 @@
 import { wrapAngle } from '../../sim/math.ts';
 import { MOVE } from '../../sim/player.ts';
 import type * as THREE from 'three';
-import { FOOT_SIDES, inContactWindow, measureLayeredGait, swingProgress, type ClipGait, type FootContact, type FootSide, type Stance } from './gait.ts';
+import { FOOT_SIDES, measureLayeredGait, type ClipGait, type FootContact, type FootSide, type Stance } from './gait.ts';
 
 export const LOCOMOTION_TUNING = {
   moveStartsAtSpeed: 0.14,
   moveFullOverSpeed: 0.85,
   directionHeldBelowSpeed: 0.35,
-  maxLegsOffAimRadians: Math.PI * 0.6,
-  reverseCostRadians: 0.3,
-  switchCostRadians: Math.PI * 0.25,
+  maxLegsOffAimRadians: 0.39,
+  maxStride: 3.25,
+  sprintStride: 3.95,
+  sidewaysStride: 2.42,
+  crouchStride: 1.54,
+  forwardPlant: 0.61,
+  sidewaysPlant: 0.35,
+  walkDuty: 0.52,
+  crouchDuty: 0.42,
+  directionRate: 22,
   blendSamples: 5,
   tierSpeedFallPerSecond: 8,
   wishHoldsStrideSeconds: 0.2,
@@ -112,38 +119,15 @@ export function leadFootStanceFraction(leadAhead: number, stanceTravel: number):
   return Math.min(1 - m, Math.max(m, f));
 }
 
-export function leadAheadAlong(stance: Stance | null, legsOffset: number, reverse: boolean): number {
-  if (!stance) return 0;
-  const ahead = stance.L.x * Math.sin(legsOffset) + stance.L.z * Math.cos(legsOffset);
-  return reverse ? -ahead : ahead;
+export function headingFor(travelOffAim: number): number {
+  return Math.sin(travelOffAim) * LOCOMOTION_TUNING.maxLegsOffAimRadians;
 }
 
-export function startPhase(gait: ResolvedGait, leadAhead: number, reverse: boolean): number {
-  const w = gait.contacts.L;
-  const f = leadFootStanceFraction(leadAhead, w.travel);
-  const span = wrap01(w.up - w.down);
-  return wrap01(reverse ? w.up - span * f : w.down + span * f);
-}
-
-export interface Heading {
-  readonly reverse: boolean;
-  readonly legsOffset: number;
-}
-
-export function headingFor(travelOffAim: number, wasReverse: boolean, legsOffAim: number): Heading {
-  const L = LOCOMOTION_TUNING;
-  const rel = wrapAngle(travelOffAim);
-  const options: readonly Heading[] = [
-    { reverse: false, legsOffset: rel },
-    { reverse: true, legsOffset: wrapAngle(rel - Math.PI) },
-  ];
-  const cost = (h: Heading): number =>
-    Math.abs(h.legsOffset) > L.maxLegsOffAimRadians
-      ? Infinity
-      : Math.abs(wrapAngle(h.legsOffset - legsOffAim)) + (h.reverse ? L.reverseCostRadians : 0) + (h.reverse !== wasReverse ? L.switchCostRadians : 0);
-  const [forward, reverse] = options;
-  if (!forward || !reverse) throw new Error('no heading options');
-  return cost(reverse) < cost(forward) ? reverse : forward;
+export interface StepCycle {
+  readonly x: number;
+  readonly z: number;
+  readonly span: number;
+  readonly duty: number;
 }
 
 export interface StrideInput {
@@ -151,7 +135,6 @@ export interface StrideInput {
   readonly travelled: number;
   readonly moveYaw: number;
   readonly aimYaw: number;
-  readonly legsOffAim: number;
   readonly crouch: boolean;
   readonly sprinting: boolean;
   readonly wishing: boolean;
@@ -160,7 +143,7 @@ export interface StrideInput {
 export interface Stride {
   readonly phase: number;
   readonly move: number;
-  readonly reverse: boolean;
+  readonly cycle: StepCycle;
   readonly legsOffset: number;
   readonly tierWeights: Readonly<TierWeights>;
   readonly strideLength: number;
@@ -171,7 +154,8 @@ export interface Stride {
 
 export function createStride(): Stride {
   const L = LOCOMOTION_TUNING;
-  let phase = 0, move = 0, reverse = false, legsOffset = 0, strideLength = 1, standing = Infinity, tierSpeed = 0, slowFor = Infinity;
+  let phase = 0, move = 0, legsOffset = 0, strideLength = 1, standing = Infinity, tierSpeed = 0, slowFor = Infinity;
+  const cycle = { x: 0, z: 1, span: 0, duty: 0 };
   let tierWeights: TierWeights = { walk: 1 };
   const contact: Record<FootSide, boolean> = { L: true, R: true };
   const swing: Record<FootSide, number> = { L: -1, R: -1 };
@@ -180,15 +164,17 @@ export function createStride(): Stride {
     swing,
     get phase() { return phase; },
     get move() { return move; },
-    get reverse() { return reverse; },
+    cycle,
     get legsOffset() { return legsOffset; },
     get tierWeights() { return tierWeights; },
     get strideLength() { return strideLength; },
     advance(dt, I, gait, stances) {
       if (I.speed > L.directionHeldBelowSpeed) {
-        const h = headingFor(I.moveYaw - I.aimYaw, reverse, I.legsOffAim);
-        reverse = h.reverse;
-        legsOffset = h.legsOffset;
+        const dir = wrapAngle(I.moveYaw - I.aimYaw);
+        const follow = standing > L.standingSecondsThatRestartStride ? 1 : 1 - Math.exp(-L.directionRate * dt);
+        cycle.x += (Math.sin(dir) - cycle.x) * follow;
+        cycle.z += (Math.cos(dir) - cycle.z) * follow;
+        legsOffset = headingFor(dir);
       }
       const moveBySpeed = clamp01((I.speed - L.moveStartsAtSpeed) / L.moveFullOverSpeed);
       slowFor = moveBySpeed >= 1 ? 0 : slowFor + dt;
@@ -196,22 +182,23 @@ export function createStride(): Stride {
       tierSpeed = Math.max(I.speed, tierSpeed - L.tierSpeedFallPerSecond * dt);
       tierWeights = tierWeightsFor(gait.clips, tierSpeed, I.crouch, I.sprinting);
       const resolved = resolveGait(gait, tierWeights);
-      strideLength = resolved.strideLength;
-      if (move > 0) {
-        if (standing > L.standingSecondsThatRestartStride) {
-          const stance = stances ? (I.crouch ? stances.crouch : stances.stand) : null;
-          phase = startPhase(resolved, leadAheadAlong(stance, legsOffset, reverse), reverse);
-        }
-        standing = 0;
+      const lateral = Math.abs(cycle.x);
+      const full = L.maxStride + (L.sprintStride - L.maxStride) * (tierWeights.sprint ?? 0);
+      strideLength = I.crouch ? L.crouchStride : Math.min(resolved.strideLength, full + (L.sidewaysStride - full) * lateral);
+      cycle.span = Math.min(strideLength * (I.crouch ? L.crouchDuty : L.walkDuty), L.forwardPlant + (L.sidewaysPlant - L.forwardPlant) * lateral);
+      cycle.duty = cycle.span / strideLength;
+      if (move > 0 && standing > L.standingSecondsThatRestartStride) {
+        const stance = I.crouch ? stances?.crouch : stances?.stand;
+        const lead = stance ? stance.L.x * cycle.x + stance.L.z * cycle.z : 0;
+        phase = cycle.duty * leadFootStanceFraction(lead, cycle.span);
       } else {
-        standing += dt;
+        phase = wrap01(phase + I.travelled / strideLength);
       }
-      const delta = I.travelled / strideLength;
-      phase = wrap01(phase + (reverse ? -delta : delta));
+      standing = move > 0 ? 0 : standing + dt;
       for (const side of FOOT_SIDES) {
-        const w = resolved.contacts[side];
-        contact[side] = inContactWindow(phase, w);
-        swing[side] = swingProgress(phase, w);
+        const t = wrap01(phase + (side === 'L' ? 0 : 0.5));
+        contact[side] = t <= cycle.duty;
+        swing[side] = contact[side] ? -1 : (t - cycle.duty) / (1 - cycle.duty);
       }
     },
   };

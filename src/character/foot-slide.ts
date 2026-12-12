@@ -21,6 +21,8 @@ export const FOOT_SLIDE = {
   steadyAfterSeconds: 0.45,
   plantedAnkleAboveRestM: 0.025,
   movingAboveSpeed: 1,
+  midSwingStart: 0.32,
+  midSwingEnd: 0.68,
   flatSearchStep: 20,
   flatSearchRadius: 30,
   flatSearchExtent: 600,
@@ -175,6 +177,7 @@ export function measureFootSlide(assets: CharacterAssets, world: World, c: FootS
   };
   const last: (THREE.Vector3 | null)[] = [null, null];
   const lastClip: (THREE.Vector3 | null)[] = [null, null];
+  const lastSwing: (THREE.Vector3 | null)[] = [null, null];
   const planted: number[] = [];
   const plantedMoving: number[] = [];
   const clip: number[] = [];
@@ -207,17 +210,24 @@ export function measureFootSlide(assets: CharacterAssets, world: World, c: FootS
     prevX = player.x;
     prevZ = player.z;
     const speed = Math.hypot(player.vx, player.vz);
-    if (steady && speed > 1) {
-      const travel = Math.atan2(player.vx, player.vz);
-      const along = Math.abs(wrapAngle(rig.facingYaw - travel));
-      worstLegs = Math.max(worstLegs, Math.min(along, Math.PI - along));
-    }
     if (speed > 1) {
       const off = wrapAngle(chestYaw(chest, restLeft, chestQ, v) - player.yaw);
-      worstChest = Math.max(worstChest, Math.abs(off));      chestSin += Math.sin(off);
+      worstChest = Math.max(worstChest, Math.abs(off));
+      chestSin += Math.sin(off);
       chestCos += Math.cos(off);
     }
     FOOT_SIDES.forEach((side, k) => {
+      const swing = rig.strideState.swing[side];
+      const ankle = ankles[k];
+      const midSwing = steady && speed > F.movingAboveSpeed && swing > F.midSwingStart && swing < F.midSwingEnd;
+      const local = midSwing && ankle ? rig.root.worldToLocal(ankle.getWorldPosition(new THREE.Vector3())) : null;
+      const prior = lastSwing[k];
+      if (local && prior) {
+        const travel = Math.atan2(player.vx, player.vz);
+        const heading = rig.facingYaw + Math.atan2(local.x - prior.x, local.z - prior.z);
+        worstLegs = Math.max(worstLegs, Math.abs(wrapAngle(heading - travel)));
+      }
+      lastSwing[k] = local;
       const rest = ankleRest[k] ?? 0;
       const ankleDown = (ankles[k]?.getWorldPosition(v).y ?? Infinity) - player.y - rest < F.plantedAnkleAboveRestM;
       const contact = ankleDown || (rig.gaitContact[side] && !rig.footPlanter.stepping(side));
