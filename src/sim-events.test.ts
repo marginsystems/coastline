@@ -409,3 +409,47 @@ test('dispatchSimEvents routes manual-shift and launch-control audio, camera sha
   assert.ok(toasts.includes('OVERREV GUARD  ·  Too fast for downshift'));
   assert.ok(toasts.includes('2-STEP LAUNCH CONTROL'));
 });
+
+test('dispatchSimEvents awards combined headshot/longshot kill REP plus bounty, escape, drift, and shift REP', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const awards: { readonly rep: number; readonly reason: string; readonly stats?: Record<string, number> }[] = [];
+
+  const sink = {
+    sim,
+    audio: { play() {} },
+    hud: { toast() {}, driftBanked() {} },
+    onFootHud: { flashHit() {}, pushFeed() {} },
+    damageNumbers: { spawn() {} },
+    fx: { spawnSurfaceImpact() {}, spawnImpactSparks() {} },
+    cameraRig: { kickFov() {}, shakeCar() {} },
+    garageSession: { bankDrift: () => 250, cash: 500, flash() {}, adjustCash: () => 500 },
+    combatSfx: { playHit() {}, playPursuitEscaped() {}, playBountyClaimed() {} },
+    onCareerAward(rep: number, reason: string, stats?: Record<string, number>) {
+      awards.push({ rep, reason, stats });
+    },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'hit', shooterId: 1, targetId: 100, damage: 90, headshot: true, shieldHit: false, shieldBroken: false, kill: true, x: 0, y: 1.5, z: 60 },
+      { kind: 'kill', killerId: 1, killerName: 'Driver', victimId: 100, victimName: 'PierSniper', weapon: 'Sniper Rifle', distanceMetres: 64 },
+      { kind: 'bounty-claimed', actorId: 1, targetName: 'PierSniper', reward: 400 },
+      { kind: 'escaped', level: 3, reward: 400 },
+      { kind: 'drift-banked', actorId: 1, points: 3200, best: true },
+      { kind: 'manual-shift', actorId: 1, action: 'perfect', gear: 2, mode: 'manual' },
+      { kind: 'launch-control', actorId: 1 },
+    ],
+    sink,
+  );
+
+  assert.equal(awards.length, 6);
+  assert.equal(awards[0]?.rep, 135);
+  assert.equal(awards[0]?.reason, 'Headshot Longshot');
+  assert.equal(awards[0]?.stats?.['headshots'], 1);
+  assert.equal(awards[0]?.stats?.['longestKillMetres'], 64);
+  assert.equal(awards[1]?.rep, 140);
+  assert.equal(awards[2]?.rep, 165);
+  assert.equal(awards[3]?.rep, 75);
+  assert.equal(awards[4]?.rep, 10);
+  assert.equal(awards[5]?.rep, 15);
+});

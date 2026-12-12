@@ -1,6 +1,8 @@
 import type { MedalSummary } from '../../sim/activity-medals.ts';
+import type { CareerState } from '../../sim/career-rep.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
+import { createCareerBoardSection } from './career-hud.ts';
 
 export const LOBBY_BOARD = {
   mostWantedKills: PVP_RULES.mostWantedKills,
@@ -21,6 +23,7 @@ export interface LobbySelfView {
   readonly bestSpeedKmh?: number;
   readonly bestDriftZoneScore?: number;
   readonly medalSummary?: MedalSummary;
+  readonly career?: CareerState;
 }
 
 export interface LobbyRow {
@@ -133,13 +136,16 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
   const list = document.createElement('div');
   list.className = 'of-lb-list';
 
+  const careerSection = createCareerBoardSection();
+  careerSection.element.hidden = true;
+
   const records = document.createElement('div');
   records.className = 'of-lb-records';
 
   const foot = document.createElement('div');
   foot.className = 'of-lb-foot';
 
-  panel.append(head, list, records, foot);
+  panel.append(head, list, careerSection.element, records, foot);
   root.append(panel);
 
   let isOpen = false;
@@ -161,6 +167,8 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
     },
     update(online, self, remotes, focusX, focusZ) {
       if (!isOpen) return;
+      careerSection.element.hidden = !self.career;
+      if (self.career) careerSection.update(self.career);
       const rows = buildLobbyRows(self, remotes, focusX, focusZ);
       const footText = formatLobbyFooter(self);
       const nextKey = `${online ? 1 : 0}|${remotes.length}|${footText}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;

@@ -13,6 +13,10 @@ import {
   type MedalTier,
 } from '../../sim/activity-medals.ts';
 import {
+  CAREER_REP,
+  type CareerStats,
+} from '../../sim/career-rep.ts';
+import {
   createContractState,
   formatContractHud,
   stepContract,
@@ -138,6 +142,7 @@ export interface FreeroamActivityDeps {
   readonly audio: GameAudio;
   readonly combatSfx: CombatSfx;
   onFeat?(text: string): void;
+  onCareerAward?(repDelta: number, reason: string, statsDelta?: Partial<CareerStats>): void;
 }
 
 export interface ActivityObjectiveView {
@@ -237,6 +242,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   const awardCash = (delta: number): void => {
     const balance = deps.garageSession.adjustCash(delta);
     deps.sim.primaryHuman().cash = balance;
+    if (delta > 0) deps.onCareerAward?.(0, 'Cash', { cashEarned: delta });
   };
 
   const claimMedal = (activityId: string, achieved: MedalTier, activityName: string): { readonly label: string; readonly bonusCash: number } | null => {
@@ -245,6 +251,14 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
     medals = res.records;
     writeStorage(MEDAL_RULES.storageKey, serializeMedalRecords(medals));
     if (res.bonusCash > 0) awardCash(res.bonusCash);
+    const medalRep = res.next === 'gold'
+      ? CAREER_REP.awards.medalGold
+      : res.next === 'silver'
+        ? CAREER_REP.awards.medalSilver
+        : res.next === 'bronze'
+          ? CAREER_REP.awards.medalBronze
+          : 0;
+    if (medalRep > 0) deps.onCareerAward?.(medalRep, `${medalLabel(res.next)} Medal`);
     if (res.next === 'gold') deps.onFeat?.(`Gold Medal · ${activityName}`);
     return { label: `${medalLabel(res.next)} MEDAL`, bonusCash: res.bonusCash };
   };
@@ -309,6 +323,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
           const medal = sprintMedalFor(sEvt.elapsed, sEvt.parSeconds);
           const medalGain = claimMedal(`sprint:${sEvt.courseId}`, medal, sEvt.courseName);
+          const sprintRep = CAREER_REP.awards.sprintFinish
+            + (sEvt.beatPar ? CAREER_REP.awards.sprintParBonus : 0)
+            + (sEvt.newBest ? CAREER_REP.awards.sprintPbBonus : 0);
+          deps.onCareerAward?.(sprintRep, sEvt.newBest ? 'Sprint PB' : 'Sprint Complete', { sprints: 1 });
           const totalReward = sEvt.reward + (medalGain?.bonusCash ?? 0);
           const tags = [medalGain?.label ?? null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
           deps.hud.toast(
@@ -481,6 +499,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       pendingKills = 0;
       if (contractEvt) {
         awardCash(contractEvt.reward);
+        deps.onCareerAward?.(CAREER_REP.awards.contractComplete, 'Street Contract', { contracts: 1 });
         deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
         deps.hud.toast(`CONTRACT COMPLETE  ·  ${contractEvt.title}  ·  +$${contractEvt.reward}`, 'best');
         deps.onFeat?.(`Contract · ${contractEvt.title}`);
