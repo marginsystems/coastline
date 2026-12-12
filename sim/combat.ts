@@ -8,6 +8,7 @@ import { dropEliminationLoot, type LootState, type LootWorldQuery } from './loot
 import { launchPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { ThrowableKind } from './throwables.ts';
+import type { TransmissionMode } from './manual-drive.ts';
 import type { Vec3 } from './vec.ts';
 import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
@@ -83,7 +84,9 @@ export type SimEvent =
   | { readonly kind: 'throwable-thrown'; readonly actorId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'throwable-bounce'; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly speed: number; readonly surface: 'ground' | 'wall' }
   | { readonly kind: 'throwable-detonate'; readonly ownerId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly radius: number }
-  | { readonly kind: 'emp-stall'; readonly vehicleId: number; readonly copId: number | null; readonly duration: number; readonly x: number; readonly y: number; readonly z: number };
+  | { readonly kind: 'emp-stall'; readonly vehicleId: number; readonly copId: number | null; readonly duration: number; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'manual-shift'; readonly actorId: number; readonly action: 'mode' | 'up' | 'down' | 'perfect' | 'blocked'; readonly gear: number; readonly mode: TransmissionMode }
+  | { readonly kind: 'launch-control'; readonly actorId: number };
 
 export interface CombatTarget {
   readonly id: number;

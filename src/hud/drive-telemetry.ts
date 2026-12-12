@@ -1,4 +1,12 @@
-import { TRANSMISSION_TUNE, type ShiftQuality, type TransmissionMode, type TyreTelemetry } from '../../sim/manual-drive.ts';
+import type { CarState } from '../../sim/car.ts';
+import {
+  sampleVehicleTelemetry,
+  TRANSMISSION_TUNE,
+  type ManualDriveState,
+  type ShiftQuality,
+  type TransmissionMode,
+  type TyreTelemetry,
+} from '../../sim/manual-drive.ts';
 
 export const DRIVE_TELEMETRY = {
   slipShowMinDeg: 4,
@@ -32,6 +40,24 @@ export interface TelemetryStatusInput {
 
 export interface DriveTelemetryView extends TelemetryStatusInput {
   readonly tyres: TyreTelemetry;
+}
+
+export function buildDriveTelemetryView(
+  car: Pick<CarState, 'gear' | 'rpm' | 'forwardSpeed' | 'slip' | 'speed' | 'structure'>,
+  manual: ManualDriveState,
+): DriveTelemetryView {
+  return {
+    mode: manual.mode,
+    gear: car.gear,
+    rpm: car.rpm,
+    reversing: car.forwardSpeed < -0.5,
+    revMatchBlip: manual.revMatchTimer > 0,
+    launchStaging: manual.launchArmed,
+    launchCharge: manual.launchCharge,
+    launchBoostActive: manual.launchBoostTimer > 0,
+    lastShiftQuality: manual.lastShiftQuality,
+    tyres: sampleVehicleTelemetry(car),
+  };
 }
 
 export interface DriveTelemetryWidget {

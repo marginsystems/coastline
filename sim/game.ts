@@ -13,6 +13,7 @@ import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, ty
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
 import { processHumanCommands, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
 import { createGunplayState, resetGunplayForWeapon, stepGunplay, type GunplayState } from './gunplay.ts';
+import { createManualDriveState, resetManualTransient, type ManualDriveState } from './manual-drive.ts';
 import { createHasher } from './hash.ts';
 import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
@@ -50,7 +51,7 @@ export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
   kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
-  recoilPitch: number; recoilYaw: number; swayPitch: number; swayYaw: number; bloom: number; readonly gunplay: GunplayState; stormCarry: number; place: number;
+  recoilPitch: number; recoilYaw: number; swayPitch: number; swayYaw: number; bloom: number; readonly gunplay: GunplayState; readonly manualDrive: ManualDriveState; stormCarry: number; place: number;
   garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
 }
 
@@ -155,7 +156,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
       lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
-      recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
+      recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), manualDrive: createManualDriveState('auto'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
     };
   };
 
@@ -304,6 +305,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       bots.length = 0;
       bounty.targetBotId = null;
       bounty.targetName = '';
+      for (const h of humans.values()) resetManualTransient(h.manualDrive, 0);
 
       if (nextMode === 'br') {
         bots.push(...spawnBots(SIM_RULES.brBotCount, world, rng.fork(30), true));
@@ -406,6 +408,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const respawnFreeroamHuman = (target: HumanActor): void => {
         recoverActor(target, world);
         resetGunplayForWeapon(target.gunplay, activeWeapon(target.inv)?.id ?? 'ar');
+        resetManualTransient(target.manualDrive, 0);
         target.gunplay.breathStamina = 1; target.gunplay.breathExhausted = false;
         target.bloom = 0; target.swayPitch = 0; target.swayYaw = 0;
         if (target === sim.primaryHuman()) clearHeat(police, world.malibu, target.player);
@@ -471,15 +474,21 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
         const interactPressed = (frame.b & BTN.INTERACT_P) !== 0;
 
+        const wasDriving = p.mode.kind === 'driving';
         if (p.mode.kind === 'entering-vehicle') world.dynamicColliders = builds.pieces.map((bp) => buildPieceBox(bp));
         const transitioning = stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame);
         world.dynamicColliders = [];
+        if (!wasDriving && p.mode.kind === 'driving') {
+          const entered = vehicles.find((cand) => cand.id === (p.mode.kind === 'driving' ? p.mode.vehicleId : -1));
+          resetManualTransient(h.manualDrive, entered?.car.gear ?? 0);
+        }
         if (transitioning) continue;
 
         if (p.mode.kind === 'driving') {
           const vid = p.mode.vehicleId;
           const vehicle = vehicles.find((cand) => cand.id === vid);
           if (!vehicle || interactPressed) {
+            resetManualTransient(h.manualDrive);
             if (vehicle) {
               vehicle.driverId = null;
               const exit = findSafeExitSpot(vehicle, world, MOVE.standHeight);
@@ -568,7 +577,11 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
       for (const vehicle of vehicles) {
         const driverFrame = driverFrames.get(vehicle.id), input = driverFrame ? carInputFromFrame(driverFrame) : IDLE_INPUT;
-        stepVehicle(vehicle, input, world, DT, sim.wetness);
+        const driver = vehicle.driverId !== null ? humans.get(vehicle.driverId) : undefined;
+        stepVehicle(
+          vehicle, input, world, DT, sim.wetness, driver?.manualDrive,
+          driver ? () => events.push({ kind: 'launch-control', actorId: driver.id }) : undefined,
+        );
       }
       street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1);
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
@@ -719,7 +732,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       }
       for (const v of vehicles) if (v.driverId !== null) {
         const h = humans.get(v.driverId);
-        if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; }
+        if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; resetManualTransient(h.manualDrive); }
       }
       return events;
     },

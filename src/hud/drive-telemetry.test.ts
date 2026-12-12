@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TRANSMISSION_TUNE } from '../../sim/manual-drive.ts';
+import { createChassis, wheelAt } from '../../sim/chassis.ts';
+import { createManualDriveState, TRANSMISSION_TUNE } from '../../sim/manual-drive.ts';
 import {
+  buildDriveTelemetryView,
   DRIVE_TELEMETRY,
   formatSlipChip,
   formatTelemetryStatus,
@@ -72,4 +74,22 @@ test('formatTyreSummary reports OK, LOW, and FLAT across all four wheels', () =>
     formatTyreSummary({ fl: 1, fr: 0.5, rl: 0, rr: 1, anyFlat: true, slipDeg: 18 }),
     { label: 'FLAT', state: 'flat' },
   );
+});
+
+test('buildDriveTelemetryView maps chassis wheel pressures, slip angle, staging, and reverse flag', () => {
+  const manual = createManualDriveState('manual');
+  manual.launchArmed = true;
+  manual.launchCharge = 0.7;
+  const chassis = createChassis('coupe');
+  const fl = wheelAt(chassis, 1, 1);
+  if (fl) fl.pressure = 0.05;
+  const view = buildDriveTelemetryView(
+    { gear: 2, rpm: 0.68, forwardSpeed: -2.0, slip: 0.35, speed: 8, structure: chassis },
+    manual,
+  );
+  assert.equal(view.mode, 'manual');
+  assert.equal(view.reversing, true);
+  assert.equal(view.launchStaging, true);
+  assert.equal(view.tyres.anyFlat, true);
+  assert.ok(view.tyres.slipDeg > 15);
 });

@@ -378,3 +378,34 @@ test('dispatchSimEvents routes police-dispatch banner + radio and spike-hit impa
   assert.equal(shakes.length, 1);
   assert.ok(toasts.includes('SPIKE STRIP  ·  2 TYRES PUNCTURED'));
 });
+
+test('dispatchSimEvents routes manual-shift and launch-control audio, camera shake, and toasts', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const sounds: string[] = [];
+  const toasts: string[] = [];
+  const shakes: number[] = [];
+
+  const sink = {
+    sim,
+    audio: { play(name: string) { sounds.push(name); } },
+    hud: { toast(msg: string) { toasts.push(msg); } },
+    cameraRig: { shakeCar(amount: number) { shakes.push(amount); } },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'manual-shift', actorId: 1, action: 'mode', gear: 0, mode: 'manual' },
+      { kind: 'manual-shift', actorId: 1, action: 'perfect', gear: 2, mode: 'manual' },
+      { kind: 'manual-shift', actorId: 1, action: 'blocked', gear: 2, mode: 'manual' },
+      { kind: 'launch-control', actorId: 1 },
+    ],
+    sink,
+  );
+
+  assert.deepEqual(sounds, ['ui-click', 'score-bank', 'ui-click', 'score-bank']);
+  assert.equal(shakes.length, 1);
+  assert.ok(toasts.includes('Transmission  ·  MANUAL [Z/X Shift]'));
+  assert.ok(toasts.includes('PERFECT SHIFT  ·  GEAR 3'));
+  assert.ok(toasts.includes('OVERREV GUARD  ·  Too fast for downshift'));
+  assert.ok(toasts.includes('2-STEP LAUNCH CONTROL'));
+});

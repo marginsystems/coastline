@@ -3,11 +3,14 @@ import { test } from 'node:test';
 import { CAR, type CarState } from './car.ts';
 import { createChassis, stepChassis, wheelAt } from './chassis.ts';
 import { M } from './dmath.ts';
+import { createCoastlineSim } from './game.ts';
+import { BTN, type InputFrame } from './input.ts';
 import {
   createManualDriveState,
   manualRpmFor,
   requestDownshift,
   requestUpshift,
+  resetManualTransient,
   sampleVehicleTelemetry,
   stepManualDrive,
   toggleTransmissionMode,
@@ -330,4 +333,52 @@ test('sampleVehicleTelemetry maps 4-wheel chassis pressures, punctured flats, an
 
   const stoppedSlip = sampleVehicleTelemetry({ slip: 0.6, speed: 0.4, structure: chassis });
   assert.equal(stoppedSlip.slipDeg, 0);
+});
+
+test('sim integration wires toggle-transmission, manual shift commands, overrev guard, and 2-step launch control', () => {
+  const sim = createCoastlineSim({ seed: 19, startInCar: true });
+  const human = sim.primaryHuman();
+  const veh = sim.vehicles[0];
+  assert.ok(veh);
+
+  const stepWith = (frame: InputFrame) => sim.step(new Map([[1, frame]]));
+
+  const modeEvts = stepWith({ b: 0, yaw: 0, pitch: 0, cmd: { kind: 'toggle-transmission' } });
+  assert.equal(human.manualDrive.mode, 'manual');
+  assert.ok(modeEvts.some((e) => e.kind === 'manual-shift' && e.action === 'mode' && e.mode === 'manual'));
+
+  veh.car.rpm = 0.9;
+  const upEvts = stepWith({ b: BTN.FWD, yaw: 0, pitch: 0, cmd: { kind: 'shift-up' } });
+  assert.equal(human.manualDrive.gear, 1);
+  assert.ok(upEvts.some((e) => e.kind === 'manual-shift' && e.action === 'perfect' && e.gear === 1));
+
+  veh.car.vx = M.sin(veh.car.yaw) * 32;
+  veh.car.vz = M.cos(veh.car.yaw) * 32;
+  veh.car.speed = 32;
+  veh.car.forwardSpeed = 32;
+  human.manualDrive.shiftCooldown = 0;
+  const blockedEvts = stepWith({ b: BTN.FWD, yaw: 0, pitch: 0, cmd: { kind: 'shift-down' } });
+  assert.equal(human.manualDrive.gear, 1);
+  assert.ok(blockedEvts.some((e) => e.kind === 'manual-shift' && e.action === 'blocked'));
+
+  veh.car.vx = 0;
+  veh.car.vz = 0;
+  veh.car.speed = 0;
+  veh.car.forwardSpeed = 0;
+  resetManualTransient(human.manualDrive, 0);
+  for (let i = 0; i < 40; i++) {
+    stepWith({ b: BTN.FWD | BTN.BACK, yaw: 0, pitch: 0 });
+  }
+  assert.equal(human.manualDrive.launchArmed, true);
+  assert.ok(human.manualDrive.launchCharge >= TRANSMISSION_TUNE.launchReadyCharge);
+  assert.ok(veh.car.forwardSpeed >= -0.05, `staging should hold stationary without reversing, got ${veh.car.forwardSpeed}`);
+  assert.ok(veh.car.rpm >= TRANSMISSION_TUNE.launchWindowMin);
+
+  const launchEvts = stepWith({ b: BTN.FWD, yaw: 0, pitch: 0 });
+  assert.ok(launchEvts.some((e) => e.kind === 'launch-control' && e.actorId === 1));
+  assert.ok(human.manualDrive.launchBoostTimer > 0);
+
+  stepWith({ b: BTN.INTERACT_P, yaw: 0, pitch: 0 });
+  assert.equal(human.manualDrive.launchBoostTimer, 0);
+  assert.equal(human.manualDrive.mode, 'manual', 'exiting vehicle clears transient boost while preserving MT preference');
 });

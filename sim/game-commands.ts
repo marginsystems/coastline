@@ -22,6 +22,7 @@ import {
 import type { GameMode, HumanActor } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, clearReloadState, consumeThrowable, cycleThrowable, finishReload, pickQuickHeal, startReload, tryStartHeal } from './inventory.ts';
+import { requestDownshift, requestUpshift, resetManualTransient, toggleTransmissionMode } from './manual-drive.ts';
 import type { LootState } from './loot.ts';
 import { launchPlayerRagdoll, MOVE } from './player.ts';
 import type { Rng } from './rng.ts';
@@ -86,6 +87,7 @@ export function processHumanCommands(
       const v = ctx.vehicles.find((cand) => cand.id === vid);
       if (v) {
         resetVehicleToRoad(v, ctx.world, ctx.vehicles);
+        resetManualTransient(h.manualDrive, 0);
         events.push({ kind: 'vehicle-reset', actorId: h.id, vehicleId: v.id });
         const rd = settleDriftScore(h.drift, false);
         if (rd?.kind === 'fail') events.push({ kind: 'drift-failed', actorId: h.id, lost: rd.lost });
@@ -111,6 +113,33 @@ export function processHumanCommands(
     } else if (cmd.kind === 'tune') {
       h.tuneId = cmd.tuneId;
       h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades);
+    } else if (cmd.kind === 'toggle-transmission' && h.player.mode.kind === 'driving') {
+      const vid = h.player.mode.vehicleId;
+      const v = ctx.vehicles.find((cand) => cand.id === vid);
+      if (v) {
+        const nextMode = toggleTransmissionMode(h.manualDrive, v.car.gear);
+        events.push({ kind: 'manual-shift', actorId: h.id, action: 'mode', gear: h.manualDrive.gear, mode: nextMode });
+      }
+    } else if (cmd.kind === 'shift-up' && h.player.mode.kind === 'driving') {
+      const vid = h.player.mode.vehicleId;
+      const v = ctx.vehicles.find((cand) => cand.id === vid);
+      if (v && (v.empStallTimer ?? 0) <= 0 && v.car.forwardSpeed >= -0.5) {
+        const res = requestUpshift(h.manualDrive, v.car.rpm);
+        if (res.shifted) {
+          events.push({ kind: 'manual-shift', actorId: h.id, action: res.perfect ? 'perfect' : 'up', gear: h.manualDrive.gear, mode: h.manualDrive.mode });
+        }
+      }
+    } else if (cmd.kind === 'shift-down' && h.player.mode.kind === 'driving') {
+      const vid = h.player.mode.vehicleId;
+      const v = ctx.vehicles.find((cand) => cand.id === vid);
+      if (v && (v.empStallTimer ?? 0) <= 0 && v.car.forwardSpeed >= -0.5) {
+        const res = requestDownshift(h.manualDrive, v.car.forwardSpeed);
+        if (res.shifted) {
+          events.push({ kind: 'manual-shift', actorId: h.id, action: 'down', gear: h.manualDrive.gear, mode: h.manualDrive.mode });
+        } else if (res.overrevBlocked) {
+          events.push({ kind: 'manual-shift', actorId: h.id, action: 'blocked', gear: h.manualDrive.gear, mode: h.manualDrive.mode });
+        }
+      }
     } else if (cmd.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
       if (h.materials >= BUILD_GRID.materialCost) {
         const preview = computeBuildPreview(cmd.buildKind, h.player.x, h.player.y, h.player.z, h.player.yaw, cmd.rotSteps, ctx.world, ctx.builds, ctx.vehicles);

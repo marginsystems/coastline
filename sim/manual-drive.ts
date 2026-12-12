@@ -110,6 +110,16 @@ export function createManualDriveState(mode: TransmissionMode = 'auto'): ManualD
   };
 }
 
+export function resetManualTransient(state: ManualDriveState, syncGear?: number): void {
+  if (syncGear !== undefined) state.gear = clampGear(syncGear);
+  state.shiftCooldown = 0;
+  state.revMatchTimer = 0;
+  state.launchArmed = false;
+  state.launchCharge = 0;
+  state.launchBoostTimer = 0;
+  state.lastShiftQuality = 'none';
+}
+
 export function toggleTransmissionMode(state: ManualDriveState, currentAutoGear: number): TransmissionMode {
   state.mode = state.mode === 'auto' ? 'manual' : 'auto';
   state.gear = clampGear(currentAutoGear);

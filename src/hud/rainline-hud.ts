@@ -3,11 +3,13 @@ import type { CarTuneId } from '../../sim/tuning.ts';
 import { formatTurboPsi } from '../audio/turbo-synth.ts';
 import { springEasing, springSeconds, stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createAudioControl, type AudioSetting } from './audio-control.ts';
+import { createDriveTelemetry, type DriveTelemetryView } from './drive-telemetry.ts';
 import { createHudIcon, type HudIconName } from './icons.ts';
 import { createGameMenu, type GameMenu } from './game-menu.ts';
 import { createRadioControl } from './radio-control.ts';
 import { createSwapText } from './swap-text.ts';
 import { createTuneControl } from './tune-control.ts';
+import '../styles/drive-telemetry.css';
 
 export type ToastTone = 'good' | 'best' | 'bad';
 
@@ -28,6 +30,7 @@ export interface RainlineHudView {
   readonly cash?: number;
   readonly draft?: number;
   readonly turboPsi?: number;
+  readonly telemetry?: DriveTelemetryView;
 }
 
 export interface RainlineHud {
@@ -160,7 +163,8 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const rpmMeter = makeMeter('rpm', 'RPM', 'rpm', '1.0k');
   const nitroMeter = makeMeter('nitro', 'Nitro', 'boost', 'READY');
   const damageMeter = makeMeter('chassis', 'Chassis', 'damage', 'OK');
-  speedo.append(draftTag, speedRow, rpmMeter.root, nitroMeter.root, damageMeter.root);
+  const telemetry = createDriveTelemetry();
+  speedo.append(draftTag, speedRow, rpmMeter.root, nitroMeter.root, damageMeter.root, telemetry.element);
 
   const storage = localStorageOrNull();
   const audio = createAudioControl(storage);
@@ -243,6 +247,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       if (nitroFill !== lastNitroFill) { lastNitroFill = nitroFill; nitroMeter.fill.style.transform = nitroFill; }
       const damageFill = meterScaleText(view.damage);
       if (damageFill !== lastDamageFill) { lastDamageFill = damageFill; damageMeter.fill.style.transform = damageFill; }
+      if (view.telemetry) telemetry.update(view.telemetry);
       textDue -= dt;
       if (textDue > 0) return;
       textDue = HUD.textSeconds;
