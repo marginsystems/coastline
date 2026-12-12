@@ -135,8 +135,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           oz = muzzlePos.z;
           if (evt.kind === 'weapon-fired') {
             s.fx.spawnMuzzleFlash(ox, oy, oz, evt.weapon);
-            s.fx.spawnShellCasing?.(ox, oy, oz, Math.sin(listener.yaw), Math.cos(listener.yaw), s.sim.world.groundAt(listener.x, listener.z), evt.weapon);
-            s.combatSfx.playShellClink?.(s.sim.world.surfaceAt(listener.x, listener.z));
+            const fxDir = Math.sin(listener.yaw);
+            const fzDir = Math.cos(listener.yaw);
+            const groundY = s.sim.world.groundAt(ox - fzDir * 0.6, oz + fxDir * 0.6);
+            s.fx.spawnShellCasing?.(ox, oy, oz, fxDir, fzDir, groundY, evt.weapon, (bx, bz) => {
+              s.combatSfx.playShellClink?.(s.sim.world.surfaceAt(bx, bz));
+            });
           }
         }
         if (evt.kind === 'weapon-fired') {

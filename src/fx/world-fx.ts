@@ -63,7 +63,7 @@ export interface WorldFx {
   readonly overlays: THREE.Object3D[];
   spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
   spawnMuzzleFlash(x: number, y: number, z: number, weapon?: WeaponId): void;
-  spawnShellCasing?(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId): void;
+  spawnShellCasing?(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId, onBounce?: (x: number, z: number) => void): void;
   spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
   spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
   spawnExplosion(x: number, y: number, z: number): void;
@@ -489,8 +489,8 @@ export function createWorldFx(
       muzzleTimer = FX_LIMITS.muzzleFlashSeconds;
       ballistic.flashMuzzleLight(x, y, z, weapon);
     },
-    spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar') {
-      ballistic.spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon);
+    spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar', onBounce) {
+      ballistic.spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon, onBounce);
     },
     spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
       ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense, floorY);

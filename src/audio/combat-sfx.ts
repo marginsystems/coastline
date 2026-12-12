@@ -221,8 +221,7 @@ export const COMBAT_SFX_TUNE = {
   impactWoodDur: 0.075,
   impactWoodCutoff: 1350,
   impactWoodVol: 0.13,
-  shellClinkDelay: 0.34,
-  shellClinkBounceDelay: 0.47,
+  shellClinkBounceDelay: 0.11,
   shellClinkFreqA: 4650,
   shellClinkFreqB: 3850,
   shellClinkDur: 0.028,
@@ -678,7 +677,7 @@ export function createCombatSfx(): CombatSfx {
       if (now - lastClinkMs < COMBAT_SFX_TUNE.shellClinkMinIntervalMs) return;
       lastClinkMs = now;
       const jitter = 0.94 + Math.random() * 0.14;
-      tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur, COMBAT_SFX_TUNE.shellClinkVol, 'sine', COMBAT_SFX_TUNE.shellClinkDelay);
+      tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur, COMBAT_SFX_TUNE.shellClinkVol, 'sine', 0);
       tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter * 1.05, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur * 0.85, COMBAT_SFX_TUNE.shellClinkVol * 0.55, 'sine', COMBAT_SFX_TUNE.shellClinkBounceDelay);
     },
   };

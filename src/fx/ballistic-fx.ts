@@ -91,6 +91,7 @@ interface ShellCasing {
   age: number;
   scale: number;
   shotgun: boolean;
+  onBounce: ((x: number, z: number) => void) | null;
 }
 
 interface WaterRipple {
@@ -113,7 +114,7 @@ export interface BallisticFx {
   readonly overlays: readonly THREE.Object3D[];
   spawnTracer(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, headshot: boolean, weapon?: WeaponId): void;
   flashMuzzleLight(x: number, y: number, z: number, weapon?: WeaponId): void;
-  spawnShellCasing(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId): void;
+  spawnShellCasing(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number, weapon?: WeaponId, onBounce?: (x: number, z: number) => void): void;
   spawnSurfaceImpact(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
   spawnSparks(x: number, y: number, z: number, count: number, colorHex: number): void;
   spawnExplosionBurst(x: number, y: number, z: number): void;
@@ -207,7 +208,7 @@ export function createBallisticFx(): BallisticFx {
 
   const shells: ShellCasing[] = Array.from({ length: BALLISTIC_FX.maxShells }, () => ({
     active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-    rx: 0, ry: 0, rz: 0, avx: 0, avy: 0, avz: 0, groundY: 0, age: 0, scale: 1, shotgun: false,
+    rx: 0, ry: 0, rz: 0, avx: 0, avy: 0, avz: 0, groundY: 0, age: 0, scale: 1, shotgun: false, onBounce: null,
   }));
   let nextShell = 0;
 
@@ -326,7 +327,7 @@ export function createBallisticFx(): BallisticFx {
         alpha: 0.82,
       });
     },
-    spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar') {
+    spawnShellCasing(x, y, z, dirX, dirZ, groundY, weapon = 'ar', onBounce) {
       const len = Math.hypot(dirX, dirZ) || 1;
       const fx = dirX / len;
       const fz = dirZ / len;
@@ -354,6 +355,7 @@ export function createBallisticFx(): BallisticFx {
       slot.age = 0;
       slot.shotgun = weapon === 'shotgun';
       slot.scale = weapon === 'sniper' ? 1.25 : weapon === 'shotgun' ? 1.32 : weapon === 'smg' ? 0.84 : 1;
+      slot.onBounce = onBounce ?? null;
     },
     spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY) {
       const profile = IMPACT_PROFILES[surface];
@@ -451,6 +453,7 @@ export function createBallisticFx(): BallisticFx {
         s.age += dt;
         if (s.age >= BALLISTIC_FX.shellLife) {
           s.active = false;
+          s.onBounce = null;
           continue;
         }
         s.vy -= BALLISTIC_FX.shellGravity * dt;
@@ -460,6 +463,11 @@ export function createBallisticFx(): BallisticFx {
         const floor = s.groundY + BALLISTIC_FX.shellFloorOffset;
         if (s.y <= floor) {
           s.y = floor;
+          if (s.onBounce) {
+            const cb = s.onBounce;
+            s.onBounce = null;
+            cb(s.x, s.z);
+          }
           if (s.vy < -0.45) {
             s.vy = -s.vy * BALLISTIC_FX.shellBounce;
             s.vx *= BALLISTIC_FX.shellFriction;

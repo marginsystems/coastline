@@ -82,4 +82,10 @@ test('createBallisticFx keeps pooled scene graph zero-allocation, flashes muzzle
   assert.equal(settled.activeRipples, 0);
   assert.equal(settled.muzzleLightIntensity, 0);
   assert.equal(fx.group.children.length, initialChildren);
+
+  let bounces = 0;
+  fx.spawnShellCasing(0, 1.4, 0, 0, 1, 0, 'ar', () => { bounces++; });
+  assert.equal(bounces, 0, 'shell clink must wait for physical ground contact');
+  for (let i = 0; i < 60; i++) fx.update(1 / 60);
+  assert.equal(bounces, 1, 'shell clink fires once upon landing');
 });
