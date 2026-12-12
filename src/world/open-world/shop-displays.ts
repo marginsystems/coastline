@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceToWorld, type ShopUnit } from '../../../sim/world/shopfronts.ts';
+import { bicycleDisplay } from './shop-fitting.ts';
 import { ATLAS_TILE } from './shop-interiors.ts';
 
 export const SHOP_DISPLAY = {
@@ -19,6 +20,7 @@ export const SHOP_DISPLAY = {
   groove: 0x141318,
   paper: 0xeee6d5,
   glow: 0.38,
+  displayLight: 0.26,
   speakerTile: 15,
   sleeveStride: 0.202,
   leather: [0x743a26, 0xc17e43, 0x282222],
@@ -26,7 +28,7 @@ export const SHOP_DISPLAY = {
   coffee: 0x362114,
 } as const;
 
-type Kind = 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee';
+type Kind = 'bicycle' | 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee';
 type Vec3 = readonly [number, number, number];
 type Crop = readonly [number, number, number, number];
 
@@ -39,7 +41,7 @@ interface Display {
 
 export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display[]> {
   const d = SHOP_DISPLAY;
-  const result = new Map<Kind, Display[]>([['cabinet', []], ['vinyl', []], ['hifi', []], ['leather', []], ['coffee', []]]);
+  const result = new Map<Kind, Display[]>([['bicycle', []], ['cabinet', []], ['vinyl', []], ['hifi', []], ['leather', []], ['coffee', []]]);
   for (const unit of units) {
     let serial = unit.variant;
     for (const { vitrine } of unit.bays) {
@@ -48,7 +50,7 @@ export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display
       const width = vitrine.width / count;
       for (let i = 0; i < count; i++, serial++) {
         const flip = serial % 2;
-        const kind = unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
+        const kind = unit.type === 'bikes' ? 'bicycle' : unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
           : unit.type === 'boutique' ? 'leather' : unit.type === 'cafe' ? 'coffee' : 'cabinet';
         const scale = Math.min(1, (width - d.clearance) / d.width, (unit.head - unit.sill - d.lift * 2) / d.height);
         const free = Math.max(0, width - d.width * scale - d.clearance);
@@ -73,15 +75,18 @@ export function displayMaterial(): THREE.MeshStandardMaterial {
   material.customProgramCacheKey = () => 'malibu-shop-display';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aDisplay;\nvarying float vPrint;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aDisplay;\nvarying float vPrint;\nvarying float vShelfLight;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 vPrint = step(0.0, uv.x);
+float accent = 0.33 + 0.67 * max(0.0, dot(normal, normalize(vec3(-0.18, 0.91, 0.46))));
+vShelfLight = accent * smoothstep(0.0, 0.36, position.y) * (1.0 - vPrint);
 vec2 local = vec2(mix(uv.x, 1.0 - uv.x, aDisplay.y), uv.y);
 vMapUv = (vec2(mod(aDisplay.x, 4.0), 3.0 - floor(aDisplay.x / 4.0)) + local) * 0.25;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vPrint;')
+      .replace('#include <common>', '#include <common>\nvarying float vPrint;\nvarying float vShelfLight;')
       .replace('#include <map_fragment>', 'if (vPrint > 0.5) diffuseColor *= texture2D(map, vMapUv);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vShelfLight * ${SHOP_DISPLAY.displayLight} * vec3(1.0, 0.84, 0.65);
 totalEmissiveRadiance += diffuseColor.rgb * mix(0.045, ${SHOP_DISPLAY.glow}, vPrint);`);
   };
   return material;
@@ -89,6 +94,7 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(0.045, ${SHOP_DISPLAY.glow}, vPr
 
 export function shopDisplayGeometry(kind: Kind): THREE.BufferGeometry {
   const d = SHOP_DISPLAY;
+  if (kind === 'bicycle') return bicycleDisplay();
   const parts: THREE.BufferGeometry[] = [];
   const piece = (geo: THREE.BufferGeometry, at: Vec3, colour: number, crop?: Crop): void => {
     geo.translate(...at);
