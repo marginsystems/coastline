@@ -8,6 +8,7 @@ import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import { lowAmmoCue, type CombatSfx } from './audio/combat-sfx.ts';
+import { computeBulletWhiz, computeStereoPan, type ListenerAxes } from './audio/spatial-audio.ts';
 import { POLICE_RADIOS, type ShotSound } from './audio/sounds.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
@@ -43,6 +44,8 @@ export interface SimEventSink {
   readonly activity: TownActivity;
   readonly pvp?: MultiplayerPvp;
   getRemotes?: () => readonly RemoteActorView[];
+  getListenerAxes?: () => ListenerAxes;
+  onAdrenalineDuck?(strength: number): void;
   readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
@@ -77,6 +80,9 @@ const SIM_EVENT_TUNE = {
   vehicleShotShakeMin: 0.08,
   vehicleShotShakePerDamage: 0.0045,
   vehicleShotShakeMax: 0.32,
+  criticalHpDuckThreshold: 25,
+  shieldBreakDuckStrength: 0.82,
+  criticalHpDuckStrength: 0.62,
 } as const;
 
 const COMPASS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -115,11 +121,17 @@ export function formatDriftFailedToast(lost: number): string | null {
     : null;
 }
 
+function listenerAxes(s: SimEventSink, yaw: number): ListenerAxes {
+  return s.getListenerAxes ? s.getListenerAxes() : { rightX: -Math.cos(yaw), rightZ: Math.sin(yaw) };
+}
+
 function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: boolean): void {
   const listener = s.sim.primaryHuman().player;
   const dist = Math.hypot(x - listener.x, y - listener.y, z - listener.z);
+  const axes = listenerAxes(s, listener.yaw);
+  const pan = computeStereoPan(x, z, listener.x, listener.z, axes.rightX, axes.rightZ);
   s.wrecks.blast(x, y, z, s.sim.world.groundAt(x, z), lingering);
-  s.combatSfx.playExplosion(dist);
+  s.combatSfx.playExplosion(dist, pan);
   s.cameraRig.shake(wreckShake(dist));
 }
 
@@ -163,7 +175,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const cue = evt.actorId === 1 && evt.magRemaining !== undefined && evt.magCapacity !== undefined
           ? lowAmmoCue(evt.magRemaining, evt.magCapacity)
           : { intensity: 0, empty: false };
-        s.combatSfx.playShot(evt.weapon, shotDist, cue.intensity, cue.empty);
+        const axes = evt.actorId === 1 ? null : listenerAxes(s, listener.yaw);
+        const pan = axes ? computeStereoPan(ox, oz, listener.x, listener.z, axes.rightX, axes.rightZ) : 0;
+        s.combatSfx.playShot(evt.weapon, shotDist, cue.intensity, cue.empty, pan);
         continue;
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
@@ -225,10 +239,19 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const endY = glass?.y ?? waterHit?.y ?? evt.ty;
         const endZ = glass?.z ?? waterHit?.z ?? evt.tz;
         s.fx.spawnTracer(ox, oy, oz, endX, endY, endZ, evt.headshot, evt.weapon);
+        const axes = listenerAxes(s, listener.yaw);
+        if (evt.actorId !== 1 && evt.hitActorId !== 1 && listener.alive) {
+          const whiz = computeBulletWhiz(
+            ox, oy, oz, endX, endY, endZ,
+            listener.x, listener.y, listener.z, axes.rightX, axes.rightZ, evt.weapon,
+          );
+          if (whiz) s.combatSfx.playBulletWhiz?.(whiz.proximity, whiz.pan, whiz.supersonic);
+        }
         if (waterHit) {
           if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(waterHit.x, waterHit.y, waterHit.z, dx, dy, dz, 'water', evt.weapon === 'sniper', WORLD_PHYS.seaLevel);
           else s.fx.spawnImpactSparks(waterHit.x, waterHit.y, waterHit.z, 7, 0xe0f2fe);
-          s.combatSfx.playBulletImpact?.('water', Math.hypot(waterHit.x - listener.x, waterHit.z - listener.z));
+          const pan = computeStereoPan(waterHit.x, waterHit.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+          s.combatSfx.playBulletImpact?.('water', Math.hypot(waterHit.x - listener.x, waterHit.z - listener.z), pan);
           s.pvp?.relayLocalEvent(evt, waterHit.x, waterHit.y, waterHit.z, 'w');
         } else {
           if (evt.impact === 'actor' && evt.actorId !== 1) {
@@ -245,7 +268,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
             const floorY = surface === 'water' ? Math.max(groundY, WORLD_PHYS.seaLevel) : groundY;
             if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, surface, evt.weapon === 'sniper', floorY);
             else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 7, 0xffcf5c);
-            s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z));
+            const pan = computeStereoPan(evt.tx, evt.tz, listener.x, listener.z, axes.rightX, axes.rightZ);
+            s.combatSfx.playBulletImpact?.(surface, Math.hypot(evt.tx - listener.x, evt.tz - listener.z), pan);
           }
           if (glass) s.pvp?.relayLocalEvent(evt, glass.x, glass.y, glass.z, 'w');
           else s.pvp?.relayLocalEvent(evt);
@@ -305,7 +329,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.combatSfx.playHammer(true);
       } else {
         const listener = s.sim.primaryHuman().player;
-        s.combatSfx.playBulletImpact?.('wood', Math.hypot(evt.x - listener.x, evt.z - listener.z));
+        const axes = listenerAxes(s, listener.yaw);
+        const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+        s.combatSfx.playBulletImpact?.('wood', Math.hypot(evt.x - listener.x, evt.z - listener.z), pan);
       }
     } else if (evt.kind === 'cash' && evt.actorId === 1) {
       const balance = s.garageSession.adjustCash(evt.delta);
@@ -331,7 +357,14 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
       s.cameraRig.flinch?.(evt.fromX, evt.fromZ, me.x, me.z, me.yaw, evt.damage, evt.shieldBroken);
       s.combatSfx.playPlayerHit();
-      if (evt.shieldBroken) s.combatSfx.playShieldBreak();
+      if (evt.shieldBroken) {
+        s.combatSfx.playShieldBreak();
+        s.combatSfx.triggerAdrenalineDuck?.(SIM_EVENT_TUNE.shieldBreakDuckStrength);
+        s.onAdrenalineDuck?.(SIM_EVENT_TUNE.shieldBreakDuckStrength);
+      } else if (me.hp > 0 && me.hp <= SIM_EVENT_TUNE.criticalHpDuckThreshold) {
+        s.combatSfx.triggerAdrenalineDuck?.(SIM_EVENT_TUNE.criticalHpDuckStrength);
+        s.onAdrenalineDuck?.(SIM_EVENT_TUNE.criticalHpDuckStrength);
+      }
     } else if (evt.kind === 'reload' && evt.actorId === 1) {
       s.combatSfx.playReload(evt.duration);
     } else if (evt.kind === 'dry-fire' && evt.actorId === 1) {

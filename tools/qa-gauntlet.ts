@@ -227,12 +227,12 @@ try {
   const buildBarShown = await page.locator('.of-build-bar.show').count();
   check(buildBarShown === 1, 'KeyB opens build hammer bar');
 
-  await page.keyboard.press('KeyV');
+  await page.keyboard.press('KeyE');
   await page.waitForTimeout(150);
   const activeBuildPill = (await page.locator('.of-bpill.active').textContent()) ?? '';
-  check(activeBuildPill.includes('Floor'), `KeyV on foot selects Floor build piece (${activeBuildPill})`);
+  check(activeBuildPill.includes('Floor'), `KeyE in build mode selects Floor build piece (${activeBuildPill})`);
 
-  await page.keyboard.press('KeyZ');
+  await page.keyboard.press('KeyR');
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(QA.recallClearCarMs);
   await page.keyboard.up('KeyW');

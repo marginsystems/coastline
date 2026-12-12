@@ -236,3 +236,56 @@ test('dispatchSimEvents forwards low-ammo cues, directional damage flinch, and e
   assert.equal(carShakes.length, 1);
   assert.ok((carShakes[0] ?? 0) >= 0.08);
 });
+
+test('dispatchSimEvents stereo-pans bot fire, triggers near-miss bullet whiz, and ducks audio on shield break', () => {
+  const sim = createCoastlineSim({ seed: 7, startInCar: false });
+  const me = sim.primaryHuman().player;
+  me.x = 0;
+  me.y = 0;
+  me.z = 0;
+  me.yaw = 0;
+
+  const shotPans: number[] = [];
+  const whizzes: { readonly prox: number; readonly pan: number; readonly supersonic: boolean }[] = [];
+  const ducks: number[] = [];
+
+  const sink = {
+    sim,
+    rigPool: { getOrCreate: () => ({ muzzleWorld() {}, kickGun() {} }) },
+    activity: { trafficCars: [], shootTraffic: () => null },
+    fx: { spawnMuzzleFlash() {}, spawnTracer() {}, spawnSurfaceImpact() {}, spawnImpactSparks() {} },
+    cameraRig: { kickFov() {}, flinch() {} },
+    onFootHud: { kickCrosshair() {}, flashDamaged() {} },
+    combatIndicators: { pushDamage() {} },
+    breakFacadeGlass: () => null,
+    getListenerAxes: () => ({ rightX: 1, rightZ: 0 }),
+    onAdrenalineDuck(strength: number) { ducks.push(strength); },
+    combatSfx: {
+      playShot(_w: string, _dist: number, _low = 0, _empty = false, pan = 0) { shotPans.push(pan); },
+      playBulletWhiz(prox: number, pan: number, supersonic: boolean) { whizzes.push({ prox, pan, supersonic }); },
+      playBulletImpact() {},
+      playPlayerHit() {},
+      playShieldBreak() {},
+      triggerAdrenalineDuck(strength: number) { ducks.push(strength); },
+    },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'weapon-fired', actorId: 100, weapon: 'sniper', ox: 18, oy: 1.5, oz: -10 },
+      {
+        kind: 'shot', actorId: 100, weapon: 'sniper',
+        ox: 1.4, oy: 1.55, oz: -20, tx: 1.4, ty: 1.55, tz: 20,
+        hitActorId: null, headshot: false, impact: 'range', hitStorefront: false,
+      },
+      { kind: 'player-damaged', targetId: 1, damage: 50, shieldBroken: true, fromX: 18, fromZ: 0 },
+    ],
+    sink,
+  );
+
+  assert.equal(shotPans.length, 1);
+  assert.ok((shotPans[0] ?? 0) > 0.5, `bot shot to listener right should pan positive, got ${shotPans[0]}`);
+  assert.equal(whizzes.length, 1);
+  assert.ok((whizzes[0]?.prox ?? 0) > 0.4 && (whizzes[0]?.pan ?? 0) > 0.2 && whizzes[0]?.supersonic);
+  assert.equal(ducks.length, 2, 'shield break triggers adrenaline duck on both combat SFX and coastal ambience');
+});
