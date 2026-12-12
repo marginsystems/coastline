@@ -7,6 +7,9 @@ const CANOPY = {
   crownTravel: 0.04,
 } as const;
 
+const travelByMesh = new WeakMap<THREE.InstancedMesh, number>();
+export const canopyTravel = (mesh: THREE.InstancedMesh) => travelByMesh.get(mesh);
+
 export function shadowDistance(x: number, y: number, z: number): number {
   const [sx, sy, sz] = TOWN_SUN;
   const side = (sz * x - sx * z) / CANOPY.horizontal;
@@ -23,6 +26,8 @@ export function limitCanopyShadows(mesh: THREE.InstancedMesh, kind: 'tree' | 'pa
   geometry.computeBoundingSphere();
   const local = geometry.boundingSphere;
   if (!local) return;
+  travelByMesh.set(mesh, travel);
+  mesh.frustumCulled = false;
   let full = 0;
   mesh.onBeforeShadow = (_renderer, _object, _camera, camera) => {
     full = mesh.count;

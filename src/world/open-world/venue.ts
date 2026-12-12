@@ -16,6 +16,7 @@ import { townWeather, type TownWeather } from '../../../sim/world/town-weather.t
 import { beachHeightAt, buildWorld, sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { canopyViews } from './canopy-views.ts';
 import type { Stage } from '../../render/stage.ts';
 import { buildStreetLamps, type StreetLamps } from '../coast/lamps.ts';
 import { type LineSegment, type ThinLines, thinLines } from '../coast/thin-line.ts';
@@ -546,7 +547,7 @@ interface BuiltParts {
   readonly streetRealism: ReturnType<typeof buildStreetRealism>;
 }
 
-function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
+function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue {
   const {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife,
@@ -561,6 +562,9 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
+  const trees = [hills.group, palms.group];
+  if (townTrees) trees.push(townTrees.group);
+  const views = canopyViews(stage.scene, trees, sky.coastalSun?.light);
   for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
   }
@@ -582,6 +586,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     rainDensity: 1,
     terrain: FLAT_TERRAIN,
     update(view) {
+      views.restore();
       ranges.update(view.x, view.z);
       wear.update(view.x, view.z);
       hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
@@ -614,6 +619,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       return streets.shelter(view.x, view.z);
     },
     dispose() {
+      views.dispose();
       gutters.dispose();
       grass.dispose();
       coastLife.dispose();
@@ -687,7 +693,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
   const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
-  return assembleOpenWorldVenue({
+  return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
     ranges: buildDistantRanges(sky.dome),
@@ -771,7 +777,7 @@ export async function buildOpenWorldVenueAsync(
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
   const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
   await lighting;
-  return assembleOpenWorldVenue({
+  return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
     ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
