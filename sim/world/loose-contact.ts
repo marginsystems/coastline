@@ -6,6 +6,7 @@ import { hillsHeightAt } from './mound-height.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
 import { onAnyRoad } from './roads.ts';
+import { timingGrade } from './sidewalk.ts';
 import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { parkingHeight } from './street-furniture.ts';
@@ -65,6 +66,10 @@ function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void 
 
 export function supportLoose(world: World, prop: Knockable, motion: LooseMotion) {
   const { centre } = looseBox(prop, motion);
+  if (prop.kind === 'loose' && prop.model === 'timing-post') {
+    motion.grade = timingGrade(world, centre.x, centre.z);
+    return;
+  }
   const base = groundHeight(world, centre.x, centre.z);
   const curb = curbHeightAt(world, centre.x, centre.z) || shopPavingHeight(world, centre.x, centre.z);
   motion.grade = curb > 0 ? Math.max(base, curb) : base;

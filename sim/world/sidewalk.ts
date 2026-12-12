@@ -2,6 +2,7 @@ import { PARK_PATH } from './park-paths.ts';
 import { guideAssembly, highwayRails } from './highway-rails.ts';
 import { SIDEWALK } from './street-dimensions.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
+import { DRIFT_ZONES, type DriftGateDef } from '../drift-zones.ts';
 import { SPEED_TRAPS } from '../speed-traps.ts';
 import { garageWall } from './garage-site.ts';
 import { STREET_EDGE_PROFILE as STREET_EDGE, curbHeightAt } from './street-edge.ts';
@@ -17,7 +18,9 @@ import { planPalmSpots } from './town-palms.ts';
 import { crossingPoint, type Crossing } from './town.ts';
 import { SIGNAL_MAST } from './traffic-signals.ts';
 import { obbOverlap } from './vehicle-contact.ts';
-import type { PlacementWorld } from './world.ts';
+import { hillsHeightAt } from './mound-height.ts';
+import { onAnyRoad } from './roads.ts';
+import { groundHeight, type PlacementWorld } from './world.ts';
 
 type Size = readonly [number, number, number];
 type Footprint = Pick<LooseProp, 'x' | 'z' | 'yaw' | 'halfWidth' | 'halfLength'>;
@@ -68,6 +71,12 @@ function crossingFixtures(world: PlacementWorld, crossings: readonly Crossing[])
   return { signals, guides };
 }
 
+export function timingGrade(world: PlacementWorld, x: number, z: number) {
+  const paved = curbHeightAt(world, x, z) || shopPavingHeight(world, x, z) || groundHeight(world, x, z);
+  if (paved || onAnyRoad(world.index, x, z)) return paved;
+  return hillsHeightAt(world.mounds, x, z) || SIDEWALK.timingVerge;
+}
+
 export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[], crossings: readonly Crossing[]) {
   const { reserve, occupied } = reservations();
   const { signals, guides } = crossingFixtures(world, crossings);
@@ -110,6 +119,22 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
     if ('halfWidth' in item) reserve(item);
     else clearAround(item, item.kind === 'tree' ? item.radius : 0.25);
   }
+  const timing = DRIFT_ZONES.map((zone) => {
+    const gate = (point: DriftGateDef) => [-1, 1].flatMap((side) => {
+      const offset = side * (zone.halfWidth + SIDEWALK.timingPad);
+      const cos = M.cos(point.yaw), sin = M.sin(point.yaw);
+      for (const shift of SIDEWALK.timingAdjust) {
+        const x = point.x + cos * offset + sin * shift, z = point.z - sin * offset + cos * shift;
+        const prop = body('timing-post', { x, z, yaw: point.yaw, y: timingGrade(world, x, z) }, SIDEWALK.timingPost);
+        if (occupied(prop)) continue;
+        clearAround(prop, SIDEWALK.timingSetback);
+        obstacles.push(prop);
+        return prop;
+      }
+      return [];
+    });
+    return { id: zone.id, a: gate(zone.gateA), b: gate(zone.gateB) };
+  });
   const rails = highwayRails(world.loop, crossings).filter(({ prop }) => !occupied(prop));
   for (const { prop } of rails) {
     reserve(prop);
@@ -157,5 +182,5 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
   const racks = place(planMalibuSurfRacks(world, planters), 'surf-rack', ({ scale }) =>
     [SURF_RACK_PROPS.halfWidth * scale, SIDEWALK.rackHeight * scale, SURF_RACK_PROPS.halfDepth * scale]);
   const delineators = place(planDelineators(world).map((p) => ({ ...p, y: DELINEATORS.y })), 'delineator', SIDEWALK.marker);
-  return { street, rails, planters, racks, palms, delineators, signals, guides, cameras, bollards };
+  return { street, rails, planters, racks, palms, delineators, signals, guides, cameras, bollards, timing };
 }

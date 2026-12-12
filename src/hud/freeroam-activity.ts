@@ -172,7 +172,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
 
   const sprintVisuals = createSprintGateVisuals();
   const trapVisuals = createSpeedTrapVisuals(deps.sim.world.malibu);
-  const driftVisuals = createDriftZoneVisuals(driftZones.zones);
+  const driftVisuals = createDriftZoneVisuals(driftZones.zones, deps.sim.world.malibu);
   const group = new THREE.Group();
   group.add(sprintVisuals.group, trapVisuals.group, driftVisuals.group);
   const overlays: THREE.Object3D[] = [...sprintVisuals.overlays, ...trapVisuals.overlays, ...driftVisuals.overlays];

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCar } from '../car.ts';
 import { DT } from '../clock.ts';
+import { DRIFT_ZONES } from '../drift-zones.ts';
+import { malibuGroundAt } from '../world.ts';
+import { VEHICLES } from './vehicle-contact.ts';
 import { collideCar } from './drive.ts';
 import { looseBox, looseResting, type LooseProp } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
@@ -32,9 +35,30 @@ test('each freestanding sidewalk placement owns a registered collision body with
   }
   for (const item of [...layout.planters, ...layout.racks, ...layout.delineators, ...planShopStreet(world).patio]) check(item.prop);
   for (const p of [...layout.rails.map(r => r.prop), ...layout.signals.flat(), ...layout.guides, ...layout.cameras, ...layout.bollards]) check(p);
+  for (const zone of layout.timing) {
+    for (const gate of [zone.a, zone.b]) {
+      assert.equal(gate.length, 2);
+      for (const post of gate) check(post);
+    }
+  }
   assert.ok(checked.size > 7000);
   for (const palm of layout.palms) {
     assert.ok(world.scenery.obstacles.some((o) => o.kind === 'tree' && o.x === palm.x && o.z === palm.z));
+  }
+});
+
+test('the full scoring width clears both timing posts even for a sideways coupe', () => {
+  const reach = Math.hypot(VEHICLES.coupe.halfWidth, VEHICLES.coupe.halfLength);
+  for (const zone of DRIFT_ZONES) {
+    const pair = layout.timing.find(p => p.id === zone.id);
+    assert.ok(pair);
+    for (const [gate, posts] of [[zone.gateA, pair.a], [zone.gateB, pair.b]] as const) {
+      for (const p of posts) {
+        const lateral = (p.x - gate.x) * Math.cos(gate.yaw) - (p.z - gate.z) * Math.sin(gate.yaw);
+        assert.ok(Math.abs(lateral) > zone.halfWidth + reach + p.halfWidth);
+        assert.ok(Math.abs(p.y - malibuGroundAt(world, p.x, p.z)) < 0.025);
+      }
+    }
   }
 });
 

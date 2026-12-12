@@ -20,6 +20,7 @@ export const SIDEWALK = {
   mailbox: [0.26, 1.3, 0.32], utility: [0.43, 1.3, 0.33], board: [0.31, 0.97, 0.27],
   pedestrian: [0.11, 2.18, 0.11], sign: [0.098, STREET_REALISM.signHeight + 0.38, 0.098],
   pole: [0.068, STREET_REALISM.flagPoleHeight, 0.068], marker: [0.074, 1.22, 0.074],
+  timingSetback: 0.42, timingPad: 2.67, timingAdjust: [0, -1.7, 1.7], timingVerge: -0.05, timingPost: [0.148, 3.4, 0.148],
   cameraInset: 0.8, camera: [0.13, 3.58, 0.13], bollard: [0.086, 0.92, 0.086], doorSide: 4.92, standOff: 0.52,
   guide: [0.18, 5.15, 0.18], guideOffset: 0.26, guideAlong: -16, guideFromRoad: 2.45,
   highwayFromRoad: 3.6, highwayAlong: 0.22, signalAlong: 0.75,

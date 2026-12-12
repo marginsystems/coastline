@@ -1,17 +1,16 @@
 import * as THREE from 'three';
-import type { DriftZoneNode } from '../../sim/drift-zones.ts';
+import type { World } from '../../sim/world/world.ts';
+import type { LooseProp } from '../../sim/world/loose-props.ts';
+import { SIDEWALK } from '../../sim/world/street-dimensions.ts';
+import { loosePoseMatrix } from '../world/open-world/loose-prop-pose.ts';
+import type { DriftGateNode, DriftZoneNode } from '../../sim/drift-zones.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
 export const DRIFT_ZONE_FX = {
-  curbOffsetPad: 0.7,
-  poleRadius: 0.12,
-  poleBaseScale: 1.2,
-  poleHeight: 3.4,
-  poleSegments: 10,
-  poleColor: 0x1e2533,
-  stripWidth: 0.2,
-  stripHeight: 1.4,
-  stripY: 2.55,
+  poleSegments: 18,
+  enamel: 0x29343e, stainless: 0xa4a69f, gasket: 0x15191b, worn: 0x685f50, trim: 0x596368,
+  paneRadius: 0.118, paneStart: 1.89, paneHeight: 0.30, paneStep: 0.34, panes: 4,
+  plateLift: 0.04, chamfer: 0.008, postRadius: 0.112,
   beaconRadiusTop: 0.16,
   beaconRadiusBottom: 0.42,
   beaconHeight: 28,
@@ -36,18 +35,57 @@ interface GatePairMeshes {
   readonly beacon: THREE.Mesh;
 }
 
-export function createDriftZoneVisuals(zones: readonly DriftZoneNode[]): DriftZoneVisuals {
+function markerShell() {
+  const { poleSegments, enamel, stainless, gasket, worn, trim, postRadius, paneStart, paneStep, paneHeight, panes, chamfer, plateLift } = DRIFT_ZONE_FX;
+  const [foot, height] = SIDEWALK.timingPost;
+  const profile: THREE.Vector2[] = [];
+  const colours: THREE.Color[] = [];
+  const ring = (radius: number, y: number, finish: number) => {
+    profile.push(new THREE.Vector2(radius, y));
+    colours.push(new THREE.Color(finish));
+  };
+  ring(0, 0, worn);
+  ring(foot, 0, worn);
+  ring(foot, plateLift - chamfer, trim);
+  ring(foot - chamfer, plateLift, stainless);
+  ring(0.135, plateLift, gasket);
+  ring(0.135, 0.215, trim);
+  ring(0.131, 0.234, stainless);
+  ring(postRadius, 0.245, worn);
+  ring(postRadius, 0.26, enamel);
+  ring(postRadius, paneStart - 0.08, enamel);
+  ring(0.124, paneStart - 0.076, stainless);
+  ring(0.124, paneStart - 0.036, trim);
+  for (let i = 0; i < panes; i++) {
+    const y = paneStart + i * paneStep;
+    ring(0.125, y - chamfer, trim);
+    ring(0.125, y, gasket);
+    ring(postRadius, y, gasket);
+    ring(postRadius, y + paneHeight, gasket);
+    ring(0.125, y + paneHeight, gasket);
+    ring(0.125, y + paneHeight + chamfer, stainless);
+  }
+  ring(0.125, height - 0.068, enamel);
+  ring(0.13, height - 0.061, gasket);
+  ring(0.13, height - 0.04, trim);
+  ring(postRadius, height - 0.02, stainless);
+  ring(0, height, trim);
+  const shell = new THREE.LatheGeometry(profile, poleSegments);
+  const rgb = new THREE.BufferAttribute(new Float32Array(shell.getAttribute('position').count * 3), 3);
+  for (let i = 0; i < rgb.count; i++) {
+    const c = colours[i % colours.length];
+    if (c) rgb.setXYZ(i, c.r, c.g, c.b);
+  }
+  return shell.setAttribute('color', rgb);
+}
+
+export function createDriftZoneVisuals(zones: readonly DriftZoneNode[], world: World): DriftZoneVisuals {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
-
-  const poleGeo = new THREE.CylinderGeometry(
-    DRIFT_ZONE_FX.poleRadius,
-    DRIFT_ZONE_FX.poleRadius * DRIFT_ZONE_FX.poleBaseScale,
-    DRIFT_ZONE_FX.poleHeight,
-    DRIFT_ZONE_FX.poleSegments,
-  );
-  poleGeo.translate(0, DRIFT_ZONE_FX.poleHeight * 0.5, 0);
-  const stripGeo = new THREE.BoxGeometry(DRIFT_ZONE_FX.stripWidth, DRIFT_ZONE_FX.stripHeight, DRIFT_ZONE_FX.stripWidth);
+  const posts = new Map<LooseProp, THREE.Group>();
+  const poleGeo = markerShell();
+  const { paneRadius, paneHeight, paneStart, paneStep, panes, poleSegments } = DRIFT_ZONE_FX;
+  const stripGeo = new THREE.CylinderGeometry(paneRadius, paneRadius, paneHeight, poleSegments, 1, true);
   const beaconGeo = new THREE.CylinderGeometry(
     DRIFT_ZONE_FX.beaconRadiusTop,
     DRIFT_ZONE_FX.beaconRadiusBottom,
@@ -57,15 +95,9 @@ export function createDriftZoneVisuals(zones: readonly DriftZoneNode[]): DriftZo
     true,
   );
   beaconGeo.translate(0, DRIFT_ZONE_FX.beaconHeight * 0.5, 0);
-  const poleMat = new THREE.MeshStandardMaterial({ color: DRIFT_ZONE_FX.poleColor, roughness: 0.45, metalness: 0.65 });
+  const poleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.5 });
 
-  const buildGate = (x: number, y: number, z: number, yaw: number, roadHalfWidth: number): GatePairMeshes => {
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    const rx = fz;
-    const rz = -fx;
-    const sideOffset = roadHalfWidth + DRIFT_ZONE_FX.curbOffsetPad;
-
+  const buildGate = ({ x, y, z }: DriftGateNode, pair: readonly LooseProp[]): GatePairMeshes => {
     const stripMat = new THREE.MeshBasicMaterial({
       color: DRIFT_ZONE_FX.idleColor,
       transparent: true,
@@ -80,13 +112,18 @@ export function createDriftZoneVisuals(zones: readonly DriftZoneNode[]): DriftZo
       side: THREE.DoubleSide,
     });
 
-    for (const sign of [-1, 1] as const) {
+    for (const prop of pair) {
       const unit = new THREE.Group();
-      unit.position.set(x + rx * sideOffset * sign, y, z + rz * sideOffset * sign);
-      unit.rotation.y = yaw;
+      unit.name = 'Drift timing post';
+      unit.matrixAutoUpdate = false;
+      loosePoseMatrix(prop, world.looseMotions.get(prop), unit.matrix);
+      posts.set(prop, unit);
       const pole = new THREE.Mesh(poleGeo, poleMat);
-      const strip = new THREE.Mesh(stripGeo, stripMat);
-      strip.position.y = DRIFT_ZONE_FX.stripY;
+      pole.receiveShadow = true;
+      const strip = new THREE.InstancedMesh(stripGeo, stripMat, panes);
+      for (let i = 0; i < panes; i++) {
+        strip.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, paneStart + paneHeight / 2 + paneStep * i, 0));
+      }
       unit.add(pole, strip);
       unit.traverse((child) => child.layers.set(UNREFLECTED_LAYER));
       overlays.push(strip);
@@ -103,15 +140,20 @@ export function createDriftZoneVisuals(zones: readonly DriftZoneNode[]): DriftZo
     return { stripMat, beacon };
   };
 
-  const pairs = zones.map((zone) => ({
-    a: buildGate(zone.gateA.x, zone.gateA.y, zone.gateA.z, zone.gateA.yaw, zone.roadHalfWidth),
-    b: buildGate(zone.gateB.x, zone.gateB.y, zone.gateB.z, zone.gateB.yaw, zone.roadHalfWidth),
-  }));
+  const pairs = zones.map((zone) => {
+    const owners = world.scenery.sidewalk.timing.find(pair => pair.id === zone.id);
+    if (!owners) throw new Error('Missing timing posts for ' + zone.id);
+    return { a: buildGate(zone.gateA, owners.a), b: buildGate(zone.gateB, owners.b) };
+  });
 
   return {
     group,
     overlays,
     update(activeIndex, exitSide, cooldowns, seconds) {
+      for (const [prop, unit] of posts) {
+        loosePoseMatrix(prop, world.looseMotions.get(prop), unit.matrix);
+        unit.matrixWorldNeedsUpdate = true;
+      }
       const pulse = DRIFT_ZONE_FX.pulseMin + DRIFT_ZONE_FX.pulseSwing * (0.5 + 0.5 * Math.sin(seconds * DRIFT_ZONE_FX.pulseSpeed));
       for (let i = 0; i < pairs.length; i++) {
         const pair = pairs[i];

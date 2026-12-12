@@ -58,7 +58,7 @@ test('every rendered street placement is a building, and each street collider ha
     ...world.scenery.access.map(({ sign }) => sign), ...world.scenery.cafePanels,
     ...world.scenery.cafePatios.flatMap(({ parts }) => parts.map((part) => part.prop)),
     ...world.scenery.beachLots.flatMap(({ panels, planter }) => [...panels, planter]),
-    ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
+    ...s.timing.flatMap(pair => [...pair.a, ...pair.b]), ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
     ...[...street.signs, ...street.pedSigns, ...street.flags, ...street.benches, ...street.meters,
       ...street.mailboxes, ...street.fencePosts, ...street.aFrames, ...street.newsboxes, ...street.utilities,
       ...s.rails, ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
