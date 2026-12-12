@@ -1,3 +1,6 @@
+import { supportLoose } from './loose-contact.ts';
+import { hillsHeightAt } from './mound-height.ts';
+import { FALLEN_LOGS } from './fallen-logs.ts';
 import { createPropTracker } from './prop-sync.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -76,4 +79,18 @@ test('a secondary hit on a moving post publishes a fresh motion before rest', ()
   assert.ok(next && !looseResting(next));
   assert.ok(next.revision > original.revision);
   assert.ok(tracker.changes().some((s) => s.c === 'loose' && s.revision === next.revision && s.vx === next.vx));
+});
+
+test('log support follows the hill surface even on a remote correction across a ridge', () => {
+  const world = buildWorld(MALIBU);
+  const log = world.scenery.logs[0]?.prop;
+  const hill = world.mounds.find((m) => m.height >= 4);
+  assert.ok(log && hill);
+  const motion = knockLoose(log, 6, 0, -1, 0, 6);
+  motion.x = hill.x;
+  motion.z = hill.z;
+  supportLoose(world, log, motion);
+  const surface = hillsHeightAt(world.mounds, hill.x, hill.z);
+  assert.ok(surface > 0);
+  assert.equal(motion.grade, surface - log.height * FALLEN_LOGS.sinkShare);
 });

@@ -74,6 +74,15 @@ function breakRule(world: World, push: Push, car: CarState, closing: number): { 
 }
 
 export function breakOnImpact(world: World, car: CarState, push: Push, closing: number): boolean {
+  const moving = push.loose && world.looseMotions.get(push.loose);
+  if (moving && (moving.vx || moving.vz)) {
+    closing += moving.vx * push.nx + moving.vz * push.nz;
+    if (closing <= 0) {
+      car.x += push.x;
+      car.z += push.z;
+      return true;
+    }
+  }
   const hit = breakRule(world, push, car, closing);
   if (!hit) return false;
   if (hit.depenetrate) {

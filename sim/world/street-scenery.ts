@@ -1,3 +1,5 @@
+import { planFallenLogs } from './fallen-logs.ts';
+import { planLifeguardTowers } from './lifeguard.ts';
 import { planPier } from './pier.ts';
 import { cafePanel, planBeachAccess } from './beach-access.ts';
 import { BARREL_FALL, planBeachBarrels, type BeachBarrel } from './beach-barrels.ts';
@@ -79,6 +81,8 @@ export interface StreetScenery {
   readonly cafePatios: readonly CafePatio[];
   readonly furniture: ReturnType<typeof planStreetFurniture>;
   readonly access: ReturnType<typeof planBeachAccess>;
+  readonly logs: ReturnType<typeof planFallenLogs>;
+  readonly stands: ReturnType<typeof planLifeguardTowers>;
   readonly pier: readonly LooseProp[];
   readonly cafePanels: readonly LooseProp[];
   readonly beachLots: readonly BeachLotLayout[];
@@ -163,7 +167,11 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...pier);
   const scenery = { pier, planting, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
   const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
-  return { ...scenery, sidewalk };
+  const stands = planLifeguardTowers({ ...world, scenery }, access, sidewalk.racks);
+  obstacles.push(...stands.map((stand) => stand.prop));
+  const logs = planFallenLogs(world, obstacles);
+  obstacles.push(...logs.map((log) => log.prop));
+  return { ...scenery, sidewalk, stands, logs };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

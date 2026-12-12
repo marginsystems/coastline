@@ -54,6 +54,7 @@ export function propShadows(world: World, texture: THREE.Texture = contactShadow
       }
       let count = 0;
       function add(prop: Knockable, motion?: LooseMotion) {
+        if (prop.kind === 'loose' && prop.model === 'fallen-log') return;
         const anchor = motion ?? prop;
         const d = Math.hypot(anchor.x - x, anchor.z - z);
         if (d >= SHADE.radius || count >= SHADE.limit) return;

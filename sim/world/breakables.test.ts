@@ -134,7 +134,7 @@ function isolate(world: World, prop: Knockable): World {
 
 const modelOf = (prop: Knockable): string => prop.kind === 'bin' ? 'service-bin' : prop.model;
 
-test('every light prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
+test('every loose prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
   const world = buildWorld(MALIBU);
   for (const model of KNOCKABLE_MODELS) {
     world.looseMotions.clear();
@@ -153,6 +153,7 @@ test('every light prop model is placed, stops a crawling car, and is knocked cle
       const car = ram(isolated, from, speed, prop.y);
       const motion = world.looseMotions.get(prop);
       assert.ok(motion, `${model} should be knocked`);
+      assert.equal(motion.revision, 1, model + ' should receive a single impulse');
       const share = looseMass(prop) / (LOOSE_PROPS.carMass + looseMass(prop));
       const retained = 1 - share * (1 + LOOSE_PROPS.restitution);
       assert.ok(forward(car, from) >= speed * Math.min(0.85, retained - 0.001), `${model} respects its mass`);

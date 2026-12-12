@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { knockLoose, looseBox, LOOSE_PROPS, type Knockable } from '../../../sim/world/loose-props.ts';
+import { knockLoose, looseBox, toppleSpeed, LOOSE_PROPS, type Knockable } from '../../../sim/world/loose-props.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { openingFrontPoint } from '../../../sim/world/latigo-opening.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
@@ -30,7 +30,9 @@ test('a freshly knocked prop renders exactly at its resting pose', () => {
 
 test('the rendered pose of a toppled prop matches its collider box', () => {
   for (const prop of knockables()) {
-    const motion = knockLoose(prop, 0, 9, 0, -1, 9);
+    const speed = Math.max(9, toppleSpeed(prop) + 1);
+    const motion = knockLoose(prop, 0, speed, 0, -1, speed);
+    assert.ok(motion.topples);
     motion.x += 1.3;
     motion.z += 2.1;
     motion.yaw += 0.7;

@@ -612,6 +612,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       streets.detail(view.x, view.z, detailReach);
       storefronts.update(view.x, view.z, detailReach, elapsed);
       beachfront.update();
+      fallenLogs.update();
       hydrants.update();
       looseModels.update();
       beachSigns.update();

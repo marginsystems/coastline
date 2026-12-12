@@ -7,7 +7,7 @@ import { MALIBU } from './malibu.ts';
 import { roadSample, type Road } from './roads.ts';
 import { TOWN } from './town.ts';
 import { carGroundAt, sampleCurbs, WHEEL_GROUND, type WheelHeights } from './wheel-ground.ts';
-import { buildWorld, groundHeight } from './world.ts';
+import { buildWorld, groundHeight, stepBreakableProps } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const CRUISE: CarInput = { throttle: 0.3, brake: 0, steer: 0, handbrake: false, boost: false };
@@ -106,11 +106,13 @@ test('clipping the curb at speed never launches the car', () => {
 });
 
 function run(): string {
+  const track = buildWorld(MALIBU);
   const road = street();
   const { car, air } = launch(road.halfWidth - 3, 0.5, 14);
   const trace: number[] = [];
   for (let i = 0; i < 240; i++) {
-    stepFreeCar(car, air, { ...CRUISE, steer: i > 100 ? -0.4 : 0 }, world, DT);
+    stepFreeCar(car, air, { ...CRUISE, steer: i > 100 ? -0.4 : 0 }, track, DT);
+    stepBreakableProps(track, DT);
     trace.push(car.x, car.z, air.y, air.pitch, air.roll, car.impact);
   }
   return snapshot(air, trace);

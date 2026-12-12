@@ -11,6 +11,7 @@ export const LOOSE_PROPS = {
   friction: 7.5,
   rollingResistance: 1.35,
   cartTip: 4.3,
+  cabinTip: 10.5,
   spinPerSpeed: 0.55,
   maxSpin: 9,
   spinDecay: 2.4,
@@ -22,6 +23,7 @@ export const LOOSE_PROPS = {
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
+    lifeguard: 980, 'fallen-log': 83,
     'pier-rail': 66, 'pier-light': 85,
     'beach-panel': 61, 'cedar-planter': 92, 'picnic-table': 71, 'picnic-bench': 27,
     gondola: 156, 'produce-stand': 96, checkout: 142, 'ice-chest': 146, 'water-pallet': 360, 'wood-pallet': 210,
@@ -87,14 +89,16 @@ export const looseMass = (prop: Knockable): number =>
   prop.kind === 'bin' ? LOOSE_PROPS.masses['service-bin'] : LOOSE_PROPS.masses[prop.model];
 
 export const toppleSpeed = (prop: Knockable): number =>
-  prop.kind === 'loose' && prop.model === 'trolley' ? LOOSE_PROPS.cartTip : LOOSE_PROPS.toppleSpeed;
+  prop.kind === 'loose' && prop.model === 'lifeguard' ? LOOSE_PROPS.cabinTip
+    : prop.kind === 'loose' && prop.model === 'trolley' ? LOOSE_PROPS.cartTip : LOOSE_PROPS.toppleSpeed;
 
 export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion): LooseMotion {
   const share = LOOSE_PROPS.carMass / (LOOSE_PROPS.carMass + looseMass(prop));
   const away = closing * (1 + LOOSE_PROPS.restitution) * share;
-  const along = carVx * nz - carVz * nx;
+  const along = (carVx - (from?.vx ?? 0)) * nz - (carVz - (from?.vz ?? 0)) * nx;
   const tangent = along * LOOSE_PROPS.tangentShare;
-  let vx = -nx * away + nz * tangent, vz = -nz * away - nx * tangent;
+  let vx = (from?.vx ?? 0) - nx * away + nz * tangent;
+  let vz = (from?.vz ?? 0) - nz * away - nx * tangent;
   const speed = M.hypot(vx, vz);
   if (speed > LOOSE_PROPS.maxLaunch) {
     vx *= LOOSE_PROPS.maxLaunch / speed;

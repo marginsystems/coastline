@@ -1,7 +1,10 @@
+import { FALLEN_LOGS } from './fallen-logs.ts';
 import { M } from '../dmath.ts';
 import { toppleSpeed, looseBox, looseShapes, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { hillsHeightAt } from './mound-height.ts';
 import { horizontalFootprint } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
+import { onAnyRoad } from './roads.ts';
 import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
@@ -52,6 +55,12 @@ export function supportLoose(world: World, prop: Knockable, motion: LooseMotion)
   const base = groundHeight(world, centre.x, centre.z);
   const curb = curbHeightAt(world, centre.x, centre.z) || shopPavingHeight(world, centre.x, centre.z);
   motion.grade = curb > 0 ? Math.max(base, curb) : base;
+  if (prop.kind === 'loose' && prop.model === 'fallen-log') {
+    const ground = hillsHeightAt(world.mounds, centre.x, centre.z);
+    const sink = prop.height * FALLEN_LOGS.sinkShare;
+    if (!curb && base === 0 && !onAnyRoad(world.index, centre.x, centre.z, 0)) motion.grade = ground - sink;
+    else motion.grade = Math.max(motion.grade, ground - sink);
+  }
 }
 
 function separate(world: World, prop: Knockable, motion: LooseMotion) {

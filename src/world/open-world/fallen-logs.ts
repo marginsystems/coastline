@@ -1,89 +1,17 @@
 import { groundLift, groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { onAnyRoad, roadSample } from '../../../sim/world/roads.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { looseBox } from '../../../sim/world/loose-props.ts';
+import { FALLEN_LOGS, type FallenLog } from '../../../sim/world/fallen-logs.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { between, seededRandom } from '../random.ts';
 import { hillsHeightAt } from './lush-grass.ts';
+import { propInstances } from './prop-instances.ts';
 
-export const FALLEN_LOGS = {
-  url: 'models/scenery/fallen-log.glb',
-  shadowUrl: 'models/scenery/fallen-log-shadow.png',
-  seed: 733,
-  minHillHeight: 4,
-  perHill: [1, 5],
-  verge: { stationMetres: 46, chance: 0.42, offset: [4.5, 24], alongShare: 0.6 },
-  ring: [0.68, 1.14],
-  scale: [0.65, 1.3],
-  length: 3.051,
-  height: 0.29,
-  sinkShare: 0.18,
-  maxPitch: 0.42,
-  roadMargin: 2.5,
-  blockMargin: 3,
-  shadowReach: 5.797,
-  shadowOpacity: 0.6,
-  normalStep: 0.75,
-  bleach: [1.6, 1.5, 1.36],
-} as const;
+export { FALLEN_LOGS, type FallenLog } from '../../../sim/world/fallen-logs.ts';
 
-export interface FallenLog {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly yaw: number;
-  readonly pitch: number;
-  readonly scale: number;
-}
-
-function insideBlock(world: World, x: number, z: number): boolean {
-  const margin = FALLEN_LOGS.blockMargin;
-  return world.blocks.some((block) => x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin);
-}
-
-function layLog(world: World, x: number, z: number, yaw: number, scale: number): FallenLog | null {
-  const half = (FALLEN_LOGS.length * scale) / 2;
-  const dx = Math.cos(yaw) * half, dz = -Math.sin(yaw) * half;
-  const ends = [[x - dx, z - dz], [x + dx, z + dz]] as const;
-  if ([[x, z], ...ends].some(([px, pz]) => onAnyRoad(world.index, px, pz, FALLEN_LOGS.roadMargin) || insideBlock(world, px, pz))) return null;
-  const [tail, head] = ends;
-  const low = hillsHeightAt(world.mounds, tail[0], tail[1]);
-  const high = hillsHeightAt(world.mounds, head[0], head[1]);
-  const slope = (high - low) / (half * 2);
-  if (Math.abs(slope) > Math.sin(FALLEN_LOGS.maxPitch)) return null;
-  const pitch = Math.asin(slope);
-  const y = Math.max((low + high) / 2, hillsHeightAt(world.mounds, x, z)) - FALLEN_LOGS.height * scale * FALLEN_LOGS.sinkShare;
-  return { x, y, z, yaw, pitch, scale };
-}
-
-export function planFallenLogs(world: World): FallenLog[] {
-  const random = seededRandom(world.map.seed + FALLEN_LOGS.seed);
-  const logs: FallenLog[] = [];
-  const keep = (log: FallenLog | null): void => { if (log) logs.push(log); };
-  for (const mound of world.mounds) {
-    if (mound.height < FALLEN_LOGS.minHillHeight) continue;
-    const count = Math.round(between(random, ...FALLEN_LOGS.perHill));
-    for (let i = 0; i < count; i++) {
-      const angle = random() * Math.PI * 2;
-      const ring = between(random, ...FALLEN_LOGS.ring);
-      keep(layLog(world, mound.x + Math.cos(angle) * mound.rx * ring, mound.z + Math.sin(angle) * mound.rz * ring, random() * Math.PI * 2, between(random, ...FALLEN_LOGS.scale)));
-    }
-  }
-  const { stationMetres, chance, offset, alongShare } = FALLEN_LOGS.verge;
-  for (const road of world.roads) {
-    if (road.kind !== 'canyon') continue;
-    for (let s = stationMetres; s < road.length - stationMetres; s += stationMetres) {
-      for (const side of [-1, 1]) {
-        if (random() > chance) continue;
-        const sample = roadSample(road, Math.round(s / road.spacing));
-        const lateral = side * (road.halfWidth + between(random, ...offset));
-        const along = (random() - 0.5) * stationMetres * alongShare;
-        keep(layLog(world, sample.x + sample.nx * lateral + sample.tx * along, sample.z + sample.nz * lateral + sample.tz * along, random() * Math.PI * 2, between(random, ...FALLEN_LOGS.scale)));
-      }
-    }
-  }
-  return logs;
+export function planFallenLogs(world: World) {
+  return world.scenery.logs;
 }
 
 export function logMatrix(log: FallenLog, target: THREE.Matrix4 = new THREE.Matrix4()): THREE.Matrix4 {
@@ -98,6 +26,16 @@ export function groundNormal(world: World, x: number, z: number): THREE.Vector3 
   return new THREE.Vector3(-east, 2 * step, -south).normalize();
 }
 
+function shadowPose(world: World) {
+  const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), turn = new THREE.Quaternion();
+  const pose = new THREE.Matrix4(), size = new THREE.Vector3(), at = new THREE.Vector3();
+  return (x: number, z: number, yaw: number, reach: number, floor = 0) => {
+    const y = Math.max(hillsHeightAt(world.mounds, x, z), floor) + groundLift('contact');
+    tilt.setFromUnitVectors(up, groundNormal(world, x, z)).multiply(turn.setFromAxisAngle(up, yaw));
+    return pose.compose(at.set(x, y, z), tilt, size.set(reach, 1, reach));
+  };
+}
+
 function shadowDecals(world: World, logs: readonly FallenLog[]): THREE.InstancedMesh {
   const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const material = new THREE.MeshBasicMaterial({
@@ -106,12 +44,9 @@ function shadowDecals(world: World, logs: readonly FallenLog[]): THREE.Instanced
   });
   const decals = onGround(new THREE.InstancedMesh(plane, material, logs.length), 'contact');
   decals.name = 'Malibu fallen log shadows';
-  const matrix = new THREE.Matrix4(), tilt = new THREE.Quaternion(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const shadow = shadowPose(world);
   logs.forEach((log, index) => {
-    const reach = FALLEN_LOGS.shadowReach * log.scale;
-    const ground = hillsHeightAt(world.mounds, log.x, log.z) + groundLift('contact');
-    tilt.setFromUnitVectors(up, groundNormal(world, log.x, log.z)).multiply(turn.setFromAxisAngle(up, log.yaw));
-    decals.setMatrixAt(index, matrix.compose(new THREE.Vector3(log.x, ground, log.z), tilt, new THREE.Vector3(reach, 1, reach)));
+    decals.setMatrixAt(index, shadow(log.x, log.z, log.yaw, FALLEN_LOGS.shadowReach * log.scale));
   });
   decals.computeBoundingSphere();
   decals.layers.set(UNREFLECTED_LAYER);
@@ -125,13 +60,26 @@ export function bleachedWood(material: THREE.Material): THREE.Material {
   return wood;
 }
 
-export function buildFallenLogs(world: World): { group: THREE.Group; overlays: THREE.Object3D[] } {
+export function buildFallenLogs(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
   const logs = planFallenLogs(world);
   const group = new THREE.Group();
   group.name = 'Malibu fallen logs';
-  if (!logs.length) return { group, overlays: [] };
+  const moving = propInstances(world);
+  if (!logs.length) return { group, overlays: [], update: moving.update };
   const decals = shadowDecals(world, logs);
   group.add(decals);
+  const shadow = shadowPose(world);
+  logs.forEach(({ prop, scale }, index) => {
+    const reach = FALLEN_LOGS.shadowReach * scale;
+    moving.link(prop, () => {
+      const m = world.looseMotions.get(prop);
+      if (!m) return;
+      const { centre } = looseBox(prop, m);
+      decals.setMatrixAt(index, shadow(centre.x, centre.z, m.yaw, reach, m.grade ?? prop.y));
+      decals.instanceMatrix.needsUpdate = true;
+      decals.boundingSphere = null;
+    });
+  });
   void new GLTFLoader().loadAsync(FALLEN_LOGS.url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
@@ -143,8 +91,8 @@ export function buildFallenLogs(world: World): { group: THREE.Group; overlays: T
       batch.computeBoundingSphere();
       batch.receiveShadow = true;
       batch.layers.set(UNREFLECTED_LAYER);
-      group.add(batch);
+      group.add(moving.batch(batch, logs));
     });
   }).catch((error: unknown) => console.warn('Could not load fallen logs.', error));
-  return { group, overlays: [decals] };
+  return { group, overlays: [decals], update: moving.update };
 }
