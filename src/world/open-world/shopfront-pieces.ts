@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-facade.ts';
 import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
 import { SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
-import { glassLettering } from './shop-glass.ts';
 import { signSize, tradeTile } from './shop-signs.ts';
 import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
@@ -48,9 +47,6 @@ function vitrine(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number):
   const pane = sink.last();
   add('window', span.u, y, depth, [span.width - frame, height - frame, thickness], SHOPFRONT_LOOK.glazing);
   const glass = sink.last();
-  if (glass && unit.bays.find((bay) => bay.vitrine)?.vitrine === span && unit.type !== 'gallery') {
-    glassLettering.set(glass, 1 + unit.signIndex);
-  }
   if (pane && glass) sink.link(pane, glass);
   for (const side of [-1, 1]) {
     add('window', span.u + side * (span.width / 2 - frame / 2), y, reach / 2 + 0.03, [thickness, height - frame, reach - 0.1], SHOPFRONT_LOOK.glazing);
@@ -93,7 +89,6 @@ function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: numbe
   add('interior', glazed.u, unit.head / 2 + 0.01, SHOPFRONT_LOOK.paneOutset, [glazed.width, unit.head - 0.02, interiorCode(unit.type)], 0xffffff);
   const pane = sink.last();
   const glass = door(sink, unit, entrance, trim);
-  if (glass) glassLettering.set(glass, -1);
   if (pane && glass) sink.link(pane, glass);
   if (!full) return;
   const side = (bay.width - entrance.width) / 2 - SHOPFRONT_LOOK.stile;
