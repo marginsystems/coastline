@@ -35,6 +35,7 @@ export const OWA_RT = {
   maxPropNums: 12,
   maxWorldProps: 4096,
   maxLayoutLen: 512,
+  maxProfileLayoutLen: 400,
 } as const;
 
 export const POSE_FLAG = {
@@ -406,6 +407,10 @@ export async function findOwaSession(): Promise<OwaSession | null> {
   }
 }
 
+export function owaProfile(paint: string, layout: string): Record<string, string> {
+  return layout && layout.length <= OWA_RT.maxProfileLayoutLen ? { paint, layout } : { paint };
+}
+
 function readPaint(profile: unknown): string {
   if (!isRecord(profile)) return 'cobalt';
   const p = profile['paint'];
@@ -432,6 +437,7 @@ export function connectOwaRealtime(
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
     onWorld?(world: OwaWorldBaseline): void;
   },
+  layout = '',
 ): OwaRealtimeClient {
   let connected = false;
   let selfId: string | null = null;
@@ -507,7 +513,7 @@ export function connectOwaRealtime(
   };
 
   ws.addEventListener('open', () => {
-    send({ t: 'hello', v: OWA_RT.version, ticket: session.ticket, world: OWA_RT.world, profile: { paint: initialPaint } });
+    send({ t: 'hello', v: OWA_RT.version, ticket: session.ticket, world: OWA_RT.world, profile: owaProfile(initialPaint, layout) });
   });
 
   ws.addEventListener('message', (event: MessageEvent<unknown>) => {
@@ -587,7 +593,7 @@ export function connectOwaRealtime(
       drainReliable();
       const now = performance.now();
       if (paint !== lastPaint) {
-        if (send({ t: 'profile', profile: { paint } })) lastPaint = paint;
+        if (send({ t: 'profile', profile: owaProfile(paint, layout) })) lastPaint = paint;
       }
       if (now - lastSent < OWA_RT.sendEveryMs) return;
       if (send({ t: 'state', s: state.slice(0, OWA_RT.stateLen).map(round2) })) lastSent = now;

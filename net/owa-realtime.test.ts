@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeOwaState, encodeOwaState, enqueueReliableEvent, OWA_RT, parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from './owa-realtime.ts';
+import { owaProfile, decodeOwaState, encodeOwaState, enqueueReliableEvent, OWA_RT, parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from './owa-realtime.ts';
 
 test('OWA 14-float state encoding preserves weapon, crouch, ADS, reload, ragdoll, hammer, steer and kills', () => {
   const encoded = encodeOwaState({
@@ -121,4 +121,10 @@ test('the packed fall countdown and ejection survive float32 transport without c
     assert.equal(pose.fallRemaining, remaining);
     assert.equal(pose.steerOrReload, 0.5);
   }
+});
+
+test('the profile names the prop layout so a world server can tell which map a client runs', () => {
+  assert.deepEqual(owaProfile('cobalt', 'lamp204.loose8375'), { paint: 'cobalt', layout: 'lamp204.loose8375' });
+  assert.deepEqual(owaProfile('cobalt', ''), { paint: 'cobalt' });
+  assert.deepEqual(owaProfile('cobalt', 'x'.repeat(OWA_RT.maxProfileLayoutLen + 1)), { paint: 'cobalt' });
 });

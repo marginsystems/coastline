@@ -169,6 +169,7 @@ export function createNetSession(
   onStatus: (label: string, online: boolean) => void,
   onWelcome?: (playerId: number) => void,
   onPeerChange?: (name: string, joined: boolean) => void,
+  layout = '',
 ): NetSession {
   const defaultLocalUrl = initialUrl ?? `ws://${window.location.hostname || 'localhost'}:${NET.defaultPort}/play`;
   let client: NetClient | null = null;
@@ -274,7 +275,7 @@ export function createNetSession(
             if (seq !== connectSeq || owaClient !== created) return;
             for (const h of worldHandlers) h(world);
           },
-        });
+        }, layout);
         owaClient = created;
         return;
       }
