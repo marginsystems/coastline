@@ -7,7 +7,7 @@ import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 
 const SHRUBS = {
-  budget: 768, end: 118, fade: 84, step: 6, offset: 8, threshold: 0.29,
+  budget: 768, end: 118, fade: 84, step: 6, offset: 8, threshold: 0.29, swayBounds: 1.2,
   lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
 } as const;
 
@@ -92,7 +92,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       }
       mesh.instanceMatrix.needsUpdate = variety.needsUpdate = true;
       mesh.computeBoundingSphere();
-      if (mesh.boundingSphere) mesh.boundingSphere.radius += 1.2;
+      if (mesh.boundingSphere) mesh.boundingSphere.radius += SHRUBS.swayBounds;
     },
     dispose() {
       mesh.dispose();

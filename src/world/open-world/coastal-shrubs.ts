@@ -13,7 +13,7 @@ export const COASTAL_SHRUBS = {
   setback: 1.05,
   scaleRange: [0.80, 1.32],
   maxInstances: 300,
-  width: 0.80, minWidth: 0.47, height: 0.92, flowerTint: 0.94, silverTint: 1.05,
+  width: 0.80, minWidth: 0.47, height: 0.92, heightLimit: 1.45, flowerTint: 0.94, silverTint: 1.05,
   seed: 3341,
 } as const;
 
@@ -86,10 +86,12 @@ export function buildCoastalShrubs(world: World) {
   const crowns = spots.flatMap(spot => {
     const { x, z, tint, scale } = spot;
     let width = d.width * scale;
-    if (!softFootprint(world, x, z, width)) width = d.minWidth;
-    if (!softFootprint(world, x, z, width)) return [];
+    if (!softFootprint(world, x, z, width)) {
+      width = d.minWidth;
+      if (!softFootprint(world, x, z, width)) return [];
+    }
     const matrix = new THREE.Matrix4().makeRotationY(spot.yaw);
-    matrix.scale(new THREE.Vector3(width, Math.min(scale * d.height, width * 1.45), width));
+    matrix.scale(new THREE.Vector3(width, Math.min(scale * d.height, width * d.heightLimit), width));
     matrix.setPosition(x, spot.y, z);
     const kind = tint < d.flowerTint ? 1 : tint < d.silverTint ? 2 : 3;
     return [{ matrix, radius: width, kind }];

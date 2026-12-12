@@ -3,6 +3,13 @@ import { seededRandom, type Random } from '../random.ts';
 
 const SPRAY = {
   width: 320, height: 384, seed: 29198, stems: 10, flowerPetals: 5,
+  blade: { length: 13, range: 22, narrow: 0.11, width: 0.18, spread: 0.13, dark: 0.45, sun: 0.74, foot: 0.7, tip: 0.55,
+    left: 1.62, centre: 0.51, right: 1.92, apex: 0.53, highlight: 1.21, vein: 'rgba(241,228,149,0.4)', stroke: 0.78, reach: 0.93 },
+  bloom: { pale: 0.31, pink: 0.66, radius: 6, lift: 0.68, aspect: 0.63, roll: 0.28, pollen: '#fff9c6',
+    start: 0.54, odds: 0.34, cluster: 10, buds: 4, scatter: [32, 27], bias: [16, 18] },
+  stem: { drift: 0.59, spread: 0.17, bend: 15, inset: 30, fall: 0.48, scale: 0.77, range: 0.24, swing: 134,
+    segments: 12, width: 4.8, taper: 3.9, lower: 0.22, wobble: 5, margin: 4 },
+  twig: { angle: 0.51, turn: 0.64, short: 23, span: 45, reach: 1.16, taper: 0.55, stroke: 1.6, blades: 6, tilt: 0.48, roll: 0.68, twist: 0.31 },
   ink: ['#60462c', '#927655', '#96804e', '#565533'],
   bracts: [['#cb315d', '#f66579', '#9f1937'], ['#e1bd7c', '#ffead4', '#dbc2a1']],
   greens: [[89, 116, 47], [107, 126, 83], [87, 113, 54], [96, 120, 48]],
@@ -11,91 +18,93 @@ const SPRAY = {
 type Ctx = CanvasRenderingContext2D;
 
 function leaf(c: Ctx, rand: Random, type: number, angle: number, height: number) {
-  const length = 13 + rand() * 22;
-  const width = length * (type === 1 ? 0.11 : 0.18 + rand() * 0.13);
+  const { blade } = SPRAY;
+  const length = blade.length + rand() * blade.range;
+  const width = length * (type === 1 ? blade.narrow : blade.width + rand() * blade.spread);
   const [r, g, b] = SPRAY.greens[type] ?? SPRAY.greens[0];
-  const tone = (0.45 + rand() * 0.74) * (0.7 + 0.55 * height);
+  const tone = (blade.dark + rand() * blade.sun) * (blade.foot + blade.tip * height);
   const colour = (k: number) => 'rgb(' + Math.round(r * k) + ',' + Math.round(g * k) + ',' + Math.round(b * k) + ')';
   c.save();
   c.rotate(angle);
   c.beginPath();
   c.moveTo(0, 0);
-  c.quadraticCurveTo(-width * 1.62, -length * 0.51, 0, -length);
-  c.quadraticCurveTo(width * 2, -length * 0.53, 0, 0);
+  c.quadraticCurveTo(-width * blade.left, -length * blade.centre, 0, -length);
+  c.quadraticCurveTo(width * 2, -length * blade.apex, 0, 0);
   c.fillStyle = colour(tone);
   c.fill();
   c.beginPath();
   c.moveTo(0, 0);
-  c.quadraticCurveTo(width * 1.92, -length * 0.53, 0, -length);
-  c.fillStyle = colour(tone * 1.21);
+  c.quadraticCurveTo(width * blade.right, -length * blade.apex, 0, -length);
+  c.fillStyle = colour(tone * blade.highlight);
   c.fill();
-  c.strokeStyle = 'rgba(241,228,149,0.4)';
-  c.lineWidth = 0.78;
+  c.strokeStyle = blade.vein;
+  c.lineWidth = blade.stroke;
   c.beginPath();
   c.moveTo(0, 0);
-  c.lineTo(0, -length * 0.93);
+  c.lineTo(0, -length * blade.reach);
   c.stroke();
   c.restore();
 }
 
 function flower(c: Ctx, rand: Random, pale: boolean) {
   const palette = SPRAY.bracts[pale ? 1 : 0];
-  const scale = pale ? 0.31 : 0.66;
+  const { bloom } = SPRAY;
+  const scale = pale ? bloom.pale : bloom.pink;
   c.save();
   for (let j = 0; j < SPRAY.flowerPetals; j++) {
-    const r = scale * (6 + rand() * 6);
+    const r = scale * bloom.radius * (1 + rand());
     c.rotate(Math.PI * 2 / SPRAY.flowerPetals);
     c.beginPath();
-    c.ellipse(0, -r * 0.68, r * 0.63, r, 0.28, 0, 2 * Math.PI);
+    c.ellipse(0, -r * bloom.lift, r * bloom.aspect, r, bloom.roll, 0, 2 * Math.PI);
     c.fillStyle = palette[Math.floor(rand() * palette.length)] ?? palette[0];
     c.fill();
   }
-  c.fillStyle = '#fff9c6';
+  c.fillStyle = bloom.pollen;
   c.fillRect(-1, -1, 2, 2);
   c.restore();
 }
 
 function spray(c: Ctx, type: number, rand: Random) {
-  const { width, height, stems } = SPRAY;
+  const { width, height, stems, stem, bloom, twig: shoot } = SPRAY;
   c.save();
   c.beginPath();
-  c.rect(4, 4, width - 8, height - 8);
+  c.rect(stem.margin, stem.margin, width - 2 * stem.margin, height - 2 * stem.margin);
   c.clip();
   for (let i = 0; i < stems; i++) {
     const offset = (i + rand()) / stems * 2 - 1;
-    const drift = 0.59 * offset;
-    const root = width * (0.5 + offset * 0.17), bend = 15 * (rand() - 0.5);
-    const length = (height - 30) * (1 - Math.abs(offset) * 0.48) * (0.77 + rand() * 0.24);
-    const dx = drift * 134;
-    const px = (t: number) => root + dx * t + bend * Math.sin(t * 5);
-    const py = (t: number) => height - 5 - length * t;
-    for (let j = 0; j < 12; j++) {
-      const t = (j + 1) / 12;
+    const drift = stem.drift * offset;
+    const root = width * (0.5 + offset * stem.spread), bend = stem.bend * (rand() - 0.5);
+    const length = (height - stem.inset) * (1 - Math.abs(offset) * stem.fall) * (stem.scale + rand() * stem.range);
+    const dx = drift * stem.swing;
+    const px = (t: number) => root + dx * t + bend * Math.sin(t * stem.wobble);
+    const py = (t: number) => height - stem.margin - 1 - length * t;
+    for (let j = 0; j < stem.segments; j++) {
+      const t = (j + 1) / stem.segments;
       c.beginPath();
-      c.moveTo(px(t - 1 / 12), py(t - 1 / 12));
+      c.moveTo(px(t - 1 / stem.segments), py(t - 1 / stem.segments));
       c.lineTo(px(t), py(t));
       c.strokeStyle = SPRAY.ink[i % SPRAY.ink.length] ?? SPRAY.ink[0];
-      c.lineWidth = 4.8 - 3.9 * t;
+      c.lineWidth = stem.width - stem.taper * t;
       c.stroke();
-      if (t < 0.22) continue;
+      if (t < stem.lower) continue;
       const sign = j % 2 ? -1 : 1;
       c.save();
       c.translate(px(t), py(t));
-      c.rotate(drift + sign * (0.51 + rand() * 0.64));
-      const twig = (23 + rand() * 45) * (1.16 - t * 0.55);
+      c.rotate(drift + sign * (shoot.angle + rand() * shoot.turn));
+      const twig = (shoot.short + rand() * shoot.span) * (shoot.reach - t * shoot.taper);
       c.beginPath();
       c.moveTo(0, 0);
       c.lineTo(0, -twig);
-      c.lineWidth = 1.6;
+      c.lineWidth = shoot.stroke;
       c.stroke();
-      for (let n = 0; n < 6; n++) {
-        c.translate(0, -twig / 6);
-        leaf(c, rand, type, (n % 2 ? 1 : -1) * (0.48 + rand() * 0.68) - 0.31 * sign, t);
+      for (let n = 0; n < shoot.blades; n++) {
+        c.translate(0, -twig / shoot.blades);
+        leaf(c, rand, type, (n % 2 ? 1 : -1) * (shoot.tilt + rand() * shoot.roll) - shoot.twist * sign, t);
       }
-      if (type >= 2 && t > 0.54 && rand() < 0.34) {
-        for (let k = 0; k < (type === 3 ? 10 : 4); k++) {
+      if (type >= 2 && t > bloom.start && rand() < bloom.odds) {
+        for (let k = 0; k < (type === 3 ? bloom.cluster : bloom.buds); k++) {
           c.save();
-          c.translate(rand() * 32 - 16, rand() * 27 - 18);
+          c.translate(rand() * bloom.scatter[0] - bloom.bias[0], rand() * bloom.scatter[1] - bloom.bias[1]);
           flower(c, rand, type === 3);
           c.restore();
         }

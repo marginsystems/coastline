@@ -113,6 +113,7 @@ export interface WorldHud {
   setHatchOpen(open: boolean): void;
   onDestination(handler: (id: string) => void): void;
   setActiveDestination(id: string): void;
+  onMapClick(handler: () => void): void;
   flash(text: string, tone: 'wanted' | 'clear' | 'busted' | 'ticket'): void;
 }
 
@@ -196,17 +197,23 @@ export function createWorldHud(world: World): WorldHud {
   arrest.append(arrestHead, bustBar);
 
   const map = make('div', 'panel minimap');
+  const mapTrigger = make('button', 'map-trigger');
+  mapTrigger.type = 'button';
+  mapTrigger.setAttribute('aria-label', 'Open Malibu World Map');
+  mapTrigger.title = 'Open Malibu Map (O)';
   const canvas = make('canvas', 'map');
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(MINIMAP.size * ratio);
   canvas.height = Math.round(MINIMAP.size * ratio);
+  const mapBadge = make('span', 'map-badge', 'O · MAP');
+  mapTrigger.append(canvas, mapBadge);
   const where = createSwapText('where', '');
   const gpsRow = make('div', 'gps-row');
   const gpsIcon = createHudIcon('pin', 'hud-icon gps-icon');
   const gps = createSwapText('gps', '');
   gpsRow.append(gpsIcon, gps.element);
   const online = createSwapText('online', '');
-  map.append(canvas, where.element, gpsRow, online.element);
+  map.append(mapTrigger, where.element, gpsRow, online.element);
 
   const prompt = createSwapText('garage-prompt', '');
   const banner = createSwapText('world-banner', '');
@@ -250,6 +257,12 @@ export function createWorldHud(world: World): WorldHud {
     for (const handler of hatchHandlers) handler();
   });
   const destinationHandlers: ((id: string) => void)[] = [];
+  const mapClickHandlers: (() => void)[] = [];
+  mapTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    mapTrigger.blur();
+    for (const handler of mapClickHandlers) handler();
+  });
   driveOut.addEventListener('click', () => {
     driveOut.blur();
     for (const handler of driveHandlers) handler();
@@ -558,6 +571,7 @@ export function createWorldHud(world: World): WorldHud {
     onHatch(handler) { hatchHandlers.push(handler); },
     setHatchOpen(open) { hatch.setAttribute('aria-pressed', String(open)); },
     onDestination(handler) { destinationHandlers.push(handler); },
+    onMapClick(handler) { mapClickHandlers.push(handler); },
     setActiveDestination(id) {
       for (const child of routeList.children) {
         if (child instanceof HTMLElement) child.classList.toggle('active', id.length > 0 && child.dataset['destId'] === id);

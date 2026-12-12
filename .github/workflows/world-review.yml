@@ -40,6 +40,7 @@ jobs:
           - {series: profile, views: "probe", weather: ""}
           - {series: dusk, views: "spawn,hedge,main", weather: "?lighting=sunset"}
           - {series: wet, views: "spawn,main,verge", weather: "?weather=rain"}
+          - {series: course, views: "spawn,cruise", weather: ""}
     steps:
       - uses: actions/checkout@v4
         with:

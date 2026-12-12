@@ -5,7 +5,9 @@ import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps
 import { GARAGE_UPGRADES } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
+import type { WaypointTarget } from '../hud/combat-indicators.ts';
 import { createWorldHud, type GarageChoice, type MapDot } from '../hud/world-hud.ts';
+import { createWorldMap } from '../hud/world-map.ts';
 import { readStorage, writeStorage } from '../page.ts';
 import { buildGarageDestinations, withOffRoadLeg, type GarageDestination } from './garage-destinations.ts';
 import { createGarageExitState, stepGarageExit } from './garage-exit.ts';
@@ -38,6 +40,11 @@ export interface GarageSession {
   readonly carbonSpoiler: boolean;
   readonly sportSuspension: boolean;
   readonly cash: number;
+  readonly mapOpen: boolean;
+  toggleMap(): void;
+  closeMap(): void;
+  onMapClose(handler: () => void): void;
+  gpsWaypoint(groundAt: (x: number, z: number) => number): WaypointTarget | null;
   bankDrift(points: number): number;
   adjustCash(delta: number): number;
   flash(text: string, tone: 'wanted' | 'clear' | 'busted' | 'ticket'): void;
@@ -66,10 +73,14 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   hooks.onCarbonSpoiler(carbonSpoiler);
   hooks.onPerformanceUpgrades?.(initialProgress.fitted.includes('ecu'), initialProgress.fitted.includes('tyres'));
 
+  type ActiveDestination =
+    | GarageDestination
+    | { readonly kind: 'pin'; readonly label: string; readonly x: number; readonly z: number };
+
   const places = buildGarageDestinations(world);
-  const placeId = (p: GarageDestination): string => (p.kind === 'garage' ? p.garage.id : p.id);
-  const placeLabel = (p: GarageDestination): string => (p.kind === 'garage' ? p.garage.name : p.label);
-  const placePoint = (p: GarageDestination): { x: number; z: number } => (p.kind === 'garage' ? { x: p.garage.x, z: p.garage.z } : { x: p.x, z: p.z });
+  const placeId = (p: ActiveDestination): string => (p.kind === 'garage' ? p.garage.id : p.kind === 'place' ? p.id : '');
+  const placeLabel = (p: ActiveDestination): string => (p.kind === 'garage' ? p.garage.name : p.label);
+  const placePoint = (p: ActiveDestination): { x: number; z: number } => (p.kind === 'garage' ? { x: p.garage.x, z: p.garage.z } : { x: p.x, z: p.z });
 
   let garage: Garage | null = null;
   let hatchOpen = false;
@@ -77,12 +88,63 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let mustLeavePad = false;
   let exitAsked = false;
   const garageExit = createGarageExitState();
-  let destination: GarageDestination | null = null;
+  let destination: ActiveDestination | null = null;
   let route: Route | null = null;
   let routeIn = 0;
   let roadLabelIn = 0;
   let roadLabel = 'Main Street';
+  let mapElapsed = 0;
+  let lastFocusX = 0;
+  let lastFocusZ = 0;
+  let hasFocus = false;
   const dots: MapDot[] = [];
+  const mapCloseHandlers: (() => void)[] = [];
+
+  const recomputeRoute = (fx: number, fz: number): void => {
+    const target = destination ? placePoint(destination) : null;
+    if (!target) {
+      route = null;
+      return;
+    }
+    const start = spotNear(world, fx, fz);
+    const goal = spotNear(world, target.x, target.z);
+    const roadRoute = start && goal ? findRoute(graph, start, goal) : null;
+    route = withOffRoadLeg(roadRoute, fx, fz, target) ?? {
+      points: [[fx, fz], [target.x, target.z]],
+      metres: Math.hypot(target.x - fx, target.z - fz),
+    };
+  };
+
+  const clearDestination = (notify: boolean): void => {
+    const hadDest = destination !== null;
+    destination = null;
+    route = null;
+    hud.setActiveDestination('');
+    if (notify && hadDest) hooks.toast('GPS route cleared', 'good');
+  };
+
+  const worldMap = createWorldMap(world, hudRoot, {
+    onSelectPin(x, z, label, presetId) {
+      hooks.onClickSound();
+      const preset = presetId ? places.find((p) => placeId(p) === presetId) ?? null : null;
+      destination = preset ?? { kind: 'pin', label, x, z };
+      routeIn = LIMITS.routeEverySeconds;
+      if (hasFocus) recomputeRoute(lastFocusX, lastFocusZ);
+      hud.setActiveDestination(placeId(destination));
+      hooks.toast(`GPS  ${placeLabel(destination)}`, 'good');
+    },
+    onClearPin() {
+      hooks.onClickSound();
+      clearDestination(true);
+    },
+    onClickSound() {
+      hooks.onClickSound();
+    },
+    onClose() {
+      for (const handler of mapCloseHandlers) handler();
+    },
+  });
+  hud.onMapClick(() => worldMap.toggle());
 
   const enterGarage = (car: CarState, at: Garage): void => {
     garage = at;
@@ -173,6 +235,21 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     get carbonSpoiler() { return carbonSpoiler; },
     get sportSuspension() { return ledger.sport(); },
     get cash() { return ledger.garage().cash; },
+    get mapOpen() { return worldMap.open; },
+    toggleMap() { worldMap.toggle(); },
+    closeMap() { worldMap.close(); },
+    onMapClose(handler) { mapCloseHandlers.push(handler); },
+    gpsWaypoint(groundAt) {
+      if (!destination) return null;
+      const target = placePoint(destination);
+      return {
+        kind: 'gps',
+        label: placeLabel(destination),
+        x: target.x,
+        y: groundAt(target.x, target.z),
+        z: target.z,
+      };
+    },
     bankDrift(points) {
       const reward = ledger.bank(points);
       if (garage) hud.updateGarage(ledger.garage());
@@ -207,20 +284,19 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       }
     },
     updateHud(sim, focusX, focusZ, focusYaw, surface, speed, driving, dt, extraDots) {
+      mapElapsed += dt;
+      lastFocusX = focusX;
+      lastFocusZ = focusZ;
+      hasFocus = true;
       routeIn -= dt;
       if (routeIn <= 0) {
         routeIn = LIMITS.routeEverySeconds;
+        recomputeRoute(focusX, focusZ);
         const target = destination ? placePoint(destination) : null;
-        const start = spotNear(world, focusX, focusZ);
-        const goal = target ? spotNear(world, target.x, target.z) : null;
-        const roadRoute = start && goal ? findRoute(graph, start, goal) : null;
-        route = withOffRoadLeg(roadRoute, focusX, focusZ, target);
         if (destination && target && Math.hypot(target.x - focusX, target.z - focusZ) < LIMITS.arrivalMetres) {
           hooks.onStartSound();
           hooks.toast(`Arrived  ${placeLabel(destination)}`, 'best');
-          destination = null;
-          route = null;
-          hud.setActiveDestination('');
+          clearDestination(false);
         }
       }
 
@@ -271,6 +347,20 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         online: '',
         garagePrompt: garage ? 'Throttle to drive out' : pad ? `${pad.name}  ·  pull onto the light` : null,
       }, dt);
+
+      const pin = destination ? placePoint(destination) : null;
+      worldMap.update({
+        x: focusX,
+        z: focusZ,
+        yaw: focusYaw,
+        route: route?.points ?? null,
+        destination: destination ? placeLabel(destination) : '',
+        pinX: pin ? pin.x : null,
+        pinZ: pin ? pin.z : null,
+        metres: route ? route.metres : null,
+        dots,
+        elapsed: mapElapsed,
+      });
     },
   };
 }
