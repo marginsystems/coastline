@@ -448,7 +448,16 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         if (lastCookShow) { lastCookShow = false; cookRing.classList.remove('show'); }
         if (lastCookUrgent) { lastCookUrgent = false; cookRing.classList.remove('urgent'); }
         if (lastThrowCooking) { lastThrowCooking = false; throwBadge.classList.remove('cooking'); }
-        if (lastBandShow) { lastBandShow = false; activeReloadBand.classList.remove('show', 'in-window', 'spent'); }
+        if (lastBandShow || lastBandInWin || lastBandSpent) {
+          lastBandShow = false;
+          lastBandInWin = false;
+          lastBandSpent = false;
+          activeReloadBand.classList.remove('show', 'in-window', 'spent');
+        }
+        if (lastReloadResult !== 'none') {
+          lastReloadResult = 'none';
+          reloadRing.classList.remove('perfect', 'jam');
+        }
         return;
       }
 

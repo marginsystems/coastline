@@ -469,7 +469,7 @@ export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent
   const holdBreath = (frame.b & BTN.SPRINT) !== 0;
   const canShoot = activeW && p.chute === 'none' && !p.swimming && !p.mantle && (ctx.mode === 'freeroam' || ctx.brElapsed >= ctx.brGraceSeconds);
   if (!canShoot || !activeW || h.inv.reloading > 0) h.gunplay.burstRemaining = 0;
-  if (canShoot && activeW && activeW.id === 'shotgun' && h.inv.shellReloading && activeW.mag > 0 && (frame.b & BTN.FIRE_P) !== 0) {
+  if (canShoot && activeW && activeW.id === 'shotgun' && h.inv.shellReloading && activeW.mag > 0 && h.inv.cooldown <= 0 && (frame.b & BTN.FIRE_P) !== 0) {
     clearReloadState(h.inv);
     events.push({ kind: 'reload-cancel', actorId: h.id });
   }

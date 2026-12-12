@@ -12,11 +12,11 @@ import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
 import { processHumanCommands, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
-import { createGunplayState, type GunplayState } from './gunplay.ts';
+import { createGunplayState, resetGunplayForWeapon, stepGunplay, type GunplayState } from './gunplay.ts';
 import { createHasher } from './hash.ts';
 import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
+import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -321,6 +321,9 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           h.inv.activeThrowable = 'frag';
           h.inv.using = null;
           h.inv.reloading = 0;
+          resetGunplayForWeapon(h.gunplay, 'ar');
+          h.gunplay.breathStamina = 1; h.gunplay.breathExhausted = false;
+          h.bloom = 0; h.swayPitch = 0; h.swayYaw = 0;
           placePlayerOnFoot(h.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, spot.yaw, true);
         }
       } else {
@@ -337,6 +340,9 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           h.place = 0;
           h.openingChestId = null;
           giveFreeroamLoadout(h.inv);
+          resetGunplayForWeapon(h.gunplay, 'ar');
+          h.gunplay.breathStamina = 1; h.gunplay.breathExhausted = false;
+          h.bloom = 0; h.swayPitch = 0; h.swayYaw = 0;
           placePlayerOnFoot(h.player, spawn.x, world.groundAt(spawn.x, spawn.z), spawn.z, spawn.yaw, false);
         }
       }
@@ -395,6 +401,9 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
       const respawnFreeroamHuman = (target: HumanActor): void => {
         recoverActor(target, world);
+        resetGunplayForWeapon(target.gunplay, activeWeapon(target.inv)?.id ?? 'ar');
+        target.gunplay.breathStamina = 1; target.gunplay.breathExhausted = false;
+        target.bloom = 0; target.swayPitch = 0; target.swayYaw = 0;
         if (target === sim.primaryHuman()) clearHeat(police, world.malibu, target.player);
       };
 
@@ -421,6 +430,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         h.recallCooldown = Math.max(0, h.recallCooldown - DT);
         h.recoilPitch *= recoilPitchDecay;
         h.recoilYaw *= recoilYawDecay;
+        if (p.mode.kind !== 'on-foot' || !p.alive || p.ragdoll !== null) {
+          h.gunplay.burstRemaining = 0;
+          stepGunplay(h.gunplay, activeWeapon(h.inv)?.id ?? h.gunplay.weaponId, DT, false, false, false);
+          h.bloom = h.gunplay.bloom;
+          h.swayPitch = 0;
+          h.swayYaw = 0;
+        }
 
         const reloadBeforeSwap = h.inv.reloading > 0;
         if (h.inv.using) {
