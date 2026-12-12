@@ -14,7 +14,8 @@ export const LOOSE_PROPS = {
   spinDecay: 2.4,
   toppleSpeed: 2.6,
   toppleSeconds: 0.34,
-  reach: 12,
+  reach: 48,
+  indexPadding: 3,
   carMass: 1380,
   impactDamage: 0.06,
   masses: {
@@ -63,6 +64,8 @@ export interface LooseMotion {
   readonly fallZ: number;
   readonly topples: boolean;
   elapsed: number;
+  grade?: number;
+  readonly revision: number;
 }
 
 export const looseMass = (prop: Knockable): number =>
@@ -85,11 +88,12 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
     spin: clamp(Math.sign(along || 1) * launched * LOOSE_PROPS.spinPerSpeed, -LOOSE_PROPS.maxSpin, LOOSE_PROPS.maxSpin),
     fallX: from?.topples ? from.fallX : vx / launched, fallZ: from?.topples ? from.fallZ : vz / launched,
     topples: (from?.topples ?? false) || closing >= LOOSE_PROPS.toppleSpeed,
+    revision: (from?.revision ?? 0) + 1, grade: from?.grade,
     elapsed: from?.topples ? from.elapsed : 0,
   };
 }
 
-export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number, blocked: (x: number, z: number, reach: number) => boolean): void {
+export function stepLooseMotion(motion: LooseMotion, dt: number): void {
   if (looseResting(motion)) return;
   motion.elapsed += dt;
   const speed = M.hypot(motion.vx, motion.vz);
@@ -98,19 +102,18 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
     motion.vx *= keep;
     motion.vz *= keep;
   }
-  const x = motion.x + motion.vx * dt, z = motion.z + motion.vz * dt;
-  const reach = Math.max(prop.halfWidth, prop.halfLength);
-  const travel = M.hypot(x - prop.x, z - prop.z);
-  if (travel > LOOSE_PROPS.reach || blocked(x, z, reach)) {
-    motion.vx = 0;
-    motion.vz = 0;
-  } else {
-    motion.x = x;
-    motion.z = z;
-  }
+  motion.x += motion.vx * dt;
+  motion.z += motion.vz * dt;
   motion.spin *= M.exp(-LOOSE_PROPS.spinDecay * dt);
   if (motion.vx === 0 && motion.vz === 0) motion.spin = 0;
-  motion.yaw += motion.spin * dt;
+  const tiltShare = motion.topples ? Math.min(1, motion.elapsed / LOOSE_PROPS.toppleSeconds) : 0;
+  motion.yaw += motion.spin * dt * (1 - tiltShare);
+  if (tiltShare > 0) {
+    const turn = M.PI / 2;
+    const angle = M.atan2(motion.fallX, motion.fallZ) - motion.yaw;
+    const settle = dt / Math.max(dt, LOOSE_PROPS.toppleSeconds - motion.elapsed + dt);
+    motion.yaw += (angle - Math.round(angle / turn) * turn) * settle;
+  }
 }
 
 export const looseResting = (motion: LooseMotion): boolean =>
@@ -133,12 +136,7 @@ function multiply(a: Rotation, b: Rotation): Rotation {
 
 export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
   const tilt = motion ? looseTilt(motion) : 0;
-  let yaw = motion?.yaw ?? prop.yaw;
-  if (motion && tilt > 0) {
-    const turn = M.PI / 2;
-    const angle = M.atan2(motion.fallX, motion.fallZ) - yaw;
-    yaw += (angle - Math.round(angle / turn) * turn) * M.sin(tilt) ** 2;
-  }
+  const yaw = motion?.yaw ?? prop.yaw;
   const halfHeight = prop.height / 2;
   const spin: Rotation = { x: 0, y: M.sin(yaw / 2), z: 0, w: M.cos(yaw / 2) };
   if (!motion) return orientedBox({ x: prop.x, y: prop.y + halfHeight, z: prop.z }, spin, prop.halfWidth, halfHeight, prop.halfLength);
@@ -148,7 +146,7 @@ export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
   const half = M.sin(tilt / 2);
   const lean: Rotation = { x: motion.fallZ * half, y: 0, z: -motion.fallX * half, w: M.cos(tilt / 2) };
   return orientedBox(
-    { x: motion.x + motion.fallX * along, y: prop.y + up, z: motion.z + motion.fallZ * along },
+    { x: motion.x + motion.fallX * along, y: (motion.grade ?? prop.y) + up, z: motion.z + motion.fallZ * along },
     multiply(lean, spin), prop.halfWidth, halfHeight, prop.halfLength,
   );
 }

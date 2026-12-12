@@ -62,10 +62,11 @@ function batch(name: string, geometry: THREE.BufferGeometry, material: THREE.Mat
   return { mesh, placed, attributes };
 }
 
-function refresh({ mesh, placed, attributes }: Batch, x: number, z: number, reach: number, moving: ReturnType<typeof propInstances>): void {
+function refresh(world: World, { mesh, placed, attributes }: Batch, x: number, z: number, reach: number, moving: ReturnType<typeof propInstances>): void {
   let count = 0;
   for (const item of placed) {
-    if ((item.x - x) ** 2 + (item.z - z) ** 2 > reach * reach) continue;
+    const current = (item.prop && world.looseMotions.get(item.prop)) ?? item;
+    if ((current.x - x) ** 2 + (current.z - z) ** 2 > reach * reach) continue;
     mesh.setMatrixAt(count, item.matrix);
     if (item.prop) moving.bind(item.prop, mesh, count);
     if (item.colour) mesh.setColorAt(count, item.colour);
@@ -178,6 +179,7 @@ export function buildShopStreet(world: World) {
   batches.push(blades);
   const furniture = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 });
   const patio = patioPlacements(world);
+  const owners = new Set(street.patio.map(({ prop }) => prop));
   batches.push(
     batch('Shop bistro tables', furnitureGeometry('table'), furniture, patio.tables),
     batch('Shop bistro chairs', furnitureGeometry('chair'), furniture, patio.chairs),
@@ -225,11 +227,11 @@ export function buildShopStreet(world: World) {
       const [slow, mid, fast] = SHOP_AWNING.gustPeriods;
       const swell = 0.55 * Math.sin(seconds * Math.PI * 2 / slow) + 0.3 * Math.sin(seconds * Math.PI * 2 / mid + 1.3) + 0.15 * Math.sin(seconds * Math.PI * 2 / fast + 0.4);
       wind.gust.value = Math.max(0, Math.min(1, 0.45 + 0.55 * swell));
-      if ((x - lastX) ** 2 + (z - lastZ) ** 2 > SHOP_STREET.refreshMetres ** 2) {
+      if ((x - lastX) ** 2 + (z - lastZ) ** 2 > SHOP_STREET.refreshMetres ** 2 || moving.crossedRange(owners, x, z, SHOP_STREET.reach)) {
         lastX = x;
         lastZ = z;
         moving.clear();
-        for (const item of batches) refresh(item, x, z, SHOP_STREET.reach, moving);
+        for (const item of batches) refresh(world, item, x, z, SHOP_STREET.reach, moving);
         nearDoors.length = 0;
         for (const entry of doors) {
           if ((entry.door.x - x) ** 2 + (entry.door.z - z) ** 2 < SHOP_STREET.doorReach ** 2) nearDoors.push(entry);

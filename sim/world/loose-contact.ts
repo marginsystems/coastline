@@ -1,0 +1,86 @@
+import { M } from '../dmath.ts';
+import { looseBox, looseMass, looseResting, LOOSE_PROPS, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { horizontalFootprint } from './oriented-box.ts';
+import type { Push } from './push-geometry.ts';
+import { curbHeightAt } from './street-edge.ts';
+import { groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
+
+const CONTACT = {
+  passes: 4, sleep: 0.12, transfer: 0.52, bounce: 0.16, slide: 0.9, skin: 0.001,
+  maxStep: 0.095, spinDamping: 0.64, maxSteps: 8,
+} as const;
+
+function bounce(world: World, prop: Knockable, m: LooseMotion, hit: Push): void {
+  const { nx, nz, loose } = hit;
+  const other = loose && world.looseMotions.get(loose);
+  const closing = ((other?.vx ?? 0) - m.vx) * nx + ((other?.vz ?? 0) - m.vz) * nz;
+  m.x += hit.x + nx * CONTACT.skin;
+  m.z += hit.z + nz * CONTACT.skin;
+  if (closing <= 0) return;
+  const v = closing * (1 + CONTACT.bounce);
+  let loss = v;
+  if (loose) {
+    const share = looseMass(prop) / (looseMass(prop) + looseMass(loose));
+    const gain = v * share;
+    if (gain > CONTACT.transfer || (other && !looseResting(other))) {
+      loss -= gain;
+      const vx = (other?.vx ?? 0) - gain * nx;
+      const vz = (other?.vz ?? 0) - gain * nz;
+      const topples = other?.topples || gain >= LOOSE_PROPS.toppleSpeed;
+      const spin = (m.vx * nz - m.vz * nx) * LOOSE_PROPS.spinPerSpeed;
+      if (other && !looseResting(other) && other.topples === topples) {
+        world.looseMotions.set(loose, { ...other, vx, vz, revision: other.revision + 1 });
+      } else {
+        world.looseMotions.set(loose, {
+          x: other?.x ?? loose.x, z: other?.z ?? loose.z, yaw: other?.yaw ?? loose.yaw,
+          grade: other?.grade, vx, vz, spin: Math.min(LOOSE_PROPS.maxSpin, Math.max(-LOOSE_PROPS.maxSpin, spin)),
+          fallX: other?.topples ? other.fallX : -nx, fallZ: other?.topples ? other.fallZ : -nz,
+          elapsed: other?.topples ? other.elapsed : 0, topples, revision: (other?.revision ?? 0) + 1,
+        });
+      }
+    }
+  }
+  m.vx = (m.vx + nx * loss) * CONTACT.slide;
+  m.vz = (m.vz + nz * loss) * CONTACT.slide;
+  m.spin *= CONTACT.spinDamping;
+  if (M.hypot(m.vx, m.vz) < CONTACT.sleep) m.vx = m.vz = m.spin = 0;
+}
+
+export function supportLoose(world: World, prop: Knockable, motion: LooseMotion) {
+  const { centre } = looseBox(prop, motion);
+  const base = groundHeight(world, centre.x, centre.z);
+  const curb = curbHeightAt(world, centre.x, centre.z);
+  motion.grade = curb > 0 ? Math.max(base, curb) : base;
+}
+
+function separate(world: World, prop: Knockable, motion: LooseMotion) {
+  for (let pass = 0; pass < CONTACT.passes; pass++) {
+    const box = looseBox(prop, motion);
+    const footprint = horizontalFootprint(box);
+    const { x, z, halfWidth, halfLength } = footprint;
+    const hit = pushOutOfBlocks(world, x, z, M.hypot(halfWidth, halfLength), box.bounds.minY,
+      box.bounds.maxY - box.bounds.minY, footprint, prop);
+    if (!hit) break;
+    bounce(world, prop, motion, hit);
+  }
+}
+
+export function stepLooseContacts(world: World, dt: number) {
+  const count = world.looseMotions.size;
+  let advanced = 0;
+  for (const [prop, m] of world.looseMotions) {
+    if (advanced++ >= count) break;
+    if (looseResting(m)) continue;
+    const steps = Math.min(CONTACT.maxSteps, Math.max(1, Math.ceil(M.hypot(m.vx, m.vz) * dt / CONTACT.maxStep)));
+    for (let i = 0; i < steps; i++) {
+      stepLooseMotion(m, dt / steps);
+      supportLoose(world, prop, m);
+      separate(world, prop, m);
+      indexLoose(world, prop, m);
+      if (looseResting(m)) {
+        supportLoose(world, prop, m);
+        break;
+      }
+    }
+  }
+}

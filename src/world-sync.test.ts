@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { OwaGameEvent } from '../net/owa-realtime.ts';
-import { buildWorld } from '../sim/world/world.ts';
+import { knockLoose } from '../sim/world/loose-props.ts';
+import { DT } from '../sim/clock.ts';
+import { buildWorld, stepBreakableProps } from '../sim/world/world.ts';
 import { createLampFall } from '../sim/world/lamp-fall.ts';
 import { MALIBU } from '../sim/world/malibu.ts';
 import { encodePropState, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
@@ -61,4 +63,40 @@ test('a late joiner applies the baseline only from a matching layout', () => {
   assert.equal(sync.handleBaseline({ layout: 'other', props }), 0);
   assert.equal(sync.handleBaseline({ layout: propLayout(b), props }), 1);
   assert.equal(readPropStates(b).length, 1);
+});
+
+test('a meter sends one launch and one rest pose per strike, including a distant second strike and a late join', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU);
+  const out = fakeNet('online'), replies = fakeNet('online');
+  const syncA = createWorldSync(a, out.net), syncB = createWorldSync(b, replies.net);
+  const meter = a.scenery.sidewalk.street.meters.find((i) => Math.hypot(i.x + 6.54, i.z - 165) < 0.01)?.prop;
+  assert.ok(meter);
+  for (const dx of [0.2, 0, 0]) {
+    const dz = -Math.sqrt(1 - dx ** 2);
+    const m = knockLoose(meter, dx * 30, dz * 30, -dx, -dz, 30, a.looseMotions.get(meter));
+    a.looseMotions.set(meter, m);
+    const send = () => {
+      syncA.step();
+      const event = out.sent.shift();
+      assert.ok(event && event.k === 'prop');
+      const skipped = event.p.slice();
+      skipped[10] = 90000;
+      assert.equal(syncB.handleEvent({ k: 'prop', p: skipped }, m), false);
+      assert.equal(syncB.handleEvent(event, m), true);
+      assert.equal(syncB.handleEvent(event, m), false);
+      syncB.step();
+      assert.equal(replies.sent.length, 0);
+    };
+    send();
+    for (let i = 0; i < 480; i++) stepBreakableProps(a, DT);
+    for (let i = 0; i < 120; i++) stepBreakableProps(b, DT);
+    send();
+    syncA.step();
+    assert.equal(out.sent.length, 0);
+    assert.deepEqual(readPropStates(b).map(encodePropState), readPropStates(a).map(encodePropState));
+  }
+  const c = buildWorld(MALIBU);
+  const props = readPropStates(a).map(encodePropState);
+  assert.equal(createWorldSync(c, fakeNet('online').net).handleBaseline({ layout: propLayout(a), props }), 1);
+  assert.deepEqual(readPropStates(c).map(encodePropState), props);
 });

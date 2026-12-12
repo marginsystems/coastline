@@ -6,7 +6,8 @@ import { clamp, lerp } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { groceryPaved, planGrocery, type GroceryPlan } from './grocery.ts';
 import { stepLampFalls, type LampFall } from './lamp-fall.ts';
-import { looseBox, stepLooseMotion, type Knockable, type LooseMotion } from './loose-props.ts';
+import { stepLooseContacts } from './loose-contact.ts';
+import { looseBox, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
 import { fallenHydrantBounds, HYDRANT_FALL, type HydrantFall } from './hydrant-fall.ts';
 import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
@@ -87,7 +88,7 @@ export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScener
 
 export interface World extends WorldLayout {
   readonly scenery: StreetScenery;
-  readonly obstacleCells: ReadonlyMap<number, readonly number[]>;
+  readonly obstacleCells: Map<number, number[]>;
   readonly lampFalls: Map<TownLamp, LampFall>;
   readonly benchFalls: Map<CafeBench, BenchFall>;
   readonly hydrantFalls: Map<Hydrant, HydrantFall>;
@@ -104,10 +105,7 @@ export function stepBreakableProps(world: World, dt: number): void {
   for (const fall of world.hydrantFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, HYDRANT_FALL.seconds);
   for (const fall of world.barrelFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, BARREL_FALL.seconds);
   for (const fall of world.signFalls.values()) fall.elapsed = Math.min(fall.elapsed + dt, SIGN_FALL.seconds);
-  for (const [prop, motion] of world.looseMotions) stepLooseMotion(prop, motion, dt, (x, z, reach) => blocksNear(world, x, z, reach).some((i) => {
-    const block = world.blocks[i];
-    return !!block && block.height > prop.y && x + reach > block.minX && x - reach < block.maxX && z + reach > block.minZ && z - reach < block.maxZ;
-  }));
+  stepLooseContacts(world, dt);
 }
 
 export const WORLD = {
@@ -284,6 +282,41 @@ function pchZ(loop: Road, x: number): number {
 }
 
 const blockCellKey = (cx: number, cz: number): number => (cx + 2048) * 4096 + (cz + 2048);
+
+const movedCells = new WeakMap<World, Map<Knockable, { i: number; x: number; z: number }>>();
+
+export function indexLoose(world: World, prop: Knockable, motion: LooseMotion) {
+  let moved = movedCells.get(world);
+  const prior = moved?.get(prop);
+  const from = prior ?? prop;
+  if (Math.abs(motion.x - from.x) < LOOSE_PROPS.indexPadding && Math.abs(motion.z - from.z) < LOOSE_PROPS.indexPadding) return;
+  const i = prior?.i ?? world.scenery.obstacles.indexOf(prop);
+  if (i < 0) return;
+  if (!moved) {
+    moved = new Map();
+    movedCells.set(world, moved);
+  }
+  const keysAt = ({ x, z }: { x: number; z: number }) => {
+    const b = obstacleIndexBounds({ ...prop, x, z });
+    return indexBlocks([b]);
+  };
+  const oldKeys = keysAt(from), newKeys = keysAt(motion);
+  const cells = world.obstacleCells;
+  for (const key of oldKeys.keys()) {
+    if (newKeys.has(key)) continue;
+    const list = cells.get(key);
+    const at = list?.indexOf(i) ?? -1;
+    if (list && at >= 0) list.splice(at, 1);
+    if (!list?.length) cells.delete(key);
+  }
+  for (const key of newKeys.keys()) {
+    if (oldKeys.has(key)) continue;
+    const list = cells.get(key);
+    if (!list) cells.set(key, [i]);
+    else list.push(i);
+  }
+  moved.set(prop, { i, x: motion.x, z: motion.z });
+}
 
 function indexBlocks(blocks: readonly Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>[]): Map<number, number[]> {
   const cells = new Map<number, number[]>();

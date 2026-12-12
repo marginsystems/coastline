@@ -137,6 +137,7 @@ const modelOf = (prop: Knockable): string => prop.kind === 'bin' ? 'service-bin'
 test('every light prop model is placed, stops a crawling car, and is knocked clear by a faster one', () => {
   const world = buildWorld(MALIBU);
   for (const model of KNOCKABLE_MODELS) {
+    world.looseMotions.clear();
     const props = knockables(world).filter((prop) => modelOf(prop) === model);
     assert.ok(props.length > 0, `no ${model} placed`);
     let checked = false;
@@ -159,7 +160,7 @@ test('every light prop model is placed, stops a crawling car, and is knocked cle
       assert.ok(moved > (roomy ? 0.3 : 0.05) && moved <= LOOSE_PROPS.reach + 1e-6, `${model} moved ${moved}`);
       assert.ok(motion.vx * Math.sin(from.yaw) + motion.vz * Math.cos(from.yaw) >= 0);
       const box = looseBox(prop, motion);
-      assert.ok(pushOutOfBlocks(world, box.centre.x, box.centre.z, 0.35, prop.y, 1.78), `${model} stays solid on foot where it lands`);
+      assert.ok(pushOutOfBlocks(world, box.centre.x, box.centre.z, 0.35, box.bounds.minY, 1.78), `${model} stays solid on foot where it lands`);
       checked = true;
       break;
     }

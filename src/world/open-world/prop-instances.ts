@@ -30,6 +30,14 @@ export function propInstances(world: World) {
   };
   return {
     bind, link,
+    crossedRange(owners: ReadonlySet<Knockable>, x: number, z: number, reach: number) {
+      for (const [prop, m] of world.looseMotions) {
+        if (!owners.has(prop)) continue;
+        const inside = (m.x - x) ** 2 + (m.z - z) ** 2 <= reach * reach;
+        if (inside !== parts.has(prop)) return true;
+      }
+      return false;
+    },
     batch(mesh: THREE.InstancedMesh, owners: readonly { readonly prop: Knockable }[]) {
       if (!owners.length) return mesh;
       const stride = mesh.count / owners.length;
@@ -60,6 +68,7 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
   const meshes: THREE.InstancedMesh[] = [];
   const group = new THREE.Group();
   const moving = propInstances(world);
+  const owners = new Set(spots.map(({ prop }) => prop));
   function batch(geo: THREE.BufferGeometry, material: THREE.Material, name: string) {
     const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, spots.length));
     mesh.count = 0;
@@ -77,13 +86,14 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
   return {
     group, batch,
     update(x: number, z: number) {
-      if ((x - lastX) ** 2 + (z - lastZ) ** 2 > NEAR.refresh ** 2) {
+      if ((x - lastX) ** 2 + (z - lastZ) ** 2 > NEAR.refresh ** 2 || moving.crossedRange(owners, x, z, NEAR.draw)) {
         moving.clear();
         lastX = x;
         lastZ = z;
         let index = 0;
         for (const spot of spots) {
-          if ((spot.x - x) ** 2 + (spot.z - z) ** 2 > NEAR.draw ** 2) continue;
+          const current = world.looseMotions.get(spot.prop) ?? spot;
+          if ((current.x - x) ** 2 + (current.z - z) ** 2 > NEAR.draw ** 2) continue;
           if (pose) base.copy(pose(spot));
           else base.makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z);
           for (const mesh of meshes) {

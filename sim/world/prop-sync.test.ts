@@ -94,3 +94,36 @@ test('decoding rejects mismatched classes and clamps knocked props near home', (
   assert.ok(Math.hypot(far.vx, far.vz) <= PROP_SYNC.maxLaunch + 1e-9);
   assert.equal(far.spin, PROP_SYNC.maxSpin);
 });
+
+test('a newer meter hit replaces a prior motion once, without echo or stale rewinds', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU);
+  const meter = a.scenery.sidewalk.street.meters[0]?.prop;
+  const remote = b.scenery.sidewalk.street.meters[0]?.prop;
+  assert.ok(meter && remote);
+  const receiver = createPropTracker(b);
+  const transfer = (speed: number) => {
+    a.looseMotions.set(meter, knockLoose(meter, speed, 0, -Math.sign(speed), 0, Math.abs(speed), a.looseMotions.get(meter)));
+    const next = readPropStates(a)[0];
+    assert.ok(next && next.c === 'loose');
+    const row = encodePropState(next);
+    assert.equal(row.length, 12);
+    const state = decodePropState(b, row);
+    assert.ok(state);
+    return state;
+  };
+  const first = transfer(5);
+  assert.equal(receiver.apply(first), true);
+  assert.equal(receiver.apply(first), false);
+  assert.equal(receiver.apply(transfer(-8)), true);
+  const settled = b.looseMotions.get(remote);
+  assert.ok(settled && settled.vx < 0);
+  settled.elapsed = 3;
+  settled.vx = settled.vz = settled.spin = 0;
+  const latest = transfer(4);
+  assert.equal(receiver.apply(latest), true);
+  assert.equal(receiver.apply(first), false);
+  assert.equal(receiver.apply(latest), false);
+  const final = b.looseMotions.get(remote);
+  assert.ok(final && final.vx > 0 && final.revision === 3);
+  assert.deepEqual(receiver.changes(), []);
+});

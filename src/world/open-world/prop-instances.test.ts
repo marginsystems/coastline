@@ -38,3 +38,22 @@ test('both halves of a meter retain the collider transform across culling and a 
   for (let tick = 0; tick < 60; tick++) stepBreakableProps(world, DT);
   verify();
 });
+
+test('a stationary viewer sees moving hardware enter and leave the batch', () => {
+  const world = buildWorld(MALIBU);
+  const meter = world.scenery.sidewalk.street.meters[0];
+  assert.ok(meter);
+  const view = nearbyProps(world, [meter]);
+  const body = view.batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 'meter');
+  const { x, z, prop } = meter;
+  view.update(x + 130, z);
+  assert.equal(body.count, 0);
+  const m = knockLoose(prop, 9, 0, -1, 0, 9);
+  world.looseMotions.set(prop, m);
+  m.x += 10;
+  view.update(x + 130, z);
+  assert.equal(body.count, 1);
+  m.x -= 10;
+  view.update(x + 130, z);
+  assert.equal(body.count, 0);
+});

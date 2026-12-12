@@ -42,6 +42,13 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
       const state = decodePropState(world, event.p);
       const anchor = state && propAnchor(world, state);
       if (!state || !anchor || Math.hypot(anchor.x - sender.x, anchor.z - sender.z) > WORLD_SYNC.senderReach) return false;
+      if (state.c === 'loose') {
+        const prop = world.scenery.obstacles[state.i];
+        if (prop?.kind !== 'loose' && prop?.kind !== 'bin') return false;
+        const current = world.looseMotions.get(prop)?.revision ?? 0;
+        if (state.revision - current > PROP_SYNC.maxSkip) return false;
+        if (Math.hypot(anchor.x - state.x, anchor.z - state.z) > PROP_SYNC.senderReach) return false;
+      }
       return tracker.apply(state);
     },
     handleBaseline(baseline) {

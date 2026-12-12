@@ -1,12 +1,16 @@
+import { supportLoose } from './loose-contact.ts';
 import { M } from '../dmath.ts';
 import type { CafeBench } from './cafe-patio.ts';
-import { LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
+import { looseResting, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
 import type { StreetObstacle } from './street-scenery.ts';
 import type { TownLamp } from './town-fixtures.ts';
-import type { World } from './world.ts';
+import { indexLoose, type World } from './world.ts';
 
 export const PROP_SYNC = {
   precision: 1000,
+  maxRevision: 1000000,
+  maxSkip: 8,
+  worldReach: 3000,
   maxSeconds: 600,
   maxRate: 10,
   maxContactTime: 5,
@@ -28,7 +32,7 @@ export type PropState =
   | {
       readonly c: 'loose'; readonly i: number; readonly x: number; readonly z: number; readonly yaw: number;
       readonly vx: number; readonly vz: number; readonly spin: number; readonly fallX: number; readonly fallZ: number;
-      readonly topples: boolean; readonly t: number;
+      readonly topples: boolean; readonly revision: number; readonly t: number;
     };
 
 interface PropIndex {
@@ -80,6 +84,7 @@ function unit(x: number, z: number): { readonly x: number; readonly z: number } 
 interface PropEntry {
   readonly prop: object;
   readonly fall: object;
+  readonly motion?: LooseMotion;
   readonly state: () => PropState | null;
 }
 
@@ -105,7 +110,7 @@ function propEntries(world: World): PropEntry[] {
     const i = index.benchIds.get(bench);
     return i === undefined ? null : { c: 'bench', i, direction: f.direction, t: f.elapsed };
   } });
-  for (const [prop, m] of world.looseMotions) out.push({ prop, fall: m, state: () => {
+  for (const [prop, m] of world.looseMotions) out.push({ prop, fall: m, motion: m, state: () => {
     const i = index.obstacleIds.get(prop);
     return i === undefined ? null : looseState(i, m);
   } });
@@ -122,19 +127,21 @@ export function readPropStates(world: World): PropState[] {
 }
 
 function looseState(i: number, m: LooseMotion): PropState {
-  return { c: 'loose', i, x: m.x, z: m.z, yaw: m.yaw, vx: m.vx, vz: m.vz, spin: m.spin, fallX: m.fallX, fallZ: m.fallZ, topples: m.topples, t: m.elapsed };
+  return { c: 'loose', i, x: m.x, z: m.z, yaw: m.yaw, vx: m.vx, vz: m.vz, spin: m.spin, fallX: m.fallX, fallZ: m.fallZ, topples: m.topples, revision: m.revision, t: m.elapsed };
 }
 
 export function propAnchor(world: World, state: PropState): { readonly x: number; readonly z: number } | null {
   if (state.c === 'lamp') return world.lampPosts[state.i] ?? null;
-  return world.scenery.obstacles[state.i] ?? null;
+  const obstacle = world.scenery.obstacles[state.i];
+  if (state.c === 'loose' && (obstacle?.kind === 'loose' || obstacle?.kind === 'bin')) return world.looseMotions.get(obstacle) ?? obstacle;
+  return obstacle ?? null;
 }
 
 function knockable(obstacle: StreetObstacle | undefined): Knockable | null {
   return obstacle && (obstacle.kind === 'loose' || obstacle.kind === 'bin') ? obstacle : null;
 }
 
-function placeProp(world: World, state: PropState): readonly [object, object] | null {
+function placeProp(world: World, state: PropState, settling?: WeakSet<object>): readonly [object, object] | null {
   if (state.c === 'lamp') {
     const lamp = world.lampPosts[state.i];
     if (!lamp || world.lampFalls.has(lamp)) return null;
@@ -175,11 +182,17 @@ function placeProp(world: World, state: PropState): readonly [object, object] | 
     return [obstacle, fall];
   }
   const prop = knockable(obstacle);
-  if (!prop || state.c !== 'loose' || world.looseMotions.has(prop)) return null;
+  if (!prop || state.c !== 'loose') return null;
+  const current = world.looseMotions.get(prop);
+  if (current && current.revision > state.revision) return null;
   const fall = {
     x: state.x, z: state.z, yaw: state.yaw, vx: state.vx, vz: state.vz, spin: state.spin,
-    fallX: state.fallX, fallZ: state.fallZ, topples: state.topples, elapsed: state.t,
+    fallX: state.fallX, fallZ: state.fallZ, topples: state.topples, elapsed: state.t, revision: state.revision,
   };
+  if (current?.revision === state.revision && (!settling?.has(current) || !looseResting(fall))) return null;
+  if (!looseResting(fall)) settling?.add(fall);
+  supportLoose(world, prop, fall);
+  indexLoose(world, prop, fall);
   world.looseMotions.set(prop, fall);
   return [prop, fall];
 }
@@ -193,7 +206,7 @@ export function encodePropState(s: PropState): number[] {
   if (s.c === 'lamp') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.t)];
   if (s.c === 'mast') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.twist), fin(s.t)];
   if (s.c === 'bench') return [code, s.i, s.direction, fin(s.t)];
-  if (s.c === 'loose') return [code, s.i, fin(s.x), fin(s.z), fin(s.yaw), fin(s.vx), fin(s.vz), fin(s.spin), fin(s.fallX), fin(s.fallZ), s.topples ? 1 : 0, fin(s.t)];
+  if (s.c === 'loose') return [code, s.i, fin(s.x), fin(s.z), fin(s.yaw), fin(s.vx), fin(s.vz), fin(s.spin), fin(s.fallX), fin(s.fallZ), 2 * (s.revision - 1) + Number(s.topples), fin(s.t)];
   return [code, s.i, fin(s.x), fin(s.z), fin(s.t)];
 }
 
@@ -228,15 +241,19 @@ export function decodePropState(world: World, raw: unknown): PropState | null {
   if (c === 'loose') {
     const prop = knockable(world.scenery.obstacles[i]);
     const fall = unit(at(8), at(9));
+    const flags = at(10);
+    if (!Number.isSafeInteger(flags) || flags < 0 || flags >= PROP_SYNC.maxRevision * 2) return null;
     if (nums.length !== 12 || !prop || !fall) return null;
     const dx = at(2) - prop.x, dz = at(3) - prop.z;
     const away = M.hypot(dx, dz);
-    const keep = away > PROP_SYNC.reach ? PROP_SYNC.reach / away : 1;
+    const revision = 1 + Math.floor(flags / 2);
+    const limit = Math.min(PROP_SYNC.reach * revision, PROP_SYNC.worldReach);
+    const keep = away > limit ? limit / away : 1;
     const speed = M.hypot(at(5), at(6));
     const slow = speed > PROP_SYNC.maxLaunch ? PROP_SYNC.maxLaunch / speed : 1;
     return {
       c, i, x: prop.x + dx * keep, z: prop.z + dz * keep, yaw: at(4), vx: at(5) * slow, vz: at(6) * slow,
-      spin: clamp(at(7), -PROP_SYNC.maxSpin, PROP_SYNC.maxSpin), fallX: fall.x, fallZ: fall.z, topples: at(10) === 1, t,
+      spin: clamp(at(7), -PROP_SYNC.maxSpin, PROP_SYNC.maxSpin), fallX: fall.x, fallZ: fall.z, topples: flags % 2 === 1, revision, t,
     };
   }
   const expected = c === 'sign' ? 'beach-sign' : c === 'barrel' ? 'beach-barrel' : 'hydrant';
@@ -251,20 +268,27 @@ export interface PropTracker {
 
 export function createPropTracker(world: World): PropTracker {
   const seen = new Map<object, object>();
+  const local = new WeakSet<LooseMotion>();
+  const settling = new WeakSet<object>();
   for (const entry of propEntries(world)) seen.set(entry.prop, entry.fall);
   return {
     changes() {
       const fresh: PropState[] = [];
       for (const entry of propEntries(world)) {
-        if (seen.get(entry.prop) === entry.fall) continue;
+        const motion = entry.motion;
+        if (seen.get(entry.prop) === entry.fall) {
+          if (!motion || !local.has(motion) || !looseResting(motion)) continue;
+          local.delete(motion);
+        }
         seen.set(entry.prop, entry.fall);
         const state = entry.state();
+        if (motion && !looseResting(motion)) local.add(motion);
         if (state) fresh.push(state);
       }
       return fresh;
     },
     apply(state) {
-      const placed = placeProp(world, state);
+      const placed = placeProp(world, state, settling);
       if (placed) seen.set(placed[0], placed[1]);
       return placed !== null;
     },
