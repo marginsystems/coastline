@@ -59,7 +59,7 @@ const SEATED_SCALE = 0.86;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
 const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
-const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 25, gestureRate: 7.5 } as const;
+const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 24, entryRate: 15, gestureRate: 7.5 } as const;
 const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.079, liftStart: 0.685, liftDuration: 0.59 } as const;
 
@@ -299,21 +299,23 @@ export class CharacterRig {
     const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
     const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
     const onGround = strideActive && player.grounded && !player.mantle && !player.swimming && player.chute === 'none';
-    const sliding = onGround && player.sliding;
+    const slideAllowed = onGround && mode.kind === 'on-foot' && !gesture;
+    const sliding = slideAllowed && player.sliding;
     this.slideTime = sliding ? this.slideTime + dt : 0;
-    this.riseTime = sliding ? TRANSITION.rise : onGround && !snap ? Math.max(0, this.riseTime - dt) : 0;
+    this.riseTime = sliding ? (this.slideTime >= TRANSITION.rise ? TRANSITION.rise : 0)
+      : slideAllowed && !snap ? Math.max(0, this.riseTime - dt) : 0;
     const lowPose = sliding || this.riseTime > 0;
     const legsLead = onGround && !lowPose;
     const frameTravel = Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ);
     this.lastRootX = player.x;
     this.lastRootZ = player.z;
-    if (strideActive || recovering) {
+    if ((strideActive && !lowPose) || recovering) {
       this.stride.advance(dt, {
         speed,
         travelled: frameTravel > LOCOMOTION.maxFrameTravel ? 0 : frameTravel,
         moveYaw: Math.atan2(move.x, move.z),
         aimYaw: player.yaw,
-        crouch: player.crouched || lowPose,
+        crouch: player.crouched,
         sprinting: player.sprinting,
         wishing: player.wishing,
       }, this.assets.gait, { stand: this.assets.standStance, crouch: this.assets.crouchStance });
@@ -396,7 +398,7 @@ export class CharacterRig {
       discreteRestartKey = 'land';
     }
 
-    const greeting = gesture !== null || Object.hasOwn(GESTURE, this.lastDiscreteKey);
+    const gesturing = gesture !== null || Object.hasOwn(GESTURE, this.lastDiscreteKey);
     let gaitDriven = false;
     const gaitContact: Record<FootSide, boolean> = { L: true, R: true };
     const gaitSwing: Record<FootSide, number> = { L: -1, R: -1 };
@@ -463,7 +465,8 @@ export class CharacterRig {
       }
     }
 
-    const fade = snap ? 1 : approach(lowPose ? TRANSITION.slideRate : greeting ? TRANSITION.gestureRate : 16, dt);
+    const slideRate = discreteClip === 'Slide_Start' ? TRANSITION.entryRate : TRANSITION.slideRate;
+    const fade = snap ? 1 : approach(lowPose ? slideRate : gesturing ? TRANSITION.gestureRate : 16, dt);
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
       const rate = this.phaseDriven.has(act) && !snap && gaitDriven ? approach(LOCOMOTION.directionalFade, dt) : fade;
@@ -550,23 +553,27 @@ export class CharacterRig {
     }
 
     for (const side of FOOT_SIDES) this.contactNow[side] = gaitDriven && gaitContact[side] && this.feet.locked(side);
+    if (lowPose && !skipFootIk) this.surfaceContact(this.root, ground, player.y, 'slide', dt);
     this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
+    const onPhone = !!ctx.phone && carry && !gesture && !reloading && legsLead;
+    if (!onPhone) this.handset?.update(false, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture && legsLead);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
     this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0);
 
-    const onPhone = !!ctx.phone && carry && !gesture && !reloading && player.grounded && !player.sliding;
-    if (onPhone) this.handset ??= createPhonePose(this.root);
-    this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture && !armedOnFoot && legsLead);
+    if (onPhone) {
+      this.handset ??= createPhonePose(this.root);
+      this.handset.update(true, dt, this.bones.arms, this.bones.chest, this.bones.head, false);
+    }
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
 
     this.fall(this.root, player, ground, dt);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
-    const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : lowPose ? 'slide' : null);
+    const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!skipFootIk && (transfer || support || gesture)) {
       this.surfaceContact(this.root, ground, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
     }
-    const stepDown = !skipFootIk && (transfer || recovering || !!support || !!gesture);
+    const stepDown = !skipFootIk && (transfer || recovering || lowPose || !!support || !!gesture);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw, stepDown ? ground : null,
       transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y);
     if (this.parachute) {
