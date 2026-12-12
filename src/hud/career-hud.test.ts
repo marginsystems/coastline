@@ -10,6 +10,7 @@ import {
 } from '../../sim/career-rep.ts';
 import {
   CAREER_HUD,
+  enqueueCareerAward,
   formatAccoladeProgress,
   formatAccoladeUnlockLine,
   formatRankBadge,
@@ -99,4 +100,36 @@ test('formatRankProgress and formatAccoladeUnlockLine summarize progression and 
     ]),
     'SHARPSHOOTER · BRONZE (+50)  +1 MORE',
   );
+});
+
+test('enqueueCareerAward never drops a milestone for plain REP gains or milestone overflow', () => {
+  const rankUp = (label: string) => ({
+    repGained: 200,
+    bonusRep: 0,
+    reason: label,
+    prevRank: 1,
+    rankInfo: rankInfoForRep(200),
+    rankedUp: true,
+    unlockedAccolades: [],
+  });
+  const plain = (label: string) => ({
+    repGained: 15,
+    bonusRep: 0,
+    reason: label,
+    prevRank: 1,
+    rankInfo: rankInfoForRep(15),
+    rankedUp: false,
+    unlockedAccolades: [],
+  });
+
+  const queue = [rankUp('R1'), rankUp('R2')];
+  assert.equal(enqueueCareerAward(queue, plain('Plain'), 2), false);
+  assert.deepEqual(queue.map((q) => q.reason), ['R1', 'R2']);
+
+  assert.equal(enqueueCareerAward(queue, rankUp('R3'), 2), true);
+  assert.deepEqual(queue.map((q) => q.reason), ['R1', 'R2', 'R3']);
+
+  const mixed = [plain('P1'), rankUp('R1')];
+  assert.equal(enqueueCareerAward(mixed, rankUp('R2'), 2), true);
+  assert.deepEqual(mixed.map((q) => q.reason), ['R1', 'R2']);
 });

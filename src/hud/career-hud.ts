@@ -117,6 +117,27 @@ function isMilestoneAward(result: CareerAwardResult): boolean {
   return result.rankedUp || result.unlockedAccolades.length > 0;
 }
 
+export function enqueueCareerAward(
+  queue: CareerAwardResult[],
+  incoming: CareerAwardResult,
+  maxSize: number = CAREER_HUD.maxQueueSize,
+): boolean {
+  const incomingMilestone = isMilestoneAward(incoming);
+  if (queue.length < maxSize) {
+    queue.push(incoming);
+    return true;
+  }
+  const nonMilestoneIndex = queue.findIndex((item) => !isMilestoneAward(item));
+  if (nonMilestoneIndex >= 0) {
+    queue.splice(nonMilestoneIndex, 1);
+    queue.push(incoming);
+    return true;
+  }
+  if (!incomingMilestone) return false;
+  queue.push(incoming);
+  return true;
+}
+
 export function createCareerOverlay(root: HTMLElement): CareerOverlay {
   const toast = makeEl('div', 'career-rep-toast');
   toast.dataset['tier'] = 'rookie';
@@ -249,12 +270,7 @@ export function createCareerOverlay(root: HTMLElement): CareerOverlay {
       if (!activeMilestone && incomingMilestone && remaining > CAREER_HUD.milestoneCutoffSeconds) {
         remaining = CAREER_HUD.milestoneCutoffSeconds;
       }
-      if (queue.length >= CAREER_HUD.maxQueueSize) {
-        const nonMilestoneIndex = queue.findIndex((item) => !isMilestoneAward(item));
-        if (nonMilestoneIndex >= 0) queue.splice(nonMilestoneIndex, 1);
-        else queue.shift();
-      }
-      queue.push(result);
+      enqueueCareerAward(queue, result, CAREER_HUD.maxQueueSize);
     },
     update(dt) {
       if (!visible || !Number.isFinite(dt) || dt <= 0) return;
