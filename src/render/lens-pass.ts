@@ -58,6 +58,9 @@ export const GRADE = {
   saturation: 0.94,
   grain: 0.005,
   grainSeedWrapSeconds: 97,
+  edgeContrast: [0.09, 0.42],
+  impulseFilter: 0.60,
+  aliasFilter: 0.34,
 } as const;
 export const HDR_CEILING = 16;
 export const BLOOM_TEXEL_READ = 'vec4 texel = texture2D( tDiffuse, vUv );';
@@ -157,6 +160,29 @@ vec3 lensTap(vec2 uv){
   vec3 tap = texture2D(tDiffuse, uv).rgb;
   return ${finiteRgb('tap')};
 }
+vec3 resolveDetail(vec2 uv, vec3 centre) {
+  vec2 pixel = 1.0 / max(uScreenSize, vec2(1.0));
+  vec3 a = lensTap(uv - vec2(pixel.x, 0.0));
+  vec3 b = lensTap(uv + vec2(pixel.x, 0.0));
+  vec3 c = lensTap(uv - vec2(0.0, pixel.y));
+  vec3 d = lensTap(uv + vec2(0.0, pixel.y));
+  const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+  vec4 ring = vec4(dot(luma, a), dot(luma, b), dot(luma, c), dot(luma, d));
+  float y = dot(luma, centre);
+  float highest = max(max(ring.x, ring.y), max(ring.z, ring.w));
+  float lowest = min(min(ring.x, ring.y), min(ring.z, ring.w));
+  float span = max(highest, y) - min(lowest, y);
+  float base = max(highest, y) + 0.048;
+  float edge = smoothstep(${GRADE.edgeContrast.join(', ')}, span / base);
+  float stray = smoothstep(0.08, 0.58, abs(y - clamp(y, lowest, highest)) / base);
+  vec3 horizontal = 0.5 * (a + b), vertical = 0.5 * (c + d);
+  vec2 delta = abs(ring.xz - y) + abs(ring.yw - y) + 0.004;
+  float along = delta.y / (delta.x + delta.y);
+  vec3 average = mix(vertical, horizontal, along);
+  float amount = ${GRADE.aliasFilter} * edge;
+  amount = mix(amount, ${GRADE.impulseFilter}, stray);
+  return mix(centre, average, amount);
+}
 void main(){
   float reach = length(vUv - 0.5);
   vec3 drop = vec3(0.0);
@@ -173,7 +199,7 @@ void main(){
   vec2 fromCentre = sceneUv - drop.xy * wet * ${LENS_DROPLETS.refraction.toFixed(3)} - 0.5;
   if(uHeatCount > 0) fromCentre += heatDisplacement(sceneUv);
   vec2 source = 0.5 + fromCentre;
-  vec3 colour = lensTap(source);
+  vec3 colour = resolveDetail(source, lensTap(source));
   if(uShutter > 0.0){
     float depth = texture2D(uHeatDepth, source).x;
     vec2 trail = shutterTrail(source, depth) * (1.0 - wet) * smoothstep(${SHUTTER.trailFadeFrom}, ${SHUTTER.trailFadeTo}, reach);

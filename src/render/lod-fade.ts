@@ -92,9 +92,17 @@ float lodNoise(vec2 pixel) {
 const FRAGMENT_DISCARD = `#include <clipping_planes_fragment>
 if ((lodNoise(floor(gl_FragCoord.xy)) < vLodWeight) != (uLodSide > 0.5)) discard;`;
 
+const COVERAGE_DISCARD = `#include <clipping_planes_fragment>
+float lodPattern = lodNoise(floor(gl_FragCoord.xy));
+float lodCoverage = 1.0;
+if (uLodSamples > 1.0) {
+  lodCoverage = floor(vLodWeight * uLodSamples + lodPattern) / uLodSamples;
+  if (lodCoverage <= 0.0) discard;
+} else if (lodPattern >= vLodWeight) discard;`;
+
 export const lodSideValue = (side: LodSide): number => (side === 'near' ? 1 : 0);
 
-export function patchLodShader(shader: LodShader, side: LodSide, uniforms: LodUniforms, classified = false): void {
+export function patchLodShader(shader: LodShader, side: LodSide, uniforms: LodUniforms, classified = false, samples?: THREE.IUniform<number>): void {
   shader.uniforms.uLodCentre = uniforms.centre;
   shader.uniforms.uLodEnds = uniforms.ends;
   shader.uniforms.uLodWidth = uniforms.width;
@@ -104,7 +112,13 @@ export function patchLodShader(shader: LodShader, side: LodSide, uniforms: LodUn
     .replace('#include <begin_vertex>', vertexWeight(classified));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', FRAGMENT_DECLARATIONS)
-    .replace('#include <clipping_planes_fragment>', FRAGMENT_DISCARD);
+    .replace('#include <clipping_planes_fragment>', samples ? COVERAGE_DISCARD : FRAGMENT_DISCARD);
+  if (samples) {
+    shader.uniforms.uLodSamples = samples;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLodSamples;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = lodCoverage;');
+  }
 }
 
 export function lodGlide(current: number, target: number, step: number): number {
@@ -146,13 +160,24 @@ export function createLodFade(width: number, end: number, clock: LodClock = syst
       extent.high.copy(ends).max(target);
     },
     apply(material, side, classified = false) {
+      const coverage = classified && side === 'near' && !material.transparent && !material.alphaTest
+        && !material.alphaToCoverage && material instanceof THREE.MeshStandardMaterial;
+      const samples = coverage ? { value: 0 } : undefined;
+      if (samples) {
+        const prepare = material.onBeforeRender.bind(material);
+        material.alphaToCoverage = true;
+        material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
+          prepare(renderer, scene, camera, geometry, object, group);
+          samples.value = renderer.getRenderTarget()?.samples ?? 0;
+        };
+      }
       const previous = material.onBeforeCompile.bind(material);
       const previousKey = material.customProgramCacheKey.bind(material);
       material.onBeforeCompile = (shader, renderer) => {
         previous(shader, renderer);
-        patchLodShader(shader, side, uniforms, classified);
+        patchLodShader(shader, side, uniforms, classified, samples);
       };
-      material.customProgramCacheKey = () => `${previousKey()}|lod${classified ? '-classified' : ''}`;
+      material.customProgramCacheKey = () => `${previousKey()}|lod${classified ? '-classified' : ''}${coverage ? '-coverage' : ''}`;
       material.needsUpdate = true;
       return material;
     },
