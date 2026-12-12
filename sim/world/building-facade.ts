@@ -1,3 +1,4 @@
+import { porchObstacles } from './porches.ts';
 import { WARD } from './hospital.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
@@ -210,7 +211,7 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
 export function buildingTrimObstacles(world: WorldLayout) {
   return world.blocks.filter(isProceduralBuilding).flatMap((block) => {
     const frontage = buildingFrontage(world, block);
-    return buildingFaces(frontage).flatMap((face) => {
+    const trim = buildingFaces(frontage).flatMap((face) => {
       const { yaw, depth } = face;
       const sine = M.sin(yaw), cosine = M.cos(yaw);
       return facadeTrim(block, face, frontage.height, frontage.form).map(({ u, y, outset, size: [width, height, length] }) => {
@@ -224,5 +225,7 @@ export function buildingTrimObstacles(world: WorldLayout) {
         };
       });
     });
+    const home = world.homes.get(block);
+    return home ? [...trim, ...porchObstacles(home, frontage.form)] : trim;
   });
 }

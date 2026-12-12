@@ -8,12 +8,14 @@ export const BEACH_SAND = {
   patchMetres: 41,
   patch: [0.12, 0.36],
   dryEdge: [0.3, 0.6],
-  share: 0.92,
+  share: 0.81,
+  setback: [0.055, 0.155],
+  apronShare: 0.17,
   shadeMip: 6.5,
   shadeRange: [0.45, 1.5],
   contrast: [1.25, 2.4],
   contrastFootprint: [0.004, 0.03],
-  normalShare: 1.75,
+  normalShare: 1.03,
   dryRoughness: [0.64, 0.98],
   dampRoughness: [0.11, 0.36],
   specularIntensity: 0.48,
@@ -42,7 +44,8 @@ vec2 trampleUv(vec2 point) {
 float sandTrample(vec2 point, float dampness) {
   float patches = sandNoise(point / ${glsl(BEACH_SAND.patchMetres)}) * 0.7 + sandNoise(point / ${glsl(BEACH_SAND.patchMetres / 3)} + 17.0) * 0.3;
   float dry = 1.0 - smoothstep(${glsl(BEACH_SAND.dryEdge[0])}, ${glsl(BEACH_SAND.dryEdge[1])}, dampness);
-  return smoothstep(${glsl(BEACH_SAND.patch[0])}, ${glsl(BEACH_SAND.patch[1])}, patches) * dry * ${glsl(BEACH_SAND.share)};
+  float inland = mix(${glsl(BEACH_SAND.apronShare)}, 1.0, smoothstep(${BEACH_SAND.setback.map(glsl).join(', ')}, dampness));
+  return inland * smoothstep(${glsl(BEACH_SAND.patch[0])}, ${glsl(BEACH_SAND.patch[1])}, patches) * dry * ${glsl(BEACH_SAND.share)};
 }
 vec3 sandTrampleColour(vec3 colour, vec2 point, float trample, float dampness) {
   vec2 uv = trampleUv(point);

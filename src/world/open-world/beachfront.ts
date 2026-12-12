@@ -1,4 +1,6 @@
 import { ACCESS, CAFE_SIGN, type planBeachAccess } from '../../../sim/world/beach-access.ts';
+import { coastalRosette } from './coastal-rosette.ts';
+import { porchLayout, PORCH } from '../../../sim/world/porches.ts';
 import { buildPierRails } from './pier-rails.ts';
 import { propInstances } from './prop-instances.ts';
 export { coveBeachAccess, publicBeachAccess, type BeachAccess } from '../../../sim/world/beach-access.ts';
@@ -26,7 +28,8 @@ const LOT = {
   picketSpacing: 0.16, faceOffset: 0.056, picketDepth: 0.024, picketGap: 0.012, baseGap: 0.034, railFractions: [0.24, 0.7], railDepth: 0.092,
   driveway: [3.1, 4.05, 4.7],
   drivewayInset: 2.55,
-  roadBuffer: 1.7,
+  roadBuffer: -0.65,
+  yardSink: -0.014,
   deckShare: 0.72,
   deckHeight: 0.14,
   plankEvery: 0.19,
@@ -47,11 +50,13 @@ const LOT = {
   entrySetback: 0.98,
   mulchDepth: 0.045,
   mulchWidth: 1.98,
-  mulchTints: [0x8e8069, 0x9b947c, 0x78855f],
-  frontBedShare: 0.31,
+  mulchTints: [0xcdb795, 0xd5c9aa, 0xbcb58a],
+  frontBedShift: 1.36, spacing: 0.68, bladeHeight: 0.65, bladeWidth: 1.06,
+  pavingJoint: 0.022, panelLength: 1.77, pavement: [0xbfb7ae, 0xc1b7a5, 0xc8bdae],
+  plants: [0xfff6dd, 0xfffbff, 0xefddab], hardware: 0x282822, rim: 0x8b8a7f, stencil: 0xe5d5a2,
   frontBedLength: [3.9, 5.2],
-  coastalPebble: [0.21, 0.62],
   coastalTufts: [0.28, 0.73],
+  coastalPebble: [0.21, 0.62],
   shoreDetailCount: 190,
   shoreDetailMargin: 9,
   shoreBuffer: 23,
@@ -86,7 +91,7 @@ function item(list: BoxList, x: number, y: number, z: number, size: Size, tint: 
   list.push({ x, y, z, size, yaw, tint, prop });
 }
 
-function seated(list: readonly TintedBox[], height: (x: number, z: number) => number, dropBuried = false, halfHeight: number = SEAT.boxHalfHeight): TintedBox[] {
+function seated(list: readonly TintedBox[], height: (x: number, z: number) => number, dropBuried = false, halfHeight: number = SEAT.boxHalfHeight, clearance: number = SEAT.clearance): TintedBox[] {
   return list.flatMap((box) => {
     const [width, tall, depth] = box.size;
     const cos = Math.cos(box.yaw), sin = Math.sin(box.yaw);
@@ -99,7 +104,7 @@ function seated(list: readonly TintedBox[], height: (x: number, z: number) => nu
     }
     if (dropBuried && ground > box.y + tall / 2) return [];
     if (box.prop) return [box];
-    const need = ground + SEAT.clearance - (box.y - tall * halfHeight);
+    const need = ground + clearance - (box.y - tall * halfHeight);
     return [{ ...box, y: box.y + need }];
   });
 }
@@ -203,7 +208,7 @@ function fence(pieces: BoxList, prop: LooseProp, tint: number, end: boolean) {
   }
 }
 
-function furnishLot(world: World, lot: BeachLotLayout, index: number, pavers: BoxList, timber: BoxList, bins: LotBin[], plants: BoxList, yard: BoxList): void {
+function furnishLot(world: World, lot: BeachLotLayout, index: number, pavers: BoxList, timber: BoxList, bins: LotBin[], plants: BoxList, yard: BoxList, agaves: BoxList, sandHeight: (x: number, z: number) => number): void {
   const { block, style, side, panels, planter, bin } = lot;
   const drivewayWidth = LOT.driveway[style] ?? LOT.driveway[0];
   const deckDepth = LOT.rearDepth[style] ?? LOT.rearDepth[0];
@@ -211,24 +216,48 @@ function furnishLot(world: World, lot: BeachLotLayout, index: number, pavers: Bo
   const x = (block.minX + block.maxX) / 2, span = block.maxX - block.minX;
   const laneX = side > 0 ? block.maxX - LOT.drivewayInset : block.minX + LOT.drivewayInset;
   const driveFrom = Math.max(sandStartAt(world, laneX - drivewayWidth / 2), sandStartAt(world, laneX + drivewayWidth / 2)) + LOT.roadBuffer;
-  if (driveFrom < block.minZ) {
-    const length = block.minZ - driveFrom;
-    item(pavers, laneX, 0.043, driveFrom + length / 2, [drivewayWidth, 0.086, length], LOT.concrete);
-  }
   const home = world.homes.get(block);
-  if (home) {
-    const entryX = home.x + home.entry.x * Math.cos(home.yaw) + home.depth / 2 * Math.sin(home.yaw);
-    for (let z = block.minZ - LOT.entrySetback; z > driveFrom; z -= LOT.pathGap) {
-      item(pavers, entryX, LOT.pathSlab[1] / 2, z, LOT.pathSlab, LOT.concrete, (Math.round(z / LOT.pathGap) % 3 - 1) * 0.018);
+  const porch = home && porchLayout(home, world.facades.get(block)?.form ?? 0);
+  const entryX = home ? home.x + home.entry.x * Math.cos(home.yaw) + home.depth / 2 * Math.sin(home.yaw) : x;
+  const approach = block.minZ - (porch?.depth ?? LOT.entrySetback) - PORCH.tread - LOT.pavingJoint;
+  const crosses = porch && Math.abs(laneX - entryX) < (drivewayWidth + porch.width) / 2;
+  const driveTo = crosses ? approach : block.minZ;
+  const count = Math.ceil((driveTo - driveFrom) / LOT.panelLength);
+  for (let i = 0; i < count; i++) {
+    const length = (driveTo - driveFrom) / count;
+    if (length > LOT.pavingJoint) item(pavers, laneX, 0.043, driveTo - length * (i + 0.5),
+      [drivewayWidth, 0.086, length - LOT.pavingJoint], LOT.pavement[(i + style) % LOT.pavement.length] ?? LOT.concrete);
+  }
+  const shared = (drivewayWidth + LOT.pathSlab[0]) / 2 - Math.abs(entryX - laneX);
+  if (home && shared < LOT.pathSlab[0]) {
+    const width = LOT.pathSlab[0] - Math.max(0, shared + LOT.pavingJoint);
+    for (let z = approach - LOT.pathSlab[2] / 2; z > driveFrom && width > LOT.pavingJoint; z -= LOT.pathGap) {
+      item(pavers, entryX - side * (LOT.pathSlab[0] - width) / 2, LOT.pathSlab[1] / 2, z, [width, LOT.pathSlab[1], LOT.pathSlab[2]], LOT.concrete);
     }
   }
-  const bedX = x - side * span * LOT.frontBedShare;
-  const bedLength = LOT.frontBedLength[style % LOT.frontBedLength.length] ?? LOT.frontBedLength[0];
+  const bedX = x - Math.sign(entryX - x) * LOT.frontBedShift;
+  const bedLength = Math.min(block.minZ - LOT.entrySetback - driveFrom, LOT.frontBedLength[style % LOT.frontBedLength.length] ?? LOT.frontBedLength[0]);
   const bedZ = block.minZ - bedLength / 2 - LOT.entrySetback;
-  item(yard, bedX, LOT.mulchDepth / 2, bedZ, [LOT.mulchWidth, LOT.mulchDepth, bedLength], LOT.mulchTints[style] ?? LOT.mulchTints[0], block.tone * 0.13);
-  for (const [i, spread] of ACCESS.grassesAt.entries()) {
-    const size = LOT.coastalTufts[0] + block.tone * (LOT.coastalTufts[1] - LOT.coastalTufts[0]);
-    item(plants, bedX + (i - 1) * 0.26, size * 0.41, bedZ + bedLength * (spread - 0.5), [size * 1.5, size, size], LOT.shrubs[i] ?? LOT.shrubs[0], 2.3 * i);
+  const random = seededRandom(index + world.map.seed);
+  if (bedLength > LOT.spacing) {
+    const surface: BoxList = [];
+    item(surface, bedX, LOT.mulchDepth / 2, bedZ, [LOT.mulchWidth, LOT.mulchDepth, bedLength], LOT.mulchTints[style] ?? LOT.mulchTints[0]);
+    const [bed] = seated(surface, sandHeight, false, SEAT.boxHalfHeight, LOT.yardSink);
+    if (!bed) throw new Error('Missing planting bed');
+    yard.push(bed);
+    const root = bed.y + LOT.mulchDepth / 2 + LOT.yardSink;
+    const rows = Math.floor(bedLength / LOT.spacing);
+    for (let i = 0; i < rows; i++) {
+      const size = 0.62 + random() * 0.68;
+      const px = bedX + (i % 2 ? 1 : -1) * (0.23 + random() * 0.26);
+      const pz = bedZ + bedLength * ((i + 0.5) / rows - 0.5);
+      const w = size * LOT.bladeWidth;
+      item(agaves, px, root, pz, [w, size * LOT.bladeHeight, w], LOT.plants[(i + index) % LOT.plants.length] ?? LOT.plants[0], random() * Math.PI);
+      if (i % 3 !== style) {
+        const h = (0.39 + random() * 0.31) * size;
+        item(plants, 2 * bedX - px, root + h * 0.48, pz, [h * 1.47, h, h * 1.24], LOT.shrubs[i % LOT.shrubs.length] ?? LOT.shrubs[0], random() * Math.PI);
+      }
+    }
   }
   const planks = Math.round(deckDepth / LOT.plankEvery), plankWidth = deckDepth / planks;
   for (let p = 0; p < planks; p++) {
@@ -249,6 +278,14 @@ function furnishLot(world: World, lot: BeachLotLayout, index: number, pavers: Bo
     const pieces: BoxList = [];
     item(pieces, bin.x, LOT.binSize[1] / 2, bin.z, LOT.binSize, LOT.bins[style] ?? LOT.bins[0]);
     item(pieces, bin.x, LOT.binSize[1] + LOT.binLid[1] / 2, bin.z, LOT.binLid, LOT.bins[0]);
+    for (const side of [-1, 1]) {
+      item(pieces, bin.x + side * 0.273, 0.129, bin.z + 0.272, [0.11, 0.21, 0.133], LOT.hardware);
+      item(pieces, bin.x + side * 0.269, 0.522, bin.z - 0.335, [0.029, 0.872, 0.034], LOT.bins[0]);
+      item(pieces, bin.x + side * 0.234, 1.042, bin.z - 0.365, [0.141, 0.083, 0.029], LOT.hardware);
+    }
+    item(pieces, bin.x, 0.931, bin.z - 0.343, [0.66, 0.057, 0.044], LOT.hardware);
+    item(pieces, bin.x, 0.73, bin.z - 0.339, [0.255, 0.182, 0.012], LOT.stencil);
+    for (let line = 0; line < 3; line++) item(pieces, bin.x, 0.773 - line * 0.042, bin.z - 0.347, [0.183 - line * 0.022, 0.016, 0.006], LOT.rim);
     bins.push({ prop: bin, pieces });
   }
 }
@@ -325,8 +362,8 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   const group = new THREE.Group();
   group.name = 'Malibu beachfront parcels';
   const pavers: BoxList = [], timber: BoxList = [], hardware: BoxList = [], plants: BoxList = [], yard: BoxList = [], stones: BoxList = [];
-  const bins: LotBin[] = [];
-  world.scenery.beachLots.forEach((lot, index) => furnishLot(world, lot, index, pavers, timber, bins, plants, yard));
+  const bins: LotBin[] = [], agaves: BoxList = [];
+  world.scenery.beachLots.forEach((lot, index) => furnishLot(world, lot, index, pavers, timber, bins, plants, yard, agaves, sandHeight));
   const access = world.scenery.access;
   const moving = propInstances(world);
   buildAccessWays(moving, group, access, pavers, hardware, plants, sandHeight);
@@ -371,7 +408,7 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
       item(plants, x, tuft * 0.36, z, [tuft * 2.1, tuft, tuft * 1.22], LOT.shrubs[i % LOT.shrubs.length] ?? LOT.shrubs[0], theta);
     }
   }
-  const slabs = seated(pavers, sandHeight);
+  const slabs = seated(pavers, sandHeight, false, SEAT.boxHalfHeight, LOT.yardSink);
   const ground = batch('Beachfront pavers and planters', slabs, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
   const cedar = beachTimber();
   const wood = batch('Weathered decks and privacy screens', timber, cedar);
@@ -382,7 +419,10 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   bindPieces(moving, timber, wood);
   bindPieces(moving, hardware, fittings);
   bindPieces(moving, plants, shrubs);
-  const yardBeds = batch('Coastal planting beds', seated(yard, sandHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.94 }));
+  const verge = batch('Garden agaves', agaves, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), coastalRosette());
+  verge.castShadow = true;
+  group.add(verge);
+  const yardBeds = batch('Coastal planting beds', yard, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.97, normalScale: new THREE.Vector2(0.45, 0.45) }));
   const cobbles = batch('Shingle above high water', seated(stones, sandHeight, false, SEAT.pebbleHalfHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
     new THREE.IcosahedronGeometry(0.5, 0));
   for (const surface of [ground, cobbles]) onGround(surface, 'lot');

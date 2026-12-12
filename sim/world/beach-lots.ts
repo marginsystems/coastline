@@ -17,7 +17,7 @@ export const BEACH_LOT = {
   sideBehind: 1.8,
   binSize: [0.64, 1.0, 0.67],
   binLid: [0.71, 0.095, 0.73],
-  binShare: 0.4,
+  binInset: 0.62,
   binAhead: 0.7,
   binlessStyle: 1,
 } as const;
@@ -61,7 +61,7 @@ export function planBeachLots(blocks: readonly Block[], ground: (x: number, z: n
     };
     const [binWidth, binHeight, binDepth] = BEACH_LOT.binSize;
     const bin: LooseProp | null = style === BEACH_LOT.binlessStyle ? null : {
-      kind: 'loose', model: 'lot-bin', x: x - side * span * BEACH_LOT.binShare, y: 0, z: block.minZ - binDepth * BEACH_LOT.binAhead, yaw: 0,
+      kind: 'loose', model: 'lot-bin', x: x - side * (span / 2 - BEACH_LOT.binInset), y: 0, z: block.minZ - binDepth * BEACH_LOT.binAhead, yaw: 0,
       halfWidth: binWidth / 2, halfLength: binDepth / 2, height: binHeight + BEACH_LOT.binLid[1],
     };
     return { block, style, side, panels, planter, bin };

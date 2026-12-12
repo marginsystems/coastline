@@ -13,6 +13,7 @@ import { surfaceMaps } from '../surfaces.ts';
 import { PANE_BROKEN_ATTRIBUTE, ROOM_ACTIVITY_ATTRIBUTE, townWindowMaterials } from './town-window-materials.ts';
 import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './facade-glass-hit.ts';
 import { createGlassShards } from './glass-shards.ts';
+import { beachTimber } from './beach-timber.ts';
 import { buildHomeInterior } from './home-interiors.ts';
 import { shopSignMaterial, SHOP_SIGN } from './shop-signs.ts';
 import { pavingMaterial } from './shop-paving.ts';
@@ -26,8 +27,7 @@ import type { BalconyDoor } from './coastal-people.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
-import { coastalHomeByForm, coastalRoof, entrance, porch, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
-
+import { coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
@@ -104,7 +104,6 @@ export const BUILDINGS = {
   facadeShardClearance: 0.012,
   facadePaneWallGap: 0.22,
 } as const;
-
 interface BuildingDetail {
   readonly block: Block;
   readonly facadePanes: readonly Piece[];
@@ -116,8 +115,7 @@ interface BuildingDetail {
 }
 type Pieces = Record<MaterialKey, Piece[]>;
 const isPane = (kind: MaterialKey): boolean => kind === 'lit' || kind === 'glass' || kind === 'interior';
-const isFrame = ({ kind }: Piece): boolean => kind === 'wall' || kind === 'metal' || kind === 'stucco' || kind === 'brick';
-
+const isFrame = ({ kind }: Piece): boolean => kind === 'timber' || kind === 'wall' || kind === 'metal' || kind === 'stucco' || kind === 'brick';
 function isWallBackedPane(piece: Piece, block: Block): boolean {
   if (!(isPane(piece.kind) || piece.kind === 'window') || piece.pitch) return false;
   const nx = Math.sin(piece.yaw), nz = Math.cos(piece.yaw);
@@ -125,16 +123,14 @@ function isWallBackedPane(piece: Piece, block: Block): boolean {
   const position = Math.abs(nx) > 0.5 ? piece.x : piece.z;
   return Math.abs(position - edge) < BUILDINGS.facadePaneWallGap;
 }
-const empty = (): Pieces => ({ wall: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
-
+const empty = (): Pieces => ({ wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
 const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => {
   const colours = BUILDINGS.walls[kind];
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
 };
-
 function facade(
   out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, block: Block, frontage: ReturnType<typeof buildingFrontage>,
-  side: ReturnType<typeof buildingFaces>[number], homeEntry: number | undefined, wallTint: number, units: readonly ShopUnit[] | null,
+  side: ReturnType<typeof buildingFaces>[number], wallTint: number, units: readonly ShopUnit[] | null,
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
   const { face, span, depth, yaw, entryWidth } = side;
@@ -412,7 +408,6 @@ function facade(
     }
   }
   if (front && home) {
-    porch(add, home, homeEntry ?? bayCentre(entryColumn), span, floorHeight, bay);
     rainGutter(add, span, appliedHeight, home.trim, tone < BUILDINGS.gutterSideSwitch ? -1 : 1);
   }
 }
@@ -454,6 +449,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const firedBrick = (kind === 'warehouse' || kind === 'shop') && (look?.finish ?? 0) % 2 === 1;
     const finish = firedBrick ? 'brick' : (kind === 'office' || kind === 'house' || kind === 'cafe') && (look?.finish ?? 0) % 2 === 0 ? 'stucco' : 'wall';
     if (rooms) {
+      for (const part of rooms.porch) shell[part.kind].push(part);
       for (const piece of rooms.shell) shell[finish].push({ ...piece, kind: finish });
     } else if (storefront) {
       for (const part of storefront.wall) {
@@ -505,7 +501,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
       const units = shops.faces.get(block)?.get(quarter) ?? null;
-      facade(pieces, near, balconies, windowParts, block, frontage, side, homePlan?.entry.x, tint, units);
+      facade(pieces, near, balconies, windowParts, block, frontage, side, tint, units);
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
@@ -562,7 +558,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     window: displayGlass,
     interior: interior.material,
     crack: makeDecal('crack'), mark: makeDecal('mark'), mural: makeDecal('mural'),
-    paving: pavingMaterial(),
+    paving: pavingMaterial(), timber: beachTimber(),
   };
   const box = new THREE.BoxGeometry(), decal = new THREE.PlaneGeometry();
   const roofs = { roof: roofGeometry('roof'), 'hip-roof': roofGeometry('hip-roof'), 'shed-roof': roofGeometry('shed-roof') };
@@ -595,7 +591,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     mesh.name = `Town ${distant ? 'shell' : 'detail'} ${kind}`;
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    mesh.castShadow = !isDecal && distant && (kind === 'wall' || kind === 'stucco' || kind === 'brick' || kind === 'metal' || shared !== box);
+    mesh.castShadow = !isDecal && distant && (kind === 'wall' || kind === 'timber' || kind === 'stucco' || kind === 'brick' || kind === 'metal' || shared !== box);
     if (isDecal) {
       overlays.push(mesh);
       mesh.layers.set(UNREFLECTED_LAYER);
