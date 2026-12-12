@@ -36,6 +36,14 @@ test('createWorldPassByTracker fires stereo pass-by once per pass and rearms aft
   oncoming.z = 1.0;
   const second = tracker.step(true, 0, 0, 0, 30, 1, 0, [oncoming]);
   assert.ok(second, 'rearms after leaving separation radius');
+
+  const dualTracker = createWorldPassByTracker();
+  const nearCar = { x: -2.0, z: 1.0, yaw: Math.PI, speed: 20 };
+  const widerCar = { x: 4.5, z: 1.0, yaw: Math.PI, speed: 20 };
+  const loudest = dualTracker.step(true, 0, 0, 0, 30, 1, 0, [nearCar, widerCar]);
+  assert.ok(loudest && loudest.pan < 0, 'emits loudest car first');
+  const remaining = dualTracker.step(true, 0, 0, 0, 30, 1, 0, [nearCar, widerCar]);
+  assert.ok(remaining && remaining.pan > 0, 'does not drop second simultaneous pass-by');
 });
 
 test('createStormThunderTracker stays quiet in clear weather and fires muffled thunder under shelter', () => {

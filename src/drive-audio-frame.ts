@@ -97,9 +97,10 @@ export function createDriveAudioCoordinator(audio: GameAudio): DriveAudioCoordin
 
       if (activeDrive && s.heroVeh && smoothDraft > DRIVE_AUDIO_FRAME.draftActiveThreshold && !s.heroVeh.car.boosting) {
         s.heroVeh.car.boost = Math.min(1, s.heroVeh.car.boost + smoothDraft * WEATHER_AUDIO.draftBoostGainPerSec * s.dt);
-        const maxDraftSpeed = CAR.topSpeed + DRAFT.topSpeedBonus;
-        if (s.lastCarInput.throttle > DRIVE_AUDIO_FRAME.draftMinThrottle && s.heroVeh.car.speed < maxDraftSpeed) {
-          const pull = smoothDraft * WEATHER_AUDIO.draftAccelBonusMps2 * s.dt;
+        const maxDraftSpeed = CAR.topSpeed + smoothDraft * DRAFT.topSpeedBonus;
+        const headroom = maxDraftSpeed - s.heroVeh.car.speed;
+        if (s.lastCarInput.throttle > DRIVE_AUDIO_FRAME.draftMinThrottle && headroom > 0) {
+          const pull = Math.min(headroom, smoothDraft * WEATHER_AUDIO.draftAccelBonusMps2 * s.dt);
           s.heroVeh.car.vx += Math.sin(s.heroVeh.car.yaw) * pull;
           s.heroVeh.car.vz += Math.cos(s.heroVeh.car.yaw) * pull;
         }

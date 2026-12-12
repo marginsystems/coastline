@@ -97,6 +97,7 @@ export function createWorldPassByTracker(): WorldPassByTracker {
       const rx = fz;
       const rz = -fx;
       let best: TrafficPassByCue | null = null;
+      let bestCar: TrafficActorLike | null = null;
       for (const car of traffic) {
         if (car.wrecked) continue;
         const dx = car.x - playerX;
@@ -115,7 +116,6 @@ export function createWorldPassByTracker(): WorldPassByTracker {
         const oncoming = dot < -0.25;
         const relSpeed = oncoming ? playerSpeed + car.speed : Math.abs(playerSpeed - car.speed * Math.max(0, dot));
         if (relSpeed < WEATHER_AUDIO.passByMinRelSpeed) continue;
-        passed.add(car);
         const speedShare = clamp(
           (relSpeed - WEATHER_AUDIO.passByMinRelSpeed) / (WEATHER_AUDIO.passByFullRelSpeed - WEATHER_AUDIO.passByMinRelSpeed),
           0.2,
@@ -128,8 +128,10 @@ export function createWorldPassByTracker(): WorldPassByTracker {
         const pan = computeStereoPan(car.x, car.z, playerX, playerZ, rightX, rightZ);
         if (!best || volume > best.volume) {
           best = { volume, rate, pan, oncoming };
+          bestCar = car;
         }
       }
+      if (bestCar) passed.add(bestCar);
       return best;
     },
   };
