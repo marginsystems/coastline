@@ -68,10 +68,18 @@ export const finiteChannel = (channel: string, ceiling: number): string => `( ${
 export const finiteRgb = (name: string, ceiling: number = HDR_CEILING): string => `vec3( ${finiteChannel(`${name}.r`, ceiling)}, ${finiteChannel(`${name}.g`, ceiling)}, ${finiteChannel(`${name}.b`, ceiling)} )`;
 export const BLOOM_FINITE_GUARD = `texel = vec4( ${finiteRgb('texel')}, ${finiteChannel('texel.a', 1)} );`;
 
+const BLOOM_LUMINANCE = 'float v = luminance( texel.xyz );';
+const BLOOM_EXCESS = 'texel.rgb *= clamp((v - luminosityThreshold) / max(v, 0.00001), 0.0, 1.0);';
+
 export function guardedHighPass(fragmentShader: string): string {
-  if (fragmentShader.includes(BLOOM_FINITE_GUARD)) return fragmentShader;
-  if (!fragmentShader.includes(BLOOM_TEXEL_READ)) throw new Error('the bloom high pass no longer reads tDiffuse into texel');
-  return fragmentShader.replace(BLOOM_TEXEL_READ, `${BLOOM_TEXEL_READ}\n${BLOOM_FINITE_GUARD}`);
+  const read = fragmentShader.indexOf(BLOOM_TEXEL_READ);
+  if (read < 0 || fragmentShader.indexOf(BLOOM_LUMINANCE) < read) {
+    throw new Error('the bloom high pass no longer reads and measures tDiffuse in order');
+  }
+  const finite = fragmentShader.includes(BLOOM_FINITE_GUARD) ? fragmentShader :
+    fragmentShader.replace(BLOOM_TEXEL_READ, `${BLOOM_TEXEL_READ}\n${BLOOM_FINITE_GUARD}`);
+  return finite.includes(BLOOM_EXCESS) ? finite :
+    finite.replace(BLOOM_LUMINANCE, `${BLOOM_LUMINANCE}\n${BLOOM_EXCESS}`);
 }
 
 export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTexture | null = null, near = 0.3, far = 1600, shutter = new CameraShutter(), air = new CoastalAir()): LensShader {

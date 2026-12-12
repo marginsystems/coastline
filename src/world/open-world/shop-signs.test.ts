@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SHOP_SIGN_NAMES } from '../../../sim/world/shop-catalog.ts';
-import { SHOP_SIGN, addressCell, addressTile, signRows } from './shop-signs.ts';
+import { SHOP_SIGN, addressCell, addressTile, signGlow, signRows, signStyle } from './shop-signs.ts';
 
 test('each address locates a distinct subcell without resizing shop lettering or door plaques', () => {
   const { cellWidth, cellHeight, columns, aspect, plaquesPerCell } = SHOP_SIGN;
@@ -17,4 +17,11 @@ test('each address locates a distinct subcell without resizing shop lettering or
   }
   assert.equal(positions.size, homes);
   assert.ok(signRows(homes) < Math.ceil((SHOP_SIGN_NAMES.length + homes / plaquesPerCell) / columns));
+});
+
+test('painted signs keep the original night lighting and low daytime emission', () => {
+  assert.equal(signGlow(0), SHOP_SIGN.emissive * 1.4);
+  assert.ok(signGlow(1) <= 0.025);
+  assert.ok(signGlow(0.5) < signGlow(0) && signGlow(0.5) > signGlow(1));
+  assert.notEqual(signStyle('records', 64), signStyle('bakery', 0));
 });

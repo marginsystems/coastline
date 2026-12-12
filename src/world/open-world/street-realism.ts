@@ -266,7 +266,7 @@ export function buildStreetRealism(world: World) {
   group.name = 'Malibu hyper-realism street details';
   const timeUniform: THREE.IUniform<number> = { value: 0 };
 
-  const galvMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a4, roughness: 0.44, metalness: 0.72 });
+  const galvMat = new THREE.MeshStandardMaterial({ color: 0x899191, roughness: 0.79, metalness: 0.52 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.68 });
   const darkVoidMat = new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.98, metalness: 0 });
   const concreteHoodMat = new THREE.MeshStandardMaterial({
@@ -291,7 +291,7 @@ export function buildStreetRealism(world: World) {
       (spot) => m4(spot.x, spot.y, spot.z, spot.yaw, spot.tiltX, spot.tiltZ));
     const { plate, face } = signPlate(kind);
     const texture = kind === 'pedestrian' ? makePedXingTexture() : makeSignTexture(kind);
-    const enamel = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.49, metalness: 0.09 });
+    const enamel = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.82, metalness: 0.03 });
     signs.batch(hardware, zinc, 'Perforated steel signposts').castShadow = true;
     signs.batch(plate.translate(0, STREET_REALISM.signHeight, 0), galvMat, 'Pressed aluminium sign backs').castShadow = true;
     signs.batch(face.translate(0, STREET_REALISM.signHeight, 0), enamel, 'Street signs (' + kind + ')');

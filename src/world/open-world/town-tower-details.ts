@@ -1,8 +1,51 @@
 import * as THREE from 'three';
+import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { mod, smoothstep } from '../../../sim/math.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { TOWN_TOWERS, type TowerPart, type TownTowerLayout } from './town-tower-plan.ts';
+
+const PARAPET = {
+  sheetWidth: 1.26, mullion: 0.021, rail: 0.052, base: 0.09, band: 0.016,
+  panels: [0.088, 0.16, 0.18], aluminium: [0.42, 0.40, 0.36], roughness: 0.34,
+} as const;
+
+function cladParapets(mesh: THREE.InstancedMesh, parts: readonly TowerPart[], material: THREE.MeshStandardMaterial): void {
+  const courses = Float32Array.from(parts, part => part.panelRun
+    ? Math.max(1, Math.round(part.panelRun / PARAPET.sheetWidth)) : 0);
+  mesh.geometry.setAttribute('aSheets', new THREE.InstancedBufferAttribute(courses, 1));
+  material.customProgramCacheKey = () => 'tower-parapets';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aSheets;
+        varying vec2 vSheet;
+        flat varying float vGuard;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        vec3 extent = vec3(length(instanceMatrix[0].xyz), 0.0, length(instanceMatrix[2].xyz));
+        float run = abs(normal.x) > 0.5 ? extent.z : extent.x;
+        vGuard = step(0.5, aSheets) * step(max(extent.x, extent.z), run) * (1.0 - abs(normal.y));
+        vSheet = vec2(uv.x * aSheets, uv.y);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vSheet;
+        flat varying float vGuard;
+        ${PIXEL_STRIPE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 footprint = fwidth(vSheet);
+        float seam = 1.0 - stripeCoverage(abs(fract(vSheet.x) - 0.5), 0.5 - ${PARAPET.mullion}, footprint.x);
+        float cap = stripeCoverage(1.0 - vSheet.y, ${PARAPET.rail}, footprint.y);
+        float plinth = stripeCoverage(vSheet.y, ${PARAPET.base}, footprint.y);
+        float bead = stripeCoverage(abs(vSheet.y - 0.83), ${PARAPET.band}, footprint.y);
+        vec3 panel = vec3(${PARAPET.panels.join(', ')}) * (0.6 + 0.7 * vSheet.y);
+        panel += diffuseColor.rgb * 0.56;
+        vec3 sill = vec3(${PARAPET.aluminium.join(', ')});
+        vec3 mounted = mix(panel, sill, max(max(seam, bead), max(cap, plinth)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mounted, vGuard);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, ${PARAPET.roughness}, vGuard);`);
+  };
+}
 
 export function towerMotion(seconds: number, period: number, phase: number, dwell: number): number {
   const cycle = mod(seconds / period + phase, 1);
@@ -25,7 +68,7 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
     mesh.setMatrixAt(index, matrix.compose(position.set(x, y, z), rotation, scale.set(...part.size)));
   };
   const batch = (name: string, parts: readonly TowerPart[], surface: THREE.Material): THREE.InstancedMesh => {
-    const mesh = new THREE.InstancedMesh(geometry, surface, parts.length);
+    const mesh = new THREE.InstancedMesh(surface === material ? geometry.clone() : geometry, surface, parts.length);
     mesh.name = name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -39,7 +82,9 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
   const lifts = batch('Malibu exterior elevator cars', layout.lifts.map(({ cabin }) => cabin), metal);
   lifts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   lifts.frustumCulled = false;
-  group.add(buildingSunSource(batch('Malibu tower architecture and construction', layout.parts, material)), lifts);
+  const architecture = batch('Malibu tower architecture and construction', layout.parts, material);
+  cladParapets(architecture, layout.parts, material);
+  group.add(buildingSunSource(architecture), lifts);
   const booms = layout.cranes.map((crane) => {
     const boom = batch('Malibu construction crane jib', crane.jib, metal);
     boom.position.set(...crane.pivot);

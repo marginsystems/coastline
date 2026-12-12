@@ -47,6 +47,12 @@ test('tower balconies land on façade floor lines on both elevations', () => {
     }
   }
   assert.ok(matches > 0);
+  const guards = layout.parts.filter(part => part.panelRun !== undefined);
+  assert.equal(guards.length, matches * 2);
+  for (const part of guards) {
+    assert.equal(part.size[1], TOWER_BALCONY.rail);
+    assert.equal(part.panelRun, Math.max(part.size[0], part.size[2]));
+  }
 });
 
 test('the packed Cycles atlas has a guarded tile for every tower face', () => {
@@ -66,4 +72,21 @@ test('lift and crane motion rests at each end and is continuous across the loop'
     assert.equal(towerMotion(period, period, 0, dwell), 0);
     assert.ok(Math.abs(towerMotion(period / 4, period, 0, dwell) - 0.5) < 1e-10);
   }
+});
+
+test('tower cladding belongs to the block across all setbacks, independently of room seeds', () => {
+  const finishes = new Set<number>();
+  for (const tiers of layout.sections.values()) {
+    const first = tiers[0];
+    assert.ok(first);
+    assert.equal(first.finish, first.seed);
+    assert.ok(first.finish >= 0 && first.finish <= 1);
+    for (const tier of tiers.slice(1)) {
+      assert.equal(tier.finish, first.finish);
+      assert.equal(tier.facadeForm, first.facadeForm);
+      assert.notEqual(tier.seed, first.seed);
+    }
+    finishes.add(first.finish);
+  }
+  assert.ok(finishes.size > 1);
 });

@@ -66,6 +66,7 @@ export interface TowerBox {
   readonly yaw: number;
   readonly seed: number;
   readonly facadeForm?: number;
+  readonly finish?: number;
   readonly punched?: boolean;
   readonly occupied?: boolean;
   readonly crown: readonly [number, number, number];
@@ -84,13 +85,13 @@ interface TowerBake {
 const TOWER_VERTEX = `#include <common>
 #include <fog_pars_vertex>
 attribute float aSeed; attribute vec3 aCrown; attribute float aStreet; attribute float aStyle; attribute vec2 aWindowModule; attribute vec4 aOpening; attribute float aPunched;
-varying vec2 vWindow; varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
+varying vec2 vWindow; flat varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
 varying vec2 vCladding; varying float vStreet; varying float vFaceLight;
-varying vec4 vOpening; varying float vFacadeStyle;
+varying vec4 vOpening; flat varying float vFacadeStyle;
 varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
 #ifdef MALIBU_TOWERS
-attribute float aOccupied;
-varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied; varying vec3 vTowerWorld; varying vec3 vTowerBalcony;
+attribute vec2 aBuilding;
+varying vec2 vTowerBake; flat varying vec2 vTowerCells; flat varying vec2 vBuilding; varying vec3 vTowerWorld; flat varying vec3 vTowerBalcony;
 uniform vec4 uTowerGrid;
 #endif
 void main(){
@@ -105,7 +106,7 @@ void main(){
     vec2 corner = vec2(mod(tile, uTowerGrid.x), floor(tile / uTowerGrid.x)) * uTowerGrid.y;
     vTowerBake = (corner + uTowerGrid.z + uv * (uTowerGrid.y - 2.0 * uTowerGrid.z)) / uTowerGrid.w;
     vTowerCells = cells;
-    vOccupied = aOccupied;
+    vBuilding = aBuilding;
     float residential = max(1.0 - step(0.5, aStyle), step(1.5, aStyle) * (1.0 - step(2.5, aStyle)));
     float balconyOffset = mix(-${TOWER_BALCONY.offset}, ${TOWER_BALCONY.offset}, step(1.5, aStyle));
     float balconySpacing = max(${TOWER_BALCONY.minFloorSpacing.toFixed(1)}, ceil((cells.y - 1.0) / ${TOWER_BALCONY.maxRows.toFixed(1)}));
@@ -137,6 +138,19 @@ void main(){
 const WARM_DIM = 'vec3(1.0, 0.6, 0.28)';
 const WARM_BRIGHT = 'vec3(1.0, 0.85, 0.64)';
 const COOL_OFFICE = 'vec3(0.74, 0.87, 1.0)';
+const ELEVATION = {
+  punched: [0.15, 0.24, 0.86, 0.68],
+  terrace: [0.11, 0.16, 0.87, 0.86],
+  gallery: [0.12, 0.14, 0.92, 0.68],
+  ceramic: [0.19, 0.42, 0.49],
+  clay: [0.68, 0.34, 0.22],
+  bronze: [0.23, 0.18, 0.16],
+  coreRadius: 0.41,
+  lintel: 0.08,
+  slab: 0.045,
+  pier: 0.068,
+} as const;
+
 const SUN_SCREEN = {
   filter: [0.29, 0.78],
   column: 0.032,
@@ -155,13 +169,13 @@ const TOWER_FRAGMENT = `#include <common>
 uniform vec3 uWall; uniform vec3 uGlass; uniform vec3 uStreetGlow; uniform float uStreetGlowMetres; uniform float uWallSpread;
 uniform float uLit; uniform float uOfficeBoost; uniform float uOfficeShare; uniform float uDarkFloors; uniform float uGain; uniform float uCrownGain; uniform float uCrownMetres;
 uniform sampler2D uCladding; uniform float uDaylight;
-varying vec2 vWindow; varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
+varying vec2 vWindow; flat varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
 varying vec2 vCladding; varying float vStreet; varying float vFaceLight;
-varying vec4 vOpening; varying float vFacadeStyle;
+varying vec4 vOpening; flat varying float vFacadeStyle;
 varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
 #ifdef MALIBU_TOWERS
 uniform sampler2D uTowerLight; uniform float uTowerLightReady; uniform float uTowerSeconds; uniform float uTowerClouds;
-varying vec2 vTowerBake; varying vec2 vTowerCells; varying float vOccupied; varying vec3 vTowerWorld; varying vec3 vTowerBalcony;
+varying vec2 vTowerBake; flat varying vec2 vTowerCells; flat varying vec2 vBuilding; varying vec3 vTowerWorld; flat varying vec3 vTowerBalcony;
 ${BUILDING_SUN_SHADER}
 ${WINDOW_ACTIVITY_GLSL}
 #endif
@@ -182,29 +196,46 @@ void main(){
   float clustered = step(towerHash(vec2(wing + vSeed * 71.0, cell.y * 2.3)), max(office, ${SKYLINE.litClustering.toFixed(2)}));
   float occupancy = mix(roomSeed, wingSeed, clustered);
   float utilityFloor = (1.0 - step(0.5, mod(cell.y + floor(vSeed * 7.0), 7.0))) * step(5.0, cell.y);
-  float serviceBay = 1.0 - step(0.5, mod(cell.x + floor(vSeed * 12.0), mix(7.0, 5.0, step(1.5, vFacadeStyle))));
-  float utility = max(utilityFloor, serviceBay * mix(0.4, 1.0, office)) * (1.0 - vPunched);
-  float pierOffset = floor(vSeed * 5.0);
-  float pier = step(${(PUNCHED_FACADE.pierEvery - 1).toFixed(1)} - 0.5, mod(cell.x + pierOffset, ${PUNCHED_FACADE.pierEvery.toFixed(1)}));
-  float sideGap = vSide * step(0.5, mod(cell.x + pierOffset, 2.0));
-  float dropped = step(1.0 - mix(${PUNCHED_FACADE.dropout}, ${PUNCHED_FACADE.sideDropout}, vSide), towerHash(cell * 1.7 + vSeed * 53.0));
-  float blank = vPunched * max(max(mix(pier, 0.0, vSide), sideGap), dropped);
   float door = 0.0;
   #ifdef MALIBU_TOWERS
+    float finish = vBuilding.y;
+    float pierOffset = floor(finish * 5.0);
+    float bayGroup = 3.0 + floor(finish * 3.0);
+    float bayIndex = mod(cell.x + pierOffset, bayGroup);
+    float core = 1.0 - step(0.5, bayIndex);
+    float passage = 1.0 - step(0.5, mod(cell.x + pierOffset, 6.0));
+    float apartment = 1.0 - step(0.5, mod(vFacadeStyle, 2.0));
+    float horizontal = step(0.48, fract(finish * 3.0 + vFacadeStyle * 0.31));
+    float serviceBay = passage;
+    float utility = max(utilityFloor * (1.0 - apartment), passage * (1.0 - horizontal)) * (1.0 - vPunched);
+    float blank = vPunched * mix(core, passage, horizontal);
     float doorRow = step(vTowerBalcony.y, cell.y) * (1.0 - step(0.5, mod(cell.y, vTowerBalcony.y)));
     float doorSpan = abs((cell.x + 0.5) / vTowerCells.x - vTowerBalcony.x);
     float doorClearance = max(0.0, ${TOWER_BALCONY.widthShare / 2} - 0.5 / vTowerCells.x);
     door = vTowerBalcony.z * doorRow * step(doorSpan, doorClearance);
     vec2 activeRoom = floor(vTowerCells * vec2(0.28 + 0.38 * vSeed, 0.39 + 0.28 * vSeed));
     vec2 activeDistance = abs(cell - activeRoom);
-    float roomActive = vOccupied * (1.0 - step(0.5, max(activeDistance.x, activeDistance.y)));
+    float roomActive = vBuilding.x * (1.0 - step(0.5, max(activeDistance.x, activeDistance.y)));
     blank *= 1.0 - max(roomActive, door);
     utility *= 1.0 - max(roomActive, door);
+  #else
+    float serviceBay = 1.0 - step(0.5, mod(cell.x + floor(vSeed * 12.0), mix(7.0, 5.0, step(1.5, vFacadeStyle))));
+    float utility = max(utilityFloor, serviceBay * mix(0.4, 1.0, office)) * (1.0 - vPunched);
+    float pierOffset = floor(vSeed * 5.0);
+    float pier = step(${(PUNCHED_FACADE.pierEvery - 1).toFixed(1)} - 0.5, mod(cell.x + pierOffset, ${PUNCHED_FACADE.pierEvery.toFixed(1)}));
+    float sideGap = vSide * step(0.5, mod(cell.x + pierOffset, 2.0));
+    float dropped = step(1.0 - mix(${PUNCHED_FACADE.dropout}, ${PUNCHED_FACADE.sideDropout}, vSide), towerHash(cell * 1.7 + vSeed * 53.0));
+    float blank = vPunched * max(max(mix(pier, 0.0, vSide), sideGap), dropped);
   #endif
   float lit = step(1.0 - share, occupancy) * floorOn * (1.0 - utility) * (1.0 - blank);
-  float jamb = mix(vOpening.x, ${TOWER_BALCONY.doorJamb}, door);
-  float sill = mix(vOpening.y, ${TOWER_BALCONY.doorSill}, door);
-  float head = mix(vOpening.z, ${TOWER_BALCONY.doorHead}, door);
+  vec4 opening = vOpening;
+  #ifdef MALIBU_TOWERS
+    if (vPunched > 0.5) opening = vec4(${ELEVATION.punched.join(', ')});
+    else if (apartment > 0.5) opening = mix(vec4(${ELEVATION.terrace.join(', ')}), vec4(${ELEVATION.gallery.join(', ')}), step(1.5, vFacadeStyle));
+  #endif
+  float jamb = mix(opening.x, ${TOWER_BALCONY.doorJamb}, door);
+  float sill = mix(opening.y, ${TOWER_BALCONY.doorSill}, door);
+  float head = mix(opening.z, ${TOWER_BALCONY.doorHead}, door);
   float across = smoothstep(jamb - soft.x, jamb + soft.x, f.x) * (1.0 - smoothstep(1.0 - jamb - soft.x, 1.0 - jamb + soft.x, f.x));
   float up = smoothstep(sill - soft.y, sill + soft.y, f.y) * (1.0 - smoothstep(head - soft.y, head + soft.y, f.y));
   float inset = mix(0.085, 0.037, step(2.5, vFacadeStyle));
@@ -225,7 +256,7 @@ void main(){
   float blindHeight = mix(0.28, 0.93, roomSeed);
   float blind = step(0.31, roomSeed) * smoothstep(blindHeight - soft.y, blindHeight + soft.y, f.y);
   float blade = 0.9 + cos(f.y * 90.0) * 0.1 * (1.0 - smoothstep(0.012, 0.048, soft.y));
-  float mullion = 1.0 - stripeCoverage(abs(f.x - 0.5), 0.032, soft.x) * max(vOpening.w, door);
+  float mullion = 1.0 - stripeCoverage(abs(f.x - 0.5), 0.032, soft.x) * max(opening.w, door);
   vec3 panes = tint * lit * glaze * level * mix(1.0, 0.36 * blade, blind) * mullion * mix(0.73, 1.0, f.y) * lintel;
   float meanShare = uLit * mix(1.0, uOfficeBoost, office * ${SKYLINE_WINDOW_FILTER.meanOfficeLights});
   vec3 blurred = mix(${WARM_BRIGHT}, ${COOL_OFFICE}, office * ${((SKYLINE.coolOffice[0] + SKYLINE.coolOffice[1]) / 2).toFixed(2)}) * meanShare * (1.0 - uDarkFloors) * ${SKYLINE_WINDOW_FILTER.paneEnergy};
@@ -340,12 +371,41 @@ void main(){
     vec3 bronze = mix(vec3(0.11, 0.085, 0.068), vec3(0.067, 0.094, 0.113), floorSeed);
     vec3 coolGlass = mix(glassTone, reflectedSky * vec3(0.17, 0.26, 0.32), ${SUN_SCREEN.blind} * (1.0 - blind * 0.65));
     coolGlass *= mix(0.70, 1.12, smoothstep(0.16, 0.94, f.y)) * mix(0.84, 1.0, roomSeed);
-    float averagePane = clamp((1.0 - vOpening.x * 2.0) * (vOpening.z - vOpening.y) * mix(0.84, 0.51, vPunched), 0.0, 1.0);
+    float averagePane = clamp((1.0 - opening.x * 2.0) * (opening.z - opening.y) * mix(0.84, 0.51, vPunched), 0.0, 1.0);
     vec3 uniformWall = mix(dayWall, vec3(0.075, 0.098, 0.118), averagePane * (1.0 - vRoof));
     vec3 formed = dayWall * (1.0 - 0.24 * course - 0.27 * fin) * mix(0.93, 1.02, wingSeed);
     formed *= 1.0 - aperture * (soffit * 0.26 + 0.23 * jambShade * up);
     formed += sillCap * across * aperture * dayWall * 0.41;
     vec3 casing = mix(revealTint, bronze, ${SUN_SCREEN.glazing});
+    #ifdef MALIBU_TOWERS
+      float frame = stripeCoverage(abs(f.y - 0.5), 0.5 - ${ELEVATION.slab}, footprint.y);
+      float slip = stripeCoverage(abs(f.y - head + 0.053), ${ELEVATION.lintel}, footprint.y);
+      float gap = abs(f.x - 0.5);
+      float column = 1.0 - stripeCoverage(gap, 0.5 - ${ELEVATION.pier}, footprint.x);
+      float insetPanel = stripeCoverage(gap, ${ELEVATION.coreRadius}, footprint.x);
+      float sideScreen = mix(core, passage, horizontal) * insetPanel;
+      float fascia = stripeCoverage(abs(f.y - centreY), halfY + 0.054, footprint.y);
+      vec3 trim = mix(vec3(${ELEVATION.ceramic.join(', ')}), vec3(${ELEVATION.clay.join(', ')}), step(0.33, finish));
+      trim = mix(trim, vec3(${ELEVATION.bronze.join(', ')}), step(0.66, finish));
+      float ribbon = max(horizontal, 1.0 - max(apartment, vPunched));
+      float panel = mix(sideScreen, fascia * (1.0 - column * 0.27), ribbon);
+      float screen = max(0.0, panel - door * 0.47);
+      vec3 plaster = mix(vec3(1.17, 1.12, 0.98), vec3(0.97, 1.05, 1.12), finish);
+      vec3 concrete = (vec3(0.285) + 0.35 * cladding) * plaster;
+      float edge = max(column * (1.0 - ribbon), (1.0 - frame) * mix(0.26, 1.0, ribbon));
+      float rebate = 1.0 - aperture * (0.49 * slip + 0.17 * jambShade * fascia);
+      vec3 field = concrete * mix(vec3(1.0), trim, screen);
+      field *= mix(0.95, 1.03, wingSeed) * rebate * (1.0 - 0.32 * course);
+      field = mix(field, concrete * 1.13, edge * (1.0 - 0.73 * sideScreen * (1.0 - ribbon)));
+      float flute = stripeCoverage(abs(fract(f.x * 8.0) - 0.5), 0.21, 8.0 * footprint.x);
+      field *= 1.0 - sideScreen * (1.0 - ribbon) * (0.12 + 0.34 * mix(0.42, flute, detail));
+      field += sillCap * across * aperture * concrete * 0.47;
+      formed = mix(field, formed, vRoof);
+      coolGlass *= mix(vec3(0.65, 0.91, 1.04), vec3(1.04, 0.97, 0.87), finish);
+      coolGlass *= (1.0 - slip * 0.47) * mix(0.78, 1.04, smoothstep(0.0, 0.18, sideReveal));
+      coolGlass += vec3(0.069, 0.063, 0.052) * blind * (1.0 - fresnel);
+      uniformWall = mix(uniformWall, concrete * mix(vec3(1.0), trim, mix(1.0 / bayGroup, 0.51, ribbon)), (1.0 - vRoof) * (1.0 - averagePane));
+    #endif
     vec3 elevation = mix(formed, casing, cut * aperture);
     elevation = mix(elevation, mix(coolGlass, bronze * 0.55, ribs), faceGlass * aperture);
     vec3 dayFacade = mix(uniformWall, elevation, faceDetail);
@@ -466,7 +526,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
   const buildings = [...plan.boxes, ...plan.streetBlocks];
   const seeds = new Float32Array(buildings.length), crowns = new Float32Array(buildings.length * 3), street = new Float32Array(buildings.length);
   const styles = new Float32Array(buildings.length), modules = new Float32Array(buildings.length * 2), openings = new Float32Array(buildings.length * 4);
-  const punched = new Float32Array(buildings.length), occupied = bake ? new Float32Array(buildings.length) : null;
+  const punched = new Float32Array(buildings.length), identity = bake ? new Float32Array(buildings.length * 2) : null;
   const towers = new THREE.InstancedMesh(geometry, material, buildings.length);
   towers.name = 'Skyline facades';
   towers.castShadow = Boolean(bake);
@@ -483,7 +543,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
     modules.set(box.punched ? PUNCHED_FACADE.module : facade.module, i * 2);
     openings.set(box.punched ? PUNCHED_FACADE.opening : facade.opening, i * 4);
     punched[i] = Number(box.punched === true);
-    if (occupied) occupied[i] = Number(box.occupied === true);
+    if (identity) identity.set([Number(box.occupied === true), box.finish ?? 0], i * 2);
   });
   geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
   geometry.setAttribute('aCrown', new THREE.InstancedBufferAttribute(crowns, 3));
@@ -492,7 +552,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
   geometry.setAttribute('aWindowModule', new THREE.InstancedBufferAttribute(modules, 2));
   geometry.setAttribute('aOpening', new THREE.InstancedBufferAttribute(openings, 4));
   geometry.setAttribute('aPunched', new THREE.InstancedBufferAttribute(punched, 1));
-  if (occupied) geometry.setAttribute('aOccupied', new THREE.InstancedBufferAttribute(occupied, 1));
+  if (identity) geometry.setAttribute('aBuilding', new THREE.InstancedBufferAttribute(identity, 2));
   towers.instanceMatrix.needsUpdate = true;
   towers.frustumCulled = false;
 

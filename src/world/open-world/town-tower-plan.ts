@@ -44,6 +44,7 @@ export interface TowerPart {
   readonly size: Triplet;
   readonly tint: number;
   readonly axis?: Triplet;
+  readonly panelRun?: number;
 }
 
 export interface TowerLift {
@@ -62,6 +63,7 @@ export interface TownCrane {
 
 export interface TownTowerSection extends TowerBox {
   readonly facadeForm: number;
+  readonly finish: number;
   readonly occupied: boolean;
 }
 
@@ -75,7 +77,9 @@ export interface TownTowerLayout {
 
 const centre = (block: Block): readonly [number, number] => [(block.minX + block.maxX) / 2, (block.minZ + block.maxZ) / 2];
 const isTower = (block: Block): boolean => block.kind === 'tower' || block.kind === 'office';
-const box = (parts: TowerPart[], at: Triplet, size: Triplet, tint: number): void => { parts.push({ at, size, tint }); };
+const box = (parts: TowerPart[], at: Triplet, size: Triplet, tint: number, panelRun?: number): void => {
+  parts.push({ at, size, tint, panelRun });
+};
 
 function closestTowers(blocks: readonly Block[], markers: readonly (readonly [number, number])[]): Set<Block> {
   const chosen = new Set<Block>();
@@ -119,9 +123,9 @@ function frameSection(parts: TowerPart[], section: TownTowerSection, moduleHeigh
       const reach = balcony.depth;
       const span = width * balcony.widthShare;
       box(parts, [x + width * offset, y - balcony.slab / 2, z + depth / 2 + reach / 2], [span, balcony.slab, reach], tint);
-      box(parts, [x + width * offset, y + balcony.rail / 2, z + depth / 2 + reach], [span, balcony.rail, frame.spandrel], rail);
+      box(parts, [x + width * offset, y + balcony.rail / 2, z + depth / 2 + reach], [span, balcony.rail, frame.spandrel], rail, span);
       box(parts, [x + width / 2 + reach / 2, y - balcony.slab / 2, z - depth * offset], [reach, balcony.slab, depth * balcony.widthShare], tint);
-      box(parts, [x + width / 2 + reach, y + balcony.rail / 2, z - depth * offset], [frame.spandrel, balcony.rail, depth * balcony.widthShare], rail);
+      box(parts, [x + width / 2 + reach, y + balcony.rail / 2, z - depth * offset], [frame.spandrel, balcony.rail, depth * balcony.widthShare], rail, depth * balcony.widthShare);
     }
   }
 }
@@ -243,7 +247,7 @@ export function planTownTowers(world: World): TownTowerLayout {
       return {
         ...tier, width, depth, x: x + (w - width) * profile.setbackOffset,
         z: z - (d - depth) * profile.setbackOffset, base: tier.base + TOWN_TOWERS.podium,
-        facadeForm: form, occupied: index === 0,
+        facadeForm: form, finish: upper[0]?.seed ?? block.tone, occupied: index === 0,
       };
     });
     sections.set(block, placed);

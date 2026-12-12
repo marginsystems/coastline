@@ -23,7 +23,7 @@ import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './
 import { createGlassShards } from './glass-shards.ts';
 import { beachTimber } from './beach-timber.ts';
 import { buildHomeInterior } from './home-interiors.ts';
-import { shopSignMaterial, SHOP_SIGN } from './shop-signs.ts';
+import { shopSignMaterial, signGlow } from './shop-signs.ts';
 import { paveShopEntries, pavingMaterial } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
@@ -717,7 +717,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       shopStreet.update(x, z, seconds);
       interior.glow.value = daylight * SHOP_INTERIOR.dayGlow + (1 - daylight) * SHOP_INTERIOR.nightGlow;
       const signDetail = detailMats.get('sign');
-      if (signDetail instanceof THREE.MeshStandardMaterial) signDetail.emissiveIntensity = SHOP_SIGN.emissive * (1.4 - daylight);
+      if (signDetail instanceof THREE.MeshStandardMaterial) signDetail.emissiveIntensity = signGlow(daylight);
       for (const burst of glassBursts) burst.update(seconds - burst.start, burst.impact, burst.width, burst.height);
       paneDay.value = daylight;
       paneSeconds.value = seconds;

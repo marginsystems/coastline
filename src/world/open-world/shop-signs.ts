@@ -16,6 +16,11 @@ export const SHOP_SIGN = {
   bladeCell: 256,
   bladeColumns: 4,
   emissive: 0.48,
+  dayGain: 0.04,
+  nightGain: 1.4,
+  coating: 0.82,
+  weatherSeed: 3185,
+  pocks: 310,
 } as const;
 
 const FONTS: Record<SignFont, { readonly face: string; readonly weight: string; readonly scale: number; readonly upper: boolean }> = {
@@ -79,27 +84,119 @@ export function signSize(available: number, height: number): readonly [number, n
   return [width, width / SHOP_SIGN.aspect];
 }
 
-function paintName(paint: CanvasRenderingContext2D, left: number, top: number, name: string, spec: ShopSpec): void {
+export function signStyle(type: ShopType, index: number) {
+  if (type === 'surf' || type === 'records' || type === 'pharmacy' || type === 'bikes') return 'badge';
+  if (type === 'gallery' || type === 'boutique' || type === 'laundromat') return 'plain';
+  if (type === 'deli' || type === 'hardware' || type === 'market') return 'band';
+  return index % 2 ? 'crest' : 'lined';
+}
+
+export function signGlow(daylight: number): number {
+  return SHOP_SIGN.emissive * (SHOP_SIGN.nightGain * (1 - daylight) + SHOP_SIGN.dayGain * daylight);
+}
+
+function enamelMark(paint: CanvasRenderingContext2D, type: ShopType, spec: ShopSpec): void {
+  const ink = css(spec.ink), base = css(spec.fascia);
+  paint.save();
+  paint.translate(75, 64);
+  paint.fillStyle = ink;
+  paint.beginPath();
+  paint.arc(0, 0, 45, 0, 2 * Math.PI);
+  paint.fill();
+  paint.fillStyle = paint.strokeStyle = base;
+  if (type === 'records') {
+    for (const r of [24, 30, 36]) {
+      paint.lineWidth = 1.7;
+      paint.beginPath(); paint.arc(0, 0, r, 0, 2 * Math.PI); paint.stroke();
+    }
+    paint.beginPath(); paint.arc(0, 0, 16, 0, 2 * Math.PI); paint.fill();
+    paint.fillStyle = ink;
+    paint.fillRect(-2, -2, 4, 4);
+  } else if (type === 'surf') {
+    paint.beginPath(); paint.arc(7, -12, 15, 0, 2 * Math.PI); paint.fill();
+    paint.lineWidth = 5;
+    paint.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const y = 9 + i * 9, w = 35 - i * 6;
+      paint.beginPath(); paint.moveTo(-w, y); paint.bezierCurveTo(-12, y - 13, 6, y + 13, w, y - 4); paint.stroke();
+    }
+  } else drawIcon(paint, type, 103);
+  paint.restore();
+}
+
+function paintName(paint: CanvasRenderingContext2D, left: number, top: number, name: string, type: ShopType, index: number): void {
   const { cellWidth: width, cellHeight: height, inset, rule } = SHOP_SIGN;
-  const font = FONTS[spec.font];
-  paint.fillStyle = css(spec.fascia);
-  paint.fillRect(left, top, width, height);
-  paint.strokeStyle = css(spec.ink);
-  paint.globalAlpha = 0.55;
+  const spec = SHOP_CATALOG[type], style = signStyle(type, index);
+  const font = FONTS[spec.font], ink = css(spec.ink), base = css(spec.fascia);
+  const random = seededRandom(index + SHOP_SIGN.weatherSeed);
+  const badge = style === 'badge', band = style === 'band';
+  paint.save();
+  paint.translate(left, top);
+  paint.beginPath();
+  paint.rect(0, 0, width, height);
+  paint.clip();
+  paint.fillStyle = base;
+  paint.fillRect(0, 0, width, height);
+  paint.strokeStyle = paint.fillStyle = ink;
   paint.lineWidth = rule;
-  paint.strokeRect(left + inset / 2, top + inset / 3, width - inset, height - inset * 2 / 3);
-  paint.globalAlpha = 1;
-  paint.fillStyle = css(spec.ink);
+  if (badge) enamelMark(paint, type, spec);
+  if (style === 'lined') {
+    paint.globalAlpha = 0.76;
+    paint.strokeRect(inset / 2, 9, width - inset, height - 18);
+    paint.lineWidth = 1;
+    paint.strokeRect(inset / 2 + 5, 14, width - inset - 10, height - 28);
+  }
+  if (band) paint.fillRect(0, 88, width, 34);
+  if (style === 'crest') {
+    for (const x of [58, width - 58]) {
+      paint.save();
+      paint.translate(x, height / 2);
+      paint.rotate(Math.PI / 4);
+      paint.strokeRect(-14, -14, 28, 28);
+      paint.fillRect(-7, -7, 14, 14);
+      paint.restore();
+    }
+  }
+  const centre = badge ? width / 2 + 57 : width / 2;
+  const available = width - (badge ? 184 : style === 'crest' ? 204 : 72);
   paint.textAlign = 'center';
   paint.textBaseline = 'alphabetic';
   const title = font.upper ? name.toUpperCase() : name;
-  const start = height * font.scale * 1.24;
+  const start = height * font.scale * 1.36;
   paint.font = `${font.weight} ${start}px ${font.face}`;
-  const size = start * Math.min(1, (width - inset * 3) / Math.max(1, paint.measureText(title).width));
+  const size = start * Math.min(1, available / Math.max(1, paint.measureText(title).width));
   paint.font = `${font.weight} ${size}px ${font.face}`;
-  paint.fillText(title, left + width / 2, top + height * 0.59);
-  paint.font = `bold ${Math.round(height * 0.155)}px "Helvetica Neue", Arial, sans-serif`;
-  paint.fillText(spec.trade, left + width / 2, top + height * 0.84);
+  const glyph = paint.measureText(title);
+  const baseline = 48 + (glyph.actualBoundingBoxAscent - glyph.actualBoundingBoxDescent) / 2;
+  paint.globalAlpha = 0.63;
+  paint.fillStyle = '#19191b';
+  paint.fillText(title, centre + 1, baseline + 3, available);
+  paint.globalAlpha = 1;
+  paint.fillStyle = ink;
+  paint.fillText(title, centre, baseline, available);
+  paint.font = 'bold 19px Arial, sans-serif';
+  paint.fillStyle = band ? base : ink;
+  paint.fillText(spec.trade, centre, band ? 112 : 98, available);
+  const glaze = paint.createLinearGradient(0, 0, 0, height);
+  glaze.addColorStop(0, '#160e0acc');
+  glaze.addColorStop(0.13, '#160e0a32');
+  glaze.addColorStop(0.54, '#fff6e706');
+  glaze.addColorStop(0.93, '#2b1a120c');
+  glaze.addColorStop(1, '#2b1a126c');
+  paint.fillStyle = glaze;
+  paint.fillRect(0, 0, width, height);
+  paint.fillStyle = '#3c2418';
+  for (let i = 0; i < SHOP_SIGN.pocks; i++) {
+    paint.globalAlpha = 0.07 + random() * 0.19;
+    paint.fillRect(random() * width, random() * height, 0.6 + random() * 3.8, 0.35 + random());
+  }
+  paint.globalAlpha = 1;
+  for (const x of [22, width - 22]) for (const y of [21, height - 21]) {
+    paint.fillStyle = '#39291b44'; paint.fillRect(x - 2, y, 4, 4 + random() * 11);
+    paint.fillStyle = '#161a1bc9'; paint.beginPath(); paint.arc(x, y, 3.2, 0, 2 * Math.PI); paint.fill();
+    paint.fillStyle = '#eddcbca6'; paint.fillRect(x - 1.7, y - 2, 3, 2);
+  }
+  paint.restore();
 }
 
 const TRADE_LABELS = ['DING REPAIR', 'FRESH DAILY', 'OPEN DAILY', 'LOCAL GOODS', 'VINYL & TAPES'] as const;
@@ -153,7 +250,7 @@ export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
     let index = 0;
     for (const type of SHOP_TYPES) {
       for (const name of SHOP_CATALOG[type].names) {
-        paintName(paint, (index % columns) * cellWidth, Math.floor(index / columns) * cellHeight, name, SHOP_CATALOG[type]);
+        paintName(paint, (index % columns) * cellWidth, Math.floor(index / columns) * cellHeight, name, type, index);
         index++;
       }
     }
@@ -163,7 +260,7 @@ export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
   const map = new THREE.CanvasTexture(sheet);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const sign = new THREE.MeshStandardMaterial({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: SHOP_SIGN.emissive });
+  const sign = new THREE.MeshStandardMaterial({ map, roughness: SHOP_SIGN.coating, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: SHOP_SIGN.emissive });
   sign.customProgramCacheKey = () => `malibu-shop-fascia-sign-${rows}`;
   sign.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
