@@ -43,7 +43,7 @@ for (const hood of [false, true]) {
     assert.ok(Math.abs(earlyExitFrame.x - exit.x) < 0.8);
     assert.ok(facing.z < -0.95);
 
-    for (let step = 12; step < 36; step++) {
+    for (let step = 12; step <= Math.ceil(MOVE.exitSeconds * 60); step++) {
       stepVehicleTransition(1, player, [vehicle], world, 1 / 60, []);
       frame();
     }

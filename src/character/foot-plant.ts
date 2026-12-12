@@ -87,7 +87,7 @@ export interface FootPlanter {
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const easeInOut = (u: number): number => u * u * (3 - 2 * u);
 
-function legOf(model: THREE.Object3D, side: FootSide): LimbBones {
+export function legOf(model: THREE.Object3D, side: FootSide): LimbBones {
   const find = (part: string): THREE.Bone => {
     const b = model.getObjectByName(`DEF-${part}.${side}`) ?? model.getObjectByName(`DEF-${part}${side}`);
     if (!(b instanceof THREE.Bone)) throw new Error(`rig has no DEF-${part}.${side}`);

@@ -507,7 +507,7 @@ async function boot(): Promise<void> {
       carVisual.root.rotation.x = heroVeh.air.pitch;
       carVisual.root.rotation.z = heroVeh.air.roll;
       carVisual.setHatchOpen?.(garageSession.hatchOpen);
-      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt);
+      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
       carVisual.root.updateMatrixWorld(true);
       for (let i = 0; i < carVisual.wheels.length; i++) {
         const w = carVisual.wheels[i];
@@ -663,7 +663,7 @@ async function boot(): Promise<void> {
         reloadProgress: relProg,
         openingChest: h.openingChestId !== null,
         consuming: h.inv.using !== null,
-        steerAngle: h.player.mode.kind === 'driving' && heroVeh ? heroVeh.car.wheelAngle : 0,
+        vehicle: heroVeh ?? undefined, steerAngle: heroVeh?.car.wheelAngle ?? 0,
         ground: groundProbe,
       });
     }

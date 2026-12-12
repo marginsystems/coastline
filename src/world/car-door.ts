@@ -1,40 +1,41 @@
 import type { Object3D } from 'three';
 import type { CarState } from '../../sim/car.ts';
-import { clamp, damp } from '../../sim/math.ts';
+import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
+import { damp } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 
 const DRIVER_DOOR = {
   name: 'DriverDoorPivot',
   open: -1.36,
   exitOpenProgress: 0.37,
-  approachOpenFrom: 0.82,
-  approachOpenShare: 0.3,
-  boardOpenProgress: 0.26,
+  hingeX: 0.897,
+  hingeZ: 0.812,
+  handleOffset: 1.06,
+  handleHeight: 0.85,
   closeRate: 11,
   restAngle: 0.001,
 } as const;
 
 type DoorCarPose = Pick<CarState, 'x' | 'z' | 'yaw'>;
 
-function easedProgress(t: number): number {
-  const p = clamp(t, 0, 1);
-  return p * p * (3 - 2 * p);
-}
-
-export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose): number {
+export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose, held = false): number {
   if (mode.kind === 'exiting-vehicle') {
     const lateral = (mode.exitX - car.x) * Math.cos(car.yaw) - (mode.exitZ - car.z) * Math.sin(car.yaw);
     if (lateral <= 0) return 0;
-    return DRIVER_DOOR.open * easedProgress(mode.progress / DRIVER_DOOR.exitOpenProgress);
+    return DRIVER_DOOR.open * eased(mode.progress / DRIVER_DOOR.exitOpenProgress);
   }
-  if (mode.kind === 'entering-vehicle') {
-    const { approachOpenFrom, approachOpenShare } = DRIVER_DOOR;
-    const share = mode.phase === 'approach'
-      ? easedProgress((mode.progress - approachOpenFrom) / (1 - approachOpenFrom)) * approachOpenShare
-      : approachOpenShare + (1 - approachOpenShare) * easedProgress(mode.progress / DRIVER_DOOR.boardOpenProgress);
-    return DRIVER_DOOR.open * share;
+  if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
+    return DRIVER_DOOR.open * eased((boardProgress(mode) - BOARDING.openFrom) / (BOARDING.boardSlideStart - BOARDING.openFrom));
   }
-  return 0;
+  return held ? DRIVER_DOOR.open : 0;
+}
+
+export function doorHandle(angle: number) {
+  return {
+    x: DRIVER_DOOR.hingeX - Math.sin(angle) * DRIVER_DOOR.handleOffset,
+    y: DRIVER_DOOR.handleHeight,
+    z: DRIVER_DOOR.hingeZ - Math.cos(angle) * DRIVER_DOOR.handleOffset,
+  };
 }
 
 export function createDriverDoorMotion(chassis: Object3D) {
@@ -42,8 +43,8 @@ export function createDriverDoorMotion(chassis: Object3D) {
   if (!pivot) return null;
   return {
     pivot,
-    update(mode: PlayerState['mode'], car: DoorCarPose, dt: number) {
-      const target = driverDoorTarget(mode, car);
+    update(mode: PlayerState['mode'], car: DoorCarPose, dt: number, held = false) {
+      const target = driverDoorTarget(mode, car, held);
       const previous = pivot.rotation.y;
       pivot.rotation.y = target - previous <= DRIVER_DOOR.restAngle
         ? target

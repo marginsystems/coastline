@@ -1,4 +1,4 @@
-import { stepVehicleTransition } from './boarding.ts';
+import { beginBoarding, stepVehicleTransition } from './boarding.ts';
 import { applyPoliceEvents, BOUNTY_RULES, createBountyState, recallVehicleNear, stepBounty, type BountyState } from './bounties.ts';
 import { BUILD_GRID, buildPieceBox, computeBuildPreview, createBuildState, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
@@ -18,7 +18,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverDoorWorld, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, nearestEnterableVehicle, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -504,9 +504,10 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
 
         const interactPressed = (frame.b & BTN.INTERACT_P) !== 0;
 
-        if (stepVehicleTransition(h.id, p, vehicles, world, DT, events)) {
-          continue;
-        }
+        if (p.mode.kind === 'entering-vehicle') world.dynamicColliders = builds.pieces.map((bp) => buildPieceBox(bp));
+        const transitioning = stepVehicleTransition(h.id, p, vehicles, world, DT, events, frame);
+        world.dynamicColliders = [];
+        if (transitioning) continue;
 
         if (p.mode.kind === 'driving') {
           const vid = p.mode.vehicleId;
@@ -538,22 +539,14 @@ export function createCoastlineSim(options: { seed?: number; RAPIER?: Rapier | n
           if (interactPressed) {
             const veh = nearestEnterableVehicle(vehicles, p.x, p.y, p.z);
             if (veh) {
-              const door = driverDoorWorld(veh, world);
-              const dist = M.hypot(door.x - p.x, door.z - p.z);
-              veh.reservedBy = h.id;
-              h.lastVehicleId = veh.id;
-              p.chute = 'none';
-              p.sliding = false;
-              p.crouched = false;
-              p.mantle = null;
-              h.inv.using = null;
-              h.openingChestId = null;
-              const needApproach = dist > 0.32;
-              p.mode = {
-                kind: 'entering-vehicle', vehicleId: veh.id, phase: needApproach ? 'approach' : 'board', progress: 0,
-                duration: needApproach ? clamp(dist / MOVE.approachSpeed, 0.16, 0.65) : MOVE.boardSeconds,
-                startX: p.x, startY: p.y, startZ: p.z, startYaw: p.yaw, doorX: door.x, doorY: door.y, doorZ: door.z,
-              };
+              world.dynamicColliders = builtBoxes;
+              const started = beginBoarding(h.id, p, veh, vehicles, world, frame.b);
+              world.dynamicColliders = [];
+              if (started) {
+                h.lastVehicleId = veh.id;
+                h.inv.using = null;
+                h.openingChestId = null;
+              }
             } else {
               const chest = nearestClosedChest(loot, p.x, p.y, p.z);
               if (chest) {
