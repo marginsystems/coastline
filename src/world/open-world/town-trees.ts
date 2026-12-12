@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { lerp } from '../../../sim/math.ts';
 import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
@@ -105,6 +106,8 @@ export function loadTownTreeAssets(): Promise<TownTreeAssets | null> {
 }
 
 interface Placement {
+  key: number;
+  distance: number;
   readonly spot: TreeSpot;
   readonly transform: THREE.Matrix4;
   readonly colour: THREE.Color;
@@ -198,7 +201,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       const warmShift = between(random, 0.94, 1.07);
       const colour = new THREE.Color(shade * warmShift, shade * 1.02, shade * (2 - warmShift));
       if (spot.tint) colour.multiply(new THREE.Color(...spot.tint));
-      return [{ spot, transform, colour }];
+      return [{ spot, transform, colour, distance: 0, key: 0 }];
     });
     const meshes = PARTS.map((name) => {
       const source = asset.parts[name];
@@ -209,6 +212,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.castShadow = true;
+      limitCanopyShadows(mesh, 'tree');
       mesh.receiveShadow = true;
       if (side) {
         fade.apply(material, side);
@@ -222,7 +226,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       group.add(mesh);
       return { mesh, side };
     });
-    return { placements, meshes };
+    return { placements, meshes, ordered: new Array<Placement>() };
   });
   let lastX = Infinity, lastZ = Infinity, lastLow = -1, lastHigh = -1, lastReach = -1;
   return {
@@ -235,12 +239,20 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       const { low, high } = fade.extent;
       if (lastLow === low.x && lastHigh === high.x && lastReach === reach && Math.hypot(x - lastX, z - lastZ) < STREET_TREES.refresh) return;
       lastX = x; lastZ = z; lastLow = low.x; lastHigh = high.x; lastReach = reach;
-      for (const { placements, meshes } of batches) {
+      for (const { placements, meshes, ordered } of batches) {
+        ordered.length = 0;
+        for (const placement of placements) {
+          const { spot } = placement;
+          const distance = Math.hypot(x - spot.x, z - spot.z);
+          if (reach <= 0 || distance > reach + STREET_TREES.refresh) continue;
+          placement.distance = distance;
+          placement.key = shadowDistance(spot.x - x, spot.y, spot.z - z);
+          ordered.push(placement);
+        }
+        ordered.sort((a, b) => a.key - b.key);
         for (const { mesh, side } of meshes) {
           mesh.count = 0;
-          for (const { spot, transform, colour } of placements) {
-            const distance = Math.hypot(x - spot.x, z - spot.z);
-            if (reach <= 0 || distance > reach + STREET_TREES.refresh) continue;
+          for (const { transform, colour, distance } of ordered) {
             if (side) {
               const end = side === 'near' ? high.x : low.x;
               const range = { start: Math.max(0, end - STREET_TREES.fadeWidth - STREET_TREES.refresh), end: end + STREET_TREES.refresh };

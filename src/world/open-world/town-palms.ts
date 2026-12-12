@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -172,6 +173,8 @@ export function buildTownPalms(world: World) {
   const meshes: THREE.InstancedMesh[] = [];
   const matrices: THREE.Matrix4[] = [];
   const tints: THREE.Color[] = [];
+  const indices = spots.map((spot, index) => ({ spot, index, key: 0 }));
+  const ordered: typeof indices = [];
   const euler = new THREE.Euler();
   const quat = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -194,14 +197,20 @@ export function buildTownPalms(world: World) {
     lastX = x;
     lastZ = z;
     const reachSq = TOWN_PALMS.drawReach * TOWN_PALMS.drawReach;
+    ordered.length = 0;
+    for (const item of indices) {
+      const { spot } = item;
+      if ((spot.x - x) ** 2 + (spot.z - z) ** 2 > reachSq) continue;
+      item.key = shadowDistance(spot.x - x, spot.y, spot.z - z);
+      ordered.push(item);
+    }
+    ordered.sort((a, b) => a.key - b.key);
     for (const mesh of meshes) {
       let count = 0;
-      for (let i = 0; i < spots.length; i++) {
-        const spot = spots[i];
-        const matrix = matrices[i];
-        const tint = tints[i];
-        if (!spot || !matrix || !tint) continue;
-        if ((spot.x - x) ** 2 + (spot.z - z) ** 2 > reachSq) continue;
+      for (const { index } of ordered) {
+        const matrix = matrices[index];
+        const tint = tints[index];
+        if (!matrix || !tint) continue;
         mesh.setMatrixAt(count, matrix);
         mesh.setColorAt(count, tint);
         count += 1;
@@ -222,6 +231,7 @@ export function buildTownPalms(world: World) {
       const mesh = new THREE.InstancedMesh(part.geometry, material, spots.length);
       mesh.name = part.kind === 'crown' ? 'Malibu palm crowns' : part.kind === 'skirt' ? 'Malibu palm skirts' : 'Malibu palm trunks';
       mesh.castShadow = true;
+      limitCanopyShadows(mesh, 'palm');
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = palmWindDepthMaterial(timeUniform, part.kind, part.material.side);
       mesh.count = 0;
