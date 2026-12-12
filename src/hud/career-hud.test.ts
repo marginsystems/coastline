@@ -102,7 +102,7 @@ test('formatRankProgress and formatAccoladeUnlockLine summarize progression and 
   );
 });
 
-test('enqueueCareerAward enforces maxSize while preventing lower-priority gains from evicting milestones', () => {
+test('enqueueCareerAward enforces maxSize, rejects lower-priority overflow, and keeps latest equal-priority awards', () => {
   const rankUp = (label: string) => ({
     repGained: 200,
     bonusRep: 0,
@@ -136,7 +136,7 @@ test('enqueueCareerAward enforces maxSize while preventing lower-priority gains 
   assert.equal(enqueueCareerAward(queue, accolade('Acc'), 2), false);
   assert.deepEqual(queue.map((q) => q.reason), ['R1', 'R2']);
 
-  assert.equal(enqueueCareerAward(queue, rankUp('R3'), 2), true);
+  assert.equal(enqueueCareerAward(queue, rankUp('R3'), 2), true, 'equal-priority rank-up supersedes oldest entry to stay bounded');
   assert.equal(queue.length, 2);
   assert.deepEqual(queue.map((q) => q.reason), ['R2', 'R3']);
 
