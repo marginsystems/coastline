@@ -200,7 +200,7 @@
   animation: tyre-flat-blink 0.65s steps(2, end) infinite;
 }
 
-.tyre-grid {
+.drive-telemetry-strip .tyre-grid {
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, 26px);
@@ -213,7 +213,7 @@
   border: 1px solid rgba(243, 246, 251, 0.1);
 }
 
-.tyre-grid::before {
+.drive-telemetry-strip .tyre-grid::before {
   content: '';
   position: absolute;
   left: 50%;
@@ -283,7 +283,7 @@
     padding-top: 6px;
   }
 
-  .tyre-grid {
+  .drive-telemetry-strip .tyre-grid {
     grid-template-columns: repeat(2, 22px);
     grid-template-rows: repeat(2, 13px);
     column-gap: 10px;
