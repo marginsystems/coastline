@@ -215,12 +215,12 @@ export function makeFramedBuildGeometry(kind: BuildKind): THREE.BufferGeometry {
     const len = Math.hypot(c, h);
     const innerW = c - fw * 2;
     parts.push(
-      boxPart(innerW, pt, len, 0, 0, 0),
-      boxPart(fw, t, len, c * 0.5 - fw * 0.5, 0, 0),
-      boxPart(fw, t, len, -(c * 0.5 - fw * 0.5), 0, 0),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, 0, len * BUILD_TIMBER.rampCleatOffsetShare),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, 0, 0),
-      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, 0, -len * BUILD_TIMBER.rampCleatOffsetShare),
+      boxPart(innerW, pt, len, 0, -pt * 0.5, 0),
+      boxPart(fw, t, len, c * 0.5 - fw * 0.5, -t * 0.5, 0),
+      boxPart(fw, t, len, -(c * 0.5 - fw * 0.5), -t * 0.5, 0),
+      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, len * BUILD_TIMBER.rampCleatOffsetShare),
+      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, 0),
+      boxPart(innerW, mt, BUILD_TIMBER.cleatDepth, 0, -mt * 0.5, -len * BUILD_TIMBER.rampCleatOffsetShare),
     );
   }
 

@@ -121,4 +121,17 @@ test('driver-side exit waits for door swing before stepping out and arcs aft beh
   stepVehicleTransition(1, p, vehicles, world, MOVE.exitSeconds * 0.01, events);
   const straightMidZ = (seat.z + (car.car.z - 0.1)) * 0.5;
   assert.ok(p.z < straightMidZ - 0.2, `expected aft door-clearance arc below ${straightMidZ}, got ${p.z}`);
+
+  const pRoof = createPlayerState(seat.x, seat.y, seat.z, car.car.yaw);
+  pRoof.mode = {
+    kind: 'exiting-vehicle',
+    vehicleId: car.id,
+    progress: 0,
+    duration: MOVE.exitSeconds,
+    exitX: car.car.x,
+    exitY: ground + 1.5,
+    exitZ: car.car.z,
+  };
+  stepVehicleTransition(1, pRoof, vehicles, world, MOVE.exitSeconds * 0.18, events);
+  assert.ok(pRoof.y > seat.y + 0.05, 'roof exit starts lifting immediately without waiting for driver door swing');
 });

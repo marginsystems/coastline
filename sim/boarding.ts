@@ -107,13 +107,15 @@ export function stepVehicleTransition(
     const seat = driverSeatWorld(v);
     m.progress += dt / Math.max(BOARDING.minDuration, m.duration);
     const u = clamp(m.progress, 0, 1);
-    const slideU = clamp((u - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart), 0, 1);
-    const ease = slideU * slideU * (3 - 2 * slideU);
     const sinYaw = M.sin(v.car.yaw);
     const cosYaw = M.cos(v.car.yaw);
     const exitLateral = (m.exitX - v.car.x) * cosYaw - (m.exitZ - v.car.z) * sinYaw;
     const clearDoor = exitLateral > BOARDING.exitDriverSideMinLateral
       && Math.abs(m.exitY - seat.y) < BOARDING.exitRoofHeightDelta;
+    const slideU = clearDoor
+      ? clamp((u - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart), 0, 1)
+      : u;
+    const ease = slideU * slideU * (3 - 2 * slideU);
     const aftArc = clearDoor ? -BOARDING.exitClearArcAft * M.sin(slideU * M.PI) : 0;
     p.x = lerp(seat.x, m.exitX, ease) + sinYaw * aftArc;
     p.z = lerp(seat.z, m.exitZ, ease) + cosYaw * aftArc;

@@ -24,7 +24,16 @@ test('makeFramedBuildGeometry preserves exact BUILD_GRID dimensions while adding
   const rampBox = ramp.boundingBox;
   assert.ok(rampBox);
   assert.ok(Math.abs((rampBox.max.x - rampBox.min.x) - BUILD_GRID.cell) < 1e-4);
-  assert.ok(rampBox.max.y > BUILD_GRID.height - 0.15 && rampBox.min.y < 0.15);
+  assert.ok(Math.abs(rampBox.max.y - BUILD_GRID.height) < 1e-4, `expected ramp top edge at ${BUILD_GRID.height}, got ${rampBox.max.y}`);
+  const rampPos = ramp.getAttribute('position');
+  let maxAboveSlope = -Infinity;
+  for (let i = 0; i < rampPos.count; i++) {
+    const vy = rampPos.getY(i);
+    const vz = rampPos.getZ(i);
+    const slopeY = BUILD_GRID.height * (vz / BUILD_GRID.cell + 0.5);
+    maxAboveSlope = Math.max(maxAboveSlope, vy - slopeY);
+  }
+  assert.ok(Math.abs(maxAboveSlope) < 1e-4, `expected ramp top face flush with walkable slope, got offset ${maxAboveSlope}`);
 
   wall.dispose();
   floor.dispose();
