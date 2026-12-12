@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COMBAT_SFX_TUNE, createCombatSfx, distanceAttenuation } from './combat-sfx.ts';
+import { COMBAT_SFX_TUNE, createCombatSfx, distanceAttenuation, lowAmmoCue } from './combat-sfx.ts';
 
 test('distanceAttenuation stays 1 at zero distance, decays smoothly with range, and culls to 0 at or beyond maxDistance', () => {
   assert.equal(distanceAttenuation(0, COMBAT_SFX_TUNE.shotMaxDistance), 1);
@@ -25,4 +25,23 @@ test('combat sfx handles surface bullet impacts and shell clinks safely without 
   }
   assert.doesNotThrow(() => sfx.playShellClink?.('road'));
   assert.doesNotThrow(() => sfx.playShellClink?.('sand'));
+  assert.doesNotThrow(() => sfx.playShot('ar', 0, 0.85, true));
+});
+
+test('lowAmmoCue stays silent on healthy mags, scales across the final 25%, and flags empty bolt-lock', () => {
+  assert.deepEqual(lowAmmoCue(20, 30), { intensity: 0, empty: false });
+  assert.deepEqual(lowAmmoCue(8, 30), { intensity: 0, empty: false });
+  const lowAr = lowAmmoCue(7, 30);
+  const nearEmptyAr = lowAmmoCue(1, 30);
+  const emptyAr = lowAmmoCue(0, 30);
+  assert.ok(lowAr.intensity > 0 && lowAr.intensity < nearEmptyAr.intensity && !lowAr.empty);
+  assert.ok(nearEmptyAr.intensity < emptyAr.intensity && !nearEmptyAr.empty);
+  assert.deepEqual(emptyAr, { intensity: 1, empty: true });
+
+  assert.deepEqual(lowAmmoCue(2, 5), { intensity: 0, empty: false });
+  const lastShell = lowAmmoCue(1, 5);
+  assert.equal(lastShell.intensity, 0.5);
+  assert.equal(lastShell.empty, false);
+  assert.deepEqual(lowAmmoCue(0, 5), { intensity: 1, empty: true });
+  assert.deepEqual(lowAmmoCue(Number.NaN, 30), { intensity: 0, empty: false });
 });

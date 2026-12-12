@@ -12,7 +12,28 @@ export const DAMAGE = {
   halfWidth: 0.85,
   halfLength: 2.16,
   foldsPerMetre: 9,
+  bulletRadius: 0.44,
+  bulletDepthPerDamage: 0.00095,
+  bulletMinDepth: 0.014,
+  bulletMaxDepth: 0.058,
+  bulletCreaseBase: 0.55,
+  bulletCreaseSpan: 0.9,
+  bulletSag: 0.16,
 } as const;
+
+export function worldToCarLocal(
+  carX: number,
+  carZ: number,
+  carYaw: number,
+  worldX: number,
+  worldZ: number,
+): { readonly x: number; readonly z: number } {
+  const dx = worldX - carX;
+  const dz = worldZ - carZ;
+  const sin = Math.sin(carYaw);
+  const cos = Math.cos(carYaw);
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+}
 
 interface Panel {
   readonly attribute: THREE.BufferAttribute;
@@ -75,6 +96,51 @@ export class CarDamage {
     }
     this.dented = true;
     this.repairing = false;
+  }
+
+  bulletHit(localX: number, localZ: number, damage: number): boolean {
+    if (!Number.isFinite(localX) || !Number.isFinite(localZ) || !Number.isFinite(damage) || damage <= 0) return false;
+    const cx = Math.max(-DAMAGE.halfWidth, Math.min(DAMAGE.halfWidth, localX));
+    const cz = Math.max(-DAMAGE.halfLength, Math.min(DAMAGE.halfLength, localZ));
+    const len = Math.hypot(cx, cz);
+    const nx = len > 1e-4 ? cx / len : 0;
+    const nz = len > 1e-4 ? cz / len : 1;
+    const depth = Math.min(DAMAGE.bulletMaxDepth, Math.max(DAMAGE.bulletMinDepth, damage * DAMAGE.bulletDepthPerDamage));
+    let anyTouched = false;
+    for (const panel of this.panels) {
+      const array = panel.attribute.array, rest = panel.rest;
+      let touched = false;
+      for (let i = 0; i < panel.attribute.count; i++) {
+        const o = i * 3;
+        const x = array[o] ?? 0, y = array[o + 1] ?? 0, z = array[o + 2] ?? 0;
+        const reach = Math.hypot(x - cx, z - cz);
+        if (reach >= DAMAGE.bulletRadius) continue;
+        const weight = (1 - reach / DAMAGE.bulletRadius) ** 2;
+        const crease = fold(rest[o] ?? 0, rest[o + 1] ?? 0, rest[o + 2] ?? 0);
+        const push = depth * weight * (DAMAGE.bulletCreaseBase + DAMAGE.bulletCreaseSpan * crease);
+        let dx = x - nx * push - (rest[o] ?? 0);
+        let dy = y - push * DAMAGE.bulletSag * (1 - crease) - (rest[o + 1] ?? 0);
+        let dz = z - nz * push - (rest[o + 2] ?? 0);
+        const dent = Math.hypot(dx, dy, dz);
+        if (dent > DAMAGE.maxDent) {
+          const scale = DAMAGE.maxDent / dent;
+          dx *= scale; dy *= scale; dz *= scale;
+        }
+        array[o] = (rest[o] ?? 0) + dx;
+        array[o + 1] = (rest[o + 1] ?? 0) + dy;
+        array[o + 2] = (rest[o + 2] ?? 0) + dz;
+        touched = true;
+      }
+      if (!touched) continue;
+      panel.attribute.needsUpdate = true;
+      panel.geometry.computeVertexNormals();
+      anyTouched = true;
+    }
+    if (anyTouched) {
+      this.dented = true;
+      this.repairing = false;
+    }
+    return anyTouched;
   }
 
   repair(): void {

@@ -26,6 +26,7 @@ export const WRECK_BLAST = {
   kickSpeed: 3.2,
   keepSpeed: 0.35,
   spinRate: 3.6,
+  hitEdgeRadius: 0.9,
 } as const;
 
 export interface BlastAttacker {
@@ -177,15 +178,20 @@ export function damageDrivenVehicle(
   const vehicle = scene.vehicles.find((v) => v.id === mode.vehicleId);
   if (!vehicle) return { destroyed: false, killed: false };
   const destroyed = damageVehicle(vehicle, amount);
+  const dx = fromX - vehicle.car.x;
+  const dz = fromZ - vehicle.car.z;
+  const dist = M.hypot(dx, dz);
+  const hitX = dist > 1e-3 ? vehicle.car.x + (dx / dist) * WRECK_BLAST.hitEdgeRadius : vehicle.car.x;
+  const hitZ = dist > 1e-3 ? vehicle.car.z + (dz / dist) * WRECK_BLAST.hitEdgeRadius : vehicle.car.z;
   scene.events.push({
     kind: 'vehicle-hit',
     shooterId: attacker.id,
     vehicleId: vehicle.id,
     copId: null,
     damage: amount,
-    x: vehicle.car.x,
+    x: hitX,
     y: vehicle.air.y + WRECK_BLAST.eventLift,
-    z: vehicle.car.z,
+    z: hitZ,
     destroyed,
   });
   if (destroyed) detonateVehicle(vehicle, fromX, fromZ, attacker, scene);

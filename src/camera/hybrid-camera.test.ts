@@ -7,7 +7,7 @@ import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehi
 import { createPlayerState, MOVE } from '../../sim/player.ts';
 import { stepVehicleTransition } from '../../sim/boarding.ts';
 import { createWorld, WORLD_PHYS } from '../../sim/world.ts';
-import { CAM, cameraFloorHeight, createHybridCamera } from './hybrid-camera.ts';
+import { CAM, cameraFloorHeight, computeDamageFlinch, createHybridCamera } from './hybrid-camera.ts';
 
 for (const hood of [false, true]) {
   test(`the ${hood ? 'hood' : 'chase'} camera blends toward the exit before the player leaves the seat`, () => {
@@ -152,4 +152,36 @@ test('the on-foot camera stays above sea level while swimming in the ocean', () 
     camera.position.y >= WORLD_PHYS.seaLevel + CAM.floorClearance - 1e-4,
     `expected camera above ocean surface, got y=${camera.position.y.toFixed(3)}`,
   );
+});
+
+test('computeDamageFlinch rolls away from flanking gunfire, amplifies shield breaks, and honors shakeScale', () => {
+  const fromRight = computeDamageFlinch(0, 0, 0, -10, 0, 25, false, -1);
+  const fromLeft = computeDamageFlinch(0, 0, 0, 10, 0, 25, false, 1);
+  assert.ok(fromRight.rollImpulse > 0, `shot from right (-X at yaw=0) should roll positive (left), got ${fromRight.rollImpulse}`);
+  assert.ok(fromLeft.rollImpulse < 0, `shot from left (+X at yaw=0) should roll negative (right), got ${fromLeft.rollImpulse}`);
+  assert.ok(Math.abs(fromRight.rollImpulse + fromLeft.rollImpulse) < 1e-6);
+
+  const broke = computeDamageFlinch(0, 0, 0, -10, 0, 25, true);
+  assert.ok(broke.trauma > fromRight.trauma);
+  assert.ok(broke.fovKick > fromRight.fovKick);
+
+  const zero = computeDamageFlinch(0, 0, 0, 5, 5, 0, false);
+  assert.deepEqual(zero, { rollImpulse: 0, trauma: 0, fovKick: 0 });
+
+  const world = createWorld();
+  const [spawn] = world.map.vehicleSpawns;
+  assert.ok(spawn);
+  const player = createPlayerState(spawn.x, world.groundAt(spawn.x, spawn.z), spawn.z, 0);
+  const camA = new THREE.PerspectiveCamera(64, 16 / 9);
+  const camB = new THREE.PerspectiveCamera(64, 16 / 9);
+  const rigA = createHybridCamera();
+  const rigB = createHybridCamera();
+  rigB.setShakeScale(0);
+  rigA.update(camA, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+  rigB.update(camB, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+  rigA.flinch?.(player.x - 10, player.z, player.x, player.z, player.yaw, 40, true);
+  rigB.flinch?.(player.x - 10, player.z, player.x, player.z, player.yaw, 40, true);
+  rigA.update(camA, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+  rigB.update(camB, player, null, world, false, false, 1, false, 0, 0, 0, 1 / 60);
+  assert.ok(camA.fov > camB.fov + 0.05, 'flinch should punch camera FOV when shakeScale > 0');
 });

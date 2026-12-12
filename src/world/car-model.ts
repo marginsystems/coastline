@@ -9,6 +9,7 @@ import { loadCoastReflectionMap, vehicleReflections } from '../render/coast-refl
 import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { CarDamage } from './car-damage.ts';
+export { worldToCarLocal } from './car-damage.ts';
 import { createDriverDoorMotion } from './car-door.ts';
 import { createHatchMotion, HATCH_MOTION } from './car-hatch.ts';
 import { carbonSpoilerFinish, CARBON_SPOILER_MATERIAL } from './car-spoiler.ts';
