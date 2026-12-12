@@ -6,25 +6,25 @@ import type { LocomotionTier, TierWeights } from './locomotion.ts';
 const SECTORS = [
   { name: 'F', yaw: 0, reach: 1, width: 0.068, stagger: 0, fold: 1 },
   { name: 'FL', yaw: 0.46, reach: 0.94, width: 0.081, stagger: -0.027, fold: 0.9 },
-  { name: 'L', yaw: 0.49, reach: 0.655, width: 0.211, stagger: 0.021, fold: 0.44 },
+  { name: 'L', yaw: 0.49, reach: 0.683, width: 0.213, stagger: 0.021, fold: 0.44 },
   { name: 'BL', yaw: -0.42, reach: 0.84, width: 0.094, stagger: 0.037, fold: 0.39 },
   { name: 'B', yaw: 0, reach: 0.9, width: 0.083, stagger: 0, fold: 0.46 },
   { name: 'BR', yaw: 0.42, reach: 0.84, width: 0.094, stagger: -0.037, fold: 0.39 },
-  { name: 'R', yaw: -0.49, reach: 0.655, width: 0.211, stagger: -0.021, fold: 0.44 },
+  { name: 'R', yaw: -0.49, reach: 0.683, width: 0.213, stagger: -0.021, fold: 0.44 },
   { name: 'FR', yaw: -0.46, reach: 0.94, width: 0.081, stagger: 0.027, fold: 0.9 },
 ] as const;
 
 const CYCLES = {
   walk:   { stride: 1.47, duty: 0.492, hip: 0.853, lift: 0.098, roll: 0.40, bob: 0.025, wind: 0.11, pitch: 0.30, sway: 0.032, width: 0.022 },
-  jog:    { stride: 3.14, duty: 0.228, hip: 0.795, lift: 0.26, roll: 0.84, bob: 0.054, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
-  sprint: { stride: 4.18, duty: 0.166, hip: 0.79, lift: 0.376, roll: 1.04, bob: 0.078, wind: 0.19, pitch: 0.50, sway: 0.019, width: -0.003 },
+  jog:    { stride: 3.06, duty: 0.244, hip: 0.806, lift: 0.32, roll: 0.84, bob: 0.064, wind: 0.15, pitch: 0.42, sway: 0.021, width: 0 },
+  sprint: { stride: 4.04, duty: 0.197, hip: 0.798, lift: 0.446, roll: 1.04, bob: 0.087, wind: 0.19, pitch: 0.50, sway: 0.019, width: -0.003 },
   crouch: { stride: 1.63, duty: 0.463, hip: 0.614, lift: 0.104, roll: 0.29, bob: 0.021, wind: 0.1, pitch: 0.44, sway: 0.033, width: 0.032 },
 } as const;
 
 const KEYS = {
   frames: 40, step: Math.PI / 4, footYaw: 0.09, hipRoll: 0.053,
   hipBack: 0.048, crouchBack: 0.13, kneeOut: 0.083, ankleBack: 0.064,
-  heelKick: 0.14, drive: 0.13, sideDuty: 1.14, closeStep: 0.79, sideLead: 2.15, sideGather: 0.72, closeDuty: 0.86, sideWind: 0.081, load: 0.49, sweep: 0.105,
+  heelKick: 0.185, drive: 0.146, sideDuty: 1.044, closeStep: 0.759, sideLead: 2.15, sideGather: 0.72, closeDuty: 0.86, sideWind: 0.081, load: 0.49, sweep: 0.105,
 } as const;
 
 type Sector = typeof SECTORS[number];
@@ -33,7 +33,7 @@ export function directionPair(angle: number) {
   const sector = ((angle / KEYS.step) % SECTORS.length + SECTORS.length) % SECTORS.length;
   const i = Math.floor(sector);
   const a = SECTORS[i] ?? SECTORS[0], b = SECTORS[(i + 1) % SECTORS.length] ?? SECTORS[0];
-  return { a, b, weight: sector - i };
+  return { a, b, weight: THREE.MathUtils.smoothstep(sector - i, 0, 1) };
 }
 
 function dutyFor(tier: LocomotionTier, lateral: boolean): number {
@@ -124,9 +124,12 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
         const open = leading ? 1 - t : t;
         const lead = KEYS.sideLead * open ** 5 - KEYS.sideGather * (1 - open) ** 5;
         const follow = t * (1 - t) * (leading ? lead : -lead);
-        const progress = sideStep ? t + follow : t * t * (3 - 2 * t);
+        const progress = sideStep ? t + follow : t * t * (3 - 2 * t) + rise * t * (t - 0.5);
         const travel = span * (t > 0 ? progress - 0.5 : 0.5 - local / duty) + (sideStep ? 0 : sweep);
-        const lift = profile.lift * (0.64 + 0.36 * sector.fold) * rise * (1.45 - 0.9 * t);
+        const clearance = Math.sin(Math.PI * t);
+        const lift = sideStep
+          ? profile.lift * (0.50 + 0.35 * sector.fold) * rise * (1.45 - 0.9 * t)
+          : profile.lift * (0.59 + 0.41 * sector.fold) * clearance * (0.48 + 0.52 * clearance) * (1.57 - 1.14 * t);
         const drive = Math.sin(t * Math.PI * 2) * KEYS.drive * sector.fold * profile.roll * rise;
         const recovery = sideStep ? 0 : KEYS.heelKick * kick * profile.roll * Math.abs(dz) + drive;
         const width = sector.width + (sideStep ? profile.width * 0.5 : profile.width);

@@ -367,3 +367,41 @@ test('lead and trailing feet keep separate lanes without a split at walk, crouch
     }
   }
 });
+
+test('forward strides roll over the planted toe and swing the free arms opposite the leading knee', async () => {
+  for (const weapon of ['ar', null] as const) {
+    const { rig, frame, player, position } = await character();
+    player.vz = weapon ? MOVE.walkSpeed : MOVE.sprintSpeed;
+    player.sprinting = !weapon;
+    player.wishing = true;
+    let roll = 0, planted = 0, lift = 0, opposition = 0, samples = 0;
+    let previous: THREE.Vector3 | undefined;
+    for (let i = 0; i < 144; i++) {
+      player.z += player.vz / 60;
+      frame({ weapon });
+      if (i < 36) continue;
+      const ankle = position('DEF-footL'), toe = position('DEF-toeL');
+      const knee = position('DEF-shinL').sub(position('DEF-shinR')).z;
+      const wrist = position('DEF-handR').sub(position('DEF-handL')).z;
+      const hips = position('DEF-hips');
+      const chest = position('DEF-spine003').sub(hips);
+      assert.ok(chest.z > 0.045 && chest.z < 0.23);
+      if (Math.abs(knee) > 0.22) {
+        samples++;
+        if (knee * wrist > 0) opposition++;
+      }
+      lift = Math.max(lift, ankle.y - player.y);
+      if (rig.gaitContact.L) {
+        if (previous) {
+          planted++;
+          assert.ok(Math.hypot(toe.x - previous.x, toe.z - previous.z) < 0.003);
+        }
+        roll = Math.max(roll, ankle.y - toe.y);
+        previous = toe;
+      } else previous = undefined;
+    }
+    assert.ok(roll > 0.096 && planted > 8, [roll, planted].join(' '));
+    assert.ok(lift > (weapon ? 0.35 : 0.44), String(lift));
+    if (!weapon) assert.ok(samples > 20 && opposition > samples * 0.7, [opposition, samples].join(' '));
+  }
+});

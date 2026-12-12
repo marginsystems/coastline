@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { WARD } from '../../sim/world/hospital.ts';
 import { MOVE, type PlayerState } from '../../sim/player.ts';
 import { legOf } from './foot-plant.ts';
 import { createEyelids } from './eyelids.ts';
 import { rotateBoneWorld, twoBoneIK, type ArmsBySide } from './ik.ts';
 
 const REST = {
-  breaths: 0.235, pant: 0.25, inhaleShare: 0.39, rise: 0.0058, ease: 0.116, shift: 0.032, pelvis: 0.069, ribTilt: 0.021,
+  wakeStart: 0.024, wakeEnd: 0.15, breaths: 0.235, pant: 0.25, inhaleShare: 0.39, rise: 0.0058, ease: 0.116, shift: 0.032, pelvis: 0.069, ribTilt: 0.021,
   roll: 0.026, glance: 0.14, chin: 0.036, settle: 3.5, focus: 16,
   blinkAt: [2.65, 4.18, 3.22, 0.34, 5.24, 3.56, 4.65],
   down: 0.065, pause: 0.034, up: 0.112, eyeRate: 27, glanceRate: 5.4,
@@ -13,6 +14,11 @@ const REST = {
   glanceTo: [0.12, -0.74, 0.03, 0.43, 0, 0.82, -0.11],
   exertRate: 0.96, calmRate: 0.28, sway: 0.89, wrist: 0.254, elbow: 0.34, armDrop: 0.942, handDepth: -0.008,
   curl: [0.21, 0.32, 0.16], fingers: ['index', 'middle', 'ring', 'pinky'],
+} as const;
+
+const SWING = {
+  kneeLead: 0.88, arm: 0.26, wrist: 0.044, drop: 0.39, lift: 0.136, inward: 0.105,
+  elbow: 0.157, trail: 0.47, effort: 0.8, sprint: 0.055, width: 0.028,
 } as const;
 
 const FLIGHT = {
@@ -95,11 +101,12 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
   const rest = { L: legs.L.end.getWorldQuaternion(new THREE.Quaternion()), R: legs.R.end.getWorldQuaternion(new THREE.Quaternion()) };
   let lead = 1, repeat = 0, wasFlying = false, pace = 0, impact = 0, spring = 0;
   return (root: THREE.Object3D, body: PosedBody, p: PlayerState, dt: number, speed: number,
-    idle: boolean, focused: boolean, freeArms: boolean, jumping: boolean, launch: boolean, touchdown: number, land: number) => {
+    idle: boolean, focused: boolean, freeArms: boolean, stridePhase: number, jumping: boolean, launch: boolean, touchdown: number, land: number) => {
     const awake = p.alive && !p.ragdoll && p.recovery <= 0;
     expression.step(dt, speed, idle, focused, awake);
     const ex = expression;
-    closeLids(ex.blink, ex.gaze);
+    const lid = p.recovery > 0 ? 1 - smooth(1 - p.recovery / WARD.seconds, REST.wakeStart, REST.wakeEnd) : ex.blink;
+    closeLids(lid, ex.gaze);
     const flying = jumping && awake;
     if (launch || (flying && !wasFlying)) {
       const lateral = p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw);
@@ -151,6 +158,26 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
         twoBoneIK(body.arms[key], root.localToWorld(target), root.localToWorld(pole), ex.calm);
       }
       for (const { bone, relaxed } of fingers) bone.quaternion.slerp(relaxed, ex.calm);
+    }
+    if (body.arms && idleBody && !seated && freeArms && !p.crouched && !focused) {
+      const run = smooth(speed, MOVE.casualSpeed, MOVE.walkSpeed);
+      const sprint = smooth(speed, MOVE.walkSpeed, MOVE.sprintSpeed);
+      const direction = (p.vx * forward.x + p.vz * forward.z) / Math.max(1, speed);
+      const weight = run * smooth(direction, 0, 1) * SWING.effort;
+      if (weight > 0) {
+        const beat = Math.cos(stridePhase * Math.PI * 2 + SWING.kneeLead);
+        for (const key of ['L', 'R'] as const) {
+          const arm = body.arms[key], sign = key === 'L' ? 1 : -1;
+          const drive = -sign * beat;
+          arm.upper.getWorldPosition(target);
+          pole.copy(target).addScaledVector(side, sign * SWING.elbow).addScaledVector(forward, -SWING.trail);
+          pole.y -= SWING.drop;
+          target.addScaledVector(forward, SWING.wrist + drive * (SWING.arm + SWING.sprint * sprint));
+          target.addScaledVector(side, sign * (SWING.width - SWING.inward * Math.max(0, drive)));
+          target.y += SWING.lift * drive * drive - SWING.drop;
+          twoBoneIK(arm, target, pole, weight);
+        }
+      }
     }
     if (!flying) return;
     const weight = smooth(t, 0, 0.18);

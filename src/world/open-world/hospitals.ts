@@ -93,7 +93,7 @@ function furnish(ward: Hospital) {
   const z = WARD.bedZ, mattress = WARD.mattress;
   box(0, 0.28, z, 2.31, 0.11, 0.99, C.rail);
   box(0, mattress - 0.063, z, WARD.bedWidth, 0.126, WARD.bedDepth, C.porcelain);
-  box(-0.76, mattress + 0.039, z, 0.48, 0.08, 0.75, C.sand);
+  box(-0.79, mattress + 0.021, z, 0.44, 0.042, 0.75, C.sand);
   box(0.95, mattress + 0.025, z, 0.36, 0.05, 0.99, C.sheet);
   for (const side of [-1, 1]) {
     box(side * 1.145, 0.46, z, 0.058, 0.44, 1, C.rail);

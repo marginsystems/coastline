@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { onGround } from '../world/ground-layers.ts';
 import { ankleBone, FOOT_SIDES } from './gait.ts';
-import type { FootPlanter } from './foot-plant.ts';
+import type { FootPlanter, GroundProbe } from './foot-plant.ts';
 
-const CONTACT = { width: 0.44, length: 0.67, lift: 0.008, forward: 0.069, alpha: 0.69, fade: 0.22, spread: 1.8, bodyOpacity: 0.26, bodyWidth: 1.32, bodyLength: 1.05 } as const;
+const CONTACT = { probe: 0.42, rise: 0.34, width: 0.44, length: 0.67, lift: 0.008, forward: 0.069, alpha: 0.69, fade: 0.22, spread: 1.8, bodyOpacity: 0.26, bodyWidth: 1.32, bodyLength: 1.05 } as const;
 
 export function createFootShadow(scene: THREE.Scene, root: THREE.Object3D, texture: THREE.Texture) {
   const geometry = new THREE.PlaneGeometry(CONTACT.width, CONTACT.length).rotateX(-Math.PI / 2);
@@ -26,7 +26,7 @@ export function createFootShadow(scene: THREE.Scene, root: THREE.Object3D, textu
   body.visible = false;
   scene.add(body);
   return {
-    update(active: boolean, planter: FootPlanter, yaw: number) {
+    update(active: boolean, planter: FootPlanter, yaw: number, ground: GroundProbe | null = null, base = 0) {
       body.visible = active;
       if (active) {
         body.rotation.y = yaw;
@@ -34,10 +34,11 @@ export function createFootShadow(scene: THREE.Scene, root: THREE.Object3D, textu
         body.position.set(root.position.x, floor + CONTACT.lift, root.position.z);
       }
       for (const { side, ankle, mesh } of feet) {
-        mesh.visible = active;
-        if (!active) continue;
-        const floor = planter.floor(side);
+        mesh.visible = active || ground !== null;
+        if (!mesh.visible) continue;
         const p = ankle.getWorldPosition(mesh.position);
+        const surface = ground?.(p.x, base + CONTACT.probe, p.z);
+        const floor = ground ? surface != null && surface <= base + CONTACT.rise ? surface : base : planter.floor(side);
         const height = Math.max(0, p.y - floor - planter.restLift);
         mesh.scale.setScalar(1 + height * CONTACT.spread);
         mesh.material.opacity = CONTACT.alpha * Math.max(0, 1 - height / CONTACT.fade);
