@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_SETTINGS, formatFovOffset, formatSensitivity, parseSettings, stepFovOffset, stepSensitivity } from './game-settings.ts';
+import { DEFAULT_SETTINGS, formatFovOffset, formatRenderScale, formatSensitivity, parseSettings, stepFovOffset, stepRenderScale, stepSensitivity } from './game-settings.ts';
 
 test('missing or broken stored settings fall back to defaults', () => {
   assert.deepEqual(parseSettings(null), DEFAULT_SETTINGS);
@@ -30,4 +30,15 @@ test('labels read as settings, not raw numbers', () => {
   assert.equal(formatFovOffset(10), '+10°');
   assert.equal(formatFovOffset(-5), '-5°');
   assert.equal(formatSensitivity(1.2), '1.2×');
+});
+
+test('render scale preserves full resolution for older settings and saves the selected step', () => {
+  assert.equal(parseSettings('{"fovOffset":5}').renderScale, 1);
+  assert.equal(parseSettings('{"renderScale":0.74}').renderScale, 0.75);
+  assert.equal(parseSettings('{"renderScale":"0.5"}').renderScale, 1);
+  assert.equal(stepRenderScale(1, -1), 0.75);
+  assert.equal(stepRenderScale(0.75, -1), 0.5);
+  assert.equal(stepRenderScale(0.5, -1), 0.5);
+  assert.equal(stepRenderScale(1, 1), 1);
+  assert.equal(formatRenderScale(0.75), '75%');
 });

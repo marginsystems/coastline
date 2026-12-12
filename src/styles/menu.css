@@ -97,7 +97,6 @@
 }
 
 .game-menu-label { color: var(--ink); }
-.game-menu-fixed { color: var(--cyan); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 13px; }
 
 .game-menu-stepper { display: flex; align-items: center; gap: 4px; }
 

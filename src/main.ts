@@ -182,6 +182,7 @@ async function boot(): Promise<void> {
     cameraRig.setFovOffset(settings.fovOffset);
     cameraRig.setShakeScale(settings.cameraShake ? 1 : 0);
     controls.sensitivity = settings.sensitivity;
+    stage.setRenderScale(settings.renderScale);
     stage.setMotionEffects(settings.motionEffects);
   };
   applySettings(hud.menu.settings);
@@ -535,15 +536,15 @@ async function boot(): Promise<void> {
     const focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
 
     venue.sky.follow(focusX, focusZ);
-    const drawn = stage.drawnSize();
+    const detailViewport = stage.detailViewportSize();
     const tier = FULL_QUALITY;
     const streetShelter = venue.update({
       x: focusX,
       z: focusZ,
       yaw: focusYaw,
       trackIndex: heroVeh?.car.trackIndex ?? 0,
-      viewportWidth: drawn.width,
-      viewportHeight: drawn.height,
+      viewportWidth: detailViewport.width,
+      viewportHeight: detailViewport.height,
       treeDetailMetres: tier.treeDetailMetres,
       hillOakMetres: tier.hillOakMetres,
       townDetailMetres: tier.townDetailMetres,
@@ -573,7 +574,7 @@ async function boot(): Promise<void> {
     stage.camera.updateMatrixWorld();
 
     if (heroVeh) {
-      stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, drawn.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, 0, dt);
+      stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, 0, dt);
     }
     venue.sky.update(stage.camera, elapsed);
     const probeTex = sceneShown && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
@@ -774,12 +775,12 @@ async function boot(): Promise<void> {
       freeroamActivity.objectiveBanner(focusX, focusZ),
     );
     damageNumbers.update(dt);
-
     fpsFrames += 1;
     fpsMs += frameMs;
     perfDue -= dt;
     if (perfDue <= 0) {
       perfDue = PERF_READOUT_SECONDS;
+      const drawn = stage.drawnSize();
       hud.perf(fpsMs > 0 ? (1000 * fpsFrames) / fpsMs : 0, drawn.width, drawn.height);
       fpsFrames = 0;
       fpsMs = 0;

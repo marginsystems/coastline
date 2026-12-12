@@ -138,6 +138,7 @@ export interface Stage {
   setLens(rush: number, boosting: boolean, forwardSpeed: number, vehicle: THREE.Matrix4, seconds: number): void;
   setLensDrops(amount: number): void;
   setMotionEffects(on: boolean): void;
+  setRenderScale(scale: number): void;
   setExhaustHeat(model: THREE.Matrix4, pipes: readonly THREE.Vector3[], viewHeight: number, speed: number, throttle: number, wetness: number, dt: number): void;
   setCoastalSun(sun: CoastalSun | undefined): void;
   setExposure(exposure: number): void;
@@ -146,6 +147,7 @@ export interface Stage {
   compile(object: THREE.Object3D): Promise<void>;
   compileInSlices(root: THREE.Object3D, yieldStep: () => Promise<void>, onSlice?: (done: number, total: number) => void): Promise<void>;
   primeNextFrame(): void;
+  detailViewportSize(): { width: number; height: number };
   drawnSize(): { width: number; height: number };
   render(deltaSeconds: number): void;
 }
@@ -234,7 +236,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const edgeAntialias = createEdgeAntialias();
   composer.addPass(edgeAntialias);
 
-  let pixelRatio = 1;
+  let nativePixelRatio = 1;
+  let renderScale = 1;
   let viewWidth = 1;
   let viewHeight = 1;
   let gradeSeconds = 0;
@@ -252,7 +255,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     const width = Math.max(1, window.innerWidth), height = Math.max(1, window.innerHeight);
     viewWidth = width;
     viewHeight = height;
-    pixelRatio = budgetedPixelRatio(tier, window.devicePixelRatio, width, height);
+    nativePixelRatio = budgetedPixelRatio(tier, window.devicePixelRatio, width, height);
+    const pixelRatio = nativePixelRatio * renderScale;
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     composer.setPixelRatio(pixelRatio);
@@ -308,6 +312,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setMotionEffects(on) {
       motionEffects = on;
       if (!on) shutter.reset();
+    },
+    setRenderScale(scale) {
+      if (scale === renderScale) return;
+      renderScale = scale;
+      resize();
     },
     setExhaustHeat(model, pipes, viewHeight, speed, throttle, wetness, dt) {
       heat.update(camera, model, pipes, viewHeight, tier.ambientOcclusion ? tier.exhaustHeat : 0, speed, throttle, wetness, dt);
@@ -405,8 +414,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       steadyShadows.steady(scene);
       holdPrograms(renderer);
     },
+    detailViewportSize() {
+      return { width: Math.round(viewWidth * nativePixelRatio), height: Math.round(viewHeight * nativePixelRatio) };
+    },
     drawnSize() {
-      return { width: Math.round(viewWidth * pixelRatio), height: Math.round(viewHeight * pixelRatio) };
+      return { width: canvas.width, height: canvas.height };
     },
     render(deltaSeconds) {
       nextPoseTick();
