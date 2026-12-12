@@ -465,3 +465,32 @@ test('stowing the handset eases the wrist back into idle or a new draw', async (
   }
 });
 
+test('gestures, tool use and collapse keep the visible soles above street level', async () => {
+  const { rig, frame, player, bone, scene, position } = await character();
+  const mesh = bone('Footwear'), point = new THREE.Vector3();
+  assert.ok(mesh instanceof THREE.SkinnedMesh);
+  const count = mesh.geometry.getAttribute('position').count;
+  let minimum = Infinity, handStep = 0;
+  const step = (hammerActive = false) => {
+    const wrist = position('DEF-handR');
+    frame({ dt: 1 / 30, ground: () => 0, weapon: null, hammerActive });
+    for (let j = 0; j < count; j++) {
+      mesh.getVertexPosition(j, point).applyMatrix4(mesh.matrixWorld);
+      minimum = Math.min(minimum, point.y);
+    }
+    return position('DEF-handR').distanceTo(wrist);
+  };
+  for (const gesture of ['fold', 'dance', 'talk'] as const) {
+    for (let i = 0; i < 15; i++) step();
+    player.gesture = gesture;
+    for (let i = 0; i < 36; i++) step();
+    player.gesture = null;
+  }
+  for (let i = 0; i < 25; i++) step();
+  for (let i = 0; i < 30; i++) handStep = Math.max(handStep, step(i < 15));
+  assert.ok(handStep < 0.2, String(handStep));
+  player.alive = false;
+  for (let i = 0; i < 46; i++) step();
+  assert.ok(minimum > -0.001, String(minimum));
+  rig.dispose(scene);
+});

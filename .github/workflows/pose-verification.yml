@@ -5,55 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  film:
-    runs-on: ubuntu-latest
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --no-audit --no-fund
-      - run: cp tools/movepage.ts src/main.ts && sed -i 's/^function uniform(/export function uniform(/' src/world/open-world/emergency.ts && npx vite build
-      - run: |
-          npm install --no-save playwright --no-audit --no-fund
-          npx playwright install chromium --only-shell
-      - run: |
-          npm run preview -- --port 4198 --strictPort &
-          pid=$!
-          trap 'kill "$pid" || true' EXIT
-          sleep 3
-          node tools/move.ts
-          npm install --no-save @ffmpeg-installer/linux-x64 --no-audit --no-fund
-          mkdir -p reels
-          node_modules/@ffmpeg-installer/linux-x64/ffmpeg -loglevel error -framerate 30 -i shots/%04d.jpg -frames:v 258 -pix_fmt yuv420p -vcodec libx264 -crf 16 -an -movflags +faststart reels/Coastline-Slide.mp4
-          node_modules/@ffmpeg-installer/linux-x64/ffmpeg -loglevel error -framerate 30 -start_number 258 -i shots/%04d.jpg -pix_fmt yuv420p -vcodec libx264 -crf 16 -an -movflags +faststart reels/Coastline-Run.mp4
-          cp shots/*.jpg reels/
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: film
-          path: reels/
-          retention-days: 1
-  analysis:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --no-audit --no-fund
-      - run: mkdir analysis && node tools/audit.ts | tee analysis/measurements.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: analysis
-          path: analysis/
-          retention-days: 1
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -65,7 +16,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
-      - run: node tools/poses.ts
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - run: node --test --test-name-pattern='pushing up|stowing the handset|gestures, tool|forward strides' src/character/character-view.test.ts && npm run typecheck

@@ -14,6 +14,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['J', 'Sprint race'],
   ['H', 'Horn · Recall car'],
   ['P', 'Lobby'],
+  ['O', 'Malibu map & GPS'],
   ['M', 'Mute'],
 ];
 

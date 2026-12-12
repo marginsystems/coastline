@@ -109,6 +109,20 @@
   text-shadow: 0 1px 6px #05070c, 0 1px 2px #05070c;
 }
 
+.minimap .map-trigger {
+  position: relative;
+  width: 174px;
+  height: 174px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  outline: none;
+  display: block;
+}
+
 .minimap .map {
   width: 174px;
   height: 174px;
@@ -116,9 +130,30 @@
   display: block;
   box-shadow: 0 3px 18px rgba(5, 7, 12, 0.36);
   visibility: hidden;
-  transition: visibility 0s var(--spring-smooth-ms);
+  transition: visibility 0s var(--spring-smooth-ms), box-shadow var(--spring-smooth-ms) var(--spring-smooth);
 }
-.hud[data-mode='racing'] .minimap .map, .hud[data-mode='countdown'] .minimap .map { visibility: visible; transition-delay: 0s; }
+.minimap .map-trigger:hover .map,
+.minimap .map-trigger:focus-visible .map {
+  box-shadow: 0 3px 18px rgba(5, 7, 12, 0.45), 0 0 0 2px rgba(98, 228, 255, 0.55);
+}
+.minimap .map-badge {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(7, 11, 20, 0.88);
+  border: 1px solid rgba(98, 228, 255, 0.4);
+  color: #cfefff;
+  font: 800 9px/1.15 var(--ui-face);
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  visibility: hidden;
+}
+.hud[data-mode='racing'] .minimap .map,
+.hud[data-mode='countdown'] .minimap .map,
+.hud[data-mode='racing'] .minimap .map-badge,
+.hud[data-mode='countdown'] .minimap .map-badge { visibility: visible; transition-delay: 0s; }
 .minimap .where { font: 750 15px/1.25 var(--ui-face); letter-spacing: 0.01em; }
 .gps-row {
   display: inline-flex;
@@ -255,7 +290,8 @@
   .wanted .star { font-size: 17px; }
   .arrest { top: 212px; width: 200px; padding: 8px 12px 10px; }
   .panel.minimap { top: max(14px, env(safe-area-inset-top)); bottom: auto; left: max(14px, env(safe-area-inset-left)); width: 98px; padding: 0; }
-  .minimap .map { width: 98px; height: 98px; }
+  .minimap .map-trigger, .minimap .map { width: 98px; height: 98px; }
+  .minimap .map-badge { font-size: 8px; padding: 1px 5px; }
   .minimap .where, .minimap .online, .minimap .gps-row { display: none; }
   .garage-prompt { bottom: 204px; font-size: 13px; }
   .garage { top: auto; bottom: max(24px, env(safe-area-inset-bottom)); right: 50%; translate: 50% 0; max-height: calc(100% - 42px); gap: 7px; padding: 11px 12px; }
