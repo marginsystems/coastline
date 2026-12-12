@@ -488,9 +488,8 @@ export function createWorldFx(
     },
     spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense = false, floorY, leaveDecal = true) {
       ballistic.spawnSurfaceImpact(x, y, z, dirX, dirY, dirZ, surface, intense, floorY);
-      if (leaveDecal) {
-        const heightAboveGround = floorY !== undefined ? Math.max(0, y - floorY) : 0;
-        decals.spawnBulletHole(x, y, z, dirX, dirY, dirZ, surface, heightAboveGround, intense);
+      if (leaveDecal && floorY !== undefined) {
+        decals.spawnBulletHole(x, y, z, dirX, dirY, dirZ, surface, Math.max(0, y - floorY), intense);
       }
     },
     spawnScorch(x, groundY, z, radius) {

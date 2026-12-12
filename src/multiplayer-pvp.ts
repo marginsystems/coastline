@@ -393,7 +393,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       deps.damageNumbers.spawn(`remote-${hit.remote.id}`, hit.x, hit.y, hit.z, damage, feedback.tier, hit.remote.player);
       if (deps.fx.spawnSurfaceImpact) {
         const hitSurface = hit.driving ? 'metal' : feedback.tier === 'shield' || feedback.tier === 'shieldBreak' ? 'shield' : 'flesh';
-        deps.fx.spawnSurfaceImpact(hit.x, hit.y, hit.z, hit.x - evt.ox, hit.y - evt.oy, hit.z - evt.oz, hitSurface, feedback.shieldBroken || hit.headshot, deps.sim.world.groundAt(hit.x, hit.z));
+        deps.fx.spawnSurfaceImpact(hit.x, hit.y, hit.z, hit.x - evt.ox, hit.y - evt.oy, hit.z - evt.oz, hitSurface, feedback.shieldBroken || hit.headshot, deps.sim.world.groundAt(hit.x, hit.z), false);
       } else {
         deps.fx.spawnImpactSparks(hit.x, hit.y, hit.z, hit.driving ? 9 : 6, hit.driving ? 0xffb347 : 0xff6b5b);
       }
@@ -532,7 +532,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
                 heightAboveGround: event.ty - groundY,
               });
           const floorY = surface === 'water' ? event.ty : groundY;
-          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper', floorY);
+          if (deps.fx.spawnSurfaceImpact) deps.fx.spawnSurfaceImpact(event.tx, event.ty, event.tz, dx, dy, dz, surface, event.w === 'sniper', floorY, event.imp === 'w');
           else deps.fx.spawnImpactSparks(event.tx, event.ty, event.tz, 7, 0xffcf5c);
           const impactPan = computeStereoPan(event.tx, event.tz, me.player.x, me.player.z, axes.rightX, axes.rightZ);
           deps.combatSfx.playBulletImpact?.(surface, Math.hypot(event.tx - me.player.x, event.tz - me.player.z), impactPan);
@@ -615,7 +615,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           deps.sim.builds.version++;
           deps.sim.world.phys?.syncBuiltPieces(deps.sim.builds.pieces, deps.sim.builds.version);
           if (deps.fx.spawnSurfaceImpact) {
-            deps.fx.spawnSurfaceImpact(piece.x, piece.y + BUILD_GRID.height * 0.5, piece.z, 0, -0.3, 0, 'wood', true, piece.y);
+            deps.fx.spawnSurfaceImpact(piece.x, piece.y + BUILD_GRID.height * 0.5, piece.z, 0, -0.3, 0, 'wood', true, piece.y, false);
           } else {
             deps.fx.spawnImpactSparks(
               piece.x,

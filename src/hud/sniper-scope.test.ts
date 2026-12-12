@@ -81,4 +81,15 @@ test('resolveScopeRange occludes TARGET lock behind player-built walls', () => {
   });
   assert.equal(blocked.onTarget, false, 'player wall blocks TARGET lock on bot behind it');
   assert.ok(blocked.metres !== null && blocked.metres > 24 && blocked.metres < 28);
+
+  const carBlocked = resolveScopeRange({
+    ox: 0, oy: 1.0, oz: 0,
+    dx: 0, dy: 0, dz: 1,
+    worldDist: 200,
+    builds: [],
+    vehicles: [{ x: 0, y: 0, z: 32, yaw: 0, halfWidth: 1.0, halfHeight: 0.8, halfLength: 2.3 }],
+    targets: [target],
+  });
+  assert.equal(carBlocked.onTarget, false, 'vehicle OBB blocks TARGET lock on bot behind it');
+  assert.ok(carBlocked.metres !== null && carBlocked.metres > 29 && carBlocked.metres < 31);
 });

@@ -1,8 +1,10 @@
 import { rayHitsBuildPiece, type BuildPiece } from '../../sim/building.ts';
+import { rayHitsVehicleOBB } from '../../sim/combat.ts';
 import { FOOT_VIEW } from '../../sim/foot-view.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { clamp } from '../../sim/math.ts';
 import { WEAPONS } from '../../sim/weapons.ts';
+import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 
 export const SNIPER_SCOPE = {
   breathDrainPerSec: 1 / 3.8,
@@ -124,6 +126,16 @@ export function formatScopeZoom(fov: number, baseFov: number = SNIPER_SCOPE.base
   return `${Math.max(1, baseFov / safeFov).toFixed(1)}×`;
 }
 
+export interface ScopeVehicleBox {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly halfWidth: number;
+  readonly halfHeight: number;
+  readonly halfLength: number;
+}
+
 export interface ScopeRangeQuery {
   readonly ox: number;
   readonly oy: number;
@@ -133,6 +145,7 @@ export interface ScopeRangeQuery {
   readonly dz: number;
   readonly worldDist: number;
   readonly builds: readonly BuildPiece[];
+  readonly vehicles?: readonly ScopeVehicleBox[];
   readonly targets: readonly { readonly alive: boolean; readonly x: number; readonly y: number; readonly z: number }[];
 }
 
@@ -143,6 +156,12 @@ export function resolveScopeRange(q: ScopeRangeQuery): ScopeRangeSample {
   for (const piece of q.builds) {
     const t = rayHitsBuildPiece(origin, dir, bestDist, piece);
     if (t !== null && t < bestDist) bestDist = t;
+  }
+  if (q.vehicles) {
+    for (const v of q.vehicles) {
+      const t = rayHitsVehicleOBB(origin, dir, bestDist, v.x, v.y, v.z, v.yaw, v.halfWidth, v.halfHeight, v.halfLength);
+      if (t !== null && t < bestDist) bestDist = t;
+    }
   }
   let onTarget = false;
   const radiusSq = SNIPER_SCOPE.botAimRadius * SNIPER_SCOPE.botAimRadius;
@@ -178,6 +197,32 @@ export function measureScopeRange(sim: CoastlineSim): ScopeRangeSample {
   const dy = Math.sin(p.pitch);
   const dz = Math.cos(p.yaw) * cp;
   const worldDist = sim.world.shotRayDist({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, SNIPER_SCOPE.maxRangeMetres);
+  const vehicles: ScopeVehicleBox[] = [];
+  for (const v of sim.vehicles) {
+    const spec = VEHICLES[v.kind];
+    vehicles.push({
+      x: v.car.x,
+      y: v.air.y,
+      z: v.car.z,
+      yaw: v.car.yaw,
+      halfWidth: spec.halfWidth,
+      halfHeight: spec.height * 0.5,
+      halfLength: spec.halfLength,
+    });
+  }
+  const cruiser = VEHICLES.cruiser;
+  for (const cop of sim.police.cops) {
+    if (cop.mode === 'wrecked') continue;
+    vehicles.push({
+      x: cop.x,
+      y: sim.world.groundAt(cop.x, cop.z),
+      z: cop.z,
+      yaw: cop.yaw,
+      halfWidth: cruiser.halfWidth,
+      halfHeight: cruiser.height * 0.5,
+      halfLength: cruiser.halfLength,
+    });
+  }
   return resolveScopeRange({
     ox,
     oy,
@@ -187,6 +232,7 @@ export function measureScopeRange(sim: CoastlineSim): ScopeRangeSample {
     dz,
     worldDist,
     builds: sim.builds.pieces,
+    vehicles,
     targets: sim.bots.map((b) => b.player),
   });
 }
