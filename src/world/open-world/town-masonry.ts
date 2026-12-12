@@ -26,6 +26,12 @@ const SPLASH = {
   tint: [0.64, 0.60, 0.54],
 } as const;
 
+const WALL_WETNESS: THREE.IUniform<number> = { value: 0 };
+
+export function setTownMasonryWetness(amount: number): void {
+  WALL_WETNESS.value = Math.max(0, Math.min(1, amount));
+}
+
 export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'facade' | 'stucco' | 'brick' = 'facade'): THREE.MeshStandardMaterial {
   const relief = CLADDING.normalScale[finish];
   const material = new THREE.MeshStandardMaterial({
@@ -37,8 +43,9 @@ export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'f
     ? `diffuseColor.rgb = diffuse * (${TINT.stucco.base} + ${TINT.stucco.gain} * dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')})));`
     : finish === 'brick' ? `diffuseColor.rgb *= ${TINT.brick.gain};`
       : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${TINT.facade.colour.join(', ')}), ${TINT.facade.mix}) * ${TINT.facade.gain};`;
-  material.customProgramCacheKey = () => `malibu-building-wall-${finish}-${tileMetres}`;
+  material.customProgramCacheKey = () => `malibu-building-wall-${finish}-${tileMetres}-wet`;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWallWet = WALL_WETNESS;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWallWorld;\nvarying vec3 vWallNormal;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -72,6 +79,7 @@ vWallNormal = normalize(mat3(modelMatrix) * wallNorm);`)
       .replace('#include <common>', `#include <common>
 varying vec3 vWallWorld;
 varying vec3 vWallNormal;
+uniform float uWallWet;
 float wallHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wallNoise(vec2 p){
   vec2 cell = floor(p), f = fract(p);
@@ -95,11 +103,13 @@ float ledgeShadow = (1.0 - smoothstep(0.0, 0.16, 1.0 - storyPhase)) * smoothstep
 float rainStreak = smoothstep(0.58, 0.88, dripBand) * (1.0 - smoothstep(0.0, 0.68, 1.0 - storyPhase)) * smoothstep(2.2, 4.5, vWallWorld.y);
 float damp = 0.5 + 0.5 * sin(dot(street, vec2(${SPLASH.drift.join(', ')})) + ${SPLASH.rippleGain} * sin(dot(street, vec2(${SPLASH.ripple.join(', ')}))));
 float splash = 1.0 - smoothstep(${SPLASH.edgeStart}, mix(${SPLASH.edgeMin}, ${SPLASH.edgeMax}, damp), vWallWorld.y);
+float wetFilm = uWallWet * mix(0.45, 1.0, max(splash, rainStreak * 0.85));
 diffuseColor.rgb *= plasterShift * sunBleach * mix(0.89, 1.08, wallPatina);
-diffuseColor.rgb *= (1.0 - ledgeShadow * 0.16 - rainStreak * 0.14);
-diffuseColor.rgb *= mix(vec3(1.0), vec3(${SPLASH.tint.join(', ')}), splash);`)
+diffuseColor.rgb *= (1.0 - ledgeShadow * 0.16 - rainStreak * mix(0.14, 0.28, uWallWet));
+diffuseColor.rgb *= mix(vec3(1.0), vec3(${SPLASH.tint.join(', ')}), splash);
+diffuseColor.rgb *= mix(1.0, 0.74, wetFilm);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor * mix(0.86, 1.12, wallPatina) + splash * 0.08, 0.44, 0.98);`);
+roughnessFactor = clamp(roughnessFactor * mix(0.86, 1.12, wallPatina) * mix(1.0, 0.44, wetFilm) + splash * 0.06 * (1.0 - uWallWet), 0.28, 0.98);`);
   };
   return material;
 }

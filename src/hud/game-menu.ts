@@ -1,5 +1,5 @@
 import { createSwapText } from './swap-text.ts';
-import { DEFAULT_SETTINGS, formatFovOffset, formatRenderScale, formatSensitivity, parseSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepRenderScale, stepSensitivity, type GameSettings } from './game-settings.ts';
+import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
 
 const CONTROLS: readonly (readonly [string, string])[] = [
   ['W A S D', 'Drive · Move'],
@@ -88,7 +88,7 @@ export function createGameMenu(storage: Storage | null): GameMenu {
     parent.append(line);
   };
 
-  const stepper = (read: () => number, step: (value: number, direction: -1 | 1) => number, format: (value: number) => string, write: (value: number) => GameSettings, label: string): HTMLElement => {
+  const stepper = <T>(read: () => T, step: (value: T, direction: -1 | 1) => T, format: (value: T) => string, write: (value: T) => GameSettings, label: string): HTMLElement => {
     const wrap = make('div', 'game-menu-stepper');
     const less = make('button', 'game-menu-step', '−');
     const more = make('button', 'game-menu-step', '+');
@@ -142,6 +142,8 @@ export function createGameMenu(storage: Storage | null): GameMenu {
   };
 
   const display = section('Display');
+  row(display, 'Lighting', stepper(() => settings.lighting, stepLighting, formatLighting, (lighting) => ({ ...settings, lighting }), 'lighting'));
+  row(display, 'Weather', stepper(() => settings.weather, stepWeather, formatWeather, (weather) => ({ ...settings, weather }), 'weather'));
   row(display, 'Render scale', stepper(() => settings.renderScale, stepRenderScale, formatRenderScale, (renderScale) => ({ ...settings, renderScale }), 'render scale'));
   row(display, 'Field of view', stepper(() => settings.fovOffset, stepFovOffset, formatFovOffset, (fovOffset) => ({ ...settings, fovOffset }), 'field of view'));
   row(display, 'Motion blur & speed lines', toggle(() => settings.motionEffects, (motionEffects) => ({ ...settings, motionEffects }), 'Motion blur and speed lines'));

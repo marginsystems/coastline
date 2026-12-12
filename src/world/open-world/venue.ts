@@ -507,7 +507,7 @@ export interface OpenWorldVenue {
   readonly storefrontRainRoofs: readonly BuildingSolid[];
   storefrontShelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
-  weather(seconds: number, forcedRain: number | null): number;
+  weather(seconds: number, forcedRain: number | null, sunset?: number): number;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
   gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number): GullCall | null;
@@ -580,6 +580,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
   }
   const atmosphere: TownWeather = townWeather(0);
   let elapsed = 0;
+  let lightingDay = atmosphere.day;
   const venue: Venue = {
     info,
     track: world.loopTrack,
@@ -594,8 +595,8 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     update(view) {
       ranges.update(view.x, view.z);
       wear.update(view.x, view.z);
-      hills.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, view.hillOakMetres, elapsed);
-      townTrees?.update(view.x, view.z, view.treeDetailMetres, atmosphere.day, undefined, elapsed);
+      hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
+      townTrees?.update(view.x, view.z, view.treeDetailMetres, lightingDay, undefined, elapsed);
       palms.update(view.x, view.z, elapsed);
       shrubs.update(view.x, view.z, elapsed);
       planters.update(view.x, view.z, elapsed);
@@ -606,7 +607,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;
-      buildings.update(view.x, view.z, detailReach, atmosphere.day, elapsed, atmosphere.clouds);
+      buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
       streets.detail(view.x, view.z, detailReach);
       storefronts.update(view.x, view.z, detailReach, elapsed);
@@ -616,8 +617,8 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       beachSigns.update();
       trashBarrels.update();
       latigo.update(view.x, view.z, detailReach);
-      grocery.update(view.x, view.z, elapsed, atmosphere.day);
-      coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, atmosphere.day, atmosphere.rain, view.viewportWidth, view.viewportHeight);
+      grocery.update(view.x, view.z, elapsed, lightingDay);
+      coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, lightingDay, atmosphere.rain, view.viewportWidth, view.viewportHeight);
       return streets.shelter(view.x, view.z);
     },
     dispose() {
@@ -635,26 +636,28 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
     storefrontShelter: storefronts.shelter,
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
-      coastPeople.visit(x, z, seconds, detail, atmosphere.day, atmosphere.rain, offer);
+      coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);
       latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);
     },
     daylight() {
-      return atmosphere.day;
+      return lightingDay;
     },
     gullCall(seconds, x, z, rightX, rightZ) {
       return coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain);
     },
-    weather(seconds, forcedRain) {
+    weather(seconds, forcedRain, sunset = 0) {
       elapsed = seconds;
       townWeather(seconds, atmosphere);
       if (forcedRain !== null) {
         atmosphere.rain = forcedRain;
         atmosphere.clouds = forcedRain > 0 ? 0.94 : Math.min(atmosphere.clouds, 0.43);
       }
-      sky.setTownWeather(atmosphere);
+      const sunsetMix = Math.max(0, Math.min(1, sunset));
+      lightingDay = atmosphere.day * (1 - sunsetMix * 0.66);
+      sky.setTownWeather(atmosphere, sunsetMix);
       streets.update(seconds);
-      lamps.update(atmosphere.day, seconds, atmosphere.rain);
-      garages.setLight(atmosphere.day);
+      lamps.update(lightingDay, seconds, atmosphere.rain);
+      garages.setLight(lightingDay);
       return atmosphere.rain;
     },
   };

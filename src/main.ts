@@ -45,6 +45,7 @@ import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { createWorldSync } from './world-sync.ts';
 import { loadBuildingSun } from './render/building-sun.ts';
+import { createAtmosphereController } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
@@ -106,6 +107,8 @@ async function boot(): Promise<void> {
   });
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
+  const atmosphere = createAtmosphereController(stage, params);
+  window.addEventListener('pagehide', () => atmosphere.dispose(), { once: true });
   const carFx = createRainlineCarFx(stage);
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
   carVisual.setCoastFallback?.(true);
@@ -116,7 +119,7 @@ async function boot(): Promise<void> {
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   stage.clearAoHidden();
   for (const overlay of [
-    ...venue.overlays, ...openWorld.activity.overlays, ...carVisual.overlays, ...carFx.overlays, ...fx.overlays,
+    ...venue.overlays, ...atmosphere.overlays, ...openWorld.activity.overlays, ...carVisual.overlays, ...carFx.overlays, ...fx.overlays,
     ...(parkedFleet ? [...parkedFleet.glass, ...parkedFleet.overlays] : []),
     ...(copFleet ? [...copFleet.glass, ...copFleet.overlays] : []),
   ]) stage.hideFromAo(overlay);
@@ -375,9 +378,8 @@ async function boot(): Promise<void> {
     const dt = clamp(frameMs / 1000, 1 / 240, 0.08);
     elapsed += dt;
 
-    openWorld.weather(elapsed, 0);
-    venue.road.updateRain(0, dt);
-    sim.wetness = 0;
+    const atmo = atmosphere.stepWeather(openWorld, hud.menu.settings, elapsed, dt);
+    sim.wetness = atmo.wetness;
 
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
@@ -538,10 +540,8 @@ async function boot(): Promise<void> {
       grassDensity: tier.grassDensity,
     });
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
-
-    if (heroVeh) {
-      carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, 0, 0, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / VEHICLE_SIM.maxHp, heroVeh.hp <= 0);
-    }
+    const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
+    if (heroVeh) carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / VEHICLE_SIM.maxHp, heroVeh.hp <= 0);
 
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure);
@@ -560,10 +560,9 @@ async function boot(): Promise<void> {
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
     );
     stage.camera.updateMatrixWorld();
+    atmosphere.updateVisuals(stage.camera.position, stage, elapsed, atmo.rain, shelter, atmo.sunset);
 
-    if (heroVeh) {
-      stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, 0, dt);
-    }
+    if (heroVeh) stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
     venue.sky.update(stage.camera, elapsed);
     const probeTex = sceneShown && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
     if (probeTex) carVisual.setReflectionProbe?.(probeTex);
@@ -629,7 +628,7 @@ async function boot(): Promise<void> {
     const axes = stage.camera.matrixWorld.elements;
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
-    carFx.update(dt, 0);
+    carFx.update(dt, exposedRain);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 
     activeActorIds.clear();

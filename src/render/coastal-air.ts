@@ -14,6 +14,7 @@ export interface CoastalSun {
   readonly direction: THREE.Vector3;
   readonly light: THREE.DirectionalLight;
   strength: number;
+  sunset?: number;
 }
 
 export function coastalSunStrength(elevation: number, clouds: number, rain: number): number {
@@ -26,6 +27,7 @@ export class CoastalAir {
   readonly uniforms = {
     uAirSteps: { value: 0 },
     uAirStrength: { value: 0 },
+    uAirColour: { value: new THREE.Vector3(1.0, 0.80, 0.59) },
     uAirOrigin: { value: new THREE.Vector3() },
     uAirSun: { value: new THREE.Vector3() },
     uAirWorld: { value: new THREE.Matrix4() },
@@ -45,7 +47,9 @@ export class CoastalAir {
     u.uAirShadow.value = this.clearShadow;
     if (!sun || !shadow || !sun.light.castShadow || sun.strength <= 0 || steps <= 0) return;
     u.uAirSteps.value = steps;
-    u.uAirStrength.value = sun.strength;
+    const sunset = Math.max(0, Math.min(1, sun.sunset ?? 0));
+    u.uAirStrength.value = sun.strength * (1 + sunset * 0.72);
+    u.uAirColour.value.set(1.0, 0.80 - sunset * 0.24, 0.59 - sunset * 0.31);
     u.uAirShadow.value = shadow;
     u.uAirSun.value.copy(sun.direction);
     u.uAirOrigin.value.setFromMatrixPosition(camera.matrixWorld);
@@ -57,7 +61,7 @@ export class CoastalAir {
 export const COASTAL_AIR_FRAGMENT = `
 uniform int uAirSteps;
 uniform float uAirStrength;
-uniform vec3 uAirOrigin, uAirSun;
+uniform vec3 uAirColour, uAirOrigin, uAirSun;
 uniform mat4 uAirWorld, uAirLight;
 uniform highp sampler2DShadow uAirShadow;
 vec3 coastalScatter(vec2 uv){
@@ -80,5 +84,5 @@ vec3 coastalScatter(vec2 uv){
     float coverage = smoothstep(0.0, 0.07, min(min(border.x, border.y), border.z));
     litMetres += stride * coverage * texture(uAirShadow, p);
   }
-  return vec3(1.0, 0.80, 0.59) * (litMetres * ${COASTAL_AIR.density} * uAirStrength * facing);
+  return uAirColour * (litMetres * ${COASTAL_AIR.density} * uAirStrength * facing);
 }`;

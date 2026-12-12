@@ -60,6 +60,15 @@ const DAY = {
   hdrExposure: 1.72,
   hazeKnee: 0.68,
   hazeHeadroom: 0.37,
+  sunsetSunColour: 0xff8c44,
+  sunsetSunIntensity: 5.85,
+  sunsetSkyColour: 0x5c6da8,
+  sunsetSkyFill: 0.62,
+  sunsetGroundBounce: 0x8c5640,
+  sunsetFog: 0xc27b62,
+  sunsetStormFog: 0x454958,
+  sunsetExposure: 1.12,
+  sunsetDensity: 0.00062,
 } as const;
 
 const STARS = {
@@ -70,7 +79,7 @@ const STARS = {
 } as const;
 
 export interface NightSky extends Sky {
-  setTownWeather(state: TownWeather): void;
+  setTownWeather(state: TownWeather, sunset?: number): void;
 }
 
 const SKY_VERTEX = `varying vec3 vDirection;
@@ -80,7 +89,7 @@ void main(){
 }`;
 
 const SKY_FRAGMENT = `uniform vec3 uMoon; uniform float uTime; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uDisc; uniform float uHalo;
-uniform vec3 uSun; uniform float uDay; uniform float uClouds; uniform float uTwilight; uniform float uTown;
+uniform vec3 uSun; uniform float uDay; uniform float uClouds; uniform float uTwilight; uniform float uTown; uniform float uSunset;
 uniform sampler2D uDaySky; uniform float uDaySkyReady; uniform bool uProbe;
 varying vec3 vDirection;
 float skyHash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -114,17 +123,36 @@ void main(){
       photoSky = mix(vec3(photoLum), photoSky, 1.18);
       photoSky *= 1.0 / (1.0 + max(photoLum - 2.4, 0.0) * 0.22);
       photoSky *= mix(vec3(1.01, 1.02, 1.04), vec3(1.12, 0.99, 0.85), uTwilight * 0.55);
-      vec3 overcastPhoto = vec3(dot(photoSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.68, 0.72, 0.78);
-      skyDay = mix(photoSky, overcastPhoto, stormDeck * 0.72);
+      vec3 overcastPhoto = vec3(dot(photoSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.56, 0.62, 0.70);
+      skyDay = mix(photoSky, overcastPhoto, stormDeck * 0.78);
     }
-    float warmBand = (0.34 + uTwilight * 0.62) * pow(max(low, 0.0), 4.2) * max(0.0, dot(dir.xz, uSun.xz) * 0.62 + 0.38);
-    skyDay += vec3(0.58, 0.29, 0.09) * warmBand * (1.0 - stormDeck * 0.75);
+    if(uSunset > 0.001) {
+      vec3 sunsetZenith = vec3(0.055, 0.085, 0.24);
+      vec3 sunsetMid = vec3(0.46, 0.24, 0.34);
+      vec3 sunsetHorizon = vec3(1.18, 0.48, 0.20);
+      vec3 sunsetSky = mix(sunsetZenith, sunsetMid, pow(max(low, 0.0), 1.45));
+      sunsetSky = mix(sunsetSky, sunsetHorizon, pow(max(low, 0.0), 4.6));
+      float cloudLuma = dot(skyDay, vec3(0.2126, 0.7152, 0.0722));
+      vec3 cloudUnderlit = mix(vec3(0.22, 0.14, 0.22), vec3(1.15, 0.54, 0.24), smoothstep(0.32, 0.98, cloudLuma));
+      vec3 gradedSunset = mix(sunsetSky, cloudUnderlit, smoothstep(0.18, 0.82, cloudLuma) * 0.48);
+      vec3 stormySunset = vec3(cloudLuma * 0.55) * vec3(0.56, 0.44, 0.52);
+      gradedSunset = mix(gradedSunset, stormySunset, stormDeck * 0.74);
+      skyDay = mix(skyDay, gradedSunset, uSunset);
+    }
+    float dirHoriz = length(dir.xz);
+    float sunHoriz = length(uSun.xz);
+    vec2 dirXz = dirHoriz > 0.0001 ? dir.xz / dirHoriz : vec2(1.0, 0.0);
+    vec2 sunXz = sunHoriz > 0.0001 ? uSun.xz / sunHoriz : vec2(1.0, 0.0);
+    float sunForward = max(0.0, dot(dirXz, sunXz) * 0.62 + 0.38);
+    float warmBand = (0.34 + uTwilight * 0.62 + uSunset * 0.85) * pow(max(low, 0.0), mix(4.2, 3.2, uSunset)) * sunForward;
+    vec3 horizonGlow = mix(vec3(0.58, 0.29, 0.09), vec3(1.15, 0.40, 0.12), uSunset);
+    skyDay += horizonGlow * warmBand * (1.0 - stormDeck * 0.72);
     colour = mix(colour, skyDay, uDay);
     float sunAngle = acos(clamp(dot(dir, uSun), -1.0, 1.0));
     float sun = (1.0 - smoothstep(0.012, 0.021, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
-    float sunHaze = exp(-sunAngle * 5.8) * 0.52 + exp(-sunAngle * 18.0) * 0.85;
+    float sunHaze = exp(-sunAngle * mix(5.8, 3.8, uSunset)) * mix(0.52, 0.78, uSunset) + exp(-sunAngle * 16.0) * mix(0.85, 1.05, uSunset);
     float sunClear = mix(1.0 - cloud * 0.72, 1.0 - stormDeck * 0.82, uDaySkyReady);
-    vec3 sunTint = vec3(1.0, 0.84, 0.54) * uDay * sunClear;
+    vec3 sunTint = mix(vec3(1.0, 0.84, 0.54), vec3(1.0, 0.54, 0.24), uSunset) * uDay * sunClear;
     colour += sunTint * sunHaze;
     if(!uProbe && uDaySkyReady > 0.5){
       float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
@@ -188,6 +216,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     uClouds: { value: 0 },
     uTwilight: { value: 0 },
     uTown: { value: 0 },
+    uSunset: { value: 0 },
     uDaySky: { value: fallbackDaySky as THREE.Texture },
     uDaySkyReady: { value: 0 },
     uProbe: { value: false },
@@ -207,13 +236,15 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const pmrem = new THREE.PMREMGenerator(renderer);
   let nightEnv: THREE.Texture | null = skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
   let dayEnv: THREE.Texture | null = null;
-  const bakeDayEnvironment = (photo: THREE.Texture | null): THREE.Texture => {
+  let sunsetEnv: THREE.Texture | null = null;
+  const bakeDayEnvironment = (photo: THREE.Texture | null, sunset = 0): THREE.Texture => {
     const daylight = material.clone();
     daylight.uniforms.uProbe = { value: true };
     daylight.uniforms.uTown = { value: 1 };
     daylight.uniforms.uDay = { value: 1 };
     daylight.uniforms.uClouds = { value: DAY.probeClouds };
-    daylight.uniforms.uTwilight = { value: 0.35 };
+    daylight.uniforms.uTwilight = { value: sunset > 0.5 ? 0.95 : 0.35 };
+    daylight.uniforms.uSunset = { value: sunset };
     daylight.uniforms.uSun = { value: new THREE.Vector3(...TOWN_SUN).normalize() };
     daylight.uniforms.uDaySky = { value: photo ?? fallbackDaySky };
     daylight.uniforms.uDaySkyReady = { value: photo ? 1 : 0 };
@@ -224,11 +255,13 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     return baked;
   };
   if (lighting === 'town') {
-    dayEnv = bakeDayEnvironment(null);
+    dayEnv = bakeDayEnvironment(null, 0);
+    sunsetEnv = bakeDayEnvironment(null, 1);
   }
   let nightIntensity: number = NIGHT.environmentIntensity;
   let probeDay = 0;
   let probeClouds = 0;
+  let probeSunset = 0;
   let active = initiallyActive;
   let disposed = false;
   let pmremDisposed = false;
@@ -243,7 +276,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     moon.light.shadow.bias = DAY.streetShadowBias;
     moon.light.shadow.normalBias = DAY.streetNormalBias;
   }
-  const coastalSun = { light: moon.light, direction: uniforms.uSun.value, strength: 0 };
+  const coastalSun = { light: moon.light, direction: uniforms.uSun.value, strength: 0, sunset: 0 };
   const fill = new THREE.HemisphereLight(NIGHT.skyFillColour, NIGHT.groundFillColour, NIGHT.skyFill);
   scene.add(fill);
 
@@ -251,9 +284,9 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     if (!active) return;
     const dayMix = dayEnv ? smoothstep(...DAY.probeBlend, probeDay) : 0;
     if (dayMix > 0 && dayEnv) {
-      scene.environment = dayEnv;
+      scene.environment = probeSunset > 0.5 && sunsetEnv ? sunsetEnv : dayEnv;
       const daylight = lerp(...DAY.probeIntensity, probeClouds);
-      scene.environmentIntensity = daylight * dayMix;
+      scene.environmentIntensity = daylight * dayMix * (1 - probeSunset * 0.14);
     } else {
       scene.environment = nightEnv;
       scene.environmentIntensity = nightIntensity * (dayEnv ? 1 - smoothstep(0, DAY.probeBlend[0], probeDay) : 1);
@@ -277,9 +310,12 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       uniforms.uDaySky.value = photo;
       uniforms.uDaySkyReady.value = 1;
       const previous = dayEnv;
-      dayEnv = bakeDayEnvironment(photo);
+      const previousSunset = sunsetEnv;
+      dayEnv = bakeDayEnvironment(photo, 0);
+      sunsetEnv = bakeDayEnvironment(photo, 1);
       applyEnvironment();
       previous?.dispose();
+      previousSunset?.dispose();
     });
   }
   void loadNightPhoto().then((photo) => {
@@ -303,39 +339,51 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       pmrem.dispose();
     }
   });
-  const moonColour = new THREE.Color(NIGHT.moonColour), sunColour = new THREE.Color(DAY.sunColour);
-  const dayFog = new THREE.Color(DAY.fog), nightFog = new THREE.Color(NIGHT.fogColour), stormFog = new THREE.Color(DAY.stormFog);
-  const dayFill = new THREE.Color(DAY.skyColour), nightFill = new THREE.Color(NIGHT.skyFillColour);
-  const dayBounce = new THREE.Color(DAY.groundBounce), stormBounce = new THREE.Color(DAY.stormGroundBounce);
+  const moonColour = new THREE.Color(NIGHT.moonColour), sunColour = new THREE.Color(DAY.sunColour), sunsetSunColour = new THREE.Color(DAY.sunsetSunColour);
+  const dayFog = new THREE.Color(DAY.fog), sunsetFog = new THREE.Color(DAY.sunsetFog), nightFog = new THREE.Color(NIGHT.fogColour), stormFog = new THREE.Color(DAY.stormFog), sunsetStormFog = new THREE.Color(DAY.sunsetStormFog);
+  const dayFill = new THREE.Color(DAY.skyColour), sunsetFill = new THREE.Color(DAY.sunsetSkyColour), nightFill = new THREE.Color(NIGHT.skyFillColour);
+  const dayBounce = new THREE.Color(DAY.groundBounce), sunsetBounce = new THREE.Color(DAY.sunsetGroundBounce), stormBounce = new THREE.Color(DAY.stormGroundBounce);
   const nightBounce = new THREE.Color(NIGHT.groundFillColour), daylightBounce = new THREE.Color();
+  const activeSunColour = new THREE.Color(), activeSkyFill = new THREE.Color(), activeFog = new THREE.Color(), activeStormFog = new THREE.Color();
   let exposure: number = NIGHT.exposure;
 
   return {
     dome,
     ...(lighting === 'town' ? { coastalSun } : {}),
     get exposure() { return exposure; },
-    setTownWeather(state) {
+    setTownWeather(state, sunset = 0) {
+      const s = Math.max(0, Math.min(1, sunset));
       uniforms.uTown.value = 1;
       uniforms.uSun.value.set(...TOWN_SUN);
       coastalSun.strength = coastalSunStrength(uniforms.uSun.value.y, state.clouds, state.rain);
+      coastalSun.sunset = s;
       uniforms.uMoon.value.copy(uniforms.uSun.value).negate();
       uniforms.uDay.value = state.day;
       uniforms.uClouds.value = state.clouds;
-      uniforms.uTwilight.value = state.dusk;
+      uniforms.uTwilight.value = Math.max(state.dusk, s);
+      uniforms.uSunset.value = s;
       probeDay = state.day;
       probeClouds = state.clouds;
+      probeSunset = s;
       applyEnvironment();
       moon.direction.copy(uniforms.uSun.value);
-      moon.light.intensity = lerp(NIGHT.moonIntensity * (1 - state.clouds * 0.5), lerp(DAY.sunIntensity, DAY.stormSunIntensity, state.clouds * state.clouds), state.day);
-      moon.light.color.copy(moonColour).lerp(sunColour, state.day);
+      const clearSun = lerp(DAY.sunIntensity, DAY.sunsetSunIntensity, s);
+      moon.light.intensity = lerp(NIGHT.moonIntensity * (1 - state.clouds * 0.5), lerp(clearSun, DAY.stormSunIntensity, state.clouds * state.clouds), state.day);
+      activeSunColour.copy(sunColour).lerp(sunsetSunColour, s);
+      moon.light.color.copy(moonColour).lerp(activeSunColour, state.day);
       moon.light.shadow.radius = lerp(...DAY.streetShadowRadius, state.clouds * state.clouds);
-      fill.intensity = lerp(NIGHT.skyFill, lerp(DAY.skyFill, DAY.stormFill, state.clouds * state.clouds), state.day);
-      fill.color.copy(nightFill).lerp(dayFill, state.day);
-      daylightBounce.copy(dayBounce).lerp(stormBounce, state.clouds);
+      const clearFill = lerp(DAY.skyFill, DAY.sunsetSkyFill, s);
+      fill.intensity = lerp(NIGHT.skyFill, lerp(clearFill, DAY.stormFill, state.clouds * state.clouds), state.day);
+      activeSkyFill.copy(dayFill).lerp(sunsetFill, s);
+      fill.color.copy(nightFill).lerp(activeSkyFill, state.day);
+      daylightBounce.copy(dayBounce).lerp(sunsetBounce, s).lerp(stormBounce, state.clouds);
       fill.groundColor.copy(nightBounce).lerp(daylightBounce, state.day);
-      fog.color.copy(nightFog).lerp(dayFog, state.day).lerp(stormFog, state.rain * state.day);
-      fog.density = lerp(NIGHT.fogDensity, DAY.clearDensity, state.day) + state.rain * (DAY.stormDensity - DAY.clearDensity);
-      exposure = lerp(NIGHT.exposure, DAY.exposure, state.day);
+      activeFog.copy(dayFog).lerp(sunsetFog, s);
+      activeStormFog.copy(stormFog).lerp(sunsetStormFog, s);
+      fog.color.copy(nightFog).lerp(activeFog, state.day).lerp(activeStormFog, state.rain * state.day);
+      const clearDensity = lerp(DAY.clearDensity, DAY.sunsetDensity, s);
+      fog.density = lerp(NIGHT.fogDensity, clearDensity, state.day) + state.rain * (DAY.stormDensity - clearDensity);
+      exposure = lerp(NIGHT.exposure, lerp(DAY.exposure, DAY.sunsetExposure, s), state.day);
     },
     follow: moon.follow,
     update(camera, seconds) {
@@ -352,10 +400,11 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     dispose() {
       disposed = true;
       scene.remove(dome, moon.light, moon.light.target, fill);
-      if (scene.environment === nightEnv || scene.environment === dayEnv) scene.environment = null;
+      if (scene.environment === nightEnv || scene.environment === dayEnv || scene.environment === sunsetEnv) scene.environment = null;
       nightEnv?.dispose();
       dayEnv?.dispose();
-      nightEnv = dayEnv = null;
+      sunsetEnv?.dispose();
+      nightEnv = dayEnv = sunsetEnv = null;
       if (!pmremDisposed) {
         pmremDisposed = true;
         pmrem.dispose();
