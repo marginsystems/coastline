@@ -46,7 +46,7 @@ import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { createWorldSync } from './world-sync.ts';
-import { loadBuildingSun } from './render/building-sun.ts';
+import { loadBuildingSun, receiveBuildingSun } from './render/building-sun.ts';
 import { createAtmosphereController } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
@@ -115,6 +115,7 @@ async function boot(): Promise<void> {
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(heroPaint);
+  for (const group of [carVisual.root, parkedFleet?.group, copFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, carVisual.root);
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   if (copFleet) stage.scene.add(copFleet.group);
@@ -190,6 +191,7 @@ async function boot(): Promise<void> {
   const applySettings = (settings: GameSettings): void => {
     cameraRig.setFovOffset(settings.fovOffset);
     cameraRig.setShakeScale(settings.cameraShake ? 1 : 0);
+    cameraRig.setArrival(settings.motionEffects);
     controls.sensitivity = settings.sensitivity;
     stage.setRenderScale(settings.renderScale);
     stage.setMotionEffects(settings.motionEffects);
@@ -322,6 +324,7 @@ async function boot(): Promise<void> {
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
+  rigPool.getOrCreate(1);
   const emergency = emergencyView(stage.scene, rigPool);
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
@@ -719,7 +722,7 @@ async function boot(): Promise<void> {
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
       ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds, sim.vehicles)
       : null;
-    fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed);
+    fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed, sim.world.groundAt);
     fx.syncSupplyDrops(sim.supplyDrops.active, elapsed);
     fx.syncBuilds(sim.builds.pieces, buildPreview);
     fx.update(dt);

@@ -86,3 +86,29 @@ test('setShakeScale(0) suppresses high-speed rumble in both chase and hood views
   }
   assert.ok(maxDelta > 0.005, 'chase view top-speed rumble must scale with setShakeScale');
 });
+
+test('the opening camera hands control back on movement and never returns on a respawn', () => {
+  const car = createCar(createWorld().malibu.loopTrack);
+  const control = new ChaseCamera(), intro = new ChaseCamera();
+  for (const chase of [control, intro]) chase.setMode('chase', car);
+  const a = new THREE.PerspectiveCamera(), b = new THREE.PerspectiveCamera();
+  const gap = () => {
+    intro.update(a, car, 0, 0, car.yaw, 1 / 60);
+    control.update(b, car, 0, 0, car.yaw, 1 / 60);
+    return a.position.distanceTo(b.position);
+  };
+  intro.arrival();
+  const first = gap();
+  assert.ok(first > 1 && a.position.y > b.position.y);
+  car.speed = 4;
+  assert.ok(gap() > first * 0.9);
+  for (let i = 0; i < 36; i++) gap();
+  assert.ok(gap() < 0.001);
+  intro.arrival();
+  for (const chase of [control, intro]) chase.snapAfterRespawn(car);
+  assert.ok(gap() < 0.001);
+  car.speed = 0;
+  intro.arrival();
+  for (const chase of [control, intro]) assert.equal(chase.cycleView(), 'hood');
+  assert.ok(gap() < 0.001);
+});

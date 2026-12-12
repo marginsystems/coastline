@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import type { Block } from '../../sim/world/world.ts';
+
+const SKY = {
+  sliceMs: 7, cell: 2, padding: 68, reach: 60, maxHeight: 62, corner: 0.6, bounceReach: 17,
+  albedo: 0.38, darkening: 0.83, wall: 0.32, packed: 255, mapHeight: 20,
+} as const;
+
+type Mass = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'>;
+
+function* shadeStreets(blocks: readonly Mass[]) {
+  const cell = SKY.cell;
+  let left = 0, right = 0, top = 0, bottom = 0;
+  for (const b of blocks) {
+    left = Math.min(left, b.minX);
+    right = Math.max(right, b.maxX);
+    top = Math.min(top, b.minZ);
+    bottom = Math.max(bottom, b.maxZ);
+  }
+  left -= SKY.padding;
+  top -= SKY.padding;
+  const width = Math.ceil((right + SKY.padding - left) / cell), height = Math.ceil((bottom + SKY.padding - top) / cell);
+  const data = new Uint8Array(width * height * 4);
+  for (const b of blocks) {
+    const x0 = Math.floor((b.minX - SKY.reach - left) / cell);
+    const z0 = Math.floor((b.minZ - SKY.reach - top) / cell);
+    const x1 = Math.ceil((b.maxX + SKY.reach - left) / cell);
+    const z1 = Math.ceil((b.maxZ + SKY.reach - top) / cell);
+    const h = Math.max(0, Math.min(SKY.maxHeight, b.height));
+    const sx = b.maxX - b.minX, sz = b.maxZ - b.minZ;
+    for (let j = z0; j < z1; j++) {
+      const pz = top + (j + 0.5) * cell;
+      const dz = pz - THREE.MathUtils.clamp(pz, b.minZ, b.maxZ);
+      for (let i = x0; i < x1; i++) {
+        const px = left + (i + 0.5) * cell;
+        const dx = px - THREE.MathUtils.clamp(px, b.minX, b.maxX);
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= SKY.reach ** 2) continue;
+        const d = Math.sqrt(d2), base = (j * width + i) * 4;
+        const aperture = d < SKY.corner ? Math.min(sx, sz) : (sx * Math.abs(dz) + sz * Math.abs(dx)) / d;
+        const area = Math.atan2(aperture, 2 * d + cell) / Math.PI;
+        const angle = h * h / (h * h + d2 + 1);
+        const covered = area * angle * (1 - THREE.MathUtils.smoothstep(d, SKY.reach * 0.62, SKY.reach));
+        const wall = 1 - THREE.MathUtils.smoothstep(d, 0, cell * 2.5);
+        const sky = covered * SKY.darkening + SKY.wall * wall;
+        const bounce = (1 - d / (d + SKY.bounceReach)) * covered * SKY.albedo;
+        const bias = (dx + dz * 0.28) / Math.max(cell, d);
+        data[base] = Math.round(SKY.packed - (SKY.packed - (data[base] ?? 0)) * (1 - sky));
+        data[base + 1] = Math.min(SKY.packed, (data[base + 1] ?? 0) + Math.round(SKY.packed * bounce * Math.max(0, bias)));
+        data[base + 2] = Math.min(SKY.packed, (data[base + 2] ?? 0) + Math.round(SKY.packed * bounce * Math.max(0, -bias)));
+        data[base + 3] = Math.max(data[base + 3] ?? 0, Math.round(SKY.packed * Math.min(1, h / SKY.mapHeight) * angle));
+      }
+    }
+    yield;
+  }
+  const texture = new THREE.DataTexture(data, width, height);
+  texture.name = 'Malibu sky obstruction and street bounce';
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return { texture, bounds: new THREE.Vector4(left, top, width * cell, height * cell) };
+}
+
+export function streetIrradiance(blocks: readonly Mass[]) {
+  const bake = shadeStreets(blocks);
+  let next = bake.next();
+  while (!next.done) next = bake.next();
+  return next.value;
+}
+
+export const streetLight = {
+  uStreetSky: { value: null as THREE.DataTexture | null },
+  uStreetExtent: { value: new THREE.Vector4(0, 0, 1, 1) },
+};
+
+function install(map: ReturnType<typeof streetIrradiance>) {
+  streetLight.uStreetSky.value?.dispose();
+  streetLight.uStreetSky.value = map.texture;
+  streetLight.uStreetExtent.value.copy(map.bounds);
+}
+
+export function bakeStreetLight(blocks: readonly Mass[]) {
+  install(streetIrradiance(blocks));
+}
+
+export async function bakeStreetLightInSlices(blocks: readonly Mass[]) {
+  const bake = shadeStreets(blocks);
+  let next = bake.next();
+  while (!next.done) {
+    const end = performance.now() + SKY.sliceMs;
+    do next = bake.next(); while (!next.done && performance.now() < end);
+    if (!next.done) await new Promise<void>(resume => setTimeout(resume, 0));
+  }
+  install(next.value);
+}
+
+export const STREET_BOUNCE = `
+#include <aomap_fragment>
+vec2 streetUv = (vBuildingSunWorld.xz - uStreetExtent.xy) / uStreetExtent.zw;
+vec4 horizon = texture2D(uStreetSky, streetUv);
+float streetHeight = max(0.0, vBuildingSunWorld.y);
+float streetFalloff = 1.0 - smoothstep(0.0, 3.0 + horizon.a * ${SKY.mapHeight.toFixed(1)}, streetHeight);
+float occluded = horizon.r * streetFalloff;
+vec3 bouncedSky = vec3(1.0) - occluded * vec3(0.77, 0.70, 0.59);
+bouncedSky += (horizon.g * vec3(1.23, 0.81, 0.47) + horizon.b * vec3(0.42, 0.46, 0.52)) * streetFalloff;
+reflectedLight.indirectDiffuse *= bouncedSky * (1.0 - streetContact * 0.24);
+reflectedLight.indirectSpecular *= 1.0 - occluded * 0.24 - streetContact * 0.10;`;

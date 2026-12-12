@@ -1,3 +1,4 @@
+import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
 import { createBedTransfer } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
@@ -121,6 +122,7 @@ export class CharacterRig {
   private readonly gunHold: GunHold;
   private readonly transfer: ReturnType<typeof createBedTransfer>;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly life: ReturnType<typeof createLivingPose>;
   private readonly fall: ReturnType<typeof createFallPose>;
   private readonly cabin: ReturnType<typeof createCabinPose>;
   private readonly legActions = new Map<string, THREE.AnimationAction>();
@@ -159,7 +161,7 @@ export class CharacterRig {
     return this.bodyYaw;
   }
 
-  constructor(assets: CharacterAssets, scene: THREE.Scene, tintHex?: number, contact?: THREE.Texture) {
+  constructor(assets: CharacterAssets, scene: THREE.Scene, tintHex?: number, contact?: THREE.Texture, seed = 1) {
     this.assets = assets;
     this.model = assets.instance();
     if (tintHex !== undefined) {
@@ -214,6 +216,7 @@ export class CharacterRig {
 
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
+    this.life = createLivingPose(this.model, seed);
     this.fall = createFallPose(this.model, this.bones.arms);
     if (contact) this.shadows = createFootShadow(scene, this.root, contact);
     this.transfer = createBedTransfer(this.model);
@@ -261,6 +264,8 @@ export class CharacterRig {
       this.lastModeKind = player.mode.kind;
     }
 
+    const launch = player.jumpEvent;
+    const touchdown = player.landSpeed;
     if (player.jumpEvent) {
       this.jumpTimer = 0.24;
       player.jumpEvent = false;
@@ -288,7 +293,7 @@ export class CharacterRig {
     } else if (mode.kind === 'exiting-vehicle') {
       targetScale = SEATED_SCALE + (1 - SEATED_SCALE) * eased((mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart));
     }
-    this.currentScale += (targetScale - this.currentScale) * approach(16, dt);
+    this.currentScale += (targetScale - this.currentScale) * (snap ? 1 : approach(16, dt));
     this.root.scale.setScalar(this.currentScale);
     this.root.position.set(player.x, player.y, player.z);
 
@@ -498,6 +503,11 @@ export class CharacterRig {
       }, this.bones.spines, this.bones.head);
     }
 
+    const idle = (mode.kind === 'driving' || (legsLead && !discreteClip && !gesture && speed < LOCOMOTION.idleSpeed)) && !reloading;
+    this.life(this.root, this.bones, player, dt, speed, idle, ads || reloading || this.gunHold.recoil > 0,
+      !armedOnFoot && !showHammer && !showHeal && !gesture && !openingChest && !consuming,
+      player.chute === 'none' && (discreteClip === 'Jump_Start' || discreteClip === 'Jump_Loop'),
+      launch, touchdown, this.landTimer / LOCOMOTION.landingSeconds);
     this.contactNow.L = gaitDriven && gaitContact.L;
     this.contactNow.R = gaitDriven && gaitContact.R;
     this.root.updateMatrixWorld(true);
@@ -559,7 +569,7 @@ export async function createCharacterRigPool(scene: THREE.Scene): Promise<Charac
     getOrCreate(id, tintHex, grounded) {
       let rig = rigs.get(id);
       if (!rig) {
-        rig = new CharacterRig(assets, scene, tintHex, id === 1 || grounded ? contact : undefined);
+        rig = new CharacterRig(assets, scene, tintHex, id === 1 || grounded ? contact : undefined, id);
         rigs.set(id, rig);
       }
       return rig;

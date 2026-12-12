@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createPlayerState } from '../../sim/player.ts';
+import { MOVE, createPlayerState } from '../../sim/player.ts';
 import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
 import { CharacterRig, type CharacterUpdateContext } from './character-view.ts';
 import { FOOT_SIDES, type FootSide } from './gait.ts';
@@ -188,4 +188,63 @@ test('stepping out of a car restores standing scale without lifting the soles of
     if (i === 0) assert.ok(rig.root.scale.y < 0.92);
     for (const height of Object.values(soles(() => 0))) assert.ok(height >= -0.002 && height < 0.008, String(height));
   }
+});
+
+test('standing at ease moves the waist, hands, lids and gaze while the boots stay put', async () => {
+  const { rig, frame, position, bone } = await character();
+  const face = bone('Character_1'), eyes = bone('Character_3');
+  assert.ok(face instanceof THREE.SkinnedMesh && eyes instanceof THREE.SkinnedMesh);
+  const heights: number[] = [], looks: number[] = [], wrists: number[] = [];
+  let closed = false, opened = false;
+  const toe = new THREE.Vector3(), vertex = new THREE.Vector3();
+  for (let i = 0; i < 165; i++) {
+    frame({ dt: 1 / 30, weapon: null });
+    if (i < 30) continue;
+    if (i === 30) toe.copy(position('DEF-toeL'));
+    assert.ok(position('DEF-toeL').distanceTo(toe) < 0.004);
+    heights.push(position('DEF-hips').y);
+    for (const side of FOOT_SIDES) {
+      const knee = position('DEF-shin' + side);
+      const thigh = position('DEF-thigh' + side).sub(knee);
+      const shin = knee.sub(position('DEF-foot' + side));
+      const flexion = THREE.MathUtils.radToDeg(thigh.angleTo(shin));
+      assert.ok(flexion > 5 && flexion < 26, String(flexion));
+    }
+    wrists.push(position('DEF-handR').x);
+    looks.push(eyes.morphTargetInfluences?.[0] ?? 0);
+    if ((face.morphTargetInfluences?.[0] ?? 0) > 0.99) {
+      const top = face.getVertexPosition(386, vertex).y;
+      const bottom = face.getVertexPosition(412, vertex).y;
+      assert.ok(Math.abs(top - bottom) < 0.003);
+      assert.ok((eyes.morphTargetInfluences?.[1] ?? 0) > 0.99);
+      closed = true;
+    } else if (closed && face.morphTargetInfluences?.[0] === 0) opened = true;
+  }
+  assert.ok(opened);
+  const range = (values: number[]) => Math.max(...values) - Math.min(...values);
+  assert.ok(range(heights) > 0.01 && range(heights) < 0.04);
+  assert.ok(range(wrists) > 0.016 && range(looks) > 0.2);
+  assert.ok(rig.root.visible);
+});
+
+test('successive jumps alternate the leading knee and unfold before touchdown', async () => {
+  const { player, frame, position } = await character();
+  const step = () => frame({ dt: 1 / 30, weapon: null });
+  const peaks: number[] = [];
+  for (const speed of [0, 0, 5.4]) {
+    for (let i = 0; i < 26; i++) step();
+    for (let i = 1; i <= 22; i++) {
+      Object.assign(player, { jumpEvent: i === 1, grounded: false, airTime: i / 30, vy: MOVE.jumpSpeed - MOVE.gravity * i / 30, vz: speed });
+      player.z += speed / 30;
+      step();
+      if (i === 11) {
+        peaks.push(position('DEF-shinL').y - position('DEF-shinR').y);
+        assert.ok(position('DEF-head').z - position('DEF-hips').z > 0.045);
+      }
+      if (i === 22) for (const side of FOOT_SIDES) assert.ok(position('DEF-foot' + side).y < 0.145);
+    }
+    Object.assign(player, { grounded: true, airTime: 0, vy: 0, vz: 0, landSpeed: MOVE.jumpSpeed });
+    step();
+  }
+  assert.ok((peaks[0] ?? 0) < -0.09 && (peaks[1] ?? 0) > 0.09 && (peaks[2] ?? 0) < -0.09, String(peaks));
 });

@@ -5,8 +5,8 @@ import type { Stride } from './locomotion.ts';
 
 const POSE = {
   stance: 0.138, stagger: 0.063, crouchWidth: 0.04, ankleBehind: 0.055, footTurn: 0.11,
-  crouchHz: 3.9, crouchDamping: 0.88, travelRate: 19, breath: 0.0045, breathsPerSecond: 0.28,
-  landingDip: 0.078, stand: 0.859, crouch: 0.53, crouchBack: 0.105, toeReach: 0.20, heel: 0.065,
+  crouchHz: 3.9, crouchDamping: 0.88, travelRate: 19,
+  landingDip: 0.078, stand: 0.923, crouch: 0.53, crouchBack: 0.105, toeReach: 0.20, heel: 0.065,
 } as const;
 
 export interface StridePose {
@@ -18,7 +18,7 @@ export interface StridePose {
 }
 
 export function createStridePose(): StridePose {
-  let move = 0, crouch = 0, breath = 0;
+  let move = 0, crouch = 0;
   const crouchBlend = motionSpring();
   const rotation = new THREE.Quaternion(), relative = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), animated = new THREE.Vector3();
@@ -30,13 +30,12 @@ export function createStridePose(): StridePose {
       move += (stride.move - move) * (snap ? 1 : 1 - Math.exp(-POSE.travelRate * dt));
       if (snap) crouchBlend.reset(Number(crouched));
       crouch = crouchBlend.step(Number(crouched), POSE.crouchHz, POSE.crouchDamping, dt);
-      breath += dt * POSE.breathsPerSecond * Math.PI * 2;
       contact.L = !gaitDriven || stride.contact.L;
       contact.R = !gaitDriven || stride.contact.R;
     },
     placeHips(root, hips, landing) {
       if (!hips.parent) return;
-      const height = THREE.MathUtils.lerp(POSE.stand, POSE.crouch, crouch) + Math.sin(breath) * POSE.breath;
+      const height = THREE.MathUtils.lerp(POSE.stand, POSE.crouch, crouch);
       pos.set(0, height, -POSE.ankleBehind - crouch * POSE.crouchBack);
       root.localToWorld(pos).lerp(hips.getWorldPosition(animated), move);
       pos.y -= Math.sin(Math.PI * landing) * POSE.landingDip * (1 - 0.5 * crouch);

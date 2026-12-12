@@ -8,6 +8,12 @@ Coastline combines **Rainline** and **GG No Re No QQ** into one unified **Malibu
 - **Out of the car = GG No Re No QQ:** Press `F` to step out into the exact Quaternius CC0 `character.glb` rig with measured locomotion gait, 2-bone leg IK (`FootPlanter`), retargeted CC0 UAL2 clips (`Slide`, `Mantle`, `Chest_Open`, `Consume`, `Hit_Knockback`), 2-handed `weapons.glb` gun holds, `items.glb` heals & shields, `chest.glb` loot chests, parachuting `supply_drop.glb` supply drops, Fortnite-style **Build & Hammer** mechanics (3.2 m grid Walls, Stairs, Floors with Rapier 3D colliders), and 8 roaming armed Malibu bots.
 - **Open-Source Client / Closed-Source Server:** This repository is the MIT-licensed open-source client, deterministic simulation (`sim/`), and network protocol (`net/`). The authoritative multiplayer game server lives separately in the private `marginsystems/coastline-server` repository, which pins this client as its `client/` submodule.
 
+### The first drive
+
+The camera settles behind the coupe on first load. Moving or looking around shortens the transition. Turn off motion effects or camera shake in Settings to skip it. Press `F` to leave the car and `0` to walk with empty hands. After a sprint, the character catches their breath. The lead leg and reach of a jump depend on the approach.
+
+After rain, water collects by the drain covers on Main Street. The road and gutter share the same drying cycle. Nearby grates have loose leaves, a windblown scrap of plastic and an occasional mouse that ducks back under the curb as you approach.
+
 ## Run locally
 
 Requires Node 22.18 or later.

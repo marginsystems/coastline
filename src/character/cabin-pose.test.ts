@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Scene, Vector3 } from 'three';
+import { Scene, SkinnedMesh, Vector3 } from 'three';
 import { createPlayerState } from '../../sim/player.ts';
 import { driverSeatWorld, spawnVehicles } from '../../sim/vehicles.ts';
 import { createWorld } from '../../sim/world.ts';
@@ -21,6 +21,16 @@ test('the seated rig fits the cushion, pedal box and steering wheel even on a tu
       dt: 1 / 22, player, vehicle, weapon: null, hammerActive: false, hammerSwing: 0,
       activeHeal: null, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: null,
     });
+    if (i === 0 || i === 29) {
+      const hair = rig.root.getObjectByName('Character_9');
+      assert.ok(hair instanceof SkinnedMesh);
+      rig.root.updateMatrixWorld(true);
+      const v = new Vector3();
+      for (let j = 0; j < hair.geometry.getAttribute('position').count; j++) {
+        hair.getVertexPosition(j, v).applyMatrix4(hair.matrixWorld);
+        assert.ok(v.y < vehicle.air.y + 1.24, String(v.y - vehicle.air.y));
+      }
+    }
   }
   const local = (name: string) => {
     const bone = rig.root.getObjectByName('DEF-' + name);

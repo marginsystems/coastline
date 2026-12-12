@@ -1,3 +1,4 @@
+import { makeCharacterReadable } from './surface.ts';
 import { buildDirectionalClips } from './eight-way.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -73,25 +74,6 @@ export function legsOnlyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
 export function upperBodyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
   const tracks = clip.tracks.filter((t) => !LEG_BONE.test(t.name.split('.')[0] ?? ''));
   return new THREE.AnimationClip(`${clip.name}_upper`, clip.duration, tracks);
-}
-
-export function makeCharacterReadable(material: THREE.Material): void {
-  if (!(material instanceof THREE.MeshStandardMaterial)) return;
-  if (/hair/i.test(material.name)) {
-    material.polygonOffset = true;
-    material.polygonOffsetFactor = -2;
-    material.polygonOffsetUnits = -2;
-  }
-  material.customProgramCacheKey = () => 'coastline-character-readable';
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <roughnessmap_fragment>',
-      `float outfitLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-diffuseColor.rgb = max(vec3(0.0), (mix(vec3(outfitLuma), diffuseColor.rgb, 1.18) - 0.18) * 1.18 + 0.18);
-#include <roughnessmap_fragment>`,
-    );
-  };
-  material.needsUpdate = true;
 }
 
 export interface CharacterAssets {

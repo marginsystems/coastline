@@ -116,6 +116,7 @@ export interface HybridCamera {
   snapCar(car: CarState): void;
   turnDrive(pixelsX: number, pixelsY: number): void;
   shakeCar(amount: number): void;
+  setArrival(enabled: boolean): void;
   setShakeScale(scale: number): void;
   setFovOffset(degrees: number): void;
   shake(amount: number): void;
@@ -148,6 +149,7 @@ export interface HybridCamera {
 
 export function createHybridCamera(): HybridCamera {
   const chase = new ChaseCamera();
+  let arrival = false;
   const position = new THREE.Vector3(0, 4, -8);
   const target = new THREE.Vector3(0, 1.5, 0);
   const desiredPos = new THREE.Vector3();
@@ -193,6 +195,7 @@ export function createHybridCamera(): HybridCamera {
     shakeCar(amount) {
       chase.shake(amount);
     },
+    setArrival(enabled) { arrival = enabled; },
     setShakeScale(scale) {
       shakeScale = scale;
       chase.setShakeScale(scale);
@@ -240,6 +243,7 @@ export function createHybridCamera(): HybridCamera {
           framing = 0;
           chase.setMode('chase', vehicle.car);
           chase.snapAfterRespawn(vehicle.car);
+          if (!initialized && arrival && shakeScale > 0) chase.arrival();
           wasDriving = true;
         }
         chase.lookBack(lookBehind);

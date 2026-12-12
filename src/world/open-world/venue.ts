@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createGutterLife } from './gutter-life.ts';
+import { bakeStreetLight, bakeStreetLightInSlices } from '../../render/street-light.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
@@ -571,12 +573,13 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
   } = parts;
   const group = new THREE.Group();
   const hospitals = buildHospitals(world);
-  group.add(hospitals.group);
+  const gutters = createGutterLife(streetRealism.plan.drains);
+  group.add(hospitals.group, gutters.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
-  for (const receiver of [ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
+  for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group, hillOutcrops, delineators, redCurbs.group, streetRealism.group]) {
@@ -611,6 +614,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       grass.update(view.x, view.z, elapsed, view.grassDensity ?? 1, atmosphere, view.viewportHeight);
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;
+      gutters.update(elapsed, view.x, view.z, atmosphere.rain, roads.road.retained.value);
       hospitals.update(view.x, view.z, elapsed);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
@@ -628,6 +632,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       return streets.shelter(view.x, view.z);
     },
     dispose() {
+      gutters.dispose();
       grass.dispose();
       coastLife.dispose();
       shrubs.dispose();
@@ -671,6 +676,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
 
 export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null): OpenWorldVenue {
   const world = buildWorld(MALIBU);
+  bakeStreetLight(world.blocks);
   const crossings = townCrossings(world);
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   const roads = buildRoads(world, stage.reflection, crossings);
@@ -734,6 +740,7 @@ export async function buildOpenWorldVenueAsync(
   };
   await step(0.44, 'Shaping Malibu Coastline…', 'Plotting PCH, Main Street & canyon layout');
   const world = buildWorld(MALIBU);
+  const lighting = bakeStreetLightInSlices(world.blocks);
   const crossings = townCrossings(world);
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.50, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');
@@ -781,6 +788,7 @@ export async function buildOpenWorldVenueAsync(
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
   const activity = buildTownActivity(world, crossings, (object) => stage.hideFromAo(object), (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
+  await lighting;
   return assembleOpenWorldVenue({
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,

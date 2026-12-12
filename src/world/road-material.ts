@@ -240,6 +240,7 @@ reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintK
 
 export interface RoadSurface {
   readonly material: THREE.MeshStandardMaterial;
+  readonly retained: THREE.IUniform<number>;
   readonly wetness: THREE.IUniform<number>;
   readonly tarSeal: THREE.IUniform<number>;
   updateRain(rain: number, seconds: number): void;
@@ -295,7 +296,7 @@ normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFi
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
-  return { material, wetness, tarSeal, updateRain(rain, seconds) {
+  return { material, wetness, retained, tarSeal, updateRain(rain, seconds) {
     const amount = Math.max(0, Math.min(1, rain));
     wetness.value = THREE.MathUtils.lerp(ROAD.dryWetness, 1, amount);
     rainRate.value = amount;

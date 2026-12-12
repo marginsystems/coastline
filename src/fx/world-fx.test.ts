@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { test } from 'node:test';
 import { createWorldFx, FX_LIMITS, lootBeamProfile } from './world-fx.ts';
 
@@ -67,4 +68,23 @@ test('world-fx keeps ballistic tracers, shell casings, and impact bursts pooled 
   assert.equal(settled.activeRipples, 0);
   assert.equal(settled.muzzleLightIntensity, 0);
   assert.equal(fx.group.children.length, baseChildren);
+});
+
+test('the pickup marker pulses while the object stays planted on the sidewalk', () => {
+  const fx = createWorldFx(new Map(), new Map());
+  const items = [{ id: 4, x: -6, y: 0, z: 220, payload: { kind: 'weapon', weapon: 'ar', rarity: 'common', mag: 30 } }] as const;
+  const start = fx.overlays.length;
+  fx.syncLoot(items, [], 0, () => 0.17);
+  const ring = fx.overlays[start];
+  assert.ok(ring instanceof THREE.Mesh && ring.material instanceof THREE.MeshBasicMaterial);
+  const pickup = ring.parent?.children[0];
+  assert.ok(pickup);
+  pickup.updateWorldMatrix(true, true);
+  const rest = pickup.matrixWorld.clone(), opacity = ring.material.opacity;
+  fx.syncLoot(items, [], 0.86, () => 0.17);
+  pickup.updateWorldMatrix(true, true);
+  assert.notEqual(ring.material.opacity, opacity);
+  assert.ok(pickup.matrixWorld.equals(rest));
+  const bottom = new THREE.Box3().setFromObject(pickup, true).min.y;
+  assert.ok(bottom >= 0.17 && bottom < 0.18);
 });

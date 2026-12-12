@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { STREET_BOUNCE, streetLight } from './street-light.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 
 export const BUILDING_SUN = {
@@ -8,7 +9,7 @@ export const BUILDING_SUN = {
   guard: 2,
   comparisonBias: 0.035,
   planeSlopeLimit: 8.0,
-  shadeFloor: 0.23,
+  shadeFloor: 0.16,
 } as const;
 
 const sources = new WeakSet<THREE.Mesh>();
@@ -29,6 +30,8 @@ const inner = BUILDING_SUN.tile - 2 * BUILDING_SUN.guard;
 const stepMetres = BUILDING_SUN.metres / inner;
 
 export const BUILDING_SUN_SHADER = `
+uniform sampler2D uStreetSky;
+uniform vec4 uStreetExtent;
 uniform sampler2D uBuildingSunPages;
 uniform sampler2D uBuildingSunDepth;
 uniform vec4 uBuildingSunGrid;
@@ -105,9 +108,9 @@ function buildingSunLights(): string {
     .replace(directStart, `${directStart}
       float lightVisibility = directLight.visible
         ? buildingSunVisibility(vBuildingSunWorld, inverseTransformDirection(nonPerturbedNormal, viewMatrix)) : 1.0;`)
-    .replace(directFilter, 'lightVisibility = min(lightVisibility, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap')
+    .replace(directFilter, 'float localSun = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap')
     .replace('vDirectionalShadowCoord[ i ] ) : 1.0;\n\t\t#endif',
-      'vDirectionalShadowCoord[ i ] ) : 1.0);\n\t\t#endif\n\t\tdirectLight.color *= lightVisibility;');
+      'vDirectionalShadowCoord[ i ] ) : 1.0;\n lightVisibility *= localSun;\n streetContact = max(streetContact, 1.0 - localSun);\n #endif\n directLight.color *= lightVisibility;');
   return `${source.slice(0, start)}${directional}${source.slice(end)}`;
 }
 
@@ -119,7 +122,7 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
   material.customProgramCacheKey = () => `${programKey}|building-sun`;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, buildingSunUniforms);
+    Object.assign(shader.uniforms, buildingSunUniforms, streetLight);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBuildingSunWorld;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -133,7 +136,8 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
         vBuildingSunWorld = (modelMatrix * buildingSunPoint).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}`)
-      .replace('#include <lights_fragment_begin>', buildingSunLights());
+      .replace('#include <lights_fragment_begin>', 'float streetContact = 0.0;\n' + buildingSunLights())
+      .replace('#include <aomap_fragment>', STREET_BOUNCE);
   };
   material.needsUpdate = true;
 }

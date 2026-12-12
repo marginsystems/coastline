@@ -14,7 +14,7 @@ const CABIN = {
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
   outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.16,
   kneeHeight: 0.65, kneeZ: 0.72, poleSpread: 0.25,
-  hipZ: -0.22, hipHeight: 0.47, hipApproachZ: -0.33, hipLock: 0.68,
+  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.33, hipLock: 0.68,
   reachBend: 0.55, reachEnd: 0.23, release: 0.31, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.74,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,

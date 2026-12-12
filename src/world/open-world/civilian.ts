@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { loadCharacterAssets, makeCharacterReadable, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
+import { createEyelids } from '../../character/eyelids.ts';
+import { makeCharacterReadable } from '../../character/surface.ts';
+import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
 import { twoBoneIK } from '../../character/ik.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -22,6 +24,7 @@ const CAST = {
   heel: 0.09, toe: 0.018, clearance: 0.007, soleBand: 0.022,
   sitting: 0.155, ankleForward: 0.74, kneeHeight: 0.9,
   restWidth: 0.127, restStagger: 0.066, gaze: 0.37, glance: 0.13, nodPeriod: 11, foldRate: 0.76,
+  blinkPeriod: 4.52, blinkClose: 0.065, blinkRelease: 0.1, blinkEnd: 0.21,
   far: 25, distantHz: 18,
 } as const;
 
@@ -138,6 +141,7 @@ function createCivilian(cast: Cast, frame: Frame) {
     if (shared) mesh.skeleton = shared;
     parts.push(mesh);
   });
+  const eyelids = createEyelids(model, cast.modular && frame === 'woman');
   receiveBuildingSun(root);
   poseOncePerTick(root);
   const joint = (name: string) => {
@@ -221,6 +225,10 @@ function createCivilian(cast: Cast, frame: Frame) {
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
       nod?.(yes, standing * Math.sin(yes * Math.PI));
       mixer.update(0);
+      const blinkPhase = (clock + (packed & 31) * 0.291) % CAST.blinkPeriod;
+      const close = THREE.MathUtils.smoothstep(blinkPhase, 0, CAST.blinkClose);
+      const release = THREE.MathUtils.smoothstep(blinkPhase, CAST.blinkRelease, CAST.blinkEnd);
+      eyelids(Math.max(fallen, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - fallen));
       head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - fallen)));
       model.position.y = 0;
       root.updateMatrixWorld(true);

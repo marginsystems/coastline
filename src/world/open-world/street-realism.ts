@@ -1,3 +1,5 @@
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { surfaceMaps } from '../surfaces.ts';
 import { propShadows } from './prop-shadows.ts';
 import { buildStreetCabinets } from './street-cabinets.ts';
 import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
@@ -266,7 +268,9 @@ export function buildStreetRealism(world: World) {
   const galvMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a4, roughness: 0.44, metalness: 0.72 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.68 });
   const darkVoidMat = new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.98, metalness: 0 });
-  const concreteHoodMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.94 });
+  const concreteHoodMat = new THREE.MeshStandardMaterial({
+    ...surfaceMaps('kerb', 0.52, 0.17), normalScale: new THREE.Vector2(0.41, 0.41), color: 0xd5d2c8, roughness: 0.94,
+  });
   const cedarMat = new THREE.MeshStandardMaterial({ color: 0x7c5434, roughness: 0.82 });
   const fabricMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
 
@@ -299,13 +303,13 @@ export function buildStreetRealism(world: World) {
   const drainGrates: THREE.Matrix4[] = [];
   for (const d of plan.drains) {
     const base = m4(d.x, d.y, d.z, d.yaw);
-    drainHoods.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.28, TOWN.curbHeight + 0.015, 0)));
-    drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.14, 0.068, 0)));
-    drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.014, 0)));
+    drainHoods.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.219, TOWN.curbHeight + 0.006, 0)));
+    drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.148, 0.08, 0)));
+    drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.009, 0)));
   }
-  group.add(instanced(new THREE.BoxGeometry(0.36, 0.06, 1.48), concreteHoodMat, drainHoods, 'Storm drain curb hoods'));
-  group.add(instanced(new THREE.BoxGeometry(0.08, 0.12, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false));
-  group.add(instanced(new THREE.BoxGeometry(0.42, 0.022, 1.26), ironMat, drainGrates, 'Storm drain iron grates', false));
+  group.add(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods'));
+  group.add(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false));
+  group.add(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false));
 
   const flagPoles: THREE.Matrix4[] = [];
   const flagArms: THREE.Matrix4[] = [];

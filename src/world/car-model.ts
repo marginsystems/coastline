@@ -54,6 +54,7 @@ export const CAR_LOOK = {
   panelGapPaintShare: 0.25,
   panelGapBase: 0x141518,
   headlightEmissive: 6.2,
+  runningLight: 0.14,
   tailEmissive: 1.85,
   brakeIdleEmissive: 0.55,
   brakeEmissive: 5.8,
@@ -90,8 +91,8 @@ export const CAR_LOOK = {
   beamConeRadius: 2.0,
   beamConeStrength: 0.13,
   overlayHeight: 0.006,
-  shadowHeight: 0.004,
-  shadowSize: [2.42, 5.1],
+  shadowHeight: 0.018,
+  shadowSize: [3.14, 6.4],
   shadowOpacity: 0.88,
   beamSize: [7.6, 24],
   beamColour: [1, 0.94, 0.84],
@@ -248,7 +249,9 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
     material, strength: CAR_LOOK.environmentScale * (material.name === 'Glass' ? CAR_LOOK.glassReflection : 1),
   }));
   const reflections = vehicleReflections(coastEnvironment, reflectiveFinishes);
-  for (const material of named('Headlight')) {
+  const headlamps = named('Headlight');
+  let lensLevel: number = CAR_LOOK.headlightEmissive;
+  for (const material of headlamps) {
     material.emissive.setRGB(1, 0.97, 0.90);
     material.emissiveIntensity = CAR_LOOK.headlightEmissive;
   }
@@ -358,7 +361,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     for (const pane of glass) pane.visible = !next;
     if (hatch) hatch.pivot.visible = !next;
     if (driverDoor) driverDoor.pivot.visible = !next;
-    for (const material of named('Headlight')) material.emissiveIntensity = next ? 0 : CAR_LOOK.headlightEmissive;
+    for (const material of headlamps) material.emissiveIntensity = next ? 0 : lensLevel;
   };
 
   const lamps: THREE.SpotLight[] = [];
@@ -463,6 +466,8 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setWrecked,
     setDaylight(day) {
       daylightBeam = headlightShare(day, HEADLIGHT_DAY.beamShare);
+      lensLevel = CAR_LOOK.headlightEmissive * headlightShare(day, CAR_LOOK.runningLight);
+      if (!wrecked) for (const lens of headlamps) lens.emissiveIntensity = lensLevel;
     },
     setHatchOpen(open) {
       hatch?.setOpen(open);

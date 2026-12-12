@@ -1,4 +1,6 @@
+import { createFieldCase, setOnGround } from './pickup.ts';
 import * as THREE from 'three';
+import { groundOffset } from '../world/ground-layers.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { BuildKind, BuildPiece, BuildPreview } from '../../sim/building.ts';
 import type { LootChest, LootItem } from '../../sim/loot.ts';
@@ -25,6 +27,8 @@ export const LOOT_BEAM_TUNE = {
   bottomRadius: 0.24,
   pulseSpeed: 3.1,
   pulseAmp: 0.24,
+  ringOpacity: 0.34,
+  ringPulse: 0.064,
 } as const;
 
 export interface LootBeamProfile {
@@ -68,7 +72,7 @@ export interface WorldFx {
   spawnSurfaceImpact?(x: number, y: number, z: number, dirX: number, dirY: number, dirZ: number, surface: BulletSurface, intense?: boolean, floorY?: number): void;
   spawnImpactSparks(x: number, y: number, z: number, count?: number, color?: number): void;
   spawnExplosion(x: number, y: number, z: number): void;
-  syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number): void;
+  syncLoot(items: readonly LootItem[], chests: readonly LootChest[], seconds: number, surface?: (x: number, z: number) => number): void;
   syncSupplyDrops(drops: readonly FallingDrop[], seconds: number): void;
   syncBuilds(pieces: readonly BuildPiece[], preview: BuildPreview | null): void;
   update(dt: number): void;
@@ -112,7 +116,7 @@ export function createWorldFx(
     if (idx >= 0) overlays.splice(idx, 1);
   };
 
-  const lootEntries = new Map<number, { readonly root: THREE.Group; readonly spin: THREE.Object3D; readonly ring: THREE.Mesh; readonly beam: THREE.Mesh | null; readonly beamOpacity: number }>();
+  const lootEntries = new Map<number, { readonly root: THREE.Group; readonly ring: THREE.Mesh; readonly beam: THREE.Mesh | null; readonly beamOpacity: number }>();
   const chestEntries = new Map<number, { readonly root: THREE.Group; lid: THREE.Object3D | null; opened: boolean; beacon: THREE.Object3D | null; readonly fallbackMat: THREE.Material | null }>();
   const dropEntries = new Map<number, { readonly root: THREE.Group; readonly flare: THREE.Mesh; readonly fallbackMat: THREE.Material | null }>();
   const buildMeshes = new Map<number, { readonly mesh: THREE.Mesh; lastHpRatio: number }>();
@@ -154,9 +158,8 @@ export function createWorldFx(
     });
   }
 
-  const ammoGeo = new THREE.BoxGeometry(0.36, 0.24, 0.26);
-  const ammoMat = new THREE.MeshStandardMaterial({ color: 0x4b5d3f, roughness: 0.62, metalness: 0.35 });
-  const ringGeo = new THREE.RingGeometry(0.34, 0.48, 24).rotateX(-Math.PI / 2);
+  const fieldCase = createFieldCase();
+  const ringGeo = new THREE.RingGeometry(0.241, 0.256, 44).rotateX(-Math.PI / 2);
   const beamGeo = new THREE.CylinderGeometry(LOOT_BEAM_TUNE.topRadius, LOOT_BEAM_TUNE.bottomRadius, 1, 12, 1, true);
   beamGeo.translate(0, 0.5, 0);
   const chestFallbackGeo = new THREE.BoxGeometry(0.95, 0.58, 0.55);
@@ -206,14 +209,14 @@ export function createWorldFx(
     spawnTracer(ox, oy, oz, tx, ty, tz, headshot, weapon = 'ar') {
       ballistic.spawnTracer(ox, oy, oz, tx, ty, tz, headshot, weapon);
     },
-    syncLoot(items, chests, seconds) {
+    syncLoot(items, chests, seconds, surface) {
       activeLootIds.clear();
       for (const item of items) {
         activeLootIds.add(item.id);
         let entry = lootEntries.get(item.id);
         if (!entry) {
           const root = new THREE.Group();
-          const spin = new THREE.Group();
+          const pickup = new THREE.Group();
           let ringColor = '#fbbf24';
 
           if (item.payload.kind === 'weapon') {
@@ -221,10 +224,10 @@ export function createWorldFx(
             const tpl = weaponTemplates.get(item.payload.weapon);
             if (tpl) {
               const mesh = tpl.clone(true);
-              mesh.scale.setScalar(1.35);
-              spin.add(mesh);
+              mesh.rotation.z = Math.PI / 2;
+              pickup.add(mesh);
             } else {
-              spin.add(new THREE.Mesh(ammoGeo, ammoMat));
+              pickup.add(fieldCase.clone());
             }
           } else if (item.payload.kind === 'heal') {
             ringColor = item.payload.heal.includes('shield') ? '#38bdf8' : '#34d399';
@@ -236,25 +239,26 @@ export function createWorldFx(
             const tpl = itemTemplates.get(key);
             if (tpl) {
               const mesh = tpl.clone(true);
-              mesh.scale.setScalar(1.45);
-              spin.add(mesh);
+              mesh.scale.setScalar(1.12);
+              pickup.add(mesh);
             } else {
-              spin.add(new THREE.Mesh(ammoGeo, ammoMat));
+              pickup.add(fieldCase.clone());
             }
           } else {
-            const crate = new THREE.Mesh(ammoGeo, ammoMat);
+            const crate = fieldCase.clone();
             crate.castShadow = true;
-            spin.add(crate);
+            pickup.add(crate);
           }
 
           const ring = new THREE.Mesh(
             ringGeo,
-            new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
+            new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: LOOT_BEAM_TUNE.ringOpacity, depthWrite: false, ...groundOffset('contact'), side: THREE.DoubleSide }),
           );
-          ring.position.y = 0.04;
+          setOnGround(pickup, item.id);
+          ring.position.y = 0.021;
           ring.layers.set(UNREFLECTED_LAYER);
           overlays.push(ring);
-          root.add(spin, ring);
+          root.add(pickup, ring);
 
           let beam: THREE.Mesh | null = null;
           let beamOpacity = 0;
@@ -281,15 +285,17 @@ export function createWorldFx(
             }
           }
 
+          root.position.set(item.x, Math.max(item.y, surface?.(item.x, item.z) ?? item.y), item.z);
           lootGroup.add(root);
-          entry = { root, spin, ring, beam, beamOpacity };
+          entry = { root, ring, beam, beamOpacity };
           lootEntries.set(item.id, entry);
         }
-        entry.root.position.set(item.x, item.y, item.z);
-        entry.spin.position.y = 0.44 + Math.sin(seconds * 2.6 + item.id) * 0.09;
-        entry.spin.rotation.y = seconds * 1.4 + item.id;
+        const pulse = Math.sin(seconds * LOOT_BEAM_TUNE.pulseSpeed + item.id);
+        if (entry.ring.material instanceof THREE.MeshBasicMaterial) {
+          entry.ring.material.opacity = LOOT_BEAM_TUNE.ringOpacity + pulse * LOOT_BEAM_TUNE.ringPulse;
+        }
         if (entry.beam && entry.beam.material instanceof THREE.MeshBasicMaterial) {
-          entry.beam.material.opacity = entry.beamOpacity * (1 + Math.sin(seconds * LOOT_BEAM_TUNE.pulseSpeed + item.id) * LOOT_BEAM_TUNE.pulseAmp);
+          entry.beam.material.opacity = entry.beamOpacity * (1 + pulse * LOOT_BEAM_TUNE.pulseAmp);
         }
       }
 

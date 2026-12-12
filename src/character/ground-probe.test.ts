@@ -28,3 +28,12 @@ test('a missing sidewalk box and an over-high crossing box both resolve to the r
   assert.ok(lowered.actual < 0.03);
   assert.equal(sample(60, 0.46).actual, 0.46);
 });
+
+test('the collision mesh beneath Main Street does not bury the soles or the boot shadows after leaving the coupe', () => {
+  const world = createWorld();
+  const probe = groundProbeFor({ ...world, groundBelow: () => -0.029 });
+  for (const x of [-4.52, -4.24]) {
+    const y = probe(x, 0.55, 217.69);
+    assert.ok(y !== null && y >= 0 && y <= 0.012);
+  }
+});
