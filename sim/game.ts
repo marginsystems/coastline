@@ -1,3 +1,5 @@
+import { ejectDriver } from './ejection.ts';
+import { createChassis } from './chassis.ts';
 import { createStreetFleet } from './street-fleet.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
@@ -22,7 +24,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, resetVehicleToRoad, resolveVehicleContacts, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, resetVehicleToRoad, spawnVehicles, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, copWitnesses, createPolice, reportCrime, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -381,8 +383,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       return null;
     },
     step(frames) {
-      const events: SimEvent[] = [];
-      sim.tick++;
+      const events: SimEvent[] = []; sim.tick++;
 
       const respawnFreeroamHuman = (target: HumanActor): void => {
         recoverActor(target, world);
@@ -420,7 +421,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         }
         if (frame.cmd?.kind === 'repair' && h.player.mode.kind === 'driving') {
           const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1));
-          if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; clearHeat(police, world.malibu, v.car); }
+          if (v) { v.hp = VEHICLE_SIM.maxHp; v.car.damage = 0; v.car.structure = createChassis(v.kind); clearHeat(police, world.malibu, v.car); }
         }
         if (frame.cmd?.kind === 'tune') { h.tuneId = frame.cmd.tuneId; h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades); }
         if (frame.cmd?.kind === 'place-build' && h.player.mode.kind === 'on-foot' && h.player.alive) {
@@ -639,14 +640,12 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       }
 
       for (const vehicle of vehicles) {
-        const driverFrame = driverFrames.get(vehicle.id);
-        const input = driverFrame ? carInputFromFrame(driverFrame) : IDLE_INPUT;
+        const driverFrame = driverFrames.get(vehicle.id), input = driverFrame ? carInputFromFrame(driverFrame) : IDLE_INPUT;
         stepVehicle(vehicle, input, world, DT, sim.wetness);
       }
-      resolveVehicleContacts(vehicles);
+      street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1);
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       stepBreakableProps(world.malibu, DT);
-
       for (const h of humans.values()) {
         const vid = h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : null;
         const v = vid !== null ? vehicles.find((cand) => cand.id === vid) ?? null : null;
@@ -778,12 +777,14 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           if (!sim.brWinnerName) sim.brWinnerName = bots.find((b) => b.player.alive)?.name ?? 'Storm';
         }
       }
+      for (const v of vehicles) if (v.driverId !== null) {
+        const h = humans.get(v.driverId);
+        if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; }
+      }
       return events;
     },
     hash() {
-      const h = createHasher();
-      h.int(sim.tick);
-      h.str(mode);
+      const h = createHasher(); h.int(sim.tick); h.str(mode);
       for (const human of humans.values()) {
         h.int(human.id); h.num(human.player.x); h.num(human.player.y); h.num(human.player.z); h.num(human.player.hp); h.str(human.player.mode.kind);
       }

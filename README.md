@@ -52,7 +52,7 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `H` | Hail / recall Malibu coupe to nearest road |
 | `P` | Toggle Malibu Live Lobby Scoreboard |
 | `Shift` / `Space` / `C` | Sprint / Jump / Crouch & Sprint-slide |
-| `F` or `E` | Board nearest car (CC0 animation), open chest or supply drop, swap weapon |
+| `F` or `E` | Walk to the driver door and board (move to cancel), open chest or supply drop, swap weapon |
 | Left Click | Fire weapon / Use heal / Place Wall, Stairs, or Floor (Build mode) |
 | Right Click | Aim down sights / Swing Build Hammer to harvest & demolish (Build mode) |
 | `1`–`7` / Wheel | Hotbar slots (1–2 weapons, 3–7 heals & shields) |
@@ -63,7 +63,7 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `Q` / `R` / `E` | Select **Stairs** / **Wall** / **Floor** in build mode |
 | `T` | Rotate build piece 90° in build mode |
 | `R` | Reload weapon outside build mode |
-| `N` | Respawn on Main Street |
+| `N` | Recover at the nearest hospital after death in freeroam |
 
 ## Checks
 

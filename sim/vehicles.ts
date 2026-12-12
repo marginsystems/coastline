@@ -1,3 +1,5 @@
+import { CHASSIS, createChassis, stepChassis } from './chassis.ts';
+import { clamp } from './math.ts';
 import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
 import { CAR_TUNES, type CarTune } from './tuning.ts';
@@ -10,6 +12,7 @@ import { nearestRoadTo } from './world/world.ts';
 import { WORLD_PHYS, type BoxCollider, type VehicleSpawn, type World } from './world.ts';
 
 export const VEHICLE_SIM = {
+  parkingDecel: 5.85,
   enterRadius: 4.5,
   doorLocalX: 1.52,
   doorLocalZ: -0.57,
@@ -96,6 +99,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
   return spawns.map((spec, idx) => {
     const car = createCar(world.malibu.loopTrack);
     const air = createAir();
+    car.structure = createChassis(spec.kind);
     placeCar(car, air, spec.x, spec.z, spec.yaw);
     air.y = world.groundAt(spec.x, spec.z);
     return {
@@ -118,6 +122,10 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
 export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
   const car = vehicle.car;
   const air = vehicle.air;
+  if (car.structure) {
+    car.structure.speedBefore = car.forwardSpeed;
+    stepChassis(car.structure, car.speed, dt, car, air.y);
+  }
   const wrecked = vehicle.hp <= 0;
   vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
     ? 0 : Math.max(0, vehicle.doorHold - dt);
@@ -127,6 +135,11 @@ export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt:
     car.wallContact = false;
     air.landed = 0;
     return null;
+  }
+  if (vehicle.driverId === null && !air.airborne && car.speed > 0) {
+    const keep = Math.max(0, 1 - dt * VEHICLE_SIM.parkingDecel / car.speed);
+    car.vx *= keep;
+    car.vz *= keep;
   }
   const effective: CarInput = !wrecked && vehicle.driverId !== null
     ? input
@@ -162,13 +175,14 @@ export function stepVehicleWrecks(
     v.air.y = world.groundAt(v.spawn.x, v.spawn.z);
     v.hp = VEHICLE_SIM.maxHp;
     v.car.damage = 0;
+    v.car.structure = createChassis(v.kind);
     v.wreckTimer = 0;
     respawned.push(v.id);
   }
   return respawned;
 }
 
-export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
+export function resolveVehicleContacts(vehicles: readonly Vehicle[], skip?: (a: Vehicle, b: Vehicle) => boolean): void {
   for (let i = 0; i < vehicles.length; i++) {
     const a = vehicles[i];
     if (!a) continue;
@@ -179,6 +193,7 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
       if (Math.abs(a.car.x - b.car.x) > 8 || Math.abs(a.car.z - b.car.z) > 8) continue;
       const specB = VEHICLES[b.kind];
       if (a.air.y >= b.air.y + specB.height || b.air.y >= a.air.y + specA.height) continue;
+      if (skip?.(a, b)) continue;
       const hit = obbOverlap(
         a.car.x, a.car.z, a.car.yaw, specA.halfWidth, specA.halfLength,
         b.car.x, b.car.z, b.car.yaw, specB.halfWidth, specB.halfLength,
@@ -188,8 +203,15 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[]): void {
       a.car.speed = M.hypot(a.car.vx, a.car.vz);
       b.car.speed = M.hypot(b.car.vx, b.car.vz);
       if (closing > 3) {
-        strikeCar(a.car, closing * 0.55, hit.nx, hit.nz);
-        strikeCar(b.car, closing * 0.55, -hit.nx, -hit.nz);
+        const lateral = (a.car.x - b.car.x) * hit.nz - (a.car.z - b.car.z) * hit.nx;
+        const bias = clamp(lateral / (specA.halfWidth + specB.halfWidth), -1, 1);
+        const forceA = closing * specB.mass / (specA.mass + specB.mass);
+        const forceB = closing - forceA;
+        const spin = (force: number) => clamp(bias * force * CHASSIS.spinShare, -CHASSIS.maxRotation, CHASSIS.maxRotation);
+        a.car.yawRate += spin(forceA);
+        b.car.yawRate += spin(forceB);
+        strikeCar(a.car, forceA, -hit.nx, -hit.nz, bias);
+        strikeCar(b.car, forceB, hit.nx, hit.nz, bias);
       }
     }
   }

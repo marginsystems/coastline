@@ -1,9 +1,10 @@
-import { strikeCar, type CarState } from '../car.ts';
+import type { Chassis } from '../chassis.ts';
+import type { CarState } from '../car.ts';
 import { clamp, dampAngle, lerp, mod, smoothstep } from '../math.ts';
 import { DRIVE } from './drive.ts';
 import { MALIBU_OVERPASS } from './malibu.ts';
 import { roadIndexAt, roadSample, type Road } from './roads.ts';
-import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
+import { VEHICLES } from './vehicle-contact.ts';
 import { pushOutOfBlocks, type World } from './world.ts';
 
 export const TOWN = {
@@ -43,7 +44,6 @@ export const TOWN = {
   vehicleDecel: 5,
   vehicleHalfLength: VEHICLES.sedan.halfLength,
   impactSpring: 1.15,
-  impactReach: 6,
   movingTolerance: 0.005,
   followingDistance: 9,
   loopLateral: 0.55,
@@ -213,6 +213,7 @@ export function bumpPedestrian(ped: Pedestrian, car: CarState, fromX: number, fr
 
 export interface TownCar {
   taken?: boolean;
+  structure?: Chassis;
   integrity?: number;
   readonly ambulance?: boolean;
   readonly road: Road;
@@ -292,7 +293,8 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
     const terminal = car.direction > 0 ? road.length - TOWN.turnFromEnds : TOWN.turnFromEnds;
     const toEnd = Math.max(0, (terminal - car.s) * car.direction);
     const endPace = road.closed ? cruise : Math.sqrt(TOWN.turnaroundSpeed ** 2 + 2 * TOWN.vehicleDecel * toEnd);
-    const pace = Math.min(cruise, endPace, Math.sqrt(2 * TOWN.vehicleDecel * stop));
+    const tyreGrip = car.structure?.wheels.reduce((grip, w) => grip * (0.55 + 0.45 * w.pressure), 1) ?? 1;
+    const pace = Math.min(cruise * tyreGrip, endPace, Math.sqrt(2 * TOWN.vehicleDecel * stop));
     car.braking = pace + 0.1 < car.speed || stop < TOWN.signalApproach;
     car.speed += clamp(pace - car.speed, -TOWN.vehicleDecel * dt, TOWN.vehicleAccel * dt);
     car.s += Math.min(stop, car.speed * dt) * car.direction;
@@ -325,19 +327,4 @@ function confineTraffic(car: TownCar, world: World | undefined): void {
   car.offsetX += push.x; car.offsetZ += push.z;
   const into = Math.min(0, car.shoveX * push.nx + car.shoveZ * push.nz);
   car.shoveX -= into * push.nx; car.shoveZ -= into * push.nz;
-}
-
-export function bumpTownTraffic(car: CarState, other: TownCar, bottom: number): number {
-  const player = VEHICLES.coupe, sedan = other.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
-  if (bottom >= sedan.height || (car.x - other.x) ** 2 + (car.z - other.z) ** 2 > TOWN.impactReach ** 2) return 0;
-  const hit = obbOverlap(car.x, car.z, car.yaw, player.halfWidth, player.halfLength, other.x, other.z, other.yaw, sedan.halfWidth, sedan.halfLength);
-  if (!hit) return 0;
-  const vx = Math.sin(other.yaw) * other.speed, vz = Math.cos(other.yaw) * other.speed;
-  const body = { x: other.x, z: other.z, vx: vx + other.shoveX, vz: vz + other.shoveZ };
-  const impact = exchangeMomentum(car, body, player.mass, sedan.mass, hit);
-  other.offsetX += body.x - other.x; other.offsetZ += body.z - other.z;
-  other.x = body.x; other.z = body.z;
-  other.shoveX = body.vx - vx; other.shoveZ = body.vz - vz;
-  strikeCar(car, impact, -hit.nx, -hit.nz);
-  return impact;
 }

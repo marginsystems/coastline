@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createChassis, strikeBodyAt } from '../../sim/chassis.ts';
+import { CarDamage } from './car-damage.ts';
+import { panelMotion, splitBody } from './crash-body.ts';
+
+test('detached bodywork stays on the road and the windshield disappears on just the ejected car', () => {
+  const body = new THREE.Matrix4().makeTranslation(1, 0, 10);
+  const f = createChassis('coupe'), move = panelMotion();
+  f.crush.tail = 1;
+  f.debris.tail = { x: 1, y: 0.2, z: 7, vx: 0, vz: 1, age: 0, yaw: 0.2 };
+  const atRelease = move(body, 'tail', f).clone();
+  body.makeTranslation(4, 0, 12);
+  assert.ok(move(body, 'tail', f).equals(atRelease));
+  assert.ok(move(body, 'nose', f).equals(body));
+  f.glass = true;
+  assert.equal(move(body, 'windshield', f).determinant(), 0);
+  assert.equal(move(body, 'windshield', createChassis('sedan')).determinant(), 1);
+});
+
+test('newly split panel sets preserve the entire face count and swapping the active car restores its own dents', () => {
+  const g = new THREE.BoxGeometry(1.85, 0.72, 4.45, 10, 5, 24).translate(0, 0.48, 0);
+  const split = splitBody(g, false, 2.27);
+  assert.ok(split.some((s) => s.tag === 'tail'));
+  assert.equal(split.reduce((n, part) => n + (part.geometry.index?.count ?? 0), 0), g.index?.count);
+  const mesh = new THREE.Mesh(g);
+  const visual = new CarDamage(mesh), front = createChassis('coupe'), rear = createChassis('coupe');
+  const array = g.getAttribute('position').array;
+  const clean = array.slice();
+  strikeBodyAt(front, 0, 0.55, 2.27, 38);
+  visual.bind(front);
+  const bent = array.slice();
+  assert.notDeepEqual(clean, bent);
+  visual.bind(rear);
+  assert.deepEqual(clean, array);
+  visual.bind(front);
+  assert.deepEqual(bent, array);
+});
+
+test('binding after a full history rollover replays the retained strikes exactly once', () => {
+  const g = new THREE.BoxGeometry(1.85, 0.72, 4.45, 10, 5, 24).translate(0, 0.48, 0);
+  const pristine = g.clone(), frame = createChassis('coupe');
+  const current = new CarDamage(new THREE.Mesh(g));
+  strikeBodyAt(frame, 0, 0.55, 2.27, 38);
+  current.bind(frame);
+  for (let i = 0; i < 20; i++) strikeBodyAt(frame, (i % 5 - 2) * 0.25, 0.65, -2.23, 18);
+  current.bind(frame);
+  new CarDamage(new THREE.Mesh(pristine)).bind(frame);
+  assert.deepEqual(g.getAttribute('position').array, pristine.getAttribute('position').array);
+  current.bind(frame);
+  assert.deepEqual(g.getAttribute('position').array, pristine.getAttribute('position').array);
+});

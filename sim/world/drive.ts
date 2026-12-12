@@ -130,7 +130,7 @@ function bounce(car: CarState, push: Push): void {
 }
 
 export function collideCar(car: CarState, world: World, bottom: number): void {
-  const body = { ...VEHICLES.coupe, yaw: car.yaw };
+  const body = { ...VEHICLES[car.structure?.kind ?? 'coupe'], yaw: car.yaw };
   const reach = Math.hypot(body.halfWidth, body.halfLength);
   for (let pass = 0; pass < DRIVE.contactPasses; pass++) {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);

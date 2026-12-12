@@ -1,9 +1,10 @@
+import { createChassis, stepChassis } from './chassis.ts';
 import { beginBoarding } from './boarding.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { PlayerState } from './player.ts';
 import { createPatrols } from './patrols.ts';
-import { nearestEnterableVehicle, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { nearestEnterableVehicle, resolveVehicleContacts, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
 import type { TownCar } from './world/town.ts';
@@ -33,11 +34,20 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
       parked.set(car, v);
     }
     const state = v.car;
+    state.structure = car.structure ??= createChassis(kind);
+    state.impact = 0;
     state.x = car.x;
     state.z = car.z;
     state.yaw = car.yaw;
     state.vx = M.sin(car.yaw) * car.speed;
     state.vz = M.cos(car.yaw) * car.speed;
+    if ('town' in source) {
+      state.vx += source.town.shoveX;
+      state.vz += source.town.shoveZ;
+    } else {
+      state.vx += M.cos(car.yaw) * source.cop.slip;
+      state.vz -= M.sin(car.yaw) * source.cop.slip;
+    }
     state.speed = state.forwardSpeed = car.speed;
     v.air.y = world.groundAt(car.x, car.z);
     v.hp = 'cop' in source ? source.cop.mode === 'wrecked' ? 0 : source.cop.health * VEHICLE_SIM.maxHp / POLICE.health
@@ -96,10 +106,41 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
 
   return {
     patrols, fleet, refresh, nearest, board,
+    contacts(dt: number, primaryId: number) {
+      resolveVehicleContacts(fleet, (a, b) => {
+        const first = live.get(a), second = live.get(b);
+        const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
+        return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
+      });
+      for (const [v, source] of live) {
+        const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);
+        if (c.structure) stepChassis(c.structure, Math.abs(c.speed), dt, c, v.air.y, false);
+        if ('town' in source) {
+          const t = source.town;
+          t.offsetX += c.x - t.x;
+          t.offsetZ += c.z - t.z;
+          t.x = c.x; t.z = c.z;
+          t.shoveX = c.vx - sx * t.speed;
+          t.shoveZ = c.vz - sz * t.speed;
+        } else {
+          const cop = source.cop;
+          if (cop.mode === 'patrol') {
+            cop.patrolOffset += (c.x - cop.x) * sz - (c.z - cop.z) * sx;
+            cop.s += ((c.x - cop.x) * sx + (c.z - cop.z) * sz) * cop.dir;
+          }
+          cop.x = c.x; cop.z = c.z;
+          cop.speed = c.vx * sx + c.vz * sz;
+          cop.slip = c.vx * sz - c.vz * sx;
+        }
+      }
+    },
     label: (v: Vehicle) => '[F] ' + (live.has(v) ? 'Take ' : 'Enter ') + FLEET.labels[v.kind],
     reset() {
       parked = new WeakMap();
-      for (const town of traffic) town.taken = false;
+      for (const town of traffic) {
+        town.taken = false;
+        town.structure = createChassis(town.ambulance ? 'ambulance' : 'sedan');
+      }
       patrols.reset();
       refresh(false);
     },

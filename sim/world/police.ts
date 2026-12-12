@@ -1,3 +1,4 @@
+import { createChassis, strikeBody, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
@@ -10,6 +11,7 @@ export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
 
 export interface Cop {
   deployed?: boolean;
+  structure?: Chassis;
   readonly id: number;
   x: number;
   z: number;
@@ -205,6 +207,8 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
 }
 
 function sendHome(cop: Cop): void {
+  if (cop.mode === 'wrecked') cop.structure = createChassis('cruiser');
+  cop.deployed = false;
   cop.mode = 'patrol';
   cop.road = cop.home.road;
   cop.s = cop.home.s;
@@ -338,14 +342,15 @@ function pushCopOutOfBlocks(cop: Cop, world: World): boolean {
 }
 
 function touchPlayer(cop: Cop, car: CarState, world: World): number {
+  const shape = VEHICLES[car.structure?.kind ?? 'coupe'];
   const hit = obbOverlap(
-    car.x, car.z, car.yaw, POLICE.playerHalfWidth, POLICE.playerHalfLength,
+    car.x, car.z, car.yaw, shape.halfWidth, shape.halfLength,
     cop.x, cop.z, cop.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
   );
   if (!hit) return 0;
   const fx = Math.sin(cop.yaw), fz = Math.cos(cop.yaw);
   const body = { x: cop.x, z: cop.z, vx: fx * cop.speed + fz * cop.slip, vz: fz * cop.speed - fx * cop.slip };
-  const closing = exchangeMomentum(car, body, VEHICLES.coupe.mass, VEHICLES.cruiser.mass, hit);
+  const closing = exchangeMomentum(car, body, shape.mass, VEHICLES.cruiser.mass, hit);
   if (cop.mode === 'patrol') {
     cop.patrolOffset += (body.x - cop.x) * fz - (body.z - cop.z) * fx;
     cop.s += ((body.x - cop.x) * fx + (body.z - cop.z) * fz) * cop.dir;
@@ -354,7 +359,10 @@ function touchPlayer(cop: Cop, car: CarState, world: World): number {
   cop.speed = body.vx * fx + body.vz * fz;
   cop.slip = body.vx * fz - body.vz * fx;
   pushCopOutOfBlocks(cop, world);
-  if (cop.hitCooldown <= 0) strikeCar(car, closing, -hit.nx, -hit.nz);
+  if (cop.hitCooldown <= 0) {
+    strikeCar(car, closing * VEHICLES.cruiser.mass / (shape.mass + VEHICLES.cruiser.mass), -hit.nx, -hit.nz);
+    if (cop.structure) strikeBody(cop, closing * shape.mass / (shape.mass + VEHICLES.cruiser.mass), hit.nx, hit.nz);
+  }
   return closing;
 }
 
@@ -404,7 +412,15 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
       }
       continue;
     }
-    if (cop.deployed) { cop.speed = 0; continue; }
+    if (cop.deployed) {
+      const coast = Math.exp(-4 * dt);
+      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+      cop.speed *= coast;
+      cop.slip *= coast;
+      pushCopOutOfBlocks(cop, world);
+      continue;
+    }
     if (cop.mode === 'patrol') stepPatrol(cop, dt);
     else if (cop.mode === 'returning') {
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
@@ -439,6 +455,10 @@ export function stepPolice(police: Police, world: World, car: CarState, dt: numb
         else leashed.push(cop);
         continue;
       }
+    }
+    if (cop.structure) {
+      const grip = cop.structure.wheels.reduce((factor, w) => factor * (0.55 + 0.45 * w.pressure), 1);
+      cop.speed *= Math.exp(-dt * (1 - grip) * 2);
     }
     if (onFoot || bottom >= VEHICLES.cruiser.height) continue;
     const impact = touchPlayer(cop, car, world);

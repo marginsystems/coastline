@@ -226,7 +226,7 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
       point.set(contact.x, airY + CAR_FX.impactContactHeight, contact.z);
       burst(sparks, point.x, point.y, point.z, Math.round(clamp(impact * 2, 6, 40)), 4 + impact * 0.4, [3.2, 1.6, 0.4]);
       if (impact > CAR.damageFreeImpact) {
-        carVisual.damage.hit(contact.sideways, contact.forwards, impact);
+        if (!car.structure) carVisual.damage.hit(contact.sideways, contact.forwards, impact);
         if (impact >= CAR_FX.debrisFromImpact) {
           debris.spawn(point.x, point.y, point.z, -car.impactNx, -car.impactNz, impact * CAR_FX.debrisSpeedShare, Math.round(impact * CAR_FX.debrisPerImpactSpeed), carVisual.debrisColours);
         }

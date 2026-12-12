@@ -51,6 +51,8 @@ export interface PoseUpdate {
   readonly reloading?: boolean;
   readonly reloadProgress?: number;
   readonly ragdoll?: boolean;
+  readonly fallRemaining?: number;
+  readonly ejected?: boolean;
   readonly hammerActive?: boolean;
   readonly steer?: number;
   readonly kills?: number;
@@ -193,6 +195,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       ...(typeof p['reloading'] === 'boolean' ? { reloading: p['reloading'] } : {}),
       ...(typeof p['reloadProgress'] === 'number' && Number.isFinite(p['reloadProgress']) ? { reloadProgress: p['reloadProgress'] } : {}),
       ...(typeof p['ragdoll'] === 'boolean' ? { ragdoll: p['ragdoll'] } : {}),
+      ...(typeof p['fallRemaining'] === 'number' && Number.isFinite(p['fallRemaining']) ? { fallRemaining: Math.max(0, Math.min(4, p['fallRemaining'])) } : {}),
+      ...(typeof p['ejected'] === 'boolean' ? { ejected: p['ejected'] } : {}),
       ...(typeof p['hammerActive'] === 'boolean' ? { hammerActive: p['hammerActive'] } : {}),
       ...(typeof p['steer'] === 'number' && Number.isFinite(p['steer']) ? { steer: p['steer'] } : {}),
       ...(typeof p['kills'] === 'number' && Number.isFinite(p['kills']) ? { kills: Math.max(0, Math.floor(p['kills'])) } : {}),

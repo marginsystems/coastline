@@ -1,3 +1,6 @@
+import { tyreContact } from './tyre-contact.ts';
+import { articulateBody } from './crash-body.ts';
+import { CHASSIS, wheelAt } from '../../sim/chassis.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarInput, CarState } from '../../sim/car.ts';
@@ -203,11 +206,22 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   const wheelPoints = wheels.map((wheel) => ({ x: wheel.pivot.position.x, z: wheel.pivot.position.z, rear: !wheel.front }));
   const suspension = createSuspension(wheelPoints);
   const wheelRadius = wheels[0]?.restY ?? CAR_LOOK.fallbackWheelRadius;
+  const treads = wheels.map((wheel) => {
+    const update: ((drop: number) => void)[] = [];
+    wheel.spin.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const apply = tyreContact(child, wheel.restY);
+      if (apply) update.push(apply);
+    });
+    return (drop: number) => update.forEach((apply) => apply(drop));
+  });
   const hatch = createHatchMotion(chassis);
   const driverDoor = createDriverDoorMotion(chassis);
   const body = chassis.getObjectByName('Body');
   const damagePanels = body ? [body, hatch?.pivot, driverDoor?.pivot] : [chassis];
 
+  const damage = new CarDamage(...damagePanels.filter((panel) => panel !== undefined));
+  const articulate = body ? articulateBody(body) : undefined;
   const glass: THREE.Object3D[] = [];
   const materials = standardMaterials(root, glass);
   const named = (name: string): THREE.MeshStandardMaterial[] => materials.filter((material) => material.name === name);
@@ -433,7 +447,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   return {
     root,
     overlays: [contactShadow, glow, beam, tailSplash, ...cones, ...glass, ...backfire.flames],
-    damage: new CarDamage(...damagePanels.filter((panel) => panel !== undefined)),
+    damage,
     wheels: wheelPoints,
     exhausts,
     debrisColours: [debrisPaint, debrisPaint, new THREE.Color(0x0b0b0e), new THREE.Color(0x2a2d33)],
@@ -496,9 +510,15 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       shiftSquat = damp(shiftSquat, 0, CAR_LOOK.shiftSquatRate, dt);
       stepSuspension(suspension, car, dt, ride);
       chassis.rotation.set(suspension.pitch.x + shiftSquat, 0, suspension.roll.x);
-      chassis.position.y = suspension.heave.x;
+      const wheelsDown = car.structure?.wheels;
+      const settled = wheelsDown?.reduce((sum, w) => sum + (1 - w.pressure), 0) ?? 0;
+      const tilt = wheelsDown?.reduce((sum, w) => sum + (1 - w.pressure) * w.x, 0) ?? 0;
+      chassis.position.y = suspension.heave.x - settled * CHASSIS.sink / 4;
+      chassis.rotation.z -= tilt * CHASSIS.sink / 4;
       hatch?.update(dt);
       chassis.updateMatrix();
+      damage.bind(car.structure);
+      articulate?.(car.structure);
       exhausts.forEach((point, index) => {
         const outlet = outlets[index];
         if (outlet) point.copy(outlet.position).applyMatrix4(chassis.matrix);
@@ -506,8 +526,12 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       const rolling = car.forwardSpeed / wheelRadius;
       const driven = (car.forwardSpeed + car.wheelSpin * CAR_LOOK.wheelspinSpeed) / wheelRadius;
       for (const [i, wheel] of wheels.entries()) {
-        wheel.pivot.position.y = wheel.restY + (suspension.travel[i]?.x ?? 0);
-        if (wheel.front) wheel.pivot.rotation.y = clamp(car.wheelAngle, -CAR_LOOK.steerAngle, CAR_LOOK.steerAngle);
+        const fault = car.structure && wheelAt(car.structure, wheel.pivot.position.x, wheel.pivot.position.z);
+        const flat = 1 - (fault?.pressure ?? 1);
+        wheel.pivot.position.y = wheel.restY + (suspension.travel[i]?.x ?? 0) - flat * CHASSIS.sink;
+        treads[i]?.(flat * CHASSIS.sink);
+        wheel.pivot.rotation.y = (wheel.front ? clamp(car.wheelAngle, -CAR_LOOK.steerAngle, CAR_LOOK.steerAngle) : 0) + (fault?.toe ?? 0);
+        wheel.pivot.rotation.z = (fault?.toe ?? 0) * 0.74;
         const locked = !wheel.front && input.handbrake;
         wheel.spin.rotation.x += (locked ? 0 : wheel.front ? rolling : driven) * dt;
       }

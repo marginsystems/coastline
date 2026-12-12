@@ -1,3 +1,4 @@
+import { crashScale } from '../sim/ejection.ts';
 import './styles/hud.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
@@ -59,7 +60,7 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { loadCar, PAINT_STORAGE_KEY, paintById, worldToCarLocal } from './world/car-model.ts';
+import { loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { loadFleetView, type FleetCar } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { loadTownTreeAssets } from './world/open-world/town-trees.ts';
@@ -365,7 +366,6 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene),
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, playVaried,
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
-    onVehicleShot(vid: number, x: number, z: number, dmg: number) { const hv = vid === heroVehicleId ? activeVehicle() : null; if (!hv) return; const p = worldToCarLocal(hv.car.x, hv.car.z, hv.car.yaw, x, z); carVisual.damage.bulletHit(p.x, p.z, dmg); },
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -377,7 +377,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
     const frameMs = nowMs - lastFrameMs;
     lastFrameMs = nowMs;
-    const dt = clamp(frameMs / 1000, 1 / 240, 0.08);
+    const dt = clamp(frameMs / 1000, 1 / 240, 0.08) * crashScale(sim.primaryHuman().player);
     elapsed += dt;
 
     const atmo = atmosphere.stepWeather(openWorld, hud.menu.settings, elapsed, dt);
@@ -441,7 +441,7 @@ async function boot(): Promise<void> {
 
       const events = sim.step(frames);
       const recovering = sim.primaryHuman().player;
-      if (recovering.recovery > 0) {
+      if (recovering.recovery > 0 || recovering.ragdoll?.ejected) {
         controls.yaw = recovering.yaw;
         controls.pitch = recovering.pitch;
         buildKind = null;
@@ -451,7 +451,7 @@ async function boot(): Promise<void> {
         garageSession.step(hv.car, hv.air.airborne, rawDriveInput, DT, isDriving);
         if (isDriving && !garageSession.inGarage) {
           const bump = openWorld.activity.bump(hv.car, fromX, fromZ, hv.air.y);
-          frameCarImpact = Math.max(frameCarImpact, hv.car.impact, bump.impact);
+          frameCarImpact = Math.max(frameCarImpact, hv.car.impact);
           if (bump.pedestrian) {
             audio.play('impact', 0.25);
             cameraRig.shakeCar(0.075);
@@ -588,6 +588,7 @@ async function boot(): Promise<void> {
 
     const myRelProg = human.inv.reloading > 0 && human.inv.reloadTotal > 0 ? 1 - human.inv.reloading / human.inv.reloadTotal : 0;
     net.sendPose({
+      fallRemaining: player.ragdoll?.timer, ejected: player.ragdoll?.ejected,
       x: focusX, y: focusY, z: focusZ,
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
@@ -608,7 +609,7 @@ async function boot(): Promise<void> {
         if (v.kind !== 'coupe' || (heroVeh && v.id === heroVeh.id)) continue;
         parkedList.push({
           x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch,
-          paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
+          structure: v.car.structure, paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
           exhaust: { key: v, speed: v.car.speed },
         });
       }

@@ -1,3 +1,4 @@
+import { createFallPose, recoveryWeight } from './fall-pose.ts';
 import { createBedTransfer } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
 import * as THREE from 'three';
@@ -120,6 +121,7 @@ export class CharacterRig {
   private readonly gunHold: GunHold;
   private readonly transfer: ReturnType<typeof createBedTransfer>;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly fall: ReturnType<typeof createFallPose>;
   private readonly cabin: ReturnType<typeof createCabinPose>;
   private readonly legActions = new Map<string, THREE.AnimationAction>();
   private readonly weights = new Map<THREE.AnimationAction, number>();
@@ -212,6 +214,7 @@ export class CharacterRig {
 
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
+    this.fall = createFallPose(this.model, this.bones.arms);
     if (contact) this.shadows = createFootShadow(scene, this.root, contact);
     this.transfer = createBedTransfer(this.model);
     this.gunHold = createGunHold(scene, this.bones.arms);
@@ -314,14 +317,8 @@ export class CharacterRig {
       this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(player.yaw - this.bodyYaw) * approach(yawRate, dt));
       snapLegs(this.legs, this.bodyYaw);
     }
-    if (player.alive && player.ragdoll) {
-      this.root.rotation.order = 'YXZ';
-      this.root.rotation.set(player.ragdoll.pitch, this.bodyYaw, player.ragdoll.roll);
-      this.root.position.y = player.y + 0.34;
-    } else {
-      this.root.rotation.order = 'XYZ';
-      this.root.rotation.set(0, this.bodyYaw, 0);
-    }
+    this.root.rotation.order = 'XYZ';
+    this.root.rotation.set(0, this.bodyYaw, 0);
 
     const targets = new Map<THREE.AnimationAction, number>();
     const addTarget = (act: THREE.AnimationAction | undefined, w: number): void => {
@@ -335,12 +332,12 @@ export class CharacterRig {
     let discreteClip: string | null = null;
     let discreteRestartKey = '';
 
-    if (!player.alive) {
+    if (player.ragdoll && (player.alive || !player.grounded)) {
+      discreteClip = recoveryWeight(player, player.ragdoll) > 0 && this.actions.has('LayToIdle') ? 'LayToIdle' : 'Idle_Loop';
+      discreteRestartKey = 'fall-' + discreteClip;
+    } else if (!player.alive) {
       discreteClip = DEATH.clip;
       discreteRestartKey = 'death';
-    } else if (player.ragdoll) {
-      discreteClip = this.actions.has('Hit_Knockback') ? 'Hit_Knockback' : DEATH.clip;
-      discreteRestartKey = 'ragdoll';
     } else if (mode.kind === 'driving') {
       discreteClip = 'Driving_Loop';
       discreteRestartKey = 'driving';
@@ -409,6 +406,10 @@ export class CharacterRig {
         act.reset();
         act.play();
         this.playing.add(act);
+      }
+      if (act && discreteClip === 'LayToIdle' && player.ragdoll) {
+        act.paused = true;
+        act.time = act.getClip().duration * recoveryWeight(player, player.ragdoll);
       }
       if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
         const progress = mode.kind === 'exiting-vehicle'
@@ -530,6 +531,7 @@ export class CharacterRig {
 
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ctx.passenger);
 
+    this.fall(this.root, player, ground, dt);
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';
     }

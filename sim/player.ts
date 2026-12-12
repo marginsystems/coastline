@@ -40,6 +40,7 @@ export const MOVE = {
   mantleProbeBottomLift: 0.22,
   mantleClearTopLift: 0.08,
   mantleMaxVy: 4,
+  windshieldClear: 0.115,
   ragdollForceRecoverSeconds: 2.5,
   approachSpeed: 2.1,
   boardSeconds: 1.48,
@@ -97,6 +98,8 @@ export interface MantleState {
 
 export interface RagdollState {
   timer: number;
+  elapsed: number;
+  ejected?: boolean;
   roll: number;
   pitch: number;
   spin: number;
@@ -193,7 +196,7 @@ export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: 
   p.chute = 'none';
   const speed = M.hypot(vx, vz);
   p.ragdoll = {
-    timer: duration,
+    timer: duration, elapsed: 0,
     roll: 0,
     pitch: 0.35,
     spin: clamp(speed * 0.55, 2.2, 9.5),
@@ -203,9 +206,12 @@ export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: 
 export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boolean {
   const rd = p.ragdoll;
   if (!rd) return false;
+  rd.elapsed += dt;
   p.vy -= MOVE.gravity * dt;
-  const nx = p.x + p.vx * dt;
-  const nz = p.z + p.vz * dt;
+  const clearance = rd.ejected ? clamp(1 - rd.elapsed / MOVE.windshieldClear, 0, 1) : 0;
+  const held = (p.vx * M.cos(p.yaw) - p.vz * M.sin(p.yaw)) * clearance;
+  const nx = p.x + (p.vx - held * M.cos(p.yaw)) * dt;
+  const nz = p.z + (p.vz + held * M.sin(p.yaw)) * dt;
   const ny = p.y + p.vy * dt;
   const blocked = world.blockedAt(nx, Math.max(ny + 0.25, p.y + 0.25), nz, 0.9);
   if (blocked) {
@@ -225,8 +231,8 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
       p.grounded = true;
     } else if (p.vy < -3.2) {
       p.vy = -p.vy * 0.32;
-      p.vx *= 0.72;
-      p.vz *= 0.72;
+      p.vx *= 0.49;
+      p.vz *= 0.49;
       rd.spin *= 0.65;
     } else {
       p.vy = 0;
@@ -241,7 +247,8 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
     p.grounded = false;
   }
   const hSpeed = M.hypot(p.vx, p.vz);
-  rd.pitch = clamp(rd.pitch + (1.42 - rd.pitch) * Math.min(1, dt * 8), 0, 1.52);
+  const pitch = rd.ejected ? 1.56 + Math.min(1, rd.elapsed) * 0.28 : 1.48;
+  rd.pitch += (pitch - rd.pitch) * Math.min(1, dt * (rd.ejected ? 21 : 7));
   rd.roll = wrapAngle(rd.roll + rd.spin * dt * (hSpeed > 0.6 ? 1 : 0.2));
   if (p.alive) {
     rd.timer -= dt;

@@ -1,3 +1,4 @@
+import { strikeWorldPoint } from './chassis.ts';
 import { M } from './dmath.ts';
 import { FOOT_VIEW, footViewPivot } from './foot-view.ts';
 import { clamp } from './math.ts';
@@ -16,6 +17,7 @@ import { VEHICLES } from './world/vehicle-contact.ts';
 import type { ShotCover, World } from './world.ts';
 
 export const COMBAT_RULES = {
+  vehicleTolerance: 0.025,
   hitRadius: 0.52,
   brKillReward: 350,
   buildTieEps: 0.002,
@@ -37,7 +39,7 @@ export const COMBAT_RULES = {
 
 export type SimEvent =
   | { readonly kind: 'mode'; readonly mode: 'freeroam' | 'br' }
-  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' | 'remote'; readonly hitStorefront: boolean }
+  | { readonly kind: 'shot'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hitActorId: number | null; readonly headshot: boolean; readonly impact: 'actor' | 'vehicle' | 'world' | 'range' | 'remote'; readonly hitStorefront: boolean; readonly vehicleLimit?: number }
   | { readonly kind: 'weapon-fired'; readonly actorId: number; readonly weapon: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly magRemaining?: number; readonly magCapacity?: number }
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
@@ -120,6 +122,10 @@ export function rayHitsCylinder(o: Vec3, d: Vec3, maxDist: number, tx: number, t
   const rel = (hitY - ty) / Math.max(COMBAT_RULES.minHitHeight, h);
   const zone: 'head' | 'body' | 'legs' = rel >= COMBAT_RULES.headZoneRatio ? 'head' : rel <= COMBAT_RULES.legZoneRatio ? 'legs' : 'body';
   return { t: tHit, zone };
+}
+
+export function vehicleRayLimit(distance: number, range: number, worldSurface: boolean): number {
+  return Math.min(range, worldSurface ? distance + COMBAT_RULES.vehicleTolerance : distance);
 }
 
 export function rayHitsVehicleOBB(o: Vec3, d: Vec3, maxDist: number, vx: number, vy: number, vz: number, yaw: number, hw: number, hh: number, hl: number): number | null {
@@ -466,11 +472,13 @@ export function fireActorWeapon(
       }
     }
 
+    let vehicleLimit = vehicleRayLimit(bestDist, def.range, bestDist === wallDist && !hitBuild && !hitTarget && !hitRemote && !cover.storefront);
     for (const v of vehicles) {
       const spec = VEHICLES[v.kind];
-      const tHit = rayHitsVehicleOBB(origin, dir, bestDist, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      const tHit = rayHitsVehicleOBB(origin, dir, vehicleLimit, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
       if (tHit !== null) {
         bestDist = tHit;
+        vehicleLimit = tHit;
         hitTarget = null;
         hitVehicle = v;
         hitCop = null;
@@ -482,9 +490,10 @@ export function fireActorWeapon(
     for (const cop of cops) {
       if (cop.mode === 'wrecked') continue;
       const spec = VEHICLES.cruiser;
-      const tHit = rayHitsVehicleOBB(origin, dir, bestDist, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      const tHit = rayHitsVehicleOBB(origin, dir, vehicleLimit, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
       if (tHit !== null) {
         bestDist = tHit;
+        vehicleLimit = tHit;
         hitTarget = null;
         hitVehicle = null;
         hitCop = cop;
@@ -509,6 +518,7 @@ export function fireActorWeapon(
       hitActorId: hitTarget ? hitTarget.target.id : null,
       headshot: hitTarget?.zone === 'head',
       impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitBuild || wallDist < def.range ? 'world' : 'range',
+      vehicleLimit,
       hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild,
     });
 
@@ -538,6 +548,7 @@ export function fireActorWeapon(
       }
     } else if (hitVehicle) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
+      strikeWorldPoint(hitVehicle.car, hitVehicle.air.y, tx, ty, tz, dmg);
       const destroyed = damageVehicle(hitVehicle, dmg);
       events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: hitVehicle.id, copId: null, damage: dmg, x: tx, y: ty, z: tz, destroyed });
       if (destroyed) detonateVehicle(hitVehicle, origin.x, origin.z, shooter, { vehicles, targets, world, loot, onEliminated, events });
@@ -550,6 +561,7 @@ export function fireActorWeapon(
         hitCop.speed = 0;
         hitCop.wreckSeconds = 25;
       }
+      strikeWorldPoint(hitCop, world.groundAt(hitCop.x, hitCop.z), tx, ty, tz, dmg);
       events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: -1, copId: hitCop.id, damage: dmg, x: tx, y: ty, z: tz, destroyed });
       if (destroyed) events.push({ kind: 'cop-wrecked', x: hitCop.x, y: world.groundAt(hitCop.x, hitCop.z), z: hitCop.z });
     } else if (cover.storefront && !shatters?.has(cover.storefront)) {

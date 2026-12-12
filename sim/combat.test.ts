@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { BOUNTY_RULES } from './bounties.ts';
-import { applyCombatDamage, COMBAT_RULES, computeShotSpread, fireActorWeapon, pelletSpreadOffset, rayHitsCylinder, type SimEvent } from './combat.ts';
+import { applyCombatDamage, COMBAT_RULES, computeShotSpread, fireActorWeapon, pelletSpreadOffset, rayHitsCylinder, vehicleRayLimit, type SimEvent } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
@@ -73,6 +73,19 @@ test('shot events distinguish a solid impact from reaching maximum range', () =>
   assert.equal(shoot().impact, 'range');
   sim.world.dynamicColliders = [{ minX: -1, maxX: 1, minY: 70, maxY: 76, minZ: 3, maxZ: 4 }];
   assert.equal(shoot().impact, 'world');
+});
+
+test('built cover passes its exact stopping distance to traffic even when classified as world', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const shooter = sim.primaryHuman();
+  placePlayerOnFoot(shooter.player, 0, 70, 0, 0);
+  sim.builds.pieces.push({ id: 1, kind: 'wall', x: 0, y: 70, z: 3, yaw: 0, hp: 200, maxHp: 200, ownerId: 2 });
+  const events: SimEvent[] = [];
+  assert.ok(fireActorWeapon(shooter, [], true, 0, sim.world, createRng(42), [], [], sim.loot, () => {}, events, undefined, sim.builds));
+  const shot = events.find(e => e.kind === 'shot');
+  assert.ok(shot && shot.vehicleLimit !== undefined && events.some(e => e.kind === 'build-hit'));
+  assert.equal(shot.impact, 'world');
+  assert.ok(Math.abs(shot.vehicleLimit - Math.hypot(shot.tx - shot.ox, shot.ty - shot.oy, shot.tz - shot.oz)) < 0.001);
 });
 
 test('each accepted trigger pull emits one firing cue with every projectile endpoint', () => {
@@ -298,4 +311,11 @@ test('an ordinary grounded elimination stops movement without launching the body
   assert.equal(p.sliding, false);
   for (let i = 0; i < sim.tickHz; i++) sim.step(new Map());
   assert.deepEqual([p.x, p.z, p.vx, p.vy, p.vz], [x, z, 0, 0, 0]);
+});
+
+test('traffic can resolve a surface tie but never extend range or steal a nearer player hit', () => {
+  assert.equal(vehicleRayLimit(20, 50, false), 20);
+  assert.equal(vehicleRayLimit(20, 50, true), 20 + COMBAT_RULES.vehicleTolerance);
+  assert.equal(vehicleRayLimit(49.99, 50, true), 50);
+  assert.equal(vehicleRayLimit(50, 50, false), 50);
 });

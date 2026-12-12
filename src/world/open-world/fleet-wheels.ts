@@ -1,3 +1,5 @@
+import { tyreContact } from '../tyre-contact.ts';
+import { CHASSIS, wheelAt, type Chassis } from '../../../sim/chassis.ts';
 import * as THREE from 'three';
 import { clamp, wrapAngle } from '../../../sim/math.ts';
 
@@ -8,6 +10,7 @@ export interface SplitWheel {
   readonly cz: number;
   readonly radius: number;
   readonly front: boolean;
+  readonly flatten?: ReturnType<typeof tyreContact>;
 }
 
 const WHEEL_STATE = {
@@ -24,7 +27,7 @@ interface WheelMotion {
 export interface FleetWheelRig {
   readonly wheels: readonly SplitWheel[];
   begin(seconds: number): number;
-  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number): void;
+  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis): void;
   finish(shown: number): void;
 }
 
@@ -80,7 +83,7 @@ export function buildWheelRigFromPieces(
     mesh.frustumCulled = false;
     mesh.count = 0;
     group.add(mesh);
-    wheels.push({ mesh, cx, cy, cz, radius, front });
+    wheels.push({ mesh, cx, cy, cz, radius, front, flatten: tyreContact(mesh, radius, capacity) });
   };
 
   for (const src of wheelSources) {
@@ -113,7 +116,7 @@ export function buildWheelRigFromPieces(
   const wheelMat = new THREE.Matrix4();
   const axisX = new THREE.Vector3(1, 0, 0);
   const axisY = new THREE.Vector3(0, 1, 0);
-  const one = new THREE.Vector3(1, 1, 1);
+  const one = new THREE.Vector3(1, 1, 1), axisZ = new THREE.Vector3(0, 0, 1);
   let lastSeconds = -1;
 
   return {
@@ -126,7 +129,7 @@ export function buildWheelRigFromPieces(
       }
       return dt;
     },
-    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds) {
+    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds, frame) {
       if (wheels.length === 0) return;
       let motion = state.get(key);
       if (!motion) {
@@ -145,15 +148,16 @@ export function buildWheelRigFromPieces(
       carRot.setFromEuler(carEuler.set(pitch, yaw, 0));
 
       for (const w of wheels) {
-        wheelOffset.set(w.cx, w.cy, w.cz).applyQuaternion(carRot).add(carPos);
+        const fault = frame && wheelAt(frame, w.cx, w.cz);
+        const drop = (1 - (fault?.pressure ?? 1)) * CHASSIS.sink;
+        const toe = fault?.toe ?? 0;
+        wheelOffset.set(w.cx, w.cy - drop, w.cz).applyQuaternion(carRot).add(carPos);
         spinQuat.setFromAxisAngle(axisX, motion.spin);
-        if (w.front && Math.abs(motion.steer) > 0.002) {
-          steerQuat.setFromAxisAngle(axisY, motion.steer);
-          finalQuat.copy(carRot).multiply(steerQuat).multiply(spinQuat);
-        } else {
-          finalQuat.copy(carRot).multiply(spinQuat);
-        }
-        wheelMat.compose(wheelOffset, finalQuat, one);
+        steerQuat.setFromAxisAngle(axisY, (w.front ? motion.steer : 0) + toe);
+        finalQuat.copy(carRot).multiply(steerQuat);
+        if (toe) finalQuat.multiply(steerQuat.setFromAxisAngle(axisZ, toe * 0.74));
+        w.flatten?.(drop, index);
+        wheelMat.compose(wheelOffset, finalQuat.multiply(spinQuat), one);
         w.mesh.setMatrixAt(index, wheelMat);
       }
     },

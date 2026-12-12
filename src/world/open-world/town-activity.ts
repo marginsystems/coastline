@@ -1,8 +1,9 @@
+import { strikeWorldPoint } from '../../../sim/chassis.ts';
 import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { damp, smoothstep } from '../../../sim/math.ts';
-import { bumpPedestrian, bumpTownTraffic, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
+import { bumpPedestrian, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
@@ -46,7 +47,7 @@ export interface TownActivity {
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
-  bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; impact: number };
+  bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean } | null;
   dispose(): void;
@@ -144,12 +145,12 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         const car = cars[i];
         if (!car || car.taken || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
         const wrecked = (trafficHp[i] ?? 140) <= 0;
-        vehicleViews.push({ x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
+        vehicleViews.push({ structure: car.structure, x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
       }
       fleet.update(vehicleViews, seconds, camera, exhaust);
     },
     bump(car, fromX, fromZ, bottom) {
-      let pedestrian = false, impact = 0;
+      let pedestrian = false;
       for (const person of people) {
         if ((person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
         if (bumpPedestrian(person, car, fromX, fromZ, bottom)) {
@@ -157,8 +158,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
           pedestrian = true;
         }
       }
-      for (const vehicle of cars) if (!vehicle.taken) impact = Math.max(impact, bumpTownTraffic(car, vehicle, bottom));
-      return { pedestrian, impact };
+      return { pedestrian };
     },
     checkFootHits(actors) {
       const hits: TrafficFootHit[] = [];
@@ -203,6 +203,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       if (snap && next <= 0) snap.wrecked = true;
       const car = cars[hitIndex];
       if (car) {
+        strikeWorldPoint(car, 0, origin.x + dir.x * bestDist, origin.y + dir.y * bestDist, origin.z + dir.z * bestDist, damage);
         car.integrity = next;
         car.speed *= 0.65;
         car.braking = true;

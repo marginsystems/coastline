@@ -17,6 +17,7 @@ import {
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
 export const NET_RAGDOLL = {
+  defaultFallSeconds: 1.65,
   initPitch: -1.25,
   restPitch: 1.42,
   initSpin: 2.4,
@@ -64,6 +65,8 @@ export interface RemotePoseSample {
   readonly reloading: boolean;
   readonly reloadProgress: number;
   readonly ragdoll: boolean;
+  readonly fallRemaining?: number;
+  readonly ejected?: boolean;
   readonly hammerActive: boolean;
   readonly steer: number;
   readonly kills: number;
@@ -94,10 +97,12 @@ export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, 
   p.crouched = sample.crouched;
   p.height = sample.crouched ? NET_BLEND.crouchHeight : NET_BLEND.standHeight;
   p.ragdoll = sample.ragdoll
-    ? (p.ragdoll ?? { timer: 0, roll: 0, pitch: NET_RAGDOLL.initPitch, spin: NET_RAGDOLL.initSpin })
+    ? (p.ragdoll ?? { timer: NET_RAGDOLL.defaultFallSeconds, elapsed: 0, roll: 0, pitch: sample.ejected ? 0.35 : NET_RAGDOLL.initPitch, spin: NET_RAGDOLL.initSpin })
     : null;
   if (p.ragdoll) {
-    p.ragdoll.timer += dt;
+    p.ragdoll.timer = sample.fallRemaining ?? Math.max(0, p.ragdoll.timer - dt);
+    p.ragdoll.elapsed += dt;
+    p.ragdoll.ejected = sample.ejected ?? false;
     p.ragdoll.spin *= Math.exp(-NET_RAGDOLL.spinDecay * dt);
     p.ragdoll.roll += p.ragdoll.spin * dt;
     p.ragdoll.pitch += (NET_RAGDOLL.restPitch - p.ragdoll.pitch) * Math.min(1, dt * NET_RAGDOLL.pitchRate);
@@ -374,7 +379,7 @@ export function createNetSession(
               alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, weapon: d.weapon,
               recovery: d.recovery, gesture: d.gesture, sprinting: d.sprinting, crouched: d.crouched, ads: d.ads, reloading: d.reloading,
               reloadProgress: d.driving ? 0 : d.steerOrReload,
-              ragdoll: d.ragdoll, hammerActive: d.hammerActive,
+              ragdoll: d.ragdoll, fallRemaining: d.fallRemaining, ejected: d.ejected, hammerActive: d.hammerActive,
               steer: d.driving ? d.steerOrReload : 0, kills: d.kills,
             },
             dt, blend, false,

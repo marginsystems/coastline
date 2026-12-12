@@ -1,3 +1,4 @@
+import type { Chassis } from '../../sim/chassis.ts';
 import * as THREE from 'three';
 
 export const DAMAGE = {
@@ -44,6 +45,8 @@ interface Panel {
 const fold = (x: number, y: number, z: number): number => 0.5 + 0.5 * Math.sin(x * DAMAGE.foldsPerMetre + z * 7.3 + y * 5.1) * Math.sin(z * DAMAGE.foldsPerMetre * 1.3 - x * 4.1 + y * 3.3);
 
 export class CarDamage {
+  private frame?: Chassis;
+  private applied = 0;
   private readonly panels: Panel[] = [];
   private dented = false;
   private repairing = false;
@@ -56,6 +59,25 @@ export class CarDamage {
       attribute.setUsage(THREE.DynamicDrawUsage);
       this.panels.push({ attribute, geometry: child.geometry, rest: Float32Array.from(attribute.array) });
     });
+  }
+
+  bind(frame: Chassis | undefined): void {
+    if (this.frame !== frame) {
+      if (this.dented) this.restore();
+      this.frame = frame;
+      this.applied = 0;
+    }
+    if (!frame || frame.hitCount === this.applied) return;
+    const pending = frame.hitCount - this.applied;
+    if (pending > frame.hits.length && this.dented) this.restore();
+    const offset = Math.max(0, frame.hits.length - pending);
+    for (let i = offset; i < frame.hits.length; i++) {
+      const hit = frame.hits[i];
+      if (!hit) continue;
+      if (hit.bullet) this.bulletHit(hit.x, hit.z, hit.strength);
+      else this.hit(hit.x, hit.z, hit.strength);
+    }
+    this.applied = frame.hitCount;
   }
 
   static contact(directionX: number, directionZ: number): { x: number; z: number } {
@@ -161,7 +183,10 @@ export class CarDamage {
       }
       panel.attribute.needsUpdate = true;
     }
-    if (furthest > DAMAGE.repairedWithin) return;
+    if (furthest <= DAMAGE.repairedWithin) this.restore();
+  }
+
+  private restore(): void {
     for (const panel of this.panels) {
       panel.attribute.array.set(panel.rest);
       panel.attribute.needsUpdate = true;

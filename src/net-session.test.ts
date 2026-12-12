@@ -102,3 +102,17 @@ test('formatPeerChangeFeed formats clean Malibu join and leave feed messages wit
   assert.equal(formatPeerChangeFeed('  Maya  ', true), 'Maya joined Malibu');
   assert.equal(formatPeerChangeFeed('   ', false), 'Driver left Malibu');
 });
+
+test('remote falls count down to the recovery pose and end when the peer stands', () => {
+  const sample = makeSample({ driving: false, ragdoll: true, ejected: true, fallRemaining: 2.5 });
+  const view = makeView(sample);
+  stepRemotePose(view, sample, 0.02, 1);
+  assert.ok(view.player.ragdoll?.ejected);
+  assert.equal(view.player.ragdoll.timer, 2.5);
+  stepRemotePose(view, { ...sample, fallRemaining: 0.45 }, 0.02, 1);
+  assert.equal(view.player.ragdoll.timer, 0.45);
+  stepRemotePose(view, { ...sample, fallRemaining: undefined }, 0.05, 1);
+  assert.equal(view.player.ragdoll.timer, 0.4);
+  stepRemotePose(view, { ...sample, ragdoll: false }, 0.05, 1);
+  assert.equal(view.player.ragdoll, null);
+});

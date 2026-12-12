@@ -107,3 +107,18 @@ test('enqueueReliableEvent prioritizes combat events ahead of prop/feat traffic 
   );
   assert.equal(enqueueReliableEvent(queue, hit, 3), false, 'full high-priority queue refuses overflow cleanly');
 });
+
+test('the packed fall countdown and ejection survive float32 transport without colliding with recovery or reload', () => {
+  for (const remaining of [2.55, 0.55, 0]) {
+    const data = encodeOwaState({
+      x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, alive: true, driving: false, speed: 0, paint: 'red',
+      ragdoll: true, fallRemaining: remaining, ejected: true, recovery: 2.5, reloadProgress: 0.5,
+    });
+    const pose = decodeOwaState(Array.from(new Float32Array(data)));
+    assert.equal(data.length, 14);
+    assert.equal(pose.recovery, 2.5);
+    assert.equal(pose.ejected, true);
+    assert.equal(pose.fallRemaining, remaining);
+    assert.equal(pose.steerOrReload, 0.5);
+  }
+});

@@ -1,3 +1,5 @@
+import { frameGeometry, panelMotion, splitBody, type Section } from '../crash-body.ts';
+import type { Chassis } from '../../../sim/chassis.ts';
 import { doorTransform, separateDoors } from './fleet-doors.ts';
 import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
@@ -93,6 +95,7 @@ const SIDES: readonly number[] = [-1, 1];
 const UNTINTED = new THREE.Color(1, 1, 1);
 
 export interface FleetCar {
+  readonly structure?: Chassis;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -124,6 +127,7 @@ export interface FleetView {
 }
 
 interface Part {
+  readonly tag: Section;
   readonly side: number;
   readonly mesh: THREE.InstancedMesh;
   readonly painted: boolean;
@@ -180,10 +184,16 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     pieces.set(material, list);
   });
   const group = new THREE.Group();
+  const motion = panelMotion();
   const panelTransform = doorTransform();
   const wheelRig = buildWheelRigFromPieces(wheelSources, capacity, group, seeThrough);
   const glass: THREE.Object3D[] = [];
   const parts: Part[] = [];
+  const frame = new THREE.InstancedMesh(frameGeometry(), new THREE.MeshStandardMaterial({ color: 0x262831, metalness: 0.52, roughness: 0.63 }), capacity);
+  frame.frustumCulled = false;
+  frame.count = 0;
+  group.add(frame);
+  parts.push({ mesh: frame, tag: 'fixed', side: 0, painted: false });
   for (const [material, list] of pieces) {
     const geometry = list.length === 1 && list[0] ? list[0] : mergeGeometries(list);
     const doors = url.includes('traffic/') && ['Body', 'Trim', 'Glass', 'Interior'].includes(material.name);
@@ -215,15 +225,20 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       material.opacity = opacity;
     }
     for (const section of sections) {
-      const mesh = new THREE.InstancedMesh(section.geometry, material, capacity);
-      if (isGlass) glass.push(mesh);
-      mesh.castShadow = !isGlass && !seeThrough;
-      mesh.receiveShadow = !isGlass && !seeThrough;
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      if (painted) mesh.setColorAt(0, UNTINTED);
-      group.add(mesh);
-      parts.push({ mesh, painted, side: section.side });
+      const chunks = !section.side && (painted || ['Body', 'Trim', 'Glass', 'Chrome', 'Paint'].includes(material.name))
+        ? splitBody(section.geometry, isGlass, url.includes('traffic/') ? 2.46 : 2.27)
+        : [{ tag: 'fixed' as const, geometry: section.geometry }];
+      for (const chunk of chunks) {
+        const mesh = new THREE.InstancedMesh(chunk.geometry, material, capacity);
+        if (isGlass) glass.push(mesh);
+        mesh.castShadow = !isGlass && !seeThrough;
+        mesh.receiveShadow = !isGlass && !seeThrough;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        if (painted) mesh.setColorAt(0, UNTINTED);
+        group.add(mesh);
+        parts.push({ mesh, painted, side: section.side, tag: chunk.tag });
+      }
     }
   }
   const halfWidth = Math.max(FLEET_LOOK.minHalfWidth, (bounds.max.x - bounds.min.x) / 2), front = Math.max(FLEET_LOOK.minFrontReach, bounds.max.z), rear = Math.min(FLEET_LOOK.minRearReach, bounds.min.z);
@@ -336,10 +351,10 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         matrix.compose(position.set(car.x, car.y, car.z), rotation, flat);
         for (const part of parts) {
           const door = part.side > 0 ? car.driverDoor : car.passengerDoor;
-          part.mesh.setMatrixAt(i, panelTransform(matrix, part.side, door ?? 0));
+          part.mesh.setMatrixAt(i, motion(panelTransform(matrix, part.side, door ?? 0), part.tag, car.structure));
           if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
         }
-        wheelRig.updateCar(i, car.exhaust?.key ?? i, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds);
+        wheelRig.updateCar(i, car.exhaust?.key ?? i, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure);
         shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
         origin.set(car.x, car.y, car.z);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {

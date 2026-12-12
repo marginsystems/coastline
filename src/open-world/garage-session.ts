@@ -1,3 +1,4 @@
+import { createChassis } from '../../sim/chassis.ts';
 import type { CarInput, CarState } from '../../sim/car.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
@@ -90,6 +91,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     car.vx = 0;
     car.vz = 0;
     car.damage = 0;
+    if (car.structure) car.structure = createChassis(car.structure.kind);
     car.impact = 0;
     hooks.onRepair(carDamaged);
     garageExit.armed = false;

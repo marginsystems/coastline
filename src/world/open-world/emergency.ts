@@ -145,7 +145,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       const siren = unit && !unit.lostCar && unit.cop.mode === 'chase';
       if (v.kind === 'cruiser' || sim.vehicles.includes(v)) {
         (v.kind === 'cruiser' ? police : traffic).push({
-          x: car.x, y: v.air.y, z: car.z, yaw: car.yaw, pitch: v.air.pitch, paint: v.livery ?? null,
+          structure: car.structure, x: car.x, y: v.air.y, z: car.z, yaw: car.yaw, pitch: v.air.pitch, paint: v.livery ?? null,
           strobe: !!siren, dim: v.hp <= 0, braking: v.reservedBy !== null, charred: v.hp <= 0,
           exhaust: { key: v, speed: car.speed }, driverDoor: hinge.driver, passengerDoor: hinge.passenger,
         });

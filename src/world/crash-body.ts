@@ -1,0 +1,113 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CHASSIS, type Chassis, type Panel } from '../../sim/chassis.ts';
+import { clamp } from '../../sim/math.ts';
+
+export type Section = Panel | 'windshield' | 'fixed';
+const TRIM = {
+  end: 0.824, edge: 0.745, sill: 0.31, upper: 0.63, sideTop: 0.88,
+  height: 0.39, sag: 0.23, tilt: 0.14, trail: 0.08, flare: 0.26, crease: 0.1,
+  rail: 0x282830, low: 0.235, width: 0.58, railLength: 3.78, crossbar: 1.75,
+} as const;
+
+export function frameGeometry() {
+  const rails: THREE.BufferGeometry[] = [];
+  for (const s of [-1, 1]) {
+    rails.push(new THREE.BoxGeometry(0.106, 0.121, TRIM.railLength).translate(s * TRIM.width, TRIM.low, 0));
+    rails.push(new THREE.BoxGeometry(TRIM.crossbar, 0.132, 0.128).translate(0, 0.346, s * 1.91));
+    rails.push(new THREE.BoxGeometry(1.48, 0.096, 0.178).translate(0, TRIM.low, s * 1.23));
+    rails.push(new THREE.BoxGeometry(0.092, 0.138, 2.08).translate(s * 0.786, 0.335, 0));
+    rails.push(new THREE.BoxGeometry(1.29, 0.175, 0.065).translate(0, 0.509, s * 1.738));
+  }
+  const geometry = mergeGeometries(rails);
+  for (const rail of rails) rail.dispose();
+  return geometry;
+}
+
+export function splitBody(geometry: THREE.BufferGeometry, glass: boolean, length: number) {
+  const index = geometry.index, pos = geometry.getAttribute('position');
+  const groups = new Map<Section, number[]>();
+  for (let i = 0; i < (index?.count ?? pos.count); i += 3) {
+    const a = index?.getX(i) ?? i, b = index?.getX(i + 1) ?? i + 1, c = index?.getX(i + 2) ?? i + 2;
+    const x = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    let tag: Section = 'fixed';
+    if (glass) {
+      if (z > 0 && Math.abs(x) < 0.76) tag = 'windshield';
+    } else if (Math.abs(z) > length * TRIM.end && y < TRIM.upper) tag = z > 0 ? 'nose' : 'tail';
+    else if (Math.abs(x) > TRIM.edge && y > TRIM.sill && y < TRIM.sideTop && z < -0.29 && z > -1.03) tag = x > 0 ? 'left' : 'right';
+    const list = groups.get(tag) ?? [];
+    list.push(a, b, c);
+    groups.set(tag, list);
+  }
+  return Array.from(groups, ([tag, faces]) => {
+    if (groups.size === 1) return { tag, geometry };
+    const part = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geometry.attributes)) part.setAttribute(name, attr);
+    part.setIndex(faces);
+    return { tag, geometry: part };
+  });
+}
+
+export function panelMotion() {
+  const delta = new THREE.Matrix4(), local = new THREE.Matrix4(), atRest = new THREE.Matrix4();
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const centre = new THREE.Vector3(), shifted = new THREE.Vector3(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
+  const scale = new THREE.Vector3();
+  return (body: THREE.Matrix4, tag: Section, frame: Chassis | undefined) => {
+    if (!frame || tag === 'fixed') return body;
+    if (tag === 'windshield') return frame.glass ? hidden : body;
+    const damage = frame.crush[tag];
+    if (!damage) return body;
+    const side = tag === 'left' || tag === 'right', sign = tag === 'left' || tag === 'nose' ? 1 : -1;
+    const d = clamp((damage - CHASSIS.drag) / (CHASSIS.release - CHASSIS.drag), 0, 1);
+    const anchor = frame.kind === 'coupe' ? 2.05 : 2.22;
+    centre.set(side ? sign * 0.86 : 0, side ? 0.58 : TRIM.height, side ? -0.66 : sign * anchor);
+    const loose = frame.debris[tag];
+    if (loose) {
+      if (loose.age >= CHASSIS.debrisLife) return hidden;
+      shifted.set(loose.x, loose.y, loose.z);
+      rotation.setFromEuler(euler.set(0, loose.yaw, side ? Math.PI * 0.5 : 0, 'YXZ'));
+      scale.set(1, 1, 1);
+    } else {
+      const sag = d * (side ? 0.36 : TRIM.sag);
+      shifted.copy(centre);
+      shifted.y -= sag;
+      if (side) shifted.x += sign * (TRIM.flare * d - TRIM.crease * damage);
+      else shifted.z += sign * (TRIM.flare * d - CHASSIS.buckleTravel * damage);
+      shifted.z -= d * TRIM.trail;
+      rotation.setFromEuler(euler.set(side ? -d * 0.38 : damage * sign * 0.22, d * sign * 0.17, sign * d * TRIM.tilt));
+      scale.set(1 - (side ? damage * 0.16 : 0), 1, 1 - (side ? 0 : damage * 0.34));
+    }
+    delta.compose(shifted, rotation, scale).multiply(atRest.makeTranslation(-centre.x, -centre.y, -centre.z));
+    return loose ? delta : local.multiplyMatrices(body, delta);
+  };
+}
+
+export function articulateBody(body: THREE.Object3D) {
+  const pieces: { tag: Section; mesh: THREE.Mesh }[] = [];
+  const geometry = frameGeometry();
+  body.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: TRIM.rail, roughness: 0.57, metalness: 0.62 })));
+  for (const child of [...body.children]) {
+    if (!(child instanceof THREE.Mesh) || child.geometry === geometry) continue;
+    const sections = splitBody(child.geometry, child.material.name === 'Glass', 2.27);
+    for (const [index, { tag, geometry: part }] of sections.entries()) {
+      const mesh = index === 0 ? child : child.clone(false);
+      mesh.geometry = part;
+      if (index !== 0) body.add(mesh);
+      if (tag !== 'fixed') { mesh.matrixAutoUpdate = false; pieces.push({ tag, mesh }); }
+    }
+  }
+  const motion = panelMotion(), inverse = new THREE.Matrix4(), identity = new THREE.Matrix4();
+  return (frame: Chassis | undefined) => {
+    body.updateWorldMatrix(true, false);
+    inverse.copy(body.matrixWorld).invert();
+    for (const { mesh, tag } of pieces) {
+      const transform = motion(identity, tag, frame);
+      if (tag !== 'windshield' && tag !== 'fixed' && frame?.debris[tag]) mesh.matrix.multiplyMatrices(inverse, transform);
+      else mesh.matrix.copy(transform);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+  };
+}

@@ -58,7 +58,7 @@ export interface Physics {
   readonly col: RapierCollider;
   sync(x: number, y: number, z: number, height: number): void;
   move(dx: number, dy: number, dz: number): { x: number; y: number; z: number; grounded: boolean };
-  ray(o: Vec3, d: Vec3, maxDist: number): RayHit | null;
+  ray(o: Vec3, d: Vec3, maxDist: number, staticOnly?: boolean): RayHit | null;
   groundRay(x: number, y: number, z: number, maxDepth: number): number | null;
   syncVehicles(vehicles: readonly VehiclePose[], ignoreVehicleId?: number | null): void;
   syncBuiltPieces(pieces: readonly BuildPiece[], version: number): void;
@@ -248,6 +248,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   addBox(RAPIER, world, b.minX, 0, b.minZ - 4, b.maxX, wallH, b.minZ);
   addBox(RAPIER, world, b.minX, 0, b.maxZ, b.maxX, wallH, b.maxZ + 4);
 
+  const vehicleHandles = new Set<number>();
   const vehicleColliders = new Map<number, { col: RapierCollider; x: number; y: number; z: number; yaw: number; enabled: boolean }>();
   const builtColliders = new Map<number, RapierCollider>();
   let appliedBuildVersion = -1;
@@ -400,9 +401,10 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       const m = kcc.computedMovement();
       return { x: m.x, y: m.y, z: m.z, grounded: kcc.computedGrounded() };
     },
-    ray(o, d, maxDist) {
+    ray(o, d, maxDist, staticOnly = false) {
       syncStorefronts();
-      const hit = world.castRayAndGetNormal(new RAPIER.Ray(o, d), maxDist, true, undefined, undefined, col);
+      const hit = world.castRayAndGetNormal(new RAPIER.Ray(o, d), maxDist, true, undefined, undefined, col, undefined,
+        staticOnly ? (collider) => !vehicleHandles.has(collider.handle) : undefined);
       return hit ? { t: hit.timeOfImpact, ny: hit.normal.y, storefront: storefrontPanes.get(hit.collider.handle)?.storefront ?? null } : null;
     },
     groundRay(x, y, z, maxDepth) {
@@ -424,6 +426,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       const present = new Set(vehicles.map((v) => v.id));
       for (const [id, entry] of vehicleColliders) {
         if (present.has(id)) continue;
+        vehicleHandles.delete(entry.col.handle);
         world.removeCollider(entry.col, false);
         vehicleColliders.delete(id);
         dirty = true;
@@ -434,6 +437,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
         if (!entry) {
           const vc = world.createCollider(RAPIER.ColliderDesc.cuboid(spec.halfWidth, spec.height * 0.5, spec.halfLength));
           entry = { col: vc, x: NaN, y: NaN, z: NaN, yaw: NaN, enabled: true };
+          vehicleHandles.add(vc.handle);
           vehicleColliders.set(v.id, entry);
           dirty = true;
         }

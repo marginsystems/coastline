@@ -47,6 +47,7 @@ export const POSE_FLAG = {
   dance: 64,
   talk: 128,
   fold: 256,
+  fallShift: 17, fallMask: 63, fallHz: 20, ejected: 1 << 23,
   recoveryShift: 9, recoveryHz: 60, recoveryMask: 255,
 } as const;
 
@@ -84,6 +85,8 @@ export interface DecodedOwaState {
   readonly ads: boolean;
   readonly reloading: boolean;
   readonly ragdoll: boolean;
+  readonly fallRemaining?: number;
+  readonly ejected: boolean;
   readonly hammerActive: boolean;
   readonly recovery: number;
   readonly gesture: 'dance' | 'talk' | 'fold' | null;
@@ -154,7 +157,14 @@ export function encodeOwaState(pose: PoseUpdate): number[] {
   if (pose.crouched) flags |= POSE_FLAG.crouched;
   if (pose.ads) flags |= POSE_FLAG.ads;
   if (pose.reloading) flags |= POSE_FLAG.reloading;
-  if (pose.ragdoll) flags |= POSE_FLAG.ragdoll;
+  if (pose.ragdoll) {
+    flags |= POSE_FLAG.ragdoll;
+    if (pose.ejected) flags |= POSE_FLAG.ejected;
+    if (pose.fallRemaining !== undefined) {
+      const ticks = 1 + Math.round(Math.max(0, pose.fallRemaining) * POSE_FLAG.fallHz);
+      flags |= Math.min(POSE_FLAG.fallMask, ticks) << POSE_FLAG.fallShift;
+    }
+  }
   if (pose.hammerActive) flags |= POSE_FLAG.hammer;
   const aux = pose.driving ? (pose.steer ?? 0) : (pose.reloadProgress ?? 0);
   return [
@@ -169,6 +179,7 @@ export function decodeOwaState(s: readonly number[]): DecodedOwaState {
   const wIdx = rawW === undefined ? OWA_RT.missingWeaponIndex : Math.round(rawW);
   const weapon = wIdx >= 0 && wIdx < WEAPON_IDS.length ? (WEAPON_IDS[wIdx] ?? null) : null;
   const flags = Math.round(s[OWA_RT.flagsSlot] ?? 0);
+  const fallTicks = (flags >>> POSE_FLAG.fallShift) & POSE_FLAG.fallMask;
   return {
     x: s[0] ?? 0,
     y: s[1] ?? 0,
@@ -188,6 +199,8 @@ export function decodeOwaState(s: readonly number[]): DecodedOwaState {
     ads: (flags & POSE_FLAG.ads) !== 0,
     reloading: (flags & POSE_FLAG.reloading) !== 0,
     ragdoll: (flags & POSE_FLAG.ragdoll) !== 0,
+    ejected: (flags & POSE_FLAG.ejected) !== 0,
+    fallRemaining: fallTicks ? (fallTicks - 1) / POSE_FLAG.fallHz : undefined,
     hammerActive: (flags & POSE_FLAG.hammer) !== 0,
     steerOrReload: s[OWA_RT.auxSlot] ?? 0,
     kills: Math.max(0, Math.round(s[OWA_RT.killsSlot] ?? 0)),

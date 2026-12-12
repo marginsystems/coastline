@@ -178,7 +178,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const dz = evt.tz - evt.oz;
       if (evt.actorId === 1) {
         const dist = Math.hypot(dx, dy, dz) || 1;
-        const trafficLimit = remoteHit ? Math.min(dist, remoteHit.t) : dist;
+        const trafficLimit = Math.min(evt.vehicleLimit ?? dist, remoteHit?.t ?? def.range, def.range);
         trafficHit = s.activity.shootTraffic(
           { x: evt.ox, y: evt.oy, z: evt.oz },
           { x: dx / dist, y: dy / dist, z: dz / dist },
