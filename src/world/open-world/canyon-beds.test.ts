@@ -4,7 +4,7 @@ import { inLoadingLane } from '../../../sim/world/building-facade.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { softFootprint } from './setback-planting.ts';
-import { canyonBeds } from './canyon-beds.ts';
+import { canyonBeds, inlandBeds } from './canyon-beds.ts';
 
 test('Latigo shrubs are stable in either travel direction and stay off roads and structures', () => {
   const world = buildWorld(MALIBU);
@@ -28,4 +28,21 @@ test('Latigo shrubs are stable in either travel direction and stay off roads and
     }
   }
   assert.ok(near > 15 && far > 15, JSON.stringify({ near, far }));
+});
+
+test('the coastal shrub belts stay inland, with a break for the town and pier', () => {
+  const world = buildWorld(MALIBU);
+  const plants = inlandBeds(world).flatMap(b => b.plants());
+  assert.deepEqual(plants, inlandBeds(world).flatMap(b => b.plants()));
+  let west = 0, east = 0;
+  for (const { matrix, radius } of plants) {
+    const x = matrix.elements[12], z = matrix.elements[14];
+    assert.ok(x < -460 || x > 720, String(x));
+    assert.ok(z < 550 && z > 395, String(z));
+    assert.ok(softFootprint(world, x, z, radius));
+    assert.equal(inLoadingLane(world.loadingLanes, { x, z }, radius), false);
+    if (Math.hypot(x + 1202, z - 551) < 100) west++;
+    if (Math.hypot(x - 941, z - 553) < 100) east++;
+  }
+  assert.ok(west >= 30 && east >= 30, JSON.stringify({ west, east }));
 });

@@ -587,6 +587,7 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
     terrain: FLAT_TERRAIN,
     update(view) {
       views.restore();
+      roads.resetRibbons();
       ranges.update(view.x, view.z);
       wear.update(view.x, view.z);
       hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
@@ -620,6 +621,7 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
     },
     dispose() {
       views.dispose();
+      roads.resetRibbons();
       gutters.dispose();
       grass.dispose();
       coastLife.dispose();

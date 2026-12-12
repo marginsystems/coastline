@@ -35,12 +35,18 @@ const LATIGO = {
   dry: 0.61, drift: 0.18, low: 0.28, high: 0.97, luminance: [0.28, 0.62, 0.10],
   hay: [3.85, 2.64, 1.05], dust: [1.74, 1.26, 0.72], damp: 0.30,
   clump: [0.42, 0.74], stem: 1.19,
+  coast: { west: [495, 607], east: [745, 867], foot: [389, 466], rim: [509, 547], sun: 0.81 },
 } as const;
 
 const LATIGO_MASK = `
 float latigoMask(vec2 p) {
-  return smoothstep(${LATIGO.start}.0, ${LATIGO.inland}.0, -p.x)
+  float canyon = smoothstep(${LATIGO.start}.0, ${LATIGO.inland}.0, -p.x)
     * (1.0 - smoothstep(${LATIGO.width}.0, ${LATIGO.end}.0, abs(p.y + ${LATIGO.centre}.0)));
+  float shore = smoothstep(${LATIGO.coast.foot.map(v => v.toFixed(1)).join(', ')}, p.y)
+    * (1.0 - smoothstep(${LATIGO.coast.rim.map(v => v.toFixed(1)).join(', ')}, p.y));
+  float outer = max(smoothstep(${LATIGO.coast.east.map(v => v.toFixed(1)).join(', ')}, p.x),
+    smoothstep(${LATIGO.coast.west.map(v => v.toFixed(1)).join(', ')}, -p.x));
+  return max(canyon, shore * outer * ${LATIGO.coast.sun});
 }`;
 
 const LATIGO_DRY = `

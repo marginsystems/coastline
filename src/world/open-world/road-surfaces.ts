@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ribbonView } from './ribbon-view.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pierDeckMaterial } from './pier-deck.ts';
 import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
@@ -99,6 +100,7 @@ export function ribbonGeometry(ribbon: TrimmedRibbon, y: number, tileMetres: num
 }
 
 export interface RoadSurfaces {
+  resetRibbons(): void;
   readonly group: THREE.Group;
   readonly overlays: THREE.Object3D[];
   readonly road: ReturnType<typeof createRoadSurface>;
@@ -187,6 +189,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const gutterPans = onGround(new THREE.Mesh(mergeGeometries(gutters), streetConcrete(false, surface.wetness, true)), 'lot');
   gutterPans.name = 'Malibu American concrete gutter pans';
   gutterPans.receiveShadow = true;
+  const restore = [lines, yellowLines, sidewalks, curbFaces, gutterPans].map(ribbonView);
   const traces = onGround(sidewalkTraces(streetWalks), 'marks');
   overlays.push(traces, gutterPans);
   group.add(roads, lines, yellowLines, sidewalks, curbFaces, gutterPans, pierDeck, traces, buildRoadMarkers(markers));
@@ -236,5 +239,5 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
       group.add(piling);
     }
   }
-  return { group, overlays, road: surface };
+  return { group, overlays, road: surface, resetRibbons() { for (const reset of restore) reset?.(); } };
 }
