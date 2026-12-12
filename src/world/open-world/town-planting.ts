@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lerp } from '../../../sim/math.ts';
-import { along, PLANTING, plantingGrade, type Site, type Yard } from '../../../sim/world/town-planting.ts';
+import { binPadGrade, along, PLANTING, plantingGrade, type Site, type Yard } from '../../../sim/world/town-planting.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { looseTilt, type Knockable } from '../../../sim/world/loose-props.ts';
 import { looseDelta } from './loose-prop-pose.ts';
@@ -38,7 +38,7 @@ function renderParts(world: World, yard: Yard): { stone: Part[]; steel: Part[]; 
   }
   for (const bin of yard.bins) {
     owner = owners.get(`${bin.x},${bin.z}`);
-    const g = plantingGrade(world, bin.x, bin.z);
+    const g = binPadGrade(world, bin.x, bin.z);
     const pad = PLANTING.refusePad;
     const colour = PLANTING.binTints[Math.floor(bin.shade * PLANTING.binTints.length)] ?? PLANTING.binTints[0];
     add(stone, bin, g + pad[1] / 2 - PLANTING.groundSink / 2, pad, PLANTING.concrete[1]);

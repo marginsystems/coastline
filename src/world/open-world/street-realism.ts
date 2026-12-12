@@ -1,3 +1,4 @@
+import { propShadows } from './prop-shadows.ts';
 import { buildStreetCabinets } from './street-cabinets.ts';
 import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
 import { bindParasols, parasolGeometry } from './cafe-parasol.ts';
@@ -382,11 +383,14 @@ export function buildStreetRealism(world: World) {
   group.add(instanced(new THREE.BoxGeometry(1.24, 0.05, 1.24), mulchMat, wellMulch, 'Sidewalk tree well mulch', false));
 
   receiveBuildingSun(group);
+  const shadows = propShadows(world);
+  group.add(shadows.mesh);
 
   return {
     group,
     plan,
     update(seconds: number, x: number, z: number): void {
+      shadows.update(x, z);
       moving.update();
       for (const update of signUpdates) update(x, z);
       benches.update(x, z);

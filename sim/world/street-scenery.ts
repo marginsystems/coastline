@@ -11,7 +11,7 @@ import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
 import { planStreetFurniture, type StreetFixture } from './street-furniture.ts';
 import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
-import { PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
+import { binPadGrade, PLANTING, planTownPlanting, plantingGrade, type TreeSpot, type Yard } from './town-planting.ts';
 import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
@@ -143,7 +143,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     obstacles.push({ kind: 'planter', x: bed.x, y, z: bed.z, yaw: bed.yaw, halfWidth: bed.width / 2, halfLength: PLANTING.bedDepth / 2, height: bed.height + PLANTING.groundSink });
   }
   for (const bin of planting.bins) {
-    const y = plantingGrade(world, bin.x, bin.z) + PLANTING.refusePad[1] - PLANTING.groundSink / 2;
+    const y = binPadGrade(world, bin.x, bin.z) + PLANTING.refusePad[1] - PLANTING.groundSink / 2;
     const [width, lidHeight, depth] = PLANTING.binLid;
     const height = PLANTING.binFoot[1] + PLANTING.binBase[1] + lidHeight;
     const { x, z, yaw } = bin;

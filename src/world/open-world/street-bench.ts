@@ -6,23 +6,24 @@ import { seededRandom } from '../random.ts';
 import { nearbyProps } from './prop-instances.ts';
 
 const BENCH = {
-  slatCount: 9, width: 1.74, radius: 0.008, woodSeed: 773, grainLines: 830,
+  scale: 0.75, slatCount: 9, width: 1.74, radius: 0.008, woodSeed: 773, grainLines: 830,
   iron: 0x253436, edge: 0x405150, bolt: 0xa69e89, feet: [-0.675, 0.675],
   timbers: ['#a66c43', '#905737', '#ab7345', '#916040', '#995b34', '#815034', '#956144', '#ad7751', '#98633d'],
 } as const;
 
 function cedar() {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 128 * BENCH.slatCount;
+  canvas.width = 1024 * BENCH.scale;
+  canvas.height = 128 * BENCH.slatCount * BENCH.scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Cedar grain needs a 2D surface');
+  ctx.scale(BENCH.scale, BENCH.scale);
   const random = seededRandom(BENCH.woodSeed);
   BENCH.timbers.forEach((shade, i) => {
     ctx.save();
     ctx.translate(0, i * 128);
     ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, canvas.width, 128);
+    ctx.fillRect(0, 0, 1024, 128);
     const knot = 80 + random() * 870, row = 14 + random() * 95;
     for (let j = 0; j < BENCH.grainLines; j++) {
       const y = random() * 128, from = random() * 1430 - 410, length = 25 + random() * 460;

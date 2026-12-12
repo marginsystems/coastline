@@ -9,6 +9,7 @@ export const SHOP_SIGN = {
   rule: 3,
   aspect: 7,
   plaquesPerCell: 3,
+  plaqueScale: 2,
   firstHouse: 1201,
   bladeCell: 256,
   bladeColumns: 4,
@@ -25,18 +26,34 @@ const FONTS: Record<SignFont, { readonly face: string; readonly weight: string; 
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 
-export const signRows = (homes = 0): number => Math.ceil((SHOP_SIGN_NAMES.length + homes / SHOP_SIGN.plaquesPerCell) / SHOP_SIGN.columns);
+const ADDRESS = {
+  across: SHOP_SIGN.plaquesPerCell * SHOP_SIGN.plaqueScale,
+  count: SHOP_SIGN.plaquesPerCell * SHOP_SIGN.plaqueScale ** 2,
+} as const;
+
+export const signRows = (homes = 0): number => Math.ceil((SHOP_SIGN_NAMES.length + homes / ADDRESS.count) / SHOP_SIGN.columns);
 
 export function addressCell(index: number): number {
   return SHOP_SIGN_NAMES.length + index + 1;
 }
 
+export function addressTile(index: number) {
+  const { columns, cellWidth, cellHeight, plaqueScale } = SHOP_SIGN;
+  const cell = SHOP_SIGN_NAMES.length + Math.floor(index / ADDRESS.count);
+  const width = cellWidth / ADDRESS.across, height = cellHeight / plaqueScale;
+  const x = (cell % columns) * cellWidth + (index % ADDRESS.across) * width;
+  const y = Math.floor(cell / columns) * cellHeight + Math.floor(index % ADDRESS.count / ADDRESS.across) * height;
+  return { x, y, width, height };
+}
+
 function paintAddress(paint: CanvasRenderingContext2D, index: number): void {
-  const { columns, cellWidth, cellHeight, plaquesPerCell, firstHouse } = SHOP_SIGN;
-  const cell = SHOP_SIGN_NAMES.length + Math.floor(index / plaquesPerCell);
-  const width = cellWidth / plaquesPerCell;
-  const x = (cell % columns) * cellWidth + (index % plaquesPerCell) * width;
-  const y = Math.floor(cell / columns) * cellHeight;
+  const { firstHouse, cellHeight, plaqueScale } = SHOP_SIGN;
+  const rect = addressTile(index);
+  const width = rect.width * plaqueScale;
+  const x = 0, y = 0;
+  paint.save();
+  paint.translate(rect.x, rect.y);
+  paint.scale(1 / plaqueScale, 1 / plaqueScale);
   paint.fillStyle = '#10232b';
   paint.fillRect(x, y, width, cellHeight);
   paint.strokeStyle = '#ceaf70';
@@ -52,6 +69,7 @@ function paintAddress(paint: CanvasRenderingContext2D, index: number): void {
     paint.arc(x + offset, y + cellHeight / 2, 4, 0, Math.PI * 2);
     paint.fill();
   }
+  paint.restore();
 }
 
 export function signSize(available: number, height: number): readonly [number, number] {
@@ -112,8 +130,10 @@ export function shopSignMaterial(homes = 0): THREE.MeshStandardMaterial {
   float signV = mix(0.005, 0.995, uv.y);
   float address = signCell - ${SHOP_SIGN_NAMES.length.toFixed(1)};
   if (address >= 0.0) {
-    const float count = ${SHOP_SIGN.plaquesPerCell.toFixed(1)};
-    signU = (signU + mod(address, count)) / count;
+    const float count = ${ADDRESS.count.toFixed(1)};
+    const float across = ${ADDRESS.across.toFixed(1)};
+    signU = (signU + mod(address, across)) / across;
+    signV = 1.0 - (1.0 - signV + floor(mod(address, count) / across)) / ${SHOP_SIGN.plaqueScale.toFixed(1)};
     signCell = ${SHOP_SIGN_NAMES.length.toFixed(1)} + floor(address / count);
   }
   float signColumn = mod(signCell, ${columns.toFixed(1)});

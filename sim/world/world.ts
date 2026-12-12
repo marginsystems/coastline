@@ -473,6 +473,10 @@ export function cafeDeckAt(world: PlacementWorld, x: number, z: number): Buildin
   return undefined;
 }
 
+export function obstaclesNear(world: World, x: number, z: number, radius: number): readonly number[] {
+  return cellsNear(world.obstacleCells, x, z, radius);
+}
+
 export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
   return cellsNear(world.blockCells, x, z, radius);
 }

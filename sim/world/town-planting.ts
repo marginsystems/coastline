@@ -1,4 +1,4 @@
-import { planShopStreet } from './shopfronts.ts';
+import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
@@ -156,6 +156,11 @@ function bedDistance(spot: GroundPoint, bed: Bed): number {
 export function plantingGrade(world: WorldLayout, x: number, z: number): number {
   const height = hillsHeightAt(world.mounds, x, z);
   return height > 0 ? height : GARAGE_SITE.gradeY;
+}
+
+export function binPadGrade(world: WorldLayout, x: number, z: number): number {
+  const apron = shopPavingHeight(world, x, z);
+  return apron > 0 ? apron : plantingGrade(world, x, z);
 }
 
 export function inPark(world: WorldLayout, x: number, z: number, margin = 0): boolean {

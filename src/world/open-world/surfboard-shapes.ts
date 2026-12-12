@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { seededRandom } from '../random.ts';
 
 const GLASS = {
-  around: 16, rings: 36, gap: 0.56, width: 0.237, root: 0.069, depth: 0.039,
+  scale: 2 / 3, around: 16, rings: 36, gap: 0.56, width: 0.237, root: 0.069, depth: 0.039,
   lengths: [2.01, 1.935, 1.79], rows: 4, tile: 192, height: 768, seed: 40271,
   shades: ['#e7ce8d', '#798f9d', '#e09373', '#8cbcb7', '#f4e9cb', '#b6755f', '#b0b98c', '#e4d6c0', '#627c83', '#eee0ad', '#dcaf83', '#b0cad5'],
   ink: ['#213b45', '#ba4a31', '#205462', '#604439'],
@@ -11,10 +11,11 @@ const GLASS = {
 function glasswork() {
   const canvas = document.createElement('canvas');
   const { tile, height, lengths, rows, shades, ink } = GLASS;
-  canvas.width = tile * lengths.length;
-  canvas.height = height * rows;
+  canvas.width = tile * lengths.length * GLASS.scale;
+  canvas.height = height * rows * GLASS.scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Board laminate needs a 2D surface');
+  ctx.scale(GLASS.scale, GLASS.scale);
   const rand = seededRandom(GLASS.seed);
   shades.forEach((base, i) => {
     ctx.save();

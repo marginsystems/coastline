@@ -58,6 +58,8 @@ const DAY = {
   stormDensity: 0.0025,
   hdrSunU: 0.5952,
   hdrExposure: 1.72,
+  hazeKnee: 0.68,
+  hazeHeadroom: 0.37,
 } as const;
 
 const STARS = {
@@ -79,7 +81,7 @@ void main(){
 
 const SKY_FRAGMENT = `uniform vec3 uMoon; uniform float uTime; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uDisc; uniform float uHalo;
 uniform vec3 uSun; uniform float uDay; uniform float uClouds; uniform float uTwilight; uniform float uTown;
-uniform sampler2D uDaySky; uniform float uDaySkyReady;
+uniform sampler2D uDaySky; uniform float uDaySkyReady; uniform bool uProbe;
 varying vec3 vDirection;
 float skyHash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float skyHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -122,7 +124,14 @@ void main(){
     float sun = (1.0 - smoothstep(0.012, 0.021, sunAngle)) * smoothstep(-0.04, 0.02, uSun.y);
     float sunHaze = exp(-sunAngle * 5.8) * 0.52 + exp(-sunAngle * 18.0) * 0.85;
     float sunClear = mix(1.0 - cloud * 0.72, 1.0 - stormDeck * 0.82, uDaySkyReady);
-    colour += vec3(1.0, 0.84, 0.54) * (sun * 5.0 + sunHaze) * uDay * sunClear;
+    vec3 sunTint = vec3(1.0, 0.84, 0.54) * uDay * sunClear;
+    colour += sunTint * sunHaze;
+    if(!uProbe && uDaySkyReady > 0.5){
+      float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+      float excess = max(luma - ${DAY.hazeKnee}, 0.0);
+      colour *= 1.0 - excess * excess / ((excess + ${DAY.hazeHeadroom}) * max(luma, 0.0001));
+    }
+    colour += sunTint * sun * 5.0;
   }
   vec3 grid = dir * 220.0;
   vec3 cell = floor(grid);
@@ -181,6 +190,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     uTown: { value: 0 },
     uDaySky: { value: fallbackDaySky as THREE.Texture },
     uDaySkyReady: { value: 0 },
+    uProbe: { value: false },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, fog: false });
   const geometry = new THREE.SphereGeometry(1, 48, 24);
@@ -199,6 +209,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   let dayEnv: THREE.Texture | null = null;
   const bakeDayEnvironment = (photo: THREE.Texture | null): THREE.Texture => {
     const daylight = material.clone();
+    daylight.uniforms.uProbe = { value: true };
     daylight.uniforms.uTown = { value: 1 };
     daylight.uniforms.uDay = { value: 1 };
     daylight.uniforms.uClouds = { value: DAY.probeClouds };
