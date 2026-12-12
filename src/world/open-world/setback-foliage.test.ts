@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildWorld } from '../../../sim/world/world.ts';
+import { setbackFoliage } from './setback-foliage.ts';
+import { setbackBed } from './setback-planting.ts';
+
+test('a nearby rail bed wins the last instance over a full budget of distant palms', () => {
+  const world = buildWorld(MALIBU);
+  const bed = world.scenery.sidewalk.street.fencePosts.flatMap(rail => setbackBed(world, rail))[0];
+  assert.ok(bed);
+  const [x, z] = [bed.matrix.elements[12], bed.matrix.elements[14]];
+  const distant = { matrix: new THREE.Matrix4().makeTranslation(x + 76, 0, z), kind: 0, radius: 1 };
+  const palms = [distant];
+  const view = setbackFoliage(world, palms);
+  const { mesh } = view;
+  while (palms.length <= mesh.instanceMatrix.count) palms.push(distant);
+  view.update(x, z, 1, 0);
+  assert.equal(mesh.count, mesh.instanceMatrix.count);
+  assert.equal(mesh.geometry.getAttribute('shrubType').getX(0), bed.kind);
+  const nearest = new THREE.Matrix4();
+  mesh.getMatrixAt(0, nearest);
+  assert.equal(nearest.elements[12], Math.fround(x));
+  assert.equal(nearest.elements[14], Math.fround(z));
+  view.update(x + 76, z, 1, 1);
+  mesh.getMatrixAt(0, nearest);
+  assert.equal(nearest.elements[12], Math.fround(x + 76));
+  view.dispose();
+});

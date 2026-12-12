@@ -25,13 +25,13 @@ Object.assign(console, { warn: () => undefined, error: () => undefined });
 
 const GROUND_BUILDERS = [
   'venue.ts', 'park-walks.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
-  'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'roadside-blooms.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
+  'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'roadside-blooms.ts', 'setback-planting.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
   'grocery-lot.ts', 'grocery-store.ts', 'market-cart.ts', 'market-entrance.ts', 'prop-shadows.ts', 'gutter-life.ts',
 ];
 const GUARD_SURFACES = [
   'Malibu asphalt', 'Malibu white lines', 'Malibu yellow lines', 'Malibu sidewalks and garage aprons', 'Malibu red curb paint',
-  'Malibu crossing paint', 'Malibu beach sand', 'Roadside aloe', 'Malibu grass field', 'Compacted park trail', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
+  'Malibu crossing paint', 'Malibu beach sand', 'Roadside aloe', 'Coastal shrub beds', 'Malibu grass field', 'Compacted park trail', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam', 'Gutter runoff',
 ];
 const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
@@ -53,7 +53,10 @@ async function malibuGround(): Promise<THREE.Group> {
   const grass = (await import('./lush-grass.ts')).buildLushGrass(world);
   const { townWeather } = await import('../../../sim/world/town-weather.ts');
   grass.update(-2.7, 220, 1, 1, townWeather(1), 576);
+  const shrubs = (await import('./coastal-shrubs.ts')).buildCoastalShrubs(world);
+  shrubs.update(-2.7, 220, 1);
   const pieces: THREE.Object3D[] = [
+    shrubs.group,
     shade.mesh, gutters.pools,
     ground.group,
     (await import('./road-surfaces.ts')).buildRoads(world, new PlanarReflection(1), crossings).group,

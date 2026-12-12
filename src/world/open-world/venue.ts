@@ -587,7 +587,7 @@ function assembleOpenWorldVenue(parts: BuiltParts): OpenWorldVenue {
       hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
       townTrees?.update(view.x, view.z, view.treeDetailMetres, lightingDay, undefined, elapsed);
       palms.update(view.x, view.z, elapsed);
-      shrubs.update(view.x, view.z, elapsed);
+      shrubs.update(view.x, view.z, elapsed, view.grassDensity ?? 1);
       planters.update(view.x, view.z, elapsed);
       surfRacks.update(view.x, view.z);
       beachProps.update(view.x, view.z);
