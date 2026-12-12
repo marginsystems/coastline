@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceToWorld, type ShopUnit } from '../../../sim/world/shopfronts.ts';
+import { bicycleDisplay } from './shop-fitting.ts';
 import { ATLAS_TILE } from './shop-interiors.ts';
 
 export const SHOP_DISPLAY = {
@@ -26,7 +27,7 @@ export const SHOP_DISPLAY = {
   coffee: 0x362114,
 } as const;
 
-type Kind = 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee';
+type Kind = 'bicycle' | 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee';
 type Vec3 = readonly [number, number, number];
 type Crop = readonly [number, number, number, number];
 
@@ -39,7 +40,7 @@ interface Display {
 
 export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display[]> {
   const d = SHOP_DISPLAY;
-  const result = new Map<Kind, Display[]>([['cabinet', []], ['vinyl', []], ['hifi', []], ['leather', []], ['coffee', []]]);
+  const result = new Map<Kind, Display[]>([['bicycle', []], ['cabinet', []], ['vinyl', []], ['hifi', []], ['leather', []], ['coffee', []]]);
   for (const unit of units) {
     let serial = unit.variant;
     for (const { vitrine } of unit.bays) {
@@ -48,7 +49,7 @@ export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display
       const width = vitrine.width / count;
       for (let i = 0; i < count; i++, serial++) {
         const flip = serial % 2;
-        const kind = unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
+        const kind = unit.type === 'bikes' ? 'bicycle' : unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
           : unit.type === 'boutique' ? 'leather' : unit.type === 'cafe' ? 'coffee' : 'cabinet';
         const scale = Math.min(1, (width - d.clearance) / d.width, (unit.head - unit.sill - d.lift * 2) / d.height);
         const free = Math.max(0, width - d.width * scale - d.clearance);
@@ -89,6 +90,7 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(0.045, ${SHOP_DISPLAY.glow}, vPr
 
 export function shopDisplayGeometry(kind: Kind): THREE.BufferGeometry {
   const d = SHOP_DISPLAY;
+  if (kind === 'bicycle') return bicycleDisplay();
   const parts: THREE.BufferGeometry[] = [];
   const piece = (geo: THREE.BufferGeometry, at: Vec3, colour: number, crop?: Crop): void => {
     geo.translate(...at);
