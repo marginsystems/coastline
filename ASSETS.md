@@ -21,6 +21,8 @@ Checked automatically by `test/assets.test.ts`.
 
 | File | Source | Edits | Licence |
 |---|---|---|---|
+| `src/styles/fonts/saira-latin.woff2` | [Saira](https://fonts.google.com/specimen/Saira), The Saira Project Authors | Google Fonts Latin variable subset, width 75–100% and weights 400–900 | SIL OFL 1.1 |
+| `public/fonts/saira-ofl.txt` | [The Saira Project Authors](https://github.com/google/fonts/blob/main/ofl/saira/OFL.txt) | None | SIL OFL 1.1 |
 | `src/styles/fonts/manrope-latin.woff2` | [Manrope](https://fonts.google.com/specimen/Manrope), The Manrope Project Authors | Google Fonts Latin variable subset, weights 400–800 | SIL OFL 1.1 |
 | `public/fonts/manrope-ofl.txt` | [The Manrope Project Authors](https://github.com/google/fonts/blob/main/ofl/manrope/OFL.txt) | None | SIL OFL 1.1 |
 | `public/textures/shop-displays.webp` | Original Malibu retail merchandise generated with OpenAI ImageGen for Coastline | 4×4 sRGB WebP display atlas | Own work, MIT |

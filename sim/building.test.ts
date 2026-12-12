@@ -88,3 +88,16 @@ test('1x1 wall boxes allow all four faces, reject shared-edge double walls, and 
     'rotated ramp cannot criss-cross an existing ramp in the same cell',
   );
 });
+
+test('building from beside the starting coupe clears its nose for both stairs and floors', () => {
+  const world = createWorld();
+  const car = { car: { x: -2.7, z: 220, yaw: Math.PI }, hp: 100, air: { y: 0 } };
+  const state = createBuildState();
+  for (const kind of ['ramp', 'floor'] as const) {
+    const preview = computeBuildPreview(kind, -4.38, 0, 220.57, Math.PI, 0, world, state, [car]);
+    assert.ok(preview.valid);
+    assert.ok(preview.z < car.car.z - 4);
+    const second = { ...car, car: { x: preview.x, z: preview.z, yaw: 0 } };
+    assert.equal(computeBuildPreview(kind, -4.38, 0, 220.57, Math.PI, 0, world, state, [car, second]).valid, false);
+  }
+});
