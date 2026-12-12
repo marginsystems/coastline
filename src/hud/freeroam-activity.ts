@@ -12,6 +12,7 @@ import {
   type MedalSummary,
   type MedalTier,
 } from '../../sim/activity-medals.ts';
+import { BOT_ARCHETYPES } from '../../sim/bot-tactics.ts';
 import {
   CAREER_REP,
   type CareerStats,
@@ -646,9 +647,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       if (bBot) {
         extraDots.push({ x: bBot.player.x, z: bBot.player.z, kind: 'bounty', flash: true });
         if (bDist <= ACTIVITY_MARKERS.bountyTagMaxMetres) {
+          const role = BOT_ARCHETYPES[bBot.tactics.archetype].label.toUpperCase();
           tagViews.push({
             id: `bounty-${bBot.id}`,
-            name: `BOUNTY · ${bBot.name} · $${deps.sim.bounty.reward}`,
+            name: `BOUNTY · ${bBot.name} [${role}] · $${deps.sim.bounty.reward}`,
             x: bBot.player.x,
             y: bBot.player.y,
             z: bBot.player.z,

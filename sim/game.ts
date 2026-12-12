@@ -17,12 +17,13 @@ import { createManualDriveState, resetManualTransient, type ManualDriveState } f
 import { createHasher } from './hash.ts';
 import { stepExpression } from './expression.ts';
 import { BTN, pressedSlot, type InputFrame } from './input.ts';
-import { activeWeapon, completeHealUse, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
+import { activeWeapon, completeHealUse, consumeThrowable, createInventory, finishReload, formatWeaponSwapPrompt, giveFreeroamLoadout, HEAL_BY_SLOT, pickupWeapon, selectHotbar, startReload, swapWeaponSlot, tryStartHeal, type Inventory } from './inventory.ts';
 import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashReason, formatWeaponLootLabel, isWeaponUpgrade, LOOT_RULES, nearestClosedChest, nearestWeaponItem, spawnLoot, spillChest, type LootState } from './loot.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
-import { createThrowableState, stepThrowables, type ThrowableState } from './throwables.ts';
+import { computeThrowVelocity, createThrowableState, spawnThrowable, stepThrowables, THROWABLE_SIM, type ThrowableState } from './throwables.ts';
+import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
 import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
@@ -128,6 +129,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
   const throwables = createThrowableState();
+  let botGlobalThrowCooldown = 0;
   const supplyDrops = createSupplyDropState();
   const bounty = createBountyState();
   let loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(1), world);
@@ -295,6 +297,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       street.reset();
       throwables.projectiles.length = 0;
       throwables.clouds.length = 0;
+      botGlobalThrowCooldown = 0;
       const firstCar = vehicles[0]?.car ?? footProxyCar;
       clearHeat(police, world.malibu, firstCar);
       loot = createLootState(map.lootSpots, map.chestSpots, rng.fork(10), world);
@@ -644,7 +647,12 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       }
 
       const targets = allCombatTargets();
-      const targetViews: TargetView[] = targets.map((t) => ({ id: t.id, x: t.player.x, y: t.player.y, z: t.player.z, alive: t.player.alive, chute: t.player.chute }));
+      botGlobalThrowCooldown = Math.max(0, botGlobalThrowCooldown - DT);
+      const targetViews: TargetView[] = targets.map((t) => ({
+        id: t.id, x: t.player.x, y: t.player.y, z: t.player.z,
+        vx: t.player.vx, vz: t.player.vz, driving: t.player.mode.kind === 'driving',
+        alive: t.player.alive, chute: t.player.chute,
+      }));
       const dropSites = supplyDrops.active.map((d) => ({ x: d.x, z: d.z }));
       const stepBot = (bot: BotActor, canFire: boolean, brStorm: boolean): void => {
         if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, DT);
@@ -653,14 +661,35 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             const spot = pickBotRespawnSpot(map.playerSpawns, Array.from(humans.values(), (h) => h.player), bot.id + sim.tick) ?? { x: 14, y: 0, z: 248, yaw: 0 };
             bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
             bot.alertTimer = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
-            giveBotFreeroamLoadout(bot.inv, bot.id + sim.tick, rng); placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
+            bot.tactics.throwCooldown = 0; bot.tactics.lastDamagedAge = BOT_TACTICS.initialDamagedAge; clearBotRetreat(bot.tactics);
+            giveBotFreeroamLoadout(bot.inv, bot.id + sim.tick, rng);
+            const stock = archetypeLoadoutFor(bot.tactics.archetype).throwables;
+            bot.inv.throwables = { frag: stock.frag, smoke: stock.smoke, emp: stock.emp };
+            placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
           }
           return;
         }
         if (bot.player.ragdoll) return;
         bot.inv.cooldown = Math.max(0, bot.inv.cooldown - DT);
         if (bot.inv.reloading > 0) { bot.inv.reloading -= DT; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
-        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, { freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds });
+        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, {
+          freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds,
+          globalThrowCooldown: botGlobalThrowCooldown,
+          onThrow: canFire ? (decision) => {
+            if (throwables.projectiles.length >= THROWABLE_SIM.maxActive) return;
+            if (!consumeThrowable(bot.inv, decision.kind)) return;
+            const fx = M.sin(decision.aimYaw), fz = M.cos(decision.aimYaw);
+            const eyeY = bot.player.y + BOT_TACTICS.throwOriginHeight;
+            const wallDist = world.shotRayDist({ x: bot.player.x, y: eyeY, z: bot.player.z }, { x: fx, y: 0, z: fz }, 0.71);
+            const reach = Math.max(0.05, Math.min(0.55, wallDist - 0.16));
+            const origin = { x: bot.player.x + fx * reach, y: eyeY, z: bot.player.z + fz * reach };
+            const vel = computeThrowVelocity(decision.aimYaw, decision.aimPitch, decision.kind, bot.player.vx, bot.player.vz);
+            spawnThrowable(throwables, bot.id, bot.name, decision.kind, origin, vel, decision.cookSeconds);
+            recordBotThrow(bot.tactics);
+            botGlobalThrowCooldown = BOT_TACTICS.globalThrowCooldownSeconds;
+            events.push({ kind: 'throwable-thrown', actorId: bot.id, throwable: decision.kind, x: origin.x, y: origin.y, z: origin.z });
+          } : undefined,
+        });
         world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
