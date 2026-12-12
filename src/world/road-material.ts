@@ -58,6 +58,13 @@ export const TAR_SNAKES = {
   specularShare: 0.46,
 } as const;
 
+const REPAIR = {
+  segment: 18, seed: 67, offset: 31, phase: 9, cut: 0.63,
+  drift: 1.72, walk: 8.4, widths: [0.47, 1.48], lengths: [0.82, 3.7],
+  jag: 0.083, grit: 0.057, edge: 0.024, seam: 0.061,
+  shade: [0.65, 0.85], seal: 0.42, marks: 0.083, paintLoss: 0.41, edgeChip: 0.074,
+} as const;
+
 const glsl = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
 export const TAR_SEAL = `
@@ -156,6 +163,24 @@ diffuseColor.rgb *= binder * mix(1.06, 0.68, damp)
   * (1.0 - wheelPath * 0.12 - oilStrip * (0.09 + 0.06 * drainage) - puddle * 0.16 - pavingJoin * 0.22)
   * mix(0.91, 1.11, aggregate);`;
 
+const UTILITY_CUTS = `
+float section = (roadMetres.y + ${glsl(REPAIR.phase)}) / ${glsl(REPAIR.segment)};
+float job = floor(section) + floor(vRoadProfile.z + 0.5) * ${glsl(REPAIR.seed)} + step(0.0, roadMetres.x) * ${glsl(REPAIR.offset)};
+vec4 cut = fract(job * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+cut += dot(cut, cut.yzwx + 13.3);
+cut = fract((cut + cut.yzwx) * cut.zwxy);
+vec2 trench = vec2(lanePosition, (fract(section) - 0.5) * ${glsl(REPAIR.segment)});
+trench -= (cut.yz - 0.5) * vec2(${glsl(REPAIR.drift)}, ${glsl(REPAIR.walk)});
+vec2 sides = abs(trench) - vec2(mix(${REPAIR.widths.join(', ')}, cut.w), mix(${REPAIR.lengths.join(', ')}, cut.y));
+float saw = max(sides.x, sides.y) + (exposedStone - 0.5) * ${REPAIR.jag} + (scan.r - 0.5) * ${REPAIR.grit} * nearGrit;
+float cutWidth = max(${REPAIR.edge}, roadFootprint * 0.5);
+float repaired = step(${REPAIR.cut}, cut.x) * (1.0 - distanceFilter);
+float newMat = (1.0 - smoothstep(-cutWidth, cutWidth, saw)) * repaired;
+float sealBand = (1.0 - smoothstep(0.0, cutWidth + ${REPAIR.seam}, abs(saw))) * min(1.0, ${REPAIR.seam} / cutWidth) * repaired;
+float newBinder = mix(${REPAIR.shade.join(', ')}, aggregate);
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.94, 0.98, 1.03) * newBinder, newMat);
+diffuseColor.rgb *= 1.0 - ${REPAIR.seal} * sealBand - ${REPAIR.marks} * wheelPath * rubber;`;
+
 const MALIBU_ASPHALT = `
 vec3 pavingMean = textureLod(map, vMapUv, ${ROAD.asphaltMipBias.toFixed(1)}).rgb;
 vec3 mineral = texture2D(map, (mat2(0.8, -0.6, 0.6, 0.8) * vRoadWorld.xz) * ${ROAD.aggregateRepeats} / ${ROAD.scannedTileMetres.toFixed(1)}).rgb;
@@ -188,6 +213,7 @@ diffuseColor.rgb *= mix(1.0, mix(0.96, 1.04, exposedStone) + microQuartz * 0.18,
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.20, 0.145), vergeWear * 0.25 * (1.0 - uWetness * 0.48));
 float roadLip = 1.0 - smoothstep(0.06, 0.38, abs(roadEdge - acrossRoad - 0.09));
 diffuseColor.rgb *= 1.0 - roadLip * (0.16 + 0.24 * exposedStone) * (1.0 - distanceFilter);
+${UTILITY_CUTS}
 ${TAR_SEAL}`;
 
 const SPECULAR_ANTIALIAS = `vec3 roadMipNormal = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
@@ -288,8 +314,8 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
   });
   material.customProgramCacheKey = () => wornMalibu ? 'malibu-worn-asphalt' : 'pbr-wet-road';
   material.onBeforeCompile = (shader) => {
-    const profile = wornMalibu ? '\nvarying vec2 vRoadProfile;' : '';
-    const profileAttribute = wornMalibu ? '\nattribute vec2 aRoadProfile;' : '';
+    const profile = wornMalibu ? '\nvarying vec3 vRoadProfile;' : '';
+    const profileAttribute = wornMalibu ? '\nattribute vec3 aRoadProfile;' : '';
     const assignProfile = wornMalibu ? '\nvRoadProfile = aRoadProfile;' : '';
     shader.uniforms['tReflection'] = { value: reflection.target.texture };
     shader.uniforms['uReflectionMatrix'] = { value: reflection.textureMatrix };
@@ -354,10 +380,11 @@ float midPaint = 1.0 - smoothstep(0.06, 0.42, paintFootprint);
 float macroWear = filteredRoadNoise(vPaintWorld * 0.88 + vec2(11.3, 4.7), paintFootprint * 0.88);
 float tireBands = filteredRoadNoise(vec2(vPaintWorld.x * 1.45, vPaintWorld.y * 0.36) + vec2(3.1, 19.4), paintFootprint * 1.1);
 float tireGrime = smoothstep(0.36, 0.76, tireBands * 0.68 + macroWear * 0.32);
-float scuffFlake = smoothstep(0.54, 0.82, flecks * 0.46 + paintWeather * 0.32 + tireGrime * 0.38 - edgeDistance * 0.22) * midPaint;
+float ragged = (1.0 - smoothstep(0.01, 0.14, edgeDistance)) * ${REPAIR.edgeChip};
+float scuffFlake = smoothstep(0.51, 0.79, ragged + flecks * 0.46 + paintWeather * 0.32 + tireGrime * 0.38 - edgeDistance * 0.22) * midPaint;
 diffuseColor.rgb *= vec3(0.90, 0.89, 0.85) * mix(1.0, 0.64, tireGrime * 0.72);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.088, 0.089, 0.091), scuffFlake * 0.74);
-diffuseColor.a *= 1.0 - scuffFlake * 0.40;` : `
+diffuseColor.a *= 1.0 - scuffFlake * ${REPAIR.paintLoss};` : `
 diffuseColor.rgb *= vec3(0.92, 0.91, 0.88);`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uPaintViewport'] = viewport;

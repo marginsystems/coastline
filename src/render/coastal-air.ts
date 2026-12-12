@@ -6,10 +6,11 @@ export const COASTAL_AIR = {
   highSun: [0.26, 0.58],
   overcast: [0.54, 0.88],
   maxMetres: 68,
-  density: 0.00082,
+  density: 0.00051,
   samples: 8,
-  extinction: [0.00037, 0.00030, 0.00023],
-  marineLayer: [0.37, 0.51, 0.68],
+  forward: 0.17, sunScatter: 0.15,
+  extinction: [0.00030, 0.00025, 0.00021],
+  marineLayer: [0.30, 0.44, 0.59],
 } as const;
 
 export interface CoastalSun {
@@ -73,11 +74,12 @@ vec3 coastalScatter(vec2 uv, vec3 radiance){
   float metres = length(delta);
   vec3 ray = delta / max(metres, 0.001);
   float alignment = max(dot(ray, uAirSun), 0.0);
-  float facing = alignment * alignment * alignment;
+  float facing = alignment * alignment;
+  facing *= facing;
   float path = max(0.0, min(metres, 750.0) - 14.0);
   float layer = 1.0 - smoothstep(0.01, 0.28, ray.y);
   vec3 transmission = exp(-vec3(${COASTAL_AIR.extinction.join(', ')}) * path * layer * min(uAirStrength, 1.0));
-  vec3 inscatter = vec3(${COASTAL_AIR.marineLayer.join(', ')}) * (1.0 - 0.22 * alignment) + uAirColour * facing * 0.24;
+  vec3 inscatter = vec3(${COASTAL_AIR.marineLayer.join(', ')}) * (1.0 - ${COASTAL_AIR.forward} * alignment) + uAirColour * facing * ${COASTAL_AIR.sunScatter};
   if(depth < 1.0) radiance = mix(inscatter, radiance, transmission);
   if(facing <= 0.045 || depth >= 1.0) return radiance;
   float stride = min(metres, ${COASTAL_AIR.maxMetres.toFixed(1)}) / float(max(uAirSteps, 1));

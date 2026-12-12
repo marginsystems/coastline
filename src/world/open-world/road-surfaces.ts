@@ -75,7 +75,7 @@ export function roadStrip(road: Road, a: Strip, b: Strip, vScale: number, includ
   return geometry;
 }
 
-export function ribbonGeometry(ribbon: TrimmedRibbon, y: number, tileMetres: number, profile: readonly [number, number] | null): THREE.BufferGeometry {
+export function ribbonGeometry(ribbon: TrimmedRibbon, y: number, tileMetres: number, profile: readonly [number, number, number] | null): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [];
   for (const run of ribbon.runs) {
     for (const triangle of zipRun(run)) {
@@ -90,9 +90,9 @@ export function ribbonGeometry(ribbon: TrimmedRibbon, y: number, tileMetres: num
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   if (profile) {
-    const values = new Float32Array(positions.length / 3 * 2);
-    for (let i = 0; i < values.length; i += 2) values.set(profile, i);
-    geometry.setAttribute('aRoadProfile', new THREE.BufferAttribute(values, 2));
+    const values = new Float32Array(positions.length);
+    for (let i = 0; i < values.length; i += 3) values.set(profile, i);
+    geometry.setAttribute('aRoadProfile', new THREE.BufferAttribute(values, 3));
   }
   geometry.computeVertexNormals();
   return geometry;
@@ -123,7 +123,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
       if (ribbon) deck.push(ribbonGeometry(ribbon, y, hw * 2, null));
       return;
     }
-    if (ribbon) asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset]));
+    if (ribbon) asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset, index]));
     const inner = hw - look.lineInset - look.lineWidth;
     const nearby = crossings.filter((crossing) => crossing.road === road);
     const gaps = streetGaps(world, road, crossings);
