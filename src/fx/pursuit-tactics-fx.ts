@@ -31,8 +31,9 @@ export const PURSUIT_FX = {
   flasherEmissiveOn: 3.4,
   flasherEmissiveOff: 0.15,
   spikeBaseHeight: 0.045,
-  spikeBaseDepth: 0.28,
+  spikeBaseDepth: PURSUIT_TACTICS.spikeHalfWidth * 2,
   spikeToothCount: 16,
+  spikeToothRowOffset: PURSUIT_TACTICS.spikeHalfWidth * 0.45,
   spikeToothRadius: 0.032,
   spikeToothHeight: 0.115,
   spikeLift: 0.025,
@@ -231,8 +232,9 @@ function buildSpikeStrip(
   const count = PURSUIT_FX.spikeToothCount;
   for (let i = 0; i < count; i++) {
     const u = count > 1 ? (i / (count - 1)) - 0.5 : 0;
+    const rowZ = (i % 2 === 0 ? -1 : 1) * PURSUIT_FX.spikeToothRowOffset;
     const tooth = new THREE.Mesh(toothGeo, metalMat);
-    tooth.position.set(u * (span - PURSUIT_FX.spikeEdgeInset), PURSUIT_FX.spikeLift + PURSUIT_FX.spikeToothHeight * 0.5, 0);
+    tooth.position.set(u * (span - PURSUIT_FX.spikeEdgeInset), PURSUIT_FX.spikeLift + PURSUIT_FX.spikeToothHeight * 0.5, rowZ);
     strip.add(tooth);
   }
   return strip;
@@ -493,7 +495,8 @@ export function createPursuitTacticsFx(): PursuitTacticsFx {
         slot.spikeGroup.visible = rb.spikeStripActive;
         slot.spikeGroup.position.set(rb.spikeOffset, 0, 0);
         const scaleX = rb.spikeHalfLength / PURSUIT_TACTICS.spikeHalfLength;
-        slot.spikeGroup.scale.set(scaleX, 1, 1);
+        const scaleZ = rb.spikeHalfWidth / PURSUIT_TACTICS.spikeHalfWidth;
+        slot.spikeGroup.scale.set(scaleX, 1, scaleZ);
 
         const phase = Math.sin(elapsed * PURSUIT_FX.flasherRate + i * Math.PI);
         const redOn = phase >= 0;

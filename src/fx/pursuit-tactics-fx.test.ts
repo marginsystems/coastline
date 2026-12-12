@@ -87,6 +87,7 @@ test('createPursuitTacticsFx preserves pooled child count across syncs and toggl
   const spikeStrip = firstRb.children.find((c) => c.name === 'PursuitSpikeStrip');
   assert.ok(spikeStrip);
   assert.equal(spikeStrip.visible, true);
+  assert.equal(PURSUIT_FX.spikeBaseDepth, PURSUIT_TACTICS.spikeHalfWidth * 2);
 
   const flasherMats: THREE.MeshStandardMaterial[] = [];
   firstRb.traverse((obj) => {
