@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const HARDWARE = {
   brass: 0xd7ad66, black: 0x282829, rubber: 0x27272a, chrome: 0xc3c2b8, frame: 0x67bbb6,
   leather: 0x9f552d, oak: 0x67402b, tread: 0x8d8175,
-  spokeCount: 16, radius: 0.342, wheelbase: 1.06, hub: 0.22, base: 0.139, spokes: 0x96968e,
+  spokeCount: 16, radius: 0.342, wheelbase: 1.06, hub: 0.22, base: 0.139, spokes: 0x96968e, sidewall: 0xe6cea1, wicker: 0xc38c52, cane: 0x764126,
   pull: 0.078, rail: 0.147, plate: 0.136,
 } as const;
 
@@ -65,7 +65,15 @@ export function bicycleDisplay() {
   add(new THREE.BoxGeometry(1.92, 0.009, 0.46), [0, d.base - 0.0045, z], d.brass);
   for (const x of [-half, half]) {
     ring(x, y, z, d.radius - 0.022, 0.022, d.rubber);
-    ring(x, y, z + 0.011, 0.315, 0.009, d.leather);
+    ring(x, y, z + 0.015, 0.316, 0.009, d.sidewall);
+    const sweep = x < 0 ? 3.27 : 2.59;
+    const mudguard = new THREE.TorusGeometry(0.363, 0.011, 4, 24, sweep).scale(1, 1, 2.7);
+    add(mudguard.rotateZ(x < 0 ? 0.22 : 0.84), [x, y, z], d.frame);
+    for (const side of [-1, 1]) {
+      rod([x, y, z + side * 0.035], [x - 0.357, y - 0.057, z + side * 0.015], 0.005, d.chrome, 4);
+    }
+    const foot = new THREE.SphereGeometry(1, 10, 4).scale(0.096, 0.002, 0.051);
+    add(foot, [x, d.base, z], d.cane);
     ring(x, y, z, 0.301, 0.009, d.chrome);
     rod([x, y, z - 0.054], [x, y, z + 0.054], 0.023, d.chrome);
     for (let i = 0; i < d.spokeCount; i++) {
@@ -94,6 +102,21 @@ export function bicycleDisplay() {
   rod([crank[0], crank[1], z - 0.09], [crank[0], crank[1], z + 0.09], 0.023, d.chrome);
   ring(crank[0], crank[1], z + 0.066, 0.088, 0.012, d.chrome, 22);
   ring(-half, y, z + 0.066, 0.045, 0.01, d.black, 14);
+  for (const side of [-1, 1]) {
+    rod([-half, y, z + side * 0.048], [-0.679, y + 0.402, z + side * 0.052], 0.008, d.chrome, 4);
+    rod([-0.739, y + 0.402, z + side * 0.052], [-0.219, y + 0.395, z + side * 0.021], 0.009, d.chrome, 4);
+    rod([half, y, z + side * 0.049], [0.644, y + 0.401, z + side * 0.065], 0.006, d.chrome, 4);
+    rod([0.454, y + 0.529, z + side * 0.054], [0.579, y + 0.529, z + side * 0.074], 0.012, d.leather, 4);
+  }
+  add(new THREE.BoxGeometry(0.38, 0.019, 0.126), [-0.54, y + 0.409, z], d.oak);
+  add(new THREE.BoxGeometry(0.025, 0.036, 0.064), [-0.738, y + 0.396, z], 0xc83823);
+  for (let i = 0; i < 9; i++) {
+    const r = 0.128 + i * 0.005;
+    const hoop = new THREE.CylinderGeometry(r, r - 0.005, 0.022, 12, 1, true).scale(0.83, 1, 1);
+    add(hoop, [0.627, y + 0.407 + i * 0.022, z], i % 2 ? d.wicker : d.cane);
+  }
+  add(new THREE.CylinderGeometry(0.121, 0.121, 0.009, 12).scale(0.83, 1, 1), [0.627, y + 0.398, z], d.oak);
+  add(new THREE.TorusGeometry(0.166, 0.011, 4, 16).rotateX(Math.PI / 2).scale(0.83, 1, 1), [0.627, y + 0.591, z], d.wicker);
   rod(seat, [-0.26, seat[1] + 0.115, z], 0.016, d.chrome);
   add(new THREE.SphereGeometry(1, 12, 6).scale(0.13, 0.032, 0.075), [-0.245, seat[1] + 0.115, z], d.leather);
   rod(head, [0.324, y + 0.58, z], 0.015, d.chrome);

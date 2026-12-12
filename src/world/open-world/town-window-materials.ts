@@ -367,6 +367,7 @@ outgoingLight = sash(outgoingLight, vGlassUv, vPaneMetres, glassFootprint, uPane
   };
   const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });
   const ink = inkAtlas();
+  displayGlass.addEventListener('dispose', () => ink?.dispose());
   displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v3';
   displayGlass.onBeforeCompile = (shader) => {
     shader.uniforms.uShopInk = { value: ink };
