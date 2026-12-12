@@ -8,7 +8,6 @@ import { faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } 
 import type { LooseProp } from '../../../sim/world/loose-props.ts';
 import type { World, WorldLayout } from '../../../sim/world/world.ts';
 import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, SHOP_AWNING } from './shop-awnings.ts';
-import { entryHardware } from './shop-fitting.ts';
 import { displayMaterial, displayPlacements, shopDisplayGeometry } from './shop-displays.ts';
 import { bladePosition, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
 import { bladeSignMaterial } from './shop-signs.ts';
@@ -186,11 +185,6 @@ export function buildShopStreet(world: World) {
   const group = new THREE.Group();
   group.name = 'Malibu shopfronts';
   const batches: Batch[] = [];
-  const hardware = street.entries.filter(({ unit }) => !unit.sliding).map(({ x, z, yaw, width }) =>
-    ({ x, z, matrix: at(x, 0, z, yaw, [width, 1, 1]) }));
-  batches.push(batch('Shop door pulls and thresholds', entryHardware(), new THREE.MeshStandardMaterial({
-    roughness: 0.39, metalness: 0.53, vertexColors: true,
-  }), hardware));
   const displays = displayPlacements(street.units);
   const material = displayMaterial();
   for (const [kind, placed] of displays) {

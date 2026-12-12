@@ -1,28 +1,3 @@
-import { buildWorld } from '../sim/world/world.ts';
-import { MALIBU } from '../sim/world/malibu.ts';
-import { buildingFaces, buildingFrontage, loadingBays } from '../sim/world/building-facade.ts';
-import { planShopStreet, faceToWorld } from '../sim/world/shopfronts.ts';
-function scout(){
- const world=buildWorld(MALIBU);
- const buildings=world.blocks.filter(b=>b.kind==='warehouse'&&!b.streetBuilding).map(b=>buildingFrontage(world,b)).sort((a,b)=>Math.hypot(a.x-620,a.z-162)-Math.hypot(b.x-620,b.z-162));
- const v={};
- for(const [i,f] of buildings.slice(0,2).entries()){
-  const side=buildingFaces(f)[0];const bays=loadingBays(side.span,f.form);
-  const u=bays[0].u;
-  const point=(l,height,offset)=>{const {x,z}=faceToWorld(f,l,side.depth/2+offset);return [x,height,z]};
-  v['dock'+i]=[...point(u-1.2,1.67,6.4),...point(u+0.8,2.56,0)];
-  v['freight'+i]=[...point(u-1.2,2.38,12.5),...point(0,2.97,0)];
- }
- const units=planShopStreet(world).units;
- let j=0;
- for(const unit of units.sort((a,b)=>Math.abs(a.face.z-174)-Math.abs(b.face.z-174))){
-  if(Math.abs(unit.face.x)>40)continue;
-  const bay=unit.bays.find(b=>b.vitrine);if(!bay||j>=4)continue;
-  const u=bay.vitrine.u,point=(l,y,d)=>{const {x,z}=faceToWorld(unit.face,l,d);return [x,y,z]};
-  v['trade'+j++]=[...point(u-.4,1.58,3.7),...point(u,1.12,0)];
- }
- return v;
-}
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -197,7 +172,7 @@ try {
     }
   }
   if(selected.includes('spawn'))await shot('spawn');
-  const field=scout();save("field",field);const views={...field,
+  const views={
     main:[-2,2.2,216,-2,2.7,195],lowtide:[-4.3,1.65,169,-15,1.72,164.5],surfrider:[-363,2.35,324,-337,2.52,326],
     downtown:[-3,2.05,55,-3,3.2,10],junction:[4,1.55,204,1,3.1,189],cafe:[-8.1,1.6,145.3,-13.6,1.29,147.5],verge:[-8.9,1.32,209,-14,0.44,200],
     harbor:[448,2.45,121,500,3,117],canyon:[-475,2.45,-149,-490,2.5,-145],homes:[-1202,2.45,551,-1175,2.5,557],
@@ -215,6 +190,7 @@ try {
     pan5:[-363,2.35,324.1700,-337,2.52,326.1700],
     pan6:[-363,2.35,324.2040,-337,2.52,326.2040],
     pan7:[-363,2.35,324.2380,-337,2.52,326.2380],
+    median:[2.9,2.28,224,7,1.9,208],hedge:[8.7,1.58,221,16.5,0.8,216],gate:[-8.7,1.58,223,-16,0.88,216],
 
   };
   for(const name of selected)if(name in views)await shot(name,views[name]);
