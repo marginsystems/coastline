@@ -14,6 +14,9 @@ import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-pl
 import { FOOT_SIDES, type FootSide } from './gait.ts';
 import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
+import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
+import type { Vehicle } from '../../sim/vehicles.ts';
+import { createCabinPose } from './cabin-pose.ts';
 import type { ArmsBySide } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
 import { directionPair, phaseForTier } from './eight-way.ts';
@@ -35,6 +38,7 @@ export interface CharacterUpdateContext {
   readonly reloadProgress?: number;
   readonly openingChest: boolean;
   readonly consuming: boolean;
+  readonly vehicle?: Vehicle;
   readonly steerAngle: number;
   readonly ground: GroundProbe | null;
   readonly skipFootIk?: boolean;
@@ -43,6 +47,7 @@ export interface CharacterUpdateContext {
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = 0.86;
+const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
 const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.11, liftStart: 0.65, liftDuration: 0.45 } as const;
@@ -106,6 +111,7 @@ export class CharacterRig {
   private readonly chestAim = createChestAim();
   private readonly gunHold: GunHold;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly cabin: ReturnType<typeof createCabinPose>;
   private readonly legActions = new Map<string, THREE.AnimationAction>();
   private readonly weights = new Map<THREE.AnimationAction, number>();
   private readonly playing = new Set<THREE.AnimationAction>();
@@ -196,6 +202,7 @@ export class CharacterRig {
     }
 
     this.feet = createFootPlanter(this.model);
+    this.cabin = createCabinPose(this.model);
     if (contact) this.shadows = createFootShadow(scene, this.root, contact);
     this.gunHold = createGunHold(scene, this.bones.arms);
 
@@ -259,9 +266,9 @@ export class CharacterRig {
     let targetScale = 1;
     if (mode.kind === 'driving') targetScale = SEATED_SCALE;
     else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
-      targetScale = 1 + (SEATED_SCALE - 1) * clamp(mode.progress, 0, 1);
+      targetScale = 1 + (SEATED_SCALE - 1) * eased((boardProgress(mode) - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart));
     } else if (mode.kind === 'exiting-vehicle') {
-      targetScale = SEATED_SCALE + (1 - SEATED_SCALE) * clamp(mode.progress, 0, 1);
+      targetScale = SEATED_SCALE + (1 - SEATED_SCALE) * eased((mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart));
     }
     this.currentScale += (targetScale - this.currentScale) * approach(16, dt);
     this.root.scale.setScalar(this.currentScale);
@@ -322,7 +329,7 @@ export class CharacterRig {
       discreteClip = 'Driving_Loop';
       discreteRestartKey = 'driving';
     } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
-      if (mode.progress < 0.22) {
+      if (boardProgress(mode) < BOARD_POSE.sitFrom) {
         discreteClip = 'Interact';
         discreteRestartKey = `board-interact-${mode.vehicleId}`;
       } else {
@@ -368,6 +375,14 @@ export class CharacterRig {
         act.reset();
         act.play();
         this.playing.add(act);
+      }
+      if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
+        const progress = mode.kind === 'exiting-vehicle'
+          ? (mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart)
+          : discreteClip === 'Interact' ? boardProgress(mode)
+          : (boardProgress(mode) - BOARD_POSE.sitFrom) / (BOARDING.seatedAt - BOARD_POSE.sitFrom);
+        act.paused = true;
+        act.time = act.getClip().duration * clamp(progress, 0, BOARD_POSE.close);
       }
       addTarget(act, 1);
       this.lastDiscreteKey = discreteRestartKey;
@@ -477,6 +492,8 @@ export class CharacterRig {
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const sprintPose = player.sprinting && (!trackMotion || speed > LOCOMOTION.sprintSpeed);
     this.gunHold.update(dt, armedOnFoot, showHammer, hammerSwing, showHeal, aimYaw, aimPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase);
+
+    this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle);
 
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';

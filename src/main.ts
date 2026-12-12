@@ -142,10 +142,11 @@ async function boot(): Promise<void> {
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
   const sfx = createSfxVariator();
+  let buildKind: BuildKind | null = null;
   const controls = createControls(window, canvas, () => {
     const { player } = sim.primaryHuman();
     return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
-  });
+  }, () => buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot');
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), params.get('name') ?? 'Driver', (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
@@ -283,7 +284,6 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
-  let buildKind: BuildKind | null = null;
   let buildRotSteps = 0;
   let heroVehicleId = initialVeh?.id ?? 1;
 
@@ -306,7 +306,7 @@ async function boot(): Promise<void> {
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
-  const groundProbe = groundProbeFor(sim.world);
+  const groundProbe = groundProbeFor(sim.world, sim.builds);
 
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   let accumulator = 0;
@@ -497,7 +497,7 @@ async function boot(): Promise<void> {
       carVisual.root.rotation.x = heroVeh.air.pitch;
       carVisual.root.rotation.z = heroVeh.air.roll;
       carVisual.setHatchOpen?.(garageSession.hatchOpen);
-      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt);
+      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
       carVisual.root.updateMatrixWorld(true);
       for (let i = 0; i < carVisual.wheels.length; i++) {
         const w = carVisual.wheels[i];
@@ -650,7 +650,7 @@ async function boot(): Promise<void> {
         reloadProgress: relProg,
         openingChest: h.openingChestId !== null,
         consuming: h.inv.using !== null,
-        steerAngle: h.player.mode.kind === 'driving' && heroVeh ? heroVeh.car.wheelAngle : 0,
+        vehicle: heroVeh ?? undefined, steerAngle: heroVeh?.car.wheelAngle ?? 0,
         ground: groundProbe,
       });
     }

@@ -58,7 +58,9 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `1`–`7` / Wheel | Hotbar slots (1–2 weapons, 3–7 heals & shields) |
 | `B` or `8` | Toggle Build Hammer mode |
 | `Z` / `X` / `V` | Select **Wall** / **Ramp** / **Floor** build piece |
-| `R` | Reload weapon / Rotate build piece 90° (Build mode) |
+| `Q` / `R` / `E` | Select **Stairs** / **Wall** / **Floor** in build mode |
+| `T` | Rotate build piece 90° in build mode |
+| `R` | Reload weapon outside build mode |
 | `N` | Respawn on Main Street |
 
 ## Checks

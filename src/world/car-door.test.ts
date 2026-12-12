@@ -20,6 +20,8 @@ test('the driver door opens before the exit crosses the body and closes after th
   assert.ok(pivot.rotation.y === 0);
   exit.progress = 0.39;
   door.update(exit, car, 1 / 60);
+  assert.ok(pivot.rotation.y > -1 && pivot.rotation.y < 0);
+  for (let i = 0; i < 16; i++) door.update(exit, car, 1 / 60);
   const open = pivot.rotation.y;
   assert.ok(open < -1.25);
   exit.progress = 0.98;

@@ -33,6 +33,14 @@ export const CAM = {
   flinchSideDeadzone: 0.15,
   stepSmooth: 22,
   fovSmooth: 11,
+  boardHandoffSeconds: 0.64,
+  approachYawSmooth: 3.8,
+  approachViewAngle: 0.72,
+  boardingEye: 0.99,
+  boardingBoom: 4.18,
+  boardingPitch: -0.2,
+  transitionRate: 9,
+  standHold: 0.085,
   exitPositionSmooth: 24,
   exitTargetSmooth: 26,
   footShakeMetres: 0.32,
@@ -150,6 +158,11 @@ export function createHybridCamera(): HybridCamera {
   let deathBlend = 0;
   let initialized = false;
   let wasDriving = false;
+  let boardingYaw = 0, framing = 0, standHold = 0;
+  let wasGuided = false;
+  let handoff = 0;
+  const lastFootPosition = new THREE.Vector3();
+  const lastFootRotation = new THREE.Quaternion();
   let footTrauma = 0;
   let shakeClock = 0;
 
@@ -209,10 +222,16 @@ export function createHybridCamera(): HybridCamera {
     },
     update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
       footTrauma = Math.max(0, footTrauma - CAM.footShakeDecay * dt);
-      const inCar = (player.mode.kind === 'driving' || (player.mode.kind === 'entering-vehicle' && player.mode.phase === 'board')) && vehicle !== null;
+      const entry = player.mode.kind === 'entering-vehicle' ? player.mode : null;
+      const inCar = player.mode.kind === 'driving' && vehicle !== null;
 
       if (inCar && vehicle) {
         if (!wasDriving) {
+          handoff = wasGuided ? CAM.boardHandoffSeconds : 0;
+          lastFootPosition.copy(position);
+          lastFootRotation.copy(camera.quaternion);
+          wasGuided = false;
+          framing = 0;
           chase.setMode('chase', vehicle.car);
           chase.snapAfterRespawn(vehicle.car);
           wasDriving = true;
@@ -223,6 +242,16 @@ export function createHybridCamera(): HybridCamera {
         const cz = carPose ? carPose.z : vehicle.car.z;
         const cyaw = carPose ? carPose.yaw : vehicle.car.yaw;
         chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, carPose?.hoodMount);
+        if (handoff > 0) {
+          handoff = Math.max(0, handoff - dt);
+          const t = handoff / CAM.boardHandoffSeconds;
+          const weight = t * t * (3 - 2 * t);
+          camera.position.lerp(lastFootPosition, weight);
+          camera.quaternion.slerp(lastFootRotation, weight);
+          camera.fov = lerp(camera.fov, fov + fovOffset, weight);
+          camera.updateProjectionMatrix();
+          camera.updateMatrixWorld();
+        }
         position.copy(camera.position);
         camera.getWorldDirection(desiredTarget);
         target.copy(camera.position).addScaledVector(desiredTarget, 24);
@@ -234,22 +263,30 @@ export function createHybridCamera(): HybridCamera {
       }
 
       const exit = player.mode.kind === 'exiting-vehicle' ? player.mode : null;
-      const facingYaw = exit && vehicle ? vehicle.car.yaw : player.yaw;
+      if (entry && vehicle) {
+        if (!wasGuided) boardingYaw = entry.startYaw;
+        const desiredYaw = vehicle.car.yaw - CAM.approachViewAngle;
+        boardingYaw = wrapAngle(boardingYaw + damp(0, wrapAngle(desiredYaw - boardingYaw), CAM.approachYawSmooth, dt));
+      }
+      const facingYaw = entry ? boardingYaw : exit && vehicle ? vehicle.car.yaw : player.yaw;
+      wasGuided = entry !== null;
       const viewYaw = wrapAngle(facingYaw + freeLookYaw);
       const respawned = player.alive && deathBlend > 0;
       deathBlend = player.alive ? 0 : damp(deathBlend, 1, CAM.deathSmooth, dt);
       const aimPitch = clamp(player.pitch + freeLookPitch + recoilPitch, -1.35, 1.35);
-      const viewPitch = lerp(aimPitch, CAM.deathPitch, deathBlend);
+      standHold = exit ? CAM.standHold : Math.max(0, standHold - dt);
+      framing = standHold > 0 ? 1 : damp(framing, entry ? 1 : 0, CAM.transitionRate, dt);
+      const viewPitch = lerp(lerp(aimPitch, CAM.boardingPitch, framing), CAM.deathPitch, deathBlend);
       const sinY = Math.sin(viewYaw);
       const cosY = Math.cos(viewYaw);
       const cosP = Math.cos(viewPitch);
       const sinP = Math.sin(viewPitch);
-      const targetSide = lerp(shoulderLeft ? -1 : 1, 0, deathBlend);
+      const targetSide = entry ? 0 : lerp(shoulderLeft ? -1 : 1, 0, deathBlend);
       const standingEye = player.crouched ? FOOT_VIEW.crouchEyeHeight : FOOT_VIEW.eyeHeight;
-      const eyeH = lerp(standingEye, CAM.deathEyeHeight, deathBlend);
+      const eyeH = lerp(lerp(standingEye, CAM.boardingEye, framing), CAM.deathEyeHeight, deathBlend);
       const rawPivotY = (exit?.exitY ?? player.y) + eyeH;
-      const aiming = ads && player.alive;
-      const wantBoom = lerp(aiming ? FOOT_VIEW.adsBoom : FOOT_VIEW.boom, CAM.deathBoom, deathBlend);
+      const aiming = ads && player.alive && !entry && !exit;
+      const wantBoom = lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend);
 
       if (!initialized || wasDriving || respawned) {
         smoothPivotY = rawPivotY;
@@ -262,7 +299,8 @@ export function createHybridCamera(): HybridCamera {
       }
       wasDriving = false;
 
-      const eye = { x: exit?.exitX ?? player.x, y: smoothPivotY, z: exit?.exitZ ?? player.z };
+      const atDoor = entry?.phase === 'board' ? entry : null;
+      const eye = { x: atDoor?.doorX ?? exit?.exitX ?? player.x, y: smoothPivotY, z: atDoor?.doorZ ?? exit?.exitZ ?? player.z };
       const { x: pivotX, y: pivotY, z: pivotZ } = footViewPivot(world, eye, sinY, cosY, smoothSide);
 
       const backX = -sinY * cosP;
