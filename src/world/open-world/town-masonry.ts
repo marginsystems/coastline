@@ -6,11 +6,12 @@ export const MASONRY_TILE = { stucco: 4, brick: 1.4 } as const;
 const CLADDING = {
   tileMetres: 2.6,
   roughness: 0.88,
-  normalScale: { stucco: 1.32, brick: 1.48, facade: 1.28 },
+  normalScale: { stucco: 1.32, brick: 1.48, facade: 1.28, cast: 0.86 },
 } as const;
 
 const TINT = {
   luma: [0.213, 0.715, 0.072],
+  cast: { base: 0.54, gain: 1.06 },
   stucco: { base: 0.62, gain: 1.76 },
   brick: { gain: 1.28 },
   facade: { colour: [0.87, 0.85, 0.79], mix: 0.20, gain: 1.21 },
@@ -23,7 +24,7 @@ const PRECAST = {
   grain: 4.7,
 } as const;
 
-const PANEL_GLSL = `
+const panelSurface = (precast: boolean) => `
 vec2 jointUv = vec2(wallAlong, vWallWorld.y - 0.2);
 vec2 jointPixels = max(fwidth(jointUv), vec2(0.0001));
 vec2 pitch = vec2(${PRECAST.course} * (2.0 + step(0.47, fract(dot(street, abs(vWallNormal.xz)) * 0.29))), ${PRECAST.course});
@@ -35,7 +36,7 @@ float oxidation = smoothstep(0.56, 0.86, narrowDrip * 0.42 + dripBand * 0.58);
 float bandBleed = (1.0 - smoothstep(0.0, ${PRECAST.reveal}, abs(joint.x))) * 0.24;
 float runoff = oxidation * (0.13 + (1.0 - storyPhase) * 0.26 + 0.14 * uWallWet);
 float panelFade = (1.0 - smoothstep(0.15, 0.7, max(jointPixels.x, jointPixels.y))) * (1.0 - abs(vWallNormal.y));
-float panel = max(jointBand.x, jointBand.y) * 0.54 + bandBleed;
+float panel = max(jointBand.x, jointBand.y) * ${precast ? 0.37 : 0.54} + bandBleed${precast ? ' * 0.64' : ''};
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.95 + 0.10 * panelShade - panel) * (vec3(1.0) - runoff * vec3(0.75, 0.92, 1.0)), panelFade);`;
 
 const SPLASH = {
@@ -54,15 +55,15 @@ export function setTownMasonryWetness(amount: number): void {
   WALL_WETNESS.value = Math.max(0, Math.min(1, amount));
 }
 
-export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'facade' | 'stucco' | 'brick' = 'facade'): THREE.MeshStandardMaterial {
+export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'facade' | 'stucco' | 'brick' | 'cast' = 'facade'): THREE.MeshStandardMaterial {
   const relief = CLADDING.normalScale[finish];
   const material = new THREE.MeshStandardMaterial({
-    ...surfaceMaps(finish),
+    ...surfaceMaps(finish === 'cast' ? 'concrete' : finish),
     roughness: CLADDING.roughness,
     normalScale: new THREE.Vector2(relief, relief),
   });
-  const colour = finish === 'stucco'
-    ? `diffuseColor.rgb = diffuse * (${TINT.stucco.base} + ${TINT.stucco.gain} * dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')})));`
+  const colour = finish === 'cast' || finish === 'stucco'
+    ? `diffuseColor.rgb = diffuse * (${TINT[finish].base} + ${TINT[finish].gain} * dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')})));`
     : finish === 'brick' ? `diffuseColor.rgb *= ${TINT.brick.gain};`
       : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${TINT.facade.colour.join(', ')}), ${TINT.facade.mix}) * ${TINT.facade.gain};`;
   material.customProgramCacheKey = () => `malibu-building-wall-${finish}-${tileMetres}-wet`;
@@ -122,7 +123,7 @@ vec3 plasterShift = mix(vec3(0.96, 0.95, 0.94), vec3(1.045, 1.015, 0.97), wallMa
 float dripBand = wallNoise(vec2(wallAlong * 0.92, vWallWorld.y * 0.09) + 47.0);
 float storyPhase = fract((vWallWorld.y - 0.25) / 3.45);
 float ledgeShadow = (1.0 - smoothstep(0.0, 0.16, 1.0 - storyPhase)) * smoothstep(2.4, 4.2, vWallWorld.y);
-${finish === 'facade' ? PANEL_GLSL : ''}
+${finish === 'facade' || finish === 'cast' ? panelSurface(finish === 'cast') : ''}
 float rainStreak = smoothstep(0.58, 0.88, dripBand) * (1.0 - smoothstep(0.0, 0.68, 1.0 - storyPhase)) * smoothstep(2.2, 4.5, vWallWorld.y);
 float damp = 0.5 + 0.5 * sin(dot(street, vec2(${SPLASH.drift.join(', ')})) + ${SPLASH.rippleGain} * sin(dot(street, vec2(${SPLASH.ripple.join(', ')}))));
 float splash = 1.0 - smoothstep(${SPLASH.edgeStart}, mix(${SPLASH.edgeMin}, ${SPLASH.edgeMax}, damp), vWallWorld.y);

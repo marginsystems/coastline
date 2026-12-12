@@ -1,3 +1,4 @@
+import { shadeWallContacts } from './wall-contact.ts';
 import { solarShade, wallFittings } from './facade-fittings.ts';
 import { castScreen, screenFinish } from './cast-screen.ts';
 import { condenserBox, condenserFinish } from './condenser.ts';
@@ -428,6 +429,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [], balconies: BalconyDoor[] = [];
   const plan: SkylinePlan = { boxes: [], streetBlocks: [], spires: [], billboards: [] };
   const occupiedPanes = new WeakSet<Piece>();
+  const contactWalls = new Map<Piece, readonly Piece[]>();
   const windowParts = new Map<Piece, Piece>();
   const towerLayout = planTownTowers(world);
   const shops = planShopStreet(world);
@@ -510,6 +512,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
       shell.paving.push({ kind: 'paving', x: x + nx * out, y: SHOPFRONT.apronTop / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
     }
+    const baseWall = !rooms && !storefront && finish === 'wall' ? shell.wall.at(-1) : undefined;
+    if (baseWall) contactWalls.set(baseWall, pieces);
     if (!placed && !towerLayout.sites.has(block)) {
       const activePane = pieces.find((piece) => isPane(piece.kind));
       if (activePane) occupiedPanes.add(activePane);
@@ -611,6 +615,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const pieces = shell[key];
     if (pieces.length > 0) {
       const mesh = buildingSunSource(make(key, pieces.length, true));
+      if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, pieces, contactWalls);
       if (key === 'paving') onGround(mesh, 'lot');
       pieces.forEach((piece, index) => set(mesh, index, piece));
     }
