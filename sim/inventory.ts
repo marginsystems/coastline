@@ -1,3 +1,4 @@
+import { SHELL_RELOAD } from './gunplay.ts';
 import { THROWABLE_DEFS, THROWABLE_KINDS, type ThrowableKind } from './throwables.ts';
 import { AMMO, RARITY_INDEX, WEAPONS, rarityDef, type AmmoType, type Rarity, type WeaponId } from './weapons.ts';
 
@@ -60,6 +61,9 @@ export interface Inventory {
   cooldown: number;
   reloading: number;
   reloadTotal: number;
+  shellReloading?: boolean;
+  activeReloadAttempted?: boolean;
+  activeReloadResult?: 'none' | 'perfect' | 'jam';
   using: UseState | null;
 }
 
@@ -75,6 +79,9 @@ export function createInventory(): Inventory {
     cooldown: 0,
     reloading: 0,
     reloadTotal: 0,
+    shellReloading: false,
+    activeReloadAttempted: false,
+    activeReloadResult: 'none',
     using: null,
   };
 }
@@ -97,7 +104,18 @@ export function giveFreeroamLoadout(inv: Inventory): void {
   inv.cooldown = 0;
   inv.reloading = 0;
   inv.reloadTotal = 0;
+  inv.shellReloading = false;
+  inv.activeReloadAttempted = false;
+  inv.activeReloadResult = 'none';
   inv.using = null;
+}
+
+export function clearReloadState(inv: Inventory): void {
+  inv.reloading = 0;
+  inv.reloadTotal = 0;
+  inv.shellReloading = false;
+  inv.activeReloadAttempted = false;
+  inv.activeReloadResult = 'none';
 }
 
 export function activeWeapon(inv: Inventory): WeaponSlot | null {
@@ -116,8 +134,7 @@ export function selectHotbar(inv: Inventory, slot: number): boolean {
   inv.activeSlot = slot;
   if (slot === 1) inv.lastWeaponSlot = 0;
   if (slot === 2) inv.lastWeaponSlot = 1;
-  inv.reloading = 0;
-  inv.reloadTotal = 0;
+  clearReloadState(inv);
   inv.using = null;
   inv.cooldown = Math.max(inv.cooldown, HEAL_TUNE.slotSwitchCooldown);
   return true;
@@ -164,8 +181,7 @@ export function tryStartHeal(
   const def = HEALS[healId];
   if (def.stat === 'hp' ? hp >= maxHp : shield >= maxShield) return false;
   inv.activeSlot = def.slot;
-  inv.reloading = 0;
-  inv.reloadTotal = 0;
+  clearReloadState(inv);
   inv.using = { heal: healId, remaining: def.useSeconds, total: def.useSeconds };
   return true;
 }
@@ -228,10 +244,7 @@ export function pickupWeapon(inv: Inventory, id: WeaponId, rarity: Rarity, mag: 
     if (existing && existing.id === id) {
       if (incomingRank > RARITY_INDEX[existing.rarity]) {
         inv.slots[i] = incoming;
-        if (inv.activeSlot === i + 1) {
-          inv.reloading = 0;
-          inv.reloadTotal = 0;
-        }
+        if (inv.activeSlot === i + 1) clearReloadState(inv);
         return existing;
       }
       if (!forceSwap) return null;
@@ -255,17 +268,27 @@ export function pickupWeapon(inv: Inventory, id: WeaponId, rarity: Rarity, mag: 
   inv.slots[replaceIdx] = incoming;
   inv.activeSlot = replaceIdx + 1;
   inv.lastWeaponSlot = replaceIdx;
-  inv.reloading = 0;
-  inv.reloadTotal = 0;
+  clearReloadState(inv);
   return dropped;
 }
 
-export function startReload(inv: Inventory): boolean {
+export function startReload(inv: Inventory, shellByShell = false): boolean {
   const weapon = activeWeapon(inv);
   if (!weapon || inv.reloading > 0) return false;
   const def = WEAPONS[weapon.id];
   if (weapon.mag >= def.mag || inv.ammo[def.ammo] <= 0) return false;
-  const total = def.reloadSeconds * rarityDef(weapon.rarity).reloadMult;
+  const rMult = rarityDef(weapon.rarity).reloadMult;
+  inv.activeReloadAttempted = false;
+  inv.activeReloadResult = 'none';
+  if (shellByShell && weapon.id === 'shotgun') {
+    inv.shellReloading = true;
+    inv.reloading = SHELL_RELOAD.firstShellSec;
+    inv.reloadTotal = SHELL_RELOAD.firstShellSec;
+    inv.using = null;
+    return true;
+  }
+  const total = def.reloadSeconds * rMult;
+  inv.shellReloading = false;
   inv.reloading = total;
   inv.reloadTotal = total;
   inv.using = null;
@@ -274,8 +297,7 @@ export function startReload(inv: Inventory): boolean {
 
 export function finishReload(inv: Inventory): void {
   const weapon = activeWeapon(inv);
-  inv.reloading = 0;
-  inv.reloadTotal = 0;
+  clearReloadState(inv);
   if (!weapon) return;
   const def = WEAPONS[weapon.id];
   const need = def.mag - weapon.mag;

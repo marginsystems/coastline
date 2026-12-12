@@ -9,6 +9,7 @@ import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
 import './styles/tactical-hud.css';
+import './styles/gunplay-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
@@ -28,6 +29,7 @@ import { carGroundAt } from '../sim/world/wheel-ground.ts';
 import { createAudio, MIX } from './audio/audio.ts';
 import { createCoastalAmbience } from './audio/coastal-ambience.ts';
 import { createCombatSfx } from './audio/combat-sfx.ts';
+import { createReloadAudio } from './audio/reload-audio.ts';
 import { createDriveAcousticsTracker } from './audio/drive-acoustics.ts';
 import { createDriveFeedbackTracker } from './audio/drive-feedback.ts';
 import { createDriveAudioCoordinator } from './drive-audio-frame.ts';
@@ -138,7 +140,7 @@ async function boot(): Promise<void> {
   const hud = createRainlineHud(hudRoot);
   const audio = createAudio();
   const driveAudio = createDriveAudioCoordinator(audio);
-  const combatSfx = createCombatSfx(), coastalAmbience = createCoastalAmbience();
+  const combatSfx = createCombatSfx(), reloadAudio = createReloadAudio(), coastalAmbience = createCoastalAmbience();
   const onFootHud = createOnFootHud(hudRoot, {
     onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
     onHealComplete: () => combatSfx.playHealComplete(),
@@ -205,7 +207,7 @@ async function boot(): Promise<void> {
   hud.menu.onChange(applySettings);
 
   const syncAudioSetting = (volume: number, muted: boolean): void => {
-    audio.setVolume(volume, muted); driveAudio.setVolume(volume, muted); combatSfx.setMuted(muted, volume); coastalAmbience.setMuted(muted, volume);
+    audio.setVolume(volume, muted); driveAudio.setVolume(volume, muted); reloadAudio.setVolume(volume, muted); combatSfx.setMuted(muted, volume); coastalAmbience.setMuted(muted, volume);
   };
   syncAudioSetting(hud.audio.volume, hud.audio.muted);
   hud.onAudio((setting) => syncAudioSetting(setting.volume, setting.muted));
@@ -279,7 +281,7 @@ async function boot(): Promise<void> {
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
     audioUnlocked = true;
-    audio.unlock(); driveAudio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
+    audio.unlock(); driveAudio.unlock(); reloadAudio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
     audio.music('radio');
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -357,7 +359,7 @@ async function boot(): Promise<void> {
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
   const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
+    sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: (text: string) => net.sendEvent({ k: 'feat', text }),
@@ -580,7 +582,7 @@ async function boot(): Promise<void> {
     cameraRig.update(
       stage.camera, presented, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
       activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
-      controls.freeLookYaw + human.recoilYaw, controls.freeLookPitch, human.recoilPitch, dt,
+      controls.freeLookYaw + human.recoilYaw + human.swayYaw, controls.freeLookPitch, human.recoilPitch + human.swayPitch, dt,
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
     );
     stage.camera.updateMatrixWorld();

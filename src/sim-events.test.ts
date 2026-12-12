@@ -289,3 +289,56 @@ test('dispatchSimEvents stereo-pans bot fire, triggers near-miss bullet whiz, an
   assert.ok((whizzes[0]?.prox ?? 0) > 0.4 && (whizzes[0]?.pan ?? 0) > 0.2 && whizzes[0]?.supersonic);
   assert.equal(ducks.length, 2, 'shield break triggers adrenaline duck on both combat SFX and coastal ambience');
 });
+
+test('dispatchSimEvents prevents double kill chimes, routes shield hitmarkers, and manages reload foley lifecycle', () => {
+  const sim = createCoastlineSim({ seed: 7, startInCar: false });
+  const hitChimes: { readonly head: boolean; readonly kill: boolean }[] = [];
+  const markerTiers: string[] = [];
+  const reloadCalls: string[] = [];
+
+  const sink = {
+    sim,
+    fx: { spawnSurfaceImpact() {}, spawnImpactSparks() {} },
+    damageNumbers: { spawn() {} },
+    cameraRig: { kickFov() {} },
+    hud: { toast() {} },
+    audio: { play() {} },
+    onClearBuild() {},
+    onFootHud: {
+      flashHit(tier: string) { markerTiers.push(tier); },
+      pushFeed() {},
+    },
+    combatSfx: {
+      playHit(head: boolean, kill: boolean) { hitChimes.push({ head, kill }); },
+      playShieldBreak() { reloadCalls.push('fallback-break'); },
+      playDoor() {},
+    },
+    reloadAudio: {
+      unlock() {},
+      setVolume() {},
+      startReload(w: string) { reloadCalls.push(`start:${w}`); },
+      playShellInsert() { reloadCalls.push('shell'); },
+      cancelReload() { reloadCalls.push('cancel'); },
+      playActiveReload(p: boolean) { reloadCalls.push(p ? 'active:perfect' : 'active:jam'); },
+      playShieldHit(b: boolean) { reloadCalls.push(b ? 'shield:break' : 'shield:hit'); },
+    },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'hit', shooterId: 1, targetId: 100, damage: 21, headshot: false, shieldHit: true, shieldBroken: false, kill: false, x: 0, y: 1, z: 6 },
+      { kind: 'hit', shooterId: 1, targetId: 100, damage: 21, headshot: false, shieldHit: true, shieldBroken: true, kill: false, x: 0, y: 1, z: 6 },
+      { kind: 'hit', shooterId: 1, targetId: 100, damage: 85, headshot: true, shieldHit: false, shieldBroken: false, kill: true, x: 0, y: 1.5, z: 6 },
+      { kind: 'kill', killerId: 1, killerName: 'Driver', victimId: 100, victimName: 'Surfer99', weapon: 'Sniper Rifle', distanceMetres: 12 },
+      { kind: 'reload', actorId: 1, weapon: 'ar', duration: 2.0 },
+      { kind: 'active-reload', actorId: 1, perfect: true },
+      { kind: 'reload-shell', actorId: 1 },
+      { kind: 'enter-vehicle', actorId: 1, vehicleId: 1 },
+    ],
+    sink,
+  );
+
+  assert.deepEqual(markerTiers, ['shield', 'shieldBreak', 'kill']);
+  assert.equal(hitChimes.filter((c) => c.kill).length, 1, 'kill chime fires once per kill');
+  assert.deepEqual(reloadCalls, ['shield:hit', 'shield:break', 'start:ar', 'cancel', 'active:perfect', 'shell', 'cancel']);
+});

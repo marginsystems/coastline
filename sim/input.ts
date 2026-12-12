@@ -46,7 +46,8 @@ export type SimCommand =
   | { readonly kind: 'place-build'; readonly buildKind: BuildKind; readonly rotSteps: number }
   | { readonly kind: 'hammer-swing' }
   | { readonly kind: 'cycle-throwable' }
-  | { readonly kind: 'throw-grenade'; readonly throwable: ThrowableKind; readonly cookSeconds: number };
+  | { readonly kind: 'throw-grenade'; readonly throwable: ThrowableKind; readonly cookSeconds: number }
+  | { readonly kind: 'cycle-fire-mode' };
 
 export interface InputFrame {
   readonly b: number;

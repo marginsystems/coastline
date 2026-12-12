@@ -47,6 +47,9 @@ export type SimEvent =
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly driverId: number | null; readonly attackerId: number; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX?: number; readonly fromZ?: number }
   | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
+  | { readonly kind: 'reload-cancel'; readonly actorId: number }
+  | { readonly kind: 'reload-shell'; readonly actorId: number }
+  | { readonly kind: 'active-reload'; readonly actorId: number; readonly perfect: boolean }
   | { readonly kind: 'dry-fire'; readonly actorId: number }
   | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string; readonly distanceMetres?: number }
   | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
@@ -261,6 +264,7 @@ export interface CameraAimParams {
   readonly shoulderLeft: boolean;
   readonly recoilPitch?: number;
   readonly recoilYaw?: number;
+  readonly spreadOverride?: number;
 }
 
 function convergedAim(
@@ -424,7 +428,7 @@ export function fireActorWeapon(
     : { origin: { x: p.x, y: p.y + (p.crouched ? 0.95 : 1.52), z: p.z }, yaw: p.yaw, pitch: p.pitch };
   const origin = aimed.origin;
   events.push({ kind: 'weapon-fired', actorId: shooter.id, weapon: slot.id, ox: origin.x, oy: origin.y, oz: origin.z, magRemaining: slot.mag, magCapacity: def.mag });
-  const spreadBase = computeShotSpread(slot.id, bloom, M.hypot(p.vx, p.vz), ads, p.crouched, p.sliding, p.grounded);
+  const spreadBase = cameraAim?.spreadOverride ?? computeShotSpread(slot.id, bloom, M.hypot(p.vx, p.vz), ads, p.crouched, p.sliding, p.grounded);
   const cover: ShotCover = { storefront: null };
   let shatters: Map<Storefront, GlassImpact> | undefined;
 

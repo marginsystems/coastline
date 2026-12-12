@@ -2,6 +2,7 @@ import { nearestHospital } from '../../sim/world/hospital.ts';
 import { createReticle, spreadRadius } from './crosshair.ts';
 import { BUILD_GRID, findBuildPieceInFront, formatBuildPiecePrompt, type BuildKind } from '../../sim/building.ts';
 import { SIM_RULES, type CoastlineSim } from '../../sim/game.ts';
+import { ACTIVE_RELOAD, availableFireModes, fireModeLabel, type WeaponFireMode } from '../../sim/gunplay.ts';
 import { activeWeapon, HEAL_BY_SLOT, HEALS, pickQuickHeal, type HealId, type Inventory } from '../../sim/inventory.ts';
 import { MOVE, type PlayerMode } from '../../sim/player.ts';
 import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
@@ -132,7 +133,7 @@ export interface OnFootHud {
     holdBreath?: boolean,
     throwableCook?: ThrowableCookHud | null,
   ): void;
-  flashHit(tier: 'body' | 'head' | 'kill'): void;
+  flashHit(tier: 'body' | 'head' | 'kill' | 'shield' | 'shieldBreak'): void;
   flashDamaged(shieldBroken: boolean): void;
   setEliminatedBy(recap: EliminationRecap): void;
   kickCrosshair(px: number): void;
@@ -162,6 +163,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
   const sniperScope = createSniperScope(wrap);
   const reloadRing = el('div', 'of-reload-ring');
+  const activeReloadBand = el('div', 'of-active-reload-band');
   const cookRing = el('div', 'of-cook-ring');
   const empStallPill = el('div', 'emp-stall-pill');
   const empStallLabel = el('span', '', 'EMP STALLED');
@@ -188,6 +190,8 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const throwName = el('span', 'of-throwable-name', 'FRAG');
   const throwCount = el('span', 'of-throwable-count', '×2');
   throwBadge.append(throwKey, throwName, throwCount);
+  const fireModePill = el('span', 'of-fire-mode-pill', '[~] AUTO');
+  fireModePill.dataset['mode'] = 'auto';
   const makeBar = (label: string, fill: HTMLElement, val: HTMLElement): HTMLElement => {
     const row = el('div', 'of-bar-row');
     row.append(el('span', 'of-bar-lbl', label));
@@ -196,7 +200,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     row.append(track, val);
     return row;
   };
-  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, throwBadge, stanceTag, healNudge);
+  vitals.append(makeBar('HP', hpFill, hpVal), makeBar('SH', shFill, shVal), woodVal, statsVal, fireModePill, throwBadge, stanceTag, healNudge);
 
   const hotbar = el('div', 'of-hotbar');
   interface HotbarSlotCache {
@@ -235,7 +239,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[T] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(crosshair, reloadRing, cookRing, hitmarker, lockHint, bottom);
+  wrap.append(crosshair, reloadRing, activeReloadBand, cookRing, hitmarker, lockHint, bottom);
   root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, empStallPill, feed, wrap);
 
   let hitTimer = 0;
@@ -290,6 +294,12 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let lastCookPct = '';
   let lastEmpShow = false;
   let lastEmpText = '';
+  let lastFireModeShow = false;
+  let lastFireMode: WeaponFireMode = 'auto';
+  let lastBandShow = false;
+  let lastBandInWin = false;
+  let lastBandSpent = false;
+  let lastReloadResult = 'none';
   const mpHandlers: (() => void)[] = [];
   mpBtn.addEventListener('click', () => {
     mpBtn.blur();
@@ -298,10 +308,14 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
 
   return {
     flashHit(tier) {
-      hitmarker.dataset['tier'] = tier;
+      hitmarker.dataset['tier'] = tier === 'shield' || tier === 'shieldBreak' ? 'body' : tier;
+      hitmarker.classList.toggle('shield', tier === 'shield');
+      hitmarker.classList.toggle('shield-break', tier === 'shieldBreak');
       hitmarker.classList.add('show');
       window.clearTimeout(hitTimer);
-      hitTimer = window.setTimeout(() => hitmarker.classList.remove('show'), tier === 'kill' ? 240 : 150);
+      hitTimer = window.setTimeout(() => {
+        hitmarker.classList.remove('show', 'shield', 'shield-break');
+      }, tier === 'kill' || tier === 'shieldBreak' ? 240 : 150);
     },
     flashDamaged(shieldBroken) {
       dmgAlpha = Math.min(1, dmgAlpha + 0.72);
@@ -434,6 +448,16 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         if (lastCookShow) { lastCookShow = false; cookRing.classList.remove('show'); }
         if (lastCookUrgent) { lastCookUrgent = false; cookRing.classList.remove('urgent'); }
         if (lastThrowCooking) { lastThrowCooking = false; throwBadge.classList.remove('cooking'); }
+        if (lastBandShow || lastBandInWin || lastBandSpent) {
+          lastBandShow = false;
+          lastBandInWin = false;
+          lastBandSpent = false;
+          activeReloadBand.classList.remove('show', 'in-window', 'spent');
+        }
+        if (lastReloadResult !== 'none') {
+          lastReloadResult = 'none';
+          reloadRing.classList.remove('perfect', 'jam');
+        }
         return;
       }
 
@@ -500,6 +524,26 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
           lastRingPct = nextPct;
           reloadRing.style.setProperty('--p', nextPct);
         }
+      }
+      const magReloading = reloading && !h.inv.shellReloading && p.alive;
+      if (magReloading !== lastBandShow) { lastBandShow = magReloading; activeReloadBand.classList.toggle('show', magReloading); }
+      const relProg01 = magReloading ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
+      const spent = Boolean(h.inv.activeReloadAttempted);
+      const inWin = magReloading && !spent && relProg01 >= ACTIVE_RELOAD.windowStart && relProg01 <= ACTIVE_RELOAD.windowEnd;
+      if (inWin !== lastBandInWin) { lastBandInWin = inWin; activeReloadBand.classList.toggle('in-window', inWin); }
+      if (spent !== lastBandSpent) { lastBandSpent = spent; activeReloadBand.classList.toggle('spent', spent); }
+      const relRes = magReloading ? (h.inv.activeReloadResult ?? 'none') : 'none';
+      if (relRes !== lastReloadResult) {
+        lastReloadResult = relRes;
+        reloadRing.classList.toggle('perfect', relRes === 'perfect');
+        reloadRing.classList.toggle('jam', relRes === 'jam');
+      }
+      const showMode = activeOnFoot && p.alive && curWeapon !== null && buildKind === null && availableFireModes(curWeapon.id).length > 1;
+      if (showMode !== lastFireModeShow) { lastFireModeShow = showMode; fireModePill.classList.toggle('show', showMode); }
+      if (showMode && h.gunplay.fireMode !== lastFireMode) {
+        lastFireMode = h.gunplay.fireMode;
+        fireModePill.dataset['mode'] = lastFireMode;
+        fireModePill.textContent = `[~] ${fireModeLabel(lastFireMode)}`;
       }
 
       const nextLockHidden = locked || !p.alive || !activeOnFoot;
