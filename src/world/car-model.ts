@@ -26,42 +26,43 @@ export interface CarPaint {
 }
 
 export const CAR_PAINTS: readonly CarPaint[] = [
-  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x7a8594, metalness: 0.56, roughness: 0.22 },
-  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x154aa3, metalness: 0.62, roughness: 0.2 },
-  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xd8dde3, metalness: 0.22, roughness: 0.22 },
-  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0x9c1218, metalness: 0.48, roughness: 0.21 },
-  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.14, roughness: 0.26 },
-  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x151920, metalness: 0.54, roughness: 0.2 },
+  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16 },
+  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.76, roughness: 0.15 },
+  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.28, roughness: 0.16 },
+  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.62, roughness: 0.15 },
+  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.18, roughness: 0.18 },
+  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.68, roughness: 0.14 },
 ];
 
 export const PAINT_STORAGE_KEY = 'rainline.paint';
 
 export const paintById = (id: string | null): CarPaint => CAR_PAINTS.find((paint) => paint.id === id) ?? CAR_PAINTS[0] ?? {
-  id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x7a8594, metalness: 0.56, roughness: 0.22,
+  id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16,
 };
 
 export const CAR_LOOK = {
   url: 'models/car.glb',
   steerAngle: 0.52,
   wheelspinSpeed: 15,
-  environmentScale: 0.94,
-  glassReflection: 0.94,
+  environmentScale: 1.32,
+  glassReflection: 1.38,
+  glassOpacity: 0.60,
   panelGapPaintShare: 0.25,
-  panelGapBase: 0x18191b,
+  panelGapBase: 0x141518,
   headlightEmissive: 6.2,
-  tailEmissive: 1.75,
+  tailEmissive: 1.85,
   brakeIdleEmissive: 0.55,
-  brakeEmissive: 5.4,
+  brakeEmissive: 5.8,
   stopPedalThreshold: 0.05,
   reverseLampSpeed: 0.4,
   tailColour: [1.0, 0.06, 0.02],
   reverseEmissive: 5.6,
   reverseColour: [0.95, 0.98, 1],
-  roughnessFloor: 0.17,
-  glassRoughnessFloor: 0.06,
-  coatRoughnessFloor: 0.16,
-  paintHighlightKnee: 0.62,
-  paintHighlightShoulder: 0.48,
+  roughnessFloor: 0.11,
+  glassRoughnessFloor: 0.03,
+  coatRoughnessFloor: 0.03,
+  paintHighlightKnee: 1.65,
+  paintHighlightShoulder: 1.35,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -170,7 +171,7 @@ function standardMaterials(object: THREE.Object3D, glass: THREE.Object3D[]): THR
   object.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     const materials: THREE.Material[] = Array.isArray(child.material) ? child.material : [child.material];
-    const glazed = materials.every((material) => material.name === 'Glass' && material.transparent);
+    const glazed = materials.every((material) => material.name === 'Glass');
     child.castShadow = !glazed;
     child.receiveShadow = !glazed;
     if (glazed) glass.push(child);
@@ -186,22 +187,9 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   const chassis = new THREE.Group();
   root.add(chassis);
   const wheels: Wheel[] = [];
-  const rotorGeo = new THREE.CylinderGeometry(0.168, 0.168, 0.022, 18).rotateZ(Math.PI / 2);
-  const rotorMat = new THREE.MeshStandardMaterial({ color: 0xa6aeb6, metalness: 0.88, roughness: 0.30 });
-  const caliperGeo = new THREE.BoxGeometry(0.052, 0.115, 0.095);
-  const caliperMat = new THREE.MeshStandardMaterial({ color: 0xb62420, metalness: 0.45, roughness: 0.32 });
   for (const node of [...gltf.scene.children]) {
     if (node.name.startsWith('Wheel')) {
       const spin = node.children.find((child) => child.name.endsWith('_Spin')) ?? node;
-      const sideSign = Math.sign(node.position.x) || 1;
-      const rotor = new THREE.Mesh(rotorGeo, rotorMat);
-      rotor.name = `${node.name}_BrakeRotor`;
-      rotor.position.set(-sideSign * 0.032, 0, 0);
-      spin.add(rotor);
-      const caliper = new THREE.Mesh(caliperGeo, caliperMat);
-      caliper.name = `${node.name}_BrakeCaliper`;
-      caliper.position.set(-sideSign * 0.026, 0.04, node.position.z > 0 ? -0.115 : 0.115);
-      node.add(caliper);
       wheels.push({ pivot: node, spin, front: node.position.z > 0, restY: node.position.y });
       root.add(node);
     } else chassis.add(node);
@@ -224,7 +212,22 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   const named = (name: string): THREE.MeshStandardMaterial[] => materials.filter((material) => material.name === name);
   for (const material of materials) {
     material.roughness = Math.max(material.roughness, material.name === 'Glass' ? CAR_LOOK.glassRoughnessFloor : CAR_LOOK.roughnessFloor);
-    if (material instanceof THREE.MeshPhysicalMaterial) material.clearcoatRoughness = Math.max(material.clearcoatRoughness, CAR_LOOK.coatRoughnessFloor);
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      material.clearcoatRoughness = Math.max(material.clearcoatRoughness, CAR_LOOK.coatRoughnessFloor);
+      if (material.name === 'Glass') {
+        material.transparent = true;
+        material.opacity = CAR_LOOK.glassOpacity;
+        material.roughness = CAR_LOOK.glassRoughnessFloor;
+        material.clearcoat = 1;
+        material.clearcoatRoughness = CAR_LOOK.coatRoughnessFloor;
+        material.ior = 1.52;
+        material.depthWrite = false;
+      }
+      if (material.name === 'Paint') {
+        material.clearcoat = 1;
+        material.clearcoatRoughness = 0.035;
+      }
+    }
   }
   const reflectiveFinishes = ['Paint', 'Glass', 'Chrome', 'Accent', 'Rim', CARBON_SPOILER_MATERIAL].flatMap(named).map((material) => ({
     material, strength: CAR_LOOK.environmentScale * (material.name === 'Glass' ? CAR_LOOK.glassReflection : 1),
@@ -256,9 +259,30 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   }
   const paintMaterials = named('Paint');
   for (const material of paintMaterials) {
-    material.customProgramCacheKey = () => 'coupe-paint-highlight-rolloff';
+    material.customProgramCacheKey = () => 'coupe-paint-metallic-clearcoat';
     material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPaintLocal;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintLocal = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vPaintLocal;
+float paintFlakeHash(vec3 p) {
+  vec3 q = fract(p * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float paintViewDot = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+float paintFlop = pow(max(1.0 - paintViewDot, 0.0), 2.6);
+diffuseColor.rgb *= mix(1.04, 0.72, paintFlop * 0.65);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+float flakeFootprint = length(fwidth(vPaintLocal * 380.0));
+float flakeFade = 1.0 - smoothstep(0.35, 1.6, flakeFootprint);
+float flakeCell = paintFlakeHash(floor(vPaintLocal * 380.0));
+float flakeSparkle = smoothstep(0.76, 0.99, flakeCell) * flakeFade;
+roughnessFactor = clamp(roughnessFactor - flakeSparkle * 0.055, ${CAR_LOOK.roughnessFloor}, 1.0);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 vec3 paintHighlight = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
 #ifdef USE_CLEARCOAT
   paintHighlight += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;

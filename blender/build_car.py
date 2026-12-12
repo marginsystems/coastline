@@ -12,6 +12,7 @@ import car_textures
 from car_door import driver_door
 from car_glass import glass, mirror, remove_aperture_faces
 from car_hatch import hatch
+from car_interior import cabin_interior
 from car_lights import lights
 from car_features import write_features
 from car_body import BODY_SMOOTH_ANGLE, arch_flare, build_shell, cut_arches, cut_openings
@@ -69,7 +70,7 @@ def build_car() -> dict[str, float]:
     surface = Surface(body)
     cargo, aperture = hatch(surface, body, m)
     driver_parts = mirror(1.0, m)
-    parts = [body] + cargo + mirror(-1.0, m) + lights(surface, m) + trim(surface, body, m, driver_parts)
+    parts = [body] + cargo + cabin_interior(m) + mirror(-1.0, m) + lights(surface, m) + trim(surface, body, m, driver_parts)
     door_seal, door_aperture = driver_door(surface, body, m, driver_parts)
     parts.append(door_seal)
     parts += glass(surface, body, m)

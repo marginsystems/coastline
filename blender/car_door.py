@@ -4,6 +4,7 @@ from mathutils import Vector
 from car_body import cut_away
 from car_glass import DOOR_GLASS, SIDE_CUT_DEPTH, SIDE_FRAME, SIDE_GLASS_ROWS, panel, remove_aperture_faces, side_edges
 from car_hatch import weather_seal
+from car_interior import driver_door_card
 from car_materials import Mats
 from car_parts import empty, join, slab
 from car_shape import at
@@ -66,7 +67,7 @@ def driver_door(
     apply_modifiers(moving)
     smooth_by_angle(moving)
 
-    joined = join([moving, *glass, *trim], "DriverDoor")
+    joined = join([moving, *glass, *trim, *driver_door_card(m)], "DriverDoor")
     pivot = empty("DriverDoorPivot", DOOR_HINGE)
     joined.parent = pivot
     joined.location -= Vector(DOOR_HINGE)

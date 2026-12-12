@@ -8,10 +8,13 @@ import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
 import { buildWheelRigFromPieces } from './fleet-wheels.ts';
 
 export const FLEET_LOOK = {
-  environmentIntensity: 1.8,
+  environmentIntensity: 1.55,
   paintMaterials: ['Paint', 'Body'],
   glassMaterial: 'Glass',
-  roughnessFloor: 0.24,
+  roughnessFloor: 0.12,
+  glassRoughness: 0.04,
+  coatWeight: 0.95,
+  coatRoughness: 0.045,
   shadowOpacity: 0.8,
   shadowScale: [1.25, 1.12],
   shadowLift: 0.006,
@@ -180,16 +183,26 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     const geometry = list.length === 1 && list[0] ? list[0] : mergeGeometries(list);
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     const painted = FLEET_LOOK.paintMaterials.some((name) => name === material.name) && material instanceof THREE.MeshStandardMaterial && !material.map;
+    const isGlass = material.name === FLEET_LOOK.glassMaterial;
     if (material instanceof THREE.MeshStandardMaterial) {
       material.envMapIntensity = FLEET_LOOK.environmentIntensity;
-      material.roughness = Math.max(material.roughness, FLEET_LOOK.roughnessFloor);
+      material.roughness = isGlass ? FLEET_LOOK.glassRoughness : Math.max(material.roughness, FLEET_LOOK.roughnessFloor);
+      if (material instanceof THREE.MeshPhysicalMaterial) {
+        if (isGlass) {
+          material.clearcoat = 1;
+          material.clearcoatRoughness = 0.03;
+          material.roughness = FLEET_LOOK.glassRoughness;
+        } else if (painted || FLEET_LOOK.paintMaterials.some((name) => name === material.name)) {
+          material.clearcoat = Math.max(material.clearcoat, FLEET_LOOK.coatWeight);
+          material.clearcoatRoughness = FLEET_LOOK.coatRoughness;
+        }
+      }
       if (painted) material.color.set(0xffffff);
     }
     if (seeThrough) {
       material.transparent = true;
       material.opacity = opacity;
     }
-    const isGlass = material.name === FLEET_LOOK.glassMaterial;
     if (isGlass) glass.push(mesh);
     mesh.castShadow = !isGlass && !seeThrough;
     mesh.receiveShadow = !isGlass && !seeThrough;

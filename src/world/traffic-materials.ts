@@ -8,29 +8,29 @@ export const TRAFFIC_FINISH = {
   trim: 'Trim',
   interior: 'Interior',
   lamps: 'Lamps',
-  paintMetalness: 0.4,
-  servicePaintMetalness: 0.16,
-  paintRoughness: 0.33,
-  busRoughness: 0.37,
-  coatRoughness: 0.18,
-  coatWeight: 0.73,
-  glassColour: 0x101721,
-  mappedGlassColour: 0x788794,
-  glassRoughness: 0.13,
+  paintMetalness: 0.62,
+  servicePaintMetalness: 0.24,
+  paintRoughness: 0.19,
+  busRoughness: 0.28,
+  coatRoughness: 0.05,
+  coatWeight: 0.96,
+  glassColour: 0x0b1018,
+  mappedGlassColour: 0x52606e,
+  glassRoughness: 0.045,
   rubberMetalness: 0.035,
   rubberRoughness: 0.84,
-  rimMetalness: 0.76,
-  trimMetalness: 0.11,
-  mappedTrimMetalness: 0.78,
-  trimRoughness: 0.58,
-  mappedTrimRoughness: 0.83,
+  rimMetalness: 0.88,
+  trimMetalness: 0.14,
+  mappedTrimMetalness: 0.82,
+  trimRoughness: 0.52,
+  mappedTrimRoughness: 0.72,
   interiorRoughness: 0.92,
-  lensRoughness: 0.23,
-  lensEmission: 0.68,
-  paintReflection: 0.65,
-  glassReflection: 0.51,
-  trimReflection: 0.43,
-  lensReflection: 0.45,
+  lensRoughness: 0.14,
+  lensEmission: 0.82,
+  paintReflection: 1.18,
+  glassReflection: 1.32,
+  trimReflection: 0.56,
+  lensReflection: 0.72,
   otherMetalnessCeiling: 0.35,
   otherRoughnessFloor: 0.45,
 } as const;
@@ -53,7 +53,11 @@ export function tuneTrafficMaterial(material: THREE.Material): MaterialFinish {
       material.opacity = 1;
       material.roughness = TRAFFIC_FINISH.glassRoughness;
       material.depthWrite = true;
-      if (physical) physical.transmission = 0;
+      if (physical) {
+        physical.transmission = 0;
+        physical.clearcoat = 1;
+        physical.clearcoatRoughness = 0.035;
+      }
       return { painted: false, strength: TRAFFIC_FINISH.glassReflection };
     case TRAFFIC_FINISH.tyre:
       material.metalness = material.metalnessMap ? TRAFFIC_FINISH.rimMetalness : TRAFFIC_FINISH.rubberMetalness;

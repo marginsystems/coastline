@@ -32,6 +32,7 @@ class Mats:
     paint: bpy.types.Material
     glass: bpy.types.Material
     trim: bpy.types.Material
+    leather: bpy.types.Material
     panel_gap: bpy.types.Material
     tyre: bpy.types.Material
     rotor: bpy.types.Material
@@ -141,9 +142,10 @@ def spoiler_carbon(files: dict[str, Path]) -> bpy.types.Material:
 
 def make_materials(files: dict[str, Path]) -> Mats:
     return Mats(
-        paint=material("Paint", PAINT_DEFAULT, 0.45, 0.24, coat=1.0, coat_roughness=0.14),
-        glass=material("Glass", (0.003, 0.005, 0.008), 0.0, 0.15, coat=0.78, coat_roughness=0.14),
+        paint=material("Paint", PAINT_DEFAULT, 0.45, 0.24, coat=1.0, coat_roughness=0.04),
+        glass=material("Glass", (0.008, 0.013, 0.018), 0.0, 0.04, coat=1.0, coat_roughness=0.03),
         trim=material("Trim", (0.018, 0.019, 0.022), 0.08, 0.48),
+        leather=material("Leather", (0.036, 0.035, 0.038), 0.02, 0.62, coat=0.12, coat_roughness=0.42),
         panel_gap=material("PanelGap", (0.13, 0.145, 0.17), 0.12, 0.38),
         tyre=mapped_surface("Tyre", files["tyre_rubber"], files["tyre_normal"], 0.02, 0.84, 0.8),
         rotor=mapped_surface("BrakeRotor", files["rotor_steel"], files["rotor_normal"], 0.78, 0.38, 0.65),

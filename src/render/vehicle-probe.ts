@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const PROBE = {
   layer: 2,
-  size: 64,
+  size: 128,
   near: 0.16,
   far: 1500,
   height: 0.86,
