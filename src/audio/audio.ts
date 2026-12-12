@@ -42,6 +42,12 @@ export const MIX = {
   heavyRainStart: 0.55,
   heavyRainShare: 0.55,
   tunnelWindKeep: 0.45,
+  windBoostGain: 0.28,
+  windAirGain: 0.22,
+  windBaseRate: 0.78,
+  windSpeedRate: 0.56,
+  windBoostRate: 0.16,
+  windSpeedExponent: 1.7,
   speedRef: 70,
   skidSpeedRef: 14,
   gravelSpeedRef: 20,
@@ -143,6 +149,20 @@ export function computeSurfaceLoops(
     roadWet: grounded && frame.onRoad ? MIX.road * speed01 * frame.rain : 0,
     gravel: grounded && !frame.onRoad ? MIX.gravel * clamp01(frame.speed / MIX.gravelSpeedRef) : 0,
   };
+}
+
+export function computeWindLoop(
+  frame: Pick<AudioFrame, 'racing' | 'speed' | 'boosting' | 'airborne' | 'shelter'>,
+): { readonly volume: number; readonly rate: number } {
+  if (!frame.racing) return { volume: 0, rate: MIX.windBaseRate };
+  const speed01 = clamp01(frame.speed / MIX.speedRef);
+  const shelter = clamp01(frame.shelter ?? 0);
+  const windShelter = 1 - shelter * (1 - MIX.tunnelWindKeep);
+  const boostScale = frame.boosting ? 1 + MIX.windBoostGain : 1;
+  const airScale = frame.airborne ? 1 + MIX.windAirGain * speed01 : 1;
+  const volume = MIX.wind * (speed01 ** MIX.windSpeedExponent) * windShelter * boostScale * airScale;
+  const rate = MIX.windBaseRate + speed01 * MIX.windSpeedRate + (frame.boosting ? MIX.windBoostRate : 0);
+  return { volume, rate };
 }
 
 export function createAudio(): GameAudio {
@@ -361,8 +381,8 @@ export function createAudio(): GameAudio {
       const heavyRain = clamp01((frame.rain - MIX.heavyRainStart) / (1 - MIX.heavyRainStart));
       setLoop('rain-loop', MIX.rain * frame.rain);
       setLoop('rain-heavy-loop', MIX.rain * MIX.heavyRainShare * heavyRain);
-      const windShelter = 1 - shelter * (1 - MIX.tunnelWindKeep);
-      setLoop('wind-loop', frame.racing ? MIX.wind * speed01 * speed01 * windShelter : 0, 0.8 + speed01 * 0.5);
+      const wind = computeWindLoop(frame);
+      setLoop('wind-loop', wind.volume, wind.rate);
       setLoop('road-wet-loop', surface.roadWet, 0.8 + speed01 * 0.5);
       setLoop('gravel-loop', surface.gravel, 0.8 + speed01 * 0.6);
       setLoop('scrape-loop', frame.racing && frame.wallContact ? MIX.scrape * clamp01(frame.speed / MIX.scrapeSpeedRef) : 0, 0.8 + speed01 * 0.5);

@@ -263,6 +263,14 @@ export const COMBAT_SFX_TUNE = {
   boltLockDur: 0.042,
   boltLockVol: 0.125,
   boltLockNoiseCutoff: 3800,
+  thumpFreqA: 96,
+  thumpFreqB: 34,
+  thumpDur: 0.095,
+  thumpHardDur: 0.145,
+  thumpBaseVol: 0.19,
+  thumpNoiseCutoff: 390,
+  thumpNoiseVolScale: 0.65,
+  thumpMinIntervalMs: 90,
 } as const;
 
 export interface LowAmmoCue {
@@ -326,6 +334,7 @@ export interface CombatSfx {
   playGarageRepair(): void;
   playBulletImpact?(surface: BulletSurface, distance: number): void;
   playShellClink?(surface: Surface): void;
+  playSuspensionThump?(intensity: number, hardLanding?: boolean): void;
 }
 
 export function createCombatSfx(): CombatSfx {
@@ -335,6 +344,7 @@ export function createCombatSfx(): CombatSfx {
   let lastPickupMs = -Infinity;
   let lastImpactMs = -Infinity;
   let lastClinkMs = -Infinity;
+  let lastThumpMs = -Infinity;
 
   const ensure = (): AudioContext | null => {
     if (muted || volume <= 0.001) return null;
@@ -752,6 +762,18 @@ export function createCombatSfx(): CombatSfx {
       const jitter = 0.94 + Math.random() * 0.14;
       tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur, COMBAT_SFX_TUNE.shellClinkVol, 'sine', 0);
       tone(COMBAT_SFX_TUNE.shellClinkFreqA * jitter * 1.05, COMBAT_SFX_TUNE.shellClinkFreqB * jitter, COMBAT_SFX_TUNE.shellClinkDur * 0.85, COMBAT_SFX_TUNE.shellClinkVol * 0.55, 'sine', COMBAT_SFX_TUNE.shellClinkBounceDelay);
+    },
+    playSuspensionThump(intensity, hardLanding = false) {
+      if (!Number.isFinite(intensity) || intensity <= 0) return;
+      const now = performance.now();
+      if (now - lastThumpMs < COMBAT_SFX_TUNE.thumpMinIntervalMs) return;
+      lastThumpMs = now;
+      const lvl = Math.max(COMBAT_SFX_TUNE.landMinIntensity, Math.min(1, intensity));
+      const dur = hardLanding ? COMBAT_SFX_TUNE.thumpHardDur : COMBAT_SFX_TUNE.thumpDur;
+      const vol = COMBAT_SFX_TUNE.thumpBaseVol * lvl;
+      const jitter = COMBAT_SFX_TUNE.stepJitterMin + Math.random() * COMBAT_SFX_TUNE.stepJitterSpan;
+      tone(COMBAT_SFX_TUNE.thumpFreqA * jitter, COMBAT_SFX_TUNE.thumpFreqB, dur, vol, 'sine');
+      noise(dur * COMBAT_SFX_TUNE.landNoiseVolScale, vol * COMBAT_SFX_TUNE.thumpNoiseVolScale, COMBAT_SFX_TUNE.thumpNoiseCutoff * jitter);
     },
   };
 }

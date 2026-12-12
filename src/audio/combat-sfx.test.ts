@@ -26,6 +26,8 @@ test('combat sfx handles surface bullet impacts and shell clinks safely without 
   assert.doesNotThrow(() => sfx.playShellClink?.('road'));
   assert.doesNotThrow(() => sfx.playShellClink?.('sand'));
   assert.doesNotThrow(() => sfx.playShot('ar', 0, 0.85, true));
+  assert.doesNotThrow(() => sfx.playSuspensionThump?.(0.6, false));
+  assert.doesNotThrow(() => sfx.playSuspensionThump?.(1, true));
 });
 
 test('lowAmmoCue stays silent on healthy mags, scales across the final 25%, and flags empty bolt-lock', () => {
