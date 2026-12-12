@@ -15,7 +15,7 @@ export const TOWN = {
   allRedSeconds: 1.5,
   walkSeconds: 12.5,
   clearSeconds: 4,
-  crossWidth: 3.6,
+  crossWidth: 3.6, sidewalkPad: 25,
   curbHeight: 0.17,
   curbWidth: 0.24,
   sidewalkWidth: 4,

@@ -1,3 +1,4 @@
+import { guideAssembly, highwayRails } from './highway-rails.ts';
 import { SIDEWALK } from './street-dimensions.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { SPEED_TRAPS } from '../speed-traps.ts';
@@ -55,7 +56,8 @@ function crossingFixtures(world: PlacementWorld, crossings: readonly Crossing[])
   }));
   const guide = (point: Crossing, lateral: number, along: number) => {
     const at = crossingPoint(point, lateral, along - Math.sign(along) * SIDEWALK.guideOffset);
-    return body('guide-sign', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.guide);
+    const pole = body('guide-sign', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.guide);
+    return guideAssembly(pole, Math.sign(along), SIDEWALK.guideOffset);
   };
   const guides = crossings.slice(0, 3).map((point) => guide(point, -point.road.halfWidth - SIDEWALK.guideFromRoad, SIDEWALK.guideAlong));
   for (const [at, direction] of HIGHWAY_GUIDES.positions) {
@@ -102,6 +104,11 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
     if ('halfWidth' in item) reserve(item);
     else clearAround(item, item.kind === 'tree' ? item.radius : 0.25);
   }
+  const rails = highwayRails(world.loop, crossings).filter(({ prop }) => !occupied(prop));
+  for (const { prop } of rails) {
+    reserve(prop);
+    obstacles.push(prop);
+  }
   const raw = planStreetRealism(world);
   for (const well of raw.treeWells) clearAround(well, SIDEWALK.treeWell);
   const palms = planPalmSpots(world).filter((p) => {
@@ -144,5 +151,5 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
   const racks = place(planMalibuSurfRacks(world, planters), 'surf-rack', ({ scale }) =>
     [SURF_RACK_PROPS.halfWidth * scale, SIDEWALK.rackHeight * scale, SURF_RACK_PROPS.halfDepth * scale]);
   const delineators = place(planDelineators(world).map((p) => ({ ...p, y: DELINEATORS.y })), 'delineator', SIDEWALK.marker);
-  return { street, planters, racks, palms, delineators, signals, guides, cameras, bollards };
+  return { street, rails, planters, racks, palms, delineators, signals, guides, cameras, bollards };
 }

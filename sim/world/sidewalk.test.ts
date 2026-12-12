@@ -31,7 +31,7 @@ test('each freestanding sidewalk placement owns a registered collision body with
     }
   }
   for (const item of [...layout.planters, ...layout.racks, ...layout.delineators, ...planShopStreet(world).patio]) check(item.prop);
-  for (const p of [...layout.signals.flat(), ...layout.guides, ...layout.cameras, ...layout.bollards]) check(p);
+  for (const p of [...layout.rails.map(r => r.prop), ...layout.signals.flat(), ...layout.guides, ...layout.cameras, ...layout.bollards]) check(p);
   assert.ok(checked.size > 7000);
   for (const palm of layout.palms) {
     assert.ok(world.scenery.obstacles.some((o) => o.kind === 'tree' && o.x === palm.x && o.z === palm.z));

@@ -54,7 +54,7 @@ test('every rendered street placement is a building, and each street collider ha
     ...s.signals.flat(), ...s.cameras, ...s.bollards, ...s.guides,
     ...[...street.signs, ...street.pedSigns, ...street.flags, ...street.benches, ...street.meters,
       ...street.mailboxes, ...street.fencePosts, ...street.aFrames, ...street.newsboxes, ...street.utilities,
-      ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
+      ...s.rails, ...s.delineators, ...s.racks, ...s.planters, ...planShopStreet(world).patio].map((item) => item.prop),
   ]);
   for (const prop of loose) {
     if (market.has(prop)) continue;

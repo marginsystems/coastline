@@ -190,7 +190,8 @@ export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: 
 export function obstacleIndexBounds(obstacle: StreetObstacle): ReturnType<typeof obstacleBounds> {
   const bounds = obstacleBounds(obstacle);
   const reach = obstacle.kind === 'hydrant' ? HYDRANT_FALL.reach : obstacle.kind === 'beach-barrel' ? BARREL_FALL.reach
-    : obstacle.kind === 'loose' || obstacle.kind === 'bin' ? LOOSE_PROPS.indexPadding + obstacle.height + obstacle.halfLength + obstacle.halfWidth : 0;
+    : obstacle.kind === 'loose' || obstacle.kind === 'bin' ? LOOSE_PROPS.indexPadding +
+      (obstacle.kind === 'loose' && obstacle.sweepRadius || obstacle.height + obstacle.halfLength + obstacle.halfWidth) : 0;
   if (reach) {
     bounds.minX -= reach;
     bounds.maxX += reach;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { fixtureOutput, highwaySignSample, HIGHWAY_GUIDES, lampProfile, TOWN_FIXTURES } from '../../../sim/world/town-fixtures.ts';
-import { roadIndexAt, roadSample, type Road } from '../../../sim/world/roads.ts';
+import type { Road } from '../../../sim/world/roads.ts';
 import { crossingPoint, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
@@ -19,15 +19,11 @@ export const VIADUCT = {
   lightPanels: [-0.66, 0, 0.62],
   stairs: 32,
   stairRun: 0.29,
-  railStagger: 0.02,
   stairWidth: 1.58,
   fenceEvery: 1.54,
   poolGain: 0.045,
   fixtureGain: 0.783,
   fixtureUnlit: 0.048,
-  railApproach: 63,
-  postEvery: 3.85,
-  edgeMarkerEvery: 15.4,
 } as const;
 
 export interface HighwayBoard {
@@ -118,8 +114,8 @@ export function viaductParts(bridge: Crossing): ViaductParts {
   return materials;
 }
 
-export function highwayApproaches(road: Road): { rails: BoxPlacement[]; markers: BoxPlacement[]; boards: HighwayBoard[] } {
-  const rails: BoxPlacement[] = [], markers: BoxPlacement[] = [], boards: HighwayBoard[] = [];
+export function highwayApproaches(road: Road): { boards: HighwayBoard[] } {
+  const boards: HighwayBoard[] = [];
   for (const [index, [at, direction]] of HIGHWAY_GUIDES.positions.entries()) {
     const side = -direction;
     const sign = highwaySignSample(road, at, direction);
@@ -129,19 +125,8 @@ export function highwayApproaches(road: Road): { rails: BoxPlacement[]; markers:
       title: index === 2 ? 'PACIFIC COAST HIGHWAY' : 'MALIBU PIER',
       subtitle: index === 2 ? 'SOUTH  •  HARBOR DISTRICT' : 'PIER ACCESS  •  COASTAL PARKING',
     });
-    for (let q = -VIADUCT.railApproach; q < VIADUCT.railApproach; q += VIADUCT.postEvery) {
-      const sample = roadSample(road, roadIndexAt(road, at + q));
-      const shot: Crossing = { ...sample, road, offset: 0 };
-      const verge = side * (road.halfWidth + 1.3);
-      rails.push(part(shot, verge, 0, 0.42, [0.16, 0.84, 0.15]));
-      const step = Math.round(q / VIADUCT.postEvery) % 2 === 0 ? 0 : VIADUCT.railStagger;
-      rails.push(part(shot, verge, VIADUCT.postEvery / 2, 0.6, [0.17 - step, 0.19 + step, VIADUCT.postEvery + 0.07]));
-      if (Math.round(q / VIADUCT.postEvery) % Math.round(VIADUCT.edgeMarkerEvery / VIADUCT.postEvery) === 0) {
-        markers.push(part(shot, verge, 0, 0.75, [0.13, 0.13, 0.19]));
-      }
-    }
   }
-  return { rails, markers, boards };
+  return { boards };
 }
 
 export function buildViaduct(bridge: Crossing): { group: THREE.Group; overlays: THREE.Object3D[]; update(seconds: number): void } {

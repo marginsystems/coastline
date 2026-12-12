@@ -659,7 +659,8 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     }
     const loose = (obstacle.kind === 'loose' || obstacle.kind === 'bin') && world.looseMotions.get(obstacle);
     if (obstacle.kind === 'loose' || obstacle.kind === 'bin') {
-      const reach = radius + obstacle.halfWidth + obstacle.halfLength + (loose ? obstacle.height + obstacle.halfWidth + obstacle.halfLength : 0);
+      const span = obstacle.halfWidth + obstacle.halfLength;
+      const reach = radius + (obstacle.kind === 'loose' && obstacle.sweepRadius || span + (loose ? obstacle.height + span : 0));
       if (Math.abs((loose ? loose.x : obstacle.x) - x) > reach || Math.abs((loose ? loose.z : obstacle.z) - z) > reach) return;
     }
     if (loose || (obstacle.kind === 'loose' && obstacle.parts)) {

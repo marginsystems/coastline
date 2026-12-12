@@ -28,7 +28,7 @@ export const LOOSE_PROPS = {
   masses: {
     'parked-sedan': 1260, 'wheel-stop': 34, 'concrete-planter': 860,
     lifeguard: 980, 'fallen-log': 83,
-    'pier-rail': 66, 'pier-light': 85,
+    guardrail: 62, 'pier-rail': 66, 'pier-light': 85,
     'beach-panel': 61, 'cedar-planter': 92, 'picnic-table': 71, 'picnic-bench': 27,
     gondola: 156, 'produce-stand': 96, checkout: 142, 'ice-chest': 146, 'water-pallet': 360, 'wood-pallet': 210,
     'cart-bay': 490, 'cart-return': 109, trolley: 22, 'lot-light': 132, 'market-sign': 155,
@@ -52,6 +52,7 @@ export interface LoosePart {
 
 export interface LooseProp {
   readonly release?: Release;
+  readonly sweepRadius?: number;
   readonly parts?: readonly LoosePart[];
   readonly kind: 'loose';
   readonly model: LooseModel;
@@ -151,9 +152,10 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
   if (tiltShare > 0) {
     const long = Math.max(prop.halfLength, prop.halfWidth);
     const short = Math.min(prop.halfLength, prop.halfWidth);
-    const broad = long * 2 > prop.height * LOOSE_PROPS.unstableAspect && long > short * LOOSE_PROPS.unstableAspect;
+    const guide = prop.kind === 'loose' && prop.model === 'guide-sign';
+    const broad = guide || long * 2 > prop.height * LOOSE_PROPS.unstableAspect && long > short * LOOSE_PROPS.unstableAspect;
     const turn = broad ? M.PI : M.PI / 2;
-    const offset = broad && long === prop.halfLength ? M.PI / 2 : 0;
+    const offset = !guide && broad && long === prop.halfLength ? M.PI / 2 : 0;
     const angle = M.atan2(motion.fallX, motion.fallZ) - motion.yaw - offset;
     const settle = dt / Math.max(dt, LOOSE_PROPS.toppleSeconds - motion.elapsed + dt);
     motion.yaw += (angle - Math.round(angle / turn) * turn) * settle;
@@ -186,7 +188,15 @@ export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
   if (!motion) return orientedBox({ x: prop.x, y: prop.y + halfHeight, z: prop.z }, spin, prop.halfWidth, halfHeight, prop.halfLength);
   const reach = hullReach({ yaw, halfWidth: prop.halfWidth, halfLength: prop.halfLength }, motion.fallX, motion.fallZ);
   const along = reach - reach * M.cos(tilt) + halfHeight * M.sin(tilt);
-  const up = reach * M.sin(tilt) + halfHeight * M.cos(tilt);
+  let up = reach * M.sin(tilt) + halfHeight * M.cos(tilt);
+  if (prop.kind === 'loose' && prop.model === 'guide-sign' && prop.parts) {
+    const dx = M.cos(yaw) * motion.fallX - M.sin(yaw) * motion.fallZ;
+    const dz = M.sin(yaw) * motion.fallX + M.cos(yaw) * motion.fallZ;
+    for (const { x, y, z, size } of prop.parts) {
+      const lateral = x * dx + z * dz + (Math.abs(dx) * size[0] + Math.abs(dz) * size[2]) / 2;
+      up = Math.max(up, lateral * M.sin(tilt) + (size[1] / 2 - y) * M.cos(tilt));
+    }
+  }
   const half = M.sin(tilt / 2);
   const lean: Rotation = { x: motion.fallZ * half, y: 0, z: -motion.fallX * half, w: M.cos(tilt / 2) };
   return orientedBox(
