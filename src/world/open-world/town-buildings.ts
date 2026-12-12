@@ -29,7 +29,7 @@ import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
 import type { BalconyDoor } from './coastal-people.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
-import { windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
+import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 import { coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
@@ -310,7 +310,11 @@ function facade(
         entrance(add, u, base, home ? 1.1 : Math.min(w * 0.7, 2.3), home?.door ?? hood, home?.trim ?? stone, !home);
         continue;
       }
-      if (!retail && !glazed(floor, column)) continue;
+      if (!retail && !glazed(floor, column)) {
+        const ribbon = upperRibbon(character, glazed, floor, column, bays, bay, floorHeight);
+        if (ribbon) add('glass', u, ribbon.y, ribbon.outset, ribbon.size, ribbon.tint);
+        continue;
+      }
       const balcony = front && floor > 0 && (kind === 'house' || kind === 'shop' || (kind === 'tower' && floor <= 2))
         && (column + Math.floor(tone * 7)) % 3 !== 0;
       const resident = balcony && (kind === 'house' || kind === 'shop') && floor === 1 && w > 2.15
@@ -417,11 +421,9 @@ export function detailEnds(reach: number): { readonly facade: number; readonly r
   const middle = BUILDINGS.detailFadeMetres / 2;
   return { facade: reach + middle, rooms: Math.min(BUILDINGS.windowReach, reach * BUILDINGS.windowReachShare) + middle };
 }
-
 export function detailUploaded(edgeDistance: number, end: number): boolean {
   return edgeDistance < end + BUILDINGS.refreshMetres;
 }
-
 export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [], balconies: BalconyDoor[] = [];
   const plan: SkylinePlan = { boxes: [], streetBlocks: [], spires: [], billboards: [] };
@@ -690,7 +692,6 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         markBroken(pane);
         const other = windowParts.get(pane);
         if (other) markBroken(other);
-
         const nx = Math.sin(pane.yaw), nz = Math.cos(pane.yaw);
         const [width, height] = pane.size;
         const bottom = pane.y - height / 2;

@@ -13,6 +13,7 @@ export const WINDOW_PLAN = {
   punchedWidth: 0.44,
   punchedHeight: 0.6,
   ventShare: 0.5,
+  transom: { blankRun: 3, span: 0.79, rise: 0.46, lift: 0.055, inset: 0.055, thickness: 0.066, bronze: 0x587179, blue: 0x547791 },
 } as const;
 
 export type WindowAt = (floor: number, column: number) => boolean;
@@ -75,4 +76,14 @@ export function glazedShare(plan: WindowAt, floors: number, bays: number): numbe
   let open = 0;
   for (let floor = 0; floor < floors; floor++) for (let column = 0; column < bays; column++) if (plan(floor, column)) open++;
   return floors * bays === 0 ? 0 : open / (floors * bays);
+}
+
+export function upperRibbon(character: FacadeCharacter, glazed: WindowAt, floor: number, column: number, bays: number, bay: number, floorHeight: number) {
+  const t = WINDOW_PLAN.transom;
+  if (floor < 1 || bays < t.blankRun || (character !== 'curtain' && character !== 'punched')) return null;
+  const start = Math.max(0, Math.min(bays - t.blankRun, column - 1));
+  for (let i = start; i < start + t.blankRun; i++) if (glazed(floor, i)) return null;
+  const y = (floor + 0.5 + t.lift) * floorHeight;
+  const size: [number, number, number] = [bay * t.span, floorHeight * t.rise, t.thickness];
+  return { y, size, outset: t.inset, tint: character === 'curtain' ? t.blue : t.bronze };
 }

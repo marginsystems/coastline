@@ -37,6 +37,31 @@ const WINDOW_MATERIAL = {
   minPaneEnergy: 0.42,
 } as const;
 
+const CASEMENT = `
+float sashLine(float d, float w, float pixels) {
+  return clamp((min(d + pixels * 0.5, w) - max(d - pixels * 0.5, -w)) / max(0.0001, pixels), 0.0, 1.0);
+}
+vec3 sash(vec3 light, vec2 uv, vec2 size, vec2 footprint, float day) {
+  vec2 p = uv * size;
+  vec2 edge = min(p, size - p);
+  vec2 pixels = max(footprint * size, vec2(0.0001));
+  float lights = clamp(floor(size.x / 1.34 + 0.54), 1.0, 7.0);
+  float metre = size.x / lights;
+  float x = (fract(uv.x * lights + 0.5) - 0.5) * metre;
+  float seam = sashLine(x, 0.033, pixels.x);
+  float opening = size.y - p.y - 0.35;
+  float vent = sashLine(opening, 0.028, pixels.y) * step(1.24, size.y);
+  float rim = max(sashLine(edge.x, 0.073, pixels.x), sashLine(edge.y, 0.073, pixels.y));
+  float fit = smoothstep(0.64, 1.0, min(size.x, size.y)) * (1.0 - smoothstep(0.20, 0.63, max(pixels.x, pixels.y)));
+  float flash = max(sashLine(x - 0.025, 0.007, pixels.x), sashLine(edge.y - 0.057, 0.011, pixels.y));
+  vec3 anodized = vec3(0.021, 0.025, 0.028) * (0.28 + 0.72 * day);
+  vec3 reveal = mix(light, anodized, max(max(rim, vent), seam) * 0.97);
+  float valance = smoothstep(-0.06, 0.035, opening);
+  reveal *= 0.71 + 0.29 * valance;
+  return mix(light, reveal + day * flash * vec3(0.15, 0.165, 0.18), fit);
+}
+`;
+
 const SUN_LITERAL = `vec3(${TOWN_SUN.map((c) => c.toFixed(6)).join(', ')})`;
 
 const INTERIOR_ROOM_GLSL = `
@@ -192,6 +217,7 @@ varying vec3 vPaneFacing;
 varying vec2 vPaneMetres;
 uniform float uPaneDay;
 ${paneActivityFragment}
+${CASEMENT}
 float paneHash(vec3 p){ return fract(sin(dot(p, vec3(41.7, 87.6, 289.3))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 paneTint = diffuseColor.rgb;
@@ -245,6 +271,7 @@ totalEmissiveRadiance *= (1.0 - vPaneBroken) * roomLamp * frameFade * mix(1.0, 0
 if (vPaneBroken < 0.5 && vRoomActivity > 0.5) totalEmissiveRadiance += windowActivity(uPaneSeconds, roomSeed) * frameFade * (1.0 - paneSoftening) * (1.0 - fresnel * 0.55);`)
       .replace('#include <opaque_fragment>', `vec3 paneFinal = mix(roomRadiance, glassRefl, glassShare) * mix(0.38, 1.0, frameFade);
 outgoingLight = (outgoingLight - totalEmissiveRadiance) * mix(0.24, 0.74, treatCoverage) + totalEmissiveRadiance + paneFinal * (1.0 - vPaneBroken * 0.85);
+outgoingLight = sash(outgoingLight, vPaneUv, vPaneMetres, paneFootprint, uPaneDay);
 #include <opaque_fragment>`);
   };
   const glass = new THREE.MeshStandardMaterial({ roughness: WINDOW_MATERIAL.glassRoughness[0], metalness: 0.04, envMapIntensity: 0.68 });
@@ -273,7 +300,8 @@ vGlassWorld = (modelMatrix * glassPos).xyz;
 vGlassCentre = (modelMatrix * glassCentre).xyz;
 vGlassNormal = normalize(mat3(modelMatrix) * glassNorm);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uPaneDay;\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nflat varying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityFragment}`)
+      .replace('#include <common>', `#include <common>\nuniform float uPaneDay;\nvarying vec2 vGlassUv;\nvarying vec3 vGlassWorld;\nvarying vec3 vGlassNormal;\nflat varying vec3 vGlassCentre;\nvarying vec2 vPaneMetres;\n${paneActivityFragment}
+${CASEMENT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 paneTint = diffuseColor.rgb;
 vec3 glassView = normalize(cameraPosition - vGlassWorld);
@@ -333,6 +361,7 @@ if (vPaneBroken < 0.5) {
 }`)
       .replace('#include <opaque_fragment>', `vec3 glassFinal = mix(mix(interiorTone * lintelShade, glassRefl * mix(vec3(1.0), paneTint, 0.22), glassMix), glassRefl * 0.48, glassSoftening) * mix(0.32, 1.0, frameEdge);
 outgoingLight = (outgoingLight - totalEmissiveRadiance) * mix(0.20, 0.70, treatCoverage) + totalEmissiveRadiance + glassFinal * (1.0 - vPaneBroken * 0.85);
+outgoingLight = sash(outgoingLight, vGlassUv, vPaneMetres, glassFootprint, uPaneDay);
 #include <opaque_fragment>`);
   };
   const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });

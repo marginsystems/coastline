@@ -137,6 +137,16 @@ void main(){
 const WARM_DIM = 'vec3(1.0, 0.6, 0.28)';
 const WARM_BRIGHT = 'vec3(1.0, 0.85, 0.64)';
 const COOL_OFFICE = 'vec3(0.74, 0.87, 1.0)';
+const SUN_SCREEN = {
+  filter: [0.29, 0.78],
+  column: 0.032,
+  head: 0.051,
+  cap: 0.025,
+  gap: 0.013,
+  blind: 0.36,
+  glazing: 0.75,
+} as const;
+
 const SKYLINE_WINDOW_FILTER = { cellFootprint: [0.09, 0.3], meanOfficeLights: 0.52, paneEnergy: 0.30 } as const;
 const SKYLINE_REVEAL = { frameShade: 0.45, headShadow: 0.16, headShadowDepth: 0.5, sillLight: 1.35 } as const;
 
@@ -308,7 +318,37 @@ void main(){
     vec3 glassTint = mix(vec3(0.84, 0.92, 1.0), skin, 0.14);
     vec3 glassTone = mix(interior, reflectedSky * glassTint, clamp(0.16 + fresnel * 0.76, 0.0, 0.90));
     glassTone *= (0.76 + 0.24 * mullion) * lintel;
-    vec3 dayFacade = mix(mix(dayWall, revealTint, pane * facade), glassTone, glaze * facade);
+    vec2 footprint = soft / 1.2;
+    float resolution = 1.0 - smoothstep(${SUN_SCREEN.filter.join(', ')}, max(footprint.x, footprint.y));
+    float windowHalf = max(0.0, 0.5 - jamb);
+    float glassHalf = max(0.0, windowHalf - inset * 0.6);
+    float centreY = (head + sill) * 0.5, halfY = (head - sill) * 0.5;
+    float cut = stripeCoverage(abs(f.x - 0.5), windowHalf, footprint.x)
+      * stripeCoverage(abs(f.y - centreY), halfY, footprint.y);
+    float faceGlass = stripeCoverage(abs(f.x - 0.5), glassHalf, footprint.x)
+      * stripeCoverage(abs(f.y - centreY), halfY - inset * 0.32, footprint.y);
+    float aperture = (1.0 - blank) * (1.0 - utility);
+    float faceDetail = resolution * (1.0 - vRoof);
+    float soffit = stripeCoverage(abs(f.y - head), ${SUN_SCREEN.head}, footprint.y);
+    float sillCap = stripeCoverage(abs(f.y - sill + 0.014), ${SUN_SCREEN.cap}, footprint.y);
+    float course = stripeCoverage(abs(f.y - 0.067), ${SUN_SCREEN.gap}, footprint.y);
+    float jambShade = stripeCoverage(abs(f.x - jamb), ${SUN_SCREEN.column}, footprint.x);
+    float joint = stripeCoverage(abs(f.x - 0.5), 0.019, footprint.x);
+    float strip = stripeCoverage(abs(f.y - head + 0.14), 0.011, footprint.y);
+    float ribs = max(joint * step(0.24, windowHalf), strip * step(1.5, vFacadeStyle));
+    float fin = stripeCoverage(abs(f.x - 0.06), 0.044, footprint.x) * step(0.5, vFacadeStyle);
+    vec3 bronze = mix(vec3(0.11, 0.085, 0.068), vec3(0.067, 0.094, 0.113), floorSeed);
+    vec3 coolGlass = mix(glassTone, reflectedSky * vec3(0.17, 0.26, 0.32), ${SUN_SCREEN.blind} * (1.0 - blind * 0.65));
+    coolGlass *= mix(0.70, 1.12, smoothstep(0.16, 0.94, f.y)) * mix(0.84, 1.0, roomSeed);
+    float averagePane = clamp((1.0 - vOpening.x * 2.0) * (vOpening.z - vOpening.y) * mix(0.84, 0.51, vPunched), 0.0, 1.0);
+    vec3 uniformWall = mix(dayWall, vec3(0.075, 0.098, 0.118), averagePane * (1.0 - vRoof));
+    vec3 formed = dayWall * (1.0 - 0.24 * course - 0.27 * fin) * mix(0.93, 1.02, wingSeed);
+    formed *= 1.0 - aperture * (soffit * 0.26 + 0.23 * jambShade * up);
+    formed += sillCap * across * aperture * dayWall * 0.41;
+    vec3 casing = mix(revealTint, bronze, ${SUN_SCREEN.glazing});
+    vec3 elevation = mix(formed, casing, cut * aperture);
+    elevation = mix(elevation, mix(coolGlass, bronze * 0.55, ribs), faceGlass * aperture);
+    vec3 dayFacade = mix(uniformWall, elevation, faceDetail);
     #ifdef MALIBU_TOWERS
       float direct = max(dot(vNormalWorld, vec3(${TOWN_SUN.map((component) => component.toFixed(6)).join(', ')})), 0.0);
       float fallback = 0.23 + direct * 0.8;
