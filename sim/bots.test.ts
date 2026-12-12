@@ -192,18 +192,21 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   assert.ok(sawFire && sawPause, 'AR bot should cycle between controlled fire bursts and breath pauses');
 
   bot.player.hp = 30;
-  bot.healCooldown = 0;
+  bot.healCooldown = 5;
   bot.thinkTimer = 0;
   const woundedFrame = botThink(bot, midTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
-  assert.notEqual(woundedFrame.b & BTN.BACK, 0, 'wounded bot under fire backpedals toward cover');
+  assert.notEqual(woundedFrame.b & BTN.BACK, 0, 'wounded bot under fire backpedals even while heal is on cooldown');
 
   bot.player.hp = 100;
+  bot.burstPausing = true;
+  bot.burstTimer = 5;
+  bot.burstWeapon = 'shotgun';
   bot.inv.slots[0] = { id: 'sniper', rarity: 'rare', mag: 5 };
-  bot.burstPausing = false;
-  bot.burstTimer = BOT_WEAPON_PROFILES.sniper.burstMax;
   bot.cachedTargetId = 1;
   const farTarget = [{ id: 1, x: 0, y: gy, z: 248, alive: true, chute: 'none' }];
   const sniperFrame = botThink(bot, farTarget, sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  assert.equal(bot.burstWeapon, 'sniper', 'weapon change mid-engagement resets burst state to the new weapon');
+  assert.equal(bot.burstPausing, false);
   assert.notEqual(sniperFrame.b & BTN.FIRE, 0);
   assert.notEqual(sniperFrame.b & BTN.CROUCH, 0, 'sniper bot crouches to steady shots at range');
 
@@ -220,6 +223,15 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   assert.equal(bot.goalX, tuckedTarget[0]?.x);
   assert.equal(bot.goalZ, tuckedTarget[0]?.z);
 
+  const zoneIn = { ...sim.zone, cx: 0, cz: 220, r: 120, nextCx: 0, nextCz: 220, nextR: 120 };
+  bot.alertTimer = 0;
+  bot.cachedTargetId = 1;
+  bot.thinkTimer = 0;
+  botThink(bot, tuckedTarget, sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
+  assert.ok(bot.alertTimer > 0, 'zone-mode bot pursues last-known corner inside the safe zone');
+  assert.equal(bot.goalX, tuckedTarget[0]?.x);
+  assert.equal(bot.goalZ, tuckedTarget[0]?.z);
+
   bot.cachedTargetId = null;
   bot.alertTimer = 0;
   bot.goalX = bot.player.x + 40;
@@ -231,7 +243,8 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   bot.stuckTimer = 0;
   for (let i = 0; i < 7; i++) {
     bot.thinkTimer = 0;
-    botThink(bot, [], sim.loot, sim.zone, sim.world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+    botThink(bot, [], sim.loot, zoneIn, sim.world, rng, 0.05, { freeroam: false, vehicles: [], builds: sim.builds });
   }
-  assert.ok(bot.goalX !== stuckGoalX || bot.goalZ !== stuckGoalZ, 'stuck bot repicks a clear patrol goal after stalling');
+  assert.ok(bot.goalX !== stuckGoalX || bot.goalZ !== stuckGoalZ, 'stuck zone bot repicks a clear goal after stalling');
+  assert.equal(isClearBotSpot(sim.world, bot.goalX, bot.goalZ), true, 'stuck zone repick stays out of buildings and deep water');
 });

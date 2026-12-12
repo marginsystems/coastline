@@ -212,6 +212,7 @@ export interface BotActor {
   alertZ: number;
   healCooldown: number;
   cachedTargetId: number | null;
+  burstWeapon: WeaponId | null;
   burstTimer: number;
   burstPausing: boolean;
   progressX: number;
@@ -290,6 +291,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertZ: z,
       healCooldown: 0,
       cachedTargetId: null,
+      burstWeapon: null,
       burstTimer: BOT_TUNE.initialBurstSeconds,
       burstPausing: false,
       progressX: x,
@@ -349,6 +351,24 @@ function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContex
   const spawns = world.map.playerSpawns;
   const pick = spawns[rng.int(0, spawns.length)] ?? { x: 0, z: 220 };
   const [gx, gz] = pickClearBotSpot(world, pick.x, pick.z, BOT_TUNE.freeroamSpawnJitter, rng, BOT_TUNE.goalClearTries);
+  bot.goalX = gx;
+  bot.goalZ = gz;
+}
+
+function pickClearZoneGoal(bot: BotActor, zone: ZoneState, world: World, rng: Rng): void {
+  const maxRad = Math.max(12, zone.r * 0.65);
+  for (let attempt = 0; attempt < BOT_TUNE.goalClearTries; attempt++) {
+    const ang = rng.range(0, M.PI * 2);
+    const rad = rng.range(0, maxRad);
+    const gx = zone.cx + M.cos(ang) * rad;
+    const gz = zone.cz + M.sin(ang) * rad;
+    if (isClearBotSpot(world, gx, gz)) {
+      bot.goalX = gx;
+      bot.goalZ = gz;
+      return;
+    }
+  }
+  const [gx, gz] = pickClearBotSpot(world, zone.nextCx, zone.nextCz, BOT_TUNE.freeroamDropJitter, rng, BOT_TUNE.goalClearTries);
   bot.goalX = gx;
   bot.goalZ = gz;
 }
@@ -415,13 +435,17 @@ export function botThink(
         }
       }
     } else if (outsideZone(zone, p.x, p.z) || M.hypot(p.x - zone.nextCx, p.z - zone.nextCz) > zone.nextR * 0.85) {
-      bot.goalX = zone.nextCx + rng.range(-zone.nextR * 0.3, zone.nextR * 0.3);
-      bot.goalZ = zone.nextCz + rng.range(-zone.nextR * 0.3, zone.nextR * 0.3);
-    } else if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 8) {
-      const ang = rng.range(0, M.PI * 2);
-      const rad = rng.range(0, Math.max(12, zone.r * 0.65));
-      bot.goalX = zone.cx + M.cos(ang) * rad;
-      bot.goalZ = zone.cz + M.sin(ang) * rad;
+      const [gx, gz] = pickClearBotSpot(world, zone.nextCx, zone.nextCz, zone.nextR * 0.3, rng, BOT_TUNE.goalClearTries);
+      bot.goalX = gx;
+      bot.goalZ = gz;
+    } else if (bot.alertTimer > 0 && !outsideZone(zone, bot.alertX, bot.alertZ) && M.hypot(bot.alertX - p.x, bot.alertZ - p.z) > BOT_TUNE.alertArrivalMetres) {
+      bot.goalX = bot.alertX;
+      bot.goalZ = bot.alertZ;
+    } else {
+      bot.alertTimer = 0;
+      if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 8 || !isClearBotSpot(world, bot.goalX, bot.goalZ)) {
+        pickClearZoneGoal(bot, zone, world, rng);
+      }
     }
   }
 
@@ -447,10 +471,10 @@ export function botThink(
     if (!nearestEnemy && prevTargetId !== null && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp) {
       const lost = targets.find((t) => t.id === prevTargetId && t.alive && t.chute === 'none') ?? null;
       if (lost && M.hypot(lost.x - p.x, lost.z - p.z) < BOT_TUNE.sightRange) {
-        bot.alertTimer = BOT_TUNE.flankAlertSeconds;
-        bot.alertX = lost.x;
-        bot.alertZ = lost.z;
-        if (ctx?.freeroam) {
+        if (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, lost.x, lost.z))) {
+          bot.alertTimer = BOT_TUNE.flankAlertSeconds;
+          bot.alertX = lost.x;
+          bot.alertZ = lost.z;
           bot.goalX = lost.x;
           bot.goalZ = lost.z;
         }
@@ -469,14 +493,12 @@ export function botThink(
         nearestEnemy = cached;
         nearestDist = d;
       } else {
-        if (bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp && d < BOT_TUNE.sightRange) {
+        if (bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp && d < BOT_TUNE.sightRange && (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, cached.x, cached.z)))) {
           bot.alertTimer = BOT_TUNE.flankAlertSeconds;
           bot.alertX = cached.x;
           bot.alertZ = cached.z;
-          if (ctx?.freeroam) {
-            bot.goalX = cached.x;
-            bot.goalZ = cached.z;
-          }
+          bot.goalX = cached.x;
+          bot.goalZ = cached.z;
         }
         bot.cachedTargetId = null;
       }
@@ -514,9 +536,10 @@ export function botThink(
     const horiz = M.hypot(dx, dz) || 1;
     yaw = wrapAngle(M.atan2(dx, dz) + bot.aimErrorYaw);
     pitch = clamp(M.atan2(dy, horiz) + bot.aimErrorPitch, -1.1, 1.1);
-    if (prevTargetId === null) {
+    if (prevTargetId === null || bot.burstWeapon !== weapon.id) {
       bot.burstPausing = false;
       bot.burstTimer = rng.range(prof.burstMin, prof.burstMax);
+      bot.burstWeapon = weapon.id;
     }
     bot.stuckTimer = 0;
     bot.progressX = p.x;
@@ -543,7 +566,7 @@ export function botThink(
           bot.strafeTimer = rng.range(0.8, BOT_TUNE.strafeFlipSeconds);
         }
       }
-      const wounded = p.hp < BOT_TUNE.healThresholdHp && bot.healCooldown <= 0 && nearestDist < BOT_TUNE.disengageRange;
+      const wounded = p.hp < BOT_TUNE.healThresholdHp && nearestDist < BOT_TUNE.disengageRange;
       const steadyCrouch = prof.crouchAim && firingNow && !wounded && nearestDist >= prof.preferredMin;
       if (steadyCrouch) {
         b |= BTN.CROUCH;
@@ -570,6 +593,7 @@ export function botThink(
     b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
     b |= BTN.BACK;
   } else {
+    bot.burstWeapon = null;
     bot.burstPausing = false;
     bot.burstTimer = BOT_TUNE.initialBurstSeconds;
     const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
@@ -581,12 +605,7 @@ export function botThink(
           bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
           bot.alertTimer = 0;
           if (ctx?.freeroam) pickFreeroamGoal(bot, world, rng, ctx);
-          else {
-            const ang = rng.range(0, M.PI * 2);
-            const rad = rng.range(0, Math.max(12, zone.r * 0.65));
-            bot.goalX = zone.cx + M.cos(ang) * rad;
-            bot.goalZ = zone.cz + M.sin(ang) * rad;
-          }
+          else pickClearZoneGoal(bot, zone, world, rng);
         }
       } else {
         bot.stuckTimer = 0;
