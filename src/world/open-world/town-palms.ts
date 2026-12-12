@@ -1,10 +1,29 @@
 import * as THREE from 'three';
+import { tiledTexture, surfaceUrl } from '../surfaces.ts';
 import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { TOWN_PALMS } from '../../../sim/world/town-palms.ts';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
+
+const BARK = {
+  wrap: 2, rise: 0.52, textureRelief: 0.54, relief: 0.25,
+  rows: 7.25, detailStart: 0.018, detailEnd: 0.088,
+  scanBase: 0.42, scanScale: 5.4,
+  luma: [0.22, 0.71, 0.07], ridges: 5.8, ridgeSlope: 0.84,
+  streaks: 24.0, drift: 0.34, trackRange: [0.37, 0.78],
+  streakMix: 0.76, ridgeMix: 0.24, tilt: [0.24, 0.42],
+  ridgeGain: 0.32, arc: 0.52, curve: 3.2,
+  groove: 0.2, bias: 0.10, limit: 0.1,
+  scarRange: [0.018, 0.136], rimRange: [0.02, 0.19], rimHeight: 0.13,
+  grainRange: [0.48, 1.66], trackGain: 0.22, rimGain: 0.19,
+  scarGain: 0.47, rootRange: [0.14, 1.75], rootRidge: 0.36,
+  ashRange: [0.06, 0.93], silverHeight: 0.36, silverTrack: 0.17,
+  shade: [0.63, 0.91], scarRoughness: 0.08, rimGloss: 0.07,
+  finishRange: [0.74, 0.98],
+  fibre: [1.12, 0.85, 0.68], silver: [0.87, 0.94, 1.02],
+} as const;
 
 export * from '../../../sim/world/town-palms.ts';
 
@@ -87,13 +106,23 @@ float palmNoise(vec2 p){
 `;
 
 function applyPalmSurface(material: THREE.MeshStandardMaterial, timeUniform: THREE.IUniform<number>, kind: PalmKind): void {
-  material.customProgramCacheKey = () => `malibu-palm-${kind}-v2`;
+  if (kind === 'trunk') {
+    material.map = tiledTexture(surfaceUrl('bark', 'diff'), true, BARK.wrap, BARK.rise);
+    material.normalMap = tiledTexture(surfaceUrl('bark', 'nor_gl'), false, BARK.wrap, BARK.rise);
+    material.normalScale.setScalar(BARK.textureRelief);
+  }
+  material.customProgramCacheKey = () => `malibu-palm-${kind}-v3`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPalmTime = timeUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uPalmTime;\nvarying vec2 vPalmUv;\nvarying vec3 vPalmWorld;\nvarying vec3 vPalmLocal;')
       .replace('#include <begin_vertex>', `${palmWindVertex(kind)}
 vPalmUv = uv;
+#ifdef USE_MAP
+  float start = fract(palmPhase);
+  vMapUv.y += start;
+  vNormalMapUv.y += start;
+#endif
 vPalmLocal = transformed;
 vec4 palmW = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
@@ -104,27 +133,34 @@ vPalmWorld = (modelMatrix * palmW).xyz;`);
       .replace('#include <common>', `#include <common>\nvarying vec2 vPalmUv;\nvarying vec3 vPalmWorld;\nvarying vec3 vPalmLocal;\n${PALM_NOISE_GLSL}`);
     if (kind === 'trunk') {
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <map_fragment>', 'vec3 palmScan = texture2D(map, vMapUv).rgb;')
         .replace('#include <color_fragment>', `#include <color_fragment>
-float barkFootprint = length(fwidth(vPalmWorld));
-float barkDetail = 1.0 - smoothstep(0.04, 0.22, barkFootprint);
-float ringCoord = vPalmUv.y * 5.8 + palmNoise(vec2(vPalmUv.x * 10.0, vPalmUv.y * 1.4)) * 0.65;
-float ringGroove = smoothstep(0.18, 0.85, 0.5 + 0.5 * sin(ringCoord * 6.28318));
-float diamondScar = smoothstep(0.24, 0.82, 0.5 + 0.5 * sin(vPalmUv.x * 50.265 + vPalmUv.y * 11.5) * sin(vPalmUv.x * 50.265 - vPalmUv.y * 11.5));
-float fibers = palmNoise(vec2(vPalmUv.x * 96.0, vPalmUv.y * 7.5));
-float crackFissure = smoothstep(0.62, 0.90, palmNoise(vec2(vPalmUv.x * 42.0, vPalmUv.y * 3.2) + 13.7));
-float barkGrain = mix(1.0, (0.76 + 0.22 * ringGroove + 0.14 * diamondScar) * mix(0.84, 1.14, fibers) * (1.0 - crackFissure * 0.26), barkDetail);
-float sunWeathered = smoothstep(1.2, 8.8, vPalmLocal.y) * (1.0 - smoothstep(9.8, 12.2, vPalmLocal.y));
-vec3 silverTint = mix(vec3(1.0), vec3(1.08, 1.06, 1.04), sunWeathered * 0.65);
-diffuseColor.rgb *= barkGrain * silverTint;`)
+float fibre = dot(palmScan, vec3(${BARK.luma}));
+float clarity = 1.0 - smoothstep(${BARK.detailStart}, ${BARK.detailEnd}, length(fwidth(vPalmWorld)));
+float angle = vPalmUv.x * 6.283185;
+vec2 belt = vec2(cos(angle), sin(angle));
+float trunkY = vPalmLocal.y;
+float ridges = palmNoise(belt * ${BARK.ridges} + trunkY * ${BARK.ridgeSlope});
+float rain = palmNoise(belt * ${BARK.streaks.toFixed(1)} + trunkY * ${BARK.drift});
+float tracks = smoothstep(${BARK.trackRange}, rain * ${BARK.streakMix} + ridges * ${BARK.ridgeMix});
+float spiral = dot(belt, vec2(${BARK.tilt})) + ${BARK.ridgeGain} * ridges;
+float course = trunkY * ${BARK.rows} + ${BARK.arc} * sin(trunkY * ${BARK.curve}) + spiral;
+float centre = fract(course + ${BARK.groove} * tracks + clamp(fibre - ${BARK.bias}, -${BARK.limit}, ${BARK.limit})) - 0.5;
+float scar = (1.0 - smoothstep(${BARK.scarRange}, abs(centre))) * clarity;
+float lip = (1.0 - smoothstep(${BARK.rimRange}, abs(centre - ${BARK.rimHeight}))) * clarity;
+float grain = mix(1.0, clamp(${BARK.scanBase} + fibre * ${BARK.scanScale}, ${BARK.grainRange}), clarity);
+float scale = 1.0 + ${BARK.trackGain} * tracks + ${BARK.rimGain} * lip - ${BARK.scarGain} * scar;
+float boot = smoothstep(${BARK.rootRange}, trunkY + ${BARK.rootRidge} * ridges);
+float ash = smoothstep(${BARK.ashRange}, ridges + boot * ${BARK.silverHeight} - tracks * ${BARK.silverTrack});
+vec3 tone = mix(vec3(${BARK.fibre}), vec3(${BARK.silver}), ash);
+vec3 wood = sqrt(diffuseColor.rgb) * tone * mix(${BARK.shade}, boot);
+diffuseColor.rgb = wood * scale * grain;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor + (1.0 - ringGroove) * 0.10 - fibers * 0.06, 0.72, 0.98);`)
+roughnessFactor = clamp(roughnessFactor + ${BARK.scarRoughness} * scar - ${BARK.rimGloss} * lip, ${BARK.finishRange});`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if (barkDetail > 0.01) {
-  float dRing = cos(ringCoord * 6.28318) * 0.42;
-  float dFiber = (fibers - 0.5) * 0.52 + (diamondScar - 0.5) * 0.36;
-  vec3 barkBump = (viewMatrix * vec4(dFiber, dRing, dFiber * 0.6, 0.0)).xyz * barkDetail * 0.34;
-  normal = normalize(normal + barkBump);
-}`);
+#ifdef USE_NORMALMAP_TANGENTSPACE
+  normal = normalize(normal + tbn[1] * ((lip - scar) * ${BARK.relief}));
+#endif`);
     } else if (kind === 'skirt') {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
