@@ -30,12 +30,11 @@ test('stepContract tracks high-speed velocity contract, pays out, cools down, an
   assert.equal(activeContract(state).id, 'sideways-bank');
   assert.equal(formatContractHud(state).coolingDown, true);
 
-  const ignoredDuringCooldown = stepContract(state, { driving: true, alive: true, speedMps: 0, driftBankedPoints: 5000 }, 1.0);
-  assert.equal(ignoredDuringCooldown, null);
-  assert.equal(state.progress, 0);
+  const bankedDuringCooldown = stepContract(state, { driving: true, alive: true, speedMps: 0, driftBankedPoints: 3200 }, 1.0);
+  assert.equal(bankedDuringCooldown, null, 'completion waits for cooldown without discarding banked progress');
+  assert.equal(state.progress, 3000);
 
-  stepContract(state, { driving: true, alive: true, speedMps: 0 }, CONTRACT_RULES.cooldownSeconds);
-  const driftDone = stepContract(state, { driving: true, alive: true, speedMps: 0, driftBankedPoints: 3200 }, 0.1);
+  const driftDone = stepContract(state, { driving: true, alive: true, speedMps: 0 }, CONTRACT_RULES.cooldownSeconds);
   assert.ok(driftDone);
   assert.equal(driftDone.contractId, 'sideways-bank');
   assert.equal(state.completedCount, 2);

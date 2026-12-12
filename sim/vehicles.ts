@@ -133,6 +133,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
 export function stepVehicle(vehicle: Vehicle, input: CarInput, world: World, dt: number, wetness = 0): Storefront | null {
   const car = vehicle.car;
   const air = vehicle.air;
+  car.armorScale = vehicle.tune.armorScale ?? 1;
   if (car.structure) {
     car.structure.speedBefore = car.forwardSpeed;
     stepChassis(car.structure, car.speed, dt, car, air.y);

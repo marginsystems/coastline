@@ -71,7 +71,6 @@ export function stepContract(state: ContractState, sample: ContractStepSample, d
   const safeDt = Math.max(0, dt);
   if (state.cooldown > 0) {
     state.cooldown = Math.max(0, state.cooldown - safeDt);
-    return null;
   }
   const def = activeContract(state);
   let delta = 0;
@@ -90,9 +89,10 @@ export function stepContract(state: ContractState, sample: ContractStepSample, d
   } else if (def.kind === 'air-distance') {
     delta = Math.max(0, sample.jumpMetres ?? 0);
   }
-  if (delta <= 0) return null;
-  state.progress = Math.min(def.target, state.progress + delta);
-  if (state.progress < def.target) return null;
+  if (delta > 0) {
+    state.progress = Math.min(def.target, state.progress + delta);
+  }
+  if (state.cooldown > 0 || state.progress < def.target) return null;
 
   state.completedCount++;
   state.progress = 0;

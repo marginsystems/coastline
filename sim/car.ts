@@ -90,6 +90,7 @@ export interface CarState {
   damage: number;
   longAccel: number;
   latAccel: number;
+  armorScale?: number;
 }
 
 export const CAR = {
@@ -341,7 +342,7 @@ export function strikeCar(car: CarState, impact: number, nx: number, nz: number,
   car.impact = impact;
   car.impactNx = nx;
   car.impactNz = nz;
-  car.damage = Math.min(1, car.damage + Math.max(0, impact - CAR.damageFreeImpact) * CAR.damagePerImpactSpeed);
+  car.damage = Math.min(1, car.damage + Math.max(0, impact - CAR.damageFreeImpact) * CAR.damagePerImpactSpeed * (car.armorScale ?? 1));
 }
 
 function clampCarToWall(car: CarState, sample: ReturnType<typeof sampleAt>, wallOffset: number): number {
@@ -400,6 +401,7 @@ function collideWithWalls(car: CarState, track: Track, dt: number): void {
 
 export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: number, options: StepCarOptions = {}): CarDrive {
   const tune = options.tune ?? CAR_TUNES.street;
+  car.armorScale = tune.armorScale ?? 1;
   const vehicle = options.vehicleGrip;
   const handling = options.handling ?? STOCK_HANDLING;
   const draft = clamp(options.draft ?? 0, 0, 1);

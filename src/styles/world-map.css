@@ -236,7 +236,7 @@
 
 .wm-item {
   display: grid;
-  grid-template-columns: 10px 1fr auto auto;
+  grid-template-columns: 10px 1fr 22px auto;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
@@ -277,7 +277,7 @@
 }
 
 .wm-item-medal:empty {
-  display: none;
+  visibility: hidden;
 }
 
 .wm-item-medal[data-tier='gold'] {

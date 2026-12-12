@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DT } from './clock.ts';
 import { M } from './dmath.ts';
+import { strikeCar } from './car.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
 import { CAR_TUNES } from './tuning.ts';
@@ -254,4 +255,12 @@ test('expanded garage upgrades improve braking, nitro boost, and chassis armor i
   damageVehicle(sVeh, 100);
   damageVehicle(nVeh, 100);
   assert.ok(nVeh.hp > sVeh.hp + 25 && sVeh.hp === hpBefore - 100, 'Reinforced chassis absorbs 35% of vehicle damage');
+
+  sVeh.car.damage = 0;
+  sVeh.car.impact = 0;
+  nVeh.car.damage = 0;
+  nVeh.car.impact = 0;
+  strikeCar(sVeh.car, 18, 1, 0);
+  strikeCar(nVeh.car, 18, 1, 0);
+  assert.ok(nVeh.car.damage > 0 && nVeh.car.damage < sVeh.car.damage * 0.72, 'Reinforced chassis reduces crash impact wear too');
 });

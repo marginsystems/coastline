@@ -310,7 +310,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           const medal = sprintMedalFor(sEvt.elapsed, sEvt.parSeconds);
           const medalGain = claimMedal(`sprint:${sEvt.courseId}`, medal, sEvt.courseName);
           const totalReward = sEvt.reward + (medalGain?.bonusCash ?? 0);
-          const tags = [medalGain ? medalGain.label : medalLabel(medal), sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
+          const tags = [medalGain?.label ?? null, sEvt.newBest ? 'NEW PB' : null].filter(Boolean).join(' · ');
           deps.hud.toast(
             `${sEvt.courseName}  ·  ${sEvt.elapsed.toFixed(1)}s${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
             'best',
