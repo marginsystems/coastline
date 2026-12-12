@@ -3,6 +3,7 @@ import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts
 import type { LootState } from './loot.ts';
 import { launchPlayerRagdoll, MOVE, placePlayerOnFoot } from './player.ts';
 import { findSafeExitSpot, type Vehicle } from './vehicles.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
 import type { World } from './world.ts';
 
 export const WRECK_BLAST = {
@@ -26,7 +27,6 @@ export const WRECK_BLAST = {
   kickSpeed: 3.2,
   keepSpeed: 0.35,
   spinRate: 3.6,
-  hitEdgeRadius: 0.9,
 } as const;
 
 export interface BlastAttacker {
@@ -178,11 +178,23 @@ export function damageDrivenVehicle(
   const vehicle = scene.vehicles.find((v) => v.id === mode.vehicleId);
   if (!vehicle) return { destroyed: false, killed: false };
   const destroyed = damageVehicle(vehicle, amount);
+  const spec = VEHICLES[vehicle.kind];
   const dx = fromX - vehicle.car.x;
   const dz = fromZ - vehicle.car.z;
   const dist = M.hypot(dx, dz);
-  const hitX = dist > 1e-3 ? vehicle.car.x + (dx / dist) * WRECK_BLAST.hitEdgeRadius : vehicle.car.x;
-  const hitZ = dist > 1e-3 ? vehicle.car.z + (dz / dist) * WRECK_BLAST.hitEdgeRadius : vehicle.car.z;
+  let hitX = vehicle.car.x;
+  let hitZ = vehicle.car.z;
+  if (dist > 1e-3) {
+    const sin = M.sin(vehicle.car.yaw);
+    const cos = M.cos(vehicle.car.yaw);
+    const lx = (dx * cos - dz * sin) / dist;
+    const lz = (dx * sin + dz * cos) / dist;
+    const reach = Math.min(spec.halfWidth / Math.max(Math.abs(lx), 1e-4), spec.halfLength / Math.max(Math.abs(lz), 1e-4));
+    const ex = lx * reach;
+    const ez = lz * reach;
+    hitX = vehicle.car.x + ex * cos + ez * sin;
+    hitZ = vehicle.car.z - ex * sin + ez * cos;
+  }
   scene.events.push({
     kind: 'vehicle-hit',
     shooterId: attacker.id,
