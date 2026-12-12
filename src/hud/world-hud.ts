@@ -73,7 +73,27 @@ export const MINIMAP = {
   evadeShowFrom: 0.05,
   evadeHideBelow: 0.015,
   stars: 5,
+  lkpFill: 'rgba(98, 228, 255, 0.11)',
+  lkpStroke: 'rgba(98, 228, 255, 0.78)',
+  lkpDashMetres: 8,
+  lkpGapMetres: 5,
+  lkpLineWidth: 1.8,
+  roadblockActiveColour: '#ff5a4a',
+  roadblockSpentColour: '#ffb648',
+  roadblockBarWidth: 3.4,
+  chopperBeamFill: 'rgba(255, 242, 191, 0.22)',
+  chopperBeamStroke: 'rgba(255, 182, 72, 0.72)',
+  chopperIconColour: '#f8fafc',
+  chopperLockedColour: '#ffb648',
+  chopperIconRadius: 6.5,
+  chopperBladeWidth: 2,
 } as const;
+
+export interface MinimapPursuitOverlay {
+  readonly lkp: { readonly active: boolean; readonly x: number; readonly z: number; readonly radius: number };
+  readonly roadblocks: readonly { readonly x: number; readonly z: number; readonly yaw: number; readonly halfWidth: number; readonly spikeStripActive: boolean }[];
+  readonly chopper: { readonly active: boolean; readonly x: number; readonly z: number; readonly beamX: number; readonly beamZ: number; readonly beamRadius: number; readonly locked: boolean };
+}
 
 export interface MapDot {
   readonly x: number;
@@ -99,6 +119,7 @@ export interface WorldHudView {
   readonly dots: readonly MapDot[];
   readonly online: string;
   readonly garagePrompt: string | null;
+  readonly pursuit?: MinimapPursuitOverlay;
 }
 
 export interface GarageChoice {
@@ -389,6 +410,57 @@ export function createWorldHud(world: World): WorldHud {
     for (const garageSpot of world.garages) diamond(garageSpot.x, garageSpot.z, MINIMAP.garageColour, MINIMAP.garageSize);
     const blink = Math.floor(seconds * 6) % 2 === 0;
     const rimRadius = MINIMAP.metresAcross * 0.5 - MINIMAP.rimClampInsetMetres;
+    if (view.pursuit) {
+      const { lkp, roadblocks, chopper } = view.pursuit;
+      if (lkp.active) {
+        context.save();
+        context.beginPath();
+        context.arc(lkp.x, lkp.z, lkp.radius, 0, Math.PI * 2);
+        context.fillStyle = MINIMAP.lkpFill;
+        context.fill();
+        context.setLineDash([MINIMAP.lkpDashMetres, MINIMAP.lkpGapMetres]);
+        context.strokeStyle = MINIMAP.lkpStroke;
+        context.lineWidth = (MINIMAP.lkpLineWidth * unit) / scale;
+        context.stroke();
+        context.restore();
+      }
+      for (const rb of roadblocks) {
+        const ax = Math.cos(rb.yaw) * rb.halfWidth;
+        const az = -Math.sin(rb.yaw) * rb.halfWidth;
+        context.beginPath();
+        context.moveTo(rb.x - ax, rb.z - az);
+        context.lineTo(rb.x + ax, rb.z + az);
+        context.strokeStyle = MINIMAP.playerHaloColour;
+        context.lineWidth = ((MINIMAP.roadblockBarWidth + 2) * unit) / scale;
+        context.lineCap = 'round';
+        context.stroke();
+        context.strokeStyle = rb.spikeStripActive ? (blink ? MINIMAP.roadblockActiveColour : MINIMAP.roadblockSpentColour) : MINIMAP.roadblockSpentColour;
+        context.lineWidth = (MINIMAP.roadblockBarWidth * unit) / scale;
+        context.stroke();
+      }
+      if (chopper.active) {
+        context.beginPath();
+        context.arc(chopper.beamX, chopper.beamZ, Math.max(4, chopper.beamRadius), 0, Math.PI * 2);
+        context.fillStyle = MINIMAP.chopperBeamFill;
+        context.fill();
+        context.strokeStyle = MINIMAP.chopperBeamStroke;
+        context.lineWidth = (MINIMAP.dotHaloWidth * unit) / scale;
+        context.stroke();
+        const pos = clampMinimapObjective(view.x, view.z, chopper.x, chopper.z, rimRadius);
+        const r = (MINIMAP.chopperIconRadius * unit) / scale;
+        const spin = seconds * 8;
+        const c = Math.cos(spin) * r, s = Math.sin(spin) * r;
+        context.strokeStyle = chopper.locked && blink ? MINIMAP.chopperLockedColour : MINIMAP.chopperIconColour;
+        context.lineWidth = (MINIMAP.chopperBladeWidth * unit) / scale;
+        context.beginPath();
+        context.moveTo(pos.x - c, pos.z - s);
+        context.lineTo(pos.x + c, pos.z + s);
+        context.moveTo(pos.x + s, pos.z - c);
+        context.lineTo(pos.x - s, pos.z + c);
+        context.stroke();
+        dot(pos.x, pos.z, chopper.locked ? MINIMAP.chopperLockedColour : MINIMAP.chopperIconColour, MINIMAP.dotRadius * 0.72);
+      }
+    }
     for (const mark of view.dots) {
       const shouldPin =
         mark.pinToRim === true ||

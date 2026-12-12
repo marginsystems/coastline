@@ -13,6 +13,7 @@ import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
 import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
 import type { Cop } from './world/police.ts';
+import type { PursuitDispatchTone } from './world/pursuit-tactics.ts';
 import { STOREFRONT, type GlassImpact, type Storefront } from './world/storefront.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import type { ShotCover, World } from './world.ts';
@@ -66,6 +67,8 @@ export type SimEvent =
   | { readonly kind: 'busted'; readonly fine: number }
   | { readonly kind: 'ticket'; readonly fine: number }
   | { readonly kind: 'cop-wrecked'; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'police-dispatch'; readonly line: string; readonly tone: PursuitDispatchTone }
+  | { readonly kind: 'spike-hit'; readonly count: number }
   | { readonly kind: 'bounty-claimed'; readonly actorId: number; readonly targetName: string; readonly reward: number }
   | { readonly kind: 'br-result'; readonly won: boolean; readonly place: number; readonly kills: number; readonly reward: number }
   | { readonly kind: 'zone-closing'; readonly phase: number }

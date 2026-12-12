@@ -3,11 +3,15 @@ import { test } from 'node:test';
 import { createChassis, wheelAt } from '../chassis.ts';
 import { M } from '../dmath.ts';
 import { createRng } from '../rng.ts';
+import { createCar } from '../car.ts';
+import { createWorld } from '../world.ts';
+import { createPolice, stepPolice } from './police.ts';
 import {
   checkSpikeStripHit,
   computeFlankTarget,
   computeStealthEvadeScale,
   createPursuitTactics,
+  dispatchToneFor,
   formatDispatchCallout,
   PURSUIT_TACTICS,
   resetPursuitTactics,
@@ -473,5 +477,69 @@ test('formatDispatchCallout formats every event and resetPursuitTactics restores
   assert.equal(state.chopper.active, false);
   assert.equal(state.lkp.active, false);
   assert.equal(state.dispatchLine, null);
+  assert.equal(state.dispatchTone, null);
   assert.equal(state.nextRoadblockId, 1);
+});
+
+test('onFoot walking across a spike strip does not trigger spike-hit and dispatchToneFor maps all events', () => {
+  assert.equal(dispatchToneFor('spike-hit'), 'alert');
+  assert.equal(dispatchToneFor('roadblock-ahead'), 'alert');
+  assert.equal(dispatchToneFor('pit-engage'), 'alert');
+  assert.equal(dispatchToneFor('chopper-inbound'), 'chopper');
+  assert.equal(dispatchToneFor('stealth-evade'), 'stealth');
+  assert.equal(dispatchToneFor('lkp-lost'), 'info');
+
+  const state = createPursuitTactics();
+  stepPursuitTactics(state, {
+    dt: 0.1, heatLevel: 3, playerX: 0, playerZ: 0, playerYaw: 0, playerSpeed: 18,
+    spotted: true, shelter: 0, headlightsOff: false, roadName: 'PCH',
+    aheadRoadPoint: { x: 0, z: 80, yaw: 0 },
+  });
+  assert.equal(state.roadblocks.length, 1);
+  const footRes = stepPursuitTactics(state, {
+    dt: 0.1, heatLevel: 3, playerPrevX: 0, playerPrevZ: 78, playerX: 0, playerZ: 82, playerYaw: 0, playerSpeed: 4,
+    spotted: true, shelter: 0, headlightsOff: false, roadName: 'PCH', aheadRoadPoint: null, onFoot: true,
+  });
+  assert.equal(footRes.spikeHit, null);
+  assert.equal(state.roadblocks[0]?.spikeStripActive, true);
+});
+
+test('stepPolice wires roadblock spike puncture onto chassis wheels, stealth evasion bonus, and chopper spotting', () => {
+  const world = createWorld().malibu;
+  const police = createPolice(world);
+  const car = createCar(world.loopTrack);
+  car.structure = createChassis('coupe');
+  const road = world.roads[0];
+  assert.ok(road);
+  const s0 = road.samples[10];
+  assert.ok(s0);
+  car.x = s0.x;
+  car.z = s0.z;
+  car.yaw = Math.atan2(s0.tx, s0.tz);
+  car.speed = 20;
+  police.heat.level = 3;
+  police.heat.points = 12;
+
+  police.tactics.roadblocks.push({
+    id: 1, x: car.x + Math.sin(car.yaw) * 4, z: car.z + Math.cos(car.yaw) * 4, yaw: car.yaw,
+    roadName: road.name, halfWidth: 5, spikeOffset: 0, spikeHalfLength: 3.1, spikeHalfWidth: 0.42,
+    age: 0, lifetime: 55, spikeStripActive: true, announced: true,
+  });
+  police.tactics.hasPlayerPos = true;
+  police.tactics.lastPlayerX = car.x;
+  police.tactics.lastPlayerZ = car.z;
+
+  car.x += Math.sin(car.yaw) * 8;
+  car.z += Math.cos(car.yaw) * 8;
+  const evts = stepPolice(police, world, car, 0.1, () => 0.5, 0, false, undefined, { shelter: 0, headlightsOff: false });
+  assert.ok(evts.some((e) => e.kind === 'spike-hit' && e.count >= 2), 'crossing active spike strip should puncture tyres');
+  assert.ok(evts.some((e) => e.kind === 'dispatch' && e.tone === 'alert'), 'spike-hit should emit alert dispatch callout');
+  assert.ok(car.structure.wheels.some((w) => w.punctured), 'car chassis wheels should be punctured');
+
+  police.cops.length = 0;
+  police.heat.evadeSeconds = 0;
+  car.speed = 0;
+  stepPolice(police, world, car, 1.0, () => 0.5, 0, false, undefined, { shelter: 0.9, headlightsOff: true });
+  assert.ok(police.heat.evadeSeconds > 1.5, `stealth shelter + lights off should boost evasion speed, got ${police.heat.evadeSeconds}`);
+  assert.equal(police.tactics.stealthActive, true);
 });

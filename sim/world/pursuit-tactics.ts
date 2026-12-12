@@ -74,6 +74,8 @@ export type PursuitTacticEvent =
   | 'lkp-lost'
   | 'pit-engage';
 
+export type PursuitDispatchTone = 'alert' | 'chopper' | 'stealth' | 'info';
+
 export interface RoadblockState {
   readonly id: number;
   readonly x: number;
@@ -122,6 +124,7 @@ export interface PursuitTacticsState {
   stealthEvadeScale: number;
   stealthActive: boolean;
   dispatchLine: string | null;
+  dispatchTone: PursuitDispatchTone | null;
   dispatchTimer: number;
   nextRoadblockId: number;
   roadblockCooldown: number;
@@ -178,11 +181,13 @@ export interface PursuitTacticsInput {
   readonly aheadRoadPoint: AheadRoadPoint | null;
   readonly nearestCopDistance?: number;
   readonly rng?: () => number;
+  readonly onFoot?: boolean;
 }
 
 export interface PursuitTacticsStepResult {
   readonly events: readonly PursuitTacticEvent[];
   readonly dispatchLine: string | null;
+  readonly dispatchTone: PursuitDispatchTone | null;
   readonly spikeHit: SpikeHitResult | null;
   readonly evadeScale: number;
   readonly stealthActive: boolean;
@@ -211,7 +216,7 @@ export function createPursuitTactics(): PursuitTacticsState {
       active: false, x: 0, z: 0, radius: PURSUIT_TACTICS.lkpInitialRadius,
       age: 0, maxAge: PURSUIT_TACTICS.lkpDecaySeconds,
     },
-    stealthEvadeScale: 1, stealthActive: false, dispatchLine: null, dispatchTimer: 0,
+    stealthEvadeScale: 1, stealthActive: false, dispatchLine: null, dispatchTone: null, dispatchTimer: 0,
     nextRoadblockId: 1, roadblockCooldown: 0, wasSpotted: false, hadSighting: false,
     hasPlayerPos: false, lastPlayerX: 0, lastPlayerZ: 0, eventCooldowns: emptyCooldowns(),
   };
@@ -231,6 +236,7 @@ export function resetPursuitTactics(state: PursuitTacticsState): void {
   state.stealthEvadeScale = 1;
   state.stealthActive = false;
   state.dispatchLine = null;
+  state.dispatchTone = null;
   state.dispatchTimer = 0;
   state.nextRoadblockId = 1;
   state.roadblockCooldown = 0;
@@ -355,6 +361,21 @@ export function checkSpikeStripHit(
   };
 }
 
+export function dispatchToneFor(event: PursuitTacticEvent): PursuitDispatchTone {
+  switch (event) {
+    case 'spike-hit':
+    case 'roadblock-ahead':
+    case 'pit-engage':
+      return 'alert';
+    case 'chopper-inbound':
+      return 'chopper';
+    case 'stealth-evade':
+      return 'stealth';
+    case 'lkp-lost':
+      return 'info';
+  }
+}
+
 export function formatDispatchCallout(event: PursuitTacticEvent, roadName: string, heatLevel: number): string {
   const road = roadName.trim().length > 0 ? roadName.trim() : FALLBACK_ROAD;
   const level = Math.max(1, Math.round(heatLevel));
@@ -395,7 +416,7 @@ function stepRoadblocks(
     const rb = state.roadblocks[i];
     if (!rb) continue;
     rb.age += dt;
-    if (rb.spikeStripActive) {
+    if (rb.spikeStripActive && !input.onFoot) {
       const hit = checkSpikeStripHit(rb, prevX, prevZ, input.playerX, input.playerZ, input.playerYaw);
       if (hit.hit) {
         rb.spikeStripActive = false;
@@ -546,7 +567,10 @@ export function stepPursuitTactics(state: PursuitTacticsState, input: PursuitTac
   for (const event of ALL_EVENTS) state.eventCooldowns[event] = Math.max(0, state.eventCooldowns[event] - dt);
   if (state.dispatchTimer > 0) {
     state.dispatchTimer = Math.max(0, state.dispatchTimer - dt);
-    if (state.dispatchTimer === 0) state.dispatchLine = null;
+    if (state.dispatchTimer === 0) {
+      state.dispatchLine = null;
+      state.dispatchTone = null;
+    }
   }
 
   if (input.heatLevel <= 0) {
@@ -564,7 +588,7 @@ export function stepPursuitTactics(state: PursuitTacticsState, input: PursuitTac
     state.lastPlayerX = input.playerX;
     state.lastPlayerZ = input.playerZ;
     state.hasPlayerPos = true;
-    return { events: [], dispatchLine: null, spikeHit: null, evadeScale: 1, stealthActive: false, chopperSpotted: false };
+    return { events: [], dispatchLine: null, dispatchTone: null, spikeHit: null, evadeScale: 1, stealthActive: false, chopperSpotted: false };
   }
 
   const prevX = input.playerPrevX ?? (state.hasPlayerPos ? state.lastPlayerX : input.playerX);
@@ -599,6 +623,7 @@ export function stepPursuitTactics(state: PursuitTacticsState, input: PursuitTac
   state.hasPlayerPos = true;
 
   let dispatchLine: string | null = null;
+  let dispatchTone: PursuitDispatchTone | null = null;
   if (events.length > 0) {
     let primary = events[0];
     for (const candidate of ALL_EVENTS) {
@@ -606,7 +631,9 @@ export function stepPursuitTactics(state: PursuitTacticsState, input: PursuitTac
     }
     if (primary) {
       dispatchLine = formatDispatchCallout(primary, input.roadName, input.heatLevel);
+      dispatchTone = dispatchToneFor(primary);
       state.dispatchLine = dispatchLine;
+      state.dispatchTone = dispatchTone;
       state.dispatchTimer = PURSUIT_TACTICS.dispatchHoldSeconds;
     }
   }
@@ -614,6 +641,7 @@ export function stepPursuitTactics(state: PursuitTacticsState, input: PursuitTac
   return {
     events,
     dispatchLine,
+    dispatchTone,
     spikeHit,
     evadeScale: state.stealthEvadeScale,
     stealthActive: state.stealthActive,

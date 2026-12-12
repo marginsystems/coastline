@@ -1,6 +1,6 @@
 .police-dispatch-banner {
   position: absolute;
-  top: 22px;
+  top: 110px;
   left: 50%;
   translate: -50% 0;
   z-index: 13;
@@ -109,7 +109,7 @@
 
 .stealth-evade-pill {
   position: absolute;
-  top: 150px;
+  top: 152px;
   left: 50%;
   translate: -50% 0;
   z-index: 12;
@@ -161,7 +161,7 @@
 
 .flat-tyre-badge {
   position: absolute;
-  bottom: 138px;
+  bottom: 274px;
   right: 24px;
   z-index: 12;
   display: inline-flex;
@@ -241,7 +241,7 @@
 
 @media (max-width: 760px), (pointer: coarse) {
   .police-dispatch-banner {
-    top: max(14px, env(safe-area-inset-top));
+    top: max(68px, env(safe-area-inset-top));
     max-width: calc(100% - 28px);
     padding: 5px 11px 5px 9px;
     font-size: 10px;
@@ -249,14 +249,14 @@
   }
 
   .stealth-evade-pill {
-    top: 206px;
+    top: 112px;
     padding: 5px 11px;
     font-size: 10px;
     letter-spacing: 0.14em;
   }
 
   .flat-tyre-badge {
-    bottom: 122px;
+    bottom: 236px;
     right: max(14px, env(safe-area-inset-right));
     padding: 5px 10px;
     font-size: 10px;

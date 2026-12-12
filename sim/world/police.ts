@@ -1,7 +1,17 @@
-import { createChassis, strikeBody, type Chassis } from '../chassis.ts';
+import { createChassis, strikeBody, wheelAt, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { isSegmentBlockedBySmoke, type SmokeCloud } from '../throwables.ts';
+import {
+  computeFlankTarget,
+  createPursuitTactics,
+  PURSUIT_TACTICS,
+  resetPursuitTactics,
+  stepPursuitTactics,
+  type AheadRoadPoint,
+  type PursuitDispatchTone,
+  type PursuitTacticsState,
+} from './pursuit-tactics.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
 import { groundHeight, nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
@@ -52,7 +62,13 @@ export interface Heat {
 export interface Police {
   readonly cops: Cop[];
   readonly heat: Heat;
+  readonly tactics: PursuitTacticsState;
   nextId: number;
+}
+
+export interface PoliceStealthContext {
+  readonly shelter: number;
+  readonly headlightsOff: boolean;
 }
 
 export type Crime = 'hit-cop' | 'wrecked-cop' | 'hit-traffic' | 'speeding' | 'wrong-lane' | 'jump' | 'chase';
@@ -64,7 +80,9 @@ export type PoliceEvent =
   | { readonly kind: 'cop-wrecked'; readonly cop: Cop }
   | { readonly kind: 'ticket'; readonly fine: number; readonly crime: Crime }
   | { readonly kind: 'escaped'; readonly level: number }
-  | { readonly kind: 'busted' };
+  | { readonly kind: 'busted' }
+  | { readonly kind: 'dispatch'; readonly line: string; readonly tone: PursuitDispatchTone }
+  | { readonly kind: 'spike-hit'; readonly count: number };
 
 export const POLICE = {
   patrolSpeed: 13,
@@ -135,6 +153,10 @@ export const POLICE = {
   reverseSpeed: -8,
   rejoinMetres: 4,
   escalateEverySeconds: 35,
+  roadblockLookaheadMetres: 88,
+  roadblockMinSpeed: 7,
+  roadblockMaxRoadGap: 18,
+  roadNameTolerance: 8,
   thresholds: [1, 5, 11, 19, 30],
   points: { 'hit-cop': 1, 'wrecked-cop': 4, 'hit-traffic': 1, speeding: 1, 'wrong-lane': 1, jump: 1, chase: 2 } satisfies Record<Crime, number>,
 } as const;
@@ -179,6 +201,7 @@ export function createPolice(world: World): Police {
       level: 0, points: 0, chaseSeconds: 0, nextEscalation: POLICE.escalateEverySeconds,
       evadeSeconds: 0, bustSeconds: 0, pullOverSeconds: 0, wrongLaneSeconds: 0, ticketGraceSeconds: 0, lastCrime: 'speeding',
     },
+    tactics: createPursuitTactics(),
     nextId: 1,
   };
   world.map.patrols.forEach((patrol, i) => {
@@ -198,6 +221,7 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
   heat.bustSeconds = 0;
   heat.pullOverSeconds = 0;
   heat.wrongLaneSeconds = 0;
+  resetPursuitTactics(police.tactics);
   for (const cop of police.cops) {
     if (cop.mode !== 'chase') continue;
     const home = roadSample(cop.home.road, roadIndexAt(cop.home.road, cop.home.s));
@@ -391,6 +415,23 @@ function separateCops(cops: readonly Cop[], world: World): void {
   }
 }
 
+function sampleAheadRoad(world: World, car: CarState): AheadRoadPoint | null {
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  const px = car.x + fx * POLICE.roadblockLookaheadMetres;
+  const pz = car.z + fz * POLICE.roadblockLookaheadMetres;
+  const hit = nearestRoadTo(world, px, pz);
+  if (!hit || hit.distance > hit.road.halfWidth + POLICE.roadblockMaxRoadGap) return null;
+  const sample = roadSample(hit.road, hit.index);
+  const dir = fx * sample.tx + fz * sample.tz >= 0 ? 1 : -1;
+  return {
+    x: sample.x,
+    z: sample.z,
+    yaw: Math.atan2(sample.tx * dir, sample.tz * dir),
+    halfWidth: hit.road.halfWidth,
+    roadName: hit.road.name,
+  };
+}
+
 export function stepPolice(
   police: Police,
   world: World,
@@ -400,10 +441,13 @@ export function stepPolice(
   bottom = 0,
   onFoot = false,
   smokeClouds?: readonly SmokeCloud[],
+  stealthCtx?: PoliceStealthContext,
 ): PoliceEvent[] {
   const events: PoliceEvent[] = [];
   const heat = police.heat;
   let leashed: Cop[] | null = null;
+  let chaseIdx = 0;
+  const searchLkp = police.tactics.lkp.active && !police.tactics.wasSpotted && !police.tactics.chopper.locked;
   for (const cop of police.cops) {
     snapPrevious(cop);
     cop.hitCooldown = Math.max(0, cop.hitCooldown - dt);
@@ -469,7 +513,15 @@ export function stepPolice(
         drive(cop, world, behindX, behindZ, speed, slowing, dt);
       } else {
         const speed = cop.hitCooldown > 0 ? Math.min(top, Math.max(POLICE.patrolSpeed * 0.5, car.speed * POLICE.backOffShare)) : top;
-        drive(cop, world, car.x + car.vx * POLICE.lead, car.z + car.vz * POLICE.lead, speed, gap < POLICE.bustRadius, dt);
+        const myChaseIdx = chaseIdx++;
+        if (searchLkp) {
+          drive(cop, world, police.tactics.lkp.x, police.tactics.lkp.z, speed, false, dt);
+        } else if (!onFoot && heat.level >= PURSUIT_TACTICS.pitMinHeat) {
+          const flank = computeFlankTarget(cop.x, cop.z, myChaseIdx, car.x, car.z, car.yaw, car.speed, heat.level);
+          drive(cop, world, flank.x, flank.z, speed, gap < POLICE.bustRadius, dt);
+        } else {
+          drive(cop, world, car.x + car.vx * POLICE.lead, car.z + car.vz * POLICE.lead, speed, gap < POLICE.bustRadius, dt);
+        }
       }
       if (gap > POLICE.leashMetres && cop.id > world.map.patrols.length) {
         if (!leashed) leashed = [cop];
@@ -522,6 +574,10 @@ export function stepPolice(
     } else {
       heat.wrongLaneSeconds = Math.max(0, heat.wrongLaneSeconds - POLICE.wrongLaneDecayRate * dt);
     }
+    stepPursuitTactics(police.tactics, {
+      dt, heatLevel: 0, playerX: car.x, playerZ: car.z, playerYaw: car.yaw, playerSpeed: car.speed,
+      spotted: false, shelter: 0, headlightsOff: false, roadName: '', aheadRoadPoint: null, onFoot,
+    });
     return events;
   }
   staffChase(police, world, car, random);
@@ -534,20 +590,64 @@ export function stepPolice(
   const range = sightRange(heat.level);
   const chasers = police.cops.filter((cop) => cop.mode === 'chase');
   const hasSmoke = Boolean(smokeClouds && smokeClouds.length > 0);
-  const seen = chasers.some((cop) => {
-    if ((cop.empStallSeconds ?? 0) > 0) return false;
-    if (Math.hypot(cop.x - car.x, cop.z - car.z) >= range) return false;
+  let nearestCopDistance: number | undefined;
+  let seenByCops = false;
+  for (const cop of chasers) {
+    if ((cop.empStallSeconds ?? 0) > 0) continue;
+    const dist = Math.hypot(cop.x - car.x, cop.z - car.z);
+    if (nearestCopDistance === undefined || dist < nearestCopDistance) nearestCopDistance = dist;
+    if (seenByCops || dist >= range) continue;
     if (hasSmoke && smokeClouds) {
       const copY = groundHeight(world, cop.x, cop.z) + 1.2;
-      return !isSegmentBlockedBySmoke(
-        cop.x, copY, cop.z,
-        car.x, bottom + 1.2, car.z,
-        smokeClouds,
-      );
+      if (!isSegmentBlockedBySmoke(cop.x, copY, cop.z, car.x, bottom + 1.2, car.z, smokeClouds)) seenByCops = true;
+    } else {
+      seenByCops = true;
     }
-    return true;
+  }
+  const nearRoad = nearestRoadTo(world, car.x, car.z);
+  const roadName = nearRoad && nearRoad.distance < nearRoad.road.halfWidth + POLICE.roadNameTolerance
+    ? nearRoad.road.name
+    : 'Coast Highway';
+  const aheadRoadPoint = !onFoot && heat.level >= PURSUIT_TACTICS.roadblockMinHeat && Math.abs(car.speed) >= POLICE.roadblockMinSpeed
+    ? sampleAheadRoad(world, car)
+    : null;
+  const tacticRes = stepPursuitTactics(police.tactics, {
+    dt,
+    heatLevel: heat.level,
+    playerX: car.x,
+    playerZ: car.z,
+    playerYaw: car.yaw,
+    playerSpeed: car.speed,
+    spotted: seenByCops,
+    shelter: stealthCtx?.shelter ?? 0,
+    headlightsOff: Boolean(stealthCtx?.headlightsOff),
+    roadName,
+    aheadRoadPoint,
+    nearestCopDistance,
+    rng: random,
+    onFoot,
   });
-  heat.evadeSeconds = seen ? 0 : heat.evadeSeconds + dt;
+  if (!onFoot && tacticRes.spikeHit && car.structure) {
+    let punctured = 0;
+    const tryPuncture = (hit: boolean, wx: number, wz: number): void => {
+      if (!hit || !car.structure) return;
+      const w = wheelAt(car.structure, wx, wz);
+      if (w && !w.punctured) {
+        w.punctured = true;
+        punctured++;
+      }
+    };
+    tryPuncture(tacticRes.spikeHit.frontLeft, 1, 1);
+    tryPuncture(tacticRes.spikeHit.frontRight, -1, 1);
+    tryPuncture(tacticRes.spikeHit.rearLeft, 1, -1);
+    tryPuncture(tacticRes.spikeHit.rearRight, -1, -1);
+    if (punctured > 0) events.push({ kind: 'spike-hit', count: punctured });
+  }
+  if (tacticRes.dispatchLine && tacticRes.dispatchTone) {
+    events.push({ kind: 'dispatch', line: tacticRes.dispatchLine, tone: tacticRes.dispatchTone });
+  }
+  const seen = seenByCops || tacticRes.chopperSpotted;
+  heat.evadeSeconds = seen ? 0 : heat.evadeSeconds + dt * tacticRes.evadeScale;
   if (heat.level === 1) {
     heat.bustSeconds = Math.max(0, heat.bustSeconds - POLICE.bustRecovery * dt);
     const officerClose = chasers.some((cop) => Math.hypot(cop.x - car.x, cop.z - car.z) < POLICE.pullOverRadius);

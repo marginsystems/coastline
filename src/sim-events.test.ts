@@ -342,3 +342,39 @@ test('dispatchSimEvents prevents double kill chimes, routes shield hitmarkers, a
   assert.equal(hitChimes.filter((c) => c.kill).length, 1, 'kill chime fires once per kill');
   assert.deepEqual(reloadCalls, ['shield:hit', 'shield:break', 'start:ar', 'cancel', 'active:perfect', 'shell', 'cancel']);
 });
+
+test('dispatchSimEvents routes police-dispatch banner + radio and spike-hit impact shake + toast', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const dispatches: { readonly line: string; readonly tone: string }[] = [];
+  const radios: string[] = [];
+  const sounds: string[] = [];
+  const toasts: string[] = [];
+  const shakes: number[] = [];
+
+  const sink = {
+    sim,
+    audio: { play(name: string) { sounds.push(name); } },
+    hud: { toast(msg: string) { toasts.push(msg); } },
+    cameraRig: { shakeCar(amount: number) { shakes.push(amount); } },
+    playVaried(group: string) { radios.push(group); return true; },
+    onPoliceDispatch(line: string, tone: string) { dispatches.push({ line, tone }); },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [
+      { kind: 'police-dispatch', line: 'AIR-1 · Chopper inbound over PCH', tone: 'chopper' },
+      { kind: 'police-dispatch', line: 'SCANNER · Suspect running dark', tone: 'stealth' },
+      { kind: 'spike-hit', count: 2 },
+    ],
+    sink,
+  );
+
+  assert.deepEqual(dispatches, [
+    { line: 'AIR-1 · Chopper inbound over PCH', tone: 'chopper' },
+    { line: 'SCANNER · Suspect running dark', tone: 'stealth' },
+  ]);
+  assert.deepEqual(radios, ['police-radio']);
+  assert.deepEqual(sounds, ['impact']);
+  assert.equal(shakes.length, 1);
+  assert.ok(toasts.includes('SPIKE STRIP  ·  2 TYRES PUNCTURED'));
+});
