@@ -3,10 +3,11 @@ export const STREAK_CALLOUT = {
   tripleStreak: 3,
   rampageStreak: 4,
   unstoppableStreak: 5,
+  longshotMetres: 45,
   showSeconds: 2.15,
 } as const;
 
-export type StreakTier = 'double' | 'triple' | 'rampage' | 'unstoppable' | 'drift';
+export type StreakTier = 'double' | 'triple' | 'rampage' | 'unstoppable' | 'drift' | 'elim';
 
 export interface StreakBadge {
   readonly title: string;
@@ -26,6 +27,25 @@ export function streakCalloutFor(streak: number): StreakBadge | null {
     return { title: 'TRIPLE ELIMINATION', sub: `${streak}× STREAK`, tier: 'triple' };
   }
   return { title: 'DOUBLE ELIMINATION', sub: `${streak}× STREAK`, tier: 'double' };
+}
+
+export function killConfirmBadge(victimName: string, weapon: string, distanceMetres?: number): StreakBadge {
+  const cleanDist = distanceMetres !== undefined && Number.isFinite(distanceMetres) && distanceMetres > 0
+    ? Math.round(distanceMetres)
+    : null;
+  if (cleanDist !== null && cleanDist >= STREAK_CALLOUT.longshotMetres) {
+    return {
+      title: `LONGSHOT · ${cleanDist}M`,
+      sub: `${victimName.toUpperCase()}  ·  ${weapon.toUpperCase()}`,
+      tier: 'elim',
+    };
+  }
+  const distTag = cleanDist !== null && cleanDist >= 15 ? `  ·  ${cleanDist}M` : '';
+  return {
+    title: weapon.toLowerCase().includes('sniper') ? 'MARKSMAN TAKEDOWN' : 'ELIMINATED',
+    sub: `${victimName.toUpperCase()}  ·  ${weapon.toUpperCase()}${distTag}`,
+    tier: 'elim',
+  };
 }
 
 export interface StreakCallout {

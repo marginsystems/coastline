@@ -7,6 +7,7 @@ import { MOVE, type PlayerMode } from '../../sim/player.ts';
 import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
 import { WEAPONS, type WeaponId } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
+import { createSniperScope } from './sniper-scope.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
@@ -121,6 +122,7 @@ export interface OnFootHud {
     ads: boolean,
     dt: number,
     objectiveOverride?: { readonly text: string; readonly kind: 'sprint' | 'drift' } | null,
+    holdBreath?: boolean,
   ): void;
   flashHit(tier: 'body' | 'head' | 'kill'): void;
   flashDamaged(shieldBroken: boolean): void;
@@ -150,7 +152,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
 
   const crosshair = el('div', 'of-crosshair');
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
-  const sniperScope = el('div', 'of-sniper-scope');
+  const sniperScope = createSniperScope(wrap);
   const reloadRing = el('div', 'of-reload-ring');
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
@@ -214,7 +216,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   buildBar.append(buildPills.wall, buildPills.ramp, buildPills.floor, el('span', 'of-bpill', '[T] Rotate · LMB Place · RMB Hammer'));
 
   bottom.append(prompt, vitals, hotbar, buildBar);
-  wrap.append(sniperScope, crosshair, reloadRing, hitmarker, lockHint, bottom);
+  wrap.append(crosshair, reloadRing, hitmarker, lockHint, bottom);
   root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, feed, wrap);
 
   let hitTimer = 0;
@@ -234,7 +236,6 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let lastObjShow = false;
   let lastObjKind = '';
   let lastObjText = '';
-  let lastScopeShow = false;
   let lastXhR = '';
   let lastXhWeapon = '';
   let lastXhAds = '';
@@ -297,7 +298,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, ads, dt, objectiveOverride = null) {
+    update(sim, buildKind, locked, ads, dt, objectiveOverride = null, holdBreath = false) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -388,10 +389,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       }
 
       if (!onFoot) {
-        if (lastScopeShow) {
-          lastScopeShow = false;
-          sniperScope.classList.remove('show');
-        }
+        sniperScope.update(false, false, false, 0, camera?.fov ?? 64, sim, dt);
         return;
       }
 
@@ -399,10 +397,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const speed = Math.hypot(p.vx, p.vz);
       const curWeapon = activeWeapon(h.inv);
       const scopedSniper = shouldShowSniperScope(p.mode.kind, curWeapon?.id ?? null, ads, buildKind, p.alive, p.ragdoll !== null);
-      if (scopedSniper !== lastScopeShow) {
-        lastScopeShow = scopedSniper;
-        sniperScope.classList.toggle('show', scopedSniper);
-      }
+      sniperScope.update(scopedSniper, holdBreath, p.crouched, speed, camera?.fov ?? 64, sim, dt);
       const targetR = curWeapon ? spreadRadius(curWeapon.id, h.bloom, speed, ads, p.crouched, p.sliding, p.grounded, camera?.fov ?? 64, window.innerHeight) : 5;
       const reloading = h.inv.reloading > 0 && h.inv.reloadTotal > 0;
       const xhRadius = reticle.update(dt, targetR);
