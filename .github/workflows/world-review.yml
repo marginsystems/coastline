@@ -35,11 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {series: profile, views: "probe", weather: ""}
-          - {series: streets, views: "spawn,main,lowtide,surfrider,downtown,junction", weather: ""}
-          - {series: coast, views: "highway,canyon,harbor,pier,homes", weather: ""}
-          - {series: wet, views: "spawn,main,lowtide", weather: "?weather=rain"}
-          - {series: dusk, views: "main,lowtide", weather: "?lighting=sunset"}
+          - {series: course, views: "spawn,cruise", weather: ""}
+          - {series: high, views: "aerial,highway,coastBend,main,spawn", weather: ""}
     steps:
       - uses: actions/checkout@v4
         with:

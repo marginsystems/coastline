@@ -67,7 +67,7 @@ await build({ root, plugins: [{
       .replace('const venue = openWorld.venue;',m=>m+'window.milestones.world=performance.now();')
       .replace('  await stage.compileInSlices(', 'window.milestones.compile=performance.now();await stage.compileInSlices(')
       .replace('    lastFrameMs = nowMs;',m=>m+'window.last=nowMs;')
-      .replace("const input = controls.sample(true, false, isDriving, firstSubstep);", m => m+`
+      .replace("const input = controls.sample(!garageSession.mapOpen, false, isDriving, firstSubstep);", m => m+`
       if(window.cruise && isDriving && heroBefore) {
         const car=heroBefore.car;
         const bearing=Math.atan2(Math.sin(car.yaw),-Math.cos(car.yaw));
@@ -192,14 +192,17 @@ try {
     pan7:[-363,2.35,324.2380,-337,2.52,326.2380],
     median:[2.9,2.28,224,7,1.9,208],hedge:[8.7,1.58,221,16.5,0.8,216],gate:[-8.7,1.58,223,-16,0.88,216],
 
+    aerial:[215,180,-45,18,1.7,155],
+
   };
   for(const name of selected)if(name in views)await shot(name,views[name]);
   if(selected.includes('drive')||selected.includes('rail')||selected.includes('cruise')){
     if(selected.includes('cruise'))await page.evaluate(()=>window.cruise=true);else if(selected.includes('rail'))await page.evaluate(()=>window.rail=true);else
     await page.keyboard.down('KeyW');
     for(const sec of [2,5,9,14,20,30,40,50,60]){
-      await page.evaluate(s=>{window.skip=true;window.tick??=window.last;for(let i=0;i<300&&window.t<s-.05;i++)window.nextFrame(window.tick+=window.cruise?40:80);window.skip=false;},sec);
+      await page.evaluate(s=>{window.skip=true;window.tick??=window.last;for(let i=0;i<300&&window.t<s-(window.cruise ? .05 : .08);i++)window.nextFrame(window.tick+=window.cruise?40:80);window.skip=false;},sec);
       await shot('drive'+sec)
+      if(sec===60 && selected.includes('cruise') && !(await page.evaluate(()=>window.mode==='driving' && window.state[2]<-260)))throw Error('Cruise did not complete')
     }
     if(selected.includes('drive'))await page.keyboard.up('KeyW');
   }
