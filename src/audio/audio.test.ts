@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeEngineVolume, computeSurfaceLoops, computeWindLoop, engineToneGain, MIX, musicDuckGain } from './audio.ts';
+import { computeEngineVolume, computeRainLoops, computeSurfaceLoops, computeWindLoop, engineToneGain, MIX, musicDuckGain } from './audio.ts';
 
 test('computeEngineVolume silences engine on foot while keeping garage idle and full driving output', () => {
   assert.equal(
@@ -68,4 +68,44 @@ test('computeWindLoop stays silent on foot, scales with speed/boost/airborne, an
   assert.ok(boosted.volume > fast.volume && boosted.rate > fast.rate);
   assert.ok(jumping.volume > fast.volume);
   assert.ok(sheltered.volume < fast.volume && sheltered.volume > 0);
+});
+
+test('computeRainLoops and computeSurfaceLoops respond to shelter, residual road wetness, and brake lockup', () => {
+  const dry = computeRainLoops(0, 0);
+  assert.deepEqual(dry, { light: 0, heavy: 0 });
+
+  const openStorm = computeRainLoops(0.9, 0);
+  const shelteredStorm = computeRainLoops(0.9, 1);
+  assert.ok(openStorm.light > 0 && openStorm.heavy > 0);
+  assert.ok(shelteredStorm.light < openStorm.light && shelteredStorm.light > 0);
+  assert.ok(shelteredStorm.heavy < openStorm.heavy && shelteredStorm.heavy > 0);
+
+  const wetAfterRain = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: false, onRoad: true, slip: 0, speed: 32, rain: 0, wetness: 0.7 },
+    true,
+  );
+  assert.ok(wetAfterRain.roadWet > 0);
+  assert.equal(wetAfterRain.skid, 0);
+
+  const dryDrift = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: true, onRoad: true, slip: 0.65, speed: 30, rain: 0, wetness: 0 },
+    true,
+  );
+  const wetDrift = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: true, onRoad: true, slip: 0.65, speed: 30, rain: 0, wetness: 1 },
+    true,
+  );
+  assert.ok(wetDrift.skid < dryDrift.skid && wetDrift.skidDeep < dryDrift.skidDeep);
+
+  const hardBrake = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: false, onRoad: true, slip: 0.02, speed: 24, rain: 0, braking: true },
+    true,
+  );
+  const slowBrake = computeSurfaceLoops(
+    { racing: true, airborne: false, drifting: false, onRoad: true, slip: 0.02, speed: 6, rain: 0, braking: true },
+    true,
+  );
+  assert.ok(hardBrake.skid > 0);
+  assert.equal(hardBrake.skidDeep, 0);
+  assert.equal(slowBrake.skid, 0);
 });
