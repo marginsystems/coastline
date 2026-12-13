@@ -61,7 +61,8 @@ export function planCoastalShrubs(world: World): ShrubSpot[] {
   for (const palm of planPalmSpots(world)) {
     const angle = random() * Math.PI * 2;
     const dist = between(random, 1.05, 1.85);
-    tryPush(palm.x + Math.cos(angle) * dist, palm.z + Math.sin(angle) * dist, 2.8);
+    const bed = palm.bed ?? palm;
+    tryPush(bed.x + Math.cos(angle) * dist, bed.z + Math.sin(angle) * dist, 2.8);
   }
 
   for (const road of world.roads) {

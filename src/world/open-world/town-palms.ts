@@ -1,3 +1,4 @@
+import { palmBeds } from './palm-beds.ts';
 import * as THREE from 'three';
 import { tiledTexture, surfaceUrl } from '../surfaces.ts';
 import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
@@ -276,6 +277,8 @@ export function buildTownPalms(world: World) {
       group.add(mesh);
       meshes.push(mesh);
     }
+    const soil = palmBeds(world);
+    if (soil) group.add(soil);
     receiveBuildingSun(group);
     ready = true;
     lastX = Infinity;

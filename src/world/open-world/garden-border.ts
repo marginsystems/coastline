@@ -1,3 +1,4 @@
+import { palmTufts } from './palm-beds.ts';
 import * as THREE from 'three';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -76,7 +77,7 @@ function tuftGeometry() {
 }
 
 export function plantedBorder(world: World) {
-  const plants = gardenTufts(world);
+  const plants = [...gardenTufts(world), ...palmTufts(world)];
   if (!plants.length) return;
   const material = new THREE.MeshStandardMaterial({
     map: grassHeads(), side: THREE.DoubleSide, vertexColors: true, alphaToCoverage: true, alphaTest: BED.threshold,
