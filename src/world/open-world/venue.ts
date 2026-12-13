@@ -566,7 +566,7 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
-  const batches = [hills.group, palms.group, streetRealism.group, buildings.shopGroup];
+  const batches = [hills.group, palms.group, streetRealism.group, buildings.shopGroup, surfRacks.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
   for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
