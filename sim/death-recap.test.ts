@@ -478,7 +478,7 @@ test('selects highest-damage primary weapon, matches killerId fallback, and expi
       attackerName: 'CanyonRun',
       damage: 10,
       hpDamage: 10,
-      time: 200 + i * 0.05,
+      time: 200 + i * 0.1,
     }));
   }
   recordIncomingDamage(burstLedger, sample({
@@ -489,7 +489,11 @@ test('selects highest-damage primary weapon, matches killerId fallback, and expi
     hpDamage: 35,
     time: 207.5,
   }));
-  pruneDamageLedger(burstLedger, 209.0);
+  pruneDamageLedger(burstLedger, 208.05);
+  assert.equal(burstLedger.entries.length, 1);
+  assert.equal(burstLedger.entries[0]?.hits, 15);
+  assert.equal(burstLedger.entries[0]?.totalDamage, 175);
+  pruneDamageLedger(burstLedger, 209.5);
   assert.equal(burstLedger.entries.length, 1);
   assert.equal(burstLedger.entries[0]?.totalDamage, 35);
   assert.equal(burstLedger.entries[0]?.hits, 1);

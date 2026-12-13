@@ -162,11 +162,16 @@ function formatHitSplit(summary: DeathRecapSummary): string {
   const totalHeadshots = cleanWhole(summary.totalHeadshots);
   let totalShield = 0;
   let totalHp = 0;
-  for (let i = 0; i < summary.attackers.length; i++) {
-    const a = summary.attackers[i];
-    if (!a) continue;
-    totalShield += Number.isFinite(a.shieldDamage) && a.shieldDamage > 0 ? a.shieldDamage : 0;
-    totalHp += Number.isFinite(a.hpDamage) && a.hpDamage > 0 ? a.hpDamage : 0;
+  if (summary.totalShieldDamage !== undefined && summary.totalHpDamage !== undefined) {
+    totalShield = Number.isFinite(summary.totalShieldDamage) && summary.totalShieldDamage > 0 ? summary.totalShieldDamage : 0;
+    totalHp = Number.isFinite(summary.totalHpDamage) && summary.totalHpDamage > 0 ? summary.totalHpDamage : 0;
+  } else {
+    for (let i = 0; i < summary.attackers.length; i++) {
+      const a = summary.attackers[i];
+      if (!a) continue;
+      totalShield += Number.isFinite(a.shieldDamage) && a.shieldDamage > 0 ? a.shieldDamage : 0;
+      totalHp += Number.isFinite(a.hpDamage) && a.hpDamage > 0 ? a.hpDamage : 0;
+    }
   }
   const parts: string[] = [`${totalHits} ${totalHits === 1 ? 'HIT' : 'HITS'}`];
   if (totalHeadshots > 0) {
@@ -250,7 +255,8 @@ export function formatDeathRecapView(state: KillCamState, mode: DeathRecapMode):
   const visibleAttackers = summary.attackers
     .slice(0, DEATH_RECAP_UI.maxVisibleAttackers)
     .map(formatAttackerRow);
-  const overflowCount = Math.max(0, summary.attackers.length - DEATH_RECAP_UI.maxVisibleAttackers);
+  const totalAttackers = Math.max(summary.attackers.length, summary.totalAttackerCount ?? summary.attackers.length);
+  const overflowCount = Math.max(0, totalAttackers - DEATH_RECAP_UI.maxVisibleAttackers);
 
   return {
     visible: true,

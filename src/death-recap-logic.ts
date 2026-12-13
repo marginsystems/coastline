@@ -40,10 +40,6 @@ export function resolveSimAttacker(
   const weaponLower = weapon.toLowerCase();
   const nameLower = cleanName.toLowerCase();
 
-  if (weaponLower.includes('storm') || nameLower.includes('storm')) {
-    return { attackerId: 0, attackerKey: RECAP_LOGIC.stormKey, attackerName: cleanName, source: 'storm', livePos: null };
-  }
-
   const bot = attackerId > 0 ? sim.bots.find((b) => b.id === attackerId) : undefined;
   if (bot) {
     const role = BOT_ARCHETYPES[bot.tactics.archetype].label.toUpperCase();
@@ -56,6 +52,23 @@ export function resolveSimAttacker(
       source: isExplosion ? 'explosion' : 'bot',
       livePos: { x: bot.player.x, y: bot.player.y, z: bot.player.z },
     };
+  }
+
+  const matchedRemote = remotes.find((r) => r.name === cleanName && r.owaId !== null);
+  if (matchedRemote && matchedRemote.owaId) {
+    const isExplosion = weaponLower.includes('explos') || weaponLower.includes('frag');
+    return {
+      attackerId: matchedRemote.id,
+      attackerKey: `${RECAP_LOGIC.pvpKeyPrefix}${matchedRemote.owaId}`,
+      attackerName: matchedRemote.name,
+      attackerRole: RECAP_LOGIC.pvpRoleLabel,
+      source: isExplosion ? 'explosion' : 'player',
+      livePos: { x: matchedRemote.player.x, y: matchedRemote.player.y, z: matchedRemote.player.z },
+    };
+  }
+
+  if (weaponLower.includes('storm') || nameLower.includes('storm')) {
+    return { attackerId: 0, attackerKey: RECAP_LOGIC.stormKey, attackerName: cleanName, source: 'storm', livePos: null };
   }
 
   if (nameLower.includes('police') || nameLower.includes('officer') || nameLower.includes('cruiser') || nameLower.includes('lapd')) {
@@ -80,19 +93,6 @@ export function resolveSimAttacker(
       livePos: bestCop ?? (fromX !== undefined && fromZ !== undefined
         ? { x: fromX, y: fromY ?? sim.world.groundAt(fromX, fromZ), z: fromZ }
         : null),
-    };
-  }
-
-  const matchedRemote = remotes.find((r) => r.name === cleanName && r.owaId !== null);
-  if (matchedRemote && matchedRemote.owaId) {
-    const isExplosion = weaponLower.includes('explos') || weaponLower.includes('frag');
-    return {
-      attackerId: matchedRemote.id,
-      attackerKey: `${RECAP_LOGIC.pvpKeyPrefix}${matchedRemote.owaId}`,
-      attackerName: matchedRemote.name,
-      attackerRole: RECAP_LOGIC.pvpRoleLabel,
-      source: isExplosion ? 'explosion' : 'player',
-      livePos: { x: matchedRemote.player.x, y: matchedRemote.player.y, z: matchedRemote.player.z },
     };
   }
 

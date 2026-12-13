@@ -253,7 +253,7 @@ export function createHybridCamera(): HybridCamera {
             { x: dx / dist, y: dy / dist, z: dz / dist },
             dist,
           );
-          const clearDist = Math.max(0.6, Math.min(dist, rayHit - FOOT_VIEW.rearClearance));
+          const clearDist = Math.max(0, Math.min(dist, rayHit - FOOT_VIEW.rearClearance));
           desiredPos.set(
             killCamPose.target.x + (dx / dist) * clearDist,
             killCamPose.target.y + (dy / dist) * clearDist,

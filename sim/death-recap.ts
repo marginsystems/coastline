@@ -6,6 +6,7 @@ export const DEATH_RECAP = {
   windowSeconds: 8,
   maxEntries: 6,
   maxHitLog: 12,
+  maxOverflowPerEntry: 64,
   freezeSeconds: 0.45,
   panSeconds: 1.35,
   minHoldSeconds: 1.0,
@@ -81,8 +82,11 @@ export interface DeathRecapSummary {
   readonly lethalHeadshot: boolean;
   readonly lethalDistanceMetres: number | null;
   readonly totalDamageTaken: number;
+  readonly totalShieldDamage?: number;
+  readonly totalHpDamage?: number;
   readonly totalHits: number;
   readonly totalHeadshots: number;
+  readonly totalAttackerCount?: number;
   readonly attackers: readonly DeathRecapAttackerSummary[];
   readonly killerPos: Vec3 | null;
   readonly victimPos: Vec3;
@@ -129,6 +133,15 @@ export interface KillCamPose {
   readonly trackingKiller: boolean;
 }
 
+export interface OverflowHitRecord {
+  readonly time: number;
+  readonly weapon: string;
+  readonly damage: number;
+  readonly shieldDamage: number;
+  readonly hpDamage: number;
+  readonly headshot: boolean;
+}
+
 export interface DamageLedgerEntry {
   attackerId: number;
   attackerKey: string;
@@ -143,12 +156,7 @@ export interface DamageLedgerEntry {
   hpDamage: number;
   hits: number;
   headshots: number;
-  overflowDamage: number;
-  overflowShield: number;
-  overflowHp: number;
-  overflowHits: number;
-  overflowHeadshots: number;
-  overflowLastTime: number;
+  overflowLog: OverflowHitRecord[];
   distanceMetres: number | null;
   lastFromX: number | null;
   lastFromY: number | null;
@@ -241,7 +249,7 @@ function evictLowestEntry(ledger: DamageLedger): void {
   if (removed) ledger.hitLog = ledger.hitLog.filter((h) => h.attackerKey !== removed.attackerKey);
 }
 
-function deductHit(entry: DamageLedgerEntry, hit: IncomingHitSample): void {
+function deductHit(entry: DamageLedgerEntry, hit: OverflowHitRecord): void {
   entry.totalDamage = Math.max(0, entry.totalDamage - hit.damage);
   entry.shieldDamage = Math.max(0, entry.shieldDamage - hit.shieldDamage);
   entry.hpDamage = Math.max(0, entry.hpDamage - hit.hpDamage);
@@ -254,14 +262,15 @@ function deductHit(entry: DamageLedgerEntry, hit: IncomingHitSample): void {
 }
 
 function dropExpiredOverflow(entry: DamageLedgerEntry, cutoff: number): void {
-  if (entry.overflowHits <= 0 || entry.overflowLastTime >= cutoff) return;
-  entry.totalDamage = Math.max(0, entry.totalDamage - entry.overflowDamage);
-  entry.shieldDamage = Math.max(0, entry.shieldDamage - entry.overflowShield);
-  entry.hpDamage = Math.max(0, entry.hpDamage - entry.overflowHp);
-  entry.hits = Math.max(0, entry.hits - entry.overflowHits);
-  entry.headshots = Math.max(0, entry.headshots - entry.overflowHeadshots);
-  entry.overflowDamage = 0; entry.overflowShield = 0; entry.overflowHp = 0;
-  entry.overflowHits = 0; entry.overflowHeadshots = 0; entry.overflowLastTime = Number.NEGATIVE_INFINITY;
+  if (entry.overflowLog.length === 0) return;
+  const kept: OverflowHitRecord[] = [];
+  for (let i = 0; i < entry.overflowLog.length; i++) {
+    const rec = entry.overflowLog[i];
+    if (!rec) continue;
+    if (rec.time < cutoff) deductHit(entry, rec);
+    else kept.push(rec);
+  }
+  entry.overflowLog = kept;
 }
 
 export function createDamageLedger(): DamageLedger {
@@ -343,8 +352,7 @@ export function recordIncomingDamage(ledger: DamageLedger, sample: IncomingHitSa
       source: sample.source, weaponDamage: { [weapon]: split.damage }, primaryWeapon: weapon,
       totalDamage: split.damage, shieldDamage: split.shieldDamage, hpDamage: split.hpDamage,
       hits: 1, headshots: cleanSample.headshot ? 1 : 0,
-      overflowDamage: 0, overflowShield: 0, overflowHp: 0,
-      overflowHits: 0, overflowHeadshots: 0, overflowLastTime: Number.NEGATIVE_INFINITY,
+      overflowLog: [],
       distanceMetres: distanceMetres ?? null,
       lastFromX: hasFrom && sample.fromX !== undefined ? sample.fromX : null,
       lastFromY: hasFrom && sample.fromY !== undefined ? sample.fromY : null,
@@ -375,12 +383,18 @@ export function recordIncomingDamage(ledger: DamageLedger, sample: IncomingHitSa
     if (evicted) {
       const target = findEntry(ledger.entries, evicted.attackerKey);
       if (target) {
-        target.overflowDamage += evicted.damage;
-        target.overflowShield += evicted.shieldDamage;
-        target.overflowHp += evicted.hpDamage;
-        target.overflowHits += 1;
-        if (evicted.headshot) target.overflowHeadshots += 1;
-        if (evicted.time > target.overflowLastTime) target.overflowLastTime = evicted.time;
+        if (target.overflowLog.length >= DEATH_RECAP.maxOverflowPerEntry) {
+          const oldest = target.overflowLog.shift();
+          if (oldest) deductHit(target, oldest);
+        }
+        target.overflowLog.push({
+          time: evicted.time,
+          weapon: evicted.weapon,
+          damage: evicted.damage,
+          shieldDamage: evicted.shieldDamage,
+          hpDamage: evicted.hpDamage,
+          headshot: evicted.headshot,
+        });
       }
     }
   }
@@ -398,7 +412,7 @@ function snapshotActiveEntries(ledger: DamageLedger, cutoff: number): DamageLedg
   for (let i = 0; i < ledger.entries.length; i++) {
     const src = ledger.entries[i];
     if (!src || src.lastTime < cutoff) continue;
-    const copy: DamageLedgerEntry = { ...src, weaponDamage: { ...src.weaponDamage } };
+    const copy: DamageLedgerEntry = { ...src, weaponDamage: { ...src.weaponDamage }, overflowLog: [...src.overflowLog] };
     dropExpiredOverflow(copy, cutoff);
     clones.set(copy.attackerKey, copy);
   }
@@ -499,11 +513,15 @@ export function buildDeathRecap(
   });
 
   const bounded = candidates.slice(0, DEATH_RECAP.maxEntries);
-  let totalDamageTaken = 0, totalHits = 0, totalHeadshots = 0;
-  for (let i = 0; i < bounded.length; i++) {
-    const c = bounded[i];
+  let totalDamageTaken = 0, totalShieldDamage = 0, totalHpDamage = 0, totalHits = 0, totalHeadshots = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
     if (!c) continue;
-    totalDamageTaken += c.totalDamage; totalHits += c.hits; totalHeadshots += c.headshots;
+    totalDamageTaken += c.totalDamage;
+    totalShieldDamage += c.shieldDamage;
+    totalHpDamage += c.hpDamage;
+    totalHits += c.hits;
+    totalHeadshots += c.headshots;
   }
 
   const attackers: DeathRecapAttackerSummary[] = bounded.map((c) => ({
@@ -537,7 +555,9 @@ export function buildDeathRecap(
     lethalWeapon: explicitWeapon || (latestHit ? latestHit.weapon : matched.primaryWeapon),
     lethalHeadshot: killInfo.headshot !== undefined ? Boolean(killInfo.headshot) : latestHit ? latestHit.headshot : matched.headshots > 0,
     lethalDistanceMetres: explicitDist !== undefined ? explicitDist : matched.distanceMetres ?? (killerPos ? dist3(killerPos, safeVictim) : null),
-    totalDamageTaken, totalHits, totalHeadshots, attackers, killerPos,
+    totalDamageTaken, totalShieldDamage, totalHpDamage, totalHits, totalHeadshots,
+    totalAttackerCount: candidates.length,
+    attackers, killerPos,
     victimPos: safeVictim, capturedAt: safeNow,
   };
 }
