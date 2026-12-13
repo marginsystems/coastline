@@ -1,0 +1,320 @@
+import {
+  computeCoupeSpecs,
+  COUPE_SPEC_TUNE,
+  type CoupeSpecs,
+  type CoupeSpecsPreview,
+} from './garage-cosmetics.ts';
+import type { CarTune } from './tuning.ts';
+import type { GarageUpgradeId } from './world/garage-upgrades.ts';
+import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+
+export type PlayerVehicleId = 'coupe' | 'gt' | 'suv' | 'supercar';
+
+export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 'suv', 'supercar'];
+
+export const VEHICLE_COLLECTION = {
+  storageKey: 'coastline:garage-vehicles:v1',
+  version: 1,
+} as const;
+
+export const VEHICLE_DOOR_CLEARANCE = {
+  doorSideMargin: 0.54,
+  exitSideMargin: 0.70,
+  exitEndMargin: 0.92,
+  doorBackRatio: 0.25,
+  doorBackMax: 0.66,
+  passengerBackZ: -0.1,
+  defaultMaxHp: 350,
+} as const;
+
+export interface PlayerVehicleDef {
+  readonly id: PlayerVehicleId;
+  readonly name: string;
+  readonly category: string;
+  readonly tagline: string;
+  readonly modelUrl: string;
+  readonly price: number;
+  readonly minRank: number;
+  readonly accelScale: number;
+  readonly gripScale: number;
+  readonly slideGripScale: number;
+  readonly brakeScale: number;
+  readonly boostScale: number;
+  readonly offRoadGripBonus: number;
+  readonly maxHp: number;
+  readonly enginePitchScale: number;
+  readonly hoodMount: readonly [number, number, number];
+  readonly specBase: CoupeSpecs;
+}
+
+export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
+  coupe: {
+    id: 'coupe',
+    name: 'Kaldera GT-5',
+    category: 'SPORTS COUPE',
+    tagline: 'Balanced coastal street coupe tuned for slide control and canyon runs',
+    modelUrl: 'models/car.glb',
+    price: 0,
+    minRank: 1,
+    accelScale: 1,
+    gripScale: 1,
+    slideGripScale: 1,
+    brakeScale: 1,
+    boostScale: 1,
+    offRoadGripBonus: 0,
+    maxHp: 350,
+    enginePitchScale: 1,
+    hoodMount: [0, 1.1, 0.78],
+    specBase: { topSpeed: 0, accel: 0, grip: 0, brakes: 0, nitro: 0, armor: 0 },
+  },
+  gt: {
+    id: 'gt',
+    name: 'Apex 930 Turbo',
+    category: 'GERMAN GT',
+    tagline: 'Rear-biased German grand tourer with razor turn-in and carbon stopping power',
+    modelUrl: 'models/vehicles/gt.glb',
+    price: 2800,
+    minRank: 3,
+    accelScale: 1.1,
+    gripScale: 1.16,
+    slideGripScale: 1.12,
+    brakeScale: 1.16,
+    boostScale: 1.08,
+    offRoadGripBonus: 0.02,
+    maxHp: 370,
+    enginePitchScale: 1.12,
+    hoodMount: [0, 1.12, 0.76],
+    specBase: { topSpeed: 8, accel: 10, grip: 16, brakes: 14, nitro: 4, armor: 4 },
+  },
+  suv: {
+    id: 'suv',
+    name: 'Malibu SRT-8 4x4',
+    category: 'PERFORMANCE 4×4',
+    tagline: 'Heavy-chassis 4x4 bruiser built for Zuma sand, curbs, and pursuit rams',
+    modelUrl: 'models/vehicles/suv.glb',
+    price: 4200,
+    minRank: 5,
+    accelScale: 0.94,
+    gripScale: 0.92,
+    slideGripScale: 0.94,
+    brakeScale: 0.9,
+    boostScale: 0.96,
+    offRoadGripBonus: 0.34,
+    maxHp: 520,
+    enginePitchScale: 0.78,
+    hoodMount: [0, 1.56, 0.88],
+    specBase: { topSpeed: -8, accel: -6, grip: 2, brakes: -6, nitro: -2, armor: 30 },
+  },
+  supercar: {
+    id: 'supercar',
+    name: 'Monza 458 GT',
+    category: 'EXOTIC SUPERCAR',
+    tagline: 'Mid-engine V8 exotic with blistering straight-line pace and high-downforce aero',
+    modelUrl: 'models/vehicles/supercar.glb',
+    price: 7800,
+    minRank: 8,
+    accelScale: 1.22,
+    gripScale: 1.14,
+    slideGripScale: 1.08,
+    brakeScale: 1.14,
+    boostScale: 1.18,
+    offRoadGripBonus: -0.04,
+    maxHp: 340,
+    enginePitchScale: 1.28,
+    hoodMount: [0, 1.04, 0.72],
+    specBase: { topSpeed: 20, accel: 20, grip: 12, brakes: 10, nitro: 12, armor: -4 },
+  },
+};
+
+export interface VehicleCollectionState {
+  readonly owned: readonly PlayerVehicleId[];
+  readonly active: PlayerVehicleId;
+}
+
+export interface VehiclePurchaseCheck {
+  readonly ok: boolean;
+  readonly reason?: 'owned' | 'rank' | 'cash';
+  readonly price: number;
+  readonly minRank: number;
+}
+
+export interface VehicleActionResult {
+  readonly next: VehicleCollectionState;
+  readonly cost: number;
+  readonly action: 'equipped' | 'bought' | 'locked';
+  readonly message: string;
+}
+
+export interface VehicleDoorLayout {
+  readonly doorX: number;
+  readonly doorZ: number;
+  readonly exitFallbacks: readonly (readonly [number, number])[];
+}
+
+export function isPlayerVehicleId(value: unknown): value is PlayerVehicleId {
+  return typeof value === 'string' && PLAYER_VEHICLE_IDS.some((id) => id === value);
+}
+
+export function vehicleMaxHp(kind: VehicleKind): number {
+  return isPlayerVehicleId(kind) ? PLAYER_VEHICLES[kind].maxHp : VEHICLE_DOOR_CLEARANCE.defaultMaxHp;
+}
+
+export function defaultVehicleCollection(): VehicleCollectionState {
+  return { owned: ['coupe'], active: 'coupe' };
+}
+
+function normalizeOwned(value: unknown): PlayerVehicleId[] {
+  const list = Array.isArray(value) ? value : [];
+  return PLAYER_VEHICLE_IDS.filter((id) => id === 'coupe' || list.includes(id));
+}
+
+export function parseVehicleCollection(raw: string | null): VehicleCollectionState {
+  if (!raw) return defaultVehicleCollection();
+  try {
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || !('version' in saved) || saved.version !== VEHICLE_COLLECTION.version) {
+      return defaultVehicleCollection();
+    }
+    const owned = normalizeOwned('owned' in saved ? saved.owned : []);
+    const active = 'active' in saved && isPlayerVehicleId(saved.active) && owned.includes(saved.active)
+      ? saved.active
+      : 'coupe';
+    return { owned, active };
+  } catch {
+    return defaultVehicleCollection();
+  }
+}
+
+export function serializeVehicleCollection(state: VehicleCollectionState): string {
+  const owned = normalizeOwned(state.owned);
+  const active = owned.includes(state.active) ? state.active : 'coupe';
+  return JSON.stringify({ version: VEHICLE_COLLECTION.version, owned, active });
+}
+
+function safeCashAmount(cash: number): number {
+  return Number.isFinite(cash) ? Math.max(0, Math.floor(cash)) : 0;
+}
+
+function safeCareerRank(rank: number): number {
+  return Number.isFinite(rank) ? Math.max(1, Math.floor(rank)) : 1;
+}
+
+export function canPurchaseVehicle(
+  state: VehicleCollectionState,
+  id: PlayerVehicleId,
+  cash: number,
+  careerRank: number,
+): VehiclePurchaseCheck {
+  const def = PLAYER_VEHICLES[id];
+  if (state.owned.includes(id)) {
+    return { ok: false, reason: 'owned', price: def.price, minRank: def.minRank };
+  }
+  const rank = safeCareerRank(careerRank);
+  if (rank < def.minRank) {
+    return { ok: false, reason: 'rank', price: def.price, minRank: def.minRank };
+  }
+  const balance = safeCashAmount(cash);
+  if (balance < def.price) {
+    return { ok: false, reason: 'cash', price: def.price, minRank: def.minRank };
+  }
+  return { ok: true, price: def.price, minRank: def.minRank };
+}
+
+export function purchaseOrSelectVehicle(
+  state: VehicleCollectionState,
+  id: PlayerVehicleId,
+  cash: number,
+  careerRank: number,
+): VehicleActionResult {
+  const def = PLAYER_VEHICLES[id];
+  if (state.owned.includes(id)) {
+    const next = state.active === id ? state : { owned: normalizeOwned(state.owned), active: id };
+    const message = state.active === id ? `${def.name} already active` : `Equipped ${def.name}`;
+    return { next, cost: 0, action: 'equipped', message };
+  }
+  const check = canPurchaseVehicle(state, id, cash, careerRank);
+  if (!check.ok) {
+    if (check.reason === 'rank') {
+      return { next: state, cost: 0, action: 'locked', message: `Requires Rank ${def.minRank} for ${def.name}` };
+    }
+    const shortfall = Math.max(1, def.price - safeCashAmount(cash));
+    return {
+      next: state,
+      cost: 0,
+      action: 'locked',
+      message: `Need $${shortfall.toLocaleString('en-US')} more for ${def.name}`,
+    };
+  }
+  const owned = PLAYER_VEHICLE_IDS.filter((vid) => vid === 'coupe' || vid === id || state.owned.includes(vid));
+  return {
+    next: { owned, active: id },
+    cost: def.price,
+    action: 'bought',
+    message: `Purchased & equipped ${def.name}`,
+  };
+}
+
+export function applyVehicleClassTune(baseTune: CarTune, id: PlayerVehicleId): CarTune {
+  if (id === 'coupe') return baseTune;
+  const def = PLAYER_VEHICLES[id];
+  return {
+    ...baseTune,
+    accelScale: baseTune.accelScale * def.accelScale,
+    gripScale: baseTune.gripScale * def.gripScale,
+    slideGripScale: baseTune.slideGripScale * def.slideGripScale,
+    lateralLimitScale: baseTune.lateralLimitScale * (0.5 + 0.5 * def.gripScale),
+    brakeScale: (baseTune.brakeScale ?? 1) * def.brakeScale,
+    boostScale: (baseTune.boostScale ?? 1) * def.boostScale,
+  };
+}
+
+function clampSpec(value: number): number {
+  return Math.min(COUPE_SPEC_TUNE.max, Math.max(COUPE_SPEC_TUNE.min, Math.round(value)));
+}
+
+export function computeVehicleSpecs(
+  id: PlayerVehicleId,
+  tune: CarTune,
+  fitted: readonly GarageUpgradeId[],
+): CoupeSpecs {
+  const base = computeCoupeSpecs(tune, fitted);
+  const offset = PLAYER_VEHICLES[id].specBase;
+  return {
+    topSpeed: clampSpec(base.topSpeed + offset.topSpeed),
+    accel: clampSpec(base.accel + offset.accel),
+    grip: clampSpec(base.grip + offset.grip),
+    brakes: clampSpec(base.brakes + offset.brakes),
+    nitro: clampSpec(base.nitro + offset.nitro),
+    armor: clampSpec(base.armor + offset.armor),
+  };
+}
+
+export function previewVehicleSpecs(
+  activeId: PlayerVehicleId,
+  previewId: PlayerVehicleId | null,
+  tune: CarTune,
+  fitted: readonly GarageUpgradeId[],
+): CoupeSpecsPreview {
+  const current = computeVehicleSpecs(activeId, tune, fitted);
+  if (!previewId || previewId === activeId) return { current, preview: current };
+  return { current, preview: computeVehicleSpecs(previewId, tune, fitted) };
+}
+
+export function vehicleExitDoorLocal(kind: VehicleKind): VehicleDoorLayout {
+  const spec = VEHICLES[kind];
+  const doorX = Math.round((spec.halfWidth + VEHICLE_DOOR_CLEARANCE.doorSideMargin) * 1000) / 1000;
+  const doorZ = -Math.round(Math.min(VEHICLE_DOOR_CLEARANCE.doorBackMax, spec.halfLength * VEHICLE_DOOR_CLEARANCE.doorBackRatio) * 100) / 100;
+  const exitSideX = Math.round((spec.halfWidth + VEHICLE_DOOR_CLEARANCE.exitSideMargin) * 1000) / 1000;
+  const exitEndZ = Math.round((spec.halfLength + VEHICLE_DOOR_CLEARANCE.exitEndMargin) * 1000) / 1000;
+  return {
+    doorX,
+    doorZ,
+    exitFallbacks: [
+      [exitSideX, doorZ],
+      [-exitSideX, VEHICLE_DOOR_CLEARANCE.passengerBackZ],
+      [0, -exitEndZ],
+      [0, exitEndZ],
+      [0, 0],
+    ],
+  };
+}

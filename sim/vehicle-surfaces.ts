@@ -10,6 +10,9 @@ const SURFACE = {
   sedan: { height: 1.36, width: 0.78, back: -1.41, front: 0.71, deck: 0.94 },
   cruiser: { height: 1.36, width: 0.78, back: -1.41, front: 0.71, deck: 0.94 },
   coupe: { height: 1.28, width: 0.78, back: -1.31, front: 0.68, deck: 0.88 },
+  gt: { height: 1.33, width: 0.78, back: -1.25, front: 0.58, deck: 0.86 },
+  suv: { height: 1.89, width: 0.92, back: -2.08, front: 0.95, deck: 1.22 },
+  supercar: { height: 1.24, width: 0.82, back: -1.18, front: 0.52, deck: 0.82 },
   ambulance: { height: 2.55, width: 1.085, back: -2.65, front: 1.62, deck: 1.15 },
   bar: { width: 0.62, back: -0.28, front: 0.08, height: 1.495 },
 } as const;

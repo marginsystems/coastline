@@ -9,6 +9,7 @@ import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
+import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vec3 } from '../../sim/vec.ts';
 import { WORLD_PHYS, type World } from '../../sim/world.ts';
 import { motionSpring } from '../motion-spring.ts';
@@ -296,7 +297,7 @@ export function createHybridCamera(): HybridCamera {
         const cy = carPose ? carPose.y : vehicle.air.y;
         const cz = carPose ? carPose.z : vehicle.car.z;
         const cyaw = carPose ? carPose.yaw : vehicle.car.yaw;
-        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, vehicle.kind === 'coupe' ? carPose?.hoodMount : undefined, vehicle.kind);
+        chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, isPlayerVehicleId(vehicle.kind) ? carPose?.hoodMount : undefined, vehicle.kind);
         if (handoff > 0) {
           handoff = Math.max(0, handoff - dt);
           const t = handoff / CAM.boardHandoffSeconds;

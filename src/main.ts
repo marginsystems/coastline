@@ -24,7 +24,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { pedestrianBody } from '../sim/vehicle-impacts.ts';
-import { VEHICLE_SIM } from '../sim/vehicles.ts';
+import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
@@ -80,7 +80,8 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { applyCarCosmetics, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import { PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import { createHeroCarManager } from './world/hero-car-manager.ts';
 import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
@@ -127,6 +128,7 @@ async function boot(): Promise<void> {
   carVisual.setPaint?.(heroPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
+  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialPaint: heroPaint, onPrepareRoot: receiveBuildingSun });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
@@ -229,40 +231,59 @@ async function boot(): Promise<void> {
     return sim.vehicles.find((v) => v.id === heroVehicleId) ?? sim.vehicles[0] ?? null;
   };
 
+  const sendFeat = (text: string): void => { net.sendEvent({ k: 'feat', text }); };
+  const career = createCareerSession({ hudRoot, audio, combatSfx, streakCallout, onFeat: sendFeat });
+  const equipHeroVehicleClass = (vehicleId: PlayerVehicleId): void => {
+    void heroCar.select(
+      vehicleId,
+      () => {
+        const cur = activeVehicle();
+        return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
+      },
+      (visual, loadedId) => {
+        sim.setVehicleClass(1, loadedId);
+        const cur = activeVehicle();
+        visual.setPaint?.(cur?.paint ?? heroPaint);
+        if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
+      },
+    );
+  };
   const garageSession = createGarageSession(openWorld.world, hudRoot, {
     toast: (text, tone) => hud.toast(text, tone),
     onStartSound: () => audio.play('ui-start', MIX.uiStart),
     onClickSound: () => audio.play('ui-click', MIX.uiClick),
     onRepair: (carDamaged) => {
       const hv = activeVehicle();
-      const repaired = carDamaged || (hv !== null && hv.hp < VEHICLE_SIM.maxHp);
+      const repaired = carDamaged || (hv !== null && hv.hp < vehicleMaxHp(hv.kind));
       const clearedHeat = sim.police.heat.level > 0;
       controls.queueCommand({ kind: 'repair' });
-      carVisual.damage.repair();
-      carVisual.resetRide?.();
+      heroCar.repair();
       carFx.clear();
       if (repaired || clearedHeat) {
         combatSfx.playGarageRepair();
         const msg = repaired && clearedHeat
-          ? 'Coupe repaired to 100%  ·  Police heat cleared'
+          ? 'Vehicle repaired to 100%  ·  Police heat cleared'
           : repaired
-            ? 'Coupe repaired to 100%'
+            ? 'Vehicle repaired to 100%'
             : 'Police heat cleared at Garage';
         hud.toast(msg, 'good');
       }
     },
-    onCarbonSpoiler: (fitted) => carVisual.setCarbonSpoiler?.(fitted),
+    onCarbonSpoiler: (fitted) => heroCar.setCarbonSpoiler(fitted),
     onPerformanceUpgrades: (u) => sim.setGarageUpgrades(1, u), onCashChange: (cash) => { sim.primaryHuman().cash = cash; },
     onCosmetics: (c, glow, dark) => {
       heroPaint = c.paint;
       const hv = activeVehicle();
       if (hv) hv.paint = c.paint;
-      applyCarCosmetics(carVisual, c, glow, dark);
+      heroCar.applyCosmetics(c, glow, dark);
     },
     onTuneSelect: (id) => hud.setTune(id), getTune: () => hud.tune,
     getLoadout: () => { const h = sim.primaryHuman(); return { inv: h.inv, materials: h.materials }; },
     onArmoryMaterials: (delta) => { const h = sim.primaryHuman(); h.materials = Math.min(999, Math.max(0, h.materials + delta)); },
+    getCareerRank: () => rankInfoForRep(career.state.rep).rank,
+    onVehicleClass: equipHeroVehicleClass,
   });
+  if (garageSession.activeVehicleId !== 'coupe') equipHeroVehicleClass(garageSession.activeVehicleId);
   hud.onTune((id) => {
     controls.queueCommand({ kind: 'tune', tuneId: id });
     garageSession.syncTune(id);
@@ -270,8 +291,6 @@ async function boot(): Promise<void> {
   });
 
   sim.primaryHuman().cash = garageSession.cash; controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
-  const sendFeat = (text: string): void => { net.sendEvent({ k: 'feat', text }); };
-  const career = createCareerSession({ hudRoot, audio, combatSfx, streakCallout, onFeat: sendFeat });
   const freeroamActivity = createFreeroamActivity({
     sim, garageSession, hud, hudRoot, audio, combatSfx, onFeat: sendFeat, onCareerAward: career.award,
   });
@@ -359,7 +378,7 @@ async function boot(): Promise<void> {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
-    onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
+    onClearBuild() { buildKind = null; }, onVehicleReset() { heroCar.resetRide(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
     onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
     onShotConvoy: worldEvents.handlePlayerShot, onThrowableConvoy: worldEvents.handleThrowableDetonate,
   };
@@ -461,7 +480,7 @@ async function boot(): Promise<void> {
             cameraRig.shakeCar(0.075);
           }
           carFx.stepWallScrape(hv.car, hv.air.y, DT);
-          const hit = carFx.onImpact(hv.car, hv.air.y, carVisual);
+          const hit = carFx.onImpact(hv.car, hv.air.y, heroCar.current);
           if (hit) {
             audio.play(hit.sound, hit.loudness, 0.9 + Math.random() * 0.2);
             cameraRig.shakeCar(hit.shake);
@@ -493,32 +512,41 @@ async function boot(): Promise<void> {
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
-    if (heroVeh) {
-      carVisual.root.visible = heroVeh.kind === 'coupe';
-      if (heroVeh.id !== heroVehicleId) {
-        prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
-        heroVehicleId = heroVeh.id;
-        heroPaint = heroVeh.paint;
-        carVisual.setPaint?.(heroVeh.paint);
-        carVisual.resetRide?.();
+    if (heroVeh && heroVeh.id !== heroVehicleId) {
+      prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
+      heroVehicleId = heroVeh.id;
+      heroPaint = heroVeh.paint;
+      if (isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+        void heroCar.select(
+          heroVeh.kind,
+          () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
+          (visual) => { visual.setPaint?.(heroVeh.paint); },
+        );
+      } else {
+        heroCar.current.setPaint?.(heroVeh.paint);
+        heroCar.current.resetRide?.();
       }
+    }
+    const activeCarVisual = heroCar.current;
+    if (heroVeh) {
+      activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
       carX = lerp(prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);
       carYaw = prevCar.yaw + wrapAngle(heroVeh.car.yaw - prevCar.yaw) * alpha;
 
-      carVisual.place(carX, carZ, carYaw);
-      carVisual.root.rotation.order = 'YXZ';
-      carVisual.root.position.y = carY;
-      carVisual.root.rotation.x = heroVeh.air.pitch;
-      carVisual.root.rotation.z = heroVeh.air.roll;
-      carVisual.setHatchOpen?.(garageSession.hatchOpen);
-      carVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
-      carVisual.root.updateMatrixWorld(true);
-      for (let i = 0; i < carVisual.wheels.length; i++) {
-        const w = carVisual.wheels[i];
+      activeCarVisual.place(carX, carZ, carYaw);
+      activeCarVisual.root.rotation.order = 'YXZ';
+      activeCarVisual.root.position.y = carY;
+      activeCarVisual.root.rotation.x = heroVeh.air.pitch;
+      activeCarVisual.root.rotation.z = heroVeh.air.roll;
+      activeCarVisual.setHatchOpen?.(garageSession.hatchOpen);
+      activeCarVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
+      activeCarVisual.root.updateMatrixWorld(true);
+      for (let i = 0; i < activeCarVisual.wheels.length; i++) {
+        const w = activeCarVisual.wheels[i];
         if (!w) continue;
-        carVisual.localToWorld(w.x, 0, w.z, wheelWorld);
+        activeCarVisual.localToWorld(w.x, 0, w.z, wheelWorld);
         wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, carGroundAt(sim.world.malibu, wheelWorld.x, wheelWorld.z), w.x, heroVeh.air.roll);
       }
       const wallAhead = sim.world.shotRayDist(
@@ -526,16 +554,16 @@ async function boot(): Promise<void> {
         { x: Math.sin(carYaw), y: 0, z: Math.cos(carYaw) },
         30,
       );
-      carVisual.setEnvironmentLight?.(stage.scene.environmentIntensity);
-      carVisual.setDaylight?.(daylight);
-      carVisual.update(heroVeh.car, isDriving ? lastCarInput : IDLE_INPUT, wallAhead, dt, {
+      heroCar.setEnvironmentLight(stage.scene.environmentIntensity);
+      heroCar.setDaylight(daylight);
+      activeCarVisual.update(heroVeh.car, isDriving ? lastCarInput : IDLE_INPUT, wallAhead, dt, {
         grounded: !heroVeh.air.airborne && heroVeh.air.surface !== 'water',
         landingSpeed: heroVeh.air.landed,
         sport: garageSession.sportSuspension || heroVeh.tune.id === 'grip',
         offsets: wheelYOffsets,
       });
-      carVisual.damage.update(dt);
-      carVisual.root.updateMatrixWorld(true);
+      activeCarVisual.damage.update(dt);
+      activeCarVisual.root.updateMatrixWorld(true);
     }
 
     const focusX = isDriving && heroVeh ? carX : player.x, focusY = isDriving && heroVeh ? carY : player.y, focusZ = isDriving && heroVeh ? carZ : player.z, focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
@@ -552,7 +580,8 @@ async function boot(): Promise<void> {
     const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
-    if (heroVeh) carFx.emit(heroVeh.car, carVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / VEHICLE_SIM.maxHp, heroVeh.hp <= 0);
+    const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');
+    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0);
 
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure);
@@ -577,21 +606,21 @@ async function boot(): Promise<void> {
       stage.camera, presented, heroVeh, sim.world, shoulderLeft, adsHeld && !isDriving && buildKind === null,
       activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
       controls.freeLookYaw + human.recoilYaw + human.swayYaw, controls.freeLookPitch, human.recoilPitch + human.swayPitch, dt,
-      { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
+      { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? activeCarVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
       deathRecap.cameraPose(),
     );
     stage.camera.updateMatrixWorld();
     phone.showPickup();
     atmosphere.updateVisuals(stage.camera.position, stage, elapsed, atmo.rain, shelter, atmo.sunset);
 
-    if (heroVeh) stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
+    if (heroVeh) stage.setExhaustHeat(activeCarVisual.root.matrixWorld, activeCarVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
     venue.sky.update(stage.camera, elapsed);
     const probeTex = sceneShown && elapsed >= BOOT_ASSETS.revealSettleSeconds && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
-    if (probeTex) carVisual.setReflectionProbe?.(probeTex);
+    if (probeTex) heroCar.setReflectionProbe(probeTex);
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
     const rush = isDriving && heroVeh ? smoothstep(38, CAR.boostTopSpeed, heroVeh.car.speed) : 0;
-    stage.setLens(rush, isDriving && Boolean(heroVeh?.car.boosting), speedForLens, carVisual.root.matrixWorld, dt);
+    stage.setLens(rush, isDriving && Boolean(heroVeh?.car.boosting), speedForLens, activeCarVisual.root.matrixWorld, dt);
 
     carFx.beginNearbyExhaust(stage.camera.position.x, stage.camera.position.z, tier.trafficExhaustMetres);
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
@@ -639,7 +668,7 @@ async function boot(): Promise<void> {
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain);
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
-    eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
+    eventSink.wrecks.update(dt, sim.vehicles, heroVeh, activeCarVisual);
 
     updateActorRigs({
       sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, remotes, buildKind,
@@ -660,7 +689,7 @@ async function boot(): Promise<void> {
       boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
       boostCooldown: heroVeh?.car.boostCooldown ?? 0,
       driftActive: human.drift.active, driftPoints: human.drift.current,
-      chassisHealth: heroVeh ? Math.max(0, heroVeh.hp / VEHICLE_SIM.maxHp) : 1,
+      chassisHealth: heroVeh ? Math.max(0, heroVeh.hp / heroMaxHp) : 1,
     });
     freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
     worldEvents.step(heroVeh, isDriving, elapsed, dt);
@@ -689,7 +718,7 @@ async function boot(): Promise<void> {
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,
       reversing: (heroVeh?.car.forwardSpeed ?? 0) < -0.5, rpm: heroVeh?.car.rpm ?? 0,
       boost: heroVeh?.car.boost ?? 1, boosting: Boolean(heroVeh?.car.boosting),
-      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh ? Math.max(heroVeh.car.damage, 1 - heroVeh.hp / VEHICLE_SIM.maxHp) : 0,
+      boostCooldown: heroVeh?.car.boostCooldown ?? 0, damage: heroVeh ? Math.max(heroVeh.car.damage, 1 - heroVeh.hp / heroMaxHp) : 0,
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
       cash: human.cash, draft: driveAud.draft, turboPsi: driveAud.turbo.psi,

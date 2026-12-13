@@ -3,7 +3,7 @@ import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { breakOnImpact } from './breakables.ts';
-import { hullReach, VEHICLES } from './vehicle-contact.ts';
+import { hullReach, VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 import { createWheelRide, resetWheelRide, rideCurbs, type WheelRide } from './wheel-ground.ts';
 
@@ -26,7 +26,10 @@ export const DRIVE = {
   slideCorneringScale: 2.4,
   garageTyreGain: [1.06, 1.12],
   surfaceGrip: { road: 1, grass: 0.69, sand: 0.66, water: 0.39 },
+  suvOffRoadGrip: { grass: 0.94, sand: 0.92 },
   rollingSurface: { road: 1, grass: 2.4, sand: 3.2, water: 4 },
+  suvOffRoadRollingScale: 0.52,
+  suvOffRoadDragScale: 0.45,
   stepUp: 0.7,
   takeOffDrop: 0.06,
   airYawDamping: 0.6,
@@ -50,13 +53,21 @@ export const DRIVE = {
   maxPitch: 0.45,
 } as const;
 
-export function cityGrip(surface: Surface, wetness: number, garageTyres = false): VehicleGrip {
-  const { friction, rolling, wheelbase, steerAngle, dragArea, mass } = VEHICLES.coupe;
+function driveSpecFor(kind: VehicleKind) {
+  const entry = VEHICLES[kind];
+  return 'friction' in entry ? entry : VEHICLES.coupe;
+}
+
+export function cityGrip(surface: Surface, wetness: number, garageTyres = false, kind: VehicleKind = 'coupe'): VehicleGrip {
+  const { friction, rolling, wheelbase, steerAngle, dragArea, mass } = driveSpecFor(kind);
+  const suvOffRoad = kind === 'suv' && (surface === 'sand' || surface === 'grass');
+  const surfaceGrip = suvOffRoad ? DRIVE.suvOffRoadGrip[surface] : DRIVE.surfaceGrip[surface];
+  const rollingScale = suvOffRoad ? DRIVE.rollingSurface[surface] * DRIVE.suvOffRoadRollingScale : DRIVE.rollingSurface[surface];
   return {
     slideCorneringScale: DRIVE.slideCorneringScale,
-    tyreAcceleration: friction * DRIVE.earthGravity * DRIVE.surfaceGrip[surface] * lerp(1, DRIVE.wetGrip, clamp(wetness, 0, 1))
+    tyreAcceleration: friction * DRIVE.earthGravity * surfaceGrip * lerp(1, DRIVE.wetGrip, clamp(wetness, 0, 1))
       * (garageTyres && surface === 'road' ? lerp(...DRIVE.garageTyreGain, clamp(wetness, 0, 1)) : 1),
-    rollingAcceleration: rolling * DRIVE.earthGravity * DRIVE.rollingSurface[surface],
+    rollingAcceleration: rolling * DRIVE.earthGravity * rollingScale,
     dragFactor: DRIVE.airDensity * dragArea / (2 * mass),
     wheelbase, steerAngle,
   };
@@ -144,7 +155,7 @@ export function collideCar(car: CarState, world: World, bottom: number): void {
 }
 
 function strikeStorefront(car: CarState, world: World, x0: number, z0: number, yaw0: number, y0: number, y: number): Storefront | null {
-  const body = VEHICLES.coupe;
+  const body = VEHICLES[car.structure?.kind ?? 'coupe'];
   for (const storefront of world.storefronts.values()) {
     if (storefront.impact) continue;
     const { x, z, nx, nz, width } = storefront;
@@ -195,9 +206,14 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
     fly(car, input, dt);
     air.airSeconds += dt;
   } else {
+    const kind: VehicleKind = car.structure?.kind ?? 'coupe';
+    const baseRoughDrag = air.surface === 'sand' ? DRIVE.sandDrag : DRIVE.grassDrag;
+    const roughDrag = kind === 'suv' && (air.surface === 'sand' || air.surface === 'grass')
+      ? baseRoughDrag * DRIVE.suvOffRoadDragScale
+      : baseRoughDrag;
     drive = driveCar(car, input, offRoad, dt, {
-      tune, handling: CITY_HANDLING, vehicleGrip: cityGrip(air.surface, wetness, tune.roadTyres),
-      roughDrag: air.surface === 'sand' ? DRIVE.sandDrag : DRIVE.grassDrag,
+      tune, handling: CITY_HANDLING, vehicleGrip: cityGrip(air.surface, wetness, tune.roadTyres, kind),
+      roughDrag,
     });
     if (air.surface === 'water') {
       const keep = Math.exp(-DRIVE.waterDrag * dt);
