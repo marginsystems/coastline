@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DISPLAY_GLASS } from '../../../sim/world/building-facade.ts';
+import { buildingFaces, buildingFrontage, DISPLAY_GLASS, facadeTrim } from '../../../sim/world/building-facade.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
-import { awningShape, planShopStreet } from '../../../sim/world/shopfronts.ts';
+import { awningShape, planShopStreet, SHOPFRONT } from '../../../sim/world/shopfronts.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { awningFrameShape, awningMaterial } from './shop-awnings.ts';
 import { SHOP_SIGN } from './shop-signs.ts';
-import { shopfrontPieces } from './shopfront-pieces.ts';
+import { entryMount, SHOPFRONT_LOOK, shopfrontPieces } from './shopfront-pieces.ts';
 import type { ArchitecturePart } from './town-architecture.ts';
 
 test('each Malibu shop keeps the lettering aspect ratio and clears the front glass with an opaque canopy', () => {
@@ -46,4 +46,36 @@ test('each Malibu shop keeps the lettering aspect ratio and clears the front gla
     assert.ok(frame.setback > DISPLAY_GLASS.depth + DISPLAY_GLASS.frame / 2);
     assert.ok(frame.reach > 0 && Math.abs(frame.setback + frame.reach - awningShape(unit).reach) < 1e-6);
   }
+});
+
+test('every shop door and sidelight clears the masonry in front of the building', () => {
+  const world = buildWorld(MALIBU);
+  const { entries, units } = planShopStreet(world);
+  assert.equal(entries.length, units.length);
+  const checked = new Set<boolean>();
+  for (const { unit, u, width } of entries) {
+    const front = buildingFrontage(world, unit.face.block);
+    const side = buildingFaces(front)[unit.face.quarter];
+    assert.ok(side);
+    const parts: ArchitecturePart[] = [];
+    shopfrontPieces({
+      add(kind, x, y, z, size, tint) { parts.push({ kind, x, y, z, size, tint, yaw: 0 }); },
+      last: () => parts.at(-1), link: () => undefined,
+    }, unit);
+    const pane = parts.find(part => part.kind === 'interior' && Math.abs(u - part.x) < width / 2);
+    assert.ok(pane);
+    const mount = entryMount(unit);
+    assert.equal(pane.z, mount + SHOPFRONT_LOOK.paneOutset);
+    for (const part of facadeTrim(unit.face.block, side, front.height, front.form)) {
+      if (Math.abs(pane.x - part.u) >= (pane.size[0] + part.size[0]) / 2) continue;
+      if (part.y - part.size[1] / 2 >= unit.head) continue;
+      assert.ok(part.outset + part.size[2] / 2 < pane.z, unit.name);
+    }
+    const leaf = parts.find(part => Math.abs(part.x - u) < 1e-6 && part.z > pane.z &&
+      (unit.sliding ? part.kind === 'metal' && part.y < SHOPFRONT.apronTop + SHOPFRONT_LOOK.sliderSill : part.kind === 'window' && part.y < unit.head / 2));
+    assert.ok(leaf, unit.name);
+    assert.ok(leaf.z + leaf.size[2] / 2 < DISPLAY_GLASS.depth);
+    checked.add(unit.sliding);
+  }
+  assert.equal(checked.size, 2);
 });

@@ -1,7 +1,7 @@
 import { TOWN } from './town.ts';
 import { M } from '../dmath.ts';
 import { mulberry32 } from '../rng.ts';
-import { type FrontageMap, type loadingAccess, buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
+import { type FrontageMap, type loadingAccess, buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeTrim, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
 import type { LooseProp } from './loose-props.ts';
 import type { PatioPart } from './cafe-patio.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './roads.ts';
@@ -88,6 +88,7 @@ export interface ShopUnit {
   readonly sill: number;
   readonly head: number;
   readonly sliding: boolean;
+  readonly entryDepth: number;
   readonly blade: -1 | 0 | 1;
   readonly variant: number;
 }
@@ -234,6 +235,7 @@ export function planShopStreet(world: FrontageMap): ShopStreet {
       const named = namesByRoad.get(road) ?? [];
       namesByRoad.set(road, named);
       const used = new Set(named.filter((entry) => Math.abs(entry.along - along) < SHOPFRONT.nameSpacing).map((entry) => entry.name));
+      const trim = facadeTrim(block, side, frontage.height, frontage.form);
       const placed: ShopUnit[] = [];
       const onFace = new Set<ShopType>();
       for (const group of splitUnits(columns, random)) {
@@ -249,10 +251,20 @@ export function planShopStreet(world: FrontageMap): ShopStreet {
         const width = (last - first + 1) * bay - SHOPFRONT.unitMargin * 2;
         const head = floorHeight * SHOPFRONT.headShare;
         const bladeRoll = random();
+        const layout = layoutBays(group, bayCentre, glazing, spec.slidingDoor, random);
+        const entry = layout.find(bay => bay.door);
+        const span = entry?.role === 'entry' ? entry : entry?.door;
+        let entryDepth = 0;
+        if (span) {
+          for (const part of trim) {
+            if (part.y - part.size[1] / 2 >= head || Math.abs(part.u - span.u) >= (part.size[0] + span.width) / 2) continue;
+            entryDepth = Math.max(entryDepth, part.outset + part.size[2] / 2);
+          }
+        }
         const unit: ShopUnit = {
           id: units.length, face, type, name, signIndex: SHOP_SIGN_NAMES.indexOf(name),
           u, width, sill: SHOPFRONT.sill, head, sliding: spec.slidingDoor,
-          bays: layoutBays(group, bayCentre, glazing, spec.slidingDoor, random),
+          bays: layout, entryDepth,
           blade: bladeRoll < spec.blade ? (bladeRoll < spec.blade / 2 ? -1 : 1) : 0,
           variant: Math.floor(random() * 1_000_000),
         };

@@ -11,7 +11,7 @@ import type { World, WorldLayout } from '../../../sim/world/world.ts';
 import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, stripedAwning, SHOP_AWNING } from './shop-awnings.ts';
 import { entryHardware } from './shop-fitting.ts';
 import { displayMaterial, displayPlacements, shopDisplayGeometry } from './shop-displays.ts';
-import { bladePosition, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
+import { bladePosition, entryMount, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
 import { bladeSignMaterial } from './shop-signs.ts';
 
 export const SHOP_STREET = {
@@ -23,6 +23,7 @@ export const SHOP_STREET = {
   chairPaints: [0x2f4f3a, 0x1e1f21, 0xb58a5a, 0x7a2e24, 0x2b5f7a, 0xe8e2d0],
   tableTops: [0xeeeae2, 0x2d3a35, 0x9c6b43],
   slideReach: 0.96,
+  slider: { frames: 4, meetingGap: 0.006, foot: 0.112, top: 0.058, edge: 0.045, depth: 0.042, glass: 0.02 },
   doorOutset: 0.17,
   maxStep: 0.1,
 } as const;
@@ -187,8 +188,10 @@ export function buildShopStreet(world: World) {
   const group = new THREE.Group();
   group.name = 'Malibu shopfronts';
   const batches: Batch[] = [];
-  const hardware = street.entries.filter(({ unit }) => !unit.sliding).map(({ x, z, yaw, width }) =>
-    ({ x, z, matrix: at(x, 0, z, yaw, [width, 1, 1]) }));
+  const hardware = street.entries.filter(({ unit }) => !unit.sliding).map(({ unit, u, yaw, width }) => {
+    const { x, z } = faceToWorld(unit.face, u, entryMount(unit));
+    return { x, z, matrix: at(x, 0, z, yaw, [width, 1, 1]) };
+  });
   batches.push(batch('Shop door pulls and thresholds', entryHardware(), new THREE.MeshStandardMaterial({
     roughness: 0.39, metalness: 0.53, vertexColors: true,
   }), hardware));
@@ -225,7 +228,7 @@ export function buildShopStreet(world: World) {
   const doors = street.doors.map((door) => ({ door, state: closedShopDoor() }));
   const glass = new THREE.MeshPhysicalMaterial({ color: SHOP_STREET.doorGlass, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.3, depthWrite: false });
   const panes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), glass, Math.max(1, doors.length * 2));
-  const stiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: SHOPFRONT_LOOK.frame, roughness: 0.4, metalness: 0.6 }), Math.max(1, doors.length * 4));
+  const stiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: SHOPFRONT_LOOK.frame, roughness: 0.4, metalness: 0.6 }), Math.max(1, doors.length * 2 * SHOP_STREET.slider.frames));
   for (const mesh of [panes, stiles]) {
     mesh.frustumCulled = false;
     mesh.count = 0;
@@ -235,16 +238,24 @@ export function buildShopStreet(world: World) {
   panes.name = 'Shop sliding door glass';
   stiles.name = 'Shop sliding door frames';
   const placeDoor = (door: ShopDoor, state: ShopDoorState, index: number): void => {
-    const leaf = door.width / 2 + 0.03, height = door.unit.head - 0.1;
+    const { frames, meetingGap, foot, top, edge, depth, glass } = SHOP_STREET.slider;
+    const leaf = (door.width - meetingGap) / 2;
+    const floor = SHOPFRONT.apronTop + SHOPFRONT_LOOK.sliderSill;
+    const height = door.unit.head - SHOPFRONT_LOOK.sliderHousing[0] - floor;
+    const track = entryMount(door.unit) + SHOP_STREET.doorOutset;
     const slide = shopDoorSlide(state.open) * leaf * SHOP_STREET.slideReach;
     for (const side of [-1, 1]) {
-      const u = door.u + side * (leaf / 2 - 0.03 + slide);
-      const spot = faceToWorld(door.unit.face, u, SHOP_STREET.doorOutset);
-      panes.setMatrixAt(index * 2 + (side + 1) / 2, at(spot.x, height / 2 + 0.02, spot.z, door.yaw, [leaf, height, 0.02]));
-      for (const edge of [-1, 1]) {
-        const frame = faceToWorld(door.unit.face, u + edge * (leaf / 2 - 0.025), SHOP_STREET.doorOutset);
-        stiles.setMatrixAt(index * 4 + (side + 1) + (edge + 1) / 2, at(frame.x, height / 2 + 0.02, frame.z, door.yaw, [0.05, height, 0.045]));
+      const pane = index * 2 + (side + 1) / 2;
+      const u = door.u + side * ((leaf + meetingGap) / 2 + slide);
+      const spot = faceToWorld(door.unit.face, u, track);
+      const clear = leaf - edge * 2;
+      panes.setMatrixAt(pane, at(spot.x, floor + (height + foot - top) / 2, spot.z, door.yaw, [clear, height - foot - top, glass]));
+      for (const end of [-1, 1]) {
+        const frame = faceToWorld(door.unit.face, u + end * (leaf - edge) / 2, track);
+        stiles.setMatrixAt(pane * frames + (end + 1) / 2, at(frame.x, floor + height / 2, frame.z, door.yaw, [edge, height, depth]));
       }
+      stiles.setMatrixAt(pane * frames + 2, at(spot.x, floor + foot / 2, spot.z, door.yaw, [clear, foot, depth]));
+      stiles.setMatrixAt(pane * frames + 3, at(spot.x, floor + height - top / 2, spot.z, door.yaw, [clear, top, depth]));
     }
   };
   let lastX = Infinity, lastZ = Infinity, lastSeconds = 0;
@@ -277,7 +288,7 @@ export function buildShopStreet(world: World) {
         placeDoor(door, state, index);
       });
       panes.count = nearDoors.length * 2;
-      stiles.count = nearDoors.length * 4;
+      stiles.count = panes.count * SHOP_STREET.slider.frames;
       panes.instanceMatrix.needsUpdate = true;
       stiles.instanceMatrix.needsUpdate = true;
     },

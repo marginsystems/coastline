@@ -10,6 +10,8 @@ import type { AddPart, ArchitecturePart } from './town-architecture.ts';
 
 export const SHOPFRONT_LOOK = {
   paneOutset: 0.065,
+  jamb: { clearance: 0.016, header: 0.064, reveal: 0.042 },
+  sliderSill: 0.027,
   glazing: 0xa8b7b5,
   frame: 0x2c2f31,
   brass: 0xb08d57,
@@ -64,15 +66,21 @@ function vitrine(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number):
   add('lit', span.u, unit.head - 0.05, reach * 0.55, [span.width * 0.82, 0.03, 0.06], SHOPFRONT_LOOK.lamp);
 }
 
+export function entryMount(unit: ShopUnit): number {
+  return Math.max(0, unit.entryDepth + SHOPFRONT_LOOK.jamb.clearance - SHOPFRONT_LOOK.paneOutset);
+}
+
 function door(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number): ArchitecturePart | undefined {
-  const { add } = sink;
   const { stile, frameDepth, doorLeaf } = SHOPFRONT_LOOK;
+  const base = entryMount(unit);
+  const add: AddPart = (kind, u, y, z, size, tint) => sink.add(kind, u, y, z + base, size, tint);
   const top = unit.head;
-  for (const side of [-1, 1]) add('metal', span.u + side * (span.width / 2 + stile / 2), top / 2, frameDepth / 2, [stile, top, frameDepth], trim);
+  const depth = base + frameDepth;
+  for (const side of [-1, 1]) sink.add('metal', span.u + side * (span.width / 2 + stile / 2), top / 2, depth / 2, [stile, top, depth], trim);
   if (unit.sliding) {
     const [height, reach] = SHOPFRONT_LOOK.sliderHousing;
     add('metal', span.u, top - height / 2, reach / 2 + 0.06, [span.width + 0.2, height, reach], trim);
-    add('metal', span.u, 0.012, 0.16, [span.width, 0.024, 0.08], SHOPFRONT_LOOK.frame);
+    add('metal', span.u, SHOPFRONT.apronTop + SHOPFRONT_LOOK.sliderSill / 2, 0.16, [span.width, SHOPFRONT_LOOK.sliderSill, 0.08], SHOPFRONT_LOOK.frame);
     return undefined;
   }
   const leaf = Math.min(doorLeaf, top - 0.3);
@@ -82,19 +90,21 @@ function door(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number): Ar
   for (const side of [-1, 1]) add('metal', span.u + side * (span.width / 2 - stile / 2), leaf / 2, 0.11, [stile, leaf, 0.05], trim);
   add('metal', span.u, leaf - stile / 2, 0.11, [inner, stile, 0.05], trim);
   add('metal', span.u, 0.14, 0.11, [inner, 0.28, 0.05], SHOPFRONT_LOOK.brass);
-  add('window', span.u, (leaf + 0.28) / 2, 0.11, [inner, leaf - 0.28 - stile, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
-  const glass = sink.last();
-  add('metal', span.u, 1.05, 0.16, [inner * 0.8, 0.035, 0.035], SHOPFRONT_LOOK.brass);
-  return glass;
+  add('window', span.u, (leaf + 0.28 - stile) / 2, 0.11, [inner, leaf - 0.28 - stile, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
+  return sink.last();
 }
 
 function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: number): void {
-  const { add } = sink;
+  const base = entryMount(unit);
+  const add: AddPart = (kind, u, y, z, size, tint) => sink.add(kind, u, y, base + z, size, tint);
   const spec = SHOP_CATALOG[unit.type];
   const entrance = bay.door;
   if (!entrance) return;
   const full = bay.role === 'entry';
   const glazed = full ? { u: bay.u, width: bay.width } : entrance;
+  const { header, reveal } = SHOPFRONT_LOOK.jamb;
+  const depth = base + SHOPFRONT_LOOK.frameDepth;
+  sink.add('metal', glazed.u, unit.head + header / 2, depth / 2, [glazed.width, header, depth], trim);
   add('interior', glazed.u, unit.head / 2 + 0.01, SHOPFRONT_LOOK.paneOutset, [glazed.width, unit.head - 0.02, interiorCode(unit.type)], 0xffffff);
   const pane = sink.last();
   const glass = door(sink, unit, entrance, trim);
@@ -107,7 +117,8 @@ function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: numbe
     const u = bay.u + direction * (entrance.width / 2 + SHOPFRONT_LOOK.stile + side / 2);
     add('metal', u, unit.sill / 2, 0.09, [side, unit.sill, 0.14], shade(spec.fascia, SHOPFRONT_LOOK.riserShade));
     add('window', u, (unit.sill + unit.head) / 2, 0.1, [side, unit.head - unit.sill, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
-    add('metal', u + direction * side / 2, unit.head / 2, 0.08, [SHOPFRONT_LOOK.stile, unit.head, SHOPFRONT_LOOK.frameDepth], trim);
+    sink.add('metal', u + direction * side / 2, unit.head / 2, depth / 2, [SHOPFRONT_LOOK.stile, unit.head, depth], trim);
+    add('metal', u, unit.sill + reveal / 2, SHOPFRONT_LOOK.frameDepth, [side, reveal, SHOPFRONT_LOOK.frameDepth], trim);
   }
 }
 
