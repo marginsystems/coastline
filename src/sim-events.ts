@@ -6,6 +6,8 @@ import type { SimEvent } from '../sim/combat.ts';
 import { SIM_RULES, type CoastlineSim } from '../sim/game.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
+import type { ThrowableKind } from '../sim/throwables.ts';
+import type { Vec3 } from '../sim/vec.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
 import type { PursuitDispatchTone } from '../sim/world/pursuit-tactics.ts';
@@ -33,6 +35,7 @@ import type { GarageSession } from './open-world/garage-session.ts';
 import { PURSUIT_AUDIO } from './open-world/pursuit-audio.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
 import type { TownActivity } from './world/open-world/town-activity.ts';
+import type { ConvoyShotResult } from './world-events-session.ts';
 
 export interface SimEventSink {
   readonly sim: CoastlineSim;
@@ -68,6 +71,8 @@ export interface SimEventSink {
   onCareerAward?(repDelta: number, reason: string, statsDelta?: Partial<CareerStats>): void;
   onIncomingDamage?(sample: IncomingDamageInput): void;
   onPlayerKilled?(info: PlayerKillInput): void;
+  onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
+  onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -222,18 +227,27 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const dx = evt.tx - evt.ox;
       const dy = evt.ty - evt.oy;
       const dz = evt.tz - evt.oz;
+      let convoyHit: ConvoyShotResult | null = null;
       if (evt.actorId === 1) {
         const dist = Math.hypot(dx, dy, dz) || 1;
         const trafficLimit = Math.min(evt.vehicleLimit ?? dist, remoteHit?.t ?? def.range, def.range);
-        trafficHit = s.activity.shootTraffic(
-          { x: evt.ox, y: evt.oy, z: evt.oz },
-          { x: dx / dist, y: dy / dist, z: dz / dist },
-          trafficLimit,
-          def.damage,
-          dist,
-        );
+        const shotOrigin = { x: evt.ox, y: evt.oy, z: evt.oz };
+        const shotDir = { x: dx / dist, y: dy / dist, z: dz / dist };
+        convoyHit = s.onShotConvoy?.(shotOrigin, shotDir, Math.min(trafficLimit, dist), def.damage) ?? null;
+        if (!convoyHit) {
+          trafficHit = s.activity.shootTraffic(shotOrigin, shotDir, trafficLimit, def.damage, dist);
+        }
       }
-      if (trafficHit?.pedestrian) {
+      if (convoyHit) {
+        const { x, y, z, destroyed, damage } = convoyHit;
+        s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z), false);
+        else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
+        s.damageNumbers.spawn('world-convoy', x, y, z, damage, 'vehicle');
+        s.onFootHud.flashHit(destroyed ? 'kill' : 'body');
+        s.combatSfx.playVehicleHit();
+        s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+      } else if (trafficHit?.pedestrian) {
         s.fx.spawnTracer(ox, oy, oz, trafficHit.x, trafficHit.y, trafficHit.z, false, evt.weapon);
       } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
@@ -580,6 +594,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.combatSfx.playEmpBlast?.(dist, pan);
         s.cameraRig.shake(wreckShake(dist) * 0.72);
       }
+      s.onThrowableConvoy?.(evt.ownerId, evt.throwable, evt.x, evt.y, evt.z, evt.radius);
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'emp-stall') {
       const me = s.sim.primaryHuman().player;

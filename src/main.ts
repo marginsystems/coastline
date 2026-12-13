@@ -43,6 +43,7 @@ import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor } from './character/ground-probe.ts';
 import { createDeathRecapSession } from './death-recap-session.ts';
+import { createWorldEventsSession } from './world-events-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
 import { createThrowableFx } from './fx/throwable-fx.ts';
@@ -275,6 +276,11 @@ async function boot(): Promise<void> {
     sim, garageSession, hud, hudRoot, audio, combatSfx, onFeat: sendFeat, onCareerAward: career.award,
   });
   stage.scene.add(freeroamActivity.visuals.group);
+  const getListenerAxes = () => { const e = stage.camera.matrixWorld.elements; return { rightX: e[0] ?? 1, rightZ: e[2] ?? 0 }; };
+  const worldEvents = createWorldEventsSession({
+    sim, scene: stage.scene, hudRoot, garageSession, hud, onFootHud, audio, combatSfx, fx, wrecks,
+    damageNumbers, cameraRig, getListenerAxes, onCareerAward: career.award, onFeat: sendFeat,
+  });
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
@@ -344,7 +350,6 @@ async function boot(): Promise<void> {
       hud.toast('CHASSIS CRITICAL  ·  Repair at any Garage', 'bad');
     },
   });
-  const getListenerAxes = () => { const e = stage.camera.matrixWorld.elements; return { rightX: e[0] ?? 1, rightZ: e[2] ?? 0 }; };
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
@@ -356,6 +361,7 @@ async function boot(): Promise<void> {
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
     onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
+    onShotConvoy: worldEvents.handlePlayerShot, onThrowableConvoy: worldEvents.handleThrowableDetonate,
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -657,7 +663,10 @@ async function boot(): Promise<void> {
       chassisHealth: heroVeh ? Math.max(0, heroVeh.hp / VEHICLE_SIM.maxHp) : 1,
     });
     freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
-    const waypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
+    worldEvents.step(heroVeh, isDriving, elapsed, dt);
+    const activityWaypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
+    const eventWaypoint = worldEvents.collectMarkers(extraDots);
+    const waypoint = activityWaypoint?.kind === 'sprint' || activityWaypoint?.kind === 'drift' ? activityWaypoint : (eventWaypoint ?? activityWaypoint);
     nameTags.update(tagViews, stage.camera, dt);
 
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
