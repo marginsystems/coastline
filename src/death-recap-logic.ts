@@ -10,6 +10,7 @@ export const RECAP_LOGIC = {
   policeRoleLabel: 'LAPD',
   copMatchRadius: 36,
   pvpKeyPrefix: 'pvp:',
+  remoteKeyPrefix: 'remote:',
   botKeyPrefix: 'bot:',
   actorKeyPrefix: 'actor:',
   policeKey: 'police:unit',
@@ -54,12 +55,15 @@ export function resolveSimAttacker(
     };
   }
 
-  const matchedRemote = remotes.find((r) => r.name === cleanName && r.owaId !== null);
-  if (matchedRemote && matchedRemote.owaId) {
+  const matchedRemote = remotes.find((r) => (attackerId > 0 && r.id === attackerId) || r.name === cleanName);
+  if (matchedRemote) {
     const isExplosion = weaponLower.includes('explos') || weaponLower.includes('frag');
+    const remoteKey = matchedRemote.owaId
+      ? `${RECAP_LOGIC.pvpKeyPrefix}${matchedRemote.owaId}`
+      : `${RECAP_LOGIC.remoteKeyPrefix}${matchedRemote.id}`;
     return {
       attackerId: matchedRemote.id,
-      attackerKey: `${RECAP_LOGIC.pvpKeyPrefix}${matchedRemote.owaId}`,
+      attackerKey: remoteKey,
       attackerName: matchedRemote.name,
       attackerRole: RECAP_LOGIC.pvpRoleLabel,
       source: isExplosion ? 'explosion' : 'player',
@@ -129,7 +133,7 @@ export function resolveSimAttacker(
     attackerId,
     attackerKey: attackerId > 0 ? `${RECAP_LOGIC.actorKeyPrefix}${attackerId}` : `hazard:${cleanName}`,
     attackerName: cleanName,
-    source: attackerId > 0 ? 'bot' : 'hazard',
+    source: attackerId > 0 ? 'player' : 'hazard',
     livePos: pos,
   };
 }
@@ -152,6 +156,14 @@ export function lookupLiveKillerPosition(
   if (key.startsWith(RECAP_LOGIC.pvpKeyPrefix)) {
     const owaId = key.slice(RECAP_LOGIC.pvpKeyPrefix.length);
     const remote = remotes.find((r) => r.owaId === owaId);
+    if (remote && remote.player.alive) {
+      return { x: remote.player.x, y: remote.player.y, z: remote.player.z };
+    }
+    return summary.killerPos;
+  }
+  if (key.startsWith(RECAP_LOGIC.remoteKeyPrefix)) {
+    const remoteId = Number(key.slice(RECAP_LOGIC.remoteKeyPrefix.length));
+    const remote = remotes.find((r) => r.id === remoteId);
     if (remote && remote.player.alive) {
       return { x: remote.player.x, y: remote.player.y, z: remote.player.z };
     }

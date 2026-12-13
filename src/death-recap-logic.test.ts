@@ -85,6 +85,12 @@ test('resolveSimAttacker resolves PvP rival, police cruiser, and storm cleanly',
   assert.equal(pvpOfficer.attackerKey, 'pvp:owa-officer');
   assert.equal(pvpOfficer.attackerRole, 'PVP RIVAL');
   assert.deepEqual(pvpOfficer.livePos, { x: 12, y: 0, z: -4 });
+
+  const wsRemote: RemoteActorView = { ...makeRemote('unused', 'DirectWsRival', 9, 1, 14), id: 5002, owaId: null };
+  const resolvedWs = resolveSimAttacker(sim as never, 5002, 'DirectWsRival', 'Shotgun', [wsRemote]);
+  assert.equal(resolvedWs.source, 'player');
+  assert.equal(resolvedWs.attackerKey, 'remote:5002');
+  assert.deepEqual(resolvedWs.livePos, { x: 9, y: 1, z: 14 });
 });
 
 test('lookupLiveKillerPosition follows moving bot and remote PvP player', () => {
