@@ -15,6 +15,7 @@ import { buildPedestrianView } from './pedestrian-view.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
+import { whenBootSettled } from '../../boot-gate.ts';
 
 const LIFE = {
   pedestrianReach: 102,
@@ -67,14 +68,17 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   let fleet: FleetView | null = null;
   let disposed = false;
   if (cars.length > 0) {
-    void loadFleetView(LIFE.bodyModel, cars.length, { lightbar: false, prepare }).then((view) => {
-      if (disposed) {
-        view.dispose();
-        return;
-      }
-      fleet = view;
-      group.add(view.group);
-    }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
+    void whenBootSettled()
+      .then(() => (disposed ? null : loadFleetView(LIFE.bodyModel, cars.length, { lightbar: false, prepare })))
+      .then((view) => {
+        if (!view) return;
+        if (disposed) {
+          view.dispose();
+          return;
+        }
+        fleet = view;
+        group.add(view.group);
+      }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const walkers = buildPedestrianView(residents.length + coastalCapacity);
   for (const mesh of walkers.objects) {

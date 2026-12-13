@@ -14,7 +14,7 @@ import type { WeaponId } from '../../sim/weapons.ts';
 import { createRestingGroup } from '../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../three-kit/pose-once.ts';
 import { createBodyLean, createChestAim } from './body-lean.ts';
-import { loadCharacterAssets, upperBodyClip, type CharacterAssets } from './character-assets.ts';
+import { loadCharacterAssets, loadParachuteAsset, upperBodyClip, type CharacterAssets } from './character-assets.ts';
 import { contactShadowTexture } from '../world/textures.ts';
 import { createFootShadow } from './foot-shadow.ts';
 import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-plant.ts';
@@ -132,7 +132,9 @@ export class CharacterRig {
   private readonly legActions = new Map<string, THREE.AnimationAction>();
   private readonly weights = new Map<THREE.AnimationAction, number>();
   private readonly playing = new Set<THREE.AnimationAction>();
-  private readonly parachute: THREE.Object3D | null;
+  private parachute: THREE.Object3D | null;
+  private parachuteRequested = false;
+  private disposed = false;
   private readonly stridePose = createStridePose();
   private readonly stride = createStride();
   private readonly legs = createLegsFollow(0);
@@ -574,12 +576,25 @@ export class CharacterRig {
     const stepDown = !skipFootIk && (transfer || recovering || lowPose || !!support || !!gesture);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw, stepDown ? ground : null,
       transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y);
+    if (player.alive && player.chute === 'open' && !this.parachute && !this.parachuteRequested && this.bones.chest) {
+      this.parachuteRequested = true;
+      const chest = this.bones.chest;
+      void loadParachuteAsset().then((template) => {
+        if (this.disposed || !template || this.parachute) return;
+        const clone = template.clone(true);
+        clone.position.set(0, 0.2, -0.18);
+        clone.visible = true;
+        chest.add(clone);
+        this.parachute = clone;
+      });
+    }
     if (this.parachute) {
       this.parachute.visible = player.alive && player.chute === 'open';
     }
   }
 
   dispose(scene: THREE.Scene): void {
+    this.disposed = true;
     scene.remove(this.root);
     this.shadows?.dispose();
     this.handset?.dispose();

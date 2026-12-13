@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { whenBootSettled } from '../../boot-gate.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { LIFEGUARD_PROPS } from '../../../sim/world/lifeguard.ts';
@@ -120,7 +121,7 @@ export function buildMalibuBeachProps(world: World) {
     }
   };
 
-  void loadLifeguardParts().then((parts) => {
+  void whenBootSettled().then(() => loadLifeguardParts()).then((parts) => {
     if (disposed || !parts || spots.length === 0) return;
     for (const part of parts) {
       const material = part.material.clone();

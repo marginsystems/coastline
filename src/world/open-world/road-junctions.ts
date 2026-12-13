@@ -8,7 +8,8 @@ export const ROAD_JUNCTIONS = {
   probesAcross: 4,
   capLaneMetres: 1,
   capTolerance: 0.001,
-} as const satisfies { rank: Record<RoadKind, number>; cellMetres: number; bisectSteps: number; probeStep: number; probesAcross: number; capLaneMetres: number; capTolerance: number };
+  sliceMs: 8,
+} as const satisfies { rank: Record<RoadKind, number>; cellMetres: number; bisectSteps: number; probeStep: number; probesAcross: number; capLaneMetres: number; capTolerance: number; sliceMs: number };
 
 export interface RibbonPoint {
   readonly s: number;
@@ -29,11 +30,30 @@ export interface TrimmedRibbon {
   readonly exact: boolean;
 }
 
-type Quad = readonly [number, number, number, number, number, number, number, number];
+interface IndexedQuad {
+  readonly ax: number;
+  readonly az: number;
+  readonly bx: number;
+  readonly bz: number;
+  readonly cx: number;
+  readonly cz: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly roadIndex: number;
+}
 
 export interface RibbonCover {
   contains(x: number, z: number): boolean;
+  mayOverlap?(minX: number, maxX: number, minZ: number, maxZ: number): boolean;
 }
+
+const CELL_OFFSET = 32768;
+const CELL_STRIDE = 65536;
+const cellKey = (cx: number, cz: number): number => (cx + CELL_OFFSET) * CELL_STRIDE + (cz + CELL_OFFSET);
 
 const stations = (road: Road): number => road.samples.length + (road.closed ? 1 : 0);
 
@@ -50,36 +70,78 @@ function inTriangle(ax: number, az: number, bx: number, bz: number, cx: number, 
   return !(negative && positive);
 }
 
-const inQuad = ([ax, az, bx, bz, cx, cz, dx, dz]: Quad, x: number, z: number): boolean =>
-  inTriangle(ax, az, bx, bz, dx, dz, x, z) || inTriangle(ax, az, dx, dz, cx, cz, x, z);
+const inQuad = (q: IndexedQuad, x: number, z: number): boolean =>
+  x >= q.minX && x <= q.maxX && z >= q.minZ && z <= q.maxZ
+  && (inTriangle(q.ax, q.az, q.bx, q.bz, q.dx, q.dz, x, z) || inTriangle(q.ax, q.az, q.dx, q.dz, q.cx, q.cz, x, z));
 
-export function ribbonCover(roads: readonly Road[], verge: (road: Road) => number = () => 0): RibbonCover {
+function addRoadToCells(cells: Map<number, IndexedQuad[]>, road: Road, roadIndex: number, vergeWidth: number): void {
   const cell = ROAD_JUNCTIONS.cellMetres;
-  const cells = new Map<string, Quad[]>();
-  for (const road of roads) {
-    const count = stations(road);
-    for (let i = 0; i + 1 < count; i++) {
-      const reach = road.halfWidth + verge(road);
-      const a = edgePoint(road, i, -reach), b = edgePoint(road, i, reach);
-      const c = edgePoint(road, i + 1, -reach), d = edgePoint(road, i + 1, reach);
-      const quad: Quad = [a.x, a.z, b.x, b.z, c.x, c.z, d.x, d.z];
-      const xs = [a.x, b.x, c.x, d.x], zs = [a.z, b.z, c.z, d.z];
-      for (let cx = Math.floor(Math.min(...xs) / cell); cx <= Math.floor(Math.max(...xs) / cell); cx++) {
-        for (let cz = Math.floor(Math.min(...zs) / cell); cz <= Math.floor(Math.max(...zs) / cell); cz++) {
-          const key = cx + ',' + cz;
-          const list = cells.get(key);
-          if (list) list.push(quad);
-          else cells.set(key, [quad]);
-        }
+  const count = stations(road);
+  const reach = road.halfWidth + vergeWidth;
+  for (let i = 0; i + 1 < count; i++) {
+    const a = edgePoint(road, i, -reach), b = edgePoint(road, i, reach);
+    const c = edgePoint(road, i + 1, -reach), d = edgePoint(road, i + 1, reach);
+    const minX = Math.min(a.x, b.x, c.x, d.x);
+    const maxX = Math.max(a.x, b.x, c.x, d.x);
+    const minZ = Math.min(a.z, b.z, c.z, d.z);
+    const maxZ = Math.max(a.z, b.z, c.z, d.z);
+    const quad: IndexedQuad = { ax: a.x, az: a.z, bx: b.x, bz: b.z, cx: c.x, cz: c.z, dx: d.x, dz: d.z, minX, maxX, minZ, maxZ, roadIndex };
+    const minCx = Math.floor(minX / cell);
+    const maxCx = Math.floor(maxX / cell);
+    const minCz = Math.floor(minZ / cell);
+    const maxCz = Math.floor(maxZ / cell);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const key = cellKey(cx, cz);
+        const list = cells.get(key);
+        if (list) list.push(quad);
+        else cells.set(key, [quad]);
       }
     }
   }
+}
+
+function coverFromCells(cells: Map<number, IndexedQuad[]>, excludeRoadIndex = -1): RibbonCover {
+  const cell = ROAD_JUNCTIONS.cellMetres;
   return {
     contains(x, z) {
-      const list = cells.get(Math.floor(x / cell) + ',' + Math.floor(z / cell));
-      return list?.some((quad) => inQuad(quad, x, z)) ?? false;
+      const list = cells.get(cellKey(Math.floor(x / cell), Math.floor(z / cell)));
+      if (!list) return false;
+      for (let i = 0; i < list.length; i++) {
+        const quad = list[i];
+        if (!quad || quad.roadIndex === excludeRoadIndex) continue;
+        if (inQuad(quad, x, z)) return true;
+      }
+      return false;
+    },
+    mayOverlap(minX, maxX, minZ, maxZ) {
+      const minCx = Math.floor(minX / cell);
+      const maxCx = Math.floor(maxX / cell);
+      const minCz = Math.floor(minZ / cell);
+      const maxCz = Math.floor(maxZ / cell);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const list = cells.get(cellKey(cx, cz));
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const quad = list[i];
+            if (!quad || quad.roadIndex === excludeRoadIndex) continue;
+            if (quad.maxX >= minX && quad.minX <= maxX && quad.maxZ >= minZ && quad.minZ <= maxZ) return true;
+          }
+        }
+      }
+      return false;
     },
   };
+}
+
+export function ribbonCover(roads: readonly Road[], verge: (road: Road) => number = () => 0): RibbonCover {
+  const cells = new Map<number, IndexedQuad[]>();
+  for (let i = 0; i < roads.length; i++) {
+    const road = roads[i];
+    if (road) addRoadToCells(cells, road, i, verge(road));
+  }
+  return coverFromCells(cells);
 }
 
 export function junctionOrder(roads: readonly Road[]): Road[] {
@@ -232,10 +294,31 @@ export function trimRibbon(road: Road, cover: RibbonCover | null): TrimmedRibbon
 export function trimJunctions(roads: readonly Road[]): TrimmedRibbon[] {
   const order = junctionOrder(roads);
   const trimmed = new Map<Road, TrimmedRibbon>();
+  const cells = new Map<number, IndexedQuad[]>();
+  const cover = coverFromCells(cells);
   order.forEach((road, rank) => {
-    const above = order.slice(0, rank);
-    trimmed.set(road, trimRibbon(road, above.length > 0 ? ribbonCover(above) : null));
+    trimmed.set(road, trimRibbon(road, rank > 0 ? cover : null));
+    addRoadToCells(cells, road, rank, 0);
   });
+  return roads.map((road) => trimmed.get(road) ?? trimRibbon(road, null));
+}
+
+export async function trimJunctionsAsync(roads: readonly Road[], yieldStep: () => Promise<void>): Promise<TrimmedRibbon[]> {
+  const order = junctionOrder(roads);
+  const trimmed = new Map<Road, TrimmedRibbon>();
+  const cells = new Map<number, IndexedQuad[]>();
+  const cover = coverFromCells(cells);
+  let sliceEnd = performance.now() + ROAD_JUNCTIONS.sliceMs;
+  for (let rank = 0; rank < order.length; rank++) {
+    const road = order[rank];
+    if (!road) continue;
+    trimmed.set(road, trimRibbon(road, rank > 0 ? cover : null));
+    addRoadToCells(cells, road, rank, 0);
+    if (performance.now() >= sliceEnd && rank + 1 < order.length) {
+      await yieldStep();
+      sliceEnd = performance.now() + ROAD_JUNCTIONS.sliceMs;
+    }
+  }
   return roads.map((road) => trimmed.get(road) ?? trimRibbon(road, null));
 }
 
@@ -269,29 +352,90 @@ export function coveredGaps(road: Road, cover: RibbonCover, lateralFrom: number,
     gaps.push([(start + end) / 2, (end - start) / 2 + road.spacing / 2 + probeStep]);
     start = null;
   };
-  for (let s = 0; s <= road.length; s += probeStep) {
-    const point = roadPointAt(road, s);
-    let blocked = false;
-    for (let k = 0; k <= probesAcross && !blocked; k++) {
-      const lateral = lateralFrom + (lateralTo - lateralFrom) * k / probesAcross;
-      blocked = cover.contains(point.x + point.nx * lateral, point.z + point.nz * lateral);
+  const maxStep = Math.floor(road.length / probeStep);
+  const mayOverlap = cover.mayOverlap;
+  if (!mayOverlap) {
+    for (let step = 0; step <= maxStep; step++) {
+      const s = step * probeStep;
+      const point = roadPointAt(road, s);
+      let blocked = false;
+      for (let k = 0; k <= probesAcross && !blocked; k++) {
+        const lateral = lateralFrom + (lateralTo - lateralFrom) * k / probesAcross;
+        blocked = cover.contains(point.x + point.nx * lateral, point.z + point.nz * lateral);
+      }
+      if (blocked) start ??= s;
+      else close(s);
     }
-    if (blocked) start ??= s;
-    else close(s);
+    close(road.length);
+    return gaps;
+  }
+  const count = stations(road);
+  let stepIndex = 0;
+  for (let i = 0; i + 1 < count && stepIndex <= maxStep; i++) {
+    const segEndS = Math.min(road.length, (i + 1) * road.spacing);
+    const segMaxStep = i + 2 === count ? maxStep : Math.min(maxStep, Math.floor(segEndS / probeStep));
+    if (stepIndex > segMaxStep) continue;
+    const s0 = roadSample(road, i);
+    const s1 = roadSample(road, i + 1);
+    const ax = s0.x + s0.nx * lateralFrom, az = s0.z + s0.nz * lateralFrom;
+    const bx = s0.x + s0.nx * lateralTo, bz = s0.z + s0.nz * lateralTo;
+    const cx = s1.x + s1.nx * lateralFrom, cz = s1.z + s1.nz * lateralFrom;
+    const dx = s1.x + s1.nx * lateralTo, dz = s1.z + s1.nz * lateralTo;
+    const minX = Math.min(ax, bx, cx, dx) - 1;
+    const maxX = Math.max(ax, bx, cx, dx) + 1;
+    const minZ = Math.min(az, bz, cz, dz) - 1;
+    const maxZ = Math.max(az, bz, cz, dz) + 1;
+    if (!mayOverlap(minX, maxX, minZ, maxZ)) {
+      if (start !== null) close(stepIndex * probeStep);
+      stepIndex = segMaxStep + 1;
+      continue;
+    }
+    for (; stepIndex <= segMaxStep; stepIndex++) {
+      const s = stepIndex * probeStep;
+      const point = roadPointAt(road, s);
+      let blocked = false;
+      for (let k = 0; k <= probesAcross && !blocked; k++) {
+        const lateral = lateralFrom + (lateralTo - lateralFrom) * k / probesAcross;
+        blocked = cover.contains(point.x + point.nx * lateral, point.z + point.nz * lateral);
+      }
+      if (blocked) start ??= s;
+      else close(s);
+    }
   }
   close(road.length);
   return gaps;
 }
 
-const othersCovers = new WeakMap<readonly Road[], Map<string, RibbonCover>>();
+interface SharedRoadGrid {
+  readonly cells: Map<number, IndexedQuad[]>;
+  readonly indexByRoad: Map<Road, number>;
+  readonly views: Map<Road, RibbonCover>;
+}
+
+const othersGrids = new WeakMap<readonly Road[], Map<string, SharedRoadGrid>>();
 
 export function otherRoadsCover(roads: readonly Road[], road: Road, verge: { readonly key: string; readonly width: (road: Road) => number } = { key: 'ribbon', width: () => 0 }): RibbonCover {
-  const covers = othersCovers.get(roads) ?? new Map<string, RibbonCover>();
-  othersCovers.set(roads, covers);
-  const key = road.id + '|' + verge.key;
-  const known = covers.get(key);
+  let grids = othersGrids.get(roads);
+  if (!grids) {
+    grids = new Map<string, SharedRoadGrid>();
+    othersGrids.set(roads, grids);
+  }
+  let shared = grids.get(verge.key);
+  if (!shared) {
+    const cells = new Map<number, IndexedQuad[]>();
+    const indexByRoad = new Map<Road, number>();
+    for (let i = 0; i < roads.length; i++) {
+      const candidate = roads[i];
+      if (!candidate) continue;
+      indexByRoad.set(candidate, i);
+      addRoadToCells(cells, candidate, i, verge.width(candidate));
+    }
+    shared = { cells, indexByRoad, views: new Map<Road, RibbonCover>() };
+    grids.set(verge.key, shared);
+  }
+  const known = shared.views.get(road);
   if (known) return known;
-  const cover = ribbonCover(roads.filter((other) => other !== road), verge.width);
-  covers.set(key, cover);
-  return cover;
+  const view = coverFromCells(shared.cells, shared.indexByRoad.get(road) ?? -1);
+  shared.views.set(road, view);
+  return view;
 }

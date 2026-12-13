@@ -1,33 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { collectCompileTargets, collectCompileTextures, compileMaterialKey } from './stage.ts';
+import { collectCompileTargets, collectCompileTextures, collectShadowTargets, compileMaterialKey } from './stage.ts';
 
-test('collectCompileTargets deduplicates identical material variants while keeping distinct instanced and transparent meshes', () => {
+test('collectCompileTargets deduplicates identical material variants while keeping distinct instanced, shader, and transparent meshes', () => {
   const root = new THREE.Group();
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const mapA = new THREE.Texture();
+  const uniformTex = new THREE.Texture();
   const opaqueA = new THREE.MeshStandardMaterial({ color: 0x888888, map: mapA });
   const opaqueB = new THREE.MeshStandardMaterial({ color: 0x444444, map: mapA });
   const transparent = new THREE.MeshStandardMaterial({ color: 0x888888, transparent: true });
   const doubleSided = new THREE.MeshStandardMaterial({ color: 0x888888, map: mapA, side: THREE.DoubleSide });
   const emissive = new THREE.MeshStandardMaterial({ color: 0x888888, map: mapA, emissiveMap: mapA });
+  const shaderA = new THREE.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(0.0);}', fragmentShader: 'void main(){gl_FragColor=vec4(1.0);}', uniforms: { uTex: { value: uniformTex } } });
+  const shaderB = new THREE.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(0.0);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.5);}' });
   const m1 = new THREE.Mesh(geo, opaqueA);
+  m1.castShadow = true;
   const m2 = new THREE.Mesh(geo, opaqueB);
+  m2.castShadow = true;
   const m3 = new THREE.Mesh(geo, transparent);
   const m4 = new THREE.Mesh(geo, doubleSided);
   const m5 = new THREE.Mesh(geo, emissive);
+  const m6 = new THREE.Mesh(geo, shaderA);
+  const m7 = new THREE.Mesh(geo, shaderB);
   const inst = new THREE.InstancedMesh(geo, opaqueA, 2);
-  root.add(m1, m2, m3, m4, m5, inst);
+  inst.castShadow = true;
+  root.add(m1, m2, m3, m4, m5, m6, m7, inst);
 
   const targets = collectCompileTargets(root);
-  assert.equal(targets.length, 5, 'duplicates collapse while transparent, double-sided, emissiveMap, and instanced meshes stay distinct');
+  assert.equal(targets.length, 7, 'duplicates collapse while transparent, double-sided, emissiveMap, distinct ShaderMaterials, and instanced meshes stay distinct');
   assert.equal(compileMaterialKey(opaqueA, m1), compileMaterialKey(opaqueB, m2));
   assert.notEqual(compileMaterialKey(opaqueA, m1), compileMaterialKey(opaqueA, inst));
   assert.notEqual(compileMaterialKey(opaqueA, m1), compileMaterialKey(transparent, m3));
   assert.notEqual(compileMaterialKey(opaqueA, m1), compileMaterialKey(doubleSided, m4));
   assert.notEqual(compileMaterialKey(opaqueA, m1), compileMaterialKey(emissive, m5));
+  assert.notEqual(compileMaterialKey(shaderA, m6), compileMaterialKey(shaderB, m7));
+  const shadowTargets = collectShadowTargets(root);
+  assert.equal(shadowTargets.length, 2, 'shadow targets deduplicate identical casters while separating instanced casters');
   const textures = collectCompileTextures(root);
-  assert.equal(textures.length, 1, 'shared textures deduplicate cleanly');
-  assert.equal(textures[0], mapA);
+  assert.equal(textures.length, 2, 'shared textures deduplicate cleanly and ShaderMaterial uniform textures are collected');
+  assert.ok(textures.includes(mapA));
+  assert.ok(textures.includes(uniformTex));
 });

@@ -19,21 +19,33 @@ const TRACES = {
 export function sidewalkTraces(walks: readonly THREE.BufferGeometry[]): THREE.Mesh {
   const random = seededRandom(TRACES.seed);
   const xyz: number[] = [], colours: number[] = [], centres: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const centre = new THREE.Vector3(), normal = new THREE.Vector3(), tint = new THREE.Color();
+  const tint = new THREE.Color();
   for (const walk of walks) {
     const positions = walk.getAttribute('position'), index = walk.index;
     if (!index) continue;
-    for (let i = 0; i < index.count; i += 3) {
-      a.fromBufferAttribute(positions, index.getX(i));
-      b.fromBufferAttribute(positions, index.getX(i + 1)).sub(a);
-      c.fromBufferAttribute(positions, index.getX(i + 2)).sub(a);
-      normal.crossVectors(b, c);
-      const area = normal.length() * 0.5;
-      if (normal.normalize().y < TRACES.minimumUp || random() >= area / TRACES.squareMetresPerMark) continue;
+    const pos = positions.array;
+    const idx = index.array;
+    const count = index.count;
+    for (let i = 0; i < count; i += 3) {
+      const ia = (idx[i] ?? 0) * 3;
+      const ib = (idx[i + 1] ?? 0) * 3;
+      const ic = (idx[i + 2] ?? 0) * 3;
+      const ax = pos[ia] ?? 0, ay = pos[ia + 1] ?? 0, az = pos[ia + 2] ?? 0;
+      const bx = (pos[ib] ?? 0) - ax, by = (pos[ib + 1] ?? 0) - ay, bz = (pos[ib + 2] ?? 0) - az;
+      const cx = (pos[ic] ?? 0) - ax, cy = (pos[ic + 1] ?? 0) - ay, cz = (pos[ic + 2] ?? 0) - az;
+      const nx = by * cz - bz * cy;
+      const ny = bz * cx - bx * cz;
+      const nz = bx * cy - by * cx;
+      const len = Math.hypot(nx, ny, nz);
+      if (len === 0) continue;
+      const invLen = 1 / len;
+      const nny = ny * invLen;
+      if (nny < TRACES.minimumUp || random() >= (len * 0.5) / TRACES.squareMetresPerMark) continue;
+      const nnx = nx * invLen, nnz = nz * invLen;
       const u = between(random, 0.18, 0.56), v = between(random, 0.16, 0.82 - u);
-      centre.copy(a).addScaledVector(b, u).addScaledVector(c, v);
-      centre.y += TRACES.lift;
+      const centreX = ax + bx * u + cx * v;
+      const centreY = ay + by * u + cy * v + TRACES.lift;
+      const centreZ = az + bz * u + cz * v;
       const paper = random() < TRACES.paperShare;
       const palette = paper ? TRACES.paper : TRACES.gum;
       tint.setHex(palette[Math.floor(random() * palette.length)] ?? palette[0]);
@@ -42,9 +54,9 @@ export function sidewalkTraces(walks: readonly THREE.BufferGeometry[]): THREE.Me
       const outline = paper ? TRACES.paperOutline : TRACES.gumOutline;
       const vertex = (x: number, z: number, fold: number, shade: number): void => {
         const dx = (cs * x - sn * z) * radius, dz = (sn * x + cs * z) * radius;
-        xyz.push(centre.x + dx, centre.y - (dx * normal.x + dz * normal.z) / normal.y + fold * radius, centre.z + dz);
+        xyz.push(centreX + dx, centreY - (dx * nnx + dz * nnz) / nny + fold * radius, centreZ + dz);
         colours.push(tint.r * shade, tint.g * shade, tint.b * shade);
-        centres.push(centre.x, centre.y, centre.z);
+        centres.push(centreX, centreY, centreZ);
       };
       for (const [j, p] of outline.entries()) {
         const next = outline[(j + 1) % outline.length];

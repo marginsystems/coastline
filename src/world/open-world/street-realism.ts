@@ -219,7 +219,7 @@ function makeFlagMaterial(variant: number, timeUniform: THREE.IUniform<number>):
     roughness: 0.86,
     side: THREE.DoubleSide,
   });
-  mat.customProgramCacheKey = () => `malibu-waving-flag-${variant}`;
+  mat.customProgramCacheKey = () => 'malibu-waving-flag';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uFlagTime = timeUniform;
     shader.vertexShader = shader.vertexShader

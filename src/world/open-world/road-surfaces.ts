@@ -12,7 +12,7 @@ import { createRoadSurface, ROAD, roadPaint } from '../road-material.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
 import { sidewalkTraces } from './sidewalk-traces.ts';
-import { coveredGaps, otherRoadsCover, trimJunctions, zipRun, type TrimmedRibbon } from './road-junctions.ts';
+import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
 import { garageApron, sideJunctions, STREET_EDGE, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
 
 export const ROAD_SURFACES = {
@@ -42,6 +42,7 @@ export const ROAD_SURFACES = {
   pilingInset: 0.4,
   pilingSides: 10,
   pilingShoreReach: 10,
+  sliceMs: 8,
 } as const;
 
 interface Strip {
@@ -79,9 +80,10 @@ export function roadStrip(road: Road, a: Strip, b: Strip, vScale: number, includ
 export function ribbonGeometry(ribbon: TrimmedRibbon, y: number, tileMetres: number, profile: readonly [number, number, number] | null): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [];
   for (const run of ribbon.runs) {
+    const aPoints = new Set(run.a);
     for (const triangle of zipRun(run)) {
       for (const point of triangle) {
-        const lateral = run.a.includes(point) ? run.aLateral : run.bLateral;
+        const lateral = aPoints.has(point) ? run.aLateral : run.bLateral;
         positions.push(point.x, y, point.z);
         uvs.push(lateral / tileMetres, point.s / tileMetres);
       }
@@ -106,65 +108,72 @@ export interface RoadSurfaces {
   readonly road: ReturnType<typeof createRoadSurface>;
 }
 
-export function buildRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[]): RoadSurfaces {
+interface RoadBuffers {
+  readonly asphalt: THREE.BufferGeometry[];
+  readonly deck: THREE.BufferGeometry[];
+  readonly paint: THREE.BufferGeometry[];
+  readonly walks: THREE.BufferGeometry[];
+  readonly streetWalks: THREE.BufferGeometry[];
+  readonly curbs: THREE.BufferGeometry[];
+  readonly gutters: THREE.BufferGeometry[];
+  readonly yellow: THREE.BufferGeometry[];
+  readonly markers: RoadMarker[];
+}
+
+function appendRoadGeometry(world: World, road: Road, index: number, ribbon: TrimmedRibbon | undefined, crossings: readonly Crossing[], buffers: RoadBuffers, y: number, line: number): void {
+  const look = ROAD_SURFACES;
+  const hw = road.halfWidth;
+  if (road.kind === 'pier') {
+    if (ribbon) buffers.deck.push(ribbonGeometry(ribbon, y, hw * 2, null));
+    return;
+  }
+  if (ribbon) buffers.asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset, index]));
+  const inner = hw - look.lineInset - look.lineWidth;
+  const nearby = crossings.filter((crossing) => crossing.road === road);
+  const gaps = streetGaps(world, road, crossings);
+  const breaks = gaps.junctions;
+  const crossingCuts = nearby.map((crossing) => [crossing.s, look.crossingGap] as const);
+  const paintGaps = [...breaks, ...crossingCuts];
+  const others = otherRoadsCover(world.roads, road);
+  const clear = (from: number, to: number): ((s: number) => boolean) => {
+    const cuts = [...paintGaps, ...coveredGaps(road, others, from, to)];
+    return (s) => !cuts.some(([at, span]) => {
+      const difference = Math.abs(at - s);
+      return (road.closed ? Math.min(difference, road.length - difference) : difference) < span;
+    });
+  };
+  for (const side of [1, -1]) buffers.paint.push(roadStrip(road, { lateral: side * inner, y: line, u: 0 }, { lateral: side * (inner + look.lineWidth), y: line, u: 1 }, 1, clear(side * inner, side * (inner + look.lineWidth))));
+  if (road.kind === 'highway' || road.kind === 'canyon') {
+    const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
+    for (const side of [-1, 1]) buffers.yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
+    buffers.markers.push(...planRoadMarkers(road, line, centre));
+  } else {
+    const centre = clear(-look.lineWidth / 2, look.lineWidth / 2);
+    buffers.paint.push(roadStrip(road, { lateral: -look.lineWidth / 2, y: line, u: 0 }, { lateral: look.lineWidth / 2, y: line, u: 1 }, 1, (s) => centre(s) && Math.floor(s / look.dashMetres) % look.dashKeep === 0));
+  }
+  const drives = gaps.drives;
+  buffers.walks.push(...drives.map(({ garage, at, side }) => garageApron(garage, road, at, side)));
+  if (road.kind !== 'street') return;
+  const curbCrossings = gaps.crossings;
+  for (const side of [1, -1]) {
+    const driveCuts = [
+      ...drives.filter((drive) => drive.side === side).map(({ at }) => [at, STREET_EDGE.driveHalfWidth] as const),
+      ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }) => [s, halfWidth] as const),
+    ];
+    const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts);
+    buffers.walks.push(edge.walk);
+    buffers.streetWalks.push(edge.walk);
+    buffers.curbs.push(edge.curb);
+    buffers.gutters.push(edge.gutter);
+  }
+}
+
+function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoadSurface>, buffers: RoadBuffers): RoadSurfaces {
   const look = ROAD_SURFACES;
   const group = new THREE.Group();
   group.name = 'Malibu roads';
   const overlays: THREE.Object3D[] = [];
-  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
-  const asphalt: THREE.BufferGeometry[] = [], deck: THREE.BufferGeometry[] = [], paint: THREE.BufferGeometry[] = [], walks: THREE.BufferGeometry[] = [];
-  const streetWalks: THREE.BufferGeometry[] = [];
-  const curbs: THREE.BufferGeometry[] = [], gutters: THREE.BufferGeometry[] = [], yellow: THREE.BufferGeometry[] = [];
-  const markers: RoadMarker[] = [];
-  const y = groundLift('pavement'), line = y + groundLift('paint');
-  const ribbons = trimJunctions(world.roads);
-  world.roads.forEach((road, index) => {
-    const hw = road.halfWidth;
-    const ribbon = ribbons[index];
-    if (road.kind === 'pier') {
-      if (ribbon) deck.push(ribbonGeometry(ribbon, y, hw * 2, null));
-      return;
-    }
-    if (ribbon) asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset, index]));
-    const inner = hw - look.lineInset - look.lineWidth;
-    const nearby = crossings.filter((crossing) => crossing.road === road);
-    const gaps = streetGaps(world, road, crossings);
-    const breaks = gaps.junctions;
-    const crossingCuts = nearby.map((crossing) => [crossing.s, look.crossingGap] as const);
-    const paintGaps = [...breaks, ...crossingCuts];
-    const others = otherRoadsCover(world.roads, road);
-    const clear = (from: number, to: number): ((s: number) => boolean) => {
-      const cuts = [...paintGaps, ...coveredGaps(road, others, from, to)];
-      return (s) => !cuts.some(([at, span]) => {
-        const difference = Math.abs(at - s);
-        return (road.closed ? Math.min(difference, road.length - difference) : difference) < span;
-      });
-    };
-    for (const side of [1, -1]) paint.push(roadStrip(road, { lateral: side * inner, y: line, u: 0 }, { lateral: side * (inner + look.lineWidth), y: line, u: 1 }, 1, clear(side * inner, side * (inner + look.lineWidth))));
-    if (road.kind === 'highway' || road.kind === 'canyon') {
-      const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
-      for (const side of [-1, 1]) yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
-      markers.push(...planRoadMarkers(road, line, centre));
-    } else {
-      const centre = clear(-look.lineWidth / 2, look.lineWidth / 2);
-      paint.push(roadStrip(road, { lateral: -look.lineWidth / 2, y: line, u: 0 }, { lateral: look.lineWidth / 2, y: line, u: 1 }, 1, (s) => centre(s) && Math.floor(s / look.dashMetres) % look.dashKeep === 0));
-    }
-    const drives = gaps.drives;
-    walks.push(...drives.map(({ garage, at, side }) => garageApron(garage, road, at, side)));
-    if (road.kind !== 'street') return;
-    const curbCrossings = gaps.crossings;
-    for (const side of [1, -1]) {
-      const driveCuts = [
-        ...drives.filter((drive) => drive.side === side).map(({ at }) => [at, STREET_EDGE.driveHalfWidth] as const),
-        ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }) => [s, halfWidth] as const),
-      ];
-      const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts);
-      walks.push(edge.walk);
-      streetWalks.push(edge.walk);
-      curbs.push(edge.curb);
-      gutters.push(edge.gutter);
-    }
-  });
+  const { asphalt, deck, paint, walks, streetWalks, curbs, gutters, yellow, markers } = buffers;
   const roads = onGround(new THREE.Mesh(mergeGeometries(asphalt), surface.material), 'pavement');
   roads.name = 'Malibu asphalt';
   roads.receiveShadow = true;
@@ -240,4 +249,37 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
     }
   }
   return { group, overlays, road: surface, resetRibbons() { for (const reset of restore) reset?.(); } };
+}
+
+function emptyRoadBuffers(): RoadBuffers {
+  return { asphalt: [], deck: [], paint: [], walks: [], streetWalks: [], curbs: [], gutters: [], yellow: [], markers: [] };
+}
+
+export function buildRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[]): RoadSurfaces {
+  const look = ROAD_SURFACES;
+  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
+  const buffers = emptyRoadBuffers();
+  const y = groundLift('pavement'), line = y + groundLift('paint');
+  const ribbons = trimJunctions(world.roads);
+  world.roads.forEach((road, index) => appendRoadGeometry(world, road, index, ribbons[index], crossings, buffers, y, line));
+  return finalizeRoadSurfaces(world, surface, buffers);
+}
+
+export async function buildRoadsAsync(world: World, reflection: PlanarReflection, crossings: readonly Crossing[], yieldStep: () => Promise<void>): Promise<RoadSurfaces> {
+  const look = ROAD_SURFACES;
+  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
+  const buffers = emptyRoadBuffers();
+  const y = groundLift('pavement'), line = y + groundLift('paint');
+  const ribbons = await trimJunctionsAsync(world.roads, yieldStep);
+  let sliceEnd = performance.now() + look.sliceMs;
+  for (let index = 0; index < world.roads.length; index++) {
+    const road = world.roads[index];
+    if (road) appendRoadGeometry(world, road, index, ribbons[index], crossings, buffers, y, line);
+    if (performance.now() >= sliceEnd && index + 1 < world.roads.length) {
+      await yieldStep();
+      sliceEnd = performance.now() + look.sliceMs;
+    }
+  }
+  await yieldStep();
+  return finalizeRoadSurfaces(world, surface, buffers);
 }

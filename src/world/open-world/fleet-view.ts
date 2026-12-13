@@ -4,8 +4,8 @@ import type { Chassis } from '../../../sim/chassis.ts';
 import { doorTransform, separateDoors } from './fleet-doors.ts';
 import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cloneGltfScene, isSharedGltfTexture, loadSharedGltf } from '../gltf-cache.ts';
 import { trafficTailpipe, type ExhaustKey, type OfferExhaust, type Tailpipe } from '../../fx/near-exhaust.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
@@ -155,15 +155,15 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const hasLightbar = options?.lightbar ?? true;
   const opacity = Math.min(1, Math.max(0, options?.opacity ?? 1));
   const seeThrough = opacity < 1;
-  const gltf = await new GLTFLoader().loadAsync(url);
-  gltf.scene.updateMatrixWorld(true);
+  const gltf = await loadSharedGltf(url);
+  const scene = cloneGltfScene(gltf.scene, false);
   const pieces = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const wheelSources: { readonly geometry: THREE.BufferGeometry; readonly material: THREE.Material; readonly front?: boolean }[] = [];
   const bounds = new THREE.Box3();
   const paintPieces: THREE.BufferGeometry[] = [];
   const pipes: Tailpipe[] = [];
   const outlet = new THREE.Vector3();
-  gltf.scene.traverse((child) => {
+  scene.traverse((child) => {
     if (child.name.startsWith('Exhaust') && !(child instanceof THREE.Mesh)) {
       child.getWorldPosition(outlet);
       pipes.push([outlet.x, outlet.y, outlet.z]);
@@ -454,7 +454,9 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         child.dispose();
         child.geometry.dispose();
         for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
-          for (const texture of Object.values(material).filter((value): value is THREE.Texture => value instanceof THREE.Texture)) texture.dispose();
+          for (const texture of Object.values(material).filter((value): value is THREE.Texture => value instanceof THREE.Texture)) {
+            if (!isSharedGltfTexture(texture)) texture.dispose();
+          }
           material.dispose();
         }
       });

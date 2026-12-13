@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { indexRoads, onAnyRoad, ROADS, roadSample, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
 import { TOWN } from '../../../sim/world/town.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
-import { sandStartAt, type World } from '../../../sim/world/world.ts';
+import { blocksNear, sandStartAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
@@ -45,8 +45,11 @@ function shoulderWidth(road: Road, s: number): number {
 
 function blocked(world: World, others: RoadIndex, x: number, z: number): boolean {
   const margin = ROAD_SHOULDERS.blockMargin;
-  if (world.blocks.some((block) => x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin)) return true;
   if (z > sandStartAt(world, x) - ROAD_SHOULDERS.sandMargin) return true;
+  for (const index of blocksNear(world, x, z, margin)) {
+    const block = world.blocks[index];
+    if (block && x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin) return true;
+  }
   return onAnyRoad(others, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + margin) !== null;
 }
 

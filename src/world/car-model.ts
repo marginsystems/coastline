@@ -10,7 +10,7 @@ import { tyreContact } from './tyre-contact.ts';
 import { articulateBody } from './crash-body.ts';
 import { CHASSIS, wheelAt } from '../../sim/chassis.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { cloneGltfScene, loadSharedGltf } from './gltf-cache.ts';
 import type { CarInput, CarState } from '../../sim/car.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import { createSuspension, resetSuspension, stepSuspension, type RideSample, type WheelFootprint } from '../../sim/suspension.ts';
@@ -224,12 +224,13 @@ function standardMaterials(object: THREE.Object3D, glass: THREE.Object3D[]): THR
 
 export async function loadCar(initialPaintId: string | null = null, coastReflections = false): Promise<CarVisual> {
   const coastEnvironment = coastReflections ? loadCoastReflectionMap() : null;
-  const gltf = await new GLTFLoader().loadAsync(CAR_LOOK.url);
+  const gltf = await loadSharedGltf(CAR_LOOK.url);
+  const scene = cloneGltfScene(gltf.scene, true);
   const root = new THREE.Group();
   const chassis = new THREE.Group();
   root.add(chassis);
   const wheels: Wheel[] = [];
-  for (const node of [...gltf.scene.children]) {
+  for (const node of [...scene.children]) {
     if (node.name.startsWith('Wheel')) {
       const spin = node.children.find((child) => child.name.endsWith('_Spin')) ?? node;
       wheels.push({ pivot: node, spin, front: node.position.z > 0, restY: node.position.y });

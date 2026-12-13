@@ -1,7 +1,7 @@
 import { aroundTown, terrainSpan } from './terrain-span.ts';
 import * as THREE from 'three';
 import { createGutterLife } from './gutter-life.ts';
-import { bakeStreetLight, bakeStreetLightInSlices } from '../../render/street-light.ts';
+import { bakeStreetLight } from '../../render/street-light.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
@@ -280,35 +280,16 @@ function hillTrees(world: World, spots: readonly TreeSpot[], townTrees: readonly
   return { group: forest.group, foliage: forest.foliage, update: (x, z, detail) => forest.update(x, z, detail) };
 }
 
-export function buildHills(world: World, townTrees: readonly TreeSpot[], assets: TownTreeAssets | null): HillTrees {
+function assembleHills(
+  world: World,
+  pieces: THREE.BufferGeometry[],
+  sandDunes: THREE.BufferGeometry[],
+  spots: readonly TreeSpot[],
+  townTrees: readonly TreeSpot[],
+  assets: TownTreeAssets | null,
+): HillTrees {
   const look = OPEN_WORLD_LOOK;
-  const random = seededRandom(world.map.seed + 3);
   const group = new THREE.Group();
-  const pieces: THREE.BufferGeometry[] = [], sandDunes: THREE.BufferGeometry[] = [];
-  const spots: TreeSpot[] = [];
-  const foreground = world.mounds.map((mound) => {
-    const planted = mound.z < sandStartAt(world, mound.x) ? look.treesPerGardenMound : 0;
-    return { ...mound, trees: mound.height <= look.gardenMoundMaxHeight ? planted : look.treesPerMound };
-  });
-  const mounds = [...foreground, ...backdropHills(world)];
-  for (const [index, mound] of mounds.entries()) {
-    const dome = moundGeometry(mound, index < foreground.length ? 1 : look.backdropDetail);
-    const onSand = mound.height <= look.gardenMoundMaxHeight && mound.z >= sandStartAt(world, mound.x);
-    if (onSand) {
-      sandDunes.push(dome);
-    } else {
-      planarHillUvs(dome);
-      pieces.push(dome);
-    }
-    for (let i = 0; i < mound.trees; i++) {
-      const angle = random() * Math.PI * 2, r = Math.sqrt(random()) * 0.88;
-      const u = Math.cos(angle) * r, v = Math.sin(angle) * r;
-      const tx = mound.x + u * mound.rx, tz = mound.z + v * mound.rz;
-      const height = moundSurfaceHeight(mound, tx, tz);
-      const size = 0.8 + random() * 0.7;
-      if (!inPark(world, tx, tz)) spots.push({ x: tx, y: height - 0.35, z: tz, size });
-    }
-  }
   const hillMaterial = hillTerrainMaterial();
   pieces.sort(aroundTown);
   const hills = onGround(new THREE.Mesh(mergeGeometries(pieces), hillMaterial), 'terrain');
@@ -331,6 +312,78 @@ export function buildHills(world: World, townTrees: readonly TreeSpot[], assets:
   return { group, foliage: forest.foliage, update: forest.update };
 }
 
+function collectHillMound(
+  world: World,
+  mound: ReturnType<typeof backdropHills>[number],
+  isForeground: boolean,
+  random: () => number,
+  pieces: THREE.BufferGeometry[],
+  sandDunes: THREE.BufferGeometry[],
+  spots: TreeSpot[],
+): void {
+  const look = OPEN_WORLD_LOOK;
+  const dome = moundGeometry(mound, isForeground ? 1 : look.backdropDetail);
+  const onSand = mound.height <= look.gardenMoundMaxHeight && mound.z >= sandStartAt(world, mound.x);
+  if (onSand) {
+    sandDunes.push(dome);
+  } else {
+    planarHillUvs(dome);
+    pieces.push(dome);
+  }
+  for (let i = 0; i < mound.trees; i++) {
+    const angle = random() * Math.PI * 2, r = Math.sqrt(random()) * 0.88;
+    const u = Math.cos(angle) * r, v = Math.sin(angle) * r;
+    const tx = mound.x + u * mound.rx, tz = mound.z + v * mound.rz;
+    const height = moundSurfaceHeight(mound, tx, tz);
+    const size = 0.8 + random() * 0.7;
+    if (!inPark(world, tx, tz)) spots.push({ x: tx, y: height - 0.35, z: tz, size });
+  }
+}
+
+export function buildHills(world: World, townTrees: readonly TreeSpot[], assets: TownTreeAssets | null): HillTrees {
+  const look = OPEN_WORLD_LOOK;
+  const random = seededRandom(world.map.seed + 3);
+  const pieces: THREE.BufferGeometry[] = [], sandDunes: THREE.BufferGeometry[] = [];
+  const spots: TreeSpot[] = [];
+  const foreground = world.mounds.map((mound) => {
+    const planted = mound.z < sandStartAt(world, mound.x) ? look.treesPerGardenMound : 0;
+    return { ...mound, trees: mound.height <= look.gardenMoundMaxHeight ? planted : look.treesPerMound };
+  });
+  const mounds = [...foreground, ...backdropHills(world)];
+  for (let index = 0; index < mounds.length; index++) {
+    const mound = mounds[index];
+    if (mound) collectHillMound(world, mound, index < foreground.length, random, pieces, sandDunes, spots);
+  }
+  return assembleHills(world, pieces, sandDunes, spots, townTrees, assets);
+}
+
+export async function buildHillsAsync(
+  world: World,
+  townTrees: readonly TreeSpot[],
+  assets: TownTreeAssets | null,
+  yieldStep: () => Promise<void>,
+): Promise<HillTrees> {
+  const look = OPEN_WORLD_LOOK;
+  const random = seededRandom(world.map.seed + 3);
+  const pieces: THREE.BufferGeometry[] = [], sandDunes: THREE.BufferGeometry[] = [];
+  const spots: TreeSpot[] = [];
+  const foreground = world.mounds.map((mound) => {
+    const planted = mound.z < sandStartAt(world, mound.x) ? look.treesPerGardenMound : 0;
+    return { ...mound, trees: mound.height <= look.gardenMoundMaxHeight ? planted : look.treesPerMound };
+  });
+  const mounds = [...foreground, ...backdropHills(world)];
+  let sliceEnd = performance.now() + 8;
+  for (let index = 0; index < mounds.length; index++) {
+    const mound = mounds[index];
+    if (mound) collectHillMound(world, mound, index < foreground.length, random, pieces, sandDunes, spots);
+    if (performance.now() >= sliceEnd && index + 1 < mounds.length) {
+      await yieldStep();
+      sliceEnd = performance.now() + 8;
+    }
+  }
+  return assembleHills(world, pieces, sandDunes, spots, townTrees, assets);
+}
+
 export function railRuns(world: World): (readonly [number, number, number, number])[] {
   const { minX, maxX, minZ } = world.map.bounds;
   const westShore = shoreAt(world.map, minX) - OPEN_WORLD_LOOK.backdropShoreGap * 0.5;
@@ -338,7 +391,7 @@ export function railRuns(world: World): (readonly [number, number, number, numbe
   return [[minX, minZ, maxX, minZ], [minX, minZ, minX, westShore], [maxX, minZ, maxX, eastShore]];
 }
 
-function buildRails(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; lines: ThinLines } {
+export function buildRails(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; lines: ThinLines } {
   const look = OPEN_WORLD_LOOK;
   const runs = railRuns(world);
   const steel = new THREE.MeshStandardMaterial({ color: look.railColour, metalness: 0.7, roughness: 0.4 });
@@ -469,7 +522,7 @@ export function buildRamps(world: World): { group: THREE.Group; overlays: THREE.
 
 export { lampClearsCrossings } from '../../../sim/world/town-fixtures.ts';
 
-function buildLamps(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(day: number, seconds: number, rain: number): void } {
+export function buildLamps(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(day: number, seconds: number, rain: number): void } {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
   const wiring: StreetLamps[] = [];
@@ -511,7 +564,7 @@ export interface VenueBuildProgress {
   (fraction: number, label: string, detail: string): Promise<void>;
 }
 
-interface BuiltParts {
+export interface BuiltParts {
   readonly info: VenueInfo;
   readonly world: World;
   readonly sky: ReturnType<typeof createNightSky>;
@@ -554,7 +607,7 @@ interface BuiltParts {
   readonly streetRealism: ReturnType<typeof buildStreetRealism>;
 }
 
-function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue {
+export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue {
   const {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife,
@@ -726,71 +779,3 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   });
 }
 
-export async function buildOpenWorldVenueAsync(
-  info: VenueInfo,
-  stage: Stage,
-  initiallyActive = true,
-  townTreeAssets: TownTreeAssets | null = null,
-  onStep?: VenueBuildProgress,
-): Promise<OpenWorldVenue> {
-  const step = async (fraction: number, label: string, detail: string): Promise<void> => {
-    if (onStep) await onStep(fraction, label, detail);
-  };
-  await step(0.44, 'Shaping Malibu Coastline…', 'Plotting PCH, Main Street & canyon layout');
-  const world = buildWorld(MALIBU);
-  const lighting = bakeStreetLightInSlices(world.blocks, planShopStreet(world));
-  const crossings = townCrossings(world);
-  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
-  await step(0.50, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');
-  const roads = buildRoads(world, stage.reflection, crossings);
-  const wear = buildPavementWear(world.pavement, roads.road.wetness);
-  const redCurbs = buildRedCurbs(world, crossings);
-  const roadShoulders = buildRoadShoulders(world);
-  await step(0.57, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
-  const ground = buildGround(world);
-  const beachfront = buildBeachfront(world, ground.sandHeight);
-  const ranges = buildDistantRanges(sky.dome);
-  await step(0.63, 'Planting Coastal Foliage…', 'Placing mature street trees, palms, agave & planters');
-  const treeSpots = world.scenery.trees;
-  const townTrees = townTreeAssets ? buildTownTrees(treeSpots, townTreeAssets) : null;
-  const palms = buildTownPalms(world);
-  const shrubs = buildCoastalShrubs(world);
-  const planters = buildCoastalProps(world);
-  const surfRacks = buildMalibuSurfRacks(world);
-  const beachProps = buildMalibuBeachProps(world);
-  const hills = buildHills(world, townTrees ? [] : treeSpots, townTreeAssets);
-  await step(0.67, 'Growing Coastal Grass…', 'Seeding hillside wildflower meadows & roadside verges');
-  const grass = buildLushGrass(world);
-  const planting = buildTownPlanting(world);
-  const hillOutcrops = buildHillOutcrops(world);
-  const fallenLogs = buildFallenLogs(world);
-  await step(0.71, 'Building Storefronts…', 'Constructing Main Street cafes, awnings & skyline');
-  const buildings = buildTownBuildings(world);
-  const storefronts = buildStorefronts(world.storefronts);
-  const latigo = buildLatigoFrontage(world);
-  const grocery = buildGrocery(world);
-  await step(0.77, 'Placing Street Details…', 'Mounting signals, lamps, hydrants, signs & props');
-  const streets = buildTownStreets(world, crossings, townBridge(world));
-  const lamps = buildLamps(world);
-  const garages = buildGarages(world);
-  const ramps = buildRamps(world);
-  const rails = buildRails(world);
-  const hydrants = buildHydrants(world);
-  const looseModels = buildLooseModels(world);
-  const beachSigns = buildBeachSigns(world);
-  const trashBarrels = buildTrashBarrels(world, ground.sandHeight);
-  const delineators = buildDelineators(world);
-  const streetPropsGroup = sceneryModels(streetProps(world), false, undefined, receiveBuildingSun);
-  const streetRealism = buildStreetRealism(world);
-  await step(0.83, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');
-  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
-  await lighting;
-  return assembleOpenWorldVenue(stage, {
-    info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
-    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
-    ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
-    roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
-  });
-}

@@ -1,7 +1,7 @@
 import { M } from '../dmath.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
-import type { WorldLayout as World } from './world.ts';
+import { blocksNear, type WorldLayout as World } from './world.ts';
 import type { LooseProp } from './loose-props.ts';
 import type { StreetObstacle } from './street-scenery.ts';
 import { circleInsideBounds, circleOutOfMound } from './push-geometry.ts';
@@ -31,6 +31,8 @@ export const FALLEN_LOGS = {
   shadowOpacity: 0.6,
   normalStep: 0.75,
   bleach: [1.6, 1.5, 1.36],
+  obstacleCell: 24,
+  obstacleSearchMargin: 12,
 } as const;
 
 export interface FallenLog {
@@ -45,7 +47,11 @@ export interface FallenLog {
 
 function insideBlock(world: World, x: number, z: number): boolean {
   const margin = FALLEN_LOGS.blockMargin;
-  return world.blocks.some((block) => x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin);
+  for (const index of blocksNear(world, x, z, margin)) {
+    const block = world.blocks[index];
+    if (block && x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin) return true;
+  }
+  return false;
 }
 
 function layLog(world: World, x: number, z: number, yaw: number, scale: number): FallenLog | null {
@@ -65,9 +71,27 @@ function layLog(world: World, x: number, z: number, yaw: number, scale: number):
   return { x, y, z, yaw, pitch, scale, prop };
 }
 
+interface IndexedObstacle {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
 export function planFallenLogs(world: World, occupied: readonly StreetObstacle[]): FallenLog[] {
   const random = seededRandom(world.map.seed + FALLEN_LOGS.seed);
   const logs: FallenLog[] = [];
+  const cellSize = FALLEN_LOGS.obstacleCell;
+  const obstacleGrid = new Map<number, IndexedObstacle[]>();
+  for (const other of occupied) {
+    const cx = Math.floor(other.x / cellSize);
+    const cz = Math.floor(other.z / cellSize);
+    const key = (cx + 2048) * 4096 + (cz + 2048);
+    const radius = 'radius' in other ? other.radius : 'halfWidth' in other ? M.hypot(other.halfWidth, other.halfLength) : 1;
+    const entry: IndexedObstacle = { x: other.x, z: other.z, radius };
+    const bucket = obstacleGrid.get(key);
+    if (bucket) bucket.push(entry);
+    else obstacleGrid.set(key, [entry]);
+  }
   const keep = (log: FallenLog | null): void => {
     if (!log) return;
     const { x, z, prop } = log;
@@ -75,10 +99,22 @@ export function planFallenLogs(world: World, occupied: readonly StreetObstacle[]
     if (circleInsideBounds(world.map.bounds, x, z, pad, pad)) return;
     if (world.mounds.some((hill) => circleOutOfMound(hill, x, z, pad))) return;
     if (logs.some((other) => M.hypot(x - other.x, z - other.z) < pad + other.prop.halfWidth)) return;
-    for (const other of occupied) {
-      if (Math.abs(other.x - x) > pad + 12 || Math.abs(other.z - z) > pad + 12) continue;
-      const radius = 'radius' in other ? other.radius : 'halfWidth' in other ? M.hypot(other.halfWidth, other.halfLength) : 1;
-      if (M.hypot(other.x - x, other.z - z) < pad + radius) return;
+    const reach = pad + FALLEN_LOGS.obstacleSearchMargin;
+    const minCx = Math.floor((x - reach) / cellSize);
+    const maxCx = Math.floor((x + reach) / cellSize);
+    const minCz = Math.floor((z - reach) / cellSize);
+    const maxCz = Math.floor((z + reach) / cellSize);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      const base = (cx + 2048) * 4096;
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const bucket = obstacleGrid.get(base + cz + 2048);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const other = bucket[i];
+          if (!other || Math.abs(other.x - x) > reach || Math.abs(other.z - z) > reach) continue;
+          if (M.hypot(other.x - x, other.z - z) < pad + other.radius) return;
+        }
+      }
     }
     logs.push(log);
   };

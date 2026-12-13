@@ -44,13 +44,23 @@ float closeUp = 1.0 - smoothstep(0.001, 0.0065, length(fwidth(vRest)));
 diffuseColor.rgb *= 1.0 + weave * 0.073 + fibre * closeUp * 0.115;
 roughnessFactor = 0.86 + 0.11 * fibre * closeUp;`;
 
-function surface(name: string): string {
-  if (name === 'Skin') return SKIN;
-  if (name === 'Shirting' || name === 'Denim') return FABRIC;
-  if (name === 'Iris') return EYES;
-  if (name === 'Complexion') return SKIN + STUBBLE;
-  if (name === 'Brows') return 'diffuseColor.rgb += vec3(0.029, 0.018, 0.012); roughnessFactor = 0.87;';
-  if (name === 'Hair') return 'roughnessFactor = 0.58;';
+function surfaceKind(name: string): 'skin' | 'fabric' | 'eyes' | 'complexion' | 'brows' | 'hair' | 'default' {
+  if (name === 'Skin') return 'skin';
+  if (name === 'Shirting' || name === 'Denim') return 'fabric';
+  if (name === 'Iris') return 'eyes';
+  if (name === 'Complexion') return 'complexion';
+  if (name === 'Brows') return 'brows';
+  if (name === 'Hair') return 'hair';
+  return 'default';
+}
+
+function surface(kind: ReturnType<typeof surfaceKind>): string {
+  if (kind === 'skin') return SKIN;
+  if (kind === 'fabric') return FABRIC;
+  if (kind === 'eyes') return EYES;
+  if (kind === 'complexion') return SKIN + STUBBLE;
+  if (kind === 'brows') return 'diffuseColor.rgb += vec3(0.029, 0.018, 0.012); roughnessFactor = 0.87;';
+  if (kind === 'hair') return 'roughnessFactor = 0.58;';
   return 'roughnessFactor = 0.68;';
 }
 
@@ -61,8 +71,9 @@ export function makeCharacterReadable(material: THREE.Material): void {
     material.polygonOffsetFactor = -2;
     material.polygonOffsetUnits = -2;
   }
-  const detail = surface(material.name);
-  material.customProgramCacheKey = () => 'coastline-character-' + material.name;
+  const kind = surfaceKind(material.name);
+  const detail = surface(kind);
+  material.customProgramCacheKey = () => 'coastline-character-' + kind;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')

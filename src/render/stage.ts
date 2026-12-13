@@ -19,6 +19,8 @@ import { stableShadowReceivers } from './stable-shadows.ts';
 import { holdPrograms } from '../three-kit/held-programs.ts';
 import { nextPoseTick } from '../three-kit/pose-once.ts';
 import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
+import { loadedDecodedTextures } from '../world/surfaces.ts';
+import { buildingSunUniforms } from './building-sun.ts';
 
 export const RENDER = {
   exposure: 1.15,
@@ -31,9 +33,11 @@ export const RENDER = {
   aoScale: 0.5,
   aoSamples: 8,
   aoDenoiseSamples: 6,
-  compileBatchSize: 12,
-  textureWarmBatch: 10,
-  uniformWarmBatch: 10,
+  compileBatchSize: 8,
+  compileSliceMs: 6,
+  textureWarmSliceMs: 10,
+  uniformWarmSliceMs: 5,
+  compileMaxPolls: 240,
   vignetteBase: 0.19,
   vignetteSpeedBoost: 0.10,
   nitroVignette: 0.03,
@@ -122,12 +126,26 @@ export interface Stage {
   render(deltaSeconds: number): void;
 }
 
+const shaderSourceIds = new Map<string, number>();
+
+function shaderVariantId(material: THREE.Material): string {
+  if (!(material instanceof THREE.ShaderMaterial)) return '';
+  const source = `${material.vertexShader}\0${material.fragmentShader}`;
+  let id = shaderSourceIds.get(source);
+  if (id === undefined) {
+    id = shaderSourceIds.size + 1;
+    shaderSourceIds.set(source, id);
+  }
+  return `sh${id}`;
+}
+
 export function compileMaterialKey(material: THREE.Material, object: THREE.Mesh): string {
   const has = (k: string): string => (Reflect.get(material, k) ? '1' : '0');
   const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
   const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-  const geoColor = object.geometry.hasAttribute('color') ? '1' : '0';
-  return `${material.type}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:m${morphs}:gc${geoColor}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
+  const geoFlags = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}${object.geometry.hasAttribute('tangent') ? '1' : '0'}`;
+  const fog = Reflect.get(material, 'fog') === false ? '0' : '1';
+  return `${material.type}:${shaderVariantId(material)}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:m${morphs}:gf${geoFlags}:fg${fog}:${material.toneMapped ? '1' : '0'}${material.depthWrite ? '1' : '0'}${has('wireframe')}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('bumpMap')}${has('displacementMap')}${has('lightMap')}${has('clearcoatMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
 }
 
 export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
@@ -144,9 +162,67 @@ export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
   return targets;
 }
 
+export interface ShadowCompileTarget {
+  readonly mesh: THREE.Mesh;
+  readonly material: THREE.Material;
+}
+
+function shadowMaterialSide(side: THREE.Side): THREE.Side {
+  if (side === THREE.FrontSide) return THREE.BackSide;
+  if (side === THREE.BackSide) return THREE.FrontSide;
+  return THREE.DoubleSide;
+}
+
+export function collectShadowTargets(root: THREE.Object3D): ShadowCompileTarget[] {
+  const seen = new Set<string>();
+  const targets: ShadowCompileTarget[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.castShadow) return;
+    const mats = Array.isArray(object.material) ? object.material : [object.material];
+    const inst = object instanceof THREE.InstancedMesh ? (object.instanceColor ? 'ic' : 'ip') : object instanceof THREE.SkinnedMesh ? 'k' : 's';
+    const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
+    const geoColor = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}`;
+    for (const mat of mats) {
+      const side = mat.shadowSide !== null ? mat.shadowSide : shadowMaterialSide(mat.side);
+      const alphaTest = mat.alphaToCoverage ? 0.5 : mat.alphaTest;
+      const map: unknown = Reflect.get(mat, 'map');
+      const alphaMap: unknown = Reflect.get(mat, 'alphaMap');
+      const hasMap = map instanceof THREE.Texture ? `1c${map.channel}` : '0';
+      const hasAlpha = alphaMap instanceof THREE.Texture ? `1c${alphaMap.channel}` : '0';
+      const hasDisp = Boolean(Reflect.get(mat, 'displacementMap')) && Number(Reflect.get(mat, 'displacementScale') ?? 0) !== 0 ? '1' : '0';
+      const custom = object.customDepthMaterial;
+      const key = `${inst}:m${morphs}:gc${geoColor}:sd${side}:wf${Reflect.get(mat, 'wireframe') ? '1' : '0'}:at${alphaTest > 0 ? '1' : '0'}:mp${hasMap}:am${hasAlpha}:dm${hasDisp}:rs${object.receiveShadow ? '1' : '0'}:cd${custom ? custom.customProgramCacheKey() : ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push({ mesh: object, material: mat });
+    }
+  });
+  return targets;
+}
+
+function makeShadowDepthMaterial(mesh: THREE.Mesh, material: THREE.Material): { material: THREE.Material; owned: boolean } {
+  if (mesh.customDepthMaterial) return { material: mesh.customDepthMaterial, owned: false };
+  const alphaTest = material.alphaToCoverage ? 0.5 : material.alphaTest;
+  const depth = new THREE.MeshDepthMaterial();
+  depth.side = material.shadowSide !== null ? material.shadowSide : shadowMaterialSide(material.side);
+  depth.wireframe = Boolean(Reflect.get(material, 'wireframe'));
+  depth.alphaTest = alphaTest;
+  const map: unknown = Reflect.get(material, 'map');
+  const alphaMap: unknown = Reflect.get(material, 'alphaMap');
+  if (map instanceof THREE.Texture) depth.map = map;
+  if (alphaMap instanceof THREE.Texture) depth.alphaMap = alphaMap;
+  const disp: unknown = Reflect.get(material, 'displacementMap');
+  if (disp instanceof THREE.Texture) {
+    depth.displacementMap = disp;
+    depth.displacementScale = Number(Reflect.get(material, 'displacementScale') ?? 1);
+    depth.displacementBias = Number(Reflect.get(material, 'displacementBias') ?? 0);
+  }
+  return { material: depth, owned: true };
+}
+
 export function collectCompileTextures(root: THREE.Object3D): THREE.Texture[] {
   const seen = new Set<THREE.Texture>();
-  const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap'] as const;
+  const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'lightMap', 'clearcoatMap'] as const;
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const mats = Array.isArray(object.material) ? object.material : [object.material];
@@ -155,15 +231,36 @@ export function collectCompileTextures(root: THREE.Object3D): THREE.Texture[] {
         const value: unknown = Reflect.get(mat, k);
         if (value instanceof THREE.Texture) seen.add(value);
       }
+      if (mat instanceof THREE.ShaderMaterial) {
+        for (const uniform of Object.values(mat.uniforms)) {
+          if (uniform && uniform.value instanceof THREE.Texture) seen.add(uniform.value);
+        }
+      }
     }
   });
   return [...seen];
+}
+
+function isTextureReadyForUpload(texture: THREE.Texture): boolean {
+  const image: unknown = texture.image;
+  if (image === undefined || image === null) return false;
+  if (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) {
+    return image.complete && image.naturalWidth > 0;
+  }
+  return true;
+}
+
+export function programReady(program: THREE.WebGLProgram): boolean {
+  const check: unknown = Reflect.get(program, 'isReady');
+  return typeof check === 'function' ? Boolean(check.call(program)) : true;
 }
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
   THREE.ShaderChunk.lights_fragment_begin = skipUnlitDirectLights(THREE.ShaderChunk.lights_fragment_begin);
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const prod = typeof import.meta.env === 'object' && import.meta.env !== null && import.meta.env.PROD === true;
+  if (prod) renderer.debug.checkShaderErrors = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = RENDER.exposure;
   renderer.shadowMap.enabled = true;
@@ -305,24 +402,62 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     async compileInSlices(root, yieldStep, onSlice) {
       steadyShadows.steady(root);
-      const textures = collectCompileTextures(root);
-      for (let i = 0; i < textures.length; i += RENDER.textureWarmBatch) {
-        const end = Math.min(textures.length, i + RENDER.textureWarmBatch);
-        for (let j = i; j < end; j++) {
-          const tex = textures[j];
-          if (tex) renderer.initTexture(tex);
+      const targets = collectCompileTargets(root);
+      const shadowTargets = collectShadowTargets(root);
+      const total = Math.max(1, targets.length + shadowTargets.length);
+      const view = new THREE.Group();
+      let cursor = 0;
+      while (cursor < targets.length) {
+        const sliceEnd = performance.now() + RENDER.compileSliceMs;
+        while (cursor < targets.length) {
+          const batch = targets.slice(cursor, cursor + RENDER.compileBatchSize);
+          cursor += batch.length;
+          const hidden: THREE.Object3D[] = [];
+          const zeroCount: THREE.InstancedMesh[] = [];
+          for (const item of batch) {
+            let cur: THREE.Object3D | null = item;
+            while (cur) {
+              if (!cur.visible) {
+                cur.visible = true;
+                hidden.push(cur);
+              }
+              cur = cur.parent;
+            }
+            if (item instanceof THREE.InstancedMesh && item.count === 0) {
+              item.count = 1;
+              zeroCount.push(item);
+            }
+          }
+          const previous = renderer.getRenderTarget();
+          try {
+            renderer.setRenderTarget(scenePass.target);
+            view.children.push(...batch);
+            renderer.compile(view, camera, scene);
+          } finally {
+            view.children.length = 0;
+            renderer.setRenderTarget(previous);
+            for (const inst of zeroCount) inst.count = 0;
+            for (const obj of hidden) obj.visible = false;
+          }
+          if (performance.now() >= sliceEnd) break;
         }
+        onSlice?.(Math.min(total, Math.round(cursor * 0.4)), total);
         await yieldStep();
       }
-      const targets = collectCompileTargets(root);
-      const total = Math.max(1, targets.length);
-      const view = new THREE.Group();
-      for (let i = 0; i < targets.length; i += RENDER.compileBatchSize) {
-        const batch = targets.slice(i, i + RENDER.compileBatchSize);
-        const hidden: THREE.Object3D[] = [];
-        const zeroCount: THREE.InstancedMesh[] = [];
-        for (const item of batch) {
-          let cur: THREE.Object3D | null = item;
+      const ownedDepthMaterials: THREE.Material[] = [];
+      let shadowCursor = 0;
+      while (shadowCursor < shadowTargets.length) {
+        const sliceEnd = performance.now() + RENDER.compileSliceMs;
+        while (shadowCursor < shadowTargets.length) {
+          const entry = shadowTargets[shadowCursor++];
+          if (!entry) break;
+          const { mesh, material } = entry;
+          const { material: depthMat, owned } = makeShadowDepthMaterial(mesh, material);
+          if (owned) ownedDepthMaterials.push(depthMat);
+          const originalMaterial = mesh.material;
+          const hidden: THREE.Object3D[] = [];
+          let zeroCount = false;
+          let cur: THREE.Object3D | null = mesh;
           while (cur) {
             if (!cur.visible) {
               cur.visible = true;
@@ -330,35 +465,35 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
             }
             cur = cur.parent;
           }
-          if (item instanceof THREE.InstancedMesh && item.count === 0) {
-            item.count = 1;
-            zeroCount.push(item);
+          if (mesh instanceof THREE.InstancedMesh && mesh.count === 0) {
+            mesh.count = 1;
+            zeroCount = true;
           }
+          const previous = renderer.getRenderTarget();
+          const savedFog = scene.fog;
+          try {
+            scene.fog = null;
+            mesh.material = depthMat;
+            renderer.setRenderTarget(composer.writeBuffer);
+            view.children.push(mesh);
+            renderer.compile(view, camera, scene);
+          } finally {
+            view.children.length = 0;
+            mesh.material = originalMaterial;
+            scene.fog = savedFog;
+            renderer.setRenderTarget(previous);
+            if (zeroCount && mesh instanceof THREE.InstancedMesh) mesh.count = 0;
+            for (const obj of hidden) obj.visible = false;
+          }
+          if (performance.now() >= sliceEnd) break;
         }
-        const previous = renderer.getRenderTarget();
-        try {
-          renderer.setRenderTarget(scenePass.target);
-          view.children.push(...batch);
-          const ready = renderer.compileAsync(view, camera, scene);
-          renderer.setRenderTarget(previous);
-          await ready;
-        } finally {
-          view.children.length = 0;
-          renderer.setRenderTarget(previous);
-          for (const inst of zeroCount) inst.count = 0;
-          for (const obj of hidden) obj.visible = false;
-        }
-        onSlice?.(Math.min(targets.length, i + batch.length), total);
+        onSlice?.(Math.min(total, Math.round((cursor + shadowCursor) * 0.45)), total);
         await yieldStep();
       }
-      await renderer.compileAsync(noLights, camera, scene);
+      renderer.compile(noLights, camera, scene);
       lightsStale = false;
-      await yieldStep();
-      holdPrograms(renderer);
-      const programs = renderer.info.programs ?? [];
-      for (let i = 0; i < programs.length; i += RENDER.uniformWarmBatch) {
-        const end = Math.min(programs.length, i + RENDER.uniformWarmBatch);
-        for (let j = i; j < end; j++) programs[j]?.getUniforms();
+      if (ao.enabled) {
+        ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
         await yieldStep();
       }
       if (bloom.enabled) {
@@ -378,6 +513,55 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         await yieldStep();
       }
       renderer.setRenderTarget(null);
+      holdPrograms(renderer);
+      for (const depthMat of ownedDepthMaterials) depthMat.dispose();
+      const pending = new Set<THREE.WebGLProgram>(renderer.info.programs ?? []);
+      const totalPrograms = Math.max(1, pending.size);
+      const textureQueue = new Set<THREE.Texture>(loadedDecodedTextures());
+      if (buildingSunUniforms.uBuildingSunPages.value) textureQueue.add(buildingSunUniforms.uBuildingSunPages.value);
+      if (buildingSunUniforms.uBuildingSunDepth.value) textureQueue.add(buildingSunUniforms.uBuildingSunDepth.value);
+      for (const tex of collectCompileTextures(root)) textureQueue.add(tex);
+      const uploadedTextures = new Set<THREE.Texture>();
+      const textureList = [...textureQueue];
+      let texCursor = 0;
+      const uploadTextureSlice = (sliceEnd: number): boolean => {
+        let uploaded = false;
+        while (texCursor < textureList.length) {
+          const tex = textureList[texCursor++];
+          if (!tex || uploadedTextures.has(tex) || !isTextureReadyForUpload(tex)) continue;
+          uploadedTextures.add(tex);
+          renderer.initTexture(tex);
+          uploaded = true;
+          if (performance.now() >= sliceEnd) break;
+        }
+        return uploaded;
+      };
+      let polls = 0;
+      while (pending.size > 0 && polls < RENDER.compileMaxPolls) {
+        polls += 1;
+        const sliceStart = performance.now();
+        const sliceEnd = sliceStart + RENDER.uniformWarmSliceMs;
+        for (const program of pending) {
+          if (!programReady(program)) continue;
+          program.getUniforms();
+          pending.delete(program);
+          if (performance.now() >= sliceEnd) break;
+        }
+        const texEnd = sliceStart + RENDER.textureWarmSliceMs;
+        if (performance.now() < texEnd) uploadTextureSlice(texEnd);
+        const settled = totalPrograms - pending.size;
+        onSlice?.(Math.min(total, Math.round(total * (0.45 + (settled / totalPrograms) * 0.45))), total);
+        if (pending.size > 0) await yieldStep();
+      }
+      for (const program of pending) {
+        program.getUniforms();
+        await yieldStep();
+      }
+      while (texCursor < textureList.length) {
+        const uploaded = uploadTextureSlice(performance.now() + RENDER.textureWarmSliceMs);
+        onSlice?.(Math.min(total, Math.round(total * (0.9 + (texCursor / Math.max(1, textureList.length)) * 0.1))), total);
+        if (uploaded && texCursor < textureList.length) await yieldStep();
+      }
       holdPrograms(renderer);
     },
     primeNextFrame() {

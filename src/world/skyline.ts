@@ -6,7 +6,7 @@ import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { locate, sampleAt, type Track } from '../../sim/track.ts';
 import { boxes, type BoxPlacement } from './coast/ribbon.ts';
 import { between, seededRandom, type Random } from './random.ts';
-import { surfaceMaps, surfaceUrl, tiledTexture } from './surfaces.ts';
+import { loadDecodedTexture, surfaceMaps, surfaceUrl, tiledTexture } from './surfaces.ts';
 import { bannerTexture } from './textures.ts';
 import { WINDOW_ACTIVITY_GLSL } from './window-activity.ts';
 import { TOWER_BALCONY } from './open-world/tower-balconies.ts';
@@ -500,7 +500,7 @@ export function planSkyline(track: Track): SkylinePlan {
 export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
   const group = new THREE.Group();
   const lightReady = { value: 0 };
-  const light = bake ? new THREE.TextureLoader().load(bake.filename, () => { lightReady.value = 1; }) : null;
+  const light = bake ? loadDecodedTexture(bake.filename, () => { lightReady.value = 1; }) : null;
   if (light) light.anisotropy = 4;
   const material = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),

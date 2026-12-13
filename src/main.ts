@@ -13,7 +13,6 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { computeBuildPreview, type BuildKind } from '../sim/building.ts';
 import { CAR, IDLE_INPUT } from '../sim/car.ts';
 import { DT } from '../sim/clock.ts';
@@ -40,7 +39,6 @@ import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { groundProbeFor, distantRig } from './character/ground-probe.ts';
-import { createCharacterRigPool } from './character/character-view.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
 import { createThrowableFx } from './fx/throwable-fx.ts';
@@ -61,7 +59,7 @@ import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { createWorldSync } from './world-sync.ts';
 import { propLayout } from '../sim/world/prop-sync.ts';
-import { loadBuildingSun, receiveBuildingSun } from './render/building-sun.ts';
+import { receiveBuildingSun } from './render/building-sun.ts';
 import { createAtmosphereController } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
@@ -75,50 +73,39 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { applyCarCosmetics, loadCar, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
-import { loadFleetView, type FleetCar } from './world/open-world/fleet-view.ts';
+import { applyCarCosmetics, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
-import { loadTownTreeAssets } from './world/open-world/town-trees.ts';
-import { loadCast } from './world/open-world/civilian.ts';
-import { buildOpenWorldVenueAsync } from './world/open-world/venue.ts';
+import { buildOpenWorldVenueAsync } from './world/open-world/venue-async.ts';
+import { BOOT_ASSETS, loadDeferredPoliceFleet, primeSceneForCompile, startBootAssets } from './boot-assets.ts';
+import { armBootGate, releaseBootGate } from './boot-gate.ts';
 import { createBootProgress } from './boot-progress.ts';
-import { prepareSurfaceScans } from './world/surfaces.ts';
 import { venueInfo } from './world/venue.ts';
 
 const METRES_PER_SECOND_TO_KMH = 3.6, PERF_READOUT_SECONDS = 0.5, CAMERA_RADIUS = 0.7, MAX_STEPS_PER_FRAME = 6;
 
 async function boot(): Promise<void> {
+  armBootGate();
   installSpringVariables(document.documentElement.style);
+  const progress = createBootProgress();
   const canvas = element('#game', HTMLCanvasElement);
   const hudRoot = element('#hud', HTMLDivElement);
   const params = new URLSearchParams(window.location.search);
-
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;
-
-  const progress = createBootProgress();
-  progress.setTarget(0.18, 'Loading Malibu Assets…', 'Downloading coupe, surfaces, foliage & shadow atlas');
+  progress.setTarget(0.14, 'Loading Malibu…', 'Starting world layout & downloading assets');
   await progress.yieldFrame();
   let heroPaint = paintById(readStorage(PAINT_STORAGE_KEY)).id;
-  let loadedParts = 0;
-  const track = <T>(job: Promise<T>, note: string): Promise<T> => job.then((v) => {
-    progress.setTarget(0.18 + (++loadedParts / 8) * 0.24, 'Loading Malibu Assets…', note);
-    return v;
-  });
-  const [, , townTrees, carVisual, rigPool, parkedFleet, copFleet] = await Promise.all([
-    track(RAPIER.init(), 'Deterministic physics ready'),
-    track(prepareSurfaceScans(stage.renderer), 'PBR surface maps ready'),
-    track(loadTownTreeAssets(), 'Coastal tree canopies ready'),
-    track(loadCar(heroPaint, true), 'Kaldera GT-5 coupe ready'),
-    track(Promise.all([createCharacterRigPool(stage.scene), loadCast()]).then(([pool]) => pool), 'Character rigs ready'),
-    track(loadFleetView('models/car.glb', 32).catch(() => null), 'Street fleet ready'),
-    track(loadFleetView('models/traffic/police.glb', 16, { lightbar: true }).catch(() => null), 'Malibu cruisers ready'),
-    track(loadBuildingSun().catch((error: unknown) => console.warn('Could not load the Malibu building shadow bake.', error)), 'Cycles shadow atlas ready'),
-  ]);
-  const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, townTrees, async (fraction, label, detail) => {
+  const assets = startBootAssets(stage, heroPaint);
+  const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction, label, detail);
     await progress.yieldFrame();
-  });
+  }, () => assets.surfaceScans);
+  progress.setTarget(0.82, 'Finishing Assets…', 'Preparing coupe, character rigs & shadow atlas');
+  await progress.yieldFrame();
+  const [RAPIER, carVisual, rigPool, parkedFleet] = await Promise.all([assets.rapier, assets.carVisual, assets.rigPool, assets.parkedFleet, assets.buildingSun]);
+  let copFleet: FleetView | null = null;
+  loadDeferredPoliceFleet(stage, (fleet) => { copFleet = fleet; });
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
   const atmosphere = createAtmosphereController(stage, params);
@@ -126,14 +113,14 @@ async function boot(): Promise<void> {
   const carFx = createRainlineCarFx(stage);
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
   const throwableFx = createThrowableFx();
+  const wrecks = createVehicleWreckFx(stage.scene);
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(heroPaint);
-  for (const group of [carVisual.root, parkedFleet?.group, copFleet?.group]) if (group) receiveBuildingSun(group);
+  for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, carVisual.root);
   if (parkedFleet) stage.scene.add(parkedFleet.group);
-  if (copFleet) stage.scene.add(copFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
-  progress.setTarget(0.87, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
+  progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
   await progress.yieldFrame();
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   const initialVeh = sim.vehicles[0];
@@ -312,17 +299,18 @@ async function boot(): Promise<void> {
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
+  const spawnedBotRigs = new Set<number>();
   rigPool.getOrCreate(1);
   const emergency = emergencyView(stage.scene, rigPool);
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
   const extraDots: MapDot[] = [];
   let latestRemotes: readonly RemoteActorView[] = [];
-
-  progress.setTarget(0.90, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
+  primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
+  progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
   await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
-    progress.setTarget(0.90 + (done / total) * 0.08, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
+    progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
   }).catch((error: unknown) => console.error(error));
   stage.primeNextFrame();
   lastFrameMs = performance.now();
@@ -355,7 +343,7 @@ async function boot(): Promise<void> {
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
   const eventSink = {
-    sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks: createVehicleWreckFx(stage.scene), throwableFx,
+    sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
@@ -584,7 +572,7 @@ async function boot(): Promise<void> {
 
     if (heroVeh) stage.setExhaustHeat(carVisual.root.matrixWorld, carVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
     venue.sky.update(stage.camera, elapsed);
-    const probeTex = sceneShown && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
+    const probeTex = sceneShown && elapsed >= BOOT_ASSETS.revealSettleSeconds && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
     if (probeTex) carVisual.setReflectionProbe?.(probeTex);
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
@@ -671,9 +659,16 @@ async function boot(): Promise<void> {
         ground: groundProbe,
       });
     }
+    let spawnedThisFrame = false;
     for (let i = 0; i < sim.bots.length; i++) {
       const b = sim.bots[i];
       if (!b) continue;
+      const distSq = (b.player.x - focusX) ** 2 + (b.player.z - focusZ) ** 2;
+      if (!spawnedBotRigs.has(b.id) && distSq > BOOT_ASSETS.nearBotRigDistSq) {
+        if (!sceneShown || elapsed < BOOT_ASSETS.revealSettleSeconds || spawnedThisFrame) continue;
+        spawnedThisFrame = true;
+      }
+      spawnedBotRigs.add(b.id);
       activeActorIds.add(b.id);
       const rig = rigPool.getOrCreate(b.id, botTints[i % botTints.length]);
       const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
@@ -787,6 +782,7 @@ async function boot(): Promise<void> {
     if (!sceneShown) {
       sceneShown = true;
       progress.finish();
+      setTimeout(releaseBootGate, BOOT_ASSETS.deferredReleaseMs);
     }
   };
 

@@ -9,10 +9,13 @@ export function tyreContact(mesh: THREE.Mesh, radius: number, capacity?: number)
   const pressures = capacity ? new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1) : null;
   if (pressures) mesh.geometry.setAttribute('tyreDrop', pressures);
   const pressure = { value: 0 };
-  material.customProgramCacheKey = () => 'tyre-contact-' + radius + '-' + !!pressures;
+  const tyreRadius = { value: radius };
+  material.customProgramCacheKey = () => 'tyre-contact-' + Boolean(pressures);
   material.onBeforeCompile = (shader) => {
     if (!pressures) shader.uniforms.tyreDrop = pressure;
+    shader.uniforms.uTyreRadius = tyreRadius;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
+uniform float uTyreRadius;
 ${pressures ? 'attribute' : 'uniform'} float tyreDrop;`).replace('#include <begin_vertex>', `#include <begin_vertex>
 if (tyreDrop > 0.0) {
   mat3 wheel = mat3(modelMatrix);
@@ -20,7 +23,7 @@ if (tyreDrop > 0.0) {
     wheel = wheel * mat3(instanceMatrix);
   #endif
   vec3 up = normalize(vec3(wheel[0].y, wheel[1].y, wheel[2].y));
-  float height = dot(up, transformed) + ${radius.toFixed(5)};
+  float height = dot(up, transformed) + uTyreRadius;
   float load = max(0.0, tyreDrop - height);
   float sidewall = max(0.0, tyreDrop * ${TYRE.spread} - height);
   transformed += up * load;

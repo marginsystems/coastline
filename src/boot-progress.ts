@@ -5,6 +5,10 @@ export const BOOT_PROGRESS = {
   creepCapLead: 0.08,
   maxBeforeDone: 0.985,
   fallbackFrameMs: 16,
+  hiddenFallbackMs: 250,
+  hideDelayMs: 520,
+  maxFrameDtSeconds: 0.05,
+  defaultSliceMs: 8,
 } as const;
 
 export interface BootProgress {
@@ -26,19 +30,37 @@ export function advanceProgress(current: number, target: number, dtSeconds: numb
 }
 
 export function yieldFrame(): Promise<void> {
+  if (typeof document !== 'undefined' && document.hidden) {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
   if (typeof requestAnimationFrame === 'function') {
     return new Promise((resolve) => {
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = (): void => {
         if (settled) return;
         settled = true;
+        if (timer !== undefined) clearTimeout(timer);
         resolve();
       };
       requestAnimationFrame(() => setTimeout(done, 0));
-      setTimeout(done, BOOT_PROGRESS.fallbackFrameMs * 2);
+      timer = setTimeout(done, BOOT_PROGRESS.hiddenFallbackMs);
     });
   }
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export function createSliceYielder(
+  budgetMs: number = BOOT_PROGRESS.defaultSliceMs,
+  yieldStep: () => Promise<void> = yieldFrame,
+): () => Promise<void> {
+  const now = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
+  let sliceStart = now();
+  return async (): Promise<void> => {
+    if (now() - sliceStart < budgetMs) return;
+    await yieldStep();
+    sliceStart = now();
+  };
 }
 
 export function createBootProgress(): BootProgress {
@@ -47,7 +69,11 @@ export function createBootProgress(): BootProgress {
   let done = false;
   let stopped = false;
   let lastMs = typeof performance !== 'undefined' ? performance.now() : 0;
+  let lastPct = -1;
+  let lastLabel = '';
+  let lastDetail = '';
 
+  const screenEl = typeof document !== 'undefined' ? document.getElementById('boot-screen') : null;
   const fillEl = typeof document !== 'undefined' ? document.getElementById('boot-fill') : null;
   const labelEl = typeof document !== 'undefined' ? document.getElementById('boot-label') : null;
   const detailEl = typeof document !== 'undefined' ? document.getElementById('boot-detail') : null;
@@ -55,12 +81,16 @@ export function createBootProgress(): BootProgress {
 
   const paint = (): void => {
     if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.02, Math.min(1, current)).toFixed(4)})`;
-    if (pctEl) pctEl.textContent = `${Math.round(current * 100)}%`;
+    const pct = Math.round(current * 100);
+    if (pctEl && pct !== lastPct) {
+      lastPct = pct;
+      pctEl.textContent = `${pct}%`;
+    }
   };
 
   const loop = (now: number): void => {
     if (stopped) return;
-    const dt = Math.min(0.08, Math.max(0.004, (now - lastMs) / 1000));
+    const dt = Math.min(BOOT_PROGRESS.maxFrameDtSeconds, Math.max(0.004, (now - lastMs) / 1000));
     lastMs = now;
     current = advanceProgress(current, target, dt, done);
     paint();
@@ -77,8 +107,14 @@ export function createBootProgress(): BootProgress {
   return {
     setTarget(fraction: number, label: string, detail?: string): void {
       target = Math.max(target, Math.min(1, fraction));
-      if (labelEl) labelEl.textContent = label;
-      if (detailEl && detail !== undefined) detailEl.textContent = detail;
+      if (labelEl && label !== lastLabel) {
+        lastLabel = label;
+        labelEl.textContent = label;
+      }
+      if (detailEl && detail !== undefined && detail !== lastDetail) {
+        lastDetail = detail;
+        detailEl.textContent = detail;
+      }
     },
     finish(): void {
       done = true;
@@ -90,6 +126,13 @@ export function createBootProgress(): BootProgress {
         requestAnimationFrame(() => {
           document.body.dataset['shownAtMs'] = String(Math.round(typeof performance !== 'undefined' ? performance.now() : 0));
           document.body.dataset['scene'] = 'shown';
+          if (screenEl) {
+            const hide = (): void => { screenEl.hidden = true; };
+            screenEl.addEventListener('transitionend', (event) => {
+              if (event.target === screenEl && event.propertyName === 'opacity') hide();
+            });
+            setTimeout(hide, BOOT_PROGRESS.hideDelayMs);
+          }
         });
       }
     },

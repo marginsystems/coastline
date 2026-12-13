@@ -17,6 +17,12 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #05080f;
+      }
       #boot-screen {
         position: fixed;
         inset: 0;
@@ -28,13 +34,21 @@
           radial-gradient(circle at 50% 34%, #152338 0%, #09101a 56%, #05080f 100%);
         color: #f3f6fa;
         font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-        transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1), transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
         will-change: opacity, transform;
+        contain: layout style paint;
+      }
+      #boot-screen[hidden] {
+        display: none;
       }
       body[data-scene="shown"] #boot-screen {
         opacity: 0;
-        transform: scale(1.025);
+        transform: scale(1.015);
         pointer-events: none;
+      }
+      body[data-scene="shown"] .boot-crest,
+      body[data-scene="shown"] .boot-bar::after {
+        animation: none;
       }
       .boot-card {
         display: grid;
@@ -76,10 +90,14 @@
       .boot-sub {
         color: #9dc2e6;
         text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .boot-pct {
         color: #f6c484;
         font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
       }
       .boot-bar {
         position: relative;
@@ -102,21 +120,27 @@
         position: absolute;
         inset: 0;
         background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
-        transform: translateX(-100%);
+        transform: translate3d(-100%, 0, 0);
         animation: boot-sheen 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         will-change: transform;
       }
       .boot-detail {
-        min-height: 16px;
+        height: 16px;
+        line-height: 16px;
         font-size: 11px;
         letter-spacing: 0.06em;
         color: rgba(203, 217, 232, 0.68);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       @keyframes boot-orbit {
+        from { transform: rotate(0deg); }
         to { transform: rotate(360deg); }
       }
       @keyframes boot-sheen {
-        to { transform: translateX(100%); }
+        from { transform: translate3d(-100%, 0, 0); }
+        to { transform: translate3d(100%, 0, 0); }
       }
     </style>
   </head>

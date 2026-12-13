@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SHOP_CATALOG, SHOP_TYPES, type ShopType } from '../../../sim/world/shop-catalog.ts';
+import { loadDecodedTexture } from '../surfaces.ts';
 import { BROKEN_PANE_GLSL, brokenPaneFragment, PANE_BROKEN_ATTRIBUTE } from './town-window-materials.ts';
 import { ATLAS_TILE, SHOP_INTERIOR } from './shop-room-tiles.ts';
 
@@ -9,10 +10,9 @@ export const interiorCode = (type: ShopType): number => SHOP_TYPES.indexOf(type)
 
 function loadRoomAtlas(hasAtlas: THREE.IUniform<number>): THREE.Texture | null {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
-  const texture = new THREE.TextureLoader().load(
+  const texture = loadDecodedTexture(
     SHOP_INTERIOR.atlasUrl,
     () => { hasAtlas.value = 1; },
-    undefined,
     () => { hasAtlas.value = 0; },
   );
   texture.colorSpace = THREE.SRGBColorSpace;

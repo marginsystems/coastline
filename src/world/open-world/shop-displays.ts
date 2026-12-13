@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceToWorld, type ShopUnit } from '../../../sim/world/shopfronts.ts';
+import { loadDecodedTexture } from '../surfaces.ts';
 import { bicycleDisplay } from './shop-fitting.ts';
 import { ATLAS_TILE } from './shop-interiors.ts';
 
@@ -68,7 +69,7 @@ export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display
 }
 
 export function displayMaterial(): THREE.MeshStandardMaterial {
-  const map = new THREE.TextureLoader().load(SHOP_DISPLAY.url);
+  const map = loadDecodedTexture(SHOP_DISPLAY.url);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.57, metalness: 0.08 });

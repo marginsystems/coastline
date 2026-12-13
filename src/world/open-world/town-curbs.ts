@@ -62,12 +62,44 @@ export interface StreetGaps {
   readonly right: readonly StreetGap[];
 }
 
+const streetGapCache = new WeakMap<World, WeakMap<readonly Crossing[], Map<Road, StreetGaps>>>();
+const sharedPointCounts = new WeakMap<World, Map<string, number>>();
+
+function roadPointCounts(world: World): Map<string, number> {
+  const existing = sharedPointCounts.get(world);
+  if (existing) return existing;
+  const counts = new Map<string, number>();
+  for (const other of world.map.roads) {
+    const seen = new Set<string>();
+    for (const [px, pz] of other.points) {
+      const key = `${px},${pz}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  sharedPointCounts.set(world, counts);
+  return counts;
+}
+
 export function streetGaps(world: World, road: Road, crossings: readonly Crossing[]): StreetGaps {
+  let byCrossings = streetGapCache.get(world);
+  if (!byCrossings) {
+    byCrossings = new WeakMap();
+    streetGapCache.set(world, byCrossings);
+  }
+  let byRoad = byCrossings.get(crossings);
+  if (!byRoad) {
+    byRoad = new Map();
+    byCrossings.set(crossings, byRoad);
+  }
+  const cached = byRoad.get(road);
+  if (cached) return cached;
   const layout = world.map.roads.find((candidate) => candidate.id === road.id);
-  const shared = (x: number, z: number): boolean => world.map.roads.filter((other) => other.points.some(([px, pz]) => px === x && pz === z)).length > 1;
+  const counts = roadPointCounts(world);
   const junctions = (layout?.points ?? []).flatMap(([x, z], index): StreetGap[] => {
     const at = road.controlAt[index];
-    return shared(x, z) && at !== undefined ? [[at, road.halfWidth + TOWN.sidewalkWidth]] : [];
+    return (counts.get(`${x},${z}`) ?? 0) > 1 && at !== undefined ? [[at, road.halfWidth + TOWN.sidewalkWidth]] : [];
   });
   const drives = world.garages.flatMap((garage) => {
     const spec = world.map.garages.find((candidate) => candidate.id === garage.id);
@@ -76,7 +108,9 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
   const cuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
   const others = otherRoadsCover(world.roads, road, STREET_FOOTPRINT);
   const band = (side: number): StreetGap[] => road.kind === 'street' ? coveredGaps(road, others, side * road.halfWidth, side * (road.halfWidth + TOWN.sidewalkWidth)) : [];
-  return { junctions, crossings: cuts, drives, left: band(-1), right: band(1) };
+  const result: StreetGaps = { junctions, crossings: cuts, drives, left: band(-1), right: band(1) };
+  byRoad.set(road, result);
+  return result;
 }
 
 export const sideJunctions = (gaps: StreetGaps, side: number): StreetGap[] => [...gaps.junctions, ...(side > 0 ? gaps.right : gaps.left)];
@@ -146,9 +180,14 @@ function curbSections(road: Road, side: number, rows: readonly (readonly EdgePoi
 function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], junctions: readonly StreetGap[]): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [], shades: number[] = [], indices: number[] = [];
   const stride = rows[0]?.profile.length ?? 0;
-  for (const [i, row] of rows.entries()) {
+  const invSpacing = 1 / road.spacing;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
     const s = row.distance;
-    const sample = roadPointAt(road, s);
+    const station = s * invSpacing;
+    const nearest = Math.round(station);
+    const sample = Math.abs(station - nearest) < 1e-6 ? roadSample(road, nearest) : roadPointAt(road, s);
     let across = 0;
     let previous: EdgePoint | undefined;
     for (const point of row.profile) {

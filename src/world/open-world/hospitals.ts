@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WARD, type Hospital } from '../../../sim/world/hospital.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { createCrowd, loadCast } from './civilian.ts';
+import { whenBootSettled } from '../../boot-gate.ts';
 
 const DESIGN = {
   porcelain: 0xe3eeed, sea: 0x006d72, deep: 0x104255, mint: 0x92ccbf, rail: 0x90a5b2,
@@ -159,7 +160,7 @@ export function buildHospitals(world: World) {
   const rooms = Array.from(world.hospitals.values(), furnish);
   for (const room of rooms) group.add(room.group);
   let staff: ReturnType<typeof createCrowd> | undefined;
-  void loadCast().then((cast) => { staff = createCrowd(cast, group); });
+  void whenBootSettled().then(() => loadCast()).then((cast) => { staff = createCrowd(cast, group); });
   return {
     group,
     update(x: number, z: number, time: number) {

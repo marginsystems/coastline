@@ -25,28 +25,72 @@ import { groundHeight, type PlacementWorld } from './world.ts';
 type Size = readonly [number, number, number];
 type Footprint = Pick<LooseProp, 'x' | 'z' | 'yaw' | 'halfWidth' | 'halfLength'>;
 
+interface ReservedFootprint extends Footprint {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
 function reservations() {
-  const grid = new Map<number, Footprint[]>();
-  function visit(box: Footprint, reserve: boolean): boolean {
-    const r = box.halfWidth + box.halfLength + SIDEWALK.gap;
-    for (let x = Math.floor((box.x - r) / SIDEWALK.cell); x <= Math.floor((box.x + r) / SIDEWALK.cell); x++) {
-      for (let z = Math.floor((box.z - r) / SIDEWALK.cell); z <= Math.floor((box.z + r) / SIDEWALK.cell); z++) {
-        const key = x * 65536 + z;
+  const grid = new Map<number, ReservedFootprint[]>();
+  const cellSize = SIDEWALK.cell;
+  const gap = SIDEWALK.gap;
+  const extents = (box: Footprint, pad: number): readonly [number, number] => {
+    const hw = box.halfWidth + pad;
+    const hl = box.halfLength + pad;
+    if (box.yaw === 0) return [hw, hl];
+    const ac = Math.abs(M.cos(box.yaw));
+    const as = Math.abs(M.sin(box.yaw));
+    return [ac * hw + as * hl, as * hw + ac * hl];
+  };
+  const reserve = (box: Footprint): void => {
+    const [rx, rz] = extents(box, 0);
+    const entry: ReservedFootprint = {
+      x: box.x, z: box.z, yaw: box.yaw, halfWidth: box.halfWidth, halfLength: box.halfLength,
+      minX: box.x - rx, maxX: box.x + rx, minZ: box.z - rz, maxZ: box.z + rz,
+    };
+    const minCx = Math.floor(entry.minX / cellSize);
+    const maxCx = Math.floor(entry.maxX / cellSize);
+    const minCz = Math.floor(entry.minZ / cellSize);
+    const maxCz = Math.floor(entry.maxZ / cellSize);
+    for (let x = minCx; x <= maxCx; x++) {
+      const base = x * 65536;
+      for (let z = minCz; z <= maxCz; z++) {
+        const key = base + z;
         const row = grid.get(key);
-        if (reserve) {
-          if (row) row.push(box);
-          else grid.set(key, [box]);
-        } else if (row) {
-          for (const b of row) {
-            if (obbOverlap(box.x, box.z, box.yaw, box.halfWidth + SIDEWALK.gap, box.halfLength + SIDEWALK.gap,
-              b.x, b.z, b.yaw, b.halfWidth, b.halfLength)) return true;
-          }
+        if (row) row.push(entry);
+        else grid.set(key, [entry]);
+      }
+    }
+  };
+  const occupied = (box: Footprint): boolean => {
+    const [rx, rz] = extents(box, gap);
+    const qMinX = box.x - rx;
+    const qMaxX = box.x + rx;
+    const qMinZ = box.z - rz;
+    const qMaxZ = box.z + rz;
+    const hw = box.halfWidth + gap;
+    const hl = box.halfLength + gap;
+    const minCx = Math.floor(qMinX / cellSize);
+    const maxCx = Math.floor(qMaxX / cellSize);
+    const minCz = Math.floor(qMinZ / cellSize);
+    const maxCz = Math.floor(qMaxZ / cellSize);
+    for (let x = minCx; x <= maxCx; x++) {
+      const base = x * 65536;
+      for (let z = minCz; z <= maxCz; z++) {
+        const row = grid.get(base + z);
+        if (!row) continue;
+        for (let i = 0; i < row.length; i++) {
+          const b = row[i];
+          if (!b || b.maxX < qMinX || b.minX > qMaxX || b.maxZ < qMinZ || b.minZ > qMaxZ) continue;
+          if (obbOverlap(box.x, box.z, box.yaw, hw, hl, b.x, b.z, b.yaw, b.halfWidth, b.halfLength)) return true;
         }
       }
     }
     return false;
-  }
-  return { reserve: (b: Footprint) => visit(b, true), occupied: (b: Footprint) => visit(b, false) };
+  };
+  return { reserve, occupied };
 }
 
 function body(model: LooseModel, { x, y, z, yaw }: DrainInletSpec, [halfWidth, height, halfLength]: Size): LooseProp {

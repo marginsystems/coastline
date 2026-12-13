@@ -1,6 +1,7 @@
 import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { whenBootSettled } from '../../boot-gate.ts';
 import { BEACH_SIGNS, SIGN_FALL, beachSignPose, type BeachSign, type BeachSignFall } from '../../../sim/world/beach-signs.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -63,7 +64,7 @@ export function buildBeachSigns(world: World) {
   for (const { members } of byVariant) members.forEach((sign, index) => indices.set(sign, index));
   const moved = new Map<BeachSign, number>();
 
-  void new GLTFLoader().loadAsync(SIGN_MODELS.url).then(({ scene }) => {
+  void whenBootSettled().then(() => new GLTFLoader().loadAsync(SIGN_MODELS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;

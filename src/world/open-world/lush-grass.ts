@@ -1,4 +1,5 @@
 import { onGardenPath } from './garden-path.ts';
+import { bakeGrassFieldFast, bakeGrassFieldSliced, type BakedGrassField } from './grass-field-bake.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { roadsideBlooms } from './roadside-blooms.ts';
@@ -138,6 +139,7 @@ export const LUSH_GRASS = {
   dayGroundStrength: 0.21,
   nightGroundStrength: 0.05,
   duskWarmth: 0.45,
+  bakeSliceMs: 8,
 } as const;
 
 export interface GrassSample {
@@ -146,15 +148,7 @@ export interface GrassSample {
   readonly hillShare: number;
 }
 
-export interface BakedGrassField {
-  readonly width: number;
-  readonly height: number;
-  readonly minX: number;
-  readonly minZ: number;
-  readonly spanX: number;
-  readonly spanZ: number;
-  readonly halfData: Uint16Array;
-}
+export type { BakedGrassField } from './grass-field-bake.ts';
 
 export interface LushGrass {
   readonly group: THREE.Group;
@@ -258,28 +252,11 @@ export function grassMaskAt(world: World, x: number, z: number, cellReach = 0): 
 }
 
 export function bakeGrassField(world: World): BakedGrassField {
-  const { minX, maxX, minZ, maxZ } = world.map.bounds;
-  const spanX = maxX - minX;
-  const spanZ = maxZ - minZ;
-  const width = LUSH_GRASS.fieldWidth;
-  const height = LUSH_GRASS.fieldHeight;
-  const cellReach = Math.hypot(spanX / (width - 1), spanZ / (height - 1));
-  const halfData = new Uint16Array(width * height * 4);
-  for (let row = 0; row < height; row++) {
-    const z = minZ + (row / (height - 1)) * spanZ;
-    const path = world.trails.find(p => Math.abs(p.z - z) <= PARK_PATH.reach + spanZ / (height - 1));
-    const centre = path && path.at(z - path.z);
-    for (let col = 0; col < width; col++) {
-      const x = minX + (col / (width - 1)) * spanX;
-      const sample = grassMaskAt(world, x, z, cellReach);
-      const offset = (row * width + col) * 4;
-      halfData[offset] = THREE.DataUtils.toHalfFloat(sample.height);
-      halfData[offset + 1] = THREE.DataUtils.toHalfFloat(sample.density);
-      halfData[offset + 2] = THREE.DataUtils.toHalfFloat(sample.hillShare);
-      halfData[offset + 3] = THREE.DataUtils.toHalfFloat(centre === undefined ? PARK_PATH.reach : x - centre);
-    }
-  }
-  return { width, height, minX, minZ, spanX, spanZ, halfData };
+  return bakeGrassFieldFast(world, LUSH_GRASS);
+}
+
+export function bakeGrassFieldInSlices(world: World, yieldStep: () => Promise<void>): Promise<BakedGrassField> {
+  return bakeGrassFieldSliced(world, LUSH_GRASS, yieldStep);
 }
 
 const GRASS_NOISE = `
@@ -586,8 +563,7 @@ function buildGrassLayer(
   return { mesh, patches, quota };
 }
 
-export function buildLushGrass(world: World): LushGrass {
-  const baked = bakeGrassField(world);
+function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
   const fieldTexture = new THREE.DataTexture(
     baked.halfData,
     baked.width,
@@ -683,4 +659,12 @@ export function buildLushGrass(world: World): LushGrass {
       }
     },
   };
+}
+
+export function buildLushGrass(world: World): LushGrass {
+  return assembleLushGrass(world, bakeGrassField(world));
+}
+
+export async function buildLushGrassAsync(world: World, yieldStep: () => Promise<void>): Promise<LushGrass> {
+  return assembleLushGrass(world, await bakeGrassFieldInSlices(world, yieldStep));
 }

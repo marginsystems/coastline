@@ -250,13 +250,13 @@ function downtownBlocks(map: WorldMap, random: () => number): Block[] {
   return blocks;
 }
 
-function beachHouses(map: WorldMap, loop: Road, random: () => number, fromX: number, toX: number): Block[] {
+function beachHouses(map: WorldMap, loop: Road, pchSamples: readonly Road['samples'][number][], random: () => number, fromX: number, toX: number): Block[] {
   const blocks: Block[] = [];
   let x = fromX;
   while (x < toX) {
     const width = between(random, WORLD.beachHouseWidth);
     const centre = x + width / 2;
-    const roadZ = pchZ(loop, centre);
+    const roadZ = pchZ(pchSamples, centre);
     const minZ = roadZ + loop.halfWidth + WORLD.beachHouseRow[0], maxZ = roadZ + loop.halfWidth + WORLD.beachHouseRow[1] + random() * 6;
     if (maxZ < shoreAt(map, centre) - 30) blocks.push({ kind: 'house', minX: x, maxX: x + width, minZ, maxZ, height: between(random, WORLD.houseHeights), tone: random() });
     x += width + between(random, WORLD.beachHouseGap);
@@ -279,10 +279,11 @@ function harborBlocks(district: { minX: number; maxX: number; minZ: number; maxZ
   return blocks;
 }
 
-function pchZ(loop: Road, x: number): number {
+function pchZ(samples: readonly Road['samples'][number][], x: number): number {
   let best = Number.POSITIVE_INFINITY, z = 0;
-  for (const sample of loop.samples) {
-    if (sample.z < 300) continue;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i];
+    if (!sample) continue;
     const d = Math.abs(sample.x - x);
     if (d < best) { best = d; z = sample.z; }
   }
@@ -346,6 +347,7 @@ export function buildWorld(map: WorldMap): World {
   const roads = map.roads.map(buildRoad);
   const index = indexRoads(roads);
   const loop = roadById(roads, map.loop);
+  const pchSamples = loop.samples.filter((sample) => sample.z >= 300);
   const random = seeded(map.seed);
   const garages = map.garages.map((spec) => placeGarage(roads, spec));
   const clearings = [
@@ -356,7 +358,7 @@ export function buildWorld(map: WorldMap): World {
   for (const district of map.districts) {
     if (district.kind === 'downtown') candidates.push(...downtownBlocks(map, random));
     else if (district.kind === 'harbor') candidates.push(...harborBlocks(district, random));
-    else candidates.push(...beachHouses(map, loop, random, district.minX, district.maxX));
+    else candidates.push(...beachHouses(map, loop, pchSamples, random, district.minX, district.maxX));
   }
   for (const { x, z, width, depth, height, tone } of map.shoreCafes ?? []) {
     candidates.push({ kind: 'cafe', minX: x - width / 2, maxX: x + width / 2, minZ: z - depth / 2, maxZ: z + depth / 2, height, tone });
@@ -395,7 +397,7 @@ export function buildWorld(map: WorldMap): World {
   }
   const beachFromX = map.bounds.minX;
   const beachLine: number[] = [];
-  for (let x = beachFromX; x <= map.bounds.maxX; x += WORLD.beachStepMetres) beachLine.push(pchZ(loop, x) + loop.halfWidth + WORLD.sandBeyondRoad);
+  for (let x = beachFromX; x <= map.bounds.maxX; x += WORLD.beachStepMetres) beachLine.push(pchZ(pchSamples, x) + loop.halfWidth + WORLD.sandBeyondRoad);
   const bridge = townBridge({ roads });
   const crossings = townCrossings({ roads });
   const rows = map.id === MALIBU.id ? planTownLamps(roads, [
@@ -493,6 +495,10 @@ export function obstaclesNear(world: World, x: number, z: number, radius: number
 
 export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
   return cellsNear(world.blockCells, x, z, radius);
+}
+
+export function lampsNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
+  return cellsNear(world.lampCells, x, z, radius);
 }
 
 

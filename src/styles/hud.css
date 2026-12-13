@@ -48,11 +48,6 @@ html, body {
   width: 100vw;
   height: 100vh;
   display: block;
-  transition: opacity var(--spring-smooth-ms) var(--spring-smooth);
-}
-
-body:not([data-scene='shown']) #game {
-  opacity: 0;
 }
 
 .hud {

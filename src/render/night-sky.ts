@@ -235,10 +235,13 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const probe = new THREE.Mesh(geometry, material);
   probe.scale.setScalar(100);
   skyOnly.add(probe);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  let nightEnv: THREE.Texture | null = skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
+  const town = lighting === 'town';
+  let pmrem: THREE.PMREMGenerator | null = null;
+  let nightEnv: THREE.Texture | null = town ? null : skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
   let dayEnv: THREE.Texture | null = null;
   let sunsetEnv: THREE.Texture | null = null;
+  let dayPhoto: THREE.Texture | null = null;
+  let nightPhotoRequested = false;
   const bakeDayEnvironment = (photo: THREE.Texture | null, sunset = 0): THREE.Texture => {
     const daylight = material.clone();
     daylight.uniforms.uProbe = { value: true };
@@ -256,20 +259,42 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     daylight.dispose();
     return baked;
   };
-  if (lighting === 'town') {
+  if (town) {
     dayEnv = bakeDayEnvironment(null, 0);
-    sunsetEnv = bakeDayEnvironment(null, 1);
   }
   let nightIntensity: number = NIGHT.environmentIntensity;
-  let probeDay = 0;
+  let probeDay = town ? 1 : 0;
   let probeClouds = 0;
   let probeSunset = 0;
   let active = initiallyActive;
   let disposed = false;
-  let pmremDisposed = false;
   const background = new THREE.Color(0x000000);
   const fog = new THREE.FogExp2(NIGHT.fogColour, NIGHT.fogDensity);
-  const town = lighting === 'town';
+  const ensureNightEnvironment = (): void => {
+    if (!nightEnv && !disposed) {
+      nightEnv = skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
+    }
+    if (nightPhotoRequested || disposed) return;
+    nightPhotoRequested = true;
+    void loadNightPhoto().then((photo) => {
+      if (!photo) return;
+      if (disposed) {
+        photo.dispose();
+        pmrem?.dispose();
+        pmrem = null;
+        return;
+      }
+      pmrem ??= new THREE.PMREMGenerator(renderer);
+      const previous = nightEnv;
+      nightEnv = pmrem.fromEquirectangular(photo).texture;
+      nightIntensity = NIGHT.photoEnvironmentIntensity;
+      applyEnvironment();
+      previous?.dispose();
+      photo.dispose();
+      pmrem.dispose();
+      pmrem = null;
+    });
+  };
   const moon = createShadowLight(scene, {
     direction: NIGHT.moonDirection, colour: NIGHT.moonColour, intensity: NIGHT.moonIntensity,
     halfExtent: town ? DAY.streetShadowHalfExtent : NIGHT.shadowHalfExtent, distance: town ? DAY.streetShadowDistance : NIGHT.shadowDistance,
@@ -286,10 +311,14 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     if (!active) return;
     const dayMix = dayEnv ? smoothstep(...DAY.probeBlend, probeDay) : 0;
     if (dayMix > 0 && dayEnv) {
+      if (probeSunset > 0.5 && !sunsetEnv && !disposed) {
+        sunsetEnv = bakeDayEnvironment(dayPhoto, 1);
+      }
       scene.environment = probeSunset > 0.5 && sunsetEnv ? sunsetEnv : dayEnv;
       const daylight = lerp(...DAY.probeIntensity, probeClouds);
       scene.environmentIntensity = daylight * dayMix * (1 - probeSunset * 0.14);
     } else {
+      ensureNightEnvironment();
       scene.environment = nightEnv;
       scene.environmentIntensity = nightIntensity * (dayEnv ? 1 - smoothstep(0, DAY.probeBlend[0], probeDay) : 1);
     }
@@ -306,41 +335,25 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   };
   applyActive(initiallyActive);
 
-  if (lighting === 'town') {
+  if (town) {
     void loadCoastReflectionMap().then((photo) => {
       if (!photo || disposed) return;
+      dayPhoto = photo;
       uniforms.uDaySky.value = photo;
       uniforms.uDaySkyReady.value = 1;
       const previous = dayEnv;
-      const previousSunset = sunsetEnv;
       dayEnv = bakeDayEnvironment(photo, 0);
-      sunsetEnv = bakeDayEnvironment(photo, 1);
+      if (sunsetEnv) {
+        const previousSunset = sunsetEnv;
+        sunsetEnv = bakeDayEnvironment(photo, 1);
+        previousSunset.dispose();
+      }
       applyEnvironment();
       previous?.dispose();
-      previousSunset?.dispose();
     });
+  } else {
+    ensureNightEnvironment();
   }
-  void loadNightPhoto().then((photo) => {
-    if (!photo) return;
-    if (disposed) {
-      photo.dispose();
-      if (!pmremDisposed) {
-        pmremDisposed = true;
-        pmrem.dispose();
-      }
-      return;
-    }
-    const previous = nightEnv;
-    nightEnv = pmrem.fromEquirectangular(photo).texture;
-    nightIntensity = NIGHT.photoEnvironmentIntensity;
-    applyEnvironment();
-    previous?.dispose();
-    photo.dispose();
-    if (!pmremDisposed) {
-      pmremDisposed = true;
-      pmrem.dispose();
-    }
-  });
   const moonColour = new THREE.Color(NIGHT.moonColour), sunColour = new THREE.Color(DAY.sunColour), sunsetSunColour = new THREE.Color(DAY.sunsetSunColour);
   const dayFog = new THREE.Color(DAY.fog), sunsetFog = new THREE.Color(DAY.sunsetFog), nightFog = new THREE.Color(NIGHT.fogColour), stormFog = new THREE.Color(DAY.stormFog), sunsetStormFog = new THREE.Color(DAY.sunsetStormFog);
   const dayFill = new THREE.Color(DAY.skyColour), sunsetFill = new THREE.Color(DAY.sunsetSkyColour), nightFill = new THREE.Color(NIGHT.skyFillColour);
@@ -407,10 +420,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       dayEnv?.dispose();
       sunsetEnv?.dispose();
       nightEnv = dayEnv = sunsetEnv = null;
-      if (!pmremDisposed) {
-        pmremDisposed = true;
-        pmrem.dispose();
-      }
+      pmrem?.dispose();
+      pmrem = null;
       moon.light.shadow.map?.dispose();
       fallbackDaySky.dispose();
       geometry.dispose();

@@ -2,6 +2,7 @@ import { createFieldCase, setOnGround } from './pickup.ts';
 import * as THREE from 'three';
 import { groundOffset } from '../world/ground-layers.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { whenBootSettled } from '../boot-gate.ts';
 import type { BuildKind, BuildPiece, BuildPreview } from '../../sim/building.ts';
 import type { LootChest, LootItem } from '../../sim/loot.ts';
 import type { FallingDrop } from '../../sim/supply-drops.ts';
@@ -150,14 +151,16 @@ export function createWorldFx(
   let supplyDropTemplate: THREE.Group | null = null;
 
   if (typeof window !== 'undefined') {
-    const loader = new GLTFLoader();
-    loader.load('models/chest.glb', (gltf) => {
-      chestTemplate = gltf.scene;
-      clearChestEntries();
-    });
-    loader.load('models/supply_drop.glb', (gltf) => {
-      supplyDropTemplate = gltf.scene;
-      clearDropEntries();
+    void whenBootSettled().then(() => {
+      const loader = new GLTFLoader();
+      loader.load('models/chest.glb', (gltf) => {
+        chestTemplate = gltf.scene;
+        clearChestEntries();
+      });
+      loader.load('models/supply_drop.glb', (gltf) => {
+        supplyDropTemplate = gltf.scene;
+        clearDropEntries();
+      });
     });
   }
 
