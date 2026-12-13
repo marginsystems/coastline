@@ -173,6 +173,7 @@ export interface NetSession {
   sendEvent(event: OwaGameEvent): boolean;
   onEvent(handler: RemoteEventHandler): void;
   onWorld(handler: (world: OwaWorldBaseline) => void): void;
+  lastReported(fromId: string): { readonly x: number; readonly z: number } | null;
   remoteActors(dt: number): readonly RemoteActorView[];
 }
 
@@ -438,6 +439,10 @@ export function createNetSession(
     },
     onWorld(handler) {
       worldHandlers.push(handler);
+    },
+    lastReported(fromId) {
+      const state = owaClient?.remotes.get(fromId)?.state;
+      return state && state.length >= OWA_RT.stateLen ? decodeOwaState(state) : null;
     },
     remoteActors(dt) {
       if (state !== 'online') return [];

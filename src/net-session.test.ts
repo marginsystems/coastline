@@ -297,3 +297,13 @@ test('a site that never answers a ticket request does not stall the retries', as
   game.last().welcome('2');
   assert.equal(game.net.state, 'online');
 });
+
+test('a sender is placed by the network alone, so a tab that stopped drawing still accepts their events', async (t) => {
+  const game = await startOnline(t);
+  assert.equal(game.net.lastReported('9'), null);
+  game.last().emit('message', { data: JSON.stringify({ t: 'snap', tick: 1, time: 0, players: [['9', 12, 0, -40, 0, 0, 100, 0, 1, 1, 20, -1, 0, 0, 0]] }) });
+  const at = game.net.lastReported('9');
+  assert.deepEqual([at?.x, at?.z], [12, -40]);
+  game.last().drop(1006);
+  assert.equal(game.net.lastReported('9'), null);
+});

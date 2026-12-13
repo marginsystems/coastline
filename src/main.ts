@@ -354,7 +354,7 @@ async function boot(): Promise<void> {
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
-    ? worldSync.handleEvent(evt, latestRemotes.find((r) => r.owaId === fromId)?.player ?? null)
+    ? worldSync.handleEvent(evt, net.lastReported(fromId))
     : pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
   net.onWorld((world) => worldSync.handleBaseline(world));
 
