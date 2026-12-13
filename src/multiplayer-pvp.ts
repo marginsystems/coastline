@@ -718,7 +718,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         pruneRemoteDets(now);
         const localDet = recentRemoteDets.find((d) => d.source === 'local' && d.ownerId === sender.id && d.kind === event.tk);
         if (localDet) { localDet.source = 'matched'; return; }
-        if (recentRemoteDets.some((d) => d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) return;
+        if (recentRemoteDets.some((d) => d.ownerId === sender.id && d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) return;
         const inFlightIdx = deps.sim.throwables.projectiles.findIndex((p) => p.ownerId === sender.id && p.kind === event.tk);
         if (inFlightIdx >= 0) deps.sim.throwables.projectiles.splice(inFlightIdx, 1);
         incomingDetTimes.set(fromId, now);
@@ -771,6 +771,11 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
               weapon: THROWABLE_DEFS.emp.name, shieldDamage: stripped, hpDamage: 0,
             }]);
           }
+        }
+        if (dmg.vehicleDamage > 0 && me.player.mode.kind === 'driving') {
+          const res = deps.sim.applyExternalVehicleDamage(1, fromName, dmg.vehicleDamage, event.x, event.z);
+          deps.dispatchEvents(res.events);
+          if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: THROWABLE_DEFS[event.tk].name });
         }
         if (dmg.damage > 0) {
           const res = deps.sim.applyExternalDamage(1, fromName, THROWABLE_DEFS[event.tk].name, dmg.damage, event.x, event.z);
