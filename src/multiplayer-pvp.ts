@@ -697,6 +697,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         }
         const lastThrow = incomingThrowTimes.get(fromId) ?? -Infinity;
         if (!validateIncomingRemoteThrow(sender, event, now, lastThrow, activeRemoteCount)) return;
+        if (deps.sim.throwables.projectiles.length >= THROWABLE_SIM.maxActive) return;
         incomingThrowTimes.set(fromId, now);
         spawnThrowable(
           deps.sim.throwables, sender.id, fromName, event.tk,
@@ -704,14 +705,15 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         );
       } else if (event.k === 'tdet') {
         if (!sender) return;
-        const lastDet = incomingDetTimes.get(fromId) ?? -Infinity;
-        if (now - lastDet < MP_SYNC.remoteThrowCooldownMs) return;
         if (Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.remoteDetMaxSenderDist) return;
         pruneRemoteDets(now);
         if (recentRemoteDets.some((d) => d.ownerId === sender.id && d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) return;
         const inFlightIdx = deps.sim.throwables.projectiles.findIndex((p) => p.ownerId === sender.id && p.kind === event.tk);
+        const detKey = `${fromId}:${event.tk}`;
+        const lastDet = incomingDetTimes.get(detKey) ?? -Infinity;
+        if (inFlightIdx < 0 && now - lastDet < MP_SYNC.remoteThrowCooldownMs) return;
         if (inFlightIdx >= 0) deps.sim.throwables.projectiles.splice(inFlightIdx, 1);
-        incomingDetTimes.set(fromId, now);
+        incomingDetTimes.set(detKey, now);
         recentRemoteDets.push({ ownerId: sender.id, kind: event.tk, x: event.x, z: event.z, at: now });
         if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
         deps.dispatchEvents([{
