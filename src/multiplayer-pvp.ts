@@ -79,10 +79,7 @@ export const PVP_RULES = {
   remoteBreakSparkCount: 12,
   remoteBreakSparkColor: 0xd9a05b,
   shieldPredictWindowMs: 600,
-  remoteDetDedupeRadius: 6,
-  remoteDetDedupeWindowMs: 2500,
   remoteDetMaxSenderDist: 95,
-  remoteDetMaxTracked: 24,
 } as const;
 
 export interface PredictedShieldEntry {
@@ -341,13 +338,6 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingBoomTimes = new Map<string, number>();
   const incomingThrowTimes = new Map<string, number>();
   const incomingDetTimes = new Map<string, number>();
-  const recentRemoteDets: { readonly ownerId: number; readonly kind: 'frag' | 'smoke' | 'emp'; readonly x: number; readonly z: number; readonly at: number }[] = [];
-  const pruneRemoteDets = (now: number): void => {
-    for (let i = recentRemoteDets.length - 1; i >= 0; i--) {
-      const rec = recentRemoteDets[i];
-      if (!rec || now - rec.at > PVP_RULES.remoteDetDedupeWindowMs) recentRemoteDets.splice(i, 1);
-    }
-  };
   const lastSeenDriving = new Map<string, number>();
   const predictedShields = new Map<string, PredictedShieldEntry>();
 
@@ -706,16 +696,12 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (event.k === 'tdet') {
         if (!sender) return;
         if (Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.remoteDetMaxSenderDist) return;
-        pruneRemoteDets(now);
-        if (recentRemoteDets.some((d) => d.ownerId === sender.id && d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) return;
         const inFlightIdx = deps.sim.throwables.projectiles.findIndex((p) => p.ownerId === sender.id && p.kind === event.tk);
         const detKey = `${fromId}:${event.tk}`;
         const lastDet = incomingDetTimes.get(detKey) ?? -Infinity;
         if (inFlightIdx < 0 && now - lastDet < MP_SYNC.remoteThrowCooldownMs) return;
         if (inFlightIdx >= 0) deps.sim.throwables.projectiles.splice(inFlightIdx, 1);
         incomingDetTimes.set(detKey, now);
-        recentRemoteDets.push({ ownerId: sender.id, kind: event.tk, x: event.x, z: event.z, at: now });
-        if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
         deps.dispatchEvents([{
           kind: 'throwable-detonate',
           ownerId: sender.id,
