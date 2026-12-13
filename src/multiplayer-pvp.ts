@@ -4,12 +4,14 @@ import type { CoastlineSim } from '../sim/game.ts';
 import { clamp } from '../sim/math.ts';
 import { MOVE, type PlayerState } from '../sim/player.ts';
 import { spawnSupplyDropAt } from '../sim/supply-drops.ts';
+import { spawnThrowable, THROWABLE_DEFS, THROWABLE_SIM } from '../sim/throwables.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import { blastShare, WRECK_BLAST } from '../sim/vehicle-wreck.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import { WEAPONS, weaponDamageAt, type Rarity, type WeaponId } from '../sim/weapons.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import type { World } from '../sim/world.ts';
+import { computeRemoteThrowableDamage, MP_SYNC, validateIncomingRemoteThrow } from '../net/mp-sync-codecs.ts';
 import { OWA_RT, type OwaGameEvent } from '../net/owa-realtime.ts';
 import type { GameAudio } from './audio/audio.ts';
 import type { CombatSfx } from './audio/combat-sfx.ts';
@@ -21,7 +23,7 @@ import type { WorldFx } from './fx/world-fx.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
-import type { NetSession, RemoteActorView } from './net-session.ts';
+import { NET_BLEND, type NetSession, type RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import { formatSupplyDropToast } from './sim-events.ts';
 
@@ -77,6 +79,10 @@ export const PVP_RULES = {
   remoteBreakSparkCount: 12,
   remoteBreakSparkColor: 0xd9a05b,
   shieldPredictWindowMs: 600,
+  remoteDetDedupeRadius: 6,
+  remoteDetDedupeWindowMs: 2500,
+  remoteDetMaxSenderDist: 95,
+  remoteDetMaxTracked: 24,
 } as const;
 
 export interface PredictedShieldEntry {
@@ -333,6 +339,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingHornTimes = new Map<string, number>();
   const incomingFeatTimes = new Map<string, number>();
   const incomingBoomTimes = new Map<string, number>();
+  const incomingThrowTimes = new Map<string, number>();
+  const incomingDetTimes = new Map<string, number>();
+  const recentRemoteDets: { readonly kind: 'frag' | 'smoke' | 'emp'; readonly x: number; readonly z: number; readonly at: number }[] = [];
   const lastSeenDriving = new Map<string, number>();
   const predictedShields = new Map<string, PredictedShieldEntry>();
 
@@ -460,6 +469,25 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
       } else if (evt.kind === 'horn') {
         const veh = deps.sim.vehicles.find((v) => v.id === evt.vehicleId);
         if (veh) deps.net.sendEvent({ k: 'horn', x: veh.car.x, z: veh.car.z });
+      } else if (evt.kind === 'throwable-thrown' && evt.actorId === 1 && evt.vx !== undefined && evt.vy !== undefined && evt.vz !== undefined) {
+        deps.net.sendEvent({
+          k: 'throw',
+          tk: evt.throwable,
+          ox: evt.x,
+          oy: evt.y,
+          oz: evt.z,
+          vx: evt.vx,
+          vy: evt.vy,
+          vz: evt.vz,
+          cook: evt.cookSeconds ?? 0,
+        });
+      } else if (evt.kind === 'throwable-detonate') {
+        if (evt.ownerId === 1) {
+          deps.net.sendEvent({ k: 'tdet', tk: evt.throwable, x: evt.x, y: evt.y, z: evt.z, r: evt.radius });
+        } else if (evt.ownerId >= NET_BLEND.wsActorIdBase) {
+          recentRemoteDets.push({ kind: evt.throwable, x: evt.x, z: evt.z, at: performance.now() });
+          if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
+        }
       }
     },
     stepVehicleRams(heroVeh, isDriving, remotes, dt) {
@@ -660,6 +688,89 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const res = deps.sim.applyExternalDamage(1, fromName, PVP_RULES.boomLabel, blast, event.x, event.z, launch);
         deps.dispatchEvents(res.events);
         if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: PVP_RULES.boomLabel });
+      } else if (event.k === 'throw') {
+        if (!sender) return;
+        let activeRemoteCount = 0;
+        for (const p of deps.sim.throwables.projectiles) {
+          if (p.ownerId >= NET_BLEND.wsActorIdBase) activeRemoteCount += 1;
+        }
+        const lastThrow = incomingThrowTimes.get(fromId) ?? -Infinity;
+        if (!validateIncomingRemoteThrow(sender, event, now, lastThrow, activeRemoteCount)) return;
+        incomingThrowTimes.set(fromId, now);
+        spawnThrowable(
+          deps.sim.throwables,
+          sender.id,
+          fromName,
+          event.tk,
+          { x: event.ox, y: event.oy, z: event.oz },
+          { x: event.vx, y: event.vy, z: event.vz },
+          event.cook,
+        );
+      } else if (event.k === 'tdet') {
+        if (!sender) return;
+        const lastDet = incomingDetTimes.get(fromId) ?? -Infinity;
+        if (now - lastDet < MP_SYNC.remoteThrowCooldownMs) return;
+        if (Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.remoteDetMaxSenderDist) return;
+        for (let i = recentRemoteDets.length - 1; i >= 0; i--) {
+          const rec = recentRemoteDets[i];
+          if (!rec || now - rec.at > PVP_RULES.remoteDetDedupeWindowMs) recentRemoteDets.splice(i, 1);
+        }
+        if (recentRemoteDets.some((d) => d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) {
+          return;
+        }
+        incomingDetTimes.set(fromId, now);
+        recentRemoteDets.push({ kind: event.tk, x: event.x, z: event.z, at: now });
+        if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
+        deps.dispatchEvents([{
+          kind: 'throwable-detonate',
+          ownerId: sender.id,
+          throwable: event.tk,
+          x: event.x,
+          y: event.y,
+          z: event.z,
+          radius: event.r,
+        }]);
+        if (event.tk === 'smoke') {
+          if (deps.sim.throwables.clouds.length >= THROWABLE_SIM.maxClouds) deps.sim.throwables.clouds.shift();
+          deps.sim.throwables.clouds.push({
+            id: deps.sim.throwables.nextId++,
+            ownerId: sender.id,
+            x: event.x,
+            y: event.y,
+            z: event.z,
+            radius: Math.min(THROWABLE_DEFS.smoke.cloudRadius, event.r),
+            remaining: THROWABLE_DEFS.smoke.cloudDuration,
+            duration: THROWABLE_DEFS.smoke.cloudDuration,
+          });
+          return;
+        }
+        const dist = Math.hypot(me.player.x - event.x, me.player.y + 0.9 - event.y, me.player.z - event.z);
+        const dmg = computeRemoteThrowableDamage(
+          event.tk,
+          { alive: me.player.alive, shield: me.player.shield, recovery: me.player.recovery, mode: me.player.mode },
+          dist,
+          event.r,
+        );
+        if (dmg.empStallSeconds > 0 && me.player.mode.kind === 'driving') {
+          const driven = deps.sim.vehicles.find((v) => v.id === (me.player.mode.kind === 'driving' ? me.player.mode.vehicleId : -1));
+          if (driven && driven.hp > 0) {
+            driven.empStallTimer = Math.max(driven.empStallTimer ?? 0, dmg.empStallSeconds);
+            deps.dispatchEvents([{
+              kind: 'emp-stall',
+              vehicleId: driven.id,
+              copId: null,
+              duration: dmg.empStallSeconds,
+              x: driven.car.x,
+              y: driven.air.y,
+              z: driven.car.z,
+            }]);
+          }
+        }
+        if (dmg.damage > 0) {
+          const res = deps.sim.applyExternalDamage(1, fromName, THROWABLE_DEFS[event.tk].name, dmg.damage, event.x, event.z);
+          deps.dispatchEvents(res.events);
+          if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: THROWABLE_DEFS[event.tk].name });
+        }
       } else if (event.k === 'feat') {
         if (!sender) return;
         const lastFeat = incomingFeatTimes.get(fromId) ?? -Infinity;

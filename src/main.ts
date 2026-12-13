@@ -13,6 +13,8 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
+import { encodeRemoteLoadout } from '../net/mp-sync-codecs.ts';
+import { rankInfoForRep } from '../sim/career-rep.ts';
 import { computeBuildPreview, type BuildKind } from '../sim/building.ts';
 import { CAR, IDLE_INPUT } from '../sim/car.ts';
 import { DT } from '../sim/clock.ts';
@@ -44,6 +46,7 @@ import { createDeathRecapSession } from './death-recap-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
 import { createThrowableFx } from './fx/throwable-fx.ts';
+import { createRemoteCosmeticsFx } from './fx/remote-cosmetics-fx.ts';
 import { createVehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import { createWorldFx } from './fx/world-fx.ts';
 import { createCombatIndicators } from './hud/combat-indicators.ts';
@@ -59,6 +62,7 @@ import { buildDriveTelemetryView } from './hud/drive-telemetry.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createControls } from './input.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
+import { buildLocalRemoteLoadout } from './mp-loadout-sync.ts';
 import { createWorldSync } from './world-sync.ts';
 import { propLayout } from '../sim/world/prop-sync.ts';
 import { receiveBuildingSun } from './render/building-sun.ts';
@@ -116,11 +120,12 @@ async function boot(): Promise<void> {
   const carFx = createRainlineCarFx(stage);
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
   const throwableFx = createThrowableFx();
+  const remoteCosmeticsFx = createRemoteCosmeticsFx();
   const wrecks = createVehicleWreckFx(stage.scene);
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(heroPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
-  stage.scene.add(fx.group, throwableFx.group, carVisual.root);
+  stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
@@ -586,6 +591,12 @@ async function boot(): Promise<void> {
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
 
     const myRelProg = human.inv.reloading > 0 && human.inv.reloadTotal > 0 ? 1 - human.inv.reloading / human.inv.reloadTotal : 0;
+    const localLoadout = encodeRemoteLoadout(buildLocalRemoteLoadout(
+      garageSession.cosmetics,
+      garageSession.underglowActive,
+      garageSession.headlightsOff,
+      rankInfoForRep(career.state.rep),
+    ));
     net.sendPose({
       fallRemaining: player.ragdoll?.timer, ejected: player.ragdoll?.ejected,
       x: focusX, y: focusY, z: focusZ,
@@ -596,12 +607,13 @@ async function boot(): Promise<void> {
       recovery: player.recovery, gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,
-    });
+    }, localLoadout);
     worldSync.step();
     sim.remoteManagedDrops = net.state === 'online' && net.hostId !== null && !net.isRoomHost;
     const remotes = net.remoteActors(dt);
     latestRemotes = remotes;
     pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
+    remoteCosmeticsFx.update(remotes, elapsed);
 
     updateParkedFleet({
       parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, elapsed, camera: stage.camera, exhaustOffer,

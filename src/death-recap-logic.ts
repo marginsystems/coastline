@@ -23,6 +23,7 @@ export interface ResolvedAttackerIdentity {
   readonly attackerKey: string;
   readonly attackerName: string;
   readonly attackerRole?: string;
+  readonly attackerRank?: number;
   readonly source: DamageSourceTag;
   readonly livePos: Vec3 | null;
 }
@@ -68,6 +69,7 @@ export function resolveSimAttacker(
       attackerKey: remoteKey,
       attackerName: matchedRemote.name,
       attackerRole: RECAP_LOGIC.pvpRoleLabel,
+      attackerRank: matchedRemote.loadout?.careerRank,
       source: isExplosion ? 'explosion' : 'player',
       livePos: { x: matchedRemote.player.x, y: matchedRemote.player.y, z: matchedRemote.player.z },
     };

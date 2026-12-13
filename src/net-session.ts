@@ -3,6 +3,7 @@ import { wrapAngle } from '../sim/math.ts';
 import { createPlayerState, type PlayerState } from '../sim/player.ts';
 import type { WeaponId } from '../sim/weapons.ts';
 import { connectNetClient, type ConnectionState, type NetClient } from '../net/client.ts';
+import { decodeRemoteLoadout, defaultRemoteLoadout, type RemoteLoadoutProfile } from '../net/mp-sync-codecs.ts';
 import {
   connectOwaRealtime,
   decodeOwaState,
@@ -81,6 +82,7 @@ export interface RemotePoseSample {
   readonly hammerActive: boolean;
   readonly steer: number;
   readonly kills: number;
+  readonly loadout?: RemoteLoadoutProfile;
 }
 
 export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, dt: number, blend: number): void {
@@ -131,6 +133,7 @@ export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, 
   view.hammerActive = sample.hammerActive;
   view.steer = snap || modeChanged ? sample.steer : view.steer + (sample.steer - view.steer) * f;
   view.kills = sample.kills;
+  if (sample.loadout) view.loadout = sample.loadout;
   p.mode = sample.driving ? { kind: 'driving', vehicleId: view.id } : sample.bench !== undefined ? {
     kind: 'bench', phase: 'rest', index: -1, path: [], held: 0, progress: sample.bench, look: p.yaw, pause: 0, grade: 0,
   } : { kind: 'on-foot' };
@@ -154,6 +157,7 @@ export interface RemoteActorView {
   hammerActive: boolean;
   steer: number;
   kills: number;
+  loadout?: RemoteLoadoutProfile;
 }
 
 export type RemoteEventHandler = (fromId: string, fromName: string, event: OwaGameEvent) => void;
@@ -169,7 +173,7 @@ export interface NetSession {
   connect(url?: string): void;
   disconnect(): void;
   sendInput(frame: InputFrame): void;
-  sendPose(pose: PoseUpdate): void;
+  sendPose(pose: PoseUpdate, loadout?: string): void;
   sendEvent(event: OwaGameEvent): boolean;
   onEvent(handler: RemoteEventHandler): void;
   onWorld(handler: (world: OwaWorldBaseline) => void): void;
@@ -197,6 +201,8 @@ export function createNetSession(
   let attempts = 0;
   let onlineAt = 0;
   let retryTimer = 0;
+  let lastPaint = 'cobalt';
+  let lastLoadout = '';
   const tickets = createTicketCache(findOwaSession, Date.now);
   const remotes = new Map<string, RemoteActorView>();
   const eventHandlers: RemoteEventHandler[] = [];
@@ -298,7 +304,7 @@ export function createNetSession(
   };
 
   const connectOwa = (session: OwaSession, seq: number): void => {
-    const created = connectOwaRealtime(session, 'cobalt', {
+    const created = connectOwaRealtime(session, lastPaint, {
       onOnline() {
         if (seq !== connectSeq || owaClient !== created) return;
         handleOnline();
@@ -328,7 +334,7 @@ export function createNetSession(
         if (seq !== connectSeq || owaClient !== created) return;
         for (const h of worldHandlers) h(world);
       },
-    }, layout);
+    }, layout, lastLoadout);
     owaClient = created;
   };
 
@@ -400,6 +406,7 @@ export function createNetSession(
         hammerActive: sample.hammerActive,
         steer: sample.steer,
         kills: sample.kills,
+        loadout: sample.loadout ?? defaultRemoteLoadout(sample.paint),
       };
       remotes.set(key, view);
       if (notifyJoin) onPeerChange?.(name, true);
@@ -423,10 +430,12 @@ export function createNetSession(
     sendInput(frame) {
       if (client && state === 'online') client.sendInput(frame);
     },
-    sendPose(pose) {
+    sendPose(pose, loadout) {
+      lastPaint = pose.paint;
+      if (loadout !== undefined) lastLoadout = loadout;
       if (state !== 'online') return;
       if (client) client.sendPose(pose);
-      if (owaClient) owaClient.sendState(encodeOwaState(pose), pose.paint);
+      if (owaClient) owaClient.sendState(encodeOwaState(pose), pose.paint, loadout);
     },
     sendEvent(event) {
       if (state !== 'online' || !owaClient) return false;
@@ -459,6 +468,7 @@ export function createNetSession(
               reloadProgress: d.driving || d.bench !== undefined ? 0 : d.steerOrReload,
               ragdoll: d.ragdoll, fallRemaining: d.fallRemaining, ejected: d.ejected, hammerActive: d.hammerActive,
               steer: d.driving ? d.steerOrReload : 0, kills: d.kills,
+              loadout: decodeRemoteLoadout(r.loadout, r.paint),
             },
             dt, blend, false,
           );

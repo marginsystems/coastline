@@ -548,13 +548,17 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playBountyClaimed();
       s.onCareerAward?.(CAREER_REP.awards.bounty, 'Bounty Claimed', { bounties: 1 });
       s.onFeat?.(`Claimed $${evt.reward} Bounty on ${evt.targetName}`);
-    } else if (evt.kind === 'throwable-thrown' && evt.actorId !== 1) {
-      const listener = s.sim.primaryHuman().player;
-      const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
-      if (dist <= SIM_EVENT_TUNE.botThrowCueMaxDist) {
-        const axes = listenerAxes(s, listener.yaw);
-        const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
-        s.combatSfx.playGrenadeBounce?.(dist, pan, SIM_EVENT_TUNE.botThrowCueSpeed);
+    } else if (evt.kind === 'throwable-thrown') {
+      if (evt.actorId === 1) {
+        s.pvp?.relayLocalEvent(evt);
+      } else {
+        const listener = s.sim.primaryHuman().player;
+        const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
+        if (dist <= SIM_EVENT_TUNE.botThrowCueMaxDist) {
+          const axes = listenerAxes(s, listener.yaw);
+          const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+          s.combatSfx.playGrenadeBounce?.(dist, pan, SIM_EVENT_TUNE.botThrowCueSpeed);
+        }
       }
     } else if (evt.kind === 'throwable-bounce') {
       const listener = s.sim.primaryHuman().player;
@@ -576,6 +580,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.combatSfx.playEmpBlast?.(dist, pan);
         s.cameraRig.shake(wreckShake(dist) * 0.72);
       }
+      s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'emp-stall') {
       const me = s.sim.primaryHuman().player;
       if (me.mode.kind === 'driving' && me.mode.vehicleId === evt.vehicleId) {

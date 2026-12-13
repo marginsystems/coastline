@@ -268,6 +268,8 @@ test('connectOwaRealtime syncs optional loadout in profile updates without spam 
   Reflect.set(globalThis, 'window', {
     setInterval: () => 1,
     clearInterval: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
   });
 
   try {

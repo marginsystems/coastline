@@ -685,9 +685,11 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
         const wanted = remote.kills >= ACTIVITY_MARKERS.mostWantedKills;
         if (!remote.player.alive) continue;
         extraDots.push({ x: remote.player.x, z: remote.player.z, kind: wanted ? 'bounty' : 'friend', flash: wanted });
+        const rankPart = remote.loadout ? ` · R${remote.loadout.careerRank}` : '';
+        const killsPart = remote.kills > 0 ? ` · ${remote.kills}K` : '';
         tagViews.push({
           id: String(remote.id),
-          name: remote.kills > 0 ? `${remote.name} · ${remote.kills}K` : remote.name,
+          name: `${remote.name}${rankPart}${killsPart}`,
           x: remote.player.x,
           y: remote.player.y - (remote.driving ? ACTIVITY_MARKERS.remoteTagLiftDriving : ACTIVITY_MARKERS.remoteTagLiftFoot),
           z: remote.player.z,
