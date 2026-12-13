@@ -5,6 +5,7 @@ import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
+import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
@@ -670,7 +671,7 @@ function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue
 
 export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null): OpenWorldVenue {
   const world = buildWorld(MALIBU);
-  bakeStreetLight(world.blocks);
+  bakeStreetLight(world.blocks, planShopStreet(world));
   const crossings = townCrossings(world);
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   const roads = buildRoads(world, stage.reflection, crossings);
@@ -734,7 +735,7 @@ export async function buildOpenWorldVenueAsync(
   };
   await step(0.44, 'Shaping Malibu Coastline…', 'Plotting PCH, Main Street & canyon layout');
   const world = buildWorld(MALIBU);
-  const lighting = bakeStreetLightInSlices(world.blocks);
+  const lighting = bakeStreetLightInSlices(world.blocks, planShopStreet(world));
   const crossings = townCrossings(world);
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.50, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');

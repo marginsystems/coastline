@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MALIBU } from '../../sim/world/malibu.ts';
 import { buildWorld } from '../../sim/world/world.ts';
-import { reflectionCells } from './street-reflections.ts';
+import { planShopStreet, faceToWorld } from '../../sim/world/shopfronts.ts';
+import { SHOP_CATALOG, type ShopSpec } from '../../sim/world/shop-catalog.ts';
+import { ATLAS_TILE } from '../world/open-world/shop-room-tiles.ts';
+import { reflectionCells, REFLECTED_SHOPS } from './street-reflections.ts';
 
 test('the local glass atlas fits all Malibu facades without truncation', () => {
   const { texture, overflow } = reflectionCells(buildWorld(MALIBU).blocks);
@@ -21,6 +24,60 @@ test('a facade crossing zero appears on both sides of its street cell with adjac
     const offset = (row * width + Math.floor(width / 7) * 3) * 4;
     assert.deepEqual(Array.from(data.slice(offset, offset + 8)), [-14, -14, 14, 14, 17, 0.25, 1, 1]);
     assert.equal(data[offset + 12], 0);
+  }
+  texture.dispose();
+});
+
+test('each shop reflects on its own side of the block with the correct sign, canvas and doorway', () => {
+  const { samples, channels, door } = REFLECTED_SHOPS;
+  const world = buildWorld(MALIBU);
+  const street = planShopStreet(world);
+  const { texture, rows, overflow } = reflectionCells(world.blocks, street);
+  const { data, width, height } = texture.image;
+  assert.ok(data && height > rows);
+  assert.equal(overflow, 0);
+  assert.ok(data.byteLength <= 4 * 1024 * 1024);
+  const headers = new Map<string, number>();
+  for (let i = 0; i < rows * width * channels; i += 2 * channels) {
+    const address = Math.abs(data[i + 7] ?? 0);
+    if (address <= 1) continue;
+    assert.ok(address >= rows * width);
+    headers.set(Array.from(data.slice(i, i + 4)).join(','), address);
+  }
+  assert.equal(headers.size, street.faces.size);
+  for (const [block, faces] of street.faces) {
+    const header = headers.get([block.minX, block.minZ, block.maxX, block.maxZ].map(Math.fround).join(','));
+    assert.ok(header);
+    for (const units of faces.values()) {
+      for (const unit of units) {
+        const { face } = unit;
+        const x = (block.minX + block.maxX) / 2;
+        const z = (block.minZ + block.maxZ) / 2;
+        const axis = face.x > x + 1 ? 0 : face.x < x - 1 ? 1 : face.z > z ? 2 : 3;
+        const strip: number | undefined = data[header * channels + axis];
+        assert.ok(strip);
+        const sample = (u: number): number => {
+          const p = faceToWorld(face, u, 0);
+          const distance = [z - p.z, p.z - z, p.x - x, x - p.x][axis] ?? 0;
+          const span = axis < 2 ? block.maxZ - block.minZ : block.maxX - block.minX;
+          return channels * (strip + Math.floor((distance / span + 0.5) * samples));
+        };
+        const offset = sample(unit.u);
+        const style: number | undefined = data[offset];
+        assert.ok(style);
+        const spec: ShopSpec = SHOP_CATALOG[unit.type];
+        assert.equal(data[style * channels], spec.fascia);
+        assert.equal(data[style * channels + 1], spec.awning[0]);
+        assert.equal(data[(style + 1) * channels], unit.signIndex);
+        assert.equal(data[(style + 1) * channels + 2], ATLAS_TILE[unit.type]);
+        assert.equal(data[offset + 2], Math.fround(unit.u));
+        assert.equal((data[offset + 3] ?? 0) < 0, spec.awningStyle === 'overhang');
+        for (const bay of unit.bays) {
+          if (bay.door) assert.equal(data[sample(bay.door.u) + 1], Math.fround(door));
+          if (bay.vitrine) assert.ok((data[sample(bay.vitrine.u) + 1] ?? 0) > door);
+        }
+      }
+    }
   }
   texture.dispose();
 });

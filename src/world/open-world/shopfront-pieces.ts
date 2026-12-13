@@ -3,7 +3,7 @@ import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-fac
 import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
 import { SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
 import { glassLettering } from './shop-glass.ts';
-import { signSize, signStyle, tradeTile } from './shop-signs.ts';
+import { SHOP_SIGN, storefrontSign, signStyle, tradeTile } from './shop-signs.ts';
 import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
 import type { AddPart, ArchitecturePart } from './town-architecture.ts';
@@ -114,14 +114,14 @@ function fascia(sink: ShopfrontSink, unit: ShopUnit): void {
   const spec = SHOP_CATALOG[unit.type];
   const { fasciaGap } = SHOPFRONT;
   const { setback: fasciaDepth } = awningFrameShape(unit);
-  const fasciaHeight = SHOPFRONT.fasciaHeight + 0.13;
+  const fasciaHeight = SHOP_SIGN.fasciaHeight;
   const y = unit.head + fasciaGap + fasciaHeight / 2;
   const style = signStyle(unit.type, unit.signIndex);
   const paper = new THREE.Color(spec.fascia);
   const gain = Math.min(SHOPFRONT_LOOK.enamel, SHOPFRONT_LOOK.enamelLimit / Math.max(0.01, paper.r, paper.g, paper.b));
   const paint = paper.multiplyScalar(gain).getHex();
   add('metal', unit.u, y, fasciaDepth / 2, [unit.width, fasciaHeight, fasciaDepth], paint);
-  const [width, height] = signSize(unit.width - 0.12, fasciaHeight - 0.045);
+  const [width, height] = storefrontSign(unit.width);
   add('sign', unit.u, y, fasciaDepth + 0.012, [width, height, 1 + unit.signIndex], shade(0xffffff, gain));
   const wing = (unit.width - width) / 2;
   if (wing > 0.4 && style !== 'plain' && style !== 'crest') {

@@ -1,3 +1,4 @@
+import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
 import { FACADE } from '../../../sim/world/building-facade.ts';
 import { seededRandom } from '../random.ts';
 import * as THREE from 'three';
@@ -10,6 +11,8 @@ export const SHOP_SIGN = {
   inset: 22,
   rule: 3,
   aspect: 7,
+  fasciaHeight: SHOPFRONT.fasciaHeight + 0.13,
+  insetWidth: 0.12, insetHeight: 0.045,
   plaquesPerCell: 3,
   plaqueScale: 2,
   firstHouse: 1201,
@@ -82,6 +85,10 @@ function paintAddress(paint: CanvasRenderingContext2D, index: number): void {
 export function signSize(available: number, height: number): readonly [number, number] {
   const width = Math.min(available, height * SHOP_SIGN.aspect);
   return [width, width / SHOP_SIGN.aspect];
+}
+
+export function storefrontSign(width: number) {
+  return signSize(width - SHOP_SIGN.insetWidth, SHOP_SIGN.fasciaHeight - SHOP_SIGN.insetHeight);
 }
 
 export function signStyle(type: ShopType, index: number) {

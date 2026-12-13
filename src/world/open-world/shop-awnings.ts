@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
 import { DISPLAY_GLASS } from '../../../sim/world/building-facade.ts';
 import { awningShape, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 
@@ -19,6 +20,11 @@ export const SHOP_AWNING = {
 } as const;
 
 export const AWNING_ATTRIBUTES = { shape: 'aAwningShape', style: 'aAwningStyle', colourA: 'aAwningA', colourB: 'aAwningB' } as const;
+
+export function stripedAwning(unit: ShopUnit) {
+  const style = SHOP_CATALOG[unit.type].awningStyle;
+  return style === 'striped' || style === 'scalloped' || (style === 'overhang' && unit.variant % 2 === 0);
+}
 
 export function awningFrameShape(unit: ShopUnit) {
   const shape = awningShape(unit);

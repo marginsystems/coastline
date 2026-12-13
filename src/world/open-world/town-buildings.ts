@@ -24,7 +24,7 @@ import { createFacadeGlassHitTest, FACADE_SHOT_REACH, type FacadeShot } from './
 import { createGlassShards } from './glass-shards.ts';
 import { beachTimber } from './beach-timber.ts';
 import { buildHomeInterior } from './home-interiors.ts';
-import { shopSignMaterial, signGlow } from './shop-signs.ts';
+import { signGlow } from './shop-signs.ts';
 import { paveShopEntries, pavingMaterial } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
@@ -531,7 +531,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     ...grid,
   }) : null;
   if (skyline) group.add(skyline);
-  const { lit, glass, displayGlass, paneDay, paneSeconds } = townWindowMaterials();
+  const { lit, glass, displayGlass, paneDay, paneSeconds, signs } = townWindowMaterials(homeCount, interior);
   const roofing = new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 1, 1), roughness: 0.86 });
   const makeDecal = (kind: FacadeWear): THREE.MeshStandardMaterial => {
     const { opacity, fade } = BUILDINGS.decal[kind];
@@ -555,7 +555,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   group.add(...overlays);
   overlays.push(...shopStreet.overlays);
   const mats: Record<MaterialKey, THREE.Material> = {
-    relief: screenFinish(), condenser: condenserFinish(), sign: shopSignMaterial(homeCount),
+    relief: screenFinish(), condenser: condenserFinish(), sign: signs,
     wall: townMasonry(),
     stucco: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     brick: townMasonry(MASONRY_TILE.brick, 'brick'),

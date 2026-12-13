@@ -1,3 +1,4 @@
+import { shopSignMaterial } from './shop-signs.ts';
 import { WINDOW_DRAPERY } from './window-drapery.ts';
 import * as THREE from 'three';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
@@ -180,7 +181,8 @@ vec4 parallaxInteriorRoom(vec2 uv, vec3 viewDir, vec3 worldNormal, vec2 paneMetr
 }
 `;
 
-export function townWindowMaterials() {
+export function townWindowMaterials(homeCount: number, rooms: { atlas: THREE.Texture | null; hasAtlas: THREE.IUniform<number> }) {
+  const signs = shopSignMaterial(homeCount);
   const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe9c2, emissiveIntensity: 0.32, roughness: WINDOW_MATERIAL.litRoughness[0], metalness: 0.04, envMapIntensity: 0.62 });
   const paneDay = { value: 0 };
   const paneSeconds = { value: 0 };
@@ -342,16 +344,19 @@ outgoingLight = sash(outgoingLight, vGlassUv, vPaneMetres, glassFootprint, uPane
   const displayGlass = new THREE.MeshPhysicalMaterial({ transparent: true, opacity: 0.11, depthWrite: false, roughness: 0.14, metalness: 0.12 });
   const ink = inkAtlas();
   displayGlass.addEventListener('dispose', () => ink?.dispose());
-  displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v3';
+  displayGlass.customProgramCacheKey = () => 'malibu-display-glass-v4';
   displayGlass.onBeforeCompile = (shader) => {
     shader.uniforms.uShopInk = { value: ink };
+    shader.uniforms.uOppositeSigns = { value: signs.map };
+    shader.uniforms.uOppositeRooms = { value: rooms.atlas };
+    shader.uniforms.uOppositeReady = rooms.hasAtlas;
     Object.assign(shader.uniforms, streetReflection);
     shader.uniforms.uPaneDay = paneDay;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute float ${PANE_BROKEN_ATTRIBUTE};\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nattribute float aShopInk;\nvarying vec3 vInk;\nflat varying vec2 vInkTile;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPaneBroken = aPaneBroken;\nvDisplayUv = uv;\n${LETTERING_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nvarying vec3 vInk;\nflat varying vec2 vInkTile;\nuniform sampler2D uShopInk;\nuniform float uPaneDay;\n${BROKEN_PANE_GLSL}\n${INTERIOR_ROOM_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying float vPaneBroken;\nvarying vec2 vDisplayUv;\nvarying vec3 vInk;\nflat varying vec2 vInkTile;\nuniform sampler2D uShopInk;\n#define SHOP_DETAILS\nuniform float uPaneDay;\n${BROKEN_PANE_GLSL}\n${INTERIOR_ROOM_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat grazing = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
 vec3 displayView = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
 vec3 displayNormal = inverseTransformDirection(normalize(vNormal), viewMatrix);
@@ -366,7 +371,7 @@ ${brokenPaneFragment('vDisplayUv')}`)
 ${LETTERING_FRAGMENT}
 #include <opaque_fragment>`);
   };
-  return { lit, glass, displayGlass, paneDay, paneSeconds };
+  return { lit, glass, displayGlass, paneDay, paneSeconds, signs };
 }
 
 export function attachPaneAttributes(geometry: THREE.BufferGeometry, count: number, room: boolean) {

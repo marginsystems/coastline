@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ShopStreet } from '../../sim/world/shopfronts.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { installStreetReflections } from './street-reflections.ts';
 import type { Block } from '../../sim/world/world.ts';
@@ -80,12 +81,12 @@ function install(map: ReturnType<typeof streetIrradiance>) {
   streetLight.uStreetExtent.value.copy(map.bounds);
 }
 
-export function bakeStreetLight(blocks: readonly Mass[]) {
+export function bakeStreetLight(blocks: readonly Mass[], shops?: ShopStreet) {
   install(streetIrradiance(blocks));
-  installStreetReflections(blocks);
+  installStreetReflections(blocks, shops);
 }
 
-export async function bakeStreetLightInSlices(blocks: readonly Mass[]) {
+export async function bakeStreetLightInSlices(blocks: readonly Mass[], shops?: ShopStreet) {
   const bake = shadeStreets(blocks);
   let next = bake.next();
   while (!next.done) {
@@ -94,7 +95,7 @@ export async function bakeStreetLightInSlices(blocks: readonly Mass[]) {
     if (!next.done) await new Promise<void>(resume => setTimeout(resume, 0));
   }
   install(next.value);
-  installStreetReflections(blocks);
+  installStreetReflections(blocks, shops);
 }
 
 export const STREET_BOUNCE = `

@@ -8,7 +8,7 @@ import { closedShopDoor, SHOP_DOOR, shopDoorSlide, stepShopDoor, type ShopDoorSt
 import { faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { LooseProp } from '../../../sim/world/loose-props.ts';
 import type { World, WorldLayout } from '../../../sim/world/world.ts';
-import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, SHOP_AWNING } from './shop-awnings.ts';
+import { AWNING_ATTRIBUTES, awningFrameShape, awningGeometry, awningMaterial, stripedAwning, SHOP_AWNING } from './shop-awnings.ts';
 import { entryHardware } from './shop-fitting.ts';
 import { displayMaterial, displayPlacements, shopDisplayGeometry } from './shop-displays.ts';
 import { bladePosition, SHOPFRONT_LOOK } from './shopfront-pieces.ts';
@@ -97,7 +97,7 @@ function awningPlacements(units: readonly ShopUnit[]): Placed[] {
       x: spot.x, z: spot.z, matrix: at(spot.x, mount, spot.z, unit.face.yaw),
       attributes: [
         [width, reach, fall, SHOPFRONT.valance],
-        [spec.awningStyle === 'striped' || spec.awningStyle === 'scalloped' || (overhang && unit.variant % 2 === 0) ? 1 : 0,
+        [stripedAwning(unit) ? 1 : 0,
           spec.awningStyle === 'scalloped' ? 1 : 0, (unit.variant % 997) * 0.37, overhang ? 1 : 0],
         [a.r, a.g, a.b], [b.r, b.g, b.b],
       ],

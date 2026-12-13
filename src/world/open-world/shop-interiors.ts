@@ -1,27 +1,9 @@
 import * as THREE from 'three';
 import { SHOP_CATALOG, SHOP_TYPES, type ShopType } from '../../../sim/world/shop-catalog.ts';
 import { BROKEN_PANE_GLSL, brokenPaneFragment, PANE_BROKEN_ATTRIBUTE } from './town-window-materials.ts';
+import { ATLAS_TILE, SHOP_INTERIOR } from './shop-room-tiles.ts';
 
-export const SHOP_INTERIOR = {
-  atlasUrl: 'textures/shop-rooms.webp',
-  atlasCols: 4,
-  atlasRows: 4,
-  ceiling: 3.1,
-  depth: [1.15, 1.94],
-  sideRoom: 0.32,
-  dayGlow: 0.57,
-  nightGlow: 0.82,
-  lampSpacing: 1.56,
-  floorBoard: 0.19,
-  glassSpecularTint: [0.64, 0.82, 0.96],
-} as const;
-
-export const ATLAS_TILE: Record<ShopType, number> = {
-  cafe: 0, boutique: 1, hardware: 2, laundromat: 3,
-  bakery: 4, deli: 5, icecream: 6, surf: 7,
-  bikes: 8, gallery: 9, books: 10, pharmacy: 11,
-  market: 12, florist: 13, records: 14,
-};
+export { ATLAS_TILE, SHOP_INTERIOR };
 
 export const interiorCode = (type: ShopType): number => SHOP_TYPES.indexOf(type) + 1;
 
@@ -184,5 +166,5 @@ ${brokenPaneFragment('vRoomUv')}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance = interior * uInteriorGlow * (1.0 - vPaneBroken);`);
   };
-  return { material, glow };
+  return { material, glow, atlas, hasAtlas };
 }
