@@ -3,7 +3,7 @@ import { DISPLAY_GLASS, displayCaseFrame } from '../../../sim/world/building-fac
 import { SHOP_CATALOG } from '../../../sim/world/shop-catalog.ts';
 import { SHOPFRONT, type ShopBay, type ShopUnit, type Span } from '../../../sim/world/shopfronts.ts';
 import { glassLettering } from './shop-glass.ts';
-import { SHOP_SIGN, storefrontSign, signStyle, tradeTile } from './shop-signs.ts';
+import { SHOP_SIGN, storefrontSign, signCentre, signStyle, tradeTile } from './shop-signs.ts';
 import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
 import type { AddPart, ArchitecturePart } from './town-architecture.ts';
@@ -19,6 +19,8 @@ export const SHOPFRONT_LOOK = {
   enamel: 0.97,
   enamelLimit: 0.34,
   band: 0.265,
+  caseDepth: 0.062, caseRim: 0.03, caseTone: 0.58, letterLift: 0.009,
+  joint: 0.022, panel: 2.8, shortEnd: 0.62,
   pilaster: [0.18, 0.16],
   lampEvery: 2.4,
   lampArm: [0.04, 0.04, 0.42],
@@ -122,16 +124,23 @@ function fascia(sink: ShopfrontSink, unit: ShopUnit): void {
   const paint = paper.multiplyScalar(gain).getHex();
   add('metal', unit.u, y, fasciaDepth / 2, [unit.width, fasciaHeight, fasciaDepth], paint);
   const [width, height] = storefrontSign(unit.width);
-  add('sign', unit.u, y, fasciaDepth + 0.012, [width, height, 1 + unit.signIndex], shade(0xffffff, gain));
-  const wing = (unit.width - width) / 2;
-  if (wing > 0.4 && style !== 'plain' && style !== 'crest') {
+  const { caseDepth, caseRim, caseTone, letterLift, joint, panel, shortEnd } = SHOPFRONT_LOOK;
+  const mark = signCentre(unit, width);
+  const casing = unit.width >= SHOP_SIGN.minimumSpan ? caseDepth : 0;
+  if (casing) {
+    add('metal', mark, y, fasciaDepth + casing / 2, [width + caseRim, height + caseRim, casing], shade(paint, caseTone));
+  }
+  add('sign', mark, y, fasciaDepth + casing + letterLift, [width, height, 1 + unit.signIndex], shade(0xffffff, gain));
+  if (style !== 'plain' && style !== 'crest') {
     for (const side of [-1, 1]) {
-      const centre = unit.u + side * (width + wing) / 2;
+      const wing = (unit.width - width) / 2 - side * (mark - unit.u);
+      if (wing < shortEnd) continue;
+      const centre = mark + side * (width + wing) / 2;
       if (style === 'badge') {
-        const seam = Math.max(1, Math.round(wing / 2.8));
+        const seam = Math.max(1, Math.round(wing / panel));
         for (let i = 0; i < seam; i++) {
           const u = centre + wing * ((i + 0.5) / seam - 0.5);
-          add('metal', u, y, fasciaDepth + 0.008, [0.022, fasciaHeight, 0.016], shade(paint, 0.47));
+          add('metal', u, y, fasciaDepth + 0.008, [joint, fasciaHeight, 0.016], shade(paint, 0.47));
         }
       } else if (style === 'band') {
         add('metal', centre, y - 0.32 * height, fasciaDepth + 0.008, [wing, height * SHOPFRONT_LOOK.band, 0.016], shade(spec.ink, gain));

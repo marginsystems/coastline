@@ -1,4 +1,4 @@
-import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
+import { SHOPFRONT, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { FACADE } from '../../../sim/world/building-facade.ts';
 import { seededRandom } from '../random.ts';
 import * as THREE from 'three';
@@ -12,6 +12,7 @@ export const SHOP_SIGN = {
   rule: 3,
   aspect: 7,
   fasciaHeight: SHOPFRONT.fasciaHeight + 0.13,
+  clearEnd: 0.52, minimumSpan: 8, showcaseBias: 0.72,
   insetWidth: 0.12, insetHeight: 0.045,
   plaquesPerCell: 3,
   plaqueScale: 2,
@@ -89,6 +90,18 @@ export function signSize(available: number, height: number): readonly [number, n
 
 export function storefrontSign(width: number) {
   return signSize(width - SHOP_SIGN.insetWidth, SHOP_SIGN.fasciaHeight - SHOP_SIGN.insetHeight);
+}
+
+export function signCentre(unit: ShopUnit, width: number): number {
+  const door = unit.bays.find(bay => bay.door)?.door;
+  if (!door || unit.width < SHOP_SIGN.minimumSpan) return unit.u;
+  const travel = Math.max(0, (unit.width - width) / 2 - SHOP_SIGN.clearEnd);
+  const displays = unit.bays.filter(bay => bay.role === 'display');
+  const showcase = displays.reduce((total, bay) => total + bay.u, 0) / Math.max(1, displays.length);
+  const target = displays.length > 1 && unit.type === 'surf'
+    ? THREE.MathUtils.lerp(unit.u, showcase, SHOP_SIGN.showcaseBias)
+    : door.u;
+  return THREE.MathUtils.clamp(target, unit.u - travel, unit.u + travel);
 }
 
 export function signStyle(type: ShopType, index: number) {

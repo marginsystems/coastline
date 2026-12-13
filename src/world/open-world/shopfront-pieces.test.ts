@@ -24,6 +24,24 @@ test('each Malibu shop keeps the lettering aspect ratio and clears the front gla
     assert.ok(sign);
     assert.ok(Math.abs(sign.size[0] / sign.size[1] - SHOP_SIGN.cellWidth / SHOP_SIGN.cellHeight) < 1e-6);
     assert.ok(sign.size[0] <= unit.width);
+    const endGap = (unit.width - sign.size[0]) / 2 - Math.abs(sign.x - unit.u);
+    assert.ok(endGap >= 0);
+    const door = unit.bays.find(bay => bay.door)?.door;
+    if (door && unit.width >= SHOP_SIGN.minimumSpan) {
+      assert.ok(endGap >= SHOP_SIGN.clearEnd - 1e-6);
+      const windows = unit.bays.filter(bay => bay.role === 'display');
+      if (windows.length > 1 && unit.type === 'surf') {
+        const centre = windows.reduce((sum, bay) => sum + bay.u, 0) / windows.length;
+        assert.ok(Math.abs(sign.x - centre) <= Math.abs(unit.u - centre) + 1e-6);
+        const offset = (centre - unit.u) * SHOP_SIGN.showcaseBias;
+        assert.ok(Math.abs(sign.x - unit.u - offset) < 1e-6 || Math.abs(endGap - SHOP_SIGN.clearEnd) < 1e-6);
+      } else {
+        assert.ok(Math.abs(sign.x - door.u) < 1e-6 || Math.abs(endGap - SHOP_SIGN.clearEnd) < 1e-6);
+        assert.ok(Math.abs(sign.x - door.u) <= Math.abs(unit.u - door.u));
+      }
+    } else {
+      assert.equal(sign.x, unit.u);
+    }
     const frame = awningFrameShape(unit);
     assert.ok(frame.setback > DISPLAY_GLASS.depth + DISPLAY_GLASS.frame / 2);
     assert.ok(frame.reach > 0 && Math.abs(frame.setback + frame.reach - awningShape(unit).reach) < 1e-6);

@@ -4,6 +4,7 @@ import { MALIBU } from '../../sim/world/malibu.ts';
 import { buildWorld } from '../../sim/world/world.ts';
 import { planShopStreet, faceToWorld } from '../../sim/world/shopfronts.ts';
 import { SHOP_CATALOG, type ShopSpec } from '../../sim/world/shop-catalog.ts';
+import { signCentre, storefrontSign } from '../world/open-world/shop-signs.ts';
 import { ATLAS_TILE } from '../world/open-world/shop-room-tiles.ts';
 import { reflectionCells, REFLECTED_SHOPS } from './street-reflections.ts';
 
@@ -69,7 +70,11 @@ test('each shop reflects on its own side of the block with the correct sign, can
         assert.equal(data[style * channels], spec.fascia);
         assert.equal(data[style * channels + 1], spec.awning[0]);
         assert.equal(data[(style + 1) * channels], unit.signIndex);
-        assert.equal(data[(style + 1) * channels + 2], ATLAS_TILE[unit.type]);
+        const code = data[(style + 1) * channels + 2] ?? NaN;
+        const room = Math.floor(code);
+        assert.equal(room, ATLAS_TILE[unit.type]);
+        const sign = unit.u + (code - room - 0.5) * unit.width;
+        assert.ok(Math.abs(sign - signCentre(unit, storefrontSign(unit.width)[0])) < 0.001);
         assert.equal(data[offset + 2], Math.fround(unit.u));
         assert.equal((data[offset + 3] ?? 0) < 0, spec.awningStyle === 'overhang');
         for (const bay of unit.bays) {

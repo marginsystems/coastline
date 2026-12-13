@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SHOPFRONT, type ShopStreet, type ShopUnit } from '../../sim/world/shopfronts.ts';
 import { SHOP_CATALOG } from '../../sim/world/shop-catalog.ts';
 import { ATLAS_TILE, SHOP_INTERIOR } from '../world/open-world/shop-room-tiles.ts';
-import { SHOP_SIGN, storefrontSign } from '../world/open-world/shop-signs.ts';
+import { SHOP_SIGN, signCentre, storefrontSign } from '../world/open-world/shop-signs.ts';
 import { SHOP_AWNING, awningFrameShape, stripedAwning } from '../world/open-world/shop-awnings.ts';
 import type { Block } from '../../sim/world/world.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
@@ -61,7 +61,8 @@ function shopProfiles(street: ShopStreet | undefined, start: number) {
           const [primary, secondary] = spec.awning;
           buffer.set([spec.fascia, primary, stripedAwning(unit) ? secondary : primary, spec.wall], channels * style);
           const [width] = storefrontSign(unit.width);
-          buffer.set([unit.signIndex, width, ATLAS_TILE[unit.type], unit.width], channels * (style + 1));
+          const fraction = 0.5 + (signCentre(unit, width) - unit.u) / unit.width;
+          buffer.set([unit.signIndex, width, ATLAS_TILE[unit.type] + fraction, unit.width], channels * (style + 1));
           const scale = samples / face.span;
           const first = Math.max(0, Math.round(samples / 2 + (unit.u - unit.width / 2) * scale));
           const end = Math.min(samples, Math.round(samples / 2 + (unit.u + unit.width / 2) * scale));
@@ -195,7 +196,8 @@ vec3 reflectedShop(vec3 base, float address, vec4 bounds, vec2 face, vec3 target
     float u = along - profile.z;
     float signHeight = info.y / ${SHOP_SIGN.aspect.toFixed(1)};
     float signCentre = top - ${(SHOP_SIGN.fasciaHeight / 2).toFixed(3)};
-    vec2 label = vec2(u / info.y, (y - signCentre) / signHeight);
+    float signOffset = (fract(info.z) - 0.5) * info.w;
+    vec2 label = vec2((u - signOffset) / info.y, (y - signCentre) / signHeight);
     if (max(abs(label.x), abs(label.y)) < 0.5) {
       vec2 sheet = vec2(textureSize(uOppositeSigns, 0));
       vec2 tile = vec2(${SHOP_SIGN.cellWidth.toFixed(1)}, ${SHOP_SIGN.cellHeight.toFixed(1)});
@@ -208,7 +210,8 @@ vec3 reflectedShop(vec3 base, float address, vec4 bounds, vec2 face, vec3 target
     }
     if (uOppositeReady > 0.5 && y < lip && opening > 0.0) {
       const vec2 tiles = vec2(${SHOP_INTERIOR.atlasCols.toFixed(1)}, ${SHOP_INTERIOR.atlasRows.toFixed(1)});
-      vec2 cell = vec2(mod(info.z, tiles.x), floor(info.z / tiles.x));
+      float roomIndex = floor(info.z);
+      vec2 cell = vec2(mod(roomIndex, tiles.x), floor(roomIndex / tiles.x));
       vec2 uv = vec2(u / info.w + 0.5, 1.0 - y / mount);
       vec2 room = (cell + clamp(uv, 0.08, 0.92)) / tiles;
       float density = float(textureSize(uOppositeRooms, 0).y) / (tiles.y * mount);
