@@ -19,7 +19,7 @@ export const CAM = {
   orbitStart: 0.29, orbitEnd: 0.97, wakeCentre: -0.65,
   sprintFov: 70,
   boomSmooth: 18,
-  aimHz: 5.3,
+  aimHz: 5.3, benchDrop: 0.38,
   aimPivotRate: 42,
   aimRollShare: 0.14,
   aimDamping: 0.9,
@@ -284,7 +284,8 @@ export function createHybridCamera(): HybridCamera {
         const desiredYaw = orbiting ? boardingYaw : vehicle.car.yaw - CAM.approachViewAngle;
         boardingYaw = wrapAngle(boardingYaw + damp(0, wrapAngle(desiredYaw - boardingYaw), CAM.approachYawSmooth, dt));
       }
-      const facingYaw = entry ? boardingYaw : exit && vehicle ? vehicle.car.yaw : player.yaw;
+      const bench = player.mode.kind === 'bench' ? player.mode : null;
+      const facingYaw = bench ? bench.look : entry ? boardingYaw : exit && vehicle ? vehicle.car.yaw : player.yaw;
       wasGuided = entry !== null;
       const fall = player.ragdoll;
       const down = fall && !fall.ejected ? 1 - smoothstep(0, EJECT.restore, fall.timer) : 1;
@@ -316,8 +317,8 @@ export function createHybridCamera(): HybridCamera {
       const roof = entry && vehicle ? vehicle.air.y - player.y + VEHICLES[vehicle.kind].height + CAM.roofMargin : CAM.boardingEye;
       const boardHeight = lerp(CAM.boardingEye, Math.max(CAM.boardingEye, roof), roofBlend);
       const eyeH = lerp(lerp(standingEye, boardHeight, framing), CAM.deathEyeHeight, deathBlend);
-      const rawPivotY = (exit?.exitY ?? player.y) + lerp(lerp(eyeH, CAM.wakeEye, wake), EJECT.cameraHeight, fall ? 1 - down : 0);
-      const aiming = !fall && ads && player.alive && !entry && !exit;
+      const rawPivotY = (exit?.exitY ?? player.y) - (bench?.progress ?? 0) * CAM.benchDrop + lerp(lerp(eyeH, CAM.wakeEye, wake), EJECT.cameraHeight, fall ? 1 - down : 0);
+      const aiming = !bench && !fall && ads && player.alive && !entry && !exit;
       const wantBoom = lerp(lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend), CAM.wakeDistance, wake);
 
       if (!initialized || wasDriving || respawned) {

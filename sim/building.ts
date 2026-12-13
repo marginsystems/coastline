@@ -201,7 +201,12 @@ export function placeBuildPiece(state: BuildState, preview: BuildPreview, ownerI
   return piece;
 }
 
-export function damageBuildPiece(state: BuildState, pieceId: number, amount: number): boolean {
+export function syncBuildCover(state: BuildState, world: World): void {
+  world.fallCover = state.pieces.map(buildPieceBox);
+  world.phys?.syncBuiltPieces(state.pieces, state.version);
+}
+
+export function damageBuildPiece(state: BuildState, pieceId: number, amount: number, world: World): boolean {
   const idx = state.pieces.findIndex((p) => p.id === pieceId);
   if (idx < 0) return false;
   const piece = state.pieces[idx];
@@ -210,6 +215,7 @@ export function damageBuildPiece(state: BuildState, pieceId: number, amount: num
   if (piece.hp <= 0) {
     state.pieces.splice(idx, 1);
     state.version++;
+    syncBuildCover(state, world);
     return true;
   }
   return false;

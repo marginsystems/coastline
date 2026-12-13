@@ -223,6 +223,7 @@ export function applyCombatDamage(
     p.vx = p.vy = p.vz = 0;
     p.sliding = p.sprinting = p.wishing = false;
   }
+  if (p.mode.kind === 'bench') p.mode = { kind: 'on-foot' };
   if (p.mode.kind !== 'on-foot') {
     const vid = p.mode.vehicleId;
     const v = vehicles.find((cand) => cand.id === vid);
@@ -555,12 +556,9 @@ export function fireActorWeapon(
       });
     } else if (hitBuild && builds) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
-      const broken = damageBuildPiece(builds, hitBuild.id, dmg);
+      const broken = damageBuildPiece(builds, hitBuild.id, dmg, world);
       events.push({ kind: 'build-hit', shooterId: shooter.id, pieceId: hitBuild.id, damage: dmg, x: tx, y: ty, z: tz, broken });
-      if (broken) {
-        events.push({ kind: 'build-broken', pieceId: hitBuild.id });
-        world.phys?.syncBuiltPieces(builds.pieces, builds.version);
-      }
+      if (broken) events.push({ kind: 'build-broken', pieceId: hitBuild.id });
     } else if (hitVehicle) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
       strikeWorldPoint(hitVehicle.car, hitVehicle.air.y, tx, ty, tz, dmg);

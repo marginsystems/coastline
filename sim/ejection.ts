@@ -29,7 +29,7 @@ export function ejectDriver(v: Vehicle, p: PlayerState) {
   p.gesture = null;
   p.wishing = false;
   launchPlayerRagdoll(p, (fx + fz * EJECT.deflect) * launch, EJECT.lift, (fz - fx * EJECT.deflect) * launch, EJECT.seconds);
-  if (p.ragdoll) p.ragdoll.ejected = true;
+  if (p.ragdoll) { p.ragdoll.ejected = true; p.ragdoll.source = v.id; }
   return true;
 }
 

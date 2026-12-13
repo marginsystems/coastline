@@ -117,8 +117,8 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
     }
     wasFlying = flying;
     if (touchdown > 0) impact = smooth(touchdown, FLIGHT.lowImpact, FLIGHT.fullImpact);
-    if (!awake || (p.mode.kind !== 'on-foot' && p.mode.kind !== 'driving')) return;
-    const seated = p.mode.kind === 'driving';
+    if (!awake || p.mode.kind === 'entering-vehicle' || p.mode.kind === 'exiting-vehicle') return;
+    const seated = p.mode.kind === 'driving' || (p.mode.kind === 'bench' && p.mode.progress > 0);
     const idleBody = seated || (p.grounded && !p.mantle && !p.swimming && !p.sliding && p.chute === 'none' && !p.gesture);
     const shift = idleBody && !seated ? ex.shift : 0;
     const breath = idleBody ? ex.inhale : 0;

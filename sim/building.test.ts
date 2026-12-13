@@ -49,10 +49,10 @@ test('building grid places walls, walkable ramps, and floors and breaks cleanly 
   assert.equal(obliqueWall?.id, wall.id, 'aiming directly at the outer edge of a wall must target it via exact raycast');
   assert.equal(formatBuildPiecePrompt(wall), 'Wall · 150/150 HP · [RMB] Harvest (+15 Wood)');
 
-  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), false);
+  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage, world), false);
   assert.equal(formatBuildPiecePrompt(wall), 'Wall · 95/150 HP · [RMB] Harvest (+15 Wood)');
-  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), false);
-  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage), true);
+  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage, world), false);
+  assert.equal(damageBuildPiece(state, wall.id, BUILD_GRID.hammerDamage, world), true);
   assert.equal(state.pieces.length, 1);
 });
 

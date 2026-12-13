@@ -15,6 +15,9 @@ export const LOCOMOTION_TUNING = {
   jogFullAtSpeed: MOVE.backSpeed,
   sprintFromSpeed: MOVE.walkSpeed,
   sprintFullAtSpeed: MOVE.sprintSpeed,
+  sideStart: 0.91,
+  sideSupport: 0.48,
+  sideRestart: 0.09,
   leadFootStanceMargin: 0.1,
 } as const;
 
@@ -100,9 +103,9 @@ export function createStride(): Stride {
     get tierWeights() { return tierWeights; },
     get strideLength() { return strideLength; },
     advance(dt, I, gait, stances) {
-      if (I.speed > L.directionHeldBelowSpeed) {
+      if (I.speed > L.directionHeldBelowSpeed || (standing > L.sideRestart && I.speed > L.moveStartsAtSpeed)) {
         const dir = wrapAngle(I.moveYaw - I.aimYaw);
-        const follow = standing > L.standingSecondsThatRestartStride ? 1 : 1 - Math.exp(-L.directionRate * dt);
+        const follow = standing > L.sideRestart ? 1 : 1 - Math.exp(-L.directionRate * dt);
         cycle.x += (Math.sin(dir) - cycle.x) * follow;
         cycle.z += (Math.cos(dir) - cycle.z) * follow;
         legsOffset = headingFor(Math.atan2(cycle.x, cycle.z));
@@ -110,13 +113,16 @@ export function createStride(): Stride {
       const moveBySpeed = clamp01((I.speed - L.moveStartsAtSpeed) / L.moveFullOverSpeed);
       slowFor = moveBySpeed >= 1 ? 0 : slowFor + dt;
       move = I.wishing && slowFor < L.wishHoldsStrideSeconds ? 1 : moveBySpeed;
-      tierSpeed = Math.max(I.speed, tierSpeed - L.tierSpeedFallPerSecond * dt);
+      tierSpeed = standing > L.sideRestart ? I.speed : Math.max(I.speed, tierSpeed - L.tierSpeedFallPerSecond * dt);
       tierWeights = tierWeightsFor(gait, tierSpeed, I.crouch, I.sprinting);
       const timing = strideTiming(Math.atan2(cycle.x, cycle.z), tierWeights);
       strideLength = timing.length;
       cycle.duty = timing.duty;
       cycle.span = timing.length * timing.duty;
-      if (move > 0 && standing > L.standingSecondsThatRestartStride) {
+      const sideways = Math.abs(cycle.x) > L.sideStart;
+      if (move > 0 && sideways && standing > L.sideRestart) {
+        phase = (cycle.x > 0 ? 0.5 : 0) + cycle.duty * L.sideSupport;
+      } else if (move > 0 && standing > L.standingSecondsThatRestartStride) {
         const stance = I.crouch ? stances?.crouch : stances?.stand;
         const lead = stance ? stance.L.x * cycle.x + stance.L.z * cycle.z : 0;
         phase = cycle.duty * leadFootStanceFraction(lead, cycle.span);

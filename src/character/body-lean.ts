@@ -5,7 +5,7 @@ import { motionSpring } from '../motion-spring.ts';
 
 export const CHEST_AIM = {
   blendRate: 14, shoulderAngle: -0.24, adsAngle: -0.31, pitchShare: 0.43,
-  sideLean: 0.22, maxPitch: 1.16, maxSpineTurn: 1.26, neckShare: 0.42,
+  sideLean: 0.17, sideFollow: 0.26, sideCounter: 0.058, maxPitch: 1.16, maxSpineTurn: 1.26, neckShare: 0.42,
   upright: -0.19, crouchPitch: 0.33, runPitch: 0.24, idlePitch: 0.045,
   drivePitch: 0.19, sprintPitch: 0.049, travelPitch: 0.085, adsBrace: 0.46, shoulderSwing: 0.16, freeSwing: 0.19, shoulderRoll: 0.055, compression: 0.043, loadLag: 0.46, armLead: 0.68,
   walkTurn: 0.29, runTurn: 0.39, armedTurn: 0.31, release: 0.64, supportLag: 0.35,
@@ -153,20 +153,21 @@ export function createChestAim() {
       const forward = input.forward > 0 ? diagonal : input.forward;
       const freedom = (1 - sight) * (1 - input.reload) * (1 - input.crouch);
       const follow = input.armed ? C.armedTurn * (0.57 + pace * 0.43) : THREE.MathUtils.lerp(C.walkTurn, C.runTurn, pace);
-      const direction = input.lateral * diagonal * freedom;
+      const direction = input.lateral * THREE.MathUtils.lerp(C.sideFollow, 1, diagonal) * freedom;
       const travel = turn.step(direction * follow, C.followHz, C.followDamping, dt);
       const open = shoulder * (1 - running * freedom * diagonal * C.release);
       const drive = (C.runPitch + C.travelPitch * pace + C.drivePitch * forward * pace
         + C.sprintPitch * input.sprint) * (1 - sight * C.adsBrace);
       const load = beat - Math.PI * input.duty - C.supportLag;
-      const bank = input.lateral * C.sideLean * (1 - diagonal * (1 - C.bank)) * (1 - sight * C.adsBrace);
+      const bank = input.lateral * C.sideLean * (0.58 + pace * 0.42) * (1 - diagonal * (1 - C.bank)) * (1 - sight * C.adsBrace);
       const roll = lean.step(-bank, 3.6, 0.86, dt)
         + swing * (Math.sin(beat) * C.shoulderRoll - Math.cos(load) * C.strideBank);
       const incline = C.upright + C.idlePitch + input.crouch * C.crouchPitch + running * drive
         + C.compression * swing * Math.cos(load * 2) * (0.55 + 0.45 * pace);
       const arc = input.armed ? C.shoulderSwing : C.freeSwing;
       const lead = input.armed ? -C.loadLag : C.armLead * pace;
-      const twist = swing * Math.cos(beat + lead) * arc * forward;
+      const counter = C.sideCounter * Math.abs(input.lateral) * (1 - diagonal) * Math.sin(load) * freedom;
+      const twist = swing * (Math.cos(beat + lead) * arc * forward + counter);
       target.setFromEuler(angles.set(incline - elevation * C.pitchShare - input.kick, facing + travel + open + twist - input.reload * 0.2, roll, 'YXZ'));
       distribute(chest, spines, C.maxSpineTurn);
       if (head) {

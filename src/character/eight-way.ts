@@ -6,11 +6,11 @@ import type { LocomotionTier, TierWeights } from './locomotion.ts';
 const SECTORS = [
   { name: 'F', yaw: 0, reach: 1, width: 0.068, stagger: 0, fold: 1 },
   { name: 'FL', yaw: 0.706, reach: 0.985, width: 0.073, stagger: -0.006, fold: 0.99 },
-  { name: 'L', yaw: 0.49, reach: 0.683, width: 0.213, stagger: 0.021, fold: 0.44 },
+  { name: 'L', yaw: 0.49, reach: 0.624, width: 0.201, stagger: 0.021, fold: 0.44 },
   { name: 'BL', yaw: -0.42, reach: 0.84, width: 0.094, stagger: 0.037, fold: 0.39 },
   { name: 'B', yaw: 0, reach: 0.9, width: 0.083, stagger: 0, fold: 0.46 },
   { name: 'BR', yaw: 0.42, reach: 0.84, width: 0.094, stagger: -0.037, fold: 0.39 },
-  { name: 'R', yaw: -0.49, reach: 0.683, width: 0.213, stagger: -0.021, fold: 0.44 },
+  { name: 'R', yaw: -0.49, reach: 0.624, width: 0.201, stagger: -0.021, fold: 0.44 },
   { name: 'FR', yaw: -0.706, reach: 0.985, width: 0.073, stagger: 0.006, fold: 0.99 },
 ] as const;
 
@@ -24,7 +24,7 @@ const CYCLES = {
 const KEYS = {
   frames: 40, step: Math.PI / 4, footYaw: 0.09, hipRoll: 0.053,
   hipBack: 0.048, crouchBack: 0.13, kneeOut: 0.083, ankleBack: 0.064,
-  heelKick: 0.185, drive: 0.146, sideDuty: 1.044, closeStep: 0.759, sideLead: 2.15, sideGather: 0.72, closeDuty: 0.86, sideWind: 0.081, load: 0.49, sweep: 0.105,
+  heelKick: 0.185, drive: 0.146, sideDuty: 1.044, closeStep: 0.759, sideLead: 1.38, sideGather: 1.1, closeDuty: 0.86, sideWind: 0.081, load: 0.49, sweep: 0.105,
 } as const;
 
 type Sector = typeof SECTORS[number];
@@ -122,7 +122,7 @@ export function buildDirectionalClips(model: THREE.Object3D, tier: LocomotionTie
           * (Math.exp(-(1 - t) / KEYS.sweep) - Math.exp(-t / KEYS.sweep));
         const leading = dx * sign > 0;
         const open = leading ? 1 - t : t;
-        const lead = KEYS.sideLead * open ** 5 - KEYS.sideGather * (1 - open) ** 5;
+        const lead = KEYS.sideLead * open ** 2 - KEYS.sideGather * (1 - open) ** 2;
         const follow = t * (1 - t) * (leading ? lead : -lead);
         const progress = sideStep ? t + follow : t * t * (3 - 2 * t) + rise * t * (t - 0.5);
         const travel = span * (t > 0 ? progress - 0.5 : 0.5 - local / duty) + (sideStep ? 0 : sweep);

@@ -557,3 +557,53 @@ test('forward diagonal strides keep the knees in their lanes, rotate the chest a
     }
   }
 });
+
+test('short strafes open with the outside boot and settle without crossing or splitting the feet', async () => {
+  const assets = await loadCharacterAssetsFromDisk();
+  for (const sign of [-1, 1]) for (const weapon of [null, 'ar'] as const) for (const ticks of [2, 5, 8, 16, 40]) {
+    const scene = new THREE.Scene();
+    const rig = new CharacterRig(assets, scene);
+    const player = createPlayerState(0, 0, 0);
+    const ankle = (name: string) => {
+      const joint = scene.getObjectByName(name);
+      assert.ok(joint);
+      return joint.getWorldPosition(new THREE.Vector3());
+    };
+    for (let i = -18; i < ticks + 40; i++) {
+      player.wishing = i >= 0 && i < ticks;
+      const accel = MOVE.groundAccel / 60;
+      player.vx = sign * Math.min(MOVE.walkSpeed, Math.max(0, Math.abs(player.vx) + (player.wishing ? accel : -accel)));
+      player.x += player.vx / 60;
+      rig.update({
+        dt: 1 / 60, player, weapon, activeHeal: null, hammerActive: false, hammerSwing: 0, ads: false,
+        reloading: false, openingChest: false, consuming: false, steerAngle: 0, ground: () => 0,
+      });
+      if (i < 0) continue;
+      const left = ankle('DEF-footL'), right = ankle('DEF-footR');
+      if (i === 1) assert.ok((left.y - right.y) * sign > 0.025);
+      const width = left.x - right.x;
+      assert.ok(width > 0.11 && width < 0.68, [sign, ticks, i, width].join(' '));
+      if (i === ticks + 39) assert.ok(Math.max(left.y, right.y) < 0.11);
+    }
+    rig.dispose(scene);
+  }
+});
+
+test('the pelvis settles on the slats with both boots planted through sitting and rising', async () => {
+  const { player, frame, position } = await character();
+  for (let i = 0; i < 24; i++) frame();
+  player.mode = { kind: 'bench', index: 0, held: 0, path: [], look: 0, pause: 0, progress: 0, phase: 'sit', grade: 0 };
+  let last = position('DEF-hips');
+  for (let i = 0; i <= 180; i++) {
+    const progress = Math.min(1, i / 52, (180 - i) / 44);
+    player.mode.progress = progress;
+    frame({ ground: () => 0 });
+    const hips = position('DEF-hips');
+    assert.ok(hips.distanceTo(last) < 0.05);
+    last = hips;
+    if (progress === 1) {
+      assert.ok(Math.abs(hips.y - 0.535) < 0.021 && hips.z < -0.61);
+      for (const side of FOOT_SIDES) assert.ok(position('DEF-foot' + side).y < 0.105);
+    }
+  }
+});

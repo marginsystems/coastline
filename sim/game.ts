@@ -1,10 +1,12 @@
+import { approachBench, guidedAction, stepBench } from './bench.ts';
+import { overlapsVehicleHeight, fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { ejectDriver } from './ejection.ts';
 import { createStreetFleet } from './street-fleet.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
 import { stepVehicleTransition } from './boarding.ts';
 import { applyPoliceEvents, BOUNTY_RULES, createBountyState, stepBounty, type BountyState } from './bounties.ts';
-import { BUILD_GRID, buildPieceBox, createBuildState, damageBuildPiece, type BuildState } from './building.ts';
+import { BUILD_GRID, buildPieceBox, createBuildState, damageBuildPiece, syncBuildCover, type BuildState } from './building.ts';
 import { createSupplyDropState, stepSupplyDrops, type SupplyDropState } from './supply-drops.ts';
 import { M } from './dmath.ts';
 import { DT, TICK_HZ } from './clock.ts';
@@ -25,9 +27,9 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { computeThrowVelocity, createThrowableState, spawnThrowable, stepThrowables, THROWABLE_SIM, type ThrowableState } from './throwables.ts';
 import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
 import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
-import { resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
+import { pedestrianBody, resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, vehicleCoverColliders, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -57,6 +59,7 @@ export interface HumanActor {
 }
 
 export type InteractPrompt =
+  | { readonly kind: 'bench'; readonly label: string }
   | { readonly kind: 'vehicle'; readonly label: string; readonly vehicleId: number }
   | { readonly kind: 'chest'; readonly label: string; readonly chestId: number; readonly progress: number }
   | { readonly kind: 'weapon'; readonly label: string; readonly itemId: number }
@@ -128,6 +131,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   const street = createStreetFleet(world, vehicles, police, options.traffic ?? []);
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
+  const actionFor = (p: PlayerState) => guidedAction(p, street.nearest(p), world, street.fleet, humans);
   const throwables = createThrowableState();
   let botGlobalThrowCooldown = 0;
   const supplyDrops = createSupplyDropState();
@@ -373,7 +377,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const evts: SimEvent[] = [];
       const target = humans.get(actorId);
       if (!target || !target.player.alive || target.player.recovery > 0 || damage <= 0) return { killed: false, events: evts };
-      const wasOnFoot = target.player.mode.kind === 'on-foot';
+      const wasOnFoot = !('vehicleId' in target.player.mode);
       const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ, false, world);
       if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
       return { killed: res.killed, events: evts };
@@ -392,8 +396,14 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         if (g && mode === 'freeroam') return { kind: 'garage', label: `Garage · ${g.name}`, garage: g };
         return null;
       }
-      const veh = street.nearest(p);
-      if (veh) return { kind: 'vehicle', label: street.label(veh), vehicleId: veh.id };
+      if (p.ragdoll) return null;
+      if (p.mode.kind === 'bench') return p.mode.phase === 'rise' ? null
+        : { kind: 'bench', label: p.mode.progress ? '[F] Stand up' : '[F] Cancel' };
+      world.dynamicColliders = builds.pieces.map(buildPieceBox);
+      const action = actionFor(p);
+      world.dynamicColliders = [];
+      if (action?.kind === 'bench') return { kind: 'bench', label: '[F] Sit on bench' };
+      if (action) return { kind: 'vehicle', label: street.label(action.vehicle), vehicleId: action.vehicle.id };
       const chest = nearestClosedChest(loot, p.x, p.y, p.z);
       if (chest) {
         const progress = h.openingChestId === chest.id && h.openingTotal > 0 ? 1 - h.openingRemaining / h.openingTotal : 0;
@@ -426,10 +436,10 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const elimHandler = onEliminated(events);
 
       street.refresh(mode === 'freeroam');
-      if (world.phys) {
-        world.phys.syncBuiltPieces(builds.pieces, builds.version);
-        world.phys.syncVehicles(street.fleet.map((v) => ({ id: v.id, kind: v.kind, x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw })));
-      }
+      const poses = fleetPoses(street.fleet);
+      world.vehicleSurfaces = vehicleSurfaces(poses);
+      syncBuildCover(builds, world);
+      world.phys?.syncVehicles(poses, null, world.vehicleSurfaces);
 
       for (const h of humans.values()) {
         const frame = frames.get(h.id) ?? { b: 0, yaw: h.player.yaw, pitch: h.player.pitch };
@@ -478,8 +488,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         const interactPressed = (frame.b & BTN.INTERACT_P) !== 0;
 
         const wasDriving = p.mode.kind === 'driving';
-        if (p.mode.kind === 'entering-vehicle') world.dynamicColliders = builds.pieces.map((bp) => buildPieceBox(bp));
-        const transitioning = stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame);
+        if (p.mode.kind === 'entering-vehicle' || p.mode.kind === 'bench') world.dynamicColliders = builds.pieces.map(buildPieceBox);
+        const transitioning = stepBench(p, frame, world, street.fleet, DT) || stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame);
         world.dynamicColliders = [];
         if (!wasDriving && p.mode.kind === 'driving') {
           const entered = vehicles.find((cand) => cand.id === (p.mode.kind === 'driving' ? p.mode.vehicleId : -1));
@@ -508,21 +518,22 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             }
           }
         } else if (p.alive) {
-          const builtBoxes = builds.pieces.map((bp) => buildPieceBox(bp));
-          world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builtBoxes];
+          const builtBoxes = world.fallCover;
+          world.dynamicColliders = [...world.vehicleSurfaces, ...builtBoxes];
           stepPlayerOnFoot(p, frame, world, DT, h.inv.using !== null);
           world.dynamicColliders = [];
           tryAutoPickups(h.id, p, h.inv, events);
           h.inBrBeacon = false;
 
           if (interactPressed) {
-            const veh = street.nearest(p);
-            if (veh) {
-              world.dynamicColliders = builtBoxes;
-              const started = street.board(h.id, p, veh, frame.b, events);
-              world.dynamicColliders = [];
+            world.dynamicColliders = builtBoxes;
+            const action = actionFor(p);
+            const started = action?.kind === 'bench' || (action && street.board(h.id, p, action.vehicle, frame.b, events));
+            world.dynamicColliders = [];
+            if (action) {
               if (started) {
-                h.lastVehicleId = veh.id;
+                if (action.kind === 'bench') approachBench(p, action, frame.b);
+                else h.lastVehicleId = action.vehicle.id;
                 h.inv.using = null;
                 h.openingChestId = null;
               }
@@ -609,8 +620,10 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           h.garageId = nearG ? nearG.id : null;
           if (v.car.speed >= 3.6) {
             for (const t of allCombatTargets()) {
-              if (!t.player.alive) continue;
-              if (M.hypot(t.player.x - v.car.x, t.player.z - v.car.z) < 2.25 && Math.abs(t.player.y - v.air.y) < 1.8) {
+              const body = pedestrianBody(t.player);
+              if (!body) continue;
+              const dx = body.x - v.car.x, dz = body.z - v.car.z, c = M.cos(v.car.yaw), s = M.sin(v.car.yaw);
+              if (M.hypot(dx, dz) < 2.25 && overlapsVehicleHeight(v.kind, dx * c - dz * s, dx * s + dz * c, body.y - v.air.y, t.player.height)) {
                 strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events, world);
               }
             }
@@ -618,7 +631,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
               const bp = builds.pieces[i];
               if (!bp) continue;
               if (M.hypot(bp.x - v.car.x, bp.z - v.car.z) < 2.4 && Math.abs(bp.y - v.air.y) < 2.2) {
-                if (damageBuildPiece(builds, bp.id, 200)) events.push({ kind: 'build-broken', pieceId: bp.id });
+                if (damageBuildPiece(builds, bp.id, 200, world)) events.push({ kind: 'build-broken', pieceId: bp.id });
               }
             }
           }
@@ -690,7 +703,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             events.push({ kind: 'throwable-thrown', actorId: bot.id, throwable: decision.kind, x: origin.x, y: origin.y, z: origin.z });
           } : undefined,
         });
-        world.dynamicColliders = [...vehicleCoverColliders(street.fleet), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
+        world.dynamicColliders = [...world.vehicleSurfaces, ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);

@@ -133,7 +133,7 @@ function uniform(model: THREE.Object3D) {
 }
 
 function door(mode: PlayerState['mode'], v: Vehicle, passenger: boolean) {
-  if (mode.kind === 'on-foot' || mode.vehicleId !== v.id) return 0;
+  if (!('vehicleId' in mode) || mode.vehicleId !== v.id) return 0;
   if (mode.kind === 'exiting-vehicle' && passenger) {
     return -driverDoorTarget({ ...mode, exitX: 2 * v.car.x - mode.exitX, exitZ: 2 * v.car.z - mode.exitZ }, v.car);
   }

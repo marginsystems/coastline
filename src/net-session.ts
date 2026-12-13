@@ -46,6 +46,7 @@ export function formatPeerChangeFeed(name: string, joined: boolean): string {
 
 export interface RemotePoseSample {
   readonly recovery?: number;
+  readonly bench?: number;
   readonly gesture?: PlayerState['gesture'];
   readonly sprinting?: boolean;
   readonly x: number;
@@ -120,7 +121,9 @@ export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, 
   view.hammerActive = sample.hammerActive;
   view.steer = snap || modeChanged ? sample.steer : view.steer + (sample.steer - view.steer) * f;
   view.kills = sample.kills;
-  p.mode = sample.driving ? { kind: 'driving', vehicleId: view.id } : { kind: 'on-foot' };
+  p.mode = sample.driving ? { kind: 'driving', vehicleId: view.id } : sample.bench !== undefined ? {
+    kind: 'bench', phase: 'rest', index: -1, path: [], held: 0, progress: sample.bench, look: p.yaw, pause: 0, grade: 0,
+  } : { kind: 'on-foot' };
 }
 
 export interface RemoteActorView {
@@ -378,8 +381,8 @@ export function createNetSession(
             {
               x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, hp: d.hp, shield: d.shield,
               alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, weapon: d.weapon,
-              recovery: d.recovery, gesture: d.gesture, sprinting: d.sprinting, crouched: d.crouched, ads: d.ads, reloading: d.reloading,
-              reloadProgress: d.driving ? 0 : d.steerOrReload,
+              bench: d.bench, recovery: d.recovery, gesture: d.gesture, sprinting: d.sprinting, crouched: d.crouched, ads: d.ads, reloading: d.reloading,
+              reloadProgress: d.driving || d.bench !== undefined ? 0 : d.steerOrReload,
               ragdoll: d.ragdoll, fallRemaining: d.fallRemaining, ejected: d.ejected, hammerActive: d.hammerActive,
               steer: d.driving ? d.steerOrReload : 0, kills: d.kills,
             },

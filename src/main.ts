@@ -21,6 +21,7 @@ import { BTN, stripEdges, type InputFrame } from '../sim/input.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
+import { pedestrianBody } from '../sim/vehicle-impacts.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
@@ -371,14 +372,10 @@ async function boot(): Promise<void> {
     }
 
     footCandidates.length = 0;
-    for (const h of sim.humans.values()) {
-      if (h.player.alive && h.player.mode.kind === 'on-foot' && !h.player.ragdoll) {
-        footCandidates.push({ id: h.id, x: h.player.x, y: h.player.y, z: h.player.z });
-      }
-    }
-    for (const b of sim.bots) {
-      if (b.player.alive && b.player.mode.kind === 'on-foot' && !b.player.ragdoll) {
-        footCandidates.push({ id: b.id, x: b.player.x, y: b.player.y, z: b.player.z });
+    for (const actors of [sim.humans.values(), sim.bots]) {
+      for (const { id, player } of actors) {
+        const body = pedestrianBody(player);
+        if (body) footCandidates.push({ id, x: body.x, y: body.y, z: body.z, height: player.height });
       }
     }
     if (footCandidates.length > 0) {
@@ -589,6 +586,7 @@ async function boot(): Promise<void> {
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
+      bench: player.mode.kind === 'bench' ? player.mode.progress : undefined,
       recovery: player.recovery, gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
       hammerActive: !isDriving && buildKind !== null, steer: heroVeh?.car.wheelAngle ?? 0, kills: human.kills,

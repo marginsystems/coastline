@@ -11,7 +11,7 @@ import { roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import { nearestRoadTo } from './world/world.ts';
-import { WORLD_PHYS, type BoxCollider, type VehicleSpawn, type World } from './world.ts';
+import { WORLD_PHYS, type VehicleSpawn, type World } from './world.ts';
 
 export const VEHICLE_SIM = {
   parkingDecel: 5.85,
@@ -269,27 +269,6 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[], skip?: (a: 
       }
     }
   }
-}
-
-export function vehicleCoverColliders(vehicles: readonly Vehicle[], ignoreId: number | null = null): BoxCollider[] {
-  const out: BoxCollider[] = [];
-  for (const v of vehicles) {
-    if (v.id === ignoreId) continue;
-    const spec = VEHICLES[v.kind];
-    const s = Math.abs(M.sin(v.car.yaw));
-    const c = Math.abs(M.cos(v.car.yaw));
-    const hx = spec.halfWidth * c + spec.halfLength * s;
-    const hz = spec.halfWidth * s + spec.halfLength * c;
-    out.push({
-      minX: v.car.x - hx,
-      minY: v.air.y,
-      minZ: v.car.z - hz,
-      maxX: v.car.x + hx,
-      maxY: v.air.y + spec.height,
-      maxZ: v.car.z + hz,
-    });
-  }
-  return out;
 }
 
 export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number, y: number, z: number): Vehicle | null {

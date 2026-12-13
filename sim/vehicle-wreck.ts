@@ -93,7 +93,7 @@ function ejectOccupants(vehicle: Vehicle, scene: WreckScene): Set<number> {
   const ejected = new Set<number>();
   for (const t of scene.targets) {
     const mode = t.player.mode;
-    if (!t.player.alive || mode.kind === 'on-foot' || mode.vehicleId !== vehicle.id) continue;
+    if (!t.player.alive || !('vehicleId' in mode) || mode.vehicleId !== vehicle.id) continue;
     const exit = findSafeExitSpot(vehicle, scene.world, MOVE.standHeight);
     placePlayerOnFoot(t.player, exit.x, exit.y, exit.z, vehicle.car.yaw, false);
     ejected.add(t.id);
@@ -107,7 +107,7 @@ function splashPlayers(vehicle: Vehicle, ejected: ReadonlySet<number>, attacker:
   const bz = vehicle.car.z;
   for (const t of scene.targets) {
     const p = t.player;
-    if (!p.alive || p.mode.kind !== 'on-foot') continue;
+    if (!p.alive || 'vehicleId' in p.mode) continue;
     const occupant = ejected.has(t.id);
     const dx = p.x - bx;
     const dz = p.z - bz;
@@ -175,7 +175,7 @@ export function damageDrivenVehicle(
   scene: WreckScene,
 ): { readonly destroyed: boolean; readonly killed: boolean } {
   const mode = target.player.mode;
-  if (!target.player.alive || mode.kind === 'on-foot') return { destroyed: false, killed: false };
+  if (!target.player.alive || !('vehicleId' in mode)) return { destroyed: false, killed: false };
   const vehicle = scene.vehicles.find((v) => v.id === mode.vehicleId);
   if (!vehicle) return { destroyed: false, killed: false };
   const destroyed = damageVehicle(vehicle, amount);

@@ -156,7 +156,7 @@ export function processHumanCommands(
       const dir = { x: M.sin(h.player.yaw) * cp, y: M.sin(h.player.pitch), z: M.cos(h.player.yaw) * cp };
       const hitPiece = findBuildPieceInFront(ctx.builds, { x: h.player.x, y: h.player.y + BUILD_GRID.hammerEyeHeight, z: h.player.z }, dir, BUILD_GRID.hammerReach);
       if (hitPiece) {
-        const broken = damageBuildPiece(ctx.builds, hitPiece.id, BUILD_GRID.hammerDamage);
+        const broken = damageBuildPiece(ctx.builds, hitPiece.id, BUILD_GRID.hammerDamage, ctx.world);
         h.materials += BUILD_GRID.harvestReward;
         if (broken) events.push({ kind: 'build-broken', pieceId: hitPiece.id });
         events.push({ kind: 'hammer', actorId: h.id, hit: true });
@@ -297,7 +297,7 @@ export function resolveThrowableEvents(
         const dist = M.hypot(M.hypot(bp.x - te.x, bp.z - te.z), bp.y + 1.2 - te.y);
         const bDmg = fragDamageFalloff(dist, def.blastRadius, def.maxBuildDamage);
         if (bDmg <= 0) continue;
-        const broken = damageBuildPiece(ctx.builds, bp.id, bDmg);
+        const broken = damageBuildPiece(ctx.builds, bp.id, bDmg, ctx.world);
         events.push({ kind: 'build-hit', shooterId: te.ownerId, pieceId: bp.id, damage: bDmg, x: bp.x, y: bp.y + 1.2, z: bp.z, broken });
         if (broken) events.push({ kind: 'build-broken', pieceId: bp.id });
       }

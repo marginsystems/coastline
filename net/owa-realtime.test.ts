@@ -128,3 +128,17 @@ test('the profile names the prop layout so a world server can tell which map a c
   assert.deepEqual(owaProfile('cobalt', ''), { paint: 'cobalt' });
   assert.deepEqual(owaProfile('cobalt', 'x'.repeat(OWA_RT.maxProfileLayoutLen + 1)), { paint: 'cobalt' });
 });
+
+test('bench progress travels in the existing pose packet without starting a gesture', () => {
+  for (const bench of [0, 0.5, 1]) {
+    const encoded = encodeOwaState({
+      x: 0, y: 0, z: 0, yaw: 1, pitch: 0, hp: 100, shield: 0, alive: true, driving: false,
+      speed: 0, paint: 'cobalt', weapon: null, crouched: false, ads: false, reloading: false,
+      ragdoll: false, hammerActive: false, bench, kills: 0,
+    });
+    const decoded = decodeOwaState(Array.from(new Float32Array(encoded)));
+    assert.equal(decoded.gesture, null);
+    assert.equal(decoded.bench, bench);
+    assert.equal(decoded.ragdoll, false);
+  }
+});

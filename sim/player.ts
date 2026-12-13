@@ -1,3 +1,6 @@
+import { sweepFall } from './fall-contact.ts';
+import { rememberSupport, rideSupport } from './vehicle-surfaces.ts';
+import type { BenchMode } from './bench.ts';
 import { M } from './dmath.ts';
 import { clamp, wrapAngle } from './math.ts';
 import { BTN, type InputFrame } from './input.ts';
@@ -52,6 +55,7 @@ export const MOVE = {
 } as const;
 
 export type PlayerMode =
+  | BenchMode
   | { readonly kind: 'on-foot' }
   | {
       readonly kind: 'entering-vehicle';
@@ -101,12 +105,14 @@ export interface RagdollState {
   timer: number;
   elapsed: number;
   ejected?: boolean;
+  source?: number;
   roll: number;
   pitch: number;
   spin: number;
 }
 
 export interface PlayerState {
+  platform?: { part: number; side: number; forward: number };
   x: number;
   y: number;
   z: number;
@@ -174,6 +180,7 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
   p.landSpeed = 0;
   p.mantle = null;
   p.ragdoll = null;
+  p.platform = undefined;
   p.chute = dropIn ? 'dive' : 'none';
   p.chuteLocked = false;
   p.coyote = 0;
@@ -185,6 +192,8 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
 
 export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: number, duration = 1.35): void {
   if (p.recovery > 0) return;
+  if (p.mode.kind === 'bench') { p.mode = { kind: 'on-foot' }; p.wishing = false; }
+  p.platform = undefined;
   p.vx = vx;
   p.vy = vy;
   p.vz = vz;
@@ -213,25 +222,18 @@ export function ragdollTravel(p: PlayerState, elapsed: number) {
 export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boolean {
   const rd = p.ragdoll;
   if (!rd) return false;
+  rideSupport(p, world);
   rd.elapsed += dt;
   p.vy -= MOVE.gravity * dt;
   const { vx, vz } = ragdollTravel(p, rd.elapsed);
-  const nx = p.x + vx * dt;
-  const nz = p.z + vz * dt;
-  const ny = p.y + p.vy * dt;
-  const blocked = world.blockedAt(nx, Math.max(ny + 0.25, p.y + 0.25), nz, 0.9);
-  if (blocked) {
-    p.vx *= -0.35;
-    p.vz *= -0.35;
-  } else {
-    const bounds = world.malibu.map.bounds;
-    const pad = WORLD_PHYS.playerRadius + 1;
-    p.x = clamp(nx, bounds.minX + pad, bounds.maxX - pad);
-    p.z = clamp(nz, bounds.minZ + pad, bounds.maxZ - pad);
-  }
-  const g = world.groundAt(p.x, p.z);
-  if (ny <= g) {
-    p.y = g;
+  const floor = sweepFall(p, rd, world, vx, vz, dt);
+  const bounds = world.malibu.map.bounds;
+  const pad = WORLD_PHYS.playerRadius + 1;
+  p.x = clamp(p.x, bounds.minX + pad, bounds.maxX - pad);
+  p.z = clamp(p.z, bounds.minZ + pad, bounds.maxZ - pad);
+  p.grounded = false;
+  if (p.y <= floor && p.vy <= 0) {
+    p.y = floor;
     if (!p.alive) {
       p.vx = p.vy = p.vz = rd.spin = 0;
       p.grounded = true;
@@ -248,10 +250,8 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
       rd.spin *= M.exp(-8 * dt);
       p.grounded = true;
     }
-  } else {
-    p.y = ny;
-    p.grounded = false;
   }
+  rememberSupport(p, world);
   const hSpeed = M.hypot(p.vx, p.vz);
   const pitch = rd.ejected ? 1.56 + Math.min(1, rd.elapsed) * 0.28 : 1.48;
   rd.pitch += (pitch - rd.pitch) * Math.min(1, dt * (rd.ejected ? 21 : 7));
@@ -341,6 +341,7 @@ function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, d
 
 export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World, dt: number, healingSlow = false): void {
   if (!p.alive || p.mode.kind !== 'on-foot') return;
+  rideSupport(p, world);
   p.yaw = wrapAngle(frame.yaw);
   p.pitch = clamp(frame.pitch, -1.35, 1.35);
 
@@ -400,6 +401,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
       p.vz += (wishZ * MOVE.chuteSteerSpeed - p.vz) * Math.min(1, dt * 3.5);
     }
     resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+    rememberSupport(p, world);
     if (p.grounded || p.y <= floor + 0.05) {
       p.chute = 'none';
       p.chuteLocked = false;
@@ -420,6 +422,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     const targetY = WORLD_PHYS.seaLevel - 0.55;
     p.vy = (targetY - p.y) * 6;
     resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+    rememberSupport(p, world);
     return;
   }
 
@@ -524,6 +527,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   p.vy -= MOVE.gravity * dt;
   const x = p.x, z = p.z;
   resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+  rememberSupport(p, world);
   if (p.sliding && dt > 0) {
     const vx = (p.x - x) / dt, vz = (p.z - z) / dt;
     const travel = M.hypot(vx, vz);

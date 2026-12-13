@@ -1,8 +1,10 @@
+import { BENCH, seatWeight } from './bench.ts';
+import { overlapsVehicleHeight } from './vehicle-surfaces.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts';
 import type { LootState, LootWorldQuery } from './loot.ts';
-import { launchPlayerRagdoll } from './player.ts';
+import { launchPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Vehicle } from './vehicles.ts';
 import { DT } from './clock.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
@@ -18,6 +20,14 @@ export const IMPACT_RULES = {
   clearance: 0.39,
   arrest: 0.52,
 } as const;
+
+export function pedestrianBody(p: PlayerState) {
+  if (!p.alive || p.recovery > 0 || p.ragdoll) return null;
+  if (p.mode.kind === 'on-foot') return p;
+  if (p.mode.kind !== 'bench') return null;
+  const offset = (BENCH.depth - BENCH.front) * seatWeight(p.mode.progress);
+  return { x: p.x + offset * M.sin(p.yaw), y: p.y, z: p.z + offset * M.cos(p.yaw) };
+}
 
 export function strikeTargetWithVehicle(
   attackerId: number,
@@ -36,11 +46,11 @@ export function strikeTargetWithVehicle(
   world?: LootWorldQuery,
 ): boolean {
   const p = target.player;
-  if (!p.alive || p.recovery > 0 || p.mode.kind !== 'on-foot' || p.ragdoll) return false;
-  if (speed < IMPACT_RULES.minHitSpeed) return false;
+  const body = pedestrianBody(p);
+  if (!body || speed < IMPACT_RULES.minHitSpeed) return false;
   const dmg = Math.round(clamp(speed * IMPACT_RULES.damagePerSpeed, IMPACT_RULES.minDamage, IMPACT_RULES.maxDamage));
-  const dx = p.x - carX;
-  const dz = p.z - carZ;
+  const dx = body.x - carX;
+  const dz = body.z - carZ;
   const d = M.hypot(dx, dz) || 1;
   const launchVx = carVx * 0.57 + (dx / d) * clamp(speed * 0.23, 1, 6);
   const launchVz = carVz * 0.57 + (dz / d) * clamp(speed * 0.23, 1, 6);
@@ -78,12 +88,13 @@ export function resolveCopPedestrianHits(
     const vz = M.cos(cop.yaw) * cop.speed;
     const copGround = world.groundAt(cop.x, cop.z);
     for (const t of targets) {
-      if (!t.player.alive || t.player.mode.kind !== 'on-foot' || t.player.ragdoll) continue;
-      const dx = t.player.x - cop.x, dz = t.player.z - cop.z;
+      const body = pedestrianBody(t.player);
+      if (!body) continue;
+      const dx = body.x - cop.x, dz = body.z - cop.z;
       const side = dx * M.cos(cop.yaw) - dz * M.sin(cop.yaw);
       const ahead = dz * M.cos(cop.yaw) + dx * M.sin(cop.yaw);
       if (ahead < 0 || ahead > VEHICLES.cruiser.halfLength + IMPACT_RULES.clearance + cop.speed * DT
-        || Math.abs(side) > VEHICLES.cruiser.halfWidth + IMPACT_RULES.clearance || Math.abs(t.player.y - copGround) >= VEHICLES.cruiser.height) continue;
+        || Math.abs(side) > VEHICLES.cruiser.halfWidth + IMPACT_RULES.clearance || !overlapsVehicleHeight('cruiser', side, ahead, body.y - copGround, t.player.height)) continue;
       if (strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', t, cop.x, cop.z, vx, vz, cop.speed, vehicles, loot, onEliminated, events, world)) {
         cop.speed *= IMPACT_RULES.arrest;
         cop.hitCooldown = POLICE.hitCooldownSeconds;

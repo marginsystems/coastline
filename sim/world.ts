@@ -23,11 +23,12 @@ import {
   type Surface,
   type World as MalibuWorld,
 } from './world/world.ts';
+import { overPanel, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { Physics } from './physics.ts';
 import type { Vec3 } from './vec.ts';
 
 export const WORLD_PHYS = {
-  playerRadius: 0.35,
+  playerRadius: 0.35, supportEdge: 0.12,
   seaLevel: -0.32,
   deepWaterDepth: 0.42,
   playableHalf: 920,
@@ -97,6 +98,8 @@ export interface World {
   readonly malibu: MalibuWorld;
   readonly map: CoastlineMapMeta;
   phys: Physics | null;
+  vehicleSurfaces: VehicleSurface[];
+  fallCover: BoxCollider[];
   dynamicColliders: BoxCollider[];
   groundAt(x: number, z: number): number;
   groundNormalAt(x: number, z: number): Vec3;
@@ -301,7 +304,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
     malibu,
     map,
     phys: null,
-    dynamicColliders: [],
+    vehicleSurfaces: [], fallCover: [], dynamicColliders: [],
     groundAt(x, z) {
       return malibuGroundAt(malibu, x, z);
     },
@@ -324,6 +327,9 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       }
       const g = malibuGroundAt(malibu, x, z);
       let top: number | null = y >= g - 0.05 && y - maxDepth <= g ? g : null;
+      for (const b of world.vehicleSurfaces) {
+        if (b.maxY <= y + 0.05 && b.maxY >= y - maxDepth && (top === null || b.maxY > top) && overPanel(b, x, z)) top = b.maxY;
+      }
       for (const c of world.dynamicColliders) {
         if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
         if (c.maxY <= y + 0.05 && c.maxY >= y - maxDepth && (top === null || c.maxY > top)) {
@@ -344,6 +350,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
     blockedAt(x, y, z, height) {
       const r = WORLD_PHYS.playerRadius;
       for (const c of world.dynamicColliders) {
+        if ('part' in c && !overPanel(c as VehicleSurface, x, z, clamp(c.maxY - y, WORLD_PHYS.supportEdge, r))) continue;
         if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ && y < c.maxY && y + height > c.minY) {
           return c;
         }

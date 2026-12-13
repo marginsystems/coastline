@@ -35,7 +35,7 @@ export function createCabinPose(model: THREE.Object3D) {
   const origin = new THREE.Vector3();
 
   return (mode: PlayerMode, vehicle: Vehicle | undefined, hips: THREE.Bone | null, arms: ArmsBySide | null, steer: number, ground: GroundProbe | null, passenger = false) => {
-    if (!vehicle || !hips || mode.kind === 'on-foot' || vehicle.id !== mode.vehicleId) return;
+    if (!vehicle || !hips || !('vehicleId' in mode) || vehicle.id !== mode.vehicleId) return;
     const car = vehicle.car;
     const seat = passenger ? -1 : 1;
     const exiting = mode.kind === 'exiting-vehicle';

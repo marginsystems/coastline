@@ -47,7 +47,7 @@ export const POSE_FLAG = {
   sprint: 32,
   dance: 64,
   talk: 128,
-  fold: 256,
+  fold: 256, bench: 128 | 256,
   fallShift: 17, fallMask: 63, fallHz: 20, ejected: 1 << 23,
   recoveryShift: 9, recoveryHz: 60, recoveryMask: 255,
 } as const;
@@ -90,6 +90,7 @@ export interface DecodedOwaState {
   readonly ejected: boolean;
   readonly hammerActive: boolean;
   readonly recovery: number;
+  readonly bench?: number;
   readonly gesture: 'dance' | 'talk' | 'fold' | null;
   readonly sprinting: boolean;
   readonly steerOrReload: number;
@@ -153,7 +154,8 @@ export function enqueueReliableEvent(queue: OwaGameEvent[], event: OwaGameEvent,
 export function encodeOwaState(pose: PoseUpdate): number[] {
   const wIdx = pose.weapon ? WEAPON_IDS.indexOf(pose.weapon) : OWA_RT.missingWeaponIndex;
   let flags = Math.min(POSE_FLAG.recoveryMask, Math.max(0, Math.round((pose.recovery ?? 0) * POSE_FLAG.recoveryHz))) << POSE_FLAG.recoveryShift;
-  if (pose.gesture) flags |= POSE_FLAG[pose.gesture];
+  if (pose.bench !== undefined) flags |= POSE_FLAG.bench;
+  else if (pose.gesture) flags |= POSE_FLAG[pose.gesture];
   if (pose.sprinting) flags |= POSE_FLAG.sprint;
   if (pose.crouched) flags |= POSE_FLAG.crouched;
   if (pose.ads) flags |= POSE_FLAG.ads;
@@ -167,7 +169,7 @@ export function encodeOwaState(pose: PoseUpdate): number[] {
     }
   }
   if (pose.hammerActive) flags |= POSE_FLAG.hammer;
-  const aux = pose.driving ? (pose.steer ?? 0) : (pose.reloadProgress ?? 0);
+  const aux = pose.driving ? (pose.steer ?? 0) : (pose.bench ?? pose.reloadProgress ?? 0);
   return [
     pose.x, pose.y, pose.z, pose.yaw, pose.pitch,
     pose.hp, pose.shield, pose.alive ? 1 : 0, pose.driving ? 1 : 0, pose.speed,
@@ -180,6 +182,7 @@ export function decodeOwaState(s: readonly number[]): DecodedOwaState {
   const wIdx = rawW === undefined ? OWA_RT.missingWeaponIndex : Math.round(rawW);
   const weapon = wIdx >= 0 && wIdx < WEAPON_IDS.length ? (WEAPON_IDS[wIdx] ?? null) : null;
   const flags = Math.round(s[OWA_RT.flagsSlot] ?? 0);
+  const bench = (flags & POSE_FLAG.bench) === POSE_FLAG.bench;
   const fallTicks = (flags >>> POSE_FLAG.fallShift) & POSE_FLAG.fallMask;
   return {
     x: s[0] ?? 0,
@@ -194,7 +197,8 @@ export function decodeOwaState(s: readonly number[]): DecodedOwaState {
     speed: s[9] ?? 0,
     weapon,
     recovery: ((flags >>> POSE_FLAG.recoveryShift) & POSE_FLAG.recoveryMask) / POSE_FLAG.recoveryHz,
-    gesture: flags & POSE_FLAG.dance ? 'dance' : flags & POSE_FLAG.talk ? 'talk' : flags & POSE_FLAG.fold ? 'fold' : null,
+    ...(bench ? { bench: Math.min(1, Math.max(0, s[OWA_RT.auxSlot] ?? 0)) } : {}),
+    gesture: bench ? null : flags & POSE_FLAG.dance ? 'dance' : flags & POSE_FLAG.talk ? 'talk' : flags & POSE_FLAG.fold ? 'fold' : null,
     sprinting: (flags & POSE_FLAG.sprint) !== 0,
     crouched: (flags & POSE_FLAG.crouched) !== 0,
     ads: (flags & POSE_FLAG.ads) !== 0,

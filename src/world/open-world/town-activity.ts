@@ -1,3 +1,4 @@
+import { overlapsVehicleHeight } from '../../../sim/vehicle-surfaces.ts';
 import { strikeWorldPoint } from '../../../sim/chassis.ts';
 import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
@@ -27,6 +28,7 @@ const LIFE = {
 } as const;
 
 export interface FootHitCandidate {
+  readonly height: number;
   readonly id: number;
   readonly x: number;
   readonly y: number;
@@ -182,11 +184,11 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         const sinY = Math.sin(car.yaw);
         const cosY = Math.cos(car.yaw);
         for (const a of actors) {
-          if (Math.abs(a.y) > shape.height) continue;
           const dx = a.x - car.x;
           const dz = a.z - car.z;
           const lx = dx * cosY - dz * sinY;
           const lz = dx * sinY + dz * cosY;
+          if (!overlapsVehicleHeight(car.ambulance ? 'ambulance' : 'sedan', lx, lz, a.y, a.height)) continue;
           if (Math.abs(lx) < shape.halfWidth + IMPACT_RULES.clearance && lz >= 0 && lz < shape.halfLength + IMPACT_RULES.clearance) {
             hits.push({ actorId: a.id, carX: car.x, carZ: car.z, carVx: sinY * car.speed, carVz: cosY * car.speed, speed: car.speed });
             car.speed *= 0.55;

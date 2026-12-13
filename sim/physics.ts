@@ -17,7 +17,8 @@ import type { Storefront } from './world/storefront.ts';
 import { signalBoxes, type SignalMast } from './world/traffic-signals.ts';
 import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
 import { TOWN } from './world/town.ts';
-import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import { vehicleSurfaces, type VehicleSurface } from './vehicle-surfaces.ts';
+import type { VehicleKind } from './world/vehicle-contact.ts';
 import type { World as MalibuWorld } from './world/world.ts';
 import { malibuGroundAt, WORLD_PHYS } from './world.ts';
 
@@ -36,6 +37,8 @@ export const RAPIER_KCC = {
 } as const;
 
 export interface VehiclePose {
+  readonly vx?: number;
+  readonly vz?: number;
   readonly id: number;
   readonly kind: VehicleKind;
   readonly x: number;
@@ -60,7 +63,7 @@ export interface Physics {
   move(dx: number, dy: number, dz: number): { x: number; y: number; z: number; grounded: boolean };
   ray(o: Vec3, d: Vec3, maxDist: number, staticOnly?: boolean): RayHit | null;
   groundRay(x: number, y: number, z: number, maxDepth: number): number | null;
-  syncVehicles(vehicles: readonly VehiclePose[], ignoreVehicleId?: number | null): void;
+  syncVehicles(vehicles: readonly VehiclePose[], ignoreVehicleId?: number | null, parts?: readonly VehicleSurface[]): void;
   syncBuiltPieces(pieces: readonly BuildPiece[], version: number): void;
   syncStorefronts(): void;
   dispose(): void;
@@ -249,7 +252,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   addBox(RAPIER, world, b.minX, 0, b.maxZ, b.maxX, wallH, b.maxZ + 4);
 
   const vehicleHandles = new Set<number>();
-  const vehicleColliders = new Map<number, { col: RapierCollider; x: number; y: number; z: number; yaw: number; enabled: boolean }>();
+  const vehicleColliders = new Map<number, { col: RapierCollider; kind: VehicleKind; x: number; y: number; z: number; yaw: number; enabled: boolean }>();
   const builtColliders = new Map<number, RapierCollider>();
   let appliedBuildVersion = -1;
   const r = RAPIER_KCC.capsuleRadius;
@@ -421,24 +424,23 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       if (rapierY !== null && rapierY >= analytic - 0.06) return rapierY;
       return y >= analytic - 0.05 && y - maxDepth <= analytic ? analytic : rapierY;
     },
-    syncVehicles(vehicles, ignoreVehicleId = null) {
+    syncVehicles(vehicles, ignoreVehicleId = null, parts = vehicleSurfaces(vehicles)) {
       let dirty = false;
-      const present = new Set(vehicles.map((v) => v.id));
+      const present = new Map(parts.map((v) => [v.part, v.kind]));
       for (const [id, entry] of vehicleColliders) {
-        if (present.has(id)) continue;
+        if (present.get(id) === entry.kind) continue;
         vehicleHandles.delete(entry.col.handle);
         world.removeCollider(entry.col, false);
         vehicleColliders.delete(id);
         dirty = true;
       }
-      for (const v of vehicles) {
-        let entry = vehicleColliders.get(v.id);
-        const spec = VEHICLES[v.kind];
+      for (const v of parts) {
+        let entry = vehicleColliders.get(v.part);
         if (!entry) {
-          const vc = world.createCollider(RAPIER.ColliderDesc.cuboid(spec.halfWidth, spec.height * 0.5, spec.halfLength));
-          entry = { col: vc, x: NaN, y: NaN, z: NaN, yaw: NaN, enabled: true };
+          const vc = world.createCollider(RAPIER.ColliderDesc.cuboid(v.width, (v.maxY - v.minY) * 0.5, v.length));
+          entry = { col: vc, kind: v.kind, x: NaN, y: NaN, z: NaN, yaw: NaN, enabled: true };
           vehicleHandles.add(vc.handle);
-          vehicleColliders.set(v.id, entry);
+          vehicleColliders.set(v.part, entry);
           dirty = true;
         }
         const enabled = v.id !== ignoreVehicleId;
@@ -448,12 +450,12 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
           dirty = true;
         }
         if (enabled) {
-          const moved = Number.isNaN(entry.x) || Math.abs(v.x - entry.x) > 0.015 || Math.abs(v.y - entry.y) > 0.015 || Math.abs(v.z - entry.z) > 0.015 || Math.abs(v.yaw - entry.yaw) > 0.008;
+          const moved = Number.isNaN(entry.x) || Math.abs(v.x - entry.x) > 0.015 || Math.abs(v.minY - entry.y) > 0.015 || Math.abs(v.z - entry.z) > 0.015 || Math.abs(v.yaw - entry.yaw) > 0.008;
           if (moved) {
-            entry.col.setTranslation({ x: v.x, y: v.y + spec.height * 0.5, z: v.z });
+            entry.col.setTranslation({ x: v.x, y: (v.minY + v.maxY) * 0.5, z: v.z });
             entry.col.setRotation({ x: 0, y: M.sin(v.yaw * 0.5), z: 0, w: M.cos(v.yaw * 0.5) });
             entry.x = v.x;
-            entry.y = v.y;
+            entry.y = v.minY;
             entry.z = v.z;
             entry.yaw = v.yaw;
             dirty = true;

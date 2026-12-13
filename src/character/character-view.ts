@@ -3,6 +3,7 @@ import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
+import { createBenchPose } from './bench-pose.ts';
 import { createBedTransfer, RECOVERY } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
 import * as THREE from 'three';
@@ -122,6 +123,7 @@ export class CharacterRig {
   private readonly groundMotion = createGroundMotion();
   private readonly chestAim = createChestAim();
   private readonly gunHold: GunHold;
+  private readonly bench: ReturnType<typeof createBenchPose>;
   private readonly transfer: ReturnType<typeof createBedTransfer>;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private readonly life: ReturnType<typeof createLivingPose>;
@@ -219,6 +221,7 @@ export class CharacterRig {
     this.surfaceContact = createSurfaceContact(this.model);
     this.fall = createFallPose(this.model, this.bones.arms);
     if (contact) this.shadows = createFootShadow(scene, this.root, contact);
+    this.bench = createBenchPose(this.model);
     this.transfer = createBedTransfer(this.model);
     this.gunHold = createGunHold(scene, this.bones.arms);
 
@@ -243,7 +246,7 @@ export class CharacterRig {
   update(ctx: CharacterUpdateContext): void {
     const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false } = ctx;
     const aimYaw = player.yaw + (ctx.recoilYaw ?? 0);
-    const aimPitch = clamp(player.pitch + (ctx.recoilPitch ?? 0), -1.35, 1.35);
+    const aimPitch = clamp((player.mode.kind === 'bench' ? 0 : player.pitch) + (ctx.recoilPitch ?? 0), -1.35, 1.35);
     const respawned = player.alive && this.lastDiscreteKey === 'death';
     const recovering = player.alive && player.recovery > 0;
     const progress = 1 - player.recovery / WARD.seconds;
@@ -281,7 +284,7 @@ export class CharacterRig {
 
     const mode = player.mode;
     const gesture = mode.kind === 'on-foot' && player.alive && !hammerActive && !player.ragdoll ? player.gesture : null;
-    const trackMotion = !useReportedMotion && mode.kind === 'on-foot' && player.alive && player.grounded
+    const trackMotion = !player.platform && !useReportedMotion && mode.kind === 'on-foot' && player.alive && player.grounded
       && !player.sliding && !player.mantle && !player.ragdoll && !player.swimming && player.chute === 'none';
     const move = this.groundMotion.update(simDt, player, trackMotion);
     const speed = Math.hypot(move.x, move.z);
@@ -299,7 +302,7 @@ export class CharacterRig {
 
     const exit = mode.kind === 'exiting-vehicle' && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
     const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
-    const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
+    const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || mode.kind === 'bench' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
     const onGround = strideActive && player.grounded && !player.mantle && !player.swimming && player.chute === 'none';
     const slideAllowed = onGround && mode.kind === 'on-foot' && !gesture;
     const sliding = slideAllowed && player.sliding;
@@ -308,7 +311,9 @@ export class CharacterRig {
       : slideAllowed && !snap ? Math.max(0, this.riseTime - dt) : 0;
     const lowPose = sliding || this.riseTime > 0;
     const legsLead = onGround && !lowPose;
-    const frameTravel = Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ);
+    const dx = player.x - this.lastRootX, dz = player.z - this.lastRootZ;
+    const frameTravel = player.platform ? speed * simDt : Math.hypot(dx, dz);
+    if (player.platform && !snap) this.feet.carry(dx - move.x * simDt, dz - move.z * simDt);
     this.lastRootX = player.x;
     this.lastRootZ = player.z;
     if ((strideActive && !lowPose) || recovering) {
@@ -324,7 +329,7 @@ export class CharacterRig {
     }
     if (legsLead) {
       const moving = this.stride.move > 0;
-      stepLegsFollow(this.legs, player.yaw, moving, dt, wrapAngle(player.yaw + (moving ? this.stride.legsOffset : 0)));
+      stepLegsFollow(this.legs, player.yaw, moving || mode.kind === 'bench', dt, wrapAngle(player.yaw + (moving ? this.stride.legsOffset : 0)));
       this.bodyYaw = this.legs.yaw;
     } else {
       const yawRate = mode.kind === 'driving' ? 28 : 14;
@@ -537,14 +542,14 @@ export class CharacterRig {
     const plantActive =
       !skipFootIk && !recovering && !lowPose && !player.ragdoll && (
         (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
-        || standingUp > 0 || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
+        || mode.kind === 'bench' || standingUp > 0 || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
       );
     this.forwardVec.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw));
     if (skipFootIk) this.feet.replant();
     else {
       this.feet.update(dt, {
-        active: plantActive,
-        idle: mode.kind === 'on-foot' && discreteClip === null && speed <= LOCOMOTION.idleSpeed,
+        active: plantActive, lateral: this.stride.cycle.x, aimYaw: player.yaw,
+        idle: (mode.kind === 'on-foot' || mode.kind === 'bench') && discreteClip === null && speed <= LOCOMOTION.idleSpeed,
         gaitDriven,
         gaitContact,
         gaitSwing,
@@ -564,6 +569,7 @@ export class CharacterRig {
 
     if (onPhone) this.handset ??= createPhonePose(this.root);
     this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);
+    if (mode.kind === 'bench') this.bench(mode, this.root, this.bones.hips, this.bones.arms, this.bones.head);
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
 
     this.fall(this.root, player, ground, dt);

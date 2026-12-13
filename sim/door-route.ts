@@ -67,6 +67,10 @@ export function doorRoute(start: StepPoint, door: StepPoint, car: Vehicle, cars:
       }
     }
   }
+  return guidedRoute(start, door, nodes, clear);
+}
+
+export function guidedRoute(start: StepPoint, door: StepPoint, nodes: StepPoint[], clear: (a: StepPoint, b: StepPoint) => boolean): StepPoint[] | null {
   const frontier = [{ point: start, path: [] as StepPoint[], dist: 0 }];
   const seen = new Set<StepPoint>();
   while (frontier.length) {
