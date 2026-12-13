@@ -1,0 +1,294 @@
+.world-event-hud {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 10;
+  width: min(348px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: grid;
+  gap: 5px;
+  padding: 8px 12px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 182, 72, 0.44);
+  background: linear-gradient(160deg, rgba(12, 18, 30, 0.86), rgba(7, 10, 18, 0.94));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 26px rgba(0, 0, 0, 0.46),
+    0 0 20px rgba(255, 182, 72, 0.16);
+  font-family: var(--ui-face);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-10px) scale(0.96);
+  transition:
+    opacity var(--spring-smooth-ms) var(--spring-smooth),
+    transform var(--spring-bouncy-ms) var(--spring-bouncy),
+    border-color var(--spring-smooth-ms) var(--spring-smooth),
+    box-shadow var(--spring-smooth-ms) var(--spring-smooth);
+  will-change: transform, opacity;
+}
+
+.world-event-hud.show,
+.world-event-hud[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.world-event-hud[data-tone='announce'] {
+  border-color: rgba(251, 191, 36, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 178, 0.18),
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    0 0 22px rgba(251, 191, 36, 0.22);
+}
+
+.world-event-hud[data-tone='capturing'] {
+  border-color: rgba(125, 255, 176, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 255, 214, 0.18),
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    0 0 22px rgba(52, 211, 153, 0.24);
+}
+
+.world-event-hud[data-tone='contested'] {
+  border-color: rgba(255, 90, 74, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 188, 180, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.52),
+    0 0 24px rgba(255, 90, 74, 0.3);
+  animation: world-event-alert 0.7s ease-in-out infinite alternate;
+}
+
+.world-event-hud[data-tone='stalled'] {
+  border-color: rgba(98, 228, 255, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 242, 255, 0.2),
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    0 0 24px rgba(56, 189, 248, 0.28);
+}
+
+.world-event-hud .world-event-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.world-event-hud .world-event-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.world-event-hud .world-event-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 9px rgba(255, 182, 72, 0.9);
+  animation: world-event-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.world-event-hud[data-tone='capturing'] .world-event-dot {
+  background: var(--green);
+  box-shadow: 0 0 9px rgba(125, 255, 176, 0.9);
+}
+
+.world-event-hud[data-tone='contested'] .world-event-dot {
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(255, 90, 74, 0.95);
+}
+
+.world-event-hud[data-tone='stalled'] .world-event-dot {
+  background: var(--cyan);
+  box-shadow: 0 0 10px rgba(98, 228, 255, 0.95);
+}
+
+.world-event-hud .world-event-kicker {
+  font: 800 10px/1 var(--display-face);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.world-event-hud[data-tone='capturing'] .world-event-kicker {
+  color: var(--green);
+}
+
+.world-event-hud[data-tone='contested'] .world-event-kicker {
+  color: var(--red);
+}
+
+.world-event-hud[data-tone='stalled'] .world-event-kicker {
+  color: var(--cyan);
+}
+
+.world-event-hud .world-event-meta {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.world-event-hud .world-event-dist {
+  color: var(--cyan);
+}
+
+.world-event-hud .world-event-timer {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink);
+  font-family: var(--display-face);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.world-event-hud .world-event-body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.world-event-hud .world-event-title {
+  font: 800 13.5px/1.15 var(--display-face);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.world-event-hud .world-event-status {
+  flex: 0 1 auto;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.world-event-hud[data-tone='capturing'] .world-event-status {
+  color: #bbf7d0;
+}
+
+.world-event-hud[data-tone='contested'] .world-event-status {
+  color: #fecaca;
+}
+
+.world-event-hud[data-tone='stalled'] .world-event-status {
+  color: #bae6fd;
+}
+
+.world-event-hud .world-event-track {
+  position: relative;
+  width: 100%;
+  height: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    height var(--spring-snappy-ms) var(--spring-snappy),
+    opacity var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.world-event-hud .world-event-track.active {
+  height: 5px;
+  opacity: 1;
+}
+
+.world-event-hud .world-event-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #f59e0b, var(--amber));
+  transition: transform var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.world-event-hud[data-tone='capturing'] .world-event-fill {
+  background: linear-gradient(90deg, #22c55e, var(--green));
+  box-shadow: 0 0 10px rgba(125, 255, 176, 0.45);
+}
+
+.world-event-hud[data-tone='contested'] .world-event-fill {
+  background: linear-gradient(90deg, #dc2626, var(--red));
+  box-shadow: 0 0 10px rgba(255, 90, 74, 0.45);
+}
+
+.world-event-hud[data-tone='stalled'] .world-event-fill {
+  background: linear-gradient(90deg, #0ea5e9, var(--cyan));
+  box-shadow: 0 0 10px rgba(98, 228, 255, 0.5);
+}
+
+@keyframes world-event-pulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.42;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes world-event-alert {
+  from {
+    border-color: rgba(255, 90, 74, 0.72);
+  }
+  to {
+    border-color: rgba(255, 182, 72, 0.46);
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .world-event-hud {
+    top: max(68px, env(safe-area-inset-top));
+    width: min(296px, calc(100vw - 24px));
+    padding: 6px 10px 7px;
+    gap: 4px;
+  }
+
+  .world-event-hud .world-event-kicker {
+    font-size: 9px;
+  }
+
+  .world-event-hud .world-event-title {
+    font-size: 12px;
+  }
+
+  .world-event-hud .world-event-status {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world-event-hud,
+  .world-event-hud .world-event-dot,
+  .world-event-hud .world-event-track,
+  .world-event-hud .world-event-fill {
+    transition: none;
+    animation: none;
+  }
+}
