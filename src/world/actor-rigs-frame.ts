@@ -1,0 +1,178 @@
+import type * as THREE from 'three';
+import { DT } from '../../sim/clock.ts';
+import type { BuildKind } from '../../sim/building.ts';
+import type { CoastlineSim } from '../../sim/game.ts';
+import { activeWeapon } from '../../sim/inventory.ts';
+import type { PlayerState } from '../../sim/player.ts';
+import type { Vehicle } from '../../sim/vehicles.ts';
+import type { CharacterRigPool } from '../character/character-view.ts';
+import type { GroundProbe } from '../character/foot-plant.ts';
+import { distantRig } from '../character/ground-probe.ts';
+import type { OfferExhaust } from '../fx/near-exhaust.ts';
+import type { RemoteActorView } from '../net-session.ts';
+import { paintById } from './car-model.ts';
+import type { FleetCar, FleetView } from './open-world/fleet-view.ts';
+
+const RIG_FRAME = {
+  botTints: [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899] as readonly number[],
+  remoteTint: 0x38bdf8,
+  remoteBoostSpeed: 38,
+  brakeSpeedFloor: 0.2,
+} as const;
+
+export interface ParkedFleetUpdateArgs {
+  readonly parkedFleet: FleetView | null;
+  readonly parkedList: FleetCar[];
+  readonly vehicles: readonly Vehicle[];
+  readonly heroVeh: Vehicle | null;
+  readonly remotes: readonly RemoteActorView[];
+  readonly elapsed: number;
+  readonly camera: THREE.Camera;
+  readonly exhaustOffer: OfferExhaust | undefined;
+}
+
+export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
+  if (!args.parkedFleet) return;
+  args.parkedList.length = 0;
+  for (const v of args.vehicles) {
+    if (v.kind !== 'coupe' || (args.heroVeh && v.id === args.heroVeh.id)) continue;
+    args.parkedList.push({
+      x: v.car.x,
+      y: v.air.y,
+      z: v.car.z,
+      yaw: v.car.yaw,
+      pitch: v.air.pitch,
+      structure: v.car.structure,
+      paint: paintById(v.paint).colour,
+      strobe: false,
+      dim: v.hp <= 0,
+      charred: v.hp <= 0,
+      braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > RIG_FRAME.brakeSpeedFloor && v.driverId === null,
+      boosting: v.car.boosting,
+      exhaust: { key: v, speed: v.car.speed },
+    });
+  }
+  for (const remote of args.remotes) {
+    if (!remote.driving) continue;
+    args.parkedList.push({
+      x: remote.player.x,
+      y: remote.player.y,
+      z: remote.player.z,
+      yaw: remote.player.yaw,
+      pitch: 0,
+      paint: paintById(remote.paint).colour,
+      strobe: false,
+      dim: !remote.player.alive,
+      braking: false,
+      boosting: remote.speed > RIG_FRAME.remoteBoostSpeed,
+      exhaust: { key: remote, speed: remote.speed },
+    });
+  }
+  args.parkedFleet.update(args.parkedList, args.elapsed, args.camera, args.exhaustOffer);
+}
+
+export interface ActorRigsUpdateArgs {
+  readonly sim: CoastlineSim;
+  readonly rigPool: CharacterRigPool;
+  readonly activeActorIds: Set<number>;
+  readonly spawnedBotRigs: Set<number>;
+  readonly presented: PlayerState;
+  readonly heroVeh: Vehicle | null;
+  readonly remotes: readonly RemoteActorView[];
+  readonly buildKind: BuildKind | null;
+  readonly adsHeld: boolean;
+  readonly phoneOpen: boolean;
+  readonly focusX: number;
+  readonly focusZ: number;
+  readonly nearBotRigDistSq: number;
+  readonly revealSettleSeconds: number;
+  readonly sceneShown: boolean;
+  readonly elapsed: number;
+  readonly dt: number;
+  readonly steps: number;
+  readonly groundProbe: GroundProbe;
+}
+
+export function updateActorRigs(args: ActorRigsUpdateArgs): void {
+  const primary = args.sim.primaryHuman();
+  const simDt = args.steps * DT;
+  for (const h of args.sim.humans.values()) {
+    args.activeActorIds.add(h.id);
+    const rig = args.rigPool.getOrCreate(h.id);
+    const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
+    rig.update({
+      dt: args.dt,
+      simDt,
+      player: h === primary ? args.presented : h.player,
+      weapon: h.id === 1 && args.phoneOpen ? null : activeWeapon(h.inv)?.id ?? null,
+      phone: h.id === 1 && args.phoneOpen,
+      activeHeal: h.inv.using ? h.inv.using.heal : null,
+      hammerActive: h.id === 1 && args.buildKind !== null,
+      hammerSwing: h.hammerSwingTimer,
+      recoilPitch: h.recoilPitch,
+      recoilYaw: h.recoilYaw,
+      ads: h.id === 1 && args.adsHeld && h.player.mode.kind === 'on-foot' && args.buildKind === null,
+      reloading: h.inv.reloading > 0,
+      reloadProgress: relProg,
+      openingChest: h.openingChestId !== null,
+      consuming: h.inv.using !== null,
+      vehicle: args.heroVeh ?? undefined,
+      steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
+      ground: args.groundProbe,
+    });
+  }
+  let spawnedThisFrame = false;
+  for (let i = 0; i < args.sim.bots.length; i++) {
+    const b = args.sim.bots[i];
+    if (!b) continue;
+    const distSq = (b.player.x - args.focusX) ** 2 + (b.player.z - args.focusZ) ** 2;
+    if (!args.spawnedBotRigs.has(b.id) && distSq > args.nearBotRigDistSq) {
+      if (!args.sceneShown || args.elapsed < args.revealSettleSeconds || spawnedThisFrame) continue;
+      spawnedThisFrame = true;
+    }
+    args.spawnedBotRigs.add(b.id);
+    args.activeActorIds.add(b.id);
+    const rig = args.rigPool.getOrCreate(b.id, RIG_FRAME.botTints[i % RIG_FRAME.botTints.length]);
+    const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
+    rig.update({
+      dt: args.dt,
+      simDt,
+      player: b.player,
+      weapon: activeWeapon(b.inv)?.id ?? null,
+      activeHeal: null,
+      hammerActive: false,
+      hammerSwing: 0,
+      ads: false,
+      reloading: b.inv.reloading > 0,
+      reloadProgress: relProg,
+      openingChest: false,
+      consuming: false,
+      steerAngle: 0,
+      ground: args.groundProbe,
+      skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
+    });
+  }
+  for (const remote of args.remotes) {
+    if (remote.driving) continue;
+    args.activeActorIds.add(remote.id);
+    const rig = args.rigPool.getOrCreate(remote.id, RIG_FRAME.remoteTint);
+    rig.update({
+      dt: args.dt,
+      player: remote.player,
+      weapon: remote.weapon,
+      activeHeal: null,
+      hammerActive: remote.hammerActive,
+      hammerSwing: 0,
+      ads: remote.ads,
+      reloading: remote.reloading,
+      reloadProgress: remote.reloadProgress,
+      openingChest: false,
+      consuming: false,
+      steerAngle: remote.steer,
+      ground: args.groundProbe,
+      skipFootIk: distantRig(remote.player, args.focusX, args.focusZ),
+      useReportedMotion: true,
+    });
+  }
+  args.rigPool.prune(args.activeActorIds);
+}

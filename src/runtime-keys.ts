@@ -97,6 +97,7 @@ export interface RuntimeKeyDeps {
   readonly getBuildRotSteps: () => number;
   readonly setBuildRotSteps: (next: number) => void;
   readonly throwables?: ThrowableController;
+  readonly canManualRespawn?: () => boolean;
 }
 
 export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
@@ -224,7 +225,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
         deps.setBuildKind(null);
         deps.controls.queueCommand({ kind: 'quick-heal' });
       }
-    } else if (e.code === 'KeyN' && deps.sim.mode === 'freeroam' && !driving && !me.player.alive) {
+    } else if (e.code === 'KeyN' && deps.sim.mode === 'freeroam' && !driving && !me.player.alive && (deps.canManualRespawn?.() ?? true)) {
       deps.controls.queueCommand({ kind: 'respawn' });
     } else if (onFoot && (e.code === 'KeyB' || e.code === 'KeyZ' || e.code === 'Digit8')) {
       const next = deps.getBuildKind() ? null : 'wall';

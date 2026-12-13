@@ -4,6 +4,7 @@ import { WARD } from '../../sim/world/hospital.ts';
 import * as THREE from 'three';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import type { CarState } from '../../sim/car.ts';
+import type { KillCamPose } from '../../sim/death-recap.ts';
 import { FOOT_VIEW, footViewPivot } from '../../sim/foot-view.ts';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
@@ -147,6 +148,7 @@ export interface HybridCamera {
     recoilPitch: number,
     dt: number,
     carPose?: Vec3 & { readonly yaw: number; readonly hoodMount?: Vec3 },
+    killCamPose?: KillCamPose | null,
   ): void;
 }
 
@@ -234,8 +236,46 @@ export function createHybridCamera(): HybridCamera {
       footTrauma = Math.min(1, footTrauma + sample.trauma * shakeScale);
       fovKick = Math.min(4.5, fovKick + sample.fovKick * shakeScale);
     },
-    update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose) {
+    update(camera, player, vehicle, world, shoulderLeft, ads, adsZoom, lookBehind, freeLookYaw, freeLookPitch, recoilPitch, dt, carPose, killCamPose) {
       footTrauma = Math.max(0, footTrauma - CAM.footShakeDecay * dt);
+      if (killCamPose && killCamPose.active && !player.alive) {
+        wasDriving = false;
+        wasGuided = false;
+        deathBlend = 1;
+        desiredTarget.set(killCamPose.target.x, killCamPose.target.y, killCamPose.target.z);
+        const dx = killCamPose.eye.x - killCamPose.target.x;
+        const dy = killCamPose.eye.y - killCamPose.target.y;
+        const dz = killCamPose.eye.z - killCamPose.target.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > 0.05) {
+          const rayHit = world.shotRayDist(
+            { x: killCamPose.target.x, y: killCamPose.target.y, z: killCamPose.target.z },
+            { x: dx / dist, y: dy / dist, z: dz / dist },
+            dist,
+          );
+          const clearDist = Math.max(0, Math.min(dist, rayHit - FOOT_VIEW.rearClearance));
+          desiredPos.set(
+            killCamPose.target.x + (dx / dist) * clearDist,
+            killCamPose.target.y + (dy / dist) * clearDist,
+            killCamPose.target.z + (dz / dist) * clearDist,
+          );
+        } else {
+          desiredPos.set(killCamPose.eye.x, killCamPose.eye.y, killCamPose.eye.z);
+        }
+        desiredPos.y = Math.max(desiredPos.y, cameraFloorHeight(world, desiredPos.x, desiredPos.z));
+        position.copy(desiredPos);
+        target.copy(desiredTarget);
+        initialized = true;
+        camera.position.copy(position);
+        camera.lookAt(target);
+        fov = killCamPose.fov;
+        const lens = fov + fovOffset;
+        if (Math.abs(camera.fov - lens) > 0.04) {
+          camera.fov = lens;
+          camera.updateProjectionMatrix();
+        }
+        return;
+      }
       const entry = player.mode.kind === 'entering-vehicle' ? player.mode : null;
       const inCar = player.mode.kind === 'driving' && vehicle !== null;
 

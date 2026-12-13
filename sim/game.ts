@@ -101,7 +101,7 @@ export interface CoastlineSim {
   setGarageUpgrades(actorId: number, upgrades: GaragePerformanceFlags): void;
   aliveCount(): number;
   hitActorFromTraffic(actorId: number, carX: number, carZ: number, carVx: number, carVz: number, speed: number): SimEvent[];
-  applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }): { readonly killed: boolean; readonly events: SimEvent[] };
+  applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }, headshot?: boolean): { readonly killed: boolean; readonly events: SimEvent[] };
   applyExternalVehicleDamage(actorId: number, attackerName: string, damage: number, fromX: number, fromZ: number): { readonly destroyed: boolean; readonly killed: boolean; readonly events: SimEvent[] };
   step(frames: ReadonlyMap<number, InputFrame>): SimEvent[];
   hash(): string;
@@ -373,12 +373,12 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       if (target) strikeTargetWithVehicle(0, 'Traffic', 'Malibu Traffic', target, carX, carZ, carVx, carVz, speed, vehicles, loot, onEliminated(evts), evts, world);
       return evts;
     },
-    applyExternalDamage(actorId, attackerName, weaponLabel, damage, fromX, fromZ, launch) {
+    applyExternalDamage(actorId, attackerName, weaponLabel, damage, fromX, fromZ, launch, headshot = false) {
       const evts: SimEvent[] = [];
       const target = humans.get(actorId);
       if (!target || !target.player.alive || target.player.recovery > 0 || damage <= 0) return { killed: false, events: evts };
       const wasOnFoot = !('vehicleId' in target.player.mode);
-      const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ, false, world);
+      const res = applyCombatDamage(0, attackerName, target, damage, weaponLabel, false, vehicles, loot, onEliminated(evts), evts, fromX, fromZ, false, world, headshot);
       if (launch && wasOnFoot) launchPlayerRagdoll(target.player, launch.vx, launch.vy, launch.vz, res.killed ? 2.4 : 1.35);
       return { killed: res.killed, events: evts };
     },

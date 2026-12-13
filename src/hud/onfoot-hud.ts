@@ -132,6 +132,7 @@ export interface OnFootHud {
     objectiveOverride?: { readonly text: string; readonly kind: 'sprint' | 'drift' } | null,
     holdBreath?: boolean,
     throwableCook?: ThrowableCookHud | null,
+    suppressDeadBanner?: boolean,
   ): void;
   flashHit(tier: 'body' | 'head' | 'kill' | 'shield' | 'shieldBreak'): void;
   flashDamaged(shieldBroken: boolean): void;
@@ -340,7 +341,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },
-    update(sim, buildKind, locked, ads, dt, objectiveOverride = null, holdBreath = false, throwableCook = null) {
+    update(sim, buildKind, locked, ads, dt, objectiveOverride = null, holdBreath = false, throwableCook = null, suppressDeadBanner = false) {
       const h = sim.primaryHuman();
       const p = h.player;
       const onFoot = p.mode.kind !== 'driving';
@@ -381,7 +382,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         }
       }
 
-      const deadShow = !p.alive;
+      const deadShow = !p.alive && !suppressDeadBanner;
       const drivenVeh = p.mode.kind === 'driving'
         ? sim.vehicles.find((v) => v.id === (p.mode.kind === 'driving' ? p.mode.vehicleId : -1)) ?? null
         : null;

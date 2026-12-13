@@ -1,0 +1,545 @@
+.death-recap-root {
+  position: fixed;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  font-family: var(--ui-face, 'Saira', system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink, #f3f6fb);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease),
+    visibility 0s linear var(--spring-smooth-ms, 260ms);
+}
+
+.death-recap-root.show,
+.death-recap-root[data-visible='true'] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--spring-snappy-ms, 160ms) var(--spring-snappy, ease-out),
+    visibility 0s linear 0s;
+}
+
+.death-recap-root .death-recap-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    transparent 38%,
+    rgba(22, 6, 10, 0.36) 72%,
+    rgba(160, 24, 34, 0.42) 100%
+  );
+  opacity: 0.72;
+  transition: opacity var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease);
+}
+
+.death-recap-root[data-phase='freeze'] .death-recap-vignette {
+  opacity: 1;
+}
+
+.death-recap-root[data-tone='police'] .death-recap-vignette {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    transparent 38%,
+    rgba(8, 16, 36, 0.42) 72%,
+    rgba(37, 99, 235, 0.38) 100%
+  );
+}
+
+.death-recap-root[data-tone='storm'] .death-recap-vignette {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    transparent 38%,
+    rgba(24, 10, 42, 0.44) 72%,
+    rgba(147, 51, 234, 0.38) 100%
+  );
+}
+
+.death-recap-root .death-recap-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: clamp(22px, 5.8vh, 52px);
+  background: linear-gradient(180deg, rgba(4, 6, 12, 0.96), rgba(8, 10, 18, 0.88));
+  pointer-events: none;
+  transform: scaleY(0);
+  transition: transform var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease);
+  will-change: transform;
+}
+
+.death-recap-root .death-recap-bar-top {
+  top: 0;
+  transform-origin: top center;
+  border-bottom: 1px solid rgba(255, 90, 74, 0.34);
+}
+
+.death-recap-root .death-recap-bar-bottom {
+  bottom: 0;
+  transform-origin: bottom center;
+  border-top: 1px solid rgba(255, 182, 72, 0.24);
+}
+
+.death-recap-root[data-letterbox='true'] .death-recap-bar {
+  transform: scaleY(1);
+}
+
+.death-recap-root[data-phase='settled'] .death-recap-bar {
+  transform: scaleY(0.32);
+}
+
+.death-recap-root[data-tone='police'] .death-recap-bar-top {
+  border-bottom-color: rgba(98, 228, 255, 0.44);
+}
+
+.death-recap-root[data-tone='storm'] .death-recap-bar-top {
+  border-bottom-color: rgba(192, 132, 252, 0.45);
+}
+
+.death-recap-root .death-recap-card {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(22px, 5vh, 48px);
+  width: min(516px, calc(100vw - 28px));
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 90, 74, 0.44);
+  background: linear-gradient(162deg, rgba(19, 12, 20, 0.9), rgba(7, 10, 18, 0.95));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 176, 0.16),
+    0 18px 42px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(255, 90, 74, 0.18);
+  transform: translate(-50%, 18px) scale(0.96);
+  transition:
+    transform var(--spring-bouncy-ms, 340ms) var(--spring-bouncy, cubic-bezier(0.2, 0.9, 0.25, 1.05)),
+    border-color var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease),
+    box-shadow var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease);
+  will-change: transform;
+}
+
+.death-recap-root.show .death-recap-card,
+.death-recap-root[data-visible='true'] .death-recap-card {
+  transform: translate(-50%, 0) scale(1);
+}
+
+.death-recap-root[data-tone='police'] .death-recap-card {
+  border-color: rgba(98, 228, 255, 0.46);
+  background: linear-gradient(162deg, rgba(10, 18, 34, 0.91), rgba(7, 10, 18, 0.95));
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.18),
+    0 18px 42px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(56, 189, 248, 0.22);
+}
+
+.death-recap-root[data-tone='storm'] .death-recap-card {
+  border-color: rgba(192, 132, 252, 0.5);
+  background: linear-gradient(162deg, rgba(22, 12, 34, 0.91), rgba(8, 10, 18, 0.95));
+  box-shadow:
+    inset 0 1px 0 rgba(233, 213, 255, 0.18),
+    0 18px 42px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(168, 85, 247, 0.24);
+}
+
+.death-recap-root[data-tone='hazard'] .death-recap-card {
+  border-color: rgba(255, 182, 72, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.18),
+    0 18px 42px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(255, 182, 72, 0.2);
+}
+
+.death-recap-root .death-recap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.death-recap-root .death-recap-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 90, 74, 0.14);
+  border: 1px solid rgba(255, 90, 74, 0.42);
+  font: 800 10px/1 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ff9a8e;
+}
+
+.death-recap-root[data-phase='focus'] .death-recap-status,
+.death-recap-root[data-phase='settled'] .death-recap-status {
+  background: rgba(255, 182, 72, 0.14);
+  border-color: rgba(255, 182, 72, 0.46);
+  color: #fde68a;
+}
+
+.death-recap-root .death-recap-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--red, #ff5a4a);
+  box-shadow: 0 0 8px rgba(255, 90, 74, 0.9);
+  animation: death-recap-pulse 0.75s ease-in-out infinite alternate;
+}
+
+.death-recap-root[data-phase='focus'] .death-recap-status-dot,
+.death-recap-root[data-phase='settled'] .death-recap-status-dot {
+  background: var(--amber, #ffb648);
+  box-shadow: 0 0 8px rgba(255, 182, 72, 0.9);
+}
+
+.death-recap-root .death-recap-total {
+  font: 800 13px/1 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.1em;
+  color: rgba(243, 246, 251, 0.86);
+}
+
+.death-recap-root .death-recap-hero {
+  display: grid;
+  gap: 7px;
+}
+
+.death-recap-root .death-recap-headline {
+  font: 900 clamp(21px, 3vw, 27px)/1.02 var(--display-face, 'Saira Display', sans-serif);
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: linear-gradient(96deg, #fff5f2 0%, #ff8a7a 52%, #ffd479 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.death-recap-root[data-tone='police'] .death-recap-headline {
+  background: linear-gradient(96deg, #f0f9ff 0%, #62e4ff 52%, #ff7b6b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.death-recap-root[data-tone='storm'] .death-recap-headline {
+  background: linear-gradient(96deg, #faf5ff 0%, #d8b4fe 55%, #ff8a7a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.death-recap-root .death-recap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.death-recap-root .death-recap-chip {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font: 800 10px/1.15 var(--ui-face, 'Saira', sans-serif);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.death-recap-root .death-recap-chip:empty {
+  display: none;
+}
+
+.death-recap-root .death-recap-badge {
+  background: rgba(255, 90, 74, 0.18);
+  border: 1px solid rgba(255, 90, 74, 0.45);
+  color: #ffb4a8;
+}
+
+.death-recap-root[data-tone='police'] .death-recap-badge {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(98, 228, 255, 0.5);
+  color: #bae6fd;
+}
+
+.death-recap-root .death-recap-weapon {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(243, 246, 251, 0.18);
+  color: var(--ink, #f3f6fb);
+}
+
+.death-recap-root .death-recap-headshot {
+  background: linear-gradient(135deg, rgba(255, 182, 72, 0.28), rgba(255, 90, 74, 0.26));
+  border: 1px solid rgba(255, 212, 90, 0.72);
+  color: #ffe588;
+  box-shadow: 0 0 12px rgba(255, 182, 72, 0.24);
+}
+
+.death-recap-root .death-recap-distance {
+  background: rgba(98, 228, 255, 0.12);
+  border: 1px solid rgba(98, 228, 255, 0.36);
+  color: var(--cyan, #62e4ff);
+}
+
+.death-recap-root .death-recap-hitsplit {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(243, 246, 251, 0.1);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(243, 246, 251, 0.84);
+}
+
+.death-recap-root .death-recap-breakdown {
+  display: grid;
+  gap: 6px;
+}
+
+.death-recap-root .death-recap-breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.death-recap-root .death-recap-breakdown-title {
+  font: 700 10px/1 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--dim, rgba(243, 246, 251, 0.62));
+}
+
+.death-recap-root .death-recap-overflow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber, #ffb648);
+}
+
+.death-recap-root .death-recap-overflow:empty {
+  display: none;
+}
+
+.death-recap-root .death-recap-rows {
+  display: grid;
+  gap: 5px;
+}
+
+.death-recap-root .death-recap-row {
+  display: grid;
+  gap: 4px;
+  padding: 6px 9px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(243, 246, 251, 0.08);
+}
+
+.death-recap-root .death-recap-row.lethal {
+  background: linear-gradient(155deg, rgba(255, 90, 74, 0.12), rgba(255, 182, 72, 0.06));
+  border-color: rgba(255, 146, 102, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.12);
+}
+
+.death-recap-root .death-recap-row-head,
+.death-recap-root .death-recap-row-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.death-recap-root .death-recap-row-left,
+.death-recap-root .death-recap-row-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.death-recap-root .death-recap-row-name {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ink, #f3f6fb);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.death-recap-root .death-recap-row-tag {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  font: 800 9px/1.15 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.11em;
+  color: rgba(243, 246, 251, 0.8);
+}
+
+.death-recap-root .death-recap-row-tag:empty {
+  display: none;
+}
+
+.death-recap-root .death-recap-row.lethal .death-recap-row-tag {
+  background: rgba(255, 182, 72, 0.24);
+  color: #ffe070;
+}
+
+.death-recap-root .death-recap-row-dmg {
+  font: 800 11.5px/1 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.06em;
+  color: var(--ink, #f3f6fb);
+}
+
+.death-recap-root .death-recap-row-share {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--dim, rgba(243, 246, 251, 0.62));
+  min-width: 3ch;
+  text-align: right;
+}
+
+.death-recap-root .death-recap-row-weapon,
+.death-recap-root .death-recap-row-detail {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: var(--dim, rgba(243, 246, 251, 0.62));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.death-recap-root .death-recap-row-track {
+  display: flex;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.death-recap-root .death-recap-row-seg-sh {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0ea5e9, var(--cyan, #62e4ff));
+  transition: width var(--spring-snappy-ms, 160ms) var(--spring-snappy, ease-out);
+}
+
+.death-recap-root .death-recap-row-seg-hp {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #dc2626, var(--red, #ff5a4a));
+  transition: width var(--spring-snappy-ms, 160ms) var(--spring-snappy, ease-out);
+}
+
+.death-recap-root .death-recap-row.lethal .death-recap-row-seg-hp {
+  background: linear-gradient(90deg, #ef4444, #ff6b57 65%, var(--amber, #ffb648));
+}
+
+.death-recap-root .death-recap-footer {
+  display: flex;
+  padding-top: 2px;
+}
+
+.death-recap-root .death-recap-cta {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(243, 246, 251, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(243, 246, 251, 0.72);
+  font: 800 12px/1.15 var(--display-face, 'Saira Display', sans-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: default;
+  pointer-events: none;
+  outline: none;
+  transition:
+    transform var(--spring-bouncy-ms, 340ms) var(--spring-bouncy, ease),
+    background-color var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease),
+    border-color var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease),
+    box-shadow var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease),
+    color var(--spring-smooth-ms, 260ms) var(--spring-smooth, ease);
+}
+
+.death-recap-root.show .death-recap-cta.ready,
+.death-recap-root[data-visible='true'] .death-recap-cta.ready {
+  pointer-events: auto;
+  cursor: pointer;
+  border-color: rgba(255, 212, 90, 0.68);
+  background: linear-gradient(135deg, rgba(255, 90, 74, 0.28), rgba(255, 182, 72, 0.22));
+  color: #fff8e7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 179, 0.24),
+    0 6px 20px rgba(255, 90, 74, 0.24);
+}
+
+.death-recap-root .death-recap-cta.ready:hover {
+  transform: translateY(-1px) scale(1.015);
+  border-color: rgba(255, 228, 132, 0.92);
+  background: linear-gradient(135deg, rgba(255, 90, 74, 0.38), rgba(255, 182, 72, 0.32));
+}
+
+.death-recap-root .death-recap-cta.ready:active {
+  transform: scale(0.985);
+}
+
+@keyframes death-recap-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .death-recap-root .death-recap-card {
+    bottom: max(16px, env(safe-area-inset-bottom));
+    padding: 11px 12px;
+    gap: 8px;
+  }
+
+  .death-recap-root .death-recap-headline {
+    font-size: 20px;
+  }
+
+  .death-recap-root .death-recap-hitsplit {
+    font-size: 10px;
+  }
+
+  .death-recap-root .death-recap-cta {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .death-recap-root,
+  .death-recap-root .death-recap-vignette,
+  .death-recap-root .death-recap-bar,
+  .death-recap-root .death-recap-card,
+  .death-recap-root .death-recap-row-seg-sh,
+  .death-recap-root .death-recap-row-seg-hp,
+  .death-recap-root .death-recap-cta {
+    transition: none;
+  }
+
+  .death-recap-root .death-recap-status-dot {
+    animation: none;
+  }
+}

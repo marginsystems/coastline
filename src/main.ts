@@ -39,7 +39,8 @@ import { createRadioSession } from './audio/radio-session.ts';
 import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
-import { groundProbeFor, distantRig } from './character/ground-probe.ts';
+import { groundProbeFor } from './character/ground-probe.ts';
+import { createDeathRecapSession } from './death-recap-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
 import { createThrowableFx } from './fx/throwable-fx.ts';
@@ -75,6 +76,7 @@ import { createStage } from './render/stage.ts';
 import { VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
 import { applyCarCosmetics, PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
+import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { buildOpenWorldVenueAsync } from './world/open-world/venue-async.ts';
@@ -279,10 +281,11 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
   const throwCtrl = createThrowableController(combatSfx);
+  const deathRecap = createDeathRecapSession({ sim, hudRoot, controls, getRemotes: () => latestRemotes });
   const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
-    tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl,
+    tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl, canManualRespawn: () => deathRecap.canManualRespawn,
     getBuildKind: () => buildKind, setBuildKind: (next) => { buildKind = next; },
     getBuildRotSteps: () => buildRotSteps, setBuildRotSteps: (next) => { buildRotSteps = next; },
   });
@@ -290,7 +293,6 @@ async function boot(): Promise<void> {
   const wheelWorld = new THREE.Vector3();
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
-  const botTints = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899];
   const groundProbe = groundProbeFor(sim.world, sim.builds);
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
@@ -348,6 +350,7 @@ async function boot(): Promise<void> {
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { carVisual.resetRide?.(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
+    onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -359,7 +362,9 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
     const frameMs = nowMs - lastFrameMs;
     lastFrameMs = nowMs;
-    const dt = clamp(frameMs / 1000, 1 / 240, 0.08) * crashScale(sim.primaryHuman().player);
+    const rawDt = clamp(frameMs / 1000, 1 / 240, 0.08);
+    deathRecap.step(rawDt);
+    const dt = rawDt * crashScale(sim.primaryHuman().player) * deathRecap.timeScale;
     elapsed += dt;
 
     const atmo = atmosphere.stepWeather(openWorld, hud.menu.settings, elapsed, dt);
@@ -562,6 +567,7 @@ async function boot(): Promise<void> {
       activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
       controls.freeLookYaw + human.recoilYaw + human.swayYaw, controls.freeLookPitch, human.recoilPitch + human.swayPitch, dt,
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? carVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
+      deathRecap.cameraPose(),
     );
     stage.camera.updateMatrixWorld();
     phone.showPickup();
@@ -597,26 +603,9 @@ async function boot(): Promise<void> {
     latestRemotes = remotes;
     pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
 
-    if (parkedFleet) {
-      parkedList.length = 0;
-      for (const v of sim.vehicles) {
-        if (v.kind !== 'coupe' || (heroVeh && v.id === heroVeh.id)) continue;
-        parkedList.push({
-          x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch,
-          structure: v.car.structure, paint: paintById(v.paint).colour, strobe: false, dim: v.hp <= 0, charred: v.hp <= 0, braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > 0.2 && v.driverId === null, boosting: v.car.boosting,
-          exhaust: { key: v, speed: v.car.speed },
-        });
-      }
-      for (const remote of remotes) {
-        if (!remote.driving) continue;
-        parkedList.push({
-          x: remote.player.x, y: remote.player.y, z: remote.player.z, yaw: remote.player.yaw, pitch: 0,
-          paint: paintById(remote.paint).colour, strobe: false, dim: !remote.player.alive, braking: false, boosting: remote.speed > 38,
-          exhaust: { key: remote, speed: remote.speed },
-        });
-      }
-      parkedFleet.update(parkedList, elapsed, stage.camera, exhaustOffer);
-    }
+    updateParkedFleet({
+      parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, elapsed, camera: stage.camera, exhaustOffer,
+    });
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;
@@ -634,73 +623,12 @@ async function boot(): Promise<void> {
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, carVisual);
 
-    for (const h of sim.humans.values()) {
-      activeActorIds.add(h.id);
-      const rig = rigPool.getOrCreate(h.id);
-      const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
-      rig.update({
-        dt,
-        simDt: steps * DT,
-        player: h === human ? presented : h.player,
-        weapon: h.id === 1 && phone.open ? null : activeWeapon(h.inv)?.id ?? null,
-        phone: h.id === 1 && phone.open,
-        activeHeal: h.inv.using ? h.inv.using.heal : null,
-        hammerActive: h.id === 1 && buildKind !== null,
-        hammerSwing: h.hammerSwingTimer,
-        recoilPitch: h.recoilPitch, recoilYaw: h.recoilYaw,
-        ads: h.id === 1 && adsHeld && h.player.mode.kind === 'on-foot' && buildKind === null,
-        reloading: h.inv.reloading > 0,
-        reloadProgress: relProg,
-        openingChest: h.openingChestId !== null,
-        consuming: h.inv.using !== null,
-        vehicle: heroVeh ?? undefined, steerAngle: heroVeh?.car.wheelAngle ?? 0,
-        ground: groundProbe,
-      });
-    }
-    let spawnedThisFrame = false;
-    for (let i = 0; i < sim.bots.length; i++) {
-      const b = sim.bots[i];
-      if (!b) continue;
-      const distSq = (b.player.x - focusX) ** 2 + (b.player.z - focusZ) ** 2;
-      if (!spawnedBotRigs.has(b.id) && distSq > BOOT_ASSETS.nearBotRigDistSq) {
-        if (!sceneShown || elapsed < BOOT_ASSETS.revealSettleSeconds || spawnedThisFrame) continue;
-        spawnedThisFrame = true;
-      }
-      spawnedBotRigs.add(b.id);
-      activeActorIds.add(b.id);
-      const rig = rigPool.getOrCreate(b.id, botTints[i % botTints.length]);
-      const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
-      rig.update({
-        dt,
-        simDt: steps * DT,
-        player: b.player,
-        weapon: activeWeapon(b.inv)?.id ?? null,
-        activeHeal: null,
-        hammerActive: false,
-        hammerSwing: 0,
-        ads: false,
-        reloading: b.inv.reloading > 0,
-        reloadProgress: relProg,
-        openingChest: false,
-        consuming: false,
-        steerAngle: 0,
-        ground: groundProbe,
-        skipFootIk: distantRig(b.player, focusX, focusZ),
-      });
-    }
-
-    for (const remote of remotes) {
-      if (!remote.driving) {
-        activeActorIds.add(remote.id);
-        const rig = rigPool.getOrCreate(remote.id, 0x38bdf8);
-        rig.update({
-          dt, player: remote.player, weapon: remote.weapon, activeHeal: null, hammerActive: remote.hammerActive, hammerSwing: 0,
-          ads: remote.ads, reloading: remote.reloading, reloadProgress: remote.reloadProgress, openingChest: false, consuming: false,
-          steerAngle: remote.steer, ground: groundProbe, skipFootIk: distantRig(remote.player, focusX, focusZ), useReportedMotion: true,
-        });
-      }
-    }
-    rigPool.prune(activeActorIds);
+    updateActorRigs({
+      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, remotes, buildKind,
+      adsHeld, phoneOpen: phone.open, focusX, focusZ,
+      nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
+      sceneShown, elapsed, dt, steps, groundProbe,
+    });
     footMotion.update({
       onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
       x: player.x, z: player.z, vy: player.vy, grounded: player.grounded,
@@ -763,6 +691,7 @@ async function boot(): Promise<void> {
     onFootHud.update(
       sim, buildKind, controls.locked, adsHeld && !isDriving && buildKind === null, dt,
       freeroamActivity.objectiveBanner(focusX, focusZ), (lastFrameBits & BTN.SPRINT) !== 0, throwFrame.cookHud,
+      deathRecap.active,
     );
     damageNumbers.update(dt);
     fpsFrames += 1;
