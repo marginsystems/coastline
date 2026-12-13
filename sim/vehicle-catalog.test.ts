@@ -90,7 +90,7 @@ test('catalog definitions, persistence roundtrip, and tamper rejection work dete
   assert.equal(VEHICLE_COLLECTION.version, 1);
 
   assert.equal(PLAYER_VEHICLES.coupe.name, 'Kaldera GT-5');
-  assert.equal(PLAYER_VEHICLES.gt.name, 'Apex 911 4S');
+  assert.equal(PLAYER_VEHICLES.gt.name, 'Apex 930 Turbo');
   assert.equal(PLAYER_VEHICLES.suv.name, 'Malibu SRT-8 4x4');
   assert.equal(PLAYER_VEHICLES.supercar.name, 'Monza 458 GT');
   assert.equal(PLAYER_VEHICLES.coupe.modelUrl, 'models/car.glb');

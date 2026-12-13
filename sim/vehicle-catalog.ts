@@ -69,7 +69,7 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
   },
   gt: {
     id: 'gt',
-    name: 'Apex 911 4S',
+    name: 'Apex 930 Turbo',
     category: 'GERMAN GT',
     tagline: 'Rear-biased German grand tourer with razor turn-in and carbon stopping power',
     modelUrl: 'models/vehicles/gt.glb',

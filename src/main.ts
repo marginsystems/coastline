@@ -234,11 +234,18 @@ async function boot(): Promise<void> {
   const sendFeat = (text: string): void => { net.sendEvent({ k: 'feat', text }); };
   const career = createCareerSession({ hudRoot, audio, combatSfx, streakCallout, onFeat: sendFeat });
   const equipHeroVehicleClass = (vehicleId: PlayerVehicleId): void => {
-    sim.setVehicleClass(1, vehicleId);
-    void heroCar.select(vehicleId, () => {
-      const cur = activeVehicle();
-      return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
-    });
+    void heroCar.select(
+      vehicleId,
+      () => {
+        const cur = activeVehicle();
+        return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
+      },
+      (_visual, loadedId) => {
+        sim.setVehicleClass(1, loadedId);
+        const cur = activeVehicle();
+        if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
+      },
+    );
   };
   const garageSession = createGarageSession(openWorld.world, hudRoot, {
     toast: (text, tone) => hud.toast(text, tone),
@@ -500,16 +507,16 @@ async function boot(): Promise<void> {
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
 
-    const activeCarVisual = heroCar.current;
     let carX = heroVeh?.car.x ?? 0;
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
+    if (heroVeh && isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+      void heroCar.select(heroVeh.kind, () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }));
+    }
+    const activeCarVisual = heroCar.current;
     if (heroVeh) {
-      if (isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
-        void heroCar.select(heroVeh.kind, () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }));
-      }
-      activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind);
+      activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
       if (heroVeh.id !== heroVehicleId) {
         prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
         heroVehicleId = heroVeh.id;

@@ -13,7 +13,7 @@ const FLEET = {
   trafficId: 10000, patrolId: 20000, takeSpeed: 3.5, interceptRadius: 3.35, trafficHp: 140,
   labels: {
     coupe: 'Malibu Coupe',
-    gt: 'Apex 911 4S',
+    gt: 'Apex 930 Turbo',
     suv: 'Malibu SRT-8 4x4',
     supercar: 'Monza 458 GT',
     sedan: 'Sedan',

@@ -697,7 +697,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
         brakeGlow.color.setHex(lightCargo ? cargoLight.colour : CAR_LOOK.brakeGlowColour);
         brakeGlow.distance = lightCargo ? cargoLight.reach : CAR_LOOK.brakeGlowReach;
         if (lightCargo) brakeGlow.position.set(...cargoLight.position);
-        else brakeGlow.position.set(0, CAR_LOOK.brakeGlowHeight, -CAR_LOOK.brakeGlowBehind);
+        else brakeGlow.position.set(0, CAR_LOOK.brakeGlowHeight + lampYOffset * 0.5, -CAR_LOOK.brakeGlowBehind * scaleZ);
       }
       brakeGlow.intensity = lightCargo ? cargoLight.intensity * cargoShare : CAR_LOOK.brakeGlowIntensity * brakeLevel;
       tailSplashMaterial.opacity = (CAR_LOOK.tailSplashIdleOpacity + (CAR_LOOK.tailSplashBrakeOpacity - CAR_LOOK.tailSplashIdleOpacity) * brakeLevel)

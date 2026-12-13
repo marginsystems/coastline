@@ -7,6 +7,7 @@ import { applyCarCosmetics, loadCar, type CarModelOptions, type CarVisual } from
 export const HERO_CAR_TUNE = {
   rearHoodLift: 0.08,
   headlampHeightShare: 0.45,
+  retryCooldownMs: 3000,
   tailEmissiveScale: {
     coupe: 1,
     gt: 0.42,
@@ -63,6 +64,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
   const cache = new Map<PlayerVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
   const pending = new Map<PlayerVehicleId, Promise<CarVisual>>();
+  const failedAt = new Map<PlayerVehicleId, number>();
 
   let current = deps.initialCoupe;
   let activeId: PlayerVehicleId = 'coupe';
@@ -135,6 +137,10 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     get activeId() { return activeId; },
     get desiredId() { return desiredId; },
     async select(id, getPose, onSwapped) {
+      const lastFail = failedAt.get(id);
+      if (lastFail !== undefined && Date.now() - lastFail < HERO_CAR_TUNE.retryCooldownMs) {
+        return null;
+      }
       desiredId = id;
       const token = ++requestSeq;
       const cached = cache.get(id);
@@ -145,11 +151,14 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       }
       try {
         const loaded = await ensureLoaded(id);
+        failedAt.delete(id);
         if (token !== requestSeq || desiredId !== id) return null;
         attachVisual(id, loaded, getPose);
         onSwapped?.(current, id);
         return current;
       } catch (err: unknown) {
+        failedAt.set(id, Date.now());
+        if (desiredId === id) desiredId = activeId;
         console.error(err);
         return null;
       }
