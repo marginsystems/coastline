@@ -22,6 +22,7 @@ import {
   vehicleExitDoorLocal,
   type VehicleCollectionState,
 } from './vehicle-catalog.ts';
+import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import {
   driverDoorWorld,
   findSafeExitSpot,
@@ -29,7 +30,6 @@ import {
   spawnVehicles,
   stepVehicle,
   swapVehicleClass,
-  vehicleCoverColliders,
   type ExitWorldQuery,
 } from './vehicles.ts';
 import { cityGrip, placeCar } from './world/drive.ts';
@@ -352,12 +352,14 @@ test('Rapier vehicle collider resizes immediately when swapping ID 1 from coupe 
   assert.ok(suvSide.x > coupeSide.x + 0.06, 'SUV side body must extend wider than coupe');
 
   const highRayAfter = phys.ray({ x: spot.x, y: spot.y + 1.65, z: spot.z + 5 }, { x: 0, y: 0, z: -1 }, 10);
-  assert.ok(highRayAfter !== null && Math.abs(highRayAfter.t - (5 - VEHICLES.suv.halfLength)) < 0.05, 'SUV roof collider must immediately intercept ray at y=1.65m');
+  assert.ok(highRayAfter !== null && highRayAfter.t > 0 && highRayAfter.t < 5, 'SUV cabin collider must immediately intercept ray at y=1.65m');
+  const hoodRayAfter = phys.ray({ x: spot.x, y: spot.y + 1.05, z: spot.z + 5 }, { x: 0, y: 0, z: -1 }, 10);
+  assert.ok(hoodRayAfter !== null && Math.abs(hoodRayAfter.t - (5 - VEHICLES.suv.halfLength)) < 0.05, 'SUV hood deck collider must intercept ray at exact front bumper');
 
   phys.dispose();
 });
 
-test('vehicleCoverColliders and rayHitsVehicleOBB match exact dimensions for every player class', () => {
+test('vehicleSurfaces and rayHitsVehicleOBB match exact dimensions for every player class', () => {
   const world = createWorld();
 
   for (const kind of PLAYER_VEHICLE_IDS) {
@@ -367,14 +369,17 @@ test('vehicleCoverColliders and rayHitsVehicleOBB match exact dimensions for eve
     placeCar(v.car, v.air, 20, 40, 0);
     v.air.y = 0;
 
-    const [cover] = vehicleCoverColliders([v]);
-    assert.ok(cover);
-    assert.ok(Math.abs(cover.minX - (20 - spec.halfWidth)) < 1e-6);
-    assert.ok(Math.abs(cover.maxX - (20 + spec.halfWidth)) < 1e-6);
-    assert.ok(Math.abs(cover.minY - 0) < 1e-6);
-    assert.ok(Math.abs(cover.maxY - spec.height) < 1e-6);
-    assert.ok(Math.abs(cover.minZ - (40 - spec.halfLength)) < 1e-6);
-    assert.ok(Math.abs(cover.maxZ - (40 + spec.halfLength)) < 1e-6);
+    const parts = vehicleSurfaces(fleetPoses([v]));
+    assert.ok(parts.length >= 2);
+    const base = parts[parts.length - 1];
+    const cabin = parts[0];
+    assert.ok(base && cabin);
+    assert.ok(Math.abs(base.minX - (20 - spec.halfWidth)) < 1e-6);
+    assert.ok(Math.abs(base.maxX - (20 + spec.halfWidth)) < 1e-6);
+    assert.ok(Math.abs(base.minY - 0) < 1e-6);
+    assert.ok(Math.abs(base.minZ - (40 - spec.halfLength)) < 1e-6);
+    assert.ok(Math.abs(base.maxZ - (40 + spec.halfLength)) < 1e-6);
+    assert.ok(cabin.maxY >= spec.height - 0.08 && cabin.maxY <= spec.height + 0.02);
 
     const hh = spec.height * 0.5;
     const frontHit = rayHitsVehicleOBB({ x: 20, y: hh, z: 50 }, { x: 0, y: 0, z: -1 }, 20, 20, 0, 40, 0, spec.halfWidth, hh, spec.halfLength);

@@ -222,9 +222,27 @@ function standardMaterials(object: THREE.Object3D, glass: THREE.Object3D[]): THR
   return [...found];
 }
 
-export async function loadCar(initialPaintId: string | null = null, coastReflections = false): Promise<CarVisual> {
+export interface CarModelOptions {
+  readonly url?: string;
+  readonly hoodForward?: readonly [number, number, number];
+  readonly hoodRear?: readonly [number, number, number];
+  readonly footprintScaleX?: number;
+  readonly footprintScaleZ?: number;
+  readonly headlampYOffset?: number;
+  readonly tailEmissiveScale?: number;
+}
+
+export async function loadCar(
+  initialPaintId: string | null = null,
+  coastReflections = false,
+  options?: CarModelOptions,
+): Promise<CarVisual> {
   const coastEnvironment = coastReflections ? loadCoastReflectionMap() : null;
-  const gltf = await loadSharedGltf(CAR_LOOK.url);
+  const gltf = await loadSharedGltf(options?.url ?? CAR_LOOK.url);
+  const scaleX = options?.footprintScaleX ?? 1;
+  const scaleZ = options?.footprintScaleZ ?? 1;
+  const lampYOffset = options?.headlampYOffset ?? 0;
+  const tailScale = options?.tailEmissiveScale ?? 1;
   const scene = cloneGltfScene(gltf.scene, true);
   const root = new THREE.Group();
   const chassis = new THREE.Group();
@@ -295,13 +313,23 @@ export async function loadCar(initialPaintId: string | null = null, coastReflect
   }
   const tails = named('Taillight');
   for (const material of tails) {
-    material.emissive.setRGB(1, 0.14, 0.06);
-    material.emissiveIntensity = CAR_LOOK.tailEmissive;
+    if (tailScale < 1) {
+      material.color.setRGB(0.24, 0.008, 0.006);
+      material.emissive.setRGB(1, 0.028, 0.008);
+    } else {
+      material.emissive.setRGB(1, 0.14, 0.06);
+    }
+    material.emissiveIntensity = CAR_LOOK.tailEmissive * tailScale;
   }
   const stops = named('BrakeLens');
   for (const material of stops) {
-    material.emissive.setRGB(1, 0.08, 0.03);
-    material.emissiveIntensity = CAR_LOOK.brakeIdleEmissive;
+    if (tailScale < 1) {
+      material.color.setRGB(0.24, 0.008, 0.006);
+      material.emissive.setRGB(1, 0.022, 0.006);
+    } else {
+      material.emissive.setRGB(1, 0.08, 0.03);
+    }
+    material.emissiveIntensity = CAR_LOOK.brakeIdleEmissive * tailScale;
   }
   const cargoLenses = named('CargoLampLens');
   for (const material of cargoLenses) {
@@ -438,29 +466,29 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   const coneMaterial = lightConeMaterial(CAR_LOOK.beamColour, CAR_LOOK.beamConeStrength);
   for (const side of [-1, 1]) {
     const lamp = new THREE.SpotLight(0xfff2dc, CAR_LOOK.headlampIntensity, CAR_LOOK.headlampReach, CAR_LOOK.headlampAngle, CAR_LOOK.headlampPenumbra, CAR_LOOK.headlampDecay);
-    lamp.position.set(side * CAR_LOOK.headlampX, CAR_LOOK.headlampY, CAR_LOOK.headlampZ);
+    lamp.position.set(side * CAR_LOOK.headlampX * scaleX, CAR_LOOK.headlampY + lampYOffset, CAR_LOOK.headlampZ * scaleZ);
     lamp.target.position.set(side * CAR_LOOK.headlampAim[0], CAR_LOOK.headlampAim[1], CAR_LOOK.headlampAim[2]);
     chassis.add(lamp, lamp.target);
     lamps.push(lamp);
     const cone = new THREE.Mesh(coneGeometry, coneMaterial);
-    cone.position.set(side * CAR_LOOK.headlampX, CAR_LOOK.headlampY, CAR_LOOK.headlampZ - 0.3);
+    cone.position.set(side * CAR_LOOK.headlampX * scaleX, CAR_LOOK.headlampY + lampYOffset, CAR_LOOK.headlampZ * scaleZ - 0.3);
     cone.rotation.x = 0.03;
     cone.layers.set(UNREFLECTED_LAYER);
     chassis.add(cone);
     cones.push(cone);
   }
   const brakeGlow = new THREE.PointLight(CAR_LOOK.brakeGlowColour, 0, CAR_LOOK.brakeGlowReach, 2);
-  brakeGlow.position.set(0, CAR_LOOK.brakeGlowHeight, -CAR_LOOK.brakeGlowBehind);
+  brakeGlow.position.set(0, CAR_LOOK.brakeGlowHeight + lampYOffset * 0.5, -CAR_LOOK.brakeGlowBehind * scaleZ);
   chassis.add(brakeGlow);
 
   const nitroGlow = new THREE.PointLight(CAR_LOOK.nitroGlowColour, 0, 7, 2);
-  nitroGlow.position.set(...CAR_LOOK.nitroGlowPosition);
+  nitroGlow.position.set(CAR_LOOK.nitroGlowPosition[0], CAR_LOOK.nitroGlowPosition[1], CAR_LOOK.nitroGlowPosition[2] * scaleZ);
   chassis.add(nitroGlow);
 
   const backfire = createExhaustBackfire(outlets);
 
   const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(...CAR_LOOK.shadowSize).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(CAR_LOOK.shadowSize[0] * scaleX, CAR_LOOK.shadowSize[1] * scaleZ).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: CAR_LOOK.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
   );
   contactShadow.position.y = CAR_LOOK.shadowHeight;
@@ -468,7 +496,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
 
   const glowMaterial = new THREE.MeshBasicMaterial({ map: radialGlowTexture(), color: new THREE.Color().setRGB(...CAR_LOOK.underglow), transparent: true, opacity: CAR_LOOK.underglowOpacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
   const glow = new THREE.Mesh(
-    new THREE.PlaneGeometry(...CAR_LOOK.underglowSize).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(CAR_LOOK.underglowSize[0] * scaleX, CAR_LOOK.underglowSize[1] * scaleZ).rotateX(-Math.PI / 2),
     glowMaterial,
   );
   glow.position.y = CAR_LOOK.overlayHeight;
@@ -486,10 +514,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     polygonOffsetUnits: -6,
   });
   const beam = new THREE.Mesh(
-    new THREE.PlaneGeometry(...CAR_LOOK.beamSize).rotateX(-Math.PI / 2).rotateY(Math.PI),
+    new THREE.PlaneGeometry(CAR_LOOK.beamSize[0] * scaleX, CAR_LOOK.beamSize[1]).rotateX(-Math.PI / 2).rotateY(Math.PI),
     beamMaterial,
   );
-  beam.position.set(0, CAR_LOOK.overlayHeight, CAR_LOOK.beamStartZ + CAR_LOOK.beamSize[1] / 2);
+  beam.position.set(0, CAR_LOOK.overlayHeight, CAR_LOOK.beamStartZ * scaleZ + CAR_LOOK.beamSize[1] / 2);
   beam.layers.set(UNREFLECTED_LAYER);
 
   const tailSplashMaterial = new THREE.MeshBasicMaterial({
@@ -504,10 +532,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     polygonOffsetUnits: -6,
   });
   const tailSplash = new THREE.Mesh(
-    new THREE.PlaneGeometry(...CAR_LOOK.tailSplashSize).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(CAR_LOOK.tailSplashSize[0] * scaleX, CAR_LOOK.tailSplashSize[1]).rotateX(-Math.PI / 2),
     tailSplashMaterial,
   );
-  tailSplash.position.set(0, CAR_LOOK.overlayHeight, CAR_LOOK.tailSplashZ);
+  tailSplash.position.set(0, CAR_LOOK.overlayHeight, CAR_LOOK.tailSplashZ * scaleZ);
   tailSplash.layers.set(UNREFLECTED_LAYER);
 
   root.add(contactShadow, glow, beam, tailSplash);
@@ -655,11 +683,11 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       const braking = input.brake > CAR_LOOK.stopPedalThreshold && !reversing ? 1 : 0;
       brakeLevel = damp(brakeLevel, braking, 18, dt);
       if (stops.length === 0) {
-        for (const material of tails) material.emissiveIntensity = CAR_LOOK.tailEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.tailEmissive) * brakeLevel;
+        for (const material of tails) material.emissiveIntensity = (CAR_LOOK.tailEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.tailEmissive) * brakeLevel) * tailScale;
       } else {
-        for (const material of tails) material.emissiveIntensity = CAR_LOOK.tailEmissive + brakeLevel * 1.4;
+        for (const material of tails) material.emissiveIntensity = (CAR_LOOK.tailEmissive + brakeLevel * 1.4) * tailScale;
       }
-      for (const material of stops) material.emissiveIntensity = CAR_LOOK.brakeIdleEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.brakeIdleEmissive) * brakeLevel;
+      for (const material of stops) material.emissiveIntensity = (CAR_LOOK.brakeIdleEmissive + (CAR_LOOK.brakeEmissive - CAR_LOOK.brakeIdleEmissive) * brakeLevel) * tailScale;
       const cargoShare = (hatch?.pivot.rotation.x ?? 0) / HATCH_MOTION.openRadians;
       const cargoLight = HATCH_MOTION.cargoLight;
       for (const material of cargoLenses) material.emissiveIntensity = cargoLight.lensGlow * cargoShare;
@@ -695,7 +723,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       return root.localToWorld(out.set(x, y, z));
     },
     hoodCameraWorld(out, lookingBack) {
-      const [x, y, z] = lookingBack ? HOOD_MOUNT.rear : HOOD_MOUNT.forward;
+      const [x, y, z] = lookingBack ? (options?.hoodRear ?? HOOD_MOUNT.rear) : (options?.hoodForward ?? HOOD_MOUNT.forward);
       return chassis.localToWorld(out.set(x, y, z));
     },
   };

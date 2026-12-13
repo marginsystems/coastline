@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { parseGarageCosmetics } from '../../sim/garage-cosmetics.ts';
+import { PLAYER_VEHICLES, type PlayerVehicleId } from '../../sim/vehicle-catalog.ts';
+import type { CarModelOptions, CarVisual } from './car-model.ts';
+import { carModelOptionsFor, createHeroCarManager } from './hero-car-manager.ts';
+
+function stubCarVisual(name: string): CarVisual & {
+  lastPaint: string | null;
+  lastSpoiler: boolean;
+  lastUnderglow: boolean;
+  placed: [number, number, number] | null;
+} {
+  const root = new THREE.Group();
+  root.name = name;
+  const visual = {
+    root,
+    overlays: [],
+    damage: { repair() {}, update() {}, bind() {} } as unknown as CarVisual['damage'],
+    wheels: [],
+    exhausts: [],
+    debrisColours: [],
+    lastPaint: null as string | null,
+    lastSpoiler: false,
+    lastUnderglow: false,
+    placed: null as [number, number, number] | null,
+    update() {},
+    resetRide() {},
+    place(x: number, z: number, yaw: number) {
+      visual.placed = [x, z, yaw];
+      root.position.set(x, root.position.y, z);
+      root.rotation.y = yaw;
+    },
+    localToWorld(_x: number, _y: number, _z: number, out: THREE.Vector3) { return out; },
+    hoodCameraWorld(out: THREE.Vector3) { return out; },
+    updateDriverDoor() {},
+    setPaint(id: string) { visual.lastPaint = id; },
+    setUnderglow(_hex: number, active: boolean) { visual.lastUnderglow = active; },
+    setRimFinish() {},
+    setWindowTint() {},
+    setHeadlightTint() {},
+    setHeadlightsOff() {},
+    setCarbonSpoiler(fitted: boolean) { visual.lastSpoiler = fitted; },
+    setCoastFallback() {},
+    setReflectionProbe() {},
+    setDaylight() {},
+    setEnvironmentLight() {},
+    setWrecked() {},
+  };
+  return visual;
+}
+
+test('carModelOptionsFor maps each vehicle class URL, hood mount, and footprint scales accurately', () => {
+  const coupeOpts = carModelOptionsFor('coupe');
+  assert.equal(coupeOpts.url, PLAYER_VEHICLES.coupe.modelUrl);
+  assert.equal(coupeOpts.footprintScaleX, 1);
+  assert.equal(coupeOpts.footprintScaleZ, 1);
+  assert.equal(coupeOpts.headlampYOffset, 0);
+
+  const suvOpts = carModelOptionsFor('suv');
+  assert.equal(suvOpts.url, PLAYER_VEHICLES.suv.modelUrl);
+  assert.ok((suvOpts.footprintScaleX ?? 0) > 1.01);
+  assert.ok((suvOpts.footprintScaleZ ?? 0) > 1.05);
+  assert.ok((suvOpts.headlampYOffset ?? 0) > 0.2);
+
+  const supercarOpts = carModelOptionsFor('supercar');
+  assert.equal(supercarOpts.url, PLAYER_VEHICLES.supercar.modelUrl);
+  assert.ok((supercarOpts.footprintScaleX ?? 0) > 1.05);
+});
+
+test('createHeroCarManager swaps scene roots cleanly, re-applies cosmetics, and drops stale async loads', async () => {
+  const scene = new THREE.Scene();
+  const coupe = stubCarVisual('coupe');
+  scene.add(coupe.root);
+
+  const created = new Map<PlayerVehicleId, ReturnType<typeof stubCarVisual>>();
+  const resolvers = new Map<string, (v: CarVisual) => void>();
+  const prepared: string[] = [];
+
+  const mgr = createHeroCarManager({
+    scene,
+    initialCoupe: coupe,
+    onPrepareRoot: (root) => prepared.push(root.name),
+    loadModel: (_paint, _refl, opts: CarModelOptions) => new Promise((resolve) => {
+      const id = (Object.keys(PLAYER_VEHICLES) as PlayerVehicleId[]).find((k) => PLAYER_VEHICLES[k].modelUrl === opts.url) ?? 'gt';
+      const v = stubCarVisual(id);
+      created.set(id, v);
+      resolvers.set(id, resolve);
+    }),
+  });
+
+  const cosmetics = { ...parseGarageCosmetics(null), paint: 'red' as const, underglow: 'cyan' as const };
+  mgr.applyCosmetics(cosmetics, true, false);
+  mgr.setCarbonSpoiler(true);
+
+  const pGt = mgr.select('gt', () => ({ x: 10, y: 2, z: 30, yaw: 0.5 }));
+  const pSuv = mgr.select('suv', () => ({ x: 12, y: 3, z: 35, yaw: 1.1 }));
+
+  const suvStub = created.get('suv');
+  const gtStub = created.get('gt');
+  assert.ok(suvStub && gtStub);
+
+  resolvers.get('suv')?.(suvStub);
+  const resSuv = await pSuv;
+  assert.equal(resSuv, suvStub);
+  assert.equal(mgr.activeId, 'suv');
+  assert.equal(mgr.current, suvStub);
+  assert.equal(scene.children.includes(suvStub.root), true);
+  assert.equal(scene.children.includes(coupe.root), false);
+  assert.equal(suvStub.lastPaint, 'red');
+  assert.equal(suvStub.lastSpoiler, true);
+  assert.equal(suvStub.lastUnderglow, true);
+  assert.deepEqual(suvStub.placed, [12, 35, 1.1]);
+  assert.equal(suvStub.root.position.y, 3);
+
+  resolvers.get('gt')?.(gtStub);
+  const resGt = await pGt;
+  assert.equal(resGt, null);
+  assert.equal(mgr.activeId, 'suv');
+  assert.equal(scene.children.includes(gtStub.root), false);
+  assert.equal(scene.children.length, 1);
+  assert.deepEqual(prepared.sort(), ['gt', 'suv']);
+
+  await mgr.select('gt', () => ({ x: 20, y: 1, z: 40, yaw: 0.2 }));
+  assert.equal(mgr.activeId, 'gt');
+  assert.equal(scene.children.length, 1);
+  assert.equal(scene.children.includes(gtStub.root), true);
+});

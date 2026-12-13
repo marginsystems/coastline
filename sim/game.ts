@@ -13,7 +13,8 @@ import { DT, TICK_HZ } from './clock.ts';
 import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
-import { processHumanCommands, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
+import { applyPlayerVehicleClass, processHumanCommands, resolveHumanTune, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
+import type { PlayerVehicleId } from './vehicle-catalog.ts';
 import { createGunplayState, resetGunplayForWeapon, stepGunplay, type GunplayState } from './gunplay.ts';
 import { createManualDriveState, resetManualTransient, type ManualDriveState } from './manual-drive.ts';
 import { createHasher } from './hash.ts';
@@ -26,10 +27,10 @@ import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
 import { computeThrowVelocity, createThrowableState, spawnThrowable, stepThrowables, THROWABLE_SIM, type ThrowableState } from './throwables.ts';
 import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
-import { CAR_TUNES, carTuneFor, type CarTune, type CarTuneId } from './tuning.ts';
+import { CAR_TUNES, type CarTune, type CarTuneId } from './tuning.ts';
 import { pedestrianBody, resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -55,7 +56,7 @@ export interface HumanActor {
   kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
   recoilPitch: number; recoilYaw: number; swayPitch: number; swayYaw: number; bloom: number; readonly gunplay: GunplayState; readonly manualDrive: ManualDriveState; stormCarry: number; place: number;
-  garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
+  garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; vehicleClass: PlayerVehicleId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
 }
 
 export type InteractPrompt =
@@ -99,6 +100,7 @@ export interface CoastlineSim {
   switchMode(mode: GameMode): SimEvent[];
   interactPrompt(actorId: number): InteractPrompt;
   setGarageUpgrades(actorId: number, upgrades: GaragePerformanceFlags): void;
+  setVehicleClass(actorId: number, vehicleId: PlayerVehicleId): void;
   aliveCount(): number;
   hitActorFromTraffic(actorId: number, carX: number, carZ: number, carVx: number, carVz: number, speed: number): SimEvent[];
   applyExternalDamage(actorId: number, attackerName: string, weaponLabel: string, damage: number, fromX: number, fromZ: number, launch?: { readonly vx: number; readonly vy: number; readonly vz: number }, headshot?: boolean): { readonly killed: boolean; readonly events: SimEvent[] };
@@ -162,7 +164,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
       lastVehicleId: vehicles[0]?.id ?? null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
-      recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), manualDrive: createManualDriveState('auto'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
+      recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), manualDrive: createManualDriveState('auto'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', vehicleClass: 'coupe', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
     };
   };
 
@@ -175,6 +177,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     const fresh = spawnVehicles(map.vehicleSpawns, world);
     vehicles.length = 0;
     vehicles.push(...fresh);
+    const h1 = humans.get(1);
+    if (h1 && h1.vehicleClass !== 'coupe') applyPlayerVehicleClass(h1, h1.vehicleClass, vehicles, world);
   };
 
   const releaseHumanVehicle = (h: HumanActor): void => {
@@ -290,9 +294,10 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const h = humans.get(actorId);
       if (!h) return;
       h.garageUpgrades = { ...upgrades };
-      h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades);
+      resolveHumanTune(h);
       if (h.player.mode.kind === 'driving') { const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1)); if (v) { v.tune = h.resolvedTune; v.car.armorScale = h.resolvedTune.armorScale ?? 1; } }
     },
+    setVehicleClass(actorId, vehicleId) { const h = humans.get(actorId); if (h) applyPlayerVehicleClass(h, vehicleId, vehicles, world); },
     switchMode(nextMode) {
       mode = nextMode;
       sim.mode = nextMode;

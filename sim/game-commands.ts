@@ -38,8 +38,10 @@ import {
   type ThrowableState,
 } from './throwables.ts';
 import { carTuneFor } from './tuning.ts';
+import { applyVehicleClassTune, vehicleMaxHp, type PlayerVehicleId } from './vehicle-catalog.ts';
+import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { damageVehicle, detonateVehicle } from './vehicle-wreck.ts';
-import { applyGaragePerformance, resetVehicleToRoad, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { applyGaragePerformance, resetVehicleToRoad, swapVehicleClass, type Vehicle } from './vehicles.ts';
 import { clearHeat, copWitnesses, reportCrime, type Police } from './world/police.ts';
 import type { World } from './world.ts';
 
@@ -64,6 +66,31 @@ export interface CommandContext {
   readonly world: World;
   readonly releaseHumanVehicle: (h: HumanActor) => void;
   readonly respawnFreeroamHuman: (h: HumanActor) => void;
+}
+
+export function resolveHumanTune(h: HumanActor): void {
+  h.resolvedTune = applyVehicleClassTune(applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades), h.vehicleClass);
+}
+
+export function applyPlayerVehicleClass(
+  h: HumanActor,
+  vehicleId: PlayerVehicleId,
+  vehicles: readonly Vehicle[],
+  world: World,
+): void {
+  h.vehicleClass = vehicleId;
+  resolveHumanTune(h);
+  const drivenId = h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : null;
+  const targetId = drivenId ?? h.lastVehicleId ?? vehicles[0]?.id ?? null;
+  const v = (targetId !== null ? vehicles.find((cand) => cand.id === targetId) : undefined) ?? vehicles[0];
+  if (v) {
+    swapVehicleClass(v, vehicleId, world);
+    v.tune = h.resolvedTune;
+    v.car.armorScale = h.resolvedTune.armorScale ?? 1;
+    const poses = fleetPoses(vehicles);
+    world.vehicleSurfaces = vehicleSurfaces(poses);
+    world.phys?.syncVehicles(poses, drivenId, world.vehicleSurfaces);
+  }
 }
 
 export function processHumanCommands(
@@ -104,7 +131,7 @@ export function processHumanCommands(
       const vid = h.player.mode.vehicleId;
       const v = ctx.vehicles.find((cand) => cand.id === vid);
       if (v) {
-        v.hp = VEHICLE_SIM.maxHp;
+        v.hp = vehicleMaxHp(v.kind);
         v.car.damage = 0;
         v.car.structure = createChassis(v.kind);
         v.empStallTimer = 0;
@@ -112,7 +139,7 @@ export function processHumanCommands(
       }
     } else if (cmd.kind === 'tune') {
       h.tuneId = cmd.tuneId;
-      h.resolvedTune = applyGaragePerformance(carTuneFor(h.tuneId), h.garageUpgrades);
+      resolveHumanTune(h);
     } else if (cmd.kind === 'toggle-transmission' && h.player.mode.kind === 'driving') {
       const vid = h.player.mode.vehicleId;
       const v = ctx.vehicles.find((cand) => cand.id === vid);

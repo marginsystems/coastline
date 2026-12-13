@@ -4,6 +4,7 @@ import type { BuildKind } from '../../sim/building.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon } from '../../sim/inventory.ts';
 import type { PlayerState } from '../../sim/player.ts';
+import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
@@ -35,7 +36,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
   if (!args.parkedFleet) return;
   args.parkedList.length = 0;
   for (const v of args.vehicles) {
-    if (v.kind !== 'coupe' || (args.heroVeh && v.id === args.heroVeh.id)) continue;
+    if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id)) continue;
     args.parkedList.push({
       x: v.car.x,
       y: v.air.y,

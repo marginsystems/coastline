@@ -82,6 +82,7 @@ export interface AudioFrame {
   readonly shelter?: number;
   readonly pursuit?: number;
   readonly engineScale?: number;
+  readonly enginePitch?: number;
   readonly airborne?: boolean;
 }
 
@@ -399,9 +400,10 @@ export function createAudio(): GameAudio {
       const shelter = clamp01(frame.shelter ?? 0);
       const engineVolume = computeEngineVolume(frame);
       const mix = engineMix(frame.racing ? frame.rpm : 0.2, availableLoops);
+      const enginePitch = frame.enginePitch ?? 1;
       for (const layer of ENGINE_LAYERS) {
         const part = mix.find((entry) => entry.name === layer);
-        setLoop(layer, part ? part.volume * engineVolume : 0, part ? part.rate : 1);
+        setLoop(layer, part ? part.volume * engineVolume : 0, (part ? part.rate : 1) * enginePitch);
       }
       const surface = computeSurfaceLoops(frame, loops.has('skid-loop-2'));
       const wet = Math.max(clamp01(frame.rain), clamp01(frame.wetness ?? 0));

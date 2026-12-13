@@ -2,6 +2,7 @@ import { CAR, type CarInput } from '../sim/car.ts';
 import { DRAFT } from '../sim/drafting.ts';
 import { clamp, damp } from '../sim/math.ts';
 import type { TrafficActorLike } from '../sim/near-miss.ts';
+import { isPlayerVehicleId, PLAYER_VEHICLES } from '../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import { evadeShare, POLICE, type Police } from '../sim/world/police.ts';
 import type { GameAudio } from './audio/audio.ts';
@@ -145,9 +146,13 @@ export function createDriveAudioCoordinator(audio: GameAudio): DriveAudioCoordin
       const braking = activeDrive
         && s.lastCarInput.brake > DRIVE_AUDIO_FRAME.brakeLockupThreshold
         && (s.heroVeh?.car.forwardSpeed ?? 0) > DRIVE_AUDIO_FRAME.brakeLockupForwardSpeed;
+      const enginePitch = s.heroVeh && isPlayerVehicleId(s.heroVeh.kind)
+        ? PLAYER_VEHICLES[s.heroVeh.kind].enginePitchScale
+        : 1;
       audio.frame({
         racing: activeDrive,
         engineScale: s.isDriving || s.inGarage ? 1 : 0,
+        enginePitch,
         rpm: s.isDriving && s.heroVeh ? s.heroVeh.car.rpm : 0,
         throttle: activeDrive ? s.lastCarInput.throttle : 0,
         speed: activeDrive && s.heroVeh ? s.heroVeh.car.speed : 0,
