@@ -1,5 +1,13 @@
 import type { BuildKind } from '../sim/building.ts';
+import type { ThrowableKind } from '../sim/throwables.ts';
 import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
+import {
+  compactRemoteDetonatePayload,
+  compactRemoteThrowPayload,
+  MP_SYNC,
+  parseRemoteDetonatePayload,
+  parseRemoteThrowPayload,
+} from './mp-sync-codecs.ts';
 import type { PoseUpdate } from './protocol.ts';
 import { CLOSE } from './reconnect.ts';
 
@@ -39,6 +47,7 @@ export const OWA_RT = {
   maxWorldProps: 4096,
   maxLayoutLen: 512,
   maxProfileLayoutLen: 400,
+  maxProfileLoadoutLen: MP_SYNC.maxCosmeticStrLen,
 } as const;
 
 export const POSE_FLAG = {
@@ -66,6 +75,8 @@ export type OwaGameEvent =
   | { readonly k: 'horn'; readonly x: number; readonly z: number }
   | { readonly k: 'feat'; readonly text: string }
   | { readonly k: 'boom'; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
+  | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
   | { readonly k: 'prop'; readonly p: readonly number[] };
 
 export interface OwaWorldBaseline {
@@ -110,6 +121,7 @@ export interface OwaRemotePlayer {
   readonly numericId: number;
   readonly name: string;
   paint: string;
+  loadout?: string;
   state: number[];
 }
 
@@ -119,7 +131,7 @@ export interface OwaRealtimeClient {
   readonly hostId: string | null;
   readonly isHost: boolean;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
-  sendState(state: readonly number[], paint: string): void;
+  sendState(state: readonly number[], paint: string, loadout?: string): void;
   sendEvent(event: OwaGameEvent): boolean;
   close(): void;
 }
@@ -288,6 +300,14 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     if (!isShotCoord(x) || !isShotCoord(y) || !isShotCoord(z)) return null;
     return { k, x, y, z };
   }
+  if (k === 'throw') {
+    const parsed = parseRemoteThrowPayload(raw);
+    return parsed ? { k, ...parsed } : null;
+  }
+  if (k === 'tdet') {
+    const parsed = parseRemoteDetonatePayload(raw);
+    return parsed ? { k, ...parsed } : null;
+  }
   if (k === 'prop') {
     const p = parsePropNums(raw['p']);
     return p ? { k, p } : null;
@@ -331,6 +351,8 @@ function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'drop') return { k: e.k, x: round2(e.x), z: round2(e.z), yaw: round2(e.yaw) };
   if (e.k === 'horn') return { k: e.k, x: round2(e.x), z: round2(e.z) };
   if (e.k === 'boom') return { k: e.k, x: round2(e.x), y: round2(e.y), z: round2(e.z) };
+  if (e.k === 'throw') return { k: e.k, ...compactRemoteThrowPayload(e) };
+  if (e.k === 'tdet') return { k: e.k, ...compactRemoteDetonatePayload(e) };
   if (e.k === 'prop') return { k: e.k, p: e.p.slice(0, OWA_RT.maxPropNums) };
   if (e.k === 'feat') return { k: e.k, text: e.text.replace(/[^\x20-\x7e★·×]/g, '').trim().slice(0, OWA_RT.maxFeatLen) };
   return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
@@ -422,14 +444,23 @@ export async function findOwaSession(): Promise<OwaSession | null> {
   }
 }
 
-export function owaProfile(paint: string, layout: string): Record<string, string> {
-  return layout && layout.length <= OWA_RT.maxProfileLayoutLen ? { paint, layout } : { paint };
+export function owaProfile(paint: string, layout: string, loadout?: string): Record<string, string> {
+  const profile: Record<string, string> = { paint };
+  if (layout && layout.length <= OWA_RT.maxProfileLayoutLen) profile['layout'] = layout;
+  if (loadout && loadout.length <= OWA_RT.maxProfileLoadoutLen) profile['l'] = loadout;
+  return profile;
 }
 
 function readPaint(profile: unknown): string {
   if (!isRecord(profile)) return 'cobalt';
   const p = profile['paint'];
   return typeof p === 'string' && p.length > 0 && p.length <= OWA_RT.maxNameLen ? p : 'cobalt';
+}
+
+function readLoadout(profile: unknown): string | undefined {
+  if (!isRecord(profile)) return undefined;
+  const l = profile['l'];
+  return typeof l === 'string' && l.length > 0 && l.length <= OWA_RT.maxProfileLoadoutLen ? l : undefined;
 }
 
 function readNums(raw: unknown): number[] {
@@ -454,6 +485,7 @@ export function connectOwaRealtime(
     onWorld?(world: OwaWorldBaseline): void;
   },
   layout = '',
+  initialLoadout = '',
 ): OwaRealtimeClient {
   let connected = false;
   let selfId: string | null = null;
@@ -461,6 +493,7 @@ export function connectOwaRealtime(
   let lastSent = 0;
   let lastFeatSent = -Infinity;
   let lastPaint = initialPaint;
+  let lastLoadout = initialLoadout.length <= OWA_RT.maxProfileLoadoutLen ? initialLoadout : '';
   const eventStamps: number[] = [];
   const cosmeticStamps: number[] = [];
   const reliableQueue: OwaGameEvent[] = [];
@@ -508,11 +541,13 @@ export function connectOwaRealtime(
     const name = raw['name'];
     if (typeof id !== 'string' || typeof name !== 'string' || id === selfId) return null;
     const prev = remotes.get(id);
+    const loadout = readLoadout(raw['profile']);
     const entry: OwaRemotePlayer = {
       id,
       numericId: prev?.numericId ?? 6000 + nextSeq++,
       name: name.trim().slice(0, OWA_RT.maxNameLen) || 'Driver',
       paint: readPaint(raw['profile']),
+      ...(loadout !== undefined ? { loadout } : {}),
       state: readNums(raw['state']),
     };
     remotes.set(id, entry);
@@ -529,7 +564,13 @@ export function connectOwaRealtime(
   };
 
   ws.addEventListener('open', () => {
-    send({ t: 'hello', v: OWA_RT.version, ticket: session.ticket, world: OWA_RT.world, profile: owaProfile(initialPaint, layout) });
+    send({
+      t: 'hello',
+      v: OWA_RT.version,
+      ticket: session.ticket,
+      world: OWA_RT.world,
+      profile: owaProfile(lastPaint, layout, lastLoadout || undefined),
+    });
   });
 
   ws.addEventListener('message', (event: MessageEvent<unknown>) => {
@@ -565,7 +606,12 @@ export function connectOwaRealtime(
       if (leaving) hooks.onPeerChange?.(leaving.name, false);
     } else if (t === 'profile' && typeof msg['id'] === 'string') {
       const r = remotes.get(msg['id']);
-      if (r) r.paint = readPaint(msg['profile']);
+      if (r) {
+        r.paint = readPaint(msg['profile']);
+        const nextLoadout = readLoadout(msg['profile']);
+        if (nextLoadout !== undefined) r.loadout = nextLoadout;
+        else delete r.loadout;
+      }
     } else if (t === 'event' && typeof msg['from'] === 'string') {
       const parsed = parseOwaGameEvent(msg['e']);
       if (parsed && msg['from'] !== selfId) {
@@ -612,12 +658,18 @@ export function connectOwaRealtime(
     get hostId() { return electHostId(); },
     get isHost() { return selfId !== null && electHostId() === selfId; },
     remotes,
-    sendState(state, paint) {
+    sendState(state, paint, loadout) {
       if (!connected) return;
       drainReliable();
       const now = performance.now();
-      if (paint !== lastPaint) {
-        if (send({ t: 'profile', profile: owaProfile(paint, layout) })) lastPaint = paint;
+      const nextLoadout = loadout !== undefined
+        ? (loadout.length <= OWA_RT.maxProfileLoadoutLen ? loadout : '')
+        : lastLoadout;
+      if (paint !== lastPaint || nextLoadout !== lastLoadout) {
+        if (send({ t: 'profile', profile: owaProfile(paint, layout, nextLoadout || undefined) })) {
+          lastPaint = paint;
+          lastLoadout = nextLoadout;
+        }
       }
       if (now - lastSent < OWA_RT.sendEveryMs) return;
       if (send({ t: 'state', s: state.slice(0, OWA_RT.stateLen).map(round2) })) lastSent = now;

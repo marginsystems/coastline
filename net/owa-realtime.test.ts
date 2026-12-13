@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { owaProfile, decodeOwaState, encodeOwaState, enqueueReliableEvent, OWA_RT, parseOwaGameEvent, parseOwaWorld, type OwaGameEvent } from './owa-realtime.ts';
+import { MP_SYNC } from './mp-sync-codecs.ts';
+import {
+  connectOwaRealtime,
+  decodeOwaState,
+  encodeOwaState,
+  enqueueReliableEvent,
+  OWA_RT,
+  owaProfile,
+  parseOwaGameEvent,
+  parseOwaWorld,
+  type OwaGameEvent,
+} from './owa-realtime.ts';
 
 test('OWA 14-float state encoding preserves weapon, crouch, ADS, reload, ragdoll, hammer, steer and kills', () => {
   const encoded = encodeOwaState({
@@ -140,5 +151,244 @@ test('bench progress travels in the existing pose packet without starting a gest
     assert.equal(decoded.gesture, null);
     assert.equal(decoded.bench, bench);
     assert.equal(decoded.ragdoll, false);
+  }
+});
+
+test('owaProfile attaches optional loadout key l within size limit while staying backwards-compatible', () => {
+  const loadout = 'v1|cyan|1|gold|limo|xenon|0|12|enforcer';
+  assert.deepEqual(
+    owaProfile('sunset', 'lamp204', loadout),
+    { paint: 'sunset', layout: 'lamp204', l: loadout },
+  );
+  assert.deepEqual(owaProfile('sunset', '', loadout), { paint: 'sunset', l: loadout });
+  assert.deepEqual(owaProfile('sunset', '', ''), { paint: 'sunset' });
+  assert.deepEqual(
+    owaProfile('sunset', '', 'x'.repeat(MP_SYNC.maxCosmeticStrLen + 1)),
+    { paint: 'sunset' },
+  );
+});
+
+test('OWA event parser validates throw and tdet payloads and prioritizes them as tactical combat events', () => {
+  const parsedThrow = parseOwaGameEvent({
+    k: 'throw',
+    tk: 'frag',
+    ox: 10,
+    oy: 2,
+    oz: 20,
+    vx: 150,
+    vy: -150,
+    vz: 12,
+    cook: 12,
+  });
+  assert.deepEqual(parsedThrow, {
+    k: 'throw',
+    tk: 'frag',
+    ox: 10,
+    oy: 2,
+    oz: 20,
+    vx: MP_SYNC.maxThrowSpeed,
+    vy: -MP_SYNC.maxThrowSpeed,
+    vz: 12,
+    cook: MP_SYNC.maxCookSeconds,
+  });
+  assert.equal(parseOwaGameEvent({ k: 'throw', tk: 'invalid', ox: 0, oy: 0, oz: 0, vx: 1, vy: 1, vz: 1, cook: 0 }), null);
+  assert.equal(parseOwaGameEvent({ k: 'throw', tk: 'emp', ox: Number.NaN, oy: 0, oz: 0, vx: 1, vy: 1, vz: 1, cook: 0 }), null);
+
+  const parsedDet = parseOwaGameEvent({ k: 'tdet', tk: 'emp', x: 14, y: 1, z: -22, r: 99 });
+  assert.deepEqual(parsedDet, {
+    k: 'tdet',
+    tk: 'emp',
+    x: 14,
+    y: 1,
+    z: -22,
+    r: MP_SYNC.maxDetonateRadius,
+  });
+  assert.equal(parseOwaGameEvent({ k: 'tdet', tk: 'smoke', x: 0, y: 0, z: 0, r: Number.NaN }), null);
+
+  const queue: OwaGameEvent[] = [];
+  enqueueReliableEvent(queue, { k: 'prop', p: [0, 1] }, 3);
+  enqueueReliableEvent(queue, { k: 'feat', text: 'Big Air' }, 3);
+  enqueueReliableEvent(queue, { k: 'prop', p: [0, 2] }, 3);
+  assert.equal(
+    enqueueReliableEvent(queue, { k: 'throw', tk: 'frag', ox: 1, oy: 2, oz: 3, vx: 4, vy: 5, vz: 6, cook: 0.4 }, 3),
+    true,
+  );
+  assert.equal(
+    enqueueReliableEvent(queue, { k: 'tdet', tk: 'frag', x: 5, y: 0, z: 6, r: 9.5 }, 3),
+    true,
+  );
+  assert.deepEqual(
+    queue.map((e) => e.k),
+    ['throw', 'tdet', 'prop'],
+  );
+});
+
+class MockRealtimeSocket {
+  static readonly OPEN = 1;
+  static readonly CLOSED = 3;
+  static latest: MockRealtimeSocket | null = null;
+  readonly url: string;
+  readyState = MockRealtimeSocket.OPEN;
+  readonly sent: Record<string, unknown>[] = [];
+  private readonly listeners = new Map<string, ((ev: unknown) => void)[]>();
+
+  constructor(url: string) {
+    this.url = url;
+    MockRealtimeSocket.latest = this;
+  }
+
+  addEventListener(type: string, fn: (ev: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  send(raw: string): void {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'object' && parsed !== null) {
+      this.sent.push(parsed as Record<string, unknown>);
+    }
+  }
+
+  close(): void {
+    this.readyState = MockRealtimeSocket.CLOSED;
+  }
+
+  emit(type: string, ev: unknown = {}): void {
+    for (const fn of this.listeners.get(type) ?? []) fn(ev);
+  }
+}
+
+test('connectOwaRealtime syncs optional loadout in profile updates without spam and relays throw/tdet events', () => {
+  const prevWs: unknown = Reflect.get(globalThis, 'WebSocket');
+  const prevWin: unknown = Reflect.get(globalThis, 'window');
+  const receivedEvents: { readonly fromId: string; readonly event: OwaGameEvent }[] = [];
+
+  Reflect.set(globalThis, 'WebSocket', MockRealtimeSocket);
+  Reflect.set(globalThis, 'window', {
+    setInterval: () => 1,
+    clearInterval: () => {},
+  });
+
+  try {
+    const initialLoadout = 'v1|cyan|1|gold|limo|xenon|0|12|enforcer';
+    const client = connectOwaRealtime(
+      { server: 'wss://example.test/rt', ticket: 'tok-1' },
+      'sunset',
+      {
+        onOnline() {},
+        onDrop() {},
+        onEvent(fromId, _fromName, event) {
+          receivedEvents.push({ fromId, event });
+        },
+      },
+      'lamp4',
+      initialLoadout,
+    );
+    const sock = MockRealtimeSocket.latest;
+    assert.ok(sock !== null);
+    sock.emit('open');
+    assert.deepEqual(sock.sent[0], {
+      t: 'hello',
+      v: OWA_RT.version,
+      ticket: 'tok-1',
+      world: OWA_RT.world,
+      profile: { paint: 'sunset', layout: 'lamp4', l: initialLoadout },
+    });
+
+    sock.emit('message', {
+      data: JSON.stringify({
+        t: 'welcome',
+        id: 'p1',
+        players: [
+          { id: 'p2', name: 'Nova', profile: { paint: 'emerald', l: 'v1|magenta|1|chrome|smoked|amber|1|25|legend' }, state: [] },
+          { id: 'p3', name: 'Legacy', profile: { paint: 'red' }, state: [] },
+        ],
+      }),
+    });
+    assert.equal(client.remotes.get('p2')?.paint, 'emerald');
+    assert.equal(client.remotes.get('p2')?.loadout, 'v1|magenta|1|chrome|smoked|amber|1|25|legend');
+    assert.equal(client.remotes.get('p3')?.paint, 'red');
+    assert.equal(client.remotes.get('p3')?.loadout, undefined);
+
+    sock.emit('message', {
+      data: JSON.stringify({
+        t: 'profile',
+        id: 'p2',
+        profile: { paint: 'blue', l: 'v1|off|0|alloy|clear|warm|0|5|rookie' },
+      }),
+    });
+    assert.equal(client.remotes.get('p2')?.paint, 'blue');
+    assert.equal(client.remotes.get('p2')?.loadout, 'v1|off|0|alloy|clear|warm|0|5|rookie');
+
+    const sampleState = new Array<number>(OWA_RT.stateLen).fill(0);
+    const profileMsgs = (): Record<string, unknown>[] => sock.sent.filter((m) => m['t'] === 'profile');
+
+    client.sendState(sampleState, 'sunset', initialLoadout);
+    assert.equal(profileMsgs().length, 0);
+
+    client.sendState(sampleState, 'sunset');
+    assert.equal(profileMsgs().length, 0);
+
+    const updatedLoadout = 'v1|amber|1|gold|limo|xenon|1|13|enforcer';
+    client.sendState(sampleState, 'sunset', updatedLoadout);
+    assert.equal(profileMsgs().length, 1);
+    assert.deepEqual(profileMsgs()[0], {
+      t: 'profile',
+      profile: { paint: 'sunset', layout: 'lamp4', l: updatedLoadout },
+    });
+
+    client.sendState(sampleState, 'sunset', updatedLoadout);
+    assert.equal(profileMsgs().length, 1);
+
+    client.sendState(sampleState, 'midnight', updatedLoadout);
+    assert.equal(profileMsgs().length, 2);
+    assert.deepEqual(profileMsgs()[1], {
+      t: 'profile',
+      profile: { paint: 'midnight', layout: 'lamp4', l: updatedLoadout },
+    });
+
+    assert.equal(
+      client.sendEvent({ k: 'throw', tk: 'frag', ox: 1.234, oy: 2.345, oz: -3.456, vx: 12.345, vy: 5.1, vz: -9.876, cook: 0.456 }),
+      true,
+    );
+    assert.equal(
+      client.sendEvent({ k: 'tdet', tk: 'emp', x: 8.888, y: 1.111, z: -4.444, r: 11.5 }),
+      true,
+    );
+    const sentEvents = sock.sent.filter((m) => m['t'] === 'event');
+    assert.deepEqual(sentEvents[0], {
+      t: 'event',
+      e: { k: 'throw', tk: 'frag', ox: 1.23, oy: 2.35, oz: -3.46, vx: 12.35, vy: 5.1, vz: -9.88, cook: 0.46 },
+    });
+    assert.deepEqual(sentEvents[1], {
+      t: 'event',
+      e: { k: 'tdet', tk: 'emp', x: 8.89, y: 1.11, z: -4.44, r: 11.5 },
+    });
+
+    sock.emit('message', {
+      data: JSON.stringify({
+        t: 'event',
+        from: 'p2',
+        e: { k: 'throw', tk: 'smoke', ox: 5, oy: 2, oz: 6, vx: 10, vy: 4, vz: 8, cook: 0.2 },
+      }),
+    });
+    sock.emit('message', {
+      data: JSON.stringify({
+        t: 'event',
+        from: 'p2',
+        e: { k: 'tdet', tk: 'smoke', x: 15, y: 0, z: 14, r: 7.2 },
+      }),
+    });
+    assert.equal(receivedEvents.length, 2);
+    assert.equal(receivedEvents[0]?.event.k, 'throw');
+    assert.equal(receivedEvents[1]?.event.k, 'tdet');
+
+    client.close();
+  } finally {
+    if (prevWs === undefined) Reflect.deleteProperty(globalThis, 'WebSocket');
+    else Reflect.set(globalThis, 'WebSocket', prevWs);
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, 'window');
+    else Reflect.set(globalThis, 'window', prevWin);
   }
 });
