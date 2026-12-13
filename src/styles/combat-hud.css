@@ -330,6 +330,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   color: #7dffb0;
+  justify-items: end;
 }
 
 .of-lb-list {

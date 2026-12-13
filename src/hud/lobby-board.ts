@@ -1,5 +1,6 @@
 import type { MedalSummary } from '../../sim/activity-medals.ts';
 import type { CareerState } from '../../sim/career-rep.ts';
+import { createSwapText } from './swap-text.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { createCareerBoardSection } from './career-hud.ts';
@@ -129,9 +130,8 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
   const title = document.createElement('span');
   title.className = 'of-lb-title';
   title.textContent = 'MALIBU LIVE';
-  const badge = document.createElement('span');
-  badge.className = 'of-lb-badge';
-  head.append(title, badge);
+  const badge = createSwapText('of-lb-badge');
+  head.append(title, badge.element);
 
   const list = document.createElement('div');
   list.className = 'of-lb-list';
@@ -175,7 +175,7 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
-      badge.textContent = online ? `ONLINE · ${remotes.length + 1} IN MALIBU · [P] CLOSE` : 'SOLO SESSION · [P] CLOSE';
+      badge.set(online ? `ONLINE · ${remotes.length + 1} IN MALIBU · [P] CLOSE` : 'SOLO SESSION · [P] CLOSE');
       list.textContent = '';
       for (const row of rows) {
         const el = document.createElement('div');

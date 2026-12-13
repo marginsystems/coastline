@@ -25,13 +25,13 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
   return {
     step() {
       const fresh = tracker.changes();
-      if (net.state !== 'online') {
+      if (net.state === 'offline') {
         pending.length = 0;
         return;
       }
       pending.push(...fresh);
       if (pending.length > WORLD_SYNC.maxPending) pending.splice(0, pending.length - WORLD_SYNC.maxPending);
-      while (pending.length > 0) {
+      while (net.state === 'online' && pending.length > 0) {
         const next = pending[0];
         if (!next || !net.sendEvent({ k: 'prop', p: encodePropState(next) })) break;
         pending.shift();

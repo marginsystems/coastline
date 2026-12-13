@@ -9,6 +9,7 @@ import { findActiveSupplyDropTarget, type ActiveSupplyDropTarget } from '../../s
 import { THROWABLE_DEFS, type ThrowableKind } from '../../sim/throwables.ts';
 import { WEAPONS, type WeaponId } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
+import { createNetPill } from './net-pill.ts';
 import { createSniperScope } from './sniper-scope.ts';
 
 export const ONFOOT_HUD_TUNE = {
@@ -156,8 +157,10 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   const damageVignette = el('div', 'of-dmg-vignette');
   const shieldFlash = el('div', 'of-shield-flash');
   const deadBanner = el('div', 'of-dead-banner');
-  const mpBtn = el('button', 'mp-pill', 'SOLO · CONNECT MULTIPLAYER');
-  mpBtn.type = 'button';
+  const mpHandlers: (() => void)[] = [];
+  const netPill = createNetPill('SOLO · CONNECT MULTIPLAYER', () => {
+    for (const h of mpHandlers) h();
+  });
   const objectivePill = el('div', 'of-objective');
 
   const crosshair = el('div', 'of-crosshair');
@@ -241,7 +244,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
 
   bottom.append(prompt, vitals, hotbar, buildBar);
   wrap.append(crosshair, reloadRing, activeReloadBand, cookRing, hitmarker, lockHint, bottom);
-  root.append(damageVignette, shieldFlash, deadBanner, mpBtn, objectivePill, empStallPill, feed, wrap);
+  root.append(damageVignette, shieldFlash, deadBanner, netPill.element, objectivePill, empStallPill, feed, wrap);
 
   let hitTimer = 0;
   let dmgAlpha = 0;
@@ -301,11 +304,6 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let lastBandInWin = false;
   let lastBandSpent = false;
   let lastReloadResult = 'none';
-  const mpHandlers: (() => void)[] = [];
-  mpBtn.addEventListener('click', () => {
-    mpBtn.blur();
-    for (const h of mpHandlers) h();
-  });
 
   return {
     flashHit(tier) {
@@ -334,10 +332,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       while (feed.children.length > 4) feed.lastElementChild?.remove();
       window.setTimeout(() => item.remove(), 5500);
     },
-    setMultiplayerStatus(text, online) {
-      mpBtn.textContent = text;
-      mpBtn.classList.toggle('online', online);
-    },
+    setMultiplayerStatus: netPill.set,
     onToggleMultiplayer(handler) {
       mpHandlers.push(handler);
     },

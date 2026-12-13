@@ -12,7 +12,7 @@ import { MALIBU } from '../sim/world/malibu.ts';
 import { encodePropState, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
 import { createWorldSync, WORLD_SYNC } from './world-sync.ts';
 
-function fakeNet(state: 'offline' | 'online', accept = true) {
+function fakeNet(state: 'offline' | 'connecting' | 'online', accept = true) {
   const sent: OwaGameEvent[] = [];
   return { sent, net: { state, sendEvent: (e: OwaGameEvent) => { if (accept) sent.push(e); return accept; } } };
 }
@@ -204,4 +204,18 @@ test('the Main Street flagpole follows the meter driver across asymmetric steppi
   const repeat = replies.sent.shift();
   assert.ok(repeat && sender.handleEvent(repeat, rest));
   assert.equal(sender.handleEvent(launch, car), false);
+});
+
+test('a pole broken while reconnecting is reported once the link is back', () => {
+  const world = buildWorld(MALIBU);
+  const { sent, net } = fakeNet('connecting');
+  const sync = createWorldSync(world, net);
+  const lamp = world.lampPosts[7];
+  assert.ok(lamp);
+  world.lampFalls.set(lamp, createLampFall(1, 0, 10));
+  sync.step();
+  assert.equal(sent.length, 0);
+  net.state = 'online';
+  sync.step();
+  assert.equal(sent.length, 1);
 });

@@ -32,21 +32,27 @@
   z-index: 9;
   pointer-events: auto;
   cursor: pointer;
-  padding: 5px 13px;
-  border-radius: 999px;
+  overflow: hidden;
+  padding: 6px 13px;
+  border-radius: 6px;
   background: rgba(8, 10, 18, 0.62);
-  border: 1px solid rgba(243, 246, 251, 0.2);
+  border: 0;
   backdrop-filter: blur(8px);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.11em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: rgba(243, 246, 251, 0.85);
+  transition: color var(--spring-smooth-ms) var(--spring-smooth);
 }
 
-.mp-pill.online {
-  border-color: rgba(125, 255, 176, 0.65);
-  color: #7dffb0;
+.mp-pill.online { color: #7dffb0; }
+
+.mp-label {
+  justify-content: center;
+  justify-items: center;
+  transition: width var(--spring-smooth-ms) var(--spring-smooth);
 }
 
 .of-objective {

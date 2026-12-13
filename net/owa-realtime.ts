@@ -1,6 +1,7 @@
 import type { BuildKind } from '../sim/building.ts';
 import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
 import type { PoseUpdate } from './protocol.ts';
+import { CLOSE } from './reconnect.ts';
 
 export const OWA_RT = {
   version: 1,
@@ -8,6 +9,8 @@ export const OWA_RT = {
   gameSlug: 'coastline',
   world: 'malibu',
   ticketTimeoutMs: 8000,
+  shimTimeoutMs: 9000,
+  welcomeTimeoutMs: 10_000,
   sendEveryMs: 60,
   stateLen: 14,
   weaponIndexSlot: 10,
@@ -386,10 +389,16 @@ export function isOwaHostedHost(): boolean {
   }
 }
 
+function giveUpAfter(ms: number): Promise<null> {
+  return new Promise((resolve) => { window.setTimeout(() => resolve(null), ms); });
+}
+
+let guestToken: string | null = null;
+
 export async function findOwaSession(): Promise<OwaSession | null> {
   const shim = readOwaShim();
   if (shim) {
-    const reply = await shim().catch(() => null);
+    const reply = await Promise.race([shim().catch(() => null), giveUpAfter(OWA_RT.shimTimeoutMs)]);
     return isValidSession(reply);
   }
   const fromParent = await askParentForTicket();
@@ -401,11 +410,13 @@ export async function findOwaSession(): Promise<OwaSession | null> {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ game: OWA_RT.gameSlug }),
+      body: JSON.stringify(guestToken ? { game: OWA_RT.gameSlug, guest_token: guestToken } : { game: OWA_RT.gameSlug }),
       signal: AbortSignal.timeout(OWA_RT.ticketTimeoutMs),
     });
     if (!res.ok) return null;
-    return isValidSession(await res.json());
+    const reply: unknown = await res.json();
+    if (isRecord(reply) && typeof reply['guest_token'] === 'string') guestToken = reply['guest_token'];
+    return isValidSession(reply);
   } catch {
     return null;
   }
@@ -434,7 +445,8 @@ export function connectOwaRealtime(
   session: OwaSession,
   initialPaint: string,
   hooks: {
-    onState(state: 'connecting' | 'online' | 'offline'): void;
+    onOnline(): void;
+    onDrop(code: number): void;
     onWelcome?(slotIndex: number): void;
     onCount?(totalHumans: number): void;
     onPeerChange?(name: string, joined: boolean): void;
@@ -538,8 +550,9 @@ export function connectOwaRealtime(
       if (Array.isArray(list)) {
         for (const p of list) addPlayer(p);
       }
-      hooks.onState('online');
+      window.clearTimeout(welcomeTimer);
       hooks.onCount?.(remotes.size + 1);
+      hooks.onOnline();
       hooks.onWelcome?.(10 + remotes.size);
     } else if (t === 'join') {
       const added = addPlayer(msg['player']);
@@ -573,18 +586,25 @@ export function connectOwaRealtime(
   });
 
   let closed = false;
-  const handleDisconnect = (): void => {
-    if (closed) return;
+  const release = (): void => {
     closed = true;
     connected = false;
-    remotes.clear();
     reliableQueue.length = 0;
     window.clearInterval(drainTimer);
-    hooks.onState('offline');
+    window.clearTimeout(welcomeTimer);
   };
+  const handleDrop = (code: number): void => {
+    if (closed) return;
+    release();
+    remotes.clear();
+    hooks.onDrop(code);
+  };
+  const welcomeTimer = window.setTimeout(() => {
+    ws.close();
+    handleDrop(CLOSE.unknown);
+  }, OWA_RT.welcomeTimeoutMs);
 
-  ws.addEventListener('close', handleDisconnect);
-  ws.addEventListener('error', handleDisconnect);
+  ws.addEventListener('close', (event: CloseEvent) => handleDrop(event.code));
 
   return {
     get connected() { return connected; },
@@ -616,10 +636,7 @@ export function connectOwaRealtime(
       return queued;
     },
     close() {
-      closed = true;
-      connected = false;
-      reliableQueue.length = 0;
-      window.clearInterval(drainTimer);
+      release();
       ws.close();
     },
   };

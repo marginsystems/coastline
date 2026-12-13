@@ -1,6 +1,7 @@
 import { EDGE_BITS, type InputFrame } from '../sim/input.ts';
 import type { GameMode } from '../sim/game.ts';
 import { NET, parseServerMsg, type ClientMsg, type PoseUpdate, type RoomSnapshot } from './protocol.ts';
+import { CLOSE } from './reconnect.ts';
 
 export type ConnectionState = 'offline' | 'connecting' | 'online';
 
@@ -19,7 +20,7 @@ export function connectNetClient(
   url: string,
   name: string,
   initialMode: GameMode,
-  hooks: { onState(state: ConnectionState): void; onWelcome?(playerId: number): void; onChat?(from: string, text: string): void },
+  hooks: { onState(state: ConnectionState, code?: number): void; onWelcome?(playerId: number): void; onChat?(from: string, text: string): void },
 ): NetClient {
   let state: ConnectionState = 'connecting';
   let playerId: number | null = null;
@@ -27,11 +28,12 @@ export function connectNetClient(
   let lastSend = 0;
   let lastPose = 0;
   let pendingInput: InputFrame | null = null;
+  let mismatched = false;
 
-  const setState = (next: ConnectionState): void => {
+  const setState = (next: ConnectionState, code?: number): void => {
     if (state === next) return;
     state = next;
-    hooks.onState(next);
+    hooks.onState(next, code);
   };
 
   const ws = new WebSocket(url);
@@ -49,6 +51,7 @@ export function connectNetClient(
     if (!msg) return;
     if (msg.t === 'welcome') {
       if (msg.version !== NET.version) {
+        mismatched = true;
         ws.close();
         return;
       }
@@ -62,12 +65,8 @@ export function connectNetClient(
     }
   });
 
-  ws.addEventListener('close', () => {
-    setState('offline');
-  });
-
-  ws.addEventListener('error', () => {
-    setState('offline');
+  ws.addEventListener('close', (event: CloseEvent) => {
+    setState('offline', mismatched ? CLOSE.version : event.code);
   });
 
   return {

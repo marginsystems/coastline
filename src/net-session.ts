@@ -12,8 +12,10 @@ import {
   OWA_RT,
   type OwaGameEvent,
   type OwaRealtimeClient,
+  type OwaSession,
   type OwaWorldBaseline,
 } from '../net/owa-realtime.ts';
+import { CLOSE, createTicketCache, judgeDrop, RECONNECT, reconnectDelayMs, type DropVerdict } from '../net/reconnect.ts';
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
 export const NET_RAGDOLL = {
@@ -33,6 +35,14 @@ export const NET_BLEND = {
   crouchHeight: 1.12,
   standHeight: 1.78,
   wsActorIdBase: 5000,
+} as const;
+
+export const NET_STATUS = {
+  solo: 'SOLO · CONNECT MULTIPLAYER',
+  connecting: 'CONNECTING TO SERVER…',
+  reconnecting: 'RECONNECTING… · CLICK TO PLAY SOLO',
+  replaced: 'PLAYING IN ANOTHER TAB · CLICK TO PLAY HERE',
+  propHoldMs: 300,
 } as const;
 
 export function blendAngle(current: number, target: number, factor: number): number {
@@ -181,115 +191,178 @@ export function createNetSession(
   let onlineHumans = 1;
   let connectSeq = 0;
   let wsBaselineSet = false;
+  let target: string | null = null;
+  let resuming = false;
+  let replaced = false;
+  let attempts = 0;
+  let onlineAt = 0;
+  let retryTimer = 0;
+  const tickets = createTicketCache(findOwaSession, Date.now);
   const remotes = new Map<string, RemoteActorView>();
   const eventHandlers: RemoteEventHandler[] = [];
   const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
 
   const labelFor = (): string => {
-    if (state === 'connecting') return 'CONNECTING TO SERVER…';
+    if (state === 'connecting') return resuming ? NET_STATUS.reconnecting : NET_STATUS.connecting;
     if (state === 'online') {
       return `ONLINE · ${onlineHumans} PLAYER${onlineHumans === 1 ? '' : 'S'} · CLICK TO LEAVE`;
     }
-    return 'SOLO · CONNECT MULTIPLAYER';
+    return replaced ? NET_STATUS.replaced : NET_STATUS.solo;
   };
 
   const notify = (): void => {
     onStatus(labelFor(), state === 'online');
   };
 
-  const disconnect = (): void => {
+  const dropLink = (): void => {
     connectSeq++;
+    window.clearTimeout(retryTimer);
     client?.close();
     client = null;
     owaClient?.close();
     owaClient = null;
-    state = 'offline';
     onlineHumans = 1;
     wsBaselineSet = false;
     remotes.clear();
+  };
+
+  const goOffline = (): void => {
+    dropLink();
+    resuming = false;
+    state = 'offline';
     notify();
+  };
+
+  const disconnect = (): void => {
+    replaced = false;
+    goOffline();
+  };
+
+  const retryLater = (verdict: DropVerdict): void => {
+    dropLink();
+    resuming = true;
+    state = 'connecting';
+    notify();
+    const seq = connectSeq;
+    retryTimer = window.setTimeout(() => {
+      if (seq === connectSeq) openLink(seq);
+    }, reconnectDelayMs(attempts, verdict, Math.random()));
+    attempts++;
+  };
+
+  const handleDrop = (code: number): void => {
+    const verdict = judgeDrop(code);
+    if (state === 'online') {
+      if (Date.now() - onlineAt >= RECONNECT.stableMs) attempts = 0;
+    } else if (!resuming) {
+      goOffline();
+      return;
+    }
+    if (verdict === 'stop') {
+      replaced = code === CLOSE.replaced;
+      goOffline();
+      return;
+    }
+    if (verdict === 'renew') tickets.forget();
+    retryLater(verdict);
+  };
+
+  const handleOnline = (): void => {
+    state = 'online';
+    onlineAt = Date.now();
+    notify();
+  };
+
+  const handleWelcome = (slot: number): void => {
+    if (!resuming) onWelcome?.(slot);
+    resuming = true;
   };
 
   const connectDirect = (url: string, seq: number): void => {
     try {
       const created = connectNetClient(url, playerName, 'freeroam', {
-        onState(next) {
+        onState(next, code) {
           if (seq !== connectSeq || client !== created) return;
-          state = next;
-          if (next === 'offline') {
-            onlineHumans = 1;
-            wsBaselineSet = false;
-            remotes.clear();
-          }
-          notify();
+          if (next === 'online') handleOnline();
+          else if (next === 'offline') handleDrop(code ?? CLOSE.unknown);
         },
         onWelcome(id) {
           if (seq !== connectSeq || client !== created) return;
-          onWelcome?.(id);
+          handleWelcome(id);
         },
       });
       client = created;
     } catch {
-      state = 'offline';
-      notify();
+      goOffline();
     }
   };
 
-  const connect = (url?: string): void => {
-    disconnect();
-    const seq = ++connectSeq;
-    state = 'connecting';
-    notify();
-    if (url || initialUrl) {
-      connectDirect(url ?? defaultLocalUrl, seq);
+  const connectOwa = (session: OwaSession, seq: number): void => {
+    const created = connectOwaRealtime(session, 'cobalt', {
+      onOnline() {
+        if (seq !== connectSeq || owaClient !== created) return;
+        handleOnline();
+      },
+      onDrop(code) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        handleDrop(code);
+      },
+      onWelcome(slot) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        handleWelcome(slot);
+      },
+      onCount(total) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        onlineHumans = total;
+        notify();
+      },
+      onPeerChange(name, joined) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        onPeerChange?.(name, joined);
+      },
+      onEvent(fromId, fromName, event) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        for (const h of eventHandlers) h(fromId, fromName, event);
+      },
+      onWorld(world) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        for (const h of worldHandlers) h(world);
+      },
+    }, layout);
+    owaClient = created;
+  };
+
+  const openLink = (seq: number): void => {
+    if (target) {
+      connectDirect(target, seq);
       return;
     }
-    void findOwaSession().then((session) => {
+    void tickets.get().then((session) => {
       if (seq !== connectSeq) return;
       if (session) {
-        const created = connectOwaRealtime(session, 'cobalt', {
-          onState(next) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            state = next;
-            if (next === 'offline') {
-              onlineHumans = 1;
-              remotes.clear();
-            }
-            notify();
-          },
-          onWelcome(slot) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            onWelcome?.(slot);
-          },
-          onCount(total) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            onlineHumans = total;
-            notify();
-          },
-          onPeerChange(name, joined) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            onPeerChange?.(name, joined);
-          },
-          onEvent(fromId, fromName, event) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            for (const h of eventHandlers) h(fromId, fromName, event);
-          },
-          onWorld(world) {
-            if (seq !== connectSeq || owaClient !== created) return;
-            for (const h of worldHandlers) h(world);
-          },
-        }, layout);
-        owaClient = created;
+        connectOwa(session, seq);
         return;
       }
       const host = window.location.hostname.toLowerCase();
       if (host === 'localhost' || host === '127.0.0.1') {
-        connectDirect(defaultLocalUrl, seq);
+        target = defaultLocalUrl;
+        connectDirect(target, seq);
       } else {
-        state = 'offline';
-        notify();
+        handleDrop(CLOSE.unknown);
       }
     });
+  };
+
+  const connect = (url?: string): void => {
+    dropLink();
+    tickets.forget();
+    target = url ?? initialUrl;
+    resuming = false;
+    replaced = false;
+    attempts = 0;
+    state = 'connecting';
+    notify();
+    openLink(connectSeq);
   };
 
   if (initialUrl || isOwaHostedHost()) connect(initialUrl ?? undefined);
@@ -357,6 +430,7 @@ export function createNetSession(
     },
     sendEvent(event) {
       if (state !== 'online' || !owaClient) return false;
+      if (event.k === 'prop' && Date.now() - onlineAt < NET_STATUS.propHoldMs) return false;
       return owaClient.sendEvent(event);
     },
     onEvent(handler) {
