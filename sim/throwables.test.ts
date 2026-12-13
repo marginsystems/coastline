@@ -230,3 +230,19 @@ test('isSegmentBlockedBySmoke detects line-of-sight intersections and ignores mi
   assert.equal(isSegmentBlockedBySmoke(0, 1.5, 0, 0, 1.5, 20, [expiredCloud]), false);
   assert.equal(isSegmentBlockedBySmoke(0, 1.5, 0, 0, 1.5, 20, []), false);
 });
+
+test('visualOnly throwables fly along the arc and expire without detonating or spawning smoke', () => {
+  const world = flatWorld();
+  const state = createThrowableState();
+  spawnThrowable(state, 5002, 'Remote', 'frag', { x: 0, y: 1.5, z: 0 }, { x: 0, y: 2, z: 8 }, 2.3, true);
+  spawnThrowable(state, 5002, 'Remote', 'smoke', { x: 4, y: 1.5, z: 0 }, { x: 0, y: 1, z: 4 }, 1.2, true);
+
+  const mid = stepThrowables(state, world, 0.2);
+  assert.equal(state.projectiles.length, 2);
+  assert.equal(mid.some((e) => e.kind === 'throwable-detonate'), false);
+
+  const end = stepThrowables(state, world, 1.0);
+  assert.equal(state.projectiles.length, 0);
+  assert.equal(state.clouds.length, 0);
+  assert.equal(end.some((e) => e.kind === 'throwable-detonate'), false);
+});

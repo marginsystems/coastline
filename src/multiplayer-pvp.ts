@@ -341,7 +341,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
   const incomingBoomTimes = new Map<string, number>();
   const incomingThrowTimes = new Map<string, number>();
   const incomingDetTimes = new Map<string, number>();
-  const recentRemoteDets: { readonly ownerId: number; readonly kind: 'frag' | 'smoke' | 'emp'; readonly x: number; readonly z: number; readonly at: number; source: 'local' | 'unmatched' | 'matched' }[] = [];
+  const recentRemoteDets: { readonly ownerId: number; readonly kind: 'frag' | 'smoke' | 'emp'; readonly x: number; readonly z: number; readonly at: number }[] = [];
   const pruneRemoteDets = (now: number): void => {
     for (let i = recentRemoteDets.length - 1; i >= 0; i--) {
       const rec = recentRemoteDets[i];
@@ -487,13 +487,8 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           vz: evt.vz,
           cook: evt.cookSeconds ?? 0,
         });
-      } else if (evt.kind === 'throwable-detonate') {
-        if (evt.ownerId === 1) {
-          deps.net.sendEvent({ k: 'tdet', tk: evt.throwable, x: evt.x, y: evt.y, z: evt.z, r: evt.radius });
-        } else if (evt.ownerId >= NET_BLEND.wsActorIdBase) {
-          recentRemoteDets.push({ ownerId: evt.ownerId, kind: evt.throwable, x: evt.x, z: evt.z, at: performance.now(), source: 'local' });
-          if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
-        }
+      } else if (evt.kind === 'throwable-detonate' && evt.ownerId === 1) {
+        deps.net.sendEvent({ k: 'tdet', tk: evt.throwable, x: evt.x, y: evt.y, z: evt.z, r: evt.radius });
       }
     },
     stepVehicleRams(heroVeh, isDriving, remotes, dt) {
@@ -703,12 +698,9 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const lastThrow = incomingThrowTimes.get(fromId) ?? -Infinity;
         if (!validateIncomingRemoteThrow(sender, event, now, lastThrow, activeRemoteCount)) return;
         incomingThrowTimes.set(fromId, now);
-        pruneRemoteDets(now);
-        const unmatched = recentRemoteDets.find((d) => d.source === 'unmatched' && d.ownerId === sender.id && d.kind === event.tk);
-        if (unmatched) { unmatched.source = 'matched'; return; }
         spawnThrowable(
           deps.sim.throwables, sender.id, fromName, event.tk,
-          { x: event.ox, y: event.oy, z: event.oz }, { x: event.vx, y: event.vy, z: event.vz }, event.cook,
+          { x: event.ox, y: event.oy, z: event.oz }, { x: event.vx, y: event.vy, z: event.vz }, event.cook, true,
         );
       } else if (event.k === 'tdet') {
         if (!sender) return;
@@ -716,13 +708,11 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (now - lastDet < MP_SYNC.remoteThrowCooldownMs) return;
         if (Math.hypot(sender.player.x - event.x, sender.player.z - event.z) > PVP_RULES.remoteDetMaxSenderDist) return;
         pruneRemoteDets(now);
-        const localDet = recentRemoteDets.find((d) => d.source === 'local' && d.ownerId === sender.id && d.kind === event.tk);
-        if (localDet) { localDet.source = 'matched'; return; }
         if (recentRemoteDets.some((d) => d.ownerId === sender.id && d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) return;
         const inFlightIdx = deps.sim.throwables.projectiles.findIndex((p) => p.ownerId === sender.id && p.kind === event.tk);
         if (inFlightIdx >= 0) deps.sim.throwables.projectiles.splice(inFlightIdx, 1);
         incomingDetTimes.set(fromId, now);
-        recentRemoteDets.push({ ownerId: sender.id, kind: event.tk, x: event.x, z: event.z, at: now, source: inFlightIdx >= 0 ? 'matched' : 'unmatched' });
+        recentRemoteDets.push({ ownerId: sender.id, kind: event.tk, x: event.x, z: event.z, at: now });
         if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
         deps.dispatchEvents([{
           kind: 'throwable-detonate',

@@ -91,6 +91,7 @@ export interface ActiveThrowable {
   bounces: number;
   settled: boolean;
   spin: number;
+  readonly visualOnly?: boolean;
 }
 
 export interface SmokeCloud {
@@ -272,6 +273,7 @@ export function spawnThrowable(
   origin: Vec3,
   vel: Vec3,
   cookSeconds = 0,
+  visualOnly = false,
 ): ActiveThrowable {
   const def = THROWABLE_DEFS[kind];
   const safeCook = Math.max(0, cookSeconds);
@@ -296,6 +298,7 @@ export function spawnThrowable(
     bounces: 0,
     settled: false,
     spin: 0,
+    ...(visualOnly ? { visualOnly: true } : {}),
   };
   state.projectiles.push(item);
   return item;
@@ -435,6 +438,7 @@ export function stepThrowables(
     p.fuse -= dt;
 
     if (p.fuse <= 0) {
+      if (p.visualOnly) continue;
       events.push({
         kind: 'throwable-detonate',
         id: p.id,
