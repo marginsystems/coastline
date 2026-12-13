@@ -14,6 +14,11 @@ export const STREET_REALISM = {
   seed: 4131,
 } as const;
 
+export const WALK_HEAD = {
+  y: 1.93, pitch: 0.354, depth: 0.136, width: 0.742, height: 0.452, pole: 0.054,
+  foot: 0.096, footing: 0.22, rear: 0.137, hood: 0.241, call: 0.183,
+} as const;
+
 export const SIDEWALK = {
   cell: 5, gap: 0.055, treeWell: 0.72, palmRadius: 0.46, palmHeight: 9,
   meter: [0.155, 1.52, 0.124], bench: [0.87, 0.93, 0.33], newsbox: [0.24, 1.04, 0.24],

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { knockLoose, looseBox, toppleSpeed, LOOSE_PROPS, type Knockable } from '../../../sim/world/loose-props.ts';
+import { knockLoose, looseBox, looseShapes, toppleSpeed, LOOSE_PROPS, type Knockable } from '../../../sim/world/loose-props.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { openingFrontPoint } from '../../../sim/world/latigo-opening.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
@@ -42,6 +42,13 @@ test('the rendered pose of a toppled prop matches its collider box', () => {
     const box = looseBox(prop, motion);
     assert.ok(centre.distanceTo(new THREE.Vector3(box.centre.x, box.centre.y, box.centre.z)) < 1e-6);
     const up = new THREE.Vector3(0, 1, 0).transformDirection(pose);
+    if (prop.kind === 'loose' && prop.model === 'walk-signal') {
+      const parts = looseShapes(prop, motion);
+      assert.ok(up.y >= 0 && up.y < 0.28, 'the projecting head stops the pole just short of horizontal');
+      assert.ok(parts.every(part => part.bounds.minY >= prop.y - 1e-6));
+      assert.ok(parts.filter(part => Math.abs(part.bounds.minY - prop.y) < 1e-6).length >= 2);
+      continue;
+    }
     assert.ok(Math.abs(up.y) < 1e-6, 'a toppled prop lies on its side');
     assert.ok(centre.y >= prop.y + Math.min(prop.halfWidth, prop.halfLength) - 1e-6, 'a toppled prop rests on the ground, not in it');
   }

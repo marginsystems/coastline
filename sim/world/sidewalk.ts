@@ -1,6 +1,6 @@
 import { PARK_PATH } from './park-paths.ts';
 import { guideAssembly, highwayRails } from './highway-rails.ts';
-import { SIDEWALK } from './street-dimensions.ts';
+import { SIDEWALK, WALK_HEAD } from './street-dimensions.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { DRIFT_ZONES, type DriftGateDef } from '../drift-zones.ts';
 import { SPEED_TRAPS } from '../speed-traps.ts';
@@ -53,10 +53,28 @@ function body(model: LooseModel, { x, y, z, yaw }: DrainInletSpec, [halfWidth, h
   return { kind: 'loose', model, x, y, z, yaw, halfWidth, height, halfLength };
 }
 
+function walkAssembly(prop: LooseProp, side: number): LooseProp {
+  const { pole, y, width, height, pitch, depth, rear, hood, foot, footing, call } = WALK_HEAD;
+  const centre = prop.height / 2;
+  const tip = side * pitch / 2;
+  return {
+    ...prop,
+    sweepRadius: M.hypot(prop.height, width) + hood + foot,
+    parts: [
+      { x: 0, y: footing / 2 - centre, z: 0, size: [2 * foot, footing, 2 * foot] },
+      { x: 0, y: y / 2 - centre, z: 0, size: [2 * pole, y, 2 * pole] },
+      { x: side * call / 2, y: 1.035 - centre, z: 0, size: [call, 0.23, 0.18] },
+      { x: side * 0.064, y: 1.334 - centre, z: 0, size: [0.026, 0.3, 0.19] },
+      { x: side * (rear - depth) / 2, y: y - centre, z: tip, size: [rear + depth, height, width] },
+      { x: -side * (hood + depth) / 2, y: y + 0.21 - centre, z: tip, size: [hood - depth, 0.024, 0.72] },
+    ],
+  };
+}
+
 function crossingFixtures(world: PlacementWorld, crossings: readonly Crossing[]) {
   const signals = crossings.map((point) => [1, -1].map((side) => {
     const at = crossingPoint(point, side * (point.road.halfWidth + SIGNAL_MAST.verge), -side * SIDEWALK.signalAlong);
-    return body('walk-signal', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.pedestrian);
+    return walkAssembly(body('walk-signal', { ...at, y: 0, yaw: M.atan2(point.tx, point.tz) }, SIDEWALK.pedestrian), side);
   }));
   const guide = (point: Crossing, lateral: number, along: number) => {
     const at = crossingPoint(point, lateral, along - Math.sign(along) * SIDEWALK.guideOffset);

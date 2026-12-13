@@ -2,6 +2,7 @@ import type { Release } from './detached.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { orientedBox, type OrientedBox, type Rotation } from './oriented-box.ts';
+import { WALK_HEAD } from './street-dimensions.ts';
 import { hullReach } from './vehicle-contact.ts';
 
 export const LOOSE_PROPS = {
@@ -154,9 +155,10 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
     const long = Math.max(prop.halfLength, prop.halfWidth);
     const short = Math.min(prop.halfLength, prop.halfWidth);
     const guide = prop.kind === 'loose' && prop.model === 'guide-sign';
-    const broad = guide || long * 2 > prop.height * LOOSE_PROPS.unstableAspect && long > short * LOOSE_PROPS.unstableAspect;
+    const walk = prop.kind === 'loose' && prop.model === 'walk-signal';
+    const broad = guide || walk || long * 2 > prop.height * LOOSE_PROPS.unstableAspect && long > short * LOOSE_PROPS.unstableAspect;
     const turn = broad ? M.PI : M.PI / 2;
-    const offset = !guide && broad && long === prop.halfLength ? M.PI / 2 : 0;
+    const offset = walk || (!guide && broad && long === prop.halfLength) ? M.PI / 2 : 0;
     const angle = M.atan2(motion.fallX, motion.fallZ) - motion.yaw - offset;
     const settle = dt / Math.max(dt, LOOSE_PROPS.toppleSeconds - motion.elapsed + dt);
     motion.yaw += (angle - Math.round(angle / turn) * turn) * settle;
@@ -182,12 +184,22 @@ function multiply(a: Rotation, b: Rotation): Rotation {
 }
 
 export function looseBox(prop: Knockable, motion?: LooseMotion): OrientedBox {
-  const tilt = motion ? looseTilt(motion) : 0;
+  let tilt = motion ? looseTilt(motion) : 0;
   const yaw = motion?.yaw ?? prop.yaw;
   const halfHeight = prop.height / 2;
   const spin: Rotation = { x: 0, y: M.sin(yaw / 2), z: 0, w: M.cos(yaw / 2) };
   if (!motion) return orientedBox({ x: prop.x, y: prop.y + halfHeight, z: prop.z }, spin, prop.halfWidth, halfHeight, prop.halfLength);
-  const reach = hullReach({ yaw, halfWidth: prop.halfWidth, halfLength: prop.halfLength }, motion.fallX, motion.fallZ);
+  let reach = hullReach({ yaw, halfWidth: prop.halfWidth, halfLength: prop.halfLength }, motion.fallX, motion.fallZ);
+  if (prop.kind === 'loose' && prop.model === 'walk-signal' && prop.parts && tilt > 0) {
+    const dx = M.cos(yaw) * motion.fallX - M.sin(yaw) * motion.fallZ;
+    const dz = M.sin(yaw) * motion.fallX + M.cos(yaw) * motion.fallZ;
+    reach = WALK_HEAD.foot * (Math.abs(dx) + Math.abs(dz));
+    for (const { x, y, z, size } of prop.parts) {
+      const overhang = x * dx + z * dz + (Math.abs(dx) * size[0] + Math.abs(dz) * size[2]) / 2 - reach;
+      const bottom = halfHeight + y - size[1] / 2;
+      if (overhang > 0 && bottom > WALK_HEAD.footing) tilt = Math.min(tilt, M.atan2(bottom, overhang));
+    }
+  }
   const along = reach - reach * M.cos(tilt) + halfHeight * M.sin(tilt);
   let up = reach * M.sin(tilt) + halfHeight * M.cos(tilt);
   if (prop.kind === 'loose' && prop.model === 'guide-sign' && prop.parts) {

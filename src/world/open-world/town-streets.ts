@@ -1,3 +1,4 @@
+import { crossingBatch } from './walk-head.ts';
 import { GUIDE } from '../../../sim/world/highway-rails.ts';
 import { guidePaint, guidePanels } from './guide-panels.ts';
 import { guardrailRuns } from './guardrail.ts';
@@ -28,7 +29,6 @@ const STREET = {
   visorLength: 0.23,
   visorShade: 0x262721,
   pushButton: 0xd2a048,
-  buttonHeight: 1.05,
   gasket: 0x1b1b17,
   signWidth: GUIDE.width,
   signHeight: GUIDE.height,
@@ -66,62 +66,6 @@ const part = (point: Crossing, t: number, s: number, y: number, size: BoxPlaceme
   { ...crossingPoint(point, t, s), y, yaw: yawAt(point) + turn, size }
 );
 
-function walkTexture(walk: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('pedestrian signals need a 2d canvas');
-  ctx.fillStyle = '#151714';
-  ctx.fillRect(0, 0, 64, 64);
-  const ink = walk ? '#e6f3df' : '#f5752d';
-  ctx.strokeStyle = ctx.fillStyle = ink;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  if (walk) {
-    ctx.ellipse(34, 11, 4, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(31, 22); ctx.lineTo(28, 38); ctx.lineTo(17, 54);
-    ctx.moveTo(28, 38); ctx.lineTo(39, 43); ctx.lineTo(45, 55);
-    ctx.moveTo(31, 22); ctx.lineTo(21, 28); ctx.lineTo(16, 38);
-    ctx.moveTo(31, 23); ctx.lineTo(40, 32); ctx.lineTo(46, 31);
-  } else {
-    ctx.roundRect(22, 30, 24, 19, 6);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(22, 38); ctx.lineTo(16, 29);
-    for (const [x, y] of [[24, 17], [31, 12], [38, 14], [45, 21]] as const) {
-      ctx.moveTo(x, 36);
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.stroke();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function countdownMaterial(digit: number): THREE.MeshBasicMaterial {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('pedestrian countdown requires 2d canvas');
-  ctx.fillStyle = '#141512';
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = '#ef872f';
-  ctx.font = 'bold 51px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(digit), 32, 34);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map, toneMapped: false });
-}
-
 function mastBladeTexture(label: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -145,11 +89,8 @@ function mastBladeTexture(label: string): THREE.CanvasTexture {
 }
 
 interface SignalFaces {
-  readonly walkers: readonly { pole: number; head: number; button: number }[];
   readonly masts: readonly { mast: SignalMast; headIndex: number; visorIndex: number; backplateIndex: number; mastIndex: number; bladeMesh?: THREE.Mesh }[];
   readonly light: readonly THREE.InstancedMesh[];
-  readonly pedestrian: readonly THREE.InstancedMesh[];
-  readonly countdown: THREE.InstancedMesh;
 }
 
 function facingPlanes(geometry: THREE.BufferGeometry, poses: readonly BoxPlacement[], material: THREE.Material): THREE.InstancedMesh {
@@ -161,7 +102,7 @@ function facingPlanes(geometry: THREE.BufferGeometry, poses: readonly BoxPlaceme
   return mesh;
 }
 
-function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPlacement[], heads: BoxPlacement[], backplates: BoxPlacement[], supports: SignalMast[], visors: BoxPlacement[], buttons: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], walking: readonly THREE.Material[], lensMaterials: readonly THREE.Material[], digits: readonly THREE.Material[], mastBladeGeo: THREE.BufferGeometry, mastBladeMats: Map<string, THREE.MeshStandardMaterial[]>, bladeEdgeMat: THREE.MeshStandardMaterial): SignalFaces {
+function signalFaces(point: Crossing, masts: readonly SignalMast[], heads: BoxPlacement[], backplates: BoxPlacement[], supports: SignalMast[], visors: BoxPlacement[], group: THREE.Group, overlays: THREE.Object3D[], lensMaterials: readonly THREE.Material[], mastBladeGeo: THREE.BufferGeometry, mastBladeMats: Map<string, THREE.MeshStandardMaterial[]>, bladeEdgeMat: THREE.MeshStandardMaterial): SignalFaces {
   const bladeName = point.road.name.replace(/Street/i, 'St').replace(/Highway/i, 'Hwy');
   let bladeMats = mastBladeMats.get(bladeName);
   if (!bladeMats) {
@@ -205,20 +146,6 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
     visors.push(...mast.lenses);
     return placement;
   });
-  const pedestrian: BoxPlacement[] = [], timers: BoxPlacement[] = [];
-  const walkers = [];
-  for (const side of [-1, 1]) {
-    walkers.push({ pole: poles.length, head: heads.length, button: buttons.length });
-    const vergeSide = -side;
-    const verge = (point.road.halfWidth + SIGNAL_MAST.verge) * vergeSide;
-    const walkFacing = vergeSide > 0 ? -Math.PI / 2 : Math.PI / 2;
-    heads.push(part(point, verge, -vergeSide * 0.55, 1.93, [0.75, 0.49, 0.38], Math.PI / 2));
-    poles.push(part(point, verge, -vergeSide * SIDEWALK.signalAlong, 0.92, [0.12, 1.84, 0.12]));
-    pedestrian.push(part(point, verge - vergeSide * 0.21, -vergeSide * SIDEWALK.signalAlong, 1.93, [1, 1, 1], walkFacing));
-    timers.push(part(point, verge - vergeSide * 0.21, -vergeSide * 0.39, 1.93, [1, 1, 1], walkFacing));
-    heads.push(part(point, verge - vergeSide * 0.085, -vergeSide * SIDEWALK.signalAlong, STREET.buttonHeight, [0.12, 0.24, 0.185]));
-    buttons.push(part(point, verge - vergeSide * 0.17, -vergeSide * SIDEWALK.signalAlong, STREET.buttonHeight, [0.047, 0.113, 0.106]));
-  }
   const light = SIGNAL_MAST.lenses.map((index) => {
     const poses = masts.flatMap((mast) => mast.lenses.slice(index, index + 1));
     const mesh = facingPlanes(new THREE.PlaneGeometry(SIGNAL_OPTICS.span, SIGNAL_OPTICS.span), poses, lensMaterials[index] ?? new THREE.MeshBasicMaterial());
@@ -229,13 +156,7 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], poles: BoxPl
     group.add(mesh);
     return mesh;
   });
-  const viewer = walking.map((material) => facingPlanes(new THREE.PlaneGeometry(0.33, 0.37), pedestrian, material));
-  const digit = digits[0] ?? new THREE.MeshBasicMaterial();
-  const countdown = facingPlanes(new THREE.PlaneGeometry(0.29, 0.36), timers, digit);
-  countdown.visible = false;
-  group.add(...viewer, countdown);
-  overlays.push(...viewer, countdown);
-  return { walkers, masts: mounted, light, pedestrian: viewer, countdown };
+  return { masts: mounted, light };
 }
 
 export function buildTownStreets(world: World, crossings: readonly Crossing[], bridge: Crossing | null): {
@@ -244,16 +165,14 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   update(seconds: number): void; shelter(x: number, z: number): number;
 } {
   const group = new THREE.Group();
-  const markings: BoxPlacement[] = [], poles: BoxPlacement[] = [], heads: BoxPlacement[] = [], concrete: BoxPlacement[] = [];
+  const markings: BoxPlacement[] = [], heads: BoxPlacement[] = [], concrete: BoxPlacement[] = [];
   const backplates: BoxPlacement[] = [], supports: SignalMast[] = [];
   const mastBladeGeo = new THREE.BoxGeometry(1.78, 0.42, 0.045);
   const bladeEdgeMat = new THREE.MeshStandardMaterial({ color: 0x164231, roughness: 0.5, metalness: 0.25 });
   const mastBladeMats = new Map<string, THREE.MeshStandardMaterial[]>();
   const overlays: THREE.Object3D[] = [];
-  const utility: BoxPlacement[] = [], visors: BoxPlacement[] = [], buttons: BoxPlacement[] = [], tactile: BoxPlacement[] = [];
+  const utility: BoxPlacement[] = [], visors: BoxPlacement[] = [], tactile: BoxPlacement[] = [];
   const drains: BoxPlacement[] = [];
-  const walking = [false, true].map((walk) => new THREE.MeshBasicMaterial({ map: walkTexture(walk), toneMapped: false }));
-  const digits = Array.from({ length: TOWN.clearSeconds + 1 }, (_, digit) => countdownMaterial(digit));
   const signalColours = SIGNAL_OPTICS.colour.map((_, index) => ({
     bright: signalMaterial(index, true),
     dark: signalMaterial(index, false),
@@ -329,8 +248,8 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
       const destination = index === 0 ? 'HARBOR DISTRICT' : index === 1 ? 'DOWNTOWN' : 'CIVIC CENTER';
       signage(point, point.road.name.toUpperCase(), destination, border, s, STREET.signY, STREET.streetSupports);
     }
-    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], poles, heads, backplates, supports, visors, buttons,
-      group, overlays, walking, signalColours.map((colour) => colour.dark), digits, mastBladeGeo, mastBladeMats, bladeEdgeMat);
+    return signalFaces(point, world.scenery.signalMasts.get(point.road.id) ?? [], heads, backplates, supports, visors,
+      group, overlays, signalColours.map((colour) => colour.dark), mastBladeGeo, mastBladeMats, bladeEdgeMat);
   });
   const viaduct = bridge ? buildViaduct(bridge) : null;
   if (bridge && viaduct) {
@@ -361,10 +280,9 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const visorGeometry = new THREE.CylinderGeometry(SIGNAL_OPTICS.radius * 1.17, SIGNAL_OPTICS.radius * 1.17, STREET.visorLength, 12, 1, true, -STREET.visorArc / 2, STREET.visorArc);
   visorGeometry.rotateX(-Math.PI / 2).translate(0, 0, STREET.visorLength * 0.46);
   const visorBatch = facingPlanes(visorGeometry, visors, new THREE.MeshStandardMaterial({ color: STREET.visorShade, roughness: 0.69, side: THREE.DoubleSide }));
-  const fittings = boxes([...buttons, ...tactile], new THREE.MeshStandardMaterial({ color: STREET.pushButton, roughness: 0.78 }));
+  const fittings = boxes(tactile, new THREE.MeshStandardMaterial({ color: STREET.pushButton, roughness: 0.78 }));
   fittings.receiveShadow = true;
   const covers = boxes(utility, new THREE.MeshStandardMaterial({ color: STREET.utilityCover, roughness: 0.78, metalness: 0.4 }));
-  const frames = boxes(poles, streetMetal);
   const signBackings = boxes(sheet, signBackingMetal);
   signBackings.geometry.dispose();
   signBackings.geometry = shell;
@@ -372,9 +290,6 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
   const backplateBatch = boxes(backplates, new THREE.MeshStandardMaterial({ color: STREET.backplateBorder, roughness: 0.42, metalness: 0.12 }));
   const steel = signalSteel(supports);
   group.add(steel.shafts, steel.covers, steel.anchors, ...steel.arms.values());
-  frames.geometry.dispose();
-  frames.geometry = new THREE.CylinderGeometry(0.45, 0.5, 1, 10);
-  frames.castShadow = frames.receiveShadow = true;
   signBackings.castShadow = signBackings.receiveShadow = true;
   housings.castShadow = housings.receiveShadow = true;
   backplateBatch.castShadow = backplateBatch.receiveShadow = true;
@@ -426,20 +341,11 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     group.add(mesh);
     return { mesh, origin: world.scenery.sidewalk.guides[i] };
   });
-  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), frames, signBackings, housings, backplateBatch, ...signs);
+  group.add(paint, cement, covers, fittings, visorBatch, boxes(drains, new THREE.MeshStandardMaterial({ color: STREET.gasket, roughness: 0.91 })), signBackings, housings, backplateBatch, ...signs);
   const loose = propInstances(world);
   group.add(guardrailRuns(world, loose));
-  faces.forEach((face, i) => {
-    face.walkers.forEach(({ pole, head, button }, side) => {
-      const prop = world.scenery.sidewalk.signals[i]?.[side];
-      if (!prop) return;
-      loose.bind(prop, frames, pole);
-      loose.bind(prop, housings, head);
-      loose.bind(prop, housings, head + 1);
-      loose.bind(prop, fittings, button);
-      for (const overlay of [...face.pedestrian, face.countdown]) loose.bind(prop, overlay, side);
-    });
-  });
+  const walks = crossingBatch(world, crossings, loose);
+  group.add(walks.mesh);
   boards.forEach((index, i) => {
     const prop = world.scenery.sidewalk.guides[i], face = signs[index], mount = mounts[i]?.mesh;
     if (!prop || !face || !mount) return;
@@ -505,10 +411,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
           const colour = signalColours[j];
           if (colour) lens.material = j === light ? colour.bright : colour.dark;
         });
-        face.pedestrian.forEach((sign, j) => { sign.visible = j === 1 ? indicator.walk : indicator.stop; });
-        face.countdown.visible = indicator.countdown > 0;
-        const digit = digits[indicator.countdown];
-        if (digit) face.countdown.material = digit;
+        walks.show(i, indicator);
       });
     },
     shelter(x, z) {
