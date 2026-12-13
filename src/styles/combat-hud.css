@@ -265,6 +265,12 @@
   color: #cffafe;
 }
 
+.of-waypoint[data-kind='event'] {
+  border-color: rgba(251, 191, 36, 0.92);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.34);
+}
+
 .of-waypoint.show {
   opacity: 0.94;
 }

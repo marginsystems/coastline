@@ -47,6 +47,9 @@ export const MINIMAP = {
   chestColour: '#facc15',
   chestSpecialColour: '#fef9c3',
   chestSizeScale: 0.68,
+  eventColour: '#fbbf24',
+  eventFlashColour: '#fef08a',
+  eventSizeScale: 1.18,
   rampColour: '#34d399',
   rampSizeScale: 0.86,
   rampTriWidth: 0.92,
@@ -98,7 +101,7 @@ export interface MinimapPursuitOverlay {
 export interface MapDot {
   readonly x: number;
   readonly z: number;
-  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar' | 'drift' | 'chest' | 'ramp';
+  readonly kind: 'cop' | 'friend' | 'bot' | 'drop' | 'car' | 'bounty' | 'checkpoint' | 'radar' | 'drift' | 'chest' | 'ramp' | 'event';
   readonly flash: boolean;
   readonly pinToRim?: boolean;
 }
@@ -467,9 +470,12 @@ export function createWorldHud(world: World): WorldHud {
         mark.kind === 'drop' ||
         mark.kind === 'bounty' ||
         mark.kind === 'checkpoint' ||
-        mark.kind === 'car';
+        mark.kind === 'car' ||
+        mark.kind === 'event';
       const pos = shouldPin ? clampMinimapObjective(view.x, view.z, mark.x, mark.z, rimRadius) : mark;
-      if (mark.kind === 'drop') {
+      if (mark.kind === 'event') {
+        diamond(pos.x, pos.z, mark.flash && blink ? MINIMAP.eventFlashColour : MINIMAP.eventColour, MINIMAP.garageSize * MINIMAP.eventSizeScale);
+      } else if (mark.kind === 'drop') {
         diamond(pos.x, pos.z, blink ? '#fde047' : '#f59e0b', MINIMAP.garageSize);
       } else if (mark.kind === 'car') {
         diamond(pos.x, pos.z, '#38bdf8', MINIMAP.garageSize * 0.9);

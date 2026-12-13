@@ -18,7 +18,7 @@ export const COMBAT_IND = {
 } as const;
 
 export interface WaypointTarget {
-  readonly kind: 'drop' | 'bounty' | 'sprint' | 'drift' | 'gps';
+  readonly kind: 'drop' | 'bounty' | 'sprint' | 'drift' | 'gps' | 'event';
   readonly label: string;
   readonly x: number;
   readonly y: number;
