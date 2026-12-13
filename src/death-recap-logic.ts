@@ -55,7 +55,9 @@ export function resolveSimAttacker(
     };
   }
 
-  const matchedRemote = remotes.find((r) => (attackerId > 0 && r.id === attackerId) || r.name === cleanName);
+  const matchedRemote = attackerId > 0
+    ? remotes.find((r) => r.id === attackerId)
+    : remotes.find((r) => r.name === cleanName);
   if (matchedRemote) {
     const isExplosion = weaponLower.includes('explos') || weaponLower.includes('frag');
     const remoteKey = matchedRemote.owaId

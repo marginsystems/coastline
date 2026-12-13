@@ -6,7 +6,6 @@ export const DEATH_RECAP = {
   windowSeconds: 8,
   maxEntries: 6,
   maxHitLog: 12,
-  overflowBucketHz: 10,
   freezeSeconds: 0.45,
   panSeconds: 1.35,
   minHoldSeconds: 1.0,
@@ -399,8 +398,7 @@ export function recordIncomingDamage(ledger: DamageLedger, sample: IncomingHitSa
     if (evicted) {
       const target = findEntry(ledger.entries, evicted.attackerKey);
       if (target) {
-        const bucketTime = Math.round(evicted.time * DEATH_RECAP.overflowBucketHz) / DEATH_RECAP.overflowBucketHz;
-        const existingBucket = target.overflowLog.find((b) => b.time === bucketTime && b.weapon === evicted.weapon);
+        const existingBucket = target.overflowLog.find((b) => b.time === evicted.time && b.weapon === evicted.weapon);
         if (existingBucket) {
           existingBucket.damage += evicted.damage;
           existingBucket.shieldDamage += evicted.shieldDamage;
@@ -409,7 +407,7 @@ export function recordIncomingDamage(ledger: DamageLedger, sample: IncomingHitSa
           if (evicted.headshot) existingBucket.headshots += 1;
         } else {
           target.overflowLog.push({
-            time: bucketTime,
+            time: evicted.time,
             weapon: evicted.weapon,
             damage: evicted.damage,
             shieldDamage: evicted.shieldDamage,
