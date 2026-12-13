@@ -128,7 +128,7 @@ async function boot(): Promise<void> {
   carVisual.setPaint?.(heroPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
-  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, onPrepareRoot: receiveBuildingSun });
+  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialPaint: heroPaint, onPrepareRoot: receiveBuildingSun });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
@@ -240,9 +240,10 @@ async function boot(): Promise<void> {
         const cur = activeVehicle();
         return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
       },
-      (_visual, loadedId) => {
+      (visual, loadedId) => {
         sim.setVehicleClass(1, loadedId);
         const cur = activeVehicle();
+        visual.setPaint?.(cur?.paint ?? heroPaint);
         if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
       },
     );
@@ -512,7 +513,11 @@ async function boot(): Promise<void> {
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
     if (heroVeh && isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
-      void heroCar.select(heroVeh.kind, () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }));
+      void heroCar.select(
+        heroVeh.kind,
+        () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
+        (visual) => { visual.setPaint?.(heroVeh.paint); },
+      );
     }
     const activeCarVisual = heroCar.current;
     if (heroVeh) {

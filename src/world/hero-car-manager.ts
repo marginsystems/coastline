@@ -42,6 +42,7 @@ export interface HeroCarPose {
 export interface HeroCarManagerDeps {
   readonly scene: THREE.Scene;
   readonly initialCoupe: CarVisual;
+  readonly initialPaint?: string;
   readonly onPrepareRoot?: (root: THREE.Group) => void;
   readonly loadModel?: (paintId: string | null, coastReflections: boolean, options: CarModelOptions) => Promise<CarVisual>;
 }
@@ -72,6 +73,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   let requestSeq = 0;
 
   let lastCosmetics: GarageCosmetics | null = null;
+  let lastPaint: string | null = deps.initialPaint ?? null;
   let lastUnderglow = false;
   let lastHeadlightsOff = false;
   let lastCarbonSpoiler = false;
@@ -82,6 +84,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const syncVisualState = (visual: CarVisual): void => {
     visual.setCoastFallback?.(true);
     if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
+    else if (lastPaint) visual.setPaint?.(lastPaint);
     visual.setCarbonSpoiler?.(lastCarbonSpoiler);
     if (lastProbe) visual.setReflectionProbe?.(lastProbe);
     if (lastDaylight !== null) visual.setDaylight?.(lastDaylight);
@@ -118,7 +121,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     if (cached) return Promise.resolve(cached);
     const inflight = pending.get(id);
     if (inflight) return inflight;
-    const paint = lastCosmetics?.paint ?? null;
+    const paint = lastCosmetics?.paint ?? lastPaint;
     const promise = loadModel(paint, true, carModelOptionsFor(id)).then((visual) => {
       pending.delete(id);
       deps.onPrepareRoot?.(visual.root);
@@ -165,6 +168,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     },
     applyCosmetics(cosmetics, underglowOn, headlightsOff) {
       lastCosmetics = cosmetics;
+      lastPaint = cosmetics.paint;
       lastUnderglow = underglowOn;
       lastHeadlightsOff = headlightsOff;
       applyCarCosmetics(current, cosmetics, underglowOn, headlightsOff);
