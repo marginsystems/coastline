@@ -81,7 +81,7 @@ export type SimEvent =
   | { readonly kind: 'streak'; readonly actorId: number; readonly streak: number }
   | { readonly kind: 'hammer'; readonly actorId: number; readonly hit: boolean }
   | { readonly kind: 'horn'; readonly vehicleId: number }
-  | { readonly kind: 'throwable-thrown'; readonly actorId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number }
+  | { readonly kind: 'throwable-thrown'; readonly actorId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly vx?: number; readonly vy?: number; readonly vz?: number; readonly cookSeconds?: number }
   | { readonly kind: 'throwable-bounce'; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly speed: number; readonly surface: 'ground' | 'wall' }
   | { readonly kind: 'throwable-detonate'; readonly ownerId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly radius: number }
   | { readonly kind: 'emp-stall'; readonly vehicleId: number; readonly copId: number | null; readonly duration: number; readonly x: number; readonly y: number; readonly z: number }

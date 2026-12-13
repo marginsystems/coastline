@@ -188,7 +188,18 @@ export function processHumanCommands(
         const vel = computeThrowVelocity(frame.yaw, frame.pitch, cmd.throwable, h.player.vx, h.player.vz);
         spawnThrowable(ctx.throwables, h.id, h.name, cmd.throwable, origin, vel, cmd.cookSeconds);
         h.inv.using = null;
-        events.push({ kind: 'throwable-thrown', actorId: h.id, throwable: cmd.throwable, x: origin.x, y: origin.y, z: origin.z });
+        events.push({
+          kind: 'throwable-thrown',
+          actorId: h.id,
+          throwable: cmd.throwable,
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: vel.x,
+          vy: vel.y,
+          vz: vel.z,
+          cookSeconds: cmd.cookSeconds,
+        });
       }
     }
   }

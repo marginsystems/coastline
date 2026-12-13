@@ -1,5 +1,6 @@
 import type { MedalSummary } from '../../sim/activity-medals.ts';
-import type { CareerState } from '../../sim/career-rep.ts';
+import { rankInfoForRep, type CareerState } from '../../sim/career-rep.ts';
+import { formatRemoteRankBadge } from '../mp-loadout-sync.ts';
 import { createSwapText } from './swap-text.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
@@ -35,6 +36,7 @@ export interface LobbyRow {
   readonly isSelf: boolean;
   readonly mostWanted: boolean;
   readonly paint: string;
+  readonly rankBadge: string;
 }
 
 export interface LobbyBoard {
@@ -50,6 +52,7 @@ export function buildLobbyRows(
   focusX: number,
   focusZ: number,
 ): LobbyRow[] {
+  const selfRank = self.career ? rankInfoForRep(self.career.rep) : null;
   const rows: LobbyRow[] = [
     {
       name: self.name,
@@ -59,6 +62,7 @@ export function buildLobbyRows(
       isSelf: true,
       mostWanted: self.kills >= LOBBY_BOARD.mostWantedKills,
       paint: self.paint,
+      rankBadge: selfRank ? formatRemoteRankBadge(selfRank.rank, selfRank.tier) : '',
     },
   ];
   for (const r of remotes) {
@@ -70,6 +74,7 @@ export function buildLobbyRows(
       isSelf: false,
       mostWanted: r.kills >= LOBBY_BOARD.mostWantedKills,
       paint: r.paint,
+      rankBadge: r.loadout ? formatRemoteRankBadge(r.loadout.careerRank, r.loadout.careerTier) : '',
     });
   }
   rows.sort((a, b) => b.kills - a.kills || (a.isSelf ? -1 : b.isSelf ? 1 : a.distanceMetres - b.distanceMetres));
@@ -171,7 +176,7 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
       if (self.career) careerSection.update(self.career);
       const rows = buildLobbyRows(self, remotes, focusX, focusZ);
       const footText = formatLobbyFooter(self);
-      const nextKey = `${online ? 1 : 0}|${remotes.length}|${footText}|${rows.map((r) => `${r.name}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
+      const nextKey = `${online ? 1 : 0}|${remotes.length}|${footText}|${rows.map((r) => `${r.name}:${r.rankBadge}:${r.kills}:${r.driving ? 1 : 0}:${r.distanceMetres}`).join(',')}`;
       if (nextKey === lastKey) return;
       lastKey = nextKey;
 
@@ -182,7 +187,8 @@ export function createLobbyBoard(root: HTMLElement): LobbyBoard {
         el.className = `of-lb-row${row.isSelf ? ' self' : ''}${row.mostWanted ? ' wanted' : ''}`;
         const nameEl = document.createElement('span');
         nameEl.className = 'of-lb-name';
-        nameEl.textContent = row.mostWanted ? `${row.name} · MOST WANTED` : row.name;
+        const rankPart = row.rankBadge ? ` · ${row.rankBadge}` : '';
+        nameEl.textContent = row.mostWanted ? `${row.name}${rankPart} · MOST WANTED` : `${row.name}${rankPart}`;
         const modeEl = document.createElement('span');
         modeEl.className = 'of-lb-mode';
         modeEl.textContent = row.driving ? 'COUPE' : 'ON FOOT';

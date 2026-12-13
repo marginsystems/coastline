@@ -62,7 +62,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
       pitch: 0,
       paint: paintById(remote.paint).colour,
       strobe: false,
-      dim: !remote.player.alive,
+      dim: !remote.player.alive || Boolean(remote.loadout?.headlightsOff),
       braking: false,
       boosting: remote.speed > RIG_FRAME.remoteBoostSpeed,
       exhaust: { key: remote, speed: remote.speed },
