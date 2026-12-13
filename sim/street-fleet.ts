@@ -11,7 +11,15 @@ import type { TownCar } from './world/town.ts';
 
 const FLEET = {
   trafficId: 10000, patrolId: 20000, takeSpeed: 3.5, interceptRadius: 3.35, trafficHp: 140,
-  labels: { coupe: 'Malibu Coupe', sedan: 'Sedan', cruiser: 'Patrol Car', ambulance: 'Ambulance' },
+  labels: {
+    coupe: 'Malibu Coupe',
+    gt: 'Apex 911 4S',
+    suv: 'Malibu SRT-8 4x4',
+    supercar: 'Monza 458 GT',
+    sedan: 'Sedan',
+    cruiser: 'Patrol Car',
+    ambulance: 'Ambulance',
+  },
 } as const;
 
 type StreetSource = { cop: Cop } | { town: TownCar };

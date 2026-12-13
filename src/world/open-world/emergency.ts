@@ -165,7 +165,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       }
     }
     for (const v of sim.street.fleet) {
-      if (v.kind === 'coupe') continue;
+      if (v.kind === 'coupe' || v.kind === 'gt' || v.kind === 'suv' || v.kind === 'supercar') continue;
       const car = v.car;
       const unit = v.kind === 'cruiser' ? Array.from(units.values()).find((candidate) => candidate.car === v) : undefined;
       const hinge = hinges.get(v) ?? { driver: 0, passenger: 0 };
