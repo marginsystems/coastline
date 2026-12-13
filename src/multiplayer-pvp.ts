@@ -718,6 +718,11 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         if (recentRemoteDets.some((d) => d.kind === event.tk && Math.hypot(d.x - event.x, d.z - event.z) <= PVP_RULES.remoteDetDedupeRadius)) {
           return;
         }
+        const matchRadius = PVP_RULES.remoteDetDedupeRadius * 2;
+        const inFlightIdx = deps.sim.throwables.projectiles.findIndex(
+          (p) => p.ownerId === sender.id && p.kind === event.tk && Math.hypot(p.x - event.x, p.z - event.z) <= matchRadius,
+        );
+        if (inFlightIdx >= 0) deps.sim.throwables.projectiles.splice(inFlightIdx, 1);
         incomingDetTimes.set(fromId, now);
         recentRemoteDets.push({ kind: event.tk, x: event.x, z: event.z, at: now });
         if (recentRemoteDets.length > PVP_RULES.remoteDetMaxTracked) recentRemoteDets.shift();
@@ -755,14 +760,17 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
           const driven = deps.sim.vehicles.find((v) => v.id === (me.player.mode.kind === 'driving' ? me.player.mode.vehicleId : -1));
           if (driven && driven.hp > 0) {
             driven.empStallTimer = Math.max(driven.empStallTimer ?? 0, dmg.empStallSeconds);
+            deps.dispatchEvents([{ kind: 'emp-stall', vehicleId: driven.id, copId: null, duration: dmg.empStallSeconds, x: driven.car.x, y: driven.air.y, z: driven.car.z }]);
+          }
+        }
+        if (event.tk === 'emp' && dmg.shieldDamage > 0 && me.player.alive && me.player.recovery <= 0) {
+          const stripped = Math.min(me.player.shield, dmg.shieldDamage);
+          if (stripped > 0) {
+            me.player.shield = Math.max(0, me.player.shield - stripped);
             deps.dispatchEvents([{
-              kind: 'emp-stall',
-              vehicleId: driven.id,
-              copId: null,
-              duration: dmg.empStallSeconds,
-              x: driven.car.x,
-              y: driven.air.y,
-              z: driven.car.z,
+              kind: 'player-damaged', targetId: 1, damage: stripped, shieldBroken: me.player.shield <= 0,
+              fromX: event.x, fromZ: event.z, attackerId: sender.id, attackerName: fromName,
+              weapon: THROWABLE_DEFS.emp.name, shieldDamage: stripped, hpDamage: 0,
             }]);
           }
         }
