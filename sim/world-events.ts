@@ -599,6 +599,7 @@ export function stepWorldEvents(
     return events;
   }
 
+  const activeDt = Math.min(remDt, state.timeRemaining);
   state.timeRemaining = Math.max(0, state.timeRemaining - remDt);
   state.phaseTimer = state.timeRemaining;
 
@@ -607,7 +608,7 @@ export function stepWorldEvents(
       state,
       actor,
       contestants,
-      remDt,
+      activeDt,
       {
         radius: WORLD_EVENTS.pier.captureRadius,
         onFootRate: WORLD_EVENTS.pier.onFootCaptureRate,
@@ -626,9 +627,9 @@ export function stepWorldEvents(
     }
   } else if (kind === 'armored-convoy') {
     state.contested = false;
-    const stallSlice = state.convoyStallTimer > 0 ? Math.min(remDt, state.convoyStallTimer) : 0;
-    const normalSlice = remDt - stallSlice;
-    if (state.convoyStallTimer > 0) state.convoyStallTimer = Math.max(0, state.convoyStallTimer - remDt);
+    const stallSlice = state.convoyStallTimer > 0 ? Math.min(activeDt, state.convoyStallTimer) : 0;
+    const normalSlice = activeDt - stallSlice;
+    if (state.convoyStallTimer > 0) state.convoyStallTimer = Math.max(0, state.convoyStallTimer - activeDt);
     const speed = WORLD_EVENTS.convoy.convoySpeed;
     const deltaS = stallSlice * speed * WORLD_EVENTS.convoy.stalledSpeedFactor + normalSlice * speed;
     if (state.convoyRoute.length > 0) {
@@ -645,7 +646,7 @@ export function stepWorldEvents(
       state,
       actor,
       contestants,
-      remDt,
+      activeDt,
       {
         radius: WORLD_EVENTS.heist.crackRadius,
         onFootRate: WORLD_EVENTS.heist.onFootCrackRate,

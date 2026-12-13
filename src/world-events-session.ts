@@ -175,8 +175,10 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
         const markerBefore = worldEventMarker(state);
         const ramDmg = computeConvoyRamDamage(heroVeh.car.x, heroVeh.car.z, heroVeh.car.speed, markerBefore);
         if (ramDmg > 0) {
+          const beforeHp = state.convoyHp;
           const hit = damageWorldEventConvoy(state, ramDmg);
           if (hit.hit) {
+            const applied = Math.max(1, Math.round(beforeHp - hit.remainingHp));
             ramCooldown = CONVOY_COMBAT.ramCooldownSeconds;
             const gy = deps.sim.world.groundAt(hit.x, hit.z);
             deps.audio.play('impact', WORLD_EVENT_SESSION_TUNE.ramImpactVolume);
@@ -189,7 +191,7 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
               hit.destroyed ? WORLD_EVENT_SESSION_TUNE.convoyDestroySparkCount : WORLD_EVENT_SESSION_TUNE.convoyHitSparkCount,
               WORLD_EVENT_SESSION_TUNE.convoySparkColor,
             );
-            deps.damageNumbers.spawn('world-convoy', hit.x, gy + CONVOY_COMBAT.height, hit.z, ramDmg, 'vehicle');
+            deps.damageNumbers.spawn('world-convoy', hit.x, gy + CONVOY_COMBAT.height, hit.z, applied, 'vehicle');
           }
         }
       }
@@ -218,22 +220,26 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
       const groundY = deps.sim.world.groundAt(marker.x, marker.z);
       const hit = rayHitsConvoy(origin, dir, maxDist, marker, groundY);
       if (!hit) return null;
+      const beforeHp = state.convoyHp;
       const res = damageWorldEventConvoy(state, damage);
       if (!res.hit) return null;
-      return { x: hit.x, y: hit.y, z: hit.z, damage, destroyed: res.destroyed };
+      const applied = Math.max(1, Math.round(beforeHp - res.remainingHp));
+      return { x: hit.x, y: hit.y, z: hit.z, damage: applied, destroyed: res.destroyed };
     },
     handleThrowableDetonate(ownerId, throwable, x, y, z, radius) {
-      if (deps.sim.mode !== 'freeroam') return;
+      if (ownerId !== 1 || deps.sim.mode !== 'freeroam') return;
       const marker = worldEventMarker(state);
       if (!marker || marker.phase !== 'active' || marker.kind !== 'armored-convoy') return;
       const groundY = deps.sim.world.groundAt(marker.x, marker.z);
       const impact = throwableHitsConvoy(throwable, x, y, z, radius, marker, groundY);
       if (impact.damage <= 0 && impact.empStallSeconds <= 0) return;
+      const beforeHp = state.convoyHp;
       const res = damageWorldEventConvoy(state, impact.damage, impact.empStallSeconds);
-      if (res.hit && ownerId === 1) {
+      if (res.hit) {
         deps.combatSfx.playVehicleHit();
-        if (impact.damage > 0) {
-          deps.damageNumbers.spawn('world-convoy', res.x, groundY + CONVOY_COMBAT.height, res.z, impact.damage, 'vehicle');
+        const applied = Math.round(beforeHp - res.remainingHp);
+        if (applied > 0) {
+          deps.damageNumbers.spawn('world-convoy', res.x, groundY + CONVOY_COMBAT.height, res.z, applied, 'vehicle');
         }
       }
     },
