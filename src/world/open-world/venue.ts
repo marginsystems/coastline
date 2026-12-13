@@ -1,3 +1,4 @@
+import { aroundTown, terrainSpan } from './terrain-span.ts';
 import * as THREE from 'three';
 import { createGutterLife } from './gutter-life.ts';
 import { bakeStreetLight, bakeStreetLightInSlices } from '../../render/street-light.ts';
@@ -309,7 +310,9 @@ export function buildHills(world: World, townTrees: readonly TreeSpot[], assets:
     }
   }
   const hillMaterial = hillTerrainMaterial();
+  pieces.sort(aroundTown);
   const hills = onGround(new THREE.Mesh(mergeGeometries(pieces), hillMaterial), 'terrain');
+  if (pieces.length) terrainSpan(hills, pieces.map(piece => piece.index?.count ?? 0));
   hills.name = 'Malibu hills';
   hills.receiveShadow = true;
   hills.castShadow = true;

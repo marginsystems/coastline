@@ -1,3 +1,4 @@
+import { terrainSpan } from './terrain-span.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 
@@ -161,14 +162,18 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
         virtual[i * 3 + 2] = layer.distance;
       }
     }
-    for (let row = 0; row < rows; row++) {
-      for (let segment = 0; segment < segments; segment++) {
-        if (landShare(((segment + 0.5) / segments) * Math.PI * 2) <= 0) continue;
+  });
+  for (let column = 0; column < segments; column++) {
+    const segment = (column + segments / 4) % segments;
+    if (landShare(((segment + 0.5) / segments) * Math.PI * 2) <= 0) continue;
+    for (let layer = 0; layer < layers.length; layer++) {
+      const base = layer * perLayer;
+      for (let row = 0; row < rows; row++) {
         const a = base + row * (segments + 1) + segment, b = a + 1, c = a + segments + 1, d = c + 1;
         indices.push(a, b, c, b, d, c);
       }
     }
-  });
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('aRange', new THREE.BufferAttribute(virtual, 3));
@@ -303,6 +308,7 @@ export function buildDistantRanges(skyDome?: THREE.Mesh): DistantRanges {
   };
   const mesh = new THREE.Mesh(distantRangeGeometry(), material);
   mesh.name = 'Malibu distant ranges';
+  terrainSpan(mesh);
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
