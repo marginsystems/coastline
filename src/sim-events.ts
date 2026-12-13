@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOT_ARCHETYPES } from '../sim/bot-tactics.ts';
 import { BOUNTY_RULES } from '../sim/bounties.ts';
 import { CAREER_REP, driftBankRep, type CareerStats } from '../sim/career-rep.ts';
 import type { SimEvent } from '../sim/combat.ts';
@@ -20,6 +21,8 @@ import type { ThrowableFx } from './fx/throwable-fx.ts';
 import { wreckShake, type VehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { CombatIndicators } from './hud/combat-indicators.ts';
+import type { IncomingDamageInput, PlayerKillInput } from './death-recap-session.ts';
+import { formatEnrichedKillFeedLine } from './death-recap-logic.ts';
 import type { DamageNumbers, DamageTier } from './hud/damage-numbers.ts';
 import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
@@ -63,6 +66,8 @@ export interface SimEventSink {
   onFeat?(text: string): void;
   onPoliceDispatch?(line: string, tone: PursuitDispatchTone): void;
   onCareerAward?(repDelta: number, reason: string, statsDelta?: Partial<CareerStats>): void;
+  onIncomingDamage?(sample: IncomingDamageInput): void;
+  onPlayerKilled?(info: PlayerKillInput): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -387,6 +392,18 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       const me = s.sim.primaryHuman().player;
+      s.onIncomingDamage?.({
+        attackerId: evt.attackerId ?? 0,
+        attackerName: evt.attackerName ?? 'Unknown',
+        weapon: evt.weapon ?? 'Weapon',
+        damage: evt.damage,
+        shieldDamage: evt.shieldDamage ?? 0,
+        hpDamage: evt.hpDamage ?? evt.damage,
+        headshot: Boolean(evt.headshot),
+        fromX: evt.fromX,
+        fromY: evt.fromY,
+        fromZ: evt.fromZ,
+      });
       s.onFootHud.flashDamaged(evt.shieldBroken);
       if (evt.fromX !== undefined && evt.fromZ !== undefined) s.combatIndicators?.pushDamage(evt.fromX, evt.fromZ);
       s.cameraRig.flinch?.(evt.fromX, evt.fromZ, me.x, me.z, me.yaw, evt.damage, evt.shieldBroken);
@@ -413,19 +430,31 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'dry-fire' && evt.actorId === 1) {
       s.combatSfx.playDryFire();
     } else if (evt.kind === 'kill') {
-      const distPart = evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.killFeedMinDistMetres
-        ? ` · ${evt.distanceMetres}m`
-        : '';
-      s.onFootHud.pushFeed(`${evt.killerName} eliminated ${evt.victimName} (${evt.weapon}${distPart})`);
+      const wasHeadshot = Boolean(evt.headshot) || headshotKillVictims.has(evt.victimId);
+      const killerBot = evt.killerId > 0 ? s.sim.bots.find((b) => b.id === evt.killerId) : undefined;
+      const killerRole = killerBot ? BOT_ARCHETYPES[killerBot.tactics.archetype].label.toUpperCase() : undefined;
+      const feedDist = evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.killFeedMinDistMetres
+        ? evt.distanceMetres
+        : undefined;
+      s.onFootHud.pushFeed(formatEnrichedKillFeedLine(evt.killerName, evt.victimName, evt.weapon, wasHeadshot, feedDist, killerRole));
       if (evt.victimId === 1) {
         s.onClearBuild();
         s.onFootHud.setEliminatedBy({ killerName: evt.killerName, weapon: evt.weapon, distanceMetres: evt.distanceMetres });
+        s.onPlayerKilled?.({
+          killerId: evt.killerId,
+          killerName: evt.killerName,
+          weapon: evt.weapon,
+          headshot: wasHeadshot,
+          distanceMetres: evt.distanceMetres,
+          fromX: evt.fromX,
+          fromY: evt.fromY,
+          fromZ: evt.fromZ,
+        });
       }
       if (evt.killerId === 1) {
         s.combatSfx.playHit(true, true);
         s.cameraRig.kickFov(SIM_EVENT_TUNE.killFovKick);
         s.onKillConfirm?.(evt.victimName, evt.weapon, evt.distanceMetres);
-        const wasHeadshot = headshotKillVictims.has(evt.victimId);
         const isLongshot = evt.distanceMetres !== undefined && evt.distanceMetres >= SIM_EVENT_TUNE.longshotMinMetres;
         const killRep = CAREER_REP.awards.kill
           + (wasHeadshot ? CAREER_REP.awards.headshotBonus : 0)

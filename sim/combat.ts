@@ -47,13 +47,13 @@ export type SimEvent =
   | { readonly kind: 'hit'; readonly shooterId: number; readonly targetId: number; readonly damage: number; readonly headshot: boolean; readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly kill: boolean; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'vehicle-hit'; readonly shooterId: number; readonly vehicleId: number; readonly copId: number | null; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly destroyed: boolean }
   | { readonly kind: 'vehicle-explode'; readonly vehicleId: number; readonly driverId: number | null; readonly attackerId: number; readonly x: number; readonly y: number; readonly z: number }
-  | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX?: number; readonly fromZ?: number }
+  | { readonly kind: 'player-damaged'; readonly targetId: number; readonly damage: number; readonly shieldBroken: boolean; readonly fromX?: number; readonly fromY?: number; readonly fromZ?: number; readonly attackerId?: number; readonly attackerName?: string; readonly weapon?: string; readonly shieldDamage?: number; readonly hpDamage?: number; readonly headshot?: boolean }
   | { readonly kind: 'reload'; readonly actorId: number; readonly weapon: WeaponId; readonly duration: number }
   | { readonly kind: 'reload-cancel'; readonly actorId: number }
   | { readonly kind: 'reload-shell'; readonly actorId: number }
   | { readonly kind: 'active-reload'; readonly actorId: number; readonly perfect: boolean }
   | { readonly kind: 'dry-fire'; readonly actorId: number }
-  | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string; readonly distanceMetres?: number }
+  | { readonly kind: 'kill'; readonly killerId: number; readonly killerName: string; readonly victimId: number; readonly victimName: string; readonly weapon: string; readonly distanceMetres?: number; readonly headshot?: boolean; readonly fromX?: number; readonly fromY?: number; readonly fromZ?: number }
   | { readonly kind: 'vehicle-recall'; readonly actorId: number; readonly delivered: boolean }
   | { readonly kind: 'vehicle-reset'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
@@ -194,28 +194,40 @@ export function applyCombatDamage(
   fromZ?: number,
   preserveRagdoll = false,
   world?: LootWorldQuery,
+  headshot = false,
+  fromY?: number,
 ): { readonly shieldHit: boolean; readonly shieldBroken: boolean; readonly killed: boolean } {
   const p = target.player;
   if (!p.alive || p.recovery > 0 || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
   p.gesture = null;
   const shieldBefore = p.shield;
+  const hpBefore = p.hp;
   let remaining = amount;
   let shieldHit = false;
+  let absorbed = 0;
   if (!bypassShield && p.shield > 0) {
-    const absorbed = Math.min(p.shield, remaining);
+    absorbed = Math.min(p.shield, remaining);
     p.shield -= absorbed;
     remaining -= absorbed;
     shieldHit = absorbed > 0;
   }
   const shieldBroken = shieldBefore > 0 && p.shield <= 0;
   p.hp = Math.max(0, p.hp - remaining);
+  const hpDamage = Math.max(0, hpBefore - p.hp);
   events.push({
     kind: 'player-damaged',
     targetId: target.id,
     damage: amount,
     shieldBroken,
     fromX,
+    fromY,
     fromZ,
+    attackerId: shooterId,
+    attackerName: shooterName,
+    weapon: weaponLabel,
+    shieldDamage: absorbed,
+    hpDamage,
+    headshot,
   });
   if (p.hp > 0) return { shieldHit, shieldBroken, killed: false };
   p.alive = false;
@@ -262,6 +274,10 @@ export function applyCombatDamage(
     victimName: target.name,
     weapon: weaponLabel,
     ...(distanceMetres !== undefined ? { distanceMetres } : {}),
+    ...(headshot ? { headshot: true } : {}),
+    ...(fromX !== undefined ? { fromX } : {}),
+    ...(fromY !== undefined ? { fromY } : {}),
+    ...(fromZ !== undefined ? { fromZ } : {}),
   });
   onEliminated(shooterId, target.id);
   return { shieldHit, shieldBroken, killed: true };
@@ -540,7 +556,24 @@ export function fireActorWeapon(
 
     if (hitTarget) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);
-      const res = applyCombatDamage(shooter.id, shooter.name, hitTarget.target, dmg, def.name, false, vehicles, loot, onEliminated, events, origin.x, origin.z, false, world);
+      const res = applyCombatDamage(
+        shooter.id,
+        shooter.name,
+        hitTarget.target,
+        dmg,
+        def.name,
+        false,
+        vehicles,
+        loot,
+        onEliminated,
+        events,
+        origin.x,
+        origin.z,
+        false,
+        world,
+        hitTarget.zone === 'head',
+        origin.y,
+      );
       events.push({
         kind: 'hit',
         shooterId: shooter.id,

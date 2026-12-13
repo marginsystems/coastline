@@ -549,7 +549,7 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
         const wName = WEAPONS[event.w].name;
         const res = me.player.mode.kind === 'driving'
           ? deps.sim.applyExternalVehicleDamage(1, fromName, incomingCarDamage(validDmg, event.w), event.fx, event.fz)
-          : deps.sim.applyExternalDamage(1, fromName, wName, validDmg, event.fx, event.fz);
+          : deps.sim.applyExternalDamage(1, fromName, wName, validDmg, event.fx, event.fz, undefined, event.hs === 1);
         deps.dispatchEvents(res.events);
         if (res.killed) deps.net.sendEvent({ k: 'kill', by: fromId, byName: fromName, w: wName });
       } else if (event.k === 'ram' && myId && event.to === myId) {
