@@ -48,3 +48,45 @@ test('the sea side has no ranges', () => {
   assert.equal(landShare(Math.PI / 2), 0);
   assert.equal(landShare(-Math.PI / 2), 1);
 });
+
+test('each illuminated inland slope faces up and shares its normal across the inland seam', () => {
+  const { segments, layers, rows } = DISTANT_RANGES;
+  const mesh = distantRangeGeometry();
+  const normal = mesh.getAttribute('normal');
+  const position = mesh.getAttribute('position');
+  const stride = segments + 1;
+  for (let layer = 0; layer < layers.length; layer++) {
+    let upward = 0, samples = 0;
+    for (let row = 0; row <= rows; row++) {
+      const start = (layer * (rows + 1) + row) * stride;
+      for (const field of [position, normal]) {
+        assert.ok(Math.abs(field.getX(start) - field.getX(start + segments)) < 1e-5);
+        assert.ok(Math.abs(field.getY(start) - field.getY(start + segments)) < 1e-5);
+        assert.ok(Math.abs(field.getZ(start) - field.getZ(start + segments)) < 1e-5);
+      }
+      for (let i = start + segments / 2; i < start + segments; i++) {
+        const x = normal.getX(i), y = normal.getY(i), z = normal.getZ(i);
+        assert.ok(y > 0 && Math.abs(Math.hypot(x, y, z) - 1) < 1e-5);
+        upward += y;
+        samples++;
+      }
+    }
+    assert.ok(upward / samples > 0.65);
+  }
+  mesh.dispose();
+});
+
+test('the coastal foothills sometimes crest above the layer behind them', () => {
+  const { segments, layers } = DISTANT_RANGES;
+  for (let layer = 1; layer < layers.length; layer++) {
+    const front = layers[layer - 1], back = layers[layer];
+    assert.ok(front && back);
+    let visible = 0, hidden = 0;
+    for (let i = segments / 2; i < segments; i++) {
+      const angle = i / segments * Math.PI * 2;
+      if (crestElevation(angle, front) > crestElevation(angle, back)) hidden++;
+      else visible++;
+    }
+    assert.ok(hidden > 0 && visible > 0);
+  }
+});

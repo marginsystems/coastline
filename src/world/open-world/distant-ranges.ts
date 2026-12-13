@@ -7,6 +7,14 @@ export const DISTANT_RANGES = {
   rows: 20,
   baseDrop: -30,
   faceDepth: 70,
+  watershed: {
+    foothillScale: 0.5, hillScale: 1, basinMetres: 1370,
+    scatter: [0.53, 1.24], weathering: 0.34,
+    riverBend: 1.75, branchMetres: 290, branchTurns: 1.6,
+    baseSpan: 0.216, pocket: 0.17, faceWear: 0.13,
+    bankSlope: 0.52, coverMetres: 0.166,
+    diffuseGain: [0.74, 1.16], valleyShade: 0.21,
+  },
   layers: [
     { radius: 1210, distance: 2600, elevation: 0.065, swing: 0.045, seed: 0.37 },
     { radius: 1290, distance: 4300, elevation: 0.095, swing: 0.05, seed: 1.91 },
@@ -16,21 +24,20 @@ export const DISTANT_RANGES = {
   ridgeMetres: 2300,
   ridgeOctaves: 7,
   bodyOctaves: 3,
-  detailRise: 5,
-  ridgeGain: 0.52,
+  detailRise: 3.3,
+  ridgeGain: 0.555,
   ridgeLacunarity: 2.07,
-  ridgeShare: 0.5,
-  ridgeSharpness: 1.4,
+  ridgeShare: 0.35,
+  ridgeSharpness: 1.12,
   massifMetres: 9000,
   massif: [0.55, 1.3],
   gullyMetres: 150,
-  gullyDepth: 0.19,
+  gullyDepth: 0.085,
   airTint: 0.78,
   gullyReach: 0.32,
-  gullyBend: 0.35,
   faceRise: 0.75,
   seaSide: [0.05, 0.5],
-  extinctionMetres: 21500,
+  extinctionMetres: 17500,
   lowHaze: 1.18,
   clearHaze: 0.74,
   cloudHeight: 900,
@@ -58,6 +65,8 @@ export const DISTANT_RANGES = {
 export type RangeLayer = (typeof DISTANT_RANGES.layers)[number];
 
 export const RANGE_REACH = { far: 1600, dome: 1450 } as const;
+
+const BASIN = DISTANT_RANGES.watershed;
 
 const hash = (x: number, z: number, seed: number): number => {
   const s = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453;
@@ -103,15 +112,21 @@ const alongMetres = (angle: number, layer: RangeLayer): number => {
 export function crestElevation(angle: number, layer: RangeLayer, octaves: number = DISTANT_RANGES.ridgeOctaves): number {
   const along = alongMetres(angle, layer);
   const massif = lerp(DISTANT_RANGES.massif[0], DISTANT_RANGES.massif[1], rangeNoise(along / DISTANT_RANGES.massifMetres + 3.1, 0.5, layer.seed));
-  const crest = ridged(along / DISTANT_RANGES.ridgeMetres, layer.seed, octaves);
+  const scale = lerp(BASIN.foothillScale, BASIN.hillScale, layer.distance / DISTANT_RANGES.layers[3].distance);
+  const crest = ridged(along / (DISTANT_RANGES.ridgeMetres * scale), layer.seed, octaves);
+  const ridge = rangeNoise(along / BASIN.basinMetres, layer.seed, layer.seed);
+  const basin = lerp(BASIN.scatter[0], BASIN.scatter[1], smoothstep(0.1, 0.91, ridge));
   const shaped = 1 - DISTANT_RANGES.ridgeShare + DISTANT_RANGES.ridgeShare * crest * 1.5;
-  return Math.max(0, (layer.elevation + layer.swing * (massif - 1)) * shaped);
+  return Math.max(0, (layer.elevation + layer.swing * (massif - 1)) * shaped * basin);
 }
 
 export function gully(angle: number, layer: RangeLayer, rise: number): number {
-  const along = alongMetres(angle, layer) / DISTANT_RANGES.gullyMetres;
-  const wander = (rangeNoise(along * 0.31, rise * 2.3, layer.seed + 7) - 0.5) * DISTANT_RANGES.gullyBend * 4;
-  return 1 - Math.abs(rangeNoise(along + wander, 11.0, layer.seed + 3) * 2 - 1);
+  const along = alongMetres(angle, layer);
+  const width = along / BASIN.branchMetres;
+  const wander = (rangeNoise(width, rise * BASIN.branchTurns, layer.seed + 7) - 0.5) * BASIN.riverBend;
+  const channel = rangeNoise(width + wander, rise, layer.seed + 3);
+  const branch = rangeNoise(along / DISTANT_RANGES.gullyMetres - wander, rise * BASIN.branchTurns, layer.seed);
+  return 1 - Math.abs(lerp(channel, branch, BASIN.weathering) * 2 - 1);
 }
 
 export function rangeHeight(angle: number, rise: number, layer: RangeLayer): number {
@@ -137,6 +152,7 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
   const { segments, rows, layers } = DISTANT_RANGES;
   const perLayer = (segments + 1) * (rows + 1);
   const positions = new Float32Array(perLayer * layers.length * 3);
+  const slopes = new Float32Array(positions.length);
   const virtual = new Float32Array(perLayer * layers.length * 3);
   const indices: number[] = [];
   layers.forEach((layer, index) => {
@@ -147,6 +163,7 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
       const crest = crestElevation(angle, layer) * layer.radius;
       const body = crestElevation(angle, layer, DISTANT_RANGES.bodyOctaves) * layer.radius;
       const along = alongMetres(angle, layer);
+      const run = layer.radius * BASIN.baseSpan;
       const x = Math.cos(angle), z = Math.sin(angle);
       for (let row = 0; row <= rows; row++) {
         const rise = row / rows;
@@ -157,6 +174,11 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
         positions[i * 3] = x * radius;
         positions[i * 3 + 1] = faceHeight(crest, body, land, valley, rise);
         positions[i * 3 + 2] = z * radius;
+        const reentry = (valley - 0.5) * BASIN.pocket * (1 - rise * rise);
+        const depth = layer.radius - run * (1 - rise - reentry);
+        slopes[i * 3] = x * depth;
+        slopes[i * 3 + 1] = positions[i * 3 + 1] ?? 0;
+        slopes[i * 3 + 2] = z * depth;
         virtual[i * 3] = along;
         virtual[i * 3 + 1] = rise;
         virtual[i * 3 + 2] = layer.distance;
@@ -175,10 +197,19 @@ export function distantRangeGeometry(): THREE.BufferGeometry {
     }
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('position', new THREE.BufferAttribute(slopes, 3));
   geometry.setAttribute('aRange', new THREE.BufferAttribute(virtual, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const normal = geometry.getAttribute('normal');
+  const common = new THREE.Vector3();
+  for (let first = 0; first < normal.count; first += segments + 1) {
+    const last = first + segments;
+    common.set(normal.getX(first) + normal.getX(last), normal.getY(first) + normal.getY(last), normal.getZ(first) + normal.getZ(last)).normalize();
+    normal.setXYZ(first, common.x, common.y, common.z);
+    normal.setXYZ(last, common.x, common.y, common.z);
+  }
   return geometry;
 }
 
@@ -232,11 +263,15 @@ float rangeCloudShade(vec3 local){
 }`;
 
 const RANGE_COLOUR = `vec3 rangeUp = normalize(vRangeNormal);
-vec2 rangeCoarse = vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_RANGES.mottleMetres[0])};
-vec2 rangeFine = vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_RANGES.mottleMetres[1])};
+vec2 watershed = vec2(vRange.x, vRange.y * vRange.z * ${glsl(BASIN.coverMetres)});
+float meander = rangeDetail(watershed / ${glsl(BASIN.branchMetres)}) - 0.5;
+watershed.x += meander * ${glsl(BASIN.branchMetres * BASIN.bankSlope)};
+watershed.y += meander * ${glsl(BASIN.branchMetres * BASIN.faceWear)};
+vec2 rangeCoarse = watershed / ${glsl(DISTANT_RANGES.mottleMetres[0])};
+vec2 rangeFine = watershed / ${glsl(DISTANT_RANGES.mottleMetres[1])};
 float rangePatch = rangeDetail(rangeCoarse) * 0.6 + rangeDetail(rangeFine + 13.0) * 0.4;
 float rangeLean = smoothstep(0.0, 1.0, rangeUp.y);
-vec2 ridgePlane = vec2(vRange.x, vRangeLocal.y * 1.7);
+vec2 ridgePlane = vec2(watershed.x, vRangeLocal.y * 1.7);
 float folds = rangeDetail(ridgePlane / vec2(130.0, 60.0));
 float slopeAlong = dot(rangeUp.xz, normalize(vec2(-vRangeLocal.z, vRangeLocal.x)));
 float cut = (folds - 0.5) * 32.0 + (rangePatch - 0.5) * 15.0;
@@ -247,8 +282,8 @@ float narrow = smoothstep(0.34, 0.89, runnel * 0.86 + (0.5 - rangePatch) * 0.27)
 float rangeGrass = smoothstep(${glsl(DISTANT_RANGES.grassPatch[0])}, ${glsl(DISTANT_RANGES.grassPatch[1])}, rangePatch + rangeLean * ${glsl(DISTANT_RANGES.grassLean)}) * (1.0 - smoothstep(0.55, 0.95, vRange.y));
 float rangeRock = smoothstep(0.44, 0.9, 0.36 * (1.0 - rangeLean) + 0.31 * rangeStrata + 0.20 * folds + 0.16 * abs(slopeAlong)) * smoothstep(0.04, 0.65, vRange.y);
 vec3 rangeShrub = mix(${vec3(DISTANT_RANGES.chaparral)}, ${vec3(DISTANT_RANGES.sage)}, smoothstep(0.15, 0.95, rangePatch) * ${glsl(DISTANT_RANGES.sageShare)});
-float rangeGrain = rangeDetail(vec2(vRange.x, vRange.y * vRange.z * 0.06) / ${glsl(DISTANT_RANGES.grainMetres)} + 71.0);
-float rangeRidgeCut = rangeDetail(vec2(vRange.x / 65.0, vRange.y * 4.5) + 23.0) - rangeDetail(vec2((vRange.x + 28.0) / 65.0, vRange.y * 4.5) + 23.0);
+float rangeGrain = rangeDetail(watershed / ${glsl(DISTANT_RANGES.grainMetres)} + 71.0);
+float rangeRidgeCut = rangeDetail(watershed / vec2(91.0, 139.0) + 23.0) - rangeDetail((watershed + vec2(28.0, 0.0)) / vec2(91.0, 139.0) + 23.0);
 float rangeCanyonRelief = clamp(0.94 + rangeRidgeCut * 0.83 - narrow * 0.31, 0.52, 1.23);
 vec3 rangeAlbedo = mix(mix(rangeShrub, ${vec3(DISTANT_RANGES.grass)}, rangeGrass * ${glsl(DISTANT_RANGES.grassShare)}), ${vec3(DISTANT_RANGES.rock)}, rangeRock * 0.68) * mix(${glsl(DISTANT_RANGES.grain[0])}, ${glsl(DISTANT_RANGES.grain[1])}, rangeGrain) * rangeCanyonRelief;
 float rangeAspect = smoothstep(-0.26, 0.42, dot(rangeUp, uSun));
@@ -257,7 +292,7 @@ rangeAlbedo *= mix(vec3(1.0), ${vec3(DISTANT_RANGES.sandstone)}, rangeRock * (1.
 diffuseColor.rgb = mix(rangeAlbedo, rangeShrub * 0.52, ravine * 0.68);`;
 
 const RANGE_LIGHT = `#include <lights_fragment_end>
-reflectedLight.directDiffuse *= rangeCloudShade(vRangeLocal) * mix(0.65, 1.34, rangeAspect) * (1.0 - 0.32 * narrow);
+reflectedLight.directDiffuse *= rangeCloudShade(vRangeLocal) * mix(${glsl(BASIN.diffuseGain[0])}, ${glsl(BASIN.diffuseGain[1])}, rangeAspect) * (1.0 - ${glsl(BASIN.valleyShade)} * narrow);
 reflectedLight.indirectDiffuse *= mix(${vec3(DISTANT_RANGES.shadeTint)}, vec3(1.0), rangeAspect) * mix(0.75, 1.05, vRange.y);`;
 
 const RANGE_HAZE = `vec3 rangeView = normalize(vRangeLocal - vec3(0.0, 2.0, 0.0));
@@ -294,7 +329,7 @@ export function buildDistantRanges(skyDome?: THREE.Mesh): DistantRanges {
   const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const sky = skyDome?.material instanceof THREE.ShaderMaterial ? skyDome.material.uniforms : {};
   const fallback = fallbackSky();
-  material.customProgramCacheKey = () => 'distant-ranges-layered';
+  material.customProgramCacheKey = () => 'distant-ranges-drainage';
   material.onBeforeCompile = (shader) => {
     for (const [name, uniform] of Object.entries(fallback)) shader.uniforms[name] = sky[name] ?? uniform;
     shader.vertexShader = shader.vertexShader
