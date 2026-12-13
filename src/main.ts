@@ -512,23 +512,24 @@ async function boot(): Promise<void> {
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
-    if (heroVeh && isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
-      void heroCar.select(
-        heroVeh.kind,
-        () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
-        (visual) => { visual.setPaint?.(heroVeh.paint); },
-      );
+    if (heroVeh && heroVeh.id !== heroVehicleId) {
+      prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
+      heroVehicleId = heroVeh.id;
+      heroPaint = heroVeh.paint;
+      if (isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+        void heroCar.select(
+          heroVeh.kind,
+          () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
+          (visual) => { visual.setPaint?.(heroVeh.paint); },
+        );
+      } else {
+        heroCar.current.setPaint?.(heroVeh.paint);
+        heroCar.current.resetRide?.();
+      }
     }
     const activeCarVisual = heroCar.current;
     if (heroVeh) {
       activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
-      if (heroVeh.id !== heroVehicleId) {
-        prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
-        heroVehicleId = heroVeh.id;
-        heroPaint = heroVeh.paint;
-        activeCarVisual.setPaint?.(heroVeh.paint);
-        activeCarVisual.resetRide?.();
-      }
       carX = lerp(prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);
