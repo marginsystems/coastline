@@ -38,6 +38,7 @@ export interface RemoteVehicleFleetDeps {
 
 export interface RemoteVehicleFleet {
   handles(kind: VehicleKind): boolean;
+  setDaylight(day: number): void;
   update(remotes: readonly RemoteActorView[], elapsed: number, camera: THREE.Camera, exhaustOffer: OfferExhaust | undefined): void;
   dispose(): void;
 }
@@ -71,6 +72,9 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
   return {
     handles(kind) {
       return kind !== 'coupe' && loaded.has(kind);
+    },
+    setDaylight(day) {
+      for (const fleet of loaded.values()) fleet.setDaylight(day);
     },
     update(remotes, elapsed, camera, exhaustOffer) {
       for (const list of buckets.values()) list.length = 0;

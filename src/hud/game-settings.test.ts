@@ -36,6 +36,7 @@ test('labels read as settings, not raw numbers', () => {
   assert.equal(formatWeather('rain'), 'Coastal Rain');
   assert.equal(formatLighting('afternoon'), 'Golden Hour');
   assert.equal(formatLighting('sunset'), 'Malibu Sunset');
+  assert.equal(formatLighting('night'), 'Neon Night');
 });
 
 test('weather and lighting modes cycle cleanly and preserve defaults for older stored settings', () => {
@@ -45,7 +46,8 @@ test('weather and lighting modes cycle cleanly and preserve defaults for older s
   assert.equal(stepWeather('clear', 1), 'rain');
   assert.equal(stepWeather('rain', 1), 'dynamic');
   assert.equal(stepLighting('afternoon', 1), 'sunset');
-  assert.equal(stepLighting('sunset', 1), 'afternoon');
+  assert.equal(stepLighting('sunset', 1), 'night');
+  assert.equal(stepLighting('night', 1), 'afternoon');
 });
 
 test('render scale preserves full resolution for older settings and saves the selected step', () => {

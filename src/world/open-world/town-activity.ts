@@ -13,6 +13,7 @@ import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { gardenWalkers, stepGardenWalker } from './garden-walkers.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
+import { createTrafficDrivers } from './traffic-drivers.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
@@ -26,6 +27,8 @@ const LIFE = {
   getUpSeconds: 0.52,
   fallInSeconds: 0.34,
 } as const;
+
+const fallShare = (down: number): number => smoothstep(0, LIFE.fallInSeconds, TOWN.fallSeconds - down) * smoothstep(0, LIFE.getUpSeconds, down);
 
 export interface FootHitCandidate {
   readonly height: number;
@@ -51,6 +54,7 @@ export interface TownActivity {
   readonly group: THREE.Group;
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   setStrolling(enabled: boolean): void;
+  setDaylight(day: number): void;
   step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
@@ -82,7 +86,9 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
-  const walkers = buildPedestrianView(residents.length + coastalCapacity);
+  const walkers = buildPedestrianView(residents.length + coastalCapacity + cars.length * 2);
+  const drivers = createTrafficDrivers(cars, world.index);
+  const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);
   }
@@ -95,6 +101,9 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
 
   return {
     group, cars, claimed, pedestrians: people, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    setDaylight(day) {
+      fleet?.setDaylight(day);
+    },
     setStrolling(enabled) {
       active = enabled ? residents.length : people.length;
     },
@@ -110,6 +119,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         }
       }
       stepTownTraffic(cars, crossings, signals, dt, player, world);
+      drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         const wrecked = (trafficHp[i] ?? 140) <= 0;
@@ -138,8 +148,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         if (!ped) continue;
         const distance = (ped.x - x) ** 2 + (ped.z - z) ** 2;
         if (distance >= limit ** 2) continue;
-        const fallAge = TOWN.fallSeconds - ped.down;
-        const fallen = ped.down > 0 ? smoothstep(0, LIFE.fallInSeconds, fallAge) * smoothstep(0, LIFE.getUpSeconds, ped.down) : 0;
+        const fallen = ped.down > 0 ? fallShare(ped.down) : 0;
         const pace = damp(movements[index] ?? 0, ped.walking ? 1 : 0, GAIT.stopDamping, dt);
         movements[index] = pace;
         const seed = 'seed' in ped ? ped.seed : index;
@@ -151,6 +160,13 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
         walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, impacts.observe(residents.length + key, person, style === 'seated'));
+      });
+      drivers.draw(x, z, (person, seed, style, key, body) => {
+        const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        driverPaces[key] = pace;
+        const fallen = body && body.down > 0 ? fallShare(body.down) : 0;
+        const reaction = body ? impacts.observe(residents.length + coastalCapacity + key, person, false, body) : undefined;
+        walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish();
       if (!fleet) return;
@@ -166,9 +182,8 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
     },
     bump(car, fromX, fromZ, bottom) {
       let pedestrian = false;
-      for (let index = 0; index < active; index++) {
-        const person = residents[index];
-        if (!person || (person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
+      for (const person of [...residents.slice(0, active), ...drivers.onFoot()]) {
+        if ((person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
         if (bumpPedestrian(person, car, fromX, fromZ, bottom)) {
           person.yaw = Math.atan2(person.vx, person.vz);
           pedestrian = true;

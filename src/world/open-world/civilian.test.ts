@@ -58,3 +58,25 @@ test('residents keep faces, hair and grounded shoes while walking and resting, a
   crowd.dispose();
   assert.equal(group.children.length, 0);
 });
+
+test('a traffic driver sits behind the wheel of a turned car with both hands on it', async () => {
+  const cast = prepareCast(await loadCharacterAssetsFromDisk(), await parseCharacterGlb('models/civilians.glb'));
+  const group = new THREE.Group(), crowd = createCrowd(cast, group);
+  const car = { x: 14, y: 0.1, z: -9, yaw: 1.3, stride: 0, walking: false, waiting: false };
+  for (const seed of [22, 23]) {
+    const actor = crowd.next(seed);
+    for (let i = 0; i < 20; i++) actor.pose(car, seed, 'driver', i / 20, 0, 0, 3, 1.04);
+    group.updateMatrixWorld(true);
+    const local = (name: string) => {
+      const joint = actor.root.getObjectByName('DEF-' + name);
+      assert.ok(joint);
+      return joint.getWorldPosition(new THREE.Vector3()).sub(new THREE.Vector3(car.x, car.y, car.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -car.yaw);
+    };
+    assert.ok(local('hips').distanceTo(new THREE.Vector3(0.42, 0.45, -0.22)) < 0.06, String(local('hips').toArray()));
+    assert.ok(local('handL').distanceTo(new THREE.Vector3(0.52, 0.745, 0.175)) < 0.12, String(local('handL').toArray()));
+    assert.ok(local('handR').distanceTo(new THREE.Vector3(0.21, 0.745, 0.175)) < 0.12, String(local('handR').toArray()));
+    assert.ok(local('footL').y > 0.28 && local('footR').y > 0.28);
+    assert.ok(local('head').y < 1.2, String(local('head').y));
+  }
+  crowd.dispose();
+});

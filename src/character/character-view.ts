@@ -28,7 +28,7 @@ import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
-import { createCabinPose } from './cabin-pose.ts';
+import { CABIN, createCabinPose } from './cabin-pose.ts';
 import type { ArmsBySide } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
 import { directionPair, samplePhase, cycleKey, type CycleKey } from './eight-way.ts';
@@ -61,7 +61,7 @@ export interface CharacterUpdateContext {
 }
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
-const SEATED_SCALE = 0.86;
+const SEATED_SCALE = CABIN.bodyScale;
 const SWIM = { chin: 0.032, maxRise: 0.99, follow: 19, up: 0.005, down: 0.08 } as const;
 const AIR = {
   begin: 0.095, apexRight: 0.313, apexLeft: 0.178, apexAt: 0.37, unfold: 0.51,

@@ -136,6 +136,7 @@ export const CAR_LOOK = {
   brakeGlowColour: 0xff1408,
   brakeGlowReach: 8,
   tailSplashOffRoadShare: 0.52,
+  tailSplashNight: 2.6,
   brakeGlowHeight: 0.46,
   brakeGlowBehind: 3.9,
   nitroGlowIntensity: 4.0,
@@ -544,7 +545,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   root.add(contactShadow, glow, beam, tailSplash);
 
   let brakeLevel = 0, reverseLevel = 0, nitroLevel = 0, pulsePhase = 0, lightInCargo = false;
-  let lampScale = 1, beamAlpha = 1, beamLengthScale = 1, coneLengthScale = 1, daylightBeam = 1;
+  let lampScale = 1, beamAlpha = 1, beamLengthScale = 1, coneLengthScale = 1, daylightBeam = 1, splashScale = 1;
   let lastGear = 0, lastThrottle = 0, shiftSquat = 0;
 
   return {
@@ -598,6 +599,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setWrecked,
     setDaylight(day) {
       daylightBeam = headlightShare(day, HEADLIGHT_DAY.beamShare);
+      splashScale = CAR_LOOK.tailSplashNight + (1 - CAR_LOOK.tailSplashNight) * Math.max(0, Math.min(1, day));
       lensLevel = CAR_LOOK.headlightEmissive * headlightShare(day, CAR_LOOK.runningLight);
       if (!wrecked) {
         for (const lens of headlamps) {
@@ -704,7 +706,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       }
       brakeGlow.intensity = lightCargo ? cargoLight.intensity * cargoShare : CAR_LOOK.brakeGlowIntensity * brakeLevel;
       tailSplashMaterial.opacity = (CAR_LOOK.tailSplashIdleOpacity + (CAR_LOOK.tailSplashBrakeOpacity - CAR_LOOK.tailSplashIdleOpacity) * brakeLevel)
-        * (car.onRoad ? 1 : CAR_LOOK.tailSplashOffRoadShare);
+        * (car.onRoad ? 1 : CAR_LOOK.tailSplashOffRoadShare) * splashScale;
 
       reverseLevel = damp(reverseLevel, reversing ? 1 : 0, 16, dt);
       for (const material of reverses) material.emissiveIntensity = CAR_LOOK.reverseEmissive * reverseLevel;
