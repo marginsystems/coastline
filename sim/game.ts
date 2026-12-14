@@ -37,13 +37,13 @@ import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } 
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
-import { botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
+import { botThink, calmBots, CITY_LOCAL_TUNE, giveBotFreeroamLoadout, pickBotRespawnSpot, provokeBot, provokeBotsNear, rallyBotsToSpot, spawnBots, type BotActor, type TargetView } from './bots.ts';
 
 export type { SimEvent } from './combat.ts';
 export type GameMode = 'freeroam' | 'br';
 
 export const SIM_RULES = {
-  cityBotCount: 8, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
+  cityBotCount: 24, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
   vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
   recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250, freeroamRespawnSeconds: 2.6,
 } as const;
@@ -429,7 +429,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         resetManualTransient(target.manualDrive, 0);
         target.gunplay.breathStamina = 1; target.gunplay.breathExhausted = false;
         target.bloom = 0; target.swayPitch = 0; target.swayYaw = 0;
-        if (target === sim.primaryHuman()) clearHeat(police, world.malibu, target.player);
+        if (target === sim.primaryHuman()) { clearHeat(police, world.malibu, target.player); calmBots(bots); }
       };
 
       const modeRequest = processHumanCommands(frames, events, {
@@ -630,6 +630,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
               const dx = body.x - v.car.x, dz = body.z - v.car.z, c = M.cos(v.car.yaw), s = M.sin(v.car.yaw);
               if (M.hypot(dx, dz) < 2.25 && overlapsVehicleHeight(v.kind, dx * c - dz * s, dx * s + dz * c, body.y - v.air.y, t.player.height)) {
                 strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events, world);
+                if (mode === 'freeroam') { const ramBot = bots.find((b) => b.id === t.id); if (ramBot) { provokeBot(ramBot, v.car.x, v.car.z); provokeBotsNear(bots, t.player.x, t.player.z, CITY_LOCAL_TUNE.attackProvokeRange); } }
               }
             }
             for (let i = builds.pieces.length - 1; i >= 0; i--) {
@@ -669,7 +670,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const targetViews: TargetView[] = targets.map((t) => ({
         id: t.id, x: t.player.x, y: t.player.y, z: t.player.z,
         vx: t.player.vx, vz: t.player.vz, driving: t.player.mode.kind === 'driving',
-        alive: t.player.alive, chute: t.player.chute,
+        alive: t.player.alive, chute: t.player.chute, isBot: bots.some((b) => b.id === t.id),
       }));
       const dropSites = supplyDrops.active.map((d) => ({ x: d.x, z: d.z }));
       const stepBot = (bot: BotActor, canFire: boolean, brStorm: boolean): void => {
@@ -678,7 +679,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           if (!brStorm && sim.tick % 480 === (bot.id * 37) % 480) {
             const spot = pickBotRespawnSpot(map.playerSpawns, Array.from(humans.values(), (h) => h.player), bot.id + sim.tick) ?? { x: 14, y: 0, z: 248, yaw: 0 };
             bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
-            bot.alertTimer = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
+            bot.alertTimer = 0; bot.provokedTimer = 0; bot.peacefulPause = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
             bot.tactics.throwCooldown = 0; bot.tactics.lastDamagedAge = BOT_TACTICS.initialDamagedAge; clearBotRetreat(bot.tactics);
             giveBotFreeroamLoadout(bot.inv, bot.id + sim.tick, rng);
             const stock = archetypeLoadoutFor(bot.tactics.archetype).throwables;

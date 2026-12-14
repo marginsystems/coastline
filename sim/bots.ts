@@ -13,6 +13,21 @@ import {
   type BotTacticalState,
   type BotThrowableDecision,
 } from './bot-tactics.ts';
+import {
+  BOT_NAMES,
+  calmAllBots,
+  CITY_LOCAL_TUNE,
+  cityLocalAnchorsFor,
+  isBotHostile,
+  isClearSpot,
+  pickClearSpot,
+  pickNearbyLocalAnchor,
+  pickOpenStrafeDir as pickOpenStrafeDirInWorld,
+  pickRespawnSpot,
+  provokeBotWithAlert,
+  provokeNearbyBots,
+  type BotSpotWorldQuery,
+} from './city-locals.ts';
 import { rayHitsBuildPiece, type BuildState } from './building.ts';
 import { rayHitsVehicleOBB } from './combat.ts';
 import { M } from './dmath.ts';
@@ -29,10 +44,7 @@ import { outsideZone, type ZoneState } from './zone.ts';
 import { WEAPONS, type Rarity, type WeaponId } from './weapons.ts';
 import type { World } from './world.ts';
 
-export const BOT_NAMES: readonly string[] = [
-  'Surfer99', 'PCH_Drift', 'LatigoKid', 'PierSniper', 'MalibuGhost', 'SunsetAce',
-  'HarborWolf', 'TopangaFox', 'CanyonRun', 'CoastViper', 'WaveRider', 'CivicHero',
-];
+export { BOT_NAMES, CITY_LOCAL_TUNE, isBotHostile, type BotSpotWorldQuery } from './city-locals.ts';
 
 export const BOT_LOADOUTS: readonly (readonly [WeaponId, WeaponId])[] = [
   ['ar', 'shotgun'],
@@ -110,34 +122,18 @@ export function pickOpenStrafeDir(
   height: number,
   preferred: 1 | -1,
 ): 1 | -1 {
-  const sinY = M.sin(yaw);
-  const cosY = M.cos(yaw);
-  const probe = BOT_TUNE.strafeProbeMetres;
-  const isOpen = (dir: 1 | -1): boolean => {
-    const px = x - cosY * dir * probe;
-    const pz = z + sinY * dir * probe;
-    if (world.isDeepWater(px, pz)) return false;
-    const bottom = Math.max(y, world.groundAt(px, pz)) + BOT_TUNE.spawnClearBottomLift;
-    if (world.blockedAt(px, bottom, pz, height)) return false;
-    return world.pushCircleOut(px, pz, BOT_TUNE.spawnClearRadius, bottom, height) === null;
-  };
-  if (isOpen(preferred)) return preferred;
-  const alt: 1 | -1 = preferred === 1 ? -1 : 1;
-  return isOpen(alt) ? alt : preferred;
+  return pickOpenStrafeDirInWorld(
+    world, x, y, z, yaw, height, preferred,
+    BOT_TUNE.strafeProbeMetres, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift,
+  );
 }
-
-export type BotSpotWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut' | 'map'>;
 
 export function isClearBotSpot(
   world: Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>,
   x: number,
   z: number,
 ): boolean {
-  if (world.isDeepWater(x, z)) return false;
-  const groundY = world.groundAt(x, z);
-  const bottom = groundY + BOT_TUNE.spawnClearBottomLift;
-  if (world.blockedAt(x, bottom, z, MOVE.standHeight)) return false;
-  return world.pushCircleOut(x, z, BOT_TUNE.spawnClearRadius, bottom, MOVE.standHeight) === null;
+  return isClearSpot(world, x, z, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift);
 }
 
 export function pickClearBotSpot(
@@ -148,19 +144,10 @@ export function pickClearBotSpot(
   rng: Rng,
   tries: number = BOT_TUNE.spawnJitterTries,
 ): readonly [number, number] {
-  const limit = world.map.playableHalf - BOT_TUNE.spawnEdgePad;
-  for (let attempt = 0; attempt < tries; attempt++) {
-    const x = clamp(anchorX + rng.range(-jitter, jitter), -limit, limit);
-    const z = clamp(anchorZ + rng.range(-jitter, jitter), -limit, limit);
-    if (isClearBotSpot(world, x, z)) return [x, z];
-  }
-  const clampedX = clamp(anchorX, -limit, limit);
-  const clampedZ = clamp(anchorZ, -limit, limit);
-  if (isClearBotSpot(world, clampedX, clampedZ)) return [clampedX, clampedZ];
-  for (const s of world.map.playerSpawns) {
-    if (isClearBotSpot(world, s.x, s.z)) return [s.x, s.z];
-  }
-  return [clampedX, clampedZ];
+  return pickClearSpot(
+    world, anchorX, anchorZ, jitter, rng, tries,
+    BOT_TUNE.spawnEdgePad, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift,
+  );
 }
 
 function rollBotRarity(rng: Rng): Rarity {
@@ -189,25 +176,7 @@ export function pickBotRespawnSpot<T extends { readonly x: number; readonly z: n
   avoid: readonly { readonly x: number; readonly z: number }[],
   startIndex: number,
 ): T | null {
-  if (spawns.length === 0) return null;
-  const start = ((startIndex % spawns.length) + spawns.length) % spawns.length;
-  let bestSpot = spawns[start] ?? spawns[0] ?? null;
-  let bestMinDist = -1;
-  for (let offset = 0; offset < spawns.length; offset++) {
-    const spot = spawns[(start + offset) % spawns.length];
-    if (!spot) continue;
-    let minDist = Number.POSITIVE_INFINITY;
-    for (const pt of avoid) {
-      const d = M.hypot(spot.x - pt.x, spot.z - pt.z);
-      if (d < minDist) minDist = d;
-    }
-    if (minDist >= BOT_TUNE.respawnMinHumanDist) return spot;
-    if (minDist > bestMinDist) {
-      bestMinDist = minDist;
-      bestSpot = spot;
-    }
-  }
-  return bestSpot;
+  return pickRespawnSpot(spawns, avoid, startIndex, BOT_TUNE.respawnMinHumanDist);
 }
 
 export interface BotActor {
@@ -226,6 +195,8 @@ export interface BotActor {
   alertTimer: number;
   alertX: number;
   alertZ: number;
+  provokedTimer: number;
+  peacefulPause: number;
   healCooldown: number;
   cachedTargetId: number | null;
   lastSeenX: number;
@@ -251,6 +222,7 @@ export interface TargetView {
   readonly driving?: boolean;
   readonly alive: boolean;
   readonly chute: string;
+  readonly isBot?: boolean;
 }
 
 export interface BotContext {
@@ -269,6 +241,22 @@ export function alertBot(bot: BotActor, fromX: number, fromZ: number): void {
   bot.alertZ = fromZ;
   bot.thinkTimer = 0;
   noteBotDamaged(bot.tactics);
+}
+
+export function provokeBot(bot: BotActor, fromX: number, fromZ: number): void {
+  provokeBotWithAlert(bot, fromX, fromZ, alertBot);
+}
+
+export function provokeBotsNear(bots: readonly BotActor[], x: number, z: number, range: number): number {
+  return provokeNearbyBots(bots, x, z, range, alertBot);
+}
+
+export function calmBots(bots: readonly BotActor[]): void {
+  calmAllBots(bots, (bot) => clearBotRetreat(bot.tactics));
+}
+
+function anchorsForWorld(world: World) {
+  return cityLocalAnchorsFor(world, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift);
 }
 
 export function rallyBotsToSpot(bots: readonly BotActor[], x: number, z: number, maxCount: number, maxRange: number): number {
@@ -292,12 +280,18 @@ export function rallyBotsToSpot(bots: readonly BotActor[], x: number, z: number,
 export function spawnBots(count: number, world: World, rng: Rng, dropIn = false): BotActor[] {
   const bots: BotActor[] = [];
   const spawns = world.map.playerSpawns;
+  const localAnchors = dropIn ? [] : anchorsForWorld(world);
   for (let i = 0; i < count; i++) {
-    const spot = spawns[(i + 1) % spawns.length] ?? { x: 0, y: 0, z: 0, yaw: 0 };
-    const [x, z] = pickClearBotSpot(world, spot.x, spot.z, BOT_TUNE.spawnJitter, rng);
+    const anchor = !dropIn && localAnchors.length > 0
+      ? localAnchors[(i * 3) % localAnchors.length]
+      : undefined;
+    const spot = anchor ?? spawns[(i + 1) % spawns.length] ?? { x: 0, z: 0 };
+    const jitter = anchor ? CITY_LOCAL_TUNE.peacefulGoalJitter : BOT_TUNE.spawnJitter;
+    const [x, z] = pickClearBotSpot(world, spot.x, spot.z, jitter, rng);
     const groundY = world.groundAt(x, z);
     const player = createPlayerState(x, groundY, z, rng.range(-M.PI, M.PI));
     placePlayerOnFoot(player, x, groundY, z, player.yaw, dropIn);
+    if (!dropIn) player.walking = true;
     const inv = createInventory();
     const id = 100 + i;
     const tactics = createBotTacticalState(id);
@@ -322,6 +316,8 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertTimer: 0,
       alertX: x,
       alertZ: z,
+      provokedTimer: 0,
+      peacefulPause: dropIn ? 0 : rng.range(0, CITY_LOCAL_TUNE.peacefulPauseMin),
       healCooldown: 0,
       cachedTargetId: null,
       lastSeenX: x,
@@ -382,8 +378,17 @@ function hasClearSight(
   return true;
 }
 
-function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContext): void {
-  if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
+function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContext, hostile = true): void {
+  if (!hostile) {
+    const pick = pickNearbyLocalAnchor(anchorsForWorld(world), bot.player.x, bot.player.z, rng);
+    if (pick) {
+      const [gx, gz] = pickClearBotSpot(world, pick.x, pick.z, CITY_LOCAL_TUNE.peacefulGoalJitter, rng, BOT_TUNE.goalClearTries);
+      bot.goalX = gx;
+      bot.goalZ = gz;
+      return;
+    }
+  }
+  if (hostile && ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
     const drop = ctx.dropSites[rng.int(0, ctx.dropSites.length)];
     if (drop) {
       const [gx, gz] = pickClearBotSpot(world, drop.x, drop.z, BOT_TUNE.freeroamDropJitter, rng, BOT_TUNE.goalClearTries);
@@ -433,7 +438,12 @@ export function botThink(
   bot.thinkTimer -= dt;
   bot.strafeTimer -= dt;
   bot.alertTimer = Math.max(0, bot.alertTimer - dt);
+  bot.provokedTimer = Math.max(0, bot.provokedTimer - dt);
+  bot.peacefulPause = Math.max(0, bot.peacefulPause - dt);
   bot.healCooldown = Math.max(0, bot.healCooldown - dt);
+  const hostile = isBotHostile(bot, Boolean(ctx?.freeroam));
+  p.walking = !hostile;
+  if (hostile) p.gesture = null;
   tickBotTacticalState(bot.tactics, dt);
   if (p.hp >= BOT_TUNE.healThresholdHp && bot.tactics.retreatTimer > 0) clearBotRetreat(bot.tactics);
   const archTiming = archetypeBurstTiming(bot.tactics.archetype, 1, 1, BOT_TUNE.strafeFlipSeconds);
@@ -477,8 +487,13 @@ export function botThink(
         bot.goalZ = bot.alertZ;
       } else {
         bot.alertTimer = 0;
-        if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < 9 || world.isDeepWater(bot.goalX, bot.goalZ)) {
-          pickFreeroamGoal(bot, world, rng, ctx);
+        const arrive = hostile ? 9 : CITY_LOCAL_TUNE.peacefulArriveMetres;
+        if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < arrive || world.isDeepWater(bot.goalX, bot.goalZ)) {
+          if (!hostile && bot.peacefulPause <= 0) {
+            bot.peacefulPause = rng.range(CITY_LOCAL_TUNE.peacefulPauseMin, CITY_LOCAL_TUNE.peacefulPauseMax);
+            p.gesture = rng.next() < CITY_LOCAL_TUNE.pauseGestureThreshold ? (rng.next() < 0.5 ? 'fold' : 'talk') : null;
+          }
+          pickFreeroamGoal(bot, world, rng, ctx, hostile);
         }
       }
     } else if (outsideZone(zone, p.x, p.z) || M.hypot(p.x - zone.nextCx, p.z - zone.nextCz) > zone.nextR * 0.85) {
@@ -500,9 +515,13 @@ export function botThink(
   let nearestEnemy: TargetView | null = null;
   let nearestDist: number = BOT_TUNE.sightRange;
   const eye = { x: p.x, y: p.y + 1.45, z: p.z };
-  if (doThink) {
+  if (!hostile) {
+    bot.cachedTargetId = null;
+    bot.hasLastSeen = false;
+  } else if (doThink) {
     for (const t of targets) {
       if (!t.alive || t.id === bot.id || t.chute !== 'none') continue;
+      if (ctx?.freeroam && t.isBot) continue;
       const d = M.hypot(t.x - p.x, t.z - p.z);
       if (d < nearestDist) {
         const dx = t.x - p.x;
@@ -516,7 +535,7 @@ export function botThink(
       }
     }
     if (!nearestEnemy && prevTargetId !== null && bot.hasLastSeen && bot.alertTimer <= 0 && p.hp >= BOT_TUNE.healThresholdHp) {
-      const lost = targets.find((t) => t.id === prevTargetId && t.alive && t.chute === 'none') ?? null;
+      const lost = targets.find((t) => t.id === prevTargetId && t.alive && t.chute === 'none' && (!ctx?.freeroam || !t.isBot)) ?? null;
       if (lost && M.hypot(bot.lastSeenX - p.x, bot.lastSeenZ - p.z) < BOT_TUNE.sightRange) {
         if (ctx?.freeroam || (!outsideZone(zone, p.x, p.z) && !outsideZone(zone, bot.lastSeenX, bot.lastSeenZ))) {
           bot.alertTimer = BOT_TUNE.flankAlertSeconds;
@@ -531,7 +550,7 @@ export function botThink(
     if (!nearestEnemy) bot.hasLastSeen = false;
     bot.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
   } else if (bot.cachedTargetId !== null) {
-    const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none') ?? null;
+    const cached = targets.find((t) => t.id === bot.cachedTargetId && t.alive && t.chute === 'none' && (!ctx?.freeroam || !t.isBot)) ?? null;
     if (cached) {
       const d = M.hypot(cached.x - p.x, cached.z - p.z);
       const dx = cached.x - p.x;
@@ -561,11 +580,12 @@ export function botThink(
     bot.lastSeenX = nearestEnemy.x;
     bot.lastSeenZ = nearestEnemy.z;
     bot.hasLastSeen = true;
+    if (ctx?.freeroam) bot.provokedTimer = Math.max(bot.provokedTimer, CITY_LOCAL_TUNE.provokedKeepSeconds);
   }
 
   const weapon = activeWeapon(bot.inv);
   const altSlot = bot.inv.activeSlot === 1 ? bot.inv.slots[1] : bot.inv.slots[0];
-  if (weapon) {
+  if (hostile && weapon) {
     const reserve = bot.inv.ammo[WEAPONS[weapon.id].ammo];
     if (weapon.mag === 0 && reserve > 0) {
       if (bot.inv.reloading <= 0) b |= BTN.RELOAD_P;
@@ -702,36 +722,43 @@ export function botThink(
       bot.goalX = bot.tactics.coverGoalX;
       bot.goalZ = bot.tactics.coverGoalZ;
     }
-    const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
-    if (doThink) {
-      if (preDist > BOT_TUNE.stuckCheckMinGoalDist && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {
-        bot.stuckTimer += BOT_TUNE.thinkInterval;
-        if (bot.stuckTimer >= BOT_TUNE.stuckRepickSeconds) {
-          bot.stuckTimer = 0;
-          bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
-          bot.alertTimer = 0;
-          if (ctx?.freeroam) pickFreeroamGoal(bot, world, rng, ctx);
-          else pickClearZoneGoal(bot, zone, world, rng);
-        }
-      } else {
-        bot.stuckTimer = 0;
-      }
+    if (!hostile && bot.peacefulPause > 0 && bot.alertTimer <= 0) {
+      bot.stuckTimer = 0;
       bot.progressX = p.x;
       bot.progressZ = p.z;
-    }
-    const gx = bot.goalX - p.x;
-    const gz = bot.goalZ - p.z;
-    const goalDist = M.hypot(gx, gz);
-    if (goalDist > BOT_TUNE.goalStopMetres) {
-      yaw = M.atan2(gx, gz);
-      b |= BTN.FWD | BTN.SPRINT;
-      const aheadX = p.x + M.sin(yaw) * BOT_TUNE.aheadProbeMetres;
-      const aheadZ = p.z + M.cos(yaw) * BOT_TUNE.aheadProbeMetres;
-      const aheadWater = world.isDeepWater(aheadX, aheadZ);
-      if (aheadWater || world.blockedAt(aheadX, p.y + BOT_TUNE.aheadProbeLift, aheadZ, p.height)) {
-        bot.strafeDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
-        b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
-        if (!aheadWater) b |= BTN.JUMP_P;
+    } else {
+      const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
+      if (doThink) {
+        if (preDist > BOT_TUNE.stuckCheckMinGoalDist && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {
+          bot.stuckTimer += BOT_TUNE.thinkInterval;
+          if (bot.stuckTimer >= BOT_TUNE.stuckRepickSeconds) {
+            bot.stuckTimer = 0;
+            bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
+            bot.alertTimer = 0;
+            if (ctx?.freeroam) pickFreeroamGoal(bot, world, rng, ctx, hostile);
+            else pickClearZoneGoal(bot, zone, world, rng);
+          }
+        } else {
+          bot.stuckTimer = 0;
+        }
+        bot.progressX = p.x;
+        bot.progressZ = p.z;
+      }
+      const gx = bot.goalX - p.x;
+      const gz = bot.goalZ - p.z;
+      const goalDist = M.hypot(gx, gz);
+      if (goalDist > BOT_TUNE.goalStopMetres) {
+        yaw = M.atan2(gx, gz);
+        p.gesture = null;
+        b |= hostile ? (BTN.FWD | BTN.SPRINT) : BTN.FWD;
+        const aheadX = p.x + M.sin(yaw) * BOT_TUNE.aheadProbeMetres;
+        const aheadZ = p.z + M.cos(yaw) * BOT_TUNE.aheadProbeMetres;
+        const aheadWater = world.isDeepWater(aheadX, aheadZ);
+        if (aheadWater || world.blockedAt(aheadX, p.y + BOT_TUNE.aheadProbeLift, aheadZ, p.height)) {
+          bot.strafeDir = pickOpenStrafeDir(world, p.x, p.y, p.z, yaw, p.height, bot.strafeDir);
+          b |= bot.strafeDir === 1 ? BTN.RIGHT : BTN.LEFT;
+          if (!aheadWater && hostile) b |= BTN.JUMP_P;
+        }
       }
     }
     if (!weapon) b |= BTN.INTERACT_P;

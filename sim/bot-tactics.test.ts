@@ -21,6 +21,7 @@ import {
   type BotThrowableDecisionInput,
 } from './bot-tactics.ts';
 import { M } from './dmath.ts';
+import { provokeBot } from './bots.ts';
 import { createCoastlineSim } from './game.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -564,6 +565,15 @@ test('sim integration lets Tactician bots deploy live EMP throwables against nea
   tactician.inv.throwables = { frag: 0, smoke: 0, emp: 2 };
   tactician.tactics.throwCooldown = 0;
 
+  let peacefulEmpThrow = false;
+  for (let i = 0; i < 20; i++) {
+    tactician.thinkTimer = 0;
+    const evts = sim.step(new Map([[1, { b: 0, yaw: veh.car.yaw, pitch: 0 }]]));
+    if (evts.some((e) => e.kind === 'throwable-thrown' && e.actorId === tactician.id)) peacefulEmpThrow = true;
+  }
+  assert.equal(peacefulEmpThrow, false, 'unprovoked freeroam Tactician must not throw EMP at a peaceful driver');
+
+  provokeBot(tactician, veh.car.x, veh.car.z);
   let sawEmpThrow = false;
   for (let i = 0; i < 60 && !sawEmpThrow; i++) {
     tactician.thinkTimer = 0;

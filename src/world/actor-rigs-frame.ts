@@ -4,6 +4,7 @@ import { shoreAt } from '../../sim/world/world.ts';
 import { swellAt } from './ocean.ts';
 import { DT } from '../../sim/clock.ts';
 import type { BuildKind } from '../../sim/building.ts';
+import { isBotHostile } from '../../sim/bots.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon } from '../../sim/inventory.ts';
 import type { PlayerState } from '../../sim/player.ts';
@@ -19,7 +20,10 @@ import { paintById } from './car-model.ts';
 import type { FleetCar, FleetView } from './open-world/fleet-view.ts';
 
 const RIG_FRAME = {
-  botTints: [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899] as readonly number[],
+  botTints: [
+    0x3b82f6, 0x10b981, 0xf59e0b, 0xef4444, 0x8b5cf6, 0xec4899,
+    0x0ea5e9, 0x14b8a6, 0xeab308, 0xf97316, 0x64748b, 0x84cc16,
+  ] as readonly number[],
   remoteTint: 0x38bdf8,
   remoteBoostTopShare: 0.94,
   brakeSpeedFloor: 0.2,
@@ -151,7 +155,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       simDt,
       player: b.player,
       waterline: surface(b.player),
-      weapon: activeWeapon(b.inv)?.id ?? null,
+      weapon: isBotHostile(b, args.sim.mode === 'freeroam') ? (activeWeapon(b.inv)?.id ?? null) : null,
       activeHeal: null,
       hammerActive: false,
       hammerSwing: 0,
