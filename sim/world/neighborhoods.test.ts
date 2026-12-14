@@ -54,6 +54,13 @@ test('a lot is found from inside its yard and not from the sea', () => {
   assert.equal(houseLotAt(lots, 0, 900), null);
 });
 
+test('the margin around a yard is found across index cells', () => {
+  for (const { yard } of lots) {
+    const x = (yard.minX + yard.maxX) / 2, z = (yard.minZ + yard.maxZ) / 2;
+    for (const [px, pz] of [[yard.minX - 0.5, z], [yard.maxX + 0.5, z], [x, yard.minZ - 0.5], [x, yard.maxZ + 0.5]] as const) assert.ok(houseLotAt(lots, px, pz, 0.6));
+  }
+});
+
 test('blocks beside Harbor Boulevard stay industrial', () => {
   const harbor = world.roads.find(({ id }) => id === 'harbor'), heron = world.roads.find(({ id }) => id === 'heron');
   const at = (x: number, z: number) => ({ minX: x - 1, maxX: x + 1, minZ: z - 1, maxZ: z + 1 });

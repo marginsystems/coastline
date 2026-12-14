@@ -7,7 +7,7 @@ import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { ROAD } from '../road-material.ts';
 import { cutAway, fanned, ringArea, type Spot } from './polygon-cut.ts';
-import { edgeGeometry, gutterPan, sideJunctions, STREET_EDGE, streetGaps } from './town-curbs.ts';
+import { driveCuts, edgeGeometry, gutterPan, sideJunctions, STREET_EDGE, streetGaps } from './town-curbs.ts';
 
 export const STREET_CORNER = {
   segments: 9,
@@ -160,7 +160,7 @@ export function buildStreetCorners(world: World, crossings: readonly Crossing[],
   const built: CornerGeometry = { asphalt: [], walks: [], curbs: [], gutters: [] };
   const edge = ({ road, station, side }: CornerArm) => {
     const gaps = streetGaps(world, road, crossings);
-    return streetEdgeProfile(road, station, y, sideJunctions(gaps, side), gaps.crossings, []);
+    return streetEdgeProfile(road, station, y, sideJunctions(gaps, side), gaps.crossings, driveCuts(world, road, side, gaps));
   };
   for (const corner of planStreetCorners(world, crossings)) {
     const from = edge(corner.a), to = edge(corner.b), pan = gutterPan(y);

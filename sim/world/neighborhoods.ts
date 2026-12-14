@@ -322,9 +322,14 @@ function indexLots(lots: readonly HouseLot[]): ReadonlyMap<string, readonly Hous
 }
 
 export function houseLotAt(lots: readonly HouseLot[], x: number, z: number, margin = 0): HouseLot | null {
-  const size = NEIGHBORHOOD.indexCell;
-  const near = indexLots(lots).get(`${Math.floor(x / size)},${Math.floor(z / size)}`) ?? [];
-  return near.find(({ yard }) => x > yard.minX - margin && x < yard.maxX + margin && z > yard.minZ - margin && z < yard.maxZ + margin) ?? null;
+  const size = NEIGHBORHOOD.indexCell, cells = indexLots(lots);
+  for (let i = Math.floor((x - margin) / size); i <= Math.floor((x + margin) / size); i++) {
+    for (let j = Math.floor((z - margin) / size); j <= Math.floor((z + margin) / size); j++) {
+      const found = cells.get(`${i},${j}`)?.find(({ yard }) => x > yard.minX - margin && x < yard.maxX + margin && z > yard.minZ - margin && z < yard.maxZ + margin);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 const onPad = (pad: GardenPad | null, x: number, z: number, margin: number): boolean => {

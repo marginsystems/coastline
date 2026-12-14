@@ -14,7 +14,7 @@ import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-marke
 import { sidewalkTraces } from './sidewalk-traces.ts';
 import { buildStreetCorners } from './street-corners.ts';
 import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
-import { garageApron, sideJunctions, STREET_EDGE, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
+import { driveCuts, garageApron, sideJunctions, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
 
 export const ROAD_SURFACES = {
   laneMetres: 3.6,
@@ -157,11 +157,7 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
   if (road.kind !== 'street') return;
   const curbCrossings = gaps.crossings;
   for (const side of [1, -1]) {
-    const driveCuts = [
-      ...drives.filter((drive) => drive.side === side).map(({ at }) => [at, STREET_EDGE.driveHalfWidth] as const),
-      ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }) => [s, halfWidth] as const),
-    ];
-    const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts);
+    const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts(world, road, side, gaps));
     buffers.walks.push(edge.walk);
     buffers.streetWalks.push(edge.walk);
     buffers.curbs.push(edge.curb);
