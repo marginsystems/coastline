@@ -559,6 +559,7 @@ async function boot(): Promise<void> {
       );
       heroCar.setEnvironmentLight(stage.scene.environmentIntensity);
       heroCar.setDaylight(daylight);
+      for (const fleet of [openWorld.activity, parkedFleet, copFleet]) fleet?.setDaylight(daylight);
       activeCarVisual.update(heroVeh.car, isDriving ? lastCarInput : IDLE_INPUT, wallAhead, dt, {
         grounded: !heroVeh.air.airborne && heroVeh.air.surface !== 'water',
         landingSpeed: heroVeh.air.landed,

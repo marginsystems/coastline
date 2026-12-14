@@ -10,6 +10,7 @@ import { trafficTailpipe, type ExhaustKey, type OfferExhaust, type Tailpipe } fr
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
 import { buildWheelRigFromPieces } from './fleet-wheels.ts';
+import { headlightShare } from '../../render/headlight-daylight.ts';
 
 export const FLEET_LOOK = {
   environmentIntensity: 1.55,
@@ -28,6 +29,8 @@ export const FLEET_LOOK = {
   dimShade: 0.35,
   charColour: 0x16120f,
   dimLampSize: 0.01,
+  headDayShare: 0.2,
+  tailDayShare: 0.4,
   strobeRed: [4.4, 0.16, 0.12],
   strobeBlue: [0.18, 0.72, 4.6],
   glowSize: 0.4,
@@ -125,6 +128,7 @@ export interface FleetView {
   readonly overlays: readonly THREE.Object3D[];
   readonly glass: readonly THREE.Object3D[];
   update(cars: readonly FleetCar[], seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
+  setDaylight(day: number): void;
   dispose(): void;
 }
 
@@ -447,6 +451,11 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       shadows.instanceMatrix.needsUpdate = true;
       previousShown = shown;
       showFilled();
+    },
+    setDaylight(day) {
+      for (const [mesh, share] of [[heads, FLEET_LOOK.headDayShare], [tails, FLEET_LOOK.tailDayShare]] as const) {
+        if (mesh.material instanceof THREE.MeshBasicMaterial) mesh.material.color.setScalar(headlightShare(day, share));
+      }
     },
     dispose() {
       group.traverse((child) => {
