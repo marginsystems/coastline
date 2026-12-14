@@ -1,17 +1,25 @@
 import * as THREE from 'three';
 import { MOTION_DATA } from '../../sim/motion-data.ts';
 import { upperBodyClip } from './character-assets.ts';
-import type { CycleKey } from './eight-way.ts';
+import type { MotionLibrary } from './motion-library.ts';
 
 const SINGLE = new Set([
   'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
   'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', 'Death01',
+  'jump_start', 'jump_land', 'jump_run', 'rifle_equip', 'rifle_holster',
 ]);
 const TORSO = /^DEF-(spine|neck|head|shoulder|upper_arm|forearm|hand)/;
 
+function isPhaseDriven(name: string, motions?: MotionLibrary): boolean {
+  if (Object.hasOwn(MOTION_DATA, name)) return true;
+  return Boolean(motions?.get(name)?.take.measure);
+}
+
 export function actionBank(
-  mixer: THREE.AnimationMixer, clips: ReadonlyMap<string, THREE.AnimationClip>,
-  phases: Map<THREE.AnimationAction, CycleKey>,
+  mixer: THREE.AnimationMixer,
+  clips: ReadonlyMap<string, THREE.AnimationClip>,
+  phases: Map<THREE.AnimationAction, string>,
+  motions?: MotionLibrary,
 ) {
   const actions = new Map<string, THREE.AnimationAction>();
   return {
@@ -25,9 +33,9 @@ export function actionBank(
         : name.endsWith('_torso') ? new THREE.AnimationClip(name, source.duration, source.tracks.filter(tr => TORSO.test(tr.name))) : source;
       const action = mixer.clipAction(clip);
       action.setEffectiveWeight(0);
-      if (Object.hasOwn(MOTION_DATA, name)) {
+      if (isPhaseDriven(name, motions)) {
         action.timeScale = 0;
-        phases.set(action, name as CycleKey);
+        phases.set(action, name);
       }
       if (SINGLE.has(name)) {
         action.setLoop(THREE.LoopOnce, 1);
