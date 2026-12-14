@@ -1,5 +1,5 @@
 export const RECONNECT = {
-  firstDelayMs: 600,
+  firstDelayMs: 350,
   growth: 2,
   maxDelayMs: 30_000,
   busyDelayMs: 10_000,

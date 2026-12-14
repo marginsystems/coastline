@@ -442,3 +442,61 @@ test('connectOwaRealtime syncs optional loadout and vehicle class in profile upd
     else Reflect.set(globalThis, 'window', prevWin);
   }
 });
+
+test('connectOwaRealtime measures handshake RTT, suppresses idle state spam, and drops blackholed sockets', () => {
+  const prevWs: unknown = Reflect.get(globalThis, 'WebSocket');
+  const prevWin: unknown = Reflect.get(globalThis, 'window');
+  const prevPerfNow = performance.now.bind(performance);
+  let fakeNow = 20_000;
+  let drainFn: (() => void) | null = null;
+  const dropCodes: number[] = [];
+
+  Reflect.set(globalThis, 'WebSocket', MockRealtimeSocket);
+  Reflect.set(globalThis, 'window', {
+    setInterval: (fn: () => void) => {
+      drainFn = fn;
+      return 1;
+    },
+    clearInterval: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  });
+  performance.now = () => fakeNow;
+
+  try {
+    const client = connectOwaRealtime(
+      { server: 'wss://example.test/rt', ticket: 'tok-rtt' },
+      'cobalt',
+      {
+        onOnline() {},
+        onDrop(code) { dropCodes.push(code); },
+      },
+    );
+    const sock = MockRealtimeSocket.latest;
+    assert.ok(sock !== null);
+    sock.emit('open');
+    fakeNow += 140;
+    sock.emit('message', { data: JSON.stringify({ t: 'welcome', id: 'p1', players: [] }) });
+    assert.equal(client.rttMs, 140);
+
+    const parked = [10, 0, 20, 0, 0, 100, 50, 1, 1, 0, -1, 0, 0, 0];
+    client.sendState(parked, 'cobalt');
+    const stateMsgs = (): Record<string, unknown>[] => sock.sent.filter((m) => m['t'] === 'state');
+    assert.equal(stateMsgs().length, 1);
+
+    fakeNow += 200;
+    client.sendState([10.01, 0.01, 20.01, 0, 0, 100, 50, 1, 1, 0, -1, 0, 0, 0], 'cobalt');
+    assert.equal(stateMsgs().length, 1, 'parked micro-jitter must not transmit redundant state frames');
+
+    fakeNow += OWA_RT.staleSocketMs;
+    if (drainFn) (drainFn as () => void)();
+    assert.equal(dropCodes.length, 1, 'unacknowledged socket past staleSocketMs must trigger drop');
+    assert.equal(client.connected, false);
+  } finally {
+    performance.now = prevPerfNow;
+    if (prevWs === undefined) Reflect.deleteProperty(globalThis, 'WebSocket');
+    else Reflect.set(globalThis, 'WebSocket', prevWs);
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, 'window');
+    else Reflect.set(globalThis, 'window', prevWin);
+  }
+});
