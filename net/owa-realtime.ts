@@ -11,6 +11,7 @@ import {
 } from './mp-sync-codecs.ts';
 import type { PoseUpdate } from './protocol.ts';
 import { CLOSE } from './reconnect.ts';
+import { quantizeOwaState, STATE_CADENCE, stateSendIntervalMs } from './state-cadence.ts';
 
 export const OWA_RT = {
   version: 1,
@@ -20,7 +21,11 @@ export const OWA_RT = {
   ticketTimeoutMs: 8000,
   shimTimeoutMs: 9000,
   welcomeTimeoutMs: 10_000,
-  sendEveryMs: 60,
+  staleSocketMs: 4500,
+  sendEveryMs: STATE_CADENCE.activeMs,
+  defaultRttMs: 60,
+  minRttMs: 10,
+  maxRttMs: 600,
   profileMinIntervalMs: 1050,
   stateLen: 14,
   weaponIndexSlot: 10,
@@ -126,6 +131,9 @@ export interface OwaRemotePlayer {
   vehicleKind: VehicleKind;
   loadout?: string;
   state: number[];
+  snapSeq: number;
+  lastSnapAtMs: number;
+  lastServerTimeMs: number;
 }
 
 export interface OwaRealtimeClient {
@@ -133,6 +141,7 @@ export interface OwaRealtimeClient {
   readonly selfId: string | null;
   readonly hostId: string | null;
   readonly isHost: boolean;
+  readonly rttMs: number;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
   sendState(state: readonly number[], paint: string, loadout?: string, vehicleKind?: VehicleKind): void;
   sendEvent(event: OwaGameEvent): boolean;
@@ -505,7 +514,11 @@ export function connectOwaRealtime(
   let connected = false;
   let selfId: string | null = null;
   let nextSeq = 1;
-  let lastSent = 0;
+  let lastSent = -Infinity;
+  let lastSentState: number[] | null = null;
+  let helloSentAt = 0;
+  let rttMs: number = OWA_RT.defaultRttMs;
+  let unackedSince: number | null = null;
   let lastProfileSent = -Infinity;
   let lastFeatSent = -Infinity;
   let lastPaint = initialPaint;
@@ -535,14 +548,21 @@ export function connectOwaRealtime(
     if (cosmetic && cosmeticStamps.length >= OWA_RT.maxCosmeticPerSec) return false;
     if (eventStamps.length >= OWA_RT.maxEventsPerSec) return false;
     if (!send({ t: 'event', e: compactEvent(event) })) return false;
+    if (unackedSince === null) unackedSince = now;
     eventStamps.push(now);
     if (cosmetic) cosmeticStamps.push(now);
     return true;
   };
 
   const drainReliable = (): void => {
-    if (!connected || reliableQueue.length === 0) return;
+    if (!connected) return;
     const now = performance.now();
+    if (unackedSince !== null && now - unackedSince >= OWA_RT.staleSocketMs) {
+      ws.close();
+      handleDrop(CLOSE.unknown);
+      return;
+    }
+    if (reliableQueue.length === 0) return;
     while (reliableQueue.length > 0) {
       const head = reliableQueue[0];
       if (!head || !trySendNow(head, now)) break;
@@ -559,6 +579,8 @@ export function connectOwaRealtime(
     if (typeof id !== 'string' || typeof name !== 'string' || id === selfId) return null;
     const prev = remotes.get(id);
     const loadout = readLoadout(raw['profile']);
+    const now = performance.now();
+    const state = readNums(raw['state']);
     const entry: OwaRemotePlayer = {
       id,
       numericId: prev?.numericId ?? 6000 + nextSeq++,
@@ -566,7 +588,10 @@ export function connectOwaRealtime(
       paint: readPaint(raw['profile']),
       vehicleKind: readVehicleKind(raw['profile']),
       ...(loadout !== undefined ? { loadout } : {}),
-      state: readNums(raw['state']),
+      state,
+      snapSeq: state.length >= OWA_RT.stateLen ? 1 : 0,
+      lastSnapAtMs: now,
+      lastServerTimeMs: 0,
     };
     remotes.set(id, entry);
     return prev ? null : entry;
@@ -582,6 +607,7 @@ export function connectOwaRealtime(
   };
 
   ws.addEventListener('open', () => {
+    helloSentAt = performance.now();
     send({
       t: 'hello',
       v: OWA_RT.version,
@@ -600,9 +626,12 @@ export function connectOwaRealtime(
       return;
     }
     if (!isRecord(msg) || typeof msg['t'] !== 'string') return;
+    const recvNow = performance.now();
+    unackedSince = null;
     const t = msg['t'];
     if (t === 'welcome') {
       selfId = typeof msg['id'] === 'string' ? msg['id'] : null;
+      if (helloSentAt > 0) rttMs = clampRange(recvNow - helloSentAt, OWA_RT.minRttMs, OWA_RT.maxRttMs);
       connected = true;
       remotes.clear();
       const list = msg['players'];
@@ -641,11 +670,15 @@ export function connectOwaRealtime(
       const world = parseOwaWorld(msg);
       if (world) hooks.onWorld?.(world);
     } else if (t === 'snap' && Array.isArray(msg['players'])) {
+      const serverTime = isNum(msg['time']) ? msg['time'] : 0;
       for (const row of msg['players']) {
         if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
         const r = remotes.get(row[0]);
         if (!r) continue;
         r.state = readNums(row.slice(1));
+        r.snapSeq += 1;
+        r.lastSnapAtMs = recvNow;
+        r.lastServerTimeMs = serverTime;
       }
     }
   });
@@ -676,10 +709,12 @@ export function connectOwaRealtime(
     get selfId() { return selfId; },
     get hostId() { return electHostId(); },
     get isHost() { return selfId !== null && electHostId() === selfId; },
+    get rttMs() { return rttMs; },
     remotes,
     sendState(state, paint, loadout, vehicleKind) {
       if (!connected) return;
       drainReliable();
+      if (!connected) return;
       const now = performance.now();
       const nextLoadout = loadout !== undefined
         ? (loadout.length <= OWA_RT.maxProfileLoadoutLen ? loadout : '')
@@ -695,8 +730,14 @@ export function connectOwaRealtime(
           lastProfileSent = now;
         }
       }
-      if (now - lastSent < OWA_RT.sendEveryMs) return;
-      if (send({ t: 'state', s: state.slice(0, OWA_RT.stateLen).map(round2) })) lastSent = now;
+      const quantized = quantizeOwaState(state);
+      const minInterval = stateSendIntervalMs(lastSentState, quantized);
+      if (minInterval === null || now - lastSent < minInterval) return;
+      if (send({ t: 'state', s: quantized })) {
+        lastSent = now;
+        lastSentState = quantized;
+        if (unackedSince === null) unackedSince = now;
+      }
     },
     sendEvent(event) {
       if (!connected) return false;

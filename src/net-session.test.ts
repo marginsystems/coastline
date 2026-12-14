@@ -307,3 +307,24 @@ test('a sender is placed by the network alone, so a tab that stopped drawing sti
   game.last().drop(1006);
   assert.equal(game.net.lastReported('9'), null);
 });
+
+test('brief reconnect keeps remote cars coasting during grace window and flushes live pose immediately on welcome', async (t) => {
+  const game = await startOnline(t);
+  game.net.sendPose({
+    x: 40, y: 0, z: 80, yaw: 0.4, pitch: 0, hp: 100, shield: 50,
+    alive: true, driving: true, speed: 24, paint: 'sunset', vehicleKind: 'supercar',
+  });
+  game.last().emit('message', { data: JSON.stringify({ t: 'snap', tick: 1, time: 100, players: [['9', 12, 0, -40, 0, 0, 100, 0, 1, 1, 20, -1, 0, 0, 0]] }) });
+  assert.equal(game.net.remoteActors(1 / 60).length, 1);
+
+  game.last().drop(1006);
+  assert.equal(game.net.state, 'connecting');
+  assert.equal(game.net.remoteActors(1 / 60).length, 1, 'peers must not vanish during brief reconnect grace window');
+
+  await game.after(RECONNECT.firstDelayMs);
+  const reconnected = game.last();
+  reconnected.welcome('2', [{ id: '9', name: 'Maya', profile: { paint: 'red', v: 'suv' }, state: [12, 0, -30, 0, 0, 100, 0, 1, 1, 20, -1, 0, 0, 0] }]);
+  assert.equal(game.net.state, 'online');
+  const sentOnWelcome = reconnected.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
+  assert.ok(sentOnWelcome.some((m) => m['t'] === 'state'), 'reconnected session must flush last known pose immediately on welcome');
+});
