@@ -21,6 +21,8 @@ export const STREET_EDGE = {
   curbScanMetres: 2,
   curbTint: 0xf4f2ed,
   concreteRoughness: [0.79, 0.99],
+  endDepth: 0.3,
+  endShade: 0.94,
   sidewalkTint: 0xf2f1ec,
   sidewalkTintWet: 0xbcbab7,
   curbTintWet: 0xbfbdb8,
@@ -155,10 +157,16 @@ function curbSections(road: Road, side: number, rows: readonly (readonly EdgePoi
   return sections;
 }
 
-function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], junctions: readonly StreetGap[]): THREE.BufferGeometry {
+function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], junctions: readonly StreetGap[], capped = false): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [], shades: number[] = [], indices: number[] = [];
   const stride = rows[0]?.profile.length ?? 0;
   const invSpacing = 1 / road.spacing;
+  const ends: { readonly row: number; readonly start: boolean }[] = [];
+  let running = false;
+  const stop = (row: number): void => {
+    if (running) ends.push({ row, start: false });
+    running = false;
+  };
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!row) continue;
@@ -178,16 +186,50 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
       shades.push(shade * row.shade, shade * row.shade, shade * row.shade);
     }
     const next = rows[i + 1];
+    if (!next) stop(i);
     if (!next || next.start) continue;
     const mid = (Math.floor((s + next.distance) / 2 * invSpacing) + 0.5) * road.spacing;
-    if (junctions.some(([at, half]) => arcDistance(road, at, mid) < half)) continue;
+    if (junctions.some(([at, half]) => arcDistance(road, at, mid) < half)) {
+      stop(i);
+      continue;
+    }
+    if (!running) ends.push({ row: i, start: true });
+    running = true;
     for (let col = 0; col + 1 < stride; col++) {
       const a = i * stride + col, b = a + 1, c = a + stride, d = c + 1;
       if (side > 0) indices.push(a, c, b, b, c, d);
       else indices.push(a, b, c, b, d, c);
     }
   }
+  if (capped && !road.closed) for (const end of ends) capEnd(end, side, stride, { positions, uvs, shades, indices });
   return edgeGeometry(positions, uvs, shades, indices);
+}
+
+interface EdgeBuffers {
+  readonly positions: number[];
+  readonly uvs: number[];
+  readonly shades: number[];
+  readonly indices: number[];
+}
+
+function slabMiddle(v: number): number {
+  const slab = STREET_EDGE.walkJointMetres / STREET_EDGE.tileMetres;
+  return (Math.floor(v / slab) + 0.4) * slab;
+}
+
+function capEnd({ row, start }: { readonly row: number; readonly start: boolean }, side: number, stride: number, { positions, uvs, shades, indices }: EdgeBuffers): void {
+  for (let col = 0; col + 1 < stride; col++) {
+    const base = positions.length / 3;
+    for (const from of [row * stride + col, row * stride + col + 1]) {
+      const x = positions[from * 3] ?? 0, y = positions[from * 3 + 1] ?? 0, z = positions[from * 3 + 2] ?? 0;
+      const u = uvs[from * 2] ?? 0, v = slabMiddle(uvs[from * 2 + 1] ?? 0), shade = (shades[from * 3] ?? 1) * STREET_EDGE.endShade;
+      positions.push(x, y, z, x, -STREET_EDGE.endDepth, z);
+      uvs.push(u, v, u, v + (y + STREET_EDGE.endDepth) / STREET_EDGE.tileMetres);
+      shades.push(shade, shade, shade, shade, shade, shade);
+    }
+    if ((side > 0) === start) indices.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
+    else indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+  }
 }
 
 export function gutterPan(y: number): readonly EdgePoint[] {
@@ -211,8 +253,8 @@ export function streetPavement(road: Road, side: number, y: number, junctions: r
     start: false,
   }));
   return {
-    curb: streetRibbon(road, side, curbSections(road, side, rows.map(({ curb }) => curb), junctions), junctions),
-    walk: streetRibbon(road, side, rows.map(({ walk }, i) => ({ distance: i * road.spacing, profile: walk, shade: 1, start: false })), junctions),
+    curb: streetRibbon(road, side, curbSections(road, side, rows.map(({ curb }) => curb), junctions), junctions, true),
+    walk: streetRibbon(road, side, rows.map(({ walk }, i) => ({ distance: i * road.spacing, profile: walk, shade: 1, start: false })), junctions, true),
     gutter: streetRibbon(road, side, gutterRows, [...junctions, ...crossings, ...drives]),
   };
 }
