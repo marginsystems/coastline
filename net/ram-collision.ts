@@ -14,6 +14,9 @@ export const RAM_COLLISION = {
   carBumpMinSep: 0.02,
   carBumpMaxSep: 1.6,
   carBumpHardRelSpeed: 4.5,
+  carBumpDamageMinSpeed: 6.0,
+  carBumpDamagePerSpeed: 0.9,
+  carBumpMaxDamage: 24,
   carBumpCooldownSec: 0.28,
   carBumpMaxHeightGap: 2.2,
 } as const;
@@ -117,6 +120,7 @@ export interface CarBumpResult {
   readonly dvx: number;
   readonly dvz: number;
   readonly impactSpeed: number;
+  readonly chassisDamage: number;
 }
 
 export interface RamLaunch {
@@ -230,11 +234,17 @@ export function computeCarToCarBump(hero: CarBoxBody, remote: CarBoxBody): CarBu
     ? clamp(closing * (1 + RAM_COLLISION.carBumpRestitution) * massShare, 0, RAM_COLLISION.carBumpMaxDeltaV)
     : 0;
 
+  const impactSpeed = Math.max(0, closing);
+  const chassisDamage = impactSpeed >= RAM_COLLISION.carBumpDamageMinSpeed
+    ? Math.round(clamp((impactSpeed - 4) * RAM_COLLISION.carBumpDamagePerSpeed * (0.5 + massShare), 0, RAM_COLLISION.carBumpMaxDamage))
+    : 0;
+
   return {
     sepX: bestAx * sep,
     sepZ: bestAz * sep,
     dvx: bestAx * impulse,
     dvz: bestAz * impulse,
-    impactSpeed: Math.max(0, closing),
+    impactSpeed,
+    chassisDamage,
   };
 }

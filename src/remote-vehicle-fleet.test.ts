@@ -3,13 +3,21 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createPlayerState } from '../sim/player.ts';
 import { PLAYER_VEHICLES } from '../sim/vehicle-catalog.ts';
-import type { VehicleKind } from '../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import type { RemoteActorView } from './net-session.ts';
-import { createRemoteVehicleFleet, REMOTE_VEHICLE_FLEET, REMOTE_VEHICLE_MODELS } from './remote-vehicle-fleet.ts';
+import { createRemoteVehicleFleet, REMOTE_VEHICLE_FLEET, REMOTE_VEHICLE_MODELS, type LocalParkedVehicle } from './remote-vehicle-fleet.ts';
 import type { FleetCar, FleetView, FleetViewOptions } from './world/open-world/fleet-view.ts';
 
-function makeDrivingRemote(id: number, vehicleKind: VehicleKind, x: number, z: number, paint = 'red'): RemoteActorView {
+function makeDrivingRemote(
+  id: number,
+  vehicleKind: VehicleKind,
+  x: number,
+  z: number,
+  paint = 'red',
+  overrides: { readonly speed?: number; readonly pitch?: number; readonly braking?: boolean } = {},
+): RemoteActorView {
   const player = createPlayerState(x, 0, z, 0.5);
+  player.pitch = overrides.pitch ?? 0;
   return {
     id,
     owaId: `p-${id}`,
@@ -17,7 +25,8 @@ function makeDrivingRemote(id: number, vehicleKind: VehicleKind, x: number, z: n
     player,
     vehicleId: id,
     driving: true,
-    speed: 25,
+    speed: overrides.speed ?? 25,
+    braking: overrides.braking,
     paint,
     vehicleKind,
     weapon: null,
@@ -53,6 +62,7 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
     dispose() {},
   });
 
+  const ambulanceBoxes: { readonly root: THREE.Group; readonly lamps: [THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>] }[] = [];
   const fleet = createRemoteVehicleFleet({
     scene: { add: (...objs: THREE.Object3D[]) => { added.push(...objs); return new THREE.Scene(); } },
     onPrepareRoot: (g) => { prepared.push(g); },
@@ -60,55 +70,90 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
       loadCalls.push({ url, capacity, options });
       resolvers.set(url, resolve);
     }),
+    makeAmbulanceBox: () => {
+      const root = new THREE.Group();
+      const blue = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x337cff }));
+      const red = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0xf32442 }));
+      root.add(blue, red);
+      const box = { root, lamps: [blue, red] as [typeof blue, typeof red] };
+      ambulanceBoxes.push(box);
+      return box;
+    },
   });
+
+  fleet.setDaylight(0.25);
 
   const camera = new THREE.PerspectiveCamera();
   const coupeRemote = makeDrivingRemote(1, 'coupe', 0, 0);
-  const suvRemote = makeDrivingRemote(2, 'suv', 20, 30, 'blue');
-  const superRemote = makeDrivingRemote(3, 'supercar', -10, 40, 'red');
-  const cruiserRemote = makeDrivingRemote(4, 'cruiser', 5, 15, 'white');
-  const ambulanceRemote = makeDrivingRemote(5, 'ambulance', 12, 18, 'silver');
+  const suvRemote = makeDrivingRemote(2, 'suv', 20, 30, 'blue', { pitch: 0.18, braking: true, speed: 30 });
+  const superRemote = makeDrivingRemote(3, 'supercar', -10, 40, 'red', { speed: 46 });
+  const cruiserRemote = makeDrivingRemote(4, 'cruiser', 5, 15, 'white', { speed: VEHICLES.cruiser.topSpeed * 0.96 });
+  const ambulanceRemote = makeDrivingRemote(5, 'ambulance', 12, 18, 'silver', { pitch: -0.09 });
+  const makeLocalVeh = (id: number, kind: VehicleKind, x: number, z: number, paint: string): LocalParkedVehicle => ({
+    id,
+    kind,
+    paint,
+    hp: 350,
+    driverId: null,
+    car: { x, z, yaw: 0, speed: 0, boosting: false },
+    air: { y: 0, pitch: 0 },
+  });
+  const parkedLocalGt = makeLocalVeh(90, 'gt', 88, -40, 'cream');
+  const heroSuv = makeLocalVeh(91, 'suv', 0, 0, 'black');
 
-  fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 1, camera, undefined);
+  fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 1, camera, undefined, [parkedLocalGt, heroSuv], heroSuv);
   assert.equal(fleet.handles('coupe'), false);
   assert.equal(fleet.handles('suv'), false);
   assert.equal(fleet.handles('supercar'), false);
-  assert.equal(loadCalls.length, 4);
-  assert.equal(loadCalls[0]?.url, PLAYER_VEHICLES.suv.modelUrl);
-  assert.equal(loadCalls[0]?.options?.lightbar, false);
-  assert.equal(loadCalls[1]?.url, PLAYER_VEHICLES.supercar.modelUrl);
+  assert.equal(loadCalls.length, 5);
+  assert.equal(loadCalls[0]?.url, PLAYER_VEHICLES.gt.modelUrl);
+  assert.equal(loadCalls[1]?.url, PLAYER_VEHICLES.suv.modelUrl);
   assert.equal(loadCalls[1]?.options?.lightbar, false);
-  assert.equal(loadCalls[2]?.url, REMOTE_VEHICLE_MODELS.cruiser.url);
-  assert.equal(loadCalls[2]?.options?.lightbar, true);
-  assert.equal(loadCalls[3]?.url, REMOTE_VEHICLE_MODELS.ambulance.url);
+  assert.equal(loadCalls[2]?.url, PLAYER_VEHICLES.supercar.modelUrl);
+  assert.equal(loadCalls[2]?.options?.lightbar, false);
+  assert.equal(loadCalls[3]?.url, REMOTE_VEHICLE_MODELS.cruiser.url);
   assert.equal(loadCalls[3]?.options?.lightbar, true);
+  assert.equal(loadCalls[4]?.url, REMOTE_VEHICLE_MODELS.ambulance.url);
+  assert.equal(loadCalls[4]?.options?.lightbar, false);
 
-  fleet.update([coupeRemote, suvRemote, superRemote], 1.1, camera, undefined);
-  assert.equal(loadCalls.length, 4);
+  fleet.update([coupeRemote, suvRemote, superRemote], 1.1, camera, undefined, [parkedLocalGt, heroSuv], heroSuv);
+  assert.equal(loadCalls.length, 5);
 
   for (const [url, resolve] of resolvers) resolve(makeMockFleet(url));
   await Promise.resolve();
   await Promise.resolve();
 
   assert.equal(fleet.handles('coupe'), false);
+  assert.equal(fleet.handles('gt'), true);
   assert.equal(fleet.handles('suv'), true);
   assert.equal(fleet.handles('supercar'), true);
   assert.equal(fleet.handles('cruiser'), true);
   assert.equal(fleet.handles('ambulance'), true);
-  assert.equal(added.length, 4);
-  assert.equal(prepared.length, 4);
+  assert.equal(added.length, 5);
+  assert.equal(prepared.length, 5);
+  assert.deepEqual([...daylight.values()], [0.25, 0.25, 0.25, 0.25, 0.25], 'lazy-loaded fleets must inherit cached daylight immediately');
   fleet.setDaylight(0.4);
-  assert.deepEqual([...daylight.values()], [0.4, 0.4, 0.4, 0.4]);
+  assert.deepEqual([...daylight.values()], [0.4, 0.4, 0.4, 0.4, 0.4]);
 
-  fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 2, camera, undefined);
-  assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 1);
+  fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 2, camera, undefined, [parkedLocalGt, heroSuv], heroSuv);
+  assert.equal(updates.get(PLAYER_VEHICLES.gt.modelUrl)?.length, 1, 'parked non-hero local GT renders through GT fleet');
+  assert.equal(updates.get(PLAYER_VEHICLES.gt.modelUrl)?.[0]?.x, 88);
+  assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 1, 'hero SUV is excluded from fleet batch');
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.[0]?.x, 20);
-  assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.length, 1);
+  assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.[0]?.pitch, 0.18);
+  assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.[0]?.braking, true);
+  assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.[0]?.boosting, false, '46 m/s cruising supercar must not show boost flames');
   assert.equal(updates.get(REMOTE_VEHICLE_MODELS.cruiser.url)?.[0]?.strobe, true);
+  assert.equal(updates.get(REMOTE_VEHICLE_MODELS.cruiser.url)?.[0]?.boosting, true);
   assert.equal(updates.get(REMOTE_VEHICLE_MODELS.ambulance.url)?.[0]?.paint, REMOTE_VEHICLE_FLEET.ambulanceWhiteHex);
+  assert.equal(ambulanceBoxes.length, 1, 'remote ambulance attaches EMS rear medical compartment');
+  assert.equal(ambulanceBoxes[0]?.root.visible, true);
+  assert.equal(ambulanceBoxes[0]?.root.position.x, 12);
+  assert.equal(ambulanceBoxes[0]?.root.rotation.x, -0.09);
 
-  fleet.update([coupeRemote], 3, camera, undefined);
+  fleet.update([coupeRemote], 3, camera, undefined, [], null);
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 0);
   assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.length, 0);
+  assert.equal(ambulanceBoxes[0]?.root.visible, false);
   fleet.dispose();
 });

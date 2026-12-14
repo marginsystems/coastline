@@ -98,7 +98,7 @@ function buildAmbulanceGeometries(): AmbulanceGeometries {
   };
 }
 
-function rearMedicalCompartment() {
+export function rearMedicalCompartment() {
   const root = new THREE.Group(), C = SERVICES;
   root.name = 'Malibu EMS';
   ambulanceGeos ??= buildAmbulanceGeometries();
