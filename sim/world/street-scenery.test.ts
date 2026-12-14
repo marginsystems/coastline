@@ -30,7 +30,7 @@ test('rendered trunks, hydrants stop vehicles, planters and bins stop a crawl, a
 
       const car = createCar(world.loopTrack);
       const startZ = obstacle.z - 2;
-      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: kind === 'bin' ? LOOSE_PROPS.nudgeSpeed * 0.8 : kind === 'planter' ? LOOSE_PROPS.knockSpeed * 0.8 : 9 });
+      Object.assign(car, { x: obstacle.x, z: startZ, yaw: 0, vx: 0, vz: kind === 'hydrant' ? HYDRANT_FALL.breakSpeed - 0.5 : kind === 'bin' ? LOOSE_PROPS.nudgeSpeed * 0.8 : kind === 'planter' ? LOOSE_PROPS.knockSpeed * 0.8 : 9 });
       collideCar(car, world, obstacle.y);
       assert.ok(car.wallContact && car.z < startZ && car.vz <= 0, `${kind} should stop a head-on impact`);
 

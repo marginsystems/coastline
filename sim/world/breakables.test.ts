@@ -338,10 +338,10 @@ const LIGHT_STREET_KINDS = [
 const kindOf = (obstacle: StreetObstacle): string => obstacle.kind === 'loose' ? obstacle.model : obstacle.kind;
 
 function lone(world: World, target?: StreetObstacle): World {
-  const keep = (i: number): boolean => world.scenery.obstacles[i] === target;
+  const index = target ? world.scenery.obstacles.indexOf(target) : -1;
   return {
     ...world, blockCells: new Map(), lampCells: new Map(), ramps: [], mounds: [], overpassSupports: [],
-    obstacleCells: new Map(Array.from(world.obstacleCells, ([key, entries]) => [key, entries.filter(keep)])),
+    obstacleCells: new Map(index < 0 ? [] : Array.from(world.obstacleCells).filter(([, entries]) => entries.includes(index)).map(([key]) => [key, [index]])),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(),
     signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
