@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCar, type CarInput } from '../car.ts';
+import { createChassis } from '../chassis.ts';
 import { DT } from '../clock.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './drive.ts';
 import { MALIBU } from './malibu.ts';
 import { roadSample, type Road } from './roads.ts';
 import { TOWN } from './town.ts';
 import { carGroundAt, sampleCurbs, WHEEL_GROUND, type WheelHeights } from './wheel-ground.ts';
+import { VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { buildWorld, groundHeight, stepBreakableProps } from './world.ts';
 
 const world = buildWorld(MALIBU);
@@ -124,4 +126,54 @@ function snapshot(air: Air, trace: readonly number[]): string {
 
 test('two identical curb runs produce identical traces', () => {
   assert.equal(run(), run());
+});
+
+const KINDS: readonly VehicleKind[] = ['coupe', 'gt', 'suv', 'supercar', 'sedan', 'cruiser', 'ambulance'];
+const OPEN_CURB = 426;
+const bare = { ...world, obstacleCells: new Map(), lampCells: new Map(), blockCells: new Map() };
+
+function crossCurb(kind: VehicleKind, speed: number, angle: number, slide: number) {
+  const { car, air } = launch(street().halfWidth - (slide ? 1.7 : 3), angle, speed, OPEN_CURB);
+  car.structure = createChassis(kind);
+  const course = car.yaw;
+  car.yaw += slide;
+  const before = { x: car.x, z: car.z };
+  let strikes = 0, kept = 1, lift = 0, impact = 0, grounded = true, yawKick = 0;
+  for (let i = 0; i < 240; i++) {
+    const entry = Math.hypot(car.vx, car.vz);
+    const spin = car.yawRate;
+    stepFreeCar(car, air, { ...CRUISE, handbrake: slide !== 0 && speed > 10 }, bare, DT);
+    if (air.curbStrike > 0) {
+      strikes++;
+      kept *= Math.hypot(car.vx, car.vz) / entry;
+      yawKick = Math.max(yawKick, Math.abs(car.yawRate - spin));
+    }
+    lift = Math.max(lift, air.curb);
+    impact = Math.max(impact, car.impact);
+    grounded &&= !air.airborne;
+    if (Math.hypot(car.x - before.x, car.z - before.z) > 9) break;
+  }
+  const along = (car.x - before.x) * Math.sin(course) + (car.z - before.z) * Math.cos(course);
+  return { car, strikes, kept, lift, impact, grounded, along, yawKick };
+}
+
+test('curbs never damage a car or bend a wheel, head-on, shallow or sideways in a drift, at any speed', () => {
+  for (const kind of KINDS) {
+    const top = VEHICLES[kind].boostTopSpeed;
+    for (const speed of [6, 14, 25, 40, top]) {
+      for (const [angle, slide] of [[Math.PI / 2, 0], [0.5, 0], [Math.PI / 2, Math.PI / 2], [1, -1.2]] as const) {
+        const label = JSON.stringify({ kind, speed, angle, slide });
+        const { car, strikes, kept, lift, impact, grounded, yawKick } = crossCurb(kind, speed, angle, slide);
+        assert.ok(strikes > 0, `${label} never met the curb`);
+        assert.equal(car.damage, 0, `${label} took damage ${car.damage}`);
+        assert.equal(impact, 0, `${label} felt a crash of ${impact}`);
+        assert.ok(car.structure?.wheels.every((wheel) => wheel.toe === 0 && !wheel.punctured), `${label} bent a wheel`);
+        assert.equal(car.structure?.hitCount, 0, label);
+        assert.ok(grounded, `${label} was launched`);
+        assert.ok(lift > 0.03 && lift < WHEEL_GROUND.maxLift, `${label} lift ${lift}`);
+        assert.ok(kept > (slide ? 0.8 : 0.9), `${label} kept ${kept}`);
+        assert.ok(yawKick < 1, `${label} tripped by ${yawKick}`);
+      }
+    }
+  }
 });

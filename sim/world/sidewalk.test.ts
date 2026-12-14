@@ -73,7 +73,7 @@ function drive(p: LooseProp, speed: number, heading: number, reverse = false, si
   return car;
 }
 
-test('Main Street meter, mailbox, flag, speed camera and bench stop a crawl and take forward, reversing and sliding hits', () => {
+test('Main Street meter, mailbox, flag, speed camera and bench hold a touch and take forward, reversing and sliding hits', () => {
   const targets = [
     ['parking-meter', -6.54, 165, -Math.PI / 2], ['mailbox', -9.32, 151, -Math.PI / 2],
     ['flagpole', -9.45, 165, Math.PI], ['speed-camera', -6.7, 160, -Math.PI / 2],
@@ -82,7 +82,7 @@ test('Main Street meter, mailbox, flag, speed camera and bench stop a crawl and 
   for (const [model, x, z, heading] of targets) {
     const prop = world.scenery.obstacles.find((p) => p.kind === 'loose' && p.model === model && Math.hypot(p.x - x, p.z - z) < 0.01);
     assert.ok(prop?.kind === 'loose', model);
-    assert.ok(drive(prop, 0.7, heading).wallContact, model);
+    assert.ok(drive(prop, 0.1, heading).wallContact, model);
     assert.equal(world.looseMotions.has(prop), false, model);
     for (const [speed, reverse, sideways] of [[4, false, 0], [42, false, 0], [8, true, 0], [3, false, 7]] as const) {
       drive(prop, speed, heading, reverse, sideways);

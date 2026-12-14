@@ -18,6 +18,7 @@ import { horizontalFootprint, type OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
+import { passesUnder } from './roll-over.ts';
 import { circleInsideBounds, circleOutOfBox, circleOutOfMound, pushFromOverlap, pushOutOfObstacle, pushOutOfOrientedBox, type Push } from './push-geometry.ts';
 
 export { circleOutOfBox, type Push };
@@ -629,6 +630,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   };
   const movingContact = (prop: Knockable, solid: OrientedBox) => {
     if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) return;
+    if (body?.clearance && passesUnder(prop, world.looseMotions.get(prop), solid, bottom, body.clearance)) return;
     const footprint = horizontalFootprint(solid);
     const push = body
       ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
@@ -644,7 +646,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;
     const released = world.released.get(obstacle);
-    if (released && (obstacle.kind !== 'signal-mast' || released === ignore)) return;
+    if (released && (obstacle.kind !== 'signal-mast' || released === ignore || body?.clearance)) return;
     if (obstacle.kind === 'beach-sign') {
       if (Math.abs(obstacle.x - x) > radius + SIGN_FALL.reach || Math.abs(obstacle.z - z) > radius + SIGN_FALL.reach) return;
       const fall = world.signFalls.get(obstacle);

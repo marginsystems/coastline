@@ -39,6 +39,7 @@ export interface Footprint {
   readonly yaw: number;
   readonly halfWidth: number;
   readonly halfLength: number;
+  readonly clearance?: number;
 }
 
 export const hullReach = ({ yaw, halfWidth, halfLength }: Footprint, nx: number, nz: number): number => {

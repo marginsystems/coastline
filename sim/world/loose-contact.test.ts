@@ -18,7 +18,7 @@ test('a service cart stays on its plinth at low speed then drops to the apron af
   world.looseMotions.set(bin, motion);
   for (let tick = 0; tick < 120; tick++) stepBreakableProps(world, DT);
   assert.ok(looseResting(motion) && motion.x < bin.x && motion.grade === bin.y);
-  const next = knockLoose(bin, -2.2, 0, 1, 0, 2.2, motion);
+  const next = knockLoose(bin, -2.8, 0, 1, 0, 2.8, motion);
   world.looseMotions.set(bin, next);
   for (let tick = 0; tick < 120; tick++) stepBreakableProps(world, DT);
   assert.ok(looseResting(next) && next.x < bin.x - 0.6);

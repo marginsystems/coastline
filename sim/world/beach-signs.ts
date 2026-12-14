@@ -29,8 +29,8 @@ export const BEACH_SIGNS = {
 
 export const SIGN_FALL = {
   breakSpeed: 7.5,
-  retainedSpeed: 0.4,
-  impactDamage: 0.22,
+  retainedSpeed: 0.97,
+  impactDamage: 0.1,
   seconds: 0.34,
   reach: 3,
 } as const;

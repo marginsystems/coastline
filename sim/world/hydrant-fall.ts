@@ -3,8 +3,8 @@ import type { Vec3 } from '../vec.ts';
 import type { Hydrant } from './street-scenery.ts';
 
 export const HYDRANT_FALL = {
-  breakSpeed: 11,
-  retainedSpeed: 0.74,
+  breakSpeed: 5.5,
+  retainedSpeed: 0.86,
   impactDamage: 0.35,
   seconds: 0.42,
   reach: 1.3,

@@ -3,7 +3,7 @@ import { BARREL_FALL, fallenBarrelPose, type BeachBarrel } from './beach-barrels
 import { SIGN_FALL, beachSignBoxes, type BeachSign } from './beach-signs.ts';
 import { HYDRANT_FALL, fallenHydrantPose } from './hydrant-fall.ts';
 import { createLampFall, LAMP_FALL, lampBoxes } from './lamp-fall.ts';
-import { knockLoose, type RELEASE_MASSES, type LooseMotion, type LooseProp } from './loose-props.ts';
+import { knockLoose, LOOSE_PROPS, type RELEASE_MASSES, type LooseMotion, type LooseProp } from './loose-props.ts';
 import { orientedBox, type OrientedBox } from './oriented-box.ts';
 import type { Push } from './push-geometry.ts';
 import type { Hydrant } from './street-scenery.ts';
@@ -12,7 +12,7 @@ import { createSignalFall, SIGNAL_MAST, signalBoxes, type SignalMast } from './t
 import type { World } from './world.ts';
 
 export const DETACHED = {
-  speeds: { 'street-lamp': 0.19, 'signal-mast': 0.17, 'beach-barrel': 0.73, hydrant: 0.46, 'beach-sign': 0.59 },
+  speeds: { 'street-lamp': 0.45, 'signal-mast': 0.38, 'beach-barrel': 1, hydrant: 0.8, 'beach-sign': 1 },
   shaft: 0.055, reach: 15,
 } as const;
 
@@ -108,14 +108,14 @@ export function detach(world: World, source: Breakaway, dx: number, dz: number, 
   }, time);
 }
 
-export function releaseFixture(world: World, source: Breakaway, vx: number, vz: number, nx: number, nz: number, closing: number) {
+export function releaseFixture(world: World, source: Breakaway, vx: number, vz: number, nx: number, nz: number, closing: number, strikerMass: number = LOOSE_PROPS.carMass) {
   const speed = M.hypot(vx, vz);
   const axial = 'kind' in source && (source.kind === 'beach-sign' || source.kind === 'beach-barrel');
   const x = axial || !speed ? -nx : vx / speed, z = axial || !speed ? -nz : vz / speed;
   const model = 'kind' in source ? source.kind : 'street-lamp';
   const prop = detach(world, source, x, z, closing);
   const prior = world.looseMotions.get(prop);
-  const m = knockLoose(prop, vx, vz, nx, nz, closing, prior);
+  const m = knockLoose(prop, vx, vz, nx, nz, closing, prior, strikerMass);
   if (prior) {
     world.looseMotions.set(prop, m);
     prop.release?.update(m);
