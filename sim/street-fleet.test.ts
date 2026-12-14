@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
+import { vehicleStockTune } from './vehicle-catalog.ts';
+import { driverDoorWorld } from './vehicles.ts';
 import { clearHeat } from './world/police.ts';
 import { createTownTraffic, type TownCar } from './world/town.ts';
 
@@ -102,4 +104,75 @@ test('returning from battle royale restores an enterable traffic car without the
   assert.notEqual(restored, taken);
   assert.equal(restored.driverId, null);
   assert.equal(restored.reservedBy, null);
+});
+
+for (const kind of ['sedan', 'cruiser', 'ambulance'] as const) {
+  test('stolen ' + kind + ' keeps its own tune instead of inheriting player garage class, tune, and upgrades', () => {
+    const { sim, p, step, traffic } = setup();
+    sim.setVehicleClass(1, 'supercar');
+    sim.setGarageUpgrades(1, { ecu: true, roadTyres: true, brakes: true, nitro: true, armor: true });
+    step(0, Math.PI);
+    sim.step(new Map([[1, { b: BTN.ACTIVE, yaw: Math.PI, pitch: 0, cmd: { kind: 'tune', tuneId: 'grip' } }]]));
+
+    const garageCar = sim.vehicles[0];
+    assert.ok(garageCar);
+    assert.equal(garageCar.kind, 'supercar');
+    assert.equal(garageCar.tune, sim.primaryHuman().resolvedTune);
+
+    const source = createTownTraffic(sim.world.malibu).find((c) => !!c.ambulance === (kind === 'ambulance'));
+    assert.ok(source);
+    if (kind !== 'cruiser') {
+      sim.police.cops.length = 0;
+      sim.police.heat.level = 0;
+      traffic.push(Object.assign(source, { x: 2, z: 175, yaw: 0, speed: 0 }));
+    }
+    p.x = 4.4;
+    p.z = 174.5;
+    step(BTN.INTERACT_P);
+    const stolen = sim.vehicles.at(-1);
+    assert.ok(stolen);
+    for (let i = 0; i < sim.tickHz * 3; i++) step();
+    assert.equal(p.mode.kind, 'driving');
+    assert.equal(stolen.driverId, 1);
+
+    for (let i = 0; i < 60; i++) step(BTN.FWD, 0);
+    assert.equal(stolen.tune, vehicleStockTune(kind));
+    assert.notEqual(stolen.tune, sim.primaryHuman().resolvedTune);
+    assert.equal(stolen.tune.roadTyres, undefined);
+    assert.equal(stolen.tune.armorScale, undefined);
+
+    sim.setGarageUpgrades(1, { ecu: true, roadTyres: false, brakes: true, nitro: true, armor: true });
+    sim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD, yaw: 0, pitch: 0, cmd: { kind: 'tune', tuneId: 'drift' } }]]));
+    assert.equal(stolen.tune, vehicleStockTune(kind));
+    assert.equal(garageCar.tune, sim.primaryHuman().resolvedTune);
+  });
+}
+
+test('boarding a parked non-garage coupe keeps stock coupe tune instead of player supercar upgrades', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  sim.bots.length = 0;
+  sim.setVehicleClass(1, 'supercar');
+  sim.setGarageUpgrades(1, { ecu: true, roadTyres: true, brakes: true, nitro: true, armor: true });
+  const garageCar = sim.vehicles[0];
+  const parked = sim.vehicles[1];
+  assert.ok(garageCar && parked);
+  assert.equal(parked.kind, 'coupe');
+
+  const p = sim.primaryHuman().player;
+  const door = driverDoorWorld(parked, sim.world);
+  p.x = door.x;
+  p.z = door.z;
+  p.y = door.y;
+  p.grounded = true;
+  sim.step(new Map([[1, { b: BTN.ACTIVE | BTN.INTERACT_P, yaw: 0, pitch: 0 }]]));
+  for (let i = 0; i < sim.tickHz * 3; i++) {
+    sim.step(new Map([[1, { b: BTN.ACTIVE, yaw: 0, pitch: 0 }]]));
+  }
+  assert.equal(p.mode.kind, 'driving');
+  assert.equal(parked.driverId, 1);
+  for (let i = 0; i < 30; i++) {
+    sim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD, yaw: 0, pitch: 0 }]]));
+  }
+  assert.equal(parked.tune, vehicleStockTune('coupe'));
+  assert.notEqual(parked.tune, garageCar.tune);
 });

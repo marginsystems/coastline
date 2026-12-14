@@ -47,13 +47,13 @@ export const hullReach = ({ yaw, halfWidth, halfLength }: Footprint, nx: number,
 };
 
 export const VEHICLES = {
-  coupe: { mass: 1380, halfWidth: 0.985, halfLength: 2.27, height: 1.28, wheelbase: 2.5, steerAngle: 0.62, dragArea: 0.70, friction: 1.04, rolling: 0.014 },
-  gt: { mass: 1465, halfWidth: 1.00, halfLength: 2.26, height: 1.33, wheelbase: 2.39, steerAngle: 0.64, dragArea: 0.66, friction: 1.12, rolling: 0.013 },
-  suv: { mass: 2340, halfWidth: 1.07, halfLength: 2.41, height: 1.89, wheelbase: 2.89, steerAngle: 0.56, dragArea: 0.96, friction: 1.06, rolling: 0.016 },
-  supercar: { mass: 1385, halfWidth: 1.06, halfLength: 2.27, height: 1.25, wheelbase: 2.65, steerAngle: 0.63, dragArea: 0.61, friction: 1.15, rolling: 0.012 },
-  sedan: { mass: 1610, halfWidth: 0.98, halfLength: 2.46, height: 1.45 },
-  ambulance: { mass: 2720, halfWidth: 1.085, halfLength: 2.65, height: 2.55 },
-  cruiser: { mass: 1870, halfWidth: 0.93, halfLength: 2.55, height: 1.58 },
+  coupe: { mass: 1380, halfWidth: 0.985, halfLength: 2.27, height: 1.28, wheelbase: 2.5, steerAngle: 0.62, dragArea: 0.70, friction: 1.04, rolling: 0.014, topSpeed: 52, boostTopSpeed: 68, curbScale: 1 },
+  gt: { mass: 1465, halfWidth: 1.00, halfLength: 2.26, height: 1.33, wheelbase: 2.39, steerAngle: 0.65, dragArea: 0.66, friction: 1.12, rolling: 0.013, topSpeed: 56, boostTopSpeed: 72, curbScale: 1.15 },
+  suv: { mass: 2340, halfWidth: 1.07, halfLength: 2.41, height: 1.89, wheelbase: 2.89, steerAngle: 0.56, dragArea: 0.96, friction: 1.06, rolling: 0.016, topSpeed: 48, boostTopSpeed: 62, curbScale: 0.45 },
+  supercar: { mass: 1385, halfWidth: 1.06, halfLength: 2.27, height: 1.25, wheelbase: 2.65, steerAngle: 0.63, dragArea: 0.61, friction: 1.22, rolling: 0.012, topSpeed: 62, boostTopSpeed: 78, curbScale: 1.35 },
+  sedan: { mass: 1610, halfWidth: 0.98, halfLength: 2.46, height: 1.45, wheelbase: 2.74, steerAngle: 0.56, dragArea: 0.74, friction: 0.94, rolling: 0.016, topSpeed: 44, boostTopSpeed: 56, curbScale: 0.85 },
+  ambulance: { mass: 2720, halfWidth: 1.085, halfLength: 2.65, height: 2.55, wheelbase: 3.35, steerAngle: 0.50, dragArea: 1.38, friction: 0.84, rolling: 0.022, topSpeed: 38, boostTopSpeed: 48, curbScale: 0.80 },
+  cruiser: { mass: 1870, halfWidth: 0.93, halfLength: 2.55, height: 1.58, wheelbase: 2.82, steerAngle: 0.60, dragArea: 0.78, friction: 1.02, rolling: 0.015, topSpeed: 53, boostTopSpeed: 66, curbScale: 0.72 },
 } as const;
 
 export type VehicleKind = keyof typeof VEHICLES;

@@ -1,9 +1,10 @@
-import { CAR, type CarInput } from '../sim/car.ts';
+import type { CarInput } from '../sim/car.ts';
 import { DRAFT } from '../sim/drafting.ts';
 import { clamp, damp } from '../sim/math.ts';
 import type { TrafficActorLike } from '../sim/near-miss.ts';
 import { isPlayerVehicleId, PLAYER_VEHICLES } from '../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
+import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { evadeShare, POLICE, type Police } from '../sim/world/police.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { PASSBYS } from './audio/sounds.ts';
@@ -98,7 +99,7 @@ export function createDriveAudioCoordinator(audio: GameAudio): DriveAudioCoordin
 
       if (activeDrive && s.heroVeh && smoothDraft > DRIVE_AUDIO_FRAME.draftActiveThreshold && !s.heroVeh.car.boosting) {
         s.heroVeh.car.boost = Math.min(1, s.heroVeh.car.boost + smoothDraft * WEATHER_AUDIO.draftBoostGainPerSec * s.dt);
-        const maxDraftSpeed = CAR.topSpeed + smoothDraft * DRAFT.topSpeedBonus;
+        const maxDraftSpeed = VEHICLES[s.heroVeh.kind].topSpeed + smoothDraft * DRAFT.topSpeedBonus;
         const headroom = maxDraftSpeed - s.heroVeh.car.speed;
         if (s.lastCarInput.throttle > DRIVE_AUDIO_FRAME.draftMinThrottle && headroom > 0) {
           const pull = Math.min(headroom, smoothDraft * WEATHER_AUDIO.draftAccelBonusMps2 * s.dt);

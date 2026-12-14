@@ -3,8 +3,8 @@ import { clamp } from './math.ts';
 import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
-import { CAR_TUNES, type CarTune } from './tuning.ts';
-import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, type PlayerVehicleId } from './vehicle-catalog.ts';
+import type { CarTune } from './tuning.ts';
+import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { curbHeightAt } from './world/street-edge.ts';
@@ -140,7 +140,7 @@ export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Ve
       kind: spec.kind,
       spawn: spec,
       paint: spec.paint,
-      tune: CAR_TUNES.street,
+      tune: vehicleStockTune(spec.kind),
       driverId: null,
       reservedBy: null,
       doorHold: 0,

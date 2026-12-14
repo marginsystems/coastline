@@ -81,9 +81,10 @@ export function applyPlayerVehicleClass(
   h.vehicleClass = vehicleId;
   resolveHumanTune(h);
   const drivenId = h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : null;
-  const targetId = drivenId ?? h.lastVehicleId ?? vehicles[0]?.id ?? null;
+  const targetId = drivenId ?? h.garageVehicleId ?? vehicles[0]?.id ?? null;
   const v = (targetId !== null ? vehicles.find((cand) => cand.id === targetId) : undefined) ?? vehicles[0];
   if (v) {
+    h.garageVehicleId = v.id;
     swapVehicleClass(v, vehicleId, world);
     v.tune = h.resolvedTune;
     v.car.armorScale = h.resolvedTune.armorScale ?? 1;
@@ -140,6 +141,11 @@ export function processHumanCommands(
     } else if (cmd.kind === 'tune') {
       h.tuneId = cmd.tuneId;
       resolveHumanTune(h);
+      const garageCar = h.garageVehicleId !== null ? ctx.vehicles.find((cand) => cand.id === h.garageVehicleId) : undefined;
+      if (garageCar) {
+        garageCar.tune = h.resolvedTune;
+        garageCar.car.armorScale = h.resolvedTune.armorScale ?? 1;
+      }
     } else if (cmd.kind === 'toggle-transmission' && h.player.mode.kind === 'driving') {
       const vid = h.player.mode.vehicleId;
       const v = ctx.vehicles.find((cand) => cand.id === vid);
