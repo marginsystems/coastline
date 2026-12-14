@@ -431,7 +431,7 @@ test('a car parked against a sign drives off through it', () => {
   }
 });
 
-test('a broken signal mast leaves no wall behind, while poles still cost speed by weight', () => {
+test('a signal mast and a lamp cost speed by weight when they break', () => {
   const town = buildWorld(MALIBU);
   const mast = town.scenery.obstacles.find((obstacle) => obstacle.kind === 'signal-mast');
   const sign = town.scenery.obstacles.find((obstacle) => kindOf(obstacle) === 'street-sign');
@@ -475,24 +475,29 @@ test('a hard wall crash still wrecks the car and bends a wheel, while a scrape o
   const wall = town.blocks.find((block) => block.kind === 'garage');
   assert.ok(wall);
   const world: World = { ...lone(town), blockCells: town.blockCells };
-  const crash = (speed: number, angle: number): CarState => {
+  const crash = (speed: number, angle: number): { readonly car: CarState; readonly touched: boolean } => {
     const car = createCar(world.loopTrack);
     const air = createAir();
     car.structure = createChassis('coupe');
     const yaw = Math.PI / 2 - angle;
-    placeCar(car, air, wall.minX - BODY.halfLength - 0.4, (wall.minZ + wall.maxZ) / 2, yaw);
+    const reach = BODY.halfLength * Math.cos(angle) + BODY.halfWidth * Math.sin(angle);
+    placeCar(car, air, wall.minX - reach - 0.1, (wall.minZ + wall.maxZ) / 2, yaw);
     Object.assign(car, { vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, speed, forwardSpeed: speed });
-    for (let i = 0; i < 30; i++) stepFreeCar(car, air, { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, world, DT);
-    return car;
+    let touched = false;
+    for (let i = 0; i < 30; i++) {
+      stepFreeCar(car, air, { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, world, DT);
+      touched ||= car.wallContact;
+    }
+    return { car, touched };
   };
   const bent = (car: CarState): boolean => car.structure?.wheels.some((wheel) => wheel.toe !== 0) ?? false;
-  const hard = crash(30, 0.5);
+  const { car: hard } = crash(30, 0.5);
   assert.ok(hard.damage > 0.2, `damage ${hard.damage}`);
   assert.ok(bent(hard) && hard.structure?.wheels.some((wheel) => wheel.punctured));
   assert.ok((hard.structure?.crush.nose ?? 0) > 0.5);
   for (const [speed, angle] of [[5, 0], [30, 1.4]] as const) {
-    const light = crash(speed, angle);
-    assert.ok(light.impact > 0 || light.wallContact || light.speed < speed);
+    const { car: light, touched } = crash(speed, angle);
+    assert.ok(touched, `${speed} at ${angle} never reached the wall`);
     assert.equal(light.damage, 0, `${speed} at ${angle}`);
     assert.equal(bent(light), false);
   }
