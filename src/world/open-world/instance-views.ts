@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { canopyTravel } from './canopy-shadows.ts';
 
+export function viewKey(camera: THREE.Camera): THREE.Object3D {
+  return camera.parent instanceof THREE.CubeCamera ? camera.parent : camera;
+}
+
 const fixtures = new WeakSet<THREE.InstancedMesh>();
 
 export function rigidFixture(mesh: THREE.InstancedMesh) {
@@ -15,79 +19,133 @@ export function rigidFixture(mesh: THREE.InstancedMesh) {
 }
 
 interface Batch {
-  mesh: THREE.InstancedMesh;
-  positions: Float32Array;
-  colours: Float32Array;
-  travel: number;
+  readonly mesh: THREE.InstancedMesh;
+  readonly matrices: THREE.InstancedBufferAttribute;
+  readonly colours: THREE.InstancedBufferAttribute | null;
+  readonly count: number;
+}
+
+interface Pack {
+  readonly matrices: THREE.InstancedBufferAttribute;
+  readonly colours: THREE.InstancedBufferAttribute | null;
+  readonly slots: Int32Array;
+  matrixVersion: number;
+  colourVersion: number;
+}
+
+interface Bounds {
+  readonly spheres: Float64Array;
+  readonly placed: THREE.Matrix4;
+  version: number;
   count: number;
 }
 
-function prepare(mesh: THREE.InstancedMesh, travel: number): Batch {
+function dynamicCopy(source: THREE.InstancedBufferAttribute): THREE.InstancedBufferAttribute {
+  const copy = new THREE.InstancedBufferAttribute(source.array.slice(), source.itemSize, source.normalized);
+  copy.setUsage(THREE.DynamicDrawUsage);
+  return copy;
+}
+
+function createPack(mesh: THREE.InstancedMesh): Pack {
   return {
-    mesh, travel, count: 0,
-    positions: new Float32Array(mesh.instanceMatrix.array.length),
-    colours: new Float32Array(mesh.instanceMatrix.count * 3),
+    matrices: dynamicCopy(mesh.instanceMatrix),
+    colours: mesh.instanceColor ? dynamicCopy(mesh.instanceColor) : null,
+    slots: new Int32Array(mesh.instanceMatrix.count).fill(-1),
+    matrixVersion: -1,
+    colourVersion: -1,
   };
 }
 
-const exchange = (b: Batch, count: number) => {
-  const { instanceMatrix, instanceColor } = b.mesh;
-  if (instanceMatrix.array instanceof Float32Array) {
-    const previous = instanceMatrix.array;
-    instanceMatrix.array = b.positions;
-    b.positions = previous;
-    instanceMatrix.needsUpdate = true;
+function copySlots(from: THREE.InstancedBufferAttribute, to: THREE.InstancedBufferAttribute, slots: Int32Array, start: number, end: number): void {
+  if (end <= start) return;
+  const size = from.itemSize;
+  for (let at = start; at < end; at++) {
+    const source = (slots[at] ?? 0) * size;
+    for (let k = 0; k < size; k++) to.array[at * size + k] = from.array[source + k] ?? 0;
   }
-  if (instanceColor?.array instanceof Float32Array) {
-    const previous = instanceColor.array;
-    instanceColor.array = b.colours;
-    b.colours = previous;
-    instanceColor.needsUpdate = true;
-  }
-  b.mesh.count = count;
-};
+  to.addUpdateRange(start * size, (end - start) * size);
+  to.needsUpdate = true;
+}
 
 export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[], sun?: THREE.DirectionalLight) {
   const eye = new THREE.Frustum(), matrix = new THREE.Matrix4(), ball = new THREE.Sphere();
-  const cache = new WeakMap<THREE.InstancedMesh, Batch>();
+  const bounds = new WeakMap<THREE.InstancedMesh, Bounds>();
+  const packs = new WeakMap<THREE.Object3D, WeakMap<THREE.InstancedMesh, Pack>>();
   const packed: Batch[] = [];
   const before = scene.onBeforeRender, after = scene.onAfterRender;
   let light: THREE.Frustum | null = null;
   let layers = scene.layers;
+  let views = new WeakMap<THREE.InstancedMesh, Pack>();
+  const boundsOf = (mesh: THREE.InstancedMesh, local: THREE.Sphere, travel: number): Float64Array => {
+    const { instanceMatrix, count, matrixWorld } = mesh;
+    let entry = bounds.get(mesh);
+    if (!entry) {
+      entry = { spheres: new Float64Array(instanceMatrix.count * 4), placed: new THREE.Matrix4(), version: -1, count: 0 };
+      bounds.set(mesh, entry);
+    }
+    const { spheres } = entry;
+    if (entry.version === instanceMatrix.version && entry.count === count && entry.placed.equals(matrixWorld)) return spheres;
+    for (let i = 0; i < count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      ball.copy(local);
+      ball.radius += travel;
+      ball.applyMatrix4(matrix).applyMatrix4(matrixWorld);
+      spheres[i * 4] = ball.center.x;
+      spheres[i * 4 + 1] = ball.center.y;
+      spheres[i * 4 + 2] = ball.center.z;
+      spheres[i * 4 + 3] = ball.radius;
+    }
+    entry.version = instanceMatrix.version;
+    entry.count = count;
+    entry.placed.copy(matrixWorld);
+    return spheres;
+  };
   const visit = (object: THREE.Object3D) => {
     if (!(object instanceof THREE.InstancedMesh) || !object.layers.test(layers) || object.count === 0) return;
     const local = object.geometry.boundingSphere;
     const fixture = fixtures.has(object);
     const travel = fixture ? 0 : canopyTravel(object);
-    if (travel === undefined || !local || !(object.instanceMatrix.array instanceof Float32Array)) return;
-    if (object.instanceColor && !(object.instanceColor.array instanceof Float32Array)) return;
-    let batch = cache.get(object);
-    if (!batch) {
-      batch = prepare(object, travel);
-      cache.set(object, batch);
+    if (travel === undefined || !local) return;
+    const { instanceMatrix, instanceColor, count } = object;
+    let pack = views.get(object);
+    if (!pack || (instanceColor !== null) !== (pack.colours !== null)) {
+      pack = createPack(object);
+      views.set(object, pack);
     }
     const caster = !fixture || object.castShadow;
-    const colour = object.instanceColor?.array;
-    let keep = 0;
-    for (let i = 0; i < object.count; i++) {
-      object.getMatrixAt(i, matrix);
-      ball.copy(local);
-      ball.radius += batch.travel;
-      ball.applyMatrix4(matrix).applyMatrix4(object.matrixWorld);
+    const spheres = boundsOf(object, local, travel);
+    const { slots } = pack;
+    let keep = 0, changedFrom = -1;
+    for (let i = 0; i < count; i++) {
+      ball.center.set(spheres[i * 4] ?? 0, spheres[i * 4 + 1] ?? 0, spheres[i * 4 + 2] ?? 0);
+      ball.radius = spheres[i * 4 + 3] ?? 0;
       if (!eye.intersectsSphere(ball) && !(caster && light?.intersectsSphere(ball))) continue;
-      matrix.toArray(batch.positions, keep * 16);
-      if (colour) {
-        for (let k = 0; k < 3; k++) batch.colours[keep * 3 + k] = colour[i * 3 + k] ?? 1;
+      if (slots[keep] !== i) {
+        if (changedFrom < 0) changedFrom = keep;
+        slots[keep] = i;
       }
       keep++;
     }
-    if (keep === object.count) return;
-    batch.count = object.count;
-    packed.push(batch);
-    exchange(batch, keep);
+    const first = changedFrom < 0 ? keep : changedFrom;
+    const rewritten = pack.matrixVersion !== instanceMatrix.version || (instanceColor !== null && pack.colourVersion !== instanceColor.version);
+    if (rewritten) slots.fill(-1, keep);
+    copySlots(instanceMatrix, pack.matrices, slots, pack.matrixVersion === instanceMatrix.version ? first : 0, keep);
+    pack.matrixVersion = instanceMatrix.version;
+    if (instanceColor && pack.colours) {
+      copySlots(instanceColor, pack.colours, slots, pack.colourVersion === instanceColor.version ? first : 0, keep);
+      pack.colourVersion = instanceColor.version;
+    }
+    packed.push({ mesh: object, matrices: instanceMatrix, colours: instanceColor, count });
+    object.instanceMatrix = pack.matrices;
+    object.instanceColor = pack.colours;
+    object.count = keep;
   };
   const restore = () => {
-    for (const batch of packed) exchange(batch, batch.count);
+    for (const { mesh, matrices, colours, count } of packed) {
+      mesh.instanceMatrix = matrices;
+      mesh.instanceColor = colours;
+      mesh.count = count;
+    }
     packed.length = 0;
   };
   const begin: THREE.Scene['onBeforeRender'] = function (this: THREE.Scene, ...args) {
@@ -101,6 +159,9 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       light = sun.shadow.getFrustum();
     }
     layers = camera.layers;
+    const key = viewKey(camera);
+    views = packs.get(key) ?? new WeakMap<THREE.InstancedMesh, Pack>();
+    packs.set(key, views);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     eye.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
     for (const root of roots) root.traverseVisible(visit);

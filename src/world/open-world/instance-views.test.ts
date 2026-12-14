@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { limitCanopyShadows } from './canopy-shadows.ts';
-import { instanceViews, rigidFixture } from './instance-views.ts';
+import { instanceViews, rigidFixture, viewKey } from './instance-views.ts';
 
 function setup(withSun = true) {
   const scene = new THREE.Scene(), root = new THREE.Group();
@@ -118,6 +118,7 @@ test('rigid batches track moving slots and keep only shadow casters outside the 
   assert.equal(fixture.instanceMatrix.array, original);
   fixture.setMatrixAt(0, pose.makeScale(3, 1, 1).setPosition(-4.1, 0, 0));
   fixture.setMatrixAt(2, pose.makeRotationX(1.5).setPosition(0, 0, 80));
+  fixture.instanceMatrix.needsUpdate = true;
   start(false);
   assert.deepEqual(slots(), [0, 3]);
   end();
@@ -140,4 +141,63 @@ test('shader-specific slot data stays in place even when the corresponding mesh 
   assert.equal(mesh.frustumCulled, true);
   end();
   views.dispose();
+});
+
+test('a still view uploads nothing, a changed view uploads from the first changed slot, and each camera keeps its own copy', () => {
+  const { scene, mesh, camera, views, start, end, data } = setup(false);
+  const all = data();
+  const uploads = () => [mesh.instanceMatrix.version, mesh.instanceColor?.version];
+  const ranges = () => mesh.instanceMatrix.updateRanges.map((range) => [range.start / 16, range.count / 16]);
+  start(false);
+  const first = mesh.instanceMatrix, settled = uploads();
+  mesh.instanceMatrix.clearUpdateRanges();
+  end();
+  start(false);
+  assert.equal(mesh.instanceMatrix, first);
+  assert.deepEqual(uploads(), settled);
+  end();
+  camera.position.x = 16;
+  camera.updateMatrixWorld();
+  start(false);
+  assert.deepEqual(data(), [[20, 1]]);
+  assert.deepEqual(ranges(), [[0, 1]]);
+  end();
+  const other = camera.clone();
+  other.position.x = 0;
+  other.updateMatrixWorld();
+  const renderer = { shadowMap: { enabled: true, needsUpdate: false, autoUpdate: false } };
+  Reflect.apply(scene.onBeforeRender, scene, [renderer, scene, other]);
+  assert.notEqual(mesh.instanceMatrix, first);
+  assert.deepEqual(data(), [[0, 2], [6.25, 3]]);
+  end();
+  assert.deepEqual(data(), all);
+  views.dispose();
+});
+
+test('an instance that moves while it is out of view is drawn at its new place when it returns', () => {
+  const { mesh, camera, views, start, end, data } = setup(false);
+  const look = (x: number) => { camera.position.x = x; camera.updateMatrixWorld(); start(false); };
+  look(3);
+  assert.deepEqual(data(), [[0, 2], [6.25, 3]]);
+  end();
+  look(-3);
+  assert.deepEqual(data(), [[0, 2]]);
+  end();
+  mesh.setMatrixAt(3, new THREE.Matrix4().makeTranslation(7, 0, 0));
+  mesh.instanceMatrix.needsUpdate = true;
+  look(-3);
+  end();
+  look(3);
+  assert.deepEqual(data(), [[0, 2], [7, 3]]);
+  end();
+  views.dispose();
+});
+
+test('the six faces of a reflection probe share one copy while other cameras keep their own', () => {
+  const probe = new THREE.CubeCamera(1, 10, new THREE.WebGLCubeRenderTarget(2));
+  const keys = new Set(probe.children.filter((child) => child instanceof THREE.Camera).map(viewKey));
+  assert.deepEqual([...keys], [probe]);
+  const camera = new THREE.PerspectiveCamera();
+  new THREE.Scene().add(camera);
+  assert.equal(viewKey(camera), camera);
 });

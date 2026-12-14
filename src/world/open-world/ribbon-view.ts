@@ -1,6 +1,12 @@
 import * as THREE from 'three';
+import { viewKey } from './instance-views.ts';
 
 const RIBBON = { triangles: 112, pad: 0.45 } as const;
+
+interface RibbonPack {
+  readonly index: THREE.BufferAttribute;
+  readonly shown: Uint8Array;
+}
 
 export function ribbonView(mesh: THREE.Mesh) {
   const { geometry } = mesh, { index, drawRange } = geometry;
@@ -17,17 +23,23 @@ export function ribbonView(mesh: THREE.Mesh) {
     for (const vertex of values) box.expandByPoint(point.fromBufferAttribute(positions, vertex));
     ranges.push({ values, box: box.expandByScalar(RIBBON.pad) });
   }
-  const selected = source.slice();
+  const packs = new WeakMap<THREE.Object3D, RibbonPack>();
+  const packFor = (camera: THREE.Camera): RibbonPack => {
+    const key = viewKey(camera);
+    const known = packs.get(key);
+    if (known) return known;
+    const fresh = { index: new THREE.BufferAttribute(source.slice(), 1), shown: new Uint8Array(ranges.length) };
+    fresh.index.setUsage(THREE.DynamicDrawUsage);
+    packs.set(key, fresh);
+    return fresh;
+  };
   const clip = new THREE.Matrix4(), eye = new THREE.Frustum();
   const before = mesh.onBeforeRender, after = mesh.onAfterRender;
-  let active = false;
-  index.setUsage(THREE.DynamicDrawUsage);
+  let active: THREE.BufferAttribute | null = null;
   function restore() {
-    if (!active || !index) return;
-    active = false;
-    index.array = source;
-    index.clearUpdateRanges();
-    index.needsUpdate = true;
+    if (!active) return;
+    if (geometry.index === active) geometry.setIndex(index);
+    active = null;
     geometry.setDrawRange(0, Infinity);
   }
   mesh.onBeforeRender = function (...args) {
@@ -35,24 +47,27 @@ export function ribbonView(mesh: THREE.Mesh) {
     before.apply(this, args);
     const camera = args[2];
     if (this.castShadow || camera instanceof THREE.ArrayCamera || args[3] !== geometry ||
-        geometry.index !== index || index.array !== source || drawRange.count !== Infinity || drawRange.start !== 0) return;
+        geometry.index !== index || drawRange.count !== Infinity || drawRange.start !== 0) return;
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
     eye.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
-    let count = 0;
-    for (const { box, values } of ranges) {
-      if (!eye.intersectsBox(box)) continue;
-      selected.set(values, count);
+    const pack = packFor(camera);
+    let count = 0, changedFrom = -1;
+    for (const [i, { box, values }] of ranges.entries()) {
+      const shown = eye.intersectsBox(box) ? 1 : 0;
+      if (changedFrom < 0 && pack.shown[i] !== shown) changedFrom = count;
+      pack.shown[i] = shown;
+      if (!shown) continue;
+      if (changedFrom >= 0) pack.index.array.set(values, count);
       count += values.length;
     }
-    if (count === source.length) return;
-    active = true;
-    geometry.setDrawRange(0, count);
-    if (count) {
-      index.array = selected;
-      index.clearUpdateRanges();
-      index.addUpdateRange(0, count);
-      index.needsUpdate = true;
+    if (changedFrom >= 0 && count > changedFrom) {
+      pack.index.addUpdateRange(changedFrom, count - changedFrom);
+      pack.index.needsUpdate = true;
     }
+    if (count === source.length) return;
+    active = pack.index;
+    geometry.setIndex(pack.index);
+    geometry.setDrawRange(0, count);
   };
   mesh.onAfterRender = function (...args) {
     restore();
