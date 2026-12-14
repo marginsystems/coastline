@@ -142,7 +142,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           }
         }
 
-        if (i % stepFlag === (side > 0 ? 3 : Math.floor(stepFlag / 2))) {
+        if (!road.residential && i % stepFlag === (side > 0 ? 3 : Math.floor(stepFlag / 2))) {
           const lat = side * (road.halfWidth + TOWN.sidewalkWidth - 0.55);
           const x = sample.x + sample.nx * lat;
           const z = sample.z + sample.nz * lat;
@@ -155,7 +155,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           }
         }
 
-        if (i % stepBench === (side > 0 ? 4 : Math.floor(stepBench / 2) + 2)) {
+        if (!road.residential && i % stepBench === (side > 0 ? 4 : Math.floor(stepBench / 2) + 2)) {
           const lat = side * (road.halfWidth + TOWN.sidewalkWidth - 0.72);
           const x = sample.x + sample.nx * lat;
           const z = sample.z + sample.nz * lat;
@@ -180,7 +180,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           }
         }
 
-        if (i % stepFence === 0 && !nearCut(road, sample.s, cuts.junctions, 5.5) && !nearCut(road, sample.s, sideDrives, 3.8)) {
+        if (!road.residential && i % stepFence === 0 && !nearCut(road, sample.s, cuts.junctions, 5.5) && !nearCut(road, sample.s, sideDrives, 3.8)) {
           const vergeLat = side * (road.halfWidth + TOWN.sidewalkWidth + 0.48);
           const x = sample.x + sample.nx * vergeLat;
           const z = sample.z + sample.nz * vergeLat;
@@ -192,7 +192,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           }
         }
 
-        if (i % 8 === 3 && !nearCut(road, sample.s, cuts.crossings, 3.6) && !nearCut(road, sample.s, cuts.junctions, 4.5) && !nearCut(road, sample.s, sideDrives, 2.8)) {
+        if (!road.residential && i % 8 === 3 && !nearCut(road, sample.s, cuts.crossings, 3.6) && !nearCut(road, sample.s, cuts.junctions, 4.5) && !nearCut(road, sample.s, sideDrives, 2.8)) {
           const mLat = side * (road.halfWidth + 0.54);
           const mx = sample.x + sample.nx * mLat;
           const mz = sample.z + sample.nz * mLat;
@@ -206,7 +206,7 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           }
         }
 
-        if (i % stepBench === (side > 0 ? Math.floor(stepBench * 0.72) : Math.floor(stepBench * 0.22)) && !nearCut(road, sample.s, cuts.crossings, 4.0) && !nearCut(road, sample.s, sideDrives, 2.6)) {
+        if (!road.residential && i % stepBench === (side > 0 ? Math.floor(stepBench * 0.72) : Math.floor(stepBench * 0.22)) && !nearCut(road, sample.s, cuts.crossings, 4.0) && !nearCut(road, sample.s, sideDrives, 2.6)) {
           const boxLat = side * (road.halfWidth + TOWN.sidewalkWidth - 0.68);
           const bx = sample.x + sample.nx * boxLat;
           const bz = sample.z + sample.nz * boxLat;

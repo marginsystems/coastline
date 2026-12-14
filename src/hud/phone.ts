@@ -1,3 +1,4 @@
+import { seenFrom } from '../render/relief.ts';
 import * as THREE from 'three';
 import { compassBearing } from '../sim-events.ts';
 import { createPickup } from '../../sim/pickup.ts';
@@ -46,7 +47,7 @@ export function createPhone(parent: HTMLElement, sim: CoastlineSim, camera: THRE
     if (!car || !available()) { marker.hidden = true; return; }
     const p = sim.primaryHuman().player;
     const metres = Math.round(Math.hypot(car.car.x - p.x, car.car.z - p.z));
-    at.set(car.car.x, car.air.y + PHONE.markerHeight, car.car.z).project(camera);
+    seenFrom(at.set(car.car.x, car.air.y + PHONE.markerHeight, car.car.z)).project(camera);
     const behind = at.z > 1 || at.z < -1;
     const offscreen = behind || Math.abs(at.x) > 0.85 || Math.abs(at.y) > 0.78;
     const right = (behind ? -at.x : at.x) >= 0;

@@ -1,3 +1,4 @@
+import { seenFrom } from '../render/relief.ts';
 import * as THREE from 'three';
 
 export const COMBAT_IND = {
@@ -92,7 +93,7 @@ export function projectWaypoint(
 ): ProjectedWaypoint {
   const halfW = width * 0.5;
   const halfH = height * 0.5;
-  camLocal.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ).applyMatrix4(camera.matrixWorldInverse);
+  seenFrom(camLocal.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ)).applyMatrix4(camera.matrixWorldInverse);
   const behind = camLocal.z >= COMBAT_IND.behindCamZ;
   const minX = COMBAT_IND.edgePadPx;
   const maxX = Math.max(minX, width - COMBAT_IND.edgePadPx);
@@ -101,7 +102,7 @@ export function projectWaypoint(
   let dx: number;
   let dy: number;
   if (!behind) {
-    ndcPos.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ).project(camera);
+    seenFrom(ndcPos.set(worldX, worldY + COMBAT_IND.waypointHeight, worldZ)).project(camera);
     const sx = (ndcPos.x * 0.5 + 0.5) * width;
     const sy = (0.5 - ndcPos.y * 0.5) * height;
     const inside = sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;

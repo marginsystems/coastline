@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { contourGeometry } from '../../render/contour.ts';
 
 const RIBBON = { triangles: 112, pad: 0.45 } as const;
 
 export function ribbonView(mesh: THREE.Mesh) {
+  if (!(mesh instanceof THREE.InstancedMesh)) contourGeometry(mesh.geometry);
   const { geometry } = mesh, { index, drawRange } = geometry;
   if (mesh.castShadow || mesh instanceof THREE.InstancedMesh || Array.isArray(mesh.material) ||
       geometry.groups.length || !index || drawRange.start !== 0 || drawRange.count !== Infinity) return;

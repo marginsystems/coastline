@@ -1,3 +1,4 @@
+import type { Standing } from '../../render/contour.ts';
 import * as THREE from 'three';
 import type { FacadeWear } from './town-facade-wear.ts';
 
@@ -176,6 +177,8 @@ export function coastalRoof(
     out.push({ kind: 'wall', x: x + width * COASTAL_ROOF.flueOffsetX, z: z - depth * COASTAL_ROOF.flueSetback, y: height + style.rise * COASTAL_ROOF.flueRise, yaw: 0, size: ARCHITECTURE.houseFlue, tint: style.walls });
   }
 }
+
+export const pieceStanding = ({ x, z, yaw, size }: ArchitecturePart): Standing => ({ x, z, yaw, width: size[0], depth: size[2] });
 
 export function pieceWriter() {
   const mat = new THREE.Matrix4(), point = new THREE.Vector3(), scale = new THREE.Vector3();

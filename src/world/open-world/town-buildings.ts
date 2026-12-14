@@ -1,3 +1,4 @@
+import { byContour, celled } from '../../render/contour.ts';
 import { shadeWallContacts } from './wall-contact.ts';
 import { solarShade, wallFittings } from './facade-fittings.ts';
 import { castScreen, screenFinish } from './cast-screen.ts';
@@ -36,7 +37,7 @@ import type { BalconyDoor } from './coastal-people.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
-import { pieceWriter, coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
+import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
@@ -579,11 +580,11 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     return fade.apply(material, 'near', true);
   };
   const detailMats = new Map<MaterialKey, THREE.Material>();
-  const make = (kind: MaterialKey, count: number, distant: boolean): THREE.InstancedMesh => {
+  const make = (kind: MaterialKey, count: number, distant: boolean, cells = 1): THREE.InstancedMesh => {
     const isDecal = kind === 'crack' || kind === 'mark' || kind === 'mural';
     const shared = kind === 'relief' ? castScreen() : kind === 'condenser' ? condenserBox() : kind === 'garden' ? gardenGeometry() : kind === 'roof' || kind === 'hip-roof' || kind === 'shed-roof' ? roofs[kind] : isDecal || kind === 'sign' || kind === 'interior' ? decal : box;
     const pane = isPane(kind);
-    const geometry = distant && !pane && kind !== 'window' ? shared : shared.clone();
+    const geometry = distant && !pane && kind !== 'window' ? celled(shared, cells) : shared.clone();
     let material = mats[kind];
     if (!distant) {
       material = detailMats.get(kind) ?? fading(material);
@@ -613,11 +614,11 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const batches = new Map<MaterialKey, THREE.InstancedMesh>();
   for (const key of keys) {
     const pieces = shell[key];
-    if (pieces.length > 0) {
-      const mesh = buildingSunSource(make(key, pieces.length, true));
-      if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, pieces, contactWalls);
+    for (const { cells, items } of byContour(pieces, pieceStanding)) {
+      const mesh = buildingSunSource(make(key, items.length, true, cells));
+      if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, items, contactWalls);
       if (key === 'paving') onGround(mesh, 'lot');
-      pieces.forEach((piece, index) => set(mesh, index, piece));
+      items.forEach((piece, index) => set(mesh, index, piece));
     }
     if (exportBuildingSun) {
       const architectural = key !== 'relief' && key !== 'garden' && key !== 'crack' && key !== 'mark' && key !== 'mural' && key !== 'sign' && key !== 'window' && !isPane(key);

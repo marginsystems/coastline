@@ -3,6 +3,7 @@ import { clamp, smoothstep } from '../../../sim/math.ts';
 import { groceryPaved } from '../../../sim/world/grocery.ts';
 import { hillsHeightAt } from '../../../sim/world/mound-height.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
+import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
 import { nearestRoad } from '../../../sim/world/roads.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
 import { onGardenPath } from './garden-path.ts';
@@ -114,7 +115,7 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
       halfData[offset + 1] = 0;
       continue;
     }
-    if (onGardenPath(world, x, z, cellReach) || (rowTrails.length > 0 && onParkPath(rowTrails, x, z, PARK_PATH.shoulder))) {
+    if (houseLotAt(world.houseLots, x, z) || onGardenPath(world, x, z, cellReach) || (rowTrails.length > 0 && onParkPath(rowTrails, x, z, PARK_PATH.shoulder))) {
       halfData[offset + 1] = 0;
       continue;
     }

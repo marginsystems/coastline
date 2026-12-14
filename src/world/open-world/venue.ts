@@ -1,3 +1,4 @@
+import { contourScene } from '../../render/contour.ts';
 import { aroundTown, terrainSpan } from './terrain-span.ts';
 import * as THREE from 'three';
 import { createGutterLife } from './gutter-life.ts';
@@ -32,6 +33,7 @@ import { buildCoastalLife, type GullCall } from './coastal-life.ts';
 import { hasCourt } from './garden-path.ts';
 import { gardenTrail } from './garden-trail.ts';
 import { buildCoastalPeople, strollingWeather, type CoastalVisitor } from './coastal-people.ts';
+import { buildResidences } from './residences.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
@@ -612,20 +614,23 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   } = parts;
   const group = new THREE.Group();
   const hospitals = buildHospitals(world);
+  const residences = buildResidences(world);
   const neon = buildNeonStreet(planShopStreet(world).units);
   const gutters = createGutterLife(streetRealism.plan.drains);
-  group.add(hospitals.group, gutters.group, neon.group);
+  group.add(hospitals.group, gutters.group, neon.group, residences.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
-  const batches = [hills.group, palms.group, streetRealism.group, buildings.shopGroup, surfRacks.group];
+  contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
+  const batches = [residences.houses, hills.group, palms.group, streetRealism.group, buildings.shopGroup, surfRacks.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
-  for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
+  for (const receiver of [residences.group, gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [
+    residences.group,
     roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group,
     hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
     hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,
@@ -657,6 +662,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
       townTrees?.update(view.x, view.z, view.treeDetailMetres, lightingDay, undefined, elapsed);
       palms.update(view.x, view.z, elapsed);
+      residences.update(view.x, view.z);
       shrubs.update(view.x, view.z, elapsed, view.grassDensity ?? 1);
       planters.update(view.x, view.z, elapsed);
       surfRacks.update(view.x, view.z);
@@ -726,6 +732,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);
       garages.setLight(lightingDay);
+      residences.setLight(lightingDay);
       neon.setNight(night);
       return atmosphere.rain;
     },

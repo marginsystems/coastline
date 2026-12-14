@@ -330,7 +330,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
     shader.uniforms['uRoadEdge'] = { value: edge };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform mat4 uReflectionMatrix;\nvarying vec4 vReflectionCoord;\nvarying vec3 vRoadWorld;' + profile + profileAttribute)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 roadWorld = modelMatrix * vec4(transformed, 1.0);\nvRoadWorld = roadWorld.xyz;\nvReflectionCoord = uReflectionMatrix * roadWorld;' + assignProfile);
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 roadWorld = modelMatrix * vec4(transformed, 1.0);\nvRoadWorld = roadWorld.xyz;\nvReflectionCoord = uReflectionMatrix * vec4(roadWorld.x, roadWorld.y - reliefLift(roadWorld.xz), roadWorld.z, 1.0);' + assignProfile);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}`)
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))

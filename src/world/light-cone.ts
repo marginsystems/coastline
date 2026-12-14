@@ -1,6 +1,7 @@
+import { RELIEF_GLSL, RELIEF_UNIFORM } from '../render/relief.ts';
 import * as THREE from 'three';
 
-const CONE_VERTEX = `varying float vAlong; varying float vFacing;
+const CONE_VERTEX = `${RELIEF_GLSL}varying float vAlong; varying float vFacing;
 #ifdef USE_CONE_TINT
   varying vec3 vConeTint;
 #endif
@@ -16,6 +17,7 @@ void main(){
   #ifdef USE_CONE_TINT
     vConeTint = instanceColor;
   #endif
+  world.y += reliefLift(world.xz);
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
 
@@ -43,7 +45,7 @@ export function lightConeGeometry(radius: number, length: number): THREE.ConeGeo
 export function lightConeMaterial(colour: readonly [number, number, number], strength: number, instanceTint = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     defines: instanceTint ? { USE_CONE_TINT: 1 } : {},
-    uniforms: { uColour: { value: new THREE.Vector3(...colour) }, uStrength: { value: strength } },
+    uniforms: { uRelief: RELIEF_UNIFORM, uColour: { value: new THREE.Vector3(...colour) }, uStrength: { value: strength } },
     vertexShader: CONE_VERTEX,
     fragmentShader: CONE_FRAGMENT,
     transparent: true,

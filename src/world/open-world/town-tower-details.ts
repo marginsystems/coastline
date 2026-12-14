@@ -1,3 +1,4 @@
+import { byContour, celled } from '../../render/contour.ts';
 import * as THREE from 'three';
 import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
@@ -67,8 +68,8 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
     else rotation.identity();
     mesh.setMatrixAt(index, matrix.compose(position.set(x, y, z), rotation, scale.set(...part.size)));
   };
-  const batch = (name: string, parts: readonly TowerPart[], surface: THREE.Material): THREE.InstancedMesh => {
-    const mesh = new THREE.InstancedMesh(surface === material ? geometry.clone() : geometry, surface, parts.length);
+  const batch = (name: string, parts: readonly TowerPart[], surface: THREE.Material, cells = 1): THREE.InstancedMesh => {
+    const mesh = new THREE.InstancedMesh(surface === material ? celled(geometry, cells).clone() : geometry, surface, parts.length);
     mesh.name = name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -82,9 +83,12 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
   const lifts = batch('Malibu exterior elevator cars', layout.lifts.map(({ cabin }) => cabin), metal);
   lifts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   lifts.frustumCulled = false;
-  const architecture = batch('Malibu tower architecture and construction', layout.parts, material);
-  cladParapets(architecture, layout.parts, material);
-  group.add(buildingSunSource(architecture), lifts);
+  for (const { cells, items } of byContour(layout.parts, ({ at, size }) => ({ x: at[0], z: at[2], yaw: 0, width: size[0], depth: size[2] }))) {
+    const architecture = batch('Malibu tower architecture and construction', items, material, cells);
+    cladParapets(architecture, items, material);
+    group.add(buildingSunSource(architecture));
+  }
+  group.add(lifts);
   const booms = layout.cranes.map((crane) => {
     const boom = batch('Malibu construction crane jib', crane.jib, metal);
     boom.position.set(...crane.pivot);

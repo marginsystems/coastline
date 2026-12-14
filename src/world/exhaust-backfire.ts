@@ -1,3 +1,4 @@
+import { RELIEF_GLSL, RELIEF_UNIFORM } from '../render/relief.ts';
 import * as THREE from 'three';
 
 export const EXHAUST_OUTLET_NAMES = ['ExhaustL', 'ExhaustR'] as const;
@@ -15,11 +16,12 @@ const BACKFIRE = {
   spillDecay: 2,
 } as const;
 
-const FLAME_VERTEX = `
+const FLAME_VERTEX = `${RELIEF_GLSL}
 varying float vFacing;
 varying float vAlong;
 void main() {
   vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+  viewPosition.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * vec4(position, 1.0)).xz);
   vFacing = max(dot(normalize(normalMatrix * normal), normalize(-viewPosition.xyz)), 0.0);
   vAlong = uv.y;
   gl_Position = projectionMatrix * viewPosition;
@@ -40,7 +42,7 @@ export function createExhaustBackfire(outlets: readonly THREE.Object3D[]) {
     .rotateX(-Math.PI / 2);
   const flameStrength = { value: 0 };
   const material = new THREE.ShaderMaterial({
-    uniforms: { uStrength: flameStrength },
+    uniforms: { uRelief: RELIEF_UNIFORM, uStrength: flameStrength },
     vertexShader: FLAME_VERTEX,
     fragmentShader: FLAME_FRAGMENT,
     transparent: true,

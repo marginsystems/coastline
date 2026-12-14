@@ -1,3 +1,4 @@
+import { sightLegs } from './world/relief.ts';
 import { strikeWorldPoint } from './chassis.ts';
 import { M } from './dmath.ts';
 import { FOOT_VIEW, footViewPivot } from './foot-view.ts';
@@ -319,54 +320,63 @@ function convergedAim(
   };
   const lead = COMBAT_RULES.convergenceLead;
   const castOrigin: Vec3 = { x: pivot.x + camDir.x * lead, y: pivot.y + camDir.y * lead, z: pivot.z + camDir.z * lead };
-  let best = world.shotRayDist(castOrigin, camDir, range);
-  let directTargetHit = false;
-  if (builds) {
-    for (const bp of builds.pieces) {
-      const box = buildPieceBox(bp);
-      if (castOrigin.x >= box.minX && castOrigin.x <= box.maxX && castOrigin.y >= box.minY && castOrigin.y <= box.maxY && castOrigin.z >= box.minZ && castOrigin.z <= box.maxZ) continue;
-      const tb = rayHitsBuildPiece(castOrigin, camDir, best, bp);
-      if (tb !== null) {
-        best = tb;
+  const look = (castOrigin: Vec3, camDir: Vec3, length: number): { readonly best: number; readonly directTargetHit: boolean } => {
+    let best = world.shotRayDist(castOrigin, camDir, length);
+    let directTargetHit = false;
+    if (builds) {
+      for (const bp of builds.pieces) {
+        const box = buildPieceBox(bp);
+        if (castOrigin.x >= box.minX && castOrigin.x <= box.maxX && castOrigin.y >= box.minY && castOrigin.y <= box.maxY && castOrigin.z >= box.minZ && castOrigin.z <= box.maxZ) continue;
+        const tb = rayHitsBuildPiece(castOrigin, camDir, best, bp);
+        if (tb !== null) {
+          best = tb;
+          directTargetHit = true;
+        }
+      }
+    }
+    for (const t of targets) {
+      if (t.id === shooter.id || !t.player.alive) continue;
+      const h = rayHitsCylinder(castOrigin, camDir, best, t.player.x, t.player.y, t.player.z, t.player.height, COMBAT_RULES.hitRadius);
+      if (h) {
+        best = h.t;
         directTargetHit = true;
       }
     }
-  }
-  for (const t of targets) {
-    if (t.id === shooter.id || !t.player.alive) continue;
-    const h = rayHitsCylinder(castOrigin, camDir, best, t.player.x, t.player.y, t.player.z, t.player.height, COMBAT_RULES.hitRadius);
-    if (h) {
-      best = h.t;
-      directTargetHit = true;
+    for (const v of vehicles) {
+      const spec = VEHICLES[v.kind];
+      const th = rayHitsVehicleOBB(castOrigin, camDir, best, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (th !== null) {
+        best = th;
+        directTargetHit = true;
+      }
     }
-  }
-  for (const v of vehicles) {
-    const spec = VEHICLES[v.kind];
-    const th = rayHitsVehicleOBB(castOrigin, camDir, best, v.car.x, v.air.y, v.car.z, v.car.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
-    if (th !== null) {
-      best = th;
-      directTargetHit = true;
+    for (const cop of cops) {
+      if (cop.mode === 'wrecked') continue;
+      const spec = VEHICLES.cruiser;
+      const th = rayHitsVehicleOBB(castOrigin, camDir, best, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+      if (th !== null) {
+        best = th;
+        directTargetHit = true;
+      }
     }
-  }
-  for (const cop of cops) {
-    if (cop.mode === 'wrecked') continue;
-    const spec = VEHICLES.cruiser;
-    const th = rayHitsVehicleOBB(castOrigin, camDir, best, cop.x, world.groundAt(cop.x, cop.z), cop.z, cop.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
-    if (th !== null) {
-      best = th;
-      directTargetHit = true;
+    if (extraShotClip) {
+      const tr = extraShotClip(castOrigin, camDir, best);
+      if (tr !== null && tr < best) {
+        best = tr;
+        directTargetHit = true;
+      }
     }
+    return { best, directTargetHit };
+  };
+  let aim: Vec3 = { x: castOrigin.x + camDir.x * range, y: castOrigin.y + camDir.y * range, z: castOrigin.z + camDir.z * range };
+  let directTargetHit = false;
+  for (const leg of sightLegs(castOrigin, camDir, range)) {
+    const seen = look(leg.origin, leg.dir, leg.length);
+    aim = { x: leg.origin.x + leg.dir.x * seen.best, y: leg.origin.y + leg.dir.y * seen.best, z: leg.origin.z + leg.dir.z * seen.best };
+    directTargetHit = seen.directTargetHit;
+    if (directTargetHit || seen.best < leg.length) break;
   }
-  if (extraShotClip) {
-    const tr = extraShotClip(castOrigin, camDir, best);
-    if (tr !== null && tr < best) {
-      best = tr;
-      directTargetHit = true;
-    }
-  }
-  let aimX = castOrigin.x + camDir.x * best;
-  let aimY = castOrigin.y + camDir.y * best;
-  let aimZ = castOrigin.z + camDir.z * best;
+  let { x: aimX, y: aimY, z: aimZ } = aim;
   const ahead = (aimX - origin.x) * camDir.x + (aimY - origin.y) * camDir.y + (aimZ - origin.z) * camDir.z;
   const minAhead = directTargetHit ? 0.35 : 2.2;
   if (ahead < minAhead) {

@@ -1,3 +1,4 @@
+import { RELIEF_GLSL, RELIEF_UNIFORM } from '../../render/relief.ts';
 import * as THREE from 'three';
 import { faceToWorld, SHOPFRONT, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { SHOP_TYPES, type ShopType } from '../../../sim/world/shop-catalog.ts';
@@ -95,13 +96,14 @@ const FADE_GLSL = `float neonAir(float metres){ float depth = metres * ${NEON_ST
 function tubeMaterial(): THREE.ShaderMaterial {
   const { core, halo, gain, haloGain } = NEON_STREET.tube;
   return new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0 } },
-    vertexShader: `attribute vec2 aSpan; varying vec2 vAt; varying vec2 vSpan; varying vec3 vTone; varying float vMetres;
+    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 } },
+    vertexShader: `${RELIEF_GLSL}attribute vec2 aSpan; varying vec2 vAt; varying vec2 vSpan; varying vec3 vTone; varying float vMetres;
 void main(){
   vAt = position.xy * vec2(aSpan.x, ${NEON_STREET.tube.height.toFixed(2)});
   vSpan = aSpan;
   vTone = instanceColor;
   vec4 view = viewMatrix * modelMatrix * instanceMatrix * vec4(vAt, position.z, 1.0);
+  view.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * instanceMatrix * vec4(vAt, position.z, 1.0)).xz);
   vMetres = -view.z;
   gl_Position = projectionMatrix * view;
 }`,
@@ -128,13 +130,14 @@ function bladeMaterial(map: THREE.Texture): THREE.ShaderMaterial {
   const { columns } = NEON_STREET.atlas;
   const rows = Math.ceil(SHOP_TYPES.length / columns);
   return new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0 }, uWords: { value: map } },
-    vertexShader: `attribute vec2 aWord; varying vec2 vAt; varying vec2 vWord; varying vec3 vTone; varying float vMetres;
+    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 }, uWords: { value: map } },
+    vertexShader: `${RELIEF_GLSL}attribute vec2 aWord; varying vec2 vAt; varying vec2 vWord; varying vec3 vTone; varying float vMetres;
 void main(){
   vAt = uv;
   vWord = aWord;
   vTone = instanceColor;
   vec4 view = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+  view.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * instanceMatrix * vec4(position, 1.0)).xz);
   vMetres = -view.z;
   gl_Position = projectionMatrix * view;
 }`,
@@ -174,7 +177,7 @@ export function buildNeonStreet(units: readonly ShopUnit[]): NeonStreet {
   const spans = new Float32Array(units.length * 2);
   const tubePlane = new THREE.PlaneGeometry(1, 1);
   const tubes = new THREE.InstancedMesh(tubePlane, tubeMaterial(), units.length);
-  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lampPoolMaterial([1, 1, 1], true), units.length);
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2), lampPoolMaterial([1, 1, 1], true), units.length);
   units.forEach((unit, index) => {
     const lit = Math.max(0.5, unit.width - tube.inset);
     spans.set([lit + tube.margin, lit], index * 2);

@@ -3,6 +3,18 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 
+export const AO_REACH = { fade: 70, end: 170 } as const;
+
+const VIEW_POSITION = 'vec3 viewPos = getViewPosition(vUv, depth);';
+const RAISED = 'ao = pow(ao, scale);';
+
+export function reachedOcclusion(shader: string): string {
+  if (!shader.includes(VIEW_POSITION) || !shader.includes(RAISED)) throw new Error('the occlusion shader no longer has the expected position and result');
+  return shader
+    .replace(VIEW_POSITION, `${VIEW_POSITION}\n\t\t\tif (-viewPos.z >= ${AO_REACH.end.toFixed(1)}) discard;`)
+    .replace(RAISED, `${RAISED}\n\t\t\tao = mix(ao, 1.0, smoothstep(${AO_REACH.fade.toFixed(1)}, ${AO_REACH.end.toFixed(1)}, -viewPos.z));`);
+}
+
 const NORMALS = {
   minSize: 2,
   fragment: `
@@ -73,6 +85,7 @@ export class SceneAoPass extends GTAOPass {
   constructor(scene: THREE.Scene, camera: THREE.Camera, depth: THREE.DepthTexture, scale: number) {
     super(scene, camera, NORMALS.minSize, NORMALS.minSize);
     this.scale = scale;
+    this.gtaoMaterial.fragmentShader = reachedOcclusion(this.gtaoMaterial.fragmentShader);
     this.gtaoRenderTarget.dispose();
     this.pdRenderTarget.dispose();
     this.gtaoRenderTarget = new THREE.WebGLRenderTarget(NORMALS.minSize, NORMALS.minSize, { type: THREE.UnsignedByteType, depthBuffer: false });

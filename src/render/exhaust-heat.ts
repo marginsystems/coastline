@@ -1,3 +1,4 @@
+import { seenFrom } from './relief.ts';
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../../sim/math.ts';
 
@@ -54,8 +55,8 @@ export class ExhaustHeat {
       const start = this.start.set(pipe.x, pipe.y, pipe.z - EXHAUST_HEAT.startOffset).applyMatrix4(model);
       const end = this.end.set(pipe.x, pipe.y + rise, pipe.z - length).applyMatrix4(model);
       if ((end.x - start.x) * (this.cameraAt.x - start.x) + (end.z - start.z) * (this.cameraAt.z - start.z) < 0) continue;
-      start.applyMatrix4(camera.matrixWorldInverse);
-      end.applyMatrix4(camera.matrixWorldInverse);
+      seenFrom(start).applyMatrix4(camera.matrixWorldInverse);
+      seenFrom(end).applyMatrix4(camera.matrixWorldInverse);
       const startDepth = -start.z, endDepth = -end.z;
       if (startDepth <= camera.near || endDepth <= camera.near || startDepth >= camera.far || endDepth >= camera.far) continue;
       start.applyMatrix4(camera.projectionMatrix);

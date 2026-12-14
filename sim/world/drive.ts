@@ -1,3 +1,4 @@
+import { reliefSlope } from './relief.ts';
 import { CAR, COASTING, driveCar, finishCarStep, followTrack, strikeCar, type CarDrive, type CarHandling, type CarInput, type CarState, type VehicleGrip } from '../car.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
@@ -19,6 +20,8 @@ export interface Air extends WheelRide {
 }
 
 export const DRIVE = {
+  gradePull: 9.8,
+  gradeFromSpeed: 1.5,
   gravity: 22,
   earthGravity: 9.81,
   airDensity: 1.225,
@@ -381,6 +384,11 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
       tune, handling: handlingFor(kind), vehicleGrip: cityGrip(air.surface, wetness, tune.roadTyres, kind),
       roughDrag,
     });
+    if (car.speed > DRIVE.gradeFromSpeed) {
+      const slope = reliefSlope(car.x, car.z);
+      car.vx -= slope.x * DRIVE.gradePull * dt;
+      car.vz -= slope.z * DRIVE.gradePull * dt;
+    }
     if (air.surface === 'water') {
       const keep = Math.exp(-DRIVE.waterDrag * dt);
       car.vx *= keep;

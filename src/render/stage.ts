@@ -1,3 +1,4 @@
+import { reliefRenderer } from './relief.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { SceneAoPass } from './scene-depth.ts';
@@ -8,6 +9,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import { CameraShutter } from './camera-shutter.ts';
+import { SteadyView } from './steady-view.ts';
 import { createEdgeAntialias, hdrSampleCounts, supportedSamples } from './antialias.ts';
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
@@ -343,6 +345,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
+  reliefRenderer(renderer, scene);
   const camera = new THREE.PerspectiveCamera(60, 1, RENDER.near, RENDER.far);
   camera.layers.enable(REFLECTED_LAYER);
   camera.layers.enable(UNREFLECTED_LAYER);
@@ -362,6 +365,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   ao.updateGtaoMaterial({ radius: 0.86, distanceExponent: 1.55, thickness: 0.58, scale: 1.44, samples: RENDER.aoSamples, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 0.34, normalPhi: 4, radius: 4, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
   composer.addPass(ao);
+  const steadyView = new SteadyView(camera, scenePass.depth);
+  steadyView.sourceTexture = scenePass.target.texture;
+  composer.addPass(steadyView);
   const bloom = new FusedBloomPass(new THREE.Vector2(2, 2), RENDER.bloomStrength, RENDER.bloomRadius, RENDER.bloomThreshold);
   bloom.skipBlend = true;
   bloom.materialHighPassFilter.uniforms['uAoTex'] = { value: ao.aoTexture };
@@ -377,9 +383,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const bloomTexUniform = lens.uniforms['uBloomTex'];
   if (bloomTexUniform) bloomTexUniform.value = bloom.outputTexture;
   const sceneTexUniform = lens.uniforms['uSceneTex'];
-  if (sceneTexUniform) sceneTexUniform.value = scenePass.target.texture;
-  const aoTexUniform = lens.uniforms['uAoTex'];
-  if (aoTexUniform) aoTexUniform.value = ao.aoTexture;
+  const showSteadyView = (): void => {
+    bloom.sourceTexture = steadyView.texture;
+    if (sceneTexUniform) sceneTexUniform.value = steadyView.texture;
+  };
+  steadyView.onResolved = showSteadyView;
   composer.addPass(lens);
   const output = coastGradedOutput();
   composer.addPass(output);
@@ -429,14 +437,13 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     ao.enabled = next.ambientOcclusion;
     ao.skipComposite = true;
     ao.needsSwap = false;
-    const aoStrength = ao.enabled ? ao.blendIntensity : 0;
-    bloom.sourceTexture = scenePass.target.texture;
-    bloom.aoTexture = ao.aoTexture;
-    bloom.aoIntensity = aoStrength;
+    steadyView.aoTexture = ao.aoTexture;
+    steadyView.aoIntensity = ao.enabled ? ao.blendIntensity : 0;
+    bloom.aoIntensity = 0;
     bloom.enabled = next.bloom;
     setLensUniform('uBloomActive', next.bloom ? 1 : 0);
     setLensUniform('uUseSceneTex', 1);
-    setLensUniform('uAoIntensity', aoStrength);
+    setLensUniform('uAoIntensity', 0);
     const useMorphology = next.morphologicalAA && samples === 0;
     if (useMorphology && !morphology) {
       morphology = new SMAAPass();
@@ -459,8 +466,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     scene,
     camera,
     reflection,
-    resetShutter() { shutter.reset(); },
+    resetShutter() {
+      shutter.reset();
+      steadyView.reset();
+    },
     setLens(rush, boosting, forwardSpeed, vehicle, seconds) {
+      steadyView.vehicle = vehicle;
       setLensUniform('uBarrel', barrelStrength(camera.fov));
       const shutterScale = shutter.update(camera, vehicle, seconds, forwardSpeed, tier.shutter && motionEffects);
       setLensUniform('uShutter', shutterScale * (boosting ? RENDER.nitroShutter : 1));
@@ -594,6 +605,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
         await yieldStep();
       }
+      steadyView.render(renderer);
+      steadyView.reset();
+      await yieldStep();
       if (bloom.enabled) {
         bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
         await yieldStep();

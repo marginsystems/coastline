@@ -111,8 +111,9 @@ export function facadeBayCount(character: FacadeCharacter, span: number, form: n
 export function isProceduralBuilding(block: Block): block is Block & {
   readonly kind: Exclude<BlockKind, 'garage' | 'roadside'>;
   readonly streetBuilding?: undefined;
+  readonly residence?: undefined;
 } {
-  return block.kind !== 'garage' && block.kind !== 'roadside' && !block.streetBuilding;
+  return block.kind !== 'garage' && block.kind !== 'roadside' && !block.streetBuilding && !block.residence;
 }
 
 export type FrontageMap = Pick<WorldLayout, 'blocks' | 'index' | 'hospitals' | 'storefronts' | 'homes' | 'facades'>;

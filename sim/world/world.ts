@@ -1,3 +1,4 @@
+import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
 import { inLoadingLane, loadingAccess } from './building-facade.ts';
@@ -35,6 +36,7 @@ import { buildRoad, indexRoads, nearestRoad, onAnyRoad, roadAsTrack, roadIndexAt
 export type BlockKind = 'tower' | 'office' | 'shop' | 'cafe' | 'house' | 'warehouse' | 'garage' | 'roadside';
 
 export interface Block {
+  readonly residence?: Residence;
   readonly streetBuilding?: StreetBuilding;
   readonly brickEntry?: ReturnType<typeof brickEntry>;
   readonly openingLot?: OpeningLot;
@@ -91,6 +93,7 @@ export interface WorldLayout {
   readonly beachLine: readonly number[];
   readonly beachFromX: number;
   readonly grocery?: GroceryPlan;
+  readonly houseLots: readonly HouseLot[];
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -183,6 +186,8 @@ function roadById(roads: readonly Road[], id: string): Road {
 
 const overlaps = (a: Block, b: { minX: number; maxX: number; minZ: number; maxZ: number }, margin: number): boolean =>
   a.minX - margin < b.maxX && a.maxX + margin > b.minX && a.minZ - margin < b.maxZ && a.maxZ + margin > b.minZ;
+
+const moundBounds = (mound: MoundSpec): Bounds => ({ minX: mound.x - mound.rx, maxX: mound.x + mound.rx, minZ: mound.z - mound.rz, maxZ: mound.z + mound.rz });
 
 function touchesRoad(index: RoadIndex, block: Block): boolean {
   const step = 4;
@@ -354,10 +359,11 @@ export function buildWorld(map: WorldMap): World {
     ...garages.map((garage) => ({ minX: garage.x - WORLD.garageClearance, maxX: garage.x + WORLD.garageClearance, minZ: garage.z - WORLD.garageClearance, maxZ: garage.z + WORLD.garageClearance })),
     ...map.ramps.map((ramp) => ({ minX: ramp.x - ramp.length, maxX: ramp.x + ramp.length, minZ: ramp.z - ramp.length, maxZ: ramp.z + ramp.length })),
   ];
+  const settled = map.roads.some((road) => road.id === NEIGHBORHOOD_ROADS[0]?.id);
   const candidates: Block[] = [];
   for (const district of map.districts) {
     if (district.kind === 'downtown') candidates.push(...downtownBlocks(map, random));
-    else if (district.kind === 'harbor') candidates.push(...harborBlocks(district, random));
+    else if (district.kind === 'harbor') candidates.push(...harborBlocks(district, random).filter((block) => !settled || !inResidentialZone(index, block)));
     else candidates.push(...beachHouses(map, loop, pchSamples, random, district.minX, district.maxX));
   }
   for (const { x, z, width, depth, height, tone } of map.shoreCafes ?? []) {
@@ -376,11 +382,13 @@ export function buildWorld(map: WorldMap): World {
   const blocks: Block[] = garages.map((garage) => garage.building);
   for (const block of candidates) {
     if (clearings.some((area) => overlaps(block, area, 0))) continue;
-    if (map.mounds.some((mound) => overlaps(block, { minX: mound.x - mound.rx, maxX: mound.x + mound.rx, minZ: mound.z - mound.rz, maxZ: mound.z + mound.rz }, 4))) continue;
+    if (map.mounds.some((mound) => overlaps(block, moundBounds(mound), 4))) continue;
     if (touchesRoad(index, block)) continue;
     if ((block.streetBuilding || block.openingLot) && blocks.some((existing) => overlaps(block, existing, WORLD.roadClearance))) continue;
     blocks.push(block);
   }
+  const lots = settled ? planHouseLots(index, seeded, [...blocks, ...clearings], map.mounds.map(moundBounds)) : [];
+  for (const { solids, tone } of lots) for (const { bounds, height, residence } of solids) blocks.push({ kind: 'house', ...bounds, height, tone, residence });
   const overpass = map.id === MALIBU.id ? roads.find((road) => road.id === MALIBU_OVERPASS.road) : undefined;
   const overpassSupports: OverpassSupport[] = [];
   if (overpass) {
@@ -404,9 +412,10 @@ export function buildWorld(map: WorldMap): World {
     ...crossings, ...(bridge ? [bridge] : []),
     ...HIGHWAY_GUIDES.positions.map(([at, direction]) => ({ road: loop, s: highwaySignSample(loop, at, direction).s })),
   ], TOWN.sidewalkWidth, index) : [];
-  const facades = planFacades(blocks, roadsidePairs(blocks, index));
+  const styled = blocks.filter((block) => !block.residence);
+  const facades = planFacades(styled, roadsidePairs(styled, index));
   const homes = new Map<Block, HomeLayout>();
-  for (const block of blocks) if (block.kind === 'house') homes.set(block, layoutHome(block, index, facades.get(block)?.form ?? 0));
+  for (const block of styled) if (block.kind === 'house') homes.set(block, layoutHome(block, index, facades.get(block)?.form ?? 0));
   const sites = map.id === MALIBU.id ? blocks : [];
   const frontage = { index, blocks, facades, homes, hospitals: planHospitals(sites), storefronts: planStorefronts(sites) };
   const loadingLanes = loadingAccess(frontage);
@@ -414,7 +423,7 @@ export function buildWorld(map: WorldMap): World {
   const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(paths, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
   const layout: WorldLayout = {
-    map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
+    houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),

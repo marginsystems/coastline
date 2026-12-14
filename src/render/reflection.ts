@@ -1,3 +1,4 @@
+import { BELOW_GROUND } from './relief.ts';
 import * as THREE from 'three';
 
 export const REFLECTED_LAYER = 0;
@@ -29,6 +30,7 @@ export class PlanarReflection {
   constructor(samples = REFLECTION_MSAA_SAMPLES) {
     this.target = new THREE.WebGLRenderTarget(2, 2, { ...COLOR_ONLY_RESOLVE, type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, samples });
     this.mirrored.layers.set(REFLECTED_LAYER);
+    this.mirrored.userData[BELOW_GROUND] = true;
   }
 
   setSamples(samples: number): void {

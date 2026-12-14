@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { contourGeometry } from '../../render/contour.ts';
 
 const TERRAIN = { margin: 0.25, sections: 64, townZ: 190 } as const;
 
@@ -27,8 +28,20 @@ function intervals(geometry: THREE.BufferGeometry, lengths: readonly number[]): 
   return sections;
 }
 
-export function terrainSpan(mesh: THREE.Mesh, lengths?: readonly number[]) {
+function grownLengths(lengths: readonly number[], spans: readonly number[]): number[] {
+  let triangle = 0;
+  return lengths.map((length) => {
+    const until = triangle + length / 3;
+    let total = 0;
+    for (; triangle < until; triangle++) total += spans[triangle] ?? 0;
+    return total;
+  });
+}
+
+export function terrainSpan(mesh: THREE.Mesh, sectionLengths?: readonly number[]) {
   const geometry = mesh.geometry;
+  const spans = contourGeometry(geometry);
+  const lengths = sectionLengths && spans ? grownLengths(sectionLengths, spans) : sectionLengths;
   const total = geometry.index?.count ?? 0;
   if (!total) throw new Error('Empty terrain');
   const batch = 3 * Math.ceil(total / (3 * TERRAIN.sections));

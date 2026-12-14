@@ -1,3 +1,4 @@
+import { seenFrom } from '../render/relief.ts';
 import { springValue, UI_SPRINGS } from '../ui-spring.ts';
 import * as THREE from 'three';
 
@@ -60,9 +61,9 @@ export function projectDamagePoint(
   width: number,
   height: number,
 ): { readonly sx: number; readonly sy: number } | null {
-  camLocal.set(worldX, worldY, worldZ).applyMatrix4(camera.matrixWorldInverse);
+  seenFrom(camLocal.set(worldX, worldY, worldZ)).applyMatrix4(camera.matrixWorldInverse);
   if (camLocal.z >= DAMAGE_NUM_TUNE.behindCamZ) return null;
-  projVec.set(worldX, worldY, worldZ).project(camera);
+  seenFrom(projVec.set(worldX, worldY, worldZ)).project(camera);
   if (projVec.z > 1 || projVec.z < -1 || !Number.isFinite(projVec.x) || !Number.isFinite(projVec.y)) return null;
   return {
     sx: (projVec.x * 0.5 + 0.5) * width,

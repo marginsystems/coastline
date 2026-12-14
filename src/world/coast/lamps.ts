@@ -1,4 +1,5 @@
-import { groundOffset } from '../ground-layers.ts';
+import { RELIEF_GLSL, RELIEF_UNIFORM } from '../../render/relief.ts';
+import { groundOffset, groundRenderOrder } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LAMP_FALL, lampFallAngle, lampFrame, type LampFall } from '../../../sim/world/lamp-fall.ts';
@@ -50,7 +51,7 @@ export const STREET_LAMP = {
   coneClearAir: 0.3,
 } as const;
 
-const POOL_VERTEX = `varying vec2 vLocal;
+const POOL_VERTEX = `${RELIEF_GLSL}varying vec2 vLocal;
 #ifdef USE_POOL_TINT
   varying vec3 vPoolTint;
 #endif
@@ -59,7 +60,9 @@ void main(){
   #ifdef USE_POOL_TINT
     vPoolTint = instanceColor;
   #endif
-  gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vec4 poolWorld = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  poolWorld.y += reliefLift(poolWorld.xz);
+  gl_Position = projectionMatrix * viewMatrix * poolWorld;
 }`;
 
 const POOL_FRAGMENT = `uniform vec3 uColour; uniform float uGain;
@@ -99,7 +102,7 @@ export function poolFootprint(sample: { x: number; z: number; nx: number; nz: nu
 export function lampPoolMaterial(colour: readonly [number, number, number], instanceTint: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     defines: instanceTint ? { USE_POOL_TINT: 1 } : {},
-    uniforms: { uColour: { value: new THREE.Vector3(...colour) }, uGain: { value: STREET_LAMP.poolGain } },
+    uniforms: { uRelief: RELIEF_UNIFORM, uColour: { value: new THREE.Vector3(...colour) }, uGain: { value: STREET_LAMP.poolGain } },
     vertexShader: POOL_VERTEX,
     fragmentShader: POOL_FRAGMENT,
     transparent: true,
@@ -115,11 +118,12 @@ export function lampPoolMaterial(colour: readonly [number, number, number], inst
 
 function lampHaloMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uGain: { value: STREET_LAMP.haloGain } },
-    vertexShader: `varying vec2 vLocal;
+    uniforms: { uRelief: RELIEF_UNIFORM, uGain: { value: STREET_LAMP.haloGain } },
+    vertexShader: `${RELIEF_GLSL}varying vec2 vLocal;
 varying vec3 vTint;
 void main() {
   vec4 centre = modelViewMatrix * instanceMatrix[3];
+  centre.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * instanceMatrix[3]).xz);
   centre.xy += position.xy * length(instanceMatrix[0].xyz);
   vLocal = uv * 2.0 - 1.0;
   vTint = instanceColor * (1.0 - smoothstep(${STREET_LAMP.haloFade.map((n) => n.toFixed(1)).join(', ')}, -centre.z));
@@ -251,7 +255,7 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
   const postMat = new THREE.MeshStandardMaterial({ color: STREET_LAMP.postColour, metalness: STREET_LAMP.postMetalness, roughness: STREET_LAMP.postRoughness });
   const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1) });
   const hatchMat = new THREE.MeshStandardMaterial({ color: 0x626461, metalness: 0.42, roughness: 0.71 });
-  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const poolGeo = new THREE.PlaneGeometry(1, 1, 8, 5).rotateX(-Math.PI / 2);
   const coneGeo = lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height);
   const haloGeo = new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan);
   const poolMat = lampPoolMaterial([1, 1, 1], true);
@@ -266,6 +270,7 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
   const repairDoors: BoxPlacement[] = [];
   const profiles: LampProfile[] = [];
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, total);
+  pools.renderOrder = groundRenderOrder('contact');
   const cones = new THREE.InstancedMesh(coneGeo, coneMat, total);
   const aura = new THREE.InstancedMesh(haloGeo, haloMat, total);
   aura.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3);
@@ -407,7 +412,7 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
   const heads: BoxPlacement[] = [], repairDoors: BoxPlacement[] = [];
   const frameAt: { x: number; y: number; z: number; yaw: number }[] = [];
   const rgb: readonly [number, number, number] = profiles ? [1, 1, 1] : STREET_LAMP.colour;
-  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lampPoolMaterial(profiles ? [1, 1, 1] : STREET_LAMP.poolTint, profiles !== undefined), spots.length);
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 8, 5).rotateX(-Math.PI / 2), lampPoolMaterial(profiles ? [1, 1, 1] : STREET_LAMP.poolTint, profiles !== undefined), spots.length);
   const cones = new THREE.InstancedMesh(lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height), lightConeMaterial(rgb, STREET_LAMP.coneStrength, profiles !== undefined), spots.length);
   const aura = new THREE.InstancedMesh(new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan), lampHaloMaterial(), spots.length);
   aura.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(spots.length * 3), 3);

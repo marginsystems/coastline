@@ -9,6 +9,7 @@ export interface RoadLayout {
   readonly id: string;
   readonly name: string;
   readonly kind: RoadKind;
+  readonly residential?: true;
   readonly closed: boolean;
   readonly halfWidth: number;
   readonly points: readonly Point[];
@@ -18,6 +19,7 @@ export interface Road {
   readonly id: string;
   readonly name: string;
   readonly kind: RoadKind;
+  readonly residential: boolean;
   readonly closed: boolean;
   readonly halfWidth: number;
   readonly samples: readonly TrackSample[];
@@ -107,7 +109,7 @@ export function buildRoad(layout: RoadLayout): Road {
     const dense = controlDense[i];
     return dense === undefined ? (closed ? 0 : length) : valueAt(cumulative, dense);
   });
-  return { id: layout.id, name: layout.name, kind: layout.kind, closed, halfWidth: layout.halfWidth, samples, length, spacing, controlAt };
+  return { id: layout.id, name: layout.name, kind: layout.kind, residential: layout.residential === true, closed, halfWidth: layout.halfWidth, samples, length, spacing, controlAt };
 }
 
 export function roadSample(road: Road, index: number): TrackSample {
