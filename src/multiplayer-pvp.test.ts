@@ -109,6 +109,12 @@ test('incoming hit and ram validation rejects forged/occluded damage, clamps wea
   const fastRam = validateIncomingRam(carSender, victim, { k: 'ram', to: 'me', d: 50, vx: 5, vy: 5, vz: 5, fx: 0, fz: 222 });
   assert.ok(fastRam !== null && fastRam >= 40);
 
+  const highLatencyCar = makeRemote(0, gy, 214, { driving: true, speed: 48, vehicleKind: 'supercar' });
+  const laggedRam = validateIncomingRam(highLatencyCar, victim, { k: 'ram', to: 'me', d: 90, vx: 0, vy: 8, vz: 14, fx: 0, fz: 224 });
+  assert.ok(laggedRam !== null && laggedRam === 90, 'fast vehicle ram under high-latency drift must be accepted');
+  const forgedFarImpact = validateIncomingRam(highLatencyCar, victim, { k: 'ram', to: 'me', d: 90, vx: 0, vy: 8, vz: 14, fx: 0, fz: 195 });
+  assert.equal(forgedFarImpact, null, 'ram whose impact point is far from victim must be rejected');
+
   const shotgunBurst = validateIncomingHit(sender, victim, { k: 'hit', to: 'me', d: 110, hs: 0, w: 'shotgun', fx: 0, fz: 212 }, world, createBuildState());
   assert.ok(shotgunBurst !== null && shotgunBurst >= 90, 'aggregated shotgun burst damage is preserved');
 
