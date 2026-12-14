@@ -1,6 +1,6 @@
 export type Spot = readonly [x: number, z: number];
 
-export const POLYGON_CUT = { minArea: 0.0002, sliver: 0.0005 } as const;
+export const POLYGON_CUT = { minArea: 0.0002, sliver: 0.003 } as const;
 
 export function ringArea(ring: readonly Spot[]): number {
   let twice = 0;
