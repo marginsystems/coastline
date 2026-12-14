@@ -321,15 +321,21 @@ function indexLots(lots: readonly HouseLot[]): ReadonlyMap<string, readonly Hous
   return cells;
 }
 
-export function houseLotAt(lots: readonly HouseLot[], x: number, z: number, margin = 0): HouseLot | null {
-  const size = NEIGHBORHOOD.indexCell, cells = indexLots(lots);
+function lotsAt(lots: readonly HouseLot[], x: number, z: number, margin: number): HouseLot[] {
+  const size = NEIGHBORHOOD.indexCell, cells = indexLots(lots), found = new Set<HouseLot>();
   for (let i = Math.floor((x - margin) / size); i <= Math.floor((x + margin) / size); i++) {
     for (let j = Math.floor((z - margin) / size); j <= Math.floor((z + margin) / size); j++) {
-      const found = cells.get(`${i},${j}`)?.find(({ yard }) => x > yard.minX - margin && x < yard.maxX + margin && z > yard.minZ - margin && z < yard.maxZ + margin);
-      if (found) return found;
+      for (const lot of cells.get(`${i},${j}`) ?? []) {
+        const { yard } = lot;
+        if (x > yard.minX - margin && x < yard.maxX + margin && z > yard.minZ - margin && z < yard.maxZ + margin) found.add(lot);
+      }
     }
   }
-  return null;
+  return [...found];
+}
+
+export function houseLotAt(lots: readonly HouseLot[], x: number, z: number, margin = 0): HouseLot | null {
+  return lotsAt(lots, x, z, margin)[0] ?? null;
 }
 
 const onPad = (pad: GardenPad | null, x: number, z: number, margin: number): boolean => {
@@ -339,6 +345,5 @@ const onPad = (pad: GardenPad | null, x: number, z: number, margin: number): boo
 };
 
 export function onHousePaving(lots: readonly HouseLot[], x: number, z: number, margin = 0): boolean {
-  const lot = houseLotAt(lots, x, z, margin);
-  return lot !== null && (onPad(lot.drive, x, z, margin) || onPad(lot.path, x, z, margin) || onPad(lot.pool, x, z, margin));
+  return lotsAt(lots, x, z, margin).some((lot) => onPad(lot.drive, x, z, margin) || onPad(lot.path, x, z, margin) || onPad(lot.pool, x, z, margin));
 }

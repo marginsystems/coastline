@@ -61,6 +61,10 @@ test('the margin around a yard is found across index cells', () => {
   }
 });
 
+test('paving is found even where a neighbouring yard overlaps it', () => {
+  for (const { drive, path, pool } of lots) for (const pad of [drive, path, pool]) if (pad) assert.ok(onHousePaving(lots, pad.x, pad.z, 0.9));
+});
+
 test('blocks beside Harbor Boulevard stay industrial', () => {
   const harbor = world.roads.find(({ id }) => id === 'harbor'), heron = world.roads.find(({ id }) => id === 'heron');
   const at = (x: number, z: number) => ({ minX: x - 1, maxX: x + 1, minZ: z - 1, maxZ: z + 1 });
