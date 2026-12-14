@@ -180,7 +180,8 @@ function createCivilian(cast: Cast, frame: Frame) {
   receiveBuildingSun(root);
   poseOncePerTick(root);
   const joint = (name: string) => {
-    const bone = model.getObjectByName('DEF-' + name);
+    const dotted = name.replace(/(\d{3}|[LR])$/, '.$1');
+    const bone = model.getObjectByName('DEF-' + name) ?? model.getObjectByName('DEF-' + dotted);
     if (!(bone instanceof THREE.Bone)) throw new Error('Missing civilian joint ' + name);
     return bone;
   };

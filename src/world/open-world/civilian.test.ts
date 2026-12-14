@@ -81,3 +81,14 @@ test('a traffic driver sits behind the wheel of a turned car with both hands on 
   }
   crowd.dispose();
 });
+
+test('fallback cast poses a driving and evicted street civilian without throwing when civilians.glb is unavailable', async () => {
+  const cast = prepareCast(await loadCharacterAssetsFromDisk(), null);
+  const group = new THREE.Group(), crowd = createCrowd(cast, group);
+  const pose = { x: 4, y: 0, z: -2, yaw: 0.4, stride: 0, walking: false, waiting: false };
+  const actor = crowd.next(14);
+  actor.pose(pose, 14, 'driver', 0.2, 0, 0, 4, 1);
+  actor.pose({ ...pose, walking: true, stride: 0.6 }, 14, 'street', 0.5, 1, 0, 4, 1);
+  assert.equal(actor.root.visible, true);
+  crowd.dispose();
+});

@@ -4,6 +4,7 @@ import type { CoastlineSim } from '../../../sim/game.ts';
 import { activeWeapon } from '../../../sim/inventory.ts';
 import { damp } from '../../../sim/math.ts';
 import type { PlayerState } from '../../../sim/player.ts';
+import { isHeroVehicleId } from '../../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../../sim/vehicles.ts';
 import type { CharacterRigPool } from '../../character/character-view.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
@@ -196,6 +197,10 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
   const ambulances: ReturnType<typeof rearMedicalCompartment>[] = [];
   const uniforms = new WeakSet<THREE.Object3D>();
   const hinges = new WeakMap<Vehicle, { driver: number; passenger: number }>();
+  const warmup = pool.getOrCreate(-1, SERVICES.navy, true);
+  uniform(warmup.root);
+  uniforms.add(warmup.root);
+  warmup.root.visible = false;
   return (sim: CoastlineSim, active: Set<number>, traffic: FleetCar[], police: FleetCar[], ground: GroundProbe, dt: number, seconds: number) => {
     const player = sim.primaryHuman().player;
     let shown = 0;
@@ -217,7 +222,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       }
     }
     for (const v of sim.street.fleet) {
-      if (v.kind === 'coupe' || v.kind === 'gt' || v.kind === 'suv' || v.kind === 'supercar') continue;
+      if (isHeroVehicleId(v.kind)) continue;
       const car = v.car;
       const unit = v.kind === 'cruiser' ? Array.from(units.values()).find((candidate) => candidate.car === v) : undefined;
       const hinge = hinges.get(v) ?? { driver: 0, passenger: 0 };

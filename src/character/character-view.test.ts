@@ -640,3 +640,35 @@ test('the head follows the local waterline when changing from treading to a forw
     assert.equal(player.y, -0.87);
   }
 });
+
+test('ADS keeps the rifle clear of the head across standing, crouching, pitch and fast turns', async () => {
+  const { player, frame, scene } = await character();
+  const headMesh = scene.getObjectByName('Head');
+  assert.ok(headMesh instanceof THREE.SkinnedMesh);
+  const vertex = new THREE.Vector3();
+  const invGun = new THREE.Matrix4();
+  const cases = [
+    { label: 'stand', patch: {}, frames: 35 },
+    { label: 'stand pitch up', patch: { pitch: 0.65 }, frames: 35 },
+    { label: 'stand pitch down', patch: { pitch: -0.65 }, frames: 35 },
+    { label: 'crouch idle', patch: { crouched: true }, frames: 35 },
+    { label: 'crouch strafe left', patch: { crouched: true, vx: 1.8, wishing: true }, frames: 35 },
+    { label: 'crouch strafe right', patch: { crouched: true, vx: -1.8, wishing: true }, frames: 35 },
+    { label: 'crouch pitch up', patch: { crouched: true, pitch: 0.55 }, frames: 35 },
+    { label: 'fast snap turn', patch: { yaw: 1.4 }, frames: 5 },
+  ] as const;
+  for (const item of cases) {
+    Object.assign(player, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, crouched: false, wishing: false, grounded: true, ...item.patch });
+    for (let i = 0; i < item.frames; i++) frame({ ads: true, weapon: 'ar', ground: () => 0 });
+    const gun = scene.getObjectByName('ar');
+    assert.ok(gun && gun.parent);
+    invGun.copy(gun.parent.matrixWorld).invert();
+    let headClip = 0;
+    const pos = headMesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      headMesh.getVertexPosition(i, vertex).applyMatrix4(headMesh.matrixWorld).applyMatrix4(invGun);
+      if (Math.abs(vertex.x) < 0.026 && vertex.y > -0.08 && vertex.y < 0.12 && vertex.z > -0.384 && vertex.z < 0.55) headClip++;
+    }
+    assert.equal(headClip, 0, `${item.label} clipped ${headClip} head vertices`);
+  }
+});
