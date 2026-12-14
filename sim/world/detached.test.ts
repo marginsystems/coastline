@@ -4,7 +4,7 @@ import { createCar } from '../car.ts';
 import { DT } from '../clock.ts';
 import { breakParameters, fixtureFrom, type Breakaway } from './detached.ts';
 import { collideCar } from './drive.ts';
-import { knockLoose, looseResting, looseShapes, RELEASE_MASSES, type LooseProp } from './loose-props.ts';
+import { knockLoose, LOOSE_PROPS, looseResting, looseShapes, RELEASE_MASSES, type LooseProp } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
 import { createPropTracker, decodePropState, encodePropState, readPropStates, type PropState } from './prop-sync.ts';
 import { VEHICLES } from './vehicle-contact.ts';
@@ -55,7 +55,8 @@ test('each breakaway assembly slides, keeps walking contact and takes a second r
       Object.assign(car, { ...at, vx: at.dx * speed, vz: at.dz * speed });
       collideCar(car, a, y);
     };
-    strike(breakParameters(source).breakSpeed - 1);
+    strike(RELEASE_MASSES[kind === 'street-lamp' || !('kind' in source) ? 'street-lamp' : source.kind] <= LOOSE_PROPS.postMass
+      ? LOOSE_PROPS.nudgeSpeed * 0.8 : breakParameters(source).breakSpeed - 1);
     assert.ok(!a.released.has(source));
     strike(21);
     const prop = a.released.get(source);

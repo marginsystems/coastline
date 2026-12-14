@@ -25,8 +25,8 @@ const BARREL = {
 export const BARREL_FALL = {
   seconds: 0.4,
   breakSpeed: 6.8,
-  retainedSpeed: 0.8,
-  impactDamage: 0.18,
+  retainedSpeed: 0.96,
+  impactDamage: 0.1,
   skid: 0.52,
   reach: 1.5,
 } as const;

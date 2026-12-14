@@ -21,7 +21,7 @@ export const SIGNAL_MAST = {
   fallReach: 8,
   twistFraction: 0.72,
   breakSpeed: 9.5,
-  retainedSpeed: 0.6,
+  retainedSpeed: 0.72,
   impactDamage: 0.5,
 } as const;
 
