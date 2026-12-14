@@ -26,6 +26,9 @@ export const REMOTE_INTERP = {
   minTurnRate: 1e-3,
   minDt: 1e-4,
   stopSpeedEps: 0.25,
+  brakeDecelMps2: 5.0,
+  brakeMinSpeed: 2.5,
+  brakeHoldSec: 0.28,
 } as const;
 
 export interface RemoteInterpSample {
@@ -49,6 +52,7 @@ export interface RemoteInterpOutput {
   readonly vx: number;
   readonly vz: number;
   readonly snapped: boolean;
+  readonly braking: boolean;
 }
 
 export interface RemoteInterpTrack {
@@ -66,6 +70,7 @@ export interface RemoteInterpTrack {
   estVy: number;
   estVz: number;
   estYawRate: number;
+  brakeHoldSec: number;
   renderX: number;
   renderY: number;
   renderZ: number;
@@ -93,6 +98,7 @@ export function createRemoteInterpTrack(sample: RemoteInterpSample): RemoteInter
     estVy: 0,
     estVz: vz,
     estYawRate: 0,
+    brakeHoldSec: 0,
     renderX: sample.x,
     renderY: sample.y,
     renderZ: sample.z,
@@ -229,6 +235,17 @@ export function stepRemoteInterp(
         : 0;
     }
 
+    if (sample.driving && sample.alive) {
+      const decel = (track.anchorSpeed - sample.speed) / sampleDt;
+      if (decel >= REMOTE_INTERP.brakeDecelMps2 && track.anchorSpeed >= REMOTE_INTERP.brakeMinSpeed) {
+        track.brakeHoldSec = REMOTE_INTERP.brakeHoldSec;
+      } else if (sample.speed > track.anchorSpeed + 0.5) {
+        track.brakeHoldSec = 0;
+      }
+    } else {
+      track.brakeHoldSec = 0;
+    }
+
     track.lastSeq = sample.seq;
     track.lastServerTimeMs = sample.serverTimeMs;
     track.lastRecvTimeMs = sample.recvTimeMs;
@@ -295,6 +312,8 @@ export function stepRemoteInterp(
     track.renderYaw = wrapAngle(track.renderYaw + wrapAngle(predicted.yaw - track.renderYaw) * yawFactor);
   }
 
+  track.brakeHoldSec = Math.max(0, track.brakeHoldSec - safeDt);
+
   return {
     x: track.renderX,
     y: track.renderY,
@@ -303,5 +322,6 @@ export function stepRemoteInterp(
     vx: track.renderVx,
     vz: track.renderVz,
     snapped,
+    braking: track.anchorDriving && track.anchorAlive && track.brakeHoldSec > 0,
   };
 }

@@ -642,7 +642,7 @@ async function boot(): Promise<void> {
     net.sendPose({
       fallRemaining: player.ragdoll?.timer, ejected: player.ragdoll?.ejected,
       x: focusX, y: focusY, z: focusZ,
-      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
+      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving && heroVeh ? heroVeh.air.pitch : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
       vehicleKind: heroVeh?.kind ?? garageSession.activeVehicleId,
@@ -661,7 +661,7 @@ async function boot(): Promise<void> {
     updateParkedFleet({
       parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, handlesRemoteKind: remoteVehicles.handles, elapsed, camera: stage.camera, exhaustOffer,
     });
-    remoteVehicles.update(remotes, elapsed, stage.camera, exhaustOffer);
+    remoteVehicles.update(remotes, elapsed, stage.camera, exhaustOffer, sim.vehicles, heroVeh);
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;

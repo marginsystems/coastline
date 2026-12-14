@@ -153,6 +153,7 @@ export interface RemoteActorView {
   vehicleId: number | null;
   driving: boolean;
   speed: number;
+  braking?: boolean;
   paint: string;
   vehicleKind?: VehicleKind;
   weapon: WeaponId | null;
@@ -473,9 +474,16 @@ export function createNetSession(
         tracks.set(key, track);
       }
       const tracked = stepRemoteInterp(track, interpSample, interp.nowMs, dt, interp.rttMs);
+      const prevPitch = view.player.pitch;
+      const prevSteer = view.steer;
       stepRemotePose(view, { ...sample, x: tracked.x, y: tracked.y, z: tracked.z, yaw: tracked.yaw }, dt, 1);
+      if (!tracked.snapped) {
+        view.player.pitch = prevPitch + (sample.pitch - prevPitch) * blend;
+        view.steer = prevSteer + (sample.steer - prevSteer) * blend;
+      }
       view.player.vx = tracked.vx;
       view.player.vz = tracked.vz;
+      view.braking = tracked.braking;
       return;
     }
     stepRemotePose(view, sample, dt, blend);

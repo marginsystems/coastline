@@ -136,4 +136,12 @@ test('curved extrapolation follows sweeping corners accurately and snaps cleanly
     50,
   );
   assert.equal(hugeTeleport.snapped, true);
+
+  const brakeTrack = createRemoteInterpTrack(sample({ z: 0, speed: 30, seq: 1, serverTimeMs: 1000, recvTimeMs: 1050 }));
+  const cruiseOut = stepRemoteInterp(brakeTrack, sample({ z: 3, speed: 30, seq: 2, serverTimeMs: 1100, recvTimeMs: 1150 }), 1150, dt, 50);
+  assert.equal(cruiseOut.braking, false);
+  const brakingOut = stepRemoteInterp(brakeTrack, sample({ z: 5.5, speed: 24, seq: 3, serverTimeMs: 1200, recvTimeMs: 1250 }), 1250, dt, 50);
+  assert.equal(brakingOut.braking, true, 'sharp deceleration must illuminate remote brake lights');
+  const accelOut = stepRemoteInterp(brakeTrack, sample({ z: 8.5, speed: 28, seq: 4, serverTimeMs: 1300, recvTimeMs: 1350 }), 1350, dt, 50);
+  assert.equal(accelOut.braking, false, 're-accelerating clears remote brake lights immediately');
 });

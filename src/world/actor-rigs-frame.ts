@@ -9,7 +9,7 @@ import { activeWeapon } from '../../sim/inventory.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
-import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
 import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
@@ -21,7 +21,7 @@ import type { FleetCar, FleetView } from './open-world/fleet-view.ts';
 const RIG_FRAME = {
   botTints: [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899] as readonly number[],
   remoteTint: 0x38bdf8,
-  remoteBoostSpeed: 38,
+  remoteBoostTopShare: 0.94,
   brakeSpeedFloor: 0.2,
 } as const;
 
@@ -41,7 +41,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
   if (!args.parkedFleet) return;
   args.parkedList.length = 0;
   for (const v of args.vehicles) {
-    if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id)) continue;
+    if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id) || args.handlesRemoteKind?.(v.kind)) continue;
     args.parkedList.push({
       x: v.car.x,
       y: v.air.y,
@@ -59,18 +59,19 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
     });
   }
   for (const remote of args.remotes) {
-    if (!remote.driving || args.handlesRemoteKind?.(remote.vehicleKind ?? 'coupe')) continue;
+    const kind = remote.vehicleKind ?? 'coupe';
+    if (!remote.driving || args.handlesRemoteKind?.(kind)) continue;
     args.parkedList.push({
       x: remote.player.x,
       y: remote.player.y,
       z: remote.player.z,
       yaw: remote.player.yaw,
-      pitch: 0,
+      pitch: remote.player.pitch,
       paint: paintById(remote.paint).colour,
       strobe: false,
       dim: !remote.player.alive || Boolean(remote.loadout?.headlightsOff),
-      braking: false,
-      boosting: remote.speed > RIG_FRAME.remoteBoostSpeed,
+      braking: Boolean(remote.braking),
+      boosting: remote.speed > VEHICLES[kind].topSpeed * RIG_FRAME.remoteBoostTopShare,
       exhaust: { key: remote, speed: remote.speed },
     });
   }
