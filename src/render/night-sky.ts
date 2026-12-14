@@ -80,6 +80,7 @@ const DAY = {
   sunsetSkyFill: 0.62,
   sunsetGroundBounce: 0x75655f,
   sunsetProbe: 0.34,
+  probeSwapFloor: 0.6,
   sunsetStormShare: 0.72,
   sunsetFog: 0xc8907e,
   sunsetStormFog: 0x454958,
@@ -333,7 +334,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       }
       scene.environment = probeSunset > 0.5 && sunsetEnv ? sunsetEnv : dayEnv;
       const daylight = lerp(...DAY.probeIntensity, probeClouds);
-      const swap = smoothstep(0, 0.5, Math.abs(probeSunset * 2 - 1));
+      const swap = lerp(DAY.probeSwapFloor, 1, smoothstep(0, 0.5, Math.abs(probeSunset * 2 - 1)));
       scene.environmentIntensity = daylight * dayMix * (1 - probeSunset * 0.14) * swap;
     } else {
       ensureNightEnvironment();
