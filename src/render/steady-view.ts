@@ -101,7 +101,7 @@ export class SteadyView extends Pass {
 
   constructor(camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture) {
     super();
-    this.needsSwap = false; (globalThis as unknown as Record<string, unknown>)['steady'] = this;
+    this.needsSwap = false;
     this.camera = camera;
     this.uniforms.uDepth.value = depth;
     this.quad = new FullScreenQuad(new THREE.ShaderMaterial({

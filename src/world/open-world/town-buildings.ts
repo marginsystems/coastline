@@ -613,8 +613,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const keys = Object.keys(shell) as MaterialKey[];
   const batches = new Map<MaterialKey, THREE.InstancedMesh>();
   for (const key of keys) {
-    const pieces = shell[key];
-    for (const { cells, items } of byContour(pieces, pieceStanding)) {
+    for (const { cells, items } of byContour(shell[key], pieceStanding)) {
       const mesh = buildingSunSource(make(key, items.length, true, cells));
       if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, items, contactWalls);
       if (key === 'paving') onGround(mesh, 'lot');

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lerp } from '../../../sim/math.ts';
 import { roadPointAt, type Road } from '../../../sim/world/roads.ts';
 import { arcDistance, streetEdgeProfile, type EdgePoint } from '../../../sim/world/street-edge.ts';
+import { armHeading, crossAngle, STREET_MEETING, streetMeetings, type MeetingRoad } from '../../../sim/world/street-meetings.ts';
 import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { ROAD } from '../road-material.ts';
@@ -10,8 +11,6 @@ import { edgeGeometry, gutterPan, sideJunctions, STREET_EDGE, streetGaps } from 
 export const STREET_CORNER = {
   segments: 9,
   searchMetres: 34,
-  parallel: 0.2,
-  stubMetres: 2,
   lineInset: 0.35,
 } as const;
 
@@ -19,7 +18,6 @@ type Spot = readonly [x: number, z: number];
 
 export interface CornerArm {
   readonly road: Road;
-  readonly index: number;
   readonly side: 1 | -1;
   readonly from: number;
   readonly station: number;
@@ -38,35 +36,7 @@ export interface CornerGeometry {
   readonly gutters: THREE.BufferGeometry[];
 }
 
-interface Meeting {
-  readonly road: Road;
-  readonly index: number;
-  readonly at: number;
-}
-
-function meetings(world: World): Meeting[][] {
-  const found = new Map<string, Meeting[]>();
-  world.roads.forEach((road, index) => {
-    const layout = world.map.roads.find((candidate) => candidate.id === road.id);
-    layout?.points.forEach(([x, z], k) => {
-      const at = road.controlAt[k];
-      if (road.kind !== 'street' || at === undefined) return;
-      const key = `${x},${z}`, known = found.get(key);
-      if (known) known.push({ road, index, at });
-      else found.set(key, [{ road, index, at }]);
-    });
-  });
-  return [...found.values()].filter((list) => list.length > 1);
-}
-
-function heading(road: Road, at: number, way: number): Spot | null {
-  const reach = at + way * STREET_CORNER.stubMetres;
-  if (!road.closed && (reach < 0 || reach > road.length)) return null;
-  const { tx, tz } = roadPointAt(road, at);
-  return [tx * way, tz * way];
-}
-
-function arm(world: World, crossings: readonly Crossing[], { road, index, at }: Meeting, way: number, along: Spot, toward: Spot): CornerArm | null {
+function arm(world: World, crossings: readonly Crossing[], { road, at }: MeetingRoad, way: number, along: Spot, toward: Spot): CornerArm | null {
   const { nx, nz } = roadPointAt(road, at);
   const side = toward[0] * nx + toward[1] * nz > 0 ? 1 : -1;
   const gaps = sideJunctions(streetGaps(world, road, crossings), side);
@@ -75,22 +45,21 @@ function arm(world: World, crossings: readonly Crossing[], { road, index, at }: 
     const station = (first + step * way) * road.spacing, middle = station + way * road.spacing / 2;
     if (middle < 0 || middle > road.length) return null;
     if (gaps.some(([centre, half]) => arcDistance(road, centre, middle) < half)) continue;
-    return { road, index, side, from: at, station, along };
+    return { road, side, from: at, station, along };
   }
   return null;
 }
 
 export function planStreetCorners(world: World, crossings: readonly Crossing[]): StreetCorner[] {
-  const corners: StreetCorner[] = [];
-  for (const list of meetings(world)) {
-    list.forEach((one, i) => list.slice(i + 1).forEach((two) => {
-      for (const oneWay of [-1, 1]) for (const twoWay of [-1, 1]) {
-        const oneAlong = heading(one.road, one.at, oneWay), twoAlong = heading(two.road, two.at, twoWay);
-        if (!oneAlong || !twoAlong || Math.abs(oneAlong[0] * twoAlong[1] - oneAlong[1] * twoAlong[0]) < STREET_CORNER.parallel) continue;
-        const a = arm(world, crossings, one, oneWay, oneAlong, twoAlong), b = arm(world, crossings, two, twoWay, twoAlong, oneAlong);
-        if (a && b) corners.push({ a, b });
-      }
-    }));
+  const corners: StreetCorner[] = [], ways = [-1, 1] as const;
+  for (const [one, two] of streetMeetings(world.roads)) {
+    if (one.road.kind !== 'street' || two.road.kind !== 'street') continue;
+    for (const oneWay of ways) for (const twoWay of ways) {
+      const oneAlong = armHeading(one, oneWay), twoAlong = armHeading(two, twoWay);
+      if (!oneAlong || !twoAlong || crossAngle(oneAlong, twoAlong) < STREET_MEETING.parallel) continue;
+      const a = arm(world, crossings, one, oneWay, oneAlong, twoAlong), b = arm(world, crossings, two, twoWay, twoAlong, oneAlong);
+      if (a && b) corners.push({ a, b });
+    }
   }
   return corners;
 }
@@ -151,8 +120,8 @@ function sweep(corner: StreetCorner, start: readonly EdgePoint[], end: readonly 
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
-function corneredAsphalt(corner: StreetCorner, y: number): THREE.BufferGeometry {
-  const { road, index, station } = corner.a, frame = roadPointAt(road, station);
+function corneredAsphalt(corner: StreetCorner, y: number, index: number): THREE.BufferGeometry {
+  const { road, station } = corner.a, frame = roadPointAt(road, station);
   const pull = cornerPoint(corner, 0), rim = cornerCurve(corner, 0);
   const positions: number[] = [], uvs: number[] = [], profile: number[] = [];
   for (let i = 0; i + 1 < rim.length; i++) {
@@ -176,13 +145,13 @@ function corneredAsphalt(corner: StreetCorner, y: number): THREE.BufferGeometry 
 
 export function buildStreetCorners(world: World, crossings: readonly Crossing[], y: number): CornerGeometry {
   const built: CornerGeometry = { asphalt: [], walks: [], curbs: [], gutters: [] };
-  const edge = ({ road, station }: CornerArm) => {
-    const { junctions, crossings: cuts } = streetGaps(world, road, crossings);
-    return streetEdgeProfile(road, station, y, junctions, cuts, []);
+  const edge = ({ road, station, side }: CornerArm) => {
+    const gaps = streetGaps(world, road, crossings);
+    return streetEdgeProfile(road, station, y, sideJunctions(gaps, side), gaps.crossings, []);
   };
   for (const corner of planStreetCorners(world, crossings)) {
     const from = edge(corner.a), to = edge(corner.b), pan = gutterPan(y);
-    built.asphalt.push(corneredAsphalt(corner, y));
+    built.asphalt.push(corneredAsphalt(corner, y, world.roads.indexOf(corner.a.road)));
     built.walks.push(sweep(corner, from.walk, to.walk));
     built.curbs.push(sweep(corner, from.curb, to.curb));
     built.gutters.push(sweep(corner, pan, pan));

@@ -17,6 +17,7 @@ const arc = (cx: number, cz: number, radius: number, from: number, to: number, s
 
 const CASES: Record<string, readonly Road[]> = {
   crossroads: [road('ns', 'street', 5, [[0, -60], [0, 0], [0, 60]]), road('ew', 'street', 5, [[-60, 0], [0, 0], [60, 0]])],
+  'side street listed before the street it ends on': [road('side', 'street', 5, [[0, 0], [30, 0], [60, 4]]), road('through', 'street', 5, [[0, -60], [0, 0], [0, 60]])],
   'street ending on a highway': [road('pch', 'highway', 7, [[-80, 0], [0, 0], [80, 0]]), road('ave', 'street', 5, [[0, -60], [0, -30], [0, 0]])],
   'canyon joining a street at an angle': [road('ave', 'street', 5, [[0, -80], [0, 0], [0, 80]]), road('canyon', 'canyon', 4, [[-55, -32], [-25, -14], [0, 0], [20, 12]])],
   'street ending on a curved highway': [road('pch', 'highway', 7, arc(0, 120, 120, -2.4, -0.7, 24)), road('harbor', 'street', 5, [[0, -60], [0, -20], [0, 0]])],
@@ -75,4 +76,14 @@ test('paint gaps open where another road covers the lane', () => {
   const [at = 0, half = 0] = gaps[0] ?? [];
   assert.ok(Math.abs(at - 60) < 1);
   assert.ok(half >= ew.halfWidth && half < ew.halfWidth + 2);
+});
+
+test('a street keeps its full width where a side street stops at its centre line', () => {
+  const side = road('side', 'street', 5, [[0, 0], [30, 0], [60, 4]]), through = road('through', 'street', 5, [[0, -60], [0, 0], [0, 60]]);
+  for (const roads of [[side, through], [through, side]]) {
+    for (const trimmed of trimJunctions(roads)) {
+      assert.equal(trimmed.exact, true);
+      if (trimmed.road === through) assert.equal(trimmed.runs.length, 1);
+    }
+  }
 });

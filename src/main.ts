@@ -573,7 +573,7 @@ async function boot(): Promise<void> {
       activeCarVisual.root.updateMatrixWorld(true);
     }
 
-    const spy = ((window as unknown as Record<string, unknown>)['focusAt'] ?? (window as unknown as Record<string, unknown>)['view']) as number[] | undefined; const focusX = spy ? spy[0] ?? 0 : isDriving && heroVeh ? carX : player.x, focusY = isDriving && heroVeh ? carY : player.y, focusZ = spy ? spy[2] ?? 0 : isDriving && heroVeh ? carZ : player.z, focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
+    const focusX = isDriving && heroVeh ? carX : player.x, focusY = isDriving && heroVeh ? carY : player.y, focusZ = isDriving && heroVeh ? carZ : player.z, focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
 
     venue.sky.follow(focusX, focusZ);
     const detailViewport = stage.detailViewportSize();
@@ -616,7 +616,6 @@ async function boot(): Promise<void> {
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? activeCarVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
       deathRecap.cameraPose(),
     );
-    { const w = window as unknown as Record<string, unknown>; w['coast'] = { sim, stage, openWorld }; const v = w['view'] as number[] | undefined; if (v) { stage.camera.position.set(v[0] ?? 0, v[1] ?? 2, v[2] ?? 0); stage.camera.lookAt(v[3] ?? 0, v[4] ?? 2, v[5] ?? 0); } }
     stage.camera.updateMatrixWorld();
     phone.showPickup();
     atmosphere.updateVisuals(stage.camera.position, stage, elapsed, atmo.rain, shelter, atmo.sunset);

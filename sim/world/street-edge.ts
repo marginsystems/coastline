@@ -3,6 +3,7 @@ import { STREET_CROSSING, TOWN, townCrossings } from './town.ts';
 import { lerp, smoothstep } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
 import { nearestRoad, onAnyRoad, roadIndexAt, roadSample, ROADS, type Road } from './roads.ts';
+import { junctionsOf } from './street-meetings.ts';
 import type { WorldLayout } from './world.ts';
 
 export const STREET_EDGE_PROFILE = {
@@ -28,6 +29,7 @@ export type EdgePoint = readonly [out: number, y: number, shade: number];
 
 export interface StreetEdgeCuts {
   readonly junctions: readonly StreetGap[];
+  readonly walkBreaks: { readonly [side: number]: readonly StreetGap[] };
   readonly crossings: readonly StreetGap[];
   readonly drives: { readonly [side: number]: readonly StreetGap[] };
 }
@@ -82,12 +84,11 @@ export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdge
   const cuts = new Map<Road, StreetEdgeCuts>();
   for (const road of world.roads) {
     if (road.kind !== 'street') continue;
-    const layout = world.map.roads.find((candidate) => candidate.id === road.id);
-    const shared = (x: number, z: number): boolean => world.map.roads.filter((other) => other.points.some(([px, pz]) => px === x && pz === z)).length > 1;
-    const junctions = (layout?.points ?? []).flatMap(([x, z], index): StreetGap[] => {
-      const at = road.controlAt[index];
-      return shared(x, z) && at !== undefined ? [[at, road.halfWidth + TOWN.sidewalkWidth]] : [];
-    });
+    const met = junctionsOf(world.roads, road);
+    const gap = ({ at }: { readonly at: number }): StreetGap => [at, road.halfWidth + TOWN.sidewalkWidth];
+    const junctions = met.map(gap);
+    const breaksOn = (side: 1 | -1): StreetGap[] => met.filter(({ sides }) => sides.includes(side)).map(gap);
+    const walkBreaks = { [-1]: breaksOn(-1), [1]: breaksOn(1) };
     const drives: { [side: number]: StreetGap[] } = { [-1]: [], [1]: [] };
     for (const garage of world.garages) {
       const spec = world.map.garages.find((candidate) => candidate.id === garage.id);
@@ -98,7 +99,7 @@ export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdge
       if (drive.road === road.id) drives[drive.side]?.push([drive.s, drive.halfWidth]);
     }
     const crossingCuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
-    cuts.set(road, { junctions, crossings: crossingCuts, drives });
+    cuts.set(road, { junctions, walkBreaks, crossings: crossingCuts, drives });
   }
   cutCache.set(world, cuts);
   return cuts;
@@ -126,7 +127,7 @@ export function curbHeightAt(world: WorldLayout, x: number, z: number): number {
   if (!cuts || onAnyRoad(world.index, x, z, -ROADS.kerbWidth)) return 0;
   const side = hit.lateral < 0 ? -1 : 1;
   const s = roadSample(hit.road, hit.index).s;
-  const { curb, walk } = streetEdgeProfile(hit.road, s, 0, cuts.junctions, cuts.crossings, cuts.drives[side] ?? []);
+  const { curb, walk } = streetEdgeProfile(hit.road, s, 0, cuts.walkBreaks[side] ?? [], cuts.crossings, cuts.drives[side] ?? []);
   const height = profileHeight(curb, out) ?? profileHeight(walk, out) ?? 0;
   return Math.max(0, height);
 }

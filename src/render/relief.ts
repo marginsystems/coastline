@@ -111,7 +111,6 @@ export function installRelief(): void {
 export const BELOW_GROUND = 'belowGround';
 
 function enter(sign: number, eye: number): void {
-  if ((globalThis as unknown as Record<string, unknown>)['flat']) sign = 0;
   reliefState.sign = sign;
   reliefState.eye = eye;
   state[0] = eye;

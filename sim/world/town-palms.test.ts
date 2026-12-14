@@ -5,6 +5,8 @@ import { collideCar } from './drive.ts';
 import { MALIBU } from './malibu.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { SIDEWALK } from './street-dimensions.ts';
+import { NEIGHBORHOOD, onHousePaving } from './neighborhoods.ts';
+import { onAnyRoad } from './roads.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, groundHeight, pushOutOfBlocks } from './world.ts';
@@ -46,5 +48,14 @@ test('forward and reversing contacts keep the car outside the Main Street trunks
       assert.ok(car.wallContact && car.vz * side <= 0, 'contact at ' + p.z + ' speed ' + speed);
       assert.ok((p.z - car.z) * side >= distance - 0.001);
     }
+  }
+});
+
+test('palms line the neighborhood avenues without blocking a drive or the sidewalk', () => {
+  const lined = world.scenery.sidewalk.palms.filter(({ x }) => Math.abs(x - 1100) < 12);
+  assert.ok(lined.length > 40, `${lined.length} palms`);
+  for (const { x, z } of lined) {
+    assert.equal(onHousePaving(world.houseLots, x, z), false);
+    assert.equal(onAnyRoad(world.index, x, z, NEIGHBORHOOD.sidewalk - 0.6), null);
   }
 });
