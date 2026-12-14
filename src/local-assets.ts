@@ -1,6 +1,7 @@
 export const LOCAL_ASSETS = {
   directory: 'local',
   manifest: 'local/manifest.json',
+  remoteOrigin: 'https://coastline-assets.basedpeepo137.workers.dev',
 } as const;
 
 export interface LocalManifest {
@@ -31,20 +32,38 @@ export function parseLocalManifest(value: unknown): LocalManifest {
   };
 }
 
-export const localSoundUrl = (name: string): string => `${LOCAL_ASSETS.directory}/audio/${name}.ogg`;
-export const localCastUrl = (file: string): string => `${LOCAL_ASSETS.directory}/models/cast/${file}.glb`;
-export const localMotionUrl = (file: string): string => `${LOCAL_ASSETS.directory}/models/${file}.bin`;
+let assetBase: string = LOCAL_ASSETS.directory;
+
+export const localSoundUrl = (name: string): string => `${assetBase}/audio/${name}.ogg`;
+export const localCastUrl = (file: string): string => `${assetBase}/models/cast/${file}.glb`;
+export const localMotionUrl = (file: string): string => `${assetBase}/models/${file}.bin`;
 
 let pending: Promise<LocalManifest> | null = null;
 
-async function fetchManifest(): Promise<LocalManifest> {
+async function fetchJsonManifest(url: string): Promise<LocalManifest | null> {
   try {
-    const response = await fetch(LOCAL_ASSETS.manifest);
-    if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) return NO_LOCAL_ASSETS;
+    const response = await fetch(url);
+    if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) return null;
     return parseLocalManifest(await response.json());
   } catch {
-    return NO_LOCAL_ASSETS;
+    return null;
   }
+}
+
+async function fetchManifest(): Promise<LocalManifest> {
+  const local = await fetchJsonManifest(LOCAL_ASSETS.manifest);
+  if (local) {
+    assetBase = LOCAL_ASSETS.directory;
+    return local;
+  }
+  if (typeof location !== 'undefined' && location.hostname.endsWith('.openwebarcade.com')) {
+    const remote = await fetchJsonManifest(`${LOCAL_ASSETS.remoteOrigin}/manifest.json`);
+    if (remote) {
+      assetBase = LOCAL_ASSETS.remoteOrigin;
+      return remote;
+    }
+  }
+  return NO_LOCAL_ASSETS;
 }
 
 export function localAssets(): Promise<LocalManifest> {

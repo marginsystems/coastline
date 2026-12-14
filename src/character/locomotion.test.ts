@@ -131,3 +131,20 @@ test('holding a key against a wall settles the stride to idle once the brief hol
   for (let i = 0; i < 30; i++) step(0);
   assert.equal(stride.move, 0);
 });
+
+test('short indoor clips are clamped to realistic human cadence instead of spinning legs at cartoon speed', () => {
+  const shortClips: GaitClips = {
+    walk: clipGait(1.2, 1.3, 0.2, 0.8),
+    jog: clipGait(1.33, 0.8, 0.25, 0.7),
+    run: clipGait(1.33, 0.8, 0.25, 0.7),
+    sprint: clipGait(2.1, 0.5, 0.3, 0.6),
+    crouch: clipGait(1.1, 1.0, 0.2, 0.8),
+  };
+  const stride = createStride();
+  stride.advance(dt, { speed: 4.7, travelled: 4.7 * dt, moveYaw: 0, aimYaw: 0, facingYaw: 0, orientToTravel: true, crouch: false, sprinting: false, wishing: true }, shortClips, null);
+  const before = stride.phase;
+  stride.advance(dt, { speed: 4.7, travelled: 4.7 * dt, moveYaw: 0, aimYaw: 0, facingYaw: 0, orientToTravel: true, crouch: false, sprinting: false, wishing: true }, shortClips, null);
+  const cyclesPerSecond = (((stride.phase - before + 1) % 1)) / dt;
+  assert.ok(cyclesPerSecond <= LOCOMOTION_TUNING.maxCadenceRun + 1e-6, `run cadence too fast: ${cyclesPerSecond}`);
+  assert.ok(cyclesPerSecond > 1.3, `run cadence too slow: ${cyclesPerSecond}`);
+});
