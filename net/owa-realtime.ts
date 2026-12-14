@@ -1,6 +1,7 @@
 import type { BuildKind } from '../sim/building.ts';
 import type { ThrowableKind } from '../sim/throwables.ts';
 import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
+import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import {
   compactRemoteDetonatePayload,
   compactRemoteThrowPayload,
@@ -20,6 +21,7 @@ export const OWA_RT = {
   shimTimeoutMs: 9000,
   welcomeTimeoutMs: 10_000,
   sendEveryMs: 60,
+  profileMinIntervalMs: 1050,
   stateLen: 14,
   weaponIndexSlot: 10,
   flagsSlot: 11,
@@ -121,6 +123,7 @@ export interface OwaRemotePlayer {
   readonly numericId: number;
   readonly name: string;
   paint: string;
+  vehicleKind: VehicleKind;
   loadout?: string;
   state: number[];
 }
@@ -131,7 +134,7 @@ export interface OwaRealtimeClient {
   readonly hostId: string | null;
   readonly isHost: boolean;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
-  sendState(state: readonly number[], paint: string, loadout?: string): void;
+  sendState(state: readonly number[], paint: string, loadout?: string, vehicleKind?: VehicleKind): void;
   sendEvent(event: OwaGameEvent): boolean;
   close(): void;
 }
@@ -444,10 +447,15 @@ export async function findOwaSession(): Promise<OwaSession | null> {
   }
 }
 
-export function owaProfile(paint: string, layout: string, loadout?: string): Record<string, string> {
+export function isVehicleKind(v: unknown): v is VehicleKind {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(VEHICLES, v);
+}
+
+export function owaProfile(paint: string, layout: string, loadout?: string, vehicleKind?: VehicleKind): Record<string, string> {
   const profile: Record<string, string> = { paint };
   if (layout && layout.length <= OWA_RT.maxProfileLayoutLen) profile['layout'] = layout;
   if (loadout && loadout.length <= OWA_RT.maxProfileLoadoutLen) profile['l'] = loadout;
+  if (vehicleKind && vehicleKind !== 'coupe' && isVehicleKind(vehicleKind)) profile['v'] = vehicleKind;
   return profile;
 }
 
@@ -455,6 +463,12 @@ function readPaint(profile: unknown): string {
   if (!isRecord(profile)) return 'cobalt';
   const p = profile['paint'];
   return typeof p === 'string' && p.length > 0 && p.length <= OWA_RT.maxNameLen ? p : 'cobalt';
+}
+
+function readVehicleKind(profile: unknown): VehicleKind {
+  if (!isRecord(profile)) return 'coupe';
+  const v = profile['v'];
+  return isVehicleKind(v) ? v : 'coupe';
 }
 
 function readLoadout(profile: unknown): string | undefined {
@@ -486,14 +500,17 @@ export function connectOwaRealtime(
   },
   layout = '',
   initialLoadout = '',
+  initialVehicle: VehicleKind = 'coupe',
 ): OwaRealtimeClient {
   let connected = false;
   let selfId: string | null = null;
   let nextSeq = 1;
   let lastSent = 0;
+  let lastProfileSent = -Infinity;
   let lastFeatSent = -Infinity;
   let lastPaint = initialPaint;
   let lastLoadout = initialLoadout.length <= OWA_RT.maxProfileLoadoutLen ? initialLoadout : '';
+  let lastVehicle: VehicleKind = isVehicleKind(initialVehicle) ? initialVehicle : 'coupe';
   const eventStamps: number[] = [];
   const cosmeticStamps: number[] = [];
   const reliableQueue: OwaGameEvent[] = [];
@@ -547,6 +564,7 @@ export function connectOwaRealtime(
       numericId: prev?.numericId ?? 6000 + nextSeq++,
       name: name.trim().slice(0, OWA_RT.maxNameLen) || 'Driver',
       paint: readPaint(raw['profile']),
+      vehicleKind: readVehicleKind(raw['profile']),
       ...(loadout !== undefined ? { loadout } : {}),
       state: readNums(raw['state']),
     };
@@ -569,7 +587,7 @@ export function connectOwaRealtime(
       v: OWA_RT.version,
       ticket: session.ticket,
       world: OWA_RT.world,
-      profile: owaProfile(lastPaint, layout, lastLoadout || undefined),
+      profile: owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle),
     });
   });
 
@@ -608,6 +626,7 @@ export function connectOwaRealtime(
       const r = remotes.get(msg['id']);
       if (r) {
         r.paint = readPaint(msg['profile']);
+        r.vehicleKind = readVehicleKind(msg['profile']);
         const nextLoadout = readLoadout(msg['profile']);
         if (nextLoadout !== undefined) r.loadout = nextLoadout;
         else delete r.loadout;
@@ -658,17 +677,22 @@ export function connectOwaRealtime(
     get hostId() { return electHostId(); },
     get isHost() { return selfId !== null && electHostId() === selfId; },
     remotes,
-    sendState(state, paint, loadout) {
+    sendState(state, paint, loadout, vehicleKind) {
       if (!connected) return;
       drainReliable();
       const now = performance.now();
       const nextLoadout = loadout !== undefined
         ? (loadout.length <= OWA_RT.maxProfileLoadoutLen ? loadout : '')
         : lastLoadout;
-      if (paint !== lastPaint || nextLoadout !== lastLoadout) {
-        if (send({ t: 'profile', profile: owaProfile(paint, layout, nextLoadout || undefined) })) {
+      const nextVehicle: VehicleKind = vehicleKind !== undefined && isVehicleKind(vehicleKind)
+        ? vehicleKind
+        : lastVehicle;
+      if (paint !== lastPaint || nextLoadout !== lastLoadout || nextVehicle !== lastVehicle) {
+        if (now - lastProfileSent >= OWA_RT.profileMinIntervalMs && send({ t: 'profile', profile: owaProfile(paint, layout, nextLoadout || undefined, nextVehicle) })) {
           lastPaint = paint;
           lastLoadout = nextLoadout;
+          lastVehicle = nextVehicle;
+          lastProfileSent = now;
         }
       }
       if (now - lastSent < OWA_RT.sendEveryMs) return;

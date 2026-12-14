@@ -1,6 +1,7 @@
 import type { InputFrame, SimCommand } from '../sim/input.ts';
 import type { GameMode } from '../sim/game.ts';
 import type { WeaponId } from '../sim/weapons.ts';
+import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 
 export const NET = {
   version: 1,
@@ -26,6 +27,7 @@ export interface ActorSnap {
   readonly chute: 'none' | 'dive' | 'open';
   readonly speed?: number;
   readonly paint?: string;
+  readonly vehicleKind?: VehicleKind;
   readonly weapon?: WeaponId | null;
   readonly kills?: number;
 }
@@ -46,6 +48,7 @@ export interface PoseUpdate {
   readonly driving: boolean;
   readonly speed: number;
   readonly paint: string;
+  readonly vehicleKind?: VehicleKind;
   readonly weapon?: WeaponId | null;
   readonly crouched?: boolean;
   readonly ads?: boolean;
@@ -140,6 +143,10 @@ function isWeaponId(v: unknown): v is WeaponId {
   return v === 'ar' || v === 'smg' || v === 'shotgun' || v === 'sniper';
 }
 
+function isVehicleKind(v: unknown): v is VehicleKind {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(VEHICLES, v);
+}
+
 export function parseClientMsg(raw: string): ClientMsg | null {
   let data: unknown;
   try {
@@ -190,6 +197,7 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(yaw) || !Number.isFinite(pitch) || !Number.isFinite(speed)) return null;
     const pose: PoseUpdate = {
       x, y, z, yaw, pitch, hp, shield, alive, driving, speed, paint: paint.slice(0, 24),
+      ...(isVehicleKind(p['vehicleKind']) ? { vehicleKind: p['vehicleKind'] } : {}),
       ...(p['weapon'] === null || isWeaponId(p['weapon']) ? { weapon: p['weapon'] } : {}),
       ...(typeof p['crouched'] === 'boolean' ? { crouched: p['crouched'] } : {}),
       ...(typeof p['ads'] === 'boolean' ? { ads: p['ads'] } : {}),

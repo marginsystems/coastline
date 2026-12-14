@@ -168,10 +168,10 @@ export function checkRemoteShotHit(
 ): RemoteShotHit | null {
   let best: RemoteShotHit | null = null;
   let bestDist = maxDist;
-  const spec = VEHICLES.coupe;
   for (const r of remotes) {
     if (!r.player.alive || !r.owaId) continue;
     if (r.driving) {
+      const spec = VEHICLES[r.vehicleKind ?? 'coupe'];
       const th = rayHitsVehicleOBB(origin, dir, bestDist, r.player.x, r.player.y, r.player.z, r.player.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
       if (th !== null) {
         bestDist = th;
