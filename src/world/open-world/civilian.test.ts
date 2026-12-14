@@ -26,7 +26,8 @@ test('residents keep faces, hair and grounded shoes while walking and resting, a
       actor.pose(ped, seed, 'street', i / 30, 1, 0, 3, 1);
       group.updateMatrixWorld(true);
       blinks.push(face.morphTargetInfluences?.[0] ?? 0);
-      movement.push(hand.getWorldPosition(position).z);
+      hand.getWorldPosition(position);
+      movement.push(position.x * Math.sin(ped.yaw) + position.z * Math.cos(ped.yaw));
       let lowest = Infinity;
       for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
         lowest = Math.min(lowest, shoes.getVertexPosition(j, position).applyMatrix4(shoes.matrixWorld).y - ped.y);

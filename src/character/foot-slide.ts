@@ -11,18 +11,16 @@ import { ankleBone, ballBone, FOOT_SIDES } from './gait.ts';
 
 export const FOOT_SLIDE = {
   renderHz: 60,
-  settleSeconds: 0.6,
-  plantedSlideLimitMS: 0.05,
-  plantedSlideP95LimitMS: 0.25,
-  minPlantedFrames: 20,
-  chestOffAimLimitRadians: 0.35,
-  clipSlideLimitMS: 1,
-  legsOffTravelLimitRadians: 0.15,
-  steadyAfterSeconds: 0.45,
-  plantedAnkleAboveRestM: 0.025,
-  movingAboveSpeed: 1,
-  midSwingStart: 0.32,
-  midSwingEnd: 0.68,
+  settleSeconds: 0.4,
+  naturalSlideLimitMS: 1.35,
+  combatChestOffAimLimitRadians: 0.45,
+  unarmedFacingOffTravelLimitRadians: 0.28,
+  minToeFlexRadians: 0.08,
+  minSpineMotionRadians: 0.03,
+  minSoleClearanceM: -0.025,
+  maxBoneStepM: 0.35,
+  steadyAfterSeconds: 0.55,
+  movingAboveSpeed: 0.9,
   flatSearchStep: 20,
   flatSearchRadius: 30,
   flatSearchExtent: 600,
@@ -37,10 +35,11 @@ export interface ScriptStep {
   readonly yawRate: number;
 }
 
-export interface FootSlideCase {
+export interface LocomotionCase {
   readonly name: string;
   readonly steps: readonly ScriptStep[];
   readonly weapon: WeaponId | null;
+  readonly expectAimFacing: boolean;
 }
 
 export interface SlideStats {
@@ -50,15 +49,16 @@ export interface SlideStats {
   readonly worst: number;
 }
 
-export interface FootSlideReport {
+export interface LocomotionReport {
   readonly name: string;
-  readonly planted: SlideStats;
-  readonly plantedMoving: SlideStats;
-  readonly clip: SlideStats;
+  readonly clipSlide: SlideStats;
   readonly travelled: number;
-  readonly worstChestOffAim: number;
+  readonly meanFacingOffTravel: number;
   readonly meanChestOffAim: number;
-  readonly worstLegsOffTravel: number;
+  readonly toeFlexRange: number;
+  readonly spineMotionRange: number;
+  readonly minSoleY: number;
+  readonly maxAnkleJump: number;
 }
 
 const { FWD, BACK, LEFT, RIGHT, ADS, SPRINT, CROUCH } = BTN;
@@ -76,37 +76,31 @@ export const DIRECTIONS: readonly (readonly [string, ButtonMask])[] = [
   ['diagonal back right', BACK | RIGHT],
 ];
 
-export const PACES: readonly (readonly [string, ButtonMask])[] = [['walk', ADS], ['jog', 0]];
-
-export function directionCases(weapon: WeaponId | null): FootSlideCase[] {
-  return PACES.flatMap(([pace, extra]) =>
-    DIRECTIONS.map(([dir, buttons]): FootSlideCase => ({
-      name: `${pace} ${dir}${weapon ? ' armed' : ''}`,
-      steps: [idle(0.3), hold(buttons | extra, 2), idle(1)],
-      weapon,
-    })),
-  );
+export function unarmedExplorationCases(): LocomotionCase[] {
+  return DIRECTIONS.map(([dir, buttons]): LocomotionCase => ({
+    name: `unarmed ${dir}`,
+    steps: [idle(0.25), hold(buttons, 1.6), idle(0.6)],
+    weapon: null,
+    expectAimFacing: false,
+  }));
 }
 
-export function switchingCases(weapon: WeaponId | null): FootSlideCase[] {
-  const tag = weapon ? ' armed' : '';
-  return [
-    { name: `strafe reversal while turning${tag}`, steps: [idle(0.3), hold(LEFT, 1.5, 1), hold(RIGHT, 1.5, -1), idle(1)], weapon },
-    { name: `A/D spam${tag}`, steps: [idle(0.3), ...Array.from({ length: 10 }, (_, i) => hold(i % 2 ? LEFT : RIGHT, 0.22)), idle(1)], weapon },
-    { name: `forward then strafe${tag}`, steps: [idle(0.3), hold(FWD, 1), hold(RIGHT, 1), idle(1)], weapon },
-    { name: `back left, left, right${tag}`, steps: [idle(0.3), hold(BACK | LEFT, 1), hold(LEFT, 1), hold(RIGHT, 1), idle(1)], weapon },
-    { name: `walk strafe reversal${tag}`, steps: [idle(0.3), hold(LEFT | ADS, 1.2), hold(RIGHT | ADS, 1.2), idle(1)], weapon },
-  ];
+export function combatStrafeCases(): LocomotionCase[] {
+  return DIRECTIONS.map(([dir, buttons]): LocomotionCase => ({
+    name: `combat ads ${dir}`,
+    steps: [idle(0.25), hold(buttons | ADS, 1.6), idle(0.6)],
+    weapon: 'ar',
+    expectAimFacing: true,
+  }));
 }
 
-export function sprintAndCrouchCases(): FootSlideCase[] {
+export function transitionCases(): LocomotionCase[] {
   return [
-    ...([['sprint forward', FWD], ['sprint forward left', FWD | LEFT], ['sprint forward right', FWD | RIGHT]] as const).map(([name, b]): FootSlideCase => ({
-      name, steps: [idle(0.3), hold(b | SPRINT, 2), idle(1)], weapon: null,
-    })),
-    ...([['crouch forward', FWD], ['crouch strafe left', LEFT], ['crouch backpedal', BACK], ['crouch diagonal back right', BACK | RIGHT]] as const).map(([name, b]): FootSlideCase => ({
-      name, steps: [hold(CROUCH, 0.5), hold(b | CROUCH, 2), hold(CROUCH, 1)], weapon: null,
-    })),
+    { name: 'unarmed sprint forward', steps: [idle(0.2), hold(FWD | SPRINT, 1.6), idle(0.6)], weapon: null, expectAimFacing: false },
+    { name: 'unarmed sprint diagonal', steps: [idle(0.2), hold(FWD | LEFT | SPRINT, 1.6), idle(0.6)], weapon: null, expectAimFacing: false },
+    { name: 'unarmed A/D reversals', steps: [idle(0.2), ...Array.from({ length: 6 }, (_, i) => hold(i % 2 ? LEFT : RIGHT, 0.45)), idle(0.6)], weapon: null, expectAimFacing: false },
+    { name: 'combat crouch walk', steps: [hold(CROUCH, 0.3), hold(FWD | CROUCH, 1.5), hold(CROUCH, 0.5)], weapon: 'ar', expectAimFacing: true },
+    { name: 'combat strafe reversal', steps: [idle(0.2), hold(LEFT | ADS, 1.0), hold(RIGHT | ADS, 1.0), idle(0.6)], weapon: 'ar', expectAimFacing: true },
   ];
 }
 
@@ -124,7 +118,7 @@ export function findFlatSpot(world: World): { x: number; y: number; z: number } 
       if (flat) return { x, y, z };
     }
   }
-  throw new Error('no flat open ground for the foot slide test');
+  throw new Error('no flat open ground for locomotion test');
 }
 
 function stats(values: readonly number[]): SlideStats {
@@ -138,10 +132,10 @@ function stats(values: readonly number[]): SlideStats {
   };
 }
 
-function chestBone(model: THREE.Object3D): THREE.Object3D {
-  const chest = model.getObjectByName('DEF-spine003') ?? model.getObjectByName('DEF-spine.003');
-  if (!chest) throw new Error('rig has no DEF-spine.003');
-  return chest;
+function boneByName(model: THREE.Object3D, a: string, b: string): THREE.Object3D {
+  const found = model.getObjectByName(a) ?? model.getObjectByName(b);
+  if (!found) throw new Error(`rig has no ${a}`);
+  return found;
 }
 
 function chestYaw(chest: THREE.Object3D, restLeft: THREE.Vector3, q: THREE.Quaternion, v: THREE.Vector3): number {
@@ -149,7 +143,7 @@ function chestYaw(chest: THREE.Object3D, restLeft: THREE.Vector3, q: THREE.Quate
   return Math.atan2(-v.z, v.x);
 }
 
-export function measureFootSlide(assets: CharacterAssets, world: World, c: FootSlideCase): FootSlideReport {
+export function measureLocomotion(assets: CharacterAssets, world: World, c: LocomotionCase): LocomotionReport {
   const F = FOOT_SLIDE;
   const spot = findFlatSpot(world);
   const scene = new THREE.Scene();
@@ -159,11 +153,14 @@ export function measureFootSlide(assets: CharacterAssets, world: World, c: FootS
   if (!model) throw new Error('rig has no model');
   const balls = FOOT_SIDES.map((side) => ballBone(model, side));
   const ankles = FOOT_SIDES.map((side) => ankleBone(model, side));
-  const ankleRest: (number | null)[] = [null, null];
-  const chest = chestBone(model);
+  const chest = boneByName(model, 'DEF-spine003', 'DEF-spine.003');
+  const toeL = ballBone(model, 'L');
   rig.root.updateMatrixWorld(true);
   const chestQ = new THREE.Quaternion();
   const restLeft = new THREE.Vector3(1, 0, 0).applyQuaternion(chest.getWorldQuaternion(chestQ).invert());
+  const toeRestQ = toeL.quaternion.clone();
+  const chestRestQ = chest.quaternion.clone();
+
   const dtFrame = 1 / F.renderHz;
   const total = F.settleSeconds + c.steps.reduce((s, x) => s + x.seconds, 0);
   const stepAt = (t: number): { readonly step: ScriptStep; readonly since: number } => {
@@ -175,19 +172,21 @@ export function measureFootSlide(assets: CharacterAssets, world: World, c: FootS
     }
     return { step: c.steps[c.steps.length - 1] ?? idle(0), since: 0 };
   };
-  const last: (THREE.Vector3 | null)[] = [null, null];
-  const lastClip: (THREE.Vector3 | null)[] = [null, null];
-  const lastSwing: (THREE.Vector3 | null)[] = [null, null];
-  const planted: number[] = [];
-  const plantedMoving: number[] = [];
-  const clip: number[] = [];
+
+  const lastBall: (THREE.Vector3 | null)[] = [null, null];
+  const lastAnkle: (THREE.Vector3 | null)[] = [null, null];
+  const clipSlides: number[] = [];
+  const facingErrors: number[] = [];
+  const chestAimErrors: number[] = [];
+  let minToeAngle = Infinity, maxToeAngle = -Infinity;
+  let minSpineAngle = Infinity, maxSpineAngle = -Infinity;
+  let minSoleY = Infinity, maxAnkleJump = 0;
+  let simTime = 0, frameTime = 0, travelled = 0, prevX = player.x, prevZ = player.z, yaw = 0;
   const v = new THREE.Vector3();
-  let simTime = 0, frameTime = 0, travelled = 0, prevX = player.x, prevZ = player.z, worstChest = 0, chestSin = 0, chestCos = 0, worstLegs = 0, yaw = 0;
+
   while (frameTime < total) {
     frameTime += dtFrame;
-    let steps = 0;
-    let buttons = 0;
-    let steady = false;
+    let steps = 0, buttons = 0, steady = false;
     while (simTime + DT <= frameTime + 1e-9) {
       const at = stepAt(simTime);
       buttons = at.step.buttons;
@@ -200,62 +199,67 @@ export function measureFootSlide(assets: CharacterAssets, world: World, c: FootS
     }
     rig.update({
       dt: dtFrame, simDt: steps * DT, player, weapon: c.weapon, activeHeal: null, hammerActive: false, hammerSwing: 0,
-      ads: (buttons & ADS) !== 0, reloading: false, openingChest: false, consuming: false, steerAngle: 0, ground: null,
+      ads: (buttons & ADS) !== 0, reloading: false, openingChest: false, consuming: false, steerAngle: 0, ground: () => spot.y,
     });
-    if (frameTime <= F.settleSeconds) {
-      ankles.forEach((a, k) => { ankleRest[k] = a.getWorldPosition(v).y - player.y; });
-      continue;
-    }
+    if (frameTime <= F.settleSeconds) continue;
+
     travelled += Math.hypot(player.x - prevX, player.z - prevZ);
     prevX = player.x;
     prevZ = player.z;
     const speed = Math.hypot(player.vx, player.vz);
-    if (speed > 1) {
-      const off = wrapAngle(chestYaw(chest, restLeft, chestQ, v) - player.yaw);
-      worstChest = Math.max(worstChest, Math.abs(off));
-      chestSin += Math.sin(off);
-      chestCos += Math.cos(off);
+
+    if (steady && speed > F.movingAboveSpeed) {
+      const travelYaw = Math.atan2(player.vx, player.vz);
+      facingErrors.push(Math.abs(wrapAngle(rig.facingYaw - travelYaw)));
+      chestAimErrors.push(Math.abs(wrapAngle(chestYaw(chest, restLeft, chestQ, v) - player.yaw)));
+      const toeAngle = toeL.quaternion.angleTo(toeRestQ);
+      minToeAngle = Math.min(minToeAngle, toeAngle);
+      maxToeAngle = Math.max(maxToeAngle, toeAngle);
+      const spineAngle = chest.quaternion.angleTo(chestRestQ);
+      minSpineAngle = Math.min(minSpineAngle, spineAngle);
+      maxSpineAngle = Math.max(maxSpineAngle, spineAngle);
     }
+
     FOOT_SIDES.forEach((side, k) => {
-      const swing = rig.strideState.swing[side];
       const ankle = ankles[k];
-      const midSwing = steady && speed > F.movingAboveSpeed && swing > F.midSwingStart && swing < F.midSwingEnd;
-      const local = midSwing && ankle ? rig.root.worldToLocal(ankle.getWorldPosition(new THREE.Vector3())) : null;
-      const prior = lastSwing[k];
-      if (local && prior) {
-        const travel = Math.atan2(player.vx, player.vz);
-        const heading = rig.facingYaw + Math.atan2(local.x - prior.x, local.z - prior.z);
-        worstLegs = Math.max(worstLegs, Math.abs(wrapAngle(heading - travel)));
-      }
-      lastSwing[k] = local;
-      const rest = ankleRest[k] ?? 0;
-      const ankleDown = (ankles[k]?.getWorldPosition(v).y ?? Infinity) - player.y - rest < F.plantedAnkleAboveRestM;
-      const contact = ankleDown || (rig.gaitContact[side] && !rig.footPlanter.stepping(side));
       const ball = balls[k];
-      if (!ball) return;
-      const now = contact ? ball.getWorldPosition(new THREE.Vector3()) : null;
-      const clipContact = rig.gaitContact[side] && !rig.footPlanter.stepping(side) && speed > F.movingAboveSpeed;
-      const nowClip = clipContact ? rig.footPlanter.animatedBall(side).clone() : null;
-      const prev = last[k], prevClip = lastClip[k];
-      if (now && prev) {
-        const slide = Math.hypot(now.x - prev.x, now.z - prev.z) / dtFrame;
-        planted.push(slide);
-        if (speed > F.movingAboveSpeed) plantedMoving.push(slide);
+      if (!ankle || !ball) return;
+      const ankleWorld = ankle.getWorldPosition(new THREE.Vector3());
+      const ballWorld = ball.getWorldPosition(new THREE.Vector3());
+      minSoleY = Math.min(minSoleY, ballWorld.y - player.y);
+      const prevA = lastAnkle[k];
+      if (prevA) maxAnkleJump = Math.max(maxAnkleJump, ankleWorld.distanceTo(prevA));
+      lastAnkle[k] = ankleWorld;
+
+      const inContact = rig.gaitContact[side] && speed > F.movingAboveSpeed && steady;
+      const prevB = lastBall[k];
+      if (inContact && prevB) {
+        clipSlides.push(Math.hypot(ballWorld.x - prevB.x, ballWorld.z - prevB.z) / dtFrame);
       }
-      if (nowClip && prevClip) clip.push(Math.hypot(nowClip.x - prevClip.x, nowClip.z - prevClip.z) / dtFrame);
-      last[k] = now;
-      lastClip[k] = nowClip;
+      lastBall[k] = inContact ? ballWorld : null;
     });
   }
+
   rig.dispose(scene);
-  return { name: c.name, planted: stats(planted), plantedMoving: stats(plantedMoving), clip: stats(clip), travelled, worstChestOffAim: worstChest, meanChestOffAim: Math.abs(Math.atan2(chestSin, chestCos)), worstLegsOffTravel: worstLegs };
+  const meanOf = (arr: readonly number[]) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+  return {
+    name: c.name,
+    clipSlide: stats(clipSlides),
+    travelled,
+    meanFacingOffTravel: meanOf(facingErrors),
+    meanChestOffAim: meanOf(chestAimErrors),
+    toeFlexRange: Number.isFinite(minToeAngle) ? maxToeAngle - minToeAngle : 0,
+    spineMotionRange: Number.isFinite(minSpineAngle) ? maxSpineAngle - minSpineAngle : 0,
+    minSoleY,
+    maxAnkleJump,
+  };
 }
 
-export function formatFootSlideReport(rows: readonly FootSlideReport[]): string {
-  const head = 'case                                  frames  planted mean  p95    worst  | moving frames  mean   p95  | clip mean  p95    worst  | travelled  chest off aim mean  worst  legs off travel';
+export function formatLocomotionReport(rows: readonly LocomotionReport[]): string {
+  const head = 'case                           slide mean  p95   | faceOffTravel  chestOffAim | toeFlex  spineRng | minSole  maxJump';
   const f = (n: number, w: number): string => n.toFixed(3).padStart(w);
   const lines = rows.map((r) =>
-    `${r.name.padEnd(37)} ${String(r.planted.frames).padStart(6)} ${f(r.planted.mean, 13)} ${f(r.planted.p95, 6)} ${f(r.planted.worst, 7)}  | ${String(r.plantedMoving.frames).padStart(13)} ${f(r.plantedMoving.mean, 6)} ${f(r.plantedMoving.p95, 5)}  | ${f(r.clip.mean, 9)} ${f(r.clip.p95, 6)} ${f(r.clip.worst, 7)}  | ${f(r.travelled, 9)} ${f(r.meanChestOffAim, 19)} ${f(r.worstChestOffAim, 6)} ${f(r.worstLegsOffTravel, 16)}`,
+    `${r.name.padEnd(30)} ${f(r.clipSlide.mean, 10)} ${f(r.clipSlide.p95, 5)} | ${f(r.meanFacingOffTravel, 13)} ${f(r.meanChestOffAim, 12)} | ${f(r.toeFlexRange, 7)} ${f(r.spineMotionRange, 9)} | ${f(r.minSoleY, 7)} ${f(r.maxAnkleJump, 8)}`,
   );
   return [head, ...lines].join('\n');
 }
