@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { tuneTrafficMaterial } from '../traffic-materials.ts';
+import { rigidFixture } from './instance-views.ts';
 
 export const PARKED_CARS = {
   url: 'models/traffic/sedan.glb',
@@ -32,7 +33,6 @@ export function buildParkedCars(lots: readonly HouseLot[]): { readonly group: TH
       mesh.visible = near.length > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (near.length > 0) mesh.computeBoundingSphere();
     }
   };
   if (cars.length > 0 && typeof document !== 'undefined') {
@@ -42,7 +42,7 @@ export function buildParkedCars(lots: readonly HouseLot[]): { readonly group: TH
         if (!(object instanceof THREE.Mesh) || Array.isArray(object.material) || !(object.material instanceof THREE.Material)) return;
         const material = object.material.clone(), finish = tuneTrafficMaterial(material);
         if (material instanceof THREE.MeshStandardMaterial) material.emissiveIntensity = 0;
-        const mesh = new THREE.InstancedMesh(object.geometry, material, cars.length);
+        const mesh = rigidFixture(new THREE.InstancedMesh(object.geometry, material, cars.length));
         mesh.name = 'Cars parked in driveways';
         mesh.castShadow = true;
         mesh.receiveShadow = true;

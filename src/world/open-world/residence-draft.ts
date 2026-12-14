@@ -14,6 +14,8 @@ export interface Skin {
 
 export type Face = 'front' | 'back' | 'left' | 'right';
 
+export const FACES: readonly Face[] = ['front', 'back', 'left', 'right'];
+
 export interface Footprint {
   readonly u0: number;
   readonly u1: number;
@@ -24,11 +26,12 @@ export interface Footprint {
 type Spot = readonly [u: number, y: number, w: number];
 type Uv = readonly [number, number];
 
-const DRAFT = { white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4 } as const;
+const DRAFT = { white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4, thin: 0.02, thinFromAfar: 0.2 } as const;
 
 const colour = new THREE.Color();
 
-export function createDraft(mirrored = false) {
+export function createDraft(mirrored = false, afar = false) {
+  const thin = afar ? DRAFT.thinFromAfar : DRAFT.thin;
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colours: number[] = [], skins: number[] = [];
   const flip = mirrored ? -1 : 1;
   let panes = 0;
@@ -68,21 +71,21 @@ export function createDraft(mirrored = false) {
   const plate = (on: Footprint, face: Face, h0: number, h1: number, y0: number, y1: number, inner: number, outer: number, style: Skin): void => {
     const { at } = frame(on, face), deep = outer - inner;
     quad([at(h0, y0, outer), at(h1, y0, outer), at(h1, y1, outer), at(h0, y1, outer)], [[h0, y0], [h1, y0], [h1, y1], [h0, y1]], style);
-    if (deep < 0.02) return;
+    if (deep < thin) return;
     quad([at(h0, y1, outer), at(h1, y1, outer), at(h1, y1, inner), at(h0, y1, inner)], [[h0, 0], [h1, 0], [h1, deep], [h0, deep]], style);
     quad([at(h0, y0, inner), at(h1, y0, inner), at(h1, y0, outer), at(h0, y0, outer)], [[h0, 0], [h1, 0], [h1, deep], [h0, deep]], style);
     quad([at(h0, y0, inner), at(h0, y0, outer), at(h0, y1, outer), at(h0, y1, inner)], [[0, y0], [deep, y0], [deep, y1], [0, y1]], style);
     quad([at(h1, y0, outer), at(h1, y0, inner), at(h1, y1, inner), at(h1, y1, outer)], [[0, y0], [deep, y0], [deep, y1], [0, y1]], style);
   };
 
-  const box = (on: Footprint, y0: number, y1: number, style: Skin, lid: Skin = style): void => {
-    for (const face of ['front', 'back', 'left', 'right'] as const) {
+  const box = (on: Footprint, y0: number, y1: number, style: Skin, lid: Skin | null = style, faces = FACES, floor = y0 > 0.05): void => {
+    for (const face of faces) {
       const half = frame(on, face).span / 2;
       plate(on, face, -half, half, y0, y1, 0, 0, style);
     }
     const { u0, u1, back, front } = on;
-    quad([[u0, y1, front], [u1, y1, front], [u1, y1, back], [u0, y1, back]], [[u0, front], [u1, front], [u1, back], [u0, back]], lid);
-    if (y0 > 0.05) quad([[u0, y0, back], [u1, y0, back], [u1, y0, front], [u0, y0, front]], [[u0, back], [u1, back], [u1, front], [u0, front]], style);
+    if (lid) quad([[u0, y1, front], [u1, y1, front], [u1, y1, back], [u0, y1, back]], [[u0, front], [u1, front], [u1, back], [u0, back]], lid);
+    if (floor) quad([[u0, y0, back], [u1, y0, back], [u1, y0, front], [u0, y0, front]], [[u0, back], [u1, back], [u1, front], [u0, front]], style);
   };
 
   const slab = (low0: Spot, low1: Spot, high1: Spot, high0: Spot, tiles: Skin, trim: Skin): void => {

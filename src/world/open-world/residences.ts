@@ -8,7 +8,7 @@ import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { cutAway, fanned, type Spot } from './polygon-cut.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
-import { createDraft, type Skin } from './residence-draft.ts';
+import { createDraft, type Face, type Skin } from './residence-draft.ts';
 import { residenceMaterial, setResidenceNight } from './residence-material.ts';
 import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
 
@@ -25,7 +25,9 @@ export const RESIDENCES = {
   deepWater: 0x1d7f9c,
   waterRoughness: 0.06,
   district: 260,
-  stripStep: 5,
+  stripStep: 12,
+  detailMetres: 300,
+  refreshMetres: 12,
   foundation: -0.4,
   hedge: 0x5d7a3a,
   gardenWalls: [0xe7dcc8, 0xd5c6ad, 0xcbbfae],
@@ -131,8 +133,10 @@ function buildBoundaries(lots: readonly HouseLot[], material: THREE.Material): T
     for (let i = 0; i < pieces; i++) {
       const from = i / pieces, to = (i + 1) / pieces, o = look.capOverhang;
       const on = alongX ? { u0: minX + run * from, u1: minX + run * to, back: minZ, front: maxZ } : { u0: minX, u1: maxX, back: minZ + run * from, front: minZ + run * to };
-      draft.box(on, look.foundation, height, style);
-      if (cap) draft.box(alongX ? { ...on, back: on.back - o, front: on.front + o } : { ...on, u0: on.u0 - o, u1: on.u1 + o }, height, height + look.capHeight, cap);
+      const ends: readonly Face[] = alongX ? ['left', 'right'] : ['back', 'front'], long: readonly Face[] = alongX ? ['front', 'back'] : ['left', 'right'];
+      const faces = [...long, ...ends.filter((_, k) => i === (k === 0 ? 0 : pieces - 1))];
+      draft.box(on, look.foundation, height, style, cap ? null : style, faces);
+      if (cap) draft.box(alongX ? { ...on, back: on.back - o, front: on.front + o } : { ...on, u0: on.u0 - o, u1: on.u1 + o }, height, height + look.capHeight, cap, cap, faces);
     }
   };
   for (const { hedges, walls, tone } of lots) {
@@ -155,6 +159,7 @@ export interface Residences {
   readonly group: THREE.Group;
   readonly yards: THREE.Group;
   readonly houses: THREE.Group;
+  readonly cars: THREE.Group;
   setLight(day: number): void;
 }
 
@@ -162,7 +167,8 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
   const lots = world.houseLots, group = new THREE.Group(), houses = new THREE.Group();
   group.name = 'Malibu neighborhoods';
   houses.name = 'Neighborhood houses';
-  const pose = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
+  const fills: ((x: number, z: number) => void)[] = [];
+  const turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
   const place = new THREE.Vector3(), scale = new THREE.Vector3();
   const [dim, bright] = RESIDENCES.toneSpread;
   for (const style of HOUSE_STYLES) {
@@ -170,17 +176,47 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
     for (const mirrored of [false, true]) {
       const here = lots.filter((lot) => lot.style === style && lot.mirrored === mirrored);
       if (here.length === 0) continue;
-      const mesh = rigidFixture(new THREE.InstancedMesh(residenceGeometry(style, mirrored), material, here.length));
-      mesh.name = `Neighborhood ${style} houses`;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      here.forEach((lot, i) => {
-        pose.compose(place.set(lot.x, 0, lot.z), turn.setFromAxisAngle(up, lot.yaw), scale.set(lot.scale, 1, lot.scale));
-        mesh.setMatrixAt(i, pose);
-        const pick = lot.tone * look.walls.length, index = Math.floor(pick);
-        mesh.setColorAt(i, tint.set(look.walls[index] ?? look.walls[0] ?? 0xffffff).multiplyScalar(dim + (bright - dim) * (pick - index)));
+      const [close, afar] = [false, true].map((far) => {
+        const mesh = rigidFixture(new THREE.InstancedMesh(residenceGeometry(style, mirrored, far), material, here.length));
+        mesh.name = `Neighborhood ${style} houses${far ? ' from afar' : ''}`;
+        mesh.castShadow = !far;
+        mesh.receiveShadow = true;
+        houses.add(mesh);
+        return mesh;
       });
-      houses.add(buildingSunSource(mesh));
+      if (!close || !afar) continue;
+      buildingSunSource(close);
+      const placed = here.map((lot) => {
+        const pick = lot.tone * look.walls.length, index = Math.floor(pick);
+        return {
+          x: lot.x, z: lot.z, far: false,
+          pose: new THREE.Matrix4().compose(place.set(lot.x, 0, lot.z), turn.setFromAxisAngle(up, lot.yaw), scale.set(lot.scale, 1, lot.scale)),
+          paint: tint.set(look.walls[index] ?? look.walls[0] ?? 0xffffff).multiplyScalar(dim + (bright - dim) * (pick - index)).clone(),
+        };
+      });
+      const show = (mesh: THREE.InstancedMesh, shown: typeof placed): void => {
+        shown.forEach(({ pose, paint }, i) => {
+          mesh.setMatrixAt(i, pose);
+          mesh.setColorAt(i, paint);
+        });
+        mesh.count = shown.length;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      };
+      show(close, placed);
+      show(afar, placed);
+      afar.count = 0;
+      fills.push((x, z) => {
+        let moved = false;
+        for (const house of placed) {
+          const far = Math.hypot(house.x - x, house.z - z) > RESIDENCES.detailMetres;
+          if (far !== house.far) moved = true;
+          house.far = far;
+        }
+        if (!moved) return;
+        show(close, placed.filter(({ far }) => !far));
+        show(afar, placed.filter(({ far }) => far));
+      });
     }
   }
   const yards = buildYards(lots);
@@ -188,5 +224,13 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
   for (const mesh of boundaries.children) if (mesh instanceof THREE.Mesh) buildingSunSource(mesh);
   const cars = buildParkedCars(lots);
   group.add(houses, yards, boundaries, cars.group);
-  return { group, yards, houses, update: cars.update, setLight: (day) => setResidenceNight(1 - day) };
+  let atX = Infinity, atZ = Infinity;
+  const update = (x: number, z: number): void => {
+    cars.update(x, z);
+    if (Math.hypot(x - atX, z - atZ) < RESIDENCES.refreshMetres) return;
+    atX = x;
+    atZ = z;
+    for (const fill of fills) fill(x, z);
+  };
+  return { group, yards, houses, cars: cars.group, update, setLight: (day) => setResidenceNight(1 - day) };
 }

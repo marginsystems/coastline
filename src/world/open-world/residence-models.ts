@@ -258,8 +258,8 @@ function apartments(draft: Draft, part: Part): void {
 
 const DESIGNS: Record<HouseStyle, (draft: Draft, part: Part, door: number) => void> = { stucco, craftsman, modern, cottage, spanish, ranch, duplex, colonial, apartments };
 
-export function residenceGeometry(style: HouseStyle, mirrored: boolean): THREE.BufferGeometry {
-  const plan = HOUSE_PLANS[style], draft = createDraft(mirrored);
+export function residenceGeometry(style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry {
+  const plan = HOUSE_PLANS[style], draft = createDraft(mirrored, afar);
   DESIGNS[style](draft, (name) => {
     const found = plan.masses.find(({ part }) => part === name);
     if (!found) throw new Error(`${style} has no ${name}`);
