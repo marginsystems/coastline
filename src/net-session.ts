@@ -2,6 +2,7 @@ import type { InputFrame } from '../sim/input.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { createPlayerState, type PlayerState } from '../sim/player.ts';
 import type { WeaponId } from '../sim/weapons.ts';
+import type { VehicleKind } from '../sim/world/vehicle-contact.ts';
 import { connectNetClient, type ConnectionState, type NetClient } from '../net/client.ts';
 import { decodeRemoteLoadout, defaultRemoteLoadout, type RemoteLoadoutProfile } from '../net/mp-sync-codecs.ts';
 import {
@@ -71,6 +72,7 @@ export interface RemotePoseSample {
   readonly driving: boolean;
   readonly speed: number;
   readonly paint: string;
+  readonly vehicleKind?: VehicleKind;
   readonly weapon: WeaponId | null;
   readonly crouched: boolean;
   readonly ads: boolean;
@@ -124,6 +126,7 @@ export function stepRemotePose(view: RemoteActorView, sample: RemotePoseSample, 
   view.driving = sample.driving;
   view.speed = sample.speed;
   view.paint = sample.paint;
+  view.vehicleKind = sample.vehicleKind ?? 'coupe';
   view.weapon = sample.weapon;
   view.crouched = sample.crouched;
   view.ads = sample.ads;
@@ -148,6 +151,7 @@ export interface RemoteActorView {
   driving: boolean;
   speed: number;
   paint: string;
+  vehicleKind?: VehicleKind;
   weapon: WeaponId | null;
   crouched: boolean;
   ads: boolean;
@@ -204,6 +208,7 @@ export function createNetSession(
   let retryTimer = 0;
   let lastPaint = 'cobalt';
   let lastLoadout = '';
+  let lastVehicleKind: VehicleKind = 'coupe';
   const tickets = createTicketCache(findOwaSession, Date.now);
   const remotes = new Map<string, RemoteActorView>();
   const eventHandlers: RemoteEventHandler[] = [];
@@ -335,7 +340,7 @@ export function createNetSession(
         if (seq !== connectSeq || owaClient !== created) return;
         for (const h of worldHandlers) h(world);
       },
-    }, layout, lastLoadout);
+    }, layout, lastLoadout, lastVehicleKind);
     owaClient = created;
   };
 
@@ -398,6 +403,7 @@ export function createNetSession(
         driving: sample.driving,
         speed: sample.speed,
         paint: sample.paint,
+        vehicleKind: sample.vehicleKind ?? 'coupe',
         weapon: sample.weapon,
         crouched: sample.crouched,
         ads: sample.ads,
@@ -434,9 +440,10 @@ export function createNetSession(
     sendPose(pose, loadout) {
       lastPaint = pose.paint;
       if (loadout !== undefined) lastLoadout = loadout;
+      if (pose.vehicleKind !== undefined) lastVehicleKind = pose.vehicleKind;
       if (state !== 'online') return;
       if (client) client.sendPose(pose);
-      if (owaClient) owaClient.sendState(encodeOwaState(pose), pose.paint, loadout);
+      if (owaClient) owaClient.sendState(encodeOwaState(pose), pose.paint, loadout, pose.vehicleKind);
     },
     sendEvent(event) {
       if (state !== 'online' || !owaClient) return false;
@@ -468,7 +475,7 @@ export function createNetSession(
             key, r.id, r.numericId, r.name,
             {
               x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch, hp: d.hp, shield: d.shield,
-              alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, weapon: d.weapon,
+              alive: d.alive, driving: d.driving, speed: d.speed, paint: r.paint, vehicleKind: r.vehicleKind, weapon: d.weapon,
               bench: d.bench, recovery: d.recovery, gesture: d.gesture, sprinting: d.sprinting, crouched: d.crouched, ads: d.ads, reloading: d.reloading,
               reloadProgress: d.driving || d.bench !== undefined ? 0 : d.steerOrReload,
               ragdoll: d.ragdoll, fallRemaining: d.fallRemaining, ejected: d.ejected, hammerActive: d.hammerActive,
@@ -499,7 +506,7 @@ export function createNetSession(
             {
               x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, hp: a.hp, shield: a.shield,
               alive: a.alive, driving: a.vehicleId !== null, speed: a.speed ?? 0,
-              paint: a.paint ?? 'cobalt', weapon: a.weapon === undefined ? 'ar' : a.weapon,
+              paint: a.paint ?? 'cobalt', vehicleKind: a.vehicleKind ?? 'coupe', weapon: a.weapon === undefined ? 'ar' : a.weapon,
               crouched: false, ads: false, reloading: false, reloadProgress: 0,
               ragdoll: false, hammerActive: false, steer: 0, kills: a.kills ?? 0,
             },

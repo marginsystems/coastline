@@ -160,6 +160,18 @@ test('owaProfile attaches optional loadout key l within size limit while staying
     owaProfile('sunset', 'lamp204', loadout),
     { paint: 'sunset', layout: 'lamp204', l: loadout },
   );
+  assert.deepEqual(
+    owaProfile('sunset', 'lamp204', loadout, 'coupe'),
+    { paint: 'sunset', layout: 'lamp204', l: loadout },
+  );
+  assert.deepEqual(
+    owaProfile('sunset', 'lamp204', loadout, 'supercar'),
+    { paint: 'sunset', layout: 'lamp204', l: loadout, v: 'supercar' },
+  );
+  assert.deepEqual(
+    owaProfile('sunset', '', loadout, 'ambulance'),
+    { paint: 'sunset', l: loadout, v: 'ambulance' },
+  );
   assert.deepEqual(owaProfile('sunset', '', loadout), { paint: 'sunset', l: loadout });
   assert.deepEqual(owaProfile('sunset', '', ''), { paint: 'sunset' });
   assert.deepEqual(
@@ -259,9 +271,11 @@ class MockRealtimeSocket {
   }
 }
 
-test('connectOwaRealtime syncs optional loadout in profile updates without spam and relays throw/tdet events', () => {
+test('connectOwaRealtime syncs optional loadout and vehicle class in profile updates within rate limits and relays throw/tdet events', () => {
   const prevWs: unknown = Reflect.get(globalThis, 'WebSocket');
   const prevWin: unknown = Reflect.get(globalThis, 'window');
+  const prevPerfNow = performance.now.bind(performance);
+  let fakeNow = 10_000;
   const receivedEvents: { readonly fromId: string; readonly event: OwaGameEvent }[] = [];
 
   Reflect.set(globalThis, 'WebSocket', MockRealtimeSocket);
@@ -271,6 +285,7 @@ test('connectOwaRealtime syncs optional loadout in profile updates without spam 
     setTimeout: () => 1,
     clearTimeout: () => {},
   });
+  performance.now = () => fakeNow;
 
   try {
     const initialLoadout = 'v1|cyan|1|gold|limo|xenon|0|12|enforcer';
@@ -303,25 +318,37 @@ test('connectOwaRealtime syncs optional loadout in profile updates without spam 
         t: 'welcome',
         id: 'p1',
         players: [
-          { id: 'p2', name: 'Nova', profile: { paint: 'emerald', l: 'v1|magenta|1|chrome|smoked|amber|1|25|legend' }, state: [] },
+          { id: 'p2', name: 'Nova', profile: { paint: 'emerald', l: 'v1|magenta|1|chrome|smoked|amber|1|25|legend', v: 'suv' }, state: [] },
           { id: 'p3', name: 'Legacy', profile: { paint: 'red' }, state: [] },
         ],
       }),
     });
     assert.equal(client.remotes.get('p2')?.paint, 'emerald');
     assert.equal(client.remotes.get('p2')?.loadout, 'v1|magenta|1|chrome|smoked|amber|1|25|legend');
+    assert.equal(client.remotes.get('p2')?.vehicleKind, 'suv');
     assert.equal(client.remotes.get('p3')?.paint, 'red');
     assert.equal(client.remotes.get('p3')?.loadout, undefined);
+    assert.equal(client.remotes.get('p3')?.vehicleKind, 'coupe');
 
     sock.emit('message', {
       data: JSON.stringify({
         t: 'profile',
         id: 'p2',
-        profile: { paint: 'blue', l: 'v1|off|0|alloy|clear|warm|0|5|rookie' },
+        profile: { paint: 'blue', l: 'v1|off|0|alloy|clear|warm|0|5|rookie', v: 'gt' },
       }),
     });
     assert.equal(client.remotes.get('p2')?.paint, 'blue');
     assert.equal(client.remotes.get('p2')?.loadout, 'v1|off|0|alloy|clear|warm|0|5|rookie');
+    assert.equal(client.remotes.get('p2')?.vehicleKind, 'gt');
+
+    sock.emit('message', {
+      data: JSON.stringify({
+        t: 'profile',
+        id: 'p3',
+        profile: { paint: 'red', v: 'bogus-tank' },
+      }),
+    });
+    assert.equal(client.remotes.get('p3')?.vehicleKind, 'coupe');
 
     const sampleState = new Array<number>(OWA_RT.stateLen).fill(0);
     const profileMsgs = (): Record<string, unknown>[] => sock.sent.filter((m) => m['t'] === 'profile');
@@ -343,9 +370,29 @@ test('connectOwaRealtime syncs optional loadout in profile updates without spam 
     client.sendState(sampleState, 'sunset', updatedLoadout);
     assert.equal(profileMsgs().length, 1);
 
-    client.sendState(sampleState, 'midnight', updatedLoadout);
+    fakeNow += 200;
+    client.sendState(sampleState, 'midnight', updatedLoadout, 'gt');
+    assert.equal(profileMsgs().length, 1);
+
+    fakeNow += 200;
+    client.sendState(sampleState, 'midnight', updatedLoadout, 'supercar');
+    assert.equal(profileMsgs().length, 1);
+
+    fakeNow = 10_000 + OWA_RT.profileMinIntervalMs;
+    client.sendState(sampleState, 'midnight', updatedLoadout, 'supercar');
     assert.equal(profileMsgs().length, 2);
     assert.deepEqual(profileMsgs()[1], {
+      t: 'profile',
+      profile: { paint: 'midnight', layout: 'lamp4', l: updatedLoadout, v: 'supercar' },
+    });
+
+    fakeNow += OWA_RT.profileMinIntervalMs * 2;
+    client.sendState(sampleState, 'midnight', updatedLoadout, 'supercar');
+    assert.equal(profileMsgs().length, 2);
+
+    client.sendState(sampleState, 'midnight', updatedLoadout, 'coupe');
+    assert.equal(profileMsgs().length, 3);
+    assert.deepEqual(profileMsgs()[2], {
       t: 'profile',
       profile: { paint: 'midnight', layout: 'lamp4', l: updatedLoadout },
     });
@@ -388,6 +435,7 @@ test('connectOwaRealtime syncs optional loadout in profile updates without spam 
 
     client.close();
   } finally {
+    performance.now = prevPerfNow;
     if (prevWs === undefined) Reflect.deleteProperty(globalThis, 'WebSocket');
     else Reflect.set(globalThis, 'WebSocket', prevWs);
     if (prevWin === undefined) Reflect.deleteProperty(globalThis, 'window');

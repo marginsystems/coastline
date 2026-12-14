@@ -70,6 +70,7 @@ import { propLayout } from '../sim/world/prop-sync.ts';
 import { receiveBuildingSun } from './render/building-sun.ts';
 import { createAtmosphereController } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
+import { createRemoteVehicleFleet } from './remote-vehicle-fleet.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import { createThrowableController } from './throwable-controller.ts';
@@ -130,6 +131,7 @@ async function boot(): Promise<void> {
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
   const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialPaint: heroPaint, onPrepareRoot: receiveBuildingSun });
+  const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
@@ -641,6 +643,7 @@ async function boot(): Promise<void> {
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
+      vehicleKind: heroVeh?.kind ?? garageSession.activeVehicleId,
       bench: player.mode.kind === 'bench' ? player.mode.progress : undefined,
       recovery: player.recovery, gesture: player.gesture, sprinting: player.sprinting, weapon: activeW ? activeW.id : null, crouched: player.crouched, ads: adsHeld && !isDriving && buildKind === null,
       reloading: human.inv.reloading > 0, reloadProgress: myRelProg, ragdoll: player.ragdoll !== null,
@@ -654,8 +657,9 @@ async function boot(): Promise<void> {
     remoteCosmeticsFx.update(remotes, elapsed);
 
     updateParkedFleet({
-      parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, elapsed, camera: stage.camera, exhaustOffer,
+      parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, handlesRemoteKind: remoteVehicles.handles, elapsed, camera: stage.camera, exhaustOffer,
     });
+    remoteVehicles.update(remotes, elapsed, stage.camera, exhaustOffer);
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;

@@ -21,15 +21,25 @@ test('protocol parses valid hello, input, switch, and chat frames and rejects ma
   const pose = parseClientMsg(JSON.stringify({
     t: 'pose',
     pose: {
-      x: 1, y: 2, z: 3, yaw: 0.4, pitch: -0.1, hp: 90, shield: 40, alive: true, driving: false, speed: 5, paint: 'blue',
+      x: 1, y: 2, z: 3, yaw: 0.4, pitch: -0.1, hp: 90, shield: 40, alive: true, driving: false, speed: 5, paint: 'blue', vehicleKind: 'suv',
       weapon: 'sniper', crouched: true, ads: true, reloading: false, reloadProgress: 0.5, ragdoll: false, hammerActive: false, steer: 0.2, kills: 4,
     },
   }));
   assert.ok(pose && pose.t === 'pose');
+  assert.equal(pose.pose.vehicleKind, 'suv');
   assert.equal(pose.pose.weapon, 'sniper');
   assert.equal(pose.pose.crouched, true);
   assert.equal(pose.pose.ads, true);
   assert.equal(pose.pose.kills, 4);
+
+  const badKindPose = parseClientMsg(JSON.stringify({
+    t: 'pose',
+    pose: {
+      x: 1, y: 2, z: 3, yaw: 0, pitch: 0, hp: 100, shield: 0, alive: true, driving: true, speed: 12, paint: 'red', vehicleKind: 'tank',
+    },
+  }));
+  assert.ok(badKindPose && badKindPose.t === 'pose');
+  assert.equal(badKindPose.pose.vehicleKind, undefined);
 
   const quickHeal = parseClientMsg(JSON.stringify({
     t: 'input',

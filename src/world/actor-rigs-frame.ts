@@ -9,6 +9,7 @@ import { activeWeapon } from '../../sim/inventory.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
+import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
 import { distantRig } from '../character/ground-probe.ts';
@@ -30,6 +31,7 @@ export interface ParkedFleetUpdateArgs {
   readonly vehicles: readonly Vehicle[];
   readonly heroVeh: Vehicle | null;
   readonly remotes: readonly RemoteActorView[];
+  readonly handlesRemoteKind?: (kind: VehicleKind) => boolean;
   readonly elapsed: number;
   readonly camera: THREE.Camera;
   readonly exhaustOffer: OfferExhaust | undefined;
@@ -57,7 +59,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
     });
   }
   for (const remote of args.remotes) {
-    if (!remote.driving) continue;
+    if (!remote.driving || args.handlesRemoteKind?.(remote.vehicleKind ?? 'coupe')) continue;
     args.parkedList.push({
       x: remote.player.x,
       y: remote.player.y,
