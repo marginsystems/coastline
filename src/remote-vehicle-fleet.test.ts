@@ -38,6 +38,7 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   const loadCalls: { readonly url: string; readonly capacity: number; readonly options?: FleetViewOptions }[] = [];
   const updates = new Map<string, readonly FleetCar[]>();
   const resolvers = new Map<string, (fleet: FleetView) => void>();
+  const daylight = new Map<string, number>();
 
   const makeMockFleet = (url: string): FleetView => ({
     group: new THREE.Group(),
@@ -45,6 +46,9 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
     glass: [],
     update(cars) {
       updates.set(url, [...cars]);
+    },
+    setDaylight(day) {
+      daylight.set(url, day);
     },
     dispose() {},
   });
@@ -93,6 +97,8 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.equal(fleet.handles('ambulance'), true);
   assert.equal(added.length, 4);
   assert.equal(prepared.length, 4);
+  fleet.setDaylight(0.4);
+  assert.deepEqual([...daylight.values()], [0.4, 0.4, 0.4, 0.4]);
 
   fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 2, camera, undefined);
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 1);
