@@ -1,8 +1,9 @@
-import { strikeCar, type CarState } from '../car.ts';
+import type { CarState } from '../car.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { VEHICLES } from './vehicle-contact.ts';
+import { propBumps } from './roll-over.ts';
 import { groundHeight, type World, type WorldLayout } from './world.ts';
 
 export const WHEEL_GROUND = {
@@ -16,10 +17,10 @@ export const WHEEL_GROUND = {
   strikeRise: 0.055,
   strikeSpeed: 2.2,
   strikeImpactPerRise: 2.3,
-  scrubPerRise: 0.35,
-  maxScrub: 0.14,
-  yawKickPerRise: 0.62,
-  maxYawKick: 0.28,
+  scrubPerRise: 0.07,
+  maxScrub: 0.03,
+  yawKickPerRise: 0.3,
+  maxYawKick: 0.14,
   dropThump: 0.05,
   thumpGravity: 24,
 } as const;
@@ -76,9 +77,11 @@ export function sampleCurbs(world: WorldLayout, x: number, z: number, yaw: numbe
 
 const sampled: WheelHeights = [0, 0, 0, 0];
 
-export function rideCurbs(car: CarState, ride: WheelRide, world: WorldLayout, grounded: boolean, dt: number): number {
+export function rideCurbs(car: CarState, ride: WheelRide, world: World, grounded: boolean, dt: number): number {
   const g = WHEEL_GROUND;
-  const [fl, fr, rl, rr] = sampleCurbs(world, car.x, car.z, car.yaw, sampled);
+  sampleCurbs(world, car.x, car.z, car.yaw, sampled);
+  if (world.looseMotions.size > 0) propBumps(world, car, sampled);
+  const [fl, fr, rl, rr] = sampled;
   let thump = 0;
   ride.curbStrike = 0;
   if (grounded) {
@@ -92,9 +95,6 @@ export function rideCurbs(car: CarState, ride: WheelRide, world: WorldLayout, gr
       if (step > g.strikeRise && car.speed > g.strikeSpeed) {
         const strength = step * car.speed * g.strikeImpactPerRise * curbScale;
         ride.curbStrike = Math.max(ride.curbStrike, strength);
-        const point = wheelPoint(0, 0, car.yaw, localX, localZ);
-        const reach = M.hypot(point.x, point.z) || 1;
-        strikeCar(car, strength, point.x / reach, point.z / reach);
         scrub += step * g.scrubPerRise * curbScale;
         yawKick += Math.sign(localX) * Math.sign(localZ) * step * g.yawKickPerRise * curbScale;
       } else if (-step > g.dropThump) {

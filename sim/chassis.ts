@@ -4,8 +4,8 @@ import { clamp } from './math.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 
 export const CHASSIS = {
-  bendFrom: 4.8, crushRate: 0.037, release: 0.84, drag: 0.42, shearRate: 0.007,
-  alignmentFrom: 7, toeRate: 0.018, maxToe: 0.49, burstFrom: 13, pressureLoss: 0.91,
+  bendFrom: 7, crushRate: 0.044, release: 0.84, drag: 0.42, shearRate: 0.007,
+  alignmentFrom: 12, toeRate: 0.029, maxToe: 0.49, burstFrom: 20, pressureLoss: 0.91,
   tyreHeight: 0.71, tyreSide: 0.57, axleDistance: 0.54, tyreReach: 0.55, sink: 0.087,
   lateralPull: 0.22, dragLoss: 0.088, freeSpeed: 0.1, maxHits: 16, buckleTravel: 0.3,
   debrisLife: 12, debrisFriction: 1.75, debrisTurn: 1.9,

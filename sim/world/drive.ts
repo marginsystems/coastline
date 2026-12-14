@@ -3,6 +3,7 @@ import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { breakOnImpact } from './breakables.ts';
+import { dragUnderCar, ROLL_OVER } from './roll-over.ts';
 import { hullReach, VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 import { createWheelRide, resetWheelRide, rideCurbs, type WheelRide } from './wheel-ground.ts';
@@ -307,17 +308,17 @@ function bounce(car: CarState, push: Push): void {
 }
 
 export function collideCar(car: CarState, world: World, bottom: number): void {
-  const body = { ...VEHICLES[car.structure?.kind ?? 'coupe'], yaw: car.yaw };
+  const body = { ...VEHICLES[car.structure?.kind ?? 'coupe'], yaw: car.yaw, clearance: ROLL_OVER.clearance };
   const reach = Math.hypot(body.halfWidth, body.halfLength);
   for (let pass = 0; pass < DRIVE.contactPasses; pass++) {
     const push = pushOutOfBlocks(world, car.x, car.z, reach, bottom, body.height, body);
     if (!push) break;
-    const closing = -(car.vx * push.nx + car.vz * push.nz);
-    if (breakOnImpact(world, car, push, closing)) continue;
+    if (breakOnImpact(world, car, push)) continue;
     car.wallNx = -push.nx;
     car.wallNz = -push.nz;
     bounce(car, push);
   }
+  if (world.looseMotions.size > 0) dragUnderCar(world, car, bottom);
 }
 
 function strikeStorefront(car: CarState, world: World, x0: number, z0: number, yaw0: number, y0: number, y: number): Storefront | null {

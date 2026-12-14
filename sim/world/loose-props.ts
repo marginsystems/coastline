@@ -7,10 +7,16 @@ import { hullReach } from './vehicle-contact.ts';
 
 export const LOOSE_PROPS = {
   knockSpeed: 1.2,
-  restitution: 0.35,
+  nudgeSpeed: 0.15,
+  lightMass: 130,
+  postMass: 30,
+  glance: 0.35,
+  restitution: 0.15,
   tangentShare: 0.3,
-  maxLaunch: 24,
+  maxLaunch: 44,
   friction: 7.5,
+  tumbleDrag: 0.026,
+  maxSlide: 40,
   rollingResistance: 1.35,
   cartTip: 4.3,
   cabinTip: 10.5,
@@ -20,12 +26,15 @@ export const LOOSE_PROPS = {
   maxSpin: 9,
   spinDecay: 2.4,
   toppleSpeed: 2.6,
+  slenderTip: 0.1,
+  slenderAspect: 6,
   toppleSeconds: 0.34,
   unstableAspect: 1.25,
   reach: 48,
   indexPadding: 3,
   carMass: 1380,
-  impactDamage: 0.06,
+  thudShare: 0.12,
+  thudLimit: 2.8,
   masses: {
     'parked-sedan': 1260, 'wheel-stop': 34, 'concrete-planter': 860,
     lifeguard: 980, 'fallen-log': 83,
@@ -87,8 +96,8 @@ export interface LooseMotion {
   vx: number;
   vz: number;
   spin: number;
-  readonly fallX: number;
-  readonly fallZ: number;
+  fallX: number;
+  fallZ: number;
   readonly topples: boolean;
   elapsed: number;
   grade?: number;
@@ -105,10 +114,11 @@ const TIP: Partial<Record<LooseModel, number>> = {
 } as const;
 
 export const toppleSpeed = (prop: Knockable): number =>
-  (prop.kind === 'loose' && TIP[prop.model]) || LOOSE_PROPS.toppleSpeed;
+  (prop.kind === 'loose' && TIP[prop.model])
+  || (prop.height > 2 * LOOSE_PROPS.slenderAspect * Math.max(prop.halfWidth, prop.halfLength) ? LOOSE_PROPS.slenderTip : LOOSE_PROPS.toppleSpeed);
 
-export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion): LooseMotion {
-  const share = LOOSE_PROPS.carMass / (LOOSE_PROPS.carMass + looseMass(prop));
+export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: number, nz: number, closing: number, from?: LooseMotion, strikerMass: number = LOOSE_PROPS.carMass): LooseMotion {
+  const share = strikerMass / (strikerMass + looseMass(prop));
   const away = closing * (1 + LOOSE_PROPS.restitution) * share;
   const along = (carVx - (from?.vx ?? 0)) * nz - (carVz - (from?.vz ?? 0)) * nx;
   const tangent = along * LOOSE_PROPS.tangentShare;
@@ -133,6 +143,18 @@ export function knockLoose(prop: Knockable, carVx: number, carVz: number, nx: nu
   };
 }
 
+function spinFlat(prop: Knockable, motion: LooseMotion, turn: number): void {
+  const before = looseBox(prop, motion).centre;
+  const sin = M.sin(turn), cos = M.cos(turn);
+  const { fallX, fallZ } = motion;
+  motion.fallX = fallX * cos + fallZ * sin;
+  motion.fallZ = fallZ * cos - fallX * sin;
+  motion.yaw += turn;
+  const after = looseBox(prop, motion).centre;
+  motion.x += before.x - after.x;
+  motion.z += before.z - after.z;
+}
+
 export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number): void {
   if (looseResting(motion)) return;
   motion.elapsed += dt;
@@ -140,7 +162,7 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
   if (speed > 0) {
     const rolling = !motion.topples && prop.kind === 'loose' && prop.model === 'trolley';
     const drag = rolling ? LOOSE_PROPS.rollingResistance : LOOSE_PROPS.friction;
-    const keep = Math.max(0, speed - drag * dt) / speed;
+    const keep = Math.max(0, speed - (drag + LOOSE_PROPS.tumbleDrag * speed * speed) * dt) / speed;
     motion.vx *= keep;
     motion.vz *= keep;
   }
@@ -151,6 +173,7 @@ export function stepLooseMotion(prop: Knockable, motion: LooseMotion, dt: number
   if (motion.vx === 0 && motion.vz === 0) motion.spin = 0;
   const tiltShare = motion.topples ? Math.min(1, motion.elapsed / LOOSE_PROPS.toppleSeconds) : 0;
   motion.yaw += motion.spin * dt * (1 - tiltShare);
+  if (tiltShare === 1 && motion.spin !== 0) spinFlat(prop, motion, motion.spin * dt);
   if (tiltShare > 0) {
     const long = Math.max(prop.halfLength, prop.halfWidth);
     const short = Math.min(prop.halfLength, prop.halfWidth);

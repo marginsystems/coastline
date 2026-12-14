@@ -6,10 +6,11 @@ import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
 import { BEACH_SIGNS, SIGN_FALL, beachSignBoxes } from './beach-signs.ts';
 import { collideCar } from './drive.ts';
+import { LOOSE_PROPS } from './loose-props.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
-test('Zuma Beach signs block a slow coupe and their shaft and panels stay solid as they fall', async () => {
+test('Zuma Beach signs hold a touch and their shaft and panels stay solid as they fall', async () => {
   await RAPIER.init();
   const gameWorld = createWorld();
   const world = gameWorld.malibu;
@@ -37,7 +38,7 @@ test('Zuma Beach signs block a slow coupe and their shaft and panels stay solid 
     physics.sync(stand.x, gameWorld.groundAt(stand.x, stand.z - 1), stand.z - 1, 1.78);
     assert.ok(physics.move(0, 0, 2).z < 1);
     assert.ok(physics.ray(nearPanelEdge, forward, 1));
-    Object.assign(car, { x: stand.x, z: stand.z - 2, yaw: 0, vx: 0, vz: SIGN_FALL.breakSpeed - 1 });
+    Object.assign(car, { x: stand.x, z: stand.z - 2, yaw: 0, vx: 0, vz: LOOSE_PROPS.nudgeSpeed * 0.8 });
     collideCar(car, world, 0);
     assert.ok(car.wallContact && car.vz <= 0 && car.z < stand.z - 2);
     assert.equal(world.signFalls.size, 0);
