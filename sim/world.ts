@@ -3,26 +3,28 @@ import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
 import { boxDirection } from './world/oriented-box.ts';
-import { nearestRoad, onAnyRoad, roadSample } from './world/roads.ts';
+import { nearestRoad, onAnyRoad, roadSample, type Road, type RoadHit } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { TOWN } from './world/town.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import {
   beachHeightAt,
   blocksNear,
+  cafeDeckAt,
   exteriorSolidsNear,
   buildWorld,
-  groundHeight,
   pushOutOfBlocks,
   rampHeight,
   sandStartAt,
   shoreAt,
   surfaceAt as malibuSurfaceAt,
+  WORLD,
   type Garage,
   type Push,
   type Surface,
   type World as MalibuWorld,
 } from './world/world.ts';
+import { potholeDepth } from './world/town-pavement.ts';
 import { overPanel, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { Physics } from './physics.ts';
 import type { Vec3 } from './vec.ts';
@@ -122,12 +124,11 @@ export function walkableMoundHeight(mound: MoundSpec, x: number, z: number): num
   return Math.max(0, mound.height * bell - 0.12 * r);
 }
 
-function isOnStreetSidewalk(malibu: MalibuWorld, x: number, z: number): boolean {
-  const hit = nearestRoad(malibu.index, x, z, 12);
+function isOnStreetSidewalk(malibu: MalibuWorld, x: number, z: number, hit: RoadHit | null, onRoad: () => boolean): boolean {
   if (!hit || hit.road.kind !== 'street') return false;
   const hw = hit.road.halfWidth;
   if (hit.distance < hw + 0.15 || hit.distance > hw + WORLD_PHYS.sidewalkWidth - 0.05) return false;
-  if (onAnyRoad(malibu.index, x, z)) return false;
+  if (onRoad()) return false;
   for (const g of malibu.garages) {
     if (M.hypot(g.x - x, g.z - z) < 11) return false;
   }
@@ -138,34 +139,55 @@ export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): numbe
   for (const h of malibu.hospitals.values()) {
     if (z <= h.z && z > h.z - WARD.depth && Math.abs(x - h.x) < WARD.width / 2) return WARD.floor;
   }
-  let y = 0;
-  for (const ramp of malibu.ramps) y = Math.max(y, rampHeight(ramp, x, z));
-  if (y > 0.01) return y;
+  let rampY = 0;
+  for (const ramp of malibu.ramps) rampY = Math.max(rampY, rampHeight(ramp, x, z));
+  if (rampY > 0.01) return rampY;
 
+  let roadChecked = false;
+  let roadHit: Road | null = null;
+  const onRoad = (): boolean => {
+    if (!roadChecked) {
+      roadChecked = true;
+      roadHit = onAnyRoad(malibu.index, x, z);
+    }
+    return roadHit !== null;
+  };
+
+  let y = rampY;
   for (const mound of malibu.mounds) {
     if (mound.height > 4) continue;
     const mh = walkableMoundHeight(mound, x, z);
     if (mh > y) y = mh;
   }
-  if (y > 0.05 && !onAnyRoad(malibu.index, x, z)) return y;
+  if (y > 0.05 && !onRoad()) return y;
 
-  if (isOnStreetSidewalk(malibu, x, z)) return WORLD_PHYS.sidewalkCurbHeight;
-
-  const base = groundHeight(malibu, x, z);
-  if (base !== 0) return base;
+  const near12 = nearestRoad(malibu.index, x, z, 12);
+  if (isOnStreetSidewalk(malibu, x, z, near12, onRoad)) return WORLD_PHYS.sidewalkCurbHeight;
 
   const shore = shoreAt(malibu.map, x);
   const verge = sandStartAt(malibu, x);
-  if (z > verge && z < shore && !onAnyRoad(malibu.index, x, z)) {
-    const t = clamp((z - verge) / Math.max(1, shore - verge), 0, 1);
-    return -0.015 - t * 0.025 + beachHeightAt(malibu, x, z, verge, shore);
+  const sandHeight = beachHeightAt(malibu, x, z, verge, shore);
+  const deck = cafeDeckAt(malibu, x, z);
+  let base = 0;
+  if (deck) base = Math.max(rampY, deck.maxY, sandHeight);
+  else if (rampY > 0) base = rampY;
+  else if (z > shore && !onRoad()) base = -WORLD.waterDepth;
+  else {
+    const pothole = potholeDepth(malibu.pavement, x, z);
+    if (pothole > 0) base = -pothole;
+    else if (sandHeight > 0 && !onRoad()) base = sandHeight;
   }
-  if (onAnyRoad(malibu.index, x, z)) {
-    const hit = nearestRoad(malibu.index, x, z, 12);
-    if (hit) {
-      if (hit.road.kind === 'pier') return 0.006;
-      if (hit.road.kind === 'street') return 0.004;
-      if (hit.road.kind === 'canyon') return 0.002;
+  if (base !== 0) return base;
+
+  if (z > verge && z < shore && !onRoad()) {
+    const t = clamp((z - verge) / Math.max(1, shore - verge), 0, 1);
+    return -0.015 - t * 0.025 + sandHeight;
+  }
+  if (onRoad()) {
+    if (near12) {
+      if (near12.road.kind === 'pier') return 0.006;
+      if (near12.road.kind === 'street') return 0.004;
+      if (near12.road.kind === 'canyon') return 0.002;
     }
     return 0;
   }
@@ -345,7 +367,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       return malibuSurfaceAt(malibu, x, z) === 'water' && z > shoreAt(malibu.map, x) + 4;
     },
     sidewalkAt(x, z) {
-      return isOnStreetSidewalk(malibu, x, z);
+      return isOnStreetSidewalk(malibu, x, z, nearestRoad(malibu.index, x, z, 12), () => onAnyRoad(malibu.index, x, z) !== null);
     },
     blockedAt(x, y, z, height) {
       const r = WORLD_PHYS.playerRadius;

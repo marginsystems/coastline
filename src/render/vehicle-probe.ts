@@ -9,7 +9,17 @@ const PROBE = {
   height: 0.86,
   refreshTravel: 19,
   viewRadius: 3.4,
+  moveThreshold: 0.35,
+  verticalThreshold: 0.25,
+  idleRefreshSeconds: 8,
+  keySteps: { daylight: 50, rain: 20, sunset: 50 },
+  keyBase: 100,
 } as const;
+
+export function probeEnvironmentKey(daylight: number, rain: number, sunset: number): number {
+  const { keyBase, keySteps } = PROBE;
+  return (Math.round(daylight * keySteps.daylight) * keyBase + Math.round(rain * keySteps.rain)) * keyBase + Math.round(sunset * keySteps.sunset);
+}
 
 export class VehicleProbe {
   private readonly target = new THREE.WebGLCubeRenderTarget(PROBE.size, {
@@ -26,6 +36,8 @@ export class VehicleProbe {
   private readonly carBounds = new THREE.Sphere(new THREE.Vector3(), PROBE.viewRadius);
   private face = 0;
   private nextCapture = Number.NEGATIVE_INFINITY;
+  private lastCaptureSeconds = Number.NEGATIVE_INFINITY;
+  private lastEnvironmentKey = Number.NaN;
   private interval = 0;
   private ready = false;
 
@@ -77,10 +89,12 @@ export class VehicleProbe {
   invalidate(): void {
     this.face = 0;
     this.nextCapture = Number.NEGATIVE_INFINITY;
+    this.lastCaptureSeconds = Number.NEGATIVE_INFINITY;
+    this.lastEnvironmentKey = Number.NaN;
     this.ready = false;
   }
 
-  update(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, observer: THREE.PerspectiveCamera | null): THREE.Texture | null {
+  update(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, observer: THREE.PerspectiveCamera | null, environmentKey = 0): THREE.Texture | null {
     if (this.interval <= 0) return null;
     if (observer) {
       this.viewProjection.multiplyMatrices(observer.projectionMatrix, observer.matrixWorldInverse);
@@ -93,7 +107,13 @@ export class VehicleProbe {
     }
     if (this.face === 0) {
       const travelled = Math.hypot(x - this.camera.position.x, z - this.camera.position.z);
-      if (seconds < this.nextCapture && travelled < PROBE.refreshTravel) return this.ready ? this.target.texture : null;
+      const lifted = Math.abs(y + PROBE.height - this.camera.position.y);
+      const envChanged = environmentKey !== this.lastEnvironmentKey;
+      const moved = travelled >= PROBE.moveThreshold || lifted >= PROBE.verticalThreshold;
+      if (this.ready && !envChanged) {
+        if (!moved && seconds - this.lastCaptureSeconds < PROBE.idleRefreshSeconds) return this.target.texture;
+        if (seconds < this.nextCapture && travelled < PROBE.refreshTravel) return this.target.texture;
+      }
       this.camera.position.set(x, y + PROBE.height, z);
       this.camera.updateMatrixWorld(true);
     }
@@ -122,6 +142,8 @@ export class VehicleProbe {
     if (this.face === 0) {
       this.target.texture.needsPMREMUpdate = true;
       this.nextCapture = seconds + this.interval;
+      this.lastCaptureSeconds = seconds;
+      this.lastEnvironmentKey = environmentKey;
       this.ready = true;
     }
     return this.ready ? this.target.texture : null;

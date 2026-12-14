@@ -85,22 +85,50 @@ export function panelMotion() {
   };
 }
 
+export function isChassisArticulated(frame: Chassis | undefined): boolean {
+  if (!frame) return false;
+  if (frame.glass) return true;
+  const { crush, debris } = frame;
+  return crush.nose > 0 || crush.tail > 0 || crush.left > 0 || crush.right > 0
+    || Boolean(debris.nose || debris.tail || debris.left || debris.right);
+}
+
 export function articulateBody(body: THREE.Object3D) {
   const pieces: { tag: Section; mesh: THREE.Mesh }[] = [];
   const geometry = frameGeometry();
-  body.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: TRIM.rail, roughness: 0.57, metalness: 0.62 })));
-  for (const child of [...body.children]) {
+  const rail = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: TRIM.rail, roughness: 0.57, metalness: 0.62 }));
+  const intactGroup = new THREE.Group();
+  intactGroup.name = 'IntactBody';
+  const splitGroup = new THREE.Group();
+  splitGroup.name = 'SplitBody';
+  splitGroup.visible = false;
+  const originals = [...body.children];
+  body.add(rail, intactGroup, splitGroup);
+  for (const child of originals) {
     if (!(child instanceof THREE.Mesh) || child.geometry === geometry) continue;
-    const sections = splitBody(child.geometry, child.material.name === 'Glass', 2.27);
-    for (const [index, { tag, geometry: part }] of sections.entries()) {
-      const mesh = index === 0 ? child : child.clone(false);
+    const matName = Array.isArray(child.material) ? child.material[0]?.name : child.material.name;
+    const sections = splitBody(child.geometry, matName === 'Glass', 2.27);
+    const [only] = sections;
+    if (sections.length === 1 && only) {
+      if (only.tag !== 'fixed') { child.matrixAutoUpdate = false; pieces.push({ tag: only.tag, mesh: child }); }
+      continue;
+    }
+    intactGroup.add(child);
+    for (const { tag, geometry: part } of sections) {
+      const mesh = child.clone(false);
       mesh.geometry = part;
-      if (index !== 0) body.add(mesh);
+      splitGroup.add(mesh);
       if (tag !== 'fixed') { mesh.matrixAutoUpdate = false; pieces.push({ tag, mesh }); }
     }
   }
   const motion = panelMotion(), inverse = new THREE.Matrix4(), identity = new THREE.Matrix4();
+  let displaced = false;
   return (frame: Chassis | undefined) => {
+    const active = isChassisArticulated(frame);
+    intactGroup.visible = !active;
+    splitGroup.visible = active;
+    if (!active && !displaced) return;
+    displaced = active;
     body.updateWorldMatrix(true, false);
     inverse.copy(body.matrixWorld).invert();
     for (const { mesh, tag } of pieces) {

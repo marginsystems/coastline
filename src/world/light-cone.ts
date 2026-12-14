@@ -50,6 +50,7 @@ export function lightConeMaterial(colour: readonly [number, number, number], str
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     fog: false,
   });
 }

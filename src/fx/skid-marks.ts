@@ -40,7 +40,7 @@ export class SkidMarks {
     geometry.setAttribute('position', this.positions);
     geometry.setAttribute('color', this.colours);
     geometry.setIndex(indices);
-    this.material = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.material = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.object = onGround(new THREE.Mesh(geometry, this.material), 'marks');
     this.object.frustumCulled = false;
     for (let i = 0; i < wheels; i++) this.trails.push({ x: 0, z: 0, leftX: 0, leftZ: 0, rightX: 0, rightZ: 0, alpha: 0, drawing: false, started: false });

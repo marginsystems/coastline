@@ -13,7 +13,8 @@ test('the high pass measures finite linear colour and filters the excess only on
   const filter = shader.indexOf('texel.rgb *= clamp((v - luminosityThreshold)');
   assert.ok(guard > shader.indexOf(BLOOM_TEXEL_READ) && intensity > guard);
   assert.ok(filter > intensity && filter < shader.indexOf('gl_FragColor'));
-  assert.equal(shader.match(/texture2D\(/g)?.length, 1);
+  assert.equal(shader.match(/texture2D\(\s*tDiffuse/g)?.length, 1);
+  assert.equal(shader.match(/texture2D\(\s*uAoTex/g)?.length, 1);
   assert.match(shader, /smoothstep\( luminosityThreshold,/);
 });
 

@@ -102,11 +102,11 @@ export function latigoParking(world: World) {
     model.name = fixture.model;
     model.matrixAutoUpdate = false;
     model.matrix.copy(rest);
-    model.matrixWorldNeedsUpdate = true;
+    model.updateMatrixWorld(true);
     group.add(model);
     moving.link(fixture, (delta) => {
       model.matrix.multiplyMatrices(delta, rest);
-      model.matrixWorldNeedsUpdate = true;
+      model.updateMatrixWorld(true);
     });
   }
   for (const kind of ['table', 'chair'] as const) {

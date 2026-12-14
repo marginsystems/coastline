@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { deliveries, iceHardware } from './market-entrance.ts';
 import { cartonStock, fruitCrates, coolerDoors } from './market-stock.ts';
 import type { MarketBodies } from './market-bodies.ts';
@@ -85,22 +86,24 @@ function shell(store: StoreLayout, glow: THREE.MeshStandardMaterial): THREE.Obje
     float joint = abs(fract(vMapUv.x * 0.81) - 0.5);
     diffuseColor.rgb *= mix(0.65,1.0,smoothstep(0.,0.0017 + fwidth(vMapUv.x),joint));`);
   };
-  const walls = spanMesh(store.fixtures.filter((fixture) => fixture.kind === 'wall').map((fixture) => fixtureSpan(fixture)), stucco, 'Saltgrass walls');
+  const t = L.trimBand, p = S.parapet;
+  const door = store.door.x;
+  const walls = spanMesh([
+    ...store.fixtures.filter((fixture) => fixture.kind === 'wall').map((fixture) => fixtureSpan(fixture)),
+    [door - p.halfWidth, door + p.halfWidth, h - t, p.height, maxZ - 1.2, maxZ + 0.1],
+  ], stucco, 'Saltgrass walls');
   const roof = spanMesh([[minX, maxX, h - 0.2, h + 0.05, minZ, maxZ]], standard(L.roof, 0.85), 'Saltgrass roof');
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX - 2 * S.wall, maxZ - minZ - 2 * S.wall), standard(L.ceiling, 0.9));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set((minX + maxX) / 2, h - 0.21, (minZ + maxZ) / 2);
   ceiling.name = 'Saltgrass ceiling';
-  const t = L.trimBand, p = S.parapet;
   const trim = standard(L.trim, 0.7);
   const band = spanMesh([
     [minX - 0.08, maxX + 0.08, h - t, h + 0.25, maxZ - 0.1, maxZ + 0.08],
     [minX - 0.08, minX, h - t, h + 0.25, minZ, maxZ - 0.1],
     [maxX, maxX + 0.08, h - t, h + 0.25, minZ, maxZ - 0.1],
+    [door - p.halfWidth - 0.15, door + p.halfWidth + 0.15, p.height, p.height + 0.25, maxZ - 1.3, maxZ + 0.2],
   ], trim, 'Saltgrass fascia');
-  const door = store.door.x;
-  const parapet = spanMesh([[door - p.halfWidth, door + p.halfWidth, h - t, p.height, maxZ - 1.2, maxZ + 0.1]], stucco, 'Saltgrass parapet');
-  const cap = spanMesh([[door - p.halfWidth - 0.15, door + p.halfWidth + 0.15, p.height, p.height + 0.25, maxZ - 1.3, maxZ + 0.2]], trim, 'Saltgrass parapet cap');
   const a = L.awning;
   const awning = spanMesh([[store.glass.minX - 0.6, store.glass.maxX + 0.6, a.y, a.y + a.thickness, maxZ, maxZ + a.depth]], standard(a.colour, 0.6), 'Saltgrass entry canopy');
   const [sw, sh] = L.sign.metres;
@@ -108,19 +111,22 @@ function shell(store: StoreLayout, glow: THREE.MeshStandardMaterial): THREE.Obje
   sign.position.set(door, L.sign.y + 0.15, maxZ + 0.11);
   sign.name = 'Saltgrass storefront sign';
   const hvac = spanMesh(L.hvac.map(([x, z, w, hh, d]): Span => [x - w / 2, x + w / 2, h + 0.05, h + 0.05 + hh, z - d / 2, z + d / 2]), standard(0xb9bcbf, 0.6, 0.4), 'Saltgrass rooftop units');
-  return [walls, roof, ceiling, band, parapet, cap, awning, sign, hvac];
+  return [walls, roof, ceiling, band, awning, sign, hvac];
 }
 
 function glazing(store: StoreLayout): { objects: THREE.Object3D[]; leaves: THREE.Object3D[] } {
-  const glassMaterial = new THREE.MeshStandardMaterial({ color: L.glass.colour, transparent: true, opacity: L.glass.opacity, roughness: L.glass.roughness, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  const glassMaterial = new THREE.MeshStandardMaterial({ color: L.glass.colour, transparent: true, opacity: L.glass.opacity, roughness: L.glass.roughness, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const frame = standard(L.mullion, 0.4, 0.6);
   const front = store.frontZ - S.wall / 2;
-  const panes = store.fixtures.filter((fixture) => fixture.kind === 'glass').map((fixture) => {
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(fixture.width, fixture.height), glassMaterial);
-    pane.position.set(fixture.x, fixture.y + fixture.height / 2, front);
+  const paneGeos = store.fixtures.filter((fixture) => fixture.kind === 'glass').map((fixture) =>
+    new THREE.PlaneGeometry(fixture.width, fixture.height).translate(fixture.x, fixture.y + fixture.height / 2, front));
+  const panes: THREE.Object3D[] = [];
+  if (paneGeos.length > 0) {
+    const mergedPanes = paneGeos.length === 1 && paneGeos[0] ? paneGeos[0] : mergeGeometries(paneGeos);
+    const pane = new THREE.Mesh(mergedPanes, glassMaterial);
     pane.name = 'Saltgrass storefront glass';
-    return pane;
-  });
+    panes.push(pane);
+  }
   const mullions: Span[] = [];
   const m = L.mullionWidth;
   const { minX, maxX } = store.glass;
@@ -285,11 +291,16 @@ export function buildGroceryStore(store: StoreLayout, moving: MarketBodies): Gro
       group.visible = distance < L.reach;
       interior.visible = distance < L.interiorReach;
       if (fruit) fruit.visible = moving.nearby(stands, x, z, L.displayReach);
+      const prevOpen = open;
       open = stepDoor(open, doorWanted(store, x, z), dt);
-      const slide = doorSlide(open);
-      for (const leaf of glass.leaves) {
-        const side = typeof leaf.userData.side === 'number' ? leaf.userData.side : 1;
-        leaf.position.x = door.x + side * (door.halfWidth / 2 + slide);
+      if (open !== prevOpen) {
+        const slide = doorSlide(open);
+        for (const leaf of glass.leaves) {
+          const side = typeof leaf.userData.side === 'number' ? leaf.userData.side : 1;
+          leaf.position.x = door.x + side * (door.halfWidth / 2 + slide);
+          leaf.updateMatrix();
+          leaf.updateMatrixWorld(true);
+        }
       }
     },
   };

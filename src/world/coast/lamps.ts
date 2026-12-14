@@ -7,6 +7,7 @@ import { sampleAt, type Track } from '../../../sim/track.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { lightConeGeometry, lightConeMaterial } from '../light-cone.ts';
 import { beside, boxes, type BoxPlacement } from './ribbon.ts';
+import { sectors } from '../open-world/visibility.ts';
 
 export const STREET_LAMP = {
   height: TOWN_LAMPS.height,
@@ -187,6 +188,218 @@ export interface StreetLamps {
   readonly overlays: THREE.Object3D[];
   setFall(index: number, fall: LampFall): void;
   setOutput(amount: number, seconds?: number, haze?: number): void;
+}
+
+export interface LampRowInput<T extends LampSpot = LampSpot> {
+  readonly track: Track;
+  readonly spots: readonly T[];
+  readonly profiles: readonly LampProfile[];
+}
+
+export interface TownStreetLamps<T extends LampSpot = LampSpot> {
+  readonly group: THREE.Group;
+  readonly overlays: THREE.Object3D[];
+  setFall(spot: T, fall: LampFall): void;
+  setOutput(amount: number, seconds?: number, haze?: number): void;
+}
+
+const LAMP_SECTORS = {
+  cellMetres: 420,
+  cullPad: 16,
+  poolPad: 24,
+} as const;
+
+function padBounds(mesh: THREE.InstancedMesh, pad: number): void {
+  mesh.frustumCulled = true;
+  mesh.computeBoundingSphere();
+  if (mesh.boundingSphere) mesh.boundingSphere.radius += pad;
+}
+
+function uploadMatrixRange(mesh: THREE.InstancedMesh, index: number): void {
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceMatrix.addUpdateRange(index * 16, 16);
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowInput<T>[], poolLift = 0): TownStreetLamps<T> {
+  const group = new THREE.Group();
+  const entries: {
+    readonly spot: T;
+    readonly track: Track;
+    readonly profile: LampProfile;
+    readonly x: number;
+    readonly z: number;
+    readonly rowIndex: number;
+  }[] = [];
+  for (const row of rows) {
+    row.spots.forEach((spot, rowIndex) => {
+      const profile = row.profiles[rowIndex];
+      if (!profile) return;
+      const sample = sampleAt(row.track, spot.index);
+      entries.push({
+        spot,
+        track: row.track,
+        profile,
+        x: sample.x + sample.nx * spot.lateral,
+        z: sample.z + sample.nz * spot.lateral,
+        rowIndex,
+      });
+    });
+  }
+  const total = entries.length;
+  const frameGeo = lampFrameGeometry();
+  const postMat = new THREE.MeshStandardMaterial({ color: STREET_LAMP.postColour, metalness: STREET_LAMP.postMetalness, roughness: STREET_LAMP.postRoughness });
+  const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1) });
+  const hatchMat = new THREE.MeshStandardMaterial({ color: 0x626461, metalness: 0.42, roughness: 0.71 });
+  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const coneGeo = lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height);
+  const haloGeo = new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan);
+  const poolMat = lampPoolMaterial([1, 1, 1], true);
+  const coneMat = lightConeMaterial([1, 1, 1], STREET_LAMP.coneStrength, true);
+  const haloMat = lampHaloMaterial();
+  const hatchPose = new THREE.Matrix4().makeScale(...STREET_LAMP.hatch.size).setPosition(STREET_LAMP.hatch.offset, STREET_LAMP.hatch.level, 0);
+  const matrix = new THREE.Matrix4(), spin = new THREE.Matrix4();
+  const weather = new THREE.Color(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), place = new THREE.Vector3(), unit = new THREE.Vector3(1, 1, 1);
+  const tilt = new THREE.Quaternion(), hidden = new THREE.Matrix4().makeScale(0, 0, 0), tint = new THREE.Color();
+
+  const heads: BoxPlacement[] = [];
+  const repairDoors: BoxPlacement[] = [];
+  const profiles: LampProfile[] = [];
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, total);
+  const cones = new THREE.InstancedMesh(coneGeo, coneMat, total);
+  const aura = new THREE.InstancedMesh(haloGeo, haloMat, total);
+  aura.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3);
+
+  interface LampLocation {
+    readonly globalIndex: number;
+    readonly frames: THREE.InstancedMesh;
+    readonly frameIndex: number;
+    readonly frame: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
+  }
+
+  const locations = new Map<T, LampLocation>();
+  let globalIndex = 0;
+
+  for (const cell of sectors(entries, LAMP_SECTORS.cellMetres)) {
+    const frames = new THREE.InstancedMesh(frameGeo, postMat, cell.length);
+    cell.forEach((entry, localIndex) => {
+      const { spot, track, profile, rowIndex } = entry;
+      const sample = sampleAt(track, spot.index);
+      const inward = -Math.sign(spot.lateral);
+      const headAt = spot.lateral + inward * STREET_LAMP.armMetres;
+      const frame = { x: sample.x + sample.nx * spot.lateral, y: spot.base, z: sample.z + sample.nz * spot.lateral, yaw: lampYaw(sample.nx, sample.nz, inward) };
+      frames.setMatrixAt(localIndex, matrix.compose(place.set(frame.x, frame.y, frame.z), turn.setFromAxisAngle(up, frame.yaw), unit));
+      const [low, high] = STREET_LAMP.weathering;
+      frames.setColorAt(localIndex, weather.setScalar(low + (high - low) * (0.5 + 0.5 * Math.sin(rowIndex * 12.9898 + frame.x * 0.071))));
+      profiles.push(profile);
+      const base = spot.base;
+      repairDoors.push(beside(sample, spot.lateral, base + TOWN_LAMPS.baseHeight / 2, [TOWN_LAMPS.baseWidth, TOWN_LAMPS.baseHeight, TOWN_LAMPS.baseWidth]));
+      repairDoors.push(beside(sample, spot.lateral + inward * STREET_LAMP.hatch.offset, base + STREET_LAMP.hatch.level, [...STREET_LAMP.hatch.size]));
+      heads.push(beside(sample, headAt, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop, STREET_LAMP.headSize));
+      const x = sample.x + sample.nx * headAt, z = sample.z + sample.nz * headAt;
+      const pool = poolFootprint(sample, headAt, inward);
+      pools.setMatrixAt(globalIndex, spin.makeRotationY(pool.yaw).multiply(matrix.makeScale(pool.along, 1, pool.across)).setPosition(pool.x, poolLift + STREET_LAMP.poolHeight, pool.z));
+      cones.setMatrixAt(globalIndex, matrix.makeTranslation(x, STREET_LAMP.height - 0.2, z));
+      aura.setMatrixAt(globalIndex, matrix.makeTranslation(x, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop - 0.04, z));
+      locations.set(spot, { globalIndex, frames, frameIndex: localIndex, frame });
+      globalIndex += 1;
+    });
+    frames.instanceMatrix.needsUpdate = true;
+    frames.castShadow = true;
+    frames.receiveShadow = true;
+    padBounds(frames, LAMP_SECTORS.cullPad);
+    group.add(frames);
+  }
+
+  const overlays: THREE.Object3D[] = [pools, cones, aura];
+  for (const overlay of [pools, cones, aura]) {
+    overlay.instanceMatrix.needsUpdate = true;
+    overlay.layers.set(UNREFLECTED_LAYER);
+  }
+  padBounds(pools, LAMP_SECTORS.poolPad);
+  padBounds(cones, LAMP_SECTORS.cullPad);
+  padBounds(aura, LAMP_SECTORS.cullPad);
+  const lit = boxes(heads, headMat);
+  padBounds(lit, LAMP_SECTORS.cullPad);
+  const hatches = boxes(repairDoors, hatchMat);
+  padBounds(hatches, LAMP_SECTORS.cullPad);
+  group.add(hatches, lit, pools, cones, aura);
+
+  const colored: readonly THREE.InstancedMesh[] = [lit, pools, cones, aura];
+  const previous = Array.from({ length: total }, () => -1);
+  const fallen = new Map<number, number>();
+  let poolsDrawn = false, conesDrawn = false;
+  pools.onAfterRender = () => { poolsDrawn = true; };
+  cones.onAfterRender = () => { conesDrawn = true; };
+
+  const updateProfiles = (seconds: number): void => {
+    let first = total, last = -1;
+    for (let index = 0; index < total; index++) {
+      if (fallen.has(index)) continue;
+      const profile = profiles[index];
+      if (!profile) continue;
+      const intensity = fixtureOutput(profile, seconds);
+      if (previous[index] === intensity) continue;
+      previous[index] = intensity;
+      if (index < first) first = index;
+      if (index > last) last = index;
+      tint.setRGB(...profile.colour).multiplyScalar(intensity);
+      pools.setColorAt(index, tint);
+      cones.setColorAt(index, tint);
+      aura.setColorAt(index, tint);
+      tint.addScalar(0.085);
+      lit.setColorAt(index, tint);
+    }
+    if (last < first) return;
+    for (const batch of colored) {
+      const colors = batch.instanceColor;
+      if (!colors) continue;
+      colors.clearUpdateRanges();
+      colors.addUpdateRange(first * 3, (last - first + 1) * 3);
+      colors.needsUpdate = true;
+    }
+  };
+  updateProfiles(0);
+
+  return {
+    group,
+    overlays,
+    setFall(spot, fall) {
+      const located = locations.get(spot);
+      if (!located) return;
+      const { globalIndex: index, frames, frameIndex, frame } = located;
+      const angle = fall.slide?.stamp ?? lampFallAngle(fall);
+      if (fallen.get(index) === angle) return;
+      if (!fallen.has(index)) {
+        for (const batch of colored) {
+          batch.setMatrixAt(index, hidden);
+          uploadMatrixRange(batch, index);
+        }
+      }
+      fallen.set(index, angle);
+      const pose = lampFrame(frame.yaw, frame.y, frame.x, frame.z, fall);
+      const { x, y, z, w } = pose.rotation;
+      tilt.set(x, y, z, w);
+      place.set(pose.x, pose.y, pose.z);
+      frames.setMatrixAt(frameIndex, matrix.compose(place, tilt, unit));
+      uploadMatrixRange(frames, frameIndex);
+      hatches.setMatrixAt(index * 2 + 1, matrix.multiply(hatchPose));
+      uploadMatrixRange(hatches, index * 2 + 1);
+    },
+    setOutput(amount, seconds = 0, haze = 1) {
+      const on = amount > 0.015;
+      pools.visible = on || !poolsDrawn;
+      cones.visible = on || !conesDrawn;
+      const output = THREE.MathUtils.lerp(STREET_LAMP.daylightLens, 1, amount);
+      headMat.color.setScalar(output);
+      if (haloMat.uniforms.uGain) haloMat.uniforms.uGain.value = STREET_LAMP.haloGain * output * (1 + haze);
+      const shown = on ? amount : 0;
+      if (poolMat.uniforms.uGain) poolMat.uniforms.uGain.value = STREET_LAMP.poolGain * shown;
+      const clearAir = STREET_LAMP.coneClearAir + (1 - STREET_LAMP.coneClearAir) * haze;
+      if (coneMat.uniforms.uStrength) coneMat.uniforms.uStrength.value = STREET_LAMP.coneStrength * shown * clearAir;
+      updateProfiles(seconds);
+    },
+  };
 }
 
 export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profiles?: readonly LampProfile[], poolLift = 0): StreetLamps {

@@ -112,7 +112,7 @@ function buildingSunLights(): string {
   const directional = source.slice(start, end)
     .replace(directStart, `${directStart}
       float lightVisibility = directLight.visible
-        ? buildingSunVisibility(vBuildingSunWorld, inverseTransformDirection(nonPerturbedNormal, viewMatrix)) : 1.0;`)
+        ? buildingSunVisibility(vBuildingSunWorld, streetNormal) : 1.0;`)
     .replace(directFilter, 'float localSun = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap')
     .replace('vDirectionalShadowCoord[ i ] ) : 1.0;\n\t\t#endif',
       'vDirectionalShadowCoord[ i ] ) : 1.0;\n lightVisibility *= localSun;\n streetContact = max(streetContact, 1.0 - localSun);\n #endif\n directLight.color *= lightVisibility;');
@@ -141,7 +141,7 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
         vBuildingSunWorld = (modelMatrix * buildingSunPoint).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}`)
-      .replace('#include <lights_fragment_begin>', 'float streetContact = 0.0;\n' + buildingSunLights())
+      .replace('#include <lights_fragment_begin>', 'float streetContact = 0.0;\nvec3 streetNormal = inverseTransformDirection(nonPerturbedNormal, viewMatrix);\n' + buildingSunLights())
       .replace('#include <aomap_fragment>', STREET_BOUNCE);
   };
   material.needsUpdate = true;

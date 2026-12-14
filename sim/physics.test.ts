@@ -28,3 +28,34 @@ test('deterministic Rapier KCC walks over Malibu roads/curbs and blocks on build
 
   world.phys.dispose();
 });
+
+test('deferred physics step keeps dynamic vehicle and build colliders accurate across consecutive updates', async () => {
+  await RAPIER.init();
+  const world = createWorld();
+  const phys = createRapierPhysics(RAPIER, world.malibu);
+  try {
+    const spawn = world.map.playerSpawns[0];
+    assert.ok(spawn);
+    const y = world.groundAt(spawn.x, spawn.z + 6);
+    phys.syncVehicles([{ id: 7, kind: 'sedan', x: spawn.x, y, z: spawn.z + 14, yaw: 0 }]);
+    phys.syncVehicles([{ id: 7, kind: 'sedan', x: spawn.x, y, z: spawn.z + 6, yaw: 0 }]);
+    const hit = phys.ray({ x: spawn.x, y: y + 0.8, z: spawn.z }, { x: 0, y: 0, z: 1 }, 20);
+    assert.ok(hit && hit.t < 5, `expected ray to hit moved vehicle at z+6, got ${hit?.t}`);
+    const staticHit = phys.ray({ x: spawn.x, y: y + 0.8, z: spawn.z }, { x: 0, y: 0, z: 1 }, 6, true);
+    assert.equal(staticHit, null);
+
+    phys.syncVehicles([{ id: 7, kind: 'sedan', x: spawn.x, y, z: spawn.z + 6, yaw: 0 }], 7);
+    const ignoredHit = phys.ray({ x: spawn.x, y: y + 0.8, z: spawn.z }, { x: 0, y: 0, z: 1 }, 6);
+    assert.equal(ignoredHit, null);
+
+    phys.syncVehicles([]);
+    phys.syncBuiltPieces([{ id: 1, kind: 'wall', x: spawn.x, y, z: spawn.z + 4, yaw: 0, hp: 100, maxHp: 100, ownerId: 1 }], 1);
+    const wallHit = phys.ray({ x: spawn.x, y: y + 1, z: spawn.z }, { x: 0, y: 0, z: 1 }, 10);
+    assert.ok(wallHit && wallHit.t > 5 && wallHit.t < 6, `expected built wall ray hit, got ${wallHit?.t}`);
+    phys.syncBuiltPieces([], 2);
+    const clearedHit = phys.ray({ x: spawn.x, y: y + 1, z: spawn.z }, { x: 0, y: 0, z: 1 }, 6);
+    assert.equal(clearedHit, null);
+  } finally {
+    phys.dispose();
+  }
+});

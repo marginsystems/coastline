@@ -1,6 +1,8 @@
 import { tyreContact } from '../tyre-contact.ts';
+import { SHADOW_TAIL, limitShadowTail } from './canopy-shadows.ts';
 import { CHASSIS, wheelAt, type Chassis } from '../../../sim/chassis.ts';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, wrapAngle } from '../../../sim/math.ts';
 
 export interface SplitWheel {
@@ -29,6 +31,32 @@ export interface FleetWheelRig {
   begin(seconds: number): number;
   updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis): void;
   finish(shown: number): void;
+}
+
+function mergeWheelList(geometries: readonly THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  if (geometries.length === 0) return null;
+  if (geometries.length === 1 && geometries[0]) return geometries[0].clone();
+  let anyIndexed = false;
+  let allIndexed = true;
+  for (const geo of geometries) {
+    if (geo.index) anyIndexed = true;
+    else allIndexed = false;
+  }
+  const normalized = geometries.map((geo) => {
+    const copy = anyIndexed && !allIndexed && geo.index ? geo.toNonIndexed() : geo.clone();
+    return copy;
+  });
+  const merged = mergeGeometries(normalized, false);
+  for (const geo of normalized) geo.dispose();
+  return merged;
+}
+
+function hasWheelFault(frame: Chassis | undefined): boolean {
+  if (!frame) return false;
+  for (const w of frame.wheels) {
+    if (w.pressure < 1 || w.toe !== 0) return true;
+  }
+  return false;
 }
 
 function splitQuadrant(geometry: THREE.BufferGeometry, sideX: -1 | 1, sideZ: -1 | 1): THREE.BufferGeometry | null {
@@ -68,6 +96,13 @@ export function buildWheelRigFromPieces(
   seeThrough: boolean,
 ): FleetWheelRig {
   const wheels: SplitWheel[] = [];
+  const staticMeshes: THREE.InstancedMesh[] = [];
+  const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const src of wheelSources) {
+    const list = byMaterial.get(src.material) ?? [];
+    list.push(src.geometry);
+    byMaterial.set(src.material, list);
+  }
   const addCenteredWheel = (geo: THREE.BufferGeometry, material: THREE.Material, front: boolean): void => {
     geo.computeBoundingBox();
     const box = geo.boundingBox;
@@ -80,11 +115,25 @@ export function buildWheelRigFromPieces(
     const mesh = new THREE.InstancedMesh(geo, material, capacity);
     mesh.castShadow = !seeThrough;
     mesh.receiveShadow = !seeThrough;
+    if (mesh.castShadow) limitShadowTail(mesh, SHADOW_TAIL.prop);
     mesh.frustumCulled = false;
     mesh.count = 0;
     group.add(mesh);
     wheels.push({ mesh, cx, cy, cz, radius, front, flatten: tyreContact(mesh, radius, capacity) });
   };
+
+  for (const [material, list] of byMaterial) {
+    const merged = mergeWheelList(list);
+    if (!merged) continue;
+    const mesh = new THREE.InstancedMesh(merged, material, capacity);
+    mesh.castShadow = !seeThrough;
+    mesh.receiveShadow = !seeThrough;
+    if (mesh.castShadow) limitShadowTail(mesh, SHADOW_TAIL.prop);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    group.add(mesh);
+    staticMeshes.push(mesh);
+  }
 
   for (const src of wheelSources) {
     src.geometry.computeBoundingBox();
@@ -105,6 +154,16 @@ export function buildWheelRigFromPieces(
     }
   }
 
+  const useStaticFastPath = staticMeshes.length > 0 && staticMeshes.length < wheels.length;
+  if (!useStaticFastPath) {
+    for (const mesh of staticMeshes) {
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    staticMeshes.length = 0;
+  }
+
   const state = new Map<unknown, WheelMotion>();
   const carPos = new THREE.Vector3();
   const carRot = new THREE.Quaternion();
@@ -117,11 +176,24 @@ export function buildWheelRigFromPieces(
   const axisX = new THREE.Vector3(1, 0, 0);
   const axisY = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1), axisZ = new THREE.Vector3(0, 0, 1);
+  const slotKey: unknown[] = new Array(capacity).fill(null);
+  const slotX = new Float64Array(capacity).fill(NaN);
+  const slotY = new Float64Array(capacity).fill(NaN);
+  const slotZ = new Float64Array(capacity).fill(NaN);
+  const slotYaw = new Float64Array(capacity).fill(NaN);
+  const slotPitch = new Float64Array(capacity).fill(NaN);
+  const slotSpin = new Float64Array(capacity).fill(NaN);
+  const slotSteer = new Float64Array(capacity).fill(NaN);
+  const slotFault = new Uint8Array(capacity);
+  const slotFrame: (Chassis | undefined)[] = new Array(capacity).fill(undefined);
   let lastSeconds = -1;
+  let previousShown = -1;
+  let dirty = false;
 
   return {
     wheels,
     begin(seconds) {
+      dirty = false;
       const dt = lastSeconds < 0 ? 1 / 60 : clamp(seconds - lastSeconds, 0, 0.1);
       lastSeconds = seconds;
       for (const [key, motion] of state) {
@@ -141,30 +213,88 @@ export function buildWheelRigFromPieces(
       motion.lastSeen = seconds;
       const targetSteer = dt > 1e-4 && Math.abs(speed) > 0.4 ? clamp((dyaw / dt) * 0.42, -0.45, 0.45) : 0;
       motion.steer += (targetSteer - motion.steer) * Math.min(1, dt * 10);
+      if (Math.abs(motion.steer) < 1e-6 && targetSteer === 0) motion.steer = 0;
       const radiusRef = wheels[0]?.radius ?? 0.31;
       motion.spin = wrapAngle(motion.spin + (speed * dt) / radiusRef);
 
-      carPos.set(x, y, z);
-      carRot.setFromEuler(carEuler.set(pitch, yaw, 0));
-
-      for (const w of wheels) {
-        const fault = frame && wheelAt(frame, w.cx, w.cz);
-        const drop = (1 - (fault?.pressure ?? 1)) * CHASSIS.sink;
-        const toe = fault?.toe ?? 0;
-        wheelOffset.set(w.cx, w.cy - drop, w.cz).applyQuaternion(carRot).add(carPos);
-        spinQuat.setFromAxisAngle(axisX, motion.spin);
-        steerQuat.setFromAxisAngle(axisY, (w.front ? motion.steer : 0) + toe);
-        finalQuat.copy(carRot).multiply(steerQuat);
-        if (toe) finalQuat.multiply(steerQuat.setFromAxisAngle(axisZ, toe * 0.74));
-        w.flatten?.(drop, index);
-        wheelMat.compose(wheelOffset, finalQuat.multiply(spinQuat), one);
-        w.mesh.setMatrixAt(index, wheelMat);
-      }
+      const faulted = hasWheelFault(frame) ? 1 : 0;
+      slotFrame[index] = frame;
+      if (
+        !faulted &&
+        slotFault[index] === 0 &&
+        slotKey[index] === key &&
+        slotX[index] === x &&
+        slotY[index] === y &&
+        slotZ[index] === z &&
+        slotYaw[index] === yaw &&
+        slotPitch[index] === pitch &&
+        slotSpin[index] === motion.spin &&
+        slotSteer[index] === motion.steer
+      ) return;
+      slotKey[index] = faulted ? null : key;
+      slotX[index] = x;
+      slotY[index] = y;
+      slotZ[index] = z;
+      slotYaw[index] = yaw;
+      slotPitch[index] = pitch;
+      slotSpin[index] = motion.spin;
+      slotSteer[index] = motion.steer;
+      slotFault[index] = faulted;
+      dirty = true;
     },
     finish(shown) {
+      if (!dirty && shown === previousShown) return;
+      previousShown = shown;
+      let staticCount = 0;
+      let movingCount = 0;
+      for (let i = 0; i < shown; i++) {
+        const x = slotX[i] ?? 0;
+        const y = slotY[i] ?? 0;
+        const z = slotZ[i] ?? 0;
+        const yaw = slotYaw[i] ?? 0;
+        const pitch = slotPitch[i] ?? 0;
+        const spin = slotSpin[i] ?? 0;
+        const steer = slotSteer[i] ?? 0;
+        const faulted = slotFault[i] !== 0;
+        carPos.set(x, y, z);
+        carRot.setFromEuler(carEuler.set(pitch, yaw, 0));
+        if (useStaticFastPath && !faulted && spin === 0 && steer === 0) {
+          wheelMat.compose(carPos, carRot, one);
+          for (const mesh of staticMeshes) mesh.setMatrixAt(staticCount, wheelMat);
+          staticCount++;
+        } else {
+          const frame = slotFrame[i];
+          for (const w of wheels) {
+            const fault = frame && wheelAt(frame, w.cx, w.cz);
+            const drop = (1 - (fault?.pressure ?? 1)) * CHASSIS.sink;
+            const toe = fault?.toe ?? 0;
+            wheelOffset.set(w.cx, w.cy - drop, w.cz).applyQuaternion(carRot).add(carPos);
+            spinQuat.setFromAxisAngle(axisX, spin);
+            steerQuat.setFromAxisAngle(axisY, (w.front ? steer : 0) + toe);
+            finalQuat.copy(carRot).multiply(steerQuat);
+            if (toe) finalQuat.multiply(steerQuat.setFromAxisAngle(axisZ, toe * 0.74));
+            w.flatten?.(drop, movingCount);
+            wheelMat.compose(wheelOffset, finalQuat.multiply(spinQuat), one);
+            w.mesh.setMatrixAt(movingCount, wheelMat);
+          }
+          movingCount++;
+        }
+      }
+      for (const mesh of staticMeshes) {
+        mesh.count = staticCount;
+        if (staticCount > 0) {
+          mesh.instanceMatrix.clearUpdateRanges();
+          mesh.instanceMatrix.addUpdateRange(0, staticCount * 16);
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
       for (const w of wheels) {
-        w.mesh.count = shown;
-        w.mesh.instanceMatrix.needsUpdate = true;
+        w.mesh.count = movingCount;
+        if (movingCount > 0) {
+          w.mesh.instanceMatrix.clearUpdateRanges();
+          w.mesh.instanceMatrix.addUpdateRange(0, movingCount * 16);
+          w.mesh.instanceMatrix.needsUpdate = true;
+        }
       }
     },
   };

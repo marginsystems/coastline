@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import type { World } from '../../sim/world/world.ts';
 import type { LooseProp } from '../../sim/world/loose-props.ts';
 import { SIDEWALK } from '../../sim/world/street-dimensions.ts';
@@ -110,6 +111,7 @@ export function createDriftZoneVisuals(zones: readonly DriftZoneNode[], world: W
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
 
     for (const prop of pair) {
@@ -146,13 +148,17 @@ export function createDriftZoneVisuals(zones: readonly DriftZoneNode[], world: W
     return { a: buildGate(zone.gateA, owners.a), b: buildGate(zone.gateB, owners.b) };
   });
 
+  freezeStaticTransforms(group);
+
   return {
     group,
     overlays,
     update(activeIndex, exitSide, cooldowns, seconds) {
       for (const [prop, unit] of posts) {
-        loosePoseMatrix(prop, world.looseMotions.get(prop), unit.matrix);
-        unit.matrixWorldNeedsUpdate = true;
+        const motion = world.looseMotions.get(prop);
+        if (!motion) continue;
+        loosePoseMatrix(prop, motion, unit.matrix);
+        unit.updateMatrixWorld(true);
       }
       const pulse = DRIFT_ZONE_FX.pulseMin + DRIFT_ZONE_FX.pulseSwing * (0.5 + 0.5 * Math.sin(seconds * DRIFT_ZONE_FX.pulseSpeed));
       for (let i = 0; i < pairs.length; i++) {

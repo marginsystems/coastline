@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { COMPACT_LENGTH, COMPACT_URL } from './traffic-lamps.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
@@ -113,6 +114,7 @@ export function sceneryModels(placements: readonly SceneryPlacement[], castsShad
         lod.addLevel(detail, 0);
         lod.addLevel(new THREE.Group(), VIEW_DISTANCE[model] + spread + (motion?.reach ?? 0));
         group.add(lod);
+        freezeStaticTransforms(lod);
       }
     }).catch((error: unknown) => console.warn(`Could not load scenery model ${model}.`, error));
   }

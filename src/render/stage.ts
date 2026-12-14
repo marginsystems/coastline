@@ -51,6 +51,7 @@ export const RENDER = {
 export class MultisampledScenePass extends Pass {
   readonly depth = new THREE.DepthTexture(2, 2, THREE.UnsignedIntType);
   readonly target: THREE.WebGLRenderTarget;
+  skipCopy = false;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly source: THREE.IUniform<THREE.Texture | null> = { value: null };
@@ -62,7 +63,7 @@ export class MultisampledScenePass extends Pass {
     this.scene = scene;
     this.camera = camera;
     this.needsSwap = false;
-    this.target = new THREE.WebGLRenderTarget(2, 2, { depthTexture: this.depth, resolveDepthBuffer: true, resolveStencilBuffer: false, type: THREE.HalfFloatType, samples, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.target = new THREE.WebGLRenderTarget(2, 2, { depthTexture: this.depth, resolveDepthBuffer: true, resolveStencilBuffer: false, type: THREE.HalfFloatType, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.copyMaterial = new THREE.ShaderMaterial({
       uniforms: { tDiffuse: this.source, opacity: { value: 1 } },
       vertexShader: CopyShader.vertexShader,
@@ -90,9 +91,11 @@ export class MultisampledScenePass extends Pass {
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
     renderer.shadowMap.needsUpdate = true;
     renderer.render(this.scene, this.camera);
-    this.source.value = this.target.texture;
-    renderer.setRenderTarget(readBuffer);
-    this.copy.render(renderer);
+    if (!this.skipCopy) {
+      this.source.value = this.target.texture;
+      renderer.setRenderTarget(readBuffer);
+      this.copy.render(renderer);
+    }
     renderer.autoClear = autoClear;
   }
 
@@ -241,6 +244,78 @@ export function collectCompileTextures(root: THREE.Object3D): THREE.Texture[] {
   return [...seen];
 }
 
+class FusedBloomPass extends UnrealBloomPass {
+  skipBlend = false;
+  sourceTexture: THREE.Texture | null = null;
+  aoTexture: THREE.Texture | null = null;
+  aoIntensity = 0;
+  private readonly quad = new FullScreenQuad();
+  private readonly savedClearColor = new THREE.Color();
+  private readonly dirX = new THREE.Vector2(1, 0);
+  private readonly dirY = new THREE.Vector2(0, 1);
+
+  get outputTexture(): THREE.Texture | null {
+    return this.renderTargetsHorizontal[0]?.texture ?? null;
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+    if (!this.skipBlend) {
+      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      return;
+    }
+    renderer.getClearColor(this.savedClearColor);
+    const savedAlpha = renderer.getClearAlpha();
+    const savedAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    if (maskActive) renderer.state.buffers.stencil.setTest(false);
+    const highUniforms = this.materialHighPassFilter.uniforms;
+    if (highUniforms['tDiffuse']) highUniforms['tDiffuse'].value = this.sourceTexture ?? readBuffer.texture;
+    if (highUniforms['luminosityThreshold']) highUniforms['luminosityThreshold'].value = this.threshold;
+    if (highUniforms['uAoTex']) highUniforms['uAoTex'].value = this.aoTexture;
+    if (highUniforms['uAoIntensity']) highUniforms['uAoIntensity'].value = this.aoIntensity;
+    this.quad.material = this.materialHighPassFilter;
+    renderer.setRenderTarget(this.renderTargetBright);
+    this.quad.render(renderer);
+
+    let inputTarget = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+      const blur = this.separableBlurMaterials[i];
+      const horiz = this.renderTargetsHorizontal[i];
+      const vert = this.renderTargetsVertical[i];
+      if (!blur || !horiz || !vert) continue;
+      this.quad.material = blur;
+      if (blur.uniforms['colorTexture']) blur.uniforms['colorTexture'].value = inputTarget.texture;
+      if (blur.uniforms['direction']) blur.uniforms['direction'].value = this.dirX;
+      renderer.setRenderTarget(horiz);
+      this.quad.render(renderer);
+      if (blur.uniforms['colorTexture']) blur.uniforms['colorTexture'].value = horiz.texture;
+      if (blur.uniforms['direction']) blur.uniforms['direction'].value = this.dirY;
+      renderer.setRenderTarget(vert);
+      this.quad.render(renderer);
+      inputTarget = vert;
+    }
+
+    const compUniforms = this.compositeMaterial.uniforms;
+    if (compUniforms['bloomStrength']) compUniforms['bloomStrength'].value = this.strength;
+    if (compUniforms['bloomRadius']) compUniforms['bloomRadius'].value = this.radius;
+    if (compUniforms['bloomTintColors']) compUniforms['bloomTintColors'].value = this.bloomTintColors;
+    const out = this.renderTargetsHorizontal[0];
+    if (out) {
+      this.quad.material = this.compositeMaterial;
+      renderer.setRenderTarget(out);
+      this.quad.render(renderer);
+    }
+    if (maskActive) renderer.state.buffers.stencil.setTest(true);
+    renderer.setClearColor(this.savedClearColor, savedAlpha);
+    renderer.autoClear = savedAutoClear;
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.quad.dispose();
+  }
+}
+
 function isTextureReadyForUpload(texture: THREE.Texture): boolean {
   const image: unknown = texture.image;
   if (image === undefined || image === null) return false;
@@ -282,11 +357,15 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
   const ao = new SceneAoPass(scene, camera, scenePass.depth, RENDER.aoScale);
+  ao.sourceTexture = scenePass.target.texture;
   ao.blendIntensity = RENDER.aoIntensity;
   ao.updateGtaoMaterial({ radius: 0.86, distanceExponent: 1.55, thickness: 0.58, scale: 1.44, samples: RENDER.aoSamples, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 0.34, normalPhi: 4, radius: 4, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
   composer.addPass(ao);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), RENDER.bloomStrength, RENDER.bloomRadius, RENDER.bloomThreshold);
+  const bloom = new FusedBloomPass(new THREE.Vector2(2, 2), RENDER.bloomStrength, RENDER.bloomRadius, RENDER.bloomThreshold);
+  bloom.skipBlend = true;
+  bloom.materialHighPassFilter.uniforms['uAoTex'] = { value: ao.aoTexture };
+  bloom.materialHighPassFilter.uniforms['uAoIntensity'] = { value: 0 };
   bloom.materialHighPassFilter.fragmentShader = guardedHighPass(bloom.materialHighPassFilter.fragmentShader);
   bloom.materialHighPassFilter.needsUpdate = true;
   composer.addPass(bloom);
@@ -295,6 +374,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const heat = new ExhaustHeat();
   const shutter = new CameraShutter();
   const lens = new ShaderPass(new THREE.ShaderMaterial(createLensShader(heat, ao.depthTexture, camera.near, camera.far, shutter, air)));
+  const bloomTexUniform = lens.uniforms['uBloomTex'];
+  if (bloomTexUniform) bloomTexUniform.value = bloom.outputTexture;
+  const sceneTexUniform = lens.uniforms['uSceneTex'];
+  if (sceneTexUniform) sceneTexUniform.value = scenePass.target.texture;
+  const aoTexUniform = lens.uniforms['uAoTex'];
+  if (aoTexUniform) aoTexUniform.value = ao.aoTexture;
   composer.addPass(lens);
   const output = coastGradedOutput();
   composer.addPass(output);
@@ -340,8 +425,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     tier = next;
     const samples = supportedSamples(next.msaaSamples, sampleCounts);
     scenePass.setSamples(samples);
+    scenePass.skipCopy = true;
     ao.enabled = next.ambientOcclusion;
+    ao.skipComposite = true;
+    ao.needsSwap = false;
+    const aoStrength = ao.enabled ? ao.blendIntensity : 0;
+    bloom.sourceTexture = scenePass.target.texture;
+    bloom.aoTexture = ao.aoTexture;
+    bloom.aoIntensity = aoStrength;
     bloom.enabled = next.bloom;
+    setLensUniform('uBloomActive', next.bloom ? 1 : 0);
+    setLensUniform('uUseSceneTex', 1);
+    setLensUniform('uAoIntensity', aoStrength);
     const useMorphology = next.morphologicalAA && samples === 0;
     if (useMorphology && !morphology) {
       morphology = new SMAAPass();
@@ -349,6 +444,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }
     if (morphology) morphology.enabled = useMorphology;
     edgeAntialias.enabled = !useMorphology && samples === 0;
+    const fuseOutput = !useMorphology && !edgeAntialias.enabled;
+    output.enabled = !fuseOutput;
+    setLensUniform('uFuseOutput', fuseOutput ? 1 : 0);
     reflection.invalidate();
     resize();
   }
@@ -500,10 +598,16 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
         await yieldStep();
       }
+      setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
+      const prevLensToScreen = lens.renderToScreen;
+      lens.renderToScreen = !output.enabled;
       lens.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+      lens.renderToScreen = prevLensToScreen;
       await yieldStep();
-      output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-      await yieldStep();
+      if (output.enabled) {
+        output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
       if (edgeAntialias.enabled) {
         edgeAntialias.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
         await yieldStep();
@@ -591,6 +695,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         reflection.update(renderer, scene, camera, deltaSeconds);
       }
       air.update(camera, coastalSun, tier.coastalAirSteps);
+      setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
       composer.render(deltaSeconds);
       holdPrograms(renderer);
     },

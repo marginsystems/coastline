@@ -1,6 +1,7 @@
 import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { BEACH_SIGNS, SIGN_FALL, beachSignPose, type BeachSign, type BeachSignFall } from '../../../sim/world/beach-signs.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -83,6 +84,7 @@ export function buildBeachSigns(world: World) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
+      freezeStaticTransforms(mesh);
       batches.push({ mesh, transform: part.matrixWorld });
     });
   }).catch((error: unknown) => {

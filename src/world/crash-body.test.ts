@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createChassis, strikeBodyAt } from '../../sim/chassis.ts';
 import { CarDamage } from './car-damage.ts';
-import { panelMotion, splitBody } from './crash-body.ts';
+import { articulateBody, isChassisArticulated, panelMotion, splitBody } from './crash-body.ts';
 
 test('detached bodywork stays on the road and the windshield disappears on just the ejected car', () => {
   const body = new THREE.Matrix4().makeTranslation(1, 0, 10);
@@ -50,4 +50,44 @@ test('binding after a full history rollover replays the retained strikes exactly
   assert.deepEqual(g.getAttribute('position').array, pristine.getAttribute('position').array);
   current.bind(frame);
   assert.deepEqual(g.getAttribute('position').array, pristine.getAttribute('position').array);
+});
+
+test('articulateBody renders the intact mesh while undamaged and switches to split panels on damage', () => {
+  const body = new THREE.Group();
+  const g = new THREE.BoxGeometry(1.85, 0.72, 4.45, 10, 5, 24).translate(0, 0.48, 0);
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'Paint' }));
+  body.add(mesh);
+  const update = articulateBody(body);
+  const intact = body.getObjectByName('IntactBody');
+  const split = body.getObjectByName('SplitBody');
+  assert.ok(intact && split);
+  const frame = createChassis('coupe');
+  assert.equal(isChassisArticulated(frame), false);
+  update(frame);
+  assert.equal(intact.visible, true);
+  assert.equal(split.visible, false);
+  frame.crush.nose = 0.6;
+  assert.equal(isChassisArticulated(frame), true);
+  update(frame);
+  assert.equal(intact.visible, false);
+  assert.equal(split.visible, true);
+});
+
+test('a trim piece that sits wholly inside one panel moves with that panel and returns when the car is whole', () => {
+  const body = new THREE.Group();
+  const bumper = new THREE.BoxGeometry(1.85, 0.72, 4.45, 10, 5, 24).translate(0, 0.48, 0);
+  body.add(new THREE.Mesh(bumper, new THREE.MeshStandardMaterial({ name: 'Paint' })));
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.02).translate(0, 0.4, 2.2), new THREE.MeshStandardMaterial({ name: 'Plate' }));
+  body.add(plate);
+  const update = articulateBody(body), motion = panelMotion(), identity = new THREE.Matrix4();
+  const frame = createChassis('coupe');
+  update(frame);
+  assert.ok(plate.matrix.equals(identity));
+  frame.crush.nose = 0.6;
+  update(frame);
+  assert.ok(plate.visible);
+  assert.ok(plate.matrix.equals(motion(identity, 'nose', frame)));
+  assert.ok(!plate.matrix.equals(identity));
+  update(createChassis('coupe'));
+  assert.ok(plate.matrix.equals(identity));
 });

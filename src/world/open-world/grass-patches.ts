@@ -19,6 +19,7 @@ export class GrassPatches {
   private readonly projection = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
   private readonly field: BakedGrassField;
+  private readonly patchBounds = new Map<number, readonly [number, number]>();
 
   constructor(field: BakedGrassField, tile: number, count: number) {
     this.field = field;
@@ -29,26 +30,39 @@ export class GrassPatches {
     this.table.needsUpdate = true;
   }
 
-  private planted(x: number, z: number): boolean {
-    const { width, height, minX, minZ, spanX, spanZ, halfData } = this.field;
-    const sx = (width - 1) / spanX, sz = (height - 1) / spanZ;
-    const left = Math.max(0, Math.floor((x - minX) * sx));
-    const right = Math.min(width - 1, Math.ceil((x + this.spacing - minX) * sx));
-    const top = Math.max(0, Math.floor((z - minZ) * sz));
-    const bottom = Math.min(height - 1, Math.ceil((z + this.spacing - minZ) * sz));
-    let active = false, low = Infinity, high = -Infinity;
-    for (let j = top; j <= bottom; j++) {
-      for (let i = left; i <= right; i++) {
-        const start = (j * width + i) * PATCH.components;
-        const y = THREE.DataUtils.fromHalfFloat(halfData[start] ?? 0);
-        low = Math.min(low, y);
-        high = Math.max(high, y);
-        active ||= (halfData[start + 1] ?? 0) > 0;
+  private planted(i: number, j: number, x: number, z: number): boolean {
+    const key = (j + 32768) * 65536 + (i + 32768);
+    let span = this.patchBounds.get(key);
+    if (span === undefined) {
+      const { width, height, minX, minZ, spanX, spanZ, halfData } = this.field;
+      const sx = (width - 1) / spanX, sz = (height - 1) / spanZ;
+      const left = Math.max(0, Math.floor((x - minX) * sx));
+      const right = Math.min(width - 1, Math.ceil((x + this.spacing - minX) * sx));
+      const top = Math.max(0, Math.floor((z - minZ) * sz));
+      const bottom = Math.min(height - 1, Math.ceil((z + this.spacing - minZ) * sz));
+      let active = false;
+      for (let py = top; py <= bottom && !active; py++) {
+        for (let px = left; px <= right; px++) {
+          if ((halfData[(py * width + px) * PATCH.components + 1] ?? 0) > 0) {
+            active = true;
+            break;
+          }
+        }
       }
+      if (!active) return false;
+      let low = Infinity, high = -Infinity;
+      for (let py = top; py <= bottom; py++) {
+        for (let px = left; px <= right; px++) {
+          const y = THREE.DataUtils.fromHalfFloat(halfData[(py * width + px) * PATCH.components] ?? 0);
+          low = Math.min(low, y);
+          high = Math.max(high, y);
+        }
+      }
+      span = [low, high];
+      this.patchBounds.set(key, span);
     }
-    if (!active) return false;
-    this.box.min.set(x, low, z);
-    this.box.max.set(x + this.spacing, high, z + this.spacing);
+    this.box.min.set(x, span[0], z);
+    this.box.max.set(x + this.spacing, span[1], z + this.spacing);
     this.box.expandByScalar(PATCH.clearance);
     return this.frustum.intersectsBox(this.box);
   }
@@ -65,7 +79,7 @@ export class GrassPatches {
       for (let i = Math.floor((x - reach) / spacing); i <= right; i++) {
         const px = i * spacing;
         const dx = Math.max(0, px - x, x - px - spacing);
-        if (dx * dx + dz * dz > reach * reach || !this.planted(px, pz)) continue;
+        if (dx * dx + dz * dz > reach * reach || !this.planted(i, j, px, pz)) continue;
         if (origins[offset] !== i || origins[offset + 1] !== j) {
           origins[offset] = i;
           origins[offset + 1] = j;

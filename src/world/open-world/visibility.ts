@@ -7,10 +7,10 @@ const VISIBILITY = {
   casterHeight: 3,
 } as const;
 
-export function sectors<T extends { x: number; z: number }>(placements: readonly T[]): T[][] {
+export function sectors<T extends { x: number; z: number }>(placements: readonly T[], cellSize: number = VISIBILITY.sector): T[][] {
   const cells = new Map<string, T[]>();
   for (const spot of placements) {
-    const id = Math.floor(spot.x / VISIBILITY.sector) + ',' + Math.floor(spot.z / VISIBILITY.sector);
+    const id = Math.floor(spot.x / cellSize) + ',' + Math.floor(spot.z / cellSize);
     const cell = cells.get(id);
     if (cell) cell.push(spot);
     else cells.set(id, [spot]);

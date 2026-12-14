@@ -2,6 +2,7 @@ import { sectors } from './visibility.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { DELINEATORS, type Delineator } from '../../../sim/world/delineators.ts';
@@ -39,6 +40,7 @@ export function buildDelineators(world: World) {
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
         group.add(moving.batch(batch, cell));
+        freezeStaticTransforms(batch);
       }
     });
   }).catch((error: unknown) => console.warn('Could not load delineator posts.', error));

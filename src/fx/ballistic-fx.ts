@@ -175,6 +175,7 @@ export function createBallisticFx(): BallisticFx {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const tracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, BALLISTIC_FX.maxTracers);
   tracerMesh.count = 0;
@@ -226,6 +227,7 @@ export function createBallisticFx(): BallisticFx {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const rippleMesh = new THREE.InstancedMesh(rippleGeo, rippleMat, BALLISTIC_FX.maxRipples);
   rippleMesh.count = 0;

@@ -5,6 +5,7 @@ import { groundHeight, type World } from '../../../sim/world/world.ts';
 import { groundLift } from '../ground-layers.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { clearGrass } from './grass-verge.ts';
 
 const BED = {
@@ -134,23 +135,29 @@ transformed *= nearPlant;`);
   mesh.layers.set(UNREFLECTED_LAYER);
   mesh.count = 0;
   mesh.receiveShadow = mesh.castShadow = true;
+  limitShadowTail(mesh, SHADOW_TAIL.prop);
   const depth = new THREE.MeshDepthMaterial();
   depth.onBeforeCompile = material.onBeforeCompile;
   depth.customProgramCacheKey = () => 'aloe-depth';
   mesh.customDepthMaterial = depth;
   receiveBuildingSun(mesh);
   const cache = new Map<Panel, THREE.Matrix4[]>();
+  const collected: { readonly at: THREE.Matrix4; readonly key: number }[] = [];
   let lastX = Infinity, lastZ = Infinity;
   return {
     mesh,
     update(x: number, z: number, density: number, seconds: number) {
       time.value = seconds;
       focus.value.set(x, z);
-      mesh.visible = density > 0;
-      if (!mesh.visible || Math.hypot(lastX - x, lastZ - z) < BED.refresh) return;
+      if (density <= 0) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = mesh.count > 0;
+      if (Math.hypot(lastX - x, lastZ - z) < BED.refresh) return;
       lastX = x;
       lastZ = z;
-      let count = 0;
+      collected.length = 0;
       for (const panel of world.scenery.sidewalk.street.fencePosts) {
         if ((x - panel.x) ** 2 + (z - panel.z) ** 2 > (BED.end + BED.refresh + 6) ** 2) continue;
         let bed = cache.get(panel);
@@ -159,13 +166,24 @@ transformed *= nearPlant;`);
           cache.set(panel, bed);
         }
         for (const at of bed) {
-          if (count >= BED.budget) break;
-          mesh.setMatrixAt(count++, at);
+          const e = at.elements;
+          collected.push({ at, key: shadowDistance((e[12] ?? 0) - x, e[13] ?? 0, (e[14] ?? 0) - z) });
         }
       }
+      collected.sort((a, b) => a.key - b.key);
+      const count = Math.min(collected.length, BED.budget);
+      for (let i = 0; i < count; i++) {
+        const item = collected[i];
+        if (item) mesh.setMatrixAt(i, item.at);
+      }
       mesh.count = count;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
+      mesh.visible = count > 0;
+      if (count > 0) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
     },
     dispose() {
       mesh.dispose();

@@ -32,6 +32,7 @@ export const ROADS = {
   kerbWidth: 1.2,
   wallOffset: 9.6,
   cellMetres: 24,
+  tieMetres2: 1e-9,
 } as const;
 
 function controlPoint(points: readonly Point[], i: number, closed: boolean): Point {
@@ -168,7 +169,77 @@ export interface RoadIndex {
   readonly cells: ReadonlyMap<number, readonly (readonly [number, number])[]>;
 }
 
-const cellKey = (cx: number, cz: number): number => (cx + 4096) * 8192 + (cz + 4096);
+export const cellKey = (cx: number, cz: number): number => (cx + 4096) * 8192 + (cz + 4096);
+
+interface PackedRoadCell {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly maxReach: number;
+  readonly xs: Float64Array;
+  readonly zs: Float64Array;
+  readonly roads: readonly Road[];
+  readonly indices: Uint32Array;
+  readonly reaches: Float64Array;
+}
+
+interface PackedRoadGrid {
+  readonly cells: ReadonlyMap<number, PackedRoadCell>;
+  readonly maxReach: number;
+}
+
+const packedGrids = new WeakMap<RoadIndex, PackedRoadGrid>();
+
+function packRoadIndex(index: RoadIndex): PackedRoadGrid {
+  const existing = packedGrids.get(index);
+  if (existing) return existing;
+  const cells = new Map<number, PackedRoadCell>();
+  let globalMaxReach = 0;
+  for (const [key, list] of index.cells) {
+    let valid = 0;
+    for (let k = 0; k < list.length; k++) {
+      const pair = list[k];
+      if (!pair) continue;
+      const road = index.roads[pair[0]];
+      if (road?.samples[pair[1]]) valid++;
+    }
+    if (valid === 0) continue;
+    const xs = new Float64Array(valid);
+    const zs = new Float64Array(valid);
+    const roads: Road[] = [];
+    const indices = new Uint32Array(valid);
+    const reaches = new Float64Array(valid);
+    let minX = Number.POSITIVE_INFINITY, maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY, maxZ = Number.NEGATIVE_INFINITY;
+    let maxReach = 0;
+    let n = 0;
+    for (let k = 0; k < list.length; k++) {
+      const pair = list[k];
+      if (!pair) continue;
+      const road = index.roads[pair[0]];
+      const sample = road?.samples[pair[1]];
+      if (!road || !sample) continue;
+      xs[n] = sample.x;
+      zs[n] = sample.z;
+      roads.push(road);
+      indices[n] = pair[1];
+      const r = road.halfWidth + ROADS.kerbWidth;
+      reaches[n] = r;
+      if (sample.x < minX) minX = sample.x;
+      if (sample.x > maxX) maxX = sample.x;
+      if (sample.z < minZ) minZ = sample.z;
+      if (sample.z > maxZ) maxZ = sample.z;
+      if (r > maxReach) maxReach = r;
+      n++;
+    }
+    if (maxReach > globalMaxReach) globalMaxReach = maxReach;
+    cells.set(key, { minX, maxX, minZ, maxZ, maxReach, xs, zs, roads, indices, reaches });
+  }
+  const grid: PackedRoadGrid = { cells, maxReach: globalMaxReach };
+  packedGrids.set(index, grid);
+  return grid;
+}
 
 export function indexRoads(roads: readonly Road[]): RoadIndex {
   const cells = new Map<number, [number, number][]>();
@@ -180,45 +251,108 @@ export function indexRoads(roads: readonly Road[]): RoadIndex {
       cells.set(key, list);
     });
   });
-  return { roads, cells };
+  const index: RoadIndex = { roads, cells };
+  packRoadIndex(index);
+  return index;
 }
 
 export function nearestRoad(index: RoadIndex, x: number, z: number, reach: number): RoadHit | null {
-  const cx = Math.floor(x / ROADS.cellMetres), cz = Math.floor(z / ROADS.cellMetres);
-  const rings = Math.ceil(reach / ROADS.cellMetres);
-  let best: { road: Road; index: number; d2: number } | null = null;
-  for (let dx = -rings; dx <= rings; dx++) {
-    for (let dz = -rings; dz <= rings; dz++) {
-      const list = index.cells.get(cellKey(cx + dx, cz + dz));
-      if (!list) continue;
-      for (const [r, i] of list) {
-        const road = index.roads[r];
-        const sample = road?.samples[i];
-        if (!road || !sample) continue;
-        const d2 = (sample.x - x) ** 2 + (sample.z - z) ** 2;
-        if (d2 > reach * reach) continue;
-        if (!best || d2 < best.d2 - 1e-9 || (Math.abs(d2 - best.d2) <= 1e-9 && road.halfWidth > best.road.halfWidth)) best = { road, index: i, d2 };
+  const grid = packRoadIndex(index);
+  const cellSize = ROADS.cellMetres;
+  const cx = Math.floor(x / cellSize), cz = Math.floor(z / cellSize);
+  const rings = Math.ceil(reach / cellSize);
+  const reach2 = reach * reach;
+  let bestRoad: Road | null = null;
+  let bestIndex = 0;
+  let bestD2 = Number.POSITIVE_INFINITY;
+  let bestCellX = 0;
+  let bestCellZ = 0;
+  let limitD2 = reach2;
+
+  const scanCell = (cellX: number, cellZ: number, gdx: number, gdz: number): void => {
+    if (gdx * gdx + gdz * gdz > limitD2) return;
+    const cell = grid.cells.get(cellKey(cellX, cellZ));
+    if (!cell) return;
+    const cdx = x < cell.minX ? cell.minX - x : x > cell.maxX ? x - cell.maxX : 0;
+    const cdz = z < cell.minZ ? cell.minZ - z : z > cell.maxZ ? z - cell.maxZ : 0;
+    if (cdx * cdx + cdz * cdz > limitD2) return;
+    const { xs, zs, roads, indices } = cell;
+    for (let k = 0; k < xs.length; k++) {
+      const sdx = (xs[k] ?? 0) - x;
+      const sdz = (zs[k] ?? 0) - z;
+      const d2 = sdx * sdx + sdz * sdz;
+      if (d2 > reach2) continue;
+      const road = roads[k];
+      if (!road) continue;
+      const tied = bestRoad !== null && Math.abs(d2 - bestD2) <= ROADS.tieMetres2;
+      const earlierCell = cellX < bestCellX || (cellX === bestCellX && cellZ < bestCellZ);
+      if (!bestRoad || (tied ? road.halfWidth > bestRoad.halfWidth || (road.halfWidth === bestRoad.halfWidth && earlierCell) : d2 < bestD2)) {
+        bestRoad = road;
+        bestCellX = cellX;
+        bestCellZ = cellZ;
+        bestIndex = indices[k] ?? 0;
+        bestD2 = d2;
+        const nextLimit = d2 + ROADS.tieMetres2;
+        if (nextLimit < limitD2) limitD2 = nextLimit;
+      }
+    }
+  };
+
+  scanCell(cx, cz, 0, 0);
+  for (let ring = 1; ring <= rings; ring++) {
+    for (let dx = -ring; dx <= ring; dx++) {
+      const cellX = cx + dx;
+      const gdx = dx < 0 ? x - (cellX + 1) * cellSize : dx > 0 ? cellX * cellSize - x : 0;
+      const stepZ = Math.abs(dx) === ring ? 1 : ring * 2;
+      for (let dz = -ring; dz <= ring; dz += stepZ) {
+        const cellZ = cz + dz;
+        const gdz = dz < 0 ? z - (cellZ + 1) * cellSize : dz > 0 ? cellZ * cellSize - z : 0;
+        scanCell(cellX, cellZ, gdx, gdz);
       }
     }
   }
-  if (!best) return null;
-  const sample = roadSample(best.road, best.index);
-  return { road: best.road, index: best.index, distance: Math.sqrt(best.d2), lateral: (x - sample.x) * sample.nx + (z - sample.z) * sample.nz };
+  if (!bestRoad) return null;
+  const sample = roadSample(bestRoad, bestIndex);
+  return { road: bestRoad, index: bestIndex, distance: Math.sqrt(bestD2), lateral: (x - sample.x) * sample.nx + (z - sample.z) * sample.nz };
+}
+
+function checkRoadCell(cell: PackedRoadCell, x: number, z: number, margin: number): Road | null {
+  const maxR = cell.maxReach + margin;
+  if (maxR >= 0) {
+    const cdx = x < cell.minX ? cell.minX - x : x > cell.maxX ? x - cell.maxX : 0;
+    const cdz = z < cell.minZ ? cell.minZ - z : z > cell.maxZ ? z - cell.maxZ : 0;
+    if (cdx * cdx + cdz * cdz > maxR * maxR) return null;
+  }
+  const { xs, zs, roads, reaches } = cell;
+  for (let k = 0; k < xs.length; k++) {
+    const sdx = (xs[k] ?? 0) - x;
+    const sdz = (zs[k] ?? 0) - z;
+    const r = (reaches[k] ?? 0) + margin;
+    if (sdx * sdx + sdz * sdz <= r * r) return roads[k] ?? null;
+  }
+  return null;
 }
 
 export function onAnyRoad(index: RoadIndex, x: number, z: number, margin = 0): Road | null {
-  const cx = Math.floor(x / ROADS.cellMetres), cz = Math.floor(z / ROADS.cellMetres);
+  const grid = packRoadIndex(index);
+  const cellSize = ROADS.cellMetres;
+  const cx = Math.floor(x / cellSize), cz = Math.floor(z / cellSize);
+  const globalR = grid.maxReach + margin;
+  const pruneGlobal = globalR >= 0;
+  const globalR2 = globalR * globalR;
   for (let dx = -1; dx <= 1; dx++) {
+    const cellX = cx + dx;
+    const gdx = dx < 0 ? x - (cellX + 1) * cellSize : dx > 0 ? cellX * cellSize - x : 0;
+    const gdx2 = gdx * gdx;
+    if (pruneGlobal && gdx2 > globalR2) continue;
     for (let dz = -1; dz <= 1; dz++) {
-      const list = index.cells.get(cellKey(cx + dx, cz + dz));
-      if (!list) continue;
-      for (const [r, i] of list) {
-        const road = index.roads[r];
-        const sample = road?.samples[i];
-        if (!road || !sample) continue;
-        const reach = road.halfWidth + ROADS.kerbWidth + margin;
-        if ((sample.x - x) ** 2 + (sample.z - z) ** 2 <= reach * reach) return road;
-      }
+      const cellZ = cz + dz;
+      const gdz = dz < 0 ? z - (cellZ + 1) * cellSize : dz > 0 ? cellZ * cellSize - z : 0;
+      if (pruneGlobal && gdx2 + gdz * gdz > globalR2) continue;
+      const cell = grid.cells.get(cellKey(cellX, cellZ));
+      if (!cell) continue;
+      const hit = checkRoadCell(cell, x, z, margin);
+      if (hit) return hit;
     }
   }
   return null;

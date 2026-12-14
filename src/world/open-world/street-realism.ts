@@ -322,8 +322,9 @@ export function buildStreetRealism(world: World) {
     const cloth = base.clone().multiply(new THREE.Matrix4().makeTranslation(STREET_REALISM.flagWidth / 2 + 0.04, STREET_REALISM.flagPoleHeight - STREET_REALISM.flagHeight / 2 - 0.18, 0));
     flagsByVariant[f.variant % 4]?.push(cloth);
   }
-  group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.045, 0.068, STREET_REALISM.flagPoleHeight, 10), galvMat, flagPoles, 'Coastal flagpoles', true, undefined, true), plan.flags));
-  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.84, 0.036, 0.036), galvMat, flagArms, 'Coastal flag crossarms', false, undefined, true), plan.flags));
+  const flagMetal = galvMat.clone();
+  group.add(moving.batch(instanced(new THREE.CylinderGeometry(0.045, 0.068, STREET_REALISM.flagPoleHeight, 10), flagMetal, flagPoles, 'Coastal flagpoles', true, undefined, true), plan.flags));
+  group.add(moving.batch(instanced(new THREE.BoxGeometry(0.84, 0.036, 0.036), flagMetal, flagArms, 'Coastal flag crossarms', false, undefined, true), plan.flags));
   const flagGeo = new THREE.PlaneGeometry(STREET_REALISM.flagWidth, STREET_REALISM.flagHeight, 12, 5);
   flagsByVariant.forEach((list, variant) => {
     if (list.length === 0) return;

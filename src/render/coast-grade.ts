@@ -12,7 +12,7 @@ const COAST_GRADE = {
   saturation: 1.06,
 } as const;
 
-const grade = `vec3 coastGrade(vec3 rgb) {
+export const COAST_GRADE_GLSL = `vec3 coastGrade(vec3 rgb) {
   const vec3 weights = vec3(0.2126, 0.7152, 0.0722);
   float y = dot(rgb, weights);
   float toe = 1.0 - smoothstep(${COAST_GRADE.toe.join(', ')}, y);
@@ -39,7 +39,7 @@ const GRADED_TONE_MAP = 'coastGrade(AgXToneMapping(gl_FragColor.rgb))';
 export function coastGradedOutput(): OutputPass {
   const output = new OutputPass();
   const shader = output.material.fragmentShader
-    .replace('void main()', `${grade}\nvoid main()`)
+    .replace('void main()', `${COAST_GRADE_GLSL}\nvoid main()`)
     .replace(TONE_MAP_ANCHOR, GRADED_TONE_MAP);
   if (!shader.includes(GRADED_TONE_MAP)) {
     throw new Error('coast grade: OutputPass shader no longer contains the AgX tone-map anchor');

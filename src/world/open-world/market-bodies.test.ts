@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { knockLoose } from '../../../sim/world/loose-props.ts';
+import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildWorld } from '../../../sim/world/world.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
+import { marketBodies } from './market-bodies.ts';
+import { loosePoseMatrix, looseRestMatrix } from './loose-prop-pose.ts';
+
+test('a knocked store fixture moves on screen even though the store around it is frozen', () => {
+  const world = buildWorld(MALIBU);
+  const plan = world.grocery;
+  assert.ok(plan);
+  const [entry] = plan.bodies;
+  assert.ok(entry);
+  const [spot, prop] = entry;
+  const bodies = marketBodies(world, plan);
+  const fixture = new THREE.Object3D();
+  looseRestMatrix(prop, new THREE.Matrix4()).decompose(fixture.position, fixture.quaternion, fixture.scale);
+  const store = new THREE.Group();
+  store.add(bodies.single(fixture, spot));
+  freezeStaticTransforms(store);
+  const motion = knockLoose(prop, 6, 0, -1, 0, 6);
+  world.looseMotions.set(prop, { ...motion, x: motion.x + 3 });
+  bodies.update();
+  store.updateMatrixWorld();
+  const expected = loosePoseMatrix(prop, world.looseMotions.get(prop), new THREE.Matrix4());
+  expected.elements.forEach((value, i) => assert.ok(Math.abs(value - (fixture.matrixWorld.elements[i] ?? NaN)) < 0.001));
+  assert.ok(fixture.matrixWorld.elements[12] - prop.x > 2);
+});

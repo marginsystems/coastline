@@ -21,7 +21,7 @@ import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { instanceViews } from './instance-views.ts';
 import type { Stage } from '../../render/stage.ts';
-import { buildStreetLamps, type StreetLamps } from '../coast/lamps.ts';
+import { buildTownStreetLamps } from '../coast/lamps.ts';
 import { type LineSegment, type ThinLines, thinLines } from '../coast/thin-line.ts';
 import { oceanSurface } from '../ocean.ts';
 import { seededRandom } from '../random.ts';
@@ -524,26 +524,21 @@ export function buildRamps(world: World): { group: THREE.Group; overlays: THREE.
 export { lampClearsCrossings } from '../../../sim/world/town-fixtures.ts';
 
 export function buildLamps(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(day: number, seconds: number, rain: number): void } {
-  const group = new THREE.Group();
-  const overlays: THREE.Object3D[] = [];
-  const wiring: StreetLamps[] = [];
-  const locations = new Map<World['lampPosts'][number], { lamps: StreetLamps; index: number }>();
-  for (const row of world.lampRows) {
-    const lamps = buildStreetLamps(roadTrack(row.road), row.lamps, row.lamps.map((lamp) => lamp.profile), TOWN.curbHeight);
-    group.add(lamps.group);
-    overlays.push(...lamps.overlays);
-    wiring.push(lamps);
-    row.lamps.forEach((lamp, index) => locations.set(lamp, { lamps, index }));
-  }
+  const lamps = buildTownStreetLamps(
+    world.lampRows.map((row) => ({
+      track: roadTrack(row.road),
+      spots: row.lamps,
+      profiles: row.lamps.map((lamp) => lamp.profile),
+    })),
+    TOWN.curbHeight,
+  );
   return {
-    group, overlays,
+    group: lamps.group,
+    overlays: lamps.overlays,
     update(day, seconds, rain) {
       const night = 1 - day;
-      for (const [lamp, fall] of world.lampFalls) {
-        const location = locations.get(lamp);
-        if (location) location.lamps.setFall(location.index, fall);
-      }
-      for (const lamps of wiring) lamps.setOutput(night, seconds, rain);
+      for (const [lamp, fall] of world.lampFalls) lamps.setFall(lamp, fall);
+      lamps.setOutput(night, seconds, rain);
     },
   };
 }
@@ -630,9 +625,16 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   for (const receiver of [gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
     receiveBuildingSun(receiver);
   }
-  for (const staticPart of [roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group, hillOutcrops, delineators, redCurbs.group, streetRealism.group]) {
+  for (const staticPart of [
+    roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group,
+    hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
+    hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,
+    beachfront.group, streets.group, shrubs.group, planters.group, surfRacks.group, beachProps.group,
+    beachSigns.group, trashBarrels.group, palms.group,
+  ]) {
     freezeStaticTransforms(staticPart);
   }
+  if (townTrees) freezeStaticTransforms(townTrees.group);
   const atmosphere: TownWeather = townWeather(0);
   let elapsed = 0;
   let lightingDay = atmosphere.day;
@@ -783,4 +785,3 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
     streetRealism: buildStreetRealism(world),
   });
 }
-

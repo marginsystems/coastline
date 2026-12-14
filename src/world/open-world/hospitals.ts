@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WARD, type Hospital } from '../../../sim/world/hospital.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { createCrowd, loadCast } from './civilian.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 
@@ -152,13 +153,16 @@ function furnish(ward: Hospital) {
     group.add(door);
     return { side, door };
   });
-  return { group, doors, ward };
+  return { group, doors, ward, lastSlide: -1 };
 }
 
 export function buildHospitals(world: World) {
   const group = new THREE.Group(), C = DESIGN;
   const rooms = Array.from(world.hospitals.values(), furnish);
-  for (const room of rooms) group.add(room.group);
+  for (const room of rooms) {
+    group.add(room.group);
+    freezeStaticTransforms(room.group);
+  }
   let staff: ReturnType<typeof createCrowd> | undefined;
   void whenBootSettled().then(() => loadCast()).then((cast) => { staff = createCrowd(cast, group); });
   return {
@@ -171,7 +175,14 @@ export function buildHospitals(world: World) {
         room.group.visible = distance < C.visible;
         if (distance > C.close) continue;
         const slide = 1 - THREE.MathUtils.smoothstep(distance, 2.1, 4.4);
-        for (const { side, door } of room.doors) door.position.set(side * (WARD.opening / 2 + slide * C.slide), 0, C.trackZ);
+        if (slide !== room.lastSlide) {
+          room.lastSlide = slide;
+          for (const { side, door } of room.doors) {
+            door.position.set(side * (WARD.opening / 2 + slide * C.slide), 0, C.trackZ);
+            door.updateMatrix();
+            door.updateMatrixWorld(true);
+          }
+        }
         for (const person of C.staff) {
           const ped = { x: ward.x + person.x, y: WARD.floor, z: ward.z + person.z, yaw: person.yaw, stride: 0, walking: false, waiting: true };
           staff?.next(person.seed).pose(ped, person.seed, person.role, time, 0, 0, distance, person.size);

@@ -1,10 +1,12 @@
 import { boardFinish, boardRow, surfboardGeometry } from './surfboard-shapes.ts';
+import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { rigidFixture } from './instance-views.ts';
 import { cedarFinish, cedarStand } from './cedar-stand.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { SURF_RACK_PROPS } from '../../../sim/world/malibu-surf-props.ts';
 
@@ -38,22 +40,31 @@ export function buildMalibuSurfRacks(world: World) {
   let lastX = Infinity;
   let lastZ = Infinity;
 
+  const active: { readonly index: number; readonly key: number }[] = [];
+
   const refresh = (x: number, z: number): void => {
     if (Math.hypot(x - lastX, z - lastZ) < SURF_RACK_PROPS.refreshMetres && !moving.crossedRange(owners, x, z, SURF_RACK_PROPS.drawReach)) return;
     lastX = x;
     lastZ = z;
     moving.clear();
+    active.length = 0;
     const reachSq = SURF_RACK_PROPS.drawReach * SURF_RACK_PROPS.drawReach;
+    for (let i = 0; i < spots.length; i++) {
+      const spot = spots[i];
+      if (!spot) continue;
+      const current = world.looseMotions.get(spot.prop) ?? spot;
+      if ((current.x - x) ** 2 + (current.z - z) ** 2 > reachSq) continue;
+      active.push({ index: i, key: shadowDistance(current.x - x, spot.y, current.z - z) });
+    }
+    active.sort((a, b) => a.key - b.key);
     for (const mesh of meshes) {
       const palette = mesh === boards ? boardTints : tints;
       let count = 0;
-      for (let i = 0; i < spots.length; i++) {
-        const spot = spots[i];
-        const matrix = matrices[i];
-        const tint = palette[i];
+      for (const entry of active) {
+        const spot = spots[entry.index];
+        const matrix = matrices[entry.index];
+        const tint = palette[entry.index];
         if (!spot || !matrix || !tint) continue;
-        const current = world.looseMotions.get(spot.prop) ?? spot;
-        if ((current.x - x) ** 2 + (current.z - z) ** 2 > reachSq) continue;
         mesh.setMatrixAt(count, matrix);
         moving.bind(spot.prop, mesh, count);
         mesh.setColorAt(count, tint);
@@ -61,9 +72,17 @@ export function buildMalibuSurfRacks(world: World) {
       }
       mesh.count = count;
       mesh.visible = count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (mesh.visible) mesh.computeBoundingSphere();
+      if (count > 0) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) {
+          mesh.instanceColor.clearUpdateRanges();
+          mesh.instanceColor.addUpdateRange(0, count * 3);
+          mesh.instanceColor.needsUpdate = true;
+        }
+        mesh.computeBoundingSphere();
+      }
     }
   };
 
@@ -76,9 +95,11 @@ export function buildMalibuSurfRacks(world: World) {
     for (const mesh of [boards, stands]) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      limitShadowTail(mesh, SHADOW_TAIL.prop);
       mesh.layers.set(UNREFLECTED_LAYER);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       group.add(rigidFixture(mesh));
+      freezeStaticTransforms(mesh);
       meshes.push(mesh);
     }
     receiveBuildingSun(group);

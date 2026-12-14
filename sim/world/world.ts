@@ -439,8 +439,10 @@ export function surfaceAt(world: World, x: number, z: number): Surface {
 }
 
 export function rampHeight(ramp: RampSpec, x: number, z: number): number {
-  const fx = Math.sin(ramp.yaw), fz = Math.cos(ramp.yaw);
   const dx = x - ramp.x, dz = z - ramp.z;
+  const reach = (ramp.width + ramp.length) * 0.5;
+  if (Math.abs(dx) > reach || Math.abs(dz) > reach) return 0;
+  const fx = Math.sin(ramp.yaw), fz = Math.cos(ramp.yaw);
   const along = dx * fx + dz * fz, across = dx * fz - dz * fx;
   if (Math.abs(across) > ramp.width / 2 || along < -ramp.length / 2 || along > ramp.length / 2) return 0;
   return ramp.height * (along / ramp.length + 0.5);

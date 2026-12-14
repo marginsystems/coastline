@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { World } from '../../sim/world/world.ts';
 import { loosePoseMatrix } from '../world/open-world/loose-prop-pose.ts';
@@ -83,6 +84,7 @@ export function createSpeedTrapVisuals(world: World): SpeedTrapVisuals {
       transparent: true,
       opacity: 0.92,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
     const haloMat = new THREE.MeshBasicMaterial({
       map: glow,
@@ -92,6 +94,7 @@ export function createSpeedTrapVisuals(world: World): SpeedTrapVisuals {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
 
     const lensFront = new THREE.Mesh(lensGeo, lensMat);
@@ -123,6 +126,8 @@ export function createSpeedTrapVisuals(world: World): SpeedTrapVisuals {
     flashTimers.push(0);
   }
 
+  freezeStaticTransforms(group);
+
   return {
     group,
     overlays,
@@ -136,7 +141,7 @@ export function createSpeedTrapVisuals(world: World): SpeedTrapVisuals {
         const motion = owner && world.looseMotions.get(owner);
         if (owner && unit && motion) {
           loosePoseMatrix(owner, motion, unit.matrix);
-          unit.matrixWorldNeedsUpdate = true;
+          unit.updateMatrixWorld(true);
         }
         const mat = lensMats[i];
         const halo = haloMats[i];

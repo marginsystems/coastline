@@ -1,5 +1,6 @@
 import { rigidFixture } from './instance-views.ts';
 import { propInstances } from './prop-instances.ts';
+import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -66,25 +67,38 @@ function batch(name: string, geometry: THREE.BufferGeometry, material: THREE.Mat
   return { mesh, placed, attributes };
 }
 
+function uploadRange(attr: THREE.BufferAttribute | THREE.InstancedBufferAttribute, count: number): void {
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, count * attr.itemSize);
+  attr.needsUpdate = true;
+}
+
 function refresh(world: World, { mesh, placed, attributes }: Batch, x: number, z: number, reach: number, moving: ReturnType<typeof propInstances>): void {
-  let count = 0;
+  const ordered: { readonly item: Placed; readonly key: number }[] = [];
   for (const item of placed) {
     const current = (item.prop && world.looseMotions.get(item.prop)) ?? item;
     if ((current.x - x) ** 2 + (current.z - z) ** 2 > reach * reach) continue;
+    ordered.push({ item, key: shadowDistance(current.x - x, 0, current.z - z) });
+  }
+  ordered.sort((a, b) => a.key - b.key);
+  let count = 0;
+  for (const { item } of ordered) {
     mesh.setMatrixAt(count, item.matrix);
     if (item.prop) moving.bind(item.prop, mesh, count);
     if (item.colour) mesh.setColorAt(count, item.colour);
     attributes.forEach((attribute, a) => {
       const values = item.attributes?.[a] ?? [];
       values.forEach((value, k) => attribute.array[count * attribute.itemSize + k] = value);
-      attribute.needsUpdate = true;
     });
     count++;
   }
   mesh.count = count;
   mesh.visible = count > 0;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  if (count > 0) {
+    uploadRange(mesh.instanceMatrix, count);
+    if (mesh.instanceColor) uploadRange(mesh.instanceColor, count);
+    for (const attribute of attributes) uploadRange(attribute, count);
+  }
 }
 
 function awningPlacements(units: readonly ShopUnit[]): Placed[] {
@@ -222,6 +236,7 @@ export function buildShopStreet(world: World) {
   );
   for (const item of batches) {
     item.mesh.castShadow = item !== awnings && item !== blades;
+    if (item.mesh.castShadow) limitShadowTail(item.mesh, SHADOW_TAIL.prop);
     if (!item.attributes.length) rigidFixture(item.mesh);
     group.add(item.mesh);
   }
@@ -258,7 +273,7 @@ export function buildShopStreet(world: World) {
       stiles.setMatrixAt(pane * frames + 3, at(spot.x, floor + height - top / 2, spot.z, door.yaw, [clear, top, depth]));
     }
   };
-  let lastX = Infinity, lastZ = Infinity, lastSeconds = 0;
+  let lastX = Infinity, lastZ = Infinity, lastSeconds = 0, doorsDirty = true;
   const nearDoors: typeof doors = [];
   return {
     group,
@@ -280,17 +295,31 @@ export function buildShopStreet(world: World) {
         for (const entry of doors) {
           if ((entry.door.x - x) ** 2 + (entry.door.z - z) ** 2 < SHOP_STREET.doorReach ** 2) nearDoors.push(entry);
         }
+        doorsDirty = true;
       }
       moving.update();
-      nearDoors.forEach(({ door, state }, index) => {
+      let anyDoorChanged = doorsDirty;
+      for (let index = 0; index < nearDoors.length; index++) {
+        const entry = nearDoors[index];
+        if (!entry) continue;
+        const { door, state } = entry;
+        const prevOpen = state.open;
         const sensor = faceToWorld(door.unit.face, door.u, SHOP_DOOR.sensorOutset);
         stepShopDoor(state, Math.hypot(sensor.x - x, sensor.z - z), dt);
-        placeDoor(door, state, index);
-      });
-      panes.count = nearDoors.length * 2;
-      stiles.count = panes.count * SHOP_STREET.slider.frames;
-      panes.instanceMatrix.needsUpdate = true;
-      stiles.instanceMatrix.needsUpdate = true;
+        if (doorsDirty || state.open !== prevOpen) {
+          placeDoor(door, state, index);
+          anyDoorChanged = true;
+        }
+      }
+      if (anyDoorChanged) {
+        panes.count = nearDoors.length * 2;
+        stiles.count = panes.count * SHOP_STREET.slider.frames;
+        panes.visible = panes.count > 0;
+        stiles.visible = stiles.count > 0;
+        if (panes.visible) uploadRange(panes.instanceMatrix, panes.count);
+        if (stiles.visible) uploadRange(stiles.instanceMatrix, stiles.count);
+        doorsDirty = false;
+      }
     },
   };
 }

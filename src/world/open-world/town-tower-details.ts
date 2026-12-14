@@ -108,7 +108,10 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
       lifts.instanceMatrix.needsUpdate = layout.lifts.length > 0;
       layout.cranes.forEach(({ turn, phase }, index) => {
         const boom = booms[index];
-        if (boom) boom.rotation.y = turn + (towerMotion(seconds, crane.period, phase, crane.dwell) - 0.5) * crane.rotate;
+        if (!boom) return;
+        boom.rotation.y = turn + (towerMotion(seconds, crane.period, phase, crane.dwell) - 0.5) * crane.rotate;
+        boom.updateMatrix();
+        boom.updateMatrixWorld(true);
       });
     },
   };

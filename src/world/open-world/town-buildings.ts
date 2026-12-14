@@ -703,9 +703,9 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
           const clearance = BUILDINGS.facadeShardClearance;
           burst.mesh.position.set(hit.x - nz * u + nx * clearance, bottom, hit.z + nx * u + nz * clearance);
           burst.mesh.rotation.y = pane.yaw;
+          burst.mesh.updateMatrix(); burst.mesh.updateMatrixWorld(true);
           burst.start = seconds;
-          burst.width = width;
-          burst.height = height;
+          burst.width = width; burst.height = height;
           burst.impact = {
             u,
             y: hit.y - bottom,

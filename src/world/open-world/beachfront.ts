@@ -20,7 +20,9 @@ import { foldParasols, parasolGeometry } from './cafe-parasol.ts';
 import { beachSignFace, beachTimber } from './beach-timber.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
+import { sectors } from './visibility.ts';
 
+const SECTOR = { wood: 320, agave: 240 } as const;
 const SEAT = { clearance: 0.012, samples: 6, boxHalfHeight: 0.5, pebbleHalfHeight: 0.4253 } as const;
 
 const LOT = {
@@ -180,7 +182,7 @@ function mountSign(group: THREE.Group, moving: ReturnType<typeof propInstances>,
   sign.matrixAutoUpdate = false;
   moving.link(prop, (delta) => {
     sign.matrix.multiplyMatrices(delta, rest);
-    sign.matrixWorldNeedsUpdate = true;
+    sign.updateMatrixWorld(true);
   });
   group.add(sign);
 }
@@ -411,17 +413,26 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   const slabs = seated(pavers, sandHeight, false, SEAT.boxHalfHeight, LOT.yardSink);
   const ground = batch('Beachfront pavers and planters', slabs, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
   const cedar = beachTimber();
-  const wood = batch('Weathered decks and privacy screens', timber, cedar);
+  const deckGeo = new THREE.BoxGeometry();
+  const woodMeshes = sectors(timber, SECTOR.wood).map((cell) => {
+    const mesh = batch('Weathered decks and privacy screens', cell, cedar, deckGeo);
+    bindPieces(moving, cell, mesh);
+    if (cell.some((piece) => piece.prop !== undefined) && mesh.boundingSphere) mesh.boundingSphere.radius += LOOSE_PROPS.reach;
+    return mesh;
+  });
   group.add(buildPierRails(world.scenery.pier, moving, cedar));
   const fittings = batch('Beachfront utility fittings', hardware, new THREE.MeshStandardMaterial({ roughness: 0.76 }));
   const shrubs = shrubBatch(plants);
   bindPieces(moving, slabs, ground);
-  bindPieces(moving, timber, wood);
   bindPieces(moving, hardware, fittings);
   bindPieces(moving, plants, shrubs);
-  const verge = batch('Garden agaves', agaves, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), coastalRosette());
-  verge.castShadow = true;
-  group.add(verge);
+  const agaveMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
+  const agaveGeo = coastalRosette();
+  for (const cell of sectors(agaves, SECTOR.agave)) {
+    const verge = batch('Garden agaves', cell, agaveMat, agaveGeo);
+    verge.castShadow = true;
+    group.add(verge);
+  }
   const yardBeds = batch('Coastal planting beds', yard, new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 1, 2), roughness: 0.97, normalScale: new THREE.Vector2(0.45, 0.45) }));
   const cobbles = batch('Shingle above high water', seated(stones, sandHeight, false, SEAT.pebbleHalfHeight), new THREE.MeshStandardMaterial({ ...surfaceMaps('rock'), roughness: 0.93 }),
     new THREE.IcosahedronGeometry(0.5, 0));
@@ -430,7 +441,7 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   const binMesh = batch('Beachfront refuse bins', bins.flatMap(({ pieces }) => pieces), new THREE.MeshStandardMaterial({ roughness: 0.76 }));
   binMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   if (binMesh.boundingSphere) binMesh.boundingSphere.radius += LOOSE_PROPS.reach;
-  group.add(ground, wood, fittings, binMesh, shrubs, yardBeds, cobbles);
+  group.add(ground, ...woodMeshes, fittings, binMesh, shrubs, yardBeds, cobbles);
   let first = 0;
   for (const { prop, pieces } of bins) {
     for (let i = 0; i < pieces.length; i++) moving.bind(prop, binMesh, first + i);

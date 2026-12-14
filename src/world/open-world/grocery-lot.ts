@@ -231,11 +231,13 @@ function pylon(plan: GroceryPlan, moving: MarketBodies): THREE.Object3D[] {
   const p = L.pylon;
   const [cw, ch, cd] = p.cabinet;
   const frame = standard(p.frame, 0.6, 0.3);
-  const posts = spanMesh([-1, 1].map((side): Span => {
-    const x = spot.x + side * (cw / 2 - p.post);
-    return [x - p.post / 2, x + p.post / 2, 0, spot.height, spot.z - p.post / 2, spot.z + p.post / 2];
-  }), frame, 'Saltgrass pylon posts');
-  const cabinet = spanMesh([[spot.x - cw / 2, spot.x + cw / 2, p.lift, p.lift + ch, spot.z - cd / 2, spot.z + cd / 2]], frame, 'Saltgrass pylon cabinet');
+  const posts = spanMesh([
+    ...[-1, 1].map((side): Span => {
+      const x = spot.x + side * (cw / 2 - p.post);
+      return [x - p.post / 2, x + p.post / 2, 0, spot.height, spot.z - p.post / 2, spot.z + p.post / 2];
+    }),
+    [spot.x - cw / 2, spot.x + cw / 2, p.lift, p.lift + ch, spot.z - cd / 2, spot.z + cd / 2],
+  ], frame, 'Saltgrass pylon posts');
   const face = canvasTexture(256, 256, (paint) => {
     paint.fillStyle = p.face;
     paint.fillRect(0, 0, 256, 256);
@@ -259,7 +261,7 @@ function pylon(plan: GroceryPlan, moving: MarketBodies): THREE.Object3D[] {
     plane.name = 'Saltgrass pylon face';
     return plane;
   });
-  return [moving.batch(posts, [spot]), moving.batch(cabinet, [spot]), ...sides.map((side) => moving.single(side, spot))];
+  return [moving.batch(posts, [spot]), ...sides.map((side) => moving.single(side, spot))];
 }
 
 export interface GroceryLot {

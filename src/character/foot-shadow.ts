@@ -48,6 +48,10 @@ export function createFootShadow(scene: THREE.Scene, root: THREE.Object3D, textu
         p.z += Math.cos(yaw) * CONTACT.forward;
       }
     },
+    hide() {
+      body.visible = false;
+      for (const { mesh } of feet) mesh.visible = false;
+    },
     dispose() {
       for (const { mesh } of feet) {
         scene.remove(mesh);

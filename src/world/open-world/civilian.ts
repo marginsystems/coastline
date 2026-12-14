@@ -12,6 +12,8 @@ import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
 import { twoBoneIK, type LimbBones } from '../../character/ik.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { minSkinnedLocalY, packSkinSamples, type PackedSkinSamples } from '../../character/surface-contact.ts';
+import { createRestingGroup } from '../../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../../three-kit/pose-once.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
@@ -91,9 +93,9 @@ export function loadCast(): Promise<Cast> {
   return loading;
 }
 
-const shoeSamples = new WeakMap<THREE.BufferGeometry, number[]>();
+const shoeSamples = new WeakMap<THREE.BufferGeometry, PackedSkinSamples>();
 
-function soles(geometry: THREE.BufferGeometry) {
+function soles(geometry: THREE.BufferGeometry): PackedSkinSamples {
   const cached = shoeSamples.get(geometry);
   if (cached) return cached;
   const positions = geometry.getAttribute('position');
@@ -104,9 +106,9 @@ function soles(geometry: THREE.BufferGeometry) {
     const prev = samples.get(key);
     if (prev === undefined || positions.getY(i) < positions.getY(prev)) samples.set(key, i);
   }
-  const indices = [...samples.values()];
-  shoeSamples.set(geometry, indices);
-  return indices;
+  const packed = packSkinSamples(geometry, [...samples.values()]);
+  shoeSamples.set(geometry, packed);
+  return packed;
 }
 
 function createUniform() {
@@ -149,11 +151,13 @@ function createUniform() {
   return { group, scope };
 }
 
+const CHARACTER_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 2.4);
+const RECESSED_FACIAL_MESH = /^(Eyes|Eyebrows)$/;
+
 function createCivilian(cast: Cast, frame: Frame) {
-  const root = new THREE.Group();
+  const root = createRestingGroup('Coastline resident');
   const model = cloneSkinned(cast[frame]);
   root.add(model);
-  root.name = 'Coastline resident';
   const patterns = new Map<THREE.MeshStandardMaterial, THREE.Texture | null>();
   const parts: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   model.traverse((mesh) => {
@@ -161,8 +165,10 @@ function createCivilian(cast: Cast, frame: Frame) {
     mesh.material = mesh.material.clone();
     makeCharacterReadable(mesh.material);
     patterns.set(mesh.material, mesh.material.map);
-    mesh.frustumCulled = false;
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.boundingSphere = CHARACTER_BOUNDS;
+    mesh.frustumCulled = true;
+    mesh.castShadow = !RECESSED_FACIAL_MESH.test(mesh.name);
+    mesh.receiveShadow = true;
     mesh.layers.set(UNREFLECTED_LAYER);
     const shared = parts[0]?.skeleton;
     if (shared) mesh.skeleton = shared;
@@ -178,7 +184,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   };
   const head = joint('head'), hip = joint('hips');
   const shoes = parts.find((part) => part.name === 'Footwear');
-  const samples = shoes ? soles(shoes.geometry) : [];
+  const samples = shoes ? soles(shoes.geometry) : null;
   const chest = joint('spine003');
   let insignia: ReturnType<typeof createUniform> | undefined;
   const legs = (['L', 'R'] as const).map((side) => ({
@@ -301,7 +307,7 @@ function createCivilian(cast: Cast, frame: Frame) {
             leg.end.updateMatrixWorld(true);
           });
         }
-        for (const index of samples) floor = Math.min(floor, shoes.getVertexPosition(index, point).y * model.scale.y);
+        if (samples) floor = Math.min(floor, minSkinnedLocalY(shoes, samples, point) * model.scale.y);
       } else {
         for (const leg of legs) {
           floor = Math.min(floor, root.worldToLocal(leg.end.getWorldPosition(point)).y - CAST.heel,

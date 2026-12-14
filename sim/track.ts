@@ -155,16 +155,124 @@ export function frameAlong(track: Track, distance: number, into: TrackFrame): Tr
   return into;
 }
 
+const TRACK_CHUNKS = {
+  stride: 32,
+} as const;
+
+interface TrackLookup {
+  readonly xs: Float64Array;
+  readonly zs: Float64Array;
+  readonly chunkCount: number;
+  readonly minX: Float64Array;
+  readonly maxX: Float64Array;
+  readonly minZ: Float64Array;
+  readonly maxZ: Float64Array;
+  readonly scratchD2: Float64Array;
+}
+
+const trackLookups = new WeakMap<Track, TrackLookup>();
+
+function lookupFor(track: Track): TrackLookup {
+  const existing = trackLookups.get(track);
+  if (existing) return existing;
+  const samples = track.samples;
+  const n = samples.length;
+  const xs = new Float64Array(n);
+  const zs = new Float64Array(n);
+  const stride = TRACK_CHUNKS.stride;
+  const chunkCount = Math.ceil(n / stride);
+  const minX = new Float64Array(chunkCount);
+  const maxX = new Float64Array(chunkCount);
+  const minZ = new Float64Array(chunkCount);
+  const maxZ = new Float64Array(chunkCount);
+  for (let c = 0; c < chunkCount; c++) {
+    const start = c * stride;
+    const end = Math.min(n, start + stride);
+    let lx = Number.POSITIVE_INFINITY, hx = Number.NEGATIVE_INFINITY;
+    let lz = Number.POSITIVE_INFINITY, hz = Number.NEGATIVE_INFINITY;
+    for (let i = start; i < end; i++) {
+      const s = samples[i];
+      if (!s) continue;
+      xs[i] = s.x;
+      zs[i] = s.z;
+      if (s.x < lx) lx = s.x;
+      if (s.x > hx) hx = s.x;
+      if (s.z < lz) lz = s.z;
+      if (s.z > hz) hz = s.z;
+    }
+    minX[c] = lx;
+    maxX[c] = hx;
+    minZ[c] = lz;
+    maxZ[c] = hz;
+  }
+  const built: TrackLookup = { xs, zs, chunkCount, minX, maxX, minZ, maxZ, scratchD2: new Float64Array(chunkCount) };
+  trackLookups.set(track, built);
+  return built;
+}
+
 export function locate(track: Track, x: number, z: number, hint: number | null): TrackLocation {
   const n = track.samples.length;
-  let best = 0, bestDistance = Number.POSITIVE_INFINITY;
-  const consider = (i: number): void => {
-    const sample = sampleAt(track, i);
-    const d = (x - sample.x) ** 2 + (z - sample.z) ** 2;
-    if (d < bestDistance) { bestDistance = d; best = mod(i, n); }
-  };
-  if (hint === null) for (let i = 0; i < n; i++) consider(i);
-  else for (let k = -LOCATE_WINDOW; k <= LOCATE_WINDOW; k++) consider(hint + k);
+  const lookup = lookupFor(track);
+  const { xs, zs } = lookup;
+  let best = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  if (hint === null) {
+    const { chunkCount, minX, maxX, minZ, maxZ, scratchD2 } = lookup;
+    const stride = TRACK_CHUNKS.stride;
+    let seedChunk = 0;
+    let seedBoxD2 = Number.POSITIVE_INFINITY;
+    for (let c = 0; c < chunkCount; c++) {
+      const lx = minX[c] ?? 0, hx = maxX[c] ?? 0;
+      const lz = minZ[c] ?? 0, hz = maxZ[c] ?? 0;
+      const dx = x < lx ? lx - x : x > hx ? x - hx : 0;
+      const dz = z < lz ? lz - z : z > hz ? z - hz : 0;
+      const d2 = dx * dx + dz * dz;
+      scratchD2[c] = d2;
+      if (d2 < seedBoxD2) {
+        seedBoxD2 = d2;
+        seedChunk = c;
+      }
+    }
+    let bound = Number.POSITIVE_INFINITY;
+    const seedStart = seedChunk * stride;
+    const seedEnd = Math.min(n, seedStart + stride);
+    for (let i = seedStart; i < seedEnd; i++) {
+      const dx = x - (xs[i] ?? 0);
+      const dz = z - (zs[i] ?? 0);
+      const d = dx * dx + dz * dz;
+      if (d < bound) bound = d;
+    }
+    for (let c = 0; c < chunkCount; c++) {
+      const boxD2 = scratchD2[c] ?? 0;
+      if (boxD2 > bound || boxD2 > bestDistance) continue;
+      const start = c * stride;
+      const end = Math.min(n, start + stride);
+      for (let i = start; i < end; i++) {
+        const dx = x - (xs[i] ?? 0);
+        const dz = z - (zs[i] ?? 0);
+        const d = dx * dx + dz * dz;
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = i;
+        }
+      }
+    }
+  } else {
+    let idx = (hint - LOCATE_WINDOW) % n;
+    if (idx < 0) idx += n;
+    const span = LOCATE_WINDOW * 2 + 1;
+    for (let k = 0; k < span; k++) {
+      const dx = x - (xs[idx] ?? 0);
+      const dz = z - (zs[idx] ?? 0);
+      const d = dx * dx + dz * dz;
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = idx;
+      }
+      idx += 1;
+      if (idx === n) idx = 0;
+    }
+  }
   const sample = sampleAt(track, best);
   const dx = x - sample.x, dz = z - sample.z;
   return { index: best, lateral: dx * sample.nx + dz * sample.nz, progress: mod(sample.s + dx * sample.tx + dz * sample.tz, track.length) };

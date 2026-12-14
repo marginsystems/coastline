@@ -64,6 +64,7 @@ export function createRainStreaks(): RainStreaks {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     vertexShader: `
 attribute vec3 aDropOffset;
 attribute vec2 aDropSeed;

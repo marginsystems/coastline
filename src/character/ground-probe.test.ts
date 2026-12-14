@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { createWorld, WORLD_PHYS } from '../../sim/world.ts';
 import { roadSample } from '../../sim/world/roads.ts';
 import { curbHeightAt, streetEdgeCuts } from '../../sim/world/street-edge.ts';
-import { groundProbeFor } from './ground-probe.ts';
+import { createRigVisibility, groundProbeFor } from './ground-probe.ts';
 
 test('a missing sidewalk box and an over-high crossing box both resolve to the rendered street profile', () => {
   const world = createWorld();
@@ -36,4 +37,27 @@ test('the collision mesh beneath Main Street does not bury the soles or the boot
     const y = probe(x, 0.55, 217.69);
     assert.ok(y !== null && y >= 0 && y <= 0.012);
   }
+});
+
+test('rig visibility keeps nearby and in-frustum rigs active while culling distant off-screen rigs', () => {
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 1000);
+  camera.position.set(0, 2, 0);
+  camera.lookAt(0, 2, -10);
+  const vis = createRigVisibility();
+  vis.prepare(camera, 0, 0, false);
+  assert.equal(vis.isCulled({ x: 0, y: 0, z: -120 }), false);
+  assert.equal(vis.isCulled({ x: 0, y: 0, z: 30 }), false);
+  assert.equal(vis.isCulled({ x: 0, y: 0, z: 120 }), true);
+  assert.equal(vis.isCulled({ x: 0, y: 0, z: 120, chute: 'open' }), false);
+});
+
+test('a rig just outside the view stays drawn while its long afternoon shadow reaches into frame', () => {
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 1600);
+  camera.position.set(0, 2, 0);
+  camera.lookAt(0, 2, -10);
+  const vis = createRigVisibility();
+  vis.prepare(camera, 0, 0, false);
+  const edge = Math.tan(Math.PI / 6) * 80;
+  assert.equal(vis.isCulled({ x: edge + 8, y: 0, z: -80 }), false);
+  assert.equal(vis.isCulled({ x: -edge - 8, y: 0, z: -80 }), true);
 });

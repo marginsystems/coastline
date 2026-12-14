@@ -121,6 +121,7 @@ export interface GunHold {
     phase: number, speed?: number, travelYaw?: number,
   ): void;
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
+  hide(): void;
   dispose(): void;
 }
 
@@ -400,6 +401,11 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       if (!pivot.visible) return out.set(0, 0, 0);
       if (muzzleSocket) return muzzleSocket.getWorldPosition(out);
       return out.set(0, 0.03, 0.56).applyMatrix4(pivot.matrixWorld);
+    },
+    hide() {
+      pivot.visible = false;
+      hammerPivot.visible = false;
+      healPivot.visible = false;
     },
     dispose() {
       parentScene.remove(pivot, hammerPivot, healPivot);

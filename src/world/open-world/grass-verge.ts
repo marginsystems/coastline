@@ -82,7 +82,7 @@ reflectedLight.indirectSpecular *= 0.28;`);
   mesh.name = 'Mown street margins';
   mesh.layers.set(UNREFLECTED_LAYER);
   mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0;
   const pose = new THREE.Matrix4(), scale = new THREE.Vector3(), tint = new THREE.Color();
@@ -101,8 +101,12 @@ reflectedLight.indirectSpecular *= 0.28;`);
     mesh,
     update(x: number, z: number, density: number, seconds = 0) {
       time.value = seconds;
-      mesh.visible = density > 0;
-      if (!mesh.visible || (Math.hypot(cx - x, cz - z) < VERGE.refresh && quality === density)) return;
+      if (density <= 0) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = mesh.count > 0;
+      if (Math.hypot(cx - x, cz - z) < VERGE.refresh && quality === density) return;
       cx = x;
       cz = z;
       quality = density;
@@ -139,8 +143,19 @@ reflectedLight.indirectSpecular *= 0.28;`);
         }
       }
       mesh.count = count;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.visible = density > 0 && count > 0;
+      if (count > 0) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) {
+          mesh.instanceColor.clearUpdateRanges();
+          mesh.instanceColor.addUpdateRange(0, count * 3);
+          mesh.instanceColor.needsUpdate = true;
+        }
+        mesh.computeBoundingSphere();
+        if (mesh.boundingSphere) mesh.boundingSphere.radius += 1;
+      }
     },
     dispose() {
       mesh.dispose();

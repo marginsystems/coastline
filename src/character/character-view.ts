@@ -58,6 +58,7 @@ export interface CharacterUpdateContext {
   readonly ground: GroundProbe | null;
   readonly skipFootIk?: boolean;
   readonly useReportedMotion?: boolean;
+  readonly culled?: boolean;
 }
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
@@ -144,7 +145,9 @@ export class CharacterRig {
   private readonly cabin: ReturnType<typeof createCabinPose>;
   private readonly legActions: ReturnType<typeof actionBank>;
   private readonly weights = new Map<THREE.AnimationAction, number>();
+  private readonly targets = new Map<THREE.AnimationAction, number>();
   private readonly playing = new Set<THREE.AnimationAction>();
+  private wasCulled = false;
   private parachute: THREE.Object3D | null;
   private parachuteRequested = false;
   private disposed = false;
@@ -238,7 +241,26 @@ export class CharacterRig {
   }
 
   update(ctx: CharacterUpdateContext): void {
-    const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false } = ctx;
+    const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false, culled = false } = ctx;
+    if (culled) {
+      if (player.jumpEvent) player.jumpEvent = false;
+      if (player.landSpeed > 0) player.landSpeed = 0;
+      this.lastRootX = player.x;
+      this.lastRootZ = player.z;
+      this.root.position.set(player.x, player.y, player.z);
+      if (!this.wasCulled) {
+        this.wasCulled = true;
+        this.root.visible = false;
+        this.gunHold.hide();
+        this.shadows?.hide();
+      }
+      return;
+    }
+    const unculled = this.wasCulled;
+    if (unculled) {
+      this.wasCulled = false;
+      this.root.visible = true;
+    }
     const aimYaw = player.yaw + (ctx.recoilYaw ?? 0);
     const aimPitch = clamp((player.mode.kind === 'bench' ? 0 : player.pitch) + (ctx.recoilPitch ?? 0), -1.35, 1.35);
     const respawned = player.alive && this.lastDiscreteKey === 'death';
@@ -246,7 +268,7 @@ export class CharacterRig {
     const progress = 1 - player.recovery / WARD.seconds;
     const rise = eased((progress - RECOVERY.sitUp) / (RECOVERY.raised - RECOVERY.sitUp));
     const turn = eased((progress - RECOVERY.turn) / (RECOVERY.seated - RECOVERY.turn));
-    const snap = recovering || !this.primedYaw || respawned || Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ) > LOCOMOTION.maxFrameTravel;
+    const snap = unculled || recovering || !this.primedYaw || respawned || Math.hypot(player.x - this.lastRootX, player.z - this.lastRootZ) > LOCOMOTION.maxFrameTravel;
     if (snap) {
       this.feet.replant();
       this.bodyYaw = player.yaw;
@@ -340,7 +362,8 @@ export class CharacterRig {
     this.root.rotation.order = 'XYZ';
     this.root.rotation.set(0, this.bodyYaw, 0);
 
-    const targets = new Map<THREE.AnimationAction, number>();
+    const targets = this.targets;
+    targets.clear();
     const addTarget = (act: THREE.AnimationAction | undefined, w: number): void => {
       if (act && w > 0.001) targets.set(act, (targets.get(act) ?? 0) + w);
     };

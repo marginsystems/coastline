@@ -118,6 +118,9 @@ function copySurface(source: THREE.Material) {
   return copy;
 }
 
+const CHARACTER_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 2.4);
+const RECESSED_FACIAL_MESH = /^(Eyes|Eyebrows)$/;
+
 function prepareMeshFlags(root: THREE.Object3D): void {
   root.traverse((o) => {
     if (isLowerLod(o)) {
@@ -125,9 +128,14 @@ function prepareMeshFlags(root: THREE.Object3D): void {
       return;
     }
     if (!(o instanceof THREE.Mesh)) return;
-    o.castShadow = true;
+    o.castShadow = !RECESSED_FACIAL_MESH.test(o.name);
     o.receiveShadow = true;
-    o.frustumCulled = false;
+    if (o instanceof THREE.SkinnedMesh) {
+      o.boundingSphere = CHARACTER_BOUNDS;
+      o.frustumCulled = true;
+    } else {
+      o.frustumCulled = false;
+    }
   });
 }
 

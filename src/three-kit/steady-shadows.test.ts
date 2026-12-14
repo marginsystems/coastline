@@ -19,3 +19,19 @@ test('steady shadows shares one depth material across matching opaque casters an
   assert.equal(leaf.customDepthMaterial, undefined);
   assert.equal(depthKey(leaf), null);
 });
+
+test('steady shadows updates pooled depth material when an instanced mesh gains instanceColor', () => {
+  const shadows = createSteadyShadows();
+  const group = new THREE.Group();
+  const plain = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff }), 2);
+  const coloured = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff }), 2);
+  plain.castShadow = true;
+  coloured.castShadow = true;
+  group.add(plain, coloured);
+  shadows.steady(group);
+  assert.equal(plain.customDepthMaterial, coloured.customDepthMaterial);
+  coloured.setColorAt(0, new THREE.Color(0xff0000));
+  shadows.sweep(group);
+  assert.ok(coloured.customDepthMaterial instanceof THREE.MeshDepthMaterial);
+  assert.notEqual(plain.customDepthMaterial, coloured.customDepthMaterial);
+});

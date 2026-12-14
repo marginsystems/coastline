@@ -132,7 +132,7 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
   const ringGeometry = new THREE.RingGeometry(WRECK_FX.ringInner, 1, WRECK_FX.ringSegments).rotateX(-Math.PI / 2);
   const rings: Ring[] = [];
   for (let i = 0; i < WRECK_FX.ringPool; i++) {
-    const mesh = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({ color: WRECK_FX.ringColour, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({ color: WRECK_FX.ringColour, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     mesh.visible = false;
     mesh.layers.set(UNREFLECTED_LAYER);
     rings.push({ mesh, age: WRECK_FX.ringSeconds });

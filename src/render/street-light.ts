@@ -100,7 +100,6 @@ export async function bakeStreetLightInSlices(blocks: readonly Mass[], shops?: S
 
 export const STREET_BOUNCE = `
 #include <aomap_fragment>
-vec3 streetNormal = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
 vec2 streetUv = (vBuildingSunWorld.xz + streetNormal.xz * 1.55 - uStreetExtent.xy) / uStreetExtent.zw;
 vec4 horizon = texture2D(uStreetSky, streetUv);
 float streetHeight = max(0.0, vBuildingSunWorld.y);

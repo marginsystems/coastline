@@ -12,7 +12,7 @@ import type { Vehicle } from '../../sim/vehicles.ts';
 import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
-import { distantRig } from '../character/ground-probe.ts';
+import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
 import type { OfferExhaust } from '../fx/near-exhaust.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { paintById } from './car-model.ts';
@@ -97,6 +97,7 @@ export interface ActorRigsUpdateArgs {
   readonly dt: number;
   readonly steps: number;
   readonly groundProbe: GroundProbe;
+  readonly rigVisibility: RigVisibility;
 }
 
 export function updateActorRigs(args: ActorRigsUpdateArgs): void {
@@ -161,6 +162,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: 0,
       ground: args.groundProbe,
       skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
+      culled: args.rigVisibility.isCulled(b.player),
     });
   }
   for (const remote of args.remotes) {
@@ -183,6 +185,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: remote.steer,
       ground: args.groundProbe,
       skipFootIk: distantRig(remote.player, args.focusX, args.focusZ),
+      culled: args.rigVisibility.isCulled(remote.player),
       useReportedMotion: true,
     });
   }

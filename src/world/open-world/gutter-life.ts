@@ -107,6 +107,12 @@ function leafGeometry() {
   return leaf;
 }
 
+function uploadRange(attr: THREE.BufferAttribute | THREE.InstancedBufferAttribute, count: number): void {
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, count * attr.itemSize);
+  attr.needsUpdate = true;
+}
+
 export function createGutterLife(drains: readonly DrainInletSpec[]) {
   const group = new THREE.Group();
   group.name = 'Curb runoff and litter';
@@ -145,6 +151,8 @@ export function createGutterLife(drains: readonly DrainInletSpec[]) {
   let pinned: typeof sites[number] | undefined;
   const local = new THREE.Object3D(), transform = new THREE.Matrix4(), color = new THREE.Color();
   let previous = 0;
+  let lastSlatsX = Infinity, lastSlatsZ = Infinity;
+  let lastLeafX = Infinity, lastLeafZ = Infinity, lastLeafLevel = -1;
   return {
     group, pools,
     update(time: number, x: number, z: number, rain: number, retained: number) {
@@ -152,7 +160,12 @@ export function createGutterLife(drains: readonly DrainInletSpec[]) {
       previous = time;
       const level = Math.max(rain * 0.32, retained);
       water.level.value = level;
-      for (const batch of batches) batch.count = 0;
+      const slatsChanged = x !== lastSlatsX || z !== lastSlatsZ;
+      const leafColorChanged = x !== lastLeafX || z !== lastLeafZ || level !== lastLeafLevel;
+      if (slatsChanged) slats.count = 0;
+      pools.count = 0;
+      drops.count = 0;
+      leaves.count = 0;
       let nearest: typeof home, second: typeof home;
       for (const site of sites) {
         const { d, matrix, phase } = site;
@@ -162,7 +175,7 @@ export function createGutterLife(drains: readonly DrainInletSpec[]) {
           continue;
         }
         site.distance = Math.sqrt(square);
-        slats.setMatrixAt(slats.count++, matrix);
+        if (slatsChanged) slats.setMatrixAt(slats.count++, matrix);
         if (site.distance > CURB.detail) continue;
         if (!nearest || site.distance < nearest.distance) {
           second = nearest;
@@ -192,17 +205,31 @@ export function createGutterLife(drains: readonly DrainInletSpec[]) {
           local.rotation.set(0, a + 0.3 * flutter, flutter * 0.45, 'YXZ');
           local.scale.setScalar(0.92 + Math.sin(a) * 0.35);
           local.updateMatrix();
-          leaves.setColorAt(leaves.count, color.setHSL(0.093 + Math.sin(a) * 0.043, 0.48, (0.37 + Math.cos(a) * 0.081) * (1 - level * 0.49), THREE.SRGBColorSpace));
+          if (leafColorChanged) {
+            leaves.setColorAt(leaves.count, color.setHSL(0.093 + Math.sin(a) * 0.043, 0.48, (0.37 + Math.cos(a) * 0.081) * (1 - level * 0.49), THREE.SRGBColorSpace));
+          }
           leaves.setMatrixAt(leaves.count++, transform.multiplyMatrices(matrix, local.matrix));
         }
       }
-      for (const mesh of batches) {
-        mesh.visible = mesh.count > 0;
-        if (!mesh.visible) continue;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      slats.visible = slats.count > 0;
+      if (slatsChanged && slats.visible) uploadRange(slats.instanceMatrix, slats.count);
+      lastSlatsX = x;
+      lastSlatsZ = z;
+      pools.visible = pools.count > 0;
+      if (pools.visible) {
+        uploadRange(pools.instanceMatrix, pools.count);
+        uploadRange(water.front, pools.count);
       }
-      water.front.needsUpdate = pools.visible;
+      drops.visible = drops.count > 0;
+      if (drops.visible) uploadRange(drops.instanceMatrix, drops.count);
+      leaves.visible = leaves.count > 0;
+      if (leaves.visible) {
+        uploadRange(leaves.instanceMatrix, leaves.count);
+        if (leafColorChanged && leaves.instanceColor) uploadRange(leaves.instanceColor, leaves.count);
+      }
+      lastLeafX = x;
+      lastLeafZ = z;
+      lastLeafLevel = level;
       if (!home || home.distance > CURB.hide) {
         mouse.reset();
         home = nearest && nearest.distance < CURB.emerge && nearest !== pinned ? nearest : undefined;

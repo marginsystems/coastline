@@ -1,6 +1,7 @@
 import { sectors } from './visibility.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -140,6 +141,7 @@ export function buildHillOutcrops(world: World): THREE.Group {
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
         group.add(batch);
+        freezeStaticTransforms(batch);
       }
     });
   }).catch((error: unknown) => console.warn('Could not load hill outcrops.', error));

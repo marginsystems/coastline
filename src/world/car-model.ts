@@ -284,6 +284,7 @@ export async function loadCar(
   const materials = standardMaterials(root, glass);
   const named = (name: string): THREE.MeshStandardMaterial[] => materials.filter((material) => material.name === name);
   for (const material of materials) {
+    if (material.name === 'Decal' && material.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
     material.roughness = Math.max(material.roughness, material.name === 'Glass' ? CAR_LOOK.glassRoughnessFloor : CAR_LOOK.roughnessFloor);
     if (material instanceof THREE.MeshPhysicalMaterial) {
       material.clearcoatRoughness = Math.max(material.clearcoatRoughness, CAR_LOOK.coatRoughnessFloor);
@@ -714,7 +715,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       pulsePhase += dt * 38;
       nitroLevel = damp(nitroLevel, car.boosting ? 1 : 0, 14, dt);
       nitroGlow.intensity = CAR_LOOK.nitroGlowIntensity * nitroLevel * (0.85 + 0.15 * Math.sin(pulsePhase));
-      glow.visible = !wrecked && underglowOn;
+      glow.visible = !wrecked && underglowOn && CAR_LOOK.underglowOpacity > 0;
       if (!wrecked) return;
       for (const lamp of lamps) lamp.intensity = 0;
       beam.visible = false;

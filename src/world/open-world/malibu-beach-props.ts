@@ -96,10 +96,10 @@ export function buildMalibuBeachProps(world: World) {
       mesh.visible = (anchor.x - x) ** 2 + (anchor.z - z) ** 2 <= reachSq;
       if (!mesh.visible) return;
       mesh.matrix.copy(rest);
-      mesh.matrixWorldNeedsUpdate = true;
+      mesh.updateMatrixWorld(true);
       moving.link(spot.prop, (change) => {
         mesh.matrix.multiplyMatrices(change, rest);
-        mesh.matrixWorldNeedsUpdate = true;
+        mesh.updateMatrixWorld(true);
       });
     });
     for (const mesh of meshes) {

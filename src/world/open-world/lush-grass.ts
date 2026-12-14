@@ -323,17 +323,20 @@ const GRASS_VERT = `
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
+    float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
+    vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
+    float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
+    if (depth < -0.5) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     float clump = gNoise(world * 0.32) * 0.66 + gNoise(world * 1.55) * 0.34;
-    float field = gNoise(world * ${HILL_TERRAIN.canopy.fieldScale} + ${HILL_TERRAIN.canopy.fieldOffset.toFixed(1)});
     float tuft = smoothstep(0.18, 0.78, clump);
     float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.75, 1.0, tuft);
     float keep = inBounds * step(0.08 + fract(rnd.w * 7.31) * 0.87, coverage);
     float tall = (0.72 + 0.58 * tuft) * (1.0 + 0.75 * hd.b);
     tall *= 1.0 + ${LATIGO.stem} * latigoMask(world) * smoothstep(${LATIGO.clump.join(', ')}, clump);
     float s = (0.58 + rnd.w * 0.75) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
-    float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
-    vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
-    float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
     float bladePixels = 0.5 * uViewportHeight * projectionMatrix[1][1] * uWidth * s / max(depth, 0.1);
     s *= smoothstep(${LUSH_GRASS.bladePixels.join(', ')}, bladePixels);
 
@@ -341,6 +344,7 @@ const GRASS_VERT = `
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
+    float field = gNoise(world * ${HILL_TERRAIN.canopy.fieldScale} + ${HILL_TERRAIN.canopy.fieldOffset.toFixed(1)});
     float h = uv.y;
     float xSide = uv.x;
     float lean = 0.44 + 0.59 * fract(rnd.w * 5.13);

@@ -185,9 +185,17 @@ void main(){
     this.alive = write;
     this.geometry.instanceCount = write;
     if (!hadAlive && write === 0) return;
-    this.centres.needsUpdate = true;
-    this.colours.needsUpdate = true;
-    this.shapes.needsUpdate = true;
+    if (write > 0) {
+      this.centres.clearUpdateRanges();
+      this.centres.addUpdateRange(0, write * 3);
+      this.centres.needsUpdate = true;
+      this.colours.clearUpdateRanges();
+      this.colours.addUpdateRange(0, write * 4);
+      this.colours.needsUpdate = true;
+      this.shapes.clearUpdateRanges();
+      this.shapes.addUpdateRange(0, write * 3);
+      this.shapes.needsUpdate = true;
+    }
   }
 }
 

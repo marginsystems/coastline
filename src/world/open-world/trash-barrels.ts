@@ -2,6 +2,7 @@ import { sectors } from './visibility.ts';
 import { groundLift, groundOffset, highestUnder, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { BARREL_FALL, fallenBarrelPose, type BarrelFall, type BeachBarrel } from '../../../sim/world/beach-barrels.ts';
 import { sandSurfaceHeight, type World } from '../../../sim/world/world.ts';
@@ -75,6 +76,7 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
         batch.castShadow = true;
         batch.receiveShadow = true;
         group.add(batch);
+        freezeStaticTransforms(batch);
         batches.push({ mesh: batch, transform: part.matrixWorld });
       }
     });

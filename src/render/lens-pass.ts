@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../sim/math.ts';
 import { CameraShutter, SHUTTER } from './camera-shutter.ts';
+import { COAST_GRADE_GLSL } from './coast-grade.ts';
 import { COASTAL_AIR_FRAGMENT, CoastalAir } from './coastal-air.ts';
 import { EXHAUST_HEAT, ExhaustHeat } from './exhaust-heat.ts';
 
@@ -68,6 +69,8 @@ export const finiteChannel = (channel: string, ceiling: number): string => `( ${
 export const finiteRgb = (name: string, ceiling: number = HDR_CEILING): string => `vec3( ${finiteChannel(`${name}.r`, ceiling)}, ${finiteChannel(`${name}.g`, ceiling)}, ${finiteChannel(`${name}.b`, ceiling)} )`;
 export const BLOOM_FINITE_GUARD = `texel = vec4( ${finiteRgb('texel')}, ${finiteChannel('texel.a', 1)} );`;
 
+export const BLOOM_AO_APPLY = 'if ( uAoIntensity > 0.0 ) texel.rgb *= mix( vec3( 1.0 ), texture2D( uAoTex, vUv ).rgb, uAoIntensity );';
+const BLOOM_AO_HEADER = 'uniform sampler2D uAoTex;\nuniform float uAoIntensity;\n';
 const BLOOM_LUMINANCE = 'float v = luminance( texel.xyz );';
 const BLOOM_EXCESS = 'texel.rgb *= clamp((v - luminosityThreshold) / max(v, 0.00001), 0.0, 1.0);';
 
@@ -77,7 +80,7 @@ export function guardedHighPass(fragmentShader: string): string {
     throw new Error('the bloom high pass no longer reads and measures tDiffuse in order');
   }
   const finite = fragmentShader.includes(BLOOM_FINITE_GUARD) ? fragmentShader :
-    fragmentShader.replace(BLOOM_TEXEL_READ, `${BLOOM_TEXEL_READ}\n${BLOOM_FINITE_GUARD}`);
+    `${BLOOM_AO_HEADER}${fragmentShader.replace(BLOOM_TEXEL_READ, `${BLOOM_TEXEL_READ}\n${BLOOM_AO_APPLY}\n${BLOOM_FINITE_GUARD}`)}`;
   return finite.includes(BLOOM_EXCESS) ? finite :
     finite.replace(BLOOM_LUMINANCE, `${BLOOM_LUMINANCE}\n${BLOOM_EXCESS}`);
 }
@@ -91,13 +94,18 @@ export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTex
       ...air.uniforms,
       uHeatBounds: { value: heat.bounds }, uHeatSegments: { value: heat.segments }, uHeatShapes: { value: heat.shapes },
       uHeatDepth: { value: depth }, uHeatClip: { value: new THREE.Vector2(near, far) },
+      uFuseOutput: { value: 0 }, uCoastGrade: { value: 0 },
+      uBloomTex: { value: null }, uBloomActive: { value: 0 },
+      uSceneTex: { value: null }, uUseSceneTex: { value: 0 },
+      uAoTex: { value: null }, uAoIntensity: { value: 0 },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `#include <packing>
 uniform sampler2D tDiffuse; uniform float uSpeedLines; uniform float uBlur; uniform float uAberration; uniform float uVignette; uniform float uSaturation; uniform float uGrain; uniform float uTime; uniform float uDrops; uniform float uDropSeconds; uniform float uAspect; varying vec2 vUv;
 uniform sampler2D uHeatDepth; uniform vec2 uHeatClip; uniform int uHeatCount; uniform float uHeatStrength;
 uniform vec4 uHeatBounds[${EXHAUST_HEAT.plumes}], uHeatSegments[${EXHAUST_HEAT.plumes}], uHeatShapes[${EXHAUST_HEAT.plumes}];
-uniform float uBarrel, uShutter;
+uniform float uBarrel, uShutter, uFuseOutput, uCoastGrade, uBloomActive, uUseSceneTex, uAoIntensity;
+uniform sampler2D uBloomTex, uSceneTex, uAoTex;
 uniform mat4 uPreviousClip, uVehicleFromClip;
 uniform vec2 uScreenSize;
 vec2 shutterTrail(vec2 uv, float depth){
@@ -137,6 +145,7 @@ vec2 heatDisplacement(vec2 uv){
   return offset * vec2(1.0 / max(uAspect, 0.01), 1.0) * uHeatStrength;
 }
 ${COASTAL_AIR_FRAGMENT}
+${COAST_GRADE_GLSL}
 float dropHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float speedLine(vec2 uv){
   vec2 offset = uv - 0.5;
@@ -164,8 +173,17 @@ vec3 dropLayer(vec2 uv, float cells, float seed){
   float fade = smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.75, 1.0, life));
   return vec3(offset, (1.0 - smoothstep(0.7, 1.0, length(offset))) * present * fade);
 }
+vec3 rawScene(vec2 uv){
+  return uUseSceneTex > 0.5 ? texture2D(uSceneTex, uv).rgb : texture2D(tDiffuse, uv).rgb;
+}
+vec3 sceneTap(vec2 uv){
+  vec3 tap = rawScene(uv);
+  if(uAoIntensity > 0.0) tap *= mix(vec3(1.0), texture2D(uAoTex, uv).rgb, uAoIntensity);
+  return tap;
+}
 vec3 lensTap(vec2 uv){
-  vec3 tap = texture2D(tDiffuse, uv).rgb;
+  vec3 tap = sceneTap(uv);
+  if(uBloomActive > 0.5) tap += texture2D(uBloomTex, uv).rgb;
   return ${finiteRgb('tap')};
 }
 vec3 resolveDetail(vec2 uv, vec3 centre) {
@@ -208,11 +226,11 @@ void main(){
   if(uHeatCount > 0) fromCentre += heatDisplacement(sceneUv);
   vec2 source = 0.5 + fromCentre;
   vec3 colour = resolveDetail(source, lensTap(source));
+  float sourceDepth = (uShutter > 0.0 || uAirSteps > 0) ? texture2D(uHeatDepth, source).x : 1.0;
   if(uShutter > 0.0){
-    float depth = texture2D(uHeatDepth, source).x;
-    vec2 trail = shutterTrail(source, depth) * (1.0 - wet) * smoothstep(${SHUTTER.trailFadeFrom}, ${SHUTTER.trailFadeTo}, reach);
+    vec2 trail = shutterTrail(source, sourceDepth) * (1.0 - wet) * smoothstep(${SHUTTER.trailFadeFrom}, ${SHUTTER.trailFadeTo}, reach);
     if(length(trail * uScreenSize) > ${SHUTTER.multiSamplePixels}){
-      float centreZ = -perspectiveDepthToViewZ(depth, uHeatClip.x, uHeatClip.y);
+      float centreZ = -perspectiveDepthToViewZ(sourceDepth, uHeatClip.x, uHeatClip.y);
       float total = 1.0;
       for(int i = 1; i < ${SHUTTER.velocitySamples}; i++){
         vec2 tap = clamp(source + trail * float(i) / ${(SHUTTER.velocitySamples - 1).toFixed(1)}, vec2(0.0), vec2(1.0));
@@ -237,9 +255,11 @@ void main(){
     colour.r = mix(colour.r, lensTap(source + shift).r, 0.5);
     colour.b = mix(colour.b, lensTap(source - shift).b, 0.5);
   }
-  if(uAirSteps > 0) colour = coastalScatter(source, colour);
-  colour *= 1.0 - ${LENS_DROPLETS.rimDarkening.toFixed(2)} * wet * smoothstep(0.45, 1.0, length(drop.xy));
-  colour += ${LENS_DROPLETS.highlight.toFixed(2)} * wet * (1.0 - smoothstep(0.0, 0.35, length(drop.xy - vec2(-0.3, 0.35))));
+  if(uAirSteps > 0) colour = coastalScatter(source, colour, sourceDepth);
+  if(wet > 0.0){
+    colour *= 1.0 - ${LENS_DROPLETS.rimDarkening.toFixed(2)} * wet * smoothstep(0.45, 1.0, length(drop.xy));
+    colour += ${LENS_DROPLETS.highlight.toFixed(2)} * wet * (1.0 - smoothstep(0.0, 0.35, length(drop.xy - vec2(-0.3, 0.35))));
+  }
   colour *= mix(1.0, 1.0 - smoothstep(0.3, 0.95, reach), uVignette);
   if(uSpeedLines > 0.0) colour += vec3(uSpeedLines * speedLine(vUv));
   float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
@@ -247,6 +267,13 @@ void main(){
   float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   colour *= 1.0 + grain * uGrain;
   gl_FragColor = vec4(colour, 1.0);
+  if(uFuseOutput > 0.5){
+    #ifdef TONE_MAPPING
+      gl_FragColor.rgb = toneMapping(gl_FragColor.rgb);
+    #endif
+    if(uCoastGrade > 0.5) gl_FragColor.rgb = coastGrade(gl_FragColor.rgb);
+    gl_FragColor = linearToOutputTexel(gl_FragColor);
+  }
 }`,
   };
 }

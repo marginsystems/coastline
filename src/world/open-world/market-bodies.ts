@@ -27,7 +27,7 @@ export function marketBodies(world: World, plan: GroceryPlan) {
       mesh.matrixAutoUpdate = false;
       moving.link(prop, (delta) => {
         mesh.matrix.multiplyMatrices(delta, rest);
-        mesh.matrixWorldNeedsUpdate = true;
+        mesh.updateMatrixWorld(true);
       });
       return mesh;
     },

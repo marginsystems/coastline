@@ -387,7 +387,7 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
       car.vz *= keep;
     }
   }
-  const ground = groundHeight(world, car.x, car.z);
+  const ground = car.x === x0 && car.z === z0 ? groundBefore : groundHeight(world, car.x, car.z);
   if (!air.airborne && ground - groundBefore > DRIVE.stepUp) {
     car.x = x0;
     car.z = z0;

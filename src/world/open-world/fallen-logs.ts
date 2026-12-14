@@ -1,6 +1,7 @@
 import { groundLift, groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { looseBox } from '../../../sim/world/loose-props.ts';
@@ -8,6 +9,9 @@ import { FALLEN_LOGS, type FallenLog } from '../../../sim/world/fallen-logs.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { hillsHeightAt } from './lush-grass.ts';
 import { propInstances } from './prop-instances.ts';
+import { sectors } from './visibility.ts';
+
+const LOG_SECTOR = { size: 320 } as const;
 
 export { FALLEN_LOGS, type FallenLog } from '../../../sim/world/fallen-logs.ts';
 
@@ -84,15 +88,19 @@ export function buildFallenLogs(world: World): { group: THREE.Group; overlays: T
   void whenBootSettled().then(() => new GLTFLoader().loadAsync(FALLEN_LOGS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
+    const cells = sectors(logs, LOG_SECTOR.size);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
       const material = Array.isArray(part.material) ? part.material.map(bleachedWood) : bleachedWood(part.material);
-      const batch = new THREE.InstancedMesh(part.geometry, material, logs.length);
-      logs.forEach((log, index) => batch.setMatrixAt(index, placed.multiplyMatrices(logMatrix(log, matrix), part.matrixWorld)));
-      batch.computeBoundingSphere();
-      batch.receiveShadow = true;
-      batch.layers.set(UNREFLECTED_LAYER);
-      group.add(moving.batch(batch, logs));
+      for (const cell of cells) {
+        const batch = new THREE.InstancedMesh(part.geometry, material, cell.length);
+        cell.forEach((log, index) => batch.setMatrixAt(index, placed.multiplyMatrices(logMatrix(log, matrix), part.matrixWorld)));
+        batch.computeBoundingSphere();
+        batch.receiveShadow = true;
+        batch.layers.set(UNREFLECTED_LAYER);
+        group.add(moving.batch(batch, cell));
+        freezeStaticTransforms(batch);
+      }
     });
   }).catch((error: unknown) => console.warn('Could not load fallen logs.', error));
   return { group, overlays: [decals], update: moving.update };

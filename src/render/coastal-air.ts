@@ -32,6 +32,7 @@ export class CoastalAir {
     uAirStrength: { value: 0 },
     uAirColour: { value: new THREE.Vector3(1.0, 0.80, 0.59) },
     uAirOrigin: { value: new THREE.Vector3() },
+    uAirLightOrigin: { value: new THREE.Vector3() },
     uAirSun: { value: new THREE.Vector3() },
     uAirWorld: { value: new THREE.Matrix4() },
     uAirLight: { value: new THREE.Matrix4() },
@@ -58,17 +59,18 @@ export class CoastalAir {
     u.uAirOrigin.value.setFromMatrixPosition(camera.matrixWorld);
     u.uAirWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     u.uAirLight.value = sun.light.shadow.matrix;
+    u.uAirLightOrigin.value.copy(u.uAirOrigin.value).applyMatrix4(sun.light.shadow.matrix);
   }
 }
 
 export const COASTAL_AIR_FRAGMENT = `
 uniform int uAirSteps;
 uniform float uAirStrength;
-uniform vec3 uAirColour, uAirOrigin, uAirSun;
+uniform vec3 uAirColour, uAirOrigin, uAirLightOrigin, uAirSun;
 uniform mat4 uAirWorld, uAirLight;
 uniform highp sampler2DShadow uAirShadow;
-vec3 coastalScatter(vec2 uv, vec3 radiance){
-  float depth = texture2D(uHeatDepth, uv).r;
+vec3 coastalScatter(vec2 uv, vec3 radiance, float depth){
+  if(depth >= 1.0) return radiance;
   vec4 hit = uAirWorld * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec3 delta = hit.xyz / max(hit.w, 0.00001) - uAirOrigin;
   float metres = length(delta);
@@ -80,10 +82,10 @@ vec3 coastalScatter(vec2 uv, vec3 radiance){
   float layer = 1.0 - smoothstep(0.01, 0.28, ray.y);
   vec3 transmission = exp(-vec3(${COASTAL_AIR.extinction.join(', ')}) * path * layer * min(uAirStrength, 1.0));
   vec3 inscatter = vec3(${COASTAL_AIR.marineLayer.join(', ')}) * (1.0 - ${COASTAL_AIR.forward} * alignment) + uAirColour * facing * ${COASTAL_AIR.sunScatter};
-  if(depth < 1.0) radiance = mix(inscatter, radiance, transmission);
-  if(facing <= 0.045 || depth >= 1.0) return radiance;
+  radiance = mix(inscatter, radiance, transmission);
+  if(facing <= 0.045) return radiance;
   float stride = min(metres, ${COASTAL_AIR.maxMetres.toFixed(1)}) / float(max(uAirSteps, 1));
-  vec3 start = (uAirLight * vec4(uAirOrigin, 1.0)).xyz;
+  vec3 start = uAirLightOrigin;
   vec3 stepLight = (uAirLight * vec4(ray * stride, 0.0)).xyz;
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float litMetres = 0.0;

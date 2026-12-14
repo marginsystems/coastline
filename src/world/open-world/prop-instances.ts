@@ -3,6 +3,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import * as THREE from 'three';
 import { looseResting, type Knockable, type LooseMotion } from '../../../sim/world/loose-props.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { looseDelta } from './loose-prop-pose.ts';
 
 const NEAR = { draw: 126, refresh: 7 } as const;
@@ -77,6 +78,7 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
     mesh.layers.set(UNREFLECTED_LAYER);
     rigidFixture(mesh);
     mesh.receiveShadow = true;
+    limitShadowTail(mesh, SHADOW_TAIL.prop);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(mesh);
     meshes.push(mesh);
@@ -84,6 +86,7 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
   }
   let lastX = Infinity, lastZ = Infinity;
   const base = new THREE.Matrix4();
+  const near: { readonly spot: T; readonly key: number }[] = [];
   return {
     group, batch,
     update(x: number, z: number) {
@@ -91,10 +94,15 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
         moving.clear();
         lastX = x;
         lastZ = z;
-        let index = 0;
+        near.length = 0;
         for (const spot of spots) {
           const current = world.looseMotions.get(spot.prop) ?? spot;
           if ((current.x - x) ** 2 + (current.z - z) ** 2 > NEAR.draw ** 2) continue;
+          near.push({ spot, key: shadowDistance(current.x - x, spot.y, current.z - z) });
+        }
+        near.sort((a, b) => a.key - b.key);
+        let index = 0;
+        for (const { spot } of near) {
           if (pose) base.copy(pose(spot));
           else base.makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z);
           for (const mesh of meshes) {
@@ -106,8 +114,17 @@ export function nearbyProps<T extends MovingSpot>(world: World, spots: readonly 
         }
         for (const mesh of meshes) {
           mesh.count = index;
-          mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          mesh.visible = index > 0;
+          if (index > 0) {
+            mesh.instanceMatrix.clearUpdateRanges();
+            mesh.instanceMatrix.addUpdateRange(0, index * 16);
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) {
+              mesh.instanceColor.clearUpdateRanges();
+              mesh.instanceColor.addUpdateRange(0, index * 3);
+              mesh.instanceColor.needsUpdate = true;
+            }
+          }
         }
       }
       moving.update();

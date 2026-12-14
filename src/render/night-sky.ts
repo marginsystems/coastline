@@ -102,7 +102,8 @@ export interface NightSky extends Sky {
 const SKY_VERTEX = `varying vec3 vDirection;
 void main(){
   vDirection = position;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = clip.xyww;
 }`;
 
 const SKY_FRAGMENT = `uniform vec3 uMoon; uniform float uTime; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uDisc; uniform float uHalo;
@@ -180,27 +181,34 @@ void main(){
     }
     if (!uProbe) colour += sunTint * sun * 16.0;
   }
-  vec3 grid = dir * 220.0;
-  vec3 cell = floor(grid);
-  float seed = skyHash3(cell);
-  float starPixel = max(length(dFdx(grid)), length(dFdy(grid)));
-  float starEdge = min(${STARS.outerRadius}, 0.4 + starPixel * ${STARS.edgeSoftening});
-  float coverage = 1.0 - smoothstep(${STARS.unresolvedPixel.join(', ')}, starPixel);
-  float star = step(0.988, seed) * (1.0 - smoothstep(0.0, starEdge, length(fract(grid) - 0.5))) * coverage;
-  float twinkle = 0.75 + ${STARS.twinkleShare} * sin(uTime * (1.0 + seed * 4.0) + seed * 60.0);
-  float cloudCover = mix(1.0, 1.0 - smoothstep(${DAY.starCloudFade[0]}, ${DAY.starCloudFade[1]}, uClouds), uTown);
-  colour += vec3(0.9, 0.95, 1.0) * star * twinkle * 4.0 * (1.0 - uDay) * (1.0 - cloud) * cloudCover * smoothstep(0.03, 0.22, dir.y);
-  float angle = acos(clamp(dot(dir, uMoon), -1.0, 1.0));
-  float moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * (1.0 - uDay);
-  float halo = exp(-angle * 9.0);
-  colour += vec3(0.75, 0.82, 1.0) * halo * uHalo * moonVisible * (1.0 - cloud * 0.5);
+  float nightWeight = 1.0 - uDay;
+  float angle = 0.0;
+  float moonVisible = 0.0;
+  if(uDay < 0.999){
+    vec3 grid = dir * 220.0;
+    vec3 cell = floor(grid);
+    float seed = skyHash3(cell);
+    float starPixel = max(length(dFdx(grid)), length(dFdy(grid)));
+    float starEdge = min(${STARS.outerRadius}, 0.4 + starPixel * ${STARS.edgeSoftening});
+    float coverage = 1.0 - smoothstep(${STARS.unresolvedPixel.join(', ')}, starPixel);
+    float star = step(0.988, seed) * (1.0 - smoothstep(0.0, starEdge, length(fract(grid) - 0.5))) * coverage;
+    float twinkle = 0.75 + ${STARS.twinkleShare} * sin(uTime * (1.0 + seed * 4.0) + seed * 60.0);
+    float cloudCover = mix(1.0, 1.0 - smoothstep(${DAY.starCloudFade[0]}, ${DAY.starCloudFade[1]}, uClouds), uTown);
+    colour += vec3(0.9, 0.95, 1.0) * star * twinkle * 4.0 * nightWeight * (1.0 - cloud) * cloudCover * smoothstep(0.03, 0.22, dir.y);
+    angle = acos(clamp(dot(dir, uMoon), -1.0, 1.0));
+    moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * nightWeight;
+    float halo = exp(-angle * 9.0);
+    colour += vec3(0.75, 0.82, 1.0) * halo * uHalo * moonVisible * (1.0 - cloud * 0.5);
+  }
   vec3 sunlitCloud = mix(vec3(0.98, 0.93, 0.84), vec3(0.46, 0.50, 0.56), smoothstep(0.50, 0.88, uClouds));
   float synthCloudMix = mix(cloud * 0.82, cloud * stormDeck * 0.78, uDaySkyReady);
   colour = mix(colour, sunlitCloud, synthCloudMix * uDay);
-  colour += vec3(0.1, 0.11, 0.16) * cloud * (0.5 + 1.5 * exp(-angle * 3.0)) * (1.0 - uDay);
-  float disc = 1.0 - smoothstep(0.03, 0.034, angle);
-  float craters = 0.8 + 0.2 * skyNoise(dir.xy * 70.0 + dir.z * 31.0);
-  colour += uDisc * disc * craters * moonVisible * (1.0 - cloud * 0.7);
+  if(uDay < 0.999){
+    colour += vec3(0.1, 0.11, 0.16) * cloud * (0.5 + 1.5 * exp(-angle * 3.0)) * nightWeight;
+    float disc = 1.0 - smoothstep(0.03, 0.034, angle);
+    float craters = 0.8 + 0.2 * skyNoise(dir.xy * 70.0 + dir.z * 31.0);
+    colour += uDisc * disc * craters * moonVisible * (1.0 - cloud * 0.7);
+  }
   gl_FragColor = vec4(colour, 1.0);
 }`;
 
@@ -242,12 +250,12 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     uDaySkyReady: { value: 0 },
     uProbe: { value: false },
   };
-  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, fog: false });
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, fog: false });
   const geometry = new THREE.SphereGeometry(1, 48, 24);
   const dome = new THREE.Mesh(geometry, material);
   dome.scale.setScalar(NIGHT.domeRadius);
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  dome.renderOrder = 100;
   scene.add(dome);
 
   const skyOnly = new THREE.Scene();

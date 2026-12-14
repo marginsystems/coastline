@@ -7,6 +7,8 @@ const CANOPY = {
   crownTravel: 0.04,
 } as const;
 
+export const SHADOW_TAIL = { prop: 0.5, pickup: 1.5 } as const;
+
 const travelByMesh = new WeakMap<THREE.InstancedMesh, number>();
 export const canopyTravel = (mesh: THREE.InstancedMesh) => travelByMesh.get(mesh);
 
@@ -17,16 +19,14 @@ export function shadowDistance(x: number, y: number, z: number): number {
   return Math.max(Math.abs(side), Math.abs(up));
 }
 
-export function limitCanopyShadows(mesh: THREE.InstancedMesh, kind: 'tree' | 'palm'): void {
+export function limitShadowTail(mesh: THREE.InstancedMesh, pad = 0): void {
   const matrix = new THREE.Matrix4();
   const light = new THREE.Frustum();
   const sphere = new THREE.Sphere();
-  const travel = kind === 'palm' ? CANOPY.palmTravel : CANOPY.crownTravel;
   const geometry = mesh.geometry;
   geometry.computeBoundingSphere();
   const local = geometry.boundingSphere;
   if (!local) return;
-  travelByMesh.set(mesh, travel);
   mesh.frustumCulled = false;
   let full = 0;
   mesh.onBeforeShadow = (_renderer, _object, _camera, camera) => {
@@ -36,10 +36,16 @@ export function limitCanopyShadows(mesh: THREE.InstancedMesh, kind: 'tree' | 'pa
     while (mesh.count > 0) {
       mesh.getMatrixAt(mesh.count - 1, matrix);
       sphere.copy(local);
-      sphere.radius += travel;
+      sphere.radius += pad;
       if (light.intersectsSphere(sphere.applyMatrix4(matrix))) break;
       mesh.count--;
     }
   };
   mesh.onAfterShadow = () => { mesh.count = full; };
+}
+
+export function limitCanopyShadows(mesh: THREE.InstancedMesh, kind: 'tree' | 'palm'): void {
+  const travel = kind === 'palm' ? CANOPY.palmTravel : CANOPY.crownTravel;
+  travelByMesh.set(mesh, travel);
+  limitShadowTail(mesh, travel);
 }

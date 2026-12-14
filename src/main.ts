@@ -42,7 +42,7 @@ import { createRadioSession } from './audio/radio-session.ts';
 import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
-import { groundProbeFor } from './character/ground-probe.ts';
+import { createRigVisibility, groundProbeFor } from './character/ground-probe.ts';
 import { createDeathRecapSession } from './death-recap-session.ts';
 import { createWorldEventsSession } from './world-events-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
@@ -80,7 +80,7 @@ import { element, readStorage } from './page.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { GameSettings } from './hud/game-settings.ts';
 import { createStage } from './render/stage.ts';
-import { VehicleProbe } from './render/vehicle-probe.ts';
+import { probeEnvironmentKey, VehicleProbe } from './render/vehicle-probe.ts';
 import { installSpringVariables } from './ui-spring.ts';
 import { PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { createHeroCarManager } from './world/hero-car-manager.ts';
@@ -337,6 +337,7 @@ async function boot(): Promise<void> {
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
   const spawnedBotRigs = new Set<number>();
+  const rigVisibility = createRigVisibility();
   rigPool.getOrCreate(1);
   const emergency = emergencyView(stage.scene, rigPool);
   const footCandidates: FootHitCandidate[] = [];
@@ -621,7 +622,7 @@ async function boot(): Promise<void> {
 
     if (heroVeh) stage.setExhaustHeat(activeCarVisual.root.matrixWorld, activeCarVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
     venue.sky.update(stage.camera, elapsed);
-    const probeTex = sceneShown && elapsed >= BOOT_ASSETS.revealSettleSeconds && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera);
+    const probeTex = sceneShown && elapsed >= BOOT_ASSETS.revealSettleSeconds && heroVeh && vehicleProbe.update(carX, carY, carZ, elapsed, stage.reflection.strength, isDriving ? null : stage.camera, probeEnvironmentKey(openWorld.daylight(), atmo.rain, atmo.sunset));
     if (probeTex) heroCar.setReflectionProbe(probeTex);
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
@@ -678,11 +679,12 @@ async function boot(): Promise<void> {
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
     eventSink.wrecks.update(dt, sim.vehicles, heroVeh, activeCarVisual);
 
+    rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0);
     updateActorRigs({
       sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, remotes, buildKind,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
-      sceneShown, elapsed, dt, steps, groundProbe,
+      sceneShown, elapsed, dt, steps, groundProbe, rigVisibility,
     });
     footMotion.update({
       onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
@@ -709,7 +711,7 @@ async function boot(): Promise<void> {
     const buildPreview = buildKind && player.mode.kind === 'on-foot'
       ? computeBuildPreview(buildKind, player.x, player.y, player.z, player.yaw, buildRotSteps, sim.world, sim.builds, sim.vehicles)
       : null;
-    fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed, sim.world.groundAt);
+    fx.syncLoot(sim.loot.items, sim.loot.chests, elapsed, sim.world.groundAt, stage.camera);
     fx.syncSupplyDrops(sim.supplyDrops.active, elapsed);
     fx.syncBuilds(sim.builds.pieces, buildPreview);
     fx.update(dt);

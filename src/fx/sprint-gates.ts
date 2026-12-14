@@ -65,6 +65,7 @@ export function createSprintGateVisuals(): SprintGateVisuals {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const beamMat = new THREE.MeshBasicMaterial({
     color: SPRINT_GATE_FX.activeColor,
@@ -73,6 +74,7 @@ export function createSprintGateVisuals(): SprintGateVisuals {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
 
   const leftPylon = new THREE.Mesh(pylonGeo, activeMat);
@@ -98,6 +100,7 @@ export function createSprintGateVisuals(): SprintGateVisuals {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const nextBeacon = new THREE.Mesh(beamGeo, nextMat);
   nextBeacon.layers.set(UNREFLECTED_LAYER);
