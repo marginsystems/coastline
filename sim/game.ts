@@ -53,7 +53,7 @@ const recoilYawDecay = M.exp(-SIM_RULES.recoilYawRecovery * DT);
 
 export interface HumanActor {
   readonly id: number; readonly name: string; readonly player: PlayerState; readonly inv: Inventory; readonly drift: DriftScore;
-  kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null;
+  kills: number; streak: number; bestStreak: number; cash: number; materials: number; hammerSwingTimer: number; recallCooldown: number; lastVehicleId: number | null; garageVehicleId: number | null;
   openingChestId: number | null; openingRemaining: number; openingTotal: number;
   recoilPitch: number; recoilYaw: number; swayPitch: number; swayYaw: number; bloom: number; readonly gunplay: GunplayState; readonly manualDrive: ManualDriveState; stormCarry: number; place: number;
   garageId: string | null; inBrBeacon: boolean; respawnTimer: number; hornReadyTick: number; tuneId: CarTuneId; vehicleClass: PlayerVehicleId; garageUpgrades: GaragePerformanceFlags; resolvedTune: CarTune;
@@ -162,7 +162,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     return {
       id, name, player, inv, drift: createDriftScore(), kills: 0, streak: 0, bestStreak: 0, cash: 500,
       materials: BUILD_GRID.startMaterials, hammerSwingTimer: 0, recallCooldown: 0,
-      lastVehicleId: vehicles[0]?.id ?? null,
+      lastVehicleId: vehicles[0]?.id ?? null, garageVehicleId: id === 1 ? (vehicles[0]?.id ?? null) : null,
       openingChestId: null, openingRemaining: 0, openingTotal: 0,
       recoilPitch: 0, recoilYaw: 0, swayPitch: 0, swayYaw: 0, bloom: 0, gunplay: createGunplayState('ar'), manualDrive: createManualDriveState('auto'), stormCarry: 0, place: 0, garageId: null, inBrBeacon: false, respawnTimer: 0, hornReadyTick: 0, tuneId: 'street', vehicleClass: 'coupe', garageUpgrades: { ecu: false, roadTyres: false }, resolvedTune: CAR_TUNES.street,
     };
@@ -178,7 +178,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     vehicles.length = 0;
     vehicles.push(...fresh);
     const h1 = humans.get(1);
-    if (h1 && h1.vehicleClass !== 'coupe') applyPlayerVehicleClass(h1, h1.vehicleClass, vehicles, world);
+    if (h1) { h1.garageVehicleId = vehicles[0]?.id ?? null; if (h1.vehicleClass !== 'coupe') applyPlayerVehicleClass(h1, h1.vehicleClass, vehicles, world); else if (vehicles[0]) { vehicles[0].tune = h1.resolvedTune; vehicles[0].car.armorScale = h1.resolvedTune.armorScale ?? 1; } }
   };
 
   const releaseHumanVehicle = (h: HumanActor): void => {
@@ -295,7 +295,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       if (!h) return;
       h.garageUpgrades = { ...upgrades };
       resolveHumanTune(h);
-      if (h.player.mode.kind === 'driving') { const v = vehicles.find((cand) => cand.id === (h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : -1)); if (v) { v.tune = h.resolvedTune; v.car.armorScale = h.resolvedTune.armorScale ?? 1; } }
+      const v = h.garageVehicleId !== null ? vehicles.find((cand) => cand.id === h.garageVehicleId) : undefined; if (v) { v.tune = h.resolvedTune; v.car.armorScale = h.resolvedTune.armorScale ?? 1; }
     },
     setVehicleClass(actorId, vehicleId) { const h = humans.get(actorId); if (h) applyPlayerVehicleClass(h, vehicleId, vehicles, world); },
     switchMode(nextMode) {
@@ -515,7 +515,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
               p.mode = { kind: 'on-foot' };
             }
           } else {
-            h.lastVehicleId = vehicle.id; if (vehicle.tune !== h.resolvedTune) vehicle.tune = h.resolvedTune;
+            h.lastVehicleId = vehicle.id; if (vehicle.id === h.garageVehicleId && vehicle.tune !== h.resolvedTune) vehicle.tune = h.resolvedTune;
             driverFrames.set(vehicle.id, frame);
             if ((frame.b & BTN.HORN) !== 0 && sim.tick >= h.hornReadyTick) {
               h.hornReadyTick = sim.tick + SIM_RULES.hornCooldownTicks;

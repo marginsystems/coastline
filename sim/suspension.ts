@@ -1,4 +1,5 @@
 import { clamp } from './math.ts';
+import type { VehicleKind } from './world/vehicle-contact.ts';
 
 export const SUSPENSION = {
   stock: { frequency: 11, damping: 0.67, loadShare: 1 },
@@ -26,6 +27,16 @@ export const SUSPENSION = {
   rippleFullSpeed: 16,
 } as const;
 
+export const VEHICLE_SUSPENSION: Record<VehicleKind, { readonly rollScale: number; readonly pitchScale: number; readonly freqScale: number; readonly dampScale: number }> = {
+  coupe: { rollScale: 1, pitchScale: 1, freqScale: 1, dampScale: 1 },
+  gt: { rollScale: 0.72, pitchScale: 0.78, freqScale: 1.25, dampScale: 1.12 },
+  suv: { rollScale: 1.85, pitchScale: 1.55, freqScale: 0.72, dampScale: 0.85 },
+  supercar: { rollScale: 0.55, pitchScale: 0.65, freqScale: 1.45, dampScale: 1.15 },
+  sedan: { rollScale: 1.35, pitchScale: 1.3, freqScale: 0.82, dampScale: 0.88 },
+  cruiser: { rollScale: 1.15, pitchScale: 1.1, freqScale: 0.95, dampScale: 1 },
+  ambulance: { rollScale: 2.1, pitchScale: 1.75, freqScale: 0.65, dampScale: 0.8 },
+} as const;
+
 export interface WheelFootprint { readonly x: number; readonly z: number; readonly rear: boolean }
 
 export interface RideSample {
@@ -33,6 +44,7 @@ export interface RideSample {
   readonly landingSpeed: number;
   readonly sport: boolean;
   readonly offsets: Float32Array;
+  readonly kind?: VehicleKind;
 }
 
 interface Axis { x: number; v: number }
@@ -70,12 +82,17 @@ interface Load {
   readonly speed: number;
   readonly distance: number;
   readonly onRoad: boolean;
+  readonly structure?: { readonly kind: VehicleKind };
 }
 
 export function stepSuspension(state: Suspension, load: Load, dt: number, ride?: RideSample): void {
   if (dt <= 0) return;
   const { heave, pitch, roll, travel, wheels } = state;
-  const setup = ride?.sport ? SUSPENSION.sport : SUSPENSION.stock;
+  const baseSetup = ride?.sport ? SUSPENSION.sport : SUSPENSION.stock;
+  const body = VEHICLE_SUSPENSION[ride?.kind ?? load.structure?.kind ?? 'coupe'];
+  const setup = body.freqScale === 1 && body.dampScale === 1
+    ? baseSetup
+    : { frequency: baseSetup.frequency * body.freqScale, damping: clamp(baseSetup.damping * body.dampScale, 0.35, 0.96), loadShare: baseSetup.loadShare };
   const grounded = ride?.grounded ?? true;
   const touchdown = clamp(ride?.landingSpeed ?? 0, 0, SUSPENSION.landingSpeedLimit);
   heave.v -= touchdown * SUSPENSION.landingImpulse;
@@ -100,10 +117,12 @@ export function stepSuspension(state: Suspension, load: Load, dt: number, ride?:
   const support = grounded ? setup.loadShare : 0;
   const push = grounded ? Math.abs(load.longAccel) * SUSPENSION.longitudinalHeave + Math.abs(load.latAccel) * SUSPENSION.lateralHeave : 0;
   spring(heave, SUSPENSION.averageOffset * average / count - push * setup.loadShare, setup, dt);
-  spring(pitch, clamp(-load.longAccel * SUSPENSION.pitchPerAccel * support + SUSPENSION.axleOffset * axle / count,
-    -SUSPENSION.pitchLimit, SUSPENSION.pitchLimit), setup, dt);
-  spring(roll, clamp(load.latAccel * SUSPENSION.rollPerAccel * support + SUSPENSION.trackOffset * across / count,
-    -SUSPENSION.rollLimit, SUSPENSION.rollLimit), setup, dt);
+  const pitchLimit = SUSPENSION.pitchLimit * Math.max(1, body.pitchScale);
+  const rollLimit = SUSPENSION.rollLimit * Math.max(1, body.rollScale);
+  spring(pitch, clamp(-load.longAccel * SUSPENSION.pitchPerAccel * body.pitchScale * support + SUSPENSION.axleOffset * axle / count,
+    -pitchLimit, pitchLimit), setup, dt);
+  spring(roll, clamp(load.latAccel * SUSPENSION.rollPerAccel * body.rollScale * support + SUSPENSION.trackOffset * across / count,
+    -rollLimit, rollLimit), setup, dt);
   heave.x = clamp(heave.x, -SUSPENSION.maxHeave, SUSPENSION.maxHeave);
 }
 

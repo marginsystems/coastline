@@ -4,7 +4,7 @@ import {
   type CoupeSpecs,
   type CoupeSpecsPreview,
 } from './garage-cosmetics.ts';
-import type { CarTune } from './tuning.ts';
+import { CAR_TUNES, type CarTune } from './tuning.ts';
 import type { GarageUpgradeId } from './world/garage-upgrades.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 
@@ -15,6 +15,10 @@ export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 's
 export const VEHICLE_COLLECTION = {
   storageKey: 'coastline:garage-vehicles:v1',
   version: 1,
+} as const;
+
+export const VEHICLE_SPEC_SCALE = {
+  topSpeedPerMps: 2,
 } as const;
 
 export const VEHICLE_DOOR_CLEARANCE = {
@@ -38,6 +42,8 @@ export interface PlayerVehicleDef {
   readonly accelScale: number;
   readonly gripScale: number;
   readonly slideGripScale: number;
+  readonly lateralLimitScale: number;
+  readonly driftYawScale: number;
   readonly brakeScale: number;
   readonly boostScale: number;
   readonly offRoadGripBonus: number;
@@ -59,6 +65,8 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
     accelScale: 1,
     gripScale: 1,
     slideGripScale: 1,
+    lateralLimitScale: 1,
+    driftYawScale: 1,
     brakeScale: 1,
     boostScale: 1,
     offRoadGripBonus: 0,
@@ -75,16 +83,18 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
     modelUrl: 'models/vehicles/gt.glb',
     price: 2800,
     minRank: 3,
-    accelScale: 1.1,
-    gripScale: 1.16,
-    slideGripScale: 1.12,
-    brakeScale: 1.16,
+    accelScale: 1.12,
+    gripScale: 1.14,
+    slideGripScale: 0.90,
+    lateralLimitScale: 1.08,
+    driftYawScale: 1.14,
+    brakeScale: 1.20,
     boostScale: 1.08,
     offRoadGripBonus: 0.02,
     maxHp: 370,
     enginePitchScale: 1.12,
     hoodMount: [0, 1.12, 0.76],
-    specBase: { topSpeed: 8, accel: 10, grip: 16, brakes: 14, nitro: 4, armor: 4 },
+    specBase: { topSpeed: 8, accel: 10, grip: 14, brakes: 16, nitro: 4, armor: 4 },
   },
   suv: {
     id: 'suv',
@@ -94,16 +104,18 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
     modelUrl: 'models/vehicles/suv.glb',
     price: 4200,
     minRank: 5,
-    accelScale: 0.94,
-    gripScale: 0.92,
+    accelScale: 0.85,
+    gripScale: 0.88,
     slideGripScale: 0.94,
-    brakeScale: 0.9,
+    lateralLimitScale: 0.88,
+    driftYawScale: 0.76,
+    brakeScale: 0.86,
     boostScale: 0.96,
     offRoadGripBonus: 0.34,
     maxHp: 520,
     enginePitchScale: 0.78,
     hoodMount: [0, 1.56, 0.88],
-    specBase: { topSpeed: -8, accel: -6, grip: 2, brakes: -6, nitro: -2, armor: 30 },
+    specBase: { topSpeed: -8, accel: -8, grip: -4, brakes: -8, nitro: -2, armor: 30 },
   },
   supercar: {
     id: 'supercar',
@@ -113,18 +125,56 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
     modelUrl: 'models/vehicles/supercar.glb',
     price: 7800,
     minRank: 8,
-    accelScale: 1.22,
-    gripScale: 1.14,
-    slideGripScale: 1.08,
-    brakeScale: 1.14,
+    accelScale: 1.24,
+    gripScale: 1.24,
+    slideGripScale: 0.76,
+    lateralLimitScale: 1.16,
+    driftYawScale: 1.12,
+    brakeScale: 1.08,
     boostScale: 1.18,
     offRoadGripBonus: -0.04,
     maxHp: 340,
     enginePitchScale: 1.28,
     hoodMount: [0, 1.04, 0.72],
-    specBase: { topSpeed: 20, accel: 20, grip: 12, brakes: 10, nitro: 12, armor: -4 },
+    specBase: { topSpeed: 20, accel: 22, grip: 22, brakes: 10, nitro: 12, armor: -4 },
   },
 };
+
+export const STREET_VEHICLE_TUNES = {
+  sedan: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 0.78,
+    gripScale: 0.90,
+    slideGripScale: 1.08,
+    lateralLimitScale: 0.86,
+    driftYawScale: 0.84,
+    brakeScale: 0.92,
+    boostScale: 0.85,
+  },
+  cruiser: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 0.94,
+    gripScale: 1.05,
+    slideGripScale: 1.02,
+    lateralLimitScale: 0.96,
+    driftYawScale: 0.95,
+    brakeScale: 1.26,
+    boostScale: 1.04,
+  },
+  ambulance: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 0.58,
+    gripScale: 0.78,
+    slideGripScale: 1.02,
+    lateralLimitScale: 0.74,
+    driftYawScale: 0.68,
+    brakeScale: 0.72,
+    boostScale: 0.75,
+  },
+} as const satisfies Record<Exclude<VehicleKind, PlayerVehicleId>, CarTune>;
 
 export interface VehicleCollectionState {
   readonly owned: readonly PlayerVehicleId[];
@@ -262,10 +312,25 @@ export function applyVehicleClassTune(baseTune: CarTune, id: PlayerVehicleId): C
     accelScale: baseTune.accelScale * def.accelScale,
     gripScale: baseTune.gripScale * def.gripScale,
     slideGripScale: baseTune.slideGripScale * def.slideGripScale,
-    lateralLimitScale: baseTune.lateralLimitScale * (0.5 + 0.5 * def.gripScale),
+    lateralLimitScale: baseTune.lateralLimitScale * def.lateralLimitScale,
+    driftYawScale: baseTune.driftYawScale * def.driftYawScale,
     brakeScale: (baseTune.brakeScale ?? 1) * def.brakeScale,
     boostScale: (baseTune.boostScale ?? 1) * def.boostScale,
   };
+}
+
+const VEHICLE_STOCK_TUNES: Record<VehicleKind, CarTune> = {
+  coupe: CAR_TUNES.street,
+  gt: applyVehicleClassTune(CAR_TUNES.street, 'gt'),
+  suv: applyVehicleClassTune(CAR_TUNES.street, 'suv'),
+  supercar: applyVehicleClassTune(CAR_TUNES.street, 'supercar'),
+  sedan: STREET_VEHICLE_TUNES.sedan,
+  cruiser: STREET_VEHICLE_TUNES.cruiser,
+  ambulance: STREET_VEHICLE_TUNES.ambulance,
+};
+
+export function vehicleStockTune(kind: VehicleKind): CarTune {
+  return VEHICLE_STOCK_TUNES[kind];
 }
 
 function clampSpec(value: number): number {
@@ -279,8 +344,9 @@ export function computeVehicleSpecs(
 ): CoupeSpecs {
   const base = computeCoupeSpecs(tune, fitted);
   const offset = PLAYER_VEHICLES[id].specBase;
+  const topSpeedOffset = Math.round((VEHICLES[id].topSpeed - VEHICLES.coupe.topSpeed) * VEHICLE_SPEC_SCALE.topSpeedPerMps);
   return {
-    topSpeed: clampSpec(base.topSpeed + offset.topSpeed),
+    topSpeed: clampSpec(base.topSpeed + topSpeedOffset),
     accel: clampSpec(base.accel + offset.accel),
     grip: clampSpec(base.grip + offset.grip),
     brakes: clampSpec(base.brakes + offset.brakes),

@@ -82,6 +82,7 @@ export function rideCurbs(car: CarState, ride: WheelRide, world: WorldLayout, gr
   let thump = 0;
   ride.curbStrike = 0;
   if (grounded) {
+    const curbScale = VEHICLES[car.structure?.kind ?? 'coupe'].curbScale;
     let scrub = 0, yawKick = 0;
     sampled.forEach((height, i) => {
       const before = ride.wheels[i] ?? NaN;
@@ -89,13 +90,13 @@ export function rideCurbs(car: CarState, ride: WheelRide, world: WorldLayout, gr
       const step = height - before;
       const [localX, localZ] = WHEEL_LAYOUT[i] ?? [0, 0];
       if (step > g.strikeRise && car.speed > g.strikeSpeed) {
-        const strength = step * car.speed * g.strikeImpactPerRise;
+        const strength = step * car.speed * g.strikeImpactPerRise * curbScale;
         ride.curbStrike = Math.max(ride.curbStrike, strength);
         const point = wheelPoint(0, 0, car.yaw, localX, localZ);
         const reach = M.hypot(point.x, point.z) || 1;
         strikeCar(car, strength, point.x / reach, point.z / reach);
-        scrub += step * g.scrubPerRise;
-        yawKick += Math.sign(localX) * Math.sign(localZ) * step * g.yawKickPerRise;
+        scrub += step * g.scrubPerRise * curbScale;
+        yawKick += Math.sign(localX) * Math.sign(localZ) * step * g.yawKickPerRise * curbScale;
       } else if (-step > g.dropThump) {
         thump = Math.max(thump, Math.sqrt(2 * g.thumpGravity * -step));
       }

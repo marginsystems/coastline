@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { DT } from './clock.ts';
 import { rayHitsVehicleOBB } from './combat.ts';
-import { computeCoupeSpecs } from './garage-cosmetics.ts';
+import { computeCoupeSpecs, COUPE_SPEC_TUNE } from './garage-cosmetics.ts';
 import { createRapierPhysics, RAPIER_KCC } from './physics.ts';
 import { CAR_TUNES } from './tuning.ts';
 import {
@@ -19,6 +19,7 @@ import {
   purchaseOrSelectVehicle,
   serializeVehicleCollection,
   VEHICLE_COLLECTION,
+  VEHICLE_SPEC_SCALE,
   vehicleExitDoorLocal,
   type VehicleCollectionState,
 } from './vehicle-catalog.ts';
@@ -188,9 +189,15 @@ test('computeVehicleSpecs and applyVehicleClassTune differentiate all 4 classes 
 
   assert.ok(superSpecs.topSpeed > gtSpecs.topSpeed && gtSpecs.topSpeed > coupeSpecs.topSpeed && coupeSpecs.topSpeed > suvSpecs.topSpeed);
   assert.ok(superSpecs.accel > gtSpecs.accel && gtSpecs.accel > coupeSpecs.accel && coupeSpecs.accel > suvSpecs.accel);
-  assert.ok(gtSpecs.grip > superSpecs.grip && superSpecs.grip > coupeSpecs.grip);
-  assert.ok(gtSpecs.brakes > superSpecs.brakes && superSpecs.brakes > coupeSpecs.brakes);
+  assert.ok(superSpecs.grip > gtSpecs.grip && gtSpecs.grip > coupeSpecs.grip && coupeSpecs.grip > suvSpecs.grip);
+  assert.ok(gtSpecs.brakes > superSpecs.brakes && superSpecs.brakes > coupeSpecs.brakes && coupeSpecs.brakes > suvSpecs.brakes);
   assert.ok(suvSpecs.armor > gtSpecs.armor && suvSpecs.armor > coupeSpecs.armor && suvSpecs.armor > superSpecs.armor);
+  for (const id of PLAYER_VEHICLE_IDS) {
+    const specs = computeVehicleSpecs(id, CAR_TUNES.street, []);
+    const expectedTop = COUPE_SPEC_TUNE.topSpeedBase
+      + Math.round((VEHICLES[id].topSpeed - VEHICLES.coupe.topSpeed) * VEHICLE_SPEC_SCALE.topSpeedPerMps);
+    assert.equal(specs.topSpeed, expectedTop);
+  }
 
   const preview = previewVehicleSpecs('coupe', 'supercar', CAR_TUNES.street, []);
   assert.deepEqual(preview.current, coupeSpecs);
@@ -214,7 +221,7 @@ test('computeVehicleSpecs and applyVehicleClassTune differentiate all 4 classes 
   assert.ok((gtTune.brakeScale ?? 1) > 1 && (suvTune.brakeScale ?? 1) < 1);
 });
 
-test('cityGrip gives SUV superior sand and grass traction and falls back cleanly for traffic kinds', () => {
+test('cityGrip gives SUV superior sand and grass traction and gives every street kind its own spec', () => {
   const coupeSand = cityGrip('sand', 0, false, 'coupe');
   const suvSand = cityGrip('sand', 0, false, 'suv');
   const superSand = cityGrip('sand', 0, false, 'supercar');
@@ -228,9 +235,16 @@ test('cityGrip gives SUV superior sand and grass traction and falls back cleanly
   assert.ok(suvGrass.tyreAcceleration > coupeGrass.tyreAcceleration * 1.3);
   assert.ok(suvGrass.rollingAcceleration < coupeGrass.rollingAcceleration);
 
-  const sedanRoad = cityGrip('road', 0, false, 'sedan');
   const coupeRoad = cityGrip('road', 0, false, 'coupe');
-  assert.deepEqual(sedanRoad, coupeRoad);
+  const sedanRoad = cityGrip('road', 0, false, 'sedan');
+  const cruiserRoad = cityGrip('road', 0, false, 'cruiser');
+  const ambulanceRoad = cityGrip('road', 0, false, 'ambulance');
+  assert.notDeepEqual(sedanRoad, coupeRoad);
+  assert.notDeepEqual(cruiserRoad, coupeRoad);
+  assert.notDeepEqual(ambulanceRoad, coupeRoad);
+  assert.equal(sedanRoad.topSpeed, VEHICLES.sedan.topSpeed);
+  assert.equal(cruiserRoad.topSpeed, VEHICLES.cruiser.topSpeed);
+  assert.equal(ambulanceRoad.topSpeed, VEHICLES.ambulance.topSpeed);
 });
 
 test('swapVehicleClass updates kind, chassis, HP scaling, and ground elevation cleanly', () => {
