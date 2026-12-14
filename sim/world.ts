@@ -248,8 +248,8 @@ function buildMapMeta(malibu: MalibuWorld): CoastlineMapMeta {
     ...(malibu.grocery?.parked ?? []).map(({ x, z, yaw, paint }): VehicleSpawn => ({ x, z, yaw, kind: 'coupe', paint })),
   ];
 
-  const startX = heroX + heroLeftX * 3.1 - heroFwdX * 1.4;
-  const startZ = heroZ + heroLeftZ * 3.1 - heroFwdZ * 1.4;
+  const startX = heroX - heroLeftX * 3.1 - heroFwdX * 1.4;
+  const startZ = heroZ - heroLeftZ * 3.1 - heroFwdZ * 1.4;
   const startYaw = M.atan2(heroX - startX, heroZ - startZ);
 
   const playerSpawns: PlayerSpawn[] = [

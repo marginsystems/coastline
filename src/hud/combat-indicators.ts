@@ -16,7 +16,18 @@ export const COMBAT_IND = {
   minDistanceSq: 0.01,
   fallbackWidth: 1280,
   fallbackHeight: 720,
+  clearGapPx: 8,
+  clearRampPx: 48,
+  clearRefreshSeconds: 0.25,
+  arcadeChipId: 'owa-chip',
 } as const;
+
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
 
 export interface WaypointTarget {
   readonly kind: 'drop' | 'bounty' | 'sprint' | 'drift' | 'gps' | 'event';
@@ -81,6 +92,18 @@ function pushBelowMinimap(sx: number, sy: number, maxY: number): number {
   const blend = Math.min(1, (rampEnd - sx) / COMBAT_IND.minimapRampPx);
   const pushed = Math.min(maxY, COMBAT_IND.minimapClearY);
   return sy + blend * (pushed - sy);
+}
+
+export function keepClearOf(x: number, y: number, halfW: number, halfH: number, box: ScreenBox, width: number): number {
+  const gap = COMBAT_IND.clearGapPx;
+  const above = box.top - gap - (y + halfH);
+  const below = y - halfH - (box.bottom + gap);
+  const blend = Math.min(1, Math.max(0, 1 - Math.max(above, below, 0) / COMBAT_IND.clearRampPx));
+  if (blend <= 0) return x;
+  const onLeft = box.left + box.right < width;
+  const needed = onLeft ? box.right + gap - (x - halfW) : (x + halfW) - (box.left - gap);
+  if (needed <= 0) return x;
+  return x + (onLeft ? 1 : -1) * needed * blend;
 }
 
 export function projectWaypoint(
@@ -178,6 +201,10 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
   let lastWpTransform = '';
   let lastArrowTransform = '';
   let lastWpText = '';
+  let clearIn = 0;
+  let chipBox: ScreenBox | null = null;
+  let pillHalfW = 0;
+  let pillHalfH = 0;
 
   return {
     element: wrap,
@@ -221,6 +248,16 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
         return;
       }
       const proj = projectWaypoint(waypoint.x, waypoint.y, waypoint.z, camera, width, height);
+      clearIn -= dt;
+      if (clearIn <= 0) {
+        clearIn = COMBAT_IND.clearRefreshSeconds;
+        const chip = typeof document === 'undefined' ? null : document.getElementById(COMBAT_IND.arcadeChipId);
+        const rect = chip?.getBoundingClientRect();
+        chipBox = rect && rect.width > 0 ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : null;
+        pillHalfW = wp.offsetWidth * 0.5;
+        pillHalfH = wp.offsetHeight * 0.5;
+      }
+      const pinX = chipBox ? keepClearOf(proj.x, proj.y, pillHalfW, pillHalfH, chipBox, width) : proj.x;
       const dist = Math.round(Math.hypot(waypoint.x - playerX, waypoint.z - playerZ));
       if (waypoint.kind !== lastWpKind) {
         lastWpKind = waypoint.kind;
@@ -234,7 +271,7 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
         lastWpShow = true;
         wp.classList.add('show');
       }
-      const nextWpTransform = `translate(${proj.x.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -50%)`;
+      const nextWpTransform = `translate(${pinX.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -50%)`;
       if (nextWpTransform !== lastWpTransform) {
         lastWpTransform = nextWpTransform;
         wp.style.transform = nextWpTransform;

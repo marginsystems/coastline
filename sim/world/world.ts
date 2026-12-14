@@ -141,6 +141,7 @@ export const WORLD = {
   garageSize: [16, 8, 18],
   get garageBack() { return GARAGE_SITE.back; },
   get garagePadRadius() { return GARAGE_SITE.padRadius; },
+  exitLane: 0.45,
   garageClearance: 30,
   parkClearance: 95,
   cellMetres: 40,
@@ -217,9 +218,9 @@ function placeGarage(roads: readonly Road[], spec: GarageSpec): Garage {
     x,
     z,
     yaw: Math.atan2(-sample.nx * spec.side, -sample.nz * spec.side),
-    exitX: sample.x + sample.nx * spec.side * road.halfWidth * 0.45,
-    exitZ: sample.z + sample.nz * spec.side * road.halfWidth * 0.45,
-    exitYaw: Math.atan2(sample.tx, sample.tz),
+    exitX: sample.x + sample.nx * spec.side * road.halfWidth * WORLD.exitLane,
+    exitZ: sample.z + sample.nz * spec.side * road.halfWidth * WORLD.exitLane,
+    exitYaw: Math.atan2(-sample.tx * spec.side, -sample.tz * spec.side),
     building: { kind: 'garage', minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ, height, tone: 0.5 },
   };
 }
