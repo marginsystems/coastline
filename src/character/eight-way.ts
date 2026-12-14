@@ -43,22 +43,27 @@ function support(key: string, motions?: MotionLibrary) {
 
 export function strideTiming(angle: number, tiers: TierWeights, motions?: MotionLibrary, prefix: '' | 'rifle_' = '') {
   const { a, b, weight } = directionPair(angle);
-  let length = 0, duty = 0, totalWeight = 0;
+  let length = 0, duty = 0, duration = 0, totalWeight = 0;
   for (const name of Object.keys(tiers) as LocomotionTier[]) {
     const w = tiers[name] ?? 0;
     if (w <= 0) continue;
     const first = prefixedCycleKey(prefix, name, a.name);
     const second = prefixedCycleKey(prefix, name, b.name);
-    const lenA = rowFor(first, motions)[0] ?? 1.5;
-    const lenB = rowFor(second, motions)[0] ?? 1.5;
+    const rowA = rowFor(first, motions);
+    const rowB = rowFor(second, motions);
+    const lenA = rowA[0] ?? 1.5;
+    const lenB = rowB[0] ?? 1.5;
+    const durA = rowA[1] ?? 0.85;
+    const durB = rowB[1] ?? 0.85;
     const from = w * (1 - weight) * lenA;
     const to = w * weight * lenB;
     length += from + to;
     duty += from * support(first, motions) + to * support(second, motions);
+    duration += w * ((1 - weight) * durA + weight * durB);
     totalWeight += w;
   }
-  if (length <= 1e-4 || totalWeight <= 0) return { length: 1.5, duty: 0.4 };
-  return { length: length / totalWeight, duty: duty / length };
+  if (length <= 1e-4 || totalWeight <= 0) return { length: 1.5, duty: 0.4, duration: 0.85 };
+  return { length: length / totalWeight, duty: duty / length, duration: Math.max(0.35, duration / totalWeight) };
 }
 
 export function phaseForTier(tier: LocomotionTier, phase: number, duty: number, dir: Direction = 'FL'): number {
