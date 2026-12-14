@@ -1,5 +1,5 @@
 import { RELIEF_GLSL, RELIEF_UNIFORM } from '../../render/relief.ts';
-import { groundOffset, groundRenderOrder } from '../ground-layers.ts';
+import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LAMP_FALL, lampFallAngle, lampFrame, type LampFall } from '../../../sim/world/lamp-fall.ts';
@@ -270,7 +270,7 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
   const repairDoors: BoxPlacement[] = [];
   const profiles: LampProfile[] = [];
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, total);
-  pools.renderOrder = groundRenderOrder('contact');
+  onGround(pools, 'contact');
   const cones = new THREE.InstancedMesh(coneGeo, coneMat, total);
   const aura = new THREE.InstancedMesh(haloGeo, haloMat, total);
   aura.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3);
@@ -413,6 +413,7 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
   const frameAt: { x: number; y: number; z: number; yaw: number }[] = [];
   const rgb: readonly [number, number, number] = profiles ? [1, 1, 1] : STREET_LAMP.colour;
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 8, 5).rotateX(-Math.PI / 2), lampPoolMaterial(profiles ? [1, 1, 1] : STREET_LAMP.poolTint, profiles !== undefined), spots.length);
+  onGround(pools, 'contact');
   const cones = new THREE.InstancedMesh(lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height), lightConeMaterial(rgb, STREET_LAMP.coneStrength, profiles !== undefined), spots.length);
   const aura = new THREE.InstancedMesh(new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan), lampHaloMaterial(), spots.length);
   aura.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(spots.length * 3), 3);

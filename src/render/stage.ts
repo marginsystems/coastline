@@ -18,6 +18,7 @@ import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATI
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
 import { PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
+import { groundBeforeGlow } from './transparent-order.ts';
 import { holdPrograms } from '../three-kit/held-programs.ts';
 import { nextPoseTick } from '../three-kit/pose-once.ts';
 import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
@@ -92,7 +93,9 @@ export class MultisampledScenePass extends Pass {
     renderer.setRenderTarget(this.target);
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
     renderer.shadowMap.needsUpdate = true;
+    renderer.setTransparentSort(groundBeforeGlow);
     renderer.render(this.scene, this.camera);
+    renderer.setTransparentSort(null);
     if (!this.skipCopy) {
       this.source.value = this.target.texture;
       renderer.setRenderTarget(readBuffer);
