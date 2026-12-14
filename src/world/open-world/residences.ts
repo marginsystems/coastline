@@ -5,6 +5,7 @@ import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { cutAway, fanned, type Spot } from './polygon-cut.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
 import { createDraft, type Skin } from './residence-draft.ts';
@@ -37,9 +38,7 @@ type Plane = { readonly positions: number[]; readonly uvs: number[]; readonly co
 const plane = (): Plane => ({ positions: [], uvs: [], colours: [] });
 
 function layFlat(target: Plane, corners: readonly (readonly [number, number])[], tint: THREE.Color, metres: number): void {
-  const [a, b, c, d] = corners;
-  if (!a || !b || !c || !d) return;
-  for (const [x, z] of [a, b, c, a, c, d]) {
+  for (const [x, z] of fanned(corners).flat()) {
     target.positions.push(x, 0, z);
     target.uvs.push(x / metres, -z / metres);
     target.colours.push(tint.r, tint.g, tint.b);
@@ -50,6 +49,23 @@ function wound(corners: readonly (readonly [number, number])[]): readonly (reado
   const [a, b, c] = corners;
   if (!a || !b || !c) return corners;
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0 ? corners : [...corners].reverse();
+}
+
+export function tiledLawns(lots: readonly Pick<HouseLot, 'lawn'>[]): Spot[][][] {
+  const reach = lots.map(({ lawn }) => {
+    const xs = lawn.map(([x]) => x), zs = lawn.map(([, z]) => z);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  });
+  return lots.map(({ lawn }, i) => {
+    const own = reach[i];
+    let pieces: Spot[][] = [[...wound(lawn)]];
+    for (const [k, other] of reach.slice(0, i).entries()) {
+      const taken = lots[k]?.lawn;
+      if (!own || !taken || other.minX >= own.maxX || other.maxX <= own.minX || other.minZ >= own.maxZ || other.maxZ <= own.minZ) continue;
+      pieces = pieces.flatMap((piece) => cutAway(piece, taken));
+    }
+    return pieces;
+  });
 }
 
 function padCorners({ x, z, yaw, width, length }: GardenPad, grow = 0): readonly (readonly [number, number])[] {
@@ -76,8 +92,9 @@ function buildYards(lots: readonly HouseLot[]): THREE.Group {
   const look = RESIDENCES, group = new THREE.Group();
   group.name = 'Neighborhood yards';
   const lawns = plane(), paving = plane(), water = plane(), tint = new THREE.Color();
-  for (const { lawn, drive, path, pool, tone } of lots) {
-    layFlat(lawns, wound(lawn), tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), look.lawnMetres);
+  const turf = tiledLawns(lots);
+  for (const [i, { drive, path, pool, tone }] of lots.entries()) {
+    for (const piece of turf[i] ?? []) layFlat(lawns, piece, tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), look.lawnMetres);
     if (drive) layFlat(paving, padCorners(drive), tint.set(look.drive).multiplyScalar(0.86 + tone * 0.2), look.pavingMetres);
     layFlat(paving, padCorners(path), tint.set(look.path), look.pavingMetres);
     if (!pool) continue;

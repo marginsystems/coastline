@@ -46,7 +46,7 @@ function stucco(draft: Draft, part: Part, door: number): void {
   draft.walls(garage, garage.height, skin);
   draft.hip(main, main.height, 1.75, 0.62, tile, trim);
   draft.hip(garage, garage.height, 1.05, 0.45, tile, trim);
-  draft.plate(main, 'front', -5.2, 5.2, 2.92, 3.06, 0, 0.07, trim);
+  draft.plate(main, 'front', -5.2, 5.2, 2.96, 3.1, 0, 0.07, trim);
   draft.door(main, 'front', at(main, door), trim, accent('panel'));
   draft.pane(main, 'front', at(main, -5.3), 1.5, 2.5, 1.5, trim, [3, 2]);
   draft.pane(main, 'front', at(main, -5.3), 4.5, 1.7, 1.35, trim, [2, 2], accent('batten'));
@@ -80,7 +80,7 @@ function craftsman(draft: Draft, part: Part, door: number): void {
   }
   draft.plate({ ...porch, front: 2 }, 'front', -4.4, door + 2.7 - 1.3, 1.02, 1.12, -0.05, 0.05, trim);
   draft.plate({ ...porch, front: 2 }, 'front', door + 2.7 + 1.5, 4.4, 1.02, 1.12, -0.05, 0.05, trim);
-  draft.door(main, 'front', at(main, door), trim, accent('panel'), 0.34);
+  draft.door(main, 'front', at(main, door), trim, accent('panel'), 0.34, false);
   draft.pane(main, 'front', at(main, -5.6), 1.75, 2.1, 1.4, trim, [3, 1]);
   draft.pane(main, 'front', at(main, 0.8), 1.75, 1.8, 1.4, trim, [2, 1]);
   rows(draft, { ...main, u0: -4.6, u1: -0.8 }, 'front', 3, 4.7, 0.75, 1.05, trim, [1, 2], null, 0.9);
@@ -96,7 +96,6 @@ function modern(draft: Draft, part: Part, door: number): void {
   const main = part('main'), upper = part('upper'), garage = part('garage'), skin = wall('stucco'), trim = paint(PAINT.iron), wood = accent('plank');
   draft.walls(main, main.height, skin);
   draft.walls(garage, garage.height, wood);
-  draft.walls({ ...upper, front: upper.front - 1.4 }, 3.1, skin);
   draft.box(upper, 3.1, upper.height, skin);
   draft.post(upper.u0 + 0.2, upper.front - 0.2, 0, 3.1, 0.2, trim);
   draft.flat(main, main.height, 0.34, skin, roof('gravel'));
@@ -152,7 +151,7 @@ function spanish(draft: Draft, part: Part, door: number): void {
   draft.plate(wing, 'front', -1.3, 1.3, 2.62, 2.78, 0, 0.45, tile);
   for (let i = 0; i < 5; i++) draft.box({ u0: -8.5 + i * 0.95, u1: -8.35 + i * 0.95, back: 0, front: 0.36 }, 2.98, 3.14, trim);
   draft.pane(main, 'front', at(main, 1.1), 1.6, 1.6, 1.6, trim, [2, 3]);
-  draft.box({ u0: -4.2, u1: 3, back: -3.4, front: -0.5 }, -0.4, 0.09, paint(0xb6694a, 'brick'));
+  draft.box({ u0: -4.2, u1: 2.95, back: -3.5, front: -0.55 }, -0.4, 0.09, paint(0xb6694a, 'brick'));
   draft.box({ u0: -0.5, u1: 3, back: -0.8, front: -0.5 }, -0.4, 0.9, skin, tile);
   draft.garageDoor(garage, skin, accent('plank'), 4.5, 2.25);
   chimney(draft, 1.5, -8.2, 6, skin);
@@ -246,7 +245,7 @@ function apartments(draft: Draft, part: Part): void {
       draft.box(balcony, y - 0.1, y + 0.08, trim);
       draft.plate(balcony, 'front', -1.9, 1.9, y + 0.2, y + 1.02, -0.06, 0, accent('batten'));
       draft.plate(balcony, 'front', -1.94, 1.94, y + 1.02, y + 1.1, -0.1, 0.03, rail);
-      for (const end of ['left', 'right'] as const) draft.plate(balcony, end, -0.75, 0.75, y + 0.2, y + 1.06, -0.06, 0, accent('batten'));
+      for (const [end, from, to] of [['left', -0.75, 0.69], ['right', -0.69, 0.75]] as const) draft.plate(balcony, end, from, to, y + 0.2, y + 1.06, -0.06, 0, accent('batten'));
     }
     rows(draft, main, 'back', 6, y + 1.6, 1.6, 1.4, trim, [2, 1]);
     rows(draft, main, 'left', 3, y + 1.6, 1.3, 1.4, trim, [2, 1], null, 2.2);

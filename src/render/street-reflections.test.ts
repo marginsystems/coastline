@@ -17,6 +17,17 @@ test('the local glass atlas fits all Malibu facades without truncation', () => {
   texture.dispose();
 });
 
+test('a home reflects only its main body and only from nearby', () => {
+  const home = { minX: -5, minZ: -5, maxX: 5, maxZ: 5, height: 6, tone: 0.5, kind: 'house' } as const;
+  const main = reflectionCells([{ ...home, residence: { style: 'ranch', part: 'main' } }]);
+  const wing = reflectionCells([{ ...home, residence: { style: 'ranch', part: 'garage' } }]);
+  const plain = reflectionCells([home]);
+  const filled = ({ texture }: { texture: typeof main.texture }): number => Array.from(texture.image.data ?? []).filter((value) => value === 6).length;
+  assert.equal(filled(wing), 0);
+  assert.ok(filled(main) > 0 && filled(main) < filled(plain) / 2);
+  for (const { texture } of [main, wing, plain]) texture.dispose();
+});
+
 test('a facade crossing zero appears on both sides of its street cell with adjacent style data', () => {
   const { texture } = reflectionCells([{ minX: -14, minZ: -14, maxX: 14, maxZ: 14, height: 17, tone: 0.25, kind: 'tower' }]);
   const { data, width, height } = texture.image;

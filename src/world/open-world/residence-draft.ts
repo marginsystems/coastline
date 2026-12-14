@@ -181,9 +181,9 @@ export function createDraft(mirrored = false) {
     plate(on, face, x1 + f, x1 + f + leaf, y0, y1, 0, out * 0.8, shutters);
   };
 
-  const door = (on: Footprint, face: Face, h: number, trim: Skin, leaf: Skin, step = 0.16): void => {
+  const door = (on: Footprint, face: Face, h: number, trim: Skin, leaf: Skin, step = 0.16, stoop = true): void => {
     const half = 0.52, top = step + 2.12;
-    plate(on, face, h - 1.1, h + 1.1, -0.3, step, 0, 1.05, { skin: 'gravel', tint: 0xbfb8aa });
+    if (stoop) plate(on, face, h - 1.1, h + 1.1, -0.3, step, 0, 1.05, { skin: 'gravel', tint: 0xbfb8aa });
     plate(on, face, h - half, h + half, step, top, 0, 0.06, leaf);
     plate(on, face, h - half - 0.13, h - half, step, top + 0.13, 0, 0.12, trim);
     plate(on, face, h + half, h + half + 0.13, step, top + 0.13, 0, 0.12, trim);

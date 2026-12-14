@@ -1,20 +1,20 @@
 import * as THREE from 'three';
 import { lerp } from '../../../sim/math.ts';
-import { roadPointAt, type Road } from '../../../sim/world/roads.ts';
+import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { arcDistance, streetEdgeProfile, type EdgePoint } from '../../../sim/world/street-edge.ts';
 import { armHeading, crossAngle, STREET_MEETING, streetMeetings, type MeetingRoad } from '../../../sim/world/street-meetings.ts';
 import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { ROAD } from '../road-material.ts';
+import { cutAway, fanned, ringArea, type Spot } from './polygon-cut.ts';
 import { edgeGeometry, gutterPan, sideJunctions, STREET_EDGE, streetGaps } from './town-curbs.ts';
 
 export const STREET_CORNER = {
   segments: 9,
   searchMetres: 34,
   lineInset: 0.35,
+  lap: 0.003,
 } as const;
-
-type Spot = readonly [x: number, z: number];
 
 export interface CornerArm {
   readonly road: Road;
@@ -120,15 +120,28 @@ function sweep(corner: StreetCorner, start: readonly EdgePoint[], end: readonly 
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
+function roadSlabs({ road, from, station }: CornerArm): Spot[][] {
+  const reach = STREET_CORNER.searchMetres / road.spacing, last = road.samples.length - (road.closed ? 0 : 1);
+  const first = Math.max(0, Math.floor(Math.min(from, station) / road.spacing - reach)), end = Math.min(last, Math.ceil(Math.max(from, station) / road.spacing + reach));
+  const edge = (i: number, lateral: number): Spot => {
+    const { x, z, nx, nz } = roadSample(road, i);
+    return [x + nx * lateral, z + nz * lateral];
+  };
+  const half = road.halfWidth - STREET_CORNER.lap;
+  return Array.from({ length: Math.max(0, end - first) }, (_, k): Spot[] =>
+    [edge(first + k, -half), edge(first + k, half), edge(first + k + 1, half), edge(first + k + 1, -half)]);
+}
+
 function corneredAsphalt(corner: StreetCorner, y: number, index: number): THREE.BufferGeometry {
   const { road, station } = corner.a, frame = roadPointAt(road, station);
-  const pull = cornerPoint(corner, 0), rim = cornerCurve(corner, 0);
+  const pull = cornerPoint(corner, 0), rim = cornerCurve(corner, 0), slabs = [corner.a, corner.b].flatMap(roadSlabs);
   const positions: number[] = [], uvs: number[] = [], profile: number[] = [];
   for (let i = 0; i + 1 < rim.length; i++) {
     const one = rim[i], two = rim[i + 1];
     if (!one || !two) continue;
-    const up = (one[1] - pull[1]) * (two[0] - pull[0]) - (one[0] - pull[0]) * (two[1] - pull[1]) >= 0;
-    for (const [x, z] of up ? [pull, one, two] : [pull, two, one]) {
+    let pieces: Spot[][] = [ringArea([pull, one, two]) <= 0 ? [pull, one, two] : [pull, two, one]];
+    for (const slab of slabs) pieces = pieces.flatMap((piece) => cutAway(piece, slab));
+    for (const [x, z] of pieces.flatMap(fanned).flat()) {
       const dx = x - frame.x, dz = z - frame.z;
       positions.push(x, y, z);
       uvs.push((dx * frame.nx + dz * frame.nz) / ROAD.tileMetres, (station + dx * frame.tx + dz * frame.tz) / ROAD.tileMetres);
@@ -139,7 +152,7 @@ function corneredAsphalt(corner: StreetCorner, y: number, index: number): THREE.
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setAttribute('aRoadProfile', new THREE.Float32BufferAttribute(profile, 3));
-  geometry.computeVertexNormals();
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => Number(i % 3 === 1)), 3));
   return geometry;
 }
 
