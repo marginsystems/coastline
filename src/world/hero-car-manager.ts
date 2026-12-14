@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import type { GarageCosmetics } from '../../sim/garage-cosmetics.ts';
-import { PLAYER_VEHICLES, type PlayerVehicleId } from '../../sim/vehicle-catalog.ts';
+import {
+  isSpecialVehicleId,
+  PLAYER_VEHICLES,
+  type HeroVehicleId,
+  type PlayerVehicleId,
+} from '../../sim/vehicle-catalog.ts';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import { applyCarCosmetics, loadCar, type CarModelOptions, type CarVisual } from './car-model.ts';
+import { createSpecialVehicleVisual } from './special-vehicles.ts';
 
 export const HERO_CAR_TUNE = {
   rearHoodLift: 0.08,
@@ -49,9 +55,9 @@ export interface HeroCarManagerDeps {
 
 export interface HeroCarManager {
   readonly current: CarVisual;
-  readonly activeId: PlayerVehicleId;
-  readonly desiredId: PlayerVehicleId;
-  select(id: PlayerVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: PlayerVehicleId) => void): Promise<CarVisual | null>;
+  readonly activeId: HeroVehicleId;
+  readonly desiredId: HeroVehicleId;
+  select(id: HeroVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVehicleId) => void): Promise<CarVisual | null>;
   applyCosmetics(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
   setCarbonSpoiler(fitted: boolean): void;
   setReflectionProbe(texture: THREE.Texture | null): void;
@@ -63,13 +69,13 @@ export interface HeroCarManager {
 
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
-  const cache = new Map<PlayerVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
-  const pending = new Map<PlayerVehicleId, Promise<CarVisual>>();
-  const failedAt = new Map<PlayerVehicleId, number>();
+  const cache = new Map<HeroVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
+  const pending = new Map<HeroVehicleId, Promise<CarVisual>>();
+  const failedAt = new Map<HeroVehicleId, number>();
 
   let current = deps.initialCoupe;
-  let activeId: PlayerVehicleId = 'coupe';
-  let desiredId: PlayerVehicleId = 'coupe';
+  let activeId: HeroVehicleId = 'coupe';
+  let desiredId: HeroVehicleId = 'coupe';
   let requestSeq = 0;
 
   let lastCosmetics: GarageCosmetics | null = null;
@@ -81,23 +87,25 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   let lastDaylight: number | null = null;
   let lastEnvIntensity: number | null = null;
 
-  const syncVisualState = (visual: CarVisual): void => {
+  const syncVisualState = (id: HeroVehicleId, visual: CarVisual): void => {
     visual.setCoastFallback?.(true);
-    if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
-    else if (lastPaint) visual.setPaint?.(lastPaint);
-    visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+    if (!isSpecialVehicleId(id)) {
+      if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
+      else if (lastPaint) visual.setPaint?.(lastPaint);
+      visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+    }
     if (lastProbe) visual.setReflectionProbe?.(lastProbe);
     if (lastDaylight !== null) visual.setDaylight?.(lastDaylight);
     if (lastEnvIntensity !== null) visual.setEnvironmentLight?.(lastEnvIntensity);
   };
 
-  const attachVisual = (id: PlayerVehicleId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
+  const attachVisual = (id: HeroVehicleId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
     const prev = current;
     if (prev !== visual) {
       prev.root.visible = false;
       deps.scene.remove(prev.root);
     }
-    syncVisualState(visual);
+    syncVisualState(id, visual);
     const pose = getPose?.() ?? null;
     if (pose) {
       visual.place(pose.x, pose.z, pose.yaw);
@@ -116,9 +124,15 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     activeId = id;
   };
 
-  const ensureLoaded = (id: PlayerVehicleId): Promise<CarVisual> => {
+  const ensureLoaded = (id: HeroVehicleId): Promise<CarVisual> => {
     const cached = cache.get(id);
     if (cached) return Promise.resolve(cached);
+    if (isSpecialVehicleId(id)) {
+      const visual = createSpecialVehicleVisual(id);
+      deps.onPrepareRoot?.(visual.root);
+      cache.set(id, visual);
+      return Promise.resolve(visual);
+    }
     const inflight = pending.get(id);
     if (inflight) return inflight;
     const paint = lastCosmetics?.paint ?? lastPaint;

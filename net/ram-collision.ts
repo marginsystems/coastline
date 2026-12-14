@@ -29,6 +29,10 @@ const VEHICLE_LABELS: Readonly<Record<VehicleKind, string>> = {
   sedan: 'Malibu Sedan',
   cruiser: 'Malibu Cruiser',
   ambulance: 'Malibu Ambulance',
+  jet: 'Sunset Viper Jet',
+  cart: 'Turbo Shopping Cart',
+  banana: 'Malibu Banana Mobile',
+  duck: 'S.S. Quack',
 };
 
 export function vehicleRamLabel(kind: VehicleKind | undefined): string {

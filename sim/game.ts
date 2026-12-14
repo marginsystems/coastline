@@ -30,7 +30,8 @@ import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } fro
 import { CAR_TUNES, type CarTune, type CarTuneId } from './tuning.ts';
 import { pedestrianBody, resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
-import { driverSeatWorld, findSafeExitSpot, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
+import { exitDrivenVehicle } from './jet-flight.ts';
+import { driverSeatWorld, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
@@ -116,6 +117,7 @@ export function carInputFromFrame(frame: InputFrame): CarInput {
     steer: ((frame.b & BTN.LEFT) !== 0 ? 1 : 0) - ((frame.b & BTN.RIGHT) !== 0 ? 1 : 0),
     handbrake: (frame.b & BTN.JUMP) !== 0,
     boost: (frame.b & BTN.SPRINT) !== 0,
+    dive: (frame.b & BTN.CROUCH) !== 0,
   };
 }
 
@@ -507,13 +509,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           const vehicle = vehicles.find((cand) => cand.id === vid);
           if (!vehicle || interactPressed) {
             resetManualTransient(h.manualDrive);
-            if (vehicle) {
-              vehicle.driverId = null;
-              const exit = findSafeExitSpot(vehicle, world, MOVE.standHeight);
-              p.mode = { kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: MOVE.exitSeconds, exitX: exit.x, exitY: exit.y, exitZ: exit.z };
-            } else {
-              p.mode = { kind: 'on-foot' };
-            }
+            exitDrivenVehicle(h.id, p, vehicle, world, events);
           } else {
             h.lastVehicleId = vehicle.id; if (vehicle.id === h.garageVehicleId && vehicle.tune !== h.resolvedTune) vehicle.tune = h.resolvedTune;
             driverFrames.set(vehicle.id, frame);

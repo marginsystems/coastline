@@ -55,6 +55,10 @@ export const VEHICLES = {
   sedan: { mass: 1610, halfWidth: 0.98, halfLength: 2.46, height: 1.45, wheelbase: 2.74, steerAngle: 0.56, dragArea: 0.74, friction: 0.94, rolling: 0.016, topSpeed: 44, boostTopSpeed: 56, curbScale: 0.85 },
   ambulance: { mass: 2720, halfWidth: 1.085, halfLength: 2.65, height: 2.55, wheelbase: 3.35, steerAngle: 0.50, dragArea: 1.38, friction: 0.84, rolling: 0.022, topSpeed: 38, boostTopSpeed: 48, curbScale: 0.80 },
   cruiser: { mass: 1870, halfWidth: 0.93, halfLength: 2.55, height: 1.58, wheelbase: 2.82, steerAngle: 0.60, dragArea: 0.78, friction: 1.02, rolling: 0.015, topSpeed: 53, boostTopSpeed: 66, curbScale: 0.72 },
+  jet: { mass: 2100, halfWidth: 1.55, halfLength: 3.10, height: 1.85, wheelbase: 3.20, steerAngle: 0.48, dragArea: 0.42, friction: 1.05, rolling: 0.011, topSpeed: 88, boostTopSpeed: 112, curbScale: 0.55 },
+  cart: { mass: 420, halfWidth: 0.68, halfLength: 1.08, height: 1.18, wheelbase: 1.25, steerAngle: 0.78, dragArea: 0.56, friction: 0.96, rolling: 0.018, topSpeed: 42, boostTopSpeed: 64, curbScale: 1.10 },
+  banana: { mass: 980, halfWidth: 0.86, halfLength: 2.55, height: 1.28, wheelbase: 2.55, steerAngle: 0.68, dragArea: 0.52, friction: 0.92, rolling: 0.012, topSpeed: 54, boostTopSpeed: 72, curbScale: 0.95 },
+  duck: { mass: 1550, halfWidth: 1.12, halfLength: 2.18, height: 1.95, wheelbase: 2.25, steerAngle: 0.62, dragArea: 0.92, friction: 1.02, rolling: 0.015, topSpeed: 46, boostTopSpeed: 60, curbScale: 0.50 },
 } as const;
 
 export type VehicleKind = keyof typeof VEHICLES;
