@@ -12,6 +12,7 @@ import './styles/garage-studio.css';
 import './styles/tactical-hud.css';
 import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
+import './styles/npc-subtitle.css';
 import './styles/menu.css';
 import * as THREE from 'three';
 import { encodeRemoteLoadout } from '../net/mp-sync-codecs.ts';
@@ -44,6 +45,7 @@ import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createRigVisibility, groundProbeFor } from './character/ground-probe.ts';
 import { createDeathRecapSession } from './death-recap-session.ts';
+import { createNpcVoiceSession } from './open-world/npc-voice-session.ts';
 import { createWorldEventsSession } from './world-events-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
@@ -303,6 +305,7 @@ async function boot(): Promise<void> {
     sim, scene: stage.scene, hudRoot, garageSession, hud, onFootHud, audio, combatSfx, fx, wrecks,
     damageNumbers, cameraRig, getListenerAxes, onCareerAward: career.award, onFeat: sendFeat,
   });
+  const npcVoices = createNpcVoiceSession(openWorld.activity, audio, hudRoot);
   let audioUnlocked = false;
   const unlockAudio = (): void => {
     if (audioUnlocked) return;
@@ -386,6 +389,8 @@ async function boot(): Promise<void> {
     onClearBuild() { buildKind = null; }, onVehicleReset() { heroCar.resetRide(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
     onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
     onShotConvoy: worldEvents.handlePlayerShot, onThrowableConvoy: worldEvents.handleThrowableDetonate,
+    onNpcHorn: (x: number, z: number) => npcVoices.onHorn(x, z, elapsed),
+    onNpcPanic: (x: number, z: number) => npcVoices.onPanic(x, z, elapsed),
   };
   const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop'
@@ -408,7 +413,11 @@ async function boot(): Promise<void> {
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
     if (heroBefore) {
-      openWorld.activity.step(elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player);
+      const pBefore = sim.primaryHuman().player;
+      const drivingBefore = pBefore.mode.kind === 'driving';
+      openWorld.activity.step(elapsed, dt, drivingBefore
+        ? { x: heroBefore.car.x, z: heroBefore.car.z, speed: heroBefore.car.speed, driving: true }
+        : { x: pBefore.x, z: pBefore.z, speed: Math.hypot(pBefore.vx, pBefore.vz), driving: false });
     }
 
     footCandidates.length = 0;
@@ -484,6 +493,7 @@ async function boot(): Promise<void> {
           if (bump.pedestrian) {
             audio.play('impact', 0.25);
             cameraRig.shakeCar(0.075);
+            npcVoices.onBump(bump.x ?? hv.car.x, bump.z ?? hv.car.z, elapsed);
           }
           carFx.stepWallScrape(hv.car, hv.air.y, DT);
           const hit = carFx.onImpact(hv.car, hv.air.y, heroCar.current);
@@ -674,6 +684,7 @@ async function boot(): Promise<void> {
     const axes = stage.camera.matrixWorld.elements;
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
+    npcVoices.step(focusX, focusZ, isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), isDriving, { rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 }, elapsed, dt, player.gesture !== null);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain);
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);

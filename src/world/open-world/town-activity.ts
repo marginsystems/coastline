@@ -3,14 +3,26 @@ import { strikeWorldPoint } from '../../../sim/chassis.ts';
 import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
-import { damp, smoothstep } from '../../../sim/math.ts';
+import { clamp, damp, smoothstep } from '../../../sim/math.ts';
+import {
+  alertNeighborhoodNpcs,
+  createNeighborhoodNpcs,
+  pickVoicePersona,
+  stepNeighborhoodNpcs,
+  type NeighborhoodNpc,
+  type PlayerNotice,
+} from '../../../sim/world/npc-roster.ts';
+import { NPC_MOTION } from '../../../sim/world/npc-motion.ts';
 import { bumpPedestrian, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
 import type { World } from '../../../sim/world/world.ts';
+import type { VoiceSpeaker } from '../../audio/npc-voices.ts';
 import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { gardenWalkers, stepGardenWalker } from './garden-walkers.ts';
+import { createDogView } from './npc-dogs.ts';
+import { buildNpcProfile, type NpcProfile } from './npc-profiles.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
 import { createTrafficDrivers } from './traffic-drivers.ts';
@@ -26,9 +38,16 @@ const LIFE = {
   vehicleReach: 240,
   getUpSeconds: 0.52,
   fallInSeconds: 0.34,
+  paceFullSpeed: 1.05,
 } as const;
 
 const fallShare = (down: number): number => smoothstep(0, LIFE.fallInSeconds, TOWN.fallSeconds - down) * smoothstep(0, LIFE.getUpSeconds, down);
+
+function targetPace(walking: boolean, speed?: number, turnRate?: number): number {
+  if (speed !== undefined && speed >= NPC_MOTION.walkSpeedFloor) return clamp(speed / LIFE.paceFullSpeed, 0.25, 1);
+  if (turnRate !== undefined && Math.abs(turnRate) > NPC_MOTION.pivotTurnThreshold) return NPC_MOTION.pivotPaceFloor;
+  return walking ? 1 : 0;
+}
 
 export interface FootHitCandidate {
   readonly height: number;
@@ -55,9 +74,11 @@ export interface TownActivity {
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   setStrolling(enabled: boolean): void;
   setDaylight(day: number): void;
-  step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
+  step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'> & { readonly speed?: number; readonly driving?: boolean }): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
-  bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
+  bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean; x?: number; z?: number };
+  alert(x: number, z: number, kind: 'panic' | 'horn'): void;
+  voiceSpeakers(): readonly VoiceSpeaker[];
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number, pedestrianLimit?: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly pedestrian?: boolean; readonly destroyed: boolean } | null;
   dispose(): void;
@@ -67,8 +88,18 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   const group = new THREE.Group();
   const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
   const walkersInGarden = gardenWalkers(world);
-  const residents = [...people, ...walkersInGarden];
-  let active = people.length;
+  const locals = createNeighborhoodNpcs(world);
+  const localProfiles: NpcProfile[] = locals.map((npc) => buildNpcProfile({
+    seed: npc.seed,
+    neighborhood: npc.neighborhood,
+    gender: npc.gender,
+    age: npc.age,
+    role: npc.role,
+    voice: npc.voice,
+    hasDog: npc.dog !== null,
+  }));
+  const residents = [...people, ...walkersInGarden, ...locals];
+  let strolling = false;
   const cars = createTownTraffic(world);
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null;
@@ -87,28 +118,79 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const walkers = buildPedestrianView(residents.length + coastalCapacity + cars.length * 2);
+  const dogs = createDogView();
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);
   }
+  group.add(dogs.group);
   const impacts = createPedestrianImpact();
   const movements = new Float32Array(residents.length);
   const visitorPaces = new Float32Array(coastalCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
   const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
+  const leashHand = new THREE.Vector3();
+  let lastSeconds = 0;
   let previousDraw: number | null = null;
 
+  const isLocal = (resident: typeof residents[number]): resident is NeighborhoodNpc => 'neighborhood' in resident;
+
+  const speakers: VoiceSpeaker[] = [
+    ...locals.map((npc, i): VoiceSpeaker => ({
+      id: 1000 + npc.id,
+      seed: npc.seed,
+      get x() { return npc.x; },
+      get z() { return npc.z; },
+      voice: npc.voice,
+      label: localProfiles[i]?.label ?? 'Malibu Local',
+      dogBreed: npc.dog?.breed,
+      get dogX() { return npc.dog?.x; },
+      get dogZ() { return npc.dog?.z; },
+      onSpeak(duration, isDog) {
+        if (isDog && npc.dog) npc.dog.barkUntil = lastSeconds + duration;
+        else npc.talkingUntil = lastSeconds + duration;
+      },
+    })),
+    ...people.map((ped, i): VoiceSpeaker => {
+      const gender = (i & 1) === 0 ? 'man' : 'woman';
+      const voice = pickVoicePersona('downtown', gender, 'adult', 'commuter', i + 17);
+      return {
+        id: 100 + i,
+        seed: i + 17,
+        get x() { return ped.x; },
+        get z() { return ped.z; },
+        voice,
+        label: 'Downtown Local',
+        onSpeak(duration) { ped.talking = duration > 0 ? 1 : 0; },
+      };
+    }),
+  ];
+
   return {
-    group, cars, claimed, pedestrians: people, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    group, cars, claimed, pedestrians: [...people, ...locals], get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
     setDaylight(day) {
       fleet?.setDaylight(day);
     },
     setStrolling(enabled) {
-      active = enabled ? residents.length : people.length;
+      strolling = enabled;
+    },
+    alert(x, z, kind) {
+      alertNeighborhoodNpcs(locals, x, z, kind);
+    },
+    voiceSpeakers() {
+      return speakers;
     },
     step(seconds, dt, player) {
-      if (active > people.length) for (const walker of walkersInGarden) stepGardenWalker(walker, seconds, dt);
+      lastSeconds = seconds;
+      if (strolling) for (const walker of walkersInGarden) stepGardenWalker(walker, seconds, dt);
+      const notice: PlayerNotice = {
+        x: player.x,
+        z: player.z,
+        speed: player.speed ?? 0,
+        driving: player.driving ?? false,
+      };
+      stepNeighborhoodNpcs(locals, world, seconds, dt, notice);
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
       for (let i = 0; i < crossings.length; i++) {
         const state = signals[i];
@@ -142,33 +224,50 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
       const dt = Math.max(0, Math.min(0.1, seconds - (previousDraw ?? seconds)));
       previousDraw = seconds;
       walkers.begin(camera, x, z);
+      dogs.begin();
       impacts.begin(seconds);
-      for (let index = 0; index < active; index++) {
+      const gardenOffset = people.length;
+      const localOffset = people.length + walkersInGarden.length;
+      for (let index = 0; index < residents.length; index++) {
+        if (!strolling && index >= gardenOffset && index < localOffset) continue;
         const ped = residents[index];
         if (!ped) continue;
         const distance = (ped.x - x) ** 2 + (ped.z - z) ** 2;
         if (distance >= limit ** 2) continue;
         const fallen = ped.down > 0 ? fallShare(ped.down) : 0;
-        const pace = damp(movements[index] ?? 0, ped.walking ? 1 : 0, GAIT.stopDamping, dt);
+        const wanted = targetPace(ped.walking, ped.speed, ped.turnRate);
+        const pace = damp(movements[index] ?? 0, wanted, GAIT.stopDamping, dt);
         movements[index] = pace;
         const seed = 'seed' in ped ? ped.seed : index;
         const reaction = impacts.observe(index, ped, false, ped);
-        walkers.add(ped, seed, seconds, pace, fallen, 'street', distance, detail, reaction);
+        if (isLocal(ped)) {
+          const profile = localProfiles[index - localOffset];
+          const style = ped.neighborhood === 'beach' ? 'beach' : 'street';
+          const shown = walkers.add(ped, seed, seconds, pace, fallen, style, distance, detail, reaction, profile, ped.dog ? leashHand : undefined);
+          if (ped.dog && shown) {
+            dogs.add(ped.dog, leashHand, seconds, distance, detail);
+          }
+        } else {
+          walkers.add(ped, seed, seconds, pace, fallen, 'street', distance, detail, reaction);
+        }
       }
       visitors?.((person, seed, style, key) => {
-        const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        const wanted = targetPace(person.walking, person.speed, person.turnRate);
+        const visitorPace = damp(visitorPaces[key] ?? 0, wanted, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
         walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, impacts.observe(residents.length + key, person, style === 'seated'));
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
-        const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        const wanted = targetPace(person.walking, person.speed, person.turnRate);
+        const pace = damp(driverPaces[key] ?? 0, wanted, GAIT.stopDamping, dt);
         driverPaces[key] = pace;
         const fallen = body && body.down > 0 ? fallShare(body.down) : 0;
         const reaction = body ? impacts.observe(residents.length + coastalCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish();
+      dogs.finish();
       if (!fleet) return;
       vehicleViews.length = 0;
       vehicleViews.push(...claimed);
@@ -182,14 +281,18 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
     },
     bump(car, fromX, fromZ, bottom) {
       let pedestrian = false;
-      for (const person of [...residents.slice(0, active), ...drivers.onFoot()]) {
+      let hitX: number | undefined;
+      let hitZ: number | undefined;
+      for (const person of [...people, ...(strolling ? walkersInGarden : []), ...locals, ...drivers.onFoot()]) {
         if ((person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
         if (bumpPedestrian(person, car, fromX, fromZ, bottom)) {
           person.yaw = Math.atan2(person.vx, person.vz);
           pedestrian = true;
+          hitX = person.x;
+          hitZ = person.z;
         }
       }
-      return { pedestrian };
+      return { pedestrian, x: hitX, z: hitZ };
     },
     checkFootHits(actors) {
       const hits: TrafficFootHit[] = [];
@@ -227,7 +330,10 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         }
       }
       const person = impacts.hit(origin, dir, Math.min(bestDist, pedestrianLimit));
-      if (person) return person;
+      if (person) {
+        alertNeighborhoodNpcs(locals, person.x, person.z, 'panic');
+        return person;
+      }
       if (hitIndex < 0) return null;
       const prev = trafficHp[hitIndex] ?? 140;
       const next = Math.max(0, prev - damage);
@@ -252,6 +358,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
     dispose() {
       disposed = true;
       walkers.dispose();
+      dogs.dispose();
       fleet?.dispose();
     },
   };

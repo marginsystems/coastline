@@ -90,6 +90,7 @@ export interface GameAudio {
   unlock(): void;
   frame(frame: AudioFrame): void;
   play(name: ShotSound, volume?: number, rate?: number, pan?: number): void;
+  playUrl?(url: string, volume?: number, rate?: number, pan?: number, cutoffHz?: number): void;
   music(mood: MusicMood): void;
   setRadioTrack(track: RadioTrack | null, loop: boolean, onEnded: () => void): void;
   setVolume(volume: number, muted: boolean): void;
@@ -196,6 +197,8 @@ export function computeWindLoop(
 
 export function createAudio(): GameAudio {
   const buffers = new Map<SoundName, AudioBuffer>();
+  const urlBuffers = new Map<string, AudioBuffer>();
+  const urlPending = new Map<string, Promise<AudioBuffer | null>>();
   const radioBuffers = new Map<string, AudioBuffer>();
   const loops = new Map<LoopSound, LoopVoice>();
   const availableLoops: LoopSound[] = [];
@@ -450,6 +453,59 @@ export function createAudio(): GameAudio {
         source.onended = () => { gain.disconnect(); panner.disconnect(); };
       }
       source.start();
+    },
+    playUrl(url, shotVolume = 1, rate = 1, pan = 0, cutoffHz = 0) {
+      if (!rig) return;
+      const active = rig;
+      const emit = (buffer: AudioBuffer) => {
+        if (rig !== active) return;
+        const source = active.context.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = rate;
+        const gain = active.context.createGain();
+        gain.gain.value = shotVolume;
+        let tail: AudioNode = gain;
+        source.connect(gain);
+        let filter: BiquadFilterNode | null = null;
+        if (cutoffHz > 0 && cutoffHz < 17500) {
+          filter = active.context.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = cutoffHz;
+          tail.connect(filter);
+          tail = filter;
+        }
+        let panner: StereoPannerNode | null = null;
+        if (Math.abs(pan) > 0.01) {
+          panner = active.context.createStereoPanner();
+          panner.pan.value = Math.max(-1, Math.min(1, pan));
+          tail.connect(panner);
+          tail = panner;
+        }
+        tail.connect(active.sfx);
+        source.onended = () => {
+          gain.disconnect();
+          filter?.disconnect();
+          panner?.disconnect();
+        };
+        source.start();
+      };
+      const cached = urlBuffers.get(url);
+      if (cached) {
+        emit(cached);
+        return;
+      }
+      let inflight = urlPending.get(url);
+      if (!inflight) {
+        inflight = decodeUrls(active.context, [url]).then((decoded) => {
+          urlPending.delete(url);
+          if (decoded) urlBuffers.set(url, decoded);
+          return decoded;
+        });
+        urlPending.set(url, inflight);
+      }
+      void inflight.then((decoded) => {
+        if (decoded) emit(decoded);
+      });
     },
     music(next) {
       if ((next === 'race' || next === 'meme') && mood !== next) raceTurn++;

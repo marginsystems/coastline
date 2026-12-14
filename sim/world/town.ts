@@ -1,6 +1,7 @@
 import type { Chassis } from '../chassis.ts';
 import type { CarState } from '../car.ts';
-import { clamp, dampAngle, lerp, mod, smoothstep } from '../math.ts';
+import { clamp, lerp, mod, smoothstep } from '../math.ts';
+import { filletRoute, NPC_MOTION, steerTowardsYaw, stepNaturalSteer } from './npc-motion.ts';
 import { DRIVE } from './drive.ts';
 import { MALIBU_OVERPASS } from './malibu.ts';
 import { roadIndexAt, roadSample, type Road } from './roads.ts';
@@ -113,12 +114,15 @@ export interface WalkPoint { readonly x: number; readonly z: number; readonly ne
 export interface PedestrianBody {
   x: number; z: number; y: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
   down: number; grace: number; vx: number; vz: number;
+  speed?: number; turnRate?: number; lookYaw?: number; talking?: number;
 }
 
 export interface Pedestrian extends PedestrianBody {
   readonly crossing: Crossing;
   readonly route: readonly WalkPoint[];
-  readonly speed: number;
+  readonly cruiseSpeed: number;
+  speed: number;
+  turnRate: number;
   next: number; crossingStarted: boolean;
 }
 
@@ -129,18 +133,35 @@ export function crossingPoint(crossing: Crossing, lateral: number, longitudinal:
 export function createPedestrian(crossing: Crossing, index: number): Pedestrian {
   const sign = index % 2 === 0 ? 1 : -1;
   const curb = crossing.road.halfWidth + TOWN.waitingInset;
+  const outer = curb + 1.05;
   const offset = sign * TOWN.waitingInset;
   const street = crossing.road.kind === 'street';
   const landingY = street ? STREET_CROSSING.landingY : TOWN.curbHeight;
   const walkY = street ? STREET_CROSSING.walkY : TOWN.curbHeight;
-  const far = { ...crossingPoint(crossing, -sign * curb, offset), y: landingY, needsWalk: true };
-  const near = { ...crossingPoint(crossing, sign * curb, offset), y: landingY, needsWalk: false };
-  const start = { ...crossingPoint(crossing, sign * curb, offset + sign * TOWN.sidewalkLeg), y: walkY, needsWalk: false };
-  const end = { ...crossingPoint(crossing, -sign * curb, offset - sign * TOWN.sidewalkLeg), y: walkY, needsWalk: false };
+  const pt = (lat: number, along: number, y: number, needsWalk = false): WalkPoint => ({
+    ...crossingPoint(crossing, lat, along), y, needsWalk,
+  });
+  const near = pt(sign * curb, offset, landingY, false);
+  const far = pt(-sign * curb, offset, landingY, true);
+  const farOut = pt(-sign * outer, offset - sign * 2.2, walkY, false);
+  const endOuter = pt(-sign * outer, offset - sign * TOWN.sidewalkLeg, walkY, false);
+  const endInner = pt(-sign * curb, offset - sign * TOWN.sidewalkLeg, walkY, false);
+  const farReturn = pt(-sign * curb, offset, landingY, false);
+  const nearReturn = pt(sign * curb, offset, landingY, true);
+  const nearOut = pt(sign * outer, offset + sign * 2.2, walkY, false);
+  const startOuter = pt(sign * outer, offset + sign * TOWN.sidewalkLeg, walkY, false);
+  const startInner = pt(sign * curb, offset + sign * TOWN.sidewalkLeg, walkY, false);
+  const raw: WalkPoint[] = [near, far, farOut, endOuter, endInner, farReturn, nearReturn, nearOut, startOuter, startInner];
+  const smoothed = filletRoute(raw, 0.85, true).map((p): WalkPoint => ({
+    x: p.x, z: p.z, y: p.y ?? walkY, needsWalk: p.needsWalk ?? false,
+  }));
+  const first = smoothed[0] ?? near;
+  const last = smoothed[smoothed.length - 1] ?? startInner;
+  const cruiseSpeed = TOWN.walkSpeed + (index % 2) * TOWN.paceVariation;
   return {
-    crossing, route: [near, far, end, { ...far, needsWalk: false }, { ...near, needsWalk: true }, start],
-    speed: TOWN.walkSpeed + (index % 2) * TOWN.paceVariation, ...start,
-    yaw: Math.atan2(near.x - start.x, near.z - start.z), stride: 0, walking: false, waiting: false,
+    crossing, route: smoothed,
+    cruiseSpeed, speed: 0, turnRate: 0, ...last,
+    yaw: Math.atan2(first.x - last.x, first.z - last.z), stride: 0, walking: false, waiting: false,
     next: 0, crossingStarted: false, down: 0, grace: 0, vx: 0, vz: 0,
   };
 }
@@ -151,6 +172,8 @@ export function stepPedestrianFall(ped: PedestrianBody, dt: number): boolean {
   ped.waiting = false;
   if (ped.down > 0) {
     ped.down = Math.max(0, ped.down - dt);
+    ped.speed = 0;
+    ped.turnRate = 0;
     const decay = Math.exp(-TOWN.fallDamping * dt);
     ped.vx *= decay;
     ped.vz *= decay;
@@ -168,28 +191,36 @@ export function stepPedestrian(ped: Pedestrian, signal: SignalState, dt: number)
   const dx = goal.x - ped.x, dz = goal.z - ped.z;
   const distance = Math.hypot(dx, dz);
   if (goal.needsWalk && !ped.crossingStarted) {
-    if (signal.phase !== 'walk' || signal.remaining + TOWN.clearSeconds < distance / ped.speed) {
-      ped.waiting = true;
-      ped.yaw = dampAngle(ped.yaw, Math.atan2(dx, dz), TOWN.walkLookRate, dt);
+    if (signal.phase !== 'walk' || signal.remaining + TOWN.clearSeconds < distance / ped.cruiseSpeed) {
+      ped.speed = Math.max(0, ped.speed - NPC_MOTION.decel * dt);
+      const desiredYaw = distance > 1e-4 ? Math.atan2(dx, dz) : ped.yaw;
+      const turned = steerTowardsYaw(ped.yaw, ped.turnRate, desiredYaw, NPC_MOTION.maxTurnRate * 0.85, dt);
+      ped.yaw = turned.yaw;
+      ped.turnRate = turned.turnRate;
+      const pivoting = Math.abs(ped.turnRate) > NPC_MOTION.pivotTurnThreshold;
+      if (pivoting) ped.stride += Math.abs(ped.turnRate) * NPC_MOTION.pivotStepPerRad * dt;
+      ped.walking = pivoting;
+      ped.waiting = !pivoting;
       return;
     }
     ped.crossingStarted = true;
   }
-  const step = Math.min(distance, ped.speed * dt);
-  if (distance > 0) {
-    ped.x += (dx / distance) * step;
-    ped.z += (dz / distance) * step;
-    ped.yaw = dampAngle(ped.yaw, Math.atan2(dx, dz), 12, dt);
-    ped.stride += step;
-    ped.walking = true;
-  }
+  const following = ped.route[(ped.next + 1) % ped.route.length];
+  const stopping = Boolean(following?.needsWalk && !ped.crossingStarted);
+  const res = stepNaturalSteer(ped, {
+    targetX: goal.x,
+    targetZ: goal.z,
+    cruiseSpeed: ped.cruiseSpeed,
+    stopping,
+    maxTurnRate: NPC_MOTION.maxTurnRate,
+  }, dt);
   const c = ped.crossing;
   const lateral = Math.abs((ped.x - c.x) * c.nx + (ped.z - c.z) * c.nz);
   const along = Math.abs((ped.x - c.x) * c.tx + (ped.z - c.z) * c.tz);
   const ramp = smoothstep(STREET_CROSSING.halfWidth, STREET_CROSSING.halfWidth + STREET_CROSSING.taper, along);
   const walkY = c.road.kind === 'street' ? lerp(STREET_CROSSING.landingY, STREET_CROSSING.walkY, ramp) : goal.y;
   ped.y = lerp(STREET_CROSSING.roadY, walkY, smoothstep(c.road.halfWidth - TOWN.curbRampMetres / 2, c.road.halfWidth + TOWN.curbRampMetres / 2, lateral));
-  if (step === distance) {
+  if (res.arrived) {
     ped.next = (ped.next + 1) % ped.route.length;
     ped.crossingStarted = false;
   }

@@ -221,6 +221,45 @@ Checked automatically by `test/assets.test.ts`.
 | `public/audio/police-radio-1.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
 | `public/audio/police-radio-2.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
 | `public/audio/wanted-up.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-m-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-m-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-m-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-m-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-f-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-f-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-f-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/kid-f-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-greet-1.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-greet-2.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-alert-1.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
 | `public/og.jpg` | Screenshot of the game | None | Own work, MIT |
 | `public/favicon.svg`, `public/apple-touch-icon.png`, `public/icon-256.png`, `public/icon-512.png` | Drawn for this project | None | Own work, MIT |
 | `public/models/scenery/trash-barrel.glb` | Dented, rust-worn 55-gallon beach trash drum with a liner bag folded over the rim, modelled and baked (diffuse × AO) with Cycles in `blender/bake_trash_barrel.py` (this project) | glTF, 1024² baked atlas | CC0 1.0 |

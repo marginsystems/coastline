@@ -1,4 +1,5 @@
-import { dampAngle, lerp, smoothstep } from '../../../sim/math.ts';
+import { lerp, smoothstep } from '../../../sim/math.ts';
+import { NPC_MOTION, stepNaturalSteer } from '../../../sim/world/npc-motion.ts';
 import { onAnyRoad, type RoadIndex } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, stepPedestrianFall, TOWN, townFrame, type PedestrianBody, type TownCar } from '../../../sim/world/town.ts';
 import type { CoastalPose } from './coastal-people.ts';
@@ -10,12 +11,12 @@ export const TRAFFIC_DRIVER = {
   kerbSide: -1.62,
   stepBack: -0.4,
   walkSpeed: 1.42,
-  turnRate: 9,
+  turnRate: 2.6,
   pauseSeconds: 0.9,
   forgetSeconds: 45,
   pavement: 1.7,
   walkMetres: 18,
-  arrival: 0.12,
+  arrival: 0.25,
   seed: 0x2f1d,
 } as const;
 
@@ -24,6 +25,8 @@ export type OfferDriver = (person: CoastalPose, seed: number, style: CivilianSty
 interface Evicted extends PedestrianBody {
   readonly car: TownCar;
   readonly route: readonly { readonly x: number; readonly z: number }[];
+  speed: number;
+  turnRate: number;
   next: number;
   age: number;
 }
@@ -62,19 +65,26 @@ function settleHeight(person: Evicted): void {
 function walk(person: Evicted, dt: number): void {
   if (stepPedestrianFall(person, dt)) return;
   person.waiting = true;
-  if (person.age <= TRAFFIC_DRIVER.pauseSeconds) return;
+  if (person.age <= TRAFFIC_DRIVER.pauseSeconds) {
+    person.speed = Math.max(0, person.speed - NPC_MOTION.decel * dt);
+    return;
+  }
   const goal = person.route[person.next];
-  if (!goal) return;
-  const dx = goal.x - person.x, dz = goal.z - person.z;
-  const distance = Math.hypot(dx, dz), travel = Math.min(distance, TRAFFIC_DRIVER.walkSpeed * dt);
-  if (distance - travel < TRAFFIC_DRIVER.arrival) person.next++;
-  if (distance <= 0) return;
-  person.waiting = false;
-  person.walking = true;
-  person.x += dx / distance * travel;
-  person.z += dz / distance * travel;
-  person.yaw = dampAngle(person.yaw, Math.atan2(dx, dz), TRAFFIC_DRIVER.turnRate, dt);
-  person.stride += travel;
+  if (!goal) {
+    person.speed = Math.max(0, person.speed - NPC_MOTION.decel * dt);
+    person.walking = false;
+    person.waiting = true;
+    return;
+  }
+  const last = person.next === person.route.length - 1;
+  const res = stepNaturalSteer(person, {
+    targetX: goal.x,
+    targetZ: goal.z,
+    cruiseSpeed: TRAFFIC_DRIVER.walkSpeed,
+    stopping: last,
+    maxTurnRate: TRAFFIC_DRIVER.turnRate,
+  }, dt);
+  if (res.arrived || res.distance < TRAFFIC_DRIVER.arrival) person.next++;
   settleHeight(person);
 }
 
@@ -94,6 +104,7 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
           const x = car.x + cosine * kerbSide + sine * stepBack, z = car.z - sine * kerbSide + cosine * stepBack;
           evicted.set(index, {
             x, y: 0, z, yaw: car.yaw + Math.PI, stride: 0, walking: false, waiting: true, age: 0,
+            speed: 0, turnRate: 0,
             down: 0, grace: 0, vx: 0, vz: 0, car, route: pavementRoute(car, x, z, roads), next: 0,
           });
         }

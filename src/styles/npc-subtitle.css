@@ -1,0 +1,47 @@
+.npc-subtitle {
+  position: absolute;
+  left: 50%;
+  bottom: 176px;
+  transform: translate(-50%, 14px) scale(0.96);
+  opacity: 0;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, 84vw);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-snappy-ms) var(--spring-snappy);
+  z-index: 18;
+}
+
+.npc-subtitle.visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.npc-subtitle-speaker {
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.npc-subtitle.is-dog .npc-subtitle-speaker {
+  color: var(--amber);
+}
+
+.npc-subtitle-line {
+  font-weight: 500;
+  color: rgba(243, 246, 251, 0.94);
+}
