@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
+import { buildNeonStreet } from './neon-street.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
@@ -554,7 +555,7 @@ export interface OpenWorldVenue {
   readonly storefrontRainRoofs: readonly BuildingSolid[];
   storefrontShelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
-  weather(seconds: number, forcedRain: number | null, sunset?: number): number;
+  weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number): number;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
   gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number): GullCall | null;
@@ -616,8 +617,9 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   } = parts;
   const group = new THREE.Group();
   const hospitals = buildHospitals(world);
+  const neon = buildNeonStreet(planShopStreet(world).units);
   const gutters = createGutterLife(streetRealism.plan.drains);
-  group.add(hospitals.group, gutters.group);
+  group.add(hospitals.group, gutters.group, neon.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
@@ -640,7 +642,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     sky,
     road: roads.road,
     group,
-    overlays: [...ground.overlays, ...roads.overlays, ...wear.overlays, ...hills.foliage, ...(townTrees?.foliage ?? []), ...grass.overlays, ...storefronts.overlays, ...buildings.overlays, ...beachfront.overlays, ...ramps.overlays, ...garages.overlays, ...planting.foliage, ...lamps.overlays, ...rails.overlays, ...streets.overlays, ...coastLife.overlays, ...latigo.overlays, ...fallenLogs.overlays, ...beachSigns.overlays, ...trashBarrels.overlays, ...redCurbs.overlays, ...grocery.overlays],
+    overlays: [...neon.overlays, ...ground.overlays, ...roads.overlays, ...wear.overlays, ...hills.foliage, ...(townTrees?.foliage ?? []), ...grass.overlays, ...storefronts.overlays, ...buildings.overlays, ...beachfront.overlays, ...ramps.overlays, ...garages.overlays, ...planting.foliage, ...lamps.overlays, ...rails.overlays, ...streets.overlays, ...coastLife.overlays, ...latigo.overlays, ...fallenLogs.overlays, ...beachSigns.overlays, ...trashBarrels.overlays, ...redCurbs.overlays, ...grocery.overlays],
     rainColour: OPEN_WORLD_LOOK.rainColour,
     rainAmount: 1,
     rainDensity: 1,
@@ -681,6 +683,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     },
     dispose() {
       views.dispose();
+      neon.dispose();
       roads.resetRibbons();
       gutters.dispose();
       grass.dispose();
@@ -706,9 +709,10 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     gullCall(seconds, x, z, rightX, rightZ) {
       return coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain);
     },
-    weather(seconds, forcedRain, sunset = 0) {
+    weather(seconds, forcedRain, sunset = 0, night = 0) {
       elapsed = seconds;
       townWeather(seconds, atmosphere);
+      atmosphere.day *= 1 - Math.max(0, Math.min(1, night));
       if (forcedRain !== null) {
         atmosphere.rain = forcedRain;
         atmosphere.clouds = forcedRain > 0 ? 0.94 : Math.min(atmosphere.clouds, 0.43);
@@ -720,6 +724,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);
       garages.setLight(lightingDay);
+      neon.setNight(night);
       return atmosphere.rain;
     },
   };

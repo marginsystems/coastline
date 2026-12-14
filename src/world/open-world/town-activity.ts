@@ -13,6 +13,7 @@ import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { gardenWalkers, stepGardenWalker } from './garden-walkers.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
+import { createTrafficDrivers } from './traffic-drivers.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
@@ -82,7 +83,9 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
-  const walkers = buildPedestrianView(residents.length + coastalCapacity);
+  const walkers = buildPedestrianView(residents.length + coastalCapacity + cars.length * 2);
+  const drivers = createTrafficDrivers(cars);
+  const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);
   }
@@ -110,6 +113,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         }
       }
       stepTownTraffic(cars, crossings, signals, dt, player, world);
+      drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         const wrecked = (trafficHp[i] ?? 140) <= 0;
@@ -151,6 +155,11 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
         walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, impacts.observe(residents.length + key, person, style === 'seated'));
+      });
+      drivers.draw(x, z, (person, seed, style, key) => {
+        const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        driverPaces[key] = pace;
+        walkers.add(person, seed, seconds, pace, 0, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail);
       });
       walkers.finish();
       if (!fleet) return;

@@ -1,4 +1,5 @@
 import { MOTION_DATA } from '../../../sim/motion-data.ts';
+import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -7,7 +8,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { createEyelids } from '../../character/eyelids.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
 import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
-import { twoBoneIK } from '../../character/ik.ts';
+import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
+import { twoBoneIK, type LimbBones } from '../../character/ik.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { poseOncePerTick } from '../../three-kit/pose-once.ts';
@@ -30,12 +32,12 @@ const CAST = {
 } as const;
 
 type Frame = 'man' | 'woman';
-export type CivilianStyle = 'street' | 'balcony' | 'seated' | 'beach' | 'nurse' | 'doctor';
+export type CivilianStyle = 'street' | 'balcony' | 'seated' | 'beach' | 'nurse' | 'doctor' | 'driver';
 
 export function shirtTint(style: CivilianStyle, packed: number) {
   if (style === 'doctor') return CAST.coat;
   if (style === 'nurse') return CAST.scrubs;
-  return choice(style === 'street' || style === 'balcony' ? CAST.shirts : CAST.beach, packed >>> 13);
+  return choice(style === 'street' || style === 'balcony' || style === 'driver' ? CAST.shirts : CAST.beach, packed >>> 13);
 }
 
 export function trouserTint(style: CivilianStyle, packed: number) {
@@ -182,6 +184,9 @@ function createCivilian(cast: Cast, frame: Frame) {
   const legs = (['L', 'R'] as const).map((side) => ({
     upper: joint('thigh' + side), lower: joint('shin' + side), end: joint('foot' + side), toe: joint('toe' + side),
   }));
+  const arm = (side: 'L' | 'R'): LimbBones => ({ upper: joint('upper_arm' + side), lower: joint('forearm' + side), end: joint('hand' + side) });
+  const arms = { L: arm('L'), R: arm('R') };
+  const cabin = createCabinPose(model);
   const mixer = new THREE.AnimationMixer(model);
   function action(key: string) {
     const clip = cast.clips.get(key);
@@ -193,7 +198,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       act.setEffectiveWeight(weight);
     };
   }
-  const walk = action('Walk_Loop'), idle = action('Idle_Loop'), sit = action('Sitting_Idle_Loop'), fall = action('Death01');
+  const walk = action('Walk_Loop'), idle = action('Idle_Loop'), sit = action('Sitting_Idle_Loop'), fall = action('Death01'), drive = action('Driving_Loop');
   const fold = cast.modular ? action('Idle_FoldArms_Loop') : null;
   const nod = cast.modular ? action('Yes') : null;
   const point = new THREE.Vector3(), pole = new THREE.Vector3(), centre = new THREE.Vector3();
@@ -228,22 +233,30 @@ function createCivilian(cast: Cast, frame: Frame) {
         insignia.scope.visible = style === 'doctor';
       }
       const changed = lastSeed !== packed || lastStyle !== style;
-      if (changed) dress(packed, style);
+      const driving = style === 'driver';
+      if (changed) {
+        dress(packed, style);
+        for (const part of parts) part.castShadow = !driving;
+      }
       lastSeed = packed;
       lastStyle = style;
       root.visible = true;
-      root.position.set(ped.x, ped.y, ped.z);
+      if (driving) {
+        const seat = carLocalToWorld(ped, ped.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
+        root.position.set(seat.x, seat.y, seat.z);
+      } else root.position.set(ped.x, ped.y, ped.z);
       root.rotation.y = ped.yaw;
-      root.scale.setScalar(stature);
+      root.scale.setScalar(driving ? CABIN.bodyScale : stature);
       if (!changed && !flinch && !fallen && distance > CAST.far && time >= sampled && time - sampled < 1 / CAST.distantHz) return;
       sampled = time;
       const seated = style === 'seated';
       const clock = time * (0.87 + (packed & 15) / 64) + (packed >>> 8) % 71;
-      const standing = seated ? 0 : (1 - pace) * (1 - fallen);
+      const standing = seated || driving ? 0 : (1 - pace) * (1 - fallen);
       const folded = (packed & 16) !== 0 ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
-      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated ? 0 : pace * (1 - fallen));
+      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - fallen));
       idle((clock / 3) % 1, standing - folded);
       sit((clock / 4) % 1, Number(seated));
+      drive((clock / 4) % 1, Number(driving));
       fall(0.16 + 0.839 * fallen, fallen);
       fold?.((clock / 4) % 1, folded);
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
@@ -261,6 +274,10 @@ function createCivilian(cast: Cast, frame: Frame) {
       }
       model.position.y = 0;
       root.updateMatrixWorld(true);
+      if (driving) {
+        cabin({ kind: 'driving', vehicleId: 0 }, { id: 0, car: ped, air: ped }, hip, arms, 0, null);
+        return;
+      }
       let floor = Infinity;
       if (seated) {
         root.worldToLocal(hip.getWorldPosition(centre));

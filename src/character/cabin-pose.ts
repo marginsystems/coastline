@@ -2,14 +2,20 @@ import * as THREE from 'three';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import { clamp, lerp } from '../../sim/math.ts';
 import type { PlayerMode } from '../../sim/player.ts';
-import { VEHICLE_SIM, type Vehicle } from '../../sim/vehicles.ts';
-import { doorHandle, driverDoorTarget } from '../world/car-door.ts';
+import { VEHICLE_SIM } from '../../sim/vehicles.ts';
+import { doorHandle, driverDoorTarget, type DoorCarPose } from '../world/car-door.ts';
 import { legOf, soleSurface, type GroundProbe } from './foot-plant.ts';
 import { POSE } from './stride-pose.ts';
 import { FOOT_SIDES } from './gait.ts';
 import { parentWorldQuaternionInverse, rotateBoneWorld, twoBoneIK, type ArmsBySide } from './ik.ts';
 
-const CABIN = {
+export interface CabinVehicle {
+  readonly id: number;
+  readonly car: DoorCarPose;
+  readonly air: { readonly y: number };
+}
+
+export const CABIN = {
   stepOver: { R: [0.03, 0.67], L: [0.34, 0.96] },
   ankle: 0.092, sillLift: 0.232, pedalHeight: 0.345,
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
@@ -19,7 +25,7 @@ const CABIN = {
   reachBend: 0.55, reachEnd: 0.23, release: 0.31, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.74,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,
-  kneeBlend: 0.19, exitBlend: 0.14,
+  kneeBlend: 0.19, exitBlend: 0.14, bodyScale: 0.86,
 } as const;
 
 export function createCabinPose(model: THREE.Object3D) {
@@ -34,7 +40,7 @@ export function createCabinPose(model: THREE.Object3D) {
   const rotation = new THREE.Quaternion(), original = new THREE.Quaternion(), parent = new THREE.Quaternion();
   const origin = new THREE.Vector3();
 
-  return (mode: PlayerMode, vehicle: Vehicle | undefined, hips: THREE.Bone | null, arms: ArmsBySide | null, steer: number, ground: GroundProbe | null, passenger = false) => {
+  return (mode: PlayerMode, vehicle: CabinVehicle | undefined, hips: THREE.Bone | null, arms: ArmsBySide | null, steer: number, ground: GroundProbe | null, passenger = false) => {
     if (!vehicle || !hips || !('vehicleId' in mode) || vehicle.id !== mode.vehicleId) return;
     const car = vehicle.car;
     const seat = passenger ? -1 : 1;

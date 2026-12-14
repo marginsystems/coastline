@@ -17,7 +17,7 @@ const DRIVER_DOOR = {
   restAngle: 0.001,
 } as const;
 
-type DoorCarPose = Pick<CarState, 'x' | 'z' | 'yaw'>;
+export type DoorCarPose = Pick<CarState, 'x' | 'z' | 'yaw'>;
 
 export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose, held = false): number {
   if (mode.kind === 'exiting-vehicle') {

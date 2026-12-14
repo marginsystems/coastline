@@ -7,6 +7,7 @@ import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { CoastalPose } from './coastal-people.ts';
+import { CABIN } from '../../character/cabin-pose.ts';
 import { pedestrianMaterial } from './pedestrian-material.ts';
 import { buildPedestrianGeometry } from './pedestrian-mesh.ts';
 import { crowdSampler, GAIT } from './town-gait.ts';
@@ -14,6 +15,8 @@ import { crowdSampler, GAIT } from './town-gait.ts';
 const PEOPLE = {
   nearMetres: 78,
   nearLowMetres: 58,
+  driverMetres: 34,
+  driverShin: -1.15,
   shadowMetres: 54,
   shadowFadeMetres: 6,
   cullRadius: 1.12,
@@ -154,7 +157,8 @@ export function buildPedestrianView(capacity: number) {
     },
     add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number, flinch = 0) {
       const beach = style === 'seated' || style === 'beach';
-      const seated = style === 'seated';
+      const driving = style === 'driver';
+      const seated = style === 'seated' || driving;
       const packed = Math.imul(seed + 0x521b, 0x5bd1e995) >>> 0;
       const stature = PEOPLE.poseScale[packed % PEOPLE.poseScale.length] ?? 1;
       const shoulders = PEOPLE.shoulderScale[(packed >>> 3) % PEOPLE.shoulderScale.length] ?? 1;
@@ -162,22 +166,26 @@ export function buildPedestrianView(capacity: number) {
       const pose = samplePose(ped.stride / stature, packed, pace, seated, time);
       const bob = seated ? 0 : pose.rise - PEOPLE.strideDrop * pace + PEOPLE.standingRise * (1 - pace);
       const hip = (seated ? PEOPLE.seatedHip : PEOPLE.uprightHip) + bob;
-      const elevation = ped.y + (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature;
-      point.set(ped.x, elevation, ped.z);
+      const elevation = ped.y + (driving ? CABIN.hipHeight : (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature);
+      const across = driving ? CABIN.wheelX : 0, ahead = driving ? CABIN.hipZ : 0;
+      const sine = Math.sin(ped.yaw), cosine = Math.cos(ped.yaw);
+      const placeX = ped.x + across * cosine + ahead * sine, placeZ = ped.z - across * sine + ahead * cosine;
+      point.set(placeX, elevation, placeZ);
       const inView = frustum.intersectsSphere(body);
       const distance = Math.sqrt(distanceSquared);
-      const sides = pedestrianSides(distance, pedestrianDetailEnd(detail));
+      const sides = pedestrianSides(distance, driving ? PEOPLE.driverMetres : pedestrianDetailEnd(detail));
       if (!inView) return;
       if (crowd && sides.near) {
         crowd.next(packed).pose(ped, packed, style, time, pace, fallen, distance, stature, flinch);
       } else {
         turn.setFromAxisAngle(yAxis, ped.yaw);
         turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall - flinch * 0.18));
-        actor.compose(point.set(ped.x, elevation, ped.z), turn, scale.set(shoulders * stature, stature, depth * stature));
+        const size = driving ? CABIN.bodyScale : stature;
+        actor.compose(point.set(placeX, elevation, placeZ), turn, scale.set(shoulders * size, size, depth * size));
         const batch = far;
         const index = batch.mesh.count++;
         batch.mesh.setMatrixAt(index, actor);
-        batch.legs.setXYZW(index, pose.thighL, pose.shinL, pose.thighR, pose.shinR);
+        batch.legs.setXYZW(index, pose.thighL, driving ? PEOPLE.driverShin : pose.shinL, pose.thighR, driving ? PEOPLE.driverShin : pose.shinR);
         const idle = ped.waiting ? Math.sin(time * 1.15 + seed) * 0.045 : 0;
         const left = fallen * 0.47 + idle, right = fallen * 0.61 - idle;
         batch.arms.setXYZW(index, pose.armL + left, pose.elbowL + left, pose.armR + right, pose.elbowR + right);
@@ -187,7 +195,7 @@ export function buildPedestrianView(capacity: number) {
         paint(batch.bottom, index, trouserTint(style, packed), style === 'doctor' || style === 'nurse' ? undefined : denim);
         paint(batch.skin, index, skinTone(packed), complexion);
       }
-      if (distance < pedestrianContactEnd()) {
+      if (!driving && distance < pedestrianContactEnd()) {
         const { width, depth: length, lift } = PEOPLE.contact;
         turn.setFromAxisAngle(yAxis, ped.yaw);
         scale.set(width * stature, 1, (length + 0.49 * fallen) * stature);

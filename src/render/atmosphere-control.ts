@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { damp } from '../../sim/math.ts';
 import { createRainStreaks } from '../fx/rain-streaks.ts';
 import type { GameSettings, LightingMode, WeatherMode } from '../hud/game-settings.ts';
 import { setTownMasonryWetness } from '../world/open-world/town-masonry.ts';
 import { ROAD } from '../world/road-material.ts';
 import type { OpenWorldVenue } from '../world/open-world/venue.ts';
 import type { Stage } from './stage.ts';
+
+export const ATMOSPHERE_BLEND = { damping: 3.2, settled: 0.002 } as const;
 
 export interface AtmosphereOverride {
   readonly weather: WeatherMode | null;
@@ -35,7 +38,9 @@ export function parseAtmosphereQuery(params: URLSearchParams): AtmosphereOverrid
         ? 'dynamic'
         : null;
   const rawLighting = params.get('lighting')?.toLowerCase() ?? params.get('time')?.toLowerCase();
-  const lighting: LightingMode | null = rawLighting === 'sunset' || rawLighting === 'dusk'
+  const lighting: LightingMode | null = rawLighting === 'night' || rawLighting === 'neon'
+    ? 'night'
+    : rawLighting === 'sunset' || rawLighting === 'dusk'
     ? 'sunset'
     : rawLighting === 'afternoon' || rawLighting === 'day'
       ? 'afternoon'
@@ -53,12 +58,24 @@ export function sunsetAmountFor(mode: LightingMode): number {
   return mode === 'sunset' ? 1 : 0;
 }
 
+export function nightAmountFor(mode: LightingMode): number {
+  return mode === 'night' ? 1 : 0;
+}
+
+export function blendToward(current: number | null, target: number, dt: number): number {
+  if (current === null) return target;
+  const next = damp(current, target, ATMOSPHERE_BLEND.damping, dt);
+  return Math.abs(next - target) < ATMOSPHERE_BLEND.settled ? target : next;
+}
+
 export function createAtmosphereController(stage: Stage, params: URLSearchParams): AtmosphereController {
   const query = parseAtmosphereQuery(params);
   const rainStreaks = createRainStreaks();
   stage.scene.add(rainStreaks.mesh);
   let lastWeather: WeatherMode | null = null;
   let transitionSeconds = 0;
+  let sunsetBlend: number | null = null;
+  let nightBlend: number | null = null;
 
   return {
     overlays: [rainStreaks.mesh],
@@ -66,8 +83,11 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
       const weatherMode = query.weather ?? settings.weather;
       const lightingMode = query.lighting ?? settings.lighting;
       const forcedRain = forcedRainFor(weatherMode);
-      const sunset = sunsetAmountFor(lightingMode);
-      const rain = openWorld.weather(elapsed, forcedRain, sunset);
+      const sunset = blendToward(sunsetBlend, sunsetAmountFor(lightingMode), dt);
+      const night = blendToward(nightBlend, nightAmountFor(lightingMode), dt);
+      sunsetBlend = sunset;
+      nightBlend = night;
+      const rain = openWorld.weather(elapsed, forcedRain, sunset, night);
       if (lastWeather === null && weatherMode === 'rain') transitionSeconds = 2.0;
       else if (lastWeather !== null && lastWeather !== weatherMode) transitionSeconds = 1.8;
       lastWeather = weatherMode;

@@ -1,5 +1,5 @@
 export type WeatherMode = 'dynamic' | 'clear' | 'rain';
-export type LightingMode = 'afternoon' | 'sunset';
+export type LightingMode = 'afternoon' | 'sunset' | 'night';
 
 export interface GameSettings {
   readonly renderScale: number;
@@ -21,7 +21,7 @@ export const SETTING_LIMITS = {
 } as const;
 
 const WEATHER_MODES: readonly WeatherMode[] = ['dynamic', 'clear', 'rain'];
-const LIGHTING_MODES: readonly LightingMode[] = ['afternoon', 'sunset'];
+const LIGHTING_MODES: readonly LightingMode[] = ['afternoon', 'sunset', 'night'];
 
 export const DEFAULT_SETTINGS: GameSettings = {
   renderScale: 1,
@@ -64,7 +64,7 @@ export const formatRenderScale = (value: number): string => `${Math.round(value 
 
 export const formatWeather = (value: WeatherMode): string => (value === 'rain' ? 'Coastal Rain' : value === 'clear' ? 'Clear' : 'Dynamic');
 
-export const formatLighting = (value: LightingMode): string => (value === 'sunset' ? 'Malibu Sunset' : 'Golden Hour');
+export const formatLighting = (value: LightingMode): string => (value === 'night' ? 'Neon Night' : value === 'sunset' ? 'Malibu Sunset' : 'Golden Hour');
 
 const readNumber = (source: object, key: string, fallback: number, limits: { readonly min: number; readonly max: number; readonly step: number }): number => {
   const value: unknown = key in source ? Reflect.get(source, key) : undefined;
