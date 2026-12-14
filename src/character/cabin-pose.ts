@@ -16,12 +16,12 @@ export interface CabinVehicle {
 }
 
 export const CABIN = {
-  stepOver: { R: [0.03, 0.67], L: [0.34, 0.96] },
-  ankle: 0.092, sillLift: 0.232, pedalHeight: 0.345,
+  stepOver: { R: [0.04, 0.65], L: [0.42, 0.96] },
+  ankle: 0.092, sillLift: 0.188, exitStepLift: 0.165, pedalHeight: 0.345,
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
   outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.16,
-  kneeHeight: 0.65, kneeZ: 0.72, poleSpread: 0.25,
-  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.33, hipLock: 0.68, exitTurn: 0.48, stepClearance: 0.068,
+  kneeHeight: 0.65, kneeZ: 0.72, exitKneeZ: 0.28, poleSpread: 0.25,
+  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.33, hipLock: 0.68, exitHipFrom: 0.20, exitHipSpan: 0.55, exitTurn: 0.48, stepClearance: 0.068,
   reachBend: 0.55, reachEnd: 0.23, release: 0.31, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.74,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,
@@ -67,7 +67,7 @@ export function createCabinPose(model: THREE.Object3D) {
       twoBoneIK(passenger ? arms.R : arms.L, target, pole, grip);
     }
     if (t <= 0) return;
-    const blend = eased(t / CABIN.hipLock);
+    const blend = exiting ? eased((t - CABIN.exitHipFrom) / CABIN.exitHipSpan) : eased(t / CABIN.hipLock);
     hips.getWorldPosition(hip);
     target.copy(hip).sub(origin).applyAxisAngle(axis, -car.yaw);
     target.z = lerp(target.z, lerp(CABIN.hipApproachZ, CABIN.hipZ, t), blend);
@@ -94,8 +94,9 @@ export function createCabinPose(model: THREE.Object3D) {
       } else if (entering) target.y = mode.doorY + CABIN.ankle;
       pole.set(seat * CABIN.pedalX + sign * CABIN.footSpread, CABIN.pedalHeight, CABIN.pedalZ).applyQuaternion(yaw).add(origin);
       target.lerp(pole, step);
-      target.y += (CABIN.sillLift + (exiting ? CABIN.stepClearance : 0)) * Math.sin(step * Math.PI);
-      pole.set(seat * lerp(CABIN.outsideFootX, CABIN.pedalX, step) + sign * CABIN.poleSpread, CABIN.kneeHeight, CABIN.kneeZ).applyQuaternion(yaw).add(origin);
+      target.y += (exiting ? CABIN.exitStepLift : CABIN.sillLift) * Math.sin(step * Math.PI);
+      const kneeDepth = lerp(CABIN.exitKneeZ, CABIN.kneeZ, step);
+      pole.set(seat * lerp(CABIN.outsideFootX, CABIN.pedalX, step) + sign * CABIN.poleSpread, CABIN.kneeHeight, kneeDepth).applyQuaternion(yaw).add(origin);
       if (exiting && t < CABIN.exitBlend) {
         leg.upper.getWorldPosition(hip);
         hip.add(forward.set(sign * CABIN.poleSpread, 0, 1).applyQuaternion(yaw));

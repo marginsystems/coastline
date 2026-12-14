@@ -1,36 +1,32 @@
 import { sweepFall } from './fall-contact.ts';
 import { rememberSupport, rideSupport } from './vehicle-surfaces.ts';
 import type { BenchMode } from './bench.ts';
-import { MOTION_DATA } from './motion-data.ts';
 import { M } from './dmath.ts';
 import { clamp, wrapAngle } from './math.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { WORLD_PHYS, type World } from './world.ts';
 
 export const MOVE = {
-  walkSpeed: 5.4,
-  casualSpeed: 1.45,
-  backSpeed: 3.45,
-  runCadence: 1.12,
-  sideCadence: 1.45,
-  walkCadence: 1.2,
-  crouchCadence: 1.22,
-  aimCadence: 1.55,
-  diagonalSprint: 0.96,
-  sprintSpeed: 7.8,
-  crouchSpeed: 1.55,
-  adsSpeed: 2.4,
-  swimSpeed: 4.8,
-  slideStartSpeed: 11.4,
-  slideMinSpeed: 4.0,
+  walkSpeed: 4.7,
+  casualSpeed: 1.55,
+  backSpeed: 2.8,
+  diagonalSprint: 1,
+  sprintSpeed: 6.4,
+  crouchSpeed: 1.75,
+  adsSpeed: 2.1,
+  adsBackFactor: 0.85,
+  swimSpeed: 4.5,
+  slideStartSpeed: 10.8,
+  slideTriggerSpeed: 5.2,
+  slideMinSpeed: 3.6,
   slideDecay: 4.8,
   slideTravelTolerance: 0.02,
   slideSlopeAccel: 14,
-  groundAccel: 37,
-  braking: 42,
-  airAccel: 14,
-  gravity: 24,
-  jumpSpeed: 8.8,
+  groundAccel: 19,
+  braking: 22,
+  airAccel: 10,
+  gravity: 21,
+  jumpSpeed: 8.1,
   coyoteSeconds: 0.12,
   jumpBufferSeconds: 0.14,
   standHeight: 1.78,
@@ -54,7 +50,7 @@ export const MOVE = {
   mantleMaxVy: 4,
   windshieldClear: 0.115,
   ragdollForceRecoverSeconds: 2.5,
-  approachSpeed: 5.15,
+  approachSpeed: 5.0,
   boardSeconds: 1.48,
   exitSeconds: 1.18,
   exitPitch: -0.06,
@@ -62,15 +58,12 @@ export const MOVE = {
   maxShield: 100,
 } as const;
 
-export function footSpeed(forward: number, right: number, sprint: boolean, crouch: boolean, walking: boolean, aiming: boolean): number {
-  const dir = forward > 0 ? right === 0 ? 'F' : right > 0 ? 'FR' : 'FL'
-    : forward < 0 ? right === 0 ? 'B' : right > 0 ? 'BR' : 'BL' : right > 0 ? 'R' : 'L';
-  if (sprint) return MOVE.sprintSpeed * (right ? MOVE.diagonalSprint : 1);
-  if (crouch) return Math.min(MOVE.crouchSpeed, MOTION_DATA[`crouch_${dir}`][0] * MOVE.crouchCadence);
-  if (walking) return Math.min(MOVE.casualSpeed, MOTION_DATA[`walk_${dir}`][0] * MOVE.walkCadence);
-  if (aiming) return Math.min(MOVE.adsSpeed, MOTION_DATA[`jog_${dir}`][0] * MOVE.aimCadence);
-  const speed = MOTION_DATA[`run_${dir}`][0] * (forward ? MOVE.runCadence : MOVE.sideCadence);
-  return Math.min(forward < 0 ? MOVE.backSpeed : MOVE.walkSpeed, speed);
+export function footSpeed(forward: number, _right: number, sprint: boolean, crouch: boolean, walking: boolean, aiming: boolean): number {
+  if (sprint) return MOVE.sprintSpeed;
+  if (crouch) return MOVE.crouchSpeed;
+  if (walking) return MOVE.casualSpeed;
+  if (aiming) return MOVE.adsSpeed * (forward < 0 ? MOVE.adsBackFactor : 1);
+  return MOVE.walkSpeed;
 }
 
 export type PlayerMode =
@@ -452,7 +445,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
 
   const wantCrouch = (frame.b & BTN.CROUCH) !== 0;
   const horizSpeed = M.hypot(p.vx, p.vz);
-  if ((frame.b & BTN.CROUCH_P) !== 0 && p.grounded && p.sprinting && horizSpeed > 6.2 && !p.sliding) {
+  if ((frame.b & BTN.CROUCH_P) !== 0 && p.grounded && p.sprinting && horizSpeed > MOVE.slideTriggerSpeed && !p.sliding) {
     p.sliding = true;
     p.slideTimer = 0.85;
     const dirX = horizSpeed > 0.1 ? p.vx / horizSpeed : sinY;
@@ -481,7 +474,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   p.height = p.crouched ? MOVE.crouchHeight : MOVE.standHeight;
 
   const ads = (frame.b & BTN.ADS) !== 0;
-  p.sprinting = !p.crouched && !ads && !healingSlow && (frame.b & BTN.SPRINT) !== 0 && fwdInput > 0;
+  p.sprinting = !p.crouched && !ads && !healingSlow && (frame.b & BTN.SPRINT) !== 0 && p.wishing;
   if (!p.sliding) {
     const targetSpeed = footSpeed(fwdInput, sideInput, p.sprinting, p.crouched, p.walking, ads || healingSlow);
     const accel = p.grounded ? p.wishing ? MOVE.groundAccel : MOVE.braking : MOVE.airAccel;

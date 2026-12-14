@@ -1,11 +1,12 @@
 import { MOTION_DATA } from '../../sim/motion-data.ts';
 import type { LocomotionTier, TierWeights } from './locomotion.ts';
+import { measureFor, type MotionLibrary } from './motion-library.ts';
 
 const SECTORS = [
-  { name: 'F', yaw: 0 }, { name: 'FL', yaw: 0.706 },
-  { name: 'L', yaw: 0.064 }, { name: 'BL', yaw: -0.42 },
-  { name: 'B', yaw: 0 }, { name: 'BR', yaw: 0.42 },
-  { name: 'R', yaw: -0.064 }, { name: 'FR', yaw: -0.706 },
+  { name: 'F', yaw: 0 }, { name: 'FL', yaw: 0 },
+  { name: 'L', yaw: 0 }, { name: 'BL', yaw: 0 },
+  { name: 'B', yaw: 0 }, { name: 'BR', yaw: 0 },
+  { name: 'R', yaw: 0 }, { name: 'FR', yaw: 0 },
 ] as const;
 
 const TIMING = { half: 0.5, samples: 15, offset: 7, step: Math.PI / 4 } as const;
@@ -24,21 +25,40 @@ export function cycleKey(tier: LocomotionTier, direction: Direction): CycleKey {
   return tier === 'sprint' ? 'sprint_F' : `${tier}_${direction}`;
 }
 
-function support(key: CycleKey) {
-  return MOTION_DATA[key][6];
+export function prefixedCycleKey(prefix: '' | 'rifle_', tier: LocomotionTier, direction: Direction): string {
+  if (!prefix) return cycleKey(tier, direction);
+  if (tier === 'sprint') return 'rifle_sprint_F';
+  if (tier === 'crouch') return `crouch_${direction}`;
+  const mapped = tier === 'jog' ? 'run' : tier;
+  return `rifle_${mapped}_${direction}`;
 }
 
-export function strideTiming(angle: number, tiers: TierWeights) {
+function rowFor(key: string, motions?: MotionLibrary): readonly number[] {
+  return measureFor(motions, key) ?? MOTION_DATA.walk_F;
+}
+
+function support(key: string, motions?: MotionLibrary) {
+  return rowFor(key, motions)[6] ?? 0.35;
+}
+
+export function strideTiming(angle: number, tiers: TierWeights, motions?: MotionLibrary, prefix: '' | 'rifle_' = '') {
   const { a, b, weight } = directionPair(angle);
-  let length = 0, duty = 0;
+  let length = 0, duty = 0, totalWeight = 0;
   for (const name of Object.keys(tiers) as LocomotionTier[]) {
-    const first = cycleKey(name, a.name), second = cycleKey(name, b.name);
     const w = tiers[name] ?? 0;
-    const from = w * (1 - weight) * MOTION_DATA[first][0], to = w * weight * MOTION_DATA[second][0];
+    if (w <= 0) continue;
+    const first = prefixedCycleKey(prefix, name, a.name);
+    const second = prefixedCycleKey(prefix, name, b.name);
+    const lenA = rowFor(first, motions)[0] ?? 1.5;
+    const lenB = rowFor(second, motions)[0] ?? 1.5;
+    const from = w * (1 - weight) * lenA;
+    const to = w * weight * lenB;
     length += from + to;
-    duty += from * support(first) + to * support(second);
+    duty += from * support(first, motions) + to * support(second, motions);
+    totalWeight += w;
   }
-  return { length, duty: duty / length };
+  if (length <= 1e-4 || totalWeight <= 0) return { length: 1.5, duty: 0.4 };
+  return { length: length / totalWeight, duty: duty / length };
 }
 
 export function phaseForTier(tier: LocomotionTier, phase: number, duty: number, dir: Direction = 'FL'): number {
@@ -48,25 +68,25 @@ export function phaseForTier(tier: LocomotionTier, phase: number, duty: number, 
 function synchronize(phase: number, duty: number, end: number): number {
   const half = phase >= TIMING.half ? TIMING.half : 0;
   const local = phase - half;
-  if (local < duty) return half + local * end / duty;
-  return half + end + (local - duty) * (TIMING.half - end) / (TIMING.half - duty);
+  if (local < duty) return half + (local * end) / Math.max(1e-4, duty);
+  return half + end + ((local - duty) * (TIMING.half - end)) / Math.max(1e-4, TIMING.half - duty);
 }
 
-export function samplePhase(key: CycleKey, phase: number, duty: number): number {
-  const row: readonly number[] = MOTION_DATA[key];
+export function samplePhase(key: string, phase: number, duty: number, motions?: MotionLibrary): number {
+  const row = rowFor(key, motions);
   const second = phase >= TIMING.half;
   const from = TIMING.offset + (second ? TIMING.samples : 0);
   const to = TIMING.offset + (second ? 0 : TIMING.samples);
-  const aligned = synchronize(phase, duty, support(key));
-  duty = support(key);
+  const targetDuty = support(key, motions);
+  const aligned = synchronize(phase, duty, targetDuty);
   const t = second ? aligned - TIMING.half : aligned;
-  if (t <= duty) {
-    const sample = t / duty * (TIMING.samples - 1);
+  if (t <= targetDuty) {
+    const sample = (t / Math.max(1e-4, targetDuty)) * (TIMING.samples - 1);
     const i = Math.min(TIMING.samples - 2, Math.floor(sample));
     const a = row[from + i] ?? 0, b = row[from + i + 1] ?? 0;
     return wrap(a + (b - a) * (sample - i));
   }
   const last = row[from + TIMING.samples - 1] ?? 0;
   const travel = wrap((row[to] ?? 0) - last);
-  return wrap(last + travel * (t - duty) / (TIMING.half - duty));
+  return wrap(last + (travel * (t - targetDuty)) / Math.max(1e-4, TIMING.half - targetDuty));
 }

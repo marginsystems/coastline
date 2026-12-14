@@ -27,7 +27,7 @@ const CONTACT = {
 
 const CARRY = {
   back: 0.11, down: 0.36, out: 0.15, pitch: 1.08, yaw: -0.38, roll: 0.5,
-  aimIn: 0.066, aimLift: 0.104, aimBack: 0.008, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
+  aimIn: 0.034, aimLift: 0.096, aimBack: -0.018, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
   firing: 0.01, jogDrop: 0.45, jogStart: 2.2, jogEnd: 5.1, runRoll: 0.043, runYaw: 0.029, runPitch: 0.023,
   recoilLift: 0.34, recoilTravel: 0.52, recoilPitch: 1.32,
 } as const;
@@ -313,26 +313,40 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
 
       const collar = arms.L.upper.parent;
       if (collar instanceof THREE.Bone && collar.name === 'DEF-shoulderL') {
-        rotateBoneWorld(collar, vertical, -CONTACT.shoulderForward * holdWeight * (1 - swap.release));
+        rotateBoneWorld(collar, vertical, -CONTACT.shoulderForward * holdWeight * (1 - swap.release) * (1 - lowReady * 0.85));
       }
       arms.R.upper.getWorldPosition(shoulderR);
       arms.L.upper.getWorldPosition(shoulderL);
       if (spine && shoulderR.lengthSq() < 1e-6) spine.getWorldPosition(shoulderR);
+      if (lowReady > 0.01) {
+        home.copy(shoulderL).sub(shoulderR);
+        home.y = 0;
+        if (home.lengthSq() > 1e-4) {
+          home.normalize();
+          const chestTrack = sprinting ? 0.92 : 0.78;
+          left.lerp(home, lowReady * chestTrack).normalize();
+          right.copy(left).negate();
+          fwd.crossVectors(left, vertical).normalize();
+          up.crossVectors(fwd, left).normalize();
+        }
+      }
 
       const reload = reloadPose(reloading && currentId === requested ? reloadProgress : 0, currentId === 'shotgun');
       const lower = swap.lowered;
-      const inward = spec.pocketIn + lowReady * 0.04 + swap.sight * CARRY.aimIn - lower * CARRY.out - reload.weight * CARRY.reloadOut;
-      const down = spec.pocketDown + lowReady * 0.085 - swap.sight * CARRY.aimLift + lower * CARRY.down;
-      const forward = spec.pocketForward - swap.sight * CARRY.aimBack - recoilKick * CARRY.recoilTravel - lower * CARRY.back - reload.weight * CARRY.reloadBack;
-      gunPos.copy(shoulderR).addScaledVector(left, inward)
+      const inward = spec.pocketIn + lowReady * 0.105 + swap.sight * CARRY.aimIn - lower * CARRY.out - reload.weight * CARRY.reloadOut;
+      const down = spec.pocketDown + lowReady * 0.09 - swap.sight * CARRY.aimLift + lower * CARRY.down;
+      const forward = spec.pocketForward - lowReady * 0.12 - swap.sight * CARRY.aimBack - recoilKick * CARRY.recoilTravel - lower * CARRY.back - reload.weight * CARRY.reloadBack;
+      home.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).addScaledVector(right, 0.125);
+      gunPos.copy(shoulderR).lerp(home, lowReady)
+        .addScaledVector(left, inward)
         .addScaledVector(up, -down + recoilKick * CARRY.recoilLift + reload.seat)
         .addScaledVector(fwd, forward);
       basis.makeBasis(left, up, fwd);
       gunQuat.setFromRotationMatrix(basis);
       const beat = phase * Math.PI * 2;
       const swing = lowReady * (1 - swap.sight) * (1 - reload.weight);
-      const tiltPitch = lowReady * 0.48 + CARRY.runPitch * swing * Math.sin(beat * 2) + reload.pitch - recoilKick * CARRY.recoilPitch + lower * CARRY.pitch;
-      const tiltYaw = lowReady * 0.38 + CARRY.runYaw * swing * Math.cos(beat) + reload.weight * CARRY.reloadYaw + lower * CARRY.yaw;
+      const tiltPitch = lowReady * 0.34 + CARRY.runPitch * swing * Math.sin(beat * 2) + reload.pitch - recoilKick * CARRY.recoilPitch + lower * CARRY.pitch;
+      const tiltYaw = lowReady * 0.72 + CARRY.runYaw * swing * Math.cos(beat) + reload.weight * CARRY.reloadYaw + lower * CARRY.yaw;
       const tiltRoll = CARRY.runRoll * swing * Math.sin(beat) + reload.roll + lower * CARRY.roll;
       if (Math.abs(tiltPitch) > 0.002 || Math.abs(tiltYaw) > 0.002 || Math.abs(tiltRoll) > 0.002) {
         extraQuat.setFromEuler(euler.set(tiltPitch, tiltYaw, tiltRoll));
@@ -386,8 +400,8 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         mag.position.copy(currentMesh.worldToLocal(home)).lerp(magOrigin, 1 - Math.min(1, reload.carry / CONTACT.grabBlend));
       }
 
-      poleR.copy(shoulderR).addScaledVector(gunRight, 0.32).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14);
-      poleL.copy(shoulderL).addScaledVector(gunRight, -0.28).addScaledVector(gunUp, -0.92).addScaledVector(gunFwd, -0.1);
+      poleR.copy(shoulderR).addScaledVector(gunRight, 0.32 * (1 - lowReady * 0.35)).addScaledVector(right, 0.22 * lowReady).addScaledVector(gunUp, -0.88).addScaledVector(gunFwd, -0.14 * (1 - lowReady));
+      poleL.copy(shoulderL).addScaledVector(gunRight, -0.28 * (1 - lowReady * 0.5)).addScaledVector(left, 0.24 * lowReady).addScaledVector(gunUp, -0.92).addScaledVector(gunFwd, -0.1 * (1 - lowReady));
 
       const gripWeight = holdWeight * (1 - toolWeight);
       twoBoneIK(arms.R, gripWorld, poleR, gripWeight);
