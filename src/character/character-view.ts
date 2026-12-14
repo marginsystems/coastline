@@ -703,7 +703,7 @@ export class CharacterRig {
     const sprintPose = !combatStrafe && (player.sprinting || speed > LOCOMOTION.sprintSpeed);
     const gunYaw = combatStrafe || ads || reloading || speed < 0.25 ? aimYaw : this.bodyYaw;
     const gunPitch = combatStrafe || ads || reloading || speed < 0.25 ? aimPitch : 0;
-    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, gunYaw, gunPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0, 0);
+    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, gunYaw, gunPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0, 0, this.bones.head);
 
     if (onPhone) this.handset ??= createPhonePose(this.root);
     this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);

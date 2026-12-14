@@ -1,5 +1,5 @@
 import { dampAngle, lerp, smoothstep } from '../../../sim/math.ts';
-import { onAnyRoad, type RoadIndex } from '../../../sim/world/roads.ts';
+import { onAnyRoad, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, stepPedestrianFall, TOWN, townFrame, type PedestrianBody, type TownCar } from '../../../sim/world/town.ts';
 import type { CoastalPose } from './coastal-people.ts';
 import type { CivilianStyle } from './civilian.ts';
@@ -37,8 +37,7 @@ function lateralOf(car: TownCar, x: number, z: number): number {
   return (x - frame.x) * frame.nx + (z - frame.z) * frame.nz;
 }
 
-function pavementRoute(car: TownCar, x: number, z: number, roads: RoadIndex) {
-  const others: RoadIndex = { roads: roads.roads.map((road) => (road === car.road ? { ...road, samples: [] } : road)), cells: roads.cells };
+function pavementRoute(car: TownCar, x: number, z: number, others: RoadIndex) {
   const side = Math.sign(lateralOf(car, x, z)) || 1;
   const route: { x: number; z: number }[] = [];
   for (let metres = 0; metres <= TRAFFIC_DRIVER.walkMetres; metres++) {
@@ -82,6 +81,14 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
   const seated = cars.map((): CoastalPose => ({ x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false }));
   const evicted = new Map<number, Evicted>();
   const empty = cars.map((car) => car.taken === true || wrecked(car));
+  const roadIndexWithout = new WeakMap<Road, RoadIndex>();
+  const othersFor = (road: Road): RoadIndex => {
+    const cached = roadIndexWithout.get(road);
+    if (cached) return cached;
+    const next: RoadIndex = { roads: roads.roads.map((cand) => (cand === road ? { ...cand, samples: [] } : cand)), cells: roads.cells };
+    roadIndexWithout.set(road, next);
+    return next;
+  };
 
   return {
     onFoot: (): IterableIterator<PedestrianBody> => evicted.values(),
@@ -94,7 +101,7 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
           const x = car.x + cosine * kerbSide + sine * stepBack, z = car.z - sine * kerbSide + cosine * stepBack;
           evicted.set(index, {
             x, y: 0, z, yaw: car.yaw + Math.PI, stride: 0, walking: false, waiting: true, age: 0,
-            down: 0, grace: 0, vx: 0, vz: 0, car, route: pavementRoute(car, x, z, roads), next: 0,
+            down: 0, grace: 0, vx: 0, vz: 0, car, route: pavementRoute(car, x, z, othersFor(car.road)), next: 0,
           });
         }
         if (!vacant) evicted.delete(index);

@@ -137,12 +137,14 @@ export function createChestAim(chest?: THREE.Bone | null) {
         pitch.reset(input.pitch);
       }
       if (blend < 0.001) return;
-      const facing = yaw.step(yaw.value + wrapAngle(input.yaw - yaw.value), C.yawRate, C.lookDamping, dt);
-      const elevation = THREE.MathUtils.clamp(pitch.step(input.pitch, C.pitchRate, C.lookDamping, dt), -C.maxPitch, C.maxPitch);
+      const yawRate = input.ads ? 22 : C.yawRate;
+      const pitchRate = input.ads ? 20 : C.pitchRate;
+      const facing = yaw.step(yaw.value + wrapAngle(input.yaw - yaw.value), yawRate, C.lookDamping, dt);
+      const elevation = THREE.MathUtils.clamp(pitch.step(input.pitch, pitchRate, C.lookDamping, dt), -C.maxPitch, C.maxPitch);
       const relYaw = wrapAngle(facing - input.bodyYaw);
 
       if (combatBlend > 0.005 && spines.length > 0) {
-        const stanceYaw = input.armed ? (input.ads ? -0.26 : -0.175) : 0;
+        const stanceYaw = input.armed ? (input.ads ? -0.18 : -0.16) : 0;
         const top = spines[spines.length - 1];
         let spineYaw = THREE.MathUtils.clamp(relYaw, -0.75, 0.75) * combatBlend + stanceYaw * combatBlend;
         if (top && chest) {
