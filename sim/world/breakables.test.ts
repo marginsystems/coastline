@@ -448,16 +448,24 @@ test('a broken signal mast leaves no wall behind, while poles still cost speed b
   assert.ok(driveThrough(lone(town, sign), sign, 0, speed, 0).impact < 3);
 });
 
-test('a hydrant, lamp or signal mast clipped at city speed gives way instead of stopping the car', () => {
+test('hydrants, lamps and signal masts give way at 30, 80 and 160 km/h and stay out of the way afterwards', () => {
   const town = buildWorld(MALIBU);
-  const speed = 36 / 3.6;
   for (const kind of ['hydrant', 'signal-mast', 'street-lamp'] as const) {
-    const target = kind === 'street-lamp' ? town.lampPosts[0] : town.scenery.obstacles.find((obstacle) => obstacle.kind === kind);
+    const prop = town.scenery.obstacles.find((obstacle) => obstacle.kind === kind);
+    const target = kind === 'street-lamp' ? town.lampPosts[0] : prop;
     assert.ok(target);
-    const world = kind === 'street-lamp' ? { ...lone(town), lampCells: town.lampCells } : lone(town, town.scenery.obstacles.find((obstacle) => obstacle === target));
-    for (const offset of [0, 0.75]) {
-      const hit = driveThrough(world, target, 0, speed, offset);
-      assert.ok(hit.slowest > speed * 0.5, `${kind} at ${offset} left ${hit.slowest}`);
+    for (const kmh of [30, 80, 160]) {
+      for (const offset of [0, 0.75]) {
+        const label = `${kind} at ${kmh} km/h, ${offset} off centre`;
+        const world: World = { ...lone(town, prop), lampCells: kind === 'street-lamp' ? town.lampCells : new Map() };
+        const speed = kmh / 3.6;
+        const hit = driveThrough(world, target, 0, speed, offset);
+        assert.ok(hit.slowest > speed * 0.5, `${label} left ${hit.slowest}`);
+        const { motion } = restOf(world);
+        assert.ok(Math.hypot(motion.x - target.x, motion.z - target.z) > 0.5, `${label} stayed put`);
+        const again = driveThrough(world, target, 0, speed, offset);
+        assert.ok(again.slowest > speed * 0.5, `${label} left ${again.slowest} on the second pass`);
+      }
     }
   }
 });
