@@ -315,7 +315,17 @@ async function boot(): Promise<void> {
 
   const throwCtrl = createThrowableController(combatSfx);
   const deathRecap = createDeathRecapSession({ sim, hudRoot, controls, getRemotes: () => latestRemotes });
-  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
+  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard, {
+    onClickSound: () => audio.play('ui-click', MIX.uiClick),
+    onRepairSound: () => combatSfx.playGarageRepair(),
+    onCashSpent: (cost) => { garageSession.adjustCash(-cost); },
+    onVehicleRepaired: (veh) => {
+      if (veh.id === activeVehicle()?.id) {
+        heroCar.repair();
+        carFx.clear();
+      }
+    },
+  });
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
     tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl, canManualRespawn: () => deathRecap.canManualRespawn,

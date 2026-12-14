@@ -9,7 +9,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['Shift', 'Nitro · Sprint'],
   ['V', 'Hold zoom · Car camera'],
   ['Z', 'Build · Q stairs · R wall · E floor'],
-  ['N / Enter', 'Phone · Call a car'],
+  ['↑ / N', 'Phone · Vehicles, Jet, Repair & Insurance'],
   ['Q / E', 'Radio'],
   ['J', 'Sprint race'],
   ['H', 'Horn · Recall car'],
