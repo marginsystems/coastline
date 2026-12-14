@@ -4,7 +4,7 @@ Open-source Malibu open-world driving and third-person shooter/builder client bu
 
 Coastline combines **Rainline** and **GG No Re No QQ** into one unified **Malibu City** open world with a clean split:
 
-- **In the car = Rainline:** You load straight into the Kaldera GT-5 coupe at Main Street Garage in verbatim Rainline Malibu — exact roads, curbs, traffic lights, crosswalks, pedestrians, traffic, police cruisers, drive-in garages, ocean, beach, trees, dynamic weather, standing puddles & planar reflections, storm lightning & thunder, raindrops on the lens, exhaust & wet tyre spray, FM radio, quality governor (`Ultra` default), and Rainline's `ChaseCamera` + HUD.
+- **In the car = Rainline:** You load straight into the Kaldera GT-5 coupe at Main Street Garage in verbatim Rainline Malibu — exact roads, curbs, traffic lights, crosswalks, pedestrians, traffic, police cruisers, drive-in garages, ocean, beach, trees, dynamic weather, standing puddles & planar reflections, storm lightning & thunder, raindrops on the lens, exhaust & wet tyre spray, FM radio, one full-quality look with a render scale setting (`50%` to `100%`), and Rainline's `ChaseCamera` + HUD.
 - **Out of the car = GG No Re No QQ:** Press `F` to step out into a MakeHuman character on the Quaternius skeleton with measured locomotion gait, 2-bone leg IK (`FootPlanter`), retargeted CC0 UAL2 clips (`Slide`, `Mantle`, `Chest_Open`, `Consume`, `Hit_Knockback`), 2-handed `weapons.glb` gun holds, `items.glb` heals & shields, `chest.glb` loot chests, parachuting `supply_drop.glb` supply drops, Fortnite-style **Build & Hammer** mechanics (3.2 m grid Walls, Stairs, Floors with Rapier 3D colliders), and 8 roaming armed Malibu bots.
 - **Open-Source Client / Closed-Source Server:** This repository is the MIT-licensed open-source client, deterministic simulation (`sim/`), and network protocol (`net/`). The authoritative multiplayer game server lives separately in the private `marginsystems/coastline-server` repository, which pins this client as its `client/` submodule.
 
@@ -44,7 +44,7 @@ Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rain
 | `J` | Start / cancel Malibu Street Sprint |
 | `P` | Toggle Malibu Live Lobby Scoreboard |
 | `T` | Cycle weather (`Rain` → `Clearing up` → `Changing weather`) |
-| `G` | Cycle graphics quality (`Auto` / `Ultra` / `High` / `Medium` / `Low` / `Minimum`) |
+| `G` / `Z` / `X` | Automatic or manual gears / Shift down / Shift up (manual) |
 | `M` | Mute / unmute audio |
 | Drive onto Garage pad | Open Malibu Garage Shop (Carbon Spoiler, Sport Suspension, GPS, Hatch, Repair) |
 
