@@ -66,11 +66,17 @@ test('remote PvP hit detection scores headshots, car hits, range bounds, and Mal
   const wallMaxDist = world.shotRayDist(origin, { x: 0, y: 0, z: 1 }, 60);
   assert.equal(checkRemoteShotHit(origin, { x: 0, y: 0, z: 1 }, wallMaxDist, 'ar', 'rare', [behindBuilding]), null, 'real Malibu building blocks remote hit');
 
-  const driver = makeRemote(0, 0, 12, { driving: true, vehicleId: 6001 });
+  const driver = makeRemote(0, 0, 12, { driving: true, vehicleId: 6001, vehicleKind: 'coupe' });
   const carHit = checkRemoteShotHit({ x: 0, y: 0.7, z: 0 }, { x: 0, y: 0, z: 1 }, 40, 'ar', 'rare', [driver]);
   assert.ok(carHit);
   assert.equal(carHit.driving, true);
   assert.ok(carHit.damage >= 4);
+
+  const highRay = { x: 0, y: 1.65, z: 0 };
+  assert.equal(checkRemoteShotHit(highRay, { x: 0, y: 0, z: 1 }, 40, 'ar', 'rare', [driver]), null);
+  const suvDriver = makeRemote(0, 0, 12, { driving: true, vehicleId: 6002, vehicleKind: 'suv' });
+  const suvHighHit = checkRemoteShotHit(highRay, { x: 0, y: 0, z: 1 }, 40, 'ar', 'rare', [suvDriver]);
+  assert.ok(suvHighHit !== null && suvHighHit.driving);
 });
 
 test('incoming hit and ram validation rejects forged/occluded damage, clamps weapon damage, and distinguishes build yaw', () => {
