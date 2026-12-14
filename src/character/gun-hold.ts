@@ -323,7 +323,8 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         home.y = 0;
         if (home.lengthSq() > 1e-4) {
           home.normalize();
-          left.lerp(home, lowReady * 0.78).normalize();
+          const chestTrack = sprinting ? 0.92 : 0.78;
+          left.lerp(home, lowReady * chestTrack).normalize();
           right.copy(left).negate();
           fwd.crossVectors(left, vertical).normalize();
           up.crossVectors(fwd, left).normalize();
@@ -332,10 +333,10 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
 
       const reload = reloadPose(reloading && currentId === requested ? reloadProgress : 0, currentId === 'shotgun');
       const lower = swap.lowered;
-      const inward = spec.pocketIn + lowReady * 0.09 + swap.sight * CARRY.aimIn - lower * CARRY.out - reload.weight * CARRY.reloadOut;
+      const inward = spec.pocketIn + lowReady * 0.105 + swap.sight * CARRY.aimIn - lower * CARRY.out - reload.weight * CARRY.reloadOut;
       const down = spec.pocketDown + lowReady * 0.09 - swap.sight * CARRY.aimLift + lower * CARRY.down;
-      const forward = spec.pocketForward - lowReady * 0.115 - swap.sight * CARRY.aimBack - recoilKick * CARRY.recoilTravel - lower * CARRY.back - reload.weight * CARRY.reloadBack;
-      home.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).addScaledVector(right, 0.145);
+      const forward = spec.pocketForward - lowReady * 0.12 - swap.sight * CARRY.aimBack - recoilKick * CARRY.recoilTravel - lower * CARRY.back - reload.weight * CARRY.reloadBack;
+      home.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).addScaledVector(right, 0.125);
       gunPos.copy(shoulderR).lerp(home, lowReady)
         .addScaledVector(left, inward)
         .addScaledVector(up, -down + recoilKick * CARRY.recoilLift + reload.seat)
