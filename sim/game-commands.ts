@@ -1,4 +1,4 @@
-import { alertBot, type BotActor } from './bots.ts';
+import { alertBot, CITY_LOCAL_TUNE, provokeBot, provokeBotsNear, type BotActor } from './bots.ts';
 import { BOUNTY_RULES, recallVehicleNear } from './bounties.ts';
 import { BUILD_GRID, computeBuildPreview, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createChassis } from './chassis.ts';
@@ -306,7 +306,13 @@ export function resolveThrowableEvents(
           );
         }
         const hitBot = ctx.bots.find((b) => b.id === target.id);
-        if (hitBot) alertBot(hitBot, te.x, te.z);
+        if (hitBot) {
+          if (ctx.mode === 'freeroam') provokeBot(hitBot, te.x, te.z);
+          else alertBot(hitBot, te.x, te.z);
+        }
+      }
+      if (ctx.mode === 'freeroam' && !ctx.bots.some((b) => b.id === te.ownerId)) {
+        provokeBotsNear(ctx.bots, te.x, te.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
       }
       const wreckScene = {
         vehicles: ctx.vehicles,
@@ -413,7 +419,13 @@ export function resolveThrowableEvents(
           fromZ: te.z,
         });
         const hitBot = ctx.bots.find((b) => b.id === target.id);
-        if (hitBot) alertBot(hitBot, te.x, te.z);
+        if (hitBot) {
+          if (ctx.mode === 'freeroam') provokeBot(hitBot, te.x, te.z);
+          else alertBot(hitBot, te.x, te.z);
+        }
+      }
+      if (ctx.mode === 'freeroam' && !ctx.bots.some((b) => b.id === te.ownerId)) {
+        provokeBotsNear(ctx.bots, te.x, te.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
       }
       for (const v of ctx.vehicles) {
         if (v.hp <= 0) continue;
@@ -602,14 +614,23 @@ export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent
           const ev = events[ei];
           if (ev?.kind === 'hit') {
             const hitBot = ctx.bots.find((b) => b.id === ev.targetId);
-            if (hitBot) alertBot(hitBot, p.x, p.z);
-            else if (ctx.isOfficer(ev.targetId)) hitCop = true;
+            if (hitBot) {
+              if (ctx.mode === 'freeroam') {
+                provokeBot(hitBot, p.x, p.z);
+                provokeBotsNear(ctx.bots, hitBot.player.x, hitBot.player.z, CITY_LOCAL_TUNE.attackProvokeRange);
+              } else {
+                alertBot(hitBot, p.x, p.z);
+              }
+            } else if (ctx.isOfficer(ev.targetId)) hitCop = true;
           } else if (ev?.kind === 'vehicle-hit') {
             if (ev.copId !== null) hitCop = true;
             else hitCivilian = true;
           } else if (ev?.kind === 'cop-wrecked') {
             copWrecked = true;
           }
+        }
+        if (ctx.mode === 'freeroam') {
+          provokeBotsNear(ctx.bots, p.x, p.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
         }
         if (ctx.mode === 'freeroam' && copWrecked) {
           h.cash += BOUNTY_RULES.copTakedownReward;

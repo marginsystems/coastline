@@ -12,6 +12,7 @@ import {
   pickBotRespawnSpot,
   pickClearBotSpot,
   pickOpenStrafeDir,
+  provokeBot,
   rallyBotsToSpot,
   spawnBots,
   type BotSpotWorldQuery,
@@ -28,6 +29,7 @@ test('street bots respect built cover LOS, swap to close-range weapons, heal out
   assert.ok(bot);
   const gy = sim.world.groundAt(0, 220);
   placePlayerOnFoot(bot.player, 0, gy, 212, 0);
+  provokeBot(bot, 0, 220);
   const wallPrev = computeBuildPreview('wall', 0, gy, 212, 0, 0, sim.world, sim.builds);
   assert.equal(wallPrev.valid, true);
   const wall = placeBuildPiece(sim.builds, wallPrev, 1);
@@ -173,6 +175,7 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   assert.ok(bot);
   const gy = sim.world.groundAt(0, 220);
   placePlayerOnFoot(bot.player, 0, gy, 212, 0);
+  provokeBot(bot, 0, 234);
   bot.inv.slots = [
     { id: 'ar', rarity: 'common', mag: 30 },
     { id: 'shotgun', rarity: 'common', mag: 5 },
