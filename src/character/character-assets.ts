@@ -1,6 +1,7 @@
 import { MOTION_DATA } from '../../sim/motion-data.ts';
+import { localAssets, localMotionUrl } from '../local-assets.ts';
 import { makeCharacterReadable } from './surface.ts';
-import { readMotionLibrary, type MotionLibrary } from './motion-library.ts';
+import { measureFor, mergeMotionLibraries, readMotionLibrary, type MotionLibrary } from './motion-library.ts';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -20,16 +21,27 @@ export const CHARACTER_SPEC = {
 
 export type GaitKey = 'walk' | 'jog' | 'run' | 'sprint' | 'crouch';
 
-function forwardGait(tier: GaitKey): ClipGait {
-  const [strideLength, duration, l, left, r, right] = MOTION_DATA[`${tier}_F`];
+function forwardGait(motions: MotionLibrary, tier: GaitKey): ClipGait {
+  const row = measureFor(motions, `${tier}_F`) ?? MOTION_DATA[`${tier}_F`];
+  const strideLength = row[0] ?? 1.5;
+  const duration = row[1] ?? 1;
+  const l = row[2] ?? 0;
+  const left = row[3] ?? 0.5;
+  const r = row[4] ?? 0.5;
+  const right = row[5] ?? 0.5;
   const foot = (down: number, share: number) => ({ down, up: (down + share) % 1, travel: share * strideLength });
   return { strideLength, duration, contacts: { L: foot(l, left), R: foot(r, right) } };
 }
 
-const GAIT = {
-  walk: forwardGait('walk'), jog: forwardGait('jog'), run: forwardGait('run'),
-  sprint: forwardGait('sprint'), crouch: forwardGait('crouch'),
-} as const;
+function buildGaitTable(motions: MotionLibrary): Readonly<Record<GaitKey, ClipGait>> {
+  return {
+    walk: forwardGait(motions, 'walk'),
+    jog: forwardGait(motions, 'jog'),
+    run: forwardGait(motions, 'run'),
+    sprint: forwardGait(motions, 'sprint'),
+    crouch: forwardGait(motions, 'crouch'),
+  };
+}
 
 const EQUIPMENT_ARM = /^DEF-(upper_arm|forearm|hand|f_|thumb|palm)/;
 
@@ -83,6 +95,7 @@ export function upperBodyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
 
 export interface CharacterAssets {
   readonly motions: MotionLibrary;
+  readonly hasRifleClips: boolean;
   readonly template: THREE.Object3D;
   readonly clips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly legsClips: ReadonlyMap<string, THREE.AnimationClip>;
@@ -155,6 +168,22 @@ export interface CharacterSources {
 
 const yieldTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+async function loadMotionLibraryWithOverlay(): Promise<MotionLibrary> {
+  const baseResponse = await fetch(CHARACTER_SPEC.motionUrl);
+  if (!baseResponse.ok) throw new Error('Motion library ' + baseResponse.status);
+  const base = readMotionLibrary(await baseResponse.arrayBuffer());
+  const local = await localAssets();
+  if (!local.motion) return base;
+  try {
+    const overlayResponse = await fetch(localMotionUrl(local.motion));
+    if (!overlayResponse.ok) return base;
+    const overlay = readMotionLibrary(await overlayResponse.arrayBuffer(), false);
+    return mergeMotionLibraries(base, overlay);
+  } catch {
+    return base;
+  }
+}
+
 async function loadAll(): Promise<CharacterAssets> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const [character, animations, weapons, items, motions] = await Promise.all([
@@ -162,53 +191,14 @@ async function loadAll(): Promise<CharacterAssets> {
     loader.loadAsync(CHARACTER_SPEC.ual2Url).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.weaponsUrl).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.itemsUrl).catch(() => null),
-    fetch(CHARACTER_SPEC.motionUrl).then(async (response) => {
-      if (!response.ok) throw new Error('Motion library ' + response.status);
-      return readMotionLibrary(await response.arrayBuffer());
-    }),
+    loadMotionLibraryWithOverlay(),
   ]);
   await yieldTask();
   return buildCharacterAssetsAsync({ character, animations, weapons, items, motions, parachute: null });
 }
 
 async function buildCharacterAssetsAsync(sources: CharacterSources): Promise<CharacterAssets> {
-  const { character: charGltf, animations: ual2Gltf, weapons: weaponsGltf, items: itemsGltf, parachute: chuteGltf } = sources;
-  const template = charGltf.scene;
-  prepareMeshFlags(template);
-
-  const box = bodyHeightBounds(template);
-  const h = box.max.y - box.min.y;
-  if (!(h > 0)) throw new Error('character.glb has empty bounds');
-  const s = CHARACTER_SPEC.height / h;
-  template.scale.setScalar(s);
-  template.position.set(0, -box.min.y * s, 0);
-  template.rotation.set(0, 0, 0);
-  template.updateMatrixWorld(true);
-
-  const allAnims: THREE.AnimationClip[] = [
-    ...charGltf.animations,
-    ...(ual2Gltf ? ual2Gltf.animations : []),
-  ];
-  pinRootMotion(allAnims);
-
-  const clips = new Map<string, THREE.AnimationClip>();
-  const legsClips = new Map<string, THREE.AnimationClip>();
-  for (const clip of allAnims) {
-    clips.set(clip.name, clip);
-    legsClips.set(clip.name, bodyWithoutEquipmentArms(clip));
-  }
-
-  const measureWrap = new THREE.Group();
-  const measureOn = cloneSkinned(template);
-  measureWrap.add(measureOn);
-  measureWrap.updateMatrixWorld(true);
-
-  const idleClip = clips.get('Idle_Loop');
-  const crouchIdleClip = clips.get('Crouch_Idle_Loop') ?? idleClip;
-  const standMeasured = idleClip ? measureStance(measureOn, idleClip) : { stance: { L: { x: 0.11, z: 0 }, R: { x: -0.11, z: 0 } }, minSoleY: 0 };
-  const crouchMeasured = crouchIdleClip ? measureStance(measureOn, crouchIdleClip) : standMeasured;
-
-  return finalizeCharacterAssets(sources.motions, template, clips, legsClips, GAIT, standMeasured.stance, crouchMeasured.stance, weaponsGltf, itemsGltf, chuteGltf);
+  return buildCharacterAssets(sources);
 }
 
 function finalizeCharacterAssets(
@@ -216,7 +206,7 @@ function finalizeCharacterAssets(
   template: THREE.Group,
   clips: Map<string, THREE.AnimationClip>,
   legsClips: Map<string, THREE.AnimationClip>,
-  gait: Record<GaitKey, ClipGait>,
+  gait: Readonly<Record<GaitKey, ClipGait>>,
   standStance: Stance,
   crouchStance: Stance,
   weaponsGltf: LoadedGltf | null,
@@ -227,6 +217,7 @@ function finalizeCharacterAssets(
     clips.set(clip.name, clip);
     legsClips.set(clip.name, bodyWithoutEquipmentArms(clip));
   }
+  const hasRifleClips = motions.has('rifle_walk_F') && motions.has('rifle_run_F') && motions.has('rifle_aim_idle');
   const weapons = new Map<WeaponId, THREE.Object3D>();
   if (weaponsGltf) {
     for (const id of ['ar', 'smg', 'shotgun', 'sniper'] as const) {
@@ -278,6 +269,7 @@ function finalizeCharacterAssets(
 
   return {
     motions,
+    hasRifleClips,
     template,
     clips,
     legsClips,
@@ -338,12 +330,15 @@ export function buildCharacterAssets(sources: CharacterSources): CharacterAssets
   measureWrap.add(measureOn);
   measureWrap.updateMatrixWorld(true);
 
-  const idleClip = clips.get('Idle_Loop');
-  const crouchIdleClip = clips.get('Crouch_Idle_Loop') ?? idleClip;
+  const idleClip = sources.motions.get('idle')?.clip ?? clips.get('Idle_Loop');
+  const crouchIdleClip = sources.motions.get('crouch_idle')?.clip ?? clips.get('Crouch_Idle_Loop') ?? idleClip;
   const standMeasured = idleClip ? measureStance(measureOn, idleClip) : { stance: { L: { x: 0.11, z: 0 }, R: { x: -0.11, z: 0 } }, minSoleY: 0 };
   const crouchMeasured = crouchIdleClip ? measureStance(measureOn, crouchIdleClip) : standMeasured;
 
-  return finalizeCharacterAssets(sources.motions, template, clips, legsClips, GAIT, standMeasured.stance, crouchMeasured.stance, weaponsGltf, itemsGltf, chuteGltf);
+  return finalizeCharacterAssets(
+    sources.motions, template, clips, legsClips, buildGaitTable(sources.motions),
+    standMeasured.stance, crouchMeasured.stance, weaponsGltf, itemsGltf, chuteGltf,
+  );
 }
 
 export function loadCharacterAssets(): Promise<CharacterAssets> {

@@ -15,6 +15,7 @@ export interface Take {
   readonly turn: number;
   readonly sha256: string;
   readonly digest: string;
+  readonly measure?: readonly number[];
 }
 
 export interface MotionSample {
@@ -36,7 +37,7 @@ export interface Motion {
 export type MotionLibrary = ReadonlyMap<string, Motion>;
 
 function channel(block: Float32Array, width: number, offset: number, count: number): Float32Array {
-  const buffer = new Float32Array(block.length / width * count);
+  const buffer = new Float32Array((block.length / width) * count);
   for (let i = 0; i < block.length / width; i++) {
     const at = i * width + offset;
     buffer.set(block.subarray(at, at + count), i * count);
@@ -61,7 +62,7 @@ function posesFor(take: Take, block: Float32Array, width: number): MotionSample[
   return poses;
 }
 
-export function readMotionLibrary(bytes: ArrayBuffer): MotionLibrary {
+export function readMotionLibrary(bytes: ArrayBuffer, requireDefaults = true): MotionLibrary {
   const size = new DataView(bytes).getUint32(0, true);
   const { bones, clips } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, FORMAT.header, size))) as { bones: string[]; clips: Take[] };
   const motions = new Map<string, Motion>();
@@ -81,9 +82,24 @@ export function readMotionLibrary(bytes: ArrayBuffer): MotionLibrary {
     motions.set(take.name, { take, clip, poses: posesFor(take, block, width) });
     offset += block.byteLength;
   }
-  for (const name of Object.keys(MOTION_DATA)) {
-    if (!motions.has(name)) throw new Error('Missing motion ' + name);
+  if (requireDefaults) {
+    for (const name of Object.keys(MOTION_DATA)) {
+      if (!motions.has(name)) throw new Error('Missing motion ' + name);
+    }
   }
   if (offset !== bytes.byteLength) throw new Error('Invalid motion library size');
   return motions;
+}
+
+export function mergeMotionLibraries(base: MotionLibrary, overlay: MotionLibrary): MotionLibrary {
+  const merged = new Map<string, Motion>(base);
+  for (const [name, motion] of overlay) merged.set(name, motion);
+  return merged;
+}
+
+export function measureFor(library: MotionLibrary | undefined, key: string): readonly number[] | undefined {
+  const custom = library?.get(key)?.take.measure;
+  if (custom && custom.length >= 37) return custom;
+  if (Object.hasOwn(MOTION_DATA, key)) return MOTION_DATA[key as keyof typeof MOTION_DATA];
+  return undefined;
 }

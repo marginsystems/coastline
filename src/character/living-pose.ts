@@ -2,20 +2,20 @@ import { createEyelids } from './eyelids.ts';
 import * as THREE from 'three';
 import { WARD } from '../../sim/world/hospital.ts';
 import { MOVE, type PlayerState } from '../../sim/player.ts';
-import { rotateBoneWorld, twoBoneIK, type ArmsBySide } from './ik.ts';
+import { rotateBoneWorld, type ArmsBySide } from './ik.ts';
 
 const REST = {
-  wakeStart: 0.024, wakeEnd: 0.15, breaths: 0.235, pant: 0.25, inhaleShare: 0.39, rise: 0.0058, ease: 0.116, shift: 0.032, pelvis: 0.069, ribTilt: 0.021,
-  roll: 0.026, glance: 0.14, chin: 0.036, settle: 3.5, focus: 16,
+  wakeStart: 0.024, wakeEnd: 0.15, breaths: 0.235, pant: 0.25, inhaleShare: 0.39, rise: 0.005, shift: 0.018, pelvis: 0.032, ribTilt: 0.018,
+  roll: 0.018, glance: 0.14, chin: 0.03, settle: 3.5, focus: 16,
   blinkAt: [2.65, 4.18, 3.22, 0.34, 5.24, 3.56, 4.65],
   down: 0.065, pause: 0.034, up: 0.112, eyeRate: 27, glanceRate: 5.4,
   glanceAt: [1.65, 1.42, 2.37, 0.94, 1.88, 0.85, 2.08],
   glanceTo: [0.12, -0.74, 0.03, 0.43, 0, 0.82, -0.11],
-  exertRate: 0.96, calmRate: 0.28, sway: 0.89, wrist: 0.254, elbow: 0.34, armDrop: 0.942, handDepth: -0.008,
+  exertRate: 0.96, calmRate: 0.28, sway: 0.89,
   curl: [0.21, 0.32, 0.16], fingers: ['index', 'middle', 'ring', 'pinky'],
 } as const;
 
-const IMPACT = { touch: 0.058, flex: 0.19, lowImpact: 3.8, fullImpact: 10.2 } as const;
+const IMPACT = { touch: 0.048, flex: 0.16, lowImpact: 3.8, fullImpact: 10.2 } as const;
 
 const smooth = (value: number, low: number, high: number) => THREE.MathUtils.smoothstep(value, low, high);
 const mix = THREE.MathUtils.lerp;
@@ -83,7 +83,7 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
   });
   const closeLids = createEyelids(model);
   const side = new THREE.Vector3(), forward = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const target = new THREE.Vector3(), pole = new THREE.Vector3(), offset = new THREE.Vector3();
+  const offset = new THREE.Vector3();
   let impact = 0;
   return (root: THREE.Object3D, body: PosedBody, p: PlayerState, dt: number, speed: number,
     idle: boolean, focused: boolean, freeArms: boolean, touchdown: number, land: number) => {
@@ -101,19 +101,15 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
     const sink = idleBody && !seated ? Math.sin(land * Math.PI) * impact : 0;
     side.set(1, 0, 0).applyQuaternion(root.quaternion);
     forward.set(0, 0, 1).applyQuaternion(root.quaternion);
-    if (body.hips?.parent && idleBody && !seated) {
+    if (body.hips?.parent && idleBody && !seated && (Math.abs(shift) > 1e-4 || Math.abs(breath) > 1e-4 || sink > 1e-4)) {
       body.hips.getWorldPosition(offset).addScaledVector(side, shift * REST.shift);
       offset.y += breath * REST.rise - sink * IMPACT.touch;
       body.hips.position.copy(body.hips.parent.worldToLocal(offset));
-      if (!p.crouched && shift && body.spines[0]) {
+      if (!p.crouched && Math.abs(shift) > 1e-4 && body.spines[0]) {
         rotateBoneWorld(body.hips, forward, shift * REST.pelvis);
         rotateBoneWorld(body.spines[0], forward, -shift * REST.pelvis);
       }
     }
-    const ease = idleBody && !seated && freeArms && !p.crouched && !focused ? ex.calm * REST.ease : 0;
-    const bend = ease;
-    if (bend && body.spines[0]) rotateBoneWorld(body.spines[0], side, bend);
-    if (body.head && bend) rotateBoneWorld(body.head, side, -bend * 0.77);
     if (body.chest && idleBody) {
       rotateBoneWorld(body.chest, side, -breath * REST.ribTilt + (IMPACT.flex * sink) * (focused ? 0.3 : 1));
       rotateBoneWorld(body.chest, forward, shift * REST.roll);
@@ -123,14 +119,9 @@ export function createLivingPose(model: THREE.Object3D, seed: number) {
       rotateBoneWorld(body.head, side, ex.nod + breath * REST.ribTilt * 0.67 - IMPACT.flex * sink * 0.65);
       rotateBoneWorld(body.head, forward, -shift * REST.roll * 0.84);
     }
-    if (idleBody && !seated && !p.crouched && freeArms && body.arms && ex.calm > 0.01) {
-      for (const key of ['L', 'R'] as const) {
-        const sign = key === 'L' ? 1 : -1;
-        target.set(sign * REST.wrist + shift * REST.shift, REST.armDrop + breath * REST.rise, REST.handDepth + sign * (0.016 + shift * 0.024));
-        pole.set(sign * REST.elbow, 0.99, -0.48);
-        twoBoneIK(body.arms[key], root.localToWorld(target), root.localToWorld(pole), ex.calm);
-      }
-      for (const { bone, relaxed } of fingers) bone.quaternion.slerp(relaxed, ex.calm);
+    if (idleBody && !seated && freeArms) {
+      const relax = Math.max(0.45, ex.calm);
+      for (const { bone, relaxed } of fingers) bone.quaternion.slerp(relaxed, relax);
     }
   };
 }

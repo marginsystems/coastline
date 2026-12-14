@@ -1,5 +1,6 @@
 import { MOTION_DATA } from '../../../sim/motion-data.ts';
 import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
+import { measureFor } from '../../character/motion-library.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -79,7 +80,8 @@ export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
     group.scale.setScalar(frame === 'man' ? CAST.maleScale : CAST.femaleScale);
     return group;
   };
-  return { man: template('man'), woman: template('woman'), clips, stride: MOTION_DATA.walk_F[0], modular: !!file };
+  const walkStride = measureFor(assets.motions, 'walk_F')?.[0] ?? MOTION_DATA.walk_F[0];
+  return { man: template('man'), woman: template('woman'), clips, stride: walkStride, modular: !!file };
 }
 
 type Cast = ReturnType<typeof prepareCast>;

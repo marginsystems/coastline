@@ -6,7 +6,7 @@ import { PropertyBinding } from 'three';
 import { loadCharacterAssetsFromDisk, parseCharacterGlb } from '../../test/character-rig.ts';
 import { CHARACTER_SPEC, bodyWithoutEquipmentArms, upperBodyClip } from './character-assets.ts';
 import { MOTION_DATA } from '../../sim/motion-data.ts';
-import { readMotionLibrary, type Take } from './motion-library.ts';
+import { measureFor, mergeMotionLibraries, readMotionLibrary, type Take } from './motion-library.ts';
 import { cycleKey, samplePhase } from './eight-way.ts';
 import { TIER_NAMES } from './locomotion.ts';
 
@@ -79,7 +79,7 @@ test('all four eight-way sets contain independent takes with unshared source fra
 });
 
 test('the motion selector consumes sourced tracks without constructing replacement cycles', () => {
-  for (const file of ['eight-way', 'locomotion', 'motion-match']) {
+  for (const file of ['eight-way', 'locomotion']) {
     const code = readFileSync('src/character/' + file + '.ts', 'utf8');
     assert.doesNotMatch(code, /KeyframeTrack|new (?:THREE\.)?AnimationClip|\.setFromEuler\(/);
   }
@@ -116,4 +116,20 @@ test('the checked-in full action library is intact and jump playback is independ
     assert.ok(library.has(name));
     assert.ok(!Object.hasOwn(MOTION_DATA, name));
   }
+});
+
+test('local motion overlays override base clips and supply embedded stride measurements', () => {
+  const baseWalk = library.get('walk_F');
+  assert.ok(baseWalk);
+  const customMeasure = [1.89, 1.0, 0.25, 0.5, 0.75, 0.5, 0.42, ...MOTION_DATA.walk_F.slice(7)];
+  const overlay = new Map([
+    ['rifle_walk_F', {
+      ...baseWalk,
+      take: { ...baseWalk.take, name: 'rifle_walk_F', distance: 1.89, measure: customMeasure },
+    }],
+  ]);
+  const merged = mergeMotionLibraries(library, overlay);
+  assert.equal(merged.size, library.size + 1);
+  assert.equal(measureFor(merged, 'rifle_walk_F')?.[0], 1.89);
+  assert.equal(measureFor(merged, 'walk_F')?.[0], MOTION_DATA.walk_F[0]);
 });

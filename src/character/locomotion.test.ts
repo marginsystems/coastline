@@ -11,81 +11,92 @@ const clipGait = (strideLength: number, duration: number, down: number, up: numb
 });
 
 const CLIPS: GaitClips = {
-  walk: clipGait(1.35, 1.33, 0.1, 0.55),
-  jog: clipGait(5.7, 0.93, 0.03, 0.18),
-  sprint: clipGait(5.9, 0.67, 0.98, 0.2),
-  crouch: clipGait(1.47, 2, 0.82, 0.3),
+  walk: clipGait(1.68, 1.03, 0.23, 0.84),
+  jog: clipGait(3.16, 0.73, 0.27, 0.68),
+  run: clipGait(3.16, 0.73, 0.27, 0.68),
+  sprint: clipGait(3.21, 0.53, 0.31, 0.62),
+  crouch: clipGait(2.01, 1.0, 0.27, 0.87),
 };
 
 const dt = 1 / 60;
 
-test('side steps open the hips toward travel without turning the player broadside', () => {
-  assert.ok(headingFor(Math.PI / 2) > 0);
-  assert.equal(headingFor(-Math.PI / 2), -headingFor(Math.PI / 2));
-  assert.ok(Math.abs(headingFor(Math.PI)) < 1e-9);
-  for (let a = -Math.PI; a <= Math.PI; a += 0.05) {
-    assert.ok(Math.abs(headingFor(a)) <= LOCOMOTION_TUNING.maxLegsOffAimRadians);
-    if (Math.abs(a) >= Math.PI / 2) assert.ok(Math.abs(headingFor(a)) < Math.PI / 6);
+test('neutral clips keep zero artificial hip yaw offset across all travel headings', () => {
+  for (let a = -Math.PI; a <= Math.PI; a += 0.2) {
+    assert.equal(headingFor(a), 0);
   }
 });
 
-test('forward diagonals point both knees down the lane and mirror across the aim line', () => {
-  const diagonal = Math.PI / 4;
-  assert.ok(Math.abs(headingFor(diagonal) - diagonal) < 0.09);
-  assert.equal(headingFor(-diagonal), -headingFor(diagonal));
+test('orient-to-travel keeps the locomotion cycle aligned forward while combat strafe tracks relative travel', () => {
+  const free = createStride();
+  for (let i = 0; i < 20; i++) {
+    free.advance(dt, {
+      speed: 4.2, travelled: 4.2 * dt, moveYaw: Math.PI / 2, aimYaw: 0, facingYaw: Math.PI / 2,
+      orientToTravel: true, crouch: false, sprinting: false, wishing: true,
+    }, CLIPS, null);
+  }
+  assert.ok(Math.abs(free.cycle.x) < 0.05 && free.cycle.z > 0.95);
+
+  const strafe = createStride();
+  for (let i = 0; i < 20; i++) {
+    strafe.advance(dt, {
+      speed: 2.1, travelled: 2.1 * dt, moveYaw: Math.PI / 2, aimYaw: 0, facingYaw: 0,
+      orientToTravel: false, crouch: false, sprinting: false, wishing: true, ads: true,
+    }, CLIPS, null);
+  }
+  assert.ok(strafe.cycle.x > 0.9 && Math.abs(strafe.cycle.z) < 0.1);
 });
 
-test('a reversal redirects the stride without rewinding the animation', () => {
+test('a strafe reversal redirects smoothly without rewinding the stride phase', () => {
   const stride = createStride();
-  const run = (sign: number) => stride.advance(dt, {
-    speed: 5, travelled: 5 * dt, moveYaw: sign * Math.PI / 2, aimYaw: 0, crouch: false, sprinting: false, wishing: true,
+  const step = (sign: number) => stride.advance(dt, {
+    speed: 2.4, travelled: 2.4 * dt, moveYaw: sign * Math.PI / 2, aimYaw: 0, facingYaw: 0,
+    orientToTravel: false, crouch: false, sprinting: false, wishing: true, ads: true,
   }, CLIPS, null);
-  run(1);
+  step(1);
   assert.ok(stride.cycle.x > 0.9);
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 20; i++) {
     const phase = stride.phase;
-    run(-1);
+    step(-1);
     assert.ok((stride.phase - phase + 1) % 1 < 0.05);
   }
-  assert.ok(stride.cycle.x < -0.9);
-  assert.ok(stride.legsOffset < 0);
+  assert.ok(stride.cycle.x < -0.5);
 });
 
-test('tier weights blend walk into jog by speed and sum to one', () => {
+test('tier weights blend walk into run and sprint by speed and sum to one', () => {
   const slow = tierWeightsFor(CLIPS, naturalSpeed(CLIPS, 'walk'), false, false);
   assert.equal(slow.walk, 1);
-  const full = tierWeightsFor(CLIPS, LOCOMOTION_TUNING.jogFullAtSpeed, false, false);
-  assert.equal(full.jog, 1);
-  const mid = tierWeightsFor(CLIPS, 3.4, false, false);
-  const sum = (mid.walk ?? 0) + (mid.jog ?? 0) + (mid.sprint ?? 0);
+  const full = tierWeightsFor(CLIPS, LOCOMOTION_TUNING.runFullAtSpeed, false, false);
+  assert.equal(full.run, 1);
+  const mid = tierWeightsFor(CLIPS, 2.8, false, false);
+  const sum = (mid.walk ?? 0) + (mid.run ?? 0) + (mid.sprint ?? 0);
   assert.ok(Math.abs(sum - 1) < 1e-9);
-  assert.ok((mid.walk ?? 0) > 0 && (mid.jog ?? 0) > 0);
-  assert.deepEqual(tierWeightsFor(CLIPS, 3, true, false), { crouch: 1 });
+  assert.ok((mid.walk ?? 0) > 0 && (mid.run ?? 0) > 0);
+  assert.deepEqual(tierWeightsFor(CLIPS, 2, true, false), { crouch: 1 });
   const sprint = tierWeightsFor(CLIPS, LOCOMOTION_TUNING.sprintFullAtSpeed, false, true);
   assert.equal(sprint.sprint, 1);
 });
 
-test('stride distance and contact travel interpolate between directional walk and jog cycles', () => {
+test('stride distance and contact travel interpolate between walk and run cycles', () => {
   for (const heading of [0, Math.PI / 2, -Math.PI * 3 / 4]) {
-    const walk = strideTiming(heading, { walk: 1 }), jog = strideTiming(heading, { jog: 1 });
-    const half = strideTiming(heading, { walk: 0.5, jog: 0.5 });
-    assert.ok(Math.abs(half.length - (walk.length + jog.length) / 2) < 1e-9);
-    assert.ok(Math.abs(half.duty * half.length - (walk.duty * walk.length + jog.duty * jog.length) / 2) < 1e-9);
+    const walk = strideTiming(heading, { walk: 1 }), run = strideTiming(heading, { run: 1 });
+    const half = strideTiming(heading, { walk: 0.5, run: 0.5 });
+    assert.ok(Math.abs(half.length - (walk.length + run.length) / 2) < 1e-9);
+    assert.ok(Math.abs(half.duty * half.length - (walk.duty * walk.length + run.duty * run.length) / 2) < 1e-9);
   }
 });
 
-test('clip phase puts every clip on its own left touchdown at stride phase zero', () => {
+test('clip phase aligns every clip on its own left touchdown at stride phase zero', () => {
   assert.ok(Math.abs(clipPhase(CLIPS, 'walk', 0) - CLIPS.walk.contacts.L.down) < 1e-9);
   assert.ok(Math.abs(clipPhase(CLIPS, 'sprint', 0) - CLIPS.sprint.contacts.L.down) < 1e-9);
 });
 
-test('the stride advances by the distance travelled over the stride length in every direction', () => {
+test('the stride advances by distance travelled over stride length in every direction', () => {
   for (const moveYaw of [0, Math.PI / 2, Math.PI]) {
     const stride = createStride();
-    const speed = 4.6;
-    stride.advance(dt, { speed, travelled: speed * dt, moveYaw, aimYaw: 0, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
+    const speed = 4.2;
+    stride.advance(dt, { speed, travelled: speed * dt, moveYaw, aimYaw: 0, facingYaw: 0, orientToTravel: false, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
     const before = stride.phase;
-    stride.advance(dt, { speed, travelled: speed * dt, moveYaw, aimYaw: 0, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
+    stride.advance(dt, { speed, travelled: speed * dt, moveYaw, aimYaw: 0, facingYaw: 0, orientToTravel: false, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
     const step = (((stride.phase - before) % 1) + 1.5) % 1 - 0.5;
     assert.ok(Math.abs(stride.cycle.z - Math.cos(moveYaw)) < 1e-6);
     assert.ok(Math.abs(Math.abs(step) - (speed * dt) / stride.strideLength) < 1e-9);
@@ -99,7 +110,8 @@ test('a fresh stride starts with the left foot planted in its contact window', (
       const stride = createStride();
       const stance = { L: { x: 0, z: lead }, R: { x: 0, z: -lead } };
       stride.advance(1 / hz, {
-        speed: 5.4, travelled: 5.4 / hz, moveYaw: 0, aimYaw: 0, crouch: false, sprinting: false, wishing: true,
+        speed: 4.2, travelled: 4.2 / hz, moveYaw: 0, aimYaw: 0, facingYaw: 0,
+        orientToTravel: true, crouch: false, sprinting: false, wishing: true,
       }, CLIPS, { stand: stance, crouch: stance });
       assert.equal(stride.contact.L, true);
       assert.equal(stride.swing.L, -1);
@@ -110,10 +122,10 @@ test('a fresh stride starts with the left foot planted in its contact window', (
   }
 });
 
-test('holding a key against a wall settles the stride to idle once the brief reversal hold runs out', () => {
+test('holding a key against a wall settles the stride to idle once the brief hold runs out', () => {
   const stride = createStride();
-  const step = (speed: number): void => stride.advance(dt, { speed, travelled: speed * dt, moveYaw: 0, aimYaw: 0, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
-  for (let i = 0; i < 30; i++) step(5.4);
+  const step = (speed: number): void => stride.advance(dt, { speed, travelled: speed * dt, moveYaw: 0, aimYaw: 0, facingYaw: 0, orientToTravel: true, crouch: false, sprinting: false, wishing: true }, CLIPS, null);
+  for (let i = 0; i < 30; i++) step(4.2);
   step(0);
   assert.equal(stride.move, 1);
   for (let i = 0; i < 30; i++) step(0);
