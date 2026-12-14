@@ -25,3 +25,7 @@ User-visible HUD transitions animate with spring easings from `src/ui-spring.ts`
 ## Assets
 
 This repository is MIT open source. Every file under `public/` must be CC0, CC BY 4.0 with credit, SIL OFL, or own work, and listed in `ASSETS.md`. `test/assets.test.ts` verifies this on every test run. Optional private audio overlays live in git-ignored `public/local/` via `src/local-assets.ts`.
+
+## Character animation
+
+Read [ANIMATION.md](ANIMATION.md) before changing any rig, clip, character controller, interaction or animation pipeline. Primary human movement must use real capture or professionally authored skeletal clips. Never generate locomotion cycles, redirect a forward clip's joints to fake other directions, or fill missing performances with procedural poses. Use code for selection, blending and limited secondary corrections. Preserve provenance and add tests that validate independent source performances. Playtest the actual game in installed Chrome, muted before launch, and review visual evidence before reporting animation quality.

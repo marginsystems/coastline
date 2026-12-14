@@ -1,3 +1,7 @@
+import { createPoseInertia } from './pose-inertia.ts';
+import { createActionLayers } from './action-layers.ts';
+import { actionBank } from './action-bank.ts';
+import { createMotionMatch } from './motion-match.ts';
 import { createPhonePose } from './phone-pose.ts';
 import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
@@ -10,16 +14,16 @@ import * as THREE from 'three';
 import { receiveBuildingSun } from '../render/building-sun.ts';
 import type { HealId } from '../../sim/inventory.ts';
 import { clamp, wrapAngle } from '../../sim/math.ts';
-import type { PlayerState } from '../../sim/player.ts';
+import { MOVE, type PlayerState } from '../../sim/player.ts';
 import type { WeaponId } from '../../sim/weapons.ts';
 import { createRestingGroup } from '../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../three-kit/pose-once.ts';
 import { createBodyLean, createChestAim } from './body-lean.ts';
-import { loadCharacterAssets, loadParachuteAsset, upperBodyClip, type CharacterAssets } from './character-assets.ts';
+import { loadCharacterAssets, loadParachuteAsset, type CharacterAssets } from './character-assets.ts';
 import { contactShadowTexture } from '../world/textures.ts';
 import { createFootShadow } from './foot-shadow.ts';
 import { createFootPlanter, type FootPlanter, type GroundProbe } from './foot-plant.ts';
-import { FOOT_SIDES, type FootSide } from './gait.ts';
+import { ballBone, FOOT_SIDES, type FootSide } from './gait.ts';
 import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
@@ -27,9 +31,9 @@ import type { Vehicle } from '../../sim/vehicles.ts';
 import { createCabinPose } from './cabin-pose.ts';
 import type { ArmsBySide } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
-import { directionPair, phaseForTier } from './eight-way.ts';
+import { directionPair, samplePhase, cycleKey, type CycleKey } from './eight-way.ts';
 import { createStridePose } from './stride-pose.ts';
-import { createStride, TIER_NAMES, type LocomotionTier, type Stride } from './locomotion.ts';
+import { createStride, GAITS, type Stride } from './locomotion.ts';
 
 export interface CharacterUpdateContext {
   readonly dt: number;
@@ -50,6 +54,7 @@ export interface CharacterUpdateContext {
   readonly vehicle?: Vehicle;
   readonly passenger?: boolean;
   readonly steerAngle: number;
+  readonly waterline?: number | undefined;
   readonly ground: GroundProbe | null;
   readonly skipFootIk?: boolean;
   readonly useReportedMotion?: boolean;
@@ -57,14 +62,18 @@ export interface CharacterUpdateContext {
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = 0.86;
+const SWIM = { chin: 0.032, maxRise: 0.99, follow: 19, up: 0.005, down: 0.08 } as const;
+const AIR = {
+  begin: 0.095, apexRight: 0.313, apexLeft: 0.178, apexAt: 0.37, unfold: 0.51,
+  extend: 0.83, prep: 0.026, loading: 0.225, soft: 4.2, hard: 10.2,
+  brace: 0.44, running: 2.2, absorb: 0.062, dropStart: 0.53, dropFull: 0.76, prepare: 0.18, takeoff: 0.24, freeFall: 0.12, blend: 31,
+} as const;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = { landingSeconds: 0.22, idleSpeed: 0.14, sprintSpeed: 6.6, gaitDrivenAboveMove: 0.35, directionalFade: 36, maxFrameTravel: 1.5 } as const;
-const ARMED_OVERLAY = { clip: 'Pistol_Idle_Loop', key: 'Pistol_Idle_Loop_upper', weight: 0.35 } as const;
 const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 24, entryRate: 15, gestureRate: 7.5 } as const;
 const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.079, liftStart: 0.685, liftDuration: 0.59 } as const;
 
-const DIRECTIONAL = /^(walk|jog|sprint|crouch)_(F|FL|L|BL|B|BR|R|FR)$/;
 
 interface RigBones {
   readonly hips: THREE.Bone | null;
@@ -125,13 +134,15 @@ export class CharacterRig {
   private readonly gunHold: GunHold;
   private readonly bench: ReturnType<typeof createBenchPose>;
   private readonly transfer: ReturnType<typeof createBedTransfer>;
-  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly inertia: ReturnType<typeof createPoseInertia>;
+  private readonly layers: ReturnType<typeof createActionLayers>;
+  private readonly actions: ReturnType<typeof actionBank>;
   private readonly life: ReturnType<typeof createLivingPose>;
   private handset?: ReturnType<typeof createPhonePose>;
   private readonly surfaceContact: ReturnType<typeof createSurfaceContact>;
   private readonly fall: ReturnType<typeof createFallPose>;
   private readonly cabin: ReturnType<typeof createCabinPose>;
-  private readonly legActions = new Map<string, THREE.AnimationAction>();
+  private readonly legActions: ReturnType<typeof actionBank>;
   private readonly weights = new Map<THREE.AnimationAction, number>();
   private readonly playing = new Set<THREE.AnimationAction>();
   private parachute: THREE.Object3D | null;
@@ -139,13 +150,20 @@ export class CharacterRig {
   private disposed = false;
   private readonly stridePose = createStridePose();
   private readonly stride = createStride();
+  private readonly match: ReturnType<typeof createMotionMatch>;
+  private readonly toeL: THREE.Object3D;
+  private readonly toeR: THREE.Object3D;
   private readonly legs = createLegsFollow(0);
-  private readonly phaseDriven = new Map<THREE.AnimationAction, { tier: LocomotionTier; lateral: boolean }>();
+  private readonly phaseDriven = new Map<THREE.AnimationAction, CycleKey>();
   private lastRootX = 0;
   private lastRootZ = 0;
   private bodyYaw = 0;
   private primedYaw = false;
   private jumpTimer = 0;
+  private buoyancy = 0;
+  private readonly swimmer = new THREE.Vector3();
+  private leftLead = true;
+  private impact = 0;
   private landTimer = 0;
   private slideTime = 0;
   private riseTime = 0;
@@ -181,39 +199,15 @@ export class CharacterRig {
     scene.add(this.root);
 
     this.bones = collectBones(this.model);
+    this.match = createMotionMatch(assets.motions);
+    this.toeL = ballBone(this.model, 'L');
+    this.toeR = ballBone(this.model, 'R');
     this.mixer = new THREE.AnimationMixer(this.model);
 
-    const register = (map: Map<string, THREE.AnimationAction>, name: string, clip: THREE.AnimationClip, once: boolean, phaseDriven: boolean): void => {
-      const act = this.mixer.clipAction(clip, this.model);
-      act.setEffectiveWeight(0);
-      if (phaseDriven) {
-        act.timeScale = 0;
-        const tier = TIER_NAMES.find((t) => name.startsWith(t + '_'));
-        if (tier) this.phaseDriven.set(act, { tier, lateral: /_[LR]$/.test(name) });
-      }
-      if (once) {
-        act.setLoop(THREE.LoopOnce, 1);
-        act.clampWhenFinished = true;
-      }
-      map.set(name, act);
-      this.weights.set(act, 0);
-    };
-
-    const onceSet = new Set([
-      'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
-      'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', DEATH.clip,
-    ]);
-
-    for (const [name, clip] of assets.clips) {
-      register(this.actions, name, clip, onceSet.has(name), DIRECTIONAL.test(name));
-    }
-    const overlay = assets.clips.get(ARMED_OVERLAY.clip);
-    if (overlay) register(this.actions, ARMED_OVERLAY.key, upperBodyClip(overlay), false, false);
-    for (const [name, clip] of assets.legsClips) {
-      if (DIRECTIONAL.test(name) || name === 'Idle_Loop' || name === 'Crouch_Idle_Loop') {
-        register(this.legActions, name, clip, false, DIRECTIONAL.test(name));
-      }
-    }
+    this.actions = actionBank(this.mixer, assets.clips, this.phaseDriven);
+    this.inertia = createPoseInertia(this.model);
+    this.layers = createActionLayers(this.actions);
+    this.legActions = actionBank(this.mixer, assets.legsClips, this.phaseDriven);
 
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
@@ -267,14 +261,15 @@ export class CharacterRig {
       this.lastModeKind = player.mode.kind;
     }
 
-    const launch = player.jumpEvent;
     const touchdown = player.landSpeed;
     if (player.jumpEvent) {
-      this.jumpTimer = 0.24;
+      this.jumpTimer = AIR.takeoff;
+      this.leftLead = !this.leftLead;
       player.jumpEvent = false;
     }
     this.jumpTimer = Math.max(0, this.jumpTimer - dt);
-    if (player.landSpeed > 4.2 && player.grounded) {
+    if (player.landSpeed > AIR.soft && player.grounded) {
+      this.impact = THREE.MathUtils.smoothstep(touchdown, AIR.soft, AIR.hard);
       this.landTimer = LOCOMOTION.landingSeconds;
       player.landSpeed = 0;
     } else if (player.landSpeed > 0) {
@@ -324,9 +319,14 @@ export class CharacterRig {
         aimYaw: player.yaw,
         crouch: player.crouched,
         sprinting: player.sprinting,
-        wishing: player.wishing,
+        wishing: player.wishing, walking: player.walking, ads,
       }, this.assets.gait, { stand: this.assets.standStance, crouch: this.assets.crouchStance });
     }
+    if (snap || !legsLead || gesture || openingChest || consuming) this.match.reset();
+    const match = legsLead && !gesture && !openingChest && !consuming ? this.match.advance(dt, {
+      speed, vx: move.x, vz: move.z, yaw: player.yaw, facing: this.bodyYaw,
+      walk: player.walking || ads, crouch: player.crouched, sprint: player.sprinting, wishing: player.wishing,
+    }) : undefined;
     if (legsLead) {
       const moving = this.stride.move > 0;
       stepLegsFollow(this.legs, player.yaw, moving || mode.kind === 'bench', dt, wrapAngle(player.yaw + (moving ? this.stride.legsOffset : 0)));
@@ -397,11 +397,11 @@ export class CharacterRig {
     } else if (consuming && this.actions.has('Consume')) {
       discreteClip = 'Consume';
       discreteRestartKey = 'consume';
-    } else if (!player.grounded && (this.jumpTimer > 0 || player.airTime > 0.12)) {
-      discreteClip = this.jumpTimer > 0 && player.vy > 0 ? 'Jump_Start' : 'Jump_Loop';
-      discreteRestartKey = discreteClip;
-    } else if (this.landTimer > 0 && speed < 2.2) {
-      discreteClip = 'Jump_Land';
+    } else if (!player.grounded && (this.jumpTimer > 0 || player.airTime > AIR.freeFall)) {
+      discreteClip = 'jump_start';
+      discreteRestartKey = 'flight';
+    } else if (this.landTimer > 0 && (speed < AIR.running || this.landTimer >= LOCOMOTION.landingSeconds - AIR.absorb)) {
+      discreteClip = 'jump_land';
       discreteRestartKey = 'land';
     }
 
@@ -432,6 +432,10 @@ export class CharacterRig {
         act.play();
         this.playing.add(act);
       }
+      if (act && player.mantle && discreteRestartKey === 'mantle') {
+        act.paused = true;
+        act.time = act.getClip().duration * clamp(player.mantle.t / player.mantle.dur, 0, BOARD_POSE.close);
+      }
       if (act && discreteClip === 'LayToIdle' && player.ragdoll) {
         act.paused = true;
         act.time = act.getClip().duration * recoveryWeight(player, player.ragdoll);
@@ -444,7 +448,30 @@ export class CharacterRig {
         act.paused = true;
         act.time = act.getClip().duration * clamp(progress, 0, BOARD_POSE.close);
       }
-      addTarget(act, 1);
+      if (act && discreteRestartKey === 'flight') {
+        const t = clamp((1 - player.vy / MOVE.jumpSpeed) * 0.5, 0, 1);
+        const apex = this.leftLead ? AIR.apexLeft : AIR.apexRight;
+        act.paused = true;
+        act.time = THREE.MathUtils.lerp(AIR.begin, apex, eased(t / AIR.apexAt));
+        const land = this.actions.get('jump_land');
+        const floor = player.vy < 0 ? ground?.(player.x, player.y, player.z) : undefined;
+        const clearance = floor == null ? 0 : Math.max(0, player.y - floor);
+        const falling = THREE.MathUtils.smoothstep(player.airTime, AIR.dropStart, AIR.dropFull)
+          * THREE.MathUtils.smoothstep(clearance, 0, Math.max(0, -player.vy) * AIR.prepare);
+        const prep = THREE.MathUtils.smoothstep(t, AIR.unfold, AIR.extend) * (1 - falling);
+        if (falling) addTarget(this.actions.get('jump_loop'), falling);
+        if (land) {
+          land.paused = true;
+          land.time = AIR.prep;
+          addTarget(land, prep);
+        }
+        addTarget(act, 1 - prep - falling);
+      } else if (act && discreteRestartKey === 'land') {
+        const t = 1 - this.landTimer / LOCOMOTION.landingSeconds;
+        act.paused = true;
+        act.time = AIR.prep + t * THREE.MathUtils.lerp(AIR.loading, AIR.brace, this.impact);
+        addTarget(act, 1);
+      } else addTarget(act, 1);
       this.lastDiscreteKey = discreteRestartKey;
     } else {
       this.lastDiscreteKey = '';
@@ -457,23 +484,42 @@ export class CharacterRig {
 
       const idleName = player.crouched ? 'Crouch_Idle_Loop' : 'Idle_Loop';
       const useLegSplit = armedOnFoot;
+      if (match) {
+        const act = (useLegSplit ? this.legActions : this.actions).get(match.key);
+        if (act) {
+          act.paused = true;
+          act.time = match.phase * act.getClip().duration;
+          addTarget(act, match.weight);
+        }
+      }
+      const continuous = 1 - (match?.weight ?? 0);
       const idleMap = useLegSplit ? this.legActions : this.actions;
       const moveMap = useLegSplit ? this.legActions : this.actions;
-      addTarget(idleMap.get(idleName) ?? this.actions.get(idleName), 1 - moveWeight);
+      addTarget(idleMap.get(idleName) ?? this.actions.get(idleName), continuous * (1 - moveWeight));
       const { a, b, weight } = directionPair(Math.atan2(this.stride.cycle.x, this.stride.cycle.z));
-      for (const tier of TIER_NAMES) {
-        const amount = moveWeight * (this.stride.tierWeights[tier] ?? 0);
+      for (const tier of GAITS) {
+        const amount = continuous * moveWeight * (this.stride.tierWeights[tier] ?? 0);
         if (!amount) continue;
-        addTarget(moveMap.get(tier + '_' + a.name), amount * (1 - weight));
-        addTarget(moveMap.get(tier + '_' + b.name), amount * weight);
+        addTarget(moveMap.get(cycleKey(tier, a.name)), amount * (1 - weight));
+        addTarget(moveMap.get(cycleKey(tier, b.name)), amount * weight);
       }
       if (useLegSplit) {
-        addTarget(this.actions.get(ARMED_OVERLAY.key), ARMED_OVERLAY.weight);
+        const key = reloading ? 'pistol_reload' : this.gunHold.recoil > 0 ? 'pistol_shoot' : ads ? 'pistol_aim_neutral' : 'Pistol_Idle_Loop';
+        const upper = this.actions.get(key + '_arms');
+        if (upper && reloading) {
+          upper.paused = true;
+          upper.time = reloadProgress * upper.getClip().duration;
+        }
+        addTarget(upper, 1);
       }
     }
 
+    this.layers(dt, player, weapon, ads || reloading, Boolean(ctx.phone),
+      !discreteClip && !recovering && !showHammer && !gesture && player.alive, speed, addTarget);
     const slideRate = discreteClip === 'Slide_Start' ? TRANSITION.entryRate : TRANSITION.slideRate;
-    const fade = snap ? 1 : approach(lowPose ? slideRate : gesturing ? TRANSITION.gestureRate : 16, dt);
+    const fade = snap ? 1 : approach(lowPose ? slideRate : gesturing ? TRANSITION.gestureRate : discreteRestartKey === 'flight' ? AIR.blend : 19, dt);
+    for (const act of targets.keys()) if (!this.weights.has(act)) this.weights.set(act, 0);
+    let centre = 0, range = 0, sum = 0;
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
       const rate = this.phaseDriven.has(act) && !snap && gaitDriven ? approach(LOCOMOTION.directionalFade, dt) : fade;
@@ -481,6 +527,7 @@ export class CharacterRig {
       this.weights.set(act, next);
       if (next < 0.002 && target === 0) {
         if (this.playing.delete(act)) act.stop();
+        this.weights.delete(act);
         continue;
       }
       if (!this.playing.has(act)) {
@@ -489,9 +536,19 @@ export class CharacterRig {
       }
       act.setEffectiveWeight(next);
       const motion = this.phaseDriven.get(act);
-      if (motion) act.time = phaseForTier(motion.tier, this.stride.phase, this.stride.cycle.duty, motion.lateral);
+      if (motion) {
+        act.time = samplePhase(motion, this.stride.phase, this.stride.cycle.duty) * act.getClip().duration;
+        const chest = this.assets.motions.get(motion)?.take.chest;
+        if (chest) {
+          centre += chest[0] * next;
+          range += chest[1] * next;
+          sum += next;
+        }
+      }
     }
     this.mixer.update(dt);
+    const nextPose = match?.key ?? (discreteRestartKey || (gaitDriven ? 'move' : 'idle'));
+    this.inertia(dt, nextPose, snap || skipFootIk || recovering || !strideActive || lowPose);
     if (!player.alive) {
       const clipTime = this.actions.get(DEATH.clip)?.time ?? 0;
       const settled = clamp((clipTime - DEATH.liftStart) / DEATH.liftDuration, 0, 1);
@@ -500,9 +557,9 @@ export class CharacterRig {
 
     const canPlant = !discreteClip || discreteRestartKey === 'land' || discreteRestartKey === 'consume' || discreteRestartKey === 'chest';
     const pose = exit || (legsLead && !skipFootIk && canPlant) ? this.stridePose : undefined;
-    this.stridePose.update(dt, this.stride, player.crouched || lowPose, snap || lowPose, gaitDriven, exit);
+    this.stridePose.update(dt, this.stride, player.crouched || lowPose, snap || lowPose, gaitDriven, exit, match?.key.startsWith('turn') ? match.weight : 0);
     if (this.bones.hips) {
-      if (discreteClip === 'Jump_Start' || (discreteClip === 'Jump_Loop' && player.chute === 'none')) {
+      if (discreteRestartKey === 'flight') {
         this.stridePose.airborne(this.bones.hips, this.root, dt);
       }
       pose?.placeHips(this.root, this.bones.hips, this.landTimer / LOCOMOTION.landingSeconds, exit ? standingUp : 1);
@@ -522,20 +579,28 @@ export class CharacterRig {
       const waking = recovering && progress > RECOVERY.settle;
       const aimActive = !gesture && !lowPose && (strideActive || waking) && player.chute === 'none' && !player.mantle && !player.swimming && !openingChest && !consuming;
       this.chestAim.apply(dt, {
-        active: aimActive, snap, influence: waking ? eased((progress - RECOVERY.settle) / (1 - RECOVERY.settle)) : 1,
+        centre: sum ? centre / sum + this.bodyYaw : this.bodyYaw, range: sum ? range / sum : 0,
+        airborne: discreteRestartKey === 'flight', active: aimActive, snap, influence: waking ? eased((progress - RECOVERY.settle) / (1 - RECOVERY.settle)) : 1,
         yaw: aimYaw, pitch: aimPitch, armed: armedOnFoot, ads,
         crouch: this.stridePose.crouch, move: this.stridePose.move, lateral: this.stridePose.move * this.stride.cycle.x,
-        duty: this.stride.cycle.duty, forward: this.stride.cycle.z, jog: this.stride.tierWeights.jog ?? 0, phase: this.stride.phase, sprint: this.stride.tierWeights.sprint ?? 0,
+        forward: this.stride.cycle.z, jog: (this.stride.tierWeights.jog ?? 0) + (this.stride.tierWeights.run ?? 0), sprint: this.stride.tierWeights.sprint ?? 0,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0, kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);
     }
 
     const idle = (mode.kind === 'driving' || (legsLead && !discreteClip && !gesture && speed < LOCOMOTION.idleSpeed)) && !reloading;
     this.life(this.root, this.bones, player, dt, speed, idle, ads || reloading || this.gunHold.recoil > 0,
-      !lowPose && !armedOnFoot && !showHammer && !showHeal && !gesture && !openingChest && !consuming && !ctx.phone, this.stride.phase,
-      player.chute === 'none' && (discreteClip === 'Jump_Start' || discreteClip === 'Jump_Loop'),
-      launch, touchdown, this.landTimer / LOCOMOTION.landingSeconds);
+      !lowPose && !armedOnFoot && !showHammer && !showHeal && !gesture && !openingChest && !consuming && !ctx.phone,
+      touchdown, this.landTimer / LOCOMOTION.landingSeconds);
     this.root.updateMatrixWorld(true);
+    if (player.swimming && discreteRestartKey.startsWith('swim-') && this.bones.head && ctx.waterline !== undefined) {
+      const head = this.bones.head.getWorldPosition(this.swimmer);
+      const target = clamp(ctx.waterline + SWIM.chin - head.y, 0, SWIM.maxRise);
+      const smooth = THREE.MathUtils.lerp(this.buoyancy, target, approach(SWIM.follow, dt));
+      this.buoyancy = snap ? target : clamp(smooth, target - SWIM.down, target + SWIM.up);
+      this.root.position.y += this.buoyancy;
+      this.root.updateMatrixWorld(true);
+    } else this.buoyancy = 0;
     if (recovering) this.transfer(progress, player, this.bones.hips, this.bones.arms, this.feet.restLift);
     if (standingUp) this.feet.replant();
     this.feet.capture(pose);
@@ -548,7 +613,7 @@ export class CharacterRig {
     if (skipFootIk) this.feet.replant();
     else {
       this.feet.update(dt, {
-        active: plantActive, lateral: this.stride.cycle.x, aimYaw: player.yaw,
+        active: plantActive, travelYaw: Math.atan2(move.x, move.z), speed, lateral: this.stride.cycle.x, aimYaw: player.yaw,
         idle: (mode.kind === 'on-foot' || mode.kind === 'bench') && discreteClip === null && speed <= LOCOMOTION.idleSpeed,
         gaitDriven,
         gaitContact,
@@ -560,6 +625,7 @@ export class CharacterRig {
     }
 
     for (const side of FOOT_SIDES) this.contactNow[side] = gaitDriven && gaitContact[side] && this.feet.locked(side);
+    if (legsLead && !discreteClip) this.match.remember(this.root, this.toeL, this.toeR, Number(this.feet.locked('L')) + 2 * Number(this.feet.locked('R')), dt);
     if (lowPose && !skipFootIk) this.surfaceContact(this.root, ground, player.y, 'slide', dt);
     this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);

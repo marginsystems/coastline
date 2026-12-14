@@ -48,5 +48,10 @@ test('planted feet hold while sprinting and crouch walking', async () => {
   const world = createWorld();
   const rows = sprintAndCrouchCases().map((c) => measureFootSlide(assets, world, c));
   console.log(formatFootSlideReport(rows));
-  for (const r of rows) assertPlanted(r);
+  for (const r of rows) {
+    assertPlanted(r);
+    if (SPRINT.test(r.name)) {
+      assert.ok(r.planted.worst / FOOT_SLIDE.renderHz < 0.01, r.name + ' shifts a planted toe more than one centimetre');
+    }
+  }
 });

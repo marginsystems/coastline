@@ -607,3 +607,52 @@ test('the pelvis settles on the slats with both boots planted through sitting an
     }
   }
 });
+
+test('a running lateral landing discards swing history before resuming a stride', async () => {
+  const { player, frame, position, rig } = await character();
+  const dt = 1 / 30;
+  const sample = () => {
+    player.x += player.vx * dt;
+    player.z += player.vz * dt;
+    frame({ dt, ground: () => 0 });
+    return FOOT_SIDES.map(side => position('DEF-foot' + side).sub(rig.root.position));
+  };
+  player.vz = 4;
+  player.wishing = true;
+  for (let i = 0; i < 15; i++) sample();
+  let prior = sample();
+  const duration = 2 * MOVE.jumpSpeed / MOVE.gravity;
+  for (let i = 1; i * dt < duration; i++) {
+    const t = i * dt;
+    Object.assign(player, {
+      grounded: false, jumpEvent: i === 1, airTime: t, vy: MOVE.jumpSpeed - MOVE.gravity * t,
+      y: t * (MOVE.jumpSpeed - MOVE.gravity * t / 2), vx: t < duration / 2 ? 0 : -3.18, vz: t < duration / 2 ? 4 : 0,
+    });
+    prior = sample();
+  }
+  Object.assign(player, { grounded: true, y: 0, vy: 0, airTime: 0, landSpeed: MOVE.jumpSpeed });
+  for (let i = 0; i < 3; i++) {
+    const feet = sample();
+    for (const [j, foot] of feet.entries()) {
+      const previous = prior[j];
+      assert.ok(previous);
+      assert.ok(foot.distanceTo(previous) < 0.245, `ankle jumped ${foot.distanceTo(previous)} m at landing frame ${i}`);
+      assert.ok(foot.y < 0.36);
+    }
+    prior = feet;
+  }
+});
+
+test('the head follows the local waterline when changing from treading to a forward stroke', async () => {
+  const { player, frame, position } = await character();
+  Object.assign(player, { swimming: true, grounded: false, y: -0.87 });
+  for (let i = 0; i < 95; i++) {
+    player.vz = i > 14 && i < 75 ? MOVE.swimSpeed : 0;
+    player.z += player.vz / 30;
+    const waterline = -0.32 + 0.12 * Math.sin(i / 9);
+    frame({ dt: 1 / 30, waterline, weapon: null });
+    const head = position('DEF-head').y;
+    assert.ok(head > waterline - 0.08 && head < waterline + 0.19, String([i, head, waterline]));
+    assert.equal(player.y, -0.87);
+  }
+});

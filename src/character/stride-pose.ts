@@ -5,10 +5,9 @@ import type { FootSide } from './gait.ts';
 import type { Stride } from './locomotion.ts';
 
 export const POSE = {
-  rollStart: 0.44, walkRoll: 0.245, runRoll: 0.41, sprintRoll: 0.52, kneePeak: 0.27, toePass: 0.66,
-  heelLead: 0.17, strike: 0.85, ankleFlex: 0.59, recoveryLift: 0.063, release: 0.24,
+  maxRoll: 0.81, heelStrike: 0.235, maxYaw: 0.66,
   stance: 0.138, stagger: 0.063, crouchWidth: 0.025, ankleBehind: 0.055, footTurn: 0.11,
-  crouchHz: 2.55, crouchDamping: 0.88, travelRate: 19, hipMinimum: 0.78, lowBob: 0.01, highBob: 0.02, hipSpeed: 1.25, flightHeight: 0.87, flightRate: 9,
+  crouchHz: 2.55, crouchDamping: 0.88, travelRate: 19, hipMinimum: 0.74, lowBob: 0.024, highBob: 0.045, hipSpeed: 1.15, hipResponse: 38, flightHeight: 0.87, flightRate: 9,
   landingDip: 0.056, stand: 0.928, crouch: 0.622, crouchBack: 0.08, ball: 0.126, toe: 0.192, toeRise: 0.009, rim: 0.212, rimRise: 0.018, heel: 0.065,
 } as const;
 
@@ -17,7 +16,7 @@ type Exit = Extract<PlayerMode, { kind: 'exiting-vehicle' }>;
 export interface StridePose {
   readonly move: number;
   readonly crouch: number;
-  update(dt: number, stride: Stride, crouched: boolean, snap: boolean, gaitDriven: boolean, stand?: Exit): void;
+  update(dt: number, stride: Stride, crouched: boolean, snap: boolean, gaitDriven: boolean, stand?: Exit, turn?: number): void;
   airborne(hips: THREE.Bone, root: THREE.Object3D, dt: number): void;
   placeHips(root: THREE.Object3D, hips: THREE.Bone, landing: number, blend?: number): void;
   placeFoot(side: FootSide, root: THREE.Object3D, ankle: THREE.Vector3, rotation: THREE.Quaternion, rest: THREE.Quaternion, lift: number): number;
@@ -25,16 +24,16 @@ export interface StridePose {
 
 export function createStridePose(): StridePose {
   let exit: Exit | undefined;
-  let move = 0, crouch = 0, previousHeight = 0, interval = 0;
+  let move = 0, turnWeight = 0, crouch = 0, previousHeight = 0, interval = 0;
   const crouchBlend = motionSpring();
   const rotation = new THREE.Quaternion(), relative = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), animated = new THREE.Vector3();
-  const roll = { L: 0, R: 0 }, drive = { L: 0, R: 0 };
-  const smooth = THREE.MathUtils.smoothstep;
+  const local = new THREE.Euler(0, 0, 0, 'YXZ');
   return {
     get move() { return move; },
     get crouch() { return crouch; },
-    update(dt, stride, crouched, snap, gaitDriven, stand) {
+    update(dt, stride, crouched, snap, gaitDriven, stand, turn = 0) {
+      turnWeight += (turn - turnWeight) * (snap ? 1 : 1 - Math.exp(-POSE.travelRate * dt));
       exit = stand;
       interval = dt;
       if (snap || stand) previousHeight = 0;
@@ -42,19 +41,6 @@ export function createStridePose(): StridePose {
       if (stand) move = 0;
       if (snap) crouchBlend.reset(Number(crouched));
       crouch = crouchBlend.step(Number(crouched), POSE.crouchHz, POSE.crouchDamping, dt);
-      const { duty, z } = stride.cycle;
-      const pace = (stride.tierWeights.jog ?? 0) + (stride.tierWeights.sprint ?? 0);
-      const push = THREE.MathUtils.lerp(POSE.walkRoll, POSE.runRoll, pace) + (POSE.sprintRoll - POSE.runRoll) * (stride.tierWeights.sprint ?? 0);
-      const intensity = gaitDriven ? move * smooth(z, 0, Math.SQRT1_2) * (1 - crouch) : 0;
-      for (const side of ['L', 'R'] as const) {
-        const swing = stride.swing[side];
-        const phase = (stride.phase + (side === 'L' ? 0 : 0.5)) % 1;
-        const load = duty > 0 ? smooth(phase / duty, POSE.rollStart, 1) : 0;
-        const flex = push + pace * POSE.ankleFlex * smooth(swing, 0, POSE.kneePeak);
-        const heel = smooth(swing, POSE.toePass, POSE.strike) - smooth(swing, POSE.strike, 1);
-        roll[side] = intensity * (swing < 0 ? push * load : flex * (1 - smooth(swing, POSE.kneePeak, POSE.toePass)) - POSE.heelLead * heel);
-        drive[side] = intensity * pace * (swing > 0 ? smooth(swing, 0, POSE.release) * (1 - smooth(swing, POSE.strike, 1)) : 0);
-      }
     },
     airborne(hips, root, dt) {
       if (!hips.parent || !previousHeight) return;
@@ -75,7 +61,8 @@ export function createStridePose(): StridePose {
       const walking = THREE.MathUtils.lerp(upright, lowered, crouch);
       const desired = THREE.MathUtils.lerp(height, walking, move) * root.scale.y;
       const maxStep = POSE.hipSpeed * interval;
-      previousHeight = previousHeight ? THREE.MathUtils.clamp(desired, previousHeight - maxStep, previousHeight + maxStep) : desired;
+      const smoothed = THREE.MathUtils.lerp(previousHeight, desired, 1 - Math.exp(-POSE.hipResponse * interval));
+      previousHeight = previousHeight ? THREE.MathUtils.clamp(smoothed, previousHeight - maxStep, previousHeight + maxStep) : desired;
       pos.y = root.position.y + previousHeight;
       pos.y -= Math.sin(Math.PI * landing) * POSE.landingDip * (1 - 0.5 * crouch);
       hips.position.lerp(hips.parent.worldToLocal(pos), blend);
@@ -85,15 +72,18 @@ export function createStridePose(): StridePose {
       pos.set(sign * (POSE.stance + POSE.crouchWidth * crouch), lift, -POSE.ankleBehind + sign * POSE.stagger);
       const floor = root.localToWorld(pos).y;
       if (exit) pos.set(exit.exitX + pos.x - root.position.x, floor, exit.exitZ + pos.z - root.position.z);
-      ankle.lerp(pos, 1 - move);
-      const pitch = roll[side];
-      rotation.setFromAxisAngle(up, sign * POSE.footTurn).premultiply(root.quaternion);
+      ankle.lerp(pos, 1 - Math.max(turnWeight, move));
+      relative.copy(root.quaternion).invert().multiply(orientation).multiply(rotation.copy(rest).invert());
+      local.setFromQuaternion(relative, 'YXZ');
+      const pitch = move * THREE.MathUtils.clamp(local.x, -POSE.heelStrike, POSE.maxRoll);
+      const yaw = THREE.MathUtils.lerp(sign * POSE.footTurn, THREE.MathUtils.clamp(local.y, -POSE.maxYaw, POSE.maxYaw), move);
+      rotation.setFromAxisAngle(up, yaw).premultiply(root.quaternion);
       orientation.copy(rotation).multiply(relative.setFromAxisAngle(pos.set(1, 0, 0), pitch)).multiply(rest);
       const slope = Math.sin(pitch);
       const cosine = Math.cos(pitch);
       const pivot = root.scale.y * (Math.max(-POSE.heel * slope, POSE.ball * slope,
         POSE.toe * slope - POSE.toeRise * cosine, POSE.rim * slope - POSE.rimRise * cosine) - lift * (1 - cosine));
-      ankle.y = Math.max(ankle.y + POSE.recoveryLift * drive[side], floor + pivot);
+      ankle.y = Math.max(ankle.y, floor + pivot);
       return pivot;
     },
   };

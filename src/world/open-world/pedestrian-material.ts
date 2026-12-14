@@ -43,7 +43,7 @@ NpcJoint npcJoint(float bone) {
   bool leg = bone < ${BONE.leftArm}.0;
   bool left = leg ? bone < ${BONE.rightThigh}.0 : bone < ${BONE.rightArm}.0;
   float firstBone = leg ? (left ? ${BONE.leftThigh}.0 : ${BONE.rightThigh}.0) : (left ? ${BONE.leftArm}.0 : ${BONE.rightArm}.0);
-  float direction = left ? -1.0 : 1.0;
+  float direction = left ? 1.0 : -1.0;
   vec3 root = leg ? vec3(direction * ${PERSON.hipX}, 0.0, 0.0) : vec3(direction * ${PERSON.shoulderX}, ${PERSON.shoulderY}, 0.0);
   vec4 angles = leg ? aLegs : aArms;
   mat3 upper = npcPitch(left ? angles.x : angles.z);

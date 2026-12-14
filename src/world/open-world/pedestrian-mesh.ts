@@ -139,8 +139,8 @@ export function buildPedestrianGeometry(near: boolean): THREE.BufferGeometry {
   }));
   for (const side of [-1, 1]) {
     const { leftThigh, leftShin, leftFoot, rightThigh, rightShin, rightFoot, leftArm, leftForearm, rightArm, rightForearm } = PERSON_BONE;
-    const thigh = side < 0 ? leftThigh : rightThigh, shin = side < 0 ? leftShin : rightShin, foot = side < 0 ? leftFoot : rightFoot;
-    const arm = side < 0 ? leftArm : rightArm, forearm = side < 0 ? leftForearm : rightForearm;
+    const thigh = side > 0 ? leftThigh : rightThigh, shin = side > 0 ? leftShin : rightShin, foot = side > 0 ? leftFoot : rightFoot;
+    const arm = side > 0 ? leftArm : rightArm, forearm = side > 0 ? leftForearm : rightForearm;
     loft(shape(SHAPES.trouser, [0, 3, 5, 8, 11]), limbSides, (y, theta, row) => ({
       joint: y > -0.12 ? around(-0.021, y, PERSON_BONE.body, thigh, 0.132) : around(-GAIT.femur, y, thigh, shin, 0.104),
       region: PERSON_SURFACE.bottom,

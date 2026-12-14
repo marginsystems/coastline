@@ -1,3 +1,4 @@
+import { createFootFrame } from './character/foot-frame.ts';
 import { createEjectionFrame } from './character/ejection-frame.ts';
 import { crashScale } from '../sim/ejection.ts';
 import './styles/hud.css';
@@ -327,6 +328,7 @@ async function boot(): Promise<void> {
   let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const ejection = createEjectionFrame();
+  const groundFrame = createFootFrame();
   let accumulator = 0, lastFrameMs = performance.now(), lastCarInput = IDLE_INPUT, lastFrameBits = 0, lastShelter = 0;
   let perfDue = 0, fpsFrames = 0, fpsMs = 0, sceneShown = false, wasInGarage = false;
   const activeActorIds = new Set<number>();
@@ -457,6 +459,7 @@ async function boot(): Promise<void> {
       const fromX = hv?.car.x ?? 0;
       const fromZ = hv?.car.z ?? 0;
       const intact = isDriving && hv && !hv.car.structure?.glass;
+      groundFrame.capture(sim.primaryHuman().player);
       ejection.capture(sim.primaryHuman().player);
       const events = sim.step(frames);
       const recovering = sim.primaryHuman().player;
@@ -503,7 +506,7 @@ async function boot(): Promise<void> {
     const alpha = accumulator / DT;
     const human = sim.primaryHuman();
     const player = human.player;
-    const presented = ejection.sample(player, alpha);
+    const presented = player.ragdoll ? ejection.sample(player, alpha) : groundFrame.sample(player, alpha);
     const heroVeh = activeVehicle();
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);

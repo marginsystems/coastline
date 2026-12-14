@@ -34,3 +34,20 @@ test('grounded gait resets across a mode change and a discontinuous position', (
   assert.deepEqual(ground.update(DT, { ...player, z: 12 }, true), { x: 0, z: 0 });
   assert.deepEqual(ground.update(DT, { ...player, x: 20, z: 12 }, true), { x: 0, z: 0 });
 });
+
+test('sub-centimetre position noise is attenuated above and below walking speed without delaying a reversal', () => {
+  for (const vx of [0.44, 0.46, 1.45, 5.4]) {
+    const sample = createGroundMotion();
+    const player = { x: 0, z: 0, vx, vz: 0 };
+    sample.update(DT, player, true);
+    for (let i = 0; i < 20; i++) {
+      player.x += vx * DT;
+      player.z += i % 2 ? -0.006 : 0.006;
+      const motion = sample.update(DT, player, true);
+      assert.ok(Math.abs(motion.z) < 0.14);
+    }
+    player.vx = -vx;
+    player.x -= vx * DT;
+    assert.ok(sample.update(DT, player, true).x < 0);
+  }
+});

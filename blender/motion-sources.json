@@ -1,0 +1,442 @@
+{
+  "BigSteps_SR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/BigSteps_SR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1VXGiBCZ9qaCNsDs6bsagGX2URp-pgNlZ&export=download",
+    "sha256": "543b5458366d00d1502c4a1953680385397b16ea3611959b8dd7b144baf6cf26"
+  },
+  "Crouched_SR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Crouched_SR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1gp3b0NGV1xRjy6a9Plf8n3gp6STRnkYa&export=download",
+    "sha256": "1bd30bfe4a1006e1f37d6b430a719fbf33116663655a7cca65025618f28b3f57"
+  },
+  "Followed_FR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Followed_FR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1-CDzYy3LuW6S6toqw2zNNw9wUvN7yRAm&export=download",
+    "sha256": "38bab067caecc2e399afec8a759373e0980ff9495da5b722a91c3b7bffc1352a"
+  },
+  "Followed_TR1.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Followed_TR1.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=18Gv2Kr-zCG6Gc_2DeDFL2oixbPwHkuz2&export=download",
+    "sha256": "061c083c8cb52540ffa2250046f45c81e443d16470a2914fce8fe7f9a6b90067"
+  },
+  "Neutral_BR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Neutral_BR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1eCSLTiE0jAjVxM2A8Ln15iM3rieSkp1v&export=download",
+    "sha256": "5661951058a5ec50e02a6708a5f9d3ccd09ff768051584cac9611aee8402ea13"
+  },
+  "Neutral_FR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Neutral_FR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1vkA3jzorKZ-8UsLGFxKur8imqhyFfnXR&export=download",
+    "sha256": "f46ca526027a3654c8939a0123413f6008906fb32125d5e885eafcaa830831cb"
+  },
+  "Neutral_FW.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Neutral_FW.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1-TqZdIJvpr-QVvAmYJREUZkuAgpAQSfd&export=download",
+    "sha256": "2f28800baa299547c42c257d1c926172542a1e69b46a3d3e6aa0aded0e9b40f6"
+  },
+  "Neutral_TR1.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Neutral_TR1.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1AnK7HGtuQR4aSVkyWKnZObgapd41KE1N&export=download",
+    "sha256": "11e5f654daae97e3cc80432a7a89965749337b32571cad6ad71a1d1e6e8ff746"
+  },
+  "Rushed_BR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Rushed_BR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1t0-YJk054aiLjGCJq5GI0CuYc96ma1Pd&export=download",
+    "sha256": "1e23ce98231af51845e64ea7283c3521e3edbe252ef0fafbbb332232f722501b"
+  },
+  "Rushed_FR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Rushed_FR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1LPQglAhuA1Zoi_A49L-3fbW7DrJx_jo-&export=download",
+    "sha256": "b39212990d4ddbaeb5c8f813f246fd8de463a409965ee5be5ea0f0dce31c888f"
+  },
+  "Rushed_SR.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Rushed_SR.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1Ndx4cTltYAKM2ylKkuJzTalV0cfImkK5&export=download",
+    "sha256": "afd2043ab8239dace18309559a9a4c7b61a77b873ac555aba975568b70d24804"
+  },
+  "Rushed_SW.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Rushed_SW.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1VjiOdKqbethCaPRA1ST7DbuPm6pL3vnX&export=download",
+    "sha256": "4c1f734f60f59c6d006cabe6d868b8ea68f94a7806fd8badbc52a0a2cd82a308"
+  },
+  "Rushed_TR1.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/Rushed_TR1.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1lYLv3hkhIkz40e4bBBQyQUrAx_MkZlwI&export=download",
+    "sha256": "130beacb659644a19caec219079b04936322dc82de70685185649745c2100e51"
+  },
+  "StartStop_FW.bvh": {
+    "author": "Ian Mason, Sebastian Starke, Taku Komura",
+    "license": "CC-BY-4.0",
+    "take": "100STYLE/StartStop_FW.bvh",
+    "rig": "100STYLE",
+    "url": "https://drive.google.com/uc?id=1oC6AiU55UwDs7n1rVvGPVNngDDbKBacE&export=download",
+    "sha256": "db02d6df884208115d79c3eb0864e78bdeefd021f29e5147fdd031cf18d438a8"
+  },
+  "crouch_bwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Bwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_bwd_l_loop.glb",
+    "sha256": "2c6e54e963b4ad39f2210b8756e2c1abf8ead1cd3ab8dc62b9f748dce57d27d9"
+  },
+  "crouch_bwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Bwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_bwd_loop.glb",
+    "sha256": "5ef3de9f8436c4027483f09629cffd562fd5bc7c6408e4809d9358eced227e2c"
+  },
+  "crouch_bwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Bwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_bwd_r_loop.glb",
+    "sha256": "52bc1207a13d7813ddec9de382b43c97a7131cef706e3249299224cc5f90c1f8"
+  },
+  "crouch_enter.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Enter_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_enter.glb",
+    "sha256": "f4ef8ce2693c16af8d7570c292bf93f7f2f816c11bcb8b0f9436a154b909c17f"
+  },
+  "crouch_exit.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Exit_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_exit.glb",
+    "sha256": "c9ac84b58ef253d9f1b3fc2d755a91860fcc00e1bf9a33b5fff5db858b17927b"
+  },
+  "crouch_fwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Fwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_fwd_l_loop.glb",
+    "sha256": "52e52b82dab79c2c4aa153ea57d908e665d5f94ae7cd6d3135b4f060b2d0321e"
+  },
+  "crouch_fwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Crouch_Fwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_fwd_loop.glb",
+    "sha256": "688b9c9a22ceed41502f68056401c592860431cad6c8891523ac2d3a0561848b"
+  },
+  "crouch_fwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Crouch_Fwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/crouch_fwd_r_loop.glb",
+    "sha256": "9fd971bcd88f4b1134aa76177afe7505e2442596cf0fd45afddbc02d9ad98fe5"
+  },
+  "hit_shoulder_l.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Hit_Shoulder_L_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/hit_shoulder_l.glb",
+    "sha256": "44b9cb7deebd5a1e822529f62f462ce1df9a99049a7d781099603c48c7a001b9"
+  },
+  "hit_shoulder_r.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Hit_Shoulder_R_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/hit_shoulder_r.glb",
+    "sha256": "4cbb680b11cc41ac656ce5b0a383063a6bbc076dc4075b916f5d5c1d69c16ed5"
+  },
+  "idle_lookaround_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Idle_LookAround_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/idle_lookaround_loop.glb",
+    "sha256": "6a1793a6f206cfdb3be0b0da4dbcf54465d9729c951b2e9f2818f99249fe1027"
+  },
+  "idle_talkingphone_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL2_Standard_RM.glb#Idle_TalkingPhone_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/idle_talkingphone_loop.glb",
+    "sha256": "b6d2fbe2b714c8d7fd80991965530692bd64dd9bf0e980a37ee08e1db1f153da"
+  },
+  "jog_bwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Bwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_bwd_l_loop.glb",
+    "sha256": "ad111ce1c506ada193f375ec381939afa6ed99f55b85e6fbefb6a7086f12d18a"
+  },
+  "jog_bwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Bwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_bwd_loop.glb",
+    "sha256": "167fbd71fa8874d508dae30e7090753a8497d08399d2fcabf983196aab049a8e"
+  },
+  "jog_bwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Bwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_bwd_r_loop.glb",
+    "sha256": "529c2518e51bf535c5396d70924cf0bd2db09a1d74c940906c1144f17651a0cf"
+  },
+  "jog_fwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Fwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_fwd_l_loop.glb",
+    "sha256": "463407e93554f23b0bdaf94461862894cbaa139627f7e3cc1e9cb8db6ac4ac75"
+  },
+  "jog_fwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Jog_Fwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_fwd_loop.glb",
+    "sha256": "89d19019a139deb1125f8d4569bac0ace2ab1353ef8a938567ab864992eda0c1"
+  },
+  "jog_fwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Fwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_fwd_r_loop.glb",
+    "sha256": "e2807091877352e47fc2b3b4fb46d092da632d03e166bd897194a690e5a26f1c"
+  },
+  "jog_left_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Left_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_left_loop.glb",
+    "sha256": "af4e904783ef7543069248797dad0541f867df185741d876bec97339fbb72ee5"
+  },
+  "jog_right_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Jog_Right_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jog_right_loop.glb",
+    "sha256": "812267ae10e6f05674edd22547d36fdfd22c1cf3df466ff6223190ba614d74ef"
+  },
+  "jump_land.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Jump_Land_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jump_land.glb",
+    "sha256": "4a8bb2ea307901677b8daaea878fa9182f8ba2241345760d3d89f9642e3e3ea9"
+  },
+  "jump_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Jump_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jump_loop.glb",
+    "sha256": "e934d0815b0304dfdb554e680fb60642fa93891d34d9749ec9a6570f52de4af2"
+  },
+  "jump_start.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Jump_Start_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/jump_start.glb",
+    "sha256": "9fb0b9db1dcb51b1460ea75eeca55731e1f8a3de0ee4922dc4efedb9aecc073c"
+  },
+  "pickup_table.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#PickUp_Table_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/pickup_table.glb",
+    "sha256": "78744dc1022054f9803d243c5e7de44d86a10c0ff2f17a1aa2d224a8f0951d5d"
+  },
+  "pistol_aim_neutral.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Pistol_Aim_Neutral_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/pistol_aim_neutral.glb",
+    "sha256": "1368a3a150229c2fb12125e9b577b0fdba23b9da2084b95efeb0b83b496c487f"
+  },
+  "pistol_reload.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Pistol_Reload_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/pistol_reload.glb",
+    "sha256": "c2b1a89f2702804ab872d7dc66d6e27754df3e9887350657ec77a5c3fb4f91c9"
+  },
+  "pistol_shoot.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Pistol_Shoot_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/pistol_shoot.glb",
+    "sha256": "ebaa552ca254fe6fe09d8c73e9919768abbfbad352eec3ed280b9a3250720c95"
+  },
+  "sitting_idle02_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Sitting_Idle02_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/sitting_idle02_loop.glb",
+    "sha256": "71b693b6cb0f757769d6e07e772dcc4a68b9b53d3e9ecb86f0a6cc541da0d9c5"
+  },
+  "sprint_enter.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Sprint_Enter_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/sprint_enter.glb",
+    "sha256": "91e423fbbcfee7fd9764916dcfb4aa5b112fe6efc427b83dff2499541caab0c6"
+  },
+  "sprint_exit.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Sprint_Exit_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/sprint_exit.glb",
+    "sha256": "78f62c740036b60c65173161baa28330be9569453746cbcce20b880a82deb57d"
+  },
+  "sprint_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "quaternius/UAL1_Standard_RM.glb#Sprint_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/sprint_loop.glb",
+    "sha256": "ebe51fac55d5ba4098dcbc06a09cbd36b1a725f27b8dea9531bf5ad2cb4748e1"
+  },
+  "turn180_l.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Turn180_L_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/turn180_l.glb",
+    "sha256": "e1bcf172a436a742512aac9645d7cbe586d1f6d17864a0b1b123ec1ac40134e6"
+  },
+  "turn180_r.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Turn180_R_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/turn180_r.glb",
+    "sha256": "c61698f7844175372cf4600df6f2f60776dda1ed252fb50c7fc0ce20fc0be302"
+  },
+  "turn90_l.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Turn90_L_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/turn90_l.glb",
+    "sha256": "072ec3bf40e550e09040ae2df2dff39c68ec14d703de207cc429ecfe06d069ad"
+  },
+  "turn90_r.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual1/UAL1_RM.glb#Turn90_R_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/turn90_r.glb",
+    "sha256": "376a6804ac9d661e69cfed28710af7641e85a3b267393c4848365a9cbc7d9bd8"
+  },
+  "walk_bwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Bwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_bwd_l_loop.glb",
+    "sha256": "61dcfcba00603a52bd74ad9c393d839025b9ad175f3d5028558de717aa28d3e4"
+  },
+  "walk_bwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Bwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_bwd_loop.glb",
+    "sha256": "7f4e7a62196821600d9cc74399faa3b4373512b0ac257dec947c5ac144280a06"
+  },
+  "walk_bwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Bwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_bwd_r_loop.glb",
+    "sha256": "61a3383a9df5abb1fb2554f89d2751b69ab00fa2dad28c5c772b043d16ca9b8c"
+  },
+  "walk_fwd_l_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Fwd_L_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_fwd_l_loop.glb",
+    "sha256": "536d2e8a41fc5b2e20747d09319db31bd0aa5b2c93b0c4b4b93a57aa3ab20fe1"
+  },
+  "walk_fwd_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Fwd_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_fwd_loop.glb",
+    "sha256": "a6212b5f39e546f421f72b3e7b628db4d83e59c66e3affea83664bc507aa2118"
+  },
+  "walk_fwd_r_loop.glb": {
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "take": "@quaternius_ual2/UAL2_RM.glb#Walk_Fwd_R_Loop_Armature.001",
+    "rig": "UAL",
+    "url": "https://kinemiq.app/wp-content/kinemiq-app/library/clips/walk_fwd_r_loop.glb",
+    "sha256": "de577a765bbd5fbdf7e193f701dc47ad46613eb5ea7bec223ba0db806ed07dda"
+  }
+}

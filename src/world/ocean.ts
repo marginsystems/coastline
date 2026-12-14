@@ -25,6 +25,15 @@ export const OCEAN = {
 
 const oceanClock = () => performance.now() / 1000;
 
+export function swellAt(x: number, z: number, offshore: number, seconds = oceanClock()): number {
+  const coast = THREE.MathUtils.smoothstep(offshore, 0.1, 7) * (1 - THREE.MathUtils.smoothstep(offshore, 53, OCEAN.cutoff));
+  const phase = offshore * 0.46 + seconds * 1.52 + 1.5 * Math.sin(x * 0.082 + seconds * 0.19);
+  const swell = Math.sin(phase);
+  const wind = Math.sin(-0.128 * x + 0.334 * z + seconds * 1.84);
+  const height = coast * (OCEAN.waveHeight * (swell + 0.22 * (swell * swell - 0.5)) + OCEAN.windHeight * wind);
+  return Math.max(height, -0.012 * Math.max(0, offshore));
+}
+
 type Waterline = readonly { readonly x: number; readonly z: number }[];
 
 export function swellMesh(size: number, centreZ: number, coast: Waterline): THREE.BufferGeometry {

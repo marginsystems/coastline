@@ -1,7 +1,8 @@
+import os
 import sys
 from pathlib import Path
 
-ML_BLENDER = Path('/Users/maratarguinbaev/Dev/movement-lab/blender')
+ML_BLENDER = Path(os.environ['MOVEMENT_LAB_BLENDER']).expanduser().resolve()
 sys.path.insert(0, str(ML_BLENDER))
 
 import mocap_retarget as mr
@@ -10,8 +11,8 @@ import skeleton_maps as sm
 
 COASTLINE = Path(__file__).resolve().parent.parent
 CHARACTER_GLB = COASTLINE / 'public' / 'models' / 'character.glb'
-OUT_GLB = COASTLINE / 'public' / 'models' / 'character-ual2-anims.glb'
-UAL2_DIR = Path('/Users/maratarguinbaev/Dev/movement-lab-assets/quaternius-ual2/extracted')
+OUT_GLB = Path(os.environ['COASTLINE_CAPTURE']).expanduser().resolve() / 'ual2-action-subset.glb'
+UAL2_DIR = Path(os.environ['UAL2_DIR']).expanduser().resolve()
 UAL2_GLB = UAL2_DIR / 'UAL2_Standard.glb'
 UAL2_RM_GLB = UAL2_DIR / 'UAL2_Standard_RM.glb'
 
@@ -26,12 +27,16 @@ CLIPS = [
 
 
 def main() -> None:
+    if OUT_GLB.resolve().is_relative_to(COASTLINE):
+        raise SystemExit('Choose an external COASTLINE_CAPTURE directory for the action subset')
+    OUT_GLB.parent.mkdir(parents=True, exist_ok=True)
     if not CHARACTER_GLB.exists():
         raise SystemExit(f'Missing {CHARACTER_GLB}')
     if not UAL2_GLB.exists():
         raise SystemExit(f'Missing {UAL2_GLB}')
 
     rig = mr.Rig(CHARACTER_GLB)
+    rig.order = [name for name in rig.order if name == 'root' or name in rig.joints]
     sm.check_map('ue', rig.joints)
     raw = ms.read_gltf_source(UAL2_GLB, 'ue', sorted({*CLIPS, 'A_TPose'}))
     rest = raw['A_TPose'][1][0]

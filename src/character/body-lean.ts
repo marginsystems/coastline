@@ -4,12 +4,12 @@ import { rotateBoneWorld } from './ik.ts';
 import { motionSpring } from '../motion-spring.ts';
 
 export const CHEST_AIM = {
-  blendRate: 14, shoulderAngle: -0.24, adsAngle: -0.31, pitchShare: 0.43,
-  sideLean: 0.17, sideFollow: 0.26, sideCounter: 0.058, maxPitch: 1.16, maxSpineTurn: 1.26, neckShare: 0.42,
-  upright: -0.19, crouchPitch: 0.33, runPitch: 0.24, idlePitch: 0.045,
-  drivePitch: 0.19, sprintPitch: 0.049, travelPitch: 0.085, adsBrace: 0.46, shoulderSwing: 0.16, freeSwing: 0.19, shoulderRoll: 0.055, compression: 0.043, loadLag: 0.46, armLead: 0.68,
-  walkTurn: 0.29, runTurn: 0.39, armedTurn: 0.31, release: 0.64, supportLag: 0.35,
-  bank: 0.31, strideBank: 0.032, followHz: 3.8, followDamping: 0.84, headFollow: 0.26,
+  blendRate: 14, shoulderAngle: -0.174, adsAngle: -0.275, pitchShare: 0.43,
+  sideLean: 0.17, sideFollow: 0.18, maxPitch: 1.16, maxSpineTurn: 1.26, neckShare: 0.42,
+  airbornePitch: 0.375, upright: -0.19, crouchPitch: 0.33, runPitch: 0.24, idlePitch: 0.045,
+  drivePitch: 0.19, sprintPitch: 0.049, travelPitch: 0.085, adsBrace: 0.46, shoulderSwing: 0.22, freeSwing: 0.25,
+  walkTurn: 0.29, runTurn: 0.29, armedTurn: 0.27, release: 0.7,
+  bank: 0.31, followHz: 3.8, followDamping: 0.84, headFollow: 0.26,
   headBias: 0.035, yawRate: 9, pitchRate: 8, lookDamping: 0.93,
 } as const;
 
@@ -88,6 +88,9 @@ export function createBodyLean(): BodyLean {
 }
 
 interface LookInput {
+  readonly airborne: boolean;
+  readonly centre: number;
+  readonly range: number;
   readonly yaw: number;
   readonly pitch: number;
   readonly active: boolean;
@@ -98,8 +101,6 @@ interface LookInput {
   readonly crouch: number;
   readonly lateral: number;
   readonly forward: number;
-  readonly phase: number;
-  readonly duty: number;
   readonly sprint: number;
   readonly jog: number;
   readonly move: number;
@@ -145,7 +146,6 @@ export function createChestAim() {
       if (blend < 0.001 || !chest) return;
       const facing = yaw.step(yaw.value + wrapAngle(input.yaw - yaw.value), C.yawRate, C.lookDamping, dt);
       const elevation = THREE.MathUtils.clamp(pitch.step(input.pitch, C.pitchRate, C.lookDamping, dt), -C.maxPitch, C.maxPitch);
-      const beat = input.phase * Math.PI * 2;
       const running = input.move * (1 - input.crouch * 0.72);
       const swing = running * (1 - sight * 0.78) * (1 - input.reload * 0.65);
       const pace = input.jog + input.sprint;
@@ -158,16 +158,14 @@ export function createChestAim() {
       const open = shoulder * (1 - running * freedom * diagonal * C.release);
       const drive = (C.runPitch + C.travelPitch * pace + C.drivePitch * forward * pace
         + C.sprintPitch * input.sprint) * (1 - sight * C.adsBrace);
-      const load = beat - Math.PI * input.duty - C.supportLag;
       const bank = input.lateral * C.sideLean * (0.58 + pace * 0.42) * (1 - diagonal * (1 - C.bank)) * (1 - sight * C.adsBrace);
-      const roll = lean.step(-bank, 3.6, 0.86, dt)
-        + swing * (Math.sin(beat) * C.shoulderRoll - Math.cos(load) * C.strideBank);
-      const incline = C.upright + C.idlePitch + input.crouch * C.crouchPitch + running * drive
-        + C.compression * swing * Math.cos(load * 2) * (0.55 + 0.45 * pace);
+      const source = angles.setFromQuaternion(chest.getWorldQuaternion(current), 'YXZ');
+      const rotation = wrapAngle(source.y - input.centre);
+      const roll = lean.step(-bank, 3.6, 0.86, dt) + swing * THREE.MathUtils.clamp(source.z * 0.32, -0.09, 0.09);
+      const incline = input.airborne ? C.airbornePitch + 0.15 * source.x : C.upright + C.idlePitch + input.crouch * C.crouchPitch + running * drive
+        + swing * THREE.MathUtils.clamp((source.x - drive) * 0.16, -0.06, 0.06);
       const arc = input.armed ? C.shoulderSwing : C.freeSwing;
-      const lead = input.armed ? -C.loadLag : C.armLead * pace;
-      const counter = C.sideCounter * Math.abs(input.lateral) * (1 - diagonal) * Math.sin(load) * freedom;
-      const twist = swing * (Math.cos(beat + lead) * arc * forward + counter);
+      const twist = swing * Math.tanh(rotation * 2.8 / Math.max(0.22, input.range)) * arc;
       target.setFromEuler(angles.set(incline - elevation * C.pitchShare - input.kick, facing + travel + open + twist - input.reload * 0.2, roll, 'YXZ'));
       distribute(chest, spines, C.maxSpineTurn);
       if (head) {

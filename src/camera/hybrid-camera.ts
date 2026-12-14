@@ -19,7 +19,8 @@ export const CAM = {
   baseFov: 64,
   wakeYaw: -2.2, wakePitch: -0.28, wakeEye: 0.85, wakeDistance: 2.68,
   orbitStart: 0.29, orbitEnd: 0.97, wakeCentre: -0.65,
-  sprintFov: 70,
+  sprintFov: 68,
+  runningBoom: 0.24, runStart: 2.75, runFull: 6.8,
   boomSmooth: 18,
   aimHz: 5.3, benchDrop: 0.38,
   aimPivotRate: 42,
@@ -360,7 +361,9 @@ export function createHybridCamera(): HybridCamera {
       const eyeH = lerp(lerp(standingEye, boardHeight, framing), CAM.deathEyeHeight, deathBlend);
       const rawPivotY = (exit?.exitY ?? player.y) - (bench?.progress ?? 0) * CAM.benchDrop + lerp(lerp(eyeH, CAM.wakeEye, wake), EJECT.cameraHeight, fall ? 1 - down : 0);
       const aiming = !bench && !fall && ads && player.alive && !entry && !exit;
-      const wantBoom = lerp(lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend), CAM.wakeDistance, wake);
+      const running = player.mode.kind === 'on-foot' && !fall && !player.crouched && player.alive
+        ? smoothstep(CAM.runStart, CAM.runFull, Math.hypot(player.vx, player.vz)) : 0;
+      const wantBoom = lerp(lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom + running * CAM.runningBoom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend), CAM.wakeDistance, wake);
 
       if (!initialized || wasDriving || respawned) {
         smoothPivotY = rawPivotY;

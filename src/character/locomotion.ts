@@ -1,6 +1,6 @@
 import { directionPair, strideTiming } from './eight-way.ts';
 import { wrapAngle } from '../../sim/math.ts';
-import { MOVE } from '../../sim/player.ts';
+import { footSpeed, MOVE } from '../../sim/player.ts';
 import { FOOT_SIDES, type ClipGait, type FootSide, type Stance } from './gait.ts';
 
 export const LOCOMOTION_TUNING = {
@@ -8,33 +8,41 @@ export const LOCOMOTION_TUNING = {
   moveFullOverSpeed: 0.85,
   directionHeldBelowSpeed: 0.35,
   maxLegsOffAimRadians: 0.71,
-  directionRate: 72,
+  directionRate: 91,
   tierSpeedFallPerSecond: 8,
-  wishHoldsStrideSeconds: 0.2,
+  wishHoldsStrideSeconds: 0.1,
   standingSecondsThatRestartStride: 0.25,
   jogFullAtSpeed: MOVE.backSpeed,
+  runFullAtSpeed: MOVE.walkSpeed,
+  inputThreshold: 0.38,
   sprintFromSpeed: MOVE.walkSpeed,
   sprintFullAtSpeed: MOVE.sprintSpeed,
   sideStart: 0.91,
   sideSupport: 0.48,
   sideRestart: 0.09,
   leadFootStanceMargin: 0.1,
+  startReach: 0.72,
+  runCycle: 0.535,
+  sprintCycle: 0.535,
+  sideCycle: 0.56,
+  minimumRun: 0.37,
 } as const;
 
-export type LocomotionTier = 'walk' | 'jog' | 'sprint' | 'crouch';
-export const TIER_NAMES: readonly LocomotionTier[] = ['walk', 'jog', 'sprint', 'crouch'];
-export type GaitClips = Readonly<Record<LocomotionTier, ClipGait>>;
+export type LocomotionTier = 'walk' | 'jog' | 'run' | 'sprint' | 'crouch';
+export const TIER_NAMES: readonly LocomotionTier[] = ['walk', 'jog', 'run', 'crouch'];
+export const GAITS: readonly LocomotionTier[] = [...TIER_NAMES, 'sprint'];
+export type GaitClips = Readonly<Record<Exclude<LocomotionTier, 'run'>, ClipGait> & { run?: ClipGait }>;
 export type TierWeights = Partial<Record<LocomotionTier, number>>;
 const wrap01 = (x: number): number => ((x % 1) + 1) % 1;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 export function naturalSpeed(clips: GaitClips, tier: LocomotionTier): number {
-  const g = clips[tier];
+  const g = clips[tier] ?? clips.jog;
   return g.strideLength / g.duration;
 }
 
 export function clipPhase(clips: GaitClips, tier: LocomotionTier, phase: number): number {
-  return wrap01(phase + clips[tier].contacts.L.down);
+  return wrap01(phase + (clips[tier] ?? clips.jog).contacts.L.down);
 }
 
 export function tierWeightsFor(clips: GaitClips, speed: number, crouch: boolean, sprinting: boolean): TierWeights {
@@ -43,7 +51,8 @@ export function tierWeightsFor(clips: GaitClips, speed: number, crouch: boolean,
   const walk = naturalSpeed(clips, 'walk');
   const jog = clamp01((speed - walk) / Math.max(1e-3, L.jogFullAtSpeed - walk));
   const sprint = sprinting ? clamp01((speed - L.sprintFromSpeed) / (L.sprintFullAtSpeed - L.sprintFromSpeed)) : 0;
-  return { walk: 1 - jog, jog: jog * (1 - sprint), sprint: jog * sprint };
+  const run = clamp01((speed - L.jogFullAtSpeed) / (L.runFullAtSpeed - L.jogFullAtSpeed));
+  return { walk: 1 - jog, jog: jog * (1 - run), run: run * (1 - sprint), sprint: run * sprint };
 }
 
 export function leadFootStanceFraction(leadAhead: number, stanceTravel: number): number {
@@ -72,6 +81,8 @@ export interface StrideInput {
   readonly crouch: boolean;
   readonly sprinting: boolean;
   readonly wishing: boolean;
+  readonly walking?: boolean;
+  readonly ads?: boolean;
 }
 
 export interface Stride {
@@ -114,8 +125,33 @@ export function createStride(): Stride {
       slowFor = moveBySpeed >= 1 ? 0 : slowFor + dt;
       move = I.wishing && slowFor < L.wishHoldsStrideSeconds ? 1 : moveBySpeed;
       tierSpeed = standing > L.sideRestart ? I.speed : Math.max(I.speed, tierSpeed - L.tierSpeedFallPerSecond * dt);
-      tierWeights = tierWeightsFor(gait, tierSpeed, I.crouch, I.sprinting);
-      const timing = strideTiming(Math.atan2(cycle.x, cycle.z), tierWeights);
+      const forward = Math.abs(cycle.z) > L.inputThreshold ? Math.sign(cycle.z) : 0;
+      const right = Math.abs(cycle.x) > L.inputThreshold ? -Math.sign(cycle.x) : 0;
+      const full = footSpeed(forward, right, false, false, false, false);
+      const pace = I.sprinting ? L.runFullAtSpeed + Math.max(0, tierSpeed - L.runFullAtSpeed)
+        * (L.sprintFullAtSpeed - L.runFullAtSpeed) / (footSpeed(forward, right, true, false, false, false) - L.runFullAtSpeed)
+        : tierSpeed * L.runFullAtSpeed / full;
+      const speed = I.sprinting && tierSpeed < L.runFullAtSpeed ? tierSpeed : pace;
+      tierWeights = I.crouch ? { crouch: 1 } : I.walking || (!I.ads && tierSpeed <= MOVE.casualSpeed) ? { walk: 1 } : I.ads ? { jog: 1 }
+        : tierWeightsFor(gait, speed, false, I.sprinting);
+      if (I.sprinting) {
+        const sprint = tierWeights.sprint ?? 0;
+        legsOffset += wrapAngle(Math.atan2(cycle.x, cycle.z) - legsOffset) * sprint;
+      }
+      const angle = Math.atan2(cycle.x, cycle.z);
+      const fast = tierWeights.run ?? 0, sprint = tierWeights.sprint ?? 0;
+      if (fast + sprint > 0) {
+        const jog = strideTiming(angle, { jog: 1 }).length;
+        const run = strideTiming(angle, { run: 1 }).length;
+        const cycleTime = Math.abs(cycle.x) > L.sideStart ? L.sideCycle : L.runCycle;
+        const running = fast * Math.max(L.minimumRun, clamp01((full * cycleTime - jog) / (run - jog)));
+        const top = strideTiming(angle, { sprint: 1 }).length;
+        const sprinting = sprint * clamp01((MOVE.sprintSpeed * L.sprintCycle - jog) / (top - jog));
+        tierWeights.jog = (tierWeights.jog ?? 0) + fast - running + sprint - sprinting;
+        tierWeights.run = running;
+        tierWeights.sprint = sprinting;
+      }
+      const timing = strideTiming(angle, tierWeights);
       strideLength = timing.length;
       cycle.duty = timing.duty;
       cycle.span = timing.length * timing.duty;
@@ -125,7 +161,7 @@ export function createStride(): Stride {
       } else if (move > 0 && standing > L.standingSecondsThatRestartStride) {
         const stance = I.crouch ? stances?.crouch : stances?.stand;
         const lead = stance ? stance.L.x * cycle.x + stance.L.z * cycle.z : 0;
-        phase = cycle.duty * leadFootStanceFraction(lead, cycle.span);
+        phase = cycle.duty * leadFootStanceFraction(lead, Math.min(cycle.span, L.startReach));
       } else {
         phase = wrap01(phase + I.travelled / strideLength);
       }

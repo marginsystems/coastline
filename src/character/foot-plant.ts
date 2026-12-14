@@ -19,9 +19,11 @@ const GROUND_PROBE_LIFT_M = 0.55;
 const IDLE_POSE_RELEASE_SECONDS = 0.32;
 
 export const SOLE = {
-  heel: -0.072, toe: 0.213, halfWidth: 0.062, clearance: 0.003, reachMargin: 0.003,
-  toeRelease: 0.018, swingReach: 0.468, pushOff: 0.505, toeLift: 0.058,
-  sidePush: 0.39, sideStart: 0.79, sideEnd: 0.98, narrow: 0.133, wide: 0.664, brakeSpeed: 2.65,
+  heel: -0.072, toe: 0.213, halfWidth: 0.062, clearance: 0.0035, reachMargin: 0.003,
+  toeRelease: 0.018, swingReach: 0.733, pushOff: 0.505, toeLift: 0.058,
+  sidePush: 0.52, sideStart: 0.79, sideEnd: 0.98, narrow: 0.161, wide: 0.652, stagger: 0.284, brakeSpeed: 2.65,
+  freeFrom: 0.1, passing: 0.3, drift: 0.11, momentum: 0.14, naturalGap: 0.14, stepSpeed: 2.1, quickStep: 4.3, clearHeight: 0.14,
+  gatherBuffer: 0.083, raisePelvis: 1.46, absorb: 0.075, descend: 3.7, anticipate: 0.055,
   maxDrop: 0.24, maxStep: 0.58, kneeOut: 0.15, settleDistance: 0.085, pivotWidth: 0.085, stopWindow: 0.32, turnLimit: 0.73, swingClearance: 0.022,
 } as const;
 
@@ -76,6 +78,8 @@ interface FootState {
   offsetZ: number;
   groundOffset: number;
   floor: number;
+  readonly last: THREE.Vector3;
+  passing: boolean;
   readonly anim: THREE.Vector3;
   readonly animBall: THREE.Vector3;
   readonly animQ: THREE.Quaternion;
@@ -87,6 +91,8 @@ export interface FootPlantInput {
   readonly idle: boolean;
   readonly gaitDriven: boolean;
   readonly lateral?: number;
+  readonly travelYaw?: number;
+  readonly speed?: number;
   readonly aimYaw?: number;
   readonly gaitContact: Readonly<Record<FootSide, boolean>>;
   readonly gaitSwing: Readonly<Record<FootSide, number>>;
@@ -152,6 +158,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       offsetX: 0,
       offsetZ: 0,
       groundOffset: 0, floor: 0,
+      last: new THREE.Vector3(), passing: false,
       anim: new THREE.Vector3(),
       animBall: new THREE.Vector3(),
       animQ: new THREE.Quaternion(),
@@ -189,33 +196,68 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
     }
   }
 
-  function gather(I: FootPlantInput): void {
+  function gather(I: FootPlantInput, release = false): void {
     const blend = THREE.MathUtils.smoothstep(Math.abs(I.lateral ?? 0), SOLE.sideStart, SOLE.sideEnd);
     const [left, right] = feet;
     if (!blend || !left || !right || (left.lock && right.lock)) return;
     const yaw = I.aimYaw ?? 0, x = Math.cos(yaw), z = -Math.sin(yaw);
     const width = (left.target.x - right.target.x) * x + (left.target.z - right.target.z) * z;
-    const shift = blend * (THREE.MathUtils.clamp(width, SOLE.narrow, SOLE.wide) - width);
-    if (!shift) return;
-    const share = I.gaitDriven ? Number(Math.abs(I.gaitSwing.L - 0.5) > Math.abs(I.gaitSwing.R - 0.5))
-      : left.lock ? 0 : right.lock ? 1 : 0.5;
-    const opening = share ? left : right;
-    if (opening.lock && landed.includes(opening.side)) {
-      const move = (share ? 1 : -1) * shift;
-      opening.lock.x += move * x;
-      opening.lock.z += move * z;
-    } else if (opening.lock) {
-      opening.lock = null;
-      opening.pushOff = true;
-      opening.target.y += SOLE.toeLift;
+    const away = release ? 0 : SOLE.gatherBuffer;
+    const shift = blend * (THREE.MathUtils.clamp(width, SOLE.narrow + away, SOLE.wide - away) - width);
+    const stagger = (left.target.z - right.target.z) * x - (left.target.x - right.target.x) * z;
+    const align = blend * (THREE.MathUtils.clamp(stagger, -SOLE.stagger, SOLE.stagger) - stagger);
+    if (!shift && !align) return;
+    const leftSwing = I.gaitSwing.L, rightSwing = I.gaitSwing.R;
+    const movingLeft = release && left.passing && Math.min(leftSwing, 1 - leftSwing) >= SOLE.passing;
+    const movingRight = release && right.passing && Math.min(rightSwing, 1 - rightSwing) >= SOLE.passing;
+    const supporting = movingLeft ? right : movingRight ? left : undefined;
+    if (supporting?.lock && shift) {
+      supporting.lock = null;
+      supporting.pushOff = true;
+      supporting.target.y = Math.max(supporting.target.y, I.groundY + supporting.restLift + SOLE.toeLift);
     }
-    left.target.x += shift * x * share;
-    left.target.z += shift * z * share;
-    right.target.x -= shift * x * (1 - share);
-    right.target.z -= shift * z * (1 - share);
+    const share = left.lock || movingLeft ? 0 : right.lock || movingRight ? 1 : 0.5;
+    if (supporting?.lock) return;
+    const dx = shift * x - align * z, dz = shift * z + align * x;
+    left.target.x += dx * share;
+    left.target.z += dz * share;
+    right.target.x -= dx * (1 - share);
+    right.target.z -= dz * (1 - share);
   }
 
-  function settleHips(): void {
+  const prior = new THREE.Vector3();
+  function stabilizeStride(f: FootState, I: FootPlantInput, dt: number): void {
+    const swing = I.gaitSwing[f.side];
+    const passing = I.gaitDriven && swing >= 0 && !f.lock && I.travelYaw !== undefined;
+    if (passing && f.passing) {
+      const yaw = I.travelYaw ?? 0;
+      const amount = THREE.MathUtils.smoothstep(Math.min(swing, 1 - swing), SOLE.freeFrom, SOLE.passing);
+      const x = Math.sin(yaw), z = Math.cos(yaw);
+      root.localToWorld(prior.copy(f.last));
+      const dx = f.target.x - prior.x, dz = f.target.z - prior.z;
+      const advance = dx * x + dz * z, drift = dx * z - dz * x;
+      const relative = SOLE.momentum * dt * (I.speed ?? 0);
+      const retain = Math.max(0, relative - advance) * amount;
+      const span = SOLE.drift * Math.max(0, advance + retain);
+      const shift = (THREE.MathUtils.clamp(drift, -span, span) - drift) * amount;
+      f.target.x += shift * z + retain * x;
+      f.target.z += retain * z - shift * x;
+      const lateral = THREE.MathUtils.smoothstep(Math.abs(I.lateral ?? 0), SOLE.sideStart, SOLE.sideEnd);
+      const reach = (f.target.x - root.position.x) * z - (f.target.z - root.position.z) * x;
+      const depth = Math.cos(yaw - (I.aimYaw ?? 0));
+      const min = SOLE.naturalGap * (1 - lateral) * 0.5;
+      const sign = (f.side === 'L' ? 1 : -1) * Math.sign(depth);
+      const correction = Math.max(0, min - reach * sign) * sign * (1 - lateral);
+      f.target.x += correction * z;
+      f.target.z -= correction * x;
+      const clearance = lateral * THREE.MathUtils.smoothstep(I.speed ?? 0, SOLE.stepSpeed, SOLE.quickStep);
+      f.target.y = Math.max(f.target.y, I.groundY + f.restLift + f.pivotLift + clearance * amount * SOLE.clearHeight);
+    }
+    f.passing = passing;
+  }
+
+  let lastSettled: number | undefined;
+  function settleHips(dt: number): void {
     if (!directional || !hips?.parent) return;
     let drop = 0;
     for (const f of feet) {
@@ -225,8 +267,14 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       const dy = Math.sqrt(Math.max(0, reach * reach - dx * dx - dz * dz));
       drop = Math.max(drop, hipPosition.y - f.target.y - dy);
     }
+    hips.getWorldPosition(hipPosition);
+    if (lastSettled !== undefined && dt > 0) {
+      const recover = lastSettled + SOLE.raisePelvis * dt;
+      drop = Math.max(drop, Math.min(SOLE.maxDrop, hipPosition.y - recover));
+    }
+    lastSettled = hipPosition.y - Math.min(drop, SOLE.maxDrop);
     if (drop <= 0) return;
-    hips.getWorldPosition(hipPosition).y -= Math.min(drop, SOLE.maxDrop);
+    hipPosition.y = lastSettled;
     hips.position.copy(hips.parent.worldToLocal(hipPosition));
     hips.updateMatrixWorld(true);
   }
@@ -323,7 +371,10 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
     },
     replant() {
       stopping = 0;
+      lastSettled = undefined;
       for (const f of feet) {
+        f.passing = false;
+        f.floor = root.position.y;
         f.lock = null;
         f.step = null;
         f.idlePose = null;
@@ -336,9 +387,13 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
     update(dt, I) {
       landed.length = 0;
       weight += ((I.active ? 1 : 0) - weight) * approach(PLANTING_BLEND_RATE, dt);
+      if (!directional || !I.active) lastSettled = undefined;
       if (!I.active) {
+        stopping = 0;
         for (const f of feet) {
           f.pushOff = false;
+          f.passing = false;
+          f.floor = I.groundY;
           f.lock = null;
           f.step = null;
           f.idlePose = null;
@@ -364,7 +419,10 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       const follow = approach(GROUND_FOLLOW_RATE, dt);
 
       for (const f of feet) {
-        if (directional && I.gaitDriven && f.step) f.step = null;
+        if (directional && I.gaitDriven && f.step) {
+          if (!f.step.t && I.gaitContact[f.side]) f.lock = f.step.from;
+          f.step = null;
+        }
         const contact = f.lock ?? f.animBall;
         const groundHere = directional ? I.groundY : surface(f, I, contact.x, contact.z);
         f.groundOffset += (groundHere - I.groundY - f.groundOffset) * follow;
@@ -390,7 +448,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
           const pz = f.step.from.z + (f.step.to.z - f.step.from.z) * e;
           const height = directional ? (STEP_LIFT_M + SOLE.swingClearance) * root.scale.y : STEP_LIFT_M;
           const py = floorY + Math.sin(Math.PI * u) * height;
-          aimAt(f, px, pz, u >= 1 ? floorY : py);
+          aimAt(f, px, pz, (u >= 1 ? floorY : py) + f.pivotLift);
           if (u >= 1) {
             f.lock = new THREE.Vector3(f.step.to.x, floorY, f.step.to.z);
             f.step = null;
@@ -406,7 +464,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         const planted = rolling || (I.idle && f.lock !== null) || (I.gaitDriven ? I.gaitContact[f.side] : heelDown);
         if (!planted || !I.gaitDriven) f.pushOff = false;
         if (planted && !f.lock && !f.pushOff) {
-          if (settling && Math.abs(I.lateral ?? 0) > SOLE.sideStart) {
+          if (settling) {
             f.offsetX = f.target.x - f.anim.x;
             f.offsetZ = f.target.z - f.anim.z;
           }
@@ -427,7 +485,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
             f.step = { from: lock.clone(), to: f.animBall.clone(), t: 0 };
             f.lock = null;
             f.idlePose = null;
-            aimAt(f, lock.x, lock.z, floorY);
+            aimAt(f, lock.x, lock.z, floorY + f.pivotLift);
             continue;
           }
         }
@@ -487,11 +545,22 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         }
         if (I.gaitDriven || (stopping > 0 && !feet.some(f => f.step))) gather(I);
         for (const f of feet) {
+          stabilizeStride(f, I, dt);
+        }
+        if (I.gaitDriven) gather(I, true);
+        for (const f of feet) {
+          root.worldToLocal(f.last.copy(f.target));
           const x = f.target.x + f.animBall.x - f.anim.x, z = f.target.z + f.animBall.z - f.anim.z;
-          f.floor = surface(f, I, x, z);
+          const height = surface(f, I, x, z);
+          if (I.gaitDriven && f.passing && I.travelYaw !== undefined) {
+            const ahead = (I.speed ?? 0) * SOLE.anticipate;
+            const next = surface(f, I, x + ahead * Math.sin(I.travelYaw), z + ahead * Math.cos(I.travelYaw));
+            const lift = Math.min(SOLE.absorb, Math.max(0, next - height));
+            f.floor = Math.max(height + lift, Math.min(I.groundY + SOLE.maxStep, f.floor - SOLE.descend * dt));
+          } else f.floor = height;
           f.target.y += f.floor - I.groundY;
         }
-        settleHips();
+        settleHips(dt);
       }
       for (const f of feet) solve(f, weight, I.forward);
     },

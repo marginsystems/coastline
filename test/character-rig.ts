@@ -1,3 +1,4 @@
+import { readMotionLibrary } from '../src/character/motion-library.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -57,7 +58,9 @@ let loading: Promise<CharacterAssets> | null = null;
 
 export function loadCharacterAssetsFromDisk(): Promise<CharacterAssets> {
   loading ??= Promise.all([parseCharacterGlb(CHARACTER_SPEC.url), parseCharacterGlb(CHARACTER_SPEC.ual2Url), parseCharacterGlb(CHARACTER_SPEC.weaponsUrl)]).then(([character, animations, weapons]) =>
-    buildCharacterAssets({ character, animations, weapons, items: null, parachute: null }),
+    buildCharacterAssets({ character, animations, weapons, items: null, parachute: null,
+      motions: readMotionLibrary(Uint8Array.from(readFileSync(join('public', CHARACTER_SPEC.motionUrl))).buffer),
+    }),
   );
   return loading;
 }

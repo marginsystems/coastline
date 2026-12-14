@@ -1,6 +1,7 @@
 import { sweepFall } from './fall-contact.ts';
 import { rememberSupport, rideSupport } from './vehicle-surfaces.ts';
 import type { BenchMode } from './bench.ts';
+import { MOTION_DATA } from './motion-data.ts';
 import { M } from './dmath.ts';
 import { clamp, wrapAngle } from './math.ts';
 import { BTN, type InputFrame } from './input.ts';
@@ -8,18 +9,25 @@ import { WORLD_PHYS, type World } from './world.ts';
 
 export const MOVE = {
   walkSpeed: 5.4,
-  casualSpeed: 1.65,
-  backSpeed: 4.6,
+  casualSpeed: 1.45,
+  backSpeed: 3.45,
+  runCadence: 1.12,
+  sideCadence: 1.45,
+  walkCadence: 1.2,
+  crouchCadence: 1.22,
+  aimCadence: 1.55,
+  diagonalSprint: 0.96,
   sprintSpeed: 7.8,
-  crouchSpeed: 2.8,
-  adsSpeed: 3.4,
+  crouchSpeed: 1.55,
+  adsSpeed: 2.4,
   swimSpeed: 4.8,
   slideStartSpeed: 11.4,
   slideMinSpeed: 4.0,
   slideDecay: 4.8,
   slideTravelTolerance: 0.02,
   slideSlopeAccel: 14,
-  groundAccel: 56,
+  groundAccel: 37,
+  braking: 42,
   airAccel: 14,
   gravity: 24,
   jumpSpeed: 8.8,
@@ -53,6 +61,17 @@ export const MOVE = {
   maxHp: 100,
   maxShield: 100,
 } as const;
+
+export function footSpeed(forward: number, right: number, sprint: boolean, crouch: boolean, walking: boolean, aiming: boolean): number {
+  const dir = forward > 0 ? right === 0 ? 'F' : right > 0 ? 'FR' : 'FL'
+    : forward < 0 ? right === 0 ? 'B' : right > 0 ? 'BR' : 'BL' : right > 0 ? 'R' : 'L';
+  if (sprint) return MOVE.sprintSpeed * (right ? MOVE.diagonalSprint : 1);
+  if (crouch) return Math.min(MOVE.crouchSpeed, MOTION_DATA[`crouch_${dir}`][0] * MOVE.crouchCadence);
+  if (walking) return Math.min(MOVE.casualSpeed, MOTION_DATA[`walk_${dir}`][0] * MOVE.walkCadence);
+  if (aiming) return Math.min(MOVE.adsSpeed, MOTION_DATA[`jog_${dir}`][0] * MOVE.aimCadence);
+  const speed = MOTION_DATA[`run_${dir}`][0] * (forward ? MOVE.runCadence : MOVE.sideCadence);
+  return Math.min(forward < 0 ? MOVE.backSpeed : MOVE.walkSpeed, speed);
+}
 
 export type PlayerMode =
   | BenchMode
@@ -464,12 +483,8 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   const ads = (frame.b & BTN.ADS) !== 0;
   p.sprinting = !p.crouched && !ads && !healingSlow && (frame.b & BTN.SPRINT) !== 0 && fwdInput > 0;
   if (!p.sliding) {
-    let targetSpeed: number = fwdInput < 0 ? MOVE.backSpeed : MOVE.walkSpeed;
-    if (p.sprinting) targetSpeed = MOVE.sprintSpeed;
-    else if (p.crouched) targetSpeed = MOVE.crouchSpeed;
-    else if (p.walking) targetSpeed = MOVE.casualSpeed;
-    else if (ads || healingSlow) targetSpeed = MOVE.adsSpeed;
-    const accel = p.grounded ? MOVE.groundAccel : MOVE.airAccel;
+    const targetSpeed = footSpeed(fwdInput, sideInput, p.sprinting, p.crouched, p.walking, ads || healingSlow);
+    const accel = p.grounded ? p.wishing ? MOVE.groundAccel : MOVE.braking : MOVE.airAccel;
     const targetVx = wishX * targetSpeed;
     const targetVz = wishZ * targetSpeed;
     const dvx = targetVx - p.vx;

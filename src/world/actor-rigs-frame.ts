@@ -1,4 +1,7 @@
 import type * as THREE from 'three';
+import { WORLD_PHYS } from '../../sim/world.ts';
+import { shoreAt } from '../../sim/world/world.ts';
+import { swellAt } from './ocean.ts';
 import { DT } from '../../sim/clock.ts';
 import type { BuildKind } from '../../sim/building.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
@@ -97,14 +100,18 @@ export interface ActorRigsUpdateArgs {
 export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   const primary = args.sim.primaryHuman();
   const simDt = args.steps * DT;
+  const surface = (p: PlayerState) => p.swimming
+    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(args.sim.world.malibu.map, p.x))
+    : undefined;
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
     const rig = args.rigPool.getOrCreate(h.id);
     const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
     rig.update({
       dt: args.dt,
-      simDt,
+      simDt: h === primary && args.presented !== h.player && !args.presented.ragdoll ? args.dt : simDt,
       player: h === primary ? args.presented : h.player,
+      waterline: surface(h.player),
       weapon: h.id === 1 && args.phoneOpen ? null : activeWeapon(h.inv)?.id ?? null,
       phone: h.id === 1 && args.phoneOpen,
       activeHeal: h.inv.using ? h.inv.using.heal : null,
@@ -139,6 +146,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       dt: args.dt,
       simDt,
       player: b.player,
+      waterline: surface(b.player),
       weapon: activeWeapon(b.inv)?.id ?? null,
       activeHeal: null,
       hammerActive: false,
@@ -160,6 +168,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
     rig.update({
       dt: args.dt,
       player: remote.player,
+      waterline: surface(remote.player),
       weapon: remote.weapon,
       activeHeal: null,
       hammerActive: remote.hammerActive,

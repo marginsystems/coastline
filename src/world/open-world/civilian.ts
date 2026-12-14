@@ -1,3 +1,4 @@
+import { MOTION_DATA } from '../../../sim/motion-data.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -47,7 +48,7 @@ export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
   const clips = new Map(assets.clips);
   const hands = assets.clips.get('Sitting_Idle_Loop')?.tracks.filter((track) => /^DEF-(f_|thumb)/.test(track.name)) ?? [];
   for (const key of ['Idle_Loop', 'Walk_Loop']) {
-    const source = assets.clips.get(key);
+    const source = assets.clips.get(key === 'Walk_Loop' ? 'walk_F' : key);
     if (!source) continue;
     const tracks = source.tracks.filter((track) => !/^DEF-(f_|thumb)/.test(track.name));
     for (const hand of hands) tracks.push(new THREE.QuaternionKeyframeTrack(hand.name, [0], hand.values.slice(0, 4)));
@@ -74,7 +75,7 @@ export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
     group.scale.setScalar(frame === 'man' ? CAST.maleScale : CAST.femaleScale);
     return group;
   };
-  return { man: template('man'), woman: template('woman'), clips, stride: assets.gait.walk.strideLength, modular: !!file };
+  return { man: template('man'), woman: template('woman'), clips, stride: MOTION_DATA.walk_F[0], modular: !!file };
 }
 
 type Cast = ReturnType<typeof prepareCast>;
