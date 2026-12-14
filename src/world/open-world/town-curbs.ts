@@ -179,7 +179,7 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
     }
     const next = rows[i + 1];
     if (!next || next.start) continue;
-    const mid = (s + next.distance) / 2;
+    const mid = (Math.floor((s + next.distance) / 2 * invSpacing) + 0.5) * road.spacing;
     if (junctions.some(([at, half]) => arcDistance(road, at, mid) < half)) continue;
     for (let col = 0; col + 1 < stride; col++) {
       const a = i * stride + col, b = a + 1, c = a + stride, d = c + 1;
