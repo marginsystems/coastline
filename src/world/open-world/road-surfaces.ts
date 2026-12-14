@@ -12,6 +12,7 @@ import { createRoadSurface, ROAD, roadPaint } from '../road-material.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
 import { sidewalkTraces } from './sidewalk-traces.ts';
+import { buildStreetCorners } from './street-corners.ts';
 import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
 import { garageApron, sideJunctions, STREET_EDGE, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
 
@@ -168,6 +169,14 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
   }
 }
 
+function appendCorners(world: World, crossings: readonly Crossing[], buffers: RoadBuffers, y: number): void {
+  const corners = buildStreetCorners(world, crossings, y);
+  buffers.asphalt.push(...corners.asphalt);
+  buffers.walks.push(...corners.walks);
+  buffers.curbs.push(...corners.curbs);
+  buffers.gutters.push(...corners.gutters);
+}
+
 function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoadSurface>, buffers: RoadBuffers): RoadSurfaces {
   const look = ROAD_SURFACES;
   const group = new THREE.Group();
@@ -262,6 +271,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
   const y = groundLift('pavement'), line = y + groundLift('paint');
   const ribbons = trimJunctions(world.roads);
   world.roads.forEach((road, index) => appendRoadGeometry(world, road, index, ribbons[index], crossings, buffers, y, line));
+  appendCorners(world, crossings, buffers, y);
   return finalizeRoadSurfaces(world, surface, buffers);
 }
 
@@ -281,5 +291,6 @@ export async function buildRoadsAsync(world: World, reflection: PlanarReflection
     }
   }
   await yieldStep();
+  appendCorners(world, crossings, buffers, y);
   return finalizeRoadSurfaces(world, surface, buffers);
 }

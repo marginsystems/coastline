@@ -116,7 +116,7 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
 export const sideJunctions = (gaps: StreetGaps, side: number): StreetGap[] => [...gaps.junctions, ...(side > 0 ? gaps.right : gaps.left)];
 export { streetEdgeProfile };
 
-function edgeGeometry(positions: number[], uvs: number[], shades: number[], indices: number[]): THREE.BufferGeometry {
+export function edgeGeometry(positions: number[], uvs: number[], shades: number[], indices: number[]): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -212,16 +212,20 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
-export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry; gutter: THREE.BufferGeometry } {
-  const count = road.samples.length + (road.closed ? 1 : 0);
-  const rows = Array.from({ length: count }, (_, i) => streetEdgeProfile(road, i * road.spacing, y, junctions, crossings, drives));
+export function gutterPan(y: number): readonly EdgePoint[] {
   const gutterY = y + STREET_EDGE.gutterLipLift;
-  const gutterProfile: readonly EdgePoint[] = [
+  return [
     [-STREET_EDGE.gutterWidth, gutterY, 0.72],
     [-STREET_EDGE.gutterWidth + 0.06, gutterY, 0.94],
     [-STREET_EDGE.gutterCrease, gutterY, 0.88],
     [0.01, gutterY, 0.52],
   ];
+}
+
+export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry; gutter: THREE.BufferGeometry } {
+  const count = road.samples.length + (road.closed ? 1 : 0);
+  const rows = Array.from({ length: count }, (_, i) => streetEdgeProfile(road, i * road.spacing, y, junctions, crossings, drives));
+  const gutterProfile = gutterPan(y);
   const gutterRows: ConcreteRow[] = Array.from({ length: count }, (_, i) => ({
     distance: i * road.spacing,
     profile: gutterProfile,
