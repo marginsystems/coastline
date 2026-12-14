@@ -12,6 +12,9 @@ export const CHASE = {
   distancePerSpeed: 0.012,
   farExtraDistance: 1.05,
   farExtraHeight: 0.38,
+  jetExtraDistance: 4.5,
+  jetExtraHeight: 1.75,
+  jetLookAhead: 8.5,
   height: 1.72,
   heightPerSpeed: 0.005,
   lookAhead: 3.4,
@@ -220,7 +223,7 @@ export class ChaseCamera {
     this.reveal = Math.max(0, this.reveal - dt / (this.accelerate ? CHASE.arrival.takeover : CHASE.arrival.seconds));
     this.placed = true;
     this.seconds += dt;
-    if (this.mode === 'chase') this.chase(car, x, z, yaw, dt, VEHICLES[kind].height - VEHICLES.coupe.height);
+    if (this.mode === 'chase') this.chase(car, x, z, yaw, dt, VEHICLES[kind].height - VEHICLES.coupe.height, kind === 'jet');
     else this.orbit(x, z, yaw);
     const hood = this.mode === 'chase' && this.view === 'hood';
     if (hood && hoodMount) this.wanted.position.set(hoodMount.x, hoodMount.y - altitude, hoodMount.z);
@@ -255,7 +258,7 @@ export class ChaseCamera {
     }
   }
 
-  private chase(car: CarState, x: number, z: number, yaw: number, dt: number, roof: number): void {
+  private chase(car: CarState, x: number, z: number, yaw: number, dt: number, roof: number, isJet = false): void {
     if (car.gear > this.lastGear && car.forwardSpeed > CHASE.shiftKickMinSpeed) {
       this.shiftKick = Math.min(1, this.shiftKick + 1);
       if (car.longAccel > CHASE.shiftShakeMinAccel) this.shake(CHASE.shiftShake);
@@ -291,8 +294,8 @@ export class ChaseCamera {
     const target = yaw + wrapAngle(velocityYaw - yaw) * speedBlend * CHASE.velocityBlend;
     const followRate = reversing ? CHASE.crawlYawRate : lerp(CHASE.crawlYawRate, lerp(CHASE.lowSpeedYawRate, CHASE.yawRate, speedBlend), crawlBlend);
     this.yaw = dampAngle(this.yaw, target, followRate, dt);
-    const extraDist = this.view === 'far' ? CHASE.farExtraDistance : 0;
-    const extraHeight = this.view === 'far' ? CHASE.farExtraHeight : 0;
+    const extraDist = (this.view === 'far' ? CHASE.farExtraDistance : 0) + (isJet ? CHASE.jetExtraDistance : 0);
+    const extraHeight = (this.view === 'far' ? CHASE.farExtraHeight : 0) + (isJet ? CHASE.jetExtraHeight : 0);
     const accelPull = clamp(car.longAccel * CHASE.accelDistanceGain, CHASE.accelDistanceMin, CHASE.accelDistanceMax) * smoothstep(CHASE.accelDistanceMinSpeed, CHASE.accelDistanceFullSpeed, car.speed);
     const speedStretch = car.speed * CHASE.distancePerSpeed * smoothstep(CHASE.distanceMinSpeed, CHASE.distanceFullSpeed, car.speed);
     const wantedDistance = CHASE.distance + extraDist + roof * CHASE.roofDistance + speedStretch + accelPull + (car.boosting ? CHASE.boostDistance : 0) + kickDistance;
@@ -326,7 +329,7 @@ export class ChaseCamera {
     this.turnLook = damp(this.turnLook, turn, CHASE.turnLookDampRate, dt);
     const lookShare = this.lookingBack ? 0 : 1 - smoothstep(CHASE.freeLookNeutralYaw, CHASE.turnLookReleaseYaw, Math.abs(this.look.yaw));
     const aimYaw = viewYaw + this.turnLook * lookShare;
-    const ahead = lerp(CHASE.lookAhead, CHASE.arrival.look, opening);
+    const ahead = lerp(isJet ? CHASE.jetLookAhead : CHASE.lookAhead, CHASE.arrival.look, opening);
     this.wanted.target.set(x + Math.sin(aimYaw) * ahead + this.driftLookX, CHASE.lookHeight + roof * CHASE.roofLook, z + Math.cos(aimYaw) * ahead + this.driftLookZ);
     this.wanted.fov = this.fov;
   }

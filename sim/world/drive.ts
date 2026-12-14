@@ -1,5 +1,6 @@
 import { reliefSlope } from './relief.ts';
 import { CAR, COASTING, driveCar, finishCarStep, followTrack, strikeCar, type CarDrive, type CarHandling, type CarInput, type CarState, type VehicleGrip } from '../car.ts';
+import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
@@ -34,6 +35,11 @@ export const DRIVE = {
   rollingSurface: { road: 1, grass: 2.4, sand: 3.2, water: 4 },
   suvOffRoadRollingScale: 0.52,
   suvOffRoadDragScale: 0.45,
+  duckWaterGrip: 0.90,
+  duckWaterRollingScale: 0.95,
+  duckWaterHeight: -0.18,
+  duckBobAmp: 0.045,
+  duckBobFreq: 2.6,
   stepUp: 0.7,
   takeOffDrop: 0.06,
   airYawDamping: 0.6,
@@ -60,8 +66,13 @@ export const DRIVE = {
 export function cityGrip(surface: Surface, wetness: number, garageTyres = false, kind: VehicleKind = 'coupe'): VehicleGrip {
   const { friction, rolling, wheelbase, steerAngle, dragArea, mass, topSpeed, boostTopSpeed } = VEHICLES[kind];
   const suvOffRoad = kind === 'suv' && (surface === 'sand' || surface === 'grass');
-  const surfaceGrip = suvOffRoad ? DRIVE.suvOffRoadGrip[surface] : DRIVE.surfaceGrip[surface];
-  const rollingScale = suvOffRoad ? DRIVE.rollingSurface[surface] * DRIVE.suvOffRoadRollingScale : DRIVE.rollingSurface[surface];
+  const duckWater = kind === 'duck' && surface === 'water';
+  const surfaceGrip = suvOffRoad ? DRIVE.suvOffRoadGrip[surface] : duckWater ? DRIVE.duckWaterGrip : DRIVE.surfaceGrip[surface];
+  const rollingScale = suvOffRoad
+    ? DRIVE.rollingSurface[surface] * DRIVE.suvOffRoadRollingScale
+    : duckWater
+      ? DRIVE.duckWaterRollingScale
+      : DRIVE.rollingSurface[surface];
   return {
     slideCorneringScale: DRIVE.slideCorneringScale,
     tyreAcceleration: friction * DRIVE.earthGravity * surfaceGrip * lerp(1, DRIVE.wetGrip, clamp(wetness, 0, 1))
@@ -249,6 +260,104 @@ export const VEHICLE_HANDLING: Record<VehicleKind, CarHandling> = {
     loadShiftGripLoss: 0.50,
     kickSeconds: 3.4,
   },
+  jet: {
+    handbrakeDecel: 20,
+    handbrakeGrip: 3.2,
+    powerSlideGrip: 6.5,
+    slideSpeedKeep: 0.88,
+    driftYawRate: 1.7,
+    driftLateralLimit: 48,
+    carveYawRate: 0.12,
+    handbrakeYawRate: 2.2,
+    handbrakeYawLimit: 58,
+    steerInRate: 10.5,
+    steerHighSpeedRate: 8.5,
+    steerOutRate: 14,
+    yawResponse: 12,
+    maxYawRate: 2.2,
+  },
+  cart: {
+    handbrakeDecel: 14,
+    handbrakeGrip: 1.65,
+    powerSlideGrip: 4.0,
+    slideSpeedKeep: 0.89,
+    driftYawRate: 3.25,
+    driftLateralLimit: 72,
+    carveYawRate: 0.34,
+    handbrakeYawRate: 4.35,
+    handbrakeYawLimit: 96,
+    steerInRate: 24,
+    steerHighSpeedRate: 18,
+    steerOutRate: 20,
+    yawResponse: 25,
+    driftYawResponse: 12.5,
+    handbrakeYawResponse: 14,
+    maxYawRate: 4.2,
+    driftEnterSlip: 0.19,
+    gripLossRate: 13.5,
+    gripRecoveryRate: 3.6,
+    slideCatchRate: 9.5,
+    selfAlign: 0.42,
+    driftThrust: 0.72,
+    loadShiftYawGain: 1.25,
+    kickThrottle: 0.72,
+    kickSteer: 0.72,
+    kickSeconds: 0.48,
+  },
+  banana: {
+    handbrakeDecel: 13,
+    handbrakeGrip: 1.45,
+    powerSlideGrip: 3.1,
+    slideSpeedKeep: 0.93,
+    driftYawRate: 2.95,
+    driftLateralLimit: 70,
+    carveYawRate: 0.28,
+    handbrakeYawRate: 3.9,
+    handbrakeYawLimit: 92,
+    steerInRate: 17.5,
+    steerHighSpeedRate: 14,
+    steerOutRate: 15.5,
+    yawResponse: 18,
+    driftYawResponse: 10.5,
+    handbrakeYawResponse: 12.5,
+    maxYawRate: 3.55,
+    driftEnterSlip: 0.18,
+    gripLossRate: 14,
+    gripRecoveryRate: 2.4,
+    slideCatchRate: 8.2,
+    selfAlign: 0.46,
+    driftThrust: 0.74,
+    loadShiftYawGain: 1.05,
+    kickThrottle: 0.74,
+    kickSteer: 0.74,
+    kickSeconds: 0.55,
+  },
+  duck: {
+    handbrakeDecel: 13,
+    handbrakeGrip: 2.8,
+    powerSlideGrip: 5.4,
+    slideSpeedKeep: 0.85,
+    driftYawRate: 2.15,
+    driftLateralLimit: 50,
+    carveYawRate: 0.16,
+    handbrakeYawRate: 2.8,
+    handbrakeYawLimit: 66,
+    steerInRate: 11.5,
+    steerHighSpeedRate: 9.0,
+    steerOutRate: 12.5,
+    yawResponse: 12.5,
+    driftYawResponse: 7.4,
+    handbrakeYawResponse: 8.6,
+    maxYawRate: 2.7,
+    driftEnterSlip: 0.28,
+    gripLossRate: 9.5,
+    gripRecoveryRate: 3.2,
+    slideCatchRate: 8.5,
+    selfAlign: 0.68,
+    driftThrust: 0.58,
+    loadShiftYawGain: 0.55,
+    kickSeconds: 1.6,
+  },
 };
 
 export function handlingFor(kind: VehicleKind): CarHandling {
@@ -369,14 +478,15 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
   car.wallNx = 0;
   car.wallNz = 0;
   air.surface = surfaceAt(world, car.x, car.z);
-  const offRoad = air.surface !== 'road';
+  const kind: VehicleKind = car.structure?.kind ?? 'coupe';
+  const duckFloat = kind === 'duck' && air.surface === 'water';
+  const offRoad = air.surface !== 'road' && !duckFloat;
   let drive: CarDrive = COASTING;
   air.landed = 0;
   if (air.airborne) {
     fly(car, input, dt);
     air.airSeconds += dt;
   } else {
-    const kind: VehicleKind = car.structure?.kind ?? 'coupe';
     const baseRoughDrag = air.surface === 'sand' ? DRIVE.sandDrag : DRIVE.grassDrag;
     const roughDrag = kind === 'suv' && (air.surface === 'sand' || air.surface === 'grass')
       ? baseRoughDrag * DRIVE.suvOffRoadDragScale
@@ -385,19 +495,20 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
       tune, handling: handlingFor(kind), vehicleGrip: cityGrip(air.surface, wetness, tune.roadTyres, kind),
       roughDrag,
     });
-    if (car.speed > DRIVE.gradeFromSpeed) {
+    if (car.speed > DRIVE.gradeFromSpeed && !duckFloat) {
       const slope = reliefSlope(car.x, car.z);
       car.vx -= slope.x * DRIVE.gradePull * dt;
       car.vz -= slope.z * DRIVE.gradePull * dt;
     }
-    if (air.surface === 'water') {
+    if (air.surface === 'water' && !duckFloat) {
       const keep = Math.exp(-DRIVE.waterDrag * dt);
       car.vx *= keep;
       car.vz *= keep;
     }
   }
-  const ground = car.x === x0 && car.z === z0 ? groundBefore : groundHeight(world, car.x, car.z);
-  if (!air.airborne && ground - groundBefore > DRIVE.stepUp) {
+  const rawGround = car.x === x0 && car.z === z0 ? groundBefore : groundHeight(world, car.x, car.z);
+  const ground = duckFloat ? Math.max(rawGround, DRIVE.duckWaterHeight) : rawGround;
+  if (!air.airborne && !duckFloat && ground - groundBefore > DRIVE.stepUp) {
     car.x = x0;
     car.z = z0;
     const nx = car.vx, nz = car.vz, n = Math.hypot(nx, nz) || 1;
@@ -425,15 +536,19 @@ export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: Wor
   air.landed = Math.max(air.landed, thump);
   air.y += air.curb;
   const climb = car.speed > 1 ? air.vy / Math.max(car.speed, 1) : 0;
-  const targetPitch = clamp(-climb * DRIVE.pitchPerClimb + air.curbPitch, -DRIVE.maxPitch, DRIVE.maxPitch);
+  const waveBob = duckFloat && !air.airborne ? M.sin(air.waterSeconds * DRIVE.duckBobFreq + car.distance * 0.14) * DRIVE.duckBobAmp : 0;
+  const targetPitch = clamp(-climb * DRIVE.pitchPerClimb + air.curbPitch + waveBob, -DRIVE.maxPitch, DRIVE.maxPitch);
   air.pitch = damp(air.pitch, targetPitch, DRIVE.pitchDampRate, dt);
+  if (duckFloat && !air.airborne) {
+    air.roll = damp(air.roll, M.cos(air.waterSeconds * DRIVE.duckBobFreq * 0.8 + car.distance * 0.1) * DRIVE.duckBobAmp * 1.4, DRIVE.pitchDampRate, dt);
+  }
   const shattered = strikeStorefront(car, world, x0, z0, yaw0, y0, air.y);
   collideCar(car, world, air.y);
   air.waterSeconds = air.surface === 'water' && !air.airborne ? air.waterSeconds + dt : 0;
   const hint = Math.abs(car.lateral) < DRIVE.loopReach ? car.trackIndex : null;
   followTrack(car, world.loopTrack, hint);
   if (air.airborne) car.drifting = false;
-  finishCarStep(car, input, offRoad, drive, dt, !air.airborne && air.surface !== 'water', tune);
+  finishCarStep(car, input, offRoad, drive, dt, !air.airborne && (air.surface !== 'water' || duckFloat), tune);
   if (air.airborne || air.surface === 'sand' || air.surface === 'grass') car.onRoad = false;
   return shattered;
 }

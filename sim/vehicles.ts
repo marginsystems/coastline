@@ -2,6 +2,7 @@ import { CHASSIS, createChassis, stepChassis } from './chassis.ts';
 import { clamp } from './math.ts';
 import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
+import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import type { CarTune } from './tuning.ts';
 import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
@@ -193,6 +194,10 @@ export function stepVehicle(
   const effective: CarInput = empStalled
     ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
     : normal;
+  if (vehicle.kind === 'jet') {
+    stepJetFlight(car, air, effective, world.malibu, dt, vehicle.tune, !wrecked && vehicle.driverId !== null);
+    return null;
+  }
   const mStep = manualDrive && !wrecked && vehicle.driverId !== null
     ? stepManualDrive(manualDrive, {
       speed: car.speed,

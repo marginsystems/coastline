@@ -12,6 +12,61 @@ export type PlayerVehicleId = 'coupe' | 'gt' | 'suv' | 'supercar';
 
 export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 'suv', 'supercar'];
 
+export type SpecialVehicleId = 'jet' | 'cart' | 'banana' | 'duck';
+
+export const SPECIAL_VEHICLE_IDS: readonly SpecialVehicleId[] = ['jet', 'cart', 'banana', 'duck'];
+
+export type HeroVehicleId = PlayerVehicleId | SpecialVehicleId;
+
+export interface SpecialVehicleDef {
+  readonly id: SpecialVehicleId;
+  readonly name: string;
+  readonly category: string;
+  readonly tagline: string;
+  readonly defaultPaint: string;
+  readonly maxHp: number;
+  readonly hoodMount: readonly [number, number, number];
+}
+
+export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
+  jet: {
+    id: 'jet',
+    name: 'Sunset Viper Jet',
+    category: 'COASTAL JET',
+    tagline: 'Hold W to roll, Space to lift off and climb, C to dive, Shift for afterburner, F mid-air to skydive',
+    defaultPaint: 'white',
+    maxHp: 460,
+    hoodMount: [0, 1.38, 1.45],
+  },
+  cart: {
+    id: 'cart',
+    name: 'Turbo Shopping Cart',
+    category: 'MEME RIDE',
+    tagline: 'Twin-rocket supermarket basket with rogue caster wheels and zero regard for physics',
+    defaultPaint: 'red',
+    maxHp: 260,
+    hoodMount: [0, 1.18, 0.35],
+  },
+  banana: {
+    id: 'banana',
+    name: 'Malibu Banana Mobile',
+    category: 'MEME RIDE',
+    tagline: 'Giant aerodynamic potassium cruiser engineered for buttery peel drifts down PCH',
+    defaultPaint: 'cream',
+    maxHp: 320,
+    hoodMount: [0, 1.12, 0.95],
+  },
+  duck: {
+    id: 'duck',
+    name: 'S.S. Quack',
+    category: 'AMPHIBIOUS MEME',
+    tagline: 'Giant sunglasses-wearing rubber duck that drives on roads and floats across Malibu ocean water',
+    defaultPaint: 'cream',
+    maxHp: 440,
+    hoodMount: [0, 1.68, 0.72],
+  },
+};
+
 export const VEHICLE_COLLECTION = {
   storageKey: 'coastline:garage-vehicles:v1',
   version: 1,
@@ -174,6 +229,50 @@ export const STREET_VEHICLE_TUNES = {
     brakeScale: 0.72,
     boostScale: 0.75,
   },
+  jet: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 1.55,
+    gripScale: 1.05,
+    slideGripScale: 0.95,
+    lateralLimitScale: 1.05,
+    driftYawScale: 0.9,
+    brakeScale: 1.15,
+    boostScale: 1.45,
+  },
+  cart: {
+    id: 'drift',
+    name: 'Drift',
+    accelScale: 1.18,
+    gripScale: 0.88,
+    slideGripScale: 0.72,
+    lateralLimitScale: 1.18,
+    driftYawScale: 1.48,
+    brakeScale: 1.12,
+    boostScale: 1.42,
+  },
+  banana: {
+    id: 'drift',
+    name: 'Drift',
+    accelScale: 1.14,
+    gripScale: 0.92,
+    slideGripScale: 0.64,
+    lateralLimitScale: 1.24,
+    driftYawScale: 1.42,
+    brakeScale: 0.98,
+    boostScale: 1.24,
+  },
+  duck: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 0.96,
+    gripScale: 0.94,
+    slideGripScale: 0.92,
+    lateralLimitScale: 0.94,
+    driftYawScale: 1.06,
+    brakeScale: 0.96,
+    boostScale: 1.12,
+  },
 } as const satisfies Record<Exclude<VehicleKind, PlayerVehicleId>, CarTune>;
 
 export interface VehicleCollectionState {
@@ -205,8 +304,18 @@ export function isPlayerVehicleId(value: unknown): value is PlayerVehicleId {
   return typeof value === 'string' && PLAYER_VEHICLE_IDS.some((id) => id === value);
 }
 
+export function isSpecialVehicleId(value: unknown): value is SpecialVehicleId {
+  return typeof value === 'string' && SPECIAL_VEHICLE_IDS.some((id) => id === value);
+}
+
+export function isHeroVehicleId(value: unknown): value is HeroVehicleId {
+  return isPlayerVehicleId(value) || isSpecialVehicleId(value);
+}
+
 export function vehicleMaxHp(kind: VehicleKind): number {
-  return isPlayerVehicleId(kind) ? PLAYER_VEHICLES[kind].maxHp : VEHICLE_DOOR_CLEARANCE.defaultMaxHp;
+  if (isPlayerVehicleId(kind)) return PLAYER_VEHICLES[kind].maxHp;
+  if (isSpecialVehicleId(kind)) return SPECIAL_VEHICLES[kind].maxHp;
+  return VEHICLE_DOOR_CLEARANCE.defaultMaxHp;
 }
 
 export function defaultVehicleCollection(): VehicleCollectionState {
@@ -327,6 +436,10 @@ const VEHICLE_STOCK_TUNES: Record<VehicleKind, CarTune> = {
   sedan: STREET_VEHICLE_TUNES.sedan,
   cruiser: STREET_VEHICLE_TUNES.cruiser,
   ambulance: STREET_VEHICLE_TUNES.ambulance,
+  jet: STREET_VEHICLE_TUNES.jet,
+  cart: STREET_VEHICLE_TUNES.cart,
+  banana: STREET_VEHICLE_TUNES.banana,
+  duck: STREET_VEHICLE_TUNES.duck,
 };
 
 export function vehicleStockTune(kind: VehicleKind): CarTune {

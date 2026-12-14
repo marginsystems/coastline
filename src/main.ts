@@ -25,7 +25,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { pedestrianBody } from '../sim/vehicle-impacts.ts';
-import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
+import { isHeroVehicleId, isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
@@ -244,7 +244,7 @@ async function boot(): Promise<void> {
         return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
       },
       (visual, loadedId) => {
-        sim.setVehicleClass(1, loadedId);
+        if (isPlayerVehicleId(loadedId)) sim.setVehicleClass(1, loadedId);
         const cur = activeVehicle();
         visual.setPaint?.(cur?.paint ?? heroPaint);
         if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
@@ -522,7 +522,7 @@ async function boot(): Promise<void> {
       prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
       heroVehicleId = heroVeh.id;
       heroPaint = heroVeh.paint;
-      if (isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+      if (isHeroVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
         void heroCar.select(
           heroVeh.kind,
           () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
@@ -535,7 +535,7 @@ async function boot(): Promise<void> {
     }
     const activeCarVisual = heroCar.current;
     if (heroVeh) {
-      activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
+      activeCarVisual.root.visible = isHeroVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
       carX = lerp(prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);

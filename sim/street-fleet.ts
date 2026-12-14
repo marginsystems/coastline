@@ -19,6 +19,10 @@ const FLEET = {
     sedan: 'Sedan',
     cruiser: 'Patrol Car',
     ambulance: 'Ambulance',
+    jet: 'Sunset Viper Jet',
+    cart: 'Turbo Shopping Cart',
+    banana: 'Malibu Banana Mobile',
+    duck: 'S.S. Quack',
   },
 } as const;
 
