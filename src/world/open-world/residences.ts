@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+import { HOUSE_STYLES, type GardenPad, type GardenStrip, type HouseLot } from '../../../sim/world/neighborhoods.ts';
+import type { World } from '../../../sim/world/world.ts';
+import { buildingSunSource } from '../../render/building-sun.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { groundLift, onGround } from '../ground-layers.ts';
+import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { cutAway, fanned, type Spot } from './polygon-cut.ts';
+import { buildParkedCars } from './residence-cars.ts';
+import { rigidFixture } from './instance-views.ts';
+import { createDraft, type Skin } from './residence-draft.ts';
+import { residenceMaterial, setResidenceNight } from './residence-material.ts';
+import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
+
+export const RESIDENCES = {
+  toneSpread: [0.94, 1.05],
+  lawnTint: 0x9fb676,
+  lawnMetres: 3.4,
+  drive: 0xf2ece0,
+  path: 0xfff4e2,
+  coping: 0xfff8ea,
+  pavingMetres: 2.6,
+  copingMetres: 0.7,
+  water: 0x4fc3cf,
+  deepWater: 0x1d7f9c,
+  waterRoughness: 0.06,
+  district: 260,
+  stripStep: 5,
+  foundation: -0.4,
+  hedge: 0x5d7a3a,
+  gardenWalls: [0xe7dcc8, 0xd5c6ad, 0xcbbfae],
+  capHeight: 0.09,
+  capOverhang: 0.05,
+} as const;
+
+type Plane = { readonly positions: number[]; readonly uvs: number[]; readonly colours: number[] };
+
+const plane = (): Plane => ({ positions: [], uvs: [], colours: [] });
+
+function layFlat(target: Plane, corners: readonly (readonly [number, number])[], tint: THREE.Color, metres: number): void {
+  for (const [x, z] of fanned(corners).flat()) {
+    target.positions.push(x, 0, z);
+    target.uvs.push(x / metres, -z / metres);
+    target.colours.push(tint.r, tint.g, tint.b);
+  }
+}
+
+function wound(corners: readonly (readonly [number, number])[]): readonly (readonly [number, number])[] {
+  const [a, b, c] = corners;
+  if (!a || !b || !c) return corners;
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0 ? corners : [...corners].reverse();
+}
+
+export function tiledLawns(lots: readonly Pick<HouseLot, 'lawn'>[]): Spot[][][] {
+  const reach = lots.map(({ lawn }) => {
+    const xs = lawn.map(([x]) => x), zs = lawn.map(([, z]) => z);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  });
+  return lots.map(({ lawn }, i) => {
+    const own = reach[i];
+    let pieces: Spot[][] = [[...wound(lawn)]];
+    for (const [k, other] of reach.slice(0, i).entries()) {
+      const taken = lots[k]?.lawn;
+      if (!own || !taken || other.minX >= own.maxX || other.maxX <= own.minX || other.minZ >= own.maxZ || other.maxZ <= own.minZ) continue;
+      pieces = pieces.flatMap((piece) => cutAway(piece, taken));
+    }
+    return pieces;
+  });
+}
+
+function padCorners({ x, z, yaw, width, length }: GardenPad, grow = 0): readonly (readonly [number, number])[] {
+  const c = Math.cos(yaw), s = Math.sin(yaw), u = width / 2 + grow, v = length / 2 + grow;
+  return ([[-u, v], [u, v], [u, -v], [-u, -v]] as const).map(([p, q]) => [x + p * c + q * s, z - p * s + q * c]);
+}
+
+function sheet({ positions, uvs, colours }: Plane, material: THREE.Material, lift: number): THREE.Mesh {
+  const geometry = new THREE.BufferGeometry();
+  const normals = new Float32Array(positions.length);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  geometry.translate(0, lift, 0);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  mesh.layers.set(UNREFLECTED_LAYER);
+  return mesh;
+}
+
+function buildYards(lots: readonly HouseLot[]): THREE.Group {
+  const look = RESIDENCES, group = new THREE.Group();
+  group.name = 'Neighborhood yards';
+  const lawns = plane(), paving = plane(), water = plane(), tint = new THREE.Color();
+  const turf = tiledLawns(lots);
+  for (const [i, { drive, path, pool, tone }] of lots.entries()) {
+    for (const piece of turf[i] ?? []) layFlat(lawns, piece, tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), look.lawnMetres);
+    if (drive) layFlat(paving, padCorners(drive), tint.set(look.drive).multiplyScalar(0.86 + tone * 0.2), look.pavingMetres);
+    layFlat(paving, padCorners(path), tint.set(look.path), look.pavingMetres);
+    if (!pool) continue;
+    layFlat(paving, padCorners(pool, look.copingMetres), tint.set(look.coping), look.pavingMetres);
+    layFlat(water, padCorners(pool), tint.set(look.water).lerp(new THREE.Color(look.deepWater), tone * 0.5), 2);
+  }
+  const grass = new THREE.MeshStandardMaterial({
+    map: tiledTexture(surfaceUrl('grass', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('grass', 'nor_gl'), false, 1, 1), vertexColors: true, roughness: 0.96,
+  });
+  const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 1, 1), vertexColors: true, roughness: 0.92 });
+  const pool = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: look.waterRoughness, emissive: look.water, emissiveIntensity: 0.06 });
+  const named = [
+    [onGround(sheet(lawns, grass, groundLift('verge')), 'verge'), 'Mown front and back lawns'],
+    [onGround(sheet(paving, concrete, groundLift('lot')), 'lot'), 'House drives and garden paths'],
+    [onGround(sheet(water, pool, groundLift('wear')), 'wear'), 'Back yard pools'],
+  ] as const;
+  for (const [mesh, name] of named) {
+    mesh.name = name;
+    group.add(mesh);
+  }
+  return group;
+}
+
+function buildBoundaries(lots: readonly HouseLot[], material: THREE.Material): THREE.Group {
+  const look = RESIDENCES, group = new THREE.Group();
+  group.name = 'Garden walls and hedges';
+  const districts = new Map<string, ReturnType<typeof createDraft>>();
+  const strip = ({ minX, maxX, minZ, maxZ, height }: GardenStrip, style: Skin, cap: Skin | null): void => {
+    const key = `${Math.floor((minX + maxX) / 2 / look.district)},${Math.floor((minZ + maxZ) / 2 / look.district)}`;
+    const draft = districts.get(key) ?? createDraft();
+    districts.set(key, draft);
+    const alongX = maxX - minX > maxZ - minZ, run = alongX ? maxX - minX : maxZ - minZ;
+    const pieces = Math.max(1, Math.ceil(run / look.stripStep));
+    for (let i = 0; i < pieces; i++) {
+      const from = i / pieces, to = (i + 1) / pieces, o = look.capOverhang;
+      const on = alongX ? { u0: minX + run * from, u1: minX + run * to, back: minZ, front: maxZ } : { u0: minX, u1: maxX, back: minZ + run * from, front: minZ + run * to };
+      draft.box(on, look.foundation, height, style);
+      if (cap) draft.box(alongX ? { ...on, back: on.back - o, front: on.front + o } : { ...on, u0: on.u0 - o, u1: on.u1 + o }, height, height + look.capHeight, cap);
+    }
+  };
+  for (const { hedges, walls, tone } of lots) {
+    for (const hedge of hedges) strip(hedge, { skin: 'leaf', tint: look.hedge }, null);
+    const tint = look.gardenWalls[Math.floor(tone * look.gardenWalls.length)] ?? look.gardenWalls[0];
+    for (const wall of walls) strip(wall, { skin: tone > 0.7 ? 'brick' : 'stucco', tint: tone > 0.7 ? 0xa8705a : tint }, { skin: 'gravel', tint: 0xcfc6b4 });
+  }
+  for (const draft of districts.values()) {
+    const mesh = new THREE.Mesh(draft.geometry(), material);
+    mesh.name = 'Garden walls and hedges';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+export interface Residences {
+  update(x: number, z: number): void;
+  readonly group: THREE.Group;
+  readonly yards: THREE.Group;
+  readonly houses: THREE.Group;
+  setLight(day: number): void;
+}
+
+export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
+  const lots = world.houseLots, group = new THREE.Group(), houses = new THREE.Group();
+  group.name = 'Malibu neighborhoods';
+  houses.name = 'Neighborhood houses';
+  const pose = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
+  const place = new THREE.Vector3(), scale = new THREE.Vector3();
+  const [dim, bright] = RESIDENCES.toneSpread;
+  for (const style of HOUSE_STYLES) {
+    const look = RESIDENCE_LOOKS[style], material = residenceMaterial(look);
+    for (const mirrored of [false, true]) {
+      const here = lots.filter((lot) => lot.style === style && lot.mirrored === mirrored);
+      if (here.length === 0) continue;
+      const mesh = rigidFixture(new THREE.InstancedMesh(residenceGeometry(style, mirrored), material, here.length));
+      mesh.name = `Neighborhood ${style} houses`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      here.forEach((lot, i) => {
+        pose.compose(place.set(lot.x, 0, lot.z), turn.setFromAxisAngle(up, lot.yaw), scale.set(lot.scale, 1, lot.scale));
+        mesh.setMatrixAt(i, pose);
+        const pick = lot.tone * look.walls.length, index = Math.floor(pick);
+        mesh.setColorAt(i, tint.set(look.walls[index] ?? look.walls[0] ?? 0xffffff).multiplyScalar(dim + (bright - dim) * (pick - index)));
+      });
+      houses.add(buildingSunSource(mesh));
+    }
+  }
+  const yards = buildYards(lots);
+  const boundaries = buildBoundaries(lots, residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }));
+  for (const mesh of boundaries.children) if (mesh instanceof THREE.Mesh) buildingSunSource(mesh);
+  const cars = buildParkedCars(lots);
+  group.add(houses, yards, boundaries, cars.group);
+  return { group, yards, houses, update: cars.update, setLight: (day) => setResidenceNight(1 - day) };
+}

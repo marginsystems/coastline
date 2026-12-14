@@ -1,3 +1,4 @@
+import { byContour } from '../../render/contour.ts';
 import * as THREE from 'three';
 import { sampleAt, type Track, type TrackSample } from '../../../sim/track.ts';
 import type { Span } from './plan.ts';
@@ -51,8 +52,13 @@ export function ribbon(track: Track, span: Span, step: number, edges: readonly E
   return geometry;
 }
 
+function boxCells(placements: readonly BoxPlacement[]): number {
+  return Math.max(1, ...byContour(placements, ({ x, z, yaw, size }) => ({ x, z, yaw, width: size[0], depth: size[2] })).map(({ cells }) => cells));
+}
+
 export function boxes(placements: readonly BoxPlacement[], material: THREE.Material): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, placements.length);
+  const cells = boxCells(placements);
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1, cells, 1, cells), material, placements.length);
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   placements.forEach((placement, i) => {
     rotation.setFromAxisAngle(up, placement.yaw);

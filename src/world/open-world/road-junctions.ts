@@ -8,8 +8,9 @@ export const ROAD_JUNCTIONS = {
   probesAcross: 4,
   capLaneMetres: 1,
   capTolerance: 0.001,
+  endMetres: 2,
   sliceMs: 8,
-} as const satisfies { rank: Record<RoadKind, number>; cellMetres: number; bisectSteps: number; probeStep: number; probesAcross: number; capLaneMetres: number; capTolerance: number; sliceMs: number };
+} as const satisfies { rank: Record<RoadKind, number>; cellMetres: number; bisectSteps: number; probeStep: number; probesAcross: number; capLaneMetres: number; capTolerance: number; endMetres: number; sliceMs: number };
 
 export interface RibbonPoint {
   readonly s: number;
@@ -144,10 +145,26 @@ export function ribbonCover(roads: readonly Road[], verge: (road: Road) => numbe
   return coverFromCells(cells);
 }
 
+function endsOn(road: Road, other: Road): boolean {
+  if (road.closed) return false;
+  const inner = other.closed ? other.samples : other.samples.slice(Math.ceil(road.halfWidth), -Math.ceil(road.halfWidth));
+  return [roadSample(road, 0), roadSample(road, road.samples.length - 1)].some((end) =>
+    inner.some((sample) => Math.hypot(sample.x - end.x, sample.z - end.z) < ROAD_JUNCTIONS.endMetres));
+}
+
 export function junctionOrder(roads: readonly Road[]): Road[] {
-  return roads.map((road, index) => ({ road, index }))
+  const ranked = roads.map((road, index) => ({ road, index }))
     .sort((a, b) => ROAD_JUNCTIONS.rank[b.road.kind] - ROAD_JUNCTIONS.rank[a.road.kind] || a.index - b.index)
     .map(({ road }) => road);
+  const order = new Set<Road>(), open = new Set<Road>();
+  const place = (road: Road): void => {
+    if (order.has(road) || open.has(road)) return;
+    open.add(road);
+    for (const through of ranked) if (through !== road && endsOn(road, through)) place(through);
+    order.add(road);
+  };
+  ranked.forEach(place);
+  return [...order];
 }
 
 function boundary(from: RibbonPoint, to: RibbonPoint, cover: RibbonCover, fromInside: boolean): RibbonPoint {

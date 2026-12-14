@@ -5,7 +5,7 @@ import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 export const BUILDING_SUN = {
   files: ['models/scenery/malibu-building-sun.atlas', 'models/scenery/malibu-building-sun-2.atlas'],
   metres: 36,
-  tile: 176,
+  tile: 170,
   guard: 2,
   comparisonBias: 0.035,
   planeSlopeLimit: 8.0,

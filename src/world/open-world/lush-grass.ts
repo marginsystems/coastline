@@ -1,3 +1,5 @@
+import { RELIEF_UNIFORM } from '../../render/relief.ts';
+import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
 import { onGardenPath } from './garden-path.ts';
 import { bakeGrassFieldFast, bakeGrassFieldSliced, type BakedGrassField } from './grass-field-bake.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
@@ -199,7 +201,7 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
 export function grassMaskAt(world: World, x: number, z: number, cellReach = 0): GrassSample {
   const height = hillsHeightAt(world.mounds, x, z);
   const hillShare = clamp(height / 18, 0, 1);
-  if (onGardenPath(world, x, z, cellReach) || onParkPath(world.trails, x, z, PARK_PATH.shoulder) || z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
+  if (houseLotAt(world.houseLots, x, z) || onGardenPath(world, x, z, cellReach) || onParkPath(world.trails, x, z, PARK_PATH.shoulder) || z >= shoreAt(world.map, x) - LUSH_GRASS.shoreMargin) {
     return { height, density: 0, hillShare };
   }
   const sandEdge = sandStartAt(world, x) - LUSH_GRASS.sandMargin;
@@ -376,7 +378,7 @@ const GRASS_VERT = `
     vRootAt = world;
     vParams = vec4(h, xSide, field, mix(0.78, 1.02, clamp(s / uBaseScale, 0.0, 1.0)));
 
-    vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+    vec4 mvPosition = viewMatrix * vec4(wp.x, wp.y + reliefLift(wp.xz), wp.z, 1.0);
     vec3 faceW = m * vec3(0.0, 0.0, 1.0);
     vec3 viewDir = normalize(cameraPosition - wp);
     float vdn = abs(dot(normalize(faceW.xz + 1e-5), normalize(viewDir.xz + 1e-5)));
@@ -535,6 +537,7 @@ function buildGrassLayer(
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       {
+        uRelief: RELIEF_UNIFORM,
         uField: { value: fieldTexture },
         uFieldBounds: { value: bounds },
         uTile: { value: tile },

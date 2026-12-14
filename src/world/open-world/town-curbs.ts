@@ -2,8 +2,9 @@ import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
 import * as THREE from 'three';
 import { lerp } from '../../../sim/math.ts';
 import { APRON_BACK, apronFrame, apronHalfWidth, GARAGE_SITE } from '../../../sim/world/garage-site.ts';
-import { arcDistance, STREET_EDGE_PROFILE, streetEdgeProfile, type EdgePoint, type StreetGap } from '../../../sim/world/street-edge.ts';
+import { arcDistance, STREET_EDGE_PROFILE, streetEdgeCuts, streetEdgeProfile, type EdgePoint, type StreetGap } from '../../../sim/world/street-edge.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
+import { junctionsOf } from '../../../sim/world/street-meetings.ts';
 import { STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { WORLD, type Garage, type World } from '../../../sim/world/world.ts';
 import { between, seededRandom } from '../random.ts';
@@ -63,24 +64,6 @@ export interface StreetGaps {
 }
 
 const streetGapCache = new WeakMap<World, WeakMap<readonly Crossing[], Map<Road, StreetGaps>>>();
-const sharedPointCounts = new WeakMap<World, Map<string, number>>();
-
-function roadPointCounts(world: World): Map<string, number> {
-  const existing = sharedPointCounts.get(world);
-  if (existing) return existing;
-  const counts = new Map<string, number>();
-  for (const other of world.map.roads) {
-    const seen = new Set<string>();
-    for (const [px, pz] of other.points) {
-      const key = `${px},${pz}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  sharedPointCounts.set(world, counts);
-  return counts;
-}
 
 export function streetGaps(world: World, road: Road, crossings: readonly Crossing[]): StreetGaps {
   let byCrossings = streetGapCache.get(world);
@@ -95,12 +78,7 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
   }
   const cached = byRoad.get(road);
   if (cached) return cached;
-  const layout = world.map.roads.find((candidate) => candidate.id === road.id);
-  const counts = roadPointCounts(world);
-  const junctions = (layout?.points ?? []).flatMap(([x, z], index): StreetGap[] => {
-    const at = road.controlAt[index];
-    return (counts.get(`${x},${z}`) ?? 0) > 1 && at !== undefined ? [[at, road.halfWidth + TOWN.sidewalkWidth]] : [];
-  });
+  const edges = streetEdgeCuts(world).get(road), junctions = edges?.junctions ?? junctionsOf(world.roads, road).map(({ at }): StreetGap => [at, road.halfWidth + TOWN.sidewalkWidth]);
   const drives = world.garages.flatMap((garage) => {
     const spec = world.map.garages.find((candidate) => candidate.id === garage.id);
     return spec?.road === road.id ? [{ garage, side: spec.side, at: roadSample(road, roadIndexAt(road, spec.at)).s }] : [];
@@ -108,15 +86,15 @@ export function streetGaps(world: World, road: Road, crossings: readonly Crossin
   const cuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
   const others = otherRoadsCover(world.roads, road, STREET_FOOTPRINT);
   const band = (side: number): StreetGap[] => road.kind === 'street' ? coveredGaps(road, others, side * road.halfWidth, side * (road.halfWidth + TOWN.sidewalkWidth)) : [];
-  const result: StreetGaps = { junctions, crossings: cuts, drives, left: band(-1), right: band(1) };
+  const result: StreetGaps = { junctions, crossings: cuts, drives, left: [...edges?.walkBreaks[-1] ?? [], ...band(-1)], right: [...edges?.walkBreaks[1] ?? [], ...band(1)] };
   byRoad.set(road, result);
   return result;
 }
 
-export const sideJunctions = (gaps: StreetGaps, side: number): StreetGap[] => [...gaps.junctions, ...(side > 0 ? gaps.right : gaps.left)];
+export const sideJunctions = (gaps: StreetGaps, side: number): readonly StreetGap[] => side > 0 ? gaps.right : gaps.left;
 export { streetEdgeProfile };
 
-function edgeGeometry(positions: number[], uvs: number[], shades: number[], indices: number[]): THREE.BufferGeometry {
+export function edgeGeometry(positions: number[], uvs: number[], shades: number[], indices: number[]): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -201,7 +179,7 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
     }
     const next = rows[i + 1];
     if (!next || next.start) continue;
-    const mid = (s + next.distance) / 2;
+    const mid = (Math.floor((s + next.distance) / 2 * invSpacing) + 0.5) * road.spacing;
     if (junctions.some(([at, half]) => arcDistance(road, at, mid) < half)) continue;
     for (let col = 0; col + 1 < stride; col++) {
       const a = i * stride + col, b = a + 1, c = a + stride, d = c + 1;
@@ -212,16 +190,20 @@ function streetRibbon(road: Road, side: number, rows: readonly ConcreteRow[], ju
   return edgeGeometry(positions, uvs, shades, indices);
 }
 
-export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry; gutter: THREE.BufferGeometry } {
-  const count = road.samples.length + (road.closed ? 1 : 0);
-  const rows = Array.from({ length: count }, (_, i) => streetEdgeProfile(road, i * road.spacing, y, junctions, crossings, drives));
+export function gutterPan(y: number): readonly EdgePoint[] {
   const gutterY = y + STREET_EDGE.gutterLipLift;
-  const gutterProfile: readonly EdgePoint[] = [
+  return [
     [-STREET_EDGE.gutterWidth, gutterY, 0.72],
     [-STREET_EDGE.gutterWidth + 0.06, gutterY, 0.94],
     [-STREET_EDGE.gutterCrease, gutterY, 0.88],
     [0.01, gutterY, 0.52],
   ];
+}
+
+export function streetPavement(road: Road, side: number, y: number, junctions: readonly StreetGap[], crossings: readonly StreetGap[], drives: readonly StreetGap[]): { curb: THREE.BufferGeometry; walk: THREE.BufferGeometry; gutter: THREE.BufferGeometry } {
+  const count = road.samples.length + (road.closed ? 1 : 0);
+  const rows = Array.from({ length: count }, (_, i) => streetEdgeProfile(road, i * road.spacing, y, junctions, crossings, drives));
+  const gutterProfile = gutterPan(y);
   const gutterRows: ConcreteRow[] = Array.from({ length: count }, (_, i) => ({
     distance: i * road.spacing,
     profile: gutterProfile,
@@ -332,4 +314,11 @@ diffuseColor.rgb *= slabTint * mix(vec3(1.0), uPavementTint, uPavementWet) * (1.
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(${STREET_EDGE.concreteRoughness.join(', ')}, roughnessFactor) * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`);
   };
   return material;
+}
+
+export function driveCuts(world: World, road: Road, side: number, gaps: StreetGaps): StreetGap[] {
+  return [
+    ...gaps.drives.filter((drive) => drive.side === side).map(({ at }): StreetGap => [at, STREET_EDGE.driveHalfWidth]),
+    ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }): StreetGap => [s, halfWidth]),
+  ];
 }

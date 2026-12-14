@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { indexRoads, onAnyRoad, ROADS, roadSample, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
 import { TOWN } from '../../../sim/world/town.ts';
+import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { blocksNear, sandStartAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -45,7 +46,7 @@ function shoulderWidth(road: Road, s: number): number {
 
 function blocked(world: World, others: RoadIndex, x: number, z: number): boolean {
   const margin = ROAD_SHOULDERS.blockMargin;
-  if (z > sandStartAt(world, x) - ROAD_SHOULDERS.sandMargin) return true;
+  if (z > sandStartAt(world, x) - ROAD_SHOULDERS.sandMargin || houseLotAt(world.houseLots, x, z, margin)) return true;
   for (const index of blocksNear(world, x, z, margin)) {
     const block = world.blocks[index];
     if (block && x > block.minX - margin && x < block.maxX + margin && z > block.minZ - margin && z < block.maxZ + margin) return true;

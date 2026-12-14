@@ -1,5 +1,6 @@
 import { M } from '../dmath.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
+import { NEIGHBORHOOD, onHousePaving } from './neighborhoods.ts';
 import { insideRect } from './grocery.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { TOWN } from './town.ts';
@@ -80,7 +81,30 @@ function regroupPalms(world: World, spots: PalmSpot[], blocked: (x: number, z: n
   return spots;
 }
 
-export function planPalmSpots(world: World): PalmSpot[] {
+function avenuePalms(world: World): PalmSpot[] {
+  const random = seededRandom(world.map.seed ^ NEIGHBORHOOD.seed);
+  const spots: PalmSpot[] = [];
+  for (const road of world.roads) {
+    if (!road.residential) continue;
+    const step = Math.round(NEIGHBORHOOD.palmSpacing / road.spacing);
+    for (let i = Math.floor(step / 2); i < road.samples.length - 2; i += step) {
+      const sample = roadSample(road, i);
+      if (Math.abs(sample.tz) < Math.abs(sample.tx)) continue;
+      for (const side of [-1, 1] as const) {
+        const lateral = side * (road.halfWidth + NEIGHBORHOOD.sidewalk + NEIGHBORHOOD.palmSetback);
+        const x = sample.x + sample.nx * lateral, z = sample.z + sample.nz * lateral, scale = between(random, ...TOWN_PALMS.scaleRange);
+        const yaw = random() * M.PI * 2, leanX = between(random, -TOWN_PALMS.leanMax, TOWN_PALMS.leanMax) / 2, tint = between(random, 0.88, 1.08);
+        if (onAnyRoad(world.index, x, z, NEIGHBORHOOD.sidewalk - 0.6) || onHousePaving(world.houseLots, x, z, NEIGHBORHOOD.palmPadClearance - NEIGHBORHOOD.driveWidth / 2)) continue;
+        spots.push({ x, y: groundHeight(world, x, z) - MAIN_GROVE.rootDepth, z, yaw, leanX, leanZ: -leanX, scale, tint });
+      }
+    }
+  }
+  return spots;
+}
+
+export const planPalmSpots = (world: World): PalmSpot[] => [...planDowntownPalms(world), ...avenuePalms(world)];
+
+function planDowntownPalms(world: World): PalmSpot[] {
   const random = seededRandom(world.map.seed ^ TOWN_PALMS.seed);
   const spots: PalmSpot[] = [];
   const placed = (x: number, z: number, minGap: number): boolean =>
@@ -98,7 +122,7 @@ export function planPalmSpots(world: World): PalmSpot[] {
     return false;
   };
   for (const road of world.roads) {
-    if (road.kind !== 'street') continue;
+    if (road.kind !== 'street' || road.residential) continue;
     const step = Math.max(1, Math.round(TOWN_PALMS.spacing / road.spacing));
     for (let i = Math.floor(step * 0.45); i < road.samples.length - 2; i += step) {
       const sample = roadSample(road, i);

@@ -1,3 +1,4 @@
+import { RELIEF_UNIFORM } from '../../render/relief.ts';
 import * as THREE from 'three';
 
 export const THIN_LINE = {
@@ -17,8 +18,11 @@ uniform vec2 uViewport; uniform float uMinPixels;
 varying float vCover;
 void main(){
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  mvPosition.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * vec4(position, 1.0)).xz);
+  vec4 otherView = modelViewMatrix * vec4(aOther, 1.0);
+  otherView.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * vec4(aOther, 1.0)).xz);
   vec4 here = projectionMatrix * mvPosition;
-  vec4 there = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
+  vec4 there = projectionMatrix * otherView;
   vec2 along = (there.xy / max(there.w, 0.0001) - here.xy / max(here.w, 0.0001)) * uViewport;
   vec2 across = vec2(-along.y, along.x) / max(length(along), 0.0001);
   float pixels = aWidth * projectionMatrix[1][1] * uViewport.y * 0.5 / max(here.w, 0.0001);
@@ -61,7 +65,7 @@ export function thinLines(segments: readonly LineSegment[], colour: readonly [nu
   geometry.setIndex(indices);
   const viewport = new THREE.Vector2(1920, 1080);
   const material = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uViewport: { value: viewport }, uMinPixels: { value: THIN_LINE.minPixels }, uColour: { value: new THREE.Vector3(...colour) } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uRelief: RELIEF_UNIFORM, uViewport: { value: viewport }, uMinPixels: { value: THIN_LINE.minPixels }, uColour: { value: new THREE.Vector3(...colour) } }]),
     vertexShader: LINE_VERTEX,
     fragmentShader: LINE_FRAGMENT,
     transparent: true,

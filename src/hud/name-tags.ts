@@ -1,3 +1,4 @@
+import { seenFrom } from '../render/relief.ts';
 import * as THREE from 'three';
 import { stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 
@@ -102,7 +103,7 @@ export function createNameTags(): NameTags {
           tag.wanted = view.wanted;
           tag.element.classList.toggle('name-tag-wanted', view.wanted);
         }
-        point.set(view.x, view.y + NAME_TAGS.lift, view.z);
+        seenFrom(point.set(view.x, view.y + NAME_TAGS.lift, view.z));
         const distance = point.distanceTo(eye);
         camLocal.copy(point).applyMatrix4(camera.matrixWorldInverse);
         point.project(camera);

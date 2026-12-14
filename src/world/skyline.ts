@@ -1,3 +1,4 @@
+import { RELIEF_UNIFORM } from '../render/relief.ts';
 import { PIXEL_STRIPE } from '../render/pixel-stripe.ts';
 import * as THREE from 'three';
 import { BUILDING_SUN_SHADER, buildingSunSource, buildingSunUniforms } from '../render/building-sun.ts';
@@ -12,6 +13,7 @@ import { WINDOW_ACTIVITY_GLSL } from './window-activity.ts';
 import { TOWER_BALCONY } from './open-world/tower-balconies.ts';
 
 export const SKYLINE = {
+  contourCells: 8,
   towers: 230,
   centre: [-10, 70],
   innerRadius: 440,
@@ -131,6 +133,7 @@ void main(){
   vSeed = aSeed;
   vCrown = aCrown;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  mvPosition.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * instanceMatrix * vec4(position, 1.0)).xz);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
@@ -503,7 +506,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
   const light = bake ? loadDecodedTexture(bake.filename, () => { lightReady.value = 1; }) : null;
   if (light) light.anisotropy = 4;
   const material = new THREE.ShaderMaterial({
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uRelief: RELIEF_UNIFORM,
       uWall: { value: new THREE.Vector3(...SKYLINE.wall) }, uLit: { value: SKYLINE.litShare }, uDarkFloors: { value: SKYLINE.darkFloorShare },
       uGain: { value: SKYLINE.windowGain }, uCrownGain: { value: SKYLINE.crownGain }, uCrownMetres: { value: SKYLINE.crownMetres },
       uGlass: { value: new THREE.Vector3(...SKYLINE.glass) }, uStreetGlow: { value: new THREE.Vector3(...SKYLINE.streetGlow) }, uStreetGlowMetres: { value: SKYLINE.streetGlowMetres },
@@ -522,7 +525,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
     fragmentShader: TOWER_FRAGMENT,
     fog: true,
   });
-  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const geometry = new THREE.BoxGeometry(1, 1, 1, SKYLINE.contourCells, 1, SKYLINE.contourCells);
   const buildings = [...plan.boxes, ...plan.streetBlocks];
   const seeds = new Float32Array(buildings.length), crowns = new Float32Array(buildings.length * 3), street = new Float32Array(buildings.length);
   const styles = new Float32Array(buildings.length), modules = new Float32Array(buildings.length * 2), openings = new Float32Array(buildings.length * 4);

@@ -32,7 +32,7 @@ export interface BeachLotLayout {
 }
 
 export function beachHouses(blocks: readonly Block[]): Block[] {
-  return blocks.filter((block) => block.kind === 'house').sort((a, b) => a.minX - b.minX);
+  return blocks.filter((block) => block.kind === 'house' && !block.residence).sort((a, b) => a.minX - b.minX);
 }
 
 export function planBeachLots(blocks: readonly Block[], ground: (x: number, z: number) => number): BeachLotLayout[] {

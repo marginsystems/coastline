@@ -1,3 +1,4 @@
+import { gradeAlong } from '../../sim/world/relief.ts';
 import { createCrashShot } from './crash-shot.ts';
 import { EJECT } from '../../sim/ejection.ts';
 import { WARD } from '../../sim/world/hospital.ts';
@@ -299,6 +300,9 @@ export function createHybridCamera(): HybridCamera {
         const cz = carPose ? carPose.z : vehicle.car.z;
         const cyaw = carPose ? carPose.yaw : vehicle.car.yaw;
         chase.update(camera, vehicle.car, cx, cz, cyaw, dt, cy, isPlayerVehicleId(vehicle.kind) ? carPose?.hoodMount : undefined, vehicle.kind);
+        camera.getWorldDirection(desiredTarget);
+        camera.rotateX(Math.atan(gradeAlong(cx, cz, desiredTarget.x, desiredTarget.z)));
+        camera.updateMatrixWorld();
         if (handoff > 0) {
           handoff = Math.max(0, handoff - dt);
           const t = handoff / CAM.boardHandoffSeconds;

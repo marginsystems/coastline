@@ -77,7 +77,7 @@ export function planRedCurbs(world: World, crossings: readonly Crossing[]): Curb
         spans.push([s - RED_CURBS.hydrantReach, s + RED_CURBS.hydrantReach]);
       }
       const holes: Span[] = [
-        ...sideJunctions(gaps, side).map(([at, half]): Span => [at - half, at + half]),
+        ...sideJunctions(gaps, side).map(([at, half]): Span => [Math.floor((at - half) / road.spacing) * road.spacing, Math.ceil((at + half) / road.spacing) * road.spacing]),
         ...gaps.crossings.map(([at, half]): Span => [at - half, at + half]),
         ...gaps.drives.filter((drive) => drive.side === side)
           .map(({ at }): Span => [at - STREET_EDGE.driveHalfWidth - STREET_EDGE.driveTaper - RED_CURBS.driveMargin, at + STREET_EDGE.driveHalfWidth + STREET_EDGE.driveTaper + RED_CURBS.driveMargin]),

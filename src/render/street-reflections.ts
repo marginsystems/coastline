@@ -8,12 +8,13 @@ import type { Block } from '../../sim/world/world.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 
 const LOCAL = {
-  cell: 24, reach: 70, fade: 52,
+  cell: 24, reach: 70, fade: 18,
+  homeReach: 30, home: 0.5,
   channels: 4, texels: 2, maxEntries: 12,
   floor: 3.24, bay: 3.12,
 } as const;
 
-type Facade = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'> & Partial<Pick<Block, 'tone' | 'kind'>>;
+type Facade = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'> & Partial<Pick<Block, 'tone' | 'kind' | 'residence'>>;
 
 export const REFLECTED_SHOPS = {
   samples: 256, styleTexels: 2, channels: 4, door: 0.22, window: 0.9, variation: 0.18, phase: 3.46, maxHeight: 6.5,
@@ -84,13 +85,13 @@ export const streetReflection = {
 };
 
 export function reflectionCells(blocks: readonly Facade[], shops?: ShopStreet) {
-  const { cell, reach, texels, maxEntries, channels } = LOCAL;
+  const { cell, texels, maxEntries, channels } = LOCAL, margin = LOCAL.reach;
   let left = 0, top = 0, right = 0, bottom = 0;
   for (const block of blocks) {
-    left = Math.min(left, block.minX - reach);
-    top = Math.min(top, block.minZ - reach);
-    right = Math.max(right, block.maxX + reach);
-    bottom = Math.max(bottom, block.maxZ + reach);
+    left = Math.min(left, block.minX - margin);
+    top = Math.min(top, block.minZ - margin);
+    right = Math.max(right, block.maxX + margin);
+    bottom = Math.max(bottom, block.maxZ + margin);
   }
   const cols = Math.max(1, Math.ceil((right - left) / cell));
   const rows = Math.max(1, Math.ceil((bottom - top) / cell));
@@ -102,9 +103,11 @@ export function reflectionCells(blocks: readonly Facade[], shops?: ShopStreet) {
   const count = new Uint8Array(cols * rows);
   let overflow = 0;
   for (const b of blocks) {
+    if (b.residence && b.residence.part !== 'main') continue;
+    const reach = b.residence ? LOCAL.homeReach : margin;
     const address = profiles.addresses.get(b);
     const tower = b.kind === 'tower';
-    const selector = address === undefined ? Number(tower) : tower ? -address : address;
+    const selector = b.residence ? LOCAL.home : address === undefined ? Number(tower) : tower ? -address : address;
     const i0 = Math.floor((b.minX - left - reach) / cell);
     const i1 = Math.floor((b.maxX - left + reach) / cell);
     const j0 = Math.floor((b.minZ - top - reach) / cell);
@@ -254,7 +257,8 @@ vec3 localReflection(vec3 p, vec3 ray, vec3 fallback, float day, out float cover
     vec2 exitAt = max(t.xy, t.zw);
     float hit = max(entry.x, entry.y);
     float y = p.y + hit * ray.y;
-    if (hit > 0.6 && hit < nearest && hit < min(exitAt.x, exitAt.y) && y > 0.0 && y < style.x) {
+    float limit = style.w == ${LOCAL.home.toFixed(1)} ? ${LOCAL.homeReach.toFixed(1)} : reach;
+    if (hit > 0.6 && hit < nearest && hit < limit && hit < min(exitAt.x, exitAt.y) && y > 0.0 && y < style.x) {
       nearest = hit;
       facade = style;
       bounds = rect;
@@ -283,7 +287,8 @@ vec3 localReflection(vec3 p, vec3 ray, vec3 fallback, float day, out float cover
   if (abs(facade.w) > 1.0 && target.y < ${REFLECTED_SHOPS.maxHeight.toFixed(1)}) {
     result = reflectedShop(result, facade.w, bounds, face, target, day, warmth, footprint);
   }
-  coverage = 1.0 - smoothstep(${LOCAL.fade.toFixed(1)}, reach, nearest);
+  float limit = facade.w == ${LOCAL.home.toFixed(1)} ? ${LOCAL.homeReach.toFixed(1)} : reach;
+  coverage = 1.0 - smoothstep(limit - ${LOCAL.fade.toFixed(1)}, limit, nearest);
   return mix(fallback, result, coverage);
 }`;
 

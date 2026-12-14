@@ -1,3 +1,4 @@
+import { NEIGHBORHOOD_ROADS } from './neighborhoods.ts';
 import { LATIGO_LOTS, type OpeningLot } from './latigo-opening.ts';
 import type { Point, RoadLayout } from './roads.ts';
 
@@ -147,6 +148,7 @@ export const MALIBU: WorldMap = {
       halfWidth: 4.5,
       points: [[700, 530], [700, 600], [700, 700], [700, 790]],
     },
+    ...NEIGHBORHOOD_ROADS,
   ],
   shoreZ: 640,
   shoreWave: [12, 160],
@@ -169,7 +171,6 @@ export const MALIBU: WorldMap = {
     { x: -1100, z: -320, rx: 130, rz: 170, height: 58 },
     { x: -700, z: 140, rx: 110, rz: 70, height: 34 },
     { x: -960, z: 170, rx: 120, rz: 80, height: 42 },
-    { x: -1220, z: 230, rx: 80, rz: 110, height: 36 },
     { x: -495, z: -515, rx: 72, rz: 82, height: 42 },
     { x: -690, z: -505, rx: 105, rz: 92, height: 64 },
     { x: -970, z: -515, rx: 112, rz: 88, height: 74 },
@@ -179,11 +180,8 @@ export const MALIBU: WorldMap = {
     { x: -985, z: -255, rx: 75, rz: 70, height: 44 },
     { x: -1210, z: -210, rx: 75, rz: 82, height: 42 },
     { x: -535, z: 120, rx: 95, rz: 105, height: 38 },
-    { x: -545, z: 345, rx: 110, rz: 108, height: 34 },
-    { x: -790, z: 335, rx: 130, rz: 112, height: 44 },
-    { x: -1060, z: 365, rx: 125, rz: 108, height: 48 },
     { x: -835, z: 105, rx: 70, rz: 62, height: 32 },
-    { x: -1155, z: 105, rx: 52, rz: 55, height: 26 },
+    { x: -1218, z: 150, rx: 74, rz: 86, height: 30 },
     { x: 62, z: 7, rx: 16, rz: 9, height: 1.42 },
     { x: 139, z: 39, rx: 20, rz: 12, height: 1.84 },
     { x: -341, z: 202, rx: 19, rz: 13, height: 1.72 },

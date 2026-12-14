@@ -13,6 +13,7 @@ import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
 import { planStreetFurniture } from './street-furniture.ts';
+import { NEIGHBORHOOD } from './neighborhoods.ts';
 import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { binPadGrade, PLANTING, planTownPlanting, type TreeSpot, type Yard } from './town-planting.ts';
@@ -127,7 +128,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   if (world.blocks.some((block) => block.openingLot)) {
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
-  trees.push(...world.grocery?.trees ?? []);
+  trees.push(...world.grocery?.trees ?? [], ...world.houseLots.flatMap((lot) => lot.trees));
   const hydrants = planHydrants(world);
   const beachBarrels = planBeachBarrels(world);
   const beachSigns = planBeachSigns(world);
@@ -167,6 +168,13 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     if (lot.bin) obstacles.push(lot.bin);
   }
   obstacles.push(...world.grocery?.obstacles ?? []);
+  const [carWidth, carHeight, carLength] = NEIGHBORHOOD.carSize;
+  for (const { car } of world.houseLots) {
+    if (car) obstacles.push({ kind: 'fixture', x: car.x, y: 0, z: car.z, yaw: car.yaw, halfWidth: carWidth / 2, halfLength: carLength / 2, height: carHeight });
+  }
+  for (const { minX, maxX, minZ, maxZ, height } of world.houseLots.flatMap((lot) => lot.walls)) {
+    obstacles.push({ kind: 'fixture', x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2, height });
+  }
   const pier = planPier(world.roads);
   obstacles.push(...pier);
   const scenery = { pier, planting, beds, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };

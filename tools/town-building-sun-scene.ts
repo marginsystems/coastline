@@ -5,6 +5,7 @@ import { buildWorld } from '../sim/world/world.ts';
 import { BUILDING_SUN, BUILDING_SUN_DIRECTION, BUILDING_SUN_RIGHT, BUILDING_SUN_UP, buildingSunSource, isBuildingSunSource } from '../src/render/building-sun.ts';
 import { buildBeachfront } from '../src/world/open-world/beachfront.ts';
 import { buildLatigoFrontage } from '../src/world/open-world/latigo-frontage.ts';
+import { buildResidences } from '../src/world/open-world/residences.ts';
 import { streetProps } from '../src/world/open-world/street-props.ts';
 import { buildStorefronts } from '../src/world/open-world/storefronts.ts';
 import { buildTownBuildings } from '../src/world/open-world/town-buildings.ts';
@@ -20,6 +21,7 @@ async function capture() {
     garages: buildGarages(world).group,
     latigo: buildLatigoFrontage(world).group,
     beachfront: buildBeachfront(world).group,
+    neighborhoods: buildResidences(world).houses,
     imported: new THREE.Group(),
   };
   const loader = new GLTFLoader();

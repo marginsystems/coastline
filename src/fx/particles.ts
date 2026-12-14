@@ -1,3 +1,4 @@
+import { RELIEF_GLSL, RELIEF_UNIFORM } from '../render/relief.ts';
 import * as THREE from 'three';
 
 export interface ParticleSpawn {
@@ -68,14 +69,15 @@ export class Particles {
     this.geometry.setAttribute('aShape', this.shapes);
     this.geometry.instanceCount = 0;
     const material = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: options.map }, uAtlas: { value: options.atlasColumns ?? 1 } },
+      uniforms: { uRelief: RELIEF_UNIFORM, uMap: { value: options.map }, uAtlas: { value: options.atlasColumns ?? 1 } },
       transparent: true,
       depthWrite: false,
       blending: options.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      vertexShader: `attribute vec3 aCentre; attribute vec4 aColour; attribute vec3 aShape; uniform float uAtlas;
+      vertexShader: `${RELIEF_GLSL}attribute vec3 aCentre; attribute vec4 aColour; attribute vec3 aShape; uniform float uAtlas;
 varying vec2 vUv; varying vec4 vColour;
 void main(){
   vec4 view = modelViewMatrix * vec4(aCentre, 1.0);
+  view.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * vec4(aCentre, 1.0)).xz);
   float c = cos(aShape.y), s = sin(aShape.y);
   view.xy += vec2(position.x * c - position.y * s, position.x * s + position.y * c) * aShape.x;
   gl_Position = projectionMatrix * view;
