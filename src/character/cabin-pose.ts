@@ -17,7 +17,7 @@ export interface CabinVehicle {
 
 export const CABIN = {
   stepOver: { R: [0.04, 0.65], L: [0.42, 0.96] },
-  ankle: 0.092, sillLift: 0.232, exitStepLift: 0.165, pedalHeight: 0.345,
+  ankle: 0.092, sillLift: 0.188, exitStepLift: 0.165, pedalHeight: 0.345,
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
   outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.16,
   kneeHeight: 0.65, kneeZ: 0.72, exitKneeZ: 0.28, poleSpread: 0.25,
@@ -95,7 +95,7 @@ export function createCabinPose(model: THREE.Object3D) {
       pole.set(seat * CABIN.pedalX + sign * CABIN.footSpread, CABIN.pedalHeight, CABIN.pedalZ).applyQuaternion(yaw).add(origin);
       target.lerp(pole, step);
       target.y += (exiting ? CABIN.exitStepLift : CABIN.sillLift) * Math.sin(step * Math.PI);
-      const kneeDepth = exiting ? lerp(CABIN.exitKneeZ, CABIN.kneeZ, step) : CABIN.kneeZ;
+      const kneeDepth = lerp(CABIN.exitKneeZ, CABIN.kneeZ, step);
       pole.set(seat * lerp(CABIN.outsideFootX, CABIN.pedalX, step) + sign * CABIN.poleSpread, CABIN.kneeHeight, kneeDepth).applyQuaternion(yaw).add(origin);
       if (exiting && t < CABIN.exitBlend) {
         leg.upper.getWorldPosition(hip);

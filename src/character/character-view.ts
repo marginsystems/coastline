@@ -1,4 +1,5 @@
 import { createPoseInertia } from './pose-inertia.ts';
+import { createTransitionClips } from './transition-clips.ts';
 import { createActionLayers } from './action-layers.ts';
 import { actionBank } from './action-bank.ts';
 import { createPhonePose } from './phone-pose.ts';
@@ -63,30 +64,12 @@ export interface CharacterUpdateContext {
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = CABIN.bodyScale;
 const SWIM = { chin: 0.032, maxRise: 0.99, follow: 19, up: 0.005, down: 0.08 } as const;
-const AIR = {
-  takeoff: 0.28,
-  freeFall: 0.10,
-  riseThreshold: 1.2,
-  soft: 3.5,
-  hard: 10.2,
-  runningLand: 1.8,
-  standLandSeconds: 0.24,
-  runLandSeconds: 0.13,
-  blend: 18,
-} as const;
+const AIR = { takeoff: 0.28, freeFall: 0.10, riseThreshold: 1.2, soft: 3.5, hard: 10.2, runningLand: 1.8, standLandSeconds: 0.24, runLandSeconds: 0.13, blend: 18 } as const;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = {
-  idleSpeed: 0.14,
-  sprintSpeed: 5.4,
-  gaitDrivenAboveMove: 0.28,
-  directionalFade: 14,
-  baseFade: 13,
-  crouchFade: 3.6,
-  maxFrameTravel: 1.5,
-  travelTurnRate: 11,
-  aimTurnRate: 16,
-  combatHoldSeconds: 1.15,
-  minTravelYawSpeed: 0.2,
+  idleSpeed: 0.14, sprintSpeed: 5.4, gaitDrivenAboveMove: 0.28,
+  directionalFade: 14, baseFade: 13, crouchFade: 3.6, maxFrameTravel: 1.5,
+  travelTurnRate: 11, aimTurnRate: 16, combatHoldSeconds: 1.15, minTravelYawSpeed: 0.2,
 } as const;
 const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 14, entryRate: 13, gestureRate: 7.5 } as const;
 const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
@@ -152,6 +135,7 @@ export class CharacterRig {
   private readonly bench: ReturnType<typeof createBenchPose>;
   private readonly transfer: ReturnType<typeof createBedTransfer>;
   private readonly inertia: ReturnType<typeof createPoseInertia>;
+  private readonly transitions = createTransitionClips();
   private readonly layers: ReturnType<typeof createActionLayers>;
   private readonly actions: ReturnType<typeof actionBank>;
   private readonly life: ReturnType<typeof createLivingPose>;
@@ -469,6 +453,7 @@ export class CharacterRig {
     }
 
     const gesturing = gesture !== null || Object.hasOwn(GESTURE, this.lastDiscreteKey);
+    const tr = this.transitions.update({ dt, active: legsLead && !discreteClip && !gesture && !recovering && mode.kind === 'on-foot', snap, crouched: player.crouched, wishing: player.wishing, speed, bodyYaw: this.bodyYaw, useRiflePack });
     let gaitDriven = false;
     const gaitContact: Record<FootSide, boolean> = { L: true, R: true };
     const gaitSwing: Record<FootSide, number> = { L: -1, R: -1 };
@@ -540,7 +525,14 @@ export class CharacterRig {
         landWeight = Math.sin(Math.PI * u) * 0.42;
         addTarget(landAct, landWeight);
       }
-      const locoScale = 1 - landWeight;
+      const trAct = tr.clip && tr.weight > 0.01 && landWeight < 0.05 ? (moveMap.get(tr.clip) ?? this.actions.get(tr.clip)) : undefined;
+      const trWeight = trAct ? tr.weight : 0;
+      if (trAct) {
+        trAct.paused = true;
+        trAct.time = tr.phase * trAct.getClip().duration;
+        addTarget(trAct, trWeight);
+      }
+      const locoScale = Math.max(0, 1 - landWeight - trWeight);
       addTarget(moveMap.get(idleName) ?? this.actions.get(idleName) ?? this.actions.get('Idle_Loop'), (1 - moveWeight) * locoScale);
 
       if (orientToTravel) {
@@ -693,7 +685,7 @@ export class CharacterRig {
         lateral: this.stride.cycle.x,
         aimYaw: player.yaw,
         bodyYaw: this.bodyYaw,
-        idle: ((mode.kind === 'on-foot' || mode.kind === 'bench') && discreteClip === null && speed <= LOCOMOTION.idleSpeed) || standingUp > 0,
+        idle: (((mode.kind === 'on-foot' || mode.kind === 'bench') && discreteClip === null && speed <= LOCOMOTION.idleSpeed && !tr.turning && tr.weight <= 0.15) || standingUp > 0),
         gaitDriven,
         gaitContact,
         gaitSwing,
