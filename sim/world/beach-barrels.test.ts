@@ -5,11 +5,12 @@ import { createCar } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { BARREL_FALL, fallenBarrelPose } from './beach-barrels.ts';
 import { collideCar } from './drive.ts';
+import { LOOSE_PROPS } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
-test('upright beach barrels stop a slow coupe and keep their Rapier shape as they tip', async () => {
+test('upright beach barrels hold a touch and keep their Rapier shape as they tip', async () => {
   await RAPIER.init();
   const world = buildWorld(MALIBU);
   const body = { ...VEHICLES.coupe, yaw: 0 };
@@ -23,7 +24,7 @@ test('upright beach barrels stop a slow coupe and keep their Rapier shape as the
   const upright = { x: barrel.x - 0.6, y: barrel.y + barrel.height * 0.85, z: barrel.z };
   const physics = createRapierPhysics(RAPIER, world);
   try {
-    Object.assign(car, { x: barrel.x, z: barrel.z - 2, yaw: 0, vx: 0, vz: BARREL_FALL.breakSpeed - 1 });
+    Object.assign(car, { x: barrel.x, z: barrel.z - 2, yaw: 0, vx: 0, vz: LOOSE_PROPS.nudgeSpeed * 0.8 });
     collideCar(car, world, barrel.y);
     assert.ok(car.wallContact && car.vz <= 0);
     assert.equal(world.barrelFalls.size, 0);

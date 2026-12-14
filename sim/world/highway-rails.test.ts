@@ -31,12 +31,12 @@ test('all highway bays have solid faces and leave the coast crossing landing cle
   }
 });
 
-test('the guardrail stops a crawl and moves under a direct, fast, reverse or sideswiping strike', () => {
+test('the guardrail holds a touch and moves under a direct, fast, reverse or sideswiping strike', () => {
   const w = buildWorld(MALIBU);
   const rail = w.scenery.sidewalk.rails.find(r => Math.abs(r.prop.x - 558) < 2 && r.prop.z > 500)?.prop;
   assert.ok(rail);
   const nx = Math.cos(rail.yaw), nz = -Math.sin(rail.yaw);
-  for (const [speed, turn, slide] of [[0.6, 0, 0], [4, 0, 0], [42, 0, 0], [8, Math.PI, 0], [5, 0, 8]] as const) {
+  for (const [speed, turn, slide] of [[0.1, 0, 0], [4, 0, 0], [42, 0, 0], [8, Math.PI, 0], [5, 0, 8]] as const) {
     const car = createCar(w.loopTrack);
     Object.assign(car, { x: rail.x - nx * 2.24, z: rail.z - nz * 2.24, yaw: rail.yaw + Math.PI / 2 + turn,
       vx: nx * speed + nz * slide, vz: nz * speed - nx * slide });

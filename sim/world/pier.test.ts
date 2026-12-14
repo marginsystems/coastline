@@ -62,11 +62,11 @@ test('a lamp struck along the rail transfers momentum and the fallen bays lie fl
   assert.ok(tipped);
 });
 
-test('a rail stops a crawl and moves on a fast, direct, reversing or glancing strike', () => {
+test('a rail holds a touch and moves on a fast, direct, reversing or glancing strike', () => {
   const world = buildWorld(MALIBU);
   const rail = world.scenery.pier.find((p) => p.model === 'pier-rail' && p.x < 700 && p.z > 677);
   assert.ok(rail);
-  for (const [speed, yaw, slide] of [[0.7, -1, 0], [4, -1, 0], [42, -1, 0], [7, 1, 0], [4, -1, 6]] as const) {
+  for (const [speed, yaw, slide] of [[0.1, -1, 0], [4, -1, 0], [42, -1, 0], [7, 1, 0], [4, -1, 6]] as const) {
     const car = createCar(world.loopTrack);
     Object.assign(car, { x: rail.x + 2.29, z: rail.z, yaw: yaw * Math.PI / 2, vx: -speed, vz: slide });
     collideCar(car, world, 0);

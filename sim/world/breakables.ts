@@ -136,13 +136,16 @@ function snapFixture(world: World, car: CarState, source: Breakaway, push: Push)
   const mass = RELEASE_MASSES['kind' in source ? source.kind : 'street-lamp'];
   if (closing < (mass <= LOOSE_PROPS.postMass ? LOOSE_PROPS.nudgeSpeed : rule.breakSpeed)) return false;
   const carMass = VEHICLES[car.structure?.kind ?? 'coupe'].mass;
+  const share = carMass / (carMass + mass);
   const prop = releaseFixture(world, source, car.vx, car.vz, nx, nz, closing, carMass);
   const motion = world.looseMotions.get(prop);
   if (motion) {
-    motion.x -= nx * depth;
-    motion.z -= nz * depth;
+    motion.x -= nx * depth * share;
+    motion.z -= nz * depth * share;
     prop.release?.update(motion);
   }
+  car.x += nx * depth * (1 - share);
+  car.z += nz * depth * (1 - share);
   thud(car, hit, closing * rule.impactDamage);
   const lost = closing * (1 - rule.retainedSpeed);
   car.vx += nx * lost;

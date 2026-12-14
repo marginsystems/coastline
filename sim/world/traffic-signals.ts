@@ -20,7 +20,7 @@ export const SIGNAL_MAST = {
   lenses: [0, 1, 2],
   fallReach: 8,
   twistFraction: 0.72,
-  breakSpeed: 9.5,
+  breakSpeed: 7,
   retainedSpeed: 0.72,
   impactDamage: 0.5,
 } as const;

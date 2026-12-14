@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { createCar, IDLE_INPUT } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
-import { looseShapes, looseResting, looseTilt } from './loose-props.ts';
+import { LOOSE_PROPS, looseShapes, looseResting, looseTilt } from './loose-props.ts';
 import { stepBreakableProps } from './world.ts';
 import { CAFE_PATIO } from './cafe-patio.ts';
 import { collideCar, createAir, stepFreeCar } from './drive.ts';
@@ -40,7 +40,7 @@ test('the patio deck supports footsteps, shots and a coupe crossing its edge', a
   }
 });
 
-test('the Saltwater Grill bench stops the coupe and leaves its under-seat gap open', async () => {
+test('the Saltwater Grill bench holds a touch from the coupe and leaves its under-seat gap open', async () => {
   await RAPIER.init();
   const world = createWorld(), malibu = world.malibu;
   const cafe = malibu.scenery.cafePatios.find(({ index }) => index === 1);
@@ -49,7 +49,7 @@ test('the Saltwater Grill bench stops the coupe and leaves its under-seat gap op
   const edge = bench.z + bench.size[2] / 2;
   const car = createCar(malibu.loopTrack);
   const z = edge + VEHICLES.coupe.halfLength - 0.1;
-  Object.assign(car, { x: bench.x, z, yaw: Math.PI, vx: 0, vz: -0.6 });
+  Object.assign(car, { x: bench.x, z, yaw: Math.PI, vx: 0, vz: -LOOSE_PROPS.nudgeSpeed * 0.8 });
   collideCar(car, malibu, 0);
   assert.ok(car.wallContact && car.z >= edge + VEHICLES.coupe.halfLength - 0.001 && car.vz >= 0);
   assert.equal(malibu.looseMotions.size, 0);
@@ -104,7 +104,7 @@ test('a hard hit tears the Saltwater bench loose and moves the physical seat to 
   }
 });
 
-test('the Saltwater Grill table and planter keep the car outside their visible surfaces', () => {
+test('the Saltwater Grill table and planter are pushed clear of the car instead of standing inside it', () => {
   const { malibu } = createWorld();
   const parts = malibu.scenery.cafePatios.find(({ index }) => index === 1)?.parts;
   assert.ok(parts);
@@ -116,7 +116,9 @@ test('the Saltwater Grill table and planter keep the car outside their visible s
     const edge = part.x - part.size[0] / 2;
     Object.assign(car, { x: edge - VEHICLES.coupe.halfLength + 0.1, z: part.z, yaw: Math.PI / 2, vx: 5, vz: 0, wallContact: false });
     collideCar(car, malibu, 0);
-    assert.ok(car.x <= edge - VEHICLES.coupe.halfLength + 0.001 && car.vx < 5);
-    assert.ok(part.prop && malibu.looseMotions.has(part.prop));
+    const motion = part.prop && malibu.looseMotions.get(part.prop);
+    assert.ok(part.prop && motion && car.vx < 5 && car.vx > 4);
+    const nearest = Math.min(...looseShapes(part.prop, motion).map(({ bounds }) => bounds.minX));
+    assert.ok(nearest >= car.x + VEHICLES.coupe.halfLength - 0.001);
   }
 });

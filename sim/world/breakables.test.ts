@@ -448,6 +448,20 @@ test('a broken signal mast leaves no wall behind, while poles still cost speed b
   assert.ok(driveThrough(lone(town, sign), sign, 0, speed, 0).impact < 3);
 });
 
+test('a hydrant, lamp or signal mast clipped at city speed gives way instead of stopping the car', () => {
+  const town = buildWorld(MALIBU);
+  const speed = 36 / 3.6;
+  for (const kind of ['hydrant', 'signal-mast', 'street-lamp'] as const) {
+    const target = kind === 'street-lamp' ? town.lampPosts[0] : town.scenery.obstacles.find((obstacle) => obstacle.kind === kind);
+    assert.ok(target);
+    const world = kind === 'street-lamp' ? { ...lone(town), lampCells: town.lampCells } : lone(town, town.scenery.obstacles.find((obstacle) => obstacle === target));
+    for (const offset of [0, 0.75]) {
+      const hit = driveThrough(world, target, 0, speed, offset);
+      assert.ok(hit.slowest > speed * 0.5, `${kind} at ${offset} left ${hit.slowest}`);
+    }
+  }
+});
+
 test('a hard wall crash still wrecks the car and bends a wheel, while a scrape or a tap does not', () => {
   const town = buildWorld(MALIBU);
   const wall = town.blocks.find((block) => block.kind === 'garage');

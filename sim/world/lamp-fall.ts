@@ -4,7 +4,7 @@ import { orientedBox, rotationAxes } from './oriented-box.ts';
 import { TOWN_LAMPS, type TownLamp } from './town-fixtures.ts';
 
 export const LAMP_FALL = {
-  breakSpeed: 9,
+  breakSpeed: 6.5,
   retainedSpeed: 0.8,
   impactDamage: 0.45,
   initialRate: [1.3, 3] as const,
