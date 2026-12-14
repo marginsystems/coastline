@@ -205,6 +205,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     },
     repair() {
       current.damage.repair();
+      current.setWrecked?.(false);
       current.resetRide?.();
     },
     resetRide() {
