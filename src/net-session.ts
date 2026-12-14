@@ -18,6 +18,7 @@ import {
   type OwaWorldBaseline,
 } from '../net/owa-realtime.ts';
 import { CLOSE, createTicketCache, judgeDrop, RECONNECT, reconnectDelayMs, type DropVerdict } from '../net/reconnect.ts';
+import { createRemoteInterpTrack, stepRemoteInterp, type RemoteInterpTrack } from '../net/remote-interp.ts';
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
 export const NET_RAGDOLL = {
@@ -45,6 +46,8 @@ export const NET_STATUS = {
   reconnecting: 'RECONNECTING… · CLICK TO PLAY SOLO',
   replaced: 'PLAYING IN ANOTHER TAB · CLICK TO PLAY HERE',
   propHoldMs: 300,
+  reconnectGraceMs: 2500,
+  graceCoastDecay: 3.0,
 } as const;
 
 export function blendAngle(current: number, target: number, factor: number): number {
@@ -205,12 +208,15 @@ export function createNetSession(
   let replaced = false;
   let attempts = 0;
   let onlineAt = 0;
+  let droppedAt = 0;
   let retryTimer = 0;
   let lastPaint = 'cobalt';
   let lastLoadout = '';
   let lastVehicleKind: VehicleKind = 'coupe';
+  let lastPose: PoseUpdate | null = null;
   const tickets = createTicketCache(findOwaSession, Date.now);
   const remotes = new Map<string, RemoteActorView>();
+  const tracks = new Map<string, RemoteInterpTrack>();
   const eventHandlers: RemoteEventHandler[] = [];
   const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
 
@@ -226,7 +232,7 @@ export function createNetSession(
     onStatus(labelFor(), state === 'online');
   };
 
-  const dropLink = (): void => {
+  const dropLink = (preserveRemotes = false): void => {
     connectSeq++;
     window.clearTimeout(retryTimer);
     client?.close();
@@ -235,12 +241,35 @@ export function createNetSession(
     owaClient = null;
     onlineHumans = 1;
     wsBaselineSet = false;
-    remotes.clear();
+    if (!preserveRemotes) {
+      remotes.clear();
+      tracks.clear();
+    }
+  };
+
+  const onNetworkOnline = (): void => {
+    if (state !== 'connecting' || !resuming) return;
+    window.clearTimeout(retryTimer);
+    attempts = 0;
+    openLink(connectSeq);
+  };
+  let onlineListenerBound = false;
+  const bindOnlineListener = (): void => {
+    if (onlineListenerBound || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('online', onNetworkOnline);
+    onlineListenerBound = true;
+  };
+  const unbindOnlineListener = (): void => {
+    if (!onlineListenerBound || typeof window.removeEventListener !== 'function') return;
+    window.removeEventListener('online', onNetworkOnline);
+    onlineListenerBound = false;
   };
 
   const goOffline = (): void => {
-    dropLink();
+    dropLink(false);
+    unbindOnlineListener();
     resuming = false;
+    droppedAt = 0;
     state = 'offline';
     notify();
   };
@@ -251,9 +280,11 @@ export function createNetSession(
   };
 
   const retryLater = (verdict: DropVerdict): void => {
-    dropLink();
+    dropLink(true);
     resuming = true;
+    if (droppedAt === 0) droppedAt = Date.now();
     state = 'connecting';
+    bindOnlineListener();
     notify();
     const seq = connectSeq;
     retryTimer = window.setTimeout(() => {
@@ -282,6 +313,10 @@ export function createNetSession(
   const handleOnline = (): void => {
     state = 'online';
     onlineAt = Date.now();
+    droppedAt = 0;
+    if (owaClient && lastPose) {
+      owaClient.sendState(encodeOwaState(lastPose), lastPose.paint, lastLoadout || undefined, lastPose.vehicleKind);
+    }
     notify();
   };
 
@@ -389,6 +424,7 @@ export function createNetSession(
     dt: number,
     blend: number,
     notifyJoin: boolean,
+    interp?: { readonly seq: number; readonly serverTimeMs: number; readonly recvTimeMs: number; readonly nowMs: number; readonly rttMs: number },
   ): void => {
     let view = remotes.get(key);
     if (!view) {
@@ -418,6 +454,30 @@ export function createNetSession(
       remotes.set(key, view);
       if (notifyJoin) onPeerChange?.(name, true);
     }
+    if (interp) {
+      const interpSample = {
+        x: sample.x,
+        y: sample.y,
+        z: sample.z,
+        yaw: sample.yaw,
+        speed: sample.speed,
+        driving: sample.driving,
+        alive: sample.alive,
+        seq: interp.seq,
+        serverTimeMs: interp.serverTimeMs,
+        recvTimeMs: interp.recvTimeMs,
+      };
+      let track = tracks.get(key);
+      if (!track) {
+        track = createRemoteInterpTrack(interpSample);
+        tracks.set(key, track);
+      }
+      const tracked = stepRemoteInterp(track, interpSample, interp.nowMs, dt, interp.rttMs);
+      stepRemotePose(view, { ...sample, x: tracked.x, y: tracked.y, z: tracked.z, yaw: tracked.yaw }, dt, 1);
+      view.player.vx = tracked.vx;
+      view.player.vz = tracked.vz;
+      return;
+    }
     stepRemotePose(view, sample, dt, blend);
   };
 
@@ -438,6 +498,7 @@ export function createNetSession(
       if (client && state === 'online') client.sendInput(frame);
     },
     sendPose(pose, loadout) {
+      lastPose = pose;
       lastPaint = pose.paint;
       if (loadout !== undefined) lastLoadout = loadout;
       if (pose.vehicleKind !== undefined) lastVehicleKind = pose.vehicleKind;
@@ -461,11 +522,29 @@ export function createNetSession(
       return state && state.length >= OWA_RT.stateLen ? decodeOwaState(state) : null;
     },
     remoteActors(dt) {
-      if (state !== 'online') return [];
+      if (state !== 'online') {
+        if (state === 'connecting' && resuming && droppedAt > 0 && Date.now() - droppedAt < NET_STATUS.reconnectGraceMs && remotes.size > 0) {
+          const decay = Math.exp(-NET_STATUS.graceCoastDecay * dt);
+          for (const view of remotes.values()) {
+            view.player.x += view.player.vx * dt;
+            view.player.z += view.player.vz * dt;
+            view.player.vx *= decay;
+            view.player.vz *= decay;
+          }
+          return Array.from(remotes.values());
+        }
+        if (remotes.size > 0) {
+          remotes.clear();
+          tracks.clear();
+        }
+        return [];
+      }
+      const nowMs = performance.now();
       const blend = 1 - Math.exp(-NET_BLEND.rate * dt);
       const seen = new Set<string>();
       const hasFeed = owaClient ? owaClient.connected : Boolean(client && client.latest);
       if (owaClient && owaClient.connected) {
+        const rttMs = owaClient.rttMs;
         for (const r of owaClient.remotes.values()) {
           if (r.state.length < OWA_RT.stateLen) continue;
           const key = `owa:${r.id}`;
@@ -483,6 +562,7 @@ export function createNetSession(
               loadout: decodeRemoteLoadout(r.loadout, r.paint),
             },
             dt, blend, false,
+            { seq: r.snapSeq, serverTimeMs: r.lastServerTimeMs, recvTimeMs: r.lastSnapAtMs, nowMs, rttMs },
           );
         }
         const total = owaClient.remotes.size + 1;
@@ -518,6 +598,7 @@ export function createNetSession(
         for (const [key, view] of remotes) {
           if (!seen.has(key)) {
             remotes.delete(key);
+            tracks.delete(key);
             if (!owaClient && wsBaselineSet) onPeerChange?.(view.name, false);
           }
         }
