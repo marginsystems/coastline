@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { contourGeometry } from '../../render/contour.ts';
 import { viewKey } from './instance-views.ts';
 
-const RIBBON = { triangles: 112, pad: 0.45 } as const;
+const RIBBON = { triangles: 112, pad: 0.45, slackMetres: 12 } as const;
 
 interface RibbonPack {
   readonly index: THREE.BufferAttribute;
   readonly shown: Uint8Array;
+  count: number;
 }
 
 export function ribbonView(mesh: THREE.Mesh) {
@@ -30,12 +31,27 @@ export function ribbonView(mesh: THREE.Mesh) {
     const key = viewKey(camera);
     const known = packs.get(key);
     if (known) return known;
-    const fresh = { index: new THREE.BufferAttribute(source.slice(), 1), shown: new Uint8Array(ranges.length) };
+    const fresh = { index: new THREE.BufferAttribute(source.slice(), 1), shown: new Uint8Array(ranges.length), count: 0 };
     fresh.index.setUsage(THREE.DynamicDrawUsage);
     packs.set(key, fresh);
     return fresh;
   };
-  const clip = new THREE.Matrix4(), eye = new THREE.Frustum();
+  const clip = new THREE.Matrix4(), eye = new THREE.Frustum(), slack = new THREE.Box3();
+  const repack = (pack: RibbonPack): void => {
+    let count = 0, changedFrom = -1;
+    for (const [i, { box, values }] of ranges.entries()) {
+      const shown = eye.intersectsBox(slack.copy(box).expandByScalar(RIBBON.slackMetres)) ? 1 : 0;
+      if (changedFrom < 0 && pack.shown[i] !== shown) changedFrom = count;
+      pack.shown[i] = shown;
+      if (!shown) continue;
+      if (changedFrom >= 0) pack.index.array.set(values, count);
+      count += values.length;
+    }
+    pack.count = count;
+    if (changedFrom < 0 || count <= changedFrom) return;
+    pack.index.addUpdateRange(changedFrom, count - changedFrom);
+    pack.index.needsUpdate = true;
+  };
   const before = mesh.onBeforeRender, after = mesh.onAfterRender;
   let active: THREE.BufferAttribute | null = null;
   function restore() {
@@ -53,19 +69,16 @@ export function ribbonView(mesh: THREE.Mesh) {
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
     eye.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
     const pack = packFor(camera);
-    let count = 0, changedFrom = -1;
-    for (const [i, { box, values }] of ranges.entries()) {
-      const shown = eye.intersectsBox(box) ? 1 : 0;
-      if (changedFrom < 0 && pack.shown[i] !== shown) changedFrom = count;
-      pack.shown[i] = shown;
-      if (!shown) continue;
-      if (changedFrom >= 0) pack.index.array.set(values, count);
-      count += values.length;
+    let seen = false, missing = false;
+    for (const [i, { box }] of ranges.entries()) {
+      if (!eye.intersectsBox(box)) continue;
+      seen = true;
+      if (pack.shown[i] === 1) continue;
+      missing = true;
+      break;
     }
-    if (changedFrom >= 0 && count > changedFrom) {
-      pack.index.addUpdateRange(changedFrom, count - changedFrom);
-      pack.index.needsUpdate = true;
-    }
+    if (missing) repack(pack);
+    const count = seen ? pack.count : 0;
     if (count === source.length) return;
     active = pack.index;
     geometry.setIndex(pack.index);

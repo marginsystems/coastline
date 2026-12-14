@@ -5,10 +5,10 @@ import { ribbonView } from './ribbon-view.ts';
 
 const STRIP = { triangles: 224, positions: [-100, 0, 100], end: 50 } as const;
 
-function batch() {
+function batch(at: readonly number[] = STRIP.positions) {
   const geometry = new THREE.BufferGeometry();
   const coordinates: number[] = [], indices: number[] = [];
-  for (const x of STRIP.positions) {
+  for (const x of at) {
     const base = coordinates.length / 3;
     coordinates.push(x - 1, -1, 0, x + 1, -1, 0, x, 1, 0);
     for (let i = 0; i < STRIP.triangles; i++) indices.push(base, base + 1, base + 2);
@@ -80,6 +80,35 @@ test('a still view uploads nothing and a changed view uploads from the first cha
   begin(100);
   assert.ok(view.version > settled);
   assert.deepEqual(view.updateRanges, [{ start: 0, count: STRIP.triangles * 3 }]);
+  end();
+});
+
+test('moving a few metres draws every visible range without another upload, and going further repacks', () => {
+  const { mesh, geometry, begin, end } = batch([-40, 0, 12, 40]);
+  assert.ok(ribbonView(mesh));
+  const drawn = () => {
+    const { index, drawRange } = geometry;
+    assert.ok(index);
+    return new Set(Array.from({ length: Math.min(drawRange.count, index.count) / 3 }, (_, i) => Math.floor(index.getX(i * 3) / 3)));
+  };
+  begin(0);
+  const view = geometry.index;
+  assert.ok(view);
+  assert.deepEqual([...drawn()], [1, 2]);
+  end();
+  const settled = view.version;
+  for (const x of [3, 9, 12, 4, 0]) {
+    begin(x);
+    assert.deepEqual([...drawn()], [1, 2]);
+    end();
+  }
+  assert.equal(view.version, settled);
+  begin(38);
+  assert.ok(drawn().has(3));
+  assert.ok(view.version > settled);
+  end();
+  begin(-40);
+  assert.deepEqual([...drawn()], [0]);
   end();
 });
 
