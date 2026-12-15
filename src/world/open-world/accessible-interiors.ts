@@ -3,6 +3,7 @@ import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
+import { buildShopInteriorViews } from './shop-interior-views.ts';
 import { buildStandaloneInteriorViews } from './standalone-interior-views.ts';
 
 export interface AccessibleInteriorsView {
@@ -18,11 +19,13 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   const doors = buildDoorViews(world.doors, world.storefronts, world.looseMotions);
   const homes = buildHomeInteriorViews(world);
   const standalones = buildStandaloneInteriorViews(world);
-  group.add(doors.group, homes.group, standalones.group);
+  const shops = buildShopInteriorViews(world);
+  group.add(doors.group, homes.group, standalones.group, shops.group);
   return {
     group,
     update(x, z) {
       doors.update(x, z);
+      shops.update(x, z);
     },
     shelter(x, y, z) {
       return isUnderRoof(world, x, y, z) ? 1 : 0;
@@ -31,6 +34,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       doors.dispose();
       homes.dispose();
       standalones.dispose();
+      shops.dispose();
     },
   };
 }

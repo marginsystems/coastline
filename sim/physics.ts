@@ -515,7 +515,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
         }
         const hy = Math.max(0.03, (s.maxY - s.minY) * 0.5);
         c.setEnabled(true);
-        if (entry.def.kind === 'rollup') {
+        if (entry.def.kind === 'rollup' || entry.def.kind === 'sliding') {
           c.setHalfExtents({ x: Math.max(0.03, s.halfX), y: hy, z: Math.max(0.03, s.halfZ) });
         }
         c.setTranslation({ x: s.x, y: (s.minY + s.maxY) * 0.5, z: s.z });

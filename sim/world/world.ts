@@ -1,9 +1,7 @@
 import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
-import { pushOutOfDoors, type DoorRegistry } from './doors.ts';
-import type { GarageInteriorLayout } from './garage-interior.ts';
-import type { LatigoInteriorLayout } from './latigo-interior.ts';
-import type { StandaloneInterior } from './standalone-interiors.ts';
-import { attachStandDoors, buildWorldInteriors, interiorRoomFor, isDoorSkipped } from './world-doors.ts';
+import { pushOutOfDoors } from './doors.ts';
+import { planTowerGeometry } from './tower-tiers.ts';
+import { attachStandDoors, buildWorldInteriors, interiorRoomFor, isDoorSkipped, type WorldInteriorData } from './world-doors.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -75,7 +73,7 @@ interface OverpassSupport {
 
 export type Surface = 'road' | 'sand' | 'grass' | 'water';
 
-export interface WorldLayout {
+export interface WorldLayout extends WorldInteriorData {
   readonly map: WorldMap;
   readonly roads: readonly Road[];
   readonly index: RoadIndex;
@@ -102,12 +100,6 @@ export interface WorldLayout {
   readonly grocery?: GroceryPlan;
   readonly houseLots: readonly HouseLot[];
   readonly structures: WorldStructures;
-  readonly doors: DoorRegistry;
-  readonly homeSolids: ReadonlyMap<Block, readonly BuildingSolid[]>;
-  readonly latigoCoffee: LatigoInteriorLayout | null;
-  readonly latigoInteriors: ReadonlyMap<Block, LatigoInteriorLayout>;
-  readonly garageInteriors: ReadonlyMap<Block, GarageInteriorLayout>;
-  readonly standaloneInteriors: ReadonlyMap<Block, StandaloneInterior>;
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -443,8 +435,9 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
-  const interiors = buildWorldInteriors(baseLayout);
-  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout, interiors.interiorRamps) };
+  const towers = planTowerGeometry(baseLayout);
+  const interiors = buildWorldInteriors(baseLayout, towers);
+  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout, interiors.interiorRamps, interiors.interiorSolids, towers) };
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, doors: attachStandDoors(layout.doors, scenery.stands), scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),

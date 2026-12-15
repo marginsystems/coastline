@@ -281,9 +281,11 @@ function addViaductColliders(roads: readonly Road[], solids: OrientedSolid[], ra
 export function buildWorldStructures(
   world: Pick<WorldLayout, 'blocks' | 'index' | 'hospitals' | 'storefronts' | 'homes' | 'facades' | 'houseLots' | 'roads' | 'map' | 'grocery'>,
   extraRamps: readonly SlopedRamp[] = [],
+  extraSolids: readonly OrientedSolid[] = [],
+  existingTowers?: TowerGeometryPlan,
 ): WorldStructures {
-  const towers = planTowerGeometry(world);
-  const solids: OrientedSolid[] = [];
+  const towers = existingTowers ?? planTowerGeometry(world);
+  const solids: OrientedSolid[] = [...extraSolids];
   const roofs: RoofPrism[] = [];
   const ramps: SlopedRamp[] = [...extraRamps];
   addProceduralRoofs(world, roofs);
@@ -471,7 +473,7 @@ export function blockedByStructures(
 }
 
 export function structureSurfaceBelow(
-  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'structures' | 'grocery'>,
+  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors' | 'structures' | 'grocery'>,
   nearBlocks: readonly number[],
   x: number,
   y: number,

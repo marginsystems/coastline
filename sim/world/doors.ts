@@ -234,17 +234,19 @@ export function doorSolids(door: DoorDef, state: DoorState): readonly OrientedSo
   if (door.kind === 'sliding') {
     if (door.doubleLeaf) {
       const leafW = door.width * 0.5;
-      const slide = eased * leafW * DOOR_SPEC.slideShare;
-      const left = toWorld(-leafW * 0.5 - slide, 0);
-      const right = toWorld(leafW * 0.5 + slide, 0);
+      const exposed = Math.max(0.06, leafW * (1 - eased * DOOR_SPEC.slideShare));
+      const offset = leafW - exposed * 0.5;
+      const left = toWorld(-offset, 0);
+      const right = toWorld(offset, 0);
       return [
-        orientedSolid(left.x, left.z, door.yaw, leafW, door.thickness, door.y, door.y + door.height),
-        orientedSolid(right.x, right.z, door.yaw, leafW, door.thickness, door.y, door.y + door.height),
+        orientedSolid(left.x, left.z, door.yaw, exposed, door.thickness, door.y, door.y + door.height),
+        orientedSolid(right.x, right.z, door.yaw, exposed, door.thickness, door.y, door.y + door.height),
       ];
     }
-    const slide = door.hingeSide * eased * door.width * DOOR_SPEC.slideShare;
-    const center = toWorld(slide, 0);
-    return [orientedSolid(center.x, center.z, door.yaw, door.width, door.thickness, door.y, door.y + door.height)];
+    const exposed = Math.max(0.06, door.width * (1 - eased * DOOR_SPEC.slideShare));
+    const offset = door.hingeSide * (door.width * 0.5 - exposed * 0.5);
+    const center = toWorld(offset, 0);
+    return [orientedSolid(center.x, center.z, door.yaw, exposed, door.thickness, door.y, door.y + door.height)];
   }
 
   const angle = doorAngle(door, state.open);
