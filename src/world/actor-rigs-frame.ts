@@ -106,6 +106,9 @@ export interface ActorRigsUpdateArgs {
   readonly steps: number;
   readonly groundProbe: GroundProbe;
   readonly rigVisibility: RigVisibility;
+  readonly ambientWetness?: number;
+  readonly heroShelter?: number;
+  readonly shelterAt?: (x: number, y: number, z: number) => number;
 }
 
 export function updateActorRigs(args: ActorRigsUpdateArgs): void {
@@ -127,6 +130,12 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       if (hit) return hit;
     }
     return null;
+  };
+  const ambientWetness = args.ambientWetness ?? 0;
+  const wetnessFor = (p: PlayerState, isHero: boolean) => {
+    if (ambientWetness <= 0) return 0;
+    const s = isHero ? (args.heroShelter ?? 0) : (args.shelterAt ? args.shelterAt(p.x, p.y, p.z) : 0);
+    return ambientWetness * (1 - Math.max(0, Math.min(1, s)));
   };
   const surface = (p: PlayerState) => p.swimming
     ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x))
@@ -156,6 +165,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
       obstacle,
+      wetness: wetnessFor(h === primary ? args.presented : h.player, h === primary),
     });
   }
   let spawnedThisFrame = false;
@@ -187,6 +197,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       consuming: false,
       steerAngle: 0,
       ground: args.groundProbe,
+      obstacle,
+      wetness: wetnessFor(b.player, false),
       skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(b.player),
     });
@@ -210,6 +222,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       consuming: false,
       steerAngle: remote.steer,
       ground: args.groundProbe,
+      obstacle,
+      wetness: wetnessFor(remote.player, false),
       skipFootIk: distantRig(remote.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(remote.player),
       useReportedMotion: true,

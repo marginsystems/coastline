@@ -6,7 +6,7 @@ import { clamp } from './math.ts';
 import { buildPieceBox, damageBuildPiece, rayHitsBuildPiece, type BuildPiece, type BuildState } from './building.ts';
 import { activeWeapon, type Inventory } from './inventory.ts';
 import { dropEliminationLoot, type LootState, type LootWorldQuery } from './loot.ts';
-import { launchPlayerRagdoll, type PlayerState } from './player.ts';
+import { launchPlayerRagdoll, type HitDir, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { ThrowableKind } from './throwables.ts';
 import type { TransmissionMode } from './manual-drive.ts';
@@ -180,6 +180,19 @@ export function rayHitsVehicleOBB(o: Vec3, d: Vec3, maxDist: number, vx: number,
   return tMin >= 0.05 && tMin < maxDist ? tMin : null;
 }
 
+function hitDirectionFrom(yaw: number, targetX: number, targetZ: number, fromX?: number, fromZ?: number): HitDir {
+  if (fromX === undefined || fromZ === undefined) return 'front';
+  const dx = fromX - targetX;
+  const dz = fromZ - targetZ;
+  if (dx * dx + dz * dz < 1e-6) return 'front';
+  const s = M.sin(yaw);
+  const c = M.cos(yaw);
+  const fwd = dx * s + dz * c;
+  const right = -dx * c + dz * s;
+  if (Math.abs(fwd) >= Math.abs(right)) return fwd >= 0 ? 'front' : 'back';
+  return right >= 0 ? 'right' : 'left';
+}
+
 export function applyCombatDamage(
   shooterId: number,
   shooterName: string,
@@ -201,6 +214,14 @@ export function applyCombatDamage(
   const p = target.player;
   if (!p.alive || p.recovery > 0 || amount <= 0) return { shieldHit: false, shieldBroken: false, killed: false };
   p.gesture = null;
+  p.lastHit = {
+    dir: hitDirectionFrom(p.yaw, p.x, p.z, fromX, fromZ),
+    headshot,
+    seq: (p.lastHit?.seq ?? 0) + 1,
+    running: M.hypot(p.vx, p.vz) > 2.2,
+    crouched: p.crouched,
+    heavy: amount >= 70 || weaponLabel === 'Shotgun' || weaponLabel === 'Sniper',
+  };
   const shieldBefore = p.shield;
   const hpBefore = p.hp;
   let remaining = amount;

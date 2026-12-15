@@ -8,7 +8,12 @@ const SINGLE = new Set([
   'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', 'Death01',
   'jump_start', 'jump_land', 'jump_run', 'rifle_jump_start', 'rifle_jump_land', 'rifle_equip', 'rifle_holster',
   'get_up', 'car_sit_enter', 'car_sit_exit', 'crouch_enter', 'crouch_exit', 'rifle_crouch_enter', 'rifle_crouch_exit',
-  'turn180_l', 'turn180_r', 'rifle_walk_stop',
+  'turn180_l', 'turn180_r', 'rifle_walk_stop', 'rifle_back_run_stop', 'rifle_back_walk_stop',
+  'land_soft', 'land_hard', 'land_run', 'land_roll', 'vault_low', 'vault_box',
+  'chest_open', 'drink_heal', 'hammer_swing',
+  'hit_front', 'hit_back', 'hit_left', 'hit_right', 'rifle_hit_front', 'rifle_hit_left', 'rifle_hit_crouch',
+  'death_front', 'death_back', 'death_right', 'death_headshot', 'death_headshot_back',
+  'death_crouch_head', 'death_flying_back', 'death_run_fall',
 ]);
 const TORSO = /^DEF-(spine|neck|head|shoulder|upper_arm|forearm|hand)/;
 

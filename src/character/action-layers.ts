@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
-import type { PlayerState } from '../../sim/player.ts';
+import type { HitDir, PlayerState } from '../../sim/player.ts';
 import type { WeaponId } from '../../sim/weapons.ts';
 import type { actionBank } from './action-bank.ts';
+import { selectHitFlinchClip } from './combat-pose.ts';
 
 const LAYER = {
-  flinch: 0.31, hitWeight: 0.64, swap: 0.33, reach: 0.56, aimWeight: 0.24, arms: 0.74,
+  flinch: 0.34, hitWeight: 0.68, swap: 0.33, reach: 0.56, aimWeight: 0.28, arms: 0.74,
   watchAfter: 6.5, lookWeight: 0.65, wake: 0.38, quiet: 0.18, seat: 0.98,
 } as const;
 
@@ -12,6 +13,8 @@ type Add = (act: THREE.AnimationAction | undefined, weight: number) => void;
 
 export function createActionLayers(bank: ReturnType<typeof actionBank>) {
   let health = 0, left = true, hit = 0, swap = 0, rest = 0;
+  let lastHitSeq = 0;
+  let hitDir: HitDir = 'front';
   let previous: WeaponId | null | undefined;
   return (dt: number, player: PlayerState, weapon: WeaponId | null, engaged: boolean, phone: boolean,
     free: boolean, velocity: number, add: Add) => {
@@ -23,10 +26,14 @@ export function createActionLayers(bank: ReturnType<typeof actionBank>) {
       add(act, weight);
     };
     const vitality = player.hp + player.shield;
-    if (free && health > vitality) {
+    const hitSeq = player.lastHit?.seq ?? 0;
+    const hitNew = hitSeq > 0 && hitSeq !== lastHitSeq;
+    if (free && (hitNew || health > vitality)) {
       left = !left;
+      hitDir = hitNew && player.lastHit ? player.lastHit.dir : (left ? 'left' : 'right');
       hit = LAYER.flinch;
     }
+    lastHitSeq = hitSeq;
     if (previous !== undefined && previous !== weapon && !engaged) swap = LAYER.swap;
     previous = weapon;
     health = vitality;
@@ -50,7 +57,10 @@ export function createActionLayers(bank: ReturnType<typeof actionBank>) {
         overlay('pickup_table_arms', LAYER.reach, weapon ? u : 1 - u);
       }
     }
-    if (hit > 0) overlay(left ? 'hit_shoulder_l_torso' : 'hit_shoulder_r_torso', engaged ? LAYER.aimWeight : LAYER.hitWeight, 1 - hit / LAYER.flinch);
+    if (hit > 0) {
+      const flinchClip = selectHitFlinchClip(hitDir, weapon !== null, player.crouched, (n) => bank.has(n));
+      overlay(flinchClip, engaged ? LAYER.aimWeight : LAYER.hitWeight, 1 - hit / LAYER.flinch);
+    }
     rest = player.mode.kind === 'on-foot' && !player.crouched && !weapon && !phone && velocity < LAYER.quiet ? rest + dt : 0;
     if (rest > LAYER.watchAfter) {
       const look = bank.get('idle_lookaround_loop_torso');

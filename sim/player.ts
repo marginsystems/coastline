@@ -44,6 +44,10 @@ export const MOVE = {
   mantleMaxHeight: 1.48,
   mantleMinHeight: 0.48,
   mantleDuration: 0.46,
+  vaultMaxHeight: 1.05,
+  vaultDuration: 0.36,
+  vaultClearDist: 1.42,
+  vaultPeakLift: 0.16,
   mantleProbeDist: 0.78,
   mantleProbeBottomLift: 0.22,
   mantleClearTopLift: 0.08,
@@ -99,6 +103,17 @@ export type PlayerMode =
 
 export type ChuteMode = 'none' | 'dive' | 'open';
 
+export type HitDir = 'front' | 'back' | 'left' | 'right';
+
+export interface HitReaction {
+  readonly dir: HitDir;
+  readonly headshot: boolean;
+  readonly seq: number;
+  readonly running: boolean;
+  readonly crouched: boolean;
+  readonly heavy: boolean;
+}
+
 export interface MantleState {
   t: number;
   readonly dur: number;
@@ -111,6 +126,8 @@ export interface MantleState {
   readonly dx: number;
   readonly dz: number;
   readonly rise: number;
+  readonly vault?: boolean;
+  readonly peakY?: number;
 }
 
 export interface RagdollState {
@@ -156,6 +173,7 @@ export interface PlayerState {
   hp: number;
   shield: number;
   alive: boolean;
+  lastHit?: HitReaction;
   mode: PlayerMode;
 }
 
@@ -192,6 +210,7 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
   p.landSpeed = 0;
   p.mantle = null;
   p.ragdoll = null;
+  p.lastHit = undefined;
   p.platform = undefined;
   p.chute = dropIn ? 'dive' : 'none';
   p.chuteLocked = false;
@@ -368,13 +387,22 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     const m = p.mantle;
     m.t += dt;
     const u = clamp(m.t / m.dur, 0, 1);
-    const riseU = clamp(u / 0.62, 0, 1);
-    const riseEase = 1 - (1 - riseU) * (1 - riseU) * (1 - riseU);
-    const fwdU = clamp((u - 0.42) / 0.58, 0, 1);
-    const fwdEase = fwdU * fwdU * (3 - 2 * fwdU);
-    p.x = m.startX + (m.endX - m.startX) * fwdEase;
-    p.z = m.startZ + (m.endZ - m.startZ) * fwdEase;
-    p.y = m.startY + (m.endY - m.startY) * riseEase;
+    if (m.peakY !== undefined) {
+      const fwdEase = u * u * (3 - 2 * u);
+      const baseY = m.startY + (m.endY - m.startY) * u;
+      const midBase = (m.startY + m.endY) * 0.5;
+      p.x = m.startX + (m.endX - m.startX) * fwdEase;
+      p.z = m.startZ + (m.endZ - m.startZ) * fwdEase;
+      p.y = baseY + Math.max(0, m.peakY - midBase) * M.sin(u * M.PI);
+    } else {
+      const riseU = clamp(u / 0.62, 0, 1);
+      const riseEase = 1 - (1 - riseU) * (1 - riseU) * (1 - riseU);
+      const fwdU = clamp((u - 0.42) / 0.58, 0, 1);
+      const fwdEase = fwdU * fwdU * (3 - 2 * fwdU);
+      p.x = m.startX + (m.endX - m.startX) * fwdEase;
+      p.z = m.startZ + (m.endZ - m.startZ) * fwdEase;
+      p.y = m.startY + (m.endY - m.startY) * riseEase;
+    }
     p.vx = 0;
     p.vy = 0;
     p.vz = 0;
@@ -514,18 +542,36 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     if (obstacle) {
       const climb = obstacle.maxY - p.y;
       if (climb >= MOVE.mantleMinHeight && climb <= MOVE.mantleMaxHeight && !world.blockedAt(probeX, obstacle.maxY + MOVE.mantleClearTopLift, probeZ, MOVE.standHeight)) {
+        const isVault = climb <= MOVE.vaultMaxHeight;
+        let endX = probeX;
+        let endY = obstacle.maxY;
+        let endZ = probeZ;
+        let peakY: number | undefined;
+        if (isVault) {
+          const farX = p.x + sinY * MOVE.vaultClearDist;
+          const farZ = p.z + cosY * MOVE.vaultClearDist;
+          const farFloor = world.groundAt(farX, farZ);
+          if (farFloor < obstacle.maxY - 0.15 && !world.blockedAt(farX, farFloor + MOVE.mantleClearTopLift, farZ, MOVE.standHeight)) {
+            endX = farX;
+            endY = farFloor;
+            endZ = farZ;
+            peakY = obstacle.maxY + MOVE.vaultPeakLift;
+          }
+        }
         p.mantle = {
           t: 0,
-          dur: MOVE.mantleDuration,
+          dur: isVault ? MOVE.vaultDuration : MOVE.mantleDuration,
           startX: p.x,
           startY: p.y,
           startZ: p.z,
-          endX: probeX,
-          endY: obstacle.maxY,
-          endZ: probeZ,
+          endX,
+          endY,
+          endZ,
           dx: sinY,
           dz: cosY,
           rise: climb,
+          vault: isVault,
+          ...(peakY !== undefined ? { peakY } : {}),
         };
         p.jumpBuf = 0;
         p.sliding = false;

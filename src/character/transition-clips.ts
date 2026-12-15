@@ -167,6 +167,7 @@ export function createTransitionClips(): TransitionClips {
         }
       }
 
+      const backward = I.useRiflePack && !I.orientToTravel && I.moveYaw !== undefined && Math.abs(wrapAngle(I.moveYaw - I.bodyYaw)) > 2.15;
       if (I.wishing) {
         stopTimer = 0;
         stopClip = null;
@@ -181,14 +182,14 @@ export function createTransitionClips(): TransitionClips {
         startClip = null;
         if (I.speed < 0.14) idleTime += I.dt;
         if (!I.crouched && stopTimer <= 0 && peakSpeed >= T.stopTriggerPeak && I.speed <= T.stopTriggerBelow) {
-          stopClip = I.useRiflePack ? 'rifle_stop_F' : 'runStop';
+          stopClip = I.useRiflePack ? (backward ? 'rifle_back_run_stop' : 'rifle_stop_F') : 'runStop';
           stopDuration = T.stopDuration;
           stopWeight = T.stopMaxWeight;
           stopWindow = T.stopClipWindow;
           stopTimer = stopDuration;
           peakSpeed = 0;
         } else if (!I.crouched && stopTimer <= 0 && peakSpeed >= T.walkMemorySpeed && peakSpeed < T.stopTriggerPeak && I.speed <= T.walkStopBelow) {
-          stopClip = I.useRiflePack ? 'rifle_walk_stop' : 'walkStop';
+          stopClip = I.useRiflePack ? (backward ? 'rifle_back_walk_stop' : 'rifle_walk_stop') : 'walkStop';
           stopDuration = T.walkStopDuration;
           stopWeight = T.walkStopMaxWeight;
           stopWindow = T.walkStopClipWindow;

@@ -552,6 +552,7 @@ export interface OpenWorldVenue {
   readonly activity: TownActivity;
   readonly storefrontRainRoofs: readonly BuildingSolid[];
   storefrontShelter(x: number, y: number, z: number): number;
+  shelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number): number;
   daylight(): number;
@@ -708,6 +709,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     venue, world, activity,
     storefrontRainRoofs: storefronts.rainRoofs,
     storefrontShelter: storefronts.shelter,
+    shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);

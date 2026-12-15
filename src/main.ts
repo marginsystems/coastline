@@ -698,6 +698,9 @@ async function boot(): Promise<void> {
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
       sceneShown, elapsed, dt, steps, groundProbe, rigVisibility,
+      ambientWetness: Math.max(atmo.rain, atmo.wetness * 0.55),
+      heroShelter: shelter,
+      shelterAt: openWorld.shelter,
     });
     footMotion.update({
       onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
