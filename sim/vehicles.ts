@@ -5,7 +5,8 @@ import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from '
 import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import type { CarTune } from './tuning.ts';
-import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
+import { stepUfoFlight } from './ufo-flight.ts';
+import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleSeatLayout, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { curbHeightAt } from './world/street-edge.ts';
@@ -126,7 +127,8 @@ export function swapVehicleClass(vehicle: Vehicle, kind: PlayerVehicleId, world:
 }
 
 export function driverSeatWorld(vehicle: Vehicle): { readonly x: number; readonly y: number; readonly z: number } {
-  return carLocalToWorld(vehicle.car, vehicle.air.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
+  const seat = vehicleSeatLayout(vehicle.kind);
+  return carLocalToWorld(vehicle.car, vehicle.air.y, seat.seatX, seat.seatY, seat.seatZ);
 }
 
 export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Vehicle[] {
@@ -196,6 +198,10 @@ export function stepVehicle(
     : normal;
   if (vehicle.kind === 'jet') {
     stepJetFlight(car, air, effective, world.malibu, dt, vehicle.tune, !wrecked && vehicle.driverId !== null);
+    return null;
+  }
+  if (vehicle.kind === 'ufo') {
+    stepUfoFlight(car, air, effective, world.malibu, dt, vehicle.tune, !wrecked && vehicle.driverId !== null);
     return null;
   }
   const mStep = manualDrive && !wrecked && vehicle.driverId !== null
@@ -300,8 +306,10 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   let best: Vehicle | null = null;
   let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
   for (const v of vehicles) {
-    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
-    if (Math.abs(v.air.y - y) > 2.6) continue;
+    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
+    if (v.air.airborne && v.kind !== 'ufo') continue;
+    const maxHeightGap = v.kind === 'ufo' ? 3.8 : 2.6;
+    if (Math.abs(v.air.y - y) > maxHeightGap) continue;
     const dx = v.car.x - x;
     const dz = v.car.z - z;
     const d2 = dx * dx + dz * dz;

@@ -301,7 +301,7 @@ export function createPhone(
     PHONE_VEHICLE_CATALOG.forEach((entry, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const isSpecial = entry.kind === 'jet' || entry.kind === 'cart' || entry.kind === 'banana' || entry.kind === 'duck';
+      const isSpecial = entry.kind === 'jet' || entry.kind === 'ufo' || entry.kind === 'cart' || entry.kind === 'banana' || entry.kind === 'duck';
       btn.className = 'phone-item' + (isSpecial ? ' is-special' : '') + (idx === state.vehicleIndex ? ' is-selected' : '');
       btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', String(idx === state.vehicleIndex));

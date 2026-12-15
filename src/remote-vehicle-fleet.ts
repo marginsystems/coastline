@@ -35,6 +35,7 @@ export const REMOTE_VEHICLE_MODELS: Readonly<Record<VehicleKind, RemoteVehicleMo
   cruiser: { url: 'models/traffic/police.glb', lightbar: true },
   ambulance: { url: 'models/traffic/sedan.glb', lightbar: false, fixedPaint: REMOTE_VEHICLE_FLEET.ambulanceWhiteHex },
   jet: { url: 'procedural:jet', lightbar: false },
+  ufo: { url: 'procedural:ufo', lightbar: false },
   cart: { url: 'procedural:cart', lightbar: false },
   banana: { url: 'procedural:banana', lightbar: false },
   duck: { url: 'procedural:duck', lightbar: false },
@@ -100,6 +101,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
   const buckets = new Map<VehicleKind, FleetCar[]>();
   const specialPools = new Map<SpecialVehicleId, CarVisual[]>();
   const specialShown = new Map<SpecialVehicleId, number>();
+  const remoteBank = new Map<number, { yaw: number; roll: number }>();
   const ambulanceBoxes: ReturnType<typeof rearMedicalCompartment>[] = [];
   let currentDaylight: number | null = null;
   let lastElapsed: number | null = null;
@@ -243,9 +245,21 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
         if (kind === 'coupe') continue;
         if (isSpecialVehicleId(kind)) {
           const boosting = remote.speed > VEHICLES[kind].topSpeed * REMOTE_VEHICLE_FLEET.boostTopShare;
-          const airborne = kind === 'jet' && remote.player.y > 2.5;
+          const airborne = (kind === 'jet' || kind === 'ufo') && remote.player.y > 2.2;
+          let roll = 0;
+          if (kind === 'jet' || kind === 'ufo') {
+            const prev = remoteBank.get(remote.id);
+            let dyaw = prev ? remote.player.yaw - prev.yaw : 0;
+            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+            const yawRate = dt > 1e-4 ? dyaw / dt : 0;
+            const maxRoll = kind === 'jet' ? 0.72 : 0.34;
+            const targetRoll = Math.max(-maxRoll, Math.min(maxRoll, -yawRate * 0.46));
+            roll = prev ? prev.roll + (targetRoll - prev.roll) * (1 - Math.exp(-6 * dt)) : 0;
+            remoteBank.set(remote.id, { yaw: remote.player.yaw, roll });
+          }
           showSpecial(
-            kind, remote.player.x, remote.player.y, remote.player.z, remote.player.yaw, remote.player.pitch, 0,
+            kind, remote.player.x, remote.player.y, remote.player.z, remote.player.yaw, remote.player.pitch, roll,
             remote.speed, boosting, !remote.player.alive, airborne, dt, remote.steer,
           );
           continue;
@@ -308,6 +322,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
       for (const pool of specialPools.values()) for (const v of pool) v.root.visible = false;
       specialPools.clear();
       specialShown.clear();
+      remoteBank.clear();
       ambulanceBoxes.length = 0;
       loaded.clear();
       buckets.clear();

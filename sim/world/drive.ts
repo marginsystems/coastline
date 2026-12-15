@@ -358,6 +358,22 @@ export const VEHICLE_HANDLING: Record<VehicleKind, CarHandling> = {
     loadShiftYawGain: 0.55,
     kickSeconds: 1.6,
   },
+  ufo: {
+    handbrakeDecel: 22,
+    handbrakeGrip: 3.4,
+    powerSlideGrip: 6.4,
+    slideSpeedKeep: 0.92,
+    driftYawRate: 2.2,
+    driftLateralLimit: 58,
+    carveYawRate: 0.18,
+    handbrakeYawRate: 2.6,
+    handbrakeYawLimit: 68,
+    steerInRate: 14,
+    steerHighSpeedRate: 11,
+    steerOutRate: 16,
+    yawResponse: 15,
+    maxYawRate: 2.6,
+  },
 };
 
 export function handlingFor(kind: VehicleKind): CarHandling {

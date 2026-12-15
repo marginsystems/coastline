@@ -3,8 +3,10 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { createCar, IDLE_INPUT } from '../../sim/car.ts';
 import { createChassis } from '../../sim/chassis.ts';
+import { createPlayerState } from '../../sim/player.ts';
 import { buildTrack, DUSK_CIRCUIT } from '../../sim/track.ts';
 import { SPECIAL_VEHICLE_IDS } from '../../sim/vehicle-catalog.ts';
+import type { RemoteActorView } from '../net-session.ts';
 import { createRemoteVehicleFleet, type LocalParkedVehicle } from '../remote-vehicle-fleet.ts';
 import { createHeroCarManager } from './hero-car-manager.ts';
 import { createSpecialVehicleVisual } from './special-vehicles.ts';
@@ -71,6 +73,7 @@ test('HeroCarManager and RemoteVehicleFleet support Jet and meme rides synchrono
     },
   });
   assert.equal(fleet.handles('jet'), true);
+  assert.equal(fleet.handles('ufo'), true);
   assert.equal(fleet.handles('duck'), true);
   assert.equal(fleet.handles('banana'), true);
   assert.equal(fleet.handles('cart'), true);
@@ -88,6 +91,33 @@ test('HeroCarManager and RemoteVehicleFleet support Jet and meme rides synchrono
   fleet.update([], 1, cam, undefined, [parkedJet], null);
   assert.equal(fleetScene.children.length, 1);
   assert.equal(fleetScene.children[0]?.visible, true);
+
+  const remotePlayer = createPlayerState(0, 40, 0, 0);
+  remotePlayer.pitch = -0.1;
+  const remoteJet: RemoteActorView = {
+    id: 50,
+    owaId: 'ace-50',
+    name: 'Ace',
+    paint: 'white',
+    vehicleKind: 'jet',
+    driving: true,
+    vehicleId: null,
+    speed: 95,
+    steer: 0,
+    weapon: null,
+    crouched: false,
+    ads: false,
+    reloading: false,
+    reloadProgress: 0,
+    ragdoll: false,
+    hammerActive: false,
+    kills: 0,
+    player: remotePlayer,
+  };
+  fleet.update([remoteJet], 1.1, cam, undefined, [], null);
+  remotePlayer.yaw = 0.25;
+  fleet.update([remoteJet], 1.25, cam, undefined, [], null);
+  assert.ok(Math.abs(fleetScene.children[0]?.rotation.z ?? 0) > 0.05, 'turning remote Jet banks its wings');
 
   fleet.update([], 2, cam, undefined, [], null);
   assert.equal(fleetScene.children[0]?.visible, false);
