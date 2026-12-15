@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from './model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { baseOf, poseAt, vec, type Pose } from '../../sim/body.ts';
 import type { Crowd } from '../../sim/crowd.ts';
@@ -62,7 +62,7 @@ function skateboard(): THREE.Group {
 
 export async function loadRoadsideCast(): Promise<RoadsideCast> {
   const group = new THREE.Group();
-  const loader = new GLTFLoader();
+  const loader = modelLoader();
   const performers: Performer[] = [];
   const paces: number[] = [];
   const local = (await localAssets()).cast;

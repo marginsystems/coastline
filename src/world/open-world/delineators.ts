@@ -1,7 +1,7 @@
 import { sectors } from './visibility.ts';
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -26,7 +26,7 @@ export function buildDelineators(world: World) {
   const group = Object.assign(new THREE.Group(), { update: moving.update });
   group.name = 'Malibu delineator posts';
   if (!posts.length) return group;
-  void new GLTFLoader().loadAsync(DELINEATORS.url).then(({ scene }) => {
+  void modelLoader().loadAsync(DELINEATORS.url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
     const cells = sectors(posts);

@@ -22,6 +22,7 @@ import { groundBeforeGlow } from './transparent-order.ts';
 import { holdPrograms } from '../three-kit/held-programs.ts';
 import { nextPoseTick } from '../three-kit/pose-once.ts';
 import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
+import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
 
@@ -339,6 +340,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   THREE.ShaderChunk.lights_fragment_begin = skipUnlitDirectLights(THREE.ShaderChunk.lights_fragment_begin);
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  bindTextureTranscoder(renderer);
   const prod = typeof import.meta.env === 'object' && import.meta.env !== null && import.meta.env.PROD === true;
   if (prod) renderer.debug.checkShaderErrors = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

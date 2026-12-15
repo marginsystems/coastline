@@ -2,7 +2,7 @@ import { palmBeds } from './palm-beds.ts';
 import * as THREE from 'three';
 import { tiledTexture, surfaceUrl } from '../surfaces.ts';
 import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { TOWN_PALMS } from '../../../sim/world/town-palms.ts';
@@ -71,7 +71,7 @@ function extractPalmParts(scene: THREE.Group): PalmPart[] {
 
 export function loadPalmParts(): Promise<readonly PalmPart[] | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
-  cachedParts ??= new GLTFLoader().loadAsync(TOWN_PALMS.url)
+  cachedParts ??= modelLoader().loadAsync(TOWN_PALMS.url)
     .then((gltf) => extractPalmParts(gltf.scene))
     .catch((error: unknown) => {
       console.warn('Could not load Malibu palm tree model.', error);

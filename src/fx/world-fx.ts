@@ -4,7 +4,7 @@ import { SHADOW_TAIL, limitShadowTail } from '../world/open-world/canopy-shadows
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { groundOffset } from '../world/ground-layers.ts';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../world/model-loader.ts';
 import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../boot-gate.ts';
 import type { BuildKind, BuildPiece, BuildPreview } from '../../sim/building.ts';
@@ -342,7 +342,7 @@ export function createWorldFx(
 
   if (typeof window !== 'undefined') {
     void whenBootSettled().then(() => {
-      const loader = new GLTFLoader();
+      const loader = modelLoader();
       loader.load('models/chest.glb', (gltf) => {
         chestBatch = batchChest(gltf.scene);
         clearChestEntries();

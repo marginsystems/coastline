@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { bindTextureTranscoder } from './model-loader.ts';
 
 export const SURFACES = {
   anisotropy: 16,
   directory: 'textures',
-  workerLimit: 4,
   loadAttempts: 3,
   retryDelayMs: 1500,
 } as const;
@@ -58,7 +57,7 @@ export async function withRetries<T>(load: () => Promise<T>, attempts: number, d
 }
 
 async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
-  const ktx = new KTX2Loader().detectSupport(renderer).setWorkerLimit(SURFACES.workerLimit);
+  const ktx = bindTextureTranscoder(renderer);
   await Promise.all(surfaceFiles().map(async url => {
     try {
       compressedScans.set(url, await withRetries(() => ktx.loadAsync(url), SURFACES.loadAttempts, SURFACES.retryDelayMs));

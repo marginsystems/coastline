@@ -1,6 +1,6 @@
 import { propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -42,7 +42,7 @@ function extractParts(scene: THREE.Group): PlanterPart[] {
 
 export function loadCoastalPlanterParts(): Promise<readonly PlanterPart[] | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
-  cachedParts ??= new GLTFLoader().loadAsync(COASTAL_PROPS.planterUrl)
+  cachedParts ??= modelLoader().loadAsync(COASTAL_PROPS.planterUrl)
     .then((gltf) => extractParts(gltf.scene))
     .catch((error: unknown) => {
       console.warn('Could not load Malibu coastal planter model.', error);

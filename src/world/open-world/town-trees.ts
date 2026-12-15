@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { lerp } from '../../../sim/math.ts';
 import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
 import { TOWN_SUN } from '../../../sim/world/town-weather.ts';
@@ -84,7 +84,7 @@ function prepareCrownGeometry(geometry: THREE.BufferGeometry): void {
 }
 
 async function loadAsset(path: string): Promise<TreeAsset> {
-  const { scene } = await new GLTFLoader().loadAsync(path);
+  const { scene } = await modelLoader().loadAsync(path);
   const parts = {
     Bark: readTreePart(scene, 'Bark'),
     Branches: readTreePart(scene, 'Branches'),
