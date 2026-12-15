@@ -269,8 +269,15 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   rd.pitch += (pitch - rd.pitch) * Math.min(1, dt * (rd.ejected ? 21 : 7));
   rd.roll = wrapAngle(rd.roll + rd.spin * dt * (hSpeed > 0.6 ? 1 : 0.2));
   if (p.alive) {
-    rd.timer -= dt;
-    if ((rd.timer <= 0 && hSpeed < 1.2 && p.grounded) || rd.timer <= -MOVE.ragdollForceRecoverSeconds) {
+    const settled = p.grounded && hSpeed < 1.2;
+    const minRecovery = rd.ejected ? 1.12 : 0.8;
+    const maxUnsettled = MOVE.ragdollForceRecoverSeconds + (rd.ejected ? 1.45 : 1.35);
+    if (settled) {
+      rd.timer = Math.min(rd.timer, minRecovery) - dt;
+    } else if (rd.timer > minRecovery || rd.timer <= 0) {
+      rd.timer -= dt;
+    }
+    if ((rd.timer <= 0 && settled) || rd.timer <= -MOVE.ragdollForceRecoverSeconds || (!settled && rd.elapsed >= maxUnsettled)) {
       p.ragdoll = null;
       p.vx = 0;
       p.vz = 0;

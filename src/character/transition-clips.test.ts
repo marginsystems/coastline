@@ -60,3 +60,28 @@ test('starting from idle triggers push-off and stopping from a casual walk trigg
   }
   assert.equal(sawWalkStop, true);
 });
+
+test('crouch enter, crouch exit, crouched turns, and 180-degree run reversals play dedicated clips', () => {
+  const tr = createTransitionClips();
+  tr.update({ dt, active: true, snap: true, crouched: false, wishing: false, speed: 0, bodyYaw: 0, moveYaw: 0, orientToTravel: true, useRiflePack: true });
+  const enter = tr.update({ dt, active: true, snap: false, crouched: true, wishing: false, speed: 0, bodyYaw: 0, moveYaw: 0, orientToTravel: false, useRiflePack: true });
+  assert.equal(enter.clip, 'rifle_crouch_enter');
+  assert.ok(enter.weight > 0);
+  for (let i = 0; i < 30; i++) {
+    tr.update({ dt, active: true, snap: false, crouched: true, wishing: false, speed: 0, bodyYaw: 0, moveYaw: 0, orientToTravel: false, useRiflePack: true });
+  }
+  let sawCrouchTurn = false;
+  for (let i = 1; i <= 10; i++) {
+    const turn = tr.update({ dt, active: true, snap: false, crouched: true, wishing: false, speed: 0, bodyYaw: i * 0.07, moveYaw: 0, orientToTravel: false, useRiflePack: true });
+    if (turn.clip === 'rifle_crouch_turn90_l') sawCrouchTurn = true;
+  }
+  assert.equal(sawCrouchTurn, true);
+  const exit = tr.update({ dt, active: true, snap: false, crouched: false, wishing: false, speed: 0, bodyYaw: 0.7, moveYaw: 0, orientToTravel: true, useRiflePack: false });
+  assert.equal(exit.clip, 'crouch_exit');
+  for (let i = 0; i < 35; i++) {
+    tr.update({ dt, active: true, snap: false, crouched: false, wishing: true, speed: 4.2, bodyYaw: 0, moveYaw: 0, orientToTravel: true, useRiflePack: false });
+  }
+  const pivot = tr.update({ dt, active: true, snap: false, crouched: false, wishing: true, speed: 4.2, bodyYaw: 0, moveYaw: Math.PI, orientToTravel: true, useRiflePack: false });
+  assert.ok(pivot.clip === 'turn180_l' || pivot.clip === 'turn180_r');
+  assert.equal(pivot.turning, true);
+});

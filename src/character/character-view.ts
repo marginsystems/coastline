@@ -7,6 +7,7 @@ import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
+import type { ObstacleProbe } from './ragdoll-physics.ts';
 import { createBenchPose } from './bench-pose.ts';
 import { createBedTransfer, RECOVERY } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
@@ -56,6 +57,7 @@ export interface CharacterUpdateContext {
   readonly steerAngle: number;
   readonly waterline?: number | undefined;
   readonly ground: GroundProbe | null;
+  readonly obstacle?: ObstacleProbe | null;
   readonly skipFootIk?: boolean;
   readonly useReportedMotion?: boolean;
   readonly culled?: boolean;
@@ -398,7 +400,8 @@ export class CharacterRig {
     let discreteRestartKey = '';
 
     if (player.ragdoll && (player.alive || !player.grounded)) {
-      discreteClip = recoveryWeight(player, player.ragdoll) > 0 && this.actions.has('LayToIdle') ? 'LayToIdle' : 'Idle_Loop';
+      const getUpClip = this.actions.has('get_up') ? 'get_up' : this.actions.has('LayToIdle') ? 'LayToIdle' : 'Idle_Loop';
+      discreteClip = recoveryWeight(player, player.ragdoll) > 0 ? getUpClip : 'Idle_Loop';
       discreteRestartKey = 'fall-' + discreteClip;
     } else if (!player.alive) {
       discreteClip = DEATH.clip;
@@ -408,14 +411,14 @@ export class CharacterRig {
       discreteRestartKey = 'driving';
     } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
       if (boardProgress(mode) < BOARD_POSE.sitFrom) {
-        discreteClip = 'Interact';
+        discreteClip = this.actions.has('idle') ? 'idle' : 'Interact';
         discreteRestartKey = `board-interact-${mode.vehicleId}`;
       } else {
-        discreteClip = 'Sitting_Enter';
+        discreteClip = this.actions.has('car_sit_enter') ? 'car_sit_enter' : 'Sitting_Enter';
         discreteRestartKey = `board-sit-${mode.vehicleId}`;
       }
     } else if (mode.kind === 'exiting-vehicle') {
-      discreteClip = 'Sitting_Exit';
+      discreteClip = this.actions.has('car_sit_exit') ? 'car_sit_exit' : 'Sitting_Exit';
       discreteRestartKey = `exit-${mode.vehicleId}`;
     } else if (gesture && this.actions.has(GESTURE[gesture])) {
       discreteClip = GESTURE[gesture];
@@ -454,7 +457,7 @@ export class CharacterRig {
     }
 
     const gesturing = gesture !== null || Object.hasOwn(GESTURE, this.lastDiscreteKey);
-    const tr = this.transitions.update({ dt, active: legsLead && !discreteClip && !gesture && !recovering && mode.kind === 'on-foot', snap, crouched: player.crouched, wishing: player.wishing, speed, bodyYaw: this.bodyYaw, useRiflePack });
+    const tr = this.transitions.update({ dt, active: legsLead && !discreteClip && !gesture && !recovering && mode.kind === 'on-foot', snap, crouched: player.crouched, wishing: player.wishing, speed, bodyYaw: this.bodyYaw, moveYaw, orientToTravel, useRiflePack });
     let gaitDriven = false;
     const gaitContact: Record<FootSide, boolean> = { L: true, R: true };
     const gaitSwing: Record<FootSide, number> = { L: -1, R: -1 };
@@ -486,17 +489,19 @@ export class CharacterRig {
         act.paused = true;
         act.time = act.getClip().duration * clamp(player.mantle.t / player.mantle.dur, 0, BOARD_POSE.close);
       }
-      if (act && discreteClip === 'LayToIdle' && player.ragdoll) {
+      if (act && (discreteClip === 'LayToIdle' || discreteClip === 'get_up') && player.ragdoll) {
         act.paused = true;
         act.time = act.getClip().duration * recoveryWeight(player, player.ragdoll);
       }
       if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
         const pgr = mode.kind === 'exiting-vehicle'
           ? (mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart)
-          : discreteClip === 'Interact' ? boardProgress(mode)
+          : discreteClip === 'Interact' || discreteClip === 'idle' ? boardProgress(mode)
           : (boardProgress(mode) - BOARD_POSE.sitFrom) / (BOARDING.seatedAt - BOARD_POSE.sitFrom);
+        const clipU = discreteClip === 'car_sit_enter' ? 0.14 + clamp(pgr, 0, 1) * 0.84
+          : clamp(pgr, 0, BOARD_POSE.close);
         act.paused = true;
-        act.time = act.getClip().duration * clamp(pgr, 0, BOARD_POSE.close);
+        act.time = act.getClip().duration * clipU;
       }
       addTarget(act, 1);
       this.lastDiscreteKey = discreteRestartKey;
@@ -713,7 +718,7 @@ export class CharacterRig {
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
     if (recovering || mode.kind === 'exiting-vehicle') this.feet.snapshot();
 
-    this.fall(this.root, player, ground, dt);
+    this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!lowPose) {

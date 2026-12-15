@@ -1,4 +1,6 @@
 import type * as THREE from 'three';
+import { overPanel } from '../../sim/vehicle-surfaces.ts';
+import { circleOutOfBox, pushOutOfOrientedBox } from '../../sim/world/push-geometry.ts';
 import { WORLD_PHYS } from '../../sim/world.ts';
 import { shoreAt } from '../../sim/world/world.ts';
 import { swellAt } from './ocean.ts';
@@ -14,6 +16,7 @@ import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
 import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
+import type { ObstacleProbe } from '../character/ragdoll-physics.ts';
 import type { OfferExhaust } from '../fx/near-exhaust.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { paintById } from './car-model.ts';
@@ -108,8 +111,25 @@ export interface ActorRigsUpdateArgs {
 export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   const primary = args.sim.primaryHuman();
   const simDt = args.steps * DT;
+  const world = args.sim.world;
+  const obstacle: ObstacleProbe = (x, y, z, radius, ignoreVehicleId) => {
+    for (const b of world.vehicleSurfaces) {
+      if (b.id === ignoreVehicleId || y + radius < b.minY || y - radius >= b.maxY) continue;
+      if (!overPanel(b, x, z, radius)) continue;
+      const hit = pushOutOfOrientedBox(x, z, radius, { x: b.x, z: b.z, yaw: b.yaw, halfWidth: b.width, halfLength: b.length });
+      if (hit) return hit;
+    }
+    const block = world.pushCircleOut(x, z, radius, y - radius, radius * 2);
+    if (block) return block;
+    for (const box of world.fallCover) {
+      if (y + radius < box.minY || y - radius >= box.maxY) continue;
+      const hit = circleOutOfBox(box, x, z, radius);
+      if (hit) return hit;
+    }
+    return null;
+  };
   const surface = (p: PlayerState) => p.swimming
-    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(args.sim.world.malibu.map, p.x))
+    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x))
     : undefined;
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
@@ -135,6 +155,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       vehicle: args.heroVeh ?? undefined,
       steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
+      obstacle,
     });
   }
   let spawnedThisFrame = false;

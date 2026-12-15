@@ -11,11 +11,20 @@ export const TRANSITION_CLIPS = {
   stopMaxWeight: 0.56,
   walkStopMaxWeight: 0.44,
   stopClipWindow: 0.62,
-  walkStopClipWindow: 0.42,
+  walkStopClipWindow: 0.48,
   startIdleSeconds: 0.25,
   startDuration: 0.26,
   startMaxWeight: 0.34,
   startClipWindow: 0.32,
+  crouchDuration: 0.34,
+  crouchMoveDuration: 0.22,
+  crouchMaxWeight: 0.72,
+  pivotMinSpeed: 2.4,
+  pivotAngleRad: 2.05,
+  pivotDuration: 0.36,
+  pivotMaxWeight: 0.72,
+  pivotClipWindow: 0.65,
+  pivotCooldown: 0.45,
   turnMaxSpeed: 0.25,
   turnMinYawRate: 1.15,
   turnFullYawRate: 4.0,
@@ -34,6 +43,8 @@ export interface TransitionClipInput {
   readonly wishing: boolean;
   readonly speed: number;
   readonly bodyYaw: number;
+  readonly moveYaw?: number;
+  readonly orientToTravel?: boolean;
   readonly useRiflePack: boolean;
 }
 
@@ -59,6 +70,13 @@ export function createTransitionClips(): TransitionClips {
   let stopClip: string | null = null;
   let startTimer = 0;
   let startClip: string | null = null;
+  let crouchTimer = 0;
+  let crouchDuration: number = T.crouchDuration;
+  let crouchClip: string | null = null;
+  let wasCrouched = false;
+  let pivotTimer = 0;
+  let pivotCooldown = 0;
+  let pivotClip: string | null = null;
   let turnClip: string | null = null;
   let turnWeight = 0;
   let turnPhase = 0;
@@ -67,51 +85,110 @@ export function createTransitionClips(): TransitionClips {
 
   return {
     update(I) {
-      if (I.snap || !I.active || I.crouched) {
+      if (I.snap || !I.active) {
         peakSpeed = 0;
         idleTime = 0;
         stopTimer = 0;
         stopClip = null;
         startTimer = 0;
         startClip = null;
+        crouchTimer = 0;
+        crouchClip = null;
+        pivotTimer = 0;
+        pivotCooldown = 0;
+        pivotClip = null;
         turnWeight = 0;
         turnPhase = 0;
         lastYaw = I.bodyYaw;
-        primed = !I.snap;
+        wasCrouched = I.crouched;
+        primed = true;
         return { clip: null, phase: 0, weight: 0, turning: false };
       }
 
       if (!primed) {
         lastYaw = I.bodyYaw;
+        wasCrouched = I.crouched;
         primed = true;
       }
 
       const yawDelta = wrapAngle(I.bodyYaw - lastYaw);
       const yawRate = I.dt > 1e-4 ? yawDelta / I.dt : 0;
       lastYaw = I.bodyYaw;
+      pivotCooldown = Math.max(0, pivotCooldown - I.dt);
+
+      if (I.crouched !== wasCrouched) {
+        wasCrouched = I.crouched;
+        crouchClip = I.crouched
+          ? (I.useRiflePack ? 'rifle_crouch_enter' : 'crouch_enter')
+          : (I.useRiflePack ? 'rifle_crouch_exit' : 'crouch_exit');
+        crouchDuration = I.speed > 2.0 ? T.crouchMoveDuration : T.crouchDuration;
+        crouchTimer = crouchDuration;
+        stopTimer = startTimer = pivotTimer = 0;
+        stopClip = startClip = pivotClip = null;
+      }
+
+      if (crouchTimer > 0 && crouchClip) {
+        crouchTimer = Math.max(0, crouchTimer - I.dt);
+        const u = clamp(1 - crouchTimer / crouchDuration, 0, 1);
+        turnWeight = 0;
+        return {
+          clip: crouchClip,
+          phase: u,
+          weight: Math.sin(Math.PI * u) * T.crouchMaxWeight,
+          turning: false,
+        };
+      }
+
+      if (!I.crouched && I.wishing && I.orientToTravel && I.moveYaw !== undefined && I.speed >= T.pivotMinSpeed && pivotTimer <= 0 && pivotCooldown <= 0) {
+        const diff = wrapAngle(I.moveYaw - I.bodyYaw);
+        if (Math.abs(diff) >= T.pivotAngleRad) {
+          pivotClip = diff >= 0 ? 'turn180_l' : 'turn180_r';
+          pivotTimer = T.pivotDuration;
+          pivotCooldown = T.pivotCooldown;
+          stopTimer = startTimer = 0;
+          stopClip = startClip = null;
+        }
+      }
+
+      if (pivotTimer > 0 && pivotClip) {
+        if (!I.wishing || I.crouched) {
+          pivotTimer = 0;
+          pivotClip = null;
+        } else {
+          pivotTimer = Math.max(0, pivotTimer - I.dt);
+          const u = clamp(1 - pivotTimer / T.pivotDuration, 0, 1);
+          turnWeight = 0;
+          return {
+            clip: pivotClip,
+            phase: u * T.pivotClipWindow,
+            weight: Math.sin(Math.PI * u) * T.pivotMaxWeight,
+            turning: true,
+          };
+        }
+      }
 
       if (I.wishing) {
         stopTimer = 0;
         stopClip = null;
-        if (idleTime >= T.startIdleSeconds && I.speed < 1.8 && Math.abs(yawRate) < 2.2) {
+        if (!I.crouched && idleTime >= T.startIdleSeconds && I.speed < 1.8 && Math.abs(yawRate) < 2.2) {
           startClip = I.useRiflePack ? 'rifle_start_F' : 'walkStart';
           startTimer = T.startDuration;
         }
         idleTime = 0;
-        if (I.speed >= T.walkMemorySpeed) peakSpeed = Math.max(peakSpeed, I.speed);
+        if (!I.crouched && I.speed >= T.walkMemorySpeed) peakSpeed = Math.max(peakSpeed, I.speed);
       } else {
         startTimer = 0;
         startClip = null;
         if (I.speed < 0.14) idleTime += I.dt;
-        if (stopTimer <= 0 && peakSpeed >= T.stopTriggerPeak && I.speed <= T.stopTriggerBelow) {
+        if (!I.crouched && stopTimer <= 0 && peakSpeed >= T.stopTriggerPeak && I.speed <= T.stopTriggerBelow) {
           stopClip = I.useRiflePack ? 'rifle_stop_F' : 'runStop';
           stopDuration = T.stopDuration;
           stopWeight = T.stopMaxWeight;
           stopWindow = T.stopClipWindow;
           stopTimer = stopDuration;
           peakSpeed = 0;
-        } else if (stopTimer <= 0 && peakSpeed >= T.walkMemorySpeed && peakSpeed < T.stopTriggerPeak && I.speed <= T.walkStopBelow && !I.useRiflePack) {
-          stopClip = 'walkStop';
+        } else if (!I.crouched && stopTimer <= 0 && peakSpeed >= T.walkMemorySpeed && peakSpeed < T.stopTriggerPeak && I.speed <= T.walkStopBelow) {
+          stopClip = I.useRiflePack ? 'rifle_walk_stop' : 'walkStop';
           stopDuration = T.walkStopDuration;
           stopWeight = T.walkStopMaxWeight;
           stopWindow = T.walkStopClipWindow;
@@ -154,9 +231,13 @@ export function createTransitionClips(): TransitionClips {
       const absRate = Math.abs(yawRate);
       if (I.speed < T.turnMaxSpeed && absRate > T.turnMinYawRate) {
         const left = yawRate > 0;
-        const nextClip = I.useRiflePack
-          ? (left ? 'rifle_turn90_l' : 'rifle_turn90_r')
-          : (left ? 'turn90_l' : 'turn90_r');
+        const nextClip = I.crouched
+          ? (I.useRiflePack
+            ? (left ? 'rifle_crouch_turn90_l' : 'rifle_crouch_turn90_r')
+            : (left ? 'crouch_turn90_l' : 'crouch_turn90_r'))
+          : I.useRiflePack
+            ? (left ? 'rifle_turn90_l' : 'rifle_turn90_r')
+            : (left ? 'turn90_l' : 'turn90_r');
         if (nextClip !== turnClip && turnWeight < 0.1) turnPhase = 0;
         turnClip = nextClip;
         const target = clamp((absRate - T.turnMinYawRate) / (T.turnFullYawRate - T.turnMinYawRate), 0.25, 1) * T.turnMaxWeight;
