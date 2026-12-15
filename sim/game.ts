@@ -13,7 +13,7 @@ import { DT, TICK_HZ } from './clock.ts';
 import { createCar, IDLE_INPUT, type CarInput } from './car.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { createDriftScore, DRIFT_SCORE, settleDriftScore, stepDriftScore, type DriftEvent, type DriftScore } from './drift-score.ts';
-import { applyPlayerVehicleClass, processHumanCommands, resolveHumanTune, resolveThrowableEvents, stepHumanFire, stepHumanReload } from './game-commands.ts';
+import { applyPlayerVehicleClass, processHumanCommands, resolveHumanTune, resolveThrowableEvents, stepHumanFire, stepHumanReload, stepWorldInteriorProps } from './game-commands.ts';
 import type { PlayerVehicleId } from './vehicle-catalog.ts';
 import { createGunplayState, resetGunplayForWeapon, stepGunplay, type GunplayState } from './gunplay.ts';
 import { createManualDriveState, resetManualTransient, type ManualDriveState } from './manual-drive.ts';
@@ -36,6 +36,7 @@ import { WEAPONS } from './weapons.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
 import { stepDoors } from './world/doors.ts';
+import { nudgeInteriorProps } from './world/interior-props.ts';
 import { closestPointDist, pickDoorPrompt, tryInteractDoor } from './world/world-doors.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
@@ -530,6 +531,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           world.dynamicColliders = [...world.vehicleSurfaces, ...builtBoxes];
           stepPlayerOnFoot(p, frame, world, DT, h.inv.using !== null);
           world.dynamicColliders = [];
+          if (M.hypot(p.vx, p.vz) >= 0.25) nudgeInteriorProps(world.malibu.interiorProps, p.x, p.y, p.z, p.vx, p.vz, 0.38, p.height);
           tryAutoPickups(h.id, p, h.inv, events);
           h.inBrBeacon = false;
 
@@ -663,6 +665,9 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         resolveThrowableEvents(throwEvents, events, {
           mode, targets: allCombatTargets(), bots, vehicles, builds, police, loot, world, onEliminated: elimHandler,
         });
+      }
+      if (world.malibu.interiorProps.activeIds.size > 0) {
+        stepWorldInteriorProps(DT, events, { mode, targets: allCombatTargets(), bots, vehicles, builds, police, loot, world, onEliminated: elimHandler });
       }
 
       const targets = allCombatTargets();

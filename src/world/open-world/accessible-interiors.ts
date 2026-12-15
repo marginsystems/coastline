@@ -4,6 +4,7 @@ import type { World } from '../../../sim/world/world.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
+import { buildInteriorPropViews } from './interior-prop-views.ts';
 import { buildOfficeFloorViews } from './office-floor-views.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
 import { buildShopInteriorViews } from './shop-interior-views.ts';
@@ -25,6 +26,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   const shops = buildShopInteriorViews(world);
   const offices = buildOfficeFloorViews(world);
   const residences = buildResidenceInteriorViews(world);
+  const props = buildInteriorPropViews(world);
   const lights = buildInteriorLightRig([
     ...homes.lamps,
     ...standalones.lamps,
@@ -32,7 +34,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     ...offices.lamps,
     ...residences.lamps,
   ]);
-  group.add(doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, lights.group);
+  group.add(doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, props.group, lights.group);
   return {
     group,
     update(x, z, y = 0) {
@@ -40,6 +42,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       shops.update(x, z);
       offices.update(x, z);
       residences.update(x, z);
+      props.update(x, z);
       lights.update(x, y, z, isUnderRoof(world, x, y, z));
     },
     shelter(x, y, z) {
@@ -52,6 +55,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       shops.dispose();
       offices.dispose();
       residences.dispose();
+      props.dispose();
       lights.dispose();
     },
   };

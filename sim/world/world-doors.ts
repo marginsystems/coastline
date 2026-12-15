@@ -6,6 +6,8 @@ import { planGarageInterior, type GarageInteriorLayout } from './garage-interior
 import { GROCERY_STORE } from './grocery-store.ts';
 import { homeDoor, homeSolids, type HomeLayout } from './home-layout.ts';
 import { WARD, type Hospital } from './hospital.ts';
+import { buildInteriorProps } from './interior-prop-placement.ts';
+import type { InteriorPropRegistry } from './interior-props.ts';
 import { planLatigoInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
 import { lifeguardCabinDoors, type LifeguardSpot } from './lifeguard.ts';
 import type { Knockable, LooseMotion } from './loose-props.ts';
@@ -27,6 +29,7 @@ export interface WorldInteriorData {
   readonly residenceInteriors: ResidenceInteriorsPlan;
   readonly interiorRamps: readonly SlopedRamp[];
   readonly interiorSolids: readonly OrientedSolid[];
+  readonly interiorProps: InteriorPropRegistry;
 }
 
 export function buildWorldInteriors(
@@ -144,6 +147,13 @@ export function buildWorldInteriors(
 
   doors.push(...extraDoors);
 
+  const interiorProps = buildInteriorProps({
+    garageInteriors,
+    standaloneInteriors,
+    commercialInteriors,
+    residenceInteriors,
+  });
+
   return {
     doors: createDoorRegistry(doors),
     homeSolids: computedHomeSolids,
@@ -155,6 +165,7 @@ export function buildWorldInteriors(
     residenceInteriors,
     interiorRamps,
     interiorSolids: commercialInteriors.kioskSolids,
+    interiorProps,
   };
 }
 

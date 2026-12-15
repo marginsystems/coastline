@@ -8,12 +8,22 @@ import { activeWeapon, type Inventory } from './inventory.ts';
 import { dropEliminationLoot, type LootState, type LootWorldQuery } from './loot.ts';
 import { launchPlayerRagdoll, type HitDir, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
-import type { ThrowableKind } from './throwables.ts';
+import { fragDamageFalloff, type ThrowableKind } from './throwables.ts';
 import type { TransmissionMode } from './manual-drive.ts';
 import type { Vec3 } from './vec.ts';
 import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
 import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
+import {
+  blastInteriorProps,
+  damageInteriorProp,
+  INTERIOR_PROP_BLAST,
+  propBlastSpec,
+  rayHitInteriorProp,
+  type InteriorPropBehavior,
+  type InteriorPropHit,
+  type InteriorPropKind,
+} from './world/interior-props.ts';
 import type { Cop } from './world/police.ts';
 import type { PursuitDispatchTone } from './world/pursuit-tactics.ts';
 import { STOREFRONT, type GlassImpact, type Storefront } from './world/storefront.ts';
@@ -87,7 +97,9 @@ export type SimEvent =
   | { readonly kind: 'throwable-detonate'; readonly ownerId: number; readonly throwable: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly radius: number }
   | { readonly kind: 'emp-stall'; readonly vehicleId: number; readonly copId: number | null; readonly duration: number; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'manual-shift'; readonly actorId: number; readonly action: 'mode' | 'up' | 'down' | 'perfect' | 'blocked'; readonly gear: number; readonly mode: TransmissionMode }
-  | { readonly kind: 'launch-control'; readonly actorId: number };
+  | { readonly kind: 'launch-control'; readonly actorId: number }
+  | { readonly kind: 'interior-prop-hit'; readonly shooterId: number; readonly propId: number; readonly propKind: InteriorPropKind; readonly behavior: InteriorPropBehavior; readonly damage: number; readonly x: number; readonly y: number; readonly z: number; readonly shattered: boolean; readonly detonated: boolean }
+  | { readonly kind: 'interior-prop-explode'; readonly propId: number; readonly propKind: InteriorPropKind; readonly attackerId: number; readonly x: number; readonly y: number; readonly z: number; readonly radius: number };
 
 export interface CombatTarget {
   readonly id: number;
@@ -380,6 +392,13 @@ function convergedAim(
         directTargetHit = true;
       }
     }
+    if (world.malibu?.interiorProps) {
+      const tp = rayHitInteriorProp(world.malibu.interiorProps, castOrigin, camDir, best);
+      if (tp !== null) {
+        best = tp.t;
+        directTargetHit = true;
+      }
+    }
     if (extraShotClip) {
       const tr = extraShotClip(castOrigin, camDir, best);
       if (tr !== null && tr < best) {
@@ -523,6 +542,7 @@ export function fireActorWeapon(
     let hitTarget: { readonly target: CombatTarget; readonly zone: 'head' | 'body' | 'legs' } | null = null;
     let hitVehicle: Vehicle | null = null;
     let hitCop: Cop | null = null;
+    let hitProp: InteriorPropHit | null = null;
 
     for (const t of targets) {
       if (t.id === shooter.id || !t.player.alive) continue;
@@ -565,6 +585,21 @@ export function fireActorWeapon(
       }
     }
 
+    const propReg = world.malibu?.interiorProps;
+    if (propReg) {
+      const ph = rayHitInteriorProp(propReg, origin, dir, bestDist);
+      if (ph !== null) {
+        bestDist = ph.t;
+        hitProp = ph;
+        hitTarget = null;
+        hitVehicle = null;
+        hitCop = null;
+        hitBuild = null;
+        hitRemote = false;
+        cover.storefront = null;
+      }
+    }
+
     const tx = origin.x + dir.x * bestDist;
     const ty = origin.y + dir.y * bestDist;
     const tz = origin.z + dir.z * bestDist;
@@ -580,9 +615,9 @@ export function fireActorWeapon(
       tz,
       hitActorId: hitTarget ? hitTarget.target.id : null,
       headshot: hitTarget?.zone === 'head',
-      impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitBuild || wallDist < def.range ? 'world' : 'range',
+      impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitProp || hitBuild || wallDist < def.range ? 'world' : 'range',
       vehicleLimit,
-      hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild,
+      hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp,
     });
 
     if (hitTarget) {
@@ -641,6 +676,94 @@ export function fireActorWeapon(
       strikeWorldPoint(hitCop, world.groundAt(hitCop.x, hitCop.z), tx, ty, tz, dmg);
       events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: -1, copId: hitCop.id, damage: dmg, x: tx, y: ty, z: tz, destroyed });
       if (destroyed) events.push({ kind: 'cop-wrecked', x: hitCop.x, y: world.groundAt(hitCop.x, hitCop.z), z: hitCop.z });
+    } else if (hitProp && propReg) {
+      const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, 'body');
+      const res = damageInteriorProp(propReg, hitProp.id, dmg, dir.x, dir.y, dir.z, shooter.id);
+      if (res.hit) {
+        events.push({
+          kind: 'interior-prop-hit',
+          shooterId: shooter.id,
+          propId: hitProp.id,
+          propKind: res.kind,
+          behavior: res.behavior,
+          damage: dmg,
+          x: tx,
+          y: ty,
+          z: tz,
+          shattered: res.shattered,
+          detonated: res.detonated,
+        });
+        if (res.detonated) {
+          const blast = propBlastSpec(res.kind);
+          events.push({
+            kind: 'interior-prop-explode',
+            propId: hitProp.id,
+            propKind: res.kind,
+            attackerId: shooter.id,
+            x: res.x,
+            y: res.y,
+            z: res.z,
+            radius: blast.radius,
+          });
+          blastInteriorProps(propReg, res.x, res.y, res.z, blast.radius, blast.impulse, blast.damage, shooter.id, hitProp.id);
+          for (const t of targets) {
+            if (!t.player.alive || t.player.recovery > 0) continue;
+            const d = M.hypot(M.hypot(t.player.x - res.x, t.player.z - res.z), t.player.y + 0.9 - res.y);
+            const bDmg = Math.round(fragDamageFalloff(d, blast.radius, blast.damage));
+            if (bDmg <= 0) continue;
+            const bRes = applyCombatDamage(
+              shooter.id, shooter.name, t, bDmg, 'Explosion', false, vehicles, loot, onEliminated, events,
+              res.x, res.z, false, world, false, res.y,
+            );
+            if (t.player.mode.kind === 'on-foot') {
+              const bx = t.player.x - res.x;
+              const bz = t.player.z - res.z;
+              const hd = M.hypot(bx, bz);
+              const share = Math.max(0.25, 1 - d / blast.radius);
+              launchPlayerRagdoll(
+                t.player,
+                (hd > 1e-3 ? bx / hd : 0) * 9.5 * share,
+                4.8 * share,
+                (hd > 1e-3 ? bz / hd : 1) * 9.5 * share,
+                bRes.killed ? 2.2 : 1.1,
+              );
+            }
+          }
+          for (const v of vehicles) {
+            if (v.hp <= 0) continue;
+            const vd = M.hypot(M.hypot(v.car.x - res.x, v.car.z - res.z), v.air.y + 0.7 - res.y);
+            const vDmg = Math.round(fragDamageFalloff(vd, blast.radius, INTERIOR_PROP_BLAST.vehicleDamage));
+            if (vDmg <= 0) continue;
+            const destroyed = damageVehicle(v, vDmg);
+            events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: v.id, copId: null, damage: vDmg, x: v.car.x, y: v.air.y + 0.8, z: v.car.z, destroyed });
+            if (destroyed) detonateVehicle(v, res.x, res.z, shooter, { vehicles, targets, world, loot, onEliminated, events });
+          }
+          for (const cop of cops) {
+            if (cop.mode === 'wrecked') continue;
+            const cd = M.hypot(cop.x - res.x, cop.z - res.z);
+            const cDmg = Math.round(fragDamageFalloff(cd, blast.radius, INTERIOR_PROP_BLAST.vehicleDamage));
+            if (cDmg <= 0) continue;
+            cop.health = Math.max(0, cop.health - Math.max(1, Math.round(cDmg / INTERIOR_PROP_BLAST.copDamageDivisor)));
+            const destroyed = cop.health <= 0;
+            if (destroyed) { cop.mode = 'wrecked'; cop.speed = 0; cop.wreckSeconds = 0; }
+            const cy = world.groundAt(cop.x, cop.z);
+            events.push({ kind: 'vehicle-hit', shooterId: shooter.id, vehicleId: -1, copId: cop.id, damage: cDmg, x: cop.x, y: cy + 0.8, z: cop.z, destroyed });
+            if (destroyed) events.push({ kind: 'cop-wrecked', x: cop.x, y: cy, z: cop.z });
+          }
+          if (builds) {
+            for (let bi = builds.pieces.length - 1; bi >= 0; bi--) {
+              const bp = builds.pieces[bi];
+              if (!bp) continue;
+              const bd = M.hypot(M.hypot(bp.x - res.x, bp.z - res.z), bp.y + 1.2 - res.y);
+              const bpDmg = Math.round(fragDamageFalloff(bd, blast.radius, INTERIOR_PROP_BLAST.buildDamage));
+              if (bpDmg <= 0) continue;
+              const broken = damageBuildPiece(builds, bp.id, bpDmg, world);
+              events.push({ kind: 'build-hit', shooterId: shooter.id, pieceId: bp.id, damage: bpDmg, x: bp.x, y: bp.y + 1.2, z: bp.z, broken });
+              if (broken) events.push({ kind: 'build-broken', pieceId: bp.id });
+            }
+          }
+        }
+      }
     } else if (cover.storefront && !shatters?.has(cover.storefront)) {
       const pane = cover.storefront;
       const speed = STOREFRONT.shotShardSpeed;
