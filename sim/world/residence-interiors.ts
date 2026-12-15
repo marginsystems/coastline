@@ -11,6 +11,9 @@ export const RESIDENCE_INTERIOR = {
   floorY: 0.12,
   doorWidth: 1.04,
   doorHeight: 2.12,
+  interiorDoorWidth: 1.0,
+  interiorDoorHeight: 2.1,
+  apartmentSuiteDoorW: -3.8,
   stairWidth: 1.15,
   stairLength: 3.4,
   elevatorInteractRadius: 2.8,
@@ -109,6 +112,8 @@ export interface ResidenceInterior {
   readonly lotIndex: number;
   readonly frontDoorTag: string;
   readonly garageDoorTag: string | null;
+  readonly interiorDoorTags: readonly string[];
+  readonly garagePassW: number | null;
   readonly lobbyElevTag: string | null;
   readonly roofElevTag: string | null;
   readonly lobbyElevPos: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null;
@@ -129,6 +134,13 @@ interface LotTransform {
   readonly scale: number;
   readonly cos: number;
   readonly sin: number;
+}
+
+interface SideOpening {
+  readonly w: number;
+  readonly half: number;
+  readonly bot: number;
+  readonly top: number;
 }
 
 function makeTransform(lot: HouseLot): LotTransform {
@@ -193,6 +205,27 @@ function emitWallWithOpening(
   }
 }
 
+function emitWallAlongW(
+  out: BuildingSolid[],
+  t: LotTransform,
+  u0: number,
+  u1: number,
+  w0: number,
+  w1: number,
+  minY: number,
+  maxY: number,
+  op: SideOpening,
+): void {
+  const lo = Math.max(w0, op.w - op.half);
+  const hi = Math.min(w1, op.w + op.half);
+  if (lo > w0 + 0.04) out.push(solidLocal(t, u0, u1, w0, lo, minY, maxY));
+  if (w1 > hi + 0.04) out.push(solidLocal(t, u0, u1, hi, w1, minY, maxY));
+  if (hi > lo + 0.04) {
+    if (op.bot > minY + 0.04) out.push(solidLocal(t, u0, u1, lo, hi, minY, op.bot));
+    if (maxY > op.top + 0.04) out.push(solidLocal(t, u0, u1, lo, hi, op.top, maxY));
+  }
+}
+
 function buildHollowMass(
   out: BuildingSolid[],
   t: LotTransform,
@@ -203,19 +236,37 @@ function buildHollowMass(
   skipRight = false,
   minY = 0,
   skipRoof = false,
+  leftOp: SideOpening | null = null,
+  rightOp: SideOpening | null = null,
 ): void {
   const wt = RESIDENCE_INTERIOR.wall;
   const { u0, u1, back, front, height } = mass;
   const wStart = skipBack ? back : back + wt;
   if (!skipBack) out.push(solidLocal(t, u0, u1, back, back + wt, minY, height));
-  if (!skipLeft) out.push(solidLocal(t, u0, u0 + wt, wStart, front - wt, minY, height));
-  if (!skipRight) out.push(solidLocal(t, u1 - wt, u1, wStart, front - wt, minY, height));
+  if (!skipLeft) {
+    if (leftOp) emitWallAlongW(out, t, u0, u0 + wt, wStart, front - wt, minY, height, leftOp);
+    else out.push(solidLocal(t, u0, u0 + wt, wStart, front - wt, minY, height));
+  }
+  if (!skipRight) {
+    if (rightOp) emitWallAlongW(out, t, u1 - wt, u1, wStart, front - wt, minY, height, rightOp);
+    else out.push(solidLocal(t, u1 - wt, u1, wStart, front - wt, minY, height));
+  }
   if (frontOp) {
     emitWallWithOpening(out, t, u0, u1, front - wt, front, minY, height, frontOp.u - frontOp.half, frontOp.u + frontOp.half, frontOp.bot, frontOp.top);
   } else {
     out.push(solidLocal(t, u0, u1, front - wt, front, minY, height));
   }
   if (!skipRoof) out.push(solidLocal(t, u0, u1, back, front, height - RESIDENCE_INTERIOR.slab, height));
+}
+
+function computeGaragePassW(adjoin: HouseMass | undefined, garage: HouseMass | undefined): number | null {
+  if (!adjoin || !garage) return null;
+  if (Math.abs(adjoin.u1 - garage.u0) > 0.05) return null;
+  const wt = RESIDENCE_INTERIOR.wall;
+  const wLo = Math.max(adjoin.back + wt + 1.25, garage.back + wt + 1.25);
+  const wHi = Math.min(adjoin.front - wt - 0.9, garage.front - wt - 0.9);
+  if (wHi - wLo < 1.15) return null;
+  return (wLo + wHi) * 0.5;
 }
 
 function planSingleHouse(
@@ -255,6 +306,16 @@ function planSingleHouse(
   const frontSpec = layout.door;
   const doorOp = { u: frontSpec.u, half: frontSpec.width * 0.5, bot: 0, top: frontSpec.step + frontSpec.height };
 
+  const adjoinMass = lot.style === 'duplex' ? wing : main;
+  const garagePassW = layout.garage ? computeGaragePassW(adjoinMass, garage) : null;
+  const garagePassOp: SideOpening | null = garagePassW !== null
+    ? { w: garagePassW, half: RESIDENCE_INTERIOR.interiorDoorWidth * 0.5, bot: 0, top: floorY + RESIDENCE_INTERIOR.interiorDoorHeight }
+    : null;
+  const mainRightOp = lot.style !== 'duplex' ? garagePassOp : null;
+  const wingRightOp = lot.style === 'duplex' ? garagePassOp : null;
+
+  const interiorDoorTags: string[] = [];
+
   if (main) {
     const ms = getList('main');
     if (lot.style === 'apartments') {
@@ -263,10 +324,39 @@ function planSingleHouse(
       ms.push(solidLocal(t, 0.52, 1.7, 0, 0.5, 0, 3.0));
       ms.push(solidLocal(t, -0.52, 0.52, 0, 0.5, 2.28, 3.0));
       ms.push(solidLocal(t, main.u0, main.u1, main.back, main.front, 3.0, main.height));
-      ms.push(solidLocal(t, -2.0, -1.76, main.back + wt, main.front - wt - 1.6, 0, 2.9));
-      ms.push(solidLocal(t, 1.76, 2.0, main.back + wt, main.front - wt - 1.6, 0, 2.9));
+      const suiteOp: SideOpening = {
+        w: RESIDENCE_INTERIOR.apartmentSuiteDoorW,
+        half: RESIDENCE_INTERIOR.interiorDoorWidth * 0.5,
+        bot: 0,
+        top: floorY + RESIDENCE_INTERIOR.interiorDoorHeight,
+      };
+      emitWallAlongW(ms, t, -2.0, -1.76, main.back + wt, main.front - wt - 1.6, 0, 2.9, suiteOp);
+      emitWallAlongW(ms, t, 1.76, 2.0, main.back + wt, main.front - wt - 1.6, 0, 2.9, suiteOp);
       ms.push(solidLocal(t, -9.8, -6.2, -5.8, -4.8, floorY, floorY + 0.92));
       ms.push(solidLocal(t, 6.2, 9.8, -5.8, -4.8, floorY, floorY + 0.92));
+      for (const side of [-1, 1] as const) {
+        const tag = `res-int:${lotIndex}:${side < 0 ? 'suite-l' : 'suite-r'}`;
+        const p = lotLocalToWorld(lot, side * 1.88, RESIDENCE_INTERIOR.apartmentSuiteDoorW);
+        interiorDoorTags.push(tag);
+        doors.push({
+          tag,
+          kind: 'hinged',
+          label: side < 0 ? 'West Apartment Door' : 'East Apartment Door',
+          x: p.x,
+          y: floorY,
+          z: p.z,
+          yaw: lot.yaw + M.PI * 0.5,
+          width: RESIDENCE_INTERIOR.interiorDoorWidth * lot.scale,
+          height: RESIDENCE_INTERIOR.interiorDoorHeight,
+          thickness: 0.07,
+          hingeSide: -1,
+          swingDir: (side < 0) !== lot.mirrored ? 1 : -1,
+          openSeconds: 0.36,
+          interactRadius: 2.5,
+          visual: 'external',
+          style: 'wood',
+        });
+      }
     } else if (lot.style === 'cottage' && wing) {
       const mainOp = { u: frontSpec.u, half: frontSpec.width * 0.5, bot: 0, top: frontSpec.step + frontSpec.height };
       ms.push(solidLocal(t, main.u0, main.u1, main.back, main.back + wt, 0, main.height));
@@ -279,7 +369,8 @@ function planSingleHouse(
     } else if (lot.style === 'spanish' && wing && upper) {
       ms.push(solidLocal(t, main.u0, main.u1, main.back, main.back + wt, 0, main.height));
       ms.push(solidLocal(t, main.u0, main.u0 + wt, main.back + wt, main.front, 0, main.height));
-      ms.push(solidLocal(t, main.u1 - wt, main.u1, main.back + wt, main.front - wt, 0, main.height));
+      if (mainRightOp) emitWallAlongW(ms, t, main.u1 - wt, main.u1, main.back + wt, main.front - wt, 0, main.height, mainRightOp);
+      else ms.push(solidLocal(t, main.u1 - wt, main.u1, main.back + wt, main.front - wt, 0, main.height));
       emitWallWithOpening(ms, t, wing.u1 - wt, main.u1, main.front - wt, main.front, 0, main.height, upper.u0 + wt, upper.u1 - wt, 0, 2.5);
       ms.push(solidLocal(t, main.u0, main.u1, main.back, main.front, main.height - RESIDENCE_INTERIOR.slab, main.height));
       buildHollowMass(getList('wing'), t, wing, null, true, false, false, 0);
@@ -293,16 +384,16 @@ function planSingleHouse(
       if (main.front - wt > wing.front - wt) {
         ms.push(solidLocal(t, main.u1 - wt, main.u1, wing.front - wt, main.front - wt, 0, 2.6));
       }
-      buildHollowMass(getList('wing'), t, wing, doorOp, false, true, false, 0);
+      buildHollowMass(getList('wing'), t, wing, doorOp, false, true, false, 0, false, null, wingRightOp);
     } else if (lot.style === 'modern' && upper) {
-      buildHollowMass(ms, t, main, doorOp, false, false, false, 0, true);
+      buildHollowMass(ms, t, main, doorOp, false, false, false, 0, true, null, mainRightOp);
       ms.push(solidLocal(t, upper.u1 - wt, main.u1, main.back, main.front, main.height - RESIDENCE_INTERIOR.slab, main.height));
       if (upper.back + wt > main.back + 0.05) {
         ms.push(solidLocal(t, main.u0, upper.u1 - wt, main.back, upper.back + wt, main.height - RESIDENCE_INTERIOR.slab, main.height));
       }
       buildHollowMass(getList('upper'), t, upper, null, false, false, false, 3.1);
     } else {
-      buildHollowMass(ms, t, main, frontSpec.part === 'main' ? doorOp : null, false, false, false, 0);
+      buildHollowMass(ms, t, main, frontSpec.part === 'main' ? doorOp : null, false, false, false, 0, false, null, mainRightOp);
     }
 
     if (!layout.apartments) {
@@ -343,8 +434,31 @@ function planSingleHouse(
     const gs = getList('garage');
     const gMid = (garage.u0 + garage.u1) * 0.5;
     const gOp = { u: gMid, half: layout.garage.width * 0.5, bot: 0, top: layout.garage.height };
-    buildHollowMass(gs, t, garage, gOp, false, false, false, 0);
+    buildHollowMass(gs, t, garage, gOp, false, false, false, 0, false, garagePassOp, null);
     gs.push(solidLocal(t, garage.u0 + wt + 0.4, garage.u1 - wt - 0.4, garage.back + wt + 0.05, garage.back + wt + 0.72, 0.06, 0.96));
+    if (garagePassW !== null) {
+      const tag = `res-int:${lotIndex}:garage`;
+      const p = lotLocalToWorld(lot, garage.u0, garagePassW);
+      interiorDoorTags.push(tag);
+      doors.push({
+        tag,
+        kind: 'hinged',
+        label: 'Garage Interior Door',
+        x: p.x,
+        y: floorY,
+        z: p.z,
+        yaw: lot.yaw + M.PI * 0.5,
+        width: RESIDENCE_INTERIOR.interiorDoorWidth * lot.scale,
+        height: RESIDENCE_INTERIOR.interiorDoorHeight,
+        thickness: 0.07,
+        hingeSide: -1,
+        swingDir: lot.mirrored ? -1 : 1,
+        openSeconds: 0.36,
+        interactRadius: 2.5,
+        visual: 'external',
+        style: 'wood',
+      });
+    }
   }
 
   for (const [part, list] of partSolids) {
@@ -470,6 +584,8 @@ function planSingleHouse(
     lotIndex,
     frontDoorTag,
     garageDoorTag,
+    interiorDoorTags,
+    garagePassW,
     lobbyElevTag,
     roofElevTag,
     lobbyElevPos,

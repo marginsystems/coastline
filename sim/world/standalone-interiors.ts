@@ -30,6 +30,7 @@ export const STANDALONE_SPEC = {
   brickSill: 3.98,
   abandonedDoorWidth: 2.0,
   abandonedDoorHeight: 2.6,
+  abandonedFloorY: 4.4,
 } as const;
 
 export type StandaloneKind = 'warehouse' | 'cafe' | 'brick-shop' | 'abandoned';
@@ -379,7 +380,7 @@ function planAbandonedBuilding(block: Block, index: number): StandaloneInterior 
   const hw = width * 0.5;
   const hd = depth * 0.5;
   const wallT = 0.36;
-  const secondY = 4.4;
+  const secondY = sp.abandonedFloorY;
   const box = (u0: number, u1: number, v0: number, v1: number, y0: number, y1: number) =>
     localToSolid(x, z, yaw, u0, u1, v0, v1, y0, y1);
 

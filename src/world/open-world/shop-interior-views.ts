@@ -18,10 +18,10 @@ const SHOP_INTERIOR_VIEW = {
   elevDoorColor: 0x9aa4ac,
   elevLedColor: 0x64f0b4,
   brass: 0xc8a464,
-  maxMatte: 3600,
-  maxMetal: 640,
-  maxGlass: 360,
-  maxLamps: 480,
+  maxMatte: 5200,
+  maxMetal: 1600,
+  maxGlass: 520,
+  maxLamps: 720,
 } as const;
 
 interface PlacedRoom {

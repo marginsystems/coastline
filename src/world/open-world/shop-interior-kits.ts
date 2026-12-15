@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COMMERCIAL_INTERIOR, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { SHOP_CATALOG, type ShopType } from '../../../sim/world/shop-catalog.ts';
 import type { InteriorLampAnchor } from './interior-lights.ts';
+import { furnishShopDetails } from './shop-interior-details.ts';
 
 export type KitBucket = 'matte' | 'metal' | 'glass' | 'lamps';
 
@@ -195,90 +196,7 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
   }
 
   if (depth < 2.55) return;
-
-  const span = Math.min(innerW - 1.0, Math.max(1.3, innerW * 0.64));
-  const type = unit.type;
-
-  if (type === 'bakery' || type === 'cafe' || type === 'deli' || type === 'icecream') {
-    if (depth > 3.6) {
-      const counterV = backV + 1.32;
-      const baseColor = type === 'icecream' ? 0xf2c6d4 : type === 'deli' ? 0x2c5c40 : type === 'cafe' ? KIT_LOOK.woodDark : KIT_LOOK.woodWarm;
-      put('matte', uMid, floorY + 0.46, counterV, span, 0.92, 0.78, baseColor);
-      put('matte', uMid, floorY + 0.95, counterV, span + 0.08, 0.07, 0.86, KIT_LOOK.marble);
-      put('glass', uMid, floorY + 1.18, counterV + 0.14, span * 0.76, 0.38, 0.42, KIT_LOOK.glass);
-      if (type === 'icecream') {
-        const tubs = Math.max(3, Math.min(6, Math.floor(span * 1.4)));
-        for (let i = 0; i < tubs; i++) {
-          const tu = uMid + ((i + 0.5) / tubs - 0.5) * span * 0.68;
-          put('matte', tu, floorY + 1.06, counterV + 0.14, 0.26, 0.14, 0.28, KIT_LOOK.gelato[i % KIT_LOOK.gelato.length] ?? 0xf7b2c4);
-        }
-      } else if (type === 'cafe') {
-        put('metal', uMid - span * 0.22, floorY + 1.22, counterV - 0.08, 0.62, 0.46, 0.42, KIT_LOOK.steel);
-      } else {
-        put('matte', uMid, floorY + 1.08, counterV + 0.14, span * 0.65, 0.14, 0.3, type === 'bakery' ? 0xc98c4b : 0xd6b872);
-      }
-    }
-    put('matte', uMid, floorY + 1.75, backV + 0.14, Math.min(span, 2.8), 0.78, 0.08, 0x262928);
-    put('matte', uMid, floorY + 0.9, backV + 0.26, span, 0.85, 0.42, KIT_LOOK.woodDark);
-    return;
-  }
-
-  if (type === 'laundromat') {
-    const count = Math.max(2, Math.min(6, Math.floor((innerW - 0.6) / 0.95)));
-    const rowW = count * 0.88;
-    for (let i = 0; i < count; i++) {
-      const mu = uMid + ((i + 0.5) / count - 0.5) * rowW;
-      put('metal', mu, floorY + 0.58, backV + 0.42, 0.78, 1.14, 0.76, 0xd8e0e4);
-      put('glass', mu, floorY + 0.62, backV + 0.81, 0.42, 0.42, 0.05, 0x3b5868);
-    }
-    if (depth > 4.2 && innerW > 3.4) {
-      put('matte', uMid, floorY + 0.44, -depth * 0.52, Math.min(2.2, innerW * 0.45), 0.84, 0.62, KIT_LOOK.whiteTile);
-    }
-    return;
-  }
-
-  if (type === 'surf' || type === 'bikes' || type === 'gallery') {
-    if (depth > 3.6) {
-      put('matte', uMid, floorY + 0.46, backV + 0.92, Math.min(span * 0.75, 2.4), 0.92, 0.64, type === 'gallery' ? 0xf2f1ed : KIT_LOOK.woodWarm);
-    }
-    const items = Math.max(2, Math.min(5, Math.floor(innerW / 1.3)));
-    for (let i = 0; i < items; i++) {
-      const iu = uMid + ((i + 0.5) / items - 0.5) * (innerW - 1.1);
-      if (type === 'surf') {
-        put('matte', iu, floorY + 1.28, backV + 0.16, 0.46, 1.95, 0.09, KIT_LOOK.surfBoards[(i + unit.variant) % KIT_LOOK.surfBoards.length] ?? 0x2f9eb3);
-      } else if (type === 'bikes') {
-        put('metal', iu, floorY + 1.18, backV + 0.24, 1.02, 0.62, 0.14, KIT_LOOK.darkMetal);
-        put('metal', iu - 0.34, floorY + 0.98, backV + 0.24, 0.44, 0.44, 0.08, KIT_LOOK.steel);
-        put('metal', iu + 0.34, floorY + 0.98, backV + 0.24, 0.44, 0.44, 0.08, KIT_LOOK.steel);
-      } else {
-        put('matte', iu, floorY + 1.56, backV + 0.12, 0.94, 0.94, 0.07, KIT_LOOK.darkMetal);
-        put('matte', iu, floorY + 1.56, backV + 0.16, 0.82, 0.82, 0.04, KIT_LOOK.art[(i + unit.variant) % KIT_LOOK.art.length] ?? 0x2b6d8a);
-      }
-    }
-    return;
-  }
-
-  const shelfColor = type === 'books' ? KIT_LOOK.woodDark : type === 'pharmacy' ? 0xeef3f0 : type === 'hardware' ? 0x9b392c : type === 'records' ? 0x2d2a32 : KIT_LOOK.woodWarm;
-  put('matte', uMid, floorY + 0.92, backV + 0.28, span, 1.82, 0.5, shelfColor);
-  const stockColors = type === 'florist' ? KIT_LOOK.flowers : type === 'boutique' ? KIT_LOOK.clothes : KIT_LOOK.books;
-  for (let row = 0; row < 3; row++) {
-    const sy = floorY + 0.42 + row * 0.52;
-    const stockColor = stockColors[(row + unit.variant) % stockColors.length] ?? 0xc9963a;
-    put(type === 'hardware' || type === 'pharmacy' ? 'metal' : 'matte', uMid, sy, backV + 0.48, span * 0.88, 0.28, 0.2, stockColor);
-  }
-  if (innerW > 4.6 && depth > 4.6) {
-    const iw = Math.min(2.1, innerW - 2.6);
-    const iv = -depth * 0.56;
-    if (type === 'boutique') {
-      put('metal', uMid, floorY + 1.32, iv, iw, 0.06, 0.06, KIT_LOOK.brass);
-      put('matte', uMid, floorY + 0.85, iv, iw * 0.82, 0.86, 0.42, KIT_LOOK.clothes[unit.variant % KIT_LOOK.clothes.length] ?? 0x34495e);
-    } else if (type === 'records') {
-      put('matte', uMid, floorY + 0.52, iv, iw, 0.98, 0.64, KIT_LOOK.woodWarm);
-      put('matte', uMid, floorY + 1.06, iv, iw * 0.9, 0.22, 0.54, 0x201e24);
-    } else {
-      put('matte', uMid, floorY + 0.62, iv, iw, 1.22, 0.62, shelfColor);
-    }
-  }
+  furnishShopDetails(room, put, innerW, backV);
 }
 
 export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {

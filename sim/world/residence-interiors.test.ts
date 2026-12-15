@@ -98,6 +98,17 @@ test('all 889 suburban residences across all 9 styles have working F front doors
         assert.ok(Math.hypot(gOut.x + gWalked.x - gIn.x, gOut.z + gWalked.z - gIn.z) < 0.28, `opened garage ${tag} should clear`);
       }
 
+      for (const intTag of sample.interiorDoorTags) {
+        const iId = world.doors.byTag.get(intTag);
+        assert.ok(iId !== undefined, `missing interior door ${intTag}`);
+        const def = world.doors.defs[iId];
+        assert.ok(def);
+        assert.ok(pushOutOfBlocks(world, def.x, def.z, 0.35, RESIDENCE_INTERIOR.floorY + 0.05, 1.72), `closed interior door ${intTag} should block`);
+        toggleDoor(world.doors, iId);
+        for (let i = 0; i < 120; i++) stepDoors(world.doors, 1 / 120);
+        assert.equal(pushOutOfBlocks(world, def.x, def.z, 0.35, RESIDENCE_INTERIOR.floorY + 0.05, 1.72), null, `opened interior door ${intTag} should allow passage`);
+      }
+
       if (layout.secondFloorY && layout.stair) {
         assert.equal(sample.ramps.length, 1, `${tag} should have interior stairs`);
         const top = lotLocalToWorld(sample.lot, layout.stair.u, layout.stair.back + 0.2);
