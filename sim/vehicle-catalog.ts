@@ -12,9 +12,9 @@ export type PlayerVehicleId = 'coupe' | 'gt' | 'suv' | 'supercar';
 
 export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 'suv', 'supercar'];
 
-export type SpecialVehicleId = 'jet' | 'ufo' | 'cart' | 'banana' | 'duck';
+export type SpecialVehicleId = 'jet' | 'ufo' | 'cart' | 'banana' | 'duck' | 'couch';
 
-export const SPECIAL_VEHICLE_IDS: readonly SpecialVehicleId[] = ['jet', 'ufo', 'cart', 'banana', 'duck'];
+export const SPECIAL_VEHICLE_IDS: readonly SpecialVehicleId[] = ['jet', 'ufo', 'cart', 'banana', 'duck', 'couch'];
 
 export type HeroVehicleId = PlayerVehicleId | SpecialVehicleId;
 
@@ -80,6 +80,16 @@ export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
     enginePitchScale: 0.88,
     hoodMount: [0, 1.68, 0.72],
   },
+  couch: {
+    id: 'couch',
+    name: 'Malibu Lounge Couch',
+    category: 'COUCH MEME',
+    tagline: 'Motorized velvet living-room sofa with throw pillows, coffee table hood ornament, and twin V8 exhausts',
+    defaultPaint: 'red',
+    maxHp: 380,
+    enginePitchScale: 0.82,
+    hoodMount: [0, 1.24, 0.72],
+  },
 };
 
 export interface VehicleSeatLayout {
@@ -118,6 +128,7 @@ export const VEHICLE_SEATS: Readonly<Partial<Record<VehicleKind, VehicleSeatLayo
   cart: { centered: true, seatX: 0, seatY: 0.22, seatZ: -0.05, hipHeight: 0.62, hipZ: -0.15, wheelX: 0, wheelY: 0.94, wheelZ: 0.34, pedalX: 0, pedalY: 0.52, pedalZ: 0.45 },
   banana: { centered: true, seatX: 0, seatY: 0.14, seatZ: -0.08, hipHeight: 0.56, hipZ: -0.2, wheelX: 0, wheelY: 0.86, wheelZ: 0.24, pedalX: 0, pedalY: 0.46, pedalZ: 0.46 },
   duck: { centered: true, seatX: 0, seatY: 0.68, seatZ: -0.15, hipHeight: 1.18, hipZ: -0.22, wheelX: 0, wheelY: 1.48, wheelZ: 0.22, pedalX: 0, pedalY: 1.02, pedalZ: 0.36 },
+  couch: { centered: true, seatX: 0, seatY: 0.36, seatZ: -0.14, hipHeight: 0.9, hipZ: -0.22, wheelX: 0, wheelY: 1.16, wheelZ: 0.28, pedalX: 0, pedalY: 0.68, pedalZ: 0.48 },
 } as const;
 
 export function vehicleSeatLayout(kind: VehicleKind | undefined): VehicleSeatLayout {
@@ -345,6 +356,17 @@ export const STREET_VEHICLE_TUNES = {
     brakeScale: 1.25,
     boostScale: 1.38,
   },
+  couch: {
+    id: 'drift',
+    name: 'Drift',
+    accelScale: 1.06,
+    gripScale: 0.96,
+    slideGripScale: 0.72,
+    lateralLimitScale: 1.16,
+    driftYawScale: 1.34,
+    brakeScale: 1.02,
+    boostScale: 1.32,
+  },
 } as const satisfies Record<Exclude<VehicleKind, PlayerVehicleId>, CarTune>;
 
 export interface VehicleCollectionState {
@@ -513,6 +535,7 @@ const VEHICLE_STOCK_TUNES: Record<VehicleKind, CarTune> = {
   banana: STREET_VEHICLE_TUNES.banana,
   duck: STREET_VEHICLE_TUNES.duck,
   ufo: STREET_VEHICLE_TUNES.ufo,
+  couch: STREET_VEHICLE_TUNES.couch,
 };
 
 export function vehicleStockTune(kind: VehicleKind): CarTune {

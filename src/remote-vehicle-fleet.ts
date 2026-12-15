@@ -39,6 +39,7 @@ export const REMOTE_VEHICLE_MODELS: Readonly<Record<VehicleKind, RemoteVehicleMo
   cart: { url: 'procedural:cart', lightbar: false },
   banana: { url: 'procedural:banana', lightbar: false },
   duck: { url: 'procedural:duck', lightbar: false },
+  couch: { url: 'procedural:couch', lightbar: false },
 };
 
 export interface RemoteVehicleFleetDeps {

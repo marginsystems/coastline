@@ -34,6 +34,9 @@ test('up-arrow phone opens on ArrowUp and KeyN, navigates home and vehicle catal
   stepPhoneKey(state, 'ArrowDown', true);
   assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'duck' });
 
+  stepPhoneKey(state, 'ArrowDown', true);
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'couch' });
+
   assert.deepEqual(stepPhoneKey(state, 'Backspace', true), { consumed: true, kind: 'screen' });
   assert.equal(state.screen, 'home');
 

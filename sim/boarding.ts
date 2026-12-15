@@ -4,6 +4,7 @@ import { doorRoute, span, walkable } from './door-route.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
 import { MOVE, type PlayerState } from './player.ts';
+import { isSpecialVehicleId } from './vehicle-catalog.ts';
 import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 
@@ -54,9 +55,7 @@ export function beginBoarding(
 ): boolean {
   if (v.delivery || !p.alive || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
     || v.car.speed > VEHICLE_SIM.boardSpeedLimit) return false;
-  const quickBoard = v.kind === 'jet'
-    || v.kind === 'ufo'
-    || (v.kind === 'duck' && p.swimming);
+  const quickBoard = isSpecialVehicleId(v.kind) && (!p.swimming || v.kind === 'duck' || v.kind === 'ufo');
   if (quickBoard) {
     const reach = vehicleEnterRadius(v.kind) + 0.6;
     const maxHeight = v.kind === 'ufo' ? 3.8 : 2.6;

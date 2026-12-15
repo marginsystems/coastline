@@ -40,6 +40,7 @@ export const VEHICLE_SUSPENSION: Record<VehicleKind, { readonly rollScale: numbe
   banana: { rollScale: 1.1, pitchScale: 0.95, freqScale: 1.15, dampScale: 0.92 },
   duck: { rollScale: 1.95, pitchScale: 1.65, freqScale: 0.68, dampScale: 0.76 },
   ufo: { rollScale: 0.3, pitchScale: 0.3, freqScale: 1.8, dampScale: 1.3 },
+  couch: { rollScale: 2.1, pitchScale: 1.85, freqScale: 0.62, dampScale: 0.68 },
 } as const;
 
 export interface WheelFootprint { readonly x: number; readonly z: number; readonly rear: boolean }

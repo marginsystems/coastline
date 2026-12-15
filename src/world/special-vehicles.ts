@@ -13,6 +13,7 @@ export const SPECIAL_LOOK = {
   cartShadow: [1.8, 2.7] as readonly [number, number],
   bananaShadow: [2.4, 5.8] as readonly [number, number],
   duckShadow: [2.9, 5.1] as readonly [number, number],
+  couchShadow: [2.9, 3.6] as readonly [number, number],
   shadowY: 0.02,
   shadowOpacity: 0.72,
   flamePulseHz: 42,
@@ -552,11 +553,94 @@ function buildUfo(): BuildResult {
   };
 }
 
+function buildCouch(): BuildResult {
+  const chassis = new THREE.Group();
+  const velvetMat = makeMat(0x8e1f41, 0.84, 0.05);
+  const cushionMat = makeMat(0xa6264d, 0.86, 0.04);
+  const woodMat = makeMat(0x5c3a21, 0.62, 0.08);
+  const oakMat = makeMat(0x9a6b3f, 0.52, 0.08);
+  const goldPillow = makeMat(0xf4b942, 0.88, 0.02);
+  const tealPillow = makeMat(0x2ec4b6, 0.88, 0.02);
+  const chromeMat = makeMat(0xdce3ec, 0.16, 0.92);
+  const darkMetal = makeMat(0x1e242d, 0.48, 0.72);
+  const cupRed = makeMat(0xef4444, 0.28, 0.08);
+  const lampShade = makeMat(0xfff1c9, 0.4, 0.05, 0xffd88a, 2.2);
+
+  addMesh(chassis, new THREE.BoxGeometry(2.14, 0.14, 2.55), darkMetal, 0, 0.26, -0.05);
+  addMesh(chassis, new THREE.BoxGeometry(2.26, 0.28, 1.38), velvetMat, 0, 0.46, -0.22);
+  for (const cx of [-0.66, 0, 0.66]) {
+    addMesh(chassis, new THREE.BoxGeometry(0.62, 0.22, 1.16), cushionMat, cx, 0.68, -0.14);
+    addMesh(chassis, new THREE.CylinderGeometry(0.11, 0.11, 0.6, 10), cushionMat, cx, 0.68, 0.42, 0, 0, Math.PI * 0.5);
+    addMesh(chassis, new THREE.BoxGeometry(0.62, 0.54, 0.24), cushionMat, cx, 0.96, -0.78, -0.18);
+  }
+  addMesh(chassis, new THREE.BoxGeometry(2.26, 0.56, 0.18), velvetMat, 0, 0.92, -0.92, -0.12);
+  for (const sx of [-1.06, 1.06]) {
+    addMesh(chassis, new THREE.BoxGeometry(0.24, 0.52, 1.44), velvetMat, sx, 0.78, -0.2);
+    addMesh(chassis, new THREE.CylinderGeometry(0.14, 0.14, 1.46, 12), cushionMat, sx, 1.04, -0.2, Math.PI * 0.5);
+    addMesh(chassis, new THREE.CylinderGeometry(0.06, 0.045, 0.16, 8), woodMat, sx * 0.92, 0.28, 0.36);
+    addMesh(chassis, new THREE.CylinderGeometry(0.06, 0.045, 0.16, 8), woodMat, sx * 0.92, 0.28, -0.78);
+  }
+  const pLeft = addMesh(chassis, new THREE.BoxGeometry(0.36, 0.34, 0.14), goldPillow, 0.78, 0.96, -0.46, -0.22, -0.48, 0.14);
+  pLeft.scale.set(1, 1, 0.85);
+  const pRight = addMesh(chassis, new THREE.BoxGeometry(0.36, 0.34, 0.14), tealPillow, -0.78, 0.96, -0.46, -0.22, 0.48, -0.14);
+  pRight.scale.set(1, 1, 0.85);
+
+  addMesh(chassis, new THREE.BoxGeometry(1.52, 0.08, 0.68), oakMat, 0, 0.66, 1.08);
+  for (const [lx, lz] of [[-0.64, 0.82], [0.64, 0.82], [-0.64, 1.32], [0.64, 1.32]] as const) {
+    addMesh(chassis, new THREE.CylinderGeometry(0.035, 0.03, 0.36, 8), woodMat, lx, 0.46, lz);
+  }
+  addMesh(chassis, new THREE.CylinderGeometry(0.06, 0.045, 0.15, 10), cupRed, 0.42, 0.77, 1.06);
+  addMesh(chassis, new THREE.BoxGeometry(0.08, 0.025, 0.22), darkMetal, -0.36, 0.72, 1.04, 0, 0.32, 0, false);
+
+  addMesh(chassis, new THREE.CylinderGeometry(0.025, 0.03, 1.24, 10), chromeMat, -1.06, 1.34, -0.78);
+  addMesh(chassis, new THREE.CylinderGeometry(0.14, 0.26, 0.3, 14, 1, true), lampShade, -1.06, 1.98, -0.78, 0, 0, 0, false);
+
+  addMesh(chassis, new THREE.CylinderGeometry(0.03, 0.03, 0.78, 10), chromeMat, 0, 0.78, 0.56, 0.56);
+  addMesh(chassis, new THREE.TorusGeometry(0.18, 0.026, 8, 18), darkMetal, 0, 1.14, 0.3, 0.56);
+
+  for (const sx of [-0.56, 0.56]) {
+    addMesh(chassis, new THREE.CylinderGeometry(0.085, 0.095, 0.54, 12), chromeMat, sx, 0.38, -1.18, Math.PI * 0.5);
+  }
+
+  const tireMat = makeMat(0x16191f, 0.82, 0.08);
+  const rimMat = makeMat(0xf4b942, 0.28, 0.78);
+  const wheels = [
+    makeWheel(chassis, 0.98, 0.26, 1.02, 0.26, 0.22, tireMat, rimMat, true),
+    makeWheel(chassis, -0.98, 0.26, 1.02, 0.26, 0.22, tireMat, rimMat, true),
+    makeWheel(chassis, 1.02, 0.28, -0.96, 0.28, 0.24, tireMat, rimMat, false),
+    makeWheel(chassis, -1.02, 0.28, -0.96, 0.28, 0.24, tireMat, rimMat, false),
+  ];
+  const wheelPoints: WheelPoint[] = [
+    { x: 0.98, z: 1.02, rear: false },
+    { x: -0.98, z: 1.02, rear: false },
+    { x: 1.02, z: -0.96, rear: true },
+    { x: -1.02, z: -0.96, rear: true },
+  ];
+  const flames = [
+    makeFlame(chassis, -0.56, 0.38, -1.48, 0.13, 1.15, 0xff6b2b, 0xfef08a),
+    makeFlame(chassis, 0.56, 0.38, -1.48, 0.13, 1.15, 0xff6b2b, 0xfef08a),
+  ];
+  return {
+    chassis,
+    wheels,
+    wheelPoints,
+    flames,
+    exhausts: [new THREE.Vector3(-0.56, 0.38, -1.5), new THREE.Vector3(0.56, 0.38, -1.5)],
+    paintMats: [velvetMat, cushionMat],
+    navLights: [lampShade],
+    shadowSize: SPECIAL_LOOK.couchShadow,
+    glowPos: [0, 0.38, -1.6],
+    glowColor: 0xff8a1f,
+    debrisColors: [0x8e1f41, 0xf4b942, 0x9a6b3f],
+  };
+}
+
 function buildSpecial(kind: SpecialVehicleId): BuildResult {
   if (kind === 'jet') return buildJet();
   if (kind === 'ufo') return buildUfo();
   if (kind === 'cart') return buildCart();
   if (kind === 'banana') return buildBanana();
+  if (kind === 'couch') return buildCouch();
   return buildDuck();
 }
 

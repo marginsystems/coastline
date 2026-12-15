@@ -5,6 +5,7 @@ import type { CoastlineSim } from './game.ts';
 import { MOVE } from './player.ts';
 import {
   isPlayerVehicleId,
+  isSpecialVehicleId,
   PLAYER_VEHICLES,
   SPECIAL_VEHICLES,
   vehicleMaxHp,
@@ -88,6 +89,13 @@ export const PHONE_VEHICLE_CATALOG: readonly PhoneVehicleCatalogItem[] = [
     badge: 'OCEAN DUCK',
     defaultPaint: SPECIAL_VEHICLES.duck.defaultPaint,
     hint: 'Amphibious rubber duck that drives on roads and floats on the ocean.',
+  },
+  {
+    kind: 'couch',
+    name: SPECIAL_VEHICLES.couch.name,
+    badge: 'COUCH MEME',
+    defaultPaint: SPECIAL_VEHICLES.couch.defaultPaint,
+    hint: 'Motorized velvet sofa with coffee table hood ornament and twin V8 exhausts.',
   },
   {
     kind: 'coupe',
@@ -392,8 +400,7 @@ export function claimPhoneInsurance(sim: CoastlineSim): PhoneServiceResult {
       message: `Your car is intact ${Math.round(dist)} m away. Call Mechanic if it needs repairs.`,
     };
   }
-  const spotKind: HeroVehicleId = isPlayerVehicleId(target.kind)
-    || target.kind === 'jet' || target.kind === 'ufo' || target.kind === 'cart' || target.kind === 'banana' || target.kind === 'duck'
+  const spotKind: HeroVehicleId = isPlayerVehicleId(target.kind) || isSpecialVehicleId(target.kind)
     ? target.kind
     : 'coupe';
   const spot = findVehicleSpawnSpot(sim.world, sim.vehicles, p, spotKind, target.id);
