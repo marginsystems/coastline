@@ -9,6 +9,7 @@ import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { buildNeonStreet } from './neon-street.ts';
+import { disposeNeonBounce, updateNeonBounce } from './neon-bounce-controller.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
@@ -692,6 +693,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     dispose() {
       views.dispose();
       neon.dispose();
+      disposeNeonBounce();
       roads.resetRibbons();
       gutters.dispose();
       grass.dispose();
@@ -734,6 +736,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       garages.setLight(lightingDay);
       residences.setLight(lightingDay);
       neon.setNight(night);
+      updateNeonBounce(night, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;
     },
   };

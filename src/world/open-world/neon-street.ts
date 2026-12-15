@@ -14,7 +14,7 @@ export const NEON_STREET = {
   tones: [[1, 0.12, 0.46], [0.08, 0.86, 1], [0.6, 0.2, 1], [1, 0.46, 0.08], [0.12, 1, 0.62]],
   tube: { inset: 0.24, margin: 1.1, height: 2.6, outset: 0.43, lift: 0.07, core: 0.028, halo: 0.2, gain: 5.2, haloGain: 0.7 },
   blade: { share: 5, lit: 5, width: 0.98, letter: 0.74, cap: 0.46, outset: 0.86, rise: 1.5, roofClear: 0.8, gain: 3.6 },
-  pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 15 },
+  pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 2.0 },
   atlas: { columns: 8, cell: 128, letter: 92, cap: 56, font: 78, stroke: 7 },
   fogDensity: 0.0028,
   visibleFrom: 0.01,

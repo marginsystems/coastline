@@ -69,7 +69,7 @@ import { buildLocalRemoteLoadout } from './mp-loadout-sync.ts';
 import { createWorldSync } from './world-sync.ts';
 import { propLayout } from '../sim/world/prop-sync.ts';
 import { receiveBuildingSun } from './render/building-sun.ts';
-import { createAtmosphereController } from './render/atmosphere-control.ts';
+import { createAtmosphereController, shouldPreloadNeon } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { createRemoteVehicleFleet } from './remote-vehicle-fleet.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
@@ -112,7 +112,7 @@ async function boot(): Promise<void> {
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction, label, detail);
     await progress.yieldFrame();
-  }, () => assets.surfaceScans);
+  }, () => assets.surfaceScans, shouldPreloadNeon(params));
   progress.setTarget(0.82, 'Finishing Assets…', 'Preparing coupe, character rigs & shadow atlas');
   await progress.yieldFrame();
   const [RAPIER, carVisual, rigPool, parkedFleet] = await Promise.all([assets.rapier, assets.carVisual, assets.rigPool, assets.parkedFleet, assets.buildingSun]);
