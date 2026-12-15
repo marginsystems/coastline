@@ -6,7 +6,7 @@ import type { MotionLibrary } from './motion-library.ts';
 const SINGLE = new Set([
   'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
   'Slide_Start', 'Slide_Exit', 'Mantle_1m', 'Chest_Open', 'Consume', 'Hit_Knockback', 'Death01',
-  'jump_start', 'jump_land', 'jump_run', 'rifle_equip', 'rifle_holster',
+  'jump_start', 'jump_land', 'jump_run', 'rifle_jump_start', 'rifle_jump_land', 'rifle_equip', 'rifle_holster',
 ]);
 const TORSO = /^DEF-(spine|neck|head|shoulder|upper_arm|forearm|hand)/;
 

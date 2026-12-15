@@ -41,3 +41,22 @@ test('stationary fast body yaw turns trigger left and right pivot step clips and
   }
   assert.equal(lastWeight, 0);
 });
+
+test('starting from idle triggers push-off and stopping from a casual walk triggers walkStop', () => {
+  const tr = createTransitionClips();
+  for (let i = 0; i < 20; i++) {
+    tr.update({ dt, active: true, snap: i === 0, crouched: false, wishing: false, speed: 0, bodyYaw: 0, useRiflePack: false });
+  }
+  const start = tr.update({ dt, active: true, snap: false, crouched: false, wishing: true, speed: 0.6, bodyYaw: 0, useRiflePack: false });
+  assert.equal(start.clip, 'walkStart');
+  assert.ok(start.weight > 0);
+  for (let i = 0; i < 25; i++) {
+    tr.update({ dt, active: true, snap: false, crouched: false, wishing: true, speed: 1.6, bodyYaw: 0, useRiflePack: false });
+  }
+  let sawWalkStop = false;
+  for (let i = 0; i < 15; i++) {
+    const out = tr.update({ dt, active: true, snap: false, crouched: false, wishing: false, speed: Math.max(0, 1.2 - i * 0.1), bodyYaw: 0, useRiflePack: false });
+    if (out.clip === 'walkStop' && out.weight > 0.1) sawWalkStop = true;
+  }
+  assert.equal(sawWalkStop, true);
+});

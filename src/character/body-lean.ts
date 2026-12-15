@@ -15,12 +15,12 @@ export const CHEST_AIM = {
   yawRate: 12,
   pitchRate: 12,
   lookDamping: 0.92,
-  bankRate: 4.5,
-  bankDamping: 0.85,
-  maxBank: 0.08,
-  maxAccelPitch: 0.055,
-  accelScale: 0.004,
-  bankScale: 0.012,
+  bankRate: 5.2,
+  bankDamping: 0.84,
+  maxBank: 0.105,
+  maxAccelPitch: 0.068,
+  accelScale: 0.0052,
+  bankScale: 0.017,
 } as const;
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
@@ -30,6 +30,7 @@ export interface BodyLeanInput {
   readonly vz: number;
   readonly yaw: number;
   readonly active: boolean;
+  readonly ads?: boolean;
 }
 
 export interface BodyLean {
@@ -61,11 +62,12 @@ export function createBodyLean(): BodyLean {
         const k = approach(12, dt);
         aF += ((I.active ? ax * fx + az * fz : 0) - aF) * k;
         aS += ((I.active ? ax * rx + az * rz : 0) - aS) * k;
-        const pitchTarget = I.active
-          ? THREE.MathUtils.clamp(aF * CHEST_AIM.accelScale, -CHEST_AIM.maxAccelPitch, CHEST_AIM.maxAccelPitch)
+        const gain = I.active ? (I.ads ? 0.15 : 1) : 0;
+        const pitchTarget = gain > 0
+          ? THREE.MathUtils.clamp(aF * CHEST_AIM.accelScale * gain, -CHEST_AIM.maxAccelPitch, CHEST_AIM.maxAccelPitch)
           : 0;
-        const rollTarget = I.active
-          ? THREE.MathUtils.clamp(aS * CHEST_AIM.bankScale * 0.35, -CHEST_AIM.maxBank, CHEST_AIM.maxBank)
+        const rollTarget = gain > 0
+          ? THREE.MathUtils.clamp(aS * CHEST_AIM.bankScale * 0.55 * gain, -CHEST_AIM.maxBank, CHEST_AIM.maxBank)
           : 0;
         pitch.step(pitchTarget, 3.2, 0.78, dt);
         roll.step(rollTarget, CHEST_AIM.bankRate, CHEST_AIM.bankDamping, dt);

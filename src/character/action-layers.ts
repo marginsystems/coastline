@@ -43,7 +43,12 @@ export function createActionLayers(bank: ReturnType<typeof actionBank>) {
       overlay('idle_talkingphone_loop_arms', LAYER.arms);
     } else if (swap > 0 && !engaged) {
       const u = 1 - swap / LAYER.swap;
-      overlay('pickup_table_arms', LAYER.reach, weapon ? u : 1 - u);
+      const drawClip = weapon ? 'rifle_equip_arms' : 'rifle_holster_arms';
+      if (bank.has(weapon ? 'rifle_equip' : 'rifle_holster')) {
+        overlay(drawClip, LAYER.arms, u);
+      } else {
+        overlay('pickup_table_arms', LAYER.reach, weapon ? u : 1 - u);
+      }
     }
     if (hit > 0) overlay(left ? 'hit_shoulder_l_torso' : 'hit_shoulder_r_torso', engaged ? LAYER.aimWeight : LAYER.hitWeight, 1 - hit / LAYER.flinch);
     rest = player.mode.kind === 'on-foot' && !player.crouched && !weapon && !phone && velocity < LAYER.quiet ? rest + dt : 0;

@@ -30,11 +30,16 @@ export const CABIN = {
   reachBend: 0.55, reachEnd: 0.23, release: 0.31, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.74,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,
-  kneeBlend: 0.19, exitBlend: 0.14, bodyScale: 0.86,
+  kneeBlend: 0.19, exitBlend: 0.14, bodyScale: 0.86, exitUpright: 0.34,
 } as const;
 
 export function createCabinPose(model: THREE.Object3D) {
   const waist = model.getObjectByName('DEF-spine001') ?? model.getObjectByName('DEF-spine.001');
+  const spines = [
+    waist,
+    model.getObjectByName('DEF-spine002') ?? model.getObjectByName('DEF-spine.002'),
+    model.getObjectByName('DEF-spine003') ?? model.getObjectByName('DEF-spine.003'),
+  ].filter((b): b is THREE.Bone => b instanceof THREE.Bone);
   const legs = { L: legOf(model, 'L'), R: legOf(model, 'R') };
   const legRestReach = { L: 0.82, R: 0.82 };
   const rest = {
@@ -92,6 +97,21 @@ export function createCabinPose(model: THREE.Object3D) {
     target.applyQuaternion(yaw).add(origin);
     if (hips.parent) hips.position.copy(hips.parent.worldToLocal(target));
     hips.updateMatrixWorld(true);
+    if (exiting && spines.length > 0) {
+      const lift = Math.sin(clamp(t, 0, 1) * Math.PI) * CABIN.exitUpright;
+      if (lift > 1e-4) {
+        const rightAxis = toFoot.set(-1, 0, 0).applyQuaternion(model.parent ? model.parent.quaternion : yaw);
+        rightAxis.y = 0;
+        if (rightAxis.lengthSq() > 1e-4) {
+          rightAxis.normalize();
+          const share = lift / spines.length;
+          for (const bone of spines) {
+            rotateBoneWorld(bone, rightAxis, share);
+            bone.updateMatrixWorld(true);
+          }
+        }
+      }
+    }
 
     const rigScale = model.parent ? model.parent.scale.y : 1;
     for (const side of FOOT_SIDES) {
