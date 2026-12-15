@@ -14,6 +14,7 @@ import { buildGarages } from '../src/world/open-world/town-garages.ts';
 const opaque = (material: THREE.Material): boolean => !material.transparent && material.alphaTest === 0;
 
 async function capture() {
+  bindTextureTranscoder(new THREE.WebGLRenderer());
   const world = buildWorld(MALIBU);
   const groups = {
     town: buildTownBuildings(world, true).group,
@@ -24,7 +25,6 @@ async function capture() {
     neighborhoods: buildResidences(world).houses,
     imported: new THREE.Group(),
   };
-  bindTextureTranscoder(new THREE.WebGLRenderer());
   const loader = modelLoader();
   for (const spot of streetProps(world)) {
     if (spot.model === 'delivery-box') continue;
