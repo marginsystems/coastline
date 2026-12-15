@@ -5,6 +5,8 @@ import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
 import { blockSolidsFor, roofTrimesh } from './world/building-colliders.ts';
+import { doorSolids, type DoorDef } from './world/doors.ts';
+import { interiorRoomFor, isDoorSkippedForStorefront } from './world/world-doors.ts';
 import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
 import { lampFallAngle, lampBoxes } from './world/lamp-fall.ts';
@@ -153,17 +155,40 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const storefrontPanes = new Map<number, { readonly pane: RapierCollider; readonly storefront: Storefront; enabled: boolean }>();
   for (const block of malibu.blocks) {
     const sf = malibu.storefronts.get(block);
-    const room = sf ?? malibu.hospitals.get(block) ?? block.brickEntry;
+    const room = interiorRoomFor(malibu, block);
     for (const solid of blockSolidsFor(block, room, malibu.structures)) {
       addBox(RAPIER, world, solid.minX, solid.minY, solid.minZ, solid.maxX, solid.maxY, solid.maxZ);
     }
     if (!sf) continue;
-    const p = sf.pane;
-    const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
-    const enabled = !sf.impact;
-    paneCol.setEnabled(enabled);
-    storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
+    for (const p of sf.panes) {
+      const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
+      const enabled = !sf.impact;
+      paneCol.setEnabled(enabled);
+      storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
+    }
   }
+  const doorColliders: { readonly def: DoorDef; readonly cols: RapierCollider[]; lastOpen: number; lastBroken: boolean }[] = [];
+  for (const def of malibu.doors.defs) {
+    if (def.kind === 'elevator') continue;
+    const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, revision: 0 });
+    const count = def.kind === 'sliding' && def.doubleLeaf ? 2 : 1;
+    const cols: RapierCollider[] = [];
+    for (let i = 0; i < count; i++) {
+      const s = initial[i];
+      const hx = s ? Math.max(0.03, s.halfX) : Math.max(0.03, def.width * 0.5);
+      const hy = s ? Math.max(0.03, (s.maxY - s.minY) * 0.5) : Math.max(0.03, def.height * 0.5);
+      const hz = s ? Math.max(0.03, s.halfZ) : Math.max(0.03, def.thickness * 0.5);
+      const col = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+          .setTranslation(s ? s.x : def.x, s ? (s.minY + s.maxY) * 0.5 : def.y + hy, s ? s.z : def.z)
+          .setRotation({ x: 0, y: M.sin((s ? s.yaw : def.yaw) * 0.5), z: 0, w: M.cos((s ? s.yaw : def.yaw) * 0.5) }),
+      );
+      if (!s) col.setEnabled(false);
+      cols.push(col);
+    }
+    doorColliders.push({ def, cols, lastOpen: malibu.doors.states[def.id]?.open ?? 0, lastBroken: false });
+  }
+  let appliedDoorVersion = malibu.doors.version;
   for (const solid of malibu.structures.solids) {
     const hy = Math.max(0.05, (solid.maxY - solid.minY) * 0.5);
     const cy = (solid.minY + solid.maxY) * 0.5;
@@ -468,6 +493,39 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   updateBarrelColliders();
   stepWorld();
 
+  const updateDoorColliders = (forceStorefronts: boolean): boolean => {
+    if (!forceStorefronts && appliedDoorVersion === malibu.doors.version) return false;
+    appliedDoorVersion = malibu.doors.version;
+    let dirty = false;
+    for (const entry of doorColliders) {
+      const state = malibu.doors.states[entry.def.id];
+      const open = state?.open ?? 0;
+      const broken = isDoorSkippedForStorefront(malibu.storefronts, entry.def);
+      if (open === entry.lastOpen && broken === entry.lastBroken) continue;
+      entry.lastOpen = open;
+      entry.lastBroken = broken;
+      const solids = broken || !state ? [] : doorSolids(entry.def, state);
+      for (let i = 0; i < entry.cols.length; i++) {
+        const c = entry.cols[i];
+        if (!c) continue;
+        const s = solids[i];
+        if (!s) {
+          c.setEnabled(false);
+          continue;
+        }
+        const hy = Math.max(0.03, (s.maxY - s.minY) * 0.5);
+        c.setEnabled(true);
+        if (entry.def.kind === 'rollup') {
+          c.setHalfExtents({ x: Math.max(0.03, s.halfX), y: hy, z: Math.max(0.03, s.halfZ) });
+        }
+        c.setTranslation({ x: s.x, y: (s.minY + s.maxY) * 0.5, z: s.z });
+        c.setRotation({ x: 0, y: M.sin(s.yaw * 0.5), z: 0, w: M.cos(s.yaw * 0.5) });
+      }
+      dirty = true;
+    }
+    return dirty;
+  };
+
   const syncStorefronts = (): void => {
     let dirty = malibu.lampFalls.size > 0 && updateLampColliders();
     if (malibu.hydrantFalls.size > 0 && updateHydrantColliders()) dirty = true;
@@ -475,13 +533,16 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     if (malibu.signFalls.size > 0 && updateSignColliders()) dirty = true;
     if (malibu.signalFalls.size > 0 && updateSignalColliders()) dirty = true;
     if (malibu.looseMotions.size > 0 && updateLooseColliders()) dirty = true;
+    let storefrontBroke = false;
     for (const entry of storefrontPanes.values()) {
       if (entry.enabled && entry.storefront.impact) {
         entry.pane.setEnabled(false);
         entry.enabled = false;
         dirty = true;
+        storefrontBroke = true;
       }
     }
+    if (updateDoorColliders(storefrontBroke)) dirty = true;
     if (dirty) worldDirty = true;
   };
 

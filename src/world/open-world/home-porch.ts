@@ -60,18 +60,12 @@ export function homePorch(solid: AddPart, add: AddPart, near: AddPart, plan: Hom
 
 export function entryJoinery(add: AddPart, near: AddPart, plan: HomeLayout, home: CoastalHome, form: number) {
   const x = plan.entry.x, w = plan.entry.width;
-  const { door, trim } = home;
+  const { trim } = home;
   const glazing = plan.window;
   const wall = PAINT.siding[form] ?? PAINT.siding[0];
   for (const side of [-1, 1]) {
     const jamb = x + side * (w / 2 + 0.065);
     add('timber', jamb, 1.261, 0.381, [0.119, 1.99, 0.039], trim);
-    add('timber', x + side * w * 0.419, 1.234, 0.225, [0.093, 1.92, 0.03], door);
-    add('timber', x + side * w * 0.274, 1.482, 0.251, [0.038, 0.411, 0.029], trim);
-    near('timber', x + side * w * 0.09, 1.482, 0.251, [0.018, 0.37, 0.024], trim);
-    add('timber', x, 1.482 + side * 0.19, 0.251, [w * 0.548, 0.038, 0.028], trim);
-    const centre = x + side * 0.221;
-    near('timber', centre, 0.565, 0.23, [0.374, 0.352, 0.021], door);
     const around = x + side * 1.788;
     const wide = form === 2 ? 1.53 : 1.35;
     const panel = form === 0 || form === 2;
@@ -99,7 +93,4 @@ export function entryJoinery(add: AddPart, near: AddPart, plan: HomeLayout, home
   add('timber', glazing.x, 0.496, 0.111, [glazing.width + 0.38, 0.096, 0.328], trim);
   add('timber', glazing.x, 2.067, 0.055, [glazing.width, 0.055, 0.107], trim);
   add('timber', x, 2.365, 0.297, [w + 0.413, 0.105, 0.264], trim);
-  add('timber', x, 0.329, 0.23, [w - 0.06, 0.102, 0.027], door);
-  add('metal', x + w * 0.32, 1.072, 0.257, [0.09, 0.244, 0.041], PAINT.patina);
-  for (const u of [-0.205, 0.205]) near('metal', x + u, 1.988, 0.26, [0.012, 0.012, 0.01], PAINT.zinc);
 }

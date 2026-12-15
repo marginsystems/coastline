@@ -615,6 +615,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
+    } else if (evt.kind === 'door') {
+      s.combatSfx.playDoor(evt.open);
     } else if (evt.kind === 'horn') {
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {

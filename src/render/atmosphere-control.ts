@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { damp } from '../../sim/math.ts';
+import { bakeRoofHeightGrid } from '../../sim/world/roof-cover.ts';
 import { createRainStreaks } from '../fx/rain-streaks.ts';
 import { parseSettings, SETTINGS_STORAGE_KEY, type GameSettings, type LightingMode, type WeatherMode } from '../hud/game-settings.ts';
 import { readStorage } from '../page.ts';
@@ -83,10 +84,15 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
   let transitionSeconds = 0;
   let sunsetBlend: number | null = null;
   let nightBlend: number | null = null;
+  let roofGridReady = false;
 
   return {
     overlays: [rainStreaks.mesh],
     stepWeather(openWorld, settings, elapsed, dt) {
+      if (!roofGridReady) {
+        roofGridReady = true;
+        rainStreaks.setRoofGrid(bakeRoofHeightGrid(openWorld.world));
+      }
       const weatherMode = query.weather ?? settings.weather;
       const lightingMode = query.lighting ?? settings.lighting;
       const forcedRain = forcedRainFor(weatherMode);
@@ -110,9 +116,10 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
       return { rain, wetness: roadWetness, sunset };
     },
     updateVisuals(cameraPosition, stageRef, elapsed, rain, shelter, sunset) {
-      const exposedRain = rain * (1 - Math.max(0, Math.min(1, shelter)));
+      const clampedShelter = Math.max(0, Math.min(1, shelter));
+      const exposedRain = rain * (1 - clampedShelter);
       stageRef.setLensDrops(exposedRain);
-      rainStreaks.update(cameraPosition, elapsed, exposedRain, sunset);
+      rainStreaks.update(cameraPosition, elapsed, roofGridReady ? rain : exposedRain, sunset, clampedShelter);
       return exposedRain;
     },
     dispose() {

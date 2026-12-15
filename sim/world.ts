@@ -1,5 +1,7 @@
 import { WARD } from './world/hospital.ts';
 import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
+import { blockedByDoors, rayHitsDoors } from './world/doors.ts';
+import { interiorRoomFor, isDoorSkippedForStorefront } from './world/world-doors.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
@@ -385,19 +387,22 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         const b = malibu.blocks[idx];
         if (!b || b.height <= y) continue;
         const sf = malibu.storefronts.get(b);
-        const room = sf ?? malibu.hospitals.get(b) ?? b.brickEntry;
+        const room = interiorRoomFor(malibu, b);
         for (const w of blockSolidsFor(b, room, malibu.structures)) {
           if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
             return w;
           }
         }
         if (sf && !sf.impact) {
-          const p = sf.pane;
-          if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
-            return p;
+          for (const p of sf.panes) {
+            if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
+              return p;
+            }
           }
         }
       }
+      const doorHit = blockedByDoors(malibu.doors, x, y, z, r, height, (door) => isDoorSkippedForStorefront(malibu.storefronts, door));
+      if (doorHit) return doorHit;
       const structHit = blockedByStructures(malibu.structures, x, y, z, r, height);
       if (structHit) return structHit;
       const push = pushOutOfBlocks(malibu, x, z, r, y, height);
@@ -431,9 +436,16 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const b = malibu.blocks[idx];
           if (!b) continue;
           const storefront = malibu.storefronts.get(b);
-          const room = storefront ?? malibu.hospitals.get(b) ?? b.brickEntry;
+          const room = interiorRoomFor(malibu, b);
           for (const solid of blockSolidsFor(b, room, malibu.structures)) consider(solid);
-          if (storefront && !storefront.impact) consider(storefront.pane, storefront);
+          if (storefront && !storefront.impact) {
+            for (const p of storefront.panes) consider(p, storefront);
+          }
+        }
+        const doorT = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkippedForStorefront(malibu.storefronts, door));
+        if (doorT !== null && doorT < best) {
+          best = doorT;
+          closestPane = null;
         }
         const structT = rayHitsStructures(malibu.structures, origin, dir, best);
         if (structT !== null && structT < best) {

@@ -27,6 +27,7 @@ import type { BuildingSolid } from './storefront.ts';
 import { planTowerGeometry, TOWER_GEOMETRY, type TowerGeometryPlan } from './tower-tiers.ts';
 import { crossingPoint, TOWN, townBridge } from './town.ts';
 import { obbOverlap, type Footprint } from './vehicle-contact.ts';
+import { interiorRoomFor } from './world-doors.ts';
 import type { Block, WorldLayout } from './world.ts';
 
 export { roofTrimesh, roofSurfaceY, rampSurfaceY, solidSurfaceY } from './roof-geometry.ts';
@@ -469,7 +470,7 @@ export function blockedByStructures(
 }
 
 export function structureSurfaceBelow(
-  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'structures' | 'grocery'>,
+  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoCoffee' | 'structures' | 'grocery'>,
   nearBlocks: readonly number[],
   x: number,
   y: number,
@@ -483,8 +484,7 @@ export function structureSurfaceBelow(
   for (const idx of nearBlocks) {
     const block = world.blocks[idx];
     if (!block) continue;
-    const sf = world.storefronts.get(block);
-    const room = sf ?? world.hospitals.get(block) ?? block.brickEntry;
+    const room = interiorRoomFor(world, block);
     for (const s of blockSolidsFor(block, room, world.structures)) {
       if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) offer(s.maxY);
     }

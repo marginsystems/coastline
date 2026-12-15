@@ -597,7 +597,7 @@ async function boot(): Promise<void> {
       treeDetailMetres: tier.treeDetailMetres, hillOakMetres: tier.hillOakMetres,
       townDetailMetres: tier.townDetailMetres, grassDensity: tier.grassDensity,
     });
-    const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
+    const shelter = Math.max(streetShelter, openWorld.shelter(focusX, focusY, focusZ));
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
     const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { smoothstep } from '../../../sim/math.ts';
+import { doorStateByTag } from '../../../sim/world/doors.ts';
 import { WARD, type Hospital } from '../../../sim/world/hospital.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
@@ -158,7 +160,10 @@ function furnish(ward: Hospital) {
 
 export function buildHospitals(world: World) {
   const group = new THREE.Group(), C = DESIGN;
-  const rooms = Array.from(world.hospitals.values(), furnish);
+  const rooms = Array.from(world.hospitals.values(), (ward, idx) => ({
+    ...furnish(ward),
+    doorState: doorStateByTag(world.doors, `hospital:${idx}`),
+  }));
   for (const room of rooms) {
     group.add(room.group);
     freezeStaticTransforms(room.group);
@@ -174,7 +179,7 @@ export function buildHospitals(world: World) {
         const distance = Math.hypot(ward.x - x, ward.z - z);
         room.group.visible = distance < C.visible;
         if (distance > C.close) continue;
-        const slide = 1 - THREE.MathUtils.smoothstep(distance, 2.1, 4.4);
+        const slide = smoothstep(0, 1, room.doorState?.open ?? 0);
         if (slide !== room.lastSlide) {
           room.lastSlide = slide;
           for (const { side, door } of room.doors) {

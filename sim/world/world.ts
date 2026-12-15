@@ -1,4 +1,7 @@
 import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
+import { pushOutOfDoors, type DoorRegistry } from './doors.ts';
+import type { LatigoInteriorLayout } from './latigo-interior.ts';
+import { buildWorldInteriors, interiorRoomFor, isDoorSkippedForStorefront } from './world-doors.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -97,6 +100,9 @@ export interface WorldLayout {
   readonly grocery?: GroceryPlan;
   readonly houseLots: readonly HouseLot[];
   readonly structures: WorldStructures;
+  readonly doors: DoorRegistry;
+  readonly homeSolids: ReadonlyMap<Block, readonly BuildingSolid[]>;
+  readonly latigoCoffee: LatigoInteriorLayout | null;
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -432,7 +438,8 @@ export function buildWorld(map: WorldMap): World {
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
-  const layout: WorldLayout = { ...baseLayout, structures: buildWorldStructures(baseLayout) };
+  const interiors = buildWorldInteriors(baseLayout);
+  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout) };
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
@@ -608,7 +615,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const block = world.blocks[i];
     if (!block || block.height <= bottom) return;
     const storefront = world.storefronts.get(block);
-    const interior = storefront ?? world.hospitals.get(block) ?? block.brickEntry;
+    const interior = interiorRoomFor(world, block);
     const upper = world.structures.towers.upperSolids.get(block);
     if (!interior && !upper) {
       consider(box(block));
@@ -617,10 +624,12 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const solids = blockSolidsFor(block, interior, world.structures);
     const top = bottom + height;
     for (const solid of solids) {
-      if (bottom < solid.maxY && top >= solid.minY) consider(box(solid));
+      if (bottom < solid.maxY && top > solid.minY) consider(box(solid));
     }
-    if (storefront && !storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
-      consider(box(storefront.pane));
+    if (storefront && !storefront.impact) {
+      for (const pane of storefront.panes) {
+        if (bottom < pane.maxY && top > pane.minY) consider(box(pane));
+      }
     }
   };
   const minCx = Math.floor((x - radius) / WORLD.cellMetres), maxCx = Math.floor((x + radius) / WORLD.cellMetres);
@@ -657,6 +666,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   }
   visit(world.blockCells, considerBlock);
   consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
+  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkippedForStorefront(world.storefronts, door)));
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;

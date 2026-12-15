@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
+import { markInteriorMaterial } from './interior-materials.ts';
 import { STOREFRONT, type GlassImpact, type Storefront } from '../../../sim/world/storefront.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
@@ -44,11 +45,11 @@ function mountStorefront(storefront: Storefront, index: number) {
   group.add(far, near);
   const frame = new THREE.MeshStandardMaterial({ color: DETAIL.trim[style], roughness: 0.53, metalness: 0.61 });
   const colouredMetal = new THREE.MeshStandardMaterial({ color: DETAIL.awning[style], roughness: 0.62, metalness: 0.32 });
-  const lining = new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 2), color: DETAIL.walls[style], roughness: 0.84 });
-  const floor = new THREE.MeshStandardMaterial({ ...surfaceMaps(market ? 'tiles' : 'concrete', 3), color: DETAIL.floor[style], roughness: 0.72 });
-  const wood = new THREE.MeshStandardMaterial({ color: DETAIL.wood[style], roughness: 0.78 });
-  const textile = new THREE.MeshStandardMaterial({ color: DETAIL.textile[style], roughness: 0.92 });
-  const fixture = new THREE.MeshStandardMaterial({ color: DETAIL.warmWhite[style], emissive: DETAIL.warmWhite[style], emissiveIntensity: 0.69, roughness: 0.45 });
+  const lining = markInteriorMaterial(new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete', 2), color: DETAIL.walls[style], roughness: 0.84, emissive: 0x1c1915, emissiveIntensity: 0.24 }));
+  const floor = markInteriorMaterial(new THREE.MeshStandardMaterial({ ...surfaceMaps(market ? 'tiles' : 'concrete', 3), color: DETAIL.floor[style], roughness: 0.72, emissive: 0x181613, emissiveIntensity: 0.2 }));
+  const wood = markInteriorMaterial(new THREE.MeshStandardMaterial({ color: DETAIL.wood[style], roughness: 0.78, emissive: 0x181410, emissiveIntensity: 0.2 }));
+  const textile = markInteriorMaterial(new THREE.MeshStandardMaterial({ color: DETAIL.textile[style], roughness: 0.92, emissive: 0x181816, emissiveIntensity: 0.2 }));
+  const fixture = markInteriorMaterial(new THREE.MeshStandardMaterial({ color: DETAIL.warmWhite[style], emissive: DETAIL.warmWhite[style], emissiveIntensity: 0.69, roughness: 0.45 }));
   const shade = new THREE.MeshStandardMaterial({ color: 0x202825, roughness: 0.87 });
   const reflected = new THREE.MeshStandardMaterial({
     color: DETAIL.glass[style], roughness: DETAIL.paneRoughness, metalness: DETAIL.paneMetalness, transparent: true, opacity: market ? 0.31 : 0.43,
@@ -131,21 +132,29 @@ function mountStorefront(storefront: Storefront, index: number) {
   leaf.position.set(fixtures.planter.x, 1.01, fixtures.planter.z);
   leaf.scale.set(0.8, 1.23, 0.8);
   near.add(leaf, boxes([fixtures.planter], colouredMetal));
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), reflected);
-  pane.position.set(0, height / 2, DETAIL.paneOffset);
+  const sideW = Math.max(0.2, half - STOREFRONT.doorWidth * 0.5);
+  const transomH = Math.max(0.1, height - STOREFRONT.doorHeight);
+  const pane = new THREE.Group();
+  const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(sideW, height), reflected);
+  leftGlass.position.set(-(STOREFRONT.doorWidth * 0.5 + sideW * 0.5), height * 0.5, DETAIL.paneOffset);
+  const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(sideW, height), reflected);
+  rightGlass.position.set(STOREFRONT.doorWidth * 0.5 + sideW * 0.5, height * 0.5, DETAIL.paneOffset);
+  const topGlass = new THREE.Mesh(new THREE.PlaneGeometry(STOREFRONT.doorWidth, transomH), reflected);
+  topGlass.position.set(0, STOREFRONT.doorHeight + transomH * 0.5, DETAIL.paneOffset);
+  pane.add(leftGlass, rightGlass, topGlass);
   near.add(pane);
-  const paneFittings = boxes(market ? [
-    part(-width * 0.24, height / 2, 0.025, glassBorder, height, glassBorder),
-    part(width * 0.24, height / 2, 0.025, glassBorder, height, glassBorder),
-    part(0, height * 0.79, 0.021, width, glassBorder, glassBorder),
-    part(-0.57, height * 0.37, 0.103, glassBorder, 0.39, 0.13),
-  ] : [
-    part(0, height * 0.81, 0.018, width, glassBorder, glassBorder),
-    part(0.86, height * 0.38, 0.102, glassBorder, 0.45, 0.12),
+  const doorHalf = STOREFRONT.doorWidth * 0.5;
+  const paneFittings = boxes([
+    part(-doorHalf, height * 0.5, 0.02, glassBorder, height, glassBorder),
+    part(doorHalf, height * 0.5, 0.02, glassBorder, height, glassBorder),
+    part(0, STOREFRONT.doorHeight, 0.02, width, glassBorder, glassBorder),
   ], frame);
   near.add(paneFittings);
-  const distantPane = boxes([part(0, height / 2, DETAIL.paneOffset, width, height, 0.04)],
-    new THREE.MeshStandardMaterial({ color: DETAIL.glass[style], roughness: 0.41, metalness: 0.38 }));
+  const distantPane = boxes([
+    part(-(doorHalf + sideW * 0.5), height * 0.5, DETAIL.paneOffset, sideW, height, 0.04),
+    part(doorHalf + sideW * 0.5, height * 0.5, DETAIL.paneOffset, sideW, height, 0.04),
+    part(0, STOREFRONT.doorHeight + transomH * 0.5, DETAIL.paneOffset, STOREFRONT.doorWidth, transomH, 0.04),
+  ], new THREE.MeshStandardMaterial({ color: DETAIL.glass[style], roughness: 0.41, metalness: 0.38 }));
   far.add(distantPane, boxes([part(0, height / 2, -depth + 0.06, width, height, 0.07)], shade));
   near.visible = false;
   group.traverse((object) => { object.frustumCulled = true; });

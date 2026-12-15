@@ -9,6 +9,8 @@ export const STOREFRONT = {
   height: 3.05,
   depth: 7.6,
   paneDepth: 0.07,
+  doorWidth: 1.4,
+  doorHeight: 2.45,
   balconyY: 3.55,
   balconyThickness: 0.24,
   balconyDrop: 0.09,
@@ -83,6 +85,7 @@ export interface Storefront {
   readonly solids: readonly BuildingSolid[];
   readonly fixtures: ReturnType<typeof storefrontFixtures>;
   readonly pane: BuildingSolid;
+  readonly panes: readonly BuildingSolid[];
   impact: GlassImpact | null;
 }
 
@@ -110,6 +113,12 @@ export function planStorefronts(blocks: readonly Block[]): ReadonlyMap<Block, St
       solid(-half, half, -STOREFRONT.depth, 0, STOREFRONT.height, block.height),
     ];
     const pane = solid(-half, half, -STOREFRONT.paneDepth, 0, 0, STOREFRONT.height);
+    const doorHalf = STOREFRONT.doorWidth * 0.5;
+    const panes: readonly BuildingSolid[] = [
+      solid(-half, -doorHalf, -STOREFRONT.paneDepth, 0, 0, STOREFRONT.height),
+      solid(doorHalf, half, -STOREFRONT.paneDepth, 0, 0, STOREFRONT.height),
+      solid(-doorHalf, doorHalf, -STOREFRONT.paneDepth, 0, STOREFRONT.doorHeight, STOREFRONT.height),
+    ];
     const fixtures = storefrontFixtures(id, width);
     const fixturesInWorld = [...fixtures.wood, ...fixtures.upholstery, fixtures.planter].map((box) => {
       const [w, h, d] = box.size;
@@ -125,7 +134,7 @@ export function planStorefronts(blocks: readonly Block[]): ReadonlyMap<Block, St
       STOREFRONT.balconyY - STOREFRONT.balconyDrop - STOREFRONT.balconyThickness * 0.5,
       STOREFRONT.balconyY - STOREFRONT.balconyDrop + STOREFRONT.balconyThickness * 0.5,
     );
-    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, solids: [...wall, ...fixturesInWorld, balconyDeck], fixtures, pane, impact: null });
+    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, solids: [...wall, ...fixturesInWorld, balconyDeck], fixtures, pane, panes, impact: null });
   }
   return storefronts;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RoofHeightGrid } from '../../sim/world/roof-cover.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
 const RAIN_STREAKS = {
@@ -14,7 +15,8 @@ const RAIN_STREAKS = {
 
 export interface RainStreaks {
   readonly mesh: THREE.Mesh;
-  update(cameraPosition: THREE.Vector3, seconds: number, intensity: number, sunset: number): void;
+  setRoofGrid(grid: RoofHeightGrid | null): void;
+  update(cameraPosition: THREE.Vector3, seconds: number, intensity: number, sunset: number, shelter?: number): void;
   dispose(): void;
 }
 
@@ -49,11 +51,19 @@ export function createRainStreaks(): RainStreaks {
   geometry.setAttribute('aDropSeed', new THREE.InstancedBufferAttribute(seeds, 2));
   geometry.instanceCount = RAIN_STREAKS.count;
 
+  const fallbackRoof = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  fallbackRoof.needsUpdate = true;
+  let ownedRoofTexture: THREE.DataTexture | null = null;
+
   const uniforms = {
     uRainOrigin: { value: new THREE.Vector3() },
     uRainTime: { value: 0 },
     uRainIntensity: { value: 0 },
     uRainTint: { value: new THREE.Color(0xcbd8ea) },
+    uRoofMap: { value: fallbackRoof },
+    uRoofExtent: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uRoofMaxY: { value: 0 },
+    uRainShelter: { value: 0 },
   };
   const coolRain = new THREE.Color(0xc8d6e8);
   const sunsetRain = new THREE.Color(0xf2b58e);
@@ -70,6 +80,10 @@ attribute vec3 aDropOffset;
 attribute vec2 aDropSeed;
 uniform vec3 uRainOrigin;
 uniform float uRainTime;
+uniform sampler2D uRoofMap;
+uniform vec4 uRoofExtent;
+uniform float uRoofMaxY;
+uniform float uRainShelter;
 varying vec2 vDropUv;
 varying float vDropAlpha;
 void main() {
@@ -91,7 +105,17 @@ void main() {
   float nearFade = smoothstep(1.2, 3.4, dist);
   float farFade = 1.0 - smoothstep(${(RAIN_STREAKS.spanXZ * 0.30).toFixed(1)}, ${(RAIN_STREAKS.spanXZ * 0.48).toFixed(1)}, dist);
   float groundFade = smoothstep(0.15, 1.35, worldCenter.y);
-  vDropAlpha = nearFade * farFade * groundFade * (0.45 + 0.55 * aDropSeed.y);
+  float roofClear = 1.0;
+  if (uRoofMaxY > 0.5) {
+    vec2 roofUv = (worldCenter.xz - uRoofExtent.xy) / uRoofExtent.zw;
+    if (roofUv.x >= 0.0 && roofUv.x <= 1.0 && roofUv.y >= 0.0 && roofUv.y <= 1.0) {
+      vec2 rg = texture2D(uRoofMap, roofUv).rg * 255.0;
+      float roofY = ((rg.r * 256.0 + rg.g) / 65535.0) * uRoofMaxY;
+      if (roofY > 0.3 && worldCenter.y < roofY + 0.15) roofClear = 0.0;
+    }
+  }
+  float shelterClear = 1.0 - uRainShelter * (1.0 - smoothstep(1.8, 5.2, dist));
+  vDropAlpha = nearFade * farFade * groundFade * roofClear * shelterClear * (0.45 + 0.55 * aDropSeed.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
 }`,
     fragmentShader: `
@@ -117,16 +141,37 @@ void main() {
 
   return {
     mesh,
-    update(cameraPosition, seconds, intensity, sunset) {
+    setRoofGrid(grid) {
+      ownedRoofTexture?.dispose();
+      ownedRoofTexture = null;
+      if (!grid) {
+        uniforms.uRoofMap.value = fallbackRoof;
+        uniforms.uRoofMaxY.value = 0;
+        return;
+      }
+      const tex = new THREE.DataTexture(grid.data, grid.size, grid.size, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      ownedRoofTexture = tex;
+      uniforms.uRoofMap.value = tex;
+      uniforms.uRoofExtent.value.set(grid.minX, grid.minZ, grid.spanX, grid.spanZ);
+      uniforms.uRoofMaxY.value = grid.maxHeight;
+    },
+    update(cameraPosition, seconds, intensity, sunset, shelter = 0) {
       const clamped = Math.max(0, Math.min(1, intensity));
       mesh.visible = clamped > 0.005;
       if (!mesh.visible) return;
       uniforms.uRainOrigin.value.copy(cameraPosition);
       uniforms.uRainTime.value = seconds;
       uniforms.uRainIntensity.value = clamped;
+      uniforms.uRainShelter.value = Math.max(0, Math.min(1, shelter));
       uniforms.uRainTint.value.copy(coolRain).lerp(sunsetRain, Math.max(0, Math.min(1, sunset)));
     },
     dispose() {
+      ownedRoofTexture?.dispose();
+      fallbackRoof.dispose();
       geometry.dispose();
       material.dispose();
     },

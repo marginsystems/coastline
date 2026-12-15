@@ -1,6 +1,7 @@
 import { onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
+import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import { LATIGO_FRONTAGE, LATIGO_VISITORS, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
 import { lerp } from '../../../sim/math.ts';
 import { nearestRoad, roadPointAt, roadSample } from '../../../sim/world/roads.ts';
@@ -109,27 +110,39 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
   returnSign.position.set(lot.width / 2 + 0.025, 2.49, -2.85);
   returnSign.rotation.y = Math.PI / 2;
   group.add(plate, returnSign);
-  group.add(batch(trim, COFFEE_LIGHT_LAYOUT.frame, true), batch(wood, [[3.75, 1.82, -0.6, 1.26, 1.32, 0.08]]));
-  const glass = new THREE.MeshStandardMaterial({
-    color: F.glass, roughness: 0.28, metalness: 0.1, transparent: true, opacity: 0.20,
-    depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide,
-  });
+  group.add(batch(trim, COFFEE_LIGHT_LAYOUT.frame, true));
+  const glass = interiorGlass(F.glass, 0.2);
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(4.84, 1.94), glass);
   pane.position.set(-1.98, 1.77, 0.025);
-  const lamp = new THREE.MeshStandardMaterial({ color: F.warm, emissive: F.warm, emissiveIntensity: 0.64, roughness: 0.6 });
-  const lining = new THREE.MeshStandardMaterial({ color: F.lining, emissive: 0x563a27, emissiveIntensity: 0.47, roughness: 0.9 });
+  const lamp = interiorLamp(F.warm, 0.85);
+  const lining = interiorSurface(F.lining, 0.88, 0, 0x563a27, 0.35);
+  const innerFloor = interiorSurface(0xa4927a, 0.76, 0);
+  const innerCeiling = interiorSurface(0xe4dbc8, 0.88, 0);
+  const innerWood = interiorSurface(F.bark, 0.72, 0.04);
+  const innerTrim = interiorSurface(F.ink, 0.56, 0.2);
+  const innerW = lot.width - 0.56;
+  const innerD = lot.depth - 0.56;
   near.add(pane, batch(lining, [
-    [-1.98, 1.55, -3.65, 4.96, 2.91, 0.13], [-1.98, 0.06, -1.84, 4.96, 0.12, 3.64],
-    [-4.4, 1.5, -1.82, 0.11, 2.84, 3.63], [0.47, 1.5, -1.82, 0.11, 2.84, 3.63],
-  ]), batch(wood, [
+    [0, 1.82, -lot.depth + 0.32, innerW, 3.44, 0.12],
+    [-lot.width * 0.5 + 0.32, 1.82, -lot.depth * 0.5, 0.12, 3.44, innerD],
+    [lot.width * 0.5 - 0.32, 1.82, -lot.depth * 0.5, 0.12, 3.44, innerD],
+  ]), batch(innerFloor, [
+    [0, LATIGO_FRONTAGE.slabY + 0.02, -lot.depth * 0.5, innerW, 0.06, innerD],
+  ]), batch(innerCeiling, [
+    [0, 3.52, -lot.depth * 0.5, innerW, 0.08, innerD],
+  ]), batch(innerWood, [
     [-2.02, 0.58, -1.32, 3.94, 1, 0.78], [-2.02, 1.09, -1.32, 4.08, 0.10, 0.89],
     [-3.29, 1.21, -3.42, 2.13, 0.10, 0.37], [-3.29, 1.84, -3.42, 2.13, 0.10, 0.37],
-  ]), batch(trim, [
+    [3.1, 0.76, -4.4, 1.15, 0.06, 0.9], [3.1, 0.38, -4.4, 0.14, 0.74, 0.14],
+    [3.1, 0.76, -6.9, 1.15, 0.06, 0.9], [3.1, 0.38, -6.9, 0.14, 0.74, 0.14],
+    [-2.4, 0.76, -6.2, 1.25, 0.06, 0.95], [-2.4, 0.38, -6.2, 0.14, 0.74, 0.14],
+  ]), batch(innerTrim, [
     [-3.22, 1.35, -1.41, 0.73, 0.42, 0.41], [-3.21, 1.64, -1.46, 0.3, 0.21, 0.24],
-    [-1.98, 1.79, 0.042, 0.075, 1.97, 0.16], [3.31, 1.16, -0.56, 0.073, 0.39, 0.14],
+    [-1.98, 1.79, 0.042, 0.075, 1.97, 0.16],
     [-6.11, 1.09, -0.025, 0.53, 1.22, 0.092],
   ]), batch(lamp, [
-    [-2.9, 2.59, -0.93, 0.52, 0.065, 0.29], [-1.04, 2.59, -0.93, 0.52, 0.065, 0.29],
+    [-2.9, 3.35, -1.5, 0.52, 0.08, 0.29], [-1.04, 3.35, -1.5, 0.52, 0.08, 0.29],
+    [3.0, 3.35, -4.8, 0.58, 0.08, 0.34], [-2.2, 3.35, -5.8, 0.58, 0.08, 0.34],
     [-3.4, 1.33, -3.35, 1.2, 0.19, 0.23], [-3.38, 2.01, -3.35, 1.28, 0.26, 0.23],
   ]), sceneryModels([
     { model: 'register', x: -0.83, y: 1.14, z: -1.33, yaw: Math.PI, width: 0.5 },

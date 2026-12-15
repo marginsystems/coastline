@@ -4,7 +4,8 @@ import { deliveries, iceHardware } from './market-entrance.ts';
 import { cartonStock, fruitCrates, coolerDoors } from './market-stock.ts';
 import type { MarketBodies } from './market-bodies.ts';
 import { GROCERY } from '../../../sim/world/grocery.ts';
-import { doorSlide, doorWanted, GROCERY_STORE, stepDoor, type Fixture, type StoreLayout } from '../../../sim/world/grocery-store.ts';
+import { doorStateByTag, type DoorRegistry } from '../../../sim/world/doors.ts';
+import { doorSlide, GROCERY_STORE, type Fixture, type StoreLayout } from '../../../sim/world/grocery-store.ts';
 import { onGround } from '../ground-layers.ts';
 import { seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
@@ -256,7 +257,7 @@ export interface GroceryStoreView {
   update(x: number, z: number, seconds: number): void;
 }
 
-export function buildGroceryStore(store: StoreLayout, moving: MarketBodies): GroceryStoreView {
+export function buildGroceryStore(store: StoreLayout, moving: MarketBodies, doors?: DoorRegistry): GroceryStoreView {
   const group = new THREE.Group();
   group.name = 'Saltgrass Market';
   const interior = new THREE.Group();
@@ -280,20 +281,19 @@ export function buildGroceryStore(store: StoreLayout, moving: MarketBodies): Gro
   const stands = store.fixtures.filter((spot) => spot.kind === 'produce');
   const fruit = interior.getObjectByName('Saltgrass produce');
   group.add(slab, ramp, kerbs, tiles, ...shell(store, sign), ...glass.objects, ...entrance(store, moving), interior);
-  let open = 0, last = Number.NaN;
+  let open = -1;
   const centreX = (store.footprint.minX + store.footprint.maxX) / 2, centreZ = (store.footprint.minZ + store.footprint.maxZ) / 2;
+  const doorState = doors ? doorStateByTag(doors, 'grocery') : null;
   return {
     group, overlays: [], sign,
-    update(x, z, seconds) {
-      const dt = Number.isFinite(last) ? Math.min(Math.max(seconds - last, 0), 0.1) : 0;
-      last = seconds;
+    update(x, z, _seconds) {
       const distance = Math.hypot(x - centreX, z - centreZ);
       group.visible = distance < L.reach;
       interior.visible = distance < L.interiorReach;
       if (fruit) fruit.visible = moving.nearby(stands, x, z, L.displayReach);
-      const prevOpen = open;
-      open = stepDoor(open, doorWanted(store, x, z), dt);
-      if (open !== prevOpen) {
+      const nextOpen = doorState?.open ?? 0;
+      if (nextOpen !== open) {
+        open = nextOpen;
         const slide = doorSlide(open);
         for (const leaf of glass.leaves) {
           const side = typeof leaf.userData.side === 'number' ? leaf.userData.side : 1;

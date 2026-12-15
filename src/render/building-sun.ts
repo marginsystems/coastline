@@ -153,7 +153,9 @@ export function receiveBuildingSun(group: THREE.Object3D): void {
   group.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof THREE.MeshStandardMaterial) applyBuildingSun(material);
+      if (material instanceof THREE.MeshStandardMaterial && !material.userData.skipBuildingSun) {
+        applyBuildingSun(material);
+      }
     }
   });
 }

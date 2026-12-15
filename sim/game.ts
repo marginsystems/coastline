@@ -35,6 +35,8 @@ import { driverSeatWorld, spawnVehicles, stepVehicle, stepVehicleWrecks, type Ga
 import { WEAPONS } from './weapons.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
+import { stepDoors } from './world/doors.ts';
+import { closestPointDist, pickDoorPrompt, tryInteractDoor } from './world/world-doors.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
@@ -63,6 +65,7 @@ export interface HumanActor {
 export type InteractPrompt =
   | { readonly kind: 'bench'; readonly label: string }
   | { readonly kind: 'vehicle'; readonly label: string; readonly vehicleId: number }
+  | { readonly kind: 'door'; readonly label: string; readonly doorId: number }
   | { readonly kind: 'chest'; readonly label: string; readonly chestId: number; readonly progress: number }
   | { readonly kind: 'weapon'; readonly label: string; readonly itemId: number }
   | { readonly kind: 'garage'; readonly label: string; readonly garage: Garage }
@@ -410,13 +413,16 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const action = actionFor(p);
       world.dynamicColliders = [];
       if (action?.kind === 'bench') return { kind: 'bench', label: '[F] Sit on bench' };
-      if (action) return { kind: 'vehicle', label: street.label(action.vehicle), vehicleId: action.vehicle.id };
       const chest = nearestClosedChest(loot, p.x, p.y, p.z);
+      const item = nearestWeaponItem(loot, p.x, p.y, p.z);
+      const otherDist = closestPointDist(p, [action ? action.vehicle.car : null, chest, item?.payload.kind === 'weapon' ? item : null]);
+      const doorPrompt = pickDoorPrompt(world.malibu, p, otherDist);
+      if (doorPrompt) return doorPrompt;
+      if (action) return { kind: 'vehicle', label: street.label(action.vehicle), vehicleId: action.vehicle.id };
       if (chest) {
         const progress = h.openingChestId === chest.id && h.openingTotal > 0 ? 1 - h.openingRemaining / h.openingTotal : 0;
         return { kind: 'chest', label: chest.special ? '[Hold F] Open Rare Chest' : '[Hold F] Open Chest', chestId: chest.id, progress };
       }
-      const item = nearestWeaponItem(loot, p.x, p.y, p.z);
       if (item && item.payload.kind === 'weapon') {
         return { kind: 'weapon', label: formatWeaponSwapPrompt(h.inv, item.payload.weapon, item.payload.rarity), itemId: item.id };
       }
@@ -442,6 +448,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const driverFrames = new Map<number, InputFrame>();
       const elimHandler = onEliminated(events);
 
+      stepDoors(world.malibu.doors, DT);
       street.refresh(mode === 'freeroam');
       const poses = fleetPoses(street.fleet);
       world.vehicleSurfaces = vehicleSurfaces(poses);
@@ -529,32 +536,29 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           if (interactPressed) {
             world.dynamicColliders = builtBoxes;
             const action = actionFor(p);
-            const started = action?.kind === 'bench' || (action && street.board(h.id, p, action.vehicle, frame.b, events));
+            const chestNear = nearestClosedChest(loot, p.x, p.y, p.z);
+            const itemNear = nearestWeaponItem(loot, p.x, p.y, p.z);
+            const otherDist = closestPointDist(p, [action?.kind === 'vehicle' ? action.vehicle.car : null, chestNear, itemNear?.payload.kind === 'weapon' ? itemNear : null]);
+            const didDoor = (!action || action.kind !== 'bench') && tryInteractDoor(world.malibu, p, otherDist, events, (t) => placePlayerOnFoot(p, t.x, t.y, t.z, t.yaw, false));
+            const started = !didDoor && (action?.kind === 'bench' || (action && street.board(h.id, p, action.vehicle, frame.b, events)));
             world.dynamicColliders = [];
-            if (action) {
+            if (didDoor) {
+              h.inv.using = null; h.openingChestId = null;
+            } else if (action) {
               if (started) {
                 if (action.kind === 'bench') approachBench(p, action, frame.b);
                 else h.lastVehicleId = action.vehicle.id;
-                h.inv.using = null;
-                h.openingChestId = null;
+                h.inv.using = null; h.openingChestId = null;
               }
-            } else {
-              const chest = nearestClosedChest(loot, p.x, p.y, p.z);
-              if (chest) {
-                const dur = chest.special ? LOOT_RULES.specialChestSeconds : LOOT_RULES.chestOpenSeconds;
-                h.openingChestId = chest.id;
-                h.openingRemaining = dur;
-                h.openingTotal = dur;
-              } else {
-                const wItem = nearestWeaponItem(loot, p.x, p.y, p.z);
-                if (wItem && wItem.payload.kind === 'weapon') {
-                  const dropped = pickupWeapon(h.inv, wItem.payload.weapon, wItem.payload.rarity, wItem.payload.mag, true);
-                  const idx = loot.items.indexOf(wItem);
-                  if (idx >= 0) loot.items.splice(idx, 1);
-                  events.push({ kind: 'pickup', actorId: h.id, label: formatWeaponLootLabel(wItem.payload.weapon, wItem.payload.rarity, isWeaponUpgrade(wItem.payload.weapon, wItem.payload.rarity, dropped)) });
-                  if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
-                }
-              }
+            } else if (chestNear) {
+              const dur = chestNear.special ? LOOT_RULES.specialChestSeconds : LOOT_RULES.chestOpenSeconds;
+              h.openingChestId = chestNear.id; h.openingRemaining = dur; h.openingTotal = dur;
+            } else if (itemNear && itemNear.payload.kind === 'weapon') {
+              const dropped = pickupWeapon(h.inv, itemNear.payload.weapon, itemNear.payload.rarity, itemNear.payload.mag, true);
+              const idx = loot.items.indexOf(itemNear);
+              if (idx >= 0) loot.items.splice(idx, 1);
+              events.push({ kind: 'pickup', actorId: h.id, label: formatWeaponLootLabel(itemNear.payload.weapon, itemNear.payload.rarity, isWeaponUpgrade(itemNear.payload.weapon, itemNear.payload.rarity, dropped)) });
+              if (dropped) spawnLoot(loot, p.x, p.y, p.z, { kind: 'weapon', weapon: dropped.id, rarity: dropped.rarity, mag: dropped.mag }, true);
             }
           }
 
@@ -724,30 +728,16 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         stepBounty(bounty, bots, primary.player.x, primary.player.z, DT);
         if (!primary.player.alive) {
           primary.respawnTimer += DT;
-          if (primary.respawnTimer >= SIM_RULES.freeroamRespawnSeconds) {
-            primary.respawnTimer = 0;
-            respawnFreeroamHuman(primary);
-          }
+          if (primary.respawnTimer >= SIM_RULES.freeroamRespawnSeconds) { primary.respawnTimer = 0; respawnFreeroamHuman(primary); }
         } else primary.respawnTimer = 0;
-        const driven = primary.player.mode.kind === 'driving'
-          ? vehicles.find((cand) => cand.id === (primary.player.mode.kind === 'driving' ? primary.player.mode.vehicleId : -1))
-          : null;
-        let policeTarget = driven?.car;
-        let bottom = driven?.air.y ?? primary.player.y;
+        const driven = primary.player.mode.kind === 'driving' ? vehicles.find((cand) => cand.id === (primary.player.mode.kind === 'driving' ? primary.player.mode.vehicleId : -1)) : null;
+        let policeTarget = driven?.car, bottom = driven?.air.y ?? primary.player.y;
         if (!policeTarget) {
-          footProxyCar.x = primary.player.x; footProxyCar.z = primary.player.z;
-          footProxyCar.vx = primary.player.vx; footProxyCar.vz = primary.player.vz;
-          footProxyCar.yaw = primary.player.yaw;
-          footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
+          footProxyCar.x = primary.player.x; footProxyCar.z = primary.player.z; footProxyCar.vx = primary.player.vx; footProxyCar.vz = primary.player.vz;
+          footProxyCar.yaw = primary.player.yaw; footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        applyPoliceEvents(
-          stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }),
-          primary,
-          driven ?? null,
-          world,
-          events,
-        );
+        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }), primary, driven ?? null, world, events);
         street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;
