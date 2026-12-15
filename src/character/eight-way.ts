@@ -28,7 +28,7 @@ export function cycleKey(tier: LocomotionTier, direction: Direction): CycleKey {
 export function prefixedCycleKey(prefix: '' | 'rifle_', tier: LocomotionTier, direction: Direction): string {
   if (!prefix) return cycleKey(tier, direction);
   if (tier === 'sprint') return 'rifle_sprint_F';
-  if (tier === 'crouch') return `crouch_${direction}`;
+  if (tier === 'crouch') return `rifle_crouch_${direction}`;
   const mapped = tier === 'jog' ? 'run' : tier;
   return `rifle_${mapped}_${direction}`;
 }

@@ -64,7 +64,7 @@ export interface CharacterUpdateContext {
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = CABIN.bodyScale;
 const SWIM = { chin: 0.032, maxRise: 0.99, follow: 19, up: 0.005, down: 0.08 } as const;
-const AIR = { takeoff: 0.28, freeFall: 0.10, riseThreshold: 1.2, soft: 3.5, hard: 10.2, runningLand: 1.8, standLandSeconds: 0.24, runLandSeconds: 0.13, blend: 18 } as const;
+const AIR = { takeoff: 0.36, freeFall: 0.10, riseThreshold: 1.2, soft: 3.5, hard: 10.2, runningLand: 1.8, runningJumpSpeed: 2.0, standLandSeconds: 0.24, runLandSeconds: 0.13, blend: 18 } as const;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = {
   idleSpeed: 0.14, sprintSpeed: 5.4, gaitDrivenAboveMove: 0.28,
@@ -366,7 +366,7 @@ export class CharacterRig {
     this.root.rotation.set(0, this.bodyYaw, 0);
 
     const useRiflePack = armedOnFoot && this.assets.hasRifleClips;
-    const prefix: '' | 'rifle_' = useRiflePack ? 'rifle_' : '';
+    const prefix: '' | 'rifle_' = useRiflePack && !orientToTravel ? 'rifle_' : '';
 
     if ((strideActive && !lowPose) || recovering) {
       this.stride.advance(dt, {
@@ -444,10 +444,11 @@ export class CharacterRig {
       discreteRestartKey = 'consume';
     } else if (!player.grounded && (this.jumpTimer > 0 || player.airTime > AIR.freeFall)) {
       if (this.jumpTimer > 0 && player.vy > AIR.riseThreshold) {
-        discreteClip = 'jump_start';
+        discreteClip = useRiflePack && this.actions.has('rifle_jump_start') ? 'rifle_jump_start'
+          : speed > AIR.runningJumpSpeed && this.actions.has('jump_run') ? 'jump_run' : 'jump_start';
         discreteRestartKey = 'jump-rise';
       } else {
-        discreteClip = 'jump_loop';
+        discreteClip = useRiflePack && this.actions.has('rifle_jump_loop') ? 'rifle_jump_loop' : 'jump_loop';
         discreteRestartKey = 'jump-fall';
       }
     }
@@ -516,7 +517,8 @@ export class CharacterRig {
 
       const useLegSplit = armedOnFoot && !useRiflePack;
       const moveMap = useLegSplit ? this.legActions : this.actions;
-      const landAct = this.landTimer > 0 && speed < AIR.runningLand ? this.actions.get('jump_land') : undefined;
+      const landKey = useRiflePack && this.actions.has('rifle_jump_land') ? 'rifle_jump_land' : 'jump_land';
+      const landAct = this.landTimer > 0 && speed < AIR.runningLand ? this.actions.get(landKey) : undefined;
       let landWeight = 0;
       if (landAct) {
         const u = clamp(1 - this.landTimer / Math.max(0.05, this.landDuration), 0, 1);
@@ -539,8 +541,8 @@ export class CharacterRig {
         for (const tier of GAITS) {
           const amount = moveWeight * locoScale * (this.stride.tierWeights[tier] ?? 0);
           if (!amount) continue;
-          const key = prefixedCycleKey(prefix, tier, 'F');
-          addTarget(moveMap.get(key) ?? moveMap.get(prefixedCycleKey('', tier, 'F')), amount);
+          const key = prefixedCycleKey('', tier, 'F');
+          addTarget(moveMap.get(key), amount);
         }
       } else {
         const { a, b, weight } = directionPair(Math.atan2(this.stride.cycle.x, this.stride.cycle.z));
@@ -623,7 +625,7 @@ export class CharacterRig {
     if (this.bones.hips) {
       pose?.placeHips(this.root, this.bones.hips, this.landTimer / Math.max(0.05, this.landDuration), exit ? standingUp : 1);
       const leanActive = !gesture && legsLead;
-      this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive }, this.bones.hips);
+      this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive, ads }, this.bones.hips);
     }
 
     if (mode.kind === 'driving' && this.bones.spines.length > 0) {

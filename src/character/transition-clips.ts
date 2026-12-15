@@ -1,12 +1,21 @@
 import { clamp, wrapAngle } from '../../sim/math.ts';
 
 export const TRANSITION_CLIPS = {
+  walkMemorySpeed: 1.15,
   runMemorySpeed: 2.8,
   stopTriggerPeak: 3.2,
   stopTriggerBelow: 2.4,
+  walkStopBelow: 1.45,
   stopDuration: 0.42,
+  walkStopDuration: 0.34,
   stopMaxWeight: 0.56,
+  walkStopMaxWeight: 0.44,
   stopClipWindow: 0.62,
+  walkStopClipWindow: 0.42,
+  startIdleSeconds: 0.25,
+  startDuration: 0.26,
+  startMaxWeight: 0.34,
+  startClipWindow: 0.32,
   turnMaxSpeed: 0.25,
   turnMinYawRate: 1.15,
   turnFullYawRate: 4.0,
@@ -42,8 +51,14 @@ export interface TransitionClips {
 export function createTransitionClips(): TransitionClips {
   const T = TRANSITION_CLIPS;
   let peakSpeed = 0;
+  let idleTime = 0;
   let stopTimer = 0;
+  let stopDuration: number = T.stopDuration;
+  let stopWeight: number = T.stopMaxWeight;
+  let stopWindow: number = T.stopClipWindow;
   let stopClip: string | null = null;
+  let startTimer = 0;
+  let startClip: string | null = null;
   let turnClip: string | null = null;
   let turnWeight = 0;
   let turnPhase = 0;
@@ -54,8 +69,11 @@ export function createTransitionClips(): TransitionClips {
     update(I) {
       if (I.snap || !I.active || I.crouched) {
         peakSpeed = 0;
+        idleTime = 0;
         stopTimer = 0;
         stopClip = null;
+        startTimer = 0;
+        startClip = null;
         turnWeight = 0;
         turnPhase = 0;
         lastYaw = I.bodyYaw;
@@ -75,23 +93,60 @@ export function createTransitionClips(): TransitionClips {
       if (I.wishing) {
         stopTimer = 0;
         stopClip = null;
-        if (I.speed >= T.runMemorySpeed) peakSpeed = Math.max(peakSpeed, I.speed);
-      } else if (stopTimer <= 0 && peakSpeed >= T.stopTriggerPeak && I.speed <= T.stopTriggerBelow) {
-        stopClip = I.useRiflePack ? 'rifle_stop_F' : 'runStop';
-        stopTimer = T.stopDuration;
-        peakSpeed = 0;
-      } else if (I.speed < 0.1) {
-        peakSpeed = 0;
+        if (idleTime >= T.startIdleSeconds && I.speed < 1.8 && Math.abs(yawRate) < 2.2) {
+          startClip = I.useRiflePack ? 'rifle_start_F' : 'walkStart';
+          startTimer = T.startDuration;
+        }
+        idleTime = 0;
+        if (I.speed >= T.walkMemorySpeed) peakSpeed = Math.max(peakSpeed, I.speed);
+      } else {
+        startTimer = 0;
+        startClip = null;
+        if (I.speed < 0.14) idleTime += I.dt;
+        if (stopTimer <= 0 && peakSpeed >= T.stopTriggerPeak && I.speed <= T.stopTriggerBelow) {
+          stopClip = I.useRiflePack ? 'rifle_stop_F' : 'runStop';
+          stopDuration = T.stopDuration;
+          stopWeight = T.stopMaxWeight;
+          stopWindow = T.stopClipWindow;
+          stopTimer = stopDuration;
+          peakSpeed = 0;
+        } else if (stopTimer <= 0 && peakSpeed >= T.walkMemorySpeed && peakSpeed < T.stopTriggerPeak && I.speed <= T.walkStopBelow && !I.useRiflePack) {
+          stopClip = 'walkStop';
+          stopDuration = T.walkStopDuration;
+          stopWeight = T.walkStopMaxWeight;
+          stopWindow = T.walkStopClipWindow;
+          stopTimer = stopDuration;
+          peakSpeed = 0;
+        } else if (I.speed < 0.1) {
+          peakSpeed = 0;
+        }
+      }
+
+      if (startTimer > 0 && startClip) {
+        if (Math.abs(yawRate) > 3.2) {
+          startTimer = 0;
+          startClip = null;
+        } else {
+          startTimer = Math.max(0, startTimer - I.dt);
+          const u = clamp(1 - startTimer / T.startDuration, 0, 1);
+          turnWeight = 0;
+          return {
+            clip: startClip,
+            phase: u * T.startClipWindow,
+            weight: Math.sin(Math.PI * u) * T.startMaxWeight,
+            turning: false,
+          };
+        }
       }
 
       if (stopTimer > 0 && stopClip) {
         stopTimer = Math.max(0, stopTimer - I.dt);
-        const u = clamp(1 - stopTimer / T.stopDuration, 0, 1);
+        const u = clamp(1 - stopTimer / stopDuration, 0, 1);
         turnWeight = 0;
         return {
           clip: stopClip,
-          phase: u * T.stopClipWindow,
-          weight: Math.sin(Math.PI * u) * T.stopMaxWeight,
+          phase: u * stopWindow,
+          weight: Math.sin(Math.PI * u) * stopWeight,
           turning: false,
         };
       }
