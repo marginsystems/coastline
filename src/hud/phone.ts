@@ -15,7 +15,7 @@ import {
 } from '../../sim/phone-services.ts';
 import { createPickup } from '../../sim/pickup.ts';
 import { MOVE } from '../../sim/player.ts';
-import { isHeroVehicleId, type HeroVehicleId } from '../../sim/vehicle-catalog.ts';
+import { isHeroVehicleId, isSpecialVehicleId, type HeroVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { seenFrom } from '../render/relief.ts';
 import { compassBearing } from '../sim-events.ts';
@@ -352,7 +352,7 @@ export function createPhone(
     PHONE_VEHICLE_CATALOG.forEach((entry, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const isSpecial = entry.kind === 'jet' || entry.kind === 'ufo' || entry.kind === 'cart' || entry.kind === 'banana' || entry.kind === 'duck';
+      const isSpecial = isSpecialVehicleId(entry.kind);
       btn.className = 'phone-item' + (isSpecial ? ' is-special' : '') + (idx === state.vehicleIndex ? ' is-selected' : '');
       btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', String(idx === state.vehicleIndex));

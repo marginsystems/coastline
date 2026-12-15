@@ -19,6 +19,7 @@ const SURFACE = {
   banana: { height: 1.28, width: 0.78, back: -2.2, front: 2.2, deck: 0.78 },
   duck: { height: 1.95, width: 1.02, back: -1.9, front: 1.7, deck: 1.12 },
   ufo: { height: 1.75, width: 1.45, back: -1.5, front: 1.5, deck: 0.92 },
+  couch: { height: 1.38, width: 1.12, back: -1.15, front: 0.95, deck: 0.74 },
   bar: { width: 0.62, back: -0.28, front: 0.08, height: 1.495 },
 } as const;
 

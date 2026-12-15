@@ -82,6 +82,7 @@ test('HeroCarManager and RemoteVehicleFleet support Jet and meme rides synchrono
   assert.equal(fleet.handles('duck'), true);
   assert.equal(fleet.handles('banana'), true);
   assert.equal(fleet.handles('cart'), true);
+  assert.equal(fleet.handles('couch'), true);
 
   const parkedJet: LocalParkedVehicle = {
     id: 30001,

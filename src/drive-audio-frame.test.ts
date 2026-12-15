@@ -11,6 +11,7 @@ test('enginePitchForVehicle resolves distinct pitch scales for garage and specia
   assert.equal(enginePitchForVehicle('cart'), SPECIAL_VEHICLES.cart.enginePitchScale);
   assert.equal(enginePitchForVehicle('banana'), SPECIAL_VEHICLES.banana.enginePitchScale);
   assert.equal(enginePitchForVehicle('duck'), SPECIAL_VEHICLES.duck.enginePitchScale);
+  assert.equal(enginePitchForVehicle('couch'), SPECIAL_VEHICLES.couch.enginePitchScale);
   assert.ok(enginePitchForVehicle('ufo') > enginePitchForVehicle('jet'));
   assert.ok(enginePitchForVehicle('jet') > enginePitchForVehicle('coupe'));
   assert.ok(enginePitchForVehicle('duck') < enginePitchForVehicle('coupe'));

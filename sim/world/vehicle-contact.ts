@@ -60,6 +60,7 @@ export const VEHICLES = {
   banana: { mass: 980, halfWidth: 0.86, halfLength: 2.55, height: 1.28, wheelbase: 2.55, steerAngle: 0.68, dragArea: 0.52, friction: 0.92, rolling: 0.012, topSpeed: 54, boostTopSpeed: 72, curbScale: 0.95 },
   duck: { mass: 1550, halfWidth: 1.12, halfLength: 2.18, height: 1.95, wheelbase: 2.25, steerAngle: 0.62, dragArea: 0.92, friction: 1.02, rolling: 0.015, topSpeed: 46, boostTopSpeed: 60, curbScale: 0.50 },
   ufo: { mass: 1850, halfWidth: 1.75, halfLength: 1.75, height: 1.75, wheelbase: 2.40, steerAngle: 0.72, dragArea: 0.40, friction: 1.10, rolling: 0.010, topSpeed: 74, boostTopSpeed: 96, curbScale: 0.35 },
+  couch: { mass: 980, halfWidth: 1.18, halfLength: 1.55, height: 1.38, wheelbase: 2.05, steerAngle: 0.66, dragArea: 0.96, friction: 1.06, rolling: 0.016, topSpeed: 44, boostTopSpeed: 62, curbScale: 0.55 },
 } as const;
 
 export type VehicleKind = keyof typeof VEHICLES;

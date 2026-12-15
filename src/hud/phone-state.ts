@@ -13,7 +13,7 @@ export interface PhoneHomeItem {
 
 export const PHONE_HOME_ITEMS: readonly PhoneHomeItem[] = [
   { id: 'valet', title: 'Call My Car', tag: 'VALET', sub: 'Deliver personal ride to curb' },
-  { id: 'vehicles', title: 'Jet & Meme Rides', tag: 'FLEET', sub: 'Jet, UFO, Cart, Banana, Duck & Cars' },
+  { id: 'vehicles', title: 'Jet & Meme Rides', tag: 'FLEET', sub: 'Jet, UFO, Couch, Banana, Duck & Cars' },
   { id: 'mechanic', title: 'Roadside Repair', tag: 'MECHANIC', sub: 'Restore 100% HP and tyres' },
   { id: 'insurance', title: 'Mors Malibu Mutual', tag: 'INSURANCE', sub: 'Claim wreck or hospital pickup' },
   { id: 'fixer', title: 'Malibu Fixer', tag: 'CLEAR HEAT', sub: 'Drop wanted stars & calm locals' },

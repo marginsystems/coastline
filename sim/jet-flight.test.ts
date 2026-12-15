@@ -99,5 +99,5 @@ test('S.S. Quack amphibious rubber duck floats and drives across Malibu ocean wa
   }
   assert.ok(Number.isFinite(cart.car.speed) && cart.car.speed > 8);
   assert.ok(Number.isFinite(banana.car.speed) && banana.car.speed > 8);
-  assert.deepEqual(SPECIAL_VEHICLE_IDS, ['jet', 'ufo', 'cart', 'banana', 'duck']);
+  assert.deepEqual(SPECIAL_VEHICLE_IDS, ['jet', 'ufo', 'cart', 'banana', 'duck', 'couch']);
 });

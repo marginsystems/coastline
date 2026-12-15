@@ -26,7 +26,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { pedestrianBody } from '../sim/vehicle-impacts.ts';
-import { isHeroVehicleId, isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
+import { isHeroVehicleId, isPlayerVehicleId, isSpecialVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
@@ -226,7 +226,7 @@ async function boot(): Promise<void> {
 
   const { tuneRadio, skipRadio } = createRadioSession(hud, audio, playVaried);
   let buildRotSteps = 0;
-  let heroVehicleId = initialVeh?.id ?? 1;
+  let heroVehicleId = initialVeh?.id ?? 1, lastHeroVeh = initialVeh ?? null;
   const activeVehicle = () => {
     const m = sim.primaryHuman().player.mode;
     if (m.kind === 'driving' || m.kind === 'entering-vehicle' || m.kind === 'exiting-vehicle') {
@@ -529,11 +529,13 @@ async function boot(): Promise<void> {
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
-    if (heroVeh && (heroVeh.id !== heroVehicleId || (isHeroVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId))) {
+    const needHeroSwap = Boolean(heroVeh && isHeroVehicleId(heroVeh.kind) && (heroVeh.kind !== heroCar.desiredId || (isSpecialVehicleId(heroVeh.kind) && heroCar.activeId !== heroVeh.kind)));
+    if (heroVeh && (heroVeh !== lastHeroVeh || heroVeh.id !== heroVehicleId || needHeroSwap)) {
       prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
+      lastHeroVeh = heroVeh;
       heroVehicleId = heroVeh.id;
       heroPaint = heroVeh.paint;
-      if (isHeroVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+      if (isHeroVehicleId(heroVeh.kind) && needHeroSwap) {
         void heroCar.select(
           heroVeh.kind,
           () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
