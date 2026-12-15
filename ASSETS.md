@@ -46,57 +46,51 @@ Checked automatically by `test/assets.test.ts`.
 | `public/models/traffic/police.glb` | [Fairheaven LT '80 Cop Cruiser](https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74) by Daniel Zhabotinsky | As above | CC BY 4.0 |
 | `public/hdr/malibu_sky_1k.hdr` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest via Poly Haven | 1k daylight coastal sky dome & vehicle environment IBL | CC0 1.0 |
 | `public/hdr/city_night_1k.hdr` | [Modern Buildings Night](https://polyhaven.com/a/modern_buildings_night), Poly Haven | 1k | CC0 1.0 |
-| `public/textures/asphalt_diff.jpg` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/asphalt_diff.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/asphalt_nor_gl.jpg` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/asphalt_nor_gl.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/asphalt_rough.jpg` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Sergej Majboroda and Jenelle van Heerden, Poly Haven | 1K packed displacement (R) and roughness (G/B), JPEG quality 90 with full chroma resolution | CC0 1.0 |
-| `public/textures/asphalt_rough.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Sergej Majboroda and Jenelle van Heerden, Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/bark_diff.jpg` | [Pine Bark](https://polyhaven.com/a/pine_bark), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/bark_nor_gl.jpg` | [Pine Bark](https://polyhaven.com/a/pine_bark), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/beach_sand_diff.jpg` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 1K diffuse map | CC0 1.0 |
-| `public/textures/beach_sand_nor_gl.jpg` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 1K OpenGL normal map | CC0 1.0 |
-| `public/textures/beach_sand_rough.jpg` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 1K roughness map | CC0 1.0 |
-| `public/textures/trampled_sand_diff.jpg` | [Aerial Sand](https://polyhaven.com/a/aerial_sand) by Rob Tuytel, Poly Haven | 1K diffuse map | CC0 1.0 |
-| `public/textures/trampled_sand_nor_gl.jpg` | [Aerial Sand](https://polyhaven.com/a/aerial_sand) by Rob Tuytel, Poly Haven | 1K OpenGL normal map | CC0 1.0 |
+| `public/textures/asphalt_diff.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/asphalt_nor_gl.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/asphalt_rough.ktx2` | [Asphalt 04](https://polyhaven.com/a/asphalt_04), Sergej Majboroda and Jenelle van Heerden, Poly Haven | 2K packed displacement (R) and roughness (G/B), ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/bark_diff.ktx2` | [Pine Bark](https://polyhaven.com/a/pine_bark), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/bark_nor_gl.ktx2` | [Pine Bark](https://polyhaven.com/a/pine_bark), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/beach_sand_diff.ktx2` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/beach_sand_nor_gl.ktx2` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/beach_sand_rough.ktx2` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/trampled_sand_diff.ktx2` | [Aerial Sand](https://polyhaven.com/a/aerial_sand) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/trampled_sand_nor_gl.ktx2` | [Aerial Sand](https://polyhaven.com/a/aerial_sand) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
 | `public/textures/kelp-wrack.webp` | Procedural giant-kelp and eelgrass wrack clumps modelled and rendered top-down with Cycles in `blender/bake_kelp.py` (this project), which writes four 512×256 clump renders `kelp_{0..3}.png`; no script in this repository assembles the 2×2 atlas or converts it to WebP | 1024×512 RGBA atlas of four clumps with baked contact shadow | MIT |
-| `public/textures/sidewalk_diff.jpg` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 1024 px sRGB albedo, neutral colour balance, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/sidewalk_nor_gl.jpg` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 512 px OpenGL tangent normal, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/sidewalk_rough.jpg` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 512 px linear roughness, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/kerb_diff.jpg` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 512 px sRGB albedo, neutral colour balance, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/kerb_nor_gl.jpg` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 512 px OpenGL tangent normal, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/kerb_rough.jpg` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 512 px linear roughness, resampled and JPEG compressed | CC0 1.0 |
-| `public/textures/concrete_diff.jpg` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/concrete_diff.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/concrete_nor_gl.jpg` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/concrete_nor_gl.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/concrete_rough.jpg` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/concrete_rough.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | ETC1S q210 with lower-left origin and full mip chain | CC0 1.0 |
-| `public/textures/stucco_diff.jpg` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 1K JPEG quality 80 | CC0 1.0 |
-| `public/textures/stucco_nor_gl.jpg` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 1K OpenGL normal, JPEG quality 80 | CC0 1.0 |
-| `public/textures/stucco_rough.jpg` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 1K roughness, JPEG quality 72 | CC0 1.0 |
-| `public/textures/brick_diff.jpg` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 1K JPEG quality 80 | CC0 1.0 |
-| `public/textures/brick_nor_gl.jpg` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 1K OpenGL normal, JPEG quality 80 | CC0 1.0 |
-| `public/textures/brick_rough.jpg` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 1K roughness, JPEG quality 72 | CC0 1.0 |
-| `public/textures/facade_diff.jpg` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 1K JPEG quality 80 | CC0 1.0 |
-| `public/textures/facade_nor_gl.jpg` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 1K OpenGL normal, JPEG quality 80 | CC0 1.0 |
-| `public/textures/facade_rough.jpg` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 1K roughness, JPEG quality 72 | CC0 1.0 |
+| `public/textures/sidewalk_diff.ktx2` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 2K sRGB albedo, neutral colour balance, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/sidewalk_nor_gl.ktx2` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/sidewalk_rough.ktx2` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03), Matterfield and Rob Tuytel for Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/kerb_diff.ktx2` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 2K sRGB albedo, neutral colour balance, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/kerb_nor_gl.ktx2` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/kerb_rough.ktx2` | [Concrete Floor 01](https://polyhaven.com/a/concrete_floor_01), Rob Tuytel for Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/concrete_diff.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/concrete_nor_gl.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/concrete_rough.ktx2` | [Dirty Concrete](https://polyhaven.com/a/dirty_concrete), Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/stucco_diff.ktx2` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/stucco_nor_gl.ktx2` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/stucco_rough.ktx2` | [Plastered Wall 03](https://polyhaven.com/a/plastered_wall_03) by Rob Tuytel, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/brick_diff.ktx2` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/brick_nor_gl.ktx2` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/brick_rough.ktx2` | [Red Brick](https://polyhaven.com/a/red_brick) by Rob Tuytel, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/facade_diff.ktx2` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/facade_nor_gl.ktx2` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/facade_rough.ktx2` | [Rectangular Facade Tiles 02](https://polyhaven.com/a/rectangular_facade_tiles_02) by Charlotte Baglioni, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
 | `public/textures/fir-bough.webp` | [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rico Cilliers and Rob Tuytel, Poly Haven | Cropped bough color and alpha merged into one WebP | CC0 1.0 |
 | `public/textures/fir-tip.webp` | [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rico Cilliers and Rob Tuytel, Poly Haven | Cropped branch tip color and alpha merged into one WebP | CC0 1.0 |
-| `public/textures/grass_diff.jpg` | [Leafy Grass](https://polyhaven.com/a/leafy_grass), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/grass_nor_gl.jpg` | [Leafy Grass](https://polyhaven.com/a/leafy_grass), Poly Haven | Original 1K encode | CC0 1.0 |
-| `public/textures/gravel_diff.jpg` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/gravel_nor_gl.jpg` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/gravel_rough.jpg` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/guardrail_diff.jpg` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 1K color map, full quality | CC0 1.0 |
-| `public/textures/hill_grass_diff.jpg` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K JPEG quality 85, Malibu hillsides | CC0 1.0 |
-| `public/textures/hill_grass_nor_gl.jpg` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K OpenGL normal, JPEG quality 85 | CC0 1.0 |
-| `public/textures/hill_grass_rough.jpg` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K roughness, JPEG quality 85 | CC0 1.0 |
-| `public/textures/hill_rock_diff.jpg` | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel, Poly Haven | 2K JPEG quality 85, steep hillside rock | CC0 1.0 |
-| `public/textures/hill_rock_nor_gl.jpg` | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel, Poly Haven | 2K OpenGL normal, JPEG quality 85 | CC0 1.0 |
-| `public/textures/road_shoulder_diff.jpg` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 2K diffuse map | CC0 1.0 |
-| `public/textures/road_shoulder_nor_gl.jpg` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 1K OpenGL normal map | CC0 1.0 |
-| `public/textures/road_shoulder_rough.jpg` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 1K roughness map | CC0 1.0 |
+| `public/textures/grass_diff.ktx2` | [Leafy Grass](https://polyhaven.com/a/leafy_grass), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/grass_nor_gl.ktx2` | [Leafy Grass](https://polyhaven.com/a/leafy_grass), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/gravel_diff.ktx2` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/gravel_nor_gl.ktx2` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/gravel_rough.ktx2` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel), Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/guardrail_diff.ktx2` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/hill_grass_diff.ktx2` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/hill_grass_nor_gl.ktx2` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/hill_grass_rough.ktx2` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/hill_rock_diff.ktx2` | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/hill_rock_nor_gl.ktx2` | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/road_shoulder_diff.ktx2` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/road_shoulder_nor_gl.ktx2` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/road_shoulder_rough.ktx2` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) by Rob Tuytel, Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
 | `public/models/scenery/fallen-log.glb` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) by Rob Tuytel, Poly Haven | `blender/bake_scan.py`: decimated to 2600 triangles, Cycles-baked normals from the scan and ambient occlusion into 1K WebP colour | CC0 1.0 |
 | `public/models/scenery/delineator.glb` | Flexible roadside delineator post modelled in `blender/bake_delineator.py` (this project) | 1.22 m channel-profile post; weathered plastic, base dirt splash and reflector sheeting Cycles-baked with ambient occlusion into a 64×512 WebP colour map | MIT |
 | `public/models/scenery/fallen-log-shadow.png` | Baked from [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk), Poly Haven | `blender/bake_scan.py`: Cycles ambient-occlusion ground shadow, 256 px alpha | CC0 1.0 |
@@ -104,14 +98,14 @@ Checked automatically by `test/assets.test.ts`.
 | `public/models/scenery/malibu-building-sun.atlas` | Coastline’s Malibu buildings and fixed afternoon sun. Imported street shops: [Abadoned Building \| Lowpoly](https://sketchfab.com/3d-models/abadoned-building-lowpoly-3b2e12886d00454e8d93e9a4d9419194) by Frid.blend (Fridqeir) and [Brick Shop Building \| Lowpoly](https://sketchfab.com/3d-models/brick-shop-building-lowpoly-548d4a0e62b54efcab4483fb6d0c3611) by Frid.blend (Fridqeir) | `tools/export-building-sun.ts` exports the building meshes from Coastline, including the imported street shops. `blender/bake_building_sun.py` traces the fixed sun through those meshes in Blender Cycles and packs the results for the walls, roofs, and pavement. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution to Frid.blend (Fridqeir) for the imported street shops |
 | `public/models/scenery/malibu-building-sun-2.atlas` | Coastline’s fixed afternoon sun bake, derived from the same inputs as the row above | Second part of the same Blender Cycles shadow atlas, generated and loaded with the first part. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution to Frid.blend (Fridqeir) for the imported street shops |
 | `public/models/scenery/malibu-tower-light.png` | Coastline’s Malibu tower layout and architecture from Rainline | `blender/bake_town_tower_light.py`: Cycles façade lightmap baked at Coastline’s fixed afternoon sun angle. The PNG encodes linear luminance clamped to 0–1 in 63 steps of 4 bytes, so 1.0 is stored as byte 252 and the ceiling is 252/255, not 255. Regenerate with `blender -b --python blender/bake_town_tower_light.py`. | CC0 1.0 |
-| `public/textures/guardrail_nor_gl.jpg` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 1k OpenGL normal map | CC0 1.0 |
-| `public/textures/guardrail_rough.jpg` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 1k roughness map | CC0 1.0 |
-| `public/textures/rock_diff.jpg` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/rock_nor_gl.jpg` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/rock_rough.jpg` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/tiles_diff.jpg` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
-| `public/textures/tiles_nor_gl.jpg` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | Re-encoded as JPEG quality 90 | CC0 1.0 |
-| `public/textures/tiles_rough.jpg` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | Re-encoded as JPEG quality 85 | CC0 1.0 |
+| `public/textures/guardrail_nor_gl.ktx2` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/guardrail_rough.ktx2` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02), Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/rock_diff.ktx2` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/rock_nor_gl.ktx2` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/rock_rough.ktx2` | [Rock Face](https://polyhaven.com/a/rock_face), Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/tiles_diff.ktx2` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | 2K sRGB colour, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/tiles_nor_gl.ktx2` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | 2K OpenGL normal, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
+| `public/textures/tiles_rough.ktx2` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles), Poly Haven | 2K roughness, ETC1S q210 KTX2, lower-left origin, full mip chain | CC0 1.0 |
 | `public/audio/fallback/engine.ogg` | [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing) by Kenney | | CC0 1.0 |
 | `public/audio/fallback/skid.ogg` | [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing) by Kenney | | CC0 1.0 |
 | `public/audio/fallback/impact.ogg` | [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing) by Kenney | | CC0 1.0 |
