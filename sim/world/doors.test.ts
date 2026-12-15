@@ -22,7 +22,7 @@ test('hinged, sliding, and rollup doors block when closed and clear doorway when
   assert.ok(blockedByDoors(registry, 0, 0.1, 0, 0.35, 1.78));
   assert.ok(pushOutOfDoors(registry, 0, 0.1, 0.35, 0.1, 1.78));
   const closedRay = rayHitsDoors(registry, { x: 0, y: 1.1, z: 3 }, { x: 0, y: 0, z: -1 }, 10);
-  assert.ok(closedRay !== null && closedRay < 3.1);
+  assert.ok(closedRay !== null && closedRay.t < 3.1);
 
   const hit = nearestDoor(registry, 0, 0, 1.4);
   assert.ok(hit && hit.door.id === 0);

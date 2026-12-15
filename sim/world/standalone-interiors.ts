@@ -86,8 +86,9 @@ function localPoint(cx: number, cz: number, yaw: number, u: number, v: number): 
 function planWarehouse(block: Block, world: FrontageMap, index: number): StandaloneInterior {
   const sp = STANDALONE_SPEC;
   const f = buildingFrontage(world, block);
-  const w = f.width;
-  const d = f.depth;
+  const rotated = Math.abs(M.sin(f.yaw)) > 0.5;
+  const w = rotated ? f.depth : f.width;
+  const d = rotated ? f.width : f.depth;
   const h = f.height;
   const hw = w * 0.5;
   const hd = d * 0.5;
@@ -187,8 +188,9 @@ function planWarehouse(block: Block, world: FrontageMap, index: number): Standal
 function planShoreCafe(block: Block, world: FrontageMap, index: number): StandaloneInterior {
   const sp = STANDALONE_SPEC;
   const f = buildingFrontage(world, block);
-  const w = f.width;
-  const d = f.depth;
+  const rotated = Math.abs(M.sin(f.yaw)) > 0.5;
+  const w = rotated ? f.depth : f.width;
+  const d = rotated ? f.width : f.depth;
   const h = f.height;
   const hw = w * 0.5;
   const hd = d * 0.5;

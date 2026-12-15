@@ -429,7 +429,7 @@ export function rayHitsDoors(
   dir: Vec3,
   maxDist: number,
   skip?: (door: DoorDef) => boolean,
-): number | null {
+): { readonly t: number; readonly door: DoorDef } | null {
   if (registry.defs.length === 0) return null;
   const cx = origin.x + dir.x * maxDist * 0.5;
   const cz = origin.z + dir.z * maxDist * 0.5;
@@ -440,7 +440,7 @@ export function rayHitsDoors(
   const maxCz = Math.floor((cz + reach) / DOOR_SPEC.cellMetres);
   const single = minCx === maxCx && minCz === maxCz;
   let best = maxDist;
-  let hit = false;
+  let hitDoor: DoorDef | null = null;
 
   for (let gx = minCx; gx <= maxCx; gx++) {
     for (let gz = minCz; gz <= maxCz; gz++) {
@@ -458,14 +458,14 @@ export function rayHitsDoors(
           const t = rayHitsOrientedSolid(origin, dir, best, solid);
           if (t !== null && t < best) {
             best = t;
-            hit = true;
+            hitDoor = door;
           }
         }
       }
     }
   }
   if (!single) seenDoor.clear();
-  return hit ? best : null;
+  return hitDoor ? { t: best, door: hitDoor } : null;
 }
 
 export function triggerNearestDoor(

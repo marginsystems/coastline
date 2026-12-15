@@ -167,12 +167,16 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
     }
   }
+  const doorStorefronts = new Map<number, Storefront>();
+  const storefrontById = new Map<string, Storefront>();
+  for (const sf of malibu.storefronts.values()) storefrontById.set(sf.id, sf);
   const doorColliders: { readonly def: DoorDef; readonly cols: RapierCollider[]; lastOpen: number; lastBroken: boolean }[] = [];
   for (const def of malibu.doors.defs) {
     if (def.kind === 'elevator') continue;
     const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, revision: 0 });
     const count = def.kind === 'sliding' && def.doubleLeaf ? 2 : 1;
     const cols: RapierCollider[] = [];
+    const doorSf = def.storefrontId ? storefrontById.get(def.storefrontId) : undefined;
     for (let i = 0; i < count; i++) {
       const s = initial[i];
       const hx = s ? Math.max(0.03, s.halfX) : Math.max(0.03, def.width * 0.5);
@@ -184,6 +188,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
           .setRotation({ x: 0, y: M.sin((s ? s.yaw : def.yaw) * 0.5), z: 0, w: M.cos((s ? s.yaw : def.yaw) * 0.5) }),
       );
       if (!s) col.setEnabled(false);
+      if (doorSf) doorStorefronts.set(col.handle, doorSf);
       cols.push(col);
     }
     doorColliders.push({ def, cols, lastOpen: malibu.doors.states[def.id]?.open ?? 0, lastBroken: false });
@@ -581,7 +586,13 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       shotDir.z = d.z;
       const hit = world.castRayAndGetNormal(shotRay, maxDist, true, undefined, undefined, col, undefined,
         staticOnly ? staticFilter : undefined);
-      return hit ? { t: hit.timeOfImpact, ny: hit.normal.y, storefront: storefrontPanes.get(hit.collider.handle)?.storefront ?? null } : null;
+      return hit
+        ? {
+            t: hit.timeOfImpact,
+            ny: hit.normal.y,
+            storefront: storefrontPanes.get(hit.collider.handle)?.storefront ?? doorStorefronts.get(hit.collider.handle) ?? null,
+          }
+        : null;
     },
     groundRay(x, y, z, maxDepth) {
       flushWorld();

@@ -442,10 +442,19 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             for (const p of storefront.panes) consider(p, storefront);
           }
         }
-        const doorT = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
-        if (doorT !== null && doorT < best) {
-          best = doorT;
-          closestPane = null;
+        const doorHit = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
+        if (doorHit !== null && doorHit.t < best) {
+          best = doorHit.t;
+          let doorPane: Storefront | null = null;
+          if (doorHit.door.storefrontId) {
+            for (const sf of malibu.storefronts.values()) {
+              if (sf.id === doorHit.door.storefrontId) {
+                doorPane = sf;
+                break;
+              }
+            }
+          }
+          closestPane = doorPane;
         }
         const structT = rayHitsStructures(malibu.structures, origin, dir, best);
         if (structT !== null && structT < best) {
