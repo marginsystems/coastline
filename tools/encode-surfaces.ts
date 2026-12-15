@@ -36,6 +36,7 @@ async function main(): Promise<void> {
   const [encoder, sourceDir, outputDir] = process.argv.slice(2);
   if (!encoder || !sourceDir || !outputDir) throw new Error('Usage: node tools/encode-surfaces.ts BASISU SOURCE_DIR OUTPUT_DIR');
   const files = (await readdir(sourceDir)).filter(file => (ENCODE.sources as readonly string[]).includes(extname(file))).sort();
+  for (const file of files) mapKind(file);
   for (const file of files) {
     const output = join(resolve(outputDir), `${basename(file, extname(file))}.ktx2`);
     await run(encoder, encodeArgs(join(resolve(sourceDir), file), output));

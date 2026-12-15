@@ -5,6 +5,8 @@ export const SURFACES = {
   anisotropy: 16,
   directory: 'textures',
   workerLimit: 4,
+  loadAttempts: 3,
+  retryDelayMs: 1500,
 } as const;
 
 export const SURFACE_NAMES = ['asphalt', 'beach_sand', 'concrete', 'gravel', 'grass', 'bark', 'tiles', 'rock', 'guardrail', 'facade', 'stucco', 'brick', 'sidewalk', 'kerb', 'hill_grass', 'hill_rock', 'road_shoulder', 'trampled_sand'] as const;
@@ -44,13 +46,24 @@ const compressedScans = new Map<string, THREE.CompressedTexture>();
 const decodedTextures = new Set<THREE.Texture>();
 let scanPreparation: Promise<void> | undefined;
 
+export async function withRetries<T>(load: () => Promise<T>, attempts: number, delayMs: number, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await load();
+    } catch (error: unknown) {
+      if (attempt >= attempts) throw error;
+      await wait(delayMs * attempt);
+    }
+  }
+}
+
 async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
   const ktx = new KTX2Loader().detectSupport(renderer).setWorkerLimit(SURFACES.workerLimit);
   await Promise.all(surfaceFiles().map(async url => {
     try {
-      compressedScans.set(url, await ktx.loadAsync(url));
+      compressedScans.set(url, await withRetries(() => ktx.loadAsync(url), SURFACES.loadAttempts, SURFACES.retryDelayMs));
     } catch (error: unknown) {
-      console.warn(`Could not load the surface map ${url}.`, error);
+      console.error(`Surface map ${url} failed after ${SURFACES.loadAttempts} attempts; that surface renders without it.`, error);
     }
   }));
 }
