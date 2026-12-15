@@ -529,7 +529,7 @@ async function boot(): Promise<void> {
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
-    if (heroVeh && heroVeh.id !== heroVehicleId) {
+    if (heroVeh && (heroVeh.id !== heroVehicleId || (isHeroVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId))) {
       prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
       heroVehicleId = heroVeh.id;
       heroPaint = heroVeh.paint;
@@ -546,7 +546,7 @@ async function boot(): Promise<void> {
     }
     const activeCarVisual = heroCar.current;
     if (heroVeh) {
-      activeCarVisual.root.visible = isHeroVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
+      heroCar.setVisible(isHeroVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind);
       carX = lerp(prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);

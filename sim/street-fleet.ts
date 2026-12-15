@@ -98,7 +98,7 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
     const source = live.get(v);
     const car = v.car, speed = car.speed;
     if (source) car.speed = 0;
-    if (!beginBoarding(id, p, v, fleet, world, buttons)) {
+    if (!beginBoarding(id, p, v, fleet, world, buttons, events)) {
       car.speed = speed;
       return false;
     }

@@ -22,12 +22,19 @@ export const SPECIAL_LOOK = {
   gearRetractLift: 0.34,
   steerAngle: 0.56,
   wheelspinBoost: 14,
-  nitroGlowReach: 9,
-  nitroGlowIntensity: 4.2,
   headlightIntensity: 26,
   headlightReach: 55,
   hoodRearLift: 0.14,
 } as const;
+
+const WRECK_CHAR_COLOR = new THREE.Color(CAR_WRECK.charColour);
+let sharedShadowTexture: THREE.Texture | null = null;
+
+function specialShadowTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  sharedShadowTexture ??= contactShadowTexture();
+  return sharedShadowTexture;
+}
 
 interface SpecialWheel {
   readonly pivot: THREE.Group;
@@ -109,15 +116,14 @@ function makeWheel(
   z: number,
   radius: number,
   width: number,
-  rimColor: number,
+  tireMat: THREE.MeshStandardMaterial,
+  rimMat: THREE.MeshStandardMaterial,
   front: boolean,
 ): SpecialWheel {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, z);
   const spin = new THREE.Group();
   pivot.add(spin);
-  const tireMat = makeMat(0x16191f, 0.82, 0.08);
-  const rimMat = makeMat(rimColor, 0.28, 0.78);
   addMesh(spin, new THREE.CylinderGeometry(radius, radius, width, 16), tireMat, 0, 0, 0, 0, 0, Math.PI * 0.5);
   addMesh(spin, new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width + 0.014, 12), rimMat, 0, 0, 0, 0, 0, Math.PI * 0.5, false);
   addMesh(spin, new THREE.BoxGeometry(width + 0.02, radius * 0.9, radius * 0.16), rimMat, 0, 0, 0, 0, 0, 0, false);
@@ -220,10 +226,12 @@ function buildJet(): BuildResult {
   addMesh(gearGroup, new THREE.CylinderGeometry(0.05, 0.05, 0.56, 8), darkMat, 1.05, 0.44, -0.85);
   addMesh(gearGroup, new THREE.CylinderGeometry(0.05, 0.05, 0.56, 8), darkMat, -1.05, 0.44, -0.85);
 
+  const tireMat = makeMat(0x16191f, 0.82, 0.08);
+  const rimMat = makeMat(0xcbd5e1, 0.28, 0.78);
   const wheels = [
-    makeWheel(gearGroup, 0, 0.22, 1.85, 0.22, 0.16, 0xcbd5e1, true),
-    makeWheel(gearGroup, 1.05, 0.25, -0.85, 0.25, 0.2, 0xcbd5e1, false),
-    makeWheel(gearGroup, -1.05, 0.25, -0.85, 0.25, 0.2, 0xcbd5e1, false),
+    makeWheel(gearGroup, 0, 0.22, 1.85, 0.22, 0.16, tireMat, rimMat, true),
+    makeWheel(gearGroup, 1.05, 0.25, -0.85, 0.25, 0.2, tireMat, rimMat, false),
+    makeWheel(gearGroup, -1.05, 0.25, -0.85, 0.25, 0.2, tireMat, rimMat, false),
   ];
   const wheelPoints: WheelPoint[] = [
     { x: 0, z: 1.85, rear: false },
@@ -306,11 +314,13 @@ function buildCart(): BuildResult {
     addMesh(chassis, new THREE.CylinderGeometry(0.11, 0.16, 0.18, 12), darkMetal, sx, 0.52, -1.42, Math.PI * 0.5);
   }
 
+  const tireMat = makeMat(0x16191f, 0.82, 0.08);
+  const rimMat = makeMat(0xdc2626, 0.28, 0.78);
   const wheels = [
-    makeWheel(chassis, 0.48, 0.14, 0.68, 0.14, 0.08, 0xdc2626, true),
-    makeWheel(chassis, -0.48, 0.14, 0.68, 0.14, 0.08, 0xdc2626, true),
-    makeWheel(chassis, 0.5, 0.15, -0.66, 0.15, 0.09, 0xdc2626, false),
-    makeWheel(chassis, -0.5, 0.15, -0.66, 0.15, 0.09, 0xdc2626, false),
+    makeWheel(chassis, 0.48, 0.14, 0.68, 0.14, 0.08, tireMat, rimMat, true),
+    makeWheel(chassis, -0.48, 0.14, 0.68, 0.14, 0.08, tireMat, rimMat, true),
+    makeWheel(chassis, 0.5, 0.15, -0.66, 0.15, 0.09, tireMat, rimMat, false),
+    makeWheel(chassis, -0.5, 0.15, -0.66, 0.15, 0.09, tireMat, rimMat, false),
   ];
   const wheelPoints: WheelPoint[] = [
     { x: 0.48, z: 0.68, rear: false },
@@ -376,11 +386,13 @@ function buildBanana(): BuildResult {
   addMesh(chassis, new THREE.CylinderGeometry(0.08, 0.09, 0.42, 10), chromeMat, 0.32, 0.46, -2.18, Math.PI * 0.5);
   addMesh(chassis, new THREE.CylinderGeometry(0.08, 0.09, 0.42, 10), chromeMat, -0.32, 0.46, -2.18, Math.PI * 0.5);
 
+  const tireMat = makeMat(0x16191f, 0.82, 0.08);
+  const rimMat = makeMat(0xfacc15, 0.28, 0.78);
   const wheels = [
-    makeWheel(chassis, 0.78, 0.32, 1.28, 0.32, 0.24, 0xfacc15, true),
-    makeWheel(chassis, -0.78, 0.32, 1.28, 0.32, 0.24, 0xfacc15, true),
-    makeWheel(chassis, 0.82, 0.35, -1.26, 0.35, 0.28, 0xfacc15, false),
-    makeWheel(chassis, -0.82, 0.35, -1.26, 0.35, 0.28, 0xfacc15, false),
+    makeWheel(chassis, 0.78, 0.32, 1.28, 0.32, 0.24, tireMat, rimMat, true),
+    makeWheel(chassis, -0.78, 0.32, 1.28, 0.32, 0.24, tireMat, rimMat, true),
+    makeWheel(chassis, 0.82, 0.35, -1.26, 0.35, 0.28, tireMat, rimMat, false),
+    makeWheel(chassis, -0.82, 0.35, -1.26, 0.35, 0.28, tireMat, rimMat, false),
   ];
   const wheelPoints: WheelPoint[] = [
     { x: 0.78, z: 1.28, rear: false },
@@ -444,11 +456,13 @@ function buildDuck(): BuildResult {
   addMesh(chassis, new THREE.BoxGeometry(0.82, 0.28, 0.85), seatDark, 0, 1.18, -0.15);
   addMesh(chassis, new THREE.CylinderGeometry(0.2, 0.26, 0.42, 14), chromeMat, 0, 0.56, -1.94, Math.PI * 0.5);
 
+  const tireMat = makeMat(0x16191f, 0.82, 0.08);
+  const rimMat = makeMat(0xff6d00, 0.28, 0.78);
   const wheels = [
-    makeWheel(chassis, 0.82, 0.28, 1.08, 0.28, 0.22, 0xff6d00, true),
-    makeWheel(chassis, -0.82, 0.28, 1.08, 0.28, 0.22, 0xff6d00, true),
-    makeWheel(chassis, 0.84, 0.28, -1.04, 0.28, 0.22, 0xff6d00, false),
-    makeWheel(chassis, -0.84, 0.28, -1.04, 0.28, 0.22, 0xff6d00, false),
+    makeWheel(chassis, 0.82, 0.28, 1.08, 0.28, 0.22, tireMat, rimMat, true),
+    makeWheel(chassis, -0.82, 0.28, 1.08, 0.28, 0.22, tireMat, rimMat, true),
+    makeWheel(chassis, 0.84, 0.28, -1.04, 0.28, 0.22, tireMat, rimMat, false),
+    makeWheel(chassis, -0.84, 0.28, -1.04, 0.28, 0.22, tireMat, rimMat, false),
   ];
   const wheelPoints: WheelPoint[] = [
     { x: 0.82, z: 1.08, rear: false },
@@ -552,9 +566,10 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
   root.name = `special-${kind}`;
   root.add(built.chassis);
 
+  const shadowTex = specialShadowTexture();
   const shadowMat = new THREE.MeshBasicMaterial({
-    map: typeof document !== 'undefined' ? contactShadowTexture() : null,
-    color: typeof document !== 'undefined' ? 0xffffff : 0x080c12,
+    map: shadowTex,
+    color: shadowTex ? 0xffffff : 0x080c12,
     transparent: true,
     opacity: SPECIAL_LOOK.shadowOpacity,
     depthWrite: false,
@@ -564,10 +579,6 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
   shadow.position.y = SPECIAL_LOOK.shadowY;
   shadow.layers.set(UNREFLECTED_LAYER);
   root.add(shadow);
-
-  const nitroGlow = new THREE.PointLight(built.glowColor, 0, SPECIAL_LOOK.nitroGlowReach, 1.5);
-  nitroGlow.position.set(built.glowPos[0], built.glowPos[1], built.glowPos[2]);
-  built.chassis.add(nitroGlow);
 
   const damage = new CarDamage(built.chassis);
   const def = SPECIAL_VEHICLES[kind];
@@ -612,7 +623,7 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
         const base = baseColors[i];
         if (!base) return;
         if (isWrecked) {
-          mat.color.copy(base).lerp(new THREE.Color(CAR_WRECK.charColour), CAR_WRECK.charShare);
+          mat.color.copy(base).lerp(WRECK_CHAR_COLOR, CAR_WRECK.charShare);
           mat.roughness = CAR_WRECK.roughness;
         } else {
           mat.color.copy(base);
@@ -681,7 +692,6 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
           fl.inner.scale.set(0.9, 0.9, flameLevel * (0.9 + 0.1 * Math.cos(phase * 1.3)));
         }
       }
-      nitroGlow.intensity = flameLevel > 0.04 ? SPECIAL_LOOK.nitroGlowIntensity * flameLevel * pulse : 0;
       damage.bind(car.structure);
     },
   };

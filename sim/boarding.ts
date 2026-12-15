@@ -4,7 +4,7 @@ import { doorRoute, span, walkable } from './door-route.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
 import { MOVE, type PlayerState } from './player.ts';
-import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 
 export const BOARDING = {
@@ -43,13 +43,24 @@ export function eased(t: number): number {
   return u * u * (3 - 2 * u);
 }
 
-export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehicles: readonly Vehicle[], world: World, buttons: number): boolean {
+export function beginBoarding(
+  actorId: number,
+  p: PlayerState,
+  v: Vehicle,
+  vehicles: readonly Vehicle[],
+  world: World,
+  buttons: number,
+  events?: SimEvent[],
+): boolean {
   if (v.delivery || !p.alive || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
     || v.car.speed > VEHICLE_SIM.boardSpeedLimit) return false;
-  const quickWaterOrHover = (v.kind === 'duck' && p.swimming)
-    || (v.kind === 'ufo' && (p.swimming || v.air.y - world.groundAt(v.car.x, v.car.z) > 0.5));
-  if (quickWaterOrHover) {
-    if (span(p, v.car) > VEHICLE_SIM.enterRadius + 0.8 || Math.abs(v.air.y - p.y) > 3.8) return false;
+  const quickBoard = v.kind === 'jet'
+    || v.kind === 'ufo'
+    || (v.kind === 'duck' && p.swimming);
+  if (quickBoard) {
+    const reach = vehicleEnterRadius(v.kind) + 0.6;
+    const maxHeight = v.kind === 'ufo' ? 3.8 : 2.6;
+    if (span(p, v.car) > reach || Math.abs(v.air.y - p.y) > maxHeight) return false;
     v.driverId = actorId;
     const seat = driverSeatWorld(v);
     p.x = seat.x;
@@ -63,6 +74,7 @@ export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehic
     p.sliding = p.crouched = p.sprinting = false;
     p.height = MOVE.standHeight;
     p.mode = { kind: 'driving', vehicleId: v.id };
+    events?.push({ kind: 'enter-vehicle', actorId, vehicleId: v.id });
     return true;
   }
   if (!p.grounded || p.swimming || v.air.airborne || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;

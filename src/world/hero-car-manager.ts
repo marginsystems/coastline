@@ -58,6 +58,7 @@ export interface HeroCarManager {
   readonly activeId: HeroVehicleId;
   readonly desiredId: HeroVehicleId;
   select(id: HeroVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVehicleId) => void): Promise<CarVisual | null>;
+  setVisible(visible: boolean): void;
   applyCosmetics(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
   setCarbonSpoiler(fitted: boolean): void;
   setReflectionProbe(texture: THREE.Texture | null): void;
@@ -67,16 +68,72 @@ export interface HeroCarManager {
   resetRide(): void;
 }
 
+function countSceneLights(root: THREE.Object3D): { readonly spots: number; readonly points: number } {
+  let spots = 0;
+  let points = 0;
+  const walk = (node: THREE.Object3D): void => {
+    if (!node.visible) return;
+    if (node instanceof THREE.SpotLight) spots += 1;
+    else if (node instanceof THREE.PointLight) points += 1;
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return { spots, points };
+}
+
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
   const cache = new Map<HeroVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
   const pending = new Map<HeroVehicleId, Promise<CarVisual>>();
   const failedAt = new Map<HeroVehicleId, number>();
 
+  const targetLights = countSceneLights(deps.initialCoupe.root);
+  const fillerSpots: THREE.SpotLight[] = [];
+  const fillerPoints: THREE.PointLight[] = [];
+  if (targetLights.spots > 0 || targetLights.points > 0) {
+    const anchor = new THREE.Group();
+    anchor.name = 'hero-light-anchor';
+    for (let i = 0; i < targetLights.spots; i++) {
+      const spot = new THREE.SpotLight(0x000000, 0, 0.01);
+      spot.visible = false;
+      spot.target.visible = false;
+      anchor.add(spot, spot.target);
+      fillerSpots.push(spot);
+    }
+    for (let i = 0; i < targetLights.points; i++) {
+      const point = new THREE.PointLight(0x000000, 0, 0.01);
+      point.visible = false;
+      anchor.add(point);
+      fillerPoints.push(point);
+    }
+    deps.scene.add(anchor);
+  }
+
   let current = deps.initialCoupe;
   let activeId: HeroVehicleId = 'coupe';
   let desiredId: HeroVehicleId = 'coupe';
   let requestSeq = 0;
+
+  const syncLightBudget = (): void => {
+    if (fillerSpots.length === 0 && fillerPoints.length === 0) return;
+    const active = current.root.parent === deps.scene && current.root.visible
+      ? countSceneLights(current.root)
+      : { spots: 0, points: 0 };
+    const needSpots = Math.max(0, targetLights.spots - active.spots);
+    const needPoints = Math.max(0, targetLights.points - active.points);
+    for (let i = 0; i < fillerSpots.length; i++) {
+      const spot = fillerSpots[i];
+      if (!spot) continue;
+      const on = i < needSpots;
+      spot.visible = on;
+      spot.target.visible = on;
+    }
+    for (let i = 0; i < fillerPoints.length; i++) {
+      const point = fillerPoints[i];
+      if (!point) continue;
+      point.visible = i < needPoints;
+    }
+  };
 
   let lastCosmetics: GarageCosmetics | null = null;
   let lastPaint: string | null = deps.initialPaint ?? null;
@@ -119,9 +176,14 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     visual.setWrecked?.(false);
     visual.root.visible = true;
     if (visual.root.parent !== deps.scene) deps.scene.add(visual.root);
+    visual.root.traverse((obj) => {
+      if (obj instanceof THREE.SpotLight && fillerSpots[0]) obj.layers.mask = fillerSpots[0].layers.mask;
+      else if (obj instanceof THREE.PointLight && fillerPoints[0]) obj.layers.mask = fillerPoints[0].layers.mask;
+    });
     visual.root.updateMatrixWorld(true);
     current = visual;
     activeId = id;
+    syncLightBudget();
   };
 
   const ensureLoaded = (id: HeroVehicleId): Promise<CarVisual> => {
@@ -160,7 +222,12 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       }
       desiredId = id;
       const token = ++requestSeq;
-      const cached = cache.get(id);
+      let cached = cache.get(id);
+      if (!cached && isSpecialVehicleId(id)) {
+        cached = createSpecialVehicleVisual(id);
+        deps.onPrepareRoot?.(cached.root);
+        cache.set(id, cached);
+      }
       if (cached) {
         if (activeId !== id || current !== cached) attachVisual(id, cached, getPose);
         onSwapped?.(current, id);
@@ -179,6 +246,11 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
         console.error(err);
         return null;
       }
+    },
+    setVisible(visible) {
+      if (current.root.visible === visible) return;
+      current.root.visible = visible;
+      syncLightBudget();
     },
     applyCosmetics(cosmetics, underglowOn, headlightsOff) {
       lastCosmetics = cosmetics;

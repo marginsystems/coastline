@@ -100,4 +100,15 @@ test('swimming player can climb straight onto floating S.S. Quack and centered r
   coupe.car.yaw = 0;
   const coupeSeat = driverSeatWorld(coupe);
   assert.ok(Math.abs(coupeSeat.x - (coupe.car.x + 0.42)) < 1e-6);
+
+  const [parkedJet] = spawnVehicles([{ x: 0, z: 220, yaw: 0, kind: 'jet', paint: 'white' }], world);
+  assert.ok(parkedJet);
+  const pilot = createPlayerState(4.6, world.groundAt(4.6, 220), 220, 0);
+  pilot.grounded = true;
+  assert.equal(nearestEnterableVehicle([parkedJet], pilot.x, pilot.y, pilot.z), parkedJet, 'jet enter radius covers wingtip approach');
+  const jetEvents: SimEvent[] = [];
+  assert.equal(beginBoarding(1, pilot, parkedJet, [parkedJet], world, 0, jetEvents), true);
+  assert.equal(pilot.mode.kind, 'driving');
+  assert.equal(parkedJet.driverId, 1);
+  assert.ok(jetEvents.some((e) => e.kind === 'enter-vehicle' && e.vehicleId === parkedJet.id));
 });
