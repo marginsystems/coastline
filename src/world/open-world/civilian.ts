@@ -3,8 +3,7 @@ import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
 import { measureFor } from '../../character/motion-library.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createEyelids } from '../../character/eyelids.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
@@ -88,7 +87,7 @@ type Cast = ReturnType<typeof prepareCast>;
 let loading: Promise<Cast> | undefined;
 
 export function loadCast(): Promise<Cast> {
-  loading ??= Promise.all([loadCharacterAssets(), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(CAST.url).catch((error: unknown) => {
+  loading ??= Promise.all([loadCharacterAssets(), modelLoader().loadAsync(CAST.url).catch((error: unknown) => {
     console.warn('Using the player model for civilians.', error);
     return null;
   })]).then(([assets, file]) => prepareCast(assets, file));

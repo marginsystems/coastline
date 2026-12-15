@@ -1,7 +1,7 @@
 import { sectors } from './visibility.ts';
 import { groundLift, groundOffset, highestUnder, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { BARREL_FALL, fallenBarrelPose, type BarrelFall, type BeachBarrel } from '../../../sim/world/beach-barrels.ts';
@@ -59,7 +59,7 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
   shadows.computeBoundingSphere();
   shadows.layers.set(UNREFLECTED_LAYER);
   group.add(shadows);
-  void whenBootSettled().then(() => new GLTFLoader().loadAsync(TRASH_BARRELS.url)).then(({ scene }) => {
+  void whenBootSettled().then(() => modelLoader().loadAsync(TRASH_BARRELS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const tint = new THREE.Color();
     scene.traverse((part) => {

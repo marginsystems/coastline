@@ -1,6 +1,6 @@
 import { sectors } from './visibility.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
@@ -126,7 +126,7 @@ export function buildHillOutcrops(world: World): THREE.Group {
   const group = new THREE.Group();
   group.name = 'Malibu hill outcrops';
   if (!rocks.length) return group;
-  void whenBootSettled().then(() => new GLTFLoader().loadAsync(HILL_OUTCROPS.url)).then(({ scene }) => {
+  void whenBootSettled().then(() => modelLoader().loadAsync(HILL_OUTCROPS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
     const cells = sectors(rocks);

@@ -3,8 +3,7 @@ import { localAssets, localMotionUrl } from '../local-assets.ts';
 import { makeCharacterReadable } from './surface.ts';
 import { measureFor, mergeMotionLibraries, readMotionLibrary, type MotionLibrary } from './motion-library.ts';
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../world/model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../../sim/weapons.ts';
 import { measureStance, type ClipGait, type Stance } from './gait.ts';
@@ -112,7 +111,7 @@ let cached: Promise<CharacterAssets> | null = null;
 let parachuteLoad: Promise<THREE.Object3D | null> | null = null;
 
 export function loadParachuteAsset(): Promise<THREE.Object3D | null> {
-  parachuteLoad ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(CHARACTER_SPEC.parachuteUrl).then((gltf) => {
+  parachuteLoad ??= modelLoader().loadAsync(CHARACTER_SPEC.parachuteUrl).then((gltf) => {
     const chute = gltf.scene;
     chute.traverse((c) => {
       if (c instanceof THREE.Mesh) {
@@ -185,7 +184,7 @@ async function loadMotionLibraryWithOverlay(): Promise<MotionLibrary> {
 }
 
 async function loadAll(): Promise<CharacterAssets> {
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const loader = modelLoader();
   const [character, animations, weapons, items, motions] = await Promise.all([
     loader.loadAsync(CHARACTER_SPEC.url),
     loader.loadAsync(CHARACTER_SPEC.ual2Url).catch(() => null),

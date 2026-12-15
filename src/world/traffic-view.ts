@@ -1,6 +1,6 @@
 import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from './model-loader.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { baseOf, poseAt, vec, type Pose } from '../../sim/body.ts';
 import { frameAlong, type Track, type TrackFrame } from '../../sim/track.ts';
@@ -115,7 +115,7 @@ function instanced(geometry: THREE.BufferGeometry, material: THREE.Material): TH
 export async function loadTrafficView(coastReflections = false): Promise<TrafficView> {
   const coastMap = coastReflections ? loadCoastReflectionMap() : null;
   const group = new THREE.Group();
-  const loader = new GLTFLoader();
+  const loader = modelLoader();
   const kinds: VehicleKind[] = ['car', 'van', 'truck', 'bus'];
   const looks = new Map<VehicleKind, VehicleModel[]>();
   const glass: THREE.Object3D[] = [];

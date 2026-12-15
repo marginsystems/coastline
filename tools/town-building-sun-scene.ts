@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { bindTextureTranscoder, modelLoader } from '../src/world/model-loader.ts';
 import { MALIBU } from '../sim/world/malibu.ts';
 import { buildWorld } from '../sim/world/world.ts';
 import { BUILDING_SUN, BUILDING_SUN_DIRECTION, BUILDING_SUN_RIGHT, BUILDING_SUN_UP, buildingSunSource, isBuildingSunSource } from '../src/render/building-sun.ts';
@@ -14,6 +14,7 @@ import { buildGarages } from '../src/world/open-world/town-garages.ts';
 const opaque = (material: THREE.Material): boolean => !material.transparent && material.alphaTest === 0;
 
 async function capture() {
+  bindTextureTranscoder(new THREE.WebGLRenderer());
   const world = buildWorld(MALIBU);
   const groups = {
     town: buildTownBuildings(world, true).group,
@@ -24,7 +25,7 @@ async function capture() {
     neighborhoods: buildResidences(world).houses,
     imported: new THREE.Group(),
   };
-  const loader = new GLTFLoader();
+  const loader = modelLoader();
   for (const spot of streetProps(world)) {
     if (spot.model === 'delivery-box') continue;
     const { scene } = await loader.loadAsync(`/models/scenery/${spot.model}.glb`);
