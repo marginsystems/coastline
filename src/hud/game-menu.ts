@@ -1,5 +1,5 @@
 import { createSwapText } from './swap-text.ts';
-import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
+import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, serializeSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
 
 const CONTROLS: readonly (readonly [string, string])[] = [
   ['W A S D', 'Drive · Move'],
@@ -70,7 +70,7 @@ export function createGameMenu(storage: Storage | null): GameMenu {
   const commit = (next: GameSettings): void => {
     settings = next;
     try {
-      storage?.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      storage?.setItem(SETTINGS_STORAGE_KEY, serializeSettings(next));
     } catch {
       settings = next;
     }
