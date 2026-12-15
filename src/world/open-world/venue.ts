@@ -675,7 +675,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       const detailReach = view.townDetailMetres ?? 120;
       gutters.update(elapsed, view.x, view.z, atmosphere.rain, roads.road.retained.value);
       hospitals.update(view.x, view.z, elapsed);
-      interiors.update(view.x, view.z);
+      interiors.update(view.x, view.z, view.y ?? 0);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
       streets.detail(view.x, view.z, detailReach);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HOME, type HomeLayout } from '../../../sim/world/home-layout.ts';
 import type { World } from '../../../sim/world/world.ts';
+import type { InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
 const HOME_ROOM_LOOK = {
@@ -33,6 +34,7 @@ interface BoxEntry {
 
 export interface HomeInteriorViews {
   readonly group: THREE.Group;
+  readonly lamps: readonly InteriorLampAnchor[];
   dispose(): void;
 }
 
@@ -63,6 +65,7 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
   const woodBoxes: BoxEntry[] = [];
   const lampBoxes: BoxEntry[] = [];
   const glassBoxes: BoxEntry[] = [];
+  const lampAnchors: InteriorLampAnchor[] = [];
   const quat = new THREE.Quaternion();
   const euler = new THREE.Euler();
   const pos = new THREE.Vector3();
@@ -81,11 +84,16 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
       color: number,
       pitch = 0,
     ): void => {
-      pos.set(plan.x + lx * c + lz * s, ly, plan.z - lx * s + lz * c);
+      const wx = plan.x + lx * c + lz * s;
+      const wz = plan.z - lx * s + lz * c;
+      pos.set(wx, ly, wz);
       euler.set(pitch, plan.yaw, 0, 'YXZ');
       quat.setFromEuler(euler);
       scl.set(size[0], size[1], size[2]);
       list.push({ matrix: new THREE.Matrix4().compose(pos, quat, scl), color });
+      if (list === lampBoxes) {
+        lampAnchors.push({ x: wx, y: ly, z: wz, floorY: HOME_ROOM_LOOK.floorY, color, intensity: 0.95 });
+      }
     };
 
     const plaster = HOME_ROOM_LOOK.plaster[form] ?? HOME_ROOM_LOOK.plaster[0];
@@ -163,6 +171,7 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
 
   return {
     group,
+    lamps: lampAnchors,
     dispose() {
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) obj.geometry.dispose();

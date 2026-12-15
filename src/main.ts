@@ -592,7 +592,7 @@ async function boot(): Promise<void> {
     const detailViewport = stage.detailViewportSize();
     const tier = FULL_QUALITY;
     const streetShelter = venue.update({
-      x: focusX, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
+      x: focusX, y: focusY, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
       viewportWidth: detailViewport.width, viewportHeight: detailViewport.height,
       treeDetailMetres: tier.treeDetailMetres, hillOakMetres: tier.hillOakMetres,
       townDetailMetres: tier.townDetailMetres, grassDensity: tier.grassDensity,

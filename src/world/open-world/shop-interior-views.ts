@@ -3,6 +3,7 @@ import { smoothstep } from '../../../sim/math.ts';
 import { COMMERCIAL_INTERIOR, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { doorAngle, DOOR_SPEC, type DoorDef } from '../../../sim/world/doors.ts';
 import type { World } from '../../../sim/world/world.ts';
+import type { InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import { buildLobbyRoomBoxes, buildShopRoomBoxes, type KitBox, type KitBucket } from './shop-interior-kits.ts';
 
@@ -17,10 +18,10 @@ const SHOP_INTERIOR_VIEW = {
   elevDoorColor: 0x9aa4ac,
   elevLedColor: 0x64f0b4,
   brass: 0xc8a464,
-  maxMatte: 1800,
-  maxMetal: 520,
-  maxGlass: 320,
-  maxLamps: 420,
+  maxMatte: 3600,
+  maxMetal: 640,
+  maxGlass: 360,
+  maxLamps: 480,
 } as const;
 
 interface PlacedRoom {
@@ -36,6 +37,7 @@ interface ManagedDoorEntry {
 
 export interface ShopInteriorViews {
   readonly group: THREE.Group;
+  readonly lamps: readonly InteriorLampAnchor[];
   update(x: number, z: number): void;
   dispose(): void;
 }
@@ -158,11 +160,11 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   group.name = 'Commercial shop and lobby interiors';
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  const matteMat = interiorSurface(0xffffff, 0.84, 0.04);
-  const metalMat = interiorSurface(0xffffff, 0.36, 0.65);
+  const matteMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall');
+  const metalMat = interiorSurface(0xffffff, 0.36, 0.65, undefined, undefined, 'metal');
   const glassMat = interiorGlass(0xa4c2c8, 0.28);
   const lampMat = interiorLamp(0xffffff, 1.1);
-  const doorFrameMat = interiorSurface(0xffffff, 0.42, 0.56);
+  const doorFrameMat = interiorSurface(0xffffff, 0.42, 0.56, undefined, undefined, 'metal');
   const doorGlassMat = interiorGlass(0x9cb8be, 0.3);
 
   const batches: Record<KitBucket, THREE.InstancedMesh> = {
@@ -177,9 +179,10 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   group.add(staticElevs.group);
 
   const rooms: PlacedRoom[] = [];
+  const lamps: InteriorLampAnchor[] = [];
   for (const shop of world.commercialInteriors.shops) {
     const boxes: KitBox[] = [];
-    buildShopRoomBoxes(shop, boxes);
+    buildShopRoomBoxes(shop, boxes, lamps);
     const uMid = (shop.uMin + shop.uMax) * 0.5;
     const vMid = -(COMMERCIAL_INTERIOR.wall + shop.depth) * 0.5;
     const sin = Math.sin(shop.yaw);
@@ -189,7 +192,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   for (const lobby of world.commercialInteriors.lobbies) {
     if (!lobby.hasOwnLobby) continue;
     const boxes: KitBox[] = [];
-    buildLobbyRoomBoxes(lobby, boxes);
+    buildLobbyRoomBoxes(lobby, boxes, lamps);
     const uMid = (lobby.uMin + lobby.uMax) * 0.5;
     const vMid = -(COMMERCIAL_INTERIOR.wall + lobby.depth) * 0.5;
     const sin = Math.sin(lobby.yaw);
@@ -308,6 +311,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
 
   return {
     group,
+    lamps,
     update(x, z) {
       updateDoors(x, z);
       if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < SHOP_INTERIOR_VIEW.refreshMetres ** 2) return;

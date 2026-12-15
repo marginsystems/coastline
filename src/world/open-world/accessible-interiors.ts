@@ -3,13 +3,14 @@ import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
+import { buildInteriorLightRig } from './interior-lights.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
 import { buildShopInteriorViews } from './shop-interior-views.ts';
 import { buildStandaloneInteriorViews } from './standalone-interior-views.ts';
 
 export interface AccessibleInteriorsView {
   readonly group: THREE.Group;
-  update(x: number, z: number): void;
+  update(x: number, z: number, y?: number): void;
   shelter(x: number, y: number, z: number): number;
   dispose(): void;
 }
@@ -22,13 +23,20 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   const standalones = buildStandaloneInteriorViews(world);
   const shops = buildShopInteriorViews(world);
   const residences = buildResidenceInteriorViews(world);
-  group.add(doors.group, homes.group, standalones.group, shops.group, residences.group);
+  const lights = buildInteriorLightRig([
+    ...homes.lamps,
+    ...standalones.lamps,
+    ...shops.lamps,
+    ...residences.lamps,
+  ]);
+  group.add(doors.group, homes.group, standalones.group, shops.group, residences.group, lights.group);
   return {
     group,
-    update(x, z) {
+    update(x, z, y = 0) {
       doors.update(x, z);
       shops.update(x, z);
       residences.update(x, z);
+      lights.update(x, y, z, isUnderRoof(world, x, y, z));
     },
     shelter(x, y, z) {
       return isUnderRoof(world, x, y, z) ? 1 : 0;
@@ -39,6 +47,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       standalones.dispose();
       shops.dispose();
       residences.dispose();
+      lights.dispose();
     },
   };
 }

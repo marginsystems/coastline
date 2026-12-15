@@ -1,11 +1,133 @@
 import * as THREE from 'three';
+import { loadDecodedTexture } from '../surfaces.ts';
+
+export type InteriorMaterialKind = 'wall' | 'floor' | 'ceiling' | 'furniture' | 'metal' | 'cool-wall' | 'industrial';
 
 export const INTERIOR_LOOK = {
-  ambientEmissive: 0x1e1a15,
-  ambientIntensity: 0.24,
-  lampEmissiveIntensity: 0.92,
+  ambientEmissive: 0x26211b,
+  ambientIntensity: 0.34,
+  lampEmissiveIntensity: 1.05,
   glassOpacity: 0.26,
+  lightmassUrl: 'textures/interior-lightmass.webp',
+  storeyHeight: 3.25,
+  wallSpan: 5.5,
+  floorSpan: 4.8,
 } as const;
+
+interface LightmassBundle {
+  readonly texture: THREE.Texture | null;
+  readonly hasAtlas: THREE.IUniform<number>;
+}
+
+let sharedLightmass: LightmassBundle | null = null;
+
+function getLightmassAtlas(): LightmassBundle {
+  if (sharedLightmass) return sharedLightmass;
+  const hasAtlas: THREE.IUniform<number> = { value: 0 };
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    sharedLightmass = { texture: null, hasAtlas };
+    return sharedLightmass;
+  }
+  const texture = loadDecodedTexture(
+    INTERIOR_LOOK.lightmassUrl,
+    () => { hasAtlas.value = 1; },
+    () => { hasAtlas.value = 0; },
+  );
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = 4;
+  sharedLightmass = { texture, hasAtlas };
+  return sharedLightmass;
+}
+
+const INTERIOR_SURFACE_GLSL = `
+float intHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float intNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(intHash(i), intHash(i + vec2(1.0, 0.0)), u.x),
+    mix(intHash(i + vec2(0.0, 1.0)), intHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+vec2 intQuadUv(vec2 uv, vec2 tile) {
+  vec2 clamped = clamp(uv, vec2(0.016), vec2(0.984));
+  return (tile + clamped) * 0.5;
+}
+
+vec3 intFallbackLightmass(vec3 wp, vec3 wn, float cool) {
+  float h = fract(max(wp.y - 0.04, 0.0) / ${INTERIOR_LOOK.storeyHeight.toFixed(2)});
+  float wallBand = (0.58 + 0.42 * smoothstep(0.0, 0.24, h)) * (0.76 + 0.24 * (1.0 - smoothstep(0.84, 1.0, h)));
+  vec3 tint = mix(vec3(1.02, 0.93, 0.80), vec3(0.90, 0.95, 1.03), cool);
+  if (wn.y > 0.65) return tint * 0.92;
+  if (wn.y < -0.65) return tint * 0.86;
+  return tint * wallBand;
+}
+
+vec3 intSampleLightmass(vec3 wp, vec3 wn, float cool, float hasAtlas, sampler2D atlas) {
+  if (hasAtlas < 0.5) return intFallbackLightmass(wp, wn, cool);
+  if (wn.y > 0.65) {
+    vec2 fuv = fract(wp.xz / ${INTERIOR_LOOK.floorSpan.toFixed(2)});
+    return texture2D(atlas, intQuadUv(fuv, vec2(1.0, 0.0))).rgb;
+  }
+  if (wn.y < -0.65) {
+    vec2 cuv = fract(wp.xz / ${INTERIOR_LOOK.floorSpan.toFixed(2)});
+    return texture2D(atlas, intQuadUv(cuv, vec2(0.0, 1.0))).rgb;
+  }
+  float run = abs(wn.x) > abs(wn.z) ? wp.z : wp.x;
+  float wu = fract(run / ${INTERIOR_LOOK.wallSpan.toFixed(2)});
+  float wv = clamp(fract(max(wp.y - 0.04, 0.0) / ${INTERIOR_LOOK.storeyHeight.toFixed(2)}), 0.02, 0.98);
+  vec2 tile = cool > 0.5 ? vec2(1.0, 1.0) : vec2(0.0, 0.0);
+  return texture2D(atlas, intQuadUv(vec2(wu, wv), tile)).rgb;
+}
+
+vec2 intMicroDetail(vec3 wp, vec3 wn, float mode) {
+  if (mode > 1.5) {
+    vec2 p = abs(wn.y) > 0.65 ? wp.xz : vec2(abs(wn.x) > abs(wn.z) ? wp.z : wp.x, wp.y);
+    float brushed = intNoise(vec2(p.x * 26.0, p.y * 4.5));
+    return vec2(0.93 + 0.14 * brushed, (brushed - 0.5) * 0.12);
+  }
+  if (wn.y > 0.65) {
+    float floorH = fract(max(wp.y, 0.0) / ${INTERIOR_LOOK.storeyHeight.toFixed(2)});
+    float isSlab = 1.0 - smoothstep(0.07, 0.16, floorH);
+    if (mode > 0.5) {
+      float speck = intNoise(wp.xz * 7.5) * 0.6 + intNoise(wp.xz * 21.0) * 0.4;
+      vec2 tileUv = fract(wp.xz / 1.2);
+      float grout = min(min(tileUv.x, 1.0 - tileUv.x), min(tileUv.y, 1.0 - tileUv.y));
+      float seam = smoothstep(0.008, 0.024, grout);
+      float shade = mix(1.0, (0.86 + 0.22 * speck) * mix(0.84, 1.0, seam), isSlab);
+      return vec2(shade, (0.5 - speck) * 0.14 * isSlab);
+    }
+    vec2 plank = wp.xz / vec2(0.22, 1.35);
+    plank.y += fract(floor(plank.x) * 0.6180339);
+    vec2 seam = min(fract(plank), 1.0 - fract(plank));
+    float groove = smoothstep(0.022, 0.06, seam.x) * smoothstep(0.006, 0.018, seam.y);
+    float boardTone = 0.90 + 0.20 * intHash(floor(plank));
+    float grain = 0.95 + 0.10 * intNoise(vec2(wp.x * 28.0, wp.z * 3.5));
+    float woodShade = mix(0.94 + 0.12 * intNoise(wp.xz * 8.0), boardTone * grain * mix(0.76, 1.0, groove), isSlab);
+    return vec2(woodShade, (1.0 - groove) * 0.18 * isSlab);
+  }
+  if (wn.y < -0.65) {
+    float plaster = intNoise(wp.xz * 4.5);
+    return vec2(0.95 + 0.09 * plaster, 0.04);
+  }
+  float run = abs(wn.x) > abs(wn.z) ? wp.z : wp.x;
+  vec2 wuv = vec2(run, wp.y);
+  float fine = intNoise(wuv * 9.0) * 0.6 + intNoise(wuv * 24.0) * 0.4;
+  float broad = intNoise(wuv * 1.4);
+  float shade = (0.91 + 0.11 * fine) * (0.94 + 0.12 * broad);
+  return vec2(shade, (0.5 - fine) * 0.10);
+}
+`;
 
 export function markInteriorMaterial<T extends THREE.Material>(material: T): T {
   material.userData.skipBuildingSun = true;
@@ -18,14 +140,65 @@ export function interiorSurface(
   metalness = 0,
   emissive: number = INTERIOR_LOOK.ambientEmissive,
   emissiveIntensity: number = INTERIOR_LOOK.ambientIntensity,
+  kind: InteriorMaterialKind = 'wall',
 ): THREE.MeshStandardMaterial {
-  return markInteriorMaterial(new THREE.MeshStandardMaterial({
+  const bundle = getLightmassAtlas();
+  const cool = kind === 'cool-wall' || kind === 'industrial' ? 1 : 0;
+  const mode = kind === 'metal' || metalness >= 0.35 ? 2 : kind === 'industrial' || kind === 'cool-wall' ? 1 : 0;
+  const bounce = kind === 'metal' || metalness >= 0.35 ? 0.26 : 0.42;
+
+  const material = markInteriorMaterial(new THREE.MeshStandardMaterial({
     color,
     roughness,
     metalness,
     emissive,
     emissiveIntensity,
   }));
+
+  material.customProgramCacheKey = () => `interior-lightmass-${cool}-${mode}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uIntLightmass = { value: bundle.texture };
+    shader.uniforms.uIntHasAtlas = bundle.hasAtlas;
+    shader.uniforms.uIntCool = { value: cool };
+    shader.uniforms.uIntMode = { value: mode };
+    shader.uniforms.uIntBounce = { value: bounce };
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vIntWorld;
+varying vec3 vIntNorm;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec4 intPos = vec4(transformed, 1.0);
+vec3 intNrm = objectNormal;
+#ifdef USE_INSTANCING
+  intPos = instanceMatrix * intPos;
+  intNrm = mat3(instanceMatrix) * intNrm;
+#endif
+vIntWorld = (modelMatrix * intPos).xyz;
+vIntNorm = normalize(mat3(modelMatrix) * intNrm);`);
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uIntLightmass;
+uniform float uIntHasAtlas;
+uniform float uIntCool;
+uniform float uIntMode;
+uniform float uIntBounce;
+varying vec3 vIntWorld;
+varying vec3 vIntNorm;
+${INTERIOR_SURFACE_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 intN = normalize(vIntNorm);
+vec3 intLm = intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLightmass);
+vec2 intTex = intMicroDetail(vIntWorld, intN, uIntMode);
+diffuseColor.rgb *= intTex.x * mix(vec3(0.62), vec3(1.18), intLm);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor + intTex.y, 0.08, 0.98);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * intLm * uIntBounce;`);
+  };
+
+  return material;
 }
 
 export function interiorGlass(color = 0x9ab4b8, opacity: number = INTERIOR_LOOK.glassOpacity): THREE.MeshStandardMaterial {

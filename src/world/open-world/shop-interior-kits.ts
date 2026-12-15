@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COMMERCIAL_INTERIOR, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { SHOP_CATALOG, type ShopType } from '../../../sim/world/shop-catalog.ts';
+import type { InteriorLampAnchor } from './interior-lights.ts';
 
 export type KitBucket = 'matte' | 'metal' | 'glass' | 'lamps';
 
@@ -10,9 +11,18 @@ export interface KitBox {
   readonly color: number;
 }
 
+interface FrontCut {
+  readonly lo: number;
+  readonly hi: number;
+  readonly bot: number;
+  readonly top: number;
+}
+
 const KIT_LOOK = {
   ceilingWarm: 0xebe4d6,
   ceilingCool: 0xe6ecf0,
+  baseboard: 0xd4ccbe,
+  lobbyBaseboard: 0x4b433b,
   lampWarm: 0xffe4b8,
   lampCool: 0xeaf6ff,
   woodWarm: 0x7c563a,
@@ -72,17 +82,72 @@ function emitLocal(
   d: number,
   bucket: KitBucket,
   color: number,
+  lamps?: InteriorLampAnchor[],
+  floorY = 0.055,
 ): void {
   if (w <= 0.02 || h <= 0.02 || d <= 0.02) return;
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
-  tmpPos.set(originX + u * cos + v * sin, y, originZ - u * sin + v * cos);
+  const wx = originX + u * cos + v * sin;
+  const wz = originZ - u * sin + v * cos;
+  tmpPos.set(wx, y, wz);
   tmpQuat.setFromAxisAngle(upAxis, yaw);
   tmpScale.set(w, h, d);
   out.push({ bucket, matrix: new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale), color });
+  if (bucket === 'lamps' && lamps) {
+    lamps.push({ x: wx, y, z: wz, floorY, color, intensity: color === KIT_LOOK.lampCool ? 0.95 : 1.05 });
+  }
 }
 
-export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[]): void {
+function emitFrontWallLiner(
+  put: (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number) => void,
+  uMin: number,
+  uMax: number,
+  frontV: number,
+  floorY: number,
+  height: number,
+  cuts: readonly FrontCut[],
+  wallColor: number,
+  trimColor: number,
+): void {
+  const sorted = cuts
+    .map((c) => ({ lo: Math.max(uMin, c.lo), hi: Math.min(uMax, c.hi), bot: c.bot, top: c.top }))
+    .filter((c) => c.hi - c.lo > 0.05)
+    .sort((a, b) => a.lo - b.lo);
+
+  const fullH = height - floorY - 0.1;
+  let cursor = uMin;
+
+  for (const cut of sorted) {
+    if (cut.lo > cursor + 0.05) {
+      const span = cut.lo - cursor;
+      const mid = (cursor + cut.lo) * 0.5;
+      put('matte', mid, floorY + fullH * 0.5, frontV, span, fullH, 0.06, wallColor);
+      put('matte', mid, floorY + 0.07, frontV - 0.04, span, 0.12, 0.03, trimColor);
+    }
+    const opMid = (cut.lo + cut.hi) * 0.5;
+    const opSpan = cut.hi - cut.lo;
+    if (cut.bot > floorY + 0.06) {
+      const kneeH = cut.bot - floorY;
+      put('matte', opMid, floorY + kneeH * 0.5, frontV, opSpan, kneeH, 0.06, wallColor);
+      put('matte', opMid, floorY + 0.07, frontV - 0.04, opSpan, 0.12, 0.03, trimColor);
+    }
+    const headerH = height - 0.06 - cut.top;
+    if (headerH > 0.05) {
+      put('matte', opMid, cut.top + headerH * 0.5, frontV, opSpan, headerH, 0.06, wallColor);
+    }
+    cursor = Math.max(cursor, cut.hi);
+  }
+
+  if (uMax > cursor + 0.05) {
+    const span = uMax - cursor;
+    const mid = (cursor + uMax) * 0.5;
+    put('matte', mid, floorY + fullH * 0.5, frontV, span, fullH, 0.06, wallColor);
+    put('matte', mid, floorY + 0.07, frontV - 0.04, span, 0.12, 0.03, trimColor);
+  }
+}
+
+export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
   const { unit, x, z, yaw, uMin, uMax, depth, height, floorY } = room;
   const spec = SHOP_CATALOG[unit.type];
   const wallT = COMMERCIAL_INTERIOR.wall;
@@ -91,16 +156,37 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[]): void {
   const uMid = (uMin + uMax) * 0.5;
   const vMid = -(wallT + depth) * 0.5;
   const backV = -depth + 0.08;
+  const frontV = -wallT - 0.03;
   const cool = COOL_TYPES.has(unit.type);
   const wallColor = spec.wall;
+  const trimColor = cool ? KIT_LOOK.darkMetal : KIT_LOOK.baseboard;
   const put = (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number): void =>
-    emitLocal(out, x, z, yaw, u, y, v, w, h, d, b, color);
+    emitLocal(out, x, z, yaw, u, y, v, w, h, d, b, color, lamps, floorY);
 
   put('matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, FLOOR_BY_TYPE[unit.type]);
   put('matte', uMid, height - 0.08, vMid, innerW, 0.08, innerD, cool ? KIT_LOOK.ceilingCool : KIT_LOOK.ceilingWarm);
   put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.06, wallColor);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, wallColor);
   put('matte', uMax - 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, wallColor);
+  put('matte', uMid, floorY + 0.07, backV + 0.04, innerW, 0.12, 0.03, trimColor);
+  put('matte', uMin + 0.08, floorY + 0.07, vMid, 0.03, 0.12, innerD, trimColor);
+  put('matte', uMax - 0.08, floorY + 0.07, vMid, 0.03, 0.12, innerD, trimColor);
+
+  const frontCuts: FrontCut[] = [];
+  for (const bay of unit.bays) {
+    if (bay.door) {
+      frontCuts.push({ lo: bay.door.u - bay.door.width * 0.5, hi: bay.door.u + bay.door.width * 0.5, bot: floorY, top: room.doorHeight });
+    }
+    if (bay.vitrine) {
+      frontCuts.push({
+        lo: bay.vitrine.u - bay.vitrine.width * 0.5,
+        hi: bay.vitrine.u + bay.vitrine.width * 0.5,
+        bot: unit.sill,
+        top: Math.min(unit.head, height - 0.15),
+      });
+    }
+  }
+  emitFrontWallLiner(put, uMin + 0.04, uMax - 0.04, frontV, floorY, height, frontCuts, wallColor, trimColor);
 
   const lampCount = Math.max(1, Math.min(3, Math.round(innerW / 3.4)));
   for (let i = 0; i < lampCount; i++) {
@@ -195,7 +281,7 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[]): void {
   }
 }
 
-export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[]): void {
+export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
   if (!lobby.hasOwnLobby) return;
   const { faceX, faceZ, yaw, uMin, uMax, depth, height, floorY } = lobby;
   const wallT = COMMERCIAL_INTERIOR.wall;
@@ -204,14 +290,31 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[]): void {
   const uMid = (uMin + uMax) * 0.5;
   const vMid = -(wallT + depth) * 0.5;
   const backV = -depth + 0.08;
+  const frontV = -wallT - 0.03;
   const put = (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number): void =>
-    emitLocal(out, faceX, faceZ, yaw, u, y, v, w, h, d, b, color);
+    emitLocal(out, faceX, faceZ, yaw, u, y, v, w, h, d, b, color, lamps, floorY);
 
   put('matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, KIT_LOOK.marble);
   put('matte', uMid, height - 0.08, vMid, innerW, 0.08, innerD, KIT_LOOK.ceilingWarm);
   put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.08, 0x6b5848);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
   put('matte', uMax - 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
+  put('matte', uMid, floorY + 0.07, backV + 0.05, innerW, 0.14, 0.03, KIT_LOOK.lobbyBaseboard);
+  put('matte', uMin + 0.08, floorY + 0.07, vMid, 0.03, 0.14, innerD, KIT_LOOK.lobbyBaseboard);
+  put('matte', uMax - 0.08, floorY + 0.07, vMid, 0.03, 0.14, innerD, KIT_LOOK.lobbyBaseboard);
+
+  emitFrontWallLiner(
+    put,
+    uMin + 0.04,
+    uMax - 0.04,
+    frontV,
+    floorY,
+    height,
+    [{ lo: lobby.doorU - lobby.doorWidth * 0.5, hi: lobby.doorU + lobby.doorWidth * 0.5, bot: floorY, top: lobby.doorHeight }],
+    0xd8d2c6,
+    KIT_LOOK.lobbyBaseboard,
+  );
+
   put('lamps', uMid, height - 0.16, vMid, Math.min(2.2, innerW * 0.45), 0.07, 0.45, KIT_LOOK.lampWarm);
   put('lamps', uMid, height - 0.16, backV + 1.1, Math.min(2.4, innerW * 0.5), 0.07, 0.35, KIT_LOOK.lampWarm);
 
