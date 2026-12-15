@@ -6,7 +6,7 @@ import { clamp, lerp, wrapAngle } from './math.ts';
 import { MOVE, type PlayerState } from './player.ts';
 import { isSpecialVehicleId } from './vehicle-catalog.ts';
 import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
-import type { World } from './world.ts';
+import { WORLD_PHYS, type World } from './world.ts';
 
 export const BOARDING = {
   minDuration: 0.05,
@@ -234,8 +234,19 @@ export function stepVehicleTransition(
       if (clearDoor) v.doorHold = VEHICLE_SIM.doorHoldSeconds;
       p.mode = { kind: 'on-foot' };
       p.x = m.exitX;
-      p.y = Math.max(world.groundAt(m.exitX, m.exitZ), m.exitY);
+      const exitSurface = world.groundBelow(m.exitX, m.exitY + 0.5, m.exitZ, 2.0) ?? world.groundAt(m.exitX, m.exitZ);
+      p.y = Math.max(exitSurface, m.exitY);
       p.z = m.exitZ;
+      const overlap = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
+      if (overlap) {
+        const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, p.y + 0.05, p.height - 0.05);
+        if (push) {
+          p.x += push.x;
+          p.z += push.z;
+        }
+        const still = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
+        if (still) p.y = Math.max(p.y, still.maxY + 0.05);
+      }
       p.vx = v.car.vx * BOARDING.exitCarryVel;
       p.vz = v.car.vz * BOARDING.exitCarryVel;
       p.vy = 0;

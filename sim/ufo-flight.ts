@@ -3,7 +3,7 @@ import { M } from './dmath.ts';
 import { clamp, damp, wrapAngle } from './math.ts';
 import type { CarTune } from './tuning.ts';
 import { collideCar, type Air } from './world/drive.ts';
-import { groundHeight, surfaceAt, type World as MalibuWorld } from './world/world.ts';
+import { groundHeight, surfaceAt, surfaceBelow, type World as MalibuWorld } from './world/world.ts';
 import { WORLD_PHYS } from './world.ts';
 
 export const UFO_FLIGHT = {
@@ -35,6 +35,8 @@ export const UFO_FLIGHT = {
   bobFreq: 2.4,
   hardHitVy: 18,
   idleRpm: 0.24,
+  rimProbeRadius: 1.5,
+  surfaceLookAbove: 1.2,
 } as const;
 
 export function stepUfoFlight(
@@ -115,7 +117,13 @@ export function stepUfoFlight(
     car.yaw = wrapAngle(M.atan2(-car.x, -car.z));
   }
 
-  const rawGround = groundHeight(world, car.x, car.z);
+  const probeY = air.y + UFO_FLIGHT.surfaceLookAbove;
+  const rim = UFO_FLIGHT.rimProbeRadius;
+  let rawGround = surfaceBelow(world, car.x, probeY, car.z, 300) ?? groundHeight(world, car.x, car.z);
+  for (const [ox, oz] of [[rim, 0], [-rim, 0], [0, rim], [0, -rim]] as const) {
+    const sample = surfaceBelow(world, car.x + ox, probeY, car.z + oz, 300);
+    if (sample !== null && sample > rawGround) rawGround = sample;
+  }
   const surface = surfaceAt(world, car.x, car.z);
   air.surface = surface;
   const baseFloor = surface === 'water' ? Math.max(rawGround, UFO_FLIGHT.waterFloorY) : rawGround;

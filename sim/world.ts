@@ -1,4 +1,5 @@
 import { WARD } from './world/hospital.ts';
+import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
@@ -349,6 +350,8 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       }
       const g = malibuGroundAt(malibu, x, z);
       let top: number | null = y >= g - 0.05 && y - maxDepth <= g ? g : null;
+      const structY = structureSurfaceBelow(malibu, blocksNear(malibu, x, z, 1), x, y, z, maxDepth);
+      if (structY !== null && (top === null || structY > top)) top = structY;
       for (const b of world.vehicleSurfaces) {
         if (b.maxY <= y + 0.05 && b.maxY >= y - maxDepth && (top === null || b.maxY > top) && overPanel(b, x, z)) top = b.maxY;
       }
@@ -383,24 +386,20 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         if (!b || b.height <= y) continue;
         const sf = malibu.storefronts.get(b);
         const room = sf ?? malibu.hospitals.get(b) ?? b.brickEntry;
-        if (room) {
-          for (const w of room.solids) {
-            if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
-              return w;
-            }
+        for (const w of blockSolidsFor(b, room, malibu.structures)) {
+          if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ && y < w.maxY && y + height > w.minY) {
+            return w;
           }
-          if (sf && !sf.impact) {
-            const p = sf.pane;
-            if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
-              return p;
-            }
-          }
-          continue;
         }
-        if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ && y < b.height && y + height > 0) {
-          return { minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ };
+        if (sf && !sf.impact) {
+          const p = sf.pane;
+          if (x + r > p.minX && x - r < p.maxX && z + r > p.minZ && z - r < p.maxZ && y < p.maxY && y + height > p.minY) {
+            return p;
+          }
         }
       }
+      const structHit = blockedByStructures(malibu.structures, x, y, z, r, height);
+      if (structHit) return structHit;
       const push = pushOutOfBlocks(malibu, x, z, r, y, height);
       if (push) {
         return { minX: x - r, minY: y, minZ: z - r, maxX: x + r, maxY: y + height, maxZ: z + r };
@@ -433,12 +432,13 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           if (!b) continue;
           const storefront = malibu.storefronts.get(b);
           const room = storefront ?? malibu.hospitals.get(b) ?? b.brickEntry;
-          if (room) {
-            for (const solid of room.solids) consider(solid);
-            if (storefront && !storefront.impact) consider(storefront.pane, storefront);
-          } else {
-            consider({ minX: b.minX, minY: 0, minZ: b.minZ, maxX: b.maxX, maxY: b.height, maxZ: b.maxZ });
-          }
+          for (const solid of blockSolidsFor(b, room, malibu.structures)) consider(solid);
+          if (storefront && !storefront.impact) consider(storefront.pane, storefront);
+        }
+        const structT = rayHitsStructures(malibu.structures, origin, dir, best);
+        if (structT !== null && structT < best) {
+          best = structT;
+          closestPane = null;
         }
         for (const solid of exteriorSolidsNear(malibu, x, z, reach)) {
           const box = solid.oriented;

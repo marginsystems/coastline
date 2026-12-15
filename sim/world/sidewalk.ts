@@ -8,6 +8,7 @@ import { garageWall } from './garage-site.ts';
 import { STREET_EDGE_PROFILE as STREET_EDGE, curbHeightAt } from './street-edge.ts';
 import { M } from '../dmath.ts';
 import { planCoastalPlanters } from './coastal-props.ts';
+import { pushOutOfStructures } from './building-colliders.ts';
 import { DELINEATORS, planDelineators } from './delineators.ts';
 import type { LooseModel, LooseProp } from './loose-props.ts';
 import { planMalibuSurfRacks, SURF_RACK_PROPS } from './malibu-surf-props.ts';
@@ -219,6 +220,7 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
       const prop = body(model, { ...spot, y: grade }, typeof size === 'function' ? size(spot) : size);
       if (occupied(prop)) continue;
       const r = M.hypot(prop.halfWidth, prop.halfLength);
+      if (pushOutOfStructures(world.structures, prop.x, prop.z, r, prop.y, prop.height)) continue;
       if (world.mounds.some((m) => M.hypot((m.x - prop.x) / (m.rx + r), (m.z - prop.z) / (m.rz + r)) < 1)) continue;
       reserve(prop);
       obstacles.push(prop);

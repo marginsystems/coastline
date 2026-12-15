@@ -1,3 +1,4 @@
+import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -95,6 +96,7 @@ export interface WorldLayout {
   readonly beachFromX: number;
   readonly grocery?: GroceryPlan;
   readonly houseLots: readonly HouseLot[];
+  readonly structures: WorldStructures;
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -424,12 +426,13 @@ export function buildWorld(map: WorldMap): World {
   const paths = [...loadingLanes, ...planShopStreet(frontage).aisles];
   const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(paths, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
-  const layout: WorldLayout = {
+  const baseLayout = {
     houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
+  const layout: WorldLayout = { ...baseLayout, structures: buildWorldStructures(baseLayout) };
   const scenery = planStreetScenery(layout, crossings);
   return {
     ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
@@ -493,6 +496,14 @@ export function groundHeight(world: PlacementWorld, x: number, z: number): numbe
   if (pothole > 0) return -pothole;
   const sandHeight = beachHeightAt(world, x, z);
   return sandHeight > 0 && !onAnyRoad(world.index, x, z) ? sandHeight : 0;
+}
+
+export function surfaceBelow(world: World, x: number, y: number, z: number, maxDepth = 300): number | null {
+  const g = groundHeight(world, x, z);
+  const surf = structureSurfaceBelow(world, cellsNear(world.blockCells, x, z, 1), x, y, z, maxDepth);
+  const gValid = g <= y + 0.14 && g >= y - maxDepth ? g : null;
+  if (surf !== null && (gValid === null || surf > gValid)) return surf;
+  return gValid;
 }
 
 export function cafeDeckAt(world: PlacementWorld, x: number, z: number): BuildingSolid | undefined {
@@ -598,12 +609,14 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (!block || block.height <= bottom) return;
     const storefront = world.storefronts.get(block);
     const interior = storefront ?? world.hospitals.get(block) ?? block.brickEntry;
-    if (!interior) {
+    const upper = world.structures.towers.upperSolids.get(block);
+    if (!interior && !upper) {
       consider(box(block));
       return;
     }
+    const solids = blockSolidsFor(block, interior, world.structures);
     const top = bottom + height;
-    for (const solid of interior.solids) {
+    for (const solid of solids) {
       if (bottom < solid.maxY && top >= solid.minY) consider(box(solid));
     }
     if (storefront && !storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
@@ -643,6 +656,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (prop !== ignore) for (const solid of looseShapes(prop)) movingContact(prop, solid);
   }
   visit(world.blockCells, considerBlock);
+  consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;

@@ -4,6 +4,7 @@ import type { BuildPiece } from './building.ts';
 import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
+import { blockSolidsFor, roofTrimesh } from './world/building-colliders.ts';
 import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
 import { lampFallAngle, lampBoxes } from './world/lamp-fall.ts';
@@ -78,13 +79,13 @@ function addBox(RAPIER: Rapier, world: RapierWorld, minX: number, minY: number, 
   );
 }
 
-function addRampMesh(RAPIER: Rapier, world: RapierWorld, x: number, z: number, yaw: number, width: number, length: number, height: number): void {
+function addRampMesh(RAPIER: Rapier, world: RapierWorld, x: number, z: number, yaw: number, width: number, length: number, height: number, baseY = 0): void {
   const hw = width * 0.5;
   const hl = length * 0.5;
   const s = M.sin(yaw);
   const c = M.cos(yaw);
   const local: readonly (readonly [number, number, number])[] = [
-    [-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl], [-hw, height, hl], [hw, height, hl],
+    [-hw, baseY, -hl], [hw, baseY, -hl], [hw, baseY, hl], [-hw, baseY, hl], [-hw, baseY + height, hl], [hw, baseY + height, hl],
   ];
   const verts = new Float32Array(local.length * 3);
   for (let i = 0; i < local.length; i++) {
@@ -153,19 +154,63 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   for (const block of malibu.blocks) {
     const sf = malibu.storefronts.get(block);
     const room = sf ?? malibu.hospitals.get(block) ?? block.brickEntry;
-    if (room) {
-      for (const solid of room.solids) {
-        addBox(RAPIER, world, solid.minX, solid.minY, solid.minZ, solid.maxX, solid.maxY, solid.maxZ);
-      }
-      if (!sf) continue;
-      const p = sf.pane;
-      const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
-      const enabled = !sf.impact;
-      paneCol.setEnabled(enabled);
-      storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
-      continue;
+    for (const solid of blockSolidsFor(block, room, malibu.structures)) {
+      addBox(RAPIER, world, solid.minX, solid.minY, solid.minZ, solid.maxX, solid.maxY, solid.maxZ);
     }
-    addBox(RAPIER, world, block.minX, 0, block.minZ, block.maxX, block.height, block.maxZ);
+    if (!sf) continue;
+    const p = sf.pane;
+    const paneCol = addBox(RAPIER, world, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
+    const enabled = !sf.impact;
+    paneCol.setEnabled(enabled);
+    storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
+  }
+  for (const solid of malibu.structures.solids) {
+    const hy = Math.max(0.05, (solid.maxY - solid.minY) * 0.5);
+    const cy = (solid.minY + solid.maxY) * 0.5;
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(Math.max(0.05, solid.halfX), hy, Math.max(0.05, solid.halfZ))
+        .setTranslation(solid.x, cy, solid.z)
+        .setRotation({ x: 0, y: M.sin(solid.yaw * 0.5), z: 0, w: M.cos(solid.yaw * 0.5) }),
+    );
+  }
+  if (malibu.structures.roofs.length > 0) {
+    const chunkMetres = 160;
+    const chunks = new Map<number, typeof malibu.structures.roofs[number][]>();
+    for (const roof of malibu.structures.roofs) {
+      const cx = Math.floor(roof.x / chunkMetres);
+      const cz = Math.floor(roof.z / chunkMetres);
+      const key = (cx + 1024) * 2048 + (cz + 1024);
+      const list = chunks.get(key);
+      if (list) list.push(roof);
+      else chunks.set(key, [roof]);
+    }
+    for (const group of chunks.values()) {
+      const meshes = group.map(roofTrimesh);
+      let totalVerts = 0;
+      let totalIndices = 0;
+      for (const mesh of meshes) {
+        totalVerts += mesh.vertices.length;
+        totalIndices += mesh.indices.length;
+      }
+      const vertices = new Float32Array(totalVerts);
+      const indices = new Uint32Array(totalIndices);
+      let vOff = 0;
+      let iOff = 0;
+      let vBase = 0;
+      for (const mesh of meshes) {
+        vertices.set(mesh.vertices, vOff);
+        for (let k = 0; k < mesh.indices.length; k++) {
+          indices[iOff + k] = (mesh.indices[k] ?? 0) + vBase;
+        }
+        vOff += mesh.vertices.length;
+        vBase += mesh.vertices.length / 3;
+        iOff += mesh.indices.length;
+      }
+      world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices));
+    }
+  }
+  for (const ramp of malibu.structures.ramps) {
+    addRampMesh(RAPIER, world, ramp.x, ramp.z, ramp.yaw, ramp.width, ramp.length, ramp.height, ramp.baseY);
   }
 
   for (const support of malibu.overpassSupports) {

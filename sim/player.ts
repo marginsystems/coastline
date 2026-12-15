@@ -306,11 +306,34 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   return true;
 }
 
+function depenetratePlayer(p: PlayerState, world: World): void {
+  const probeBottom = p.y + 0.08;
+  const probeHeight = Math.max(0.2, p.height - 0.12);
+  const overlap = world.blockedAt(p.x, probeBottom, p.z, probeHeight);
+  if (!overlap) return;
+  if (overlap.maxY - p.y <= MOVE.stepHeight && !world.blockedAt(p.x, overlap.maxY + 0.05, p.z, p.height)) {
+    p.y = overlap.maxY + 0.02;
+    return;
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, p.y + 0.08, probeHeight);
+    if (!push) break;
+    p.x += push.x;
+    p.z += push.z;
+  }
+  const still = world.blockedAt(p.x, p.y + 0.08, p.z, probeHeight);
+  if (still && !world.blockedAt(p.x, still.maxY + 0.05, p.z, p.height)) {
+    p.y = still.maxY + 0.02;
+  }
+}
+
 function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, dz: number): void {
   const wasGrounded = p.grounded;
   const preVy = p.vy;
   const bounds = world.malibu.map.bounds;
   const r = WORLD_PHYS.playerRadius;
+
+  depenetratePlayer(p, world);
 
   if (world.phys) {
     world.phys.sync(p.x, p.y, p.z, p.height);
@@ -340,7 +363,8 @@ function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, d
     if (p.grounded && !world.blockedAt(nx, p.y + MOVE.stepHeight, nz, p.height)) {
       p.x = nx;
       p.z = nz;
-      p.y += MOVE.stepHeight;
+      const stepped = world.groundBelow(nx, p.y + MOVE.stepHeight + 0.05, nz, MOVE.stepHeight + 0.2);
+      p.y = stepped !== null && stepped > p.y ? stepped : p.y + MOVE.stepHeight;
       return true;
     }
     return false;
@@ -354,9 +378,16 @@ function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, d
 
   const nextY = p.y + dy;
   const floor = world.groundAt(p.x, p.z);
+  const sweepDepth = Math.max(MOVE.groundSnap, p.y - nextY + MOVE.stepHeight + 0.15);
+  const sweptSurface = dy <= 0 ? world.groundBelow(p.x, p.y + MOVE.stepHeight, p.z, sweepDepth) : null;
   const hitDown = dy <= 0 ? world.blockedAt(p.x, nextY, p.z, p.height) : null;
-  if (dy <= 0 && hitDown && hitDown.maxY <= p.y + MOVE.stepHeight) {
-    p.y = Math.max(floor, hitDown.maxY);
+  const landY = sweptSurface !== null && sweptSurface >= nextY - 0.06 && sweptSurface <= p.y + MOVE.stepHeight
+    ? sweptSurface
+    : hitDown && hitDown.maxY <= p.y + MOVE.stepHeight && hitDown.maxY >= nextY - 0.06
+      ? hitDown.maxY
+      : null;
+  if (dy <= 0 && landY !== null) {
+    p.y = Math.max(floor, landY);
     p.vy = 0;
     p.grounded = true;
   } else if (dy > 0 && world.blockedAt(p.x, nextY, p.z, p.height)) {
@@ -425,7 +456,7 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
   }
 
   if (p.chute !== 'none') {
-    const floor = world.groundAt(p.x, p.z);
+    const floor = world.groundBelow(p.x, p.y + 0.5, p.z, 300) ?? world.groundAt(p.x, p.z);
     const agl = p.y - floor;
     if ((frame.b & BTN.JUMP_P) !== 0) {
       if (p.chute === 'dive') p.chute = 'open';

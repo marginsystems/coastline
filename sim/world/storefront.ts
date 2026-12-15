@@ -9,6 +9,12 @@ export const STOREFRONT = {
   height: 3.05,
   depth: 7.6,
   paneDepth: 0.07,
+  balconyY: 3.55,
+  balconyThickness: 0.24,
+  balconyDrop: 0.09,
+  balconyOverhang: 0.38,
+  balconyDepth: 1.45,
+  marketBalconyExtra: 0.39,
   approach: 17,
   breakSpeed: 4.8,
   normalSpeedRetained: 0.74,
@@ -109,7 +115,17 @@ export function planStorefronts(blocks: readonly Block[]): ReadonlyMap<Block, St
       const [w, h, d] = box.size;
       return solid(box.x - w / 2, box.x + w / 2, box.z - d / 2, box.z + d / 2, box.y - h / 2, box.y + h / 2);
     });
-    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, solids: [...wall, ...fixturesInWorld], fixtures, pane, impact: null });
+    const balconyDepth = id === 'main-street-market' ? STOREFRONT.balconyDepth + STOREFRONT.marketBalconyExtra : STOREFRONT.balconyDepth;
+    const balconyHalf = half + STOREFRONT.balconyOverhang;
+    const balconyDeck = solid(
+      -balconyHalf,
+      balconyHalf,
+      0,
+      balconyDepth,
+      STOREFRONT.balconyY - STOREFRONT.balconyDrop - STOREFRONT.balconyThickness * 0.5,
+      STOREFRONT.balconyY - STOREFRONT.balconyDrop + STOREFRONT.balconyThickness * 0.5,
+    );
+    storefronts.set(block, { id, label, x, z, nx, nz, yaw, width, wall, solids: [...wall, ...fixturesInWorld, balconyDeck], fixtures, pane, impact: null });
   }
   return storefronts;
 }

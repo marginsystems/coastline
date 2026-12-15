@@ -6,7 +6,7 @@ import { MOVE, type PlayerState } from './player.ts';
 import type { CarTune } from './tuning.ts';
 import { findSafeExitSpot, type Vehicle } from './vehicles.ts';
 import { collideCar, type Air } from './world/drive.ts';
-import { groundHeight, surfaceAt, type World as MalibuWorld } from './world/world.ts';
+import { groundHeight, surfaceAt, surfaceBelow, type World as MalibuWorld } from './world/world.ts';
 import { WORLD_PHYS, type World } from './world.ts';
 
 export const JET_FLIGHT = {
@@ -57,10 +57,44 @@ export const JET_FLIGHT = {
   flareTargetVy: -3.2,
 } as const;
 
-export function shouldJetBailout(vehicle: Pick<Vehicle, 'kind' | 'car' | 'air'>, world: Pick<World, 'groundAt'>): boolean {
+export function shouldJetBailout(
+  vehicle: Pick<Vehicle, 'kind' | 'car' | 'air'>,
+  world: Pick<World, 'groundAt'> & Partial<Pick<World, 'groundBelow'>>,
+): boolean {
   if ((vehicle.kind !== 'jet' && vehicle.kind !== 'ufo') || !vehicle.air.airborne) return false;
-  const floor = Math.max(world.groundAt(vehicle.car.x, vehicle.car.z), WORLD_PHYS.seaLevel);
+  const below = world.groundBelow?.(vehicle.car.x, vehicle.air.y + 0.5, vehicle.car.z, 300);
+  const floor = Math.max(below ?? world.groundAt(vehicle.car.x, vehicle.car.z), WORLD_PHYS.seaLevel);
   return vehicle.air.y - floor >= JET_FLIGHT.bailoutMinAltitude;
+}
+
+function clearBailoutPosition(
+  x: number,
+  y: number,
+  z: number,
+  world: World,
+): { readonly x: number; readonly y: number; readonly z: number } {
+  const isClear = (px: number, py: number, pz: number): boolean =>
+    world.blockedAt(px, py + 0.05, pz, MOVE.standHeight - 0.05) === null
+    && world.pushCircleOut(px, pz, WORLD_PHYS.playerRadius, py + 0.05, MOVE.standHeight - 0.05) === null;
+  let sx = x;
+  let sy = y;
+  let sz = z;
+  for (let pass = 0; pass < 4; pass++) {
+    if (isClear(sx, sy, sz)) return { x: sx, y: sy, z: sz };
+    const push = world.pushCircleOut(sx, sz, WORLD_PHYS.playerRadius, sy + 0.05, MOVE.standHeight - 0.05);
+    if (push) {
+      sx += push.x;
+      sz += push.z;
+    }
+    const hit = world.blockedAt(sx, sy + 0.05, sz, MOVE.standHeight - 0.05);
+    if (hit) sy = Math.max(sy + 0.5, hit.maxY + 0.08);
+  }
+  while (sy < 300) {
+    if (isClear(sx, sy, sz)) return { x: sx, y: sy, z: sz };
+    const hit = world.blockedAt(sx, sy + 0.05, sz, MOVE.standHeight - 0.05);
+    sy = hit ? Math.max(sy + 1, hit.maxY + 0.12) : sy + 1.5;
+  }
+  return { x: sx, y: 300, z: sz };
 }
 
 export function exitDrivenVehicle(
@@ -76,9 +110,10 @@ export function exitDrivenVehicle(
   }
   vehicle.driverId = null;
   if (shouldJetBailout(vehicle, world)) {
-    player.x = vehicle.car.x;
-    player.y = vehicle.air.y + JET_FLIGHT.bailoutClearLift;
-    player.z = vehicle.car.z;
+    const safe = clearBailoutPosition(vehicle.car.x, vehicle.air.y + JET_FLIGHT.bailoutClearLift, vehicle.car.z, world);
+    player.x = safe.x;
+    player.y = safe.y;
+    player.z = safe.z;
     player.vx = vehicle.car.vx * JET_FLIGHT.bailoutCarryVel;
     player.vy = JET_FLIGHT.bailoutUpVy;
     player.vz = vehicle.car.vz * JET_FLIGHT.bailoutCarryVel;
@@ -92,6 +127,25 @@ export function exitDrivenVehicle(
     return;
   }
   const exit = findSafeExitSpot(vehicle, world, MOVE.standHeight);
+  const aircraftMidair = (vehicle.kind === 'ufo' || vehicle.kind === 'jet')
+    && (exit.y < vehicle.air.y - 2.2 || world.blockedAt(exit.x, exit.y + 0.08, exit.z, MOVE.standHeight - 0.08) !== null);
+  if (aircraftMidair) {
+    const safe = clearBailoutPosition(vehicle.car.x, vehicle.air.y + JET_FLIGHT.bailoutClearLift, vehicle.car.z, world);
+    player.x = safe.x;
+    player.y = safe.y;
+    player.z = safe.z;
+    player.vx = vehicle.car.vx * JET_FLIGHT.bailoutCarryVel;
+    player.vy = 0;
+    player.vz = vehicle.car.vz * JET_FLIGHT.bailoutCarryVel;
+    player.yaw = vehicle.car.yaw;
+    player.pitch = MOVE.exitPitch;
+    player.grounded = false;
+    player.chute = 'none';
+    player.chuteLocked = false;
+    player.mode = { kind: 'on-foot' };
+    events.push({ kind: 'exit-vehicle', actorId, vehicleId: vehicle.id });
+    return;
+  }
   player.mode = {
     kind: 'exiting-vehicle',
     vehicleId: vehicle.id,
@@ -170,7 +224,7 @@ export function stepJetFlight(
     } else if (input.dive) {
       targetVy = -JET_FLIGHT.diveRate;
     } else if (input.brake > 0) {
-      const approxGround = Math.max(groundHeight(world, car.x, car.z), JET_FLIGHT.waterSkimY);
+      const approxGround = Math.max(surfaceBelow(world, car.x, air.y + 1.0, car.z, 300) ?? groundHeight(world, car.x, car.z), JET_FLIGHT.waterSkimY);
       const flare = air.y - approxGround < JET_FLIGHT.flareHeight;
       targetVy = flare ? JET_FLIGHT.flareTargetVy : -JET_FLIGHT.glideDescent * input.brake;
     } else if (fwd < JET_FLIGHT.minFlightSpeed) {
@@ -231,7 +285,7 @@ export function stepJetFlight(
     car.yaw = wrapAngle(M.atan2(-car.x, -car.z));
   }
 
-  const rawGround = groundHeight(world, car.x, car.z);
+  const rawGround = surfaceBelow(world, car.x, air.y + 1.0, car.z, 300) ?? groundHeight(world, car.x, car.z);
   const surface = surfaceAt(world, car.x, car.z);
   air.surface = surface;
   const floor = surface === 'water' ? Math.max(rawGround, JET_FLIGHT.waterSkimY) : rawGround;

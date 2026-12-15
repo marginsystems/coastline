@@ -72,7 +72,7 @@ export const THROWABLE_SIM = {
   segmentEps: 1e-12,
 } as const;
 
-export type ThrowableWorldQuery = Pick<World, 'groundAt' | 'pushCircleOut' | 'shotRayDist'>;
+export type ThrowableWorldQuery = Pick<World, 'groundAt' | 'pushCircleOut' | 'shotRayDist'> & Partial<Pick<World, 'groundBelow'>>;
 
 export interface ActiveThrowable {
   readonly id: number;
@@ -207,8 +207,9 @@ export function sampleThrowArc(
       }
     }
 
-    const prevGround = world.groundAt(x, z);
-    const nextGround = world.groundAt(nx, nz);
+    const probeSpan = Math.abs(ny - y) + 2.5;
+    const prevGround = world.groundBelow?.(x, y + THROWABLE_SIM.radius + 0.3, z, probeSpan) ?? world.groundAt(x, z);
+    const nextGround = world.groundBelow?.(nx, Math.max(y, ny) + THROWABLE_SIM.radius + 0.3, nz, probeSpan) ?? world.groundAt(nx, nz);
     const hitGround = ny <= nextGround + THROWABLE_SIM.radius;
     let groundFraction = 1;
     if (hitGround) {
@@ -231,7 +232,7 @@ export function sampleThrowArc(
     if (hitGround) {
       const lx = x + dx * groundFraction;
       const lz = z + dz * groundFraction;
-      const ly = world.groundAt(lx, lz);
+      const ly = world.groundBelow?.(lx, Math.max(y, ny) + THROWABLE_SIM.radius + 0.3, lz, probeSpan) ?? world.groundAt(lx, lz);
       landing = { x: lx, y: ly, z: lz };
       points.push(landing);
       hitSurface = true;
@@ -316,7 +317,7 @@ function stepProjectileMotion(
   const subDt = moveDt / steps;
 
   for (let s = 0; s < steps; s++) {
-    const floorNow = world.groundAt(p.x, p.z) + THROWABLE_SIM.radius;
+    const floorNow = (world.groundBelow?.(p.x, p.y + THROWABLE_SIM.radius + 0.25, p.z, 2.0) ?? world.groundAt(p.x, p.z)) + THROWABLE_SIM.radius;
     if (p.settled) {
       if (p.y > floorNow + THROWABLE_SIM.ledgeDropEps) {
         p.settled = false;
@@ -367,7 +368,7 @@ function stepProjectileMotion(
       }
     }
 
-    const floorY = world.groundAt(p.x, p.z) + THROWABLE_SIM.radius;
+    const floorY = (world.groundBelow?.(p.x, p.y + THROWABLE_SIM.radius + 0.25, p.z, 2.0) ?? world.groundAt(p.x, p.z)) + THROWABLE_SIM.radius;
     if (p.y <= floorY) {
       p.y = floorY;
       if (p.vy < 0) {

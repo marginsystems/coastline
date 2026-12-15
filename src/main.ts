@@ -188,7 +188,7 @@ async function boot(): Promise<void> {
     onWeaponDraw: (weapon) => combatSfx.playWeaponDraw(weapon),
   });
   cameraRig.setConfine((pos) => {
-    const push = pushOutOfBlocks(openWorld.world, pos.x, pos.z, CAMERA_RADIUS, pos.y);
+    const push = pushOutOfBlocks(openWorld.world, pos.x, pos.z, CAMERA_RADIUS, pos.y, 0.3);
     if (!push) return 0;
     pos.x += push.x;
     pos.z += push.z;
