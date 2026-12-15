@@ -9,6 +9,7 @@ import { WARD, type Hospital } from './hospital.ts';
 import { planLatigoInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
 import { lifeguardCabinDoors, type LifeguardSpot } from './lifeguard.ts';
 import type { Knockable, LooseMotion } from './loose-props.ts';
+import { planResidenceInteriors, type ResidenceInteriorsPlan } from './residence-interiors.ts';
 import type { OrientedSolid, SlopedRamp } from './roof-geometry.ts';
 import { planStandaloneInteriors, type StandaloneInterior } from './standalone-interiors.ts';
 import { STOREFRONT, type BuildingSolid, type Storefront } from './storefront.ts';
@@ -23,12 +24,13 @@ export interface WorldInteriorData {
   readonly garageInteriors: ReadonlyMap<Block, GarageInteriorLayout>;
   readonly standaloneInteriors: ReadonlyMap<Block, StandaloneInterior>;
   readonly commercialInteriors: CommercialInteriorsPlan;
+  readonly residenceInteriors: ResidenceInteriorsPlan;
   readonly interiorRamps: readonly SlopedRamp[];
   readonly interiorSolids: readonly OrientedSolid[];
 }
 
 export function buildWorldInteriors(
-  world: Pick<WorldLayout, 'blocks' | 'index' | 'facades' | 'homes' | 'hospitals' | 'storefronts' | 'garages' | 'grocery' | 'map'>,
+  world: Pick<WorldLayout, 'blocks' | 'index' | 'facades' | 'homes' | 'hospitals' | 'storefronts' | 'garages' | 'grocery' | 'houseLots' | 'map'>,
   towers?: TowerGeometryPlan,
   extraDoors: readonly DoorInput[] = [],
 ): WorldInteriorData {
@@ -135,6 +137,10 @@ export function buildWorldInteriors(
   const commercialInteriors = planCommercialInteriors(world, resolvedTowers);
   doors.push(...commercialInteriors.doors);
 
+  const residenceInteriors = planResidenceInteriors(world.houseLots, world.blocks);
+  doors.push(...residenceInteriors.doors);
+  interiorRamps.push(...residenceInteriors.ramps);
+
   doors.push(...extraDoors);
 
   return {
@@ -145,6 +151,7 @@ export function buildWorldInteriors(
     garageInteriors,
     standaloneInteriors,
     commercialInteriors,
+    residenceInteriors,
     interiorRamps,
     interiorSolids: commercialInteriors.kioskSolids,
   };
@@ -157,9 +164,11 @@ export function attachStandDoors(registry: DoorRegistry, stands: readonly Lifegu
 }
 
 export function interiorRoomFor(
-  world: Pick<WorldLayout, 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors'>,
+  world: Pick<WorldLayout, 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors' | 'residenceInteriors'>,
   block: Block,
 ): { readonly solids: readonly BuildingSolid[] } | undefined {
+  const residence = world.residenceInteriors.byBlock.get(block);
+  if (residence) return residence;
   const commercial = world.commercialInteriors.blocks.get(block);
   if (commercial) return commercial;
   const sf = world.storefronts.get(block);

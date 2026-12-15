@@ -165,7 +165,8 @@ function addHouseLotRoofs(lot: HouseLot, roofs: RoofPrism[], solids: OrientedSol
     addBox(main.u0 + 0.5, main.u1 - 0.5, 0, 2.3, 0, 0.34);
     addBox(main.u0 + 0.2, main.u1 - 0.2, -0.1, 2.75, 2.7, 3.5);
   } else if (style === 'modern' && main && upper && garage) {
-    addFlat(main, 0.34);
+    addBox(upper.u1, main.u1 + 0.06, main.back - 0.06, main.front + 0.06, main.height, main.height + 0.34 * 0.25);
+    addBox(main.u0 - 0.06, upper.u1, main.back - 0.06, upper.back, main.height, main.height + 0.34 * 0.25);
     addFlat(garage, 0.3);
     addFlat(upper, 0.36);
     addBox(-1.2, 2, -1.4, 0.5, 2.72, 2.9);
@@ -473,7 +474,7 @@ export function blockedByStructures(
 }
 
 export function structureSurfaceBelow(
-  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors' | 'structures' | 'grocery'>,
+  world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors' | 'residenceInteriors' | 'structures' | 'grocery'>,
   nearBlocks: readonly number[],
   x: number,
   y: number,

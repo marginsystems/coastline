@@ -1,0 +1,479 @@
+import * as THREE from 'three';
+import { smoothstep } from '../../../sim/math.ts';
+import { doorAngle, DOOR_SPEC, type DoorDef } from '../../../sim/world/doors.ts';
+import { HOUSE_PLANS, type HouseLot, type HouseMass } from '../../../sim/world/neighborhoods.ts';
+import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS, type ResidenceInterior } from '../../../sim/world/residence-interiors.ts';
+import type { World } from '../../../sim/world/world.ts';
+import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
+import { RESIDENCE_LOOKS } from './residence-models.ts';
+
+const RES_VIEW = {
+  roomReach: 92,
+  refreshMetres: 10,
+  doorReach: 318,
+  wallCream: 0xeee8dc,
+  ceiling: 0xf2efe8,
+  floorOak: 0x9b744d,
+  floorWalnut: 0x6f4e34,
+  garageConcrete: 0x868a88,
+  marble: 0xe3dfd4,
+  woodDark: 0x4b3526,
+  woodLight: 0xba956b,
+  steel: 0x9aa4ac,
+  darkMetal: 0x33383d,
+  brass: 0xc8a464,
+  sofaTints: [0x506773, 0x7c5a46, 0x5d6e58, 0x78695c, 0x454f5e],
+  bedTints: [0xd9e1e8, 0xe8ded0, 0xcfdcd1, 0xe4d2d4],
+  rugTints: [0x9f6b51, 0x5c757d, 0x8c7b5c, 0x6d5b72],
+  lampWarm: 0xffe4b8,
+  lampCool: 0xeaf6ff,
+  elevLed: 0x64f0b4,
+  maxMatte: 2600,
+  maxMetal: 640,
+  maxLamps: 420,
+} as const;
+
+type Bucket = 'matte' | 'metal' | 'lamps';
+
+interface RoomBox {
+  readonly bucket: Bucket;
+  readonly matrix: THREE.Matrix4;
+  readonly color: number;
+}
+
+interface PlacedHouse {
+  readonly cx: number;
+  readonly cz: number;
+  readonly boxes: readonly RoomBox[];
+}
+
+interface HouseDoorEntry {
+  readonly def: DoorDef;
+  readonly bodyColor: number;
+  readonly trimColor: number;
+}
+
+export interface ResidenceInteriorViews {
+  readonly group: THREE.Group;
+  update(x: number, z: number): void;
+  dispose(): void;
+}
+
+const pos = new THREE.Vector3();
+const quat = new THREE.Quaternion();
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const scl = new THREE.Vector3();
+const mat4 = new THREE.Matrix4();
+const up = new THREE.Vector3(0, 1, 0);
+const tmpColor = new THREE.Color();
+
+function makeBatch(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, capacity));
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.visible = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
+  return mesh;
+}
+
+function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {
+  mesh.count = count;
+  mesh.visible = count > 0;
+  if (count <= 0) return;
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceMatrix.addUpdateRange(0, count * 16);
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) {
+    mesh.instanceColor.clearUpdateRanges();
+    mesh.instanceColor.addUpdateRange(0, count * 3);
+    mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+function composePart(x: number, y: number, z: number, yaw: number, w: number, h: number, d: number, pitch = 0): THREE.Matrix4 {
+  pos.set(x, y, z);
+  if (pitch === 0) quat.setFromAxisAngle(up, yaw);
+  else quat.setFromEuler(euler.set(pitch, yaw, 0));
+  scl.set(w, h, d);
+  return mat4.compose(pos, quat, scl);
+}
+
+function buildHouseBoxes(entry: ResidenceInterior): RoomBox[] {
+  const { lot, ramps } = entry;
+  const plan = HOUSE_PLANS[lot.style];
+  const layout = RESIDENCE_LAYOUTS[lot.style];
+  const flip = lot.mirrored ? -1 : 1;
+  const s = lot.scale;
+  const cos = Math.cos(lot.yaw);
+  const sin = Math.sin(lot.yaw);
+  const wt = RESIDENCE_INTERIOR.wall;
+  const floorY = RESIDENCE_INTERIOR.floorY;
+  const boxes: RoomBox[] = [];
+
+  const put = (bucket: Bucket, u: number, y: number, w: number, sx: number, sy: number, sz: number, color: number): void => {
+    if (sx <= 0.03 || sy <= 0.03 || sz <= 0.03) return;
+    const su = u * flip * s;
+    const sw = w * s;
+    boxes.push({
+      bucket,
+      matrix: composePart(lot.x + su * cos + sw * sin, y, lot.z - su * sin + sw * cos, lot.yaw, sx * s, sy, sz * s).clone(),
+      color,
+    });
+  };
+
+  const massOf = (part: HouseMass['part']): HouseMass | undefined => plan.masses.find((m) => m.part === part);
+  const main = massOf('main');
+  const garage = massOf('garage');
+  const wing = massOf('wing');
+  const upper = massOf('upper');
+  const pick = Math.floor(lot.tone * 100);
+  const floorColor = pick % 2 === 0 ? RES_VIEW.floorOak : RES_VIEW.floorWalnut;
+  const sofaColor = RES_VIEW.sofaTints[pick % RES_VIEW.sofaTints.length] ?? RES_VIEW.sofaTints[0];
+  const bedColor = RES_VIEW.bedTints[pick % RES_VIEW.bedTints.length] ?? RES_VIEW.bedTints[0];
+  const rugColor = RES_VIEW.rugTints[pick % RES_VIEW.rugTints.length] ?? RES_VIEW.rugTints[0];
+
+  const shellMass = (
+    m: HouseMass,
+    ceilY: number,
+    floorCol: number,
+    minY: number = floorY,
+    skipBack = false,
+    skipLeft = false,
+    skipRight = false,
+    skipCeil = false,
+  ): void => {
+    const iw = m.u1 - m.u0 - wt * 2;
+    const id = m.front - m.back - wt * 2;
+    const uMid = (m.u0 + m.u1) * 0.5;
+    const wMid = (m.back + m.front) * 0.5;
+    const h = ceilY - minY;
+    put('matte', uMid, minY, wMid, iw, 0.05, id, floorCol);
+    if (!skipCeil) put('matte', uMid, ceilY - 0.06, wMid, iw, 0.06, id, RES_VIEW.ceiling);
+    if (!skipBack) put('matte', uMid, minY + h * 0.5, m.back + wt + 0.03, iw, h - 0.08, 0.06, RES_VIEW.wallCream);
+    if (!skipLeft) put('matte', m.u0 + wt + 0.03, minY + h * 0.5, wMid, 0.06, h - 0.08, id, RES_VIEW.wallCream);
+    if (!skipRight) put('matte', m.u1 - wt - 0.03, minY + h * 0.5, wMid, 0.06, h - 0.08, id, RES_VIEW.wallCream);
+  };
+
+  if (main) {
+    const uMid = (main.u0 + main.u1) * 0.5;
+    const wMid = (main.back + main.front) * 0.5;
+    if (layout.apartments) {
+      shellMass(main, 2.95, RES_VIEW.marble);
+      put('matte', -1.88, 1.5, wMid - 0.8, 0.18, 2.8, main.front - main.back - 2.2, RES_VIEW.wallCream);
+      put('matte', 1.88, 1.5, wMid - 0.8, 0.18, 2.8, main.front - main.back - 2.2, RES_VIEW.wallCream);
+      for (const side of [-1, 1]) {
+        put('matte', side * 8.0, floorY + 0.44, -5.3, 3.4, 0.86, 0.9, sofaColor);
+        put('matte', side * 8.0, floorY + 0.25, -3.5, 1.8, 0.42, 0.8, RES_VIEW.woodDark);
+        put('matte', side * 7.2, floorY + 0.34, -9.2, 2.0, 0.56, 2.1, bedColor);
+        put('lamps', side * 6.8, 2.82, -5.6, 0.55, 0.08, 0.55, RES_VIEW.lampWarm);
+      }
+      put('lamps', 0, 2.82, -3.5, 0.6, 0.08, 1.4, RES_VIEW.lampWarm);
+      put('lamps', 0, 2.82, -8.5, 0.6, 0.08, 1.4, RES_VIEW.lampWarm);
+    } else {
+      const ceil1 = layout.secondFloorY ?? main.height - RESIDENCE_INTERIOR.slab;
+      const hasStair = Boolean(layout.secondFloorY && layout.stair);
+      shellMass(main, ceil1, floorColor, floorY, false, false, lot.style === 'duplex', hasStair);
+      if (lot.style === 'modern' && upper) {
+        const rightU0 = upper.u1 - wt;
+        const rightU1 = main.u1 - wt;
+        put('matte', (rightU0 + rightU1) * 0.5, ceil1 - 0.06, wMid, rightU1 - rightU0, 0.06, main.front - main.back - wt * 2, RES_VIEW.ceiling);
+      }
+      put('lamps', uMid, ceil1 - 0.14, wMid, 0.55, 0.08, 0.55, RES_VIEW.lampWarm);
+      if (main.u1 - main.u0 > 6.5 && main.front - main.back > 6.5) {
+        const backW = main.back + wt;
+        put('matte', uMid, floorY + 0.46, backW + 0.5, 2.8, 0.9, 0.78, RES_VIEW.woodDark);
+        put('matte', uMid, floorY + 0.94, backW + 0.5, 2.9, 0.06, 0.84, RES_VIEW.marble);
+        put('metal', uMid + 2.0, floorY + 0.96, backW + 0.48, 0.82, 1.9, 0.78, RES_VIEW.steel);
+        put('matte', uMid - 1.5, floorY + 0.04, wMid + 0.8, 2.8, 0.03, 1.9, rugColor);
+        put('matte', uMid - 1.5, floorY + 0.42, wMid + 1.5, 2.2, 0.78, 0.82, sofaColor);
+        put('matte', uMid - 1.5, floorY + 0.25, wMid + 0.45, 1.1, 0.42, 0.62, RES_VIEW.woodLight);
+      }
+      if (layout.secondFloorY && layout.stair) {
+        const y2 = layout.secondFloorY;
+        const m2 = lot.style === 'modern' && upper ? upper : main;
+        const ceil2 = m2.height - RESIDENCE_INTERIOR.slab;
+        const stHalf = RESIDENCE_INTERIOR.stairWidth * 0.5 + 0.08;
+        const uMin = m2.u0 + wt;
+        const uMax = m2.u1 - wt;
+        const wMin = m2.back + wt;
+        const wMax = m2.front - wt;
+        const stU0 = Math.max(uMin, layout.stair.u - stHalf);
+        const stU1 = Math.min(uMax, layout.stair.u + stHalf);
+        if (stU0 - uMin > 0.2) {
+          put('matte', (uMin + stU0) * 0.5, y2 + 0.02, (wMin + wMax) * 0.5, stU0 - uMin, 0.06, wMax - wMin, floorColor);
+        }
+        if (uMax - stU1 > 0.2) {
+          put('matte', (stU1 + uMax) * 0.5, y2 + 0.02, (wMin + wMax) * 0.5, uMax - stU1, 0.06, wMax - wMin, floorColor);
+          put('matte', (stU1 + uMax) * 0.5, y2 + 0.34, wMin + 1.4, 2.0, 0.56, 2.1, bedColor);
+          put('lamps', (stU1 + uMax) * 0.5, ceil2 - 0.14, (wMin + wMax) * 0.5, 0.5, 0.08, 0.5, RES_VIEW.lampWarm);
+        }
+        if (layout.stair.back - wMin > 0.2 && stU1 - stU0 > 0.2) {
+          put('matte', (stU0 + stU1) * 0.5, y2 + 0.02, (wMin + layout.stair.back) * 0.5, stU1 - stU0, 0.06, layout.stair.back - wMin, floorColor);
+        }
+        if (wMax - layout.stair.front > 0.2 && stU1 - stU0 > 0.2) {
+          put('matte', (stU0 + stU1) * 0.5, y2 + 0.02, (layout.stair.front + wMax) * 0.5, stU1 - stU0, 0.06, wMax - layout.stair.front, floorColor);
+        }
+        put('matte', (m2.u0 + m2.u1) * 0.5, ceil2 - 0.06, (m2.back + m2.front) * 0.5, m2.u1 - m2.u0 - wt * 2, 0.06, m2.front - m2.back - wt * 2, RES_VIEW.ceiling);
+      }
+    }
+  }
+
+  if (wing) {
+    shellMass(wing, wing.height - RESIDENCE_INTERIOR.slab, floorColor, floorY, lot.style === 'cottage' || lot.style === 'spanish', lot.style === 'duplex', false);
+    const uMid = (wing.u0 + wing.u1) * 0.5;
+    const wMid = (wing.back + wing.front) * 0.5;
+    put('lamps', uMid, wing.height - RESIDENCE_INTERIOR.slab - 0.14, wMid, 0.45, 0.08, 0.45, RES_VIEW.lampWarm);
+  }
+
+  if (upper && lot.style === 'spanish') {
+    shellMass(upper, upper.height - RESIDENCE_INTERIOR.slab, RES_VIEW.marble, floorY, true, false, false);
+  }
+
+  if (garage && layout.garage) {
+    shellMass(garage, garage.height - RESIDENCE_INTERIOR.slab, RES_VIEW.garageConcrete, 0.05);
+    const gMid = (garage.u0 + garage.u1) * 0.5;
+    const wMid = (garage.back + garage.front) * 0.5;
+    put('metal', gMid, 0.48, garage.back + wt + 0.38, garage.u1 - garage.u0 - wt * 2 - 0.8, 0.88, 0.64, RES_VIEW.darkMetal);
+    put('matte', gMid, 0.95, garage.back + wt + 0.38, garage.u1 - garage.u0 - wt * 2 - 0.72, 0.06, 0.7, RES_VIEW.woodLight);
+    put('lamps', gMid, garage.height - RESIDENCE_INTERIOR.slab - 0.14, wMid, 1.5, 0.08, 0.24, RES_VIEW.lampCool);
+  }
+
+  for (const r of ramps) {
+    const pitch = Math.atan2(r.height, r.length);
+    const len = Math.hypot(r.length, r.height);
+    boxes.push({
+      bucket: 'matte',
+      matrix: composePart(r.x, r.baseY + r.height * 0.5, r.z, r.yaw, r.width, 0.16, len, -pitch).clone(),
+      color: RES_VIEW.woodLight,
+    });
+  }
+
+  return boxes;
+}
+
+function buildApartmentElevators(lots: readonly ResidenceInterior[], geo: THREE.BoxGeometry): {
+  readonly group: THREE.Group;
+  readonly materials: THREE.Material[];
+} {
+  const group = new THREE.Group();
+  group.name = 'Apartment elevator panels';
+  const metalMat = interiorSurface(0xffffff, 0.32, 0.72);
+  const ledMat = interiorLamp(RES_VIEW.elevLed, 1.3);
+  const metalItems: { matrix: THREE.Matrix4; color: number }[] = [];
+  const ledItems: THREE.Matrix4[] = [];
+
+  for (const item of lots) {
+    for (const st of [item.lobbyElevPos, item.roofElevPos]) {
+      if (!st) continue;
+      const sin = Math.sin(st.yaw);
+      const cos = Math.cos(st.yaw);
+      const local = (u: number, y: number, v: number) => ({
+        x: st.x + u * cos + v * sin,
+        y: st.y + y,
+        z: st.z - u * sin + v * cos,
+      });
+      const f = local(0, 1.15, -0.02);
+      metalItems.push({ matrix: composePart(f.x, f.y, f.z, st.yaw, 1.56, 2.3, 0.14).clone(), color: RES_VIEW.darkMetal });
+      for (const side of [-1, 1]) {
+        const d = local(side * 0.34, 1.1, 0.04);
+        metalItems.push({ matrix: composePart(d.x, d.y, d.z, st.yaw, 0.66, 2.18, 0.06).clone(), color: RES_VIEW.steel });
+      }
+      const btn = local(0.9, 1.15, 0.05);
+      metalItems.push({ matrix: composePart(btn.x, btn.y, btn.z, st.yaw, 0.14, 0.24, 0.06).clone(), color: RES_VIEW.darkMetal });
+      const led = local(0.9, 1.15, 0.08);
+      ledItems.push(composePart(led.x, led.y, led.z, st.yaw, 0.055, 0.055, 0.03).clone());
+    }
+  }
+
+  if (metalItems.length > 0) {
+    const mesh = new THREE.InstancedMesh(geo, metalMat, metalItems.length);
+    metalItems.forEach((item, i) => {
+      mesh.setMatrixAt(i, item.matrix);
+      mesh.setColorAt(i, tmpColor.setHex(item.color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+  }
+  if (ledItems.length > 0) {
+    const leds = new THREE.InstancedMesh(geo, ledMat, ledItems.length);
+    ledItems.forEach((m, i) => leds.setMatrixAt(i, m));
+    leds.instanceMatrix.needsUpdate = true;
+    group.add(leds);
+  }
+  return { group, materials: [metalMat, ledMat] };
+}
+
+export function buildResidenceInteriorViews(world: World): ResidenceInteriorViews {
+  const group = new THREE.Group();
+  group.name = 'Neighborhood residence interiors and doors';
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+  const matteMat = interiorSurface(0xffffff, 0.84, 0.04);
+  const metalMat = interiorSurface(0xffffff, 0.38, 0.62);
+  const lampMat = interiorLamp(0xffffff, 1.05);
+  const doorBodyMat = interiorSurface(0xffffff, 0.66, 0.14);
+  const doorTrimMat = interiorSurface(0xffffff, 0.44, 0.45);
+  const doorGlassMat = interiorGlass(0x9ab8be, 0.32);
+
+  const batches: Record<Bucket, THREE.InstancedMesh> = {
+    matte: makeBatch('Residence interior matte', boxGeo, matteMat, RES_VIEW.maxMatte),
+    metal: makeBatch('Residence interior metal', boxGeo, metalMat, RES_VIEW.maxMetal),
+    lamps: makeBatch('Residence interior lamps', boxGeo, lampMat, RES_VIEW.maxLamps),
+  };
+  group.add(batches.matte, batches.metal, batches.lamps);
+
+  const elevs = buildApartmentElevators(world.residenceInteriors.lots, boxGeo);
+  group.add(elevs.group);
+
+  const houses: PlacedHouse[] = [];
+  const doorEntries: HouseDoorEntry[] = [];
+
+  for (const item of world.residenceInteriors.lots) {
+    houses.push({ cx: item.lot.x, cz: item.lot.z, boxes: buildHouseBoxes(item) });
+    const look = RESIDENCE_LOOKS[item.lot.style];
+    const accent = look.accents[Math.floor(item.lot.tone * look.accents.length)] ?? look.accents[0] ?? 0x5c4636;
+    const fId = world.doors.byTag.get(item.frontDoorTag);
+    const fDef = fId !== undefined ? world.doors.defs[fId] : undefined;
+    if (fDef) doorEntries.push({ def: fDef, bodyColor: accent, trimColor: RES_VIEW.brass });
+    if (item.garageDoorTag) {
+      const gId = world.doors.byTag.get(item.garageDoorTag);
+      const gDef = gId !== undefined ? world.doors.defs[gId] : undefined;
+      if (gDef) doorEntries.push({ def: gDef, bodyColor: item.lot.style === 'colonial' ? 0xf1ede2 : accent, trimColor: RES_VIEW.darkMetal });
+    }
+  }
+
+  const doorBody = makeBatch('Residence door bodies', boxGeo, doorBodyMat, Math.max(1, doorEntries.length * 2));
+  const doorTrim = makeBatch('Residence door trim', boxGeo, doorTrimMat, Math.max(1, doorEntries.length * 4));
+  const doorGlass = makeBatch('Residence door glass', boxGeo, doorGlassMat, Math.max(1, world.residenceInteriors.lots.length));
+  group.add(doorBody, doorTrim, doorGlass);
+
+  let lastRoomX = Infinity;
+  let lastRoomZ = Infinity;
+  let lastDoorX = Infinity;
+  let lastDoorZ = Infinity;
+  let lastDoorVersion = -1;
+  const nearDoors: HouseDoorEntry[] = [];
+
+  const updateDoors = (x: number, z: number): void => {
+    const moved = (x - lastDoorX) ** 2 + (z - lastDoorZ) ** 2 > RES_VIEW.refreshMetres ** 2;
+    const versionChanged = world.doors.version !== lastDoorVersion;
+    if (!moved && !versionChanged) return;
+    if (moved) {
+      lastDoorX = x;
+      lastDoorZ = z;
+      nearDoors.length = 0;
+      const r2 = (RES_VIEW.doorReach + RES_VIEW.refreshMetres) ** 2;
+      for (const entry of doorEntries) {
+        if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) nearDoors.push(entry);
+      }
+    }
+    lastDoorVersion = world.doors.version;
+
+    let bodyCount = 0;
+    let trimCount = 0;
+    let glassCount = 0;
+
+    for (const { def, bodyColor, trimColor } of nearDoors) {
+      const open = world.doors.states[def.id]?.open ?? 0;
+      const eased = smoothstep(0, 1, open);
+
+      if (def.kind === 'rollup') {
+        if (eased >= DOOR_SPEC.rollupClearFraction) continue;
+        const h = Math.max(0.08, def.height * (1 - eased));
+        const cy = def.y + def.height - h * 0.5;
+        if (bodyCount < doorBody.instanceMatrix.count) {
+          doorBody.setMatrixAt(bodyCount, composePart(def.x, cy, def.z, def.yaw, def.width, h, def.thickness * 0.8));
+          doorBody.setColorAt(bodyCount, tmpColor.setHex(bodyColor));
+          bodyCount++;
+        }
+        for (const frac of [0.25, 0.5, 0.75]) {
+          if (trimCount >= doorTrim.instanceMatrix.count) break;
+          const ry = def.y + def.height - h * frac;
+          doorTrim.setMatrixAt(trimCount, composePart(def.x, ry, def.z, def.yaw, def.width + 0.02, 0.03, def.thickness));
+          doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimCount++;
+        }
+      } else {
+        const angle = doorAngle(def, open);
+        const hx = def.hingeSide * def.width * 0.5;
+        const dx = -hx;
+        const ca = Math.cos(angle);
+        const sa = Math.sin(angle);
+        const lx = hx + dx * ca;
+        const lz = -dx * sa;
+        const sin = Math.sin(def.yaw);
+        const cos = Math.cos(def.yaw);
+        const cx = def.x + lx * cos + lz * sin;
+        const cz = def.z - lx * sin + lz * cos;
+        const leafYaw = def.yaw + angle;
+        const lSin = Math.sin(leafYaw);
+        const lCos = Math.cos(leafYaw);
+
+        if (bodyCount < doorBody.instanceMatrix.count) {
+          doorBody.setMatrixAt(bodyCount, composePart(cx, def.y + def.height * 0.5, cz, leafYaw, def.width, def.height, def.thickness * 0.75));
+          doorBody.setColorAt(bodyCount, tmpColor.setHex(bodyColor));
+          bodyCount++;
+        }
+        if (glassCount < doorGlass.instanceMatrix.count) {
+          doorGlass.setMatrixAt(glassCount, composePart(cx, def.y + def.height * 0.72, cz, leafYaw, def.width * 0.52, def.height * 0.22, def.thickness * 0.92));
+          doorGlass.setColorAt(glassCount, tmpColor.setHex(0xffffff));
+          glassCount++;
+        }
+        if (trimCount < doorTrim.instanceMatrix.count) {
+          const hu = -def.hingeSide * (def.width * 0.5 - 0.14);
+          doorTrim.setMatrixAt(trimCount, composePart(cx + hu * lCos, def.y + 1.0, cz - hu * lSin, leafYaw, 0.05, 0.16, def.thickness * 1.4));
+          doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimCount++;
+        }
+      }
+    }
+
+    uploadBatch(doorBody, bodyCount);
+    uploadBatch(doorTrim, trimCount);
+    uploadBatch(doorGlass, glassCount);
+  };
+
+  return {
+    group,
+    update(x, z) {
+      updateDoors(x, z);
+      if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < RES_VIEW.refreshMetres ** 2) return;
+      lastRoomX = x;
+      lastRoomZ = z;
+      const counts: Record<Bucket, number> = { matte: 0, metal: 0, lamps: 0 };
+      const r2 = RES_VIEW.roomReach ** 2;
+      const near: { house: PlacedHouse; d2: number }[] = [];
+      for (const house of houses) {
+        const d2 = (house.cx - x) ** 2 + (house.cz - z) ** 2;
+        if (d2 < r2) near.push({ house, d2 });
+      }
+      near.sort((a, b) => a.d2 - b.d2);
+      for (const { house } of near) {
+        for (const box of house.boxes) {
+          const mesh = batches[box.bucket];
+          const idx = counts[box.bucket];
+          if (idx >= mesh.instanceMatrix.count) continue;
+          mesh.setMatrixAt(idx, box.matrix);
+          mesh.setColorAt(idx, tmpColor.setHex(box.color));
+          counts[box.bucket] = idx + 1;
+        }
+      }
+      uploadBatch(batches.matte, counts.matte);
+      uploadBatch(batches.metal, counts.metal);
+      uploadBatch(batches.lamps, counts.lamps);
+    },
+    dispose() {
+      boxGeo.dispose();
+      matteMat.dispose();
+      metalMat.dispose();
+      lampMat.dispose();
+      doorBodyMat.dispose();
+      doorTrimMat.dispose();
+      doorGlassMat.dispose();
+      for (const m of elevs.materials) m.dispose();
+    },
+  };
+}
