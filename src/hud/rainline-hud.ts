@@ -1,9 +1,11 @@
 import { CAR } from '../../sim/car.ts';
 import type { CarTuneId } from '../../sim/tuning.ts';
+import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import { formatTurboPsi } from '../audio/turbo-synth.ts';
 import { springEasing, springSeconds, stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createAudioControl, type AudioSetting } from './audio-control.ts';
 import { createDriveTelemetry, type DriveTelemetryView } from './drive-telemetry.ts';
+import { DRIVE_HUD_HINTS, driveHudPresentation, type DriveHudMode } from './flight-hud.ts';
 import { createHudIcon, type HudIconName } from './icons.ts';
 import { createGameMenu, type GameMenu } from './game-menu.ts';
 import { createRadioControl } from './radio-control.ts';
@@ -30,6 +32,10 @@ export interface RainlineHudView {
   readonly cash?: number;
   readonly draft?: number;
   readonly turboPsi?: number;
+  readonly vehicleKind?: VehicleKind;
+  readonly altitudeMetres?: number;
+  readonly airborne?: boolean;
+  readonly onWater?: boolean;
   readonly telemetry?: DriveTelemetryView;
 }
 
@@ -106,19 +112,21 @@ function makeMeter(icon: HudIconName, title: string, barClass: string, initialSt
   readonly root: HTMLDivElement;
   readonly bar: HTMLDivElement;
   readonly fill: HTMLElement;
+  readonly title: HTMLSpanElement;
   readonly status: HTMLSpanElement;
 } {
   const root = make('div', `meter ${barClass}-meter`);
   const head = make('div', 'meter-head');
   const titleWrap = make('span', 'meter-title');
-  titleWrap.append(createHudIcon(icon, 'hud-icon meter-icon'), make('span', 'label', title));
+  const titleEl = make('span', 'label', title);
+  titleWrap.append(createHudIcon(icon, 'hud-icon meter-icon'), titleEl);
   const status = make('span', 'meter-status', initialStatus);
   head.append(titleWrap, status);
   const bar = make('div', `bar ${barClass}`);
   const fill = make('i', '');
   bar.append(fill);
   root.append(head, bar);
-  return { root, bar, fill, status };
+  return { root, bar, fill, title: titleEl, status };
 }
 
 function localStorageOrNull(): Storage | null {
@@ -154,8 +162,9 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   draftTag.append(createHudIcon('slipstream', 'hud-icon draft-icon'), make('span', '', 'SLIPSTREAM'));
   const speedRow = make('div', 'telemetry-top');
   const gearBadge = make('div', 'gear-badge');
+  const gearCaption = make('span', 'gear-caption', 'GEAR');
   const gear = createSwapText('gear', '1');
-  gearBadge.append(make('span', 'gear-caption', 'GEAR'), gear.element);
+  gearBadge.append(gearCaption, gear.element);
   const speedReadout = make('div', 'speed-readout');
   const speed = make('div', 'speed', '0');
   speedReadout.append(speed, make('div', 'unit', 'KM/H'));
@@ -190,9 +199,13 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   menu.onChange((next) => showPerf(next.showFps));
 
   const exitHint = make('div', 'drive-exit-hint');
-  for (const hint of ['F · Exit', 'J · Sprint', 'Shift+J · Course', 'H · Horn', 'V · Camera', 'Q/E · Radio', 'P · Lobby', 'Esc · Settings']) {
-    exitHint.append(make('span', 'drive-key', hint));
-  }
+  const renderHints = (hints: readonly string[]): void => {
+    exitHint.textContent = '';
+    for (const hint of hints) {
+      exitHint.append(make('span', 'drive-key', hint));
+    }
+  };
+  renderHints(DRIVE_HUD_HINTS.car);
 
   root.append(score, drift, toast.element, speedo, radio.element, audio.element, perf, exitHint, menu.element);
 
@@ -217,6 +230,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   let lastDamageSeverity = '';
   let lastDriftOn = false;
   let lastDrafting = false;
+  let lastHudMode: DriveHudMode = 'car';
 
   const pulse = (element: HTMLElement, frames: Keyframe[]): void => {
     element.animate(frames, { duration: springSeconds(UI_SPRINGS.bouncy) * 1000, easing: springEasing(UI_SPRINGS.bouncy) });
@@ -251,12 +265,26 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       textDue -= dt;
       if (textDue > 0) return;
       textDue = HUD.textSeconds;
+      const pres = driveHudPresentation(view.vehicleKind, view.gear, view.reversing, view.altitudeMetres ?? 0, Boolean(view.onWater));
+      if (pres.mode !== lastHudMode) {
+        lastHudMode = pres.mode;
+        gearCaption.textContent = pres.badgeCaption;
+        rpmMeter.title.textContent = pres.rpmTitle;
+        nitroMeter.title.textContent = pres.nitroTitle;
+        speedo.classList.toggle('flight-mode', pres.mode === 'jet' || pres.mode === 'ufo');
+        speedo.classList.toggle('water-mode', pres.mode === 'duck-water');
+        renderHints(pres.hints);
+      }
       const speedText = String(Math.round(view.speedKmh));
       if (speedText !== lastSpeedText) { lastSpeedText = speedText; speed.textContent = speedText; }
-      gear.set(view.reversing ? 'R' : String(view.gear + 1));
-      const rpmK = HUD.rpmIdleK + view.rpm * (HUD.rpmMaxK - HUD.rpmIdleK);
-      const psiLabel = formatTurboPsi(view.turboPsi ?? 0);
-      const rpmText = psiLabel ? `${rpmK.toFixed(1)}k · ${psiLabel}` : `${rpmK.toFixed(1)}k`;
+      gear.set(pres.badgeValue);
+      const rpmText = pres.rpmPercent
+        ? `${Math.round(view.rpm * 100)}%`
+        : (() => {
+            const rpmK = HUD.rpmIdleK + view.rpm * (HUD.rpmMaxK - HUD.rpmIdleK);
+            const psiLabel = formatTurboPsi(view.turboPsi ?? 0);
+            return psiLabel ? `${rpmK.toFixed(1)}k · ${psiLabel}` : `${rpmK.toFixed(1)}k`;
+          })();
       if (rpmText !== lastRpmText) { lastRpmText = rpmText; rpmMeter.status.textContent = rpmText; }
       const nextDrafting = !onFoot && (view.draft ?? 0) >= HUD.draftShowThreshold;
       if (nextDrafting !== lastDrafting) { lastDrafting = nextDrafting; speedo.classList.toggle('drafting', nextDrafting); }
@@ -271,11 +299,13 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
       if (view.boosting !== lastBoosting) { lastBoosting = view.boosting; nitroMeter.bar.classList.toggle('firing', view.boosting); }
       const nitroText = nitroState === 'cooling'
         ? `${NITRO_LABELS.cooling} ${cooldown.toFixed(1)}s`
-        : refilling
-          ? `${Math.round(view.boost * 100)}%`
-          : view.boost >= HUD.boostFullMark && !view.boosting
-            ? 'FULL'
-            : NITRO_LABELS[nitroState];
+        : nitroState === 'firing'
+          ? pres.nitroFiringLabel
+          : refilling
+            ? `${Math.round(view.boost * 100)}%`
+            : view.boost >= HUD.boostFullMark && !view.boosting
+              ? 'FULL'
+              : NITRO_LABELS[nitroState];
       if (nitroText !== lastNitroText) { lastNitroText = nitroText; nitroMeter.status.textContent = nitroText; }
 
       const damageSeverity = view.damage >= HUD.damageCritical ? 'critical' : view.damage >= HUD.damageWarn ? 'warn' : view.damage >= HUD.damageVisible ? 'scuffed' : 'clean';

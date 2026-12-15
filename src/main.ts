@@ -6,6 +6,7 @@ import './styles/dashboard.css';
 import './styles/onfoot.css';
 import './styles/phone.css';
 import { createPhone } from './hud/phone.ts';
+import { vehicleAltitudeMetres } from './hud/flight-hud.ts';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
@@ -598,7 +599,7 @@ async function boot(): Promise<void> {
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
     const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');
-    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0);
+    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0, heroVeh.air.surface === 'water', heroVeh.kind === 'ufo');
 
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure);
@@ -742,6 +743,8 @@ async function boot(): Promise<void> {
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
       cash: human.cash, draft: driveAud.draft, turboPsi: driveAud.turbo.psi,
+      vehicleKind: heroVeh?.kind, altitudeMetres: heroVeh ? vehicleAltitudeMetres(heroVeh.air.y, sim.world.groundAt(heroVeh.car.x, heroVeh.car.z)) : 0,
+      airborne: Boolean(heroVeh?.air.airborne), onWater: heroVeh?.air.surface === 'water',
       telemetry: heroVeh ? buildDriveTelemetryView(heroVeh.car, human.manualDrive) : undefined,
     }, dt);
 

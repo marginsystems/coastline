@@ -59,6 +59,53 @@ test('computeCarSurfaceFx suppresses wheel smoke, dust, spray, and skid marks wh
   });
 });
 
+test('computeCarSurfaceFx produces ocean wake spray on water and suppresses road skids while hovering', () => {
+  const duckOcean = computeCarSurfaceFx(
+    { drifting: true, slip: 0.4, speed: 18, wheelSpin: 0.6, onRoad: true },
+    false,
+    0,
+    0,
+    true,
+    false,
+    true,
+    false,
+  );
+  assert.equal(duckOcean.smokeRate, 0);
+  assert.equal(duckOcean.canMarkSkid, false);
+  assert.ok(duckOcean.sprayRate > 0);
+
+  const ufoHoverRoad = computeCarSurfaceFx(
+    { drifting: false, slip: 0, speed: 45, wheelSpin: 0.5, onRoad: true },
+    true,
+    0.5,
+    0.5,
+    true,
+    false,
+    false,
+    true,
+  );
+  assert.deepEqual(ufoHoverRoad, {
+    sliding: 0,
+    spinning: 0,
+    smokeRate: 0,
+    sprayRate: 0,
+    canMarkSkid: false,
+  });
+
+  const ufoHoverOcean = computeCarSurfaceFx(
+    { drifting: false, slip: 0, speed: 25, wheelSpin: 0.5, onRoad: false },
+    false,
+    0,
+    0,
+    true,
+    false,
+    true,
+    true,
+  );
+  assert.ok(ufoHoverOcean.sprayRate > 0);
+  assert.equal(ufoHoverOcean.canMarkSkid, false);
+});
+
 test('computeHoodDamageFx progresses from steam to heavy smoke/sparks to critical flames and yields to wreck fx once destroyed', () => {
   const clean = computeHoodDamageFx(0.2);
   assert.equal(clean.stage, 'clean');

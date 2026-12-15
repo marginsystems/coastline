@@ -2,9 +2,9 @@ import type { CarInput } from '../sim/car.ts';
 import { DRAFT } from '../sim/drafting.ts';
 import { clamp, damp } from '../sim/math.ts';
 import type { TrafficActorLike } from '../sim/near-miss.ts';
-import { isPlayerVehicleId, PLAYER_VEHICLES } from '../sim/vehicle-catalog.ts';
+import { isPlayerVehicleId, isSpecialVehicleId, PLAYER_VEHICLES, SPECIAL_VEHICLES } from '../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
-import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import { evadeShare, POLICE, type Police } from '../sim/world/police.ts';
 import type { GameAudio } from './audio/audio.ts';
 import { PASSBYS } from './audio/sounds.ts';
@@ -57,6 +57,13 @@ const DRIVE_AUDIO_FRAME = {
   brakeLockupForwardSpeed: 10,
   wallScrapeMinSpeed: 3,
 } as const;
+
+export function enginePitchForVehicle(kind: VehicleKind | null | undefined): number {
+  if (!kind) return 1;
+  if (isPlayerVehicleId(kind)) return PLAYER_VEHICLES[kind].enginePitchScale;
+  if (isSpecialVehicleId(kind)) return SPECIAL_VEHICLES[kind].enginePitchScale;
+  return 1;
+}
 
 export function createDriveAudioCoordinator(audio: GameAudio): DriveAudioCoordinator {
   const turboSynth = createTurboSynth();
@@ -147,9 +154,7 @@ export function createDriveAudioCoordinator(audio: GameAudio): DriveAudioCoordin
       const braking = activeDrive
         && s.lastCarInput.brake > DRIVE_AUDIO_FRAME.brakeLockupThreshold
         && (s.heroVeh?.car.forwardSpeed ?? 0) > DRIVE_AUDIO_FRAME.brakeLockupForwardSpeed;
-      const enginePitch = s.heroVeh && isPlayerVehicleId(s.heroVeh.kind)
-        ? PLAYER_VEHICLES[s.heroVeh.kind].enginePitchScale
-        : 1;
+      const enginePitch = enginePitchForVehicle(s.heroVeh?.kind);
       audio.frame({
         racing: activeDrive,
         engineScale: s.isDriving || s.inGarage ? 1 : 0,

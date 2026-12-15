@@ -77,6 +77,9 @@ export const CAR_FX = {
   debrisSpeedShare: 0.5,
   impactContactHeight: 0.5,
   impactSparkScale: 0.19,
+  waterWakeMinSpeed: 2,
+  waterWakeMaxSpeed: 22,
+  waterWakeScale: 1.25,
 } as const;
 
 export interface CarSurfaceFxSample {
@@ -94,8 +97,22 @@ export function computeCarSurfaceFx(
   exposedRain: number,
   activeDrive: boolean,
   airborne: boolean,
+  onWater = false,
+  hovering = false,
 ): CarSurfaceFxSample {
   if (airborne) {
+    return { sliding: 0, spinning: 0, smokeRate: 0, sprayRate: 0, canMarkSkid: false };
+  }
+  if (onWater) {
+    return {
+      sliding: 0,
+      spinning: 0,
+      smokeRate: 0,
+      sprayRate: smoothstep(CAR_FX.waterWakeMinSpeed, CAR_FX.waterWakeMaxSpeed, car.speed) * VAPOUR.sprayRate * CAR_FX.waterWakeScale,
+      canMarkSkid: false,
+    };
+  }
+  if (hovering) {
     return { sliding: 0, spinning: 0, smokeRate: 0, sprayRate: 0, canMarkSkid: false };
   }
   const sliding = car.drifting && car.speed > 4 ? clamp((Math.abs(car.slip) - 0.1) * 2.2, 0, 1) : 0;
@@ -168,7 +185,7 @@ export interface RainlineCarFx {
   onShift(): void;
   onImpact(car: CarState, airY: number, carVisual: CarVisual): { readonly sound: 'impact-heavy' | 'impact' | 'impact-light'; readonly loudness: number; readonly shake: number } | null;
   stepWallScrape(car: CarState, airY: number, dt: number): void;
-  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean, chassisDamage?: number, wrecked?: boolean): void;
+  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean, chassisDamage?: number, wrecked?: boolean, onWater?: boolean, hovering?: boolean): void;
   update(dt: number, exposedRain: number): void;
   clear(): void;
 }
@@ -240,8 +257,8 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
         burst(sparks, contact.x, airY + CAR_FX.impactContactHeight, contact.z, SCRAPE.count, SCRAPE.scatter, SCRAPE.colour);
       }
     },
-    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false, chassisDamage = 0, wrecked = false) {
-      const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, exposedRain, activeDrive, airborne);
+    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false, chassisDamage = 0, wrecked = false, onWater = false, hovering = false) {
+      const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, exposedRain, activeDrive, airborne, onWater, hovering);
       const { sliding, spinning, smokeRate } = surfaceFx;
       smokeDebt += smokeRate * dt;
       sprayDebt += surfaceFx.sprayRate * dt;
