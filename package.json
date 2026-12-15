@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts'",
+    "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts' 'tools/**/*.test.ts'",
     "qa": "node tools/qa-gauntlet.ts"
   },
   "dependencies": {

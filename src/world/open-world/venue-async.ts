@@ -62,7 +62,7 @@ export async function buildOpenWorldVenueAsync(
   initiallyActive = true,
   townTreeAssets: TownTreeAssets | Promise<TownTreeAssets | null> | null = null,
   onStep?: VenueBuildProgress,
-  beforeRoads?: () => Promise<void>,
+  beforeSurfaces?: () => Promise<void>,
   preloadNeon = false,
 ): Promise<OpenWorldVenue> {
   const maybeYield = createSliceYielder(VENUE_ASYNC.sliceMs, yieldFrame);
@@ -78,6 +78,7 @@ export async function buildOpenWorldVenueAsync(
   await step(0.25, 'Preparing Coastal Sky…', 'Baking Malibu daylight & horizon');
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.32, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
+  if (beforeSurfaces) await beforeSurfaces();
   const ground = buildGround(world);
   await maybeYield();
   const ranges = buildDistantRanges(sky.dome);
@@ -118,7 +119,6 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const hills = await buildHillsAsync(world, townTrees ? [] : treeSpots, resolvedTrees, yieldFrame);
   await step(0.57, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');
-  if (beforeRoads) await beforeRoads();
   const roads = await buildRoadsAsync(world, stage.reflection, crossings, yieldFrame);
   await maybeYield();
   const wear = buildPavementWear(world.pavement, roads.road.wetness);
