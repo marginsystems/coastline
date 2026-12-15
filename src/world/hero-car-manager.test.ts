@@ -127,3 +127,48 @@ test('createHeroCarManager swaps scene roots cleanly, re-applies cosmetics, and 
   assert.equal(scene.children.length, 1);
   assert.equal(scene.children.includes(gtStub.root), true);
 });
+
+test('createHeroCarManager keeps visible SpotLight and PointLight counts invariant across special swaps and hidden traffic drives', async () => {
+  const scene = new THREE.Scene();
+  const coupe = stubCarVisual('coupe');
+  for (let i = 0; i < 2; i++) {
+    const spot = new THREE.SpotLight(0xffffff, 10);
+    coupe.root.add(spot, spot.target);
+  }
+  for (let i = 0; i < 3; i++) {
+    coupe.root.add(new THREE.PointLight(0xffffff, 1));
+  }
+  scene.add(coupe.root);
+
+  const visibleLights = () => {
+    let spots = 0;
+    let points = 0;
+    const walk = (node: THREE.Object3D): void => {
+      if (!node.visible) return;
+      if (node instanceof THREE.SpotLight) spots += 1;
+      else if (node instanceof THREE.PointLight) points += 1;
+      for (const child of node.children) walk(child);
+    };
+    walk(scene);
+    return { spots, points };
+  };
+
+  const mgr = createHeroCarManager({ scene, initialCoupe: coupe });
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+
+  const jetPromise = mgr.select('jet', () => ({ x: 0, y: 0, z: 0, yaw: 0 }));
+  assert.equal(mgr.activeId, 'jet', 'special vehicles attach synchronously without a hidden intermediate frame');
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+  await jetPromise;
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+
+  await mgr.select('ufo', () => ({ x: 5, y: 2, z: 5, yaw: 0 }));
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+
+  mgr.setVisible(false);
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+
+  mgr.setVisible(true);
+  await mgr.select('coupe', () => ({ x: 10, y: 0, z: 10, yaw: 0 }));
+  assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+});

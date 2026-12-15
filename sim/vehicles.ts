@@ -20,6 +20,7 @@ import { WORLD_PHYS, type VehicleSpawn, type World } from './world.ts';
 export const VEHICLE_SIM = {
   parkingDecel: 5.85,
   enterRadius: 4.5,
+  enterWingMargin: 1.8,
   doorLocalX: 1.52,
   doorLocalZ: -0.57,
   doorHoldSeconds: 2.2,
@@ -302,9 +303,14 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[], skip?: (a: 
   }
 }
 
+export function vehicleEnterRadius(kind: VehicleKind): number {
+  const spec = VEHICLES[kind];
+  return Math.max(VEHICLE_SIM.enterRadius, Math.max(spec.halfWidth, spec.halfLength) + VEHICLE_SIM.enterWingMargin);
+}
+
 export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number, y: number, z: number): Vehicle | null {
   let best: Vehicle | null = null;
-  let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
+  let bestD2 = Infinity;
   for (const v of vehicles) {
     if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
     if (v.air.airborne && v.kind !== 'ufo') continue;
@@ -313,7 +319,8 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
     const dx = v.car.x - x;
     const dz = v.car.z - z;
     const d2 = dx * dx + dz * dz;
-    if (d2 < bestD2) {
+    const reach = vehicleEnterRadius(v.kind);
+    if (d2 < reach * reach && d2 < bestD2) {
       bestD2 = d2;
       best = v;
     }

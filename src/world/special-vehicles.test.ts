@@ -17,6 +17,11 @@ test('procedural special vehicles build valid CarVisuals with working flames, wh
   for (const kind of SPECIAL_VEHICLE_IDS) {
     const visual = createSpecialVehicleVisual(kind);
     assert.equal(visual.root.name, `special-${kind}`);
+    let lightCount = 0;
+    visual.root.traverse((obj) => {
+      if (obj instanceof THREE.Light) lightCount += 1;
+    });
+    assert.equal(lightCount, 0, `${kind} must add zero THREE.Lights so scene shaders never recompile on summon`);
     assert.ok(visual.wheels.length >= 3);
     assert.ok(visual.exhausts.length >= 1);
     const car = createCar(track);
