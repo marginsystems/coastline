@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 BAKE_SCAN = {
-    'texture_size': 1024,
+    'texture_size': 2048,
     'shadow_size': 256,
     'samples': 128,
     'cage_share': 0.03,
