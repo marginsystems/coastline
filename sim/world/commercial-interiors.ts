@@ -23,7 +23,12 @@ import {
 } from './commercial-layout.ts';
 import type { DoorInput } from './doors.ts';
 import { WARD } from './hospital.ts';
-import { axisSolid, type OrientedSolid } from './roof-geometry.ts';
+import {
+  planOfficeBuildingFloors,
+  type OfficeBuildingFloors,
+  type OfficeFloorBuildResult,
+} from './office-floors.ts';
+import { axisSolid, type OrientedSolid, type SlopedRamp } from './roof-geometry.ts';
 import { faceToWorld, planShopStreet, type ShopFace, type ShopUnit } from './shopfronts.ts';
 import { STOREFRONT, type BuildingSolid } from './storefront.ts';
 import type { TowerGeometryPlan } from './tower-tiers.ts';
@@ -73,6 +78,7 @@ export interface LobbyRoom {
   readonly lobbyElevator: ElevatorStation;
   readonly roofElevator: ElevatorStation;
   readonly kioskSolid: BuildingSolid;
+  readonly officeArch?: { readonly u0: number; readonly u1: number } | null;
 }
 
 export interface CommercialBlockInterior {
@@ -89,7 +95,9 @@ export interface CommercialInteriorsPlan {
   readonly blocks: ReadonlyMap<Block, CommercialBlockInterior>;
   readonly shops: readonly ShopRoom[];
   readonly lobbies: readonly LobbyRoom[];
+  readonly officeFloors: readonly OfficeBuildingFloors[];
   readonly doors: readonly DoorInput[];
+  readonly ramps: readonly SlopedRamp[];
   readonly kioskSolids: readonly OrientedSolid[];
   readonly doorTagByUnit: ReadonlyMap<ShopUnit, string>;
 }
@@ -154,7 +162,9 @@ export function planCommercialInteriors(
   const blocks = new Map<Block, CommercialBlockInterior>();
   const allShops: ShopRoom[] = [];
   const allLobbies: LobbyRoom[] = [];
+  const allOfficeFloors: OfficeBuildingFloors[] = [];
   const doors: DoorInput[] = [];
+  const ramps: SlopedRamp[] = [];
   const kioskSolids: OrientedSolid[] = [];
   const doorTagByUnit = new Map<ShopUnit, string>();
   const c = COMMERCIAL_INTERIOR;
@@ -188,14 +198,14 @@ export function planCommercialInteriors(
       else openingsByQuarter.set(quarter, [{ lo, hi }]);
     };
 
-    const faceRef = (quarter: number): Pick<ShopFace, 'x' | 'z' | 'yaw'> & { readonly span: number } => {
+    const faceRef = (quarter: number): Pick<ShopFace, 'x' | 'z' | 'yaw'> & { readonly span: number; readonly depth: number } => {
       const side = faces[quarter] ?? faces[0];
       const yaw = side ? side.yaw : frontage.yaw;
       const depth = side ? side.depth : frontage.depth;
       const span = side ? side.span : frontage.width;
       const nx = M.sin(yaw);
       const nz = M.cos(yaw);
-      return { x: frontage.x + nx * depth * 0.5, z: frontage.z + nz * depth * 0.5, yaw, span };
+      return { x: frontage.x + nx * depth * 0.5, z: frontage.z + nz * depth * 0.5, yaw, span, depth };
     };
 
     const frontFace = faceRef(0);
@@ -209,6 +219,7 @@ export function planCommercialInteriors(
     }
 
     let lobby: LobbyRoom | null = null;
+    let officeResult: OfficeFloorBuildResult | null = null;
     const lobbyFixtures: BuildingSolid[] = [];
     if (block.kind === 'office' || block.kind === 'tower') {
       const { roof, kioskSolid } = planRoofElevator(block, blockIndex, towers);
@@ -227,8 +238,26 @@ export function planCommercialInteriors(
           quarter: 0, face: frontFace, rect, uMin, uMax, depth: c.lobbyDepth, height: ceilY, openFront: false,
           openings: [{ lo: entryU - doorW * 0.5, hi: entryU + doorW * 0.5, bottom: 0, top: doorH }],
         });
+        officeResult = planOfficeBuildingFloors(
+          block,
+          blockIndex,
+          frontFace,
+          uMin,
+          uMax,
+          c.lobbyDepth,
+          ceilY,
+          occupied,
+          towers.sites.has(block),
+        );
         occupied.push(rect);
         addOpening(0, entryU - doorW * 0.5 - 0.12, entryU + doorW * 0.5 + 0.12);
+        if (officeResult) {
+          occupied.push(officeResult.foyerRect);
+          allOfficeFloors.push(officeResult.building);
+          doors.push(...officeResult.doors);
+          ramps.push(...officeResult.ramps);
+          lobbyFixtures.push(...officeResult.groundSolids);
+        }
 
         const doorTag = `lobby:${blockIndex}`;
         const doorAt = faceToWorld(frontFace, entryU, c.doorOutset);
@@ -238,8 +267,9 @@ export function planCommercialInteriors(
           thickness: 0.08, doubleLeaf: true, openSeconds: 0.48, interactRadius: 3.1, visual: 'external', style: 'glass',
         });
 
-        const elevPos = faceToWorld(frontFace, entryU, -c.lobbyDepth + 0.16);
-        const elevStand = faceToWorld(frontFace, entryU, -c.lobbyDepth + 1.5);
+        const elevU = officeResult ? officeResult.lobbyElevU : entryU;
+        const elevPos = faceToWorld(frontFace, elevU, -c.lobbyDepth + 0.16);
+        const elevStand = faceToWorld(frontFace, elevU, -c.lobbyDepth + 1.5);
         const lobbyElevator: ElevatorStation = {
           x: elevPos.x, y: c.floorY, z: elevPos.z, yaw: frontFace.yaw, tag: elevUpTag,
           standX: elevStand.x, standY: c.floorY + 0.05, standZ: elevStand.z,
@@ -252,6 +282,7 @@ export function planCommercialInteriors(
           block, blockIndex, yaw: frontFace.yaw, faceX: frontFace.x, faceZ: frontFace.z,
           uMin, uMax, depth: c.lobbyDepth, height: ceilY, floorY: c.floorY, hasOwnLobby: true,
           doorTag, doorU: entryU, doorWidth: doorW, doorHeight: doorH, lobbyElevator, roofElevator: roof, kioskSolid,
+          officeArch: officeResult ? { u0: officeResult.building.archU0, u1: officeResult.building.archU1 } : null,
         };
       } else {
         const elevU = hosp ? -4.8 : 0;
@@ -378,9 +409,14 @@ export function planCommercialInteriors(
     for (const cav of cavities) {
       groundRects = subtractRect(groundRects, rectFromFace(cav.face, cav.uMin, cav.uMax, -cav.depth, 0));
     }
+    if (officeResult) {
+      groundRects = subtractRect(groundRects, officeResult.foyerRect);
+    }
 
     const shell: BuildingSolid[] = [];
-    if (block.height > ceilY + EPS) {
+    if (officeResult) {
+      shell.push(...officeResult.upperSolids);
+    } else if (block.height > ceilY + EPS) {
       shell.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: ceilY, maxY: block.height });
     }
     for (const r of groundRects) shell.push({ ...r, minY: 0, maxY: ceilY });
@@ -400,5 +436,5 @@ export function planCommercialInteriors(
     blocks.set(block, { block, ceilY, shell, solids, openingsByQuarter, shops: blockShops, lobby });
   }
 
-  return { blocks, shops: allShops, lobbies: allLobbies, doors, kioskSolids, doorTagByUnit };
+  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, doors, ramps, kioskSolids, doorTagByUnit };
 }

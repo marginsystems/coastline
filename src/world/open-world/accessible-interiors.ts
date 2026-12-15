@@ -4,6 +4,7 @@ import type { World } from '../../../sim/world/world.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
+import { buildOfficeFloorViews } from './office-floor-views.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
 import { buildShopInteriorViews } from './shop-interior-views.ts';
 import { buildStandaloneInteriorViews } from './standalone-interior-views.ts';
@@ -22,19 +23,22 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   const homes = buildHomeInteriorViews(world);
   const standalones = buildStandaloneInteriorViews(world);
   const shops = buildShopInteriorViews(world);
+  const offices = buildOfficeFloorViews(world);
   const residences = buildResidenceInteriorViews(world);
   const lights = buildInteriorLightRig([
     ...homes.lamps,
     ...standalones.lamps,
     ...shops.lamps,
+    ...offices.lamps,
     ...residences.lamps,
   ]);
-  group.add(doors.group, homes.group, standalones.group, shops.group, residences.group, lights.group);
+  group.add(doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, lights.group);
   return {
     group,
     update(x, z, y = 0) {
       doors.update(x, z);
       shops.update(x, z);
+      offices.update(x, z);
       residences.update(x, z);
       lights.update(x, y, z, isUnderRoof(world, x, y, z));
     },
@@ -46,6 +50,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       homes.dispose();
       standalones.dispose();
       shops.dispose();
+      offices.dispose();
       residences.dispose();
       lights.dispose();
     },

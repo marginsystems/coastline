@@ -136,6 +136,7 @@ export function buildWorldInteriors(
   const resolvedTowers = towers ?? planTowerGeometry(world);
   const commercialInteriors = planCommercialInteriors(world, resolvedTowers);
   doors.push(...commercialInteriors.doors);
+  interiorRamps.push(...commercialInteriors.ramps);
 
   const residenceInteriors = planResidenceInteriors(world.houseLots, world.blocks);
   doors.push(...residenceInteriors.doors);

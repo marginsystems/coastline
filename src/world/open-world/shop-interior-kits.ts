@@ -296,12 +296,39 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
 
   put('matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, KIT_LOOK.marble);
   put('matte', uMid, height - 0.08, vMid, innerW, 0.08, innerD, KIT_LOOK.ceilingWarm);
-  put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.08, 0x6b5848);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
   put('matte', uMax - 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
-  put('matte', uMid, floorY + 0.07, backV + 0.05, innerW, 0.14, 0.03, KIT_LOOK.lobbyBaseboard);
   put('matte', uMin + 0.08, floorY + 0.07, vMid, 0.03, 0.14, innerD, KIT_LOOK.lobbyBaseboard);
   put('matte', uMax - 0.08, floorY + 0.07, vMid, 0.03, 0.14, innerD, KIT_LOOK.lobbyBaseboard);
+
+  if (lobby.officeArch) {
+    const aLo = Math.max(uMin + 0.04, lobby.officeArch.u0);
+    const aHi = Math.min(uMax - 0.04, lobby.officeArch.u1);
+    const archTop = Math.min(height - 0.28, floorY + 2.72);
+    const wallH = height - floorY - 0.14;
+    if (aLo > uMin + 0.08) {
+      const span = aLo - (uMin + 0.04);
+      const mid = (uMin + 0.04 + aLo) * 0.5;
+      put('matte', mid, (floorY + height) * 0.5, backV, span, wallH, 0.08, 0x6b5848);
+      put('matte', mid, floorY + 0.07, backV + 0.05, span, 0.14, 0.03, KIT_LOOK.lobbyBaseboard);
+    }
+    if (uMax - 0.08 > aHi) {
+      const span = uMax - 0.04 - aHi;
+      const mid = (aHi + uMax - 0.04) * 0.5;
+      put('matte', mid, (floorY + height) * 0.5, backV, span, wallH, 0.08, 0x6b5848);
+      put('matte', mid, floorY + 0.07, backV + 0.05, span, 0.14, 0.03, KIT_LOOK.lobbyBaseboard);
+    }
+    if (height - 0.08 > archTop + 0.06 && aHi > aLo + 0.1) {
+      const headH = height - 0.08 - archTop;
+      put('matte', (aLo + aHi) * 0.5, archTop + headH * 0.5, backV, aHi - aLo, headH, 0.08, 0x6b5848);
+    }
+    put('matte', aLo - 0.04, (floorY + archTop) * 0.5, backV + 0.02, 0.08, archTop - floorY, 0.12, KIT_LOOK.woodDark);
+    put('matte', aHi + 0.04, (floorY + archTop) * 0.5, backV + 0.02, 0.08, archTop - floorY, 0.12, KIT_LOOK.woodDark);
+    put('matte', (aLo + aHi) * 0.5, archTop + 0.04, backV + 0.02, aHi - aLo + 0.16, 0.08, 0.12, KIT_LOOK.woodDark);
+  } else {
+    put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.08, 0x6b5848);
+    put('matte', uMid, floorY + 0.07, backV + 0.05, innerW, 0.14, 0.03, KIT_LOOK.lobbyBaseboard);
+  }
 
   emitFrontWallLiner(
     put,
@@ -315,11 +342,28 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
     KIT_LOOK.lobbyBaseboard,
   );
 
+  for (let slat = -2; slat <= 2; slat++) {
+    put('matte', uMin + 0.1, floorY + 1.55, -3.5 + slat * 0.42, 0.05, 2.55, 0.14, KIT_LOOK.woodDark);
+  }
+  put('metal', uMax - 0.1, floorY + 1.55, -2.8, 0.05, 0.92, 0.72, KIT_LOOK.darkMetal);
+  put('matte', uMax - 0.12, floorY + 1.55, -2.8, 0.03, 0.78, 0.58, 0x20252a);
+
   put('lamps', uMid, height - 0.16, vMid, Math.min(2.2, innerW * 0.45), 0.07, 0.45, KIT_LOOK.lampWarm);
   put('lamps', uMid, height - 0.16, backV + 1.1, Math.min(2.4, innerW * 0.5), 0.07, 0.35, KIT_LOOK.lampWarm);
 
   if (uMax - uMin > 3.8) {
     put('matte', uMin + 0.6, floorY + 0.5, -3.5, 0.82, 1.0, 2.15, KIT_LOOK.woodDark);
     put('matte', uMin + 0.6, floorY + 1.03, -3.5, 0.88, 0.06, 2.22, KIT_LOOK.marble);
+    put('metal', uMin + 0.52, floorY + 1.24, -3.25, 0.06, 0.34, 0.48, KIT_LOOK.darkMetal);
+    put('lamps', uMin + 0.56, floorY + 1.24, -3.25, 0.03, 0.28, 0.42, 0x8ad4ff);
+    put('metal', uMin + 0.56, floorY + 1.18, -4.1, 0.14, 0.28, 0.14, KIT_LOOK.brass);
+    put('lamps', uMin + 0.56, floorY + 1.38, -4.1, 0.24, 0.16, 0.24, KIT_LOOK.lampWarm);
+  }
+  if (uMax - uMin > 5.0) {
+    put('matte', uMax - 1.15, floorY + 0.04, -3.6, 1.5, 0.025, 2.1, 0x6b564a);
+    put('matte', uMax - 0.72, floorY + 0.42, -3.6, 0.78, 0.76, 1.85, 0x454f5a);
+    put('glass', uMax - 1.5, floorY + 0.36, -3.6, 0.54, 0.05, 1.05, KIT_LOOK.glass);
+    put('matte', uMax - 0.58, floorY + 0.3, -1.9, 0.38, 0.48, 0.38, 0x8e6b4f);
+    put('matte', uMax - 0.58, floorY + 0.92, -1.9, 0.64, 0.82, 0.64, 0x3f6e49);
   }
 }

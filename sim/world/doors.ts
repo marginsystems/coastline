@@ -26,7 +26,7 @@ export const DOOR_SPEC = {
 
 export type DoorKind = 'hinged' | 'sliding' | 'rollup' | 'elevator';
 export type DoorVisual = 'managed' | 'external';
-export type DoorStyle = 'wood' | 'glass' | 'shutter' | 'elevator';
+export type DoorStyle = 'wood' | 'glass' | 'shutter' | 'elevator' | 'metal';
 
 export interface ElevatorTarget {
   readonly x: number;
