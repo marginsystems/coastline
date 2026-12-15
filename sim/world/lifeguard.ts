@@ -3,6 +3,7 @@ import { mulberry32 as seededRandom } from '../rng.ts';
 import { onAnyRoad } from './roads.ts';
 import { blocksNear, sandStartAt, sandSurfaceHeight, shoreAt, type PlacementWorld } from './world.ts';
 import type { BeachAccess } from './beach-access.ts';
+import type { DoorInput } from './doors.ts';
 import type { LoosePart, LooseProp } from './loose-props.ts';
 import type { SurfRackSpot } from './malibu-surf-props.ts';
 
@@ -43,7 +44,12 @@ function stand(x: number, y: number, z: number, yaw: number, scale: number): Loo
   }
   add(0, 0.93, 1.15, 1.91, 1.03, 0.09);
   add(0, 1.68, -0.04, 2.64, 0.22, 2.94);
-  add(0, 2.79, 0.32, 2.09, 2.02, 1.9);
+  add(0, 2.79, 1.21, 2.09, 2.02, 0.14);
+  add(-0.98, 2.79, 0.32, 0.14, 2.02, 1.76);
+  add(0.98, 2.79, 0.32, 0.14, 2.02, 1.76);
+  add(-0.69, 2.79, -0.57, 0.72, 2.02, 0.14);
+  add(0.69, 2.79, -0.57, 0.72, 2.02, 0.14);
+  add(0, 3.66, -0.57, 0.68, 0.28, 0.14);
   add(0, 4.01, 0, 2.78, 0.62, 3.2);
   add(0, 2.23, -1.48, 2.56, 0.88, 0.17);
   for (let i = 0; i < p.stairs; i++) {
@@ -129,4 +135,31 @@ export function planLifeguardTowers(world: PlacementWorld, access: readonly Beac
     }
   }
   return spots;
+}
+
+export function lifeguardCabinDoors(spots: readonly LifeguardSpot[]): DoorInput[] {
+  return spots.map((spot, idx): DoorInput => {
+    const c = M.cos(spot.yaw);
+    const s = M.sin(spot.yaw);
+    const localZ = -0.57 * spot.scale;
+    return {
+      tag: `lifeguard:${idx}`,
+      ownerProp: spot.prop,
+      kind: 'hinged',
+      label: 'Lifeguard Cabin Door',
+      x: spot.x + localZ * s,
+      y: spot.y + 1.79 * spot.scale,
+      z: spot.z + localZ * c,
+      yaw: spot.yaw + M.PI,
+      width: 0.68 * spot.scale,
+      height: 1.72 * spot.scale,
+      thickness: 0.07,
+      hingeSide: -1,
+      swingDir: 1,
+      interactRadius: 2.2,
+      style: 'wood',
+      color: 0x3b7290,
+      trimColor: 0xf1ede0,
+    };
+  });
 }

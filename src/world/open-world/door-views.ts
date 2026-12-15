@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../../sim/math.ts';
 import { doorAngle, DOOR_SPEC, type DoorDef, type DoorRegistry } from '../../../sim/world/doors.ts';
+import type { Knockable, LooseMotion } from '../../../sim/world/loose-props.ts';
 import type { Storefront } from '../../../sim/world/storefront.ts';
 import { interiorGlass, interiorSurface } from './interior-materials.ts';
 
@@ -9,7 +10,6 @@ const DOOR_VIEW = {
   steel: 0x8b959e,
   handleOffset: 0.14,
   handleY: 1.02,
-  reach: 120,
 } as const;
 
 interface DoorBinding {
@@ -116,6 +116,7 @@ function makeShutterLeaf(def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.M
 export function buildDoorViews(
   registry: DoorRegistry,
   storefronts?: ReadonlyMap<unknown, Storefront>,
+  looseMotions?: ReadonlyMap<Knockable, LooseMotion>,
 ): DoorViews {
   const group = new THREE.Group();
   group.name = 'Interactive building doors';
@@ -208,13 +209,12 @@ export function buildDoorViews(
 
   return {
     group,
-    update(x, z) {
+    update(_x, _z) {
       const dirty = registry.version !== lastVersion;
       if (dirty) lastVersion = registry.version;
       for (const b of bindings) {
-        const near = Math.hypot(b.def.x - x, b.def.z - z) < DOOR_VIEW.reach;
-        const broken = Boolean(b.storefront?.impact);
-        b.root.visible = near && !broken;
+        const broken = Boolean(b.storefront?.impact) || Boolean(b.def.ownerProp && looseMotions?.has(b.def.ownerProp as Knockable));
+        b.root.visible = !broken;
         if (!b.root.visible) {
           b.lastBroken = broken;
           continue;

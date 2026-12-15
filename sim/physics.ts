@@ -6,7 +6,7 @@ import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
 import { blockSolidsFor, roofTrimesh } from './world/building-colliders.ts';
 import { doorSolids, type DoorDef } from './world/doors.ts';
-import { interiorRoomFor, isDoorSkippedForStorefront } from './world/world-doors.ts';
+import { interiorRoomFor, isDoorSkipped } from './world/world-doors.ts';
 import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
 import { lampFallAngle, lampBoxes } from './world/lamp-fall.ts';
@@ -493,14 +493,14 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   updateBarrelColliders();
   stepWorld();
 
-  const updateDoorColliders = (forceStorefronts: boolean): boolean => {
-    if (!forceStorefronts && appliedDoorVersion === malibu.doors.version) return false;
+  const updateDoorColliders = (forceDynamic: boolean): boolean => {
+    if (!forceDynamic && appliedDoorVersion === malibu.doors.version) return false;
     appliedDoorVersion = malibu.doors.version;
     let dirty = false;
     for (const entry of doorColliders) {
       const state = malibu.doors.states[entry.def.id];
       const open = state?.open ?? 0;
-      const broken = isDoorSkippedForStorefront(malibu.storefronts, entry.def);
+      const broken = isDoorSkipped(malibu.storefronts, malibu.looseMotions, entry.def);
       if (open === entry.lastOpen && broken === entry.lastBroken) continue;
       entry.lastOpen = open;
       entry.lastBroken = broken;
@@ -532,7 +532,11 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     if (malibu.barrelFalls.size > 0 && updateBarrelColliders()) dirty = true;
     if (malibu.signFalls.size > 0 && updateSignColliders()) dirty = true;
     if (malibu.signalFalls.size > 0 && updateSignalColliders()) dirty = true;
-    if (malibu.looseMotions.size > 0 && updateLooseColliders()) dirty = true;
+    let looseChanged = false;
+    if (malibu.looseMotions.size > 0 && updateLooseColliders()) {
+      dirty = true;
+      looseChanged = true;
+    }
     let storefrontBroke = false;
     for (const entry of storefrontPanes.values()) {
       if (entry.enabled && entry.storefront.impact) {
@@ -542,7 +546,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
         storefrontBroke = true;
       }
     }
-    if (updateDoorColliders(storefrontBroke)) dirty = true;
+    if (updateDoorColliders(storefrontBroke || looseChanged)) dirty = true;
     if (dirty) worldDirty = true;
   };
 

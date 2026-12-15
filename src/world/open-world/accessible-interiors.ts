@@ -3,6 +3,7 @@ import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
+import { buildStandaloneInteriorViews } from './standalone-interior-views.ts';
 
 export interface AccessibleInteriorsView {
   readonly group: THREE.Group;
@@ -14,9 +15,10 @@ export interface AccessibleInteriorsView {
 export function buildAccessibleInteriors(world: World): AccessibleInteriorsView {
   const group = new THREE.Group();
   group.name = 'Accessible building interiors and doors';
-  const doors = buildDoorViews(world.doors, world.storefronts);
+  const doors = buildDoorViews(world.doors, world.storefronts, world.looseMotions);
   const homes = buildHomeInteriorViews(world);
-  group.add(doors.group, homes.group);
+  const standalones = buildStandaloneInteriorViews(world);
+  group.add(doors.group, homes.group, standalones.group);
   return {
     group,
     update(x, z) {
@@ -28,6 +30,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     dispose() {
       doors.dispose();
       homes.dispose();
+      standalones.dispose();
     },
   };
 }

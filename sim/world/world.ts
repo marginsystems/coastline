@@ -1,7 +1,9 @@
 import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
 import { pushOutOfDoors, type DoorRegistry } from './doors.ts';
+import type { GarageInteriorLayout } from './garage-interior.ts';
 import type { LatigoInteriorLayout } from './latigo-interior.ts';
-import { buildWorldInteriors, interiorRoomFor, isDoorSkippedForStorefront } from './world-doors.ts';
+import type { StandaloneInterior } from './standalone-interiors.ts';
+import { attachStandDoors, buildWorldInteriors, interiorRoomFor, isDoorSkipped } from './world-doors.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -103,6 +105,9 @@ export interface WorldLayout {
   readonly doors: DoorRegistry;
   readonly homeSolids: ReadonlyMap<Block, readonly BuildingSolid[]>;
   readonly latigoCoffee: LatigoInteriorLayout | null;
+  readonly latigoInteriors: ReadonlyMap<Block, LatigoInteriorLayout>;
+  readonly garageInteriors: ReadonlyMap<Block, GarageInteriorLayout>;
+  readonly standaloneInteriors: ReadonlyMap<Block, StandaloneInterior>;
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -439,10 +444,10 @@ export function buildWorld(map: WorldMap): World {
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
   const interiors = buildWorldInteriors(baseLayout);
-  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout) };
+  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout, interiors.interiorRamps) };
   const scenery = planStreetScenery(layout, crossings);
   return {
-    ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
+    ...layout, doors: attachStandDoors(layout.doors, scenery.stands), scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
@@ -666,7 +671,7 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   }
   visit(world.blockCells, considerBlock);
   consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
-  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkippedForStorefront(world.storefronts, door)));
+  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore)));
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;

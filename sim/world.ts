@@ -1,7 +1,7 @@
 import { WARD } from './world/hospital.ts';
 import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
 import { blockedByDoors, rayHitsDoors } from './world/doors.ts';
-import { interiorRoomFor, isDoorSkippedForStorefront } from './world/world-doors.ts';
+import { interiorRoomFor, isDoorSkipped } from './world/world-doors.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
@@ -401,7 +401,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           }
         }
       }
-      const doorHit = blockedByDoors(malibu.doors, x, y, z, r, height, (door) => isDoorSkippedForStorefront(malibu.storefronts, door));
+      const doorHit = blockedByDoors(malibu.doors, x, y, z, r, height, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
       if (doorHit) return doorHit;
       const structHit = blockedByStructures(malibu.structures, x, y, z, r, height);
       if (structHit) return structHit;
@@ -442,7 +442,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             for (const p of storefront.panes) consider(p, storefront);
           }
         }
-        const doorT = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkippedForStorefront(malibu.storefronts, door));
+        const doorT = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
         if (doorT !== null && doorT < best) {
           best = doorT;
           closestPane = null;

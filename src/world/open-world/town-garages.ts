@@ -134,34 +134,37 @@ function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Par
   const pier = (span - width) / 2;
   const shellHeight = garage.building.height;
   const reveal = GARAGE.recess;
-  const shutterZ = -reveal + GARAGE.slatDepth / 2;
-  add('masonry', 0, shellHeight / 2, -(depth + reveal) / 2, [span, shellHeight, depth - reveal], masonry);
+  const wallT = 0.34;
+  add('masonry', 0, shellHeight / 2, -depth + wallT / 2, [span, shellHeight, wallT], masonry);
+  add('masonry', -(span - wallT) / 2, shellHeight / 2, -(depth + reveal) / 2, [wallT, shellHeight, depth - reveal], masonry);
+  add('masonry', (span - wallT) / 2, shellHeight / 2, -(depth + reveal) / 2, [wallT, shellHeight, depth - reveal], masonry);
+  add('masonry', 0, shellHeight - 0.15, -(depth + reveal) / 2, [span, 0.3, depth - reveal], masonry);
   add('masonry', 0, (shellHeight + head) / 2, -reveal / 2, [span, shellHeight - head, reveal], masonry);
   add('concrete', 0, sillY - GARAGE.sillThickness / 2, -reveal * 0.7, [width, GARAGE.sillThickness, GARAGE.sillDepth], f.concrete);
   add('steel', 0, shellHeight + GARAGE.roofCap[0] / 2, -depth / 2, [span + GARAGE.roofCap[1], GARAGE.roofCap[0], depth + GARAGE.roofCap[1]], f.canopy);
   add('steel', 0, head + GARAGE.canopy[0] / 2, GARAGE.canopy[1] / 2 - reveal, [width + GARAGE.canopy[1], ...GARAGE.canopy], f.canopy);
   add('steel', 0, shellHeight - GARAGE.signTopGap, GARAGE.signBackingDepth / 2, [GARAGE.signSize[0] + 0.26, GARAGE.signSize[1] + 0.23, GARAGE.signBackingDepth], f.metal);
+  const service = (width + pier) / 2;
+  const sHalf = GARAGE.fixtures.service[0] / 2;
+  const sTop = sillY + GARAGE.fixtures.service[1];
+  const leftSpan = (span / 2) - (service + sHalf);
+  const rightSpan = (service - sHalf) - (width / 2);
+  if (leftSpan > 0.05) {
+    add('masonry', -(span / 2) + leftSpan / 2, head / 2, -reveal / 2, [leftSpan, head, reveal], masonry);
+    add('concrete', -(span / 2) + leftSpan / 2, GARAGE.plinth / 2, 0, [leftSpan, GARAGE.plinth, GARAGE.jambWidth], f.concrete);
+  }
+  if (rightSpan > 0.05) {
+    add('masonry', -(width / 2) - rightSpan / 2, head / 2, -reveal / 2, [rightSpan, head, reveal], masonry);
+    add('concrete', -(width / 2) - rightSpan / 2, GARAGE.plinth / 2, 0, [rightSpan, GARAGE.plinth, GARAGE.jambWidth], f.concrete);
+  }
+  add('concrete', -service, sillY * 0.5, 0, [sHalf * 2, sillY, GARAGE.jambWidth], f.concrete);
+  add('masonry', -service, (sTop + head) / 2, -reveal / 2, [sHalf * 2, head - sTop, reveal], masonry);
+  add('masonry', service, head / 2, -reveal / 2, [pier, head, reveal], masonry);
+  add('concrete', service, GARAGE.plinth / 2, 0, [pier, GARAGE.plinth, GARAGE.jambWidth], f.concrete);
   for (const side of [-1, 1]) {
-    const u = side * (width + pier) / 2;
-    add('masonry', u, head / 2, -reveal / 2, [pier, head, reveal], masonry);
-    add('concrete', u, GARAGE.plinth / 2, 0, [pier, GARAGE.plinth, GARAGE.jambWidth], f.concrete);
     add('steel', side * (width - GARAGE.jambWidth) / 2, sillY + height / 2, -reveal + GARAGE.jambDepth / 2, [GARAGE.jambWidth, height, GARAGE.jambDepth], f.metal);
   }
-  const bottom = sillY + GARAGE.sealHeight;
-  add('rubber', 0, (sillY + bottom) / 2, shutterZ, [width, GARAGE.sealHeight, GARAGE.slatDepth], f.seal);
-  add('steel', 0, bottom + GARAGE.edgeRailHeight / 2, shutterZ, [width, GARAGE.edgeRailHeight, GARAGE.slatDepth + GARAGE.slatLip], f.metal);
-  const first = bottom + GARAGE.edgeRailHeight;
-  const pitch = (head - first) / GARAGE.slats;
-  for (let row = 0; row < GARAGE.slats; row++) {
-    const y = first + row * pitch;
-    const tint = f.shutter[(row + index) % f.shutter.length] ?? f.shutter[0];
-    add('steel', 0, y + pitch / 2, shutterZ, [width, pitch - GARAGE.slatPitchOverlap, GARAGE.slatDepth], tint);
-    add('steel', 0, y + GARAGE.slatLip / 2, shutterZ + GARAGE.slatLip / 2, [width, GARAGE.slatLip, GARAGE.slatDepth], f.lip);
-  }
-  const service = (width + pier) / 2;
-  const { service: door, serviceRise, handle, handlePoint, mains, mainsY, mainsZ, placard, placardY, placardZ, conduit, conduitPoint } = GARAGE.fixtures;
-  add('steel', -service, serviceRise, 0.025, door, f.service);
-  add('steel', -service + handlePoint[0], handlePoint[1], handlePoint[2], handle, f.placard);
+  const { mains, mainsY, mainsZ, placard, placardY, placardZ, conduit, conduitPoint } = GARAGE.fixtures;
   add('steel', service, mainsY, mainsZ, mains, f.service);
   add('steel', service, placardY, placardZ, placard, f.placard);
   add('steel', service + conduitPoint[0], conduitPoint[1], conduitPoint[2], conduit, f.rust);

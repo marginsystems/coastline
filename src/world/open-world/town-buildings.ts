@@ -453,7 +453,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const home = kind === 'house' ? coastalHomeByForm(form) : null;
     const tint = new THREE.Color(home?.walls ?? palette(kind, tone))
       .multiply(new THREE.Color(BUILDINGS.finishTints[look?.finish ?? 0] ?? BUILDINGS.finishTints[0])).getHex();
-    const storefront = world.storefronts.get(block) ?? world.hospitals.get(block);
+    const hollowWall = world.storefronts.get(block)?.wall ?? world.hospitals.get(block)?.wall ?? world.standaloneInteriors.get(block)?.shell;
     const homePlan = world.homes.get(block);
     const rooms = homePlan && home ? buildHomeInterior(homePlan, home, form, tint, homeCount++) : null;
     const firedBrick = (kind === 'warehouse' || kind === 'shop') && (look?.finish ?? 0) % 2 === 1;
@@ -461,8 +461,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     if (rooms) {
       for (const part of rooms.porch) shell[part.kind].push(part);
       for (const piece of rooms.shell) shell[finish].push({ ...piece, kind: finish });
-    } else if (storefront) {
-      for (const part of storefront.wall) {
+    } else if (hollowWall) {
+      for (const part of hollowWall) {
         const top = Math.min(part.maxY, height);
         shell[finish].push({
           kind: finish, x: (part.minX + part.maxX) / 2, y: (part.minY + top) / 2, z: (part.minZ + part.maxZ) / 2, yaw: 0,
@@ -513,7 +513,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
       shell.paving.push({ kind: 'paving', x: x + nx * out, y: SHOPFRONT.apronTop / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
     }
-    const baseWall = !rooms && !storefront && finish === 'wall' ? shell.wall.at(-1) : undefined;
+    const baseWall = !rooms && !hollowWall && finish === 'wall' ? shell.wall.at(-1) : undefined;
     if (baseWall) contactWalls.set(baseWall, pieces);
     if (!placed && !towerLayout.sites.has(block)) {
       const activePane = pieces.find((piece) => isPane(piece.kind));

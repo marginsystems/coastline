@@ -57,6 +57,7 @@ export interface DoorDef {
   readonly color: number;
   readonly trimColor: number;
   readonly storefrontId?: string;
+  readonly ownerProp?: unknown;
   readonly elevatorTarget?: ElevatorTarget;
 }
 
@@ -81,6 +82,7 @@ export interface DoorInput {
   readonly color?: number;
   readonly trimColor?: number;
   readonly storefrontId?: string;
+  readonly ownerProp?: unknown;
   readonly elevatorTarget?: ElevatorTarget;
 }
 
@@ -137,6 +139,7 @@ export function createDoorRegistry(entries: readonly DoorInput[]): DoorRegistry 
       color: entry.color ?? 0x6b4c35,
       trimColor: entry.trimColor ?? 0x2c3236,
       storefrontId: entry.storefrontId,
+      ownerProp: entry.ownerProp,
       elevatorTarget: entry.elevatorTarget,
     };
     defs.push(def);

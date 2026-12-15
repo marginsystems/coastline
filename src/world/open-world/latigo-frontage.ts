@@ -154,17 +154,43 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
 function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const cladding = townMasonry(3.45);
   cladding.color.setHex(F.plaster);
-  const trim = finish(F.ink), window = finish(0x73878c, 0.46), plinth = finish(F.deck);
-  group.add(batch(cladding, [...shell(lot), [0, 1.97, -0.145, lot.width, 3.78, 0.29]], true),
+  const trim = finish(F.ink), window = interiorGlass(0x73878c, 0.34), plinth = finish(F.deck);
+  const slab = LATIGO_FRONTAGE.slabY;
+  const wT = LATIGO_FRONTAGE.lots.repair.walls;
+  const h = lot.wallHeight;
+  const bayLo = 2.16 - 3.06;
+  const bayHi = 2.16 + 3.06;
+  const sideLo = -4.43 - 0.6;
+  const sideHi = -4.43 + 0.6;
+  const frontPieces: Piece[] = [
+    [(-lot.width * 0.5 + sideLo) * 0.5, slab + h * 0.5, -wT * 0.5, sideLo + lot.width * 0.5, h, wT],
+    [-4.43, slab + (2.34 + h) * 0.5, -wT * 0.5, 1.2, h - 2.34, wT],
+    [(sideHi + bayLo) * 0.5, slab + h * 0.5, -wT * 0.5, bayLo - sideHi, h, wT],
+    [2.16, slab + (2.84 + h) * 0.5, -wT * 0.5, 6.12, h - 2.84, wT],
+    [(bayHi + lot.width * 0.5) * 0.5, slab + h * 0.5, -wT * 0.5, lot.width * 0.5 - bayHi, h, wT],
+  ];
+  group.add(batch(cladding, [...shell(lot), ...frontPieces], true),
     top(lot, 'shed-roof', new THREE.MeshStandardMaterial({ ...surfaceMaps('guardrail', 2), color: F.roof, roughness: 0.84 })),
-    batch(plinth, [[0, 0.25, 0.05, 13.96, 0.35, 0.19]]),
-    batch(trim, [[2.16, 1.57, 0.091, 6.44, 2.88, 0.23], [-4.43, 1.26, 0.084, 1.23, 2.37, 0.22]]),
-    batch(window, [[-1.73, 2.06, 0.11, 1.53, 1.47, 0.15], [-5.76, 1.95, 0.103, 0.88, 1.16, 0.13]]));
-  const shingle = finish(0x607071, 0.68);
-  near.add(batch(shingle, Array.from({ length: 11 }, (_, i): Piece => [2.16, 0.35 + 0.222 * i, 0.222, 6.12, 0.15, 0.06])),
+    batch(plinth, [
+      [(-lot.width * 0.5 + sideLo) * 0.5, 0.25, 0.05, sideLo + lot.width * 0.5, 0.35, 0.19],
+      [(sideHi + bayLo) * 0.5, 0.25, 0.05, bayLo - sideHi, 0.35, 0.19],
+      [(bayHi + lot.width * 0.5) * 0.5, 0.25, 0.05, lot.width * 0.5 - bayHi, 0.35, 0.19],
+    ]),
+    batch(window, [[-1.73, 2.06, 0.02, 1.53, 1.47, 0.05], [-5.76, 1.95, 0.02, 0.88, 1.16, 0.05]]));
+  const innerFloor = interiorSurface(0x767a78, 0.82);
+  const innerWall = interiorSurface(0xb8beb6, 0.88);
+  const liftMat = interiorSurface(0xb2362c, 0.45, 0.4);
+  const benchMat = interiorSurface(0x4b5357, 0.52, 0.45);
+  const lamp = interiorLamp(0xf3f9ff, 0.9);
+  near.add(
+    batch(innerFloor, [[0, slab + 0.02, -lot.depth * 0.5, lot.width - wT * 2, 0.06, lot.depth - wT * 2]]),
+    batch(innerWall, [[0, slab + h - 0.16, -lot.depth * 0.5, lot.width - wT * 2, 0.08, lot.depth - wT * 2]]),
+    batch(liftMat, [[0.8, 1.55, -5.0, 0.3, 3.0, 0.3], [3.5, 1.55, -5.0, 0.3, 3.0, 0.3]]),
+    batch(benchMat, [[-3.7, 0.5, -lot.depth + 0.75, 4.2, 0.95, 0.86]]),
+    batch(lamp, [[2.1, slab + h - 0.28, -4.6, 1.8, 0.08, 0.3], [-3.2, slab + h - 0.28, -4.6, 1.6, 0.08, 0.3]]),
     batch(trim, [
-      [-1.73, 2.06, 0.214, 0.12, 1.5, 0.08], [-1.73, 2.07, 0.214, 1.53, 0.14, 0.08],
-      [5.81, 1.08, 0.24, 0.71, 0.46, 0.35], [-4.1, 1.17, 0.227, 0.09, 0.36, 0.11],
+      [-1.73, 2.06, 0.08, 0.12, 1.5, 0.08], [-1.73, 2.07, 0.08, 1.53, 0.14, 0.08],
+      [5.81, 1.08, 0.24, 0.71, 0.46, 0.35],
       [-6.3, 0.27, 1.6, 0.87, 0.39, 0.38],
     ]));
   const plate = sign('LATIGO REPAIR', 'TIRES  /  ALIGNMENT', '#334a4c', '#e0d2b1', 5.91, 0.88);
@@ -175,15 +201,35 @@ function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
 function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const stucco = townMasonry(3.45, 'stucco');
   stucco.color.setHex(F.cream);
-  const wood = finish(F.bark), trim = finish(F.white), window = finish(0x4e6263, 0.33);
-  const wallY = LATIGO_FRONTAGE.slabY + lot.wallHeight / 2;
-  group.add(batch(stucco, [...shell(lot), [0, wallY, -0.11, lot.width, lot.wallHeight, 0.22]], true),
+  const wood = finish(F.bark), trim = finish(F.white), window = interiorGlass(0x7c9899, 0.28);
+  const slab = LATIGO_FRONTAGE.slabY;
+  const wT = LATIGO_FRONTAGE.lots.cottage.walls;
+  const h = lot.wallHeight;
+  const dLo = 2.27 - 0.62;
+  const dHi = 2.27 + 0.62;
+  const frontPieces: Piece[] = [
+    [(-lot.width * 0.5 + dLo) * 0.5, slab + h * 0.5, -wT * 0.5, dLo + lot.width * 0.5, h, wT],
+    [2.27, slab + (2.22 + h) * 0.5, -wT * 0.5, 1.24, h - 2.22, wT],
+    [(dHi + lot.width * 0.5) * 0.5, slab + h * 0.5, -wT * 0.5, lot.width * 0.5 - dHi, h, wT],
+  ];
+  group.add(batch(stucco, [...shell(lot), ...frontPieces], true),
     top(lot, 'hip-roof', new THREE.MeshStandardMaterial({ ...surfaceMaps('tiles', 4, 2), color: F.red, roughness: 0.94 })),
-    batch(wood, [[2.27, 1.19, 0.07, 1.24, 2.19, 0.15], [2.29, 2.55, 0.79, 4.67, 0.22, 1.58], [4.49, 1.3, 1.48, 0.17, 2.46, 0.18]], true),
+    batch(wood, [[2.29, 2.55, 0.79, 4.67, 0.22, 1.58], [4.49, 1.3, 1.48, 0.17, 2.46, 0.18]], true),
     batch(trim, [[-2.15, 1.54, 0.037, 2.57, 1.55, 0.12], [-4.82, 1.48, 0.044, 1.15, 1.26, 0.14]]),
-    batch(window, [[-2.15, 1.54, 0.108, 2.38, 1.34, 0.064], [-4.82, 1.48, 0.126, 0.96, 1.07, 0.06]]));
-  near.add(batch(trim, [[-2.15, 1.54, 0.17, 0.11, 1.35, 0.07], [2.28, 1.23, 0.16, 0.88, 0.09, 0.084],
-    [-4.98, 0.52, 1.88, 0.14, 0.9, 0.15]]),
+    batch(window, [[-2.15, 1.54, 0.04, 2.38, 1.34, 0.04], [-4.82, 1.48, 0.04, 0.96, 1.07, 0.04]]));
+  const innerFloor = interiorSurface(0x9e8365, 0.74);
+  const innerWall = interiorSurface(0xd6cbb8, 0.88);
+  const sofaMat = interiorSurface(0x6c7c72, 0.9);
+  const lamp = interiorLamp(F.warm, 0.92);
+  near.add(
+    batch(innerFloor, [[0, slab + 0.02, -lot.depth * 0.5, lot.width - wT * 2, 0.06, lot.depth - wT * 2]]),
+    batch(innerWall, [
+      [0, slab + h - 0.14, -lot.depth * 0.5, lot.width - wT * 2, 0.08, lot.depth - wT * 2],
+      [-0.25, slab + h * 0.5, -4.8, 0.18, h - 0.2, 4.4],
+    ]),
+    batch(sofaMat, [[-3.4, 0.45, -5.3, 2.4, 0.85, 0.96], [3.2, 0.42, -5.6, 2.0, 0.55, 1.5]]),
+    batch(lamp, [[-2.4, slab + h - 0.24, -3.5, 0.8, 0.08, 0.28], [2.4, slab + h - 0.24, -3.5, 0.8, 0.08, 0.28]]),
+    batch(trim, [[-2.15, 1.54, 0.12, 0.11, 1.35, 0.07], [-4.98, 0.52, 1.88, 0.14, 0.9, 0.15]]),
     batch(finish(F.olive), [[-4.98, 1.0, 1.87, 0.47, 0.34, 0.5], [4.53, 0.31, 1.92, 0.45, 0.49, 0.52]]));
 }
 

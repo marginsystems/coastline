@@ -11,6 +11,7 @@ export function streetProps(world: World): SceneryPlacement[] {
   for (const block of world.blocks) {
     const building = block.streetBuilding;
     if (!building) continue;
+    if (building.model === 'brick-shop' || building.model === 'abandoned-building') continue;
     const { model, x, z, yaw, width } = building;
     spots.push({ model, x, z, yaw, width, y: 0 });
   }

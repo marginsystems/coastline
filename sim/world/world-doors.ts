@@ -1,10 +1,15 @@
 import { M } from '../dmath.ts';
 import type { SimEvent } from '../combat.ts';
 import { createDoorRegistry, doorPromptLabel, nearestDoor, triggerNearestDoor, type DoorDef, type DoorInput, type DoorRegistry, type ElevatorTarget } from './doors.ts';
+import { planGarageInterior, type GarageInteriorLayout } from './garage-interior.ts';
 import { GROCERY_STORE } from './grocery-store.ts';
 import { homeDoor, homeSolids, type HomeLayout } from './home-layout.ts';
 import { WARD, type Hospital } from './hospital.ts';
-import { planLatigoCoffeeInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
+import { planLatigoInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
+import { lifeguardCabinDoors, type LifeguardSpot } from './lifeguard.ts';
+import type { Knockable, LooseMotion } from './loose-props.ts';
+import type { SlopedRamp } from './roof-geometry.ts';
+import { planStandaloneInteriors, type StandaloneInterior } from './standalone-interiors.ts';
 import { STOREFRONT, type BuildingSolid, type Storefront } from './storefront.ts';
 import type { Block, WorldLayout } from './world.ts';
 
@@ -12,10 +17,15 @@ export interface WorldInteriorData {
   readonly doors: DoorRegistry;
   readonly homeSolids: ReadonlyMap<Block, readonly BuildingSolid[]>;
   readonly latigoCoffee: LatigoInteriorLayout | null;
+  readonly latigoInteriors: ReadonlyMap<Block, LatigoInteriorLayout>;
+  readonly garageInteriors: ReadonlyMap<Block, GarageInteriorLayout>;
+  readonly standaloneInteriors: ReadonlyMap<Block, StandaloneInterior>;
+  readonly interiorRamps: readonly SlopedRamp[];
 }
 
 export function buildWorldInteriors(
-  world: Pick<WorldLayout, 'blocks' | 'homes' | 'hospitals' | 'storefronts' | 'grocery'>,
+  world: Pick<WorldLayout, 'blocks' | 'index' | 'facades' | 'homes' | 'hospitals' | 'storefronts' | 'garages' | 'grocery'>,
+  extraDoors: readonly DoorInput[] = [],
 ): WorldInteriorData {
   const doors: DoorInput[] = [];
 
@@ -84,10 +94,28 @@ export function buildWorldInteriors(
     });
   }
 
-  const coffeeBlock = world.blocks.find((b) => b.openingLot?.use === 'coffee');
-  const latigoCoffee = coffeeBlock?.openingLot ? planLatigoCoffeeInterior(coffeeBlock.openingLot) : null;
-  if (latigoCoffee) {
-    doors.push(latigoCoffee.door);
+  const latigoInteriors = new Map<Block, LatigoInteriorLayout>();
+  let latigoCoffee: LatigoInteriorLayout | null = null;
+  for (const block of world.blocks) {
+    if (!block.openingLot) continue;
+    const plan = planLatigoInterior(block.openingLot);
+    latigoInteriors.set(block, plan);
+    if (block.openingLot.use === 'coffee') latigoCoffee = plan;
+    doors.push(...plan.doors);
+  }
+
+  const garageInteriors = new Map<Block, GarageInteriorLayout>();
+  world.garages.forEach((garage, idx) => {
+    const plan = planGarageInterior(garage, idx);
+    garageInteriors.set(garage.building, plan);
+    doors.push(...plan.doors);
+  });
+
+  const standaloneInteriors = planStandaloneInteriors(world);
+  const interiorRamps: SlopedRamp[] = [];
+  for (const plan of standaloneInteriors.values()) {
+    doors.push(...plan.doors);
+    interiorRamps.push(...plan.ramps);
   }
 
   const computedHomeSolids = new Map<Block, readonly BuildingSolid[]>();
@@ -98,15 +126,27 @@ export function buildWorldInteriors(
     homeIdx++;
   }
 
+  doors.push(...extraDoors);
+
   return {
     doors: createDoorRegistry(doors),
     homeSolids: computedHomeSolids,
     latigoCoffee,
+    latigoInteriors,
+    garageInteriors,
+    standaloneInteriors,
+    interiorRamps,
   };
 }
 
+export function attachStandDoors(registry: DoorRegistry, stands: readonly LifeguardSpot[]): DoorRegistry {
+  if (stands.length === 0) return registry;
+  const existing: DoorInput[] = registry.defs.map((d) => ({ ...d }));
+  return createDoorRegistry([...existing, ...lifeguardCabinDoors(stands)]);
+}
+
 export function interiorRoomFor(
-  world: Pick<WorldLayout, 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoCoffee'>,
+  world: Pick<WorldLayout, 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors'>,
   block: Block,
 ): { readonly solids: readonly BuildingSolid[] } | undefined {
   const sf = world.storefronts.get(block);
@@ -115,14 +155,25 @@ export function interiorRoomFor(
   if (hosp) return hosp;
   const home = world.homeSolids.get(block);
   if (home) return { solids: home };
-  if (block.openingLot?.use === 'coffee' && world.latigoCoffee) return world.latigoCoffee;
+  const latigo = world.latigoInteriors.get(block);
+  if (latigo) return latigo;
+  const garage = world.garageInteriors.get(block);
+  if (garage) return garage;
+  const standalone = world.standaloneInteriors.get(block);
+  if (standalone) return standalone;
   return block.brickEntry;
 }
 
-export function isDoorSkippedForStorefront(
+export function isDoorSkipped(
   storefronts: ReadonlyMap<Block, Storefront>,
+  looseMotions: ReadonlyMap<Knockable, LooseMotion> | undefined,
   door: DoorDef,
+  ignore?: unknown,
 ): boolean {
+  if (door.ownerProp) {
+    if (ignore && door.ownerProp === ignore) return true;
+    if (looseMotions?.has(door.ownerProp as Knockable)) return true;
+  }
   if (!door.storefrontId) return false;
   for (const sf of storefronts.values()) {
     if (sf.id === door.storefrontId) return sf.impact !== null;
@@ -130,25 +181,32 @@ export function isDoorSkippedForStorefront(
   return false;
 }
 
+export function isDoorSkippedForStorefront(
+  storefronts: ReadonlyMap<Block, Storefront>,
+  door: DoorDef,
+): boolean {
+  return isDoorSkipped(storefronts, undefined, door);
+}
+
 export function pickDoorPrompt(
-  world: Pick<WorldLayout, 'doors' | 'storefronts'>,
+  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
   p: { readonly x: number; readonly y: number; readonly z: number },
   vehicleDist: number | null,
 ): { readonly kind: 'door'; readonly label: string; readonly doorId: number } | null {
-  const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, (d) => isDoorSkippedForStorefront(world.storefronts, d));
+  const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, (d) => isDoorSkipped(world.storefronts, world.looseMotions, d));
   if (!hit) return null;
   if (vehicleDist !== null && vehicleDist < hit.dist) return null;
   return { kind: 'door', label: doorPromptLabel(hit.door, hit.state), doorId: hit.door.id };
 }
 
 export function tryInteractDoor(
-  world: Pick<WorldLayout, 'doors' | 'storefronts'>,
+  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
   p: { readonly x: number; readonly y: number; readonly z: number },
   vehicleDist: number | null,
   events: SimEvent[],
   onElevator?: (target: ElevatorTarget) => void,
 ): boolean {
-  const skip = (d: DoorDef) => isDoorSkippedForStorefront(world.storefronts, d);
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
   const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, skip);
   if (!hit || (vehicleDist !== null && vehicleDist < hit.dist)) return false;
   const triggered = triggerNearestDoor(world.doors, p.x, p.y, p.z, skip);
