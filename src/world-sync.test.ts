@@ -7,9 +7,10 @@ import { releaseFixture } from '../sim/world/detached.ts';
 import { knockLoose, LOOSE_PROPS } from '../sim/world/loose-props.ts';
 import { DT } from '../sim/clock.ts';
 import { buildWorld, stepBreakableProps } from '../sim/world/world.ts';
+import { stepDoors, toggleDoor } from '../sim/world/doors.ts';
 import { createLampFall } from '../sim/world/lamp-fall.ts';
 import { MALIBU } from '../sim/world/malibu.ts';
-import { encodePropState, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
+import { encodePropState, PROP_SYNC, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
 import { createWorldSync, WORLD_SYNC } from './world-sync.ts';
 
 function fakeNet(state: 'offline' | 'connecting' | 'online', accept = true) {
@@ -218,4 +219,46 @@ test('a pole broken while reconnecting is reported once the link is back', () =>
   net.state = 'online';
   sync.step();
   assert.equal(sent.length, 1);
+});
+
+test('doors sync live across peers, enforce sender reach and revision skip bounds, and snap on late join', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU), c = buildWorld(MALIBU);
+  const outA = fakeNet('online'), outB = fakeNet('online'), outC = fakeNet('online');
+  const syncA = createWorldSync(a, outA.net);
+  const syncB = createWorldSync(b, outB.net);
+  const syncC = createWorldSync(c, outC.net);
+  const door = a.doors.defs.find((d) => d.kind === 'hinged');
+  assert.ok(door);
+
+  toggleDoor(a.doors, door.id);
+  syncA.step();
+  const openEvent = outA.sent.shift();
+  assert.ok(openEvent && openEvent.k === 'prop');
+  assert.equal(syncB.handleEvent(openEvent, { x: door.x + WORLD_SYNC.senderReach + 5, z: door.z }), false);
+  const skipped = openEvent.p.slice();
+  skipped[3] = PROP_SYNC.maxSkip + 2;
+  assert.equal(syncB.handleEvent({ k: 'prop', p: skipped }, door), false);
+  assert.equal(syncB.handleEvent(openEvent, door), true);
+  assert.equal(syncB.handleEvent(openEvent, door), false);
+  assert.equal(b.doors.states[door.id]?.targetOpen, true);
+  assert.equal(b.doors.states[door.id]?.open, 0);
+  for (let i = 0; i < 60; i++) stepDoors(b.doors, DT);
+  assert.equal(b.doors.states[door.id]?.open, 1);
+  syncB.step();
+  assert.equal(outB.sent.length, 0);
+
+  const baselineProps = readPropStates(a).map(encodePropState);
+  assert.equal(syncC.handleBaseline({ layout: propLayout(a), props: baselineProps }), 1);
+  assert.equal(c.doors.states[door.id]?.targetOpen, true);
+  assert.equal(c.doors.states[door.id]?.open, 1);
+  assert.equal(c.doors.states[door.id]?.revision, 1);
+
+  toggleDoor(c.doors, door.id);
+  syncC.step();
+  const closeEvent = outC.sent.shift();
+  assert.ok(closeEvent && closeEvent.k === 'prop');
+  assert.equal(syncA.handleEvent(closeEvent, door), true);
+  assert.equal(syncB.handleEvent(closeEvent, door), true);
+  assert.equal(a.doors.states[door.id]?.targetOpen, false);
+  assert.equal(b.doors.states[door.id]?.revision, 2);
 });

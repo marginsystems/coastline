@@ -178,6 +178,35 @@ export function toggleDoor(registry: DoorRegistry, doorId: number): boolean | nu
   return state.targetOpen;
 }
 
+export function cloneDoorRegistry(registry: DoorRegistry): DoorRegistry {
+  return {
+    defs: registry.defs,
+    states: registry.states.map((s) => ({ open: s.open, targetOpen: s.targetOpen, revision: s.revision })),
+    cells: registry.cells,
+    byTag: registry.byTag,
+    version: registry.version,
+  };
+}
+
+export function applyDoorSync(
+  registry: DoorRegistry,
+  doorId: number,
+  targetOpen: boolean,
+  revision: number,
+  snap = false,
+): boolean {
+  const def = registry.defs[doorId];
+  const state = registry.states[doorId];
+  if (!def || !state || def.kind === 'elevator') return false;
+  if (revision < state.revision) return false;
+  if (revision === state.revision && (!targetOpen || state.targetOpen)) return false;
+  state.targetOpen = targetOpen;
+  state.revision = revision;
+  if (snap) state.open = targetOpen ? 1 : 0;
+  registry.version++;
+  return true;
+}
+
 export function setDoorOpen(registry: DoorRegistry, doorId: number, open: boolean, snap = false): boolean {
   const state = registry.states[doorId];
   if (!state) return false;
