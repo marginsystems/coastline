@@ -626,6 +626,7 @@ export class CharacterRig {
         armed: armedOnFoot,
         combatAim: combatStrafe || (armedOnFoot && (ads || reloading || speed < 0.25)),
         ads,
+        crouched: player.crouched,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0,
         kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);

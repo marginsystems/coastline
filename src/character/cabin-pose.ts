@@ -19,20 +19,21 @@ export interface CabinVehicle {
 }
 
 export const CABIN = {
-  stepOver: { R: [0.06, 0.56], L: [0.30, 0.78] },
-  ankle: 0.092, sillLift: 0.13, exitStepLift: 0.095, pedalHeight: 0.345,
+  entryStep: { R: [0.04, 0.48], L: [0.22, 0.7] },
+  exitStep: { R: [0.22, 0.68], L: [0.34, 0.78] },
+  ankle: 0.092, sillLift: 0.065, exitStepLift: 0.055, minSillY: 0.28, pedalHeight: 0.345,
   pedalX: 0.37, pedalZ: 0.385, footSpread: 0.12,
-  sillFootX: 0.82, sillFootZ: -0.02,
-  outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.16,
-  kneeHeight: 0.65, kneeZ: 0.72, exitKneeZ: 0.28, poleSpread: 0.17,
-  poleForward: 0.36, poleLift: 0.28, entryPoleLift: 0.14, swingOutTurn: 0.90, swingReach: 0.88,
-  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.35, entryHipStart: 0.24, hipLock: 0.84, exitHipFrom: 0.10, exitHipSpan: 0.62, exitTurn: 0.48, stepClearance: 0.068,
-  reachBend: 0.32, reachEnd: 0.25, release: 0.34, elbowOut: 0.52, elbowHeight: 0.64,
+  sillFootX: 0.94, entrySillZ: -0.28, exitSillZ: -0.44, entryCloseIn: 0.24,
+  outsideFootX: 1.4, outsideFootZ: -0.36, stagger: 0.14,
+  kneeHeight: 0.65, kneeZ: 0.72, exitKneeZ: 0.28, poleSpread: 0.14,
+  poleForward: 0.34, poleLift: 0.06, entryPoleLift: 0.05, swingOutTurn: 0.3, swingReach: 0.86,
+  hipZ: -0.22, hipHeight: 0.438, hipApproachZ: -0.35, entryHipStart: 0.18, hipLock: 0.8, exitHipFrom: 0.08, exitHipSpan: 0.44, exitTurn: 0.48, stepClearance: 0.068,
+  reachBend: 0.26, reachEnd: 0.25, release: 0.34, elbowOut: 0.52, elbowHeight: 0.64,
   wheelX: 0.365, wheelY: 0.745, wheelZ: 0.175, wheelRadius: 0.155, wheelGripFrom: 0.76,
-  doorPullFrom: 0.60, doorPullEnd: 0.82, exitDoorPushEnd: 0.38,
+  doorPullFrom: 0.62, doorPullEnd: 0.84, exitDoorPushEnd: 0.26,
   steerGain: 1.15, elbowSpread: 0.34, elbowZ: -0.2, elbowY: 0.52,
   kneeBlend: 0.19, exitBlend: 0.14, bodyScale: 0.86,
-  entryUpright: 0.22, entryRoofLean: 0.12, exitUpright: 0.38, exitRoofDuck: 0.12,
+  entryRoofDuck: 0.12, entryRoofLean: 0.08, exitRoofDuck: 0.09,
 } as const;
 
 export function createCabinPose(model: THREE.Object3D) {
@@ -112,26 +113,24 @@ export function createCabinPose(model: THREE.Object3D) {
       rightAxis.y = 0;
       if (rightAxis.lengthSq() > 1e-4) {
         rightAxis.normalize();
-        const sillPass = Math.sin(clamp((t - 0.14) / 0.68, 0, 1) * Math.PI);
+        const sillPass = Math.sin(clamp((t - 0.18) / 0.64, 0, 1) * Math.PI);
+        const share = 1 / spines.length;
         if (entering) {
-          const liftPitch = sillPass * CABIN.entryUpright;
+          const duckPitch = -sillPass * CABIN.entryRoofDuck;
           const inwardRoll = doorSide * sillPass * CABIN.entryRoofLean;
-          const share = 1 / spines.length;
           for (const bone of spines) {
-            if (Math.abs(liftPitch) > 1e-4) rotateBoneWorld(bone, rightAxis, liftPitch * share);
+            if (Math.abs(duckPitch) > 1e-4) rotateBoneWorld(bone, rightAxis, duckPitch * share);
             if (Math.abs(inwardRoll) > 1e-4) rotateBoneWorld(bone, carFwd, inwardRoll * share);
             bone.updateMatrixWorld(true);
           }
           if (headBone && sillPass > 1e-3) {
-            rotateBoneWorld(headBone, rightAxis, -sillPass * 0.08);
+            rotateBoneWorld(headBone, rightAxis, -sillPass * 0.06);
             headBone.updateMatrixWorld(true);
           }
         } else {
-          const riseLift = Math.sin(clamp(t, 0, 1) * Math.PI) * CABIN.exitUpright;
-          const duckAdjust = riseLift - sillPass * CABIN.exitRoofDuck;
-          const share = 1 / spines.length;
+          const duckPitch = -sillPass * CABIN.exitRoofDuck;
           for (const bone of spines) {
-            if (Math.abs(duckAdjust) > 1e-4) rotateBoneWorld(bone, rightAxis, duckAdjust * share);
+            if (Math.abs(duckPitch) > 1e-4) rotateBoneWorld(bone, rightAxis, duckPitch * share);
             bone.updateMatrixWorld(true);
           }
         }
@@ -139,10 +138,11 @@ export function createCabinPose(model: THREE.Object3D) {
     }
 
     const rigScale = model.parent ? model.parent.scale.y : 1;
+    const stepMap = exiting ? CABIN.exitStep : CABIN.entryStep;
     for (const side of FOOT_SIDES) {
       const sign = side === 'L' ? 1 : -1;
       const leg = legs[side];
-      const [from, end] = CABIN.stepOver[passenger ? side === 'L' ? 'R' : 'L' : side];
+      const [from, end] = stepMap[passenger ? side === 'L' ? 'R' : 'L' : side];
       const step = eased((t - from) / (end - from));
       const weight = exiting ? 1 : eased(t / CABIN.kneeBlend);
       const swingArc = Math.sin(step * Math.PI);
@@ -150,7 +150,7 @@ export function createCabinPose(model: THREE.Object3D) {
       rotation.copy(yaw);
       target.set(doorSide * CABIN.outsideFootX, CABIN.ankle, CABIN.outsideFootZ + sign * CABIN.stagger).applyQuaternion(yaw).add(origin);
       if (exiting) {
-        const toeOut = sign * POSE.footTurn * (1 - eased(step / CABIN.exitTurn)) + outTurn * 0.65;
+        const toeOut = sign * POSE.footTurn * (1 - eased(step / CABIN.exitTurn)) + outTurn * 0.5;
         rotation.multiply(parent.setFromAxisAngle(axis, toeOut));
         target.set(sign * POSE.stance, 0, sign * POSE.stagger - POSE.ankleBehind).applyQuaternion(yaw);
         target.x += mode.exitX;
@@ -158,11 +158,18 @@ export function createCabinPose(model: THREE.Object3D) {
         const floor = ground ? soleSurface(ground, mode.exitY, target.x, target.z, rotation) : mode.exitY;
         target.y = floor + CABIN.ankle;
       } else if (entering) {
-        rotation.multiply(parent.setFromAxisAngle(axis, outTurn * 0.65));
-        target.y = mode.doorY + CABIN.ankle;
+        rotation.multiply(parent.setFromAxisAngle(axis, -doorSide * Math.PI * 0.5 * (1 - step) + outTurn * 0.45));
+        const closeIn = doorSide * CABIN.entryCloseIn * eased(t / 0.28);
+        target.set(-doorSide * POSE.ankleBehind - closeIn, 0, sign * POSE.stance).applyQuaternion(yaw);
+        target.x += mode.doorX;
+        target.z += mode.doorZ;
+        const floor = ground ? soleSurface(ground, mode.doorY, target.x, target.z, rotation) : mode.doorY;
+        target.y = floor + CABIN.ankle;
       }
       pedal.set(seat * seatLayout.pedalX + sign * CABIN.footSpread, seatLayout.pedalY, seatLayout.pedalZ).applyQuaternion(yaw).add(origin);
-      via.set(doorSide * CABIN.sillFootX + sign * 0.08, Math.max(target.y, pedal.y) - origin.y + (exiting ? CABIN.exitStepLift : CABIN.sillLift), CABIN.sillFootZ + sign * 0.06).applyQuaternion(yaw).add(origin);
+      const sillZ = (exiting ? CABIN.exitSillZ : CABIN.entrySillZ) + sign * 0.05;
+      const sillY = Math.max(CABIN.minSillY, target.y - origin.y + (exiting ? CABIN.exitStepLift : CABIN.sillLift));
+      via.set(doorSide * CABIN.sillFootX + sign * 0.06, sillY, sillZ).applyQuaternion(yaw).add(origin);
       const inv = 1 - step;
       target.set(
         inv * inv * target.x + 2 * inv * step * via.x + step * step * pedal.x,
@@ -211,9 +218,9 @@ export function createCabinPose(model: THREE.Object3D) {
           if (mode.progress < CABIN.exitDoorPushEnd) {
             const pushW = Math.sin(clamp(mode.progress / CABIN.exitDoorPushEnd, 0, 1) * Math.PI);
             const doorPt = doorHandle(driverDoorTarget(mode, car));
-            target.set(doorSide * (doorPt.x - 0.14), doorPt.y - 0.08, doorPt.z + 0.08).applyQuaternion(yaw).add(origin);
-            pole.set(seat * seatLayout.wheelX + doorSide * 0.22, seatLayout.wheelY - 0.22, seatLayout.wheelZ - 0.37).applyQuaternion(yaw).add(origin);
-            twoBoneIK(arms[side], target, pole, pushW * 0.85);
+            target.set(doorSide * (doorPt.x - 0.16), doorPt.y + 0.04, doorPt.z + 0.06).applyQuaternion(yaw).add(origin);
+            pole.set(seat * seatLayout.wheelX + doorSide * 0.22, seatLayout.wheelY - 0.18, seatLayout.wheelZ - 0.34).applyQuaternion(yaw).add(origin);
+            twoBoneIK(arms[side], target, pole, pushW * 0.55);
           }
         } else if (entering && isDoorArm && t > CABIN.doorPullFrom && t < CABIN.doorPullEnd) {
           const pullW = Math.sin(clamp((t - CABIN.doorPullFrom) / (CABIN.doorPullEnd - CABIN.doorPullFrom), 0, 1) * Math.PI);

@@ -93,6 +93,7 @@ interface LookInput {
   readonly armed: boolean;
   readonly combatAim: boolean;
   readonly ads: boolean;
+  readonly crouched?: boolean;
   readonly reload: number;
   readonly kick: number;
 }
@@ -101,15 +102,20 @@ export function createChestAim(chest?: THREE.Bone | null) {
   const yaw = motionSpring(), pitch = motionSpring();
   const up = new THREE.Vector3(0, 1, 0);
   const rightAxis = new THREE.Vector3();
+  const fwdAxis = new THREE.Vector3();
   const current = new THREE.Quaternion(), target = new THREE.Quaternion();
   const axis = new THREE.Vector3(), angles = new THREE.Euler(0, 0, 0, 'YXZ');
   const restLeft = new THREE.Vector3(1, 0, 0);
+  const restUp = new THREE.Vector3(0, 1, 0);
   if (chest) {
     chest.updateWorldMatrix(true, false);
-    restLeft.applyQuaternion(chest.getWorldQuaternion(current).invert());
+    const invChest = chest.getWorldQuaternion(current).invert();
+    restLeft.applyQuaternion(invChest);
+    restUp.applyQuaternion(invChest);
   }
   const chestSide = new THREE.Vector3();
-  let blend = 0, combatBlend = 0;
+  const chestUp = new THREE.Vector3();
+  let blend = 0, combatBlend = 0, standBlend = 0;
 
   function orientBoneToward(end: THREE.Bone, bones: readonly THREE.Bone[], limit: number, weight: number, neck = false): void {
     if (weight < 0.001) return;
@@ -134,6 +140,8 @@ export function createChestAim(chest?: THREE.Bone | null) {
       const k = input.snap ? 1 : approach(C.blendRate, dt);
       blend += ((input.active ? input.influence ?? 1 : 0) - blend) * k;
       combatBlend += ((input.active && input.combatAim ? 1 : 0) - combatBlend) * k;
+      const sk = input.snap ? 1 : approach(6, dt);
+      standBlend += ((input.active && input.armed && !input.crouched ? 1 : 0) - standBlend) * sk;
       if (input.snap || !input.active) {
         yaw.reset(input.yaw);
         pitch.reset(input.pitch);
@@ -157,10 +165,30 @@ export function createChestAim(chest?: THREE.Bone | null) {
         }
         const spinePitch = (elevation * C.spinePitchShare + input.kick * 0.45) * combatBlend;
         rightAxis.set(-Math.cos(facing), 0, Math.sin(facing));
+        fwdAxis.set(Math.sin(facing), 0, Math.cos(facing));
         const share = 1 / spines.length;
         for (const bone of spines) {
           if (Math.abs(spineYaw) > 1e-4) rotateBoneWorld(bone, up, spineYaw * share);
-          if (Math.abs(spinePitch) > 1e-4) rotateBoneWorld(bone, rightAxis, spinePitch * share);
+          bone.updateMatrixWorld(true);
+        }
+        let hunchFix = 0;
+        let rollFix = 0;
+        if (top && chest && standBlend > 0.005) {
+          top.updateWorldMatrix(true, false);
+          chestUp.copy(restUp).applyQuaternion(top.getWorldQuaternion(current));
+          const upY = Math.max(0.15, chestUp.y);
+          const curFwd = Math.atan2(chestUp.dot(fwdAxis), upY);
+          const curRoll = Math.atan2(chestUp.dot(rightAxis), upY);
+          const uprightGate = 1 - THREE.MathUtils.smoothstep(curFwd, 0.45, 0.72);
+          const maxLean = input.ads ? 0.06 : 0.1;
+          const levelW = (input.ads ? 0.92 : 0.72) * combatBlend * standBlend * uprightGate;
+          if (curFwd > maxLean) hunchFix = THREE.MathUtils.clamp((curFwd - maxLean) * levelW, 0, 0.42);
+          rollFix = THREE.MathUtils.clamp(-curRoll * levelW, -0.45, 0.45);
+        }
+        const totalPitch = spinePitch + hunchFix;
+        for (const bone of spines) {
+          if (Math.abs(totalPitch) > 1e-4) rotateBoneWorld(bone, rightAxis, totalPitch * share);
+          if (Math.abs(rollFix) > 1e-4) rotateBoneWorld(bone, fwdAxis, rollFix * share);
           bone.updateMatrixWorld(true);
         }
       }

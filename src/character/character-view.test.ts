@@ -672,3 +672,31 @@ test('ADS keeps the rifle clear of the head across standing, crouching, pitch an
     assert.equal(headClip, 0, `${item.label} clipped ${headClip} head vertices`);
   }
 });
+
+test('standing ADS keeps the upper spine upright and shoulders level across idle and strafing', async () => {
+  const { player, frame, bone } = await character();
+  const chest = bone('DEF-spine003');
+  const restUp = new THREE.Vector3(0, 1, 0).applyQuaternion(chest.getWorldQuaternion(new THREE.Quaternion()).invert());
+  const up = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const cases = [
+    { label: 'stand', vx: 0, vz: 0, wishing: false },
+    { label: 'walk fwd', vx: 0, vz: 2.1, wishing: true },
+    { label: 'strafe right', vx: -2.1, vz: 0, wishing: true },
+    { label: 'strafe left', vx: 2.1, vz: 0, wishing: true },
+    { label: 'walk back', vx: 0, vz: -2.1, wishing: true },
+  ] as const;
+  for (const c of cases) {
+    Object.assign(player, { x: 0, y: 0, z: 0, vx: c.vx, vz: c.vz, yaw: 0, pitch: 0, crouched: false, wishing: c.wishing, grounded: true });
+    for (let i = 0; i < 40; i++) {
+      player.x += c.vx / 60;
+      player.z += c.vz / 60;
+      frame({ ads: true, weapon: 'ar', ground: () => 0 });
+    }
+    up.copy(restUp).applyQuaternion(chest.getWorldQuaternion(q));
+    const fwdPitch = Math.atan2(up.z, Math.max(0.1, up.y));
+    const sideRoll = Math.atan2(-up.x, Math.max(0.1, up.y));
+    assert.ok(Math.abs(fwdPitch) < 0.18, `${c.label} ADS spine pitch out of upright range: ${fwdPitch}`);
+    assert.ok(Math.abs(sideRoll) < 0.12, `${c.label} ADS shoulder roll too large: ${sideRoll}`);
+  }
+});

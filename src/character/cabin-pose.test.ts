@@ -1,9 +1,9 @@
-import { stepVehicleTransition } from '../../sim/boarding.ts';
+import { beginBoarding, stepVehicleTransition } from '../../sim/boarding.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Scene, SkinnedMesh, Vector3 } from 'three';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
-import { driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createWorld } from '../../sim/world.ts';
 import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
 import { groundProbeFor } from './ground-probe.ts';
@@ -135,4 +135,57 @@ test('leaving a parked coupe plants the driver’s first step directly on the Ma
       assert.ok(plant.distanceTo(point) < 0.014, [hz, i, plant.distanceTo(point)].join(' '));
     }
   }
+});
+
+test('car exit and entry keep both feet tucked close to the hips without wide splits or frog knees', async () => {
+  const assets = await loadCharacterAssetsFromDisk();
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.yaw = 0;
+  vehicle.air.y = 0;
+  const flat = { ...world, groundAt: () => 0, blockedAt: () => null, isDeepWater: () => false };
+  const seat = driverSeatWorld(vehicle);
+  const door = driverDoorWorld(vehicle, flat);
+  const rig = new CharacterRig(assets, new Scene());
+  const footL = rig.root.getObjectByName('DEF-footL');
+  const footR = rig.root.getObjectByName('DEF-footR');
+  const shinL = rig.root.getObjectByName('DEF-shinL');
+  const hips = rig.root.getObjectByName('DEF-hips');
+  assert.ok(footL && footR && shinL && hips);
+  const a = new Vector3(), b = new Vector3(), h = new Vector3(), k = new Vector3();
+
+  const player = createPlayerState(seat.x, 0, seat.z, 0);
+  player.mode = { kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: MOVE.exitSeconds, exitX: door.x, exitY: 0, exitZ: door.z };
+  let maxExitSpan = 0;
+  for (let i = 0; i < 75 && player.mode.kind === 'exiting-vehicle'; i++) {
+    stepVehicleTransition(1, player, [vehicle], flat, 1 / 60, []);
+    rig.update({ dt: 1 / 60, player, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: () => 0 });
+    rig.root.updateMatrixWorld(true);
+    footL.getWorldPosition(a);
+    footR.getWorldPosition(b);
+    hips.getWorldPosition(h);
+    shinL.getWorldPosition(k);
+    maxExitSpan = Math.max(maxExitSpan, Math.hypot(a.x - b.x, a.z - b.z));
+    assert.ok(k.y < h.y + 0.26, `exit knee too high ${k.y - h.y}`);
+  }
+  assert.ok(maxExitSpan < 0.72, `exit foot spread too wide ${maxExitSpan}`);
+
+  vehicle.driverId = null;
+  vehicle.doorHold = 1;
+  const entrant = createPlayerState(door.x, 0, door.z, -Math.PI * 0.5);
+  assert.ok(beginBoarding(1, entrant, vehicle, [vehicle], flat, 0));
+  let maxEnterSpan = 0;
+  for (let i = 0; i < 120 && entrant.mode.kind === 'entering-vehicle'; i++) {
+    stepVehicleTransition(1, entrant, [vehicle], flat, 1 / 60, []);
+    rig.update({ dt: 1 / 60, player: entrant, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: () => 0 });
+    rig.root.updateMatrixWorld(true);
+    footL.getWorldPosition(a);
+    footR.getWorldPosition(b);
+    hips.getWorldPosition(h);
+    shinL.getWorldPosition(k);
+    maxEnterSpan = Math.max(maxEnterSpan, Math.hypot(a.x - b.x, a.z - b.z));
+    assert.ok(k.y < h.y + 0.16, `entry knee too high ${k.y - h.y}`);
+  }
+  assert.ok(maxEnterSpan < 0.56, `entry foot spread too wide ${maxEnterSpan}`);
 });

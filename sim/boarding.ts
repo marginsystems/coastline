@@ -25,7 +25,7 @@ export const BOARDING = {
   exitSlideStart: 0.24,
   exitDriverSideMinLateral: 0.5,
   exitRoofHeightDelta: 0.9,
-  exitClearArcAft: 0.3,
+  exitClearArcAft: 0.24,
   exitGroundedFrom: 0.84,
   exitYawAccel: 1.4,
   exitCarryVel: 0.18,
