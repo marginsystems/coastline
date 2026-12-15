@@ -12,9 +12,9 @@ export type PlayerVehicleId = 'coupe' | 'gt' | 'suv' | 'supercar';
 
 export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 'suv', 'supercar'];
 
-export type SpecialVehicleId = 'jet' | 'cart' | 'banana' | 'duck';
+export type SpecialVehicleId = 'jet' | 'ufo' | 'cart' | 'banana' | 'duck';
 
-export const SPECIAL_VEHICLE_IDS: readonly SpecialVehicleId[] = ['jet', 'cart', 'banana', 'duck'];
+export const SPECIAL_VEHICLE_IDS: readonly SpecialVehicleId[] = ['jet', 'ufo', 'cart', 'banana', 'duck'];
 
 export type HeroVehicleId = PlayerVehicleId | SpecialVehicleId;
 
@@ -25,6 +25,7 @@ export interface SpecialVehicleDef {
   readonly tagline: string;
   readonly defaultPaint: string;
   readonly maxHp: number;
+  readonly enginePitchScale: number;
   readonly hoodMount: readonly [number, number, number];
 }
 
@@ -36,7 +37,18 @@ export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
     tagline: 'Hold W to roll, Space to lift off and climb, C to dive, Shift for afterburner, F mid-air to skydive',
     defaultPaint: 'white',
     maxHp: 460,
+    enginePitchScale: 1.85,
     hoodMount: [0, 1.38, 1.45],
+  },
+  ufo: {
+    id: 'ufo',
+    name: 'Malibu Saucer UFO',
+    category: 'VTOL SAUCER',
+    tagline: 'Anti-gravity flying saucer: Space hover up, C descend, Shift warp surge, hovers over roads and ocean',
+    defaultPaint: 'silver',
+    maxHp: 520,
+    enginePitchScale: 2.15,
+    hoodMount: [0, 1.52, 1.25],
   },
   cart: {
     id: 'cart',
@@ -45,6 +57,7 @@ export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
     tagline: 'Twin-rocket supermarket basket with rogue caster wheels and zero regard for physics',
     defaultPaint: 'red',
     maxHp: 260,
+    enginePitchScale: 1.55,
     hoodMount: [0, 1.18, 0.35],
   },
   banana: {
@@ -54,6 +67,7 @@ export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
     tagline: 'Giant aerodynamic potassium cruiser engineered for buttery peel drifts down PCH',
     defaultPaint: 'cream',
     maxHp: 320,
+    enginePitchScale: 1.16,
     hoodMount: [0, 1.12, 0.95],
   },
   duck: {
@@ -63,9 +77,56 @@ export const SPECIAL_VEHICLES: Record<SpecialVehicleId, SpecialVehicleDef> = {
     tagline: 'Giant sunglasses-wearing rubber duck that drives on roads and floats across Malibu ocean water',
     defaultPaint: 'cream',
     maxHp: 440,
+    enginePitchScale: 0.88,
     hoodMount: [0, 1.68, 0.72],
   },
 };
+
+export interface VehicleSeatLayout {
+  readonly centered: boolean;
+  readonly seatX: number;
+  readonly seatY: number;
+  readonly seatZ: number;
+  readonly hipHeight: number;
+  readonly hipZ: number;
+  readonly wheelX: number;
+  readonly wheelY: number;
+  readonly wheelZ: number;
+  readonly pedalX: number;
+  readonly pedalY: number;
+  readonly pedalZ: number;
+}
+
+const DEFAULT_SEAT: VehicleSeatLayout = {
+  centered: false,
+  seatX: 0.42,
+  seatY: 0,
+  seatZ: 0.05,
+  hipHeight: 0.438,
+  hipZ: -0.22,
+  wheelX: 0.365,
+  wheelY: 0.745,
+  wheelZ: 0.175,
+  pedalX: 0.37,
+  pedalY: 0.345,
+  pedalZ: 0.385,
+} as const;
+
+export const VEHICLE_SEATS: Readonly<Partial<Record<VehicleKind, VehicleSeatLayout>>> = {
+  jet: { centered: true, seatX: 0, seatY: 0.34, seatZ: 0.58, hipHeight: 0.76, hipZ: 0.48, wheelX: 0, wheelY: 1.04, wheelZ: 0.92, pedalX: 0, pedalY: 0.66, pedalZ: 1.08 },
+  ufo: { centered: true, seatX: 0, seatY: 0.48, seatZ: 0, hipHeight: 0.92, hipZ: -0.1, wheelX: 0, wheelY: 1.22, wheelZ: 0.34, pedalX: 0, pedalY: 0.82, pedalZ: 0.48 },
+  cart: { centered: true, seatX: 0, seatY: 0.22, seatZ: -0.05, hipHeight: 0.62, hipZ: -0.15, wheelX: 0, wheelY: 0.94, wheelZ: 0.34, pedalX: 0, pedalY: 0.52, pedalZ: 0.45 },
+  banana: { centered: true, seatX: 0, seatY: 0.14, seatZ: -0.08, hipHeight: 0.56, hipZ: -0.2, wheelX: 0, wheelY: 0.86, wheelZ: 0.24, pedalX: 0, pedalY: 0.46, pedalZ: 0.46 },
+  duck: { centered: true, seatX: 0, seatY: 0.68, seatZ: -0.15, hipHeight: 1.18, hipZ: -0.22, wheelX: 0, wheelY: 1.48, wheelZ: 0.22, pedalX: 0, pedalY: 1.02, pedalZ: 0.36 },
+} as const;
+
+export function vehicleSeatLayout(kind: VehicleKind | undefined): VehicleSeatLayout {
+  return (kind ? VEHICLE_SEATS[kind] : undefined) ?? DEFAULT_SEAT;
+}
+
+export function isFlyingVehicleKind(kind: VehicleKind | undefined): boolean {
+  return kind === 'jet' || kind === 'ufo';
+}
 
 export const VEHICLE_COLLECTION = {
   storageKey: 'coastline:garage-vehicles:v1',
@@ -273,6 +334,17 @@ export const STREET_VEHICLE_TUNES = {
     brakeScale: 0.96,
     boostScale: 1.12,
   },
+  ufo: {
+    id: 'street',
+    name: 'Street',
+    accelScale: 1.45,
+    gripScale: 1.18,
+    slideGripScale: 1.05,
+    lateralLimitScale: 1.12,
+    driftYawScale: 1.0,
+    brakeScale: 1.25,
+    boostScale: 1.38,
+  },
 } as const satisfies Record<Exclude<VehicleKind, PlayerVehicleId>, CarTune>;
 
 export interface VehicleCollectionState {
@@ -440,6 +512,7 @@ const VEHICLE_STOCK_TUNES: Record<VehicleKind, CarTune> = {
   cart: STREET_VEHICLE_TUNES.cart,
   banana: STREET_VEHICLE_TUNES.banana,
   duck: STREET_VEHICLE_TUNES.duck,
+  ufo: STREET_VEHICLE_TUNES.ufo,
 };
 
 export function vehicleStockTune(kind: VehicleKind): CarTune {

@@ -33,6 +33,7 @@ const VEHICLE_LABELS: Readonly<Record<VehicleKind, string>> = {
   cart: 'Turbo Shopping Cart',
   banana: 'Malibu Banana Mobile',
   duck: 'S.S. Quack',
+  ufo: 'Malibu Saucer UFO',
 };
 
 export function vehicleRamLabel(kind: VehicleKind | undefined): string {

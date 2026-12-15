@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import { clamp, lerp } from '../../sim/math.ts';
 import type { PlayerMode } from '../../sim/player.ts';
+import { vehicleSeatLayout } from '../../sim/vehicle-catalog.ts';
 import { VEHICLE_SIM } from '../../sim/vehicles.ts';
+import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import { doorHandle, driverDoorTarget, type DoorCarPose } from '../world/car-door.ts';
 import { legOf, soleSurface, type GroundProbe } from './foot-plant.ts';
 import { POSE } from './stride-pose.ts';
@@ -11,6 +13,7 @@ import { parentWorldQuaternionInverse, rotateBoneWorld, twoBoneIK, type ArmsBySi
 
 export interface CabinVehicle {
   readonly id: number;
+  readonly kind?: VehicleKind;
   readonly car: DoorCarPose;
   readonly air: { readonly y: number };
 }
@@ -54,7 +57,9 @@ export function createCabinPose(model: THREE.Object3D) {
   return (mode: PlayerMode, vehicle: CabinVehicle | undefined, hips: THREE.Bone | null, arms: ArmsBySide | null, steer: number, ground: GroundProbe | null, passenger = false) => {
     if (!vehicle || !hips || !('vehicleId' in mode) || vehicle.id !== mode.vehicleId) return;
     const car = vehicle.car;
-    const seat = passenger ? -1 : 1;
+    const seatLayout = vehicleSeatLayout(vehicle.kind);
+    const seat = seatLayout.centered ? 0 : passenger ? -1 : 1;
+    const doorSide = passenger ? -1 : 1;
     const exiting = mode.kind === 'exiting-vehicle';
     const entering = mode.kind === 'entering-vehicle';
     if (entering && mode.phase !== 'board') return;
@@ -67,12 +72,12 @@ export function createCabinPose(model: THREE.Object3D) {
     yaw.setFromAxisAngle(axis, car.yaw);
     if (entering && arms && !mode.open && board < CABIN.release) {
       const offset = doorHandle(driverDoorTarget(mode, car));
-      target.set(seat * offset.x, offset.y, offset.z).applyQuaternion(yaw).add(origin);
-      pole.set(seat * VEHICLE_SIM.doorLocalX, CABIN.elbowHeight, VEHICLE_SIM.doorLocalZ + CABIN.elbowOut).applyQuaternion(yaw).add(origin);
+      target.set(doorSide * offset.x, offset.y, offset.z).applyQuaternion(yaw).add(origin);
+      pole.set(doorSide * VEHICLE_SIM.doorLocalX, CABIN.elbowHeight, VEHICLE_SIM.doorLocalZ + CABIN.elbowOut).applyQuaternion(yaw).add(origin);
       const grip = eased(board / BOARDING.openFrom) * eased((CABIN.release - board) / (CABIN.release - CABIN.reachEnd));
       if (waist instanceof THREE.Bone) {
         const bend = eased(board / BOARDING.openFrom) * eased((CABIN.reachEnd - board) / (CABIN.reachEnd - BOARDING.openFrom));
-        rotateBoneWorld(waist, hip.set(0, 0, 1).applyQuaternion(yaw), seat * CABIN.reachBend * bend);
+        rotateBoneWorld(waist, hip.set(0, 0, 1).applyQuaternion(yaw), doorSide * CABIN.reachBend * bend);
         waist.updateMatrixWorld(true);
       }
       twoBoneIK(passenger ? arms.R : arms.L, target, pole, grip);
@@ -81,8 +86,9 @@ export function createCabinPose(model: THREE.Object3D) {
     const blend = exiting ? eased((t - CABIN.exitHipFrom) / CABIN.exitHipSpan) : eased(t / CABIN.hipLock);
     hips.getWorldPosition(hip);
     target.copy(hip).sub(origin).applyAxisAngle(axis, -car.yaw);
-    target.z = lerp(target.z, lerp(CABIN.hipApproachZ, CABIN.hipZ, t), blend);
-    target.y = lerp(target.y, CABIN.hipHeight, blend);
+    if (seatLayout.centered) target.x = lerp(target.x, seatLayout.seatX, blend);
+    target.z = lerp(target.z, lerp(CABIN.hipApproachZ, seatLayout.hipZ, t), blend);
+    target.y = lerp(target.y, seatLayout.hipHeight, blend);
     target.applyQuaternion(yaw).add(origin);
     if (hips.parent) hips.position.copy(hips.parent.worldToLocal(target));
     hips.updateMatrixWorld(true);
@@ -95,9 +101,9 @@ export function createCabinPose(model: THREE.Object3D) {
       const step = eased((t - from) / (end - from));
       const weight = exiting ? 1 : eased(t / CABIN.kneeBlend);
       const swingArc = Math.sin(step * Math.PI);
-      const outTurn = seat * CABIN.swingOutTurn * swingArc;
+      const outTurn = doorSide * CABIN.swingOutTurn * swingArc;
       rotation.copy(yaw);
-      target.set(seat * CABIN.outsideFootX, CABIN.ankle, CABIN.outsideFootZ + sign * CABIN.stagger).applyQuaternion(yaw).add(origin);
+      target.set(doorSide * CABIN.outsideFootX, CABIN.ankle, CABIN.outsideFootZ + sign * CABIN.stagger).applyQuaternion(yaw).add(origin);
       if (exiting) {
         const toeOut = sign * POSE.footTurn * (1 - eased(step / CABIN.exitTurn)) + outTurn * 0.65;
         rotation.multiply(parent.setFromAxisAngle(axis, toeOut));
@@ -110,8 +116,8 @@ export function createCabinPose(model: THREE.Object3D) {
         rotation.multiply(parent.setFromAxisAngle(axis, outTurn * 0.65));
         target.y = mode.doorY + CABIN.ankle;
       }
-      pedal.set(seat * CABIN.pedalX + sign * CABIN.footSpread, CABIN.pedalHeight, CABIN.pedalZ).applyQuaternion(yaw).add(origin);
-      via.set(seat * CABIN.sillFootX + sign * 0.08, Math.max(target.y, pedal.y) - origin.y + (exiting ? CABIN.exitStepLift : CABIN.sillLift), CABIN.sillFootZ + sign * 0.06).applyQuaternion(yaw).add(origin);
+      pedal.set(seat * seatLayout.pedalX + sign * CABIN.footSpread, seatLayout.pedalY, seatLayout.pedalZ).applyQuaternion(yaw).add(origin);
+      via.set(doorSide * CABIN.sillFootX + sign * 0.08, Math.max(target.y, pedal.y) - origin.y + (exiting ? CABIN.exitStepLift : CABIN.sillLift), CABIN.sillFootZ + sign * 0.06).applyQuaternion(yaw).add(origin);
       const inv = 1 - step;
       target.set(
         inv * inv * target.x + 2 * inv * step * via.x + step * step * pedal.x,
@@ -154,9 +160,9 @@ export function createCabinPose(model: THREE.Object3D) {
 
       if (arms && t > CABIN.wheelGripFrom) {
         const angle = steer * CABIN.steerGain;
-        target.set(seat * CABIN.wheelX + sign * CABIN.wheelRadius * Math.cos(angle),
-          passenger ? 0.58 : CABIN.wheelY + sign * CABIN.wheelRadius * Math.sin(angle), passenger ? 0.06 : CABIN.wheelZ).applyQuaternion(yaw).add(origin);
-        pole.set(seat * CABIN.wheelX + sign * CABIN.elbowSpread, CABIN.elbowY, CABIN.elbowZ).applyQuaternion(yaw).add(origin);
+        target.set(seat * seatLayout.wheelX + sign * CABIN.wheelRadius * Math.cos(angle),
+          passenger ? 0.58 : seatLayout.wheelY + sign * CABIN.wheelRadius * Math.sin(angle), passenger ? 0.06 : seatLayout.wheelZ).applyQuaternion(yaw).add(origin);
+        pole.set(seat * seatLayout.wheelX + sign * CABIN.elbowSpread, seatLayout.wheelY - 0.22, seatLayout.wheelZ - 0.37).applyQuaternion(yaw).add(origin);
         twoBoneIK(arms[side], target, pole, eased((t - CABIN.wheelGripFrom) / (1 - CABIN.wheelGripFrom)));
       }
     }

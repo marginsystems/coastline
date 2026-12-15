@@ -44,8 +44,28 @@ export function eased(t: number): number {
 }
 
 export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehicles: readonly Vehicle[], world: World, buttons: number): boolean {
-  if (v.delivery || !p.alive || !p.grounded || p.swimming || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
-    || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;
+  if (v.delivery || !p.alive || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
+    || v.car.speed > VEHICLE_SIM.boardSpeedLimit) return false;
+  const quickWaterOrHover = (v.kind === 'duck' && p.swimming)
+    || (v.kind === 'ufo' && (p.swimming || v.air.y - world.groundAt(v.car.x, v.car.z) > 0.5));
+  if (quickWaterOrHover) {
+    if (span(p, v.car) > VEHICLE_SIM.enterRadius + 0.8 || Math.abs(v.air.y - p.y) > 3.8) return false;
+    v.driverId = actorId;
+    const seat = driverSeatWorld(v);
+    p.x = seat.x;
+    p.y = seat.y;
+    p.z = seat.z;
+    p.vx = p.vy = p.vz = 0;
+    p.yaw = v.car.yaw;
+    p.pitch = 0;
+    p.swimming = false;
+    p.chute = 'none';
+    p.sliding = p.crouched = p.sprinting = false;
+    p.height = MOVE.standHeight;
+    p.mode = { kind: 'driving', vehicleId: v.id };
+    return true;
+  }
+  if (!p.grounded || p.swimming || v.air.airborne || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;
   const door = driverDoorWorld(v, world);
   const path = doorRoute(p, door, v, vehicles, world);
   if (!path) return false;

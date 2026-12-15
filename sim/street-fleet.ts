@@ -23,6 +23,7 @@ const FLEET = {
     cart: 'Turbo Shopping Cart',
     banana: 'Malibu Banana Mobile',
     duck: 'S.S. Quack',
+    ufo: 'Malibu Saucer UFO',
   },
 } as const;
 

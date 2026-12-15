@@ -9,12 +9,15 @@ import { contactShadowTexture } from './textures.ts';
 
 export const SPECIAL_LOOK = {
   jetShadow: [4.8, 7.6] as readonly [number, number],
+  ufoShadow: [4.4, 4.4] as readonly [number, number],
   cartShadow: [1.8, 2.7] as readonly [number, number],
   bananaShadow: [2.4, 5.8] as readonly [number, number],
   duckShadow: [2.9, 5.1] as readonly [number, number],
   shadowY: 0.02,
   shadowOpacity: 0.72,
   flamePulseHz: 42,
+  ufoSpinRate: 2.2,
+  vaporMinSpeed: 54,
   gearRetractRate: 7.5,
   gearRetractLift: 0.34,
   steerAngle: 0.56,
@@ -49,6 +52,9 @@ interface BuildResult {
   readonly paintMats: THREE.MeshStandardMaterial[];
   readonly navLights: THREE.MeshStandardMaterial[];
   readonly gearGroup?: THREE.Group;
+  readonly spinRing?: THREE.Group;
+  readonly tractorBeam?: THREE.Mesh;
+  readonly wingVapors?: THREE.Mesh[];
   readonly shadowSize: readonly [number, number];
   readonly glowPos: readonly [number, number, number];
   readonly glowColor: number;
@@ -225,6 +231,23 @@ function buildJet(): BuildResult {
     { x: -1.05, z: -0.85, rear: true },
   ];
   const flames = [makeFlame(chassis, 0, 0.88, -2.74, 0.34, 2.6, 0xff6b2b, 0x7dd3fc)];
+  const vaporGeo = new THREE.ConeGeometry(0.055, 3.8, 8, 1, true);
+  vaporGeo.translate(0, -1.9, 0);
+  vaporGeo.rotateX(Math.PI * 0.5);
+  const vaporMat = new THREE.MeshBasicMaterial({
+    color: 0xe8f6ff,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const wingVapors = [3.22, -3.22].map((wx) => {
+    const v = new THREE.Mesh(vaporGeo, vaporMat);
+    v.position.set(wx, 0.83, -1.98);
+    v.visible = false;
+    chassis.add(v);
+    return v;
+  });
   return {
     chassis,
     wheels,
@@ -234,6 +257,7 @@ function buildJet(): BuildResult {
     paintMats: [bodyMat],
     navLights: [portLight, starboardLight, burnerGlow],
     gearGroup,
+    wingVapors,
     shadowSize: SPECIAL_LOOK.jetShadow,
     glowPos: [0, 0.88, -3.1],
     glowColor: 0xff7b36,
@@ -448,8 +472,75 @@ function buildDuck(): BuildResult {
   };
 }
 
+function buildUfo(): BuildResult {
+  const chassis = new THREE.Group();
+  const hullMat = makeMat(0xcbd5e1, 0.16, 0.88);
+  const darkRim = makeMat(0x1b2434, 0.34, 0.72);
+  const domeMat = makeMat(0x34d399, 0.08, 0.25, 0x10b981, 0.48, 0.56);
+  const cyanLamp = makeMat(0x38f9d7, 0.12, 0.1, 0x38f9d7, 3.6);
+  const magentaLamp = makeMat(0xf472b6, 0.12, 0.1, 0xf472b6, 3.6);
+  const coreLamp = makeMat(0x67e8f9, 0.1, 0.1, 0x22d3ee, 4.0);
+
+  const upper = addMesh(chassis, new THREE.CylinderGeometry(1.18, 2.02, 0.36, 28), hullMat, 0, 0.74, 0);
+  upper.receiveShadow = true;
+  addMesh(chassis, new THREE.CylinderGeometry(2.02, 1.24, 0.28, 28), darkRim, 0, 0.42, 0);
+  addMesh(chassis, new THREE.TorusGeometry(1.98, 0.09, 10, 32), hullMat, 0, 0.57, 0, Math.PI * 0.5);
+
+  const dome = addMesh(chassis, new THREE.SphereGeometry(1.06, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat, 0, 0.86, 0, 0, 0, 0, false);
+  dome.scale.set(1, 0.88, 1);
+
+  addMesh(chassis, new THREE.CylinderGeometry(0.68, 0.82, 0.12, 18), coreLamp, 0, 0.26, 0, 0, 0, 0, false);
+
+  const spinRing = new THREE.Group();
+  spinRing.position.set(0, 0.58, 0);
+  chassis.add(spinRing);
+  const lampCount = 8;
+  for (let i = 0; i < lampCount; i++) {
+    const ang = (i / lampCount) * Math.PI * 2;
+    const mat = i % 2 === 0 ? cyanLamp : magentaLamp;
+    addMesh(spinRing, new THREE.SphereGeometry(0.11, 10, 8), mat, Math.sin(ang) * 1.98, 0, Math.cos(ang) * 1.98, 0, 0, 0, false);
+  }
+
+  const beamGeo = new THREE.ConeGeometry(1.45, 2.6, 18, 1, true);
+  beamGeo.translate(0, -1.3, 0);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0x38f9d7,
+    transparent: true,
+    opacity: 0.2,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const tractorBeam = new THREE.Mesh(beamGeo, beamMat);
+  tractorBeam.position.set(0, 0.24, 0);
+  chassis.add(tractorBeam);
+
+  const wheelPoints: WheelPoint[] = [
+    { x: 1.1, z: 1.1, rear: false },
+    { x: -1.1, z: 1.1, rear: false },
+    { x: 1.1, z: -1.1, rear: true },
+    { x: -1.1, z: -1.1, rear: true },
+  ];
+  return {
+    chassis,
+    wheels: [],
+    wheelPoints,
+    flames: [],
+    exhausts: [new THREE.Vector3(0, 0.24, 0)],
+    paintMats: [hullMat],
+    navLights: [cyanLamp, magentaLamp, coreLamp],
+    spinRing,
+    tractorBeam,
+    shadowSize: SPECIAL_LOOK.ufoShadow,
+    glowPos: [0, 0.15, 0],
+    glowColor: 0x22d3ee,
+    debrisColors: [0xcbd5e1, 0x38f9d7, 0xf472b6],
+  };
+}
+
 function buildSpecial(kind: SpecialVehicleId): BuildResult {
   if (kind === 'jet') return buildJet();
+  if (kind === 'ufo') return buildUfo();
   if (kind === 'cart') return buildCart();
   if (kind === 'banana') return buildBanana();
   return buildDuck();
@@ -545,6 +636,25 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
         built.gearGroup.visible = gearRetract < 0.92;
       }
 
+      if (built.spinRing) {
+        built.spinRing.rotation.y += (SPECIAL_LOOK.ufoSpinRate + (car.boosting ? 5.2 : car.speed * 0.05)) * dt;
+      }
+      if (built.tractorBeam) {
+        built.tractorBeam.visible = !wrecked;
+        const beamPulse = 0.88 + 0.12 * Math.sin(phase * 0.35);
+        const beamScale = car.boosting ? 1.45 : 1;
+        built.tractorBeam.scale.set(beamScale * beamPulse, beamScale, beamScale * beamPulse);
+      }
+      if (built.wingVapors) {
+        const vaporShare = !wrecked && airborne && car.speed > SPECIAL_LOOK.vaporMinSpeed
+          ? clamp((car.speed - SPECIAL_LOOK.vaporMinSpeed) / 40, 0, 1) * (car.boosting ? 1.45 : 0.85)
+          : 0;
+        for (const v of built.wingVapors) {
+          v.visible = vaporShare > 0.05;
+          if (v.visible) v.scale.set(1, 1, 0.4 + vaporShare * 1.1);
+        }
+      }
+
       shadow.visible = !airborne || root.position.y < 12;
       shadowMat.opacity = airborne
         ? SPECIAL_LOOK.shadowOpacity * clamp(1 - root.position.y / 12, 0, 1)
@@ -558,8 +668,8 @@ export function createSpecialVehicleVisual(kind: SpecialVehicleId): CarVisual {
         }
       }
 
-      const wantFlame = !wrecked && (car.boosting || (kind === 'jet' && (input.throttle > 0.1 || airborne && car.speed > 18)));
-      const targetFlame = car.boosting ? 1.35 : wantFlame ? 0.55 : 0;
+      const wantFlame = !wrecked && (car.boosting || (kind === 'jet' && (input.throttle > 0.1 || airborne && car.speed > 18)) || kind === 'ufo');
+      const targetFlame = car.boosting ? 1.35 : wantFlame ? (kind === 'ufo' ? 0.65 : 0.55) : 0;
       flameLevel = damp(flameLevel, targetFlame, 14, dt);
       const pulse = 0.86 + 0.14 * Math.sin(phase);
       for (const fl of built.flames) {

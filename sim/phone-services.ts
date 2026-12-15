@@ -57,6 +57,13 @@ export const PHONE_VEHICLE_CATALOG: readonly PhoneVehicleCatalogItem[] = [
     hint: 'W to roll, Space to climb, C to dive, Shift afterburner, F mid-air to skydive.',
   },
   {
+    kind: 'ufo',
+    name: SPECIAL_VEHICLES.ufo.name,
+    badge: 'VTOL UFO',
+    defaultPaint: SPECIAL_VEHICLES.ufo.defaultPaint,
+    hint: 'Hover saucer: Space straight up, C descend, Shift warp surge, floats over ocean.',
+  },
+  {
     kind: 'cart',
     name: SPECIAL_VEHICLES.cart.name,
     badge: 'ROCKET MEME',
@@ -160,7 +167,7 @@ export function findVehicleSpawnSpot(
   kind: HeroVehicleId,
   ignoreId: number = PHONE_SERVICES.summonVehicleId,
 ): SpawnSpot | null {
-  const isJet = kind === 'jet';
+  const isJet = kind === 'jet' || kind === 'ufo';
   const hit = nearestRoadTo(world.malibu, player.x, player.z);
   if (hit) {
     const { road, index, lateral } = hit;
@@ -289,9 +296,11 @@ export function summonPhoneVehicle(
   const name = phoneVehicleName(kind);
   const extra = kind === 'jet'
     ? ' Hold W + Space to take off.'
-    : kind === 'duck'
-      ? ' Floats on ocean water.'
-      : '';
+    : kind === 'ufo'
+      ? ' Hold Space to hover up, C to descend.'
+      : kind === 'duck'
+        ? ' Floats on ocean water.'
+        : '';
   return {
     ok: true,
     cost: 0,
@@ -378,7 +387,8 @@ export function claimPhoneInsurance(sim: CoastlineSim): PhoneServiceResult {
       message: `Your car is intact ${Math.round(dist)} m away. Call Mechanic if it needs repairs.`,
     };
   }
-  const spotKind: HeroVehicleId = isPlayerVehicleId(target.kind) || target.kind === 'jet' || target.kind === 'cart' || target.kind === 'banana' || target.kind === 'duck'
+  const spotKind: HeroVehicleId = isPlayerVehicleId(target.kind)
+    || target.kind === 'jet' || target.kind === 'ufo' || target.kind === 'cart' || target.kind === 'banana' || target.kind === 'duck'
     ? target.kind
     : 'coupe';
   const spot = findVehicleSpawnSpot(sim.world, sim.vehicles, p, spotKind, target.id);

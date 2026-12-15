@@ -52,10 +52,13 @@ export const JET_FLIGHT = {
   bailoutUpVy: 4.2,
   gearMax: 6,
   idleRpm: 0.16,
+  grazeMinSpeed: 14,
+  flareHeight: 8,
+  flareTargetVy: -3.2,
 } as const;
 
 export function shouldJetBailout(vehicle: Pick<Vehicle, 'kind' | 'car' | 'air'>, world: Pick<World, 'groundAt'>): boolean {
-  if (vehicle.kind !== 'jet' || !vehicle.air.airborne) return false;
+  if ((vehicle.kind !== 'jet' && vehicle.kind !== 'ufo') || !vehicle.air.airborne) return false;
   const floor = Math.max(world.groundAt(vehicle.car.x, vehicle.car.z), WORLD_PHYS.seaLevel);
   return vehicle.air.y - floor >= JET_FLIGHT.bailoutMinAltitude;
 }
@@ -167,7 +170,9 @@ export function stepJetFlight(
     } else if (input.dive) {
       targetVy = -JET_FLIGHT.diveRate;
     } else if (input.brake > 0) {
-      targetVy = -JET_FLIGHT.glideDescent * input.brake;
+      const approxGround = Math.max(groundHeight(world, car.x, car.z), JET_FLIGHT.waterSkimY);
+      const flare = air.y - approxGround < JET_FLIGHT.flareHeight;
+      targetVy = flare ? JET_FLIGHT.flareTargetVy : -JET_FLIGHT.glideDescent * input.brake;
     } else if (fwd < JET_FLIGHT.minFlightSpeed) {
       targetVy = -JET_FLIGHT.stallDescent;
     }
@@ -259,6 +264,17 @@ export function stepJetFlight(
   collideCar(car, world, air.y);
   car.speed = M.hypot(car.vx, car.vz);
   car.forwardSpeed = car.vx * M.sin(car.yaw) + car.vz * M.cos(car.yaw);
+  if (air.airborne && car.wallContact && car.forwardSpeed < JET_FLIGHT.grazeMinSpeed) {
+    const outX = -car.wallNx;
+    const outZ = -car.wallNz;
+    if (M.hypot(outX, outZ) > 0.1) {
+      car.yaw = wrapAngle(M.atan2(outX, outZ));
+    }
+    car.forwardSpeed = Math.max(JET_FLIGHT.grazeMinSpeed, car.speed);
+    car.vx = M.sin(car.yaw) * car.forwardSpeed;
+    car.vz = M.cos(car.yaw) * car.forwardSpeed;
+    car.speed = car.forwardSpeed;
+  }
   air.waterSeconds = surface === 'water' && !air.airborne ? air.waterSeconds + dt : 0;
   car.onRoad = !air.airborne && surface === 'road';
   car.gear = clamp(1 + Math.floor(car.speed / 16), 1, JET_FLIGHT.gearMax);
