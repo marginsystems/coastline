@@ -33,16 +33,16 @@ export const NIGHT = {
 
 const NEON = {
   zenith: [0.007, 0.013, 0.034],
-  horizon: [0.034, 0.052, 0.100],
-  cityGlow: [0.070, 0.084, 0.140],
+  horizon: [0.058, 0.078, 0.140],
+  cityGlow: [0.110, 0.118, 0.200],
   moonIntensity: 0.85,
   moonColour: 0x9fb6ea,
-  skyFillColour: 0x6a7f9e,
-  groundFillColour: 0x2a2830,
-  skyFill: 0.62,
-  fogColour: 0x1e2939,
+  skyFillColour: 0x7488aa,
+  groundFillColour: 0x2e2c36,
+  skyFill: 0.78,
+  fogColour: 0x2a3850,
   fogDensity: 0.0034,
-  exposure: 1.32,
+  exposure: 1.55,
 } as const;
 
 const DAY = {

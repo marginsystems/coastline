@@ -14,6 +14,8 @@ export interface GameSettings {
 
 export const SETTINGS_STORAGE_KEY = 'coastline.settings';
 
+export const SETTINGS_SCHEMA = { version: 2, lookVersion: 2 } as const;
+
 export const SETTING_LIMITS = {
   renderScale: { min: 0.5, max: 1, step: 0.25 },
   fovOffset: { min: -10, max: 20, step: 5 },
@@ -30,8 +32,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   cameraShake: true,
   motionEffects: true,
   showFps: true,
-  weather: 'dynamic',
-  lighting: 'afternoon',
+  weather: 'rain',
+  lighting: 'night',
 };
 
 const snap = (value: number, limits: { readonly min: number; readonly max: number; readonly step: number }): number => {
@@ -86,6 +88,8 @@ export function parseSettings(stored: string | null): GameSettings {
   try {
     const value: unknown = JSON.parse(stored);
     if (typeof value !== 'object' || value === null) return DEFAULT_SETTINGS;
+    const version: unknown = 'version' in value ? Reflect.get(value, 'version') : undefined;
+    const currentLook = typeof version === 'number' && version >= SETTINGS_SCHEMA.lookVersion;
     return {
       renderScale: readNumber(value, 'renderScale', DEFAULT_SETTINGS.renderScale, SETTING_LIMITS.renderScale),
       fovOffset: readNumber(value, 'fovOffset', DEFAULT_SETTINGS.fovOffset, SETTING_LIMITS.fovOffset),
@@ -93,10 +97,14 @@ export function parseSettings(stored: string | null): GameSettings {
       cameraShake: readFlag(value, 'cameraShake', DEFAULT_SETTINGS.cameraShake),
       motionEffects: readFlag(value, 'motionEffects', DEFAULT_SETTINGS.motionEffects),
       showFps: readFlag(value, 'showFps', DEFAULT_SETTINGS.showFps),
-      weather: readChoice(value, 'weather', WEATHER_MODES, DEFAULT_SETTINGS.weather),
-      lighting: readChoice(value, 'lighting', LIGHTING_MODES, DEFAULT_SETTINGS.lighting),
+      weather: currentLook ? readChoice(value, 'weather', WEATHER_MODES, DEFAULT_SETTINGS.weather) : DEFAULT_SETTINGS.weather,
+      lighting: currentLook ? readChoice(value, 'lighting', LIGHTING_MODES, DEFAULT_SETTINGS.lighting) : DEFAULT_SETTINGS.lighting,
     };
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+export function serializeSettings(settings: GameSettings): string {
+  return JSON.stringify({ ...settings, version: SETTINGS_SCHEMA.version });
 }
