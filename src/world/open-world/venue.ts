@@ -736,7 +736,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       garages.setLight(lightingDay);
       residences.setLight(lightingDay);
       neon.setNight(night);
-      updateNeonBounce(night, world.blocks, planShopStreet(world).units);
+      updateNeonBounce(night, seconds, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;
     },
   };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { NEON_BOUNCE_FRAGMENT, NEON_BOUNCE_SHADER, neonBounceUniforms } from './neon-bounce.ts';
+import { neonBounceUniforms } from './neon-bounce.ts';
+import { NEON_BOUNCE_FRAGMENT, NEON_BOUNCE_SHADER } from './neon-bounce-shader.ts';
 import { STREET_BOUNCE, streetLight } from './street-light.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 

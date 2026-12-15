@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { faceToWorld, type ShopUnit } from '../../sim/world/shopfronts.ts';
-import type { Block } from '../../sim/world/world.ts';
+import { buildBlockGrid, cellHash, isInsideBlock, type Mass, raycastOppositeBlock, segmentVisible } from './neon-bounce-occlusion.ts';
 import { fasciaTop, NEON_STREET, neonTone, planNeonBlades } from '../world/open-world/neon-street.ts';
 
 export const NEON_BOUNCE = {
@@ -13,14 +13,14 @@ export const NEON_BOUNCE = {
   streetBounceOutsets: [2.8, 7.2], streetBounceY: 0.12, streetPatchArea: 14, wetAsphaltAlbedo: 0.36,
   facadeBounceOutset: 0.22, facadeBounceDrop: 1.0, facadePatchArea: 7.5,
   oppositeBounceReach: 38, oppositeBounceMinDist: 2.5, oppositePatchArea: 16, plasterAlbedo: 0.42,
-  maxIrradiance: 10.0, pageThreshold: 0.005, blockCell: 32, emitterCell: 40,
-  blockInset: 0.05, rayMargin: 0.002, sampleOffset: 1.0, groundSampleOffset: 0.35,
+  maxIrradiance: 10.0, pageThreshold: 0.005, emitterCell: 40,
+  sampleOffset: 1.0, groundSampleOffset: 0.35,
   diffuseGain: 2.45, ambientFloor: 0.14, bounceWrap: 0.52,
   specularGain: 0.76, wetSpecularBoost: 1.45, clearcoatGain: 0.88, wetRoadSheen: 0.68,
   lumaWeights: [0.2126, 0.7152, 0.0722],
 } as const;
 
-export type Mass = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'>;
+export type { Mass } from './neon-bounce-occlusion.ts';
 export interface NeonBounceOptions { readonly includeBounce?: boolean }
 export interface NeonBounceStats {
   readonly pageCount: number; readonly textureBytes: number; readonly bakeMs: number;
@@ -49,141 +49,11 @@ interface NeonEmitter {
 }
 interface BakedPage { readonly tx: number; readonly tz: number; readonly irrad: Float32Array; readonly dir: Float32Array }
 
-const cellHash = (x: number, z: number): number => (x + 32768) * 65536 + (z + 32768);
 const lumaOf = (r: number, g: number, b: number): number =>
   r * NEON_BOUNCE.lumaWeights[0] + g * NEON_BOUNCE.lumaWeights[1] + b * NEON_BOUNCE.lumaWeights[2];
 const encodeIrrad = (v: number): number => Math.round(Math.sqrt(Math.max(0, Math.min(1, v / NEON_BOUNCE.maxIrradiance))) * 255);
 const encodeDir = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127 + 128);
 
-function buildBlockGrid(blocks: readonly Mass[]): Map<number, Float32Array> {
-  const lists = new Map<number, number[]>();
-  const size = NEON_BOUNCE.blockCell;
-  for (const b of blocks) {
-    const x0 = Math.floor(b.minX / size), x1 = Math.floor(b.maxX / size);
-    const z0 = Math.floor(b.minZ / size), z1 = Math.floor(b.maxZ / size);
-    for (let z = z0; z <= z1; z++) {
-      for (let x = x0; x <= x1; x++) {
-        const key = cellHash(x, z);
-        const list = lists.get(key);
-        if (list) list.push(b.minX, b.maxX, b.minZ, b.maxZ, b.height);
-        else lists.set(key, [b.minX, b.maxX, b.minZ, b.maxZ, b.height]);
-      }
-    }
-  }
-  const packed = new Map<number, Float32Array>();
-  for (const [key, values] of lists) packed.set(key, Float32Array.from(values));
-  return packed;
-}
-
-function isInsideBlock(grid: ReadonlyMap<number, Float32Array>, x: number, y: number, z: number): boolean {
-  const arr = grid.get(cellHash(Math.floor(x / NEON_BOUNCE.blockCell), Math.floor(z / NEON_BOUNCE.blockCell)));
-  if (!arr) return false;
-  const inset = NEON_BOUNCE.blockInset;
-  for (let i = 0; i < arr.length; i += 5) {
-    const minX = arr[i] ?? 0, maxX = arr[i + 1] ?? 0, minZ = arr[i + 2] ?? 0, maxZ = arr[i + 3] ?? 0, h = arr[i + 4] ?? 0;
-    if (x > minX + inset && x < maxX - inset && z > minZ + inset && z < maxZ - inset && y < h - inset) return true;
-  }
-  return false;
-}
-
-function segmentHitsSlab(
-  ax: number, ay: number, az: number, bx: number, by: number, bz: number,
-  minX: number, maxX: number, minZ: number, maxZ: number, height: number,
-): boolean {
-  if (ay >= height && by >= height) return false;
-  if ((ax <= minX && bx <= minX) || (ax >= maxX && bx >= maxX)) return false;
-  if ((az <= minZ && bz <= minZ) || (az >= maxZ && bz >= maxZ)) return false;
-  const dx = bx - ax, dy = by - ay, dz = bz - az;
-  let t0: number = NEON_BOUNCE.rayMargin;
-  let t1: number = 1 - NEON_BOUNCE.rayMargin;
-  if (Math.abs(dx) < 1e-8) { if (ax <= minX || ax >= maxX) return false; }
-  else {
-    let s0 = (minX - ax) / dx, s1 = (maxX - ax) / dx;
-    if (s0 > s1) { const s = s0; s0 = s1; s1 = s; }
-    if (s0 > t0) t0 = s0;
-    if (s1 < t1) t1 = s1;
-    if (t0 >= t1) return false;
-  }
-  if (Math.abs(dz) < 1e-8) { if (az <= minZ || az >= maxZ) return false; }
-  else {
-    let s0 = (minZ - az) / dz, s1 = (maxZ - az) / dz;
-    if (s0 > s1) { const s = s0; s0 = s1; s1 = s; }
-    if (s0 > t0) t0 = s0;
-    if (s1 < t1) t1 = s1;
-    if (t0 >= t1) return false;
-  }
-  if (Math.abs(dy) < 1e-8) { if (ay <= 0 || ay >= height) return false; }
-  else {
-    let s0 = -ay / dy, s1 = (height - ay) / dy;
-    if (s0 > s1) { const s = s0; s0 = s1; s1 = s; }
-    if (s0 > t0) t0 = s0;
-    if (s1 < t1) t1 = s1;
-    if (t0 >= t1) return false;
-  }
-  return true;
-}
-
-function segmentVisible(grid: ReadonlyMap<number, Float32Array>, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
-  const size = NEON_BOUNCE.blockCell;
-  const x0 = Math.floor(Math.min(ax, bx) / size), x1 = Math.floor(Math.max(ax, bx) / size);
-  const z0 = Math.floor(Math.min(az, bz) / size), z1 = Math.floor(Math.max(az, bz) / size);
-  for (let z = z0; z <= z1; z++) {
-    for (let x = x0; x <= x1; x++) {
-      const arr = grid.get(cellHash(x, z));
-      if (!arr) continue;
-      for (let i = 0; i < arr.length; i += 5) {
-        if (segmentHitsSlab(ax, ay, az, bx, by, bz, arr[i] ?? 0, arr[i + 1] ?? 0, arr[i + 2] ?? 0, arr[i + 3] ?? 0, arr[i + 4] ?? 0)) return false;
-      }
-    }
-  }
-  return true;
-}
-
-function raycastOppositeBlock(
-  grid: ReadonlyMap<number, Float32Array>,
-  ox: number, oy: number, oz: number, dx: number, dz: number, maxDist: number,
-): { readonly dist: number; readonly nx: number; readonly nz: number; readonly height: number } | null {
-  const ex = ox + dx * maxDist, ez = oz + dz * maxDist, size = NEON_BOUNCE.blockCell;
-  const x0 = Math.floor(Math.min(ox, ex) / size), x1 = Math.floor(Math.max(ox, ex) / size);
-  const z0 = Math.floor(Math.min(oz, ez) / size), z1 = Math.floor(Math.max(oz, ez) / size);
-  let bestDist = maxDist, bestNx = -dx, bestNz = -dz, bestHeight = 0, found = false;
-  for (let z = z0; z <= z1; z++) {
-    for (let x = x0; x <= x1; x++) {
-      const arr = grid.get(cellHash(x, z));
-      if (!arr) continue;
-      for (let i = 0; i < arr.length; i += 5) {
-        const minX = arr[i] ?? 0, maxX = arr[i + 1] ?? 0, minZ = arr[i + 2] ?? 0, maxZ = arr[i + 3] ?? 0, height = arr[i + 4] ?? 0;
-        if (oy >= height) continue;
-        let tMin: number = NEON_BOUNCE.oppositeBounceMinDist;
-        let tMax = bestDist, hitAxis = 0;
-        if (Math.abs(dx) < 1e-8) { if (ox <= minX || ox >= maxX) continue; }
-        else {
-          let s0 = (minX - ox) / dx, s1 = (maxX - ox) / dx;
-          if (s0 > s1) { const s = s0; s0 = s1; s1 = s; }
-          if (s0 > tMin) { tMin = s0; hitAxis = 1; }
-          if (s1 < tMax) tMax = s1;
-          if (tMin >= tMax) continue;
-        }
-        if (Math.abs(dz) < 1e-8) { if (oz <= minZ || oz >= maxZ) continue; }
-        else {
-          let s0 = (minZ - oz) / dz, s1 = (maxZ - oz) / dz;
-          if (s0 > s1) { const s = s0; s0 = s1; s1 = s; }
-          if (s0 > tMin) { tMin = s0; hitAxis = 2; }
-          if (s1 < tMax) tMax = s1;
-          if (tMin >= tMax) continue;
-        }
-        if (hitAxis > 0 && tMin < bestDist) {
-          bestDist = tMin;
-          bestNx = hitAxis === 1 ? (dx > 0 ? -1 : 1) : 0;
-          bestNz = hitAxis === 2 ? (dz > 0 ? -1 : 1) : 0;
-          bestHeight = height;
-          found = true;
-        }
-      }
-    }
-  }
-  return found ? { dist: bestDist, nx: bestNx, nz: bestNz, height: bestHeight } : null;
-}
 
 function buildEmitters(blocksGrid: ReadonlyMap<number, Float32Array>, units: readonly ShopUnit[], includeBounce: boolean): NeonEmitter[] {
   const emitters: NeonEmitter[] = [];
@@ -226,7 +96,7 @@ function buildEmitters(blocksGrid: ReadonlyMap<number, Float32Array>, units: rea
         luma, kind: 'facade-bounce', bounce: true, points: [{ x: wallSpot.x, y: wallY, z: wallSpot.z }],
       });
     }
-    const opp = raycastOppositeBlock(blocksGrid, centre.x, y, centre.z, nx, nz, NEON_BOUNCE.oppositeBounceReach);
+    const opp = raycastOppositeBlock(blocksGrid, centre.x, y, centre.z, nx, nz, NEON_BOUNCE.oppositeBounceReach, NEON_BOUNCE.oppositeBounceMinDist);
     if (opp) {
       const hitX = centre.x + nx * opp.dist + opp.nx * NEON_BOUNCE.facadeBounceOutset;
       const hitZ = centre.z + nz * opp.dist + opp.nz * NEON_BOUNCE.facadeBounceOutset;
@@ -653,6 +523,7 @@ export function installNeonBounce(bake: NeonBounceBake): void {
   installedBake?.dispose();
   installedBake = bake;
   lastStats = bake.stats;
+  neonBounceUniforms.uNeonBounce.value = 0;
   neonBounceUniforms.uNeonIrradiance.value = bake.irradiance;
   neonBounceUniforms.uNeonDirection.value = bake.direction;
   neonBounceUniforms.uNeonPages.value = bake.pages;
@@ -711,85 +582,3 @@ export async function bakeNeonBounceInSlices(
   installNeonBounce(next.value);
   return next.value;
 }
-
-const [H0, H1, H2, H3] = NEON_BOUNCE.heights;
-
-export const NEON_BOUNCE_SHADER = `
-uniform mediump sampler3D uNeonIrradiance;
-uniform mediump sampler3D uNeonDirection;
-uniform sampler2D uNeonPages;
-uniform vec4 uNeonPageGrid;
-uniform vec4 uNeonAtlas;
-uniform vec4 uNeonParams;
-uniform float uNeonBounce;
-uniform float uNeonWetness;
-
-float neonHeightLayer(float y) {
-  if (y <= ${H0.toFixed(2)}) return 0.0;
-  if (y <= ${H1.toFixed(2)}) return (y - ${H0.toFixed(2)}) / ${(H1 - H0).toFixed(2)};
-  if (y <= ${H2.toFixed(2)}) return 1.0 + (y - ${H1.toFixed(2)}) / ${(H2 - H1).toFixed(2)};
-  if (y <= ${H3.toFixed(2)}) return 2.0 + (y - ${H2.toFixed(2)}) / ${(H3 - H2).toFixed(2)};
-  return 3.0;
-}
-
-float sampleNeonVolume(vec3 worldPos, out vec4 irradTap, out vec4 dirTap) {
-  irradTap = vec4(0.0);
-  dirTap = vec4(0.5, 0.5, 0.5, 0.0);
-  if (uNeonPageGrid.z <= 0.0 || uNeonPageGrid.w <= 0.0) return 0.0;
-  float topAtten = 1.0 - smoothstep(${NEON_BOUNCE.topFade[0].toFixed(1)}, ${NEON_BOUNCE.topFade[1].toFixed(1)}, worldPos.y);
-  if (topAtten <= 0.0001) return 0.0;
-  vec2 pageF = floor(worldPos.xz / uNeonParams.x);
-  vec2 page = pageF - uNeonPageGrid.xy;
-  if (any(lessThan(page, vec2(0.0))) || any(greaterThanEqual(page, uNeonPageGrid.zw))) return 0.0;
-  vec4 slot = texelFetch(uNeonPages, ivec2(page), 0);
-  if (slot.b < 0.5) return 0.0;
-  vec2 slotOrigin = floor(slot.rg * 255.0 + 0.5);
-  vec2 frac = clamp((worldPos.xz - pageF * uNeonParams.x) / uNeonParams.x, vec2(0.0), vec2(1.0));
-  vec2 irradSize = uNeonAtlas.xy * uNeonAtlas.z;
-  vec2 dirSize = uNeonAtlas.xy * uNeonAtlas.w;
-  vec2 irradUv = (slotOrigin * uNeonAtlas.z + 0.5 + frac * uNeonParams.z) / irradSize;
-  vec2 dirUv = (slotOrigin * uNeonAtlas.w + 0.5 + frac * uNeonParams.w) / dirSize;
-  float layerW = (neonHeightLayer(worldPos.y) + 0.5) / ${NEON_BOUNCE.heights.length.toFixed(1)};
-  irradTap = texture(uNeonIrradiance, vec3(irradUv, layerW));
-  dirTap = texture(uNeonDirection, vec3(dirUv, layerW));
-  return topAtten;
-}
-`;
-
-export const NEON_BOUNCE_FRAGMENT = `
-if (uNeonBounce > 0.001) {
-  vec3 neonWorldN = normalize(inverseTransformDirection(geometryNormal, viewMatrix));
-  vec3 neonSampleAt = vBuildingSunWorld + streetNormal * mix(${NEON_BOUNCE.sampleOffset.toFixed(2)}, ${NEON_BOUNCE.groundSampleOffset.toFixed(2)}, abs(streetNormal.y));
-  vec4 neonIrradTap;
-  vec4 neonDirTap;
-  float neonTop = sampleNeonVolume(neonSampleAt, neonIrradTap, neonDirTap);
-  if (neonTop > 0.0001) {
-    vec3 neonIrrad = neonIrradTap.rgb * neonIrradTap.rgb * uNeonParams.y * neonTop;
-    vec3 neonDirVec = clamp((neonDirTap.rgb * 255.0 - 128.0) / 127.0, -1.0, 1.0);
-    float neonDirLen = min(length(neonDirVec), 1.0);
-    vec3 neonDominant = neonDirLen > 0.001 ? neonDirVec / neonDirLen : vec3(0.0, 1.0, 0.0);
-    float neonFacing = max(0.0, dot(neonWorldN, neonDominant));
-    float neonWrap = max(${NEON_BOUNCE.ambientFloor.toFixed(2)}, neonIrradTap.a * ${NEON_BOUNCE.bounceWrap.toFixed(2)});
-    float neonDiffuseWeight = mix(neonWrap, 1.0, mix(1.0 - neonDirLen, neonFacing, neonDirLen));
-    vec3 neonDiffuse = neonIrrad * neonDiffuseWeight * material.diffuseContribution * (RECIPROCAL_PI * ${NEON_BOUNCE.diffuseGain.toFixed(2)});
-    reflectedLight.indirectDiffuse += neonDiffuse * uNeonBounce;
-    float neonSmooth = clamp(1.0 - roughnessFactor, 0.0, 1.0);
-    float neonWetBoost = mix(1.0, ${NEON_BOUNCE.wetSpecularBoost.toFixed(2)}, uNeonWetness);
-    vec3 neonViewWorld = normalize(inverseTransformDirection(geometryViewDir, viewMatrix));
-    vec3 neonRefl = reflect(-neonViewWorld, neonWorldN);
-    float neonSpecPow = mix(4.0, 26.0, neonSmooth);
-    float neonSpecLobe = pow(max(dot(neonRefl, neonDominant), 0.0), neonSpecPow);
-    float neonSpecIso = mix(0.25, neonSpecLobe, neonDirLen);
-    float neonFresnel = 0.06 + 0.94 * pow(max(1.0 - max(dot(neonWorldN, neonViewWorld), 0.0), 0.0), 4.0);
-    float neonUpWet = smoothstep(0.55, 0.92, streetNormal.y) * uNeonWetness;
-    float neonSpecScale = (neonSmooth * neonSmooth * ${NEON_BOUNCE.specularGain.toFixed(2)} * neonWetBoost + neonUpWet * neonSmooth * ${NEON_BOUNCE.wetRoadSheen.toFixed(2)}) * neonFresnel * uNeonBounce;
-    reflectedLight.indirectSpecular += neonIrrad * mix(material.specularColorBlended, vec3(1.0), 0.35) * neonSpecIso * neonSpecScale;
-    #ifdef USE_CLEARCOAT
-      float neonCoatRough = clamp(1.0 - material.clearcoatRoughness, 0.0, 1.0);
-      float neonCoatLobe = pow(max(dot(neonRefl, neonDominant), 0.0), mix(6.0, 32.0, neonCoatRough));
-      float neonCoatIso = mix(0.22, neonCoatLobe, neonDirLen);
-      clearcoatSpecularIndirect += neonIrrad * neonCoatIso * neonFresnel * neonCoatRough * ${NEON_BOUNCE.clearcoatGain.toFixed(2)} * neonWetBoost * uNeonBounce;
-    #endif
-  }
-}
-`;

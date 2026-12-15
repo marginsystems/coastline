@@ -8,6 +8,8 @@ import { neonBounceUniforms } from '../../render/neon-bounce.ts';
 import {
   disposeNeonBounce,
   isNeonBounceActive,
+  NEON_BOUNCE_ARRIVAL,
+  neonBounceArrival,
   pendingNeonBounce,
   preloadNeonBounce,
   updateNeonBounce,
@@ -35,23 +37,72 @@ function sampleUnit(): { readonly blocks: readonly Block[]; readonly units: read
   return { blocks: [block], units: [unit] };
 }
 
-test('daytime never starts neon bounce baking and night smoothly drives the uniform', async () => {
+test('daytime never starts neon bounce baking', () => {
   disposeNeonBounce();
   const { blocks, units } = sampleUnit();
   try {
-    updateNeonBounce(0, blocks, units);
+    updateNeonBounce(0, 0, blocks, units);
     assert.equal(isNeonBounceActive(), false);
     assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
-
-    updateNeonBounce(0.65, blocks, units);
-    assert.equal(isNeonBounceActive(), true);
-    assert.equal(neonBounceUniforms.uNeonBounce.value, smoothstep(...NEON_STREET.fade, 0.65));
-    const ready = await pendingNeonBounce();
-    assert.ok(ready);
-    assert.ok(neonBounceUniforms.uNeonPageGrid.value.z > 0);
   } finally {
     disposeNeonBounce();
   }
+});
+
+test('bounce light stays dark while baking, then fades in instead of appearing in one frame', async () => {
+  disposeNeonBounce();
+  const { blocks, units } = sampleUnit();
+  const glow = smoothstep(...NEON_STREET.fade, 0.65);
+  try {
+    updateNeonBounce(0.65, 1, blocks, units);
+    assert.equal(isNeonBounceActive(), true);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
+    const ready = await pendingNeonBounce();
+    assert.ok(ready);
+    assert.ok(neonBounceUniforms.uNeonPageGrid.value.z > 0);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
+
+    updateNeonBounce(0.65, 4, blocks, units);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
+    const steps = 6;
+    let previous = 0;
+    for (let i = 1; i <= steps; i++) {
+      updateNeonBounce(0.65, 4 + (NEON_BOUNCE_ARRIVAL.seconds * i) / steps, blocks, units);
+      const value = neonBounceUniforms.uNeonBounce.value;
+      assert.ok(value > previous, `step ${i} should brighten: ${value} <= ${previous}`);
+      assert.ok(value - previous < glow * 0.4, `step ${i} jumped by ${value - previous}`);
+      previous = value;
+    }
+    assert.ok(Math.abs(previous - glow) < 1e-9);
+  } finally {
+    disposeNeonBounce();
+  }
+});
+
+test('a bake that finishes during the day still eases in once the neon starts to glow', async () => {
+  disposeNeonBounce();
+  const { blocks, units } = sampleUnit();
+  try {
+    assert.ok(await preloadNeonBounce(blocks, units));
+    for (let t = 0; t <= 5; t++) updateNeonBounce(0, t, blocks, units);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
+    updateNeonBounce(1, 10, blocks, units);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 0);
+    updateNeonBounce(1, 10 + NEON_BOUNCE_ARRIVAL.seconds / 2, blocks, units);
+    const halfway = neonBounceUniforms.uNeonBounce.value;
+    assert.ok(halfway > 0.2 && halfway < 0.8, `expected a partial ramp, got ${halfway}`);
+    updateNeonBounce(1, 10 + NEON_BOUNCE_ARRIVAL.seconds, blocks, units);
+    assert.equal(neonBounceUniforms.uNeonBounce.value, 1);
+  } finally {
+    disposeNeonBounce();
+  }
+});
+
+test('arrival curve eases from zero to one over the arrival time', () => {
+  assert.equal(neonBounceArrival(-1), 0);
+  assert.equal(neonBounceArrival(0), 0);
+  assert.ok(neonBounceArrival(NEON_BOUNCE_ARRIVAL.seconds / 2) > 0.4);
+  assert.equal(neonBounceArrival(NEON_BOUNCE_ARRIVAL.seconds), 1);
 });
 
 test('disposing cancels an in-flight sliced bake and restores placeholder uniforms', async () => {
