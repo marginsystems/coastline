@@ -415,7 +415,7 @@ export function planCommercialInteriors(
 
     const shell: BuildingSolid[] = [];
     if (officeResult) {
-      shell.push(...officeResult.upperSolids);
+      shell.push(...officeResult.upperShellSolids);
     } else if (block.height > ceilY + EPS) {
       shell.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: ceilY, maxY: block.height });
     }
@@ -427,7 +427,12 @@ export function planCommercialInteriors(
       if (!cav.openFront) emitFrontWall(shell, cav.face, cav.uMin, cav.uMax, c.wall, cav.height, cav.openings);
     }
 
-    const solids: BuildingSolid[] = [...shell, ...shopFixtures, ...lobbyFixtures];
+    const solids: BuildingSolid[] = [
+      ...shell,
+      ...(officeResult ? officeResult.upperInteriorSolids : []),
+      ...shopFixtures,
+      ...lobbyFixtures,
+    ];
     addPreservedFixtures(solids, sf, hosp);
     if (lobby) {
       const k = lobby.kioskSolid;

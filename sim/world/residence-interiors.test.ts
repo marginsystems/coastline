@@ -159,5 +159,15 @@ test('all 889 suburban residences across all 9 styles have working F front doors
   assert.equal(wentDown, true);
   assert.ok(downTarget[0] !== undefined && downTarget[0] < 1.0);
 
+  const allHouses = world.houseLots.flatMap((l) => l.solids.map((s) => s.bounds));
+  for (const lot of world.houseLots) {
+    for (const strip of [...lot.hedges, ...lot.walls]) {
+      const hitsHouse = allHouses.some(
+        (h) => strip.minX < h.maxX && strip.maxX > h.minX && strip.minZ < h.maxZ && strip.maxZ > h.minZ,
+      );
+      assert.equal(hitsHouse, false, `hedge or garden wall on ${lot.style} lot must not intersect any building interior`);
+    }
+  }
+
   phys.dispose();
 });

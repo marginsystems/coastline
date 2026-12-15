@@ -27,6 +27,21 @@ test('office and tower buildings carve walkable multi-story interiors with stair
     const archMid = faceToWorld(office.face, (office.archU0 + office.archU1) * 0.5, office.foyerVMax - 0.1);
     assert.equal(pushOutOfBlocks(world, archMid.x, archMid.z, 0.35, COMMERCIAL_INTERIOR.floorY + 0.05, 1.75), null, `office ${office.blockIndex} 1F stairwell arch blocked`);
 
+    const blockData = world.commercialInteriors.blocks.get(office.block);
+    assert.ok(blockData);
+    assert.ok(blockData.solids.length > blockData.shell.length, 'office interior partitions and slabs must stay in solids only, not exterior shell');
+    const firstFloor = office.floors[0];
+    if (firstFloor) {
+      const conf = firstFloor.rooms.find((r) => r.kind === 'conf');
+      if (conf) {
+        const cm = faceToWorld(office.face, (conf.u0 + conf.u1) * 0.5, (conf.v0 + conf.v1) * 0.5);
+        const shellInConf = blockData.shell.some(
+          (s) => s.minX < cm.x && s.maxX > cm.x && s.minZ < cm.z && s.maxZ > cm.z && s.minY <= firstFloor.floorY + 1.0 && s.maxY > firstFloor.floorY + 0.1,
+        );
+        assert.equal(shellInConf, false, `office ${office.blockIndex} exterior shell must not cover 2F conference room interior`);
+      }
+    }
+
     for (const floor of office.floors) {
       totalFloors++;
       assert.equal(floor.rooms.length, 6);

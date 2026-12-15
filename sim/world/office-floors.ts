@@ -97,7 +97,8 @@ export interface OfficeFloorBuildResult {
   readonly building: OfficeBuildingFloors;
   readonly foyerRect: Rect2D;
   readonly groundSolids: readonly BuildingSolid[];
-  readonly upperSolids: readonly BuildingSolid[];
+  readonly upperShellSolids: readonly BuildingSolid[];
+  readonly upperInteriorSolids: readonly BuildingSolid[];
   readonly doors: readonly DoorInput[];
   readonly ramps: readonly SlopedRamp[];
   readonly lobbyElevU: number;
@@ -205,7 +206,8 @@ export function planOfficeBuildingFloors(
     groundSolids.push(solidFromFace(face, archU1, foyerUMax, foyerVMax - 0.22, foyerVMax, 0, ceilY));
   }
 
-  const upperSolids: BuildingSolid[] = [];
+  const upperShellSolids: BuildingSolid[] = [];
+  const upperInteriorSolids: BuildingSolid[] = [];
   const doors: DoorInput[] = [];
   const ramps: SlopedRamp[] = [];
   const floors: OfficeFloorPlan[] = [];
@@ -228,10 +230,10 @@ export function planOfficeBuildingFloors(
     const clearTop = floorCeilY - sp.slab;
 
     for (const r of surroundRects) {
-      upperSolids.push({ ...r, minY: floorY, maxY: floorCeilY });
+      upperShellSolids.push({ ...r, minY: floorY, maxY: floorCeilY });
     }
     for (const r of slabWithHoleRects) {
-      upperSolids.push({ ...r, minY: floorY - sp.slab, maxY: floorY });
+      upperInteriorSolids.push({ ...r, minY: floorY - sp.slab, maxY: floorY });
     }
 
     const fromY = i === 0 ? floor1Y : floorY - sp.floorHeight;
@@ -255,7 +257,7 @@ export function planOfficeBuildingFloors(
     });
 
     const railT = 0.08;
-    upperSolids.push(
+    upperInteriorSolids.push(
       solidFromFace(face, shaftU0 - railT, shaftU0, sp.stairVBack, sp.stairVFront, floorY, floorY + sp.railHeight),
       solidFromFace(face, shaftU1, shaftU1 + railT, sp.stairVBack, sp.stairVFront, floorY, floorY + sp.railHeight),
     );
@@ -263,14 +265,14 @@ export function planOfficeBuildingFloors(
     const nextGoBack = (i + 1) % 2 === 0;
     if (!goBack) {
       if (!hasNext || !nextGoBack) {
-        upperSolids.push(solidFromFace(face, stairCenterU + 0.05, shaftU1, sp.stairVFront, sp.stairVFront + railT, floorY, floorY + sp.railHeight));
+        upperInteriorSolids.push(solidFromFace(face, stairCenterU + 0.05, shaftU1, sp.stairVFront, sp.stairVFront + railT, floorY, floorY + sp.railHeight));
       }
-      upperSolids.push(solidFromFace(face, shaftU0, shaftU1, sp.stairVBack - railT, sp.stairVBack, floorY, floorY + sp.railHeight));
+      upperInteriorSolids.push(solidFromFace(face, shaftU0, shaftU1, sp.stairVBack - railT, sp.stairVBack, floorY, floorY + sp.railHeight));
     } else {
       if (!hasNext || nextGoBack) {
-        upperSolids.push(solidFromFace(face, shaftU0, stairCenterU - 0.05, sp.stairVBack - railT, sp.stairVBack, floorY, floorY + sp.railHeight));
+        upperInteriorSolids.push(solidFromFace(face, shaftU0, stairCenterU - 0.05, sp.stairVBack - railT, sp.stairVBack, floorY, floorY + sp.railHeight));
       }
-      upperSolids.push(solidFromFace(face, shaftU0, shaftU1, sp.stairVFront, sp.stairVFront + railT, floorY, floorY + sp.railHeight));
+      upperInteriorSolids.push(solidFromFace(face, shaftU0, shaftU1, sp.stairVFront, sp.stairVFront + railT, floorY, floorY + sp.railHeight));
     }
 
     const halfT = sp.wall * 0.5;
@@ -279,31 +281,31 @@ export function planOfficeBuildingFloors(
 
     const confV = -15.8;
     const confDoorU = stairCenterU;
-    emitPartitionAlongV(upperSolids, face, confV, westWallU, eastWallU, floorY, clearTop, confDoorU, doorHalf, doorTop);
+    emitPartitionAlongV(upperInteriorSolids, face, confV, westWallU, eastWallU, floorY, clearTop, confDoorU, doorHalf, doorTop);
 
     const westSplit1 = -8.0;
     const westSplit2 = -13.2;
-    upperSolids.push(
+    upperInteriorSolids.push(
       solidFromFace(face, suiteU0, westWallU, westSplit1 - halfT, westSplit1 + halfT, floorY, clearTop),
       solidFromFace(face, suiteU0, westWallU, westSplit2 - halfT, westSplit2 + halfT, floorY, clearTop),
     );
     const exec0DoorV = -5.1;
     const mgrDoorV = -10.6;
     const breakDoorV = -14.5;
-    emitPartitionAlongU(upperSolids, face, westWallU, westSplit1, suiteVMax, floorY, clearTop, exec0DoorV, doorHalf, doorTop);
-    emitPartitionAlongU(upperSolids, face, westWallU, westSplit2, westSplit1, floorY, clearTop, mgrDoorV, doorHalf, doorTop);
-    emitPartitionAlongU(upperSolids, face, westWallU, suiteVMin, westSplit2, floorY, clearTop, breakDoorV, doorHalf, doorTop);
+    emitPartitionAlongU(upperInteriorSolids, face, westWallU, westSplit1, suiteVMax, floorY, clearTop, exec0DoorV, doorHalf, doorTop);
+    emitPartitionAlongU(upperInteriorSolids, face, westWallU, westSplit2, westSplit1, floorY, clearTop, mgrDoorV, doorHalf, doorTop);
+    emitPartitionAlongU(upperInteriorSolids, face, westWallU, suiteVMin, westSplit2, floorY, clearTop, breakDoorV, doorHalf, doorTop);
 
     const eastSplit = -11.4;
-    upperSolids.push(solidFromFace(face, eastWallU, suiteU1, eastSplit - halfT, eastSplit + halfT, floorY, clearTop));
+    upperInteriorSolids.push(solidFromFace(face, eastWallU, suiteU1, eastSplit - halfT, eastSplit + halfT, floorY, clearTop));
     const exec1DoorV = -6.4;
     const serverDoorV = -14.1;
-    emitPartitionAlongU(upperSolids, face, eastWallU, eastSplit, suiteVMax, floorY, clearTop, exec1DoorV, doorHalf, doorTop);
-    emitPartitionAlongU(upperSolids, face, eastWallU, suiteVMin, eastSplit, floorY, clearTop, serverDoorV, doorHalf, doorTop);
+    emitPartitionAlongU(upperInteriorSolids, face, eastWallU, eastSplit, suiteVMax, floorY, clearTop, exec1DoorV, doorHalf, doorTop);
+    emitPartitionAlongU(upperInteriorSolids, face, eastWallU, suiteVMin, eastSplit, floorY, clearTop, serverDoorV, doorHalf, doorTop);
 
     const confMidU = (westWallU + eastWallU) * 0.5;
     const confMidV = (suiteVMin + confV) * 0.5;
-    upperSolids.push(
+    upperInteriorSolids.push(
       solidFromFace(face, confMidU - 1.9, confMidU + 1.9, confMidV - 0.65, confMidV + 0.65, floorY, floorY + 0.78),
       solidFromFace(face, suiteU0 + 0.7, suiteU0 + 2.4, -4.4, -3.5, floorY, floorY + 0.78),
       solidFromFace(face, suiteU0 + 0.7, suiteU0 + 2.3, -10.9, -10.0, floorY, floorY + 0.78),
@@ -383,9 +385,9 @@ export function planOfficeBuildingFloors(
   }
 
   const topCarvedY = ceilY + floorCount * sp.floorHeight;
-  upperSolids.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: topCarvedY - sp.slab, maxY: topCarvedY });
+  upperShellSolids.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: topCarvedY - sp.slab, maxY: topCarvedY });
   if (block.height > topCarvedY + 1e-4) {
-    upperSolids.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: topCarvedY, maxY: block.height });
+    upperShellSolids.push({ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: topCarvedY, maxY: block.height });
   }
 
   return {
@@ -409,7 +411,8 @@ export function planOfficeBuildingFloors(
     },
     foyerRect,
     groundSolids,
-    upperSolids,
+    upperShellSolids,
+    upperInteriorSolids,
     doors,
     ramps,
     lobbyElevU,

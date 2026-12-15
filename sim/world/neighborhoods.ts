@@ -298,7 +298,10 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
   }
   const houses = lots.flatMap(({ solids }) => solids.map(({ bounds }) => bounds));
   return lots.map((lot) => ({
-    ...lot, trees: lot.trees.filter(({ x, z }) => !houses.some((house) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, house, look.treeClearance)) && clearOfRoads(index, { minX: x, maxX: x, minZ: z, maxZ: z }, look.sidewalk)),
+    ...lot,
+    hedges: lot.hedges.filter((strip) => !houses.some((house) => boundsTouch(strip, house, 0.15))),
+    walls: lot.walls.filter((strip) => !houses.some((house) => boundsTouch(strip, house, 0.15))),
+    trees: lot.trees.filter(({ x, z }) => !houses.some((house) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, house, look.treeClearance)) && clearOfRoads(index, { minX: x, maxX: x, minZ: z, maxZ: z }, look.sidewalk)),
   }));
 }
 
