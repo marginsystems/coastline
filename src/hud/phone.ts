@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { CoastlineSim } from '../../sim/game.ts';
 import {
+  callPhoneParamedic,
   claimPhoneInsurance,
+  clearPhoneWanted,
+  countProvokedLocals,
   findPersonalVehicle,
   isVehicleDamaged,
   PHONE_SERVICES,
@@ -11,6 +14,7 @@ import {
   summonPhoneVehicle,
 } from '../../sim/phone-services.ts';
 import { createPickup } from '../../sim/pickup.ts';
+import { MOVE } from '../../sim/player.ts';
 import { isHeroVehicleId, type HeroVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { seenFrom } from '../render/relief.ts';
@@ -170,6 +174,36 @@ export function createPhone(
       return;
     }
 
+    if (service === 'fixer') {
+      const res = clearPhoneWanted(sim);
+      statusText = res.message;
+      if (res.ok) {
+        hooks.onClickSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'good');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
+    if (service === 'paramedic') {
+      const res = callPhoneParamedic(sim);
+      statusText = res.message;
+      if (res.ok) {
+        hooks.onRepairSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'good');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
     const personal = findPersonalVehicle(sim);
     if (personal && personal.hp <= 0) {
       const claim = claimPhoneInsurance(sim);
@@ -267,6 +301,19 @@ export function createPhone(
           badge = h.cash >= PHONE_SERVICES.repairCost ? `$${PHONE_SERVICES.repairCost}` : 'FREE';
         } else if (item.id === 'valet' && order) {
           badge = 'CANCEL';
+        } else if (item.id === 'fixer') {
+          const stars = sim.police.heat.level;
+          if (stars > 0) {
+            const fee = stars * PHONE_SERVICES.fixerCostPerStar;
+            badge = `${'★'.repeat(Math.min(5, stars))} ${h.cash >= fee ? `$${fee}` : 'FREE'}`;
+          } else if (countProvokedLocals(sim) > 0) {
+            badge = 'CALM';
+          } else {
+            badge = 'CLEAR';
+          }
+        } else if (item.id === 'paramedic') {
+          const needsHeal = p.hp < MOVE.maxHp || p.shield < MOVE.maxShield;
+          badge = needsHeal ? (h.cash >= PHONE_SERVICES.paramedicCost ? `$${PHONE_SERVICES.paramedicCost}` : 'FREE') : 'FULL';
         }
         btn.innerHTML = `<span class="phone-item-top"><strong>${item.title}</strong><em>${badge}</em></span><span class="phone-item-sub">${item.sub}</span>`;
         btn.addEventListener('mouseenter', () => {
@@ -288,6 +335,10 @@ export function createPhone(
         });
         listEl.append(btn);
       });
+      const activeHome = listEl.children[state.homeIndex];
+      if (activeHome instanceof HTMLElement && typeof activeHome.scrollIntoView === 'function') {
+        activeHome.scrollIntoView({ block: 'nearest' });
+      }
       return;
     }
 

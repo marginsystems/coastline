@@ -1,6 +1,8 @@
+import { calmBots } from './bots.ts';
 import { createChassis } from './chassis.ts';
 import { M } from './dmath.ts';
 import type { CoastlineSim } from './game.ts';
+import { MOVE } from './player.ts';
 import {
   isPlayerVehicleId,
   PLAYER_VEHICLES,
@@ -12,6 +14,7 @@ import {
 import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { spawnVehicles, type Vehicle } from './vehicles.ts';
 import { placeCar } from './world/drive.ts';
+import { clearHeat } from './world/police.ts';
 import { roadSample } from './world/roads.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { nearestRoadTo, shoreAt } from './world/world.ts';
@@ -21,6 +24,8 @@ export const PHONE_SERVICES = {
   summonVehicleId: 30001,
   repairCost: 150,
   insuranceCost: 250,
+  fixerCostPerStar: 200,
+  paramedicCost: 150,
   repairMaxDist: 48,
   recoveryNearDist: 24,
   searchOffsets: [0, 8, -8, 16, -16, 26, -26, 38, -38, 54, -54] as readonly number[],
@@ -427,5 +432,72 @@ export function claimPhoneInsurance(sim: CoastlineSim): PhoneServiceResult {
     vehicle: target,
     road: spot.road,
     message: `Recovered ${label} to ${spot.road}. Ready to drive.`,
+  };
+}
+
+export function countProvokedLocals(sim: CoastlineSim): number {
+  let count = 0;
+  for (const bot of sim.bots) {
+    if (bot.player.alive && bot.provokedTimer > 0) count += 1;
+  }
+  return count;
+}
+
+export function clearPhoneWanted(sim: CoastlineSim): PhoneServiceResult {
+  const h = sim.primaryHuman();
+  const p = h.player;
+  if (sim.mode !== 'freeroam' || !p.alive) {
+    return { ok: false, cost: 0, vehicle: null, message: 'Malibu Fixer is available in Freeroam.' };
+  }
+  const stars = sim.police.heat.level;
+  const heatPoints = sim.police.heat.points;
+  const provoked = countProvokedLocals(sim);
+  if (stars <= 0 && heatPoints <= 0 && provoked <= 0) {
+    return { ok: false, cost: 0, vehicle: null, message: 'No active police heat or street aggro right now.' };
+  }
+  const rawFee = stars * PHONE_SERVICES.fixerCostPerStar;
+  const cost = rawFee > 0 && h.cash >= rawFee ? rawFee : 0;
+  h.cash = Math.max(0, h.cash - cost);
+  const drivenId = p.mode.kind === 'driving' ? p.mode.vehicleId : null;
+  const driven = drivenId !== null ? sim.vehicles.find((v) => v.id === drivenId) : undefined;
+  const pos = driven ? { x: driven.car.x, z: driven.car.z } : { x: p.x, z: p.z };
+  clearHeat(sim.police, sim.world.malibu, pos);
+  calmBots(sim.bots);
+  const feeText = cost > 0 ? ` (-$${cost})` : rawFee > 0 ? ' (favor waived)' : '';
+  if (stars > 0) {
+    return {
+      ok: true,
+      cost,
+      vehicle: null,
+      message: `Malibu Fixer cleared ${stars}-star heat and calmed the streets${feeText}.`,
+    };
+  }
+  return {
+    ok: true,
+    cost: 0,
+    vehicle: null,
+    message: 'Malibu Fixer smoothed things over. Locals stood down.',
+  };
+}
+
+export function callPhoneParamedic(sim: CoastlineSim): PhoneServiceResult {
+  const h = sim.primaryHuman();
+  const p = h.player;
+  if (sim.mode !== 'freeroam' || !p.alive) {
+    return { ok: false, cost: 0, vehicle: null, message: 'Paramedic is available in Freeroam.' };
+  }
+  if (p.hp >= MOVE.maxHp && p.shield >= MOVE.maxShield) {
+    return { ok: false, cost: 0, vehicle: null, message: 'Health and armor are already at 100%.' };
+  }
+  const cost = h.cash >= PHONE_SERVICES.paramedicCost ? PHONE_SERVICES.paramedicCost : 0;
+  h.cash = Math.max(0, h.cash - cost);
+  p.hp = MOVE.maxHp;
+  p.shield = MOVE.maxShield;
+  const feeText = cost > 0 ? ` (-$${cost})` : ' (covered)';
+  return {
+    ok: true,
+    cost,
+    vehicle: null,
+    message: `Emergency Paramedic restored 100 HP and 100 Shield${feeText}.`,
   };
 }
