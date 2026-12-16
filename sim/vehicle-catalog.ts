@@ -8,9 +8,13 @@ import { CAR_TUNES, type CarTune } from './tuning.ts';
 import type { GarageUpgradeId } from './world/garage-upgrades.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 
-export type PlayerVehicleId = 'coupe' | 'gt' | 'suv' | 'supercar';
+export type PlayerVehicleId = 'coupe' | 'vantage' | 'gt4rs' | 'gts911' | 'gt' | 'suv' | 'supercar';
 
-export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt', 'suv', 'supercar'];
+export const PLAYER_VEHICLE_IDS: readonly PlayerVehicleId[] = ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt', 'suv', 'supercar'];
+
+export const STARTER_VEHICLE_ID: PlayerVehicleId = 'gt4rs';
+
+export const STARTER_OWNED_VEHICLES: readonly PlayerVehicleId[] = ['coupe', 'gt4rs', 'vantage', 'gts911'];
 
 export type SpecialVehicleId = 'jet' | 'ufo' | 'cart' | 'banana' | 'duck' | 'couch';
 
@@ -201,6 +205,69 @@ export const PLAYER_VEHICLES: Record<PlayerVehicleId, PlayerVehicleDef> = {
     enginePitchScale: 1,
     hoodMount: [0, 1.1, 0.78],
     specBase: { topSpeed: 0, accel: 0, grip: 0, brakes: 0, nitro: 0, armor: 0 },
+  },
+  gt4rs: {
+    id: 'gt4rs',
+    name: 'Weissach GT4 RS',
+    category: 'TRACK SUPERCAR',
+    tagline: 'Swan-neck aero track supercar with razor grip, carbon hood vents, and CAD twin-cam internals',
+    modelUrl: 'models/vehicles/gt4rs.glb',
+    price: 0,
+    minRank: 1,
+    accelScale: 1.20,
+    gripScale: 1.24,
+    slideGripScale: 0.84,
+    lateralLimitScale: 1.16,
+    driftYawScale: 1.14,
+    brakeScale: 1.24,
+    boostScale: 1.16,
+    offRoadGripBonus: 0,
+    maxHp: 385,
+    enginePitchScale: 1.22,
+    hoodMount: [0, 1.08, 0.72],
+    specBase: { topSpeed: 18, accel: 20, grip: 24, brakes: 22, nitro: 12, armor: 6 },
+  },
+  vantage: {
+    id: 'vantage',
+    name: 'Solara V12 GT',
+    category: 'SUPERCAR COUPE',
+    tagline: 'Sleek grand-touring V12 coupe with full-width LED tailbar and balanced drift poise',
+    modelUrl: 'models/vehicles/vantage.glb',
+    price: 0,
+    minRank: 1,
+    accelScale: 1.16,
+    gripScale: 1.16,
+    slideGripScale: 0.88,
+    lateralLimitScale: 1.12,
+    driftYawScale: 1.12,
+    brakeScale: 1.18,
+    boostScale: 1.14,
+    offRoadGripBonus: 0.02,
+    maxHp: 390,
+    enginePitchScale: 1.06,
+    hoodMount: [0, 1.10, 0.74],
+    specBase: { topSpeed: 14, accel: 16, grip: 18, brakes: 16, nitro: 10, armor: 8 },
+  },
+  gts911: {
+    id: 'gts911',
+    name: 'Apex 991 GTS',
+    category: 'MODERN 911 GT',
+    tagline: 'Widebody flat-six sports coupe with full-width red lightbar and ceramic brakes',
+    modelUrl: 'models/vehicles/gts911.glb',
+    price: 0,
+    minRank: 1,
+    accelScale: 1.18,
+    gripScale: 1.20,
+    slideGripScale: 0.86,
+    lateralLimitScale: 1.14,
+    driftYawScale: 1.14,
+    brakeScale: 1.22,
+    boostScale: 1.12,
+    offRoadGripBonus: 0.02,
+    maxHp: 380,
+    enginePitchScale: 1.16,
+    hoodMount: [0, 1.11, 0.74],
+    specBase: { topSpeed: 16, accel: 18, grip: 20, brakes: 20, nitro: 8, armor: 6 },
   },
   gt: {
     id: 'gt',
@@ -413,12 +480,12 @@ export function vehicleMaxHp(kind: VehicleKind): number {
 }
 
 export function defaultVehicleCollection(): VehicleCollectionState {
-  return { owned: ['coupe'], active: 'coupe' };
+  return { owned: [...STARTER_OWNED_VEHICLES], active: STARTER_VEHICLE_ID };
 }
 
 function normalizeOwned(value: unknown): PlayerVehicleId[] {
   const list = Array.isArray(value) ? value : [];
-  return PLAYER_VEHICLE_IDS.filter((id) => id === 'coupe' || list.includes(id));
+  return PLAYER_VEHICLE_IDS.filter((id) => STARTER_OWNED_VEHICLES.includes(id) || list.includes(id));
 }
 
 export function parseVehicleCollection(raw: string | null): VehicleCollectionState {
@@ -431,7 +498,7 @@ export function parseVehicleCollection(raw: string | null): VehicleCollectionSta
     const owned = normalizeOwned('owned' in saved ? saved.owned : []);
     const active = 'active' in saved && isPlayerVehicleId(saved.active) && owned.includes(saved.active)
       ? saved.active
-      : 'coupe';
+      : STARTER_VEHICLE_ID;
     return { owned, active };
   } catch {
     return defaultVehicleCollection();
@@ -440,7 +507,7 @@ export function parseVehicleCollection(raw: string | null): VehicleCollectionSta
 
 export function serializeVehicleCollection(state: VehicleCollectionState): string {
   const owned = normalizeOwned(state.owned);
-  const active = owned.includes(state.active) ? state.active : 'coupe';
+  const active = owned.includes(state.active) ? state.active : STARTER_VEHICLE_ID;
   return JSON.stringify({ version: VEHICLE_COLLECTION.version, owned, active });
 }
 
@@ -498,7 +565,7 @@ export function purchaseOrSelectVehicle(
       message: `Need $${shortfall.toLocaleString('en-US')} more for ${def.name}`,
     };
   }
-  const owned = PLAYER_VEHICLE_IDS.filter((vid) => vid === 'coupe' || vid === id || state.owned.includes(vid));
+  const owned = PLAYER_VEHICLE_IDS.filter((vid) => STARTER_OWNED_VEHICLES.includes(vid) || vid === id || state.owned.includes(vid));
   return {
     next: { owned, active: id },
     cost: def.price,
@@ -524,6 +591,9 @@ export function applyVehicleClassTune(baseTune: CarTune, id: PlayerVehicleId): C
 
 const VEHICLE_STOCK_TUNES: Record<VehicleKind, CarTune> = {
   coupe: CAR_TUNES.street,
+  vantage: applyVehicleClassTune(CAR_TUNES.street, 'vantage'),
+  gt4rs: applyVehicleClassTune(CAR_TUNES.street, 'gt4rs'),
+  gts911: applyVehicleClassTune(CAR_TUNES.street, 'gts911'),
   gt: applyVehicleClassTune(CAR_TUNES.street, 'gt'),
   suv: applyVehicleClassTune(CAR_TUNES.street, 'suv'),
   supercar: applyVehicleClassTune(CAR_TUNES.street, 'supercar'),

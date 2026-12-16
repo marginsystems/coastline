@@ -28,13 +28,14 @@ test('emptyGarageCosmetics and catalog expose stock defaults, custom paints, and
   });
   assert.equal(COSMETICS_STORAGE.storageKey, 'coastline:cosmetics:v1');
   assert.equal(COSMETICS_STORAGE.version, 1);
-  assert.equal(COSMETIC_CATALOG.paint.length, 9);
+  assert.equal(COSMETIC_CATALOG.paint.length, 10);
   assert.equal(CUSTOM_PAINTS.length, 3);
   assert.deepEqual(CUSTOM_PAINTS.map((p) => p.id), ['sunset', 'emerald', 'midnight']);
   assert.equal(CUSTOM_PAINTS[0].swatch, '#e0583e');
   assert.equal(CUSTOM_PAINTS[1].swatch, '#1d7a5f');
   assert.equal(CUSTOM_PAINTS[2].swatch, '#3d265c');
   assert.equal(cosmeticPrice('paint', 'silver'), 0);
+  assert.equal(cosmeticPrice('paint', 'olive'), 0);
   assert.equal(cosmeticPrice('paint', 'sunset'), 180);
   assert.equal(cosmeticPrice('underglow', 'off'), 0);
   assert.equal(cosmeticPrice('underglow', 'cyan'), 240);

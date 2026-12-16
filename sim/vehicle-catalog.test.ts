@@ -86,27 +86,36 @@ function walkCapsuleTowards(
 }
 
 test('catalog definitions, persistence roundtrip, and tamper rejection work deterministically', () => {
-  assert.deepEqual(PLAYER_VEHICLE_IDS, ['coupe', 'gt', 'suv', 'supercar']);
+  assert.deepEqual(PLAYER_VEHICLE_IDS, ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt', 'suv', 'supercar']);
   assert.equal(VEHICLE_COLLECTION.storageKey, 'coastline:garage-vehicles:v1');
   assert.equal(VEHICLE_COLLECTION.version, 1);
 
   assert.equal(PLAYER_VEHICLES.coupe.name, 'Kaldera GT-5');
+  assert.equal(PLAYER_VEHICLES.gt4rs.name, 'Weissach GT4 RS');
+  assert.equal(PLAYER_VEHICLES.vantage.name, 'Solara V12 GT');
+  assert.equal(PLAYER_VEHICLES.gts911.name, 'Apex 991 GTS');
   assert.equal(PLAYER_VEHICLES.gt.name, 'Apex 930 Turbo');
   assert.equal(PLAYER_VEHICLES.suv.name, 'Malibu SRT-8 4x4');
   assert.equal(PLAYER_VEHICLES.supercar.name, 'Monza 458 GT');
   assert.equal(PLAYER_VEHICLES.coupe.modelUrl, 'models/car.glb');
+  assert.equal(PLAYER_VEHICLES.gt4rs.modelUrl, 'models/vehicles/gt4rs.glb');
+  assert.equal(PLAYER_VEHICLES.vantage.modelUrl, 'models/vehicles/vantage.glb');
+  assert.equal(PLAYER_VEHICLES.gts911.modelUrl, 'models/vehicles/gts911.glb');
   assert.equal(PLAYER_VEHICLES.gt.modelUrl, 'models/vehicles/gt.glb');
   assert.equal(PLAYER_VEHICLES.suv.modelUrl, 'models/vehicles/suv.glb');
   assert.equal(PLAYER_VEHICLES.supercar.modelUrl, 'models/vehicles/supercar.glb');
 
   assert.equal(isPlayerVehicleId('supercar'), true);
+  assert.equal(isPlayerVehicleId('gt4rs'), true);
+  assert.equal(isPlayerVehicleId('vantage'), true);
+  assert.equal(isPlayerVehicleId('gts911'), true);
   assert.equal(isPlayerVehicleId('ambulance'), false);
   assert.equal(isPlayerVehicleId(42), false);
 
   const fresh = defaultVehicleCollection();
-  assert.deepEqual(fresh, { owned: ['coupe'], active: 'coupe' });
+  assert.deepEqual(fresh, { owned: ['coupe', 'gt4rs', 'vantage', 'gts911'], active: 'gt4rs' });
 
-  const custom: VehicleCollectionState = { owned: ['coupe', 'gt', 'supercar'], active: 'supercar' };
+  const custom: VehicleCollectionState = { owned: ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt', 'supercar'], active: 'supercar' };
   const raw = serializeVehicleCollection(custom);
   assert.deepEqual(parseVehicleCollection(raw), custom);
 
@@ -119,7 +128,7 @@ test('catalog definitions, persistence roundtrip, and tamper rejection work dete
     owned: ['gt', 'gt', 'bogus'],
     active: 'supercar',
   }));
-  assert.deepEqual(tampered, { owned: ['coupe', 'gt'], active: 'coupe' });
+  assert.deepEqual(tampered, { owned: ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt'], active: 'gt4rs' });
 });
 
 test('canPurchaseVehicle and purchaseOrSelectVehicle enforce rank gates, cash balances, and ownership switches', () => {
@@ -150,7 +159,7 @@ test('canPurchaseVehicle and purchaseOrSelectVehicle enforce rank gates, cash ba
   const boughtGt = purchaseOrSelectVehicle(fresh, 'gt', 2800, 3);
   assert.equal(boughtGt.action, 'bought');
   assert.equal(boughtGt.cost, 2800);
-  assert.deepEqual(boughtGt.next, { owned: ['coupe', 'gt'], active: 'gt' });
+  assert.deepEqual(boughtGt.next, { owned: ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt'], active: 'gt' });
 
   const equipCoupe = purchaseOrSelectVehicle(boughtGt.next, 'coupe', 0, 1);
   assert.equal(equipCoupe.action, 'equipped');
@@ -165,7 +174,7 @@ test('canPurchaseVehicle and purchaseOrSelectVehicle enforce rank gates, cash ba
   const boughtSuper = purchaseOrSelectVehicle(reEquipGt.next, 'supercar', 9000, 8);
   assert.equal(boughtSuper.action, 'bought');
   assert.equal(boughtSuper.cost, 7800);
-  assert.deepEqual(boughtSuper.next, { owned: ['coupe', 'gt', 'supercar'], active: 'supercar' });
+  assert.deepEqual(boughtSuper.next, { owned: ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt', 'supercar'], active: 'supercar' });
 
   const invalidCash = canPurchaseVehicle(fresh, 'gt', Number.NaN, Number.NaN);
   assert.equal(invalidCash.ok, false);

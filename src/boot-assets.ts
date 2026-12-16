@@ -1,14 +1,22 @@
 import type { Rapier } from '../sim/physics.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { DT } from '../sim/clock.ts';
+import {
+  parseVehicleCollection,
+  STARTER_VEHICLE_ID,
+  VEHICLE_COLLECTION,
+  type PlayerVehicleId,
+} from '../sim/vehicle-catalog.ts';
 import { createCharacterRigPool, type CharacterRigPool } from './character/character-view.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { GameSettings } from './hud/game-settings.ts';
+import { readStorage } from './page.ts';
 import type { AtmosphereController } from './render/atmosphere-control.ts';
 import { loadBuildingSun, receiveBuildingSun } from './render/building-sun.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { Stage } from './render/stage.ts';
-import { loadCar, type CarVisual } from './world/car-model.ts';
+import { carModelOptionsFor } from './world/hero-car-manager.ts';
+import { loadCar, PAINT_STORAGE_KEY, paintById, type CarVisual } from './world/car-model.ts';
 import { loadCoastalPlanterParts } from './world/open-world/coastal-props.ts';
 import { loadFleetView, type FleetView } from './world/open-world/fleet-view.ts';
 import { loadPalmParts } from './world/open-world/town-palms.ts';
@@ -37,7 +45,23 @@ export interface BootAssets {
   readonly parkedFleet: Promise<FleetView | null>;
 }
 
-export function startBootAssets(stage: Stage, heroPaint: string): BootAssets {
+export interface InitialBootVehicle {
+  readonly id: PlayerVehicleId;
+  readonly paint: string;
+}
+
+export function resolveInitialBootVehicle(): InitialBootVehicle {
+  const collection = parseVehicleCollection(readStorage(VEHICLE_COLLECTION.storageKey));
+  const savedPaint = readStorage(PAINT_STORAGE_KEY);
+  const paint = savedPaint
+    ? paintById(savedPaint).id
+    : collection.active === STARTER_VEHICLE_ID
+      ? 'olive'
+      : paintById(null).id;
+  return { id: collection.active, paint };
+}
+
+export function startBootAssets(stage: Stage, heroPaint: string, vehicleId: PlayerVehicleId = 'coupe'): BootAssets {
   const surfaceScans = prepareSurfaceScans(stage.renderer);
   const rapier = import('@dimforge/rapier3d-deterministic-compat').then(async ({ default: mod }) => {
     await mod.init();
@@ -46,7 +70,7 @@ export function startBootAssets(stage: Stage, heroPaint: string): BootAssets {
   const townTrees = loadTownTreeAssets();
   void loadPalmParts();
   void loadCoastalPlanterParts();
-  const carVisual = loadCar(heroPaint, true);
+  const carVisual = loadCar(heroPaint, true, carModelOptionsFor(vehicleId));
   const parkedFleet = carVisual.then(() => loadFleetView(BOOT_ASSETS.carUrl, BOOT_ASSETS.parkedCapacity).catch(() => null));
   const rigPool = createCharacterRigPool(stage.scene);
   const buildingSun = loadBuildingSun().catch((error: unknown) => {

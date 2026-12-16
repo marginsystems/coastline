@@ -90,7 +90,7 @@ import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts'
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { buildOpenWorldVenueAsync } from './world/open-world/venue-async.ts';
-import { BOOT_ASSETS, loadDeferredPoliceFleet, primeSceneForCompile, startBootAssets } from './boot-assets.ts';
+import { BOOT_ASSETS, loadDeferredPoliceFleet, primeSceneForCompile, resolveInitialBootVehicle, startBootAssets } from './boot-assets.ts';
 import { armBootGate, releaseBootGate } from './boot-gate.ts';
 import { createBootProgress } from './boot-progress.ts';
 import { venueInfo } from './world/venue.ts';
@@ -108,8 +108,9 @@ async function boot(): Promise<void> {
   stage.renderer.toneMapping = THREE.AgXToneMapping;
   progress.setTarget(0.14, 'Loading Malibu…', 'Starting world layout & downloading assets');
   await progress.yieldFrame();
-  let heroPaint = paintById(readStorage(PAINT_STORAGE_KEY)).id;
-  const assets = startBootAssets(stage, heroPaint);
+  const bootVehicle = resolveInitialBootVehicle();
+  let heroPaint = bootVehicle.paint;
+  const assets = startBootAssets(stage, heroPaint, bootVehicle.id);
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction, label, detail);
     await progress.yieldFrame();
@@ -132,13 +133,14 @@ async function boot(): Promise<void> {
   carVisual.setPaint?.(heroPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
-  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialPaint: heroPaint, onPrepareRoot: receiveBuildingSun });
+  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint: heroPaint, onPrepareRoot: receiveBuildingSun });
   const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
   await progress.yieldFrame();
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
+  if (bootVehicle.id !== 'coupe') sim.setVehicleClass(1, bootVehicle.id);
   const initialVeh = sim.vehicles[0];
   if (initialVeh) initialVeh.paint = heroPaint;
   const hud = createRainlineHud(hudRoot);
@@ -205,7 +207,7 @@ async function boot(): Promise<void> {
     cameraRig.setShakeScale(settings.cameraShake ? 1 : 0);
     cameraRig.setArrival(settings.motionEffects);
     controls.sensitivity = settings.sensitivity;
-    stage.setRenderScale(settings.renderScale);
+    stage.setRenderScale(settings.renderScale); stage.setAutoScale(settings.autoScale);
     stage.setMotionEffects(settings.motionEffects);
   };
   applySettings(hud.menu.settings);
@@ -288,7 +290,7 @@ async function boot(): Promise<void> {
     getCareerRank: () => rankInfoForRep(career.state.rep).rank,
     onVehicleClass: equipHeroVehicleClass,
   });
-  if (garageSession.activeVehicleId !== 'coupe') equipHeroVehicleClass(garageSession.activeVehicleId);
+  if (garageSession.activeVehicleId !== heroCar.activeId) equipHeroVehicleClass(garageSession.activeVehicleId);
   hud.onTune((id) => {
     controls.queueCommand({ kind: 'tune', tuneId: id });
     garageSession.syncTune(id);
@@ -321,12 +323,9 @@ async function boot(): Promise<void> {
     onClickSound: () => audio.play('ui-click', MIX.uiClick),
     onRepairSound: () => combatSfx.playGarageRepair(),
     onCashSpent: (cost) => { garageSession.adjustCash(-cost); },
-    onVehicleRepaired: (veh) => {
-      if (veh.id === activeVehicle()?.id) {
-        heroCar.repair();
-        carFx.clear();
-      }
-    },
+    onVehicleRepaired: (veh) => { if (veh.id === activeVehicle()?.id) { heroCar.repair(); carFx.clear(); } },
+    onToggleCadCutaway: () => { heroCar.setCadCutaway(!heroCar.cadCutaway); return heroCar.cadCutaway; },
+    isCadCutawayOn: () => heroCar.cadCutaway,
   });
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
@@ -592,7 +591,7 @@ async function boot(): Promise<void> {
 
     venue.sky.follow(focusX, focusZ);
     const detailViewport = stage.detailViewportSize();
-    const tier = FULL_QUALITY;
+    const tier = stage.activeQuality();
     const streetShelter = venue.update({
       x: focusX, y: focusY, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
       viewportWidth: detailViewport.width, viewportHeight: detailViewport.height,

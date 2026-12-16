@@ -14,12 +14,12 @@ import { createPlayerExhaust, tyreSmokeDemand, VAPOUR, VAPOUR_TILE } from './veh
 import { bodyContact, SCRAPE, WallScrape } from './wall-scrape.ts';
 
 export const CAR_FX = {
-  flamesPerSecond: 65,
-  flameStartSize: 0.28,
-  flameEndSize: 0.06,
-  flameLife: [0.07, 0.08],
-  flameBlue: [0.35, 1.15, 2.8],
-  flameAmber: [2.6, 1.0, 0.25],
+  flamesPerSecond: 85,
+  flameStartSize: 0.38,
+  flameEndSize: 0.09,
+  flameLife: [0.08, 0.095],
+  flameBlue: [0.55, 1.45, 3.6],
+  flameAmber: [2.8, 1.15, 0.3],
   wreckSmokePerSecond: 22,
   wreckSmokeFromDamage: 0.45,
   wreckColour: [0.06, 0.06, 0.07],

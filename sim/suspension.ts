@@ -29,6 +29,9 @@ export const SUSPENSION = {
 
 export const VEHICLE_SUSPENSION: Record<VehicleKind, { readonly rollScale: number; readonly pitchScale: number; readonly freqScale: number; readonly dampScale: number }> = {
   coupe: { rollScale: 1, pitchScale: 1, freqScale: 1, dampScale: 1 },
+  vantage: { rollScale: 0.66, pitchScale: 0.72, freqScale: 1.32, dampScale: 1.14 },
+  gt4rs: { rollScale: 0.52, pitchScale: 0.62, freqScale: 1.48, dampScale: 1.18 },
+  gts911: { rollScale: 0.60, pitchScale: 0.68, freqScale: 1.38, dampScale: 1.15 },
   gt: { rollScale: 0.72, pitchScale: 0.78, freqScale: 1.25, dampScale: 1.12 },
   suv: { rollScale: 1.85, pitchScale: 1.55, freqScale: 0.72, dampScale: 0.85 },
   supercar: { rollScale: 0.55, pitchScale: 0.65, freqScale: 1.45, dampScale: 1.15 },

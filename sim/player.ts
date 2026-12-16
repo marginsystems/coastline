@@ -327,13 +327,39 @@ function depenetratePlayer(p: PlayerState, world: World): void {
   }
 }
 
-function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, dz: number): void {
+function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, dz: number, preGravityVy = p.vy): void {
   const wasGrounded = p.grounded;
   const preVy = p.vy;
   const bounds = world.malibu.map.bounds;
   const r = WORLD_PHYS.playerRadius;
+  const startX = p.x, startY = p.y, startZ = p.z;
 
   depenetratePlayer(p, world);
+
+  if (
+    wasGrounded && dx === 0 && dz === 0 && dy <= 0 && preGravityVy === 0
+    && !p.swimming && p.mantle === null && p.platform === undefined
+    && p.x === startX && p.y === startY && p.z === startZ
+    && p.x >= bounds.minX + r + 1 && p.x <= bounds.maxX - r - 1
+    && p.z >= bounds.minZ + r + 1 && p.z <= bounds.maxZ - r - 1
+  ) {
+    const floor = world.groundAt(p.x, p.z);
+    if (p.y <= floor + 0.02) {
+      let nearDynamic = false;
+      const pad = r + 0.15;
+      for (const c of world.dynamicColliders) {
+        if (p.x + pad > c.minX && p.x - pad < c.maxX && p.z + pad > c.minZ && p.z - pad < c.maxZ && p.y < c.maxY && p.y + p.height > c.minY) {
+          nearDynamic = true;
+          break;
+        }
+      }
+      if (!nearDynamic) {
+        if (p.y < floor) p.y = floor;
+        p.vy = 0;
+        return;
+      }
+    }
+  }
 
   if (world.phys) {
     world.phys.sync(p.x, p.y, p.z, p.height);
@@ -629,9 +655,10 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
     }
   }
 
+  const preGravityVy = p.vy;
   p.vy -= MOVE.gravity * dt;
   const x = p.x, z = p.z;
-  resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt);
+  resolveAxisMove(p, world, p.vx * dt, p.vy * dt, p.vz * dt, preGravityVy);
   rememberSupport(p, world);
   if (p.sliding && dt > 0) {
     const vx = (p.x - x) / dt, vz = (p.z - z) / dt;

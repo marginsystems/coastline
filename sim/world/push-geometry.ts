@@ -31,11 +31,16 @@ export function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign | 
   const dx = x - obstacle.x, dz = z - obstacle.z;
   const round = 'radius' in obstacle;
   if (round && !body) {
-    const distance = Math.hypot(dx, dz), depth = radius + obstacle.radius - distance;
-    if (depth <= 0) return null;
+    const sum = radius + obstacle.radius;
+    if (dx >= sum || dx <= -sum || dz >= sum || dz <= -sum) return null;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= sum * sum) return null;
+    const distance = Math.sqrt(d2), depth = sum - distance;
     const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
     return { x: nx * depth, z: nz * depth, nx, nz, depth };
   }
+  const reach = (body ? body.halfWidth + body.halfLength : radius) + (round ? obstacle.radius : obstacle.halfWidth + obstacle.halfLength);
+  if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) return null;
   if (!round && body) {
     return pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
       obstacle.x, obstacle.z, obstacle.yaw, obstacle.halfWidth, obstacle.halfLength));
@@ -58,8 +63,10 @@ export function pushOutOfObstacle(obstacle: Exclude<StreetObstacle, BeachSign | 
 
 export function pushOutOfOrientedBox(x: number, z: number, radius: number, box: Footprint & { x: number; z: number }): Push | null {
   const { yaw, halfWidth, halfLength } = box;
-  const sine = Math.sin(yaw), cosine = Math.cos(yaw);
   const dx = x - box.x, dz = z - box.z;
+  const reach = radius + halfWidth + halfLength;
+  if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) return null;
+  const sine = Math.sin(yaw), cosine = Math.cos(yaw);
   const hit = circleOutOfBox({ minX: -halfWidth, maxX: halfWidth, minZ: -halfLength, maxZ: halfLength },
     dx * cosine - dz * sine, dx * sine + dz * cosine, radius);
   if (!hit) return null;

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { reliefAt } from '../../../sim/world/relief.ts';
+import { reliefSlack, reliefState } from '../../render/relief.ts';
 import { canopyTravel } from './canopy-shadows.ts';
 
 export function viewKey(camera: THREE.Camera): THREE.Object3D {
@@ -29,8 +31,18 @@ interface Pack {
   readonly matrices: THREE.InstancedBufferAttribute;
   readonly colours: THREE.InstancedBufferAttribute | null;
   readonly slots: Int32Array;
+  readonly lastEye: THREE.Matrix4;
+  readonly lastLight: THREE.Matrix4;
+  readonly lastWorld: THREE.Matrix4;
   matrixVersion: number;
   colourVersion: number;
+  sourceCount: number;
+  keep: number;
+  hasLight: boolean;
+  caster: boolean;
+  reliefSign: number;
+  reliefEye: number;
+  valid: boolean;
 }
 
 interface Bounds {
@@ -51,8 +63,18 @@ function createPack(mesh: THREE.InstancedMesh): Pack {
     matrices: dynamicCopy(mesh.instanceMatrix),
     colours: mesh.instanceColor ? dynamicCopy(mesh.instanceColor) : null,
     slots: new Int32Array(mesh.instanceMatrix.count).fill(-1),
+    lastEye: new THREE.Matrix4(),
+    lastLight: new THREE.Matrix4(),
+    lastWorld: new THREE.Matrix4(),
     matrixVersion: -1,
     colourVersion: -1,
+    sourceCount: -1,
+    keep: 0,
+    hasLight: false,
+    caster: false,
+    reliefSign: 0,
+    reliefEye: 0,
+    valid: false,
   };
 }
 
@@ -67,8 +89,18 @@ function copySlots(from: THREE.InstancedBufferAttribute, to: THREE.InstancedBuff
   to.needsUpdate = true;
 }
 
+function planesHitSphere(planes: readonly THREE.Plane[], x: number, y: number, z: number, negRadius: number): boolean {
+  for (let i = 0; i < 6; i++) {
+    const p = planes[i];
+    if (!p) continue;
+    const n = p.normal;
+    if (n.x * x + n.y * y + n.z * z + p.constant < negRadius) return false;
+  }
+  return true;
+}
+
 export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[], sun?: THREE.DirectionalLight) {
-  const eye = new THREE.Frustum(), matrix = new THREE.Matrix4(), ball = new THREE.Sphere();
+  const eye = new THREE.Frustum(), matrix = new THREE.Matrix4(), eyeMatrix = new THREE.Matrix4(), lightMatrix = new THREE.Matrix4(), ball = new THREE.Sphere();
   const bounds = new WeakMap<THREE.InstancedMesh, Bounds>();
   const packs = new WeakMap<THREE.Object3D, WeakMap<THREE.InstancedMesh, Pack>>();
   const packed: Batch[] = [];
@@ -80,7 +112,7 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     const { instanceMatrix, count, matrixWorld } = mesh;
     let entry = bounds.get(mesh);
     if (!entry) {
-      entry = { spheres: new Float64Array(instanceMatrix.count * 4), placed: new THREE.Matrix4(), version: -1, count: 0 };
+      entry = { spheres: new Float64Array(instanceMatrix.count * 6), placed: new THREE.Matrix4(), version: -1, count: 0 };
       bounds.set(mesh, entry);
     }
     const { spheres } = entry;
@@ -90,10 +122,13 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       ball.copy(local);
       ball.radius += travel;
       ball.applyMatrix4(matrix).applyMatrix4(matrixWorld);
-      spheres[i * 4] = ball.center.x;
-      spheres[i * 4 + 1] = ball.center.y;
-      spheres[i * 4 + 2] = ball.center.z;
-      spheres[i * 4 + 3] = ball.radius;
+      const o = i * 6;
+      spheres[o] = ball.center.x;
+      spheres[o + 1] = ball.center.y;
+      spheres[o + 2] = ball.center.z;
+      spheres[o + 3] = ball.radius;
+      spheres[o + 4] = reliefAt(ball.center.x, ball.center.z);
+      spheres[o + 5] = ball.radius + reliefSlack(ball.radius);
     }
     entry.version = instanceMatrix.version;
     entry.count = count;
@@ -106,20 +141,48 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     const fixture = fixtures.has(object);
     const travel = fixture ? 0 : canopyTravel(object);
     if (travel === undefined || !local) return;
-    const { instanceMatrix, instanceColor, count } = object;
+    const { instanceMatrix, instanceColor, count, matrixWorld } = object;
     let pack = views.get(object);
     if (!pack || (instanceColor !== null) !== (pack.colours !== null)) {
       pack = createPack(object);
       views.set(object, pack);
     }
     const caster = !fixture || object.castShadow;
+    const hasLight = caster && light !== null;
+    const sign = reliefState.sign;
+    const eyeRelief = reliefState.eye;
+    const colourVersion = instanceColor ? instanceColor.version : -1;
+    if (
+      pack.valid
+      && pack.matrixVersion === instanceMatrix.version
+      && pack.colourVersion === colourVersion
+      && pack.sourceCount === count
+      && pack.hasLight === hasLight
+      && pack.caster === caster
+      && pack.reliefSign === sign
+      && pack.reliefEye === eyeRelief
+      && pack.lastEye.equals(eyeMatrix)
+      && (!hasLight || pack.lastLight.equals(lightMatrix))
+      && pack.lastWorld.equals(matrixWorld)
+    ) {
+      packed.push({ mesh: object, matrices: instanceMatrix, colours: instanceColor, count });
+      object.instanceMatrix = pack.matrices;
+      object.instanceColor = pack.colours;
+      object.count = pack.keep;
+      return;
+    }
     const spheres = boundsOf(object, local, travel);
     const { slots } = pack;
+    const eyePlanes = eye.planes;
+    const lightPlanes = hasLight && light ? light.planes : null;
     let keep = 0, changedFrom = -1;
     for (let i = 0; i < count; i++) {
-      ball.center.set(spheres[i * 4] ?? 0, spheres[i * 4 + 1] ?? 0, spheres[i * 4 + 2] ?? 0);
-      ball.radius = spheres[i * 4 + 3] ?? 0;
-      if (!eye.intersectsSphere(ball) && !(caster && light?.intersectsSphere(ball))) continue;
+      const o = i * 6;
+      const sx = spheres[o] ?? 0;
+      const sy = sign !== 0 ? (spheres[o + 1] ?? 0) + sign * ((spheres[o + 4] ?? 0) - eyeRelief) : (spheres[o + 1] ?? 0);
+      const sz = spheres[o + 2] ?? 0;
+      const negR = -(sign !== 0 ? (spheres[o + 5] ?? 0) : (spheres[o + 3] ?? 0));
+      if (!planesHitSphere(eyePlanes, sx, sy, sz, negR) && !(lightPlanes !== null && planesHitSphere(lightPlanes, sx, sy, sz, negR))) continue;
       if (slots[keep] !== i) {
         if (changedFrom < 0) changedFrom = keep;
         slots[keep] = i;
@@ -134,7 +197,19 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     if (instanceColor && pack.colours) {
       copySlots(instanceColor, pack.colours, slots, pack.colourVersion === instanceColor.version ? first : 0, keep);
       pack.colourVersion = instanceColor.version;
+    } else {
+      pack.colourVersion = -1;
     }
+    pack.sourceCount = count;
+    pack.keep = keep;
+    pack.hasLight = hasLight;
+    pack.caster = caster;
+    pack.reliefSign = sign;
+    pack.reliefEye = eyeRelief;
+    pack.lastEye.copy(eyeMatrix);
+    if (hasLight) pack.lastLight.copy(lightMatrix);
+    pack.lastWorld.copy(matrixWorld);
+    pack.valid = true;
     packed.push({ mesh: object, matrices: instanceMatrix, colours: instanceColor, count });
     object.instanceMatrix = pack.matrices;
     object.instanceColor = pack.colours;
@@ -157,13 +232,14 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     if (sun?.castShadow && shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate)) {
       sun.shadow.updateMatrices(sun);
       light = sun.shadow.getFrustum();
+      lightMatrix.multiplyMatrices(sun.shadow.camera.projectionMatrix, sun.shadow.camera.matrixWorldInverse);
     }
     layers = camera.layers;
     const key = viewKey(camera);
     views = packs.get(key) ?? new WeakMap<THREE.InstancedMesh, Pack>();
     packs.set(key, views);
-    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    eye.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
+    eyeMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    eye.setFromProjectionMatrix(eyeMatrix, camera.coordinateSystem, camera.reversedDepth);
     for (const root of roots) root.traverseVisible(visit);
   };
   const end: THREE.Scene['onAfterRender'] = function (this: THREE.Scene, ...args) {

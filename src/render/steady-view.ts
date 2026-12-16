@@ -25,11 +25,10 @@ vec3 pressed(vec3 c){ return c / (1.0 + max(c.r, max(c.g, c.b))); }
 vec3 released(vec3 c){ return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.0005); }
 vec3 coded(vec3 c){ return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 decoded(vec3 c){ float base = c.x - c.z; return vec3(base + c.y, c.x + c.z, base - c.y); }
-vec3 viewAt(ivec2 p, ivec2 dim){
+vec3 viewAt(ivec2 p, ivec2 dim, float ao){
   p = clamp(p, ivec2(0), dim - 1);
   vec3 c = texelFetch(uView, p, 0).rgb;
-  c = ${finiteRgb('c')};
-  if(uAoIntensity > 0.0) c *= mix(1.0, texture2D(uAo, (vec2(p) + 0.5) / vec2(dim)).r, uAoIntensity);
+  c = ${finiteRgb('c')} * ao;
   return coded(pressed(c));
 }
 vec3 pastAt(vec2 uv, vec2 size){
@@ -45,21 +44,24 @@ vec3 pastAt(vec2 uv, vec2 size){
 }
 void main(){
   ivec2 dim = textureSize(uView, 0), p = ivec2(gl_FragCoord.xy);
-  vec3 fresh = viewAt(p, dim), low = fresh, high = fresh;
-  float depth = texelFetch(uDepth, p, 0).r;
-  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
-    if(x == 0 && y == 0) continue;
-    ivec2 q = p + ivec2(x, y);
-    vec3 near = viewAt(q, dim);
-    low = min(low, near);
-    high = max(high, near);
-    if(x == 0 || y == 0) depth = min(depth, texelFetch(uDepth, clamp(q, ivec2(0), dim - 1), 0).r);
-  }
+  float ao = uAoIntensity > 0.0 ? mix(1.0, texture2D(uAo, vUv).r, uAoIntensity) : 1.0;
+  vec3 fresh = viewAt(p, dim, ao);
   gl_FragColor = vec4(released(decoded(fresh)), 1.0);
+  if(uFresh >= 1.0) return;
+  vec3 low = fresh, high = fresh;
+  float depth = texelFetch(uDepth, p, 0).r;
+  ivec2 q0 = p + ivec2(-1, 0), q1 = p + ivec2(1, 0), q2 = p + ivec2(0, -1), q3 = p + ivec2(0, 1);
+  vec3 n0 = viewAt(q0, dim, ao), n1 = viewAt(q1, dim, ao), n2 = viewAt(q2, dim, ao), n3 = viewAt(q3, dim, ao);
+  low = min(low, min(min(n0, n1), min(n2, n3)));
+  high = max(high, max(max(n0, n1), max(n2, n3)));
+  depth = min(depth, min(
+    min(texelFetch(uDepth, clamp(q0, ivec2(0), dim - 1), 0).r, texelFetch(uDepth, clamp(q1, ivec2(0), dim - 1), 0).r),
+    min(texelFetch(uDepth, clamp(q2, ivec2(0), dim - 1), 0).r, texelFetch(uDepth, clamp(q3, ivec2(0), dim - 1), 0).r)
+  ));
   float metres = uClip.x * uClip.y / max(uClip.y - depth * (uClip.y - uClip.x), 0.0001);
   float distant = smoothstep(${STEADY_VIEW.farMetres.map((value) => value.toFixed(1)).join(', ')}, metres);
   float flicker = smoothstep(mix(${STEADY_VIEW.contrast[0]}, ${STEADY_VIEW.farContrast[0]}, distant), mix(${STEADY_VIEW.contrast[1]}, ${STEADY_VIEW.farContrast[1]}, distant), (high.x - low.x) / (high.x + ${STEADY_VIEW.darkFloor}));
-  if(uFresh >= 1.0 || flicker <= 0.0) return;
+  if(flicker <= 0.0) return;
   vec4 clip = vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
   vec4 local = uVehicleFromClip * clip;
   vec3 body = local.xyz / local.w - vec3(0.0, ${SHUTTER.carCentreY}, 0.0);

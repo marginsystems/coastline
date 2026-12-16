@@ -35,6 +35,8 @@ export interface PhoneHooks {
   readonly onRepairSound?: () => void;
   readonly onVehicleRepaired?: (vehicle: Vehicle) => void;
   readonly onCashSpent?: (amount: number) => void;
+  readonly onToggleCadCutaway?: () => boolean;
+  readonly isCadCutawayOn?: () => boolean;
 }
 
 export function createPhone(
@@ -140,6 +142,18 @@ export function createPhone(
 
   const handleService = (service: PhoneServiceId): void => {
     const h = sim.primaryHuman();
+    if (service === 'cutaway') {
+      const active = hooks.onToggleCadCutaway?.() ?? false;
+      statusText = active
+        ? 'CAD Internals X-Ray ON · Engine, gearbox, driveshaft & diff live.'
+        : 'CAD Internals X-Ray OFF · Solid bodywork restored.';
+      hooks.onClickSound?.();
+      hud.toast(active ? 'CAD Internals X-Ray ON' : 'CAD Internals X-Ray OFF', 'best');
+      state.open = false;
+      syncPanelVisibility();
+      return;
+    }
+
     if (service === 'mechanic') {
       const res = repairPhoneVehicle(sim);
       statusText = res.message;
@@ -311,6 +325,8 @@ export function createPhone(
           } else {
             badge = 'CLEAR';
           }
+        } else if (item.id === 'cutaway') {
+          badge = hooks.isCadCutawayOn?.() ? 'ON' : 'OFF';
         } else if (item.id === 'paramedic') {
           const needsHeal = p.hp < MOVE.maxHp || p.shield < MOVE.maxShield;
           badge = needsHeal ? (h.cash >= PHONE_SERVICES.paramedicCost ? `$${PHONE_SERVICES.paramedicCost}` : 'FREE') : 'FULL';

@@ -28,8 +28,22 @@ export function speedLineStrength(forwardSpeed: number, tierScale: number): numb
 }
 
 export const LENS_SPEED_LINES = 'uSpeedLines';
-const STREET_LENS = { narrowFov: 40, wideFov: 78, mildBarrel: 0.018, wideBarrel: 0.046 } as const;
-const EDGE_BLUR = { start: 0.26, full: 0.57, samples: 4 } as const;
+const STREET_LENS = { narrowFov: 40, wideFov: 78, mildBarrel: 0.018, wideBarrel: 0.048 } as const;
+const EDGE_BLUR = {
+  start: 0.24,
+  full: 0.58,
+  focusY: 0.45,
+  horizWeight: 1.42,
+  vertWeight: 0.74,
+  minSpeed: 10,
+  fullSpeed: 54,
+} as const;
+
+export function peripheralBlurStrength(rush: number, forwardSpeed: number, boosting: boolean, baseBlur: number, nitroBlur: number): number {
+  const speedShare = smoothstep(EDGE_BLUR.minSpeed, EDGE_BLUR.fullSpeed, Math.max(0, forwardSpeed));
+  const combined = Math.max(rush, speedShare * 0.85);
+  return combined * baseBlur + (boosting ? nitroBlur : 0);
+}
 
 export function barrelStrength(verticalFov: number): number {
   return STREET_LENS.mildBarrel + (STREET_LENS.wideBarrel - STREET_LENS.mildBarrel) * smoothstep(STREET_LENS.narrowFov, STREET_LENS.wideFov, verticalFov);
@@ -108,13 +122,19 @@ uniform float uBarrel, uShutter, uFuseOutput, uCoastGrade, uBloomActive, uUseSce
 uniform sampler2D uBloomTex, uSceneTex, uAoTex;
 uniform mat4 uPreviousClip, uVehicleFromClip;
 uniform vec2 uScreenSize;
+bool insideVehicleMask(vec2 uv, float depth){
+  if(depth >= 1.0) return false;
+  vec4 clip = vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+  vec4 local = uVehicleFromClip * clip;
+  if(local.w <= 0.0) return false;
+  vec3 body = local.xyz / max(local.w, 0.000001) - vec3(0.0, ${SHUTTER.carCentreY}, 0.0);
+  return all(lessThan(abs(body), vec3(${SHUTTER.carHalfExtents.join(', ')})));
+}
 vec2 shutterTrail(vec2 uv, float depth){
   if(depth >= 1.0) return vec2(0.0);
   vec4 clip = vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-  vec4 previous = uPreviousClip * clip, local = uVehicleFromClip * clip;
-  if(previous.w <= 0.0 || local.w <= 0.0) return vec2(0.0);
-  vec3 body = local.xyz / max(local.w, 0.000001) - vec3(0.0, ${SHUTTER.carCentreY}, 0.0);
-  if(all(lessThan(abs(body), vec3(${SHUTTER.carHalfExtents.join(', ')})))) return vec2(0.0);
+  vec4 previous = uPreviousClip * clip;
+  if(previous.w <= 0.0) return vec2(0.0);
   vec2 pixels = ((previous.xy / max(previous.w, 0.000001)) * 0.5 + 0.5 - uv) * uScreenSize * uShutter;
   float limit = uScreenSize.y * ${SHUTTER.maxScreenHeights};
   return pixels * min(1.0, limit / max(length(pixels), 0.001)) / uScreenSize;
@@ -179,19 +199,22 @@ vec3 rawScene(vec2 uv){
 vec3 sceneTap(vec2 uv){
   vec3 tap = rawScene(uv);
   if(uAoIntensity > 0.0) tap *= mix(vec3(1.0), texture2D(uAoTex, uv).rgb, uAoIntensity);
-  return tap;
+  return ${finiteRgb('tap')};
 }
 vec3 lensTap(vec2 uv){
   vec3 tap = sceneTap(uv);
-  if(uBloomActive > 0.5) tap += texture2D(uBloomTex, uv).rgb;
-  return ${finiteRgb('tap')};
+  if(uBloomActive > 0.5){
+    vec3 bloomTap = texture2D(uBloomTex, uv).rgb;
+    tap += ${finiteRgb('bloomTap')};
+  }
+  return tap;
 }
 vec3 resolveDetail(vec2 uv, vec3 centre) {
   vec2 pixel = 1.0 / max(uScreenSize, vec2(1.0));
-  vec3 a = lensTap(uv - vec2(pixel.x, 0.0));
-  vec3 b = lensTap(uv + vec2(pixel.x, 0.0));
-  vec3 c = lensTap(uv - vec2(0.0, pixel.y));
-  vec3 d = lensTap(uv + vec2(0.0, pixel.y));
+  vec3 a = sceneTap(uv - vec2(pixel.x, 0.0));
+  vec3 b = sceneTap(uv + vec2(pixel.x, 0.0));
+  vec3 c = sceneTap(uv - vec2(0.0, pixel.y));
+  vec3 d = sceneTap(uv + vec2(0.0, pixel.y));
   const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
   vec4 ring = vec4(dot(luma, a), dot(luma, b), dot(luma, c), dot(luma, d));
   float y = dot(luma, centre);
@@ -225,32 +248,44 @@ void main(){
   vec2 fromCentre = sceneUv - drop.xy * wet * ${LENS_DROPLETS.refraction.toFixed(3)} - 0.5;
   if(uHeatCount > 0) fromCentre += heatDisplacement(sceneUv);
   vec2 source = 0.5 + fromCentre;
-  vec3 colour = resolveDetail(source, lensTap(source));
-  float sourceDepth = (uShutter > 0.0 || uAirSteps > 0) ? texture2D(uHeatDepth, source).x : 1.0;
-  if(uShutter > 0.0){
-    vec2 trail = shutterTrail(source, sourceDepth) * (1.0 - wet) * smoothstep(${SHUTTER.trailFadeFrom}, ${SHUTTER.trailFadeTo}, reach);
-    if(length(trail * uScreenSize) > ${SHUTTER.multiSamplePixels}){
-      float centreZ = -perspectiveDepthToViewZ(sourceDepth, uHeatClip.x, uHeatClip.y);
+  vec2 sideVec = (source - vec2(0.5, ${EDGE_BLUR.focusY})) * vec2(${EDGE_BLUR.horizWeight}, ${EDGE_BLUR.vertWeight});
+  float sideReach = length(sideVec);
+  float edgeMask = uBlur > 0.0 && sideReach > ${EDGE_BLUR.start} ? smoothstep(${EDGE_BLUR.start}, ${EDGE_BLUR.full}, sideReach) * (1.0 - wet) : 0.0;
+  vec3 baseColour = sceneTap(source);
+  vec3 colour = (edgeMask > 0.35 && uBlur > 0.012) ? baseColour : resolveDetail(source, baseColour);
+  if(uBloomActive > 0.5){
+    vec3 bloomTap = texture2D(uBloomTex, source).rgb;
+    colour += ${finiteRgb('bloomTap')};
+  }
+  float sourceDepth = (uShutter > 0.0 || edgeMask > 0.0 || uAirSteps > 0) ? texture2D(uHeatDepth, source).x : 1.0;
+  bool onVehicle = (uShutter > 0.0 || edgeMask > 0.0) && insideVehicleMask(source, sourceDepth);
+  if((uShutter > 0.0 || edgeMask > 0.0) && !onVehicle){
+    vec2 trail = uShutter > 0.0 ? shutterTrail(source, sourceDepth) * (1.0 - wet) * smoothstep(${SHUTTER.trailFadeFrom}, ${SHUTTER.trailFadeTo}, reach) : vec2(0.0);
+    vec2 sideTrail = edgeMask > 0.0 ? -(source - vec2(0.5, ${EDGE_BLUR.focusY})) * vec2(1.18, 0.72) * uBlur * edgeMask : vec2(0.0);
+    vec2 combinedTrail = trail + sideTrail;
+    if(length(combinedTrail * uScreenSize) > ${SHUTTER.multiSamplePixels}){
+      bool checkDepth = length(trail * uScreenSize) > 0.01 && sourceDepth < 1.0;
+      float centreZ = checkDepth ? -perspectiveDepthToViewZ(sourceDepth, uHeatClip.x, uHeatClip.y) : 0.0;
       float total = 1.0;
       for(int i = 1; i < ${SHUTTER.velocitySamples}; i++){
-        vec2 tap = clamp(source + trail * float(i) / ${(SHUTTER.velocitySamples - 1).toFixed(1)}, vec2(0.0), vec2(1.0));
-        float tapDepth = texture2D(uHeatDepth, tap).x;
-        float tapZ = -perspectiveDepthToViewZ(tapDepth, uHeatClip.x, uHeatClip.y);
-        float difference = abs(tapZ - centreZ) / max(1.0, centreZ);
-        float weight = tapDepth < 1.0 ? 1.0 - smoothstep(${SHUTTER.depthTolerance.join(', ')}, difference) : 0.0;
+        float frac = float(i) / ${(SHUTTER.velocitySamples - 1).toFixed(1)};
+        vec2 tap = clamp(source + combinedTrail * frac, vec2(0.0), vec2(1.0));
+        float sideWeight = edgeMask > 0.0 ? mix(1.0, 0.42, frac) : 1.0;
+        float weight = sideWeight;
+        if(checkDepth){
+          float tapDepth = texture2D(uHeatDepth, tap).x;
+          float tapZ = -perspectiveDepthToViewZ(tapDepth, uHeatClip.x, uHeatClip.y);
+          float difference = abs(tapZ - centreZ) / max(1.0, centreZ);
+          float depthWeight = tapDepth < 1.0 ? 1.0 - smoothstep(${SHUTTER.depthTolerance.join(', ')}, difference) : 0.0;
+          weight = depthWeight * sideWeight;
+        }
         if(weight > 0.0) colour += lensTap(tap) * weight;
         total += weight;
       }
       colour /= total;
     }
-  }else if(uBlur > 0.0 && reach > ${EDGE_BLUR.start}){
-    vec2 stepUv = fromCentre * uBlur * (1.0 - wet) * smoothstep(${EDGE_BLUR.start}, ${EDGE_BLUR.full}, reach) / ${(EDGE_BLUR.samples - 1).toFixed(1)};
-    for(int i = 1; i < ${EDGE_BLUR.samples}; i++){
-      colour += lensTap(source - stepUv * float(i));
-    }
-    colour /= ${EDGE_BLUR.samples.toFixed(1)};
   }
-  if(uAberration > 0.0){
+  if(uAberration > 0.0 && reach > 0.14){
     vec2 shift = fromCentre * reach * uAberration;
     colour.r = mix(colour.r, lensTap(source + shift).r, 0.5);
     colour.b = mix(colour.b, lensTap(source - shift).b, 0.5);

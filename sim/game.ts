@@ -670,16 +670,15 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         stepWorldInteriorProps(DT, events, { mode, targets: allCombatTargets(), bots, vehicles, builds, police, loot, world, onEliminated: elimHandler });
       }
 
-      const targets = allCombatTargets();
+      const targets = allCombatTargets(), botIds = new Set(bots.map((b) => b.id));
       botGlobalThrowCooldown = Math.max(0, botGlobalThrowCooldown - DT);
-      const targetViews: TargetView[] = targets.map((t) => ({
-        id: t.id, x: t.player.x, y: t.player.y, z: t.player.z,
-        vx: t.player.vx, vz: t.player.vz, driving: t.player.mode.kind === 'driving',
-        alive: t.player.alive, chute: t.player.chute, isBot: bots.some((b) => b.id === t.id),
-      }));
+      const targetViews: TargetView[] = targets.map((t) => ({ id: t.id, x: t.player.x, y: t.player.y, z: t.player.z, vx: t.player.vx, vz: t.player.vz, driving: t.player.mode.kind === 'driving', alive: t.player.alive, chute: t.player.chute, isBot: botIds.has(t.id) }));
+      const botVehicles = world.vehicleSurfaces.filter((s) => M.hypot(s.vx, s.vz) < IMPACT_RULES.minHitSpeed);
+      const buildDynamicColliders = () => builds.pieces.length === 0 ? botVehicles : [...botVehicles, ...builds.pieces.map((bp) => buildPieceBox(bp))];
+      let botDynamicColliders = buildDynamicColliders();
       const dropSites = supplyDrops.active.map((d) => ({ x: d.x, z: d.z }));
-      const stepBot = (bot: BotActor, canFire: boolean, brStorm: boolean): void => {
-        if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, DT);
+      const stepBot = (bot: BotActor, canFire: boolean, brStorm: boolean, botDt = DT): void => {
+        if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, botDt);
         if (!bot.player.alive) {
           if (!brStorm && sim.tick % 480 === (bot.id * 37) % 480) {
             const spot = pickBotRespawnSpot(map.playerSpawns, Array.from(humans.values(), (h) => h.player), bot.id + sim.tick) ?? { x: 14, y: 0, z: 248, yaw: 0 };
@@ -694,18 +693,14 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           return;
         }
         if (bot.player.ragdoll) return;
-        bot.inv.cooldown = Math.max(0, bot.inv.cooldown - DT);
-        if (bot.inv.reloading > 0) { bot.inv.reloading -= DT; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
-        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, DT, {
-          freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds,
-          globalThrowCooldown: botGlobalThrowCooldown,
+        bot.inv.cooldown = Math.max(0, bot.inv.cooldown - botDt);
+        if (bot.inv.reloading > 0) { bot.inv.reloading -= botDt; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
+        const bFrame = botThink(bot, targetViews, loot, zone, world, rng, botDt, {
+          freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds, globalThrowCooldown: botGlobalThrowCooldown,
           onThrow: canFire ? (decision) => {
-            if (throwables.projectiles.length >= THROWABLE_SIM.maxActive) return;
-            if (!consumeThrowable(bot.inv, decision.kind)) return;
-            const fx = M.sin(decision.aimYaw), fz = M.cos(decision.aimYaw);
-            const eyeY = bot.player.y + BOT_TACTICS.throwOriginHeight;
-            const wallDist = world.shotRayDist({ x: bot.player.x, y: eyeY, z: bot.player.z }, { x: fx, y: 0, z: fz }, 0.71);
-            const reach = Math.max(0.05, Math.min(0.55, wallDist - 0.16));
+            if (throwables.projectiles.length >= THROWABLE_SIM.maxActive || !consumeThrowable(bot.inv, decision.kind)) return;
+            const fx = M.sin(decision.aimYaw), fz = M.cos(decision.aimYaw), eyeY = bot.player.y + BOT_TACTICS.throwOriginHeight;
+            const reach = Math.max(0.05, Math.min(0.55, world.shotRayDist({ x: bot.player.x, y: eyeY, z: bot.player.z }, { x: fx, y: 0, z: fz }, 0.71) - 0.16));
             const origin = { x: bot.player.x + fx * reach, y: eyeY, z: bot.player.z + fz * reach };
             const vel = computeThrowVelocity(decision.aimYaw, decision.aimPitch, decision.kind, bot.player.vx, bot.player.vz);
             spawnThrowable(throwables, bot.id, bot.name, decision.kind, origin, vel, decision.cookSeconds);
@@ -714,12 +709,14 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             events.push({ kind: 'throwable-thrown', actorId: bot.id, throwable: decision.kind, x: origin.x, y: origin.y, z: origin.z });
           } : undefined,
         });
-        world.dynamicColliders = [...world.vehicleSurfaces.filter((s) => M.hypot(s.vx, s.vz) < IMPACT_RULES.minHitSpeed), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
+        world.dynamicColliders = botDynamicColliders; stepPlayerOnFoot(bot.player, bFrame, world, botDt, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);
         if ((bFrame.b & BTN.FIRE) !== 0 && canFire) {
+          const piecesBefore = builds.pieces.length;
           fireActorWeapon(bot, targets, false, brStorm ? 0.015 : 0.02, world, rng, vehicles, mode === 'freeroam' ? police.cops : [], loot, elimHandler, events, undefined, builds);
+          if (piecesBefore > 0 && builds.pieces.length !== piecesBefore) botDynamicColliders = buildDynamicColliders();
         }
         if (brStorm && outsideZone(zone, bot.player.x, bot.player.z) && sim.tick % TICK_HZ === 0) {
           applyCombatDamage(0, 'The Storm', bot, zone.dps, 'Storm', true, vehicles, loot, elimHandler, events, undefined, undefined, false, world);
@@ -727,7 +724,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       };
 
       if (mode === 'freeroam') {
-        for (const bot of bots) stepBot(bot, true, false);
+        const humanList = Array.from(humans.values());
+        for (const bot of bots) {
+          const calm = bot.player.alive && !bot.player.ragdoll && bot.player.grounded && bot.alertTimer <= 0 && bot.provokedTimer <= 0 && bot.id !== bounty.targetBotId;
+          const distant = calm && humanList.length > 0 && humanList.every((h) => (bot.player.x - h.player.x) ** 2 + (bot.player.z - h.player.z) ** 2 >= 19_600);
+          if (!distant) stepBot(bot, true, false, DT);
+          else if ((sim.tick + bot.id) % 4 === 0) stepBot(bot, true, false, DT * 4);
+        }
         resolveCopPedestrianHits(police.cops, targets, vehicles, loot, elimHandler, events, world); if (humans.size === 0) return events;
         const primary = sim.primaryHuman();
         stepBounty(bounty, bots, primary.player.x, primary.player.z, DT);

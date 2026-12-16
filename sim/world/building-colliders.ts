@@ -321,21 +321,33 @@ export function structureIndicesNear(
   return [...found];
 }
 
+const blockSolidsCache = new WeakMap<WorldStructures, WeakMap<Block, readonly BuildingSolid[]>>();
+
 export function blockSolidsFor(
   block: Block,
   room: { readonly solids: readonly BuildingSolid[] } | undefined,
   structures: WorldStructures,
 ): readonly BuildingSolid[] {
-  const upper = structures.towers.upperSolids.get(block);
-  if (!upper) {
-    if (room) return room.solids;
-    return [{ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: 0, maxY: block.height }];
+  let byBlock = blockSolidsCache.get(structures);
+  if (!byBlock) {
+    byBlock = new WeakMap<Block, readonly BuildingSolid[]>();
+    blockSolidsCache.set(structures, byBlock);
   }
-  const podium = TOWER_GEOMETRY.podium;
-  const base: BuildingSolid[] = room
-    ? room.solids.map((s) => (s.maxY > podium ? { ...s, maxY: podium } : s)).filter((s) => s.maxY > s.minY)
-    : [{ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: 0, maxY: podium }];
-  return [...base, ...upper];
+  const cached = byBlock.get(block);
+  if (cached) return cached;
+  const upper = structures.towers.upperSolids.get(block);
+  let result: readonly BuildingSolid[];
+  if (!upper) {
+    result = room ? room.solids : [{ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: 0, maxY: block.height }];
+  } else {
+    const podium = TOWER_GEOMETRY.podium;
+    const base: BuildingSolid[] = room
+      ? room.solids.map((s) => (s.maxY > podium ? { ...s, maxY: podium } : s)).filter((s) => s.maxY > s.minY)
+      : [{ minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ, minY: 0, maxY: podium }];
+    result = [...base, ...upper];
+  }
+  byBlock.set(block, result);
+  return result;
 }
 
 const seenStructure = new Set<number>();

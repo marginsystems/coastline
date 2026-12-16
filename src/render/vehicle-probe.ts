@@ -7,7 +7,8 @@ const PROBE = {
   near: 0.16,
   far: 1500,
   height: 0.86,
-  refreshTravel: 19,
+  refreshTravel: 52,
+  faceStride: 2,
   viewRadius: 3.4,
   moveThreshold: 0.35,
   verticalThreshold: 0.25,
@@ -21,6 +22,11 @@ export function probeEnvironmentKey(daylight: number, rain: number, sunset: numb
   return (Math.round(daylight * keySteps.daylight) * keyBase + Math.round(rain * keySteps.rain)) * keyBase + Math.round(sunset * keySteps.sunset);
 }
 
+export type ProbeRenderer = Pick<
+  THREE.WebGLRenderer,
+  'coordinateSystem' | 'getRenderTarget' | 'getActiveCubeFace' | 'getActiveMipmapLevel' | 'setRenderTarget' | 'clear' | 'render' | 'compileAsync' | 'shadowMap'
+>;
+
 export class VehicleProbe {
   private readonly target = new THREE.WebGLCubeRenderTarget(PROBE.size, {
     type: THREE.HalfFloatType,
@@ -28,13 +34,14 @@ export class VehicleProbe {
     minFilter: THREE.LinearFilter,
   });
   private readonly camera = new THREE.CubeCamera(PROBE.near, PROBE.far, this.target);
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: ProbeRenderer;
   private readonly scene: THREE.Scene;
   private readonly included: THREE.Object3D[] = [];
   private readonly viewProjection = new THREE.Matrix4();
   private readonly view = new THREE.Frustum();
   private readonly carBounds = new THREE.Sphere(new THREE.Vector3(), PROBE.viewRadius);
   private face = 0;
+  private faceCooldown = 0;
   private nextCapture = Number.NEGATIVE_INFINITY;
   private lastCaptureSeconds = Number.NEGATIVE_INFINITY;
   private lastEnvironmentKey = Number.NaN;
@@ -42,7 +49,7 @@ export class VehicleProbe {
   private ready = false;
 
   constructor(
-    renderer: THREE.WebGLRenderer,
+    renderer: ProbeRenderer,
     scene: THREE.Scene,
     venue: THREE.Group,
     dome: THREE.Mesh,
@@ -57,6 +64,7 @@ export class VehicleProbe {
     const include = (object: THREE.Object3D): void => {
       if (object instanceof THREE.Light) object.layers.enable(PROBE.layer);
       if (!(object instanceof THREE.Mesh) || object.layers.isEnabled(UNREFLECTED_LAYER)) return;
+      if (object instanceof THREE.InstancedMesh && object.name !== 'Skyline facades') return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (object.name === 'Skyline facades' || materials.every((material) => material instanceof THREE.MeshStandardMaterial)) {
         object.layers.enable(PROBE.layer);
@@ -88,6 +96,7 @@ export class VehicleProbe {
 
   invalidate(): void {
     this.face = 0;
+    this.faceCooldown = 0;
     this.nextCapture = Number.NEGATIVE_INFINITY;
     this.lastCaptureSeconds = Number.NEGATIVE_INFINITY;
     this.lastEnvironmentKey = Number.NaN;
@@ -116,6 +125,14 @@ export class VehicleProbe {
       }
       this.camera.position.set(x, y + PROBE.height, z);
       this.camera.updateMatrixWorld(true);
+    }
+
+    if (this.face > 0 && this.ready) {
+      if (this.faceCooldown > 0) {
+        this.faceCooldown -= 1;
+        return this.target.texture;
+      }
+      this.faceCooldown = PROBE.faceStride - 1;
     }
 
     const camera = this.camera.children[this.face];

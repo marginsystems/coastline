@@ -16,6 +16,9 @@ export const HERO_CAR_TUNE = {
   retryCooldownMs: 3000,
   tailEmissiveScale: {
     coupe: 1,
+    vantage: 0.92,
+    gt4rs: 0.95,
+    gts911: 0.92,
     gt: 0.42,
     suv: 0.36,
     supercar: 0.72,
@@ -48,6 +51,7 @@ export interface HeroCarPose {
 export interface HeroCarManagerDeps {
   readonly scene: THREE.Scene;
   readonly initialCoupe: CarVisual;
+  readonly initialId?: HeroVehicleId;
   readonly initialPaint?: string;
   readonly onPrepareRoot?: (root: THREE.Group) => void;
   readonly loadModel?: (paintId: string | null, coastReflections: boolean, options: CarModelOptions) => Promise<CarVisual>;
@@ -57,10 +61,12 @@ export interface HeroCarManager {
   readonly current: CarVisual;
   readonly activeId: HeroVehicleId;
   readonly desiredId: HeroVehicleId;
+  readonly cadCutaway: boolean;
   select(id: HeroVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVehicleId) => void): Promise<CarVisual | null>;
   setVisible(visible: boolean): void;
   applyCosmetics(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
   setCarbonSpoiler(fitted: boolean): void;
+  setCadCutaway(active: boolean): void;
   setReflectionProbe(texture: THREE.Texture | null): void;
   setDaylight(daylight: number): void;
   setEnvironmentLight(intensity: number): void;
@@ -83,7 +89,8 @@ function countSceneLights(root: THREE.Object3D): { readonly spots: number; reado
 
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
-  const cache = new Map<HeroVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
+  const startId: HeroVehicleId = deps.initialId ?? 'coupe';
+  const cache = new Map<HeroVehicleId, CarVisual>([[startId, deps.initialCoupe]]);
   const pending = new Map<HeroVehicleId, Promise<CarVisual>>();
   const failedAt = new Map<HeroVehicleId, number>();
 
@@ -110,8 +117,8 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   }
 
   let current = deps.initialCoupe;
-  let activeId: HeroVehicleId = 'coupe';
-  let desiredId: HeroVehicleId = 'coupe';
+  let activeId: HeroVehicleId = startId;
+  let desiredId: HeroVehicleId = startId;
   let requestSeq = 0;
 
   const syncLightBudget = (): void => {
@@ -140,6 +147,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   let lastUnderglow = false;
   let lastHeadlightsOff = false;
   let lastCarbonSpoiler = false;
+  let lastCadCutaway = false;
   let lastProbe: THREE.Texture | null = null;
   let lastDaylight: number | null = null;
   let lastEnvIntensity: number | null = null;
@@ -150,6 +158,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
       else if (lastPaint) visual.setPaint?.(lastPaint);
       visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+      visual.setCadCutaway?.(lastCadCutaway);
     }
     if (lastProbe) visual.setReflectionProbe?.(lastProbe);
     if (lastDaylight !== null) visual.setDaylight?.(lastDaylight);
@@ -215,6 +224,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     get current() { return current; },
     get activeId() { return activeId; },
     get desiredId() { return desiredId; },
+    get cadCutaway() { return lastCadCutaway; },
     async select(id, getPose, onSwapped) {
       const lastFail = failedAt.get(id);
       if (lastFail !== undefined && Date.now() - lastFail < HERO_CAR_TUNE.retryCooldownMs) {
@@ -258,10 +268,15 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       lastUnderglow = underglowOn;
       lastHeadlightsOff = headlightsOff;
       applyCarCosmetics(current, cosmetics, underglowOn, headlightsOff);
+      if (lastCadCutaway) current.setCadCutaway?.(true);
     },
     setCarbonSpoiler(fitted) {
       lastCarbonSpoiler = fitted;
       current.setCarbonSpoiler?.(fitted);
+    },
+    setCadCutaway(active) {
+      lastCadCutaway = active;
+      current.setCadCutaway?.(active);
     },
     setReflectionProbe(texture) {
       lastProbe = texture;

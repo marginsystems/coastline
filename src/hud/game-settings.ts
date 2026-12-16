@@ -3,6 +3,7 @@ export type LightingMode = 'cycle' | 'afternoon' | 'sunset' | 'night';
 
 export interface GameSettings {
   readonly renderScale: number;
+  readonly autoScale: boolean;
   readonly fovOffset: number;
   readonly sensitivity: number;
   readonly cameraShake: boolean;
@@ -27,6 +28,7 @@ const LIGHTING_MODES: readonly LightingMode[] = ['cycle', 'afternoon', 'sunset',
 
 export const DEFAULT_SETTINGS: GameSettings = {
   renderScale: 1,
+  autoScale: true,
   fovOffset: 0,
   sensitivity: 1,
   cameraShake: true,
@@ -100,6 +102,7 @@ export function parseSettings(stored: string | null): GameSettings {
     const currentLook = typeof version === 'number' && version >= SETTINGS_SCHEMA.lookVersion;
     return {
       renderScale: readNumber(value, 'renderScale', DEFAULT_SETTINGS.renderScale, SETTING_LIMITS.renderScale),
+      autoScale: readFlag(value, 'autoScale', DEFAULT_SETTINGS.autoScale),
       fovOffset: readNumber(value, 'fovOffset', DEFAULT_SETTINGS.fovOffset, SETTING_LIMITS.fovOffset),
       sensitivity: readNumber(value, 'sensitivity', DEFAULT_SETTINGS.sensitivity, SETTING_LIMITS.sensitivity),
       cameraShake: readFlag(value, 'cameraShake', DEFAULT_SETTINGS.cameraShake),

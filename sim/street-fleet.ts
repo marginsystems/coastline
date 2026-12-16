@@ -13,6 +13,9 @@ const FLEET = {
   trafficId: 10000, patrolId: 20000, takeSpeed: 3.5, interceptRadius: 3.35, trafficHp: 140,
   labels: {
     coupe: 'Malibu Coupe',
+    vantage: 'Solara V12 GT',
+    gt4rs: 'Weissach GT4 RS',
+    gts911: 'Apex 991 GTS',
     gt: 'Apex 930 Turbo',
     suv: 'Malibu SRT-8 4x4',
     supercar: 'Monza 458 GT',

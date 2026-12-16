@@ -2,7 +2,7 @@ import { PHONE_VEHICLE_CATALOG } from '../../sim/phone-services.ts';
 import type { HeroVehicleId } from '../../sim/vehicle-catalog.ts';
 
 export type PhoneScreen = 'home' | 'vehicles';
-export type PhoneServiceId = 'valet' | 'mechanic' | 'insurance' | 'fixer' | 'paramedic';
+export type PhoneServiceId = 'valet' | 'mechanic' | 'insurance' | 'fixer' | 'paramedic' | 'cutaway';
 
 export interface PhoneHomeItem {
   readonly id: PhoneServiceId | 'vehicles';
@@ -12,8 +12,9 @@ export interface PhoneHomeItem {
 }
 
 export const PHONE_HOME_ITEMS: readonly PhoneHomeItem[] = [
+  { id: 'vehicles', title: 'Supercars & Fleet', tag: 'SUMMON', sub: 'GT4 RS, Solara V12, 991 GTS, 458, Jet & Meme' },
   { id: 'valet', title: 'Call My Car', tag: 'VALET', sub: 'Deliver personal ride to curb' },
-  { id: 'vehicles', title: 'Jet & Meme Rides', tag: 'FLEET', sub: 'Jet, UFO, Couch, Banana, Duck & Cars' },
+  { id: 'cutaway', title: 'CAD Internals', tag: 'X-RAY', sub: 'Inspect live CAD engine, gearbox & diff' },
   { id: 'mechanic', title: 'Roadside Repair', tag: 'MECHANIC', sub: 'Restore 100% HP and tyres' },
   { id: 'insurance', title: 'Mors Malibu Mutual', tag: 'INSURANCE', sub: 'Claim wreck or hospital pickup' },
   { id: 'fixer', title: 'Malibu Fixer', tag: 'CLEAR HEAT', sub: 'Drop wanted stars & calm locals' },

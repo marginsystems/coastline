@@ -8,18 +8,18 @@ import { surfaceMaps } from './surfaces.ts';
 export const ROAD = {
   tileMetres: 6,
   scannedTileMetres: 4,
-  dryWetness: 0.04,
-  tint: 0xa09e98,
-  environmentIntensity: 0.48,
+  dryWetness: 0.15,
+  tint: 0x8b8d91,
+  environmentIntensity: 0.78,
   noiseFootprint: [0.21, 0.68],
   paintFootprint: [0.025, 0.14],
-  paintSpecularIntensity: 0.24,
+  paintSpecularIntensity: 0.28,
   rippleFootprint: [0.16, 0.85],
   puddleMip: [0.52, 1.35],
   asphaltMip: 2.9,
   puddleRoughness: [0.055, 0.19],
-  puddleGlintKnee: 0.42,
-  puddleGlintRolloff: 2.2,
+  puddleGlintKnee: 0.48,
+  puddleGlintRolloff: 2.1,
   puddleGlintFullCoverage: 0.65,
   specularKernel: 0.5,
   specularKernelMax: 0.18,
@@ -27,12 +27,12 @@ export const ROAD = {
   paintEdgePixels: 1,
   asphaltMipBias: 6,
   aggregateRepeats: 2.37,
-  wheelGloss: 0.045,
-  dryGlint: 0.52,
+  wheelGloss: 0.165,
+  dryGlint: 0.86,
   paintLoss: 0.63,
   erosion: [0.55, 0.73],
   roadSweep: 4.7,
-  dryTar: 0.87,
+  dryTar: 0.36,
 } as const;
 
 export const TAR_SNAKES = {
@@ -41,21 +41,21 @@ export const TAR_SNAKES = {
   jagMetres: 0.48,
   jag: 0.11,
   patchMetres: 34,
-  patch: [0.38, 0.60],
-  halfWidth: 0.024,
+  patch: [0.34, 0.56],
+  halfWidth: 0.026,
   widthMetres: 0.3,
   widthSpread: [0.55, 1.35],
-  crackSpacing: 15,
+  crackSpacing: 14,
   crackWander: 0.35,
   crackWanderAcross: 0.45,
   crackWanderAlong: 0.05,
   crackWanderSeed: 13,
-  crackKeep: 0.48,
-  crackHalfWidth: 0.019,
-  colour: [0.036, 0.038, 0.042],
-  cover: 0.64,
-  roughness: 0.65,
-  specularShare: 0.46,
+  crackKeep: 0.44,
+  crackHalfWidth: 0.021,
+  colour: [0.028, 0.030, 0.035],
+  cover: 0.82,
+  roughness: 0.30,
+  specularShare: 1.25,
 } as const;
 
 const REPAIR = {
@@ -193,7 +193,7 @@ vec2 pathScale = vec2(${ROAD.roadSweep}, 0.215);
 float rubber = filteredRoadNoise(roadMetres * pathScale, length(fwidth(roadMetres * pathScale)));
 float wheelTrace = (1.0 - smoothstep(0.095, 0.36, abs(abs(lanePosition) - 0.81 + (aggregate - 0.5) * 0.18))) * wheelPath;
 float traffic = smoothstep(0.20, 0.72, drainage * 0.38 + rubber * 0.62);
-diffuseColor.rgb *= 1.0 - 0.16 * traffic * wheelTrace - 0.026 * wheelPath;
+diffuseColor.rgb *= 1.0 - 0.22 * traffic * wheelTrace - 0.04 * wheelPath;
 vec4 scan = texture2D(roughnessMap, vRoughnessMapUv);
 float gutter = 1.0 - smoothstep(0.2, 2.05, abs(roadEdge - acrossRoad));
 float basin = 0.56 * drainage + 0.24 * resurfacing + 0.13 * aggregate + 0.24 * gutter + 0.055 * wheelPath;
@@ -275,8 +275,8 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   vec3 roadSample = textureLod(tReflection, roadUv, max(surfaceMip, footprintMip)).rgb;
   vec3 roadMirror = ${finiteRgb('roadSample')};
   if (vReflectionCoord.w > 0.0) {
-    float film = ${retained ? 'max(damp, puddle)' : 'damp'};
-    float reflected = min(0.92, roadFresnel * mix(0.22, 1.0, puddle) * film * uMirror * uMirrorGain * roadBorder.x * roadBorder.y);
+    float film = ${retained ? 'max(max(damp, puddle), wheelTrace * 0.14)' : 'max(damp, wheelPath * 0.12)'};
+    float reflected = min(0.92, roadFresnel * mix(0.28, 1.0, puddle) * film * uMirror * uMirrorGain * roadBorder.x * roadBorder.y);
     outgoingLight = mix(outgoingLight, roadMirror + reflectedLight.directSpecular, reflected);
   }
 }`;
@@ -334,8 +334,8 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}`)
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))
-      .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * mix(0.85, 1.0, scan.g) - wheelTrace * traffic * ${ROAD.wheelGloss}, mix(${ROAD.dryTar}, ${glsl(TAR_SNAKES.roughness)}, damp), tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
-roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.72, damp) * (1.0 - wheelPath * ${wornMalibu ? "0.036" : "0.13"} - oilStrip * 0.07) + shoulder * 0.1, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * mix(0.78, 0.96, scan.g) - wheelTrace * traffic * ${ROAD.wheelGloss}, mix(${ROAD.dryTar}, ${glsl(TAR_SNAKES.roughness)}, damp), tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
+roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.66, damp) * (1.0 - wheelPath * ${wornMalibu ? "0.11" : "0.16"} - oilStrip * 0.09) + shoulder * 0.12, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 float grainClose = (1.0 - smoothstep(0.025, 0.15, roadFootprint)) * (1.0 - puddle * 0.92);
 if (grainClose > 0.01) {

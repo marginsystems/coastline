@@ -600,7 +600,7 @@ function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: 
 const ROAD_SEARCH_REACHES: readonly number[] = [40, 160, 600, 3000];
 const seenBlocks = new Set<number>();
 
-export function pushOutOfBlocks(world: World, x: number, z: number, radius: number, bottom = 0, height = 0, body?: Footprint, ignore?: StreetObstacle): Push | null {
+export function pushOutOfBlocks(world: World, x: number, z: number, radius: number, bottom = 0, height = 0, body?: Footprint, ignore?: StreetObstacle, skipStaticSolids = false): Push | null {
   let best: Push | null = null;
   const consider = (push: Push | null): void => {
     if (push && (!best || push.depth > best.depth)) best = push;
@@ -660,13 +660,15 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       : pushOutOfOrientedBox(x, z, radius, footprint);
     if (push) consider(body ? { ...push, loose: prop } : push);
   };
-  for (const prop of releasedNear(world, x, z, radius)) {
+  if (world.released.size > 0) for (const prop of releasedNear(world, x, z, radius)) {
     if (prop !== ignore) for (const solid of looseShapes(prop)) movingContact(prop, solid);
   }
-  visit(world.blockCells, considerBlock);
-  consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
-  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore, world.doors)));
-  consider(pushOutOfInteriorGlass(world.interiorGlass, x, z, radius, bottom, height));
+  if (!skipStaticSolids) {
+    visit(world.blockCells, considerBlock);
+    consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
+    consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore, world.doors)));
+    consider(pushOutOfInteriorGlass(world.interiorGlass, x, z, radius, bottom, height));
+  }
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;
@@ -752,11 +754,14 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
       if (push) consider({ ...push, lamp: post });
     } else consider(box(post));
   });
+  const moundPad = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   for (const mound of world.mounds) {
-    const u = (x - mound.x) / mound.rx, v = (z - mound.z) / mound.rz;
+    const mdx = x - mound.x, mdz = z - mound.z;
+    if (Math.abs(mdx) >= mound.rx + moundPad || Math.abs(mdz) >= mound.rz + moundPad) continue;
+    const u = mdx / mound.rx, v = mdz / mound.rz;
     if (mound.height * Math.sqrt(Math.max(0, 1 - u * u - v * v)) >= bottom) {
-      const distance = Math.hypot(x - mound.x, z - mound.z);
-      const reach = body && distance > 0 ? hullReach(body, (x - mound.x) / distance, (z - mound.z) / distance) : radius;
+      const distance = Math.hypot(mdx, mdz);
+      const reach = body && distance > 0 ? hullReach(body, mdx / distance, mdz / distance) : radius;
       consider(circleOutOfMound(mound, x, z, reach));
     }
   }

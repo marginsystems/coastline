@@ -10,6 +10,7 @@ export const COSMETICS_STORAGE = {
 
 export const STOCK_PAINTS = [
   { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
+  { id: 'olive', name: 'Morax Olive', swatch: '#5e6b41', colour: 0x56633b, metalness: 0.76, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.03, price: 0 },
   { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.76, roughness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
   { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.28, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
   { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.62, roughness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },

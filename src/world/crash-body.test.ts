@@ -91,3 +91,17 @@ test('a trim piece that sits wholly inside one panel moves with that panel and r
   update(createChassis('coupe'));
   assert.ok(plate.matrix.equals(identity));
 });
+
+test('front nose damage hinges the hood upward to expose the engine bay and detaches it on release', () => {
+  const g = new THREE.BoxGeometry(1.85, 0.72, 4.45, 10, 5, 24).translate(0, 0.48, 0);
+  const split = splitBody(g, false, 2.27);
+  assert.ok(split.some((s) => s.tag === 'hood'));
+  const move = panelMotion();
+  const body = new THREE.Matrix4();
+  const f = createChassis('coupe');
+  assert.ok(move(body, 'hood', f).equals(body));
+  f.crush.nose = 0.55;
+  assert.ok(!move(body, 'hood', f).equals(body));
+  f.debris.nose = { x: 0, y: 0.2, z: 3, vx: 0, vz: 2, age: 0, yaw: 0 };
+  assert.equal(move(body, 'hood', f).determinant(), 0);
+});

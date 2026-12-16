@@ -20,6 +20,7 @@ import {
   previewVehicleSpecs,
   purchaseOrSelectVehicle,
   serializeVehicleCollection,
+  STARTER_VEHICLE_ID,
   VEHICLE_COLLECTION,
   type PlayerVehicleId,
 } from '../../sim/vehicle-catalog.ts';
@@ -116,16 +117,17 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   });
   const initialProgress = ledger.garage();
   let carbonSpoiler = initialProgress.fitted.includes('carbon-spoiler');
+  let vehicleCollection = parseVehicleCollection(readStorage(VEHICLE_COLLECTION.storageKey));
   const rawCosmetics = readStorage(COSMETICS_STORAGE.storageKey);
   let cosmetics = parseGarageCosmetics(rawCosmetics);
   if (rawCosmetics === null) {
     const legacyPaint = readStorage(PAINT_STORAGE_KEY);
     const stock = STOCK_PAINTS.find((p) => p.id === legacyPaint);
     if (stock) cosmetics = { ...cosmetics, paint: stock.id };
+    else if (vehicleCollection.active === STARTER_VEHICLE_ID) cosmetics = { ...cosmetics, paint: 'olive' };
   }
   let underglowOn = cosmetics.underglow !== 'off';
   let headlightsOff = false;
-  let vehicleCollection = parseVehicleCollection(readStorage(VEHICLE_COLLECTION.storageKey));
   let hoveredUpgrade: GarageUpgradeId | null = null;
   let hoveredVehicle: PlayerVehicleId | null = null;
   const saveCosmetics = (): void => {

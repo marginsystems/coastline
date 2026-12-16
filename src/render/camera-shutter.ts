@@ -3,19 +3,19 @@ import * as THREE from 'three';
 import { smoothstep } from '../../sim/math.ts';
 
 export const SHUTTER = {
-  exposureSeconds: 1 / 70,
+  exposureSeconds: 1 / 48,
   maxInterval: 1 / 12,
   cutTravel: 9,
   cutRotation: Math.PI / 7,
   cutFov: 3,
   engageSpeed: [3, 12],
-  maxScreenHeights: 0.008,
-  trailFadeFrom: 0.10,
-  trailFadeTo: 0.49,
+  maxScreenHeights: 0.024,
+  trailFadeFrom: 0.09,
+  trailFadeTo: 0.44,
   multiSamplePixels: 0.65,
-  depthTolerance: [0.025, 0.12],
+  depthTolerance: [0.028, 0.14],
   velocitySamples: 4,
-  carHalfExtents: [1.12, 1.05, 2.48],
+  carHalfExtents: [1.14, 1.08, 2.52],
   carCentreY: 0.78,
 } as const;
 

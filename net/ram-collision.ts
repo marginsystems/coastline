@@ -23,6 +23,9 @@ export const RAM_COLLISION = {
 
 const VEHICLE_LABELS: Readonly<Record<VehicleKind, string>> = {
   coupe: 'Malibu Coupe',
+  vantage: 'Solara V12 GT',
+  gt4rs: 'Weissach GT4 RS',
+  gts911: 'Apex 991 GTS',
   gt: 'Apex 930 Turbo',
   suv: 'Malibu SRT-8 4x4',
   supercar: 'Monza 458 GT',

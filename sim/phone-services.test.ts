@@ -31,7 +31,7 @@ test('phone can summon Sunset Viper Jet, meme vehicles, and garage classes clean
   assert.ok(PHONE_VEHICLE_CATALOG.some((c) => c.kind === 'duck'));
   assert.ok(PHONE_VEHICLE_CATALOG.some((c) => c.kind === 'couch'));
 
-  for (const kind of ['jet', 'ufo', 'cart', 'banana', 'duck', 'couch', 'supercar'] as const) {
+  for (const kind of ['gt4rs', 'vantage', 'gts911', 'jet', 'ufo', 'cart', 'banana', 'duck', 'couch', 'supercar'] as const) {
     const res = summonPhoneVehicle(sim, kind);
     assert.equal(res.ok, true, `expected ${kind} summon to succeed: ${res.message}`);
     assert.ok(res.vehicle);

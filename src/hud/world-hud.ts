@@ -337,12 +337,18 @@ export function createWorldHud(world: World): WorldHud {
   const lastStarTransform: string[] = starElements.map(() => '');
   let lastBustTransform = '', lastArrestOpacity = '', lastArrestTransform = '';
   let coneGrad: CanvasGradient | null = null, coneGradLen = -1;
+  let cachedClientWidth = 0;
   let redrawIn = 0, bannerTimer = 0, seconds = 0;
+  window.addEventListener('resize', () => { cachedClientWidth = 0; });
 
   const draw = (view: WorldHudView): void => {
     if (!context) return;
     const size = canvas.width, half = size / 2;
-    const unit = size / (canvas.clientWidth || MINIMAP.size);
+    if (cachedClientWidth === 0) {
+      const measured = canvas.clientWidth;
+      if (measured > 0) cachedClientWidth = measured;
+    }
+    const unit = size / (cachedClientWidth || MINIMAP.size);
     const scale = size / MINIMAP.metresAcross;
     const mapAngle = view.yaw + Math.PI;
     context.setTransform(1, 0, 0, 1, 0, 0);

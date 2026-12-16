@@ -77,4 +77,6 @@ test('render scale preserves full resolution for older settings and saves the se
   assert.equal(stepRenderScale(0.5, -1), 0.5);
   assert.equal(stepRenderScale(1, 1), 1);
   assert.equal(formatRenderScale(0.75), '75%');
+  assert.equal(parseSettings('{"fovOffset":5}').autoScale, true);
+  assert.equal(parseSettings('{"autoScale":false}').autoScale, false);
 });

@@ -56,6 +56,55 @@ export interface PhoneVehicleCatalogItem {
 
 export const PHONE_VEHICLE_CATALOG: readonly PhoneVehicleCatalogItem[] = [
   {
+    kind: 'gt4rs',
+    name: PLAYER_VEHICLES.gt4rs.name,
+    badge: 'GT WING',
+    defaultPaint: 'olive',
+    hint: 'Swan-neck aero track supercar with CAD drivetrain internals.',
+  },
+  {
+    kind: 'vantage',
+    name: PLAYER_VEHICLES.vantage.name,
+    badge: 'V12 COUPE',
+    defaultPaint: 'red',
+    hint: 'Sleek grand-touring V12 supercar coupe with full-width LED tailbar.',
+  },
+  {
+    kind: 'gts911',
+    name: PLAYER_VEHICLES.gts911.name,
+    badge: '911 GTS',
+    defaultPaint: 'white',
+    hint: 'Modern widebody flat-six coupe with ceramic brakes and red lightbar.',
+  },
+  {
+    kind: 'supercar',
+    name: PLAYER_VEHICLES.supercar.name,
+    badge: 'SUPERCAR',
+    defaultPaint: 'blue',
+    hint: 'High-downforce V8 coastal exotic.',
+  },
+  {
+    kind: 'gt',
+    name: PLAYER_VEHICLES.gt.name,
+    badge: 'GERMAN GT',
+    defaultPaint: 'red',
+    hint: 'Sharp rear-biased grand tourer.',
+  },
+  {
+    kind: 'coupe',
+    name: PLAYER_VEHICLES.coupe.name,
+    badge: 'CLASSIC',
+    defaultPaint: 'silver',
+    hint: 'Original Kaldera GT-5 Malibu street coupe.',
+  },
+  {
+    kind: 'suv',
+    name: PLAYER_VEHICLES.suv.name,
+    badge: '4x4 SUV',
+    defaultPaint: 'black',
+    hint: 'Heavy 4x4 built for sand and curbs.',
+  },
+  {
     kind: 'jet',
     name: SPECIAL_VEHICLES.jet.name,
     badge: 'FLYABLE JET',
@@ -96,34 +145,6 @@ export const PHONE_VEHICLE_CATALOG: readonly PhoneVehicleCatalogItem[] = [
     badge: 'COUCH MEME',
     defaultPaint: SPECIAL_VEHICLES.couch.defaultPaint,
     hint: 'Motorized velvet sofa with coffee table hood ornament and twin V8 exhausts.',
-  },
-  {
-    kind: 'coupe',
-    name: PLAYER_VEHICLES.coupe.name,
-    badge: 'COUPE',
-    defaultPaint: 'silver',
-    hint: 'Balanced Malibu street coupe.',
-  },
-  {
-    kind: 'gt',
-    name: PLAYER_VEHICLES.gt.name,
-    badge: 'GERMAN GT',
-    defaultPaint: 'red',
-    hint: 'Sharp rear-biased grand tourer.',
-  },
-  {
-    kind: 'suv',
-    name: PLAYER_VEHICLES.suv.name,
-    badge: '4x4 SUV',
-    defaultPaint: 'black',
-    hint: 'Heavy 4x4 built for sand and curbs.',
-  },
-  {
-    kind: 'supercar',
-    name: PLAYER_VEHICLES.supercar.name,
-    badge: 'SUPERCAR',
-    defaultPaint: 'blue',
-    hint: 'High-downforce V8 coastal exotic.',
   },
 ] as const;
 

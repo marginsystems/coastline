@@ -27,25 +27,61 @@ export const RELIEF_HILLS: readonly ReliefHill[] = [
 
 export const RELIEF_LIMITS = { slope: 0.12, sampleMetres: 0.5 } as const;
 
+const HILL_COUNT = RELIEF_HILLS.length;
+const HILL_X = new Float64Array(HILL_COUNT);
+const HILL_Z = new Float64Array(HILL_COUNT);
+const HILL_RX = new Float64Array(HILL_COUNT);
+const HILL_RZ = new Float64Array(HILL_COUNT);
+const HILL_INV_RX = new Float64Array(HILL_COUNT);
+const HILL_INV_RZ = new Float64Array(HILL_COUNT);
+const HILL_H = new Float64Array(HILL_COUNT);
+for (let i = 0; i < HILL_COUNT; i++) {
+  const hill = RELIEF_HILLS[i];
+  if (!hill) continue;
+  HILL_X[i] = hill.x;
+  HILL_Z[i] = hill.z;
+  HILL_RX[i] = hill.rx;
+  HILL_RZ[i] = hill.rz;
+  HILL_INV_RX[i] = 1 / hill.rx;
+  HILL_INV_RZ[i] = 1 / hill.rz;
+  HILL_H[i] = hill.height;
+}
+
 export function reliefAt(x: number, z: number): number {
   let height = 0;
-  for (const hill of RELIEF_HILLS) {
-    const u = (x - hill.x) / hill.rx, v = (z - hill.z) / hill.rz;
+  for (let i = 0; i < HILL_COUNT; i++) {
+    const dx = x - (HILL_X[i] ?? 0);
+    const rx = HILL_RX[i] ?? 1;
+    if (dx <= -rx || dx >= rx) continue;
+    const dz = z - (HILL_Z[i] ?? 0);
+    const rz = HILL_RZ[i] ?? 1;
+    if (dz <= -rz || dz >= rz) continue;
+    const u = dx * (HILL_INV_RX[i] ?? 0);
+    const v = dz * (HILL_INV_RZ[i] ?? 0);
     const q = 1 - u * u - v * v;
-    if (q > 0) height += hill.height * q * q * q;
+    if (q > 0) height += (HILL_H[i] ?? 0) * q * q * q;
   }
   return height;
 }
 
 export function reliefSlope(x: number, z: number): Slope {
   let sx = 0, sz = 0;
-  for (const hill of RELIEF_HILLS) {
-    const u = (x - hill.x) / hill.rx, v = (z - hill.z) / hill.rz;
+  for (let i = 0; i < HILL_COUNT; i++) {
+    const dx = x - (HILL_X[i] ?? 0);
+    const rx = HILL_RX[i] ?? 1;
+    if (dx <= -rx || dx >= rx) continue;
+    const dz = z - (HILL_Z[i] ?? 0);
+    const rz = HILL_RZ[i] ?? 1;
+    if (dz <= -rz || dz >= rz) continue;
+    const invRx = HILL_INV_RX[i] ?? 0;
+    const invRz = HILL_INV_RZ[i] ?? 0;
+    const u = dx * invRx;
+    const v = dz * invRz;
     const q = 1 - u * u - v * v;
     if (q <= 0) continue;
-    const pull = -6 * hill.height * q * q;
-    sx += pull * u / hill.rx;
-    sz += pull * v / hill.rz;
+    const pull = -6 * (HILL_H[i] ?? 0) * q * q;
+    sx += pull * u * invRx;
+    sz += pull * v * invRz;
   }
   return { x: sx, z: sz };
 }

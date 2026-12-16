@@ -408,7 +408,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       if (glassHit) return glassHit;
       const structHit = blockedByStructures(malibu.structures, x, y, z, r, height);
       if (structHit) return structHit;
-      const push = pushOutOfBlocks(malibu, x, z, r, y, height);
+      const push = pushOutOfBlocks(malibu, x, z, r, y, height, undefined, undefined, true);
       if (push) {
         return { minX: x - r, minY: y, minZ: z - r, maxX: x + r, maxY: y + height, maxZ: z + r };
       }

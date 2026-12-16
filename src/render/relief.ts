@@ -75,6 +75,12 @@ export function seenFrom<T extends THREE.Vector3>(point: T): T {
 
 let installed = false;
 
+const HIGHEST_RELIEF = RELIEF_HILLS.reduce((sum, hill) => sum + Math.max(0, hill.height), 0);
+
+export function reliefSlack(reach: number): number {
+  return Math.min(reach * RELIEF_LIMITS.slope, HIGHEST_RELIEF);
+}
+
 export function installRelief(): void {
   if (installed) return;
   installed = true;
@@ -86,25 +92,34 @@ export function installRelief(): void {
   for (const shader of Object.values(THREE.ShaderLib)) shader.uniforms['uRelief'] = { value: state };
   const sphereTest = THREE.Frustum.prototype.intersectsSphere;
   const boxTest = THREE.Frustum.prototype.intersectsBox;
-  const ball = new THREE.Sphere(), box = new THREE.Box3(), centre = new THREE.Vector3(), size = new THREE.Vector3();
-  const highest = RELIEF_HILLS.reduce((sum, hill) => sum + Math.max(0, hill.height), 0);
-  const slack = (reach: number): number => Math.min(reach * RELIEF_LIMITS.slope, highest);
+  const ball = new THREE.Sphere();
   THREE.Frustum.prototype.intersectsSphere = function (this: THREE.Frustum, sphere: THREE.Sphere): boolean {
     if (reliefState.sign === 0 || sphere.radius < 0) return sphereTest.call(this, sphere);
     ball.copy(sphere);
     ball.center.y += liftAt(ball.center.x, ball.center.z);
-    ball.radius += slack(ball.radius);
+    ball.radius += reliefSlack(ball.radius);
     return sphereTest.call(this, ball);
   };
   THREE.Frustum.prototype.intersectsBox = function (this: THREE.Frustum, bounds: THREE.Box3): boolean {
     if (reliefState.sign === 0 || bounds.isEmpty()) return boxTest.call(this, bounds);
-    box.copy(bounds);
-    box.getCenter(centre);
-    box.getSize(size);
-    const lift = liftAt(centre.x, centre.z), spare = slack(Math.hypot(size.x, size.z) / 2);
-    box.min.y += lift - spare;
-    box.max.y += lift + spare;
-    return boxTest.call(this, box);
+    const minX = bounds.min.x, maxX = bounds.max.x;
+    const minZ = bounds.min.z, maxZ = bounds.max.z;
+    const lift = liftAt((minX + maxX) * 0.5, (minZ + maxZ) * 0.5);
+    const sx = maxX - minX, sz = maxZ - minZ;
+    const spare = reliefSlack(Math.sqrt(sx * sx + sz * sz) * 0.5);
+    const minY = bounds.min.y + lift - spare;
+    const maxY = bounds.max.y + lift + spare;
+    const planes = this.planes;
+    for (let i = 0; i < 6; i++) {
+      const plane = planes[i];
+      if (!plane) continue;
+      const n = plane.normal;
+      const px = n.x > 0 ? maxX : minX;
+      const py = n.y > 0 ? maxY : minY;
+      const pz = n.z > 0 ? maxZ : minZ;
+      if (n.x * px + n.y * py + n.z * pz + plane.constant < 0) return false;
+    }
+    return true;
   };
 }
 

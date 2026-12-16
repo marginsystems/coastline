@@ -12,33 +12,29 @@ test('up-arrow phone opens on ArrowUp and KeyN, navigates home and vehicle catal
   assert.equal(state.screen, 'home');
   assert.equal(state.homeIndex, 0);
 
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'service', service: 'valet' });
-
-  stepPhoneKey(state, 'ArrowDown', true);
-  assert.equal(state.homeIndex, 1);
   assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'screen' });
   assert.equal(state.screen, 'vehicles');
   assert.equal(state.vehicleIndex, 0);
 
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'jet' });
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'gt4rs' });
 
   stepPhoneKey(state, 'ArrowDown', true);
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'ufo' });
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'vantage' });
 
   stepPhoneKey(state, 'ArrowDown', true);
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'cart' });
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'gts911' });
 
   stepPhoneKey(state, 'ArrowDown', true);
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'banana' });
-
-  stepPhoneKey(state, 'ArrowDown', true);
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'duck' });
-
-  stepPhoneKey(state, 'ArrowDown', true);
-  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'couch' });
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'summon', vehicle: 'supercar' });
 
   assert.deepEqual(stepPhoneKey(state, 'Backspace', true), { consumed: true, kind: 'screen' });
   assert.equal(state.screen, 'home');
+
+  stepPhoneKey(state, 'ArrowDown', true);
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'service', service: 'valet' });
+
+  stepPhoneKey(state, 'ArrowDown', true);
+  assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'service', service: 'cutaway' });
 
   stepPhoneKey(state, 'ArrowDown', true);
   assert.deepEqual(stepPhoneKey(state, 'Enter', true), { consumed: true, kind: 'service', service: 'mechanic' });
@@ -54,7 +50,7 @@ test('up-arrow phone opens on ArrowUp and KeyN, navigates home and vehicle catal
 
   stepPhoneKey(state, 'ArrowDown', true);
   assert.equal(state.homeIndex, 0, 'selection wraps around home items');
-  assert.equal(PHONE_HOME_ITEMS.length, 6);
+  assert.equal(PHONE_HOME_ITEMS.length, 7);
 
   assert.deepEqual(stepPhoneKey(state, 'Escape', true), { consumed: true, kind: 'closed' });
   assert.equal(state.open, false);

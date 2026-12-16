@@ -148,6 +148,7 @@ export function createGameMenu(storage: Storage | null): GameMenu {
   row(display, 'Lighting', stepper(() => settings.lighting, stepLighting, formatLighting, (lighting) => ({ ...settings, lighting }), 'lighting'));
   row(display, 'Weather', stepper(() => settings.weather, stepWeather, formatWeather, (weather) => ({ ...settings, weather }), 'weather'));
   row(display, 'Render scale', stepper(() => settings.renderScale, stepRenderScale, formatRenderScale, (renderScale) => ({ ...settings, renderScale }), 'render scale'));
+  row(display, 'Auto FPS', toggle(() => settings.autoScale, (autoScale) => ({ ...settings, autoScale }), 'Auto FPS dynamic resolution'));
   row(display, 'Field of view', stepper(() => settings.fovOffset, stepFovOffset, formatFovOffset, (fovOffset) => ({ ...settings, fovOffset }), 'field of view'));
   row(display, 'Motion blur & speed lines', toggle(() => settings.motionEffects, (motionEffects) => ({ ...settings, motionEffects }), 'Motion blur and speed lines'));
   row(display, 'Camera shake', toggle(() => settings.cameraShake, (cameraShake) => ({ ...settings, cameraShake }), 'Camera shake'));

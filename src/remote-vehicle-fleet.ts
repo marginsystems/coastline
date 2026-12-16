@@ -28,6 +28,9 @@ export interface RemoteVehicleModelSpec {
 
 export const REMOTE_VEHICLE_MODELS: Readonly<Record<VehicleKind, RemoteVehicleModelSpec>> = {
   coupe: { url: PLAYER_VEHICLES.coupe.modelUrl, lightbar: false },
+  vantage: { url: PLAYER_VEHICLES.vantage.modelUrl, lightbar: false },
+  gt4rs: { url: PLAYER_VEHICLES.gt4rs.modelUrl, lightbar: false },
+  gts911: { url: PLAYER_VEHICLES.gts911.modelUrl, lightbar: false },
   gt: { url: PLAYER_VEHICLES.gt.modelUrl, lightbar: false },
   suv: { url: PLAYER_VEHICLES.suv.modelUrl, lightbar: false },
   supercar: { url: PLAYER_VEHICLES.supercar.modelUrl, lightbar: false },

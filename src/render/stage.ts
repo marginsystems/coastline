@@ -12,9 +12,10 @@ import { CameraShutter } from './camera-shutter.ts';
 import { SteadyView } from './steady-view.ts';
 import { createEdgeAntialias, hdrSampleCounts, supportedSamples } from './antialias.ts';
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
+import { applyDynamicToTier, DYNAMIC_LEVELS, DynamicScaleGovernor, type DynamicLevel } from './dynamic-scale.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
-import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, speedLineStrength } from './lens-pass.ts';
+import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, peripheralBlurStrength, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
 import { PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
@@ -62,20 +63,22 @@ export const RENDER = {
   textureWarmSliceMs: 10,
   uniformWarmSliceMs: 5,
   compileMaxPolls: 240,
-  vignetteBase: 0.19,
-  vignetteSpeedBoost: 0.10,
-  nitroVignette: 0.03,
-  nitroShutter: 1.25,
-  radialBlur: 0.009,
-  nitroRadialBlur: 0.004,
-  rushAberration: 0.002,
-  nitroAberration: 0.001,
+  vignetteBase: 0.21,
+  vignetteSpeedBoost: 0.14,
+  nitroVignette: 0.06,
+  nitroShutter: 1.55,
+  radialBlur: 0.038,
+  nitroRadialBlur: 0.024,
+  rushAberration: 0.0042,
+  nitroAberration: 0.0032,
 } as const;
 
 export class MultisampledScenePass extends Pass {
   readonly depth = new THREE.DepthTexture(2, 2, THREE.UnsignedIntType);
   readonly target: THREE.WebGLRenderTarget;
   skipCopy = false;
+  shadowStride = 1;
+  private shadowPhase = 0;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly source: THREE.IUniform<THREE.Texture | null> = { value: null };
@@ -113,7 +116,9 @@ export class MultisampledScenePass extends Pass {
     renderer.autoClear = false;
     renderer.setRenderTarget(this.target);
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
-    renderer.shadowMap.needsUpdate = true;
+    const stride = Math.max(1, this.shadowStride);
+    renderer.shadowMap.needsUpdate = this.shadowPhase === 0;
+    this.shadowPhase = (this.shadowPhase + 1) % stride;
     renderer.setTransparentSort(groundBeforeGlow);
     renderer.render(this.scene, this.camera);
     renderer.setTransparentSort(null);
@@ -142,6 +147,8 @@ export interface Stage {
   setLensDrops(amount: number): void;
   setMotionEffects(on: boolean): void;
   setRenderScale(scale: number): void;
+  setAutoScale(enabled: boolean): void;
+  activeQuality(): QualityTier;
   setExhaustHeat(model: THREE.Matrix4, pipes: readonly THREE.Vector3[], viewHeight: number, speed: number, throttle: number, wetness: number, dt: number): void;
   setCoastalSun(sun: CoastalSun | undefined): void;
   setExposure(exposure: number): void;
@@ -167,6 +174,10 @@ class FusedBloomPass extends UnrealBloomPass {
 
   get outputTexture(): THREE.Texture | null {
     return this.renderTargetsHorizontal[0]?.texture ?? null;
+  }
+
+  override setSize(width: number, height: number): void {
+    super.setSize(Math.max(2, Math.round(width * 0.5)), Math.max(2, Math.round(height * 0.5)));
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
@@ -307,6 +318,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
   let nativePixelRatio = 1;
   let renderScale = 1;
+  let dynamicScale = 1;
+  let dynamicLevel: DynamicLevel = DYNAMIC_LEVELS[0] ?? {
+    scale: 1, msaaSamples: 4, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
+    townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34,
+  };
+  let activeTier: QualityTier = tier;
+  let autoScaleWanted = true;
+  let lastRenderAt = 0;
   let viewWidth = 1;
   let viewHeight = 1;
   let gradeSeconds = 0;
@@ -314,6 +333,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let motionEffects = true;
   let lightsStale = false;
   let compileChain: Promise<void> = Promise.resolve();
+  const governor = new DynamicScaleGovernor();
   const noLights = new THREE.Object3D();
 
   const setLensUniform = (name: string, value: number): void => {
@@ -321,12 +341,42 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     if (uniform) uniform.value = value;
   };
 
+  function syncAntialias(samples: number): void {
+    const useMorphology = tier.morphologicalAA && samples === 0;
+    if (useMorphology && !morphology) {
+      morphology = new SMAAPass();
+      composer.insertPass(morphology, composer.passes.indexOf(output));
+    }
+    if (morphology) morphology.enabled = useMorphology;
+    edgeAntialias.enabled = !useMorphology && samples === 0;
+    const fuseOutput = !useMorphology && !edgeAntialias.enabled;
+    output.enabled = !fuseOutput;
+    setLensUniform('uFuseOutput', fuseOutput ? 1 : 0);
+  }
+
+  function syncDynamicLevel(next: DynamicLevel): void {
+    const scaleChanged = next.scale !== dynamicScale;
+    const samples = supportedSamples(Math.min(tier.msaaSamples, next.msaaSamples), sampleCounts);
+    const samplesChanged = scenePass.target.samples !== samples;
+    dynamicLevel = next;
+    dynamicScale = next.scale;
+    activeTier = applyDynamicToTier(tier, next);
+    scenePass.shadowStride = next.shadowStride;
+    ao.enabled = activeTier.ambientOcclusion;
+    steadyView.aoIntensity = ao.enabled ? ao.blendIntensity : 0;
+    if (samplesChanged) {
+      scenePass.setSamples(samples);
+      syncAntialias(samples);
+    }
+    if (scaleChanged || samplesChanged) resize();
+  }
+
   function resize(): void {
     const width = Math.max(1, window.innerWidth), height = Math.max(1, window.innerHeight);
     viewWidth = width;
     viewHeight = height;
     nativePixelRatio = budgetedPixelRatio(tier, window.devicePixelRatio, width, height);
-    const pixelRatio = nativePixelRatio * renderScale;
+    const pixelRatio = nativePixelRatio * renderScale * dynamicScale;
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     composer.setPixelRatio(pixelRatio);
@@ -342,10 +392,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
   function applyTier(next: QualityTier): void {
     tier = next;
-    const samples = supportedSamples(next.msaaSamples, sampleCounts);
+    activeTier = applyDynamicToTier(tier, dynamicLevel);
+    const samples = supportedSamples(Math.min(next.msaaSamples, dynamicLevel.msaaSamples), sampleCounts);
     scenePass.setSamples(samples);
+    scenePass.shadowStride = dynamicLevel.shadowStride;
     scenePass.skipCopy = true;
-    ao.enabled = next.ambientOcclusion;
+    ao.enabled = activeTier.ambientOcclusion;
     ao.skipComposite = true;
     ao.needsSwap = false;
     steadyView.aoTexture = ao.aoTexture;
@@ -355,16 +407,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setLensUniform('uBloomActive', next.bloom ? 1 : 0);
     setLensUniform('uUseSceneTex', 1);
     setLensUniform('uAoIntensity', 0);
-    const useMorphology = next.morphologicalAA && samples === 0;
-    if (useMorphology && !morphology) {
-      morphology = new SMAAPass();
-      composer.insertPass(morphology, composer.passes.indexOf(output));
-    }
-    if (morphology) morphology.enabled = useMorphology;
-    edgeAntialias.enabled = !useMorphology && samples === 0;
-    const fuseOutput = !useMorphology && !edgeAntialias.enabled;
-    output.enabled = !fuseOutput;
-    setLensUniform('uFuseOutput', fuseOutput ? 1 : 0);
+    syncAntialias(samples);
     reflection.invalidate();
     resize();
   }
@@ -387,8 +430,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       const shutterScale = shutter.update(camera, vehicle, seconds, forwardSpeed, tier.shutter && motionEffects);
       setLensUniform('uShutter', shutterScale * (boosting ? RENDER.nitroShutter : 1));
       setLensUniform(LENS_SPEED_LINES, speedLineStrength(forwardSpeed, motionEffects ? tier.speedLines : 0));
-      const radial = rush * RENDER.radialBlur + (boosting ? RENDER.nitroRadialBlur : 0);
-      setLensUniform(LENS_BLUR, motionEffects && !tier.shutter && forwardSpeed > 0 ? radial : 0);
+      const radial = peripheralBlurStrength(rush, forwardSpeed, boosting, RENDER.radialBlur, RENDER.nitroRadialBlur);
+      setLensUniform(LENS_BLUR, motionEffects && forwardSpeed > 0 ? radial : 0);
       setLensUniform(LENS_ABERRATION, rush * RENDER.rushAberration + (boosting ? RENDER.nitroAberration : 0));
       setLensUniform(LENS_VIGNETTE, RENDER.vignetteBase + rush * RENDER.vignetteSpeedBoost + (boosting ? RENDER.nitroVignette : 0));
     },
@@ -400,7 +443,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setRenderScale(scale) {
       if (scale === renderScale) return;
       renderScale = scale;
+      governor.setEnabled(autoScaleWanted && renderScale >= 1);
+      syncDynamicLevel(governor.effectiveFor(Math.round(viewWidth * nativePixelRatio) * Math.round(viewHeight * nativePixelRatio)));
       resize();
+    },
+    setAutoScale(enabled) {
+      autoScaleWanted = enabled;
+      if (governor.setEnabled(enabled && renderScale >= 1)) {
+        syncDynamicLevel(governor.effectiveFor(Math.round(viewWidth * nativePixelRatio) * Math.round(viewHeight * nativePixelRatio)));
+      }
+    },
+    activeQuality() {
+      return activeTier;
     },
     setExhaustHeat(model, pipes, viewHeight, speed, throttle, wetness, dt) {
       heat.update(camera, model, pipes, viewHeight, tier.ambientOcclusion ? tier.exhaustHeat : 0, speed, throttle, wetness, dt);
@@ -644,10 +698,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       if (tier.reflectionScale > 0) {
         reflection.update(renderer, scene, camera, deltaSeconds);
       }
-      air.update(camera, coastalSun, tier.coastalAirSteps);
+      air.update(camera, coastalSun, activeTier.coastalAirSteps);
       setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
       composer.render(deltaSeconds);
       holdPrograms(renderer);
+      const now = performance.now();
+      const wallMs = lastRenderAt > 0 ? now - lastRenderAt : 0;
+      lastRenderAt = now;
+      if (wallMs > 0) {
+        const nativePixels = Math.round(viewWidth * nativePixelRatio) * Math.round(viewHeight * nativePixelRatio);
+        const decision = governor.observe(wallMs, nativePixels);
+        if (decision.changed) syncDynamicLevel(decision);
+      }
     },
   };
 }
