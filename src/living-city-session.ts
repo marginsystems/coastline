@@ -1,0 +1,193 @@
+import type * as THREE from 'three';
+import type { Vec3 } from '../sim/vec.ts';
+import type { CitizenObstacle } from '../sim/world/citizen-sim.ts';
+import { WORLD_CLOCK, type WorldTime } from '../sim/world/world-clock.ts';
+import type { OfferExhaust } from './fx/near-exhaust.ts';
+import { createClockHud } from './hud/clock-hud.ts';
+import type { NetSession, RemoteActorView } from './net-session.ts';
+import type { AtmosphereController } from './render/atmosphere-control.ts';
+import type { Stage } from './render/stage.ts';
+import { buildCitizenActivity, type CitizenActivity } from './world/open-world/citizen-activity.ts';
+import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
+import type { OpenWorldVenue } from './world/open-world/venue.ts';
+
+export const LIVING_CITY_AUDIO = {
+  hornMaxRange: 75,
+  hornBaseVolume: 0.28,
+  hornAggressiveVolume: 0.42,
+} as const;
+
+export interface LivingCityAudio {
+  play(sound: 'horn' | 'impact', volume?: number, rate?: number, pan?: number): void;
+}
+
+export interface LivingCityDeps {
+  readonly openWorld: OpenWorldVenue;
+  readonly stage: Stage;
+  readonly hudRoot: HTMLElement;
+  readonly atmosphere: AtmosphereController;
+  readonly net: NetSession;
+  readonly audio: LivingCityAudio;
+}
+
+export interface LivingCityFrame {
+  readonly worldTime: WorldTime;
+  readonly daylight: number;
+  readonly elapsed: number;
+  readonly dt: number;
+  readonly focusX: number;
+  readonly focusZ: number;
+  readonly heroX: number;
+  readonly heroZ: number;
+  readonly heroSpeed: number;
+  readonly isDriving: boolean;
+  readonly remotes: readonly RemoteActorView[];
+  readonly rightX: number;
+  readonly rightZ: number;
+  readonly exhaustOffer?: OfferExhaust;
+}
+
+export interface LivingCitySession {
+  readonly activity: CitizenActivity;
+  stepAndDraw(frame: LivingCityFrame): void;
+  offerWalkers(offer: CoastalVisitor): void;
+  handlePlayerVehicleShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly destroyed: boolean;
+    readonly damage: number;
+  } | null;
+  dispose(): void;
+}
+
+export function computeHornSpatial(
+  sourceX: number,
+  sourceZ: number,
+  listenerX: number,
+  listenerZ: number,
+  rightX: number,
+  rightZ: number,
+  aggressive: boolean,
+): { readonly volume: number; readonly rate: number; readonly pan: number } | null {
+  const dx = sourceX - listenerX;
+  const dz = sourceZ - listenerZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist > LIVING_CITY_AUDIO.hornMaxRange) return null;
+  const falloff = 1 - dist / LIVING_CITY_AUDIO.hornMaxRange;
+  const base = aggressive ? LIVING_CITY_AUDIO.hornAggressiveVolume : LIVING_CITY_AUDIO.hornBaseVolume;
+  const volume = base * falloff * falloff;
+  if (volume < 0.01) return null;
+  const inv = dist > 1e-4 ? 1 / dist : 0;
+  const pan = Math.max(-1, Math.min(1, (dx * rightX + dz * rightZ) * inv));
+  const rate = aggressive ? 1.12 : 0.96;
+  return { volume, rate, pan };
+}
+
+export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession {
+  const { openWorld, stage, hudRoot, atmosphere, net, audio } = deps;
+  const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object));
+  stage.scene.add(activity.group);
+  openWorld.setParkedCarFilter?.((lotIndex) => activity.isLotCarParked(lotIndex));
+  const clockHud = createClockHud(hudRoot);
+
+  let latestElapsed = 0;
+  let latestTotalMinutes: number = WORLD_CLOCK.defaultStartMinutes;
+
+  net.onWorld((baseline) => {
+    if (baseline.clock) atmosphere.setClockAnchor(baseline.clock);
+  });
+  net.onCitizens((packet) => {
+    activity.setOnline(true);
+    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
+  });
+
+  const obstacles: CitizenObstacle[] = [];
+
+  return {
+    activity,
+    stepAndDraw(frame) {
+      latestElapsed = frame.elapsed;
+      latestTotalMinutes = frame.worldTime.totalMinutes;
+      const isOnline = net.state === 'online';
+      if (!isOnline) activity.setOnline(false);
+      activity.setDaylight(frame.daylight);
+
+      obstacles.length = 0;
+      obstacles.push({ x: frame.heroX, z: frame.heroZ, radius: frame.isDriving ? 2.6 : 1.1 });
+      for (const remote of frame.remotes) {
+        obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 2.6 : 1.1 });
+      }
+      for (const car of openWorld.activity.trafficCars) {
+        if ((car.x - frame.focusX) ** 2 + (car.z - frame.focusZ) ** 2 < 260 * 260) {
+          obstacles.push({ x: car.x, z: car.z, radius: 2.3 });
+        }
+      }
+
+      const events = activity.step(
+        frame.worldTime.totalMinutes,
+        frame.elapsed,
+        frame.dt,
+        frame.focusX,
+        frame.focusZ,
+        obstacles,
+        WORLD_CLOCK.defaultScale,
+      );
+
+      for (const evt of events) {
+        if (evt.kind !== 'honk') continue;
+        const spatial = computeHornSpatial(evt.x, evt.z, frame.focusX, frame.focusZ, frame.rightX, frame.rightZ, evt.aggressive);
+        if (spatial) audio.play('horn', spatial.volume, spatial.rate, spatial.pan);
+      }
+
+      if (frame.isDriving) {
+        const bump = activity.checkPlayerBump(frame.heroX, frame.heroZ, frame.heroSpeed, frame.worldTime.totalMinutes);
+        if (bump) {
+          audio.play('impact', 0.22);
+          if (isOnline) {
+            net.sendEvent({
+              k: 'cit',
+              id: bump.citizenId,
+              d: bump.delayMinutes,
+              st: bump.stressHit,
+              ag: bump.aggressionHit,
+              dmg: bump.damage,
+            });
+          }
+        }
+      }
+
+      if (activity.shouldRefreshDriveways(frame.dt)) {
+        openWorld.refreshParkedCars?.(frame.focusX, frame.focusZ);
+      }
+
+      activity.draw(frame.focusX, frame.focusZ, frame.elapsed, stage.camera, frame.exhaustOffer);
+      const nearby = activity.nearestHudInfo(frame.focusX, frame.focusZ);
+      clockHud.update(frame.worldTime, activity.activeCount, nearby);
+    },
+    offerWalkers(offer) {
+      activity.offerWalkers(offer, openWorld.visitorKeyOffset);
+    },
+    handlePlayerVehicleShot(origin, dir, maxDist, damage) {
+      const hit = activity.shootCitizenVehicle(origin, dir, maxDist, damage, latestTotalMinutes);
+      if (!hit) return null;
+      if (net.state === 'online') {
+        net.sendEvent({
+          k: 'cit',
+          id: hit.citizenId,
+          d: hit.destroyed ? 95 : 15,
+          st: hit.destroyed ? 40 : 18,
+          ag: hit.destroyed ? 45 : 20,
+          dmg: Math.round(damage),
+        });
+      }
+      return { x: hit.x, y: hit.y, z: hit.z, destroyed: hit.destroyed, damage };
+    },
+    dispose() {
+      openWorld.setParkedCarFilter?.(null);
+      stage.scene.remove(activity.group);
+      activity.dispose();
+      clockHud.dispose();
+    },
+  };
+}

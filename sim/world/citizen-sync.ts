@@ -1,0 +1,139 @@
+import type { CitizenMoodTag } from './citizen-mood.ts';
+import type { CitizenPhaseKind } from './citizens.ts';
+
+export const CITIZEN_SYNC = {
+  maxSnapCount: 42,
+} as const;
+
+export const PHASE_CODES: readonly CitizenPhaseKind[] = [
+  'sleeping',
+  'at-home',
+  'walking-to-car',
+  'backing-out',
+  'driving-to-work',
+  'at-work',
+  'driving-home',
+  'pulling-in',
+  'walking-home',
+  'driving-leisure',
+  'at-leisure',
+  'driving-from-leisure',
+] as const;
+
+export const MOOD_CODES: readonly CitizenMoodTag[] = ['calm', 'tired', 'stressed', 'aggressive'] as const;
+
+export type EncodedCitizenTuple = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export interface CitizenSnapInput {
+  readonly id: number;
+  readonly phase: CitizenPhaseKind;
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly speed: number;
+  readonly paint: number;
+  readonly moodTag: CitizenMoodTag;
+  readonly energy: number;
+  readonly stress: number;
+  readonly aggression: number;
+  readonly inVehicle: boolean;
+  readonly braking: boolean;
+  readonly wrecked: boolean;
+  readonly walking: boolean;
+  readonly delayMinutes: number;
+}
+
+export interface DecodedCitizenSnap extends CitizenSnapInput {}
+
+export function phaseActivityLabel(phase: CitizenPhaseKind): string {
+  switch (phase) {
+    case 'sleeping': return 'Sleeping at home';
+    case 'at-home': return 'At home';
+    case 'walking-to-car': return 'Heading to car';
+    case 'backing-out': return 'Leaving driveway';
+    case 'driving-to-work': return 'Driving to work';
+    case 'at-work': return 'At work';
+    case 'driving-home': return 'Driving home from work';
+    case 'pulling-in': return 'Pulling into driveway';
+    case 'walking-home': return 'Walking inside home';
+    case 'driving-leisure': return 'Weekend errand';
+    case 'at-leisure': return 'Enjoying weekend';
+    case 'driving-from-leisure': return 'Heading home';
+  }
+}
+
+export function encodeCitizenTuple(agent: CitizenSnapInput): EncodedCitizenTuple {
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
+  const phaseCode = Math.max(0, PHASE_CODES.indexOf(agent.phase));
+  const moodCode = Math.max(0, MOOD_CODES.indexOf(agent.moodTag));
+  const flags = (agent.inVehicle ? 1 : 0) | (agent.braking ? 2 : 0) | (agent.wrecked ? 4 : 0) | (agent.walking ? 8 : 0);
+  return [
+    agent.id,
+    phaseCode,
+    round2(agent.x),
+    round2(agent.z),
+    round2(agent.yaw),
+    round2(agent.speed),
+    agent.paint,
+    moodCode,
+    Math.round(agent.energy),
+    Math.round(agent.stress),
+    Math.round(agent.aggression),
+    flags | (Math.min(1023, Math.round(agent.delayMinutes)) << 4),
+  ];
+}
+
+export function decodeCitizenSnapshot(tuple: readonly number[]): DecodedCitizenSnap | null {
+  if (tuple.length < 12) return null;
+  const id = tuple[0];
+  const phaseCode = tuple[1];
+  const x = tuple[2];
+  const z = tuple[3];
+  const yaw = tuple[4];
+  const speed = tuple[5];
+  const paint = tuple[6];
+  const moodCode = tuple[7];
+  const energy = tuple[8];
+  const stress = tuple[9];
+  const aggression = tuple[10];
+  const packed = tuple[11];
+  if (
+    id === undefined || phaseCode === undefined || x === undefined || z === undefined ||
+    yaw === undefined || speed === undefined || paint === undefined || moodCode === undefined ||
+    energy === undefined || stress === undefined || aggression === undefined || packed === undefined
+  ) return null;
+  const phase = PHASE_CODES[phaseCode];
+  const moodTag = MOOD_CODES[moodCode];
+  if (!phase || !moodTag) return null;
+  return {
+    id,
+    phase,
+    x,
+    z,
+    yaw,
+    speed,
+    paint,
+    moodTag,
+    energy,
+    stress,
+    aggression,
+    inVehicle: (packed & 1) !== 0,
+    braking: (packed & 2) !== 0,
+    wrecked: (packed & 4) !== 0,
+    walking: (packed & 8) !== 0,
+    delayMinutes: packed >> 4,
+  };
+}

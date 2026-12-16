@@ -1,3 +1,5 @@
+@import './clock-hud.css';
+
 @font-face {
   font-family: 'Saira';
   src: url('./fonts/saira-latin.woff2') format('woff2');

@@ -9,7 +9,7 @@ test('missing or broken stored settings fall back to defaults', () => {
 });
 
 test('stored settings are clamped and snapped to their steps', () => {
-  const parsed = parseSettings(JSON.stringify({ version: 2, fovOffset: 97, sensitivity: 1.33, cameraShake: false, motionEffects: 'yes', showFps: false, weather: 'clear', lighting: 'sunset' }));
+  const parsed = parseSettings(JSON.stringify({ version: 3, fovOffset: 97, sensitivity: 1.33, cameraShake: false, motionEffects: 'yes', showFps: false, weather: 'clear', lighting: 'sunset' }));
   assert.equal(parsed.fovOffset, 20);
   assert.equal(parsed.sensitivity, 1.4);
   assert.equal(parsed.cameraShake, false);
@@ -19,15 +19,15 @@ test('stored settings are clamped and snapped to their steps', () => {
   assert.equal(parsed.lighting, 'sunset');
 });
 
-test('a new player starts in Neon Night rain', () => {
-  assert.equal(DEFAULT_SETTINGS.lighting, 'night');
-  assert.equal(DEFAULT_SETTINGS.weather, 'rain');
+test('a new player starts in the live day/night cycle', () => {
+  assert.equal(DEFAULT_SETTINGS.lighting, 'cycle');
+  assert.equal(DEFAULT_SETTINGS.weather, 'dynamic');
 });
 
-test('settings saved before the neon look move to it once, then keep the player choice', () => {
-  const old = parseSettings(JSON.stringify({ fovOffset: 5, weather: 'dynamic', lighting: 'afternoon' }));
-  assert.equal(old.lighting, 'night');
-  assert.equal(old.weather, 'rain');
+test('settings saved before the live cycle move to it once, then keep the player choice', () => {
+  const old = parseSettings(JSON.stringify({ version: 2, fovOffset: 5, weather: 'rain', lighting: 'night' }));
+  assert.equal(old.lighting, 'cycle');
+  assert.equal(old.weather, 'dynamic');
   assert.equal(old.fovOffset, 5);
   const chosen = parseSettings(serializeSettings({ ...old, weather: 'clear', lighting: 'afternoon' }));
   assert.equal(chosen.lighting, 'afternoon');
@@ -50,20 +50,22 @@ test('labels read as settings, not raw numbers', () => {
   assert.equal(formatSensitivity(1.2), '1.2×');
   assert.equal(formatWeather('dynamic'), 'Dynamic');
   assert.equal(formatWeather('rain'), 'Coastal Rain');
+  assert.equal(formatLighting('cycle'), 'Day / Night Cycle');
   assert.equal(formatLighting('afternoon'), 'Golden Hour');
   assert.equal(formatLighting('sunset'), 'Malibu Sunset');
   assert.equal(formatLighting('night'), 'Neon Night');
 });
 
 test('weather and lighting modes cycle cleanly and preserve defaults for older stored settings', () => {
-  assert.equal(parseSettings('{"fovOffset":5}').weather, 'rain');
-  assert.equal(parseSettings('{"version":2,"weather":"invalid","lighting":"noon"}').lighting, 'night');
+  assert.equal(parseSettings('{"fovOffset":5}').weather, 'dynamic');
+  assert.equal(parseSettings('{"version":3,"weather":"invalid","lighting":"noon"}').lighting, 'cycle');
   assert.equal(stepWeather('dynamic', 1), 'clear');
   assert.equal(stepWeather('clear', 1), 'rain');
   assert.equal(stepWeather('rain', 1), 'dynamic');
+  assert.equal(stepLighting('cycle', 1), 'afternoon');
   assert.equal(stepLighting('afternoon', 1), 'sunset');
   assert.equal(stepLighting('sunset', 1), 'night');
-  assert.equal(stepLighting('night', 1), 'afternoon');
+  assert.equal(stepLighting('night', 1), 'cycle');
 });
 
 test('render scale preserves full resolution for older settings and saves the selected step', () => {

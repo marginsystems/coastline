@@ -12,6 +12,7 @@ import {
   findOwaSession,
   isOwaHostedHost,
   OWA_RT,
+  type OwaCitizensPacket,
   type OwaGameEvent,
   type OwaRealtimeClient,
   type OwaSession,
@@ -185,6 +186,7 @@ export interface NetSession {
   sendEvent(event: OwaGameEvent): boolean;
   onEvent(handler: RemoteEventHandler): void;
   onWorld(handler: (world: OwaWorldBaseline) => void): void;
+  onCitizens(handler: (packet: OwaCitizensPacket) => void): void;
   lastReported(fromId: string): { readonly x: number; readonly z: number } | null;
   remoteActors(dt: number): readonly RemoteActorView[];
 }
@@ -220,6 +222,7 @@ export function createNetSession(
   const tracks = new Map<string, RemoteInterpTrack>();
   const eventHandlers: RemoteEventHandler[] = [];
   const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
+  const citizenHandlers: ((packet: OwaCitizensPacket) => void)[] = [];
 
   const labelFor = (): string => {
     if (state === 'connecting') return resuming ? NET_STATUS.reconnecting : NET_STATUS.connecting;
@@ -376,6 +379,10 @@ export function createNetSession(
         if (seq !== connectSeq || owaClient !== created) return;
         for (const h of worldHandlers) h(world);
       },
+      onCitizens(packet) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        for (const h of citizenHandlers) h(packet);
+      },
     }, layout, lastLoadout, lastVehicleKind);
     owaClient = created;
   };
@@ -524,6 +531,9 @@ export function createNetSession(
     },
     onWorld(handler) {
       worldHandlers.push(handler);
+    },
+    onCitizens(handler) {
+      citizenHandlers.push(handler);
     },
     lastReported(fromId) {
       const state = owaClient?.remotes.get(fromId)?.state;

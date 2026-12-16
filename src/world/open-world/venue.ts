@@ -18,6 +18,7 @@ import { onAnyRoad, ROADS, type Road } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings, TOWN } from '../../../sim/world/town.ts';
 import { TOWN_LAMPS } from '../../../sim/world/town-fixtures.ts';
 import { townWeather, type TownWeather } from '../../../sim/world/town-weather.ts';
+import { windowOccupancyGlow } from '../../../sim/world/world-clock.ts';
 import { beachHeightAt, buildWorld, sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -552,11 +553,14 @@ export interface OpenWorldVenue {
   readonly world: World;
   readonly activity: TownActivity;
   readonly storefrontRainRoofs: readonly BuildingSolid[];
+  readonly visitorKeyOffset: number;
   storefrontShelter(x: number, y: number, z: number): number;
   shelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   shatterInteriorGlass(x: number, y: number, z: number, yaw: number, width: number, height: number, nx: number, nz: number): void;
-  weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number): number;
+  weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number, minuteOfDay?: number, isWeekday?: boolean): number;
+  setParkedCarFilter?(predicate: ((lotIndex: number) => boolean) | null): void;
+  refreshParkedCars?(x: number, z: number): void;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
   gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number): GullCall | null;
@@ -699,6 +703,9 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   };
   return {
     venue, world, activity,
+    visitorKeyOffset: coastPeople.maxVisitors + latigo.maxVisitors,
+    setParkedCarFilter: (predicate) => residences.setParkedCarFilter(predicate),
+    refreshParkedCars: (x, z) => residences.refreshParkedCars(x, z),
     storefrontRainRoofs: storefronts.rainRoofs,
     storefrontShelter: storefronts.shelter,
     shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
@@ -708,31 +715,29 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);
       latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);
     },
-    daylight() {
-      return lightingDay;
-    },
-    gullCall(seconds, x, z, rightX, rightZ) {
-      return coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain);
-    },
-    weather(seconds, forcedRain, sunset = 0, night = 0) {
+    daylight: () => lightingDay,
+    gullCall: (seconds, x, z, rightX, rightZ) => coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain),
+    weather(seconds, forcedRain, sunset = 0, night = 0, minuteOfDay?: number, isWeekday = true) {
       elapsed = seconds;
-      townWeather(seconds, atmosphere);
-      atmosphere.day *= 1 - Math.max(0, Math.min(1, night));
+      townWeather(seconds, atmosphere, minuteOfDay);
+      if (minuteOfDay === undefined) atmosphere.day *= 1 - Math.max(0, Math.min(1, night));
       if (forcedRain !== null) {
         atmosphere.rain = forcedRain;
         atmosphere.clouds = forcedRain > 0 ? 0.94 : Math.min(atmosphere.clouds, 0.43);
       }
       const sunsetMix = Math.max(0, Math.min(1, sunset));
-      lightingDay = atmosphere.day * (1 - sunsetMix * 0.66);
+      lightingDay = atmosphere.day * (1 - sunsetMix * (minuteOfDay !== undefined ? 0.35 : 0.66));
       activity.setStrolling(strollingWeather(lightingDay, atmosphere.rain));
       sky.setTownWeather(atmosphere, sunsetMix);
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);
       garages.setLight(lightingDay);
-      residences.setLight(lightingDay);
-      neon.setNight(night);
-      interiors.setNight(night);
-      updateNeonBounce(night, seconds, world.blocks, planShopStreet(world).units);
+      const glow = minuteOfDay !== undefined ? windowOccupancyGlow(minuteOfDay, isWeekday).residential : 1;
+      residences.setLight(1 - (1 - lightingDay) * glow);
+      const effectiveNight = minuteOfDay !== undefined ? Math.max(0, Math.min(1, 1 - lightingDay)) : night;
+      neon.setNight(effectiveNight);
+      interiors.setNight(effectiveNight);
+      updateNeonBounce(effectiveNight, seconds, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;
     },
   };

@@ -2,6 +2,15 @@ import type { BuildKind } from '../sim/building.ts';
 import type { ThrowableKind } from '../sim/throwables.ts';
 import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
 import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
+import type { WorldClockAnchor } from '../sim/world/world-clock.ts';
+import {
+  compactCitizenInterruptPayload,
+  parseCitizenInterruptPayload,
+  parseOwaCitizensPacket,
+  parseOwaClockAnchor,
+  type OwaCitizensPacket,
+} from './citizen-wire.ts';
+export type { OwaCitizensPacket };
 import {
   compactRemoteDetonatePayload,
   compactRemoteThrowPayload,
@@ -84,11 +93,13 @@ export type OwaGameEvent =
   | { readonly k: 'boom'; readonly x: number; readonly y: number; readonly z: number }
   | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
   | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
-  | { readonly k: 'prop'; readonly p: readonly number[] };
+  | { readonly k: 'prop'; readonly p: readonly number[] }
+  | { readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number };
 
 export interface OwaWorldBaseline {
   readonly layout: string;
   readonly props: readonly (readonly number[])[];
+  readonly clock?: WorldClockAnchor;
 }
 
 export interface DecodedOwaState {
@@ -324,6 +335,10 @@ export function parseOwaGameEvent(raw: unknown): OwaGameEvent | null {
     const p = parsePropNums(raw['p']);
     return p ? { k, p } : null;
   }
+  if (k === 'cit') {
+    const parsed = parseCitizenInterruptPayload(raw);
+    return parsed ? { k, ...parsed } : null;
+  }
   if (k === 'feat') {
     const rawText = raw['text'];
     if (typeof rawText !== 'string') return null;
@@ -351,7 +366,8 @@ export function parseOwaWorld(raw: unknown): OwaWorldBaseline | null {
     const nums = parsePropNums(entry);
     if (nums) props.push(nums);
   }
-  return { layout: raw['layout'], props };
+  const clock = parseOwaClockAnchor(raw['clock']);
+  return clock ? { layout: raw['layout'], props, clock } : { layout: raw['layout'], props };
 }
 
 function compactEvent(e: OwaGameEvent): Record<string, unknown> {
@@ -366,6 +382,7 @@ function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'throw') return { k: e.k, ...compactRemoteThrowPayload(e) };
   if (e.k === 'tdet') return { k: e.k, ...compactRemoteDetonatePayload(e) };
   if (e.k === 'prop') return { k: e.k, p: e.p.slice(0, OWA_RT.maxPropNums) };
+  if (e.k === 'cit') return { k: e.k, ...compactCitizenInterruptPayload(e) };
   if (e.k === 'feat') return { k: e.k, text: e.text.replace(/[^\x20-\x7e★·×]/g, '').trim().slice(0, OWA_RT.maxFeatLen) };
   return { k: e.k, by: e.by.slice(0, OWA_RT.maxIdLen), byName: e.byName.slice(0, OWA_RT.maxNameLen), w: e.w.slice(0, OWA_RT.maxWeaponLabelLen) };
 }
@@ -506,6 +523,7 @@ export function connectOwaRealtime(
     onPeerChange?(name: string, joined: boolean): void;
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
     onWorld?(world: OwaWorldBaseline): void;
+    onCitizens?(packet: OwaCitizensPacket): void;
   },
   layout = '',
   initialLoadout = '',
@@ -669,6 +687,9 @@ export function connectOwaRealtime(
     } else if (t === 'world') {
       const world = parseOwaWorld(msg);
       if (world) hooks.onWorld?.(world);
+    } else if (t === 'citizens') {
+      const packet = parseOwaCitizensPacket(msg);
+      if (packet) hooks.onCitizens?.(packet);
     } else if (t === 'snap' && Array.isArray(msg['players'])) {
       const serverTime = isNum(msg['time']) ? msg['time'] : 0;
       for (const row of msg['players']) {

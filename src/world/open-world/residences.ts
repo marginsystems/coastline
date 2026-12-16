@@ -161,6 +161,8 @@ export interface Residences {
   readonly houses: THREE.Group;
   readonly cars: THREE.Group;
   setLight(day: number): void;
+  setParkedCarFilter(predicate: ((lotIndex: number) => boolean) | null): void;
+  refreshParkedCars(x: number, z: number): void;
 }
 
 export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
@@ -232,5 +234,10 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
     atZ = z;
     for (const fill of fills) fill(x, z);
   };
-  return { group, yards, houses, cars: cars.group, update, setLight: (day) => setResidenceNight(1 - day) };
+  return {
+    group, yards, houses, cars: cars.group, update,
+    setLight: (day) => setResidenceNight(1 - day),
+    setParkedCarFilter: (predicate) => cars.setFilter(predicate),
+    refreshParkedCars: (x, z) => cars.update(x, z, true),
+  };
 }

@@ -1,25 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blendToward, forcedRainFor, nightAmountFor, parseAtmosphereQuery, sunsetAmountFor } from './atmosphere-control.ts';
+import { blendToward, forcedRainFor, nightAmountFor, parseAtmosphereQuery, shouldPreloadNeon, sunsetAmountFor } from './atmosphere-control.ts';
 
-test('atmosphere URL overrides parse weather and lighting variants cleanly', () => {
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('')), { weather: null, lighting: null });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=rain&lighting=sunset')), { weather: 'rain', lighting: 'sunset' });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=wet&time=dusk')), { weather: 'rain', lighting: 'sunset' });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=clear&lighting=afternoon')), { weather: 'clear', lighting: 'afternoon' });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=rain&lighting=night')), { weather: 'rain', lighting: 'night' });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('time=neon')), { weather: null, lighting: 'night' });
-  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=auto&lighting=day')), { weather: 'dynamic', lighting: 'afternoon' });
+test('atmosphere URL overrides parse weather, lighting, and clock parameters cleanly', () => {
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('')), { weather: null, lighting: null, startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=rain&lighting=sunset')), { weather: 'rain', lighting: 'sunset', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=wet&time=dusk')), { weather: 'rain', lighting: 'sunset', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=clear&lighting=afternoon')), { weather: 'clear', lighting: 'afternoon', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=rain&lighting=night')), { weather: 'rain', lighting: 'night', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('time=neon')), { weather: null, lighting: 'night', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('weather=auto&lighting=day')), { weather: 'dynamic', lighting: 'afternoon', startHour: null, startDay: null, timeScale: null });
+  assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('time=cycle&hour=17.5&day=sat&scale=120')), { weather: null, lighting: 'cycle', startHour: 17.5, startDay: 5, timeScale: 120 });
 });
 
 test('weather and lighting helpers map cleanly to simulation inputs', () => {
   assert.equal(forcedRainFor('dynamic'), null);
   assert.equal(forcedRainFor('clear'), 0);
   assert.equal(forcedRainFor('rain'), 1);
+  assert.equal(sunsetAmountFor('cycle'), 0);
   assert.equal(sunsetAmountFor('afternoon'), 0);
   assert.equal(sunsetAmountFor('sunset'), 1);
   assert.equal(nightAmountFor('sunset'), 0);
   assert.equal(nightAmountFor('night'), 1);
+  assert.equal(shouldPreloadNeon(new URLSearchParams('lighting=cycle')), true);
+  assert.equal(shouldPreloadNeon(new URLSearchParams('lighting=day')), false);
 });
 
 test('a lighting change eases over many frames and starts settled on load', () => {

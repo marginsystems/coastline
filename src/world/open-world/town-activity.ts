@@ -86,7 +86,8 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
-  const walkers = buildPedestrianView(residents.length + coastalCapacity + cars.length * 2);
+  const visitorSlotCapacity = coastalCapacity + 32;
+  const walkers = buildPedestrianView(residents.length + visitorSlotCapacity + cars.length * 2);
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
@@ -94,7 +95,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   }
   const impacts = createPedestrianImpact();
   const movements = new Float32Array(residents.length);
-  const visitorPaces = new Float32Array(coastalCapacity);
+  const visitorPaces = new Float32Array(visitorSlotCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
   const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   let previousDraw: number | null = null;
@@ -165,7 +166,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         driverPaces[key] = pace;
         const fallen = body && body.down > 0 ? fallShare(body.down) : 0;
-        const reaction = body ? impacts.observe(residents.length + coastalCapacity + key, person, false, body) : undefined;
+        const reaction = body ? impacts.observe(residents.length + visitorSlotCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish();

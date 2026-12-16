@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  CITIZEN_SIM,
+  createCitizenSim,
+  damageCitizenVehicle,
+  decodeCitizenSnapshot,
+  encodeCitizenSnapshots,
+  interruptCitizen,
+  isDrivewayCarVisible,
+  stepCitizens,
+} from './citizen-sim.ts';
+import { MALIBU } from './malibu.ts';
+import { buildWorld } from './world.ts';
+
+test('standing by a house near return time materializes the approaching commuter and demotes when observer leaves', () => {
+  const world = buildWorld(MALIBU);
+  const sim = createCitizenSim(world);
+  const citizen = sim.registry.citizens[3];
+  assert.ok(citizen);
+
+  const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.92;
+  const observer = [{ x: citizen.homeDrive.x, z: citizen.homeDrive.z }];
+  stepCitizens(sim, world, approachMin, 100, 0.25, observer);
+
+  const active = sim.active.get(citizen.id);
+  assert.ok(active, 'expected approaching citizen to materialize near their house');
+  assert.equal(active.inVehicle, true);
+  assert.equal(isDrivewayCarVisible(sim, citizen.homeLotIndex, approachMin), false);
+
+  stepCitizens(sim, world, approachMin + 0.5, 100.5, 0.5, []);
+  assert.equal(sim.active.size, 0);
+  assert.equal(sim.activeVehicleIds.size, 0);
+});
+
+test('blocking an evening commuter car accumulates delay, triggers honk, and creates tired aggressive next-day mood', () => {
+  const world = buildWorld(MALIBU);
+  const sim = createCitizenSim(world);
+  const citizen = sim.registry.citizens[4];
+  assert.ok(citizen);
+
+  const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.6;
+  const observer = [{ x: citizen.homeDrive.x, z: citizen.homeDrive.z }];
+  const route = sim.registry.routes[citizen.commuteRouteId];
+  assert.ok(route);
+  stepCitizens(sim, world, approachMin, 50, 0.25, [{ x: citizen.workRoadX, z: citizen.workRoadZ }, ...observer]);
+
+  const anyDriving = [...sim.active.values()].find((a) => a.inVehicle);
+  assert.ok(anyDriving, 'expected at least one materialized commuter vehicle');
+
+  let honked = false;
+  let tMin = approachMin;
+  for (let i = 0; i < 40; i++) {
+    const blockerX = anyDriving.x + Math.sin(anyDriving.yaw) * 4;
+    const blockerZ = anyDriving.z + Math.cos(anyDriving.yaw) * 4;
+    const events = stepCitizens(
+      sim,
+      world,
+      tMin,
+      50 + i * 0.25,
+      0.25,
+      [{ x: anyDriving.x + 25, z: anyDriving.z }],
+      [{ x: blockerX, z: blockerZ, radius: 2.2 }],
+      60,
+    );
+    if (events.some((e) => e.kind === 'honk' && e.citizenId === anyDriving.id)) honked = true;
+    tMin += 0.25;
+  }
+  assert.equal(honked, true);
+
+  interruptCitizen(sim, anyDriving.id, 120, 16, 18, tMin, true);
+  stepCitizens(sim, world, tMin + 1, 61, 0.5, []);
+  assert.equal(sim.active.size, 0);
+
+  const nextMorningDrive = 1440 + anyDriving.profile.schedule.departMin + 22 + anyDriving.profile.commuteDurationMin * 0.5;
+  const obsNextDay = [{ x: anyDriving.profile.homeDrive.x, z: anyDriving.profile.homeDrive.z }, { x: anyDriving.profile.workRoadX, z: anyDriving.profile.workRoadZ }];
+  stepCitizens(sim, world, nextMorningDrive, 1500, 0.3, obsNextDay);
+
+  const mem = sim.memories.get(anyDriving.id);
+  assert.ok(mem);
+  assert.ok(mem.energy < 75, `expected tired energy next morning, got ${mem.energy}`);
+  assert.ok(mem.aggression > 45, `expected elevated aggression next morning, got ${mem.aggression}`);
+});
+
+test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly', () => {
+  const world = buildWorld(MALIBU);
+  const sim = createCitizenSim(world);
+  const citizen = sim.registry.citizens[2];
+  assert.ok(citizen);
+
+  const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.92;
+  stepCitizens(sim, world, approachMin, 200, 0.3, [{ x: citizen.homeDrive.x, z: citizen.homeDrive.z }]);
+  const agent = sim.active.get(citizen.id);
+  assert.ok(agent);
+
+  const encoded = encodeCitizenSnapshots(sim, agent.x, agent.z, CITIZEN_SIM.despawnRadius);
+  const foundTuple = encoded.find((row) => row[0] === agent.id);
+  assert.ok(foundTuple);
+  const decoded = decodeCitizenSnapshot(foundTuple);
+  assert.ok(decoded);
+  assert.equal(decoded.id, agent.id);
+  assert.equal(decoded.inVehicle, true);
+
+  const hit = damageCitizenVehicle(sim, agent.id, 200, approachMin);
+  assert.ok(hit && hit.destroyed);
+  assert.equal(agent.wrecked, true);
+});
+
+test('arriving commuter pulls into driveway, exits car, opens home front door, and enters home', () => {
+  const world = buildWorld(MALIBU);
+  const sim = createCitizenSim(world);
+  const citizen = sim.registry.citizens.find((c) => c.homeDoorId !== null);
+  assert.ok(citizen && citizen.homeDoorId !== null);
+
+  const arriveMin = citizen.schedule.workEndMin + citizen.commuteDurationMin + 0.02;
+  const observer = [{ x: citizen.homeDrive.x + 25, z: citizen.homeDrive.z }];
+  let openedDoor = false;
+  let walkedInside = false;
+
+  for (let step = 0; step < 120; step++) {
+    const events = stepCitizens(sim, world, arriveMin + step * 0.01, 400 + step * 0.2, 0.2, observer);
+    if (events.some((e) => e.kind === 'door' && e.doorId === citizen.homeDoorId && e.open)) openedDoor = true;
+    const active = sim.active.get(citizen.id);
+    if (active && active.phase === 'at-home') {
+      walkedInside = true;
+      break;
+    }
+  }
+
+  assert.equal(openedDoor, true);
+  assert.equal(walkedInside, true);
+});

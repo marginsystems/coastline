@@ -1,0 +1,149 @@
+.world-clock-wrap {
+  position: absolute;
+  top: 226px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.world-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(8, 11, 18, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  transition: border-color var(--spring-smooth-ms) var(--spring-smooth), background var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.world-clock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(98, 228, 255, 0.65);
+}
+
+.world-clock-pill[data-phase='dawn'] .world-clock-dot,
+.world-clock-pill[data-phase='dusk'] .world-clock-dot {
+  background: var(--amber);
+  box-shadow: 0 0 8px rgba(255, 182, 72, 0.75);
+}
+
+.world-clock-pill[data-phase='night'] .world-clock-dot {
+  background: #8c9eff;
+  box-shadow: 0 0 8px rgba(140, 158, 255, 0.75);
+}
+
+.world-clock-phase,
+.world-clock-active {
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.12em;
+}
+
+.citizen-mood-card {
+  min-width: 210px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(8, 11, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), transform var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.citizen-mood-card.hidden {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+
+.citizen-mood-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.citizen-mood-tag {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(125, 255, 176, 0.16);
+  color: var(--green);
+}
+
+.citizen-mood-card[data-mood='tired'] .citizen-mood-tag {
+  background: rgba(98, 228, 255, 0.16);
+  color: var(--cyan);
+}
+
+.citizen-mood-card[data-mood='stressed'] .citizen-mood-tag {
+  background: rgba(255, 182, 72, 0.2);
+  color: var(--amber);
+}
+
+.citizen-mood-card[data-mood='aggressive'] .citizen-mood-tag {
+  background: rgba(255, 90, 74, 0.22);
+  color: var(--red);
+}
+
+.citizen-mood-sub {
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+
+.citizen-mood-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.citizen-mood-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.citizen-mood-label {
+  width: 26px;
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+}
+
+.citizen-mood-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.citizen-mood-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.citizen-mood-energy .citizen-mood-fill { background: var(--green); }
+.citizen-mood-stress .citizen-mood-fill { background: var(--amber); }
+.citizen-mood-aggression .citizen-mood-fill { background: var(--red); }

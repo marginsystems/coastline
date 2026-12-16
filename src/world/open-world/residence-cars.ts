@@ -12,18 +12,24 @@ export const PARKED_CARS = {
   paints: [0xe9e8e3, 0x1c1e21, 0x8d9296, 0x2b4468, 0x7a1f1c, 0xb9b4a6, 0x35493b, 0x5b6167, 0xc7a15a, 0xf4f2ec],
 } as const;
 
-export function buildParkedCars(lots: readonly HouseLot[]): { readonly group: THREE.Group; update(x: number, z: number): void } {
+export function buildParkedCars(lots: readonly HouseLot[]): {
+  readonly group: THREE.Group;
+  update(x: number, z: number, force?: boolean): void;
+  setFilter(predicate: ((lotIndex: number) => boolean) | null): void;
+} {
   const group = new THREE.Group(), up = new THREE.Vector3(0, 1, 0), unit = new THREE.Vector3(1, 1, 1);
   group.name = 'Cars parked in driveways';
-  const cars = lots.flatMap(({ car, tone }) => car ? [{
+  const cars = lots.flatMap(({ car, tone }, lotIndex) => car ? [{
+    lotIndex,
     x: car.x, z: car.z, paint: new THREE.Color(PARKED_CARS.paints[Math.floor(tone * 997) % PARKED_CARS.paints.length] ?? 0xffffff),
     pose: new THREE.Matrix4().compose(new THREE.Vector3(car.x, 0.01, car.z), new THREE.Quaternion().setFromAxisAngle(up, car.yaw), unit),
   }] : []);
   const parts: { readonly mesh: THREE.InstancedMesh; readonly place: THREE.Matrix4; readonly painted: boolean }[] = [];
   const pose = new THREE.Matrix4();
   let atX = Infinity, atZ = Infinity, wantedX = 0, wantedZ = 0;
+  let filter: ((lotIndex: number) => boolean) | null = null;
   const fill = (): void => {
-    const near = cars.filter(({ x, z }) => Math.hypot(x - wantedX, z - wantedZ) < PARKED_CARS.reach);
+    const near = cars.filter(({ lotIndex, x, z }) => Math.hypot(x - wantedX, z - wantedZ) < PARKED_CARS.reach && (filter ? filter(lotIndex) : true));
     for (const { mesh, place, painted } of parts) {
       near.forEach((car, i) => {
         mesh.setMatrixAt(i, pose.multiplyMatrices(car.pose, place));
@@ -55,11 +61,15 @@ export function buildParkedCars(lots: readonly HouseLot[]): { readonly group: TH
   }
   return {
     group,
-    update(x, z) {
-      if (Math.hypot(x - atX, z - atZ) < PARKED_CARS.refreshMetres) return;
+    update(x, z, force = false) {
+      if (!force && Math.hypot(x - atX, z - atZ) < PARKED_CARS.refreshMetres) return;
       atX = wantedX = x;
       atZ = wantedZ = z;
       fill();
+    },
+    setFilter(predicate) {
+      filter = predicate;
+      if (Number.isFinite(atX)) fill();
     },
   };
 }

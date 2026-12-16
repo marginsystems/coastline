@@ -1,4 +1,5 @@
 import { clamp, lerp, mod, smoothstep } from '../math.ts';
+import { solarStateAt } from './world-clock.ts';
 
 export const TOWN_WEATHER = {
   startingHour: 16.7,
@@ -18,7 +19,15 @@ export const TOWN_WEATHER = {
 } as const;
 
 export interface TownWeather {
-  day: number; dusk: number; angle: number; clouds: number; rain: number;
+  day: number;
+  dusk: number;
+  angle: number;
+  clouds: number;
+  rain: number;
+  sunX?: number;
+  sunY?: number;
+  sunZ?: number;
+  shadowFade?: number;
 }
 
 const angle = (TOWN_WEATHER.startingHour / 24 - 0.25) * Math.PI * 2;
@@ -31,12 +40,31 @@ const sunZ = lerp(...TOWN_WEATHER.sunZ, daylight);
 const length = Math.hypot(sunX, sunY, sunZ);
 export const TOWN_SUN = [sunX / length, sunY / length, sunZ / length] as const;
 
-export function townWeather(seconds: number, out: TownWeather = { day: 0, dusk: 0, angle: 0, clouds: 0, rain: 0 }): TownWeather {
+export function townWeather(
+  seconds: number,
+  out: TownWeather = { day: 0, dusk: 0, angle: 0, clouds: 0, rain: 0 },
+  minuteOfDay?: number,
+): TownWeather {
   const bank = Math.sin((seconds / TOWN_WEATHER.cloudSeconds + TOWN_WEATHER.firstBandOffset) * Math.PI * 2);
   const passing = Math.sin((seconds / TOWN_WEATHER.cloudBandSeconds + TOWN_WEATHER.secondBandOffset) * Math.PI * 2);
-  out.day = daylight;
-  out.dusk = dusk;
-  out.angle = angle;
+  if (minuteOfDay !== undefined && Number.isFinite(minuteOfDay)) {
+    const solar = solarStateAt(minuteOfDay);
+    out.day = solar.daylight;
+    out.dusk = solar.dusk;
+    out.angle = solar.angle;
+    out.sunX = solar.sun[0];
+    out.sunY = solar.sun[1];
+    out.sunZ = solar.sun[2];
+    out.shadowFade = solar.shadowFade;
+  } else {
+    out.day = daylight;
+    out.dusk = dusk;
+    out.angle = angle;
+    out.sunX = TOWN_SUN[0];
+    out.sunY = TOWN_SUN[1];
+    out.sunZ = TOWN_SUN[2];
+    out.shadowFade = 1;
+  }
   out.clouds = clamp(0.5 + bank * 0.29 + passing * 0.23, 0.13, 0.98);
   out.rain = smoothstep(...TOWN_WEATHER.rain, out.clouds);
   return out;

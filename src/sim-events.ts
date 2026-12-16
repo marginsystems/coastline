@@ -73,6 +73,7 @@ export interface SimEventSink {
   onIncomingDamage?(sample: IncomingDamageInput): void;
   onPlayerKilled?(info: PlayerKillInput): void;
   onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
+  onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
   onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
 }
 
@@ -235,6 +236,9 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const shotOrigin = { x: evt.ox, y: evt.oy, z: evt.oz };
         const shotDir = { x: dx / dist, y: dy / dist, z: dz / dist };
         convoyHit = s.onShotConvoy?.(shotOrigin, shotDir, Math.min(trafficLimit, dist), def.damage) ?? null;
+        if (!convoyHit) {
+          convoyHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, Math.min(trafficLimit, dist), def.damage) ?? null;
+        }
         if (!convoyHit) {
           trafficHit = s.activity.shootTraffic(shotOrigin, shotDir, trafficLimit, def.damage, dist);
         }

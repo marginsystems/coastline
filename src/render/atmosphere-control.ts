@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { damp } from '../../sim/math.ts';
 import { bakeRoofHeightGrid } from '../../sim/world/roof-cover.ts';
+import {
+  decomposeWorldTime,
+  parseDayIndex,
+  solarStateAt,
+  WORLD_CLOCK,
+  worldMinutesAt,
+  worldMinutesFromElapsed,
+  type WorldClockAnchor,
+  type WorldTime,
+} from '../../sim/world/world-clock.ts';
 import { createRainStreaks } from '../fx/rain-streaks.ts';
 import { parseSettings, SETTINGS_STORAGE_KEY, type GameSettings, type LightingMode, type WeatherMode } from '../hud/game-settings.ts';
 import { readStorage } from '../page.ts';
@@ -15,6 +25,9 @@ export const ATMOSPHERE_BLEND = { damping: 3.2, settled: 0.002 } as const;
 export interface AtmosphereOverride {
   readonly weather: WeatherMode | null;
   readonly lighting: LightingMode | null;
+  readonly startHour: number | null;
+  readonly startDay: number | null;
+  readonly timeScale: number | null;
 }
 
 export interface AtmosphereFrame {
@@ -24,11 +37,26 @@ export interface AtmosphereFrame {
   readonly sunset: number;
 }
 
+export interface AtmosphereStepResult {
+  readonly rain: number;
+  readonly wetness: number;
+  readonly sunset: number;
+  readonly night: number;
+  readonly worldTime: WorldTime;
+}
+
 export interface AtmosphereController {
   readonly overlays: readonly THREE.Object3D[];
-  stepWeather(openWorld: OpenWorldVenue, settings: GameSettings, elapsed: number, dt: number): { rain: number; wetness: number; sunset: number };
+  setClockAnchor(anchor: WorldClockAnchor | null): void;
+  stepWeather(openWorld: OpenWorldVenue, settings: GameSettings, elapsed: number, dt: number, nowMs?: number): AtmosphereStepResult;
   updateVisuals(cameraPosition: THREE.Vector3, stage: Stage, elapsed: number, rain: number, shelter: number, sunset: number): number;
   dispose(): void;
+}
+
+function parseFiniteNumber(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
 }
 
 export function parseAtmosphereQuery(params: URLSearchParams): AtmosphereOverride {
@@ -41,14 +69,21 @@ export function parseAtmosphereQuery(params: URLSearchParams): AtmosphereOverrid
         ? 'dynamic'
         : null;
   const rawLighting = params.get('lighting')?.toLowerCase() ?? params.get('time')?.toLowerCase();
-  const lighting: LightingMode | null = rawLighting === 'night' || rawLighting === 'neon'
-    ? 'night'
-    : rawLighting === 'sunset' || rawLighting === 'dusk'
-    ? 'sunset'
-    : rawLighting === 'afternoon' || rawLighting === 'day'
-      ? 'afternoon'
-      : null;
-  return { weather, lighting };
+  const lighting: LightingMode | null = rawLighting === 'cycle' || rawLighting === 'live'
+    ? 'cycle'
+    : rawLighting === 'night' || rawLighting === 'neon'
+      ? 'night'
+      : rawLighting === 'sunset' || rawLighting === 'dusk'
+        ? 'sunset'
+        : rawLighting === 'afternoon' || rawLighting === 'day'
+          ? 'afternoon'
+          : null;
+  const rawHour = parseFiniteNumber(params.get('hour'));
+  const startHour = rawHour !== null && rawHour >= 0 && rawHour < 24 ? rawHour : null;
+  const startDay = parseDayIndex(params.get('day'));
+  const rawScale = parseFiniteNumber(params.get('scale'));
+  const timeScale = rawScale !== null && rawScale >= 0 && rawScale <= 3600 ? rawScale : null;
+  return { weather, lighting, startHour, startDay, timeScale };
 }
 
 export function forcedRainFor(mode: WeatherMode): number | null {
@@ -67,7 +102,8 @@ export function nightAmountFor(mode: LightingMode): number {
 
 export function shouldPreloadNeon(params: URLSearchParams): boolean {
   const override = parseAtmosphereQuery(params).lighting;
-  return (override ?? parseSettings(readStorage(SETTINGS_STORAGE_KEY)).lighting) === 'night';
+  const active = override ?? parseSettings(readStorage(SETTINGS_STORAGE_KEY)).lighting;
+  return active === 'night' || active === 'cycle';
 }
 
 export function blendToward(current: number | null, target: number, dt: number): number {
@@ -85,10 +121,22 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
   let sunsetBlend: number | null = null;
   let nightBlend: number | null = null;
   let roofGridReady = false;
+  let clockAnchor: WorldClockAnchor | null = null;
+
+  const baseDay = query.startDay ?? 0;
+  const baseMinutes = baseDay * WORLD_CLOCK.minutesPerDay + (
+    query.startHour !== null
+      ? query.startHour * WORLD_CLOCK.minutesPerHour
+      : WORLD_CLOCK.defaultStartMinutes
+  );
+  const localScale = query.timeScale ?? WORLD_CLOCK.defaultScale;
 
   return {
     overlays: [rainStreaks.mesh],
-    stepWeather(openWorld, settings, elapsed, dt) {
+    setClockAnchor(anchor) {
+      clockAnchor = anchor;
+    },
+    stepWeather(openWorld, settings, elapsed, dt, nowMs) {
       if (!roofGridReady) {
         roofGridReady = true;
         rainStreaks.setRoofGrid(bakeRoofHeightGrid(openWorld.world));
@@ -96,11 +144,26 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
       const weatherMode = query.weather ?? settings.weather;
       const lightingMode = query.lighting ?? settings.lighting;
       const forcedRain = forcedRainFor(weatherMode);
-      const sunset = blendToward(sunsetBlend, sunsetAmountFor(lightingMode), dt);
-      const night = blendToward(nightBlend, nightAmountFor(lightingMode), dt);
+      const totalMinutes = clockAnchor && query.startHour === null && query.startDay === null && query.timeScale === null
+        ? worldMinutesAt(clockAnchor, nowMs ?? Date.now())
+        : worldMinutesFromElapsed(elapsed, baseMinutes, localScale);
+      const worldTime = decomposeWorldTime(totalMinutes);
+      let sunset: number;
+      let night: number;
+      let dynamicMinute: number | undefined;
+      if (lightingMode === 'cycle') {
+        const solar = solarStateAt(worldTime.minuteOfDay);
+        sunset = blendToward(sunsetBlend, solar.sunsetMix, dt);
+        night = blendToward(nightBlend, solar.nightMix, dt);
+        dynamicMinute = worldTime.minuteOfDay;
+      } else {
+        sunset = blendToward(sunsetBlend, sunsetAmountFor(lightingMode), dt);
+        night = blendToward(nightBlend, nightAmountFor(lightingMode), dt);
+        dynamicMinute = undefined;
+      }
       sunsetBlend = sunset;
       nightBlend = night;
-      const rain = openWorld.weather(elapsed, forcedRain, sunset, night);
+      const rain = openWorld.weather(elapsed, forcedRain, sunset, night, dynamicMinute, worldTime.isWeekday);
       if (lastWeather === null && weatherMode === 'rain') transitionSeconds = 2.0;
       else if (lastWeather !== null && lastWeather !== weatherMode) transitionSeconds = 1.8;
       lastWeather = weatherMode;
@@ -113,7 +176,7 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
       const roadWetness = Math.max(0, Math.min(1, (openWorld.venue.road.wetness.value - ROAD.dryWetness) / (1 - ROAD.dryWetness)));
       setTownMasonryWetness(roadWetness);
       setNeonBounceWetness(roadWetness);
-      return { rain, wetness: roadWetness, sunset };
+      return { rain, wetness: roadWetness, sunset, night, worldTime };
     },
     updateVisuals(cameraPosition, stageRef, elapsed, rain, shelter, sunset) {
       const clampedShelter = Math.max(0, Math.min(1, shelter));

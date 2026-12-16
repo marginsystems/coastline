@@ -329,7 +329,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     moon.light.shadow.bias = DAY.streetShadowBias;
     moon.light.shadow.normalBias = DAY.streetNormalBias;
   }
-  const coastalSun = { light: moon.light, direction: uniforms.uSun.value, strength: 0, sunset: 0 };
+  const shadowSunDirection = new THREE.Vector3(...TOWN_SUN).normalize();
+  const coastalSun = { light: moon.light, direction: shadowSunDirection, strength: 0, sunset: 0 };
   const fill = new THREE.HemisphereLight(dark.skyFillColour, dark.groundFillColour, dark.skyFill);
   scene.add(fill);
 
@@ -397,8 +398,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const chosen = Math.max(0, Math.min(1, sunset));
       const s = chosen * (1 - DAY.sunsetStormShare * state.clouds * state.clouds * state.rain);
       uniforms.uTown.value = 1;
-      uniforms.uSun.value.set(...TOWN_SUN);
-      coastalSun.strength = coastalSunStrength(uniforms.uSun.value.y, state.clouds, state.rain);
+      uniforms.uSun.value.set(state.sunX ?? TOWN_SUN[0], state.sunY ?? TOWN_SUN[1], state.sunZ ?? TOWN_SUN[2]).normalize();
+      coastalSun.strength = coastalSunStrength(shadowSunDirection.y, state.clouds, state.rain) * state.day;
       coastalSun.sunset = s;
       uniforms.uMoon.value.copy(uniforms.uSun.value).negate();
       uniforms.uDay.value = state.day;
@@ -409,7 +410,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       probeClouds = state.clouds;
       probeSunset = chosen;
       applyEnvironment();
-      moon.direction.copy(uniforms.uSun.value);
+      moon.direction.copy(shadowSunDirection);
       const clearSun = lerp(DAY.sunIntensity, DAY.sunsetSunIntensity, s);
       moon.light.intensity = lerp(dark.moonIntensity * (1 - state.clouds * 0.5), lerp(clearSun, DAY.stormSunIntensity, state.clouds * state.clouds), state.day);
       activeSunColour.copy(sunColour).lerp(sunsetSunColour, s);

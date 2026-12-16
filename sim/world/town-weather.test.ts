@@ -31,3 +31,10 @@ test('the first half-minute opens under broken cloud before rain can roll in', (
   }
   assert.ok(Array.from({ length: 100 }, (_, second) => townWeather(second + 30).rain).some((rain) => rain > 0));
 });
+
+test('townWeather follows dynamic minuteOfDay solar arc when provided', () => {
+  const noon = townWeather(0, undefined, 12 * 60);
+  const midnight = townWeather(0, undefined, 0);
+  assert.ok(noon.day > 0.98 && (noon.sunY ?? 0) > 0.7);
+  assert.ok(midnight.day < 0.02 && (midnight.sunY ?? 0) < -0.7);
+});

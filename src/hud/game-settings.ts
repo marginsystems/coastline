@@ -1,5 +1,5 @@
 export type WeatherMode = 'dynamic' | 'clear' | 'rain';
-export type LightingMode = 'afternoon' | 'sunset' | 'night';
+export type LightingMode = 'cycle' | 'afternoon' | 'sunset' | 'night';
 
 export interface GameSettings {
   readonly renderScale: number;
@@ -14,7 +14,7 @@ export interface GameSettings {
 
 export const SETTINGS_STORAGE_KEY = 'coastline.settings';
 
-export const SETTINGS_SCHEMA = { version: 2, lookVersion: 2 } as const;
+export const SETTINGS_SCHEMA = { version: 3, lookVersion: 3 } as const;
 
 export const SETTING_LIMITS = {
   renderScale: { min: 0.5, max: 1, step: 0.25 },
@@ -23,7 +23,7 @@ export const SETTING_LIMITS = {
 } as const;
 
 const WEATHER_MODES: readonly WeatherMode[] = ['dynamic', 'clear', 'rain'];
-const LIGHTING_MODES: readonly LightingMode[] = ['afternoon', 'sunset', 'night'];
+const LIGHTING_MODES: readonly LightingMode[] = ['cycle', 'afternoon', 'sunset', 'night'];
 
 export const DEFAULT_SETTINGS: GameSettings = {
   renderScale: 1,
@@ -32,8 +32,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   cameraShake: true,
   motionEffects: true,
   showFps: true,
-  weather: 'rain',
-  lighting: 'night',
+  weather: 'dynamic',
+  lighting: 'cycle',
 };
 
 const snap = (value: number, limits: { readonly min: number; readonly max: number; readonly step: number }): number => {
@@ -66,7 +66,15 @@ export const formatRenderScale = (value: number): string => `${Math.round(value 
 
 export const formatWeather = (value: WeatherMode): string => (value === 'rain' ? 'Coastal Rain' : value === 'clear' ? 'Clear' : 'Dynamic');
 
-export const formatLighting = (value: LightingMode): string => (value === 'night' ? 'Neon Night' : value === 'sunset' ? 'Malibu Sunset' : 'Golden Hour');
+export const formatLighting = (value: LightingMode): string => (
+  value === 'cycle'
+    ? 'Day / Night Cycle'
+    : value === 'night'
+      ? 'Neon Night'
+      : value === 'sunset'
+        ? 'Malibu Sunset'
+        : 'Golden Hour'
+);
 
 const readNumber = (source: object, key: string, fallback: number, limits: { readonly min: number; readonly max: number; readonly step: number }): number => {
   const value: unknown = key in source ? Reflect.get(source, key) : undefined;
