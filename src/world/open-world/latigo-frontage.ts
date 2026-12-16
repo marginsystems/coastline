@@ -150,7 +150,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
 function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const cladding = townMasonry(3.45);
   cladding.color.setHex(F.plaster);
-  const trim = finish(F.ink), window = interiorGlass(0x73878c, 0.34), plinth = finish(F.deck);
+  const trim = finish(F.ink), window = interiorGlass(0x73878c, 0.34, THREE.DoubleSide), plinth = finish(F.deck);
   const slab = LATIGO_FRONTAGE.slabY;
   const wT = LATIGO_FRONTAGE.lots.repair.walls;
   const h = lot.wallHeight;
@@ -197,7 +197,7 @@ function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
 function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const stucco = townMasonry(3.45, 'stucco');
   stucco.color.setHex(F.cream);
-  const wood = finish(F.bark), trim = finish(F.white), window = interiorGlass(0x7c9899, 0.28);
+  const wood = finish(F.bark), trim = finish(F.white), window = interiorGlass(0x7c9899, 0.28, THREE.DoubleSide);
   const slab = LATIGO_FRONTAGE.slabY;
   const wT = LATIGO_FRONTAGE.lots.cottage.walls;
   const h = lot.wallHeight;
