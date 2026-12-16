@@ -29,7 +29,7 @@ interface WheelMotion {
 export interface FleetWheelRig {
   readonly wheels: readonly SplitWheel[];
   begin(seconds: number): number;
-  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis): void;
+  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis, roll?: number): void;
   finish(shown: number): void;
 }
 
@@ -182,6 +182,7 @@ export function buildWheelRigFromPieces(
   const slotZ = new Float64Array(capacity).fill(NaN);
   const slotYaw = new Float64Array(capacity).fill(NaN);
   const slotPitch = new Float64Array(capacity).fill(NaN);
+  const slotRoll = new Float64Array(capacity).fill(NaN);
   const slotSpin = new Float64Array(capacity).fill(NaN);
   const slotSteer = new Float64Array(capacity).fill(NaN);
   const slotFault = new Uint8Array(capacity);
@@ -201,7 +202,7 @@ export function buildWheelRigFromPieces(
       }
       return dt;
     },
-    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds, frame) {
+    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds, frame, roll = 0) {
       if (wheels.length === 0) return;
       let motion = state.get(key);
       if (!motion) {
@@ -228,6 +229,7 @@ export function buildWheelRigFromPieces(
         slotZ[index] === z &&
         slotYaw[index] === yaw &&
         slotPitch[index] === pitch &&
+        slotRoll[index] === roll &&
         slotSpin[index] === motion.spin &&
         slotSteer[index] === motion.steer
       ) return;
@@ -237,6 +239,7 @@ export function buildWheelRigFromPieces(
       slotZ[index] = z;
       slotYaw[index] = yaw;
       slotPitch[index] = pitch;
+      slotRoll[index] = roll;
       slotSpin[index] = motion.spin;
       slotSteer[index] = motion.steer;
       slotFault[index] = faulted;
@@ -253,11 +256,12 @@ export function buildWheelRigFromPieces(
         const z = slotZ[i] ?? 0;
         const yaw = slotYaw[i] ?? 0;
         const pitch = slotPitch[i] ?? 0;
+        const roll = slotRoll[i] ?? 0;
         const spin = slotSpin[i] ?? 0;
         const steer = slotSteer[i] ?? 0;
         const faulted = slotFault[i] !== 0;
         carPos.set(x, y, z);
-        carRot.setFromEuler(carEuler.set(pitch, yaw, 0));
+        carRot.setFromEuler(carEuler.set(pitch, yaw, roll));
         if (useStaticFastPath && !faulted && spin === 0 && steer === 0) {
           wheelMat.compose(carPos, carRot, one);
           for (const mesh of staticMeshes) mesh.setMatrixAt(staticCount, wheelMat);

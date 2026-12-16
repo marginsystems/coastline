@@ -298,22 +298,34 @@ function promoteNearby(
 
 function isBlockedAhead(
   agent: MaterializedCitizen,
+  desiredSpeed: number,
   followGap: number,
   obstacles: readonly CitizenObstacle[],
   active: ReadonlyMap<number, MaterializedCitizen>,
-): { readonly blocked: boolean; readonly byPlayerOrDynamic: boolean } {
+): { readonly blocked: boolean; readonly byPlayerOrDynamic: boolean; readonly speedLimit: number } {
   const fx = M.sin(agent.yaw);
   const fz = M.cos(agent.yaw);
   const rx = -fz;
   const rz = fx;
+  const stopDecel = CITIZEN_SIM.vehicleBrake * 0.65;
+  let speedLimit = desiredSpeed;
+  let blocked = false;
+  let byPlayerOrDynamic = false;
 
   for (const ob of obstacles) {
     const dx = ob.x - agent.x;
     const dz = ob.z - agent.z;
     const ahead = dx * fx + dz * fz;
-    if (ahead < 1.5 || ahead > followGap + ob.radius + 4) continue;
+    if (ahead < 1.0 || ahead > followGap + ob.radius + 8) continue;
     const side = Math.abs(dx * rx + dz * rz);
-    if (side < 2.2 + ob.radius) return { blocked: true, byPlayerOrDynamic: true };
+    if (side >= 2.2 + ob.radius) continue;
+    const gap = Math.max(0, ahead - ob.radius - 4.2);
+    const stopV = gap <= 0.15 ? 0 : Math.sqrt(2 * stopDecel * gap);
+    if (stopV < speedLimit) speedLimit = stopV;
+    if (ahead <= followGap + ob.radius + 4) {
+      blocked = true;
+      byPlayerOrDynamic = true;
+    }
   }
 
   for (const other of active.values()) {
@@ -321,12 +333,20 @@ function isBlockedAhead(
     const dx = other.x - agent.x;
     const dz = other.z - agent.z;
     const ahead = dx * fx + dz * fz;
-    if (ahead < 1.5 || ahead > followGap + 2.5) continue;
+    if (ahead < 1.0 || ahead > followGap + 12) continue;
     const side = Math.abs(dx * rx + dz * rz);
-    if (side < 2.3) return { blocked: true, byPlayerOrDynamic: false };
+    if (side >= 2.3) continue;
+    const aligned = fx * M.sin(other.yaw) + fz * M.cos(other.yaw);
+    const gap = Math.max(0, ahead - 5.6);
+    const brakeV = gap <= 0.15 ? 0 : Math.sqrt(2 * stopDecel * gap);
+    const pace = aligned > 0.45 && other.speed > 0.4
+      ? Math.min(desiredSpeed, Math.max(0, other.speed + (gap - Math.max(2, followGap - 4)) * 0.65))
+      : brakeV;
+    if (pace < speedLimit) speedLimit = pace;
+    if (gap < 2.6 && pace < desiredSpeed * 0.45) blocked = true;
   }
 
-  return { blocked: false, byPlayerOrDynamic: false };
+  return { blocked, byPlayerOrDynamic, speedLimit };
 }
 
 function isSignalRedAhead(agent: MaterializedCitizen, crossings: readonly Crossing[], elapsedSeconds: number): boolean {
@@ -393,15 +413,15 @@ function stepActiveAgent(
     const route = agent.routeId !== null ? sim.registry.routes[agent.routeId] : undefined;
     if (!route) return;
     const desiredSpeed = CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
-    const block = isBlockedAhead(agent, behavior.followGapMetres, obstacles, sim.active);
+    const block = isBlockedAhead(agent, desiredSpeed, behavior.followGapMetres, obstacles, sim.active);
     const redLight = !block.blocked && isSignalRedAhead(agent, sim.crossings, elapsedSeconds);
-    const shouldStop = block.blocked || redLight;
+    const targetSpeed = redLight ? 0 : Math.min(desiredSpeed, block.speedLimit);
 
-    if (shouldStop) {
-      agent.speed = Math.max(0, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
-      agent.braking = true;
+    if (targetSpeed < agent.speed) {
+      agent.speed = Math.max(targetSpeed, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
+      agent.braking = agent.speed - targetSpeed > 0.6 || targetSpeed < 0.4;
     } else {
-      agent.speed = Math.min(desiredSpeed, agent.speed + CITIZEN_SIM.vehicleAccel * dt);
+      agent.speed = Math.min(targetSpeed, agent.speed + CITIZEN_SIM.vehicleAccel * dt);
       agent.braking = false;
     }
 
@@ -472,20 +492,24 @@ function stepActiveAgent(
     const endX = agent.phase === 'pulling-in' ? agent.profile.homeDrive.x : agent.profile.homeRoadX;
     const endZ = agent.phase === 'pulling-in' ? agent.profile.homeDrive.z : agent.profile.homeRoadZ;
     const span = Math.max(4, M.hypot(endX - startX, endZ - startZ));
-    const block = isBlockedAhead(agent, 6, obstacles, sim.active);
-    if (block.blocked) {
-      agent.speed = 0;
-      agent.braking = true;
+    const block = isBlockedAhead(agent, CITIZENS.drivewaySpeedMs, 6, obstacles, sim.active);
+    const targetSpeed = block.blocked ? 0 : Math.min(CITIZENS.drivewaySpeedMs, block.speedLimit);
+    if (targetSpeed < agent.speed) {
+      agent.speed = Math.max(targetSpeed, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
+      agent.braking = agent.speed - targetSpeed > 0.3 || targetSpeed < 0.3;
+    } else {
+      agent.speed = Math.min(targetSpeed, agent.speed + CITIZEN_SIM.vehicleAccel * dt);
+      agent.braking = false;
+    }
+    if (block.blocked || targetSpeed < CITIZENS.drivewaySpeedMs * 0.25) {
       agent.blockedSeconds += dt;
       if (agent.blockedSeconds >= behavior.hornPatienceSeconds && agent.hornCooldown <= 0) {
         const aggressive = behavior.moodTag === 'aggressive' || behavior.hornTendency > 0.65;
         agent.hornCooldown = aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
         events.push({ kind: 'honk', citizenId: agent.id, x: agent.x, z: agent.z, aggressive });
       }
-      return;
-    }
-    agent.braking = false;
-    agent.speed = CITIZENS.drivewaySpeedMs;
+      if (agent.speed <= 0.05) return;
+    } else agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
     agent.transitionProgress = clamp(agent.transitionProgress + (agent.speed * dt) / span, 0, 1);
     agent.x = lerp(startX, endX, agent.transitionProgress);
     agent.z = lerp(startZ, endZ, agent.transitionProgress);

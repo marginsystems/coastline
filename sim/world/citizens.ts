@@ -54,6 +54,8 @@ export interface RoutePolyline {
   readonly id: number;
   readonly xs: Float32Array;
   readonly zs: Float32Array;
+  readonly nx: Float32Array;
+  readonly nz: Float32Array;
   readonly cumDist: Float32Array;
   readonly totalMetres: number;
 }
@@ -179,13 +181,26 @@ function pushTransit(
 }
 
 function makePolyline(id: number, points: readonly (readonly [number, number])[]): RoutePolyline {
-  const count = Math.max(2, points.length);
+  const cleaned: (readonly [number, number])[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (!pt) continue;
+    const prev = cleaned[cleaned.length - 1];
+    const minSpacing = i === points.length - 1 ? 0.5 : 1.8;
+    if (!prev || M.hypot(pt[0] - prev[0], pt[1] - prev[1]) >= minSpacing) {
+      cleaned.push(pt);
+    }
+  }
+  const source = cleaned.length >= 2 ? cleaned : points;
+  const count = Math.max(2, source.length);
   const xs = new Float32Array(count);
   const zs = new Float32Array(count);
+  const nx = new Float32Array(count);
+  const nz = new Float32Array(count);
   const cumDist = new Float32Array(count);
   let total = 0;
   for (let i = 0; i < count; i++) {
-    const pt = points[Math.min(i, points.length - 1)] ?? [0, 0];
+    const pt = source[Math.min(i, source.length - 1)] ?? [0, 0];
     xs[i] = pt[0];
     zs[i] = pt[1];
     if (i > 0) {
@@ -193,7 +208,47 @@ function makePolyline(id: number, points: readonly (readonly [number, number])[]
     }
     cumDist[i] = total;
   }
-  return { id, xs, zs, cumDist, totalMetres: Math.max(1, total) };
+  const segCount = count - 1;
+  const segRx = new Float32Array(segCount);
+  const segRz = new Float32Array(segCount);
+  let lastRx = 0;
+  let lastRz = 1;
+  for (let i = 0; i < segCount; i++) {
+    const dx = (xs[i + 1] ?? 0) - (xs[i] ?? 0);
+    const dz = (zs[i + 1] ?? 0) - (zs[i] ?? 0);
+    const len = M.hypot(dx, dz);
+    if (len > 1e-4) {
+      lastRx = -dz / len;
+      lastRz = dx / len;
+    }
+    segRx[i] = lastRx;
+    segRz[i] = lastRz;
+  }
+  nx[0] = segRx[0] ?? 0;
+  nz[0] = segRz[0] ?? 1;
+  nx[count - 1] = segRx[segCount - 1] ?? 0;
+  nz[count - 1] = segRz[segCount - 1] ?? 1;
+  for (let i = 1; i < count - 1; i++) {
+    const r0x = segRx[i - 1] ?? 0;
+    const r0z = segRz[i - 1] ?? 1;
+    const r1x = segRx[i] ?? r0x;
+    const r1z = segRz[i] ?? r0z;
+    const sx = r0x + r1x;
+    const sz = r0z + r1z;
+    const slen = M.hypot(sx, sz);
+    if (slen > 1e-4) {
+      const mx = sx / slen;
+      const mz = sz / slen;
+      const dot = mx * r1x + mz * r1z;
+      const scale = clamp(1 / Math.max(0.55, dot), 1, 1.45);
+      nx[i] = mx * scale;
+      nz[i] = mz * scale;
+    } else {
+      nx[i] = r1x;
+      nz[i] = r1z;
+    }
+  }
+  return { id, xs, zs, nx, nz, cumDist, totalMetres: Math.max(1, total) };
 }
 
 export function sampleRoutePose(
@@ -215,20 +270,24 @@ export function sampleRoutePose(
   const d1 = route.cumDist[lo + 1] ?? d0 + 1;
   const span = Math.max(1e-5, d1 - d0);
   const t = clamp((s - d0) / span, 0, 1);
-  const ax = route.xs[lo] ?? 0;
-  const az = route.zs[lo] ?? 0;
-  const bx = route.xs[lo + 1] ?? ax;
-  const bz = route.zs[lo + 1] ?? az;
-  const rawDx = (bx - ax) * direction;
-  const rawDz = (bz - az) * direction;
-  const segLen = Math.max(1e-5, M.hypot(rawDx, rawDz));
+  const offset = laneOffset * direction;
+  const ax = (route.xs[lo] ?? 0) + (route.nx[lo] ?? 0) * offset;
+  const az = (route.zs[lo] ?? 0) + (route.nz[lo] ?? 0) * offset;
+  const bx = (route.xs[lo + 1] ?? 0) + (route.nx[lo + 1] ?? 0) * offset;
+  const bz = (route.zs[lo + 1] ?? 0) + (route.nz[lo + 1] ?? 0) * offset;
+  let rawDx = (bx - ax) * direction;
+  let rawDz = (bz - az) * direction;
+  let segLen = M.hypot(rawDx, rawDz);
+  if (segLen < 1e-4) {
+    rawDx = ((route.xs[lo + 1] ?? 0) - (route.xs[lo] ?? 0)) * direction;
+    rawDz = ((route.zs[lo + 1] ?? 0) - (route.zs[lo] ?? 0)) * direction;
+    segLen = Math.max(1e-5, M.hypot(rawDx, rawDz));
+  }
   const tx = rawDx / segLen;
   const tz = rawDz / segLen;
-  const rightX = -tz;
-  const rightZ = tx;
   return {
-    x: lerp(ax, bx, t) + rightX * laneOffset,
-    z: lerp(az, bz, t) + rightZ * laneOffset,
+    x: lerp(ax, bx, t),
+    z: lerp(az, bz, t),
     yaw: M.atan2(tx, tz),
     tx,
     tz,

@@ -64,3 +64,36 @@ test('citizen activity emits seated drivers for moving cars, street walkers for 
 
   activity.dispose();
 });
+
+test('remote traffic dead-reckoning moves at steady speed across 100 ms snapshot intervals without sawtooth stutter', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const speed = 13.5;
+  const makeSnap = (tSec: number) => encodeCitizenTuple({
+    id: 9, phase: 'driving-to-work', x: 0, z: speed * tSec, yaw: 0, speed,
+    paint: 0x2b4468, moodTag: 'calm', energy: 90, stress: 10, aggression: 12,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+
+  activity.applyServerSnapshot(500, [makeSnap(0)], 0);
+  let lastZ = 0;
+  const frameSteps: number[] = [];
+  const dt = 1 / 60;
+  for (let frame = 1; frame <= 36; frame++) {
+    const t = frame * dt;
+    if (frame % 6 === 0) activity.applyServerSnapshot(500 + t, [makeSnap(t)], t);
+    activity.step(500 + t, t, dt, 0, speed * t, [], 60);
+    const traffic: CitizenTrafficCar[] = [];
+    activity.collectTraffic(traffic);
+    const curZ = traffic[0]?.z ?? 0;
+    if (frame > 6) frameSteps.push(curZ - lastZ);
+    lastZ = curZ;
+  }
+  const minStep = Math.min(...frameSteps);
+  const maxStep = Math.max(...frameSteps);
+  const expected = speed * dt;
+  assert.ok(minStep > expected * 0.72, `expected steady forward progress without stall, minStep=${minStep.toFixed(4)} vs ${expected.toFixed(4)}`);
+  assert.ok(maxStep < expected * 1.28, `expected no lurching spike on snapshot arrival, maxStep=${maxStep.toFixed(4)} vs ${expected.toFixed(4)}`);
+  activity.dispose();
+});

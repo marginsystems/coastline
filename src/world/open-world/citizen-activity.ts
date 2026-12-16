@@ -1,6 +1,11 @@
 import * as THREE from 'three';
+import {
+  createRemoteInterpTrack,
+  stepRemoteInterp,
+  type RemoteInterpSample,
+  type RemoteInterpTrack,
+} from '../../../net/remote-interp.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
-import { dampAngle, lerp } from '../../../sim/math.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { overlapsVehicleHeight } from '../../../sim/vehicle-surfaces.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
@@ -56,14 +61,15 @@ export interface CitizenTrafficCar {
 
 interface RemoteCitizenRender {
   readonly id: number;
+  readonly track: RemoteInterpTrack;
+  sample: RemoteInterpSample;
+  seq: number;
   phase: CitizenPhaseKind;
   x: number;
   z: number;
   yaw: number;
-  targetX: number;
-  targetZ: number;
-  targetYaw: number;
   speed: number;
+  renderSpeed: number;
   paint: number;
   inVehicle: boolean;
   braking: boolean;
@@ -193,17 +199,25 @@ export function buildCitizenActivity(
 
   const upsertRemote = (snap: DecodedCitizenSnap, elapsed: number): void => {
     const existing = remotes.get(snap.id);
+    const recvTimeMs = elapsed * 1000;
+    const speed = snap.wrecked ? 0 : snap.speed;
+    const driving = snap.inVehicle && !snap.wrecked;
     if (!existing) {
+      const sample: RemoteInterpSample = {
+        x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
+        seq: 1, serverTimeMs: 0, recvTimeMs,
+      };
       remotes.set(snap.id, {
         id: snap.id,
+        track: createRemoteInterpTrack(sample),
+        sample,
+        seq: 1,
         phase: snap.phase,
         x: snap.x,
         z: snap.z,
         yaw: snap.yaw,
-        targetX: snap.x,
-        targetZ: snap.z,
-        targetYaw: snap.yaw,
-        speed: snap.speed,
+        speed,
+        renderSpeed: speed,
         paint: snap.paint,
         inVehicle: snap.inVehicle,
         braking: snap.braking,
@@ -220,18 +234,14 @@ export function buildCitizenActivity(
       });
       return;
     }
-    const dx = snap.x - existing.x;
-    const dz = snap.z - existing.z;
-    if (dx * dx + dz * dz > CITIZEN_VIEW.remoteSnapDistSq) {
-      existing.x = snap.x;
-      existing.z = snap.z;
-      existing.yaw = snap.yaw;
-    }
-    existing.targetX = snap.x;
-    existing.targetZ = snap.z;
-    existing.targetYaw = snap.yaw;
+    const nextSeq = existing.seq + 1;
+    existing.seq = nextSeq;
+    existing.sample = {
+      x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
+      seq: nextSeq, serverTimeMs: 0, recvTimeMs,
+    };
     existing.phase = snap.phase;
-    existing.speed = snap.speed;
+    existing.speed = speed;
     existing.paint = snap.paint;
     existing.inVehicle = snap.inVehicle;
     existing.braking = snap.braking;
@@ -299,17 +309,19 @@ export function buildCitizenActivity(
       }
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
-        const blend = 1 - Math.exp(-CITIZEN_VIEW.remoteBlendRate * dt);
+        const nowMs = elapsed * 1000;
         for (const [id, r] of [...remotes]) {
           if (elapsed - r.lastSeenElapsed > CITIZEN_VIEW.remoteStaleSeconds) {
             remotes.delete(id);
             remoteVehicleIds.delete(id);
             continue;
           }
-          r.x = lerp(r.x, r.targetX, blend);
-          r.z = lerp(r.z, r.targetZ, blend);
-          r.yaw = dampAngle(r.yaw, r.targetYaw, CITIZEN_VIEW.remoteBlendRate, dt);
-          if (r.walking) r.stride += r.speed * dt;
+          const out = stepRemoteInterp(r.track, r.sample, nowMs, dt, 0);
+          r.x = out.x;
+          r.z = out.z;
+          r.yaw = out.yaw;
+          r.renderSpeed = r.wrecked ? 0 : Math.hypot(out.vx, out.vz);
+          if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
         }
         return [];
       }
@@ -325,7 +337,7 @@ export function buildCitizenActivity(
           vehicleViews.push({
             x: r.x, y: 0, z: r.z, yaw: r.yaw, pitch: 0, paint: r.paint,
             strobe: false, dim: r.wrecked, braking: r.braking,
-            exhaust: { key: r, speed: r.wrecked ? 0 : r.speed },
+            exhaust: { key: r, speed: r.wrecked ? 0 : Math.max(r.speed, r.renderSpeed) },
           });
         }
       } else {

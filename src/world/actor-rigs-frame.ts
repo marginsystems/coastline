@@ -37,6 +37,7 @@ export interface ParkedFleetUpdateArgs {
   readonly parkedList: FleetCar[];
   readonly vehicles: readonly Vehicle[];
   readonly heroVeh: Vehicle | null;
+  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   readonly remotes: readonly RemoteActorView[];
   readonly handlesRemoteKind?: (kind: VehicleKind) => boolean;
   readonly elapsed: number;
@@ -92,6 +93,7 @@ export interface ActorRigsUpdateArgs {
   readonly spawnedBotRigs: Set<number>;
   readonly presented: PlayerState;
   readonly heroVeh: Vehicle | null;
+  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   readonly remotes: readonly RemoteActorView[];
   readonly buildKind: BuildKind | null;
   readonly adsHeld: boolean;
@@ -140,6 +142,13 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   const surface = (p: PlayerState) => p.swimming
     ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x))
     : undefined;
+  const heroRigVehicle: Vehicle | undefined = args.heroVeh && args.heroPose
+    ? {
+      ...args.heroVeh,
+      car: { ...args.heroVeh.car, x: args.heroPose.x, z: args.heroPose.z, yaw: args.heroPose.yaw },
+      air: { ...args.heroVeh.air, y: args.heroPose.y },
+    }
+    : (args.heroVeh ?? undefined);
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
     const rig = args.rigPool.getOrCreate(h.id);
@@ -161,7 +170,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       reloadProgress: relProg,
       openingChest: h.openingChestId !== null,
       consuming: h.inv.using !== null,
-      vehicle: args.heroVeh ?? undefined,
+      vehicle: h === primary ? heroRigVehicle : (args.heroVeh ?? undefined),
       steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
       obstacle,

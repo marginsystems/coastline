@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCitizenMemory, recordCitizenInterruption } from './citizen-mood.ts';
-import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, queryNearbyCitizenCandidates } from './citizens.ts';
+import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld } from './world.ts';
 
@@ -83,4 +83,22 @@ test('delayed citizen shifts arrival time later and remains queryable', () => {
   assert.equal(wreckedMidday.x, 123);
   assert.equal(wreckedMidday.z, 456);
   assert.equal(wreckedMidday.carAtHome, false);
+});
+
+test('sampleRoutePose stays continuous across every road corner vertex with zero sideways teleport', () => {
+  let cornersChecked = 0;
+  for (const route of registry.routes) {
+    for (let i = 1; i < route.cumDist.length - 1; i++) {
+      const sCorner = route.cumDist[i] ?? 0;
+      if (sCorner <= 0.2 || sCorner >= route.totalMetres - 0.2) continue;
+      for (const dir of [1, -1] as const) {
+        const before = sampleRoutePose(route, sCorner - 0.05, dir);
+        const after = sampleRoutePose(route, sCorner + 0.05, dir);
+        const stepDist = Math.hypot(after.x - before.x, after.z - before.z);
+        assert.ok(stepDist < 0.45, `corner jump ${stepDist.toFixed(2)} m on route ${route.id} vertex ${i}`);
+        cornersChecked++;
+      }
+    }
+  }
+  assert.ok(cornersChecked > 200, `expected hundreds of corners checked, got ${cornersChecked}`);
 });

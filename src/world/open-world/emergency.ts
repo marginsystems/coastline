@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CoastlineSim } from '../../../sim/game.ts';
 import { activeWeapon } from '../../../sim/inventory.ts';
-import { damp } from '../../../sim/math.ts';
+import { clamp, damp, lerp, wrapAngle } from '../../../sim/math.ts';
 import type { PlayerState } from '../../../sim/player.ts';
 import { isHeroVehicleId } from '../../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../../sim/vehicles.ts';
@@ -193,15 +193,69 @@ function door(mode: PlayerState['mode'], v: Vehicle, passenger: boolean) {
   return driverDoorTarget(mode, v.car) * (passenger ? -1 : 1);
 }
 
+export interface StreetPose {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly roll: number;
+}
+
+export interface HeroStreetPose extends StreetPose {
+  readonly id: number;
+}
+
+export function interpolateStreetPose(prev: StreetPose, curr: StreetPose, alpha: number): StreetPose {
+  const t = clamp(alpha, 0, 1);
+  return {
+    x: lerp(prev.x, curr.x, t),
+    y: lerp(prev.y, curr.y, t),
+    z: lerp(prev.z, curr.z, t),
+    yaw: prev.yaw + wrapAngle(curr.yaw - prev.yaw) * t,
+    pitch: lerp(prev.pitch, curr.pitch, t),
+    roll: lerp(prev.roll, curr.roll, t),
+  };
+}
+
 export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
   const ambulances: ReturnType<typeof rearMedicalCompartment>[] = [];
   const uniforms = new WeakSet<THREE.Object3D>();
   const hinges = new WeakMap<Vehicle, { driver: number; passenger: number }>();
+  const prevPoses = new WeakMap<Vehicle, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number }>();
   const warmup = pool.getOrCreate(-1, SERVICES.navy, true);
   uniform(warmup.root);
   uniforms.add(warmup.root);
   warmup.root.visible = false;
-  return (sim: CoastlineSim, active: Set<number>, traffic: FleetCar[], police: FleetCar[], ground: GroundProbe, dt: number, seconds: number) => {
+
+  const capture = (sim: CoastlineSim): void => {
+    for (const v of sim.street.fleet) {
+      if (isHeroVehicleId(v.kind)) continue;
+      const existing = prevPoses.get(v);
+      if (existing) {
+        existing.x = v.car.x;
+        existing.y = v.air.y;
+        existing.z = v.car.z;
+        existing.yaw = v.car.yaw;
+        existing.pitch = v.air.pitch;
+        existing.roll = v.air.roll;
+      } else {
+        prevPoses.set(v, { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll });
+      }
+    }
+  };
+
+  const render = (
+    sim: CoastlineSim,
+    active: Set<number>,
+    traffic: FleetCar[],
+    police: FleetCar[],
+    ground: GroundProbe,
+    dt: number,
+    seconds: number,
+    alpha = 1,
+    heroPose?: HeroStreetPose,
+  ): void => {
     const player = sim.primaryHuman().player;
     let shown = 0;
     const units = sim.street.patrols.units;
@@ -224,6 +278,11 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     for (const v of sim.street.fleet) {
       if (isHeroVehicleId(v.kind)) continue;
       const car = v.car;
+      const curr: StreetPose = { x: car.x, y: v.air.y, z: car.z, yaw: car.yaw, pitch: v.air.pitch, roll: v.air.roll };
+      const prev = prevPoses.get(v);
+      const pose: StreetPose = heroPose && v.id === heroPose.id
+        ? heroPose
+        : prev ? interpolateStreetPose(prev, curr, alpha) : curr;
       const unit = v.kind === 'cruiser' ? Array.from(units.values()).find((candidate) => candidate.car === v) : undefined;
       const hinge = hinges.get(v) ?? { driver: 0, passenger: 0 };
       hinges.set(v, hinge);
@@ -238,7 +297,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       const siren = unit && !unit.lostCar && unit.cop.mode === 'chase';
       if (v.kind === 'cruiser' || sim.vehicles.includes(v)) {
         (v.kind === 'cruiser' ? police : traffic).push({
-          structure: car.structure, x: car.x, y: v.air.y, z: car.z, yaw: car.yaw, pitch: v.air.pitch, paint: v.livery ?? null,
+          structure: car.structure, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll, paint: v.livery ?? null,
           strobe: !!siren, dim: v.hp <= 0, braking: v.reservedBy !== null, charred: v.hp <= 0,
           exhaust: { key: v, speed: car.speed }, driverDoor: hinge.driver, passengerDoor: hinge.passenger,
         });
@@ -248,8 +307,8 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       if (!ambulances[shown]) { ambulances.push(body); scene.add(body.root); }
       shown++;
       body.root.visible = true;
-      body.root.position.set(car.x, v.air.y, car.z);
-      body.root.rotation.set(v.air.pitch, car.yaw, v.air.roll, 'YXZ');
+      body.root.position.set(pose.x, pose.y, pose.z);
+      body.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
       body.lamps.forEach((lamp, i) => {
         lamp.material.emissive.copy(lamp.material.color);
         lamp.material.emissiveIntensity = v.hp > 0 && Math.sin(seconds * SERVICES.flash) * (i === 0 ? 1 : -1) > 0 ? 2.8 : 0;
@@ -257,4 +316,6 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     }
     for (const body of ambulances.slice(shown)) body.root.visible = false;
   };
+
+  return { capture, render };
 }

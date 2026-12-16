@@ -107,6 +107,7 @@ export interface FleetCar {
   readonly z: number;
   readonly yaw: number;
   readonly pitch: number;
+  readonly roll?: number;
   readonly driverDoor?: number;
   readonly passengerDoor?: number;
   readonly paint: number | null;
@@ -359,6 +360,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const prevZ = new Float64Array(capacity).fill(NaN);
   const prevYaw = new Float64Array(capacity).fill(NaN);
   const prevPitch = new Float64Array(capacity).fill(NaN);
+  const prevRoll = new Float64Array(capacity).fill(NaN);
   const prevDriver = new Float64Array(capacity).fill(NaN);
   const prevPassenger = new Float64Array(capacity).fill(NaN);
   const prevPaint = new Int32Array(capacity).fill(-2);
@@ -420,6 +422,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         const car = cars[index];
         if (!car) continue;
         const bodyPitch = car.pitch + (car.braking && !car.dim ? 0.024 : 0);
+        const bodyRoll = car.roll ?? 0;
         const driver = car.driverDoor ?? 0;
         const passenger = car.passengerDoor ?? 0;
         const paint = car.paint ?? -1;
@@ -432,6 +435,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           || prevZ[i] !== car.z
           || prevYaw[i] !== car.yaw
           || prevPitch[i] !== bodyPitch
+          || prevRoll[i] !== bodyRoll
           || prevDriver[i] !== driver
           || prevPassenger[i] !== passenger
           || prevPaint[i] !== paint
@@ -440,7 +444,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         const lensChanged = lightbarRig !== null && (carChanged || prevPhase[i] !== phase);
         const needTransform = carChanged || camRotated || (car.boosting && !car.dim) || lensChanged || phase !== 0;
         if (needTransform) {
-          rotation.setFromEuler(euler.set(bodyPitch, car.yaw, 0));
+          rotation.setFromEuler(euler.set(bodyPitch, car.yaw, bodyRoll));
           origin.set(car.x, car.y, car.z);
         }
         if (carChanged) {
@@ -450,6 +454,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           prevZ[i] = car.z;
           prevYaw[i] = car.yaw;
           prevPitch[i] = bodyPitch;
+          prevRoll[i] = bodyRoll;
           prevDriver[i] = driver;
           prevPassenger[i] = passenger;
           prevPaint[i] = paint;
@@ -462,7 +467,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           }
           shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
         }
-        wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure);
+        wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
           const pipe = pipes[pipes.length > 1 ? Math.floor(seconds * FLEET_LOOK.pipePulseHz) % pipes.length : 0] ?? fallbackPipe;
           exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed }, pipe);
@@ -533,7 +538,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           const bodyPitch = car.pitch + (car.braking && !car.dim ? 0.024 : 0);
           const driver = car.driverDoor ?? 0;
           const passenger = car.passengerDoor ?? 0;
-          rotation.setFromEuler(euler.set(bodyPitch, car.yaw, 0));
+          rotation.setFromEuler(euler.set(bodyPitch, car.yaw, car.roll ?? 0));
           matrix.compose(position.set(car.x, car.y, car.z), rotation, flat);
           const articulated = driver !== 0 || passenger !== 0 || isChassisArticulated(car.structure);
           if (!articulated) {

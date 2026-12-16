@@ -170,3 +170,42 @@ test('worker steps out of workplace door for lunch, pauses on break, and walks b
   assert.equal(sawAtLunch, true);
   assert.equal(sawWalkBack, true);
 });
+
+test('trailing commuter matches moving lead car pace smoothly without slamming to a stop', () => {
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  const a = sim.registry.citizens[1];
+  const b = sim.registry.citizens[2];
+  assert.ok(a && b);
+  const route = sim.registry.routes[a.commuteRouteId];
+  assert.ok(route && route.totalMetres > 80);
+  const startMin = a.schedule.departMin + 1 + a.commuteDurationMin * 0.25;
+  stepCitizens(sim, world, startMin, 10, 0.25, [{ x: a.homeRoadX, z: a.homeRoadZ }, { x: a.workRoadX, z: a.workRoadZ }]);
+  const lead = [...sim.active.values()].find((ag) => ag.phase === 'driving-to-work' || ag.phase === 'driving-home');
+  assert.ok(lead, 'expected at least one materialized driving lead commuter');
+  const leadRoute = lead.routeId !== null ? sim.registry.routes[lead.routeId] : route;
+  assert.ok(leadRoute && leadRoute.totalMetres > 80);
+  const leadS = 50;
+  const trailS = 39;
+  lead.phase = 'driving-to-work';
+  lead.inVehicle = true;
+  lead.routeId = leadRoute.id;
+  lead.routeDirection = 1;
+  lead.routeS = leadS;
+  lead.speed = 8;
+  const trailProfile = lead.id === b.id ? a : b;
+  const pLead = { x: leadRoute.xs[0] ?? 0, z: leadRoute.zs[0] ?? 0 };
+  sim.active.set(trailProfile.id, {
+    ...lead, id: trailProfile.id, profile: trailProfile, routeS: trailS, speed: 12,
+  });
+  sim.activeVehicleIds.add(trailProfile.id);
+  const trail = sim.active.get(trailProfile.id);
+  assert.ok(trail);
+  let minTrailSpeed = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 40; i++) {
+    stepCitizens(sim, world, startMin + i * 0.05, 11 + i * 0.05, 0.05, [{ x: lead.x, z: lead.z }, pLead], [], 60);
+    lead.speed = 8;
+    if (i > 10) minTrailSpeed = Math.min(minTrailSpeed, trail.speed);
+  }
+  assert.ok(minTrailSpeed > 3.5, `expected smooth speed match without full stop, minTrailSpeed=${minTrailSpeed.toFixed(2)}`);
+});

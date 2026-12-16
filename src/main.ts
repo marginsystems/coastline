@@ -175,7 +175,7 @@ async function boot(): Promise<void> {
     hv.car.z += fwdZ * ahead - fwdX * lateral;
     const h = sim.primaryHuman();
     if (h.player.mode.kind === 'driving') { h.player.x = hv.car.x; h.player.z = hv.car.z; }
-    prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
+    prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw, pitch: hv.air.pitch, roll: hv.air.roll };
   }, (name, joined) => onFootHud.pushFeed(formatPeerChangeFeed(name, joined), 'feat'), propLayout(sim.world.malibu));
   onFootHud.onToggleMultiplayer(() => net.toggle());
 
@@ -249,7 +249,7 @@ async function boot(): Promise<void> {
         if (isPlayerVehicleId(loadedId)) sim.setVehicleClass(1, loadedId);
         const cur = activeVehicle();
         visual.setPaint?.(cur?.paint ?? heroPaint);
-        if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
+        if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw, pitch: cur.air.pitch, roll: cur.air.roll };
       },
     );
   };
@@ -339,7 +339,7 @@ async function boot(): Promise<void> {
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const groundProbe = groundProbeFor(sim.world, sim.builds);
-  let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0 };
+  let prevCar = { x: initialVeh?.car.x ?? 0, y: initialVeh?.air.y ?? 0, z: initialVeh?.car.z ?? 0, yaw: initialVeh?.car.yaw ?? 0, pitch: initialVeh?.air.pitch ?? 0, roll: initialVeh?.air.roll ?? 0 };
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const ejection = createEjectionFrame();
   const groundFrame = createFootFrame();
@@ -469,7 +469,8 @@ async function boot(): Promise<void> {
       lastCarInput = garageSession.inGarage ? IDLE_INPUT : rawDriveInput;
       if (isDriving) buildKind = null;
 
-      if (hv) prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw };
+      if (hv) prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw, pitch: hv.air.pitch, roll: hv.air.roll };
+      emergency.capture(sim);
       const gearBefore = hv?.car.gear ?? 0;
       const fromX = hv?.car.x ?? 0;
       const fromZ = hv?.car.z ?? 0;
@@ -526,13 +527,11 @@ async function boot(): Promise<void> {
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
 
-    let carX = heroVeh?.car.x ?? 0;
-    let carY = heroVeh?.air.y ?? 0;
-    let carZ = heroVeh?.car.z ?? 0;
-    let carYaw = heroVeh?.car.yaw ?? 0;
+    let carX = heroVeh?.car.x ?? 0, carY = heroVeh?.air.y ?? 0, carZ = heroVeh?.car.z ?? 0, carYaw = heroVeh?.car.yaw ?? 0;
+    let carPitch = heroVeh?.air.pitch ?? 0, carRoll = heroVeh?.air.roll ?? 0;
     const needHeroSwap = Boolean(heroVeh && isHeroVehicleId(heroVeh.kind) && (heroVeh.kind !== heroCar.desiredId || (isSpecialVehicleId(heroVeh.kind) && heroCar.activeId !== heroVeh.kind)));
     if (heroVeh && (heroVeh !== lastHeroVeh || heroVeh.id !== heroVehicleId || needHeroSwap)) {
-      prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
+      prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw, pitch: heroVeh.air.pitch, roll: heroVeh.air.roll };
       lastHeroVeh = heroVeh;
       heroVehicleId = heroVeh.id;
       heroPaint = heroVeh.paint;
@@ -554,12 +553,14 @@ async function boot(): Promise<void> {
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);
       carYaw = prevCar.yaw + wrapAngle(heroVeh.car.yaw - prevCar.yaw) * alpha;
+      carPitch = lerp(prevCar.pitch, heroVeh.air.pitch, alpha);
+      carRoll = lerp(prevCar.roll, heroVeh.air.roll, alpha);
 
       activeCarVisual.place(carX, carZ, carYaw);
       activeCarVisual.root.rotation.order = 'YXZ';
       activeCarVisual.root.position.y = carY;
-      activeCarVisual.root.rotation.x = heroVeh.air.pitch;
-      activeCarVisual.root.rotation.z = heroVeh.air.roll;
+      activeCarVisual.root.rotation.x = carPitch;
+      activeCarVisual.root.rotation.z = carRoll;
       activeCarVisual.setHatchOpen?.(garageSession.hatchOpen);
       activeCarVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
       activeCarVisual.root.updateMatrixWorld(true);
@@ -679,7 +680,7 @@ async function boot(): Promise<void> {
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;
-    emergency(sim, activeActorIds, openWorld.activity.claimed, copList, groundProbe, dt, elapsed);
+    emergency.render(sim, activeActorIds, openWorld.activity.claimed, copList, groundProbe, dt, elapsed, alpha, heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined);
     copFleet?.update(copList, elapsed, stage.camera, exhaustOffer);
 
     const axes = stage.camera.matrixWorld.elements;
@@ -694,7 +695,7 @@ async function boot(): Promise<void> {
 
     rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0);
     updateActorRigs({
-      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, remotes, buildKind,
+      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw } : undefined, remotes, buildKind,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
       sceneShown, elapsed, dt, steps, groundProbe, rigVisibility,
