@@ -2,6 +2,7 @@ import type { MedalRecords, MedalTier } from '../../sim/activity-medals.ts';
 import { clamp } from '../../sim/math.ts';
 import type { Road } from '../../sim/world/roads.ts';
 import { shoreAt, type World as MalibuWorld } from '../../sim/world/world.ts';
+import { claimLabel, labelBox, MAP_AREAS, placeStreetLabels, streetShare, type LabelBox } from './map-labels.ts';
 import type { MapDot } from './world-hud.ts';
 import {
   WORLD_MAP,
@@ -330,7 +331,8 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       trace(WORLD_MAP.routeColour, WORLD_MAP.routeWidth);
     }
 
-    const labelQueue: { readonly text: string; readonly x: number; readonly y: number; readonly highlight: boolean }[] = [];
+    const labelQueue: { readonly text: string; readonly x: number; readonly y: number; readonly r: number; readonly highlight: boolean; readonly rank: number }[] = [];
+    const taken: LabelBox[] = [];
     for (const poi of pois) {
       if (!matchesMapFilter(poi.kind, activeFilter)) continue;
       const pt = worldToMapPixel(poi.x, poi.z, view);
@@ -338,6 +340,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       const isHover = hoveredPoi?.id === poi.id;
       const colour = WORLD_MAP.poiColours[poi.kind];
       const r = isHover ? 7 : 5;
+      taken.push({ left: pt.x - r - 2, top: pt.y - r - 2, right: pt.x + r + 2, bottom: pt.y + r + 2 });
       ctx.fillStyle = 'rgba(5, 9, 16, 0.9)';
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, r + 2, 0, Math.PI * 2);
@@ -352,7 +355,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
         ctx.fillRect(pt.x - 1, pt.y - 3, 2, 6);
       }
       if (isHover || zoom >= WORLD_MAP.labelZoomThreshold || poi.kind === 'garage' || poi.kind === 'hospital') {
-        labelQueue.push({ text: poi.label, x: pt.x + r + 5, y: pt.y, highlight: isHover });
+        labelQueue.push({ text: poi.label, x: pt.x, y: pt.y, r, highlight: isHover, rank: isHover ? 0 : poi.kind === 'garage' || poi.kind === 'hospital' ? 1 : 2 });
       }
     }
 
@@ -385,12 +388,60 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     }
 
     ctx.font = '700 11px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = 'rgba(5, 9, 16, 0.92)';
+    labelQueue.sort((a, b) => a.rank - b.rank);
+    const shown: { readonly text: string; readonly x: number; readonly y: number; readonly highlight: boolean }[] = [];
     for (const lbl of labelQueue) {
+      const w = ctx.measureText(lbl.text).width, gap = lbl.r + 5;
+      const spots = [[lbl.x + gap, lbl.y], [lbl.x - gap - w, lbl.y], [lbl.x - w / 2, lbl.y - gap - 9], [lbl.x - w / 2, lbl.y + gap + 9]] as const;
+      for (const [sx, sy] of spots) {
+        const box = { left: sx, top: sy - 7, right: sx + w, bottom: sy + 7 };
+        if (lbl.highlight) taken.push(box);
+        else if (box.left < 2 || box.right > view.width - 2 || box.top < 2 || box.bottom > view.height - 2 || !claimLabel(box, taken)) continue;
+        shown.push({ text: lbl.text, x: sx, y: sy, highlight: lbl.highlight });
+        break;
+      }
+    }
+
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(5, 9, 16, 0.92)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const share = streetShare(ppm);
+    if (share > 0) {
+      ctx.globalAlpha = share;
+      ctx.font = '600 10.5px system-ui, sans-serif';
+      ctx.lineWidth = 3;
+      const streets = placeStreetLabels(world.roads, (x, z) => worldToMapPixel(x, z, view), ppm, view.width, view.height, (text) => ctx.measureText(text).width, taken);
+      for (const lbl of streets) {
+        ctx.save();
+        ctx.translate(lbl.x, lbl.y);
+        ctx.rotate(lbl.angle);
+        ctx.strokeText(lbl.text, 0, 0.5);
+        ctx.fillStyle = '#b8c4d4';
+        ctx.fillText(lbl.text, 0, 0.5);
+        ctx.restore();
+      }
+    }
+    if (share < 1) {
+      ctx.globalAlpha = 1 - share;
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.lineWidth = 3;
+      for (const area of MAP_AREAS) {
+        const pt = worldToMapPixel(area.x, area.z, view);
+        const text = area.name.toUpperCase();
+        const box = labelBox(pt.x, pt.y, ctx.measureText(text).width + 8, 16, 0);
+        if (box.left < 0 || box.right > view.width || box.top < 0 || box.bottom > view.height || !claimLabel(box, taken)) continue;
+        ctx.strokeText(text, pt.x, pt.y);
+        ctx.fillStyle = 'rgba(214, 224, 238, 0.62)';
+        ctx.fillText(text, pt.x, pt.y);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 3.2;
+    for (const lbl of shown) {
       ctx.strokeText(lbl.text, lbl.x, lbl.y);
       ctx.fillStyle = lbl.highlight ? '#ffffff' : '#dbe6f5';
       ctx.fillText(lbl.text, lbl.x, lbl.y);
