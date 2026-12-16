@@ -24,6 +24,8 @@ export const INTERIOR_GLASS_SPEC = {
   shotSlack: 0.05,
 } as const;
 
+export type InteriorGlassKind = 'office-partition' | 'office-window' | 'shop-vitrine';
+
 export interface InteriorGlassInput {
   readonly x: number;
   readonly y: number;
@@ -34,10 +36,12 @@ export interface InteriorGlassInput {
   readonly thickness: number;
   readonly blockIndex: number;
   readonly floorNumber: number;
+  readonly kind?: InteriorGlassKind;
 }
 
 export interface InteriorGlassPane extends InteriorGlassInput {
   readonly id: number;
+  readonly kind: InteriorGlassKind;
   readonly solid: OrientedSolid;
 }
 
@@ -70,7 +74,7 @@ export function createInteriorGlassRegistry(inputs: readonly InteriorGlassInput[
       entry.y,
       entry.y + entry.height,
     );
-    const pane: InteriorGlassPane = { ...entry, id: panes.length, solid };
+    const pane: InteriorGlassPane = { ...entry, id: panes.length, kind: entry.kind ?? 'office-partition', solid };
     panes.push(pane);
 
     const reach = Math.max(entry.width, entry.thickness) * 0.5 + 1;

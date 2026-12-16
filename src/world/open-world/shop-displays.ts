@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { vitrineBayKey } from '../../../sim/world/commercial-interiors.ts';
 import { faceToWorld, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { loadDecodedTexture } from '../surfaces.ts';
 import { bicycleDisplay } from './shop-fitting.ts';
@@ -29,7 +30,7 @@ export const SHOP_DISPLAY = {
   coffee: 0x362114,
 } as const;
 
-type Kind = 'bicycle' | 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee';
+type Kind = 'bicycle' | 'cabinet' | 'vinyl' | 'hifi' | 'leather' | 'coffee' | 'sill';
 type Vec3 = readonly [number, number, number];
 type Crop = readonly [number, number, number, number];
 
@@ -40,19 +41,26 @@ interface Display {
   attributes: number[][];
 }
 
-export function displayPlacements(units: readonly ShopUnit[]): Map<Kind, Display[]> {
+export function displayPlacements(units: readonly ShopUnit[], openVitrines?: ReadonlyMap<string, number>): Map<Kind, Display[]> {
   const d = SHOP_DISPLAY;
   const result = new Map<Kind, Display[]>([['bicycle', []], ['cabinet', []], ['vinyl', []], ['hifi', []], ['leather', []], ['coffee', []]]);
+  if (openVitrines) result.set('sill', []);
   for (const unit of units) {
     let serial = unit.variant;
-    for (const { vitrine } of unit.bays) {
+    for (const bay of unit.bays) {
+      const { vitrine } = bay;
       if (!vitrine) continue;
-      const count = unit.type === 'records' ? Math.min(d.maxPerCase, Math.max(1, Math.round(vitrine.width / d.spacing))) : 1;
+      const isOpen = openVitrines?.has(vitrineBayKey(unit.id, bay.column)) ?? false;
+      const count = !isOpen && unit.type === 'records' ? Math.min(d.maxPerCase, Math.max(1, Math.round(vitrine.width / d.spacing))) : 1;
       const width = vitrine.width / count;
       for (let i = 0; i < count; i++, serial++) {
         const flip = serial % 2;
-        const kind = unit.type === 'bikes' ? 'bicycle' : unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
-          : unit.type === 'boutique' ? 'leather' : unit.type === 'cafe' ? 'coffee' : 'cabinet';
+        const kind: Kind = unit.type === 'bikes'
+          ? 'bicycle'
+          : isOpen
+            ? 'sill'
+            : unit.type === 'records' ? (flip ? 'hifi' : 'vinyl')
+              : unit.type === 'boutique' ? 'leather' : unit.type === 'cafe' ? 'coffee' : 'cabinet';
         const scale = Math.min(1, (width - d.clearance) / d.width, (unit.head - unit.sill - d.lift * 2) / d.height);
         const free = Math.max(0, width - d.width * scale - d.clearance);
         const shift = count === 1 ? (flip - 0.5) * free * 0.64 : 0;
@@ -117,6 +125,24 @@ export function shopDisplayGeometry(kind: Kind): THREE.BufferGeometry {
     piece(new THREE.PlaneGeometry(w, h), at, 0xffffff, crop);
   const disc = (radius: number, at: Vec3, colour: number): void =>
     piece(new THREE.CylinderGeometry(radius, radius, 0.015, 28).rotateX(Math.PI / 2), at, colour);
+
+  if (kind === 'sill') {
+    box([1.76, 0.11, 0.4], [0, 0.055, 0.22], d.walnut);
+    box([1.78, 0.016, 0.42], [0, 0.118, 0.22], d.brass);
+    box([0.44, 0.12, 0.28], [-0.52, 0.18, 0.22], d.walnut);
+    box([0.46, 0.014, 0.3], [-0.52, 0.246, 0.22], d.brass);
+    piece(new THREE.CylinderGeometry(0.085, 0.068, 0.16, 14), [-0.52, 0.33, 0.22], d.ceramic[1]);
+    box([0.48, 0.04, 0.28], [0, 0.145, 0.22], d.paper);
+    piece(new THREE.CylinderGeometry(0.09, 0.065, 0.1, 14), [-0.1, 0.215, 0.22], d.ceramic[0]);
+    piece(new THREE.CylinderGeometry(0.075, 0.055, 0.13, 14), [0.11, 0.23, 0.22], d.ceramic[2]);
+    box([0.36, 0.06, 0.24], [0.54, 0.155, 0.22], d.leather[0]);
+    box([0.32, 0.055, 0.22], [0.54, 0.212, 0.22], d.leather[1]);
+    box([0.26, 0.05, 0.2], [0.54, 0.264, 0.22], d.paper);
+    const sillResult = mergeGeometries(parts, false);
+    for (const part of parts) part.dispose();
+    if (!sillResult) throw new Error('Shop sill display parts failed to merge');
+    return sillResult;
+  }
 
   box([d.width, 0.16, 0.48], [0, 0.08, 0.2], d.walnut);
   box([d.width, 0.018, 0.49], [0, 0.16, 0.2], d.brass);

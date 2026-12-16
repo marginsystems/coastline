@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildingFaces, buildingFrontage, DISPLAY_GLASS, facadeTrim } from '../../../sim/world/building-facade.ts';
+import { shatterInteriorGlass } from '../../../sim/world/interior-glass.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { awningShape, planShopStreet, SHOPFRONT } from '../../../sim/world/shopfronts.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { awningFrameShape, awningMaterial } from './shop-awnings.ts';
+import { buildShopRoomBoxes, type KitBox } from './shop-interior-kits.ts';
 import { SHOP_SIGN } from './shop-signs.ts';
 import { entryMount, SHOPFRONT_LOOK, shopfrontPieces } from './shopfront-pieces.ts';
 import type { ArchitecturePart } from './town-architecture.ts';
+import { createVitrineGlassRegistry } from './town-commercial-shell.ts';
 
 test('each Malibu shop keeps the lettering aspect ratio and clears the front glass with an opaque canopy', () => {
   const { units } = planShopStreet(buildWorld(MALIBU));
@@ -78,4 +81,58 @@ test('every shop door and sidelight clears the masonry in front of the building'
     checked.add(unit.sliding);
   }
   assert.equal(checked.size, 2);
+});
+
+test('carved shop vitrines link to interiorGlass shatter listeners and every shop room is furnished', () => {
+  const world = buildWorld(MALIBU);
+  const vitrineGlass = createVitrineGlassRegistry(world);
+  const bean = world.commercialInteriors.shops.find((s) => s.unit.name === 'Bean Shore Coffee' && Math.round(s.x) === 15 && Math.round(s.z) === 275);
+  assert.ok(bean);
+  const parts: ArchitecturePart[] = [];
+  shopfrontPieces(
+    {
+      add(kind, x, y, z, size, tint) { parts.push({ kind, x, y, z, size, tint, yaw: 0 }); },
+      last: () => parts.at(-1),
+      link: () => undefined,
+    },
+    bean.unit,
+    true,
+    vitrineGlass.forUnit(bean.unit),
+  );
+  const broken: ArchitecturePart[] = [];
+  vitrineGlass.sync((piece) => broken.push(piece));
+  const entryBay = bean.unit.bays.find((b) => b.role === 'entry');
+  assert.ok(entryBay);
+  const leftSideId = vitrineGlass.forUnit(bean.unit).idFor(entryBay.column, -1);
+  const rightSideId = vitrineGlass.forUnit(bean.unit).idFor(entryBay.column, 1);
+  assert.ok(leftSideId !== undefined && rightSideId !== undefined, 'Bean Shore Coffee entry sidelights must be carved and breakable');
+  assert.equal(shatterInteriorGlass(world.interiorGlass, leftSideId), true);
+  assert.ok(broken.length >= 1, 'shattering an entry sidelight must mark its window pane broken');
+
+  const sunrise = world.commercialInteriors.shops.find((s) => s.unit.name === 'Sunrise Rye' && Math.round(s.x) === 15 && Math.round(s.z) === 275);
+  assert.ok(sunrise);
+  const sunriseParts: ArchitecturePart[] = [];
+  shopfrontPieces(
+    {
+      add(kind, x, y, z, size, tint) { sunriseParts.push({ kind, x, y, z, size, tint, yaw: 0 }); },
+      last: () => sunriseParts.at(-1),
+      link: () => undefined,
+    },
+    sunrise.unit,
+    true,
+    vitrineGlass.forUnit(sunrise.unit),
+  );
+  const vitrineBay = sunrise.unit.bays.find((b) => b.vitrine && vitrineGlass.forUnit(sunrise.unit).idFor(b.column) !== undefined);
+  assert.ok(vitrineBay);
+  const paneId = vitrineGlass.forUnit(sunrise.unit).idFor(vitrineBay.column);
+  assert.ok(paneId !== undefined);
+  const beforeCount = broken.length;
+  assert.equal(shatterInteriorGlass(world.interiorGlass, paneId), true);
+  assert.ok(broken.length - beforeCount >= 3, 'shattering a carved shop vitrine must mark front and side window panes broken');
+
+  for (const room of world.commercialInteriors.shops) {
+    const boxes: KitBox[] = [];
+    buildShopRoomBoxes(room, boxes);
+    assert.ok(boxes.length >= 25, `${room.unit.name} should have a furnished interior, got ${boxes.length} boxes`);
+  }
 });

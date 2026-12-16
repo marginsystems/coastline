@@ -607,6 +607,11 @@ export function fireActorWeapon(
     const tx = origin.x + dir.x * bestDist;
     const ty = origin.y + dir.y * bestDist;
     const tz = origin.z + dir.z * bestDist;
+    const shatteredGlass =
+      !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp && cover.storefront === null && wallDist < def.range && world.malibu
+        ? shatterGlassOnShot(world.malibu, origin, dir, bestDist, events, (d) => isDoorSkipped(world.malibu.storefronts, world.malibu.looseMotions, d, undefined, world.malibu.doors))
+        : false;
+
     events.push({
       kind: 'shot',
       actorId: shooter.id,
@@ -621,12 +626,8 @@ export function fireActorWeapon(
       headshot: hitTarget?.zone === 'head',
       impact: hitTarget ? 'actor' : hitVehicle || hitCop ? 'vehicle' : hitRemote ? 'remote' : hitProp || hitBuild || wallDist < def.range ? 'world' : 'range',
       vehicleLimit,
-      hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp,
+      hitStorefront: (cover.storefront !== null || shatteredGlass) && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp,
     });
-
-    if (!hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp && cover.storefront === null && wallDist < def.range && world.malibu) {
-      shatterGlassOnShot(world.malibu, origin, dir, bestDist, events, (d) => isDoorSkipped(world.malibu.storefronts, world.malibu.looseMotions, d, undefined, world.malibu.doors));
-    }
 
     if (hitTarget) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);

@@ -18,9 +18,9 @@ const SHOP_INTERIOR_VIEW = {
   elevDoorColor: 0x9aa4ac,
   elevLedColor: 0x64f0b4,
   brass: 0xc8a464,
-  maxMatte: 5200,
-  maxMetal: 1600,
-  maxGlass: 520,
+  maxMatte: 6400,
+  maxMetal: 2200,
+  maxGlass: 640,
   maxLamps: 720,
 } as const;
 
@@ -162,10 +162,12 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
 
   const matteMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall');
   const metalMat = interiorSurface(0xffffff, 0.36, 0.65, undefined, undefined, 'metal');
-  const glassMat = interiorGlass(0xa4c2c8, 0.28);
+  const glassMat = interiorGlass(0xb8d4da, 0.15);
+  glassMat.side = THREE.FrontSide;
   const lampMat = interiorLamp(0xffffff, 1.1);
   const doorFrameMat = interiorSurface(0xffffff, 0.42, 0.56, undefined, undefined, 'metal');
-  const doorGlassMat = interiorGlass(0x9cb8be, 0.3);
+  const doorGlassMat = interiorGlass(0x9cb8be, 0.24);
+  doorGlassMat.side = THREE.FrontSide;
 
   const batches: Record<KitBucket, THREE.InstancedMesh> = {
     matte: makeDynamicBatch('Commercial interior matte', boxGeo, matteMat, SHOP_INTERIOR_VIEW.maxMatte),

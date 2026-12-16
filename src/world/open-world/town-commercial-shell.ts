@@ -1,6 +1,7 @@
 import type { Block, World } from '../../../sim/world/world.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
-import type { FaceOpening } from '../../../sim/world/commercial-interiors.ts';
+import { vitrineBayKey, type FaceOpening } from '../../../sim/world/commercial-interiors.ts';
+import type { ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { AddPart, ArchitecturePart, MaterialKey } from './town-architecture.ts';
 
 const LOBBY_FRAME = {
@@ -85,4 +86,40 @@ export function overlapsOfficeWindow(world: World, block: Block, u: number, y: n
     }
   }
   return false;
+}
+
+export interface VitrineGlassBinding {
+  readonly idFor: (column: number, part?: -1 | 0 | 1) => number | undefined;
+  readonly link: (part: ArchitecturePart, glassId: number) => void;
+}
+
+export interface VitrineGlassRegistry {
+  forUnit(unit: ShopUnit): VitrineGlassBinding;
+  sync(markBroken: (piece: ArchitecturePart) => void): void;
+}
+
+export function createVitrineGlassRegistry(world: World): VitrineGlassRegistry {
+  const byGlassId = new Map<number, ArchitecturePart[]>();
+  const vitrines = world.commercialInteriors.vitrineGlassByBay;
+  return {
+    forUnit(unit: ShopUnit): VitrineGlassBinding {
+      return {
+        idFor: (column: number, part: -1 | 0 | 1 = 0): number | undefined => vitrines.get(vitrineBayKey(unit.id, column, part)),
+        link: (part: ArchitecturePart, glassId: number): void => {
+          const list = byGlassId.get(glassId);
+          if (list) list.push(part);
+          else byGlassId.set(glassId, [part]);
+        },
+      };
+    },
+    sync(markBroken: (piece: ArchitecturePart) => void): void {
+      const onBreak = (paneId: number): void => {
+        const list = byGlassId.get(paneId);
+        if (!list) return;
+        for (const piece of list) markBroken(piece);
+      };
+      world.interiorGlass.listeners.add(onBreak);
+      for (const paneId of world.interiorGlass.brokenIds) onBreak(paneId);
+    },
+  };
 }

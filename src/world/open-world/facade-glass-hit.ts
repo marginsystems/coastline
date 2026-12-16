@@ -38,7 +38,7 @@ export function createFacadeGlassHitTest() {
     let pane: ArchitecturePart | undefined;
     for (const part of panes) {
       normal.set(Math.sin(part.yaw), 0, Math.cos(part.yaw));
-      if (direction.dot(normal) >= 0) continue;
+      if (part.kind !== 'window' && direction.dot(normal) >= 0) continue;
       const distance = contact(part);
       if (distance !== null && distance >= length - FACADE_SHOT_REACH && distance < closest) {
         closest = distance;

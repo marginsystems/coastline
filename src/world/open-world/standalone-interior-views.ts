@@ -381,8 +381,14 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
       place(matte, tableU, 0.74, -0.5, 1.35, 0.06, 1.35, STANDALONE_LOOK.woodLight);
       place(metal, tableU, 0.38, -0.5, 0.14, 0.72, 0.14, STANDALONE_LOOK.steel);
       for (const side of [-1, 1]) {
-        place(matte, tableU + side * 0.92, 0.45, -0.5, 0.42, 0.06, 0.42, STANDALONE_LOOK.wood);
+        const seatU = tableU + side * 0.92;
+        place(matte, seatU, 0.45, -0.5, 0.42, 0.06, 0.42, STANDALONE_LOOK.wood);
         place(metal, tableU + side * 1.1, 0.68, -0.5, 0.05, 0.48, 0.38, STANDALONE_LOOK.steel);
+        for (const lu of [-0.16, 0.16]) {
+          for (const lv of [-0.16, 0.16]) {
+            place(metal, seatU + lu, 0.22, -0.5 + lv, 0.036, 0.44, 0.036, STANDALONE_LOOK.steel);
+          }
+        }
       }
       for (let bi = 0; bi < 3; bi++) {
         place(matte, innerHalfW - 0.14, 1.85, -1.2 + bi * 0.7, 0.06, 1.75, 0.42, STANDALONE_LOOK.surfBoards[bi] ?? 0x2f9eb3);

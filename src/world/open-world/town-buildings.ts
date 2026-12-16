@@ -38,7 +38,7 @@ import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
-import { hasCarvedLobby, hollowShellFor, lobbyDoorWidthFor, openEntranceFrame, overlapsOfficeWindow, pushHollowShell, quarterOpeningsFor } from './town-commercial-shell.ts';
+import { createVitrineGlassRegistry, hasCarvedLobby, hollowShellFor, lobbyDoorWidthFor, openEntranceFrame, overlapsOfficeWindow, pushHollowShell, quarterOpeningsFor, type VitrineGlassRegistry } from './town-commercial-shell.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
@@ -136,7 +136,7 @@ const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => 
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
 };
 function facade(
-  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
+  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, vitrineGlass: VitrineGlassRegistry, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
   side: ReturnType<typeof buildingFaces>[number], quarter: number, wallTint: number, units: readonly ShopUnit[] | null,
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
@@ -149,9 +149,9 @@ function facade(
   };
   const fittings = wallFittings(span, appliedHeight, entryWidth, facadeParts(out), facadeParts(near));
   const { add, near: addNear } = fittings;
-  const accessible = world.commercialInteriors.blocks.has(block);
   for (const unit of units ?? []) {
-    shopfrontPieces({ add, last: () => out.at(-1), link: (pane, glass) => { windowParts.set(pane, glass); windowParts.set(glass, pane); } }, unit, accessible);
+    const accessible = world.commercialInteriors.doorTagByUnit.has(unit);
+    shopfrontPieces({ add, last: () => out.at(-1), link: (pane, glass) => { windowParts.set(pane, glass); windowParts.set(glass, pane); } }, unit, accessible, vitrineGlass.forUnit(unit));
   }
   const shopColumns = new Set((units ?? []).flatMap((unit) => unit.bays.map((bay) => bay.column)));
   const [stone, rail, fascia] = BUILDINGS.trim;
@@ -436,6 +436,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const occupiedPanes = new WeakSet<Piece>();
   const contactWalls = new Map<Piece, readonly Piece[]>();
   const windowParts = new Map<Piece, Piece>();
+  const vitrineGlass = createVitrineGlassRegistry(world);
   const towerLayout = planTownTowers(world);
   const shops = planShopStreet(world);
   paveShopEntries(shops.entries, shell.paving, BUILDINGS.apronTint);
@@ -505,7 +506,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
       const units = world.standaloneInteriors.has(block) ? null : (shops.faces.get(block)?.get(quarter) ?? null);
-      facade(pieces, near, balconies, windowParts, world, block, frontage, side, quarter, tint, units);
+      facade(pieces, near, balconies, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units);
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
@@ -659,6 +660,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       broken.needsUpdate = true;
     }
   };
+  vitrineGlass.sync(markBroken);
   const testGlassHit = createFacadeGlassHitTest();
   let nextBurst = 0;
   const lodShows = (piece: Piece, end: number): boolean =>

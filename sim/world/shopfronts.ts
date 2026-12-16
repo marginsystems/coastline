@@ -4,6 +4,7 @@ import { mulberry32 } from '../rng.ts';
 import { type FrontageMap, type loadingAccess, buildingFaces, buildingFrontage, cutsStorefrontEntry, DISPLAY_GLASS, displayCaseFrame, FACADE, facadeCharacter, facadeTrim, facadeWindowGrid, isProceduralBuilding } from './building-facade.ts';
 import type { LooseProp } from './loose-props.ts';
 import type { PatioPart } from './cafe-patio.ts';
+import { vitrineBayKey } from './commercial-interiors.ts';
 import { nearestRoad, onAnyRoad, roadSample } from './roads.ts';
 import { SHOP_CATALOG, SHOP_SIGN_NAMES, SHOP_TYPES, type ShopType } from './shop-catalog.ts';
 import { blocksNear, type Block, type WorldLayout } from './world.ts';
@@ -408,6 +409,7 @@ export function vitrineBox(unit: ShopUnit, vitrine: Span) {
 
 export function shopfrontObstacles(world: WorldLayout) {
   const street = planShopStreet(world);
+  const vitrineGlass = world.commercialInteriors.vitrineGlassByBay;
   const obstacles = [];
   for (const unit of street.units) {
     const { face } = unit;
@@ -415,7 +417,11 @@ export function shopfrontObstacles(world: WorldLayout) {
       if (!bay.vitrine) continue;
       const box = vitrineBox(unit, bay.vitrine);
       const [, glassHeight] = box.size;
-      for (const { u, y, outset, size: [width, height, length] } of [box, ...displayCaseFrame(box.u, box.y, bay.vitrine.width, glassHeight)]) {
+      const carved = vitrineGlass.has(vitrineBayKey(unit.id, bay.column));
+      const baseBox = carved
+        ? { u: bay.vitrine.u, y: unit.sill / 2, outset: box.outset, size: [bay.vitrine.width, unit.sill, box.size[2]] as const }
+        : box;
+      for (const { u, y, outset, size: [width, height, length] } of [baseBox, ...displayCaseFrame(box.u, box.y, bay.vitrine.width, glassHeight)]) {
         const at = faceToWorld(face, u, outset);
         obstacles.push({
           kind: 'building-trim' as const, x: at.x, y: y - height / 2, z: at.z, yaw: face.yaw,

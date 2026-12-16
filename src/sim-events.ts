@@ -308,7 +308,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           if (evt.impact === 'actor' && evt.actorId !== 1) {
             if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(evt.tx, evt.ty, evt.tz, dx, dy, dz, 'flesh', evt.headshot, s.sim.world.groundAt(evt.tx, evt.tz));
             else s.fx.spawnImpactSparks(evt.tx, evt.ty, evt.tz, 5, 0xff6b5b);
-          } else if (!glass && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
+          } else if (!glass && !evt.hitStorefront && (evt.impact === 'world' || (evt.impact === 'vehicle' && evt.actorId !== 1))) {
             const groundY = s.sim.world.groundAt(evt.tx, evt.tz);
             const surface = classifyBulletImpact({
               impact: evt.impact,

@@ -2,6 +2,7 @@ import { M } from '../dmath.ts';
 import {
   buildingFaces,
   buildingFrontage,
+  DISPLAY_GLASS,
   facadeCharacter,
   facadeWindowGrid,
   isProceduralBuilding,
@@ -100,9 +101,37 @@ export interface CommercialInteriorsPlan {
   readonly officeFloorsByBlock: ReadonlyMap<Block, OfficeBuildingFloors>;
   readonly doors: readonly DoorInput[];
   readonly interiorGlass: readonly InteriorGlassInput[];
+  readonly vitrineGlassByBay: ReadonlyMap<string, number>;
   readonly ramps: readonly SlopedRamp[];
   readonly kioskSolids: readonly OrientedSolid[];
   readonly doorTagByUnit: ReadonlyMap<ShopUnit, string>;
+}
+
+export function vitrineBayKey(unitId: number, column: number, part: -1 | 0 | 1 = 0): string {
+  return part === 0 ? `${unitId}:${column}` : `${unitId}:${column}:${part}`;
+}
+
+export interface EntrySidelightSpan {
+  readonly direction: -1 | 1;
+  readonly u: number;
+  readonly width: number;
+  readonly lo: number;
+  readonly hi: number;
+  readonly outset: number;
+}
+
+export function entryBaySidelights(unit: ShopUnit, bay: ShopUnit['bays'][number]): readonly EntrySidelightSpan[] {
+  if (bay.role !== 'entry' || !bay.door) return [];
+  const stile = 0.075;
+  const side = (bay.width - bay.door.width) * 0.5 - stile;
+  if (side < 0.2) return [];
+  const base = Math.max(0, unit.entryDepth + 0.016 - 0.065);
+  const out: EntrySidelightSpan[] = [];
+  for (const direction of [-1, 1] as const) {
+    const u = bay.u + direction * (bay.door.width * 0.5 + stile + side * 0.5);
+    out.push({ direction, u, width: side, lo: u - side * 0.5, hi: u + side * 0.5, outset: base + 0.1 });
+  }
+  return out;
 }
 
 interface Cavity {
@@ -169,6 +198,7 @@ export function planCommercialInteriors(
   const officeFloorsByBlock = new Map<Block, OfficeBuildingFloors>();
   const doors: DoorInput[] = [];
   const interiorGlass: InteriorGlassInput[] = [];
+  const vitrineGlassByBay = new Map<string, number>();
   const ramps: SlopedRamp[] = [];
   const kioskSolids: OrientedSolid[] = [];
   const doorTagByUnit = new Map<ShopUnit, string>();
@@ -349,22 +379,26 @@ export function planCommercialInteriors(
         if (quarter % 2 === 0 && streetFaces?.has((quarter + 3) % 4) && desiredUMin < -qSpan * 0.5 + fullReserve) {
           const fullTrim = -qSpan * 0.5 + fullReserve;
           const minTrim = -qSpan * 0.5 + minReserve;
-          if (doorSpan.u - doorSpan.width * 0.5 > fullTrim + 0.15) desiredUMin = fullTrim;
-          else {
-            desiredUMin = doorSpan.u - doorSpan.width * 0.5 > minTrim + 0.15
-              ? minTrim
-              : Math.max(desiredUMin, doorSpan.u - doorSpan.width * 0.5 - 0.08);
+          const doorLo = doorSpan.u - doorSpan.width * 0.5;
+          if (doorLo > fullTrim + 0.15) {
+            desiredUMin = fullTrim;
+          } else if (doorLo > minTrim + 0.15) {
+            desiredUMin = Math.max(desiredUMin, Math.min(fullTrim, doorLo - 0.15));
+          } else {
+            desiredUMin = Math.max(desiredUMin, doorLo - 0.08);
             if (negAdjDepth !== null) desiredDepth = Math.min(desiredDepth, negAdjDepth);
           }
         }
         if (quarter % 2 === 0 && streetFaces?.has((quarter + 1) % 4) && desiredUMax > qSpan * 0.5 - fullReserve) {
           const fullTrim = qSpan * 0.5 - fullReserve;
           const minTrim = qSpan * 0.5 - minReserve;
-          if (doorSpan.u + doorSpan.width * 0.5 < fullTrim - 0.15) desiredUMax = fullTrim;
-          else {
-            desiredUMax = doorSpan.u + doorSpan.width * 0.5 < minTrim - 0.15
-              ? minTrim
-              : Math.min(desiredUMax, doorSpan.u + doorSpan.width * 0.5 + 0.08);
+          const doorHi = doorSpan.u + doorSpan.width * 0.5;
+          if (doorHi < fullTrim - 0.15) {
+            desiredUMax = fullTrim;
+          } else if (doorHi < minTrim - 0.15) {
+            desiredUMax = Math.min(desiredUMax, Math.max(fullTrim, doorHi + 0.15));
+          } else {
+            desiredUMax = Math.min(desiredUMax, doorHi + 0.08);
             if (posAdjDepth !== null) desiredDepth = Math.min(desiredDepth, posAdjDepth);
           }
         }
@@ -379,9 +413,57 @@ export function planCommercialInteriors(
           if (bay.door) {
             wallOps.push({ lo: bay.door.u - bay.door.width * 0.5, hi: bay.door.u + bay.door.width * 0.5, bottom: 0, top: doorH });
             addOpening(quarter, bay.door.u - bay.door.width * 0.5 - 0.12, bay.door.u + bay.door.width * 0.5 + 0.12);
+            for (const sl of entryBaySidelights(unit, bay)) {
+              if (sl.lo >= fitted.uMin - 0.08 && sl.hi <= fitted.uMax + 0.08) {
+                const glassTop = Math.min(unit.head, ceilY - 0.15);
+                wallOps.push({ lo: sl.lo, hi: sl.hi, bottom: unit.sill, top: glassTop });
+                const paneH = glassTop - unit.sill;
+                if (sl.width > 0.2 && paneH > 0.2) {
+                  const glassPos = faceToWorld(unit.face, sl.u, sl.outset);
+                  const glassIndex = interiorGlass.length;
+                  interiorGlass.push({
+                    x: glassPos.x,
+                    y: unit.sill,
+                    z: glassPos.z,
+                    yaw: unit.face.yaw,
+                    width: sl.width,
+                    height: paneH,
+                    thickness: DISPLAY_GLASS.thickness + 0.06,
+                    blockIndex,
+                    floorNumber: 1,
+                    kind: 'shop-vitrine',
+                  });
+                  vitrineGlassByBay.set(vitrineBayKey(unit.id, bay.column, sl.direction), glassIndex);
+                }
+              }
+            }
           }
           if (bay.vitrine) {
-            wallOps.push({ lo: bay.vitrine.u - bay.vitrine.width * 0.5, hi: bay.vitrine.u + bay.vitrine.width * 0.5, bottom: unit.sill, top: Math.min(unit.head, ceilY - 0.15) });
+            const vLo = bay.vitrine.u - bay.vitrine.width * 0.5;
+            const vHi = bay.vitrine.u + bay.vitrine.width * 0.5;
+            if (vLo >= fitted.uMin - 0.08 && vHi <= fitted.uMax + 0.08) {
+              const glassTop = Math.min(unit.head, ceilY - 0.15);
+              wallOps.push({ lo: vLo, hi: vHi, bottom: unit.sill, top: glassTop });
+              const paneW = bay.vitrine.width - DISPLAY_GLASS.frame;
+              const paneH = glassTop - unit.sill - DISPLAY_GLASS.frame;
+              if (paneW > 0.2 && paneH > 0.2) {
+                const glassPos = faceToWorld(unit.face, bay.vitrine.u, DISPLAY_GLASS.depth);
+                const glassIndex = interiorGlass.length;
+                interiorGlass.push({
+                  x: glassPos.x,
+                  y: unit.sill + DISPLAY_GLASS.frame * 0.5,
+                  z: glassPos.z,
+                  yaw: unit.face.yaw,
+                  width: paneW,
+                  height: paneH,
+                  thickness: DISPLAY_GLASS.thickness + 0.06,
+                  blockIndex,
+                  floorNumber: 1,
+                  kind: 'shop-vitrine',
+                });
+                vitrineGlassByBay.set(vitrineBayKey(unit.id, bay.column), glassIndex);
+              }
+            }
           }
         }
 
@@ -449,5 +531,5 @@ export function planCommercialInteriors(
     blocks.set(block, { block, ceilY, shell, solids, openingsByQuarter, shops: blockShops, lobby });
   }
 
-  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, officeFloorsByBlock, doors, interiorGlass, ramps, kioskSolids, doorTagByUnit };
+  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, officeFloorsByBlock, doors, interiorGlass, vitrineGlassByBay, ramps, kioskSolids, doorTagByUnit };
 }

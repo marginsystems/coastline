@@ -157,7 +157,7 @@ export function shopFixtureSolids(
   if (style === 'counter') {
     const cw = Math.min(innerW - 1.1, Math.max(1.4, innerW * 0.62));
     if (cw > 0.9 && depth > 3.6) {
-      fixtures.push(solidFromFace(face, uMid - cw * 0.5, uMid + cw * 0.5, backV + 0.9, backV + 1.72, floorY, floorY + 1.02));
+      fixtures.push(solidFromFace(face, uMid - cw * 0.5, uMid + cw * 0.5, backV + 0.66, backV + 1.44, floorY, floorY + 1.02));
     }
   } else if (style === 'machines') {
     const mw = Math.min(innerW - 0.6, Math.max(1.4, innerW * 0.78));
@@ -263,6 +263,35 @@ export function planRoofElevator(
   };
 }
 
+interface LocalRect {
+  readonly u0: number;
+  readonly u1: number;
+  readonly v0: number;
+  readonly v1: number;
+}
+
+function projectRectToFace(face: Pick<ShopFace, 'x' | 'z' | 'yaw'>, rect: Rect2D): LocalRect {
+  const sin = M.sin(face.yaw);
+  const cos = M.cos(face.yaw);
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  let v0 = Infinity;
+  let v1 = -Infinity;
+  for (const wx of [rect.minX, rect.maxX]) {
+    for (const wz of [rect.minZ, rect.maxZ]) {
+      const dx = wx - face.x;
+      const dz = wz - face.z;
+      const u = dx * cos - dz * sin;
+      const v = dx * sin + dz * cos;
+      if (u < u0) u0 = u;
+      if (u > u1) u1 = u;
+      if (v < v0) v0 = v;
+      if (v > v1) v1 = v;
+    }
+  }
+  return { u0, u1, v0, v1 };
+}
+
 export function fitShopCavity(
   face: Pick<ShopFace, 'x' | 'z' | 'yaw'>,
   desiredUMin: number,
@@ -273,48 +302,72 @@ export function fitShopCavity(
   occupied: readonly Rect2D[],
 ): { readonly uMin: number; readonly uMax: number; readonly depth: number; readonly rect: Rect2D } | null {
   const wallT = COMMERCIAL_INTERIOR.wall;
-  let uMin = desiredUMin;
-  let uMax = desiredUMax;
-  let depth = desiredDepth;
-
   const clear = (lo: number, hi: number, d: number, margin: number): boolean => {
     const cand = rectFromFace(face, lo, hi, -d, -wallT);
     return occupied.every((occ) => !rectsOverlap(cand, occ, margin));
   };
 
   const margin = COMMERCIAL_INTERIOR.divider;
-  if (!clear(uMin, uMax, depth, margin)) {
-    for (let step = 0; step < 16; step++) {
-      const next = depth - 0.3;
-      if (next < 1.04) break;
-      depth = next;
-      if (clear(uMin, uMax, depth, margin)) break;
-    }
+  if (clear(desiredUMin, desiredUMax, desiredDepth, margin)) {
+    return {
+      uMin: desiredUMin,
+      uMax: desiredUMax,
+      depth: desiredDepth,
+      rect: rectFromFace(face, desiredUMin, desiredUMax, -desiredDepth, -wallT),
+    };
   }
 
-  if (!clear(uMin, uMax, depth, margin)) {
-    const safeLo = Math.max(uMin, doorU - doorHalf - 0.02);
-    const safeHi = Math.min(uMax, doorU + doorHalf + 0.02);
-    const candidates: readonly (readonly [number, number, number, number])[] = [
-      [safeLo, uMax, depth, margin],
-      [uMin, safeHi, depth, margin],
-      [safeLo, safeHi, depth, margin],
-      [safeLo, uMax, COMMERCIAL_INTERIOR.minShopDepth, margin],
-      [uMin, safeHi, COMMERCIAL_INTERIOR.minShopDepth, margin],
-      [safeLo, safeHi, COMMERCIAL_INTERIOR.minShopDepth, margin],
-      [safeLo, safeHi, 1.02, margin],
-      [safeLo, safeHi, 1.02, 0.02],
-      [uMin, uMax, 1.02, 0.02],
-    ];
-    for (const [lo, hi, d, m] of candidates) {
-      if (hi - lo >= doorHalf * 2 + 0.02 && clear(lo, hi, d, m)) {
-        return { uMin: lo, uMax: hi, depth: d, rect: rectFromFace(face, lo, hi, -d, -wallT) };
+  const locals = occupied.map((occ) => projectRectToFace(face, occ));
+  const minDoorLo = doorU - doorHalf - 0.015;
+  const maxDoorHi = doorU + doorHalf + 0.015;
+
+  const search = (m: number): { readonly uMin: number; readonly uMax: number; readonly depth: number } | null => {
+    const depths: number[] = [desiredDepth, 5.2, 4.6, 4.0, 3.5, 3.0, 2.6, 2.2, 1.8, 1.4, 1.05];
+    for (const occ of locals) {
+      if (occ.u0 < maxDoorHi + m && occ.u1 > minDoorLo - m && occ.v1 < -wallT - 0.7) {
+        const exact = -occ.v1 - m - 0.005;
+        if (exact >= 1.02 && exact < desiredDepth) depths.push(exact);
       }
     }
-    return null;
-  }
 
-  return { uMin, uMax, depth, rect: rectFromFace(face, uMin, uMax, -depth, -wallT) };
+    let best: { readonly uMin: number; readonly uMax: number; readonly depth: number; readonly score: number } | null = null;
+    for (const rawD of depths) {
+      const d = Math.min(desiredDepth, rawD);
+      if (d < 1.02) continue;
+      let lo = desiredUMin;
+      let hi = desiredUMax;
+      let blocked = false;
+      for (const occ of locals) {
+        if (occ.v0 >= -wallT + m || occ.v1 <= -d - m) continue;
+        if (occ.u1 + m <= minDoorLo) {
+          lo = Math.max(lo, occ.u1 + m);
+        } else if (occ.u0 - m >= maxDoorHi) {
+          hi = Math.min(hi, occ.u0 - m);
+        } else {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked || lo > minDoorLo || hi < maxDoorHi) continue;
+      const w = hi - lo;
+      if (w < doorHalf * 2 + 0.02 || !clear(lo, hi, d, m)) continue;
+      const depthWeight = d >= 3.2 ? 2.6 : d >= 2.2 ? 1.5 : 0.4;
+      const widthWeight = w >= 2.8 ? 1.5 : 0.75;
+      const doorPad = Math.min(0.45, Math.min(doorU - doorHalf - lo, hi - (doorU + doorHalf)));
+      const score = w * d * depthWeight * widthWeight * (1 + doorPad * 0.25);
+      if (!best || score > best.score) best = { uMin: lo, uMax: hi, depth: d, score };
+    }
+    return best ? { uMin: best.uMin, uMax: best.uMax, depth: best.depth } : null;
+  };
+
+  const picked = search(margin) ?? search(0.02);
+  if (!picked) return null;
+  return {
+    uMin: picked.uMin,
+    uMax: picked.uMax,
+    depth: picked.depth,
+    rect: rectFromFace(face, picked.uMin, picked.uMax, -picked.depth, -wallT),
+  };
 }
 
 export function addPreservedFixtures(solids: BuildingSolid[], sf: Storefront | undefined, hosp: Hospital | undefined): void {

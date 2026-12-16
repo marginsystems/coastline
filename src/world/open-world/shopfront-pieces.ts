@@ -41,9 +41,22 @@ export interface ShopfrontSink {
   readonly link: (pane: ArchitecturePart, glass: ArchitecturePart) => void;
 }
 
+export interface VitrineGlassHook {
+  readonly idFor: (column: number, part?: -1 | 0 | 1) => number | undefined;
+  readonly link: (part: ArchitecturePart, glassId: number) => void;
+}
+
 const shade = (hex: number, amount: number): number => new THREE.Color(hex).multiplyScalar(amount).getHex();
 
-function vitrine(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number, accessible: boolean): void {
+function vitrine(
+  sink: ShopfrontSink,
+  unit: ShopUnit,
+  span: Span,
+  trim: number,
+  accessible: boolean,
+  glassId?: number,
+  linkGlass?: (part: ArchitecturePart, id: number) => void,
+): void {
   const { add } = sink;
   const spec = SHOP_CATALOG[unit.type];
   const { depth, thickness, frame } = DISPLAY_GLASS;
@@ -61,9 +74,12 @@ function vitrine(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number, 
   if (glass && unit.bays.find((bay) => bay.vitrine)?.vitrine === span && unit.type !== 'gallery') {
     glassLettering.set(glass, 1 + unit.signIndex);
   }
+  if (glass && glassId !== undefined && linkGlass) linkGlass(glass, glassId);
   if (pane && glass) sink.link(pane, glass);
   for (const side of [-1, 1]) {
     add('window', span.u + side * (span.width / 2 - frame / 2), y, reach / 2 + 0.03, [thickness, height - frame, reach - 0.1], SHOPFRONT_LOOK.glazing);
+    const sideGlass = sink.last();
+    if (sideGlass && glassId !== undefined && linkGlass) linkGlass(sideGlass, glassId);
   }
   for (const part of displayCaseFrame(span.u, y, span.width, height)) add('metal', part.u, part.y, part.outset, part.size, trim);
   add('lit', span.u, unit.head - 0.05, reach * 0.55, [span.width * 0.82, 0.03, 0.06], SHOPFRONT_LOOK.lamp);
@@ -98,7 +114,7 @@ function door(sink: ShopfrontSink, unit: ShopUnit, span: Span, trim: number, acc
   return sink.last();
 }
 
-function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: number, accessible: boolean): void {
+function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: number, accessible: boolean, vitrineGlass?: VitrineGlassHook): void {
   const base = entryMount(unit);
   const add: AddPart = (kind, u, y, z, size, tint) => sink.add(kind, u, y, base + z, size, tint);
   const spec = SHOP_CATALOG[unit.type];
@@ -120,10 +136,19 @@ function entryBay(sink: ShopfrontSink, unit: ShopUnit, bay: ShopBay, trim: numbe
   if (!full) return;
   const side = (bay.width - entrance.width) / 2 - SHOPFRONT_LOOK.stile;
   if (side < 0.2) return;
-  for (const direction of [-1, 1]) {
+  for (const direction of [-1, 1] as const) {
     const u = bay.u + direction * (entrance.width / 2 + SHOPFRONT_LOOK.stile + side / 2);
+    const sideGlassId = vitrineGlass?.idFor(bay.column, direction);
+    let sidePane: ArchitecturePart | undefined;
+    if (accessible && vitrineGlass && sideGlassId === undefined) {
+      add('interior', u, (unit.sill + unit.head) / 2, SHOPFRONT_LOOK.paneOutset, [side, unit.head - unit.sill, interiorCode(unit.type)], 0xffffff);
+      sidePane = sink.last();
+    }
     add('metal', u, unit.sill / 2, 0.09, [side, unit.sill, 0.14], shade(spec.fascia, SHOPFRONT_LOOK.riserShade));
     add('window', u, (unit.sill + unit.head) / 2, 0.1, [side, unit.head - unit.sill, DISPLAY_GLASS.thickness], SHOPFRONT_LOOK.glazing);
+    const sideWindow = sink.last();
+    if (sideWindow && sideGlassId !== undefined && vitrineGlass) vitrineGlass.link(sideWindow, sideGlassId);
+    if (sidePane && sideWindow) sink.link(sidePane, sideWindow);
     sink.add('metal', u + direction * side / 2, unit.head / 2, depth / 2, [SHOPFRONT_LOOK.stile, unit.head, depth], trim);
     add('metal', u, unit.sill + reveal / 2, SHOPFRONT_LOOK.frameDepth, [side, reveal, SHOPFRONT_LOOK.frameDepth], trim);
   }
@@ -209,12 +234,16 @@ export const bladePosition = (unit: ShopUnit) => ({
   outset: SHOPFRONT.bladeOut * 0.55,
 });
 
-export function shopfrontPieces(sink: ShopfrontSink, unit: ShopUnit, accessible = false): void {
+export function shopfrontPieces(sink: ShopfrontSink, unit: ShopUnit, accessible = false, vitrineGlass?: VitrineGlassHook): void {
   const spec = SHOP_CATALOG[unit.type];
   const trim = spec.fascia === 0xf4f6f3 || spec.fascia === 0xf5f4f0 ? SHOPFRONT_LOOK.frame : shade(spec.fascia, 0.55);
   for (const bay of unit.bays) {
-    if (bay.vitrine) vitrine(sink, unit, bay.vitrine, trim, accessible);
-    if (bay.door) entryBay(sink, unit, bay, trim, accessible);
+    if (bay.vitrine) {
+      const glassId = vitrineGlass?.idFor(bay.column);
+      const openVitrine = vitrineGlass ? glassId !== undefined : accessible;
+      vitrine(sink, unit, bay.vitrine, trim, openVitrine, glassId, vitrineGlass?.link);
+    }
+    if (bay.door) entryBay(sink, unit, bay, trim, accessible, vitrineGlass);
   }
   fascia(sink, unit);
   awningFrame(sink, unit);

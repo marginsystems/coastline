@@ -211,7 +211,7 @@ export function buildShopStreet(world: World) {
   batches.push(batch('Shop door pulls and thresholds', entryHardware(), new THREE.MeshStandardMaterial({
     roughness: 0.39, metalness: 0.53, vertexColors: true,
   }), hardware));
-  const displays = displayPlacements(street.units);
+  const displays = displayPlacements(street.units, world.commercialInteriors.vitrineGlassByBay);
   const material = displayMaterial();
   for (const [kind, placed] of displays) {
     if (placed.length > 0) batches.push(batch(`Shop display ${kind}`, shopDisplayGeometry(kind), material, placed, [['aDisplay', 2]]));

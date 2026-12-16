@@ -4,6 +4,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import type { SimEvent } from '../combat.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
+import { vitrineBayKey } from './commercial-interiors.ts';
 import { doorSolids, nearestDoor, shatterDoor, toggleDoor } from './doors.ts';
 import {
   blockedByInteriorGlass,
@@ -12,6 +13,7 @@ import {
   shatterInteriorGlass,
 } from './interior-glass.ts';
 import { MALIBU } from './malibu.ts';
+import { faceToWorld } from './shopfronts.ts';
 import { blastWorldDoors } from './world-doors.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
@@ -85,6 +87,41 @@ test('shooting glass doors and 2F-4F office conference glass shatters panes, cle
     assert.ok(blasted >= 1, 'blast reaching pane near edge must shatter wide conference glass even if centre is outside radius');
     assert.equal(malibu.interiorGlass.broken[secondPane.id], 1);
     assert.ok(blastEvents.some((e) => e.kind === 'glass-shatter'));
+
+    const sunrise = malibu.commercialInteriors.shops.find((s) => s.unit.name === 'Sunrise Rye' && Math.round(s.x) === 15 && Math.round(s.z) === 275);
+    assert.ok(sunrise);
+    const vitrineBay = sunrise.unit.bays.find((b) => b.vitrine);
+    assert.ok(vitrineBay?.vitrine);
+    const vitrinePaneId = malibu.commercialInteriors.vitrineGlassByBay.get(vitrineBayKey(sunrise.unit.id, vitrineBay.column));
+    assert.ok(vitrinePaneId !== undefined);
+    const vitrinePane = malibu.interiorGlass.panes[vitrinePaneId];
+    assert.ok(vitrinePane && vitrinePane.kind === 'shop-vitrine');
+    const insidePt = faceToWorld(sunrise.unit.face, vitrineBay.vitrine.u, -1.2);
+    const outDir = { x: Math.sin(sunrise.unit.face.yaw), y: 0, z: Math.cos(sunrise.unit.face.yaw) };
+    const beforeVitrine = world.shotRayDist({ x: insidePt.x, y: 1.5, z: insidePt.z }, outDir, 25);
+    assert.ok(beforeVitrine < 2.3, `expected intact shop vitrine to stop bullet, got t=${beforeVitrine}`);
+    const vitrineEvents: SimEvent[] = [];
+    assert.equal(shatterGlassOnShot(malibu, { x: insidePt.x, y: 1.5, z: insidePt.z }, outDir, beforeVitrine, vitrineEvents), true);
+    assert.equal(malibu.interiorGlass.broken[vitrinePane.id], 1);
+    assert.ok(vitrineEvents.some((e) => e.kind === 'glass-shatter'));
+    const afterVitrine = world.shotRayDist({ x: insidePt.x, y: 1.5, z: insidePt.z }, outDir, 25);
+    assert.ok(afterVitrine > 10, `shattered shop vitrine must open to gunfire, got t=${afterVitrine}`);
+    assert.equal(world.blockedAt(vitrinePane.x, 0.55, vitrinePane.z, 1.65), null, 'shattered shop vitrine must allow vaulting through');
+
+    const officeWin = malibu.interiorGlass.panes.find((p) => p.kind === 'office-window');
+    assert.ok(officeWin, 'expected carved 2F-4F office exterior windows in interiorGlass');
+    const onx = Math.sin(officeWin.yaw);
+    const onz = Math.cos(officeWin.yaw);
+    const oOrigin = { x: officeWin.x - onx * 1.2, y: officeWin.y + 0.9, z: officeWin.z - onz * 1.2 };
+    const oDir = { x: onx, y: 0, z: onz };
+    const oBefore = world.shotRayDist(oOrigin, oDir, 25);
+    assert.ok(oBefore < 1.6, `expected intact 2F-4F office window to stop bullet, got t=${oBefore}`);
+    const oEvents: SimEvent[] = [];
+    assert.equal(shatterGlassOnShot(malibu, oOrigin, oDir, oBefore, oEvents), true);
+    assert.equal(malibu.interiorGlass.broken[officeWin.id], 1);
+    assert.ok(oEvents.some((e) => e.kind === 'glass-shatter'));
+    const oAfter = world.shotRayDist(oOrigin, oDir, 25);
+    assert.ok(oAfter > 10, `shattered 2F-4F office window must open to gunfire, got t=${oAfter}`);
   } finally {
     phys.dispose();
   }

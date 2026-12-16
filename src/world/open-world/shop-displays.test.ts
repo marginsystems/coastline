@@ -37,3 +37,20 @@ test('all window installations fit between the room and glass, with distinct sto
     geometry.dispose();
   }
 });
+
+test('carved accessible shop vitrines use low-profile open sill displays without tall backboards', () => {
+  const world = buildWorld(MALIBU);
+  const { units } = planShopStreet(world);
+  const openMap = world.commercialInteriors.vitrineGlassByBay;
+  const placements = displayPlacements(units, openMap);
+  const sillEntries = placements.get('sill') ?? [];
+  assert.ok(sillEntries.length >= 800, `expected carved vitrines to use low-profile sill displays, got ${sillEntries.length}`);
+  const geo = shopDisplayGeometry('sill');
+  geo.computeBoundingBox();
+  const bounds = geo.boundingBox;
+  assert.ok(bounds);
+  assert.ok(bounds.max.y <= 0.45, `open sill display must stay low-profile without opaque backboard, got maxY=${bounds.max.y}`);
+  assert.ok(bounds.min.z + SHOP_DISPLAY.offset > SHOPFRONT_LOOK.paneOutset);
+  assert.ok(bounds.max.z + SHOP_DISPLAY.offset < DISPLAY_GLASS.depth - DISPLAY_GLASS.thickness / 2);
+  geo.dispose();
+});

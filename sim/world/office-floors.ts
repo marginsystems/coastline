@@ -301,7 +301,19 @@ export function planOfficeBuildingFloors(
       if (floorCeilY > bay.headY + 0.04) {
         upperShellSolids.push(solidFromFace(face, bay.u0, bay.u1, suiteVMax, 0, bay.headY, floorCeilY));
       }
-      upperInteriorSolids.push(solidFromFace(face, bay.u0, bay.u1, -0.18, -0.10, bay.sillY, bay.headY));
+      const winCenter = faceToWorld(face, (bay.u0 + bay.u1) * 0.5, -0.14);
+      glassPanes.push({
+        x: winCenter.x,
+        y: bay.sillY,
+        z: winCenter.z,
+        yaw: face.yaw,
+        width: bay.u1 - bay.u0,
+        height: bay.headY - bay.sillY,
+        thickness: 0.08,
+        blockIndex,
+        floorNumber,
+        kind: 'office-window',
+      });
       frontCursor = bay.u1;
     }
     if (suiteU1 > frontCursor + 0.04) {

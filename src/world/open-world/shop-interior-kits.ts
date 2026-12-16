@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COMMERCIAL_INTERIOR, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
+import { COMMERCIAL_INTERIOR, entryBaySidelights, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { SHOP_CATALOG, type ShopType } from '../../../sim/world/shop-catalog.ts';
 import type { InteriorLampAnchor } from './interior-lights.ts';
 import { furnishShopDetails } from './shop-interior-details.ts';
@@ -110,6 +110,7 @@ function emitFrontWallLiner(
   cuts: readonly FrontCut[],
   wallColor: number,
   trimColor: number,
+  sillColor: number,
 ): void {
   const sorted = cuts
     .map((c) => ({ lo: Math.max(uMin, c.lo), hi: Math.min(uMax, c.hi), bot: c.bot, top: c.top }))
@@ -132,11 +133,16 @@ function emitFrontWallLiner(
       const kneeH = cut.bot - floorY;
       put('matte', opMid, floorY + kneeH * 0.5, frontV, opSpan, kneeH, 0.06, wallColor);
       put('matte', opMid, floorY + 0.07, frontV - 0.04, opSpan, 0.12, 0.03, trimColor);
+      put('matte', opMid, cut.bot + 0.025, frontV - 0.03, opSpan + 0.08, 0.05, 0.16, sillColor);
     }
     const headerH = height - 0.06 - cut.top;
     if (headerH > 0.05) {
       put('matte', opMid, cut.top + headerH * 0.5, frontV, opSpan, headerH, 0.06, wallColor);
     }
+    const opH = Math.max(0.1, cut.top - cut.bot);
+    put('matte', cut.lo + 0.025, cut.bot + opH * 0.5, frontV - 0.02, 0.05, opH, 0.08, trimColor);
+    put('matte', cut.hi - 0.025, cut.bot + opH * 0.5, frontV - 0.02, 0.05, opH, 0.08, trimColor);
+    put('matte', opMid, cut.top + 0.025, frontV - 0.02, opSpan + 0.08, 0.05, 0.08, trimColor);
     cursor = Math.max(cursor, cut.hi);
   }
 
@@ -147,6 +153,24 @@ function emitFrontWallLiner(
     put('matte', mid, floorY + 0.07, frontV - 0.04, span, 0.12, 0.03, trimColor);
   }
 }
+
+const WAINSCOT_BY_TYPE: Readonly<Record<ShopType, number>> = {
+  bakery: 0xd9c6ad,
+  surf: 0xc2d5d4,
+  florist: 0xc9d4c2,
+  books: 0x6b4c36,
+  pharmacy: 0xd9e4e2,
+  hardware: 0xa89f94,
+  boutique: 0xd6cdc2,
+  cafe: 0x624838,
+  deli: 0xbec9b8,
+  bikes: 0x565d62,
+  records: 0x2f2b35,
+  icecream: 0xf4dce4,
+  gallery: 0xe3e0d8,
+  laundromat: 0xc8d9e2,
+  market: 0xd3cab8,
+};
 
 export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
   const { unit, x, z, yaw, uMin, uMax, depth, height, floorY } = room;
@@ -161,6 +185,8 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
   const cool = COOL_TYPES.has(unit.type);
   const wallColor = spec.wall;
   const trimColor = cool ? KIT_LOOK.darkMetal : KIT_LOOK.baseboard;
+  const sillColor = cool ? KIT_LOOK.darkMetal : KIT_LOOK.woodWarm;
+  const wainscot = WAINSCOT_BY_TYPE[unit.type];
   const put = (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number): void =>
     emitLocal(out, x, z, yaw, u, y, v, w, h, d, b, color, lamps, floorY);
 
@@ -169,33 +195,74 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
   put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.06, wallColor);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, wallColor);
   put('matte', uMax - 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, wallColor);
-  put('matte', uMid, floorY + 0.07, backV + 0.04, innerW, 0.12, 0.03, trimColor);
-  put('matte', uMin + 0.08, floorY + 0.07, vMid, 0.03, 0.12, innerD, trimColor);
-  put('matte', uMax - 0.08, floorY + 0.07, vMid, 0.03, 0.12, innerD, trimColor);
+
+  put('matte', uMid, floorY + 0.56, backV + 0.038, innerW - 0.04, 0.94, 0.026, wainscot);
+  put('matte', uMid, floorY + 1.05, backV + 0.048, innerW - 0.04, 0.05, 0.042, sillColor);
+  put('matte', uMin + 0.078, floorY + 0.56, vMid, 0.026, 0.94, innerD - 0.04, wainscot);
+  put('matte', uMin + 0.088, floorY + 1.05, vMid, 0.042, 0.05, innerD - 0.04, sillColor);
+  put('matte', uMax - 0.078, floorY + 0.56, vMid, 0.026, 0.94, innerD - 0.04, wainscot);
+  put('matte', uMax - 0.088, floorY + 1.05, vMid, 0.042, 0.05, innerD - 0.04, sillColor);
+
+  put('matte', uMid, floorY + 0.07, backV + 0.045, innerW, 0.13, 0.032, trimColor);
+  put('matte', uMin + 0.085, floorY + 0.07, vMid, 0.032, 0.13, innerD, trimColor);
+  put('matte', uMax - 0.085, floorY + 0.07, vMid, 0.032, 0.13, innerD, trimColor);
+
+  const matW = Math.min(Math.max(0.75, room.doorWidth * 0.92), innerW - 0.24);
+  const matD = Math.min(0.85, Math.max(0.42, innerD * 0.28));
+  const matU = Math.min(uMax - matW * 0.5 - 0.12, Math.max(uMin + matW * 0.5 + 0.12, room.doorU));
+  if (matW > 0.45 && matD > 0.35) {
+    put('matte', matU, floorY + 0.048, -wallT - 0.16 - matD * 0.5, matW, 0.018, matD, cool ? 0x3b4248 : 0x5c4636);
+  }
 
   const frontCuts: FrontCut[] = [];
   for (const bay of unit.bays) {
     if (bay.door) {
       frontCuts.push({ lo: bay.door.u - bay.door.width * 0.5, hi: bay.door.u + bay.door.width * 0.5, bot: floorY, top: room.doorHeight });
+      for (const sl of entryBaySidelights(unit, bay)) {
+        if (sl.lo >= uMin - 0.08 && sl.hi <= uMax + 0.08) {
+          frontCuts.push({
+            lo: sl.lo,
+            hi: sl.hi,
+            bot: unit.sill,
+            top: Math.min(unit.head, height - 0.15),
+          });
+        }
+      }
     }
     if (bay.vitrine) {
-      frontCuts.push({
-        lo: bay.vitrine.u - bay.vitrine.width * 0.5,
-        hi: bay.vitrine.u + bay.vitrine.width * 0.5,
-        bot: unit.sill,
-        top: Math.min(unit.head, height - 0.15),
-      });
+      const vLo = bay.vitrine.u - bay.vitrine.width * 0.5;
+      const vHi = bay.vitrine.u + bay.vitrine.width * 0.5;
+      if (vLo >= uMin - 0.08 && vHi <= uMax + 0.08) {
+        frontCuts.push({
+          lo: vLo,
+          hi: vHi,
+          bot: unit.sill,
+          top: Math.min(unit.head, height - 0.15),
+        });
+      }
     }
   }
-  emitFrontWallLiner(put, uMin + 0.04, uMax - 0.04, frontV, floorY, height, frontCuts, wallColor, trimColor);
+  emitFrontWallLiner(put, uMin + 0.04, uMax - 0.04, frontV, floorY, height, frontCuts, wallColor, trimColor, sillColor);
+
+  const beamCount = Math.max(1, Math.min(4, Math.floor(innerW / 3.4)));
+  for (let i = 0; i < beamCount; i++) {
+    const bu = uMin + ((i + 0.5) / beamCount) * (uMax - uMin);
+    put(cool ? 'metal' : 'matte', bu, height - 0.15, vMid, 0.11, 0.1, innerD - 0.1, cool ? KIT_LOOK.darkMetal : KIT_LOOK.woodDark);
+  }
 
   const lampCount = Math.max(1, Math.min(3, Math.round(innerW / 3.4)));
   for (let i = 0; i < lampCount; i++) {
     const lu = uMin + ((i + 0.5) / lampCount) * (uMax - uMin);
-    put('lamps', lu, height - 0.17, vMid, cool ? 1.25 : 0.45, 0.07, cool ? 0.24 : 0.45, cool ? KIT_LOOK.lampCool : KIT_LOOK.lampWarm);
+    if (cool) {
+      put('metal', lu, height - 0.15, vMid, 1.32, 0.05, 0.3, KIT_LOOK.darkMetal);
+      put('lamps', lu, height - 0.19, vMid, 1.2, 0.035, 0.22, KIT_LOOK.lampCool);
+    } else {
+      put('metal', lu, height - 0.26, vMid, 0.028, 0.3, 0.028, KIT_LOOK.darkMetal);
+      put('metal', lu, height - 0.43, vMid, 0.34, 0.12, 0.34, KIT_LOOK.brass);
+      put('lamps', lu, height - 0.5, vMid, 0.2, 0.05, 0.2, KIT_LOOK.lampWarm);
+    }
   }
 
-  if (depth < 2.55) return;
   furnishShopDetails(room, put, innerW, backV);
 }
 
@@ -258,6 +325,7 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
     [{ lo: lobby.doorU - lobby.doorWidth * 0.5, hi: lobby.doorU + lobby.doorWidth * 0.5, bot: floorY, top: lobby.doorHeight }],
     0xd8d2c6,
     KIT_LOOK.lobbyBaseboard,
+    KIT_LOOK.woodDark,
   );
 
   for (let slat = -2; slat <= 2; slat++) {

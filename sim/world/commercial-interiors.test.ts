@@ -20,6 +20,10 @@ test('all 86 commercial blocks, 826 retail shops, and 61 office/tower roof eleva
   assert.equal(ci.shops.length, nonCafeUnits.length);
   assert.equal(ci.lobbies.length, 61);
   assert.equal(ci.kioskSolids.length, 61);
+  assert.ok(ci.shops.filter((s) => s.depth >= 5.0).length >= 790, 'corner cavity fitting should preserve full depth for >= 790 shops');
+  assert.ok(ci.vitrineGlassByBay.size >= 900, 'carved shop vitrines should register breakable interiorGlass panes');
+  const beanShore = ci.shops.find((s) => s.unit.name === 'Bean Shore Coffee' && Math.round(s.x) === 15 && Math.round(s.z) === 275);
+  assert.ok(beanShore && beanShore.depth >= 5.0 && beanShore.uMax - beanShore.uMin >= 8.0, 'Bean Shore Coffee corner shop must keep a full room');
 
   for (const b of ci.blocks.values()) {
     const rects = b.shops.map((s) => rectFromFace(s.unit.face, s.uMin, s.uMax, -s.depth, -COMMERCIAL_INTERIOR.wall));

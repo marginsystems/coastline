@@ -259,7 +259,6 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
       }
       const winH = bay.headY - bay.sillY;
       const winMidY = (bay.sillY + bay.headY) * 0.5;
-      put('glass', bm, winMidY, -0.14, bw - 0.06, winH - 0.06, 0.025, 0x9ac0ca);
       put('metal', bm, bay.sillY + 0.02, -0.2, bw + 0.04, 0.05, 0.28, OFFICE_VIEW.darkMetal);
       put('metal', bm, bay.headY - 0.02, -0.18, bw + 0.04, 0.05, 0.22, OFFICE_VIEW.darkMetal);
       put('metal', bay.u0 + 0.025, winMidY, -0.18, 0.05, winH, 0.18, OFFICE_VIEW.darkMetal);
@@ -486,7 +485,8 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
   const doorBody = makeBatch('Office interior door panels', boxGeo, doorBodyMat, Math.max(1, officeDoors.length));
   const doorTrim = makeBatch('Office interior door hardware', boxGeo, doorTrimMat, Math.max(1, officeDoors.length * 5));
   const doorGlass = makeBatch('Office interior glass doors', boxGeo, doorGlassMat, Math.max(1, officeDoors.length));
-  const confGlass = makeBatch('Office conference glass panels', boxGeo, doorGlassMat, Math.max(1, world.interiorGlass.panes.length));
+  const officeGlassPanes = world.interiorGlass.panes.filter((pane) => pane.kind !== 'shop-vitrine');
+  const confGlass = makeBatch('Office conference glass panels', boxGeo, doorGlassMat, Math.max(1, officeGlassPanes.length));
   group.add(doorBody, doorTrim, doorGlass, confGlass);
 
   let lastRoomX = Infinity;
@@ -509,11 +509,15 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
     lastGlassVersion = world.interiorGlass.version;
     const r2 = OFFICE_VIEW.doorReach ** 2;
     let count = 0;
-    for (const pane of world.interiorGlass.panes) {
+    for (const pane of officeGlassPanes) {
       if (world.interiorGlass.broken[pane.id] === 1) continue;
       if ((pane.x - x) ** 2 + (pane.z - z) ** 2 >= r2) continue;
       if (count >= confGlass.instanceMatrix.count) break;
-      confGlass.setMatrixAt(count, composePart(pane.x, pane.y + pane.height * 0.5, pane.z, pane.yaw, pane.width, pane.height - 0.12, 0.04));
+      const isWin = pane.kind === 'office-window';
+      const w = isWin ? Math.max(0.1, pane.width - 0.06) : pane.width;
+      const h = isWin ? Math.max(0.1, pane.height - 0.06) : pane.height - 0.12;
+      const t = isWin ? 0.028 : 0.04;
+      confGlass.setMatrixAt(count, composePart(pane.x, pane.y + pane.height * 0.5, pane.z, pane.yaw, w, h, t));
       confGlass.setColorAt(count, tmpColor.setHex(0xffffff));
       count++;
     }

@@ -54,10 +54,8 @@ test('office and tower buildings carve walkable multi-story interiors with stair
           (s) => s.minX < winMid.x && s.maxX > winMid.x && s.minZ < winMid.z && s.maxZ > winMid.z && s.minY < midY && s.maxY > midY,
         );
         assert.equal(shellBlockingWindow, false, `office ${office.blockIndex} ${floor.floorNumber}F exterior shell must carve real window opening`);
-        const glassCollider = blockData.solids.some(
-          (s) => s.minX <= winMid.x && s.maxX >= winMid.x && s.minZ <= winMid.z && s.maxZ >= winMid.z && s.minY < midY && s.maxY > midY,
-        );
-        assert.equal(glassCollider, true, `office ${office.blockIndex} ${floor.floorNumber}F window bay must keep safety glass collider`);
+        const glassCollider = pushOutOfBlocks(world, winMid.x, winMid.z, 0.08, sampleBay.sillY + 0.1, 1.0) !== null;
+        assert.equal(glassCollider, true, `office ${office.blockIndex} ${floor.floorNumber}F window bay must keep breakable glass collider`);
       }
       for (const room of floor.rooms) {
         totalOfficeDoors++;
