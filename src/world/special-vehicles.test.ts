@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createCar, IDLE_INPUT } from '../../sim/car.ts';
 import { createChassis } from '../../sim/chassis.ts';
 import { createPlayerState } from '../../sim/player.ts';
-import { buildTrack, DUSK_CIRCUIT } from '../../sim/track.ts';
+import { buildTrack, COAST_HIGHWAY } from '../../sim/track.ts';
 import { SPECIAL_VEHICLE_IDS } from '../../sim/vehicle-catalog.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { createRemoteVehicleFleet, type LocalParkedVehicle } from '../remote-vehicle-fleet.ts';
@@ -13,7 +13,7 @@ import { createSpecialVehicleVisual } from './special-vehicles.ts';
 
 test('procedural special vehicles build valid CarVisuals with working flames, wheels, and jet gear retraction', () => {
   const offsets = new Float32Array(4);
-  const track = buildTrack(DUSK_CIRCUIT);
+  const track = buildTrack(COAST_HIGHWAY);
   for (const kind of SPECIAL_VEHICLE_IDS) {
     const visual = createSpecialVehicleVisual(kind);
     assert.equal(visual.root.name, `special-${kind}`);

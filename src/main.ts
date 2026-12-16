@@ -1,7 +1,6 @@
 import './styles/hud.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
-import './styles/phone.css';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
@@ -29,7 +28,7 @@ import { loadDeferredPoliceFleet, primeSceneForCompile, startBootAssets } from '
 import { armBootGate } from './boot-gate.ts';
 import { createBootProgress } from './boot-progress.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
-import { createDeathRecapSession } from './death-recap-session.ts';
+import { createLazyDeathRecapSession } from './lazy-death-recap.ts';
 import { createDriveAudioCoordinator } from './drive-audio-frame.ts';
 import { createFrameLoop, type MainLoopState } from './frame-loop.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
@@ -45,7 +44,7 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { createLobbyBoard } from './hud/lobby-board.ts';
 import { createNameTags } from './hud/name-tags.ts';
 import { createOnFootHud } from './hud/onfoot-hud.ts';
-import { createPhone } from './hud/phone.ts';
+import { createLazyPhone } from './hud/lazy-phone.ts';
 import { createPursuitOverlay } from './hud/pursuit-hud.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
@@ -65,11 +64,10 @@ import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import { createThrowableController } from './throwable-controller.ts';
 import { installSpringVariables } from './ui-spring.ts';
-import { createWorldEventsSession } from './world-events-session.ts';
+import { createLazyWorldEventsSession } from './lazy-world-events.ts';
 import { createWorldSync } from './world-sync.ts';
 import { PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { createHeroCarManager } from './world/hero-car-manager.ts';
-import { buildOpenWorldVenueAsync } from './world/open-world/venue-async.ts';
 import { venueInfo } from './world/venue.ts';
 
 const CAMERA_RADIUS = 0.7;
@@ -88,6 +86,7 @@ async function boot(): Promise<void> {
   await progress.yieldFrame();
   const initialPaint = paintById(readStorage(PAINT_STORAGE_KEY)).id;
   const assets = startBootAssets(stage, initialPaint);
+  const { buildOpenWorldVenueAsync } = await import('./world/open-world/venue-async.ts');
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction, label, detail);
     await progress.yieldFrame();
@@ -292,7 +291,7 @@ async function boot(): Promise<void> {
   });
   stage.scene.add(freeroamActivity.visuals.group);
   const getListenerAxes = () => { const e = stage.camera.matrixWorld.elements; return { rightX: e[0] ?? 1, rightZ: e[2] ?? 0 }; };
-  const worldEvents = createWorldEventsSession({
+  const worldEvents = createLazyWorldEventsSession({
     sim, scene: stage.scene, hudRoot, garageSession, hud, onFootHud, audio, combatSfx, fx, wrecks,
     damageNumbers, cameraRig, getListenerAxes, onCareerAward: career.award, onFeat: sendFeat,
   });
@@ -307,8 +306,8 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
   const throwCtrl = createThrowableController(combatSfx);
-  const deathRecap = createDeathRecapSession({ sim, hudRoot, controls, getRemotes: () => state.latestRemotes });
-  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard, {
+  const deathRecap = createLazyDeathRecapSession({ sim, hudRoot, controls, getRemotes: () => state.latestRemotes });
+  const phone = createLazyPhone(hudRoot, sim, stage.camera, hud, lobbyBoard, {
     onClickSound: () => audio.play('ui-click', MIX.uiClick),
     onRepairSound: () => combatSfx.playGarageRepair(),
     onCashSpent: (cost) => { garageSession.adjustCash(-cost); },

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import '../styles/phone.css';
 import type { CoastlineSim } from '../../sim/game.ts';
 import {
   callPhoneParamedic,
@@ -37,6 +38,13 @@ export interface PhoneHooks {
   readonly onCashSpent?: (amount: number) => void;
 }
 
+export interface PhoneController {
+  readonly open: boolean;
+  openMenu(): void;
+  step(pedestrians: readonly { x: number; z: number }[]): void;
+  showPickup(): void;
+}
+
 export function createPhone(
   parent: HTMLElement,
   sim: CoastlineSim,
@@ -44,7 +52,7 @@ export function createPhone(
   hud: RainlineHud,
   board: LobbyBoard,
   hooks: PhoneHooks = {},
-) {
+): PhoneController {
   const pickup = createPickup(sim.world, sim.vehicles);
   const state = createPhoneMenuState();
   const panel = document.createElement('aside');
@@ -457,7 +465,18 @@ export function createPhone(
     }
   };
 
+  const openMenu = (): void => {
+    if (state.open || !available()) return;
+    state.open = true;
+    state.screen = 'home';
+    statusText = '';
+    hooks.onClickSound?.();
+    syncPanelVisibility();
+    paint();
+  };
+
   return {
+    openMenu,
     step,
     showPickup,
     get open() {

@@ -1,6 +1,6 @@
-import { createChassis, strikeBody, type Chassis } from './chassis.ts';
+import { strikeBody, type Chassis } from './chassis.ts';
 import { DRAFT } from './drafting.ts';
-import { clamp, damp, lerp, mod, smoothstep, wrapAngle } from './math.ts';
+import { clamp, damp, lerp, smoothstep, wrapAngle } from './math.ts';
 import { locate, sampleAt, type Track } from './track.ts';
 import { CAR_TUNES, type CarTune } from './tuning.ts';
 
@@ -202,17 +202,6 @@ export const CAR = {
   bodyRadius: 1.12,
   halfLength: 2.28,
   halfWidth: 0.98,
-  wallCurveSagittaScale: 0.5,
-  wallRestitution: 0.22,
-  wallScrub: 0.016,
-  wallAlign: 0.025,
-  wallAlignMaxSnap: 0.4,
-  wallSlideAlignRate: 4.5,
-  wallAlignMinSpeed: 2,
-  wallAlignFullSpeed: 14,
-  wallSpinBounce: 0.15,
-  wallHardYawKeep: 0.5,
-  hardImpact: 2,
   driftThrust: 0.5,
   donutThrust: 0.22,
   donutYawRate: 3.1,
@@ -245,13 +234,6 @@ export const STOCK_HANDLING: CarHandling = {
 
 export const BOOST_FULL = 1;
 const DOWNSHIFT_MARGIN = 3;
-
-export function carWallReach(yaw: number, nx: number, nz: number, curvature = 0): number {
-  const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const lx = fz, lz = -fx;
-  const box = CAR.halfLength * Math.abs(fx * nx + fz * nz) + CAR.halfWidth * Math.abs(lx * nx + lz * nz);
-  return box + CAR.wallCurveSagittaScale * Math.abs(curvature) * CAR.halfLength * CAR.halfLength;
-}
 
 function placeOnTrack(car: CarState, track: Track, index: number): void {
   const sample = sampleAt(track, index);
@@ -295,20 +277,6 @@ export function createCar(track: Track): CarState {
   placeOnTrack(car, track, track.samples.length - gridSamples);
   car.distance = -gridSamples * track.spacing;
   return car;
-}
-
-export function moveAlongTrack(car: CarState, track: Track, metres: number): void {
-  placeOnTrack(car, track, mod(Math.round(metres / track.spacing), track.samples.length));
-  car.distance = car.progress - track.length;
-}
-
-export function resetToTrack(car: CarState, track: Track): void {
-  placeOnTrack(car, track, car.trackIndex);
-}
-
-export function repairCar(car: CarState): void {
-  car.damage = 0;
-  if (car.structure) car.structure = createChassis(car.structure.kind);
 }
 
 export function gearFor(forwardSpeed: number, current: number): number {
@@ -367,60 +335,6 @@ export function strikeCar(car: CarState, impact: number, nx: number, nz: number,
   car.impactNx = nx;
   car.impactNz = nz;
   car.damage = Math.min(1, car.damage + Math.max(0, impact - CAR.damageFreeImpact) * CAR.damagePerImpactSpeed * (car.armorScale ?? 1));
-}
-
-function clampCarToWall(car: CarState, sample: ReturnType<typeof sampleAt>, wallOffset: number): number {
-  const limit = Math.max(0, wallOffset - carWallReach(car.yaw, sample.nx, sample.nz, sample.curvature));
-  const over = Math.abs(car.lateral) - limit;
-  if (over <= 0) return 0;
-  const side = Math.sign(car.lateral) || 1;
-  car.x -= sample.nx * side * over;
-  car.z -= sample.nz * side * over;
-  car.lateral = side * limit;
-  return over;
-}
-
-function collideWithWalls(car: CarState, track: Track, dt: number): void {
-  const sample = sampleAt(track, car.trackIndex);
-  car.impact = 0;
-  car.wallContact = false;
-  car.wallNx = 0;
-  car.wallNz = 0;
-  if (clampCarToWall(car, sample, track.wallOffset) <= 0) return;
-  const side = Math.sign(car.lateral) || 1;
-  const ox = sample.nx * side, oz = sample.nz * side;
-  car.wallContact = true;
-  car.wallNx = ox;
-  car.wallNz = oz;
-
-  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  const lx = fz, lz = -fx;
-  const sL = fx * ox + fz * oz >= 0 ? CAR.halfLength : -CAR.halfLength;
-  const sW = lx * ox + lz * oz >= 0 ? CAR.halfWidth : -CAR.halfWidth;
-  const rx = fx * sL + lx * sW, rz = fz * sL + lz * sW;
-  if ((rz * ox - rx * oz) * car.yawRate > 0) car.yawRate = -car.yawRate * CAR.wallSpinBounce;
-
-  const outward = car.vx * ox + car.vz * oz;
-  if (outward > 0) {
-    strikeCar(car, outward, ox, oz);
-    car.vx -= ox * outward * (1 + CAR.wallRestitution);
-    car.vz -= oz * outward * (1 + CAR.wallRestitution);
-    const scrub = clamp(1 - outward * CAR.wallScrub, 0.6, 1);
-    car.vx *= scrub;
-    car.vz *= scrub;
-    if (outward > CAR.hardImpact) car.yawRate *= CAR.wallHardYawKeep;
-  }
-
-  const alongSpeed = Math.abs(car.vx * sample.tx + car.vz * sample.tz);
-  if (outward > 0 || alongSpeed > CAR.wallAlignMinSpeed) {
-    const headingAlong = fx * sample.tx + fz * sample.tz >= 0 ? 1 : -1;
-    const wallYaw = Math.atan2(sample.tx * headingAlong, sample.tz * headingAlong);
-    const turn = wrapAngle(wallYaw - car.yaw);
-    const snap = outward > 0 ? clamp(outward * CAR.wallAlign, 0, CAR.wallAlignMaxSnap) : 0;
-    const slide = (1 - Math.exp(-CAR.wallSlideAlignRate * dt)) * smoothstep(CAR.wallAlignMinSpeed, CAR.wallAlignFullSpeed, alongSpeed);
-    car.yaw = wrapAngle(car.yaw + turn * Math.max(snap, slide));
-    clampCarToWall(car, sample, track.wallOffset);
-  }
 }
 
 export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: number, options: StepCarOptions = {}): CarDrive {
@@ -624,12 +538,4 @@ export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, 
   const driftWheel = clamp(car.slip * CAR.wheelDriftSlipShare + steerCurve * CAR.maxSteerAngle * CAR.wheelDriftSteerShare, -CAR.maxSteerAngle, CAR.maxSteerAngle);
   const wheelTarget = lerp(steerWheel, driftWheel, slideBias);
   car.wheelAngle = damp(car.wheelAngle, wheelTarget, CAR.wheelVisualRate, dt);
-}
-
-export function stepCar(car: CarState, input: CarInput, track: Track, dt: number, options: StepCarOptions = {}): void {
-  const offRoad = Math.abs(car.lateral) > track.halfWidth + track.kerbWidth;
-  const drive = driveCar(car, input, offRoad, dt, options);
-  followTrack(car, track, car.trackIndex);
-  collideWithWalls(car, track, dt);
-  finishCarStep(car, input, offRoad, drive, dt, true, options.tune);
 }
