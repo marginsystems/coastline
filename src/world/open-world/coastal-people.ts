@@ -110,7 +110,7 @@ export function balconyPose(door: BalconyDoor, seconds: number, out: CoastalPose
   out.yaw = door.yaw + Math.PI;
   out.turnRate = 0;
   out.speed = VISITORS.stepSpeed;
-  out.stride = (walk + back) * VISITORS.stepSpeed;
+  out.stride = (walk + back) * VISITORS.stepSpeed + smoothTurnPose(door.yaw, Math.PI, turn, turn).pivotStride;
   out.walking = true;
   out.waiting = false;
   return true;

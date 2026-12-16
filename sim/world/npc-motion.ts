@@ -3,6 +3,8 @@ import { clamp, damp, lerp, smoothstep, wrapAngle } from '../math.ts';
 export const NPC_MOTION = {
   lookAhead: 1.15,
   waypointReach: 0.55,
+  minWaypointReach: 0.12,
+  reachSpacingShare: 0.45,
   stopArrive: 0.12,
   slowRadius: 1.65,
   maxTurnRate: 2.35,
@@ -36,6 +38,7 @@ export interface RoutePoint {
   readonly y?: number;
   readonly pause?: number;
   readonly needsWalk?: boolean;
+  readonly keep?: boolean;
 }
 
 export interface NaturalSteerBody {
@@ -56,6 +59,7 @@ export interface NaturalSteerOptions {
   readonly stopping: boolean;
   readonly maxTurnRate?: number;
   readonly allowPivotOnly?: boolean;
+  readonly reach?: number;
 }
 
 export interface TurnPoseSample {
@@ -98,7 +102,7 @@ export function filletRoute(points: readonly RoutePoint[], radius: number, close
     if (!curr) continue;
     const hasPrev = closed || i > 0;
     const hasNext = closed || i < count - 1;
-    if (!hasPrev || !hasNext || curr.pause || curr.needsWalk) {
+    if (!hasPrev || !hasNext || curr.pause || curr.needsWalk || curr.keep) {
       out.push(curr);
       continue;
     }
@@ -135,6 +139,19 @@ export function filletRoute(points: readonly RoutePoint[], radius: number, close
     }
   }
   return out;
+}
+
+export function routeReach(route: readonly RoutePoint[], index: number): number {
+  const goal = route[index];
+  if (!goal) return NPC_MOTION.waypointReach;
+  const count = route.length;
+  let spacing = Infinity;
+  for (const other of [route[(index - 1 + count) % count], route[(index + 1) % count]]) {
+    if (!other) continue;
+    const gap = Math.hypot(other.x - goal.x, other.z - goal.z);
+    if (gap > 1e-3) spacing = Math.min(spacing, gap);
+  }
+  return clamp(spacing * NPC_MOTION.reachSpacingShare, NPC_MOTION.minWaypointReach, NPC_MOTION.waypointReach);
 }
 
 export function buildStrollLoop(
@@ -234,7 +251,7 @@ export function stepNaturalSteer(body: NaturalSteerBody, options: NaturalSteerOp
   body.walking = body.speed >= NPC_MOTION.walkSpeedFloor || pivoting;
   body.waiting = !body.walking;
   const remaining = Math.hypot(options.targetX - body.x, options.targetZ - body.z);
-  const arrived = options.stopping ? remaining <= NPC_MOTION.stopArrive : remaining <= NPC_MOTION.waypointReach;
+  const arrived = options.stopping ? remaining <= NPC_MOTION.stopArrive : remaining <= (options.reach ?? NPC_MOTION.waypointReach);
   return { distance: remaining, arrived };
 }
 

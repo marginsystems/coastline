@@ -1,7 +1,7 @@
 import type { Chassis } from '../chassis.ts';
 import type { CarState } from '../car.ts';
 import { clamp, lerp, mod, smoothstep } from '../math.ts';
-import { filletRoute, NPC_MOTION, steerTowardsYaw, stepNaturalSteer } from './npc-motion.ts';
+import { filletRoute, NPC_MOTION, routeReach, steerTowardsYaw, stepNaturalSteer } from './npc-motion.ts';
 import { DRIVE } from './drive.ts';
 import { MALIBU_OVERPASS } from './malibu.ts';
 import { roadIndexAt, roadSample, type Road } from './roads.ts';
@@ -151,7 +151,7 @@ export function createPedestrian(crossing: Crossing, index: number): Pedestrian 
   const nearOut = pt(sign * outer, offset + sign * 2.2, walkY, false);
   const startOuter = pt(sign * outer, offset + sign * TOWN.sidewalkLeg, walkY, false);
   const startInner = pt(sign * curb, offset + sign * TOWN.sidewalkLeg, walkY, false);
-  const raw: WalkPoint[] = [near, far, farOut, endOuter, endInner, farReturn, nearReturn, nearOut, startOuter, startInner];
+  const raw = [{ ...near, keep: true }, far, farOut, endOuter, endInner, farReturn, nearReturn, nearOut, startOuter, startInner];
   const smoothed = filletRoute(raw, 0.85, true).map((p): WalkPoint => ({
     x: p.x, z: p.z, y: p.y ?? walkY, needsWalk: p.needsWalk ?? false,
   }));
@@ -213,6 +213,7 @@ export function stepPedestrian(ped: Pedestrian, signal: SignalState, dt: number)
     cruiseSpeed: ped.cruiseSpeed,
     stopping,
     maxTurnRate: NPC_MOTION.maxTurnRate,
+    reach: routeReach(ped.route, ped.next),
   }, dt);
   const c = ped.crossing;
   const lateral = Math.abs((ped.x - c.x) * c.nx + (ped.z - c.z) * c.nz);

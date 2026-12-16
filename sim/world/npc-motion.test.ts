@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { wrapAngle } from '../math.ts';
-import { buildStrollLoop, filletRoute, NPC_MOTION, smoothTurnPose, stepNaturalSteer, turnSecondaryMotion, type NaturalSteerBody } from './npc-motion.ts';
+import { buildStrollLoop, filletRoute, NPC_MOTION, routeReach, smoothTurnPose, stepNaturalSteer, turnSecondaryMotion, type NaturalSteerBody } from './npc-motion.ts';
 
 test('stepNaturalSteer turns smoothly around a 180-degree reversal without yaw snaps or sideways sliding', () => {
   const body: NaturalSteerBody = {
@@ -74,4 +74,22 @@ test('smoothTurnPose eases angular velocity from zero to peak and back to zero',
   assert.ok(Math.abs(wrapAngle(end.yaw - Math.PI)) < 1e-5);
   const sec = turnSecondaryMotion(mid.turnRate, 1.2);
   assert.ok(sec.headYaw > 0 && sec.torsoYaw > 0 && sec.bankRoll < 0);
+});
+
+test('routeReach shrinks to the local point spacing so dense fillet points are not skipped', () => {
+  const corner = filletRoute([{ x: 0, z: 0 }, { x: 6, z: 0 }, { x: 6, z: 6 }, { x: 0, z: 6 }], 0.85, true);
+  assert.ok(corner.length > 8);
+  for (let i = 0; i < corner.length; i++) {
+    const here = corner[i];
+    const next = corner[(i + 1) % corner.length];
+    assert.ok(here && next);
+    const gap = Math.hypot(next.x - here.x, next.z - here.z);
+    assert.ok(routeReach(corner, i) <= Math.max(gap * 0.5, NPC_MOTION.minWaypointReach) + 1e-9, `reach too wide at ${i}`);
+  }
+  assert.equal(routeReach([{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 20, z: 0 }], 1), NPC_MOTION.waypointReach);
+});
+
+test('filletRoute leaves points marked keep untouched', () => {
+  const route = filletRoute([{ x: 0, z: 0 }, { x: 4, z: 0, keep: true }, { x: 4, z: 4 }, { x: 0, z: 4 }], 0.85, true);
+  assert.ok(route.some((p) => p.x === 4 && p.z === 0));
 });

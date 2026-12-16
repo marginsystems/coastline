@@ -20,6 +20,22 @@ test('voiceSpatialMix attenuates smoothly with distance and silences far speaker
   assert.ok(close.cutoffHz > mid.cutoffHz);
 });
 
+test('horn reactions pick a bystander the listener can actually hear', () => {
+  const played: string[] = [];
+  const director = createNpcVoiceDirector({ playUrl: (url) => { played.push(url); } });
+  const speakers: VoiceSpeaker[] = [
+    { id: 1, seed: 1, x: 100, z: 0, voice: 'warm', label: 'Far Bystander' },
+    { id: 2, seed: 2, x: 8, z: 0, voice: 'surfer', label: 'Near Bystander' },
+  ];
+  const listener = { x: 0, z: 0, speed: 0, driving: false, axes: { rightX: 1, rightZ: 0 } };
+  const cue = director.triggerEvent(speakers, 99, 0, 'horn', listener, 5);
+  assert.equal(cue, null);
+  const heard = director.triggerEvent(speakers, 4, 0, 'horn', listener, 6);
+  assert.ok(heard);
+  assert.equal(heard.speaker, 'Near Bystander');
+  assert.equal(played.length, 1);
+});
+
 test('createNpcVoiceDirector greets nearby players, reacts to horns and panic, and respects cooldowns', () => {
   const played: string[] = [];
   const cues: SpeechCue[] = [];

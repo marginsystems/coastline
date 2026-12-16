@@ -266,6 +266,7 @@ export function createNpcVoiceDirector(audio: Pick<GameAudio, 'playUrl'>, onCue?
       let bestDist: number = radius;
       for (const s of speakers) {
         if (kind !== 'bump' && (speakerUrgentCooldown.get(s.id) ?? -Infinity) > seconds) continue;
+        if (voiceSpatialMix(Math.hypot(s.x - listener.x, s.z - listener.z), true, false).volume <= 0.01) continue;
         const d = Math.hypot(s.x - originX, s.z - originZ);
         if (d < bestDist) {
           bestDist = d;

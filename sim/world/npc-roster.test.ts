@@ -42,15 +42,19 @@ test('neighborhood NPCs and their dogs move smoothly without sharp yaw snaps or 
   const npcs = createNeighborhoodNpcs(world);
   const dt = 1 / 60;
   let seconds = 0;
+  const travelled = npcs.map(() => 0);
   const maxAllowedYawStep = (NPC_MOTION.jogMaxTurnRate + 0.35) * dt;
   for (let tick = 0; tick < 60 * 12; tick++) {
     const prevYaws = npcs.map((n) => n.yaw);
+    const prevX = npcs.map((n) => n.x);
+    const prevZ = npcs.map((n) => n.z);
     seconds += dt;
     stepNeighborhoodNpcs(npcs, world, seconds, dt);
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       const prevYaw = prevYaws[i];
       if (!npc || prevYaw === undefined) continue;
+      travelled[i] = (travelled[i] ?? 0) + Math.hypot(npc.x - (prevX[i] ?? npc.x), npc.z - (prevZ[i] ?? npc.z));
       const delta = Math.abs(wrapAngle(npc.yaw - prevYaw));
       assert.ok(delta <= maxAllowedYawStep, `npc ${npc.id} snapped yaw by ${delta}`);
       if (npc.dog) {
@@ -59,7 +63,7 @@ test('neighborhood NPCs and their dogs move smoothly without sharp yaw snaps or 
       }
     }
   }
-  const moved = npcs.filter((n) => n.stride > 2).length;
+  const moved = travelled.filter((metres) => metres > 2).length;
   assert.ok(moved > npcs.length * 0.85, `expected almost all NPCs walking, only ${moved}/${npcs.length}`);
 });
 

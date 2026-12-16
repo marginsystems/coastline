@@ -1,6 +1,6 @@
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { marketGrade } from './grocery.ts';
-import { buildStrollLoop, filletRoute, NPC_MOTION, steerTowardsYaw, stepNaturalSteer, type RoutePoint } from './npc-motion.ts';
+import { buildStrollLoop, filletRoute, NPC_MOTION, routeReach, steerTowardsYaw, stepNaturalSteer, type RoutePoint } from './npc-motion.ts';
 import { PARK_PATH } from './park-paths.ts';
 import { nearestRoad, onAnyRoad, roadPointAt, type Road } from './roads.ts';
 import { obstacleBounds } from './street-scenery.ts';
@@ -208,6 +208,25 @@ function pointClear(world: World, x: number, z: number, allowPier: boolean, allo
   return true;
 }
 
+interface StripSample {
+  readonly out: RoutePoint;
+  readonly back: RoutePoint;
+}
+
+function longestRun<T>(items: readonly (T | null)[]): T[] {
+  let best: T[] = [];
+  let current: T[] = [];
+  for (const item of items) {
+    if (item === null) {
+      current = [];
+      continue;
+    }
+    current.push(item);
+    if (current.length > best.length) best = [...current];
+  }
+  return best;
+}
+
 function sidewalkStrip(
   world: World,
   roadId: string,
@@ -224,20 +243,22 @@ function sidewalkStrip(
   const offset = side * (road.halfWidth + NPC_ROSTER.sidewalkInset);
   const lane = NPC_ROSTER.sidewalkLaneHalf;
   const steps = Math.max(4, Math.round((hi - lo) / 14));
-  const outLane: RoutePoint[] = [];
-  const backLane: RoutePoint[] = [];
+  const samples: (StripSample | null)[] = [];
   for (let i = 0; i <= steps; i++) {
     const s = lerp(lo, hi, i / steps);
     const p = roadPointAt(road, s);
     const ox = p.x + p.nx * (offset + side * lane), oz = p.z + p.nz * (offset + side * lane);
     const ix = p.x + p.nx * (offset - side * lane), iz = p.z + p.nz * (offset - side * lane);
-    if (pointClear(world, ox, oz, false, roadId) && pointClear(world, ix, iz, false, roadId)) {
-      outLane.push({ x: ox, z: oz, y: npcSurfaceHeight(world, ox, oz, neighborhood) });
-      backLane.push({ x: ix, z: iz, y: npcSurfaceHeight(world, ix, iz, neighborhood) });
-    }
+    samples.push(pointClear(world, ox, oz, false, roadId) && pointClear(world, ix, iz, false, roadId)
+      ? {
+        out: { x: ox, z: oz, y: npcSurfaceHeight(world, ox, oz, neighborhood) },
+        back: { x: ix, z: iz, y: npcSurfaceHeight(world, ix, iz, neighborhood) },
+      }
+      : null);
   }
-  if (outLane.length < 2) return [];
-  const loop = [...outLane, ...backLane.reverse()];
+  const run = longestRun(samples);
+  if (run.length < 2) return [];
+  const loop = [...run.map((sample) => sample.out), ...run.map((sample) => sample.back).reverse()];
   return filletRoute(loop, 0.85, true);
 }
 
@@ -248,19 +269,21 @@ function parkTrailRoute(world: World, trailIndex: number, fromV: number, toV: nu
   const hi = clamp(Math.max(fromV, toV), -PARK_PATH.reach + 8, PARK_PATH.reach - 8);
   const steps = Math.max(6, Math.round((hi - lo) / 12));
   const lane = NPC_ROSTER.parkLaneHalf * laneSign;
-  const forward: RoutePoint[] = [];
-  const back: RoutePoint[] = [];
+  const samples: (StripSample | null)[] = [];
   for (let i = 0; i <= steps; i++) {
     const v = lerp(lo, hi, i / steps);
     const cx = trail.at(v), cz = trail.z + v;
     const fx = cx + lane, bx = cx - lane;
-    if (pointClear(world, fx, cz, false) && pointClear(world, bx, cz, false)) {
-      forward.push({ x: fx, z: cz, y: NPC_ROSTER.parkSurfaceY });
-      back.push({ x: bx, z: cz, y: NPC_ROSTER.parkSurfaceY });
-    }
+    samples.push(pointClear(world, fx, cz, false) && pointClear(world, bx, cz, false)
+      ? {
+        out: { x: fx, z: cz, y: NPC_ROSTER.parkSurfaceY },
+        back: { x: bx, z: cz, y: NPC_ROSTER.parkSurfaceY },
+      }
+      : null);
   }
-  if (forward.length < 3) return [];
-  return filletRoute([...forward, ...back.reverse()], 0.95, true);
+  const run = longestRun(samples);
+  if (run.length < 3) return [];
+  return filletRoute([...run.map((sample) => sample.out), ...run.map((sample) => sample.back).reverse()], 0.95, true);
 }
 
 function beachStrip(world: World, x0: number, x1: number, shoreFraction: number): RoutePoint[] {
@@ -279,10 +302,9 @@ function pierRoute(world: World, fromZ: number, toZ: number, pauseAtEnd: boolean
   if (!pier) return [];
   const cx = pier.samples[0]?.x ?? 700;
   const raw = buildStrollLoop(cx, fromZ, cx, toZ, NPC_ROSTER.pierLaneHalf, NPC_ROSTER.pierSurfaceY);
-  const checked = raw.filter((p) => pointClear(world, p.x, p.z, true));
-  if (checked.length < 8) return [];
-  if (!pauseAtEnd) return checked;
-  return checked.map((p, i) => (i === 1 ? { ...p, pause: NPC_ROSTER.pierPauseSeconds } : p));
+  if (raw.length < 8 || !raw.every((p) => pointClear(world, p.x, p.z, true))) return [];
+  if (!pauseAtEnd) return raw;
+  return raw.map((p, i) => (i === 1 ? { ...p, pause: NPC_ROSTER.pierPauseSeconds } : p));
 }
 
 function groceryApronRoute(world: World): RoutePoint[] {
@@ -744,6 +766,7 @@ export function stepNeighborhoodNpcs(
       cruiseSpeed: cruise,
       stopping: Boolean(goal.pause),
       maxTurnRate: npc.maxTurnRate,
+      reach: routeReach(npc.route, npc.next),
     }, dt);
     npc.y = npcSurfaceHeight(world, npc.x, npc.z, npc.neighborhood);
     if (res.arrived) {

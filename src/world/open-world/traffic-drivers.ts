@@ -1,5 +1,5 @@
 import { lerp, smoothstep } from '../../../sim/math.ts';
-import { NPC_MOTION, stepNaturalSteer } from '../../../sim/world/npc-motion.ts';
+import { NPC_MOTION, routeReach, stepNaturalSteer } from '../../../sim/world/npc-motion.ts';
 import { onAnyRoad, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, stepPedestrianFall, TOWN, townFrame, type PedestrianBody, type TownCar } from '../../../sim/world/town.ts';
 import type { CoastalPose } from './coastal-people.ts';
@@ -76,14 +76,16 @@ function walk(person: Evicted, dt: number): void {
     return;
   }
   const last = person.next === person.route.length - 1;
+  const reach = routeReach(person.route, person.next);
   const res = stepNaturalSteer(person, {
     targetX: goal.x,
     targetZ: goal.z,
     cruiseSpeed: TRAFFIC_DRIVER.walkSpeed,
     stopping: last,
     maxTurnRate: TRAFFIC_DRIVER.turnRate,
+    reach,
   }, dt);
-  if (res.arrived || res.distance < TRAFFIC_DRIVER.arrival) person.next++;
+  if (res.arrived || res.distance < Math.min(TRAFFIC_DRIVER.arrival, reach)) person.next++;
   settleHeight(person);
 }
 

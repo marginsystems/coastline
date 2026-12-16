@@ -639,8 +639,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'door') {
       s.combatSfx.playDoor(evt.open);
     } else if (evt.kind === 'horn') {
-      const me = s.sim.primaryHuman().player;
-      s.onNpcHorn?.(me.x, me.z);
+      const honking = s.sim.vehicles.find((v) => v.id === evt.vehicleId);
+      if (honking) s.onNpcHorn?.(honking.car.x, honking.car.z);
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {
       if (evt.action === 'mode') {

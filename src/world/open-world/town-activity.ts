@@ -132,6 +132,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
   const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   const leashHand = new THREE.Vector3();
   let lastSeconds = 0;
+  const peopleTalkUntil = people.map(() => -1);
   let previousDraw: number | null = null;
 
   const isLocal = (resident: typeof residents[number]): resident is NeighborhoodNpc => 'neighborhood' in resident;
@@ -162,7 +163,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         get z() { return ped.z; },
         voice,
         label: 'Downtown Local',
-        onSpeak(duration) { ped.talking = duration > 0 ? 1 : 0; },
+        onSpeak(duration) { peopleTalkUntil[i] = lastSeconds + duration; },
       };
     }),
   ];
@@ -183,6 +184,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
     },
     step(seconds, dt, player) {
       lastSeconds = seconds;
+      people.forEach((ped, i) => { ped.talking = seconds < (peopleTalkUntil[i] ?? -1) ? 1 : 0; });
       if (strolling) for (const walker of walkersInGarden) stepGardenWalker(walker, seconds, dt);
       const notice: PlayerNotice = {
         x: player.x,
