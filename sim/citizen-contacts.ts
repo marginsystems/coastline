@@ -29,6 +29,7 @@ export interface CitizenVehicleCollider {
   vz: number;
   speed: number;
   wrecked: boolean;
+  movable?: boolean;
 }
 
 export interface CitizenVehicleImpact {
@@ -37,6 +38,15 @@ export interface CitizenVehicleImpact {
   readonly closingSpeed: number;
   readonly x: number;
   readonly z: number;
+  readonly npcDvx: number;
+  readonly npcDvz: number;
+  readonly npcDyawRate: number;
+  readonly pushX: number;
+  readonly pushZ: number;
+  readonly hitNx: number;
+  readonly hitNz: number;
+  readonly bias: number;
+  readonly forceB: number;
 }
 
 export interface CitizenVehicleBridge {
@@ -121,34 +131,83 @@ export function resolveCitizenVehicleContacts(
         b.x, b.z, b.yaw, specB.halfWidth, specB.halfLength,
       );
       if (!hit) continue;
-      a.car.x += hit.nx * hit.overlap;
-      a.car.z += hit.nz * hit.overlap;
+      const movable = b.movable === true;
+      const shareA = movable ? specB.mass / (specA.mass + specB.mass) : 1;
+      const shareB = movable ? specA.mass / (specA.mass + specB.mass) : 0;
+      const pushX = -hit.nx * hit.overlap * shareB;
+      const pushZ = -hit.nz * hit.overlap * shareB;
+      a.car.x += hit.nx * hit.overlap * shareA;
+      a.car.z += hit.nz * hit.overlap * shareA;
+      b.x += pushX;
+      b.z += pushZ;
       const rvx = a.car.vx - b.vx;
       const rvz = a.car.vz - b.vz;
       const closing = -(rvx * hit.nx + rvz * hit.nz);
-      if (closing <= 0) continue;
+      if (closing <= 0) {
+        if (movable && hit.overlap > 0.03) {
+          onImpact?.({
+            vehicleId: a.id,
+            citizenId: b.id,
+            closingSpeed: 0,
+            x: (a.car.x + b.x) * 0.5,
+            z: (a.car.z + b.z) * 0.5,
+            npcDvx: 0,
+            npcDvz: 0,
+            npcDyawRate: 0,
+            pushX,
+            pushZ,
+            hitNx: hit.nx,
+            hitNz: hit.nz,
+            bias: 0,
+            forceB: 0,
+          });
+        }
+        continue;
+      }
       const bounce = closing > CITIZEN_CONTACT.bounceFrom ? 1 + CITIZEN_CONTACT.restitution : 1;
       const normalImpulse = closing * bounce;
       const scrape = clamp(-(rvx * hit.nz - rvz * hit.nx), -CITIZEN_CONTACT.friction * normalImpulse, CITIZEN_CONTACT.friction * normalImpulse);
-      a.car.vx += normalImpulse * hit.nx + scrape * hit.nz;
-      a.car.vz += normalImpulse * hit.nz - scrape * hit.nx;
+      const impX = normalImpulse * hit.nx + scrape * hit.nz;
+      const impZ = normalImpulse * hit.nz - scrape * hit.nx;
+      a.car.vx += impX * shareA;
+      a.car.vz += impZ * shareA;
+      const npcDvx = -impX * shareB;
+      const npcDvz = -impZ * shareB;
+      b.vx += npcDvx;
+      b.vz += npcDvz;
+      b.speed = M.hypot(b.vx, b.vz);
       a.car.speed = M.hypot(a.car.vx, a.car.vz);
       a.car.forwardSpeed = a.car.vx * M.sin(a.car.yaw) + a.car.vz * M.cos(a.car.yaw);
-      const massShare = specB.mass / (specA.mass + specB.mass);
-      const forceA = closing * massShare;
+      const massShareA = specB.mass / (specA.mass + specB.mass);
+      const massShareB = specA.mass / (specA.mass + specB.mass);
+      const forceA = closing * massShareA;
+      const forceB = closing * massShareB;
+      const lateral = (a.car.x - b.x) * hit.nz - (a.car.z - b.z) * hit.nx;
+      const bias = clamp(lateral / (specA.halfWidth + specB.halfWidth), -1, 1);
+      let npcDyawRate = 0;
       if (closing > CITIZEN_CONTACT.bounceFrom) {
-        const lateral = (a.car.x - b.x) * hit.nz - (a.car.z - b.z) * hit.nx;
-        const bias = clamp(lateral / (specA.halfWidth + specB.halfWidth), -1, 1);
         a.car.yawRate += clamp(bias * forceA * CHASSIS.spinShare, -CHASSIS.maxRotation, CHASSIS.maxRotation);
         strikeCar(a.car, forceA, -hit.nx, -hit.nz, bias);
+        if (movable) {
+          npcDyawRate = clamp(bias * forceB * CHASSIS.spinShare * 1.15, -CHASSIS.maxRotation, CHASSIS.maxRotation);
+        }
       }
-      if (closing >= CITIZEN_CONTACT.minReportClosing) {
+      if (closing >= CITIZEN_CONTACT.minReportClosing || (movable && closing >= 0.45)) {
         onImpact?.({
           vehicleId: a.id,
           citizenId: b.id,
           closingSpeed: closing,
           x: (a.car.x + b.x) * 0.5,
           z: (a.car.z + b.z) * 0.5,
+          npcDvx,
+          npcDvz,
+          npcDyawRate,
+          pushX,
+          pushZ,
+          hitNx: hit.nx,
+          hitNz: hit.nz,
+          bias,
+          forceB,
         });
       }
     }

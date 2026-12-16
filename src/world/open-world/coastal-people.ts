@@ -33,6 +33,7 @@ export const strollingWeather = (day: number, rain: number) => day >= VISITORS.d
 
 export interface CoastalPose {
   x: number; y: number; z: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
+  fallen?: number;
 }
 
 export interface BalconyDoor {

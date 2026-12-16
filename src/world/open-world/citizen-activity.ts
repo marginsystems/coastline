@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import {
   computeCitizenCrashDamage,
   type CitizenVehicleCollider,
+  type CitizenVehicleImpact,
 } from '../../../sim/citizen-contacts.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { overlapsVehicleHeight } from '../../../sim/vehicle-surfaces.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import {
+  applyCitizenVehicleImpulse,
   CITIZEN_SIM,
   createCitizenSim,
   damageCitizenVehicle,
@@ -36,6 +38,7 @@ import { whenBootSettled } from '../../boot-gate.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import { CLOCK_HUD, type NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
 import {
+  applyRemoteCitizenVehicleImpulse,
   spawnEvictedCitizenDriver,
   stepEvictedCitizenDrivers,
   stepRemoteCitizenRenders,
@@ -44,6 +47,24 @@ import {
   type EvictedDriverConfig,
   type RemoteCitizenRender,
 } from './citizen-remote-views.ts';
+import {
+  CITIZEN_RIG,
+  createCitizenVehicleRig,
+  dentCitizenVehicleRig,
+  drainReadyCitizenImpulses,
+  launchCitizenWalkerFall,
+  overlapsCarWalkerBox,
+  pruneCitizenVehicleRigs,
+  queueCitizenImpulse,
+  selectNearestCitizenHud,
+  shootCitizenVehicleRig,
+  stepCitizenVehicleRig,
+  stepCitizenWalkerFalls,
+  walkerFallShare,
+  type CitizenVehicleRig,
+  type CitizenWalkerFall,
+  type PendingCitizenImpulse,
+} from './citizen-vehicle-state.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
@@ -85,6 +106,9 @@ export interface CitizenInterruptReport {
   readonly stressHit: number;
   readonly aggressionHit: number;
   readonly damage: number;
+  readonly ivx?: number;
+  readonly ivz?: number;
+  readonly iyr?: number;
 }
 
 export interface CitizenActivity {
@@ -110,7 +134,10 @@ export interface CitizenActivity {
   collectColliders(out: CitizenVehicleCollider[]): void;
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   nearestHudInfo(x: number, z: number): NearbyCitizenHudInfo | null;
-  handleVehicleImpact(citizenId: number, closingSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
+  handleVehicleImpact(citizenId: number, closingSpeed: number, totalMinutes: number, impact?: CitizenVehicleImpact): CitizenInterruptReport | null;
+  drainPendingImpulses(): readonly { readonly citizenId: number; readonly ivx: number; readonly ivz: number; readonly iyr: number }[];
+  applyRemoteImpulse(citizenId: number, ivx: number, ivz: number, iyr: number): boolean;
+  bumpWalkers(carX: number, carZ: number, carVx: number, carVz: number, carYaw: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   checkPlayerBump(carX: number, carZ: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   shootCitizenVehicle(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): {
     readonly citizenId: number;
@@ -123,42 +150,7 @@ export interface CitizenActivity {
   dispose(): void;
 }
 
-export function selectNearestCitizenHud(
-  candidates: readonly {
-    readonly name: string;
-    readonly activity: string;
-    readonly moodTag: CitizenMoodTag;
-    readonly energy: number;
-    readonly stress: number;
-    readonly aggression: number;
-    readonly delayMinutes: number;
-    readonly x: number;
-    readonly z: number;
-  }[],
-  x: number,
-  z: number,
-  maxDistance: number = CLOCK_HUD.inspectDistanceMetres,
-): NearbyCitizenHudInfo | null {
-  let bestDistSq = maxDistance * maxDistance;
-  let best: NearbyCitizenHudInfo | null = null;
-  for (const item of candidates) {
-    const dx = item.x - x;
-    const dz = item.z - z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 >= bestDistSq) continue;
-    bestDistSq = d2;
-    best = {
-      name: item.name,
-      activity: item.activity,
-      moodTag: item.moodTag,
-      energy: item.energy,
-      stress: item.stress,
-      aggression: item.aggression,
-      delayMinutes: item.delayMinutes,
-    };
-  }
-  return best;
-}
+export { selectNearestCitizenHud };
 
 export function buildCitizenActivity(
   world: World,
@@ -174,9 +166,13 @@ export function buildCitizenActivity(
   const parkedCars: ParkedDestinationCar[] = [];
   const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
+  const impulseCooldowns = new Map<number, number>();
+  const pendingImpulses = new Map<number, PendingCitizenImpulse>();
   const evictedDrivers = new Map<number, EvictedCitizenDriver>();
   const knownWrecked = new Set<number>();
-  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false };
+  const vehicleRigs = new Map<number, CitizenVehicleRig>();
+  const walkerFalls = new Map<number, CitizenWalkerFall>();
+  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0 };
   let fleet: FleetView | null = null;
   let disposed = false;
   let online = false;
@@ -257,9 +253,43 @@ export function buildCitizenActivity(
     spawnEvictedCitizenDriver(evictedDrivers, sim.registry, evCfg, id, x, z, yaw);
   };
 
-  const applyImpact = (citizenId: number, closingSpeed: number, totalMinutes: number): CitizenInterruptReport | null => {
-    if (closingSpeed < 1.5 || bumpCooldowns.has(citizenId)) return null;
+  const applyImpact = (
+    citizenId: number,
+    closingSpeed: number,
+    totalMinutes: number,
+    impact?: CitizenVehicleImpact,
+  ): CitizenInterruptReport | null => {
+    const hasImpulse = impact !== undefined && (impact.npcDvx !== 0 || impact.npcDvz !== 0 || impact.npcDyawRate !== 0 || impact.pushX !== 0 || impact.pushZ !== 0);
+    let queuedImp: PendingCitizenImpulse | undefined;
+    if (impact && hasImpulse) {
+      if (online) {
+        applyRemoteCitizenVehicleImpulse(remotes, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
+        queuedImp = queueCitizenImpulse(pendingImpulses, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate);
+      } else {
+        applyCitizenVehicleImpulse(sim, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
+      }
+      const rig = vehicleRigs.get(citizenId);
+      const yaw = online ? remotes.get(citizenId)?.yaw : sim.active.get(citizenId)?.yaw;
+      if (rig && yaw !== undefined && impact.forceB > 0) {
+        dentCitizenVehicleRig(rig, yaw, impact.forceB, impact.hitNx, impact.hitNz, impact.bias);
+      }
+    }
+    if (closingSpeed < 1.5 || bumpCooldowns.has(citizenId)) {
+      if (queuedImp && !impulseCooldowns.has(citizenId)) {
+        pendingImpulses.delete(citizenId);
+        impulseCooldowns.set(citizenId, 0.05);
+        return {
+          citizenId, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0,
+          ivx: queuedImp.ivx, ivz: queuedImp.ivz, iyr: queuedImp.iyr,
+        };
+      }
+      return null;
+    }
     bumpCooldowns.set(citizenId, CITIZEN_VIEW.bumpCooldownSeconds);
+    if (queuedImp) {
+      pendingImpulses.delete(citizenId);
+      impulseCooldowns.set(citizenId, 0.05);
+    }
     const delayMinutes = Math.min(45, Math.round(6 + closingSpeed * 0.9));
     const stressHit = Math.min(35, Math.round(8 + closingSpeed * 0.8));
     const aggressionHit = Math.min(40, Math.round(10 + closingSpeed * 0.95));
@@ -277,13 +307,28 @@ export function buildCitizenActivity(
       } else {
         interruptCitizen(sim, citizenId, delayMinutes, stressHit, aggressionHit, totalMinutes, true);
         const active = sim.active.get(citizenId);
-        if (active && active.inVehicle) {
-          active.speed *= 0.35;
-          active.braking = true;
+        if (active && active.inVehicle && !hasImpulse) {
+          active.vx *= 0.35; active.vz *= 0.35; active.speed *= 0.35; active.braking = true;
         }
       }
     }
-    return { citizenId, delayMinutes, stressHit, aggressionHit, damage };
+    return {
+      citizenId, delayMinutes, stressHit, aggressionHit, damage,
+      ivx: queuedImp?.ivx ?? impact?.npcDvx, ivz: queuedImp?.ivz ?? impact?.npcDvz, iyr: queuedImp?.iyr ?? impact?.npcDyawRate,
+    };
+  };
+
+  const stepVehicleRigFor = (
+    id: number, x: number, z: number, yaw: number, speed: number, longAccel: number, latAccel: number,
+    dt: number, obsX: number, obsZ: number, elapsed: number,
+  ): void => {
+    let rig = vehicleRigs.get(id);
+    if (!rig) {
+      rig = createCitizenVehicleRig(elapsed);
+      vehicleRigs.set(id, rig);
+    }
+    const nearFocus = (x - obsX) ** 2 + (z - obsZ) ** 2 <= CITIZEN_RIG.wheelProbeReachSq;
+    stepCitizenVehicleRig(rig, world, x, z, yaw, speed, longAccel, latAccel, dt, nearFocus, elapsed);
   };
 
   return {
@@ -297,6 +342,10 @@ export function buildCitizenActivity(
       online = next;
       evictedDrivers.clear();
       knownWrecked.clear();
+      vehicleRigs.clear();
+      walkerFalls.clear();
+      impulseCooldowns.clear();
+      pendingImpulses.clear();
       if (online) {
         sim.active.clear();
         sim.activeVehicleIds.clear();
@@ -343,20 +392,34 @@ export function buildCitizenActivity(
         if (next <= 0) bumpCooldowns.delete(id);
         else bumpCooldowns.set(id, next);
       }
+      for (const [id, cd] of impulseCooldowns) {
+        const next = cd - dt;
+        if (next <= 0) impulseCooldowns.delete(id);
+        else impulseCooldowns.set(id, next);
+      }
       stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt);
+      stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt);
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
         stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt);
+        for (const r of remotes.values()) {
+          if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
+        }
+        pruneCitizenVehicleRigs(vehicleRigs, elapsed);
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
         return [];
       }
       const events = stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
       for (const agent of sim.active.values()) {
+        if (agent.inVehicle) {
+          stepVehicleRigFor(agent.id, agent.x, agent.z, agent.yaw, agent.speed, agent.longAccel, agent.latAccel, dt, observerX, observerZ, elapsed);
+        }
         if (agent.wrecked && agent.inVehicle && !knownWrecked.has(agent.id)) {
           knownWrecked.add(agent.id);
           spawnEvictedDriver(agent.id, agent.x, agent.z, agent.yaw);
         }
       }
+      pruneCitizenVehicleRigs(vehicleRigs, elapsed);
       refreshParkedDestinationCars(observerX, observerZ, totalMinutes);
       return events;
     },
@@ -368,8 +431,10 @@ export function buildCitizenActivity(
         for (const r of remotes.values()) {
           if (!r.inVehicle || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
           if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
+          const rig = vehicleRigs.get(r.id);
           vehicleViews.push({
-            x: r.x, y: 0, z: r.z, yaw: r.yaw, pitch: 0, paint: r.paint,
+            structure: rig?.chassis, x: r.x, y: rig ? rig.y : 0, z: r.z, yaw: r.yaw,
+            pitch: rig ? rig.pitch : 0, roll: rig ? rig.roll : 0, steer: r.steer, paint: r.paint,
             strobe: false, dim: r.wrecked, charred: r.wrecked, braking: r.braking,
             exhaust: { key: r, speed: r.wrecked ? 0 : Math.max(r.speed, r.renderSpeed) },
           });
@@ -378,8 +443,10 @@ export function buildCitizenActivity(
         for (const agent of sim.active.values()) {
           if (!agent.inVehicle || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
           if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
+          const rig = vehicleRigs.get(agent.id);
           vehicleViews.push({
-            x: agent.x, y: 0, z: agent.z, yaw: agent.yaw, pitch: 0, paint: agent.profile.paint,
+            structure: rig?.chassis, x: agent.x, y: rig ? rig.y : 0, z: agent.z, yaw: agent.yaw,
+            pitch: rig ? rig.pitch : 0, roll: rig ? rig.roll : 0, steer: agent.steer, paint: agent.profile.paint,
             strobe: false, dim: agent.wrecked, charred: agent.wrecked, braking: agent.braking,
             exhaust: { key: agent, speed: agent.wrecked ? 0 : agent.speed },
           });
@@ -420,13 +487,9 @@ export function buildCitizenActivity(
         const slotKey = keyOffset + id;
         if (inVehicle) {
           if (wrecked || d2 > driverReachSq) return;
-          poseScratch.x = x;
-          poseScratch.y = 0;
-          poseScratch.z = z;
-          poseScratch.yaw = yaw;
-          poseScratch.stride = 0;
-          poseScratch.walking = false;
-          poseScratch.waiting = false;
+          const rig = vehicleRigs.get(id);
+          poseScratch.x = x; poseScratch.y = rig ? rig.y : 0; poseScratch.z = z;
+          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false; poseScratch.fallen = 0;
           offer(poseScratch, seed, 'driver', slotKey);
           return;
         }
@@ -436,24 +499,21 @@ export function buildCitizenActivity(
             ? (profile ? profile.homeFloorY : 0.12)
             : (profile ? profile.workFloorY : 0.06);
           const role = phase === 'at-work' && profile ? profile.workRole : 'street';
-          poseScratch.x = x;
-          poseScratch.y = floorY;
-          poseScratch.z = z;
-          poseScratch.yaw = yaw;
-          poseScratch.stride = 0;
-          poseScratch.walking = false;
-          poseScratch.waiting = true;
+          poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
+          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0;
           offer(poseScratch, seed, role, slotKey);
           return;
         }
         if (d2 > walkerReachSq) return;
-        poseScratch.x = x;
-        poseScratch.y = walkerGroundY(x, z);
-        poseScratch.z = z;
-        poseScratch.yaw = yaw;
-        poseScratch.stride = stride;
-        poseScratch.walking = walking;
-        poseScratch.waiting = !walking;
+        const fall = walkerFalls.get(id);
+        if (fall && fall.down > 0) {
+          poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
+          poseScratch.yaw = fall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
+          poseScratch.fallen = walkerFallShare(fall.down);
+        } else {
+          poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
+          poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0;
+        }
         offer(poseScratch, seed, 'street', slotKey);
       };
       if (online) {
@@ -469,13 +529,15 @@ export function buildCitizenActivity(
       const evBase = keyOffset + sim.registry.citizens.length;
       for (const ev of evictedDrivers.values()) {
         if (distSqToFocus(ev.x, ev.z) > walkerReachSq) continue;
-        poseScratch.x = ev.x;
-        poseScratch.y = walkerGroundY(ev.x, ev.z);
-        poseScratch.z = ev.z;
-        poseScratch.yaw = ev.yaw;
-        poseScratch.stride = ev.stride;
-        poseScratch.walking = ev.walking;
-        poseScratch.waiting = !ev.walking;
+        const fall = walkerFalls.get(-1 - ev.id);
+        if (fall && fall.down > 0) {
+          poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
+          poseScratch.yaw = fall.yaw; poseScratch.stride = ev.stride; poseScratch.walking = false; poseScratch.waiting = false;
+          poseScratch.fallen = walkerFallShare(fall.down);
+        } else {
+          poseScratch.x = ev.x; poseScratch.y = walkerGroundY(ev.x, ev.z); poseScratch.z = ev.z;
+          poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0;
+        }
         offer(poseScratch, ev.seed, 'street', evBase + evIdx);
         evIdx++;
       }
@@ -495,40 +557,33 @@ export function buildCitizenActivity(
     },
     collectColliders(out) {
       let count = 0;
-      const write = (id: number, x: number, z: number, yaw: number, speed: number, wrecked: boolean): void => {
-        const effSpeed = wrecked ? 0 : speed;
-        const vx = Math.sin(yaw) * effSpeed;
-        const vz = Math.cos(yaw) * effSpeed;
+      const write = (id: number, x: number, z: number, yaw: number, vx: number, vz: number, speed: number, wrecked: boolean, movable: boolean): void => {
+        const effSpeed = wrecked ? Math.hypot(vx, vz) : speed;
         const existing = out[count];
         if (existing && existing.id === id) {
-          existing.x = x;
-          existing.z = z;
-          existing.yaw = yaw;
-          existing.vx = vx;
-          existing.vz = vz;
-          existing.speed = effSpeed;
-          existing.wrecked = wrecked;
+          existing.x = x; existing.z = z; existing.yaw = yaw;
+          existing.vx = vx; existing.vz = vz; existing.speed = effSpeed; existing.wrecked = wrecked; existing.movable = movable;
         } else {
-          out[count] = { id, x, z, yaw, vx, vz, speed: effSpeed, wrecked };
+          out[count] = { id, x, z, yaw, vx, vz, speed: effSpeed, wrecked, movable };
         }
         count++;
       };
       if (online) {
         for (const r of remotes.values()) {
           if (!r.inVehicle) continue;
-          write(r.id, r.x, r.z, r.yaw, Math.max(r.speed, r.renderSpeed), r.wrecked);
+          write(r.id, r.x, r.z, r.yaw, r.vx, r.vz, Math.max(r.speed, r.renderSpeed), r.wrecked, true);
         }
       } else {
         for (const agent of sim.active.values()) {
           if (!agent.inVehicle) continue;
-          write(agent.id, agent.x, agent.z, agent.yaw, agent.speed, agent.wrecked);
+          write(agent.id, agent.x, agent.z, agent.yaw, agent.vx, agent.vz, agent.speed, agent.wrecked, true);
         }
       }
       if (hasObserver) {
         const colReachSq = CITIZEN_VIEW.parkedColliderReach * CITIZEN_VIEW.parkedColliderReach;
         for (const p of parkedCars) {
           if ((p.x - lastObserverX) ** 2 + (p.z - lastObserverZ) ** 2 > colReachSq) continue;
-          write(p.citizenId, p.x, p.z, p.yaw, 0, false);
+          write(p.citizenId, p.x, p.z, p.yaw, 0, 0, 0, false, false);
         }
       }
       out.length = count;
@@ -573,47 +628,76 @@ export function buildCitizenActivity(
     nearestHudInfo(x, z) {
       let bestDistSq = CLOCK_HUD.inspectDistanceMetres * CLOCK_HUD.inspectDistanceMetres;
       let best: NearbyCitizenHudInfo | null = null;
+      const consider = (
+        name: string, activity: string, moodTag: CitizenMoodTag, energy: number,
+        stress: number, aggression: number, delayMinutes: number, px: number, pz: number,
+      ): void => {
+        const d2 = (px - x) ** 2 + (pz - z) ** 2;
+        if (d2 >= bestDistSq) return;
+        bestDistSq = d2;
+        best = { name, activity, moodTag, energy, stress, aggression, delayMinutes };
+      };
       if (online) {
         for (const r of remotes.values()) {
           if (r.phase === 'sleeping') continue;
-          const dx = r.x - x;
-          const dz = r.z - z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 >= bestDistSq) continue;
-          bestDistSq = d2;
-          best = {
-            name: sim.registry.citizens[r.id]?.name ?? `Citizen #${r.id}`,
-            activity: r.activityLabel,
-            moodTag: r.moodTag,
-            energy: r.energy,
-            stress: r.stress,
-            aggression: r.aggression,
-            delayMinutes: r.delayMinutes,
-          };
+          consider(sim.registry.citizens[r.id]?.name ?? `Citizen #${r.id}`, r.activityLabel, r.moodTag, r.energy, r.stress, r.aggression, r.delayMinutes, r.x, r.z);
         }
         return best;
       }
       for (const a of sim.active.values()) {
         if (a.phase === 'sleeping') continue;
-        const dx = a.x - x;
-        const dz = a.z - z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= bestDistSq) continue;
-        bestDistSq = d2;
-        best = {
-          name: a.profile.name,
-          activity: a.activityLabel,
-          moodTag: a.moodTag,
-          energy: a.energy,
-          stress: a.stress,
-          aggression: a.aggression,
-          delayMinutes: a.delayMinutes,
-        };
+        consider(a.profile.name, a.activityLabel, a.moodTag, a.energy, a.stress, a.aggression, a.delayMinutes, a.x, a.z);
       }
       return best;
     },
-    handleVehicleImpact(citizenId, closingSpeed, totalMinutes) {
-      return applyImpact(citizenId, closingSpeed, totalMinutes);
+    handleVehicleImpact(citizenId, closingSpeed, totalMinutes, impact) {
+      return applyImpact(citizenId, closingSpeed, totalMinutes, impact);
+    },
+    drainPendingImpulses() {
+      return drainReadyCitizenImpulses(pendingImpulses, impulseCooldowns);
+    },
+    applyRemoteImpulse(citizenId, ivx, ivz, iyr) {
+      const r = remotes.get(citizenId);
+      if (!r) return false;
+      if (r.inVehicle) return applyRemoteCitizenVehicleImpulse(remotes, citizenId, ivx, ivz, iyr);
+      const speed = Math.hypot(ivx, ivz);
+      if (speed < 1.5) return false;
+      return launchCitizenWalkerFall(walkerFalls, citizenId, r.x, walkerGroundY(r.x, r.z), r.z, r.x - ivx * 0.1, r.z - ivz * 0.1, ivx, ivz, speed);
+    },
+    bumpWalkers(carX, carZ, carVx, carVz, carYaw, carSpeed, totalMinutes) {
+      if (carSpeed < 2.2) return null;
+      const checkWalker = (id: number, wx: number, wz: number, isCitizen: boolean): CitizenInterruptReport | null => {
+        if (!overlapsCarWalkerBox(wx, wz, carX, carZ, carYaw)) return null;
+        if (!launchCitizenWalkerFall(walkerFalls, id, wx, walkerGroundY(wx, wz), wz, carX, carZ, carVx, carVz, carSpeed)) return null;
+        if (!isCitizen) return { citizenId: -1, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0 };
+        const delayMinutes = Math.min(45, Math.round(10 + carSpeed * 1.1));
+        const stressHit = Math.min(35, Math.round(14 + carSpeed * 0.9));
+        const aggressionHit = Math.min(40, Math.round(14 + carSpeed));
+        if (!online) interruptCitizen(sim, id, delayMinutes, stressHit, aggressionHit, totalMinutes, true);
+        const fall = walkerFalls.get(id);
+        return {
+          citizenId: id, delayMinutes, stressHit, aggressionHit, damage: 0,
+          ivx: fall?.vx, ivz: fall?.vz, iyr: fall?.spin,
+        };
+      };
+      if (online) {
+        for (const r of remotes.values()) {
+          if (r.inVehicle || isIndoorPhase(r.phase) || r.phase === 'sleeping') continue;
+          const hit = checkWalker(r.id, r.x, r.z, true);
+          if (hit) return hit;
+        }
+      } else {
+        for (const a of sim.active.values()) {
+          if (a.inVehicle || isIndoorPhase(a.phase) || a.phase === 'sleeping') continue;
+          const hit = checkWalker(a.id, a.x, a.z, true);
+          if (hit) return hit;
+        }
+      }
+      for (const ev of evictedDrivers.values()) {
+        const hit = checkWalker(-1 - ev.id, ev.x, ev.z, false);
+        if (hit) return hit;
+      }
+      return null;
     },
     checkPlayerBump(carX, carZ, carSpeed, totalMinutes) {
       if (carSpeed < 2.2) return null;
@@ -664,6 +748,9 @@ export function buildCitizenActivity(
       const hitX = origin.x + dir.x * bestDist;
       const hitY = origin.y + dir.y * bestDist;
       const hitZ = origin.z + dir.z * bestDist;
+      const rig = vehicleRigs.get(hitId);
+      const hitPose = online ? remotes.get(hitId) : sim.active.get(hitId);
+      if (rig && hitPose) shootCitizenVehicleRig(rig, hitPose.x, hitPose.z, hitPose.yaw, hitX, hitY, hitZ, damage);
       if (online) {
         return { citizenId: hitId, x: hitX, y: hitY, z: hitZ, destroyed: false };
       }
@@ -687,6 +774,10 @@ export function buildCitizenActivity(
       disposed = true;
       evictedDrivers.clear();
       knownWrecked.clear();
+      vehicleRigs.clear();
+      walkerFalls.clear();
+      impulseCooldowns.clear();
+      pendingImpulses.clear();
       fleet?.dispose();
     },
   };

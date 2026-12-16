@@ -30,7 +30,27 @@ test('windshield ejection tumbles dynamically, collides with walls, and settles 
 
   let minHeadY = Infinity;
   let maxHeadZ = -Infinity;
+  let maxKneeFlexRad = 0;
+  let minKneeFlexRad = Infinity;
   let torsoAngles = new Set<number>();
+
+  const checkKneeAnatomy = (side: 'L' | 'R') => {
+    const hip = bonePos('DEF-thigh' + side);
+    const knee = bonePos('DEF-shin' + side);
+    const foot = bonePos('DEF-foot' + side);
+    const hipL = bonePos('DEF-thighL');
+    const hipR = bonePos('DEF-thighR');
+    const thighDir = knee.clone().sub(hip).normalize();
+    const shinDir = foot.clone().sub(knee).normalize();
+    const bend = Math.acos(Math.max(-1, Math.min(1, thighDir.dot(shinDir))));
+    const pelvisSide = hipL.clone().sub(hipR).normalize();
+    const kneeFwd = thighDir.clone().cross(pelvisSide).normalize();
+    const forwardHyper = shinDir.dot(kneeFwd);
+    assert.ok(forwardHyper <= 0.16, `knee ${side} hyperextended forward: dot=${forwardHyper.toFixed(3)}`);
+    maxKneeFlexRad = Math.max(maxKneeFlexRad, bend);
+    minKneeFlexRad = Math.min(minKneeFlexRad, bend);
+    assert.ok(bend <= 2.24, `knee ${side} over-flexed past anatomical bound: ${(bend * 180 / Math.PI).toFixed(1)} deg`);
+  };
 
   for (let i = 0; i < 160; i++) {
     if (p.ragdoll) stepPlayerRagdoll(p, world, DT);
@@ -43,6 +63,8 @@ test('windshield ejection tumbles dynamically, collides with walls, and settles 
     const head = bonePos('DEF-head');
     const footL = bonePos('DEF-footL');
     const footR = bonePos('DEF-footR');
+    checkKneeAnatomy('L');
+    checkKneeAnatomy('R');
     minHeadY = Math.min(minHeadY, head.y);
     maxHeadZ = Math.max(maxHeadZ, head.z);
     const upY = head.y - hips.y;
@@ -57,4 +79,5 @@ test('windshield ejection tumbles dynamically, collides with walls, and settles 
   assert.ok(torsoAngles.size >= 4, 'ragdoll torso should articulate dynamically through tumble');
   assert.ok(minHeadY >= -0.02);
   assert.ok(maxHeadZ <= wallZ + 0.16);
+  assert.ok(minKneeFlexRad >= 0.04 && maxKneeFlexRad <= 2.24, `knee flex range out of bounds [${minKneeFlexRad.toFixed(2)}, ${maxKneeFlexRad.toFixed(2)}]`);
 });

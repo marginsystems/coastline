@@ -29,7 +29,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { computeThrowVelocity, createThrowableState, spawnThrowable, stepThrowables, THROWABLE_SIM, type ThrowableState } from './throwables.ts';
 import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
 import { CAR_TUNES, type CarTune, type CarTuneId } from './tuning.ts';
-import { pedestrianBody, resolveCopPedestrianHits, strikeTargetWithVehicle } from './vehicle-impacts.ts';
+import { IMPACT_RULES, resolveCopPedestrianHits, resolveVehicleActorStrikes, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
 import { exitDrivenVehicle } from './jet-flight.ts';
 import { driverSeatWorld, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
@@ -631,16 +631,10 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           dEvt = stepDriftScore(h.drift, { slip: v.car.slip, speed: v.car.speed, onRoad: v.car.onRoad, grounded: !v.air.airborne, impact: v.car.impact }, DT);
           const nearG = garageAt(world.malibu, v.car.x, v.car.z);
           h.garageId = nearG ? nearG.id : null;
-          if (v.car.speed >= 3.6) {
-            for (const t of allCombatTargets()) {
-              const body = pedestrianBody(t.player);
-              if (!body) continue;
-              const dx = body.x - v.car.x, dz = body.z - v.car.z, c = M.cos(v.car.yaw), s = M.sin(v.car.yaw);
-              if (M.hypot(dx, dz) < 2.25 && overlapsVehicleHeight(v.kind, dx * c - dz * s, dx * s + dz * c, body.y - v.air.y, t.player.height)) {
-                strikeTargetWithVehicle(h.id, h.name, 'Malibu Coupe', t, v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.speed, vehicles, loot, elimHandler, events, world);
-                if (mode === 'freeroam') { const ramBot = bots.find((b) => b.id === t.id); if (ramBot) { provokeBot(ramBot, v.car.x, v.car.z); provokeBotsNear(bots, t.player.x, t.player.z, CITY_LOCAL_TUNE.attackProvokeRange); } }
-              }
-            }
+          if (v.car.speed >= IMPACT_RULES.minHitSpeed) {
+            resolveVehicleActorStrikes(h.id, h.name, 'Malibu Coupe', v, allCombatTargets(), vehicles, loot, elimHandler, events, world, (t) => {
+              if (mode === 'freeroam') { const ramBot = bots.find((b) => b.id === t.id); if (ramBot) { provokeBot(ramBot, v.car.x, v.car.z); provokeBotsNear(bots, t.player.x, t.player.z, CITY_LOCAL_TUNE.attackProvokeRange); } }
+            });
             for (let i = builds.pieces.length - 1; i >= 0; i--) {
               const bp = builds.pieces[i];
               if (!bp) continue;
@@ -720,7 +714,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             events.push({ kind: 'throwable-thrown', actorId: bot.id, throwable: decision.kind, x: origin.x, y: origin.y, z: origin.z });
           } : undefined,
         });
-        world.dynamicColliders = [...world.vehicleSurfaces, ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
+        world.dynamicColliders = [...world.vehicleSurfaces.filter((s) => M.hypot(s.vx, s.vz) < IMPACT_RULES.minHitSpeed), ...builds.pieces.map((bp) => buildPieceBox(bp))]; stepPlayerOnFoot(bot.player, bFrame, world, DT, false); world.dynamicColliders = [];
         tryAutoPickups(bot.id, bot.player, bot.inv, events);
         if ((bFrame.b & BTN.SWAP_P) !== 0) swapWeaponSlot(bot.inv);
         if ((bFrame.b & BTN.RELOAD_P) !== 0) startReload(bot.inv);

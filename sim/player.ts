@@ -223,7 +223,7 @@ export function placePlayerOnFoot(p: PlayerState, x: number, y: number, z: numbe
 
 export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: number, duration = 1.35): void {
   if (p.recovery > 0) return;
-  if (p.mode.kind === 'bench') { p.mode = { kind: 'on-foot' }; p.wishing = false; }
+  if (p.mode.kind === 'bench' || p.mode.kind === 'exiting-vehicle') { p.mode = { kind: 'on-foot' }; p.wishing = false; }
   p.platform = undefined;
   p.vx = vx;
   p.vy = vy;

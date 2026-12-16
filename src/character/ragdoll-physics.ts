@@ -16,31 +16,39 @@ export type ObstacleProbe = (x: number, y: number, z: number, radius: number, ig
 const PHYS = {
   substep: 1 / 180,
   maxSubsteps: 10,
-  iterations: 6,
+  iterations: 10,
   gravity: 21,
-  airDrag: 0.4,
+  airDrag: 0.42,
   groundBounce: 0.2,
   groundBounceMinV: 1.8,
-  groundFriction: 0.65,
+  groundFriction: 0.68,
   wallBounce: 0.22,
-  wallFriction: 0.54,
-  spinDragAir: 0.42,
-  spinDragGround: 5.2,
-  pelvisFollow: 32,
-  pelvisFollowGround: 44,
-  maxPelvisDrift: 0.38,
+  wallFriction: 0.56,
+  spinDragAir: 0.55,
+  spinDragGround: 5.8,
+  pelvisFollow: 34,
+  pelvisFollowGround: 46,
+  maxPelvisDrift: 0.34,
   impactDetectDelta: 2.5,
-  braceDuration: 0.3,
-  braceForce: 6.5,
-  minKneeSep: 0.16,
-  minFootSep: 0.12,
+  braceDuration: 0.32,
+  braceForce: 7.2,
+  muscleToneAir: 3.4,
+  muscleToneGround: 1.2,
+  limbRelDampAir: 5.5,
+  limbRelDampGround: 11.0,
+  minKneeFlex: 0.08,
+  maxKneeFlex: 2.22,
+  minElbowFlex: 0.08,
+  maxElbowFlex: 2.38,
+  minKneeSep: 0.17,
+  minFootSep: 0.14,
   minChestElbowSep: 0.2,
   minChestHandSep: 0.22,
   minHeadHandSep: 0.18,
   minPelvisHandSep: 0.2,
-  maxSpineBend: 0.7,
-  maxNeckBend: 0.72,
-  minTorsoSpanRatio: 0.78,
+  maxSpineBend: 0.44,
+  maxNeckBend: 0.46,
+  minTorsoSpanRatio: 0.88,
   floorProbeLift: 0.55,
   maxFloorStep: 0.72,
 } as const;
@@ -175,6 +183,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   const shoulderL = new THREE.Vector3(), shoulderR = new THREE.Vector3();
   const hipL = new THREE.Vector3(), hipR = new THREE.Vector3();
   const delta = new THREE.Vector3(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+  const tmp3 = new THREE.Vector3(), tmp4 = new THREE.Vector3(), poleScratch = new THREE.Vector3();
   const mat = new THREE.Matrix4();
   const qTarget = new THREE.Quaternion(), qCurr = new THREE.Quaternion(), qInv = new THREE.Quaternion();
   const qSpin = new THREE.Quaternion();
@@ -250,36 +259,73 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     }
   }
 
+  function kneeForwardAxis(hip: THREE.Vector3, kneePos: THREE.Vector3, out: THREE.Vector3): boolean {
+    tmp.copy(kneePos).sub(hip);
+    if (tmp.lengthSq() < 1e-6) return false;
+    tmp.normalize();
+    tmp3.copy(pelvisSide).addScaledVector(tmp, -pelvisSide.dot(tmp));
+    if (tmp3.lengthSq() < 1e-5) {
+      tmp3.copy(fwdAxis).cross(tmp);
+      if (tmp3.lengthSq() < 1e-5) return false;
+    }
+    tmp3.normalize();
+    out.crossVectors(tmp, tmp3);
+    if (out.lengthSq() < 1e-5) return false;
+    out.normalize();
+    return true;
+  }
+
+  function elbowFlexAxis(shoulder: THREE.Vector3, elbowPos: THREE.Vector3, sideSign: number, out: THREE.Vector3): boolean {
+    tmp.copy(elbowPos).sub(shoulder);
+    if (tmp.lengthSq() < 1e-6) return false;
+    tmp.normalize();
+    tmp3.copy(fwdAxis).multiplyScalar(0.78).addScaledVector(sideAxis, -sideSign * 0.52).addScaledVector(upAxis, 0.28).normalize();
+    out.copy(tmp3).addScaledVector(tmp, -tmp3.dot(tmp));
+    if (out.lengthSq() < 1e-5) {
+      out.crossVectors(tmp, sideAxis);
+      if (out.lengthSq() < 1e-5) return false;
+    }
+    out.normalize();
+    return true;
+  }
+
   function solveKneeHinge(hip: THREE.Vector3, knee: Node, foot: Node): void {
-    tmp.copy(knee.pos).sub(hip).normalize();
+    if (!kneeForwardAxis(hip, knee.pos, delta)) return;
     tmp2.copy(foot.pos).sub(knee.pos);
     const shinLen = tmp2.length();
     if (shinLen < 1e-5) return;
-    tmp2.multiplyScalar(1 / shinLen);
-    delta.crossVectors(tmp, pelvisSide);
-    if (delta.lengthSq() < 1e-5) return;
-    delta.normalize();
-    const forwardBend = tmp2.dot(delta);
-    if (forwardBend > 0.08) {
-      const pull = (forwardBend - 0.08) * shinLen * 0.72;
-      foot.pos.addScaledVector(delta, -pull);
-      knee.pos.addScaledVector(delta, pull * 0.35);
-    }
+    const along = tmp2.dot(tmp);
+    const back = -tmp2.dot(delta);
+    const lat = clamp(tmp2.dot(tmp3) * 0.06, -shinLen * 0.05, shinLen * 0.05);
+    const flexAngle = clamp(Math.atan2(back, along), PHYS.minKneeFlex, PHYS.maxKneeFlex);
+    tmp4.copy(tmp).multiplyScalar(Math.cos(flexAngle) * shinLen)
+      .addScaledVector(delta, -Math.sin(flexAngle) * shinLen)
+      .addScaledVector(tmp3, lat);
+    const targetLen = tmp4.length();
+    if (targetLen > 1e-5) tmp4.multiplyScalar(shinLen / targetLen);
+    tmp4.sub(tmp2);
+    foot.pos.addScaledVector(tmp4, 0.8);
+    knee.pos.addScaledVector(tmp4, -0.2);
   }
 
   function solveElbowHinge(shoulder: THREE.Vector3, elbow: Node, hand: Node, sideSign: number): void {
-    tmp.copy(elbow.pos).sub(shoulder).normalize();
+    if (!elbowFlexAxis(shoulder, elbow.pos, sideSign, delta)) return;
     tmp2.copy(hand.pos).sub(elbow.pos);
     const foreLen = tmp2.length();
     if (foreLen < 1e-5) return;
-    tmp2.multiplyScalar(1 / foreLen);
-    delta.copy(fwdAxis).addScaledVector(sideAxis, -sideSign * 0.35).normalize();
-    const backBend = -tmp2.dot(delta);
-    if (backBend > 0.22) {
-      const pull = (backBend - 0.22) * foreLen * 0.65;
-      hand.pos.addScaledVector(delta, pull);
-      elbow.pos.addScaledVector(delta, -pull * 0.3);
-    }
+    tmp3.crossVectors(tmp, delta).normalize();
+    const along = tmp2.dot(tmp);
+    const bend = tmp2.dot(delta);
+    const twist = clamp(tmp2.dot(tmp3) * 0.24, -foreLen * 0.22, foreLen * 0.22);
+    const flexAngle = clamp(Math.atan2(bend, along), PHYS.minElbowFlex, PHYS.maxElbowFlex);
+    tmp4.copy(tmp).multiplyScalar(Math.cos(flexAngle) * foreLen)
+      .addScaledVector(delta, Math.sin(flexAngle) * foreLen)
+      .addScaledVector(tmp3, twist);
+    const targetLen = tmp4.length();
+    if (targetLen > 1e-5) tmp4.multiplyScalar(foreLen / targetLen);
+    tmp4.sub(tmp2);
+    hand.pos.addScaledVector(tmp4, 0.78);
+    elbow.pos.addScaledVector(tmp4, -0.22);
   }
 
   function groundAt(ground: GroundProbe | null, x: number, refY: number, z: number, fallback: number): number {
@@ -342,23 +388,23 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       footR.pos.copy(kneeR.pos).addScaledVector(upAxis, -rest.shin * 0.88).addScaledVector(fwdAxis, -rest.shin * 0.34).addScaledVector(sideAxis, -0.05);
 
       const h = PHYS.substep;
-      const tumble = clamp(speed * 0.15, 1.8, 4.4);
+      const tumble = clamp(speed * 0.11, 1.4, 3.2);
       const setVel = (n: Node, vx: number, vy: number, vz: number) => {
         n.prev.set(n.pos.x - vx * h, n.pos.y - vy * h, n.pos.z - vz * h);
         n.contact = false;
       };
       setVel(pelvis, p.vx, p.vy, p.vz);
-      setVel(chestN, p.vx * 1.13 + lx * 0.45, p.vy + tumble * 0.5, p.vz * 1.13 + lz * 0.45);
-      setVel(headN, p.vx * 1.18 + lx * 0.65, p.vy + tumble * 0.74, p.vz * 1.18 + lz * 0.65);
-      setVel(elbowL, p.vx * 1.16 + lx * 1.35, p.vy + tumble * 0.42, p.vz * 1.16 + lz * 1.35);
-      setVel(elbowR, p.vx * 1.1 - lx * 1.15, p.vy + tumble * 0.28, p.vz * 1.1 - lz * 1.15);
-      setVel(handL, p.vx * 1.2 + lx * 1.75, p.vy + tumble * 0.58, p.vz * 1.2 + lz * 1.75);
-      setVel(handR, p.vx * 1.13 - lx * 1.5, p.vy + tumble * 0.38, p.vz * 1.13 - lz * 1.5);
-      setVel(kneeL, p.vx * 0.76 + lx * 0.35, p.vy + tumble * 1.25, p.vz * 0.76 + lz * 0.35);
-      setVel(kneeR, p.vx * 0.7 - lx * 0.3, p.vy + tumble * 1.05, p.vz * 0.7 - lz * 0.3);
-      setVel(footL, p.vx * 0.58 + lx * 0.45, p.vy + tumble * 1.7, p.vz * 0.58 + lz * 0.45);
-      setVel(footR, p.vx * 0.54 - lx * 0.4, p.vy + tumble * 1.48, p.vz * 0.54 - lz * 0.4);
-      torsoSpin = clamp(speed * 0.11, 1.0, 2.5);
+      setVel(chestN, p.vx * 1.07 + lx * 0.35, p.vy + tumble * 0.38, p.vz * 1.07 + lz * 0.35);
+      setVel(headN, p.vx * 1.1 + lx * 0.45, p.vy + tumble * 0.52, p.vz * 1.1 + lz * 0.45);
+      setVel(elbowL, p.vx * 1.08 + lx * 0.85, p.vy + tumble * 0.32, p.vz * 1.08 + lz * 0.85);
+      setVel(elbowR, p.vx * 1.04 - lx * 0.75, p.vy + tumble * 0.22, p.vz * 1.04 - lz * 0.75);
+      setVel(handL, p.vx * 1.1 + lx * 1.05, p.vy + tumble * 0.42, p.vz * 1.1 + lz * 1.05);
+      setVel(handR, p.vx * 1.06 - lx * 0.9, p.vy + tumble * 0.28, p.vz * 1.06 - lz * 0.9);
+      setVel(kneeL, p.vx * 0.88 + lx * 0.25, p.vy + tumble * 0.78, p.vz * 0.88 + lz * 0.25);
+      setVel(kneeR, p.vx * 0.85 - lx * 0.22, p.vy + tumble * 0.65, p.vz * 0.85 - lz * 0.22);
+      setVel(footL, p.vx * 0.82 + lx * 0.32, p.vy + tumble * 1.05, p.vz * 0.82 + lz * 0.32);
+      setVel(footR, p.vx * 0.8 - lx * 0.28, p.vy + tumble * 0.92, p.vz * 0.8 - lz * 0.28);
+      torsoSpin = clamp(speed * 0.085, 0.8, 2.0);
     } else {
       const py = Math.max(p.y + 0.85, baseFloor + 0.55);
       pelvis.pos.set(p.x, py, p.z);
@@ -455,10 +501,19 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
 
         for (let s = 0; s < substeps; s++) {
           const airDamp = Math.exp(-PHYS.airDrag * h);
+          const pvx = (pelvis.pos.x - pelvis.prev.x) * airDamp;
+          const pvy = (pelvis.pos.y - pelvis.prev.y) * airDamp - PHYS.gravity * h * h;
+          const pvz = (pelvis.pos.z - pelvis.prev.z) * airDamp;
+          const relKeep = Math.exp(-(p.grounded ? PHYS.limbRelDampGround : PHYS.limbRelDampAir) * h);
           for (const n of nodes) {
-            const vx = (n.pos.x - n.prev.x) * airDamp;
-            const vy = (n.pos.y - n.prev.y) * airDamp - PHYS.gravity * h * h;
-            const vz = (n.pos.z - n.prev.z) * airDamp;
+            let vx = (n.pos.x - n.prev.x) * airDamp;
+            let vy = (n.pos.y - n.prev.y) * airDamp - PHYS.gravity * h * h;
+            let vz = (n.pos.z - n.prev.z) * airDamp;
+            if (n !== pelvis && n !== chestN) {
+              vx = pvx + (vx - pvx) * relKeep;
+              vy = pvy + (vy - pvy) * relKeep;
+              vz = pvz + (vz - pvz) * relKeep;
+            }
             n.prev.copy(n.pos);
             n.pos.x += vx;
             n.pos.y += vy;
@@ -466,8 +521,19 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
             n.contact = false;
           }
 
+          computeTorsoFrame();
+          updateAnchors();
+          const toneK = (p.grounded ? PHYS.muscleToneGround : PHYS.muscleToneAir) * h * h;
+          tmp.copy(hipL).addScaledVector(upAxis, -rest.thigh * 0.88).addScaledVector(fwdAxis, rest.thigh * 0.38).addScaledVector(pelvisSide, 0.05);
+          kneeL.pos.addScaledVector(delta.copy(tmp).sub(kneeL.pos), toneK);
+          tmp.copy(hipR).addScaledVector(upAxis, -rest.thigh * 0.88).addScaledVector(fwdAxis, rest.thigh * 0.32).addScaledVector(pelvisSide, -0.05);
+          kneeR.pos.addScaledVector(delta.copy(tmp).sub(kneeR.pos), toneK);
+          tmp.copy(kneeL.pos).addScaledVector(upAxis, -rest.shin * 0.86).addScaledVector(fwdAxis, -rest.shin * 0.42);
+          footL.pos.addScaledVector(delta.copy(tmp).sub(footL.pos), toneK * 0.85);
+          tmp.copy(kneeR.pos).addScaledVector(upAxis, -rest.shin * 0.88).addScaledVector(fwdAxis, -rest.shin * 0.36);
+          footR.pos.addScaledVector(delta.copy(tmp).sub(footR.pos), toneK * 0.85);
+
           if (bracing) {
-            computeTorsoFrame();
             const k = PHYS.braceForce * h * h;
             tmp.copy(headN.pos).addScaledVector(fwdAxis, 0.24).addScaledVector(sideAxis, 0.14);
             handL.pos.addScaledVector(delta.copy(tmp).sub(handL.pos), k);
@@ -490,10 +556,10 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
           const drift = delta.length();
           if (drift > PHYS.maxPelvisDrift) {
             const pull = 1 - PHYS.maxPelvisDrift / drift;
-            pelvis.pos.addScaledVector(delta, -pull);
-            pelvis.prev.addScaledVector(delta, -pull);
-            chestN.pos.addScaledVector(delta, -pull * 0.75);
-            chestN.prev.addScaledVector(delta, -pull * 0.75);
+            for (const n of nodes) {
+              n.pos.addScaledVector(delta, -pull);
+              n.prev.addScaledVector(delta, -pull);
+            }
           }
 
           computeTorsoFrame();
@@ -523,10 +589,10 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
             solveAnchorLink(shoulderR, elbowR, rest.upperArm, 1);
             solveLink(elbowL, handL, rest.forearm, 1);
             solveLink(elbowR, handR, rest.forearm, 1);
-            tmp.copy(sideAxis).multiplyScalar(0.55).addScaledVector(fwdAxis, 0.72).addScaledVector(upAxis, -0.35).normalize();
-            clampCone(shoulderL, elbowL, tmp, -0.25);
-            tmp.copy(sideAxis).multiplyScalar(-0.55).addScaledVector(fwdAxis, 0.72).addScaledVector(upAxis, -0.35).normalize();
-            clampCone(shoulderR, elbowR, tmp, -0.25);
+            tmp.copy(sideAxis).multiplyScalar(0.58).addScaledVector(fwdAxis, 0.68).addScaledVector(upAxis, -0.3).normalize();
+            clampCone(shoulderL, elbowL, tmp, 0.05);
+            tmp.copy(sideAxis).multiplyScalar(-0.58).addScaledVector(fwdAxis, 0.68).addScaledVector(upAxis, -0.3).normalize();
+            clampCone(shoulderR, elbowR, tmp, 0.05);
             solveElbowHinge(shoulderL, elbowL, handL, 1);
             solveElbowHinge(shoulderR, elbowR, handR, -1);
 
@@ -534,10 +600,10 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
             solveAnchorLink(hipR, kneeR, rest.thigh, 1);
             solveLink(kneeL, footL, rest.shin, 1);
             solveLink(kneeR, footR, rest.shin, 1);
-            tmp.copy(upAxis).multiplyScalar(-0.82).addScaledVector(fwdAxis, 0.52).addScaledVector(pelvisSide, 0.14).normalize();
-            clampCone(hipL, kneeL, tmp, -0.15);
-            tmp.copy(upAxis).multiplyScalar(-0.82).addScaledVector(fwdAxis, 0.52).addScaledVector(pelvisSide, -0.14).normalize();
-            clampCone(hipR, kneeR, tmp, -0.15);
+            tmp.copy(upAxis).multiplyScalar(-0.76).addScaledVector(fwdAxis, 0.62).addScaledVector(pelvisSide, 0.16).normalize();
+            clampCone(hipL, kneeL, tmp, 0.18);
+            tmp.copy(upAxis).multiplyScalar(-0.76).addScaledVector(fwdAxis, 0.62).addScaledVector(pelvisSide, -0.16).normalize();
+            clampCone(hipR, kneeR, tmp, 0.18);
             solveKneeHinge(hipL, kneeL, footL);
             solveKneeHinge(hipR, kneeR, footR);
 
@@ -636,11 +702,31 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       orientRestBone(headBone, headRestQ, chestN.pos, headN.pos, sideAxis, weight);
 
       if (arms) {
-        twoBoneIK(arms.L, handL.pos, elbowL.pos, weight);
-        twoBoneIK(arms.R, handR.pos, elbowR.pos, weight);
+        if (elbowFlexAxis(shoulderL, elbowL.pos, 1, delta)) {
+          poleScratch.copy(elbowL.pos).addScaledVector(delta, -0.45);
+          twoBoneIK(arms.L, handL.pos, poleScratch, weight);
+        } else {
+          twoBoneIK(arms.L, handL.pos, elbowL.pos, weight);
+        }
+        if (elbowFlexAxis(shoulderR, elbowR.pos, -1, delta)) {
+          poleScratch.copy(elbowR.pos).addScaledVector(delta, -0.45);
+          twoBoneIK(arms.R, handR.pos, poleScratch, weight);
+        } else {
+          twoBoneIK(arms.R, handR.pos, elbowR.pos, weight);
+        }
       }
-      twoBoneIK(legs.L, footL.pos, kneeL.pos, weight);
-      twoBoneIK(legs.R, footR.pos, kneeR.pos, weight);
+      if (kneeForwardAxis(hipL, kneeL.pos, delta)) {
+        poleScratch.copy(kneeL.pos).addScaledVector(delta, 0.45);
+        twoBoneIK(legs.L, footL.pos, poleScratch, weight);
+      } else {
+        twoBoneIK(legs.L, footL.pos, kneeL.pos, weight);
+      }
+      if (kneeForwardAxis(hipR, kneeR.pos, delta)) {
+        poleScratch.copy(kneeR.pos).addScaledVector(delta, 0.45);
+        twoBoneIK(legs.R, footR.pos, poleScratch, weight);
+      } else {
+        twoBoneIK(legs.R, footR.pos, kneeR.pos, weight);
+      }
 
       for (const side of ['L', 'R'] as const) {
         const toe = toes[side];

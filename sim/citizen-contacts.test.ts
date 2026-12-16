@@ -53,6 +53,46 @@ test('resolveCitizenVehicleContacts separates overlapping player car out of NPC 
   assert.ok((impacts[0]?.closingSpeed ?? 0) >= 14.5);
 });
 
+test('resolveCitizenVehicleContacts exchanges two-way momentum and off-center spin with movable NPC sedans', () => {
+  const world = createWorld();
+  const [hero] = spawnVehicles([{ kind: 'coupe', x: 0, z: 0, yaw: 0, paint: 'silver' }], world);
+  assert.ok(hero);
+  hero.car.x = 0.6;
+  hero.car.z = 10;
+  hero.car.yaw = 0;
+  hero.car.vx = 0;
+  hero.car.vz = 16;
+  hero.car.speed = 16;
+  hero.car.forwardSpeed = 16;
+  hero.air.y = 0;
+
+  const npc: CitizenVehicleCollider = {
+    id: 12,
+    x: 0,
+    z: 14.1,
+    yaw: 0,
+    vx: 0,
+    vz: 0,
+    speed: 0,
+    wrecked: false,
+    movable: true,
+  };
+  const impacts: CitizenVehicleImpact[] = [];
+  resolveCitizenVehicleContacts([hero], [npc], (imp) => impacts.push(imp));
+  const specHero = VEHICLES[hero.kind];
+  const specSedan = VEHICLES.sedan;
+  const remaining = obbOverlap(
+    hero.car.x, hero.car.z, hero.car.yaw, specHero.halfWidth, specHero.halfLength,
+    npc.x, npc.z, npc.yaw, specSedan.halfWidth, specSedan.halfLength,
+  );
+  assert.equal(remaining, null);
+  assert.equal(impacts.length, 1);
+  const imp = impacts[0];
+  assert.ok(imp && imp.npcDvz > 5, `expected movable NPC to get knocked forward, got npcDvz=${imp?.npcDvz}`);
+  assert.ok(Math.abs(imp.npcDyawRate) > 0.2, `expected off-center spin torque, got ${imp.npcDyawRate}`);
+  assert.ok(hero.car.vz < 12, `expected player car to lose momentum on crash, got vz=${hero.car.vz}`);
+});
+
 test('computeCitizenCrashDamage returns zero for mild traffic bumps and capped damage for severe crashes', () => {
   assert.equal(computeCitizenCrashDamage(2), 0);
   assert.equal(computeCitizenCrashDamage(8.5), 0);

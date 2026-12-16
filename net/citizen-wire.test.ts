@@ -33,4 +33,17 @@ test('citizen wire parsers validate clock anchors, AOI packets, and interrupts',
   assert.ok(mixed);
   assert.equal(mixed.list.length, 42);
   assert.equal(mixed.list[41]?.[0], 42);
+
+  const extended = parseOwaCitizensPacket({
+    minute: 1051,
+    list: [[9, 6, 12, 34, 0.5, 11.2, 0x112233, 0, 90, 10, 10, 1, 5.4, 9.8, 0.24, 0.42]],
+  });
+  assert.ok(extended);
+  assert.equal(extended.list[0]?.length, 16);
+  assert.equal(extended.list[0]?.[14], 0.24);
+  assert.equal(extended.list[0]?.[15], 0.42);
+
+  const imp = parseCitizenInterruptPayload({ id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 99, ivz: -8.5, iyr: 12 });
+  assert.deepEqual(imp, { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
+  assert.deepEqual(compactCitizenInterruptPayload(imp), { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
 });

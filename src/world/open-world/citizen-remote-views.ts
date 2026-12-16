@@ -4,6 +4,13 @@ import {
   type RemoteInterpSample,
   type RemoteInterpTrack,
 } from '../../../net/remote-interp.ts';
+import { clamp } from '../../../sim/math.ts';
+import {
+  CITIZEN_DRIVE,
+  reconcilePredictiveCitizenVehicle,
+  stepPredictiveCitizenVehicle,
+  type PredictiveVehicleState,
+} from '../../../sim/world/citizen-drive.ts';
 import type { CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
 import { phaseActivityLabel, type DecodedCitizenSnap } from '../../../sim/world/citizen-sync.ts';
 import type { CitizenPhaseKind, CitizenRegistry } from '../../../sim/world/citizens.ts';
@@ -11,12 +18,19 @@ import type { CitizenPhaseKind, CitizenRegistry } from '../../../sim/world/citiz
 export interface RemoteCitizenRender {
   readonly id: number;
   readonly track: RemoteInterpTrack;
+  readonly vehicle: PredictiveVehicleState;
   sample: RemoteInterpSample;
   seq: number;
   phase: CitizenPhaseKind;
   x: number;
   z: number;
   yaw: number;
+  vx: number;
+  vz: number;
+  steer: number;
+  yawRate: number;
+  longAccel: number;
+  latAccel: number;
   speed: number;
   renderSpeed: number;
   paint: number;
@@ -52,6 +66,28 @@ export interface EvictedDriverConfig {
   readonly walkSpeed: number;
   readonly walkSeconds: number;
   readonly lifetimeSeconds: number;
+}
+
+function makePredictiveState(snap: DecodedCitizenSnap, speed: number): PredictiveVehicleState {
+  return {
+    simX: snap.x,
+    simZ: snap.z,
+    simYaw: snap.yaw,
+    errX: 0,
+    errZ: 0,
+    errYaw: 0,
+    vx: snap.vx,
+    vz: snap.vz,
+    speed,
+    steer: snap.steer,
+    yawRate: snap.yawRate,
+    longAccel: 0,
+    latAccel: 0,
+    shoveTimer: 0,
+    localImpulseGrace: 0,
+    braking: snap.braking,
+    wrecked: snap.wrecked,
+  };
 }
 
 export function spawnEvictedCitizenDriver(
@@ -103,6 +139,46 @@ export function stepEvictedCitizenDrivers(
   }
 }
 
+export function applyRemoteCitizenVehicleImpulse(
+  remotes: Map<number, RemoteCitizenRender>,
+  citizenId: number,
+  dvx: number,
+  dvz: number,
+  dyawRate: number,
+  pushX = 0,
+  pushZ = 0,
+): boolean {
+  const r = remotes.get(citizenId);
+  if (!r || !r.inVehicle) return false;
+  const v = r.vehicle;
+  v.simX += pushX;
+  v.simZ += pushZ;
+  let nvx = v.vx + dvx;
+  let nvz = v.vz + dvz;
+  const mag = Math.hypot(nvx, nvz);
+  if (mag > CITIZEN_DRIVE.maxPushSpeed) {
+    const scale = CITIZEN_DRIVE.maxPushSpeed / mag;
+    nvx *= scale;
+    nvz *= scale;
+  }
+  v.vx = nvx;
+  v.vz = nvz;
+  v.speed = Math.min(mag, CITIZEN_DRIVE.maxPushSpeed);
+  v.yawRate = clamp(v.yawRate + dyawRate, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
+  v.shoveTimer = Math.max(v.shoveTimer, CITIZEN_DRIVE.shoveDuration);
+  v.localImpulseGrace = 0.22;
+  v.braking = true;
+  r.x = v.simX + v.errX;
+  r.z = v.simZ + v.errZ;
+  r.vx = v.vx;
+  r.vz = v.vz;
+  r.yawRate = v.yawRate;
+  r.speed = v.speed;
+  r.renderSpeed = v.speed;
+  r.braking = true;
+  return true;
+}
+
 export function upsertRemoteCitizenRender(
   remotes: Map<number, RemoteCitizenRender>,
   knownWrecked: Set<number>,
@@ -131,12 +207,19 @@ export function upsertRemoteCitizenRender(
     remotes.set(snap.id, {
       id: snap.id,
       track: createRemoteInterpTrack(sample),
+      vehicle: makePredictiveState(snap, speed),
       sample,
       seq: 1,
       phase: snap.phase,
       x: snap.x,
       z: snap.z,
       yaw: snap.yaw,
+      vx: snap.vx,
+      vz: snap.vz,
+      steer: snap.steer,
+      yawRate: snap.yawRate,
+      longAccel: 0,
+      latAccel: 0,
       speed,
       renderSpeed: speed,
       paint: snap.paint,
@@ -155,12 +238,34 @@ export function upsertRemoteCitizenRender(
     });
     return;
   }
+  const snapDt = Math.max(0.02, elapsed - existing.lastSeenElapsed);
   const nextSeq = existing.seq + 1;
   existing.seq = nextSeq;
   existing.sample = {
     x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
     seq: nextSeq, serverTimeMs: 0, recvTimeMs,
   };
+  if (snap.inVehicle) {
+    if (existing.inVehicle) {
+      reconcilePredictiveCitizenVehicle(
+        existing.vehicle,
+        snap.x,
+        snap.z,
+        snap.yaw,
+        speed,
+        snap.vx,
+        snap.vz,
+        snap.steer,
+        snap.yawRate,
+        snap.wrecked,
+        snap.braking,
+        snapDt,
+      );
+    } else {
+      const fresh = makePredictiveState(snap, speed);
+      Object.assign(existing.vehicle, fresh);
+    }
+  }
   existing.phase = snap.phase;
   existing.speed = speed;
   existing.paint = snap.paint;
@@ -191,10 +296,26 @@ export function stepRemoteCitizenRenders(
       remoteVehicleIds.delete(id);
       continue;
     }
+    if (r.inVehicle) {
+      const out = stepPredictiveCitizenVehicle(r.vehicle, dt);
+      r.x = out.x;
+      r.z = out.z;
+      r.yaw = out.yaw;
+      r.vx = r.vehicle.vx;
+      r.vz = r.vehicle.vz;
+      r.steer = r.vehicle.steer;
+      r.yawRate = r.vehicle.yawRate;
+      r.longAccel = r.vehicle.longAccel;
+      r.latAccel = r.vehicle.latAccel;
+      r.renderSpeed = r.wrecked ? 0 : out.speed;
+      continue;
+    }
     const out = stepRemoteInterp(r.track, r.sample, nowMs, dt, 0);
     r.x = out.x;
     r.z = out.z;
     r.yaw = out.yaw;
+    r.vx = out.vx;
+    r.vz = out.vz;
     r.renderSpeed = r.wrecked ? 0 : Math.hypot(out.vx, out.vz);
     if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
   }

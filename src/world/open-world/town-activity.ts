@@ -176,7 +176,7 @@ export function buildTownActivity(
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
         const reaction = style === 'driver' ? undefined : impacts.observe(residents.length + key, person, style === 'seated');
-        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, reaction);
+        walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, reaction);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);

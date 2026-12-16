@@ -108,6 +108,7 @@ export interface FleetCar {
   readonly yaw: number;
   readonly pitch: number;
   readonly roll?: number;
+  readonly steer?: number;
   readonly driverDoor?: number;
   readonly passengerDoor?: number;
   readonly paint: number | null;
@@ -421,7 +422,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         if (index === undefined) continue;
         const car = cars[index];
         if (!car) continue;
-        const bodyPitch = car.pitch + (car.braking && !car.dim ? 0.024 : 0);
+        const bodyPitch = car.pitch + (car.braking && !car.dim && car.pitch === 0 ? 0.024 : 0);
         const bodyRoll = car.roll ?? 0;
         const driver = car.driverDoor ?? 0;
         const passenger = car.passengerDoor ?? 0;
@@ -467,7 +468,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           }
           shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
         }
-        wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, car.pitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll);
+        wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, bodyPitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll, car.steer);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
           const pipe = pipes[pipes.length > 1 ? Math.floor(seconds * FLEET_LOOK.pipePulseHz) % pipes.length : 0] ?? fallbackPipe;
           exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed }, pipe);
@@ -535,7 +536,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           if (index === undefined) continue;
           const car = cars[index];
           if (!car) continue;
-          const bodyPitch = car.pitch + (car.braking && !car.dim ? 0.024 : 0);
+          const bodyPitch = car.pitch + (car.braking && !car.dim && car.pitch === 0 ? 0.024 : 0);
           const driver = car.driverDoor ?? 0;
           const passenger = car.passengerDoor ?? 0;
           rotation.setFromEuler(euler.set(bodyPitch, car.yaw, car.roll ?? 0));

@@ -46,6 +46,10 @@ export type EncodedCitizenTuple = readonly [
   number,
   number,
   number,
+  number,
+  number,
+  number,
+  number,
 ];
 
 export interface CitizenSnapInput {
@@ -65,9 +69,18 @@ export interface CitizenSnapInput {
   readonly wrecked: boolean;
   readonly walking: boolean;
   readonly delayMinutes: number;
+  readonly vx?: number;
+  readonly vz?: number;
+  readonly steer?: number;
+  readonly yawRate?: number;
 }
 
-export interface DecodedCitizenSnap extends CitizenSnapInput {}
+export interface DecodedCitizenSnap extends CitizenSnapInput {
+  readonly vx: number;
+  readonly vz: number;
+  readonly steer: number;
+  readonly yawRate: number;
+}
 
 export function phaseActivityLabel(phase: CitizenPhaseKind): string {
   switch (phase) {
@@ -102,6 +115,10 @@ export function encodeCitizenTuple(agent: CitizenSnapInput): EncodedCitizenTuple
   const phaseCode = Math.max(0, PHASE_CODES.indexOf(agent.phase));
   const moodCode = Math.max(0, MOOD_CODES.indexOf(agent.moodTag));
   const flags = (agent.inVehicle ? 1 : 0) | (agent.braking ? 2 : 0) | (agent.wrecked ? 4 : 0) | (agent.walking ? 8 : 0);
+  const vx = agent.vx ?? Math.sin(agent.yaw) * agent.speed;
+  const vz = agent.vz ?? Math.cos(agent.yaw) * agent.speed;
+  const steer = agent.steer ?? 0;
+  const yawRate = agent.yawRate ?? 0;
   return [
     agent.id,
     phaseCode,
@@ -115,6 +132,10 @@ export function encodeCitizenTuple(agent: CitizenSnapInput): EncodedCitizenTuple
     Math.round(agent.stress),
     Math.round(agent.aggression),
     flags | (Math.min(1023, Math.round(agent.delayMinutes)) << 4),
+    round2(vx),
+    round2(vz),
+    round2(steer),
+    round2(yawRate),
   ];
 }
 
@@ -140,6 +161,15 @@ export function decodeCitizenSnapshot(tuple: readonly number[]): DecodedCitizenS
   const phase = PHASE_CODES[phaseCode];
   const moodTag = MOOD_CODES[moodCode];
   if (!phase || !moodTag) return null;
+  const rawVx = tuple[12];
+  const rawVz = tuple[13];
+  const rawSteer = tuple[14];
+  const rawYawRate = tuple[15];
+  const hasKinematics =
+    typeof rawVx === 'number' && Number.isFinite(rawVx) &&
+    typeof rawVz === 'number' && Number.isFinite(rawVz) &&
+    typeof rawSteer === 'number' && Number.isFinite(rawSteer) &&
+    typeof rawYawRate === 'number' && Number.isFinite(rawYawRate);
   return {
     id,
     phase,
@@ -157,5 +187,9 @@ export function decodeCitizenSnapshot(tuple: readonly number[]): DecodedCitizenS
     wrecked: (packed & 4) !== 0,
     walking: (packed & 8) !== 0,
     delayMinutes: packed >> 4,
+    vx: hasKinematics ? rawVx : Math.sin(yaw) * speed,
+    vz: hasKinematics ? rawVz : Math.cos(yaw) * speed,
+    steer: hasKinematics ? rawSteer : 0,
+    yawRate: hasKinematics ? rawYawRate : 0,
   };
 }

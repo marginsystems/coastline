@@ -113,6 +113,7 @@ export interface WalkPoint { readonly x: number; readonly z: number; readonly ne
 export interface PedestrianBody {
   x: number; z: number; y: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
   down: number; grace: number; vx: number; vz: number;
+  vy?: number; groundY?: number;
 }
 
 export interface Pedestrian extends PedestrianBody {
@@ -151,13 +152,35 @@ export function stepPedestrianFall(ped: PedestrianBody, dt: number): boolean {
   ped.waiting = false;
   if (ped.down > 0) {
     ped.down = Math.max(0, ped.down - dt);
-    const decay = Math.exp(-TOWN.fallDamping * dt);
-    ped.vx *= decay;
-    ped.vz *= decay;
+    const floor = ped.groundY ?? 0.02;
+    let vy = ped.vy ?? 0;
+    if (vy !== 0 || ped.y > floor + 1e-3) {
+      vy -= 21 * dt;
+      ped.y += vy * dt;
+      const air = Math.exp(-0.45 * dt);
+      ped.vx *= air;
+      ped.vz *= air;
+      if (ped.y <= floor) {
+        ped.y = floor;
+        if (vy < -2.6) {
+          vy = -vy * 0.24;
+          ped.vx *= 0.55;
+          ped.vz *= 0.55;
+        } else {
+          vy = 0;
+        }
+      }
+      ped.vy = vy;
+    } else {
+      const decay = Math.exp(-TOWN.fallDamping * dt);
+      ped.vx *= decay;
+      ped.vz *= decay;
+    }
     ped.x += ped.vx * dt;
     ped.z += ped.vz * dt;
     return true;
   }
+  ped.vy = 0;
   return false;
 }
 
@@ -209,10 +232,31 @@ export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number
     const fx = Math.sin(car.yaw) * offset, fz = Math.cos(car.yaw) * offset;
     nearest = Math.min(nearest, segmentDistanceSquared(ped.x, ped.z, fromX + fx, fromZ + fz, car.x + fx, car.z + fz));
   }
-  if (nearest > (DRIVE.bodyRadius + TOWN.pedRadius) ** 2) return false;
-  const impulse = Math.min(TOWN.maxImpulse, speed * TOWN.impulseShare);
-  ped.vx = car.vx / speed * impulse;
-  ped.vz = car.vz / speed * impulse;
+  if (nearest > (DRIVE.bodyRadius + TOWN.pedRadius + 0.25) ** 2) return false;
+  const dx = ped.x - car.x;
+  const dz = ped.z - car.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const fdx = car.vx / speed;
+  const fdz = car.vz / speed;
+  const sideSign = (dx * (-fdz) + dz * fdx) >= 0 ? 1 : -1;
+  const outX = dx / d * 0.65 + (-fdz * sideSign) * 0.35;
+  const outZ = dz / d * 0.65 + (fdx * sideSign) * 0.35;
+  const outLen = Math.hypot(outX, outZ) || 1;
+  const sidePush = clamp(speed * 0.32, 2.0, 7.2);
+  let vx = car.vx * 1.15 + (outX / outLen) * sidePush;
+  let vz = car.vz * 1.15 + (outZ / outLen) * sidePush;
+  const mag = Math.hypot(vx, vz);
+  if (mag > 24) {
+    vx *= 24 / mag;
+    vz *= 24 / mag;
+  }
+  ped.groundY = ped.y;
+  ped.x += (outX / outLen) * 0.35;
+  ped.z += (outZ / outLen) * 0.35;
+  ped.y += 0.16;
+  ped.vx = vx;
+  ped.vz = vz;
+  ped.vy = clamp(3.2 + speed * 0.24, 3.6, 8.8);
   ped.down = TOWN.fallSeconds;
   ped.grace = TOWN.fallSeconds + TOWN.recoverGrace;
   car.vx *= 1 - TOWN.carImpactLoss;

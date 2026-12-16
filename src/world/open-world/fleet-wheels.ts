@@ -29,7 +29,7 @@ interface WheelMotion {
 export interface FleetWheelRig {
   readonly wheels: readonly SplitWheel[];
   begin(seconds: number): number;
-  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis, roll?: number): void;
+  updateCar(index: number, key: unknown, x: number, y: number, z: number, yaw: number, pitch: number, speed: number, dt: number, seconds: number, frame?: Chassis, roll?: number, explicitSteer?: number): void;
   finish(shown: number): void;
 }
 
@@ -202,7 +202,7 @@ export function buildWheelRigFromPieces(
       }
       return dt;
     },
-    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds, frame, roll = 0) {
+    updateCar(index, key, x, y, z, yaw, pitch, speed, dt, seconds, frame, roll = 0, explicitSteer) {
       if (wheels.length === 0) return;
       let motion = state.get(key);
       if (!motion) {
@@ -212,8 +212,11 @@ export function buildWheelRigFromPieces(
       const dyaw = wrapAngle(yaw - motion.lastYaw);
       motion.lastYaw = yaw;
       motion.lastSeen = seconds;
-      const targetSteer = dt > 1e-4 && Math.abs(speed) > 0.4 ? clamp((dyaw / dt) * 0.42, -0.45, 0.45) : 0;
-      motion.steer += (targetSteer - motion.steer) * Math.min(1, dt * 10);
+      const targetSteer = explicitSteer !== undefined && Number.isFinite(explicitSteer)
+        ? clamp(explicitSteer, -0.58, 0.58)
+        : (dt > 1e-4 && Math.abs(speed) > 0.4 ? clamp((dyaw / dt) * 0.42, -0.45, 0.45) : 0);
+      const steerRate = explicitSteer !== undefined ? 18 : 10;
+      motion.steer += (targetSteer - motion.steer) * Math.min(1, dt * steerRate);
       if (Math.abs(motion.steer) < 1e-6 && targetSteer === 0) motion.steer = 0;
       const radiusRef = wheels[0]?.radius ?? 0.31;
       motion.spin = wrapAngle(motion.spin + (speed * dt) / radiusRef);

@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Vehicle } from '../sim/vehicles.ts';
 import type { CitizenVehicleBridge } from '../sim/citizen-contacts.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import type { CitizenObstacle } from '../sim/world/citizen-sim.ts';
@@ -30,7 +31,7 @@ export interface LivingCityDeps {
   readonly atmosphere: AtmosphereController;
   readonly net: NetSession;
   readonly audio: LivingCityAudio;
-  readonly sim?: { readonly citizenBridge: CitizenVehicleBridge };
+  readonly sim?: { readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
 }
 
 export interface LivingCityFrame {
@@ -106,9 +107,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   if (sim) {
     sim.citizenBridge.onImpact = (impact) => {
-      const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes);
+      const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes, impact);
       if (!report) return;
-      audio.play('impact', Math.min(0.45, 0.16 + impact.closingSpeed * 0.018));
+      if (impact.closingSpeed >= 1.5) audio.play('impact', Math.min(0.45, 0.16 + impact.closingSpeed * 0.018));
       if (net.state === 'online') {
         net.sendEvent({
           k: 'cit',
@@ -117,6 +118,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           st: report.stressHit,
           ag: report.aggressionHit,
           dmg: report.damage,
+          ivx: report.ivx,
+          ivz: report.ivz,
+          iyr: report.iyr,
         });
       }
     };
@@ -129,6 +133,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     activity.setOnline(true);
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
     syncBridgeColliders();
+  });
+  net.onEvent((_fromId, _fromName, evt) => {
+    if (evt.k === 'cit' && (evt.ivx || evt.ivz || evt.iyr)) {
+      activity.applyRemoteImpulse(evt.id, evt.ivx ?? 0, evt.ivz ?? 0, evt.iyr ?? 0);
+    }
   });
 
   const obstacles: CitizenObstacle[] = [];
@@ -164,6 +173,51 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         WORLD_CLOCK.defaultScale,
       );
       syncBridgeColliders();
+
+      if (isOnline) {
+        for (const imp of activity.drainPendingImpulses()) {
+          net.sendEvent({
+            k: 'cit', id: imp.citizenId, d: 0, st: 0, ag: 0, dmg: 0,
+            ivx: imp.ivx, ivz: imp.ivz, iyr: imp.iyr,
+          });
+        }
+      }
+
+      if (sim?.vehicles) {
+        for (const v of sim.vehicles) {
+          if (v.car.speed < 2.2) continue;
+          if ((v.car.x - frame.focusX) ** 2 + (v.car.z - frame.focusZ) ** 2 > 140 * 140) continue;
+          const walkerHit = activity.bumpWalkers(
+            v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.yaw, v.car.speed, frame.worldTime.totalMinutes,
+          );
+          if (!walkerHit) continue;
+          audio.play('impact', Math.min(0.42, 0.18 + v.car.speed * 0.015));
+          if (isOnline && walkerHit.citizenId >= 0) {
+            net.sendEvent({
+              k: 'cit',
+              id: walkerHit.citizenId,
+              d: walkerHit.delayMinutes,
+              st: walkerHit.stressHit,
+              ag: walkerHit.aggressionHit,
+              dmg: 0,
+              ivx: walkerHit.ivx,
+              ivz: walkerHit.ivz,
+              iyr: walkerHit.iyr,
+            });
+          }
+        }
+      }
+      if (isOnline) {
+        for (const remote of frame.remotes) {
+          if (!remote.driving || remote.speed < 2.2) continue;
+          if ((remote.player.x - frame.focusX) ** 2 + (remote.player.z - frame.focusZ) ** 2 > 140 * 140) continue;
+          const rvx = Math.sin(remote.player.yaw) * remote.speed;
+          const rvz = Math.cos(remote.player.yaw) * remote.speed;
+          activity.bumpWalkers(
+            remote.player.x, remote.player.z, rvx, rvz, remote.player.yaw, remote.speed, frame.worldTime.totalMinutes,
+          );
+        }
+      }
 
       for (const evt of events) {
         if (evt.kind !== 'honk') continue;

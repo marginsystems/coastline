@@ -10,7 +10,7 @@ import {
   isDrivewayCarVisible,
   stepCitizens,
 } from './citizen-sim.ts';
-import { buildCitizenWorld, evaluateCitizen, isWorkDay } from './citizens.ts';
+import { buildCitizenWorld, evaluateCitizen, isWorkDay, sampleRoutePose } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { townCrossings } from './town.ts';
 import { buildWorld } from './world.ts';
@@ -187,16 +187,25 @@ test('trailing commuter matches moving lead car pace smoothly without slamming t
   assert.ok(leadRoute && leadRoute.totalMetres > 80);
   const leadS = 50;
   const trailS = 39;
+  const leadPose = sampleRoutePose(leadRoute, leadS, 1);
+  const trailPose = sampleRoutePose(leadRoute, trailS, 1);
   lead.phase = 'driving-to-work';
   lead.inVehicle = true;
   lead.routeId = leadRoute.id;
   lead.routeDirection = 1;
   lead.routeS = leadS;
+  lead.x = leadPose.x;
+  lead.z = leadPose.z;
+  lead.yaw = leadPose.yaw;
   lead.speed = 8;
+  lead.vx = Math.sin(leadPose.yaw) * 8;
+  lead.vz = Math.cos(leadPose.yaw) * 8;
   const trailProfile = lead.id === b.id ? a : b;
   const pLead = { x: leadRoute.xs[0] ?? 0, z: leadRoute.zs[0] ?? 0 };
   sim.active.set(trailProfile.id, {
-    ...lead, id: trailProfile.id, profile: trailProfile, routeS: trailS, speed: 12,
+    ...lead, id: trailProfile.id, profile: trailProfile, routeS: trailS,
+    x: trailPose.x, z: trailPose.z, yaw: trailPose.yaw, speed: 12,
+    vx: Math.sin(trailPose.yaw) * 12, vz: Math.cos(trailPose.yaw) * 12,
   });
   sim.activeVehicleIds.add(trailProfile.id);
   const trail = sim.active.get(trailProfile.id);
@@ -205,6 +214,8 @@ test('trailing commuter matches moving lead car pace smoothly without slamming t
   for (let i = 0; i < 40; i++) {
     stepCitizens(sim, world, startMin + i * 0.05, 11 + i * 0.05, 0.05, [{ x: lead.x, z: lead.z }, pLead], [], 60);
     lead.speed = 8;
+    lead.vx = Math.sin(lead.yaw) * 8;
+    lead.vz = Math.cos(lead.yaw) * 8;
     if (i > 10) minTrailSpeed = Math.min(minTrailSpeed, trail.speed);
   }
   assert.ok(minTrailSpeed > 3.5, `expected smooth speed match without full stop, minTrailSpeed=${minTrailSpeed.toFixed(2)}`);

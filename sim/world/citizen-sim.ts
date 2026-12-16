@@ -27,6 +27,10 @@ export { decodeCitizenSnapshot, type DecodedCitizenSnap, type EncodedCitizenTupl
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
 import { townCrossings, type Crossing } from './town.ts';
 import {
+  applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
+  stepCitizenManeuverDrive, stepCitizenVehicleDrive, stepWreckedCitizenVehicle,
+} from './citizen-drive.ts';
+import {
   buildVehicleSpatialGrid, CITIZEN_TRAFFIC, evaluateTrafficAhead, isSignalRedAhead,
   stepBypassOffset, type VehicleSpatialGrid,
 } from './citizen-traffic.ts';
@@ -68,7 +72,14 @@ export interface MaterializedCitizen {
   x: number;
   z: number;
   yaw: number;
+  vx: number;
+  vz: number;
   speed: number;
+  yawRate: number;
+  steer: number;
+  longAccel: number;
+  latAccel: number;
+  shoveTimer: number;
   inVehicle: boolean;
   indoor: boolean;
   braking: boolean;
@@ -312,7 +323,9 @@ function promoteNearby(
 
     const agent: MaterializedCitizen = {
       id: item.id, profile, phase: item.state.phase, tripKind: item.state.tripKind,
-      x: spawnX, z: spawnZ, yaw: spawnYaw, speed: item.state.speed,
+      x: spawnX, z: spawnZ, yaw: spawnYaw,
+      vx: M.sin(spawnYaw) * item.state.speed, vz: M.cos(spawnYaw) * item.state.speed,
+      speed: item.state.speed, yawRate: 0, steer: 0, longAccel: 0, latAccel: 0, shoveTimer: 0,
       inVehicle: isVeh, indoor: item.state.indoor, braking: false, wrecked: false,
       integrity: CITIZEN_SIM.vehicleMaxHp, routeId: item.state.routeId, routeS: spawnS,
       routeDirection: item.state.routeDirection, transitionProgress: item.state.progress,
@@ -369,8 +382,14 @@ function stepActiveAgent(
   if (agent.hornCooldown > 0) agent.hornCooldown = Math.max(0, agent.hornCooldown - dt);
 
   if (agent.wrecked) {
-    agent.speed = 0;
-    agent.braking = true;
+    if (agent.inVehicle) stepWreckedCitizenVehicle(agent, dt, world);
+    else {
+      agent.speed = 0;
+      agent.vx = 0;
+      agent.vz = 0;
+      agent.yawRate = 0;
+      agent.braking = true;
+    }
     agent.walking = false;
     agent.wreckAgeSeconds += dt;
     return;
@@ -380,17 +399,13 @@ function stepActiveAgent(
     const route = agent.routeId !== null ? sim.registry.routes[agent.routeId] : undefined;
     if (!route) return;
     const desiredSpeed = CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
+    const cornerLimit = computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed);
     const block = evaluateTrafficAhead(agent, desiredSpeed, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, obstacles, sim.active, vehicleGrid);
     const redLight = !block.blocked && isSignalRedAhead(agent, sim.crossings, elapsedSeconds);
-    const targetSpeed = redLight ? 0 : Math.min(desiredSpeed, block.speedLimit);
+    const targetSpeed = redLight ? 0 : Math.min(desiredSpeed, cornerLimit, block.speedLimit);
 
-    if (targetSpeed < agent.speed) {
-      agent.speed = Math.max(targetSpeed, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
-      agent.braking = agent.speed - targetSpeed > 0.6 || targetSpeed < 0.4;
-    } else {
-      agent.speed = Math.min(targetSpeed, agent.speed + CITIZEN_SIM.vehicleAccel * dt);
-      agent.braking = false;
-    }
+    agent.bypassOffset = stepBypassOffset(agent.bypassOffset, block.wantBypass, dt);
+    stepCitizenVehicleDrive(agent, route, targetSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world);
 
     if (block.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
       agent.blockedSeconds += dt;
@@ -416,15 +431,6 @@ function stepActiveAgent(
       agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
     }
 
-    agent.bypassOffset = stepBypassOffset(agent.bypassOffset, block.wantBypass, dt);
-    agent.routeS = clamp(agent.routeS + agent.speed * dt * agent.routeDirection, 0, route.totalMetres);
-    const pose = sampleRoutePose(route, agent.routeS, agent.routeDirection);
-    const rx = -M.cos(pose.yaw);
-    const rz = M.sin(pose.yaw);
-    agent.x = pose.x + rx * agent.bypassOffset;
-    agent.z = pose.z + rz * agent.bypassOffset;
-    agent.yaw = dampAngle(agent.yaw, pose.yaw, 9, dt);
-
     const reachedEnd = agent.routeDirection === 1 ? agent.routeS >= route.totalMetres - 2.5 : agent.routeS <= 2.5;
     if (reachedEnd) {
       if (agent.phase === 'driving-home' || agent.phase === 'driving-from-leisure') {
@@ -445,6 +451,10 @@ function stepActiveAgent(
     const span = Math.max(3.5, M.hypot(ep.endX - ep.startX, ep.endZ - ep.startZ));
     const block = evaluateTrafficAhead(agent, CITIZENS.drivewaySpeedMs, 6, CITIZEN_SIM.vehicleBrake, obstacles, sim.active, vehicleGrid);
     const targetSpeed = block.blocked ? 0 : Math.min(CITIZENS.drivewaySpeedMs, block.speedLimit);
+    if (agent.shoveTimer > 0.05) {
+      stepCitizenManeuverDrive(agent, agent.x, agent.z, agent.yaw, dt, world);
+      return;
+    }
     if (targetSpeed < agent.speed) {
       agent.speed = Math.max(targetSpeed, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
       agent.braking = agent.speed - targetSpeed > 0.3 || targetSpeed < 0.3;
@@ -459,15 +469,26 @@ function stepActiveAgent(
         agent.hornCooldown = aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
         events.push({ kind: 'honk', citizenId: agent.id, x: agent.x, z: agent.z, aggressive });
       }
-      if (agent.speed <= 0.05) return;
+      if (agent.speed <= 0.05) {
+        stepCitizenManeuverDrive(agent, agent.x, agent.z, agent.yaw, dt, world);
+        return;
+      }
     } else agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
 
-    agent.transitionProgress = clamp(agent.transitionProgress + (agent.speed * dt) / span, 0, 1);
-    agent.x = lerp(ep.startX, ep.endX, agent.transitionProgress);
-    agent.z = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
-    const moveYaw = headingToPoint(ep.startX, ep.startZ, ep.endX, ep.endZ, ep.finalYaw);
-    const targetYaw = ep.pullingIntoStall ? (agent.transitionProgress > 0.65 ? ep.finalYaw : moveYaw) : ep.finalYaw;
-    agent.yaw = dampAngle(agent.yaw, targetYaw, 6, dt);
+    const curTargetX = lerp(ep.startX, ep.endX, agent.transitionProgress);
+    const curTargetZ = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
+    const offPath = M.hypot(curTargetX - agent.x, curTargetZ - agent.z);
+    if (offPath < 1.2) {
+      agent.transitionProgress = clamp(agent.transitionProgress + (agent.speed * dt) / span, 0, 1);
+    }
+    const nextX = lerp(ep.startX, ep.endX, agent.transitionProgress);
+    const nextZ = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
+    const moveYaw = offPath >= 1.2
+      ? headingToPoint(agent.x, agent.z, nextX, nextZ, ep.finalYaw)
+      : headingToPoint(ep.startX, ep.startZ, ep.endX, ep.endZ, ep.finalYaw);
+    const targetYaw = ep.pullingIntoStall ? (agent.transitionProgress > 0.65 && offPath < 1.2 ? ep.finalYaw : moveYaw) : ep.finalYaw;
+    const nextYaw = dampAngle(agent.yaw, targetYaw, 6, dt);
+    stepCitizenManeuverDrive(agent, nextX, nextZ, nextYaw, dt, world);
 
     if (agent.transitionProgress >= 1) {
       completeManeuverPhase(
@@ -477,6 +498,10 @@ function stepActiveAgent(
         sim.activeVehicleIds,
         phaseActivityLabel,
       );
+      agent.vx = M.sin(agent.yaw) * agent.speed;
+      agent.vz = M.cos(agent.yaw) * agent.speed;
+      agent.yawRate = 0;
+      agent.steer = 0;
     }
     return;
   }
@@ -566,6 +591,11 @@ function stepActiveAgent(
       agent.z = fresh.z;
       agent.yaw = fresh.yaw;
       agent.speed = fresh.speed;
+      agent.vx = M.sin(fresh.yaw) * fresh.speed;
+      agent.vz = M.cos(fresh.yaw) * fresh.speed;
+      agent.yawRate = 0;
+      agent.steer = 0;
+      agent.shoveTimer = 0;
       agent.walking = !fresh.inVehicle && !fresh.indoor;
     }
     if (prevPhase === 'at-work' && (fresh.phase === 'walking-to-lunch' || fresh.phase === 'walking-from-work')) {
@@ -631,6 +661,7 @@ export function stepCitizens(
       agent.unobservedSeconds = 0;
     }
   }
+  resolveCitizenToCitizenContacts(sim.active, buildVehicleSpatialGrid(sim.active));
 
   for (const id of toDemote) {
     const agent = sim.active.get(id);
@@ -670,6 +701,21 @@ export function interruptCitizen(
   if (agent) syncAgentMoodFields(agent, mem);
 }
 
+export function applyCitizenVehicleImpulse(
+  sim: CitizenSim,
+  citizenId: number,
+  dvx: number,
+  dvz: number,
+  dyawRate: number,
+  pushX = 0,
+  pushZ = 0,
+): boolean {
+  const agent = sim.active.get(citizenId);
+  if (!agent || !agent.inVehicle) return false;
+  applyCitizenImpulseToBody(agent, dvx, dvz, dyawRate, pushX, pushZ);
+  return true;
+}
+
 export function damageCitizenVehicle(
   sim: CitizenSim,
   citizenId: number,
@@ -681,6 +727,8 @@ export function damageCitizenVehicle(
   if (!agent || !agent.inVehicle) return null;
   const prev = agent.integrity;
   agent.integrity = Math.max(0, prev - Math.max(0, damage));
+  agent.vx *= 0.6;
+  agent.vz *= 0.6;
   agent.speed *= 0.6;
   agent.braking = true;
   const destroyed = prev > 0 && agent.integrity <= 0;
@@ -735,6 +783,7 @@ export function encodeCitizenSnapshots(
       paint: agent.profile.paint, moodTag: agent.moodTag, energy: agent.energy, stress: agent.stress,
       aggression: agent.aggression, inVehicle: agent.inVehicle, braking: agent.braking, wrecked: agent.wrecked,
       walking: agent.walking, delayMinutes: agent.delayMinutes,
+      vx: agent.vx, vz: agent.vz, steer: agent.steer, yawRate: agent.yawRate,
     }));
   }
   return out;

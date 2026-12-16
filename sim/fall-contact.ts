@@ -9,7 +9,7 @@ const FALL = {
   radius: 0.39, flightRadius: 0.57, height: 0.79, clearance: 0.032,
   spacing: 0.135, restitution: 0.29, impactSpin: 0.72, sideDrag: 0.17,
   groundReach: 0.105, rail: 0.24, movingLimit: 55, impactLift: 0.085, maxLift: 2.6,
-  sourceLimit: 0.38, sourceMargin: 0.64, noseRise: 0.23,
+  sourceLimit: 0.5, sourceMargin: 0.64, noseRise: 0.23,
 } as const;
 
 function deflect(p: PlayerState, rd: RagdollState, hit: Push, vx = 0, vz = 0) {

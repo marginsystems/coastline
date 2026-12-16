@@ -94,7 +94,7 @@ export type OwaGameEvent =
   | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
   | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
   | { readonly k: 'prop'; readonly p: readonly number[] }
-  | { readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number };
+  | { readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
 
 export interface OwaWorldBaseline {
   readonly layout: string;

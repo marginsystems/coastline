@@ -9,6 +9,7 @@ import type { LootState } from './loot.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
 import { createPlayerState, MOVE, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
 import type { Rng } from './rng.ts';
+import { IMPACT_RULES } from './vehicle-impacts.ts';
 import { carLocalToWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import type { Cop, Police } from './world/police.ts';
@@ -164,7 +165,7 @@ export function createPatrols(world: World, police: Police) {
         const lateral = !returning && engage && !clear && gap < PATROL.approach ? actor.side > 0 ? BTN.LEFT : BTN.RIGHT : 0;
         const bits = (stride ? BTN.FWD : 0) | lateral | (clear ? BTN.ADS : 0);
         p.walking = returning && gap < PATROL.stepAside;
-        world.dynamicColliders = world.vehicleSurfaces;
+        world.dynamicColliders = world.vehicleSurfaces.filter((s) => M.hypot(s.vx, s.vz) < IMPACT_RULES.minHitSpeed);
         stepPlayerOnFoot(p, { b: bits, yaw: facing, pitch }, world, DT, false);
         world.dynamicColliders = [];
         actor.pause = Math.max(0, actor.pause - DT);
