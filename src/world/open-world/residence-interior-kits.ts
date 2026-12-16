@@ -171,8 +171,15 @@ export function furnishMainFloor(
       }
       for (const side of [-1, 1]) {
         for (const cu of [-0.45, 0.45]) {
-          put('matte', dinU + cu, floorY + 0.44, dinW + side * 0.72, 0.42, 0.06, 0.4, KIT.woodLight);
-          put('matte', dinU + cu, floorY + 0.72, dinW + side * 0.9, 0.4, 0.5, 0.06, KIT.woodDark);
+          const seatU = dinU + cu;
+          const seatW = dinW + side * 0.72;
+          put('matte', seatU, floorY + 0.44, seatW, 0.42, 0.06, 0.4, KIT.woodLight);
+          put('matte', seatU, floorY + 0.72, dinW + side * 0.9, 0.4, 0.5, 0.06, KIT.woodDark);
+          for (const lu of [-0.16, 0.16]) {
+            for (const lw of [-0.15, 0.15]) {
+              put('matte', seatU + lu, floorY + 0.21, seatW + lw, 0.04, 0.42, 0.04, KIT.woodDark);
+            }
+          }
         }
       }
     }

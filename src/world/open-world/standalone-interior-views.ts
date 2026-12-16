@@ -370,7 +370,18 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
       place(matte, counterU, 0.54, 0.05, 3.6, 1.0, 0.88, STANDALONE_LOOK.cafeCounter);
       place(matte, counterU, 1.07, 0.05, 3.74, 0.07, 0.96, STANDALONE_LOOK.brickTrim);
       place(metal, counterU - 0.85, 1.34, -0.05, 0.72, 0.48, 0.44, STANDALONE_LOOK.lightSteel);
-      place(glass, counterU + 0.65, 1.28, 0.18, 1.28, 0.36, 0.42, 0x98b7bd);
+      const caseU = counterU + 0.65;
+      const caseV = 0.18;
+      const caseW = 1.28;
+      const caseH = 0.36;
+      const caseD = 0.42;
+      const caseBaseY = 1.105;
+      place(glass, caseU, caseBaseY + caseH * 0.5, caseV + caseD * 0.48, caseW, caseH, 0.02, 0x98b7bd);
+      place(glass, caseU, caseBaseY + caseH, caseV, caseW, 0.02, caseD, 0x98b7bd);
+      for (const su of [-caseW * 0.49, caseW * 0.49]) {
+        place(metal, caseU + su, caseBaseY + caseH * 0.5, caseV + caseD * 0.48, 0.026, caseH, 0.026, STANDALONE_LOOK.lightSteel);
+        place(metal, caseU + su, caseBaseY + caseH * 0.5, caseV - caseD * 0.48, 0.026, caseH, 0.026, STANDALONE_LOOK.lightSteel);
+      }
       place(matte, counterU + 0.65, 1.18, 0.18, 1.1, 0.12, 0.28, 0xc98c4b);
       place(matte, counterU, 2.05, backZ + 0.14, 2.8, 0.85, 0.06, 0x242928);
       for (let slat = -3; slat <= 3; slat++) {

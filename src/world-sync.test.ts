@@ -301,3 +301,24 @@ test('interior props sync live across peers, enforce sender reach and skip bound
   syncC.step();
   assert.equal(outC.sent.length, 0, 'late-joiner baseline interior props must never echo');
 });
+
+test('applyServerProp animates authoritative server door swings without echoing prop events back', () => {
+  const world = buildWorld(MALIBU);
+  const out = fakeNet('online');
+  const sync = createWorldSync(world, out.net);
+  const door = world.doors.defs.find((d) => d.kind === 'hinged');
+  assert.ok(door);
+
+  assert.equal(sync.applyServerProp({ c: 'door', i: door.id, open: true, revision: 1 }, false), true);
+  assert.equal(world.doors.states[door.id]?.targetOpen, true);
+  assert.equal(world.doors.states[door.id]?.open, 0);
+  for (let i = 0; i < 60; i++) stepDoors(world.doors, DT);
+  assert.equal(world.doors.states[door.id]?.open, 1);
+  sync.step();
+  assert.equal(out.sent.length, 0, 'server-authoritative citizen doors must not echo back to server');
+
+  assert.equal(sync.applyServerProp({ c: 'door', i: door.id, open: false, revision: 2 }, false), true);
+  assert.equal(world.doors.states[door.id]?.targetOpen, false);
+  sync.step();
+  assert.equal(out.sent.length, 0);
+});

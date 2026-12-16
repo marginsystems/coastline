@@ -39,7 +39,7 @@ const RES_VIEW = {
   lampWarm: 0xffe4b8,
   lampCool: 0xeaf6ff,
   elevLed: 0x64f0b4,
-  maxMatte: 7600,
+  maxMatte: 8400,
   maxMetal: 1500,
   maxLamps: 720,
 } as const;

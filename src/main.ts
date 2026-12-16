@@ -391,7 +391,8 @@ async function boot(): Promise<void> {
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
-  const livingCity = createLivingCitySession({ openWorld, stage, hudRoot, atmosphere, net, audio, sim });
+  const worldSync = createWorldSync(sim.world.malibu, net);
+  const livingCity = createLivingCitySession({ openWorld, stage, hudRoot, atmosphere, net, audio, sim, onServerDoor: (door) => { worldSync.applyServerProp({ c: 'door', i: door.id, open: door.open, revision: door.revision }, false); } });
   window.addEventListener('pagehide', () => livingCity.dispose(), { once: true });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,
@@ -401,7 +402,6 @@ async function boot(): Promise<void> {
     onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
     onShotConvoy: worldEvents.handlePlayerShot, onShotCitizenVehicle: livingCity.handlePlayerVehicleShot, onThrowableConvoy: worldEvents.handleThrowableDetonate,
   };
-  const worldSync = createWorldSync(sim.world.malibu, net);
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop' ? worldSync.handleEvent(evt, net.lastReported(fromId)) : pvp.handleRemoteEvent(fromId, fromName, evt, latestRemotes));
   net.onWorld((world) => worldSync.handleBaseline(world));
 

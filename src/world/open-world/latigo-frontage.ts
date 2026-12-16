@@ -107,7 +107,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
   returnSign.rotation.y = Math.PI / 2;
   group.add(plate, returnSign);
   group.add(batch(trim, COFFEE_LIGHT_LAYOUT.frame, true));
-  const glass = interiorGlass(F.glass, 0.2);
+  const glass = interiorGlass(F.glass, 0.2, THREE.DoubleSide);
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(4.84, 1.94), glass);
   pane.position.set(-1.98, 1.77, 0.025);
   const lamp = interiorLamp(F.warm, 0.85);
