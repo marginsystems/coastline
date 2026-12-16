@@ -336,7 +336,11 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     }
 
     const labelQueue: { readonly text: string; readonly x: number; readonly y: number; readonly r: number; readonly highlight: boolean; readonly rank: number }[] = [];
-    const taken: LabelBox[] = [];
+    const frame = canvas.getBoundingClientRect();
+    const taken: LabelBox[] = [controlsBar, compass, cursorTag, hintBar]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ left: r.left - frame.left, top: r.top - frame.top, right: r.right - frame.left, bottom: r.bottom - frame.top }));
     for (const poi of pois) {
       if (!matchesMapFilter(poi.kind, activeFilter)) continue;
       const pt = worldToMapPixel(poi.x, poi.z, view);
