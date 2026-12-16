@@ -8,6 +8,7 @@ import { knockLoose, LOOSE_PROPS } from '../sim/world/loose-props.ts';
 import { DT } from '../sim/clock.ts';
 import { buildWorld, stepBreakableProps } from '../sim/world/world.ts';
 import { stepDoors, toggleDoor } from '../sim/world/doors.ts';
+import { damageInteriorProp, nudgeInteriorProps, stepInteriorProps } from '../sim/world/interior-props.ts';
 import { createLampFall } from '../sim/world/lamp-fall.ts';
 import { MALIBU } from '../sim/world/malibu.ts';
 import { encodePropState, PROP_SYNC, propLayout, readPropStates } from '../sim/world/prop-sync.ts';
@@ -261,4 +262,42 @@ test('doors sync live across peers, enforce sender reach and revision skip bound
   assert.equal(syncB.handleEvent(closeEvent, door), true);
   assert.equal(a.doors.states[door.id]?.targetOpen, false);
   assert.equal(b.doors.states[door.id]?.revision, 2);
+});
+
+test('interior props sync live across peers, enforce sender reach and skip bounds, and snap on late join without echo', () => {
+  const a = buildWorld(MALIBU), b = buildWorld(MALIBU), c = buildWorld(MALIBU);
+  const outA = fakeNet('online'), outB = fakeNet('online'), outC = fakeNet('online');
+  const syncA = createWorldSync(a, outA.net);
+  const syncB = createWorldSync(b, outB.net);
+  const syncC = createWorldSync(c, outC.net);
+  const crate = a.interiorProps.defs.find((d) => d.behavior === 'movable');
+  const drum = a.interiorProps.defs.find((d) => d.behavior === 'explosive');
+  assert.ok(crate && drum);
+
+  assert.equal(nudgeInteriorProps(a.interiorProps, crate.spawnX - 0.5, crate.floorY, crate.spawnZ, 4.5, 0, 0.38, 1.78), true);
+  syncA.step();
+  const launchEvent = outA.sent.find((e) => e.k === 'prop' && e.p[1] === crate.id);
+  assert.ok(launchEvent && launchEvent.k === 'prop');
+  const sender = { x: crate.spawnX, z: crate.spawnZ };
+  assert.equal(syncB.handleEvent(launchEvent, { x: crate.spawnX + WORLD_SYNC.senderReach + 5, z: crate.spawnZ }), false);
+  const skipped = launchEvent.p.slice();
+  skipped[9] = (PROP_SYNC.maxSkip + 2) * 4;
+  assert.equal(syncB.handleEvent({ k: 'prop', p: skipped }, sender), false);
+
+  assert.equal(syncB.handleEvent(launchEvent, sender), true);
+  assert.equal(syncB.handleEvent(launchEvent, sender), false);
+  for (let i = 0; i < 180; i++) {
+    stepInteriorProps(a.interiorProps, () => null, DT, []);
+    stepInteriorProps(b.interiorProps, () => null, DT, []);
+  }
+  syncB.step();
+  assert.equal(outB.sent.length, 0, 'remote interior prop settling must not echo');
+
+  assert.equal(damageInteriorProp(a.interiorProps, drum.id, 100, 1, 0, 0, 1).detonated, true);
+  const baselineProps = readPropStates(a).map(encodePropState);
+  assert.ok(syncC.handleBaseline({ layout: propLayout(a), props: baselineProps }) >= 2);
+  assert.equal(c.interiorProps.states[drum.id]?.exploded, true);
+  assert.equal(c.interiorProps.states[crate.id]?.replicated, true);
+  syncC.step();
+  assert.equal(outC.sent.length, 0, 'late-joiner baseline interior props must never echo');
 });

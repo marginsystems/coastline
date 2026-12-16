@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { buildWorld, type World } from './world.ts';
 import { applyDoorSync, cloneDoorRegistry, shatterDoor, toggleDoor } from './doors.ts';
 import { shatterInteriorGlass } from './interior-glass.ts';
+import { damageInteriorProp, nudgeInteriorProps, stepInteriorProps } from './interior-props.ts';
 import { createLampFall } from './lamp-fall.ts';
 import { knockLoose } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
@@ -213,5 +214,79 @@ test('toggled and shattered doors encode cleanly, reject invalid or elevator pay
   assert.equal(trackerB.apply(glassDecoded, false), true);
   assert.equal(trackerB.apply(glassDecoded, false), false);
   assert.equal(b.interiorGlass.broken[0], 1);
+  assert.deepEqual(trackerB.changes(), []);
+});
+
+test('interior props encode into 10-number tuples, validate bounds, replicate launch and settle without echo, and reject un-exploding', () => {
+  const a = buildWorld(MALIBU);
+  const b = buildWorld(MALIBU);
+  const crate = a.interiorProps.defs.find((d) => d.behavior === 'movable');
+  const drum = a.interiorProps.defs.find((d) => d.behavior === 'explosive');
+  assert.ok(crate && drum);
+
+  const ipropCode = PROP_CLASSES.indexOf('iprop');
+  assert.equal(decodePropState(b, [ipropCode, crate.id, crate.spawnX, crate.floorY, crate.spawnZ, 0, 0, 0, 0, 2]), null, 'non-explosive prop must reject exploded flag');
+  assert.equal(decodePropState(b, [ipropCode, crate.id, crate.spawnX, crate.floorY, crate.spawnZ, 0, 0, 0, 0, 3]), null, 'invalid status bits must be rejected');
+  assert.equal(decodePropState(b, [ipropCode, a.interiorProps.defs.length, 0, 0, 0, 0, 0, 0, 0, 0]), null);
+  assert.equal(decodePropState(b, [ipropCode, crate.id, 0, 0, 0, 0, 0, 0, 0]), null);
+
+  const clamped = decodePropState(b, [ipropCode, crate.id, crate.spawnX + 999, crate.floorY + 50, crate.spawnZ, 0, 999, 999, 0, 0]);
+  assert.ok(clamped && clamped.c === 'iprop');
+  assert.ok(Math.hypot(clamped.x - crate.spawnX, clamped.z - crate.spawnZ) <= PROP_SYNC.reach + 1e-6);
+  assert.ok(clamped.y <= crate.floorY + 3.5 + 1e-6);
+  assert.ok(Math.hypot(clamped.vx, clamped.vz) <= PROP_SYNC.maxLaunch + 1e-6);
+
+  const trackerA = createPropTracker(a);
+  const trackerB = createPropTracker(b);
+  assert.equal(nudgeInteriorProps(a.interiorProps, crate.spawnX - 0.5, crate.floorY, crate.spawnZ, 4.0, 0, 0.38, 1.78), true);
+  const launch = trackerA.changes().find((c) => c.c === 'iprop' && c.i === crate.id);
+  assert.ok(launch && launch.c === 'iprop');
+  const launchRow = encodePropState(launch);
+  assert.equal(launchRow.length, 10);
+  const decodedLaunch = decodePropState(b, launchRow);
+  assert.ok(decodedLaunch && decodedLaunch.c === 'iprop');
+  assert.equal(trackerB.apply(decodedLaunch, false), true);
+  assert.equal(trackerB.apply(decodedLaunch, false), false);
+  assert.deepEqual(trackerB.changes(), []);
+
+  for (let i = 0; i < 240; i++) stepInteriorProps(a.interiorProps, () => null, 1 / 60, []);
+  const settled = trackerA.changes().find((c) => c.c === 'iprop' && c.i === crate.id);
+  assert.ok(settled && settled.c === 'iprop' && settled.vx === 0 && settled.vz === 0);
+  const decodedSettle = decodePropState(b, encodePropState(settled));
+  assert.ok(decodedSettle);
+  assert.equal(trackerB.apply(decodedSettle, false), true);
+  assert.deepEqual(trackerB.changes(), []);
+
+  const boom = damageInteriorProp(a.interiorProps, drum.id, 100, 1, 0, 0, 1);
+  assert.equal(boom.detonated, true);
+  const boomChange = trackerA.changes().find((c) => c.c === 'iprop' && c.i === drum.id);
+  assert.ok(boomChange && boomChange.c === 'iprop' && boomChange.exploded === true);
+  const decodedBoom = decodePropState(b, encodePropState(boomChange));
+  assert.ok(decodedBoom);
+  assert.equal(trackerB.apply(decodedBoom, false), true);
+  assert.equal(b.interiorProps.states[drum.id]?.exploded, true);
+  assert.equal(
+    trackerB.apply({ c: 'iprop', i: drum.id, x: drum.spawnX, y: drum.floorY, z: drum.spawnZ, yaw: 0, vx: 0, vy: 0, vz: 0, broken: false, exploded: false, revision: boomChange.revision + 1 }, false),
+    false,
+    'exploded prop must never un-explode',
+  );
+  const crateSt = a.interiorProps.states[crate.id];
+  assert.ok(crateSt);
+  crateSt.revision = PROP_SYNC.maxRevision;
+  assert.equal(damageInteriorProp(a.interiorProps, crate.id, 10, 1, 0, 0, 1).hit, true);
+  assert.equal(crateSt.revision, PROP_SYNC.maxRevision, 'local revision must stay capped at PROP_SYNC.maxRevision');
+  const cappedRow = encodePropState({ c: 'iprop', i: crate.id, x: crateSt.x, y: crateSt.y, z: crateSt.z, yaw: 0, vx: 0, vy: 0, vz: 0, broken: false, exploded: false, revision: PROP_SYNC.maxRevision + 5 });
+  assert.ok(decodePropState(b, cappedRow) !== null, 'encoded iprop must remain decodable at revision cap');
+  assert.equal(
+    trackerB.apply({ c: 'iprop', i: crate.id, x: crate.spawnX, y: crate.floorY, z: crate.spawnZ, yaw: 0, vx: 0, vy: 0, vz: 0, broken: false, exploded: false, revision: PROP_SYNC.maxRevision }, false),
+    false,
+    'remote updates at exact maxRevision cap must be rejected so local mutations keep headroom',
+  );
+
+  const vase = a.interiorProps.defs.find((d) => d.behavior === 'fragile');
+  assert.ok(vase);
+  assert.equal(trackerB.apply({ c: 'iprop', i: vase.id, x: vase.spawnX, y: vase.floorY, z: vase.spawnZ, yaw: 0, vx: 0, vy: 0, vz: 0, broken: true, exploded: false, revision: 1 }, false), true);
+  assert.equal(trackerB.apply({ c: 'iprop', i: vase.id, x: vase.spawnX + 0.1, y: vase.floorY, z: vase.spawnZ, yaw: 0, vx: 0, vy: 0, vz: 0, broken: false, exploded: false, revision: 2 }, false), true);
+  assert.equal(b.interiorProps.states[vase.id]?.broken, true, 'broken fragile prop must stay broken across higher-revision updates');
   assert.deepEqual(trackerB.changes(), []);
 });

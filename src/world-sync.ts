@@ -42,7 +42,7 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
       const state = decodePropState(world, event.p);
       const anchor = state && propAnchor(world, state);
       if (!state || !anchor || Math.hypot(anchor.x - sender.x, anchor.z - sender.z) > WORLD_SYNC.senderReach) return false;
-      if (state.c === 'loose' || state.c === 'released' || state.c === 'door') {
+      if (state.c === 'loose' || state.c === 'released' || state.c === 'door' || state.c === 'iprop') {
         const current = motionRevision(world, state);
         if (state.revision - current > PROP_SYNC.maxSkip) return false;
         if (state.c !== 'door' && Math.hypot(anchor.x - state.x, anchor.z - state.z) > PROP_SYNC.senderReach) return false;

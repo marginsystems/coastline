@@ -1,8 +1,10 @@
 import { breakParameters, detach, fixtureAt } from './detached.ts';
 import { applyDoorSync } from './doors.ts';
 import { shatterInteriorGlass } from './interior-glass.ts';
+import { applyInteriorPropSync, interiorPropResting } from './interior-prop-collide.ts';
 import { supportLoose } from './loose-contact.ts';
 import { M } from '../dmath.ts';
+import { wrapAngle } from '../math.ts';
 import { looseResting, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
 import type { StreetObstacle } from './street-scenery.ts';
 import type { TownLamp } from './town-fixtures.ts';
@@ -23,7 +25,7 @@ export const PROP_SYNC = {
   senderReach: 60,
 } as const;
 
-export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'retired', 'loose', 'released', 'door', 'glass'] as const;
+export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'retired', 'loose', 'released', 'door', 'glass', 'iprop'] as const;
 
 export type PropClass = typeof PROP_CLASSES[number];
 
@@ -33,6 +35,12 @@ export type PropState =
   | { readonly c: 'sign' | 'barrel' | 'hydrant'; readonly i: number; readonly x: number; readonly z: number; readonly t: number }
   | { readonly c: 'door'; readonly i: number; readonly open: boolean; readonly shattered?: boolean; readonly revision: number }
   | { readonly c: 'glass'; readonly i: number }
+  | {
+      readonly c: 'iprop'; readonly i: number;
+      readonly x: number; readonly y: number; readonly z: number; readonly yaw: number;
+      readonly vx: number; readonly vy: number; readonly vz: number;
+      readonly broken: boolean; readonly exploded: boolean; readonly revision: number;
+    }
   | (({ readonly c: 'loose' } | { readonly c: 'released'; readonly impact: number }) & {
       readonly i: number; readonly x: number; readonly z: number; readonly yaw: number;
       readonly vx: number; readonly vz: number; readonly spin: number; readonly fallX: number; readonly fallZ: number;
@@ -63,6 +71,7 @@ function propIndex(world: World): PropIndex {
     ...Array.from(counts, ([kind, n]) => `${kind}${n}`),
     `door${world.doors.defs.length}`,
     `glass${world.interiorGlass.panes.length}`,
+    `iprop${world.interiorProps.defs.length}`,
   ].join('.');
   const built: PropIndex = { obstacleIds, lampIds, layout };
   indexes.set(world, built);
@@ -142,6 +151,17 @@ export function readPropStates(world: World): PropState[] {
   for (const i of world.interiorGlass.brokenIds) {
     if (world.interiorGlass.panes[i]) out.push({ c: 'glass', i });
   }
+  for (const i of world.interiorProps.touchedIds) {
+    const def = world.interiorProps.defs[i];
+    const st = world.interiorProps.states[i];
+    if (!def || !st || st.revision <= 0) continue;
+    out.push({
+      c: 'iprop', i,
+      x: st.x, y: st.y, z: st.z, yaw: wrapAngle(st.yaw),
+      vx: st.vx, vy: st.vy, vz: st.vz,
+      broken: st.broken, exploded: st.exploded, revision: st.revision,
+    });
+  }
   return out;
 }
 
@@ -153,6 +173,7 @@ export function propAnchor(world: World, state: PropState): { readonly x: number
   if (state.c === 'lamp') return world.lampPosts[state.i] ?? null;
   if (state.c === 'door') return world.doors.defs[state.i] ?? null;
   if (state.c === 'glass') return world.interiorGlass.panes[state.i] ?? null;
+  if (state.c === 'iprop') return world.interiorProps.states[state.i] ?? null;
   if (state.c === 'released') {
     const source = fixtureAt(world, state.i);
     if (!source) return null;
@@ -170,6 +191,7 @@ function knockable(obstacle: StreetObstacle | undefined): Knockable | null {
 
 export function motionRevision(world: World, state: PropState): number {
   if (state.c === 'door') return world.doors.states[state.i]?.revision ?? 0;
+  if (state.c === 'iprop') return world.interiorProps.states[state.i]?.revision ?? 0;
   const source = state.c === 'released' && fixtureAt(world, state.i);
   const body = source ? world.released.get(source) : knockable(world.scenery.obstacles[state.i]);
   return body ? world.looseMotions.get(body)?.revision ?? 0 : 0;
@@ -232,6 +254,7 @@ function placeProp(world: World, state: PropState, settling?: WeakSet<object>): 
 export function applyPropState(world: World, state: PropState, snap = false): boolean {
   if (state.c === 'door') return applyDoorSync(world.doors, state.i, state.open, state.revision, snap, Boolean(state.shattered));
   if (state.c === 'glass') return shatterInteriorGlass(world.interiorGlass, state.i);
+  if (state.c === 'iprop') return applyInteriorPropSync(world.interiorProps, state.i, state, snap);
   return placeProp(world, state) !== null;
 }
 
@@ -239,6 +262,11 @@ export function encodePropState(s: PropState): number[] {
   const code = PROP_CLASSES.indexOf(s.c);
   if (s.c === 'door') return [code, s.i, s.shattered ? 2 : s.open ? 1 : 0, s.revision];
   if (s.c === 'glass') return [code, s.i];
+  if (s.c === 'iprop') {
+    const rev = Math.min(PROP_SYNC.maxRevision, Math.max(1, Math.floor(s.revision)));
+    const flags = (rev - 1) * 4 + (s.exploded ? 2 : s.broken ? 1 : 0);
+    return [code, s.i, fin(s.x), fin(s.y), fin(s.z), fin(wrapAngle(s.yaw)), fin(s.vx), fin(s.vy), fin(s.vz), flags];
+  }
   if (s.c === 'lamp') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.t)];
   if (s.c === 'mast') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.twist), fin(s.t)];
   if (s.c === 'loose' || s.c === 'released') return [code, s.i, fin(s.x), fin(s.z), fin(s.c === 'released' ? s.impact : s.yaw), fin(s.vx), fin(s.vz), fin(s.spin), fin(s.fallX), fin(s.fallZ), 2 * (s.revision - 1) + Number(s.topples), fin(s.t)];
@@ -273,6 +301,38 @@ export function decodePropState(world: World, raw: unknown): PropState | null {
   }
   if (c === 'glass') {
     return nums.length === 2 && world.interiorGlass.panes[i] ? { c, i } : null;
+  }
+  if (c === 'iprop') {
+    const def = world.interiorProps.defs[i];
+    const flags = at(9);
+    if (nums.length !== 10 || !def || !Number.isSafeInteger(flags) || flags < 0 || flags >= PROP_SYNC.maxRevision * 4) return null;
+    const status = flags % 4;
+    if (status > 2) return null;
+    const exploded = status === 2;
+    const broken = status >= 1;
+    if (exploded && def.behavior !== 'explosive') return null;
+    const revision = 1 + Math.floor(flags / 4);
+    const dx = at(2) - def.spawnX;
+    const dz = at(4) - def.spawnZ;
+    const away = M.hypot(dx, dz);
+    const limit = Math.min(PROP_SYNC.reach * revision, PROP_SYNC.worldReach);
+    const keep = away > limit ? limit / away : 1;
+    const hSpeed = M.hypot(at(6), at(8));
+    const slow = hSpeed > PROP_SYNC.maxLaunch ? PROP_SYNC.maxLaunch / hSpeed : 1;
+    return {
+      c,
+      i,
+      x: def.spawnX + dx * keep,
+      y: clamp(at(3), def.floorY, def.floorY + 3.5),
+      z: def.spawnZ + dz * keep,
+      yaw: wrapAngle(at(5)),
+      vx: exploded ? 0 : at(6) * slow,
+      vy: exploded ? 0 : clamp(at(7), -20, 20),
+      vz: exploded ? 0 : at(8) * slow,
+      broken,
+      exploded,
+      revision,
+    };
   }
   const t = clamp(nums[nums.length - 1] ?? 0, 0, PROP_SYNC.maxSeconds);
   if (c === 'lamp' ? i >= world.lampPosts.length : c === 'released' ? !fixtureAt(world, i) : !world.scenery.obstacles[i]) return null;
@@ -323,7 +383,10 @@ export function createPropTracker(world: World): PropTracker {
   const seen = new Map<object, object>();
   const seenDoors = new Map<number, number>();
   const seenGlass = new Set<number>(world.interiorGlass.brokenIds);
+  const seenIprops = new Map<number, number>();
   const doorStamp = (revision: number, open: boolean, shattered?: boolean): number => revision * 4 + (shattered ? 2 : open ? 1 : 0);
+  const ipropStamp = (revision: number, broken: boolean, exploded: boolean, resting: boolean): number =>
+    revision * 8 + (exploded ? 4 : broken ? 2 : 0) + (resting ? 1 : 0);
   const local = new WeakSet<LooseMotion>();
   const settling = new WeakSet<object>();
   for (const entry of propEntries(world)) seen.set(entry.prop, entry.fall);
@@ -334,8 +397,15 @@ export function createPropTracker(world: World): PropTracker {
       seenDoors.set(i, doorStamp(state.revision, state.targetOpen, state.shattered));
     }
   }
+  for (const i of world.interiorProps.touchedIds) {
+    const st = world.interiorProps.states[i];
+    if (st && st.revision > 0) {
+      seenIprops.set(i, ipropStamp(st.revision, st.broken, st.exploded, interiorPropResting(st)));
+    }
+  }
   let seenDoorRevisionVersion = world.doors.revisionVersion;
   let seenGlassVersion = world.interiorGlass.version;
+  let seenIpropRevisionVersion = world.interiorProps.revisionVersion;
   return {
     changes() {
       const fresh: PropState[] = [];
@@ -370,6 +440,23 @@ export function createPropTracker(world: World): PropTracker {
           fresh.push({ c: 'glass', i });
         }
       }
+      if (world.interiorProps.revisionVersion !== seenIpropRevisionVersion) {
+        seenIpropRevisionVersion = world.interiorProps.revisionVersion;
+        for (const i of world.interiorProps.touchedIds) {
+          const def = world.interiorProps.defs[i];
+          const st = world.interiorProps.states[i];
+          if (!def || !st || st.revision <= 0 || st.replicated) continue;
+          const stamp = ipropStamp(st.revision, st.broken, st.exploded, interiorPropResting(st));
+          if (seenIprops.get(i) === stamp) continue;
+          seenIprops.set(i, stamp);
+          fresh.push({
+            c: 'iprop', i,
+            x: st.x, y: st.y, z: st.z, yaw: wrapAngle(st.yaw),
+            vx: st.vx, vy: st.vy, vz: st.vz,
+            broken: st.broken, exploded: st.exploded, revision: st.revision,
+          });
+        }
+      }
       return fresh;
     },
     apply(state, snap = false) {
@@ -381,6 +468,14 @@ export function createPropTracker(world: World): PropTracker {
       if (state.c === 'glass') {
         const applied = shatterInteriorGlass(world.interiorGlass, state.i);
         if (applied) seenGlass.add(state.i);
+        return applied;
+      }
+      if (state.c === 'iprop') {
+        const applied = applyInteriorPropSync(world.interiorProps, state.i, state, snap);
+        if (applied) {
+          const st = world.interiorProps.states[state.i];
+          if (st) seenIprops.set(state.i, ipropStamp(st.revision, st.broken, st.exploded, interiorPropResting(st)));
+        }
         return applied;
       }
       const placed = placeProp(world, state, settling);

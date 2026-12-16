@@ -2,6 +2,8 @@ import { M } from '../dmath.ts';
 import type { SimEvent } from '../combat.ts';
 import { clamp } from '../math.ts';
 import type { Vec3 } from '../vec.ts';
+import { resolveInteriorPropCollisions } from './interior-prop-collide.ts';
+export { applyInteriorPropSync, interiorPropResting, nudgeInteriorPropsByVehicle, type InteriorPropSyncPayload } from './interior-prop-collide.ts';
 
 export type InteriorPropKind =
   | 'fuel-drum'
@@ -39,6 +41,7 @@ export interface InteriorPropSpec {
 }
 
 export const INTERIOR_PROP_CELL = 24;
+export const INTERIOR_PROP_MAX_REVISION = 1_000_000;
 
 export const INTERIOR_PROP_BLAST = {
   vehicleDamage: 180,
@@ -102,6 +105,8 @@ export interface InteriorPropState {
   attackerId: number;
   cellKey: number;
   active: boolean;
+  revision: number;
+  replicated: boolean;
 }
 
 export interface InteriorPropRegistry {
@@ -109,7 +114,9 @@ export interface InteriorPropRegistry {
   readonly states: InteriorPropState[];
   readonly cells: Map<number, number[]>;
   readonly activeIds: Set<number>;
+  readonly touchedIds: Set<number>;
   version: number;
+  revisionVersion: number;
 }
 
 export interface InteriorPropHit {
@@ -159,11 +166,11 @@ export type PropWallPush = (
   height: number,
 ) => { readonly x: number; readonly z: number; readonly nx: number; readonly nz: number } | null;
 
-function cellCoord(v: number): number {
+export function interiorPropCellCoord(v: number): number {
   return Math.floor(v / INTERIOR_PROP_CELL);
 }
 
-function cellKeyOf(cx: number, cz: number): number {
+export function interiorPropCellKey(cx: number, cz: number): number {
   return (cx + 1024) * 2048 + (cz + 1024);
 }
 
@@ -176,8 +183,8 @@ function insertCell(cells: Map<number, number[]>, key: number, id: number): void
   bucket.push(id);
 }
 
-function moveCell(registry: InteriorPropRegistry, id: number, state: InteriorPropState): void {
-  const nextKey = cellKeyOf(cellCoord(state.x), cellCoord(state.z));
+export function moveInteriorPropCell(registry: InteriorPropRegistry, id: number, state: InteriorPropState): void {
+  const nextKey = interiorPropCellKey(interiorPropCellCoord(state.x), interiorPropCellCoord(state.z));
   if (nextKey === state.cellKey) return;
   const oldBucket = registry.cells.get(state.cellKey);
   if (oldBucket) {
@@ -191,11 +198,18 @@ function moveCell(registry: InteriorPropRegistry, id: number, state: InteriorPro
   insertCell(registry.cells, nextKey, id);
 }
 
-function activateProp(registry: InteriorPropRegistry, id: number, state: InteriorPropState): void {
+export function activateInteriorProp(registry: InteriorPropRegistry, id: number, state: InteriorPropState): void {
   if (!state.active) {
     state.active = true;
     registry.activeIds.add(id);
   }
+}
+
+export function markInteriorPropRevision(registry: InteriorPropRegistry, id: number, state: InteriorPropState): void {
+  state.revision = Math.min(INTERIOR_PROP_MAX_REVISION, state.revision + 1);
+  state.replicated = false;
+  registry.touchedIds.add(id);
+  registry.revisionVersion++;
 }
 
 function spinSign(id: number): number {
@@ -215,7 +229,7 @@ export function createInteriorPropRegistry(items: readonly InteriorPropPlacement
   for (const item of items) {
     const spec = INTERIOR_PROP_SPECS[item.kind];
     const id = defs.length;
-    const key = cellKeyOf(cellCoord(item.x), cellCoord(item.z));
+    const key = interiorPropCellKey(interiorPropCellCoord(item.x), interiorPropCellCoord(item.z));
     defs.push({
       id,
       kind: item.kind,
@@ -252,6 +266,8 @@ export function createInteriorPropRegistry(items: readonly InteriorPropPlacement
       attackerId: 0,
       cellKey: key,
       active: false,
+      revision: 0,
+      replicated: false,
     });
     insertCell(cells, key, id);
   }
@@ -261,7 +277,9 @@ export function createInteriorPropRegistry(items: readonly InteriorPropPlacement
     states,
     cells,
     activeIds: new Set<number>(),
+    touchedIds: new Set<number>(),
     version: 1,
+    revisionVersion: 0,
   };
 }
 
@@ -326,11 +344,11 @@ export function rayHitInteriorProp(
     if (dist > bestT + INTERIOR_PROP_CELL) break;
     const sx = origin.x + dir.x * dist;
     const sz = origin.z + dir.z * dist;
-    const cx = cellCoord(sx);
-    const cz = cellCoord(sz);
+    const cx = interiorPropCellCoord(sx);
+    const cz = interiorPropCellCoord(sz);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
-        const key = cellKeyOf(cx + dx, cz + dz);
+        const key = interiorPropCellKey(cx + dx, cz + dz);
         if (seenCells.has(key)) continue;
         seenCells.add(key);
         const bucket = registry.cells.get(key);
@@ -400,6 +418,7 @@ export function damageInteriorProp(
       st.vz = 0;
       st.active = false;
       registry.activeIds.delete(id);
+      markInteriorPropRevision(registry, id, st);
       registry.version++;
       return { hit: true, shattered: true, detonated: true, kind: def.kind, behavior: def.behavior, x: st.x, y: centerY, z: st.z };
     }
@@ -411,7 +430,8 @@ export function damageInteriorProp(
     if (st.integrity <= def.maxIntegrity * 0.55 && st.fuse <= 0) {
       st.fuse = 0.22;
     }
-    activateProp(registry, id, st);
+    activateInteriorProp(registry, id, st);
+    markInteriorPropRevision(registry, id, st);
     registry.version++;
     return { hit: true, shattered: false, detonated: false, kind: def.kind, behavior: def.behavior, x: st.x, y: centerY, z: st.z };
   }
@@ -428,7 +448,8 @@ export function damageInteriorProp(
       st.pitch = 0.45 * spinSign(id);
       st.roll = 0.35;
     }
-    activateProp(registry, id, st);
+    activateInteriorProp(registry, id, st);
+    markInteriorPropRevision(registry, id, st);
     registry.version++;
     return { hit: true, shattered, detonated: false, kind: def.kind, behavior: def.behavior, x: st.x, y: centerY, z: st.z };
   }
@@ -440,7 +461,8 @@ export function damageInteriorProp(
   st.vYaw += spinSign(id) * clamp(push * 0.9, 1.8, 7.5);
   st.vPitch += (dirZ * push) * 0.38;
   st.vRoll -= (dirX * push) * 0.38;
-  activateProp(registry, id, st);
+  activateInteriorProp(registry, id, st);
+  markInteriorPropRevision(registry, id, st);
   registry.version++;
   return { hit: true, shattered: false, detonated: false, kind: def.kind, behavior: def.behavior, x: st.x, y: centerY, z: st.z };
 }
@@ -458,13 +480,13 @@ export function nudgeInteriorProps(
   if (registry.defs.length === 0) return false;
   const speed = M.hypot(vx, vz);
   if (speed < 0.25) return false;
-  const cx = cellCoord(x);
-  const cz = cellCoord(z);
+  const cx = interiorPropCellCoord(x);
+  const cz = interiorPropCellCoord(z);
   const toMove: { readonly id: number; readonly st: InteriorPropState }[] = [];
 
   for (let dx = -1; dx <= 1; dx++) {
     for (let dz = -1; dz <= 1; dz++) {
-      const bucket = registry.cells.get(cellKeyOf(cx + dx, cz + dz));
+      const bucket = registry.cells.get(interiorPropCellKey(cx + dx, cz + dz));
       if (!bucket) continue;
       for (const id of bucket) {
         const def = registry.defs[id];
@@ -490,84 +512,14 @@ export function nudgeInteriorProps(
         st.vz = nz * kick + vz * 0.35;
         st.vy = Math.max(st.vy, def.behavior === 'movable' ? Math.min(0.55, speed * 0.14) : 0.2);
         st.vYaw += spinSign(id) * clamp(kick * 0.85, 1.0, 5.4);
-        activateProp(registry, id, st);
+        const wasActive = st.active;
+        activateInteriorProp(registry, id, st);
+        if (!wasActive || st.replicated) markInteriorPropRevision(registry, id, st);
         toMove.push({ id, st });
       }
     }
   }
-  for (const item of toMove) moveCell(registry, item.id, item.st);
-  if (toMove.length > 0) registry.version++;
-  return toMove.length > 0;
-}
-
-export function nudgeInteriorPropsByVehicle(
-  registry: InteriorPropRegistry,
-  x: number,
-  y: number,
-  z: number,
-  vx: number,
-  vz: number,
-  vehicleRadius: number,
-  vehicleHeight: number,
-  attackerId: number | null,
-): boolean {
-  if (registry.defs.length === 0) return false;
-  const speed = M.hypot(vx, vz);
-  if (speed < 0.4) return false;
-  const cx = cellCoord(x);
-  const cz = cellCoord(z);
-  const toMove: { readonly id: number; readonly st: InteriorPropState }[] = [];
-
-  for (let dx = -1; dx <= 1; dx++) {
-    for (let dz = -1; dz <= 1; dz++) {
-      const bucket = registry.cells.get(cellKeyOf(cx + dx, cz + dz));
-      if (!bucket) continue;
-      for (const id of bucket) {
-        const def = registry.defs[id];
-        const st = registry.states[id];
-        if (!def || !st || st.exploded) continue;
-        if (st.broken && def.behavior === 'fragile') continue;
-        if (st.y + def.halfY * 2 <= y + 0.05 || st.y >= y + vehicleHeight) continue;
-        const ox = st.x - x;
-        const oz = st.z - z;
-        const reach = vehicleRadius + def.radius;
-        const distSq = ox * ox + oz * oz;
-        if (distSq >= reach * reach) continue;
-        const dist = Math.sqrt(distSq);
-        const nx = dist > 1e-4 ? ox / dist : M.cos(id * 1.7);
-        const nz = dist > 1e-4 ? oz / dist : M.sin(id * 1.7);
-        const toward = vx * nx + vz * nz;
-        if (toward <= 0.1) continue;
-        const overlap = reach - dist;
-        st.x += nx * overlap * 0.85;
-        st.z += nz * overlap * 0.85;
-        const kick = clamp(
-          (toward * 1.45 + overlap * Math.min(3.5, speed * 1.2)) / Math.max(0.6, def.mass),
-          Math.min(1.8, toward * 0.9),
-          13.5,
-        );
-        st.vx = nx * kick + vx * 0.55;
-        st.vz = nz * kick + vz * 0.55;
-        st.vy = Math.max(st.vy, clamp(speed * 0.28, 0.08, 4.2));
-        st.vYaw += spinSign(id) * clamp(kick * 1.1, 0.6, 9.0);
-        st.vPitch += nz * kick * 0.42;
-        st.vRoll -= nx * kick * 0.42;
-        if (def.behavior === 'fragile' && speed >= 2.8) {
-          st.integrity = 0;
-          st.broken = true;
-        } else if (def.behavior === 'explosive' && attackerId !== null && speed >= 4.2) {
-          st.integrity = Math.max(0, st.integrity - speed * 6.5);
-          st.attackerId = attackerId;
-          if (st.integrity <= 0 || speed >= 6.5) {
-            st.fuse = st.fuse > 0 ? Math.min(st.fuse, 0.14) : 0.14;
-          }
-        }
-        activateProp(registry, id, st);
-        toMove.push({ id, st });
-      }
-    }
-  }
-  for (const item of toMove) moveCell(registry, item.id, item.st);
+  for (const item of toMove) moveInteriorPropCell(registry, item.id, item.st);
   if (toMove.length > 0) registry.version++;
   return toMove.length > 0;
 }
@@ -584,15 +536,15 @@ export function blastInteriorProps(
   excludeId = -1,
 ): number {
   if (registry.defs.length === 0 || radius <= 0) return 0;
-  const minCx = cellCoord(x - radius);
-  const maxCx = cellCoord(x + radius);
-  const minCz = cellCoord(z - radius);
-  const maxCz = cellCoord(z + radius);
+  const minCx = interiorPropCellCoord(x - radius);
+  const maxCx = interiorPropCellCoord(x + radius);
+  const minCz = interiorPropCellCoord(z - radius);
+  const maxCz = interiorPropCellCoord(z + radius);
   let affected = 0;
 
   for (let cx = minCx; cx <= maxCx; cx++) {
     for (let cz = minCz; cz <= maxCz; cz++) {
-      const bucket = registry.cells.get(cellKeyOf(cx, cz));
+      const bucket = registry.cells.get(interiorPropCellKey(cx, cz));
       if (!bucket) continue;
       for (const id of bucket) {
         if (id === excludeId) continue;
@@ -621,7 +573,8 @@ export function blastInteriorProps(
           st.vy += (1.6 + launch * 0.25) * falloff;
           st.vz += nz * launch * 0.42;
           st.vYaw += spinSign(id) * 3.5;
-          activateProp(registry, id, st);
+          activateInteriorProp(registry, id, st);
+          markInteriorPropRevision(registry, id, st);
           affected++;
           continue;
         }
@@ -636,7 +589,8 @@ export function blastInteriorProps(
         st.vYaw += spinSign(id) * (4.0 + launch * 0.6);
         st.vPitch += nz * launch * 0.55;
         st.vRoll -= nx * launch * 0.55;
-        activateProp(registry, id, st);
+        activateInteriorProp(registry, id, st);
+        markInteriorPropRevision(registry, id, st);
         affected++;
       }
     }
@@ -677,6 +631,7 @@ export function stepInteriorProps(
         st.vz = 0;
         st.active = false;
         registry.activeIds.delete(id);
+        markInteriorPropRevision(registry, id, st);
         const cy = st.y + def.halfY;
         events.push({
           kind: 'interior-prop-explode',
@@ -748,7 +703,7 @@ export function stepInteriorProps(
       }
     }
 
-    moveCell(registry, id, st);
+    moveInteriorPropCell(registry, id, st);
     changed = true;
 
     const speed = M.hypot(st.vx, st.vz);
@@ -762,9 +717,11 @@ export function stepInteriorProps(
       st.vRoll = 0;
       st.active = false;
       registry.activeIds.delete(id);
+      if (!st.replicated && st.revision > 0) registry.revisionVersion++;
     }
   }
 
+  if (resolveInteriorPropCollisions(registry)) changed = true;
   if (changed) registry.version++;
 }
 
@@ -776,14 +733,14 @@ export function interiorPropsNear(
 ): number[] {
   const out: number[] = [];
   if (registry.defs.length === 0) return out;
-  const minCx = cellCoord(x - reach);
-  const maxCx = cellCoord(x + reach);
-  const minCz = cellCoord(z - reach);
-  const maxCz = cellCoord(z + reach);
+  const minCx = interiorPropCellCoord(x - reach);
+  const maxCx = interiorPropCellCoord(x + reach);
+  const minCz = interiorPropCellCoord(z - reach);
+  const maxCz = interiorPropCellCoord(z + reach);
   const rSq = reach * reach;
   for (let cx = minCx; cx <= maxCx; cx++) {
     for (let cz = minCz; cz <= maxCz; cz++) {
-      const bucket = registry.cells.get(cellKeyOf(cx, cz));
+      const bucket = registry.cells.get(interiorPropCellKey(cx, cz));
       if (!bucket) continue;
       for (const id of bucket) {
         const st = registry.states[id];

@@ -9,6 +9,7 @@ import { createRng } from '../rng.ts';
 import { createWorld } from '../world.ts';
 import {
   blastInteriorProps,
+  createInteriorPropRegistry,
   nudgeInteriorProps,
   nudgeInteriorPropsByVehicle,
   rayHitInteriorProp,
@@ -278,4 +279,34 @@ test('nudgeInteriorPropsByVehicle moves crates, shatters fragile props, and igni
   assert.equal(hitDrum, true);
   assert.ok(drumSt.fuse > 0 && drumSt.fuse <= 0.14);
   assert.equal(drumSt.attackerId, 2);
+});
+
+test('prop-to-prop collisions transfer momentum, wake sleeping neighbors, shatter fragile props, and respect floor separation', () => {
+  const reg = createInteriorPropRegistry([
+    { kind: 'crate', x: 0, floorY: 0, z: 0, yaw: 0 },
+    { kind: 'crate', x: 0.68, floorY: 0, z: 0, yaw: 0 },
+    { kind: 'vase', x: 1.32, floorY: 0, z: 0, yaw: 0 },
+    { kind: 'crate', x: 0.68, floorY: 3.4, z: 0, yaw: 0 },
+  ]);
+  const a = reg.states[0];
+  const b = reg.states[1];
+  const vase = reg.states[2];
+  const upper = reg.states[3];
+  assert.ok(a && b && vase && upper);
+
+  a.vx = 6.0;
+  a.active = true;
+  a.revision = 1;
+  reg.activeIds.add(0);
+  reg.touchedIds.add(0);
+
+  const events: SimEvent[] = [];
+  for (let i = 0; i < 12; i++) {
+    stepInteriorProps(reg, () => null, DT, events);
+  }
+  assert.ok(b.x > 0.72, `expected crate B to be knocked forward, got x=${b.x}`);
+  assert.ok(b.revision >= 1 && reg.touchedIds.has(1), 'woken neighbor must bump sync revision');
+  assert.equal(vase.broken, true, 'hard prop-to-prop impact must shatter fragile vase');
+  assert.equal(upper.active, false, 'upper-floor prop must not collide with ground-floor props');
+  assert.equal(upper.x, 0.68);
 });
