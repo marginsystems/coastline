@@ -181,7 +181,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const dynamicDoorColliders: DoorColliderEntry[] = [];
   for (const def of malibu.doors.defs) {
     if (def.kind === 'elevator') continue;
-    const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, swingSign: def.swingDir, revision: 0 });
+    const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, swingSign: def.swingDir, shattered: false, revision: 0 });
     const count = def.kind === 'sliding' && def.doubleLeaf ? 2 : 1;
     const cols: RapierCollider[] = [];
     const doorSf = def.storefrontId ? storefrontById.get(def.storefrontId) : undefined;
@@ -199,7 +199,14 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       if (doorSf) doorStorefronts.set(col.handle, doorSf);
       cols.push(col);
     }
-    const entry: DoorColliderEntry = { def, cols, storefront: doorSf, lastOpen: malibu.doors.states[def.id]?.open ?? 0, lastBroken: false };
+    const initState = malibu.doors.states[def.id];
+    const entry: DoorColliderEntry = {
+      def,
+      cols,
+      storefront: doorSf,
+      lastOpen: (initState?.open ?? 0) * (initState?.swingSign ?? def.swingDir),
+      lastBroken: Boolean(initState?.shattered),
+    };
     doorCollidersById.set(def.id, entry);
     if (doorSf || def.ownerProp) dynamicDoorColliders.push(entry);
   }
@@ -208,6 +215,23 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     dirtyDoorIds.add(doorId);
   };
   malibu.doors.listeners.add(onDoorChanged);
+  const glassColliders = new Map<number, RapierCollider>();
+  for (const pane of malibu.interiorGlass.panes) {
+    const s = pane.solid;
+    const hy = Math.max(0.03, (s.maxY - s.minY) * 0.5);
+    const gc = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(Math.max(0.03, s.halfX), hy, Math.max(0.03, s.halfZ))
+        .setTranslation(s.x, (s.minY + s.maxY) * 0.5, s.z)
+        .setRotation({ x: 0, y: M.sin(s.yaw * 0.5), z: 0, w: M.cos(s.yaw * 0.5) }),
+    );
+    if (malibu.interiorGlass.broken[pane.id] === 1) gc.setEnabled(false);
+    glassColliders.set(pane.id, gc);
+  }
+  const dirtyGlassIds = new Set<number>();
+  const onGlassChanged = (paneId: number): void => {
+    dirtyGlassIds.add(paneId);
+  };
+  malibu.interiorGlass.listeners.add(onGlassChanged);
   for (const solid of malibu.structures.solids) {
     const hy = Math.max(0.05, (solid.maxY - solid.minY) * 0.5);
     const cy = (solid.minY + solid.maxY) * 0.5;
@@ -514,8 +538,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
 
   const syncDoorEntry = (entry: DoorColliderEntry): boolean => {
     const state = malibu.doors.states[entry.def.id];
-    const open = state?.open ?? 0;
-    const broken = Boolean(entry.storefront?.impact) || Boolean(entry.def.ownerProp && malibu.looseMotions.has(entry.def.ownerProp as Knockable));
+    const open = (state?.open ?? 0) * (state?.swingSign ?? entry.def.swingDir);
+    const broken = Boolean(state?.shattered) || Boolean(entry.storefront?.impact) || Boolean(entry.def.ownerProp && malibu.looseMotions.has(entry.def.ownerProp as Knockable));
     if (open === entry.lastOpen && broken === entry.lastBroken) return false;
     entry.lastOpen = open;
     entry.lastBroken = broken;
@@ -578,6 +602,16 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       }
     }
     if (updateDoorColliders(storefrontBroke || looseChanged)) dirty = true;
+    if (dirtyGlassIds.size > 0) {
+      for (const paneId of dirtyGlassIds) {
+        const gc = glassColliders.get(paneId);
+        if (gc) {
+          gc.setEnabled(malibu.interiorGlass.broken[paneId] !== 1);
+          dirty = true;
+        }
+      }
+      dirtyGlassIds.clear();
+    }
     if (dirty) worldDirty = true;
   };
 
@@ -721,6 +755,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     syncStorefronts,
     dispose() {
       malibu.doors.listeners.delete(onDoorChanged);
+      malibu.interiorGlass.listeners.delete(onGlassChanged);
       world.free();
     },
   };

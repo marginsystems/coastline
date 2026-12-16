@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
+import { interiorGlass, interiorLamp, interiorSurface, setInteriorNight } from './interior-materials.ts';
 
 function compile(material: THREE.MeshStandardMaterial) {
   const { vertexShader, fragmentShader, uniforms } = THREE.ShaderLib.standard;
@@ -21,11 +21,15 @@ test('interiorSurface sets skipBuildingSun and compiles lightmass shader hooks s
   for (const part of ['varying vec3 vIntWorld', 'vIntNorm = normalize']) {
     assert.ok(compiled.vertexShader.includes(part), part);
   }
-  for (const part of ['uIntLightmass', 'intSampleLightmass', 'intMicroDetail', 'totalEmissiveRadiance += diffuseColor.rgb * intLm']) {
+  for (const part of ['uIntLightmass', 'uIntNight', 'intSampleLightmass', 'intMicroDetail', 'totalEmissiveRadiance += diffuseColor.rgb * intLm']) {
     assert.ok(compiled.fragmentShader.includes(part), part);
   }
   assert.equal(compiled.uniforms.uIntCool?.value, 0);
   assert.equal(compile(cool).uniforms.uIntCool?.value, 1);
+  setInteriorNight(0.85);
+  assert.equal(compiled.uniforms.uIntNight?.value, 0.85);
+  setInteriorNight(0);
+  assert.equal(compiled.uniforms.uIntNight?.value, 0);
 
   assert.equal(interiorGlass().userData.skipBuildingSun, true);
   assert.equal(interiorLamp().userData.skipBuildingSun, true);

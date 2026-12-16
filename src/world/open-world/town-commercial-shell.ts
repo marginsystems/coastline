@@ -68,3 +68,21 @@ export function openEntranceFrame(add: AddPart, u: number, base: number, width: 
   }
   add('wall', u, lintel + f.frame, f.lintelProjection, [width + 2 * f.frame, f.frame, f.casingDepth], surround);
 }
+
+export function overlapsOfficeWindow(world: World, block: Block, u: number, y: number, w: number, h: number): boolean {
+  const office = world.commercialInteriors.officeFloorsByBlock.get(block);
+  if (!office) return false;
+  const uLo = u - w * 0.5;
+  const uHi = u + w * 0.5;
+  const yLo = y - h * 0.5;
+  const yHi = y + h * 0.5;
+  for (const floor of office.floors) {
+    if (yHi <= floor.floorY || yLo >= floor.ceilY) continue;
+    for (const bay of floor.windowBays) {
+      if (uHi > bay.u0 + 0.08 && uLo < bay.u1 - 0.08 && yHi > bay.sillY + 0.08 && yLo < bay.headY - 0.08) {
+        return true;
+      }
+    }
+  }
+  return false;
+}

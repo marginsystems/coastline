@@ -16,9 +16,9 @@ const OFFICE_VIEW = {
   refreshMetres: 10,
   doorReach: 135,
   maxWarm: 4200,
-  maxCool: 4600,
-  maxMetal: 2800,
-  maxGlass: 700,
+  maxCool: 5800,
+  maxMetal: 4200,
+  maxGlass: 1200,
   maxLamps: 1400,
   wallCool: 0xe2e6ea,
   wallWarm: 0xece6dc,
@@ -238,11 +238,46 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
     const doorTop = floorY + sp.doorHeight;
     const isTop = index === office.floors.length - 1;
 
-    put('cool', uMid, floorY + wallH * 0.5, suiteVMax - 0.04, sW, wallH, wallT, OFFICE_VIEW.wallCool);
+    let frontU = suiteU0;
+    for (const bay of floor.windowBays) {
+      if (bay.u0 > frontU + 0.04) {
+        const pw = bay.u0 - frontU;
+        const pm = (frontU + bay.u0) * 0.5;
+        put('cool', pm, floorY + wallH * 0.5, suiteVMax - 0.04, pw, wallH, wallT, OFFICE_VIEW.wallCool);
+        put('cool', pm, floorY + 0.07, suiteVMax - 0.08, pw, 0.13, 0.03, OFFICE_VIEW.baseboard);
+      }
+      const bw = bay.u1 - bay.u0;
+      const bm = (bay.u0 + bay.u1) * 0.5;
+      const sillH = bay.sillY - floorY;
+      if (sillH > 0.04) {
+        put('cool', bm, floorY + sillH * 0.5, suiteVMax - 0.04, bw, sillH, wallT, OFFICE_VIEW.wallCool);
+        put('cool', bm, floorY + 0.07, suiteVMax - 0.08, bw, 0.13, 0.03, OFFICE_VIEW.baseboard);
+      }
+      const headH = clearTop - bay.headY;
+      if (headH > 0.04) {
+        put('cool', bm, bay.headY + headH * 0.5, suiteVMax - 0.04, bw, headH, wallT, OFFICE_VIEW.wallCool);
+      }
+      const winH = bay.headY - bay.sillY;
+      const winMidY = (bay.sillY + bay.headY) * 0.5;
+      put('glass', bm, winMidY, -0.14, bw - 0.06, winH - 0.06, 0.025, 0x9ac0ca);
+      put('metal', bm, bay.sillY + 0.02, -0.2, bw + 0.04, 0.05, 0.28, OFFICE_VIEW.darkMetal);
+      put('metal', bm, bay.headY - 0.02, -0.18, bw + 0.04, 0.05, 0.22, OFFICE_VIEW.darkMetal);
+      put('metal', bay.u0 + 0.025, winMidY, -0.18, 0.05, winH, 0.18, OFFICE_VIEW.darkMetal);
+      put('metal', bay.u1 - 0.025, winMidY, -0.18, 0.05, winH, 0.18, OFFICE_VIEW.darkMetal);
+      if (bw > 1.7) {
+        put('metal', bm, winMidY, -0.15, 0.038, winH, 0.06, OFFICE_VIEW.steel);
+      }
+      frontU = bay.u1;
+    }
+    if (suiteU1 > frontU + 0.04) {
+      const pw = suiteU1 - frontU;
+      const pm = (frontU + suiteU1) * 0.5;
+      put('cool', pm, floorY + wallH * 0.5, suiteVMax - 0.04, pw, wallH, wallT, OFFICE_VIEW.wallCool);
+      put('cool', pm, floorY + 0.07, suiteVMax - 0.08, pw, 0.13, 0.03, OFFICE_VIEW.baseboard);
+    }
     put('cool', uMid, floorY + wallH * 0.5, suiteVMin + 0.04, sW, wallH, wallT, OFFICE_VIEW.wallCool);
     put('cool', suiteU0 + 0.04, floorY + wallH * 0.5, vMid, wallT, wallH, sD, OFFICE_VIEW.wallCool);
     put('cool', suiteU1 - 0.04, floorY + wallH * 0.5, vMid, wallT, wallH, sD, OFFICE_VIEW.wallCool);
-    put('cool', uMid, floorY + 0.07, suiteVMax - 0.08, sW, 0.13, 0.03, OFFICE_VIEW.baseboard);
     put('cool', uMid, floorY + 0.07, suiteVMin + 0.08, sW, 0.13, 0.03, OFFICE_VIEW.baseboard);
     put('cool', suiteU0 + 0.08, floorY + 0.07, vMid, 0.03, 0.13, sD, OFFICE_VIEW.baseboard);
     put('cool', suiteU1 - 0.08, floorY + 0.07, vMid, 0.03, 0.13, sD, OFFICE_VIEW.baseboard);
@@ -297,10 +332,8 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
       if (segHi - segLo > 0.1) {
         const sm = (segLo + segHi) * 0.5;
         const sw = segHi - segLo;
-        put('glass', sm, floorY + wallH * 0.5, confV, sw, wallH - 0.12, 0.04, 0x9ac0ca);
         put('metal', sm, floorY + 0.05, confV, sw, 0.1, 0.08, OFFICE_VIEW.darkMetal);
         put('metal', sm, clearTop - 0.05, confV, sw, 0.1, 0.08, OFFICE_VIEW.darkMetal);
-        put('metal', sm, floorY + 1.15, confV, sw, 0.04, 0.06, OFFICE_VIEW.steel);
       }
     }
     put('glass', stairCenterU, (doorTop + clearTop) * 0.5, confV, sp.doorWidth, clearTop - doorTop, 0.04, 0x9ac0ca);
@@ -453,15 +486,39 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
   const doorBody = makeBatch('Office interior door panels', boxGeo, doorBodyMat, Math.max(1, officeDoors.length));
   const doorTrim = makeBatch('Office interior door hardware', boxGeo, doorTrimMat, Math.max(1, officeDoors.length * 5));
   const doorGlass = makeBatch('Office interior glass doors', boxGeo, doorGlassMat, Math.max(1, officeDoors.length));
-  group.add(doorBody, doorTrim, doorGlass);
+  const confGlass = makeBatch('Office conference glass panels', boxGeo, doorGlassMat, Math.max(1, world.interiorGlass.panes.length));
+  group.add(doorBody, doorTrim, doorGlass, confGlass);
 
   let lastRoomX = Infinity;
   let lastRoomZ = Infinity;
   let lastDoorX = Infinity;
   let lastDoorZ = Infinity;
   let lastDoorVersion = -1;
+  let lastGlassX = Infinity;
+  let lastGlassZ = Infinity;
+  let lastGlassVersion = -1;
   const nearDoors: DoorDef[] = [];
   const nearOpens: number[] = [];
+
+  const updateGlass = (x: number, z: number): void => {
+    const moved = (x - lastGlassX) ** 2 + (z - lastGlassZ) ** 2 > OFFICE_VIEW.refreshMetres ** 2;
+    const versionChanged = world.interiorGlass.version !== lastGlassVersion;
+    if (!moved && !versionChanged) return;
+    lastGlassX = x;
+    lastGlassZ = z;
+    lastGlassVersion = world.interiorGlass.version;
+    const r2 = OFFICE_VIEW.doorReach ** 2;
+    let count = 0;
+    for (const pane of world.interiorGlass.panes) {
+      if (world.interiorGlass.broken[pane.id] === 1) continue;
+      if ((pane.x - x) ** 2 + (pane.z - z) ** 2 >= r2) continue;
+      if (count >= confGlass.instanceMatrix.count) break;
+      confGlass.setMatrixAt(count, composePart(pane.x, pane.y + pane.height * 0.5, pane.z, pane.yaw, pane.width, pane.height - 0.12, 0.04));
+      confGlass.setColorAt(count, tmpColor.setHex(0xffffff));
+      count++;
+    }
+    uploadBatch(confGlass, count);
+  };
 
   const updateDoors = (x: number, z: number): void => {
     const moved = (x - lastDoorX) ** 2 + (z - lastDoorZ) ** 2 > OFFICE_VIEW.refreshMetres ** 2;
@@ -485,7 +542,8 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
         const def = nearDoors[i];
         if (!def) continue;
         const st = world.doors.states[def.id];
-        if (((st?.open ?? 0) * (st?.swingSign ?? def.swingDir)) !== nearOpens[i]) {
+        const key = st?.shattered ? -3 : (st?.open ?? 0) * (st?.swingSign ?? def.swingDir);
+        if (key !== nearOpens[i]) {
           anyChanged = true;
           break;
         }
@@ -505,6 +563,10 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
       const def = nearDoors[i];
       if (!def) continue;
       const st = world.doors.states[def.id];
+      if (st?.shattered) {
+        nearOpens[i] = -3;
+        continue;
+      }
       const open = st?.open ?? 0;
       const swingSign = st?.swingSign ?? def.swingDir;
       nearOpens[i] = open * swingSign;
@@ -568,6 +630,7 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
     lamps,
     update(x, z) {
       updateDoors(x, z);
+      updateGlass(x, z);
       if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < OFFICE_VIEW.refreshMetres ** 2) return;
       lastRoomX = x;
       lastRoomZ = z;

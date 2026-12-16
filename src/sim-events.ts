@@ -59,6 +59,7 @@ export interface SimEventSink {
   getListenerAxes?: () => ListenerAxes;
   onAdrenalineDuck?(strength: number): void;
   readonly breakFacadeGlass: OpenWorldVenue['breakFacadeGlass'];
+  readonly shatterInteriorGlass?: OpenWorldVenue['shatterInteriorGlass'];
   playVaried(group: string, pool: readonly ShotSound[], cooldown: number, baseVolume: number): boolean;
   onClearBuild(): void;
   onVehicleReset?(): void;
@@ -632,7 +633,14 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
     } else if (evt.kind === 'door') {
-      s.combatSfx.playDoor(evt.open);
+      s.combatSfx.playDoor(evt.open, evt.style, evt.barge);
+    } else if (evt.kind === 'glass-shatter') {
+      s.shatterInteriorGlass?.(evt.x, evt.y, evt.z, evt.yaw, evt.width, evt.height, evt.nx, evt.nz);
+      const listener = s.sim.primaryHuman().player;
+      const dist = Math.hypot(evt.x - listener.x, evt.y - listener.y, evt.z - listener.z);
+      const axes = listenerAxes(s, listener.yaw);
+      const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+      s.combatSfx.playGlassShatter?.(dist, pan);
     } else if (evt.kind === 'horn') {
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {

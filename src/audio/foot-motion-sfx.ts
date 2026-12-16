@@ -28,12 +28,13 @@ export interface FootMotionSnapshot {
   readonly mantling: boolean;
   readonly swimming: boolean;
   readonly surface: Surface;
+  readonly sheltered?: boolean;
   readonly activeSlot: number;
   readonly weapon: WeaponId | null;
 }
 
 export interface FootMotionHooks {
-  onStep(surface: Surface, sprinting: boolean, crouched: boolean): void;
+  onStep(surface: Surface, sprinting: boolean, crouched: boolean, sheltered?: boolean): void;
   onJump(): void;
   onLand(intensity: number): void;
   onSlideStart(): void;
@@ -141,7 +142,7 @@ export function createFootMotionTracker(hooks: FootMotionHooks): FootMotionTrack
             : FOOT_MOTION_TUNE.walkStrideMetres;
         if (strideAccum >= stride) {
           strideAccum %= stride;
-          hooks.onStep(snap.surface, snap.sprinting, snap.crouched);
+          hooks.onStep(snap.surface, snap.sprinting, snap.crouched, Boolean(snap.sheltered));
         }
       } else if (!snap.grounded || snap.sliding || snap.mantling || snap.swimming || travel > FOOT_MOTION_TUNE.maxStepDistMetres) {
         strideAccum = 0;

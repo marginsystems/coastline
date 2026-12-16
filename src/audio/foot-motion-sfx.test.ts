@@ -26,8 +26,8 @@ function baseSnap(overrides: Partial<FootMotionSnapshot> = {}): FootMotionSnapsh
 test('foot motion tracker emits footsteps by actual travel, jump/land, slide, mantle, and weapon draws cleanly', () => {
   const log: string[] = [];
   const tracker = createFootMotionTracker({
-    onStep(surface, sprinting, crouched) {
-      log.push(`step:${surface}:${sprinting ? 'sprint' : crouched ? 'crouch' : 'walk'}`);
+    onStep(surface, sprinting, crouched, sheltered) {
+      log.push(`step:${surface}:${sprinting ? 'sprint' : crouched ? 'crouch' : 'walk'}${sheltered ? ':in' : ''}`);
     },
     onJump() { log.push('jump'); },
     onLand(intensity) { log.push(`land:${intensity > 0.3 ? 'hard' : 'soft'}`); },
@@ -77,4 +77,8 @@ test('foot motion tracker emits footsteps by actual travel, jump/land, slide, ma
   assert.equal(log[log.length - 1], 'jump', 'coyote-time jump right after stepping off a ledge must emit jump cue');
   tracker.update(baseSnap({ x: 81.1, grounded: false, vy: FOOT_MOTION_TUNE.jumpMinVy + 1.5 }));
   assert.equal(log.length, beforeCoyote + 1, 'continued upward ascent after jump must not double-trigger jump cue');
+
+  tracker.update(baseSnap({ x: 81.2, grounded: true, vy: 0, sheltered: true }));
+  tracker.update(baseSnap({ x: 83.2, grounded: true, vy: 0, sheltered: true }));
+  assert.equal(log[log.length - 1], 'step:road:walk:in', 'sheltered footsteps must forward indoor acoustic flag');
 });

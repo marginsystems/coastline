@@ -14,7 +14,9 @@ import type { Vec3 } from './vec.ts';
 import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
 import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
-import { blastWorldDoors } from './world/world-doors.ts';
+import type { DoorStyle } from './world/doors.ts';
+import { shatterGlassOnShot } from './world/interior-glass.ts';
+import { blastWorldDoors, isDoorSkipped } from './world/world-doors.ts';
 import {
   blastInteriorProps,
   damageInteriorProp,
@@ -70,7 +72,8 @@ export type SimEvent =
   | { readonly kind: 'vehicle-reset'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'enter-vehicle'; readonly actorId: number; readonly vehicleId: number }
   | { readonly kind: 'exit-vehicle'; readonly actorId: number; readonly vehicleId: number }
-  | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean }
+  | { readonly kind: 'door'; readonly doorId: number; readonly open: boolean; readonly style?: DoorStyle; readonly barge?: boolean }
+  | { readonly kind: 'glass-shatter'; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly width: number; readonly height: number; readonly nx: number; readonly nz: number }
   | { readonly kind: 'chest-opened'; readonly chestId: number }
   | { readonly kind: 'pickup'; readonly actorId: number; readonly label: string }
   | { readonly kind: 'drift-banked'; readonly actorId: number; readonly points: number; readonly best: boolean }
@@ -620,6 +623,10 @@ export function fireActorWeapon(
       vehicleLimit,
       hitStorefront: cover.storefront !== null && !hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp,
     });
+
+    if (!hitTarget && !hitVehicle && !hitCop && !hitRemote && !hitBuild && !hitProp && cover.storefront === null && wallDist < def.range && world.malibu) {
+      shatterGlassOnShot(world.malibu, origin, dir, bestDist, events, (d) => isDoorSkipped(world.malibu.storefronts, world.malibu.looseMotions, d, undefined, world.malibu.doors));
+    }
 
     if (hitTarget) {
       const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);

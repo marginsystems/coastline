@@ -8,6 +8,7 @@ import {
   type Rect2D,
 } from './commercial-layout.ts';
 import type { DoorInput } from './doors.ts';
+import type { InteriorGlassInput } from './interior-glass.ts';
 import { makeSlopedRamp, type SlopedRamp } from './roof-geometry.ts';
 import { faceToWorld, type ShopFace } from './shopfronts.ts';
 import type { BuildingSolid } from './storefront.ts';
@@ -30,10 +31,27 @@ export const OFFICE_FLOOR_SPEC = {
   shaftHalfU: 1.72,
   corridorHalfU: 3.6,
   suiteHalfU: 9.6,
-  suiteVMax: -2.2,
+  suiteVMax: -0.35,
   suiteVMin: -19.8,
   railHeight: 1.0,
+  windowSill: 0.85,
+  windowHeadDrop: 0.52,
+  windowMinWidth: 1.1,
+  partitionClear: 0.28,
 } as const;
+
+export interface OfficeWindowBay {
+  readonly u0: number;
+  readonly u1: number;
+  readonly sillY: number;
+  readonly headY: number;
+}
+
+export interface OfficeWindowGrid {
+  readonly bays: number;
+  readonly bay: number;
+  readonly bayCentre: (col: number) => number;
+}
 
 export type OfficeRoomKind = 'conf' | 'exec0' | 'exec1' | 'mgr' | 'break' | 'server';
 
@@ -72,6 +90,7 @@ export interface OfficeFloorPlan {
   readonly suiteVMax: number;
   readonly stairCenterU: number;
   readonly rooms: readonly OfficeRoomPlan[];
+  readonly windowBays: readonly OfficeWindowBay[];
 }
 
 export interface OfficeBuildingFloors {
@@ -100,6 +119,7 @@ export interface OfficeFloorBuildResult {
   readonly upperShellSolids: readonly BuildingSolid[];
   readonly upperInteriorSolids: readonly BuildingSolid[];
   readonly doors: readonly DoorInput[];
+  readonly glassPanes: readonly InteriorGlassInput[];
   readonly ramps: readonly SlopedRamp[];
   readonly lobbyElevU: number;
 }
@@ -126,26 +146,60 @@ function emitPartitionAlongU(
   }
 }
 
-function emitPartitionAlongV(
-  out: BuildingSolid[],
-  face: Pick<ShopFace, 'x' | 'z' | 'yaw'>,
-  vWall: number,
-  u0: number,
-  u1: number,
-  minY: number,
-  maxY: number,
-  doorU: number,
-  doorHalf: number,
-  doorTop: number,
-): void {
-  const halfT = OFFICE_FLOOR_SPEC.wall * 0.5;
-  const lo = Math.max(u0, doorU - doorHalf);
-  const hi = Math.min(u1, doorU + doorHalf);
-  if (lo > u0 + 0.04) out.push(solidFromFace(face, u0, lo, vWall - halfT, vWall + halfT, minY, maxY));
-  if (u1 > hi + 0.04) out.push(solidFromFace(face, hi, u1, vWall - halfT, vWall + halfT, minY, maxY));
-  if (hi > lo + 0.04 && maxY > doorTop + 0.04) {
-    out.push(solidFromFace(face, lo, hi, vWall - halfT, vWall + halfT, doorTop, maxY));
+function computeWindowBays(
+  suiteU0: number,
+  suiteU1: number,
+  westWallU: number,
+  eastWallU: number,
+  floorY: number,
+  floorCeilY: number,
+  clearTop: number,
+  grid?: OfficeWindowGrid,
+): OfficeWindowBay[] {
+  const sp = OFFICE_FLOOR_SPEC;
+  const sillY = floorY + sp.windowSill;
+  const headY = Math.min(clearTop - 0.12, floorCeilY - sp.windowHeadDrop);
+  if (headY <= sillY + 0.4) return [];
+
+  const spans: readonly (readonly [number, number])[] = [
+    [suiteU0 + 0.45, westWallU - sp.partitionClear],
+    [westWallU + sp.partitionClear, eastWallU - sp.partitionClear],
+    [eastWallU + sp.partitionClear, suiteU1 - 0.45],
+  ];
+
+  const bays: OfficeWindowBay[] = [];
+  const pushBay = (lo: number, hi: number): void => {
+    for (const [sLo, sHi] of spans) {
+      const a = Math.max(lo, sLo);
+      const b = Math.min(hi, sHi);
+      if (b - a >= sp.windowMinWidth) {
+        bays.push({ u0: a, u1: b, sillY, headY });
+      }
+    }
+  };
+
+  if (grid && grid.bays > 0) {
+    const halfW = Math.min(grid.bay * 0.36, 1.35);
+    for (let col = 0; col < grid.bays; col++) {
+      const u = grid.bayCentre(col);
+      pushBay(u - halfW, u + halfW);
+    }
+  } else {
+    for (const [sLo, sHi] of spans) {
+      const w = sHi - sLo;
+      if (w < sp.windowMinWidth) continue;
+      const count = Math.max(1, Math.floor(w / 3.0));
+      const step = w / count;
+      for (let k = 0; k < count; k++) {
+        const c = sLo + (k + 0.5) * step;
+        const hw = Math.min(step * 0.38, 1.25);
+        bays.push({ u0: c - hw, u1: c + hw, sillY, headY });
+      }
+    }
   }
+
+  bays.sort((a, b) => a.u0 - b.u0);
+  return bays;
 }
 
 export function planOfficeBuildingFloors(
@@ -158,6 +212,7 @@ export function planOfficeBuildingFloors(
   ceilY: number,
   occupiedGround: readonly Rect2D[],
   isConstructionSite: boolean,
+  frontGrid?: OfficeWindowGrid,
 ): OfficeFloorBuildResult | null {
   if (isConstructionSite) return null;
   const sp = OFFICE_FLOOR_SPEC;
@@ -209,14 +264,16 @@ export function planOfficeBuildingFloors(
   const upperShellSolids: BuildingSolid[] = [];
   const upperInteriorSolids: BuildingSolid[] = [];
   const doors: DoorInput[] = [];
+  const glassPanes: InteriorGlassInput[] = [];
   const ramps: SlopedRamp[] = [];
   const floors: OfficeFloorPlan[] = [];
   const flights: OfficeStairFlight[] = [];
 
   const blockRect: Rect2D = { minX: block.minX, maxX: block.maxX, minZ: block.minZ, maxZ: block.maxZ };
   const suiteRect = rectFromFace(face, suiteU0, suiteU1, suiteVMin, suiteVMax);
+  const fullFrontSuiteRect = rectFromFace(face, suiteU0, suiteU1, suiteVMin, 0);
   const shaftRect = rectFromFace(face, shaftU0, shaftU1, sp.stairVBack, sp.stairVFront);
-  const surroundRects = subtractRect([blockRect], suiteRect);
+  const surroundRects = subtractRect([blockRect], fullFrontSuiteRect);
   const slabWithHoleRects = subtractRect([suiteRect], shaftRect);
 
   const stairLen = sp.stairVFront - sp.stairVBack;
@@ -231,6 +288,24 @@ export function planOfficeBuildingFloors(
 
     for (const r of surroundRects) {
       upperShellSolids.push({ ...r, minY: floorY, maxY: floorCeilY });
+    }
+    const windowBays = computeWindowBays(suiteU0, suiteU1, westWallU, eastWallU, floorY, floorCeilY, clearTop, frontGrid);
+    let frontCursor = suiteU0;
+    for (const bay of windowBays) {
+      if (bay.u0 > frontCursor + 0.04) {
+        upperShellSolids.push(solidFromFace(face, frontCursor, bay.u0, suiteVMax, 0, floorY, floorCeilY));
+      }
+      if (bay.sillY > floorY + 0.04) {
+        upperShellSolids.push(solidFromFace(face, bay.u0, bay.u1, suiteVMax, 0, floorY, bay.sillY));
+      }
+      if (floorCeilY > bay.headY + 0.04) {
+        upperShellSolids.push(solidFromFace(face, bay.u0, bay.u1, suiteVMax, 0, bay.headY, floorCeilY));
+      }
+      upperInteriorSolids.push(solidFromFace(face, bay.u0, bay.u1, -0.18, -0.10, bay.sillY, bay.headY));
+      frontCursor = bay.u1;
+    }
+    if (suiteU1 > frontCursor + 0.04) {
+      upperShellSolids.push(solidFromFace(face, frontCursor, suiteU1, suiteVMax, 0, floorY, floorCeilY));
     }
     for (const r of slabWithHoleRects) {
       upperInteriorSolids.push({ ...r, minY: floorY - sp.slab, maxY: floorY });
@@ -281,7 +356,27 @@ export function planOfficeBuildingFloors(
 
     const confV = -15.8;
     const confDoorU = stairCenterU;
-    emitPartitionAlongV(upperInteriorSolids, face, confV, westWallU, eastWallU, floorY, clearTop, confDoorU, doorHalf, doorTop);
+    const confDoorLo = Math.max(westWallU, confDoorU - doorHalf);
+    const confDoorHi = Math.min(eastWallU, confDoorU + doorHalf);
+    if (confDoorHi > confDoorLo + 0.04 && clearTop > doorTop + 0.04) {
+      upperInteriorSolids.push(solidFromFace(face, confDoorLo, confDoorHi, confV - halfT, confV + halfT, doorTop, clearTop));
+    }
+    for (const [segLo, segHi] of [[westWallU + 0.08, confDoorLo - 0.04], [confDoorHi + 0.04, eastWallU - 0.08]] as const) {
+      if (segHi - segLo > 0.2) {
+        const pt = faceToWorld(face, (segLo + segHi) * 0.5, confV);
+        glassPanes.push({
+          x: pt.x,
+          y: floorY,
+          z: pt.z,
+          yaw: face.yaw,
+          width: segHi - segLo,
+          height: clearTop - floorY,
+          thickness: 0.08,
+          blockIndex,
+          floorNumber,
+        });
+      }
+    }
 
     const westSplit1 = -8.0;
     const westSplit2 = -13.2;
@@ -381,6 +476,7 @@ export function planOfficeBuildingFloors(
       suiteVMax,
       stairCenterU,
       rooms: floorRooms,
+      windowBays,
     });
   }
 
@@ -414,6 +510,7 @@ export function planOfficeBuildingFloors(
     upperShellSolids,
     upperInteriorSolids,
     doors,
+    glassPanes,
     ramps,
     lobbyElevU,
   };

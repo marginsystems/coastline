@@ -45,6 +45,20 @@ test('office and tower buildings carve walkable multi-story interiors with stair
     for (const floor of office.floors) {
       totalFloors++;
       assert.equal(floor.rooms.length, 6);
+      assert.ok(floor.windowBays.length >= 2, `office ${office.blockIndex} ${floor.floorNumber}F must have front window bays`);
+      const sampleBay = floor.windowBays[0];
+      if (sampleBay) {
+        const winMid = faceToWorld(office.face, (sampleBay.u0 + sampleBay.u1) * 0.5, -0.14);
+        const midY = (sampleBay.sillY + sampleBay.headY) * 0.5;
+        const shellBlockingWindow = blockData.shell.some(
+          (s) => s.minX < winMid.x && s.maxX > winMid.x && s.minZ < winMid.z && s.maxZ > winMid.z && s.minY < midY && s.maxY > midY,
+        );
+        assert.equal(shellBlockingWindow, false, `office ${office.blockIndex} ${floor.floorNumber}F exterior shell must carve real window opening`);
+        const glassCollider = blockData.solids.some(
+          (s) => s.minX <= winMid.x && s.maxX >= winMid.x && s.minZ <= winMid.z && s.maxZ >= winMid.z && s.minY < midY && s.maxY > midY,
+        );
+        assert.equal(glassCollider, true, `office ${office.blockIndex} ${floor.floorNumber}F window bay must keep safety glass collider`);
+      }
       for (const room of floor.rooms) {
         totalOfficeDoors++;
         const doorId = world.doors.byTag.get(room.doorTag);

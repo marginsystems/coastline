@@ -38,7 +38,7 @@ import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
-import { hasCarvedLobby, hollowShellFor, lobbyDoorWidthFor, openEntranceFrame, pushHollowShell, quarterOpeningsFor } from './town-commercial-shell.ts';
+import { hasCarvedLobby, hollowShellFor, lobbyDoorWidthFor, openEntranceFrame, overlapsOfficeWindow, pushHollowShell, quarterOpeningsFor } from './town-commercial-shell.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
@@ -320,7 +320,8 @@ function facade(
         && (column + Math.floor(tone * 7)) % 3 !== 0;
       const resident = balcony && (kind === 'house' || kind === 'shop') && floor === 1 && w > 2.15
         && occupancy < BUILDINGS.balconyShare;
-      if (serviceBay) {
+      const openOfficeBay = front && floor > 0 && overlapsOfficeWindow(world, block, u, y, w, h);
+      if (serviceBay && !openOfficeBay) {
         const panel = BUILDINGS.officePanelTints[form] ?? fascia;
         add('metal', u, y, 0.098, [w, h, 0.15], panel);
         add('wall', u, y - h / 2, 0.18, [w + 0.22, 0.15, 0.38], stone);
@@ -329,7 +330,7 @@ function facade(
       const warm = retail ? shopLit : profile ? occupiedFloor && occupiedSuite : occupancy < BUILDINGS.occupiedShare;
       const paneTint = warm ? BUILDINGS.litWindow[variant % BUILDINGS.litWindow.length] : BUILDINGS.darkGlass[variant % BUILDINGS.darkGlass.length];
       let pane: Piece | undefined;
-      if (!resident) {
+      if (!resident && !openOfficeBay) {
         add(warm ? 'lit' : 'glass', u, y, 0.065, [w, h, 0.08], paneTint ?? BUILDINGS.windowDark);
         pane = out.at(-1);
       }

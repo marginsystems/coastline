@@ -19,6 +19,11 @@ import { GROCERY_STORE } from './grocery-store.ts';
 import { homeDoor, homeSolids, type HomeLayout } from './home-layout.ts';
 import { WARD, type Hospital } from './hospital.ts';
 import { buildInteriorProps } from './interior-prop-placement.ts';
+import {
+  blastInteriorGlass,
+  createInteriorGlassRegistry,
+  type InteriorGlassRegistry,
+} from './interior-glass.ts';
 import { nudgeInteriorPropsByVehicle, type InteriorPropRegistry } from './interior-props.ts';
 import { VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { planLatigoInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
@@ -43,6 +48,7 @@ export interface WorldInteriorData {
   readonly interiorRamps: readonly SlopedRamp[];
   readonly interiorSolids: readonly OrientedSolid[];
   readonly interiorProps: InteriorPropRegistry;
+  readonly interiorGlass: InteriorGlassRegistry;
 }
 
 export function buildWorldInteriors(
@@ -179,6 +185,7 @@ export function buildWorldInteriors(
     interiorRamps,
     interiorSolids: commercialInteriors.kioskSolids,
     interiorProps,
+    interiorGlass: createInteriorGlassRegistry(commercialInteriors.interiorGlass),
   };
 }
 
@@ -216,7 +223,9 @@ export function isDoorSkipped(
   looseMotions: ReadonlyMap<Knockable, LooseMotion> | undefined,
   door: DoorDef,
   ignore?: unknown,
+  doors?: DoorRegistry,
 ): boolean {
+  if (doors?.states[door.id]?.shattered) return true;
   if (door.ownerProp) {
     if (ignore && door.ownerProp === ignore) return true;
     if (looseMotions?.has(door.ownerProp as Knockable)) return true;
@@ -240,7 +249,7 @@ export function pickDoorPrompt(
   p: { readonly x: number; readonly y: number; readonly z: number },
   vehicleDist: number | null,
 ): { readonly kind: 'door'; readonly label: string; readonly doorId: number } | null {
-  const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, (d) => isDoorSkipped(world.storefronts, world.looseMotions, d));
+  const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, (d) => isDoorSkipped(world.storefronts, world.looseMotions, d, undefined, world.doors));
   if (!hit) return null;
   if (vehicleDist !== null && vehicleDist < hit.dist) return null;
   return { kind: 'door', label: doorPromptLabel(hit.door, hit.state), doorId: hit.door.id };
@@ -253,7 +262,7 @@ export function tryInteractDoor(
   events: SimEvent[],
   onElevator?: (target: ElevatorTarget) => void,
 ): boolean {
-  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d, undefined, world.doors);
   const hit = nearestDoor(world.doors, p.x, p.y, p.z, undefined, skip);
   if (!hit || (vehicleDist !== null && vehicleDist < hit.dist)) return false;
   const triggered = triggerNearestDoor(world.doors, p.x, p.y, p.z, skip);
@@ -261,7 +270,7 @@ export function tryInteractDoor(
   if (triggered.door.elevatorTarget && onElevator) {
     onElevator(triggered.door.elevatorTarget);
   }
-  events.push({ kind: 'door', doorId: triggered.door.id, open: triggered.open });
+  events.push({ kind: 'door', doorId: triggered.door.id, open: triggered.open, style: triggered.door.style });
   return true;
 }
 
@@ -275,9 +284,9 @@ export function stepVehicleRollupDoors(
   honking: boolean,
   events: SimEvent[],
 ): number {
-  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d, undefined, world.doors);
   const opened = openRollupsNearVehicle(world.doors, x, y, z, yaw, speed, honking, skip);
-  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true });
+  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true, style: door.style });
   return opened.length;
 }
 
@@ -302,25 +311,26 @@ export function stepSprintBargeDoor(
   p: { readonly x: number; readonly y: number; readonly z: number; readonly vx: number; readonly vz: number; readonly sprinting: boolean },
   events: SimEvent[],
 ): boolean {
-  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d, undefined, world.doors);
   const barged = bargeDoorIfSprinting(world.doors, p.x, p.y, p.z, p.vx, p.vz, p.sprinting, skip);
   if (!barged) return false;
-  events.push({ kind: 'door', doorId: barged.id, open: true });
+  events.push({ kind: 'door', doorId: barged.id, open: true, style: barged.style, barge: true });
   return true;
 }
 
 export function blastWorldDoors(
-  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
+  world: Pick<WorldLayout, 'doors' | 'storefronts' | 'interiorGlass'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
   x: number,
   y: number,
   z: number,
   radius: number,
   events: SimEvent[],
 ): number {
-  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d, undefined, world.doors);
+  const shattered = blastInteriorGlass(world, x, y, z, radius, events, skip);
   const opened = blastDoorsNear(world.doors, x, y, z, radius, skip);
-  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true });
-  return opened.length;
+  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true, style: door.style, barge: true });
+  return opened.length + shattered;
 }
 
 export function closestPointDist(

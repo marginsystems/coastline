@@ -244,7 +244,8 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
         const entry = nearDoors[i];
         if (!entry) continue;
         const st = world.doors.states[entry.def.id];
-        if (((st?.open ?? 0) * (st?.swingSign ?? entry.def.swingDir)) !== nearOpens[i]) {
+        const key = st?.shattered ? -3 : (st?.open ?? 0) * (st?.swingSign ?? entry.def.swingDir);
+        if (key !== nearOpens[i]) {
           anyChanged = true;
           break;
         }
@@ -276,11 +277,22 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       if (!entry) continue;
       const { def, isLobby } = entry;
       const st = world.doors.states[def.id];
+      const frameColor = isLobby ? SHOP_INTERIOR_VIEW.lobbyFrameColor : SHOP_INTERIOR_VIEW.frameColor;
+      if (st?.shattered) {
+        nearOpens[i] = -3;
+        const sin = Math.sin(def.yaw);
+        const cos = Math.cos(def.yaw);
+        pushFrame(def.x, def.y + def.height - 0.04, def.z, def.yaw, def.width, 0.08, 0.06, frameColor);
+        for (const side of [-1, 1]) {
+          const su = side * (def.width * 0.5 - 0.035);
+          pushFrame(def.x + su * cos, def.y + def.height * 0.5, def.z - su * sin, def.yaw, 0.07, def.height, 0.06, frameColor);
+        }
+        continue;
+      }
       const open = st?.open ?? 0;
       const swingSign = st?.swingSign ?? def.swingDir;
       nearOpens[i] = open * swingSign;
       const eased = smoothstep(0, 1, open);
-      const frameColor = isLobby ? SHOP_INTERIOR_VIEW.lobbyFrameColor : SHOP_INTERIOR_VIEW.frameColor;
 
       if (def.kind === 'sliding' && def.doubleLeaf) {
         const leafW = def.width * 0.5;

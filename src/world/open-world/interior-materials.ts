@@ -17,6 +17,7 @@ export const INTERIOR_LOOK = {
 interface LightmassBundle {
   readonly texture: THREE.Texture | null;
   readonly hasAtlas: THREE.IUniform<number>;
+  readonly nightMix: THREE.IUniform<number>;
 }
 
 let sharedLightmass: LightmassBundle | null = null;
@@ -24,8 +25,9 @@ let sharedLightmass: LightmassBundle | null = null;
 function getLightmassAtlas(): LightmassBundle {
   if (sharedLightmass) return sharedLightmass;
   const hasAtlas: THREE.IUniform<number> = { value: 0 };
+  const nightMix: THREE.IUniform<number> = { value: 0 };
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
-    sharedLightmass = { texture: null, hasAtlas };
+    sharedLightmass = { texture: null, hasAtlas, nightMix };
     return sharedLightmass;
   }
   const texture = loadDecodedTexture(
@@ -39,8 +41,12 @@ function getLightmassAtlas(): LightmassBundle {
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.anisotropy = 4;
-  sharedLightmass = { texture, hasAtlas };
+  sharedLightmass = { texture, hasAtlas, nightMix };
   return sharedLightmass;
+}
+
+export function setInteriorNight(night: number): void {
+  getLightmassAtlas().nightMix.value = Math.max(0, Math.min(1, Number.isFinite(night) ? night : 0));
 }
 
 const INTERIOR_SURFACE_GLSL = `
@@ -162,6 +168,7 @@ export function interiorSurface(
     shader.uniforms.uIntCool = { value: cool };
     shader.uniforms.uIntMode = { value: mode };
     shader.uniforms.uIntBounce = { value: bounce };
+    shader.uniforms.uIntNight = bundle.nightMix;
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -184,6 +191,7 @@ uniform float uIntHasAtlas;
 uniform float uIntCool;
 uniform float uIntMode;
 uniform float uIntBounce;
+uniform float uIntNight;
 varying vec3 vIntWorld;
 varying vec3 vIntNorm;
 ${INTERIOR_SURFACE_GLSL}`)
@@ -191,11 +199,14 @@ ${INTERIOR_SURFACE_GLSL}`)
 vec3 intN = normalize(vIntNorm);
 vec3 intLm = intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLightmass);
 vec2 intTex = intMicroDetail(vIntWorld, intN, uIntMode);
-diffuseColor.rgb *= intTex.x * mix(vec3(0.62), vec3(1.18), intLm);`)
+float intDark = mix(0.62, 0.48, uIntNight);
+float intLit = mix(1.18, 1.24, uIntNight);
+diffuseColor.rgb *= intTex.x * mix(vec3(intDark), vec3(intLit), intLm);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor + intTex.y, 0.08, 0.98);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += diffuseColor.rgb * intLm * uIntBounce;`);
+vec3 intNightTint = mix(vec3(1.0), mix(vec3(1.18, 1.03, 0.84), vec3(0.94, 1.02, 1.12), uIntCool), uIntNight);
+totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * (1.0 + 0.34 * uIntNight);`);
   };
 
   return material;

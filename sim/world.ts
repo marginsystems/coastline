@@ -1,6 +1,7 @@
 import { WARD } from './world/hospital.ts';
 import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
 import { blockedByDoors, rayHitsDoors } from './world/doors.ts';
+import { blockedByInteriorGlass, rayHitInteriorGlass } from './world/interior-glass.ts';
 import { interiorRoomFor, isDoorSkipped } from './world/world-doors.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
@@ -401,8 +402,10 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           }
         }
       }
-      const doorHit = blockedByDoors(malibu.doors, x, y, z, r, height, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
+      const doorHit = blockedByDoors(malibu.doors, x, y, z, r, height, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door, undefined, malibu.doors));
       if (doorHit) return doorHit;
+      const glassHit = blockedByInteriorGlass(malibu.interiorGlass, x, y, z, r, height);
+      if (glassHit) return glassHit;
       const structHit = blockedByStructures(malibu.structures, x, y, z, r, height);
       if (structHit) return structHit;
       const push = pushOutOfBlocks(malibu, x, z, r, y, height);
@@ -442,7 +445,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             for (const p of storefront.panes) consider(p, storefront);
           }
         }
-        const doorHit = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door));
+        const doorHit = rayHitsDoors(malibu.doors, origin, dir, best, (door) => isDoorSkipped(malibu.storefronts, malibu.looseMotions, door, undefined, malibu.doors));
         if (doorHit !== null && doorHit.t < best) {
           best = doorHit.t;
           let doorPane: Storefront | null = null;
@@ -455,6 +458,11 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
             }
           }
           closestPane = doorPane;
+        }
+        const glassHit = rayHitInteriorGlass(malibu.interiorGlass, origin, dir, best);
+        if (glassHit !== null && glassHit.t < best) {
+          best = glassHit.t;
+          closestPane = null;
         }
         const structT = rayHitsStructures(malibu.structures, origin, dir, best);
         if (structT !== null && structT < best) {

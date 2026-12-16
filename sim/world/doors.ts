@@ -91,6 +91,7 @@ export interface DoorState {
   open: number;
   targetOpen: boolean;
   swingSign: -1 | 1;
+  shattered: boolean;
   revision: number;
 }
 
@@ -149,7 +150,7 @@ export function createDoorRegistry(entries: readonly DoorInput[]): DoorRegistry 
       elevatorTarget: entry.elevatorTarget,
     };
     defs.push(def);
-    states.push({ open: 0, targetOpen: false, swingSign: def.swingDir, revision: 0 });
+    states.push({ open: 0, targetOpen: false, swingSign: def.swingDir, shattered: false, revision: 0 });
     if (def.tag) byTag.set(def.tag, def.id);
 
     const reach = Math.max(def.width, def.interactRadius) + 1;
@@ -190,7 +191,7 @@ export function swingAwaySign(door: DoorDef, fromX: number, fromZ: number): -1 |
 export function toggleDoor(registry: DoorRegistry, doorId: number, fromX?: number, fromZ?: number): boolean | null {
   const def = registry.defs[doorId];
   const state = registry.states[doorId];
-  if (!def || !state) return null;
+  if (!def || !state || state.shattered) return null;
   state.targetOpen = !state.targetOpen;
   if (state.targetOpen && def.kind === 'hinged' && fromX !== undefined && fromZ !== undefined && state.open <= DOOR_SPEC.swingResetOpen) {
     state.swingSign = swingAwaySign(def, fromX, fromZ);
@@ -215,7 +216,7 @@ export function openDoorDirectional(
 ): boolean {
   const def = registry.defs[doorId];
   const state = registry.states[doorId];
-  if (!def || !state || def.kind === 'elevator') return false;
+  if (!def || !state || def.kind === 'elevator' || state.shattered) return false;
   if (state.targetOpen && state.open >= Math.max(0.85, kickOpen)) return false;
   if (def.kind === 'hinged' && state.open <= DOOR_SPEC.swingResetOpen) {
     state.swingSign = swingAwaySign(def, fromX, fromZ);
@@ -232,10 +233,26 @@ export function openDoorDirectional(
   return changed;
 }
 
+export function shatterDoor(registry: DoorRegistry, doorId: number): boolean {
+  const def = registry.defs[doorId];
+  const state = registry.states[doorId];
+  if (!def || !state || def.style !== 'glass' || state.shattered) return false;
+  state.shattered = true;
+  state.targetOpen = true;
+  state.open = 1;
+  state.revision++;
+  registry.touchedIds.add(doorId);
+  registry.activeIds.delete(doorId);
+  registry.version++;
+  registry.revisionVersion++;
+  notifyDoor(registry, doorId);
+  return true;
+}
+
 export function cloneDoorRegistry(registry: DoorRegistry): DoorRegistry {
   return {
     defs: registry.defs,
-    states: registry.states.map((s) => ({ open: s.open, targetOpen: s.targetOpen, swingSign: s.swingSign, revision: s.revision })),
+    states: registry.states.map((s) => ({ open: s.open, targetOpen: s.targetOpen, swingSign: s.swingSign, shattered: s.shattered, revision: s.revision })),
     cells: registry.cells,
     byTag: registry.byTag,
     activeIds: new Set(registry.activeIds),
@@ -252,18 +269,23 @@ export function applyDoorSync(
   targetOpen: boolean,
   revision: number,
   snap = false,
+  shattered = false,
 ): boolean {
   const def = registry.defs[doorId];
   const state = registry.states[doorId];
   if (!def || !state || def.kind === 'elevator') return false;
+  if (shattered && def.style !== 'glass') return false;
+  if (state.shattered) return false;
   if (revision < state.revision) return false;
-  if (revision === state.revision && (!targetOpen || state.targetOpen)) return false;
-  state.targetOpen = targetOpen;
+  if (revision === state.revision && !shattered && (!targetOpen || state.targetOpen)) return false;
+  state.shattered = shattered;
+  state.targetOpen = shattered ? true : targetOpen;
   state.revision = revision;
-  if (snap) state.open = targetOpen ? 1 : 0;
+  if (shattered) state.open = 1;
+  else if (snap) state.open = targetOpen ? 1 : 0;
   registry.touchedIds.add(doorId);
   const target = state.targetOpen ? 1 : 0;
-  if (state.open !== target) registry.activeIds.add(doorId);
+  if (!state.shattered && state.open !== target) registry.activeIds.add(doorId);
   else registry.activeIds.delete(doorId);
   registry.version++;
   registry.revisionVersion++;
@@ -273,7 +295,7 @@ export function applyDoorSync(
 
 export function setDoorOpen(registry: DoorRegistry, doorId: number, open: boolean, snap = false): boolean {
   const state = registry.states[doorId];
-  if (!state) return false;
+  if (!state || state.shattered) return false;
   const nextOpen = snap ? (open ? 1 : 0) : state.open;
   if (state.targetOpen === open && state.open === nextOpen) return false;
   state.targetOpen = open;
@@ -322,7 +344,7 @@ export function doorAngle(door: DoorDef, open: number, swingSign?: -1 | 1): numb
 }
 
 export function doorSolids(door: DoorDef, state: DoorState): readonly OrientedSolid[] {
-  if (door.kind === 'elevator') return [];
+  if (door.kind === 'elevator' || state.shattered) return [];
   const eased = smoothstep(0, 1, clamp(state.open, 0, 1));
   const c = M.cos(door.yaw);
   const s = M.sin(door.yaw);
@@ -402,7 +424,7 @@ export function nearestDoor(
         }
         const door = registry.defs[id];
         const state = registry.states[id];
-        if (!door || !state || skip?.(door)) continue;
+        if (!door || !state || state.shattered || skip?.(door)) continue;
         if (y + DOOR_SPEC.verticalTolerance < door.y || y > door.y + door.height + 0.6) continue;
         const dist = M.hypot(door.x - x, door.z - z);
         const reach = Math.min(maxDist, door.interactRadius);
@@ -649,7 +671,7 @@ export function bargeDoorIfSprinting(
         }
         const door = registry.defs[id];
         const state = registry.states[id];
-        if (!door || !state || door.kind !== 'hinged' || state.targetOpen || state.open > DOOR_SPEC.swingResetOpen || skip?.(door)) continue;
+        if (!door || !state || door.kind !== 'hinged' || state.shattered || state.targetOpen || state.open > DOOR_SPEC.swingResetOpen || skip?.(door)) continue;
         if (y + DOOR_SPEC.verticalTolerance < door.y || y > door.y + door.height + 0.4) continue;
         const dx = door.x - x;
         const dz = door.z - z;
@@ -693,7 +715,7 @@ export function blastDoorsNear(
         }
         const door = registry.defs[id];
         const state = registry.states[id];
-        if (!door || !state || door.kind === 'elevator' || skip?.(door)) continue;
+        if (!door || !state || door.kind === 'elevator' || state.shattered || skip?.(door)) continue;
         const dist = M.hypot(M.hypot(door.x - x, door.z - z), door.y + door.height * 0.5 - y);
         if (dist > radius) continue;
         if (openDoorDirectional(registry, id, x, z, 0.48)) affected.push(door);
@@ -702,5 +724,43 @@ export function blastDoorsNear(
   }
   if (!single) seenDoor.clear();
   return affected;
+}
+
+export function shatterGlassDoorsNear(
+  registry: DoorRegistry,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  skip?: (door: DoorDef) => boolean,
+): DoorDef[] {
+  if (registry.defs.length === 0 || radius <= 0) return [];
+  const minCx = Math.floor((x - radius) / DOOR_SPEC.cellMetres);
+  const maxCx = Math.floor((x + radius) / DOOR_SPEC.cellMetres);
+  const minCz = Math.floor((z - radius) / DOOR_SPEC.cellMetres);
+  const maxCz = Math.floor((z + radius) / DOOR_SPEC.cellMetres);
+  const single = minCx === maxCx && minCz === maxCz;
+  const shattered: DoorDef[] = [];
+
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const list = registry.cells.get(cellKey(cx, cz));
+      if (!list) continue;
+      for (const id of list) {
+        if (!single) {
+          if (seenDoor.has(id)) continue;
+          seenDoor.add(id);
+        }
+        const door = registry.defs[id];
+        const state = registry.states[id];
+        if (!door || !state || door.style !== 'glass' || door.storefrontId !== undefined || state.shattered || skip?.(door)) continue;
+        const dist = M.hypot(M.hypot(door.x - x, door.z - z), door.y + door.height * 0.5 - y);
+        if (dist > radius) continue;
+        if (shatterDoor(registry, id)) shattered.push(door);
+      }
+    }
+  }
+  if (!single) seenDoor.clear();
+  return shattered;
 }
 

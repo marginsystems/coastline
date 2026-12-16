@@ -180,7 +180,7 @@ async function boot(): Promise<void> {
 
   const cameraRig = createHybridCamera();
   const footMotion = createFootMotionTracker({
-    onStep: (surface, sprinting, crouched) => combatSfx.playFootstep(surface, sprinting, crouched),
+    onStep: (surface, sprinting, crouched, sheltered) => combatSfx.playFootstep(surface, sprinting, crouched, sheltered),
     onJump: () => combatSfx.playJump(),
     onLand: (intensity) => combatSfx.playLand(intensity),
     onSlideStart: () => { combatSfx.playSlide(); cameraRig.kickFov(FOOT_MOTION_TUNE.slideFovKick); },
@@ -392,7 +392,7 @@ async function boot(): Promise<void> {
   });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,
-    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
+    activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, shatterInteriorGlass: openWorld.shatterInteriorGlass, pvp, getRemotes: () => latestRemotes, getListenerAxes, playVaried,
     onAdrenalineDuck: (s: number) => coastalAmbience.triggerAdrenalineDuck(s),
     onClearBuild() { buildKind = null; }, onVehicleReset() { heroCar.resetRide(); stage.resetShutter(); }, onStreak: handleStreak, onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); }, onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts), onFeat: sendFeat, onPoliceDispatch: pursuitOverlay.showDispatch, onCareerAward: career.award,
     onIncomingDamage: deathRecap.recordDamage, onPlayerKilled: deathRecap.onPlayerKilled,
@@ -707,7 +707,7 @@ async function boot(): Promise<void> {
       x: player.x, z: player.z, vy: player.vy, grounded: player.grounded,
       sprinting: player.sprinting, crouched: player.crouched, sliding: player.sliding,
       mantling: player.mantle !== null, swimming: player.swimming,
-      surface: sim.world.surfaceAt(player.x, player.z), activeSlot: human.inv.activeSlot,
+      surface: sim.world.surfaceAt(player.x, player.z), sheltered: lastShelter > 0.5, activeSlot: human.inv.activeSlot,
       weapon: buildKind === null && activeW ? activeW.id : null,
     });
     driveFeedback.update({

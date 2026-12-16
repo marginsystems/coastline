@@ -220,13 +220,13 @@ export function buildDoorViews(
       const dirty = registry.version !== lastVersion;
       if (dirty) lastVersion = registry.version;
       for (const b of bindings) {
-        const broken = Boolean(b.storefront?.impact) || Boolean(b.def.ownerProp && looseMotions?.has(b.def.ownerProp as Knockable));
+        const state = registry.states[b.def.id];
+        const broken = Boolean(state?.shattered) || Boolean(b.storefront?.impact) || Boolean(b.def.ownerProp && looseMotions?.has(b.def.ownerProp as Knockable));
         b.root.visible = !broken;
         if (!b.root.visible) {
           b.lastBroken = broken;
           continue;
         }
-        const state = registry.states[b.def.id];
         const open = state?.open ?? 0;
         const swingSign = state?.swingSign ?? b.def.swingDir;
         const signedOpen = open * swingSign;

@@ -33,6 +33,15 @@ test('combat sfx handles surface bullet impacts and shell clinks safely without 
   assert.doesNotThrow(() => sfx.triggerAdrenalineDuck?.(0.8));
   assert.doesNotThrow(() => sfx.playSuspensionThump?.(0.6, false));
   assert.doesNotThrow(() => sfx.playSuspensionThump?.(1, true));
+  for (const style of [undefined, 'wood', 'glass', 'shutter', 'metal', 'elevator'] as const) {
+    assert.doesNotThrow(() => sfx.playDoor(true, style, false));
+    assert.doesNotThrow(() => sfx.playDoor(false, style, false));
+    assert.doesNotThrow(() => sfx.playDoor(true, style, true));
+  }
+  assert.doesNotThrow(() => sfx.playGlassShatter?.(8, 0.25));
+  assert.doesNotThrow(() => sfx.playGlassShatter?.(120, 0));
+  assert.doesNotThrow(() => sfx.playFootstep('road', false, false, false));
+  assert.doesNotThrow(() => sfx.playFootstep('road', true, false, true));
 });
 
 test('lowAmmoCue stays silent on healthy mags, scales across the final 25%, and flags empty bolt-lock', () => {

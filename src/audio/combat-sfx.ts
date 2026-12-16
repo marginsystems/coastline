@@ -1,4 +1,5 @@
 import type { WeaponId } from '../../sim/weapons.ts';
+import type { DoorStyle } from '../../sim/world/doors.ts';
 import type { Surface } from '../../sim/world/world.ts';
 import type { BulletSurface } from '../fx/ballistic-fx.ts';
 import { COMBAT_SFX_TUNE } from './combat-sfx-tune.ts';
@@ -44,7 +45,8 @@ export interface CombatSfx {
   playDryFire(): void;
   playPickup(): void;
   playChest(): void;
-  playDoor(open: boolean): void;
+  playDoor(open: boolean, style?: DoorStyle, barge?: boolean): void;
+  playGlassShatter?(distance: number, pan?: number): void;
   playHammer(hit: boolean): void;
   playBuild(): void;
   playStreak(streak: number): void;
@@ -55,7 +57,7 @@ export interface CombatSfx {
   playDriftZone(stars: 0 | 1 | 2 | 3): void;
   playPursuitEscaped(level: number): void;
   playBountyClaimed(): void;
-  playFootstep(surface: Surface, sprinting: boolean, crouched: boolean): void;
+  playFootstep(surface: Surface, sprinting: boolean, crouched: boolean, sheltered?: boolean): void;
   playJump(): void;
   playLand(intensity: number): void;
   playSlide(): void;
@@ -299,7 +301,42 @@ export function createCombatSfx(): CombatSfx {
       tone(523, 784, 0.18, 0.14, 'triangle');
       tone(659, 1046, 0.24, 0.11, 'sine');
     },
-    playDoor(open) {
+    playDoor(open, style, barge = false) {
+      if (style === 'elevator') {
+        tone(784, 784, 0.14, 0.13, 'sine', 0);
+        tone(1046.5, 1046.5, 0.22, 0.12, 'sine', 0.11);
+        return;
+      }
+      if (style === 'shutter') {
+        noise(0.24, 0.16, open ? 1180 : 920, 0);
+        tone(open ? 135 : 175, open ? 190 : 96, 0.22, 0.12, 'sawtooth', 0.01);
+        noise(0.08, 0.18, 1750, 0.2);
+        return;
+      }
+      if (style === 'glass') {
+        noise(0.14, 0.1, open ? 2800 : 2100, 0);
+        if (open) {
+          tone(1180, 1480, 0.08, 0.065, 'sine', 0.02);
+        } else {
+          tone(420, 260, 0.07, 0.08, 'triangle', 0.06);
+        }
+        return;
+      }
+      if (style === 'metal') {
+        if (barge) {
+          noise(0.1, 0.28, 860, 0);
+          tone(175, 58, 0.13, 0.24, 'square', 0);
+        }
+        noise(0.06, 0.17, 2200, 0);
+        tone(open ? 310 : 220, open ? 165 : 72, 0.12, 0.16, 'triangle', 0.03);
+        return;
+      }
+      if (barge) {
+        noise(0.09, 0.26, 720, 0);
+        tone(155, 52, 0.12, 0.24, 'triangle', 0);
+        tone(220, 130, 0.1, 0.14, 'sawtooth', 0.025);
+        return;
+      }
       if (open) {
         noise(COMBAT_SFX_TUNE.doorOpenLatchDur, COMBAT_SFX_TUNE.doorOpenLatchVol, COMBAT_SFX_TUNE.doorOpenLatchCutoff, 0);
         tone(COMBAT_SFX_TUNE.doorOpenLatchFreqA, COMBAT_SFX_TUNE.doorOpenLatchFreqB, COMBAT_SFX_TUNE.doorOpenLatchDur, COMBAT_SFX_TUNE.doorOpenLatchVol * 0.75, 'square', 0);
@@ -309,6 +346,15 @@ export function createCombatSfx(): CombatSfx {
         noise(COMBAT_SFX_TUNE.doorCloseThudDur, COMBAT_SFX_TUNE.doorCloseThudVol, COMBAT_SFX_TUNE.doorCloseThudCutoff, COMBAT_SFX_TUNE.doorCloseThudDelay);
         tone(COMBAT_SFX_TUNE.doorCloseThudFreqA, COMBAT_SFX_TUNE.doorCloseThudFreqB, COMBAT_SFX_TUNE.doorCloseThudDur, COMBAT_SFX_TUNE.doorCloseThudVol, 'sine', COMBAT_SFX_TUNE.doorCloseThudDelay);
       }
+    },
+    playGlassShatter(distance, pan = 0) {
+      const att = distanceAttenuation(distance, 60);
+      if (att <= 0) return;
+      noise(0.16, 0.26 * att, 4800, 0, pan, 'highpass');
+      noise(0.24, 0.18 * att, 3200, 0.035, pan, 'bandpass');
+      tone(2950, 1720, 0.07, 0.11 * att, 'triangle', 0, pan);
+      tone(4120, 2480, 0.09, 0.08 * att, 'sine', 0.028, pan);
+      tone(2380, 1460, 0.11, 0.065 * att, 'sine', 0.072, pan);
     },
     playHammer(hit) {
       noise(0.08, hit ? 0.26 : 0.12, hit ? 920 : 1400);
@@ -382,19 +428,24 @@ export function createCombatSfx(): CombatSfx {
       tone(COMBAT_SFX_TUNE.bountyFreqB, COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyDur, COMBAT_SFX_TUNE.bountyVol * 0.95, 'triangle', COMBAT_SFX_TUNE.bountyDelay);
       tone(COMBAT_SFX_TUNE.bountyFreqC, COMBAT_SFX_TUNE.bountyFreqC * 1.25, COMBAT_SFX_TUNE.bountyDur * 1.4, COMBAT_SFX_TUNE.bountyVol * 0.85, 'sine', COMBAT_SFX_TUNE.bountyDelay * 2);
     },
-    playFootstep(surface, sprinting, crouched) {
+    playFootstep(surface, sprinting, crouched, sheltered = false) {
       const scale = sprinting ? COMBAT_SFX_TUNE.stepSprintScale : crouched ? COMBAT_SFX_TUNE.stepCrouchScale : 1;
       const vol = COMBAT_SFX_TUNE.stepBaseVol * scale;
-      const cutoff = surface === 'sand'
-        ? COMBAT_SFX_TUNE.stepSandCutoff
-        : surface === 'water'
-          ? COMBAT_SFX_TUNE.stepWaterCutoff
-          : surface === 'grass'
-            ? COMBAT_SFX_TUNE.stepGrassCutoff
-            : COMBAT_SFX_TUNE.stepRoadCutoff;
+      const cutoff = sheltered
+        ? 1220
+        : surface === 'sand'
+          ? COMBAT_SFX_TUNE.stepSandCutoff
+          : surface === 'water'
+            ? COMBAT_SFX_TUNE.stepWaterCutoff
+            : surface === 'grass'
+              ? COMBAT_SFX_TUNE.stepGrassCutoff
+              : COMBAT_SFX_TUNE.stepRoadCutoff;
       const jitter = COMBAT_SFX_TUNE.stepJitterMin + Math.random() * COMBAT_SFX_TUNE.stepJitterSpan;
       noise(COMBAT_SFX_TUNE.stepDur, vol, cutoff * jitter);
-      if (surface === 'road') {
+      if (sheltered) {
+        tone(148 * jitter, 76, COMBAT_SFX_TUNE.stepDur * 0.85, vol * 0.82, 'triangle');
+        noise(COMBAT_SFX_TUNE.stepDur * 1.15, vol * 0.34, 1580 * jitter, 0.042);
+      } else if (surface === 'road') {
         tone(
           COMBAT_SFX_TUNE.stepRoadToneA * jitter,
           COMBAT_SFX_TUNE.stepRoadToneB,

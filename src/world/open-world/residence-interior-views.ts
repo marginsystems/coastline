@@ -544,7 +544,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
         const entry = nearDoors[i];
         if (!entry) continue;
         const st = world.doors.states[entry.def.id];
-        if (((st?.open ?? 0) * (st?.swingSign ?? entry.def.swingDir)) !== nearOpens[i]) {
+        const key = st?.shattered ? -3 : (st?.open ?? 0) * (st?.swingSign ?? entry.def.swingDir);
+        if (key !== nearOpens[i]) {
           anyChanged = true;
           break;
         }
@@ -565,6 +566,24 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       if (!entry) continue;
       const { def, bodyColor, trimColor, hasWindow } = entry;
       const st = world.doors.states[def.id];
+      if (st?.shattered) {
+        nearOpens[i] = -3;
+        const sin = Math.sin(def.yaw);
+        const cos = Math.cos(def.yaw);
+        if (trimCount < doorTrim.instanceMatrix.count) {
+          doorTrim.setMatrixAt(trimCount, composePart(def.x, def.y + def.height - 0.04, def.z, def.yaw, def.width, 0.08, def.thickness));
+          doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimCount++;
+        }
+        for (const side of [-1, 1]) {
+          if (trimCount >= doorTrim.instanceMatrix.count) break;
+          const su = side * (def.width * 0.5 - 0.035);
+          doorTrim.setMatrixAt(trimCount, composePart(def.x + su * cos, def.y + def.height * 0.5, def.z - su * sin, def.yaw, 0.07, def.height, def.thickness));
+          doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimCount++;
+        }
+        continue;
+      }
       const open = st?.open ?? 0;
       const swingSign = st?.swingSign ?? def.swingDir;
       nearOpens[i] = open * swingSign;

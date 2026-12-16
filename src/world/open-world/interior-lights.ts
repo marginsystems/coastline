@@ -13,6 +13,7 @@ export interface InteriorLightRig {
   readonly group: THREE.Group;
   readonly lights: readonly THREE.PointLight[];
   readonly anchorCount: number;
+  setNight(night: number): void;
   update(x: number, y: number, z: number, sheltered: boolean): void;
   dispose(): void;
 }
@@ -61,12 +62,17 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
   }
 
   const targetColor = new THREE.Color();
+  const warmNightColor = new THREE.Color(0xffd29b);
   const maxDistSq = RIG.maxDist * RIG.maxDist;
+  let nightMix = 0;
 
   return {
     group,
     lights,
     anchorCount: anchors.length,
+    setNight(night) {
+      nightMix = Math.max(0, Math.min(1, Number.isFinite(night) ? night : 0));
+    },
     update(x, y, z, sheltered) {
       const cx = Math.floor(x / RIG.cellSize);
       const cz = Math.floor(z / RIG.cellSize);
@@ -121,18 +127,20 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
           ? 1
           : Math.max(0, 1 - dist / RIG.doorSpillDist) * 0.65;
         const radialGain = Math.max(0, 1 - dist / RIG.maxDist);
-        const targetIntensity = RIG.baseIntensity * pick.intensity * indoorGain * (0.45 + 0.55 * radialGain);
+        const nightBoost = 1 + nightMix * 0.28;
+        const targetIntensity = RIG.baseIntensity * pick.intensity * indoorGain * nightBoost * (0.45 + 0.55 * radialGain);
         const ty = Math.min(Math.max(y + 0.6, pick.y - 0.18), y + RIG.maxLightHeadroom);
 
+        targetColor.setHex(pick.color);
+        if (nightMix > 0.01) targetColor.lerp(warmNightColor, nightMix * 0.16);
         const moveSq = (light.position.x - pick.x) ** 2 + (light.position.y - ty) ** 2 + (light.position.z - pick.z) ** 2;
         if (light.intensity < 0.05 || moveSq > RIG.snapDistSq) {
           light.position.set(pick.x, ty, pick.z);
-          light.color.setHex(pick.color);
+          light.color.copy(targetColor);
         } else {
           light.position.x += (pick.x - light.position.x) * RIG.followLerp;
           light.position.y += (ty - light.position.y) * RIG.followLerp;
           light.position.z += (pick.z - light.position.z) * RIG.followLerp;
-          targetColor.setHex(pick.color);
           light.color.lerp(targetColor, RIG.followLerp);
         }
 

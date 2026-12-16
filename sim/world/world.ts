@@ -1,5 +1,6 @@
 import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
 import { pushOutOfDoors } from './doors.ts';
+import { pushOutOfInteriorGlass } from './interior-glass.ts';
 import { planTowerGeometry } from './tower-tiers.ts';
 import { attachStandDoors, buildWorldInteriors, interiorRoomFor, isDoorSkipped, type WorldInteriorData } from './world-doors.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
@@ -664,7 +665,8 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
   }
   visit(world.blockCells, considerBlock);
   consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
-  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore)));
+  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore, world.doors)));
+  consider(pushOutOfInteriorGlass(world.interiorGlass, x, z, radius, bottom, height));
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;

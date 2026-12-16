@@ -22,6 +22,7 @@ import {
   type WallOpening,
 } from './commercial-layout.ts';
 import type { DoorInput } from './doors.ts';
+import type { InteriorGlassInput } from './interior-glass.ts';
 import { WARD } from './hospital.ts';
 import {
   planOfficeBuildingFloors,
@@ -96,7 +97,9 @@ export interface CommercialInteriorsPlan {
   readonly shops: readonly ShopRoom[];
   readonly lobbies: readonly LobbyRoom[];
   readonly officeFloors: readonly OfficeBuildingFloors[];
+  readonly officeFloorsByBlock: ReadonlyMap<Block, OfficeBuildingFloors>;
   readonly doors: readonly DoorInput[];
+  readonly interiorGlass: readonly InteriorGlassInput[];
   readonly ramps: readonly SlopedRamp[];
   readonly kioskSolids: readonly OrientedSolid[];
   readonly doorTagByUnit: ReadonlyMap<ShopUnit, string>;
@@ -163,7 +166,9 @@ export function planCommercialInteriors(
   const allShops: ShopRoom[] = [];
   const allLobbies: LobbyRoom[] = [];
   const allOfficeFloors: OfficeBuildingFloors[] = [];
+  const officeFloorsByBlock = new Map<Block, OfficeBuildingFloors>();
   const doors: DoorInput[] = [];
+  const interiorGlass: InteriorGlassInput[] = [];
   const ramps: SlopedRamp[] = [];
   const kioskSolids: OrientedSolid[] = [];
   const doorTagByUnit = new Map<ShopUnit, string>();
@@ -248,13 +253,16 @@ export function planCommercialInteriors(
           ceilY,
           occupied,
           towers.sites.has(block),
+          grid,
         );
         occupied.push(rect);
         addOpening(0, entryU - doorW * 0.5 - 0.12, entryU + doorW * 0.5 + 0.12);
         if (officeResult) {
           occupied.push(officeResult.foyerRect);
           allOfficeFloors.push(officeResult.building);
+          officeFloorsByBlock.set(block, officeResult.building);
           doors.push(...officeResult.doors);
+          interiorGlass.push(...officeResult.glassPanes);
           ramps.push(...officeResult.ramps);
           lobbyFixtures.push(...officeResult.groundSolids);
         }
@@ -441,5 +449,5 @@ export function planCommercialInteriors(
     blocks.set(block, { block, ceilY, shell, solids, openingsByQuarter, shops: blockShops, lobby });
   }
 
-  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, doors, ramps, kioskSolids, doorTagByUnit };
+  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, officeFloorsByBlock, doors, interiorGlass, ramps, kioskSolids, doorTagByUnit };
 }

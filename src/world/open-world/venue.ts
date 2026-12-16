@@ -555,6 +555,7 @@ export interface OpenWorldVenue {
   storefrontShelter(x: number, y: number, z: number): number;
   shelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
+  shatterInteriorGlass(x: number, y: number, z: number, yaw: number, width: number, height: number, nx: number, nz: number): void;
   weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number): number;
   daylight(): number;
   visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
@@ -675,7 +676,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       const detailReach = view.townDetailMetres ?? 120;
       gutters.update(elapsed, view.x, view.z, atmosphere.rain, roads.road.retained.value);
       hospitals.update(view.x, view.z, elapsed);
-      interiors.update(view.x, view.z, view.y ?? 0);
+      interiors.update(view.x, view.z, view.y ?? 0, elapsed);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
       streets.detail(view.x, view.z, detailReach);
@@ -702,6 +703,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     storefrontShelter: storefronts.shelter,
     shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
+    shatterInteriorGlass: (x, y, z, yaw, width, height, nx, nz) => interiors.spawnGlassShatter(x, y, z, yaw, width, height, nx, nz),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);
       latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);
@@ -729,6 +731,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       garages.setLight(lightingDay);
       residences.setLight(lightingDay);
       neon.setNight(night);
+      interiors.setNight(night);
       updateNeonBounce(night, seconds, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;
     },

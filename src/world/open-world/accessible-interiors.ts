@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
+import type { GlassImpact } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { buildDoorViews } from './door-views.ts';
+import { createGlassShards } from './glass-shards.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
+import { setInteriorNight } from './interior-materials.ts';
 import { buildInteriorPropViews } from './interior-prop-views.ts';
 import { buildOfficeFloorViews } from './office-floor-views.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
@@ -13,7 +16,9 @@ import { buildStandaloneInteriorViews } from './standalone-interior-views.ts';
 
 export interface AccessibleInteriorsView {
   readonly group: THREE.Group;
-  update(x: number, z: number, y?: number): void;
+  setNight(night: number): void;
+  spawnGlassShatter(x: number, y: number, z: number, yaw: number, width: number, height: number, nx: number, nz: number): void;
+  update(x: number, z: number, y?: number, seconds?: number): void;
   shelter(x: number, y: number, z: number): number;
   dispose(): void;
 }
@@ -35,22 +40,58 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     ...offices.lamps,
     ...residences.lamps,
   ]);
+  const glassBursts = [211, 463, 787].map((seed) => ({
+    ...createGlassShards(seed, 28, 'away-from-wall'),
+    start: -10,
+    width: 1.2,
+    height: 2.2,
+    impact: null as GlassImpact | null,
+  }));
+  let nextBurst = 0;
+  let clockSeconds = 0;
   const geometryGroups = [doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, props.group];
   for (const part of geometryGroups) {
     part.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.layers.set(UNREFLECTED_LAYER);
     });
   }
-  group.add(...geometryGroups, lights.group);
+  group.add(...geometryGroups, ...glassBursts.map((b) => b.mesh), lights.group);
   return {
     group,
-    update(x, z, y = 0) {
+    setNight(night) {
+      setInteriorNight(night);
+      lights.setNight(night);
+    },
+    spawnGlassShatter(x, y, z, yaw, width, height, nx, nz) {
+      const burst = glassBursts[nextBurst];
+      nextBurst = (nextBurst + 1) % glassBursts.length;
+      if (!burst) return;
+      const bottom = Math.max(0, y - height * 0.5);
+      burst.mesh.position.set(x + nx * 0.02, bottom, z + nz * 0.02);
+      burst.mesh.rotation.y = yaw;
+      burst.mesh.updateMatrix();
+      burst.mesh.updateMatrixWorld(true);
+      burst.start = clockSeconds;
+      burst.width = Math.max(0.4, width);
+      burst.height = Math.max(0.6, height);
+      burst.impact = {
+        u: 0,
+        y: Math.max(0.1, y - bottom),
+        inwardSpeed: 9.5,
+        lateralSpeed: 2.2,
+      };
+    },
+    update(x, z, y = 0, seconds = clockSeconds) {
+      clockSeconds = seconds;
       doors.update(x, z);
       shops.update(x, z);
       offices.update(x, z);
       residences.update(x, z);
       props.update(x, z);
       lights.update(x, y, z, isUnderRoof(world, x, y, z));
+      for (const burst of glassBursts) {
+        burst.update(clockSeconds - burst.start, burst.impact, burst.width, burst.height);
+      }
     },
     shelter(x, y, z) {
       return isUnderRoof(world, x, y, z) ? 1 : 0;
@@ -64,6 +105,10 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       residences.dispose();
       props.dispose();
       lights.dispose();
+      for (const burst of glassBursts) {
+        burst.mesh.geometry.dispose();
+        if (burst.mesh.material instanceof THREE.Material) burst.mesh.material.dispose();
+      }
     },
   };
 }

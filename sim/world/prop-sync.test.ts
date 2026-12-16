@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildWorld, type World } from './world.ts';
-import { cloneDoorRegistry, toggleDoor } from './doors.ts';
+import { applyDoorSync, cloneDoorRegistry, shatterDoor, toggleDoor } from './doors.ts';
+import { shatterInteriorGlass } from './interior-glass.ts';
 import { createLampFall } from './lamp-fall.ts';
 import { knockLoose } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
@@ -129,17 +130,19 @@ test('a newer meter hit replaces a prior motion once, without echo or stale rewi
   assert.deepEqual(receiver.changes(), []);
 });
 
-test('toggled doors encode cleanly, reject invalid or elevator payloads, and never echo', () => {
+test('toggled and shattered doors encode cleanly, reject invalid or elevator payloads, and never echo', () => {
   const a = buildWorld(MALIBU);
   const b = buildWorld(MALIBU);
-  const doorDef = a.doors.defs.find((d) => d.kind !== 'elevator');
+  const doorDef = a.doors.defs.find((d) => d.kind !== 'elevator' && d.style === 'glass');
+  const woodDef = a.doors.defs.find((d) => d.kind !== 'elevator' && d.style === 'wood');
   const elevDef = a.doors.defs.find((d) => d.kind === 'elevator');
-  assert.ok(doorDef && elevDef);
+  assert.ok(doorDef && woodDef && elevDef);
 
   const doorCode = PROP_CLASSES.indexOf('door');
   assert.equal(decodePropState(b, [doorCode, elevDef.id, 1, 1]), null);
   assert.equal(decodePropState(b, [doorCode, a.doors.defs.length, 1, 1]), null);
-  assert.equal(decodePropState(b, [doorCode, doorDef.id, 2, 1]), null);
+  assert.equal(decodePropState(b, [doorCode, doorDef.id, 3, 1]), null);
+  assert.equal(decodePropState(b, [doorCode, woodDef.id, 2, 1]), null);
   assert.equal(decodePropState(b, [doorCode, doorDef.id, 1, 0]), null);
   assert.equal(decodePropState(b, [doorCode, doorDef.id, 1, 1, 0]), null);
 
@@ -175,5 +178,40 @@ test('toggled doors encode cleanly, reject invalid or elevator payloads, and nev
   assert.equal(trackerB.apply({ c: 'door', i: doorDef.id, open: true, revision: 2 }, false), true);
   assert.equal(trackerB.apply({ c: 'door', i: doorDef.id, open: false, revision: 2 }, false), false);
   assert.equal(b.doors.states[doorDef.id]?.targetOpen, true);
+  assert.deepEqual(trackerB.changes(), []);
+
+  assert.equal(shatterDoor(a.doors, doorDef.id), true);
+  const shatterChanges = trackerA.changes();
+  assert.equal(shatterChanges.length, 1);
+  const shatterItem = shatterChanges[0];
+  assert.ok(shatterItem);
+  assert.deepEqual(shatterItem, { c: 'door', i: doorDef.id, open: true, shattered: true, revision: 2 });
+  assert.deepEqual(trackerA.changes(), []);
+  const shatterRow = encodePropState(shatterItem);
+  assert.deepEqual(shatterRow, [doorCode, doorDef.id, 2, 2]);
+  const shatterDecoded = decodePropState(b, shatterRow);
+  assert.deepEqual(shatterDecoded, shatterItem);
+  assert.ok(shatterDecoded);
+  assert.equal(trackerB.apply(shatterDecoded, false), true);
+  assert.equal(b.doors.states[doorDef.id]?.shattered, true);
+  assert.equal(b.doors.states[doorDef.id]?.open, 1);
+  assert.deepEqual(trackerB.changes(), []);
+  assert.equal(applyDoorSync(b.doors, woodDef.id, true, 1, false, true), false);
+
+  const glassCode = PROP_CLASSES.indexOf('glass');
+  assert.equal(decodePropState(b, [glassCode, a.interiorGlass.panes.length]), null);
+  assert.equal(decodePropState(b, [glassCode, 0, 1]), null);
+  assert.equal(shatterInteriorGlass(a.interiorGlass, 0), true);
+  const glassChanges = trackerA.changes();
+  assert.deepEqual(glassChanges, [{ c: 'glass', i: 0 }]);
+  assert.deepEqual(trackerA.changes(), []);
+  const glassRow = encodePropState({ c: 'glass', i: 0 });
+  assert.deepEqual(glassRow, [glassCode, 0]);
+  const glassDecoded = decodePropState(b, glassRow);
+  assert.deepEqual(glassDecoded, { c: 'glass', i: 0 });
+  assert.ok(glassDecoded);
+  assert.equal(trackerB.apply(glassDecoded, false), true);
+  assert.equal(trackerB.apply(glassDecoded, false), false);
+  assert.equal(b.interiorGlass.broken[0], 1);
   assert.deepEqual(trackerB.changes(), []);
 });

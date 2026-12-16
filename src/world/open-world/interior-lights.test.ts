@@ -41,5 +41,15 @@ test('interior light rig isolates same-floor lamps across 3m storeys and support
   assert.equal(rig.lights[0]?.visible, true);
   assert.equal(rig.lights[1]?.visible, true);
 
+  rig.setNight(0);
+  for (let i = 0; i < 30; i++) rig.update(10.5, 0.12, 20, true);
+  const dayIntensity = rig.lights[0]?.intensity ?? 0;
+  rig.setNight(1);
+  for (let i = 0; i < 30; i++) rig.update(10.5, 0.12, 20, true);
+  const nightIntensity = rig.lights[0]?.intensity ?? 0;
+  assert.ok(nightIntensity > dayIntensity * 1.15, `expected Neon Night boost > 1.15x day (${dayIntensity} -> ${nightIntensity})`);
+  assert.equal(rig.lights[0]?.visible, true);
+  assert.equal(rig.lights[1]?.visible, true);
+
   rig.dispose();
 });
