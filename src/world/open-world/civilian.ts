@@ -1,4 +1,6 @@
+import { clamp, wrapAngle } from '../../../sim/math.ts';
 import { MOTION_DATA } from '../../../sim/motion-data.ts';
+import { turnSecondaryMotion } from '../../../sim/world/npc-motion.ts';
 import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
 import { measureFor } from '../../character/motion-library.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
@@ -16,6 +18,8 @@ import { minSkinnedLocalY, packSkinSamples, type PackedSkinSamples } from '../..
 import { createRestingGroup } from '../../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../../three-kit/pose-once.ts';
 import type { CoastalPose } from './coastal-people.ts';
+import { attachNpcAccessories, type AccessoryKit } from './npc-accessories.ts';
+import type { NpcProfile } from './npc-profiles.ts';
 
 const CAST = {
   url: 'models/civilians.glb',
@@ -30,6 +34,11 @@ const CAST = {
   sitting: 0.155, ankleForward: 0.74, kneeHeight: 0.9,
   restWidth: 0.127, restStagger: 0.066, gaze: 0.37, glance: 0.13, nodPeriod: 11, foldRate: 0.76,
   blinkPeriod: 4.52, blinkClose: 0.065, blinkRelease: 0.1, blinkEnd: 0.21,
+  jogStartSpeed: 1.85, jogFullSpeed: 2.55,
+  maxLookYaw: 0.62,
+  leashHand: [-0.31, 0.81, 0.26],
+  leashElbow: [-0.46, 0.94, -0.14],
+  leashIkWeight: 0.62,
   far: 25, distantHz: 18,
 } as const;
 
@@ -51,8 +60,8 @@ export function trouserTint(style: CivilianStyle, packed: number) {
 export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
   const clips = new Map(assets.clips);
   const hands = assets.clips.get('Sitting_Idle_Loop')?.tracks.filter((track) => /^DEF-(f_|thumb)/.test(track.name)) ?? [];
-  for (const key of ['Idle_Loop', 'Walk_Loop']) {
-    const source = assets.clips.get(key === 'Walk_Loop' ? 'walk_F' : key);
+  for (const [key, sourceKey] of [['Idle_Loop', 'Idle_Loop'], ['Walk_Loop', 'walk_F'], ['Jog_Civilian', 'jog_F']] as const) {
+    const source = assets.clips.get(sourceKey) ?? (key === 'Jog_Civilian' ? assets.clips.get('Jog_Fwd_Loop') : undefined);
     if (!source) continue;
     const tracks = source.tracks.filter((track) => !/^DEF-(f_|thumb)/.test(track.name));
     for (const hand of hands) tracks.push(new THREE.QuaternionKeyframeTrack(hand.name, [0], hand.values.slice(0, 4)));
@@ -80,7 +89,15 @@ export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
     return group;
   };
   const walkStride = measureFor(assets.motions, 'walk_F')?.[0] ?? MOTION_DATA.walk_F[0];
-  return { man: template('man'), woman: template('woman'), clips, stride: walkStride, modular: !!file };
+  const jogStride = measureFor(assets.motions, 'jog_F')?.[0] ?? MOTION_DATA.jog_F[0];
+  return {
+    man: template('man'),
+    woman: template('woman'),
+    clips,
+    stride: walkStride,
+    jogStride,
+    modular: !!file,
+  };
 }
 
 type Cast = ReturnType<typeof prepareCast>;
@@ -207,29 +224,54 @@ function createCivilian(cast: Cast, frame: Frame) {
     };
   }
   const walk = action('Walk_Loop'), idle = action('Idle_Loop'), sit = action('Sitting_Idle_Loop'), fall = action('Death01'), drive = action('Driving_Loop');
+  const jog = cast.clips.has('Jog_Civilian') ? action('Jog_Civilian') : null;
+  const talk = cast.clips.has('Idle_Talking_Loop') ? action('Idle_Talking_Loop') : null;
   const fold = cast.modular ? action('Idle_FoldArms_Loop') : null;
   const nod = cast.modular ? action('Yes') : null;
+  let accessories: AccessoryKit | undefined;
   const point = new THREE.Vector3(), pole = new THREE.Vector3(), centre = new THREE.Vector3();
   const angle = new THREE.Quaternion(), inverse = new THREE.Quaternion(), axis = new THREE.Vector3(0, 1, 0);
-  let lastSeed = -1, lastStyle: CivilianStyle | undefined, sampled = -Infinity;
-  function dress(packed: number, style: CivilianStyle) {
+  let lastSeed = -1, lastStyle: CivilianStyle | undefined, lastProfile: NpcProfile | undefined, sampled = -Infinity;
+  function dress(packed: number, style: CivilianStyle, profile?: NpcProfile) {
     const haircut = choice(cast.modular ? CAST[frame] : PLAYER_CUTS, packed >>> 6);
     const medical = style === 'doctor' || style === 'nurse';
     for (const part of parts) {
       const material = part.material;
       styleFeatures(part, material, packed);
+      if (profile?.hairHex !== null && profile?.hairHex !== undefined && (material.name === 'Hair' || material.name === 'Brows')) {
+        material.color.setHex(profile.hairHex);
+      }
       if (part.name.startsWith('Hair_')) part.visible = part.name === 'Hair_' + haircut;
       else if (part.name === 'Trousers') {
         const pattern = medical ? null : patterns.get(material) ?? null;
         if (material.map !== pattern) { material.map = pattern; material.needsUpdate = true; }
-        material.color.setHex(trouserTint(style, packed));
-      } else if (part.name === 'Footwear') material.color.setHex(choice(CAST.trousers, packed >>> 17));
-      else if (part.name === 'Shirt') material.color.setHex(shirtTint(style, packed));
+        material.color.setHex(profile && !medical ? profile.trouserHex : trouserTint(style, packed));
+      } else if (part.name === 'Footwear') material.color.setHex(profile ? profile.shoeHex : choice(CAST.trousers, packed >>> 17));
+      else if (part.name === 'Shirt') material.color.setHex(profile && !medical ? profile.shirtHex : shirtTint(style, packed));
     }
+    const wantAccessory = !medical && style !== 'driver' ? (profile?.accessory ?? 'none') : 'none';
+    if (wantAccessory !== 'none' && !accessories) {
+      accessories = attachNpcAccessories(head, chest, arms.R.end);
+    }
+    accessories?.set(wantAccessory, frame);
   }
   return {
     root,
-    pose(ped: CoastalPose, packed: number, style: CivilianStyle, time: number, pace: number, fallen: number, distance: number, stature: number, flinch = 0) {
+    handWorld(out: THREE.Vector3): THREE.Vector3 {
+      return arms.R.end.getWorldPosition(out);
+    },
+    pose(
+      ped: CoastalPose,
+      packed: number,
+      style: CivilianStyle,
+      time: number,
+      pace: number,
+      fallen: number,
+      distance: number,
+      stature: number,
+      flinch = 0,
+      profile?: NpcProfile,
+    ) {
       const medical = style === 'nurse' || style === 'doctor';
       if (medical && !insignia) {
         insignia = createUniform();
@@ -240,14 +282,15 @@ function createCivilian(cast: Cast, frame: Frame) {
         insignia.group.visible = medical;
         insignia.scope.visible = style === 'doctor';
       }
-      const changed = lastSeed !== packed || lastStyle !== style;
+      const changed = lastSeed !== packed || lastStyle !== style || lastProfile !== profile;
       const driving = style === 'driver';
       if (changed) {
-        dress(packed, style);
+        dress(packed, style, profile);
         for (const part of parts) part.castShadow = !driving;
       }
       lastSeed = packed;
       lastStyle = style;
+      lastProfile = profile;
       root.visible = true;
       if (driving) {
         const seat = carLocalToWorld(ped, ped.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
@@ -260,21 +303,41 @@ function createCivilian(cast: Cast, frame: Frame) {
       const seated = style === 'seated';
       const clock = time * (0.87 + (packed & 15) / 64) + (packed >>> 8) % 71;
       const standing = seated || driving ? 0 : (1 - pace) * (1 - fallen);
-      const folded = (packed & 16) !== 0 ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
-      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - fallen));
-      idle((clock / 3) % 1, standing - folded);
+      const speed = ped.speed ?? (ped.walking ? 1.3 : 0);
+      const jogShare = jog && !seated && !driving && fallen === 0
+        ? THREE.MathUtils.smoothstep(speed, CAST.jogStartSpeed, CAST.jogFullSpeed)
+        : 0;
+      const moveWeight = seated || driving ? 0 : pace * (1 - fallen);
+      const talking = talk && !seated && !driving && fallen === 0 ? clamp(ped.talking ?? 0, 0, 1) * standing : 0;
+      const folded = (packed & 16) !== 0 && !profile?.dogLeash && profile?.accessory !== 'cane'
+        ? (standing - talking) * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25)
+        : 0;
+      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, moveWeight * (1 - jogShare));
+      jog?.((ped.stride / (cast.jogStride * stature) + (packed & 255) / 256) % 1, moveWeight * jogShare);
+      idle((clock / 3) % 1, Math.max(0, standing - folded - talking));
+      talk?.((clock / 3.4) % 1, talking);
       sit((clock / 4) % 1, Number(seated));
       drive((clock / 4) % 1, Number(driving));
       fall(0.16 + 0.839 * fallen, fallen);
       fold?.((clock / 4) % 1, folded);
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
-      nod?.(yes, standing * Math.sin(yes * Math.PI));
+      nod?.(yes, (standing - talking) * Math.sin(yes * Math.PI));
       mixer.update(0);
       const blinkPhase = (clock + (packed & 31) * 0.291) % CAST.blinkPeriod;
       const close = THREE.MathUtils.smoothstep(blinkPhase, 0, CAST.blinkClose);
       const release = THREE.MathUtils.smoothstep(blinkPhase, CAST.blinkRelease, CAST.blinkEnd);
       eyelids(Math.max(fallen, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - fallen));
-      head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - fallen)));
+      const secondary = turnSecondaryMotion(ped.turnRate ?? 0, speed);
+      const ambientHead = Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance);
+      const lookOffset = ped.lookYaw !== undefined
+        ? clamp(wrapAngle(ped.lookYaw - ped.yaw), -CAST.maxLookYaw, CAST.maxLookYaw)
+        : ambientHead + secondary.headYaw;
+      head.quaternion.multiply(angle.setFromAxisAngle(axis, lookOffset * (1 - fallen)));
+      if (!driving && fallen === 0) {
+        if (Math.abs(secondary.torsoYaw) > 1e-4) chest.rotation.y += secondary.torsoYaw;
+        if (Math.abs(secondary.bankRoll) > 1e-4) chest.rotation.z += secondary.bankRoll;
+        if (profile && profile.spinePitch > 0) chest.rotation.x += profile.spinePitch;
+      }
       if (flinch) {
         chest.rotation.x -= 0.38 * flinch;
         head.rotation.x += 0.28 * flinch;
@@ -285,6 +348,11 @@ function createCivilian(cast: Cast, frame: Frame) {
       if (driving) {
         cabin({ kind: 'driving', vehicleId: 0 }, { id: 0, car: ped, air: ped }, hip, arms, 0, null);
         return;
+      }
+      if (profile?.dogLeash && fallen === 0 && !seated) {
+        point.set(CAST.leashHand[0], CAST.leashHand[1], CAST.leashHand[2]);
+        pole.set(CAST.leashElbow[0], CAST.leashElbow[1], CAST.leashElbow[2]);
+        twoBoneIK(arms.R, root.localToWorld(point), root.localToWorld(pole), CAST.leashIkWeight);
       }
       let floor = Infinity;
       if (seated) {
@@ -318,8 +386,10 @@ function createCivilian(cast: Cast, frame: Frame) {
         floor = Math.min(floor, root.worldToLocal(hip.getWorldPosition(point)).y - CAST.sitting);
       }
       model.position.y = CAST.clearance - floor;
+      if (profile?.dogLeash) root.updateMatrixWorld(true);
     },
     dispose() {
+      accessories?.dispose();
       insignia?.group.traverse((part) => {
         if (part instanceof THREE.Mesh) { part.geometry.dispose(); part.material.dispose(); }
       });
@@ -338,8 +408,8 @@ export function createCrowd(cast: Cast, group: THREE.Group) {
     begin() {
       count.man = count.woman = 0;
     },
-    next(packed: number) {
-      const frame = (packed & 1) === 0 ? 'man' : 'woman';
+    next(packed: number, forcedFrame?: Frame) {
+      const frame = forcedFrame ?? ((packed & 1) === 0 ? 'man' : 'woman');
       const pool = pools[frame], index = count[frame]++;
       const available = pool[index];
       if (available) return available;

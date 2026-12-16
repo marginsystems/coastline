@@ -34,7 +34,7 @@ const GUARD_SURFACES = [
   'Malibu crossing paint', 'Malibu beach sand', 'Roadside aloe', 'Coastal shrub beds', 'Malibu grass field', 'Compacted park trail', 'Main Street garden walk', 'Main Street fescue and poppies', 'Mulch under Main Street palms', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam', 'Gutter runoff', 'Malibu neon spill', 'Mown front and back lawns', 'House drives and garden paths', 'Back yard pools',
 ];
-const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
+const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts', 'npc-dogs.ts'];
 
 async function malibuGround(): Promise<THREE.Group> {
   const { buildWorld } = await import('../../../sim/world/world.ts');

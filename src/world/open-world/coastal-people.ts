@@ -1,4 +1,5 @@
-import { lerp, smoothstep } from '../../../sim/math.ts';
+import { lerp } from '../../../sim/math.ts';
+import { smoothTurnPose } from '../../../sim/world/npc-motion.ts';
 import { beachHeightAt, sandStartAt, shoreAt, surfaceAt, type World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { coveBeachAccess, publicBeachAccess } from './beachfront.ts';
@@ -19,7 +20,8 @@ const VISITORS = {
   daytime: 0.33,
   maxTowelRain: 0.6,
   maxWalkRain: 0.84,
-  turnTime: 1.6,
+  turnTime: 1.45,
+  beachTurnRadius: 1.05,
   stepSpeed: 0.82,
   doorwayInside: -0.29,
   clearRail: 0.34,
@@ -32,6 +34,7 @@ export const strollingWeather = (day: number, rain: number) => day >= VISITORS.d
 
 export interface CoastalPose {
   x: number; y: number; z: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
+  speed?: number; turnRate?: number; lookYaw?: number; talking?: number;
 }
 
 export interface BalconyDoor {
@@ -57,20 +60,59 @@ export function balconyPose(door: BalconyDoor, seconds: number, out: CoastalPose
   const indoors = lerp(...VISITORS.indoorsSeconds, random());
   const outer = door.depth - VISITORS.clearRail;
   const walk = (outer - VISITORS.doorwayInside) / VISITORS.stepSpeed;
-  const interval = indoors + pause + walk * 2;
+  const turn = VISITORS.turnTime;
+  const interval = indoors + pause + turn + walk * 2;
   const time = (seconds + random() * interval) % interval;
-  if (time >= pause + walk * 2) return false;
-  const inward = time > walk + pause;
-  const waiting = time >= walk && !inward;
-  const progress = Math.min(time, walk, walk * 2 + pause - time);
-  const depth = VISITORS.doorwayInside + progress * VISITORS.stepSpeed;
+  if (time >= pause + turn + walk * 2) return false;
+  if (time < walk) {
+    const depth = VISITORS.doorwayInside + time * VISITORS.stepSpeed;
+    out.x = door.x + Math.sin(door.yaw) * depth;
+    out.y = door.y;
+    out.z = door.z + Math.cos(door.yaw) * depth;
+    out.yaw = door.yaw;
+    out.turnRate = 0;
+    out.speed = VISITORS.stepSpeed;
+    out.stride = time * VISITORS.stepSpeed;
+    out.walking = true;
+    out.waiting = false;
+    return true;
+  }
+  if (time < walk + pause) {
+    out.x = door.x + Math.sin(door.yaw) * outer;
+    out.y = door.y;
+    out.z = door.z + Math.cos(door.yaw) * outer;
+    out.yaw = door.yaw;
+    out.turnRate = 0;
+    out.speed = 0;
+    out.stride = walk * VISITORS.stepSpeed;
+    out.walking = false;
+    out.waiting = true;
+    return true;
+  }
+  if (time < walk + pause + turn) {
+    const sample = smoothTurnPose(door.yaw, Math.PI, time - walk - pause, turn);
+    out.x = door.x + Math.sin(door.yaw) * outer;
+    out.y = door.y;
+    out.z = door.z + Math.cos(door.yaw) * outer;
+    out.yaw = sample.yaw;
+    out.turnRate = sample.turnRate;
+    out.speed = 0;
+    out.stride = walk * VISITORS.stepSpeed + sample.pivotStride;
+    out.walking = sample.pivoting;
+    out.waiting = !sample.pivoting;
+    return true;
+  }
+  const back = time - walk - pause - turn;
+  const depth = Math.max(VISITORS.doorwayInside, outer - back * VISITORS.stepSpeed);
   out.x = door.x + Math.sin(door.yaw) * depth;
   out.y = door.y;
   out.z = door.z + Math.cos(door.yaw) * depth;
-  out.yaw = door.yaw + (inward ? Math.PI : 0);
-  out.stride = progress * VISITORS.stepSpeed;
-  out.walking = !waiting;
-  out.waiting = waiting;
+  out.yaw = door.yaw + Math.PI;
+  out.turnRate = 0;
+  out.speed = VISITORS.stepSpeed;
+  out.stride = (walk + back) * VISITORS.stepSpeed + smoothTurnPose(door.yaw, Math.PI, turn, turn).pivotStride;
+  out.walking = true;
+  out.waiting = false;
   return true;
 }
 
@@ -128,6 +170,8 @@ export function buildCoastalPeople(world: World, balconies: readonly BalconyDoor
         pose.z = towel.z - Math.cos(towel.yaw) * offset;
         pose.y = towel.y + (pose.x - towel.x) * towel.gradeX + (pose.z - towel.z) * towel.gradeZ + 0.035;
         pose.yaw = towel.yaw;
+        pose.speed = 0;
+        pose.turnRate = 0;
         pose.stride = 0;
         pose.walking = false;
         pose.waiting = true;
@@ -135,19 +179,40 @@ export function buildCoastalPeople(world: World, balconies: readonly BalconyDoor
       }
       for (const [index, walker] of walkers.entries()) {
         if (Math.abs(walker.x - x) > VISITORS.beachReach[high] + walker.span || (walker.z - z) ** 2 > beachLimit) continue;
-        const straight = walker.span * 2 / walker.speed, leg = straight + VISITORS.turnTime;
-        const time = (seconds + walker.phase) % (leg * 2);
-        const forward = time < leg;
-        const at = time % leg;
-        const t = Math.min(at, straight);
-        pose.x = walker.x + (forward ? 1 : -1) * (t * walker.speed - walker.span);
-        if ((pose.x - x) ** 2 + (walker.z - z) ** 2 >= beachLimit) continue;
-        pose.y = beachHeightAt(world, pose.x, walker.z) - VISITORS.surfaceLift;
-        pose.z = walker.z;
-        pose.yaw = (forward ? Math.PI / 2 : -Math.PI / 2) + Math.PI * smoothstep(straight, leg, at);
-        pose.stride = time * walker.speed;
-        pose.walking = at < straight;
-        pose.waiting = !pose.walking;
+        const radius = VISITORS.beachTurnRadius;
+        const straightDist = Math.max(2, walker.span * 2 - radius * 2);
+        const arcDist = Math.PI * radius;
+        const legDist = straightDist + arcDist;
+        const total = legDist * 2;
+        const travel = (seconds * walker.speed + walker.phase * walker.speed) % total;
+        const forward = travel < legDist;
+        const at = travel % legDist;
+        const sign = forward ? 1 : -1;
+        let px: number;
+        let pz: number;
+        let yaw: number;
+        let turnRate = 0;
+        if (at <= straightDist) {
+          px = walker.x + sign * (at - straightDist / 2);
+          pz = walker.z + sign * radius;
+          yaw = forward ? Math.PI / 2 : -Math.PI / 2;
+        } else {
+          const theta = (at - straightDist) / radius;
+          px = walker.x + sign * (straightDist / 2 + Math.sin(theta) * radius);
+          pz = walker.z + sign * Math.cos(theta) * radius;
+          yaw = (forward ? Math.PI / 2 : -Math.PI / 2) + theta;
+          turnRate = walker.speed / radius;
+        }
+        if ((px - x) ** 2 + (pz - z) ** 2 >= beachLimit) continue;
+        pose.x = px;
+        pose.z = pz;
+        pose.y = beachHeightAt(world, px, pz) - VISITORS.surfaceLift;
+        pose.yaw = yaw;
+        pose.speed = walker.speed;
+        pose.turnRate = turnRate;
+        pose.stride = travel;
+        pose.walking = true;
+        pose.waiting = false;
         offer(pose, walker.seed, 'beach', walkerKey + index);
       }
     },

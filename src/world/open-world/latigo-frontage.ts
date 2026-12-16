@@ -4,6 +4,7 @@ import { buildingSunSource } from '../../render/building-sun.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import { LATIGO_FRONTAGE, LATIGO_VISITORS, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
 import { lerp } from '../../../sim/math.ts';
+import { NPC_MOTION, smoothTurnPose } from '../../../sim/world/npc-motion.ts';
 import { nearestRoad, roadPointAt, roadSample } from '../../../sim/world/roads.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
@@ -318,19 +319,41 @@ export function buildLatigoFrontage(world: World) {
         const [u, depth] = visitor.from, [toU, toDepth] = visitor.to;
         const stride = Math.hypot(toU - u, toDepth - depth);
         const walk = stride / visitor.pace;
-        const leg = walk + visitor.dwell;
+        const turn = Math.min(NPC_MOTION.defaultTurnSeconds, visitor.dwell * 0.45);
+        const wait = Math.max(0.2, visitor.dwell - turn);
+        const leg = walk + wait + turn;
         const time = (seconds + visitor.phase) % (2 * leg);
         const returning = time >= leg;
         const phase = time % leg;
+        const baseYaw = Math.atan2(toDepth - depth, u - toU) + (returning ? Math.PI : 0);
         const fraction = Math.min(phase / walk, 1);
         const t = returning ? 1 - fraction : fraction;
         const point = openingFrontPoint(lot, lerp(u, toU, t), lerp(depth, toDepth, t));
         pose.x = point.x;
         pose.z = point.z;
-        pose.yaw = Math.atan2(toDepth - depth, u - toU) + (returning ? Math.PI : 0);
-        pose.stride = fraction * stride;
-        pose.walking = phase < walk;
-        pose.waiting = !pose.walking;
+        if (phase < walk) {
+          pose.yaw = baseYaw;
+          pose.turnRate = 0;
+          pose.speed = visitor.pace;
+          pose.stride = fraction * stride;
+          pose.walking = true;
+          pose.waiting = false;
+        } else if (phase < walk + wait) {
+          pose.yaw = baseYaw;
+          pose.turnRate = 0;
+          pose.speed = 0;
+          pose.stride = stride;
+          pose.walking = false;
+          pose.waiting = true;
+        } else {
+          const sample = smoothTurnPose(baseYaw, Math.PI, phase - walk - wait, turn);
+          pose.yaw = sample.yaw;
+          pose.turnRate = sample.turnRate;
+          pose.speed = 0;
+          pose.stride = stride + sample.pivotStride;
+          pose.walking = sample.pivoting;
+          pose.waiting = !sample.pivoting;
+        }
         offer(pose, visitor.seed, 'street', key + offset);
       }
     },

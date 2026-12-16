@@ -73,6 +73,8 @@ export interface SimEventSink {
   onPlayerKilled?(info: PlayerKillInput): void;
   onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
   onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
+  onNpcHorn?(x: number, z: number): void;
+  onNpcPanic?(x: number, z: number): void;
 }
 
 const muzzlePos = new THREE.Vector3();
@@ -169,6 +171,7 @@ function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: b
   s.fx.spawnScorch?.(x, groundY, z);
   s.combatSfx.playExplosion(dist, pan);
   s.cameraRig.shake(wreckShake(dist));
+  s.onNpcPanic?.(x, z);
 }
 
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
@@ -215,6 +218,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const axes = evt.actorId === 1 ? null : listenerAxes(s, listener.yaw);
         const pan = axes ? computeStereoPan(ox, oz, listener.x, listener.z, axes.rightX, axes.rightZ) : 0;
         s.combatSfx.playShot(evt.weapon, shotDist, cue.intensity, cue.empty, pan);
+        if (evt.actorId === 1) s.onNpcPanic?.(ox, oz);
         continue;
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
@@ -249,6 +253,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
       } else if (trafficHit?.pedestrian) {
         s.fx.spawnTracer(ox, oy, oz, trafficHit.x, trafficHit.y, trafficHit.z, false, evt.weapon);
+        s.onNpcPanic?.(trafficHit.x, trafficHit.z);
       } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);
@@ -634,6 +639,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'door') {
       s.combatSfx.playDoor(evt.open);
     } else if (evt.kind === 'horn') {
+      const honking = s.sim.vehicles.find((v) => v.id === evt.vehicleId);
+      if (honking) s.onNpcHorn?.(honking.car.x, honking.car.z);
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {
       if (evt.action === 'mode') {
