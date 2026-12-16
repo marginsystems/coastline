@@ -157,12 +157,14 @@ test('createHeroCarManager keeps visible SpotLight and PointLight counts invaria
   assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
 
   const jetPromise = mgr.select('jet', () => ({ x: 0, y: 0, z: 0, yaw: 0 }));
-  assert.equal(mgr.activeId, 'jet', 'special vehicles attach synchronously without a hidden intermediate frame');
   assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
   await jetPromise;
+  assert.equal(mgr.activeId, 'jet');
   assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
 
-  await mgr.select('ufo', () => ({ x: 5, y: 2, z: 5, yaw: 0 }));
+  const ufoPromise = mgr.select('ufo', () => ({ x: 5, y: 2, z: 5, yaw: 0 }));
+  assert.equal(mgr.activeId, 'ufo', 'subsequent special vehicles attach synchronously once factory is cached');
+  await ufoPromise;
   assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
 
   mgr.setVisible(false);

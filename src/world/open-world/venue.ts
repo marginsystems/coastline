@@ -5,7 +5,6 @@ import { createGutterLife } from './gutter-life.ts';
 import { bakeStreetLight } from '../../render/street-light.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { buildNeonStreet } from './neon-street.ts';
 import { disposeNeonBounce, updateNeonBounce } from './neon-bounce-controller.ts';
@@ -466,7 +465,6 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     rainColour: OPEN_WORLD_LOOK.rainColour,
     rainAmount: 1,
     rainDensity: 1,
-    terrain: FLAT_TERRAIN,
     update(view) {
       views.restore();
       roads.resetRibbons();

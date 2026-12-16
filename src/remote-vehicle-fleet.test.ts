@@ -155,5 +155,12 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 0);
   assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.length, 0);
   assert.equal(ambulanceBoxes[0]?.root.visible, false);
+
+  const jetRemote = makeDrivingRemote(8, 'jet', 40, 60, 'white', { speed: 55 });
+  fleet.update([jetRemote], 3.1, camera, undefined, [], null);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  fleet.update([jetRemote], 3.2, camera, undefined, [], null);
+  assert.equal(fleet.handles('jet'), true);
+  assert.ok(added.some((obj) => obj.name === 'special-jet'), 'lazy special vehicle chunk attaches on subsequent update');
   fleet.dispose();
 });

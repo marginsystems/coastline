@@ -11,11 +11,6 @@ export const SHOT_SOUNDS = [
   'backfire-1', 'backfire-2', 'backfire-3', 'backfire-4', 'tyre-chirp', 'splash',
   'radio-static-1', 'radio-static-2', 'passby-1', 'passby-2', 'passby-3', 'police-radio-1', 'police-radio-2', 'wanted-up',
   'coastal-gulls', 'thunder-1', 'thunder-2', 'ui-hover', 'ui-click', 'ui-start', 'countdown-beep', 'countdown-go', 'lap-complete', 'best-lap', 'score-bank', 'combo-up', 'drift-fail', 'horn',
-  'meme-kick-1', 'meme-kick-2', 'meme-kick-3', 'meme-kick-4', 'meme-kick-5', 'meme-kick-6', 'meme-kick-7', 'meme-kick-8',
-  'meme-whoosh', 'meme-whoosh-2', 'meme-whoosh-3', 'meme-slide-whistle', 'meme-slide-whistle-2', 'meme-slide-whistle-3', 'meme-airhorn', 'meme-airhorn-2',
-  'meme-vocal-1', 'meme-vocal-2', 'meme-vocal-3', 'meme-vocal-4', 'meme-vocal-5', 'meme-vocal-6', 'meme-vocal-7', 'meme-vocal-8', 'meme-vocal-9',
-  'meme-bus-horn', 'meme-horn-2', 'meme-horn-3', 'meme-horn-4', 'meme-ouch', 'meme-ouch-2', 'meme-ouch-3', 'meme-crash', 'meme-crash-2', 'meme-crash-3',
-  'meme-fanfare', 'meme-fanfare-2', 'meme-record-scratch', 'meme-boing-1', 'meme-boing-2',
 ] as const;
 
 export const MUSIC_SOUNDS = ['lobby-music', 'race-music-1', 'race-music-2', 'music-loop', 'meme-music-loop', 'meme-music-loop-2', 'meme-music-loop-3'] as const;
@@ -67,16 +62,6 @@ export const GEAR_SHIFTS: readonly ShotSound[] = ['gear-shift-1', 'gear-shift-2'
 export const RADIO_STATICS: readonly ShotSound[] = ['radio-static-1', 'radio-static-2'];
 export const PASSBYS: readonly ShotSound[] = ['passby-1', 'passby-2', 'passby-3'];
 export const POLICE_RADIOS: readonly ShotSound[] = ['police-radio-1', 'police-radio-2'];
-export const MEME_KICKS: readonly ShotSound[] = ['meme-kick-1', 'meme-kick-2', 'meme-kick-3', 'meme-kick-4', 'meme-kick-5', 'meme-kick-6', 'meme-kick-7', 'meme-kick-8'];
-export const MEME_VOCALS: readonly ShotSound[] = ['meme-vocal-1', 'meme-vocal-2', 'meme-vocal-3', 'meme-vocal-4', 'meme-vocal-5', 'meme-vocal-6', 'meme-vocal-7', 'meme-vocal-8', 'meme-vocal-9'];
-export const MEME_WHOOSHES: readonly ShotSound[] = ['meme-whoosh', 'meme-whoosh-2', 'meme-whoosh-3'];
-export const MEME_WHISTLES: readonly ShotSound[] = ['meme-slide-whistle', 'meme-slide-whistle-2', 'meme-slide-whistle-3'];
-export const MEME_HORNS: readonly ShotSound[] = ['meme-bus-horn', 'meme-horn-2', 'meme-horn-3', 'meme-horn-4'];
-export const MEME_CRASHES: readonly ShotSound[] = ['meme-crash', 'meme-crash-2', 'meme-crash-3'];
-export const MEME_OUCHES: readonly ShotSound[] = ['meme-ouch', 'meme-ouch-2', 'meme-ouch-3'];
-export const MEME_AIRHORNS: readonly ShotSound[] = ['meme-airhorn', 'meme-airhorn-2'];
-export const MEME_FANFARES: readonly ShotSound[] = ['meme-fanfare', 'meme-fanfare-2'];
-export const MEME_BOINGS: readonly ShotSound[] = ['meme-boing-1', 'meme-boing-2'];
 
 export interface EngineMix {
   readonly name: LoopSound;

@@ -28,9 +28,10 @@ import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps
 import { GARAGE_UPGRADES, type GarageProgress, type GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
+import { whenBootSettled } from '../boot-gate.ts';
 import type { WaypointTarget } from '../hud/combat-indicators.ts';
 import { createWorldHud, type GarageChoice, type MapDot } from '../hud/world-hud.ts';
-import { createWorldMap } from '../hud/world-map.ts';
+import type { WorldMapFrame, WorldMapHooks, WorldMapOverlay } from '../hud/world-map.ts';
 import { readStorage, writeStorage } from '../page.ts';
 import { PAINT_STORAGE_KEY } from '../world/car-model.ts';
 import { buildGarageDestinations, withOffRoadLeg, type GarageDestination } from './garage-destinations.ts';
@@ -217,7 +218,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     if (notify && hadDest) hooks.toast('GPS route cleared', 'good');
   };
 
-  const worldMap = createWorldMap(world, hudRoot, {
+  const mapHooks: WorldMapHooks = {
     onSelectPin(x, z, label, presetId) {
       hooks.onClickSound();
       const preset = presetId ? places.find((p) => placeId(p) === presetId) ?? null : null;
@@ -237,8 +238,43 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     onClose() {
       for (const handler of mapCloseHandlers) handler();
     },
-  });
-  hud.onMapClick(() => worldMap.toggle());
+  };
+  let worldMap: WorldMapOverlay | null = null;
+  let mapLoading = false;
+  let pendingMapOpen = false;
+  let lastMapFrame: WorldMapFrame | null = null;
+  const ensureWorldMap = (): void => {
+    if (worldMap || mapLoading) return;
+    mapLoading = true;
+    void import('../hud/world-map.ts')
+      .then(({ createWorldMap }) => {
+        worldMap = createWorldMap(world, hudRoot, mapHooks);
+        if (lastMapFrame) worldMap.update(lastMapFrame);
+        if (pendingMapOpen) {
+          pendingMapOpen = false;
+          worldMap.toggle();
+        }
+      })
+      .catch((err: unknown) => {
+        mapLoading = false;
+        pendingMapOpen = false;
+        console.error(err);
+      });
+  };
+  void whenBootSettled().then(() => ensureWorldMap());
+  const toggleWorldMap = (): void => {
+    if (worldMap) {
+      worldMap.toggle();
+      return;
+    }
+    pendingMapOpen = !pendingMapOpen;
+    ensureWorldMap();
+  };
+  const closeWorldMap = (): void => {
+    pendingMapOpen = false;
+    worldMap?.close();
+  };
+  hud.onMapClick(toggleWorldMap);
 
   const enterGarage = (car: CarState, at: Garage): void => {
     garage = at;
@@ -424,7 +460,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     get carbonSpoiler() { return carbonSpoiler; },
     get sportSuspension() { return ledger.sport(); },
     get cash() { return ledger.garage().cash; },
-    get mapOpen() { return worldMap.open; },
+    get mapOpen() { return worldMap?.open ?? false; },
     get cosmetics() { return cosmetics; },
     get underglowActive() { return underglowOn && cosmetics.underglow !== 'off'; },
     get headlightsOff() { return headlightsOff; },
@@ -454,8 +490,8 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       hud.setGarageTune(tuneId);
       if (garage) refreshSpecs();
     },
-    toggleMap() { worldMap.toggle(); },
-    closeMap() { worldMap.close(); },
+    toggleMap() { toggleWorldMap(); },
+    closeMap() { closeWorldMap(); },
     onMapClose(handler) { mapCloseHandlers.push(handler); },
     gpsWaypoint(groundAt) {
       if (!destination) return null;
@@ -568,7 +604,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       }, dt);
 
       const pin = destination ? placePoint(destination) : null;
-      worldMap.update({
+      const mapFrame: WorldMapFrame = {
         x: focusX,
         z: focusZ,
         yaw: focusYaw,
@@ -580,7 +616,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         dots,
         elapsed: mapElapsed,
         medals,
-      });
+      };
+      lastMapFrame = mapFrame;
+      worldMap?.update(mapFrame);
     },
   };
 }
