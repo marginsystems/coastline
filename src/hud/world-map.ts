@@ -127,6 +127,10 @@ function drawStaticAtlas(world: MalibuWorld): { readonly canvas: HTMLCanvasEleme
   return { canvas, minX: minX - margin, minZ: minZ - margin };
 }
 
+function clampLabel(x: number, y: number, width: number, viewWidth: number, viewHeight: number): readonly [number, number] {
+  return [clamp(x, 2, Math.max(2, viewWidth - 2 - width)), clamp(y, 9, Math.max(9, viewHeight - 9))];
+}
+
 export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: WorldMapHooks): WorldMapOverlay {
   const pois = buildMapPois(world);
   const bounds = world.map.bounds;
@@ -359,44 +363,18 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       }
     }
 
-    for (const dot of lastFrame.dots) {
-      if (dot.kind === 'radar' || dot.kind === 'drift' || dot.kind === 'ramp' || dot.kind === 'chest') continue;
-      const pt = worldToMapPixel(dot.x, dot.z, view);
-      if (pt.x < -16 || pt.x > view.width + 16 || pt.y < -16 || pt.y > view.height + 16) continue;
-      const colour = dot.kind === 'cop'
-        ? (dot.flash && Math.floor(lastFrame.elapsed * 6) % 2 === 0 ? WORLD_MAP.dotColours.copBlue : WORLD_MAP.dotColours.cop)
-        : dot.kind === 'bounty'
-          ? WORLD_MAP.dotColours.bounty
-          : dot.kind === 'drop'
-            ? WORLD_MAP.dotColours.drop
-            : dot.kind === 'friend'
-              ? WORLD_MAP.dotColours.friend
-              : dot.kind === 'checkpoint'
-                ? WORLD_MAP.dotColours.checkpoint
-                : dot.kind === 'car'
-                  ? WORLD_MAP.dotColours.car
-                  : WORLD_MAP.dotColours.bot;
-      const r = dot.kind === 'bounty' || dot.kind === 'drop' ? 6 : 4;
-      ctx.fillStyle = 'rgba(5, 9, 16, 0.9)';
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r + 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     ctx.font = '700 11px system-ui, sans-serif';
     labelQueue.sort((a, b) => a.rank - b.rank);
     const shown: { readonly text: string; readonly x: number; readonly y: number; readonly highlight: boolean }[] = [];
     for (const lbl of labelQueue) {
       const w = ctx.measureText(lbl.text).width, gap = lbl.r + 5;
       const spots = [[lbl.x + gap, lbl.y], [lbl.x - gap - w, lbl.y], [lbl.x - w / 2, lbl.y - gap - 9], [lbl.x - w / 2, lbl.y + gap + 9]] as const;
-      for (const [sx, sy] of spots) {
+      const fits = spots.filter(([sx, sy]) => sx >= 2 && sx + w <= view.width - 2 && sy - 7 >= 2 && sy + 7 <= view.height - 2);
+      const tries = lbl.highlight ? [fits[0] ?? clampLabel(spots[0][0], spots[0][1], w, view.width, view.height)] : fits;
+      for (const [sx, sy] of tries) {
         const box = { left: sx, top: sy - 7, right: sx + w, bottom: sy + 7 };
         if (lbl.highlight) taken.push(box);
-        else if (box.left < 2 || box.right > view.width - 2 || box.top < 2 || box.bottom > view.height - 2 || !claimLabel(box, taken)) continue;
+        else if (!claimLabel(box, taken)) continue;
         shown.push({ text: lbl.text, x: sx, y: sy, highlight: lbl.highlight });
         break;
       }
@@ -437,6 +415,34 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       }
     }
     ctx.globalAlpha = 1;
+
+    for (const dot of lastFrame.dots) {
+      if (dot.kind === 'radar' || dot.kind === 'drift' || dot.kind === 'ramp' || dot.kind === 'chest') continue;
+      const pt = worldToMapPixel(dot.x, dot.z, view);
+      if (pt.x < -16 || pt.x > view.width + 16 || pt.y < -16 || pt.y > view.height + 16) continue;
+      const colour = dot.kind === 'cop'
+        ? (dot.flash && Math.floor(lastFrame.elapsed * 6) % 2 === 0 ? WORLD_MAP.dotColours.copBlue : WORLD_MAP.dotColours.cop)
+        : dot.kind === 'bounty'
+          ? WORLD_MAP.dotColours.bounty
+          : dot.kind === 'drop'
+            ? WORLD_MAP.dotColours.drop
+            : dot.kind === 'friend'
+              ? WORLD_MAP.dotColours.friend
+              : dot.kind === 'checkpoint'
+                ? WORLD_MAP.dotColours.checkpoint
+                : dot.kind === 'car'
+                  ? WORLD_MAP.dotColours.car
+                  : WORLD_MAP.dotColours.bot;
+      const r = dot.kind === 'bounty' || dot.kind === 'drop' ? 6 : 4;
+      ctx.fillStyle = 'rgba(5, 9, 16, 0.9)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r + 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
