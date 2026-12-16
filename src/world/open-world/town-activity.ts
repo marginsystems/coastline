@@ -63,13 +63,24 @@ export interface TownActivity {
   dispose(): void;
 }
 
-export function buildTownActivity(world: World, crossings: readonly Crossing[], prepare: (object: THREE.Object3D) => Promise<void>, coastalCapacity = 0): TownActivity {
+export interface TownActivityOptions {
+  readonly ambientSedans?: boolean;
+}
+
+export function buildTownActivity(
+  world: World,
+  crossings: readonly Crossing[],
+  prepare: (object: THREE.Object3D) => Promise<void>,
+  coastalCapacity = 0,
+  options?: TownActivityOptions,
+): TownActivity {
   const group = new THREE.Group();
   const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
   const walkersInGarden = gardenWalkers(world);
   const residents = [...people, ...walkersInGarden];
   let active = people.length;
-  const cars = createTownTraffic(world);
+  const allTraffic = createTownTraffic(world);
+  const cars = (options?.ambientSedans ?? true) ? allTraffic : allTraffic.filter((car) => car.ambulance === true);
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null;
   let disposed = false;
@@ -86,7 +97,7 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
-  const visitorSlotCapacity = coastalCapacity + 32;
+  const visitorSlotCapacity = coastalCapacity + 64;
   const walkers = buildPedestrianView(residents.length + visitorSlotCapacity + cars.length * 2);
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);
@@ -160,7 +171,8 @@ export function buildTownActivity(world: World, crossings: readonly Crossing[], 
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
-        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, impacts.observe(residents.length + key, person, style === 'seated'));
+        const reaction = style === 'driver' ? undefined : impacts.observe(residents.length + key, person, style === 'seated');
+        walkers.add(person, seed, seconds, visitorPace, 0, style, distance, detail, reaction);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);

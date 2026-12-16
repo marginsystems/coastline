@@ -145,7 +145,7 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
   await maybeYield();
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
+  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors, { ambientSedans: false });
   await lighting;
   if (neonLighting) await neonLighting;
   await maybeYield();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CITIZEN_SIM,
-  createCitizenSim,
+  createCitizenSimFromRegistry,
   damageCitizenVehicle,
   decodeCitizenSnapshot,
   encodeCitizenSnapshots,
@@ -10,12 +10,18 @@ import {
   isDrivewayCarVisible,
   stepCitizens,
 } from './citizen-sim.ts';
+import { buildCitizenWorld } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
+import { townCrossings } from './town.ts';
 import { buildWorld } from './world.ts';
 
+const sharedWorld = buildWorld(MALIBU);
+const sharedRegistry = buildCitizenWorld(sharedWorld);
+const sharedCrossings = townCrossings(sharedWorld);
+
 test('standing by a house near return time materializes the approaching commuter and demotes when observer leaves', () => {
-  const world = buildWorld(MALIBU);
-  const sim = createCitizenSim(world);
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
   const citizen = sim.registry.citizens[3];
   assert.ok(citizen);
 
@@ -34,8 +40,8 @@ test('standing by a house near return time materializes the approaching commuter
 });
 
 test('blocking an evening commuter car accumulates delay, triggers honk, and creates tired aggressive next-day mood', () => {
-  const world = buildWorld(MALIBU);
-  const sim = createCitizenSim(world);
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
   const citizen = sim.registry.citizens[4];
   assert.ok(citizen);
 
@@ -45,7 +51,7 @@ test('blocking an evening commuter car accumulates delay, triggers honk, and cre
   assert.ok(route);
   stepCitizens(sim, world, approachMin, 50, 0.25, [{ x: citizen.workRoadX, z: citizen.workRoadZ }, ...observer]);
 
-  const anyDriving = [...sim.active.values()].find((a) => a.inVehicle);
+  const anyDriving = [...sim.active.values()].find((a) => a.phase === 'driving-home' || a.phase === 'driving-to-work');
   assert.ok(anyDriving, 'expected at least one materialized commuter vehicle');
 
   let honked = false;
@@ -83,8 +89,8 @@ test('blocking an evening commuter car accumulates delay, triggers honk, and cre
 });
 
 test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly', () => {
-  const world = buildWorld(MALIBU);
-  const sim = createCitizenSim(world);
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
   const citizen = sim.registry.citizens[2];
   assert.ok(citizen);
 
@@ -108,7 +114,7 @@ test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly',
 
 test('arriving commuter pulls into driveway, exits car, opens home front door, and enters home', () => {
   const world = buildWorld(MALIBU);
-  const sim = createCitizenSim(world);
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
   const citizen = sim.registry.citizens.find((c) => c.homeDoorId !== null);
   assert.ok(citizen && citizen.homeDoorId !== null);
 
@@ -129,4 +135,38 @@ test('arriving commuter pulls into driveway, exits car, opens home front door, a
 
   assert.equal(openedDoor, true);
   assert.equal(walkedInside, true);
+});
+
+test('worker steps out of workplace door for lunch, pauses on break, and walks back inside', () => {
+  const world = buildWorld(MALIBU);
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  const citizen = sim.registry.citizens.find((c) => c.schedule.hasLunchBreak && c.workDoorId !== null);
+  assert.ok(citizen && citizen.workDoorId !== null);
+
+  const startMin = citizen.schedule.lunchStartMin - 0.1;
+  const observer = [{ x: citizen.workExitX + 12, z: citizen.workExitZ }];
+  let sawLunchWalkOut = false;
+  let sawAtLunch = false;
+  let sawWalkBack = false;
+  let openedWorkDoor = false;
+
+  let tMin = startMin;
+  for (let i = 0; i < 420; i++) {
+    const events = stepCitizens(sim, world, tMin, 500 + i * 0.25, 0.25, observer, [], 60);
+    if (events.some((e) => e.kind === 'door' && e.citizenId === citizen.id && e.doorId === citizen.workDoorId && e.open)) {
+      openedWorkDoor = true;
+    }
+    const agent = sim.active.get(citizen.id);
+    if (agent) {
+      if (agent.phase === 'walking-to-lunch' && agent.walking && !agent.inVehicle) sawLunchWalkOut = true;
+      if (agent.phase === 'at-lunch' && !agent.walking && !agent.indoor) sawAtLunch = true;
+      if (agent.phase === 'walking-from-lunch' && agent.walking) sawWalkBack = true;
+    }
+    tMin += 0.25;
+  }
+
+  assert.equal(openedWorkDoor, true);
+  assert.equal(sawLunchWalkOut, true);
+  assert.equal(sawAtLunch, true);
+  assert.equal(sawWalkBack, true);
 });

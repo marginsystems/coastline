@@ -36,4 +36,17 @@ test('citizen snapshot tuple encodes and decodes mood, delay, and flags lossless
   assert.equal(decoded.delayMinutes, 120);
   assert.equal(phaseActivityLabel(decoded.phase), 'Driving home from work');
   assert.equal(decodeCitizenSnapshot([1, 2, 3]), null);
+
+  for (const lunchPhase of ['walking-to-lunch', 'at-lunch', 'walking-from-lunch'] as const) {
+    const lunchTuple = encodeCitizenTuple({
+      id: 77, phase: lunchPhase, x: 10, z: 20, yaw: 0.5, speed: lunchPhase === 'at-lunch' ? 0 : 1.5,
+      paint: 0x1c1e21, moodTag: 'calm', energy: 85, stress: 10, aggression: 12,
+      inVehicle: false, braking: false, wrecked: false, walking: lunchPhase !== 'at-lunch', delayMinutes: 0,
+    });
+    const decodedLunch = decodeCitizenSnapshot(lunchTuple);
+    assert.ok(decodedLunch);
+    assert.equal(decodedLunch.phase, lunchPhase);
+    assert.ok(lunchTuple[1] >= 12);
+    assert.ok(phaseActivityLabel(lunchPhase).length > 0);
+  }
 });

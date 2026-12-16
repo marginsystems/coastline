@@ -2,7 +2,7 @@ import type { CitizenMoodTag } from './citizen-mood.ts';
 import type { CitizenPhaseKind } from './citizens.ts';
 
 export const CITIZEN_SYNC = {
-  maxSnapCount: 42,
+  maxSnapCount: 54,
 } as const;
 
 export const PHASE_CODES: readonly CitizenPhaseKind[] = [
@@ -18,6 +18,9 @@ export const PHASE_CODES: readonly CitizenPhaseKind[] = [
   'driving-leisure',
   'at-leisure',
   'driving-from-leisure',
+  'walking-to-lunch',
+  'at-lunch',
+  'walking-from-lunch',
 ] as const;
 
 export const MOOD_CODES: readonly CitizenMoodTag[] = ['calm', 'tired', 'stressed', 'aggressive'] as const;
@@ -72,6 +75,9 @@ export function phaseActivityLabel(phase: CitizenPhaseKind): string {
     case 'driving-leisure': return 'Weekend errand';
     case 'at-leisure': return 'Enjoying weekend';
     case 'driving-from-leisure': return 'Heading home';
+    case 'walking-to-lunch': return 'Heading out for lunch';
+    case 'at-lunch': return 'On lunch break';
+    case 'walking-from-lunch': return 'Heading back to work';
   }
 }
 

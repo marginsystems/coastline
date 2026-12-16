@@ -431,7 +431,7 @@ async function boot(): Promise<void> {
       }
     }
     if (footCandidates.length > 0) {
-      for (const hit of openWorld.activity.checkFootHits(footCandidates)) {
+      for (const hit of [...openWorld.activity.checkFootHits(footCandidates), ...livingCity.checkFootHits(footCandidates)]) {
         const hitEvts = sim.hitActorFromTraffic(hit.actorId, hit.carX, hit.carZ, hit.carVx, hit.carVz, hit.speed);
         processEvents(hitEvts);
         audio.play('impact', 0.45);
@@ -684,7 +684,7 @@ async function boot(): Promise<void> {
 
     const axes = stage.camera.matrixWorld.elements;
     livingCity.stepAndDraw({ worldTime: atmo.worldTime, daylight, elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
-    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, elapsed, stage.camera, exhaustOffer, (offer) => { openWorld.visitors(focusX, focusZ, elapsed, tier.treeDetailMetres, offer); livingCity.offerWalkers(offer); });
+    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, elapsed, stage.camera, exhaustOffer, (offer) => { openWorld.visitors(focusX, focusZ, elapsed, tier.treeDetailMetres, offer); livingCity.offerWalkers(offer, focusX, focusZ); });
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
@@ -717,7 +717,8 @@ async function boot(): Promise<void> {
       driftActive: human.drift.active, driftPoints: human.drift.current,
       chassisHealth: heroVeh ? Math.max(0, heroVeh.hp / heroMaxHp) : 1,
     });
-    freeroamActivity.step(heroVeh, isDriving, player.alive, openWorld.activity.trafficCars, frameCarImpact, elapsed, dt);
+    const roadTraffic = livingCity.collectTraffic(openWorld.activity.trafficCars);
+    freeroamActivity.step(heroVeh, isDriving, player.alive, roadTraffic, frameCarImpact, elapsed, dt);
     worldEvents.step(heroVeh, isDriving, elapsed, dt);
     const activityWaypoint = freeroamActivity.collectMarkers(heroVeh, isDriving, remotes, focusX, focusZ, extraDots, tagViews);
     const eventWaypoint = worldEvents.collectMarkers(extraDots);
@@ -738,7 +739,7 @@ async function boot(): Promise<void> {
     const driveAud = driveAudio.step({
       isDriving, inGarage: garageSession.inGarage, heroVeh, lastCarInput,
       focusX, focusZ, focusYaw, rain: atmo.rain, wetness: atmo.wetness, shelter,
-      police: sim.police, traffic: openWorld.activity.trafficCars, axes: getListenerAxes(), elapsed, dt,
+      police: sim.police, traffic: roadTraffic, axes: getListenerAxes(), elapsed, dt,
     });
     hud.update({
       speedKmh: (heroVeh?.car.speed ?? 0) * METRES_PER_SECOND_TO_KMH, gear: heroVeh?.car.gear ?? 0,

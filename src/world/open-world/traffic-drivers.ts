@@ -5,7 +5,7 @@ import type { CoastalPose } from './coastal-people.ts';
 import type { CivilianStyle } from './civilian.ts';
 
 export const TRAFFIC_DRIVER = {
-  reach: 72,
+  reach: 115,
   walkReach: 102,
   kerbSide: -1.62,
   stepBack: -0.4,

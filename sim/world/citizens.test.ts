@@ -31,19 +31,20 @@ test('citizens commute Mon-Fri and stay home or relax on Sat-Sun', () => {
   assert.equal(midCommuteToWork.inVehicle, true);
   assert.equal(midCommuteToWork.carAtHome, false);
 
-  const middayWork = evaluateCitizen(registry, citizen.id, 13 * 60);
+  const workCheckMin = sch.departMin + citizen.commuteDurationMin + 45;
+  const middayWork = evaluateCitizen(registry, citizen.id, workCheckMin);
   assert.equal(middayWork.phase, 'at-work');
   assert.equal(middayWork.carAtHome, false);
-  assert.equal(isHomeLotCarParked(registry, citizen.homeLotIndex, 13 * 60), false);
+  assert.equal(isHomeLotCarParked(registry, citizen.homeLotIndex, workCheckMin), false);
 
   const midCommuteHome = evaluateCitizen(registry, citizen.id, sch.workEndMin + citizen.commuteDurationMin * 0.5);
   assert.equal(midCommuteHome.phase, 'driving-home');
   assert.equal(midCommuteHome.inVehicle, true);
 
-  const lateEvening = evaluateCitizen(registry, citizen.id, 21 * 60);
+  const lateEvening = evaluateCitizen(registry, citizen.id, sch.sleepMin - 10);
   assert.equal(lateEvening.phase, 'at-home');
   assert.equal(lateEvening.carAtHome, true);
-  assert.equal(isHomeLotCarParked(registry, citizen.homeLotIndex, 21 * 60), true);
+  assert.equal(isHomeLotCarParked(registry, citizen.homeLotIndex, sch.sleepMin - 10), true);
 
   const saturdayNoon = evaluateCitizen(registry, citizen.id, 5 * 1440 + 8 * 60);
   assert.notEqual(saturdayNoon.phase, 'driving-to-work');

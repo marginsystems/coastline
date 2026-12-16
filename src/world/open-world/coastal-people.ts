@@ -1,4 +1,5 @@
 import { lerp, smoothstep } from '../../../sim/math.ts';
+import type { CivilianStyle } from './civilian.ts';
 import { beachHeightAt, sandStartAt, shoreAt, surfaceAt, type World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { coveBeachAccess, publicBeachAccess } from './beachfront.ts';
@@ -49,7 +50,7 @@ interface Walker {
   readonly x: number; readonly z: number; readonly span: number; readonly speed: number; readonly seed: number; readonly phase: number;
 }
 
-export type CoastalVisitor = (pose: CoastalPose, seed: number, style: 'street' | 'beach' | 'seated' | 'balcony', key: number) => void;
+export type CoastalVisitor = (pose: CoastalPose, seed: number, style: CivilianStyle, key: number) => void;
 
 export function balconyPose(door: BalconyDoor, seconds: number, out: CoastalPose): boolean {
   const random = seededRandom(door.seed);

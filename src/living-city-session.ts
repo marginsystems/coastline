@@ -7,8 +7,9 @@ import { createClockHud } from './hud/clock-hud.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
 import type { AtmosphereController } from './render/atmosphere-control.ts';
 import type { Stage } from './render/stage.ts';
-import { buildCitizenActivity, type CitizenActivity } from './world/open-world/citizen-activity.ts';
+import { buildCitizenActivity, type CitizenActivity, type CitizenTrafficCar } from './world/open-world/citizen-activity.ts';
 import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
+import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
 
 export const LIVING_CITY_AUDIO = {
@@ -50,7 +51,9 @@ export interface LivingCityFrame {
 export interface LivingCitySession {
   readonly activity: CitizenActivity;
   stepAndDraw(frame: LivingCityFrame): void;
-  offerWalkers(offer: CoastalVisitor): void;
+  offerWalkers(offer: CoastalVisitor, focusX?: number, focusZ?: number): void;
+  collectTraffic(baseTraffic: readonly CitizenTrafficCar[]): readonly CitizenTrafficCar[];
+  checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   handlePlayerVehicleShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
     readonly x: number;
     readonly y: number;
@@ -103,6 +106,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   });
 
   const obstacles: CitizenObstacle[] = [];
+  const combinedTraffic: CitizenTrafficCar[] = [];
 
   return {
     activity,
@@ -165,8 +169,17 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const nearby = activity.nearestHudInfo(frame.focusX, frame.focusZ);
       clockHud.update(frame.worldTime, activity.activeCount, nearby);
     },
-    offerWalkers(offer) {
-      activity.offerWalkers(offer, openWorld.visitorKeyOffset);
+    offerWalkers(offer, focusX, focusZ) {
+      activity.offerWalkers(offer, openWorld.visitorKeyOffset, focusX, focusZ);
+    },
+    collectTraffic(baseTraffic) {
+      combinedTraffic.length = 0;
+      for (const car of baseTraffic) combinedTraffic.push(car);
+      activity.collectTraffic(combinedTraffic);
+      return combinedTraffic;
+    },
+    checkFootHits(actors) {
+      return activity.checkFootHits(actors);
     },
     handlePlayerVehicleShot(origin, dir, maxDist, damage) {
       const hit = activity.shootCitizenVehicle(origin, dir, maxDist, damage, latestTotalMinutes);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { selectNearestCitizenHud } from './citizen-activity.ts';
+import { encodeCitizenTuple } from '../../../sim/world/citizen-sync.ts';
+import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildWorld } from '../../../sim/world/world.ts';
+import { buildCitizenActivity, selectNearestCitizenHud, type CitizenTrafficCar } from './citizen-activity.ts';
 
 test('selectNearestCitizenHud picks closest citizen inside inspect radius and returns null outside', () => {
   const candidates = [
@@ -11,4 +14,53 @@ test('selectNearestCitizenHud picks closest citizen inside inspect radius and re
   assert.ok(near);
   assert.equal(near.name, 'Liam Chen');
   assert.equal(selectNearestCitizenHud(candidates, 100, 100, 22), null);
+});
+
+test('citizen activity emits seated drivers for moving cars, street walkers for lunch breaks, and unified traffic snapshots', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const driverTuple = encodeCitizenTuple({
+    id: 1, phase: 'driving-to-work', x: 10, z: 12, yaw: 0, speed: 12,
+    paint: 0x2b4468, moodTag: 'calm', energy: 90, stress: 10, aggression: 12,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  const lunchTuple = encodeCitizenTuple({
+    id: 2, phase: 'walking-to-lunch', x: 18, z: 14, yaw: 1, speed: 1.5,
+    paint: 0x1c1e21, moodTag: 'calm', energy: 85, stress: 12, aggression: 14,
+    inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+  });
+  const indoorTuple = encodeCitizenTuple({
+    id: 3, phase: 'at-work', x: 30, z: 30, yaw: 0, speed: 0,
+    paint: 0xe9e8e3, moodTag: 'calm', energy: 85, stress: 12, aggression: 14,
+    inVehicle: false, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(740, [driverTuple, lunchTuple, indoorTuple], 10);
+
+  const offered: { style: string; key: number }[] = [];
+  activity.offerWalkers((_pose, _seed, style, key) => {
+    offered.push({ style, key });
+  }, 100, 10, 12);
+
+  assert.equal(offered.filter((o) => o.style === 'driver').length, 1);
+  assert.equal(offered.filter((o) => o.style === 'street').length, 1);
+  assert.equal(offered.length, 2);
+
+  const traffic: CitizenTrafficCar[] = [];
+  activity.collectTraffic(traffic);
+  assert.equal(traffic.length, 1);
+  assert.equal(traffic[0]?.speed, 12);
+
+  const hits = activity.checkFootHits([
+    { id: 9, x: 10, y: 0, z: 13.5, height: 1.7 },
+    { id: 10, x: 10.3, y: 0, z: 13.8, height: 1.7 },
+  ]);
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0]?.speed, hits[1]?.speed);
+
+  const hudAtIndoor = activity.nearestHudInfo(30, 30);
+  assert.equal(hudAtIndoor?.activity === 'At work', false);
+  assert.equal(activity.checkPlayerBump(30, 30, 8, 740), null);
+
+  activity.dispose();
 });
