@@ -259,6 +259,9 @@ function resolveHeistSites(layout: WorldEventWorld): readonly [AnchorSite, ...An
   if (roads.some((r) => r.id === 'street-320') && roads.some((r) => r.id === 'avenue-0')) {
     resolved.push({ x: 0, z: 320, subtitle: 'Main & Surfrider Plaza' });
   }
+  if (roads.some((r) => r.id === 'pelican') && roads.some((r) => r.id === 'paradise')) {
+    resolved.push({ x: 880, z: -268, subtitle: 'Paradise Cove Crossing' });
+  }
   const first = resolved[0];
   return first ? [first, ...resolved.slice(1)] : FALLBACK_HEIST_SITES;
 }

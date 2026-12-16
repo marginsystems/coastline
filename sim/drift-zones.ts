@@ -76,6 +76,17 @@ export const DRIFT_ZONES: readonly DriftZoneDef[] = [
     target2: 3200,
     target3: 5200,
   },
+  {
+    id: 'cliffside-run',
+    name: 'Cliffside Drive Run',
+    halfWidth: 6.1,
+    roadHalfWidth: 4.6,
+    gateA: { x: 659.8, z: -451.7, yaw: 1.663 },
+    gateB: { x: 1079.6, z: -510.6, yaw: 1.651 },
+    target1: 1400,
+    target2: 2800,
+    target3: 4600,
+  },
 ];
 
 export interface DriftGateNode extends DriftGateDef {

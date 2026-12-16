@@ -54,6 +54,7 @@ const RAMP_LABELS: Readonly<Record<string, string>> = {
   'beach-ramp': 'Ramp · Beach',
   'beach-kicker': 'Ramp · Pier Beach',
   'park-ramp': 'Ramp · Civic Park',
+  'dolphin-kicker': 'Ramp · Dolphin Way',
 } as const;
 
 export type MapPoiKind = keyof typeof WORLD_MAP.poiColours;

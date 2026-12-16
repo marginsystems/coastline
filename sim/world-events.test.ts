@@ -60,6 +60,8 @@ test('createWorldEventState resolves real Malibu Pier, PCH loop, and plaza heist
   assert.ok(realState.convoyRoute.length > 4000);
   assert.ok(realState.convoyRoute.pchStartIndices.length > 100);
   assert.ok(realState.heistSites.length >= 4);
+  const cove = realState.heistSites.find(({ subtitle }) => subtitle === 'Paradise Cove Crossing');
+  assert.ok(cove && cove.x === 880 && cove.z === -268);
 
   const mockState = createWorldEventState({}, createRng(101));
   assert.equal(mockState.pierSite.x, WORLD_EVENTS.pier.fallbackX);
