@@ -120,6 +120,10 @@ export function createCharacterSurface(model: THREE.Object3D): CharacterSurface 
       wetRoughness = 0.34;
       wetDarken = 0.94;
       wetEnv = 1.38;
+    } else if (name === 'Ch45_Body') {
+      wetRoughness = 0.22;
+      wetDarken = 0.78;
+      wetEnv = 1.65;
     } else {
       return;
     }

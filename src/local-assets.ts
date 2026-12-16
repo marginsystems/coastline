@@ -8,9 +8,10 @@ export interface LocalManifest {
   readonly sounds: readonly string[];
   readonly cast: readonly string[];
   readonly motion: string | null;
+  readonly character: string | null;
 }
 
-export const NO_LOCAL_ASSETS: LocalManifest = { sounds: [], cast: [], motion: null };
+export const NO_LOCAL_ASSETS: LocalManifest = { sounds: [], cast: [], motion: null, character: null };
 
 const SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -29,6 +30,7 @@ export function parseLocalManifest(value: unknown): LocalManifest {
     sounds: names(Reflect.get(value, 'sounds')),
     cast: names(Reflect.get(value, 'cast')),
     motion: singleName(Reflect.get(value, 'motion')),
+    character: singleName(Reflect.get(value, 'character')),
   };
 }
 
@@ -37,6 +39,7 @@ let assetBase: string = LOCAL_ASSETS.directory;
 export const localSoundUrl = (name: string): string => `${assetBase}/audio/${name}.ogg`;
 export const localCastUrl = (file: string): string => `${assetBase}/models/cast/${file}.glb`;
 export const localMotionUrl = (file: string): string => `${assetBase}/models/${file}.bin`;
+export const localCharacterUrl = (file: string): string => `${assetBase}/models/${file}.glb`;
 
 let pending: Promise<LocalManifest> | null = null;
 

@@ -157,7 +157,7 @@ export class CharacterRig {
 
   constructor(assets: CharacterAssets, scene: THREE.Scene, tintHex?: number, contact?: THREE.Texture, seed = 1) {
     this.assets = assets;
-    this.model = assets.instance(this.owned);
+    this.model = assets.instance(this.owned, seed === 1);
     dressPlayer(this.model, seed, tintHex);
     this.surface = createCharacterSurface(this.model);
     receiveBuildingSun(this.model);

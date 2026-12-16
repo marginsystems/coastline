@@ -72,6 +72,7 @@ export function makeCharacterReadable(material: THREE.Material): void {
     material.polygonOffsetUnits = -2;
   }
   const kind = surfaceKind(material.name);
+  if (kind === 'default' && material.roughnessMap) return;
   const detail = surface(kind);
   material.customProgramCacheKey = () => 'coastline-character-' + kind;
   material.onBeforeCompile = (shader) => {

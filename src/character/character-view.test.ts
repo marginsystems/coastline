@@ -1,11 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { MOVE, createPlayerState } from '../../sim/player.ts';
 import { wrapAngle } from '../../sim/math.ts';
-import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
+import { loadCharacterAssetsFromDisk, parseCharacterGlb } from '../../test/character-rig.ts';
+import { buildCharacterAssets, CHARACTER_SPEC } from './character-assets.ts';
 import { CharacterRig, type CharacterUpdateContext } from './character-view.ts';
 import { FOOT_SIDES, type FootSide } from './gait.ts';
+import { mergeMotionLibraries, readMotionLibrary } from './motion-library.ts';
 
 async function character() {
   const scene = new THREE.Scene();
@@ -699,4 +702,74 @@ test('standing ADS keeps the upper spine upright and shoulders level across idle
     assert.ok(Math.abs(fwdPitch) < 0.18, `${c.label} ADS spine pitch out of upright range: ${fwdPitch}`);
     assert.ok(Math.abs(sideRoll) < 0.12, `${c.label} ADS shoulder roll too large: ${sideRoll}`);
   }
+});
+
+test('heroCharacter overlay equips only the primary player rig and falls back when empty', async () => {
+  const [character, heroCharacter, animations] = await Promise.all([
+    parseCharacterGlb(CHARACTER_SPEC.url),
+    parseCharacterGlb(CHARACTER_SPEC.url),
+    parseCharacterGlb(CHARACTER_SPEC.ual2Url),
+  ]);
+  const motions = readMotionLibrary(Uint8Array.from(readFileSync('public/' + CHARACTER_SPEC.motionUrl)).buffer);
+  const marker = new THREE.Group();
+  marker.name = 'HeroOverlayMarker';
+  heroCharacter.scene.add(marker);
+
+  const assets = buildCharacterAssets({ character, heroCharacter, animations, weapons: null, items: null, parachute: null, motions });
+  const heroScene = new THREE.Scene(), npcScene = new THREE.Scene();
+  const heroRig = new CharacterRig(assets, heroScene, undefined, undefined, 1);
+  const npcRig = new CharacterRig(assets, npcScene, 0x3b82f6, undefined, 2);
+  assert.ok(heroRig.root.getObjectByName('HeroOverlayMarker'));
+  assert.equal(npcRig.root.getObjectByName('HeroOverlayMarker'), undefined);
+  heroRig.dispose(heroScene);
+  npcRig.dispose(npcScene);
+
+  const emptyHero = { scene: new THREE.Group(), animations: [] };
+  const fallbackAssets = buildCharacterAssets({ character: await parseCharacterGlb(CHARACTER_SPEC.url), heroCharacter: emptyHero, animations, weapons: null, items: null, parachute: null, motions });
+  assert.equal(fallbackAssets.heroTemplate, undefined);
+});
+
+test('private Crypto hero GLB keeps Footwear grounded across idle, walk, and ADS', async (t) => {
+  const cryptoPath = 'public/local/models/character-crypto.glb';
+  if (!existsSync(cryptoPath)) {
+    t.skip('private character-crypto.glb absent');
+    return;
+  }
+  const [character, heroCharacter, animations, weapons] = await Promise.all([
+    parseCharacterGlb(CHARACTER_SPEC.url),
+    parseCharacterGlb('local/models/character-crypto.glb'),
+    parseCharacterGlb(CHARACTER_SPEC.ual2Url),
+    parseCharacterGlb(CHARACTER_SPEC.weaponsUrl),
+  ]);
+  const baseMotions = readMotionLibrary(Uint8Array.from(readFileSync('public/' + CHARACTER_SPEC.motionUrl)).buffer);
+  const localMotionPath = 'public/local/models/motion-local.bin';
+  const motions = existsSync(localMotionPath)
+    ? mergeMotionLibraries(baseMotions, readMotionLibrary(Uint8Array.from(readFileSync(localMotionPath)).buffer, false))
+    : baseMotions;
+  const assets = buildCharacterAssets({ character, heroCharacter, animations, weapons, items: null, parachute: null, motions });
+  const heroScene = new THREE.Scene();
+  const heroRig = new CharacterRig(assets, heroScene, undefined, undefined, 1);
+  const shoes = heroRig.root.getObjectByName('Footwear');
+  assert.ok(heroRig.root.getObjectByName('CryptoBody'));
+  assert.ok(shoes instanceof THREE.SkinnedMesh);
+  const player = createPlayerState(0, 0, 0);
+  const pt = new THREE.Vector3();
+  for (const [vz, ads, weapon] of [[0, false, null], [MOVE.walkSpeed, false, null], [MOVE.adsSpeed, true, 'ar']] as const) {
+    Object.assign(player, { x: 0, y: 0, z: 0, vx: 0, vz, wishing: vz > 0, grounded: true });
+    for (let i = 0; i < 30; i++) {
+      player.z += vz / 60;
+      heroRig.update({
+        dt: 1 / 60, player, weapon, activeHeal: null, hammerActive: false, hammerSwing: 0,
+        ads, reloading: false, openingChest: false, consuming: false, steerAngle: 0, ground: () => 0,
+      });
+    }
+    heroRig.root.updateMatrixWorld(true);
+    let minY = Infinity;
+    for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+      shoes.getVertexPosition(j, pt).applyMatrix4(shoes.matrixWorld);
+      if (pt.y < minY) minY = pt.y;
+    }
+    assert.ok(minY > -0.005, `hero footwear sank below floor: ${minY}`);
+  }
+  heroRig.dispose(heroScene);
 });

@@ -1,5 +1,5 @@
 import { MOTION_DATA } from '../../sim/motion-data.ts';
-import { localAssets, localMotionUrl } from '../local-assets.ts';
+import { localAssets, localCharacterUrl, localMotionUrl } from '../local-assets.ts';
 import { makeCharacterReadable } from './surface.ts';
 import { measureFor, mergeMotionLibraries, readMotionLibrary, type MotionLibrary } from './motion-library.ts';
 import * as THREE from 'three';
@@ -96,6 +96,7 @@ export interface CharacterAssets {
   readonly motions: MotionLibrary;
   readonly hasRifleClips: boolean;
   readonly template: THREE.Object3D;
+  readonly heroTemplate?: THREE.Object3D;
   readonly clips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly legsClips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly gait: Readonly<Record<GaitKey, ClipGait>>;
@@ -104,7 +105,7 @@ export interface CharacterAssets {
   readonly weapons: ReadonlyMap<WeaponId, THREE.Object3D>;
   readonly items: ReadonlyMap<string, THREE.Object3D>;
   readonly parachute: THREE.Object3D | null;
-  instance(owned?: Set<THREE.Material | THREE.Skeleton>): THREE.Object3D;
+  instance(owned?: Set<THREE.Material | THREE.Skeleton>, hero?: boolean): THREE.Object3D;
 }
 
 let cached: Promise<CharacterAssets> | null = null;
@@ -159,6 +160,7 @@ export interface LoadedGltf {
 export interface CharacterSources {
   readonly motions: MotionLibrary;
   readonly character: LoadedGltf;
+  readonly heroCharacter?: LoadedGltf | null;
   readonly animations: LoadedGltf | null;
   readonly weapons: LoadedGltf | null;
   readonly items: LoadedGltf | null;
@@ -185,15 +187,17 @@ async function loadMotionLibraryWithOverlay(): Promise<MotionLibrary> {
 
 async function loadAll(): Promise<CharacterAssets> {
   const loader = modelLoader();
-  const [character, animations, weapons, items, motions] = await Promise.all([
+  const loadHero = localAssets().then((local) => (local.character ? loader.loadAsync(localCharacterUrl(local.character)).catch(() => null) : null));
+  const [character, heroCharacter, animations, weapons, items, motions] = await Promise.all([
     loader.loadAsync(CHARACTER_SPEC.url),
+    loadHero,
     loader.loadAsync(CHARACTER_SPEC.ual2Url).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.weaponsUrl).catch(() => null),
     loader.loadAsync(CHARACTER_SPEC.itemsUrl).catch(() => null),
     loadMotionLibraryWithOverlay(),
   ]);
   await yieldTask();
-  return buildCharacterAssetsAsync({ character, animations, weapons, items, motions, parachute: null });
+  return buildCharacterAssetsAsync({ character, heroCharacter, animations, weapons, items, motions, parachute: null });
 }
 
 async function buildCharacterAssetsAsync(sources: CharacterSources): Promise<CharacterAssets> {
@@ -203,6 +207,7 @@ async function buildCharacterAssetsAsync(sources: CharacterSources): Promise<Cha
 function finalizeCharacterAssets(
   motions: MotionLibrary,
   template: THREE.Group,
+  heroTemplate: THREE.Group | undefined,
   clips: Map<string, THREE.AnimationClip>,
   legsClips: Map<string, THREE.AnimationClip>,
   gait: Readonly<Record<GaitKey, ClipGait>>,
@@ -270,6 +275,7 @@ function finalizeCharacterAssets(
     motions,
     hasRifleClips,
     template,
+    heroTemplate,
     clips,
     legsClips,
     gait,
@@ -278,8 +284,9 @@ function finalizeCharacterAssets(
     weapons,
     items,
     parachute,
-    instance(owned) {
-      const model = cloneSkinned(template);
+    instance(owned, hero = false) {
+      const source = hero && heroTemplate ? heroTemplate : template;
+      const model = cloneSkinned(source);
       prepareMeshFlags(model);
       let shared: THREE.Skeleton | undefined;
       model.traverse((o) => {
@@ -297,19 +304,31 @@ function finalizeCharacterAssets(
   };
 }
 
-export function buildCharacterAssets(sources: CharacterSources): CharacterAssets {
-  const { character: charGltf, animations: ual2Gltf, weapons: weaponsGltf, items: itemsGltf, parachute: chuteGltf } = sources;
-  const template = charGltf.scene;
+function prepareCharacterTemplate(gltf: LoadedGltf, label = 'character.glb'): THREE.Group {
+  const template = gltf.scene;
   prepareMeshFlags(template);
-
   const box = bodyHeightBounds(template);
   const h = box.max.y - box.min.y;
-  if (!(h > 0)) throw new Error('character.glb has empty bounds');
+  if (!(h > 0)) throw new Error(`${label} has empty bounds`);
   const s = CHARACTER_SPEC.height / h;
   template.scale.setScalar(s);
   template.position.set(0, -box.min.y * s, 0);
   template.rotation.set(0, 0, 0);
   template.updateMatrixWorld(true);
+  return template;
+}
+
+export function buildCharacterAssets(sources: CharacterSources): CharacterAssets {
+  const { character: charGltf, heroCharacter: heroGltf, animations: ual2Gltf, weapons: weaponsGltf, items: itemsGltf, parachute: chuteGltf } = sources;
+  const template = prepareCharacterTemplate(charGltf);
+  let heroTemplate: THREE.Group | undefined;
+  if (heroGltf) {
+    try {
+      heroTemplate = prepareCharacterTemplate(heroGltf, 'hero character');
+    } catch {
+      heroTemplate = undefined;
+    }
+  }
 
   const allAnims: THREE.AnimationClip[] = [
     ...charGltf.animations,
@@ -335,7 +354,7 @@ export function buildCharacterAssets(sources: CharacterSources): CharacterAssets
   const crouchMeasured = crouchIdleClip ? measureStance(measureOn, crouchIdleClip) : standMeasured;
 
   return finalizeCharacterAssets(
-    sources.motions, template, clips, legsClips, buildGaitTable(sources.motions),
+    sources.motions, template, heroTemplate, clips, legsClips, buildGaitTable(sources.motions),
     standMeasured.stance, crouchMeasured.stance, weaponsGltf, itemsGltf, chuteGltf,
   );
 }

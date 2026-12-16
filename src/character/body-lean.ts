@@ -115,6 +115,8 @@ export function createChestAim(chest?: THREE.Bone | null) {
   }
   const chestSide = new THREE.Vector3();
   const chestUp = new THREE.Vector3();
+  const basePos = new THREE.Vector3();
+  const topPos = new THREE.Vector3();
   let blend = 0, combatBlend = 0, standBlend = 0;
 
   function orientBoneToward(end: THREE.Bone, bones: readonly THREE.Bone[], limit: number, weight: number, neck = false): void {
@@ -173,6 +175,7 @@ export function createChestAim(chest?: THREE.Bone | null) {
         }
         let hunchFix = 0;
         let rollFix = 0;
+        let trunkRollFix = 0;
         if (top && chest && standBlend > 0.005) {
           top.updateWorldMatrix(true, false);
           chestUp.copy(restUp).applyQuaternion(top.getWorldQuaternion(current));
@@ -184,8 +187,30 @@ export function createChestAim(chest?: THREE.Bone | null) {
           const levelW = (input.ads ? 0.92 : 0.72) * combatBlend * standBlend * uprightGate;
           if (curFwd > maxLean) hunchFix = THREE.MathUtils.clamp((curFwd - maxLean) * levelW, 0, 0.42);
           rollFix = THREE.MathUtils.clamp(-curRoll * levelW, -0.45, 0.45);
+          const waist = spines[0];
+          const base = waist?.parent ?? waist;
+          if (base) {
+            base.getWorldPosition(basePos);
+            top.getWorldPosition(topPos);
+            topPos.sub(basePos);
+            const tRoll = Math.atan2(topPos.dot(rightAxis), Math.max(0.15, topPos.y));
+            trunkRollFix = THREE.MathUtils.clamp(-tRoll * levelW, -0.35, 0.35);
+          }
         }
         const totalPitch = spinePitch + hunchFix;
+        if (Math.abs(trunkRollFix) > 1e-4 && spines[0]) {
+          rotateBoneWorld(spines[0], fwdAxis, trunkRollFix);
+          spines[0].updateMatrixWorld(true);
+          if (top && chest && standBlend > 0.005) {
+            top.updateWorldMatrix(true, false);
+            chestUp.copy(restUp).applyQuaternion(top.getWorldQuaternion(current));
+            const curRoll = Math.atan2(chestUp.dot(rightAxis), Math.max(0.15, chestUp.y));
+            const curFwd = Math.atan2(chestUp.dot(fwdAxis), Math.max(0.15, chestUp.y));
+            const uprightGate = 1 - THREE.MathUtils.smoothstep(curFwd, 0.45, 0.72);
+            const levelW = (input.ads ? 0.92 : 0.72) * combatBlend * standBlend * uprightGate;
+            rollFix = THREE.MathUtils.clamp(-curRoll * levelW, -0.45, 0.45);
+          }
+        }
         for (const bone of spines) {
           if (Math.abs(totalPitch) > 1e-4) rotateBoneWorld(bone, rightAxis, totalPitch * share);
           if (Math.abs(rollFix) > 1e-4) rotateBoneWorld(bone, fwdAxis, rollFix * share);
