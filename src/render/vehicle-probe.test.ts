@@ -30,5 +30,11 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   assert.equal(building.layers.isEnabled(2), true);
   assert.equal(skyline.layers.isEnabled(2), true);
   assert.equal(streetClutter.layers.isEnabled(2), false);
+  let renderedFaces = 0;
+  rendererStub.render = () => { renderedFaces += 1; };
+  probe.setInterval(0.5);
+  const tex = probe.captureImmediate(0, 0, 0, 0, { value: 1 }, 1);
+  assert.ok(tex !== null);
+  assert.equal(renderedFaces, 6);
   probe.dispose();
 });

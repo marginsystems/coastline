@@ -40,13 +40,13 @@ export interface CarPaint {
 }
 
 export const CAR_PAINTS: readonly CarPaint[] = [
-  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16 },
-  { id: 'olive', name: 'Morax Olive', swatch: '#5e6b41', colour: 0x56633b, metalness: 0.76, roughness: 0.14 },
-  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.76, roughness: 0.15 },
-  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.28, roughness: 0.16 },
-  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.62, roughness: 0.15 },
-  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.18, roughness: 0.18 },
-  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.68, roughness: 0.14 },
+  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.50, roughness: 0.24 },
+  { id: 'olive', name: 'Morax Olive', swatch: '#525f36', colour: 0x485430, metalness: 0.36, roughness: 0.28 },
+  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.42, roughness: 0.26 },
+  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.14, roughness: 0.26 },
+  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.38, roughness: 0.26 },
+  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.14, roughness: 0.28 },
+  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.34, roughness: 0.24 },
   ...CUSTOM_PAINTS.map((p) => ({
     id: p.id, name: p.name, swatch: p.swatch, colour: p.colour, metalness: p.metalness, roughness: p.roughness,
   })),
@@ -80,8 +80,8 @@ export const CAR_LOOK = {
   url: 'models/car.glb',
   steerAngle: 0.52,
   wheelspinSpeed: 15,
-  environmentScale: 1.48,
-  glassReflection: 1.46,
+  environmentScale: 0.86,
+  glassReflection: 1.22,
   glassOpacity: 0.62,
   cadCutawayPaintOpacity: 0.18,
   panelGapPaintShare: 0.25,
@@ -96,11 +96,11 @@ export const CAR_LOOK = {
   tailColour: [1.0, 0.06, 0.02],
   reverseEmissive: 5.6,
   reverseColour: [0.95, 0.98, 1],
-  roughnessFloor: 0.11,
-  glassRoughnessFloor: 0.03,
-  coatRoughnessFloor: 0.03,
-  paintHighlightKnee: 1.65,
-  paintHighlightShoulder: 1.35,
+  roughnessFloor: 0.16,
+  glassRoughnessFloor: 0.04,
+  coatRoughnessFloor: 0.085,
+  paintHighlightKnee: 1.32,
+  paintHighlightShoulder: 1.05,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -307,8 +307,8 @@ export async function loadCar(
         material.depthWrite = false;
       }
       if (material.name === 'Paint') {
-        material.clearcoat = 1;
-        material.clearcoatRoughness = 0.035;
+        material.clearcoat = 0.78;
+        material.clearcoatRoughness = 0.115;
       }
     }
   }

@@ -228,8 +228,8 @@ function rayHitsBox(o: Vec3, d: Vec3, maxDist: number, b: BoxCollider): number |
 
 function buildMapMeta(malibu: MalibuWorld): CoastlineMapMeta {
   const mainGarage = malibu.garages[0];
-  const heroX = mainGarage ? mainGarage.exitX : 2.7;
-  const heroZ = mainGarage ? mainGarage.exitZ : 220;
+  const heroX = mainGarage ? mainGarage.exitX + 0.7 : -2.0;
+  const heroZ = mainGarage ? mainGarage.exitZ - 86 : 134;
   const heroYaw = mainGarage ? mainGarage.exitYaw : 0;
   const heroFwdX = M.sin(heroYaw);
   const heroFwdZ = M.cos(heroYaw);

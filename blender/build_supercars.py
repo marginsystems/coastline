@@ -328,17 +328,18 @@ def build_gt4rs(src_path: Path, out_path: Path, preview_dir: Path):
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     normalize_scene_bounds(meshes, target_length=4.46, flip_y=False)
 
-    mat_paint = make_pbr_mat("Paint", (0.33, 0.38, 0.23), 0.74, 0.14, clearcoat=1.0)
-    mat_glass = make_pbr_mat("Glass", (0.04, 0.05, 0.06), 0.1, 0.04, clearcoat=1.0, alpha=0.58)
-    mat_rim = make_pbr_mat("Rim", (0.86, 0.88, 0.90), 0.92, 0.16)
+    mat_paint = make_pbr_mat("Paint", (0.28, 0.33, 0.19), 0.36, 0.28, clearcoat=0.78)
+    mat_glass = make_pbr_mat("Glass", (0.04, 0.05, 0.06), 0.1, 0.05, clearcoat=0.9, alpha=0.58)
+    mat_rim = make_pbr_mat("Rim", (0.78, 0.80, 0.83), 0.86, 0.22)
     mat_head = make_pbr_mat("Headlight", (0.98, 0.96, 0.90), 0.1, 0.08, emissive=(1.0, 0.97, 0.9), emissive_strength=2.4)
-    mat_tail = make_pbr_mat("Taillight", (0.82, 0.03, 0.02), 0.1, 0.12, emissive=(1.0, 0.05, 0.02), emissive_strength=2.6)
-    mat_brake = make_pbr_mat("BrakeLens", (0.72, 0.02, 0.01), 0.1, 0.12, emissive=(1.0, 0.04, 0.01), emissive_strength=1.4)
-    mat_carbon = make_pbr_mat("Carbon", (0.06, 0.065, 0.072), 0.38, 0.28, clearcoat=0.65)
-    mat_trim = make_pbr_mat("Trim", (0.07, 0.075, 0.085), 0.32, 0.44)
-    mat_interior = make_pbr_mat("Interior", (0.09, 0.095, 0.11), 0.12, 0.68)
-    mat_caliper = make_pbr_mat("Caliper", (0.92, 0.72, 0.06), 0.55, 0.26, clearcoat=0.7)
-    mat_tire = make_pbr_mat("Tire", (0.06, 0.062, 0.068), 0.04, 0.78)
+    mat_tail = make_pbr_mat("Taillight", (0.58, 0.02, 0.015), 0.08, 0.16, emissive=(0.95, 0.03, 0.01), emissive_strength=1.8)
+    mat_reflector = make_pbr_mat("Reflector", (0.22, 0.018, 0.014), 0.08, 0.26, clearcoat=0.45)
+    mat_brake = make_pbr_mat("BrakeLens", (0.56, 0.018, 0.01), 0.08, 0.16, emissive=(0.95, 0.025, 0.008), emissive_strength=1.2)
+    mat_carbon = make_pbr_mat("Carbon", (0.045, 0.048, 0.054), 0.16, 0.40, clearcoat=0.32)
+    mat_trim = make_pbr_mat("Trim", (0.055, 0.06, 0.068), 0.18, 0.48)
+    mat_interior = make_pbr_mat("Interior", (0.08, 0.085, 0.095), 0.10, 0.72)
+    mat_caliper = make_pbr_mat("Caliper", (0.88, 0.66, 0.05), 0.45, 0.28, clearcoat=0.6)
+    mat_tire = make_pbr_mat("Tire", (0.05, 0.052, 0.058), 0.04, 0.82)
 
     body_objs = []
     wheel_spin_buckets = {"FL": [], "FR": [], "RL": [], "RR": []}
@@ -362,6 +363,15 @@ def build_gt4rs(src_path: Path, out_path: Path, preview_dir: Path):
             continue
 
         if any("lighta" in m for m in mats):
+            for m in o.data.materials:
+                if not m or not m.use_nodes:
+                    continue
+                bsdf = m.node_tree.nodes.get("Principled BSDF")
+                if bsdf:
+                    if "Metallic" in bsdf.inputs and not bsdf.inputs["Metallic"].is_linked:
+                        bsdf.inputs["Metallic"].default_value = 0.12
+                    if "Roughness" in bsdf.inputs and not bsdf.inputs["Roughness"].is_linked:
+                        bsdf.inputs["Roughness"].default_value = 0.26
             body_objs.append(o)
             continue
 
@@ -381,7 +391,52 @@ def build_gt4rs(src_path: Path, out_path: Path, preview_dir: Path):
                 o.data.materials[i] = mat_interior
             elif "coloured" in ml or "base_material" in ml or "grille" in ml:
                 o.data.materials[i] = mat_trim
+            elif "mirror" in ml:
+                o.data.materials[i] = mat_trim
+
+        if any("red_glass" in m for m in mats):
+            refl_idx = len(o.data.materials)
+            o.data.materials.append(mat_reflector)
+            mw = o.matrix_world
+            for poly in o.data.polygons:
+                avg_z = sum((mw @ o.data.vertices[vi].co).z for vi in poly.vertices) / len(poly.vertices)
+                if avg_z < 0.62:
+                    poly.material_index = refl_idx
+        if any("paint_material" in m for m in mats):
+            carb_idx = len(o.data.materials)
+            o.data.materials.append(mat_carbon)
+            mw = o.matrix_world
+            for poly in o.data.polygons:
+                pts = [mw @ o.data.vertices[vi].co for vi in poly.vertices]
+                avg_z = sum(p.z for p in pts) / len(pts)
+                avg_y = sum(p.y for p in pts) / len(pts)
+                if avg_z > 0.94 and avg_y > 1.35:
+                    poly.material_index = carb_idx
         body_objs.append(o)
+
+    def smoothstep01(t: float) -> float:
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t)
+
+    for o in body_objs:
+        mw = o.matrix_world
+        mwi = mw.inverted()
+        for v in o.data.vertices:
+            p = mw @ v.co
+            sx = 1.0 if p.x >= 0.0 else -1.0
+            ax = abs(p.x)
+            p.x *= 1.07
+            flare_y = smoothstep01((p.y + 0.25) / 1.45)
+            flare_z = smoothstep01((1.06 - p.z) / 0.42)
+            flare_x = smoothstep01((ax - 0.38) / 0.44)
+            p.x += sx * 0.098 * flare_y * flare_z * flare_x
+            wing_t = smoothstep01((p.z - 0.88) / 0.16) * smoothstep01((p.y - 1.20) / 0.30)
+            p.x *= 1.0 + 0.085 * wing_t
+            if p.z > 0.30:
+                p.z = 0.30 + (p.z - 0.30) * 0.955
+            p.z = max(0.06, p.z - 0.022)
+            v.co = mwi @ p
+        o.data.update()
 
     for o in body_objs:
         has_paint = any(m and m.name == "Paint" for m in o.data.materials)
@@ -394,11 +449,18 @@ def build_gt4rs(src_path: Path, out_path: Path, preview_dir: Path):
         stat_list = wheel_static_buckets[quad]
         mn, mx = world_bbox(spin_list)
         hub = (mn + mx) * 0.5
-        pivot = create_empty(f"Wheel{quad}", hub)
+        sx = 1.0 if quad.endswith("L") else -1.0
+        track_out = 0.135 if quad.startswith("R") else 0.055
+        tire_width_scale = 1.18 if quad.startswith("R") else 1.08
+        wide_hub = Vector((hub.x + sx * track_out, hub.y, hub.z))
+        pivot = create_empty(f"Wheel{quad}", wide_hub)
         spin_obj = join_objects(spin_list, f"Wheel{quad}_Spin")
         if spin_obj:
             decimate_object(spin_obj, 7500)
             recenter_origin(spin_obj, hub)
+            for v in spin_obj.data.vertices:
+                v.co.x *= tire_width_scale
+            spin_obj.data.update()
             spin_obj.parent = pivot
             spin_obj.location = (0.0, 0.0, 0.0)
         if stat_list:

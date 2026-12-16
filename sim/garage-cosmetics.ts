@@ -9,19 +9,19 @@ export const COSMETICS_STORAGE = {
 } as const;
 
 export const STOCK_PAINTS = [
-  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.72, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
-  { id: 'olive', name: 'Morax Olive', swatch: '#5e6b41', colour: 0x56633b, metalness: 0.76, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.03, price: 0 },
-  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.76, roughness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
-  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.28, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
-  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.62, roughness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
-  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.18, roughness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.04, price: 0 },
-  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.68, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.035, price: 0 },
+  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.50, roughness: 0.24, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
+  { id: 'olive', name: 'Morax Olive', swatch: '#525f36', colour: 0x485430, metalness: 0.36, roughness: 0.28, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
+  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.42, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
+  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.14, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
+  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.38, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
+  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.14, roughness: 0.28, clearcoat: 0.78, clearcoatRoughness: 0.12, price: 0 },
+  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.34, roughness: 0.24, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 0 },
 ] as const;
 
 export const CUSTOM_PAINTS = [
-  { id: 'sunset', name: 'Malibu Coral', swatch: '#e0583e', colour: 0xe0583e, metalness: 0.64, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.08, price: 180 },
-  { id: 'emerald', name: 'Pacific Emerald', swatch: '#1d7a5f', colour: 0x1d7a5f, metalness: 0.72, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.07, price: 180 },
-  { id: 'midnight', name: 'Midnight Plum', swatch: '#3d265c', colour: 0x3d265c, metalness: 0.78, roughness: 0.13, clearcoat: 1.0, clearcoatRoughness: 0.06, price: 180 },
+  { id: 'sunset', name: 'Malibu Coral', swatch: '#e0583e', colour: 0xe0583e, metalness: 0.40, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 180 },
+  { id: 'emerald', name: 'Pacific Emerald', swatch: '#1d7a5f', colour: 0x1d7a5f, metalness: 0.44, roughness: 0.26, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 180 },
+  { id: 'midnight', name: 'Midnight Plum', swatch: '#3d265c', colour: 0x3d265c, metalness: 0.46, roughness: 0.25, clearcoat: 0.78, clearcoatRoughness: 0.115, price: 180 },
 ] as const;
 
 export const COSMETIC_CATALOG = {

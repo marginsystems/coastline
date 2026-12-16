@@ -103,6 +103,41 @@ export class VehicleProbe {
     this.ready = false;
   }
 
+  captureImmediate(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, environmentKey = 0): THREE.Texture | null {
+    if (this.interval <= 0) return null;
+    this.camera.position.set(x, y + PROBE.height, z);
+    this.camera.updateMatrixWorld(true);
+    const { renderer } = this;
+    const previous = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace();
+    const previousMip = renderer.getActiveMipmapLevel();
+    const shadowUpdate = renderer.shadowMap.needsUpdate;
+    const mirrorStrength = mirror.value;
+    try {
+      renderer.shadowMap.needsUpdate = false;
+      mirror.value = 0;
+      for (let i = 0; i < this.camera.children.length; i++) {
+        const faceCam = this.camera.children[i];
+        if (!(faceCam instanceof THREE.PerspectiveCamera)) continue;
+        renderer.setRenderTarget(this.target, i);
+        renderer.clear();
+        renderer.render(this.scene, faceCam);
+      }
+    } finally {
+      mirror.value = mirrorStrength;
+      renderer.shadowMap.needsUpdate = shadowUpdate;
+      renderer.setRenderTarget(previous, previousFace, previousMip);
+    }
+    this.target.texture.needsPMREMUpdate = true;
+    this.face = 0;
+    this.faceCooldown = 0;
+    this.nextCapture = seconds + this.interval;
+    this.lastCaptureSeconds = seconds;
+    this.lastEnvironmentKey = environmentKey;
+    this.ready = true;
+    return this.target.texture;
+  }
+
   update(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, observer: THREE.PerspectiveCamera | null, environmentKey = 0): THREE.Texture | null {
     if (this.interval <= 0) return null;
     if (observer) {

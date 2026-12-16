@@ -683,6 +683,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       return { width: canvas.width, height: canvas.height };
     },
     render(deltaSeconds) {
+      const now = performance.now();
+      const wallMs = lastRenderAt > 0 ? now - lastRenderAt : 0;
+      lastRenderAt = now;
+      if (wallMs > 0) {
+        const nativePixels = Math.round(viewWidth * nativePixelRatio) * Math.round(viewHeight * nativePixelRatio);
+        const decision = governor.observe(wallMs, nativePixels);
+        if (decision.changed) syncDynamicLevel(decision);
+      }
       nextPoseTick();
       steadyShadows.sweep(scene);
       camera.updateMatrixWorld();
@@ -702,14 +710,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
       composer.render(deltaSeconds);
       holdPrograms(renderer);
-      const now = performance.now();
-      const wallMs = lastRenderAt > 0 ? now - lastRenderAt : 0;
-      lastRenderAt = now;
-      if (wallMs > 0) {
-        const nativePixels = Math.round(viewWidth * nativePixelRatio) * Math.round(viewHeight * nativePixelRatio);
-        const decision = governor.observe(wallMs, nativePixels);
-        if (decision.changed) syncDynamicLevel(decision);
-      }
     },
   };
 }

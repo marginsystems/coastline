@@ -59,7 +59,7 @@ import { createAtmosphereController, shouldPreloadNeon } from './render/atmosphe
 import { receiveBuildingSun } from './render/building-sun.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import { createStage } from './render/stage.ts';
-import { VehicleProbe } from './render/vehicle-probe.ts';
+import { probeEnvironmentKey, VehicleProbe } from './render/vehicle-probe.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import { createThrowableController } from './throwable-controller.ts';
@@ -324,13 +324,28 @@ async function boot(): Promise<void> {
   });
 
   rigPool.getOrCreate(1);
-  primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
+  const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
   await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
     progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
   }).catch((error: unknown) => console.error(error));
   stage.primeNextFrame();
+  if (initialVeh) {
+    stage.camera.position.set(initialVeh.car.x, initialVeh.air.y + 1.5, initialVeh.car.z);
+    venue.sky.update(stage.camera, 0);
+    heroCar.setEnvironmentLight(stage.scene.environmentIntensity);
+    heroCar.setDaylight(openWorld.daylight());
+    const initialProbe = vehicleProbe.captureImmediate(
+      initialVeh.car.x,
+      initialVeh.air.y,
+      initialVeh.car.z,
+      0,
+      stage.reflection.strength,
+      probeEnvironmentKey(openWorld.daylight(), initialAtmo.rain, initialAtmo.sunset),
+    );
+    if (initialProbe) heroCar.setReflectionProbe(initialProbe);
+  }
 
   const handleStreak = (streak: number): void => {
     if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);

@@ -87,8 +87,8 @@ export function primeSceneForCompile(
   carVisual: CarVisual,
   sim: CoastlineSim,
   fx: WorldFx,
-): void {
-  atmosphere.stepWeather(openWorld, settings, 0, DT);
+): { readonly rain: number; readonly sunset: number } {
+  const atmo = atmosphere.stepWeather(openWorld, settings, 0, DT);
   stage.setCoastalSun(openWorld.venue.sky.coastalSun);
   stage.setExposure(openWorld.venue.sky.exposure);
   const hero = sim.vehicles[0];
@@ -104,6 +104,7 @@ export function primeSceneForCompile(
     });
   }
   fx.syncLoot(sim.loot.items, sim.loot.chests, 0, sim.world.groundAt);
+  return atmo;
 }
 
 export function loadDeferredPoliceFleet(stage: Stage, onReady: (fleet: FleetView) => void): void {

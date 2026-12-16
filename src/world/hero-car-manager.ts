@@ -17,9 +17,9 @@ export const HERO_CAR_TUNE = {
   retryCooldownMs: 3000,
   tailEmissiveScale: {
     coupe: 1,
-    vantage: 0.92,
-    gt4rs: 0.95,
-    gts911: 0.92,
+    vantage: 0.72,
+    gt4rs: 0.62,
+    gts911: 0.72,
     gt: 0.42,
     suv: 0.36,
     supercar: 0.72,

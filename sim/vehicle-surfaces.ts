@@ -11,7 +11,7 @@ const SURFACE = {
   cruiser: { height: 1.36, width: 0.78, back: -1.41, front: 0.71, deck: 0.94 },
   coupe: { height: 1.28, width: 0.78, back: -1.31, front: 0.68, deck: 0.88 },
   vantage: { height: 1.30, width: 0.84, back: -1.26, front: 0.56, deck: 0.86 },
-  gt4rs: { height: 1.28, width: 0.80, back: -1.24, front: 0.56, deck: 0.84 },
+  gt4rs: { height: 1.24, width: 0.86, back: -1.24, front: 0.56, deck: 0.82 },
   gts911: { height: 1.33, width: 0.78, back: -1.25, front: 0.58, deck: 0.86 },
   gt: { height: 1.33, width: 0.78, back: -1.25, front: 0.58, deck: 0.86 },
   suv: { height: 1.89, width: 0.92, back: -2.08, front: 0.95, deck: 1.22 },
