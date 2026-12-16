@@ -441,14 +441,13 @@ async function boot(): Promise<void> {
     sim.shelter = lastShelter;
     sim.headlightsOff = garageSession.headlightsOff;
     accumulator += dt;
-    let steps = 0;
-    let frameCarImpact = 0;
+    let steps = 0, frameCarImpact = 0, firstSubstep = true;
     const frames = new Map<number, InputFrame>();
-    let firstSubstep = true;
+    const walkers = livingCity.collectWalkers();
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
-      phone.step(openWorld.activity.pedestrians);
+      phone.step(walkers);
       const input = controls.sample(!garageSession.mapOpen, false, isDriving, firstSubstep);
       if (phone.open) buildKind = null;
       const sampled = phone.open ? { ...input, b: input.b & ~(BTN.FIRE | BTN.FIRE_P | BTN.ADS | BTN.RELOAD_P) } : input;

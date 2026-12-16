@@ -11,6 +11,7 @@ import type { NetSession, RemoteActorView } from './net-session.ts';
 import type { AtmosphereController } from './render/atmosphere-control.ts';
 import type { Stage } from './render/stage.ts';
 import { buildCitizenActivity, type CitizenActivity, type CitizenTrafficCar } from './world/open-world/citizen-activity.ts';
+import type { WalkerPoint } from './world/open-world/citizen-walkers.ts';
 import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
 import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
@@ -57,6 +58,7 @@ export interface LivingCitySession {
   readonly activity: CitizenActivity;
   stepAndDraw(frame: LivingCityFrame): void;
   offerWalkers(offer: CoastalVisitor, focusX?: number, focusZ?: number): void;
+  collectWalkers(): readonly WalkerPoint[];
   collectTraffic(baseTraffic: readonly CitizenTrafficCar[]): readonly CitizenTrafficCar[];
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   handlePlayerVehicleShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
@@ -158,6 +160,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   const obstacles: CitizenObstacle[] = [];
   const combinedTraffic: CitizenTrafficCar[] = [];
+  const walkers: WalkerPoint[] = [];
 
   return {
     activity,
@@ -256,6 +259,10 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     },
     offerWalkers(offer, focusX, focusZ) {
       activity.offerWalkers(offer, openWorld.visitorKeyOffset, focusX, focusZ);
+    },
+    collectWalkers() {
+      activity.collectWalkers(walkers);
+      return walkers;
     },
     collectTraffic(baseTraffic) {
       combinedTraffic.length = 0;

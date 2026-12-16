@@ -144,13 +144,37 @@ test('mild vehicle impacts do not damage citizen cars and newly wrecked cars spa
   activity.dispose();
 });
 
-test('buildTownActivity spawns zero legacy crosswalk or garden crowds', () => {
+test('buildTownActivity drops legacy crosswalk pedestrians and CitizenActivity collects active walkers', () => {
   const world = buildWorld(MALIBU);
   const crossings = townCrossings(world);
-  const activity = buildTownActivity(world, crossings, async () => {}, 0, {
+  const town = buildTownActivity(world, crossings, async () => {}, 0, {
     ambientSedans: false,
   });
-  assert.equal(activity.pedestrians.length, 0);
+  assert.equal('pedestrians' in town, false);
+  town.dispose();
+
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const walkerSnap = encodeCitizenTuple({
+    id: 21, phase: 'walking-to-work', x: 42, z: 88, yaw: 0, speed: 1.4,
+    paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+  });
+  const driverSnap = encodeCitizenTuple({
+    id: 22, phase: 'driving-to-work', x: 50, z: 90, yaw: 0, speed: 12,
+    paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  const indoorSnap = encodeCitizenTuple({
+    id: 23, phase: 'at-work', x: 60, z: 95, yaw: 0, speed: 0,
+    paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: false, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [walkerSnap, driverSnap, indoorSnap], 1);
+  const out: { x: number; z: number }[] = [];
+  activity.collectWalkers(out);
+  assert.equal(out.length, 1);
+  assert.ok(Math.abs((out[0]?.x ?? 0) - 42) < 0.25 && Math.abs((out[0]?.z ?? 0) - 88) < 0.25);
   activity.dispose();
 });
 

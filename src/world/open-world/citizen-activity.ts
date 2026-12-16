@@ -65,6 +65,7 @@ import {
   type CitizenWalkerFall,
   type PendingCitizenImpulse,
 } from './citizen-vehicle-state.ts';
+import { collectCitizenWalkers, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
@@ -130,6 +131,7 @@ export interface CitizenActivity {
   ): readonly CitizenSimEvent[];
   draw(x: number, z: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
+  collectWalkers(out: WalkerPoint[]): void;
   collectTraffic(out: CitizenTrafficCar[]): void;
   collectColliders(out: CitizenVehicleCollider[]): void;
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -542,6 +544,7 @@ export function buildCitizenActivity(
         evIdx++;
       }
     },
+    collectWalkers(out) { collectCitizenWalkers(online, remotes, sim.active, evictedDrivers, walkerFalls, out); },
     collectTraffic(out) {
       if (online) {
         for (const r of remotes.values()) {
