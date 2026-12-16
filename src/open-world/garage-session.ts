@@ -244,9 +244,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let mapFailedAt: number | null = null;
   let pendingMapOpen = false;
   let lastMapFrame: WorldMapFrame | null = null;
-  const ensureWorldMap = (): void => {
-    if (worldMap || mapLoading) return;
-    if (mapFailedAt !== null && Date.now() - mapFailedAt < 3000) return;
+  const ensureWorldMap = (): boolean => {
+    if (worldMap || mapLoading) return true;
+    if (mapFailedAt !== null && Date.now() - mapFailedAt < 3000) return false;
     mapLoading = true;
     void import('../hud/world-map.ts')
       .then(({ createWorldMap }) => {
@@ -265,15 +265,16 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         pendingMapOpen = false;
         console.error(err);
       });
+    return true;
   };
-  void whenBootSettled().then(() => ensureWorldMap());
+  void whenBootSettled().then(() => { ensureWorldMap(); });
   const toggleWorldMap = (): void => {
     if (worldMap) {
       worldMap.toggle();
       return;
     }
+    if (!ensureWorldMap()) return;
     pendingMapOpen = !pendingMapOpen;
-    ensureWorldMap();
   };
   const closeWorldMap = (): void => {
     pendingMapOpen = false;

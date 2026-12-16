@@ -51,15 +51,15 @@ export function createLazyPhone(
     if (typeof HTMLInputElement !== 'undefined' && e.target instanceof HTMLInputElement) return;
     if (typeof HTMLTextAreaElement !== 'undefined' && e.target instanceof HTMLTextAreaElement) return;
     if (!isPhoneAvailable(sim, hud, board)) return;
+    if (!ensureLoaded()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     pendingOpen = true;
-    ensureLoaded();
   };
 
-  const ensureLoaded = (): void => {
-    if (loaded || loading) return;
-    if (failedAt !== null && nowMs() - failedAt < PHONE_LOAD_RETRY_MS) return;
+  const ensureLoaded = (): boolean => {
+    if (loaded || loading) return true;
+    if (failedAt !== null && nowMs() - failedAt < PHONE_LOAD_RETRY_MS) return false;
     loading = true;
     void load()
       .then((factory) => {
@@ -79,10 +79,11 @@ export function createLazyPhone(
         failedAt = nowMs();
         console.error(err);
       });
+    return true;
   };
 
   win.addEventListener('keydown', onBootstrapKey, true);
-  void ready.then(() => ensureLoaded());
+  void ready.then(() => { ensureLoaded(); });
 
   return {
     get open() {
