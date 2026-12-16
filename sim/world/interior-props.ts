@@ -500,6 +500,78 @@ export function nudgeInteriorProps(
   return toMove.length > 0;
 }
 
+export function nudgeInteriorPropsByVehicle(
+  registry: InteriorPropRegistry,
+  x: number,
+  y: number,
+  z: number,
+  vx: number,
+  vz: number,
+  vehicleRadius: number,
+  vehicleHeight: number,
+  attackerId: number | null,
+): boolean {
+  if (registry.defs.length === 0) return false;
+  const speed = M.hypot(vx, vz);
+  if (speed < 0.4) return false;
+  const cx = cellCoord(x);
+  const cz = cellCoord(z);
+  const toMove: { readonly id: number; readonly st: InteriorPropState }[] = [];
+
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const bucket = registry.cells.get(cellKeyOf(cx + dx, cz + dz));
+      if (!bucket) continue;
+      for (const id of bucket) {
+        const def = registry.defs[id];
+        const st = registry.states[id];
+        if (!def || !st || st.exploded) continue;
+        if (st.broken && def.behavior === 'fragile') continue;
+        if (st.y + def.halfY * 2 <= y + 0.05 || st.y >= y + vehicleHeight) continue;
+        const ox = st.x - x;
+        const oz = st.z - z;
+        const reach = vehicleRadius + def.radius;
+        const distSq = ox * ox + oz * oz;
+        if (distSq >= reach * reach) continue;
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 1e-4 ? ox / dist : M.cos(id * 1.7);
+        const nz = dist > 1e-4 ? oz / dist : M.sin(id * 1.7);
+        const toward = vx * nx + vz * nz;
+        if (toward <= 0.1) continue;
+        const overlap = reach - dist;
+        st.x += nx * overlap * 0.85;
+        st.z += nz * overlap * 0.85;
+        const kick = clamp(
+          (toward * 1.45 + overlap * Math.min(3.5, speed * 1.2)) / Math.max(0.6, def.mass),
+          Math.min(1.8, toward * 0.9),
+          13.5,
+        );
+        st.vx = nx * kick + vx * 0.55;
+        st.vz = nz * kick + vz * 0.55;
+        st.vy = Math.max(st.vy, clamp(speed * 0.28, 0.08, 4.2));
+        st.vYaw += spinSign(id) * clamp(kick * 1.1, 0.6, 9.0);
+        st.vPitch += nz * kick * 0.42;
+        st.vRoll -= nx * kick * 0.42;
+        if (def.behavior === 'fragile' && speed >= 2.8) {
+          st.integrity = 0;
+          st.broken = true;
+        } else if (def.behavior === 'explosive' && attackerId !== null && speed >= 4.2) {
+          st.integrity = Math.max(0, st.integrity - speed * 6.5);
+          st.attackerId = attackerId;
+          if (st.integrity <= 0 || speed >= 6.5) {
+            st.fuse = st.fuse > 0 ? Math.min(st.fuse, 0.14) : 0.14;
+          }
+        }
+        activateProp(registry, id, st);
+        toMove.push({ id, st });
+      }
+    }
+  }
+  for (const item of toMove) moveCell(registry, item.id, item.st);
+  if (toMove.length > 0) registry.version++;
+  return toMove.length > 0;
+}
+
 export function blastInteriorProps(
   registry: InteriorPropRegistry,
   x: number,

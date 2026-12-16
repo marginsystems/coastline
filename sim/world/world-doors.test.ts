@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCoastlineSim } from '../game.ts';
+import type { SimEvent } from '../combat.ts';
 import { BTN } from '../input.ts';
 import { spawnLoot } from '../loot.ts';
 import { placePlayerOnFoot } from '../player.ts';
+import { blastWorldDoors, stepSprintBargeDoor, stepVehicleRollupDoors } from './world-doors.ts';
 import { doorStateByTag } from './doors.ts';
 import { GROCERY_STORE } from './grocery-store.ts';
 
@@ -41,4 +43,43 @@ test('pressing F in CoastlineSim displays door prompt, toggles door, and emits d
   for (let i = 0; i < 3; i++) {
     assert.ok(doorStateByTag(sim.world.malibu.doors, `hospital:${i}`), `hospital:${i} must have a DoorRegistry entry`);
   }
+});
+
+test('vehicle rollup trigger, sprint barge, and blastWorldDoors mutate doors and emit door events', () => {
+  const sim = createCoastlineSim({ seed: 413, startInCar: false });
+  const rollup = sim.world.malibu.doors.defs.find((d) => d.kind === 'rollup');
+  const hinged = sim.world.malibu.doors.defs.find((d) => d.kind === 'hinged' && !d.storefrontId && !d.ownerProp);
+  assert.ok(rollup && hinged);
+
+  const events: SimEvent[] = [];
+  const rollupCount = stepVehicleRollupDoors(
+    sim.world.malibu,
+    rollup.x,
+    rollup.y,
+    rollup.z + 5.0,
+    0,
+    0,
+    true,
+    events,
+  );
+  assert.ok(rollupCount >= 1);
+  assert.equal(sim.world.malibu.doors.states[rollup.id]?.targetOpen, true);
+  assert.ok(events.some((e) => e.kind === 'door' && e.doorId === rollup.id && e.open === true));
+
+  const nx = Math.sin(hinged.yaw);
+  const nz = Math.cos(hinged.yaw);
+  const barged = stepSprintBargeDoor(
+    sim.world.malibu,
+    { x: hinged.x + nx * 0.7, y: hinged.y, z: hinged.z + nz * 0.7, vx: -nx * 5.2, vz: -nz * 5.2, sprinting: true },
+    events,
+  );
+  assert.equal(barged, true);
+  assert.equal(sim.world.malibu.doors.states[hinged.id]?.targetOpen, true);
+  assert.equal(sim.world.malibu.doors.states[hinged.id]?.swingSign, -1);
+
+  const otherHinged = sim.world.malibu.doors.defs.find((d) => d.kind === 'hinged' && d.id !== hinged.id && !d.storefrontId && !d.ownerProp);
+  assert.ok(otherHinged);
+  const blasted = blastWorldDoors(sim.world.malibu, otherHinged.x, otherHinged.y + 1.0, otherHinged.z, 3.0, events);
+  assert.ok(blasted >= 1);
+  assert.equal(sim.world.malibu.doors.states[otherHinged.id]?.targetOpen, true);
 });

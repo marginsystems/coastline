@@ -1,13 +1,26 @@
 import { M } from '../dmath.ts';
 import type { SimEvent } from '../combat.ts';
 import { planCommercialInteriors, type CommercialInteriorsPlan } from './commercial-interiors.ts';
-import { createDoorRegistry, doorPromptLabel, nearestDoor, triggerNearestDoor, type DoorDef, type DoorInput, type DoorRegistry, type ElevatorTarget } from './doors.ts';
+import {
+  bargeDoorIfSprinting,
+  blastDoorsNear,
+  createDoorRegistry,
+  doorPromptLabel,
+  nearestDoor,
+  openRollupsNearVehicle,
+  triggerNearestDoor,
+  type DoorDef,
+  type DoorInput,
+  type DoorRegistry,
+  type ElevatorTarget,
+} from './doors.ts';
 import { planGarageInterior, type GarageInteriorLayout } from './garage-interior.ts';
 import { GROCERY_STORE } from './grocery-store.ts';
 import { homeDoor, homeSolids, type HomeLayout } from './home-layout.ts';
 import { WARD, type Hospital } from './hospital.ts';
 import { buildInteriorProps } from './interior-prop-placement.ts';
-import type { InteriorPropRegistry } from './interior-props.ts';
+import { nudgeInteriorPropsByVehicle, type InteriorPropRegistry } from './interior-props.ts';
+import { VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { planLatigoInterior, type LatigoInteriorLayout } from './latigo-interior.ts';
 import { lifeguardCabinDoors, type LifeguardSpot } from './lifeguard.ts';
 import type { Knockable, LooseMotion } from './loose-props.ts';
@@ -250,6 +263,64 @@ export function tryInteractDoor(
   }
   events.push({ kind: 'door', doorId: triggered.door.id, open: triggered.open });
   return true;
+}
+
+export function stepVehicleRollupDoors(
+  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  speed: number,
+  honking: boolean,
+  events: SimEvent[],
+): number {
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const opened = openRollupsNearVehicle(world.doors, x, y, z, yaw, speed, honking, skip);
+  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true });
+  return opened.length;
+}
+
+export function stepVehicleInteriorInteractions(
+  world: Pick<WorldLayout, 'doors' | 'storefronts' | 'interiorProps'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
+  vehicle: { readonly kind: VehicleKind; readonly driverId: number | null; readonly car: { readonly x: number; readonly z: number; readonly yaw: number; readonly vx: number; readonly vz: number; readonly speed: number }; readonly air: { readonly y: number } },
+  honking: boolean,
+  events: SimEvent[],
+): void {
+  if (vehicle.driverId !== null) {
+    stepVehicleRollupDoors(world, vehicle.car.x, vehicle.air.y, vehicle.car.z, vehicle.car.yaw, vehicle.car.speed, honking, events);
+  }
+  if (Math.abs(vehicle.car.speed) >= 0.4) {
+    const spec = VEHICLES[vehicle.kind];
+    const radius = Math.max(spec.halfWidth, spec.halfLength * 0.85);
+    nudgeInteriorPropsByVehicle(world.interiorProps, vehicle.car.x, vehicle.air.y, vehicle.car.z, vehicle.car.vx, vehicle.car.vz, radius, spec.height, vehicle.driverId);
+  }
+}
+
+export function stepSprintBargeDoor(
+  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
+  p: { readonly x: number; readonly y: number; readonly z: number; readonly vx: number; readonly vz: number; readonly sprinting: boolean },
+  events: SimEvent[],
+): boolean {
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const barged = bargeDoorIfSprinting(world.doors, p.x, p.y, p.z, p.vx, p.vz, p.sprinting, skip);
+  if (!barged) return false;
+  events.push({ kind: 'door', doorId: barged.id, open: true });
+  return true;
+}
+
+export function blastWorldDoors(
+  world: Pick<WorldLayout, 'doors' | 'storefronts'> & { readonly looseMotions?: ReadonlyMap<Knockable, LooseMotion> },
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  events: SimEvent[],
+): number {
+  const skip = (d: DoorDef) => isDoorSkipped(world.storefronts, world.looseMotions, d);
+  const opened = blastDoorsNear(world.doors, x, y, z, radius, skip);
+  for (const door of opened) events.push({ kind: 'door', doorId: door.id, open: true });
+  return opened.length;
 }
 
 export function closestPointDist(

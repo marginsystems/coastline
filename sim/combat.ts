@@ -14,6 +14,7 @@ import type { Vec3 } from './vec.ts';
 import { detonateVehicle, damageVehicle } from './vehicle-wreck.ts';
 import type { Vehicle } from './vehicles.ts';
 import { WEAPONS, weaponDamageAt, type WeaponId } from './weapons.ts';
+import { blastWorldDoors } from './world/world-doors.ts';
 import {
   blastInteriorProps,
   damageInteriorProp,
@@ -706,6 +707,7 @@ export function fireActorWeapon(
             radius: blast.radius,
           });
           blastInteriorProps(propReg, res.x, res.y, res.z, blast.radius, blast.impulse, blast.damage, shooter.id, hitProp.id);
+          blastWorldDoors(world.malibu, res.x, res.y, res.z, blast.radius, events);
           for (const t of targets) {
             if (!t.player.alive || t.player.recovery > 0) continue;
             const d = M.hypot(M.hypot(t.player.x - res.x, t.player.z - res.z), t.player.y + 0.9 - res.y);

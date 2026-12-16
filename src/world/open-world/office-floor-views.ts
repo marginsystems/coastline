@@ -476,7 +476,7 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
       for (const def of officeDoors) {
         if ((def.x - x) ** 2 + (def.z - z) ** 2 < r2) {
           nearDoors.push(def);
-          nearOpens.push(-1);
+          nearOpens.push(-2);
         }
       }
     } else {
@@ -484,7 +484,8 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
       for (let i = 0; i < nearDoors.length; i++) {
         const def = nearDoors[i];
         if (!def) continue;
-        if ((world.doors.states[def.id]?.open ?? 0) !== nearOpens[i]) {
+        const st = world.doors.states[def.id];
+        if (((st?.open ?? 0) * (st?.swingSign ?? def.swingDir)) !== nearOpens[i]) {
           anyChanged = true;
           break;
         }
@@ -503,9 +504,11 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
     for (let i = 0; i < nearDoors.length; i++) {
       const def = nearDoors[i];
       if (!def) continue;
-      const open = world.doors.states[def.id]?.open ?? 0;
-      nearOpens[i] = open;
-      const angle = doorAngle(def, open);
+      const st = world.doors.states[def.id];
+      const open = st?.open ?? 0;
+      const swingSign = st?.swingSign ?? def.swingDir;
+      nearOpens[i] = open * swingSign;
+      const angle = doorAngle(def, open, swingSign);
       const hx = def.hingeSide * def.width * 0.5;
       const dx = -hx;
       const ca = Math.cos(angle);

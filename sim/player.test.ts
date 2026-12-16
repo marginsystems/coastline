@@ -96,3 +96,24 @@ test('slides use resolved travel at a sedan bumper and retain glancing motion', 
     world.phys.dispose();
   }
 });
+
+test('indoor vault on elevated upper floor lands on upper slab and clamps peak under low ceiling', () => {
+  const world = createWorld();
+  const floorY = 6.0;
+  const slab: BoxCollider = { minX: -5, minY: floorY - 0.3, minZ: 215, maxX: 5, maxY: floorY, maxZ: 226 };
+  const counter: BoxCollider = { minX: -2, minY: floorY, minZ: 220.4, maxX: 2, maxY: floorY + 0.9, maxZ: 220.9 };
+  const lowCeiling: BoxCollider = { minX: -5, minY: floorY + 2.85, minZ: 215, maxX: 5, maxY: floorY + 3.15, maxZ: 226 };
+  world.dynamicColliders = [slab, counter, lowCeiling];
+
+  const p = createPlayerState(0, floorY, 219.9);
+  placePlayerOnFoot(p, 0, floorY + 0.05, 219.9, 0);
+  p.grounded = false;
+  p.vy = 1.0;
+
+  stepPlayerOnFoot(p, { b: BTN.ACTIVE | BTN.JUMP_P, yaw: 0, pitch: 0 }, world, 1 / 60);
+  assert.ok(p.mantle, 'player should initiate vault over indoor counter on 2F slab');
+  assert.equal(p.mantle.vault, true);
+  assert.ok(Math.abs(p.mantle.endY - floorY) < 0.05, `expected vault to land on 2F slab ${floorY}, got ${p.mantle.endY}`);
+  assert.ok(p.mantle.peakY !== undefined && p.mantle.peakY <= counter.maxY + 0.05, 'low ceiling must clamp vault peak below ceiling');
+  assert.ok(p.mantle.peakY + MOVE.standHeight <= lowCeiling.minY + 0.01, 'clamped vault peak must keep head under ceiling');
+});

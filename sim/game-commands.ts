@@ -49,6 +49,7 @@ import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { damageVehicle, detonateVehicle } from './vehicle-wreck.ts';
 import { applyGaragePerformance, resetVehicleToRoad, swapVehicleClass, type Vehicle } from './vehicles.ts';
 import { clearHeat, copWitnesses, reportCrime, type Police } from './world/police.ts';
+import { blastWorldDoors } from './world/world-doors.ts';
 import type { World } from './world.ts';
 
 const THROW_ORIGIN = {
@@ -358,6 +359,7 @@ export function resolveThrowableEvents(
         if (broken) events.push({ kind: 'build-broken', pieceId: bp.id });
       }
       blastInteriorProps(ctx.world.malibu.interiorProps, te.x, te.y, te.z, def.blastRadius, 11, def.maxActorDamage, te.ownerId);
+      blastWorldDoors(ctx.world.malibu, te.x, te.y, te.z, def.blastRadius, events);
       if (ctx.mode === 'freeroam') {
         let hitCop = false;
         let wreckedCop = false;
@@ -768,6 +770,7 @@ export function stepWorldInteriorProps(
   ctx: ThrowableResolveContext,
 ): void {
   stepInteriorProps(ctx.world.malibu.interiorProps, ctx.world.pushCircleOut, dt, events, (blast) => {
+    blastWorldDoors(ctx.world.malibu, blast.x, blast.y, blast.z, blast.radius, events);
     applyInteriorPropBlast(blast, events, ctx);
   });
 }

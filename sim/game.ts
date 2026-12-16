@@ -37,7 +37,7 @@ import { clearHeat, createPolice, stepPolice, type Police } from './world/police
 import { garageAt, stepBreakableProps, type Garage, type World as MalibuWorld } from './world/world.ts';
 import { stepDoors } from './world/doors.ts';
 import { nudgeInteriorProps } from './world/interior-props.ts';
-import { closestPointDist, pickDoorPrompt, tryInteractDoor } from './world/world-doors.ts';
+import { closestPointDist, pickDoorPrompt, stepSprintBargeDoor, stepVehicleInteriorInteractions, tryInteractDoor } from './world/world-doors.ts';
 import { createWorld, type CoastlineMapMeta, type World } from './world.ts';
 import type { Vec3 } from './vec.ts';
 import { createZone, outsideZone, stepZone, type ZoneState } from './zone.ts';
@@ -532,6 +532,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           stepPlayerOnFoot(p, frame, world, DT, h.inv.using !== null);
           world.dynamicColliders = [];
           if (M.hypot(p.vx, p.vz) >= 0.25) nudgeInteriorProps(world.malibu.interiorProps, p.x, p.y, p.z, p.vx, p.vz, 0.38, p.height);
+          if (p.sprinting) stepSprintBargeDoor(world.malibu, p, events);
           tryAutoPickups(h.id, p, h.inv, events);
           h.inBrBeacon = false;
 
@@ -603,6 +604,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           vehicle, input, world, DT, sim.wetness, driver?.manualDrive,
           driver ? () => events.push({ kind: 'launch-control', actorId: driver.id }) : undefined,
         );
+        stepVehicleInteriorInteractions(world.malibu, vehicle, Boolean(driverFrame && (driverFrame.b & BTN.HORN) !== 0), events);
       }
       street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1);
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);

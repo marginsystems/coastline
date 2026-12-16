@@ -535,7 +535,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       for (const entry of doorEntries) {
         if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) {
           nearDoors.push(entry);
-          nearOpens.push(-1);
+          nearOpens.push(-2);
         }
       }
     } else {
@@ -543,7 +543,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       for (let i = 0; i < nearDoors.length; i++) {
         const entry = nearDoors[i];
         if (!entry) continue;
-        if ((world.doors.states[entry.def.id]?.open ?? 0) !== nearOpens[i]) {
+        const st = world.doors.states[entry.def.id];
+        if (((st?.open ?? 0) * (st?.swingSign ?? entry.def.swingDir)) !== nearOpens[i]) {
           anyChanged = true;
           break;
         }
@@ -563,8 +564,10 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       const entry = nearDoors[i];
       if (!entry) continue;
       const { def, bodyColor, trimColor, hasWindow } = entry;
-      const open = world.doors.states[def.id]?.open ?? 0;
-      nearOpens[i] = open;
+      const st = world.doors.states[def.id];
+      const open = st?.open ?? 0;
+      const swingSign = st?.swingSign ?? def.swingDir;
+      nearOpens[i] = open * swingSign;
       const eased = smoothstep(0, 1, open);
 
       if (def.kind === 'rollup') {
@@ -584,7 +587,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
           trimCount++;
         }
       } else {
-        const angle = doorAngle(def, open);
+        const angle = doorAngle(def, open, swingSign);
         const hx = def.hingeSide * def.width * 0.5;
         const dx = -hx;
         const ca = Math.cos(angle);

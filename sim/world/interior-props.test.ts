@@ -10,6 +10,7 @@ import { createWorld } from '../world.ts';
 import {
   blastInteriorProps,
   nudgeInteriorProps,
+  nudgeInteriorPropsByVehicle,
   rayHitInteriorProp,
   stepInteriorProps,
 } from './interior-props.ts';
@@ -238,4 +239,43 @@ test('blastInteriorProps ignites office server-node battery racks and launches o
   assert.ok(affected >= 2, `expected blast to affect >=2 server room props, got ${affected}`);
   const st = reg.states[serverNode.id];
   assert.ok(st && st.fuse > 0);
+});
+
+test('nudgeInteriorPropsByVehicle moves crates, shatters fragile props, and ignites explosive drums on hard ram', () => {
+  const world = createWorld();
+  const reg = world.malibu.interiorProps;
+  const crate = reg.defs.find((d) => d.behavior === 'movable');
+  const vase = reg.defs.find((d) => d.behavior === 'fragile');
+  const drum = reg.defs.find((d) => d.behavior === 'explosive');
+  assert.ok(crate && vase && drum);
+
+  const crateSt = reg.states[crate.id];
+  const vaseSt = reg.states[vase.id];
+  const drumSt = reg.states[drum.id];
+  assert.ok(crateSt && vaseSt && drumSt);
+
+  const hitCrate = nudgeInteriorPropsByVehicle(reg, crate.spawnX - 1.0, crate.floorY, crate.spawnZ, 5.0, 0, 1.6, 1.5, 1);
+  assert.equal(hitCrate, true);
+  assert.ok(crateSt.vx > 2.0 && crateSt.active);
+
+  const creepCrate = reg.defs.find((d) => d.behavior === 'movable' && d.id !== crate.id);
+  assert.ok(creepCrate);
+  const creepSt = reg.states[creepCrate.id];
+  assert.ok(creepSt);
+  assert.equal(nudgeInteriorPropsByVehicle(reg, creepCrate.spawnX - 1.5, creepCrate.floorY, creepCrate.spawnZ, 0.5, 0, 1.6, 1.5, 1), true);
+  assert.ok(creepSt.vx > 0.3 && creepSt.vx < 1.5, `creep-speed contact must nudge gently, got vx=${creepSt.vx}`);
+
+  const hitVase = nudgeInteriorPropsByVehicle(reg, vase.spawnX - 1.0, vase.floorY, vase.spawnZ, 4.0, 0, 1.6, 1.5, 1);
+  assert.equal(hitVase, true);
+  assert.equal(vaseSt.broken, true);
+  assert.equal(vaseSt.integrity, 0);
+
+  const uncrewed = nudgeInteriorPropsByVehicle(reg, drum.spawnX - 1.0, drum.floorY, drum.spawnZ, 8.0, 0, 1.6, 1.5, null);
+  assert.equal(uncrewed, true);
+  assert.equal(drumSt.fuse, 0, 'unoccupied vehicle must not ignite explosive drums with synthetic attacker');
+
+  const hitDrum = nudgeInteriorPropsByVehicle(reg, drum.spawnX - 1.0, drum.floorY, drum.spawnZ, 8.0, 0, 1.6, 1.5, 2);
+  assert.equal(hitDrum, true);
+  assert.ok(drumSt.fuse > 0 && drumSt.fuse <= 0.14);
+  assert.equal(drumSt.attackerId, 2);
 });

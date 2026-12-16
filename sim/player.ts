@@ -581,12 +581,25 @@ export function stepPlayerOnFoot(p: PlayerState, frame: InputFrame, world: World
         if (isVault) {
           const farX = p.x + sinY * MOVE.vaultClearDist;
           const farZ = p.z + cosY * MOVE.vaultClearDist;
-          const farFloor = world.groundAt(farX, farZ);
-          if (farFloor < obstacle.maxY - 0.15 && !world.blockedAt(farX, farFloor + MOVE.mantleClearTopLift, farZ, MOVE.standHeight)) {
+          const farFloor = world.groundBelow(farX, obstacle.maxY + 0.25, farZ, 3.0) ?? world.groundAt(farX, farZ);
+          const midX = (p.x + farX) * 0.5;
+          const midZ = (p.z + farZ) * 0.5;
+          if (
+            farFloor >= p.y - 2.2
+            && farFloor < obstacle.maxY - 0.15
+            && !world.blockedAt(farX, farFloor + MOVE.mantleClearTopLift, farZ, MOVE.standHeight)
+            && !world.blockedAt(midX, obstacle.maxY + MOVE.mantleClearTopLift, midZ, MOVE.standHeight)
+          ) {
             endX = farX;
             endY = farFloor;
             endZ = farZ;
-            peakY = obstacle.maxY + MOVE.vaultPeakLift;
+            const fullPeak = obstacle.maxY + MOVE.vaultPeakLift;
+            peakY = (
+              world.blockedAt(probeX, fullPeak + MOVE.mantleClearTopLift, probeZ, MOVE.standHeight)
+              || world.blockedAt(midX, fullPeak + MOVE.mantleClearTopLift, midZ, MOVE.standHeight)
+            )
+              ? obstacle.maxY + 0.02
+              : fullPeak;
           }
         }
         p.mantle = {

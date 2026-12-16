@@ -181,7 +181,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const dynamicDoorColliders: DoorColliderEntry[] = [];
   for (const def of malibu.doors.defs) {
     if (def.kind === 'elevator') continue;
-    const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, revision: 0 });
+    const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, swingSign: def.swingDir, revision: 0 });
     const count = def.kind === 'sliding' && def.doubleLeaf ? 2 : 1;
     const cols: RapierCollider[] = [];
     const doorSf = def.storefrontId ? storefrontById.get(def.storefrontId) : undefined;

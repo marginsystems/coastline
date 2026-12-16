@@ -165,7 +165,7 @@ export function buildDoorViews(
       callLed.position.set(def.width * 0.5 + 0.18, 1.18, 0.06);
       root.add(frame, panel, buttonBox, callLed);
       group.add(root);
-      bindings.push({ def, root, storefront: sf, lastOpen: -1, lastBroken: false });
+      bindings.push({ def, root, storefront: sf, lastOpen: -2, lastBroken: false });
       continue;
     }
 
@@ -176,7 +176,7 @@ export function buildDoorViews(
       shutterLeaf.position.set(0, def.height, 0);
       root.add(drum, shutterLeaf);
       group.add(root);
-      bindings.push({ def, root, shutterLeaf, storefront: sf, lastOpen: -1, lastBroken: false });
+      bindings.push({ def, root, shutterLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
       continue;
     }
 
@@ -189,12 +189,12 @@ export function buildDoorViews(
         rightLeaf.position.x = w * 0.5;
         root.add(leftLeaf, rightLeaf);
         group.add(root);
-        bindings.push({ def, root, leftLeaf, rightLeaf, storefront: sf, lastOpen: -1, lastBroken: false });
+        bindings.push({ def, root, leftLeaf, rightLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
       } else {
         const leftLeaf = makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
         root.add(leftLeaf);
         group.add(root);
-        bindings.push({ def, root, leftLeaf, storefront: sf, lastOpen: -1, lastBroken: false });
+        bindings.push({ def, root, leftLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
       }
       continue;
     }
@@ -209,7 +209,7 @@ export function buildDoorViews(
     pivot.add(leaf);
     root.add(pivot);
     group.add(root);
-    bindings.push({ def, root, pivot, storefront: sf, lastOpen: -1, lastBroken: false });
+    bindings.push({ def, root, pivot, storefront: sf, lastOpen: -2, lastBroken: false });
   }
 
   let lastVersion = -1;
@@ -226,13 +226,16 @@ export function buildDoorViews(
           b.lastBroken = broken;
           continue;
         }
-        const open = registry.states[b.def.id]?.open ?? 0;
-        if (!dirty && open === b.lastOpen && broken === b.lastBroken) continue;
-        b.lastOpen = open;
+        const state = registry.states[b.def.id];
+        const open = state?.open ?? 0;
+        const swingSign = state?.swingSign ?? b.def.swingDir;
+        const signedOpen = open * swingSign;
+        if (!dirty && signedOpen === b.lastOpen && broken === b.lastBroken) continue;
+        b.lastOpen = signedOpen;
         b.lastBroken = broken;
         const eased = smoothstep(0, 1, open);
         if (b.pivot) {
-          b.pivot.rotation.y = doorAngle(b.def, open);
+          b.pivot.rotation.y = doorAngle(b.def, open, swingSign);
         } else if (b.shutterLeaf) {
           const scaleY = Math.max(0.03, 1 - eased * 0.96);
           b.shutterLeaf.scale.y = scaleY;
