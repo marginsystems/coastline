@@ -241,13 +241,17 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   };
   let worldMap: WorldMapOverlay | null = null;
   let mapLoading = false;
+  let mapFailedAt: number | null = null;
   let pendingMapOpen = false;
   let lastMapFrame: WorldMapFrame | null = null;
   const ensureWorldMap = (): void => {
     if (worldMap || mapLoading) return;
+    if (mapFailedAt !== null && Date.now() - mapFailedAt < 3000) return;
     mapLoading = true;
     void import('../hud/world-map.ts')
       .then(({ createWorldMap }) => {
+        mapLoading = false;
+        mapFailedAt = null;
         worldMap = createWorldMap(world, hudRoot, mapHooks);
         if (lastMapFrame) worldMap.update(lastMapFrame);
         if (pendingMapOpen) {
@@ -257,6 +261,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       })
       .catch((err: unknown) => {
         mapLoading = false;
+        mapFailedAt = Date.now();
         pendingMapOpen = false;
         console.error(err);
       });

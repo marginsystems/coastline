@@ -6,9 +6,12 @@ import type { LobbyBoard } from './lobby-board.ts';
 import type { PhoneController, PhoneHooks } from './phone.ts';
 import type { RainlineHud } from './rainline-hud.ts';
 
+const PHONE_LOAD_RETRY_MS = 3000;
+
 export interface LazyPhoneOptions {
   readonly ready?: Promise<void>;
   readonly win?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
+  readonly nowMs?: () => number;
   readonly load?: () => Promise<(
     parent: HTMLElement,
     sim: CoastlineSim,
@@ -37,8 +40,10 @@ export function createLazyPhone(
   let loaded: PhoneController | null = null;
   let loading = false;
   let pendingOpen = false;
+  let failedAt: number | null = null;
   const win = options.win ?? window;
   const ready = options.ready ?? whenBootSettled();
+  const nowMs = options.nowMs ?? Date.now;
   const load = options.load ?? (() => import('./phone.ts').then((m) => m.createPhone));
 
   const onBootstrapKey = (e: KeyboardEvent): void => {
@@ -54,9 +59,12 @@ export function createLazyPhone(
 
   const ensureLoaded = (): void => {
     if (loaded || loading) return;
+    if (failedAt !== null && nowMs() - failedAt < PHONE_LOAD_RETRY_MS) return;
     loading = true;
     void load()
       .then((factory) => {
+        loading = false;
+        failedAt = null;
         win.removeEventListener('keydown', onBootstrapKey, true);
         const controller = factory(parent, sim, camera, hud, board, hooks);
         loaded = controller;
@@ -68,6 +76,7 @@ export function createLazyPhone(
       .catch((err: unknown) => {
         loading = false;
         pendingOpen = false;
+        failedAt = nowMs();
         console.error(err);
       });
   };
