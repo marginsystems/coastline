@@ -9,7 +9,7 @@ export const GARAGE_SITE = {
   driveHalfWidth: 5.6,
   apronDoorWidth: 5.05,
   apronWallOverlap: 0.08,
-  gradeY: -0.034,
+  gradeY: -0.058,
 } as const;
 
 export function garageWall(garage: Garage): { x: number; z: number; yaw: number; span: number; depth: number } {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUILD_GRID, rampPieceSurfaceY, type BuildState } from '../../sim/building.ts';
 import { onAnyRoad } from '../../sim/world/roads.ts';
+import { shopPavingHeight } from '../../sim/world/shopfronts.ts';
 import { curbHeightAt } from '../../sim/world/street-edge.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { WORLD_PHYS, type World } from '../../sim/world.ts';
@@ -76,6 +77,8 @@ export function groundProbeFor(world: World, builds?: BuildState): GroundProbe {
     const sidewalkBox = Math.abs(hit - WORLD_PHYS.sidewalkCurbHeight) < SURFACE.pavementTolerance;
     if (curb > 0 && sidewalkBox) return curb;
     if (curb > 0) return Math.max(hit, curb);
+    const apron = shopPavingHeight(world.malibu, x, z);
+    if (apron > 0) return Math.max(hit, apron);
     if ((sidewalkBox || (hit >= SURFACE.roadBed && hit < SURFACE.paintHeight)) && onAnyRoad(world.malibu.index, x, z)?.kind === 'street') return SURFACE.paintHeight;
     return hit;
   };

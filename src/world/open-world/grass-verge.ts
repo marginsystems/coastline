@@ -48,7 +48,7 @@ export function clearGrass(world: World, x: number, z: number) {
   if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.09)) return false;
   if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
   if (world.garages.some((g) => Math.abs(g.x - x) < 40 && Math.abs(g.z - z) < 40 && garageApronDistance(g, x, z) < VERGE.margin)) return false;
-  if (z >= sandStartAt(world, x) || shopPavingHeight(world, x, z) > 0) return false;
+  if (z >= sandStartAt(world, x) || shopPavingHeight(world, x, z, VERGE.margin) > 0) return false;
   for (const index of blocksNear(world, x, z, APRON.reach + APRON.shoulder + APRON.kerbLap)) {
     const block = world.blocks[index];
     const pad = block && harborApron(world, block);

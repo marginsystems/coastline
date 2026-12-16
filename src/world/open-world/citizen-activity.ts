@@ -32,11 +32,16 @@ import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
 import {
   checkCitizenFootHits,
+  CITIZEN_SHOT,
   collectCitizenColliders,
   collectCitizenTraffic,
+  findCitizenVehicleHit,
   findNearestCitizenHudInfo,
   shootCitizenVehicleQuery,
+  shootCitizenWalkerQuery,
   type CitizenTrafficCar,
+  type CitizenVehicleShotHit,
+  type CitizenWalkerShotHit,
 } from './citizen-activity-queries.ts';
 import {
   applyRemoteCitizenVehicleImpulse,
@@ -134,13 +139,11 @@ export interface CitizenActivity {
   applyRemoteImpulse(citizenId: number, ivx: number, ivz: number, iyr: number): boolean;
   bumpWalkers(carX: number, carZ: number, carVx: number, carVz: number, carYaw: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   checkPlayerBump(carX: number, carZ: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
-  shootCitizenVehicle(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): {
-    readonly citizenId: number;
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly destroyed: boolean;
-  } | null;
+  shootCitizenVehicle(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): CitizenVehicleShotHit | null;
+  shootCitizenWalker(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): CitizenWalkerShotHit | null;
+  nearestCitizenVehicleDistance(origin: Vec3, dir: Vec3, maxDist: number): number | null;
+  hijackVehicle(citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean, totalMinutes: number): boolean;
+  resetTaken(): void;
   shouldRefreshDriveways(dt: number): boolean;
   dispose(): void;
 }
@@ -167,7 +170,13 @@ export function buildCitizenActivity(
   const knownWrecked = new Set<number>();
   const vehicleRigs = new Map<number, CitizenVehicleRig>();
   const walkerFalls = new Map<number, CitizenWalkerFall>();
-  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0 };
+  const walkerHp = new Map<number, number>();
+  const walkerFlinches = new Map<number, number>();
+  const takenCitizenIds = new Set<number>();
+  const takenLotIndices = new Set<number>();
+  const parkedHp = new Map<number, number>();
+  const parkedWrecked = new Set<number>();
+  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0, flinch: 0 };
   let fleet: FleetView | null = null;
   let disposed = false;
   let online = false;
@@ -234,6 +243,17 @@ export function buildCitizenActivity(
       })
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
   }
+
+  const isLotCarParkedNow = (lotIndex: number): boolean => {
+    if (takenLotIndices.has(lotIndex)) return false;
+    const primaryId = sim.registry.homePrimaryByLot.get(lotIndex);
+    if (primaryId !== undefined && takenCitizenIds.has(primaryId)) return false;
+    if (online) {
+      if (primaryId !== undefined && remoteVehicleIds.has(primaryId)) return false;
+      return isDrivewayCarVisible(sim, lotIndex, remoteMinute);
+    }
+    return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
+  };
 
   const evCfg: EvictedDriverConfig = {
     kerbSide: CITIZEN_VIEW.evictedKerbSide,
@@ -339,6 +359,12 @@ export function buildCitizenActivity(
       knownWrecked.clear();
       vehicleRigs.clear();
       walkerFalls.clear();
+      walkerHp.clear();
+      walkerFlinches.clear();
+      takenCitizenIds.clear();
+      takenLotIndices.clear();
+      parkedHp.clear();
+      parkedWrecked.clear();
       impulseCooldowns.clear();
       pendingImpulses.clear();
       if (online) {
@@ -371,12 +397,7 @@ export function buildCitizenActivity(
       if (hasObserver) refreshParkedDestinationCars(lastObserverX, lastObserverZ, remoteMinute);
     },
     isLotCarParked(lotIndex) {
-      if (online) {
-        const primaryId = sim.registry.homePrimaryByLot.get(lotIndex);
-        if (primaryId !== undefined && remoteVehicleIds.has(primaryId)) return false;
-        return isDrivewayCarVisible(sim, lotIndex, remoteMinute);
-      }
-      return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
+      return isLotCarParkedNow(lotIndex);
     },
     step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale) {
       lastObserverX = observerX;
@@ -391,6 +412,11 @@ export function buildCitizenActivity(
         const next = cd - dt;
         if (next <= 0) impulseCooldowns.delete(id);
         else impulseCooldowns.set(id, next);
+      }
+      for (const [id, fl] of walkerFlinches) {
+        const next = fl - dt;
+        if (next <= 0) walkerFlinches.delete(id);
+        else walkerFlinches.set(id, next);
       }
       stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt);
       stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt);
@@ -424,7 +450,7 @@ export function buildCitizenActivity(
       const maxDistSq = CITIZEN_SIM.despawnRadius * CITIZEN_SIM.despawnRadius;
       if (online) {
         for (const r of remotes.values()) {
-          if (!r.inVehicle || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
+          if (!r.inVehicle || takenCitizenIds.has(r.id) || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
           if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
           const rig = vehicleRigs.get(r.id);
           vehicleViews.push({
@@ -436,7 +462,7 @@ export function buildCitizenActivity(
         }
       } else {
         for (const agent of sim.active.values()) {
-          if (!agent.inVehicle || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
+          if (!agent.inVehicle || takenCitizenIds.has(agent.id) || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
           if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
           const rig = vehicleRigs.get(agent.id);
           vehicleViews.push({
@@ -449,11 +475,13 @@ export function buildCitizenActivity(
       }
       const parkMaxSq = CITIZEN_VIEW.parkedCarReach * CITIZEN_VIEW.parkedCarReach;
       for (const p of parkedCars) {
+        if (takenCitizenIds.has(p.citizenId)) continue;
         if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
         if ((p.x - x) ** 2 + (p.z - z) ** 2 > parkMaxSq) continue;
+        const wrecked = parkedWrecked.has(p.citizenId);
         vehicleViews.push({
           x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: 0, paint: p.paint,
-          strobe: false, dim: true, charred: false, braking: false,
+          strobe: false, dim: true, charred: wrecked, braking: false,
         });
       }
       fleet.update(vehicleViews, seconds, camera, exhaust);
@@ -481,10 +509,10 @@ export function buildCitizenActivity(
         const seed = profile ? profile.seed : id;
         const slotKey = keyOffset + id;
         if (inVehicle) {
-          if (wrecked || d2 > driverReachSq) return;
+          if (wrecked || takenCitizenIds.has(id) || d2 > driverReachSq) return;
           const rig = vehicleRigs.get(id);
           poseScratch.x = x; poseScratch.y = rig ? rig.y : 0; poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false; poseScratch.fallen = 0;
+          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false; poseScratch.fallen = 0; poseScratch.flinch = 0;
           offer(poseScratch, seed, 'driver', slotKey);
           return;
         }
@@ -494,20 +522,32 @@ export function buildCitizenActivity(
             ? (profile ? profile.homeFloorY : 0.12)
             : (profile ? profile.workFloorY : 0.06);
           const role = phase === 'at-work' && profile ? profile.workRole : 'street';
-          poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0;
-          offer(poseScratch, seed, role, slotKey);
+          const fall = walkerFalls.get(id);
+          const flinchRem = walkerFlinches.get(id) ?? 0;
+          const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
+          if (fall && fall.down > 0) {
+            poseScratch.x = fall.x; poseScratch.y = Math.max(floorY, fall.y); poseScratch.z = fall.z;
+            poseScratch.yaw = fall.yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false;
+            poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
+            offer(poseScratch, seed, 'street', slotKey);
+          } else {
+            poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
+            poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+            offer(poseScratch, seed, role, slotKey);
+          }
           return;
         }
         if (d2 > walkerReachSq) return;
         const fall = walkerFalls.get(id);
+        const flinchRem = walkerFlinches.get(id) ?? 0;
+        const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
         if (fall && fall.down > 0) {
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down);
+          poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
         } else {
           poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0;
+          poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
         }
         offer(poseScratch, seed, 'street', slotKey);
       };
@@ -525,22 +565,29 @@ export function buildCitizenActivity(
       for (const ev of evictedDrivers.values()) {
         if (distSqToFocus(ev.x, ev.z) > walkerReachSq) continue;
         const fall = walkerFalls.get(-1 - ev.id);
+        const flinchRem = walkerFlinches.get(-1 - ev.id) ?? 0;
+        const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
         if (fall && fall.down > 0) {
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = ev.stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down);
+          poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
         } else {
           poseScratch.x = ev.x; poseScratch.y = walkerGroundY(ev.x, ev.z); poseScratch.z = ev.z;
-          poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0;
+          poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
         }
         offer(poseScratch, ev.seed, 'street', evBase + evIdx);
         evIdx++;
       }
     },
     collectWalkers(out) { collectCitizenWalkers(online, remotes, sim.active, evictedDrivers, walkerFalls, out); },
-    collectTraffic(out) { collectCitizenTraffic(online, remotes, sim, out); },
-    collectColliders(out) { collectCitizenColliders(online, remotes, sim, parkedCars, hasObserver, lastObserverX, lastObserverZ, CITIZEN_VIEW.parkedColliderReach, out); },
-    checkFootHits(actors) { return checkCitizenFootHits(online, remotes, sim, actors); },
+    collectTraffic(out) { collectCitizenTraffic(online, remotes, sim, out, takenCitizenIds); },
+    collectColliders(out) {
+      collectCitizenColliders(
+        online, remotes, sim, parkedCars, hasObserver, lastObserverX, lastObserverZ,
+        CITIZEN_VIEW.parkedColliderReach, out, takenCitizenIds, world, takenLotIndices, isLotCarParkedNow, parkedWrecked,
+      );
+    },
+    checkFootHits(actors) { return checkCitizenFootHits(online, remotes, sim, actors, takenCitizenIds); },
     nearestHudInfo(x, z) { return findNearestCitizenHudInfo(online, remotes, sim, x, z); },
     handleVehicleImpact(citizenId, closingSpeed, totalMinutes, impact) {
       return applyImpact(citizenId, closingSpeed, totalMinutes, impact);
@@ -614,7 +661,55 @@ export function buildCitizenActivity(
       return null;
     },
     shootCitizenVehicle(origin, dir, maxDist, damage, totalMinutes) {
-      return shootCitizenVehicleQuery(online, remotes, sim, vehicleRigs, knownWrecked, spawnEvictedDriver, origin, dir, maxDist, damage, totalMinutes);
+      return shootCitizenVehicleQuery(
+        online, remotes, sim, vehicleRigs, knownWrecked, spawnEvictedDriver, origin, dir, maxDist, damage, totalMinutes,
+        parkedCars, takenCitizenIds, parkedHp, parkedWrecked, world, takenLotIndices, isLotCarParkedNow,
+      );
+    },
+    shootCitizenWalker(origin, dir, maxDist, damage, totalMinutes) {
+      return shootCitizenWalkerQuery(
+        online, remotes, sim, evictedDrivers, walkerFalls, walkerHp, walkerFlinches, walkerGroundY, origin, dir, maxDist, damage, totalMinutes,
+      );
+    },
+    nearestCitizenVehicleDistance(origin, dir, maxDist) {
+      return findCitizenVehicleHit(
+        online, remotes, sim, origin, dir, maxDist, parkedCars, takenCitizenIds, world, takenLotIndices, isLotCarParkedNow,
+      )?.distance ?? null;
+    },
+    hijackVehicle(citizenId, x, z, yaw, wasDriving, totalMinutes) {
+      if (citizenId <= -CITIZEN_SHOT.drivewayIdOffset) {
+        const lotIndex = -CITIZEN_SHOT.drivewayIdOffset - citizenId;
+        takenLotIndices.add(lotIndex);
+        return true;
+      }
+      takenCitizenIds.add(citizenId);
+      for (let i = parkedCars.length - 1; i >= 0; i--) {
+        if (parkedCars[i]?.citizenId === citizenId) parkedCars.splice(i, 1);
+      }
+      if (wasDriving) {
+        spawnEvictedDriver(citizenId, x, z, yaw);
+        if (!online) {
+          interruptCitizen(sim, citizenId, 45, 35, 40, totalMinutes, true);
+          const active = sim.active.get(citizenId);
+          if (active) {
+            active.inVehicle = false;
+            active.speed = 0;
+            active.vx = 0;
+            active.vz = 0;
+            active.braking = true;
+          }
+          sim.activeVehicleIds.delete(citizenId);
+        }
+      }
+      return false;
+    },
+    resetTaken() {
+      takenCitizenIds.clear();
+      takenLotIndices.clear();
+      parkedHp.clear();
+      parkedWrecked.clear();
+      walkerHp.clear();
+      walkerFlinches.clear();
     },
     shouldRefreshDriveways(dt) {
       drivewayTimer += dt;
@@ -628,6 +723,12 @@ export function buildCitizenActivity(
       knownWrecked.clear();
       vehicleRigs.clear();
       walkerFalls.clear();
+      walkerHp.clear();
+      walkerFlinches.clear();
+      takenCitizenIds.clear();
+      takenLotIndices.clear();
+      parkedHp.clear();
+      parkedWrecked.clear();
       impulseCooldowns.clear();
       pendingImpulses.clear();
       fleet?.dispose();

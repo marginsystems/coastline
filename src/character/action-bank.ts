@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MOTION_DATA } from '../../sim/motion-data.ts';
 import { upperBodyClip } from './character-assets.ts';
+import { aimUpperClip } from './clavicle-sanitize.ts';
 import type { MotionLibrary } from './motion-library.ts';
 
 const SINGLE = new Set([
@@ -35,9 +36,10 @@ export function actionBank(
     get(name: string) {
       const active = actions.get(name);
       if (active) return active;
-      const source = clips.get(name.replace(/_(arms|torso)$/, ''));
+      const source = clips.get(name.replace(/_(arms|torso|aim)$/, ''));
       if (!source) return;
       const clip = name.endsWith('_arms') ? upperBodyClip(source)
+        : name.endsWith('_aim') ? aimUpperClip(source)
         : name.endsWith('_torso') ? new THREE.AnimationClip(name, source.duration, source.tracks.filter(tr => TORSO.test(tr.name))) : source;
       const action = mixer.clipAction(clip);
       action.setEffectiveWeight(0);

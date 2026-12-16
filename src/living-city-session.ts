@@ -65,8 +65,19 @@ export interface LivingCitySession {
     readonly x: number;
     readonly y: number;
     readonly z: number;
+    readonly distance: number;
     readonly destroyed: boolean;
     readonly damage: number;
+  } | null;
+  handlePlayerWalkerShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
+    readonly citizenId: number;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly distance: number;
+    readonly damage: number;
+    readonly headshot: boolean;
+    readonly killed: boolean;
   } | null;
   dispose(): void;
 }
@@ -132,6 +143,18 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           iyr: report.iyr,
         });
       }
+    };
+    sim.citizenBridge.onHijack = (citizenId, x, z, yaw, wasDriving) => {
+      const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes);
+      syncBridgeColliders();
+      if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
+      if (net.state === 'online' && citizenId >= 0) {
+        net.sendEvent({ k: 'cit', id: citizenId, d: 45, st: 35, ag: 40, dmg: 0 });
+      }
+    };
+    sim.citizenBridge.onReset = () => {
+      activity.resetTaken();
+      openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
     };
   }
 
@@ -276,7 +299,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     handlePlayerVehicleShot(origin, dir, maxDist, damage) {
       const hit = activity.shootCitizenVehicle(origin, dir, maxDist, damage, latestTotalMinutes);
       if (!hit) return null;
-      if (net.state === 'online') {
+      if (net.state === 'online' && !hit.parked && hit.citizenId >= 0) {
         net.sendEvent({
           k: 'cit',
           id: hit.citizenId,
@@ -286,12 +309,30 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           dmg: Math.round(damage),
         });
       }
-      return { x: hit.x, y: hit.y, z: hit.z, destroyed: hit.destroyed, damage };
+      return { x: hit.x, y: hit.y, z: hit.z, distance: hit.distance, destroyed: hit.destroyed, damage };
+    },
+    handlePlayerWalkerShot(origin, dir, maxDist, damage) {
+      const vehDist = activity.nearestCitizenVehicleDistance(origin, dir, maxDist);
+      const hit = activity.shootCitizenWalker(origin, dir, vehDist ?? maxDist, damage, latestTotalMinutes);
+      if (!hit) return null;
+      if (net.state === 'online' && hit.citizenId >= 0) {
+        net.sendEvent({
+          k: 'cit',
+          id: hit.citizenId,
+          d: hit.killed ? 90 : 35,
+          st: 35,
+          ag: 40,
+          dmg: 0,
+        });
+      }
+      return hit;
     },
     dispose() {
       if (sim) {
         sim.citizenBridge.colliders.length = 0;
         sim.citizenBridge.onImpact = undefined;
+        sim.citizenBridge.onHijack = undefined;
+        sim.citizenBridge.onReset = undefined;
       }
       openWorld.setParkedCarFilter?.(null);
       stage.scene.remove(activity.group);

@@ -193,3 +193,87 @@ test('parked commuter cars register solid nearby colliders without duplicating a
   assert.equal(workerColliders[0]?.speed, 0);
   activity.dispose();
 });
+
+test('shooting living-city walkers deals damage, triggers flinch and knockdown, and shooting parked cars damages them', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  const worker = activity.sim.registry.citizens[0];
+  assert.ok(worker);
+  const workMin = worker.schedule.departMin + worker.commuteDurationMin + 45;
+  activity.step(workMin, 100, 0.25, worker.workPark.x, worker.workPark.z, [], 60);
+
+  const parkHit = activity.shootCitizenVehicle(
+    { x: worker.workPark.x - 6, y: 0.7, z: worker.workPark.z },
+    { x: 1, y: 0, z: 0 },
+    20,
+    50,
+    workMin,
+  );
+  assert.ok(parkHit);
+  assert.equal(parkHit.parked, true);
+  assert.equal(parkHit.destroyed, false);
+
+  activity.setOnline(true);
+  const walkerSnap = encodeCitizenTuple({
+    id: 44, phase: 'walking-to-work', x: 30, z: 40, yaw: 0, speed: 1.4,
+    paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [walkerSnap], 1);
+
+  const bodyHit = activity.shootCitizenWalker(
+    { x: 24, y: 1.0, z: 40 },
+    { x: 1, y: 0, z: 0 },
+    20,
+    24,
+    500,
+  );
+  assert.ok(bodyHit);
+  assert.equal(bodyHit.citizenId, 44);
+  assert.equal(bodyHit.headshot, false);
+  assert.equal(bodyHit.killed, false);
+
+  const headHit = activity.shootCitizenWalker(
+    { x: 24, y: 1.68, z: 40 },
+    { x: 1, y: 0, z: 0 },
+    20,
+    90,
+    500,
+  );
+  assert.ok(headHit);
+  assert.equal(headHit.headshot, true);
+  assert.equal(headHit.killed, true);
+
+  const offered: { fallen?: number; flinch?: number }[] = [];
+  activity.offerWalkers((pose) => offered.push({ fallen: pose.fallen, flinch: pose.flinch }), 0, 30, 40);
+  assert.ok(offered.length >= 1);
+  assert.ok((offered[0]?.flinch ?? 0) > 0);
+  activity.dispose();
+});
+
+test('hijacking a citizen car hides it from colliders and spawns an evicted driver when occupied', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const driverSnap = encodeCitizenTuple({
+    id: 55, phase: 'driving-to-work', x: 12, z: 24, yaw: 0, speed: 4,
+    paint: 0x2b4468, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [driverSnap], 1);
+
+  const before: { readonly id: number; x: number; z: number; yaw: number; vx: number; vz: number; speed: number; wrecked: boolean }[] = [];
+  activity.collectColliders(before);
+  assert.ok(before.some((c) => c.id === 55));
+
+  activity.hijackVehicle(55, 12, 24, 0, true, 500);
+  const after: { readonly id: number; x: number; z: number; yaw: number; vx: number; vz: number; speed: number; wrecked: boolean }[] = [];
+  activity.collectColliders(after);
+  assert.equal(after.some((c) => c.id === 55), false);
+
+  const offered: { style: string }[] = [];
+  activity.offerWalkers((_pose, _seed, style) => offered.push({ style }), 0, 12, 24);
+  assert.equal(offered.filter((o) => o.style === 'driver').length, 0);
+  assert.equal(offered.filter((o) => o.style === 'street').length, 1);
+  activity.dispose();
+});

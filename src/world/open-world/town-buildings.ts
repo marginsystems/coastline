@@ -139,7 +139,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
-      shell.paving.push({ kind: 'paving', x: x + nx * out, y: SHOPFRONT.apronTop / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
+      const apronBase = SHOPFRONT.walk.base;
+      shell.paving.push({ kind: 'paving', x: x + nx * out, y: (SHOPFRONT.apronTop + apronBase) / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop - apronBase, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
     }
     const baseWall = !rooms && !hollowWall && finish === 'wall' ? shell.wall.at(-1) : undefined;
     if (baseWall) contactWalls.set(baseWall, pieces);

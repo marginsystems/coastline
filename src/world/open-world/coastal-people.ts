@@ -9,6 +9,7 @@ export interface CoastalPose {
   walking: boolean;
   waiting: boolean;
   fallen?: number;
+  flinch?: number;
 }
 
 export type CoastalVisitor = (pose: CoastalPose, seed: number, style: CivilianStyle, key: number) => void;

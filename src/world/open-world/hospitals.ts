@@ -45,7 +45,7 @@ function furnish(ward: Hospital) {
     pieces.push({ matrix: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z), color });
   };
   const half = WARD.width / 2, top = WARD.height - WARD.floor, mid = -WARD.depth / 2;
-  box(0, -0.05, mid, WARD.width, 0.1, WARD.depth, C.tile);
+  box(0, -0.08, mid, WARD.width, 0.16, WARD.depth, C.tile);
   box(0, top, mid, WARD.width, 0.05, WARD.depth, C.porcelain);
   box(0, top / 2, -WARD.depth, WARD.width, top, 0.09, C.porcelain);
   box(0, 1.21, -WARD.depth + 0.08, WARD.width, 0.56, 0.09, C.mint);

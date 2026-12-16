@@ -73,7 +73,17 @@ export interface SimEventSink {
   onIncomingDamage?(sample: IncomingDamageInput): void;
   onPlayerKilled?(info: PlayerKillInput): void;
   onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
-  onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
+  onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): (ConvoyShotResult & { readonly distance?: number }) | null;
+  onShotCitizenWalker?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
+    readonly citizenId: number;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly distance: number;
+    readonly damage: number;
+    readonly headshot: boolean;
+    readonly killed: boolean;
+  } | null;
   onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
 }
 
@@ -230,20 +240,44 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const dy = evt.ty - evt.oy;
       const dz = evt.tz - evt.oz;
       let convoyHit: ConvoyShotResult | null = null;
+      let walkerHit: {
+        readonly citizenId: number;
+        readonly x: number;
+        readonly y: number;
+        readonly z: number;
+        readonly distance: number;
+        readonly damage: number;
+        readonly headshot: boolean;
+        readonly killed: boolean;
+      } | null = null;
       if (evt.actorId === 1) {
         const dist = Math.hypot(dx, dy, dz) || 1;
         const trafficLimit = Math.min(evt.vehicleLimit ?? dist, remoteHit?.t ?? def.range, def.range);
+        const shotLimit = Math.min(trafficLimit, dist);
         const shotOrigin = { x: evt.ox, y: evt.oy, z: evt.oz };
         const shotDir = { x: dx / dist, y: dy / dist, z: dz / dist };
-        convoyHit = s.onShotConvoy?.(shotOrigin, shotDir, Math.min(trafficLimit, dist), def.damage) ?? null;
+        convoyHit = s.onShotConvoy?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
         if (!convoyHit) {
-          convoyHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, Math.min(trafficLimit, dist), def.damage) ?? null;
+          walkerHit = s.onShotCitizenWalker?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
+          if (!walkerHit) {
+            convoyHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
+          }
         }
-        if (!convoyHit) {
+        if (!convoyHit && !walkerHit) {
           trafficHit = s.activity.shootTraffic(shotOrigin, shotDir, trafficLimit, def.damage, dist);
         }
       }
-      if (convoyHit) {
+      if (walkerHit) {
+        const { citizenId, x, y, z, damage, headshot, killed } = walkerHit;
+        const tier: DamageTier = killed ? (headshot ? 'headKill' : 'kill') : headshot ? 'head' : 'body';
+        s.fx.spawnTracer(ox, oy, oz, x, y, z, headshot, evt.weapon);
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'flesh', headshot || killed, s.sim.world.groundAt(x, z), false);
+        else s.fx.spawnImpactSparks(x, y, z, headshot ? 9 : 6, 0xff6b5b);
+        s.damageNumbers.spawn(`citizen-${citizenId}`, x, y, z, damage, tier);
+        s.onFootHud.flashHit(killed ? 'kill' : headshot ? 'head' : 'body');
+        s.combatSfx.playHit(headshot, killed);
+        s.pvp?.relayLocalEvent(evt, x, y, z, 'a', headshot);
+      } else if (convoyHit) {
         const { x, y, z, destroyed, damage } = convoyHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
         if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z), false);
@@ -251,9 +285,17 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.damageNumbers.spawn('world-convoy', x, y, z, damage, 'vehicle');
         s.onFootHud.flashHit(destroyed ? 'kill' : 'body');
         s.combatSfx.playVehicleHit();
+        if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
       } else if (trafficHit?.pedestrian) {
-        s.fx.spawnTracer(ox, oy, oz, trafficHit.x, trafficHit.y, trafficHit.z, false, evt.weapon);
+        const { index, x, y, z } = trafficHit;
+        s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
+        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'flesh', false, s.sim.world.groundAt(x, z), false);
+        else s.fx.spawnImpactSparks(x, y, z, 6, 0xff6b5b);
+        s.damageNumbers.spawn(`ped-${index}`, x, y, z, def.damage, 'body');
+        s.onFootHud.flashHit('body');
+        s.combatSfx.playHit(false, false);
+        s.pvp?.relayLocalEvent(evt, x, y, z, 'a', false);
       } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, evt.headshot, evt.weapon);

@@ -113,7 +113,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   const bots: BotActor[] = [];
   const vehicles = spawnVehicles(map.vehicleSpawns, world);
   const police = createPolice(world.malibu);
-  const street = createStreetFleet(world, vehicles, police, options.traffic ?? []);
+  const citizenBridge = createCitizenVehicleBridge();
+  const street = createStreetFleet(world, vehicles, police, options.traffic ?? [], citizenBridge);
   const footProxyCar = createCar(world.malibu.loopTrack);
   const builds = createBuildState();
   const actionFor = (p: PlayerState) => guidedAction(p, street.nearest(p), world, street.fleet, humans);
@@ -186,7 +187,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     set loot(next) { loot = next; },
     get zone() { return zone; },
     set zone(next) { zone = next; },
-    police, street, citizenBridge: createCitizenVehicleBridge(),
+    police, street, citizenBridge,
     addHuman(id, name) {
       const existing = humans.get(id);
       if (existing) return existing;

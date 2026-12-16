@@ -52,7 +52,8 @@ export function walkable(world: World, cars: readonly Vehicle[], a: StepPoint, b
 }
 
 export function doorRoute(start: StepPoint, door: StepPoint, car: Vehicle, cars: readonly Vehicle[], world: World): StepPoint[] | null {
-  const clear = (a: StepPoint, b: StepPoint) => walkable(world, cars, a, b);
+  const allCars = cars.includes(car) ? cars : [...cars, car];
+  const clear = (a: StepPoint, b: StepPoint) => walkable(world, allCars, a, b);
   if (clear(start, door)) return [door];
   if (!clear(door, door)) return null;
   const spec = VEHICLES[car.kind];

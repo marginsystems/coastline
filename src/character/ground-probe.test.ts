@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createWorld, WORLD_PHYS } from '../../sim/world.ts';
+import { createWorld, malibuGroundAt, WORLD_PHYS } from '../../sim/world.ts';
 import { roadSample } from '../../sim/world/roads.ts';
+import { SHOPFRONT, shopPavingHeight } from '../../sim/world/shopfronts.ts';
 import { curbHeightAt, streetEdgeCuts } from '../../sim/world/street-edge.ts';
+import { clearGrass } from '../world/open-world/grass-verge.ts';
 import { createRigVisibility, groundProbeFor } from './ground-probe.ts';
 
 test('a missing sidewalk box and an over-high crossing box both resolve to the rendered street profile', () => {
@@ -60,4 +62,22 @@ test('a rig just outside the view stays drawn while its long afternoon shadow re
   const edge = Math.tan(Math.PI / 6) * 80;
   assert.equal(vis.isCulled({ x: edge + 8, y: 0, z: -80 }), false);
   assert.equal(vis.isCulled({ x: -edge - 8, y: 0, z: -80 }), true);
+});
+
+test('Point Dume Hospital apron and outer street curb align physics ground, foot probe, and verge grass clearance', () => {
+  const world = createWorld();
+  const hospital = Array.from(world.malibu.hospitals.values()).find((h) => h.name === 'Point Dume');
+  assert.ok(hospital);
+
+  const apronZ = hospital.z + 1.5;
+  assert.equal(shopPavingHeight(world.malibu, hospital.x, apronZ), SHOPFRONT.apronTop);
+  assert.equal(malibuGroundAt(world.malibu, hospital.x, apronZ), SHOPFRONT.apronTop);
+  const probe = groundProbeFor({ ...world, groundBelow: () => -0.03 });
+  assert.equal(probe(hospital.x, 0.7, apronZ), SHOPFRONT.apronTop);
+  assert.equal(clearGrass(world.malibu, hospital.x, hospital.z + SHOPFRONT.apronDepth + 0.08), false);
+
+  const curbLipZ = hospital.z + 8.5;
+  const renderedCurb = curbHeightAt(world.malibu, hospital.x, curbLipZ);
+  assert.ok(renderedCurb > 0.15);
+  assert.equal(malibuGroundAt(world.malibu, hospital.x, curbLipZ), renderedCurb);
 });

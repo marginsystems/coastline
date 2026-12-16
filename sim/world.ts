@@ -1,4 +1,6 @@
 import { WARD } from './world/hospital.ts';
+import { shopPavingHeight } from './world/shopfronts.ts';
+import { curbHeightAt } from './world/street-edge.ts';
 import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
 import { blockedByDoors, rayHitsDoors } from './world/doors.ts';
 import { blockedByInteriorGlass, rayHitInteriorGlass } from './world/interior-glass.ts';
@@ -7,7 +9,7 @@ import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import { MALIBU, type GarageSpec, type MoundSpec } from './world/malibu.ts';
 import { boxDirection } from './world/oriented-box.ts';
-import { nearestRoad, onAnyRoad, roadSample, type Road, type RoadHit } from './world/roads.ts';
+import { nearestRoad, onAnyRoad, roadSample, type Road } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
 import { TOWN } from './world/town.ts';
 import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
@@ -128,17 +130,6 @@ export function walkableMoundHeight(mound: MoundSpec, x: number, z: number): num
   return Math.max(0, mound.height * bell - 0.12 * r);
 }
 
-function isOnStreetSidewalk(malibu: MalibuWorld, x: number, z: number, hit: RoadHit | null, onRoad: () => boolean): boolean {
-  if (!hit || hit.road.kind !== 'street') return false;
-  const hw = hit.road.halfWidth;
-  if (hit.distance < hw + 0.15 || hit.distance > hw + WORLD_PHYS.sidewalkWidth - 0.05) return false;
-  if (onRoad()) return false;
-  for (const g of malibu.garages) {
-    if (M.hypot(g.x - x, g.z - z) < 11) return false;
-  }
-  return true;
-}
-
 export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): number {
   for (const h of malibu.hospitals.values()) {
     if (z <= h.z && z > h.z - WARD.depth && Math.abs(x - h.x) < WARD.width / 2) return WARD.floor;
@@ -166,7 +157,10 @@ export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): numbe
   if (y > 0.05 && !onRoad()) return y;
 
   const near12 = nearestRoad(malibu.index, x, z, 12);
-  if (isOnStreetSidewalk(malibu, x, z, near12, onRoad)) return WORLD_PHYS.sidewalkCurbHeight;
+  const curb = curbHeightAt(malibu, x, z);
+  if (curb > 0) return curb;
+  const shopPaving = shopPavingHeight(malibu, x, z);
+  if (shopPaving > 0 && !onRoad()) return shopPaving;
 
   const shore = shoreAt(malibu.map, x);
   const verge = sandStartAt(malibu, x);
@@ -373,7 +367,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       return malibuSurfaceAt(malibu, x, z) === 'water' && z > shoreAt(malibu.map, x) + 4;
     },
     sidewalkAt(x, z) {
-      return isOnStreetSidewalk(malibu, x, z, nearestRoad(malibu.index, x, z, 12), () => onAnyRoad(malibu.index, x, z) !== null);
+      return curbHeightAt(malibu, x, z) > 0.05;
     },
     blockedAt(x, y, z, height) {
       const r = WORLD_PHYS.playerRadius;

@@ -7,6 +7,7 @@ import { modelLoader } from '../world/model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../../sim/weapons.ts';
 import { measureStance, type ClipGait, type Stance } from './gait.ts';
+import { bodyWithoutAimUpper, sanitizeRifleClavicleClips } from './clavicle-sanitize.ts';
 
 export const CHARACTER_SPEC = {
   url: 'models/character.glb',
@@ -99,6 +100,7 @@ export interface CharacterAssets {
   readonly heroTemplate?: THREE.Object3D;
   readonly clips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly legsClips: ReadonlyMap<string, THREE.AnimationClip>;
+  readonly adsLegsClips: ReadonlyMap<string, THREE.AnimationClip>;
   readonly gait: Readonly<Record<GaitKey, ClipGait>>;
   readonly standStance: Stance;
   readonly crouchStance: Stance;
@@ -217,9 +219,14 @@ function finalizeCharacterAssets(
   itemsGltf: LoadedGltf | null,
   chuteGltf: LoadedGltf | null,
 ): CharacterAssets {
-  for (const { clip } of motions.values()) {
+  const adsLegsClips = new Map<string, THREE.AnimationClip>();
+  const motionClips: THREE.AnimationClip[] = [];
+  for (const { clip } of motions.values()) motionClips.push(clip);
+  sanitizeRifleClavicleClips(motionClips, template);
+  for (const clip of motionClips) {
     clips.set(clip.name, clip);
     legsClips.set(clip.name, bodyWithoutEquipmentArms(clip));
+    if (clip.name.startsWith('rifle_')) adsLegsClips.set(clip.name, bodyWithoutAimUpper(clip));
   }
   const hasRifleClips = motions.has('rifle_walk_F') && motions.has('rifle_run_F') && motions.has('rifle_aim_idle');
   const weapons = new Map<WeaponId, THREE.Object3D>();
@@ -278,6 +285,7 @@ function finalizeCharacterAssets(
     heroTemplate,
     clips,
     legsClips,
+    adsLegsClips,
     gait,
     standStance,
     crouchStance,

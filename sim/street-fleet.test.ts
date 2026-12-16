@@ -176,3 +176,54 @@ test('boarding a parked non-garage coupe keeps stock coupe tune instead of playe
   assert.equal(parked.tune, vehicleStockTune('coupe'));
   assert.notEqual(parked.tune, garageCar.tune);
 });
+
+test('entering a parked citizen sedan and hijacking a driving citizen sedan both transfer drivable sedans', () => {
+  const { sim, p, step } = setup();
+  sim.police.cops.length = 0;
+  sim.police.heat.level = 0;
+  const hijacked: { id: number; wasDriving: boolean }[] = [];
+  sim.citizenBridge.onHijack = (id, _x, _z, _yaw, wasDriving) => {
+    hijacked.push({ id, wasDriving });
+  };
+
+  sim.citizenBridge.colliders.push({
+    id: 77, x: 2, z: 175, yaw: 0, vx: 0, vz: 0, speed: 0, wrecked: false, movable: false, paint: 0xf4f2ec, parked: true,
+  });
+  p.x = 4.2;
+  p.z = 174.5;
+  step();
+  const prompt = sim.interactPrompt(1);
+  assert.equal(prompt?.kind, 'vehicle');
+  assert.equal(prompt?.label, '[F] Enter Sedan');
+
+  const countBefore = sim.vehicles.length;
+  step(BTN.INTERACT_P);
+  assert.equal(sim.vehicles.length, countBefore + 1);
+  assert.equal(sim.citizenBridge.colliders.length, 0);
+  assert.deepEqual(hijacked, [{ id: 77, wasDriving: false }]);
+  assert.equal(sim.police.heat.level, 0);
+  const stolenParked = sim.vehicles.at(-1);
+  assert.ok(stolenParked);
+  assert.equal(stolenParked.kind, 'sedan');
+  assert.equal(stolenParked.livery, 0xf4f2ec);
+  for (let i = 0; i < sim.tickHz * 3; i++) step();
+  assert.equal(p.mode.kind, 'driving');
+  assert.equal(stolenParked.driverId, 1);
+
+  step(BTN.INTERACT_P);
+  for (let i = 0; i < sim.tickHz * 2; i++) step();
+  assert.equal(p.mode.kind, 'on-foot');
+
+  p.x += 8;
+  sim.citizenBridge.colliders.push({
+    id: 88, x: p.x - 2.2, z: p.z, yaw: 0, vx: 0, vz: 2.5, speed: 2.5, wrecked: false, movable: true, paint: 0x2b4468, parked: false,
+  });
+  step();
+  const drivePrompt = sim.interactPrompt(1);
+  assert.equal(drivePrompt?.kind, 'vehicle');
+  assert.equal(drivePrompt?.label, '[F] Take Sedan');
+  step(BTN.INTERACT_P);
+  assert.equal(hijacked.length, 2);
+  assert.deepEqual(hijacked[1], { id: 88, wasDriving: true });
+  assert.ok(sim.police.heat.level >= 1);
+});

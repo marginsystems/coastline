@@ -1,5 +1,6 @@
 import { createChassis, stepChassis } from './chassis.ts';
 import { beginBoarding } from './boarding.ts';
+import type { CitizenVehicleBridge, CitizenVehicleCollider } from './citizen-contacts.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { PlayerState } from './player.ts';
@@ -10,7 +11,7 @@ import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
 import type { TownCar } from './world/town.ts';
 
 const FLEET = {
-  trafficId: 10000, patrolId: 20000, takeSpeed: 3.5, interceptRadius: 3.35, trafficHp: 140,
+  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: 5.5, interceptRadius: 3.6, trafficHp: 140,
   labels: {
     coupe: 'Malibu Coupe',
     vantage: 'Solara V12 GT',
@@ -31,15 +32,49 @@ const FLEET = {
   },
 } as const;
 
-type StreetSource = { cop: Cop } | { town: TownCar };
+type StreetSource = { cop: Cop } | { town: TownCar } | { citizen: CitizenVehicleCollider };
 
-export function createStreetFleet(world: World, vehicles: Vehicle[], police: Police, traffic: TownCar[]) {
+export function createStreetFleet(
+  world: World,
+  vehicles: Vehicle[],
+  police: Police,
+  traffic: TownCar[],
+  citizenBridge?: CitizenVehicleBridge,
+) {
   const patrols = createPatrols(world, police);
   let parked = new WeakMap<Cop | TownCar, Vehicle>();
+  const citizenVehicles = new Map<number, Vehicle>();
+  const seenCitizenIds = new Set<number>();
   const live = new Map<Vehicle, StreetSource>();
   const fleet: Vehicle[] = [];
 
-  function sync(source: StreetSource, id: number) {
+  function syncCitizen(collider: CitizenVehicleCollider) {
+    if (collider.wrecked) return;
+    seenCitizenIds.add(collider.id);
+    let v = citizenVehicles.get(collider.id);
+    if (!v || (collider.paint !== undefined && v.livery !== collider.paint)) {
+      const id = collider.id >= 0 ? FLEET.citizenId + collider.id : FLEET.drivewayId + (-1000 - collider.id);
+      const spec = { kind: 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
+      const template = v ?? spawnVehicles([spec], world)[0];
+      if (!template) return;
+      v = { ...template, id, livery: collider.paint ?? template.livery ?? 0x9aa4b2 };
+      citizenVehicles.set(collider.id, v);
+    }
+    const state = v.car;
+    state.structure ??= createChassis('sedan');
+    state.impact = 0;
+    state.x = collider.x;
+    state.z = collider.z;
+    state.yaw = collider.yaw;
+    state.vx = collider.vx;
+    state.vz = collider.vz;
+    state.speed = state.forwardSpeed = collider.speed;
+    v.air.y = world.groundAt(collider.x, collider.z);
+    v.hp = VEHICLE_SIM.maxHp;
+    live.set(v, { citizen: collider });
+  }
+
+  function sync(source: { cop: Cop } | { town: TownCar }, id: number) {
     const car = 'cop' in source ? source.cop : source.town;
     const kind = 'cop' in source ? 'cruiser' : source.town.ambulance ? 'ambulance' : 'sedan';
     let v = parked.get(car);
@@ -78,9 +113,16 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
     fleet.length = 0;
     fleet.push(...vehicles);
     live.clear();
+    seenCitizenIds.clear();
     if (active) {
       traffic.forEach((town, i) => { if (!town.taken) sync({ town }, FLEET.trafficId + i); });
       for (const cop of police.cops) sync({ cop }, FLEET.patrolId + cop.id);
+      if (citizenBridge) {
+        for (const collider of citizenBridge.colliders) syncCitizen(collider);
+      }
+    }
+    for (const id of citizenVehicles.keys()) {
+      if (!seenCitizenIds.has(id)) citizenVehicles.delete(id);
     }
     patrols.prune(active);
   }
@@ -110,14 +152,32 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
     car.forwardSpeed = car.vx = car.vz = 0;
     Object.assign(v.spawn, { x: car.x, z: car.z, yaw: car.yaw });
     vehicles.push(v);
+    if (!fleet.includes(v)) fleet.push(v);
     live.delete(v);
     if ('cop' in source) {
       const at = police.cops.indexOf(source.cop);
       if (at >= 0) police.cops.splice(at, 1);
       patrols.displaced(source.cop);
-    } else source.town.taken = true;
-    const event = reportCrime(police, 'cop' in source ? 'hit-cop' : 'hit-traffic', true);
-    if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
+      const event = reportCrime(police, 'hit-cop', true);
+      if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
+    } else if ('town' in source) {
+      source.town.taken = true;
+      const event = reportCrime(police, 'hit-traffic', true);
+      if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
+    } else {
+      const cid = source.citizen.id;
+      const wasDriving = source.citizen.parked !== true;
+      citizenVehicles.delete(cid);
+      if (citizenBridge) {
+        const idx = citizenBridge.colliders.indexOf(source.citizen);
+        if (idx >= 0) citizenBridge.colliders.splice(idx, 1);
+        citizenBridge.onHijack?.(cid, car.x, car.z, car.yaw, wasDriving);
+      }
+      if (wasDriving) {
+        const event = reportCrime(police, 'hit-traffic', true);
+        if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
+      }
+    }
     return true;
   }
 
@@ -130,6 +190,7 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
       });
       for (const [v, source] of live) {
+        if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);
         if (c.structure) stepChassis(c.structure, Math.abs(c.speed), dt, c, v.air.y, false);
         if ('town' in source) {
@@ -151,9 +212,15 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
         }
       }
     },
-    label: (v: Vehicle) => '[F] ' + (live.has(v) ? 'Take ' : 'Enter ') + FLEET.labels[v.kind],
+    label: (v: Vehicle) => {
+      const source = live.get(v);
+      const take = source !== undefined && !('citizen' in source && source.citizen.parked === true);
+      return '[F] ' + (take ? 'Take ' : 'Enter ') + FLEET.labels[v.kind];
+    },
     reset() {
       parked = new WeakMap();
+      citizenVehicles.clear();
+      citizenBridge?.onReset?.();
       for (const town of traffic) {
         town.taken = false;
         town.structure = createChassis(town.ambulance ? 'ambulance' : 'sedan');

@@ -453,3 +453,48 @@ test('dispatchSimEvents awards combined headshot/longshot kill REP plus bounty, 
   assert.equal(awards[4]?.rep, 10);
   assert.equal(awards[5]?.rep, 15);
 });
+
+test('dispatchSimEvents routes citizen walker shots to flesh impacts, damage numbers, hitmarkers, and hit SFX', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  const surfaceImpacts: { surface: string; heavy: boolean }[] = [];
+  const numbers: { key: string; dmg: number; tier: string }[] = [];
+  const flashes: string[] = [];
+  const hits: { head: boolean; kill: boolean }[] = [];
+  let vehicleQueried = false;
+
+  const sink = {
+    sim,
+    rigPool: { getOrCreate: () => ({ muzzleWorld: (out: { set: (x: number, y: number, z: number) => void }) => out.set(0, 1.4, 0) }) },
+    fx: {
+      spawnTracer() {},
+      spawnSurfaceImpact(_x: number, _y: number, _z: number, _dx: number, _dy: number, _dz: number, surface: string, heavy: boolean) {
+        surfaceImpacts.push({ surface, heavy });
+      },
+      spawnImpactSparks() {},
+    },
+    damageNumbers: {
+      spawn(key: string, _x: number, _y: number, _z: number, dmg: number, tier: string) {
+        numbers.push({ key, dmg, tier });
+      },
+    },
+    onFootHud: { flashHit(kind: string) { flashes.push(kind); } },
+    combatSfx: { playHit(head: boolean, kill: boolean) { hits.push({ head, kill }); } },
+    activity: { shootTraffic: () => null },
+    onShotCitizenWalker: () => ({ citizenId: 42, x: 0, y: 1.65, z: 10, distance: 10, damage: 36, headshot: true, killed: false }),
+    onShotCitizenVehicle: () => {
+      vehicleQueried = true;
+      return null;
+    },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [{ kind: 'shot', actorId: 1, weapon: 'ar', ox: 0, oy: 1.4, oz: 0, tx: 0, ty: 1.4, tz: 40, impact: 'world', headshot: false, hitActorId: null, hitStorefront: false }],
+    sink,
+  );
+
+  assert.equal(vehicleQueried, false);
+  assert.deepEqual(surfaceImpacts, [{ surface: 'flesh', heavy: true }]);
+  assert.deepEqual(numbers, [{ key: 'citizen-42', dmg: 36, tier: 'head' }]);
+  assert.deepEqual(flashes, ['head']);
+  assert.deepEqual(hits, [{ head: true, kill: false }]);
+});

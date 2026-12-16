@@ -19,6 +19,7 @@ import type { Hydrant } from './world/street-scenery.ts';
 import type { Storefront } from './world/storefront.ts';
 import { signalBoxes, type SignalMast } from './world/traffic-signals.ts';
 import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
+import { STREET_EDGE_PROFILE } from './world/street-edge.ts';
 import { TOWN } from './world/town.ts';
 import { vehicleSurfaces, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { VehicleKind } from './world/vehicle-contact.ts';
@@ -137,14 +138,15 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       const qy = M.sin(yaw * 0.5);
       const qw = M.cos(yaw * 0.5);
       const curbTop = WORLD_PHYS.sidewalkCurbHeight;
+      const flatWidth = TOWN.sidewalkWidth - STREET_EDGE_PROFILE.grassShoulder;
       for (const side of [-1, 1] as const) {
-        const lat = side * (road.halfWidth + TOWN.sidewalkWidth * 0.5);
+        const lat = side * (road.halfWidth + flatWidth * 0.5);
         const cx = mid.x + mid.nx * lat;
         const cz = mid.z + mid.nz * lat;
         if (malibu.garages.some((g) => M.hypot(g.x - cx, g.z - cz) < 12)) continue;
         if (malibu.grocery && groceryDriveNear(malibu.grocery, cx, cz, step * 0.5 + TOWN.sidewalkWidth)) continue;
         world.createCollider(
-          RAPIER.ColliderDesc.cuboid(TOWN.sidewalkWidth * 0.48, curbTop * 0.5, step * 0.44)
+          RAPIER.ColliderDesc.cuboid(flatWidth * 0.5, curbTop * 0.5, step * 0.44)
             .setTranslation(cx, curbTop * 0.5, cz)
             .setRotation({ x: 0, y: qy, z: 0, w: qw }),
         );

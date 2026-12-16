@@ -290,9 +290,9 @@ export function planShopStreet(world: FrontageMap): ShopStreet {
   return street;
 }
 
-export function shopPavingHeight(world: WorldLayout, x: number, z: number): number {
+export function shopPavingHeight(world: WorldLayout, x: number, z: number, margin = 0): number {
   const { faces, approach } = planShopStreet(world);
-  for (const index of blocksNear(world, x, z, SHOPFRONT.walk.run)) {
+  for (const index of blocksNear(world, x, z, SHOPFRONT.walk.run + margin)) {
     const block = world.blocks[index];
     const sides = block && faces.get(block);
     if (!sides) continue;
@@ -302,11 +302,11 @@ export function shopPavingHeight(world: WorldLayout, x: number, z: number): numb
       const sx = M.sin(f.yaw), sz = M.cos(f.yaw);
       const out = (x - f.x) * sx + (z - f.z) * sz;
       const u = (x - f.x) * sz - (z - f.z) * sx;
-      if (out < 0 || out > SHOPFRONT.walk.run || Math.abs(u) > f.span / 2) continue;
-      if (out <= SHOPFRONT.apronDepth) return SHOPFRONT.apronTop;
+      if (out < -margin || out > SHOPFRONT.walk.run + margin || Math.abs(u) > f.span / 2 + margin) continue;
+      if (out <= SHOPFRONT.apronDepth + margin) return SHOPFRONT.apronTop;
       for (const unit of units) {
         const e = approach.get(unit);
-        if (e && out <= e.run && Math.abs(u - e.u) <= e.access.halfWidth) return SHOPFRONT.apronTop;
+        if (e && out <= e.run + margin && Math.abs(u - e.u) <= e.access.halfWidth + margin) return SHOPFRONT.apronTop;
       }
     }
   }

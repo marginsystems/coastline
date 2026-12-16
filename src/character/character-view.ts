@@ -109,6 +109,7 @@ export class CharacterRig {
   private readonly carLocal: ReturnType<typeof createCarLocalBoarding>;
   private wasCarLocal = false;
   private readonly legActions: ReturnType<typeof actionBank>;
+  private readonly adsLegActions: ReturnType<typeof actionBank>;
   private readonly weights = new Map<THREE.AnimationAction, number>();
   private readonly targets = new Map<THREE.AnimationAction, number>();
   private readonly playing = new Set<THREE.AnimationAction>();
@@ -174,6 +175,7 @@ export class CharacterRig {
     this.inertia = createPoseInertia(this.model);
     this.layers = createActionLayers(this.actions);
     this.legActions = actionBank(this.mixer, assets.legsClips, this.phaseDriven, assets.motions);
+    this.adsLegActions = actionBank(this.mixer, assets.adsLegsClips, this.phaseDriven, assets.motions);
 
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
@@ -510,7 +512,8 @@ export class CharacterRig {
           : (this.actions.has('idle') ? 'idle' : 'Idle_Loop');
 
       const useLegSplit = armedOnFoot && !useRiflePack;
-      const moveMap = useLegSplit ? this.legActions : this.actions;
+      const useAdsSplit = useRiflePack && ads && !player.crouched && !reloading && this.adsLegActions.has(idleName);
+      const moveMap = useLegSplit ? this.legActions : useAdsSplit ? this.adsLegActions : this.actions;
       const landAct = this.landTimer > 0 && !this.landSpec.fullBody ? this.actions.get(this.landSpec.clip) : undefined;
       let landWeight = 0;
       if (landAct) {
@@ -554,6 +557,8 @@ export class CharacterRig {
         const swingU = clamp(1 - hammerSwing / 0.36, 0, 1);
         if (swingAct) { swingAct.paused = true; swingAct.time = swingU * swingAct.getClip().duration; addTarget(swingAct, Math.sin(Math.PI * swingU) * 0.85); }
       } else if (useRiflePack && (reloading || this.gunHold.recoil > 0.05)) {
+        const fireWeight = Math.min(0.65, this.gunHold.recoil);
+        if (useAdsSplit) addTarget(this.actions.get(idleName + '_aim'), locoScale);
         const upperKey = reloading
           ? (player.crouched ? 'rifle_reload_crouch' : speed > 2.8 ? 'rifle_reload_run' : speed > 0.4 ? 'rifle_reload_walk' : 'rifle_reload')
           : 'rifle_fire';
@@ -562,7 +567,10 @@ export class CharacterRig {
           upper.paused = true;
           upper.time = reloadProgress * upper.getClip().duration;
         }
-        addTarget(upper, reloading ? 0.9 : Math.min(0.65, this.gunHold.recoil));
+        const upperWeight = reloading ? 0.9 : useAdsSplit && locoScale > 0.001 ? (locoScale * fireWeight) / Math.max(0.05, 1 - fireWeight) : fireWeight;
+        addTarget(upper, upperWeight);
+      } else if (useAdsSplit) {
+        addTarget(this.actions.get(idleName + '_aim'), locoScale);
       } else if (useLegSplit) {
         const key = reloading ? 'pistol_reload' : this.gunHold.recoil > 0 ? 'pistol_shoot' : ads ? 'pistol_aim_neutral' : 'Pistol_Idle_Loop';
         const upper = this.actions.get(key + '_arms');

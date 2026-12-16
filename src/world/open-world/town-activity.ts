@@ -75,9 +75,10 @@ export function buildTownActivity(
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null;
   let disposed = false;
-  if (cars.length > 0) {
+  const fleetCapacity = Math.max(cars.length + 16, 20);
+  if (typeof document !== 'undefined') {
     void whenBootSettled()
-      .then(() => (disposed ? null : loadFleetView(LIFE.bodyModel, cars.length, { lightbar: false, prepare })))
+      .then(() => (disposed ? null : loadFleetView(LIFE.bodyModel, fleetCapacity, { lightbar: false, prepare })))
       .then((view) => {
         if (!view) return;
         if (disposed) {
@@ -136,7 +137,8 @@ export function buildTownActivity(
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
-        const reaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
+        const baseReaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
+        const reaction = person.flinch ? Math.max(baseReaction ?? 0, person.flinch) : baseReaction;
         walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, reaction);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {

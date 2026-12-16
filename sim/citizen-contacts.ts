@@ -30,6 +30,8 @@ export interface CitizenVehicleCollider {
   speed: number;
   wrecked: boolean;
   movable?: boolean;
+  paint?: number;
+  parked?: boolean;
 }
 
 export interface CitizenVehicleImpact {
@@ -52,6 +54,8 @@ export interface CitizenVehicleImpact {
 export interface CitizenVehicleBridge {
   readonly colliders: CitizenVehicleCollider[];
   onImpact?: (impact: CitizenVehicleImpact) => void;
+  onHijack?: (citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean) => void;
+  onReset?: () => void;
 }
 
 export function createCitizenVehicleBridge(): CitizenVehicleBridge {

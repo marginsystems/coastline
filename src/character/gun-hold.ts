@@ -127,6 +127,21 @@ export interface GunHold {
 }
 
 export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide | null): GunHold {
+  let restCollarFwdAngle: number | null = null;
+  if (armBones) {
+    const collar = armBones.L.upper.parent;
+    const chest = collar?.parent;
+    if (collar instanceof THREE.Bone && collar.name === 'DEF-shoulderL' && chest) {
+      chest.updateMatrixWorld(true);
+      const invChest = chest.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const d = armBones.L.upper.getWorldPosition(new THREE.Vector3())
+        .sub(collar.getWorldPosition(new THREE.Vector3()))
+        .applyQuaternion(invChest);
+      restCollarFwdAngle = Math.atan2(d.z, Math.max(0.02, Math.abs(d.x)));
+    }
+  }
+  const chestInvQ = new THREE.Quaternion();
+  const collarOrigin = new THREE.Vector3();
   if (armBones) {
     getHandFingers(armBones.R.end);
     getHandFingers(armBones.L.end);
@@ -319,12 +334,25 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
       right.copy(left).negate();
       const spec = HOLD_SPECS[currentId];
 
-      const collar = arms.L.upper.parent;
-      if (collar instanceof THREE.Bone && collar.name === 'DEF-shoulderL') {
-        rotateBoneWorld(collar, vertical, -CONTACT.shoulderForward * holdWeight * (1 - swap.release) * (1 - lowReady * 0.85));
-      }
       arms.R.upper.getWorldPosition(shoulderR);
       arms.L.upper.getWorldPosition(shoulderL);
+      const collar = arms.L.upper.parent;
+      if (collar instanceof THREE.Bone && collar.name === 'DEF-shoulderL') {
+        const wantForward = CONTACT.shoulderForward * holdWeight * (1 - swap.release) * (1 - lowReady * 0.85);
+        let alreadyForward = 0;
+        if (restCollarFwdAngle !== null && collar.parent) {
+          collar.parent.getWorldQuaternion(chestInvQ).invert();
+          collar.getWorldPosition(collarOrigin);
+          home.copy(shoulderL).sub(collarOrigin).applyQuaternion(chestInvQ);
+          const curAngle = Math.atan2(home.z, Math.max(0.02, Math.abs(home.x)));
+          alreadyForward = THREE.MathUtils.clamp(curAngle - restCollarFwdAngle, 0, CONTACT.shoulderForward);
+        }
+        const addForward = Math.max(0, wantForward - alreadyForward);
+        if (addForward > 0.005) {
+          rotateBoneWorld(collar, vertical, -addForward);
+          arms.L.upper.getWorldPosition(shoulderL);
+        }
+      }
       if (spine && shoulderR.lengthSq() < 1e-6) spine.getWorldPosition(shoulderR);
       if (lowReady > 0.01) {
         home.copy(shoulderL).sub(shoulderR);
