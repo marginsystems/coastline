@@ -26,7 +26,6 @@ import { BTN, stripEdges, type InputFrame } from '../sim/input.ts';
 import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
-import { pedestrianBody } from '../sim/vehicle-impacts.ts';
 import { isHeroVehicleId, isPlayerVehicleId, isSpecialVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
@@ -46,6 +45,7 @@ import type { ShotSound } from './audio/sounds.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createRigVisibility, groundProbeFor } from './character/ground-probe.ts';
 import { createDeathRecapSession } from './death-recap-session.ts';
+import { createFootTraffic } from './open-world/foot-traffic.ts';
 import { createNpcVoiceSession } from './open-world/npc-voice-session.ts';
 import { createWorldEventsSession } from './world-events-session.ts';
 import { createRainlineCarFx } from './fx/rainline-car-fx.ts';
@@ -89,7 +89,6 @@ import { PAINT_STORAGE_KEY, paintById } from './world/car-model.ts';
 import { createHeroCarManager } from './world/hero-car-manager.ts';
 import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
-import type { FootHitCandidate } from './world/open-world/town-activity.ts';
 import { buildOpenWorldVenueAsync } from './world/open-world/venue-async.ts';
 import { BOOT_ASSETS, loadDeferredPoliceFleet, primeSceneForCompile, startBootAssets } from './boot-assets.ts';
 import { armBootGate, releaseBootGate } from './boot-gate.ts';
@@ -354,7 +353,6 @@ async function boot(): Promise<void> {
   const rigVisibility = createRigVisibility();
   rigPool.getOrCreate(1);
   const emergency = emergencyView(stage.scene, rigPool);
-  const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
   const extraDots: MapDot[] = [];
   let latestRemotes: readonly RemoteActorView[] = [];
@@ -389,6 +387,7 @@ async function boot(): Promise<void> {
     },
   });
   const processEvents = (events: ReturnType<typeof sim.step>): void => dispatchSimEvents(events, eventSink);
+  const footTraffic = createFootTraffic(sim, openWorld.activity, audio, processEvents);
   const pvp = createMultiplayerPvp({
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
@@ -431,20 +430,7 @@ async function boot(): Promise<void> {
         : { x: pBefore.x, z: pBefore.z, speed: Math.hypot(pBefore.vx, pBefore.vz), driving: false });
     }
 
-    footCandidates.length = 0;
-    for (const actors of [sim.humans.values(), sim.bots]) {
-      for (const { id, player } of actors) {
-        const body = pedestrianBody(player);
-        if (body) footCandidates.push({ id, x: body.x, y: body.y, z: body.z, height: player.height });
-      }
-    }
-    if (footCandidates.length > 0) {
-      for (const hit of openWorld.activity.checkFootHits(footCandidates)) {
-        const hitEvts = sim.hitActorFromTraffic(hit.actorId, hit.carX, hit.carZ, hit.carVx, hit.carVz, hit.speed);
-        processEvents(hitEvts);
-        audio.play('impact', 0.45);
-      }
-    }
+    footTraffic();
 
     sim.shelter = lastShelter;
     sim.headlightsOff = garageSession.headlightsOff;
