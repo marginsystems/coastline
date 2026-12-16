@@ -52,7 +52,7 @@ test('awardActivityMedal pays cumulative first-time bonuses and ignores downgrad
 
 test('parseMedalRecords validates known activity IDs and countMedals tallies mastery', () => {
   const ids = validMedalActivityIds();
-  assert.equal(ids.length, 12);
+  assert.equal(ids.length, 14);
   const raw = serializeMedalRecords({
     'sprint:downtown-circuit': 'gold',
     'trap-main-strip': 'silver',
@@ -61,7 +61,7 @@ test('parseMedalRecords validates known activity IDs and countMedals tallies mas
   });
   const parsed = parseMedalRecords(raw);
   assert.equal(parsed['unknown-bogus-id'], undefined);
-  assert.deepEqual(countMedals(parsed), { bronze: 1, silver: 1, gold: 1, earned: 3, total: 12 });
+  assert.deepEqual(countMedals(parsed), { bronze: 1, silver: 1, gold: 1, earned: 3, total: 14 });
   assert.deepEqual(parseMedalRecords('not-json'), {});
   assert.deepEqual(parseMedalRecords(JSON.stringify({ version: 99, medals: {} })), {});
 });

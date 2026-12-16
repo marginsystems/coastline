@@ -164,6 +164,7 @@ export const MALIBU: WorldMap = {
     { id: 'beach-ramp', x: -120, z: 585, yaw: Math.PI / 2, length: 16, width: 9, height: 3.4 },
     { id: 'beach-kicker', x: 360, z: 595, yaw: -Math.PI / 2, length: 11, width: 7, height: 2.2 },
     { id: 'park-ramp', x: 100, z: 40, yaw: Math.PI, length: 14, width: 8, height: 2.8 },
+    { id: 'dolphin-kicker', x: 640, z: -145, yaw: Math.PI, length: 13, width: 7, height: 2.6 },
   ],
   mounds: [
     { x: -560, z: -330, rx: 120, rz: 140, height: 46 },

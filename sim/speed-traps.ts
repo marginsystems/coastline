@@ -36,6 +36,7 @@ export const SPEED_TRAPS: readonly SpeedTrapDef[] = [
   { id: 'rambla-straight', name: 'Rambla Straight', x: 400, z: 220, yaw: M.PI, halfWidth: 7.5, targetKmh: 125 },
   { id: 'pch-oceanfront', name: 'PCH Oceanfront', x: 100, z: 520, yaw: M.PI * 0.5, halfWidth: 8.9, targetKmh: 140 },
   { id: 'harbor-causeway', name: 'Harbor Causeway', x: 540, z: 122.9, yaw: 1.562, halfWidth: 8.0, targetKmh: 135 },
+  { id: 'heron-straight', name: 'Heron Ave Straight', x: 1100, z: -252.1, yaw: M.PI, halfWidth: 6.1, targetKmh: 120 },
 ];
 
 export interface SpeedTrapNode extends SpeedTrapDef {
