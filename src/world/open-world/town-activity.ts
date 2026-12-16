@@ -46,7 +46,6 @@ export interface TrafficFootHit {
 
 export interface TownActivity {
   readonly cars: TownCar[];
-  readonly pedestrians: readonly { x: number; z: number }[];
   readonly claimed: FleetCar[];
   readonly group: THREE.Group;
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
@@ -71,7 +70,6 @@ export function buildTownActivity(
   options?: TownActivityOptions,
 ): TownActivity {
   const group = new THREE.Group();
-  const people: readonly { x: number; z: number }[] = [];
   const allTraffic = createTownTraffic(world);
   const cars = (options?.ambientSedans ?? true) ? allTraffic : allTraffic.filter((car) => car.ambulance === true);
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
@@ -104,7 +102,7 @@ export function buildTownActivity(
   let previousDraw: number | null = null;
 
   return {
-    group, cars, claimed, pedestrians: people, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    group, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
     setDaylight(day) {
       fleet?.setDaylight(day);
     },

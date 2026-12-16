@@ -1,7 +1,6 @@
 import type { TreeSpot } from '../../sim/world/town-planting.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { locate, sampleAt, type Track } from '../../sim/track.ts';
 import { createLodFade, type LodSide } from '../render/lod-fade.ts';
 import { filteredLeafAlpha, leafDepthMaterial } from '../render/foliage-coverage.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
@@ -218,20 +217,6 @@ interface TreeBatch {
   readonly placements: readonly TreePlacement[];
   readonly near: THREE.InstancedMesh;
   readonly far: THREE.InstancedMesh;
-}
-
-export function circuitTreeSpots(track: Track): TreeSpot[] {
-  const random = seededRandom(7);
-  const spots: TreeSpot[] = [];
-  const clearance = track.wallOffset + TREES.clearance;
-  for (let attempt = 0; attempt < TREES.count * 6 && spots.length < TREES.count; attempt++) {
-    const sample = sampleAt(track, Math.floor(random() * track.samples.length));
-    const lateral = (random() < 0.5 ? -1 : 1) * between(random, clearance, clearance + TREES.bandMetres * random());
-    const x = sample.x + sample.nx * lateral, z = sample.z + sample.nz * lateral;
-    if (Math.abs(locate(track, x, z, null).lateral) < clearance) continue;
-    spots.push({ x, y: TREES.sinkMetres, z, size: between(random, 0.7, 1.45) });
-  }
-  return spots;
 }
 
 export function foliageEnd(detailMetres: number): number {

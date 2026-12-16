@@ -5,10 +5,11 @@ import {
   PLAYER_VEHICLES,
   type HeroVehicleId,
   type PlayerVehicleId,
+  type SpecialVehicleId,
 } from '../../sim/vehicle-catalog.ts';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import { applyCarCosmetics, loadCar, type CarModelOptions, type CarVisual } from './car-model.ts';
-import { createSpecialVehicleVisual } from './special-vehicles.ts';
+import { cachedSpecialVehicleFactory, loadSpecialVehicleFactory } from './special-vehicles-loader.ts';
 
 export const HERO_CAR_TUNE = {
   rearHoodLift: 0.08,
@@ -55,6 +56,7 @@ export interface HeroCarManagerDeps {
   readonly initialPaint?: string;
   readonly onPrepareRoot?: (root: THREE.Group) => void;
   readonly loadModel?: (paintId: string | null, coastReflections: boolean, options: CarModelOptions) => Promise<CarVisual>;
+  readonly makeSpecialVisual?: (id: SpecialVehicleId) => CarVisual;
 }
 
 export interface HeroCarManager {
@@ -198,14 +200,31 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const ensureLoaded = (id: HeroVehicleId): Promise<CarVisual> => {
     const cached = cache.get(id);
     if (cached) return Promise.resolve(cached);
-    if (isSpecialVehicleId(id)) {
-      const visual = createSpecialVehicleVisual(id);
-      deps.onPrepareRoot?.(visual.root);
-      cache.set(id, visual);
-      return Promise.resolve(visual);
-    }
     const inflight = pending.get(id);
     if (inflight) return inflight;
+    if (isSpecialVehicleId(id)) {
+      const readyFactory = deps.makeSpecialVisual ?? cachedSpecialVehicleFactory();
+      if (readyFactory) {
+        const visual = readyFactory(id);
+        deps.onPrepareRoot?.(visual.root);
+        cache.set(id, visual);
+        return Promise.resolve(visual);
+      }
+      const promise = loadSpecialVehicleFactory().then((factory) => {
+        pending.delete(id);
+        const existing = cache.get(id);
+        if (existing) return existing;
+        const visual = factory(id);
+        deps.onPrepareRoot?.(visual.root);
+        cache.set(id, visual);
+        return visual;
+      }).catch((err: unknown) => {
+        pending.delete(id);
+        throw err;
+      });
+      pending.set(id, promise);
+      return promise;
+    }
     const paint = lastCosmetics?.paint ?? lastPaint;
     const promise = loadModel(paint, true, carModelOptionsFor(id)).then((visual) => {
       pending.delete(id);
@@ -234,9 +253,12 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       const token = ++requestSeq;
       let cached = cache.get(id);
       if (!cached && isSpecialVehicleId(id)) {
-        cached = createSpecialVehicleVisual(id);
-        deps.onPrepareRoot?.(cached.root);
-        cache.set(id, cached);
+        const readyFactory = deps.makeSpecialVisual ?? cachedSpecialVehicleFactory();
+        if (readyFactory) {
+          cached = readyFactory(id);
+          deps.onPrepareRoot?.(cached.root);
+          cache.set(id, cached);
+        }
       }
       if (cached) {
         if (activeId !== id || current !== cached) attachVisual(id, cached, getPose);

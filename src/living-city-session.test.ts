@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import type { OwaCitizensPacket } from '../net/citizen-wire.ts';
+import { createPickup } from '../sim/pickup.ts';
+import { encodeCitizenTuple } from '../sim/world/citizen-sync.ts';
+import { createWorld } from '../sim/world.ts';
 import { MALIBU } from '../sim/world/malibu.ts';
 import { buildWorld } from '../sim/world/world.ts';
 import type { WorldTime } from '../sim/world/world-clock.ts';
@@ -106,6 +109,66 @@ test('online citizens packet applies server doors and plays spatial horns relati
     assert.equal(played[0]?.sound, 'horn');
     assert.ok((played[0]?.pan ?? 0) > 0.9);
     assert.ok((played[0]?.rate ?? 0) > 1.05);
+    session.dispose();
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('livingCity.collectWalkers makes phone pickup delivery yield to walking citizens', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { createElement: () => fakeDomElement() };
+  try {
+    const malibu = buildWorld(MALIBU);
+    const simWorld = createWorld(malibu);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    let onCitizensCb: ((packet: OwaCitizensPacket) => void) | null = null;
+    const session = createLivingCitySession({
+      openWorld: { world: malibu, activity: { trafficCars: [] } } as unknown as Parameters<typeof createLivingCitySession>[0]['openWorld'],
+      stage: { scene, camera, compile: async () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['stage'],
+      hudRoot: fakeDomElement() as unknown as HTMLElement,
+      atmosphere: { setClockAnchor: () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['atmosphere'],
+      net: {
+        state: 'online' as const,
+        onWorld: () => undefined,
+        onEvent: () => undefined,
+        onCitizens: (cb: (packet: OwaCitizensPacket) => void) => { onCitizensCb = cb; },
+        sendEvent: () => true,
+      } as unknown as Parameters<typeof createLivingCitySession>[0]['net'],
+      audio: { play: () => undefined },
+    });
+
+    const vehicles: Parameters<typeof createPickup>[1] = [];
+    const pickup = createPickup(simWorld, vehicles);
+    const road = malibu.roads[0];
+    assert.ok(road && road.samples[10]);
+    const spot = road.samples[10];
+    const requested = pickup.request({ x: spot.x, z: spot.z }, () => false, vehicles);
+    assert.equal(requested, true);
+    assert.ok(pickup.active);
+    const car = pickup.active.car.car;
+    car.speed = 4;
+    car.forwardSpeed = 4;
+    const aheadX = car.x + Math.sin(car.yaw) * 2;
+    const aheadZ = car.z + Math.cos(car.yaw) * 2;
+
+    assert.ok(onCitizensCb);
+    const emit = onCitizensCb as (packet: OwaCitizensPacket) => void;
+    emit({
+      minute: 500,
+      list: [encodeCitizenTuple({
+        id: 7, phase: 'walking-to-work', x: aheadX, z: aheadZ, yaw: 0, speed: 1.4,
+        paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+        inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+      })],
+    });
+
+    const walkers = session.collectWalkers();
+    assert.equal(walkers.length, 1);
+    const state = pickup.step(1 / 60, walkers, vehicles);
+    assert.equal(state, 'waiting');
+    assert.ok((pickup.active.car.delivery?.brake ?? 0) > 0);
     session.dispose();
   } finally {
     (globalThis as { document?: unknown }).document = prevDoc;

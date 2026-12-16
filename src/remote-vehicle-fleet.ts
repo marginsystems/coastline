@@ -8,7 +8,7 @@ import type { RemoteActorView } from './net-session.ts';
 import { paintById, type CarVisual } from './world/car-model.ts';
 import { rearMedicalCompartment } from './world/open-world/emergency.ts';
 import { loadFleetView, type FleetCar, type FleetView, type FleetViewOptions } from './world/open-world/fleet-view.ts';
-import { createSpecialVehicleVisual } from './world/special-vehicles.ts';
+import { cachedSpecialVehicleFactory, loadSpecialVehicleFactory } from './world/special-vehicles-loader.ts';
 
 export const REMOTE_VEHICLE_FLEET = {
   capacity: 16,
@@ -97,8 +97,10 @@ export interface RemoteVehicleFleet {
 export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVehicleFleet {
   const loadFleet = deps.loadFleet ?? loadFleetView;
   const makeAmbulanceBox = deps.makeAmbulanceBox ?? rearMedicalCompartment;
-  const makeSpecialVisual = deps.makeSpecialVisual ?? createSpecialVehicleVisual;
+  const customSpecialVisual = deps.makeSpecialVisual;
   const nowMs = deps.nowMs ?? Date.now;
+  let specialFactoryLoading = false;
+  let specialFactoryFailedAt: number | null = null;
   const loaded = new Map<VehicleKind, FleetView>();
   const pending = new Set<VehicleKind>();
   const failedAt = new Map<VehicleKind, number>();
@@ -171,7 +173,23 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
     const idx = specialShown.get(kind) ?? 0;
     let visual = pool[idx];
     if (!visual) {
-      visual = makeSpecialVisual(kind);
+      const factory = customSpecialVisual ?? cachedSpecialVehicleFactory();
+      if (!factory) {
+        if (!specialFactoryLoading && (specialFactoryFailedAt === null || nowMs() - specialFactoryFailedAt >= REMOTE_VEHICLE_FLEET.retryCooldownMs)) {
+          specialFactoryLoading = true;
+          void loadSpecialVehicleFactory()
+            .then(() => {
+              specialFactoryLoading = false;
+              specialFactoryFailedAt = null;
+            })
+            .catch(() => {
+              specialFactoryLoading = false;
+              specialFactoryFailedAt = nowMs();
+            });
+        }
+        return;
+      }
+      visual = factory(kind);
       deps.onPrepareRoot?.(visual.root);
       deps.scene.add(visual.root);
       if (currentDaylight !== null) visual.setDaylight?.(currentDaylight);

@@ -34,18 +34,6 @@ export interface TrackLayout {
   readonly spacing: number;
 }
 
-export const DUSK_CIRCUIT: TrackLayout = {
-  points: [
-    [-150, -150], [-30, -156], [60, -140], [112, -104], [170, -110], [235, -70], [250, 5], [198, 47], [135, 42],
-    [93, 76], [114, 137], [190, 160], [225, 225], [170, 285], [90, 270], [58, 203], [2, 184], [-50, 230],
-    [-120, 270], [-190, 230], [-180, 150], [-110, 110], [-90, 40], [-150, -5], [-223, 11], [-275, -30], [-250, -110],
-  ],
-  halfWidth: 8,
-  kerbWidth: 1.2,
-  wallOffset: 12.5,
-  spacing: 1,
-};
-
 export const COAST_HIGHWAY: TrackLayout = {
   points: [
     [-1000, 0], [-800, -14], [-600, -26], [-400, -14], [-200, 8], [0, 22], [200, 12],
@@ -129,30 +117,6 @@ export function sampleAt(track: Track, index: number): TrackSample {
   const sample = track.samples[mod(index, track.samples.length)];
   if (!sample) throw new Error('track has no samples');
   return sample;
-}
-
-export interface TrackFrame {
-  x: number;
-  z: number;
-  tx: number;
-  tz: number;
-  nx: number;
-  nz: number;
-}
-
-export function frameAlong(track: Track, distance: number, into: TrackFrame): TrackFrame {
-  const at = distance / track.spacing;
-  const index = Math.floor(at), t = at - index;
-  const a = sampleAt(track, index), b = sampleAt(track, index + 1);
-  into.x = a.x + (b.x - a.x) * t;
-  into.z = a.z + (b.z - a.z) * t;
-  const tx = a.tx + (b.tx - a.tx) * t, tz = a.tz + (b.tz - a.tz) * t;
-  const n = Math.hypot(tx, tz) || 1;
-  into.tx = tx / n;
-  into.tz = tz / n;
-  into.nx = into.tz;
-  into.nz = -into.tx;
-  return into;
 }
 
 const TRACK_CHUNKS = {
@@ -276,15 +240,4 @@ export function locate(track: Track, x: number, z: number, hint: number | null):
   const sample = sampleAt(track, best);
   const dx = x - sample.x, dz = z - sample.z;
   return { index: best, lateral: dx * sample.nx + dz * sample.nz, progress: mod(sample.s + dx * sample.tx + dz * sample.tz, track.length) };
-}
-
-export function pointOnTrack(track: Track, index: number, lateral: number): { x: number; z: number } {
-  const sample = sampleAt(track, index);
-  return { x: sample.x + sample.nx * lateral, z: sample.z + sample.nz * lateral };
-}
-
-export function minimumRadius(track: Track): number {
-  let tightest = 0;
-  for (const sample of track.samples) tightest = Math.max(tightest, Math.abs(sample.curvature));
-  return tightest > 0 ? 1 / tightest : Number.POSITIVE_INFINITY;
 }
