@@ -92,3 +92,21 @@ test('fallback cast poses a driving and evicted street civilian without throwing
   assert.equal(actor.root.visible, true);
   crowd.dispose();
 });
+
+test('createCrowd preserves seed-to-rig identity when another pedestrian is inserted earlier in the frame', async () => {
+  const cast = prepareCast(await loadCharacterAssetsFromDisk(), null);
+  const group = new THREE.Group(), crowd = createCrowd(cast, group);
+  const a1 = crowd.next(100);
+  const b1 = crowd.next(102);
+  crowd.finish();
+  crowd.begin();
+  const c2 = crowd.next(104);
+  const b2 = crowd.next(102);
+  const a2 = crowd.next(100);
+  crowd.finish();
+  assert.equal(a2, a1);
+  assert.equal(b2, b1);
+  assert.notEqual(c2, a1);
+  assert.notEqual(c2, b1);
+  crowd.dispose();
+});

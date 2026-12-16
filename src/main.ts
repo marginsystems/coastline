@@ -391,7 +391,7 @@ async function boot(): Promise<void> {
     sim, net, fx, rigPool, audio, combatSfx, hud, onFootHud, damageNumbers, garageSession, cameraRig,
     dispatchEvents: processEvents, getRemotes: () => latestRemotes, getListenerAxes, onStreak: handleStreak,
   });
-  const livingCity = createLivingCitySession({ openWorld, stage, hudRoot, atmosphere, net, audio });
+  const livingCity = createLivingCitySession({ openWorld, stage, hudRoot, atmosphere, net, audio, sim });
   window.addEventListener('pagehide', () => livingCity.dispose(), { once: true });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,

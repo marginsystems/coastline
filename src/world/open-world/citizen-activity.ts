@@ -5,6 +5,10 @@ import {
   type RemoteInterpSample,
   type RemoteInterpTrack,
 } from '../../../net/remote-interp.ts';
+import {
+  computeCitizenCrashDamage,
+  type CitizenVehicleCollider,
+} from '../../../sim/citizen-contacts.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { overlapsVehicleHeight } from '../../../sim/vehicle-surfaces.ts';
@@ -34,20 +38,26 @@ import type { World } from '../../../sim/world/world.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import { CLOCK_HUD, type NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
-import type { CoastalVisitor } from './coastal-people.ts';
+import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
   capacity: CITIZEN_SIM.maxActiveVehicles + 8,
-  driverReach: 115,
+  driverReach: 125,
   remoteBlendRate: 11,
   remoteSnapDistSq: 400,
   remoteStaleSeconds: 3.5,
   drivewayRefreshSeconds: 1.5,
   bumpDistanceMetres: 4.2,
-  bumpCooldownSeconds: 1.2,
+  bumpCooldownSeconds: 1.0,
+  evictedKerbSide: -1.65,
+  evictedStepBack: -0.35,
+  evictedPauseSeconds: 0.7,
+  evictedWalkSpeed: 1.38,
+  evictedWalkSeconds: 14,
+  evictedLifetimeSeconds: 24,
 } as const;
 
 export interface CitizenTrafficCar {
@@ -85,6 +95,17 @@ interface RemoteCitizenRender {
   lastSeenElapsed: number;
 }
 
+interface EvictedCitizenDriver {
+  readonly id: number;
+  readonly seed: number;
+  x: number;
+  z: number;
+  yaw: number;
+  stride: number;
+  age: number;
+  walking: boolean;
+}
+
 export interface CitizenInterruptReport {
   readonly citizenId: number;
   readonly delayMinutes: number;
@@ -113,8 +134,10 @@ export interface CitizenActivity {
   draw(x: number, z: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
   collectTraffic(out: CitizenTrafficCar[]): void;
+  collectColliders(out: CitizenVehicleCollider[]): void;
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   nearestHudInfo(x: number, z: number): NearbyCitizenHudInfo | null;
+  handleVehicleImpact(citizenId: number, closingSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   checkPlayerBump(carX: number, carZ: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   shootCitizenVehicle(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): {
     readonly citizenId: number;
@@ -173,8 +196,12 @@ export function buildCitizenActivity(
   const sim = createCitizenSim(world);
   const remotes = new Map<number, RemoteCitizenRender>();
   const remoteVehicleIds = new Set<number>();
+  const presentIds = new Set<number>();
   const vehicleViews: FleetCar[] = [];
   const bumpCooldowns = new Map<number, number>();
+  const evictedDrivers = new Map<number, EvictedCitizenDriver>();
+  const knownWrecked = new Set<number>();
+  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false };
   let fleet: FleetView | null = null;
   let disposed = false;
   let online = false;
@@ -197,11 +224,36 @@ export function buildCitizenActivity(
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
   }
 
+  const spawnEvictedDriver = (id: number, x: number, z: number, yaw: number): void => {
+    if (evictedDrivers.has(id)) return;
+    const profile = sim.registry.citizens[id];
+    const seed = profile ? profile.seed : id;
+    const sine = Math.sin(yaw);
+    const cosine = Math.cos(yaw);
+    evictedDrivers.set(id, {
+      id,
+      seed,
+      x: x + cosine * CITIZEN_VIEW.evictedKerbSide + sine * CITIZEN_VIEW.evictedStepBack,
+      z: z - sine * CITIZEN_VIEW.evictedKerbSide + cosine * CITIZEN_VIEW.evictedStepBack,
+      yaw: yaw + Math.PI,
+      stride: 0,
+      age: 0,
+      walking: false,
+    });
+  };
+
   const upsertRemote = (snap: DecodedCitizenSnap, elapsed: number): void => {
     const existing = remotes.get(snap.id);
     const recvTimeMs = elapsed * 1000;
     const speed = snap.wrecked ? 0 : snap.speed;
     const driving = snap.inVehicle && !snap.wrecked;
+    if (snap.wrecked && snap.inVehicle && !knownWrecked.has(snap.id)) {
+      knownWrecked.add(snap.id);
+      spawnEvictedDriver(snap.id, snap.x, snap.z, snap.yaw);
+    } else if (!snap.wrecked) {
+      knownWrecked.delete(snap.id);
+      evictedDrivers.delete(snap.id);
+    }
     if (!existing) {
       const sample: RemoteInterpSample = {
         x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
@@ -256,6 +308,35 @@ export function buildCitizenActivity(
     existing.lastSeenElapsed = elapsed;
   };
 
+  const applyImpact = (citizenId: number, closingSpeed: number, totalMinutes: number): CitizenInterruptReport | null => {
+    if (closingSpeed < 1.5 || bumpCooldowns.has(citizenId)) return null;
+    bumpCooldowns.set(citizenId, CITIZEN_VIEW.bumpCooldownSeconds);
+    const delayMinutes = Math.min(45, Math.round(6 + closingSpeed * 0.9));
+    const stressHit = Math.min(35, Math.round(8 + closingSpeed * 0.8));
+    const aggressionHit = Math.min(40, Math.round(10 + closingSpeed * 0.95));
+    const damage = computeCitizenCrashDamage(closingSpeed);
+    if (!online) {
+      if (damage > 0) {
+        const res = damageCitizenVehicle(sim, citizenId, damage, totalMinutes, { delayMinutes, stressHit, aggressionHit });
+        if (res?.destroyed) {
+          const active = sim.active.get(citizenId);
+          if (active) {
+            knownWrecked.add(citizenId);
+            spawnEvictedDriver(citizenId, active.x, active.z, active.yaw);
+          }
+        }
+      } else {
+        interruptCitizen(sim, citizenId, delayMinutes, stressHit, aggressionHit, totalMinutes, true);
+        const active = sim.active.get(citizenId);
+        if (active && active.inVehicle) {
+          active.speed *= 0.35;
+          active.braking = true;
+        }
+      }
+    }
+    return { citizenId, delayMinutes, stressHit, aggressionHit, damage };
+  };
+
   return {
     group,
     sim,
@@ -265,6 +346,8 @@ export function buildCitizenActivity(
     setOnline(next) {
       if (online === next) return;
       online = next;
+      evictedDrivers.clear();
+      knownWrecked.clear();
       if (online) {
         sim.active.clear();
         sim.activeVehicleIds.clear();
@@ -280,17 +363,17 @@ export function buildCitizenActivity(
     applyServerSnapshot(minute, tuples, elapsed) {
       remoteMinute = minute;
       hasRemoteMinute = true;
-      const present = new Set<number>();
+      presentIds.clear();
       remoteVehicleIds.clear();
       for (const tuple of tuples) {
         const snap = decodeCitizenSnapshot(tuple);
         if (!snap) continue;
-        present.add(snap.id);
+        presentIds.add(snap.id);
         upsertRemote(snap, elapsed);
         if (snap.inVehicle) remoteVehicleIds.add(snap.id);
       }
-      for (const id of [...remotes.keys()]) {
-        if (!present.has(id)) remotes.delete(id);
+      for (const id of remotes.keys()) {
+        if (!presentIds.has(id)) remotes.delete(id);
       }
     },
     isLotCarParked(lotIndex) {
@@ -302,15 +385,31 @@ export function buildCitizenActivity(
       return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
     },
     step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale) {
-      for (const [id, cd] of [...bumpCooldowns]) {
+      for (const [id, cd] of bumpCooldowns) {
         const next = cd - dt;
         if (next <= 0) bumpCooldowns.delete(id);
         else bumpCooldowns.set(id, next);
       }
+      for (const [id, ev] of evictedDrivers) {
+        ev.age += dt;
+        if (ev.age >= CITIZEN_VIEW.evictedLifetimeSeconds) {
+          evictedDrivers.delete(id);
+          continue;
+        }
+        if (ev.age > CITIZEN_VIEW.evictedPauseSeconds && ev.age < CITIZEN_VIEW.evictedWalkSeconds) {
+          const stepDist = CITIZEN_VIEW.evictedWalkSpeed * dt;
+          ev.x += Math.sin(ev.yaw) * stepDist;
+          ev.z += Math.cos(ev.yaw) * stepDist;
+          ev.stride += stepDist;
+          ev.walking = true;
+        } else {
+          ev.walking = false;
+        }
+      }
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
         const nowMs = elapsed * 1000;
-        for (const [id, r] of [...remotes]) {
+        for (const [id, r] of remotes) {
           if (elapsed - r.lastSeenElapsed > CITIZEN_VIEW.remoteStaleSeconds) {
             remotes.delete(id);
             remoteVehicleIds.delete(id);
@@ -325,7 +424,14 @@ export function buildCitizenActivity(
         }
         return [];
       }
-      return stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
+      const events = stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
+      for (const agent of sim.active.values()) {
+        if (agent.wrecked && agent.inVehicle && !knownWrecked.has(agent.id)) {
+          knownWrecked.add(agent.id);
+          spawnEvictedDriver(agent.id, agent.x, agent.z, agent.yaw);
+        }
+      }
+      return events;
     },
     draw(x, z, seconds, camera, exhaust) {
       if (!fleet) return;
@@ -336,7 +442,7 @@ export function buildCitizenActivity(
           if (!r.inVehicle || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
           vehicleViews.push({
             x: r.x, y: 0, z: r.z, yaw: r.yaw, pitch: 0, paint: r.paint,
-            strobe: false, dim: r.wrecked, braking: r.braking,
+            strobe: false, dim: r.wrecked, charred: r.wrecked, braking: r.braking,
             exhaust: { key: r, speed: r.wrecked ? 0 : Math.max(r.speed, r.renderSpeed) },
           });
         }
@@ -345,7 +451,7 @@ export function buildCitizenActivity(
           if (!agent.inVehicle || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
           vehicleViews.push({
             x: agent.x, y: 0, z: agent.z, yaw: agent.yaw, pitch: 0, paint: agent.profile.paint,
-            strobe: false, dim: agent.wrecked, braking: agent.braking,
+            strobe: false, dim: agent.wrecked, charred: agent.wrecked, braking: agent.braking,
             exhaust: { key: agent, speed: agent.wrecked ? 0 : agent.speed },
           });
         }
@@ -355,8 +461,8 @@ export function buildCitizenActivity(
     offerWalkers(offer, keyOffset, focusX, focusZ) {
       let driverSlot = 0;
       let walkerSlot = 0;
-      const maxDrivers = CITIZEN_SIM.maxActiveVehicles;
-      const maxWalkers = CITIZEN_SIM.maxActiveWalkers;
+      const maxDrivers = CITIZEN_VIEW.capacity;
+      const maxWalkers = CITIZEN_SIM.maxActiveWalkers + 8;
       const reachSq = CITIZEN_VIEW.driverReach * CITIZEN_VIEW.driverReach;
       const withinReach = (px: number, pz: number): boolean =>
         focusX === undefined || focusZ === undefined || (px - focusX) ** 2 + (pz - focusZ) ** 2 <= reachSq;
@@ -376,22 +482,48 @@ export function buildCitizenActivity(
         const seed = profile ? profile.seed : id;
         if (inVehicle) {
           if (wrecked || driverSlot >= maxDrivers) return;
-          offer({ x, y: 0, z, yaw, stride: 0, walking: false, waiting: false }, seed, 'driver', keyOffset + driverSlot);
+          poseScratch.x = x;
+          poseScratch.y = 0;
+          poseScratch.z = z;
+          poseScratch.yaw = yaw;
+          poseScratch.stride = 0;
+          poseScratch.walking = false;
+          poseScratch.waiting = false;
+          offer(poseScratch, seed, 'driver', keyOffset + driverSlot);
           driverSlot++;
           return;
         }
         if (isIndoorPhase(phase) || walkerSlot >= maxWalkers) return;
-        offer({ x, y: 0.16, z, yaw, stride, walking, waiting: !walking }, seed, 'street', keyOffset + maxDrivers + walkerSlot);
+        poseScratch.x = x;
+        poseScratch.y = 0.16;
+        poseScratch.z = z;
+        poseScratch.yaw = yaw;
+        poseScratch.stride = stride;
+        poseScratch.walking = walking;
+        poseScratch.waiting = !walking;
+        offer(poseScratch, seed, 'street', keyOffset + maxDrivers + walkerSlot);
         walkerSlot++;
       };
       if (online) {
         for (const r of remotes.values()) {
           emit(r.id, r.phase, r.x, r.z, r.yaw, r.stride, r.walking, r.inVehicle, r.wrecked);
         }
-        return;
+      } else {
+        for (const agent of sim.active.values()) {
+          emit(agent.id, agent.phase, agent.x, agent.z, agent.yaw, agent.stride, agent.walking, agent.inVehicle, agent.wrecked);
+        }
       }
-      for (const agent of sim.active.values()) {
-        emit(agent.id, agent.phase, agent.x, agent.z, agent.yaw, agent.stride, agent.walking, agent.inVehicle, agent.wrecked);
+      for (const ev of evictedDrivers.values()) {
+        if (walkerSlot >= maxWalkers || !withinReach(ev.x, ev.z)) continue;
+        poseScratch.x = ev.x;
+        poseScratch.y = 0.16;
+        poseScratch.z = ev.z;
+        poseScratch.yaw = ev.yaw;
+        poseScratch.stride = ev.stride;
+        poseScratch.walking = ev.walking;
+        poseScratch.waiting = !ev.walking;
+        offer(poseScratch, ev.seed, 'street', keyOffset + maxDrivers + walkerSlot);
+        walkerSlot++;
       }
     },
     collectTraffic(out) {
@@ -406,6 +538,39 @@ export function buildCitizenActivity(
         if (!agent.inVehicle) continue;
         out.push({ x: agent.x, y: 0, z: agent.z, yaw: agent.yaw, speed: agent.wrecked ? 0 : agent.speed, wrecked: agent.wrecked });
       }
+    },
+    collectColliders(out) {
+      let count = 0;
+      const write = (id: number, x: number, z: number, yaw: number, speed: number, wrecked: boolean): void => {
+        const effSpeed = wrecked ? 0 : speed;
+        const vx = Math.sin(yaw) * effSpeed;
+        const vz = Math.cos(yaw) * effSpeed;
+        const existing = out[count];
+        if (existing && existing.id === id) {
+          existing.x = x;
+          existing.z = z;
+          existing.yaw = yaw;
+          existing.vx = vx;
+          existing.vz = vz;
+          existing.speed = effSpeed;
+          existing.wrecked = wrecked;
+        } else {
+          out[count] = { id, x, z, yaw, vx, vz, speed: effSpeed, wrecked };
+        }
+        count++;
+      };
+      if (online) {
+        for (const r of remotes.values()) {
+          if (!r.inVehicle) continue;
+          write(r.id, r.x, r.z, r.yaw, Math.max(r.speed, r.renderSpeed), r.wrecked);
+        }
+      } else {
+        for (const agent of sim.active.values()) {
+          if (!agent.inVehicle) continue;
+          write(agent.id, agent.x, agent.z, agent.yaw, agent.speed, agent.wrecked);
+        }
+      }
+      out.length = count;
     },
     checkFootHits(actors) {
       const hits: TrafficFootHit[] = [];
@@ -445,72 +610,93 @@ export function buildCitizenActivity(
       return hits;
     },
     nearestHudInfo(x, z) {
+      let bestDistSq = CLOCK_HUD.inspectDistanceMetres * CLOCK_HUD.inspectDistanceMetres;
+      let best: NearbyCitizenHudInfo | null = null;
       if (online) {
-        const list = [...remotes.values()].filter((r) => !isIndoorPhase(r.phase)).map((r) => ({
-          name: sim.registry.citizens[r.id]?.name ?? `Citizen #${r.id}`,
-          activity: r.activityLabel,
-          moodTag: r.moodTag,
-          energy: r.energy,
-          stress: r.stress,
-          aggression: r.aggression,
-          delayMinutes: r.delayMinutes,
-          x: r.x,
-          z: r.z,
-        }));
-        return selectNearestCitizenHud(list, x, z);
+        for (const r of remotes.values()) {
+          if (isIndoorPhase(r.phase)) continue;
+          const dx = r.x - x;
+          const dz = r.z - z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= bestDistSq) continue;
+          bestDistSq = d2;
+          best = {
+            name: sim.registry.citizens[r.id]?.name ?? `Citizen #${r.id}`,
+            activity: r.activityLabel,
+            moodTag: r.moodTag,
+            energy: r.energy,
+            stress: r.stress,
+            aggression: r.aggression,
+            delayMinutes: r.delayMinutes,
+          };
+        }
+        return best;
       }
-      const list = [...sim.active.values()].filter((a) => !isIndoorPhase(a.phase)).map((a) => ({
-        name: a.profile.name,
-        activity: a.activityLabel,
-        moodTag: a.moodTag,
-        energy: a.energy,
-        stress: a.stress,
-        aggression: a.aggression,
-        delayMinutes: a.delayMinutes,
-        x: a.x,
-        z: a.z,
-      }));
-      return selectNearestCitizenHud(list, x, z);
+      for (const a of sim.active.values()) {
+        if (isIndoorPhase(a.phase)) continue;
+        const dx = a.x - x;
+        const dz = a.z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= bestDistSq) continue;
+        bestDistSq = d2;
+        best = {
+          name: a.profile.name,
+          activity: a.activityLabel,
+          moodTag: a.moodTag,
+          energy: a.energy,
+          stress: a.stress,
+          aggression: a.aggression,
+          delayMinutes: a.delayMinutes,
+        };
+      }
+      return best;
+    },
+    handleVehicleImpact(citizenId, closingSpeed, totalMinutes) {
+      return applyImpact(citizenId, closingSpeed, totalMinutes);
     },
     checkPlayerBump(carX, carZ, carSpeed, totalMinutes) {
       if (carSpeed < 2.2) return null;
       const limitSq = CITIZEN_VIEW.bumpDistanceMetres * CITIZEN_VIEW.bumpDistanceMetres;
-      const iter = online
-        ? [...remotes.values()].filter((r) => !isIndoorPhase(r.phase)).map((r) => ({ id: r.id, x: r.x, z: r.z, inVehicle: r.inVehicle }))
-        : [...sim.active.values()].filter((a) => !isIndoorPhase(a.phase)).map((a) => ({ id: a.id, x: a.x, z: a.z, inVehicle: a.inVehicle }));
-      for (const item of iter) {
-        if (bumpCooldowns.has(item.id)) continue;
-        const dx = item.x - carX;
-        const dz = item.z - carZ;
-        if (dx * dx + dz * dz > limitSq) continue;
-        bumpCooldowns.set(item.id, CITIZEN_VIEW.bumpCooldownSeconds);
-        const delayMinutes = Math.min(45, Math.round(8 + carSpeed * 0.9));
-        const stressHit = Math.min(35, Math.round(10 + carSpeed * 0.8));
-        const aggressionHit = Math.min(40, Math.round(12 + carSpeed * 0.95));
-        if (!online) {
-          interruptCitizen(sim, item.id, delayMinutes, stressHit, aggressionHit, totalMinutes, true);
-          const active = sim.active.get(item.id);
-          if (active && active.inVehicle) {
-            active.speed *= 0.35;
-            active.braking = true;
-          }
+      if (online) {
+        for (const r of remotes.values()) {
+          if (isIndoorPhase(r.phase) || bumpCooldowns.has(r.id)) continue;
+          const dx = r.x - carX;
+          const dz = r.z - carZ;
+          if (dx * dx + dz * dz > limitSq) continue;
+          return applyImpact(r.id, carSpeed, totalMinutes);
         }
-        return { citizenId: item.id, delayMinutes, stressHit, aggressionHit, damage: Math.round(carSpeed * 2.2) };
+        return null;
+      }
+      for (const a of sim.active.values()) {
+        if (isIndoorPhase(a.phase) || bumpCooldowns.has(a.id)) continue;
+        const dx = a.x - carX;
+        const dz = a.z - carZ;
+        if (dx * dx + dz * dz > limitSq) continue;
+        return applyImpact(a.id, carSpeed, totalMinutes);
       }
       return null;
     },
     shootCitizenVehicle(origin, dir, maxDist, damage, totalMinutes) {
       let bestDist = maxDist;
       let hitId = -1;
-      const list = online
-        ? [...remotes.values()].filter((r) => r.inVehicle)
-        : [...sim.active.values()].filter((a) => a.inVehicle);
       const spec = VEHICLES.sedan;
-      for (const item of list) {
-        const t = rayHitsVehicleOBB(origin, dir, bestDist, item.x, 0, item.z, item.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
-        if (t !== null) {
-          bestDist = t;
-          hitId = item.id;
+      if (online) {
+        for (const r of remotes.values()) {
+          if (!r.inVehicle) continue;
+          const t = rayHitsVehicleOBB(origin, dir, bestDist, r.x, 0, r.z, r.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+          if (t !== null) {
+            bestDist = t;
+            hitId = r.id;
+          }
+        }
+      } else {
+        for (const a of sim.active.values()) {
+          if (!a.inVehicle) continue;
+          const t = rayHitsVehicleOBB(origin, dir, bestDist, a.x, 0, a.z, a.yaw, spec.halfWidth, spec.height * 0.5, spec.halfLength);
+          if (t !== null) {
+            bestDist = t;
+            hitId = a.id;
+          }
         }
       }
       if (hitId < 0) return null;
@@ -521,6 +707,13 @@ export function buildCitizenActivity(
         return { citizenId: hitId, x: hitX, y: hitY, z: hitZ, destroyed: false };
       }
       const res = damageCitizenVehicle(sim, hitId, damage, totalMinutes);
+      if (res?.destroyed) {
+        const active = sim.active.get(hitId);
+        if (active) {
+          knownWrecked.add(hitId);
+          spawnEvictedDriver(hitId, active.x, active.z, active.yaw);
+        }
+      }
       return { citizenId: hitId, x: hitX, y: hitY, z: hitZ, destroyed: res?.destroyed ?? false };
     },
     shouldRefreshDriveways(dt) {
@@ -531,6 +724,8 @@ export function buildCitizenActivity(
     },
     dispose() {
       disposed = true;
+      evictedDrivers.clear();
+      knownWrecked.clear();
       fleet?.dispose();
     },
   };

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  appendCitizenVehiclePoses,
+  CITIZEN_CONTACT,
+  computeCitizenCrashDamage,
+  resolveCitizenVehicleContacts,
+  type CitizenVehicleCollider,
+  type CitizenVehicleImpact,
+} from './citizen-contacts.ts';
+import type { VehiclePose } from './physics.ts';
+import { spawnVehicles } from './vehicles.ts';
+import { createWorld } from './world.ts';
+import { obbOverlap, VEHICLES } from './world/vehicle-contact.ts';
+
+test('resolveCitizenVehicleContacts separates overlapping player car out of NPC sedan, exchanges momentum, and reports impact', () => {
+  const world = createWorld();
+  const [hero] = spawnVehicles([{ kind: 'coupe', x: 0, z: 0, yaw: 0, paint: 'silver' }], world);
+  assert.ok(hero);
+  hero.car.x = 0;
+  hero.car.z = 10;
+  hero.car.yaw = 0;
+  hero.car.vx = 0;
+  hero.car.vz = 15;
+  hero.car.speed = 15;
+  hero.car.forwardSpeed = 15;
+  hero.air.y = 0;
+
+  const npc: CitizenVehicleCollider = {
+    id: 7,
+    x: 0,
+    z: 14,
+    yaw: 0,
+    vx: 0,
+    vz: 0,
+    speed: 0,
+    wrecked: false,
+  };
+  const impacts: CitizenVehicleImpact[] = [];
+  resolveCitizenVehicleContacts([hero], [npc], (imp) => impacts.push(imp));
+
+  const specHero = VEHICLES[hero.kind];
+  const specSedan = VEHICLES.sedan;
+  const remaining = obbOverlap(
+    hero.car.x, hero.car.z, hero.car.yaw, specHero.halfWidth, specHero.halfLength,
+    npc.x, npc.z, npc.yaw, specSedan.halfWidth, specSedan.halfLength,
+  );
+  assert.equal(remaining, null, 'player vehicle must be completely pushed out of the NPC sedan OBB');
+  assert.ok(hero.car.vz <= 0, `expected inward closing speed to bounce back, got vz=${hero.car.vz.toFixed(2)}`);
+  assert.ok(hero.car.impact > 3, `expected chassis strike impact, got ${hero.car.impact.toFixed(2)}`);
+  assert.equal(impacts.length, 1);
+  assert.equal(impacts[0]?.citizenId, 7);
+  assert.ok((impacts[0]?.closingSpeed ?? 0) >= 14.5);
+});
+
+test('computeCitizenCrashDamage returns zero for mild traffic bumps and capped damage for severe crashes', () => {
+  assert.equal(computeCitizenCrashDamage(2), 0);
+  assert.equal(computeCitizenCrashDamage(8.5), 0);
+  assert.equal(computeCitizenCrashDamage(CITIZEN_CONTACT.severeCrashSpeed - 0.1), 0);
+  const mediumCrash = computeCitizenCrashDamage(16);
+  assert.ok(mediumCrash > 0 && mediumCrash < CITIZEN_CONTACT.maxCrashDamage);
+  assert.equal(computeCitizenCrashDamage(90), CITIZEN_CONTACT.maxCrashDamage);
+});
+
+test('appendCitizenVehiclePoses adds all nearby NPC sedans from a Map of humans with stable pose IDs', () => {
+  const poses: VehiclePose[] = [];
+  const colliders: CitizenVehicleCollider[] = [
+    { id: 4, x: 10, z: 20, yaw: 0.5, vx: 3, vz: 4, speed: 5, wrecked: false },
+    { id: 5, x: -12, z: 15, yaw: 1.2, vx: 1, vz: 2, speed: 2.2, wrecked: false },
+    { id: 9, x: 120, z: 120, yaw: 0, vx: 0, vz: 0, speed: 0, wrecked: false },
+  ];
+  const humans = new Map([[1, { player: { x: 0, z: 0 } }]]);
+  appendCitizenVehiclePoses(poses, colliders, humans, [], () => 0.1);
+  assert.equal(poses.length, 2);
+  assert.equal(poses[0]?.id, CITIZEN_CONTACT.poseIdBase + 4);
+  assert.equal(poses[1]?.id, CITIZEN_CONTACT.poseIdBase + 5);
+  assert.equal(poses[0]?.kind, 'sedan');
+  assert.equal(poses[0]?.y, 0.1);
+});

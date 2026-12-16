@@ -97,3 +97,38 @@ test('remote traffic dead-reckoning moves at steady speed across 100 ms snapshot
   assert.ok(maxStep < expected * 1.28, `expected no lurching spike on snapshot arrival, maxStep=${maxStep.toFixed(4)} vs ${expected.toFixed(4)}`);
   activity.dispose();
 });
+
+test('mild vehicle impacts do not damage citizen cars and newly wrecked cars spawn an evicted driver on foot', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const intact = encodeCitizenTuple({
+    id: 14, phase: 'driving-to-work', x: 20, z: 20, yaw: 0, speed: 10,
+    paint: 0x2b4468, moodTag: 'calm', energy: 90, stress: 10, aggression: 12,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [intact], 1);
+
+  const colliders: { readonly id: number; x: number; z: number; yaw: number; vx: number; vz: number; speed: number; wrecked: boolean }[] = [];
+  activity.collectColliders(colliders);
+  assert.equal(colliders.length, 1);
+  assert.equal(colliders[0]?.id, 14);
+
+  const mild = activity.handleVehicleImpact(14, 6, 500);
+  assert.ok(mild);
+  assert.equal(mild.damage, 0);
+
+  const wreckedSnap = encodeCitizenTuple({
+    id: 14, phase: 'driving-to-work', x: 20, z: 20, yaw: 0, speed: 0,
+    paint: 0x2b4468, moodTag: 'aggressive', energy: 70, stress: 55, aggression: 60,
+    inVehicle: true, braking: true, wrecked: true, walking: false, delayMinutes: 95,
+  });
+  activity.applyServerSnapshot(501, [wreckedSnap], 2);
+  activity.step(501, 2.5, 0.5, 20, 20, [], 60);
+
+  const offered: { style: string }[] = [];
+  activity.offerWalkers((_pose, _seed, style) => offered.push({ style }), 100, 20, 20);
+  assert.equal(offered.filter((o) => o.style === 'driver').length, 0);
+  assert.equal(offered.filter((o) => o.style === 'street').length, 1, 'wrecked car must spawn an evicted driver walking away');
+  activity.dispose();
+});

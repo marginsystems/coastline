@@ -2,6 +2,7 @@ import { approachBench, guidedAction, stepBench } from './bench.ts';
 import { overlapsVehicleHeight, fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { ejectDriver } from './ejection.ts';
 import { createStreetFleet } from './street-fleet.ts';
+import { appendCitizenVehiclePoses, createCitizenVehicleBridge, resolveCitizenVehicleContacts, type CitizenVehicleBridge } from './citizen-contacts.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
 import { stepVehicleTransition } from './boarding.ts';
@@ -99,6 +100,7 @@ export interface CoastlineSim {
   zone: ZoneState;
   readonly police: Police;
   readonly street: ReturnType<typeof createStreetFleet>;
+  readonly citizenBridge: CitizenVehicleBridge;
   addHuman(id: number, name: string): HumanActor;
   removeHuman(id: number): void;
   primaryHuman(): HumanActor;
@@ -272,7 +274,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     set loot(next) { loot = next; },
     get zone() { return zone; },
     set zone(next) { zone = next; },
-    police, street,
+    police, street, citizenBridge: createCitizenVehicleBridge(),
     addHuman(id, name) {
       const existing = humans.get(id);
       if (existing) return existing;
@@ -452,6 +454,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       stepDoors(world.malibu.doors, DT);
       street.refresh(mode === 'freeroam');
       const poses = fleetPoses(street.fleet);
+      if (mode === 'freeroam') appendCitizenVehiclePoses(poses, sim.citizenBridge.colliders, humans, bots, world.groundAt);
       world.vehicleSurfaces = vehicleSurfaces(poses);
       syncBuildCover(builds, world);
       world.phys?.syncVehicles(poses, null, world.vehicleSurfaces);
@@ -607,6 +610,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         stepVehicleInteriorInteractions(world.malibu, vehicle, Boolean(driverFrame && (driverFrame.b & BTN.HORN) !== 0), events);
       }
       street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1);
+      if (mode === 'freeroam') resolveCitizenVehicleContacts(vehicles, sim.citizenBridge.colliders, sim.citizenBridge.onImpact);
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       stepBreakableProps(world.malibu, DT);
       for (const h of humans.values()) {

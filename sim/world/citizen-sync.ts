@@ -2,7 +2,7 @@ import type { CitizenMoodTag } from './citizen-mood.ts';
 import type { CitizenPhaseKind } from './citizens.ts';
 
 export const CITIZEN_SYNC = {
-  maxSnapCount: 54,
+  maxSnapCount: 32,
 } as const;
 
 export const PHASE_CODES: readonly CitizenPhaseKind[] = [

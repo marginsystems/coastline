@@ -27,6 +27,13 @@ export const RADIO_STATIONS: readonly RadioStation[] = [
     name: 'Rainline FM',
     tracks: [
       { id: 'labubu', title: 'Labubu', artist: 'Rainline FM', source: { kind: 'url', url: 'audio/radio/labubu.ogg' } },
+      { id: 'midnight-run', title: 'Midnight Run', artist: 'Rainline OST', source: { kind: 'sound', name: 'race-music-1' } },
+      { id: 'coastal-breeze', title: 'Coastal Breeze', artist: 'Malibu Drive', source: { kind: 'sound', name: 'lobby-music' } },
+      { id: 'wet-asphalt', title: 'Wet Asphalt', artist: 'Rainline OST', source: { kind: 'sound', name: 'race-music-2' } },
+      { id: 'sunset-bounce', title: 'Sunset Bounce', artist: 'Coastline Club', source: { kind: 'sound', name: 'meme-music-loop' } },
+      { id: 'rainline-theme', title: 'Rainline Theme', artist: 'Rainline OST', source: { kind: 'sound', name: 'music-loop' } },
+      { id: 'malibu-groove', title: 'Malibu Groove', artist: 'Coastline Club', source: { kind: 'sound', name: 'meme-music-loop-2' } },
+      { id: 'pier-pressure', title: 'Pier Pressure', artist: 'Coastline Club', source: { kind: 'sound', name: 'meme-music-loop-3' } },
     ],
   },
   {
@@ -37,6 +44,7 @@ export const RADIO_STATIONS: readonly RadioStation[] = [
       { id: 'midnight-run', title: 'Midnight Run', artist: 'Rainline OST', source: { kind: 'sound', name: 'race-music-1' } },
       { id: 'wet-asphalt', title: 'Wet Asphalt', artist: 'Rainline OST', source: { kind: 'sound', name: 'race-music-2' } },
       { id: 'rainline-theme', title: 'Rainline Theme', artist: 'Rainline OST', source: { kind: 'sound', name: 'music-loop' } },
+      { id: 'coastal-breeze', title: 'Coastal Breeze', artist: 'Malibu Drive', source: { kind: 'sound', name: 'lobby-music' } },
     ],
   },
   {
@@ -50,11 +58,38 @@ export const RADIO_STATIONS: readonly RadioStation[] = [
 export interface RadioState {
   stationIndex: number;
   trackIndex: number;
+  queue: number[];
+  readonly rng: () => number;
 }
 
-export function createRadio(savedStationId: string | null = null): RadioState {
+function buildShuffledQueue(length: number, excludeIndex: number, rng: () => number): number[] {
+  const pool: number[] = [];
+  for (let i = 0; i < length; i++) {
+    if (i !== excludeIndex) pool.push(i);
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = pool[i];
+    const swap = pool[j];
+    if (tmp !== undefined && swap !== undefined) {
+      pool[i] = swap;
+      pool[j] = tmp;
+    }
+  }
+  return pool;
+}
+
+export function createRadio(savedStationId: string | null = null, rng: () => number = Math.random): RadioState {
   const index = RADIO_STATIONS.findIndex((station) => station.id === savedStationId);
-  return { stationIndex: index >= 0 ? index : 0, trackIndex: 0 };
+  const stationIndex = index >= 0 ? index : 0;
+  const station = RADIO_STATIONS[stationIndex] ?? RADIO_STATIONS[0];
+  const count = station ? station.tracks.length : 0;
+  return {
+    stationIndex,
+    trackIndex: 0,
+    queue: count > 1 ? buildShuffledQueue(count, 0, rng) : [],
+    rng,
+  };
 }
 
 export function currentStation(radio: RadioState): RadioStation {
@@ -71,15 +106,28 @@ export function currentTrack(radio: RadioState): RadioTrack | null {
 
 export function nextStation(radio: RadioState): RadioStation {
   radio.stationIndex = (radio.stationIndex + 1) % RADIO_STATIONS.length;
+  const station = currentStation(radio);
   radio.trackIndex = 0;
-  return currentStation(radio);
+  radio.queue = station.tracks.length > 1 ? buildShuffledQueue(station.tracks.length, 0, radio.rng) : [];
+  return station;
 }
 
 export function nextTrack(radio: RadioState): RadioTrack | null {
   const station = currentStation(radio);
-  if (station.tracks.length <= 1) return null;
-  radio.trackIndex = (radio.trackIndex + 1) % station.tracks.length;
+  const count = station.tracks.length;
+  if (count <= 1) return null;
+  if (radio.queue.length === 0) {
+    radio.queue = buildShuffledQueue(count, radio.trackIndex, radio.rng);
+    if (radio.queue.length < count) radio.queue.push(radio.trackIndex);
+  }
+  const picked = radio.queue.shift();
+  if (picked === undefined) return currentTrack(radio);
+  radio.trackIndex = picked;
   return currentTrack(radio);
+}
+
+export function radioBroadcastOffset(stationIndex: number, trackIndex: number, elapsedSeconds: number): number {
+  return Math.max(0, elapsedSeconds + stationIndex * 37 + trackIndex * 19);
 }
 
 export function radioTrackUrls(track: RadioTrack, localSounds: readonly string[]): string[] {

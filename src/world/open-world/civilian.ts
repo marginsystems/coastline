@@ -30,7 +30,7 @@ const CAST = {
   sitting: 0.155, ankleForward: 0.74, kneeHeight: 0.9,
   restWidth: 0.127, restStagger: 0.066, gaze: 0.37, glance: 0.13, nodPeriod: 11, foldRate: 0.76,
   blinkPeriod: 4.52, blinkClose: 0.065, blinkRelease: 0.1, blinkEnd: 0.21,
-  far: 25, distantHz: 18,
+  far: 25, distantHz: 18, driverHz: 8,
 } as const;
 
 type Frame = 'man' | 'woman';
@@ -255,7 +255,8 @@ function createCivilian(cast: Cast, frame: Frame) {
       } else root.position.set(ped.x, ped.y, ped.z);
       root.rotation.y = ped.yaw;
       root.scale.setScalar(driving ? CABIN.bodyScale : stature);
-      if (!changed && !flinch && !fallen && distance > CAST.far && time >= sampled && time - sampled < 1 / CAST.distantHz) return;
+      const poseRate = driving ? CAST.driverHz : distance > CAST.far ? CAST.distantHz : 0;
+      if (!changed && !flinch && !fallen && poseRate > 0 && time >= sampled && time - sampled < 1 / poseRate) return;
       sampled = time;
       const seated = style === 'seated';
       const clock = time * (0.87 + (packed & 15) / 64) + (packed >>> 8) % 71;
@@ -332,33 +333,63 @@ function createCivilian(cast: Cast, frame: Frame) {
 }
 
 export function createCrowd(cast: Cast, group: THREE.Group) {
-  const pools: Record<Frame, ReturnType<typeof createCivilian>[]> = { man: [], woman: [] };
-  const count = { man: 0, woman: 0 };
+  const pools: Record<Frame, { readonly actor: ReturnType<typeof createCivilian>; seed: number; used: boolean; lastFrame: number }[]> = { man: [], woman: [] };
+  let frameSeq = 0;
   return {
     begin() {
-      count.man = count.woman = 0;
+      frameSeq++;
+      for (const frame of ['man', 'woman'] as const) {
+        for (const entry of pools[frame]) entry.used = false;
+      }
     },
     next(packed: number) {
       const frame = (packed & 1) === 0 ? 'man' : 'woman';
-      const pool = pools[frame], index = count[frame]++;
-      const available = pool[index];
-      if (available) return available;
+      const pool = pools[frame];
+      for (const entry of pool) {
+        if (!entry.used && entry.seed === packed) {
+          entry.used = true;
+          entry.lastFrame = frameSeq;
+          return entry.actor;
+        }
+      }
+      for (const entry of pool) {
+        if (!entry.used && entry.lastFrame < frameSeq - 1) {
+          entry.used = true;
+          entry.seed = packed;
+          entry.lastFrame = frameSeq;
+          return entry.actor;
+        }
+      }
+      if (pool.length < 16) {
+        const actor = createCivilian(cast, frame);
+        group.add(actor.root);
+        pool.push({ actor, seed: packed, used: true, lastFrame: frameSeq });
+        return actor;
+      }
+      let oldest = pool[0];
+      for (const entry of pool) {
+        if (!entry.used && (!oldest || oldest.used || entry.lastFrame < oldest.lastFrame)) oldest = entry;
+      }
+      if (oldest && !oldest.used) {
+        oldest.used = true;
+        oldest.seed = packed;
+        oldest.lastFrame = frameSeq;
+        return oldest.actor;
+      }
       const actor = createCivilian(cast, frame);
       group.add(actor.root);
-      pool.push(actor);
+      pool.push({ actor, seed: packed, used: true, lastFrame: frameSeq });
       return actor;
     },
     finish() {
       for (const frame of ['man', 'woman'] as const) {
-        const pool = pools[frame];
-        for (let i = count[frame]; i < pool.length; i++) {
-          const actor = pool[i];
-          if (actor) actor.root.visible = false;
+        for (const entry of pools[frame]) {
+          if (!entry.used) entry.actor.root.visible = false;
         }
       }
     },
     dispose() {
-      for (const pool of Object.values(pools)) for (const actor of pool) actor.dispose();
+      for (const pool of Object.values(pools)) for (const entry of pool) entry.actor.dispose();
     },
   };
 }

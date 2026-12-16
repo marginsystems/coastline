@@ -91,7 +91,8 @@ export interface GameAudio {
   frame(frame: AudioFrame): void;
   play(name: ShotSound, volume?: number, rate?: number, pan?: number): void;
   music(mood: MusicMood): void;
-  setRadioTrack(track: RadioTrack | null, loop: boolean, onEnded: () => void): void;
+  setRadioTrack(track: RadioTrack | null, loop: boolean, onEnded: (failed?: boolean) => void, liveOffsetSeconds?: number, stationId?: string): void;
+  playRadioJingle?(): void;
   setVolume(volume: number, muted: boolean): void;
   hold(held: boolean): void;
 }
@@ -116,7 +117,9 @@ interface Rig {
 interface RadioRequest {
   readonly track: RadioTrack;
   readonly loop: boolean;
-  readonly onEnded: () => void;
+  readonly onEnded: (failed?: boolean) => void;
+  readonly liveOffsetSeconds: number;
+  readonly stationId: string;
 }
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -230,14 +233,15 @@ export function createAudio(): GameAudio {
     if (decoded) buffers.set(name, decoded);
   }
 
-  function startBuffer(active: Rig, buffer: AudioBuffer, bus: GainNode, loop: boolean): LoopVoice {
+  function startBuffer(active: Rig, buffer: AudioBuffer, bus: GainNode, loop: boolean, offsetSeconds = 0): LoopVoice {
     const source = active.context.createBufferSource();
     source.buffer = buffer;
     source.loop = loop;
     const gain = active.context.createGain();
     gain.gain.value = 0;
     source.connect(gain).connect(bus);
-    source.start();
+    const safeOffset = offsetSeconds > 0 && buffer.duration > 6 ? offsetSeconds % Math.max(1, buffer.duration - 2) : 0;
+    source.start(0, safeOffset);
     return { source, gain };
   }
 
@@ -266,17 +270,17 @@ export function createAudio(): GameAudio {
   }
 
   function playLoadedRadio(active: Rig, request: RadioRequest, buffer: AudioBuffer): void {
-    const key = `radio:${request.track.id}`;
+    const key = `radio:${request.stationId}:${request.track.id}`;
     if (playing && playing.key === key) return;
     fadeOutPlaying(active);
-    const voice = startBuffer(active, buffer, active.radio, request.loop);
+    const voice = startBuffer(active, buffer, active.radio, request.loop, request.liveOffsetSeconds);
     const now = active.context.currentTime;
     voice.gain.gain.setTargetAtTime(1, now, MIX.musicFadeSeconds);
     if (!request.loop) {
       voice.source.onended = () => {
         if (playing?.voice === voice) {
           playing = null;
-          request.onEnded();
+          request.onEnded(false);
         }
       };
     }
@@ -289,7 +293,7 @@ export function createAudio(): GameAudio {
       fadeOutPlaying(active);
       return;
     }
-    const key = `radio:${request.track.id}`;
+    const key = `radio:${request.stationId}:${request.track.id}`;
     if (playing && playing.key === key) return;
     const cached = request.track.source.kind === 'sound'
       ? buffers.get(request.track.source.name) ?? radioBuffers.get(request.track.id)
@@ -300,10 +304,13 @@ export function createAudio(): GameAudio {
     }
     const token = ++radioLoadToken;
     void decodeUrls(active.context, radioTrackUrls(request.track, localSounds)).then((decoded) => {
-      if (!decoded) return;
-      radioBuffers.set(request.track.id, decoded);
       if (token !== radioLoadToken || mood !== 'radio' || !rig) return;
-      if (radioWanted?.track.id !== request.track.id) return;
+      if (radioWanted?.track.id !== request.track.id || radioWanted.stationId !== request.stationId) return;
+      if (!decoded) {
+        request.onEnded(true);
+        return;
+      }
+      radioBuffers.set(request.track.id, decoded);
       playLoadedRadio(rig, request, decoded);
     });
   }
@@ -384,10 +391,19 @@ export function createAudio(): GameAudio {
       music.connect(master);
 
       const radio = context.createGain();
+      const radioHighpass = context.createBiquadFilter();
+      radioHighpass.type = 'highpass';
+      radioHighpass.frequency.value = 95;
+      radioHighpass.Q.value = 0.7;
+      const radioPresence = context.createBiquadFilter();
+      radioPresence.type = 'peaking';
+      radioPresence.frequency.value = 2600;
+      radioPresence.Q.value = 0.9;
+      radioPresence.gain.value = 1.8;
       const radioFilter = context.createBiquadFilter();
       radioFilter.type = 'lowpass';
       radioFilter.frequency.value = MIX.openRadioHz;
-      radio.connect(radioFilter).connect(music);
+      radio.connect(radioHighpass).connect(radioPresence).connect(radioFilter).connect(music);
 
       rig = { context, sfx, engine, engineTone, ambience, music, radio, radioFilter, master };
       document.addEventListener('visibilitychange', () => settle(context));
@@ -456,9 +472,29 @@ export function createAudio(): GameAudio {
       mood = next;
       applyMusic();
     },
-    setRadioTrack(track, loop, onEnded) {
-      radioWanted = track ? { track, loop, onEnded } : null;
+    setRadioTrack(track, loop, onEnded, liveOffsetSeconds = 0, stationId = '') {
+      radioWanted = track ? { track, loop, onEnded, liveOffsetSeconds, stationId } : null;
       if (mood === 'radio') applyMusic();
+    },
+    playRadioJingle() {
+      if (!rig || !loaded) return;
+      const now = rig.context.currentTime;
+      const notes = [349.23, 440, 523.25];
+      notes.forEach((freq, idx) => {
+        if (!rig) return;
+        const start = now + idx * 0.085;
+        const osc = rig.context.createOscillator();
+        const env = rig.context.createGain();
+        osc.type = idx === 2 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        env.gain.setValueAtTime(0.0001, start);
+        env.gain.exponentialRampToValueAtTime(0.065, start + 0.02);
+        env.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+        osc.connect(env).connect(rig.radio);
+        osc.start(start);
+        osc.stop(start + 0.26);
+        osc.onended = () => { osc.disconnect(); env.disconnect(); };
+      });
     },
     setVolume(nextVolume, nextMuted) {
       volume = clamp01(nextVolume);

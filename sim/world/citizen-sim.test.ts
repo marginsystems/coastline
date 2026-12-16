@@ -209,3 +209,25 @@ test('trailing commuter matches moving lead car pace smoothly without slamming t
   }
   assert.ok(minTrailSpeed > 3.5, `expected smooth speed match without full stop, minTrailSpeed=${minTrailSpeed.toFixed(2)}`);
 });
+
+test('wrecked citizen vehicle clears from the active road after grace timeout while keeping persistent memory', () => {
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  const citizen = sim.registry.citizens[3];
+  assert.ok(citizen);
+  const startMin = citizen.schedule.departMin + 1 + citizen.commuteDurationMin * 0.3;
+  stepCitizens(sim, world, startMin, 10, 0.25, [{ x: citizen.homeRoadX, z: citizen.homeRoadZ }, { x: citizen.workRoadX, z: citizen.workRoadZ }]);
+  const target = [...sim.active.values()].find((a) => a.inVehicle);
+  assert.ok(target);
+  const dmg = damageCitizenVehicle(sim, target.id, 300, startMin);
+  assert.equal(dmg?.destroyed, true);
+  assert.equal(target.wrecked, true);
+
+  for (let i = 0; i < 25; i++) {
+    stepCitizens(sim, world, startMin + i * 0.02, 11 + i, 1, [{ x: target.x, z: target.z }], [], 60);
+  }
+  assert.equal(sim.active.has(target.id), false, 'wrecked car must clear off roadway after 20s');
+  const mem = sim.memories.get(target.id);
+  assert.ok(mem && mem.carWreckedUntilMinute > startMin, 'wreck repair cooldown must persist in citizen memory');
+  assert.equal(mem.wreckX, null);
+});

@@ -13,9 +13,11 @@ import { buildPedestrianGeometry } from './pedestrian-mesh.ts';
 import { crowdSampler, GAIT } from './town-gait.ts';
 
 const PEOPLE = {
-  nearMetres: 78,
-  nearLowMetres: 58,
-  driverMetres: 34,
+  nearMetres: 44,
+  nearLowMetres: 32,
+  driverMetres: 20,
+  maxNearSkinned: 10,
+  maxNearDrivers: 4,
   driverShin: -1.15,
   shadowMetres: 54,
   shadowFadeMetres: 6,
@@ -45,6 +47,26 @@ interface Batch {
   readonly attributes: readonly THREE.InstancedBufferAttribute[];
 }
 
+interface QueuedPed extends CoastalPose {
+  seed: number;
+  packed: number;
+  time: number;
+  pace: number;
+  fallen: number;
+  style: CivilianStyle;
+  distanceSquared: number;
+  distance: number;
+  flinch: number;
+  stature: number;
+  shoulders: number;
+  depth: number;
+  elevation: number;
+  placeX: number;
+  placeZ: number;
+  wantNear: boolean;
+  useCrowd: boolean;
+}
+
 function contactTexture(): THREE.DataTexture {
   const size = PEOPLE.contact.size;
   const rgba = new Uint8Array(size * size * 4);
@@ -69,6 +91,32 @@ export function pedestrianDetailEnd(detail: number): number {
 
 export function pedestrianContactEnd(): number {
   return PEOPLE.shadowMetres + PEOPLE.shadowFadeMetres / 2;
+}
+
+export function selectNearCrowdIndices(
+  entries: readonly { readonly distanceSquared: number; readonly driving: boolean; readonly wantNear: boolean }[],
+  count: number,
+  maxTotal: number = PEOPLE.maxNearSkinned,
+  maxDrivers: number = PEOPLE.maxNearDrivers,
+): number[] {
+  const candidates: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (entries[i]?.wantNear) candidates.push(i);
+  }
+  candidates.sort((a, b) => (entries[a]?.distanceSquared ?? 0) - (entries[b]?.distanceSquared ?? 0));
+  const selected: number[] = [];
+  let drivers = 0;
+  for (const idx of candidates) {
+    if (selected.length >= maxTotal) break;
+    const item = entries[idx];
+    if (!item) continue;
+    if (item.driving) {
+      if (drivers >= maxDrivers) continue;
+      drivers++;
+    }
+    selected.push(idx);
+  }
+  return selected;
 }
 
 export function buildPedestrianView(capacity: number) {
@@ -136,6 +184,10 @@ export function buildPedestrianView(capacity: number) {
   const colour = new THREE.Color();
   const complexion = new THREE.Color(PEOPLE.untexturedSkin), denim = new THREE.Color(PEOPLE.untexturedDenim);
   const samplePose = crowdSampler();
+  const queued: QueuedPed[] = [];
+  const nearCandidates: number[] = [];
+  let queuedCount = 0;
+
   const update = (attribute: THREE.InstancedBufferAttribute, count: number): void => {
     attribute.clearUpdateRanges();
     attribute.addUpdateRange(0, count * attribute.itemSize);
@@ -154,55 +206,129 @@ export function buildPedestrianView(capacity: number) {
       frustum.setFromProjectionMatrix(cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       crowd?.begin();
       far.mesh.count = shadow.count = 0;
+      queuedCount = 0;
     },
     add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number, flinch = 0) {
-      const beach = style === 'seated' || style === 'beach';
+      if (queuedCount >= capacity) return;
       const driving = style === 'driver';
       const seated = style === 'seated' || driving;
       const packed = Math.imul(seed + 0x521b, 0x5bd1e995) >>> 0;
       const stature = PEOPLE.poseScale[packed % PEOPLE.poseScale.length] ?? 1;
       const shoulders = PEOPLE.shoulderScale[(packed >>> 3) % PEOPLE.shoulderScale.length] ?? 1;
       const depth = PEOPLE.depths[(packed >>> 11) % PEOPLE.depths.length] ?? 1;
-      const pose = samplePose(ped.stride / stature, packed, pace, seated, time);
-      const bob = seated ? 0 : pose.rise - PEOPLE.strideDrop * pace + PEOPLE.standingRise * (1 - pace);
-      const hip = (seated ? PEOPLE.seatedHip : PEOPLE.uprightHip) + bob;
+      const hip = seated ? PEOPLE.seatedHip : PEOPLE.uprightHip;
       const elevation = ped.y + (driving ? CABIN.hipHeight : (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature);
       const across = driving ? CABIN.wheelX : 0, ahead = driving ? CABIN.hipZ : 0;
       const sine = Math.sin(ped.yaw), cosine = Math.cos(ped.yaw);
       const placeX = ped.x + across * cosine + ahead * sine, placeZ = ped.z - across * sine + ahead * cosine;
       point.set(placeX, elevation, placeZ);
-      const inView = frustum.intersectsSphere(body);
+      if (!frustum.intersectsSphere(body)) return;
       const distance = Math.sqrt(distanceSquared);
-      const sides = pedestrianSides(distance, driving ? PEOPLE.driverMetres : pedestrianDetailEnd(detail));
-      if (!inView) return;
-      if (crowd && sides.near) {
-        crowd.next(packed).pose(ped, packed, style, time, pace, fallen, distance, stature, flinch);
-      } else {
-        turn.setFromAxisAngle(yAxis, ped.yaw);
-        turn.multiply(fall.setFromAxisAngle(xAxis, -fallen * PEOPLE.fall - flinch * 0.18));
-        const size = driving ? CABIN.bodyScale : stature;
-        actor.compose(point.set(placeX, elevation, placeZ), turn, scale.set(shoulders * size, size, depth * size));
-        const batch = far;
-        const index = batch.mesh.count++;
-        batch.mesh.setMatrixAt(index, actor);
-        batch.legs.setXYZW(index, pose.thighL, driving ? PEOPLE.driverShin : pose.shinL, pose.thighR, driving ? PEOPLE.driverShin : pose.shinR);
-        const idle = ped.waiting ? Math.sin(time * 1.15 + seed) * 0.045 : 0;
-        const left = fallen * 0.47 + idle, right = fallen * 0.61 - idle;
-        batch.arms.setXYZW(index, pose.armL + left, pose.elbowL + left, pose.armR + right, pose.elbowR + right);
-        const gaze = ped.waiting ? Math.sin(time * 1.1 + (packed & 63)) * PEOPLE.waitLook : pose.armL * 0.12;
-        batch.look.setXYZW(index, gaze, beach ? 1 : 0, (packed & 255) / 255, (packed >>> 23) / 511);
-        paint(batch.top, index, shirtTint(style, packed));
-        paint(batch.bottom, index, trouserTint(style, packed), style === 'doctor' || style === 'nurse' ? undefined : denim);
-        paint(batch.skin, index, skinTone(packed), complexion);
+      const wantNear = Boolean(crowd) && pedestrianSides(distance, driving ? PEOPLE.driverMetres : pedestrianDetailEnd(detail)).near;
+      let slot = queued[queuedCount];
+      if (!slot) {
+        slot = {
+          x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false,
+          seed: 0, packed: 0, time: 0, pace: 0, fallen: 0, style: 'street',
+          distanceSquared: 0, distance: 0, flinch: 0, stature: 1, shoulders: 1, depth: 1,
+          elevation: 0, placeX: 0, placeZ: 0, wantNear: false, useCrowd: false,
+        };
+        queued[queuedCount] = slot;
       }
-      if (!driving && distance < pedestrianContactEnd()) {
-        const { width, depth: length, lift } = PEOPLE.contact;
-        turn.setFromAxisAngle(yAxis, ped.yaw);
-        scale.set(width * stature, 1, (length + 0.49 * fallen) * stature);
-        shadow.setMatrixAt(shadow.count++, actor.compose(point.set(ped.x, ped.y + lift, ped.z), turn, scale));
-      }
+      slot.x = ped.x;
+      slot.y = ped.y;
+      slot.z = ped.z;
+      slot.yaw = ped.yaw;
+      slot.stride = ped.stride;
+      slot.walking = ped.walking;
+      slot.waiting = ped.waiting;
+      slot.seed = seed;
+      slot.packed = packed;
+      slot.time = time;
+      slot.pace = pace;
+      slot.fallen = fallen;
+      slot.style = style;
+      slot.distanceSquared = distanceSquared;
+      slot.distance = distance;
+      slot.flinch = flinch;
+      slot.stature = stature;
+      slot.shoulders = shoulders;
+      slot.depth = depth;
+      slot.elevation = elevation;
+      slot.placeX = placeX;
+      slot.placeZ = placeZ;
+      slot.wantNear = wantNear;
+      slot.useCrowd = false;
+      queuedCount++;
     },
     finish() {
+      if (crowd && queuedCount > 0) {
+        nearCandidates.length = 0;
+        for (let i = 0; i < queuedCount; i++) {
+          if (queued[i]?.wantNear) nearCandidates.push(i);
+        }
+        for (let i = 1; i < nearCandidates.length; i++) {
+          const key = nearCandidates[i] ?? 0;
+          const keyDist = queued[key]?.distanceSquared ?? 0;
+          let j = i - 1;
+          while (j >= 0 && (queued[nearCandidates[j] ?? 0]?.distanceSquared ?? 0) > keyDist) {
+            nearCandidates[j + 1] = nearCandidates[j] ?? 0;
+            j--;
+          }
+          nearCandidates[j + 1] = key;
+        }
+        let usedTotal = 0;
+        let usedDrivers = 0;
+        for (let i = 0; i < nearCandidates.length; i++) {
+          if (usedTotal >= PEOPLE.maxNearSkinned) break;
+          const slot = queued[nearCandidates[i] ?? 0];
+          if (!slot) continue;
+          if (slot.style === 'driver') {
+            if (usedDrivers >= PEOPLE.maxNearDrivers) continue;
+            usedDrivers++;
+          }
+          slot.useCrowd = true;
+          usedTotal++;
+        }
+      }
+      const contactEnd = pedestrianContactEnd();
+      for (let i = 0; i < queuedCount; i++) {
+        const entry = queued[i];
+        if (!entry) continue;
+        const driving = entry.style === 'driver';
+        if (entry.useCrowd && crowd) {
+          crowd.next(entry.packed).pose(entry, entry.packed, entry.style, entry.time, entry.pace, entry.fallen, entry.distance, entry.stature, entry.flinch);
+        } else if (far.mesh.count < capacity) {
+          const beach = entry.style === 'seated' || entry.style === 'beach';
+          const seated = entry.style === 'seated' || driving;
+          const pose = samplePose(entry.stride / entry.stature, entry.packed, entry.pace, seated, entry.time);
+          const bob = seated ? 0 : pose.rise - PEOPLE.strideDrop * entry.pace + PEOPLE.standingRise * (1 - entry.pace);
+          const elevation = driving
+            ? entry.elevation
+            : entry.y + (((seated ? PEOPLE.seatedHip : PEOPLE.uprightHip) + bob) * (1 - entry.fallen) + PEOPLE.downHip * entry.fallen) * entry.stature;
+          turn.setFromAxisAngle(yAxis, entry.yaw);
+          turn.multiply(fall.setFromAxisAngle(xAxis, -entry.fallen * PEOPLE.fall - entry.flinch * 0.18));
+          const size = driving ? CABIN.bodyScale : entry.stature;
+          actor.compose(point.set(entry.placeX, elevation, entry.placeZ), turn, scale.set(entry.shoulders * size, size, entry.depth * size));
+          const index = far.mesh.count++;
+          far.mesh.setMatrixAt(index, actor);
+          far.legs.setXYZW(index, pose.thighL, driving ? PEOPLE.driverShin : pose.shinL, pose.thighR, driving ? PEOPLE.driverShin : pose.shinR);
+          const idle = entry.waiting ? Math.sin(entry.time * 1.15 + entry.seed) * 0.045 : 0;
+          const left = entry.fallen * 0.47 + idle, right = entry.fallen * 0.61 - idle;
+          far.arms.setXYZW(index, pose.armL + left, pose.elbowL + left, pose.armR + right, pose.elbowR + right);
+          const gaze = entry.waiting ? Math.sin(entry.time * 1.1 + (entry.packed & 63)) * PEOPLE.waitLook : pose.armL * 0.12;
+          far.look.setXYZW(index, gaze, beach ? 1 : 0, (entry.packed & 255) / 255, (entry.packed >>> 23) / 511);
+          paint(far.top, index, shirtTint(entry.style, entry.packed));
+          paint(far.bottom, index, trouserTint(entry.style, entry.packed), entry.style === 'doctor' || entry.style === 'nurse' ? undefined : denim);
+          paint(far.skin, index, skinTone(entry.packed), complexion);
+        }
+        if (!driving && entry.distance < contactEnd && shadow.count < capacity) {
+          const { width, depth: length, lift } = PEOPLE.contact;
+          turn.setFromAxisAngle(yAxis, entry.yaw);
+          scale.set(width * entry.stature, 1, (length + 0.49 * entry.fallen) * entry.stature);
+          shadow.setMatrixAt(shadow.count++, actor.compose(point.set(entry.x, entry.y + lift, entry.z), turn, scale));
+        }
+      }
       crowd?.finish();
       far.mesh.visible = far.mesh.count > 0;
       if (far.mesh.visible) for (const attribute of far.attributes) update(attribute, far.mesh.count);

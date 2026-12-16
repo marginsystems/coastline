@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CitizenVehicleBridge } from '../sim/citizen-contacts.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import type { CitizenObstacle } from '../sim/world/citizen-sim.ts';
 import { WORLD_CLOCK, type WorldTime } from '../sim/world/world-clock.ts';
@@ -29,6 +30,7 @@ export interface LivingCityDeps {
   readonly atmosphere: AtmosphereController;
   readonly net: NetSession;
   readonly audio: LivingCityAudio;
+  readonly sim?: { readonly citizenBridge: CitizenVehicleBridge };
 }
 
 export interface LivingCityFrame {
@@ -88,7 +90,7 @@ export function computeHornSpatial(
 }
 
 export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession {
-  const { openWorld, stage, hudRoot, atmosphere, net, audio } = deps;
+  const { openWorld, stage, hudRoot, atmosphere, net, audio, sim } = deps;
   const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object));
   stage.scene.add(activity.group);
   openWorld.setParkedCarFilter?.((lotIndex) => activity.isLotCarParked(lotIndex));
@@ -97,12 +99,36 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   let latestElapsed = 0;
   let latestTotalMinutes: number = WORLD_CLOCK.defaultStartMinutes;
 
+  const syncBridgeColliders = (): void => {
+    if (!sim) return;
+    activity.collectColliders(sim.citizenBridge.colliders);
+  };
+
+  if (sim) {
+    sim.citizenBridge.onImpact = (impact) => {
+      const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes);
+      if (!report) return;
+      audio.play('impact', Math.min(0.45, 0.16 + impact.closingSpeed * 0.018));
+      if (net.state === 'online') {
+        net.sendEvent({
+          k: 'cit',
+          id: report.citizenId,
+          d: report.delayMinutes,
+          st: report.stressHit,
+          ag: report.aggressionHit,
+          dmg: report.damage,
+        });
+      }
+    };
+  }
+
   net.onWorld((baseline) => {
     if (baseline.clock) atmosphere.setClockAnchor(baseline.clock);
   });
   net.onCitizens((packet) => {
     activity.setOnline(true);
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
+    syncBridgeColliders();
   });
 
   const obstacles: CitizenObstacle[] = [];
@@ -118,13 +144,13 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       activity.setDaylight(frame.daylight);
 
       obstacles.length = 0;
-      obstacles.push({ x: frame.heroX, z: frame.heroZ, radius: frame.isDriving ? 2.6 : 1.1 });
+      obstacles.push({ x: frame.heroX, z: frame.heroZ, radius: frame.isDriving ? 1.15 : 0.75 });
       for (const remote of frame.remotes) {
-        obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 2.6 : 1.1 });
+        obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 1.15 : 0.75 });
       }
       for (const car of openWorld.activity.trafficCars) {
-        if ((car.x - frame.focusX) ** 2 + (car.z - frame.focusZ) ** 2 < 260 * 260) {
-          obstacles.push({ x: car.x, z: car.z, radius: 2.3 });
+        if ((car.x - frame.focusX) ** 2 + (car.z - frame.focusZ) ** 2 < 220 * 220) {
+          obstacles.push({ x: car.x, z: car.z, radius: 1.15 });
         }
       }
 
@@ -137,28 +163,12 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         obstacles,
         WORLD_CLOCK.defaultScale,
       );
+      syncBridgeColliders();
 
       for (const evt of events) {
         if (evt.kind !== 'honk') continue;
         const spatial = computeHornSpatial(evt.x, evt.z, frame.focusX, frame.focusZ, frame.rightX, frame.rightZ, evt.aggressive);
         if (spatial) audio.play('horn', spatial.volume, spatial.rate, spatial.pan);
-      }
-
-      if (frame.isDriving) {
-        const bump = activity.checkPlayerBump(frame.heroX, frame.heroZ, frame.heroSpeed, frame.worldTime.totalMinutes);
-        if (bump) {
-          audio.play('impact', 0.22);
-          if (isOnline) {
-            net.sendEvent({
-              k: 'cit',
-              id: bump.citizenId,
-              d: bump.delayMinutes,
-              st: bump.stressHit,
-              ag: bump.aggressionHit,
-              dmg: bump.damage,
-            });
-          }
-        }
       }
 
       if (activity.shouldRefreshDriveways(frame.dt)) {
@@ -197,6 +207,10 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       return { x: hit.x, y: hit.y, z: hit.z, destroyed: hit.destroyed, damage };
     },
     dispose() {
+      if (sim) {
+        sim.citizenBridge.colliders.length = 0;
+        sim.citizenBridge.onImpact = undefined;
+      }
       openWorld.setParkedCarFilter?.(null);
       stage.scene.remove(activity.group);
       activity.dispose();
