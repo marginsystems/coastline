@@ -143,9 +143,9 @@ export async function buildOpenWorldVenueAsync(
   await step(0.80, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
   await maybeYield();
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, []);
   await maybeYield();
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors, { ambientSedans: false });
+  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false, legacyPedestrians: false });
   await lighting;
   if (neonLighting) await neonLighting;
   await maybeYield();

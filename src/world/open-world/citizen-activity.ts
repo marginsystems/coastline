@@ -1,11 +1,5 @@
 import * as THREE from 'three';
 import {
-  createRemoteInterpTrack,
-  stepRemoteInterp,
-  type RemoteInterpSample,
-  type RemoteInterpTrack,
-} from '../../../net/remote-interp.ts';
-import {
   computeCitizenCrashDamage,
   type CitizenVehicleCollider,
 } from '../../../sim/citizen-contacts.ts';
@@ -25,27 +19,43 @@ import {
   type CitizenSimEvent,
 } from '../../../sim/world/citizen-sim.ts';
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
+import {
+  collectParkedDestinationCars,
+  type ParkedDestinationCar,
+  type PhaseCarHint,
+} from '../../../sim/world/citizen-steps.ts';
 import type { CitizenPhaseKind } from '../../../sim/world/citizens.ts';
 import {
   decodeCitizenSnapshot,
-  phaseActivityLabel,
-  type DecodedCitizenSnap,
 } from '../../../sim/world/citizen-sync.ts';
 import type { CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
 import { WORLD_CLOCK } from '../../../sim/world/world-clock.ts';
-import type { World } from '../../../sim/world/world.ts';
+import { beachHeightAt, surfaceAt, type World } from '../../../sim/world/world.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import { CLOCK_HUD, type NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
+import {
+  spawnEvictedCitizenDriver,
+  stepEvictedCitizenDrivers,
+  stepRemoteCitizenRenders,
+  upsertRemoteCitizenRender,
+  type EvictedCitizenDriver,
+  type EvictedDriverConfig,
+  type RemoteCitizenRender,
+} from './citizen-remote-views.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
-  capacity: CITIZEN_SIM.maxActiveVehicles + 8,
-  driverReach: 125,
+  capacity: 260,
+  driverReach: 135,
+  walkerReach: 165,
+  indoorRenderReach: 52,
+  parkedCarReach: 195,
+  parkedColliderReach: 75,
   remoteBlendRate: 11,
   remoteSnapDistSq: 400,
   remoteStaleSeconds: 3.5,
@@ -67,43 +77,6 @@ export interface CitizenTrafficCar {
   readonly yaw: number;
   readonly speed: number;
   readonly wrecked: boolean;
-}
-
-interface RemoteCitizenRender {
-  readonly id: number;
-  readonly track: RemoteInterpTrack;
-  sample: RemoteInterpSample;
-  seq: number;
-  phase: CitizenPhaseKind;
-  x: number;
-  z: number;
-  yaw: number;
-  speed: number;
-  renderSpeed: number;
-  paint: number;
-  inVehicle: boolean;
-  braking: boolean;
-  wrecked: boolean;
-  walking: boolean;
-  stride: number;
-  moodTag: CitizenMoodTag;
-  energy: number;
-  stress: number;
-  aggression: number;
-  delayMinutes: number;
-  activityLabel: string;
-  lastSeenElapsed: number;
-}
-
-interface EvictedCitizenDriver {
-  readonly id: number;
-  readonly seed: number;
-  x: number;
-  z: number;
-  yaw: number;
-  stride: number;
-  age: number;
-  walking: boolean;
 }
 
 export interface CitizenInterruptReport {
@@ -198,6 +171,8 @@ export function buildCitizenActivity(
   const remoteVehicleIds = new Set<number>();
   const presentIds = new Set<number>();
   const vehicleViews: FleetCar[] = [];
+  const parkedCars: ParkedDestinationCar[] = [];
+  const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
   const evictedDrivers = new Map<number, EvictedCitizenDriver>();
   const knownWrecked = new Set<number>();
@@ -208,6 +183,51 @@ export function buildCitizenActivity(
   let remoteMinute = WORLD_CLOCK.defaultStartMinutes;
   let hasRemoteMinute = false;
   let drivewayTimer = 0;
+  let lastObserverX = 0;
+  let lastObserverZ = 0;
+  let hasObserver = false;
+
+  const refreshParkedDestinationCars = (obsX: number, obsZ: number, minutes: number): void => {
+    liveHints.clear();
+    if (online) {
+      for (const r of remotes.values()) {
+        liveHints.set(r.id, r);
+      }
+      collectParkedDestinationCars(
+        sim.registry,
+        obsX,
+        obsZ,
+        CITIZEN_VIEW.parkedCarReach,
+        minutes,
+        remoteVehicleIds,
+        liveHints,
+        undefined,
+        parkedCars,
+      );
+      return;
+    }
+    for (const a of sim.active.values()) {
+      liveHints.set(a.id, a);
+    }
+    collectParkedDestinationCars(
+      sim.registry,
+      obsX,
+      obsZ,
+      CITIZEN_VIEW.parkedCarReach,
+      minutes,
+      sim.activeVehicleIds,
+      liveHints,
+      sim.memories,
+      parkedCars,
+    );
+  };
+
+  const walkerGroundY = (px: number, pz: number): number => {
+    const surf = surfaceAt(world, px, pz);
+    if (surf === 'sand') return beachHeightAt(world, px, pz);
+    if (surf === 'road') return 0.02;
+    return 0.16;
+  };
 
   if (typeof document !== 'undefined') {
     void whenBootSettled()
@@ -224,88 +244,17 @@ export function buildCitizenActivity(
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
   }
 
-  const spawnEvictedDriver = (id: number, x: number, z: number, yaw: number): void => {
-    if (evictedDrivers.has(id)) return;
-    const profile = sim.registry.citizens[id];
-    const seed = profile ? profile.seed : id;
-    const sine = Math.sin(yaw);
-    const cosine = Math.cos(yaw);
-    evictedDrivers.set(id, {
-      id,
-      seed,
-      x: x + cosine * CITIZEN_VIEW.evictedKerbSide + sine * CITIZEN_VIEW.evictedStepBack,
-      z: z - sine * CITIZEN_VIEW.evictedKerbSide + cosine * CITIZEN_VIEW.evictedStepBack,
-      yaw: yaw + Math.PI,
-      stride: 0,
-      age: 0,
-      walking: false,
-    });
+  const evCfg: EvictedDriverConfig = {
+    kerbSide: CITIZEN_VIEW.evictedKerbSide,
+    stepBack: CITIZEN_VIEW.evictedStepBack,
+    pauseSeconds: CITIZEN_VIEW.evictedPauseSeconds,
+    walkSpeed: CITIZEN_VIEW.evictedWalkSpeed,
+    walkSeconds: CITIZEN_VIEW.evictedWalkSeconds,
+    lifetimeSeconds: CITIZEN_VIEW.evictedLifetimeSeconds,
   };
 
-  const upsertRemote = (snap: DecodedCitizenSnap, elapsed: number): void => {
-    const existing = remotes.get(snap.id);
-    const recvTimeMs = elapsed * 1000;
-    const speed = snap.wrecked ? 0 : snap.speed;
-    const driving = snap.inVehicle && !snap.wrecked;
-    if (snap.wrecked && snap.inVehicle && !knownWrecked.has(snap.id)) {
-      knownWrecked.add(snap.id);
-      spawnEvictedDriver(snap.id, snap.x, snap.z, snap.yaw);
-    } else if (!snap.wrecked) {
-      knownWrecked.delete(snap.id);
-      evictedDrivers.delete(snap.id);
-    }
-    if (!existing) {
-      const sample: RemoteInterpSample = {
-        x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
-        seq: 1, serverTimeMs: 0, recvTimeMs,
-      };
-      remotes.set(snap.id, {
-        id: snap.id,
-        track: createRemoteInterpTrack(sample),
-        sample,
-        seq: 1,
-        phase: snap.phase,
-        x: snap.x,
-        z: snap.z,
-        yaw: snap.yaw,
-        speed,
-        renderSpeed: speed,
-        paint: snap.paint,
-        inVehicle: snap.inVehicle,
-        braking: snap.braking,
-        wrecked: snap.wrecked,
-        walking: snap.walking,
-        stride: 0,
-        moodTag: snap.moodTag,
-        energy: snap.energy,
-        stress: snap.stress,
-        aggression: snap.aggression,
-        delayMinutes: snap.delayMinutes,
-        activityLabel: phaseActivityLabel(snap.phase),
-        lastSeenElapsed: elapsed,
-      });
-      return;
-    }
-    const nextSeq = existing.seq + 1;
-    existing.seq = nextSeq;
-    existing.sample = {
-      x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
-      seq: nextSeq, serverTimeMs: 0, recvTimeMs,
-    };
-    existing.phase = snap.phase;
-    existing.speed = speed;
-    existing.paint = snap.paint;
-    existing.inVehicle = snap.inVehicle;
-    existing.braking = snap.braking;
-    existing.wrecked = snap.wrecked;
-    existing.walking = snap.walking;
-    existing.moodTag = snap.moodTag;
-    existing.energy = snap.energy;
-    existing.stress = snap.stress;
-    existing.aggression = snap.aggression;
-    existing.delayMinutes = snap.delayMinutes;
-    existing.activityLabel = phaseActivityLabel(snap.phase);
-    existing.lastSeenElapsed = elapsed;
+  const spawnEvictedDriver = (id: number, x: number, z: number, yaw: number): void => {
+    spawnEvictedCitizenDriver(evictedDrivers, sim.registry, evCfg, id, x, z, yaw);
   };
 
   const applyImpact = (citizenId: number, closingSpeed: number, totalMinutes: number): CitizenInterruptReport | null => {
@@ -369,12 +318,13 @@ export function buildCitizenActivity(
         const snap = decodeCitizenSnapshot(tuple);
         if (!snap) continue;
         presentIds.add(snap.id);
-        upsertRemote(snap, elapsed);
+        upsertRemoteCitizenRender(remotes, knownWrecked, evictedDrivers, sim.registry, evCfg, snap, elapsed);
         if (snap.inVehicle) remoteVehicleIds.add(snap.id);
       }
       for (const id of remotes.keys()) {
         if (!presentIds.has(id)) remotes.delete(id);
       }
+      if (hasObserver) refreshParkedDestinationCars(lastObserverX, lastObserverZ, remoteMinute);
     },
     isLotCarParked(lotIndex) {
       if (online) {
@@ -385,43 +335,19 @@ export function buildCitizenActivity(
       return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
     },
     step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale) {
+      lastObserverX = observerX;
+      lastObserverZ = observerZ;
+      hasObserver = true;
       for (const [id, cd] of bumpCooldowns) {
         const next = cd - dt;
         if (next <= 0) bumpCooldowns.delete(id);
         else bumpCooldowns.set(id, next);
       }
-      for (const [id, ev] of evictedDrivers) {
-        ev.age += dt;
-        if (ev.age >= CITIZEN_VIEW.evictedLifetimeSeconds) {
-          evictedDrivers.delete(id);
-          continue;
-        }
-        if (ev.age > CITIZEN_VIEW.evictedPauseSeconds && ev.age < CITIZEN_VIEW.evictedWalkSeconds) {
-          const stepDist = CITIZEN_VIEW.evictedWalkSpeed * dt;
-          ev.x += Math.sin(ev.yaw) * stepDist;
-          ev.z += Math.cos(ev.yaw) * stepDist;
-          ev.stride += stepDist;
-          ev.walking = true;
-        } else {
-          ev.walking = false;
-        }
-      }
+      stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt);
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
-        const nowMs = elapsed * 1000;
-        for (const [id, r] of remotes) {
-          if (elapsed - r.lastSeenElapsed > CITIZEN_VIEW.remoteStaleSeconds) {
-            remotes.delete(id);
-            remoteVehicleIds.delete(id);
-            continue;
-          }
-          const out = stepRemoteInterp(r.track, r.sample, nowMs, dt, 0);
-          r.x = out.x;
-          r.z = out.z;
-          r.yaw = out.yaw;
-          r.renderSpeed = r.wrecked ? 0 : Math.hypot(out.vx, out.vz);
-          if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
-        }
+        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt);
+        refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
         return [];
       }
       const events = stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
@@ -431,6 +357,7 @@ export function buildCitizenActivity(
           spawnEvictedDriver(agent.id, agent.x, agent.z, agent.yaw);
         }
       }
+      refreshParkedDestinationCars(observerX, observerZ, totalMinutes);
       return events;
     },
     draw(x, z, seconds, camera, exhaust) {
@@ -440,6 +367,7 @@ export function buildCitizenActivity(
       if (online) {
         for (const r of remotes.values()) {
           if (!r.inVehicle || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
+          if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
           vehicleViews.push({
             x: r.x, y: 0, z: r.z, yaw: r.yaw, pitch: 0, paint: r.paint,
             strobe: false, dim: r.wrecked, charred: r.wrecked, braking: r.braking,
@@ -449,6 +377,7 @@ export function buildCitizenActivity(
       } else {
         for (const agent of sim.active.values()) {
           if (!agent.inVehicle || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
+          if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
           vehicleViews.push({
             x: agent.x, y: 0, z: agent.z, yaw: agent.yaw, pitch: 0, paint: agent.profile.paint,
             strobe: false, dim: agent.wrecked, charred: agent.wrecked, braking: agent.braking,
@@ -456,16 +385,23 @@ export function buildCitizenActivity(
           });
         }
       }
+      const parkMaxSq = CITIZEN_VIEW.parkedCarReach * CITIZEN_VIEW.parkedCarReach;
+      for (const p of parkedCars) {
+        if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
+        if ((p.x - x) ** 2 + (p.z - z) ** 2 > parkMaxSq) continue;
+        vehicleViews.push({
+          x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: 0, paint: p.paint,
+          strobe: false, dim: true, charred: false, braking: false,
+        });
+      }
       fleet.update(vehicleViews, seconds, camera, exhaust);
     },
     offerWalkers(offer, keyOffset, focusX, focusZ) {
-      let driverSlot = 0;
-      let walkerSlot = 0;
-      const maxDrivers = CITIZEN_VIEW.capacity;
-      const maxWalkers = CITIZEN_SIM.maxActiveWalkers + 8;
-      const reachSq = CITIZEN_VIEW.driverReach * CITIZEN_VIEW.driverReach;
-      const withinReach = (px: number, pz: number): boolean =>
-        focusX === undefined || focusZ === undefined || (px - focusX) ** 2 + (pz - focusZ) ** 2 <= reachSq;
+      const driverReachSq = CITIZEN_VIEW.driverReach * CITIZEN_VIEW.driverReach;
+      const walkerReachSq = CITIZEN_VIEW.walkerReach * CITIZEN_VIEW.walkerReach;
+      const indoorReachSq = CITIZEN_VIEW.indoorRenderReach * CITIZEN_VIEW.indoorRenderReach;
+      const distSqToFocus = (px: number, pz: number): number =>
+        focusX === undefined || focusZ === undefined ? 0 : (px - focusX) ** 2 + (pz - focusZ) ** 2;
       const emit = (
         id: number,
         phase: CitizenPhaseKind,
@@ -477,11 +413,13 @@ export function buildCitizenActivity(
         inVehicle: boolean,
         wrecked: boolean,
       ): void => {
-        if (!withinReach(x, z)) return;
+        if (phase === 'sleeping') return;
+        const d2 = distSqToFocus(x, z);
         const profile = sim.registry.citizens[id];
         const seed = profile ? profile.seed : id;
+        const slotKey = keyOffset + id;
         if (inVehicle) {
-          if (wrecked || driverSlot >= maxDrivers) return;
+          if (wrecked || d2 > driverReachSq) return;
           poseScratch.x = x;
           poseScratch.y = 0;
           poseScratch.z = z;
@@ -489,20 +427,34 @@ export function buildCitizenActivity(
           poseScratch.stride = 0;
           poseScratch.walking = false;
           poseScratch.waiting = false;
-          offer(poseScratch, seed, 'driver', keyOffset + driverSlot);
-          driverSlot++;
+          offer(poseScratch, seed, 'driver', slotKey);
           return;
         }
-        if (isIndoorPhase(phase) || walkerSlot >= maxWalkers) return;
+        if (isIndoorPhase(phase)) {
+          if (d2 > indoorReachSq) return;
+          const floorY = phase === 'at-home'
+            ? (profile ? profile.homeFloorY : 0.12)
+            : (profile ? profile.workFloorY : 0.06);
+          const role = phase === 'at-work' && profile ? profile.workRole : 'street';
+          poseScratch.x = x;
+          poseScratch.y = floorY;
+          poseScratch.z = z;
+          poseScratch.yaw = yaw;
+          poseScratch.stride = 0;
+          poseScratch.walking = false;
+          poseScratch.waiting = true;
+          offer(poseScratch, seed, role, slotKey);
+          return;
+        }
+        if (d2 > walkerReachSq) return;
         poseScratch.x = x;
-        poseScratch.y = 0.16;
+        poseScratch.y = walkerGroundY(x, z);
         poseScratch.z = z;
         poseScratch.yaw = yaw;
         poseScratch.stride = stride;
         poseScratch.walking = walking;
         poseScratch.waiting = !walking;
-        offer(poseScratch, seed, 'street', keyOffset + maxDrivers + walkerSlot);
-        walkerSlot++;
+        offer(poseScratch, seed, 'street', slotKey);
       };
       if (online) {
         for (const r of remotes.values()) {
@@ -513,17 +465,19 @@ export function buildCitizenActivity(
           emit(agent.id, agent.phase, agent.x, agent.z, agent.yaw, agent.stride, agent.walking, agent.inVehicle, agent.wrecked);
         }
       }
+      let evIdx = 0;
+      const evBase = keyOffset + sim.registry.citizens.length;
       for (const ev of evictedDrivers.values()) {
-        if (walkerSlot >= maxWalkers || !withinReach(ev.x, ev.z)) continue;
+        if (distSqToFocus(ev.x, ev.z) > walkerReachSq) continue;
         poseScratch.x = ev.x;
-        poseScratch.y = 0.16;
+        poseScratch.y = walkerGroundY(ev.x, ev.z);
         poseScratch.z = ev.z;
         poseScratch.yaw = ev.yaw;
         poseScratch.stride = ev.stride;
         poseScratch.walking = ev.walking;
         poseScratch.waiting = !ev.walking;
-        offer(poseScratch, ev.seed, 'street', keyOffset + maxDrivers + walkerSlot);
-        walkerSlot++;
+        offer(poseScratch, ev.seed, 'street', evBase + evIdx);
+        evIdx++;
       }
     },
     collectTraffic(out) {
@@ -570,6 +524,13 @@ export function buildCitizenActivity(
           write(agent.id, agent.x, agent.z, agent.yaw, agent.speed, agent.wrecked);
         }
       }
+      if (hasObserver) {
+        const colReachSq = CITIZEN_VIEW.parkedColliderReach * CITIZEN_VIEW.parkedColliderReach;
+        for (const p of parkedCars) {
+          if ((p.x - lastObserverX) ** 2 + (p.z - lastObserverZ) ** 2 > colReachSq) continue;
+          write(p.citizenId, p.x, p.z, p.yaw, 0, false);
+        }
+      }
       out.length = count;
     },
     checkFootHits(actors) {
@@ -614,7 +575,7 @@ export function buildCitizenActivity(
       let best: NearbyCitizenHudInfo | null = null;
       if (online) {
         for (const r of remotes.values()) {
-          if (isIndoorPhase(r.phase)) continue;
+          if (r.phase === 'sleeping') continue;
           const dx = r.x - x;
           const dz = r.z - z;
           const d2 = dx * dx + dz * dz;
@@ -633,7 +594,7 @@ export function buildCitizenActivity(
         return best;
       }
       for (const a of sim.active.values()) {
-        if (isIndoorPhase(a.phase)) continue;
+        if (a.phase === 'sleeping') continue;
         const dx = a.x - x;
         const dz = a.z - z;
         const d2 = dx * dx + dz * dz;

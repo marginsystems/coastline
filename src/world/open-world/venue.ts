@@ -703,7 +703,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   };
   return {
     venue, world, activity,
-    visitorKeyOffset: coastPeople.maxVisitors + latigo.maxVisitors,
+    visitorKeyOffset: 0,
     setParkedCarFilter: (predicate) => residences.setParkedCarFilter(predicate),
     refreshParkedCars: (x, z) => residences.refreshParkedCars(x, z),
     storefrontRainRoofs: storefronts.rainRoofs,
@@ -711,10 +711,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     shatterInteriorGlass: (x, y, z, yaw, width, height, nx, nz) => interiors.spawnGlassShatter(x, y, z, yaw, width, height, nx, nz),
-    visitors(x, z, seconds, detail, offer) {
-      coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);
-      latigo.visit(x, z, seconds, detail, offer, coastPeople.maxVisitors);
-    },
+    visitors() {},
     daylight: () => lightingDay,
     gullCall: (seconds, x, z, rightX, rightZ) => coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain),
     weather(seconds, forcedRain, sunset = 0, night = 0, minuteOfDay?: number, isWeekday = true) {
@@ -772,8 +769,8 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const lamps = buildLamps(world);
   const hydrants = buildHydrants(world);
   const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, coastPeople.towels);
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors, { ambientSedans: false });
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, []);
+  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false, legacyPedestrians: false });
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,

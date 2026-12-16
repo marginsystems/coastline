@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeCitizenTuple } from '../../../sim/world/citizen-sync.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { townCrossings } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { buildCitizenActivity, selectNearestCitizenHud, type CitizenTrafficCar } from './citizen-activity.ts';
+import { buildTownActivity } from './town-activity.ts';
 
 test('selectNearestCitizenHud picks closest citizen inside inspect radius and returns null outside', () => {
   const candidates = [
@@ -16,7 +18,7 @@ test('selectNearestCitizenHud picks closest citizen inside inspect radius and re
   assert.equal(selectNearestCitizenHud(candidates, 100, 100, 22), null);
 });
 
-test('citizen activity emits seated drivers for moving cars, street walkers for lunch breaks, and unified traffic snapshots', () => {
+test('citizen activity emits seated drivers, street walkers, nearby indoor citizens, and unified traffic snapshots', () => {
   const world = buildWorld(MALIBU);
   const activity = buildCitizenActivity(world, async () => {});
   activity.setOnline(true);
@@ -35,16 +37,25 @@ test('citizen activity emits seated drivers for moving cars, street walkers for 
     paint: 0xe9e8e3, moodTag: 'calm', energy: 85, stress: 12, aggression: 14,
     inVehicle: false, braking: false, wrecked: false, walking: false, delayMinutes: 0,
   });
-  activity.applyServerSnapshot(740, [driverTuple, lunchTuple, indoorTuple], 10);
+  const sleepingTuple = encodeCitizenTuple({
+    id: 4, phase: 'sleeping', x: 15, z: 15, yaw: 0, speed: 0,
+    paint: 0xe9e8e3, moodTag: 'calm', energy: 85, stress: 12, aggression: 14,
+    inVehicle: false, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(740, [driverTuple, lunchTuple, indoorTuple, sleepingTuple], 10);
 
-  const offered: { style: string; key: number }[] = [];
-  activity.offerWalkers((_pose, _seed, style, key) => {
-    offered.push({ style, key });
+  const offered: { style: string; key: number; y: number }[] = [];
+  activity.offerWalkers((pose, _seed, style, key) => {
+    offered.push({ style, key, y: pose.y });
   }, 100, 10, 12);
 
   assert.equal(offered.filter((o) => o.style === 'driver').length, 1);
-  assert.equal(offered.filter((o) => o.style === 'street').length, 1);
-  assert.equal(offered.length, 2);
+  assert.equal(offered.filter((o) => o.style !== 'driver').length, 2);
+  assert.equal(offered.length, 3);
+  const indoorOffered = offered.find((o) => o.key === 103);
+  assert.ok(indoorOffered, 'nearby indoor worker must render with stable citizen id key');
+  assert.equal(indoorOffered.style, activity.sim.registry.citizens[3]?.workRole);
+  assert.ok(!offered.some((o) => o.key === 104), 'sleeping resident stays hidden');
 
   const traffic: CitizenTrafficCar[] = [];
   activity.collectTraffic(traffic);
@@ -59,7 +70,7 @@ test('citizen activity emits seated drivers for moving cars, street walkers for 
   assert.equal(hits[0]?.speed, hits[1]?.speed);
 
   const hudAtIndoor = activity.nearestHudInfo(30, 30);
-  assert.equal(hudAtIndoor?.activity === 'At work', false);
+  assert.equal(hudAtIndoor?.activity, 'At work');
   assert.equal(activity.checkPlayerBump(30, 30, 8, 740), null);
 
   activity.dispose();
@@ -130,5 +141,32 @@ test('mild vehicle impacts do not damage citizen cars and newly wrecked cars spa
   activity.offerWalkers((_pose, _seed, style) => offered.push({ style }), 100, 20, 20);
   assert.equal(offered.filter((o) => o.style === 'driver').length, 0);
   assert.equal(offered.filter((o) => o.style === 'street').length, 1, 'wrecked car must spawn an evicted driver walking away');
+  activity.dispose();
+});
+
+test('buildTownActivity disables legacy crosswalk and garden crowds when legacyPedestrians is false', () => {
+  const world = buildWorld(MALIBU);
+  const crossings = townCrossings(world);
+  const activity = buildTownActivity(world, crossings, async () => {}, 0, {
+    ambientSedans: false,
+    legacyPedestrians: false,
+  });
+  assert.equal(activity.pedestrians.length, 0);
+  activity.dispose();
+});
+
+test('parked commuter cars register solid nearby colliders without duplicating active drivers', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  const worker = activity.sim.registry.citizens[0];
+  assert.ok(worker);
+  const workMin = worker.schedule.departMin + worker.commuteDurationMin + 45;
+  activity.step(workMin, 100, 0.25, worker.workPark.x, worker.workPark.z, [], 60);
+
+  const colliders: { readonly id: number; x: number; z: number; yaw: number; vx: number; vz: number; speed: number; wrecked: boolean }[] = [];
+  activity.collectColliders(colliders);
+  const workerColliders = colliders.filter((c) => c.id === worker.id);
+  assert.equal(workerColliders.length, 1, 'parked car must register exactly one collider without duplicating');
+  assert.equal(workerColliders[0]?.speed, 0);
   activity.dispose();
 });

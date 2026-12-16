@@ -1,24 +1,46 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCitizenMemory, recordCitizenInterruption } from './citizen-mood.ts';
-import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
+import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, isWorkDay, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const registry = buildCitizenWorld(world);
 
-test('buildCitizenWorld populates Malibu residences with real homes, jobs, and routes', () => {
-  assert.ok(registry.citizens.length >= world.houseLots.length);
+test('buildCitizenWorld populates exact 1-to-1 889 Malibu residences with real homes, jobs, parking, and routes', () => {
+  assert.equal(registry.citizens.length, world.houseLots.length);
+  assert.equal(registry.citizens.length, 889);
   assert.ok(registry.routes.length > 20);
+  assert.ok(registry.parkingStalls.length > 800);
   const sample = registry.citizens[0];
   assert.ok(sample);
   assert.ok(sample.name.includes(' '));
   assert.ok(sample.commuteDurationMin >= 4);
+  assert.ok(sample.workPark.id >= 0);
+  const stroller = registry.citizens.find((c) => c.schedule.hasWeekendTrip);
+  assert.ok(stroller && stroller.leisureLoop.totalLength > 30);
+
+  const weekdayOffCount = registry.citizens.filter((c) => !isWorkDay(c.schedule, 0) || !isWorkDay(c.schedule, 2)).length;
+  assert.ok(weekdayOffCount >= 80, `expected rotating weekday days off, got ${weekdayOffCount}`);
+  const hospitalStaff = registry.citizens.filter((c) => c.workRole === 'doctor' || c.workRole === 'nurse');
+  assert.equal(hospitalStaff.length, world.hospitals.size * 3);
+
+  const uniqueStalls = new Set<number>();
+  let expectedAssigned = 0;
+  for (const c of registry.citizens) {
+    uniqueStalls.add(c.workPark.id);
+    expectedAssigned++;
+    if (c.schedule.hasWeekendTrip) {
+      uniqueStalls.add(c.leisurePark.id);
+      expectedAssigned++;
+    }
+  }
+  assert.equal(uniqueStalls.size, expectedAssigned, 'every assigned work and leisure stall must be globally unique');
 });
 
 test('citizens commute Mon-Fri and stay home or relax on Sat-Sun', () => {
-  const citizen = registry.citizens[0];
+  const citizen = registry.citizens.find((c) => isWorkDay(c.schedule, 0) && !isWorkDay(c.schedule, 5));
   assert.ok(citizen);
   const sch = citizen.schedule;
 
@@ -52,7 +74,7 @@ test('citizens commute Mon-Fri and stay home or relax on Sat-Sun', () => {
 });
 
 test('space-time candidate query finds approaching commuters around an observer without scanning all citizens', () => {
-  const citizen = registry.citizens[10];
+  const citizen = registry.citizens.find((c) => c.id >= 10 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
   const approachTime = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.85;
   const nearHome = queryNearbyCitizenCandidates(
@@ -66,7 +88,7 @@ test('space-time candidate query finds approaching commuters around an observer 
 });
 
 test('delayed citizen shifts arrival time later and remains queryable', () => {
-  const citizen = registry.citizens[5];
+  const citizen = registry.citizens.find((c) => c.id >= 5 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
   const mem = createCitizenMemory(citizen.schedule.workEndMin);
   recordCitizenInterruption(mem, 120, 15, 18, citizen.schedule.workEndMin, true);
@@ -83,6 +105,11 @@ test('delayed citizen shifts arrival time later and remains queryable', () => {
   assert.equal(wreckedMidday.x, 123);
   assert.equal(wreckedMidday.z, 456);
   assert.equal(wreckedMidday.carAtHome, false);
+
+  mem.wreckX = null;
+  mem.wreckZ = null;
+  const wreckedBedtime = evaluateCitizen(registry, citizen.id, 23 * 60 + 50, mem);
+  assert.equal(wreckedBedtime.phase, 'sleeping');
 });
 
 test('sampleRoutePose stays continuous across every road corner vertex with zero sideways teleport', () => {

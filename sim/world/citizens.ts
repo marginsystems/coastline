@@ -3,22 +3,38 @@ import { clamp, lerp, mod } from '../math.ts';
 import { createRng } from '../rng.ts';
 import { advanceCitizenMood, type CitizenMemory } from './citizen-mood.ts';
 import {
+  assignParkingStall,
+  buildLeisureStrollLoop,
+  buildParkingIndex,
+  type ParkingStall,
+  type StrollLoop,
+} from './citizen-parking.ts';
+import {
   evaluateCitizenState,
   pickCitizenSchedule,
   placeLunchSpot,
   type CitizenSchedule,
   type LunchAnchor,
 } from './citizen-schedule.ts';
+import {
+  buildDoorExitPoint,
+  collectWorkplaceSites,
+  computeHomeAnchor,
+  type CitizenWorkRole,
+} from './citizen-workplaces.ts';
 import { buildGraph, findRoute, spotNear } from './gps.ts';
 import type { GardenPad, HouseLot } from './neighborhoods.ts';
+import { townCrossings } from './town.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
-import type { Block, World } from './world.ts';
+import type { World } from './world.ts';
 
-export { type CitizenSchedule, type CitizenShiftKind } from './citizen-schedule.ts';
+export { type CitizenSchedule, type CitizenShiftKind, isWorkDay } from './citizen-schedule.ts';
+export { type ParkingStall, type StrollLoop } from './citizen-parking.ts';
+export { type CitizenWorkRole } from './citizen-workplaces.ts';
 
 export const CITIZENS = {
   seed: 90265,
-  cellMetres: 128,
+  cellMetres: 64,
   bucketMinutes: 5,
   bucketsPerDay: 288,
   routeSnapMetres: 1,
@@ -30,8 +46,8 @@ export const CITIZENS = {
   drivewayTransitionMinutes: 0.18,
   minCommuteMinutes: 4,
   maxRouteCache: 2048,
-  apartmentsResidents: 2,
-  weekendTripShare: 0.52,
+  apartmentsResidents: 1,
+  weekendTripShare: 0.64,
   doorSearchMetres: 22,
   paints: [0xe9e8e3, 0x1c1e21, 0x8d9296, 0x2b4468, 0x7a1f1c, 0xb9b4a6, 0x35493b, 0x5b6167, 0xc7a15a, 0xf4f2ec],
 } as const;
@@ -60,6 +76,8 @@ export interface RoutePolyline {
   readonly totalMetres: number;
 }
 
+export type CitizenCarLocation = 'home' | 'driving' | 'work-park' | 'leisure-park' | 'none';
+
 export interface CitizenProfile {
   readonly id: number;
   readonly name: string;
@@ -72,6 +90,7 @@ export interface CitizenProfile {
   readonly homeDoorZ: number;
   readonly homeInsideX: number;
   readonly homeInsideZ: number;
+  readonly homeFloorY: number;
   readonly homeDrive: GardenPad;
   readonly homeRoadX: number;
   readonly homeRoadZ: number;
@@ -80,14 +99,24 @@ export interface CitizenProfile {
   readonly workDoorId: number | null;
   readonly workX: number;
   readonly workZ: number;
+  readonly workInsideX: number;
+  readonly workInsideZ: number;
+  readonly workFloorY: number;
+  readonly workYaw: number;
+  readonly workRole: CitizenWorkRole;
   readonly workExitX: number;
   readonly workExitZ: number;
+  readonly workPark: ParkingStall;
+  readonly workWalkMin: number;
   readonly lunchX: number;
   readonly lunchZ: number;
   readonly workRoadX: number;
   readonly workRoadZ: number;
   readonly weekendX: number;
   readonly weekendZ: number;
+  readonly leisurePark: ParkingStall;
+  readonly leisureLoop: StrollLoop;
+  readonly leisureWalkMin: number;
   readonly schedule: CitizenSchedule;
   readonly commuteRouteId: number;
   readonly commuteDurationMin: number;
@@ -110,11 +139,22 @@ export type CitizenPhaseKind =
   | 'driving-from-leisure'
   | 'walking-to-lunch'
   | 'at-lunch'
-  | 'walking-from-lunch';
+  | 'walking-from-lunch'
+  | 'parking-at-work'
+  | 'walking-to-work'
+  | 'walking-from-work'
+  | 'leaving-work-parking'
+  | 'parking-at-leisure'
+  | 'walking-to-leisure'
+  | 'walking-from-leisure'
+  | 'leaving-leisure-parking';
+
+export type CitizenTripKind = 'commute' | 'leisure';
 
 export interface VirtualCitizenState {
   readonly citizenId: number;
   readonly phase: CitizenPhaseKind;
+  readonly tripKind: CitizenTripKind;
   readonly x: number;
   readonly z: number;
   readonly yaw: number;
@@ -122,6 +162,7 @@ export interface VirtualCitizenState {
   readonly inVehicle: boolean;
   readonly indoor: boolean;
   readonly carAtHome: boolean;
+  readonly carLocation: CitizenCarLocation;
   readonly routeId: number | null;
   readonly routeS: number;
   readonly routeDirection: 1 | -1;
@@ -138,9 +179,11 @@ export interface ObserverPoint {
 export interface CitizenRegistry {
   readonly citizens: readonly CitizenProfile[];
   readonly routes: readonly RoutePolyline[];
+  readonly parkingStalls: readonly ParkingStall[];
   readonly homePrimaryByLot: ReadonlyMap<number, number>;
   readonly homeCells: ReadonlyMap<number, readonly number[]>;
   readonly workCells: ReadonlyMap<number, readonly number[]>;
+  readonly parkCells: ReadonlyMap<number, readonly number[]>;
   readonly weekdayTransit: ReadonlyMap<number, ReadonlyMap<number, readonly number[]>>;
   readonly weekendTransit: ReadonlyMap<number, ReadonlyMap<number, readonly number[]>>;
 }
@@ -157,7 +200,7 @@ function pushCell(map: Map<number, number[]>, key: number, id: number): void {
     list = [];
     map.set(key, list);
   }
-  if (list[list.length - 1] !== id) list.push(id);
+  if (!list.includes(id)) list.push(id);
 }
 
 function pushTransit(
@@ -294,34 +337,6 @@ export function sampleRoutePose(
   };
 }
 
-function findNearestDoorId(world: World, x: number, z: number, maxMetres: number): number | null {
-  let bestId: number | null = null;
-  let bestDistSq = maxMetres * maxMetres;
-  for (const def of world.doors.defs) {
-    if (def.y > 2.2 || def.kind === 'elevator') continue;
-    const dx = def.x - x;
-    const dz = def.z - z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bestDistSq) {
-      bestDistSq = d2;
-      bestId = def.id;
-    }
-  }
-  return bestId;
-}
-
-function workplaceWeight(block: Block): number {
-  switch (block.kind) {
-    case 'tower': return 8;
-    case 'office': return 5;
-    case 'warehouse': return 3;
-    case 'shop': return 2;
-    case 'cafe': return 2;
-    case 'garage': return 2;
-    default: return 0;
-  }
-}
-
 function drivePadForLot(lot: HouseLot): GardenPad {
   if (lot.car) return lot.car;
   if (lot.drive) return lot.drive;
@@ -344,7 +359,7 @@ function registerRouteTransit(
   direction: 1 | -1,
   citizenId: number,
 ): void {
-  const stepMetres = 55;
+  const stepMetres = CITIZENS.cellMetres * 0.45;
   const steps = Math.max(2, Math.ceil(route.totalMetres / stepMetres));
   for (let i = 0; i <= steps; i++) {
     const frac = i / steps;
@@ -359,6 +374,9 @@ function registerRouteTransit(
 export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): CitizenRegistry {
   const rng = createRng(seed);
   const graph = buildGraph(world);
+  const crossings = townCrossings(world);
+  const parkingIndex = buildParkingIndex(world, crossings);
+  const stallUsage = new Map<number, number>();
   const routes: RoutePolyline[] = [];
   const routeCache = new Map<string, RoutePolyline>();
 
@@ -383,40 +401,15 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     return poly;
   };
 
-  const workplaces: {
-    readonly blockIndex: number;
-    readonly x: number;
-    readonly z: number;
-    readonly doorId: number | null;
-    readonly weight: number;
-  }[] = [];
-  world.blocks.forEach((block, blockIndex) => {
-    const weight = workplaceWeight(block);
-    if (weight <= 0) return;
-    const cx = (block.minX + block.maxX) * 0.5;
-    const cz = (block.minZ + block.maxZ) * 0.5;
-    const doorId = findNearestDoorId(world, cx, cz, CITIZENS.doorSearchMetres);
-    const doorDef = doorId !== null ? world.doors.defs[doorId] : undefined;
-    workplaces.push({
-      blockIndex,
-      x: doorDef ? doorDef.x : cx,
-      z: doorDef ? doorDef.z : cz,
-      doorId,
-      weight,
-    });
-  });
-
-  const weightedWork: number[] = [];
-  workplaces.forEach((wp, idx) => {
-    for (let k = 0; k < wp.weight; k++) weightedWork.push(idx);
-  });
+  const { fixedSites, poolSites, weightedPool, doorTagMap } = collectWorkplaceSites(world);
 
   const leisureSpots: LunchAnchor[] = [];
   for (const [px, pz] of world.map.parks) leisureSpots.push({ x: px, z: pz });
   if (world.grocery) leisureSpots.push({ x: world.grocery.store.door.x, z: world.grocery.store.door.z });
-  for (const wp of workplaces) {
-    const b = world.blocks[wp.blockIndex];
-    if (b && (b.kind === 'cafe' || b.kind === 'shop')) leisureSpots.push({ x: wp.x, z: wp.z });
+  for (const shop of world.commercialInteriors.shops) {
+    const doorId = doorTagMap.get(shop.doorTag);
+    const def = doorId !== undefined ? world.doors.defs[doorId] : undefined;
+    if (def) leisureSpots.push({ x: def.x, z: def.z });
   }
   if (leisureSpots.length === 0) leisureSpots.push({ x: 0, z: 220 });
 
@@ -424,114 +417,190 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
   const homePrimaryByLot = new Map<number, number>();
   const homeCells = new Map<number, number[]>();
   const workCells = new Map<number, number[]>();
+  const parkCells = new Map<number, number[]>();
   const weekdayTransit = new Map<number, Map<number, number[]>>();
   const weekendTransit = new Map<number, Map<number, number[]>>();
 
   for (let lotIndex = 0; lotIndex < world.houseLots.length; lotIndex++) {
     const lot = world.houseLots[lotIndex];
     if (!lot) continue;
-    const residentCount = lot.style === 'apartments' ? CITIZENS.apartmentsResidents : 1;
+    const id = citizens.length;
     const drive = drivePadForLot(lot);
-    const doorId = findNearestDoorId(world, lot.path.x, lot.path.z, CITIZENS.doorSearchMetres);
-    const doorDef = doorId !== null ? world.doors.defs[doorId] : undefined;
-    const homeDoorX = doorDef ? doorDef.x : lot.path.x;
-    const homeDoorZ = doorDef ? doorDef.z : lot.path.z;
-    const homeInsideX = lot.x;
-    const homeInsideZ = lot.z;
+    const home = computeHomeAnchor(world, lot, lotIndex, doorTagMap);
     const roadSpot = spotNear(world, drive.x, drive.z);
 
-    for (let r = 0; r < residentCount; r++) {
-      const id = citizens.length;
-      const first = FIRST_NAMES[Math.floor(rng.next() * FIRST_NAMES.length)] ?? 'Maya';
-      const last = LAST_NAMES[Math.floor(rng.next() * LAST_NAMES.length)] ?? 'Vega';
-      const workPickIdx = weightedWork[Math.floor(rng.next() * weightedWork.length)] ?? 0;
-      const work = workplaces[workPickIdx] ?? { blockIndex: 0, x: 0, z: 0, doorId: null, weight: 1 };
-      const route = getOrCreateRoute(drive.x, drive.z, work.x, work.z);
-      const startPose = sampleRoutePose(route, 0, 1);
-      const endPose = sampleRoutePose(route, route.totalMetres, 1);
-      const commuteDurationMin = Math.max(
-        CITIZENS.minCommuteMinutes,
-        Math.round((route.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10,
-      );
+    const first = FIRST_NAMES[Math.floor(rng.next() * FIRST_NAMES.length)] ?? 'Maya';
+    const last = LAST_NAMES[Math.floor(rng.next() * LAST_NAMES.length)] ?? 'Vega';
 
-      const lunch = placeLunchSpot(world, work.x, work.z, endPose.x, endPose.z, leisureSpots, rng);
-      const hasWeekendTrip = rng.next() < CITIZENS.weekendTripShare;
-      let leisure = leisureSpots[Math.floor(rng.next() * leisureSpots.length)] ?? { x: 0, z: 220 };
-      if (hasWeekendTrip && rng.next() < 0.7) {
-        const nearest: { readonly spot: LunchAnchor; readonly dist: number }[] = [];
-        for (const cand of leisureSpots) {
-          const d = M.hypot(cand.x - drive.x, cand.z - drive.z);
-          if (d >= 110) nearest.push({ spot: cand, dist: d });
-        }
-        nearest.sort((a, b) => a.dist - b.dist);
-        const pool = Math.min(5, nearest.length);
-        if (pool > 0) {
-          const picked = nearest[Math.floor(rng.next() * pool)];
-          if (picked) leisure = picked.spot;
-        }
+    const fixed = id < fixedSites.length ? fixedSites[id] : undefined;
+    const poolPickIdx = weightedPool[Math.floor(rng.next() * weightedPool.length)] ?? 0;
+    const work = fixed ?? poolSites[poolPickIdx] ?? poolSites[0];
+    if (!work) continue;
+
+    const workPark = assignParkingStall(
+      parkingIndex,
+      work.doorX,
+      work.doorZ,
+      stallUsage,
+      work.doorX,
+      work.doorZ,
+      work.yaw,
+    );
+    const workExit = buildDoorExitPoint(world, work.doorX, work.doorZ, workPark.x, workPark.z);
+    const workWalkDist = M.hypot(workExit.x - workPark.x, workExit.z - workPark.z);
+    const workWalkMin = clamp(
+      Math.round((workWalkDist / CITIZENS.walkSpeedMs) * 10) / 10,
+      0.35,
+      8.5,
+    );
+
+    const route = getOrCreateRoute(drive.x, drive.z, workPark.roadX, workPark.roadZ);
+    const startPose = sampleRoutePose(route, 0, 1);
+    const endPose = sampleRoutePose(route, route.totalMetres, 1);
+    const commuteDurationMin = Math.max(
+      CITIZENS.minCommuteMinutes,
+      Math.round((route.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10,
+    );
+
+    const lunch = placeLunchSpot(world, workExit.x, workExit.z, workPark.roadX, workPark.roadZ, leisureSpots, rng);
+    const hasWeekendTrip = rng.next() < CITIZENS.weekendTripShare;
+    let leisure = leisureSpots[Math.floor(rng.next() * leisureSpots.length)] ?? { x: 0, z: 220 };
+    if (hasWeekendTrip && rng.next() < 0.72) {
+      const nearest: { readonly spot: LunchAnchor; readonly dist: number }[] = [];
+      for (let k = 0; k < 24; k++) {
+        const cand = leisureSpots[Math.floor(rng.next() * leisureSpots.length)];
+        if (!cand) continue;
+        const d = M.hypot(cand.x - drive.x, cand.z - drive.z);
+        if (d >= 110) nearest.push({ spot: cand, dist: d });
       }
-      const weekendRoute = hasWeekendTrip ? getOrCreateRoute(drive.x, drive.z, leisure.x, leisure.z) : null;
-      const weekendDurationMin = weekendRoute
-        ? Math.max(CITIZENS.minCommuteMinutes, Math.round((weekendRoute.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10)
-        : 0;
-      const schedule = pickCitizenSchedule(
-        rng,
-        commuteDurationMin,
-        weekendDurationMin,
-        hasWeekendTrip,
-        lunch.lunchDistanceMetres,
-      );
+      nearest.sort((a, b) => a.dist - b.dist);
+      const pool = Math.min(5, nearest.length);
+      if (pool > 0) {
+        const picked = nearest[Math.floor(rng.next() * pool)];
+        if (picked) leisure = picked.spot;
+      }
+    }
 
-      const paint = CITIZENS.paints[Math.floor((lot.tone * 997 + r * 3)) % CITIZENS.paints.length] ?? 0xe9e8e3;
-      const profile: CitizenProfile = {
-        id,
-        name: `${first} ${last}`,
-        seed: (seed + id * 7919) >>> 0,
-        paint,
-        homeLotIndex: lotIndex,
-        isPrimaryHomeDriver: r === 0,
-        homeDoorId: doorId,
-        homeDoorX,
-        homeDoorZ,
-        homeInsideX,
-        homeInsideZ,
-        homeDrive: drive,
-        homeRoadX: roadSpot ? startPose.x : drive.x,
-        homeRoadZ: roadSpot ? startPose.z : drive.z,
-        homeRoadYaw: startPose.yaw,
-        workBlockIndex: work.blockIndex,
-        workDoorId: work.doorId,
-        workX: work.x,
-        workZ: work.z,
-        workExitX: lunch.workExitX,
-        workExitZ: lunch.workExitZ,
-        lunchX: lunch.lunchX,
-        lunchZ: lunch.lunchZ,
-        workRoadX: endPose.x,
-        workRoadZ: endPose.z,
-        weekendX: leisure.x,
-        weekendZ: leisure.z,
-        schedule,
-        commuteRouteId: route.id,
-        commuteDurationMin,
-        weekendRouteId: weekendRoute ? weekendRoute.id : null,
-        weekendDurationMin,
-      };
-      citizens.push(profile);
-      if (r === 0) homePrimaryByLot.set(lotIndex, id);
-      pushCell(homeCells, citizenCellKey(drive.x, drive.z), id);
-      const workCell = citizenCellKey(work.x, work.z);
-      pushCell(workCells, workCell, id);
-      const lunchCell = citizenCellKey(lunch.lunchX, lunch.lunchZ);
-      if (lunchCell !== workCell) pushCell(workCells, lunchCell, id);
+    const leisurePark = hasWeekendTrip
+      ? assignParkingStall(parkingIndex, leisure.x, leisure.z, stallUsage, leisure.x, leisure.z, 0)
+      : workPark;
+    const leisureLoop = hasWeekendTrip
+      ? buildLeisureStrollLoop(world, leisurePark, leisure.x, leisure.z, rng)
+      : { waypoints: [{ x: leisurePark.x, z: leisurePark.z }, { x: leisurePark.x, z: leisurePark.z }], segLengths: [1], totalLength: 1 };
+    const loopStart = leisureLoop.waypoints[0] ?? { x: leisurePark.x, z: leisurePark.z };
+    const leisureWalkMin = clamp(
+      Math.round((M.hypot(loopStart.x - leisurePark.x, loopStart.z - leisurePark.z) / CITIZENS.walkSpeedMs) * 10) / 10,
+      0.22,
+      2.0,
+    );
+
+    const weekendRoute = hasWeekendTrip ? getOrCreateRoute(drive.x, drive.z, leisurePark.roadX, leisurePark.roadZ) : null;
+    const weekendDurationMin = weekendRoute
+      ? Math.max(CITIZENS.minCommuteMinutes, Math.round((weekendRoute.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10)
+      : 0;
+    const schedule = pickCitizenSchedule(
+      rng,
+      commuteDurationMin,
+      weekendDurationMin,
+      hasWeekendTrip,
+      lunch.lunchDistanceMetres,
+      !work.fixedStaff,
+    );
+
+    const paint = CITIZENS.paints[Math.floor(lot.tone * 997) % CITIZENS.paints.length] ?? 0xe9e8e3;
+    const profile: CitizenProfile = {
+      id,
+      name: `${first} ${last}`,
+      seed: (seed + id * 7919) >>> 0,
+      paint,
+      homeLotIndex: lotIndex,
+      isPrimaryHomeDriver: true,
+      homeDoorId: home.doorId,
+      homeDoorX: home.doorX,
+      homeDoorZ: home.doorZ,
+      homeInsideX: home.insideX,
+      homeInsideZ: home.insideZ,
+      homeFloorY: home.floorY,
+      homeDrive: drive,
+      homeRoadX: roadSpot ? startPose.x : drive.x,
+      homeRoadZ: roadSpot ? startPose.z : drive.z,
+      homeRoadYaw: startPose.yaw,
+      workBlockIndex: work.blockIndex,
+      workDoorId: work.doorId,
+      workX: work.insideX,
+      workZ: work.insideZ,
+      workInsideX: work.insideX,
+      workInsideZ: work.insideZ,
+      workFloorY: work.floorY,
+      workYaw: work.yaw,
+      workRole: work.role,
+      workExitX: workExit.x,
+      workExitZ: workExit.z,
+      workPark,
+      workWalkMin,
+      lunchX: lunch.lunchX,
+      lunchZ: lunch.lunchZ,
+      workRoadX: workPark.roadX || endPose.x,
+      workRoadZ: workPark.roadZ || endPose.z,
+      weekendX: loopStart.x,
+      weekendZ: loopStart.z,
+      leisurePark,
+      leisureLoop,
+      leisureWalkMin,
+      schedule,
+      commuteRouteId: route.id,
+      commuteDurationMin,
+      weekendRouteId: weekendRoute ? weekendRoute.id : null,
+      weekendDurationMin,
+    };
+    citizens.push(profile);
+    homePrimaryByLot.set(lotIndex, id);
+
+    pushCell(homeCells, citizenCellKey(drive.x, drive.z), id);
+    pushCell(homeCells, citizenCellKey(home.insideX, home.insideZ), id);
+    pushCell(workCells, citizenCellKey(work.insideX, work.insideZ), id);
+    pushCell(workCells, citizenCellKey(workPark.x, workPark.z), id);
+    pushCell(workCells, citizenCellKey(lunch.lunchX, lunch.lunchZ), id);
+    pushCell(parkCells, citizenCellKey(workPark.x, workPark.z), id);
+
+    if (hasWeekendTrip) {
+      pushCell(parkCells, citizenCellKey(leisurePark.x, leisurePark.z), id);
+      pushCell(workCells, citizenCellKey(leisurePark.x, leisurePark.z), id);
+      for (const wp of leisureLoop.waypoints) {
+        pushCell(workCells, citizenCellKey(wp.x, wp.z), id);
+      }
+    }
+
+    const worksWeekday = (schedule.offDayMask & 0x1f) !== 0x1f;
+    const worksWeekend = (schedule.offDayMask & 0x60) !== 0x60;
+    const offWeekday = (schedule.offDayMask & 0x1f) !== 0;
+    const offWeekend = (schedule.offDayMask & 0x60) !== 0;
+
+    if (worksWeekday) {
       registerRouteTransit(weekdayTransit, route, schedule.departMin, commuteDurationMin, 1, id);
       registerRouteTransit(weekdayTransit, route, schedule.workEndMin, commuteDurationMin, -1, id);
-      if (weekendRoute) {
+    }
+    if (worksWeekend) {
+      registerRouteTransit(weekendTransit, route, schedule.departMin, commuteDurationMin, 1, id);
+      registerRouteTransit(weekendTransit, route, schedule.workEndMin, commuteDurationMin, -1, id);
+    }
+    if (weekendRoute) {
+      if (offWeekend) {
         registerRouteTransit(weekendTransit, weekendRoute, schedule.weekendDepartMin, weekendDurationMin, 1, id);
         registerRouteTransit(weekendTransit, weekendRoute, schedule.weekendReturnMin, weekendDurationMin, -1, id);
-        if (schedule.hasEveningTrip) {
+      }
+      if (offWeekday) {
+        registerRouteTransit(weekdayTransit, weekendRoute, schedule.weekendDepartMin, weekendDurationMin, 1, id);
+        registerRouteTransit(weekdayTransit, weekendRoute, schedule.weekendReturnMin, weekendDurationMin, -1, id);
+      }
+      if (schedule.hasEveningTrip) {
+        if (worksWeekday) {
           registerRouteTransit(weekdayTransit, weekendRoute, schedule.eveningDepartMin, weekendDurationMin, 1, id);
           registerRouteTransit(weekdayTransit, weekendRoute, schedule.eveningReturnMin, weekendDurationMin, -1, id);
+        }
+        if (worksWeekend) {
+          registerRouteTransit(weekendTransit, weekendRoute, schedule.eveningDepartMin, weekendDurationMin, 1, id);
+          registerRouteTransit(weekendTransit, weekendRoute, schedule.eveningReturnMin, weekendDurationMin, -1, id);
         }
       }
     }
@@ -540,9 +609,11 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
   return {
     citizens,
     routes,
+    parkingStalls: parkingIndex.stalls,
     homePrimaryByLot,
     homeCells,
     workCells,
+    parkCells,
     weekdayTransit,
     weekendTransit,
   };
@@ -571,12 +642,22 @@ export function queryNearbyCitizenCandidates(
   const cellSpan = Math.max(1, Math.ceil(radiusMetres / CITIZENS.cellMetres));
   const seen = new Set<number>();
 
+  const r2 = radiusMetres * radiusMetres;
   for (const obs of observers) {
     const baseCx = Math.floor(obs.x / CITIZENS.cellMetres);
     const baseCz = Math.floor(obs.z / CITIZENS.cellMetres);
     for (let dx = -cellSpan; dx <= cellSpan; dx++) {
       for (let dz = -cellSpan; dz <= cellSpan; dz++) {
-        const key = (((baseCx + dx) + 2048) << 12) | (((baseCz + dz) + 2048) & 0xfff);
+        const cx = baseCx + dx;
+        const cz = baseCz + dz;
+        const cellMinX = cx * CITIZENS.cellMetres;
+        const cellMinZ = cz * CITIZENS.cellMetres;
+        const nearestX = clamp(obs.x, cellMinX, cellMinX + CITIZENS.cellMetres);
+        const nearestZ = clamp(obs.z, cellMinZ, cellMinZ + CITIZENS.cellMetres);
+        const ndx = obs.x - nearestX;
+        const ndz = obs.z - nearestZ;
+        if (ndx * ndx + ndz * ndz > r2) continue;
+        const key = ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
         const homes = registry.homeCells.get(key);
         if (homes) for (const id of homes) seen.add(id);
         const works = registry.workCells.get(key);

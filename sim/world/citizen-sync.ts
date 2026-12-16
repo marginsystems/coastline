@@ -2,7 +2,7 @@ import type { CitizenMoodTag } from './citizen-mood.ts';
 import type { CitizenPhaseKind } from './citizens.ts';
 
 export const CITIZEN_SYNC = {
-  maxSnapCount: 32,
+  maxSnapCount: 160,
 } as const;
 
 export const PHASE_CODES: readonly CitizenPhaseKind[] = [
@@ -21,6 +21,14 @@ export const PHASE_CODES: readonly CitizenPhaseKind[] = [
   'walking-to-lunch',
   'at-lunch',
   'walking-from-lunch',
+  'parking-at-work',
+  'walking-to-work',
+  'walking-from-work',
+  'leaving-work-parking',
+  'parking-at-leisure',
+  'walking-to-leisure',
+  'walking-from-leisure',
+  'leaving-leisure-parking',
 ] as const;
 
 export const MOOD_CODES: readonly CitizenMoodTag[] = ['calm', 'tired', 'stressed', 'aggressive'] as const;
@@ -72,12 +80,20 @@ export function phaseActivityLabel(phase: CitizenPhaseKind): string {
     case 'driving-home': return 'Driving home from work';
     case 'pulling-in': return 'Pulling into driveway';
     case 'walking-home': return 'Walking inside home';
-    case 'driving-leisure': return 'Weekend errand';
-    case 'at-leisure': return 'Enjoying weekend';
+    case 'driving-leisure': return 'Day-off outing';
+    case 'at-leisure': return 'Strolling around town';
     case 'driving-from-leisure': return 'Heading home';
     case 'walking-to-lunch': return 'Heading out for lunch';
     case 'at-lunch': return 'On lunch break';
     case 'walking-from-lunch': return 'Heading back to work';
+    case 'parking-at-work': return 'Parking near work';
+    case 'walking-to-work': return 'Walking into work';
+    case 'walking-from-work': return 'Walking to parked car';
+    case 'leaving-work-parking': return 'Pulling out of parking';
+    case 'parking-at-leisure': return 'Parking for outing';
+    case 'walking-to-leisure': return 'Heading out on foot';
+    case 'walking-from-leisure': return 'Returning to parked car';
+    case 'leaving-leisure-parking': return 'Pulling out of parking';
   }
 }
 

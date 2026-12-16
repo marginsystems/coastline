@@ -10,7 +10,7 @@ import {
   isDrivewayCarVisible,
   stepCitizens,
 } from './citizen-sim.ts';
-import { buildCitizenWorld } from './citizens.ts';
+import { buildCitizenWorld, evaluateCitizen, isWorkDay } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { townCrossings } from './town.ts';
 import { buildWorld } from './world.ts';
@@ -22,7 +22,7 @@ const sharedCrossings = townCrossings(sharedWorld);
 test('standing by a house near return time materializes the approaching commuter and demotes when observer leaves', () => {
   const world = sharedWorld;
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const citizen = sim.registry.citizens[3];
+  const citizen = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
 
   const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.92;
@@ -42,14 +42,14 @@ test('standing by a house near return time materializes the approaching commuter
 test('blocking an evening commuter car accumulates delay, triggers honk, and creates tired aggressive next-day mood', () => {
   const world = sharedWorld;
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const citizen = sim.registry.citizens[4];
+  const citizen = sim.registry.citizens.find((c) => c.id >= 4 && isWorkDay(c.schedule, 0) && isWorkDay(c.schedule, 1));
   assert.ok(citizen);
 
   const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.6;
-  const observer = [{ x: citizen.homeDrive.x, z: citizen.homeDrive.z }];
+  const poseAtApproach = evaluateCitizen(sharedRegistry, citizen.id, approachMin);
   const route = sim.registry.routes[citizen.commuteRouteId];
   assert.ok(route);
-  stepCitizens(sim, world, approachMin, 50, 0.25, [{ x: citizen.workRoadX, z: citizen.workRoadZ }, ...observer]);
+  stepCitizens(sim, world, approachMin, 50, 0.25, [{ x: poseAtApproach.x + 25, z: poseAtApproach.z }]);
 
   const anyDriving = [...sim.active.values()].find((a) => a.phase === 'driving-home' || a.phase === 'driving-to-work');
   assert.ok(anyDriving, 'expected at least one materialized commuter vehicle');
@@ -79,8 +79,8 @@ test('blocking an evening commuter car accumulates delay, triggers honk, and cre
   assert.equal(sim.active.size, 0);
 
   const nextMorningDrive = 1440 + anyDriving.profile.schedule.departMin + 22 + anyDriving.profile.commuteDurationMin * 0.5;
-  const obsNextDay = [{ x: anyDriving.profile.homeDrive.x, z: anyDriving.profile.homeDrive.z }, { x: anyDriving.profile.workRoadX, z: anyDriving.profile.workRoadZ }];
-  stepCitizens(sim, world, nextMorningDrive, 1500, 0.3, obsNextDay);
+  const nextPos = evaluateCitizen(sharedRegistry, anyDriving.id, nextMorningDrive);
+  stepCitizens(sim, world, nextMorningDrive, 1500, 0.3, [{ x: nextPos.x + 25, z: nextPos.z }]);
 
   const mem = sim.memories.get(anyDriving.id);
   assert.ok(mem);
@@ -91,7 +91,7 @@ test('blocking an evening commuter car accumulates delay, triggers honk, and cre
 test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly', () => {
   const world = sharedWorld;
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const citizen = sim.registry.citizens[2];
+  const citizen = sim.registry.citizens.find((c) => c.id >= 2 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
 
   const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.92;
@@ -115,7 +115,7 @@ test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly',
 test('arriving commuter pulls into driveway, exits car, opens home front door, and enters home', () => {
   const world = buildWorld(MALIBU);
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const citizen = sim.registry.citizens.find((c) => c.homeDoorId !== null);
+  const citizen = sim.registry.citizens.find((c) => c.homeDoorId !== null && isWorkDay(c.schedule, 0));
   assert.ok(citizen && citizen.homeDoorId !== null);
 
   const arriveMin = citizen.schedule.workEndMin + citizen.commuteDurationMin + 0.02;
@@ -174,8 +174,8 @@ test('worker steps out of workplace door for lunch, pauses on break, and walks b
 test('trailing commuter matches moving lead car pace smoothly without slamming to a stop', () => {
   const world = sharedWorld;
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const a = sim.registry.citizens[1];
-  const b = sim.registry.citizens[2];
+  const a = sim.registry.citizens.find((c) => c.id >= 1 && isWorkDay(c.schedule, 0));
+  const b = sim.registry.citizens.find((c) => a !== undefined && c.id > a.id && isWorkDay(c.schedule, 0));
   assert.ok(a && b);
   const route = sim.registry.routes[a.commuteRouteId];
   assert.ok(route && route.totalMetres > 80);
@@ -213,7 +213,7 @@ test('trailing commuter matches moving lead car pace smoothly without slamming t
 test('wrecked citizen vehicle clears from the active road after grace timeout while keeping persistent memory', () => {
   const world = sharedWorld;
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
-  const citizen = sim.registry.citizens[3];
+  const citizen = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
   const startMin = citizen.schedule.departMin + 1 + citizen.commuteDurationMin * 0.3;
   stepCitizens(sim, world, startMin, 10, 0.25, [{ x: citizen.homeRoadX, z: citizen.homeRoadZ }, { x: citizen.workRoadX, z: citizen.workRoadZ }]);
@@ -230,4 +230,43 @@ test('wrecked citizen vehicle clears from the active road after grace timeout wh
   const mem = sim.memories.get(target.id);
   assert.ok(mem && mem.carWreckedUntilMinute > startMin, 'wreck repair cooldown must persist in citizen memory');
   assert.equal(mem.wreckX, null);
+});
+
+test('day-off citizen parks in a real stall and actively walks their stroll loop instead of standing frozen', () => {
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  const offCitizen = sim.registry.citizens.find((c) => !isWorkDay(c.schedule, 0) && c.schedule.hasWeekendTrip && c.weekendRouteId !== null);
+  assert.ok(offCitizen, 'expected weekday day-off citizens with outing trips');
+
+  const strollMin = offCitizen.schedule.weekendDepartMin + offCitizen.weekendDurationMin + 20;
+  const virtualPose = evaluateCitizen(sharedRegistry, offCitizen.id, strollMin);
+  assert.equal(virtualPose.phase, 'at-leisure');
+  assert.equal(virtualPose.carLocation, 'leisure-park');
+
+  stepCitizens(sim, world, strollMin, 50, 0.3, [{ x: virtualPose.x + 18, z: virtualPose.z }]);
+  const active = sim.active.get(offCitizen.id);
+  assert.ok(active && active.phase === 'at-leisure');
+  const startX = active.x;
+  const startZ = active.z;
+  for (let i = 0; i < 40; i++) {
+    stepCitizens(sim, world, strollMin + i * 0.01, 51 + i * 0.25, 0.25, [{ x: active.x + 18, z: active.z }]);
+  }
+  const moved = Math.hypot(active.x - startX, active.z - startZ);
+  assert.ok(moved > 4.0, `expected day-off citizen to walk along stroll loop, only moved ${moved.toFixed(2)} m`);
+});
+
+test('uncapped promotion materializes true nearby downtown vehicle population past old 16-car limit', () => {
+  const world = sharedWorld;
+  const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  stepCitizens(sim, world, 8 * 60 + 15, 100, 0.3, [
+    { x: 0, z: 250 },
+    { x: 220, z: 250 },
+    { x: -220, z: 250 },
+    { x: 0, z: -80 },
+  ]);
+  let vehicles = 0;
+  for (const a of sim.active.values()) {
+    if (a.inVehicle) vehicles++;
+  }
+  assert.ok(vehicles > 16, `expected uncapped vehicle promotion > 16, got vehicles=${vehicles} (active=${sim.active.size})`);
 });

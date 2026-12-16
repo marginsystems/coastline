@@ -4,10 +4,20 @@ import {
   advanceCitizenMood, createBaselineMood, createCitizenMemory, isBaselineMemory, moodBehaviorOf,
   recordCitizenInterruption, type CitizenMemory, type CitizenMoodTag,
 } from './citizen-mood.ts';
-import { resolveClearPoint } from './citizen-schedule.ts';
+import { sampleStrollLoop } from './citizen-parking.ts';
+import {
+  completeManeuverPhase,
+  completeWalkPhase,
+  headingToPoint,
+  isParkingManeuverPhase,
+  isWalkingTransitionPhase,
+  maneuverEndpointsFor,
+  resolveStrollProgressStep,
+  walkEndpointsFor,
+} from './citizen-steps.ts';
 import {
   buildCitizenWorld, CITIZENS, evaluateCitizen, isHomeLotCarParked, queryNearbyCitizenCandidates,
-  sampleRoutePose, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type ObserverPoint,
+  sampleRoutePose, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type CitizenTripKind, type ObserverPoint,
 } from './citizens.ts';
 import {
   CITIZEN_SYNC, decodeCitizenSnapshot, encodeCitizenTuple, phaseActivityLabel,
@@ -16,9 +26,12 @@ import {
 export { decodeCitizenSnapshot, type DecodedCitizenSnap, type EncodedCitizenTuple };
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
 import { townCrossings, type Crossing } from './town.ts';
-import { CITIZEN_TRAFFIC, evaluateTrafficAhead, isSignalRedAhead, stepBypassOffset } from './citizen-traffic.ts';
+import {
+  buildVehicleSpatialGrid, CITIZEN_TRAFFIC, evaluateTrafficAhead, isSignalRedAhead,
+  stepBypassOffset, type VehicleSpatialGrid,
+} from './citizen-traffic.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
-import type { World } from './world.ts';
+import { pushOutOfBlocks, type World } from './world.ts';
 
 export const CITIZEN_SIM = {
   spawnRadius: 205,
@@ -27,10 +40,8 @@ export const CITIZEN_SIM = {
   indoorSpawnRadius: 48,
   indoorDespawnRadius: 64,
   promoteIntervalSeconds: 0.25,
-  maxActiveVehicles: 16,
-  maxActiveWalkers: 14,
   minSpawnClearance: 14,
-  minVehicleSpawnGap: 20,
+  minVehicleSpawnGap: 18,
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
@@ -53,6 +64,7 @@ export interface MaterializedCitizen {
   readonly id: number;
   readonly profile: CitizenProfile;
   phase: CitizenPhaseKind;
+  tripKind: CitizenTripKind;
   x: number;
   z: number;
   yaw: number;
@@ -149,8 +161,8 @@ function isEveningCommutePhase(phase: CitizenPhaseKind): boolean {
 }
 
 function priorityOfPhase(phase: CitizenPhaseKind): number {
-  if (phase === 'backing-out' || phase === 'pulling-in' || phase === 'walking-to-car' || phase === 'walking-home') return 3;
-  if (isDrivingPhase(phase) || phase === 'walking-to-lunch' || phase === 'walking-from-lunch') return 2;
+  if (isParkingManeuverPhase(phase) || isWalkingTransitionPhase(phase)) return 3;
+  if (isDrivingPhase(phase)) return 2;
   if (phase === 'at-leisure' || phase === 'at-lunch') return 1;
   return 0;
 }
@@ -170,7 +182,7 @@ function hasSpawnClearance(
   z: number,
   observers: readonly ObserverPoint[],
   obstacles: readonly CitizenObstacle[],
-  active: ReadonlyMap<number, MaterializedCitizen>,
+  vehicleGrid: VehicleSpatialGrid,
 ): boolean {
   const minSq = CITIZEN_SIM.minSpawnClearance * CITIZEN_SIM.minSpawnClearance;
   for (const obs of observers) {
@@ -184,13 +196,33 @@ function hasSpawnClearance(
     if (dx * dx + dz * dz < (CITIZEN_SIM.minSpawnClearance * 0.7 + ob.radius) ** 2) return false;
   }
   const vehGapSq = CITIZEN_SIM.minVehicleSpawnGap * CITIZEN_SIM.minVehicleSpawnGap;
-  for (const other of active.values()) {
-    if (!other.inVehicle) continue;
-    const dx = x - other.x;
-    const dz = z - other.z;
-    if (dx * dx + dz * dz < vehGapSq) return false;
+  const cx = Math.floor(x / CITIZEN_TRAFFIC.gridCellMetres);
+  const cz = Math.floor(z / CITIZEN_TRAFFIC.gridCellMetres);
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const key = (((cx + dx) + 2048) << 12) | (((cz + dz) + 2048) & 0xfff);
+      const bucket = vehicleGrid.get(key);
+      if (!bucket) continue;
+      for (const other of bucket) {
+        const ddx = x - other.x;
+        const ddz = z - other.z;
+        if (ddx * ddx + ddz * ddz < vehGapSq) return false;
+      }
+    }
   }
   return true;
+}
+
+function insertIntoGrid(grid: Map<number, MaterializedCitizen[]>, agent: MaterializedCitizen): void {
+  const cx = Math.floor(agent.x / CITIZEN_TRAFFIC.gridCellMetres);
+  const cz = Math.floor(agent.z / CITIZEN_TRAFFIC.gridCellMetres);
+  const key = ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
+  let bucket = grid.get(key);
+  if (!bucket) {
+    bucket = [];
+    grid.set(key, bucket);
+  }
+  bucket.push(agent);
 }
 
 function promoteNearby(
@@ -200,13 +232,6 @@ function promoteNearby(
   obstacles: readonly CitizenObstacle[],
 ): void {
   if (observers.length === 0) return;
-  let vehicleCount = 0;
-  let walkerCount = 0;
-  for (const agent of sim.active.values()) {
-    if (agent.inVehicle) vehicleCount++;
-    else walkerCount++;
-  }
-  if (vehicleCount >= CITIZEN_SIM.maxActiveVehicles && walkerCount >= CITIZEN_SIM.maxActiveWalkers) return;
 
   const candidates = queryNearbyCitizenCandidates(
     sim.registry,
@@ -237,6 +262,12 @@ function promoteNearby(
     const currentMem = sim.memories.get(id);
     const state = evaluateCitizen(sim.registry, id, totalMinutes, currentMem);
     if (state.phase === 'sleeping') continue;
+    if (
+      state.phase === 'at-home' &&
+      currentMem &&
+      currentMem.carWreckedUntilMinute > totalMinutes &&
+      totalMinutes - currentMem.lastUpdatedMinute < 2
+    ) continue;
     const dist = minObserverDistance(state.x, state.z, observers);
     const maxDist = state.indoor ? CITIZEN_SIM.indoorSpawnRadius : CITIZEN_SIM.spawnRadius;
     if (dist > maxDist) continue;
@@ -245,10 +276,10 @@ function promoteNearby(
 
   scored.sort((a, b) => (b.priority !== a.priority ? b.priority - a.priority : a.dist - b.dist));
 
+  const spawnGrid = buildVehicleSpatialGrid(sim.active) as Map<number, MaterializedCitizen[]>;
+
   for (const item of scored) {
     const isVeh = item.state.inVehicle;
-    if (isVeh && vehicleCount >= CITIZEN_SIM.maxActiveVehicles) continue;
-    if (!isVeh && walkerCount >= CITIZEN_SIM.maxActiveWalkers) continue;
     const profile = sim.registry.citizens[item.id];
     if (!profile) continue;
 
@@ -258,14 +289,14 @@ function promoteNearby(
     let spawnS = item.state.routeS;
 
     if (isVeh) {
-      if (!hasSpawnClearance(spawnX, spawnZ, observers, obstacles, sim.active)) {
+      if (!hasSpawnClearance(spawnX, spawnZ, observers, obstacles, spawnGrid)) {
         const route = item.state.routeId !== null ? sim.registry.routes[item.state.routeId] : undefined;
         let resolved = false;
         if (route && isDrivingPhase(item.state.phase)) {
-          for (const back of [16, 32, 48]) {
+          for (const back of [16, 32, 48, 64]) {
             const shiftedS = clamp(item.state.routeS - back * item.state.routeDirection, 0, route.totalMetres);
             const pose = sampleRoutePose(route, shiftedS, item.state.routeDirection);
-            if (hasSpawnClearance(pose.x, pose.z, observers, obstacles, sim.active)) {
+            if (hasSpawnClearance(pose.x, pose.z, observers, obstacles, spawnGrid)) {
               spawnX = pose.x;
               spawnZ = pose.z;
               spawnYaw = pose.yaw;
@@ -280,7 +311,7 @@ function promoteNearby(
     }
 
     const agent: MaterializedCitizen = {
-      id: item.id, profile, phase: item.state.phase,
+      id: item.id, profile, phase: item.state.phase, tripKind: item.state.tripKind,
       x: spawnX, z: spawnZ, yaw: spawnYaw, speed: item.state.speed,
       inVehicle: isVeh, indoor: item.state.indoor, braking: false, wrecked: false,
       integrity: CITIZEN_SIM.vehicleMaxHp, routeId: item.state.routeId, routeS: spawnS,
@@ -294,9 +325,7 @@ function promoteNearby(
     sim.active.set(item.id, agent);
     if (isVeh) {
       sim.activeVehicleIds.add(item.id);
-      vehicleCount++;
-    } else {
-      walkerCount++;
+      insertIntoGrid(spawnGrid, agent);
     }
   }
 }
@@ -326,6 +355,7 @@ function stepActiveAgent(
   dt: number,
   timeScale: number,
   obstacles: readonly CitizenObstacle[],
+  vehicleGrid: VehicleSpatialGrid,
   events: CitizenSimEvent[],
 ): void {
   const memory = sim.memories.get(agent.id);
@@ -350,7 +380,7 @@ function stepActiveAgent(
     const route = agent.routeId !== null ? sim.registry.routes[agent.routeId] : undefined;
     if (!route) return;
     const desiredSpeed = CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
-    const block = evaluateTrafficAhead(agent, desiredSpeed, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, obstacles, sim.active);
+    const block = evaluateTrafficAhead(agent, desiredSpeed, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, obstacles, sim.active, vehicleGrid);
     const redLight = !block.blocked && isSignalRedAhead(agent, sim.crossings, elapsedSeconds);
     const targetSpeed = redLight ? 0 : Math.min(desiredSpeed, block.speedLimit);
 
@@ -399,40 +429,21 @@ function stepActiveAgent(
     if (reachedEnd) {
       if (agent.phase === 'driving-home' || agent.phase === 'driving-from-leisure') {
         agent.phase = 'pulling-in';
-        agent.transitionProgress = 0;
-        agent.activityLabel = phaseActivityLabel('pulling-in');
       } else if (agent.phase === 'driving-to-work') {
-        agent.phase = 'at-work';
-        agent.inVehicle = false;
-        agent.indoor = true;
-        agent.speed = 0;
-        agent.x = agent.profile.workX;
-        agent.z = agent.profile.workZ;
-        agent.activityLabel = phaseActivityLabel('at-work');
-        sim.activeVehicleIds.delete(agent.id);
-        agent.workDoorCloseTimer = 2.4;
-        triggerDoor(world, agent.id, agent.profile.workDoorId, agent.x, agent.z, true, events);
+        agent.phase = 'parking-at-work';
       } else {
-        agent.phase = 'at-leisure';
-        agent.inVehicle = false;
-        agent.indoor = false;
-        agent.speed = 0;
-        agent.x = agent.profile.weekendX;
-        agent.z = agent.profile.weekendZ;
-        agent.activityLabel = phaseActivityLabel('at-leisure');
-        sim.activeVehicleIds.delete(agent.id);
+        agent.phase = 'parking-at-leisure';
       }
+      agent.transitionProgress = 0;
+      agent.activityLabel = phaseActivityLabel(agent.phase);
     }
     return;
   }
 
-  if (agent.phase === 'pulling-in' || agent.phase === 'backing-out') {
-    const startX = agent.phase === 'pulling-in' ? agent.profile.homeRoadX : agent.profile.homeDrive.x;
-    const startZ = agent.phase === 'pulling-in' ? agent.profile.homeRoadZ : agent.profile.homeDrive.z;
-    const endX = agent.phase === 'pulling-in' ? agent.profile.homeDrive.x : agent.profile.homeRoadX;
-    const endZ = agent.phase === 'pulling-in' ? agent.profile.homeDrive.z : agent.profile.homeRoadZ;
-    const span = Math.max(4, M.hypot(endX - startX, endZ - startZ));
-    const block = evaluateTrafficAhead(agent, CITIZENS.drivewaySpeedMs, 6, CITIZEN_SIM.vehicleBrake, obstacles, sim.active);
+  if (isParkingManeuverPhase(agent.phase)) {
+    const ep = maneuverEndpointsFor(agent.profile, agent.phase);
+    const span = Math.max(3.5, M.hypot(ep.endX - ep.startX, ep.endZ - ep.startZ));
+    const block = evaluateTrafficAhead(agent, CITIZENS.drivewaySpeedMs, 6, CITIZEN_SIM.vehicleBrake, obstacles, sim.active, vehicleGrid);
     const targetSpeed = block.blocked ? 0 : Math.min(CITIZENS.drivewaySpeedMs, block.speedLimit);
     if (targetSpeed < agent.speed) {
       agent.speed = Math.max(targetSpeed, agent.speed - CITIZEN_SIM.vehicleBrake * dt);
@@ -450,119 +461,69 @@ function stepActiveAgent(
       }
       if (agent.speed <= 0.05) return;
     } else agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
+
     agent.transitionProgress = clamp(agent.transitionProgress + (agent.speed * dt) / span, 0, 1);
-    agent.x = lerp(startX, endX, agent.transitionProgress);
-    agent.z = lerp(startZ, endZ, agent.transitionProgress);
-    const targetYaw = agent.phase === 'pulling-in'
-      ? (agent.transitionProgress > 0.7 ? agent.profile.homeDrive.yaw : M.atan2(endX - startX, endZ - startZ))
-      : agent.profile.homeRoadYaw;
+    agent.x = lerp(ep.startX, ep.endX, agent.transitionProgress);
+    agent.z = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
+    const moveYaw = headingToPoint(ep.startX, ep.startZ, ep.endX, ep.endZ, ep.finalYaw);
+    const targetYaw = ep.pullingIntoStall ? (agent.transitionProgress > 0.65 ? ep.finalYaw : moveYaw) : ep.finalYaw;
     agent.yaw = dampAngle(agent.yaw, targetYaw, 6, dt);
 
     if (agent.transitionProgress >= 1) {
-      if (agent.phase === 'pulling-in') {
-        agent.phase = 'walking-home';
-        agent.inVehicle = false;
-        agent.indoor = false;
-        agent.speed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
-        agent.transitionProgress = 0;
-        agent.doorOpened = false;
-        agent.walking = true;
-        agent.activityLabel = phaseActivityLabel('walking-home');
-        sim.activeVehicleIds.delete(agent.id);
-      } else {
-        const isLeisure = agent.routeId === agent.profile.weekendRouteId && agent.routeId !== null;
-        agent.phase = isLeisure ? 'driving-leisure' : 'driving-to-work';
-        agent.routeDirection = 1;
-        agent.routeS = 0;
-        agent.inVehicle = true;
-        agent.indoor = false;
-        agent.activityLabel = phaseActivityLabel(agent.phase);
-      }
+      completeManeuverPhase(
+        agent,
+        sim.registry,
+        CITIZENS.walkSpeedMs * behavior.walkSpeedScale,
+        sim.activeVehicleIds,
+        phaseActivityLabel,
+      );
     }
     return;
   }
 
-  if (
-    agent.phase === 'walking-to-car' ||
-    agent.phase === 'walking-home' ||
-    agent.phase === 'walking-to-lunch' ||
-    agent.phase === 'walking-from-lunch'
-  ) {
-    const isLunch = agent.phase === 'walking-to-lunch' || agent.phase === 'walking-from-lunch';
-    const outbound = agent.phase === 'walking-to-car' || agent.phase === 'walking-to-lunch';
-    const doorX = isLunch ? agent.profile.workExitX : agent.profile.homeDoorX;
-    const doorZ = isLunch ? agent.profile.workExitZ : agent.profile.homeDoorZ;
-    const farX = isLunch ? agent.profile.lunchX : agent.profile.homeDrive.x;
-    const farZ = isLunch ? agent.profile.lunchZ : agent.profile.homeDrive.z;
-    const doorId = isLunch ? agent.profile.workDoorId : agent.profile.homeDoorId;
-    const startX = outbound ? doorX : farX;
-    const startZ = outbound ? doorZ : farZ;
-    const endX = outbound ? farX : doorX;
-    const endZ = outbound ? farZ : doorZ;
-    const span = Math.max(2.5, M.hypot(endX - startX, endZ - startZ));
+  if (isWalkingTransitionPhase(agent.phase)) {
+    const ep = walkEndpointsFor(agent.profile, agent.phase);
+    const span = Math.max(2.2, M.hypot(ep.endX - ep.startX, ep.endZ - ep.startZ));
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
     agent.speed = walkSpeed;
     agent.walking = true;
     agent.transitionProgress = clamp(agent.transitionProgress + (walkSpeed * dt) / span, 0, 1);
-    const rawX = lerp(startX, endX, agent.transitionProgress);
-    const rawZ = lerp(startZ, endZ, agent.transitionProgress);
-    const pos = isLunch ? resolveClearPoint(world, rawX, rawZ, 0.55) : { x: rawX, z: rawZ };
-    agent.x = pos.x;
-    agent.z = pos.z;
-    agent.yaw = dampAngle(agent.yaw, M.atan2(endX - startX, endZ - startZ), 10, dt);
+    let posX = lerp(ep.startX, ep.endX, agent.transitionProgress);
+    let posZ = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
+    if (ep.avoidBlocks) {
+      const push = pushOutOfBlocks(world, posX, posZ, 0.5, 0, 1.8);
+      if (push) {
+        posX += push.x + push.nx * 0.02;
+        posZ += push.z + push.nz * 0.02;
+      }
+    }
+    agent.x = posX;
+    agent.z = posZ;
+    agent.yaw = dampAngle(agent.yaw, headingToPoint(ep.startX, ep.startZ, ep.endX, ep.endZ, agent.yaw), 10, dt);
     agent.stride += walkSpeed * dt;
 
-    const doorDist = M.hypot(agent.x - doorX, agent.z - doorZ);
-    if (!agent.doorOpened && doorDist <= CITIZEN_SIM.doorOpenMetres) {
-      agent.doorOpened = true;
-      triggerDoor(world, agent.id, doorId, agent.x, agent.z, true, events);
-    } else if (agent.doorOpened && outbound && doorDist >= CITIZEN_SIM.doorCloseMetres) {
-      agent.doorOpened = false;
-      triggerDoor(world, agent.id, doorId, agent.x, agent.z, false, events);
+    if (ep.doorId !== null) {
+      const doorDist = M.hypot(agent.x - ep.doorX, agent.z - ep.doorZ);
+      if (!agent.doorOpened && doorDist <= CITIZEN_SIM.doorOpenMetres) {
+        agent.doorOpened = true;
+        triggerDoor(world, agent.id, ep.doorId, agent.x, agent.z, true, events);
+      } else if (agent.doorOpened && ep.outboundFromDoor && doorDist >= CITIZEN_SIM.doorCloseMetres) {
+        agent.doorOpened = false;
+        triggerDoor(world, agent.id, ep.doorId, agent.x, agent.z, false, events);
+      }
     }
 
     if (agent.transitionProgress >= 1) {
-      if (agent.phase === 'walking-to-car') {
-        agent.phase = 'backing-out';
-        agent.inVehicle = true;
-        agent.walking = false;
-        agent.transitionProgress = 0;
-        agent.activityLabel = phaseActivityLabel('backing-out');
-        sim.activeVehicleIds.add(agent.id);
-      } else if (agent.phase === 'walking-to-lunch') {
-        agent.phase = 'at-lunch';
-        agent.inVehicle = false;
-        agent.indoor = false;
-        agent.walking = false;
-        agent.speed = 0;
-        agent.activityLabel = phaseActivityLabel('at-lunch');
-      } else if (agent.phase === 'walking-from-lunch') {
-        agent.phase = 'at-work';
-        agent.inVehicle = false;
-        agent.indoor = true;
-        agent.walking = false;
-        agent.speed = 0;
-        agent.x = agent.profile.workX;
-        agent.z = agent.profile.workZ;
-        agent.activityLabel = phaseActivityLabel('at-work');
-        triggerDoor(world, agent.id, doorId, agent.x, agent.z, false, events);
-      } else {
-        agent.phase = 'at-home';
-        agent.inVehicle = false;
-        agent.indoor = true;
-        agent.walking = false;
-        agent.speed = 0;
-        agent.x = agent.profile.homeInsideX;
-        agent.z = agent.profile.homeInsideZ;
-        agent.activityLabel = phaseActivityLabel('at-home');
-        triggerDoor(world, agent.id, doorId, agent.x, agent.z, false, events);
+      const doorAction = completeWalkPhase(agent, sim.activeVehicleIds, phaseActivityLabel);
+      if (doorAction === 'open-work-door') {
+        triggerDoor(world, agent.id, ep.doorId, agent.x, agent.z, true, events);
+      } else if (doorAction === 'close-door') {
+        triggerDoor(world, agent.id, ep.doorId, agent.x, agent.z, false, events);
       }
     }
     return;
   }
 
-  agent.speed = 0;
-  agent.walking = false;
   agent.braking = false;
   if (agent.workDoorCloseTimer > 0) {
     agent.workDoorCloseTimer = Math.max(0, agent.workDoorCloseTimer - dt);
@@ -570,10 +531,28 @@ function stepActiveAgent(
       triggerDoor(world, agent.id, agent.profile.workDoorId, agent.x, agent.z, false, events);
     }
   }
+
+  const carStranded = memory && memory.carWreckedUntilMinute > totalMinutes;
+  if (agent.phase === 'at-leisure' && !carStranded) {
+    const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
+    agent.transitionProgress = resolveStrollProgressStep(agent.transitionProgress, dt, agent.profile.leisureLoop.totalLength, walkSpeed);
+    const sample = sampleStrollLoop(agent.profile.leisureLoop, agent.transitionProgress);
+    agent.x = sample.x;
+    agent.z = sample.z;
+    agent.yaw = dampAngle(agent.yaw, sample.yaw, 9, dt);
+    agent.walking = sample.walking;
+    agent.speed = sample.walking ? walkSpeed : 0;
+    if (sample.walking) agent.stride += walkSpeed * dt;
+  } else {
+    agent.speed = 0;
+    agent.walking = false;
+  }
+
   const fresh = evaluateCitizen(sim.registry, agent.id, totalMinutes, memory);
   if (fresh.phase !== agent.phase) {
     const prevPhase = agent.phase;
     agent.phase = fresh.phase;
+    agent.tripKind = fresh.tripKind;
     agent.inVehicle = fresh.inVehicle;
     agent.indoor = fresh.indoor;
     agent.routeId = fresh.routeId;
@@ -582,14 +561,14 @@ function stepActiveAgent(
     agent.transitionProgress = fresh.progress;
     agent.activityLabel = fresh.activityLabel;
     agent.doorOpened = false;
-    if (fresh.phase === 'walking-to-lunch' || fresh.phase === 'walking-from-lunch' || fresh.inVehicle) {
+    if (isWalkingTransitionPhase(fresh.phase) || fresh.inVehicle) {
       agent.x = fresh.x;
       agent.z = fresh.z;
       agent.yaw = fresh.yaw;
       agent.speed = fresh.speed;
       agent.walking = !fresh.inVehicle && !fresh.indoor;
     }
-    if (prevPhase === 'at-work' && fresh.phase === 'walking-to-lunch') {
+    if (prevPhase === 'at-work' && (fresh.phase === 'walking-to-lunch' || fresh.phase === 'walking-from-work')) {
       agent.doorOpened = true;
       triggerDoor(world, agent.id, agent.profile.workDoorId, agent.x, agent.z, true, events);
     }
@@ -635,9 +614,10 @@ export function stepCitizens(
     promoteNearby(sim, totalMinutes, observers, obstacles);
   }
 
+  const vehicleGrid = buildVehicleSpatialGrid(sim.active);
   const toDemote: number[] = [];
   for (const agent of sim.active.values()) {
-    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, obstacles, events);
+    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, obstacles, vehicleGrid, events);
     if (agent.wrecked && agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
       toDemote.push(agent.id);
       continue;
@@ -735,18 +715,27 @@ export function encodeCitizenSnapshots(
   radius: number = CITIZEN_SIM.despawnRadius,
 ): EncodedCitizenTuple[] {
   const r2 = radius * radius;
-  const out: EncodedCitizenTuple[] = [];
+  const near: { readonly agent: MaterializedCitizen; readonly distSq: number }[] = [];
   for (const agent of sim.active.values()) {
     const dx = agent.x - observerX;
     const dz = agent.z - observerZ;
-    if (dx * dx + dz * dz > r2) continue;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > r2) continue;
+    near.push({ agent, distSq });
+  }
+  near.sort((a, b) => a.distSq - b.distSq);
+  const limit = Math.min(near.length, CITIZEN_SYNC.maxSnapCount);
+  const out: EncodedCitizenTuple[] = [];
+  for (let i = 0; i < limit; i++) {
+    const entry = near[i];
+    if (!entry) continue;
+    const agent = entry.agent;
     out.push(encodeCitizenTuple({
       id: agent.id, phase: agent.phase, x: agent.x, z: agent.z, yaw: agent.yaw, speed: agent.speed,
       paint: agent.profile.paint, moodTag: agent.moodTag, energy: agent.energy, stress: agent.stress,
       aggression: agent.aggression, inVehicle: agent.inVehicle, braking: agent.braking, wrecked: agent.wrecked,
       walking: agent.walking, delayMinutes: agent.delayMinutes,
     }));
-    if (out.length >= CITIZEN_SYNC.maxSnapCount) break;
   }
   return out;
 }

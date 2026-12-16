@@ -16,7 +16,31 @@ export const CITIZEN_TRAFFIC = {
   bypassShiftMetres: 2.0,
   bypassRampRate: 2.8,
   wreckRoadClearSeconds: 20,
+  gridCellMetres: 24,
 } as const;
+
+export type VehicleSpatialGrid = ReadonlyMap<number, readonly TrafficAgentView[]>;
+
+function trafficCellKey(cx: number, cz: number): number {
+  return ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
+}
+
+export function buildVehicleSpatialGrid(active: ReadonlyMap<number, TrafficAgentView>): Map<number, TrafficAgentView[]> {
+  const grid = new Map<number, TrafficAgentView[]>();
+  for (const agent of active.values()) {
+    if (!agent.inVehicle) continue;
+    const cx = Math.floor(agent.x / CITIZEN_TRAFFIC.gridCellMetres);
+    const cz = Math.floor(agent.z / CITIZEN_TRAFFIC.gridCellMetres);
+    const key = trafficCellKey(cx, cz);
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(agent);
+  }
+  return grid;
+}
 
 export interface TrafficObstacle {
   readonly x: number;
@@ -49,6 +73,7 @@ export function evaluateTrafficAhead(
   vehicleBrake: number,
   obstacles: readonly TrafficObstacle[],
   active: ReadonlyMap<number, TrafficAgentView>,
+  grid?: VehicleSpatialGrid,
 ): TrafficBlockResult {
   const fx = M.sin(agent.yaw);
   const fz = M.cos(agent.yaw);
@@ -76,26 +101,26 @@ export function evaluateTrafficAhead(
     }
   }
 
-  for (const other of active.values()) {
-    if (other.id === agent.id || !other.inVehicle) continue;
+  const inspectVehicle = (other: TrafficAgentView): void => {
+    if (other.id === agent.id || !other.inVehicle) return;
     const dx = other.x - agent.x;
     const dz = other.z - agent.z;
     const ahead = dx * fx + dz * fz;
-    if (ahead < 1.0 || ahead > followGap + 12) continue;
+    if (ahead < 1.0 || ahead > followGap + 12) return;
     const signedSide = dx * rx + dz * rz;
     const side = Math.abs(signedSide);
     const aligned = fx * M.sin(other.yaw) + fz * M.cos(other.yaw);
     if (aligned < CITIZEN_TRAFFIC.oncomingDotThreshold) {
-      if (side >= CITIZEN_TRAFFIC.oncomingSideLimit) continue;
+      if (side >= CITIZEN_TRAFFIC.oncomingSideLimit) return;
     } else if (side >= CITIZEN_TRAFFIC.sameLaneSideLimit) {
-      continue;
+      return;
     }
 
     const otherStopped = other.wrecked || other.speed < 0.35;
     if (!byPlayerOrDynamic && other.wrecked && agent.blockedSeconds >= CITIZEN_TRAFFIC.wreckBypassAfterSeconds) {
       wantBypass = signedSide >= 0 ? -CITIZEN_TRAFFIC.bypassShiftMetres : CITIZEN_TRAFFIC.bypassShiftMetres;
       speedLimit = Math.min(speedLimit, desiredSpeed * 0.62);
-      continue;
+      return;
     }
     if (
       !byPlayerOrDynamic &&
@@ -105,12 +130,12 @@ export function evaluateTrafficAhead(
       agent.id < other.id
     ) {
       speedLimit = Math.min(speedLimit, desiredSpeed * 0.58);
-      continue;
+      return;
     }
     if (!byPlayerOrDynamic && otherStopped && agent.blockedSeconds >= CITIZEN_TRAFFIC.stalledBypassAfterSeconds) {
       wantBypass = signedSide >= 0 ? -CITIZEN_TRAFFIC.bypassShiftMetres : CITIZEN_TRAFFIC.bypassShiftMetres;
       speedLimit = Math.min(speedLimit, desiredSpeed * 0.55);
-      continue;
+      return;
     }
 
     const gap = Math.max(0, ahead - 5.2);
@@ -120,6 +145,21 @@ export function evaluateTrafficAhead(
       : brakeV;
     if (pace < speedLimit) speedLimit = pace;
     if (gap < 2.6 && pace < desiredSpeed * 0.45) blocked = true;
+  };
+
+  if (grid) {
+    const cx = Math.floor(agent.x / CITIZEN_TRAFFIC.gridCellMetres);
+    const cz = Math.floor(agent.z / CITIZEN_TRAFFIC.gridCellMetres);
+    const span = Math.max(1, Math.ceil((followGap + 12) / CITIZEN_TRAFFIC.gridCellMetres));
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dz = -span; dz <= span; dz++) {
+        const bucket = grid.get(trafficCellKey(cx + dx, cz + dz));
+        if (!bucket) continue;
+        for (const other of bucket) inspectVehicle(other);
+      }
+    }
+  } else {
+    for (const other of active.values()) inspectVehicle(other);
   }
 
   return { blocked, byPlayerOrDynamic, speedLimit, wantBypass };

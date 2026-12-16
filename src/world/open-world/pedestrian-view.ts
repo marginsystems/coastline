@@ -16,7 +16,7 @@ const PEOPLE = {
   nearMetres: 44,
   nearLowMetres: 32,
   driverMetres: 20,
-  maxNearSkinned: 10,
+  maxNearSkinned: 12,
   maxNearDrivers: 4,
   driverShin: -1.15,
   shadowMetres: 54,

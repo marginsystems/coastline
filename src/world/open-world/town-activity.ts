@@ -65,6 +65,7 @@ export interface TownActivity {
 
 export interface TownActivityOptions {
   readonly ambientSedans?: boolean;
+  readonly legacyPedestrians?: boolean;
 }
 
 export function buildTownActivity(
@@ -75,8 +76,11 @@ export function buildTownActivity(
   options?: TownActivityOptions,
 ): TownActivity {
   const group = new THREE.Group();
-  const people = crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)));
-  const walkersInGarden = gardenWalkers(world);
+  const useLegacyPeds = options?.legacyPedestrians ?? true;
+  const people = useLegacyPeds
+    ? crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)))
+    : [];
+  const walkersInGarden = useLegacyPeds ? gardenWalkers(world) : [];
   const residents = [...people, ...walkersInGarden];
   let active = people.length;
   const allTraffic = createTownTraffic(world);
@@ -97,7 +101,7 @@ export function buildTownActivity(
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
-  const visitorSlotCapacity = coastalCapacity + 64;
+  const visitorSlotCapacity = Math.max(coastalCapacity + 64, 1024);
   const walkers = buildPedestrianView(residents.length + visitorSlotCapacity + cars.length * 2);
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);

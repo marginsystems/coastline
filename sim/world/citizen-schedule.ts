@@ -7,6 +7,7 @@ import {
   type CitizenMemory,
   type CitizenScheduleTimes,
 } from './citizen-mood.ts';
+import { sampleStrollLoop } from './citizen-parking.ts';
 import type { CitizenPhaseKind, CitizenProfile, CitizenRegistry, VirtualCitizenState } from './citizens.ts';
 import { sampleRoutePose } from './citizens.ts';
 import { spotNear } from './gps.ts';
@@ -18,6 +19,7 @@ export const CITIZEN_SCHEDULE = {
   standardShiftShare: 0.78,
   lunchBreakShare: 0.88,
   eveningTripShare: 0.55,
+  weekdayOffShare: 0.32,
   lunchMinMetres: 18,
   lunchMaxMetres: 38,
   lunchSpotSearchMetres: 44,
@@ -31,12 +33,15 @@ export const CITIZEN_SCHEDULE = {
   drivewaySpeedMs: 3.6,
   walkTransitionMinutes: 0.28,
   drivewayTransitionMinutes: 0.18,
+  parkTransitionMinutes: 0.2,
+  strollLoopCycleMinutes: 34,
 } as const;
 
 export type CitizenShiftKind = 'early' | 'standard' | 'late';
 
 export interface CitizenSchedule extends CitizenScheduleTimes {
   readonly shift: CitizenShiftKind;
+  readonly offDayMask: number;
   readonly lunchStartMin: number;
   readonly lunchWalkMin: number;
   readonly lunchStayMin: number;
@@ -62,8 +67,25 @@ export interface LunchPlacement {
   readonly lunchDistanceMetres: number;
 }
 
+const ROTATING_OFF_MASKS = [
+  (1 << 0) | (1 << 1),
+  (1 << 1) | (1 << 2),
+  (1 << 2) | (1 << 3),
+  (1 << 3) | (1 << 4),
+  (1 << 0) | (1 << 6),
+  (1 << 2) | (1 << 6),
+  (1 << 4) | (1 << 5),
+] as const;
+
+const WEEKEND_OFF_MASK = (1 << 5) | (1 << 6);
+
 export function isIndoorPhase(phase: CitizenPhaseKind): boolean {
   return phase === 'sleeping' || phase === 'at-home' || phase === 'at-work';
+}
+
+export function isWorkDay(schedule: Pick<CitizenSchedule, 'offDayMask'>, dayIndex: number): boolean {
+  const safeDay = ((dayIndex % 7) + 7) % 7;
+  return (schedule.offDayMask & (1 << safeDay)) === 0;
 }
 
 export function resolveClearPoint(
@@ -98,6 +120,7 @@ export function pickCitizenSchedule(
   weekendDurationMin: number,
   hasWeekendTrip: boolean,
   lunchDistanceMetres: number,
+  allowWeekdayOff = true,
 ): CitizenSchedule {
   const shiftRoll = rng.next();
   let shift: CitizenShiftKind;
@@ -126,7 +149,11 @@ export function pickCitizenSchedule(
     sleepMin = clamp(23 * 60 + 5 + Math.round(rng.next() * 45), 22 * 60 + 50, 23 * 60 + 50);
   }
 
-  const workArriveApprox = departMin + commuteDurationMin + 1;
+  const offDayMask = allowWeekdayOff && rng.next() < CITIZEN_SCHEDULE.weekdayOffShare
+    ? (ROTATING_OFF_MASKS[Math.floor(rng.next() * ROTATING_OFF_MASKS.length)] ?? WEEKEND_OFF_MASK)
+    : WEEKEND_OFF_MASK;
+
+  const workArriveApprox = departMin + commuteDurationMin + 2;
   const lunchWalkMin = clamp(
     Math.round((lunchDistanceMetres / CITIZEN_SCHEDULE.walkSpeedMs) * 10) / 10,
     CITIZEN_SCHEDULE.lunchWalkMinBound,
@@ -142,12 +169,12 @@ export function pickCitizenSchedule(
     ? Math.round(clamp(midShift + (rng.next() - 0.5) * 90, earliestLunch, latestLunch))
     : Math.round(midShift);
 
-  const weekendDepartMin = 9 * 60 + 30 + Math.round(rng.next() * 220);
+  const weekendDepartMin = 9 * 60 + 15 + Math.round(rng.next() * 240);
   const weekendReturnMin = weekendDepartMin + Math.round(weekendDurationMin) + 85 + Math.round(rng.next() * 125);
 
   const eveningBase = Math.max(workEndMin + Math.round(commuteDurationMin) + 15, shift === 'early' ? 15 * 60 + 15 : 17 * 60 + 30);
   const eveningDepartMin = eveningBase + Math.round(rng.next() * 45);
-  const eveningReturnMin = eveningDepartMin + Math.round(weekendDurationMin) + 20 + Math.round(rng.next() * 25);
+  const eveningReturnMin = eveningDepartMin + Math.round(weekendDurationMin) + 28 + Math.round(rng.next() * 32);
   const hasEveningTrip =
     hasWeekendTrip &&
     shift !== 'late' &&
@@ -156,6 +183,7 @@ export function pickCitizenSchedule(
 
   return {
     shift,
+    offDayMask,
     wakeMin,
     departMin,
     workEndMin,
@@ -262,25 +290,46 @@ function evaluateLeisureTrip(
   departMin: number,
   returnMin: number,
   driveSpeed: number,
+  walkSpeed: number,
   walkDur: number,
   driveDur: number,
   outLabel: string,
   stayLabel: string,
 ): VirtualCitizenState | null {
   if (citizen.weekendRouteId === null) return null;
-  const outDriveStart = departMin + walkDur + driveDur;
+  const parkDur = CITIZEN_SCHEDULE.parkTransitionMinutes;
+  const lWalkDur = citizen.leisureWalkMin;
+  const walkToCarEnd = departMin + walkDur;
+  const outDriveStart = walkToCarEnd + driveDur;
   const outArrive = outDriveStart + citizen.weekendDurationMin;
-  const backStart = Math.max(outArrive + 20, returnMin);
-  const backArrive = backStart + citizen.weekendDurationMin;
-  const backDone = backArrive + driveDur + walkDur;
+  const parkDone = outArrive + parkDur;
+  const strollStart = parkDone + lWalkDur;
+  const backDriveStart = Math.max(strollStart + 18, returnMin);
+  const strollEnd = Math.max(strollStart + 6, backDriveStart - lWalkDur - parkDur);
+  const leaveParkStart = backDriveStart - parkDur;
+  const backArrive = backDriveStart + citizen.weekendDurationMin;
+  const pullInDone = backArrive + driveDur;
+  const backDone = pullInDone + walkDur;
   if (m < departMin || m >= backDone) return null;
 
+  const park = citizen.leisurePark;
+  const loopStart = citizen.leisureLoop.waypoints[0] ?? { x: park.x, z: park.z };
+
+  if (m < walkToCarEnd) {
+    const p = clamp((m - departMin) / walkDur, 0, 1);
+    const pos = interpolateSegment(citizen.homeDoorX, citizen.homeDoorZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
+    return {
+      citizenId: citizen.id, phase: 'walking-to-car', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+      inVehicle: false, indoor: false, carAtHome: true, carLocation: 'home', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: 1,
+      doorId: citizen.homeDoorId, progress: p, activityLabel: 'Heading to car',
+    };
+  }
   if (m < outDriveStart) {
-    const p = clamp((m - departMin) / (walkDur + driveDur), 0, 1);
+    const p = clamp((m - walkToCarEnd) / driveDur, 0, 1);
     const pos = interpolateSegment(citizen.homeDrive.x, citizen.homeDrive.z, citizen.homeRoadX, citizen.homeRoadZ, p, citizen.homeRoadYaw);
     return {
-      citizenId: citizen.id, phase: 'backing-out', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-      inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.weekendRouteId, routeS: 0, routeDirection: 1,
+      citizenId: citizen.id, phase: 'backing-out', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: 1,
       doorId: citizen.homeDoorId, progress: p, activityLabel: 'Heading out',
     };
   }
@@ -290,35 +339,85 @@ function evaluateLeisureTrip(
     const s = route ? p * route.totalMetres : 0;
     const pose = route ? sampleRoutePose(route, s, 1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
     return {
-      citizenId: citizen.id, phase: 'driving-leisure', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-      inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.weekendRouteId, routeS: s, routeDirection: 1,
+      citizenId: citizen.id, phase: 'driving-leisure', tripKind: 'leisure', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: s, routeDirection: 1,
       doorId: null, progress: p, activityLabel: outLabel,
     };
   }
-  if (m < backStart) {
+  if (m < parkDone) {
+    const p = clamp((m - outArrive) / parkDur, 0, 1);
+    const pos = interpolateSegment(park.roadX, park.roadZ, park.x, park.z, p, park.yaw);
     return {
-      citizenId: citizen.id, phase: 'at-leisure', x: citizen.weekendX, z: citizen.weekendZ, yaw: 0, speed: 0,
-      inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
-      doorId: null, progress: 0, activityLabel: stayLabel,
+      citizenId: citizen.id, phase: 'parking-at-leisure', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: p > 0.65 ? park.yaw : pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: 1,
+      doorId: null, progress: p, activityLabel: 'Parking for outing',
+    };
+  }
+  if (m < strollStart) {
+    const p = clamp((m - parkDone) / Math.max(0.05, lWalkDur), 0, 1);
+    const pos = interpolateSegment(park.x, park.z, loopStart.x, loopStart.z, p, park.yaw);
+    return {
+      citizenId: citizen.id, phase: 'walking-to-leisure', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+      inVehicle: false, indoor: false, carAtHome: false, carLocation: 'leisure-park', routeId: null, routeS: 0, routeDirection: 1,
+      doorId: null, progress: p, activityLabel: 'Heading out on foot',
+    };
+  }
+  if (m < strollEnd) {
+    const elapsedMin = m - strollStart;
+    const spanMin = Math.max(1, strollEnd - strollStart);
+    const loops = Math.max(1, Math.round(spanMin / CITIZEN_SCHEDULE.strollLoopCycleMinutes));
+    const loopFrac = ((elapsedMin / spanMin) * loops) % 1;
+    const sample = sampleStrollLoop(citizen.leisureLoop, loopFrac);
+    return {
+      citizenId: citizen.id, phase: 'at-leisure', tripKind: 'leisure', x: sample.x, z: sample.z, yaw: sample.yaw, speed: sample.speed,
+      inVehicle: false, indoor: false, carAtHome: false, carLocation: 'leisure-park', routeId: null, routeS: 0, routeDirection: 1,
+      doorId: null, progress: loopFrac, activityLabel: stayLabel,
+    };
+  }
+  if (m < leaveParkStart) {
+    const p = clamp((m - strollEnd) / Math.max(0.05, leaveParkStart - strollEnd), 0, 1);
+    const pos = interpolateSegment(loopStart.x, loopStart.z, park.x, park.z, p, park.yaw);
+    return {
+      citizenId: citizen.id, phase: 'walking-from-leisure', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+      inVehicle: false, indoor: false, carAtHome: false, carLocation: 'leisure-park', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      doorId: null, progress: p, activityLabel: 'Returning to parked car',
+    };
+  }
+  if (m < backDriveStart) {
+    const p = clamp((m - leaveParkStart) / parkDur, 0, 1);
+    const pos = interpolateSegment(park.x, park.z, park.roadX, park.roadZ, p, park.roadYaw);
+    return {
+      citizenId: citizen.id, phase: 'leaving-leisure-parking', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      doorId: null, progress: p, activityLabel: 'Pulling out of parking',
     };
   }
   if (m < backArrive) {
     const route = registry.routes[citizen.weekendRouteId];
-    const p = clamp((m - backStart) / Math.max(0.5, citizen.weekendDurationMin), 0, 1);
+    const p = clamp((m - backDriveStart) / Math.max(0.5, citizen.weekendDurationMin), 0, 1);
     const s = route ? (1 - p) * route.totalMetres : 0;
     const pose = route ? sampleRoutePose(route, s, -1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
     return {
-      citizenId: citizen.id, phase: 'driving-from-leisure', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-      inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.weekendRouteId, routeS: s, routeDirection: -1,
+      citizenId: citizen.id, phase: 'driving-from-leisure', tripKind: 'leisure', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: s, routeDirection: -1,
       doorId: citizen.homeDoorId, progress: p, activityLabel: 'Heading home',
     };
   }
-  const p = clamp((m - backArrive) / (driveDur + walkDur), 0, 1);
-  const pos = interpolateSegment(citizen.homeRoadX, citizen.homeRoadZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
+  if (m < pullInDone) {
+    const p = clamp((m - backArrive) / driveDur, 0, 1);
+    const pos = interpolateSegment(citizen.homeRoadX, citizen.homeRoadZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
+    return {
+      citizenId: citizen.id, phase: 'pulling-in', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      doorId: citizen.homeDoorId, progress: p, activityLabel: 'Pulling into driveway',
+    };
+  }
+  const p = clamp((m - pullInDone) / walkDur, 0, 1);
+  const pos = interpolateSegment(citizen.homeDrive.x, citizen.homeDrive.z, citizen.homeDoorX, citizen.homeDoorZ, p, citizen.homeDrive.yaw);
   return {
-    citizenId: citizen.id, phase: 'pulling-in', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-    inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
-    doorId: citizen.homeDoorId, progress: p, activityLabel: 'Pulling into driveway',
+    citizenId: citizen.id, phase: 'walking-home', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+    inVehicle: false, indoor: false, carAtHome: true, carLocation: 'home', routeId: null, routeS: 0, routeDirection: -1,
+    doorId: citizen.homeDoorId, progress: p, activityLabel: 'Walking inside home',
   };
 }
 
@@ -331,8 +430,8 @@ export function evaluateCitizenState(
   const citizen = registry.citizens[citizenId];
   if (!citizen) {
     return {
-      citizenId, phase: 'sleeping', x: 0, z: 0, yaw: 0, speed: 0,
-      inVehicle: false, indoor: true, carAtHome: true, routeId: null, routeS: 0, routeDirection: 1,
+      citizenId, phase: 'sleeping', tripKind: 'commute', x: 0, z: 0, yaw: 0, speed: 0,
+      inVehicle: false, indoor: true, carAtHome: true, carLocation: 'home', routeId: null, routeS: 0, routeDirection: 1,
       doorId: null, progress: 0, activityLabel: 'At home',
     };
   }
@@ -345,27 +444,32 @@ export function evaluateCitizenState(
   const oversleep = behavior.oversleepMinutes;
   const walkDur = CITIZEN_SCHEDULE.walkTransitionMinutes;
   const driveDur = CITIZEN_SCHEDULE.drivewayTransitionMinutes;
+  const parkDur = CITIZEN_SCHEDULE.parkTransitionMinutes;
   const walkSpeed = CITIZEN_SCHEDULE.walkSpeedMs * behavior.walkSpeedScale;
   const driveSpeed = CITIZEN_SCHEDULE.cruiseSpeedMs * behavior.driveSpeedScale;
   const sch = citizen.schedule;
   const carUsable = !memory || memory.carWreckedUntilMinute <= totalMinutes;
 
   const homeState = (phase: 'sleeping' | 'at-home', label: string): VirtualCitizenState => ({
-    citizenId, phase, x: citizen.homeInsideX, z: citizen.homeInsideZ, yaw: citizen.homeDrive.yaw, speed: 0,
-    inVehicle: false, indoor: true, carAtHome: carUsable, routeId: null, routeS: 0, routeDirection: 1,
+    citizenId, phase, tripKind: 'commute', x: citizen.homeInsideX, z: citizen.homeInsideZ, yaw: citizen.homeDrive.yaw, speed: 0,
+    inVehicle: false, indoor: true, carAtHome: carUsable, carLocation: carUsable ? 'home' : 'none', routeId: null, routeS: 0, routeDirection: 1,
     doorId: citizen.homeDoorId, progress: 0, activityLabel: label,
   });
 
-  if (time.isWeekday) {
+  if (isWorkDay(sch, time.dayIndex)) {
     const leaveStart = sch.departMin + oversleep + delay;
     const backOutStart = leaveStart + walkDur;
     const driveWorkStart = backOutStart + driveDur;
     const workArrive = driveWorkStart + citizen.commuteDurationMin;
-    const leaveWorkStart = Math.max(workArrive + 30, sch.workEndMin + delay);
-    const homeRoadArrive = leaveWorkStart + citizen.commuteDurationMin;
+    const workParkDone = workArrive + parkDur;
+    const workWalkInDone = workParkDone + citizen.workWalkMin;
+    const leaveWorkDriveStart = Math.max(workWalkInDone + 25, sch.workEndMin + delay);
+    const leaveParkStart = leaveWorkDriveStart - parkDur;
+    const leaveWorkWalkStart = leaveParkStart - citizen.workWalkMin;
+    const homeRoadArrive = leaveWorkDriveStart + citizen.commuteDurationMin;
     const parkDone = homeRoadArrive + driveDur;
     const walkInDone = parkDone + walkDur;
-    const bedtime = sch.sleepMin + (memory ? memory.pendingSleepShiftMinutes : 0);
+    const bedtime = Math.min(WORLD_CLOCK.minutesPerDay - 10, sch.sleepMin + (memory ? memory.pendingSleepShiftMinutes : 0));
 
     if (m < sch.wakeMin + oversleep) return homeState('sleeping', 'Sleeping at home');
     if (m < leaveStart) return homeState('at-home', 'Getting ready for work');
@@ -373,8 +477,8 @@ export function evaluateCitizenState(
       if (m >= bedtime) return homeState('sleeping', 'Sleeping at home');
       if (memory && memory.wreckX !== null && memory.wreckZ !== null) {
         return {
-          citizenId, phase: 'at-leisure', x: memory.wreckX, z: memory.wreckZ, yaw: memory.wreckYaw, speed: 0,
-          inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
+          citizenId, phase: 'at-leisure', tripKind: 'commute', x: memory.wreckX, z: memory.wreckZ, yaw: memory.wreckYaw, speed: 0,
+          inVehicle: false, indoor: false, carAtHome: false, carLocation: 'none', routeId: null, routeS: 0, routeDirection: 1,
           doorId: null, progress: 0, activityLabel: 'Stranded (car wrecked)',
         };
       }
@@ -384,8 +488,8 @@ export function evaluateCitizenState(
       const p = (m - leaveStart) / walkDur;
       const pos = interpolateSegment(citizen.homeDoorX, citizen.homeDoorZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
       return {
-        citizenId, phase: 'walking-to-car', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-        inVehicle: false, indoor: false, carAtHome: true, routeId: citizen.commuteRouteId, routeS: 0, routeDirection: 1,
+        citizenId, phase: 'walking-to-car', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+        inVehicle: false, indoor: false, carAtHome: true, carLocation: 'home', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: 1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Heading to car',
       };
     }
@@ -393,8 +497,8 @@ export function evaluateCitizenState(
       const p = (m - backOutStart) / driveDur;
       const pos = interpolateSegment(citizen.homeDrive.x, citizen.homeDrive.z, citizen.homeRoadX, citizen.homeRoadZ, p, citizen.homeRoadYaw);
       return {
-        citizenId, phase: 'backing-out', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-        inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.commuteRouteId, routeS: 0, routeDirection: 1,
+        citizenId, phase: 'backing-out', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: 1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Leaving driveway',
       };
     }
@@ -402,34 +506,54 @@ export function evaluateCitizenState(
       const route = registry.routes[citizen.commuteRouteId];
       const p = clamp((m - driveWorkStart) / Math.max(0.5, citizen.commuteDurationMin), 0, 1);
       const s = route ? p * route.totalMetres : 0;
-      const pose = route ? sampleRoutePose(route, s, 1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
+      const pose = route ? sampleRoutePose(route, s, 1) : { x: citizen.workRoadX, z: citizen.workRoadZ, yaw: 0 };
       return {
-        citizenId, phase: 'driving-to-work', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-        inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.commuteRouteId, routeS: s, routeDirection: 1,
+        citizenId, phase: 'driving-to-work', tripKind: 'commute', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: s, routeDirection: 1,
         doorId: citizen.workDoorId, progress: p, activityLabel: 'Driving to work',
       };
     }
-    if (m < leaveWorkStart) {
+    if (m < workParkDone) {
+      const p = clamp((m - workArrive) / parkDur, 0, 1);
+      const pos = interpolateSegment(citizen.workPark.roadX, citizen.workPark.roadZ, citizen.workPark.x, citizen.workPark.z, p, citizen.workPark.yaw);
+      return {
+        citizenId, phase: 'parking-at-work', tripKind: 'commute', x: pos.x, z: pos.z, yaw: p > 0.65 ? citizen.workPark.yaw : pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: 1,
+        doorId: citizen.workDoorId, progress: p, activityLabel: 'Parking near work',
+      };
+    }
+    if (m < workWalkInDone) {
+      const p = clamp((m - workParkDone) / Math.max(0.05, citizen.workWalkMin), 0, 1);
+      const pos = interpolateSegment(citizen.workPark.x, citizen.workPark.z, citizen.workExitX, citizen.workExitZ, p, citizen.workPark.yaw);
+      return {
+        citizenId, phase: 'walking-to-work', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+        inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: null, routeS: 0, routeDirection: 1,
+        doorId: citizen.workDoorId, progress: p, activityLabel: 'Walking into work',
+      };
+    }
+    if (m < leaveWorkWalkStart) {
       if (sch.hasLunchBreak) {
-        const lunchStart = sch.lunchStartMin + delay * 0.25;
+        const lunchStart = sch.lunchStartMin + Math.min(delay, 30);
         const lunchArrive = lunchStart + sch.lunchWalkMin;
         const lunchLeave = lunchArrive + sch.lunchStayMin;
         const lunchDone = lunchLeave + sch.lunchWalkMin;
-        if (lunchStart > workArrive + 15 && lunchDone < leaveWorkStart - 10) {
+        if (lunchStart > workWalkInDone + 20 && lunchDone < leaveWorkWalkStart - 15) {
           if (m >= lunchStart && m < lunchArrive) {
             const p = clamp((m - lunchStart) / Math.max(0.5, sch.lunchWalkMin), 0, 1);
             const pos = interpolateSegment(citizen.workExitX, citizen.workExitZ, citizen.lunchX, citizen.lunchZ, p, 0);
             return {
-              citizenId, phase: 'walking-to-lunch', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-              inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
+              citizenId, phase: 'walking-to-lunch', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+              inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: null, routeS: 0, routeDirection: 1,
               doorId: citizen.workDoorId, progress: p, activityLabel: 'Heading out for lunch',
             };
           }
           if (m >= lunchArrive && m < lunchLeave) {
-            const yaw = M.atan2(citizen.workExitX - citizen.lunchX, citizen.workExitZ - citizen.lunchZ);
+            const dx = citizen.workExitX - citizen.lunchX;
+            const dz = citizen.workExitZ - citizen.lunchZ;
+            const yaw = M.hypot(dx, dz) > 0.05 ? M.atan2(dx, dz) : 0;
             return {
-              citizenId, phase: 'at-lunch', x: citizen.lunchX, z: citizen.lunchZ, yaw, speed: 0,
-              inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
+              citizenId, phase: 'at-lunch', tripKind: 'commute', x: citizen.lunchX, z: citizen.lunchZ, yaw, speed: 0,
+              inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: null, routeS: 0, routeDirection: 1,
               doorId: null, progress: 0, activityLabel: 'On lunch break',
             };
           }
@@ -437,27 +561,45 @@ export function evaluateCitizenState(
             const p = clamp((m - lunchLeave) / Math.max(0.5, sch.lunchWalkMin), 0, 1);
             const pos = interpolateSegment(citizen.lunchX, citizen.lunchZ, citizen.workExitX, citizen.workExitZ, p, 0);
             return {
-              citizenId, phase: 'walking-from-lunch', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-              inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: -1,
+              citizenId, phase: 'walking-from-lunch', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+              inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: null, routeS: 0, routeDirection: -1,
               doorId: citizen.workDoorId, progress: p, activityLabel: 'Heading back to work',
             };
           }
         }
       }
       return {
-        citizenId, phase: 'at-work', x: citizen.workX, z: citizen.workZ, yaw: 0, speed: 0,
-        inVehicle: false, indoor: true, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
+        citizenId, phase: 'at-work', tripKind: 'commute', x: citizen.workInsideX, z: citizen.workInsideZ, yaw: citizen.workYaw, speed: 0,
+        inVehicle: false, indoor: true, carAtHome: false, carLocation: 'work-park', routeId: null, routeS: 0, routeDirection: 1,
         doorId: citizen.workDoorId, progress: 0, activityLabel: 'At work',
+      };
+    }
+    if (m < leaveParkStart) {
+      const p = clamp((m - leaveWorkWalkStart) / Math.max(0.05, citizen.workWalkMin), 0, 1);
+      const pos = interpolateSegment(citizen.workExitX, citizen.workExitZ, citizen.workPark.x, citizen.workPark.z, p, citizen.workPark.yaw);
+      return {
+        citizenId, phase: 'walking-from-work', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+        inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        doorId: citizen.workDoorId, progress: p, activityLabel: 'Walking to parked car',
+      };
+    }
+    if (m < leaveWorkDriveStart) {
+      const p = clamp((m - leaveParkStart) / parkDur, 0, 1);
+      const pos = interpolateSegment(citizen.workPark.x, citizen.workPark.z, citizen.workPark.roadX, citizen.workPark.roadZ, p, citizen.workPark.roadYaw);
+      return {
+        citizenId, phase: 'leaving-work-parking', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        doorId: null, progress: p, activityLabel: 'Pulling out of parking',
       };
     }
     if (m < homeRoadArrive) {
       const route = registry.routes[citizen.commuteRouteId];
-      const p = clamp((m - leaveWorkStart) / Math.max(0.5, citizen.commuteDurationMin), 0, 1);
+      const p = clamp((m - leaveWorkDriveStart) / Math.max(0.5, citizen.commuteDurationMin), 0, 1);
       const s = route ? (1 - p) * route.totalMetres : 0;
       const pose = route ? sampleRoutePose(route, s, -1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
       return {
-        citizenId, phase: 'driving-home', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-        inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.commuteRouteId, routeS: s, routeDirection: -1,
+        citizenId, phase: 'driving-home', tripKind: 'commute', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: s, routeDirection: -1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Driving home from work',
       };
     }
@@ -465,8 +607,8 @@ export function evaluateCitizenState(
       const p = (m - homeRoadArrive) / driveDur;
       const pos = interpolateSegment(citizen.homeRoadX, citizen.homeRoadZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
       return {
-        citizenId, phase: 'pulling-in', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-        inVehicle: true, indoor: false, carAtHome: false, routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        citizenId, phase: 'pulling-in', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Pulling into driveway',
       };
     }
@@ -474,41 +616,41 @@ export function evaluateCitizenState(
       const p = (m - parkDone) / walkDur;
       const pos = interpolateSegment(citizen.homeDrive.x, citizen.homeDrive.z, citizen.homeDoorX, citizen.homeDoorZ, p, citizen.homeDrive.yaw);
       return {
-        citizenId, phase: 'walking-home', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-        inVehicle: false, indoor: false, carAtHome: true, routeId: null, routeS: 0, routeDirection: -1,
+        citizenId, phase: 'walking-home', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
+        inVehicle: false, indoor: false, carAtHome: true, carLocation: 'home', routeId: null, routeS: 0, routeDirection: -1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Walking inside home',
       };
     }
     if (sch.hasEveningTrip && delay < 25 && sch.eveningDepartMin > walkInDone + 15 && sch.eveningReturnMin + citizen.weekendDurationMin + 10 < bedtime) {
       const evening = evaluateLeisureTrip(
-        registry, citizen, m, sch.eveningDepartMin, sch.eveningReturnMin, driveSpeed, walkDur, driveDur,
-        'Evening errand', 'Evening outing',
+        registry, citizen, m, sch.eveningDepartMin, sch.eveningReturnMin, driveSpeed, walkSpeed, walkDur, driveDur,
+        'Evening errand', 'Strolling Main Street',
       );
       if (evening) return evening;
     }
     return m >= bedtime ? homeState('sleeping', 'Sleeping at home') : homeState('at-home', 'Home for the evening');
   }
 
-  const weekendWake = sch.wakeMin + 75 + oversleep;
-  if (m < weekendWake) return homeState('sleeping', 'Sleeping in');
+  const offWake = sch.wakeMin + 75 + oversleep;
+  if (m < offWake) return homeState('sleeping', 'Sleeping in');
   if (!sch.hasWeekendTrip || citizen.weekendRouteId === null || !carUsable) {
     if (m >= Math.min(WORLD_CLOCK.minutesPerDay - 10, sch.sleepMin + 45)) return homeState('sleeping', 'Sleeping at home');
     if (!carUsable && memory && memory.wreckX !== null && memory.wreckZ !== null) {
       return {
-        citizenId, phase: 'at-leisure', x: memory.wreckX, z: memory.wreckZ, yaw: memory.wreckYaw, speed: 0,
-        inVehicle: false, indoor: false, carAtHome: false, routeId: null, routeS: 0, routeDirection: 1,
+        citizenId, phase: 'at-leisure', tripKind: 'leisure', x: memory.wreckX, z: memory.wreckZ, yaw: memory.wreckYaw, speed: 0,
+        inVehicle: false, indoor: false, carAtHome: false, carLocation: 'none', routeId: null, routeS: 0, routeDirection: 1,
         doorId: null, progress: 0, activityLabel: 'Stranded (car wrecked)',
       };
     }
-    return homeState('at-home', !carUsable ? 'Home (car in repair)' : 'Relaxing at home (weekend)');
+    return homeState('at-home', !carUsable ? 'Home (car in repair)' : 'Relaxing at home (day off)');
   }
 
-  const weekendTrip = evaluateLeisureTrip(
-    registry, citizen, m, sch.weekendDepartMin + delay, sch.weekendReturnMin + delay, driveSpeed, walkDur, driveDur,
-    'Weekend errand', 'Enjoying weekend',
+  const dayOffTrip = evaluateLeisureTrip(
+    registry, citizen, m, sch.weekendDepartMin + delay, sch.weekendReturnMin + delay, driveSpeed, walkSpeed, walkDur, driveDur,
+    'Day-off outing', 'Strolling around town',
   );
-  if (weekendTrip) return weekendTrip;
-  if (m < sch.weekendDepartMin + delay) return homeState('at-home', 'Weekend morning at home');
+  if (dayOffTrip) return dayOffTrip;
+  if (m < sch.weekendDepartMin + delay) return homeState('at-home', 'Day-off morning at home');
   return m >= Math.min(WORLD_CLOCK.minutesPerDay - 10, sch.sleepMin + 45)
     ? homeState('sleeping', 'Sleeping at home')
     : homeState('at-home', 'Home for the evening');

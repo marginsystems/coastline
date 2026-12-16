@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  buildVehicleSpatialGrid,
   CITIZEN_TRAFFIC,
   evaluateTrafficAhead,
   isSignalRedAhead,
@@ -73,4 +74,16 @@ test('isSignalRedAhead checks stop-line range and lateral alignment without free
   assert.equal(isSignalRedAhead({ x: 0, z: 0, yaw: 0 }, [crossing], redSecond), true);
   assert.equal(isSignalRedAhead({ x: 0, z: 7, yaw: 0 }, [crossing], redSecond), false);
   assert.equal(isSignalRedAhead({ x: CITIZEN_TRAFFIC.crossingLateralLimit + 2, z: 0, yaw: 0 }, [crossing], redSecond), false);
+});
+
+test('buildVehicleSpatialGrid produces identical lookahead results to full map scan', () => {
+  const ego = makeAgent(1, { x: 0, z: 0, yaw: 0, speed: 12 });
+  const active = new Map<number, TrafficAgentView>([[1, ego]]);
+  for (let i = 2; i <= 60; i++) {
+    active.set(i, makeAgent(i, { x: ((i % 7) - 3) * 14, z: (i - 1) * 5, yaw: 0, speed: i === 4 ? 2 : 11 }));
+  }
+  const grid = buildVehicleSpatialGrid(active);
+  const brute = evaluateTrafficAhead(ego, 13.5, 10, 8.5, [], active);
+  const fast = evaluateTrafficAhead(ego, 13.5, 10, 8.5, [], active, grid);
+  assert.deepEqual(fast, brute);
 });

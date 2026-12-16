@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildCitizenWorld } from '../../../sim/world/citizens.ts';
+import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildWorld } from '../../../sim/world/world.ts';
+import {
+  stepEvictedCitizenDrivers,
+  stepRemoteCitizenRenders,
+  upsertRemoteCitizenRender,
+  type EvictedCitizenDriver,
+  type EvictedDriverConfig,
+  type RemoteCitizenRender,
+} from './citizen-remote-views.ts';
+
+const world = buildWorld(MALIBU);
+const registry = buildCitizenWorld(world);
+const evCfg: EvictedDriverConfig = {
+  kerbSide: -1.65,
+  stepBack: -0.35,
+  pauseSeconds: 0.7,
+  walkSpeed: 1.38,
+  walkSeconds: 14,
+  lifetimeSeconds: 24,
+};
+
+test('upsertRemoteCitizenRender spawns evicted driver on wreck and expires stale remote entries', () => {
+  const remotes = new Map<number, RemoteCitizenRender>();
+  const vehIds = new Set<number>();
+  const knownWrecked = new Set<number>();
+  const evicted = new Map<number, EvictedCitizenDriver>();
+
+  upsertRemoteCitizenRender(remotes, knownWrecked, evicted, registry, evCfg, {
+    id: 0, phase: 'driving-to-work', x: 10, z: 20, yaw: 0, speed: 0, paint: 0xffffff,
+    moodTag: 'stressed', energy: 80, stress: 50, aggression: 40,
+    inVehicle: true, braking: true, wrecked: true, walking: false, delayMinutes: 10,
+  }, 1.0);
+
+  assert.equal(evicted.size, 1);
+  stepEvictedCitizenDrivers(evicted, evCfg, 1.0);
+  const driver = evicted.get(0);
+  assert.ok(driver && driver.walking);
+
+  stepRemoteCitizenRenders(remotes, vehIds, 3.5, 5.0, 0.1);
+  assert.equal(remotes.size, 0);
+});

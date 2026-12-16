@@ -4,18 +4,11 @@ import { doorStateByTag } from '../../../sim/world/doors.ts';
 import { WARD, type Hospital } from '../../../sim/world/hospital.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
-import { createCrowd, loadCast } from './civilian.ts';
-import { whenBootSettled } from '../../boot-gate.ts';
 
 const DESIGN = {
   porcelain: 0xe3eeed, sea: 0x006d72, deep: 0x104255, mint: 0x92ccbf, rail: 0x90a5b2,
   walnut: 0xae7546, sand: 0xebd4af, tile: 0xb1c7cb, rubber: 0x213443, braces: 0x507287,
   sheet: 0x629fc0, lamp: 0xfcffef, close: 32, visible: 175, slide: 1.49, trackZ: -0.36,
-  staff: [
-    { role: 'doctor', x: -2.09, z: -7.12, yaw: 2.03, seed: 1584968, size: 1.02 },
-    { role: 'nurse', x: -2.19, z: -10.21, yaw: 1.1, seed: 13205875, size: 0.98 },
-    { role: 'nurse', x: 3.8, z: -3.54, yaw: -0.57, seed: 3345589, size: 1 },
-  ],
 } as const;
 
 function label(parent: THREE.Group, text: string, x: number, y: number, z: number, w: number, h: number, inside = false) {
@@ -168,12 +161,9 @@ export function buildHospitals(world: World) {
     group.add(room.group);
     freezeStaticTransforms(room.group);
   }
-  let staff: ReturnType<typeof createCrowd> | undefined;
-  void whenBootSettled().then(() => loadCast()).then((cast) => { staff = createCrowd(cast, group); });
   return {
     group,
-    update(x: number, z: number, time: number) {
-      staff?.begin();
+    update(x: number, z: number, _time: number) {
       for (const room of rooms) {
         const { ward } = room;
         const distance = Math.hypot(ward.x - x, ward.z - z);
@@ -188,12 +178,7 @@ export function buildHospitals(world: World) {
             door.updateMatrixWorld(true);
           }
         }
-        for (const person of C.staff) {
-          const ped = { x: ward.x + person.x, y: WARD.floor, z: ward.z + person.z, yaw: person.yaw, stride: 0, walking: false, waiting: true };
-          staff?.next(person.seed).pose(ped, person.seed, person.role, time, 0, 0, distance, person.size);
-        }
       }
-      staff?.finish();
     },
   };
 }
