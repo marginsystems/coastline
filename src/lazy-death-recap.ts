@@ -6,9 +6,16 @@ import type {
   PlayerKillInput,
 } from './death-recap-session.ts';
 
+export const LAZY_DEATH_RECAP = {
+  retryCooldownMs: 3000,
+  maxPendingDamage: 64,
+} as const;
+
 export interface LazyDeathRecapOptions {
   readonly ready?: Promise<void>;
   readonly load?: () => Promise<(deps: DeathRecapSessionDeps) => DeathRecapSession>;
+  readonly nowMs?: () => number;
+  readonly retryCooldownMs?: number;
 }
 
 export function createLazyDeathRecapSession(
@@ -17,16 +24,23 @@ export function createLazyDeathRecapSession(
 ): DeathRecapSession {
   let loaded: DeathRecapSession | null = null;
   let loading = false;
+  let readySettled = false;
+  let failedAt: number | null = null;
   const pendingDamage: IncomingDamageInput[] = [];
   let pendingKill: PlayerKillInput | null = null;
   const ready = options.ready ?? whenBootSettled();
   const load = options.load ?? (() => import('./death-recap-session.ts').then((m) => m.createDeathRecapSession));
+  const nowMs = options.nowMs ?? Date.now;
+  const retryCooldownMs = options.retryCooldownMs ?? LAZY_DEATH_RECAP.retryCooldownMs;
 
   const ensureLoaded = (): void => {
     if (loaded || loading) return;
+    if (failedAt !== null && nowMs() - failedAt < retryCooldownMs) return;
     loading = true;
     void load()
       .then((factory) => {
+        loading = false;
+        failedAt = null;
         const session = factory(deps);
         loaded = session;
         for (const sample of pendingDamage) session.recordDamage(sample);
@@ -39,11 +53,15 @@ export function createLazyDeathRecapSession(
       })
       .catch((err: unknown) => {
         loading = false;
+        failedAt = nowMs();
         console.error(err);
       });
   };
 
-  void ready.then(() => ensureLoaded());
+  void ready.then(() => {
+    readySettled = true;
+    ensureLoaded();
+  });
 
   return {
     get timeScale() {
@@ -60,6 +78,7 @@ export function createLazyDeathRecapSession(
         loaded.recordDamage(sample);
         return;
       }
+      if (pendingDamage.length >= LAZY_DEATH_RECAP.maxPendingDamage) pendingDamage.shift();
       pendingDamage.push(sample);
       ensureLoaded();
     },
@@ -72,6 +91,7 @@ export function createLazyDeathRecapSession(
       ensureLoaded();
     },
     step(rawDt) {
+      if (!loaded && readySettled) ensureLoaded();
       loaded?.step(rawDt);
     },
     cameraPose() {

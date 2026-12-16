@@ -46,3 +46,55 @@ test('createLazyDeathRecapSession buffers early damage and kill events and repla
   session.reset();
   assert.deepEqual(events, ['dmg:40', 'kill:Bot', 'step', 'reset']);
 });
+
+test('createLazyDeathRecapSession enforces retry cooldown when dynamic import fails during combat', async () => {
+  let now = 1000;
+  let attempts = 0;
+  const replayed: number[] = [];
+  const origError = console.error;
+  console.error = () => undefined;
+  try {
+    const session = createLazyDeathRecapSession({} as DeathRecapSessionDeps, {
+      ready: new Promise<void>(() => undefined),
+      nowMs: () => now,
+      retryCooldownMs: 3000,
+      load: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error('chunk error');
+        return (): DeathRecapSession => ({
+          get timeScale() { return 1; },
+          get active() { return false; },
+          get canManualRespawn() { return true; },
+          recordDamage(sample) { replayed.push(sample.damage); },
+          onPlayerKilled() {},
+          step() {},
+          cameraPose() { return null; },
+          reset() {},
+        });
+      },
+    });
+
+    session.recordDamage({
+      attackerId: 1, attackerName: 'Bot', weapon: 'AR', damage: 20, shieldDamage: 20, hpDamage: 0, headshot: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(attempts, 1);
+
+    now = 2500;
+    session.recordDamage({
+      attackerId: 1, attackerName: 'Bot', weapon: 'AR', damage: 25, shieldDamage: 25, hpDamage: 0, headshot: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(attempts, 1);
+
+    now = 4500;
+    session.recordDamage({
+      attackerId: 1, attackerName: 'Bot', weapon: 'AR', damage: 30, shieldDamage: 30, hpDamage: 0, headshot: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(attempts, 2);
+    assert.deepEqual(replayed, [20, 25, 30]);
+  } finally {
+    console.error = origError;
+  }
+});
