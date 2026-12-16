@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
-import { directionPair, phaseForTier, strideTiming } from './eight-way.ts';
+import { directionPair, phaseForTier, prefixedCycleKey, strideTiming } from './eight-way.ts';
 import { TIER_NAMES } from './locomotion.ts';
 
 const DIRECTIONS = ['F', 'FL', 'L', 'BL', 'B', 'BR', 'R', 'FR'] as const;
@@ -45,4 +45,10 @@ test('walk and run lift off together on both sides throughout a speed change', (
       }
     }
   }
+});
+
+test('prefixedCycleKey keeps unarmed crouch separate from rifle crouch clips', () => {
+  assert.equal(prefixedCycleKey('', 'crouch', 'F'), 'crouch_F');
+  assert.equal(prefixedCycleKey('rifle_', 'crouch', 'F'), 'rifle_crouch_F');
+  assert.equal(prefixedCycleKey('rifle_', 'crouch', 'BL'), 'rifle_crouch_BL');
 });

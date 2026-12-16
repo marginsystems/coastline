@@ -203,16 +203,37 @@ interface Trim {
   readonly finish: 'stone' | 'fascia';
 }
 
-export function facadeTrim(block: Block, { face, span, entryWidth }: Face, height: number, form: number): Trim[] {
+export function facadeTrim(
+  block: Block,
+  { face, span, entryWidth }: Face,
+  height: number,
+  form: number,
+  openings?: readonly { readonly lo: number; readonly hi: number }[],
+): Trim[] {
   const parts: Trim[] = [];
   const front = face === 'front';
   const { kind } = block;
+  const cuts: { readonly lo: number; readonly hi: number }[] = [];
+  if (entryWidth > 0) cuts.push({ lo: -entryWidth / 2, hi: entryWidth / 2 });
+  if (openings) {
+    for (const op of openings) cuts.push(op);
+  }
+  cuts.sort((a, b) => a.lo - b.lo);
   const addBand = ([y, outset, h, d]: readonly [number, number, number, number], finish: Trim['finish']): void => {
-    if (entryWidth === 0) {
+    if (cuts.length === 0) {
       parts.push({ u: 0, y, outset, size: [span, h, d], finish });
-    } else {
-      const width = (span - entryWidth) / 2;
-      for (const side of [-1, 1]) parts.push({ u: side * (entryWidth + width) / 2, y, outset, size: [width, h, d], finish });
+      return;
+    }
+    let cursor = -span / 2;
+    for (const cut of cuts) {
+      const lo = Math.max(cursor, cut.lo);
+      if (lo - cursor > 0.08) {
+        parts.push({ u: (cursor + lo) / 2, y, outset, size: [lo - cursor, h, d], finish });
+      }
+      if (cut.hi > cursor) cursor = Math.min(span / 2, cut.hi);
+    }
+    if (span / 2 - cursor > 0.08) {
+      parts.push({ u: (cursor + span / 2) / 2, y, outset, size: [span / 2 - cursor, h, d], finish });
     }
   };
   if (kind !== 'house' || !front) addBand(FACADE.skirting, 'fascia');
@@ -240,7 +261,7 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
     for (let joint = 0; joint <= bays; joint++) {
       if (joint !== 0 && joint !== bays && (joint + form) % pier.spacing !== 0) continue;
       const u = (joint / bays - 0.5) * (span - pier.plinthWidth);
-      if (entryWidth > 0 && Math.abs(u) <= (entryWidth + pier.plinthWidth) / 2) continue;
+      if (cuts.some((cut) => u + pier.plinthWidth * 0.5 > cut.lo && u - pier.plinthWidth * 0.5 < cut.hi)) continue;
       parts.push({ u, y: pierHeight / 2, outset: pier.reach / 2, size: [pier.width, pierHeight, pier.reach], finish: 'stone' });
       parts.push({ u, y: pier.baseHeight / 2, outset: pier.plinthReach / 2, size: [pier.plinthWidth, pier.baseHeight, pier.plinthReach], finish: 'fascia' });
     }
@@ -251,10 +272,12 @@ export function facadeTrim(block: Block, { face, span, entryWidth }: Face, heigh
 export function buildingTrimObstacles(world: WorldLayout) {
   return world.blocks.filter(isProceduralBuilding).flatMap((block) => {
     const frontage = buildingFrontage(world, block);
-    const trim = buildingFaces(frontage).flatMap((face) => {
+    const commercial = world.commercialInteriors.blocks.get(block);
+    const trim = buildingFaces(frontage).flatMap((face, quarter) => {
       const { yaw, depth } = face;
       const sine = M.sin(yaw), cosine = M.cos(yaw);
-      return facadeTrim(block, face, frontage.height, frontage.form).map(({ u, y, outset, size: [width, height, length] }) => {
+      const openings = commercial?.openingsByQuarter.get(quarter);
+      return facadeTrim(block, face, frontage.height, frontage.form, openings).map(({ u, y, outset, size: [width, height, length] }) => {
         const v = depth / 2 + outset;
         return {
           kind: 'building-trim' as const,

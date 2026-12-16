@@ -2,9 +2,11 @@ import { CHASSIS, createChassis, stepChassis } from './chassis.ts';
 import { clamp } from './math.ts';
 import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
+import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import type { CarTune } from './tuning.ts';
-import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
+import { stepUfoFlight } from './ufo-flight.ts';
+import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleSeatLayout, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
 import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { curbHeightAt } from './world/street-edge.ts';
@@ -18,6 +20,7 @@ import { WORLD_PHYS, type VehicleSpawn, type World } from './world.ts';
 export const VEHICLE_SIM = {
   parkingDecel: 5.85,
   enterRadius: 4.5,
+  enterWingMargin: 1.8,
   doorLocalX: 1.52,
   doorLocalZ: -0.57,
   doorHoldSeconds: 2.2,
@@ -125,7 +128,8 @@ export function swapVehicleClass(vehicle: Vehicle, kind: PlayerVehicleId, world:
 }
 
 export function driverSeatWorld(vehicle: Vehicle): { readonly x: number; readonly y: number; readonly z: number } {
-  return carLocalToWorld(vehicle.car, vehicle.air.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
+  const seat = vehicleSeatLayout(vehicle.kind);
+  return carLocalToWorld(vehicle.car, vehicle.air.y, seat.seatX, seat.seatY, seat.seatZ);
 }
 
 export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Vehicle[] {
@@ -193,6 +197,14 @@ export function stepVehicle(
   const effective: CarInput = empStalled
     ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
     : normal;
+  if (vehicle.kind === 'jet') {
+    stepJetFlight(car, air, effective, world.malibu, dt, vehicle.tune, !wrecked && vehicle.driverId !== null);
+    return null;
+  }
+  if (vehicle.kind === 'ufo') {
+    stepUfoFlight(car, air, effective, world.malibu, dt, vehicle.tune, !wrecked && vehicle.driverId !== null);
+    return null;
+  }
   const mStep = manualDrive && !wrecked && vehicle.driverId !== null
     ? stepManualDrive(manualDrive, {
       speed: car.speed,
@@ -291,16 +303,24 @@ export function resolveVehicleContacts(vehicles: readonly Vehicle[], skip?: (a: 
   }
 }
 
+export function vehicleEnterRadius(kind: VehicleKind): number {
+  const spec = VEHICLES[kind];
+  return Math.max(VEHICLE_SIM.enterRadius, Math.max(spec.halfWidth, spec.halfLength) + VEHICLE_SIM.enterWingMargin);
+}
+
 export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number, y: number, z: number): Vehicle | null {
   let best: Vehicle | null = null;
-  let bestD2 = VEHICLE_SIM.enterRadius * VEHICLE_SIM.enterRadius;
+  let bestD2 = Infinity;
   for (const v of vehicles) {
-    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
-    if (Math.abs(v.air.y - y) > 2.6) continue;
+    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
+    if (v.air.airborne && v.kind !== 'ufo') continue;
+    const maxHeightGap = v.kind === 'ufo' ? 3.8 : 2.6;
+    if (Math.abs(v.air.y - y) > maxHeightGap) continue;
     const dx = v.car.x - x;
     const dz = v.car.z - z;
     const d2 = dx * dx + dz * dz;
-    if (d2 < bestD2) {
+    const reach = vehicleEnterRadius(v.kind);
+    if (d2 < reach * reach && d2 < bestD2) {
       bestD2 = d2;
       best = v;
     }
@@ -308,7 +328,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   return best;
 }
 
-export type ExitWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'> & Partial<Pick<World, 'malibu'>>;
+export type ExitWorldQuery = Pick<World, 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'> & Partial<Pick<World, 'malibu' | 'groundBelow'>>;
 
 export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, playerHeight: number): { readonly x: number; readonly y: number; readonly z: number } {
   const { exitFallbacks } = vehicleExitDoorLocal(vehicle.kind);
@@ -318,13 +338,21 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
     if (world.blockedAt(x, probeY, z, playerHeight)) return false;
     return world.pushCircleOut(x, z, WORLD_PHYS.playerRadius, probeY, playerHeight) === null;
   };
+  const surfaceAt = (x: number, z: number): number => {
+    const base = world.groundAt(x, z);
+    const below = world.groundBelow?.(x, vehicle.air.y + 1.2, z, 300);
+    if (below !== null && below !== undefined && below > base + 0.05) return below;
+    return base;
+  };
   const level = (lx: number, lz: number, base: number): boolean => {
     if (!world.malibu) return true;
     const radius = VEHICLE_SIM.exitFootprint;
     for (const dx of [-radius, radius]) {
       for (const dz of [-radius, radius]) {
         const foot = carLocalToWorld(vehicle.car, vehicle.air.y, lx + dx, 0, lz + dz);
-        const surface = curbHeightAt(world.malibu, foot.x, foot.z) || world.groundAt(foot.x, foot.z);
+        const curbOrGround = curbHeightAt(world.malibu, foot.x, foot.z) || world.groundAt(foot.x, foot.z);
+        const below = world.groundBelow?.(foot.x, base + 0.8, foot.z, 2.0);
+        const surface = below !== null && below !== undefined && below > curbOrGround + 0.05 ? below : curbOrGround;
         if (Math.abs(surface - base) > VEHICLE_SIM.exitLevelTolerance) return false;
       }
     }
@@ -335,15 +363,15 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
       if (lx === 0 && lz === 0) continue;
       const pt = carLocalToWorld(vehicle.car, vehicle.air.y, lx, 0, lz);
       if (!allowWater && world.isDeepWater(pt.x, pt.z)) continue;
-      const ground = world.groundAt(pt.x, pt.z);
-      const checkY = Math.max(ground, vehicle.air.y - VEHICLE_SIM.exitDropTolerance);
-      if (isClear(pt.x, checkY, pt.z)) {
+      const ground = surfaceAt(pt.x, pt.z);
+      if (vehicle.air.y - ground > VEHICLE_SIM.exitDropTolerance + 2.2) continue;
+      if (isClear(pt.x, ground, pt.z)) {
         if (lx > 0 && !level(lx, lz, ground)) {
           for (const offset of VEHICLE_SIM.exitAdjust) {
             const other = carLocalToWorld(vehicle.car, vehicle.air.y, lx + offset, 0, lz);
-            const y = world.groundAt(other.x, other.z);
+            const y = surfaceAt(other.x, other.z);
             if (world.isDeepWater(other.x, other.z) || Math.abs(y - ground) > WORLD_PHYS.sidewalkCurbHeight) continue;
-            if (!level(lx + offset, lz, y) || !isClear(other.x, Math.max(y, vehicle.air.y - VEHICLE_SIM.exitDropTolerance), other.z)) continue;
+            if (!level(lx + offset, lz, y) || !isClear(other.x, y, other.z)) continue;
             return { x: other.x, y, z: other.z };
           }
         }
@@ -351,10 +379,16 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
       }
     }
   }
+  const underVehicle = surfaceAt(vehicle.car.x, vehicle.car.z);
+  if (underVehicle <= vehicle.air.y + 0.8 && vehicle.air.y - underVehicle <= VEHICLE_SIM.exitDropTolerance + 2.2 && isClear(vehicle.car.x, underVehicle, vehicle.car.z)) {
+    return { x: vehicle.car.x, y: underVehicle, z: vehicle.car.z };
+  }
   if (isClear(vehicle.car.x, roofY, vehicle.car.z)) {
     return { x: vehicle.car.x, y: roofY, z: vehicle.car.z };
   }
-  return { x: vehicle.car.x, y: roofY + VEHICLE_SIM.roofExitLift, z: vehicle.car.z };
+  const hit = world.blockedAt(vehicle.car.x, roofY + VEHICLE_SIM.exitProbeLift, vehicle.car.z, playerHeight);
+  const safeY = hit ? Math.max(roofY + VEHICLE_SIM.roofExitLift, hit.maxY + 0.08) : roofY + VEHICLE_SIM.roofExitLift;
+  return { x: vehicle.car.x, y: safeY, z: vehicle.car.z };
 }
 
 export const findVehicleExitSpot = findSafeExitSpot;

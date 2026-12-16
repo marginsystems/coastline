@@ -69,6 +69,7 @@ export interface CarInput {
   readonly steer: number;
   readonly handbrake: boolean;
   readonly boost: boolean;
+  readonly dive?: boolean;
 }
 
 export const IDLE_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };

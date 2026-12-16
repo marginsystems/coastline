@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -46,7 +46,7 @@ function extractParts(scene: THREE.Group): LifeguardPart[] {
 
 export function loadLifeguardParts(): Promise<readonly LifeguardPart[] | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
-  cachedParts ??= new GLTFLoader().loadAsync(LIFEGUARD_PROPS.modelUrl)
+  cachedParts ??= modelLoader().loadAsync(LIFEGUARD_PROPS.modelUrl)
     .then((gltf) => extractParts(gltf.scene))
     .catch((error: unknown) => {
       console.warn('Could not load Malibu lifeguard stand model.', error);

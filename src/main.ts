@@ -6,6 +6,7 @@ import './styles/dashboard.css';
 import './styles/onfoot.css';
 import './styles/phone.css';
 import { createPhone } from './hud/phone.ts';
+import { vehicleAltitudeMetres } from './hud/flight-hud.ts';
 import './styles/combat-hud.css';
 import './styles/damage-numbers.css';
 import './styles/garage-studio.css';
@@ -26,7 +27,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { wheelRoadOffset } from '../sim/suspension.ts';
 import { pedestrianBody } from '../sim/vehicle-impacts.ts';
-import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
+import { isHeroVehicleId, isPlayerVehicleId, isSpecialVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import { pushOutOfBlocks, shoreAt } from '../sim/world/world.ts';
@@ -70,7 +71,7 @@ import { buildLocalRemoteLoadout } from './mp-loadout-sync.ts';
 import { createWorldSync } from './world-sync.ts';
 import { propLayout } from '../sim/world/prop-sync.ts';
 import { receiveBuildingSun } from './render/building-sun.ts';
-import { createAtmosphereController } from './render/atmosphere-control.ts';
+import { createAtmosphereController, shouldPreloadNeon } from './render/atmosphere-control.ts';
 import { createNetSession, formatPeerChangeFeed, type RemoteActorView } from './net-session.ts';
 import { createRemoteVehicleFleet } from './remote-vehicle-fleet.ts';
 import { installRuntimeKeys } from './runtime-keys.ts';
@@ -113,7 +114,7 @@ async function boot(): Promise<void> {
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction, label, detail);
     await progress.yieldFrame();
-  }, () => assets.surfaceScans);
+  }, () => assets.surfaceScans, shouldPreloadNeon(params));
   progress.setTarget(0.82, 'Finishing Assets…', 'Preparing coupe, character rigs & shadow atlas');
   await progress.yieldFrame();
   const [RAPIER, carVisual, rigPool, parkedFleet] = await Promise.all([assets.rapier, assets.carVisual, assets.rigPool, assets.parkedFleet, assets.buildingSun]);
@@ -189,7 +190,7 @@ async function boot(): Promise<void> {
     onWeaponDraw: (weapon) => combatSfx.playWeaponDraw(weapon),
   });
   cameraRig.setConfine((pos) => {
-    const push = pushOutOfBlocks(openWorld.world, pos.x, pos.z, CAMERA_RADIUS, pos.y);
+    const push = pushOutOfBlocks(openWorld.world, pos.x, pos.z, CAMERA_RADIUS, pos.y, 0.3);
     if (!push) return 0;
     pos.x += push.x;
     pos.z += push.z;
@@ -227,7 +228,7 @@ async function boot(): Promise<void> {
 
   const { tuneRadio, skipRadio } = createRadioSession(hud, audio, playVaried);
   let buildRotSteps = 0;
-  let heroVehicleId = initialVeh?.id ?? 1;
+  let heroVehicleId = initialVeh?.id ?? 1, lastHeroVeh = initialVeh ?? null;
   const activeVehicle = () => {
     const m = sim.primaryHuman().player.mode;
     if (m.kind === 'driving' || m.kind === 'entering-vehicle' || m.kind === 'exiting-vehicle') {
@@ -246,7 +247,7 @@ async function boot(): Promise<void> {
         return cur ? { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw } : null;
       },
       (visual, loadedId) => {
-        sim.setVehicleClass(1, loadedId);
+        if (isPlayerVehicleId(loadedId)) sim.setVehicleClass(1, loadedId);
         const cur = activeVehicle();
         visual.setPaint?.(cur?.paint ?? heroPaint);
         if (cur) prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw };
@@ -318,7 +319,17 @@ async function boot(): Promise<void> {
 
   const throwCtrl = createThrowableController(combatSfx);
   const deathRecap = createDeathRecapSession({ sim, hudRoot, controls, getRemotes: () => latestRemotes });
-  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard);
+  const phone = createPhone(hudRoot, sim, stage.camera, hud, lobbyBoard, {
+    onClickSound: () => audio.play('ui-click', MIX.uiClick),
+    onRepairSound: () => combatSfx.playGarageRepair(),
+    onCashSpent: (cost) => { garageSession.adjustCash(-cost); },
+    onVehicleRepaired: (veh) => {
+      if (veh.id === activeVehicle()?.id) {
+        heroCar.repair();
+        carFx.clear();
+      }
+    },
+  });
   installRuntimeKeys({
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
     tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl, canManualRespawn: () => deathRecap.canManualRespawn,
@@ -528,11 +539,13 @@ async function boot(): Promise<void> {
     let carY = heroVeh?.air.y ?? 0;
     let carZ = heroVeh?.car.z ?? 0;
     let carYaw = heroVeh?.car.yaw ?? 0;
-    if (heroVeh && heroVeh.id !== heroVehicleId) {
+    const needHeroSwap = Boolean(heroVeh && isHeroVehicleId(heroVeh.kind) && (heroVeh.kind !== heroCar.desiredId || (isSpecialVehicleId(heroVeh.kind) && heroCar.activeId !== heroVeh.kind)));
+    if (heroVeh && (heroVeh !== lastHeroVeh || heroVeh.id !== heroVehicleId || needHeroSwap)) {
       prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw };
+      lastHeroVeh = heroVeh;
       heroVehicleId = heroVeh.id;
       heroPaint = heroVeh.paint;
-      if (isPlayerVehicleId(heroVeh.kind) && heroVeh.kind !== heroCar.desiredId) {
+      if (isHeroVehicleId(heroVeh.kind) && needHeroSwap) {
         void heroCar.select(
           heroVeh.kind,
           () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
@@ -545,7 +558,7 @@ async function boot(): Promise<void> {
     }
     const activeCarVisual = heroCar.current;
     if (heroVeh) {
-      activeCarVisual.root.visible = isPlayerVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind;
+      heroCar.setVisible(isHeroVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind);
       carX = lerp(prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(prevCar.z, heroVeh.car.z, alpha);
@@ -589,16 +602,16 @@ async function boot(): Promise<void> {
     const detailViewport = stage.detailViewportSize();
     const tier = FULL_QUALITY;
     const streetShelter = venue.update({
-      x: focusX, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
+      x: focusX, y: focusY, z: focusZ, yaw: focusYaw, trackIndex: heroVeh?.car.trackIndex ?? 0,
       viewportWidth: detailViewport.width, viewportHeight: detailViewport.height,
       treeDetailMetres: tier.treeDetailMetres, hillOakMetres: tier.hillOakMetres,
       townDetailMetres: tier.townDetailMetres, grassDensity: tier.grassDensity,
     });
-    const shelter = Math.max(streetShelter, openWorld.storefrontShelter(focusX, focusY, focusZ));
+    const shelter = Math.max(streetShelter, openWorld.shelter(focusX, focusY, focusZ));
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
     const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');
-    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0);
+    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0, heroVeh.air.surface === 'water', heroVeh.kind === 'ufo');
 
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure);
@@ -652,7 +665,7 @@ async function boot(): Promise<void> {
     net.sendPose({
       fallRemaining: player.ragdoll?.timer, ejected: player.ragdoll?.ejected,
       x: focusX, y: focusY, z: focusZ,
-      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving ? 0 : player.pitch,
+      yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving && heroVeh ? heroVeh.air.pitch : player.pitch,
       hp: player.hp, shield: player.shield, alive: player.alive, driving: isDriving && heroVeh !== null,
       speed: isDriving && heroVeh ? heroVeh.car.speed : Math.hypot(player.vx, player.vz), paint: heroVeh?.paint ?? heroPaint,
       vehicleKind: heroVeh?.kind ?? garageSession.activeVehicleId,
@@ -671,7 +684,7 @@ async function boot(): Promise<void> {
     updateParkedFleet({
       parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, handlesRemoteKind: remoteVehicles.handles, elapsed, camera: stage.camera, exhaustOffer,
     });
-    remoteVehicles.update(remotes, elapsed, stage.camera, exhaustOffer);
+    remoteVehicles.update(remotes, elapsed, stage.camera, exhaustOffer, sim.vehicles, heroVeh);
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;
@@ -696,6 +709,9 @@ async function boot(): Promise<void> {
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
       sceneShown, elapsed, dt, steps, groundProbe, rigVisibility,
+      ambientWetness: Math.max(atmo.rain, atmo.wetness * 0.55),
+      heroShelter: shelter,
+      shelterAt: openWorld.shelter,
     });
     footMotion.update({
       onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
@@ -743,6 +759,8 @@ async function boot(): Promise<void> {
       driftPoints: human.drift.current, driftMultiplier: human.drift.multiplier,
       driftActive: human.drift.active, total: human.drift.total, bestDrift: human.drift.best,
       cash: human.cash, draft: driveAud.draft, turboPsi: driveAud.turbo.psi,
+      vehicleKind: heroVeh?.kind, altitudeMetres: heroVeh ? vehicleAltitudeMetres(heroVeh.air.y, sim.world.groundAt(heroVeh.car.x, heroVeh.car.z)) : 0,
+      airborne: Boolean(heroVeh?.air.airborne), onWater: heroVeh?.air.surface === 'water',
       telemetry: heroVeh ? buildDriveTelemetryView(heroVeh.car, human.manualDrive) : undefined,
     }, dt);
 

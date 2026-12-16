@@ -1,27 +1,34 @@
 import type * as THREE from 'three';
+import { overPanel } from '../../sim/vehicle-surfaces.ts';
+import { circleOutOfBox, pushOutOfOrientedBox } from '../../sim/world/push-geometry.ts';
 import { WORLD_PHYS } from '../../sim/world.ts';
 import { shoreAt } from '../../sim/world/world.ts';
 import { swellAt } from './ocean.ts';
 import { DT } from '../../sim/clock.ts';
 import type { BuildKind } from '../../sim/building.ts';
+import { isBotHostile } from '../../sim/bots.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
 import { activeWeapon } from '../../sim/inventory.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
-import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
 import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
+import type { ObstacleProbe } from '../character/ragdoll-physics.ts';
 import type { OfferExhaust } from '../fx/near-exhaust.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { paintById } from './car-model.ts';
 import type { FleetCar, FleetView } from './open-world/fleet-view.ts';
 
 const RIG_FRAME = {
-  botTints: [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899] as readonly number[],
+  botTints: [
+    0x3b82f6, 0x10b981, 0xf59e0b, 0xef4444, 0x8b5cf6, 0xec4899,
+    0x0ea5e9, 0x14b8a6, 0xeab308, 0xf97316, 0x64748b, 0x84cc16,
+  ] as readonly number[],
   remoteTint: 0x38bdf8,
-  remoteBoostSpeed: 38,
+  remoteBoostTopShare: 0.94,
   brakeSpeedFloor: 0.2,
 } as const;
 
@@ -41,7 +48,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
   if (!args.parkedFleet) return;
   args.parkedList.length = 0;
   for (const v of args.vehicles) {
-    if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id)) continue;
+    if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id) || args.handlesRemoteKind?.(v.kind)) continue;
     args.parkedList.push({
       x: v.car.x,
       y: v.air.y,
@@ -59,18 +66,19 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
     });
   }
   for (const remote of args.remotes) {
-    if (!remote.driving || args.handlesRemoteKind?.(remote.vehicleKind ?? 'coupe')) continue;
+    const kind = remote.vehicleKind ?? 'coupe';
+    if (!remote.driving || args.handlesRemoteKind?.(kind)) continue;
     args.parkedList.push({
       x: remote.player.x,
       y: remote.player.y,
       z: remote.player.z,
       yaw: remote.player.yaw,
-      pitch: 0,
+      pitch: remote.player.pitch,
       paint: paintById(remote.paint).colour,
       strobe: false,
       dim: !remote.player.alive || Boolean(remote.loadout?.headlightsOff),
-      braking: false,
-      boosting: remote.speed > RIG_FRAME.remoteBoostSpeed,
+      braking: Boolean(remote.braking),
+      boosting: remote.speed > VEHICLES[kind].topSpeed * RIG_FRAME.remoteBoostTopShare,
       exhaust: { key: remote, speed: remote.speed },
     });
   }
@@ -98,13 +106,39 @@ export interface ActorRigsUpdateArgs {
   readonly steps: number;
   readonly groundProbe: GroundProbe;
   readonly rigVisibility: RigVisibility;
+  readonly ambientWetness?: number;
+  readonly heroShelter?: number;
+  readonly shelterAt?: (x: number, y: number, z: number) => number;
 }
 
 export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   const primary = args.sim.primaryHuman();
   const simDt = args.steps * DT;
+  const world = args.sim.world;
+  const obstacle: ObstacleProbe = (x, y, z, radius, ignoreVehicleId) => {
+    for (const b of world.vehicleSurfaces) {
+      if (b.id === ignoreVehicleId || y + radius < b.minY || y - radius >= b.maxY) continue;
+      if (!overPanel(b, x, z, radius)) continue;
+      const hit = pushOutOfOrientedBox(x, z, radius, { x: b.x, z: b.z, yaw: b.yaw, halfWidth: b.width, halfLength: b.length });
+      if (hit) return hit;
+    }
+    const block = world.pushCircleOut(x, z, radius, y - radius, radius * 2);
+    if (block) return block;
+    for (const box of world.fallCover) {
+      if (y + radius < box.minY || y - radius >= box.maxY) continue;
+      const hit = circleOutOfBox(box, x, z, radius);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const ambientWetness = args.ambientWetness ?? 0;
+  const wetnessFor = (p: PlayerState, isHero: boolean) => {
+    if (ambientWetness <= 0) return 0;
+    const s = isHero ? (args.heroShelter ?? 0) : (args.shelterAt ? args.shelterAt(p.x, p.y, p.z) : 0);
+    return ambientWetness * (1 - Math.max(0, Math.min(1, s)));
+  };
   const surface = (p: PlayerState) => p.swimming
-    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(args.sim.world.malibu.map, p.x))
+    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x))
     : undefined;
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
@@ -130,6 +164,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       vehicle: args.heroVeh ?? undefined,
       steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
+      obstacle,
+      wetness: wetnessFor(h === primary ? args.presented : h.player, h === primary),
     });
   }
   let spawnedThisFrame = false;
@@ -150,7 +186,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       simDt,
       player: b.player,
       waterline: surface(b.player),
-      weapon: activeWeapon(b.inv)?.id ?? null,
+      weapon: isBotHostile(b, args.sim.mode === 'freeroam') ? (activeWeapon(b.inv)?.id ?? null) : null,
       activeHeal: null,
       hammerActive: false,
       hammerSwing: 0,
@@ -161,6 +197,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       consuming: false,
       steerAngle: 0,
       ground: args.groundProbe,
+      obstacle,
+      wetness: wetnessFor(b.player, false),
       skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(b.player),
     });
@@ -184,6 +222,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       consuming: false,
       steerAngle: remote.steer,
       ground: args.groundProbe,
+      obstacle,
+      wetness: wetnessFor(remote.player, false),
       skipFootIk: distantRig(remote.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(remote.player),
       useReportedMotion: true,

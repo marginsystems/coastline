@@ -22,6 +22,7 @@ import { groundBeforeGlow } from './transparent-order.ts';
 import { holdPrograms } from '../three-kit/held-programs.ts';
 import { nextPoseTick } from '../three-kit/pose-once.ts';
 import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
+import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
 
@@ -339,6 +340,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   THREE.ShaderChunk.lights_fragment_begin = skipUnlitDirectLights(THREE.ShaderChunk.lights_fragment_begin);
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  bindTextureTranscoder(renderer);
   const prod = typeof import.meta.env === 'object' && import.meta.env !== null && import.meta.env.PROD === true;
   if (prod) renderer.debug.checkShaderErrors = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -504,13 +506,74 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setSaturation(saturation) { setLensUniform(LENS_SATURATION, saturation); },
     applyTier,
     async compile(object) {
+      steadyShadows.steady(object);
+      const hidden: THREE.Object3D[] = [];
+      const zeroCount: THREE.InstancedMesh[] = [];
+      const reveal = (node: THREE.Object3D): void => {
+        let cur: THREE.Object3D | null = node;
+        while (cur) {
+          if (!cur.visible) {
+            cur.visible = true;
+            hidden.push(cur);
+          }
+          cur = cur.parent;
+        }
+        if (node instanceof THREE.InstancedMesh && node.count === 0) {
+          node.count = 1;
+          zeroCount.push(node);
+        }
+      };
+      object.traverse(reveal);
+      const beforePrograms = new Set<THREE.WebGLProgram>(renderer.info.programs ?? []);
+      const shadowTargets = collectShadowTargets(object);
+      const ownedDepthMaterials: THREE.Material[] = [];
       const previous = renderer.getRenderTarget();
-      renderer.setRenderTarget(scenePass.target);
-      const compiled = renderer.compileAsync(object, camera, scene);
-      renderer.setRenderTarget(previous);
-      await compiled;
-      await renderer.compileAsync(noLights, camera, scene);
-      lightsStale = false;
+      try {
+        renderer.setRenderTarget(scenePass.target);
+        const compiled = renderer.compileAsync(object, camera, scene);
+        renderer.setRenderTarget(previous);
+        await compiled;
+        const view = new THREE.Group();
+        const savedFog = scene.fog;
+        for (const entry of shadowTargets) {
+          const { mesh, material } = entry;
+          const { material: depthMat, owned } = makeShadowDepthMaterial(mesh, material);
+          if (owned) ownedDepthMaterials.push(depthMat);
+          const originalMaterial = mesh.material;
+          try {
+            scene.fog = null;
+            mesh.material = depthMat;
+            renderer.setRenderTarget(composer.writeBuffer);
+            view.children.push(mesh);
+            const shadowCompiled = renderer.compileAsync(view, camera, scene);
+            renderer.setRenderTarget(previous);
+            await shadowCompiled;
+          } finally {
+            view.children.length = 0;
+            mesh.material = originalMaterial;
+            scene.fog = savedFog;
+          }
+        }
+        await renderer.compileAsync(noLights, camera, scene);
+        lightsStale = false;
+        holdPrograms(renderer);
+        const pending = new Set<THREE.WebGLProgram>((renderer.info.programs ?? []).filter((p) => !beforePrograms.has(p)));
+        let polls = 0;
+        while (pending.size > 0 && polls < RENDER.compileMaxPolls) {
+          polls += 1;
+          for (const program of pending) {
+            if (!programReady(program)) continue;
+            program.getUniforms();
+            pending.delete(program);
+          }
+          if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
+        }
+      } finally {
+        renderer.setRenderTarget(previous);
+        for (const mat of ownedDepthMaterials) mat.dispose();
+        for (const inst of zeroCount) inst.count = 0;
+        for (const obj of hidden) obj.visible = false;
+      }
     },
     async compileInSlices(root, yieldStep, onSlice) {
       steadyShadows.steady(root);

@@ -1,51 +1,112 @@
-import { seenFrom } from '../render/relief.ts';
 import * as THREE from 'three';
-import { compassBearing } from '../sim-events.ts';
-import { createPickup } from '../../sim/pickup.ts';
-import type { Vehicle } from '../../sim/vehicles.ts';
 import type { CoastlineSim } from '../../sim/game.ts';
-import type { RainlineHud } from './rainline-hud.ts';
+import {
+  callPhoneParamedic,
+  claimPhoneInsurance,
+  clearPhoneWanted,
+  countProvokedLocals,
+  findPersonalVehicle,
+  isVehicleDamaged,
+  PHONE_SERVICES,
+  PHONE_VEHICLE_CATALOG,
+  phoneVehicleName,
+  repairPhoneVehicle,
+  summonPhoneVehicle,
+} from '../../sim/phone-services.ts';
+import { createPickup } from '../../sim/pickup.ts';
+import { MOVE } from '../../sim/player.ts';
+import { isHeroVehicleId, isSpecialVehicleId, type HeroVehicleId } from '../../sim/vehicle-catalog.ts';
+import type { Vehicle } from '../../sim/vehicles.ts';
+import { seenFrom } from '../render/relief.ts';
+import { compassBearing } from '../sim-events.ts';
 import type { LobbyBoard } from './lobby-board.ts';
+import {
+  createPhoneMenuState,
+  PHONE_HOME_ITEMS,
+  stepPhoneKey,
+  type PhoneServiceId,
+} from './phone-state.ts';
+import type { RainlineHud } from './rainline-hud.ts';
 
-const PHONE = { visibilityRadius: 3.6, refresh: 0.15, reach: 30, markerHeight: 1.83 } as const;
+const PHONE = { visibilityRadius: 3.6, refresh: 0.2, reach: 68, markerHeight: 2.05 } as const;
 
-export function createPhone(parent: HTMLElement, sim: CoastlineSim, camera: THREE.Camera, hud: RainlineHud, board: LobbyBoard) {
+export interface PhoneHooks {
+  readonly onClickSound?: () => void;
+  readonly onRepairSound?: () => void;
+  readonly onVehicleRepaired?: (vehicle: Vehicle) => void;
+  readonly onCashSpent?: (amount: number) => void;
+}
+
+export function createPhone(
+  parent: HTMLElement,
+  sim: CoastlineSim,
+  camera: THREE.Camera,
+  hud: RainlineHud,
+  board: LobbyBoard,
+  hooks: PhoneHooks = {},
+) {
   const pickup = createPickup(sim.world, sim.vehicles);
+  const state = createPhoneMenuState();
   const panel = document.createElement('aside');
   panel.className = 'coast-phone';
-  panel.setAttribute('aria-label', 'Coastline car service');
+  panel.setAttribute('aria-label', 'Malibu Smartphone');
   panel.innerHTML = `<div class="phone-screen">
     <header><span>COAST</span><i></i><span>5G ▰</span></header>
-    <svg viewBox="0 0 212 112" aria-hidden="true" fill="none">
-      <circle cx="154" cy="50" r="44" fill="#ffb773"/>
-      <path d="M0 82L38 52L66 74L103 49L134 61L160 43L212 67V112H0Z" fill="#407e89"/>
-      <path d="M0 88Q40 61 105 82T212 75V112H0Z" fill="#0a434f"/>
-      <path d="M0 100Q32 78 121 93T212 91V112H0Z" fill="#082531"/>
-      <path d="M38 90C45 65 44 38 31 25M31 25Q12 22 5 40Q16 30 31 25Q25 29 23 48Q32 36 31 25Q46 34 62 32Q50 19 31 25Q44 10 63 16Q46 5 31 25Q19 9 9 16" stroke="#082531" stroke-width="4" stroke-linecap="round"/>
-      <g transform="translate(98 69)"><path d="M0 22L3 11L19 8L29 -1H54L70 10L91 15L94 24H1Z" fill="#dcf9f6"/><path d="M24 9L32 2H42V9ZM46 2H53L65 9H46Z" fill="#143044"/><circle cx="19" cy="23" r="8" fill="#07151f"/><circle cx="76" cy="23" r="8" fill="#07151f"/><path d="M16 23H22M73 23H79" stroke="#b3cfd4" stroke-width="6" stroke-linecap="round"/></g>
-    </svg>
-    <div class="phone-service">MALIBU  /  VALET</div>
-    <h2>Car delivery</h2><p role="status"></p>
-    <button type="button"></button><small>N &nbsp; Close phone</small>
+    <div class="phone-banner">
+      <div class="phone-service" data-role="kicker">MALIBU  /  PHONE</div>
+      <h2 data-role="title">Contacts</h2>
+      <p role="status" data-role="status"></p>
+    </div>
+    <div class="phone-list" role="listbox" data-role="list"></div>
+    <small data-role="footer">↑↓ Move · ↵ Call · Esc Close</small>
   </div>`;
-  const line = panel.querySelector('p'), action = panel.querySelector('button');
-  if (!line || !action) throw new Error('Missing phone controls');
+  const kicker = panel.querySelector<HTMLElement>('[data-role="kicker"]');
+  const title = panel.querySelector<HTMLElement>('[data-role="title"]');
+  const statusEl = panel.querySelector<HTMLElement>('[data-role="status"]');
+  const listEl = panel.querySelector<HTMLElement>('[data-role="list"]');
+  const footer = panel.querySelector<HTMLElement>('[data-role="footer"]');
+  if (!kicker || !title || !statusEl || !listEl || !footer) throw new Error('Missing phone controls');
   panel.hidden = true;
+
   const marker = document.createElement('div');
   marker.className = 'pickup-marker';
   marker.hidden = true;
   parent.append(panel, marker);
+
   let delivered: Vehicle | null = null;
+  let deliveredTag = 'Valet';
+  let waiting = false;
+  let cooldown = 0;
+  let statusText = '';
   const at = new THREE.Vector3();
-  const view = new THREE.Frustum(), matrix = new THREE.Matrix4(), bounds = new THREE.Sphere(undefined, PHONE.visibilityRadius);
-  const visible = (x: number, y: number, z: number) => {
+  const view = new THREE.Frustum();
+  const matrix = new THREE.Matrix4();
+  const bounds = new THREE.Sphere(undefined, PHONE.visibilityRadius);
+
+  const visible = (x: number, y: number, z: number): boolean => {
     bounds.center.set(x, y, z);
     return view.intersectsSphere(bounds);
   };
-  const showPickup = () => {
-    const car = pickup.active?.car ?? delivered;
-    if (!car || !available()) { marker.hidden = true; return; }
+
+  const available = (): boolean => {
     const p = sim.primaryHuman().player;
+    const okMode = p.mode.kind === 'on-foot' || p.mode.kind === 'driving';
+    return sim.mode === 'freeroam' && okMode && p.alive && !p.ragdoll && !p.recovery && !p.swimming && !p.mantle && !hud.menu.isOpen && !board.open;
+  };
+
+  const syncPanelVisibility = (): void => {
+    panel.hidden = !state.open;
+  };
+
+  const markerTarget = (): Vehicle | null => pickup.active?.car ?? delivered;
+
+  const showPickup = (): void => {
+    const car = markerTarget();
+    const p = sim.primaryHuman().player;
+    if (!car || sim.mode !== 'freeroam' || !p.alive || p.mode.kind === 'driving' || hud.menu.isOpen || board.open) {
+      marker.hidden = true;
+      return;
+    }
     const metres = Math.round(Math.hypot(car.car.x - p.x, car.car.z - p.z));
     seenFrom(at.set(car.car.x, car.air.y + PHONE.markerHeight, car.car.z)).project(camera);
     const behind = at.z > 1 || at.z < -1;
@@ -53,65 +114,327 @@ export function createPhone(parent: HTMLElement, sim: CoastlineSim, camera: THRE
     const right = (behind ? -at.x : at.x) >= 0;
     const prefix = offscreen && !right ? '◀  ' : '';
     const suffix = offscreen && right ? '  ▶' : '';
-    const label = prefix + 'Valet  ·  ' + metres + ' m' + suffix;
+    const label = prefix + deliveredTag + '  ·  ' + metres + ' m' + suffix;
     if (marker.textContent !== label) marker.textContent = label;
-    marker.style.left = offscreen ? right ? '92%' : '8%' : (50 + at.x * 50) + '%';
+    marker.style.left = offscreen ? (right ? '92%' : '8%') : (50 + at.x * 50) + '%';
     marker.style.top = offscreen ? '48%' : (50 - at.y * 50) + '%';
     marker.hidden = false;
   };
-  const available = () => {
-    const p = sim.primaryHuman().player;
-    return sim.mode === 'freeroam' && p.mode.kind === 'on-foot' && p.alive && !p.ragdoll && !p.recovery && !p.swimming && !p.mantle && !hud.menu.isOpen && !board.open;
-  };
-  let waiting = false, cooldown = 0, message = '';
-  function paint() {
-    if (!line || !action) return;
-    const order = pickup.active;
-    const p = sim.primaryHuman().player;
-    const v = order?.car ?? delivered;
-    const dist = v ? Math.round(Math.hypot(v.car.x - p.x, v.car.z - p.z)) : 0;
-    line.textContent = order ? (waiting ? 'Waiting for traffic' : order.braking ? 'Stopping' : 'On the way') + ' · ' + dist + ' m · ' + order.road
-      : delivered ? 'Silver coupe · ' + dist + ' m ' + compassBearing(delivered.car.x - p.x, delivered.car.z - p.z) + '. Press F beside the marked car.' : message || 'Call a coupe to the nearest clear stretch of road.';
-    action.textContent = order ? 'Cancel delivery   ↵' : delivered ? 'Close phone   ↵' : 'Call a car   ↵';
-    action.disabled = !!order?.braking;
-  }
-  const select = () => {
-    if (!available() || panel.hidden) return;
-    if (delivered) { panel.hidden = true; return; }
+
+  const handleSummon = (kind: HeroVehicleId): void => {
     if (pickup.active) pickup.cancel();
-    else {
-      view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      message = pickup.request(sim.primaryHuman().player, visible, sim.street.fleet)
-        ? '' : 'No clear pickup. Check for your coupe nearby or move closer to a clear street.';
+    const res = summonPhoneVehicle(sim, kind);
+    statusText = res.message;
+    if (res.ok && res.vehicle) {
+      delivered = res.vehicle;
+      deliveredTag = phoneVehicleName(kind);
+      hud.toast(res.message, 'best');
+      hooks.onClickSound?.();
+      state.open = false;
+      state.screen = 'home';
+      syncPanelVisibility();
+    } else {
+      hud.toast(res.message, 'bad');
     }
-    paint();
   };
-  action.addEventListener('click', select);
-  window.addEventListener('keydown', e => {
+
+  const handleService = (service: PhoneServiceId): void => {
+    const h = sim.primaryHuman();
+    if (service === 'mechanic') {
+      const res = repairPhoneVehicle(sim);
+      statusText = res.message;
+      if (res.ok && res.vehicle) {
+        hooks.onVehicleRepaired?.(res.vehicle);
+        hooks.onRepairSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'good');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
+    if (service === 'insurance') {
+      const res = claimPhoneInsurance(sim);
+      statusText = res.message;
+      if (res.ok && res.vehicle) {
+        delivered = res.vehicle;
+        deliveredTag = 'Mors Mutual';
+        hooks.onVehicleRepaired?.(res.vehicle);
+        hooks.onRepairSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'best');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
+    if (service === 'fixer') {
+      const res = clearPhoneWanted(sim);
+      statusText = res.message;
+      if (res.ok) {
+        hooks.onClickSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'good');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
+    if (service === 'paramedic') {
+      const res = callPhoneParamedic(sim);
+      statusText = res.message;
+      if (res.ok) {
+        hooks.onRepairSound?.();
+        if (res.cost > 0) hooks.onCashSpent?.(res.cost);
+        hud.toast(res.message, 'good');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(res.message, 'bad');
+      }
+      return;
+    }
+
+    const personal = findPersonalVehicle(sim);
+    if (personal && personal.hp <= 0) {
+      const claim = claimPhoneInsurance(sim);
+      statusText = claim.message;
+      if (claim.ok && claim.vehicle) {
+        delivered = claim.vehicle;
+        deliveredTag = 'Mors Mutual';
+        hooks.onVehicleRepaired?.(claim.vehicle);
+        hooks.onRepairSound?.();
+        if (claim.cost > 0) hooks.onCashSpent?.(claim.cost);
+        hud.toast(claim.message, 'best');
+        state.open = false;
+        syncPanelVisibility();
+      } else {
+        hud.toast(claim.message, 'bad');
+      }
+      return;
+    }
+
+    if (h.player.mode.kind === 'driving') {
+      statusText = 'Already behind the wheel. Pick Mechanic or step out to call another ride.';
+      hud.toast(statusText, 'good');
+      return;
+    }
+
+    if (personal) {
+      const dist = Math.hypot(personal.car.x - h.player.x, personal.car.z - h.player.z);
+      if (dist > PHONE_SERVICES.recoveryNearDist) {
+        const recovered = claimPhoneInsurance(sim);
+        statusText = recovered.message;
+        if (recovered.ok && recovered.vehicle) {
+          delivered = recovered.vehicle;
+          deliveredTag = isHeroVehicleId(recovered.vehicle.kind) ? phoneVehicleName(recovered.vehicle.kind) : 'Valet';
+          hooks.onVehicleRepaired?.(recovered.vehicle);
+          hooks.onClickSound?.();
+          hud.toast(recovered.message, 'good');
+          state.open = false;
+          syncPanelVisibility();
+          return;
+        }
+      }
+    }
+
+    if (pickup.active) {
+      pickup.cancel();
+      statusText = 'Delivery cancelled.';
+      return;
+    }
+
+    view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    if (h.vehicleClass === 'coupe' && pickup.request(h.player, visible, sim.street.fleet)) {
+      deliveredTag = 'Valet';
+      statusText = '';
+      hooks.onClickSound?.();
+      return;
+    }
+    handleSummon(h.vehicleClass);
+  };
+
+  const paint = (): void => {
+    const h = sim.primaryHuman();
+    const p = h.player;
+    const personal = findPersonalVehicle(sim);
+    const order = pickup.active;
+    const tracked = order?.car ?? delivered;
+
+    if (state.screen === 'home') {
+      kicker.textContent = 'MALIBU  /  SERVICES';
+      title.textContent = 'Coast Phone';
+      footer.textContent = '↑↓ Select · ↵ Call · Esc Stow';
+      if (order) {
+        const dist = Math.round(Math.hypot(order.car.car.x - p.x, order.car.car.z - p.z));
+        statusEl.textContent = `${waiting ? 'Waiting for traffic' : order.braking ? 'Stopping' : 'Valet en route'} · ${dist} m · ${order.road}`;
+      } else if (statusText) {
+        statusEl.textContent = statusText;
+      } else if (tracked) {
+        const dist = Math.round(Math.hypot(tracked.car.x - p.x, tracked.car.z - p.z));
+        statusEl.textContent = `${deliveredTag} · ${dist} m ${compassBearing(tracked.car.x - p.x, tracked.car.z - p.z)}. Press F beside it.`;
+      } else if (personal && personal.hp <= 0) {
+        statusEl.textContent = 'Your personal car is totaled. Call Mors Malibu Mutual.';
+      } else {
+        statusEl.textContent = 'Call your car, summon a Jet or meme ride, or call Mechanic.';
+      }
+
+      listEl.innerHTML = '';
+      PHONE_HOME_ITEMS.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'phone-item' + (idx === state.homeIndex ? ' is-selected' : '');
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(idx === state.homeIndex));
+        let badge = item.tag;
+        if (item.id === 'insurance' && personal && personal.hp <= 0) badge = 'CLAIM NOW';
+        else if (item.id === 'mechanic' && personal && personal.hp > 0 && isVehicleDamaged(personal)) {
+          badge = h.cash >= PHONE_SERVICES.repairCost ? `$${PHONE_SERVICES.repairCost}` : 'FREE';
+        } else if (item.id === 'valet' && order) {
+          badge = 'CANCEL';
+        } else if (item.id === 'fixer') {
+          const stars = sim.police.heat.level;
+          if (stars > 0) {
+            const fee = stars * PHONE_SERVICES.fixerCostPerStar;
+            badge = `${'★'.repeat(Math.min(5, stars))} ${h.cash >= fee ? `$${fee}` : 'FREE'}`;
+          } else if (countProvokedLocals(sim) > 0) {
+            badge = 'CALM';
+          } else {
+            badge = 'CLEAR';
+          }
+        } else if (item.id === 'paramedic') {
+          const needsHeal = p.hp < MOVE.maxHp || p.shield < MOVE.maxShield;
+          badge = needsHeal ? (h.cash >= PHONE_SERVICES.paramedicCost ? `$${PHONE_SERVICES.paramedicCost}` : 'FREE') : 'FULL';
+        }
+        btn.innerHTML = `<span class="phone-item-top"><strong>${item.title}</strong><em>${badge}</em></span><span class="phone-item-sub">${item.sub}</span>`;
+        btn.addEventListener('mouseenter', () => {
+          if (state.homeIndex !== idx) {
+            state.homeIndex = idx;
+            paint();
+          }
+        });
+        btn.addEventListener('click', () => {
+          state.homeIndex = idx;
+          if (item.id === 'vehicles') {
+            state.screen = 'vehicles';
+            state.vehicleIndex = 0;
+            hooks.onClickSound?.();
+          } else {
+            handleService(item.id);
+          }
+          paint();
+        });
+        listEl.append(btn);
+      });
+      const activeHome = listEl.children[state.homeIndex];
+      if (activeHome instanceof HTMLElement && typeof activeHome.scrollIntoView === 'function') {
+        activeHome.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+
+    kicker.textContent = 'MALIBU  /  FLEET';
+    title.textContent = 'Call Vehicle';
+    footer.textContent = '↑↓ Pick · ↵ Summon · ⌫ Back';
+    const selectedVeh = PHONE_VEHICLE_CATALOG[state.vehicleIndex];
+    statusEl.textContent = selectedVeh ? selectedVeh.hint : 'Return to Malibu contacts.';
+
+    listEl.innerHTML = '';
+    PHONE_VEHICLE_CATALOG.forEach((entry, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSpecial = isSpecialVehicleId(entry.kind);
+      btn.className = 'phone-item' + (isSpecial ? ' is-special' : '') + (idx === state.vehicleIndex ? ' is-selected' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(idx === state.vehicleIndex));
+      btn.innerHTML = `<span class="phone-item-top"><strong>${entry.name}</strong><em>${entry.badge}</em></span>`;
+      btn.addEventListener('mouseenter', () => {
+        if (state.vehicleIndex !== idx) {
+          state.vehicleIndex = idx;
+          paint();
+        }
+      });
+      btn.addEventListener('click', () => {
+        state.vehicleIndex = idx;
+        handleSummon(entry.kind);
+        paint();
+      });
+      listEl.append(btn);
+    });
+
+    const backIdx = PHONE_VEHICLE_CATALOG.length;
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'phone-item phone-item-back' + (state.vehicleIndex === backIdx ? ' is-selected' : '');
+    backBtn.innerHTML = '<span class="phone-item-top"><strong>← Back to Contacts</strong><em>HOME</em></span>';
+    backBtn.addEventListener('click', () => {
+      state.screen = 'home';
+      hooks.onClickSound?.();
+      paint();
+    });
+    listEl.append(backBtn);
+
+    const activeRow = listEl.children[state.vehicleIndex];
+    if (activeRow instanceof HTMLElement && typeof activeRow.scrollIntoView === 'function') {
+      activeRow.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  window.addEventListener('keydown', (e) => {
     if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.code === 'KeyN' && available()) {
-      panel.hidden = !panel.hidden;
-      if (!panel.hidden) paint();
-    } else if (!panel.hidden && e.code === 'Enter') select();
-    else if (!panel.hidden && e.code === 'Escape') panel.hidden = true;
-    else return;
+    const effect = stepPhoneKey(state, e.code, available());
+    if (!effect.consumed) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (effect.kind === 'opened') {
+      statusText = '';
+      hooks.onClickSound?.();
+      syncPanelVisibility();
+      paint();
+    } else if (effect.kind === 'closed') {
+      hooks.onClickSound?.();
+      syncPanelVisibility();
+    } else if (effect.kind === 'moved' || effect.kind === 'screen') {
+      hooks.onClickSound?.();
+      paint();
+    } else if (effect.kind === 'service') {
+      handleService(effect.service);
+      paint();
+    } else if (effect.kind === 'summon') {
+      handleSummon(effect.vehicle);
+      paint();
+    }
   }, true);
+
   const people: { x: number; z: number }[] = [];
-  const step = (pedestrians: readonly { x: number; z: number }[]) => {
-    if (!panel.hidden && !available()) panel.hidden = true;
+  const step = (pedestrians: readonly { x: number; z: number }[]): void => {
+    if (state.open && !available()) {
+      state.open = false;
+      state.screen = 'home';
+      syncPanelVisibility();
+    }
     const player = sim.primaryHuman().player;
     if (delivered && (delivered.driverId !== null || delivered.hp <= 0 || !sim.vehicles.includes(delivered)
       || Math.hypot(delivered.car.x - player.x, delivered.car.z - player.z) >= PHONE.reach)) {
       delivered = null;
-      message = '';
-      if (!panel.hidden) paint();
+      if (state.open) paint();
     }
     if (!pickup.active && !delivered) return;
     cooldown -= sim.dt;
     if (!pickup.active) {
-      if (!panel.hidden && cooldown <= 0) { paint(); cooldown = PHONE.refresh; }
+      if (state.open && cooldown <= 0) {
+        paint();
+        cooldown = PHONE.refresh;
+      }
       return;
     }
     const car = pickup.active.car;
@@ -124,11 +447,21 @@ export function createPhone(parent: HTMLElement, sim: CoastlineSim, camera: THRE
     waiting = result === 'waiting';
     if (result === 'arrived') delivered = car;
     if (result === 'arrived' || result === 'cancelled') {
-      message = result === 'arrived' ? 'Your coupe is here. Press F by the car.' : 'Delivery stopped.';
-      hud.toast(message, 'good');
+      statusText = result === 'arrived' ? 'Your coupe is here. Press F by the car.' : 'Delivery stopped.';
+      hud.toast(statusText, 'good');
       cooldown = 0;
     }
-    if (!panel.hidden && cooldown <= 0) { paint(); cooldown = PHONE.refresh; }
+    if (state.open && cooldown <= 0) {
+      paint();
+      cooldown = PHONE.refresh;
+    }
   };
-  return { step, showPickup, get open() { return !panel.hidden; } };
+
+  return {
+    step,
+    showPickup,
+    get open() {
+      return state.open;
+    },
+  };
 }

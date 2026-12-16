@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { bindTextureTranscoder } from './model-loader.ts';
 
 export const SURFACES = {
   anisotropy: 16,
   directory: 'textures',
-  workerLimit: 2,
-  scanDeadlineMs: 6000,
+  loadAttempts: 3,
+  retryDelayMs: 1500,
 } as const;
 
-export type SurfaceName = 'asphalt' | 'beach_sand' | 'concrete' | 'gravel' | 'grass' | 'bark' | 'tiles' | 'rock' | 'guardrail' | 'facade' | 'stucco' | 'brick' | 'sidewalk' | 'kerb' | 'hill_grass' | 'hill_rock' | 'road_shoulder';
+export const SURFACE_NAMES = ['asphalt', 'beach_sand', 'concrete', 'gravel', 'grass', 'bark', 'tiles', 'rock', 'guardrail', 'facade', 'stucco', 'brick', 'sidewalk', 'kerb', 'hill_grass', 'hill_rock', 'road_shoulder', 'trampled_sand'] as const;
+
+export type SurfaceName = typeof SURFACE_NAMES[number];
 
 export interface SurfaceMaps {
   readonly map: THREE.Texture;
@@ -16,14 +18,26 @@ export interface SurfaceMaps {
   readonly roughnessMap: THREE.Texture;
 }
 
-export const UNROUGH_SURFACES = ['grass', 'bark', 'hill_rock'] as const satisfies readonly SurfaceName[];
+export const UNROUGH_SURFACES = ['grass', 'bark', 'hill_rock', 'trampled_sand'] as const satisfies readonly SurfaceName[];
 
 export type RoughSurface = Exclude<SurfaceName, typeof UNROUGH_SURFACES[number]>;
 
 export function surfaceUrl(name: SurfaceName, kind: 'diff' | 'nor_gl'): string;
 export function surfaceUrl(name: RoughSurface, kind: 'diff' | 'nor_gl' | 'rough'): string;
 export function surfaceUrl(name: SurfaceName, kind: 'diff' | 'nor_gl' | 'rough'): string {
-  return `${SURFACES.directory}/${name}_${kind}.jpg`;
+  return `${SURFACES.directory}/${name}_${kind}.ktx2`;
+}
+
+const unroughSurfaces = new Set<SurfaceName>(UNROUGH_SURFACES);
+
+function isRough(name: SurfaceName): name is RoughSurface {
+  return !unroughSurfaces.has(name);
+}
+
+export function surfaceFiles(): readonly string[] {
+  return SURFACE_NAMES.flatMap(name => isRough(name)
+    ? [surfaceUrl(name, 'diff'), surfaceUrl(name, 'nor_gl'), surfaceUrl(name, 'rough')]
+    : [surfaceUrl(name, 'diff'), surfaceUrl(name, 'nor_gl')]);
 }
 
 const loader = new THREE.TextureLoader();
@@ -31,46 +45,34 @@ const compressedScans = new Map<string, THREE.CompressedTexture>();
 const decodedTextures = new Set<THREE.Texture>();
 let scanPreparation: Promise<void> | undefined;
 
-async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
-  const manager = new THREE.LoadingManager();
-  const ktx = new KTX2Loader(manager).detectSupport(renderer).setWorkerLimit(SURFACES.workerLimit);
-  const supported = ktx.workerConfig;
-  if (!(supported.etc1Supported || supported.etc2Supported || supported.dxtSupported || supported.bptcSupported || supported.pvrtcSupported)) return;
-  const scans = (['asphalt', 'concrete'] as const).flatMap(name =>
-    (['diff', 'nor_gl', 'rough'] as const).map(kind => surfaceUrl(name, kind)));
-  let accepting = true;
-  const loads = Promise.allSettled(scans.map(async url => {
-    const texture = await ktx.loadAsync(url.replace(/\.jpg$/, '.ktx2'));
-    if (accepting) compressedScans.set(url, texture);
-    else texture.dispose();
-  }));
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([loads, new Promise<void>(resolve => {
-      timeout = setTimeout(() => {
-        manager.abort();
-        resolve();
-      }, SURFACES.scanDeadlineMs);
-    })]);
-  } finally {
-    accepting = false;
-    clearTimeout(timeout);
-    if (ktx.transcoderPending) ktx.dispose();
+export async function withRetries<T>(load: () => Promise<T>, attempts: number, delayMs: number, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await load();
+    } catch (error: unknown) {
+      if (attempt >= attempts) throw error;
+      await wait(delayMs * attempt);
+    }
   }
+}
+
+async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
+  const ktx = bindTextureTranscoder(renderer);
+  await Promise.all(surfaceFiles().map(async url => {
+    try {
+      compressedScans.set(url, await withRetries(() => ktx.loadAsync(url), SURFACES.loadAttempts, SURFACES.retryDelayMs));
+    } catch (error: unknown) {
+      console.error(`Surface map ${url} failed after ${SURFACES.loadAttempts} attempts; that surface renders without it.`, error);
+    }
+  }));
 }
 
 export function prepareSurfaceScans(renderer: THREE.WebGLRenderer): Promise<void> {
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return Promise.resolve();
-  scanPreparation ??= transcodeScans(renderer).catch(() => undefined);
+  scanPreparation ??= transcodeScans(renderer);
   return scanPreparation;
 }
 
-interface SharedImage {
-  readonly first: THREE.Texture;
-  readonly others: THREE.Texture[];
-}
-
-const sharing = new Map<string, SharedImage>();
 const tiledCache = new Map<string, THREE.Texture>();
 
 export function loadedDecodedTextures(): readonly THREE.Texture[] {
@@ -102,29 +104,12 @@ export function loadDecodedTexture(url: string, onLoad?: (texture: THREE.Texture
   return texture;
 }
 
-function sharedImageTexture(url: string): THREE.Texture {
-  const shared = sharing.get(url);
-  if (shared === undefined) {
-    const others: THREE.Texture[] = [];
-    const first = loadDecodedTexture(url, () => {
-      for (const texture of others) texture.needsUpdate = true;
-    });
-    sharing.set(url, { first, others });
-    return first;
-  }
-  const texture = new THREE.Texture();
-  texture.source = shared.first.source;
-  if (shared.first.version > 0) texture.needsUpdate = true;
-  shared.others.push(texture);
-  return texture;
-}
-
 export function tiledTexture(url: string, colour: boolean, repeatU: number, repeatV: number): THREE.Texture {
   const compressed = compressedScans.get(url);
-  const key = `${compressed ? 'k' : 'i'}|${url}|${colour ? 1 : 0}|${repeatU}|${repeatV}`;
+  const key = `${compressed ? 'k' : 'm'}|${url}|${colour ? 1 : 0}|${repeatU}|${repeatV}`;
   const cached = tiledCache.get(key);
   if (cached) return cached;
-  const texture = compressed?.clone() ?? sharedImageTexture(url);
+  const texture = compressed?.clone() ?? new THREE.Texture();
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatU, repeatV);

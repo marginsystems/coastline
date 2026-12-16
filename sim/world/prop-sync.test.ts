@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildWorld, type World } from './world.ts';
+import { cloneDoorRegistry, toggleDoor } from './doors.ts';
 import { createLampFall } from './lamp-fall.ts';
 import { knockLoose } from './loose-props.ts';
 import { MALIBU } from './malibu.ts';
@@ -126,4 +127,53 @@ test('a newer meter hit replaces a prior motion once, without echo or stale rewi
   const final = b.looseMotions.get(remote);
   assert.ok(final && final.vx > 0 && final.revision === 3);
   assert.deepEqual(receiver.changes(), []);
+});
+
+test('toggled doors encode cleanly, reject invalid or elevator payloads, and never echo', () => {
+  const a = buildWorld(MALIBU);
+  const b = buildWorld(MALIBU);
+  const doorDef = a.doors.defs.find((d) => d.kind !== 'elevator');
+  const elevDef = a.doors.defs.find((d) => d.kind === 'elevator');
+  assert.ok(doorDef && elevDef);
+
+  const doorCode = PROP_CLASSES.indexOf('door');
+  assert.equal(decodePropState(b, [doorCode, elevDef.id, 1, 1]), null);
+  assert.equal(decodePropState(b, [doorCode, a.doors.defs.length, 1, 1]), null);
+  assert.equal(decodePropState(b, [doorCode, doorDef.id, 2, 1]), null);
+  assert.equal(decodePropState(b, [doorCode, doorDef.id, 1, 0]), null);
+  assert.equal(decodePropState(b, [doorCode, doorDef.id, 1, 1, 0]), null);
+
+  const trackerA = createPropTracker(a);
+  const trackerB = createPropTracker(b);
+  assert.deepEqual(trackerA.changes(), []);
+
+  toggleDoor(a.doors, doorDef.id);
+  const changes = trackerA.changes();
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0], { c: 'door', i: doorDef.id, open: true, revision: 1 });
+  assert.deepEqual(trackerA.changes(), []);
+
+  const first = changes[0];
+  assert.ok(first);
+  const row = encodePropState(first);
+  assert.deepEqual(row, [doorCode, doorDef.id, 1, 1]);
+  const decoded = decodePropState(b, row);
+  assert.deepEqual(decoded, first);
+  assert.ok(decoded);
+  assert.equal(trackerB.apply(decoded, false), true);
+  assert.equal(trackerB.apply(decoded, false), false);
+  assert.deepEqual(trackerB.changes(), []);
+  assert.equal(b.doors.states[doorDef.id]?.targetOpen, true);
+  assert.equal(b.doors.states[doorDef.id]?.open, 0);
+
+  const cloned = cloneDoorRegistry(a.doors);
+  toggleDoor(cloned, doorDef.id);
+  assert.equal(a.doors.states[doorDef.id]?.revision, 1);
+  assert.equal(cloned.states[doorDef.id]?.revision, 2);
+
+  assert.equal(trackerB.apply({ c: 'door', i: doorDef.id, open: false, revision: 2 }, false), true);
+  assert.equal(trackerB.apply({ c: 'door', i: doorDef.id, open: true, revision: 2 }, false), true);
+  assert.equal(trackerB.apply({ c: 'door', i: doorDef.id, open: false, revision: 2 }, false), false);
+  assert.equal(b.doors.states[doorDef.id]?.targetOpen, true);
+  assert.deepEqual(trackerB.changes(), []);
 });

@@ -175,7 +175,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   empStallPill.append(empStallLabel, empStallTimer);
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · V Zoom · R Reload · T Throw · 9 Cycle · F Car · Z Build · P Lobby');
+  const lockHint = el('div', 'of-lock-hint', 'Click to aim · ↑ Phone · V Zoom · R Reload · T Throw · F Car · Z Build · P Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');

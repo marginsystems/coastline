@@ -1,4 +1,4 @@
-import { alertBot, type BotActor } from './bots.ts';
+import { alertBot, CITY_LOCAL_TUNE, provokeBot, provokeBotsNear, type BotActor } from './bots.ts';
 import { BOUNTY_RULES, recallVehicleNear } from './bounties.ts';
 import { BUILD_GRID, computeBuildPreview, damageBuildPiece, findBuildPieceInFront, placeBuildPiece, type BuildState } from './building.ts';
 import { createChassis } from './chassis.ts';
@@ -28,6 +28,12 @@ import { launchPlayerRagdoll, MOVE } from './player.ts';
 import type { Rng } from './rng.ts';
 import type { Vec3 } from './vec.ts';
 import { rarityDef, WEAPONS } from './weapons.ts';
+import {
+  blastInteriorProps,
+  INTERIOR_PROP_BLAST,
+  stepInteriorProps,
+  type InteriorPropBlastInfo,
+} from './world/interior-props.ts';
 import {
   computeThrowVelocity,
   fragDamageFalloff,
@@ -306,7 +312,13 @@ export function resolveThrowableEvents(
           );
         }
         const hitBot = ctx.bots.find((b) => b.id === target.id);
-        if (hitBot) alertBot(hitBot, te.x, te.z);
+        if (hitBot) {
+          if (ctx.mode === 'freeroam') provokeBot(hitBot, te.x, te.z);
+          else alertBot(hitBot, te.x, te.z);
+        }
+      }
+      if (ctx.mode === 'freeroam' && !ctx.bots.some((b) => b.id === te.ownerId)) {
+        provokeBotsNear(ctx.bots, te.x, te.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
       }
       const wreckScene = {
         vehicles: ctx.vehicles,
@@ -345,6 +357,7 @@ export function resolveThrowableEvents(
         events.push({ kind: 'build-hit', shooterId: te.ownerId, pieceId: bp.id, damage: bDmg, x: bp.x, y: bp.y + 1.2, z: bp.z, broken });
         if (broken) events.push({ kind: 'build-broken', pieceId: bp.id });
       }
+      blastInteriorProps(ctx.world.malibu.interiorProps, te.x, te.y, te.z, def.blastRadius, 11, def.maxActorDamage, te.ownerId);
       if (ctx.mode === 'freeroam') {
         let hitCop = false;
         let wreckedCop = false;
@@ -413,7 +426,13 @@ export function resolveThrowableEvents(
           fromZ: te.z,
         });
         const hitBot = ctx.bots.find((b) => b.id === target.id);
-        if (hitBot) alertBot(hitBot, te.x, te.z);
+        if (hitBot) {
+          if (ctx.mode === 'freeroam') provokeBot(hitBot, te.x, te.z);
+          else alertBot(hitBot, te.x, te.z);
+        }
+      }
+      if (ctx.mode === 'freeroam' && !ctx.bots.some((b) => b.id === te.ownerId)) {
+        provokeBotsNear(ctx.bots, te.x, te.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
       }
       for (const v of ctx.vehicles) {
         if (v.hp <= 0) continue;
@@ -602,14 +621,23 @@ export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent
           const ev = events[ei];
           if (ev?.kind === 'hit') {
             const hitBot = ctx.bots.find((b) => b.id === ev.targetId);
-            if (hitBot) alertBot(hitBot, p.x, p.z);
-            else if (ctx.isOfficer(ev.targetId)) hitCop = true;
+            if (hitBot) {
+              if (ctx.mode === 'freeroam') {
+                provokeBot(hitBot, p.x, p.z);
+                provokeBotsNear(ctx.bots, hitBot.player.x, hitBot.player.z, CITY_LOCAL_TUNE.attackProvokeRange);
+              } else {
+                alertBot(hitBot, p.x, p.z);
+              }
+            } else if (ctx.isOfficer(ev.targetId)) hitCop = true;
           } else if (ev?.kind === 'vehicle-hit') {
             if (ev.copId !== null) hitCop = true;
             else hitCivilian = true;
           } else if (ev?.kind === 'cop-wrecked') {
             copWrecked = true;
           }
+        }
+        if (ctx.mode === 'freeroam') {
+          provokeBotsNear(ctx.bots, p.x, p.z, CITY_LOCAL_TUNE.gunshotProvokeRange);
         }
         if (ctx.mode === 'freeroam' && copWrecked) {
           h.cash += BOUNTY_RULES.copTakedownReward;
@@ -627,4 +655,119 @@ export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent
   h.bloom = h.gunplay.bloom;
   h.swayPitch = gpStep.swayPitch;
   h.swayYaw = gpStep.swayYaw;
+}
+
+function applyInteriorPropBlast(
+  blast: InteriorPropBlastInfo,
+  events: SimEvent[],
+  ctx: ThrowableResolveContext,
+): void {
+  const attacker = ctx.targets.find((t) => t.id === blast.attackerId);
+  const attackerName = attacker?.name ?? 'Explosion';
+  for (const target of ctx.targets) {
+    if (!target.player.alive || target.player.recovery > 0) continue;
+    const dx = target.player.x - blast.x;
+    const dy = target.player.y + 0.9 - blast.y;
+    const dz = target.player.z - blast.z;
+    const dist = M.hypot(M.hypot(dx, dz), dy);
+    const dmg = fragDamageFalloff(dist, blast.radius, blast.maxDamage);
+    if (dmg <= 0) continue;
+    const res = applyCombatDamage(
+      blast.attackerId, attackerName, target, dmg, 'Explosion', false,
+      ctx.vehicles, ctx.loot, ctx.onEliminated, events, blast.x, blast.z, false, ctx.world, false, blast.y,
+    );
+    if (target.player.mode.kind === 'on-foot') {
+      const hd = M.hypot(dx, dz);
+      const nx = hd > 1e-3 ? dx / hd : 0;
+      const nz = hd > 1e-3 ? dz / hd : 1;
+      const share = Math.max(0.25, 1 - dist / blast.radius);
+      launchPlayerRagdoll(
+        target.player,
+        nx * THROW_ORIGIN.fragLaunchSpeed * share,
+        THROW_ORIGIN.fragLaunchLift * share,
+        nz * THROW_ORIGIN.fragLaunchSpeed * share,
+        res.killed ? 2.2 : THROW_ORIGIN.fragRagdollSeconds,
+      );
+    }
+    const hitBot = ctx.bots.find((b) => b.id === target.id);
+    if (hitBot) {
+      if (ctx.mode === 'freeroam') provokeBot(hitBot, blast.x, blast.z);
+      else alertBot(hitBot, blast.x, blast.z);
+    }
+  }
+  const wreckScene = {
+    vehicles: ctx.vehicles,
+    targets: ctx.targets,
+    world: ctx.world,
+    loot: ctx.loot,
+    onEliminated: ctx.onEliminated,
+    events,
+  };
+  let hitCivilian = false;
+  for (const v of ctx.vehicles) {
+    if (v.hp <= 0) continue;
+    const dist = M.hypot(M.hypot(v.car.x - blast.x, v.car.z - blast.z), v.air.y + 0.7 - blast.y);
+    const vDmg = Math.round(fragDamageFalloff(dist, blast.radius, INTERIOR_PROP_BLAST.vehicleDamage));
+    if (vDmg <= 0) continue;
+    hitCivilian = true;
+    const destroyed = damageVehicle(v, vDmg);
+    events.push({
+      kind: 'vehicle-hit',
+      shooterId: blast.attackerId,
+      vehicleId: v.id,
+      copId: null,
+      damage: vDmg,
+      x: v.car.x,
+      y: v.air.y + 0.8,
+      z: v.car.z,
+      destroyed,
+    });
+    if (destroyed) detonateVehicle(v, blast.x, blast.z, { id: blast.attackerId, name: attackerName }, wreckScene);
+  }
+  for (let i = ctx.builds.pieces.length - 1; i >= 0; i--) {
+    const bp = ctx.builds.pieces[i];
+    if (!bp) continue;
+    const dist = M.hypot(M.hypot(bp.x - blast.x, bp.z - blast.z), bp.y + 1.2 - blast.y);
+    const bDmg = Math.round(fragDamageFalloff(dist, blast.radius, INTERIOR_PROP_BLAST.buildDamage));
+    if (bDmg <= 0) continue;
+    const broken = damageBuildPiece(ctx.builds, bp.id, bDmg, ctx.world);
+    events.push({ kind: 'build-hit', shooterId: blast.attackerId, pieceId: bp.id, damage: bDmg, x: bp.x, y: bp.y + 1.2, z: bp.z, broken });
+    if (broken) events.push({ kind: 'build-broken', pieceId: bp.id });
+  }
+  if (ctx.mode === 'freeroam') {
+    let hitCop = false;
+    let wreckedCop = false;
+    for (const cop of ctx.police.cops) {
+      if (cop.mode === 'wrecked') continue;
+      const dist = M.hypot(cop.x - blast.x, cop.z - blast.z);
+      const cDmg = Math.round(fragDamageFalloff(dist, blast.radius, INTERIOR_PROP_BLAST.vehicleDamage));
+      if (cDmg <= 0) continue;
+      hitCop = true;
+      cop.health = Math.max(0, cop.health - Math.max(1, Math.round(cDmg / INTERIOR_PROP_BLAST.copDamageDivisor)));
+      const destroyed = cop.health <= 0;
+      if (destroyed) {
+        cop.mode = 'wrecked';
+        cop.speed = 0;
+        cop.wreckSeconds = 0;
+        wreckedCop = true;
+      }
+      const cy = ctx.world.groundAt(cop.x, cop.z);
+      events.push({ kind: 'vehicle-hit', shooterId: blast.attackerId, vehicleId: -1, copId: cop.id, damage: cDmg, x: cop.x, y: cy + 0.8, z: cop.z, destroyed });
+      if (destroyed) events.push({ kind: 'cop-wrecked', x: cop.x, y: cy, z: cop.z });
+    }
+    if (blast.attackerId === 1 && (hitCop || wreckedCop || (hitCivilian && copWitnesses(ctx.police, blast.x, blast.z, THROW_ORIGIN.witnessRange)))) {
+      const crime = reportCrime(ctx.police, wreckedCop ? 'wrecked-cop' : hitCop ? 'hit-cop' : 'hit-traffic', true);
+      if (crime?.kind === 'wanted') events.push({ kind: 'wanted', level: crime.level });
+    }
+  }
+}
+
+export function stepWorldInteriorProps(
+  dt: number,
+  events: SimEvent[],
+  ctx: ThrowableResolveContext,
+): void {
+  stepInteriorProps(ctx.world.malibu.interiorProps, ctx.world.pushCircleOut, dt, events, (blast) => {
+    applyInteriorPropBlast(blast, events, ctx);
+  });
 }

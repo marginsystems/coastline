@@ -516,17 +516,20 @@ export function createMultiplayerPvp(deps: MultiplayerPvpDeps): MultiplayerPvp {
             deps.audio.play('impact', PVP_RULES.ramImpactVolume);
             deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
             deps.fx.spawnImpactSparks((heroVeh.car.x + r.player.x) * 0.5, heroVeh.air.y + 0.7, (heroVeh.car.z + r.player.z) * 0.5, 10, 0xffb347);
+            if (bump.chassisDamage > 0) {
+              const res = deps.sim.applyExternalVehicleDamage(1, r.name, bump.chassisDamage, r.player.x, r.player.z);
+              deps.dispatchEvents(res.events);
+              if (res.killed) deps.net.sendEvent({ k: 'kill', by: r.owaId, byName: r.name, w: vehicleRamLabel(r.vehicleKind) });
+            }
           }
           continue;
         }
-        if (heroVeh.car.speed < PVP_RULES.ramMinSpeed || r.ragdoll || ramCooldowns.has(r.owaId)) continue;
-        if (Math.abs(r.player.y - heroVeh.air.y) > PVP_RULES.ramMaxHeightGap) continue;
+        if (heroVeh.car.speed < PVP_RULES.ramMinSpeed || r.ragdoll || ramCooldowns.has(r.owaId) || Math.abs(r.player.y - heroVeh.air.y) > PVP_RULES.ramMaxHeightGap) continue;
         const hit = checkSweptVehicleRam(prevX, prevZ, heroVeh.car.x, heroVeh.car.z, heroVeh.car.yaw, heroVeh.kind, r.player.x, r.player.z);
         if (!hit.hit) continue;
         ramCooldowns.set(r.owaId, PVP_RULES.ramCooldownSeconds);
         const launch = computeRamLaunch(heroVeh.car.speed, heroVeh.car.vx, heroVeh.car.vz, r.player.x - hit.hitX, r.player.z - hit.hitZ, PVP_RULES);
-        deps.audio.play('impact', PVP_RULES.ramImpactVolume);
-        deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
+        deps.audio.play('impact', PVP_RULES.ramImpactVolume); deps.cameraRig.shakeCar(PVP_RULES.ramCarShake);
         const now = performance.now();
         const effectiveShield = consumePredictedShield(predictedShields, r.owaId, r.player.shield, launch.damage, now);
         const feedback = classifyRemoteHitFeedback(false, false, effectiveShield, launch.damage);

@@ -18,7 +18,7 @@ export function buildGrocery(world: World): GroceryView {
   if (!plan) return { group, overlays: [], update: () => undefined };
   const moving = marketBodies(world, plan);
   const lot = buildGroceryLot(plan, moving);
-  const store = buildGroceryStore(plan.store, moving);
+  const store = buildGroceryStore(plan.store, moving, world.doors);
   moving.verify();
   group.add(lot.group, store.group);
   return {

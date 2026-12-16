@@ -19,6 +19,12 @@ const FLEET = {
     sedan: 'Sedan',
     cruiser: 'Patrol Car',
     ambulance: 'Ambulance',
+    jet: 'Sunset Viper Jet',
+    cart: 'Turbo Shopping Cart',
+    banana: 'Malibu Banana Mobile',
+    duck: 'S.S. Quack',
+    ufo: 'Malibu Saucer UFO',
+    couch: 'Malibu Lounge Couch',
   },
 } as const;
 
@@ -93,7 +99,7 @@ export function createStreetFleet(world: World, vehicles: Vehicle[], police: Pol
     const source = live.get(v);
     const car = v.car, speed = car.speed;
     if (source) car.speed = 0;
-    if (!beginBoarding(id, p, v, fleet, world, buttons)) {
+    if (!beginBoarding(id, p, v, fleet, world, buttons, events)) {
       car.speed = speed;
       return false;
     }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather } from './game-settings.ts';
+import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, serializeSettings, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather } from './game-settings.ts';
 
 test('missing or broken stored settings fall back to defaults', () => {
   assert.deepEqual(parseSettings(null), DEFAULT_SETTINGS);
@@ -9,14 +9,30 @@ test('missing or broken stored settings fall back to defaults', () => {
 });
 
 test('stored settings are clamped and snapped to their steps', () => {
-  const parsed = parseSettings(JSON.stringify({ fovOffset: 97, sensitivity: 1.33, cameraShake: false, motionEffects: 'yes', showFps: false, weather: 'rain', lighting: 'sunset' }));
+  const parsed = parseSettings(JSON.stringify({ version: 2, fovOffset: 97, sensitivity: 1.33, cameraShake: false, motionEffects: 'yes', showFps: false, weather: 'clear', lighting: 'sunset' }));
   assert.equal(parsed.fovOffset, 20);
   assert.equal(parsed.sensitivity, 1.4);
   assert.equal(parsed.cameraShake, false);
   assert.equal(parsed.motionEffects, true);
   assert.equal(parsed.showFps, false);
-  assert.equal(parsed.weather, 'rain');
+  assert.equal(parsed.weather, 'clear');
   assert.equal(parsed.lighting, 'sunset');
+});
+
+test('a new player starts in Neon Night rain', () => {
+  assert.equal(DEFAULT_SETTINGS.lighting, 'night');
+  assert.equal(DEFAULT_SETTINGS.weather, 'rain');
+});
+
+test('settings saved before the neon look move to it once, then keep the player choice', () => {
+  const old = parseSettings(JSON.stringify({ fovOffset: 5, weather: 'dynamic', lighting: 'afternoon' }));
+  assert.equal(old.lighting, 'night');
+  assert.equal(old.weather, 'rain');
+  assert.equal(old.fovOffset, 5);
+  const chosen = parseSettings(serializeSettings({ ...old, weather: 'clear', lighting: 'afternoon' }));
+  assert.equal(chosen.lighting, 'afternoon');
+  assert.equal(chosen.weather, 'clear');
+  assert.equal(chosen.fovOffset, 5);
 });
 
 test('steppers stop at their limits', () => {
@@ -40,8 +56,8 @@ test('labels read as settings, not raw numbers', () => {
 });
 
 test('weather and lighting modes cycle cleanly and preserve defaults for older stored settings', () => {
-  assert.equal(parseSettings('{"fovOffset":5}').weather, 'dynamic');
-  assert.equal(parseSettings('{"weather":"invalid","lighting":"noon"}').lighting, 'afternoon');
+  assert.equal(parseSettings('{"fovOffset":5}').weather, 'rain');
+  assert.equal(parseSettings('{"version":2,"weather":"invalid","lighting":"noon"}').lighting, 'night');
   assert.equal(stepWeather('dynamic', 1), 'clear');
   assert.equal(stepWeather('clear', 1), 'rain');
   assert.equal(stepWeather('rain', 1), 'dynamic');

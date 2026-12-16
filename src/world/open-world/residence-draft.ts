@@ -16,6 +16,14 @@ export type Face = 'front' | 'back' | 'left' | 'right';
 
 export const FACES: readonly Face[] = ['front', 'back', 'left', 'right'];
 
+export interface WallCutout {
+  readonly face: Face;
+  readonly h0: number;
+  readonly h1: number;
+  readonly y0: number;
+  readonly y1: number;
+}
+
 export interface Footprint {
   readonly u0: number;
   readonly u1: number;
@@ -187,16 +195,16 @@ export function createDraft(mirrored = false, afar = false) {
   const door = (on: Footprint, face: Face, h: number, trim: Skin, leaf: Skin, step = 0.16, stoop = true): void => {
     const half = 0.52, top = step + 2.12;
     if (stoop) plate(on, face, h - 1.1, h + 1.1, -0.3, step, 0, 1.05, { skin: 'gravel', tint: 0xbfb8aa });
-    plate(on, face, h - half, h + half, step, top, 0, 0.06, leaf);
+    if (afar) plate(on, face, h - half, h + half, step, top, 0, 0.06, leaf);
     plate(on, face, h - half - 0.13, h - half, step, top + 0.13, 0, 0.12, trim);
     plate(on, face, h + half, h + half + 0.13, step, top + 0.13, 0, 0.12, trim);
     plate(on, face, h - half, h + half, top, top + 0.13, 0, 0.12, trim);
-    plate(on, face, h + half - 0.16, h + half - 0.08, step + 0.95, step + 1.12, 0.06, 0.13, { skin: 'plain', tint: 0x4a4339 });
+    if (afar) plate(on, face, h + half - 0.16, h + half - 0.08, step + 0.95, step + 1.12, 0.06, 0.13, { skin: 'plain', tint: 0x4a4339 });
     plate(on, face, h + half + 0.3, h + half + 0.46, step + 1.6, step + 1.9, 0, 0.14, { skin: 'glow', tint: 0xffd9a0 });
   };
 
   const garageDoor = (on: Footprint, trim: Skin, leaf: Skin, width = 4.4, height = 2.25): void => {
-    plate(on, 'front', -width / 2, width / 2, 0.02, height, 0, 0.04, leaf);
+    if (afar) plate(on, 'front', -width / 2, width / 2, 0.02, height, 0, 0.04, leaf);
     plate(on, 'front', -width / 2 - 0.16, -width / 2, 0, height + 0.16, 0, 0.1, trim);
     plate(on, 'front', width / 2, width / 2 + 0.16, 0, height + 0.16, 0, 0.1, trim);
     plate(on, 'front', -width / 2, width / 2, height, height + 0.16, 0, 0.1, trim);
@@ -205,7 +213,41 @@ export function createDraft(mirrored = false, afar = false) {
   const post = (u: number, w: number, y0: number, y1: number, size: number, style: Skin): void =>
     box({ u0: u - size / 2, u1: u + size / 2, back: w - size / 2, front: w + size / 2 }, y0, y1, style);
 
-  const walls = (on: Footprint, height: number, style: Skin): void => box(on, DRAFT.foundation, height, style);
+  const walls = (on: Footprint, height: number, style: Skin, cutouts: readonly WallCutout[] = [], skipFaces: readonly Face[] = []): void => {
+    if (afar || (cutouts.length === 0 && skipFaces.length === 0)) {
+      box(on, DRAFT.foundation, height, style);
+      return;
+    }
+    const skip = new Set<Face>(skipFaces);
+    for (const face of FACES) {
+      if (skip.has(face)) continue;
+      const half = frame(on, face).span / 2;
+      const ops = cutouts.filter((c) => c.face === face).sort((a, b) => a.h0 - b.h0);
+      if (ops.length === 0) {
+        plate(on, face, -half, half, DRAFT.foundation, height, 0, 0, style);
+        continue;
+      }
+      let cursor = -half;
+      for (const op of ops) {
+        const lo = Math.max(cursor, op.h0);
+        const hi = Math.min(half, op.h1);
+        if (lo > cursor + 0.02) plate(on, face, cursor, lo, DRAFT.foundation, height, 0, 0, style);
+        if (hi > lo + 0.02) {
+          if (op.y0 > DRAFT.foundation + 0.02) plate(on, face, lo, hi, DRAFT.foundation, op.y0, 0, 0, style);
+          if (height > op.y1 + 0.02) plate(on, face, lo, hi, op.y1, height, 0, 0, style);
+          const { at } = frame(on, face);
+          const d = 0.24;
+          quad([at(lo, op.y0, 0), at(lo, op.y0, -d), at(lo, op.y1, -d), at(lo, op.y1, 0)], [[0, op.y0], [d, op.y0], [d, op.y1], [0, op.y1]], style);
+          quad([at(hi, op.y0, -d), at(hi, op.y0, 0), at(hi, op.y1, 0), at(hi, op.y1, -d)], [[0, op.y0], [d, op.y0], [d, op.y1], [0, op.y1]], style);
+          quad([at(lo, op.y1, -d), at(hi, op.y1, -d), at(hi, op.y1, 0), at(lo, op.y1, 0)], [[lo, 0], [hi, 0], [hi, d], [lo, d]], style);
+          cursor = hi;
+        }
+      }
+      if (half > cursor + 0.02) plate(on, face, cursor, half, DRAFT.foundation, height, 0, 0, style);
+    }
+    const { u0, u1, back, front } = on;
+    quad([[u0, height, front], [u1, height, front], [u1, height, back], [u0, height, back]], [[u0, front], [u1, front], [u1, back], [u0, back]], style);
+  };
 
   const geometry = (): THREE.BufferGeometry => {
     const result = new THREE.BufferGeometry();

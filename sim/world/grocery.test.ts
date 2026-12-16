@@ -5,6 +5,7 @@ import { TICK_HZ } from '../clock.ts';
 import { createCoastlineSim } from '../game.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
+import { stepDoors, toggleDoor } from './doors.ts';
 import { GROCERY, groceryPaved, insideRect, planGrocery, type GroceryPlan } from './grocery.ts';
 import { MALIBU } from './malibu.ts';
 import { nearestRoad } from './roads.ts';
@@ -122,6 +123,11 @@ test('cars and players hit the store, islands, poles, corrals and carts, and gro
       assert.ok(hit && hit.t < 2.2, `rapier misses a ${kind}`);
     }
     const { door } = plan.store;
+    assert.ok(pushOutOfBlocks(world, door.x, door.z, 0.35, 0.1, 1.7), 'the closed grocery door blocks until opened');
+    const groceryDoorId = world.doors.byTag.get('grocery');
+    assert.ok(groceryDoorId !== undefined);
+    toggleDoor(world.doors, groceryDoorId);
+    for (let i = 0; i < 60; i++) stepDoors(world.doors, 1 / 60);
     assert.equal(pushOutOfBlocks(world, door.x, door.z, 0.35, 0.1, 1.7), null, 'the doorway lets a player through');
     assert.ok(groceryPaved(plan, 40, 80) && !groceryPaved(plan, 40, 0) && !groceryPaved(plan, 120, 80));
     assert.equal(surfaceAt(world, 40, 80), 'road', 'the lot reads as paved for footsteps and grip');

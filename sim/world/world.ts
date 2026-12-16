@@ -1,3 +1,7 @@
+import { blockSolidsFor, buildWorldStructures, pushOutOfStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
+import { pushOutOfDoors } from './doors.ts';
+import { planTowerGeometry } from './tower-tiers.ts';
+import { attachStandDoors, buildWorldInteriors, interiorRoomFor, isDoorSkipped, type WorldInteriorData } from './world-doors.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -69,7 +73,7 @@ interface OverpassSupport {
 
 export type Surface = 'road' | 'sand' | 'grass' | 'water';
 
-export interface WorldLayout {
+export interface WorldLayout extends WorldInteriorData {
   readonly map: WorldMap;
   readonly roads: readonly Road[];
   readonly index: RoadIndex;
@@ -95,6 +99,7 @@ export interface WorldLayout {
   readonly beachFromX: number;
   readonly grocery?: GroceryPlan;
   readonly houseLots: readonly HouseLot[];
+  readonly structures: WorldStructures;
 }
 
 export type PlacementWorld = WorldLayout & { readonly scenery: Pick<StreetScenery, 'trees' | 'cafePatios' | 'beachSigns' | 'beachBarrels'> };
@@ -141,6 +146,7 @@ export const WORLD = {
   garageSize: [16, 8, 18],
   get garageBack() { return GARAGE_SITE.back; },
   get garagePadRadius() { return GARAGE_SITE.padRadius; },
+  exitLane: 0.45,
   garageClearance: 30,
   parkClearance: 95,
   cellMetres: 40,
@@ -217,9 +223,9 @@ function placeGarage(roads: readonly Road[], spec: GarageSpec): Garage {
     x,
     z,
     yaw: Math.atan2(-sample.nx * spec.side, -sample.nz * spec.side),
-    exitX: sample.x + sample.nx * spec.side * road.halfWidth * 0.45,
-    exitZ: sample.z + sample.nz * spec.side * road.halfWidth * 0.45,
-    exitYaw: Math.atan2(sample.tx, sample.tz),
+    exitX: sample.x + sample.nx * spec.side * road.halfWidth * WORLD.exitLane,
+    exitZ: sample.z + sample.nz * spec.side * road.halfWidth * WORLD.exitLane,
+    exitYaw: Math.atan2(-sample.tx * spec.side, -sample.tz * spec.side),
     building: { kind: 'garage', minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ, height, tone: 0.5 },
   };
 }
@@ -423,15 +429,18 @@ export function buildWorld(map: WorldMap): World {
   const paths = [...loadingLanes, ...planShopStreet(frontage).aisles];
   const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(paths, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
-  const layout: WorldLayout = {
+  const baseLayout = {
     houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
+  const towers = planTowerGeometry(baseLayout);
+  const interiors = buildWorldInteriors(baseLayout, towers);
+  const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout, interiors.interiorRamps, interiors.interiorSolids, towers) };
   const scenery = planStreetScenery(layout, crossings);
   return {
-    ...layout, scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
+    ...layout, doors: attachStandDoors(layout.doors, scenery.stands), scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
@@ -492,6 +501,14 @@ export function groundHeight(world: PlacementWorld, x: number, z: number): numbe
   if (pothole > 0) return -pothole;
   const sandHeight = beachHeightAt(world, x, z);
   return sandHeight > 0 && !onAnyRoad(world.index, x, z) ? sandHeight : 0;
+}
+
+export function surfaceBelow(world: World, x: number, y: number, z: number, maxDepth = 300): number | null {
+  const g = groundHeight(world, x, z);
+  const surf = structureSurfaceBelow(world, cellsNear(world.blockCells, x, z, 1), x, y, z, maxDepth);
+  const gValid = g <= y + 0.14 && g >= y - maxDepth ? g : null;
+  if (surf !== null && (gValid === null || surf > gValid)) return surf;
+  return gValid;
 }
 
 export function cafeDeckAt(world: PlacementWorld, x: number, z: number): BuildingSolid | undefined {
@@ -596,17 +613,21 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     const block = world.blocks[i];
     if (!block || block.height <= bottom) return;
     const storefront = world.storefronts.get(block);
-    const interior = storefront ?? world.hospitals.get(block) ?? block.brickEntry;
-    if (!interior) {
+    const interior = interiorRoomFor(world, block);
+    const upper = world.structures.towers.upperSolids.get(block);
+    if (!interior && !upper) {
       consider(box(block));
       return;
     }
+    const solids = blockSolidsFor(block, interior, world.structures);
     const top = bottom + height;
-    for (const solid of interior.solids) {
-      if (bottom < solid.maxY && top >= solid.minY) consider(box(solid));
+    for (const solid of solids) {
+      if (bottom < solid.maxY && top > solid.minY) consider(box(solid));
     }
-    if (storefront && !storefront.impact && bottom < storefront.pane.maxY && top >= storefront.pane.minY) {
-      consider(box(storefront.pane));
+    if (storefront && !storefront.impact) {
+      for (const pane of storefront.panes) {
+        if (bottom < pane.maxY && top > pane.minY) consider(box(pane));
+      }
     }
   };
   const minCx = Math.floor((x - radius) / WORLD.cellMetres), maxCx = Math.floor((x + radius) / WORLD.cellMetres);
@@ -642,6 +663,8 @@ export function pushOutOfBlocks(world: World, x: number, z: number, radius: numb
     if (prop !== ignore) for (const solid of looseShapes(prop)) movingContact(prop, solid);
   }
   visit(world.blockCells, considerBlock);
+  consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
+  consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore)));
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];
     if (!obstacle || obstacle === ignore) return;

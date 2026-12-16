@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { tiledTexture } from '../surfaces.ts';
 
 export const BEACH_SAND = {
-  colourUrl: 'textures/trampled_sand_diff.jpg',
-  normalUrl: 'textures/trampled_sand_nor_gl.jpg',
+  colourUrl: 'textures/trampled_sand_diff.ktx2',
+  normalUrl: 'textures/trampled_sand_nor_gl.ktx2',
   trampleMetres: 15,
   patchMetres: 41,
   patch: [0.12, 0.36],

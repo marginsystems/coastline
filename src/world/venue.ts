@@ -29,6 +29,7 @@ export const VENUE_QUERY = 'track';
 
 export interface VenueView {
   readonly x: number;
+  readonly y?: number;
   readonly z: number;
   readonly yaw: number;
   readonly trackIndex: number;

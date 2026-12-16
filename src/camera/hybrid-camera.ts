@@ -1,6 +1,7 @@
 import { gradeAlong } from '../../sim/world/relief.ts';
 import { createCrashShot } from './crash-shot.ts';
 import { EJECT } from '../../sim/ejection.ts';
+import { roofOverheadAt } from '../../sim/world/roof-cover.ts';
 import { WARD } from '../../sim/world/hospital.ts';
 import * as THREE from 'three';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
@@ -65,8 +66,14 @@ export const CAM = {
   floorClearance: 0.35,
 } as const;
 
-export function cameraFloorHeight(world: Pick<World, 'groundAt' | 'surfaceAt'>, x: number, z: number): number {
-  const ground = world.groundAt(x, z);
+export function cameraFloorHeight(
+  world: Pick<World, 'groundAt' | 'surfaceAt'> & Partial<Pick<World, 'groundBelow'>>,
+  x: number,
+  z: number,
+  maxY?: number,
+): number {
+  const below = maxY !== undefined ? world.groundBelow?.(x, maxY, z, 8) : null;
+  const ground = below ?? world.groundAt(x, z);
   const surface = world.surfaceAt(x, z) === 'water' ? Math.max(ground, WORLD_PHYS.seaLevel) : ground;
   return surface + CAM.floorClearance;
 }
@@ -398,7 +405,12 @@ export function createHybridCamera(): HybridCamera {
       if (entry) desiredTarget.set(pivotX, pivotY, pivotZ);
 
       const shot = crashShot(player, world, desiredPos, desiredTarget, dt);
-      desiredPos.y = Math.max(desiredPos.y, cameraFloorHeight(world, desiredPos.x, desiredPos.z));
+      const floorY = cameraFloorHeight(world, desiredPos.x, desiredPos.z, pivotY);
+      const ceilingY = roofOverheadAt(world.malibu, desiredPos.x, pivotY, desiredPos.z);
+      desiredPos.y = Math.max(desiredPos.y, floorY);
+      if (ceilingY !== null && desiredPos.y > ceilingY - 0.28) {
+        desiredPos.y = Math.max(floorY, ceilingY - 0.28);
+      }
       fovKick *= Math.exp(-16 * dt);
       const targetFov = (aiming ? CAM.baseFov / Math.max(1, adsZoom) : player.sprinting && player.alive ? CAM.sprintFov : CAM.baseFov) + fovKick;
       fov = damp(fov, targetFov, CAM.fovSmooth, dt);

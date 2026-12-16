@@ -1,5 +1,4 @@
-import { M } from '../dmath.ts';
-import { clamp, smoothstep } from '../math.ts';
+import { smoothstep } from '../math.ts';
 
 export const GROCERY_STORE = {
   name: 'Saltgrass Market',
@@ -150,11 +149,5 @@ export function planStore(): StoreLayout {
     lights,
   };
 }
-
-export const doorWanted = (store: StoreLayout, x: number, z: number): boolean =>
-  M.hypot(x - store.door.x, z - store.door.z) < S.door.sensor;
-
-export const stepDoor = (open: number, wanted: boolean, dt: number): number =>
-  clamp(open + (wanted ? 1 : -1) * dt / S.door.openSeconds, 0, 1);
 
 export const doorSlide = (open: number): number => smoothstep(0, 1, open) * S.door.halfWidth;

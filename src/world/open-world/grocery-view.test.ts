@@ -49,8 +49,9 @@ test('every grocery surface near the ground carries a depth layer and none fight
   assert.deepEqual(summarizeOverlaps(near), []);
 });
 
-test('the doors slide open as the focus walks up and the site hides when far away', async () => {
+test('the doors slide open when toggled and the site hides when far away', async () => {
   const { buildWorld } = await import('../../../sim/world/world.ts');
+  const { stepDoors, toggleDoor } = await import('../../../sim/world/doors.ts');
   const { MALIBU } = await import('../../../sim/world/malibu.ts');
   const { buildGrocery } = await import('./grocery-view.ts');
   const world = buildWorld(MALIBU);
@@ -66,7 +67,13 @@ test('the doors slide open as the focus walks up and the site hides when far awa
   const { door } = plan.store;
   grocery.update(door.x, door.z + 20, 0, 1);
   const closed = gap();
-  for (let t = 1; t <= 90; t++) grocery.update(door.x, door.z + 2, t / 60, 1);
+  const doorId = world.doors.byTag.get('grocery');
+  assert.ok(doorId !== undefined);
+  toggleDoor(world.doors, doorId);
+  for (let t = 1; t <= 90; t++) {
+    stepDoors(world.doors, 1 / 60);
+    grocery.update(door.x, door.z + 2, t / 60, 1);
+  }
   assert.ok(gap() > closed + 2 * door.halfWidth - 0.01, 'both leaves clear the doorway');
   grocery.update(door.x, door.z + 5000, 2, 1);
   assert.equal(grocery.group.children.every((child) => !child.visible), true);

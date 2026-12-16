@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { neonBounceUniforms } from './neon-bounce.ts';
+import { NEON_BOUNCE_FRAGMENT, NEON_BOUNCE_SHADER } from './neon-bounce-shader.ts';
 import { STREET_BOUNCE, streetLight } from './street-light.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 
@@ -127,7 +129,7 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
   material.customProgramCacheKey = () => `${programKey}|building-sun`;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, buildingSunUniforms, streetLight);
+    Object.assign(shader.uniforms, buildingSunUniforms, streetLight, neonBounceUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBuildingSunWorld;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -140,9 +142,9 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
         #endif
         vBuildingSunWorld = (modelMatrix * buildingSunPoint).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}\n${NEON_BOUNCE_SHADER}`)
       .replace('#include <lights_fragment_begin>', 'float streetContact = 0.0;\nvec3 streetNormal = inverseTransformDirection(nonPerturbedNormal, viewMatrix);\n' + buildingSunLights())
-      .replace('#include <aomap_fragment>', STREET_BOUNCE);
+      .replace('#include <aomap_fragment>', `${STREET_BOUNCE}\n${NEON_BOUNCE_FRAGMENT}`);
   };
   material.needsUpdate = true;
 }
@@ -151,7 +153,9 @@ export function receiveBuildingSun(group: THREE.Object3D): void {
   group.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof THREE.MeshStandardMaterial) applyBuildingSun(material);
+      if (material instanceof THREE.MeshStandardMaterial && !material.userData.skipBuildingSun) {
+        applyBuildingSun(material);
+      }
     }
   });
 }

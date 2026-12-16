@@ -35,6 +35,12 @@ test('computeCarToCarBump separates overlapping vehicles with mass-weighted impu
   assert.ok(coupeVsSuv !== null && suvVsCoupe !== null);
   assert.ok(coupeVsSuv.sepZ < 0 && coupeVsSuv.dvz < 0, 'rear-ending a car ahead pushes the striker backward');
   assert.ok(Math.abs(coupeVsSuv.dvz) > Math.abs(suvVsCoupe.dvz), 'lighter coupe takes larger delta-v against heavy SUV');
+  assert.ok(coupeVsSuv.chassisDamage > suvVsCoupe.chassisDamage && coupeVsSuv.chassisDamage <= 24);
+  const gentle = computeCarToCarBump(
+    { x: 0, z: 0, vx: 0, vz: 3, yaw: 0, kind: 'coupe' },
+    { x: 0, z: 4.2, vx: 0, vz: 0, yaw: 0, kind: 'coupe' },
+  );
+  assert.ok(gentle !== null && gentle.chassisDamage === 0, 'low-speed door scrape causes zero chassis damage');
   assert.equal(vehicleRamLabel('supercar'), 'Monza 458 GT');
   assert.equal(vehicleRamLabel(undefined), 'Malibu Coupe');
 });

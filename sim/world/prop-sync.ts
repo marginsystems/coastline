@@ -1,4 +1,5 @@
 import { breakParameters, detach, fixtureAt } from './detached.ts';
+import { applyDoorSync } from './doors.ts';
 import { supportLoose } from './loose-contact.ts';
 import { M } from '../dmath.ts';
 import { looseResting, LOOSE_PROPS, type Knockable, type LooseMotion } from './loose-props.ts';
@@ -21,7 +22,7 @@ export const PROP_SYNC = {
   senderReach: 60,
 } as const;
 
-export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'retired', 'loose', 'released'] as const;
+export const PROP_CLASSES = ['lamp', 'mast', 'sign', 'barrel', 'hydrant', 'retired', 'loose', 'released', 'door'] as const;
 
 export type PropClass = typeof PROP_CLASSES[number];
 
@@ -29,6 +30,7 @@ export type PropState =
   | { readonly c: 'lamp'; readonly i: number; readonly x: number; readonly z: number; readonly rate: number; readonly contactTime: number; readonly t: number }
   | { readonly c: 'mast'; readonly i: number; readonly x: number; readonly z: number; readonly rate: number; readonly contactTime: number; readonly twist: number; readonly t: number }
   | { readonly c: 'sign' | 'barrel' | 'hydrant'; readonly i: number; readonly x: number; readonly z: number; readonly t: number }
+  | { readonly c: 'door'; readonly i: number; readonly open: boolean; readonly revision: number }
   | (({ readonly c: 'loose' } | { readonly c: 'released'; readonly impact: number }) & {
       readonly i: number; readonly x: number; readonly z: number; readonly yaw: number;
       readonly vx: number; readonly vz: number; readonly spin: number; readonly fallX: number; readonly fallZ: number;
@@ -54,7 +56,11 @@ function propIndex(world: World): PropIndex {
   });
   const lampIds = new Map<TownLamp, number>();
   world.lampPosts.forEach((lamp, i) => lampIds.set(lamp, i));
-  const layout = [`lamp${world.lampPosts.length}`, ...Array.from(counts, ([kind, n]) => `${kind}${n}`)].join('.');
+  const layout = [
+    `lamp${world.lampPosts.length}`,
+    ...Array.from(counts, ([kind, n]) => `${kind}${n}`),
+    `door${world.doors.defs.length}`,
+  ].join('.');
   const built: PropIndex = { obstacleIds, lampIds, layout };
   indexes.set(world, built);
   return built;
@@ -124,6 +130,12 @@ export function readPropStates(world: World): PropState[] {
     const state = entry.state();
     if (state) out.push(state);
   }
+  for (let i = 0; i < world.doors.defs.length; i++) {
+    const def = world.doors.defs[i];
+    const state = world.doors.states[i];
+    if (!def || !state || def.kind === 'elevator' || state.revision <= 0) continue;
+    out.push({ c: 'door', i, open: state.targetOpen, revision: state.revision });
+  }
   return out;
 }
 
@@ -133,6 +145,7 @@ function looseState(i: number, m: LooseMotion): Extract<PropState, { c: 'loose' 
 
 export function propAnchor(world: World, state: PropState): { readonly x: number; readonly z: number } | null {
   if (state.c === 'lamp') return world.lampPosts[state.i] ?? null;
+  if (state.c === 'door') return world.doors.defs[state.i] ?? null;
   if (state.c === 'released') {
     const source = fixtureAt(world, state.i);
     if (!source) return null;
@@ -149,6 +162,7 @@ function knockable(obstacle: StreetObstacle | undefined): Knockable | null {
 }
 
 export function motionRevision(world: World, state: PropState): number {
+  if (state.c === 'door') return world.doors.states[state.i]?.revision ?? 0;
   const source = state.c === 'released' && fixtureAt(world, state.i);
   const body = source ? world.released.get(source) : knockable(world.scenery.obstacles[state.i]);
   return body ? world.looseMotions.get(body)?.revision ?? 0 : 0;
@@ -208,12 +222,14 @@ function placeProp(world: World, state: PropState, settling?: WeakSet<object>): 
   return [prop, fall];
 }
 
-export function applyPropState(world: World, state: PropState): boolean {
+export function applyPropState(world: World, state: PropState, snap = false): boolean {
+  if (state.c === 'door') return applyDoorSync(world.doors, state.i, state.open, state.revision, snap);
   return placeProp(world, state) !== null;
 }
 
 export function encodePropState(s: PropState): number[] {
   const code = PROP_CLASSES.indexOf(s.c);
+  if (s.c === 'door') return [code, s.i, s.open ? 1 : 0, s.revision];
   if (s.c === 'lamp') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.t)];
   if (s.c === 'mast') return [code, s.i, fin(s.x), fin(s.z), fin(s.rate), fin(s.contactTime), fin(s.twist), fin(s.t)];
   if (s.c === 'loose' || s.c === 'released') return [code, s.i, fin(s.x), fin(s.z), fin(s.c === 'released' ? s.impact : s.yaw), fin(s.vx), fin(s.vz), fin(s.spin), fin(s.fallX), fin(s.fallZ), 2 * (s.revision - 1) + Number(s.topples), fin(s.t)];
@@ -231,6 +247,21 @@ export function decodePropState(world: World, raw: unknown): PropState | null {
   const c = PROP_CLASSES[at(0)];
   const i = at(1);
   if (c === undefined || c === 'retired' || !Number.isInteger(i) || i < 0) return null;
+  if (c === 'door') {
+    const def = world.doors.defs[i];
+    const open = at(2);
+    const revision = at(3);
+    if (
+      nums.length !== 4
+      || !def
+      || def.kind === 'elevator'
+      || (open !== 0 && open !== 1)
+      || !Number.isSafeInteger(revision)
+      || revision < 1
+      || revision > PROP_SYNC.maxRevision
+    ) return null;
+    return { c, i, open: open === 1, revision };
+  }
   const t = clamp(nums[nums.length - 1] ?? 0, 0, PROP_SYNC.maxSeconds);
   if (c === 'lamp' ? i >= world.lampPosts.length : c === 'released' ? !fixtureAt(world, i) : !world.scenery.obstacles[i]) return null;
   const kind = world.scenery.obstacles[i]?.kind;
@@ -273,14 +304,24 @@ export function decodePropState(world: World, raw: unknown): PropState | null {
 
 export interface PropTracker {
   changes(): PropState[];
-  apply(state: PropState): boolean;
+  apply(state: PropState, snap?: boolean): boolean;
 }
 
 export function createPropTracker(world: World): PropTracker {
   const seen = new Map<object, object>();
+  const seenDoors = new Map<number, number>();
+  const doorStamp = (revision: number, open: boolean): number => revision * 2 + (open ? 1 : 0);
   const local = new WeakSet<LooseMotion>();
   const settling = new WeakSet<object>();
   for (const entry of propEntries(world)) seen.set(entry.prop, entry.fall);
+  for (let i = 0; i < world.doors.defs.length; i++) {
+    const def = world.doors.defs[i];
+    const state = world.doors.states[i];
+    if (def && state && def.kind !== 'elevator' && state.revision > 0) {
+      seenDoors.set(i, doorStamp(state.revision, state.targetOpen));
+    }
+  }
+  let seenDoorVersion = world.doors.version;
   return {
     changes() {
       const fresh: PropState[] = [];
@@ -295,9 +336,26 @@ export function createPropTracker(world: World): PropTracker {
         if (motion && !looseResting(motion)) local.add(motion);
         if (state) fresh.push(state);
       }
+      if (world.doors.version !== seenDoorVersion) {
+        seenDoorVersion = world.doors.version;
+        for (let i = 0; i < world.doors.defs.length; i++) {
+          const def = world.doors.defs[i];
+          const state = world.doors.states[i];
+          if (!def || !state || def.kind === 'elevator' || state.revision <= 0) continue;
+          const stamp = doorStamp(state.revision, state.targetOpen);
+          if (seenDoors.get(i) === stamp) continue;
+          seenDoors.set(i, stamp);
+          fresh.push({ c: 'door', i, open: state.targetOpen, revision: state.revision });
+        }
+      }
       return fresh;
     },
-    apply(state) {
+    apply(state, snap = false) {
+      if (state.c === 'door') {
+        const applied = applyDoorSync(world.doors, state.i, state.open, state.revision, snap);
+        if (applied) seenDoors.set(state.i, doorStamp(state.revision, state.open));
+        return applied;
+      }
       const placed = placeProp(world, state, settling);
       if (placed) seen.set(placed[0], placed[1]);
       return placed !== null;

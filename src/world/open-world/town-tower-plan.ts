@@ -1,17 +1,15 @@
-import { facadeCharacter, FACADE, towerFacadeStyle, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
+import { facadeCharacter, TOWER_FACADES } from '../../../sim/world/building-facade.ts';
+import { planTowerGeometry, TOWER_GEOMETRY, type TowerTier } from '../../../sim/world/tower-tiers.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
-import { seededRandom } from '../random.ts';
-import { PUNCHED_FACADE, stack, type TowerBox } from '../skyline.ts';
+import { PUNCHED_FACADE } from '../skyline.ts';
 import { TOWER_BALCONY, towerBalconyFloors } from './tower-balconies.ts';
 
 export const TOWN_TOWERS = {
-  podium: FACADE.podium,
-  widths: [[1, 0.92, 0.82], [1, 0.86, 0.54], [1, 0.76, 0.64], [1, 0.92, 0.71]],
-  depths: [[1, 0.80, 0.64], [1, 0.94, 0.78], [1, 0.83, 0.51], [1, 0.66, 0.55]],
-  construction: [[-245, -138], [145, 48]],
-  deck: { width: 0.84, depth: 0.79, thickness: 0.65, storey: 4.6, pillar: 1.22, edge: 0.86, minFloors: 2,
-    coreWidth: 0.22, coreDepth: 0.38, coreOffset: -0.27, colour: 0x9b978a, screen: 0x4e6461,
-    screenLift: 0.62, screenHeight: 1.24, screenThickness: 0.39 },
+  podium: TOWER_GEOMETRY.podium,
+  widths: TOWER_GEOMETRY.widths,
+  depths: TOWER_GEOMETRY.depths,
+  construction: TOWER_GEOMETRY.construction,
+  deck: { ...TOWER_GEOMETRY.deck, colour: 0x9b978a, screen: 0x4e6461 },
   frame: {
     colours: [0xc2b5a3, 0x667077, 0xb8b5a6, 0x909c9e],
     rail: [0x5d6059, 0x424d53, 0x48636b, 0x4d5e61],
@@ -61,11 +59,7 @@ export interface TownCrane {
   readonly jib: readonly TowerPart[];
 }
 
-export interface TownTowerSection extends TowerBox {
-  readonly facadeForm: number;
-  readonly finish: number;
-  readonly occupied: boolean;
-}
+export type TownTowerSection = TowerTier;
 
 export interface TownTowerLayout {
   readonly sections: ReadonlyMap<Block, readonly TownTowerSection[]>;
@@ -223,34 +217,20 @@ function construction(parts: TowerPart[], block: Block, index: number): TownCran
 }
 
 export function planTownTowers(world: World): TownTowerLayout {
+  const geometry = planTowerGeometry(world);
+  const { sections, sites } = geometry;
   const towers = world.blocks.filter((block) => isTower(block) && !block.streetBuilding && block.height > TOWN_TOWERS.podium);
-  const sites = closestTowers(towers.filter((block) => block.kind === 'tower'), TOWN_TOWERS.construction);
   const liftSites = closestTowers(towers.filter((block) => block.kind === 'tower' && !sites.has(block)), TOWN_TOWERS.lift.sites);
-  const sections = new Map<Block, readonly TownTowerSection[]>();
   const parts: TowerPart[] = [], cranes: TownCrane[] = [], lifts: TowerLift[] = [];
-  const random = seededRandom(world.map.seed + 7);
   for (const block of towers) {
-    const [x, z] = centre(block), w = block.maxX - block.minX, d = block.maxZ - block.minZ;
-    const form = world.facades.get(block)?.form ?? towerFacadeStyle(x, z);
-    const profile = TOWER_FACADES[form] ?? TOWER_FACADES[0];
-    const footprint = profile.upperFootprint;
-    const upper = stack(random, x, z, 0, block.height - TOWN_TOWERS.podium, w * footprint, d * footprint);
     if (sites.has(block)) {
       cranes.push(construction(parts, block, cranes.length));
       continue;
     }
-    const widths = TOWN_TOWERS.widths[form] ?? TOWN_TOWERS.widths[0];
-    const depths = TOWN_TOWERS.depths[form] ?? TOWN_TOWERS.depths[0];
-    const placed = upper.map((tier, index): TownTowerSection => {
-      const width = w * footprint * (widths[index] ?? widths[0]);
-      const depth = d * footprint * (depths[index] ?? depths[0]);
-      return {
-        ...tier, width, depth, x: x + (w - width) * profile.setbackOffset,
-        z: z - (d - depth) * profile.setbackOffset, base: tier.base + TOWN_TOWERS.podium,
-        facadeForm: form, finish: upper[0]?.seed ?? block.tone, occupied: index === 0,
-      };
-    });
-    sections.set(block, placed);
+    const placed = sections.get(block);
+    if (!placed) continue;
+    const form = placed[0]?.facadeForm ?? 0;
+    const profile = TOWER_FACADES[form] ?? TOWER_FACADES[0];
     const moduleHeight = facadeCharacter(block.kind, block.tone) === 'punched' ? PUNCHED_FACADE.module[1] : profile.module[1];
     placed.forEach((section, index) => frameSection(parts, section, moduleHeight, index === 0 && liftSites.has(block)));
     const base = placed[0];

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from './model-loader.ts';
 import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { COMPACT_LENGTH, COMPACT_URL } from './traffic-lamps.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
@@ -32,14 +32,13 @@ interface SceneryMotion {
 }
 
 const CELL_METRES = 80;
-const loader = new GLTFLoader();
 const assets = new Map<SceneryModel, Promise<THREE.Group>>();
 
 function loadModel(model: SceneryModel): Promise<THREE.Group> {
   const existing = assets.get(model);
   if (existing) return existing;
   const url = model === 'parked-sedan' ? COMPACT_URL : `models/scenery/${model}.glb`;
-  const loading = loader.loadAsync(url).then(({ scene }) => {
+  const loading = modelLoader().loadAsync(url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     return scene;
   }).catch((error: unknown) => {

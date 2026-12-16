@@ -41,7 +41,7 @@ for (const hood of [false, true]) {
     const earlyExitFrame = camera.position.clone();
     const facing = camera.getWorldDirection(new THREE.Vector3());
     assert.ok(Math.abs(earlyExitFrame.x - exit.x) < 0.8);
-    assert.ok(facing.z < -0.95);
+    assert.ok(facing.x * Math.sin(vehicle.car.yaw) + facing.z * Math.cos(vehicle.car.yaw) > 0.95);
 
     for (let step = 12; step <= Math.ceil(MOVE.exitSeconds * 60); step++) {
       stepVehicleTransition(1, player, [vehicle], world, 1 / 60, []);

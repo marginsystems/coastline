@@ -10,6 +10,7 @@ export const WARD = {
   width: 14, depth: 12.5, height: 3.6, floor: 0.1, opening: 1.48,
   bedZ: -8.65, standZ: -7.78, seconds: 2.65, mattress: 0.445,
   bedWidth: 2.32, bedDepth: 0.99, counter: 3.87, stationZ: -2.55,
+  canopyY: 3.64, canopyThickness: 0.25, canopyFront: 2.06, canopyRear: -0.04,
 } as const;
 
 export interface Hospital {
@@ -44,6 +45,7 @@ export function planHospitals(blocks: readonly Block[]): ReadonlyMap<Block, Hosp
       box(counter - 1.75, counter + 1.75, stationZ - 0.38, stationZ + 0.38, 1.13),
       box(-5.8, -2.4, -2.18, -1.42, 1.02),
       box(-2.35, -1.59, bedZ - 0.29, bedZ + 0.29, 1.33),
+      box(-half, half, WARD.canopyRear, WARD.canopyFront, floor + WARD.canopyY + WARD.canopyThickness * 0.5, floor + WARD.canopyY - WARD.canopyThickness * 0.5),
     ];
     for (const sign of [-1, 1]) {
       solids.push(box(Math.min(sign * half, sign * opening), Math.max(sign * half, sign * opening), -0.16, 0, 2.69));

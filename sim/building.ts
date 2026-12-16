@@ -162,7 +162,8 @@ export function computeBuildPreview(
   const rawZ = pz + fz * BUILD_GRID.placeDistance;
   const gx = Math.round(rawX / cell) * cell;
   const gz = Math.round(rawZ / cell) * cell;
-  const ground = world.groundAt(gx, gz);
+  const terrain = world.groundAt(gx, gz);
+  const ground = py > terrain + 1.0 ? (world.groundBelow(gx, py + 1.0, gz, 200) ?? terrain) : terrain;
   const level = Math.max(0, Math.round((py - ground) / h));
   const gy = ground + level * h;
   const snappedYaw = snapYaw90(yaw + extraRotSteps * M.PI * 0.5);

@@ -2,6 +2,7 @@ import type { HumanActor } from './game.ts';
 import { giveFreeroamLoadout } from './inventory.ts';
 import { MOVE, placePlayerOnFoot } from './player.ts';
 import type { World } from './world.ts';
+import { setDoorOpen } from './world/doors.ts';
 import { nearestHospital, WARD } from './world/hospital.ts';
 
 export function recoverActor(h: HumanActor, world: World): void {
@@ -17,5 +18,14 @@ export function recoverActor(h: HumanActor, world: World): void {
     placePlayerOnFoot(p, ward.x, WARD.floor, ward.z + WARD.standZ, 0);
     p.recovery = WARD.seconds;
     h.inv.activeSlot = 0;
+    let idx = 0;
+    for (const candidate of world.malibu.hospitals.values()) {
+      if (candidate === ward) {
+        const doorId = world.malibu.doors.byTag.get(`hospital:${idx}`);
+        if (doorId !== undefined) setDoorOpen(world.malibu.doors, doorId, true);
+        break;
+      }
+      idx++;
+    }
   } else placePlayerOnFoot(p, spawn.x, world.groundAt(spawn.x, spawn.z), spawn.z, spawn.yaw);
 }

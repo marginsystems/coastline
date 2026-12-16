@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import type { GarageCosmetics } from '../../sim/garage-cosmetics.ts';
-import { PLAYER_VEHICLES, type PlayerVehicleId } from '../../sim/vehicle-catalog.ts';
+import {
+  isSpecialVehicleId,
+  PLAYER_VEHICLES,
+  type HeroVehicleId,
+  type PlayerVehicleId,
+} from '../../sim/vehicle-catalog.ts';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import { applyCarCosmetics, loadCar, type CarModelOptions, type CarVisual } from './car-model.ts';
+import { createSpecialVehicleVisual } from './special-vehicles.ts';
 
 export const HERO_CAR_TUNE = {
   rearHoodLift: 0.08,
@@ -49,9 +55,10 @@ export interface HeroCarManagerDeps {
 
 export interface HeroCarManager {
   readonly current: CarVisual;
-  readonly activeId: PlayerVehicleId;
-  readonly desiredId: PlayerVehicleId;
-  select(id: PlayerVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: PlayerVehicleId) => void): Promise<CarVisual | null>;
+  readonly activeId: HeroVehicleId;
+  readonly desiredId: HeroVehicleId;
+  select(id: HeroVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVehicleId) => void): Promise<CarVisual | null>;
+  setVisible(visible: boolean): void;
   applyCosmetics(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
   setCarbonSpoiler(fitted: boolean): void;
   setReflectionProbe(texture: THREE.Texture | null): void;
@@ -61,16 +68,72 @@ export interface HeroCarManager {
   resetRide(): void;
 }
 
+function countSceneLights(root: THREE.Object3D): { readonly spots: number; readonly points: number } {
+  let spots = 0;
+  let points = 0;
+  const walk = (node: THREE.Object3D): void => {
+    if (!node.visible) return;
+    if (node instanceof THREE.SpotLight) spots += 1;
+    else if (node instanceof THREE.PointLight) points += 1;
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return { spots, points };
+}
+
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
-  const cache = new Map<PlayerVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
-  const pending = new Map<PlayerVehicleId, Promise<CarVisual>>();
-  const failedAt = new Map<PlayerVehicleId, number>();
+  const cache = new Map<HeroVehicleId, CarVisual>([['coupe', deps.initialCoupe]]);
+  const pending = new Map<HeroVehicleId, Promise<CarVisual>>();
+  const failedAt = new Map<HeroVehicleId, number>();
+
+  const targetLights = countSceneLights(deps.initialCoupe.root);
+  const fillerSpots: THREE.SpotLight[] = [];
+  const fillerPoints: THREE.PointLight[] = [];
+  if (targetLights.spots > 0 || targetLights.points > 0) {
+    const anchor = new THREE.Group();
+    anchor.name = 'hero-light-anchor';
+    for (let i = 0; i < targetLights.spots; i++) {
+      const spot = new THREE.SpotLight(0x000000, 0, 0.01);
+      spot.visible = false;
+      spot.target.visible = false;
+      anchor.add(spot, spot.target);
+      fillerSpots.push(spot);
+    }
+    for (let i = 0; i < targetLights.points; i++) {
+      const point = new THREE.PointLight(0x000000, 0, 0.01);
+      point.visible = false;
+      anchor.add(point);
+      fillerPoints.push(point);
+    }
+    deps.scene.add(anchor);
+  }
 
   let current = deps.initialCoupe;
-  let activeId: PlayerVehicleId = 'coupe';
-  let desiredId: PlayerVehicleId = 'coupe';
+  let activeId: HeroVehicleId = 'coupe';
+  let desiredId: HeroVehicleId = 'coupe';
   let requestSeq = 0;
+
+  const syncLightBudget = (): void => {
+    if (fillerSpots.length === 0 && fillerPoints.length === 0) return;
+    const active = current.root.parent === deps.scene && current.root.visible
+      ? countSceneLights(current.root)
+      : { spots: 0, points: 0 };
+    const needSpots = Math.max(0, targetLights.spots - active.spots);
+    const needPoints = Math.max(0, targetLights.points - active.points);
+    for (let i = 0; i < fillerSpots.length; i++) {
+      const spot = fillerSpots[i];
+      if (!spot) continue;
+      const on = i < needSpots;
+      spot.visible = on;
+      spot.target.visible = on;
+    }
+    for (let i = 0; i < fillerPoints.length; i++) {
+      const point = fillerPoints[i];
+      if (!point) continue;
+      point.visible = i < needPoints;
+    }
+  };
 
   let lastCosmetics: GarageCosmetics | null = null;
   let lastPaint: string | null = deps.initialPaint ?? null;
@@ -81,23 +144,25 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   let lastDaylight: number | null = null;
   let lastEnvIntensity: number | null = null;
 
-  const syncVisualState = (visual: CarVisual): void => {
+  const syncVisualState = (id: HeroVehicleId, visual: CarVisual): void => {
     visual.setCoastFallback?.(true);
-    if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
-    else if (lastPaint) visual.setPaint?.(lastPaint);
-    visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+    if (!isSpecialVehicleId(id)) {
+      if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
+      else if (lastPaint) visual.setPaint?.(lastPaint);
+      visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+    }
     if (lastProbe) visual.setReflectionProbe?.(lastProbe);
     if (lastDaylight !== null) visual.setDaylight?.(lastDaylight);
     if (lastEnvIntensity !== null) visual.setEnvironmentLight?.(lastEnvIntensity);
   };
 
-  const attachVisual = (id: PlayerVehicleId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
+  const attachVisual = (id: HeroVehicleId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
     const prev = current;
     if (prev !== visual) {
       prev.root.visible = false;
       deps.scene.remove(prev.root);
     }
-    syncVisualState(visual);
+    syncVisualState(id, visual);
     const pose = getPose?.() ?? null;
     if (pose) {
       visual.place(pose.x, pose.z, pose.yaw);
@@ -111,14 +176,25 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     visual.setWrecked?.(false);
     visual.root.visible = true;
     if (visual.root.parent !== deps.scene) deps.scene.add(visual.root);
+    visual.root.traverse((obj) => {
+      if (obj instanceof THREE.SpotLight && fillerSpots[0]) obj.layers.mask = fillerSpots[0].layers.mask;
+      else if (obj instanceof THREE.PointLight && fillerPoints[0]) obj.layers.mask = fillerPoints[0].layers.mask;
+    });
     visual.root.updateMatrixWorld(true);
     current = visual;
     activeId = id;
+    syncLightBudget();
   };
 
-  const ensureLoaded = (id: PlayerVehicleId): Promise<CarVisual> => {
+  const ensureLoaded = (id: HeroVehicleId): Promise<CarVisual> => {
     const cached = cache.get(id);
     if (cached) return Promise.resolve(cached);
+    if (isSpecialVehicleId(id)) {
+      const visual = createSpecialVehicleVisual(id);
+      deps.onPrepareRoot?.(visual.root);
+      cache.set(id, visual);
+      return Promise.resolve(visual);
+    }
     const inflight = pending.get(id);
     if (inflight) return inflight;
     const paint = lastCosmetics?.paint ?? lastPaint;
@@ -146,7 +222,12 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       }
       desiredId = id;
       const token = ++requestSeq;
-      const cached = cache.get(id);
+      let cached = cache.get(id);
+      if (!cached && isSpecialVehicleId(id)) {
+        cached = createSpecialVehicleVisual(id);
+        deps.onPrepareRoot?.(cached.root);
+        cache.set(id, cached);
+      }
       if (cached) {
         if (activeId !== id || current !== cached) attachVisual(id, cached, getPose);
         onSwapped?.(current, id);
@@ -165,6 +246,11 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
         console.error(err);
         return null;
       }
+    },
+    setVisible(visible) {
+      if (current.root.visible === visible) return;
+      current.root.visible = visible;
+      syncLightBudget();
     },
     applyCosmetics(cosmetics, underglowOn, headlightsOff) {
       lastCosmetics = cosmetics;
@@ -191,6 +277,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     },
     repair() {
       current.damage.repair();
+      current.setWrecked?.(false);
       current.resetRide?.();
     },
     resetRide() {

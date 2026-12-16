@@ -24,6 +24,7 @@ import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildLushGrassAsync } from './lush-grass.ts';
 import { buildMalibuBeachProps } from './malibu-beach-props.ts';
 import { buildMalibuSurfRacks } from './malibu-surf-props.ts';
+import { preloadNeonBounce } from './neon-bounce-controller.ts';
 import { buildRedCurbs } from './red-curbs.ts';
 import { buildRoadShoulders } from './road-shoulders.ts';
 import { buildRoadsAsync } from './road-surfaces.ts';
@@ -61,7 +62,8 @@ export async function buildOpenWorldVenueAsync(
   initiallyActive = true,
   townTreeAssets: TownTreeAssets | Promise<TownTreeAssets | null> | null = null,
   onStep?: VenueBuildProgress,
-  beforeRoads?: () => Promise<void>,
+  beforeSurfaces?: () => Promise<void>,
+  preloadNeon = false,
 ): Promise<OpenWorldVenue> {
   const maybeYield = createSliceYielder(VENUE_ASYNC.sliceMs, yieldFrame);
   const step = async (fraction: number, label: string, detail: string): Promise<void> => {
@@ -69,11 +71,14 @@ export async function buildOpenWorldVenueAsync(
   };
   await step(0.18, 'Shaping Malibu Coastline…', 'Plotting PCH, Main Street & canyon layout');
   const world = buildWorld(MALIBU);
-  const lighting = bakeStreetLightInSlices(world.blocks, planShopStreet(world));
+  const shops = planShopStreet(world);
+  const lighting = bakeStreetLightInSlices(world.blocks, shops);
+  const neonLighting = preloadNeon ? preloadNeonBounce(world.blocks, shops.units) : null;
   const crossings = townCrossings(world);
   await step(0.25, 'Preparing Coastal Sky…', 'Baking Malibu daylight & horizon');
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.32, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
+  if (beforeSurfaces) await beforeSurfaces();
   const ground = buildGround(world);
   await maybeYield();
   const ranges = buildDistantRanges(sky.dome);
@@ -114,7 +119,6 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const hills = await buildHillsAsync(world, townTrees ? [] : treeSpots, resolvedTrees, yieldFrame);
   await step(0.57, 'Paving Roads & Curbs…', 'Laying asphalt, gutters, sidewalks & intersections');
-  if (beforeRoads) await beforeRoads();
   const roads = await buildRoadsAsync(world, stage.reflection, crossings, yieldFrame);
   await maybeYield();
   const wear = buildPavementWear(world.pavement, roads.road.wetness);
@@ -143,6 +147,7 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), coastPeople.maxVisitors + latigo.maxVisitors);
   await lighting;
+  if (neonLighting) await neonLighting;
   await maybeYield();
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,

@@ -4,8 +4,9 @@ import { doorRoute, span, walkable } from './door-route.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
 import { MOVE, type PlayerState } from './player.ts';
-import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
-import type { World } from './world.ts';
+import { isSpecialVehicleId } from './vehicle-catalog.ts';
+import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
+import { WORLD_PHYS, type World } from './world.ts';
 
 export const BOARDING = {
   minDuration: 0.05,
@@ -24,7 +25,7 @@ export const BOARDING = {
   exitSlideStart: 0.24,
   exitDriverSideMinLateral: 0.5,
   exitRoofHeightDelta: 0.9,
-  exitClearArcAft: 0.3,
+  exitClearArcAft: 0.24,
   exitGroundedFrom: 0.84,
   exitYawAccel: 1.4,
   exitCarryVel: 0.18,
@@ -43,9 +44,39 @@ export function eased(t: number): number {
   return u * u * (3 - 2 * u);
 }
 
-export function beginBoarding(actorId: number, p: PlayerState, v: Vehicle, vehicles: readonly Vehicle[], world: World, buttons: number): boolean {
-  if (v.delivery || !p.alive || !p.grounded || p.swimming || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
-    || v.air.airborne || v.car.speed > VEHICLE_SIM.boardSpeedLimit || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;
+export function beginBoarding(
+  actorId: number,
+  p: PlayerState,
+  v: Vehicle,
+  vehicles: readonly Vehicle[],
+  world: World,
+  buttons: number,
+  events?: SimEvent[],
+): boolean {
+  if (v.delivery || !p.alive || p.mantle || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null
+    || v.car.speed > VEHICLE_SIM.boardSpeedLimit) return false;
+  const quickBoard = isSpecialVehicleId(v.kind) && (!p.swimming || v.kind === 'duck' || v.kind === 'ufo');
+  if (quickBoard) {
+    const reach = vehicleEnterRadius(v.kind) + 0.6;
+    const maxHeight = v.kind === 'ufo' ? 3.8 : 2.6;
+    if (span(p, v.car) > reach || Math.abs(v.air.y - p.y) > maxHeight) return false;
+    v.driverId = actorId;
+    const seat = driverSeatWorld(v);
+    p.x = seat.x;
+    p.y = seat.y;
+    p.z = seat.z;
+    p.vx = p.vy = p.vz = 0;
+    p.yaw = v.car.yaw;
+    p.pitch = 0;
+    p.swimming = false;
+    p.chute = 'none';
+    p.sliding = p.crouched = p.sprinting = false;
+    p.height = MOVE.standHeight;
+    p.mode = { kind: 'driving', vehicleId: v.id };
+    events?.push({ kind: 'enter-vehicle', actorId, vehicleId: v.id });
+    return true;
+  }
+  if (!p.grounded || p.swimming || v.air.airborne || Math.abs(world.groundAt(p.x, p.z) - p.y) > MOVE.stepHeight) return false;
   const door = driverDoorWorld(v, world);
   const path = doorRoute(p, door, v, vehicles, world);
   if (!path) return false;
@@ -203,8 +234,19 @@ export function stepVehicleTransition(
       if (clearDoor) v.doorHold = VEHICLE_SIM.doorHoldSeconds;
       p.mode = { kind: 'on-foot' };
       p.x = m.exitX;
-      p.y = Math.max(world.groundAt(m.exitX, m.exitZ), m.exitY);
+      const exitSurface = world.groundBelow(m.exitX, m.exitY + 0.5, m.exitZ, 2.0) ?? world.groundAt(m.exitX, m.exitZ);
+      p.y = Math.max(exitSurface, m.exitY);
       p.z = m.exitZ;
+      const overlap = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
+      if (overlap) {
+        const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, p.y + 0.05, p.height - 0.05);
+        if (push) {
+          p.x += push.x;
+          p.z += push.z;
+        }
+        const still = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
+        if (still) p.y = Math.max(p.y, still.maxY + 0.05);
+      }
       p.vx = v.car.vx * BOARDING.exitCarryVel;
       p.vz = v.car.vz * BOARDING.exitCarryVel;
       p.vy = 0;

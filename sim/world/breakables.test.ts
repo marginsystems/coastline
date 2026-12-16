@@ -6,6 +6,7 @@ import { createChassis } from '../chassis.ts';
 import { DT } from '../clock.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { POLE_BREAK, PROP_RESPONSE, type PoleKind } from './breakables.ts';
+import { createDoorRegistry } from './doors.ts';
 import { collideCar, createAir, placeCar, stepFreeCar } from './drive.ts';
 import { looseMass, looseBox, looseShapes, looseResting, LOOSE_PROPS, RELEASE_MASSES, type Knockable } from './loose-props.ts';
 import { horizontalFootprint } from './oriented-box.ts';
@@ -159,7 +160,7 @@ function strikeAgain(world: World, prop: Knockable): boolean {
         const hit = pushOutOfBlocks(world, pose.x, pose.z, REACH, bottom, BODY.height, { ...BODY, yaw });
         if (hit?.loose !== prop || hit.nx * dx + hit.nz * dz > -0.55) continue;
         ram(world, pose, 8, bottom);
-        return (world.looseMotions.get(prop)?.revision ?? 0) > motion.revision;
+        if ((world.looseMotions.get(prop)?.revision ?? 0) > motion.revision) return true;
       }
     }
   }
@@ -341,6 +342,8 @@ function lone(world: World, target?: StreetObstacle): World {
   const index = target ? world.scenery.obstacles.indexOf(target) : -1;
   return {
     ...world, blockCells: new Map(), lampCells: new Map(), ramps: [], mounds: [], overpassSupports: [],
+    doors: createDoorRegistry([]),
+    structures: { ...world.structures, roofs: [], roofCells: new Map(), solids: [], solidCells: new Map(), ramps: [], rampCells: new Map() },
     obstacleCells: new Map(index < 0 ? [] : Array.from(world.obstacleCells).filter(([, entries]) => entries.includes(index)).map(([key]) => [key, [index]])),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(),
     signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),

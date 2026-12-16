@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { HOUSE_PLANS, type HouseMass, type HouseStyle } from '../../../sim/world/neighborhoods.ts';
-import { createDraft, type Draft, type Face, type Footprint, type Skin } from './residence-draft.ts';
+import { createDraft, type Draft, type Face, type Footprint, type Skin, type WallCutout } from './residence-draft.ts';
 import type { ResidencePalette } from './residence-material.ts';
 
 export interface ResidenceLook extends ResidencePalette {
@@ -40,10 +40,16 @@ function chimney(draft: Draft, u: number, w: number, top: number, style: Skin): 
   draft.post(u, w, top + 0.16, top + 0.5, 0.42, paint(PAINT.dark));
 }
 
+const doorCut = (on: Footprint, u: number, step = 0.16): WallCutout => {
+  const h = at(on, u);
+  return { face: 'front', h0: h - 0.52, h1: h + 0.52, y0: step, y1: step + 2.12 };
+};
+const garageCut = (width = 4.4, height = 2.25): WallCutout => ({ face: 'front', h0: -width / 2, h1: width / 2, y0: 0, y1: height });
+
 function stucco(draft: Draft, part: Part, door: number): void {
   const main = part('main'), garage = part('garage'), skin = wall('stucco'), trim = paint(PAINT.cream), tile = roof('barrel');
-  draft.walls(main, main.height, skin);
-  draft.walls(garage, garage.height, skin);
+  draft.walls(main, main.height, skin, [doorCut(main, door)]);
+  draft.walls(garage, garage.height, skin, [garageCut()]);
   draft.hip(main, main.height, 1.75, 0.62, tile, trim);
   draft.hip(garage, garage.height, 1.05, 0.45, tile, trim);
   draft.plate(main, 'front', -5.2, 5.2, 2.96, 3.1, 0, 0.07, trim);
@@ -67,8 +73,8 @@ function stucco(draft: Draft, part: Part, door: number): void {
 
 function craftsman(draft: Draft, part: Part, door: number): void {
   const main = part('main'), garage = part('garage'), skin = wall('lap'), trim = paint(PAINT.cream), tile = roof('shingle');
-  draft.walls(main, main.height, skin);
-  draft.walls(garage, garage.height, skin);
+  draft.walls(main, main.height, skin, [doorCut(main, door, 0.34)]);
+  draft.walls(garage, garage.height, skin, [garageCut(3.5, 2.15)]);
   draft.gable(main, main.height, 2.9, 'deep', 0.75, accent('shingle'), tile, trim);
   draft.gable(garage, garage.height, 1.25, 'deep', 0.4, skin, tile, trim);
   const porch = { u0: main.u0 + 0.5, u1: main.u1 - 0.5, back: 0, front: 2.3 };
@@ -92,10 +98,10 @@ function craftsman(draft: Draft, part: Part, door: number): void {
   rows(draft, main, 'back', 3, 1.65, 1.6, 1.7, trim, [2, 2]);
 }
 
-function modern(draft: Draft, part: Part, door: number): void {
+function modern(draft: Draft, part: Part, door: number, afar: boolean): void {
   const main = part('main'), upper = part('upper'), garage = part('garage'), skin = wall('stucco'), trim = paint(PAINT.iron), wood = accent('plank');
-  draft.walls(main, main.height, skin);
-  draft.walls(garage, garage.height, wood);
+  draft.walls(main, main.height, skin, [doorCut(main, door)]);
+  draft.walls(garage, garage.height, wood, [garageCut(4.7, 2.3)]);
   draft.box(upper, 3.1, upper.height, skin);
   draft.post(upper.u0 + 0.2, upper.front - 0.2, 0, 3.1, 0.2, trim);
   draft.flat(main, main.height, 0.34, skin, roof('gravel'));
@@ -104,7 +110,15 @@ function modern(draft: Draft, part: Part, door: number): void {
   draft.plate(upper, 'front', -3.1, 3.1, 3.5, 5.95, 0, 0.1, trim);
   draft.pane({ ...upper, front: upper.front + 0.1 }, 'front', 0, 4.75, 5.7, 2, trim, [4, 1]);
   draft.pane({ ...upper, front: upper.front - 1.4 }, 'front', -0.4, 1.45, 5, 2.3, trim, [4, 1]);
-  draft.plate(main, 'front', at(main, -1), at(main, 1.9), 0, 3, 0, 0.06, wood);
+  const dh = at(main, door);
+  if (afar) {
+    draft.plate(main, 'front', at(main, -1), at(main, 1.9), 0, 3, 0, 0.06, wood);
+  } else {
+    draft.plate(main, 'front', at(main, -1), dh - 0.52, 0, 3, 0, 0.06, wood);
+    draft.plate(main, 'front', dh + 0.52, at(main, 1.9), 0, 3, 0, 0.06, wood);
+    draft.plate(main, 'front', dh - 0.52, dh + 0.52, 2.28, 3, 0, 0.06, wood);
+    draft.plate(main, 'front', dh - 0.52, dh + 0.52, 0, 0.16, 0, 0.06, wood);
+  }
   draft.door({ ...main, front: main.front + 0.06 }, 'front', at(main, door), trim, paint(PAINT.dark, 'batten'));
   draft.box({ u0: -1.2, u1: 2, back: -1.4, front: 0.5 }, 2.72, 2.9, trim);
   draft.garageDoor(garage, trim, paint(0xb8bdbd, 'seam'), 4.7, 2.3);
@@ -116,9 +130,12 @@ function modern(draft: Draft, part: Part, door: number): void {
 
 function cottage(draft: Draft, part: Part, door: number): void {
   const main = part('main'), wing = part('wing'), garage = part('garage'), skin = wall('lap'), trim = paint(PAINT.white), tile = roof('shingle');
-  draft.walls(main, main.height, skin);
-  draft.walls(wing, wing.height, skin);
-  draft.walls(garage, garage.height, skin);
+  draft.walls(main, main.height, skin, [
+    { face: 'front', h0: at(main, wing.u0 + 0.24), h1: at(main, wing.u1 - 0.24), y0: 0, y1: 2.6 },
+    doorCut(main, door),
+  ]);
+  draft.walls(wing, wing.height, skin, [], ['back']);
+  draft.walls(garage, garage.height, skin, [garageCut(3.1, 2.1)]);
   draft.gable(main, main.height, 3.4, 'across', 0.4, skin, tile, trim);
   draft.gable({ ...wing, back: -5.8 }, wing.height, 2.7, 'deep', 0.35, wall('shingle'), tile, trim);
   draft.gable(garage, garage.height, 1.7, 'deep', 0.3, wall('shingle'), tile, trim);
@@ -139,8 +156,13 @@ function cottage(draft: Draft, part: Part, door: number): void {
 
 function spanish(draft: Draft, part: Part, door: number): void {
   const main = part('main'), wing = part('wing'), tower = part('upper'), garage = part('garage'), skin = wall('stucco'), trim = accent('plank'), tile = roof('barrel');
-  for (const mass of [main, wing, garage]) draft.walls(mass, mass.height, skin);
-  draft.walls(tower, tower.height, skin);
+  draft.walls(main, main.height, skin, [
+    { face: 'front', h0: at(main, wing.u0 + 0.24), h1: at(main, wing.u1 - 0.24), y0: 0, y1: 2.6 },
+    { face: 'front', h0: at(main, tower.u0 + 0.24), h1: at(main, tower.u1 - 0.24), y0: 0, y1: 2.5 },
+  ]);
+  draft.walls(wing, wing.height, skin, [], ['back']);
+  draft.walls(garage, garage.height, skin, [garageCut(4.5, 2.25)]);
+  draft.walls(tower, tower.height, skin, [doorCut(tower, door)], ['back']);
   draft.gable(main, main.height, 1.75, 'across', 0.5, skin, tile, trim);
   draft.gable({ ...wing, back: -6.9 }, wing.height, 1.2, 'deep', 0.4, skin, tile, trim);
   draft.hip(tower, tower.height, 0.95, 0.32, tile, trim);
@@ -161,8 +183,8 @@ function spanish(draft: Draft, part: Part, door: number): void {
 
 function ranch(draft: Draft, part: Part, door: number): void {
   const main = part('main'), garage = part('garage'), skin = wall('batten'), trim = paint(PAINT.white), tile = roof('shingle'), base = paint(PAINT.brick, 'brick');
-  draft.walls(main, main.height, skin);
-  draft.walls(garage, garage.height, skin);
+  draft.walls(main, main.height, skin, [doorCut(main, door)]);
+  draft.walls(garage, garage.height, skin, [garageCut(4.9, 2.2)]);
   draft.gable(main, main.height, 1.5, 'across', 0.85, skin, tile, trim);
   draft.gable(garage, garage.height, 1.6, 'deep', 0.5, skin, tile, trim);
   draft.plate(main, 'front', -7.7, at(main, door) - 1.2, 0, 0.85, 0, 0.14, base);
@@ -182,9 +204,10 @@ function ranch(draft: Draft, part: Part, door: number): void {
 
 function duplex(draft: Draft, part: Part, door: number): void {
   const main = part('main'), wing = part('wing'), garage = part('garage'), skin = wall('batten'), wood = accent('plank'), trim = paint(PAINT.bronze), tile = roof('seam');
-  draft.walls(main, main.height, skin);
-  draft.walls(wing, wing.height, wood);
-  draft.walls(garage, garage.height, skin);
+  const mMidW = (main.back + main.front) / 2;
+  draft.walls(main, main.height, skin, [{ face: 'right', h0: mMidW - (wing.front - 0.24), h1: mMidW - (wing.back + 0.24), y0: 0, y1: 2.6 }]);
+  draft.walls(wing, wing.height, wood, [doorCut(wing, door)], ['left']);
+  draft.walls(garage, garage.height, skin, [garageCut(3.9, 2.2)]);
   draft.shed(main, main.height, 1.5, 'left', 0.55, skin, tile, trim);
   draft.shed(wing, wing.height, 0.75, 'right', 0.3, wood, tile, trim);
   draft.flat(garage, garage.height, 0.95, skin, paint(PAINT.deck, 'plank'));
@@ -205,8 +228,8 @@ function duplex(draft: Draft, part: Part, door: number): void {
 
 function colonial(draft: Draft, part: Part, door: number): void {
   const main = part('main'), garage = part('garage'), skin = wall('lap'), trim = paint(PAINT.white), tile = roof('shingle'), leaf = accent('batten');
-  draft.walls(main, main.height, skin);
-  draft.walls(garage, garage.height, skin);
+  draft.walls(main, main.height, skin, [doorCut(main, door, 0.3)]);
+  draft.walls(garage, garage.height, skin, [garageCut(4.2, 2.2)]);
   draft.gable(main, main.height, 2.5, 'across', 0.35, skin, tile, trim);
   draft.gable(garage, garage.height, 1.5, 'deep', 0.3, skin, tile, trim);
   for (const u of [-4.4, -2.2, 2.2, 4.4]) draft.pane(main, 'front', u, 1.6, 1, 1.5, trim, [3, 4], leaf);
@@ -227,11 +250,18 @@ function colonial(draft: Draft, part: Part, door: number): void {
   draft.pane(main, 'right', 2.6, 4.5, 1, 1.4, trim, [3, 4]);
 }
 
-function apartments(draft: Draft, part: Part): void {
+function apartments(draft: Draft, part: Part, _door: number, afar: boolean): void {
   const main = part('main'), skin = wall('stucco'), trim = paint(PAINT.white), rail = paint(PAINT.iron), floor = 2.95;
-  draft.walls(main, main.height, skin);
+  draft.walls(main, main.height, skin, [doorCut(main, 0)]);
   draft.flat(main, main.height, 0.7, skin, roof('gravel'));
-  draft.plate(main, 'front', -1.7, 1.7, 0, main.height + 0.2, 0, 0.5, accent('stucco'));
+  if (afar) {
+    draft.plate(main, 'front', -1.7, 1.7, 0, main.height + 0.2, 0, 0.5, accent('stucco'));
+  } else {
+    draft.plate(main, 'front', -1.7, -0.52, 0, main.height + 0.2, 0, 0.5, accent('stucco'));
+    draft.plate(main, 'front', 0.52, 1.7, 0, main.height + 0.2, 0, 0.5, accent('stucco'));
+    draft.plate(main, 'front', -0.52, 0.52, 2.28, main.height + 0.2, 0, 0.5, accent('stucco'));
+    draft.plate(main, 'front', -0.52, 0.52, 0, 0.16, 0, 0.5, accent('stucco'));
+  }
   draft.door({ ...main, front: main.front + 0.5 }, 'front', 0, trim, paint(PAINT.dark, 'batten'));
   for (const level of [1, 2]) draft.pane({ ...main, front: main.front + 0.5 }, 'front', 0, level * floor + 1.6, 1.5, 1.6, trim, [2, 2]);
   for (let level = 0; level < 3; level++) {
@@ -256,7 +286,7 @@ function apartments(draft: Draft, part: Part): void {
   draft.box({ u0: -1.6, u1: 1.6, back: -11.4, front: -8 }, 9, 11.4, skin, paint(PAINT.deck, 'gravel'));
 }
 
-const DESIGNS: Record<HouseStyle, (draft: Draft, part: Part, door: number) => void> = { stucco, craftsman, modern, cottage, spanish, ranch, duplex, colonial, apartments };
+const DESIGNS: Record<HouseStyle, (draft: Draft, part: Part, door: number, afar: boolean) => void> = { stucco, craftsman, modern, cottage, spanish, ranch, duplex, colonial, apartments };
 
 export function residenceGeometry(style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry {
   const plan = HOUSE_PLANS[style], draft = createDraft(mirrored, afar);
@@ -264,6 +294,6 @@ export function residenceGeometry(style: HouseStyle, mirrored: boolean, afar = f
     const found = plan.masses.find(({ part }) => part === name);
     if (!found) throw new Error(`${style} has no ${name}`);
     return found;
-  }, plan.door);
+  }, plan.door, afar);
   return draft.geometry();
 }

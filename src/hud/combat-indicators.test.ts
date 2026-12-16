@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { COMBAT_IND, computeDamageBearing, projectWaypoint } from './combat-indicators.ts';
+import { COMBAT_IND, computeDamageBearing, keepClearOf, projectWaypoint } from './combat-indicators.ts';
 
 test('computeDamageBearing returns signed screen-relative angles for ahead, right, left, and behind', () => {
   const ahead = computeDamageBearing(0, 0, 0, 0, 10);
@@ -51,4 +51,21 @@ test('projectWaypoint pins visible targets inside viewport and clamps off-screen
   assert.equal(deadBehind.offscreen, true);
   assert.ok(Number.isFinite(deadBehind.x) && Number.isFinite(deadBehind.y));
   assert.ok(Math.abs(deadBehind.y - (720 - COMBAT_IND.bottomPadPx)) < 1, 'target dead-center behind pins cleanly to bottom edge');
+});
+
+test('an edge pin slides clear of the arcade tab and glides back as it moves away', () => {
+  const chip = { left: 8, top: 245, right: 38, bottom: 275 };
+  const width = 1470;
+  const level = keepClearOf(COMBAT_IND.edgePadPx, 260, 70, 13, chip, width);
+  assert.ok(level - 70 >= chip.right + COMBAT_IND.clearGapPx - 1e-9);
+  assert.equal(keepClearOf(COMBAT_IND.edgePadPx, 500, 70, 13, chip, width), COMBAT_IND.edgePadPx);
+  assert.equal(keepClearOf(400, 260, 70, 13, chip, width), 400);
+  let previous = keepClearOf(COMBAT_IND.edgePadPx, 120, 70, 13, chip, width);
+  for (let y = 121; y <= 400; y++) {
+    const x = keepClearOf(COMBAT_IND.edgePadPx, y, 70, 13, chip, width);
+    assert.ok(Math.abs(x - previous) < 3, `no jump at ${y}px`);
+    previous = x;
+  }
+  const right = { left: width - 38, top: 245, right: width - 8, bottom: 275 };
+  assert.ok(keepClearOf(width - COMBAT_IND.edgePadPx, 260, 70, 13, right, width) + 70 <= right.left - COMBAT_IND.clearGapPx + 1e-9);
 });

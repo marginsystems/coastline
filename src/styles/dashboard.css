@@ -67,6 +67,10 @@
 }
 
 .speedo.redline .gear { color: var(--red); transform: scale(1.1); }
+.speedo.flight-mode .gear-badge { width: 56px; }
+.speedo.flight-mode .gear { font-size: 18px; letter-spacing: 0.02em; }
+.speedo.water-mode .gear-badge { width: 46px; }
+.speedo.water-mode .gear { font-size: 18px; }
 .speed-readout { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
 
 .speedo .speed {

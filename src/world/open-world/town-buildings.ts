@@ -38,6 +38,7 @@ import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, entrance, rainGutter, roofGeometry, timberEaves, type AddPart, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
+import { hasCarvedLobby, hollowShellFor, lobbyDoorWidthFor, openEntranceFrame, pushHollowShell, quarterOpeningsFor } from './town-commercial-shell.ts';
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
@@ -135,8 +136,8 @@ const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => 
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
 };
 function facade(
-  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, block: Block, frontage: ReturnType<typeof buildingFrontage>,
-  side: ReturnType<typeof buildingFaces>[number], wallTint: number, units: readonly ShopUnit[] | null,
+  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
+  side: ReturnType<typeof buildingFaces>[number], quarter: number, wallTint: number, units: readonly ShopUnit[] | null,
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
   const { face, span, depth, yaw, entryWidth } = side;
@@ -148,8 +149,9 @@ function facade(
   };
   const fittings = wallFittings(span, appliedHeight, entryWidth, facadeParts(out), facadeParts(near));
   const { add, near: addNear } = fittings;
+  const accessible = world.commercialInteriors.blocks.has(block);
   for (const unit of units ?? []) {
-    shopfrontPieces({ add, last: () => out.at(-1), link: (pane, glass) => { windowParts.set(pane, glass); windowParts.set(glass, pane); } }, unit);
+    shopfrontPieces({ add, last: () => out.at(-1), link: (pane, glass) => { windowParts.set(pane, glass); windowParts.set(glass, pane); } }, unit, accessible);
   }
   const shopColumns = new Set((units ?? []).flatMap((unit) => unit.bays.map((bay) => bay.column)));
   const [stone, rail, fascia] = BUILDINGS.trim;
@@ -160,7 +162,7 @@ function facade(
   const home = kind === 'house' ? coastalHomeByForm(form) : null;
   const revealTint = new THREE.Color(wallTint).multiplyScalar(WINDOW_REVEAL.shade).getHex();
   add('wall', 0, appliedHeight - 0.12, 0.11, [span + 0.3, 0.32, 0.38], stone);
-  const trims = facadeTrim(block, side, appliedHeight, form);
+  const trims = facadeTrim(block, side, appliedHeight, form, quarterOpeningsFor(world, block, quarter));
   for (const trim of trims) {
     add('wall', trim.u, trim.y, trim.outset, trim.size, trim.finish === 'stone' ? stone : fascia);
   }
@@ -302,10 +304,11 @@ function facade(
       );
       const { width: w, height: h } = opening;
       const y = base + opening.y;
-      const doorway = front && floor === 0 && column === entryColumn && (home !== null || retail || kind === 'office');
+      const doorway = front && floor === 0 && column === entryColumn && (home !== null || retail || kind === 'office' || hasCarvedLobby(world, block));
       const shopLit = occupancy < BUILDINGS.retailLightShare;
       if (doorway) {
-        entrance(add, u, base, home ? 1.1 : Math.min(w * 0.7, 2.3), home?.door ?? hood, home?.trim ?? stone, !home);
+        if (hasCarvedLobby(world, block)) openEntranceFrame(add, u, base, lobbyDoorWidthFor(world, block) ?? Math.min(w * 0.7, 2.3), stone);
+        else entrance(add, u, base, home ? 1.1 : Math.min(w * 0.7, 2.3), home?.door ?? hood, home?.trim ?? stone, !home);
         continue;
       }
       if (!retail && !glazed(floor, column)) {
@@ -453,7 +456,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const home = kind === 'house' ? coastalHomeByForm(form) : null;
     const tint = new THREE.Color(home?.walls ?? palette(kind, tone))
       .multiply(new THREE.Color(BUILDINGS.finishTints[look?.finish ?? 0] ?? BUILDINGS.finishTints[0])).getHex();
-    const storefront = world.storefronts.get(block) ?? world.hospitals.get(block);
+    const hollowWall = hollowShellFor(world, block);
     const homePlan = world.homes.get(block);
     const rooms = homePlan && home ? buildHomeInterior(homePlan, home, form, tint, homeCount++) : null;
     const firedBrick = (kind === 'warehouse' || kind === 'shop') && (look?.finish ?? 0) % 2 === 1;
@@ -461,14 +464,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     if (rooms) {
       for (const part of rooms.porch) shell[part.kind].push(part);
       for (const piece of rooms.shell) shell[finish].push({ ...piece, kind: finish });
-    } else if (storefront) {
-      for (const part of storefront.wall) {
-        const top = Math.min(part.maxY, height);
-        shell[finish].push({
-          kind: finish, x: (part.minX + part.maxX) / 2, y: (part.minY + top) / 2, z: (part.minZ + part.maxZ) / 2, yaw: 0,
-          size: [part.maxX - part.minX, top - part.minY, part.maxZ - part.minZ], tint,
-        });
-      }
+    } else if (hollowWall) {
+      pushHollowShell(shell[finish], hollowWall, finish, height, tint);
     } else {
       shell[finish].push({ kind: finish, x, y: height / 2, z, yaw: 0, size: [w, height, d], tint });
     }
@@ -506,14 +503,14 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     }
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
-      const units = shops.faces.get(block)?.get(quarter) ?? null;
-      facade(pieces, near, balconies, windowParts, block, frontage, side, tint, units);
+      const units = world.standaloneInteriors.has(block) ? null : (shops.faces.get(block)?.get(quarter) ?? null);
+      facade(pieces, near, balconies, windowParts, world, block, frontage, side, quarter, tint, units);
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
       shell.paving.push({ kind: 'paving', x: x + nx * out, y: SHOPFRONT.apronTop / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
     }
-    const baseWall = !rooms && !storefront && finish === 'wall' ? shell.wall.at(-1) : undefined;
+    const baseWall = !rooms && !hollowWall && finish === 'wall' ? shell.wall.at(-1) : undefined;
     if (baseWall) contactWalls.set(baseWall, pieces);
     if (!placed && !towerLayout.sites.has(block)) {
       const activePane = pieces.find((piece) => isPane(piece.kind));

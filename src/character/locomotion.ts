@@ -20,6 +20,10 @@ export const LOCOMOTION_TUNING = {
   sprintFullAtSpeed: MOVE.sprintSpeed,
   leadFootStanceMargin: 0.1,
   startReach: 0.72,
+  maxCadenceWalk: 1.32,
+  maxCadenceRun: 1.48,
+  maxCadenceSprint: 1.66,
+  maxCadenceCrouch: 1.18,
 } as const;
 
 export type LocomotionTier = 'walk' | 'jog' | 'run' | 'sprint' | 'crouch';
@@ -67,8 +71,24 @@ export function headingFor(_travelOffAim: number): number {
   return 0;
 }
 
-function timingFromGait(gait: GaitClips, tiers: TierWeights): { length: number; duty: number } {
-  let length = 0, duty = 0, total = 0;
+function maxCadenceFor(tiers: TierWeights): number {
+  const L = LOCOMOTION_TUNING;
+  let rate = 0, total = 0;
+  const add = (w: number | undefined, cap: number): void => {
+    if (!w || w <= 0) return;
+    rate += w * cap;
+    total += w;
+  };
+  add(tiers.walk, L.maxCadenceWalk);
+  add(tiers.jog, L.maxCadenceRun);
+  add(tiers.run, L.maxCadenceRun);
+  add(tiers.sprint, L.maxCadenceSprint);
+  add(tiers.crouch, L.maxCadenceCrouch);
+  return total > 0 ? rate / total : L.maxCadenceRun;
+}
+
+function timingFromGait(gait: GaitClips, tiers: TierWeights): { length: number; duty: number; duration: number } {
+  let length = 0, duty = 0, duration = 0, total = 0;
   for (const tier of GAITS) {
     const w = tiers[tier] ?? 0;
     if (w <= 0) continue;
@@ -76,10 +96,11 @@ function timingFromGait(gait: GaitClips, tiers: TierWeights): { length: number; 
     const clipDuty = wrap01(clip.contacts.L.up - clip.contacts.L.down) || 0.4;
     length += w * clip.strideLength;
     duty += w * clip.strideLength * clipDuty;
+    duration += w * clip.duration;
     total += w;
   }
-  if (length <= 1e-4 || total <= 0) return { length: 1.5, duty: 0.4 };
-  return { length: length / total, duty: duty / length };
+  if (length <= 1e-4 || total <= 0) return { length: 1.5, duty: 0.4, duration: 0.85 };
+  return { length: length / total, duty: duty / length, duration: Math.max(0.35, duration / total) };
 }
 
 export interface StepCycle {
@@ -175,7 +196,9 @@ export function createStride(): Stride {
         const lead = stance ? stance.L.x * cycle.x + stance.L.z * cycle.z : 0;
         phase = cycle.duty * leadFootStanceFraction(lead, Math.min(cycle.span, L.startReach));
       } else if (move > 0) {
-        phase = wrap01(phase + I.travelled / strideLength);
+        const rawStep = I.travelled / strideLength;
+        const maxStep = maxCadenceFor(tierWeights) * Math.max(0, dt);
+        phase = wrap01(phase + Math.min(rawStep, maxStep));
       }
       standing = move > 0 ? 0 : standing + dt;
       for (const side of FOOT_SIDES) {

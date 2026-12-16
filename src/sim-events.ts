@@ -409,6 +409,22 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       if (evt.driverId === 1) s.hud.toast(`Your coupe exploded · a fresh one respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'bad');
       else if (evt.vehicleId > 0) s.hud.toast(`Vehicle wrecked · fresh coupe respawns in ${VEHICLE_SIM.wreckRespawnSeconds}s`, 'best');
       s.pvp?.relayLocalEvent(evt);
+    } else if (evt.kind === 'interior-prop-explode') {
+      bigBlast(s, evt.x, evt.y, evt.z, true);
+    } else if (evt.kind === 'interior-prop-hit') {
+      const sparkCount = evt.shattered ? 14 : 7;
+      const sparkColor = evt.behavior === 'fragile' ? 0x9be7ff : evt.behavior === 'explosive' ? 0xff7b3d : 0xffd275;
+      s.fx.spawnImpactSparks(evt.x, evt.y, evt.z, sparkCount, sparkColor);
+      if (evt.shooterId === 1) {
+        s.onFootHud.flashHit(evt.detonated ? 'kill' : 'body');
+        if (evt.behavior === 'explosive') s.combatSfx.playVehicleHit();
+        else s.combatSfx.playHit(false, false);
+      } else {
+        const listener = s.sim.primaryHuman().player;
+        const axes = listenerAxes(s, listener.yaw);
+        const pan = computeStereoPan(evt.x, evt.z, listener.x, listener.z, axes.rightX, axes.rightZ);
+        s.combatSfx.playBulletImpact?.(evt.behavior === 'explosive' ? 'metal' : 'wood', Math.hypot(evt.x - listener.x, evt.z - listener.z), pan);
+      }
     } else if (evt.kind === 'player-damaged' && evt.targetId === 1) {
       const me = s.sim.primaryHuman().player;
       s.onIncomingDamage?.({
@@ -620,6 +636,8 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'hammer' && evt.actorId === 1) {
       s.combatSfx.playHammer(evt.hit);
+    } else if (evt.kind === 'door') {
+      s.combatSfx.playDoor(evt.open);
     } else if (evt.kind === 'horn') {
       const me = s.sim.primaryHuman().player;
       s.onNpcHorn?.(me.x, me.z);

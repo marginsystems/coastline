@@ -42,19 +42,19 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
       const state = decodePropState(world, event.p);
       const anchor = state && propAnchor(world, state);
       if (!state || !anchor || Math.hypot(anchor.x - sender.x, anchor.z - sender.z) > WORLD_SYNC.senderReach) return false;
-      if (state.c === 'loose' || state.c === 'released') {
+      if (state.c === 'loose' || state.c === 'released' || state.c === 'door') {
         const current = motionRevision(world, state);
         if (state.revision - current > PROP_SYNC.maxSkip) return false;
-        if (Math.hypot(anchor.x - state.x, anchor.z - state.z) > PROP_SYNC.senderReach) return false;
+        if (state.c !== 'door' && Math.hypot(anchor.x - state.x, anchor.z - state.z) > PROP_SYNC.senderReach) return false;
       }
-      return tracker.apply(state);
+      return tracker.apply(state, false);
     },
     handleBaseline(baseline) {
       if (baseline.layout !== layout) return 0;
       let applied = 0;
       for (const row of baseline.props) {
         const state = decodePropState(world, row);
-        if (state && tracker.apply(state)) applied++;
+        if (state && tracker.apply(state, true)) applied++;
       }
       return applied;
     },

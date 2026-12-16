@@ -1,5 +1,5 @@
 import { createSwapText } from './swap-text.ts';
-import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
+import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, serializeSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
 
 const CONTROLS: readonly (readonly [string, string])[] = [
   ['W A S D', 'Drive · Move'],
@@ -9,7 +9,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['Shift', 'Nitro · Sprint'],
   ['V', 'Hold zoom · Car camera'],
   ['Z', 'Build · Q stairs · R wall · E floor'],
-  ['N / Enter', 'Phone · Call a car'],
+  ['↑ / N', 'Phone · Vehicles, Jet, Repair & Insurance'],
   ['Q / E', 'Radio'],
   ['J', 'Sprint race'],
   ['H', 'Horn · Recall car'],
@@ -70,7 +70,7 @@ export function createGameMenu(storage: Storage | null): GameMenu {
   const commit = (next: GameSettings): void => {
     settings = next;
     try {
-      storage?.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      storage?.setItem(SETTINGS_STORAGE_KEY, serializeSettings(next));
     } catch {
       settings = next;
     }

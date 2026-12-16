@@ -15,7 +15,8 @@ TOWN_TREE = {
     'trunk_triangles': 245,
     'branch_triangles': 195,
     'branch_islands': 32,
-    'texture_size': 512,
+    'texture_size': 2048,
+    'source_resolution': '2k',
     'near_coverage': 1.32,
     'far_coverage': 1.42,
     'cluster_cell': 0.135,
@@ -39,7 +40,7 @@ TOWN_TREE = {
 
 
 def image_for(roots: Path, asset: str, suffix: str) -> bpy.types.Image:
-    path = next(roots.glob(f'{asset}_{suffix}_1k.*'))
+    path = next(roots.glob(f"{asset}_{suffix}_{TOWN_TREE['source_resolution']}.*"))
     image = bpy.data.images.load(str(path), check_existing=True)
     image.scale(TOWN_TREE['texture_size'], TOWN_TREE['texture_size'])
     return image
@@ -69,7 +70,7 @@ def material(roots: Path, asset: str, name: str, diffuse: str, alpha: bool) -> b
     if not alpha:
         pixels = np.empty(TOWN_TREE['texture_size'] ** 2 * 4, dtype=np.float32)
         source.pixels.foreach_get(pixels)
-        resized = bpy.data.images.new(f'{asset}_{diffuse}_512', width=TOWN_TREE['texture_size'],
+        resized = bpy.data.images.new(f"{asset}_{diffuse}_{TOWN_TREE['texture_size']}", width=TOWN_TREE['texture_size'],
                                       height=TOWN_TREE['texture_size'])
         resized.pixels.foreach_set(pixels)
         resized.pack()
@@ -322,7 +323,7 @@ def main() -> None:
     height = float(xyz[:, 2].max() - low)
     roots_xy = np.median(xyz[xyz[:, 2] < low + height * 0.035, :2], axis=0)
     anchor = np.array([*roots_xy, low])
-    branch_suffix = 'branches_diff' if (roots / f'{asset}_branches_diff_1k.png').exists() else 'branch_diff'
+    branch_suffix = 'branches_diff' if (roots / f"{asset}_branches_diff_{TOWN_TREE['source_resolution']}.png").exists() else 'branch_diff'
     bark_mat = material(roots, asset, 'Bark', 'diff', False)
     branch_mat = material(roots, asset, 'Branches', branch_suffix, False)
     leaf_mat = material(roots, asset, 'Foliage', 'leaves_diff', True)

@@ -14,10 +14,10 @@ interface HoldSpec {
 }
 
 const HOLD_SPECS: Readonly<Record<WeaponId, HoldSpec>> = {
-  ar: { pocketIn: 0.045, pocketDown: 0.085, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
-  smg: { pocketIn: 0.045, pocketDown: 0.09, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
-  shotgun: { pocketIn: 0.045, pocketDown: 0.085, pocketForward: 0.4, foreZ: 0.18, foreY: -0.032 },
-  sniper: { pocketIn: 0.045, pocketDown: 0.08, pocketForward: 0.41, foreZ: 0.18, foreY: -0.032 },
+  ar: { pocketIn: 0.03, pocketDown: 0.092, pocketForward: 0.432, foreZ: 0.162, foreY: -0.032 },
+  smg: { pocketIn: 0.03, pocketDown: 0.096, pocketForward: 0.432, foreZ: 0.162, foreY: -0.032 },
+  shotgun: { pocketIn: 0.03, pocketDown: 0.092, pocketForward: 0.432, foreZ: 0.162, foreY: -0.032 },
+  sniper: { pocketIn: 0.03, pocketDown: 0.088, pocketForward: 0.44, foreZ: 0.162, foreY: -0.032 },
 };
 
 const CONTACT = {
@@ -27,9 +27,10 @@ const CONTACT = {
 
 const CARRY = {
   back: 0.11, down: 0.36, out: 0.15, pitch: 1.08, yaw: -0.38, roll: 0.5,
-  aimIn: 0.034, aimLift: 0.096, aimBack: -0.018, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
+  aimIn: -0.005, aimLift: 0.038, aimBack: -0.01, reloadOut: 0.11, reloadBack: 0.09, reloadYaw: -0.36,
   firing: 0.01, jogDrop: 0.45, jogStart: 2.2, jogEnd: 5.1, runRoll: 0.043, runYaw: 0.029, runPitch: 0.023,
-  recoilLift: 0.34, recoilTravel: 0.52, recoilPitch: 1.32,
+  recoilLift: 0.34, recoilTravel: 0.28, recoilPitch: 1.32,
+  stockBack: 0.384, headRadius: 0.148, neckRadius: 0.116, chestRadius: 0.152, shoulderAhead: 0.064,
 } as const;
 
 const FINGER_RE = /^DEF-(?:f_)?(index|middle|ring|pinky|thumb)\.?0?([123])\.?([LR])$/;
@@ -118,7 +119,7 @@ export interface GunHold {
     reloadProgress: number,
     arms: ArmsBySide | null,
     spine: THREE.Bone | null,
-    phase: number, speed?: number, travelYaw?: number,
+    phase: number, speed?: number, travelYaw?: number, head?: THREE.Bone | null,
   ): void;
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
   hide(): void;
@@ -173,6 +174,13 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
   const up = new THREE.Vector3();
   const gunFwd = new THREE.Vector3();
   const gunPos = new THREE.Vector3();
+  const headPos = new THREE.Vector3();
+  const headTop = new THREE.Vector3();
+  const chestPos = new THREE.Vector3();
+  const neckPos = new THREE.Vector3();
+  const samplePt = new THREE.Vector3();
+  const segPt = new THREE.Vector3();
+  const pushVec = new THREE.Vector3();
   const gripWorld = new THREE.Vector3();
   const foreWorld = new THREE.Vector3();
   const foreRest = new THREE.Vector3();
@@ -228,7 +236,7 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
     kick(amount) {
       motion.kick(amount);
     },
-    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase, speed = 0, travelYaw = 0) {
+    update(dt, carry, showHammer, hammerSwing, showHeal, yaw, pitch, sprinting, ads, reloading, reloadProgress, arms, spine, phase, speed = 0, travelYaw = 0, head = null) {
       const cp = Math.cos(pitch);
       fwd.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize();
       left.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -353,13 +361,86 @@ export function createGunHold(parentScene: THREE.Object3D, armBones: ArmsBySide 
         gunQuat.multiply(extraQuat);
       }
 
-      pivot.position.copy(gunPos);
-      pivot.quaternion.copy(gunQuat);
-      pivot.updateMatrixWorld(true);
-
       gunFwd.set(0, 0, 1).applyQuaternion(gunQuat);
       const gunUp = up.set(0, 1, 0).applyQuaternion(gunQuat);
       const gunRight = right.set(-1, 0, 0).applyQuaternion(gunQuat);
+
+      const aimClear = Math.max(0, 1 - lowReady * 1.4) * (1 - lower) * (1 - reload.weight);
+      if (aimClear > 0.02) {
+        const hasChest = spine !== null;
+        if (spine) spine.getWorldPosition(chestPos);
+        else chestPos.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).addScaledVector(vertical, -0.12);
+        if (head) head.getWorldPosition(headPos);
+        else headPos.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).addScaledVector(vertical, 0.16);
+        neckPos.copy(shoulderR).add(shoulderL).multiplyScalar(0.5).lerp(headPos, 0.55);
+
+        const pushOut = (center: THREE.Vector3, radius: number, allowDown: number): void => {
+          const rSq = radius * radius;
+          for (let k = 0; k < 5; k++) {
+            const zOff = -CARRY.stockBack + k * 0.1;
+            samplePt.copy(gunPos).addScaledVector(gunFwd, zOff);
+            if (k >= 2) samplePt.addScaledVector(gunUp, 0.065);
+            pushVec.copy(samplePt).sub(center);
+            const dSq = pushVec.lengthSq();
+            if (dSq >= rSq) continue;
+            const d = Math.sqrt(dSq);
+            const pen = (radius - d) * aimClear;
+            if (d > 1e-4) pushVec.multiplyScalar(1 / d);
+            else pushVec.copy(gunRight);
+            const rComp = Math.max(0.35, pushVec.dot(gunRight));
+            const fComp = Math.max(0.08, pushVec.dot(gunFwd));
+            const uComp = allowDown > 0 ? Math.min(-0.18, pushVec.dot(gunUp)) * allowDown : 0;
+            const norm = Math.hypot(rComp, fComp, uComp) || 1;
+            gunPos.addScaledVector(gunRight, pen * (rComp / norm))
+              .addScaledVector(gunFwd, pen * (fComp / norm))
+              .addScaledVector(gunUp, pen * (uComp / norm));
+          }
+        };
+
+        const pushCapsule = (a: THREE.Vector3, b: THREE.Vector3, radius: number, allowDown: number): void => {
+          const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+          const abSq = abx * abx + aby * aby + abz * abz;
+          const rSq = radius * radius;
+          for (let k = 0; k < 5; k++) {
+            const zOff = -CARRY.stockBack + k * 0.1;
+            samplePt.copy(gunPos).addScaledVector(gunFwd, zOff);
+            if (k >= 2) samplePt.addScaledVector(gunUp, 0.065);
+            const t = abSq > 1e-6 ? THREE.MathUtils.clamp(((samplePt.x - a.x) * abx + (samplePt.y - a.y) * aby + (samplePt.z - a.z) * abz) / abSq, 0, 1) : 0;
+            segPt.set(a.x + abx * t, a.y + aby * t, a.z + abz * t);
+            pushVec.copy(samplePt).sub(segPt);
+            const dSq = pushVec.lengthSq();
+            if (dSq >= rSq) continue;
+            const d = Math.sqrt(dSq);
+            const pen = (radius - d) * aimClear;
+            if (d > 1e-4) pushVec.multiplyScalar(1 / d);
+            else pushVec.copy(gunRight);
+            const rComp = Math.max(0.4, pushVec.dot(gunRight));
+            const fComp = Math.max(0.12, pushVec.dot(gunFwd));
+            const uComp = allowDown > 0 ? Math.min(-0.12, pushVec.dot(gunUp)) * allowDown : 0;
+            const norm = Math.hypot(rComp, fComp, uComp) || 1;
+            gunPos.addScaledVector(gunRight, pen * (rComp / norm))
+              .addScaledVector(gunFwd, pen * (fComp / norm))
+              .addScaledVector(gunUp, pen * (uComp / norm));
+          }
+        };
+
+        for (let iter = 0; iter < 2; iter++) {
+          if (hasChest) pushCapsule(chestPos, neckPos, CARRY.chestRadius, 0);
+          pushCapsule(neckPos, headTop.copy(headPos).addScaledVector(vertical, 0.06), CARRY.neckRadius, 0.55);
+          pushOut(headTop.copy(headPos).addScaledVector(vertical, 0.03), CARRY.headRadius, 0.7);
+          pushOut(shoulderL, 0.12, 0);
+          samplePt.copy(gunPos).addScaledVector(gunFwd, -CARRY.stockBack).sub(shoulderR);
+          const stockAhead = samplePt.dot(gunFwd);
+          const minAhead = CARRY.shoulderAhead * aimClear;
+          if (stockAhead < minAhead) {
+            gunPos.addScaledVector(gunFwd, minAhead - stockAhead);
+          }
+        }
+      }
+
+      pivot.position.copy(gunPos);
+      pivot.quaternion.copy(gunQuat);
+      pivot.updateMatrixWorld(true);
 
       if (gripSocket) {
         gripSocket.getWorldPosition(gripWorld);

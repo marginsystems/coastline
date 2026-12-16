@@ -5,8 +5,11 @@ import { actionBank } from './action-bank.ts';
 import { createPhonePose } from './phone-pose.ts';
 import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
+import { createCharacterSurface, type CharacterSurface } from './character-surface.ts';
+import { selectDeathClip, selectLandingSpec, selectVaultClip, type LandingSpec } from './combat-pose.ts';
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
+import type { ObstacleProbe } from './ragdoll-physics.ts';
 import { createBenchPose } from './bench-pose.ts';
 import { createBedTransfer, RECOVERY } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
@@ -29,7 +32,7 @@ import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { CABIN, createCabinPose } from './cabin-pose.ts';
-import type { ArmsBySide } from './ik.ts';
+import { collectRigBones, type RigBones } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
 import { directionPair, prefixedCycleKey, samplePhase } from './eight-way.ts';
 import { createStridePose } from './stride-pose.ts';
@@ -56,6 +59,8 @@ export interface CharacterUpdateContext {
   readonly steerAngle: number;
   readonly waterline?: number | undefined;
   readonly ground: GroundProbe | null;
+  readonly obstacle?: ObstacleProbe | null;
+  readonly wetness?: number;
   readonly skipFootIk?: boolean;
   readonly useReportedMotion?: boolean;
   readonly culled?: boolean;
@@ -64,7 +69,7 @@ export interface CharacterUpdateContext {
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 const SEATED_SCALE = CABIN.bodyScale;
 const SWIM = { chin: 0.032, maxRise: 0.99, follow: 19, up: 0.005, down: 0.08 } as const;
-const AIR = { takeoff: 0.28, freeFall: 0.10, riseThreshold: 1.2, soft: 3.5, hard: 10.2, runningLand: 1.8, standLandSeconds: 0.24, runLandSeconds: 0.13, blend: 18 } as const;
+const AIR = { takeoff: 0.36, freeFall: 0.10, riseThreshold: 1.2, soft: 3.5, hard: 10.2, runningLand: 1.8, runningJumpSpeed: 2.0, standLandSeconds: 0.24, runLandSeconds: 0.13, blend: 18 } as const;
 const BOARD_POSE = { sitFrom: 0.31, close: 0.99 } as const;
 const LOCOMOTION = {
   idleSpeed: 0.14, sprintSpeed: 5.4, gaitDrivenAboveMove: 0.28,
@@ -74,50 +79,6 @@ const LOCOMOTION = {
 const TRANSITION = { descend: 0.54, rise: 0.235, push: 0.133, slideRate: 14, entryRate: 13, gestureRate: 7.5 } as const;
 const GESTURE = { dance: 'Dance_Loop', talk: 'Idle_Talking_Loop', fold: 'Idle_FoldArms_Loop' } as const;
 const DEATH = { clip: 'Death01', floorLift: 0.079, liftStart: 0.685, liftDuration: 0.59 } as const;
-
-interface RigBones {
-  readonly hips: THREE.Bone | null;
-  readonly spines: THREE.Bone[];
-  readonly chest: THREE.Bone | null;
-  readonly head: THREE.Bone | null;
-  readonly arms: ArmsBySide | null;
-}
-
-function collectBones(model: THREE.Object3D): RigBones {
-  let hips: THREE.Bone | null = null;
-  let chest: THREE.Bone | null = null;
-  let head: THREE.Bone | null = null;
-  const spines: THREE.Bone[] = [];
-  const partial: Partial<Record<'L' | 'R', { upper?: THREE.Bone; lower?: THREE.Bone; end?: THREE.Bone }>> = {};
-
-  model.traverse((o) => {
-    if (!(o instanceof THREE.Bone)) return;
-    if (o.name === 'DEF-hips') hips = o;
-    else if (/^DEF-spine\.?00[123]$/.test(o.name)) {
-      spines.push(o);
-      if (/003$/.test(o.name)) chest = o;
-    } else if (o.name === 'DEF-head') head = o;
-    const m = /^DEF-(upper_arm|forearm|hand)\.?([LR])$/.exec(o.name);
-    if (m) {
-      const part = m[1];
-      const side = m[2];
-      if (side === 'L' || side === 'R') {
-        const entry = (partial[side] ??= {});
-        if (part === 'upper_arm') entry.upper = o;
-        else if (part === 'forearm') entry.lower = o;
-        else if (part === 'hand') entry.end = o;
-      }
-    }
-  });
-
-  const makeLimb = (s: 'L' | 'R') => {
-    const e = partial[s];
-    return e?.upper && e.lower && e.end ? { upper: e.upper, lower: e.lower, end: e.end } : null;
-  };
-  const armL = makeLimb('L');
-  const armR = makeLimb('R');
-  return { hips, spines, chest, head, arms: armL && armR ? { L: armL, R: armR } : null };
-}
 
 export class CharacterRig {
   readonly root = createRestingGroup('CharacterRig');
@@ -138,6 +99,7 @@ export class CharacterRig {
   private readonly transitions = createTransitionClips();
   private readonly layers: ReturnType<typeof createActionLayers>;
   private readonly actions: ReturnType<typeof actionBank>;
+  private readonly surface: CharacterSurface;
   private readonly life: ReturnType<typeof createLivingPose>;
   private handset?: ReturnType<typeof createPhonePose>;
   private readonly surfaceContact: ReturnType<typeof createSurfaceContact>;
@@ -165,6 +127,7 @@ export class CharacterRig {
   private readonly swimmer = new THREE.Vector3();
   private landTimer = 0;
   private landDuration: number = AIR.standLandSeconds;
+  private landSpec: LandingSpec = { clip: 'jump_land', duration: AIR.standLandSeconds, weight: 0.42, fullBody: false, trimEnd: 0.5 };
   private slideTime = 0;
   private riseTime = 0;
   private lastModeKind: PlayerState['mode']['kind'] = 'on-foot';
@@ -193,12 +156,13 @@ export class CharacterRig {
     this.assets = assets;
     this.model = assets.instance(this.owned);
     dressPlayer(this.model, seed, tintHex);
+    this.surface = createCharacterSurface(this.model);
     receiveBuildingSun(this.model);
     poseOncePerTick(this.model);
     this.root.add(this.model);
     scene.add(this.root);
 
-    this.bones = collectBones(this.model);
+    this.bones = collectRigBones(this.model);
     this.root.updateMatrixWorld(true);
     this.chestAim = createChestAim(this.bones.chest);
     this.mixer = new THREE.AnimationMixer(this.model);
@@ -260,7 +224,7 @@ export class CharacterRig {
     }
     const aimYaw = player.yaw + (ctx.recoilYaw ?? 0);
     const aimPitch = clamp((player.mode.kind === 'bench' ? 0 : player.pitch) + (ctx.recoilPitch ?? 0), -1.35, 1.35);
-    const respawned = player.alive && this.lastDiscreteKey === 'death';
+    const respawned = player.alive && this.lastDiscreteKey.startsWith('death-');
     const recovering = player.alive && player.recovery > 0;
     const progress = 1 - player.recovery / WARD.seconds;
     const rise = eased((progress - RECOVERY.sitUp) / (RECOVERY.raised - RECOVERY.sitUp));
@@ -294,13 +258,13 @@ export class CharacterRig {
     }
     this.jumpTimer = Math.max(0, this.jumpTimer - dt);
     if (player.landSpeed > AIR.soft && player.grounded) {
-      this.landDuration = speed >= AIR.runningLand ? AIR.runLandSeconds : AIR.standLandSeconds;
+      this.landSpec = selectLandingSpec(player.landSpeed, speed, weapon !== null && this.assets.hasRifleClips, (n) => this.actions.has(n));
+      this.landDuration = this.landSpec.duration;
       this.landTimer = this.landDuration;
       player.landSpeed = 0;
-    } else if (player.landSpeed > 0) {
-      player.landSpeed = 0;
-    }
+    } else if (player.landSpeed > 0) player.landSpeed = 0;
     this.landTimer = Math.max(0, this.landTimer - dt);
+    this.surface.update(mode.kind === 'driving' ? 0 : (ctx.wetness ?? 0), dt, snap);
 
     let targetScale = 1;
     if (mode.kind === 'driving') targetScale = SEATED_SCALE;
@@ -366,7 +330,7 @@ export class CharacterRig {
     this.root.rotation.set(0, this.bodyYaw, 0);
 
     const useRiflePack = armedOnFoot && this.assets.hasRifleClips;
-    const prefix: '' | 'rifle_' = useRiflePack ? 'rifle_' : '';
+    const prefix: '' | 'rifle_' = useRiflePack && !orientToTravel ? 'rifle_' : '';
 
     if ((strideActive && !lowPose) || recovering) {
       this.stride.advance(dt, {
@@ -398,24 +362,25 @@ export class CharacterRig {
     let discreteRestartKey = '';
 
     if (player.ragdoll && (player.alive || !player.grounded)) {
-      discreteClip = recoveryWeight(player, player.ragdoll) > 0 && this.actions.has('LayToIdle') ? 'LayToIdle' : 'Idle_Loop';
+      const getUpClip = this.actions.has('get_up') ? 'get_up' : this.actions.has('LayToIdle') ? 'LayToIdle' : 'Idle_Loop';
+      discreteClip = recoveryWeight(player, player.ragdoll) > 0 ? getUpClip : 'Idle_Loop';
       discreteRestartKey = 'fall-' + discreteClip;
     } else if (!player.alive) {
-      discreteClip = DEATH.clip;
-      discreteRestartKey = 'death';
+      discreteClip = selectDeathClip(player, (n) => this.actions.has(n));
+      discreteRestartKey = 'death-' + discreteClip;
     } else if (mode.kind === 'driving') {
       discreteClip = 'Driving_Loop';
       discreteRestartKey = 'driving';
     } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
       if (boardProgress(mode) < BOARD_POSE.sitFrom) {
-        discreteClip = 'Interact';
+        discreteClip = this.actions.has('idle') ? 'idle' : 'Interact';
         discreteRestartKey = `board-interact-${mode.vehicleId}`;
       } else {
-        discreteClip = 'Sitting_Enter';
+        discreteClip = this.actions.has('car_sit_enter') ? 'car_sit_enter' : 'Sitting_Enter';
         discreteRestartKey = `board-sit-${mode.vehicleId}`;
       }
     } else if (mode.kind === 'exiting-vehicle') {
-      discreteClip = 'Sitting_Exit';
+      discreteClip = this.actions.has('car_sit_exit') ? 'car_sit_exit' : 'Sitting_Exit';
       discreteRestartKey = `exit-${mode.vehicleId}`;
     } else if (gesture && this.actions.has(GESTURE[gesture])) {
       discreteClip = GESTURE[gesture];
@@ -424,8 +389,8 @@ export class CharacterRig {
       discreteClip = 'Jump_Loop';
       discreteRestartKey = 'chute';
     } else if (player.mantle) {
-      discreteClip = this.actions.has('Mantle_1m') ? 'Mantle_1m' : 'Jump_Start';
-      discreteRestartKey = 'mantle';
+      discreteClip = selectVaultClip(player.mantle.vault, player.mantle.peakY, (n) => this.actions.has(n));
+      discreteRestartKey = 'mantle-' + discreteClip;
     } else if (player.swimming) {
       discreteClip = speed > 0.5 ? 'Swim_Fwd_Loop' : 'Swim_Idle_Loop';
       discreteRestartKey = `swim-${discreteClip}`;
@@ -436,24 +401,28 @@ export class CharacterRig {
     } else if (lowPose && this.actions.has('Slide_Exit')) {
       discreteClip = 'Slide_Exit';
       discreteRestartKey = discreteClip;
-    } else if (openingChest && this.actions.has('Chest_Open')) {
-      discreteClip = 'Chest_Open';
+    } else if (openingChest && (this.actions.has('chest_open') || this.actions.has('Chest_Open'))) {
+      discreteClip = this.actions.has('chest_open') ? 'chest_open' : 'Chest_Open';
       discreteRestartKey = 'chest';
-    } else if (consuming && this.actions.has('Consume')) {
-      discreteClip = 'Consume';
+    } else if (consuming && (this.actions.has('drink_heal') || this.actions.has('Consume'))) {
+      discreteClip = this.actions.has('drink_heal') ? 'drink_heal' : 'Consume';
       discreteRestartKey = 'consume';
+    } else if (this.landTimer > 0 && this.landSpec.fullBody && onGround && !player.crouched && this.actions.has(this.landSpec.clip)) {
+      discreteClip = this.landSpec.clip;
+      discreteRestartKey = 'land-' + discreteClip;
     } else if (!player.grounded && (this.jumpTimer > 0 || player.airTime > AIR.freeFall)) {
       if (this.jumpTimer > 0 && player.vy > AIR.riseThreshold) {
-        discreteClip = 'jump_start';
+        discreteClip = useRiflePack && this.actions.has('rifle_jump_start') ? 'rifle_jump_start'
+          : speed > AIR.runningJumpSpeed && this.actions.has('jump_run') ? 'jump_run' : 'jump_start';
         discreteRestartKey = 'jump-rise';
       } else {
-        discreteClip = 'jump_loop';
+        discreteClip = useRiflePack && this.actions.has('rifle_jump_loop') ? 'rifle_jump_loop' : 'jump_loop';
         discreteRestartKey = 'jump-fall';
       }
     }
 
     const gesturing = gesture !== null || Object.hasOwn(GESTURE, this.lastDiscreteKey);
-    const tr = this.transitions.update({ dt, active: legsLead && !discreteClip && !gesture && !recovering && mode.kind === 'on-foot', snap, crouched: player.crouched, wishing: player.wishing, speed, bodyYaw: this.bodyYaw, useRiflePack });
+    const tr = this.transitions.update({ dt, active: legsLead && !discreteClip && !gesture && !recovering && mode.kind === 'on-foot', snap, crouched: player.crouched, wishing: player.wishing, speed, bodyYaw: this.bodyYaw, moveYaw, orientToTravel, useRiflePack });
     let gaitDriven = false;
     const gaitContact: Record<FootSide, boolean> = { L: true, R: true };
     const gaitSwing: Record<FootSide, number> = { L: -1, R: -1 };
@@ -481,21 +450,26 @@ export class CharacterRig {
         act.play();
         this.playing.add(act);
       }
-      if (act && player.mantle && discreteRestartKey === 'mantle') {
+      if (act && player.mantle && discreteRestartKey.startsWith('mantle-')) {
         act.paused = true;
         act.time = act.getClip().duration * clamp(player.mantle.t / player.mantle.dur, 0, BOARD_POSE.close);
+      } else if (act && discreteRestartKey.startsWith('land-')) {
+        act.paused = true;
+        act.time = act.getClip().duration * clamp(1 - this.landTimer / Math.max(0.05, this.landDuration), 0, 1) * this.landSpec.trimEnd;
       }
-      if (act && discreteClip === 'LayToIdle' && player.ragdoll) {
+      if (act && (discreteClip === 'LayToIdle' || discreteClip === 'get_up') && player.ragdoll) {
         act.paused = true;
         act.time = act.getClip().duration * recoveryWeight(player, player.ragdoll);
       }
       if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
         const pgr = mode.kind === 'exiting-vehicle'
           ? (mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart)
-          : discreteClip === 'Interact' ? boardProgress(mode)
+          : discreteClip === 'Interact' || discreteClip === 'idle' ? boardProgress(mode)
           : (boardProgress(mode) - BOARD_POSE.sitFrom) / (BOARDING.seatedAt - BOARD_POSE.sitFrom);
+        const clipU = discreteClip === 'car_sit_enter' ? 0.14 + clamp(pgr, 0, 1) * 0.84
+          : clamp(pgr, 0, BOARD_POSE.close);
         act.paused = true;
-        act.time = act.getClip().duration * clamp(pgr, 0, BOARD_POSE.close);
+        act.time = act.getClip().duration * clipU;
       }
       addTarget(act, 1);
       this.lastDiscreteKey = discreteRestartKey;
@@ -516,13 +490,13 @@ export class CharacterRig {
 
       const useLegSplit = armedOnFoot && !useRiflePack;
       const moveMap = useLegSplit ? this.legActions : this.actions;
-      const landAct = this.landTimer > 0 && speed < AIR.runningLand ? this.actions.get('jump_land') : undefined;
+      const landAct = this.landTimer > 0 && !this.landSpec.fullBody ? this.actions.get(this.landSpec.clip) : undefined;
       let landWeight = 0;
       if (landAct) {
         const u = clamp(1 - this.landTimer / Math.max(0.05, this.landDuration), 0, 1);
         landAct.paused = true;
-        landAct.time = u * Math.min(landAct.getClip().duration * 0.5, 0.24);
-        landWeight = Math.sin(Math.PI * u) * 0.42;
+        landAct.time = u * Math.min(landAct.getClip().duration * this.landSpec.trimEnd, 0.36);
+        landWeight = Math.sin(Math.PI * u) * this.landSpec.weight;
         addTarget(landAct, landWeight);
       }
       const trAct = tr.clip && tr.weight > 0.01 && landWeight < 0.05 ? (moveMap.get(tr.clip) ?? this.actions.get(tr.clip)) : undefined;
@@ -539,8 +513,8 @@ export class CharacterRig {
         for (const tier of GAITS) {
           const amount = moveWeight * locoScale * (this.stride.tierWeights[tier] ?? 0);
           if (!amount) continue;
-          const key = prefixedCycleKey(prefix, tier, 'F');
-          addTarget(moveMap.get(key) ?? moveMap.get(prefixedCycleKey('', tier, 'F')), amount);
+          const key = prefixedCycleKey('', tier, 'F');
+          addTarget(moveMap.get(key), amount);
         }
       } else {
         const { a, b, weight } = directionPair(Math.atan2(this.stride.cycle.x, this.stride.cycle.z));
@@ -554,7 +528,11 @@ export class CharacterRig {
         }
       }
 
-      if (useRiflePack && (reloading || this.gunHold.recoil > 0.05)) {
+      if (showHammer && hammerSwing > 0 && this.actions.has('hammer_swing')) {
+        const swingAct = this.actions.get('hammer_swing_torso');
+        const swingU = clamp(1 - hammerSwing / 0.36, 0, 1);
+        if (swingAct) { swingAct.paused = true; swingAct.time = swingU * swingAct.getClip().duration; addTarget(swingAct, Math.sin(Math.PI * swingU) * 0.85); }
+      } else if (useRiflePack && (reloading || this.gunHold.recoil > 0.05)) {
         const upperKey = reloading
           ? (player.crouched ? 'rifle_reload_crouch' : speed > 2.8 ? 'rifle_reload_run' : speed > 0.4 ? 'rifle_reload_walk' : 'rifle_reload')
           : 'rifle_fire';
@@ -611,19 +589,19 @@ export class CharacterRig {
     this.mixer.update(dt);
     const nextPose = discreteRestartKey || (combatStrafe ? 'combat' : gaitDriven ? 'move' : 'idle');
     this.inertia(dt, nextPose, snap || skipFootIk || recovering || !strideActive || lowPose);
-    if (!player.alive) {
+    if (!player.alive && discreteClip === DEATH.clip) {
       const clipTime = this.actions.get(DEATH.clip)?.time ?? 0;
       const settled = clamp((clipTime - DEATH.liftStart) / DEATH.liftDuration, 0, 1);
       this.root.position.y += DEATH.floorLift * settled;
     }
 
-    const canPlant = !discreteClip || discreteRestartKey === 'land' || discreteRestartKey === 'consume' || discreteRestartKey === 'chest';
+    const canPlant = !discreteClip || discreteRestartKey === 'consume' || discreteRestartKey === 'chest';
     const pose = exit || (legsLead && !skipFootIk && canPlant) ? this.stridePose : undefined;
     this.stridePose.update(dt, this.stride, player.crouched || lowPose, snap || lowPose, gaitDriven, exit, 0);
     if (this.bones.hips) {
       pose?.placeHips(this.root, this.bones.hips, this.landTimer / Math.max(0.05, this.landDuration), exit ? standingUp : 1);
       const leanActive = !gesture && legsLead;
-      this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive }, this.bones.hips);
+      this.lean.apply(dt, { vx: move.x, vz: move.z, yaw: this.bodyYaw, active: leanActive, ads }, this.bones.hips);
     }
 
     if (mode.kind === 'driving' && this.bones.spines.length > 0) {
@@ -648,6 +626,7 @@ export class CharacterRig {
         armed: armedOnFoot,
         combatAim: combatStrafe || (armedOnFoot && (ads || reloading || speed < 0.25)),
         ads,
+        crouched: player.crouched,
         reload: reloading ? Math.sin(Math.PI * reloadProgress) : 0,
         kick: this.gunHold.recoil,
       }, this.bones.spines, this.bones.head);
@@ -703,7 +682,7 @@ export class CharacterRig {
     const sprintPose = !combatStrafe && (player.sprinting || speed > LOCOMOTION.sprintSpeed);
     const gunYaw = combatStrafe || ads || reloading || speed < 0.25 ? aimYaw : this.bodyYaw;
     const gunPitch = combatStrafe || ads || reloading || speed < 0.25 ? aimPitch : 0;
-    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, gunYaw, gunPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0, 0);
+    this.gunHold.update(dt, carry, showHammer, hammerSwing, showHeal, gunYaw, gunPitch, sprintPose, ads, reloading, reloadProgress, this.bones.arms, this.bones.chest, this.stride.phase, legsLead ? speed : 0, 0, this.bones.head);
 
     if (onPhone) this.handset ??= createPhonePose(this.root);
     this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);
@@ -711,7 +690,7 @@ export class CharacterRig {
     this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
     if (recovering || mode.kind === 'exiting-vehicle') this.feet.snapshot();
 
-    this.fall(this.root, player, ground, dt);
+    this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!lowPose) {

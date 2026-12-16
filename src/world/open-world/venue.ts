@@ -9,6 +9,7 @@ import { FLAT_TERRAIN } from '../../../sim/body.ts';
 import type { Track } from '../../../sim/track.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { buildNeonStreet } from './neon-street.ts';
+import { disposeNeonBounce, updateNeonBounce } from './neon-bounce-controller.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
@@ -42,6 +43,7 @@ import { buildRoadShoulders } from './road-shoulders.ts';
 import { buildTownActivity, type TownActivity } from './town-activity.ts';
 import type { FacadeShot } from './facade-glass-hit.ts';
 import { buildStorefronts } from './storefronts.ts';
+import { buildAccessibleInteriors } from './accessible-interiors.ts';
 import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildGarages } from './town-garages.ts';
 import { buildGrocery } from './grocery-view.ts';
@@ -551,6 +553,7 @@ export interface OpenWorldVenue {
   readonly activity: TownActivity;
   readonly storefrontRainRoofs: readonly BuildingSolid[];
   storefrontShelter(x: number, y: number, z: number): number;
+  shelter(x: number, y: number, z: number): number;
   breakFacadeGlass(shot: FacadeShot): { x: number; y: number; z: number } | null;
   weather(seconds: number, forcedRain: number | null, sunset?: number, night?: number): number;
   daylight(): number;
@@ -613,11 +616,9 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
   const group = new THREE.Group();
-  const hospitals = buildHospitals(world);
-  const residences = buildResidences(world);
-  const neon = buildNeonStreet(planShopStreet(world).units);
-  const gutters = createGutterLife(streetRealism.plan.drains);
-  group.add(hospitals.group, gutters.group, neon.group, residences.group);
+  const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = buildAccessibleInteriors(world);
+  const neon = buildNeonStreet(planShopStreet(world).units), gutters = createGutterLife(streetRealism.plan.drains);
+  group.add(hospitals.group, gutters.group, neon.group, residences.group, interiors.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
@@ -674,6 +675,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       const detailReach = view.townDetailMetres ?? 120;
       gutters.update(elapsed, view.x, view.z, atmosphere.rain, roads.road.retained.value);
       hospitals.update(view.x, view.z, elapsed);
+      interiors.update(view.x, view.z, view.y ?? 0);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);
       streets.detail(view.x, view.z, detailReach);
@@ -690,22 +692,15 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       return streets.shelter(view.x, view.z);
     },
     dispose() {
-      views.dispose();
-      neon.dispose();
-      roads.resetRibbons();
-      gutters.dispose();
-      grass.dispose();
-      coastLife.dispose();
-      shrubs.dispose();
-      planters.dispose();
-      surfRacks.dispose();
-      beachProps.dispose();
+      views.dispose(); neon.dispose(); disposeNeonBounce(); roads.resetRibbons(); gutters.dispose();
+      grass.dispose(); coastLife.dispose(); shrubs.dispose(); planters.dispose(); surfRacks.dispose(); beachProps.dispose(); interiors.dispose();
     },
   };
   return {
     venue, world, activity,
     storefrontRainRoofs: storefronts.rainRoofs,
     storefrontShelter: storefronts.shelter,
+    shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     visitors(x, z, seconds, detail, offer) {
       coastPeople.visit(x, z, seconds, detail, lightingDay, atmosphere.rain, offer);
@@ -734,6 +729,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       garages.setLight(lightingDay);
       residences.setLight(lightingDay);
       neon.setNight(night);
+      updateNeonBounce(night, seconds, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;
     },
   };

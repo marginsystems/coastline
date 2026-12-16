@@ -1,27 +1,39 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doorSlide, doorWanted, GROCERY_STORE, planStore, stepDoor } from './grocery-store.ts';
+import { doorStateByTag, nearestDoor, stepDoors, toggleDoor } from './doors.ts';
+import { doorSlide, GROCERY_STORE, planStore } from './grocery-store.ts';
+import { MALIBU } from './malibu.ts';
+import { buildWorld } from './world.ts';
 
-test('the sliding doors open for someone walking up and close once they leave', () => {
-  const store = planStore();
+test('Saltgrass Market sliding doors open and close via DoorRegistry and slide smoothly', () => {
+  const world = buildWorld(MALIBU);
+  const store = world.grocery?.store;
+  assert.ok(store);
   const { x, z } = store.door;
-  assert.equal(doorWanted(store, x, z + 12), false);
-  assert.equal(doorWanted(store, x, z + 3), true);
-  assert.equal(doorWanted(store, x + 1, z - 2), true);
-  let open = 0;
+  const hit = nearestDoor(world.doors, x, GROCERY_STORE.floorY, z + 2);
+  assert.ok(hit && hit.door.tag === 'grocery');
+  assert.equal(nearestDoor(world.doors, x, GROCERY_STORE.floorY, z + 12), null);
+
+  const state = doorStateByTag(world.doors, 'grocery');
+  assert.ok(state);
+  assert.equal(state.open, 0);
+  assert.equal(toggleDoor(world.doors, hit.door.id), true);
+
   const slides: number[] = [];
   for (let i = 0; i < 30; i++) {
-    open = stepDoor(open, doorWanted(store, x, z + 2), 1 / 60);
-    slides.push(doorSlide(open));
+    stepDoors(world.doors, 1 / 60);
+    slides.push(doorSlide(state.open));
   }
-  assert.ok(open > 0 && open < 1, 'the doors take more than half a second to open fully');
-  for (let i = 0; i < 60; i++) open = stepDoor(open, true, 1 / 60);
-  assert.equal(open, 1);
-  assert.ok(Math.abs(doorSlide(open) - GROCERY_STORE.door.halfWidth) < 1e-9, 'an open leaf clears its half of the doorway');
+  assert.ok(state.open > 0 && state.open < 1, 'the doors take more than half a second to open fully');
+  for (let i = 0; i < 60; i++) stepDoors(world.doors, 1 / 60);
+  assert.equal(state.open, 1);
+  assert.ok(Math.abs(doorSlide(state.open) - GROCERY_STORE.door.halfWidth) < 1e-9, 'an open leaf clears its half of the doorway');
   for (let i = 1; i < slides.length; i++) assert.ok((slides[i] ?? 0) >= (slides[i - 1] ?? 0), 'the slide never jumps back');
   assert.ok(slides.every((slide, i) => i === 0 || slide - (slides[i - 1] ?? 0) < 0.12), 'the leaves glide rather than snap');
-  for (let i = 0; i < 120; i++) open = stepDoor(open, doorWanted(store, x, z + 20), 1 / 60);
-  assert.equal(open, 0);
+
+  assert.equal(toggleDoor(world.doors, hit.door.id), false);
+  for (let i = 0; i < 120; i++) stepDoors(world.doors, 1 / 60);
+  assert.equal(state.open, 0);
 });
 
 test('the doorway is the only gap in the storefront and the glass beside it is solid', () => {

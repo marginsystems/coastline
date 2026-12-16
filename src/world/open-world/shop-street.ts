@@ -4,8 +4,10 @@ import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.t
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { DOOR_SPEC } from '../../../sim/world/doors.ts';
 import { SHOP_CATALOG, SHOP_TYPES } from '../../../sim/world/shop-catalog.ts';
-import { closedShopDoor, SHOP_DOOR, shopDoorSlide, stepShopDoor, type ShopDoorState } from '../../../sim/world/shop-doors.ts';
+import { closedShopDoor, shopDoorSlide, type ShopDoorState } from '../../../sim/world/shop-doors.ts';
+import { COMMERCIAL_INTERIOR } from '../../../sim/world/commercial-interiors.ts';
 import { faceToWorld, SHOPFRONT, planShopStreet, type ShopDoor, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { LooseProp } from '../../../sim/world/loose-props.ts';
 import type { World, WorldLayout } from '../../../sim/world/world.ts';
@@ -18,7 +20,7 @@ import { bladeSignMaterial } from './shop-signs.ts';
 export const SHOP_STREET = {
   reach: 135,
   refreshMetres: 9,
-  doorReach: 45,
+  doorReach: 135,
   bladeSize: 0.72,
   doorGlass: 0x9fb3b6,
   chairPaints: [0x2f4f3a, 0x1e1f21, 0xb58a5a, 0x7a2e24, 0x2b5f7a, 0xe8e2d0],
@@ -202,7 +204,7 @@ export function buildShopStreet(world: World) {
   const group = new THREE.Group();
   group.name = 'Malibu shopfronts';
   const batches: Batch[] = [];
-  const hardware = street.entries.filter(({ unit }) => !unit.sliding).map(({ unit, u, yaw, width }) => {
+  const hardware = street.entries.filter(({ unit }) => !unit.sliding && !world.commercialInteriors.doorTagByUnit.has(unit) && !world.standaloneInteriors.has(unit.face.block)).map(({ unit, u, yaw, width }) => {
     const { x, z } = faceToWorld(unit.face, u, entryMount(unit));
     return { x, z, matrix: at(x, 0, z, yaw, [width, 1, 1]) };
   });
@@ -240,7 +242,11 @@ export function buildShopStreet(world: World) {
     if (!item.attributes.length) rigidFixture(item.mesh);
     group.add(item.mesh);
   }
-  const doors = street.doors.map((door) => ({ door, state: closedShopDoor() }));
+  const doors = street.doors.filter((door) => !world.standaloneInteriors.has(door.unit.face.block)).map((door) => ({
+    door,
+    state: closedShopDoor(),
+    doorId: world.doors.byTag.get(`shop:${door.unit.id}`),
+  }));
   const glass = new THREE.MeshPhysicalMaterial({ color: SHOP_STREET.doorGlass, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.3, depthWrite: false });
   const panes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), glass, Math.max(1, doors.length * 2));
   const stiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: SHOPFRONT_LOOK.frame, roughness: 0.4, metalness: 0.6 }), Math.max(1, doors.length * 2 * SHOP_STREET.slider.frames));
@@ -257,31 +263,30 @@ export function buildShopStreet(world: World) {
     const leaf = (door.width - meetingGap) / 2;
     const floor = SHOPFRONT.apronTop + SHOPFRONT_LOOK.sliderSill;
     const height = door.unit.head - SHOPFRONT_LOOK.sliderHousing[0] - floor;
-    const track = entryMount(door.unit) + SHOP_STREET.doorOutset;
-    const slide = shopDoorSlide(state.open) * leaf * SHOP_STREET.slideReach;
+    const track = COMMERCIAL_INTERIOR.doorOutset;
+    const exposed = Math.max(0.06, leaf * (1 - shopDoorSlide(state.open) * DOOR_SPEC.slideShare));
     for (const side of [-1, 1]) {
       const pane = index * 2 + (side + 1) / 2;
-      const u = door.u + side * ((leaf + meetingGap) / 2 + slide);
+      const u = door.u + side * (leaf + meetingGap / 2 - exposed / 2);
       const spot = faceToWorld(door.unit.face, u, track);
-      const clear = leaf - edge * 2;
+      const stile = Math.min(edge, exposed * 0.25);
+      const clear = Math.max(0.01, exposed - stile * 2);
       panes.setMatrixAt(pane, at(spot.x, floor + (height + foot - top) / 2, spot.z, door.yaw, [clear, height - foot - top, glass]));
       for (const end of [-1, 1]) {
-        const frame = faceToWorld(door.unit.face, u + end * (leaf - edge) / 2, track);
-        stiles.setMatrixAt(pane * frames + (end + 1) / 2, at(frame.x, floor + height / 2, frame.z, door.yaw, [edge, height, depth]));
+        const frame = faceToWorld(door.unit.face, u + end * (exposed - stile) / 2, track);
+        stiles.setMatrixAt(pane * frames + (end + 1) / 2, at(frame.x, floor + height / 2, frame.z, door.yaw, [stile, height, depth]));
       }
       stiles.setMatrixAt(pane * frames + 2, at(spot.x, floor + foot / 2, spot.z, door.yaw, [clear, foot, depth]));
       stiles.setMatrixAt(pane * frames + 3, at(spot.x, floor + height - top / 2, spot.z, door.yaw, [clear, top, depth]));
     }
   };
-  let lastX = Infinity, lastZ = Infinity, lastSeconds = 0, doorsDirty = true;
+  let lastX = Infinity, lastZ = Infinity, lastDoorVersion = -1, doorsDirty = true;
   const nearDoors: typeof doors = [];
   return {
     group,
     overlays: [awnings.mesh, panes],
     doors,
     update(x: number, z: number, seconds: number) {
-      const dt = Math.min(SHOP_STREET.maxStep, Math.max(0, seconds - lastSeconds));
-      lastSeconds = seconds;
       wind.seconds.value = seconds;
       const [slow, mid, fast] = SHOP_AWNING.gustPeriods;
       const swell = 0.55 * Math.sin(seconds * Math.PI * 2 / slow) + 0.3 * Math.sin(seconds * Math.PI * 2 / mid + 1.3) + 0.15 * Math.sin(seconds * Math.PI * 2 / fast + 0.4);
@@ -298,17 +303,20 @@ export function buildShopStreet(world: World) {
         doorsDirty = true;
       }
       moving.update();
+      const versionChanged = world.doors.version !== lastDoorVersion;
+      if (versionChanged) lastDoorVersion = world.doors.version;
       let anyDoorChanged = doorsDirty;
-      for (let index = 0; index < nearDoors.length; index++) {
-        const entry = nearDoors[index];
-        if (!entry) continue;
-        const { door, state } = entry;
-        const prevOpen = state.open;
-        const sensor = faceToWorld(door.unit.face, door.u, SHOP_DOOR.sensorOutset);
-        stepShopDoor(state, Math.hypot(sensor.x - x, sensor.z - z), dt);
-        if (doorsDirty || state.open !== prevOpen) {
-          placeDoor(door, state, index);
-          anyDoorChanged = true;
+      if (doorsDirty || versionChanged) {
+        for (let index = 0; index < nearDoors.length; index++) {
+          const entry = nearDoors[index];
+          if (!entry) continue;
+          const { door, state, doorId } = entry;
+          const prevOpen = state.open;
+          state.open = doorId !== undefined ? (world.doors.states[doorId]?.open ?? 0) : 0;
+          if (doorsDirty || state.open !== prevOpen) {
+            placeDoor(door, state, index);
+            anyDoorChanged = true;
+          }
         }
       }
       if (anyDoorChanged) {
