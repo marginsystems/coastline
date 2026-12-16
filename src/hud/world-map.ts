@@ -2,7 +2,7 @@ import type { MedalRecords, MedalTier } from '../../sim/activity-medals.ts';
 import { clamp } from '../../sim/math.ts';
 import type { Road } from '../../sim/world/roads.ts';
 import { shoreAt, type World as MalibuWorld } from '../../sim/world/world.ts';
-import { claimLabel, labelBox, MAP_AREAS, placeStreetLabels, streetShare, type LabelBox } from './map-labels.ts';
+import { boxesOverlap, claimLabel, labelBox, MAP_AREAS, placeStreetLabels, streetShare, type LabelBox } from './map-labels.ts';
 import type { MapDot } from './world-hud.ts';
 import {
   WORLD_MAP,
@@ -336,7 +336,12 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     }
 
     const labelQueue: { readonly text: string; readonly x: number; readonly y: number; readonly r: number; readonly highlight: boolean; readonly rank: number }[] = [];
-    const taken: LabelBox[] = [];
+    const frame = canvas.getBoundingClientRect();
+    const chrome: LabelBox[] = [controlsBar, compass, cursorTag, hintBar]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ left: r.left - frame.left, top: r.top - frame.top, right: r.right - frame.left, bottom: r.bottom - frame.top }));
+    const taken: LabelBox[] = [...chrome];
     for (const poi of pois) {
       if (!matchesMapFilter(poi.kind, activeFilter)) continue;
       const pt = worldToMapPixel(poi.x, poi.z, view);
@@ -370,7 +375,8 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       const w = ctx.measureText(lbl.text).width, gap = lbl.r + 5;
       const spots = [[lbl.x + gap, lbl.y], [lbl.x - gap - w, lbl.y], [lbl.x - w / 2, lbl.y - gap - 9], [lbl.x - w / 2, lbl.y + gap + 9]] as const;
       const fits = spots.filter(([sx, sy]) => sx >= 2 && sx + w <= view.width - 2 && sy - 7 >= 2 && sy + 7 <= view.height - 2);
-      const tries = lbl.highlight ? [fits[0] ?? clampLabel(spots[0][0], spots[0][1], w, view.width, view.height)] : fits;
+      const clear = fits.find(([sx, sy]) => !chrome.some((box) => boxesOverlap(box, { left: sx, top: sy - 7, right: sx + w, bottom: sy + 7 })));
+      const tries = lbl.highlight ? [clear ?? fits[0] ?? clampLabel(spots[0][0], spots[0][1], w, view.width, view.height)] : fits;
       for (const [sx, sy] of tries) {
         const box = { left: sx, top: sy - 7, right: sx + w, bottom: sy + 7 };
         if (lbl.highlight) taken.push(box);
