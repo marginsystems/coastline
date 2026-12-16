@@ -4,7 +4,6 @@ import { shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { thinLines } from '../coast/thin-line.ts';
 import { seededRandom } from '../random.ts';
-import type { BeachTowel } from './coastal-people.ts';
 import { boatModel, gullBody, gullWing, propPlane } from './coastal-models.ts';
 
 const LIFE = {
@@ -23,10 +22,6 @@ const LIFE = {
   boatLift: 0.13,
   wakeTint: 0x9eb8b9,
   aircraft: { height: 129, seaZ: 675, metresPerSecond: 37, startsAt: -220, length: 2610, repeat: 139, reach: 740, bannerLength: 22, bannerHeight: 4.2, trail: 27 },
-  towelReach: [62, 108],
-  towelSize: [0.87, 0.022, 1.75],
-  towelDay: 0.33,
-  towelRain: 0.6,
 } as const;
 
 interface Gull {
@@ -61,13 +56,6 @@ function bannerMesh(): THREE.Mesh {
   return mesh;
 }
 
-function stripedTowel(): THREE.BufferGeometry {
-  const mesh = new THREE.BoxGeometry(...LIFE.towelSize);
-  const position = mesh.getAttribute('position'), uv = mesh.getAttribute('uv');
-  for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / LIFE.towelSize[0] + 0.5, position.getZ(i) / LIFE.towelSize[2] + 0.5);
-  return mesh;
-}
-
 export function coastalBatch(name: string, geometry: THREE.BufferGeometry, count: number, finish: THREE.Material, coloured: boolean): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(geometry, finish, count);
   mesh.name = name;
@@ -79,7 +67,7 @@ export function coastalBatch(name: string, geometry: THREE.BufferGeometry, count
   return mesh;
 }
 
-export function buildCoastalLife(world: World, sea: number, towels: readonly BeachTowel[]) {
+export function buildCoastalLife(world: World, sea: number) {
   const group = new THREE.Group();
   group.name = 'Malibu coastal activity';
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79, side: THREE.DoubleSide });
@@ -115,20 +103,6 @@ float broken = 0.66 + 0.34 * sin(vWake.y * 43.0 + sin(vWake.x * 86.0));
 diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smoothstep(0.53, 1.0, vWake.y));`);
   };
   const wakes = make('Cabin boat wakes', new THREE.PlaneGeometry(14, 32).rotateX(-Math.PI / 2), LIFE.fleet.length, wakeMaterial);
-  const cloth = new THREE.MeshStandardMaterial({ roughness: 0.97 });
-  cloth.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vTowel;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTowel = uv;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vTowel;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-float endBand = smoothstep(0.035, 0.05, abs(vTowel.y - 0.5)) - smoothstep(0.35, 0.38, abs(vTowel.y - 0.5));
-float hems = smoothstep(0.42, 0.46, abs(vTowel.y - 0.5));
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.58 + 0.26, min(0.83, hems + endBand * 0.08));
-diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0);`);
-  };
-  const towelsMesh = make('Striped beach towels', stripedTowel(), towels.length, cloth, true);
   const plane = new THREE.Group();
   const planeModel = new THREE.Mesh(propPlane(), planeMaterial);
   const banner = bannerMesh();
@@ -147,19 +121,16 @@ diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0)
     x, water, style, speed, phase: random() * Math.PI * 2, span: lerp(...LIFE.boatDrift, random()), tint: index % 2 === 0 ? 0xffffff : 0xeee0d0,
   }));
   const scratch = new THREE.Object3D(), wing = new THREE.Matrix4(), body = new THREE.Matrix4(), tint = new THREE.Color();
-  const up = new THREE.Vector3(0, 1, 0), towelNormal = new THREE.Vector3(), towelYaw = new THREE.Quaternion();
-  const batches = [bodies, left, right, ...boats, towelsMesh, wakes];
-  const dynamicBatches = [bodies, left, right, ...boats, wakes];
+  const batches = [bodies, left, right, ...boats, wakes];
   let callX = 0, callZ = 0, nextCall = 0, distance = Number.POSITIVE_INFINITY;
-  let lastTowelX = Infinity, lastTowelZ = Infinity, lastTowelTier = -1, lastTowelAllowed = false;
   const uploadColor = (mesh: THREE.InstancedMesh): void => {
     if (!mesh.visible || !mesh.instanceColor) return;
     mesh.instanceColor.clearUpdateRanges();
     mesh.instanceColor.addUpdateRange(0, mesh.count * 3);
     mesh.instanceColor.needsUpdate = true;
   };
-  const updateCounts = (towelsDirty: boolean): void => {
-    for (const mesh of dynamicBatches) {
+  const updateCounts = (): void => {
+    for (const mesh of batches) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
       mesh.instanceMatrix.clearUpdateRanges();
@@ -168,22 +139,13 @@ diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0)
     }
     uploadColor(bodies);
     for (const mesh of boats) uploadColor(mesh);
-    if (towelsDirty) {
-      towelsMesh.visible = towelsMesh.count > 0;
-      if (towelsMesh.visible) {
-        towelsMesh.instanceMatrix.clearUpdateRanges();
-        towelsMesh.instanceMatrix.addUpdateRange(0, towelsMesh.count * 16);
-        towelsMesh.instanceMatrix.needsUpdate = true;
-        uploadColor(towelsMesh);
-      }
-    }
   };
 
   return {
     group,
     overlays: [...batches, planeModel, banner, tow.mesh],
     update(px: number, pz: number, seconds: number, detail: number, day: number, rain: number, width: number, height: number) {
-      for (const mesh of dynamicBatches) mesh.count = 0;
+      for (const mesh of batches) mesh.count = 0;
       distance = Number.POSITIVE_INFINITY;
       const tier = detail >= 70 ? 1 : 0;
       for (const [index, gull] of gulls.entries()) {
@@ -229,25 +191,6 @@ diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0)
           wakes.setMatrixAt(wakes.count++, scratch.matrix);
         }
       }
-      const towelAllowed = day >= LIFE.towelDay && rain <= LIFE.towelRain;
-      const towelsDirty = px !== lastTowelX || pz !== lastTowelZ || tier !== lastTowelTier || towelAllowed !== lastTowelAllowed;
-      if (towelsDirty) {
-        towelsMesh.count = 0;
-        if (towelAllowed) for (const towel of towels) {
-          if ((towel.x - px) ** 2 + (towel.z - pz) ** 2 >= LIFE.towelReach[tier] ** 2) continue;
-          scratch.position.set(towel.x, towel.y + 0.041, towel.z);
-          towelNormal.set(-towel.gradeX, 1, -towel.gradeZ).normalize();
-          scratch.quaternion.setFromUnitVectors(up, towelNormal).multiply(towelYaw.setFromAxisAngle(up, towel.yaw));
-          scratch.scale.setScalar(1);
-          scratch.updateMatrix();
-          towelsMesh.setMatrixAt(towelsMesh.count, scratch.matrix);
-          towelsMesh.setColorAt(towelsMesh.count++, tint.setHex(towel.tint));
-        }
-        lastTowelX = px;
-        lastTowelZ = pz;
-        lastTowelTier = tier;
-        lastTowelAllowed = towelAllowed;
-      }
       const a = LIFE.aircraft, loop = Math.floor(seconds / a.repeat), t = seconds % a.repeat;
       const heading = loop % 2 === 0 ? 1 : -1;
       const flightX = a.startsAt + (heading > 0 ? t * a.metresPerSecond : a.length - t * a.metresPerSecond);
@@ -260,7 +203,7 @@ diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0)
         if (tow.mesh.visible) tow.setViewport(width, height);
         banner.rotation.x = Math.sin(t * 5.1) * 0.12;
       }
-      updateCounts(towelsDirty);
+      updateCounts();
     },
     gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number, rain: number): GullCall | null {
       if (seconds < nextCall || distance >= LIFE.callDistance || rain > 0.82) return null;
@@ -282,7 +225,6 @@ diffuseColor.rgb *= 0.96 + 0.045 * sin(vTowel.x * 148.0) * sin(vTowel.y * 183.0)
       colouredMaterial.dispose();
       planeMaterial.dispose();
       wakeMaterial.dispose();
-      cloth.dispose();
       if (banner.material instanceof THREE.MeshStandardMaterial) {
         banner.material.map?.dispose();
         banner.material.dispose();

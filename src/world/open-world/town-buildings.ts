@@ -33,7 +33,6 @@ import { shopfrontPieces } from './shopfront-pieces.ts';
 import { SHOPFRONT, planShopStreet, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
-import type { BalconyDoor } from './coastal-people.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
@@ -136,7 +135,7 @@ const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => 
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
 };
 function facade(
-  out: Piece[], near: Piece[], balconies: BalconyDoor[], windowParts: Map<Piece, Piece>, vitrineGlass: VitrineGlassRegistry, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
+  out: Piece[], near: Piece[], windowParts: Map<Piece, Piece>, vitrineGlass: VitrineGlassRegistry, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
   side: ReturnType<typeof buildingFaces>[number], quarter: number, wallTint: number, units: readonly ShopUnit[] | null,
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
@@ -402,8 +401,6 @@ function facade(
             add('glass', u + side * w * 0.39, level + high / 2, 0.062, [w * 0.2, high, 0.089], BUILDINGS.balconyDoor[1]);
           }
           add('metal', u, level + high, 0.12, [w * 0.59, 0.11, 0.19], cap);
-          balconies.push({ x: x + u * cosine + depth / 2 * sine, z: z - u * sine + depth / 2 * cosine,
-            y: level, yaw, depth: d, seed: variant });
         }
       }
     }
@@ -431,7 +428,7 @@ export function detailUploaded(edgeDistance: number, end: number): boolean {
   return edgeDistance < end + BUILDINGS.refreshMetres;
 }
 export function buildTownBuildings(world: World, exportBuildingSun = false) {
-  const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [], balconies: BalconyDoor[] = [];
+  const group = new THREE.Group(), shell = empty(), detail: BuildingDetail[] = [];
   const plan: SkylinePlan = { boxes: [], streetBlocks: [], spires: [], billboards: [] };
   const occupiedPanes = new WeakSet<Piece>();
   const contactWalls = new Map<Piece, readonly Piece[]>();
@@ -506,7 +503,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
       const units = world.standaloneInteriors.has(block) ? null : (shops.faces.get(block)?.get(quarter) ?? null);
-      facade(pieces, near, balconies, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units);
+      facade(pieces, near, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units);
       if (!units) continue;
       const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
       const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
@@ -666,7 +663,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const lodShows = (piece: Piece, end: number): boolean =>
     Math.hypot(piece.x - fade.centre.value.x, piece.z - fade.centre.value.y) < end;
   return {
-    group, overlays, balconies, shopGroup: shopStreet.group,
+    group, overlays, shopGroup: shopStreet.group,
     breakFacadeGlass(shot: FacadeShot, seconds: number) {
       const { tx, ty, tz } = shot;
       for (const { building, rooms } of visible) {

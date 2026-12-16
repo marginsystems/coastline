@@ -12,7 +12,6 @@ import type { VenueInfo } from '../venue.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { buildCoastalLife } from './coastal-life.ts';
-import { buildCoastalPeople } from './coastal-people.ts';
 import { buildCoastalProps } from './coastal-props.ts';
 import { buildCoastalShrubs } from './coastal-shrubs.ts';
 import { buildDelineators } from './delineators.ts';
@@ -141,17 +140,15 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const streetPropsGroup = sceneryModels(streetProps(world), false, undefined, receiveBuildingSun);
   await step(0.80, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');
-  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel);
   await maybeYield();
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, []);
-  await maybeYield();
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false, legacyPedestrians: false });
+  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false });
   await lighting;
   if (neonLighting) await neonLighting;
   await maybeYield();
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
-    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife, activity,
     ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   });
