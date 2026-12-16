@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  CITIZEN_WIRE,
   compactCitizenInterruptPayload,
+  encodeCitizenDoorUpdate,
+  encodeCitizenHorn,
   parseCitizenInterruptPayload,
   parseOwaCitizensPacket,
   parseOwaClockAnchor,
@@ -19,6 +22,8 @@ test('citizen wire parsers validate clock anchors, AOI packets, and interrupts',
   assert.ok(packet);
   assert.equal(packet.minute, 1050);
   assert.equal(packet.list.length, 1);
+  assert.equal(packet.doors, undefined);
+  assert.equal(packet.horns, undefined);
 
   const intr = parseCitizenInterruptPayload({ id: 7, d: 120, st: 20, ag: 25, dmg: 35 });
   assert.deepEqual(intr, { id: 7, d: 120, st: 20, ag: 25, dmg: 35 });
@@ -46,4 +51,48 @@ test('citizen wire parsers validate clock anchors, AOI packets, and interrupts',
   const imp = parseCitizenInterruptPayload({ id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 99, ivz: -8.5, iyr: 12 });
   assert.deepEqual(imp, { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
   assert.deepEqual(compactCitizenInterruptPayload(imp), { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
+});
+
+test('citizen wire parses and caps optional server doors and horns while rejecting invalid entries', () => {
+  const doorRow = encodeCitizenDoorUpdate(19, true, 3);
+  const hornRow = encodeCitizenHorn(120.456, -44.123, true);
+  assert.deepEqual(doorRow, [19, 1, 3]);
+  assert.deepEqual(hornRow, [120.46, -44.12, 1]);
+
+  const parsed = parseOwaCitizensPacket({
+    minute: 512.5,
+    list: [],
+    doors: [
+      [-1, 1, 1],
+      [12, 2, 1],
+      [12, 1, 0],
+      doorRow,
+      encodeCitizenDoorUpdate(20, false, 4),
+    ],
+    horns: [
+      [99999, 0, 1],
+      [10, 20, 2],
+      hornRow,
+      encodeCitizenHorn(15, 25, false),
+    ],
+  });
+  assert.ok(parsed);
+  assert.deepEqual(parsed.doors, [
+    { id: 19, open: true, revision: 3 },
+    { id: 20, open: false, revision: 4 },
+  ]);
+  assert.deepEqual(parsed.horns, [
+    { x: 120.46, z: -44.12, aggressive: true },
+    { x: 15, z: 25, aggressive: false },
+  ]);
+
+  const capped = parseOwaCitizensPacket({
+    minute: 600,
+    list: [],
+    doors: Array.from({ length: CITIZEN_WIRE.maxDoors + 10 }, (_, idx) => encodeCitizenDoorUpdate(idx, true, 1)),
+    horns: Array.from({ length: CITIZEN_WIRE.maxHorns + 10 }, (_, idx) => encodeCitizenHorn(idx, idx, false)),
+  });
+  assert.ok(capped);
+  assert.equal(capped.doors?.length, CITIZEN_WIRE.maxDoors);
+  assert.equal(capped.horns?.length, CITIZEN_WIRE.maxHorns);
 });

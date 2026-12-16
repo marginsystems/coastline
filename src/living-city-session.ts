@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { OwaCitizenDoorUpdate } from '../net/citizen-wire.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import type { CitizenVehicleBridge } from '../sim/citizen-contacts.ts';
 import type { Vec3 } from '../sim/vec.ts';
@@ -32,6 +33,7 @@ export interface LivingCityDeps {
   readonly net: NetSession;
   readonly audio: LivingCityAudio;
   readonly sim?: { readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
+  readonly onServerDoor?: (door: OwaCitizenDoorUpdate) => void;
 }
 
 export interface LivingCityFrame {
@@ -91,7 +93,7 @@ export function computeHornSpatial(
 }
 
 export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession {
-  const { openWorld, stage, hudRoot, atmosphere, net, audio, sim } = deps;
+  const { openWorld, stage, hudRoot, atmosphere, net, audio, sim, onServerDoor } = deps;
   const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object));
   stage.scene.add(activity.group);
   openWorld.setParkedCarFilter?.((lotIndex) => activity.isLotCarParked(lotIndex));
@@ -99,6 +101,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   let latestElapsed = 0;
   let latestTotalMinutes: number = WORLD_CLOCK.defaultStartMinutes;
+  let latestFocusX = 0;
+  let latestFocusZ = 0;
+  let latestRightX = 1;
+  let latestRightZ = 0;
+  let hasListenerPose = false;
 
   const syncBridgeColliders = (): void => {
     if (!sim) return;
@@ -133,6 +140,15 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     activity.setOnline(true);
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
     syncBridgeColliders();
+    if (packet.doors && onServerDoor) {
+      for (const door of packet.doors) onServerDoor(door);
+    }
+    if (packet.horns && hasListenerPose) {
+      for (const horn of packet.horns) {
+        const spatial = computeHornSpatial(horn.x, horn.z, latestFocusX, latestFocusZ, latestRightX, latestRightZ, horn.aggressive);
+        if (spatial) audio.play('horn', spatial.volume, spatial.rate, spatial.pan);
+      }
+    }
   });
   net.onEvent((_fromId, _fromName, evt) => {
     if (evt.k === 'cit' && (evt.ivx || evt.ivz || evt.iyr)) {
@@ -148,6 +164,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     stepAndDraw(frame) {
       latestElapsed = frame.elapsed;
       latestTotalMinutes = frame.worldTime.totalMinutes;
+      latestFocusX = frame.focusX;
+      latestFocusZ = frame.focusZ;
+      latestRightX = frame.rightX;
+      latestRightZ = frame.rightZ;
+      hasListenerPose = true;
       const isOnline = net.state === 'online';
       if (!isOnline) activity.setOnline(false);
       activity.setDaylight(frame.daylight);

@@ -1,7 +1,14 @@
 import { byContour } from '../../render/contour.ts';
 import * as THREE from 'three';
 import { sampleAt, type Track, type TrackSample } from '../../../sim/track.ts';
-import type { Span } from './plan.ts';
+
+export type Section = 'coast' | 'tunnel' | 'bridge';
+
+export interface Span {
+  readonly section: Section;
+  readonly from: number;
+  readonly to: number;
+}
 
 export interface Edge {
   readonly lateral: number;

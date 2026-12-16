@@ -17,7 +17,7 @@ const OFFICE_VIEW = {
   doorReach: 135,
   maxWarm: 4200,
   maxCool: 5800,
-  maxMetal: 4200,
+  maxMetal: 4800,
   maxGlass: 1200,
   maxLamps: 1400,
   wallCool: 0xe2e6ea,
@@ -373,8 +373,11 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
       put('warm', du + 0.72, floorY + 0.37, dv, 0.24, 0.72, 0.8, OFFICE_VIEW.woodWalnut);
       put('metal', du, floorY + 0.96, dv + flipSide * 0.14, 0.56, 0.34, 0.05, OFFICE_VIEW.darkMetal);
       put('lamps', du, floorY + 0.96, dv + flipSide * 0.11, 0.5, 0.28, 0.03, OFFICE_VIEW.screenGlow);
-      put('warm', du, floorY + 0.46, dv - flipSide * 0.72, 0.54, 0.12, 0.52, OFFICE_VIEW.leather);
+      const chairV = dv - flipSide * 0.72;
+      put('warm', du, floorY + 0.46, chairV, 0.54, 0.12, 0.52, OFFICE_VIEW.leather);
       put('warm', du, floorY + 0.82, dv - flipSide * 0.95, 0.52, 0.62, 0.1, OFFICE_VIEW.leather);
+      put('metal', du, floorY + 0.22, chairV, 0.09, 0.42, 0.09, OFFICE_VIEW.steel);
+      put('metal', du, floorY + 0.04, chairV, 0.44, 0.05, 0.44, OFFICE_VIEW.darkMetal);
       put('warm', du + flipSide * 1.15, floorY + 0.34, dv + 1.05, 0.34, 0.46, 0.34, 0x8e6b4f);
       put('warm', du + flipSide * 1.15, floorY + 0.82, dv + 1.05, 0.54, 0.58, 0.54, OFFICE_VIEW.plantLeaf);
       const artColor = OFFICE_VIEW.artTints[(artIdx + office.blockIndex + index) % OFFICE_VIEW.artTints.length] ?? OFFICE_VIEW.artTints[0];
@@ -416,6 +419,8 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
       }
     }
     put('metal', eastWallU + 1.4, floorY + 0.74, suiteVMin + 1.2, 1.25, 0.06, 0.68, OFFICE_VIEW.darkMetal);
+    put('metal', eastWallU + 1.4 - 0.54, floorY + 0.36, suiteVMin + 1.2, 0.08, 0.72, 0.6, OFFICE_VIEW.steel);
+    put('metal', eastWallU + 1.4 + 0.54, floorY + 0.36, suiteVMin + 1.2, 0.08, 0.72, 0.6, OFFICE_VIEW.steel);
     put('lamps', eastWallU + 1.4, floorY + 0.98, suiteVMin + 1.08, 0.52, 0.3, 0.03, OFFICE_VIEW.screenGlow);
 
     for (const cu of [stairCenterU - 1.85, stairCenterU + 1.85]) {
@@ -428,6 +433,8 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
         put('lamps', cu, floorY + 0.96, cv + 0.15, 0.46, 0.26, 0.03, OFFICE_VIEW.screenGlow);
         put('warm', cu, floorY + 0.45, cv - 0.55, 0.46, 0.1, 0.44, OFFICE_VIEW.leather);
         put('warm', cu, floorY + 0.74, cv - 0.74, 0.44, 0.48, 0.08, OFFICE_VIEW.leather);
+        put('metal', cu, floorY + 0.21, cv - 0.55, 0.08, 0.4, 0.08, OFFICE_VIEW.steel);
+        put('metal', cu, floorY + 0.04, cv - 0.55, 0.38, 0.045, 0.38, OFFICE_VIEW.darkMetal);
       }
     }
 

@@ -144,12 +144,11 @@ test('mild vehicle impacts do not damage citizen cars and newly wrecked cars spa
   activity.dispose();
 });
 
-test('buildTownActivity disables legacy crosswalk and garden crowds when legacyPedestrians is false', () => {
+test('buildTownActivity spawns zero legacy crosswalk or garden crowds', () => {
   const world = buildWorld(MALIBU);
   const crossings = townCrossings(world);
   const activity = buildTownActivity(world, crossings, async () => {}, 0, {
     ambientSedans: false,
-    legacyPedestrians: false,
   });
   assert.equal(activity.pedestrians.length, 0);
   activity.dispose();

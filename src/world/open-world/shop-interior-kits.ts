@@ -349,6 +349,11 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
     put('matte', uMax - 1.15, floorY + 0.04, -3.6, 1.5, 0.025, 2.1, 0x6b564a);
     put('matte', uMax - 0.72, floorY + 0.42, -3.6, 0.78, 0.76, 1.85, 0x454f5a);
     put('glass', uMax - 1.5, floorY + 0.36, -3.6, 0.54, 0.05, 1.05, KIT_LOOK.glass);
+    for (const lu of [-0.21, 0.21]) {
+      for (const lv of [-0.45, 0.45]) {
+        put('metal', uMax - 1.5 + lu, floorY + 0.175, -3.6 + lv, 0.04, 0.33, 0.04, KIT_LOOK.darkMetal);
+      }
+    }
     put('matte', uMax - 0.58, floorY + 0.3, -1.9, 0.38, 0.48, 0.38, 0x8e6b4f);
     put('matte', uMax - 0.58, floorY + 0.92, -1.9, 0.64, 0.82, 0.64, 0x3f6e49);
   }

@@ -5,7 +5,6 @@ import { STOREFRONT, type GlassImpact, type Storefront } from '../../../sim/worl
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
 import { createGlassShards } from './glass-shards.ts';
-import type { BalconyDoor } from './coastal-people.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
 const DETAIL = {
@@ -35,7 +34,7 @@ const DETAIL = {
   warmWhite: [0xe7e2d8, 0xf4d7aa],
 } as const;
 
-function mountStorefront(storefront: Storefront, index: number) {
+function mountStorefront(storefront: Storefront) {
   const { width, fixtures } = storefront, half = width / 2, { height, depth } = STOREFRONT;
   const market = storefront.id === 'main-street-market', style = market ? 1 : 0;
   const group = new THREE.Group(), near = new THREE.Group(), far = new THREE.Group();
@@ -83,7 +82,6 @@ function mountStorefront(storefront: Storefront, index: number) {
   const doorWidth = market ? 1.33 : 2.4;
   const balconyDoor = boxes([part(0, balconyY + 1.09, 0.052, doorWidth, 2.18, glassBorder)], shade);
   for (const side of [-1, 1]) frameParts.push(part(side * doorWidth / 2, balconyY + 1.09, 0.087, glassBorder, 2.18, frameDepth));
-  const balcony: BalconyDoor = { x: storefront.x, y: balconyY + 0.03, z: storefront.z, yaw: storefront.yaw, depth: balconyDepth, seed: market ? 756 : 420 + index };
   const glassRails = railing.length ? boxes(railing, railGlass) : null;
   const deck = boxes([part(0, balconyY - 0.09, balconyDepth / 2, widthOfDeck, 0.24, balconyDepth + frameDepth)], lining);
   const facadeTrim = boxes([
@@ -164,7 +162,7 @@ function mountStorefront(storefront: Storefront, index: number) {
   let brokenAt = 0, impact: GlassImpact | null = null;
 
   return {
-    group, balcony,
+    group,
     overlays: glassRails ? [pane, glassRails, shards.mesh] : [pane, shards.mesh],
     update(x: number, z: number, reach: number, seconds: number) {
       const distance = Math.hypot(storefront.x - x, storefront.z - z);
@@ -188,7 +186,7 @@ export function buildStorefronts(storefronts: ReadonlyMap<unknown, Storefront>) 
     .filter((roof) => roof !== undefined);
   for (const shop of shops) group.add(shop.group);
   return {
-    group, balconies: shops.map((shop) => shop.balcony),
+    group,
     overlays: shops.flatMap((shop) => shop.overlays),
     rainRoofs,
     shelter(x: number, y: number, z: number) {

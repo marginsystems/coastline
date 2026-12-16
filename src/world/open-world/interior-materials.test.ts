@@ -31,8 +31,14 @@ test('interiorSurface sets skipBuildingSun and compiles lightmass shader hooks s
   setInteriorNight(0);
   assert.equal(compiled.uniforms.uIntNight?.value, 0);
 
-  assert.equal(interiorGlass().userData.skipBuildingSun, true);
+  const defaultGlass = interiorGlass();
+  const doubleGlass = interiorGlass(0x9ab4b8, 0.2, THREE.DoubleSide);
+  assert.equal(defaultGlass.userData.skipBuildingSun, true);
+  assert.equal(defaultGlass.side, THREE.FrontSide);
+  assert.equal(doubleGlass.side, THREE.DoubleSide);
   assert.equal(interiorLamp().userData.skipBuildingSun, true);
+  defaultGlass.dispose();
+  doubleGlass.dispose();
   warm.dispose();
   cool.dispose();
 });

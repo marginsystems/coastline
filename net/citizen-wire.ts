@@ -10,11 +10,29 @@ export const CITIZEN_WIRE = {
   maxImpulseYawRate: 6,
   tupleLength: 12,
   extendedTupleLength: 16,
+  maxDoors: 32,
+  maxHorns: 16,
+  maxDoorRevision: 1_000_000,
+  maxCoord: 5000,
 } as const;
+
+export interface OwaCitizenDoorUpdate {
+  readonly id: number;
+  readonly open: boolean;
+  readonly revision: number;
+}
+
+export interface OwaCitizenHorn {
+  readonly x: number;
+  readonly z: number;
+  readonly aggressive: boolean;
+}
 
 export interface OwaCitizensPacket {
   readonly minute: number;
   readonly list: readonly (readonly number[])[];
+  readonly doors?: readonly OwaCitizenDoorUpdate[];
+  readonly horns?: readonly OwaCitizenHorn[];
 }
 
 export interface OwaCitizenInterrupt {
@@ -76,7 +94,54 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
     }
     list.push(nums);
   }
-  return { minute: raw['minute'], list };
+  const doors: OwaCitizenDoorUpdate[] = [];
+  if (Array.isArray(raw['doors'])) {
+    const doorLimit = Math.min(raw['doors'].length, CITIZEN_WIRE.maxDoors * 4);
+    for (let idx = 0; idx < doorLimit && doors.length < CITIZEN_WIRE.maxDoors; idx++) {
+      const row = raw['doors'][idx];
+      if (!Array.isArray(row) || row.length < 3) continue;
+      const id = row[0];
+      const openFlag = row[1];
+      const revision = row[2];
+      if (
+        !isNum(id) || !Number.isInteger(id) || id < 0
+        || (openFlag !== 0 && openFlag !== 1)
+        || !isNum(revision) || !Number.isInteger(revision) || revision < 1 || revision > CITIZEN_WIRE.maxDoorRevision
+      ) continue;
+      doors.push({ id, open: openFlag === 1, revision });
+    }
+  }
+  const horns: OwaCitizenHorn[] = [];
+  if (Array.isArray(raw['horns'])) {
+    const hornLimit = Math.min(raw['horns'].length, CITIZEN_WIRE.maxHorns * 4);
+    for (let idx = 0; idx < hornLimit && horns.length < CITIZEN_WIRE.maxHorns; idx++) {
+      const row = raw['horns'][idx];
+      if (!Array.isArray(row) || row.length < 3) continue;
+      const x = row[0];
+      const z = row[1];
+      const aggressiveFlag = row[2];
+      if (
+        !isNum(x) || !isNum(z)
+        || Math.abs(x) > CITIZEN_WIRE.maxCoord || Math.abs(z) > CITIZEN_WIRE.maxCoord
+        || (aggressiveFlag !== 0 && aggressiveFlag !== 1)
+      ) continue;
+      horns.push({ x, z, aggressive: aggressiveFlag === 1 });
+    }
+  }
+  return {
+    minute: raw['minute'],
+    list,
+    ...(doors.length > 0 ? { doors } : {}),
+    ...(horns.length > 0 ? { horns } : {}),
+  };
+}
+
+export function encodeCitizenDoorUpdate(id: number, open: boolean, revision: number): [number, number, number] {
+  return [Math.round(id), open ? 1 : 0, Math.round(revision)];
+}
+
+export function encodeCitizenHorn(x: number, z: number, aggressive: boolean): [number, number, number] {
+  return [Math.round(x * 100) / 100, Math.round(z * 100) / 100, aggressive ? 1 : 0];
 }
 
 export function parseCitizenInterruptPayload(raw: Record<string, unknown>): OwaCitizenInterrupt | null {

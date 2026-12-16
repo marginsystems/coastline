@@ -29,25 +29,6 @@ export const LATIGO_FRONTAGE = {
   ],
 } as const;
 
-type WalkPoint = readonly [u: number, depth: number];
-
-interface OpeningVisitor {
-  readonly use: OpeningLot['use'];
-  readonly from: WalkPoint;
-  readonly to: WalkPoint;
-  readonly pace: number;
-  readonly dwell: number;
-  readonly phase: number;
-  readonly seed: number;
-}
-
-export const LATIGO_VISITORS = [
-  { use: 'coffee', from: [3.86, 0.54], to: [4.95, 2.48], pace: 0.72, dwell: 8, phase: 3, seed: 138 },
-  { use: 'coffee', from: [-2.58, 1.38], to: [-2.45, 2.22], pace: 0.55, dwell: 10.4, phase: 8.7, seed: 140 },
-  { use: 'repair', from: [-3.1, 2.17], to: [-4.45, 0.8], pace: 0.63, dwell: 8, phase: 6, seed: 219 },
-  { use: 'cottage', from: [1.97, 1.02], to: [3.55, 1.64], pace: 0.57, dwell: 11, phase: 13, seed: 234 },
-] as const satisfies readonly OpeningVisitor[];
-
 export function openingFrontPoint(lot: OpeningLot, u: number, depth: number): { x: number; z: number } {
   return { x: lot.x + lot.depth / 2 + depth, z: lot.z - u };
 }

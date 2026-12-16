@@ -16,6 +16,7 @@ export interface WorldSync {
   step(): void;
   handleEvent(event: OwaGameEvent, sender: { readonly x: number; readonly z: number } | null): boolean;
   handleBaseline(baseline: OwaWorldBaseline): number;
+  applyServerProp(state: PropState, snap?: boolean): boolean;
 }
 
 export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
@@ -57,6 +58,9 @@ export function createWorldSync(world: World, net: WorldSyncNet): WorldSync {
         if (state && tracker.apply(state, true)) applied++;
       }
       return applied;
+    },
+    applyServerProp(state, snap = false) {
+      return tracker.apply(state, snap);
     },
   };
 }

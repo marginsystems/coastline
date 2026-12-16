@@ -212,7 +212,11 @@ totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * 
   return material;
 }
 
-export function interiorGlass(color = 0x9ab4b8, opacity: number = INTERIOR_LOOK.glassOpacity): THREE.MeshStandardMaterial {
+export function interiorGlass(
+  color = 0x9ab4b8,
+  opacity: number = INTERIOR_LOOK.glassOpacity,
+  side: THREE.Side = THREE.FrontSide,
+): THREE.MeshStandardMaterial {
   return markInteriorMaterial(new THREE.MeshStandardMaterial({
     color,
     roughness: 0.14,
@@ -220,7 +224,7 @@ export function interiorGlass(color = 0x9ab4b8, opacity: number = INTERIOR_LOOK.
     transparent: true,
     opacity,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side,
     forceSinglePass: true,
   }));
 }

@@ -4,13 +4,12 @@ import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { damp, smoothstep } from '../../../sim/math.ts';
-import { bumpPedestrian, createPedestrian, createTownTraffic, signalAt, stepPedestrian, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
+import { bumpPedestrian, createTownTraffic, signalAt, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { createPedestrianImpact } from './pedestrian-impact.ts';
-import { gardenWalkers, stepGardenWalker } from './garden-walkers.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
 import { createTrafficDrivers } from './traffic-drivers.ts';
@@ -20,8 +19,6 @@ import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import { whenBootSettled } from '../../boot-gate.ts';
 
 const LIFE = {
-  pedestrianReach: 102,
-  pedestrianLowReach: 64,
   bodyModel: 'models/traffic/sedan.glb',
   vehicleReach: 240,
   getUpSeconds: 0.52,
@@ -53,7 +50,6 @@ export interface TownActivity {
   readonly claimed: FleetCar[];
   readonly group: THREE.Group;
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
-  setStrolling(enabled: boolean): void;
   setDaylight(day: number): void;
   step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
@@ -65,7 +61,6 @@ export interface TownActivity {
 
 export interface TownActivityOptions {
   readonly ambientSedans?: boolean;
-  readonly legacyPedestrians?: boolean;
 }
 
 export function buildTownActivity(
@@ -76,13 +71,7 @@ export function buildTownActivity(
   options?: TownActivityOptions,
 ): TownActivity {
   const group = new THREE.Group();
-  const useLegacyPeds = options?.legacyPedestrians ?? true;
-  const people = useLegacyPeds
-    ? crossings.flatMap((crossing) => Array.from({ length: TOWN.pedestriansPerCrossing }, (_, i) => createPedestrian(crossing, i)))
-    : [];
-  const walkersInGarden = useLegacyPeds ? gardenWalkers(world) : [];
-  const residents = [...people, ...walkersInGarden];
-  let active = people.length;
+  const people: readonly { x: number; z: number }[] = [];
   const allTraffic = createTownTraffic(world);
   const cars = (options?.ambientSedans ?? true) ? allTraffic : allTraffic.filter((car) => car.ambulance === true);
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
@@ -102,14 +91,13 @@ export function buildTownActivity(
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const visitorSlotCapacity = Math.max(coastalCapacity + 64, 1024);
-  const walkers = buildPedestrianView(residents.length + visitorSlotCapacity + cars.length * 2);
+  const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2);
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);
   }
   const impacts = createPedestrianImpact();
-  const movements = new Float32Array(residents.length);
   const visitorPaces = new Float32Array(visitorSlotCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
   const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
@@ -120,20 +108,8 @@ export function buildTownActivity(
     setDaylight(day) {
       fleet?.setDaylight(day);
     },
-    setStrolling(enabled) {
-      active = enabled ? residents.length : people.length;
-    },
     step(seconds, dt, player) {
-      if (active > people.length) for (const walker of walkersInGarden) stepGardenWalker(walker, seconds, dt);
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
-      for (let i = 0; i < crossings.length; i++) {
-        const state = signals[i];
-        if (!state) continue;
-        for (let j = 0; j < TOWN.pedestriansPerCrossing; j++) {
-          const person = people[i * TOWN.pedestriansPerCrossing + j];
-          if (person) stepPedestrian(person, state, dt);
-        }
-      }
       stepTownTraffic(cars, crossings, signals, dt, player, world);
       drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {
@@ -154,35 +130,22 @@ export function buildTownActivity(
       }
     },
     draw(x, z, detail, seconds, camera, exhaust, visitors) {
-      const limit = detail >= 70 ? LIFE.pedestrianReach : LIFE.pedestrianLowReach;
       const dt = Math.max(0, Math.min(0.1, seconds - (previousDraw ?? seconds)));
       previousDraw = seconds;
       walkers.begin(camera, x, z);
       impacts.begin(seconds);
-      for (let index = 0; index < active; index++) {
-        const ped = residents[index];
-        if (!ped) continue;
-        const distance = (ped.x - x) ** 2 + (ped.z - z) ** 2;
-        if (distance >= limit ** 2) continue;
-        const fallen = ped.down > 0 ? fallShare(ped.down) : 0;
-        const pace = damp(movements[index] ?? 0, ped.walking ? 1 : 0, GAIT.stopDamping, dt);
-        movements[index] = pace;
-        const seed = 'seed' in ped ? ped.seed : index;
-        const reaction = impacts.observe(index, ped, false, ped);
-        walkers.add(ped, seed, seconds, pace, fallen, 'street', distance, detail, reaction);
-      }
       visitors?.((person, seed, style, key) => {
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
-        const reaction = style === 'driver' ? undefined : impacts.observe(residents.length + key, person, style === 'seated');
+        const reaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
         walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, reaction);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         driverPaces[key] = pace;
         const fallen = body && body.down > 0 ? fallShare(body.down) : 0;
-        const reaction = body ? impacts.observe(residents.length + visitorSlotCapacity + key, person, false, body) : undefined;
+        const reaction = body ? impacts.observe(visitorSlotCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish();
@@ -199,7 +162,7 @@ export function buildTownActivity(
     },
     bump(car, fromX, fromZ, bottom) {
       let pedestrian = false;
-      for (const person of [...residents.slice(0, active), ...drivers.onFoot()]) {
+      for (const person of drivers.onFoot()) {
         if ((person.x - car.x) ** 2 + (person.z - car.z) ** 2 > 25) continue;
         if (bumpPedestrian(person, car, fromX, fromZ, bottom)) {
           person.yaw = Math.atan2(person.vx, person.vz);
