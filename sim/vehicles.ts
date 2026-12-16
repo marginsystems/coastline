@@ -104,10 +104,16 @@ export function carLocalToWorld(car: Pick<CarState, 'x' | 'z' | 'yaw'>, airY: nu
   };
 }
 
+export function surfaceGroundAt(world: Pick<World, 'groundAt'> & Partial<Pick<World, 'malibu'>>, x: number, z: number): number {
+  const base = world.groundAt(x, z);
+  const curb = world.malibu ? curbHeightAt(world.malibu, x, z) : 0;
+  return curb > 0 ? Math.max(base, curb) : base;
+}
+
 export function driverDoorWorld(vehicle: Vehicle, world: World): { readonly x: number; readonly y: number; readonly z: number } {
   const { doorX, doorZ } = vehicleExitDoorLocal(vehicle.kind);
   const pt = carLocalToWorld(vehicle.car, vehicle.air.y, doorX, 0, doorZ);
-  return { x: pt.x, y: world.groundAt(pt.x, pt.z), z: pt.z };
+  return { x: pt.x, y: surfaceGroundAt(world, pt.x, pt.z), z: pt.z };
 }
 
 export function swapVehicleClass(vehicle: Vehicle, kind: PlayerVehicleId, world: World): void {
@@ -339,7 +345,7 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
     return world.pushCircleOut(x, z, WORLD_PHYS.playerRadius, probeY, playerHeight) === null;
   };
   const surfaceAt = (x: number, z: number): number => {
-    const base = world.groundAt(x, z);
+    const base = surfaceGroundAt(world, x, z);
     const below = world.groundBelow?.(x, vehicle.air.y + 1.2, z, 300);
     if (below !== null && below !== undefined && below > base + 0.05) return below;
     return base;
@@ -370,7 +376,7 @@ export function findSafeExitSpot(vehicle: Vehicle, world: ExitWorldQuery, player
           for (const offset of VEHICLE_SIM.exitAdjust) {
             const other = carLocalToWorld(vehicle.car, vehicle.air.y, lx + offset, 0, lz);
             const y = surfaceAt(other.x, other.z);
-            if (world.isDeepWater(other.x, other.z) || Math.abs(y - ground) > WORLD_PHYS.sidewalkCurbHeight) continue;
+            if (world.isDeepWater(other.x, other.z) || Math.abs(y - ground) > WORLD_PHYS.sidewalkCurbHeight + 0.02) continue;
             if (!level(lx + offset, lz, y) || !isClear(other.x, y, other.z)) continue;
             return { x: other.x, y, z: other.z };
           }

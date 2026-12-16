@@ -695,7 +695,7 @@ async function boot(): Promise<void> {
 
     rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0);
     updateActorRigs({
-      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw } : undefined, remotes, buildKind,
+      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined, remotes, buildKind,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
       sceneShown, elapsed, dt, steps, groundProbe, rigVisibility,

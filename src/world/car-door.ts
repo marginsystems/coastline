@@ -8,6 +8,8 @@ const DRIVER_DOOR = {
   name: 'DriverDoorPivot',
   open: -1.36,
   exitOpenProgress: 0.37,
+  enterCloseFrom: 0.74,
+  enterCloseEnd: 0.95,
   hingeX: 0.897,
   hingeZ: 0.812,
   handleOffset: 1.06,
@@ -26,7 +28,10 @@ export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose, he
     return DRIVER_DOOR.open * eased(mode.progress / DRIVER_DOOR.exitOpenProgress);
   }
   if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
-    return DRIVER_DOOR.open * eased((boardProgress(mode) - BOARDING.openFrom) / (BOARDING.boardSlideStart - BOARDING.openFrom));
+    const bp = boardProgress(mode);
+    const open = eased((bp - BOARDING.openFrom) / (BOARDING.boardSlideStart - BOARDING.openFrom));
+    const close = mode.retreat ? 0 : eased((bp - DRIVER_DOOR.enterCloseFrom) / (DRIVER_DOOR.enterCloseEnd - DRIVER_DOOR.enterCloseFrom));
+    return DRIVER_DOOR.open * open * (1 - close);
   }
   return held ? DRIVER_DOOR.open : 0;
 }

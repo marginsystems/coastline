@@ -1,12 +1,16 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { beginBoarding, stepVehicleTransition } from '../../sim/boarding.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Scene, SkinnedMesh, Vector3 } from 'three';
+import { AnimationClip, QuaternionKeyframeTrack, Scene, SkinnedMesh, Vector3, VectorKeyframeTrack } from 'three';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
 import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
 import { createWorld } from '../../sim/world.ts';
-import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
+import { loadCharacterAssetsFromDisk, parseCharacterGlb } from '../../test/character-rig.ts';
+import { buildCharacterAssets, CHARACTER_SPEC } from './character-assets.ts';
+import { canUseCarLocalBoarding, carLocalClipPhase, carLocalSeatedFit } from './car-local-boarding.ts';
 import { groundProbeFor } from './ground-probe.ts';
+import { mergeMotionLibraries, readMotionLibrary } from './motion-library.ts';
 import { CharacterRig } from './character-view.ts';
 
 test('the seated rig fits the cushion, pedal box and steering wheel even on a turned car', async () => {
@@ -188,4 +192,177 @@ test('car exit and entry keep both feet tucked close to the hips without wide sp
     assert.ok(k.y < h.y + 0.16, `entry knee too high ${k.y - h.y}`);
   }
   assert.ok(maxEnterSpan < 0.56, `entry foot spread too wide ${maxEnterSpan}`);
+});
+
+test('entering and exiting beside or half-on the Main Street curb keeps shoes above curb and hips upright', async () => {
+  const assets = await loadCharacterAssetsFromDisk();
+  const world = createWorld();
+  const ground = groundProbeFor(world);
+  const pt = new Vector3();
+  for (const [carX, carRoll] of [[5.0, 0], [5.65, -0.09]] as const) {
+    const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+    assert.ok(vehicle);
+    vehicle.car.x = carX;
+    vehicle.car.z = 214;
+    vehicle.car.yaw = 0;
+    vehicle.air.y = world.groundAt(carX, 214);
+    vehicle.air.roll = carRoll;
+    vehicle.air.pitch = 0;
+
+    const door = driverDoorWorld(vehicle, world);
+    assert.ok(door.y > 0.14, `expected curb door height at x=${carX}, got ${door.y}`);
+    const rig = new CharacterRig(assets, new Scene());
+    const shoes = rig.root.getObjectByName('Footwear');
+    const hips = rig.root.getObjectByName('DEF-hips');
+    assert.ok(shoes instanceof SkinnedMesh && hips);
+
+    const entrant = createPlayerState(door.x, door.y, door.z, -Math.PI * 0.5);
+    assert.ok(beginBoarding(1, entrant, vehicle, [vehicle], world, 0));
+    for (let i = 0; i < 120 && entrant.mode.kind === 'entering-vehicle'; i++) {
+      stepVehicleTransition(1, entrant, [vehicle], world, 1 / 60, []);
+      rig.update({
+        dt: 1 / 60, player: entrant, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+        reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+      });
+      rig.root.updateMatrixWorld(true);
+      for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+        shoes.getVertexPosition(j, pt).applyMatrix4(shoes.matrixWorld);
+        const gy = ground(pt.x, vehicle.air.y + 0.55, pt.z);
+        assert.ok(gy !== null);
+        assert.ok(pt.y >= gy - 0.005, `enter sink x=${carX} f=${i}: ${pt.y - gy}`);
+      }
+    }
+    assert.equal(entrant.mode.kind, 'driving');
+
+    const exitSpot = findSafeExitSpot(vehicle, world, MOVE.standHeight);
+    assert.ok(exitSpot.y > 0.14, `expected curb exit height at x=${carX}, got ${exitSpot.y}`);
+    entrant.mode = {
+      kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: MOVE.exitSeconds,
+      exitX: exitSpot.x, exitY: exitSpot.y, exitZ: exitSpot.z,
+    };
+    for (let i = 0; i < 95; i++) {
+      stepVehicleTransition(1, entrant, [vehicle], world, 1 / 60, []);
+      rig.update({
+        dt: 1 / 60, player: entrant, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+        reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+      });
+      rig.root.updateMatrixWorld(true);
+      for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+        shoes.getVertexPosition(j, pt).applyMatrix4(shoes.matrixWorld);
+        const gy = ground(pt.x, vehicle.air.y + 0.55, pt.z);
+        assert.ok(gy !== null);
+        assert.ok(pt.y >= gy - 0.005, `exit sink x=${carX} f=${i}: ${pt.y - gy}`);
+      }
+    }
+    assert.equal(entrant.mode.kind, 'on-foot');
+    const endGround = ground(exitSpot.x, vehicle.air.y + 0.55, exitSpot.z);
+    assert.ok(endGround !== null);
+    assert.ok(hips.getWorldPosition(pt).y - endGround > 0.85, `hips squatted on curb: ${pt.y - endGround}`);
+  }
+});
+
+test('car-local boarding playback keeps knees smooth, roof clear, and soles above curbs', async () => {
+  const baseAssets = await loadCharacterAssetsFromDisk();
+  const world = createWorld();
+  const ground = groundProbeFor(world);
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.x = 5.0;
+  vehicle.car.z = 214;
+  vehicle.car.yaw = 0;
+  vehicle.air.y = world.groundAt(5.0, 214);
+  vehicle.air.roll = -0.05;
+  vehicle.air.pitch = 0;
+
+  const enterMode: Extract<ReturnType<typeof createPlayerState>['mode'], { kind: 'entering-vehicle' }> = {
+    kind: 'entering-vehicle', vehicleId: vehicle.id, phase: 'board', progress: 0, duration: MOVE.boardSeconds,
+    path: [], remaining: 0, held: 0, open: false, retreat: false, seat: { ...driverSeatWorld(vehicle), yaw: 0 },
+    startYaw: -Math.PI * 0.5, doorX: 6.52, doorY: 0.16, doorZ: 213.43,
+  };
+  assert.equal(canUseCarLocalBoarding(enterMode, vehicle, false, (n) => n === 'car_enter_driver'), true);
+  assert.equal(canUseCarLocalBoarding(enterMode, vehicle, false, () => false), false);
+  assert.equal(carLocalClipPhase(enterMode), 0);
+  assert.equal(carLocalSeatedFit(enterMode), 0);
+  enterMode.progress = 1;
+  assert.equal(carLocalClipPhase(enterMode), 1);
+  assert.equal(carLocalSeatedFit(enterMode), 1);
+
+  const localPath = 'public/local/models/motion-local.bin';
+  let assets = baseAssets;
+  if (existsSync(localPath)) {
+    const base = readMotionLibrary(Uint8Array.from(readFileSync('public/' + CHARACTER_SPEC.motionUrl)).buffer);
+    const local = readMotionLibrary(Uint8Array.from(readFileSync(localPath)).buffer, false);
+    const [character, animations, weapons] = await Promise.all([
+      parseCharacterGlb(CHARACTER_SPEC.url), parseCharacterGlb(CHARACTER_SPEC.ual2Url), parseCharacterGlb(CHARACTER_SPEC.weaponsUrl),
+    ]);
+    assets = buildCharacterAssets({ character, animations, weapons, items: null, parachute: null, motions: mergeMotionLibraries(base, local) });
+  } else {
+    const syntheticClips = new Map(baseAssets.clips);
+    const times = new Float32Array([0, 1]);
+    const enterHip = new VectorKeyframeTrack('DEF-hips.position', times, new Float32Array([1.36, 0.91, -0.14, 0, 0.79, 0]));
+    const exitHip = new VectorKeyframeTrack('DEF-hips.position', times, new Float32Array([0, 0.79, 0, 1.44, 0.92, -0.05]));
+    const idQ = new QuaternionKeyframeTrack('DEF-hips.quaternion', times, new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]));
+    syntheticClips.set('car_enter_driver', new AnimationClip('car_enter_driver', 1, [enterHip, idQ]));
+    syntheticClips.set('car_exit_driver', new AnimationClip('car_exit_driver', 1, [exitHip, idQ]));
+    assets = { ...baseAssets, clips: syntheticClips };
+  }
+
+  const rig = new CharacterRig(assets, new Scene());
+  const shoes = rig.root.getObjectByName('Footwear');
+  const hair = rig.root.getObjectByName('Hair_short01');
+  const kneeL = rig.root.getObjectByName('DEF-shinL');
+  const kneeR = rig.root.getObjectByName('DEF-shinR');
+  assert.ok(shoes instanceof SkinnedMesh && hair instanceof SkinnedMesh && kneeL && kneeR);
+  const pt = new Vector3();
+
+  const door = driverDoorWorld(vehicle, world);
+  const player = createPlayerState(door.x, door.y, door.z, -Math.PI * 0.5);
+  assert.ok(beginBoarding(1, player, vehicle, [vehicle], world, 0));
+  for (let i = 0; i < 120 && player.mode.kind === 'entering-vehicle'; i++) {
+    stepVehicleTransition(1, player, [vehicle], world, 1 / 60, []);
+    rig.update({
+      dt: 1 / 60, player, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+      reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+    });
+    rig.root.updateMatrixWorld(true);
+    for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+      shoes.getVertexPosition(j, pt).applyMatrix4(shoes.matrixWorld);
+      const gy = ground(pt.x, vehicle.air.y + 0.55, pt.z);
+      assert.ok(gy !== null);
+      assert.ok(pt.y >= gy - 0.005, `car-local enter sink f=${i}: ${pt.y - gy}`);
+    }
+  }
+  assert.equal(player.mode.kind, 'driving');
+  for (let i = 0; i < 6; i++) {
+    rig.update({
+      dt: 1 / 60, player, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+      reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+    });
+  }
+  const prevKL = kneeL.getWorldPosition(new Vector3());
+  const prevKR = kneeR.getWorldPosition(new Vector3());
+  const exitSpot = findSafeExitSpot(vehicle, world, MOVE.standHeight);
+  player.mode = {
+    kind: 'exiting-vehicle', vehicleId: vehicle.id, progress: 0, duration: MOVE.exitSeconds,
+    exitX: exitSpot.x, exitY: exitSpot.y, exitZ: exitSpot.z,
+  };
+  for (let i = 0; i < 90; i++) {
+    stepVehicleTransition(1, player, [vehicle], world, 1 / 60, []);
+    rig.update({
+      dt: 1 / 60, player, vehicle, weapon: null, activeHeal: null, hammerActive: false, hammerSwing: 0,
+      reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground,
+    });
+    rig.root.updateMatrixWorld(true);
+    if (i === 0 && existsSync(localPath)) {
+      const jump = Math.max(kneeL.getWorldPosition(pt).distanceTo(prevKL), kneeR.getWorldPosition(new Vector3()).distanceTo(prevKR));
+      assert.ok(jump < 0.06, `drive->exit knee jump too large: ${jump}`);
+    }
+    for (let j = 0; j < shoes.geometry.getAttribute('position').count; j++) {
+      shoes.getVertexPosition(j, pt).applyMatrix4(shoes.matrixWorld);
+      const gy = ground(pt.x, vehicle.air.y + 0.55, pt.z);
+      assert.ok(gy !== null);
+      assert.ok(pt.y >= gy - 0.005, `car-local exit sink f=${i}: ${pt.y - gy}`);
+    }
+  }
+  assert.equal(player.mode.kind, 'on-foot');
 });

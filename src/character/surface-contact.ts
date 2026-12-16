@@ -179,7 +179,7 @@ export function createSurfaceContact(model: THREE.Object3D) {
     if (part instanceof THREE.SkinnedMesh && !['Eyes', 'Eyebrows'].includes(part.name)) body.push(part);
   });
   const feet = { L: legOf(model, 'L'), R: legOf(model, 'R') };
-  const point = new THREE.Vector3(), goal = point.clone(), pole = point.clone();
+  const point = new THREE.Vector3(), goal = point.clone(), pole = point.clone(), hip = point.clone(), mid = point.clone(), knee = point.clone();
   const q = new THREE.Quaternion(), inverse = q.clone();
   const deficit: Record<FootSide, number> = { L: 0, R: 0 };
   const probes = new Map<number, number | null>();
@@ -282,10 +282,18 @@ export function createSurfaceContact(model: THREE.Object3D) {
     for (const side of FOOT_SIDES) {
       if (deficit[side] <= 0) continue;
       const leg = feet[side];
-      leg.end.getWorldPosition(goal).y += deficit[side];
+      leg.end.getWorldPosition(goal);
+      leg.upper.getWorldPosition(hip);
+      leg.lower.getWorldPosition(knee);
+      mid.copy(hip).add(goal).multiplyScalar(0.5);
+      goal.y += deficit[side];
       leg.end.getWorldQuaternion(q);
-      leg.lower.getWorldPosition(pole);
-      pole.addScaledVector(point.set(0, 0, 1).applyQuaternion(root.quaternion), SUPPORT.kneeForward);
+      pole.copy(knee).sub(mid);
+      if (pole.lengthSq() > 1e-6) {
+        pole.normalize().multiplyScalar(SUPPORT.kneeForward).add(knee);
+      } else {
+        pole.copy(knee).addScaledVector(point.set(0, 0, 1).applyQuaternion(root.quaternion), SUPPORT.kneeForward);
+      }
       twoBoneIK(leg, goal, pole, 1);
       leg.end.quaternion.copy(parentWorldQuaternionInverse(leg.end, inverse).multiply(q));
       leg.end.updateMatrixWorld(true);

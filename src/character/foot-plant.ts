@@ -342,7 +342,7 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
       const scale = root.scale.y;
       const safeScale = Math.max(0.1, scale);
       const bodyYaw = I.bodyYaw ?? 0;
-      let minDelta = 0;
+      let minDelta = Infinity;
 
       for (const f of feet) {
         f.useTargetQ = false;
@@ -422,7 +422,10 @@ export function createFootPlanter(model: THREE.Object3D): FootPlanter {
         if (f.groundOffset < minDelta) minDelta = f.groundOffset;
       }
 
-      let targetPelvisDrop = Math.max(-SOLE.maxDrop, Math.min(0, minDelta));
+      const baseOffset = Number.isFinite(minDelta) ? minDelta : 0;
+      let targetPelvisDrop = baseOffset > 0
+        ? Math.min(SOLE.maxStep, baseOffset)
+        : Math.max(-SOLE.maxDrop, baseOffset);
       if (hips?.parent) {
         for (const f of feet) {
           f.leg.upper.getWorldPosition(hip);

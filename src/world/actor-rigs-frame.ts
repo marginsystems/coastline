@@ -37,7 +37,7 @@ export interface ParkedFleetUpdateArgs {
   readonly parkedList: FleetCar[];
   readonly vehicles: readonly Vehicle[];
   readonly heroVeh: Vehicle | null;
-  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
+  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch?: number; readonly roll?: number };
   readonly remotes: readonly RemoteActorView[];
   readonly handlesRemoteKind?: (kind: VehicleKind) => boolean;
   readonly elapsed: number;
@@ -93,7 +93,7 @@ export interface ActorRigsUpdateArgs {
   readonly spawnedBotRigs: Set<number>;
   readonly presented: PlayerState;
   readonly heroVeh: Vehicle | null;
-  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
+  readonly heroPose?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch?: number; readonly roll?: number };
   readonly remotes: readonly RemoteActorView[];
   readonly buildKind: BuildKind | null;
   readonly adsHeld: boolean;
@@ -146,7 +146,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
     ? {
       ...args.heroVeh,
       car: { ...args.heroVeh.car, x: args.heroPose.x, z: args.heroPose.z, yaw: args.heroPose.yaw },
-      air: { ...args.heroVeh.air, y: args.heroPose.y },
+      air: { ...args.heroVeh.air, y: args.heroPose.y, pitch: args.heroPose.pitch ?? args.heroVeh.air.pitch, roll: args.heroPose.roll ?? args.heroVeh.air.roll },
     }
     : (args.heroVeh ?? undefined);
   for (const h of args.sim.humans.values()) {

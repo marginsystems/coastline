@@ -5,7 +5,7 @@ import { BTN, type InputFrame } from './input.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
 import { MOVE, type PlayerState } from './player.ts';
 import { isSpecialVehicleId } from './vehicle-catalog.ts';
-import { driverDoorWorld, driverSeatWorld, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, surfaceGroundAt, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
 import { WORLD_PHYS, type World } from './world.ts';
 
 export const BOARDING = {
@@ -127,7 +127,7 @@ function guide(p: PlayerState, m: Entry, v: Vehicle, vehicles: readonly Vehicle[
   p.vy = 0;
   p.x = x;
   p.z = z;
-  p.y = world.groundAt(x, z);
+  p.y = surfaceGroundAt(world, x, z);
   p.wishing = m.remaining > BOARDING.stopDistance;
   const inward = wrapAngle(v.car.yaw - M.PI * 0.5);
   const travel = M.atan2(p.vx, p.vz);
@@ -236,7 +236,7 @@ export function stepVehicleTransition(
       p.mode = { kind: 'on-foot' };
       p.x = m.exitX;
       const exitSurface = world.groundBelow(m.exitX, m.exitY + 0.5, m.exitZ, 2.0) ?? world.groundAt(m.exitX, m.exitZ);
-      p.y = Math.max(exitSurface, m.exitY);
+      p.y = Math.max(exitSurface, surfaceGroundAt(world, m.exitX, m.exitZ), m.exitY);
       p.z = m.exitZ;
       const overlap = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
       if (overlap) {

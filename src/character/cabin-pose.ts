@@ -15,7 +15,7 @@ export interface CabinVehicle {
   readonly id: number;
   readonly kind?: VehicleKind;
   readonly car: DoorCarPose;
-  readonly air: { readonly y: number };
+  readonly air: { readonly y: number; readonly pitch?: number; readonly roll?: number };
 }
 
 export const CABIN = {
@@ -61,6 +61,7 @@ export function createCabinPose(model: THREE.Object3D) {
   const target = new THREE.Vector3(), pole = new THREE.Vector3(), hip = new THREE.Vector3();
   const pedal = new THREE.Vector3(), via = new THREE.Vector3(), toFoot = new THREE.Vector3();
   const axis = new THREE.Vector3(0, 1, 0), yaw = new THREE.Quaternion(), forward = new THREE.Vector3();
+  const carEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const rotation = new THREE.Quaternion(), original = new THREE.Quaternion(), parent = new THREE.Quaternion();
   const origin = new THREE.Vector3(), carFwd = new THREE.Vector3();
 
@@ -79,7 +80,12 @@ export function createCabinPose(model: THREE.Object3D) {
     const t = clamp(exiting ? (1 - mode.progress) / (1 - BOARDING.exitSlideStart)
       : (board - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart), 0, 1);
     origin.set(car.x, vehicle.air.y, car.z);
-    yaw.setFromAxisAngle(axis, car.yaw);
+    if (mode.kind === 'driving') {
+      carEuler.set(vehicle.air.pitch ?? 0, car.yaw, vehicle.air.roll ?? 0, 'YXZ');
+      yaw.setFromEuler(carEuler);
+    } else {
+      yaw.setFromAxisAngle(axis, car.yaw);
+    }
     carFwd.set(0, 0, 1).applyQuaternion(yaw);
     if (entering && arms && !mode.open && board < CABIN.release) {
       const offset = doorHandle(driverDoorTarget(mode, car));
@@ -99,7 +105,7 @@ export function createCabinPose(model: THREE.Object3D) {
       ? eased((t - CABIN.exitHipFrom) / CABIN.exitHipSpan)
       : eased((t - CABIN.entryHipStart) / (CABIN.hipLock - CABIN.entryHipStart));
     hips.getWorldPosition(hip);
-    target.copy(hip).sub(origin).applyAxisAngle(axis, -car.yaw);
+    target.copy(hip).sub(origin).applyQuaternion(parent.copy(yaw).invert());
     if (seatLayout.centered) target.x = lerp(target.x, seatLayout.seatX, blend);
     target.z = lerp(target.z, lerp(CABIN.hipApproachZ, seatLayout.hipZ, t), blend);
     target.y = lerp(target.y, seatLayout.hipHeight, blend);
@@ -176,8 +182,9 @@ export function createCabinPose(model: THREE.Object3D) {
         inv * inv * target.y + 2 * inv * step * via.y + step * step * pedal.y,
         inv * inv * target.z + 2 * inv * step * via.z + step * step * pedal.z,
       );
-      if (exiting && ground && step > 0.02 && step < 0.95) {
-        const minY = soleSurface(ground, mode.exitY, target.x, target.z, rotation) + CABIN.ankle;
+      if ((exiting || entering) && ground && step > 0.02 && step < 0.95) {
+        const refY = exiting ? mode.exitY : mode.doorY;
+        const minY = soleSurface(ground, refY, target.x, target.z, rotation) + CABIN.ankle;
         if (target.y < minY) target.y = minY;
       }
       leg.upper.getWorldPosition(hip);
@@ -188,8 +195,9 @@ export function createCabinPose(model: THREE.Object3D) {
         if (dist > maxReach) {
           const minY = target.y;
           target.copy(hip).addScaledVector(toFoot, maxReach / dist);
-          if (exiting && ground) {
-            const floorY = soleSurface(ground, mode.exitY, target.x, target.z, rotation) + CABIN.ankle;
+          if ((exiting || entering) && ground) {
+            const refY = exiting ? mode.exitY : mode.doorY;
+            const floorY = soleSurface(ground, refY, target.x, target.z, rotation) + CABIN.ankle;
             if (target.y < floorY) target.y = Math.max(floorY, minY);
           }
         }

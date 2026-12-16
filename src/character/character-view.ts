@@ -32,6 +32,7 @@ import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { CABIN, createCabinPose } from './cabin-pose.ts';
+import { canUseCarLocalBoarding, carLocalClipName, carLocalClipPhase, carLocalSeatedFit, createCarLocalBoarding } from './car-local-boarding.ts';
 import { collectRigBones, type RigBones } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
 import { directionPair, prefixedCycleKey, samplePhase } from './eight-way.ts';
@@ -105,6 +106,8 @@ export class CharacterRig {
   private readonly surfaceContact: ReturnType<typeof createSurfaceContact>;
   private readonly fall: ReturnType<typeof createFallPose>;
   private readonly cabin: ReturnType<typeof createCabinPose>;
+  private readonly carLocal: ReturnType<typeof createCarLocalBoarding>;
+  private wasCarLocal = false;
   private readonly legActions: ReturnType<typeof actionBank>;
   private readonly weights = new Map<THREE.AnimationAction, number>();
   private readonly targets = new Map<THREE.AnimationAction, number>();
@@ -174,6 +177,7 @@ export class CharacterRig {
 
     this.feet = createFootPlanter(this.model);
     this.cabin = createCabinPose(this.model);
+    this.carLocal = createCarLocalBoarding(this.model);
     this.life = createLivingPose(this.model, seed);
     this.surfaceContact = createSurfaceContact(this.model);
     this.fall = createFallPose(this.model, this.bones.arms);
@@ -266,18 +270,21 @@ export class CharacterRig {
     this.landTimer = Math.max(0, this.landTimer - dt);
     this.surface.update(mode.kind === 'driving' ? 0 : (ctx.wetness ?? 0), dt, snap);
 
+    const useCarLocal = canUseCarLocalBoarding(mode, ctx.vehicle, Boolean(ctx.passenger), (n) => this.actions.has(n));
     let targetScale = 1;
-    if (mode.kind === 'driving') targetScale = SEATED_SCALE;
+    if (useCarLocal) {
+      targetScale = 1 + (SEATED_SCALE - 1) * carLocalSeatedFit(mode);
+    } else if (mode.kind === 'driving') targetScale = SEATED_SCALE;
     else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
       targetScale = 1 + (SEATED_SCALE - 1) * eased((boardProgress(mode) - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart));
     } else if (mode.kind === 'exiting-vehicle') {
       targetScale = SEATED_SCALE + (1 - SEATED_SCALE) * eased((mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart));
     }
-    this.currentScale += (targetScale - this.currentScale) * (snap ? 1 : approach(16, dt));
+    this.currentScale = useCarLocal ? targetScale : this.currentScale + (targetScale - this.currentScale) * (snap ? 1 : approach(16, dt));
     this.root.scale.setScalar(this.currentScale);
     this.root.position.set(player.x, player.y, player.z);
 
-    const exit = mode.kind === 'exiting-vehicle' && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
+    const exit = mode.kind === 'exiting-vehicle' && !useCarLocal && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
     const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
     const strideActive = !recovering && player.alive && !player.ragdoll && (mode.kind === 'on-foot' || mode.kind === 'bench' || (mode.kind === 'entering-vehicle' && mode.phase === 'approach'));
     const onGround = strideActive && player.grounded && !player.mantle && !player.swimming && player.chute === 'none';
@@ -324,10 +331,18 @@ export class CharacterRig {
       const airGoal = !player.grounded && !combatStrafe && speed > LOCOMOTION.minTravelYawSpeed ? moveYaw : player.yaw;
       this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(airGoal - this.bodyYaw) * approach(yawRate, dt));
       if (standingUp && ctx.vehicle) this.bodyYaw = wrapAngle(this.bodyYaw + wrapAngle(ctx.vehicle.car.yaw - this.bodyYaw) * standingUp);
+      if (useCarLocal && ctx.vehicle && ((mode.kind === 'exiting-vehicle' && mode.progress > 0.9) || (mode.kind === 'entering-vehicle' && boardProgress(mode) > 0.9))) {
+        this.bodyYaw = ctx.vehicle.car.yaw;
+      }
       snapLegs(this.legs, this.bodyYaw);
     }
-    this.root.rotation.order = 'XYZ';
-    this.root.rotation.set(0, this.bodyYaw, 0);
+    if (mode.kind === 'driving' && ctx.vehicle) {
+      this.root.rotation.order = 'YXZ';
+      this.root.rotation.set(ctx.vehicle.air.pitch ?? 0, this.bodyYaw, ctx.vehicle.air.roll ?? 0);
+    } else {
+      this.root.rotation.order = 'XYZ';
+      this.root.rotation.set(0, this.bodyYaw, 0);
+    }
 
     const useRiflePack = armedOnFoot && this.assets.hasRifleClips;
     const prefix: '' | 'rifle_' = useRiflePack && !orientToTravel ? 'rifle_' : '';
@@ -371,6 +386,9 @@ export class CharacterRig {
     } else if (mode.kind === 'driving') {
       discreteClip = 'Driving_Loop';
       discreteRestartKey = 'driving';
+    } else if (useCarLocal) {
+      discreteClip = carLocalClipName(mode, Boolean(ctx.passenger));
+      discreteRestartKey = `car-local-${discreteClip}-${'vehicleId' in mode ? mode.vehicleId : 0}`;
     } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
       if (boardProgress(mode) < BOARD_POSE.sitFrom) {
         discreteClip = this.actions.has('idle') ? 'idle' : 'Interact';
@@ -461,7 +479,10 @@ export class CharacterRig {
         act.paused = true;
         act.time = act.getClip().duration * recoveryWeight(player, player.ragdoll);
       }
-      if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
+      if (act && useCarLocal) {
+        act.paused = true;
+        act.time = act.getClip().duration * clamp(carLocalClipPhase(mode), 0, BOARD_POSE.close);
+      } else if (act && ((mode.kind === 'entering-vehicle' && mode.phase === 'board') || mode.kind === 'exiting-vehicle')) {
         const pgr = mode.kind === 'exiting-vehicle'
           ? (mode.progress - BOARDING.exitSlideStart) / (1 - BOARDING.exitSlideStart)
           : discreteClip === 'Interact' || discreteClip === 'idle' ? boardProgress(mode)
@@ -485,7 +506,7 @@ export class CharacterRig {
       const idleName = player.crouched
         ? (useRiflePack ? 'rifle_crouch_idle' : this.actions.has('crouch_idle') ? 'crouch_idle' : 'Crouch_Idle_Loop')
         : useRiflePack
-          ? (ads ? 'rifle_ads_idle' : combatStrafe ? 'rifle_aim_idle' : 'rifle_idle')
+          ? (ads ? (this.actions.has('rifle_ads_idle') ? 'rifle_ads_idle' : 'rifle_aim_idle') : combatStrafe ? 'rifle_aim_idle' : 'rifle_idle')
           : (this.actions.has('idle') ? 'idle' : 'Idle_Loop');
 
       const useLegSplit = armedOnFoot && !useRiflePack;
@@ -563,7 +584,9 @@ export class CharacterRig {
     const crouchLegs = this.legActions.get(crouchKey);
     const crouchW = Math.max(crouchFull ? (this.weights.get(crouchFull) ?? 0) : 0, crouchLegs ? (this.weights.get(crouchLegs) ?? 0) : 0);
     const crouchShift = (player.crouched && crouchW < 0.98) || (!player.crouched && crouchW > 0.02);
-    const fade = snap ? 1 : approach(lowPose ? slideRate : gesturing ? TRANSITION.gestureRate : isAir ? AIR.blend : crouchShift ? LOCOMOTION.crouchFade : LOCOMOTION.baseFade, dt);
+    const carLocalTransition = useCarLocal || this.wasCarLocal;
+    this.wasCarLocal = useCarLocal;
+    const fade = snap || carLocalTransition ? 1 : approach(lowPose ? slideRate : gesturing ? TRANSITION.gestureRate : isAir ? AIR.blend : crouchShift ? LOCOMOTION.crouchFade : LOCOMOTION.baseFade, dt);
     for (const act of targets.keys()) if (!this.weights.has(act)) this.weights.set(act, 0);
     for (const [act, prev] of this.weights) {
       const target = targets.get(act) ?? 0;
@@ -650,9 +673,10 @@ export class CharacterRig {
     if (recovering) this.transfer(progress, player, this.bones.hips, this.bones.arms, this.feet.restLift);
     this.feet.capture(pose);
     const plantActive =
-      !skipFootIk && !recovering && !lowPose && !player.ragdoll && (
+      !skipFootIk && !recovering && !lowPose && !player.ragdoll && !useCarLocal && (
         (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
-        || mode.kind === 'bench' || standingUp > 0 || (mode.kind === 'entering-vehicle' && mode.phase === 'approach')
+        || mode.kind === 'bench' || standingUp > 0
+        || (mode.kind === 'entering-vehicle' && (mode.phase === 'approach' || (mode.phase === 'board' && boardProgress(mode) <= BOARDING.boardSlideStart)))
       );
     this.forwardVec.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw));
     if (skipFootIk) this.feet.replant();
@@ -687,8 +711,11 @@ export class CharacterRig {
     if (onPhone) this.handset ??= createPhonePose(this.root);
     this.handset?.update(onPhone, dt, this.bones.arms, this.bones.chest, this.bones.head, carry && !gesture);
     if (mode.kind === 'bench') this.bench(mode, this.root, this.bones.hips, this.bones.arms, this.bones.head);
-    this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
-    if (recovering || mode.kind === 'exiting-vehicle') this.feet.snapshot();
+    if (useCarLocal && ctx.vehicle) {
+      this.carLocal(this.root, mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, Boolean(ctx.passenger));
+    } else {
+      this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
+    }
 
     this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
@@ -697,6 +724,7 @@ export class CharacterRig {
       const probe = !skipFootIk && (transfer || support || gesture) ? ground : null;
       this.surfaceContact(this.root, probe, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
     }
+    if (recovering || mode.kind === 'exiting-vehicle') this.feet.snapshot();
     const stepDown = !skipFootIk && (transfer || recovering || lowPose || !!support || !!gesture);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw, stepDown ? ground : null,
       transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y);
