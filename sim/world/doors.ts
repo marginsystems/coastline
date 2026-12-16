@@ -97,7 +97,11 @@ export interface DoorRegistry {
   readonly states: readonly DoorState[];
   readonly cells: ReadonlyMap<number, readonly number[]>;
   readonly byTag: ReadonlyMap<string, number>;
+  readonly activeIds: Set<number>;
+  readonly touchedIds: Set<number>;
+  readonly listeners: Set<(doorId: number) => void>;
   version: number;
+  revisionVersion: number;
 }
 
 export interface DoorHit {
@@ -161,7 +165,11 @@ export function createDoorRegistry(entries: readonly DoorInput[]): DoorRegistry 
     }
   }
 
-  return { defs, states, cells, byTag, version: 0 };
+  return { defs, states, cells, byTag, activeIds: new Set(), touchedIds: new Set(), listeners: new Set(), version: 0, revisionVersion: 0 };
+}
+
+function notifyDoor(registry: DoorRegistry, doorId: number): void {
+  for (const listener of registry.listeners) listener(doorId);
 }
 
 export function doorStateByTag(registry: DoorRegistry, tag: string): DoorState | null {
@@ -174,7 +182,13 @@ export function toggleDoor(registry: DoorRegistry, doorId: number): boolean | nu
   if (!state) return null;
   state.targetOpen = !state.targetOpen;
   state.revision++;
+  registry.touchedIds.add(doorId);
+  const target = state.targetOpen ? 1 : 0;
+  if (state.open !== target) registry.activeIds.add(doorId);
+  else registry.activeIds.delete(doorId);
   registry.version++;
+  registry.revisionVersion++;
+  notifyDoor(registry, doorId);
   return state.targetOpen;
 }
 
@@ -184,7 +198,11 @@ export function cloneDoorRegistry(registry: DoorRegistry): DoorRegistry {
     states: registry.states.map((s) => ({ open: s.open, targetOpen: s.targetOpen, revision: s.revision })),
     cells: registry.cells,
     byTag: registry.byTag,
+    activeIds: new Set(registry.activeIds),
+    touchedIds: new Set(registry.touchedIds),
+    listeners: new Set(),
     version: registry.version,
+    revisionVersion: registry.revisionVersion,
   };
 }
 
@@ -203,7 +221,13 @@ export function applyDoorSync(
   state.targetOpen = targetOpen;
   state.revision = revision;
   if (snap) state.open = targetOpen ? 1 : 0;
+  registry.touchedIds.add(doorId);
+  const target = state.targetOpen ? 1 : 0;
+  if (state.open !== target) registry.activeIds.add(doorId);
+  else registry.activeIds.delete(doorId);
   registry.version++;
+  registry.revisionVersion++;
+  notifyDoor(registry, doorId);
   return true;
 }
 
@@ -215,24 +239,39 @@ export function setDoorOpen(registry: DoorRegistry, doorId: number, open: boolea
   state.targetOpen = open;
   state.open = nextOpen;
   state.revision++;
+  registry.touchedIds.add(doorId);
+  const target = state.targetOpen ? 1 : 0;
+  if (state.open !== target) registry.activeIds.add(doorId);
+  else registry.activeIds.delete(doorId);
   registry.version++;
+  registry.revisionVersion++;
+  notifyDoor(registry, doorId);
   return true;
 }
 
 export function stepDoors(registry: DoorRegistry, dt: number): boolean {
+  if (registry.activeIds.size === 0) return false;
   let moved = false;
-  for (let i = 0; i < registry.defs.length; i++) {
-    const def = registry.defs[i];
-    const state = registry.states[i];
-    if (!def || !state) continue;
+  for (const id of Array.from(registry.activeIds)) {
+    const def = registry.defs[id];
+    const state = registry.states[id];
+    if (!def || !state) {
+      registry.activeIds.delete(id);
+      continue;
+    }
     const target = state.targetOpen ? 1 : 0;
-    if (state.open === target) continue;
+    if (state.open === target) {
+      registry.activeIds.delete(id);
+      continue;
+    }
     const rate = dt / Math.max(0.05, def.openSeconds);
     const next = target > state.open ? Math.min(1, state.open + rate) : Math.max(0, state.open - rate);
     if (next !== state.open) {
       state.open = next;
       moved = true;
+      notifyDoor(registry, id);
     }
+    if (state.open === target) registry.activeIds.delete(id);
   }
   if (moved) registry.version++;
   return moved;

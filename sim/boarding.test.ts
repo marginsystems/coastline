@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { BTN } from './input.ts';
 import { beginBoarding, BOARDING, stepVehicleTransition } from './boarding.ts';
 import type { SimEvent } from './combat.ts';
+import { guidedRoute } from './door-route.ts';
 import { createPlayerState, MOVE } from './player.ts';
 import { carLocalToWorld, driverDoorWorld, driverSeatWorld, spawnVehicles } from './vehicles.ts';
 import { createWorld } from './world.ts';
@@ -232,4 +233,49 @@ test('losing the car or moving during the seat motion reverses through the doorw
     assert.equal(events.length, 0);
     assert.ok(Math.hypot(p.x - door.x, p.z - door.z) < 0.001);
   }
+});
+
+test('boarding approach finishes cleanly even when remaining distance rounds down to zero before the final waypoint', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const door = driverDoorWorld(v, world);
+  const p = createPlayerState(door.x + 0.08, door.y, door.z, v.car.yaw - Math.PI / 2);
+  v.reservedBy = 1;
+  p.mode = {
+    kind: 'entering-vehicle',
+    vehicleId: v.id,
+    phase: 'approach',
+    progress: 0.99,
+    duration: 0.2,
+    retreat: false,
+    seat: { ...driverSeatWorld(v), yaw: v.car.yaw },
+    path: [{ x: door.x, z: door.z }],
+    remaining: 0,
+    open: false,
+    held: 0,
+    startYaw: p.yaw,
+    doorX: door.x,
+    doorY: door.y,
+    doorZ: door.z,
+  };
+  const events: SimEvent[] = [];
+  for (let i = 0; i < 30 && p.mode.kind === 'entering-vehicle' && p.mode.phase === 'approach'; i++) {
+    stepVehicleTransition(1, p, [v], world, 1 / 60, events);
+  }
+  assert.ok(p.mode.kind === 'entering-vehicle' && p.mode.phase === 'board');
+});
+
+test('guidedRoute avoids redundant edge checks on dense unreachable graphs', () => {
+  const start = { x: 0, z: 0 };
+  const goal = { x: 0, z: 5 };
+  const nodes = [goal];
+  for (let i = 0; i < 12; i++) nodes.push({ x: (i % 2 ? 2 : -2) * (1 + i * 0.1), z: i * 0.4 });
+  let calls = 0;
+  const route = guidedRoute(start, goal, nodes, (a, b) => {
+    calls++;
+    return a !== goal && b !== goal;
+  });
+  assert.equal(route, null);
+  assert.ok(calls <= 60, `expected bounded memoized checks, got ${calls}`);
 });

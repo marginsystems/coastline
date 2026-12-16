@@ -12,18 +12,24 @@ test('interior light rig isolates same-floor lamps across 3m storeys and support
 
   assert.equal(rig.lights.length, 2);
   assert.equal(rig.anchorCount, 4);
+  assert.equal(rig.lights[0]?.visible, true);
+  assert.equal(rig.lights[1]?.visible, true);
+  assert.equal(rig.lights[0]?.intensity, 0);
+  assert.equal(rig.lights[1]?.intensity, 0);
 
   for (let i = 0; i < 20; i++) rig.update(10.5, 0.12, 20, true);
   assert.ok((rig.lights[0]?.intensity ?? 0) > 6);
   assert.ok((rig.lights[1]?.intensity ?? 0) > 4);
   assert.ok(Math.abs((rig.lights[0]?.position.y ?? 0) - 2.64) < 0.1);
   assert.equal(rig.lights[0]?.visible, true);
+  assert.equal(rig.lights[1]?.visible, true);
 
   for (let i = 0; i < 30; i++) rig.update(10.2, 3.1, 20, true);
   assert.ok((rig.lights[0]?.intensity ?? 0) > 5);
   assert.ok(Math.abs((rig.lights[0]?.position.x ?? 0) - 14) < 0.2);
   assert.ok(Math.abs((rig.lights[0]?.position.y ?? 0) - 5.62) < 0.2);
-  assert.equal(rig.lights[1]?.visible, false);
+  assert.equal(rig.lights[1]?.intensity, 0);
+  assert.equal(rig.lights[1]?.visible, true);
 
   for (let i = 0; i < 30; i++) rig.update(50, 0.04, 50, true);
   assert.ok((rig.lights[0]?.intensity ?? 0) > 6);
@@ -31,8 +37,9 @@ test('interior light rig isolates same-floor lamps across 3m storeys and support
 
   for (let i = 0; i < 40; i++) rig.update(120, 0, 120, false);
   assert.equal(rig.lights[0]?.intensity, 0);
-  assert.equal(rig.lights[0]?.visible, false);
-  assert.equal(rig.lights[1]?.visible, false);
+  assert.equal(rig.lights[1]?.intensity, 0);
+  assert.equal(rig.lights[0]?.visible, true);
+  assert.equal(rig.lights[1]?.visible, true);
 
   rig.dispose();
 });

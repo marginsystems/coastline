@@ -102,8 +102,9 @@ function guide(p: PlayerState, m: Entry, v: Vehicle, vehicles: readonly Vehicle[
   if (m.open) v.doorHold = VEHICLE_SIM.doorHoldSeconds;
   const corner = m.path.length > 1 ? m.path[0] : undefined;
   const cornerLimit = corner ? lerp(BOARDING.cornerSpeed, MOVE.approachSpeed, eased(span(p, corner) / BOARDING.cornerRadius)) : MOVE.approachSpeed;
+  const headDist = m.path[0] ? span({ x: p.x, z: p.z }, m.path[0]) : 0;
   const maxSpeed = Math.min(cornerLimit, M.hypot(p.vx, p.vz) + dt * BOARDING.acceleration,
-    Math.sqrt(2 * BOARDING.acceleration * m.remaining));
+    Math.sqrt(2 * BOARDING.acceleration * Math.max(m.remaining, headDist)));
   let budget = dt * maxSpeed;
   let x = p.x, z = p.z;
   while (m.path.length) {
@@ -113,7 +114,7 @@ function guide(p: PlayerState, m: Entry, v: Vehicle, vehicles: readonly Vehicle[
     const step = Math.min(length, budget);
     const fraction = length > 0 ? step / length : 1;
     const next = { x: lerp(x, to.x, fraction), z: lerp(z, to.z, fraction) };
-    if (!walkable(world, vehicles, { x, z }, next)) return false;
+    if (length > 0 && !walkable(world, vehicles, { x, z }, next)) return false;
     x = next.x;
     z = next.z;
     budget -= step;

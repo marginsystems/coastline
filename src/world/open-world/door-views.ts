@@ -30,84 +30,90 @@ export interface DoorViews {
   dispose(): void;
 }
 
-function makeWoodLeaf(def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material, glassMat: THREE.Material, brassMat: THREE.Material): THREE.Group {
+function makeUnitBox(geo: THREE.BoxGeometry, w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.scale.set(w, h, d);
+  return mesh;
+}
+
+function makeWoodLeaf(geo: THREE.BoxGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material, glassMat: THREE.Material, brassMat: THREE.Material): THREE.Group {
   const leaf = new THREE.Group();
   const w = def.width;
   const h = def.height;
   const t = def.thickness;
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, t * 0.8), bodyMat);
+  const slab = makeUnitBox(geo, w, h, t * 0.8, bodyMat);
   slab.position.y = h * 0.5;
   leaf.add(slab);
 
   const liteW = Math.min(w * 0.56, 0.56);
   const liteH = Math.min(h * 0.22, 0.44);
-  const lite = new THREE.Mesh(new THREE.BoxGeometry(liteW, liteH, t * 0.92), glassMat);
+  const lite = makeUnitBox(geo, liteW, liteH, t * 0.92, glassMat);
   lite.position.y = h * 0.72;
   leaf.add(lite);
 
-  const frameStrip = new THREE.Mesh(new THREE.BoxGeometry(liteW + 0.06, 0.04, t * 1.05), trimMat);
+  const frameStrip = makeUnitBox(geo, liteW + 0.06, 0.04, t * 1.05, trimMat);
   frameStrip.position.y = h * 0.72 - liteH * 0.5;
   leaf.add(frameStrip);
 
-  const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, h * 0.34, t * 0.98), trimMat);
+  const lowerPanel = makeUnitBox(geo, w * 0.68, h * 0.34, t * 0.98, trimMat);
   lowerPanel.position.y = h * 0.28;
   leaf.add(lowerPanel);
 
   const handleX = -def.hingeSide * (w * 0.5 - DOOR_VIEW.handleOffset);
   for (const side of [-1, 1]) {
-    const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.06), brassMat);
+    const knob = makeUnitBox(geo, 0.05, 0.16, 0.06, brassMat);
     knob.position.set(handleX, DOOR_VIEW.handleY, side * (t * 0.55));
     leaf.add(knob);
   }
   return leaf;
 }
 
-function makeGlassLeaf(width: number, height: number, thickness: number, frameMat: THREE.Material, glassMat: THREE.Material, steelMat: THREE.Material, handleSide: number): THREE.Group {
+function makeGlassLeaf(geo: THREE.BoxGeometry, width: number, height: number, thickness: number, frameMat: THREE.Material, glassMat: THREE.Material, steelMat: THREE.Material, handleSide: number): THREE.Group {
   const leaf = new THREE.Group();
   const stile = 0.07;
   const topRail = 0.08;
   const bottomRail = 0.14;
   const paneW = Math.max(0.1, width - stile * 2);
   const paneH = Math.max(0.2, height - topRail - bottomRail);
-  const pane = new THREE.Mesh(new THREE.BoxGeometry(paneW, paneH, Math.max(0.02, thickness * 0.35)), glassMat);
+  const pane = makeUnitBox(geo, paneW, paneH, Math.max(0.02, thickness * 0.35), glassMat);
   pane.position.y = bottomRail + paneH * 0.5;
   leaf.add(pane);
 
-  const top = new THREE.Mesh(new THREE.BoxGeometry(width, topRail, thickness), frameMat);
+  const top = makeUnitBox(geo, width, topRail, thickness, frameMat);
   top.position.y = height - topRail * 0.5;
-  const bot = new THREE.Mesh(new THREE.BoxGeometry(width, bottomRail, thickness), frameMat);
+  const bot = makeUnitBox(geo, width, bottomRail, thickness, frameMat);
   bot.position.y = bottomRail * 0.5;
-  const left = new THREE.Mesh(new THREE.BoxGeometry(stile, height, thickness), frameMat);
+  const left = makeUnitBox(geo, stile, height, thickness, frameMat);
   left.position.set(-width * 0.5 + stile * 0.5, height * 0.5, 0);
-  const right = new THREE.Mesh(new THREE.BoxGeometry(stile, height, thickness), frameMat);
+  const right = makeUnitBox(geo, stile, height, thickness, frameMat);
   right.position.set(width * 0.5 - stile * 0.5, height * 0.5, 0);
   leaf.add(top, bot, left, right);
 
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(paneW * 0.84, 0.045, thickness + 0.06), steelMat);
+  const bar = makeUnitBox(geo, paneW * 0.84, 0.045, thickness + 0.06, steelMat);
   bar.position.y = DOOR_VIEW.handleY;
   leaf.add(bar);
 
   if (handleSide !== 0) {
-    const pull = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.32, thickness + 0.08), steelMat);
+    const pull = makeUnitBox(geo, 0.032, 0.32, thickness + 0.08, steelMat);
     pull.position.set(handleSide * (width * 0.5 - 0.13), DOOR_VIEW.handleY, 0);
     leaf.add(pull);
   }
   return leaf;
 }
 
-function makeShutterLeaf(def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
+function makeShutterLeaf(geo: THREE.BoxGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
   const leaf = new THREE.Group();
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(def.width, def.height, def.thickness * 0.85), bodyMat);
+  const panel = makeUnitBox(geo, def.width, def.height, def.thickness * 0.85, bodyMat);
   panel.position.y = -def.height * 0.5;
   leaf.add(panel);
 
   const slats = Math.max(4, Math.min(10, Math.round(def.height / 0.35)));
   for (let i = 1; i < slats; i++) {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(def.width + 0.02, 0.024, def.thickness * 1.05), trimMat);
+    const rib = makeUnitBox(geo, def.width + 0.02, 0.024, def.thickness * 1.05, trimMat);
     rib.position.y = -def.height * (i / slats);
     leaf.add(rib);
   }
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(def.width + 0.04, 0.09, def.thickness * 1.2), trimMat);
+  const foot = makeUnitBox(geo, def.width + 0.04, 0.09, def.thickness * 1.2, trimMat);
   foot.position.y = -def.height + 0.045;
   leaf.add(foot);
   return leaf;
@@ -120,6 +126,7 @@ export function buildDoorViews(
 ): DoorViews {
   const group = new THREE.Group();
   group.name = 'Interactive building doors';
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const materials = new Map<string, THREE.Material>();
   const getMat = (key: string, make: () => THREE.Material): THREE.Material => {
     const existing = materials.get(key);
@@ -148,13 +155,13 @@ export function buildDoorViews(
     const sf = def.storefrontId ? byStorefrontId.get(def.storefrontId) : undefined;
 
     if (def.kind === 'elevator') {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(def.width + 0.16, def.height + 0.1, def.thickness), trimMat);
+      const frame = makeUnitBox(boxGeo, def.width + 0.16, def.height + 0.1, def.thickness, trimMat);
       frame.position.set(0, def.height * 0.5, -0.05);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(def.width, def.height, def.thickness * 0.7), steelMat);
+      const panel = makeUnitBox(boxGeo, def.width, def.height, def.thickness * 0.7, steelMat);
       panel.position.set(0, def.height * 0.5, 0);
-      const buttonBox = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.05), trimMat);
+      const buttonBox = makeUnitBox(boxGeo, 0.14, 0.24, 0.05, trimMat);
       buttonBox.position.set(def.width * 0.5 + 0.18, 1.18, 0.05);
-      const callLed = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.06), getMat('elev-led', () => interiorSurface(0x64f0b4, 0.2, 0, 0x64f0b4, 1.1)));
+      const callLed = makeUnitBox(boxGeo, 0.05, 0.05, 0.06, getMat('elev-led', () => interiorSurface(0x64f0b4, 0.2, 0, 0x64f0b4, 1.1)));
       callLed.position.set(def.width * 0.5 + 0.18, 1.18, 0.06);
       root.add(frame, panel, buttonBox, callLed);
       group.add(root);
@@ -163,9 +170,9 @@ export function buildDoorViews(
     }
 
     if (def.kind === 'rollup') {
-      const drum = new THREE.Mesh(new THREE.BoxGeometry(def.width + 0.2, 0.34, 0.32), trimMat);
+      const drum = makeUnitBox(boxGeo, def.width + 0.2, 0.34, 0.32, trimMat);
       drum.position.set(0, def.height + 0.14, -0.04);
-      const shutterLeaf = makeShutterLeaf(def, bodyMat, trimMat);
+      const shutterLeaf = makeShutterLeaf(boxGeo, def, bodyMat, trimMat);
       shutterLeaf.position.set(0, def.height, 0);
       root.add(drum, shutterLeaf);
       group.add(root);
@@ -176,15 +183,15 @@ export function buildDoorViews(
     if (def.kind === 'sliding') {
       if (def.doubleLeaf) {
         const w = def.width * 0.5;
-        const leftLeaf = makeGlassLeaf(w, def.height, def.thickness, trimMat, glassMat, steelMat, 1);
-        const rightLeaf = makeGlassLeaf(w, def.height, def.thickness, trimMat, glassMat, steelMat, -1);
+        const leftLeaf = makeGlassLeaf(boxGeo, w, def.height, def.thickness, trimMat, glassMat, steelMat, 1);
+        const rightLeaf = makeGlassLeaf(boxGeo, w, def.height, def.thickness, trimMat, glassMat, steelMat, -1);
         leftLeaf.position.x = -w * 0.5;
         rightLeaf.position.x = w * 0.5;
         root.add(leftLeaf, rightLeaf);
         group.add(root);
         bindings.push({ def, root, leftLeaf, rightLeaf, storefront: sf, lastOpen: -1, lastBroken: false });
       } else {
-        const leftLeaf = makeGlassLeaf(def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
+        const leftLeaf = makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
         root.add(leftLeaf);
         group.add(root);
         bindings.push({ def, root, leftLeaf, storefront: sf, lastOpen: -1, lastBroken: false });
@@ -196,8 +203,8 @@ export function buildDoorViews(
     const hingeX = def.hingeSide * def.width * 0.5;
     pivot.position.set(hingeX, 0, 0);
     const leaf = def.style === 'glass'
-      ? makeGlassLeaf(def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide)
-      : makeWoodLeaf(def, bodyMat, trimMat, glassMat, brassMat);
+      ? makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide)
+      : makeWoodLeaf(boxGeo, def, bodyMat, trimMat, glassMat, brassMat);
     leaf.position.x = -hingeX;
     pivot.add(leaf);
     root.add(pivot);
@@ -241,9 +248,7 @@ export function buildDoorViews(
       }
     },
     dispose() {
-      group.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-      });
+      boxGeo.dispose();
       for (const mat of materials.values()) mat.dispose();
     },
   };

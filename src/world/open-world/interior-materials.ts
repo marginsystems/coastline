@@ -155,7 +155,7 @@ export function interiorSurface(
     emissiveIntensity,
   }));
 
-  material.customProgramCacheKey = () => `interior-lightmass-${cool}-${mode}`;
+  material.customProgramCacheKey = () => 'interior-lightmass';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uIntLightmass = { value: bundle.texture };
     shader.uniforms.uIntHasAtlas = bundle.hasAtlas;

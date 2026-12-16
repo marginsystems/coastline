@@ -56,7 +56,6 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
     const light = new THREE.PointLight(0xffe4b8, 0, RIG.lightDistance, RIG.lightDecay);
     light.name = `Interior point light ${i}`;
     light.castShadow = false;
-    light.visible = false;
     group.add(light);
     lights.push(light);
   }
@@ -113,7 +112,6 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
           light.intensity += (0 - light.intensity) * RIG.intensityLerp;
           if (light.intensity < 0.02) {
             light.intensity = 0;
-            light.visible = false;
           }
           continue;
         }
@@ -141,9 +139,6 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
         light.intensity += (targetIntensity - light.intensity) * RIG.intensityLerp;
         if (light.intensity < 0.02) {
           light.intensity = 0;
-          light.visible = false;
-        } else {
-          light.visible = true;
         }
       }
     },

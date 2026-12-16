@@ -220,6 +220,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   let lastDoorZ = Infinity;
   let lastDoorVersion = -1;
   const nearDoors: ManagedDoorEntry[] = [];
+  const nearOpens: number[] = [];
 
   const updateDoors = (x: number, z: number): void => {
     const moved = (x - lastDoorX) ** 2 + (z - lastDoorZ) ** 2 > SHOP_INTERIOR_VIEW.refreshMetres ** 2;
@@ -229,9 +230,27 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       lastDoorX = x;
       lastDoorZ = z;
       nearDoors.length = 0;
+      nearOpens.length = 0;
       const r2 = SHOP_INTERIOR_VIEW.doorReach ** 2;
       for (const entry of doors) {
-        if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) nearDoors.push(entry);
+        if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) {
+          nearDoors.push(entry);
+          nearOpens.push(-1);
+        }
+      }
+    } else {
+      let anyChanged = false;
+      for (let i = 0; i < nearDoors.length; i++) {
+        const entry = nearDoors[i];
+        if (!entry) continue;
+        if ((world.doors.states[entry.def.id]?.open ?? 0) !== nearOpens[i]) {
+          anyChanged = true;
+          break;
+        }
+      }
+      if (!anyChanged) {
+        lastDoorVersion = world.doors.version;
+        return;
       }
     }
     lastDoorVersion = world.doors.version;
@@ -251,8 +270,12 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       frameCount++;
     };
 
-    for (const { def, isLobby } of nearDoors) {
+    for (let i = 0; i < nearDoors.length; i++) {
+      const entry = nearDoors[i];
+      if (!entry) continue;
+      const { def, isLobby } = entry;
       const open = world.doors.states[def.id]?.open ?? 0;
+      nearOpens[i] = open;
       const eased = smoothstep(0, 1, open);
       const frameColor = isLobby ? SHOP_INTERIOR_VIEW.lobbyFrameColor : SHOP_INTERIOR_VIEW.frameColor;
 

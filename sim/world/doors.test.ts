@@ -46,6 +46,10 @@ test('hinged, sliding, and rollup doors block when closed and clear doorway when
 
   assert.ok(blockedByDoors(registry, 40, 0.1, 0, 0.35, 1.78));
   assert.equal(toggleDoor(registry, 2), true);
+  assert.equal(registry.activeIds.has(2), true);
+  assert.equal(registry.touchedIds.has(2), true);
   for (let i = 0; i < 40; i++) stepDoors(registry, 1 / 60);
   assert.equal(blockedByDoors(registry, 40, 0.1, 0, 0.35, 1.78), null);
+  assert.equal(registry.activeIds.size, 0);
+  assert.equal(stepDoors(registry, 1 / 60), false);
 });

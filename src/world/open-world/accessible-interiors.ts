@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { buildDoorViews } from './door-views.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
@@ -34,7 +35,13 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     ...offices.lamps,
     ...residences.lamps,
   ]);
-  group.add(doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, props.group, lights.group);
+  const geometryGroups = [doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, props.group];
+  for (const part of geometryGroups) {
+    part.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) obj.layers.set(UNREFLECTED_LAYER);
+    });
+  }
+  group.add(...geometryGroups, lights.group);
   return {
     group,
     update(x, z, y = 0) {

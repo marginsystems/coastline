@@ -73,6 +73,25 @@ export function doorRoute(start: StepPoint, door: StepPoint, car: Vehicle, cars:
 export function guidedRoute(start: StepPoint, door: StepPoint, nodes: StepPoint[], clear: (a: StepPoint, b: StepPoint) => boolean): StepPoint[] | null {
   const frontier = [{ point: start, path: [] as StepPoint[], dist: 0 }];
   const seen = new Set<StepPoint>();
+  const best = new Map<StepPoint, number>([[start, 0]]);
+  const ids = new Map<StepPoint, number>([[start, 0]]);
+  for (let i = 0; i < nodes.length; i++) {
+    const pt = nodes[i];
+    if (pt && !ids.has(pt)) ids.set(pt, ids.size);
+  }
+  const edgeCache = new Map<number, boolean>();
+  const stride = ids.size + 1;
+  const isClear = (a: StepPoint, b: StepPoint): boolean => {
+    const ia = ids.get(a);
+    const ib = ids.get(b);
+    if (ia === undefined || ib === undefined) return clear(a, b);
+    const key = ia * stride + ib;
+    const cached = edgeCache.get(key);
+    if (cached !== undefined) return cached;
+    const ok = clear(a, b);
+    edgeCache.set(key, ok);
+    return ok;
+  };
   while (frontier.length) {
     frontier.sort((a, b) => a.dist + span(a.point, door) - b.dist - span(b.point, door));
     const next = frontier.shift();
@@ -100,8 +119,12 @@ export function guidedRoute(start: StepPoint, door: StepPoint, nodes: StepPoint[
     }
     seen.add(next.point);
     for (const point of nodes) {
-      if (!seen.has(point) && clear(next.point, point)) {
-        frontier.push({ point, path: [...next.path, point], dist: next.dist + span(next.point, point) });
+      if (seen.has(point)) continue;
+      const candidateDist = next.dist + span(next.point, point);
+      if (candidateDist >= (best.get(point) ?? Infinity)) continue;
+      if (isClear(next.point, point)) {
+        best.set(point, candidateDist);
+        frontier.push({ point, path: [...next.path, point], dist: candidateDist });
       }
     }
   }

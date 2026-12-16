@@ -520,6 +520,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
   let lastDoorZ = Infinity;
   let lastDoorVersion = -1;
   const nearDoors: HouseDoorEntry[] = [];
+  const nearOpens: number[] = [];
 
   const updateDoors = (x: number, z: number): void => {
     const moved = (x - lastDoorX) ** 2 + (z - lastDoorZ) ** 2 > RES_VIEW.refreshMetres ** 2;
@@ -529,9 +530,27 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       lastDoorX = x;
       lastDoorZ = z;
       nearDoors.length = 0;
+      nearOpens.length = 0;
       const r2 = (RES_VIEW.doorReach + RES_VIEW.refreshMetres) ** 2;
       for (const entry of doorEntries) {
-        if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) nearDoors.push(entry);
+        if ((entry.def.x - x) ** 2 + (entry.def.z - z) ** 2 < r2) {
+          nearDoors.push(entry);
+          nearOpens.push(-1);
+        }
+      }
+    } else {
+      let anyChanged = false;
+      for (let i = 0; i < nearDoors.length; i++) {
+        const entry = nearDoors[i];
+        if (!entry) continue;
+        if ((world.doors.states[entry.def.id]?.open ?? 0) !== nearOpens[i]) {
+          anyChanged = true;
+          break;
+        }
+      }
+      if (!anyChanged) {
+        lastDoorVersion = world.doors.version;
+        return;
       }
     }
     lastDoorVersion = world.doors.version;
@@ -540,8 +559,12 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
     let trimCount = 0;
     let glassCount = 0;
 
-    for (const { def, bodyColor, trimColor, hasWindow } of nearDoors) {
+    for (let i = 0; i < nearDoors.length; i++) {
+      const entry = nearDoors[i];
+      if (!entry) continue;
+      const { def, bodyColor, trimColor, hasWindow } = entry;
       const open = world.doors.states[def.id]?.open ?? 0;
+      nearOpens[i] = open;
       const eased = smoothstep(0, 1, open);
 
       if (def.kind === 'rollup') {

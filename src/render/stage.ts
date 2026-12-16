@@ -25,6 +25,26 @@ import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
 import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
+import {
+  collectCompileTargets,
+  collectCompileTextures,
+  collectShadowTargets,
+  compileMaterialKey,
+  kickScopedCompile,
+  makeShadowDepthMaterial,
+  type ScopedCompileRenderer,
+  type ShadowCompileTarget,
+} from './stage-compile.ts';
+
+export {
+  collectCompileTargets,
+  collectCompileTextures,
+  collectShadowTargets,
+  compileMaterialKey,
+  kickScopedCompile,
+  type ScopedCompileRenderer,
+  type ShadowCompileTarget,
+};
 
 export const RENDER = {
   exposure: 1.15,
@@ -133,121 +153,6 @@ export interface Stage {
   detailViewportSize(): { width: number; height: number };
   drawnSize(): { width: number; height: number };
   render(deltaSeconds: number): void;
-}
-
-const shaderSourceIds = new Map<string, number>();
-
-function shaderVariantId(material: THREE.Material): string {
-  if (!(material instanceof THREE.ShaderMaterial)) return '';
-  const source = `${material.vertexShader}\0${material.fragmentShader}`;
-  let id = shaderSourceIds.get(source);
-  if (id === undefined) {
-    id = shaderSourceIds.size + 1;
-    shaderSourceIds.set(source, id);
-  }
-  return `sh${id}`;
-}
-
-export function compileMaterialKey(material: THREE.Material, object: THREE.Mesh): string {
-  const has = (k: string): string => (Reflect.get(material, k) ? '1' : '0');
-  const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
-  const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-  const geoFlags = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}${object.geometry.hasAttribute('tangent') ? '1' : '0'}`;
-  const fog = Reflect.get(material, 'fog') === false ? '0' : '1';
-  return `${material.type}:${shaderVariantId(material)}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:m${morphs}:gf${geoFlags}:fg${fog}:${material.toneMapped ? '1' : '0'}${material.depthWrite ? '1' : '0'}${has('wireframe')}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('bumpMap')}${has('displacementMap')}${has('lightMap')}${has('clearcoatMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
-}
-
-export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
-  const seen = new Set<string>();
-  const targets: THREE.Mesh[] = [];
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const mats = Array.isArray(object.material) ? object.material : [object.material];
-    const key = mats.map((m) => compileMaterialKey(m, object)).join('|');
-    if (seen.has(key)) return;
-    seen.add(key);
-    targets.push(object);
-  });
-  return targets;
-}
-
-export interface ShadowCompileTarget {
-  readonly mesh: THREE.Mesh;
-  readonly material: THREE.Material;
-}
-
-function shadowMaterialSide(side: THREE.Side): THREE.Side {
-  if (side === THREE.FrontSide) return THREE.BackSide;
-  if (side === THREE.BackSide) return THREE.FrontSide;
-  return THREE.DoubleSide;
-}
-
-export function collectShadowTargets(root: THREE.Object3D): ShadowCompileTarget[] {
-  const seen = new Set<string>();
-  const targets: ShadowCompileTarget[] = [];
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.castShadow) return;
-    const mats = Array.isArray(object.material) ? object.material : [object.material];
-    const inst = object instanceof THREE.InstancedMesh ? (object.instanceColor ? 'ic' : 'ip') : object instanceof THREE.SkinnedMesh ? 'k' : 's';
-    const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-    const geoColor = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}`;
-    for (const mat of mats) {
-      const side = mat.shadowSide !== null ? mat.shadowSide : shadowMaterialSide(mat.side);
-      const alphaTest = mat.alphaToCoverage ? 0.5 : mat.alphaTest;
-      const map: unknown = Reflect.get(mat, 'map');
-      const alphaMap: unknown = Reflect.get(mat, 'alphaMap');
-      const hasMap = map instanceof THREE.Texture ? `1c${map.channel}` : '0';
-      const hasAlpha = alphaMap instanceof THREE.Texture ? `1c${alphaMap.channel}` : '0';
-      const hasDisp = Boolean(Reflect.get(mat, 'displacementMap')) && Number(Reflect.get(mat, 'displacementScale') ?? 0) !== 0 ? '1' : '0';
-      const custom = object.customDepthMaterial;
-      const key = `${inst}:m${morphs}:gc${geoColor}:sd${side}:wf${Reflect.get(mat, 'wireframe') ? '1' : '0'}:at${alphaTest > 0 ? '1' : '0'}:mp${hasMap}:am${hasAlpha}:dm${hasDisp}:rs${object.receiveShadow ? '1' : '0'}:cd${custom ? custom.customProgramCacheKey() : ''}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      targets.push({ mesh: object, material: mat });
-    }
-  });
-  return targets;
-}
-
-function makeShadowDepthMaterial(mesh: THREE.Mesh, material: THREE.Material): { material: THREE.Material; owned: boolean } {
-  if (mesh.customDepthMaterial) return { material: mesh.customDepthMaterial, owned: false };
-  const alphaTest = material.alphaToCoverage ? 0.5 : material.alphaTest;
-  const depth = new THREE.MeshDepthMaterial();
-  depth.side = material.shadowSide !== null ? material.shadowSide : shadowMaterialSide(material.side);
-  depth.wireframe = Boolean(Reflect.get(material, 'wireframe'));
-  depth.alphaTest = alphaTest;
-  const map: unknown = Reflect.get(material, 'map');
-  const alphaMap: unknown = Reflect.get(material, 'alphaMap');
-  if (map instanceof THREE.Texture) depth.map = map;
-  if (alphaMap instanceof THREE.Texture) depth.alphaMap = alphaMap;
-  const disp: unknown = Reflect.get(material, 'displacementMap');
-  if (disp instanceof THREE.Texture) {
-    depth.displacementMap = disp;
-    depth.displacementScale = Number(Reflect.get(material, 'displacementScale') ?? 1);
-    depth.displacementBias = Number(Reflect.get(material, 'displacementBias') ?? 0);
-  }
-  return { material: depth, owned: true };
-}
-
-export function collectCompileTextures(root: THREE.Object3D): THREE.Texture[] {
-  const seen = new Set<THREE.Texture>();
-  const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'lightMap', 'clearcoatMap'] as const;
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const mats = Array.isArray(object.material) ? object.material : [object.material];
-    for (const mat of mats) {
-      for (const k of keys) {
-        const value: unknown = Reflect.get(mat, k);
-        if (value instanceof THREE.Texture) seen.add(value);
-      }
-      if (mat instanceof THREE.ShaderMaterial) {
-        for (const uniform of Object.values(mat.uniforms)) {
-          if (uniform && uniform.value instanceof THREE.Texture) seen.add(uniform.value);
-        }
-      }
-    }
-  });
-  return [...seen];
 }
 
 class FusedBloomPass extends UnrealBloomPass {
@@ -408,6 +313,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let dropSeconds = 0;
   let motionEffects = true;
   let lightsStale = false;
+  let compileChain: Promise<void> = Promise.resolve();
   const noLights = new THREE.Object3D();
 
   const setLensUniform = (name: string, value: number): void => {
@@ -505,75 +411,39 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setExposure(exposure) { renderer.toneMappingExposure = exposure; },
     setSaturation(saturation) { setLensUniform(LENS_SATURATION, saturation); },
     applyTier,
-    async compile(object) {
-      steadyShadows.steady(object);
-      const hidden: THREE.Object3D[] = [];
-      const zeroCount: THREE.InstancedMesh[] = [];
-      const reveal = (node: THREE.Object3D): void => {
-        let cur: THREE.Object3D | null = node;
-        while (cur) {
-          if (!cur.visible) {
-            cur.visible = true;
-            hidden.push(cur);
+    compile(object) {
+      const run = async (): Promise<void> => {
+        steadyShadows.steady(object);
+        const beforePrograms = new Set<THREE.WebGLProgram>(renderer.info.programs ?? []);
+        const compiles: Promise<unknown>[] = [];
+        const ownedDepthMaterials: THREE.Material[] = [];
+        try {
+          kickScopedCompile(
+            renderer, scene, camera, object, scenePass.target, composer.writeBuffer, noLights,
+            compiles, ownedDepthMaterials,
+          );
+          lightsStale = false;
+          await Promise.all(compiles);
+          holdPrograms(renderer);
+          const pending = new Set<THREE.WebGLProgram>((renderer.info.programs ?? []).filter((p) => !beforePrograms.has(p)));
+          let polls = 0;
+          while (pending.size > 0 && polls < RENDER.compileMaxPolls) {
+            polls += 1;
+            for (const program of pending) {
+              if (!programReady(program)) continue;
+              program.getUniforms();
+              pending.delete(program);
+            }
+            if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
           }
-          cur = cur.parent;
-        }
-        if (node instanceof THREE.InstancedMesh && node.count === 0) {
-          node.count = 1;
-          zeroCount.push(node);
+        } finally {
+          await Promise.allSettled(compiles);
+          for (const mat of ownedDepthMaterials) mat.dispose();
         }
       };
-      object.traverse(reveal);
-      const beforePrograms = new Set<THREE.WebGLProgram>(renderer.info.programs ?? []);
-      const shadowTargets = collectShadowTargets(object);
-      const ownedDepthMaterials: THREE.Material[] = [];
-      const previous = renderer.getRenderTarget();
-      try {
-        renderer.setRenderTarget(scenePass.target);
-        const compiled = renderer.compileAsync(object, camera, scene);
-        renderer.setRenderTarget(previous);
-        await compiled;
-        const view = new THREE.Group();
-        const savedFog = scene.fog;
-        for (const entry of shadowTargets) {
-          const { mesh, material } = entry;
-          const { material: depthMat, owned } = makeShadowDepthMaterial(mesh, material);
-          if (owned) ownedDepthMaterials.push(depthMat);
-          const originalMaterial = mesh.material;
-          try {
-            scene.fog = null;
-            mesh.material = depthMat;
-            renderer.setRenderTarget(composer.writeBuffer);
-            view.children.push(mesh);
-            const shadowCompiled = renderer.compileAsync(view, camera, scene);
-            renderer.setRenderTarget(previous);
-            await shadowCompiled;
-          } finally {
-            view.children.length = 0;
-            mesh.material = originalMaterial;
-            scene.fog = savedFog;
-          }
-        }
-        await renderer.compileAsync(noLights, camera, scene);
-        lightsStale = false;
-        holdPrograms(renderer);
-        const pending = new Set<THREE.WebGLProgram>((renderer.info.programs ?? []).filter((p) => !beforePrograms.has(p)));
-        let polls = 0;
-        while (pending.size > 0 && polls < RENDER.compileMaxPolls) {
-          polls += 1;
-          for (const program of pending) {
-            if (!programReady(program)) continue;
-            program.getUniforms();
-            pending.delete(program);
-          }
-          if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
-        }
-      } finally {
-        renderer.setRenderTarget(previous);
-        for (const mat of ownedDepthMaterials) mat.dispose();
-        for (const inst of zeroCount) inst.count = 0;
-        for (const obj of hidden) obj.visible = false;
-      }
+      const next = compileChain.then(run, run);
+      compileChain = next.catch(() => undefined);
+      return next;
     },
     async compileInSlices(root, yieldStep, onSlice) {
       steadyShadows.steady(root);

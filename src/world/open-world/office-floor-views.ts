@@ -461,6 +461,7 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
   let lastDoorZ = Infinity;
   let lastDoorVersion = -1;
   const nearDoors: DoorDef[] = [];
+  const nearOpens: number[] = [];
 
   const updateDoors = (x: number, z: number): void => {
     const moved = (x - lastDoorX) ** 2 + (z - lastDoorZ) ** 2 > OFFICE_VIEW.refreshMetres ** 2;
@@ -470,9 +471,27 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
       lastDoorX = x;
       lastDoorZ = z;
       nearDoors.length = 0;
+      nearOpens.length = 0;
       const r2 = OFFICE_VIEW.doorReach ** 2;
       for (const def of officeDoors) {
-        if ((def.x - x) ** 2 + (def.z - z) ** 2 < r2) nearDoors.push(def);
+        if ((def.x - x) ** 2 + (def.z - z) ** 2 < r2) {
+          nearDoors.push(def);
+          nearOpens.push(-1);
+        }
+      }
+    } else {
+      let anyChanged = false;
+      for (let i = 0; i < nearDoors.length; i++) {
+        const def = nearDoors[i];
+        if (!def) continue;
+        if ((world.doors.states[def.id]?.open ?? 0) !== nearOpens[i]) {
+          anyChanged = true;
+          break;
+        }
+      }
+      if (!anyChanged) {
+        lastDoorVersion = world.doors.version;
+        return;
       }
     }
     lastDoorVersion = world.doors.version;
@@ -481,8 +500,11 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
     let trimCount = 0;
     let glassCount = 0;
 
-    for (const def of nearDoors) {
+    for (let i = 0; i < nearDoors.length; i++) {
+      const def = nearDoors[i];
+      if (!def) continue;
       const open = world.doors.states[def.id]?.open ?? 0;
+      nearOpens[i] = open;
       const angle = doorAngle(def, open);
       const hx = def.hingeSide * def.width * 0.5;
       const dx = -hx;

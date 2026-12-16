@@ -15,7 +15,7 @@ test('interiorSurface sets skipBuildingSun and compiles lightmass shader hooks s
   const cool = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'industrial');
   assert.equal(warm.userData.skipBuildingSun, true);
   assert.equal(cool.userData.skipBuildingSun, true);
-  assert.notEqual(warm.customProgramCacheKey(), cool.customProgramCacheKey());
+  assert.equal(warm.customProgramCacheKey(), cool.customProgramCacheKey());
 
   const compiled = compile(warm);
   for (const part of ['varying vec3 vIntWorld', 'vIntNorm = normalize']) {

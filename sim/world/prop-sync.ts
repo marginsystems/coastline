@@ -130,7 +130,7 @@ export function readPropStates(world: World): PropState[] {
     const state = entry.state();
     if (state) out.push(state);
   }
-  for (let i = 0; i < world.doors.defs.length; i++) {
+  for (const i of world.doors.touchedIds) {
     const def = world.doors.defs[i];
     const state = world.doors.states[i];
     if (!def || !state || def.kind === 'elevator' || state.revision <= 0) continue;
@@ -321,7 +321,7 @@ export function createPropTracker(world: World): PropTracker {
       seenDoors.set(i, doorStamp(state.revision, state.targetOpen));
     }
   }
-  let seenDoorVersion = world.doors.version;
+  let seenDoorRevisionVersion = world.doors.revisionVersion;
   return {
     changes() {
       const fresh: PropState[] = [];
@@ -336,9 +336,9 @@ export function createPropTracker(world: World): PropTracker {
         if (motion && !looseResting(motion)) local.add(motion);
         if (state) fresh.push(state);
       }
-      if (world.doors.version !== seenDoorVersion) {
-        seenDoorVersion = world.doors.version;
-        for (let i = 0; i < world.doors.defs.length; i++) {
+      if (world.doors.revisionVersion !== seenDoorRevisionVersion) {
+        seenDoorRevisionVersion = world.doors.revisionVersion;
+        for (const i of world.doors.touchedIds) {
           const def = world.doors.defs[i];
           const state = world.doors.states[i];
           if (!def || !state || def.kind === 'elevator' || state.revision <= 0) continue;
