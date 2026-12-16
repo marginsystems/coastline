@@ -685,7 +685,7 @@ async function boot(): Promise<void> {
 
     const axes = stage.camera.matrixWorld.elements;
     livingCity.stepAndDraw({ worldTime: atmo.worldTime, daylight, elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
-    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, elapsed, stage.camera, exhaustOffer, (offer) => { openWorld.visitors(focusX, focusZ, elapsed, tier.treeDetailMetres, offer); livingCity.offerWalkers(offer, focusX, focusZ); });
+    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, elapsed, stage.camera, exhaustOffer, (offer) => { livingCity.offerWalkers(offer, focusX, focusZ); });
     const gull = openWorld.gullCall(elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });

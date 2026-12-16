@@ -2,15 +2,13 @@ import { onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
-import { LATIGO_FRONTAGE, LATIGO_VISITORS, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
-import { lerp } from '../../../sim/math.ts';
+import { LATIGO_FRONTAGE, openingFrontPoint, type OpeningLot } from '../../../sim/world/latigo-opening.ts';
 import { nearestRoad, roadPointAt, roadSample } from '../../../sim/world/roads.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
 import { latigoParking } from './latigo-parking.ts';
 import { surfaceMaps } from '../surfaces.ts';
-import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { COFFEE_LIGHT_LAYOUT, COFFEE_PARKING } from './latigo-coffee-layout.ts';
 import { coffeeAmbientBake } from './latigo-coffee-light.ts';
 import { roofGeometry, type Roof } from './town-architecture.ts';
@@ -20,8 +18,6 @@ const FRONTAGE = {
   reach: 240,
   roomReach: 56,
   roomShare: 0.43,
-  nearVisitorReach: 80,
-  lowVisitorReach: 53,
   roofEave: 0.48,
   access: { roadReach: 28, shoulder: 1.22, vergeY: 0.017, mouthFlare: 0.58 },
   sign: { width: 512, height: 128, title: 55, subhead: 20, baseline: 65, subheadAt: 105, maxText: 480 },
@@ -296,10 +292,8 @@ export function buildLatigoFrontage(world: World) {
     if (parkingMouth) group.add(parkingMouth);
     return { lot, building, near, far, path, parkingMouth };
   });
-  const customers = entries.flatMap(({ lot }) => LATIGO_VISITORS.filter(({ use }) => use === lot.use).map((visitor) => ({ lot, visitor })));
-  const pose: CoastalPose = { x: 0, y: LATIGO_FRONTAGE.slabY, z: 0, yaw: 0, stride: 0, walking: false, waiting: false };
   return {
-    group, overlays, maxVisitors: customers.length,
+    group, overlays,
     update(x: number, z: number, detail: number) {
       parking.update();
       for (const { lot, building, near, far, path, parkingMouth } of entries) {
@@ -309,29 +303,6 @@ export function buildLatigoFrontage(world: World) {
         if (parkingMouth) parkingMouth.visible = building.visible;
         near.visible = distance < Math.min(FRONTAGE.roomReach, detail * FRONTAGE.roomShare);
         far.visible = !near.visible;
-      }
-    },
-    visit(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor, offset: number) {
-      const reach = detail >= 70 ? FRONTAGE.nearVisitorReach : FRONTAGE.lowVisitorReach;
-      for (const [key, { lot, visitor }] of customers.entries()) {
-        if ((lot.x - x) ** 2 + (lot.z - z) ** 2 > reach ** 2) continue;
-        const [u, depth] = visitor.from, [toU, toDepth] = visitor.to;
-        const stride = Math.hypot(toU - u, toDepth - depth);
-        const walk = stride / visitor.pace;
-        const leg = walk + visitor.dwell;
-        const time = (seconds + visitor.phase) % (2 * leg);
-        const returning = time >= leg;
-        const phase = time % leg;
-        const fraction = Math.min(phase / walk, 1);
-        const t = returning ? 1 - fraction : fraction;
-        const point = openingFrontPoint(lot, lerp(u, toU, t), lerp(depth, toDepth, t));
-        pose.x = point.x;
-        pose.z = point.z;
-        pose.yaw = Math.atan2(toDepth - depth, u - toU) + (returning ? Math.PI : 0);
-        pose.stride = fraction * stride;
-        pose.walking = phase < walk;
-        pose.waiting = !pose.walking;
-        offer(pose, visitor.seed, 'street', key + offset);
       }
     },
   };

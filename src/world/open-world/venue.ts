@@ -34,7 +34,6 @@ import type { Venue, VenueInfo } from '../venue.ts';
 import { buildCoastalLife, type GullCall } from './coastal-life.ts';
 import { hasCourt } from './garden-path.ts';
 import { gardenTrail } from './garden-trail.ts';
-import { buildCoastalPeople, strollingWeather, type CoastalVisitor } from './coastal-people.ts';
 import { buildResidences } from './residences.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
@@ -562,7 +561,6 @@ export interface OpenWorldVenue {
   setParkedCarFilter?(predicate: ((lotIndex: number) => boolean) | null): void;
   refreshParkedCars?(x: number, z: number): void;
   daylight(): number;
-  visitors(x: number, z: number, seconds: number, detail: number, offer: CoastalVisitor): void;
   gullCall(seconds: number, x: number, z: number, rightX: number, rightZ: number): GullCall | null;
 }
 
@@ -591,7 +589,6 @@ export interface BuiltParts {
   readonly streets: ReturnType<typeof buildTownStreets>;
   readonly lamps: ReturnType<typeof buildLamps>;
   readonly hydrants: ReturnType<typeof buildHydrants>;
-  readonly coastPeople: ReturnType<typeof buildCoastalPeople>;
   readonly coastLife: ReturnType<typeof buildCoastalLife>;
   readonly activity: TownActivity;
   readonly ranges: ReturnType<typeof buildDistantRanges>;
@@ -616,7 +613,7 @@ export interface BuiltParts {
 export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWorldVenue {
   const {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
-    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife,
     activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
@@ -711,7 +708,6 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     shatterInteriorGlass: (x, y, z, yaw, width, height, nx, nz) => interiors.spawnGlassShatter(x, y, z, yaw, width, height, nx, nz),
-    visitors() {},
     daylight: () => lightingDay,
     gullCall: (seconds, x, z, rightX, rightZ) => coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain),
     weather(seconds, forcedRain, sunset = 0, night = 0, minuteOfDay?: number, isWeekday = true) {
@@ -724,7 +720,6 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       }
       const sunsetMix = Math.max(0, Math.min(1, sunset));
       lightingDay = atmosphere.day * (1 - sunsetMix * (minuteOfDay !== undefined ? 0.35 : 0.66));
-      activity.setStrolling(strollingWeather(lightingDay, atmosphere.rain));
       sky.setTownWeather(atmosphere, sunsetMix);
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);
@@ -768,12 +763,11 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const streets = buildTownStreets(world, crossings, townBridge(world));
   const lamps = buildLamps(world);
   const hydrants = buildHydrants(world);
-  const coastPeople = buildCoastalPeople(world, [...buildings.balconies, ...storefronts.balconies]);
-  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel, []);
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false, legacyPedestrians: false });
+  const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel);
+  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false });
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
-    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastPeople, coastLife, activity,
+    buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife, activity,
     ranges: buildDistantRanges(sky.dome),
     fallenLogs: buildFallenLogs(world),
     grocery: buildGrocery(world),
