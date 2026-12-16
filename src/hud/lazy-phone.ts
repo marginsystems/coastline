@@ -19,6 +19,12 @@ export interface LazyPhoneOptions {
   ) => PhoneController>;
 }
 
+function isPhoneAvailable(sim: CoastlineSim, hud: RainlineHud, board: LobbyBoard): boolean {
+  const p = sim.primaryHuman().player;
+  const okMode = p.mode.kind === 'on-foot' || p.mode.kind === 'driving';
+  return sim.mode === 'freeroam' && okMode && p.alive && !p.ragdoll && !p.recovery && !p.swimming && !p.mantle && !hud.menu.isOpen && !board.open;
+}
+
 export function createLazyPhone(
   parent: HTMLElement,
   sim: CoastlineSim,
@@ -36,9 +42,10 @@ export function createLazyPhone(
   const load = options.load ?? (() => import('./phone.ts').then((m) => m.createPhone));
 
   const onBootstrapKey = (e: KeyboardEvent): void => {
-    if (loaded || e.repeat || e.code !== 'ArrowUp') return;
+    if (loaded || e.repeat || (e.code !== 'ArrowUp' && e.code !== 'KeyN')) return;
     if (typeof HTMLInputElement !== 'undefined' && e.target instanceof HTMLInputElement) return;
     if (typeof HTMLTextAreaElement !== 'undefined' && e.target instanceof HTMLTextAreaElement) return;
+    if (!isPhoneAvailable(sim, hud, board)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     pendingOpen = true;
