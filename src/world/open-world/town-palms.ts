@@ -254,9 +254,17 @@ export function buildTownPalms(world: World) {
       }
       mesh.count = count;
       mesh.visible = count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (mesh.visible) mesh.computeBoundingSphere();
+      if (count > 0) {
+        mesh.computeBoundingSphere();
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) {
+          mesh.instanceColor.clearUpdateRanges();
+          mesh.instanceColor.addUpdateRange(0, count * 3);
+          mesh.instanceColor.needsUpdate = true;
+        }
+      }
     }
   };
 
@@ -267,8 +275,9 @@ export function buildTownPalms(world: World) {
       applyPalmSurface(material, timeUniform, part.kind);
       const mesh = new THREE.InstancedMesh(part.geometry, material, spots.length);
       mesh.name = part.kind === 'crown' ? 'Malibu palm crowns' : part.kind === 'skirt' ? 'Malibu palm skirts' : 'Malibu palm trunks';
-      mesh.castShadow = true;
-      limitCanopyShadows(mesh, 'palm');
+      mesh.castShadow = part.kind !== 'skirt';
+      if (mesh.castShadow) limitCanopyShadows(mesh, 'palm');
+      else mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = palmWindDepthMaterial(timeUniform, part.kind, part.material.side);
       mesh.count = 0;

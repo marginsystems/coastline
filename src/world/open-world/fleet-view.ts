@@ -75,6 +75,20 @@ export const FLEET_LOOK = {
   lampCrush: 0.36,
   lampHeight: 0.68,
   lampEdgeShare: 0.68,
+  groundPoolLift: 0.035,
+  groundHeadForward: 2.9,
+  groundHeadWidthScale: 3.1,
+  groundHeadLength: 6.2,
+  groundHeadColour: [0.95, 0.88, 0.72] as readonly [number, number, number],
+  groundHeadNightOpacity: 0.34,
+  groundTailBack: 1.05,
+  groundTailWidthScale: 2.3,
+  groundTailLength: 2.3,
+  groundBrakeWidthScale: 3.1,
+  groundBrakeLength: 3.3,
+  groundTailColour: [0.72, 0.08, 0.04] as readonly [number, number, number],
+  groundBrakeColour: [1.0, 0.14, 0.06] as readonly [number, number, number],
+  groundTailNightOpacity: 0.36,
 } as const;
 
 export function decodeFleetFlags(flags: number): { readonly braking: boolean; readonly boosting: boolean } {
@@ -216,7 +230,8 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     const mesh = new THREE.InstancedMesh(geo, material, capacity);
     const isInterior = material.name === 'Interior' || material.name === 'Decal';
     if (isGlass) glass.push(mesh);
-    mesh.castShadow = !isGlass && !isInterior && !seeThrough;
+    const isShell = painted || FLEET_LOOK.paintMaterials.some((name) => name === material.name);
+    mesh.castShadow = !isGlass && !isInterior && !seeThrough && isShell;
     mesh.receiveShadow = !isGlass && !seeThrough;
     if (isGlass || isInterior) mesh.layers.set(UNREFLECTED_LAYER);
     if (mesh.castShadow) limitShadowTail(mesh, SHADOW_TAIL.prop);
@@ -332,6 +347,25 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     lightbarRig = { bar, lenses, strobes, halos, barY, barZ, lensY, lensHeight, lensSlots };
   }
   const heads = glow(capacity * 2), tails = glow(capacity * 2), boosts = glow(capacity * 2);
+  const groundQuad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const groundHeads = new THREE.InstancedMesh(
+    groundQuad,
+    new THREE.MeshBasicMaterial({ map: glowMap, color: 0xffffff, transparent: true, opacity: FLEET_LOOK.groundHeadNightOpacity * opacity, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact') }),
+    capacity,
+  );
+  groundHeads.frustumCulled = false;
+  groundHeads.count = 0;
+  groundHeads.layers.set(UNREFLECTED_LAYER);
+  groundHeads.setColorAt(0, UNTINTED);
+  const groundTails = new THREE.InstancedMesh(
+    groundQuad,
+    new THREE.MeshBasicMaterial({ map: glowMap, color: 0xffffff, transparent: true, opacity: FLEET_LOOK.groundTailNightOpacity * opacity, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact') }),
+    capacity,
+  );
+  groundTails.frustumCulled = false;
+  groundTails.count = 0;
+  groundTails.layers.set(UNREFLECTED_LAYER);
+  groundTails.setColorAt(0, UNTINTED);
   const shadows = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: FLEET_LOOK.shadowOpacity * opacity, depthWrite: false, ...groundOffset('contact') }),
@@ -340,7 +374,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   shadows.frustumCulled = false;
   shadows.count = 0;
   shadows.layers.set(UNREFLECTED_LAYER);
-  group.add(heads, tails, boosts, shadows);
+  group.add(heads, tails, boosts, groundHeads, groundTails, shadows);
   await options?.prepare?.(group).catch((error: unknown) => console.error(error));
 
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(1, 1, 1);
@@ -350,10 +384,13 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const brake = new THREE.Color().setRGB(...FLEET_LOOK.brakeColour), boost = new THREE.Color().setRGB(...FLEET_LOOK.boostColour);
   const lensRed = new THREE.Color().setRGB(...FLEET_LOOK.lensRed), lensBlue = new THREE.Color().setRGB(...FLEET_LOOK.lensBlue);
   const darkRed = new THREE.Color().setRGB(...FLEET_LOOK.lensDarkRed), darkBlue = new THREE.Color().setRGB(...FLEET_LOOK.lensDarkBlue);
+  const groundHeadTint = new THREE.Color().setRGB(...FLEET_LOOK.groundHeadColour);
+  const groundTailTint = new THREE.Color().setRGB(...FLEET_LOOK.groundTailColour);
+  const groundBrakeTint = new THREE.Color().setRGB(...FLEET_LOOK.groundBrakeColour);
   const glowColour = new THREE.Color(), origin = new THREE.Vector3(), barMatrix = new THREE.Matrix4(), lensMatrix = new THREE.Matrix4();
   const flat = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), yawOnly = new THREE.Quaternion(), shadowMatrix = new THREE.Matrix4();
   const lampMeshes: readonly THREE.InstancedMesh[] = [heads, tails];
-  const overlays: THREE.Object3D[] = lightbarRig ? [lightbarRig.lenses, lightbarRig.strobes, lightbarRig.halos, heads, tails, boosts, shadows] : [heads, tails, boosts, shadows];
+  const overlays: THREE.Object3D[] = lightbarRig ? [lightbarRig.lenses, lightbarRig.strobes, lightbarRig.halos, heads, tails, boosts, groundHeads, groundTails, shadows] : [heads, tails, boosts, groundHeads, groundTails, shadows];
   const selection = new FleetVisibility();
   const slots = new Uint32Array(capacity);
   const slotShadowDist = new Float64Array(capacity);
@@ -470,6 +507,25 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
             if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
           }
           shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
+          const sYaw = Math.sin(car.yaw), cYaw = Math.cos(car.yaw);
+          const noseDead = car.dim || car.charred || Boolean(car.structure && (car.structure.debris.nose || car.structure.crush.nose > FLEET_LOOK.lampCrush));
+          const tailDead = car.dim || car.charred || Boolean(car.structure && (car.structure.debris.tail || car.structure.crush.tail > FLEET_LOOK.lampCrush));
+          if (noseDead) {
+            groundHeads.setMatrixAt(i, shadowMatrix.makeScale(0, 0, 0));
+          } else {
+            const reach = front + FLEET_LOOK.groundHeadForward;
+            groundHeads.setMatrixAt(i, shadowMatrix.compose(position.set(car.x + sYaw * reach, car.y + FLEET_LOOK.groundPoolLift, car.z + cYaw * reach), yawOnly, scale.set(halfWidth * FLEET_LOOK.groundHeadWidthScale, 1, FLEET_LOOK.groundHeadLength)));
+            groundHeads.setColorAt(i, groundHeadTint);
+          }
+          if (tailDead) {
+            groundTails.setMatrixAt(i, shadowMatrix.makeScale(0, 0, 0));
+          } else {
+            const back = rear - FLEET_LOOK.groundTailBack;
+            const tw = halfWidth * (car.braking ? FLEET_LOOK.groundBrakeWidthScale : FLEET_LOOK.groundTailWidthScale);
+            const tl = car.braking ? FLEET_LOOK.groundBrakeLength : FLEET_LOOK.groundTailLength;
+            groundTails.setMatrixAt(i, shadowMatrix.compose(position.set(car.x + sYaw * back, car.y + FLEET_LOOK.groundPoolLift, car.z + cYaw * back), yawOnly, scale.set(tw, 1, tl)));
+            groundTails.setColorAt(i, car.braking ? groundBrakeTint : groundTailTint);
+          }
         }
         wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, bodyPitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll, car.steer);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
@@ -616,6 +672,14 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       }
       shadows.count = shown;
       if (bodyDirty && shown > 0) uploadRange(shadows.instanceMatrix, shown);
+      groundHeads.count = shown;
+      groundTails.count = shown;
+      if (bodyDirty && shown > 0) {
+        uploadRange(groundHeads.instanceMatrix, shown);
+        if (groundHeads.instanceColor) uploadRange(groundHeads.instanceColor, shown);
+        uploadRange(groundTails.instanceMatrix, shown);
+        if (groundTails.instanceColor) uploadRange(groundTails.instanceColor, shown);
+      }
       previousShown = shown;
       showFilled();
     },
@@ -623,6 +687,9 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       for (const [mesh, share] of [[heads, FLEET_LOOK.headDayShare], [tails, FLEET_LOOK.tailDayShare]] as const) {
         if (mesh.material instanceof THREE.MeshBasicMaterial) mesh.material.color.setScalar(headlightShare(day, share));
       }
+      const nightPool = Math.max(0.06, Math.min(1, 1 - day * 1.15));
+      if (groundHeads.material instanceof THREE.MeshBasicMaterial) groundHeads.material.opacity = FLEET_LOOK.groundHeadNightOpacity * opacity * nightPool;
+      if (groundTails.material instanceof THREE.MeshBasicMaterial) groundTails.material.opacity = FLEET_LOOK.groundTailNightOpacity * opacity * nightPool;
     },
     dispose() {
       const disposedMaterials = new Set<THREE.Material>();

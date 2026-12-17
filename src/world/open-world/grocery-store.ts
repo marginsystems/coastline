@@ -243,7 +243,7 @@ function entrance(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   const matrix = new THREE.Matrix4();
   S.bollards.xs.forEach((x, i) => bollard.setMatrixAt(i, matrix.makeTranslation(x, S.floorY + S.bollards.height / 2, S.bollards.z)));
   bollard.name = 'Saltgrass bollards';
-  bollard.castShadow = true;
+  bollard.castShadow = false;
   return [
     moving.batch(spanMesh(freezers.map((fixture) => fixtureSpan(fixture)), standard(L.freezer.body, 0.35, 0.2), 'Saltgrass ice freezer'), freezers),
     ...labels, ...iceHardware(freezers, moving), ...deliveries(pallets, moving),

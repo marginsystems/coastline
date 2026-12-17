@@ -8,7 +8,7 @@ import { createCoastlineSim, type CoastlineSim } from './game.ts';
 import { activeWeapon, createInventory, giveFreeroamLoadout } from './inventory.ts';
 import { createPlayerState, MOVE } from './player.ts';
 import { createRng } from './rng.ts';
-import { blastShare, damageDrivenVehicle, damageVehicle, detonateVehicle, WRECK_BLAST, type WreckScene } from './vehicle-wreck.ts';
+import { blastShare, damageDrivenVehicle, damageVehicle, detonateVehicle, isVehicleBurning, stepVehicleBurn, WRECK_BLAST, WRECK_BURN, type WreckScene } from './vehicle-wreck.ts';
 import { IDLE_INPUT } from './car.ts';
 import { placeCar } from './world/drive.ts';
 import { resolveVehicleContacts, stepVehicle, stepVehicleWrecks, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
@@ -254,4 +254,21 @@ test('a grounded lethal wreck impact stops the victim in place while survivors a
   assert.equal(down.player.vx, 0);
   assert.equal(down.player.ragdoll, null);
   assert.ok(standing.player.alive && standing.player.ragdoll);
+});
+
+test('a critically burning vehicle drains HP to zero over burnSeconds and detonates into an unusable wreck', () => {
+  const { sim, a } = arena();
+  a.hp = Math.round(VEHICLE_SIM.maxHp * WRECK_BURN.igniteHpShare);
+  assert.equal(isVehicleBurning(a), true);
+  const events: SimEvent[] = [];
+  const sc = scene(sim, [], events);
+  let blown: number[] = [];
+  for (let i = 0; i < 780 && a.hp > 0; i++) {
+    blown = stepVehicleBurn([a], DT, sc);
+  }
+  assert.equal(a.hp, 0);
+  assert.equal(isVehicleBurning(a), false);
+  assert.deepEqual(blown, [a.id]);
+  assert.ok(events.some((e) => e.kind === 'vehicle-explode' && e.vehicleId === a.id));
+  assert.ok(a.air.airborne);
 });

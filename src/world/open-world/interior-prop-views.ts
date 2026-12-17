@@ -8,8 +8,8 @@ import type { World } from '../../../sim/world/world.ts';
 import { interiorSurface } from './interior-materials.ts';
 
 const PROP_VIEW = {
-  reach: 82,
-  refreshMetres: 8,
+  reach: 42,
+  refreshMetres: 12,
   maxMatte: 1800,
   maxMetal: 1800,
   maxCyl: 1400,

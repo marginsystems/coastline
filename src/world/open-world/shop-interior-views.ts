@@ -8,9 +8,9 @@ import { interiorGlass, interiorLamp, interiorSurface } from './interior-materia
 import { buildLobbyRoomBoxes, buildShopRoomBoxes, type KitBox, type KitBucket } from './shop-interior-kits.ts';
 
 const SHOP_INTERIOR_VIEW = {
-  roomReach: 88,
-  refreshMetres: 10,
-  doorReach: 135,
+  roomReach: 52,
+  refreshMetres: 14,
+  doorReach: 115,
   frameColor: 0x2d3236,
   lobbyFrameColor: 0x3b4046,
   kioskColor: 0x5c6268,

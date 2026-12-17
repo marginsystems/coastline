@@ -55,9 +55,9 @@ export const RENDER = {
   bloomRadius: 0.42,
   bloomThreshold: 1.36,
   aoIntensity: 1.04,
-  aoScale: 0.5,
-  aoSamples: 6,
-  aoDenoiseSamples: 4,
+  aoScale: 0.4,
+  aoSamples: 4,
+  aoDenoiseSamples: 3,
   compileBatchSize: 8,
   compileSliceMs: 6,
   textureWarmSliceMs: 10,
@@ -78,6 +78,9 @@ export class MultisampledScenePass extends Pass {
   readonly target: THREE.WebGLRenderTarget;
   skipCopy = false;
   shadowStride = 1;
+  lastCalls = 0;
+  lastTriangles = 0;
+  private shadowFrame = 0;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly source: THREE.IUniform<THREE.Texture | null> = { value: null };
@@ -110,14 +113,22 @@ export class MultisampledScenePass extends Pass {
     this.target.setSize(width, height);
   }
 
+  invalidateShadow(): void {
+    this.shadowFrame = 0;
+  }
+
   override render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setRenderTarget(this.target);
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
-    renderer.shadowMap.needsUpdate = true;
+    const stride = Math.max(1, this.shadowStride);
+    renderer.shadowMap.needsUpdate = (this.shadowFrame % stride) === 0;
+    this.shadowFrame += 1;
     renderer.setTransparentSort(groundBeforeGlow);
     renderer.render(this.scene, this.camera);
+    this.lastCalls = renderer.info.render.calls;
+    this.lastTriangles = renderer.info.render.triangles;
     renderer.setTransparentSort(null);
     if (!this.skipCopy) {
       this.source.value = this.target.texture;
@@ -156,6 +167,7 @@ export interface Stage {
   primeNextFrame(): void;
   detailViewportSize(): { width: number; height: number };
   drawnSize(): { width: number; height: number };
+  sceneStats(): { readonly calls: number; readonly triangles: number; readonly dynamicLevel: number; readonly msaaSamples: number; readonly shadowStride: number };
   render(deltaSeconds: number): void;
 }
 
@@ -174,7 +186,7 @@ class FusedBloomPass extends UnrealBloomPass {
   }
 
   override setSize(width: number, height: number): void {
-    super.setSize(Math.max(2, Math.round(width * 0.5)), Math.max(2, Math.round(height * 0.5)));
+    super.setSize(Math.max(2, Math.round(width * 0.25)), Math.max(2, Math.round(height * 0.25)));
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
@@ -395,6 +407,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     const samples = supportedSamples(Math.min(next.msaaSamples, dynamicLevel.msaaSamples), sampleCounts);
     scenePass.setSamples(samples);
     scenePass.shadowStride = dynamicLevel.shadowStride;
+    scenePass.invalidateShadow();
     scenePass.skipCopy = true;
     ao.enabled = activeTier.ambientOcclusion;
     ao.skipComposite = true;
@@ -672,6 +685,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       holdPrograms(renderer);
     },
     primeNextFrame() {
+      scenePass.invalidateShadow();
       steadyShadows.steady(scene);
       holdPrograms(renderer);
     },
@@ -680,6 +694,15 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     drawnSize() {
       return { width: canvas.width, height: canvas.height };
+    },
+    sceneStats() {
+      return {
+        calls: scenePass.lastCalls,
+        triangles: scenePass.lastTriangles,
+        dynamicLevel: governor.activeLevel,
+        msaaSamples: scenePass.target.samples,
+        shadowStride: scenePass.shadowStride,
+      };
     },
     render(deltaSeconds) {
       const now = performance.now();

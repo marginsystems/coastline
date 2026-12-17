@@ -511,11 +511,23 @@ export function buildCitizenActivity(
         inVehicle: boolean,
         wrecked: boolean,
       ): void => {
-        if (phase === 'sleeping') return;
-        const d2 = distSqToFocus(x, z);
         const profile = sim.registry.citizens[id];
         const seed = profile ? profile.seed : id;
         const slotKey = keyOffset + id;
+        const activeFall = walkerFalls.get(id);
+        if (activeFall && activeFall.down > 0) {
+          if (distSqToFocus(activeFall.x, activeFall.z) > walkerReachSq) return;
+          const flinchRem = walkerFlinches.get(id) ?? 0;
+          const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
+          poseScratch.x = activeFall.x; poseScratch.y = activeFall.y; poseScratch.z = activeFall.z;
+          poseScratch.yaw = activeFall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
+          poseScratch.fallen = walkerFallShare(activeFall.down, activeFall.duration); poseScratch.flinch = flinch;
+          poseScratch.fall = { vx: activeFall.vx, vy: activeFall.vy, vz: activeFall.vz, spin: activeFall.spin, down: activeFall.down, duration: activeFall.duration, groundY: walkerGroundY(activeFall.x, activeFall.z) };
+          offer(poseScratch, seed, 'street', slotKey);
+          return;
+        }
+        if (phase === 'sleeping') return;
+        const d2 = distSqToFocus(x, z);
         if (inVehicle) {
           if (wrecked || takenCitizenIds.has(id) || d2 > driverReachSq) return;
           const rig = vehicleRigs.get(id);
@@ -530,37 +542,20 @@ export function buildCitizenActivity(
             ? (profile ? profile.homeFloorY : 0.12)
             : (profile ? profile.workFloorY : 0.06);
           const role = phase === 'at-work' && profile ? profile.workRole : 'street';
-          const fall = walkerFalls.get(id);
           const flinchRem = walkerFlinches.get(id) ?? 0;
           const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-          if (fall && fall.down > 0) {
-            poseScratch.x = fall.x; poseScratch.y = Math.max(floorY, fall.y); poseScratch.z = fall.z;
-            poseScratch.yaw = fall.yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false;
-            poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
-            poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: floorY };
-            offer(poseScratch, seed, 'street', slotKey);
-          } else {
-            poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
-            poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0; poseScratch.flinch = flinch;
-            poseScratch.fall = undefined;
-            offer(poseScratch, seed, role, slotKey);
-          }
+          poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
+          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+          poseScratch.fall = undefined;
+          offer(poseScratch, seed, role, slotKey);
           return;
         }
         if (d2 > walkerReachSq) return;
-        const fall = walkerFalls.get(id);
         const flinchRem = walkerFlinches.get(id) ?? 0;
         const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-        if (fall && fall.down > 0) {
-          poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
-          poseScratch.yaw = fall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
-          poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: walkerGroundY(fall.x, fall.z) };
-        } else {
-          poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
-          poseScratch.fall = undefined;
-        }
+        poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
+        poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+        poseScratch.fall = undefined;
         offer(poseScratch, seed, 'street', slotKey);
       };
       if (online) {

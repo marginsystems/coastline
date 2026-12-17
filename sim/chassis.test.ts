@@ -62,3 +62,70 @@ test('rear bumper buckles and drags before detaching in world space', () => {
   assert.ok(Math.abs(f.debris.tail.z - start) < 1);
   assert.equal(f.crush.nose, 0);
 });
+
+test('severe nose impact launches a 3D ballistic hood that rises, tumbles, bounces, and settles deterministically', () => {
+  const run = () => {
+    const car = createCoastlineSim().vehicles[0]?.car;
+    assert.ok(car?.structure);
+    const f = car.structure;
+    car.x = 0;
+    car.z = 100;
+    car.yaw = 0;
+    car.vx = 0;
+    car.vz = 18;
+    car.speed = 18;
+    car.forwardSpeed = 18;
+    strikeBody(car, 36, 0, 1);
+    strikeBody(car, 36, 0, 1);
+    let peakY = 0;
+    let bounced = false;
+    let prevVy = 0;
+    for (let i = 0; i < 240; i++) {
+      stepChassis(f, 18, 1 / 60, car, 0);
+      const hood = f.debris.hood;
+      if (!hood) continue;
+      peakY = Math.max(peakY, hood.y);
+      const vy = hood.vy ?? 0;
+      if (prevVy < -1 && vy > 0) bounced = true;
+      prevVy = vy;
+    }
+    const hood = f.debris.hood;
+    assert.ok(hood && f.debris.nose);
+    return {
+      peakY,
+      bounced,
+      endX: hood.x,
+      endY: hood.y,
+      endZ: hood.z,
+      endPitch: hood.pitch ?? 0,
+      endYaw: hood.yaw,
+    };
+  };
+  const first = run();
+  const second = run();
+  assert.deepEqual(first, second);
+  assert.ok(first.peakY > 1.8, `detached hood should launch well above the car, peaked at ${first.peakY}`);
+  assert.equal(first.bounced, true, 'detached hood should bounce on asphalt impact');
+  assert.ok(Math.abs(first.endY - CHASSIS.debrisGroundClear) < 0.05, 'detached hood settles on asphalt');
+  assert.ok(Math.abs(first.endPitch) > 0.5, 'detached hood tumbles in pitch');
+});
+
+test('hood detached while airborne spawns from car height and settles on terrain ground', () => {
+  const car = createCoastlineSim().vehicles[0]?.car;
+  assert.ok(car?.structure);
+  const f = car.structure;
+  car.x = 0;
+  car.z = 100;
+  car.yaw = 0;
+  car.vx = 0;
+  car.vz = 14;
+  car.speed = 14;
+  car.forwardSpeed = 14;
+  strikeBody(car, 36, 0, 1);
+  strikeBody(car, 36, 0, 1);
+  stepChassis(f, 14, 1 / 60, car, 0, true, 3.5);
+  const launched = f.debris.hood;
+  assert.ok(launched && launched.y > 4.0, 'hood detached mid-air starts at airborne car height');
+  for (let i = 0; i < 300; i++) stepChassis(f, 14, 1 / 60, car, 0, true, 3.5);
+  assert.ok(Math.abs((f.debris.hood?.y ?? 99) - CHASSIS.debrisGroundClear) < 0.05, 'airborne detached hood settles on road floor, not airborne height');
+});

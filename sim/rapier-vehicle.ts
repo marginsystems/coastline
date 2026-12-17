@@ -310,8 +310,6 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
 
       const surface = surfaceAt(world.malibu, pos.x, pos.z);
       const duckFloat = v.kind === 'duck' && surface === 'water';
-      const selfHandle = rig.collider.handle;
-      const filterPred = (col: RapierCollider): boolean => col.handle !== selfHandle;
 
       let grounded = 0;
       const comps: [number, number, number, number] = [0, 0, 0, 0];
@@ -338,9 +336,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
           true,
           undefined,
           COLLISION_MASKS.QUERY_VEHICLE_GROUND,
-          undefined,
-          undefined,
-          filterPred,
+          rig.collider,
         );
         const rawAnalytic = carGroundAt(world.malibu, mx, mz);
         const analyticY = duckFloat ? Math.max(rawAnalytic, DRIVE.duckWaterHeight) : rawAnalytic;
@@ -613,7 +609,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
         rig.preCrashSpeed = refSpeed;
         car.structure.speedBefore = refSpeed;
         const preVx = car.vx, preVz = car.vz, preYawRate = car.yawRate;
-        stepChassis(car.structure, car.speed, dt, car, air.y);
+        stepChassis(car.structure, car.speed, dt, car, world.groundAt(car.x, car.z), true, air.y, world.groundAt);
         if (car.vx !== preVx || car.vz !== preVz) rig.body.setLinvel({ x: car.vx, y: rig.body.linvel().y, z: car.vz }, true);
         if (car.yawRate !== preYawRate) {
           const av = rig.body.angvel();

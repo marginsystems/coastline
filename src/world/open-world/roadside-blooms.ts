@@ -5,7 +5,7 @@ import { groundHeight, type World } from '../../../sim/world/world.ts';
 import { groundLift } from '../ground-layers.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
-import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
+import { shadowDistance } from './canopy-shadows.ts';
 import { clearGrass } from './grass-verge.ts';
 
 const BED = {
@@ -134,12 +134,9 @@ transformed *= nearPlant;`);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.layers.set(UNREFLECTED_LAYER);
   mesh.count = 0;
-  mesh.receiveShadow = mesh.castShadow = true;
-  limitShadowTail(mesh, SHADOW_TAIL.prop);
-  const depth = new THREE.MeshDepthMaterial();
-  depth.onBeforeCompile = material.onBeforeCompile;
-  depth.customProgramCacheKey = () => 'aloe-depth';
-  mesh.customDepthMaterial = depth;
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.frustumCulled = false;
   receiveBuildingSun(mesh);
   const cache = new Map<Panel, THREE.Matrix4[]>();
   const collected: { readonly at: THREE.Matrix4; readonly key: number }[] = [];
@@ -182,14 +179,12 @@ transformed *= nearPlant;`);
         mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.addUpdateRange(0, count * 16);
         mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
       }
     },
     dispose() {
       mesh.dispose();
       mesh.geometry.dispose();
       material.dispose();
-      depth.dispose();
     },
   };
 }

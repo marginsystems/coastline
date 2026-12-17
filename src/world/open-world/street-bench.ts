@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
@@ -80,24 +79,24 @@ export function benchGeometry() {
     const y = seat ? 0.442 - 0.014 * Math.sin(i * 0.82) : 0.55 + (i - 5) * 0.103;
     const z = seat ? 0.217 - i * 0.099 : -0.207 - (i - 5) * 0.019;
     const pitch = seat ? (i - 2) * 0.055 : Math.PI / 2 - 0.18;
-    const g = new RoundedBoxGeometry(BENCH.width, 0.042, seat ? 0.087 : 0.09, 1, BENCH.radius);
+    const g = new THREE.BoxGeometry(BENCH.width, 0.042, seat ? 0.087 : 0.09);
     const uv = g.getAttribute('uv'), pos = g.getAttribute('position');
     for (let n = 0; n < uv.count; n++) uv.setXY(n, 0.5 + pos.getX(n) / BENCH.width, 1 - (i + 0.5 + pos.getZ(n) * 10.7) / BENCH.slatCount);
     planks.push(g.rotateX(pitch).translate(0, y, z));
-    for (const x of BENCH.feet) hardware(new THREE.CylinderGeometry(0.009, 0.012, 0.006, 8)
+    for (const x of BENCH.feet) hardware(new THREE.CylinderGeometry(0.009, 0.012, 0.006, 6)
       .translate(x, 0.023, 0).rotateX(pitch).translate(0, y, z), BENCH.bolt);
   }
   for (const x of BENCH.feet) {
     const pipe = (points: [number, number][], radius: number) => {
       const curve = new THREE.CatmullRomCurve3(points.map(([y, z]) => new THREE.Vector3(x, y, z)));
-      hardware(new THREE.TubeGeometry(curve, 14, radius, 8, false), BENCH.iron);
+      hardware(new THREE.TubeGeometry(curve, 8, radius, 6, false), BENCH.iron);
     };
     pipe([[0.037, 0.18], [0.34, 0.14], [0.387, 0.09], [0.385, -0.15], [0.345, -0.205], [0.037, -0.2]], 0.032);
     pipe([[0.345, -0.21], [0.46, -0.232], [0.6, -0.252], [0.89, -0.31]], 0.027);
     pipe([[0.46, 0.175], [0.605, 0.172], [0.65, 0.128], [0.649, -0.145], [0.59, -0.181]], 0.022);
-    hardware(new RoundedBoxGeometry(0.075, 0.046, 0.47, 1, 0.007).translate(x, 0.388, 0.017), BENCH.edge);
+    hardware(new THREE.BoxGeometry(0.075, 0.046, 0.47).translate(x, 0.388, 0.017), BENCH.edge);
     for (const z of [-0.2, 0.18]) {
-      hardware(new RoundedBoxGeometry(0.146, 0.035, 0.09, 1, 0.008).translate(x, 0.018, z), BENCH.iron);
+      hardware(new THREE.BoxGeometry(0.146, 0.035, 0.09).translate(x, 0.018, z), BENCH.iron);
       for (const dx of [-0.052, 0.052]) hardware(new THREE.CylinderGeometry(0.012, 0.012, 0.014, 6).translate(x + dx, 0.04, z), BENCH.bolt);
     }
   }

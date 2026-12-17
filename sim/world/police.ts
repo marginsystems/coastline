@@ -112,6 +112,8 @@ export const POLICE = {
   hitFrom: 3,
   hardHit: 9,
   health: 3,
+  burnIgniteShare: 0.22,
+  burnSeconds: 6,
   hitCooldownSeconds: 2.0,
   wreckSeconds: 25,
   sightRange: 115,
@@ -491,6 +493,16 @@ export function stepPolice(
         sendHome(cop);
       }
       continue;
+    }
+    const burnLimit = POLICE.health * POLICE.burnIgniteShare;
+    if (cop.health > 0 && cop.health <= burnLimit) {
+      cop.health = Math.max(0, cop.health - (burnLimit / POLICE.burnSeconds) * dt);
+      if (cop.health <= 0) {
+        cop.mode = 'wrecked';
+        cop.wreckSeconds = 0;
+        events.push({ kind: 'cop-wrecked', cop });
+        continue;
+      }
     }
     if (cop.deployed) {
       const coast = Math.exp(-4 * dt);

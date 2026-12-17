@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { blocksNear, type World, type Block } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
+import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { canyonBeds, inlandBeds } from './canyon-beds.ts';
@@ -9,7 +9,7 @@ import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 
 const SHRUBS = {
-  budget: 768, end: 118, fade: 84, step: 6, offset: 8, threshold: 0.29, swayBounds: 1.2,
+  budget: 768, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
   lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
 } as const;
 
@@ -39,27 +39,24 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   const geometry = coastalCrown();
   const variety = new THREE.InstancedBufferAttribute(new Float32Array(SHRUBS.budget), 1).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('shrubType', variety);
-  const customDepth = leafDepthMaterial(material);
-  for (const m of [material, customDepth]) {
-    m.customProgramCacheKey = () => 'coastal-spray-' + m.type;
-    m.onBeforeCompile = shader => {
-      shader.uniforms.bedFocus = focus;
-      shader.uniforms.bedClock = clock;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float bedClock;\nuniform vec2 bedFocus;\nattribute float shrubType;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += shrubType * 0.25;\n#endif')
-        .replace('#include <begin_vertex>', MOVE);
-      shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader, m === customDepth ? SHRUBS.threshold : undefined);
-      if (m === material) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  material.customProgramCacheKey = () => 'coastal-spray-' + material.type;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.bedFocus = focus;
+    shader.uniforms.bedClock = clock;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float bedClock;\nuniform vec2 bedFocus;\nattribute float shrubType;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += shrubType * 0.25;\n#endif')
+      .replace('#include <begin_vertex>', MOVE);
+    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal *= faceDirection;`);
-    };
-  }
+  };
   const mesh = new THREE.InstancedMesh(geometry, material, SHRUBS.budget);
   mesh.name = SHRUBS.name;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.layers.set(UNREFLECTED_LAYER);
-  mesh.customDepthMaterial = customDepth;
-  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
   mesh.count = 0;
   receiveBuildingSun(mesh);
   const cache = new Map<Rail, Crown[]>();
@@ -127,7 +124,6 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       geometry.dispose();
       atlas?.dispose();
       material.dispose();
-      customDepth.dispose();
       visible.length = 0;
       cache.clear();
       walls.clear();

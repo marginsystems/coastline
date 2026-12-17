@@ -63,6 +63,26 @@ export function panelMotion() {
     if (!frame || tag === 'fixed') return body;
     if (tag === 'windshield') return frame.glass ? hidden : body;
     if (tag === 'hood') {
+      const looseHood = frame.debris.hood;
+      if (looseHood) {
+        if (looseHood.age >= CHASSIS.debrisLife) return hidden;
+        const back = Math.min(looseHood.age, DT * (1 - clamp(alpha, 0, 1)));
+        centre.set(0, TRIM.hoodHingeY, TRIM.hoodHingeZ + 0.62);
+        shifted.set(
+          looseHood.x - looseHood.vx * back,
+          looseHood.y - (looseHood.vy ?? 0) * back,
+          looseHood.z - looseHood.vz * back,
+        );
+        rotation.setFromEuler(euler.set(
+          (looseHood.pitch ?? 0) - (looseHood.vPitch ?? 0) * back,
+          looseHood.yaw - (looseHood.vYaw ?? 0) * back,
+          (looseHood.roll ?? 0) - (looseHood.vRoll ?? 0) * back,
+          'YXZ',
+        ));
+        scale.set(1, 1, 1);
+        delta.compose(shifted, rotation, scale).multiply(atRest.makeTranslation(-centre.x, -centre.y, -centre.z));
+        return delta;
+      }
       if (frame.debris.nose) return hidden;
       const noseCrush = frame.crush.nose;
       if (noseCrush <= TRIM.hoodCrushStart) return body;
@@ -84,9 +104,18 @@ export function panelMotion() {
     if (loose) {
       if (loose.age >= CHASSIS.debrisLife) return hidden;
       const back = Math.min(loose.age, DT * (1 - clamp(alpha, 0, 1)));
-      const keep = back > 0 ? Math.exp(-loose.age * CHASSIS.debrisFriction) : 0;
-      shifted.set(loose.x - loose.vx * back * keep, loose.y, loose.z - loose.vz * back * keep);
-      rotation.setFromEuler(euler.set(0, loose.yaw - sign * back * keep * CHASSIS.debrisTurn, side ? Math.PI * 0.5 : 0, 'YXZ'));
+      shifted.set(
+        loose.x - loose.vx * back,
+        loose.y - (loose.vy ?? 0) * back,
+        loose.z - loose.vz * back,
+      );
+      const has3d = loose.pitch !== undefined || loose.roll !== undefined || loose.vy !== undefined;
+      rotation.setFromEuler(euler.set(
+        has3d ? (loose.pitch ?? 0) - (loose.vPitch ?? 0) * back : 0,
+        loose.yaw - (has3d ? (loose.vYaw ?? 0) : sign * CHASSIS.debrisTurn) * back,
+        has3d ? (loose.roll ?? 0) - (loose.vRoll ?? 0) * back : (side ? Math.PI * 0.5 : 0),
+        'YXZ',
+      ));
       scale.set(1, 1, 1);
     } else {
       const sag = d * (side ? 0.36 : TRIM.sag);
@@ -108,7 +137,7 @@ export function isChassisArticulated(frame: Chassis | undefined): boolean {
   if (frame.glass) return true;
   const { crush, debris } = frame;
   return crush.nose > 0 || crush.tail > 0 || crush.left > 0 || crush.right > 0
-    || Boolean(debris.nose || debris.tail || debris.left || debris.right);
+    || Boolean(debris.nose || debris.tail || debris.left || debris.right || debris.hood);
 }
 
 export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true, bodyLength = 2.27) {
@@ -152,7 +181,7 @@ export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true
     inverse.copy(body.matrixWorld).invert();
     for (const { mesh, tag } of pieces) {
       const transform = motion(identity, tag, frame, alpha);
-      if (tag !== 'windshield' && tag !== 'hood' && tag !== 'fixed' && frame?.debris[tag]) mesh.matrix.multiplyMatrices(inverse, transform);
+      if (tag !== 'windshield' && tag !== 'fixed' && frame?.debris[tag]) mesh.matrix.multiplyMatrices(inverse, transform);
       else mesh.matrix.copy(transform);
       mesh.matrixWorldNeedsUpdate = true;
     }

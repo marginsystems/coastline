@@ -97,6 +97,9 @@ export interface MainLoopState {
   prevCar: PrevCarPose;
   latestRemotes: readonly RemoteActorView[];
   copFleet: FleetView | null;
+  lastCpuMs?: number;
+  lastSimMs?: number;
+  lastRenderMs?: number;
 }
 
 export interface FramePhone {
@@ -196,9 +199,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
   const extraDots: MapDot[] = [];
+  const burnableVehicles: Vehicle[] = [];
 
   const frame = (nowMs: number): void => {
     requestAnimationFrame(frame);
+    const cpuStart = performance.now();
     const frameMs = nowMs - lastFrameMs;
     lastFrameMs = nowMs;
     const rawDt = clamp(frameMs / 1000, 1 / 240, 0.08);
@@ -236,6 +241,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     let steps = 0, frameCarImpact = 0, firstSubstep = true;
     const frames = new Map<number, InputFrame>();
     const walkers = livingCity.collectWalkers();
+    const simStart = performance.now();
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
       const modeKind = sim.primaryHuman().player.mode.kind;
       const isDriving = modeKind === 'driving';
@@ -316,6 +322,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       steps++;
     }
     if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
+    state.lastSimMs = performance.now() - simStart;
 
     const alpha = accumulator / DT;
     const human = sim.primaryHuman();
@@ -523,7 +530,12 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed: state.elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain);
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
-    wrecks.update(dt, sim.vehicles, heroVeh, activeCarVisual);
+    burnableVehicles.length = 0;
+    for (const v of sim.vehicles) burnableVehicles.push(v);
+    for (const v of sim.street.fleet) {
+      if (v.kind === 'cruiser' && !sim.vehicles.includes(v)) burnableVehicles.push(v);
+    }
+    wrecks.update(dt, burnableVehicles, heroVeh, activeCarVisual, sim.world.groundAt);
 
     rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0);
     updateActorRigs({
@@ -619,7 +631,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       fpsMs = 0;
     }
 
+    const renderStart = performance.now();
     stage.render(dt);
+    const cpuEnd = performance.now();
+    state.lastRenderMs = cpuEnd - renderStart;
+    state.lastCpuMs = cpuEnd - cpuStart;
     if (!sceneShown) {
       sceneShown = true;
       progress.finish();

@@ -257,9 +257,10 @@ async function main() {
       await sleep(3200);
       await cdp.key('KeyW', 'keyup');
       const snap = await cdp.eval(`window.__coastlineQA.snapshot()`);
+      const profile = await cdp.eval(`window.__coastlineQA.profileScene()`);
       await cdp.shot(resolve(outDir, '01-fps-downtown.png'));
-      report.scenarios.fps = { perf: snap.perf, drawn: snap.drawn, renderInfo: snap.renderInfo, quality: snap.quality };
-      recordCheck('FPS >= 50', snap.perf.avgFps >= 50, `${snap.perf.avgFps.toFixed(1)} FPS (avg ${snap.perf.avgFrameMs.toFixed(1)}ms, p95 ${snap.perf.p95FrameMs.toFixed(1)}ms, ${snap.drawn.width}x${snap.drawn.height}, calls=${snap.renderInfo.calls}, tris=${snap.renderInfo.triangles})`);
+      report.scenarios.fps = { perf: snap.perf, drawn: snap.drawn, renderInfo: snap.renderInfo, quality: snap.quality, profile };
+      recordCheck('FPS >= 50', snap.perf.avgFps >= 50, `${snap.perf.avgFps.toFixed(1)} FPS (avg ${snap.perf.avgFrameMs.toFixed(1)}ms, p95 ${snap.perf.p95FrameMs.toFixed(1)}ms, ${snap.drawn.width}x${snap.drawn.height}, calls=${snap.renderInfo.sceneCalls}, tris=${snap.renderInfo.sceneTriangles}, lvl=${snap.renderInfo.dynamicLevel}, msaa=${snap.renderInfo.msaaSamples})`);
     }
 
     if (runScenario('curbs')) {
@@ -481,14 +482,26 @@ async function main() {
       await sleep(250);
       await cdp.eval(`window.__coastlineQA.triggerEjection(20)`);
       const frames = [];
-      for (const [idx, waitMs] of [[1, 180], [2, 340], [3, 520], [4, 720]]) {
-        await sleep(waitMs);
+      let minGroundedHips = Infinity;
+      const shotTimes = [180, 500, 980, 1400];
+      let elapsedMs = 0;
+      let nextShot = 0;
+      while (elapsedMs <= 1850) {
+        await sleep(90);
+        elapsedMs += 90;
         const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
         const p = s.player;
-        await cdp.eval(`window.__coastlineQA.setCamera({ x: ${p.x + 3.6}, y: ${Math.max(1.35, p.y + 1.55)}, z: ${p.z + 1.2} }, { x: ${p.x}, y: ${Math.max(0.28, p.y + 0.35)}, z: ${p.z} })`);
-        await sleep(60);
-        await cdp.shot(resolve(outDir, `06-ragdoll-player-${idx}.png`));
-        frames.push({ idx, y: p.y, grounded: p.grounded, hipsY: s.feet.hipsY, headY: s.feet.headY, speed: Math.hypot(p.vx, p.vz) });
+        if (p.grounded && typeof s.feet.hipsY === 'number') {
+          minGroundedHips = Math.min(minGroundedHips, s.feet.hipsY);
+        }
+        if (nextShot < shotTimes.length && elapsedMs >= shotTimes[nextShot]) {
+          const idx = nextShot + 1;
+          nextShot++;
+          await cdp.eval(`window.__coastlineQA.setCamera({ x: ${p.x + 3.6}, y: ${Math.max(1.35, p.y + 1.55)}, z: ${p.z + 1.2} }, { x: ${p.x}, y: ${Math.max(0.28, p.y + 0.35)}, z: ${p.z} })`);
+          await sleep(45);
+          await cdp.shot(resolve(outDir, `06-ragdoll-player-${idx}.png`));
+          frames.push({ idx, y: p.y, grounded: p.grounded, hipsY: s.feet.hipsY, headY: s.feet.headY, speed: Math.hypot(p.vx, p.vz) });
+        }
       }
       await cdp.eval(`window.__coastlineQA.clearCamera()`);
       await sleep(200);
@@ -500,8 +513,8 @@ async function main() {
         let trackX = pedHit.x, trackZ = pedHit.z;
         for (const [idx, waitMs] of [[1, 90], [2, 200], [3, 350], [4, 520]]) {
           await sleep(waitMs);
-          const pos = await cdp.eval(`window.__coastlineQA.findWalkerNear(${trackX}, ${trackZ + (idx <= 2 ? 1.5 : 0.2)})`);
-          if (pos && Math.hypot(pos.x - trackX, pos.z - trackZ) < 6.5) { trackX = pos.x; trackZ = pos.z; }
+          const pos = await cdp.eval(`window.__coastlineQA.findWalkerNear(${trackX}, ${trackZ + (idx <= 2 ? 1.5 : 0.2)}, ${JSON.stringify(pedHit.citizenId)})`);
+          if (pos) { trackX = pos.x; trackZ = pos.z; }
           const py = pos?.y ?? pedHit.y;
           await cdp.eval(`window.__coastlineQA.setCamera({ x: ${trackX + 3.8}, y: ${py + 1.75}, z: ${trackZ + 1.4} }, { x: ${trackX}, y: ${py + 0.45}, z: ${trackZ} })`);
           await sleep(50);
@@ -514,9 +527,9 @@ async function main() {
         }
         await cdp.eval(`window.__coastlineQA.clearCamera()`);
       }
-      report.scenarios.ragdoll = { frames, pedHit, pedFrames };
-      const minHips = frames.length ? Math.min(...frames.map((f) => typeof f.hipsY === 'number' ? f.hipsY : Infinity)) : Infinity;
-      const groundedLow = frames.some((f) => f.grounded && typeof f.hipsY === 'number' && f.hipsY < 0.42);
+      report.scenarios.ragdoll = { frames, minGroundedHips, pedHit, pedFrames };
+      const minHips = Math.min(minGroundedHips, ...(frames.map((f) => typeof f.hipsY === 'number' ? f.hipsY : Infinity)));
+      const groundedLow = minGroundedHips < 0.42 || frames.some((f) => f.grounded && typeof f.hipsY === 'number' && f.hipsY < 0.42);
       const finalGrounded = Boolean(frames.at(-1)?.grounded);
       const pedFell = pedFrames.some((f) => f.fallen > 0.3 || f.down > 0);
       const pedMoved = pedFrames.some((f) => f.moved > 1.0);
@@ -524,27 +537,48 @@ async function main() {
     }
 
     if (runScenario('damage')) {
-      console.log('\n[Scenario 7] Hood Detach, Progressive Damage & Night Lighting');
-      await cdp.eval(`window.__coastlineQA.placeVehicle(2, 155, 0, 0)`);
-      await cdp.tap('KeyF', 120);
-      await sleep(1100);
+      console.log('\n[Scenario 7] 3D Ballistic Hood, Burn-to-Explosion & Night Lighting');
+      await cdp.eval(`window.__coastlineQA.seatPlayerInActiveVehicle(); window.__coastlineQA.selectHeroVehicle('coupe')`);
+      await cdp.eval(`window.__coastlineQA.placeVehicle(2, 155, 0, 14)`);
+      await sleep(250);
       await cdp.eval(`window.__coastlineQA.setTimeOfDay(22.5)`);
       await cdp.eval(`window.__coastlineQA.strikeActiveNose(45); window.__coastlineQA.strikeActiveNose(45);`);
-      await sleep(300);
+      await sleep(220);
       const hoodSnap = await cdp.eval(`window.__coastlineQA.snapshot()`);
       const vx = hoodSnap.vehicle?.x ?? 2, vy = hoodSnap.vehicle?.y ?? 0, vz = hoodSnap.vehicle?.z ?? 155;
-      await cdp.eval(`window.__coastlineQA.setCamera({ x: ${vx + 3.8}, y: ${vy + 1.8}, z: ${vz + 4.8} }, { x: ${vx}, y: ${vy + 0.8}, z: ${vz + 0.6} })`);
-      await sleep(200);
+      await cdp.eval(`window.__coastlineQA.setCamera({ x: ${vx + 4.4}, y: ${vy + 2.2}, z: ${vz + 4.6} }, { x: ${vx}, y: ${vy + 1.1}, z: ${vz + 0.4} })`);
+      await sleep(80);
       await cdp.shot(resolve(outDir, '07-damage-hood-night.png'));
-      await cdp.eval(`window.__coastlineQA.damageActiveVehicle(${Math.round((hoodSnap.vehicle?.maxHp ?? 350) * 0.86)})`);
-      await sleep(1200);
+      const hoodAirY = hoodSnap.vehicle?.hoodDebris?.y ?? null;
+      await cdp.eval(`window.__coastlineQA.placePlayerOnFoot(${vx + 4.5}, ${vy + 0.05}, ${vz}, 0)`);
+      await sleep(300);
+      const beforeFire = await cdp.eval(`window.__coastlineQA.snapshot()`);
+      const maxHp = beforeFire.vehicle?.maxHp ?? 350;
+      const postDmg = await cdp.eval(`window.__coastlineQA.damageActiveVehicle(${Math.round(maxHp * 0.84)})`);
+      const postDmgHp = postDmg?.hp ?? null;
+      await sleep(1400);
       const burnSnap = await cdp.eval(`window.__coastlineQA.snapshot()`);
+      const bx = burnSnap.vehicle?.x ?? vx, by = burnSnap.vehicle?.y ?? vy, bz = burnSnap.vehicle?.z ?? vz;
+      await cdp.eval(`window.__coastlineQA.setCamera({ x: ${bx + 5.2}, y: ${by + 2.4}, z: ${bz + 5.2} }, { x: ${bx}, y: ${by + 0.9}, z: ${bz + 0.5} })`);
+      await sleep(120);
       await cdp.shot(resolve(outDir, '07-damage-fire-night.png'));
+      let wreckSnap = burnSnap;
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline && (wreckSnap.vehicle?.hp ?? 1) > 0) {
+        await sleep(350);
+        wreckSnap = await cdp.eval(`window.__coastlineQA.snapshot()`);
+      }
+      await sleep(450);
+      const wx = wreckSnap.vehicle?.x ?? bx, wy = wreckSnap.vehicle?.y ?? by, wz = wreckSnap.vehicle?.z ?? bz;
+      await cdp.eval(`window.__coastlineQA.setCamera({ x: ${wx + 5.8}, y: ${wy + 2.8}, z: ${wz + 5.8} }, { x: ${wx}, y: ${wy + 0.8}, z: ${wz} })`);
+      await sleep(120);
+      await cdp.shot(resolve(outDir, '07-damage-wreck-night.png'));
       await cdp.eval(`window.__coastlineQA.clearCamera()`);
       const debrisList = hoodSnap.vehicle?.debrisKeys ?? [];
       const afterFireHp = burnSnap.vehicle?.hp ?? null;
-      report.scenarios.damage = { hoodDebris: debrisList, afterFireHp };
-      recordCheck('Damage detached nose debris and reduced vehicle HP', debrisList.length > 0 && typeof afterFireHp === 'number' && afterFireHp < (hoodSnap.vehicle?.maxHp ?? 350), `debris=[${debrisList.join(',')}], hp after 1.2s fire=${afterFireHp}`);
+      const finalHp = wreckSnap.vehicle?.hp ?? null;
+      report.scenarios.damage = { hoodDebris: debrisList, hoodAirY, postDmgHp, afterFireHp, finalHp, burning: burnSnap.vehicle?.burning ?? false };
+      recordCheck('3D hood detached, engine burned down, and auto-exploded into charred wreck', debrisList.includes('hood') && typeof hoodAirY === 'number' && hoodAirY > vy + 0.5 && typeof postDmgHp === 'number' && typeof afterFireHp === 'number' && afterFireHp > 0 && afterFireHp < postDmgHp - 1 && finalHp === 0, `debris=[${debrisList.join(',')}], hoodY=${hoodAirY?.toFixed(2)}, postDmgHp=${postDmgHp?.toFixed(1)}, burnHp=${afterFireHp?.toFixed(1)}, finalHp=${finalHp}`);
     }
 
     recordCheck('Zero console/page errors', consoleErrors.length === 0, `${consoleErrors.length} errors`);

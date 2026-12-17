@@ -12,9 +12,9 @@ import type { InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
 const OFFICE_VIEW = {
-  roomReach: 95,
-  refreshMetres: 10,
-  doorReach: 135,
+  roomReach: 42,
+  refreshMetres: 14,
+  doorReach: 115,
   maxWarm: 4200,
   maxCool: 5800,
   maxMetal: 4800,

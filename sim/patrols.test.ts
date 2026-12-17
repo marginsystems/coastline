@@ -68,3 +68,19 @@ test('ramming a police cruiser off-center transfers momentum and angular spinout
   }
   assert.ok(Math.abs(cop.yaw - startYaw) > 0.12, `expected cruiser yaw to visibly rotate during spinout (${startYaw} -> ${cop.yaw})`);
 });
+
+test('critically burning police cruiser drains health over 6s and automatically wrecks', () => {
+  const sim = createCoastlineSim({ seed: 77, startInCar: true });
+  const heroVeh = sim.vehicles[0];
+  const cop = sim.police.cops[0];
+  assert.ok(heroVeh && cop);
+  cop.health = 0.6;
+  let wreckedEvent = false;
+  for (let i = 0; i < 780; i++) {
+    const evts = stepPolice(sim.police, sim.world.malibu, heroVeh.car, DT, () => 0.5, 0, true);
+    if (evts.some((e) => e.kind === 'cop-wrecked' && e.cop === cop)) wreckedEvent = true;
+  }
+  assert.equal(cop.mode, 'wrecked', 'burning cruiser must transition to wrecked');
+  assert.equal(cop.health, 0, 'burning cruiser health must reach 0');
+  assert.equal(wreckedEvent, true, 'burning cruiser must emit cop-wrecked event');
+});

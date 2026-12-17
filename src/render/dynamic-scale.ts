@@ -23,14 +23,14 @@ export const DYNAMIC_LEVELS: readonly DynamicLevel[] = [
 
 export const DYNAMIC_GOVERNOR = {
   warmupSeconds: 2.8,
-  downThresholdMs: 26.0,
+  downThresholdMs: 21.0,
   upThresholdMs: 16.5,
-  downHoldSeconds: 1.8,
+  downHoldSeconds: 0.85,
   upHoldSeconds: 5.0,
-  cooldownSeconds: 2.5,
+  cooldownSeconds: 1.0,
   maxSampleMs: 500,
   minSampleMs: 4,
-  emaAlpha: 0.22,
+  emaAlpha: 0.25,
   minPixels: 1_920 * 1_080,
 } as const;
 

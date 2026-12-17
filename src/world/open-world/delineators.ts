@@ -36,7 +36,7 @@ export function buildDelineators(world: World) {
         const batch = new THREE.InstancedMesh(part.geometry, part.material, cell.length);
         cell.forEach((post, index) => batch.setMatrixAt(index, placed.multiplyMatrices(delineatorMatrix(post, matrix), part.matrixWorld)));
         batch.computeBoundingSphere();
-        batch.castShadow = true;
+        batch.castShadow = false;
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
         group.add(moving.batch(batch, cell));

@@ -29,7 +29,7 @@ import { createRapierPhysics, type Rapier } from './physics.ts';
 import { createRapierVehiclePool } from './rapier-vehicle.ts';
 import { createThrowableState, stepThrowables, type ThrowableState } from './throwables.ts';
 import { IMPACT_RULES, resolveCopPedestrianHits, resolveVehicleActorStrikes, strikeTargetWithVehicle } from './vehicle-impacts.ts';
-import { damageDrivenVehicle } from './vehicle-wreck.ts';
+import { damageDrivenVehicle, stepVehicleBurn } from './vehicle-wreck.ts';
 import { exitDrivenVehicle } from './jet-flight.ts';
 import { driverSeatWorld, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
@@ -329,6 +329,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       const elimHandler = onEliminated(events);
 
       stepDoors(world.malibu.doors, DT);
+      stepBreakableProps(world.malibu, DT);
       street.refresh(mode === 'freeroam');
       rapierVehicles.syncBeforeStep(vehicles, world);
       const poses = fleetPoses(street.fleet);
@@ -487,6 +488,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           stepVehicle(vehicle, input, world, DT, sim.wetness, driver?.manualDrive, onLaunch);
         }
       }
+      world.phys?.syncStorefronts();
       world.phys?.stepDynamic(DT);
       rapierVehicles.finishStep(vehicles, world, DT);
       for (const vehicle of vehicles) {
@@ -502,8 +504,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           (collider, impact) => street.wakeParkedCitizen(collider, impact),
         );
       }
+      stepVehicleBurn(vehicles, DT, { vehicles, targets: allCombatTargets(), world, loot, onEliminated: elimHandler, events });
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
-      stepBreakableProps(world.malibu, DT);
       for (const h of humans.values()) {
         const vid = h.player.mode.kind === 'driving' ? h.player.mode.vehicleId : null;
         const v = vid !== null ? vehicles.find((cand) => cand.id === vid) ?? null : null;

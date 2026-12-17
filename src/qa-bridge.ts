@@ -3,8 +3,8 @@ import { strikeCar } from '../sim/car.ts';
 import type { CoastlineSim } from '../sim/game.ts';
 import { launchPlayerRagdoll, placePlayerOnFoot } from '../sim/player.ts';
 import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
-import { damageVehicle } from '../sim/vehicle-wreck.ts';
-import type { Vehicle } from '../sim/vehicles.ts';
+import { damageVehicle, isVehicleBurning } from '../sim/vehicle-wreck.ts';
+import { driverDoorWorld, type Vehicle } from '../sim/vehicles.ts';
 import { placeCar } from '../sim/world/drive.ts';
 import { COMMERCIAL_INTERIOR } from '../sim/world/commercial-layout.ts';
 import { faceToWorld, shopPavingHeight } from '../sim/world/shopfronts.ts';
@@ -142,6 +142,7 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
       const q = stage.activeQuality();
       const ri = stage.renderer.info.render;
       const mem = stage.renderer.info.memory;
+      const sceneStats = stage.sceneStats();
       return {
         elapsed: state.elapsed,
         perf,
@@ -149,6 +150,14 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
         renderInfo: {
           calls: ri.calls,
           triangles: ri.triangles,
+          sceneCalls: sceneStats.calls,
+          sceneTriangles: sceneStats.triangles,
+          dynamicLevel: sceneStats.dynamicLevel,
+          msaaSamples: sceneStats.msaaSamples,
+          shadowStride: sceneStats.shadowStride,
+          cpuMs: state.lastCpuMs ?? 0,
+          simMs: state.lastSimMs ?? 0,
+          renderSubmitMs: state.lastRenderMs ?? 0,
           geometries: mem.geometries,
           textures: mem.textures,
         },
@@ -212,6 +221,15 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
           curbStrike: v.air.curbStrike,
           rapierOffsets: v.air.rapierOffsets ? [...v.air.rapierOffsets] : null,
           debrisKeys: v.car.structure ? Object.keys(v.car.structure.debris) : [],
+          hoodDebris: v.car.structure?.debris.hood
+            ? {
+              x: v.car.structure.debris.hood.x,
+              y: v.car.structure.debris.hood.y,
+              z: v.car.structure.debris.hood.z,
+              age: v.car.structure.debris.hood.age,
+            }
+            : null,
+          burning: isVehicleBurning(v),
           crush: v.car.structure ? { ...v.car.structure.crush } : null,
           doorAngle: readDoorAngle(),
           frontWheelSteer: readFrontWheelSteer(),
@@ -228,6 +246,84 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
           houseLots: sim.world.malibu.houseLots.length,
           driveLots: sim.world.malibu.houseLots.filter((l) => l.drive !== null).length,
         },
+      };
+    },
+    profileScene() {
+      const frustum = new THREE.Frustum();
+      const proj = new THREE.Matrix4().multiplyMatrices(stage.camera.projectionMatrix, stage.camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(proj, stage.camera.coordinateSystem);
+      let shadowFrustum: THREE.Frustum | null = null;
+      stage.scene.traverse((o) => {
+        if (o instanceof THREE.DirectionalLight && o.castShadow) {
+          const sProj = new THREE.Matrix4().multiplyMatrices(o.shadow.camera.projectionMatrix, o.shadow.camera.matrixWorldInverse);
+          shadowFrustum = new THREE.Frustum().setFromProjectionMatrix(sProj, o.shadow.camera.coordinateSystem);
+        }
+      });
+      const drawnByMesh: { name: string; group: string; tris: number; inst: boolean; culled: boolean; shadow: boolean }[] = [];
+      const shadowByMesh: { name: string; group: string; tris: number; inst: boolean; culled: boolean }[] = [];
+      const groupCounts = new Map<string, { meshes: number; shadowMeshes: number; tris: number }>();
+      let inFrustumMeshes = 0;
+      let inFrustumTris = 0;
+      let inShadowMeshes = 0;
+      let inShadowTris = 0;
+      const topLabel = (obj: THREE.Object3D): string => {
+        let cur: THREE.Object3D | null = obj;
+        let label = obj.name || obj.type;
+        while (cur && cur.parent && cur.parent !== stage.scene) {
+          if (cur.name) label = cur.name;
+          cur = cur.parent;
+        }
+        return (cur?.name || label) || 'unnamed';
+      };
+      const walk = (obj: THREE.Object3D): void => {
+        if (!obj.visible) return;
+        if (obj instanceof THREE.Mesh) {
+          const isInst = obj instanceof THREE.InstancedMesh;
+          const count = isInst ? obj.count : 1;
+          if (count > 0) {
+            const geo = obj.geometry;
+            const idx = geo.index;
+            const pos = geo.getAttribute('position');
+            const triPer = idx ? idx.count / 3 : pos ? pos.count / 3 : 0;
+            const tris = Math.round(triPer * count);
+            const inCam = !obj.frustumCulled || frustum.intersectsObject(obj);
+            const gLabel = topLabel(obj);
+            if (inCam) {
+              inFrustumMeshes++;
+              inFrustumTris += tris;
+              drawnByMesh.push({ name: obj.name || 'unnamed', group: gLabel, tris, inst: isInst, culled: obj.frustumCulled, shadow: obj.castShadow });
+              const cur = groupCounts.get(gLabel) ?? { meshes: 0, shadowMeshes: 0, tris: 0 };
+              cur.meshes++;
+              cur.tris += tris;
+              groupCounts.set(gLabel, cur);
+            }
+            if (obj.castShadow && (!obj.frustumCulled || !shadowFrustum || shadowFrustum.intersectsObject(obj))) {
+              inShadowMeshes++;
+              inShadowTris += tris;
+              shadowByMesh.push({ name: obj.name || 'unnamed', group: gLabel, tris, inst: isInst, culled: obj.frustumCulled });
+              const cur = groupCounts.get(gLabel) ?? { meshes: 0, shadowMeshes: 0, tris: 0 };
+              cur.shadowMeshes++;
+              groupCounts.set(gLabel, cur);
+            }
+          }
+        }
+        for (const child of obj.children) walk(child);
+      };
+      walk(stage.scene);
+      drawnByMesh.sort((a, b) => b.tris - a.tris);
+      shadowByMesh.sort((a, b) => b.tris - a.tris);
+      const topGroupsByCount = Array.from(groupCounts.entries(), ([group, v]) => ({ group, ...v }))
+        .sort((a, b) => b.meshes - a.meshes)
+        .slice(0, 15);
+      return {
+        inFrustumMeshes,
+        inFrustumTris,
+        inShadowMeshes,
+        inShadowTris,
+        sceneStats: stage.sceneStats(),
+        topGroupsByCount,
+        topDrawn: drawnByMesh.slice(0, 20),
+        topShadow: shadowByMesh.slice(0, 15),
       };
     },
     setCamera(pos: QaVec3 | null, lookAt: QaVec3 | null) {
@@ -522,46 +618,109 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
         z: hz,
       };
     },
-    findWalkerNear(refX: number, refZ: number) {
+    findWalkerNear(refX: number, refZ: number, citizenId?: number | null) {
+      const targetSlot = typeof citizenId === 'number' ? openWorld.visitorKeyOffset + citizenId : null;
+      let byId: { readonly x: number; readonly y: number; readonly z: number; readonly fallen: number; readonly down: number } | null = null;
       let best: { readonly x: number; readonly y: number; readonly z: number; readonly fallen: number; readonly down: number } | null = null;
       let bestD2 = Infinity;
-      livingCity.offerWalkers((pose, _seed, style) => {
+      livingCity.offerWalkers((pose, _seed, style, slotKey) => {
         if (style === 'driver') return;
+        const sample = { x: pose.x, y: pose.y, z: pose.z, fallen: pose.fallen ?? 0, down: pose.fall?.down ?? 0 };
+        if (targetSlot !== null && slotKey === targetSlot) {
+          byId = sample;
+          return;
+        }
         const d2 = (pose.x - refX) ** 2 + (pose.z - refZ) ** 2;
         if (d2 < bestD2) {
           bestD2 = d2;
-          best = { x: pose.x, y: pose.y, z: pose.z, fallen: pose.fallen ?? 0, down: pose.fall?.down ?? 0 };
+          best = sample;
         }
       }, refX, refZ);
-      return best;
+      return targetSlot !== null ? byId : best;
     },
     boardStreetVehicle(kind: 'sedan' | 'cruiser') {
       const human = sim.primaryHuman();
+      const savedPlayer = { x: human.player.x, y: human.player.y, z: human.player.z, yaw: human.player.yaw };
+      const px = human.player.x;
+      const pz = human.player.z;
       for (const v of sim.vehicles) {
         if (v.driverId === human.id) v.driverId = null;
         if (v.reservedBy === human.id) v.reservedBy = null;
       }
-      let target = sim.street.fleet.find((v) => v.kind === kind && v.hp > 0) ?? null;
-      if (!target && kind === 'sedan') {
-        const col = sim.citizenBridge.colliders.find((c) => !c.wrecked && c.speed < 12) ?? sim.citizenBridge.colliders.find((c) => !c.wrecked);
-        if (col) {
+      sim.street.refresh(true);
+      const candidates = sim.street.fleet
+        .filter((v) => v.kind === kind && v.hp > 0)
+        .sort((a, b) => {
+          const aRoad = sim.world.surfaceAt(a.car.x, a.car.z) === 'road' ? 0 : 1;
+          const bRoad = sim.world.surfaceAt(b.car.x, b.car.z) === 'road' ? 0 : 1;
+          if (aRoad !== bRoad) return aRoad - bRoad;
+          const aDist = (a.car.x - px) ** 2 + (a.car.z - pz) ** 2;
+          const bDist = (b.car.x - px) ** 2 + (b.car.z - pz) ** 2;
+          return aDist - bDist;
+        });
+      for (const target of candidates) {
+        const door = driverDoorWorld(target, sim.world);
+        const prev = { speed: target.car.speed, forwardSpeed: target.car.forwardSpeed, vx: target.car.vx, vz: target.car.vz };
+        target.car.speed = 0;
+        target.car.forwardSpeed = 0;
+        target.car.vx = 0;
+        target.car.vz = 0;
+        placePlayerOnFoot(human.player, door.x, door.y, door.z, target.car.yaw, false);
+        const ok = sim.street.board(human.id, human.player, target, 0, []);
+        if (ok) return { ok, id: target.id, kind: target.kind, x: target.car.x, z: target.car.z };
+        target.car.speed = prev.speed;
+        target.car.forwardSpeed = prev.forwardSpeed;
+        target.car.vx = prev.vx;
+        target.car.vz = prev.vz;
+        placePlayerOnFoot(human.player, savedPlayer.x, savedPlayer.y, savedPlayer.z, savedPlayer.yaw, false);
+      }
+      if (kind === 'sedan') {
+        const cols = [...sim.citizenBridge.colliders]
+          .filter((c) => !c.wrecked)
+          .sort((a, b) => {
+            const aRoad = sim.world.surfaceAt(a.x, a.z) === 'road' ? 0 : 1;
+            const bRoad = sim.world.surfaceAt(b.x, b.z) === 'road' ? 0 : 1;
+            if (aRoad !== bRoad) return aRoad - bRoad;
+            const aDist = (a.x - px) ** 2 + (a.z - pz) ** 2;
+            const bDist = (b.x - px) ** 2 + (b.z - pz) ** 2;
+            return aDist - bDist;
+          });
+        for (const col of cols.slice(0, 8)) {
+          const prevSpeed = col.speed;
+          const prevVx = col.vx;
+          const prevVz = col.vz;
+          col.speed = 0;
+          col.vx = 0;
+          col.vz = 0;
+          sim.street.refresh(true);
           const fx = Math.sin(col.yaw);
           const fz = Math.cos(col.yaw);
-          const doorX = col.x + fz * 1.4 - fx * 0.3;
-          const doorZ = col.z - fx * 1.4 - fz * 0.3;
+          const doorX = col.x + fz * 1.65 - fx * 0.15;
+          const doorZ = col.z - fx * 1.65 - fz * 0.15;
           placePlayerOnFoot(human.player, doorX, sim.world.groundAt(doorX, doorZ), doorZ, col.yaw, false);
-          sim.street.refresh(true);
-          target = sim.street.nearest(human.player);
+          const target = sim.street.nearest(human.player);
+          if (target && target.kind === 'sedan') {
+            const door = driverDoorWorld(target, sim.world);
+            const prev = { speed: target.car.speed, forwardSpeed: target.car.forwardSpeed, vx: target.car.vx, vz: target.car.vz };
+            target.car.speed = 0;
+            target.car.forwardSpeed = 0;
+            target.car.vx = 0;
+            target.car.vz = 0;
+            placePlayerOnFoot(human.player, door.x, door.y, door.z, target.car.yaw, false);
+            const ok = sim.street.board(human.id, human.player, target, 0, []);
+            if (ok) return { ok, id: target.id, kind: target.kind, x: target.car.x, z: target.car.z };
+            target.car.speed = prev.speed;
+            target.car.forwardSpeed = prev.forwardSpeed;
+            target.car.vx = prev.vx;
+            target.car.vz = prev.vz;
+          }
+          col.speed = prevSpeed;
+          col.vx = prevVx;
+          col.vz = prevVz;
+          placePlayerOnFoot(human.player, savedPlayer.x, savedPlayer.y, savedPlayer.z, savedPlayer.yaw, false);
         }
       }
-      if (!target) return null;
-      const fx = Math.sin(target.car.yaw);
-      const fz = Math.cos(target.car.yaw);
-      const doorX = target.car.x + fz * 1.4 - fx * 0.3;
-      const doorZ = target.car.z - fx * 1.4 - fz * 0.3;
-      placePlayerOnFoot(human.player, doorX, sim.world.groundAt(doorX, doorZ), doorZ, target.car.yaw, false);
-      const ok = sim.street.board(human.id, human.player, target, 0, []);
-      return { ok, id: target.id, kind: target.kind, x: target.car.x, z: target.car.z };
+      return null;
     },
   };
 

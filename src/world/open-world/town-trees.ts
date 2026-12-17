@@ -17,7 +17,7 @@ export const STREET_TREES = {
   maxDrawDistance: 215,
   detailShare: 0.56,
   fadeWidth: 9,
-  refresh: 4,
+  refresh: 12,
   anisotropy: 8,
   alphaCutoff: 0.30,
   normalBlend: 0.52,
@@ -211,7 +211,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       mesh.name = `Malibu tree ${index} ${name}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
-      mesh.castShadow = name !== 'CrownFar';
+      mesh.castShadow = name === 'Bark' || name === 'CrownNear';
       if (mesh.castShadow) limitCanopyShadows(mesh, 'tree');
       mesh.receiveShadow = true;
       if (name === 'Branches') mesh.layers.set(UNREFLECTED_LAYER);
@@ -265,8 +265,14 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
           mesh.visible = mesh.count > 0;
           if (!mesh.visible) continue;
           mesh.computeBoundingSphere();
+          mesh.instanceMatrix.clearUpdateRanges();
+          mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
           mesh.instanceMatrix.needsUpdate = true;
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          if (mesh.instanceColor) {
+            mesh.instanceColor.clearUpdateRanges();
+            mesh.instanceColor.addUpdateRange(0, mesh.count * 3);
+            mesh.instanceColor.needsUpdate = true;
+          }
         }
       }
     },

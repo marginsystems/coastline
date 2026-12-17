@@ -8,6 +8,7 @@ import type { BuildPiece } from './building.ts';
 import { BUILD_GRID, buildPieceBox } from './building.ts';
 import { DT } from './clock.ts';
 import { M } from './dmath.ts';
+import type { StaticMeshBatch } from './physics-static-mesh.ts';
 import type { VehicleSurface } from './vehicle-surfaces.ts';
 import { onAnyRoad, roadSample } from './world/roads.ts';
 import { curbHeightAt, STREET_EDGE_PROFILE } from './world/street-edge.ts';
@@ -100,11 +101,10 @@ export function freezeDynamicBodies(
 ): void {
   out.length = 0;
   for (const body of bodies) {
-    if (!body.isValid()) continue;
-    const sleeping = body.isSleeping();
+    if (!body.isValid() || body.isSleeping()) continue;
     const lv = body.linvel();
     const av = body.angvel();
-    out.push({ body, lx: lv.x, ly: lv.y, lz: lv.z, ax: av.x, ay: av.y, az: av.z, sleeping });
+    out.push({ body, lx: lv.x, ly: lv.y, lz: lv.z, ax: av.x, ay: av.y, az: av.z, sleeping: false });
     body.setBodyType(kinematicType, false);
   }
 }
@@ -261,6 +261,8 @@ export function addMalibuGroundSurfaces(
   RAPIER: typeof RapierModule,
   world: RapierWorld,
   malibu: MalibuWorld,
+  worldBatch?: StaticMeshBatch,
+  propBatch?: StaticMeshBatch,
 ): void {
   const flatWidth = TOWN.sidewalkWidth - STREET_EDGE_PROFILE.grassShoulder;
   const step = 4;
@@ -270,16 +272,12 @@ export function addMalibuGroundSurfaces(
       const len = road.length;
       const first = roadSample(road, 0);
       const last = roadSample(road, road.samples.length - 1);
-      addStaticBox(
-        RAPIER,
-        world,
-        Math.min(first.x, last.x) - road.halfWidth,
-        -0.5,
-        Math.min(first.z, last.z),
-        Math.max(first.x, last.x) + road.halfWidth,
-        0.006,
-        Math.max(first.z, last.z) + Math.min(20, len * 0.05),
-      );
+      const minX = Math.min(first.x, last.x) - road.halfWidth;
+      const maxX = Math.max(first.x, last.x) + road.halfWidth;
+      const minZ = Math.min(first.z, last.z);
+      const maxZ = Math.max(first.z, last.z) + Math.min(20, len * 0.05);
+      if (worldBatch) worldBatch.addAabb(minX, -0.5, minZ, maxX, 0.006, maxZ);
+      else addStaticBox(RAPIER, world, minX, -0.5, minZ, maxX, 0.006, maxZ);
       continue;
     }
     if (road.kind !== 'street') continue;
@@ -288,8 +286,8 @@ export function addMalibuGroundSurfaces(
       const yaw = M.atan2(mid.tx, mid.tz);
       const qy = M.sin(yaw * 0.5);
       const qw = M.cos(yaw * 0.5);
-      const prev = roadSample(road, Math.max(0, Math.round((s - 1.8) / road.spacing)));
-      const next = roadSample(road, Math.min(road.samples.length - 1, Math.round((s + 1.8) / road.spacing)));
+      const prev = roadSample(road, Math.max(0, Math.round((s - halfLen) / road.spacing)));
+      const next = roadSample(road, Math.min(road.samples.length - 1, Math.round((s + halfLen) / road.spacing)));
       for (const side of [-1, 1] as const) {
         const lat = side * (road.halfWidth + flatWidth * 0.5);
         const cx = mid.x + mid.nx * lat;
@@ -305,32 +303,42 @@ export function addMalibuGroundSurfaces(
           curbHeightAt(malibu, bx, bz),
         );
         if (h < 0.06) continue;
-        world.createCollider(
-          RAPIER.ColliderDesc.cuboid(flatWidth * 0.5, h * 0.5, halfLen)
-            .setTranslation(cx, h * 0.5, cz)
-            .setRotation({ x: 0, y: qy, z: 0, w: qw })
-            .setCollisionGroups(COLLISION_MASKS.WORLD_PROP),
-        );
+        if (propBatch) {
+          propBatch.addObb(cx, h * 0.5, cz, flatWidth * 0.5, h * 0.5, halfLen, yaw);
+        } else {
+          world.createCollider(
+            RAPIER.ColliderDesc.cuboid(flatWidth * 0.5, h * 0.5, halfLen)
+              .setTranslation(cx, h * 0.5, cz)
+              .setRotation({ x: 0, y: qy, z: 0, w: qw })
+              .setCollisionGroups(COLLISION_MASKS.WORLD_PROP),
+          );
+        }
       }
     }
   }
   for (const pad of malibu.commercialInteriors.floors) {
-    addStaticBox(RAPIER, world, pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
+    if (worldBatch) worldBatch.addAabb(pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
+    else addStaticBox(RAPIER, world, pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
   }
   for (const pad of malibu.residenceInteriors.floors) {
-    addStaticBox(RAPIER, world, pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
+    if (worldBatch) worldBatch.addAabb(pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
+    else addStaticBox(RAPIER, world, pad.minX, -0.1, pad.minZ, pad.maxX, pad.topY, pad.maxZ);
   }
   for (const lot of malibu.houseLots) {
     const drive = lot.drive;
     if (!drive) continue;
     const padY = STREET_EDGE_PROFILE.houseDrivePadY;
-    const qy = M.sin(drive.yaw * 0.5);
-    const qw = M.cos(drive.yaw * 0.5);
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(drive.width * 0.5 + 0.15, (padY + 0.24) * 0.5, drive.length * 0.5 + 0.35)
-        .setTranslation(drive.x, (padY - 0.24) * 0.5, drive.z)
-        .setRotation({ x: 0, y: qy, z: 0, w: qw })
-        .setCollisionGroups(COLLISION_MASKS.WORLD_PROP),
-    );
+    if (propBatch) {
+      propBatch.addObb(drive.x, (padY - 0.24) * 0.5, drive.z, drive.width * 0.5 + 0.15, (padY + 0.24) * 0.5, drive.length * 0.5 + 0.35, drive.yaw);
+    } else {
+      const qy = M.sin(drive.yaw * 0.5);
+      const qw = M.cos(drive.yaw * 0.5);
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(drive.width * 0.5 + 0.15, (padY + 0.24) * 0.5, drive.length * 0.5 + 0.35)
+          .setTranslation(drive.x, (padY - 0.24) * 0.5, drive.z)
+          .setRotation({ x: 0, y: qy, z: 0, w: qw })
+          .setCollisionGroups(COLLISION_MASKS.WORLD_PROP),
+      );
+    }
   }
 }

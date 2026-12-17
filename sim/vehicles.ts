@@ -177,7 +177,7 @@ export function stepVehicle(
   car.armorScale = vehicle.tune.armorScale ?? 1;
   if (car.structure) {
     car.structure.speedBefore = car.forwardSpeed;
-    stepChassis(car.structure, car.speed, dt, car, air.y);
+    stepChassis(car.structure, car.speed, dt, car, world.groundAt(car.x, car.z), true, air.y, world.groundAt);
   }
   const wrecked = vehicle.hp <= 0;
   vehicle.empStallTimer = Math.max(0, (vehicle.empStallTimer ?? 0) - dt);

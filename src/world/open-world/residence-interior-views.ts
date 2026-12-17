@@ -18,9 +18,9 @@ import {
 import { RESIDENCE_LOOKS } from './residence-models.ts';
 
 const RES_VIEW = {
-  roomReach: 92,
-  refreshMetres: 10,
-  doorReach: 318,
+  roomReach: 48,
+  refreshMetres: 14,
+  doorReach: 180,
   wallCream: 0xeee8dc,
   ceiling: 0xf2efe8,
   baseboard: 0xd8d0c2,

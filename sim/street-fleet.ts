@@ -256,7 +256,7 @@ export function createStreetFleet(
       for (const [v, source] of live) {
         if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);
-        if (c.structure) stepChassis(c.structure, Math.abs(c.speed), dt, c, v.air.y, false);
+        if (c.structure) stepChassis(c.structure, Math.abs(c.speed), dt, c, world.groundAt(c.x, c.z), false, v.air.y, world.groundAt);
         if ('town' in source) {
           const t = source.town;
           t.offsetX += c.x - t.x;

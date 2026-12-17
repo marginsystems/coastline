@@ -104,4 +104,9 @@ test('front nose damage hinges the hood upward to expose the engine bay and deta
   assert.ok(!move(body, 'hood', f).equals(body));
   f.debris.nose = { x: 0, y: 0.2, z: 3, vx: 0, vz: 2, age: 0, yaw: 0 };
   assert.equal(move(body, 'hood', f).determinant(), 0);
+  f.debris.hood = { x: 2, y: 2.1, z: 6, vx: 1, vy: 3, vz: -2, pitch: -0.9, yaw: 0.4, roll: 0.3, vPitch: -5, vYaw: 1.8, vRoll: 2, groundY: 0, age: 0.1 };
+  const flying = move(body, 'hood', f).clone();
+  assert.ok(Math.abs(flying.determinant() - 1) < 1e-4);
+  const movedBody = new THREE.Matrix4().makeTranslation(15, 0, 25);
+  assert.ok(move(movedBody, 'hood', f).equals(flying));
 });

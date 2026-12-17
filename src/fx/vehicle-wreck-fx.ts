@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import { vehicleMaxHp } from '../../sim/vehicle-catalog.ts';
+import { isVehicleBurning } from '../../sim/vehicle-wreck.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import type { CarVisual } from '../world/car-model.ts';
+import { groundOffset } from '../world/ground-layers.ts';
 import { radialGlowTexture, smokeTexture } from '../world/textures.ts';
 import { Debris } from './debris.ts';
 import { burst, Particles } from './particles.ts';
+import { computeHoodDamageFx } from './rainline-car-fx.ts';
 import { VAPOUR, VAPOUR_TILE } from './vehicle-vapour.ts';
 
 export const WRECK_FX = {
@@ -43,9 +47,9 @@ export const WRECK_FX = {
   flashReach: 48,
   flashFade: 6.5,
   flashLift: 1.6,
-  fireGlow: 70,
-  fireFlicker: 0.35,
-  fireGlowReach: 30,
+  fireGlow: 24,
+  fireFlicker: 0.32,
+  fireGlowReach: 22,
   fireSeconds: 9,
   remoteSeconds: 22,
   firePerSecond: 46,
@@ -92,7 +96,58 @@ export const WRECK_FX = {
   shardSpeed: 6,
   dentSpeed: 34,
   dentDirections: [[1, 0], [-0.7, 0.7], [0.2, -1]],
+  firePoolCount: 8,
+  firePoolRadius: 4.8,
+  firePoolEngineRadius: 3.6,
+  firePoolOpacity: 0.16,
+  firePoolEngineOpacity: 0.13,
+  firePoolLift: 0.04,
+  firePoolColour: 0xd93a08,
+  engineGlow: 15,
+  blastPoolCount: 4,
+  blastPoolRadius: 15,
+  blastPoolSeconds: 0.48,
+  blastPoolOpacity: 0.56,
+  blastPoolLift: 0.06,
+  blastPoolColour: 0xffa64a,
+  scorchPoolCount: 10,
+  scorchRadius: 6.4,
+  scorchOpacity: 0.92,
+  scorchSeconds: 42,
+  scorchFadeSeconds: 8,
+  scorchLift: 0.025,
+  hoodForwardOffset: 1.45,
+  hoodHeightOffset: 0.86,
+  steamColour: [0.84, 0.87, 0.9] as readonly [number, number, number],
+  darkSmokeColour: [0.1, 0.1, 0.11] as readonly [number, number, number],
 } as const;
+
+export function scorchTexture(): THREE.DataTexture {
+  const size = 64;
+  const rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = ((x + 0.5) / size) * 2 - 1;
+      const dy = ((y + 0.5) / size) * 2 - 1;
+      const r = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      const wobble = 0.08 * Math.sin(ang * 5 + 0.7) + 0.05 * Math.cos(ang * 9 - 1.1);
+      const t = Math.max(0, 1 - (r + wobble) / 0.95);
+      const alpha = t * Math.sqrt(t);
+      const soot = Math.round(14 + (1 - t) * 18);
+      const idx = (y * size + x) * 4;
+      rgba[idx] = soot;
+      rgba[idx + 1] = Math.round(soot * 0.92);
+      rgba[idx + 2] = Math.round(soot * 0.85);
+      rgba[idx + 3] = Math.round(Math.min(1, alpha) * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(rgba, size, size);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export function wreckShake(distance: number): number {
   const reach = Math.max(0, 1 - distance / WRECK_FX.shakeRange);
@@ -114,9 +169,21 @@ interface Ring {
   age: number;
 }
 
+interface GroundPool {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  age: number;
+}
+
+interface DamagedAcc {
+  steam: number;
+  smoke: number;
+  flame: number;
+  spark: number;
+}
+
 export interface VehicleWreckFx {
   blast(x: number, y: number, z: number, ground: number, lingering: boolean): void;
-  update(dt: number, vehicles: readonly Vehicle[], hero: Vehicle | null, heroVisual: CarVisual): void;
+  update(dt: number, vehicles: readonly Vehicle[], hero: Vehicle | null, heroVisual: CarVisual, groundAt?: (x: number, z: number) => number): void;
 }
 
 const between = (range: readonly [number, number]): number => range[0] + Math.random() * (range[1] - range[0]);
@@ -130,12 +197,48 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
   embers.object.layers.enable(0);
   const flash = new THREE.PointLight(WRECK_FX.flashColour, 0, WRECK_FX.flashReach, 2);
   const ringGeometry = new THREE.RingGeometry(WRECK_FX.ringInner, 1, WRECK_FX.ringSegments).rotateX(-Math.PI / 2);
+  const groundQuad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const glowMap = radialGlowTexture();
+  const scorchMap = scorchTexture();
   const rings: Ring[] = [];
   for (let i = 0; i < WRECK_FX.ringPool; i++) {
     const mesh = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({ color: WRECK_FX.ringColour, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     mesh.visible = false;
     mesh.layers.set(UNREFLECTED_LAYER);
     rings.push({ mesh, age: WRECK_FX.ringSeconds });
+    scene.add(mesh);
+  }
+  const firePools: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  for (let i = 0; i < WRECK_FX.firePoolCount; i++) {
+    const mesh = new THREE.Mesh(groundQuad, new THREE.MeshBasicMaterial({
+      map: glowMap, color: WRECK_FX.firePoolColour, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact'),
+    }));
+    mesh.visible = false;
+    mesh.layers.set(UNREFLECTED_LAYER);
+    firePools.push(mesh);
+    scene.add(mesh);
+  }
+  const blastPools: GroundPool[] = [];
+  for (let i = 0; i < WRECK_FX.blastPoolCount; i++) {
+    const mesh = new THREE.Mesh(groundQuad, new THREE.MeshBasicMaterial({
+      map: glowMap, color: WRECK_FX.blastPoolColour, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact'),
+    }));
+    mesh.visible = false;
+    mesh.layers.set(UNREFLECTED_LAYER);
+    blastPools.push({ mesh, age: WRECK_FX.blastPoolSeconds });
+    scene.add(mesh);
+  }
+  const scorches: GroundPool[] = [];
+  for (let i = 0; i < WRECK_FX.scorchPoolCount; i++) {
+    const mesh = new THREE.Mesh(groundQuad, new THREE.MeshBasicMaterial({
+      map: scorchMap, color: 0xffffff, transparent: true, opacity: 0,
+      depthWrite: false, ...groundOffset('marks'),
+    }));
+    mesh.visible = false;
+    mesh.layers.set(UNREFLECTED_LAYER);
+    scorches.push({ mesh, age: WRECK_FX.scorchSeconds });
     scene.add(mesh);
   }
   scene.add(fire.object, smoke.object, embers.object, debris.object, flash);
@@ -145,9 +248,12 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
   const glass = new THREE.Color(WRECK_FX.glassColour);
   const blastColours = [char, char, metal, glass];
   const burns = new Map<Vehicle, Burn>();
+  const damagedAccs = new WeakMap<Vehicle, DamagedAcc>();
   const spots: Burn[] = [];
   let flashLevel = 0;
   let nextRing = 0;
+  let nextBlastPool = 0;
+  let nextScorch = 0;
   let charredHero: Vehicle | null = null;
 
   const spawnFire = (b: Burn, dt: number, burning: boolean): void => {
@@ -230,12 +336,102 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
         ring.mesh.position.set(x, ground + WRECK_FX.ringLift, z);
         ring.mesh.visible = true;
       }
+      const bPool = blastPools[nextBlastPool];
+      nextBlastPool = (nextBlastPool + 1) % blastPools.length;
+      if (bPool) {
+        bPool.age = 0;
+        bPool.mesh.position.set(x, ground + WRECK_FX.blastPoolLift, z);
+        bPool.mesh.scale.set(WRECK_FX.blastPoolRadius * 0.4, 1, WRECK_FX.blastPoolRadius * 0.4);
+        bPool.mesh.material.opacity = WRECK_FX.blastPoolOpacity;
+        bPool.mesh.visible = true;
+      }
+      const scorch = scorches[nextScorch];
+      nextScorch = (nextScorch + 1) % scorches.length;
+      if (scorch) {
+        scorch.age = 0;
+        scorch.mesh.position.set(x, ground + WRECK_FX.scorchLift, z);
+        scorch.mesh.rotation.y = Math.random() * Math.PI * 2;
+        scorch.mesh.scale.set(WRECK_FX.scorchRadius, 1, WRECK_FX.scorchRadius);
+        scorch.mesh.material.opacity = WRECK_FX.scorchOpacity;
+        scorch.mesh.visible = true;
+      }
       if (lingering) spots.push({ vehicle: null, x, y: ground, z, age: 0, fireAcc: 0, smokeAcc: 0 });
     },
-    update(dt, vehicles, hero, heroVisual) {
+    update(dt, vehicles, hero, heroVisual, groundAt) {
+      let firePoolIdx = 0;
+      const placeFirePool = (px: number, py: number, pz: number, radius: number, opacity: number): void => {
+        const pool = firePools[firePoolIdx];
+        if (!pool) return;
+        firePoolIdx++;
+        const flicker = 0.86 + Math.random() * 0.28;
+        const groundY = groundAt ? groundAt(px, pz) : py;
+        pool.position.set(px, groundY + WRECK_FX.firePoolLift, pz);
+        pool.scale.set(radius * flicker, 1, radius * flicker);
+        pool.material.opacity = opacity * flicker;
+        pool.visible = true;
+      };
+      let engineGlowPos: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+      const engineFirePools: { readonly x: number; readonly y: number; readonly z: number }[] = [];
       for (const v of vehicles) {
         if (v.hp > 0) {
           burns.delete(v);
+          const maxHp = vehicleMaxHp(v.kind);
+          const dmgShare = Math.max(v.car.damage, 1 - v.hp / maxHp);
+          const hood = computeHoodDamageFx(dmgShare, false);
+          const burningEngine = isVehicleBurning(v);
+          const hx = v.car.x + Math.sin(v.car.yaw) * WRECK_FX.hoodForwardOffset;
+          const hy = v.air.y + WRECK_FX.hoodHeightOffset;
+          const hz = v.car.z + Math.cos(v.car.yaw) * WRECK_FX.hoodForwardOffset;
+          if (burningEngine) {
+            engineFirePools.push({ x: hx, y: v.air.y, z: hz });
+            if (!engineGlowPos) engineGlowPos = { x: hx, y: hy, z: hz };
+          }
+          if (v !== hero && hood.stage !== 'clean') {
+            let acc = damagedAccs.get(v);
+            if (!acc) {
+              acc = { steam: 0, smoke: 0, flame: 0, spark: 0 };
+              damagedAccs.set(v, acc);
+            }
+            acc.steam += hood.steamRate * dt;
+            while (acc.steam >= 1) {
+              acc.steam -= 1;
+              smoke.spawn({
+                x: hx + (Math.random() - 0.5) * 0.65, y: hy, z: hz + (Math.random() - 0.5) * 0.65,
+                vx: v.car.vx * 0.4 + (Math.random() - 0.5) * 0.5, vy: 1.4 + Math.random() * 1.1, vz: v.car.vz * 0.4 + (Math.random() - 0.5) * 0.5,
+                life: 0.75 + Math.random() * 0.45, startSize: 0.38, endSize: 1.8, colour: WRECK_FX.steamColour, alpha: 0.28, tile: VAPOUR_TILE.exhaust,
+              });
+            }
+            acc.smoke += hood.smokeRate * dt;
+            while (acc.smoke >= 1) {
+              acc.smoke -= 1;
+              smoke.spawn({
+                x: hx + (Math.random() - 0.5) * 0.7, y: hy, z: hz + (Math.random() - 0.5) * 0.7,
+                vx: v.car.vx * 0.4 + (Math.random() - 0.5) * 0.7, vy: 1.5 + Math.random() * 1.3, vz: v.car.vz * 0.4 + (Math.random() - 0.5) * 0.7,
+                life: 1.1 + Math.random() * 0.8, startSize: 0.68, endSize: 3.1, colour: WRECK_FX.darkSmokeColour, alpha: 0.48, tile: VAPOUR_TILE.dust,
+              });
+            }
+            acc.flame += hood.flameRate * dt;
+            while (acc.flame >= 1) {
+              acc.flame -= 1;
+              const size = 0.65 + Math.random() * 0.45;
+              fire.spawn({
+                x: hx + (Math.random() - 0.5) * 0.6, y: hy, z: hz + (Math.random() - 0.5) * 0.6,
+                vx: v.car.vx * 0.35 + (Math.random() - 0.5) * 0.6, vy: 1.6 + Math.random() * 1.6, vz: v.car.vz * 0.35 + (Math.random() - 0.5) * 0.6,
+                life: 0.22 + Math.random() * 0.24, startSize: size, endSize: size * 0.28,
+                colour: WRECK_FX.fireColours[Math.random() < 0.5 ? 0 : 1], alpha: WRECK_FX.fireAlpha,
+              });
+            }
+            acc.spark += hood.sparkRate * dt;
+            while (acc.spark >= 1) {
+              acc.spark -= 1;
+              const ang = Math.random() * Math.PI * 2;
+              embers.spawn({
+                x: hx, y: hy, z: hz,
+                vx: v.car.vx * 0.4 + Math.cos(ang) * 2.4, vy: 2.2 + Math.random() * 2.2, vz: v.car.vz * 0.4 + Math.sin(ang) * 2.4,
+                life: 0.25 + Math.random() * 0.25, startSize: 0.08, endSize: 0.02, colour: WRECK_FX.emberColour, alpha: 1,
+              });
+            }
+          }
           continue;
         }
         let b = burns.get(v);
@@ -246,7 +442,9 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
         b.x = v.car.x;
         b.y = v.air.y;
         b.z = v.car.z;
-        spawnFire(b, dt, v.wreckTimer < WRECK_FX.fireSeconds);
+        const wreckBurning = v.wreckTimer < WRECK_FX.fireSeconds;
+        spawnFire(b, dt, wreckBurning);
+        if (wreckBurning) placeFirePool(b.x, b.y, b.z, WRECK_FX.firePoolRadius, WRECK_FX.firePoolOpacity);
       }
       for (let i = spots.length - 1; i >= 0; i--) {
         const spot = spots[i];
@@ -256,7 +454,16 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
           spots.splice(i, 1);
           continue;
         }
-        spawnFire(spot, dt, spot.age < WRECK_FX.fireSeconds);
+        const spotBurning = spot.age < WRECK_FX.fireSeconds;
+        spawnFire(spot, dt, spotBurning);
+        if (spotBurning) placeFirePool(spot.x, spot.y, spot.z, WRECK_FX.firePoolRadius, WRECK_FX.firePoolOpacity);
+      }
+      for (const ep of engineFirePools) {
+        placeFirePool(ep.x, ep.y, ep.z, WRECK_FX.firePoolEngineRadius, WRECK_FX.firePoolEngineOpacity);
+      }
+      for (let i = firePoolIdx; i < firePools.length; i++) {
+        const pool = firePools[i];
+        if (pool) pool.visible = false;
       }
       if (hero && hero.hp <= 0 && charredHero !== hero) {
         charredHero = hero;
@@ -275,6 +482,10 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
         glow = WRECK_FX.fireGlow * (1 - WRECK_FX.fireFlicker + Math.random() * WRECK_FX.fireFlicker);
         break;
       }
+      if (glow === 0 && engineGlowPos) {
+        if (flashLevel < 0.05) flash.position.set(engineGlowPos.x, engineGlowPos.y + 0.7, engineGlowPos.z);
+        glow = WRECK_FX.engineGlow * (1 - WRECK_FX.fireFlicker + Math.random() * WRECK_FX.fireFlicker);
+      }
       flash.intensity = Math.max(WRECK_FX.flashPeak * flashLevel, glow);
       flash.distance = flashLevel > 0.05 ? WRECK_FX.flashReach : WRECK_FX.fireGlowReach;
       for (const ring of rings) {
@@ -288,6 +499,30 @@ export function createVehicleWreckFx(scene: THREE.Scene): VehicleWreckFx {
         const eased = 1 - (1 - t) * (1 - t);
         ring.mesh.scale.setScalar(Math.max(0.01, eased * WRECK_FX.ringRadius));
         ring.mesh.material.opacity = WRECK_FX.ringOpacity * (1 - t);
+      }
+      for (const bPool of blastPools) {
+        if (!bPool.mesh.visible) continue;
+        bPool.age += dt;
+        const t = bPool.age / WRECK_FX.blastPoolSeconds;
+        if (t >= 1) {
+          bPool.mesh.visible = false;
+          continue;
+        }
+        const eased = 1 - (1 - t) * (1 - t);
+        const radius = WRECK_FX.blastPoolRadius * (0.45 + 0.55 * eased);
+        bPool.mesh.scale.set(radius, 1, radius);
+        bPool.mesh.material.opacity = WRECK_FX.blastPoolOpacity * (1 - t) * (1 - t);
+      }
+      for (const scorch of scorches) {
+        if (!scorch.mesh.visible) continue;
+        scorch.age += dt;
+        if (scorch.age >= WRECK_FX.scorchSeconds) {
+          scorch.mesh.visible = false;
+          continue;
+        }
+        const remain = WRECK_FX.scorchSeconds - scorch.age;
+        const fade = remain < WRECK_FX.scorchFadeSeconds ? remain / WRECK_FX.scorchFadeSeconds : 1;
+        scorch.mesh.material.opacity = WRECK_FX.scorchOpacity * fade;
       }
       fire.update(dt);
       smoke.update(dt);

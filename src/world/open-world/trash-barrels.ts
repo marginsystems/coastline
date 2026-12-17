@@ -73,8 +73,9 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
         batch.computeBoundingSphere();
         if (batch.boundingSphere) batch.boundingSphere.radius += BARREL_FALL.reach;
         batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        batch.castShadow = true;
+        batch.castShadow = false;
         batch.receiveShadow = true;
+        batch.layers.set(UNREFLECTED_LAYER);
         group.add(batch);
         freezeStaticTransforms(batch);
         batches.push({ mesh: batch, transform: part.matrixWorld });

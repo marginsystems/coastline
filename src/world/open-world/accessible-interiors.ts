@@ -3,6 +3,7 @@ import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { GlassImpact } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { buildDoorViews } from './door-views.ts';
 import { createGlassShards } from './glass-shards.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
@@ -54,6 +55,9 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     part.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.layers.set(UNREFLECTED_LAYER);
     });
+  }
+  for (const staticInterior of [homes.group, standalones.group, shops.group, offices.group, residences.group, props.group]) {
+    freezeStaticTransforms(staticInterior);
   }
   group.add(...geometryGroups, ...glassBursts.map((b) => b.mesh), lights.group);
   return {

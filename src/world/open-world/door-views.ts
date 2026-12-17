@@ -4,12 +4,14 @@ import { doorAngle, DOOR_SPEC, type DoorDef, type DoorRegistry } from '../../../
 import type { Knockable, LooseMotion } from '../../../sim/world/loose-props.ts';
 import type { Storefront } from '../../../sim/world/storefront.ts';
 import { interiorGlass, interiorSurface } from './interior-materials.ts';
+import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 
 const DOOR_VIEW = {
   brass: 0xc8a464,
   steel: 0x8b959e,
   handleOffset: 0.14,
   handleY: 1.02,
+  drawReach: 52,
 } as const;
 
 interface DoorBinding {
@@ -212,17 +214,42 @@ export function buildDoorViews(
     bindings.push({ def, root, pivot, storefront: sf, lastOpen: -2, lastBroken: false });
   }
 
+  freezeStaticTransforms(group);
+
   let lastVersion = -1;
+  let lastCullX = Infinity;
+  let lastCullZ = Infinity;
+  let lastLooseCount = -1;
+  let lastBrokenStorefronts = -1;
+  const reachSq = DOOR_VIEW.drawReach * DOOR_VIEW.drawReach;
 
   return {
     group,
-    update(_x, _z) {
+    update(x, z) {
       const dirty = registry.version !== lastVersion;
       if (dirty) lastVersion = registry.version;
+      const moved = (x - lastCullX) ** 2 + (z - lastCullZ) ** 2 > 144;
+      const looseCount = looseMotions?.size ?? 0;
+      let brokenStorefronts = 0;
+      if (storefronts) {
+        for (const sf of storefronts.values()) {
+          if (sf.impact) brokenStorefronts++;
+        }
+      }
+      if (!dirty && !moved && looseCount === lastLooseCount && brokenStorefronts === lastBrokenStorefronts) return;
+      if (moved) {
+        lastCullX = x;
+        lastCullZ = z;
+      }
+      lastLooseCount = looseCount;
+      lastBrokenStorefronts = brokenStorefronts;
       for (const b of bindings) {
+        const dx = b.def.x - x;
+        const dz = b.def.z - z;
+        const inRange = dx * dx + dz * dz <= reachSq;
         const state = registry.states[b.def.id];
         const broken = Boolean(state?.shattered) || Boolean(b.storefront?.impact) || Boolean(b.def.ownerProp && looseMotions?.has(b.def.ownerProp as Knockable));
-        b.root.visible = !broken;
+        b.root.visible = inRange && !broken;
         if (!b.root.visible) {
           b.lastBroken = broken;
           continue;
@@ -230,23 +257,32 @@ export function buildDoorViews(
         const open = state?.open ?? 0;
         const swingSign = state?.swingSign ?? b.def.swingDir;
         const signedOpen = open * swingSign;
-        if (!dirty && signedOpen === b.lastOpen && broken === b.lastBroken) continue;
+        if (signedOpen === b.lastOpen && broken === b.lastBroken) continue;
         b.lastOpen = signedOpen;
         b.lastBroken = broken;
         const eased = smoothstep(0, 1, open);
         if (b.pivot) {
           b.pivot.rotation.y = doorAngle(b.def, open, swingSign);
+          b.pivot.updateMatrix();
+          b.root.updateMatrixWorld(true);
         } else if (b.shutterLeaf) {
           const scaleY = Math.max(0.03, 1 - eased * 0.96);
           b.shutterLeaf.scale.y = scaleY;
           b.shutterLeaf.visible = eased < DOOR_SPEC.rollupClearFraction;
+          b.shutterLeaf.updateMatrix();
+          b.root.updateMatrixWorld(true);
         } else if (b.leftLeaf && b.rightLeaf) {
           const w = b.def.width * 0.5;
           const slide = eased * w * DOOR_SPEC.slideShare;
           b.leftLeaf.position.x = -w * 0.5 - slide;
           b.rightLeaf.position.x = w * 0.5 + slide;
+          b.leftLeaf.updateMatrix();
+          b.rightLeaf.updateMatrix();
+          b.root.updateMatrixWorld(true);
         } else if (b.leftLeaf) {
           b.leftLeaf.position.x = b.def.hingeSide * eased * b.def.width * DOOR_SPEC.slideShare;
+          b.leftLeaf.updateMatrix();
+          b.root.updateMatrixWorld(true);
         }
       }
     },

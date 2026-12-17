@@ -242,7 +242,7 @@ export function buildShopStreet(world: World) {
     batch('Shop overhang posts', new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.5 }), patio.posts),
   );
   for (const item of batches) {
-    item.mesh.castShadow = item !== awnings && item !== blades;
+    item.mesh.castShadow = item !== awnings && item !== blades && item !== chairs && item !== tables;
     if (item.mesh.castShadow) limitShadowTail(item.mesh, SHADOW_TAIL.prop);
     if (!item.attributes.length) rigidFixture(item.mesh);
     group.add(item.mesh);

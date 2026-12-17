@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const STEADY_SHADOWS = {
-  objectsPerFrame: 1500,
+  objectsPerFrame: 160,
 } as const;
 
 const SHADOW_SIDE: Readonly<Record<THREE.Side, THREE.Side>> = {

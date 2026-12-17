@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SIDEWALK } from '../../../sim/world/street-dimensions.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { nearbyProps } from './prop-instances.ts';
@@ -84,10 +83,10 @@ export function meterCasting() {
     parts.push(geom);
   }
   function turned(profile: [number, number][], colour: number) {
-    add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 16), colour);
+    add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 8), colour);
   }
   function faceCylinder(r: number, d: number, x: number, y: number, z: number, colour: number) {
-    add(new THREE.CylinderGeometry(r, r, d, 14).rotateX(Math.PI / 2), colour, y, z, x);
+    add(new THREE.CylinderGeometry(r, r, d, 6).rotateX(Math.PI / 2), colour, y, z, x);
   }
   turned([[0.095, 0], [0.095, 0.023], [0.074, 0.03], [0.056, 0.038], [0.045, 0.096], [0.033, 0.101]], METER.casting);
   turned([[0.034, 0.08], [0.034, 0.9], [0.041, 0.904], [0.041, 0.928]], METER.post);
@@ -103,20 +102,20 @@ export function meterCasting() {
   shell.quadraticCurveTo(w, -0.203, 0.084, -0.21);
   shell.closePath();
   function cast(depth: number, bevel: number, z: number, colour: number) {
-    add(new THREE.ExtrudeGeometry(shell, { depth, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 7 }), colour, METER.centre, z);
+    add(new THREE.ExtrudeGeometry(shell, { depth, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 4 }), colour, METER.centre, z);
   }
   cast(0.08, 0.008, -0.089, METER.enamel);
   cast(0.012, 0.002, -0.01, METER.rubber);
   cast(0.082, 0.008, 0.003, METER.casting);
   for (const side of [-1, 1]) {
-    add(new RoundedBoxGeometry(0.241, 0.3, 0.02, 1, 0.01), METER.rubber, METER.centre, 0.1 * side);
+    add(new THREE.BoxGeometry(0.241, 0.3, 0.02), METER.rubber, METER.centre, 0.1 * side);
     faceCylinder(0.016, 0.009, 0, 1.455, side * 0.095, METER.rubber);
     faceCylinder(0.011, 0.011, 0, 1.455, side * 0.098, 0xfa492b);
     faceCylinder(0.017, 0.01, 0, 1.11, side * 0.096, METER.lock);
     add(new THREE.BoxGeometry(0.004, 0.018, 0.002), METER.rubber, 1.11, side * 0.102);
     for (const dx of [-1, 1]) for (const y of [1.18, 1.36]) faceCylinder(0.0055, 0.006, dx * 0.132, y, 0.094 * side, METER.rim);
   }
-  for (const dx of [-1, 0, 1]) add(new THREE.TorusGeometry(0.022, 0.0031, 5, 16), dx === 0 ? 0x7bba77 : METER.rim, 1.243, 0.113, dx * 0.068);
+  for (const dx of [-1, 0, 1]) add(new THREE.TorusGeometry(0.022, 0.0031, 4, 8), dx === 0 ? 0x7bba77 : METER.rim, 1.243, 0.113, dx * 0.068);
   for (const [x, width] of [[-0.057, 0.054], [0.043, 0.095]] as const) {
     add(new THREE.BoxGeometry(width, 0.018, 0.012), METER.rim, 1.182, 0.117, x);
     add(new THREE.BoxGeometry(width - 0.01, 0.006, 0.003), METER.rubber, 1.182, 0.123, x);

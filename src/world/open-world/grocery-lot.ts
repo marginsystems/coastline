@@ -170,7 +170,7 @@ function kit(parts: readonly Span[], transforms: readonly Transform[], material:
   }
   mesh.instanceMatrix.needsUpdate = true;
   mesh.name = name;
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   mesh.receiveShadow = true;
   mesh.computeBoundingSphere();
   return mesh;

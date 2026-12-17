@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
-import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
+import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
 import { seededRandom } from '../random.ts';
 import { gardenPath, hasCourt, pathOffset } from './garden-path.ts';
 import { grassHeads } from './garden-grasses.ts';
@@ -88,29 +88,26 @@ export function plantedBorder(world: World) {
   plants.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
   mesh.name = BED.name;
   mesh.layers.set(UNREFLECTED_LAYER);
-  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
   const clock = { value: 0 }, focus = { value: new THREE.Vector2() };
-  const depth = leafDepthMaterial(material);
-  mesh.customDepthMaterial = depth;
-  for (const m of [material, depth]) {
-    m.customProgramCacheKey = () => 'garden-blades-' + m.type;
-    m.onBeforeCompile = shader => {
-      shader.uniforms.bladeTime = clock;
-      shader.uniforms.bladeFocus = focus;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float bladeTime; uniform vec2 bladeFocus; attribute float bladeType;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += bladeType * 0.25;\n#endif')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
+  material.customProgramCacheKey = () => 'garden-blades-' + material.type;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.bladeTime = clock;
+    shader.uniforms.bladeFocus = focus;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float bladeTime; uniform vec2 bladeFocus; attribute float bladeType;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += bladeType * 0.25;\n#endif')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec2 root = instanceMatrix[3].xz;
           float d = distance(root, bladeFocus);
           float gust = sin(root.x * 1.6 + root.y * 0.57 + bladeTime * 2.2 + position.z);
           transformed.xz += position.y * position.y * vec2(1.0,0.31) * ${BED.lean} * gust;
           transformed.y *= smoothstep(0.68,1.93,d);
           transformed *= 1.0 - smoothstep(${BED.fade}.0,${BED.max}.0,d);`);
-      shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader, m === depth ? BED.threshold : undefined)
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
-    };
-  }
+    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
+  };
   receiveBuildingSun(mesh);
   mesh.computeBoundingSphere();
   const sphere = mesh.boundingSphere?.clone();
@@ -124,7 +121,6 @@ export function plantedBorder(world: World) {
     dispose() {
       material.map?.dispose();
       material.dispose();
-      depth.dispose();
       mesh.dispose();
       geo.dispose();
     },

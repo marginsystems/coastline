@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { DT } from './clock.ts';
 import { BTN } from './input.ts';
-import { createRapierPhysics, PHYSICS_GROUPS } from './physics.ts';
+import { COLLISION_MASKS, createRapierPhysics, PHYSICS_GROUPS } from './physics.ts';
 import { createPlayerState, stepPlayerOnFoot } from './player.ts';
-import { onAnyRoad } from './world/roads.ts';
-import { curbHeightAt } from './world/street-edge.ts';
+import { onAnyRoad, roadSample } from './world/roads.ts';
+import { curbHeightAt, STREET_EDGE_PROFILE } from './world/street-edge.ts';
+import { TOWN } from './world/town.ts';
 import { createWorld } from './world.ts';
 
 test('deterministic Rapier KCC walks over Malibu roads/curbs and blocks on buildings', async () => {
@@ -62,25 +63,47 @@ test('deferred physics step keeps dynamic vehicle and build colliders accurate a
   }
 });
 
-test('sidewalk cuboids skip cross-street intersections and stay in WORLD_PROP out of dynamic vehicle hull collision', async () => {
+test('sidewalk surfaces skip cross-street intersections and stay in WORLD_PROP out of dynamic vehicle hull collision', async () => {
   await RAPIER.init();
   const world = createWorld();
   const phys = createRapierPhysics(RAPIER, world.malibu);
   try {
-    let sidewalkCount = 0;
-    let inRoadCount = 0;
-    let wrongGroupCount = 0;
-    phys.world.forEachCollider((col) => {
-      const he = col.halfExtents?.();
-      if (!he || he.y < 0.025 || he.y > 0.095 || Math.abs(he.z - 2.15) > 0.02 || Math.abs(he.x - 1.82) > 0.05) return;
-      sidewalkCount++;
-      const t = col.translation();
-      if (onAnyRoad(world.malibu.index, t.x, t.z, 0) || curbHeightAt(world.malibu, t.x, t.z) < 0.02) inRoadCount++;
-      if ((col.collisionGroups() >>> 16) !== PHYSICS_GROUPS.WORLD_PROP) wrongGroupCount++;
-    });
-    assert.ok(sidewalkCount > 4000, `expected continuous sidewalk cuboids to exist for KCC, got ${sidewalkCount}`);
-    assert.equal(inRoadCount, 0, 'sidewalk cuboids must not sit inside cross-street intersections');
-    assert.equal(wrongGroupCount, 0, 'sidewalk cuboids must use WORLD_PROP so dynamic car hulls do not snag on vertical edges');
+    const flatWidth = TOWN.sidewalkWidth - STREET_EDGE_PROFILE.grassShoulder;
+    let sidewalkHits = 0;
+    let wrongGroupHits = 0;
+    let intersectionLeaks = 0;
+    let vehicleGroundHits = 0;
+    for (const road of world.malibu.roads) {
+      if (road.kind !== 'street') continue;
+      for (let s = 12; s < road.length - 12; s += 24) {
+        const mid = roadSample(road, Math.round(s / road.spacing));
+        const lat = road.halfWidth + flatWidth * 0.5;
+        const cx = mid.x + mid.nx * lat;
+        const cz = mid.z + mid.nz * lat;
+        const ray = new RAPIER.Ray({ x: cx, y: 0.6, z: cz }, { x: 0, y: -1, z: 0 });
+        const hit = phys.world.castRayAndGetNormal(ray, 0.8, true, undefined, COLLISION_MASKS.QUERY_WORLD_ONLY);
+        const h = curbHeightAt(world.malibu, cx, cz);
+        if (onAnyRoad(world.malibu.index, cx, cz, -0.5)) {
+          if (hit && 0.6 - hit.timeOfImpact > 0.05 && (hit.collider.collisionGroups() >>> 16) === PHYSICS_GROUPS.WORLD_PROP) {
+            intersectionLeaks++;
+          }
+          continue;
+        }
+        if (onAnyRoad(world.malibu.index, cx, cz, 0)) continue;
+        if (h < 0.09) continue;
+        if (!hit) continue;
+        const hitY = 0.6 - hit.timeOfImpact;
+        if (Math.abs(hitY - h) > 0.04) continue;
+        sidewalkHits++;
+        if ((hit.collider.collisionGroups() >>> 16) !== PHYSICS_GROUPS.WORLD_PROP) wrongGroupHits++;
+        const vehHit = phys.world.castRayAndGetNormal(ray, 0.8, true, undefined, COLLISION_MASKS.QUERY_VEHICLE_GROUND);
+        if (vehHit && 0.6 - vehHit.timeOfImpact > 0.05) vehicleGroundHits++;
+      }
+    }
+    assert.ok(sidewalkHits > 80, `expected continuous sidewalk surfaces for KCC, got ${sidewalkHits}`);
+    assert.equal(intersectionLeaks, 0, 'sidewalk surfaces must not sit inside cross-street intersections');
+    assert.equal(wrongGroupHits, 0, 'sidewalk surfaces must use WORLD_PROP so dynamic car hulls do not snag on vertical edges');
+    assert.equal(vehicleGroundHits, 0, 'sidewalk surfaces must stay outside QUERY_VEHICLE_GROUND');
   } finally {
     phys.dispose();
   }

@@ -3,8 +3,14 @@ import { applyCombatDamage, type CombatTarget, type SimEvent } from './combat.ts
 import type { LootState } from './loot.ts';
 import { launchPlayerRagdoll, MOVE, placePlayerOnFoot } from './player.ts';
 import { findSafeExitSpot, type Vehicle } from './vehicles.ts';
+import { vehicleMaxHp } from './vehicle-catalog.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import type { World } from './world.ts';
+
+export const WRECK_BURN = {
+  igniteHpShare: 0.22,
+  burnSeconds: 6,
+} as const;
 
 export const WRECK_BLAST = {
   label: 'Explosion',
@@ -51,6 +57,27 @@ interface PendingBlast {
 
 export function blastShare(dist: number, radius: number): number {
   return dist >= radius ? 0 : 1 - dist / radius;
+}
+
+export function isVehicleBurning(vehicle: Pick<Vehicle, 'hp' | 'kind'>): boolean {
+  if (vehicle.hp <= 0) return false;
+  return vehicle.hp <= vehicleMaxHp(vehicle.kind) * WRECK_BURN.igniteHpShare;
+}
+
+export function stepVehicleBurn(vehicles: readonly Vehicle[], dt: number, scene: WreckScene): number[] {
+  if (dt <= 0) return [];
+  const blown: number[] = [];
+  for (const vehicle of vehicles) {
+    if (!isVehicleBurning(vehicle)) continue;
+    const maxHp = vehicleMaxHp(vehicle.kind);
+    const drain = (maxHp * WRECK_BURN.igniteHpShare / WRECK_BURN.burnSeconds) * dt;
+    vehicle.hp = Math.max(0, vehicle.hp - drain);
+    vehicle.car.damage = Math.min(1, vehicle.car.damage + drain / WRECK_BLAST.wearPerHp);
+    if (vehicle.hp <= 0) {
+      blown.push(...detonateVehicle(vehicle, vehicle.car.x, vehicle.car.z, { id: 0, name: 'Engine Fire' }, scene));
+    }
+  }
+  return blown;
 }
 
 export function damageVehicle(vehicle: Vehicle, amount: number): boolean {

@@ -443,7 +443,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [
-    residences.group,
+    residences.group, neon.group, streetPropsGroup, hydrants.group, looseModels.group,
     roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group,
     hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
     hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,

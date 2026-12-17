@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 
 export const DISTANT_RANGES = {
-  segments: 2048,
-  rows: 20,
+  segments: 1024,
+  rows: 10,
   baseDrop: -30,
   faceDepth: 70,
   watershed: {

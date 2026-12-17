@@ -51,17 +51,20 @@ export const VAPOUR = {
   exhaustPulseRpmHz: 4.5,
   exhaustPulseBaseline: 0.72,
   exhaustSpeed: [6, 37],
-  exhaustFastShare: 0.4,
-  exhaustWetLift: 1.28,
-  exhaustAlpha: 0.091,
+  exhaustFastShare: 0.45,
+  exhaustWetLift: 1.32,
+  exhaustAlpha: 0.145,
   exhaustJitter: 0.32,
   exhaustCarry: 0.32,
   exhaustJet: [1.15, 2.35],
-  exhaustThrottleJet: 0.9,
-  exhaustLift: [0.15, 0.43],
-  exhaustLife: [0.34, 0.61],
-  exhaustStartSize: [0.13, 0.18],
-  exhaustEndSize: [0.52, 0.84],
+  exhaustThrottleJet: 1.05,
+  exhaustLift: [0.16, 0.46],
+  exhaustLife: [0.38, 0.68],
+  exhaustStartSize: [0.16, 0.22],
+  exhaustEndSize: [0.64, 1.02],
+  exhaustDamagedFrom: 0.35,
+  exhaustDamagedColour: [0.22, 0.21, 0.2] as readonly [number, number, number],
+  exhaustDamagedAlphaBoost: 1.75,
 } as const;
 
 interface Traction {
@@ -108,14 +111,23 @@ export function createPlayerExhaust(spawn: (puff: ParticleSpawn) => void) {
         nextPipe = (nextPipe + 1) % visual.exhausts.length;
         visual.localToWorld(pipe.x, pipe.y, pipe.z - VAPOUR.pipeOffset, point);
         const back = between(Math.random, ...VAPOUR.exhaustJet) + throttle * VAPOUR.exhaustThrottleJet;
+        const dmg = clamp((car.damage - VAPOUR.exhaustDamagedFrom) / (1 - VAPOUR.exhaustDamagedFrom), 0, 1);
+        const colour: readonly [number, number, number] = dmg > 0
+          ? [
+            lerp(VAPOUR.exhaustColour[0], VAPOUR.exhaustDamagedColour[0], dmg),
+            lerp(VAPOUR.exhaustColour[1], VAPOUR.exhaustDamagedColour[1], dmg),
+            lerp(VAPOUR.exhaustColour[2], VAPOUR.exhaustDamagedColour[2], dmg),
+          ]
+          : VAPOUR.exhaustColour;
         spawn({
           x: point.x, y: point.y, z: point.z,
           vx: car.vx * VAPOUR.exhaustCarry - Math.sin(car.yaw) * back + between(Math.random, -VAPOUR.exhaustJitter, VAPOUR.exhaustJitter),
           vy: between(Math.random, ...VAPOUR.exhaustLift),
           vz: car.vz * VAPOUR.exhaustCarry - Math.cos(car.yaw) * back + between(Math.random, -VAPOUR.exhaustJitter, VAPOUR.exhaustJitter),
           life: between(Math.random, ...VAPOUR.exhaustLife),
-          startSize: between(Math.random, ...VAPOUR.exhaustStartSize), endSize: between(Math.random, ...VAPOUR.exhaustEndSize),
-          colour: VAPOUR.exhaustColour, alpha: exhaust.alpha, tile: VAPOUR_TILE.exhaust,
+          startSize: between(Math.random, ...VAPOUR.exhaustStartSize) * (1 + dmg * 0.45),
+          endSize: between(Math.random, ...VAPOUR.exhaustEndSize) * (1 + dmg * 0.55),
+          colour, alpha: exhaust.alpha * lerp(1, VAPOUR.exhaustDamagedAlphaBoost, dmg), tile: VAPOUR_TILE.exhaust,
         });
       }
     },

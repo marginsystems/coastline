@@ -1,5 +1,4 @@
 import { rigidFixture } from './instance-views.ts';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { surfaceMaps } from '../surfaces.ts';
 import { propShadows } from './prop-shadows.ts';
 import { buildStreetCabinets } from './street-cabinets.ts';
@@ -292,8 +291,8 @@ export function buildStreetRealism(world: World) {
     const { plate, face } = signPlate(kind);
     const texture = kind === 'pedestrian' ? makePedXingTexture() : makeSignTexture(kind);
     const enamel = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.82, metalness: 0.03 });
-    signs.batch(hardware, zinc, 'Perforated steel signposts').castShadow = true;
-    signs.batch(plate.translate(0, STREET_REALISM.signHeight, 0), galvMat, 'Pressed aluminium sign backs').castShadow = true;
+    signs.batch(hardware, zinc, 'Perforated steel signposts');
+    signs.batch(plate.translate(0, STREET_REALISM.signHeight, 0), galvMat, 'Pressed aluminium sign backs');
     signs.batch(face.translate(0, STREET_REALISM.signHeight, 0), enamel, 'Street signs (' + kind + ')');
     group.add(signs.group);
     signUpdates.push(signs.update);
@@ -308,7 +307,7 @@ export function buildStreetRealism(world: World) {
     drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.148, 0.08, 0)));
     drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.009, 0)));
   }
-  group.add(rigidFixture(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods', false)));
+  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.36, 0.058, 1.48), concreteHoodMat, drainHoods, 'Storm drain curb hoods', false)));
   group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false)));
   group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false)));
 
