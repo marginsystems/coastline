@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Group, Object3D } from 'three';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import type { PlayerState } from '../../sim/player.ts';
 import { createDriverDoorMotion, doorHandle, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
 
@@ -65,4 +65,31 @@ test('doorHandle follows per-vehicle hinge geometry and falls back to coupe defa
   assert.ok(suvClosed.y > coupeClosed.y);
   const gt4Open = doorHandle(-1.36, 'gt4rs');
   assert.ok(gt4Open.x > gt4Closed.x + 0.9);
+});
+
+test('createDriverDoorMotion extracts a hinged procedural driver door when DriverDoorPivot is absent', () => {
+  const chassis = new Group();
+  const bodyMat = new MeshStandardMaterial({ name: 'Paint' });
+  const bodyGeo = new BoxGeometry(1.9, 1.0, 4.4, 6, 4, 12);
+  bodyGeo.translate(0, 0.72, 0);
+  const originalGeo = bodyGeo;
+  const bodyMesh = new Mesh(bodyGeo, bodyMat);
+  bodyMesh.name = 'Body';
+  chassis.add(bodyMesh);
+  const wheels = [
+    { x: -0.82, z: 1.3, rear: false },
+    { x: 0.82, z: 1.3, rear: false },
+    { x: -0.82, z: -1.2, rear: true },
+    { x: 0.82, z: -1.2, rear: true },
+  ];
+  const door = createDriverDoorMotion(chassis, wheels);
+  assert.ok(door);
+  assert.equal(door.pivot.name, 'DriverDoorPivot');
+  assert.notEqual(bodyMesh.geometry, originalGeo);
+  assert.ok(door.pivot.position.x > 0.75);
+  const exit: Extract<PlayerState['mode'], { kind: 'exiting-vehicle' }> = {
+    kind: 'exiting-vehicle', vehicleId: 1, progress: 0.4, duration: 0.54, exitX: 2.3, exitY: 0, exitZ: 8,
+  };
+  for (let i = 0; i < 20; i++) door.update(exit, car, 1 / 60);
+  assert.ok(door.pivot.rotation.y < -1.2);
 });

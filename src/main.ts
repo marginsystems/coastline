@@ -246,6 +246,7 @@ async function boot(): Promise<void> {
   const sendFeat = (text: string): void => { net.sendEvent({ k: 'feat', text }); };
   const career = createCareerSession({ hudRoot, audio, combatSfx, streakCallout, onFeat: sendFeat });
   const equipHeroVehicleClass = (vehicleId: PlayerVehicleId): void => {
+    sim.setVehicleClass(1, vehicleId);
     void heroCar.select(
       vehicleId,
       () => {
@@ -258,7 +259,11 @@ async function boot(): Promise<void> {
         visual.setPaint?.(cur?.paint ?? state.heroPaint);
         if (cur) state.prevCar = { x: cur.car.x, y: cur.air.y, z: cur.car.z, yaw: cur.car.yaw, pitch: cur.air.pitch, roll: cur.air.roll };
       },
-    );
+    ).then((loaded) => {
+      if (!loaded && heroCar.desiredId === heroCar.activeId && isPlayerVehicleId(heroCar.activeId)) {
+        sim.setVehicleClass(1, heroCar.activeId);
+      }
+    });
   };
   const garageSession = createGarageSession(openWorld.world, hudRoot, {
     toast: (text, tone) => hud.toast(text, tone),

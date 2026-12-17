@@ -256,6 +256,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     seconds: number,
     alpha = 1,
     heroPose?: HeroStreetPose,
+    promotedVehicleId?: number,
   ): void => {
     const player = sim.primaryHuman().player;
     let shown = 0;
@@ -296,10 +297,13 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       hinge.driver = damp(hinge.driver, driver, SERVICES.doorRate, dt);
       hinge.passenger = damp(hinge.passenger, passenger, SERVICES.doorRate, dt);
       const siren = unit && !unit.lostCar && unit.cop.mode === 'chase';
-      if (v.kind === 'cruiser' || sim.vehicles.includes(v)) {
+      if (v.id !== promotedVehicleId && (v.kind === 'cruiser' || sim.vehicles.includes(v))) {
+        const braking = v.reservedBy !== null || (!unit && v.driverId === null && car.speed > 0.2) || Boolean(unit && unit.cop.reverseSeconds > 0);
+        const steer = v.driverId !== null ? car.wheelAngle : (unit?.cop.yawRate ? clamp(unit.cop.yawRate * 0.42, -0.45, 0.45) : undefined);
         (v.kind === 'cruiser' ? police : traffic).push({
-          structure: car.structure, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll, paint: v.livery ?? null,
-          strobe: !!siren, dim: v.hp <= 0, braking: v.reservedBy !== null, charred: v.hp <= 0,
+          structure: car.structure, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
+          steer, paint: v.livery ?? null,
+          strobe: !!siren, dim: v.hp <= 0, braking, boosting: car.boosting, charred: v.hp <= 0,
           exhaust: { key: v, speed: car.speed }, driverDoor: hinge.driver, passengerDoor: hinge.passenger,
         });
       }

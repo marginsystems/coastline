@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createCharacterSurface } from '../../character/character-surface.ts';
-import { interpolateStreetPose } from './emergency.ts';
+import { createCoastlineSim } from '../../../sim/game.ts';
+import type { CharacterRigPool } from '../../character/character-view.ts';
+import { emergencyView, interpolateStreetPose } from './emergency.ts';
+import type { FleetCar } from './fleet-view.ts';
 
 test('CharacterSurface.resync preserves cop uniform dark navy and black materials across updates', () => {
   const group = new THREE.Group();
@@ -44,4 +47,42 @@ test('interpolateStreetPose blends position, pitch, roll, and shortest-arc yaw s
   assert.equal(start.x, prev.x);
   const end = interpolateStreetPose(prev, curr, 1.5);
   assert.equal(end.x, curr.x);
+});
+
+test('emergencyView skips promotedVehicleId and propagates explicit wheel steer to FleetCar', () => {
+  const sim = createCoastlineSim({ seed: 1, initialMode: 'freeroam' });
+  sim.street.refresh(true);
+  const dummyRoot = new THREE.Group();
+  const pool: CharacterRigPool = {
+    getOrCreate() {
+      return {
+        root: dummyRoot,
+        refreshAppearance() {},
+        update() {},
+        dispose() {},
+      } as unknown as ReturnType<CharacterRigPool['getOrCreate']>;
+    },
+  } as unknown as CharacterRigPool;
+  const view = emergencyView(new THREE.Scene(), pool);
+  const cruiser = sim.street.fleet.find((v) => v.kind === 'cruiser');
+  assert.ok(cruiser);
+  cruiser.driverId = 1;
+  cruiser.car.wheelAngle = 0.34;
+  cruiser.car.boosting = true;
+  const active = new Set<number>();
+  const traffic: FleetCar[] = [];
+  const police: FleetCar[] = [];
+  const ground = () => 0;
+
+  view.render(sim, active, traffic, police, ground, 1 / 60, 1, 1);
+  const unpromoted = police.find((c) => Math.abs(c.x - cruiser.car.x) < 1e-4 && Math.abs(c.z - cruiser.car.z) < 1e-4);
+  assert.ok(unpromoted);
+  assert.equal(unpromoted.steer, 0.34);
+  assert.equal(unpromoted.boosting, true);
+
+  police.length = 0;
+  traffic.length = 0;
+  view.render(sim, active, traffic, police, ground, 1 / 60, 1, 1, undefined, cruiser.id);
+  const afterPromote = police.find((c) => Math.abs(c.x - cruiser.car.x) < 1e-4 && Math.abs(c.z - cruiser.car.z) < 1e-4);
+  assert.equal(afterPromote, undefined);
 });

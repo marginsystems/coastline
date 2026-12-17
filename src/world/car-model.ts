@@ -25,7 +25,9 @@ import { CarDamage } from './car-damage.ts';
 export { worldToCarLocal } from './car-damage.ts';
 import { createDriverDoorMotion } from './car-door.ts';
 import { createHatchMotion, HATCH_MOTION } from './car-hatch.ts';
+import { applyBodyPaintHex, collectCarStandardMaterials, createCarLightbar } from './car-lightbar.ts';
 import { carbonSpoilerFinish, CARBON_SPOILER_MATERIAL } from './car-spoiler.ts';
+import { extractCarWheels } from './car-wheels.ts';
 import { createExhaustBackfire, EXHAUST_OUTLET_NAMES } from './exhaust-backfire.ts';
 import { lightConeGeometry, lightConeMaterial } from './light-cone.ts';
 import { contactShadowTexture, headlightBeamTexture, radialGlowTexture, tailGlowTexture } from './textures.ts';
@@ -168,13 +170,6 @@ export function shouldTriggerBackfire(gear: number, lastGear: number, throttle: 
   return lastThrottle > CAR_LOOK.backfireLiftFrom && throttle < CAR_LOOK.backfireLiftTo && rpm > CAR_LOOK.backfireLiftRpm;
 }
 
-interface Wheel {
-  readonly pivot: THREE.Object3D;
-  readonly spin: THREE.Object3D;
-  readonly front: boolean;
-  readonly restY: number;
-}
-
 export type WheelPoint = WheelFootprint;
 
 export interface CarVisual {
@@ -190,6 +185,8 @@ export interface CarVisual {
   localToWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3;
   hoodCameraWorld(out: THREE.Vector3, lookingBack: boolean): THREE.Vector3;
   setPaint?(id: string): void;
+  setPaintHex?(hex: number | null): void;
+  setSiren?(active: boolean, seconds: number): void;
   setUnderglow?(hex: number, active: boolean): void;
   setRimFinish?(hex: number, metalness: number, roughness: number): void;
   setWindowTint?(hex: number, opacity: number): void;
@@ -213,23 +210,6 @@ export const CAR_WRECK = {
   metalness: 0.12,
 } as const;
 
-const INTERIOR_SHADOW_SKIP = /^(glass|interior|leather|carpet|seat|dash|cabin|cad_)/i;
-
-function standardMaterials(object: THREE.Object3D, glass: THREE.Object3D[]): THREE.MeshStandardMaterial[] {
-  const found = new Set<THREE.MeshStandardMaterial>();
-  object.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    const materials: THREE.Material[] = Array.isArray(child.material) ? child.material : [child.material];
-    const glazed = materials.every((material) => material.name === 'Glass');
-    const skipShadow = glazed || materials.every((material) => INTERIOR_SHADOW_SKIP.test(material.name));
-    child.castShadow = !skipShadow;
-    child.receiveShadow = !glazed;
-    if (glazed) glass.push(child);
-    for (const material of materials) if (material instanceof THREE.MeshStandardMaterial) found.add(material);
-  });
-  return [...found];
-}
-
 export interface CarModelOptions {
   readonly url?: string;
   readonly hoodForward?: readonly [number, number, number];
@@ -238,6 +218,8 @@ export interface CarModelOptions {
   readonly footprintScaleZ?: number;
   readonly headlampYOffset?: number;
   readonly tailEmissiveScale?: number;
+  readonly lightbar?: boolean;
+  readonly bodyLength?: number;
 }
 
 export async function loadCar(
@@ -255,19 +237,15 @@ export async function loadCar(
   const root = new THREE.Group();
   const chassis = new THREE.Group();
   root.add(chassis);
-  const wheels: Wheel[] = [];
-  for (const node of [...scene.children]) {
-    if (node.name.startsWith('Wheel') && node.position.y > 0.1) {
-      const spin = node.children.find((child) => child.name.endsWith('_Spin')) ?? node;
-      wheels.push({ pivot: node, spin, front: node.position.z > 0, restY: node.position.y });
-      root.add(node);
-    } else chassis.add(node);
-  }
+  const wheels = extractCarWheels(scene, root, chassis);
   const outlets = EXHAUST_OUTLET_NAMES.flatMap((name) => {
     const outlet = chassis.children.find((node) => node.name === name);
     return outlet ? [outlet] : [];
   });
-  const exhausts = outlets.map((outlet) => outlet.position.clone());
+  const baseExhausts = outlets.length > 0
+    ? outlets.map((outlet) => outlet.position.clone())
+    : [new THREE.Vector3(-0.56 * scaleX, 0.28, -2.36 * scaleZ)];
+  const exhausts = baseExhausts.map((point) => point.clone());
   const wheelPoints = wheels.map((wheel) => ({ x: wheel.pivot.position.x, z: wheel.pivot.position.z, rear: !wheel.front }));
   const suspension = createSuspension(wheelPoints);
   const wheelRadius = Math.max(0.2, wheels[0]?.restY ?? CAR_LOOK.fallbackWheelRadius);
@@ -281,30 +259,32 @@ export async function loadCar(
     return (drop: number) => update.forEach((apply) => apply(drop));
   });
   const hatch = createHatchMotion(chassis);
-  const driverDoor = createDriverDoorMotion(chassis);
-  const body = chassis.getObjectByName('Body');
+  const driverDoor = createDriverDoorMotion(chassis, wheelPoints);
+  const body = chassis.getObjectByName('Body') ?? chassis.getObjectByName('sedan') ?? chassis.getObjectByName('police');
   const damagePanels = body ? [body, hatch?.pivot, driverDoor?.pivot] : [chassis];
 
   const damage = new CarDamage(...damagePanels.filter((panel) => panel !== undefined));
   const cadDrivetrain = createCadDrivetrain(scaleX, scaleZ);
   chassis.add(cadDrivetrain.root);
-  const articulate = body ? articulateBody(body, false) : undefined;
+  const articulate = body ? articulateBody(body, false, options?.bodyLength) : undefined;
   const glass: THREE.Object3D[] = [];
-  const materials = standardMaterials(root, glass);
+  const materials = collectCarStandardMaterials(root, glass);
+  const lightbar = options?.lightbar ? createCarLightbar(chassis) : null;
   const named = (name: string): THREE.MeshStandardMaterial[] => materials.filter((material) => material.name === name);
   for (const material of materials) {
     if (material.name === 'Decal' && material.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
     material.roughness = Math.max(material.roughness, material.name === 'Glass' ? CAR_LOOK.glassRoughnessFloor : CAR_LOOK.roughnessFloor);
+    if (material.name === 'Glass') {
+      material.transparent = true;
+      material.opacity = material instanceof THREE.MeshPhysicalMaterial ? CAR_LOOK.glassOpacity : 0.34;
+      material.roughness = CAR_LOOK.glassRoughnessFloor;
+      material.depthWrite = false;
+    }
     if (material instanceof THREE.MeshPhysicalMaterial) {
       material.clearcoatRoughness = Math.max(material.clearcoatRoughness, CAR_LOOK.coatRoughnessFloor);
       if (material.name === 'Glass') {
-        material.transparent = true;
-        material.opacity = CAR_LOOK.glassOpacity;
-        material.roughness = CAR_LOOK.glassRoughnessFloor;
         material.clearcoat = 1;
-        material.clearcoatRoughness = CAR_LOOK.coatRoughnessFloor;
         material.ior = 1.52;
-        material.depthWrite = false;
       }
       if (material.name === 'Paint') {
         material.clearcoat = 0.78;
@@ -312,11 +292,17 @@ export async function loadCar(
       }
     }
   }
-  const reflectiveFinishes = ['Paint', 'Glass', 'Chrome', 'Accent', 'Rim', CARBON_SPOILER_MATERIAL].flatMap(named).map((material) => ({
+  const reflectiveFinishes = ['Paint', 'Body', 'Glass', 'Chrome', 'Accent', 'Rim', CARBON_SPOILER_MATERIAL].flatMap(named).map((material) => ({
     material, strength: CAR_LOOK.environmentScale * (material.name === 'Glass' ? CAR_LOOK.glassReflection : 1),
   }));
   const reflections = vehicleReflections(coastEnvironment, reflectiveFinishes);
   const headlamps = named('Headlight');
+  const comboLamps = named('Lamps');
+  for (const material of comboLamps) {
+    if (material.map) material.emissiveMap = material.map;
+    material.emissive.setRGB(1, 0.96, 0.88);
+    material.emissiveIntensity = 1.1;
+  }
   let lensLevel: number = CAR_LOOK.headlightEmissive;
   for (const material of headlamps) {
     material.emissive.setRGB(1, 0.97, 0.90);
@@ -441,6 +427,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   };
   applyPaint(initialPaintId);
   let paintId = initialPaintId;
+  let paintHex: number | null = null;
   let wrecked = false;
   const charColour = new THREE.Color(CAR_WRECK.charColour);
   const pristine = materials.map((material) => ({
@@ -491,6 +478,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
         material.metalness = metalness;
       }
       applyPaint(paintId);
+      if (paintHex !== null) applyBodyPaintHex(materials, paintHex);
       applyRimFinish();
       applyWindowTint();
     }
@@ -498,6 +486,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     if (hatch) hatch.pivot.visible = !next;
     if (driverDoor) driverDoor.pivot.visible = !next;
     for (const material of headlamps) material.emissiveIntensity = next || headlightsOff ? 0 : lensLevel;
+    for (const material of comboLamps) material.emissiveIntensity = next || headlightsOff ? 0 : 1.1 * daylightBeam;
   };
 
   const lamps: THREE.SpotLight[] = [];
@@ -589,7 +578,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
 
   return {
     root,
-    overlays: [contactShadow, glow, beam, tailSplash, ...cones, ...glass, ...backfire.flames],
+    overlays: [contactShadow, glow, beam, tailSplash, ...cones, ...glass, ...backfire.flames, ...(lightbar?.overlays ?? [])],
     damage,
     wheels: wheelPoints,
     exhausts,
@@ -600,8 +589,19 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     },
     setPaint(id) {
       paintId = id;
+      paintHex = null;
       applyPaint(id);
       if (wrecked) charBody();
+    },
+    setPaintHex(hex) {
+      paintHex = hex;
+      if (hex !== null) {
+        debrisPaint.setHex(hex);
+        if (!wrecked) applyBodyPaintHex(materials, hex);
+      }
+    },
+    setSiren(active, seconds) {
+      lightbar?.update(active, seconds, wrecked);
     },
     setUnderglow(hex, active) {
       underglowHex = hex;
@@ -634,6 +634,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setHeadlightsOff(off) {
       headlightsOff = off;
       for (const lens of headlamps) lens.emissiveIntensity = wrecked || headlightsOff ? 0 : lensLevel;
+      for (const lens of comboLamps) lens.emissiveIntensity = wrecked || headlightsOff ? 0 : 1.1 * daylightBeam;
     },
     setWrecked,
     setCadCutaway: applyCadCutaway,
@@ -712,8 +713,8 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       const drivetrainVisible = cadCutaway || wrecked || isChassisArticulated(car.structure);
       cadDrivetrain.setExposed(drivetrainVisible);
       exhausts.forEach((point, index) => {
-        const outlet = outlets[index];
-        if (outlet) point.copy(outlet.position).applyMatrix4(chassis.matrix);
+        const base = baseExhausts[index];
+        if (base) point.copy(base).applyMatrix4(chassis.matrix);
       });
       const rolling = car.forwardSpeed / wheelRadius;
       const driven = (car.forwardSpeed + car.wheelSpin * CAR_LOOK.wheelspinSpeed) / wheelRadius;
@@ -774,7 +775,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       brakeGlow.intensity = 0;
       nitroGlow.intensity = 0;
       tailSplashMaterial.opacity = 0;
-      for (const material of [...tails, ...stops, ...reverses]) material.emissiveIntensity = 0;
+      for (const material of [...tails, ...stops, ...reverses, ...comboLamps]) material.emissiveIntensity = 0;
     },
     localToWorld(x, y, z, out) {
       return root.localToWorld(out.set(x, y, z));

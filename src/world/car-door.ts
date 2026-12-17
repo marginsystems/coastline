@@ -1,9 +1,11 @@
-import type { Object3D } from 'three';
+import * as THREE from 'three';
 import type { CarState } from '../../sim/car.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import { damp } from '../../sim/math.ts';
 import type { PlayerState } from '../../sim/player.ts';
 import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
+import { clipDriverDoorGeometry } from './door-clip.ts';
+import type { DoorPanelBounds } from './open-world/fleet-doors.ts';
 
 interface DoorGeometry {
   readonly hingeX: number;
@@ -38,6 +40,8 @@ const VEHICLE_DOOR_GEOMETRY: Readonly<Partial<Record<VehicleKind, DoorGeometry>>
 };
 
 const ON_FOOT_MODE: PlayerState['mode'] = { kind: 'on-foot' };
+const DOOR_SKIP_NAME = /^(Wheel|CAD_|CarLightbar|Exhaust)/;
+const DOOR_SKIP_MAT = /^(Tyre|Tire|Rim|Brake|Caliper|Disc|Headlight|Taillight|Lamps|Decal|Cargo)/i;
 
 export type DoorCarPose = Pick<CarState, 'x' | 'z' | 'yaw'>;
 
@@ -69,8 +73,125 @@ export function doorHandle(angle: number, kind?: VehicleKind) {
   };
 }
 
-export function createDriverDoorMotion(chassis: Object3D) {
-  const pivot = chassis.getObjectByName(DRIVER_DOOR.name);
+function bodyBounds(chassis: THREE.Object3D): THREE.Box3 {
+  const paintBox = new THREE.Box3();
+  const meshBox = new THREE.Box3();
+  chassis.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    if (!mats.some((m) => m.name === 'Body' || m.name === 'Paint')) return;
+    meshBox.setFromObject(child);
+    if (!meshBox.isEmpty()) paintBox.union(meshBox);
+  });
+  return paintBox.isEmpty() ? new THREE.Box3().setFromObject(chassis) : paintBox;
+}
+
+export function computeDoorPanelBounds(
+  chassis: THREE.Object3D,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+): DoorPanelBounds | null {
+  chassis.updateMatrixWorld(true);
+  const box = bodyBounds(chassis);
+  if (box.isEmpty()) return null;
+  const maxX = Math.max(0.7, box.max.x);
+  const maxY = Math.max(1.0, box.max.y);
+  const length = box.max.z - box.min.z;
+  const fourDoor = length > 4.65;
+  let frontZ = fourDoor ? 0.84 : box.max.z * 0.34;
+  let rearZ = fourDoor ? -0.22 : -0.5;
+  if (wheels && wheels.length >= 2) {
+    const fronts = wheels.filter((w) => !w.rear);
+    const rears = wheels.filter((w) => w.rear);
+    if (fronts.length > 0 && rears.length > 0) {
+      const fAvg = fronts.reduce((sum, w) => sum + w.z, 0) / fronts.length;
+      const rAvg = rears.reduce((sum, w) => sum + w.z, 0) / rears.length;
+      frontZ = Math.min(fAvg - (fourDoor ? 0.42 : 0.44), fourDoor ? 0.86 : 0.74);
+      rearZ = fourDoor ? Math.max(-0.24, rAvg + 0.96) : Math.max(-0.56, rAvg + 0.62);
+    }
+  }
+  if (frontZ - rearZ < 0.6) {
+    frontZ = 0.72;
+    rearZ = -0.24;
+  }
+  return {
+    side: maxX * 0.6,
+    sill: Math.max(0.24, box.min.y + 0.14),
+    roof: maxY - 0.05,
+    rear: rearZ,
+    front: frontZ,
+    hingeX: maxX * 0.92,
+    hingeZ: frontZ,
+  };
+}
+
+function meshEligibleForDoor(mesh: THREE.Mesh): boolean {
+  if (DOOR_SKIP_NAME.test(mesh.name)) return false;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  if (mats.length !== 1) return false;
+  const mat = mats[0];
+  return Boolean(mat && !DOOR_SKIP_MAT.test(mat.name));
+}
+
+export function extractProceduralDriverDoor(
+  chassis: THREE.Object3D,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+): THREE.Object3D | null {
+  const existing = chassis.getObjectByName(DRIVER_DOOR.name);
+  if (existing) return existing;
+  const bounds = computeDoorPanelBounds(chassis, wheels);
+  if (!bounds) return null;
+
+  chassis.updateMatrixWorld(true);
+  const chassisInv = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
+  const toChassis = new THREE.Matrix4();
+  const pivot = new THREE.Group();
+  pivot.name = DRIVER_DOOR.name;
+  pivot.position.set(bounds.hingeX, 0, bounds.hingeZ);
+  const offsetGroup = new THREE.Group();
+  offsetGroup.position.set(-bounds.hingeX, 0, -bounds.hingeZ);
+  pivot.add(offsetGroup);
+
+  const candidates: THREE.Mesh[] = [];
+  chassis.traverse((child) => {
+    if (child instanceof THREE.Mesh && meshEligibleForDoor(child)) candidates.push(child);
+  });
+
+  const meshInv = new THREE.Matrix4();
+  let extracted = 0;
+  for (const mesh of candidates) {
+    toChassis.multiplyMatrices(chassisInv, mesh.matrixWorld);
+    const localGeo = mesh.geometry.clone().applyMatrix4(toChassis);
+    const clipped = clipDriverDoorGeometry(localGeo, bounds);
+    if (!clipped.door) {
+      localGeo.dispose();
+      continue;
+    }
+    if (clipped.rest) {
+      meshInv.copy(toChassis).invert();
+      clipped.rest.applyMatrix4(meshInv);
+      mesh.geometry = clipped.rest;
+    } else {
+      mesh.visible = false;
+    }
+    const doorMesh = new THREE.Mesh(clipped.door, mesh.material);
+    doorMesh.name = `${mesh.name || 'Door'}_DriverDoor`;
+    doorMesh.castShadow = mesh.castShadow;
+    doorMesh.receiveShadow = mesh.receiveShadow;
+    offsetGroup.add(doorMesh);
+    localGeo.dispose();
+    extracted++;
+  }
+
+  if (extracted === 0) return null;
+  chassis.add(pivot);
+  return pivot;
+}
+
+export function createDriverDoorMotion(
+  chassis: THREE.Object3D,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+) {
+  const pivot = chassis.getObjectByName(DRIVER_DOOR.name) ?? extractProceduralDriverDoor(chassis, wheels);
   if (!pivot) return null;
   return {
     pivot,

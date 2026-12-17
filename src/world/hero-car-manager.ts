@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { GarageCosmetics } from '../../sim/garage-cosmetics.ts';
 import {
+  isHeroVehicleId,
   isSpecialVehicleId,
   PLAYER_VEHICLES,
   type HeroVehicleId,
   type PlayerVehicleId,
   type SpecialVehicleId,
 } from '../../sim/vehicle-catalog.ts';
-import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import { applyCarCosmetics, loadCar, type CarModelOptions, type CarVisual } from './car-model.ts';
 import { cachedSpecialVehicleFactory, loadSpecialVehicleFactory } from './special-vehicles-loader.ts';
 
@@ -42,6 +43,30 @@ export function carModelOptionsFor(id: PlayerVehicleId): CarModelOptions {
   };
 }
 
+export type PromotableStreetKind = 'sedan' | 'cruiser';
+
+export type HeroVisualId = HeroVehicleId | PromotableStreetKind;
+
+export function isPromotableVehicleKind(kind: VehicleKind): kind is HeroVisualId {
+  return isHeroVehicleId(kind) || kind === 'sedan' || kind === 'cruiser';
+}
+
+export function streetCarModelOptionsFor(id: PromotableStreetKind): CarModelOptions {
+  const spec = VEHICLES[id];
+  const base = VEHICLES.coupe;
+  return {
+    url: id === 'cruiser' ? 'models/traffic/police.glb' : 'models/traffic/sedan.glb',
+    hoodForward: id === 'cruiser' ? [0, 1.04, 0.72] : [0, 1.02, 0.72],
+    hoodRear: id === 'cruiser' ? [0, 1.14, -1.05] : [0, 1.12, -1.05],
+    footprintScaleX: spec.halfWidth / base.halfWidth,
+    footprintScaleZ: spec.halfLength / base.halfLength,
+    headlampYOffset: Math.max(0, (spec.height - base.height) * HERO_CAR_TUNE.headlampHeightShare),
+    tailEmissiveScale: 0.85,
+    lightbar: id === 'cruiser',
+    bodyLength: 2.46,
+  };
+}
+
 export interface HeroCarPose {
   readonly x: number;
   readonly y: number;
@@ -52,7 +77,7 @@ export interface HeroCarPose {
 export interface HeroCarManagerDeps {
   readonly scene: THREE.Scene;
   readonly initialCoupe: CarVisual;
-  readonly initialId?: HeroVehicleId;
+  readonly initialId?: HeroVisualId;
   readonly initialPaint?: string;
   readonly onPrepareRoot?: (root: THREE.Group) => void;
   readonly loadModel?: (paintId: string | null, coastReflections: boolean, options: CarModelOptions) => Promise<CarVisual>;
@@ -61,10 +86,10 @@ export interface HeroCarManagerDeps {
 
 export interface HeroCarManager {
   readonly current: CarVisual;
-  readonly activeId: HeroVehicleId;
-  readonly desiredId: HeroVehicleId;
+  readonly activeId: HeroVisualId;
+  readonly desiredId: HeroVisualId;
   readonly cadCutaway: boolean;
-  select(id: HeroVehicleId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVehicleId) => void): Promise<CarVisual | null>;
+  select(id: HeroVisualId, getPose?: () => HeroCarPose | null, onSwapped?: (visual: CarVisual, id: HeroVisualId) => void): Promise<CarVisual | null>;
   setVisible(visible: boolean): void;
   applyCosmetics(cosmetics: GarageCosmetics, underglowOn: boolean, headlightsOff: boolean): void;
   setCarbonSpoiler(fitted: boolean): void;
@@ -91,10 +116,10 @@ function countSceneLights(root: THREE.Object3D): { readonly spots: number; reado
 
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   const loadModel = deps.loadModel ?? loadCar;
-  const startId: HeroVehicleId = deps.initialId ?? 'coupe';
-  const cache = new Map<HeroVehicleId, CarVisual>([[startId, deps.initialCoupe]]);
-  const pending = new Map<HeroVehicleId, Promise<CarVisual>>();
-  const failedAt = new Map<HeroVehicleId, number>();
+  const startId: HeroVisualId = deps.initialId ?? 'coupe';
+  const cache = new Map<HeroVisualId, CarVisual>([[startId, deps.initialCoupe]]);
+  const pending = new Map<HeroVisualId, Promise<CarVisual>>();
+  const failedAt = new Map<HeroVisualId, number>();
 
   const targetLights = countSceneLights(deps.initialCoupe.root);
   const fillerSpots: THREE.SpotLight[] = [];
@@ -119,8 +144,8 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   }
 
   let current = deps.initialCoupe;
-  let activeId: HeroVehicleId = startId;
-  let desiredId: HeroVehicleId = startId;
+  let activeId: HeroVisualId = startId;
+  let desiredId: HeroVisualId = startId;
   let requestSeq = 0;
 
   const syncLightBudget = (): void => {
@@ -154,12 +179,14 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
   let lastDaylight: number | null = null;
   let lastEnvIntensity: number | null = null;
 
-  const syncVisualState = (id: HeroVehicleId, visual: CarVisual): void => {
+  const syncVisualState = (id: HeroVisualId, visual: CarVisual): void => {
     visual.setCoastFallback?.(true);
-    if (!isSpecialVehicleId(id)) {
+    if (isHeroVehicleId(id) && !isSpecialVehicleId(id)) {
       if (lastCosmetics) applyCarCosmetics(visual, lastCosmetics, lastUnderglow, lastHeadlightsOff);
       else if (lastPaint) visual.setPaint?.(lastPaint);
       visual.setCarbonSpoiler?.(lastCarbonSpoiler);
+      visual.setCadCutaway?.(lastCadCutaway);
+    } else if (!isSpecialVehicleId(id)) {
       visual.setCadCutaway?.(lastCadCutaway);
     }
     if (lastProbe) visual.setReflectionProbe?.(lastProbe);
@@ -167,7 +194,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     if (lastEnvIntensity !== null) visual.setEnvironmentLight?.(lastEnvIntensity);
   };
 
-  const attachVisual = (id: HeroVehicleId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
+  const attachVisual = (id: HeroVisualId, visual: CarVisual, getPose?: () => HeroCarPose | null): void => {
     const prev = current;
     if (prev !== visual) {
       prev.root.visible = false;
@@ -197,7 +224,7 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     syncLightBudget();
   };
 
-  const ensureLoaded = (id: HeroVehicleId): Promise<CarVisual> => {
+  const ensureLoaded = (id: HeroVisualId): Promise<CarVisual> => {
     const cached = cache.get(id);
     if (cached) return Promise.resolve(cached);
     const inflight = pending.get(id);
@@ -225,8 +252,9 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
       pending.set(id, promise);
       return promise;
     }
-    const paint = lastCosmetics?.paint ?? lastPaint;
-    const promise = loadModel(paint, true, carModelOptionsFor(id)).then((visual) => {
+    const paint = id === 'sedan' || id === 'cruiser' ? null : (lastCosmetics?.paint ?? lastPaint);
+    const modelOptions = id === 'sedan' || id === 'cruiser' ? streetCarModelOptionsFor(id) : carModelOptionsFor(id);
+    const promise = loadModel(paint, true, modelOptions).then((visual) => {
       pending.delete(id);
       deps.onPrepareRoot?.(visual.root);
       cache.set(id, visual);

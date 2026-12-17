@@ -92,6 +92,12 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
     const pivot = heroCar.current.root.getObjectByName('DriverDoorPivot');
     return pivot ? pivot.rotation.y : 0;
   };
+  const readFrontWheelSteer = (): number => {
+    const fl = heroCar.current.root.getObjectByName('WheelFL');
+    const fr = heroCar.current.root.getObjectByName('WheelFR');
+    if (fl && fr) return (fl.rotation.y + fr.rotation.y) * 0.5;
+    return fl?.rotation.y ?? fr?.rotation.y ?? 0;
+  };
 
   const openDoorsNear = (x: number, z: number, radius = 14): number => {
     const doors = sim.world.malibu.doors;
@@ -208,6 +214,9 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
           debrisKeys: v.car.structure ? Object.keys(v.car.structure.debris) : [],
           crush: v.car.structure ? { ...v.car.structure.crush } : null,
           doorAngle: readDoorAngle(),
+          frontWheelSteer: readFrontWheelSteer(),
+          wheelCount: heroCar.current.wheels.length,
+          hasLightbar: Boolean(heroCar.current.root.getObjectByName('CarLightbar')),
           heroActiveId: heroCar.activeId,
           heroDesiredId: heroCar.desiredId,
         } : null,
@@ -438,16 +447,28 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
     },
     boardStreetVehicle(kind: 'sedan' | 'cruiser') {
       const human = sim.primaryHuman();
-      const target = sim.street.fleet.find((v) => v.kind === kind && v.hp > 0);
-      if (!target) return null;
-      const fx = Math.sin(target.car.yaw);
-      const fz = Math.cos(target.car.yaw);
       for (const v of sim.vehicles) {
         if (v.driverId === human.id) v.driverId = null;
         if (v.reservedBy === human.id) v.reservedBy = null;
       }
-      const doorX = target.car.x + fz * 1.5 - fx * 0.4;
-      const doorZ = target.car.z - fx * 1.5 - fz * 0.4;
+      let target = sim.street.fleet.find((v) => v.kind === kind && v.hp > 0) ?? null;
+      if (!target && kind === 'sedan') {
+        const col = sim.citizenBridge.colliders.find((c) => !c.wrecked && c.speed < 12) ?? sim.citizenBridge.colliders.find((c) => !c.wrecked);
+        if (col) {
+          const fx = Math.sin(col.yaw);
+          const fz = Math.cos(col.yaw);
+          const doorX = col.x + fz * 1.4 - fx * 0.3;
+          const doorZ = col.z - fx * 1.4 - fz * 0.3;
+          placePlayerOnFoot(human.player, doorX, sim.world.groundAt(doorX, doorZ), doorZ, col.yaw, false);
+          sim.street.refresh(true);
+          target = sim.street.nearest(human.player);
+        }
+      }
+      if (!target) return null;
+      const fx = Math.sin(target.car.yaw);
+      const fz = Math.cos(target.car.yaw);
+      const doorX = target.car.x + fz * 1.4 - fx * 0.3;
+      const doorZ = target.car.z - fx * 1.4 - fz * 0.3;
       placePlayerOnFoot(human.player, doorX, sim.world.groundAt(doorX, doorZ), doorZ, target.car.yaw, false);
       const ok = sim.street.board(human.id, human.player, target, 0, []);
       return { ok, id: target.id, kind: target.kind, x: target.car.x, z: target.car.z };

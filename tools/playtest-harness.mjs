@@ -363,34 +363,114 @@ async function main() {
     }
 
     if (runScenario('doors')) {
-      console.log('\n[Scenario 5] Vehicle Door Opening Check Across Models');
-      const models = ['coupe', 'gt4rs', 'vantage', 'gts911', 'suv', 'supercar'];
+      console.log('\n[Scenario 5] Vehicle Door Opening Check Across All 7 Hero Models');
+      const models = ['coupe', 'gt4rs', 'vantage', 'gts911', 'gt', 'suv', 'supercar'];
       const doorResults = [];
       for (const kind of models) {
         await cdp.eval(`window.__coastlineQA.seatPlayerInActiveVehicle(); window.__coastlineQA.placeVehicle(2, 160, 0, 0);`);
         const loaded = await cdp.eval(`window.__coastlineQA.selectHeroVehicle(${JSON.stringify(kind)})`);
-        await sleep(300);
-        await cdp.tap('KeyF', 120);
+        await sleep(250);
+        const wantShot = kind === 'coupe' || kind === 'gt4rs' || kind === 'vantage' || kind === 'suv';
+        if (wantShot) {
+          await cdp.eval(`window.__coastlineQA.setCamera({ x: 5.4, y: 1.45, z: 162.8 }, { x: 2.6, y: 0.85, z: 160 })`);
+        }
+        await cdp.tap('KeyF', 100);
         let peakAngle = 0;
-        let peakSnap = null;
-        for (let t = 0; t < 8; t++) {
-          await sleep(90);
+        let shotTaken = false;
+        for (let t = 0; t < 10; t++) {
+          await sleep(60);
           const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
           const a = Math.abs(s.vehicle?.doorAngle ?? 0);
-          if (a >= peakAngle) { peakAngle = a; peakSnap = s; }
+          if (a >= peakAngle) peakAngle = a;
+          if (wantShot && !shotTaken && a > 0.7) {
+            await cdp.shot(resolve(outDir, `05-door-${kind}.png`));
+            shotTaken = true;
+          }
         }
-        doorResults.push({ kind, loaded, doorAngle: peakAngle });
-        if (kind === 'coupe' || kind === 'gt4rs' || kind === 'vantage') {
-          const vx = peakSnap?.vehicle?.x ?? 2, vy = peakSnap?.vehicle?.y ?? 0, vz = peakSnap?.vehicle?.z ?? 160;
-          await cdp.eval(`window.__coastlineQA.setCamera({ x: ${vx + 3.4}, y: ${vy + 1.35}, z: ${vz + 2.6} }, { x: ${vx + 0.5}, y: ${vy + 0.85}, z: ${vz} })`);
-          await sleep(140);
-          await cdp.shot(resolve(outDir, `05-door-${kind}.png`));
-          await cdp.eval(`window.__coastlineQA.clearCamera()`);
-        }
+        if (wantShot && !shotTaken) await cdp.shot(resolve(outDir, `05-door-${kind}.png`));
+        if (wantShot) await cdp.eval(`window.__coastlineQA.clearCamera()`);
+        doorResults.push({ kind, loaded, activeKind: (await cdp.eval(`window.__coastlineQA.snapshot()`)).vehicle?.heroActiveId, doorAngle: peakAngle });
       }
-      const openedCount = doorResults.filter((r) => r.doorAngle > 0.35).length;
+      const openedCount = doorResults.filter((r) => r.loaded && r.activeKind === r.kind && r.doorAngle > 0.35).length;
       report.scenarios.doors = { openedCount, total: doorResults.length, doorResults };
       recordCheck('All tested car models open driver door', openedCount === doorResults.length, `${openedCount}/${doorResults.length} models opened (${doorResults.map((r) => `${r.kind}:${r.doorAngle.toFixed(2)}`).join(', ')})`);
+    }
+
+    if (runScenario('hijack')) {
+      console.log('\n[Scenario 8] Hijacked NPC Sedan & Police Cruiser Shared Layer');
+      const hijackResults = [];
+      for (const kind of ['sedan', 'cruiser']) {
+        await cdp.eval(`window.__coastlineQA.setTimeOfDay(14.5)`);
+        const boarded = await cdp.eval(`window.__coastlineQA.boardStreetVehicle(${JSON.stringify(kind)})`);
+        let promoted = false;
+        let wheelCount = 0;
+        let hasLightbar = false;
+        let maxSteer = 0;
+        let peakDoor = 0;
+        let distMoved = 0;
+        if (boarded?.ok) {
+          const deadline = Date.now() + 8000;
+          while (Date.now() < deadline) {
+            await sleep(120);
+            const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
+            if (s.player?.mode === 'driving' && s.vehicle?.heroActiveId === kind) {
+              promoted = true;
+              wheelCount = s.vehicle.wheelCount ?? 0;
+              hasLightbar = Boolean(s.vehicle.hasLightbar);
+              break;
+            }
+          }
+          if (promoted) {
+            const startSnap = await cdp.eval(`window.__coastlineQA.snapshot()`);
+            await cdp.key('KeyW', 'keydown');
+            await cdp.key('KeyA', 'keydown');
+            if (kind === 'cruiser') await cdp.key('KeyH', 'keydown');
+            for (let i = 0; i < 12; i++) {
+              await sleep(100);
+              const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
+              maxSteer = Math.max(maxSteer, Math.abs(s.vehicle?.frontWheelSteer ?? 0));
+              if (i === 7 && s.vehicle) {
+                const vx = s.vehicle.x, vy = s.vehicle.y, vz = s.vehicle.z, yaw = s.vehicle.yaw;
+                const fx = Math.sin(yaw), fz = Math.cos(yaw);
+                const rx = fz, rz = -fx;
+                await cdp.eval(`window.__coastlineQA.setCamera({ x: ${vx + fx * 3.8 + rx * 2.4}, y: ${vy + 1.3}, z: ${vz + fz * 3.8 + rz * 2.4} }, { x: ${vx + fx * 0.6}, y: ${vy + 0.65}, z: ${vz + fz * 0.6} })`);
+                await sleep(80);
+                await cdp.shot(resolve(outDir, `08-hijack-${kind}-drive.png`));
+                await cdp.eval(`window.__coastlineQA.clearCamera()`);
+              }
+            }
+            if (kind === 'cruiser') await cdp.key('KeyH', 'keyup');
+            await cdp.key('KeyA', 'keyup');
+            await cdp.key('KeyW', 'keyup');
+            const endSnap = await cdp.eval(`window.__coastlineQA.snapshot()`);
+            if (startSnap.vehicle && endSnap.vehicle) {
+              distMoved = Math.hypot(endSnap.vehicle.x - startSnap.vehicle.x, endSnap.vehicle.z - startSnap.vehicle.z);
+            }
+            const doorZ = kind === 'sedan' ? 142 : 178;
+            await cdp.eval(`window.__coastlineQA.placeVehicle(2, ${doorZ}, 0, 0)`);
+            await sleep(220);
+            await cdp.eval(`window.__coastlineQA.setCamera({ x: 5.4, y: 1.45, z: ${doorZ + 2.8} }, { x: 2.6, y: 0.85, z: ${doorZ} })`);
+            await cdp.tap('KeyF', 100);
+            let shotTaken = false;
+            for (let t = 0; t < 10; t++) {
+              await sleep(60);
+              const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
+              const a = Math.abs(s.vehicle?.doorAngle ?? 0);
+              if (a >= peakDoor) peakDoor = a;
+              if (!shotTaken && a > 0.7) {
+                await cdp.shot(resolve(outDir, `08-hijack-${kind}-door.png`));
+                shotTaken = true;
+              }
+            }
+            if (!shotTaken) await cdp.shot(resolve(outDir, `08-hijack-${kind}-door.png`));
+            await cdp.eval(`window.__coastlineQA.clearCamera()`);
+          }
+        }
+        hijackResults.push({ kind, boarded: Boolean(boarded?.ok), promoted, wheelCount, hasLightbar, maxSteer, peakDoor, distMoved });
+      }
+      report.scenarios.hijack = hijackResults;
+      const allGood = hijackResults.length === 2 && hijackResults.every((r) => r.promoted && r.wheelCount === 4 && r.maxSteer > 0.15 && r.peakDoor > 0.35 && (r.kind !== 'cruiser' || r.hasLightbar));
+      recordCheck('Hijacked sedan & cruiser promote with 4 turning wheels, doors, and lightbar', allGood, JSON.stringify(hijackResults.map((r) => `${r.kind}:prom=${r.promoted}/w=${r.wheelCount}/st=${r.maxSteer.toFixed(2)}/door=${r.peakDoor.toFixed(2)}/bar=${r.hasLightbar}`)));
     }
 
     if (runScenario('ragdoll')) {

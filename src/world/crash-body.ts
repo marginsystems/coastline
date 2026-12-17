@@ -108,7 +108,7 @@ export function isChassisArticulated(frame: Chassis | undefined): boolean {
     || Boolean(debris.nose || debris.tail || debris.left || debris.right);
 }
 
-export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true) {
+export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true, bodyLength = 2.27) {
   const pieces: { tag: Section; mesh: THREE.Mesh }[] = [];
   const geometry = frameGeometry();
   const rail = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: TRIM.rail, roughness: 0.57, metalness: 0.62 }));
@@ -123,7 +123,7 @@ export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true
   for (const child of originals) {
     if (!(child instanceof THREE.Mesh) || child.geometry === geometry) continue;
     const matName = Array.isArray(child.material) ? child.material[0]?.name : child.material.name;
-    const sections = splitBody(child.geometry, matName === 'Glass', 2.27);
+    const sections = splitBody(child.geometry, matName === 'Glass', bodyLength);
     const [only] = sections;
     if (sections.length === 1 && only) {
       if (only.tag !== 'fixed') { child.matrixAutoUpdate = false; pieces.push({ tag: only.tag, mesh: child }); }

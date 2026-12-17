@@ -67,7 +67,7 @@ import type { WorldEventsSession } from './world-events-session.ts';
 import type { WorldSync } from './world-sync.ts';
 import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
 import { modeForVehicleDoor } from './world/car-door.ts';
-import type { HeroCarManager } from './world/hero-car-manager.ts';
+import { isPromotableVehicleKind, type HeroCarManager } from './world/hero-car-manager.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
@@ -318,26 +318,35 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
 
     let carX = heroVeh?.car.x ?? 0, carY = heroVeh?.air.y ?? 0, carZ = heroVeh?.car.z ?? 0, carYaw = heroVeh?.car.yaw ?? 0;
     let carPitch = heroVeh?.air.pitch ?? 0, carRoll = heroVeh?.air.roll ?? 0;
-    const needHeroSwap = Boolean(heroVeh && isHeroVehicleId(heroVeh.kind) && (heroVeh.kind !== heroCar.desiredId || (isSpecialVehicleId(heroVeh.kind) && heroCar.activeId !== heroVeh.kind)));
+    const promotableHero = Boolean(heroVeh && isPromotableVehicleKind(heroVeh.kind));
+    const needHeroSwap = Boolean(heroVeh && promotableHero && (heroVeh.kind !== heroCar.desiredId || (isSpecialVehicleId(heroVeh.kind) && heroCar.activeId !== heroVeh.kind)));
     if (heroVeh && (heroVeh !== state.lastHeroVeh || heroVeh.id !== state.heroVehicleId || needHeroSwap)) {
       state.prevCar = { x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw, pitch: heroVeh.air.pitch, roll: heroVeh.air.roll };
       state.lastHeroVeh = heroVeh;
       state.heroVehicleId = heroVeh.id;
       state.heroPaint = heroVeh.paint;
-      if (isHeroVehicleId(heroVeh.kind) && needHeroSwap) {
+      if (isPromotableVehicleKind(heroVeh.kind) && needHeroSwap) {
         void heroCar.select(
           heroVeh.kind,
           () => ({ x: heroVeh.car.x, y: heroVeh.air.y, z: heroVeh.car.z, yaw: heroVeh.car.yaw }),
-          (visual) => { visual.setPaint?.(heroVeh.paint); },
+          (visual, loadedId) => {
+            if (loadedId === 'sedan') visual.setPaintHex?.(heroVeh.livery ?? null);
+            else if (isHeroVehicleId(loadedId)) visual.setPaint?.(heroVeh.paint);
+          },
         );
       } else {
-        heroCar.current.setPaint?.(heroVeh.paint);
+        if (heroVeh.kind === 'sedan') heroCar.current.setPaintHex?.(heroVeh.livery ?? null);
+        else if (isHeroVehicleId(heroVeh.kind)) heroCar.current.setPaint?.(heroVeh.paint);
         heroCar.current.resetRide?.();
       }
     }
     const activeCarVisual = heroCar.current;
+    const promotedHeroActive = Boolean(heroVeh && promotableHero && heroCar.activeId === heroVeh.kind);
     if (heroVeh) {
-      heroCar.setVisible(isHeroVehicleId(heroVeh.kind) && heroCar.activeId === heroVeh.kind);
+      heroCar.setVisible(promotedHeroActive);
+      if (promotedHeroActive && heroVeh.kind === 'cruiser') {
+        activeCarVisual.setSiren?.(sim.police.heat.level > 0 || heroVeh.car.boosting || (lastFrameBits & BTN.HORN) !== 0, state.elapsed);
+      }
       carX = lerp(state.prevCar.x, heroVeh.car.x, alpha);
       carY = lerp(state.prevCar.y, heroVeh.air.y, alpha);
       carZ = lerp(state.prevCar.z, heroVeh.car.z, alpha);
@@ -477,7 +486,18 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     activeActorIds.clear();
     copList.length = 0;
     openWorld.activity.claimed.length = 0;
-    emergency.render(sim, activeActorIds, openWorld.activity.claimed, copList, groundProbe, dt, state.elapsed, alpha, heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined);
+    emergency.render(
+      sim,
+      activeActorIds,
+      openWorld.activity.claimed,
+      copList,
+      groundProbe,
+      dt,
+      state.elapsed,
+      alpha,
+      heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined,
+      promotedHeroActive ? heroVeh?.id : undefined,
+    );
     state.copFleet?.update(copList, state.elapsed, stage.camera, exhaustOffer);
 
     const axes = stage.camera.matrixWorld.elements;

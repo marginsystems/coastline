@@ -59,7 +59,7 @@ function hasWheelFault(frame: Chassis | undefined): boolean {
   return false;
 }
 
-function splitQuadrant(geometry: THREE.BufferGeometry, sideX: -1 | 1, sideZ: -1 | 1): THREE.BufferGeometry | null {
+export function splitQuadrant(geometry: THREE.BufferGeometry, sideX: -1 | 1, sideZ: -1 | 1): THREE.BufferGeometry | null {
   const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry.clone();
   const pos = nonIndexed.getAttribute('position');
   const norm = nonIndexed.getAttribute('normal');
@@ -122,9 +122,13 @@ export function buildWheelRigFromPieces(
     wheels.push({ mesh, cx, cy, cz, radius, front, flatten: tyreContact(mesh, radius, capacity) });
   };
 
+  let allMerged = true;
   for (const [material, list] of byMaterial) {
     const merged = mergeWheelList(list);
-    if (!merged) continue;
+    if (!merged) {
+      allMerged = false;
+      continue;
+    }
     const mesh = new THREE.InstancedMesh(merged, material, capacity);
     mesh.castShadow = !seeThrough;
     mesh.receiveShadow = !seeThrough;
@@ -154,7 +158,7 @@ export function buildWheelRigFromPieces(
     }
   }
 
-  const useStaticFastPath = staticMeshes.length > 0 && staticMeshes.length < wheels.length;
+  const useStaticFastPath = allMerged && staticMeshes.length > 0 && staticMeshes.length < wheels.length;
   if (!useStaticFastPath) {
     for (const mesh of staticMeshes) {
       group.remove(mesh);

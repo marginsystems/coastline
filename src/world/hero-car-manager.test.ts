@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { parseGarageCosmetics } from '../../sim/garage-cosmetics.ts';
 import { PLAYER_VEHICLES, type PlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { CarModelOptions, CarVisual } from './car-model.ts';
-import { carModelOptionsFor, createHeroCarManager } from './hero-car-manager.ts';
+import { carModelOptionsFor, createHeroCarManager, isPromotableVehicleKind, streetCarModelOptionsFor } from './hero-car-manager.ts';
 
 function stubCarVisual(name: string): CarVisual & {
   lastPaint: string | null;
@@ -173,4 +173,41 @@ test('createHeroCarManager keeps visible SpotLight and PointLight counts invaria
   mgr.setVisible(true);
   await mgr.select('coupe', () => ({ x: 10, y: 0, z: 10, yaw: 0 }));
   assert.deepEqual(visibleLights(), { spots: 2, points: 3 });
+});
+
+test('createHeroCarManager promotes hijacked sedan and cruiser visuals with street model options', async () => {
+  assert.equal(isPromotableVehicleKind('sedan'), true);
+  assert.equal(isPromotableVehicleKind('cruiser'), true);
+  assert.equal(isPromotableVehicleKind('ambulance'), false);
+  const sedanOpts = streetCarModelOptionsFor('sedan');
+  const cruiserOpts = streetCarModelOptionsFor('cruiser');
+  assert.equal(sedanOpts.url, 'models/traffic/sedan.glb');
+  assert.equal(sedanOpts.lightbar, false);
+  assert.equal(cruiserOpts.url, 'models/traffic/police.glb');
+  assert.equal(cruiserOpts.lightbar, true);
+
+  const scene = new THREE.Scene();
+  const coupe = stubCarVisual('coupe');
+  scene.add(coupe.root);
+  const loadedUrls: string[] = [];
+  const mgr = createHeroCarManager({
+    scene,
+    initialCoupe: coupe,
+    loadModel: async (_paint, _refl, opts: CarModelOptions) => {
+      loadedUrls.push(opts.url ?? '');
+      return stubCarVisual(opts.lightbar ? 'cruiser' : 'sedan');
+    },
+  });
+  const cosmetics = { ...parseGarageCosmetics(null), paint: 'red' as const, underglow: 'cyan' as const };
+  mgr.applyCosmetics(cosmetics, true, false);
+  const sedan = await mgr.select('sedan', () => ({ x: 3, y: 0, z: 9, yaw: 0.4 }));
+  assert.ok(sedan);
+  assert.equal(mgr.activeId, 'sedan');
+  assert.equal((sedan as ReturnType<typeof stubCarVisual>).lastPaint, null);
+  assert.equal((sedan as ReturnType<typeof stubCarVisual>).lastUnderglow, false);
+
+  const cruiser = await mgr.select('cruiser', () => ({ x: 6, y: 0, z: 12, yaw: 0.8 }));
+  assert.ok(cruiser);
+  assert.equal(mgr.activeId, 'cruiser');
+  assert.deepEqual(loadedUrls, ['models/traffic/sedan.glb', 'models/traffic/police.glb']);
 });
