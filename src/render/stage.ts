@@ -4,13 +4,13 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { SceneAoPass } from './scene-depth.ts';
 import { coastGradedOutput } from './coast-grade.ts';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import type { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import { CameraShutter } from './camera-shutter.ts';
 import { SteadyView } from './steady-view.ts';
-import { createEdgeAntialias, hdrSampleCounts, supportedSamples } from './antialias.ts';
+import { createEdgeAntialias, createMorphologyAntialias, hdrSampleCounts, morphologyInsertIndex, supportedSamples } from './antialias.ts';
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { applyDynamicToTier, DYNAMIC_LEVELS, DynamicScaleGovernor, type DynamicLevel } from './dynamic-scale.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
@@ -317,7 +317,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let renderScale = 1;
   let dynamicScale = 1;
   let dynamicLevel: DynamicLevel = DYNAMIC_LEVELS[0] ?? {
-    scale: 1, msaaSamples: 2, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
+    scale: 1, msaaSamples: 4, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
     townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34,
   };
   let activeTier: QualityTier = tier;
@@ -341,8 +341,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   function syncAntialias(samples: number): void {
     const useMorphology = tier.morphologicalAA && samples === 0;
     if (useMorphology && !morphology) {
-      morphology = new SMAAPass();
-      composer.insertPass(morphology, composer.passes.indexOf(output));
+      morphology = createMorphologyAntialias();
+      composer.insertPass(morphology, morphologyInsertIndex(composer.passes, output));
     }
     if (morphology) morphology.enabled = useMorphology;
     edgeAntialias.enabled = !useMorphology && samples === 0;

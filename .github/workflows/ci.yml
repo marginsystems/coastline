@@ -1,0 +1,76 @@
+name: Coastline CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Typecheck, Quality Gate Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run CI & render quality gate tests
+        run: npm run test:ci
+
+      - name: Production build
+        run: npm run build
+
+  visual-quality-gate:
+    name: Headless Retina Visual Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Run Retina visual quality gate
+        env:
+          VISUAL_CI_OUT: .visual-ci-shots
+        run: npm run test:visual-ci
+
+      - name: Upload Retina visual screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-quality-ci-shots
+          path: .visual-ci-shots
+          if-no-files-found: ignore

@@ -5,3 +5,4 @@ public/local/
 *.log
 __pycache__/
 *.pyc
+.visual-ci-shots/

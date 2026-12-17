@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts' 'tools/**/*.test.ts'",
+    "test:ci": "node --test 'test/**/*.test.ts' 'src/render/**/*.test.ts' 'net/**/*.test.ts' 'tools/**/*.test.ts'",
+    "test:visual-ci": "node tools/visual-quality-ci.ts",
     "qa": "node tools/qa-gauntlet.ts"
   },
   "dependencies": {
