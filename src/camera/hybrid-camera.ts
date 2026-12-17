@@ -280,7 +280,7 @@ export function createHybridCamera(): HybridCamera {
         camera.lookAt(target);
         fov = killCamPose.fov;
         const lens = fov + fovOffset;
-        if (Math.abs(camera.fov - lens) > 0.04) {
+        if (Math.abs(camera.fov - lens) > 0) {
           camera.fov = lens;
           camera.updateProjectionMatrix();
         }

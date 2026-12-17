@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHASSIS, type Chassis, type Panel } from '../../sim/chassis.ts';
+import { DT } from '../../sim/clock.ts';
 import { clamp } from '../../sim/math.ts';
 
 export type Section = Panel | 'hood' | 'windshield' | 'fixed';
@@ -58,7 +59,7 @@ export function panelMotion() {
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const centre = new THREE.Vector3(), shifted = new THREE.Vector3(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
   const scale = new THREE.Vector3();
-  return (body: THREE.Matrix4, tag: Section, frame: Chassis | undefined) => {
+  return (body: THREE.Matrix4, tag: Section, frame: Chassis | undefined, alpha = 1) => {
     if (!frame || tag === 'fixed') return body;
     if (tag === 'windshield') return frame.glass ? hidden : body;
     if (tag === 'hood') {
@@ -82,8 +83,10 @@ export function panelMotion() {
     const loose = frame.debris[tag];
     if (loose) {
       if (loose.age >= CHASSIS.debrisLife) return hidden;
-      shifted.set(loose.x, loose.y, loose.z);
-      rotation.setFromEuler(euler.set(0, loose.yaw, side ? Math.PI * 0.5 : 0, 'YXZ'));
+      const back = Math.min(loose.age, DT * (1 - clamp(alpha, 0, 1)));
+      const keep = back > 0 ? Math.exp(-loose.age * CHASSIS.debrisFriction) : 0;
+      shifted.set(loose.x - loose.vx * back * keep, loose.y, loose.z - loose.vz * back * keep);
+      rotation.setFromEuler(euler.set(0, loose.yaw - sign * back * keep * CHASSIS.debrisTurn, side ? Math.PI * 0.5 : 0, 'YXZ'));
       scale.set(1, 1, 1);
     } else {
       const sag = d * (side ? 0.36 : TRIM.sag);
@@ -139,7 +142,7 @@ export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true
   }
   const motion = panelMotion(), inverse = new THREE.Matrix4(), identity = new THREE.Matrix4();
   let displaced = false;
-  return (frame: Chassis | undefined) => {
+  return (frame: Chassis | undefined, alpha = 1) => {
     const active = isChassisArticulated(frame);
     intactGroup.visible = !active;
     splitGroup.visible = active;
@@ -148,7 +151,7 @@ export function articulateBody(body: THREE.Object3D, includeFallbackFrame = true
     body.updateWorldMatrix(true, false);
     inverse.copy(body.matrixWorld).invert();
     for (const { mesh, tag } of pieces) {
-      const transform = motion(identity, tag, frame);
+      const transform = motion(identity, tag, frame, alpha);
       if (tag !== 'windshield' && tag !== 'hood' && tag !== 'fixed' && frame?.debris[tag]) mesh.matrix.multiplyMatrices(inverse, transform);
       else mesh.matrix.copy(transform);
       mesh.matrixWorldNeedsUpdate = true;

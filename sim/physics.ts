@@ -92,7 +92,7 @@ export interface Physics {
   syncStorefronts(): void;
   registerDynamicBody(body: RapierRigidBody): void;
   unregisterDynamicBody(body: RapierRigidBody): void;
-  addPreStepHook(hook: (subDt: number) => void): () => void;
+  addPreStepHook(hook: (subDt: number, substepIndex: number) => void): () => void;
   setVehicleRagdollIgnored(vehicleId: number, ignored: boolean): void;
   isVehicleRagdollIgnored(vehicleId: number): boolean;
   setDynamicVehicleIds(ids: ReadonlySet<number>): void;
@@ -337,7 +337,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const ragdollIgnoredVehicles = new Map<number, number>();
   let dynamicVehicleIds: ReadonlySet<number> = new Set();
   const dynamicBodies = new Set<RapierRigidBody>();
-  const preStepHooks = new Set<(subDt: number) => void>();
+  const preStepHooks = new Set<(subDt: number, substepIndex: number) => void>();
   let isDisposed = false;
   const frozenScratch: FrozenBodySnapshot[] = [];
   const builtColliders = new Map<number, RapierCollider>();
@@ -718,7 +718,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       const substeps = Math.max(1, Math.min(4, Math.round(dt / DYNAMIC_SUBSTEP_DT)));
       world.integrationParameters.dt = DYNAMIC_SUBSTEP_DT;
       for (let i = 0; i < substeps; i++) {
-        for (const hook of preStepHooks) hook(DYNAMIC_SUBSTEP_DT);
+        for (const hook of preStepHooks) hook(DYNAMIC_SUBSTEP_DT, i);
         stepWorld();
       }
       worldDirty = false;

@@ -179,7 +179,7 @@ export interface CarVisual {
   readonly wheels: readonly WheelPoint[];
   readonly exhausts: readonly THREE.Vector3[];
   readonly debrisColours: readonly THREE.Color[];
-  update(car: CarState, input: CarInput, wallAheadMetres: number, dt: number, ride?: RideSample): void;
+  update(car: CarState, input: CarInput, wallAheadMetres: number, dt: number, ride?: RideSample, alpha?: number): void;
   resetRide?(): void;
   place(x: number, z: number, yaw: number): void;
   localToWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3;
@@ -667,7 +667,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       driverDoor?.reset();
       shiftSquat = 0;
     },
-    update(car, input, wallAheadMetres, dt, ride) {
+    update(car, input, wallAheadMetres, dt, ride, alpha) {
       const open = clamp(wallAheadMetres / CAR_LOOK.headlampNearWallMetres, CAR_LOOK.headlampNearWallShare, 1);
       const lampSurface = car.wallContact ? CAR_LOOK.wallContactLampShare : car.onRoad ? 1 : CAR_LOOK.offRoadLampShare;
       const beamSurface = car.wallContact ? CAR_LOOK.wallContactBeamShare : car.onRoad ? 1 : CAR_LOOK.offRoadBeamShare;
@@ -709,7 +709,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       hatch?.update(dt);
       chassis.updateMatrix();
       damage.bind(car.structure);
-      articulate?.(car.structure);
+      articulate?.(car.structure, alpha ?? 1);
       const drivetrainVisible = cadCutaway || wrecked || isChassisArticulated(car.structure);
       cadDrivetrain.setExposed(drivetrainVisible);
       exhausts.forEach((point, index) => {

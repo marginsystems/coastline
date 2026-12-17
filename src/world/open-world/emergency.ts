@@ -6,6 +6,7 @@ import { clamp, damp, lerp, wrapAngle } from '../../../sim/math.ts';
 import type { PlayerState } from '../../../sim/player.ts';
 import { isHeroVehicleId } from '../../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../../sim/vehicles.ts';
+import type { ActorFrameTracker } from '../../character/actor-frame.ts';
 import type { CharacterRigPool } from '../../character/character-view.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
 import { driverDoorTarget } from '../car-door.ts';
@@ -257,11 +258,24 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     alpha = 1,
     heroPose?: HeroStreetPose,
     promotedVehicleId?: number,
+    actorFrames?: ActorFrameTracker,
+    simDt?: number,
   ): void => {
     const player = sim.primaryHuman().player;
     let shown = 0;
     const units = sim.street.patrols.units;
+    const unitPoseFor = (v: Vehicle): Vehicle => {
+      const curr: StreetPose = { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll };
+      const prev = prevPoses.get(v);
+      const pose = heroPose && v.id === heroPose.id ? heroPose : prev ? interpolateStreetPose(prev, curr, alpha) : curr;
+      return {
+        ...v,
+        car: { ...v.car, x: pose.x, z: pose.z, yaw: pose.yaw },
+        air: { ...v.air, y: pose.y, pitch: pose.pitch, roll: pose.roll },
+      };
+    };
     for (const unit of units.values()) {
+      const shownCar = unitPoseFor(unit.car);
       for (const officer of unit.officers) {
         const p = officer.player;
         const walking = p.mode.kind === 'on-foot';
@@ -269,11 +283,12 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
         active.add(officer.id);
         const rig = pool.getOrCreate(officer.id, SERVICES.navy, true);
         if (!uniforms.has(rig.root)) { uniform(rig.root); rig.refreshAppearance(); uniforms.add(rig.root); }
+        const shownOfficer = actorFrames ? actorFrames.samplePlayer(p, alpha) : p;
         rig.update({
-          dt, player: p, weapon: walking ? activeWeapon(officer.inv)?.id ?? null : null, activeHeal: null,
+          dt, simDt, alpha, simPlayer: p, player: shownOfficer, weapon: walking ? activeWeapon(officer.inv)?.id ?? null : null, activeHeal: null,
           hammerActive: false, hammerSwing: 0, openingChest: false, consuming: false, ads: officer.aiming,
           reloading: officer.inv.reloading > 0, reloadProgress: officer.inv.reloadTotal > 0 ? 1 - officer.inv.reloading / officer.inv.reloadTotal : 0,
-          steerAngle: 0, ground, vehicle: unit.car, passenger: officer.side < 0, physics: sim.world.phys,
+          steerAngle: 0, ground, vehicle: shownCar, passenger: officer.side < 0, physics: sim.world.phys,
         });
       }
     }

@@ -13,6 +13,7 @@ import type { PlayerState } from '../../sim/player.ts';
 import { isPlayerVehicleId } from '../../sim/vehicle-catalog.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
+import type { ActorFrameTracker } from '../character/actor-frame.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
 import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
@@ -43,19 +44,26 @@ export interface ParkedFleetUpdateArgs {
   readonly elapsed: number;
   readonly camera: THREE.Camera;
   readonly exhaustOffer: OfferExhaust | undefined;
+  readonly actorFrames?: ActorFrameTracker;
+  readonly alpha?: number;
 }
 
 export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
   if (!args.parkedFleet) return;
   args.parkedList.length = 0;
+  const alpha = args.alpha ?? 1;
   for (const v of args.vehicles) {
     if (!isPlayerVehicleId(v.kind) || (args.heroVeh && v.id === args.heroVeh.id) || args.handlesRemoteKind?.(v.kind)) continue;
+    const pose = args.actorFrames
+      ? args.actorFrames.sampleVehicle(v, alpha)
+      : { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll };
     args.parkedList.push({
-      x: v.car.x,
-      y: v.air.y,
-      z: v.car.z,
-      yaw: v.car.yaw,
-      pitch: v.air.pitch,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      yaw: pose.yaw,
+      pitch: pose.pitch,
+      roll: pose.roll,
       structure: v.car.structure,
       paint: paintById(v.paint).colour,
       strobe: false,
@@ -106,6 +114,8 @@ export interface ActorRigsUpdateArgs {
   readonly elapsed: number;
   readonly dt: number;
   readonly steps: number;
+  readonly alpha?: number;
+  readonly actorFrames?: ActorFrameTracker;
   readonly groundProbe: GroundProbe;
   readonly rigVisibility: RigVisibility;
   readonly ambientWetness?: number;
@@ -149,14 +159,18 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       air: { ...args.heroVeh.air, y: args.heroPose.y, pitch: args.heroPose.pitch ?? args.heroVeh.air.pitch, roll: args.heroPose.roll ?? args.heroVeh.air.roll },
     }
     : (args.heroVeh ?? undefined);
+  const alpha = args.alpha ?? 1;
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
     const rig = args.rigPool.getOrCreate(h.id);
     const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
+    const shownPlayer = h === primary ? args.presented : (args.actorFrames ? args.actorFrames.samplePlayer(h.player, alpha) : h.player);
     rig.update({
       dt: args.dt,
       simDt: h === primary && args.presented !== h.player && !args.presented.ragdoll ? args.dt : simDt,
-      player: h === primary ? args.presented : h.player,
+      alpha,
+      simPlayer: h.player,
+      player: shownPlayer,
       waterline: surface(h.player),
       weapon: h.id === 1 && args.phoneOpen ? null : activeWeapon(h.inv)?.id ?? null,
       phone: h.id === 1 && args.phoneOpen,
@@ -175,7 +189,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       ground: args.groundProbe,
       obstacle,
       physics: world.phys,
-      wetness: wetnessFor(h === primary ? args.presented : h.player, h === primary),
+      wetness: wetnessFor(shownPlayer, h === primary),
     });
   }
   let spawnedThisFrame = false;
@@ -191,10 +205,13 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
     args.activeActorIds.add(b.id);
     const rig = args.rigPool.getOrCreate(b.id, RIG_FRAME.botTints[i % RIG_FRAME.botTints.length]);
     const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
+    const shownBot = args.actorFrames ? args.actorFrames.samplePlayer(b.player, alpha) : b.player;
     rig.update({
       dt: args.dt,
       simDt,
-      player: b.player,
+      alpha,
+      simPlayer: b.player,
+      player: shownBot,
       waterline: surface(b.player),
       weapon: isBotHostile(b, args.sim.mode === 'freeroam') ? (activeWeapon(b.inv)?.id ?? null) : null,
       activeHeal: null,
@@ -209,9 +226,9 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       ground: args.groundProbe,
       obstacle,
       physics: world.phys,
-      wetness: wetnessFor(b.player, false),
-      skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
-      culled: args.rigVisibility.isCulled(b.player),
+      wetness: wetnessFor(shownBot, false),
+      skipFootIk: distantRig(shownBot, args.focusX, args.focusZ),
+      culled: args.rigVisibility.isCulled(shownBot),
     });
   }
   for (const remote of args.remotes) {

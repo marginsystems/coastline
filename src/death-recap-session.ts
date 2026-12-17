@@ -48,6 +48,13 @@ export interface PlayerKillInput {
   readonly fromZ?: number;
 }
 
+export interface VictimViewPose {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw?: number;
+}
+
 export interface DeathRecapSession {
   readonly timeScale: number;
   readonly active: boolean;
@@ -55,7 +62,7 @@ export interface DeathRecapSession {
   recordDamage(sample: IncomingDamageInput): void;
   onPlayerKilled(info: PlayerKillInput): void;
   step(rawDt: number): void;
-  cameraPose(): KillCamPose | null;
+  cameraPose(victimPose?: VictimViewPose): KillCamPose | null;
   reset(): void;
 }
 
@@ -184,10 +191,11 @@ export function createDeathRecapSession(deps: DeathRecapSessionDeps): DeathRecap
       }
       hud.update(killCam, deps.sim.mode);
     },
-    cameraPose() {
+    cameraPose(victimPose) {
       const me = deps.sim.primaryHuman().player;
       if (me.alive || killCam.phase === 'inactive') return null;
-      const pose = computeKillCamPose(killCam, { x: me.x, y: me.y, z: me.z }, me.yaw);
+      const pos = victimPose ? { x: victimPose.x, y: victimPose.y, z: victimPose.z } : { x: me.x, y: me.y, z: me.z };
+      const pose = computeKillCamPose(killCam, pos, victimPose?.yaw ?? me.yaw);
       return pose.active ? pose : null;
     },
     reset: resetAll,

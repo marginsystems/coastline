@@ -27,6 +27,7 @@ import { releaseBootGate } from './boot-gate.ts';
 import type { BootProgress } from './boot-progress.ts';
 import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
+import { createActorFrameTracker } from './character/actor-frame.ts';
 import { createEjectionFrame } from './character/ejection-frame.ts';
 import { createFootFrame } from './character/foot-frame.ts';
 import { createRigVisibility, groundProbeFor } from './character/ground-probe.ts';
@@ -175,6 +176,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const ejection = createEjectionFrame();
   const groundFrame = createFootFrame();
+  const actorFrames = createActorFrameTracker();
   let accumulator = 0;
   let lastFrameMs = performance.now();
   let lastCarInput: CarInput = IDLE_INPUT;
@@ -259,6 +261,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       if (isDriving) state.buildKind = null;
 
       if (hv) state.prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw, pitch: hv.air.pitch, roll: hv.air.roll };
+      actorFrames.captureVehicles(sim.vehicles);
+      actorFrames.captureHeroWheels(hv);
       emergency.capture(sim);
       const gearBefore = hv?.car.gear ?? 0;
       const fromX = hv?.car.x ?? 0;
@@ -266,6 +270,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       const intact = isDriving && hv && !hv.car.structure?.glass;
       groundFrame.capture(sim.primaryHuman().player);
       ejection.capture(sim.primaryHuman().player);
+      for (const h of sim.humans.values()) actorFrames.capturePlayer(h.player);
+      for (const bot of sim.bots) actorFrames.capturePlayer(bot.player);
+      for (const unit of sim.street.patrols.units.values()) {
+        for (const officer of unit.officers) actorFrames.capturePlayer(officer.player);
+      }
       const events = sim.step(frames);
       const recovering = sim.primaryHuman().player;
       if (isDriving && recovering.ragdoll?.ejected) {
@@ -311,7 +320,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const alpha = accumulator / DT;
     const human = sim.primaryHuman();
     const player = human.player;
-    const presented = player.ragdoll ? ejection.sample(player, alpha) : groundFrame.sample(player, alpha);
+    const presented = player.ragdoll?.ejected
+      ? ejection.sample(player, alpha)
+      : (player.ragdoll || !player.alive)
+        ? actorFrames.samplePlayer(player, alpha)
+        : groundFrame.sample(player, alpha);
     const heroVeh = activeVehicle();
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
@@ -366,7 +379,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         const w = activeCarVisual.wheels[i];
         if (!w) continue;
         const cornerIdx = (w.z >= 0 ? 0 : 2) + (w.x >= 0 ? 0 : 1);
-        const rapierOff = heroVeh.air.rapierOffsets?.[cornerIdx];
+        const rapierOff = actorFrames.sampleHeroWheel(heroVeh, cornerIdx, alpha);
         if (rapierOff !== undefined) {
           wheelYOffsets[i] = rapierOff;
         } else {
@@ -388,12 +401,12 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         sport: garageSession.sportSuspension || heroVeh.tune.id === 'grip',
         offsets: wheelYOffsets,
         rapierDriven: heroVeh.air.rapierOffsets !== undefined,
-      });
+      }, alpha);
       activeCarVisual.damage.update(dt);
       activeCarVisual.root.updateMatrixWorld(true);
     }
 
-    const focusX = isDriving && heroVeh ? carX : player.x, focusY = isDriving && heroVeh ? carY : player.y, focusZ = isDriving && heroVeh ? carZ : player.z, focusYaw = isDriving && heroVeh ? carYaw : player.yaw;
+    const focusX = isDriving && heroVeh ? carX : presented.x, focusY = isDriving && heroVeh ? carY : presented.y, focusZ = isDriving && heroVeh ? carZ : presented.z, focusYaw = isDriving && heroVeh ? carYaw : presented.yaw;
 
     venue.sky.follow(focusX, focusZ);
     const detailViewport = stage.detailViewportSize();
@@ -434,7 +447,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       activeW ? WEAPONS[activeW.id].zoom : 1.25, lookBack,
       controls.freeLookYaw + human.recoilYaw + human.swayYaw, controls.freeLookPitch, human.recoilPitch + human.swayPitch, dt,
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? activeCarVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
-      deathRecap.cameraPose(),
+      deathRecap.cameraPose(presented),
     );
     applyQaCameraOverride(stage.camera, getQaCameraOverride?.() ?? null);
     stage.camera.updateMatrixWorld();
@@ -448,7 +461,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
 
     const speedForLens = isDriving && heroVeh && !garageSession.inGarage ? heroVeh.car.forwardSpeed : 0;
     const rush = isDriving && heroVeh ? smoothstep(38, CAR.boostTopSpeed, heroVeh.car.speed) : 0;
-    stage.setLens(rush, isDriving && Boolean(heroVeh?.car.boosting), speedForLens, activeCarVisual.root.matrixWorld, dt);
+    stage.setLens(rush, isDriving && Boolean(heroVeh?.car.boosting), speedForLens, activeCarVisual.root.matrixWorld, rawDt);
 
     carFx.beginNearbyExhaust(stage.camera.position.x, stage.camera.position.z, tier.trafficExhaustMetres);
     const exhaustOffer = tier.trafficExhaustMetres > 0 ? carFx.offerExhaust : undefined;
@@ -480,7 +493,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     remoteCosmeticsFx.update(remotes, state.elapsed);
 
     updateParkedFleet({
-      parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, handlesRemoteKind: remoteVehicles.handles, elapsed: state.elapsed, camera: stage.camera, exhaustOffer,
+      parkedFleet, parkedList, vehicles: sim.vehicles, heroVeh, remotes, handlesRemoteKind: remoteVehicles.handles, elapsed: state.elapsed, camera: stage.camera, exhaustOffer, actorFrames, alpha,
     });
     remoteVehicles.update(remotes, state.elapsed, stage.camera, exhaustOffer, sim.vehicles, heroVeh);
     activeActorIds.clear();
@@ -497,6 +510,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       alpha,
       heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined,
       promotedHeroActive ? heroVeh?.id : undefined,
+      actorFrames,
+      steps * DT,
     );
     state.copFleet?.update(copList, state.elapsed, stage.camera, exhaustOffer);
 
@@ -515,7 +530,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined, remotes, buildKind: state.buildKind,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
-      sceneShown, elapsed: state.elapsed, dt, steps, groundProbe, rigVisibility,
+      sceneShown, elapsed: state.elapsed, dt, steps, alpha, actorFrames, groundProbe, rigVisibility,
       ambientWetness: Math.max(atmo.rain, atmo.wetness * 0.55),
       heroShelter: shelter,
       shelterAt: openWorld.shelter,
@@ -595,7 +610,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     onFrameMs?.(frameMs);
     fpsFrames += 1;
     fpsMs += frameMs;
-    perfDue -= dt;
+    perfDue -= rawDt;
     if (perfDue <= 0) {
       perfDue = PERF_READOUT_SECONDS;
       const drawn = stage.drawnSize();

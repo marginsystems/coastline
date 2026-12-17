@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import type { RigidBody as RapierRigidBody } from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three';
+import { DT } from '../../sim/clock.ts';
 import { clamp } from '../../sim/math.ts';
 import type { Physics } from '../../sim/physics.ts';
 import { MOVE, type PlayerState, type RagdollState } from '../../sim/player.ts';
@@ -35,6 +36,8 @@ export interface ArticulatedRagdoll {
     obstacle: ObstacleProbe | null,
     dt: number,
     physics?: Physics | null,
+    alpha?: number,
+    simPlayer?: PlayerState,
   ): void;
   reset(): void;
   dispose(): void;
@@ -79,6 +82,13 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   let ignoredVehiclePhysics: Physics | null = null;
   let ignoredVehicleId: number | null = null;
   let lastVx = 0, lastVy = 0, lastVz = 0;
+  let hasPrevSnapshot = false;
+  const prevPos = Array.from({ length: 11 }, () => new THREE.Vector3());
+  const prevRot = Array.from({ length: 11 }, () => new THREE.Quaternion());
+  const interpPos = Array.from({ length: 11 }, () => new THREE.Vector3());
+  const interpRot = Array.from({ length: 11 }, () => new THREE.Quaternion());
+  const backAxis = new THREE.Vector3();
+  const backSpinQ = new THREE.Quaternion();
 
   const pelvisPos = new THREE.Vector3();
   const chestPos = new THREE.Vector3();
@@ -159,11 +169,47 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     }
   }
 
-  function bodyLocalPoint(body: RapierRigidBody, lx: number, ly: number, lz: number, out: THREE.Vector3): THREE.Vector3 {
-    const t = body.translation();
-    const r = body.rotation();
-    qCurr.set(r.x, r.y, r.z, r.w);
-    return out.set(lx, ly, lz).applyQuaternion(qCurr).add(tmp.set(t.x, t.y, t.z));
+  function snapshotBodies(curRig: RapierRagdollBodies): void {
+    for (let i = 0; i < curRig.all.length; i++) {
+      const b = curRig.all[i];
+      const pp = prevPos[i];
+      const pr = prevRot[i];
+      if (!b || !pp || !pr || !b.isValid()) continue;
+      const t = b.translation();
+      const r = b.rotation();
+      pp.set(t.x, t.y, t.z);
+      pr.set(r.x, r.y, r.z, r.w);
+    }
+    hasPrevSnapshot = true;
+  }
+
+  function seedInitialSnapshot(curRig: RapierRagdollBodies, p: PlayerState, rd: RagdollState): void {
+    snapshotBodies(curRig);
+    if (curRig.ownedWorld || p.grounded || rd.elapsed > DT * 0.5) return;
+    for (let i = 0; i < curRig.all.length; i++) {
+      const b = curRig.all[i];
+      const pp = prevPos[i];
+      const pr = prevRot[i];
+      if (!b || !pp || !pr || !b.isValid()) continue;
+      const lv = b.linvel();
+      const av = b.angvel();
+      pp.x -= lv.x * DT;
+      pp.y -= (lv.y - MOVE.gravity * DT) * DT;
+      pp.z -= lv.z * DT;
+      const w = Math.hypot(av.x, av.y, av.z);
+      if (w > 1e-4) {
+        backAxis.set(av.x / w, av.y / w, av.z / w);
+        backSpinQ.setFromAxisAngle(backAxis, -w * DT);
+        pr.premultiply(backSpinQ).normalize();
+      }
+    }
+  }
+
+  function bodyLocalPoint(index: number, lx: number, ly: number, lz: number, out: THREE.Vector3): THREE.Vector3 {
+    const pos = interpPos[index];
+    const rot = interpRot[index];
+    if (!pos || !rot) return out.set(lx, ly, lz);
+    return out.set(lx, ly, lz).applyQuaternion(rot).add(pos);
   }
 
   function syncStandaloneColliders(curRig: RapierRagdollBodies, p: PlayerState, rd: RagdollState): void {
@@ -226,11 +272,12 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     }
   }
 
-  function applySubstepControl(subDt: number): void {
+  function applySubstepControl(subDt: number, substepIndex = 0): void {
     const curRig = rig;
     const p = latestPlayer;
     const rd = latestRd;
     if (!curRig || !p || !rd || !curRig.pelvis.isValid()) return;
+    if (substepIndex === 0 && !curRig.ownedWorld) snapshotBodies(curRig);
 
     syncIgnoredVehicle(curRig.physics, rd);
     if (curRig.ownedWorld) syncStandaloneColliders(curRig, p, rd);
@@ -339,41 +386,45 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     latestRd = null;
     latestGround = null;
     latestObstacle = null;
+    hasPrevSnapshot = false;
     teardownRig();
   };
 
   return {
     reset: clearState,
     dispose: clearState,
-    step(root, p, rd, weight, ground, obstacle, dt, physics = null) {
+    step(root, p, rd, weight, ground, obstacle, dt, physics = null, alpha = 1, simPlayer) {
       if (!hipsBone || !chestBone || !headBone || weight <= 0.001) return;
       const validPhysics = physics && !physics.disposed ? physics : null;
       const physicsChanged = rig !== null && rig.physics !== validPhysics;
-      const first = activeRd !== rd || rig === null || physicsChanged;
+      const controlPlayer = simPlayer ?? p;
+      const controlRd = simPlayer?.ragdoll ?? rd;
+      const first = activeRd !== controlRd || rig === null || physicsChanged;
 
-      latestPlayer = p;
-      latestRd = rd;
+      latestPlayer = controlPlayer;
+      latestRd = controlRd;
       latestGround = ground;
       latestObstacle = obstacle;
 
       if (first) {
         teardownRig();
-        activeRd = rd;
-        rig = spawnRapierRagdoll(rest, p, rd, ground, validPhysics, applySubstepControl);
-        lastVx = p.vx;
-        lastVy = p.vy;
-        lastVz = p.vz;
+        activeRd = controlRd;
+        rig = spawnRapierRagdoll(rest, controlPlayer, controlRd, ground, validPhysics, applySubstepControl);
+        seedInitialSnapshot(rig, controlPlayer, controlRd);
+        lastVx = controlPlayer.vx;
+        lastVy = controlPlayer.vy;
+        lastVz = controlPlayer.vz;
       }
-      syncIgnoredVehicle(validPhysics, rd);
+      syncIgnoredVehicle(validPhysics, controlRd);
 
       const curRig = rig;
       if (!curRig || !curRig.pelvis.isValid()) return;
 
       const safeDt = clamp(dt, 0, 0.06);
       if (!first && safeDt > 1e-4) {
-        const dvx = p.vx - lastVx;
-        const dvy = (p.vy - lastVy) + MOVE.gravity * safeDt;
-        const dvz = p.vz - lastVz;
+        const dvx = controlPlayer.vx - lastVx;
+        const dvy = (controlPlayer.vy - lastVy) + MOVE.gravity * safeDt;
+        const dvz = controlPlayer.vz - lastVz;
         const dvMag = Math.hypot(dvx, dvy, dvz);
         if (dvMag > RAGDOLL.impactDetectDelta) {
           const pt = curRig.pelvis.translation();
@@ -385,29 +436,44 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
             b.applyImpulse({ x: dvx * share, y: dvy * share, z: dvz * share }, true);
           }
         }
+        lastVx = controlPlayer.vx;
+        lastVy = controlPlayer.vy;
+        lastVz = controlPlayer.vz;
       }
-      lastVx = p.vx;
-      lastVy = p.vy;
-      lastVz = p.vz;
 
       if (curRig.ownedWorld && safeDt > 1e-5) {
         const substeps = Math.max(1, Math.min(RAGDOLL.maxSubsteps, Math.ceil(safeDt / RAGDOLL.substep)));
         const h = safeDt / substeps;
         curRig.world.integrationParameters.dt = h;
         for (let s = 0; s < substeps; s++) {
-          applySubstepControl(h);
+          applySubstepControl(h, s);
           curRig.world.step();
         }
       }
 
-      const pT = curRig.pelvis.translation();
-      const cT = curRig.chest.translation();
-      const hT = curRig.head.translation();
-      const pR = curRig.pelvis.rotation();
-      pelvisPos.set(pT.x, pT.y, pT.z);
-      chestPos.set(cT.x, cT.y, cT.z);
-      headPos.set(hT.x, hT.y, hT.z);
-      qPelvis.set(pR.x, pR.y, pR.z, pR.w);
+      const blend = curRig.ownedWorld || !hasPrevSnapshot ? 1 : clamp(alpha, 0, 1);
+      for (let i = 0; i < curRig.all.length; i++) {
+        const b = curRig.all[i];
+        const ip = interpPos[i];
+        const ir = interpRot[i];
+        const pp = prevPos[i];
+        const pr = prevRot[i];
+        if (!b || !ip || !ir || !pp || !pr || !b.isValid()) continue;
+        const bt = b.translation();
+        const br = b.rotation();
+        if (blend >= 0.999) {
+          ip.set(bt.x, bt.y, bt.z);
+          ir.set(br.x, br.y, br.z, br.w);
+        } else {
+          ip.copy(pp).lerp(tmp.set(bt.x, bt.y, bt.z), blend);
+          ir.copy(pr).slerp(qCurr.set(br.x, br.y, br.z, br.w), blend);
+        }
+      }
+
+      pelvisPos.copy(interpPos[0] ?? pelvisPos);
+      chestPos.copy(interpPos[1] ?? chestPos);
+      headPos.copy(interpPos[2] ?? headPos);
+      qPelvis.copy(interpRot[0] ?? qPelvis);
 
       upAxis.copy(chestPos).sub(pelvisPos);
       if (upAxis.lengthSq() > 1e-6) upAxis.normalize();
@@ -421,14 +487,14 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       sideAxis.normalize();
       fwdAxis.crossVectors(sideAxis, upAxis).normalize();
 
-      bodyLocalPoint(curRig.upperArmL, 0, -rest.upperArm * 0.5, 0, elbowLPos);
-      bodyLocalPoint(curRig.upperArmR, 0, -rest.upperArm * 0.5, 0, elbowRPos);
-      bodyLocalPoint(curRig.forearmL, 0, -rest.forearm * 0.5, 0, handLPos);
-      bodyLocalPoint(curRig.forearmR, 0, -rest.forearm * 0.5, 0, handRPos);
-      bodyLocalPoint(curRig.thighL, 0, -rest.thigh * 0.5, 0, kneeLPos);
-      bodyLocalPoint(curRig.thighR, 0, -rest.thigh * 0.5, 0, kneeRPos);
-      bodyLocalPoint(curRig.shinL, 0, -rest.shin * 0.5, 0, footLPos);
-      bodyLocalPoint(curRig.shinR, 0, -rest.shin * 0.5, 0, footRPos);
+      bodyLocalPoint(3, 0, -rest.upperArm * 0.5, 0, elbowLPos);
+      bodyLocalPoint(4, 0, -rest.upperArm * 0.5, 0, elbowRPos);
+      bodyLocalPoint(5, 0, -rest.forearm * 0.5, 0, handLPos);
+      bodyLocalPoint(6, 0, -rest.forearm * 0.5, 0, handRPos);
+      bodyLocalPoint(7, 0, -rest.thigh * 0.5, 0, kneeLPos);
+      bodyLocalPoint(8, 0, -rest.thigh * 0.5, 0, kneeRPos);
+      bodyLocalPoint(9, 0, -rest.shin * 0.5, 0, footLPos);
+      bodyLocalPoint(10, 0, -rest.shin * 0.5, 0, footRPos);
 
       hipsBone.getWorldPosition(tmp);
       root.position.addScaledVector(delta.copy(pelvisPos).sub(tmp), weight);
@@ -471,17 +537,16 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         }
       };
 
-      const armPole = (body: RapierRigidBody, jointPos: THREE.Vector3) => {
-        const r = body.rotation();
-        qCurr.set(r.x, r.y, r.z, r.w);
-        return poleScratch.copy(localFwd).applyQuaternion(qCurr).multiplyScalar(-0.45).add(jointPos);
+      const armPole = (index: number, jointPos: THREE.Vector3) => {
+        const rot = interpRot[index];
+        return poleScratch.copy(localFwd).applyQuaternion(rot ?? qCurr).multiplyScalar(-0.45).add(jointPos);
       };
 
       if (arms) {
         clampLimbReach(arms.L.upper, rest.upperArm, rest.forearm, RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, handLPos);
         clampLimbReach(arms.R.upper, rest.upperArm, rest.forearm, RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, handRPos);
-        twoBoneIK(arms.L, handLPos, armPole(curRig.upperArmL, elbowLPos), weight);
-        twoBoneIK(arms.R, handRPos, armPole(curRig.upperArmR, elbowRPos), weight);
+        twoBoneIK(arms.L, handLPos, armPole(3, elbowLPos), weight);
+        twoBoneIK(arms.R, handRPos, armPole(4, elbowRPos), weight);
       }
 
       legs.L.upper.getWorldPosition(vBendAxis);

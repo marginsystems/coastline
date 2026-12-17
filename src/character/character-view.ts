@@ -64,6 +64,8 @@ export interface CharacterUpdateContext {
   readonly ground: GroundProbe | null;
   readonly obstacle?: ObstacleProbe | null;
   readonly physics?: Physics | null;
+  readonly alpha?: number;
+  readonly simPlayer?: PlayerState;
   readonly wetness?: number; readonly skipFootIk?: boolean; readonly useReportedMotion?: boolean; readonly culled?: boolean;
 }
 
@@ -716,7 +718,7 @@ export class CharacterRig {
       this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
     }
 
-    this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null, ctx.physics ?? null);
+    this.fall(this.root, player, ground, ctx.physics ? simDt : dt, ctx.obstacle ?? null, ctx.physics ?? null, ctx.alpha ?? 1, ctx.simPlayer);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!lowPose) {

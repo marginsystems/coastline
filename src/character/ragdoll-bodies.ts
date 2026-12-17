@@ -226,7 +226,7 @@ export function spawnRapierRagdoll(
   rd: RagdollState,
   ground: GroundProbe | null,
   physics: Physics | null,
-  onPreStep: (subDt: number) => void,
+  onPreStep: (subDt: number, substepIndex: number) => void,
 ): RapierRagdollBodies {
   const useShared = Boolean(physics && !physics.disposed);
   const R: Rapier = useShared && physics ? physics.RAPIER : RAPIER;

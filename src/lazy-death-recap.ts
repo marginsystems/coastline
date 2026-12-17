@@ -94,8 +94,8 @@ export function createLazyDeathRecapSession(
       if (!loaded && readySettled) ensureLoaded();
       loaded?.step(rawDt);
     },
-    cameraPose() {
-      return loaded ? loaded.cameraPose() : null;
+    cameraPose(victimPose) {
+      return loaded ? loaded.cameraPose(victimPose) : null;
     },
     reset() {
       pendingDamage.length = 0;
