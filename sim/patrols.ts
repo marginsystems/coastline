@@ -1,13 +1,13 @@
 import { BOARDING, eased } from './boarding.ts';
 import { DT } from './clock.ts';
-import { fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
+import { applyCombatDamage, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { doorRoute, span, type StepPoint } from './door-route.ts';
 import { M } from './dmath.ts';
 import { BTN } from './input.ts';
 import { activeWeapon, createInventory, finishReload, giveFreeroamLoadout, startReload } from './inventory.ts';
 import type { LootState } from './loot.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
-import { createPlayerState, MOVE, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
+import { createPlayerState, launchPlayerRagdoll, MOVE, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
 import type { Rng } from './rng.ts';
 import { IMPACT_RULES } from './vehicle-impacts.ts';
 import { carLocalToWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
@@ -136,10 +136,24 @@ export function createPatrols(world: World, police: Police) {
         car.car.yaw = cop.yaw;
         car.air.y = world.groundAt(cop.x, cop.z);
       }
+      const wreckedNow = cop.mode === 'wrecked' && !unit.lostCar;
+      if (wreckedNow) cop.deployed = true;
       for (const actor of unit.officers) {
         const p = actor.player, inv = actor.inv;
         if (p.ragdoll) { stepPlayerRagdoll(p, world, DT); continue; }
         if (!p.alive) continue;
+        if (wreckedNow && (p.mode.kind === 'driving' || p.mode.kind === 'entering-vehicle' || (p.mode.kind === 'exiting-vehicle' && p.mode.progress < 0.6))) {
+          const door = station(unit, actor, false);
+          const ox = door.x - car.car.x, oz = door.z - car.car.z, od = M.hypot(ox, oz) || 1;
+          p.x = lerp(car.car.x, door.x, 0.72);
+          p.z = lerp(car.car.z, door.z, 0.72);
+          p.y = car.air.y + 0.65;
+          launchPlayerRagdoll(p, (ox / od) * 6.5 + car.car.vx * 0.4, 3.8, (oz / od) * 6.5 + car.car.vz * 0.4, 2.6);
+          const launched = actor.player.ragdoll;
+          if (launched) launched.source = car.id;
+          applyCombatDamage(primary.id, primary.name, actor, MOVE.maxHp + MOVE.maxShield, 'Explosion', true, vehicles, loot, elim, events, car.car.x, car.car.z, true, world);
+          continue;
+        }
         if (p.mode.kind !== 'on-foot') {
           if (p.mode.kind === 'driving' && !cop.deployed && !unit.lostCar) sit(unit, actor);
           else transition(unit, actor, world, returning);

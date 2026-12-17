@@ -79,10 +79,10 @@ export const PURSUIT_FX = {
   chinOffsetY: 0.95,
   beamTopRadiusRatio: 0.06,
   beamSegments: 24,
-  beamSweepOpacity: 0.15,
-  beamLockedOpacity: 0.26,
-  discSweepOpacity: 0.36,
-  discLockedOpacity: 0.62,
+  beamSweepOpacity: 0.045,
+  beamLockedOpacity: 0.075,
+  discSweepOpacity: 0.14,
+  discLockedOpacity: 0.22,
   discLift: 0.08,
   frameColor: 0x1e2430,
   metalColor: 0x9aa4b2,
@@ -93,7 +93,7 @@ export const PURSUIT_FX = {
   cockpitColor: 0x1e354d,
   rotorColor: 0x10141c,
   beamColorSweep: 0xdbeeff,
-  beamColorLocked: 0xfff2bf,
+  beamColorLocked: 0xf4f8ff,
   navRed: 0xff3b30,
   navGreen: 0x34d399,
   navStrobe: 0xf8fafc,
@@ -437,7 +437,7 @@ export function createPursuitTacticsFx(): PursuitTacticsFx {
     opacity: PURSUIT_FX.beamSweepOpacity,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
   beamMesh.name = 'PursuitSearchlightCone';

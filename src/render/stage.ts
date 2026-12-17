@@ -317,7 +317,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let renderScale = 1;
   let dynamicScale = 1;
   let dynamicLevel: DynamicLevel = DYNAMIC_LEVELS[0] ?? {
-    scale: 1, msaaSamples: 4, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
+    scale: 1, msaaSamples: 2, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
     townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34,
   };
   let activeTier: QualityTier = tier;

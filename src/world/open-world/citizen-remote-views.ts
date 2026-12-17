@@ -258,7 +258,7 @@ export function applyRemoteCitizenVehicleImpulse(
   v.speed = Math.min(mag, CITIZEN_DRIVE.maxPushSpeed);
   v.yawRate = clamp(v.yawRate + dyawRate, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
   v.shoveTimer = Math.max(v.shoveTimer, CITIZEN_DRIVE.shoveDuration);
-  v.localImpulseGrace = 0.22;
+  v.localImpulseGrace = 0.65;
   v.braking = true;
   r.x = v.simX + v.errX;
   r.z = v.simZ + v.errZ;

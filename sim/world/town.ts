@@ -113,7 +113,7 @@ export interface WalkPoint { readonly x: number; readonly z: number; readonly ne
 export interface PedestrianBody {
   x: number; z: number; y: number; yaw: number; stride: number; walking: boolean; waiting: boolean;
   down: number; grace: number; vx: number; vz: number;
-  vy?: number; groundY?: number;
+  vy?: number; groundY?: number; fallDuration?: number;
 }
 
 export interface Pedestrian extends PedestrianBody {
@@ -253,12 +253,14 @@ export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number
   ped.groundY = ped.y;
   ped.x += (outX / outLen) * 0.35;
   ped.z += (outZ / outLen) * 0.35;
-  ped.y += 0.16;
+  ped.y += 0.04;
   ped.vx = vx;
   ped.vz = vz;
-  ped.vy = clamp(3.2 + speed * 0.24, 3.6, 8.8);
-  ped.down = TOWN.fallSeconds;
-  ped.grace = TOWN.fallSeconds + TOWN.recoverGrace;
+  ped.vy = clamp(1.6 + speed * 0.11, 1.8, 4.5);
+  const fallDuration = speed >= 18 ? 9.0 : TOWN.fallSeconds;
+  ped.down = fallDuration;
+  ped.fallDuration = fallDuration;
+  ped.grace = fallDuration + TOWN.recoverGrace;
   car.vx *= 1 - TOWN.carImpactLoss;
   car.vz *= 1 - TOWN.carImpactLoss;
   return true;

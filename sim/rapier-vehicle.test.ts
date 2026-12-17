@@ -199,3 +199,62 @@ test('on-foot KCC collides solidly with dynamic Rapier vehicles and non-Rapier f
   assert.ok(v.car.speed > 12, `non-Rapier stepFreeCar fallback should still drive smoothly, got ${v.car.speed.toFixed(2)}`);
   assert.equal(v.air.rapierOffsets, undefined);
 });
+
+test('GT4 RS stays planted without bouncing during high-speed drift and rammed parked cars promote into sliding Rapier vehicles', async () => {
+  await RAPIER.init();
+  const sim = createCoastlineSim({ seed: 7331, startInCar: true, RAPIER });
+  try {
+    const hero = sim.vehicles[0];
+    assert.ok(hero);
+    hero.kind = 'gt4rs';
+    const frames = new Map<number, InputFrame>();
+    for (let i = 0; i < 60; i++) {
+      frames.set(1, { b: BTN.ACTIVE | BTN.FWD, yaw: hero.car.yaw, pitch: 0 });
+      sim.step(frames);
+    }
+
+    const parkedStartX = hero.car.x + Math.sin(hero.car.yaw) * 7.5 + Math.cos(hero.car.yaw) * 0.7;
+    const parkedStartZ = hero.car.z + Math.cos(hero.car.yaw) * 7.5 - Math.sin(hero.car.yaw) * 0.7;
+    const parkedStartYaw = hero.car.yaw;
+    sim.citizenBridge.colliders.push({
+      id: -1042,
+      x: parkedStartX,
+      z: parkedStartZ,
+      yaw: parkedStartYaw,
+      vx: 0,
+      vz: 0,
+      speed: 0,
+      wrecked: false,
+      movable: true,
+      parked: true,
+      paint: 0x2563eb,
+    });
+    const beforeVehicles = sim.vehicles.length;
+    hero.car.vx = Math.sin(hero.car.yaw) * 24;
+    hero.car.vz = Math.cos(hero.car.yaw) * 24;
+    hero.car.speed = 24;
+    hero.car.forwardSpeed = 24;
+    for (let i = 0; i < 90; i++) {
+      frames.set(1, { b: BTN.ACTIVE | BTN.FWD, yaw: hero.car.yaw, pitch: 0 });
+      sim.step(frames);
+    }
+    assert.ok(sim.vehicles.length > beforeVehicles, 'ramming a parked car must promote it into a live dynamic vehicle');
+    const promoted = sim.vehicles[sim.vehicles.length - 1];
+    assert.ok(promoted);
+    const moved = Math.hypot(promoted.car.x - parkedStartX, promoted.car.z - parkedStartZ);
+    assert.ok(moved > 3.5, `promoted parked car must physically slide away on impact, moved=${moved.toFixed(2)}m`);
+    assert.ok(Math.abs(promoted.car.yaw - parkedStartYaw) > 0.25, `promoted parked car must spin on off-center hit, dyaw=${(promoted.car.yaw - parkedStartYaw).toFixed(2)}`);
+
+    let maxHeightDelta = 0;
+    for (let i = 0; i < 120; i++) {
+      const bits = BTN.ACTIVE | BTN.FWD | BTN.RIGHT | (i < 45 ? BTN.JUMP : 0);
+      frames.set(1, { b: bits, yaw: hero.car.yaw, pitch: 0 });
+      sim.step(frames);
+      const gy = sim.world.groundAt(hero.car.x, hero.car.z);
+      maxHeightDelta = Math.max(maxHeightDelta, hero.air.y - gy);
+    }
+    assert.ok(maxHeightDelta < 0.14, `GT4 RS should stay glued to road during drift without bouncing, maxHeightDelta=${maxHeightDelta.toFixed(3)}`);
+  } finally {
+    sim.world.phys?.dispose();
+  }
+});

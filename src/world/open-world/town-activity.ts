@@ -22,10 +22,13 @@ const LIFE = {
   bodyModel: 'models/traffic/sedan.glb',
   vehicleReach: 240,
   getUpSeconds: 0.52,
-  fallInSeconds: 0.34,
+  fallInSeconds: 0.06,
 } as const;
 
-const fallShare = (down: number): number => smoothstep(0, LIFE.fallInSeconds, TOWN.fallSeconds - down) * smoothstep(0, LIFE.getUpSeconds, down);
+const fallShare = (down: number, duration: number = TOWN.fallSeconds): number => {
+  if (down <= 0) return 0;
+  return (0.35 + 0.65 * smoothstep(0, LIFE.fallInSeconds, Math.max(0, duration - down))) * smoothstep(0, LIFE.getUpSeconds, down);
+};
 
 export interface FootHitCandidate {
   readonly height: number;
@@ -144,7 +147,7 @@ export function buildTownActivity(
       drivers.draw(x, z, (person, seed, style, key, body) => {
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         driverPaces[key] = pace;
-        const fallen = body && body.down > 0 ? fallShare(body.down) : 0;
+        const fallen = body && body.down > 0 ? fallShare(body.down, body.fallDuration ?? TOWN.fallSeconds) : 0;
         const reaction = body ? impacts.observe(visitorSlotCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });

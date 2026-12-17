@@ -36,6 +36,23 @@ export const CABIN = {
   entryRoofDuck: 0.12, entryRoofLean: 0.08, exitRoofDuck: 0.09,
 } as const;
 
+const seatOffsetScratch = new THREE.Vector3();
+const seatQuatScratch = new THREE.Quaternion();
+
+export function seatPoseOnVehicle(
+  vehicle: CabinVehicle,
+  passenger: boolean,
+  outPos: THREE.Vector3,
+  outEuler: THREE.Euler,
+): void {
+  const layout = vehicleSeatLayout(vehicle.kind);
+  const side = passenger ? -1 : 1;
+  outEuler.set(vehicle.air.pitch ?? 0, vehicle.car.yaw, vehicle.air.roll ?? 0, 'YXZ');
+  seatQuatScratch.setFromEuler(outEuler);
+  seatOffsetScratch.set(layout.centered ? layout.seatX : side * layout.seatX, layout.seatY, layout.seatZ).applyQuaternion(seatQuatScratch);
+  outPos.set(vehicle.car.x + seatOffsetScratch.x, vehicle.air.y + seatOffsetScratch.y, vehicle.car.z + seatOffsetScratch.z);
+}
+
 export function createCabinPose(model: THREE.Object3D) {
   const waist = model.getObjectByName('DEF-spine001') ?? model.getObjectByName('DEF-spine.001');
   const spines = [
@@ -107,6 +124,7 @@ export function createCabinPose(model: THREE.Object3D) {
     hips.getWorldPosition(hip);
     target.copy(hip).sub(origin).applyQuaternion(parent.copy(yaw).invert());
     if (seatLayout.centered) target.x = lerp(target.x, seatLayout.seatX, blend);
+    else if (mode.kind === 'driving') target.x = lerp(target.x, doorSide * seatLayout.seatX, blend);
     target.z = lerp(target.z, lerp(CABIN.hipApproachZ, seatLayout.hipZ, t), blend);
     target.y = lerp(target.y, seatLayout.hipHeight, blend);
     target.applyQuaternion(yaw).add(origin);

@@ -14,24 +14,25 @@ export interface DynamicLevel {
 }
 
 export const DYNAMIC_LEVELS: readonly DynamicLevel[] = [
-  { scale: 1.0, msaaSamples: 4, shadowStride: 1, grassDensity: 1.0, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34 },
-  { scale: 1.0, msaaSamples: 4, shadowStride: 1, grassDensity: 0.85, treeDetailMetres: 96, hillOakMetres: 1100, townDetailMetres: 165, coastalAirSteps: 6, ambientOcclusion: true, trafficExhaustMetres: 28 },
-  { scale: 0.92, msaaSamples: 4, shadowStride: 1, grassDensity: 0.72, treeDetailMetres: 84, hillOakMetres: 820, townDetailMetres: 145, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 22 },
-  { scale: 0.84, msaaSamples: 4, shadowStride: 1, grassDensity: 0.65, treeDetailMetres: 76, hillOakMetres: 640, townDetailMetres: 130, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 18 },
-  { scale: 0.76, msaaSamples: 4, shadowStride: 1, grassDensity: 0.60, treeDetailMetres: 72, hillOakMetres: 540, townDetailMetres: 120, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 14 },
+  { scale: 1.0, msaaSamples: 2, shadowStride: 1, grassDensity: 1.0, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34 },
+  { scale: 1.0, msaaSamples: 2, shadowStride: 2, grassDensity: 0.72, treeDetailMetres: 88, hillOakMetres: 900, townDetailMetres: 145, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 26 },
+  { scale: 0.88, msaaSamples: 2, shadowStride: 2, grassDensity: 0.56, treeDetailMetres: 72, hillOakMetres: 520, townDetailMetres: 120, coastalAirSteps: 2, ambientOcclusion: true, trafficExhaustMetres: 20 },
+  { scale: 0.80, msaaSamples: 2, shadowStride: 3, grassDensity: 0.42, treeDetailMetres: 60, hillOakMetres: 340, townDetailMetres: 96, coastalAirSteps: 0, ambientOcclusion: false, trafficExhaustMetres: 14 },
+  { scale: 0.72, msaaSamples: 0, shadowStride: 3, grassDensity: 0.30, treeDetailMetres: 50, hillOakMetres: 220, townDetailMetres: 80, coastalAirSteps: 0, ambientOcclusion: false, trafficExhaustMetres: 10 },
+  { scale: 0.62, msaaSamples: 0, shadowStride: 4, grassDensity: 0.22, treeDetailMetres: 44, hillOakMetres: 160, townDetailMetres: 70, coastalAirSteps: 0, ambientOcclusion: false, trafficExhaustMetres: 8 },
 ] as const;
 
 export const DYNAMIC_GOVERNOR = {
-  warmupSeconds: 2.8,
-  downThresholdMs: 26.0,
-  upThresholdMs: 16.5,
-  downHoldSeconds: 1.8,
-  upHoldSeconds: 5.0,
-  cooldownSeconds: 2.5,
+  warmupSeconds: 1.2,
+  downThresholdMs: 21.5,
+  upThresholdMs: 15.0,
+  downHoldSeconds: 0.7,
+  upHoldSeconds: 4.5,
+  cooldownSeconds: 0.7,
   maxSampleMs: 500,
   minSampleMs: 4,
-  emaAlpha: 0.22,
-  minPixels: 1_920 * 1_080,
+  emaAlpha: 0.26,
+  minPixels: 1_280 * 720,
 } as const;
 
 export interface DynamicDecision extends DynamicLevel {
@@ -40,7 +41,7 @@ export interface DynamicDecision extends DynamicLevel {
 }
 
 const DEFAULT_LEVEL = DYNAMIC_LEVELS[0] ?? {
-  scale: 1, msaaSamples: 4, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
+  scale: 1, msaaSamples: 2, shadowStride: 1, grassDensity: 1, treeDetailMetres: 112, hillOakMetres: 1600,
   townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34,
 };
 

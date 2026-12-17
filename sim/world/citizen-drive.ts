@@ -19,14 +19,15 @@ export const CITIZEN_DRIVE = {
   minCornerSpeed: 4.5,
   endSlowdownMetres: 18.0,
   lateralGrip: 7.8,
-  shoveGrip: 2.3,
-  shoveYawDamp: 3.6,
+  shoveGrip: 0.95,
+  shoveYawDamp: 1.35,
   normalYawResponse: 12.0,
   wreckDrag: 3.8,
-  maxPushSpeed: 28.0,
-  maxYawRate: 5.8,
-  shoveDuration: 0.95,
-  shoveBrakeScale: 0.45,
+  maxPushSpeed: 34.0,
+  maxYawRate: 6.5,
+  shoveDuration: 1.45,
+  shoveBrakeScale: 0.35,
+  shoveCoastDrag: 2.35,
   npcContactSpan: 6.2,
   npcContactRestitution: 0.14,
   npcContactSpinShare: 0.34,
@@ -251,7 +252,27 @@ export function stepCitizenVehicleDrive(
 
   body.shoveTimer = Math.max(0, body.shoveTimer - dt);
   const shoveBlend = clamp(body.shoveTimer / CITIZEN_DRIVE.shoveDuration, 0, 1);
-  const goalForward = shoveBlend > 0.2 ? targetSpeed * lerp(1, CITIZEN_DRIVE.shoveBrakeScale, shoveBlend) : targetSpeed;
+
+  if (shoveBlend > 0.55) {
+    const coast = M.exp(-CITIZEN_DRIVE.shoveCoastDrag * dt);
+    body.vx *= coast;
+    body.vz *= coast;
+    body.yawRate *= M.exp(-CITIZEN_DRIVE.shoveYawDamp * dt);
+    body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
+    body.braking = true;
+    const nfx = M.sin(body.yaw);
+    const nfz = M.cos(body.yaw);
+    const nextFwd = body.vx * nfx + body.vz * nfz;
+    body.speed = M.hypot(body.vx, body.vz);
+    body.longAccel = damp(body.longAccel, (nextFwd - prevForward) / dt, 8, dt);
+    body.latAccel = damp(body.latAccel, body.yawRate * nextFwd, 8, dt);
+    body.x += body.vx * dt;
+    body.z += body.vz * dt;
+    pushVehicleFromWorldBlocks(body, world);
+    return;
+  }
+
+  const goalForward = shoveBlend > 0.15 ? targetSpeed * lerp(1, CITIZEN_DRIVE.shoveBrakeScale, shoveBlend) : targetSpeed;
 
   if (goalForward < forward) {
     forward = Math.max(goalForward, forward - brakeRate * dt);

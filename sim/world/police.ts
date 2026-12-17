@@ -1,4 +1,4 @@
-import { createChassis, strikeBody, wheelAt, type Chassis } from '../chassis.ts';
+import { CHASSIS, createChassis, strikeBody, wheelAt, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { isSegmentBlockedBySmoke, type SmokeCloud } from '../throwables.ts';
@@ -33,6 +33,8 @@ export interface Cop {
   prevYaw: number;
   speed: number;
   slip: number;
+  yawRate?: number;
+  shoveTimer?: number;
   patrolOffset: number;
   mode: CopMode;
   road: Road;
@@ -384,6 +386,13 @@ function touchPlayer(cop: Cop, car: CarState, world: World): number {
   cop.x = body.x; cop.z = body.z;
   cop.speed = body.vx * fx + body.vz * fz;
   cop.slip = body.vx * fz - body.vz * fx;
+  if (closing > 1.4) {
+    const lateral = (car.x - cop.x) * hit.nz - (car.z - cop.z) * hit.nx;
+    const bias = clamp(lateral / (shape.halfWidth + POLICE.copHalfWidth), -1, 1);
+    const forceB = closing * shape.mass / (shape.mass + VEHICLES.cruiser.mass);
+    cop.yawRate = clamp((cop.yawRate ?? 0) + bias * forceB * CHASSIS.spinShare * 1.55, -5, 5);
+    cop.shoveTimer = Math.max(cop.shoveTimer ?? 0, closing > POLICE.hitFrom ? 0.95 : 0.45);
+  }
   pushCopOutOfBlocks(cop, world);
   if (cop.hitCooldown <= 0) {
     strikeCar(car, closing * VEHICLES.cruiser.mass / (shape.mass + VEHICLES.cruiser.mass), -hit.nx, -hit.nz);
@@ -462,9 +471,15 @@ export function stepPolice(
       continue;
     }
     if (cop.mode === 'wrecked') {
-      cop.speed *= Math.exp(-3 * dt);
-      cop.x += Math.sin(cop.yaw) * cop.speed * dt;
-      cop.z += Math.cos(cop.yaw) * cop.speed * dt;
+      const coast = Math.exp(-2.6 * dt);
+      const yr = (cop.yawRate ?? 0) * Math.exp(-2.4 * dt);
+      cop.yawRate = yr;
+      cop.yaw = wrapAngle(cop.yaw + yr * dt);
+      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+      cop.speed *= coast;
+      cop.slip *= coast;
+      pushCopOutOfBlocks(cop, world);
       cop.wreckSeconds += dt;
       if (cop.wreckSeconds > POLICE.wreckSeconds && Math.hypot(cop.x - car.x, cop.z - car.z) > sightRange(heat.level)) {
         if (cop.id > world.map.patrols.length) {
@@ -479,6 +494,9 @@ export function stepPolice(
     }
     if (cop.deployed) {
       const coast = Math.exp(-4 * dt);
+      const yr = (cop.yawRate ?? 0) * Math.exp(-2.6 * dt);
+      cop.yawRate = yr;
+      cop.yaw = wrapAngle(cop.yaw + yr * dt);
       cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
       cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
       cop.speed *= coast;
@@ -486,7 +504,18 @@ export function stepPolice(
       pushCopOutOfBlocks(cop, world);
       continue;
     }
-    if (cop.mode === 'patrol') stepPatrol(cop, dt);
+    if ((cop.shoveTimer ?? 0) > 0) {
+      cop.shoveTimer = Math.max(0, (cop.shoveTimer ?? 0) - dt);
+      const coast = Math.exp(-1.75 * dt);
+      const yr = (cop.yawRate ?? 0) * Math.exp(-2.1 * dt);
+      cop.yawRate = yr;
+      cop.yaw = wrapAngle(cop.yaw + yr * dt);
+      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+      cop.speed *= coast;
+      cop.slip *= coast;
+      pushCopOutOfBlocks(cop, world);
+    } else if (cop.mode === 'patrol') stepPatrol(cop, dt);
     else if (cop.mode === 'returning') {
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
       drive(cop, world, target.x, target.z, POLICE.patrolSpeed, false, dt);

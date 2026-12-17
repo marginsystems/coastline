@@ -10,10 +10,10 @@ export const CITIZEN_CONTACT = {
   poseIdBase: 30000,
   surfaceRadius: 45,
   broadphaseSpan: 8,
-  restitution: 0.12,
-  bounceFrom: 3,
-  friction: 0.24,
-  minReportClosing: 1.5,
+  restitution: 0.22,
+  bounceFrom: 1.4,
+  friction: 0.22,
+  minReportClosing: 1.2,
   severeCrashSpeed: 12,
   maxCrashDamage: 45,
   crashDamageScale: 3,
@@ -54,6 +54,8 @@ export interface CitizenVehicleImpact {
 export interface CitizenVehicleBridge {
   readonly colliders: CitizenVehicleCollider[];
   onImpact?: (impact: CitizenVehicleImpact) => void;
+  onWakeParked?: (citizenId: number, closingSpeed: number) => void;
+  onReleaseParked?: (citizenId: number) => void;
   onHijack?: (citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean) => void;
   onReset?: () => void;
 }
@@ -120,22 +122,27 @@ export function appendCitizenVehiclePoses(
 
 export function resolveCitizenVehicleContacts(
   vehicles: readonly Vehicle[],
-  colliders: readonly CitizenVehicleCollider[],
+  colliders: CitizenVehicleCollider[],
   onImpact?: (impact: CitizenVehicleImpact) => void,
+  onWakeParked?: (collider: CitizenVehicleCollider, impact: CitizenVehicleImpact) => boolean,
 ): void {
   if (colliders.length === 0) return;
   const specB = VEHICLES.sedan;
-  for (const a of vehicles) {
+  for (let ai = 0; ai < vehicles.length; ai++) {
+    const a = vehicles[ai];
+    if (!a) continue;
     const specA = VEHICLES[a.kind];
     if (a.air.y >= specB.height || a.air.y + specA.height <= 0) continue;
-    for (const b of colliders) {
+    for (let bi = colliders.length - 1; bi >= 0; bi--) {
+      const b = colliders[bi];
+      if (!b) continue;
       if (Math.abs(a.car.x - b.x) > CITIZEN_CONTACT.broadphaseSpan || Math.abs(a.car.z - b.z) > CITIZEN_CONTACT.broadphaseSpan) continue;
       const hit = obbOverlap(
         a.car.x, a.car.z, a.car.yaw, specA.halfWidth, specA.halfLength,
         b.x, b.z, b.yaw, specB.halfWidth, specB.halfLength,
       );
       if (!hit) continue;
-      const movable = b.movable === true;
+      const movable = b.movable !== false;
       const shareA = movable ? specB.mass / (specA.mass + specB.mass) : 1;
       const shareB = movable ? specA.mass / (specA.mass + specB.mass) : 0;
       const pushX = -hit.nx * hit.overlap * shareB;
@@ -148,7 +155,7 @@ export function resolveCitizenVehicleContacts(
       const rvz = a.car.vz - b.vz;
       const closing = -(rvx * hit.nx + rvz * hit.nz);
       if (closing <= 0) {
-        if (movable && hit.overlap > 0.03) {
+        if (movable && b.parked !== true && hit.overlap > 0.03) {
           onImpact?.({
             vehicleId: a.id,
             citizenId: b.id,
@@ -193,11 +200,11 @@ export function resolveCitizenVehicleContacts(
         a.car.yawRate += clamp(bias * forceA * CHASSIS.spinShare, -CHASSIS.maxRotation, CHASSIS.maxRotation);
         strikeCar(a.car, forceA, -hit.nx, -hit.nz, bias);
         if (movable) {
-          npcDyawRate = clamp(bias * forceB * CHASSIS.spinShare * 1.15, -CHASSIS.maxRotation, CHASSIS.maxRotation);
+          npcDyawRate = clamp(bias * forceB * CHASSIS.spinShare * 1.65, -4.8, 4.8);
         }
       }
-      if (closing >= CITIZEN_CONTACT.minReportClosing || (movable && closing >= 0.45)) {
-        onImpact?.({
+      if (closing >= CITIZEN_CONTACT.minReportClosing || (movable && closing >= 0.35)) {
+        const impact: CitizenVehicleImpact = {
           vehicleId: a.id,
           citizenId: b.id,
           closingSpeed: closing,
@@ -212,7 +219,13 @@ export function resolveCitizenVehicleContacts(
           hitNz: hit.nz,
           bias,
           forceB,
-        });
+        };
+        if (b.parked === true && onWakeParked?.(b, impact)) {
+          const removeAt = colliders.indexOf(b);
+          if (removeAt >= 0) colliders.splice(removeAt, 1);
+        } else {
+          onImpact?.(impact);
+        }
       }
     }
   }

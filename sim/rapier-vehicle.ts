@@ -6,12 +6,14 @@ import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import { clamp, wrapAngle } from './math.ts';
 import { COLLISION_MASKS, type Physics } from './physics.ts';
 import {
+  groundedDownforceImpulse,
   isRapierGroundVehicle,
   quatFromEulerYXZ,
   quatToEulerYXZ,
   rotateVecByQuat,
   VEHICLE_PHYS,
   vehicleBodySpec,
+  wheelCompressionSpeed,
   type VehicleBodySpec,
 } from './rapier-vehicle-math.ts';
 import type { CarTune } from './tuning.ts';
@@ -44,7 +46,6 @@ interface DynamicVehicleRig {
   manualGearOverride: number | null;
   manualRpmOverride: number | null;
   manualApplyRpm: boolean;
-  prevComp: [number, number, number, number];
   wheelOffsets: [number, number, number, number];
   groundedWheels: number;
   wasAirborne: boolean;
@@ -149,14 +150,12 @@ function checkBreakablesForCar(car: CarState, world: World['malibu'], bottom: nu
 
 function accumulateCollisionDelta(rig: DynamicVehicleRig, lv: { readonly x: number; readonly z: number }, avY: number): void {
   if (!rig.hasExpected) return;
-  const dvx = lv.x - rig.expectedVx;
-  const dvz = lv.z - rig.expectedVz;
-  const dv = M.hypot(dvx, dvz);
+  const dvx = lv.x - rig.expectedVx, dvz = lv.z - rig.expectedVz, dv = M.hypot(dvx, dvz);
   if (dv > VEHICLE_PHYS.substepImpactNoise) {
-    rig.impactDvx += dvx;
-    rig.impactDvz += dvz;
-    rig.impactDYaw += avY - rig.expectedYawRate;
-    if (dv > 1.2) rig.spinHoldTimer = VEHICLE_PHYS.spinHoldSeconds;
+    rig.impactDvx += dvx; rig.impactDvz += dvz; rig.impactDYaw += avY - rig.expectedYawRate;
+    if (rig.vehicle.driverId === null && (dv > 0.6 || Math.abs(avY - rig.expectedYawRate) > 0.35)) {
+      rig.spinHoldTimer = VEHICLE_PHYS.unmannedSlideSeconds;
+    } else if (dv > 1.2) rig.spinHoldTimer = VEHICLE_PHYS.spinHoldSeconds;
   }
   rig.hasExpected = false;
 }
@@ -234,7 +233,6 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
       manualGearOverride: null,
       manualRpmOverride: null,
       manualApplyRpm: false,
-      prevComp: [spec.staticSag, spec.staticSag, spec.staticSag, spec.staticSag],
       wheelOffsets: [0, 0, 0, 0],
       groundedWheels: 4,
       wasAirborne: v.air.airborne,
@@ -247,7 +245,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
       impactDvx: 0,
       impactDvz: 0,
       impactDYaw: 0,
-      spinHoldTimer: 0,
+      spinHoldTimer: v.driverId === null && !v.delivery && (v.car.speed > 0.6 || Math.abs(v.car.yawRate) > 0.35) ? VEHICLE_PHYS.unmannedSlideSeconds : 0,
       flippedSeconds: 0,
       prevWallContact: false,
       preCrashSpeed: v.car.forwardSpeed,
@@ -275,25 +273,13 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
     rig.body.setRotation(q, true);
     rig.body.setLinvel({ x: v.car.vx, y: v.air.vy, z: v.car.vz }, true);
     rig.body.setAngvel({ x: 0, y: v.car.yawRate, z: 0 }, true);
-    rig.prevComp = [rig.spec.staticSag, rig.spec.staticSag, rig.spec.staticSag, rig.spec.staticSag];
     rig.wheelOffsets = [0, 0, 0, 0];
     rig.hasExpected = false;
-    rig.expectedVx = v.car.vx;
-    rig.expectedVz = v.car.vz;
-    rig.expectedYawRate = v.car.yawRate;
-    rig.impactDvx = 0;
-    rig.impactDvz = 0;
-    rig.impactDYaw = 0;
-    rig.lastX = v.car.x;
-    rig.lastY = v.air.y;
-    rig.lastZ = v.car.z;
-    rig.lastYaw = v.car.yaw;
-    rig.lastVx = v.car.vx;
-    rig.lastVz = v.car.vz;
-    rig.lastYawRate = v.car.yawRate;
-    rig.flippedSeconds = 0;
-    rig.prevWallContact = false;
-    rig.preCrashSpeed = v.car.forwardSpeed;
+    rig.expectedVx = v.car.vx; rig.expectedVz = v.car.vz; rig.expectedYawRate = v.car.yawRate;
+    rig.impactDvx = 0; rig.impactDvz = 0; rig.impactDYaw = 0;
+    rig.lastX = v.car.x; rig.lastY = v.air.y; rig.lastZ = v.car.z; rig.lastYaw = v.car.yaw;
+    rig.lastVx = v.car.vx; rig.lastVz = v.car.vz; rig.lastYawRate = v.car.yawRate;
+    rig.flippedSeconds = 0; rig.prevWallContact = false; rig.preCrashSpeed = v.car.forwardSpeed;
     if (v.driverId === null && !v.delivery && v.car.speed < VEHICLE_PHYS.sleepLinearThreshold && !v.air.airborne) {
       rig.body.sleep();
     }
@@ -383,18 +369,16 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
           if (comp > 0) {
             grounded++;
             comps[i] = comp;
-            const prev = rig.prevComp[i] ?? comp;
-            const vComp = clamp((comp - prev) / subDt, -12, 12);
-            const force = clamp(spec.springK * comp + spec.dampC * vComp, 0, spec.mass * VEHICLE_PHYS.maxSuspForcePerKg);
+            const vComp = wheelCompressionSpeed(lv, av, mountRel, nx, ny, nz);
+            const dampScale = vComp >= 0 ? VEHICLE_PHYS.bumpDampScale : VEHICLE_PHYS.reboundDampScale;
+            const force = clamp(spec.springK * comp + spec.dampC * dampScale * vComp, 0, spec.mass * VEHICLE_PHYS.maxSuspForcePerKg);
             const imp = clamp(force * subDt, 0, maxImpulse);
             body.applyImpulseAtPoint({ x: nx * imp, y: ny * imp, z: nz * imp }, { x: mx, y: my, z: mz }, true);
             rig.wheelOffsets[i] = clamp(comp - spec.staticSag, VEHICLE_PHYS.wheelOffsetMin, VEHICLE_PHYS.wheelOffsetMax);
           } else {
             rig.wheelOffsets[i] = clamp(-VEHICLE_PHYS.maxDroop * 0.5, VEHICLE_PHYS.wheelOffsetMin, VEHICLE_PHYS.wheelOffsetMax);
           }
-          rig.prevComp[i] = comp;
         } else {
-          rig.prevComp[i] = 0;
           rig.wheelOffsets[i] = VEHICLE_PHYS.wheelOffsetMin;
         }
       }
@@ -427,6 +411,19 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
 
       if (grounded >= 2 && upW.y > 0.45) {
         body.setAngularDamping(VEHICLE_PHYS.angularDamping);
+        const dfImp = groundedDownforceImpulse(spec.mass, postSuspVel.x, postSuspVel.z, upW.y, subDt);
+        if (dfImp < 0) body.applyImpulse({ x: 0, y: dfImp, z: 0 }, true);
+        if (!rig.delivery && v.driverId === null && rig.spinHoldTimer > 0) {
+          const linKeep = M.exp(-VEHICLE_PHYS.unmannedSlideDrag * subDt);
+          const yawKeep = M.exp(-VEHICLE_PHYS.unmannedYawDrag * subDt);
+          targetVx = postSuspVel.x * linKeep;
+          targetVz = postSuspVel.z * linKeep;
+          targetYawRate = postSuspAng.y * yawKeep;
+          body.applyImpulse({ x: (targetVx - postSuspVel.x) * spec.mass, y: 0, z: (targetVz - postSuspVel.z) * spec.mass }, true);
+          body.applyTorqueImpulse({ x: 0, y: (targetYawRate - postSuspAng.y) * spec.inertia.y, z: 0 }, true);
+          rig.lastDrive = COASTING;
+          rig.flippedSeconds = 0;
+        } else {
         const car = v.car;
         const savedX = car.x;
         const savedZ = car.z;
@@ -499,6 +496,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
         car.z = savedZ;
         car.yaw = savedYaw;
         rig.flippedSeconds = 0;
+        }
       } else {
         body.setAngularDamping(VEHICLE_PHYS.airAngularDamping);
         rig.lastDrive = COASTING;
@@ -583,12 +581,8 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
               rig.body.setTranslation({ x: v.car.x, y: curPos.y, z: v.car.z }, true);
               rig.body.setLinvel({ x: v.car.vx, y: curLv.y, z: v.car.vz }, true);
               rig.body.setAngvel({ x: curAv.x, y: v.car.yawRate, z: curAv.z }, true);
-              if (extDv > 0.5) rig.spinHoldTimer = VEHICLE_PHYS.spinHoldSeconds;
-              rig.lastX = v.car.x;
-              rig.lastZ = v.car.z;
-              rig.lastVx = v.car.vx;
-              rig.lastVz = v.car.vz;
-              rig.lastYawRate = v.car.yawRate;
+              if (extDv > 0.5) rig.spinHoldTimer = v.driverId === null ? VEHICLE_PHYS.unmannedSlideSeconds : VEHICLE_PHYS.spinHoldSeconds;
+              rig.lastX = v.car.x; rig.lastZ = v.car.z; rig.lastVx = v.car.vx; rig.lastVz = v.car.vz; rig.lastYawRate = v.car.yawRate;
             }
           }
           const ignored = phys.isVehicleRagdollIgnored(v.id);

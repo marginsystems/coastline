@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
+import { clamp } from '../../../sim/math.ts';
 import {
   computeCitizenCrashDamage,
   type CitizenVehicleCollider,
@@ -146,6 +148,8 @@ export interface CitizenActivity {
   shootCitizenWalker(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): CitizenWalkerShotHit | null;
   panicWalkersNear(x: number, z: number, radius?: number): number;
   nearestCitizenVehicleDistance(origin: Vec3, dir: Vec3, maxDist: number): number | null;
+  wakeParkedVehicle(citizenId: number): boolean;
+  releaseParkedVehicle(citizenId: number): boolean;
   hijackVehicle(citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean, totalMinutes: number): boolean;
   resetTaken(): void;
   shouldRefreshDriveways(dt: number): boolean;
@@ -532,7 +536,7 @@ export function buildCitizenActivity(
           if (fall && fall.down > 0) {
             poseScratch.x = fall.x; poseScratch.y = Math.max(floorY, fall.y); poseScratch.z = fall.z;
             poseScratch.yaw = fall.yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false;
-            poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
+            poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
             offer(poseScratch, seed, 'street', slotKey);
           } else {
             poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
@@ -548,7 +552,7 @@ export function buildCitizenActivity(
         if (fall && fall.down > 0) {
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
+          poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
         } else {
           poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
           poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
@@ -574,7 +578,7 @@ export function buildCitizenActivity(
         if (fall && fall.down > 0) {
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = ev.stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down); poseScratch.flinch = flinch;
+          poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
         } else {
           poseScratch.x = ev.x; poseScratch.y = walkerGroundY(ev.x, ev.z); poseScratch.z = ev.z;
           poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
@@ -612,12 +616,23 @@ export function buildCitizenActivity(
       const checkWalker = (id: number, wx: number, wz: number, isCitizen: boolean): CitizenInterruptReport | null => {
         if (!overlapsCarWalkerBox(wx, wz, carX, carZ, carYaw)) return null;
         if (!launchCitizenWalkerFall(walkerFalls, id, wx, walkerGroundY(wx, wz), wz, carX, carZ, carVx, carVz, carSpeed)) return null;
-        if (!isCitizen) return { citizenId: -1, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0 };
+        const hitDmg = Math.round(clamp(carSpeed * IMPACT_RULES.damagePerSpeed, IMPACT_RULES.minDamage, IMPACT_RULES.maxDamage));
+        const nextHp = Math.max(0, (walkerHp.get(id) ?? CITIZEN_SHOT.walkerMaxHp) - hitDmg);
+        walkerHp.set(id, nextHp);
+        const fall = walkerFalls.get(id);
+        if (nextHp <= 0) {
+          walkerHp.set(id, CITIZEN_SHOT.walkerMaxHp);
+          if (fall) {
+            fall.down = CITIZEN_RIG.walkerKnockoutSeconds;
+            fall.duration = CITIZEN_RIG.walkerKnockoutSeconds;
+            fall.grace = CITIZEN_RIG.walkerKnockoutSeconds + CITIZEN_RIG.walkerRecoverGrace;
+          }
+        }
+        if (!isCitizen) return { citizenId: -1, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: hitDmg };
         const delayMinutes = Math.min(45, Math.round(10 + carSpeed * 1.1));
         const stressHit = Math.min(35, Math.round(14 + carSpeed * 0.9));
         const aggressionHit = Math.min(40, Math.round(14 + carSpeed));
         if (!online) interruptCitizen(sim, id, delayMinutes, stressHit, aggressionHit, totalMinutes, true);
-        const fall = walkerFalls.get(id);
         return {
           citizenId: id, delayMinutes, stressHit, aggressionHit, damage: 0,
           ivx: fall?.vx, ivz: fall?.vz, iyr: fall?.spin,
@@ -684,6 +699,27 @@ export function buildCitizenActivity(
       return findCitizenVehicleHit(
         online, remotes, sim, origin, dir, maxDist, parkedCars, takenCitizenIds, world, takenLotIndices, isLotCarParkedNow,
       )?.distance ?? null;
+    },
+    wakeParkedVehicle(citizenId) {
+      if (citizenId <= -CITIZEN_SHOT.drivewayIdOffset) {
+        const lotIndex = -CITIZEN_SHOT.drivewayIdOffset - citizenId;
+        takenLotIndices.add(lotIndex);
+        return true;
+      }
+      takenCitizenIds.add(citizenId);
+      for (let i = parkedCars.length - 1; i >= 0; i--) {
+        if (parkedCars[i]?.citizenId === citizenId) parkedCars.splice(i, 1);
+      }
+      return false;
+    },
+    releaseParkedVehicle(citizenId) {
+      if (citizenId <= -CITIZEN_SHOT.drivewayIdOffset) {
+        const lotIndex = -CITIZEN_SHOT.drivewayIdOffset - citizenId;
+        takenLotIndices.delete(lotIndex);
+        return true;
+      }
+      takenCitizenIds.delete(citizenId);
+      return false;
     },
     hijackVehicle(citizenId, x, z, yaw, wasDriving, totalMinutes) {
       if (citizenId <= -CITIZEN_SHOT.drivewayIdOffset) {

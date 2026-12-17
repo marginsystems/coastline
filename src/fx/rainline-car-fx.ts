@@ -191,8 +191,8 @@ export interface RainlineCarFx {
 }
 
 export function createRainlineCarFx(stage: Stage): RainlineCarFx {
-  const smoke = new Particles({ capacity: 900, map: smokeTexture(), atlasColumns: VAPOUR.tileColumns, additive: false, gravity: -0.9, drag: 1.2 });
-  const sparks = new Particles({ capacity: 500, map: radialGlowTexture(), additive: true, gravity: 9, drag: 0.6 });
+  const smoke = new Particles({ capacity: 480, map: smokeTexture(), atlasColumns: VAPOUR.tileColumns, additive: false, gravity: -0.9, drag: 1.2 });
+  const sparks = new Particles({ capacity: 320, map: radialGlowTexture(), additive: true, gravity: 9, drag: 0.6 });
   const debris = new Debris();
   const skids = new SkidMarks(4);
   const playerExhaust = createPlayerExhaust((puff) => smoke.spawn(puff));
@@ -216,10 +216,16 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
   let nextSmokeWheel = 0;
   let nextSprayWheel = 0;
 
+  let cachedRearVisual: CarVisual | null = null;
+  let cachedRearWheels: CarVisual['wheels'][number][] = [];
+
   const rearWheelPoint = (carVisual: CarVisual, index: number, back: number, height: number): boolean => {
-    const rear = carVisual.wheels.filter((w) => w.rear);
-    if (rear.length === 0) return false;
-    const wheel = rear[index % rear.length];
+    if (cachedRearVisual !== carVisual) {
+      cachedRearVisual = carVisual;
+      cachedRearWheels = carVisual.wheels.filter((w) => w.rear);
+    }
+    if (cachedRearWheels.length === 0) return false;
+    const wheel = cachedRearWheels[index % cachedRearWheels.length];
     if (!wheel) return false;
     carVisual.localToWorld(wheel.x, height, wheel.z - back, point);
     return true;

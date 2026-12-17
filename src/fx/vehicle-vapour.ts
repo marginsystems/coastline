@@ -9,8 +9,8 @@ export const VAPOUR_TILE = { rubber: 0, exhaust: 1, spray: 2, dust: 3 } as const
 
 export const VAPOUR = {
   tileColumns: 2,
-  tyreRate: 96,
-  dustRate: 26,
+  tyreRate: 44,
+  dustRate: 22,
   sprayRate: 22,
   slipRange: [0.09, 0.53],
   driftSpeed: [3, 12],
@@ -31,9 +31,9 @@ export const VAPOUR = {
   tyreCarry: 0.27,
   tyreJitter: 1.7,
   tyreRise: [0.22, 0.75],
-  tyreLife: [1.05, 1.95],
-  tyreStartSize: [0.32, 0.61],
-  tyreEndSize: [1.65, 3.35],
+  tyreLife: [0.75, 1.3],
+  tyreStartSize: [0.28, 0.52],
+  tyreEndSize: [1.15, 2.05],
   dustSizeShare: 0.8,
   dustLifeShare: 0.72,
   sprayContact: [0.5, 0.14],

@@ -13,9 +13,9 @@ import type { World } from './world.ts';
 
 export const IMPACT_RULES = {
   minHitSpeed: 3.6,
-  damagePerSpeed: 3.2,
-  maxDamage: 92,
-  minDamage: 14,
+  damagePerSpeed: 5.6,
+  maxDamage: 160,
+  minDamage: 16,
   carRadius: 2.15,
   clearance: 0.39,
   arrest: 0.52,
@@ -64,7 +64,7 @@ export function strikeTargetWithVehicle(
   const sidePush = clamp(speed * 0.34, 2.4, 7.5);
   const launchVx = carVx * 1.2 + (outX / outLen) * sidePush;
   const launchVz = carVz * 1.2 + (outZ / outLen) * sidePush;
-  const launchVy = clamp(4.2 + speed * 0.28, 4.6, 9.6);
+  const launchVy = clamp(1.6 + speed * 0.11, 1.8, 4.6);
   launchPlayerRagdoll(p, launchVx, launchVy, launchVz, clamp(1.15 + speed * 0.045, 1.15, 2.2));
   if (p.ragdoll && sourceVehicleId !== undefined) p.ragdoll.source = sourceVehicleId;
   const res = applyCombatDamage(attackerId, attackerName, target, dmg, weaponLabel, false, vehicles, loot, onEliminated, events, carX, carZ, true, world);

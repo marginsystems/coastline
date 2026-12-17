@@ -20,6 +20,8 @@ export const CITIZEN_RIG = {
   walkerGravity: 21,
   walkerBounce: 0.24,
   walkerFallSeconds: 2.45,
+  walkerKnockoutSeconds: 11.0,
+  walkerKnockoutSpeed: 18.0,
   walkerRecoverGrace: 0.9,
 } as const;
 
@@ -53,6 +55,7 @@ export interface CitizenWalkerFall {
   yaw: number;
   spin: number;
   down: number;
+  duration: number;
   grace: number;
 }
 
@@ -185,19 +188,21 @@ export function launchCitizenWalkerFall(
   const push = clamp(carSpeed * 0.35, 2.2, 8.5);
   const vx = carVx * 1.12 + dirX * push;
   const vz = carVz * 1.12 + dirZ * push;
-  const vy = clamp(3.4 + carSpeed * 0.25, 3.8, 9.2);
+  const vy = clamp(1.5 + carSpeed * 0.10, 1.7, 4.4);
+  const duration = carSpeed >= CITIZEN_RIG.walkerKnockoutSpeed ? CITIZEN_RIG.walkerKnockoutSeconds : CITIZEN_RIG.walkerFallSeconds;
   falls.set(id, {
     id,
-    x: x + dirX * 0.55,
-    y: y + 0.18,
-    z: z + dirZ * 0.55,
+    x: x + dirX * 0.42,
+    y: y + 0.04,
+    z: z + dirZ * 0.42,
     vx,
     vy,
     vz,
     yaw: Math.atan2(vx, vz),
     spin: clamp((carSpeed * 0.45) * ((id & 1) === 0 ? 1 : -1), -6.5, 6.5),
-    down: CITIZEN_RIG.walkerFallSeconds,
-    grace: CITIZEN_RIG.walkerFallSeconds + CITIZEN_RIG.walkerRecoverGrace,
+    down: duration,
+    duration,
+    grace: duration + CITIZEN_RIG.walkerRecoverGrace,
   });
   return true;
 }
@@ -243,8 +248,10 @@ export function stepCitizenWalkerFalls(
   }
 }
 
-export function walkerFallShare(down: number): number {
-  return smoothstep(0, 0.28, CITIZEN_RIG.walkerFallSeconds - down) * smoothstep(0, 0.52, down);
+export function walkerFallShare(down: number, duration: number = CITIZEN_RIG.walkerFallSeconds): number {
+  if (down <= 0) return 0;
+  const onset = 0.35 + 0.65 * smoothstep(0, 0.06, Math.max(0, duration - down));
+  return onset * smoothstep(0, 0.52, down);
 }
 
 export interface PendingCitizenImpulse {
@@ -262,9 +269,9 @@ export function queueCitizenImpulse(
 ): PendingCitizenImpulse {
   const cur = pending.get(citizenId);
   const next: PendingCitizenImpulse = {
-    ivx: clamp((cur?.ivx ?? 0) + dvx, -28, 28),
-    ivz: clamp((cur?.ivz ?? 0) + dvz, -28, 28),
-    iyr: clamp((cur?.iyr ?? 0) + dyr, -6, 6),
+    ivx: clamp((cur?.ivx ?? 0) + dvx, -34, 34),
+    ivz: clamp((cur?.ivz ?? 0) + dvz, -34, 34),
+    iyr: clamp((cur?.iyr ?? 0) + dyr, -6.5, 6.5),
   };
   pending.set(citizenId, next);
   return next;

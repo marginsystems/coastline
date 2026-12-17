@@ -153,7 +153,7 @@ export function collectCitizenColliders(
     for (const p of parkedCars) {
       if (takenCitizenIds?.has(p.citizenId)) continue;
       if ((p.x - lastObserverX) ** 2 + (p.z - lastObserverZ) ** 2 > colReachSq) continue;
-      write(p.citizenId, p.x, p.z, p.yaw, 0, 0, 0, parkedWrecked?.has(p.citizenId) ?? false, false, p.paint, true);
+      write(p.citizenId, p.x, p.z, p.yaw, 0, 0, 0, parkedWrecked?.has(p.citizenId) ?? false, true, p.paint, true);
     }
     if (world) {
       for (let lotIndex = 0; lotIndex < world.houseLots.length; lotIndex++) {
@@ -162,7 +162,7 @@ export function collectCitizenColliders(
         if (isLotCarParked && !isLotCarParked(lotIndex)) continue;
         if ((lot.car.x - lastObserverX) ** 2 + (lot.car.z - lastObserverZ) ** 2 > colReachSq) continue;
         const cid = drivewayColliderId(lotIndex);
-        write(cid, lot.car.x, lot.car.z, lot.car.yaw, 0, 0, 0, parkedWrecked?.has(cid) ?? false, false, drivewayPaintForTone(lot.tone), true);
+        write(cid, lot.car.x, lot.car.z, lot.car.yaw, 0, 0, 0, parkedWrecked?.has(cid) ?? false, true, drivewayPaintForTone(lot.tone), true);
       }
     }
   }

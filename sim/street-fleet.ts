@@ -1,6 +1,7 @@
+import { strikeCar } from './car.ts';
 import { createChassis, stepChassis } from './chassis.ts';
 import { beginBoarding } from './boarding.ts';
-import type { CitizenVehicleBridge, CitizenVehicleCollider } from './citizen-contacts.ts';
+import type { CitizenVehicleBridge, CitizenVehicleCollider, CitizenVehicleImpact } from './citizen-contacts.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { PlayerState } from './player.ts';
@@ -11,7 +12,7 @@ import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
 import type { TownCar } from './world/town.ts';
 
 const FLEET = {
-  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: 5.5, interceptRadius: 3.6, trafficHp: 140,
+  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: 5.5, interceptRadius: 3.6, trafficHp: 140, maxPromotedParked: 16,
   labels: {
     coupe: 'Malibu Coupe',
     vantage: 'Solara V12 GT',
@@ -46,6 +47,7 @@ export function createStreetFleet(
   const citizenVehicles = new Map<number, Vehicle>();
   const seenCitizenIds = new Set<number>();
   const live = new Map<Vehicle, StreetSource>();
+  const promotedParked: { readonly vehicle: Vehicle; readonly citizenId: number }[] = [];
   const fleet: Vehicle[] = [];
 
   function syncCitizen(collider: CitizenVehicleCollider) {
@@ -181,8 +183,69 @@ export function createStreetFleet(
     return true;
   }
 
+  function wakeParkedCitizen(collider: CitizenVehicleCollider, impact: CitizenVehicleImpact): boolean {
+    if (collider.wrecked) return false;
+    const id = collider.id >= 0 ? FLEET.citizenId + collider.id : FLEET.drivewayId + (-1000 - collider.id);
+    if (vehicles.some((cand) => cand.id === id)) return false;
+    let evictIdx = -1;
+    if (promotedParked.length >= FLEET.maxPromotedParked) {
+      let farthestSq = -1;
+      for (let i = 0; i < promotedParked.length; i++) {
+        const entry = promotedParked[i];
+        if (!entry || entry.vehicle.driverId !== null || entry.vehicle.reservedBy !== null) continue;
+        const d2 = (entry.vehicle.car.x - impact.x) ** 2 + (entry.vehicle.car.z - impact.z) ** 2;
+        if (d2 > farthestSq) {
+          farthestSq = d2;
+          evictIdx = i;
+        }
+      }
+      if (evictIdx < 0) return false;
+    }
+    const existing = citizenVehicles.get(collider.id);
+    let v = existing;
+    if (!v) {
+      const spec = { kind: 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
+      const template = spawnVehicles([spec], world)[0];
+      if (!template) return false;
+      v = { ...template, id, livery: collider.paint ?? template.livery ?? 0x9aa4b2 };
+    }
+    if (evictIdx >= 0) {
+      const evicted = promotedParked.splice(evictIdx, 1)[0];
+      if (evicted) {
+        const vi = vehicles.indexOf(evicted.vehicle);
+        if (vi >= 0) vehicles.splice(vi, 1);
+        const fi = fleet.indexOf(evicted.vehicle);
+        if (fi >= 0) fleet.splice(fi, 1);
+        citizenBridge?.onReleaseParked?.(evicted.citizenId);
+      }
+    }
+    if (existing) {
+      citizenVehicles.delete(collider.id);
+      live.delete(existing);
+    }
+    const car = v.car;
+    car.structure ??= createChassis('sedan');
+    car.x = collider.x;
+    car.z = collider.z;
+    car.yaw = collider.yaw;
+    car.vx = collider.vx;
+    car.vz = collider.vz;
+    car.speed = M.hypot(car.vx, car.vz);
+    car.forwardSpeed = car.vx * M.sin(car.yaw) + car.vz * M.cos(car.yaw);
+    car.yawRate = impact.npcDyawRate;
+    v.air.y = world.groundAt(collider.x, collider.z);
+    v.hp = VEHICLE_SIM.maxHp;
+    Object.assign(v.spawn, { x: car.x, z: car.z, yaw: car.yaw });
+    if (impact.forceB > 0.8) strikeCar(car, impact.forceB, impact.hitNx, impact.hitNz, impact.bias);
+    vehicles.push(v);
+    if (!fleet.includes(v)) fleet.push(v);
+    promotedParked.push({ vehicle: v, citizenId: collider.id });
+    citizenBridge?.onWakeParked?.(collider.id, impact.closingSpeed);
+    return true;
+  }
+
   return {
-    patrols, fleet, refresh, nearest, board,
+    patrols, fleet, refresh, nearest, board, wakeParkedCitizen,
     contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean) {
       resolveVehicleContacts(fleet, (a, b) => {
         if (skipDynamicPair?.(a, b)) return true;
@@ -219,6 +282,11 @@ export function createStreetFleet(
       return '[F] ' + (take ? 'Take ' : 'Enter ') + FLEET.labels[v.kind];
     },
     reset() {
+      for (const promoted of promotedParked) {
+        const vi = vehicles.indexOf(promoted.vehicle);
+        if (vi >= 0) vehicles.splice(vi, 1);
+      }
+      promotedParked.length = 0;
       parked = new WeakMap();
       citizenVehicles.clear();
       citizenBridge?.onReset?.();

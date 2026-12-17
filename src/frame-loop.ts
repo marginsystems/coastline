@@ -374,6 +374,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         landingSpeed: heroVeh.air.landed,
         sport: garageSession.sportSuspension || heroVeh.tune.id === 'grip',
         offsets: wheelYOffsets,
+        rapierDriven: heroVeh.air.rapierOffsets !== undefined,
       });
       activeCarVisual.damage.update(dt);
       activeCarVisual.root.updateMatrixWorld(true);

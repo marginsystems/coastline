@@ -49,8 +49,8 @@ test('citizen wire parsers validate clock anchors, AOI packets, and interrupts',
   assert.equal(extended.list[0]?.[15], 0.42);
 
   const imp = parseCitizenInterruptPayload({ id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 99, ivz: -8.5, iyr: 12 });
-  assert.deepEqual(imp, { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
-  assert.deepEqual(compactCitizenInterruptPayload(imp), { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 28, ivz: -8.5, iyr: 6 });
+  assert.deepEqual(imp, { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 34, ivz: -8.5, iyr: 6.5 });
+  assert.deepEqual(compactCitizenInterruptPayload(imp), { id: 9, d: 10, st: 12, ag: 14, dmg: 0, ivx: 34, ivz: -8.5, iyr: 6.5 });
 });
 
 test('citizen wire parses and caps optional server doors and horns while rejecting invalid entries', () => {

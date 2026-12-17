@@ -494,7 +494,14 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         stepVehicleInteriorInteractions(world.malibu, vehicle, Boolean(driverFrame && (driverFrame.b & BTN.HORN) !== 0), events);
       }
       street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1, (a, b) => rapierVehicles.isDynamic(a.id) && rapierVehicles.isDynamic(b.id));
-      if (mode === 'freeroam') resolveCitizenVehicleContacts(vehicles, sim.citizenBridge.colliders, sim.citizenBridge.onImpact);
+      if (mode === 'freeroam') {
+        resolveCitizenVehicleContacts(
+          vehicles,
+          sim.citizenBridge.colliders,
+          sim.citizenBridge.onImpact,
+          (collider, impact) => street.wakeParkedCitizen(collider, impact),
+        );
+      }
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       stepBreakableProps(world.malibu, DT);
       for (const h of humans.values()) {

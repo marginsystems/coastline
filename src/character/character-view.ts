@@ -33,7 +33,7 @@ import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
-import { CABIN, createCabinPose } from './cabin-pose.ts';
+import { CABIN, createCabinPose, seatPoseOnVehicle } from './cabin-pose.ts';
 import { canUseCarLocalBoarding, carLocalClipName, carLocalClipPhase, carLocalSeatedFit, createCarLocalBoarding } from './car-local-boarding.ts';
 import { collectRigBones, type RigBones } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
@@ -198,14 +198,9 @@ export class CharacterRig {
     }
   }
 
-  kickGun(amount: number): void {
-    this.gunHold.kick(amount);
-    this.combatHold = LOCOMOTION.combatHoldSeconds;
-  }
-
-  muzzleWorld(out: THREE.Vector3): THREE.Vector3 {
-    return this.gunHold.muzzleWorld(out);
-  }
+  refreshAppearance(): void { this.surface.resync(); }
+  kickGun(amount: number): void { this.gunHold.kick(amount); this.combatHold = LOCOMOTION.combatHoldSeconds; }
+  muzzleWorld(out: THREE.Vector3): THREE.Vector3 { return this.gunHold.muzzleWorld(out); }
 
   update(ctx: CharacterUpdateContext): void {
     const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false, culled = false } = ctx;
@@ -284,7 +279,9 @@ export class CharacterRig {
     }
     this.currentScale = useCarLocal ? targetScale : this.currentScale + (targetScale - this.currentScale) * (snap ? 1 : approach(16, dt));
     this.root.scale.setScalar(this.currentScale);
-    this.root.position.set(player.x, player.y, player.z);
+    const drivingVehicle = mode.kind === 'driving' && ctx.vehicle && ctx.vehicle.id === mode.vehicleId ? ctx.vehicle : undefined;
+    if (drivingVehicle) seatPoseOnVehicle(drivingVehicle, Boolean(ctx.passenger), this.root.position, this.root.rotation);
+    else this.root.position.set(player.x, player.y, player.z);
 
     const exit = mode.kind === 'exiting-vehicle' && !useCarLocal && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
     const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
@@ -338,13 +335,9 @@ export class CharacterRig {
       }
       snapLegs(this.legs, this.bodyYaw);
     }
-    if (mode.kind === 'driving' && ctx.vehicle) {
-      this.root.rotation.order = 'YXZ';
-      this.root.rotation.set(ctx.vehicle.air.pitch ?? 0, this.bodyYaw, ctx.vehicle.air.roll ?? 0);
-    } else {
-      this.root.rotation.order = 'XYZ';
-      this.root.rotation.set(0, this.bodyYaw, 0);
-    }
+    if (drivingVehicle) { this.bodyYaw = drivingVehicle.car.yaw; snapLegs(this.legs, this.bodyYaw); }
+    else if (mode.kind === 'driving' && ctx.vehicle) { this.root.rotation.order = 'YXZ'; this.root.rotation.set(ctx.vehicle.air.pitch ?? 0, this.bodyYaw, ctx.vehicle.air.roll ?? 0); }
+    else { this.root.rotation.order = 'XYZ'; this.root.rotation.set(0, this.bodyYaw, 0); }
 
     const useRiflePack = armedOnFoot && this.assets.hasRifleClips;
     const prefix: '' | 'rifle_' = useRiflePack && !orientToTravel ? 'rifle_' : '';
@@ -752,12 +745,8 @@ export class CharacterRig {
   }
 
   dispose(scene: THREE.Scene): void {
-    this.disposed = true;
-    this.fall.dispose();
-    scene.remove(this.root);
-    this.shadows?.dispose();
-    this.handset?.dispose();
-    this.gunHold.dispose();
+    this.disposed = true; this.fall.dispose(); scene.remove(this.root);
+    this.shadows?.dispose(); this.handset?.dispose(); this.gunHold.dispose();
     this.mixer.stopAllAction();
     for (const resource of this.owned) resource.dispose();
     this.owned.clear();

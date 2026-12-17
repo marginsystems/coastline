@@ -225,6 +225,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
   const prevPoses = new WeakMap<Vehicle, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number }>();
   const warmup = pool.getOrCreate(-1, SERVICES.navy, true);
   uniform(warmup.root);
+  warmup.refreshAppearance();
   uniforms.add(warmup.root);
   warmup.root.visible = false;
 
@@ -266,7 +267,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
         if (Math.hypot(player.x - p.x, player.z - p.z) > (walking ? SERVICES.footRange : SERVICES.uniformRange)) continue;
         active.add(officer.id);
         const rig = pool.getOrCreate(officer.id, SERVICES.navy, true);
-        if (!uniforms.has(rig.root)) { uniform(rig.root); uniforms.add(rig.root); }
+        if (!uniforms.has(rig.root)) { uniform(rig.root); rig.refreshAppearance(); uniforms.add(rig.root); }
         rig.update({
           dt, player: p, weapon: walking ? activeWeapon(officer.inv)?.id ?? null : null, activeHeal: null,
           hammerActive: false, hammerSwing: 0, openingChest: false, consuming: false, ads: officer.aiming,

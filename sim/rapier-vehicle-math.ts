@@ -13,7 +13,7 @@ export const VEHICLE_PHYS = {
   hullWidthScale: 0.92,
   hullLengthScale: 0.95,
   hullFriction: 0.18,
-  hullRestitution: 0.14,
+  hullRestitution: 0.06,
   clearanceMin: 0.24,
   clearanceMax: 0.36,
   mountY: 0.46,
@@ -22,14 +22,21 @@ export const VEHICLE_PHYS = {
   maxDroop: 0.16,
   maxCompExtra: 0.22,
   baseFrequency: 9.5,
-  baseDampingRatio: 0.72,
-  antiRollShare: 0.55,
-  maxSuspForcePerKg: 38,
+  baseDampingRatio: 0.94,
+  bumpDampScale: 0.78,
+  reboundDampScale: 1.08,
+  downforceCoeff: 0.032,
+  maxDownforceG: 0.55,
+  antiRollShare: 0.62,
+  maxSuspForcePerKg: 34,
   wheelOffsetMin: -0.09,
   wheelOffsetMax: 0.14,
-  impactDetectDelta: 2.6,
+  impactDetectDelta: 1.8,
   substepImpactNoise: 0.45,
   spinHoldSeconds: 0.22,
+  unmannedSlideSeconds: 1.35,
+  unmannedSlideDrag: 1.85,
+  unmannedYawDrag: 1.4,
   selfRightUpY: 0.25,
   selfRightSpeedMax: 3.0,
   selfRightDelay: 1.2,
@@ -126,6 +133,21 @@ export function rotateVecByQuat(v: Vec3XYZ, q: QuatXYZW): Vec3XYZ {
   };
 }
 
+export function wheelCompressionSpeed(lv: Vec3XYZ, av: Vec3XYZ, mountRel: Vec3XYZ, nx: number, ny: number, nz: number): number {
+  const vmx = lv.x + av.y * mountRel.z - av.z * mountRel.y;
+  const vmy = lv.y + av.z * mountRel.x - av.x * mountRel.z;
+  const vmz = lv.z + av.x * mountRel.y - av.y * mountRel.x;
+  return clamp(-(vmx * nx + vmy * ny + vmz * nz), -8, 8);
+}
+
+export function groundedDownforceImpulse(mass: number, vx: number, vz: number, upY: number, subDt: number): number {
+  if (upY <= 0.65) return 0;
+  const spd = M.hypot(vx, vz);
+  if (spd <= 4) return 0;
+  const downG = Math.min(VEHICLE_PHYS.maxDownforceG, (spd * spd * VEHICLE_PHYS.downforceCoeff) / 100);
+  return -mass * VEHICLE_PHYS.earthGravity * downG * subDt;
+}
+
 export function vehicleBodySpec(kind: VehicleKind): VehicleBodySpec {
   const spec = VEHICLES[kind];
   const susp = VEHICLE_SUSPENSION[kind];
@@ -141,7 +163,7 @@ export function vehicleBodySpec(kind: VehicleKind): VehicleBodySpec {
   const staticSag = clamp(g / (omega * omega), VEHICLE_PHYS.minStaticSag, VEHICLE_PHYS.maxStaticSag);
   const cornerMass = mass * 0.25;
   const springK = (cornerMass * g) / staticSag;
-  const zeta = clamp(VEHICLE_PHYS.baseDampingRatio * susp.dampScale, 0.55, 0.92);
+  const zeta = clamp(VEHICLE_PHYS.baseDampingRatio * susp.dampScale, 0.78, 1.12);
   const dampC = 2 * zeta * Math.sqrt(springK * cornerMass);
   const mountY = VEHICLE_PHYS.mountY;
   const restLen = mountY + staticSag;

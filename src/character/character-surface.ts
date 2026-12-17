@@ -75,6 +75,7 @@ function getMicroMaps(): { fabric: THREE.DataTexture; grain: THREE.DataTexture; 
 
 export interface CharacterSurface {
   update(targetWetness: number, dt: number, snap?: boolean): void;
+  resync(): void;
   readonly wetness: number;
 }
 
@@ -145,6 +146,12 @@ export function createCharacterSurface(model: THREE.Object3D): CharacterSurface 
   return {
     get wetness() {
       return current;
+    },
+    resync() {
+      for (const s of slots) {
+        s.baseColor.copy(s.mat.color);
+      }
+      applied = -1;
     },
     update(targetWetness, dt, snap = false) {
       const goal = clamp(targetWetness, 0, 1);

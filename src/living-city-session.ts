@@ -146,6 +146,15 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         });
       }
     };
+    sim.citizenBridge.onWakeParked = (citizenId, closingSpeed) => {
+      const refreshDriveways = activity.wakeParkedVehicle(citizenId);
+      if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
+      if (closingSpeed >= 1.2) audio.play('impact', Math.min(0.5, 0.18 + closingSpeed * 0.02));
+    };
+    sim.citizenBridge.onReleaseParked = (citizenId) => {
+      const refreshDriveways = activity.releaseParkedVehicle(citizenId);
+      if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
+    };
     sim.citizenBridge.onHijack = (citizenId, x, z, yaw, wasDriving) => {
       const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes);
       syncBridgeColliders();

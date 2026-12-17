@@ -54,6 +54,7 @@ export interface RideSample {
   readonly sport: boolean;
   readonly offsets: Float32Array;
   readonly kind?: VehicleKind;
+  readonly rapierDriven?: boolean;
 }
 
 interface Axis { x: number; v: number }
@@ -103,13 +104,14 @@ export function stepSuspension(state: Suspension, load: Load, dt: number, ride?:
     ? baseSetup
     : { frequency: baseSetup.frequency * body.freqScale, damping: clamp(baseSetup.damping * body.dampScale, 0.35, 0.96), loadShare: baseSetup.loadShare };
   const grounded = ride?.grounded ?? true;
-  const touchdown = clamp(ride?.landingSpeed ?? 0, 0, SUSPENSION.landingSpeedLimit);
+  const rapier = ride?.rapierDriven === true;
+  const touchdown = rapier ? 0 : clamp(ride?.landingSpeed ?? 0, 0, SUSPENSION.landingSpeedLimit);
   heave.v -= touchdown * SUSPENSION.landingImpulse;
   pitch.v += touchdown * SUSPENSION.landingPitchImpulse;
 
   let average = 0, axle = 0, across = 0;
   const motion = clamp((load.speed - SUSPENSION.rippleStartSpeed) / (SUSPENSION.rippleFullSpeed - SUSPENSION.rippleStartSpeed), 0, 1);
-  const amplitude = motion * (load.onRoad ? SUSPENSION.tarmacRipple : SUSPENSION.roughRipple);
+  const amplitude = rapier ? 0 : motion * (load.onRoad ? SUSPENSION.tarmacRipple : SUSPENSION.roughRipple);
   for (const [i, wheel] of wheels.entries()) {
     const springTravel = travel[i];
     if (!springTravel) continue;
@@ -125,13 +127,16 @@ export function stepSuspension(state: Suspension, load: Load, dt: number, ride?:
   const count = Math.max(1, wheels.length);
   const support = grounded ? setup.loadShare : 0;
   const push = grounded ? Math.abs(load.longAccel) * SUSPENSION.longitudinalHeave + Math.abs(load.latAccel) * SUSPENSION.lateralHeave : 0;
-  spring(heave, SUSPENSION.averageOffset * average / count - push * setup.loadShare, setup, dt);
+  const heaveGoal = rapier ? 0 : SUSPENSION.averageOffset * average / count - push * setup.loadShare;
+  spring(heave, heaveGoal, setup, dt);
   const pitchLimit = SUSPENSION.pitchLimit * Math.max(1, body.pitchScale);
   const rollLimit = SUSPENSION.rollLimit * Math.max(1, body.rollScale);
-  spring(pitch, clamp(-load.longAccel * SUSPENSION.pitchPerAccel * body.pitchScale * support + SUSPENSION.axleOffset * axle / count,
-    -pitchLimit, pitchLimit), setup, dt);
-  spring(roll, clamp(load.latAccel * SUSPENSION.rollPerAccel * body.rollScale * support + SUSPENSION.trackOffset * across / count,
-    -rollLimit, rollLimit), setup, dt);
+  const loadPitch = -load.longAccel * SUSPENSION.pitchPerAccel * body.pitchScale * support;
+  const loadRoll = load.latAccel * SUSPENSION.rollPerAccel * body.rollScale * support;
+  const pitchGoal = rapier ? loadPitch * 0.4 : loadPitch + SUSPENSION.axleOffset * axle / count;
+  const rollGoal = rapier ? loadRoll * 0.45 : loadRoll + SUSPENSION.trackOffset * across / count;
+  spring(pitch, clamp(pitchGoal, -pitchLimit, pitchLimit), setup, dt);
+  spring(roll, clamp(rollGoal, -rollLimit, rollLimit), setup, dt);
   heave.x = clamp(heave.x, -SUSPENSION.maxHeave, SUSPENSION.maxHeave);
 }
 

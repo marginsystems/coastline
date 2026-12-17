@@ -2,8 +2,8 @@ import { BTN, withSlot, type InputFrame, type SimCommand } from '../sim/input.ts
 import { clamp, wrapAngle } from '../sim/math.ts';
 
 export const INPUT_TUNE = {
-  mouseSensitivity: 0.0022,
-  adsSensitivityShare: 0.55,
+  mouseSensitivity: 0.0038,
+  adsSensitivityShare: 0.72,
   pitchMin: -1.32,
   pitchMax: 1.32,
   maxLockRejects: 2,

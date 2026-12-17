@@ -366,3 +366,26 @@ test('car-local boarding playback keeps knees smooth, roof clear, and soles abov
   }
   assert.equal(player.mode.kind, 'on-foot');
 });
+
+test('driving rig locks driver hips inside the cabin even when player pose lags laterally outside during sharp turns', async () => {
+  const rig = new CharacterRig(await loadCharacterAssetsFromDisk(), new Scene());
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.yaw = 0.85;
+  vehicle.air.roll = 0.08;
+  vehicle.air.pitch = -0.04;
+  const seat = driverSeatWorld(vehicle);
+  const player = createPlayerState(seat.x + 1.4, seat.y, seat.z - 0.6, vehicle.car.yaw - 0.7);
+  player.mode = { kind: 'driving', vehicleId: vehicle.id };
+  rig.update({
+    dt: 1 / 20, player, vehicle, weapon: null, hammerActive: false, hammerSwing: 0,
+    activeHeal: null, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0.4, ground: null,
+  });
+  rig.root.updateMatrixWorld(true);
+  const hips = rig.root.getObjectByName('DEF-hips');
+  assert.ok(hips);
+  const local = hips.getWorldPosition(new Vector3()).sub(new Vector3(vehicle.car.x, vehicle.air.y, vehicle.car.z));
+  local.applyAxisAngle(new Vector3(0, 1, 0), -vehicle.car.yaw);
+  assert.ok(Math.abs(local.x - 0.42) < 0.05, `driver hips drifted laterally outside cabin: local.x=${local.x.toFixed(3)}`);
+});

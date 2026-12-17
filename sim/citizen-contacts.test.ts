@@ -46,7 +46,8 @@ test('resolveCitizenVehicleContacts separates overlapping player car out of NPC 
     npc.x, npc.z, npc.yaw, specSedan.halfWidth, specSedan.halfLength,
   );
   assert.equal(remaining, null, 'player vehicle must be completely pushed out of the NPC sedan OBB');
-  assert.ok(hero.car.vz <= 0, `expected inward closing speed to bounce back, got vz=${hero.car.vz.toFixed(2)}`);
+  assert.ok(hero.car.vz < 10, `expected player car to lose momentum on impact, got vz=${hero.car.vz.toFixed(2)}`);
+  assert.ok(npc.vz > 5, `expected NPC sedan to gain forward momentum, got vz=${npc.vz.toFixed(2)}`);
   assert.ok(hero.car.impact > 3, `expected chassis strike impact, got ${hero.car.impact.toFixed(2)}`);
   assert.equal(impacts.length, 1);
   assert.equal(impacts[0]?.citizenId, 7);
@@ -116,4 +117,41 @@ test('appendCitizenVehiclePoses adds all nearby NPC sedans from a Map of humans 
   assert.equal(poses[1]?.id, CITIZEN_CONTACT.poseIdBase + 5);
   assert.equal(poses[0]?.kind, 'sedan');
   assert.equal(poses[0]?.y, 0.1);
+});
+
+test('ramming a parked citizen car wakes it via onWakeParked, removes the static collider, and transfers momentum and spin', () => {
+  const world = createWorld();
+  const [hero] = spawnVehicles([{ kind: 'gt4rs', x: 0.7, z: 10, yaw: 0, paint: 'silver' }], world);
+  assert.ok(hero);
+  hero.car.x = 0.7;
+  hero.car.z = 10;
+  hero.car.yaw = 0;
+  hero.car.vx = 0;
+  hero.car.vz = 22;
+  hero.car.speed = 22;
+  hero.car.forwardSpeed = 22;
+  hero.air.y = 0;
+
+  const colliders: CitizenVehicleCollider[] = [{
+    id: -1005,
+    x: 0,
+    z: 14.1,
+    yaw: 0,
+    vx: 0,
+    vz: 0,
+    speed: 0,
+    wrecked: false,
+    movable: true,
+    parked: true,
+    paint: 0x3b82f6,
+  }];
+  let woken: { readonly id: number; readonly vz: number; readonly yawRate: number } | null = null;
+  resolveCitizenVehicleContacts([hero], colliders, undefined, (col, imp) => {
+    woken = { id: col.id, vz: col.vz, yawRate: imp.npcDyawRate };
+    return true;
+  });
+  assert.ok(woken !== null, 'expected parked driveway car to wake up on impact');
+  assert.equal(colliders.length, 0, 'promoted parked collider must be removed immediately');
+  assert.ok((woken as { readonly vz: number }).vz > 8, 'promoted parked car must receive strong forward impulse');
+  assert.ok(Math.abs((woken as { readonly yawRate: number }).yawRate) > 0.4, 'off-center hit must spin the promoted car');
 });
