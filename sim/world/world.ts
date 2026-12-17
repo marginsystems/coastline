@@ -21,7 +21,7 @@ import type { OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { circleOutOfBox, type Push } from './push-geometry.ts';
-import { blockCellKey, pushOutOfBlocks, releasedNear, WORLD_CELL_METRES } from './world-collision.ts';
+import { blockCellKey, OBSTACLE_GRID, pushOutOfBlocks, releasedNear, WORLD_CELL_METRES } from './world-collision.ts';
 
 export { circleOutOfBox, pushOutOfBlocks, type Push };
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
@@ -316,7 +316,7 @@ export function indexLoose(world: World, prop: Knockable, motion: LooseMotion) {
   }
   const keysAt = ({ x, z }: { x: number; z: number }) => {
     const b = obstacleIndexBounds({ ...prop, x, z });
-    return indexBlocks([b]);
+    return indexBlocks([b], OBSTACLE_GRID.cellMetres);
   };
   const oldKeys = keysAt(from), newKeys = keysAt(motion);
   const cells = world.obstacleCells;
@@ -336,11 +336,11 @@ export function indexLoose(world: World, prop: Knockable, motion: LooseMotion) {
   moved.set(prop, { i, x: motion.x, z: motion.z });
 }
 
-function indexBlocks(blocks: readonly Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>[]): Map<number, number[]> {
+function indexBlocks(blocks: readonly Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>[], size: number = WORLD.cellMetres): Map<number, number[]> {
   const cells = new Map<number, number[]>();
   blocks.forEach((block, i) => {
-    for (let cx = Math.floor(block.minX / WORLD.cellMetres); cx <= Math.floor(block.maxX / WORLD.cellMetres); cx++) {
-      for (let cz = Math.floor(block.minZ / WORLD.cellMetres); cz <= Math.floor(block.maxZ / WORLD.cellMetres); cz++) {
+    for (let cx = Math.floor(block.minX / size); cx <= Math.floor(block.maxX / size); cx++) {
+      for (let cz = Math.floor(block.minZ / size); cz <= Math.floor(block.maxZ / size); cz++) {
         const key = blockCellKey(cx, cz);
         const list = cells.get(key) ?? [];
         list.push(i);
@@ -436,7 +436,7 @@ export function buildWorld(map: WorldMap): World {
   const layout: WorldLayout = { ...baseLayout, ...interiors, structures: buildWorldStructures(baseLayout, interiors.interiorRamps, interiors.interiorSolids, towers) };
   const scenery = planStreetScenery(layout, crossings);
   return {
-    ...layout, doors: attachStandDoors(layout.doors, scenery.stands), scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds)),
+    ...layout, doors: attachStandDoors(layout.doors, scenery.stands), scenery, obstacleCells: indexBlocks(scenery.obstacles.map(obstacleIndexBounds), OBSTACLE_GRID.cellMetres),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(), signFalls: new Map(), signalFalls: new Map(), looseMotions: new Map(),
   };
 }
@@ -515,7 +515,7 @@ export function cafeDeckAt(world: PlacementWorld, x: number, z: number): Buildin
 }
 
 export function obstaclesNear(world: World, x: number, z: number, radius: number): readonly number[] {
-  return cellsNear(world.obstacleCells, x, z, radius);
+  return cellsNear(world.obstacleCells, x, z, radius, OBSTACLE_GRID.cellMetres);
 }
 
 export function blocksNear(world: WorldLayout, x: number, z: number, radius = 0): readonly number[] {
@@ -534,7 +534,7 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
   for (const prop of releasedNear(world, x, z, radius)) {
     for (const oriented of looseShapes(prop)) yield { ...oriented.bounds, oriented };
   }
-  for (const index of cellsNear(world.obstacleCells, x, z, radius)) {
+  for (const index of cellsNear(world.obstacleCells, x, z, radius, OBSTACLE_GRID.cellMetres)) {
     const obstacle = world.scenery.obstacles[index];
     if (obstacle && world.released.has(obstacle)) {
       if (obstacle.kind === 'signal-mast') {
@@ -571,9 +571,9 @@ export function* exteriorSolidsNear(world: World, x: number, z: number, radius: 
   }
 }
 
-function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: number, radius: number): readonly number[] {
-  const minCx = Math.floor((x - radius) / WORLD.cellMetres), maxCx = Math.floor((x + radius) / WORLD.cellMetres);
-  const minCz = Math.floor((z - radius) / WORLD.cellMetres), maxCz = Math.floor((z + radius) / WORLD.cellMetres);
+function cellsNear(cells: ReadonlyMap<number, readonly number[]>, x: number, z: number, radius: number, size: number = WORLD.cellMetres): readonly number[] {
+  const minCx = Math.floor((x - radius) / size), maxCx = Math.floor((x + radius) / size);
+  const minCz = Math.floor((z - radius) / size), maxCz = Math.floor((z + radius) / size);
   if (minCx === maxCx && minCz === maxCz) return cells.get(blockCellKey(minCx, minCz)) ?? [];
   const found = new Set<number>();
   for (let cx = minCx; cx <= maxCx; cx++) {

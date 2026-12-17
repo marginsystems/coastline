@@ -1,3 +1,4 @@
+import { withSharedTransforms } from './shared-transforms.ts';
 import { reliefRenderer } from './relief.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -278,6 +279,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
+  scene.matrixAutoUpdate = false;
   reliefRenderer(renderer, scene);
   const camera = new THREE.PerspectiveCamera(60, 1, RENDER.near, RENDER.far);
   camera.layers.enable(REFLECTED_LAYER);
@@ -728,12 +730,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         renderer.compile(noLights, camera, scene);
       }
       renderer.shadowMap.needsUpdate = false;
-      if (tier.reflectionScale > 0) {
-        reflection.update(renderer, scene, camera, deltaSeconds, governor.activeLevel);
-      }
-      air.update(camera, coastalSun, activeTier.coastalAirSteps);
-      setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
-      composer.render(deltaSeconds);
+      withSharedTransforms(scene, () => {
+        if (tier.reflectionScale > 0) {
+          reflection.update(renderer, scene, camera, deltaSeconds, governor.activeLevel);
+        }
+        air.update(camera, coastalSun, activeTier.coastalAirSteps);
+        setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
+        composer.render(deltaSeconds);
+      });
       holdPrograms(renderer);
     },
   };

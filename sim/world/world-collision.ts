@@ -26,6 +26,7 @@ import { interiorRoomFor, isDoorSkipped } from './world-doors.ts';
 import type { Block, World } from './world.ts';
 
 export const WORLD_CELL_METRES = 40;
+export const OBSTACLE_GRID = { cellMetres: 10 } as const;
 
 export const blockCellKey = (cx: number, cz: number): number => (cx + 2048) * 4096 + (cz + 2048);
 
@@ -50,11 +51,13 @@ export function pushOutOfBlocks(
   ignore?: StreetObstacle,
   skipStaticSolids = false,
 ): Push | null {
+  const extent = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   let best: Push | null = null;
   const consider = (push: Push | null): void => {
     if (push && (!best || push.depth > best.depth)) best = push;
   };
   const box = (bounds: Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>): Push | null => {
+    if (x + extent < bounds.minX || x - extent > bounds.maxX || z + extent < bounds.minZ || z - extent > bounds.maxZ) return null;
     if (!body) return circleOutOfBox(bounds, x, z, radius);
     return pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength,
       (bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2, 0, (bounds.maxX - bounds.minX) / 2, (bounds.maxZ - bounds.minZ) / 2));
@@ -80,9 +83,9 @@ export function pushOutOfBlocks(
       }
     }
   };
-  const minCx = Math.floor((x - radius) / WORLD_CELL_METRES), maxCx = Math.floor((x + radius) / WORLD_CELL_METRES);
-  const minCz = Math.floor((z - radius) / WORLD_CELL_METRES), maxCz = Math.floor((z + radius) / WORLD_CELL_METRES);
-  const visit = (cells: ReadonlyMap<number, readonly number[]>, use: (i: number) => void): void => {
+  const visit = (cells: ReadonlyMap<number, readonly number[]>, use: (i: number) => void, size: number = WORLD_CELL_METRES, reach = radius): void => {
+    const minCx = Math.floor((x - reach) / size), maxCx = Math.floor((x + reach) / size);
+    const minCz = Math.floor((z - reach) / size), maxCz = Math.floor((z + reach) / size);
     const singleCell = minCx === maxCx && minCz === maxCz;
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cz = minCz; cz <= maxCz; cz++) {
@@ -189,10 +192,12 @@ export function pushOutOfBlocks(
     else if (obstacle.kind === 'beach-barrel') consider({ ...push, barrel: obstacle });
     else if (obstacle.kind === 'loose' || obstacle.kind === 'bin') consider({ ...push, loose: obstacle });
     else consider(push);
-  });
+  }, OBSTACLE_GRID.cellMetres, extent);
   if (bottom < TOWN_LAMPS.height) visit(world.lampCells, (i) => {
     const post = world.lampPosts[i];
     if (!post) return;
+    const reach = extent + Math.max(TOWN_LAMPS.baseWidth, TOWN_LAMPS.postWidth);
+    if (Math.abs(x - post.x) > reach || Math.abs(z - post.z) > reach) return;
     if (world.lampFalls.has(post)) {
       if (!body && bottom < post.base + TOWN_LAMPS.baseHeight) consider(box(post));
       return;
@@ -203,10 +208,9 @@ export function pushOutOfBlocks(
       if (push) consider({ ...push, lamp: post });
     } else consider(box(post));
   });
-  const moundPad = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   for (const mound of world.mounds) {
     const mdx = x - mound.x, mdz = z - mound.z;
-    if (Math.abs(mdx) >= mound.rx + moundPad || Math.abs(mdz) >= mound.rz + moundPad) continue;
+    if (Math.abs(mdx) >= mound.rx + extent || Math.abs(mdz) >= mound.rz + extent) continue;
     const u = mdx / mound.rx, v = mdz / mound.rz;
     if (mound.height * Math.sqrt(Math.max(0, 1 - u * u - v * v)) >= bottom) {
       const distance = Math.hypot(mdx, mdz);
@@ -216,6 +220,8 @@ export function pushOutOfBlocks(
   }
   if (bottom < MALIBU_OVERPASS.clearance) for (const support of world.overpassSupports) {
     const dx = x - support.x, dz = z - support.z, { sine, cosine } = support;
+    const reach = extent + support.bounds.maxX + support.bounds.maxZ;
+    if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
     if (body) {
       consider(pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength, support.x, support.z, Math.atan2(sine, cosine), support.bounds.maxX, support.bounds.maxZ)));
       continue;

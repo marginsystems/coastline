@@ -156,7 +156,6 @@ export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): numbe
   }
   if (y > 0.05 && !onRoad()) return y;
 
-  const near12 = nearestRoad(malibu.index, x, z, 12);
   const curb = curbHeightAt(malibu, x, z);
   if (curb > 0) return curb;
   const interiorFloor = interiorFloorHeightAt(malibu, blocksNear(malibu, x, z, 1), x, z);
@@ -186,6 +185,7 @@ export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): numbe
     return -0.015 - t * 0.025 + sandHeight;
   }
   if (onRoad()) {
+    const near12 = nearestRoad(malibu.index, x, z, 12);
     if (near12) {
       if (near12.road.kind === 'pier') return 0.006;
       if (near12.road.kind === 'street') return 0.004;

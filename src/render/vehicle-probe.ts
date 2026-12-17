@@ -1,3 +1,4 @@
+import { withSharedTransforms } from './shared-transforms.ts';
 import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from './reflection.ts';
 
@@ -117,13 +118,15 @@ export class VehicleProbe {
     try {
       renderer.shadowMap.needsUpdate = false;
       mirror.value = 0;
-      for (let i = 0; i < this.camera.children.length; i++) {
-        const faceCam = this.camera.children[i];
-        if (!(faceCam instanceof THREE.PerspectiveCamera)) continue;
-        renderer.setRenderTarget(this.target, i);
-        renderer.clear();
-        renderer.render(this.scene, faceCam);
-      }
+      withSharedTransforms(this.scene, () => {
+        for (let i = 0; i < this.camera.children.length; i++) {
+          const faceCam = this.camera.children[i];
+          if (!(faceCam instanceof THREE.PerspectiveCamera)) continue;
+          renderer.setRenderTarget(this.target, i);
+          renderer.clear();
+          renderer.render(this.scene, faceCam);
+        }
+      });
     } finally {
       mirror.value = mirrorStrength;
       renderer.shadowMap.needsUpdate = shadowUpdate;
