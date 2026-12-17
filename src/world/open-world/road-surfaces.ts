@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { ribbonView } from './ribbon-view.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pierDeckMaterial } from './pier-deck.ts';
 import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
@@ -7,10 +6,11 @@ import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { shoreAt, type World } from '../../../sim/world/world.ts';
 import type { PlanarReflection } from '../../render/reflection.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { groundLift, onGround } from '../ground-layers.ts';
+import { groundLift, onGround, type GroundLayer } from '../ground-layers.ts';
 import { createRoadSurface, ROAD, roadPaint } from '../road-material.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { buildRoadMarkers, planRoadMarkers, type RoadMarker } from './road-markers.ts';
+import { ROAD_SECTORS, splitGeometryBySector } from './road-sectors.ts';
 import { sidewalkTraces } from './sidewalk-traces.ts';
 import { buildStreetCorners } from './street-corners.ts';
 import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
@@ -144,14 +144,9 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
     });
   };
   for (const side of [1, -1]) buffers.paint.push(roadStrip(road, { lateral: side * inner, y: line, u: 0 }, { lateral: side * (inner + look.lineWidth), y: line, u: 1 }, 1, clear(side * inner, side * (inner + look.lineWidth))));
-  if (road.kind === 'highway' || road.kind === 'canyon') {
-    const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
-    for (const side of [-1, 1]) buffers.yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
-    buffers.markers.push(...planRoadMarkers(road, line, centre));
-  } else {
-    const centre = clear(-look.lineWidth / 2, look.lineWidth / 2);
-    buffers.paint.push(roadStrip(road, { lateral: -look.lineWidth / 2, y: line, u: 0 }, { lateral: look.lineWidth / 2, y: line, u: 1 }, 1, (s) => centre(s) && Math.floor(s / look.dashMetres) % look.dashKeep === 0));
-  }
+  const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
+  for (const side of [-1, 1]) buffers.yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
+  buffers.markers.push(...planRoadMarkers(road, line, centre));
   const drives = gaps.drives;
   buffers.walks.push(...drives.map(({ garage, at, side }) => garageApron(garage, road, at, side)));
   if (road.kind !== 'street') return;
@@ -173,46 +168,49 @@ function appendCorners(world: World, crossings: readonly Crossing[], buffers: Ro
   buffers.gutters.push(...corners.gutters);
 }
 
+function buildSectorMeshes(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  name: string,
+  layer: GroundLayer,
+  layerMode: 'unreflected' | 'probe-skip',
+): THREE.Mesh[] {
+  const parts = splitGeometryBySector(geometry, ROAD_SECTORS.cellMetres);
+  if (parts.length > 1 || parts[0] !== geometry) geometry.dispose();
+  return parts.map((part) => {
+    const mesh = onGround(new THREE.Mesh(part, material), layer);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    if (layerMode === 'unreflected') mesh.layers.set(UNREFLECTED_LAYER);
+    else mesh.layers.enable(UNREFLECTED_LAYER);
+    return mesh;
+  });
+}
+
 function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoadSurface>, buffers: RoadBuffers): RoadSurfaces {
   const look = ROAD_SURFACES;
   const group = new THREE.Group();
   group.name = 'Malibu roads';
   const overlays: THREE.Object3D[] = [];
   const { asphalt, deck, paint, walks, streetWalks, curbs, gutters, yellow, markers } = buffers;
-  const roads = onGround(new THREE.Mesh(mergeGeometries(asphalt), surface.material), 'pavement');
-  roads.name = 'Malibu asphalt';
-  roads.receiveShadow = true;
-  roads.layers.set(UNREFLECTED_LAYER);
-  const lines = onGround(new THREE.Mesh(mergeGeometries(paint), roadPaint(look.whiteLine, look.whiteRoughness)), 'paint');
-  lines.name = 'Malibu white lines';
-  lines.receiveShadow = true;
-  lines.layers.set(UNREFLECTED_LAYER);
-  const yellowLines = onGround(new THREE.Mesh(mergeGeometries(yellow), roadPaint(look.centreYellow, look.yellowRoughness)), 'paint');
-  yellowLines.name = 'Malibu yellow lines';
-  yellowLines.receiveShadow = true;
-  yellowLines.layers.set(UNREFLECTED_LAYER);
-  overlays.push(lines, yellowLines);
-  const sidewalks = onGround(new THREE.Mesh(mergeGeometries(walks), streetConcrete(false, surface.wetness)), 'pavement');
-  sidewalks.name = 'Malibu sidewalks and garage aprons';
-  sidewalks.receiveShadow = true;
-  sidewalks.layers.set(UNREFLECTED_LAYER);
+  const roads = buildSectorMeshes(mergeGeometries(asphalt), surface.material, 'Malibu asphalt', 'pavement', 'unreflected');
+  const lines = buildSectorMeshes(mergeGeometries(paint), roadPaint(look.whiteLine, look.whiteRoughness), 'Malibu white lines', 'paint', 'unreflected');
+  const yellowLines = buildSectorMeshes(mergeGeometries(yellow), roadPaint(look.centreYellow, look.yellowRoughness), 'Malibu yellow lines', 'paint', 'unreflected');
+  overlays.push(...lines, ...yellowLines);
+  const sidewalks = buildSectorMeshes(mergeGeometries(walks), streetConcrete(false, surface.wetness), 'Malibu sidewalks and garage aprons', 'pavement', 'probe-skip');
   const wood = new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: look.pierTint, roughness: look.pierRoughness });
   const pierDeck = onGround(new THREE.Mesh(mergeGeometries(deck), pierDeckMaterial()), 'pavement');
   pierDeck.name = 'Malibu pier deck';
   pierDeck.receiveShadow = true;
-  const curbFaces = onGround(new THREE.Mesh(mergeGeometries(curbs), streetConcrete(true, surface.wetness)), 'pavement');
-  curbFaces.name = 'Malibu rolled concrete curbs';
-  curbFaces.receiveShadow = true;
-  curbFaces.layers.set(UNREFLECTED_LAYER);
-  const gutterPans = onGround(new THREE.Mesh(mergeGeometries(gutters), streetConcrete(false, surface.wetness, true)), 'lot');
-  gutterPans.name = 'Malibu American concrete gutter pans';
-  gutterPans.receiveShadow = true;
-  gutterPans.layers.set(UNREFLECTED_LAYER);
-  const restore = [lines, yellowLines, sidewalks, curbFaces, gutterPans].map(ribbonView);
-  const traces = onGround(sidewalkTraces(streetWalks), 'marks');
-  traces.layers.set(UNREFLECTED_LAYER);
-  overlays.push(traces, gutterPans);
-  group.add(roads, lines, yellowLines, sidewalks, curbFaces, gutterPans, pierDeck, traces, buildRoadMarkers(markers));
+  const curbFaces = buildSectorMeshes(mergeGeometries(curbs), streetConcrete(true, surface.wetness), 'Malibu rolled concrete curbs', 'pavement', 'probe-skip');
+  const gutterPans = buildSectorMeshes(mergeGeometries(gutters), streetConcrete(false, surface.wetness, true), 'Malibu American concrete gutter pans', 'lot', 'unreflected');
+  const traceSource = sidewalkTraces(streetWalks);
+  const traceMat = Array.isArray(traceSource.material) ? traceSource.material[0] : traceSource.material;
+  const traces = traceMat
+    ? buildSectorMeshes(traceSource.geometry, traceMat, traceSource.name, 'marks', 'unreflected')
+    : [];
+  overlays.push(...traces, ...gutterPans);
+  group.add(...roads, ...lines, ...yellowLines, ...sidewalks, ...curbFaces, ...gutterPans, pierDeck, ...traces, buildRoadMarkers(markers));
   const pier = world.roads.find((road) => road.kind === 'pier');
   if (pier) {
     const pilings: THREE.BufferGeometry[] = [];
@@ -259,7 +257,7 @@ function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoa
       group.add(piling);
     }
   }
-  return { group, overlays, road: surface, resetRibbons() { for (const reset of restore) reset?.(); } };
+  return { group, overlays, road: surface, resetRibbons() {} };
 }
 
 function emptyRoadBuffers(): RoadBuffers {
