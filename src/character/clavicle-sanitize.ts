@@ -114,3 +114,25 @@ export function aimUpperClip(clip: THREE.AnimationClip): THREE.AnimationClip {
   const tracks = clip.tracks.filter((t) => AIM_UPPER.test(t.name.split('.')[0] ?? ''));
   return new THREE.AnimationClip(`${clip.name}_aim`, clip.duration, tracks);
 }
+
+export function adsAimScale(useAdsSplit: boolean, trFromAdsLegs: boolean, landWeight: number, locoScale: number): number {
+  return useAdsSplit && trFromAdsLegs ? Math.max(0, 1 - landWeight) : locoScale;
+}
+
+export function adsUpperFireWeight(reloading: boolean, useAdsSplit: boolean, aimScale: number, fireWeight: number): number {
+  if (reloading) return 0.9;
+  return useAdsSplit && aimScale > 0.001 ? (aimScale * fireWeight) / Math.max(0.05, 1 - fireWeight) : fireWeight;
+}
+
+export function maxActionWeight(
+  weights: ReadonlyMap<THREE.AnimationAction, number>,
+  ...actions: readonly (THREE.AnimationAction | undefined)[]
+): number {
+  let peak = 0;
+  for (const act of actions) {
+    if (!act) continue;
+    const w = weights.get(act) ?? 0;
+    if (w > peak) peak = w;
+  }
+  return peak;
+}

@@ -277,3 +277,77 @@ test('hijacking a citizen car hides it from colliders and spawns an evicted driv
   assert.equal(offered.filter((o) => o.style === 'street').length, 1);
   activity.dispose();
 });
+
+test('panicWalkersNear scatters nearby offline and online walkers away from gunfire and resumes without snapping', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  const walkerProfile = activity.sim.registry.citizens[0];
+  assert.ok(walkerProfile);
+  const walkMin = walkerProfile.schedule.departMin + walkerProfile.commuteDurationMin + 1;
+  activity.step(walkMin, 10, 0.25, walkerProfile.workPark.x, walkerProfile.workPark.z, [], 60);
+  const outdoor = [...activity.sim.active.values()].find((a) => !a.inVehicle && !a.indoor && a.phase !== 'sleeping');
+  assert.ok(outdoor);
+  const startX = outdoor.x;
+  const startZ = outdoor.z;
+  const threatX = startX - 5;
+  const threatZ = startZ;
+
+  const startled = activity.panicWalkersNear(threatX, threatZ, 28);
+  assert.ok(startled >= 1);
+  assert.ok(outdoor.panicSeconds > 0);
+  assert.equal(outdoor.activityLabel, 'Fleeing gunfire');
+  const stressAfterStartle = outdoor.stress;
+  assert.ok(stressAfterStartle > 15);
+
+  for (let i = 0; i < 60; i++) {
+    activity.step(walkMin + i * 0.001, 10 + (i + 1) / 30, 1 / 30, outdoor.x, outdoor.z, [], 60);
+  }
+  const distAfterFlee = Math.hypot(outdoor.x - threatX, outdoor.z - threatZ);
+  assert.ok(distAfterFlee > 6.5, `panicking walker should flee away from threat, got ${distAfterFlee}`);
+
+  outdoor.panicSeconds = 0.02;
+  const beforeEndX = outdoor.x;
+  const beforeEndZ = outdoor.z;
+  activity.step(walkMin + 0.1, 15, 0.05, outdoor.x, outdoor.z, [], 60);
+  activity.step(walkMin + 0.11, 15.05, 0.05, outdoor.x, outdoor.z, [], 60);
+  const resumeJump = Math.hypot(outdoor.x - beforeEndX, outdoor.z - beforeEndZ);
+  assert.ok(resumeJump < 1.5, `walker should not snap back after panic expires, jumped ${resumeJump}m`);
+
+  activity.setOnline(true);
+  const snap = encodeCitizenTuple({
+    id: 88, phase: 'walking-to-work', x: 50, z: 60, yaw: 0, speed: 1.4,
+    paint: 0x3b4d6b, moodTag: 'calm', energy: 85, stress: 10, aggression: 8,
+    inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [snap], 20);
+  const remoteScared = activity.panicWalkersNear(44, 60, 28);
+  assert.equal(remoteScared, 1);
+  for (let i = 0; i < 30; i++) {
+    activity.step(500, 20 + (i + 1) / 30, 1 / 30, 50, 60, [], 60);
+  }
+  const outWalkers: { x: number; z: number }[] = [];
+  activity.collectWalkers(outWalkers);
+  assert.equal(outWalkers.length, 1);
+  const fledX = outWalkers[0]?.x ?? 50;
+  const fledZ = outWalkers[0]?.z ?? 60;
+  assert.ok(Math.hypot(fledX - 44, fledZ - 60) > 7.5);
+
+  activity.applyServerSnapshot(500.5, [snap], 21.1);
+  const hud = activity.nearestHudInfo(fledX, fledZ);
+  assert.ok(hud && hud.stress >= 30, 'remote panic stress bonus must survive server snapshots');
+
+  for (let i = 0; i < 220; i++) {
+    activity.step(500.5, 21.1 + (i + 1) / 30, 1 / 30, fledX, fledZ, [], 60);
+    if (i % 15 === 0) activity.applyServerSnapshot(500.5, [snap], 21.1 + (i + 1) / 30);
+  }
+  const postExpire: { x: number; z: number }[] = [];
+  activity.collectWalkers(postExpire);
+  const afterExpireX = postExpire[0]?.x ?? 50;
+  const afterExpireZ = postExpire[0]?.z ?? 60;
+  activity.step(500.6, 28.6, 0.05, afterExpireX, afterExpireZ, [], 60);
+  const nextStep: { x: number; z: number }[] = [];
+  activity.collectWalkers(nextStep);
+  const remoteStepJump = Math.hypot((nextStep[0]?.x ?? 50) - afterExpireX, (nextStep[0]?.z ?? 60) - afterExpireZ);
+  assert.ok(remoteStepJump < 1.0, `remote walker should not snap back after panic expires, jumped ${remoteStepJump}m`);
+  activity.dispose();
+});

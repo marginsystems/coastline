@@ -68,6 +68,7 @@ export interface LivingCitySession {
     readonly distance: number;
     readonly destroyed: boolean;
     readonly damage: number;
+    readonly parked: boolean;
   } | null;
   handlePlayerWalkerShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
     readonly citizenId: number;
@@ -79,6 +80,7 @@ export interface LivingCitySession {
     readonly headshot: boolean;
     readonly killed: boolean;
   } | null;
+  panicWalkersNear(x: number, z: number, radius?: number): number;
   dispose(): void;
 }
 
@@ -309,7 +311,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           dmg: Math.round(damage),
         });
       }
-      return { x: hit.x, y: hit.y, z: hit.z, distance: hit.distance, destroyed: hit.destroyed, damage };
+      return { x: hit.x, y: hit.y, z: hit.z, distance: hit.distance, destroyed: hit.destroyed, damage, parked: hit.parked };
     },
     handlePlayerWalkerShot(origin, dir, maxDist, damage) {
       const vehDist = activity.nearestCitizenVehicleDistance(origin, dir, maxDist);
@@ -323,9 +325,15 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           st: 35,
           ag: 40,
           dmg: 0,
+          ivx: hit.ivx,
+          ivz: hit.ivz,
+          iyr: hit.iyr,
         });
       }
       return hit;
+    },
+    panicWalkersNear(x, z, radius) {
+      return activity.panicWalkersNear(x, z, radius);
     },
     dispose() {
       if (sim) {

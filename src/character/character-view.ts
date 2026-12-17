@@ -23,6 +23,7 @@ import type { WeaponId } from '../../sim/weapons.ts';
 import { createRestingGroup } from '../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../three-kit/pose-once.ts';
 import { createBodyLean, createChestAim } from './body-lean.ts';
+import { adsAimScale, adsUpperFireWeight, maxActionWeight } from './clavicle-sanitize.ts';
 import { loadCharacterAssets, loadParachuteAsset, type CharacterAssets } from './character-assets.ts';
 import { contactShadowTexture } from '../world/textures.ts';
 import { createFootShadow } from './foot-shadow.ts';
@@ -511,7 +512,7 @@ export class CharacterRig {
           : (this.actions.has('idle') ? 'idle' : 'Idle_Loop');
 
       const useLegSplit = armedOnFoot && !useRiflePack;
-      const useAdsSplit = useRiflePack && ads && !player.crouched && !reloading && this.adsLegActions.has(idleName);
+      const useAdsSplit = useRiflePack && ads && !reloading && this.adsLegActions.has(idleName);
       const moveMap = useLegSplit ? this.legActions : useAdsSplit ? this.adsLegActions : this.actions;
       const landAct = this.landTimer > 0 && !this.landSpec.fullBody ? this.actions.get(this.landSpec.clip) : undefined;
       let landWeight = 0;
@@ -530,6 +531,7 @@ export class CharacterRig {
         addTarget(trAct, trWeight);
       }
       const locoScale = Math.max(0, 1 - landWeight - trWeight);
+      const aimScale = adsAimScale(useAdsSplit, Boolean(trAct && tr.clip && this.adsLegActions.has(tr.clip)), landWeight, locoScale);
       addTarget(moveMap.get(idleName) ?? this.actions.get(idleName) ?? this.actions.get('Idle_Loop'), (1 - moveWeight) * locoScale);
 
       if (orientToTravel) {
@@ -557,7 +559,7 @@ export class CharacterRig {
         if (swingAct) { swingAct.paused = true; swingAct.time = swingU * swingAct.getClip().duration; addTarget(swingAct, Math.sin(Math.PI * swingU) * 0.85); }
       } else if (useRiflePack && (reloading || this.gunHold.recoil > 0.05)) {
         const fireWeight = Math.min(0.65, this.gunHold.recoil);
-        if (useAdsSplit) addTarget(this.actions.get(idleName + '_aim'), locoScale);
+        if (useAdsSplit) addTarget(this.actions.get(idleName + '_aim'), aimScale);
         const upperKey = reloading
           ? (player.crouched ? 'rifle_reload_crouch' : speed > 2.8 ? 'rifle_reload_run' : speed > 0.4 ? 'rifle_reload_walk' : 'rifle_reload')
           : 'rifle_fire';
@@ -566,10 +568,9 @@ export class CharacterRig {
           upper.paused = true;
           upper.time = reloadProgress * upper.getClip().duration;
         }
-        const upperWeight = reloading ? 0.9 : useAdsSplit && locoScale > 0.001 ? (locoScale * fireWeight) / Math.max(0.05, 1 - fireWeight) : fireWeight;
-        addTarget(upper, upperWeight);
+        addTarget(upper, adsUpperFireWeight(reloading, useAdsSplit, aimScale, fireWeight));
       } else if (useAdsSplit) {
-        addTarget(this.actions.get(idleName + '_aim'), locoScale);
+        addTarget(this.actions.get(idleName + '_aim'), aimScale);
       } else if (useLegSplit) {
         const key = reloading ? 'pistol_reload' : this.gunHold.recoil > 0 ? 'pistol_shoot' : ads ? 'pistol_aim_neutral' : 'Pistol_Idle_Loop';
         const upper = this.actions.get(key + '_arms');
@@ -587,9 +588,7 @@ export class CharacterRig {
     const slideRate = discreteClip === 'Slide_Start' ? TRANSITION.entryRate : TRANSITION.slideRate;
     const isAir = discreteRestartKey === 'jump-rise' || discreteRestartKey === 'jump-fall';
     const crouchKey = useRiflePack ? 'rifle_crouch_idle' : this.actions.has('crouch_idle') ? 'crouch_idle' : 'Crouch_Idle_Loop';
-    const crouchFull = this.actions.get(crouchKey);
-    const crouchLegs = this.legActions.get(crouchKey);
-    const crouchW = Math.max(crouchFull ? (this.weights.get(crouchFull) ?? 0) : 0, crouchLegs ? (this.weights.get(crouchLegs) ?? 0) : 0);
+    const crouchW = maxActionWeight(this.weights, this.actions.get(crouchKey), this.legActions.get(crouchKey), this.adsLegActions.get(crouchKey));
     const crouchShift = (player.crouched && crouchW < 0.98) || (!player.crouched && crouchW > 0.02);
     const carLocalTransition = useCarLocal || this.wasCarLocal;
     this.wasCarLocal = useCarLocal;

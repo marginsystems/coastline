@@ -174,3 +174,61 @@ test('livingCity.collectWalkers makes phone pickup delivery yield to walking cit
     (globalThis as { document?: unknown }).document = prevDoc;
   }
 });
+
+test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersNear scatters online walkers', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { createElement: () => fakeDomElement() };
+  try {
+    const malibu = buildWorld(MALIBU);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    let onCitizensCb: ((packet: OwaCitizensPacket) => void) | null = null;
+    const sent: Record<string, unknown>[] = [];
+    const session = createLivingCitySession({
+      openWorld: { world: malibu, activity: { trafficCars: [] } } as unknown as Parameters<typeof createLivingCitySession>[0]['openWorld'],
+      stage: { scene, camera, compile: async () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['stage'],
+      hudRoot: fakeDomElement() as unknown as HTMLElement,
+      atmosphere: { setClockAnchor: () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['atmosphere'],
+      net: {
+        state: 'online' as const,
+        onWorld: () => undefined,
+        onEvent: () => undefined,
+        onCitizens: (cb: (packet: OwaCitizensPacket) => void) => { onCitizensCb = cb; },
+        sendEvent: (evt: Record<string, unknown>) => { sent.push(evt); return true; },
+      } as unknown as Parameters<typeof createLivingCitySession>[0]['net'],
+      audio: { play: () => undefined },
+    });
+
+    assert.ok(onCitizensCb);
+    const emit = onCitizensCb as (packet: OwaCitizensPacket) => void;
+    emit({
+      minute: 500,
+      list: [
+        encodeCitizenTuple({
+          id: 71, phase: 'walking-to-work', x: 10, z: 20, yaw: 0, speed: 1.4,
+          paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+          inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+        }),
+        encodeCitizenTuple({
+          id: 72, phase: 'walking-to-work', x: 18, z: 20, yaw: 0, speed: 1.4,
+          paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+          inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+        }),
+      ],
+    });
+
+    const hit = session.handlePlayerWalkerShot({ x: 4, y: 1.65, z: 20 }, { x: 1, y: 0, z: 0 }, 20, 90);
+    assert.ok(hit && hit.killed);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]?.['k'], 'cit');
+    assert.equal(sent[0]?.['id'], 71);
+    assert.ok(typeof sent[0]?.['ivx'] === 'number' && Math.hypot(Number(sent[0]?.['ivx'] ?? 0), Number(sent[0]?.['ivz'] ?? 0)) > 1.5);
+
+    const scared = session.panicWalkersNear(10, 20, 28);
+    assert.ok(scared >= 1);
+    assert.equal(session.activity.sim.memories.size, 0);
+    session.dispose();
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});

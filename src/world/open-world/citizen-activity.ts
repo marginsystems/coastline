@@ -12,6 +12,7 @@ import {
   damageCitizenVehicle,
   interruptCitizen,
   isDrivewayCarVisible,
+  panicCitizensNear,
   stepCitizens,
   type CitizenObstacle,
   type CitizenSim,
@@ -45,6 +46,8 @@ import {
 } from './citizen-activity-queries.ts';
 import {
   applyRemoteCitizenVehicleImpulse,
+  panicEvictedCitizenDrivers,
+  panicRemoteCitizenWalkers,
   spawnEvictedCitizenDriver,
   stepEvictedCitizenDrivers,
   stepRemoteCitizenRenders,
@@ -141,6 +144,7 @@ export interface CitizenActivity {
   checkPlayerBump(carX: number, carZ: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   shootCitizenVehicle(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): CitizenVehicleShotHit | null;
   shootCitizenWalker(origin: Vec3, dir: Vec3, maxDist: number, damage: number, totalMinutes: number): CitizenWalkerShotHit | null;
+  panicWalkersNear(x: number, z: number, radius?: number): number;
   nearestCitizenVehicleDistance(origin: Vec3, dir: Vec3, maxDist: number): number | null;
   hijackVehicle(citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean, totalMinutes: number): boolean;
   resetTaken(): void;
@@ -418,11 +422,11 @@ export function buildCitizenActivity(
         if (next <= 0) walkerFlinches.delete(id);
         else walkerFlinches.set(id, next);
       }
-      stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt);
+      stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt, world);
       stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt);
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
-        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt);
+        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world);
         for (const r of remotes.values()) {
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
         }
@@ -670,6 +674,11 @@ export function buildCitizenActivity(
       return shootCitizenWalkerQuery(
         online, remotes, sim, evictedDrivers, walkerFalls, walkerHp, walkerFlinches, walkerGroundY, origin, dir, maxDist, damage, totalMinutes,
       );
+    },
+    panicWalkersNear(x, z, radius) {
+      const evicted = panicEvictedCitizenDrivers(evictedDrivers, x, z, radius);
+      if (online) return evicted + panicRemoteCitizenWalkers(remotes, x, z, radius);
+      return evicted + panicCitizensNear(sim, x, z, radius, sim.lastTotalMinutes);
     },
     nearestCitizenVehicleDistance(origin, dir, maxDist) {
       return findCitizenVehicleHit(

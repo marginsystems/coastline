@@ -35,7 +35,9 @@ import {
   stepBypassOffset, type VehicleSpatialGrid,
 } from './citizen-traffic.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
-import { pushOutOfBlocks, type World } from './world.ts';
+import type { World } from './world.ts';
+import { clearCitizenPanic, panicCitizensNear, stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
+export { panicCitizensNear };
 
 export const CITIZEN_SIM = {
   spawnRadius: 205,
@@ -104,6 +106,10 @@ export interface MaterializedCitizen {
   moodTag: CitizenMoodTag;
   delayMinutes: number;
   activityLabel: string;
+  panicSeconds: number;
+  panicDirX: number;
+  panicDirZ: number;
+  panicDisplaced: boolean;
 }
 
 export type CitizenSimEvent =
@@ -332,7 +338,7 @@ function promoteNearby(
       doorOpened: false, workDoorCloseTimer: 0, blockedSeconds: 0, bypassOffset: 0, wreckAgeSeconds: 0, hornCooldown: 0, unobservedSeconds: 0,
       walking: !isVeh && !item.state.indoor && item.state.speed > 0.1, stride: 0,
       energy: 95, stress: 8, aggression: 10, moodTag: 'calm', delayMinutes: 0,
-      activityLabel: item.state.activityLabel,
+      activityLabel: item.state.activityLabel, panicSeconds: 0, panicDirX: 0, panicDirZ: 0, panicDisplaced: false,
     };
     syncAgentMoodFields(agent, item.memory);
     sim.active.set(item.id, agent);
@@ -506,25 +512,14 @@ function stepActiveAgent(
     return;
   }
 
+  if (stepPanickingCitizen(world, agent, dt)) return;
+
   if (isWalkingTransitionPhase(agent.phase)) {
     const ep = walkEndpointsFor(agent.profile, agent.phase);
-    const span = Math.max(2.2, M.hypot(ep.endX - ep.startX, ep.endZ - ep.startZ));
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
     agent.speed = walkSpeed;
     agent.walking = true;
-    agent.transitionProgress = clamp(agent.transitionProgress + (walkSpeed * dt) / span, 0, 1);
-    let posX = lerp(ep.startX, ep.endX, agent.transitionProgress);
-    let posZ = lerp(ep.startZ, ep.endZ, agent.transitionProgress);
-    if (ep.avoidBlocks) {
-      const push = pushOutOfBlocks(world, posX, posZ, 0.5, 0, 1.8);
-      if (push) {
-        posX += push.x + push.nx * 0.02;
-        posZ += push.z + push.nz * 0.02;
-      }
-    }
-    agent.x = posX;
-    agent.z = posZ;
-    agent.yaw = dampAngle(agent.yaw, headingToPoint(ep.startX, ep.startZ, ep.endX, ep.endZ, agent.yaw), 10, dt);
+    stepWalkTowardEndpoint(world, agent, ep.startX, ep.startZ, ep.endX, ep.endZ, walkSpeed, dt, ep.avoidBlocks);
     agent.stride += walkSpeed * dt;
 
     if (ep.doorId !== null) {
@@ -560,14 +555,11 @@ function stepActiveAgent(
   const carStranded = memory && memory.carWreckedUntilMinute > totalMinutes;
   if (agent.phase === 'at-leisure' && !carStranded) {
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
-    agent.transitionProgress = resolveStrollProgressStep(agent.transitionProgress, dt, agent.profile.leisureLoop.totalLength, walkSpeed);
+    if (!agent.panicDisplaced) {
+      agent.transitionProgress = resolveStrollProgressStep(agent.transitionProgress, dt, agent.profile.leisureLoop.totalLength, walkSpeed);
+    }
     const sample = sampleStrollLoop(agent.profile.leisureLoop, agent.transitionProgress);
-    agent.x = sample.x;
-    agent.z = sample.z;
-    agent.yaw = dampAngle(agent.yaw, sample.yaw, 9, dt);
-    agent.walking = sample.walking;
-    agent.speed = sample.walking ? walkSpeed : 0;
-    if (sample.walking) agent.stride += walkSpeed * dt;
+    stepLeisureStroll(world, agent, sample, walkSpeed, dt);
   } else {
     agent.speed = 0;
     agent.walking = false;
@@ -586,6 +578,7 @@ function stepActiveAgent(
     agent.transitionProgress = fresh.progress;
     agent.activityLabel = fresh.activityLabel;
     agent.doorOpened = false;
+    clearCitizenPanic(agent);
     if (isWalkingTransitionPhase(fresh.phase) || fresh.inVehicle) {
       agent.x = fresh.x;
       agent.z = fresh.z;

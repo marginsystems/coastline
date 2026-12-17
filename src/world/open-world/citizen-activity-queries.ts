@@ -62,6 +62,9 @@ export interface CitizenWalkerShotHit {
   readonly damage: number;
   readonly headshot: boolean;
   readonly killed: boolean;
+  readonly ivx?: number;
+  readonly ivz?: number;
+  readonly iyr?: number;
 }
 
 export function drivewayColliderId(lotIndex: number): number {
@@ -449,23 +452,23 @@ export function shootCitizenWalkerQuery(
   const flatLen = Math.hypot(dir.x, dir.z) || 1;
   const pushX = (dir.x / flatLen) * CITIZEN_SHOT.bulletImpulseSpeed;
   const pushZ = (dir.z / flatLen) * CITIZEN_SHOT.bulletImpulseSpeed;
-  if (killed || headshot || dealt >= CITIZEN_SHOT.knockDamage) {
-    launchCitizenWalkerFall(
-      walkerFalls,
-      target.fallKey,
-      target.x,
-      target.baseY,
-      target.z,
-      target.x - (dir.x / flatLen) * 0.6,
-      target.z - (dir.z / flatLen) * 0.6,
-      pushX,
-      pushZ,
-      CITIZEN_SHOT.bulletImpulseSpeed,
-    );
-  }
+  const knocked = killed || headshot || dealt >= CITIZEN_SHOT.knockDamage;
+  const launched = knocked && launchCitizenWalkerFall(
+    walkerFalls,
+    target.fallKey,
+    target.x,
+    target.baseY,
+    target.z,
+    target.x - (dir.x / flatLen) * 0.6,
+    target.z - (dir.z / flatLen) * 0.6,
+    pushX,
+    pushZ,
+    CITIZEN_SHOT.bulletImpulseSpeed,
+  );
   if (!online && target.isCitizen) {
     interruptCitizen(sim, target.citizenId, killed ? 90 : 35, 35, 40, totalMinutes, true);
   }
+  const fall = launched ? walkerFalls.get(target.fallKey) : undefined;
   return {
     citizenId: target.citizenId,
     x: origin.x + dir.x * bestDist,
@@ -475,5 +478,8 @@ export function shootCitizenWalkerQuery(
     damage: dealt,
     headshot,
     killed,
+    ivx: fall?.vx,
+    ivz: fall?.vz,
+    iyr: fall?.spin,
   };
 }

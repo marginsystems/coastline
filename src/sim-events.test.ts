@@ -498,3 +498,65 @@ test('dispatchSimEvents routes citizen walker shots to flesh impacts, damage num
   assert.deepEqual(flashes, ['head']);
   assert.deepEqual(hits, [{ head: true, kill: false }]);
 });
+
+test('dispatchSimEvents escalates wanted on citizen shootings and triggers gunfire panic callbacks', () => {
+  const sim = createCoastlineSim({ seed: 4242, startInCar: false });
+  sim.police.cops.length = 0;
+  const wantedFlashes: string[] = [];
+  const gunfireSpots: { x: number; z: number }[] = [];
+  const sounds: string[] = [];
+  let citizenVehicleResult: { x: number; y: number; z: number; distance: number; destroyed: boolean; damage: number; parked: boolean } | null = null;
+  let walkerResult: { citizenId: number; x: number; y: number; z: number; distance: number; damage: number; headshot: boolean; killed: boolean } | null = null;
+
+  const sink = {
+    sim,
+    rigPool: { getOrCreate: () => ({ muzzleWorld: (out: { set: (x: number, y: number, z: number) => void }) => out.set(5, 1.4, 12), kickGun() {} }) },
+    fx: { spawnTracer() {}, spawnMuzzleFlash() {}, spawnImpactSparks() {} },
+    wrecks: { blast() {} },
+    damageNumbers: { spawn() {} },
+    onFootHud: { flashHit() {}, kickCrosshair() {} },
+    combatSfx: { playHit() {}, playVehicleHit() {}, playShot() {}, playExplosion() {} },
+    audio: { play(id: string) { sounds.push(id); } },
+    playVaried() { return true; },
+    cameraRig: { shakeCar() {}, kickFov() {}, shake() {} },
+    garageSession: { flash(msg: string) { wantedFlashes.push(msg); } },
+    activity: { shootTraffic: () => null },
+    onShotCitizenWalker: () => walkerResult,
+    onShotCitizenVehicle: () => citizenVehicleResult,
+    onGunfire: (x: number, z: number) => { gunfireSpots.push({ x, z }); },
+  } as unknown as SimEventSink;
+
+  dispatchSimEvents(
+    [{ kind: 'weapon-fired', actorId: 1, weapon: 'ar', ox: 5, oy: 1.4, oz: 12 }],
+    sink,
+  );
+  assert.deepEqual(gunfireSpots, [{ x: 5, z: 12 }]);
+  assert.equal(sim.police.heat.level, 0);
+
+  citizenVehicleResult = { x: 8, y: 0.7, z: 22, distance: 10, destroyed: false, damage: 24, parked: true };
+  dispatchSimEvents(
+    [{ kind: 'shot', actorId: 1, weapon: 'ar', ox: 5, oy: 1.4, oz: 12, tx: 8, ty: 0.7, tz: 22, impact: 'world', headshot: false, hitActorId: null, hitStorefront: false }],
+    sink,
+  );
+  assert.equal(sim.police.heat.level, 0);
+  assert.equal(gunfireSpots.length, 2);
+
+  citizenVehicleResult = { x: 8, y: 0.7, z: 22, distance: 10, destroyed: true, damage: 50, parked: true };
+  dispatchSimEvents(
+    [{ kind: 'shot', actorId: 1, weapon: 'ar', ox: 5, oy: 1.4, oz: 12, tx: 8, ty: 0.7, tz: 22, impact: 'world', headshot: false, hitActorId: null, hitStorefront: false }],
+    sink,
+  );
+  assert.ok(sim.police.heat.level >= 1);
+  assert.ok(wantedFlashes.some((m) => m.includes('WANTED')));
+  assert.ok(sounds.includes('wanted-up'));
+
+  const ptsBeforeWalker = sim.police.heat.points;
+  citizenVehicleResult = null;
+  walkerResult = { citizenId: 19, x: 5, y: 1.5, z: 18, distance: 6, damage: 100, headshot: true, killed: true };
+  dispatchSimEvents(
+    [{ kind: 'shot', actorId: 1, weapon: 'ar', ox: 5, oy: 1.4, oz: 12, tx: 5, ty: 1.5, tz: 18, impact: 'world', headshot: false, hitActorId: null, hitStorefront: false }],
+    sink,
+  );
+  assert.ok(sim.police.heat.points > ptsBeforeWalker);
+  assert.deepEqual(gunfireSpots.at(-1), { x: 5, z: 18 });
+});

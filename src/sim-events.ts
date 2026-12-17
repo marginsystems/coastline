@@ -10,6 +10,7 @@ import type { ThrowableKind } from '../sim/throwables.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import { WEAPONS } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
+import { copWitnesses, reportCrime, type Crime } from '../sim/world/police.ts';
 import type { PursuitDispatchTone } from '../sim/world/pursuit-tactics.ts';
 import { MIX, type GameAudio } from './audio/audio.ts';
 import { lowAmmoCue, type CombatSfx } from './audio/combat-sfx.ts';
@@ -73,7 +74,7 @@ export interface SimEventSink {
   onIncomingDamage?(sample: IncomingDamageInput): void;
   onPlayerKilled?(info: PlayerKillInput): void;
   onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
-  onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): (ConvoyShotResult & { readonly distance?: number }) | null;
+  onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): (ConvoyShotResult & { readonly distance?: number; readonly parked?: boolean }) | null;
   onShotCitizenWalker?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
     readonly citizenId: number;
     readonly x: number;
@@ -84,6 +85,7 @@ export interface SimEventSink {
     readonly headshot: boolean;
     readonly killed: boolean;
   } | null;
+  onGunfire?(x: number, z: number): void;
   onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
 }
 
@@ -183,6 +185,22 @@ function bigBlast(s: SimEventSink, x: number, y: number, z: number, lingering: b
   s.cameraRig.shake(wreckShake(dist));
 }
 
+function applyWantedFeedback(s: SimEventSink, level: number): void {
+  s.audio?.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
+  s.playVaried?.('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);
+  s.cameraRig?.shakeCar(0.25);
+  s.garageSession?.flash(
+    level === 1 && s.sim.primaryHuman().player.mode.kind === 'driving' ? 'PULL OVER  ★' : `WANTED  ${'★'.repeat(level)}`,
+    'wanted',
+  );
+}
+
+function reportCitizenCrime(s: SimEventSink, crime: Crime, witnessed: boolean): void {
+  if (s.sim.mode !== 'freeroam' || !s.sim.police) return;
+  const result = reportCrime(s.sim.police, crime, witnessed);
+  if (result?.kind === 'wanted') applyWantedFeedback(s, result.level);
+}
+
 export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink): void {
   const pendingRemoteHits = new Map<string, { readonly evt: Extract<SimEvent, { kind: 'shot' }>; hit: RemoteShotHit }>();
   const headshotKillVictims = new Set<number>();
@@ -227,6 +245,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const axes = evt.actorId === 1 ? null : listenerAxes(s, listener.yaw);
         const pan = axes ? computeStereoPan(ox, oz, listener.x, listener.z, axes.rightX, axes.rightZ) : 0;
         s.combatSfx.playShot(evt.weapon, shotDist, cue.intensity, cue.empty, pan);
+        if (evt.actorId === 1) s.onGunfire?.(ox, oz);
         continue;
       }
       let trafficHit: ReturnType<TownActivity['shootTraffic']> = null;
@@ -240,6 +259,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       const dy = evt.ty - evt.oy;
       const dz = evt.tz - evt.oz;
       let convoyHit: ConvoyShotResult | null = null;
+      let citizenVehicleHit: (ConvoyShotResult & { readonly distance?: number; readonly parked?: boolean }) | null = null;
       let walkerHit: {
         readonly citizenId: number;
         readonly x: number;
@@ -260,10 +280,10 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         if (!convoyHit) {
           walkerHit = s.onShotCitizenWalker?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
           if (!walkerHit) {
-            convoyHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
+            citizenVehicleHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
           }
         }
-        if (!convoyHit && !walkerHit) {
+        if (!convoyHit && !walkerHit && !citizenVehicleHit) {
           trafficHit = s.activity.shootTraffic(shotOrigin, shotDir, trafficLimit, def.damage, dist);
         }
       }
@@ -276,17 +296,27 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.damageNumbers.spawn(`citizen-${citizenId}`, x, y, z, damage, tier);
         s.onFootHud.flashHit(killed ? 'kill' : headshot ? 'head' : 'body');
         s.combatSfx.playHit(headshot, killed);
+        s.onGunfire?.(x, z);
+        reportCitizenCrime(s, killed ? 'hit-cop' : 'hit-traffic', true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'a', headshot);
-      } else if (convoyHit) {
-        const { x, y, z, destroyed, damage } = convoyHit;
-        s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
-        if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z), false);
-        else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
-        s.damageNumbers.spawn('world-convoy', x, y, z, damage, 'vehicle');
-        s.onFootHud.flashHit(destroyed ? 'kill' : 'body');
-        s.combatSfx.playVehicleHit();
-        if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
-        s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+      } else if (convoyHit || citizenVehicleHit) {
+        const hit = convoyHit ?? citizenVehicleHit;
+        if (hit) {
+          const { x, y, z, destroyed, damage } = hit;
+          s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
+          if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'metal', destroyed, s.sim.world.groundAt(x, z), false);
+          else s.fx.spawnImpactSparks(x, y, z, destroyed ? 18 : 8, 0xffa53b);
+          s.damageNumbers.spawn(citizenVehicleHit ? 'citizen-vehicle' : 'world-convoy', x, y, z, damage, 'vehicle');
+          s.onFootHud.flashHit(destroyed ? 'kill' : 'body');
+          s.combatSfx.playVehicleHit();
+          if (destroyed) bigBlast(s, x, y + SIM_EVENT_TUNE.trafficWreckLift, z, true);
+          if (citizenVehicleHit) {
+            s.onGunfire?.(x, z);
+            const witnessed = !citizenVehicleHit.parked || destroyed || (Boolean(s.sim.police) && copWitnesses(s.sim.police, x, z));
+            reportCitizenCrime(s, destroyed ? 'chase' : 'hit-traffic', witnessed);
+          }
+          s.pvp?.relayLocalEvent(evt, x, y, z, 'v');
+        }
       } else if (trafficHit?.pedestrian) {
         const { index, x, y, z } = trafficHit;
         s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
@@ -590,10 +620,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.hud.toast(msg, 'bad');
       }
     } else if (evt.kind === 'wanted') {
-      s.audio.play('wanted-up', PURSUIT_AUDIO.wantedVolume);
-      s.playVaried('police-radio', POLICE_RADIOS, PURSUIT_AUDIO.radioCooldownSeconds, PURSUIT_AUDIO.radioVolume);
-      s.cameraRig.shakeCar(0.25);
-      s.garageSession.flash(evt.level === 1 && s.sim.primaryHuman().player.mode.kind === 'driving' ? 'PULL OVER  ★' : `WANTED  ${'★'.repeat(evt.level)}`, 'wanted');
+      applyWantedFeedback(s, evt.level);
     } else if (evt.kind === 'escaped') {
       const stars = '★'.repeat(Math.max(1, Math.min(5, evt.level)));
       s.combatSfx.playPursuitEscaped(evt.level);

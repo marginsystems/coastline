@@ -4,16 +4,19 @@ import {
   type RemoteInterpSample,
   type RemoteInterpTrack,
 } from '../../../net/remote-interp.ts';
-import { clamp } from '../../../sim/math.ts';
+import { clamp, dampAngle } from '../../../sim/math.ts';
 import {
   CITIZEN_DRIVE,
   reconcilePredictiveCitizenVehicle,
   stepPredictiveCitizenVehicle,
   type PredictiveVehicleState,
 } from '../../../sim/world/citizen-drive.ts';
-import type { CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
+import { moodTagOf, type CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
+import { CITIZEN_PANIC, computeFleeDirection } from '../../../sim/world/citizen-panic.ts';
+import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import { phaseActivityLabel, type DecodedCitizenSnap } from '../../../sim/world/citizen-sync.ts';
-import type { CitizenPhaseKind, CitizenRegistry } from '../../../sim/world/citizens.ts';
+import { CITIZENS, type CitizenPhaseKind, type CitizenRegistry } from '../../../sim/world/citizens.ts';
+import { pushOutOfBlocks, shoreAt, type World } from '../../../sim/world/world.ts';
 
 export interface RemoteCitizenRender {
   readonly id: number;
@@ -45,6 +48,12 @@ export interface RemoteCitizenRender {
   aggression: number;
   delayMinutes: number;
   activityLabel: string;
+  panicSeconds: number;
+  panicDirX: number;
+  panicDirZ: number;
+  panicReturning: boolean;
+  panicStressBonus: number;
+  panicAggressionBonus: number;
   lastSeenElapsed: number;
 }
 
@@ -57,6 +66,9 @@ export interface EvictedCitizenDriver {
   stride: number;
   age: number;
   walking: boolean;
+  panicSeconds: number;
+  panicDirX: number;
+  panicDirZ: number;
 }
 
 export interface EvictedDriverConfig {
@@ -113,13 +125,71 @@ export function spawnEvictedCitizenDriver(
     stride: 0,
     age: 0,
     walking: false,
+    panicSeconds: 0,
+    panicDirX: 0,
+    panicDirZ: 0,
   });
+}
+
+export function panicEvictedCitizenDrivers(
+  evictedDrivers: Map<number, EvictedCitizenDriver>,
+  threatX: number,
+  threatZ: number,
+  radius: number = CITIZEN_PANIC.radius,
+): number {
+  const r2 = radius * radius;
+  let panicked = 0;
+  for (const ev of evictedDrivers.values()) {
+    const dx = ev.x - threatX;
+    const dz = ev.z - threatZ;
+    if (dx * dx + dz * dz > r2) continue;
+    const dir = computeFleeDirection(ev.x, ev.z, threatX, threatZ, ev.seed);
+    ev.panicSeconds = CITIZEN_PANIC.durationSeconds;
+    ev.panicDirX = dir.dx;
+    ev.panicDirZ = dir.dz;
+    ev.yaw = Math.atan2(dir.dx, dir.dz);
+    panicked++;
+  }
+  return panicked;
+}
+
+export function panicRemoteCitizenWalkers(
+  remotes: Map<number, RemoteCitizenRender>,
+  threatX: number,
+  threatZ: number,
+  radius: number = CITIZEN_PANIC.radius,
+): number {
+  const r2 = radius * radius;
+  let panicked = 0;
+  for (const r of remotes.values()) {
+    if (r.inVehicle || r.wrecked || r.phase === 'sleeping' || isIndoorPhase(r.phase)) continue;
+    const dx = r.x - threatX;
+    const dz = r.z - threatZ;
+    if (dx * dx + dz * dz > r2) continue;
+    const wasPanicking = r.panicSeconds > 0;
+    const dir = computeFleeDirection(r.x, r.z, threatX, threatZ, r.id);
+    r.panicSeconds = CITIZEN_PANIC.durationSeconds;
+    r.panicDirX = dir.dx;
+    r.panicDirZ = dir.dz;
+    r.panicReturning = true;
+    r.activityLabel = CITIZEN_PANIC.activityLabel;
+    if (!wasPanicking) {
+      r.panicStressBonus = Math.min(100, r.panicStressBonus + CITIZEN_PANIC.stressHit);
+      r.panicAggressionBonus = Math.min(100, r.panicAggressionBonus + CITIZEN_PANIC.aggressionHit);
+      r.stress = Math.min(100, r.stress + CITIZEN_PANIC.stressHit);
+      r.aggression = Math.min(100, r.aggression + CITIZEN_PANIC.aggressionHit);
+      r.moodTag = moodTagOf({ energy: r.energy, stress: r.stress, aggression: r.aggression });
+    }
+    panicked++;
+  }
+  return panicked;
 }
 
 export function stepEvictedCitizenDrivers(
   evictedDrivers: Map<number, EvictedCitizenDriver>,
   cfg: EvictedDriverConfig,
   dt: number,
+  world?: World,
 ): void {
   for (const [id, ev] of evictedDrivers) {
     ev.age += dt;
@@ -127,7 +197,29 @@ export function stepEvictedCitizenDrivers(
       evictedDrivers.delete(id);
       continue;
     }
-    if (ev.age > cfg.pauseSeconds && ev.age < cfg.walkSeconds) {
+    if (ev.panicSeconds > 0) {
+      ev.panicSeconds = Math.max(0, ev.panicSeconds - dt);
+      const fleeSpeed = cfg.walkSpeed * CITIZEN_PANIC.fleeSpeedScale;
+      let nx = ev.x + ev.panicDirX * fleeSpeed * dt;
+      let nz = ev.z + ev.panicDirZ * fleeSpeed * dt;
+      if (world) {
+        const shoreLimit = shoreAt(world.map, nx) - CITIZEN_PANIC.shoreBufferMetres;
+        if (nz > shoreLimit && nz > ev.z) {
+          nz = Math.max(ev.z, shoreLimit);
+          if (ev.panicDirZ > 0) ev.panicDirZ = -Math.abs(ev.panicDirZ);
+        }
+        const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        if (push) {
+          nx += push.x + push.nx * 0.02;
+          nz += push.z + push.nz * 0.02;
+        }
+      }
+      ev.x = nx;
+      ev.z = nz;
+      ev.yaw = dampAngle(ev.yaw, Math.atan2(ev.panicDirX, ev.panicDirZ), 12, dt);
+      ev.stride += fleeSpeed * dt;
+      ev.walking = true;
+    } else if (ev.age > cfg.pauseSeconds && ev.age < cfg.walkSeconds) {
       const stepDist = cfg.walkSpeed * dt;
       ev.x += Math.sin(ev.yaw) * stepDist;
       ev.z += Math.cos(ev.yaw) * stepDist;
@@ -234,6 +326,12 @@ export function upsertRemoteCitizenRender(
       aggression: snap.aggression,
       delayMinutes: snap.delayMinutes,
       activityLabel: phaseActivityLabel(snap.phase),
+      panicSeconds: 0,
+      panicDirX: 0,
+      panicDirZ: 0,
+      panicReturning: false,
+      panicStressBonus: 0,
+      panicAggressionBonus: 0,
       lastSeenElapsed: elapsed,
     });
     return;
@@ -273,12 +371,20 @@ export function upsertRemoteCitizenRender(
   existing.braking = snap.braking;
   existing.wrecked = snap.wrecked;
   existing.walking = snap.walking;
-  existing.moodTag = snap.moodTag;
   existing.energy = snap.energy;
-  existing.stress = snap.stress;
-  existing.aggression = snap.aggression;
+  existing.stress = Math.min(100, snap.stress + existing.panicStressBonus);
+  existing.aggression = Math.min(100, snap.aggression + existing.panicAggressionBonus);
+  existing.moodTag = existing.panicStressBonus > 0 || existing.panicAggressionBonus > 0
+    ? moodTagOf({ energy: existing.energy, stress: existing.stress, aggression: existing.aggression })
+    : snap.moodTag;
   existing.delayMinutes = snap.delayMinutes;
-  existing.activityLabel = phaseActivityLabel(snap.phase);
+  if (snap.inVehicle || isIndoorPhase(snap.phase) || snap.phase === 'sleeping') {
+    existing.panicSeconds = 0;
+    existing.panicDirX = 0;
+    existing.panicDirZ = 0;
+    existing.panicReturning = false;
+  }
+  if (existing.panicSeconds <= 0) existing.activityLabel = phaseActivityLabel(snap.phase);
   existing.lastSeenElapsed = elapsed;
 }
 
@@ -288,6 +394,7 @@ export function stepRemoteCitizenRenders(
   staleSeconds: number,
   elapsed: number,
   dt: number,
+  world?: World,
 ): void {
   const nowMs = elapsed * 1000;
   for (const [id, r] of remotes) {
@@ -310,7 +417,76 @@ export function stepRemoteCitizenRenders(
       r.renderSpeed = r.wrecked ? 0 : out.speed;
       continue;
     }
+    if (r.panicSeconds > 0 && !r.wrecked && !isIndoorPhase(r.phase) && r.phase !== 'sleeping') {
+      r.panicSeconds = Math.max(0, r.panicSeconds - dt);
+      const fleeSpeed = CITIZENS.walkSpeedMs * CITIZEN_PANIC.fleeSpeedScale;
+      let nx = r.x + r.panicDirX * fleeSpeed * dt;
+      let nz = r.z + r.panicDirZ * fleeSpeed * dt;
+      if (world) {
+        const shoreLimit = shoreAt(world.map, nx) - CITIZEN_PANIC.shoreBufferMetres;
+        if (nz > shoreLimit && nz > r.z) {
+          nz = Math.max(r.z, shoreLimit);
+          if (r.panicDirZ > 0) r.panicDirZ = -Math.abs(r.panicDirZ);
+        }
+        const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        if (push) {
+          nx += push.x + push.nx * 0.02;
+          nz += push.z + push.nz * 0.02;
+          const dot = r.panicDirX * push.nx + r.panicDirZ * push.nz;
+          if (dot < 0) {
+            r.panicDirX -= 2 * dot * push.nx;
+            r.panicDirZ -= 2 * dot * push.nz;
+            const len = Math.hypot(r.panicDirX, r.panicDirZ) || 1;
+            r.panicDirX /= len;
+            r.panicDirZ /= len;
+          }
+        }
+      }
+      r.x = nx;
+      r.z = nz;
+      r.vx = r.panicDirX * fleeSpeed;
+      r.vz = r.panicDirZ * fleeSpeed;
+      r.renderSpeed = fleeSpeed;
+      r.walking = true;
+      r.yaw = dampAngle(r.yaw, Math.atan2(r.panicDirX, r.panicDirZ), 12, dt);
+      r.stride += fleeSpeed * dt;
+      if (r.panicSeconds <= 0) r.activityLabel = phaseActivityLabel(r.phase);
+      continue;
+    }
+    if (r.panicStressBonus > 0 || r.panicAggressionBonus > 0) {
+      r.panicStressBonus = Math.max(0, r.panicStressBonus - dt * 1.2);
+      r.panicAggressionBonus = Math.max(0, r.panicAggressionBonus - dt * 0.8);
+    }
     const out = stepRemoteInterp(r.track, r.sample, nowMs, dt, 0);
+    if (r.panicReturning && !r.wrecked && !isIndoorPhase(r.phase) && r.phase !== 'sleeping') {
+      const toX = out.x - r.x;
+      const toZ = out.z - r.z;
+      const rem = Math.hypot(toX, toZ);
+      const returnSpeed = CITIZENS.walkSpeedMs * 1.35;
+      const step = returnSpeed * dt;
+      if (rem <= step) {
+        r.panicReturning = false;
+      } else {
+        let nx = r.x + (toX / rem) * step;
+        let nz = r.z + (toZ / rem) * step;
+        if (world) {
+          const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+          if (push) {
+            nx += push.x + push.nx * 0.02;
+            nz += push.z + push.nz * 0.02;
+          }
+        }
+        r.x = nx;
+        r.z = nz;
+        r.vx = (toX / rem) * returnSpeed;
+        r.vz = (toZ / rem) * returnSpeed;
+        r.renderSpeed = returnSpeed;
+        r.walking = true;
+        r.yaw = dampAngle(r.yaw, Math.atan2(toX, toZ), 10, dt);
+        r.stride += step;
+        continue;
+      }
+    }
     r.x = out.x;
     r.z = out.z;
     r.yaw = out.yaw;

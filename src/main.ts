@@ -396,6 +396,7 @@ async function boot(): Promise<void> {
     onShotConvoy: worldEvents.handlePlayerShot,
     onShotCitizenVehicle: livingCity.handlePlayerVehicleShot,
     onShotCitizenWalker: livingCity.handlePlayerWalkerShot,
+    onGunfire: (x: number, z: number) => { livingCity.panicWalkersNear(x, z); },
     onThrowableConvoy: worldEvents.handleThrowableDetonate,
   };
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop' ? worldSync.handleEvent(evt, net.lastReported(fromId)) : pvp.handleRemoteEvent(fromId, fromName, evt, state.latestRemotes));
