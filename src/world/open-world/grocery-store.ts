@@ -6,6 +6,7 @@ import type { MarketBodies } from './market-bodies.ts';
 import { GROCERY } from '../../../sim/world/grocery.ts';
 import { doorStateByTag, type DoorRegistry } from '../../../sim/world/doors.ts';
 import { doorSlide, GROCERY_STORE, type Fixture, type StoreLayout } from '../../../sim/world/grocery-store.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { onGround } from '../ground-layers.ts';
 import { seededRandom } from '../random.ts';
 import { surfaceMaps } from '../surfaces.ts';
@@ -181,6 +182,7 @@ function shelving(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   });
   items.instanceMatrix.needsUpdate = true;
   items.name = 'Saltgrass shelf products';
+  items.layers.set(UNREFLECTED_LAYER);
   items.computeBoundingSphere();
   const steel = onGround(spanMesh(boards, standard(sh.frame, 0.5, 0.3), 'Saltgrass gondolas'), 'contact');
   return [moving.batch(steel, shelves), moving.batch(items, shelves)];

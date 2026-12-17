@@ -211,9 +211,10 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       mesh.name = `Malibu tree ${index} ${name}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
-      mesh.castShadow = true;
-      limitCanopyShadows(mesh, 'tree');
+      mesh.castShadow = name !== 'CrownFar';
+      if (mesh.castShadow) limitCanopyShadows(mesh, 'tree');
       mesh.receiveShadow = true;
+      if (name === 'Branches') mesh.layers.set(UNREFLECTED_LAYER);
       if (side) {
         fade.apply(material, side);
         mesh.layers.set(UNREFLECTED_LAYER);

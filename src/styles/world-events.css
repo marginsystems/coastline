@@ -11,9 +11,7 @@
   padding: 8px 12px 9px;
   border-radius: 8px;
   border: 1px solid rgba(255, 182, 72, 0.44);
-  background: linear-gradient(160deg, rgba(12, 18, 30, 0.86), rgba(7, 10, 18, 0.94));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: linear-gradient(160deg, rgba(12, 18, 30, 0.92), rgba(7, 10, 18, 0.96));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 10px 26px rgba(0, 0, 0, 0.46),
@@ -92,7 +90,6 @@
   border-radius: 50%;
   background: var(--amber);
   box-shadow: 0 0 9px rgba(255, 182, 72, 0.9);
-  animation: world-event-pulse 1.1s ease-in-out infinite alternate;
 }
 
 .world-event-hud[data-tone='capturing'] .world-event-dot {

@@ -6,8 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 28px;
-  background: rgba(5, 9, 16, 0.72);
-  backdrop-filter: blur(10px);
+  background: rgba(5, 9, 16, 0.88);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

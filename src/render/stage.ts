@@ -56,8 +56,8 @@ export const RENDER = {
   bloomThreshold: 1.36,
   aoIntensity: 1.04,
   aoScale: 0.5,
-  aoSamples: 8,
-  aoDenoiseSamples: 6,
+  aoSamples: 6,
+  aoDenoiseSamples: 4,
   compileBatchSize: 8,
   compileSliceMs: 6,
   textureWarmSliceMs: 10,
@@ -78,7 +78,6 @@ export class MultisampledScenePass extends Pass {
   readonly target: THREE.WebGLRenderTarget;
   skipCopy = false;
   shadowStride = 1;
-  private shadowPhase = 0;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   private readonly source: THREE.IUniform<THREE.Texture | null> = { value: null };
@@ -116,9 +115,7 @@ export class MultisampledScenePass extends Pass {
     renderer.autoClear = false;
     renderer.setRenderTarget(this.target);
     renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
-    const stride = Math.max(1, this.shadowStride);
-    renderer.shadowMap.needsUpdate = this.shadowPhase === 0;
-    this.shadowPhase = (this.shadowPhase + 1) % stride;
+    renderer.shadowMap.needsUpdate = true;
     renderer.setTransparentSort(groundBeforeGlow);
     renderer.render(this.scene, this.camera);
     renderer.setTransparentSort(null);
@@ -377,12 +374,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     viewHeight = height;
     nativePixelRatio = budgetedPixelRatio(tier, window.devicePixelRatio, width, height);
     const pixelRatio = nativePixelRatio * renderScale * dynamicScale;
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(width, height, false);
-    composer.setPixelRatio(pixelRatio);
-    composer.setSize(width, height);
+    const drawnWidth = Math.max(1, Math.floor(width * pixelRatio));
+    const drawnHeight = Math.max(1, Math.floor(height * pixelRatio));
+    renderer.setPixelRatio(1);
+    renderer.setSize(drawnWidth, drawnHeight, false);
+    composer.setPixelRatio(1);
+    composer.setSize(drawnWidth, drawnHeight);
     if (!tier.morphologicalAA) morphology?.setSize(1, 1);
-    reflection.setSize(width * pixelRatio * Math.max(tier.reflectionScale, 0.05), height * pixelRatio * Math.max(tier.reflectionScale, 0.05));
+    reflection.setSize(drawnWidth * Math.max(tier.reflectionScale, 0.05), drawnHeight * Math.max(tier.reflectionScale, 0.05));
     setLensUniform(LENS_ASPECT, width / height);
     renderer.getDrawingBufferSize(shutter.screenSize);
     shutter.reset();

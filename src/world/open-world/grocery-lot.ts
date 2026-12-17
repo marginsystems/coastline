@@ -4,6 +4,7 @@ import type { MarketBodies } from './market-bodies.ts';
 import { baskets, type Cart } from './market-cart.ts';
 import { GROCERY, type GroceryPlan, type Stall } from '../../../sim/world/grocery.ts';
 import { GROCERY_STORE, type Fixture, type Rect } from '../../../sim/world/grocery-store.ts';
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { canvasTexture, decals, flatRects, slopedRect, spanMesh, type Quad, type Span } from './grocery-mesh.ts';
@@ -288,21 +289,28 @@ export function buildGroceryLot(plan: GroceryPlan, moving: MarketBodies): Grocer
   const slab = onGround(new THREE.Mesh(mergeGeometries(paved), asphalt), 'lot');
   slab.name = 'Saltgrass lot asphalt';
   slab.receiveShadow = true;
+  slab.layers.set(UNREFLECTED_LAYER);
   const paintY = plan.lotY + groundLift('paint');
   const lines = onGround(new THREE.Mesh(flatRects(stallLines(plan), paintY, 1), standard(L.line, L.lineRoughness)), 'paint');
   lines.name = 'Saltgrass lot stall lines';
   lines.receiveShadow = true;
+  lines.layers.set(UNREFLECTED_LAYER);
   const bays = decalMesh(plan.stalls.filter((stall) => stall.use === 'accessible').map(stallDecal), paintY, bayTexture(), 'Saltgrass accessible bays', false);
+  bays.layers.set(UNREFLECTED_LAYER);
   const hatches = decalMesh(plan.stalls.filter((stall) => stall.use === 'access-aisle').map(stallDecal), paintY, hatchTexture(), 'Saltgrass access aisles', true);
+  hatches.layers.set(UNREFLECTED_LAYER);
   const [aw, al] = L.arrow;
   const arrows = decalMesh(plan.arrows.map((arrow) => ({ x: arrow.x, z: arrow.z, yaw: arrow.yaw + Math.PI, width: aw, length: al })), paintY, arrowTexture(), 'Saltgrass lot arrows', true);
+  arrows.layers.set(UNREFLECTED_LAYER);
   const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.concrete, roughness: 0.92 });
   const kerbs = onGround(spanMesh([...plan.islands.flatMap(islandSpans), ...perimeterSpans(plan)], concrete, 'Saltgrass lot kerbs'), 'pavement');
+  kerbs.layers.set(UNREFLECTED_LAYER);
   const k = GROCERY.kerb.width;
   const soil = onGround(new THREE.Mesh(flatRects(plan.islands.map((island) => ({ minX: island.minX + k, maxX: island.maxX - k, minZ: island.minZ + k, maxZ: island.maxZ - k })), GROCERY.soilY, L.soilTile),
     new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: L.soil, roughness: 1 })), 'verge');
   soil.name = 'Saltgrass island mulch';
   soil.receiveShadow = true;
+  soil.layers.set(UNREFLECTED_LAYER);
   const lamps = new THREE.MeshStandardMaterial({ color: 0x2b2d30, emissive: L.lamp.colour, emissiveIntensity: L.lamp.day, roughness: 0.5 });
   const carts = cartTransforms(plan);
   const corrals = plan.lots.filter((fixture) => fixture.kind === 'corral');
@@ -312,6 +320,7 @@ export function buildGroceryLot(plan: GroceryPlan, moving: MarketBodies): Grocer
     ...baskets(carts, moving),
     ...corralMeshes,
   );
+  detail.traverse((child) => { if (child instanceof THREE.Mesh) child.layers.set(UNREFLECTED_LAYER); });
   const signs = pylon(plan, moving);
   group.add(slab, lines, bays, hatches, arrows, kerbs, soil, ...poles(plan, moving, lamps), ...signs, detail);
   const signMaterials = signs.flatMap((object) => object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial && object.material.emissiveMap ? [object.material] : []);

@@ -229,6 +229,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     if (isDecal) {
       overlays.push(mesh);
       mesh.layers.set(UNREFLECTED_LAYER);
+    } else if (!distant && kind !== 'lit' && kind !== 'sign' && kind !== 'window') {
+      mesh.layers.set(UNREFLECTED_LAYER);
     }
     if (!distant) {
       mesh.count = 0;

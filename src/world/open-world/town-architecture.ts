@@ -183,8 +183,29 @@ export const pieceStanding = ({ x, z, yaw, size }: ArchitecturePart): Standing =
 export function pieceWriter() {
   const mat = new THREE.Matrix4(), point = new THREE.Vector3(), scale = new THREE.Vector3();
   const orientation = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion(), tint = new THREE.Color();
+  const cache = new WeakMap<ArchitecturePart, Float32Array>();
   return (mesh: THREE.InstancedMesh, index: number, piece: ArchitecturePart): void => {
-    mesh.setMatrixAt(index, mat.compose(point.set(piece.x, piece.y, piece.z), turn.setFromEuler(orientation.set(piece.pitch ?? 0, piece.yaw, 0)), scale.set(...piece.size)));
-    mesh.setColorAt(index, tint.setHex(piece.tint));
+    let packed = cache.get(piece);
+    if (!packed) {
+      mat.compose(point.set(piece.x, piece.y, piece.z), turn.setFromEuler(orientation.set(piece.pitch ?? 0, piece.yaw, 0)), scale.set(...piece.size));
+      tint.setHex(piece.tint);
+      packed = new Float32Array(19);
+      packed.set(mat.elements, 0);
+      packed[16] = tint.r;
+      packed[17] = tint.g;
+      packed[18] = tint.b;
+      cache.set(piece, packed);
+    }
+    const mArr = mesh.instanceMatrix.array;
+    const base = index * 16;
+    for (let k = 0; k < 16; k++) mArr[base + k] = packed[k] ?? 0;
+    if (mesh.instanceColor === null) {
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3);
+    }
+    const colorArray = mesh.instanceColor.array;
+    const c = index * 3;
+    colorArray[c] = packed[16] ?? 1;
+    colorArray[c + 1] = packed[17] ?? 1;
+    colorArray[c + 2] = packed[18] ?? 1;
   };
 }

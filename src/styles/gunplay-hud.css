@@ -9,9 +9,8 @@
   gap: 6px;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(8, 10, 18, 0.74);
+  background: rgba(8, 10, 18, 0.88);
   border: 1px solid rgba(243, 246, 251, 0.18);
-  backdrop-filter: blur(8px);
   font-family: var(--ui-face, sans-serif);
   font-size: 10px;
   font-weight: 800;

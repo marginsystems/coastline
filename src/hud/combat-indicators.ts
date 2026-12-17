@@ -271,12 +271,12 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
         lastWpShow = true;
         wp.classList.add('show');
       }
-      const nextWpTransform = `translate(${pinX.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -50%)`;
+      const nextWpTransform = `translate(${Math.round(pinX)}px, ${Math.round(proj.y)}px) translate(-50%, -50%)`;
       if (nextWpTransform !== lastWpTransform) {
         lastWpTransform = nextWpTransform;
         wp.style.transform = nextWpTransform;
       }
-      const nextArrowTransform = proj.offscreen ? `rotate(${proj.angleDeg.toFixed(1)}deg)` : '';
+      const nextArrowTransform = proj.offscreen ? `rotate(${Math.round(proj.angleDeg)}deg)` : '';
       if (nextArrowTransform !== lastArrowTransform) {
         lastArrowTransform = nextArrowTransform;
         wpArrow.style.transform = nextArrowTransform;

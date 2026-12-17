@@ -137,7 +137,7 @@ export function buildHillOutcrops(world: World): THREE.Group {
         const batch = new THREE.InstancedMesh(part.geometry, material, cell.length);
         cell.forEach((rock, index) => batch.setMatrixAt(index, placed.multiplyMatrices(rockMatrix(rock, matrix), part.matrixWorld)));
         batch.computeBoundingSphere();
-        batch.castShadow = true;
+        batch.castShadow = false;
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
         group.add(batch);

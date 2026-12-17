@@ -130,8 +130,7 @@ export function meterCasting() {
 export function buildParkingMeters(world: World) {
   const spots = world.scenery.sidewalk.street.meters;
   const { batch, group, update } = nearbyProps(world, spots);
-  const casting = batch(meterCasting(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.48, roughness: 0.42 }), 'Parking meter castings');
-  casting.castShadow = true;
+  batch(meterCasting(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.48, roughness: 0.42 }), 'Parking meter castings');
   for (const side of [1, -1]) {
     const plane = new THREE.PlaneGeometry(...METER.face).rotateY(side > 0 ? 0 : Math.PI).translate(0, METER.centre, side * 0.111);
     batch(plane, new THREE.MeshStandardMaterial({ map: panel(side < 0), roughness: 0.45 }), 'Parking meter controls and rates');

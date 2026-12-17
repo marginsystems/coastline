@@ -308,7 +308,7 @@ export function buildStreetRealism(world: World) {
     drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.148, 0.08, 0)));
     drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.009, 0)));
   }
-  group.add(rigidFixture(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods')));
+  group.add(rigidFixture(instanced(new RoundedBoxGeometry(0.36, 0.058, 1.48, 1, 0.012), concreteHoodMat, drainHoods, 'Storm drain curb hoods', false)));
   group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false)));
   group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false)));
 

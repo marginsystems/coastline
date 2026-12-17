@@ -266,7 +266,8 @@ function assembleHills(
   if (pieces.length) terrainSpan(hills, pieces.map(piece => piece.index?.count ?? 0));
   hills.name = 'Malibu hills';
   hills.receiveShadow = true;
-  hills.castShadow = true;
+  hills.castShadow = false;
+  hills.layers.set(UNREFLECTED_LAYER);
   const forest = hillTrees(world, spots, townTrees, assets);
   group.add(hills, forest.group);
   if (sandDunes.length) {

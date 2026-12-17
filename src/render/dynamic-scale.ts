@@ -15,19 +15,19 @@ export interface DynamicLevel {
 
 export const DYNAMIC_LEVELS: readonly DynamicLevel[] = [
   { scale: 1.0, msaaSamples: 4, shadowStride: 1, grassDensity: 1.0, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, coastalAirSteps: 8, ambientOcclusion: true, trafficExhaustMetres: 34 },
-  { scale: 1.0, msaaSamples: 4, shadowStride: 2, grassDensity: 0.72, treeDetailMetres: 88, hillOakMetres: 900, townDetailMetres: 145, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 26 },
-  { scale: 0.90, msaaSamples: 4, shadowStride: 2, grassDensity: 0.58, treeDetailMetres: 74, hillOakMetres: 560, townDetailMetres: 120, coastalAirSteps: 2, ambientOcclusion: true, trafficExhaustMetres: 20 },
-  { scale: 0.84, msaaSamples: 4, shadowStride: 3, grassDensity: 0.45, treeDetailMetres: 62, hillOakMetres: 360, townDetailMetres: 96, coastalAirSteps: 0, ambientOcclusion: true, trafficExhaustMetres: 16 },
-  { scale: 0.78, msaaSamples: 4, shadowStride: 3, grassDensity: 0.35, treeDetailMetres: 52, hillOakMetres: 240, townDetailMetres: 82, coastalAirSteps: 0, ambientOcclusion: true, trafficExhaustMetres: 12 },
+  { scale: 1.0, msaaSamples: 4, shadowStride: 1, grassDensity: 0.85, treeDetailMetres: 96, hillOakMetres: 1100, townDetailMetres: 165, coastalAirSteps: 6, ambientOcclusion: true, trafficExhaustMetres: 28 },
+  { scale: 0.92, msaaSamples: 4, shadowStride: 1, grassDensity: 0.72, treeDetailMetres: 84, hillOakMetres: 820, townDetailMetres: 145, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 22 },
+  { scale: 0.84, msaaSamples: 4, shadowStride: 1, grassDensity: 0.65, treeDetailMetres: 76, hillOakMetres: 640, townDetailMetres: 130, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 18 },
+  { scale: 0.76, msaaSamples: 4, shadowStride: 1, grassDensity: 0.60, treeDetailMetres: 72, hillOakMetres: 540, townDetailMetres: 120, coastalAirSteps: 4, ambientOcclusion: true, trafficExhaustMetres: 14 },
 ] as const;
 
 export const DYNAMIC_GOVERNOR = {
-  warmupSeconds: 2.4,
-  downThresholdMs: 24.5,
+  warmupSeconds: 2.8,
+  downThresholdMs: 26.0,
   upThresholdMs: 16.5,
-  downHoldSeconds: 1.25,
-  upHoldSeconds: 4.5,
-  cooldownSeconds: 1.2,
+  downHoldSeconds: 1.8,
+  upHoldSeconds: 5.0,
+  cooldownSeconds: 2.5,
   maxSampleMs: 500,
   minSampleMs: 4,
   emaAlpha: 0.22,

@@ -3,12 +3,12 @@ import { UNREFLECTED_LAYER } from './reflection.ts';
 
 const PROBE = {
   layer: 2,
-  size: 128,
+  size: 64,
   near: 0.16,
   far: 1500,
   height: 0.86,
-  refreshTravel: 52,
-  faceStride: 2,
+  refreshTravel: 95,
+  faceStride: 4,
   viewRadius: 3.4,
   moveThreshold: 0.35,
   verticalThreshold: 0.25,
@@ -64,6 +64,7 @@ export class VehicleProbe {
     const include = (object: THREE.Object3D): void => {
       if (object instanceof THREE.Light) object.layers.enable(PROBE.layer);
       if (!(object instanceof THREE.Mesh) || object.layers.isEnabled(UNREFLECTED_LAYER)) return;
+      if (object.name === 'Malibu hills' || object.name === 'Malibu distant ranges') return;
       if (object instanceof THREE.InstancedMesh && object.name !== 'Skyline facades') return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (object.name === 'Skyline facades' || materials.every((material) => material instanceof THREE.MeshStandardMaterial)) {

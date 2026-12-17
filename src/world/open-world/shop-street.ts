@@ -1,3 +1,4 @@
+import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { rigidFixture } from './instance-views.ts';
 import { propInstances } from './prop-instances.ts';
 import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
@@ -231,9 +232,13 @@ export function buildShopStreet(world: World) {
   const furniture = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 });
   const patio = patioPlacements(world);
   const owners = new Set(street.patio.map(({ prop }) => prop));
+  const tables = batch('Shop bistro tables', furnitureGeometry('table'), furniture, patio.tables);
+  const chairs = batch('Shop bistro chairs', furnitureGeometry('chair'), furniture, patio.chairs);
+  tables.mesh.layers.set(UNREFLECTED_LAYER);
+  chairs.mesh.layers.set(UNREFLECTED_LAYER);
   batches.push(
-    batch('Shop bistro tables', furnitureGeometry('table'), furniture, patio.tables),
-    batch('Shop bistro chairs', furnitureGeometry('chair'), furniture, patio.chairs),
+    tables,
+    chairs,
     batch('Shop overhang posts', new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.5 }), patio.posts),
   );
   for (const item of batches) {

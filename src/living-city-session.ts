@@ -277,7 +277,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       }
 
       activity.draw(frame.focusX, frame.focusZ, frame.elapsed, stage.camera, frame.exhaustOffer);
-      const nearby = activity.nearestHudInfo(frame.focusX, frame.focusZ);
+      const nearby = frame.isDriving && Math.abs(frame.heroSpeed) > 6 ? null : activity.nearestHudInfo(frame.focusX, frame.focusZ);
       clockHud.update(frame.worldTime, activity.activeCount, nearby);
     },
     offerWalkers(offer, focusX, focusZ) {

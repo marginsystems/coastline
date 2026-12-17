@@ -58,6 +58,7 @@ html, body {
   pointer-events: none;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+  contain: layout style;
 }
 
 .hud .panel, .hud .drift, .hud .lobby, .hud .keys, .hud .countdown, .hud .toast, .hud .shade, .hud .boot-loader {
@@ -218,9 +219,10 @@ html, body {
   position: absolute;
   padding: 8px 12px;
   border-radius: 4px;
-  background: rgba(11, 16, 24, 0.7);
+  background: rgba(11, 16, 24, 0.84);
   opacity: 0;
   transform: translateY(14px) scale(0.96);
+  contain: layout style;
 }
 
 .hud[data-mode='racing'] .panel, .hud[data-mode='countdown'] .panel { opacity: 1; transform: none; }

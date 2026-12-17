@@ -114,7 +114,7 @@ export function createPhone(
     const car = markerTarget();
     const p = sim.primaryHuman().player;
     if (!car || sim.mode !== 'freeroam' || !p.alive || p.mode.kind === 'driving' || hud.menu.isOpen || board.open) {
-      marker.hidden = true;
+      if (!marker.hidden) marker.hidden = true;
       return;
     }
     const metres = Math.round(Math.hypot(car.car.x - p.x, car.car.z - p.z));

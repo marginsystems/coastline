@@ -208,14 +208,17 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const splitParts: Part[] = [];
   const frame = new THREE.InstancedMesh(frameGeometry(), new THREE.MeshStandardMaterial({ color: 0x262831, metalness: 0.52, roughness: 0.63 }), capacity);
   frame.frustumCulled = false;
+  frame.layers.set(UNREFLECTED_LAYER);
   frame.count = 0;
   group.add(frame);
   singleParts.push({ mesh: frame, tag: 'fixed', side: 0, painted: false });
   const makePartMesh = (geo: THREE.BufferGeometry, material: THREE.Material, isGlass: boolean, painted: boolean): THREE.InstancedMesh => {
     const mesh = new THREE.InstancedMesh(geo, material, capacity);
+    const isInterior = material.name === 'Interior' || material.name === 'Decal';
     if (isGlass) glass.push(mesh);
-    mesh.castShadow = !isGlass && !seeThrough;
+    mesh.castShadow = !isGlass && !isInterior && !seeThrough;
     mesh.receiveShadow = !isGlass && !seeThrough;
+    if (isGlass || isInterior) mesh.layers.set(UNREFLECTED_LAYER);
     if (mesh.castShadow) limitShadowTail(mesh, SHADOW_TAIL.prop);
     mesh.frustumCulled = false;
     mesh.count = 0;
