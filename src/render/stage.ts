@@ -1,3 +1,4 @@
+import { cacheViewLights } from './view-lights.ts';
 import { withSharedTransforms } from './shared-transforms.ts';
 import { reliefRenderer } from './relief.ts';
 import * as THREE from 'three';
@@ -281,6 +282,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const scene = new THREE.Scene();
   scene.matrixAutoUpdate = false;
   reliefRenderer(renderer, scene);
+  const prepareLights = cacheViewLights(renderer, scene);
   const camera = new THREE.PerspectiveCamera(60, 1, RENDER.near, RENDER.far);
   camera.layers.enable(REFLECTED_LAYER);
   camera.layers.enable(UNREFLECTED_LAYER);
@@ -502,7 +504,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
             polls += 1;
             for (const program of pending) {
               if (!programReady(program)) continue;
-              program.getUniforms();
+              prepareLights(program.getUniforms());
               pending.delete(program);
             }
             if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
@@ -668,7 +670,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         const sliceEnd = sliceStart + RENDER.uniformWarmSliceMs;
         for (const program of pending) {
           if (!programReady(program)) continue;
-          program.getUniforms();
+          prepareLights(program.getUniforms());
           pending.delete(program);
           if (performance.now() >= sliceEnd) break;
         }
@@ -679,7 +681,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         if (pending.size > 0) await yieldStep();
       }
       for (const program of pending) {
-        program.getUniforms();
+        prepareLights(program.getUniforms());
         await yieldStep();
       }
       while (texCursor < textureList.length) {
