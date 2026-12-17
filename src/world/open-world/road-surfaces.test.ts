@@ -25,20 +25,30 @@ const fakeElement = (): object => ({
   addEventListener: () => undefined, removeEventListener: () => undefined, setAttribute: () => undefined,
 });
 
-function triangleCentroidsNearRoad(mesh: THREE.Mesh, px: number, pz: number, nx: number, nz: number, tx: number, tz: number, halfAlong: number, halfAcross: number): number[] {
-  const pos = mesh.geometry.getAttribute('position');
-  const idx = mesh.geometry.index;
-  if (!pos || !idx) return [];
+function triangleCentroidsNearRoad(meshes: readonly THREE.Mesh[], px: number, pz: number, nx: number, nz: number, tx: number, tz: number, halfAlong: number, halfAcross: number): number[] {
   const laterals: number[] = [];
-  for (let i = 0; i < idx.count; i += 3) {
-    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
-    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 - px;
-    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 - pz;
-    const along = Math.abs(cx * tx + cz * tz);
-    const across = cx * nx + cz * nz;
-    if (along <= halfAlong && Math.abs(across) <= halfAcross) laterals.push(across);
+  for (const mesh of meshes) {
+    const pos = mesh.geometry.getAttribute('position');
+    const idx = mesh.geometry.index;
+    if (!pos || !idx) continue;
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 - px;
+      const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 - pz;
+      const along = Math.abs(cx * tx + cz * tz);
+      const across = cx * nx + cz * nz;
+      if (along <= halfAlong && Math.abs(across) <= halfAcross) laterals.push(across);
+    }
   }
   return laterals;
+}
+
+function meshesNamed(group: THREE.Object3D, name: string): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.name === name) out.push(obj);
+  });
+  return out;
 }
 
 test('two-way town grid streets use paired double yellow centerlines with raised markers while keeping crossings and pier clear', () => {
@@ -48,10 +58,25 @@ test('two-way town grid streets use paired double yellow centerlines with raised
     const world = buildWorld(MALIBU);
     const crossings = townCrossings(world);
     const roads = buildRoads(world, new PlanarReflection(1), crossings);
-    const white = roads.group.getObjectByName('Malibu white lines');
-    const yellow = roads.group.getObjectByName('Malibu yellow lines');
+    const white = meshesNamed(roads.group, 'Malibu white lines');
+    const yellow = meshesNamed(roads.group, 'Malibu yellow lines');
     const markerGroup = roads.group.getObjectByName('Raised pavement markers');
-    assert.ok(white instanceof THREE.Mesh && yellow instanceof THREE.Mesh && markerGroup instanceof THREE.Group);
+    assert.ok(white.length > 0 && yellow.length > 0 && markerGroup instanceof THREE.Group);
+
+    const sidewalks = meshesNamed(roads.group, 'Malibu sidewalks and garage aprons');
+    const curbs = meshesNamed(roads.group, 'Malibu rolled concrete curbs');
+    const gutters = meshesNamed(roads.group, 'Malibu American concrete gutter pans');
+    const asphalt = meshesNamed(roads.group, 'Malibu asphalt');
+    assert.ok(sidewalks.length > 1 && curbs.length > 1 && gutters.length > 1 && asphalt.length > 1);
+    for (const set of [sidewalks, curbs, gutters, asphalt]) {
+      const sharedMat = set[0]?.material;
+      assert.ok(sharedMat);
+      for (const m of set) {
+        assert.equal(m.material, sharedMat);
+        assert.ok(m.geometry.boundingSphere && m.geometry.boundingSphere.radius > 0);
+        assert.equal(m.receiveShadow, true);
+      }
+    }
 
     const markerPos: THREE.Vector3[] = [];
     const m = new THREE.Matrix4();
