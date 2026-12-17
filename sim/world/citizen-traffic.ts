@@ -13,8 +13,8 @@ export const CITIZEN_TRAFFIC = {
   wreckBypassAfterSeconds: 2.5,
   deadlockYieldAfterSeconds: 5.0,
   stalledBypassAfterSeconds: 8.0,
-  bypassShiftMetres: 2.0,
-  bypassRampRate: 2.8,
+  bypassShiftMetres: 2.85,
+  bypassRampRate: 3.6,
   wreckRoadClearSeconds: 20,
   gridCellMetres: 24,
 } as const;

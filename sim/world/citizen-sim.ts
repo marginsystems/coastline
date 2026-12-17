@@ -31,10 +31,11 @@ import {
 import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
 import {
   buildPedestrianSpatialGrid,
-  evaluateCurvedTraffic,
+  CITIZEN_OBS_SIZE,
   observeCitizenVehicle,
   type PedestrianSpatialGrid,
 } from './citizen-sensors.ts';
+import { evaluateCitizenDriverPolicy } from './citizen-driver-policy.ts';
 import {
   buildVehicleSpatialGrid, CITIZEN_TRAFFIC, evaluateTrafficAhead,
   stepBypassOffset, type VehicleSpatialGrid,
@@ -44,6 +45,8 @@ import { WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
 import { clearCitizenPanic, panicCitizensNear, stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
 export { panicCitizensNear };
+
+const obsFeaturesScratch = new Float32Array(CITIZEN_OBS_SIZE);
 
 export const CITIZEN_SIM = {
   spawnRadius: 205,
@@ -414,23 +417,22 @@ function stepActiveAgent(
     if (!route) return;
     const desiredSpeed = isReserved ? 0 : CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
     const cornerLimit = computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed);
-    const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds);
-    const block = evaluateCurvedTraffic(agent, obs, desiredSpeed, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake);
-    const targetSpeed = isReserved ? 0 : Math.min(desiredSpeed, cornerLimit, block.speedLimit);
+    const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
+    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake);
 
-    agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : block.wantBypass, dt);
-    stepCitizenVehicleDrive(agent, route, targetSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, block.emergencyStop);
+    agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : decision.wantBypass, dt);
+    stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, decision.cmd);
 
-    if (!isReserved && block.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
+    if (!isReserved && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
       agent.blockedSeconds += dt;
-      if (block.byPlayerOrDynamic || agent.blockedSeconds > 4) {
+      if (decision.byPlayerOrDynamic || agent.blockedSeconds > 4) {
         const deltaGameMin = (dt * Math.max(1, timeScale)) / WORLD_CLOCK.minutesPerHour;
         const mem = getOrCreateMemory(sim, agent.id, totalMinutes);
         recordCitizenInterruption(
           mem,
           deltaGameMin,
-          block.byPlayerOrDynamic ? dt * 1.4 : dt * 0.4,
-          block.byPlayerOrDynamic ? dt * 1.2 : dt * 0.35,
+          decision.byPlayerOrDynamic ? dt * 1.4 : dt * 0.4,
+          decision.byPlayerOrDynamic ? dt * 1.2 : dt * 0.35,
           totalMinutes,
           isEveningCommutePhase(agent.phase),
         );
