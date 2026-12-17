@@ -74,16 +74,18 @@ export function createSteadyShadows(objectsPerFrame: number = STEADY_SHADOWS.obj
   const pooled = new WeakMap<THREE.Mesh, PooledShadow>();
   const unsteady = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   const pending: THREE.Object3D[] = [];
-  const depthForKey = (key: string): THREE.MeshDepthMaterial => {
+  const depthForKey = (key: string, mesh: THREE.Mesh): THREE.MeshDepthMaterial => {
     const found = pool.get(key);
     if (found !== undefined) return found;
     const made = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking });
+    const source = materialList(mesh)[0];
+    if (source) made.side = source.shadowSide ?? SHADOW_SIDE[source.side];
     pool.set(key, made);
     return made;
   };
   const depthFor = (mesh: THREE.Mesh): THREE.MeshDepthMaterial | null => {
     const key = depthKey(mesh);
-    return key === null ? null : depthForKey(key);
+    return key === null ? null : depthForKey(key, mesh);
   };
   const settle = (object: THREE.Object3D): void => {
     if (!(object instanceof THREE.Mesh) || !object.castShadow) return;
@@ -109,7 +111,7 @@ export function createSteadyShadows(objectsPerFrame: number = STEADY_SHADOWS.obj
     const isInst = object instanceof THREE.InstancedMesh;
     const hasColor = isInst && object.instanceColor !== null;
     const hasMorph = isInst && object.morphTexture !== null;
-    if (assigned === undefined || key !== assigned.key) object.customDepthMaterial = depthForKey(key);
+    if (assigned === undefined || key !== assigned.key) object.customDepthMaterial = depthForKey(key, object);
     pooled.set(object, { key, material: object.material, hasColor, hasMorph });
   };
   return {

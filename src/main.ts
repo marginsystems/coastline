@@ -9,6 +9,7 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
+import { applyPatrolUniform } from './world/open-world/emergency.ts';
 import { createCharacterSurface } from './character/character-surface.ts';
 import { rankInfoForRep } from '../sim/career-rep.ts';
 import { createCoastlineSim } from '../sim/game.ts';
@@ -369,17 +370,22 @@ async function boot(): Promise<void> {
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
   const resources = new Set<THREE.Material | THREE.Skeleton>();
-  const standardModel = rigPool.assets.instance(resources);
+  const samples = new THREE.Group();
+  samples.visible = false;
   try {
-    createCharacterSurface(standardModel);
-    receiveBuildingSun(standardModel);
-    standardModel.visible = false;
-    stage.scene.add(standardModel);
+    for (const uniformed of [false, true]) {
+      const model = rigPool.assets.instance(resources);
+      createCharacterSurface(model);
+      receiveBuildingSun(model);
+      if (uniformed) applyPatrolUniform(model);
+      samples.add(model);
+    }
+    stage.scene.add(samples);
     await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
       progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
     }).catch((error: unknown) => console.error(error));
   } finally {
-    standardModel.removeFromParent();
+    samples.removeFromParent();
     for (const resource of resources) resource.dispose();
   }
   stage.primeNextFrame();

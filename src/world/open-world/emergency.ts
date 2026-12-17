@@ -162,7 +162,7 @@ function patrolAccessories() {
 
 let accessories: ReturnType<typeof patrolAccessories> | undefined;
 
-function uniform(model: THREE.Object3D) {
+export function applyPatrolUniform(model: THREE.Object3D) {
   const C = SERVICES;
   accessories ??= patrolAccessories();
   const head = model.getObjectByName('DEF-head'), chest = model.getObjectByName('DEF-spine003');
@@ -224,11 +224,6 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
   const uniforms = new WeakSet<THREE.Object3D>();
   const hinges = new WeakMap<Vehicle, { driver: number; passenger: number }>();
   const prevPoses = new WeakMap<Vehicle, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number }>();
-  const warmup = pool.getOrCreate(-1, SERVICES.navy, true);
-  uniform(warmup.root);
-  warmup.refreshAppearance();
-  uniforms.add(warmup.root);
-  warmup.root.visible = false;
 
   const capture = (sim: CoastlineSim): void => {
     for (const v of sim.street.fleet) {
@@ -282,7 +277,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
         if (Math.hypot(player.x - p.x, player.z - p.z) > (walking ? SERVICES.footRange : SERVICES.uniformRange)) continue;
         active.add(officer.id);
         const rig = pool.getOrCreate(officer.id, SERVICES.navy, true);
-        if (!uniforms.has(rig.root)) { uniform(rig.root); rig.refreshAppearance(); uniforms.add(rig.root); }
+        if (!uniforms.has(rig.root)) { applyPatrolUniform(rig.root); rig.refreshAppearance(); uniforms.add(rig.root); }
         const shownOfficer = actorFrames ? actorFrames.samplePlayer(p, alpha) : p;
         rig.update({
           dt, simDt, alpha, simPlayer: p, player: shownOfficer, weapon: walking ? activeWeapon(officer.inv)?.id ?? null : null, activeHeal: null,

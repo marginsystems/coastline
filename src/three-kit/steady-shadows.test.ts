@@ -35,3 +35,14 @@ test('steady shadows updates pooled depth material when an instanced mesh gains 
   assert.ok(coloured.customDepthMaterial instanceof THREE.MeshDepthMaterial);
   assert.notEqual(plain.customDepthMaterial, coloured.customDepthMaterial);
 });
+
+test('depth warm-up uses the shadow side that Three renders on the first frame', () => {
+  const shadows = createSteadyShadows();
+  const geometry = new THREE.BoxGeometry();
+  const boots = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+  const shirt = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+  assert.equal(shadows.depthFor(boots)?.side, THREE.BackSide);
+  assert.equal(shadows.depthFor(shirt)?.side, THREE.DoubleSide);
+  boots.material.shadowSide = THREE.FrontSide;
+  assert.equal(shadows.depthFor(boots)?.side, THREE.FrontSide);
+});
