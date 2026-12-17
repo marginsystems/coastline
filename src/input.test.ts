@@ -275,3 +275,101 @@ test('looking around the doorway works with and without pointer lock and leaves 
   assert.equal(controls.freeLookYaw, 0);
   assert.equal(controls.freeLookPitch, 0);
 });
+
+test('driving clicks acquire pointer lock, suppress lock while overlays are open, and soft-lock or hide cursor on first drive key', async () => {
+  const winBus = makeEmitter();
+  const docBus = makeEmitter();
+  const canvasBus = makeEmitter();
+  const canvasClasses = new Set<string>();
+  const bodyClasses = new Set<string>();
+  const makeClassList = (set: Set<string>) => ({
+    toggle(name: string, force?: boolean) {
+      if (force === undefined) {
+        if (set.has(name)) set.delete(name);
+        else set.add(name);
+      } else if (force) {
+        set.add(name);
+      } else {
+        set.delete(name);
+      }
+    },
+  });
+  let lockRequests = 0;
+  let shouldReject = true;
+  let allowLock = true;
+  const docObj = {
+    pointerLockElement: null as unknown,
+    body: { classList: makeClassList(bodyClasses) },
+    addEventListener: docBus.addEventListener,
+  };
+  const canvasObj = {
+    classList: makeClassList(canvasClasses),
+    addEventListener: canvasBus.addEventListener,
+    requestPointerLock() {
+      lockRequests++;
+      if (shouldReject) return Promise.reject(new Error('blocked'));
+      docObj.pointerLockElement = canvasObj;
+      docBus.emit('pointerlockchange');
+      return Promise.resolve();
+    },
+  };
+  const winObj = {
+    document: docObj,
+    addEventListener: winBus.addEventListener,
+  };
+  const controls = createControls(
+    winObj as unknown as Window,
+    canvasObj as unknown as HTMLCanvasElement,
+    undefined,
+    undefined,
+    undefined,
+    () => allowLock,
+  );
+  controls.sample(true, false, true);
+
+  winBus.emit('keydown', { code: 'KeyW', target: null });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(lockRequests, 1, 'initial drive key speculatively requests pointer lock');
+  assert.equal(canvasClasses.has('drive-cursor-hidden'), true, 'idle canvas cursor hides while keyboard-driving unlocked');
+  winBus.emit('keyup', { code: 'KeyW' });
+
+  winBus.emit('mousemove', { clientX: 100, clientY: 100, target: canvasObj });
+  winBus.emit('mousemove', { clientX: 102, clientY: 101, target: canvasObj });
+  assert.equal(canvasClasses.has('drive-cursor-hidden'), true, 'small jitter does not flash cursor');
+  assert.equal(controls.readDriveLook().pixelsX, 0, 'unlocked mouse movement does not jerk driving camera when pointer lock is available');
+
+  winBus.emit('mousemove', { clientX: 106, clientY: 101, target: canvasObj });
+  assert.equal(canvasClasses.has('drive-cursor-hidden'), false, 'cumulative movement beyond deadzone restores unlocked cursor');
+
+  allowLock = false;
+  shouldReject = false;
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(lockRequests, 1, 'clicking canvas while overlay is open does not acquire pointer lock');
+  assert.equal(controls.locked, false);
+
+  allowLock = true;
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(lockRequests, 2, 'clicking canvas while driving acquires pointer lock even after rejected speculative keydown');
+  assert.equal(controls.locked, true);
+  assert.equal(controls.lastClickWasLock, true);
+  assert.equal(canvasClasses.has('pointer-locked'), true);
+  assert.equal(bodyClasses.has('pointer-locked'), true);
+  assert.equal(controls.sample(true, false, true).b & BTN.FIRE_P, 0);
+
+  docObj.pointerLockElement = null;
+  docBus.emit('pointerlockchange');
+  assert.equal(controls.locked, false);
+  assert.equal(canvasClasses.has('pointer-locked'), false);
+  assert.equal(bodyClasses.has('pointer-locked'), false);
+
+  shouldReject = true;
+  for (let i = 0; i < INPUT_TUNE.maxLockRejects + 1; i++) {
+    canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  shouldReject = false;
+  canvasBus.emit('mousedown', { button: 0, target: canvasObj });
+  assert.equal(controls.locked, true, 'driving retries pointer lock after Esc cooldown rejections');
+});

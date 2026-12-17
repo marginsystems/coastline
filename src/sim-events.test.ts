@@ -560,3 +560,28 @@ test('dispatchSimEvents escalates wanted on citizen shootings and triggers gunfi
   assert.ok(sim.police.heat.points > ptsBeforeWalker);
   assert.deepEqual(gunfireSpots.at(-1), { x: 5, z: 18 });
 });
+
+test('dispatchSimEvents preserves active pointer lock when entering a vehicle', () => {
+  const sim = createCoastlineSim({ seed: 7 });
+  const veh = sim.vehicles[0];
+  assert.ok(veh);
+  let exitLockCalls = 0;
+  const hadDoc = 'document' in globalThis;
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    exitPointerLock() { exitLockCalls++; },
+  };
+  try {
+    const sink = {
+      sim,
+      audio: { play() {} },
+      combatSfx: { playDoor() {} },
+      onClearBuild() {},
+    } as unknown as SimEventSink;
+    dispatchSimEvents([{ kind: 'enter-vehicle', actorId: 1, vehicleId: veh.id }], sink);
+    assert.equal(exitLockCalls, 0, 'entering a vehicle must keep pointer lock active');
+  } finally {
+    if (hadDoc) (globalThis as { document?: unknown }).document = prevDoc;
+    else delete (globalThis as { document?: unknown }).document;
+  }
+});

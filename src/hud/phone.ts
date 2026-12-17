@@ -38,6 +38,7 @@ export interface PhoneHooks {
   readonly onCashSpent?: (amount: number) => void;
   readonly onToggleCadCutaway?: () => boolean;
   readonly isCadCutawayOn?: () => boolean;
+  readonly onClose?: (reacquireLock: boolean) => void;
 }
 
 export interface PhoneController {
@@ -106,6 +107,9 @@ export function createPhone(
 
   const syncPanelVisibility = (): void => {
     panel.hidden = !state.open;
+    if (state.open && typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
   };
 
   const markerTarget = (): Vehicle | null => pickup.active?.car ?? delivered;
@@ -143,6 +147,7 @@ export function createPhone(
       state.open = false;
       state.screen = 'home';
       syncPanelVisibility();
+      hooks.onClose?.(true);
     } else {
       hud.toast(res.message, 'bad');
     }
@@ -159,6 +164,7 @@ export function createPhone(
       hud.toast(active ? 'CAD Internals X-Ray ON' : 'CAD Internals X-Ray OFF', 'best');
       state.open = false;
       syncPanelVisibility();
+      hooks.onClose?.(true);
       return;
     }
 
@@ -172,6 +178,7 @@ export function createPhone(
         hud.toast(res.message, 'good');
         state.open = false;
         syncPanelVisibility();
+        hooks.onClose?.(true);
       } else {
         hud.toast(res.message, 'bad');
       }
@@ -190,6 +197,7 @@ export function createPhone(
         hud.toast(res.message, 'best');
         state.open = false;
         syncPanelVisibility();
+        hooks.onClose?.(true);
       } else {
         hud.toast(res.message, 'bad');
       }
@@ -205,6 +213,7 @@ export function createPhone(
         hud.toast(res.message, 'good');
         state.open = false;
         syncPanelVisibility();
+        hooks.onClose?.(true);
       } else {
         hud.toast(res.message, 'bad');
       }
@@ -220,6 +229,7 @@ export function createPhone(
         hud.toast(res.message, 'good');
         state.open = false;
         syncPanelVisibility();
+        hooks.onClose?.(true);
       } else {
         hud.toast(res.message, 'bad');
       }
@@ -239,6 +249,7 @@ export function createPhone(
         hud.toast(claim.message, 'best');
         state.open = false;
         syncPanelVisibility();
+        hooks.onClose?.(true);
       } else {
         hud.toast(claim.message, 'bad');
       }
@@ -264,6 +275,7 @@ export function createPhone(
           hud.toast(recovered.message, 'good');
           state.open = false;
           syncPanelVisibility();
+          hooks.onClose?.(true);
           return;
         }
       }
@@ -427,6 +439,7 @@ export function createPhone(
     } else if (effect.kind === 'closed') {
       hooks.onClickSound?.();
       syncPanelVisibility();
+      hooks.onClose?.(false);
     } else if (effect.kind === 'moved' || effect.kind === 'screen') {
       hooks.onClickSound?.();
       paint();

@@ -84,6 +84,7 @@ export interface GarageSession {
   toggleMap(): void;
   closeMap(): void;
   onMapClose(handler: () => void): void;
+  onGarageClose(handler: () => void): void;
   gpsWaypoint(groundAt: (x: number, z: number) => number): WaypointTarget | null;
   bankDrift(points: number): number;
   adjustCash(delta: number): number;
@@ -183,7 +184,6 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let hatchOpen = false;
   let garageCooldown: number = LIMITS.garageCooldownSeconds;
   let mustLeavePad = false;
-  let exitAsked = false;
   const garageExit = createGarageExitState();
   let destination: ActiveDestination | null = null;
   let route: Route | null = null;
@@ -196,6 +196,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let hasFocus = false;
   const dots: MapDot[] = [];
   const mapCloseHandlers: (() => void)[] = [];
+  const garageCloseHandlers: (() => void)[] = [];
 
   const recomputeRoute = (fx: number, fz: number): void => {
     const target = destination ? placePoint(destination) : null;
@@ -286,6 +287,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
 
   const enterGarage = (car: CarState, at: Garage): void => {
     garage = at;
+    if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock?.();
     hatchOpen = false;
     const carDamaged = car.damage >= LIMITS.repairDamageThreshold;
     car.vx = 0;
@@ -318,6 +320,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     mustLeavePad = true;
     hud.closeGarage();
     roadLabelIn = 0;
+    for (const handler of garageCloseHandlers) handler();
   };
 
   hud.onDestination((id) => {
@@ -459,7 +462,8 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     refreshSpecs();
   });
   hud.onDriveOut(() => {
-    exitAsked = true;
+    if (!garage) return;
+    exitGarage();
   });
 
   return {
@@ -501,6 +505,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     toggleMap() { toggleWorldMap(); },
     closeMap() { closeWorldMap(); },
     onMapClose(handler) { mapCloseHandlers.push(handler); },
+    onGarageClose(handler) { garageCloseHandlers.push(handler); },
     gpsWaypoint(groundAt) {
       if (!destination) return null;
       const target = placePoint(destination);
@@ -534,11 +539,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       if (garage) {
         car.vx = 0;
         car.vz = 0;
-        if (stepGarageExit(garageExit, input.throttle, input.brake, exitAsked, garageCooldown)) exitGarage();
-        exitAsked = false;
+        if (stepGarageExit(garageExit, input.throttle, input.brake, false, garageCooldown)) exitGarage();
         return;
       }
-      exitAsked = false;
       const onPad = garageAt(world, car.x, car.z);
       if (!onPad) mustLeavePad = false;
       if (!mustLeavePad && garageCooldown <= 0 && !airborne && car.speed < LIMITS.garageEnterSpeed && onPad) {

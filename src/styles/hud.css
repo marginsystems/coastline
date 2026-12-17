@@ -52,6 +52,16 @@ html, body {
   display: block;
 }
 
+#game.pointer-locked,
+#game.drive-cursor-hidden {
+  cursor: none;
+}
+
+body.pointer-locked,
+body.pointer-locked * {
+  cursor: none !important;
+}
+
 .hud {
   position: fixed;
   inset: 0;

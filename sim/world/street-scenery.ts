@@ -169,8 +169,12 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   }
   obstacles.push(...world.grocery?.obstacles ?? []);
   const [carWidth, carHeight, carLength] = NEIGHBORHOOD.carSize;
+  const drivewayCars = new Set<StreetObstacle>();
   for (const { car } of world.houseLots) {
-    if (car) obstacles.push({ kind: 'fixture', x: car.x, y: 0, z: car.z, yaw: car.yaw, halfWidth: carWidth / 2, halfLength: carLength / 2, height: carHeight });
+    if (!car) continue;
+    const stub: StreetObstacle = { kind: 'fixture', x: car.x, y: 0, z: car.z, yaw: car.yaw, halfWidth: carWidth / 2, halfLength: carLength / 2, height: carHeight };
+    drivewayCars.add(stub);
+    obstacles.push(stub);
   }
   for (const { minX, maxX, minZ, maxZ, height } of world.houseLots.flatMap((lot) => lot.walls)) {
     obstacles.push({ kind: 'fixture', x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2, height });
@@ -183,7 +187,8 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...stands.map((stand) => stand.prop));
   const logs = planFallenLogs(world, obstacles);
   obstacles.push(...logs.map((log) => log.prop));
-  return { ...scenery, sidewalk, stands, logs };
+  const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
+  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

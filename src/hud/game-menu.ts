@@ -169,8 +169,12 @@ export function createGameMenu(storage: Storage | null): GameMenu {
     isOpen = next;
     element.classList.toggle('open', next);
     element.setAttribute('aria-hidden', String(!next));
-    if (next) resume.focus({ preventScroll: true });
-    else for (const handler of closeHandlers) handler();
+    if (next) {
+      if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock?.();
+      resume.focus({ preventScroll: true });
+    } else {
+      for (const handler of closeHandlers) handler();
+    }
   };
 
   resume.addEventListener('click', () => setOpen(false));

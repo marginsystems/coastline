@@ -588,7 +588,6 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
     } else if (evt.kind === 'enter-vehicle' && evt.actorId === 1) {
       s.onClearBuild();
       s.reloadAudio?.cancelReload();
-      if (typeof document !== 'undefined') document.exitPointerLock?.();
       s.combatSfx.playDoor(false);
       s.audio.play('engine-start', MIX.engineStart);
     } else if (evt.kind === 'exit-vehicle' && evt.actorId === 1) {

@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { DT } from './clock.ts';
 import { BTN } from './input.ts';
-import { createRapierPhysics } from './physics.ts';
+import { createRapierPhysics, PHYSICS_GROUPS } from './physics.ts';
 import { createPlayerState, stepPlayerOnFoot } from './player.ts';
+import { onAnyRoad } from './world/roads.ts';
+import { curbHeightAt } from './world/street-edge.ts';
 import { createWorld } from './world.ts';
 
 test('deterministic Rapier KCC walks over Malibu roads/curbs and blocks on buildings', async () => {
@@ -55,6 +57,30 @@ test('deferred physics step keeps dynamic vehicle and build colliders accurate a
     phys.syncBuiltPieces([], 2);
     const clearedHit = phys.ray({ x: spawn.x, y: y + 1, z: spawn.z }, { x: 0, y: 0, z: 1 }, 6);
     assert.equal(clearedHit, null);
+  } finally {
+    phys.dispose();
+  }
+});
+
+test('sidewalk cuboids skip cross-street intersections and stay in WORLD_PROP out of dynamic vehicle hull collision', async () => {
+  await RAPIER.init();
+  const world = createWorld();
+  const phys = createRapierPhysics(RAPIER, world.malibu);
+  try {
+    let sidewalkCount = 0;
+    let inRoadCount = 0;
+    let wrongGroupCount = 0;
+    phys.world.forEachCollider((col) => {
+      const he = col.halfExtents?.();
+      if (!he || Math.abs(he.y - 0.085) > 0.005 || Math.abs(he.z - 7.92) > 0.1) return;
+      sidewalkCount++;
+      const t = col.translation();
+      if (onAnyRoad(world.malibu.index, t.x, t.z, 0) || curbHeightAt(world.malibu, t.x, t.z) < 0.02) inRoadCount++;
+      if ((col.collisionGroups() >>> 16) !== PHYSICS_GROUPS.WORLD_PROP) wrongGroupCount++;
+    });
+    assert.ok(sidewalkCount > 1000, `expected sidewalk cuboids to exist for KCC, got ${sidewalkCount}`);
+    assert.equal(inRoadCount, 0, 'sidewalk cuboids must not sit inside cross-street intersections');
+    assert.equal(wrongGroupCount, 0, 'sidewalk cuboids must use WORLD_PROP so dynamic car hulls do not snag on vertical edges');
   } finally {
     phys.dispose();
   }

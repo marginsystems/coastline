@@ -28,6 +28,24 @@ export function canUseOnFootShortcut(modeKind: PlayerMode['kind'], alive: boolea
   return alive && modeKind === 'on-foot';
 }
 
+export interface PointerCaptureGate {
+  readonly modeKind: PlayerMode['kind'];
+  readonly alive: boolean;
+  readonly menuOpen: boolean;
+  readonly mapOpen: boolean;
+  readonly inGarage: boolean;
+  readonly phoneOpen: boolean;
+}
+
+export function canCaptureGameplayPointer(state: PointerCaptureGate): boolean {
+  if (!state.alive || state.menuOpen || state.mapOpen || state.inGarage || state.phoneOpen) return false;
+  return state.modeKind === 'on-foot' || state.modeKind === 'driving' || state.modeKind === 'entering-vehicle' || state.modeKind === 'exiting-vehicle';
+}
+
+export function shouldOpenMenuOnPointerUnlock(state: PointerCaptureGate): boolean {
+  return canCaptureGameplayPointer(state) && (state.modeKind === 'on-foot' || state.modeKind === 'driving');
+}
+
 export type BuildClickCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
@@ -98,24 +116,35 @@ export interface RuntimeKeyDeps {
   readonly setBuildRotSteps: (next: number) => void;
   readonly throwables?: ThrowableController;
   readonly canManualRespawn?: () => boolean;
+  readonly phone?: { readonly open: boolean };
 }
 
 export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
+  const captureState = (): PointerCaptureGate => {
+    const me = deps.sim.primaryHuman().player;
+    return {
+      modeKind: me.mode.kind,
+      alive: me.alive,
+      menuOpen: deps.hud.menu.isOpen,
+      mapOpen: deps.garageSession.mapOpen,
+      inGarage: deps.garageSession.inGarage,
+      phoneOpen: Boolean(deps.phone?.open),
+    };
+  };
   deps.win.document.addEventListener('pointerlockchange', () => {
-    if (deps.win.document.pointerLockElement !== null || deps.hud.menu.isOpen || deps.garageSession.mapOpen) return;
-    const mode = deps.sim.primaryHuman().player.mode.kind;
-    if (mode === 'on-foot' && deps.sim.primaryHuman().player.alive) {
+    if (deps.win.document.pointerLockElement !== null) return;
+    if (shouldOpenMenuOnPointerUnlock(captureState())) {
       deps.lobbyBoard.close();
       deps.hud.menu.open();
     }
   });
-  const requestOnFootLock = (): void => {
-    if (deps.hud.menu.isOpen || deps.garageSession.mapOpen) return;
-    if (deps.sim.primaryHuman().player.mode.kind !== 'on-foot' || typeof deps.canvas.requestPointerLock !== 'function') return;
+  const requestGameplayLock = (): void => {
+    if (!canCaptureGameplayPointer(captureState()) || typeof deps.canvas.requestPointerLock !== 'function') return;
     void Promise.resolve(deps.canvas.requestPointerLock()).catch(() => undefined);
   };
-  deps.hud.menu.onClose(requestOnFootLock);
-  deps.garageSession.onMapClose(requestOnFootLock);
+  deps.hud.menu.onClose(requestGameplayLock);
+  deps.garageSession.onMapClose(requestGameplayLock);
+  deps.garageSession.onGarageClose?.(requestGameplayLock);
   deps.controls.onWeaponSwap(() => {
     if (!deps.hud.menu.isOpen && deps.sim.primaryHuman().player.mode.kind === 'on-foot') deps.setBuildKind(null);
   });

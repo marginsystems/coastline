@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BUILD_GRID } from '../sim/building.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
-import { canUseOnFootShortcut, evaluateBuildClick, formatWreckedRecallToast } from './runtime-keys.ts';
+import {
+  canCaptureGameplayPointer,
+  canUseOnFootShortcut,
+  evaluateBuildClick,
+  formatWreckedRecallToast,
+  shouldOpenMenuOnPointerUnlock,
+} from './runtime-keys.ts';
 
 test('evaluateBuildClick distinguishes insufficient wood, blocked placement, and valid build clicks', () => {
   const lowWood = evaluateBuildClick(BUILD_GRID.materialCost - 1, true);
@@ -76,4 +82,22 @@ test('canUseOnFootShortcut rejects vehicle boarding/exiting transitions and elim
   assert.equal(canUseOnFootShortcut('driving', true), false);
   assert.equal(canUseOnFootShortcut('entering-vehicle', true), false);
   assert.equal(canUseOnFootShortcut('exiting-vehicle', true), false);
+});
+
+test('pointer capture gate allows driving and on-foot capture while blocking overlays and death', () => {
+  const base = { modeKind: 'driving' as const, alive: true, menuOpen: false, mapOpen: false, inGarage: false, phoneOpen: false };
+  assert.equal(canCaptureGameplayPointer(base), true);
+  assert.equal(shouldOpenMenuOnPointerUnlock(base), true);
+  assert.equal(canCaptureGameplayPointer({ ...base, modeKind: 'on-foot' }), true);
+  assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, modeKind: 'on-foot' }), true);
+  assert.equal(canCaptureGameplayPointer({ ...base, modeKind: 'entering-vehicle' }), true);
+  assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, modeKind: 'entering-vehicle' }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, inGarage: true }), false);
+  assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, inGarage: true }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, phoneOpen: true }), false);
+  assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, phoneOpen: true }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, mapOpen: true }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, menuOpen: true }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, alive: false }), false);
+  assert.equal(canCaptureGameplayPointer({ ...base, modeKind: 'bench' }), false);
 });

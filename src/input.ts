@@ -11,7 +11,10 @@ export const INPUT_TUNE = {
   wheelDeadzonePx: 4,
   wheelSwapCooldownMs: 180,
   maxMouseDeltaPx: 240,
+  driveCursorUnhidePx: 4,
 } as const;
+
+const DRIVE_CAPTURE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']);
 
 export function sanitizeMouseDelta(dx: number, dy: number): { readonly dx: number; readonly dy: number } {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { dx: 0, dy: 0 };
@@ -53,7 +56,14 @@ export interface Controls {
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
-export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapShoulder?: () => boolean, building?: () => boolean, boarding?: () => boolean): Controls {
+export function createControls(
+  win: Window,
+  canvas: HTMLCanvasElement,
+  canSwapShoulder?: () => boolean,
+  building?: () => boolean,
+  boarding?: () => boolean,
+  canLock?: () => boolean,
+): Controls {
   const keys = new Set<string>();
   let mouseLeft = false;
   let mouseRight = false;
@@ -65,6 +75,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let locked = false;
   let sensitivity = 1;
   let everLocked = false;
+  let softLockTried = false;
+  let driveCursorHidden = false;
+  let hiddenAnchorX: number | null = null;
+  let hiddenAnchorY: number | null = null;
+  let lastLockedClass = false;
+  let lastHiddenClass = false;
   let shoulderLeft = false;
   let lastDriving = true;
   let lockAttempted = false;
@@ -87,6 +103,21 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   let lastWheelEventMs = -Infinity;
   const weaponSwapHandlers: (() => void)[] = [];
   const cmdQueue: SimCommand[] = [];
+
+  const syncCanvasCursor = (): void => {
+    const allowLock = canLock ? canLock() : true;
+    const nextLocked = locked;
+    const nextHidden = !locked && driveCursorHidden && lastDriving && allowLock;
+    if (nextLocked !== lastLockedClass) {
+      lastLockedClass = nextLocked;
+      canvas.classList?.toggle('pointer-locked', nextLocked);
+      win.document.body?.classList?.toggle('pointer-locked', nextLocked);
+    }
+    if (nextHidden !== lastHiddenClass) {
+      lastHiddenClass = nextHidden;
+      canvas.classList?.toggle('drive-cursor-hidden', nextHidden);
+    }
+  };
 
   const markLockRejected = (): void => {
     if (!lockAttempted) return;
@@ -119,6 +150,19 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     const fresh = !keys.has(code);
     keys.add(code);
     if (!fresh) return;
+    const allowLock = canLock ? canLock() : true;
+    if (lastDriving && allowLock && DRIVE_CAPTURE_KEYS.has(code)) {
+      if (!locked && !everLocked && !softLockTried && typeof canvas.requestPointerLock === 'function') {
+        softLockTried = true;
+        void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
+      }
+      if (!locked) {
+        driveCursorHidden = true;
+        hiddenAnchorX = lastClientX;
+        hiddenAnchorY = lastClientY;
+        syncCanvasCursor();
+      }
+    }
     if (code === 'Space') jumpEdge = true;
     else if (code === 'KeyC' || code === 'ControlLeft') crouchEdge = true;
     else if (code === 'KeyR') reloadEdge = true;
@@ -148,15 +192,21 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
     keys.clear();
     mouseLeft = false;
     mouseRight = false;
+    driveCursorHidden = false;
     lastClientX = null;
     lastClientY = null;
+    syncCanvasCursor();
   });
 
   canvas.addEventListener('mousedown', (e) => {
     lastClickWasLock = false;
+    const allowLock = canLock ? canLock() : true;
     if (e.button === 0) {
-      if (lastDriving) return;
-      if (!locked && (lockAttempted || (lockRejects < INPUT_TUNE.maxLockRejects && typeof canvas.requestPointerLock === 'function'))) {
+      const canTryLock = allowLock && typeof canvas.requestPointerLock === 'function'
+        && (lastDriving
+          ? (lockAttempted || everLocked || lockRejects < INPUT_TUNE.maxLockRejects)
+          : (lockAttempted || lockRejects < INPUT_TUNE.maxLockRejects));
+      if (!locked && canTryLock) {
         if (!lockAttempted) {
           lockAttempted = true;
           requestLock(canvas);
@@ -164,6 +214,7 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         lastClickWasLock = true;
         return;
       }
+      if (lastDriving) return;
       mouseLeft = true;
       fireEdge = true;
     } else if (e.button === 2) {
@@ -214,11 +265,24 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
       return;
     }
     if (e.target === canvas) {
+      if (driveCursorHidden) {
+        if (hiddenAnchorX === null || hiddenAnchorY === null) {
+          hiddenAnchorX = e.clientX;
+          hiddenAnchorY = e.clientY;
+        } else if (Math.hypot(e.clientX - hiddenAnchorX, e.clientY - hiddenAnchorY) > INPUT_TUNE.driveCursorUnhidePx) {
+          driveCursorHidden = false;
+          hiddenAnchorX = null;
+          hiddenAnchorY = null;
+          syncCanvasCursor();
+        }
+      }
       if (lastClientX !== null && lastClientY !== null) {
-        const { dx, dy } = sanitizeMouseDelta(e.clientX - lastClientX, e.clientY - lastClientY);
+        const rawDx = e.clientX - lastClientX;
+        const rawDy = e.clientY - lastClientY;
+        const { dx, dy } = sanitizeMouseDelta(rawDx, rawDy);
         if (boarding?.()) {
           orbit(dx, dy);
-        } else {
+        } else if (lastDriving && !everLocked && (typeof canvas.requestPointerLock !== 'function' || lockRejects >= INPUT_TUNE.maxLockRejects)) {
           driveLookX += dx;
           driveLookY += dy;
         }
@@ -226,6 +290,12 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
       lastClientX = e.clientX;
       lastClientY = e.clientY;
     } else {
+      if (driveCursorHidden) {
+        driveCursorHidden = false;
+        hiddenAnchorX = null;
+        hiddenAnchorY = null;
+        syncCanvasCursor();
+      }
       lastClientX = null;
       lastClientY = null;
     }
@@ -234,14 +304,19 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
   win.document.addEventListener('pointerlockchange', () => {
     locked = win.document.pointerLockElement === canvas;
     lockAttempted = false;
+    driveCursorHidden = false;
+    hiddenAnchorX = null;
+    hiddenAnchorY = null;
     if (locked) {
       everLocked = true;
       lockRejects = 0;
-    }
-    if (!locked) {
+      lastClientX = null;
+      lastClientY = null;
+    } else {
       mouseLeft = false;
       mouseRight = false;
     }
+    syncCanvasCursor();
   });
 
   win.document.addEventListener('pointerlockerror', markLockRejected);
@@ -283,12 +358,16 @@ export function createControls(win: Window, canvas: HTMLCanvasElement, canSwapSh
         lastDriving = driving;
         lockAttempted = false;
         lockRejects = 0;
+        driveCursorHidden = false;
+        hiddenAnchorX = null;
+        hiddenAnchorY = null;
         driveLookX = 0;
         driveLookY = 0;
         lastClientX = null;
         lastClientY = null;
         if (driving) mouseLeft = false;
       }
+      syncCanvasCursor();
       let b = 0;
       if (active) {
         b |= BTN.ACTIVE;

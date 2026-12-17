@@ -90,3 +90,23 @@ test('hard hydrant impacts move the solid body down without affecting a slow bum
     physics.dispose();
   }
 });
+
+test('residential driveway car slots do not bake permanent static ghost walls into empty driveways', async () => {
+  await RAPIER.init();
+  const world = buildWorld(MALIBU);
+  const physics = createRapierPhysics(RAPIER, world);
+  try {
+    const lot = world.houseLots.find((candidate) => candidate.car !== null);
+    assert.ok(lot && lot.car);
+    const car = lot.car;
+    assert.equal(
+      pushOutOfBlocks(world, car.x, car.z, 0.4, 0.2, 1.2),
+      null,
+      'empty driveway slot must stay clear of permanent static fixture colliders',
+    );
+    const ray = physics.ray({ x: car.x, y: 2.2, z: car.z }, { x: 0, y: -1, z: 0 }, 2.1, true);
+    assert.equal(ray, null, 'static Rapier world must not contain an invisible driveway car box');
+  } finally {
+    physics.dispose();
+  }
+});

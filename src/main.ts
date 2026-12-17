@@ -60,7 +60,7 @@ import { receiveBuildingSun } from './render/building-sun.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import { createStage } from './render/stage.ts';
 import { probeEnvironmentKey, VehicleProbe } from './render/vehicle-probe.ts';
-import { installRuntimeKeys } from './runtime-keys.ts';
+import { canCaptureGameplayPointer, installRuntimeKeys } from './runtime-keys.ts';
 import { dispatchSimEvents } from './sim-events.ts';
 import { createThrowableController } from './throwable-controller.ts';
 import { installSpringVariables } from './ui-spring.ts';
@@ -149,10 +149,28 @@ async function boot(): Promise<void> {
   const nameTags = createNameTags();
   hudRoot.append(nameTags.element);
   const sfx = createSfxVariator();
-  const controls = createControls(window, canvas, () => {
-    const { player } = sim.primaryHuman();
-    return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
-  }, () => state.buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot', () => sim.primaryHuman().player.mode.kind === 'entering-vehicle');
+  let canLockGameplay = (): boolean => {
+    const p = sim.primaryHuman().player;
+    return canCaptureGameplayPointer({
+      modeKind: p.mode.kind,
+      alive: p.alive,
+      menuOpen: hud.menu.isOpen,
+      mapOpen: false,
+      inGarage: false,
+      phoneOpen: false,
+    });
+  };
+  const controls = createControls(
+    window,
+    canvas,
+    () => {
+      const { player } = sim.primaryHuman();
+      return player.alive && !player.ragdoll && player.mode.kind === 'on-foot';
+    },
+    () => state.buildKind !== null && sim.primaryHuman().player.mode.kind === 'on-foot',
+    () => sim.primaryHuman().player.mode.kind === 'entering-vehicle',
+    () => canLockGameplay(),
+  );
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), playerName, (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
@@ -315,9 +333,25 @@ async function boot(): Promise<void> {
     onVehicleRepaired: (veh) => { if (veh.id === activeVehicle()?.id) { heroCar.repair(); carFx.clear(); } },
     onToggleCadCutaway: () => { heroCar.setCadCutaway(!heroCar.cadCutaway); return heroCar.cadCutaway; },
     isCadCutawayOn: () => heroCar.cadCutaway,
+    onClose: (reacquireLock) => {
+      if (reacquireLock && canLockGameplay() && typeof canvas.requestPointerLock === 'function') {
+        void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
+      }
+    },
   });
+  canLockGameplay = (): boolean => {
+    const p = sim.primaryHuman().player;
+    return canCaptureGameplayPointer({
+      modeKind: p.mode.kind,
+      alive: p.alive,
+      menuOpen: hud.menu.isOpen,
+      mapOpen: garageSession.mapOpen,
+      inGarage: garageSession.inGarage,
+      phoneOpen: phone.open,
+    });
+  };
   installRuntimeKeys({
-    win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle,
+    win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle, phone,
     tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl, canManualRespawn: () => deathRecap.canManualRespawn,
     getBuildKind: () => state.buildKind, setBuildKind: (next) => { state.buildKind = next; },
     getBuildRotSteps: () => state.buildRotSteps, setBuildRotSteps: (next) => { state.buildRotSteps = next; },
