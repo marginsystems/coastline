@@ -1,15 +1,15 @@
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 const COAST_GRADE = {
-  whiteBalance: [1.014, 1.009, 0.985],
+  whiteBalance: [1.025, 1.012, 0.984],
   toe: [0.013, 0.29],
   highlight: [0.55, 0.97],
   shoulder: 0.25,
-  shadow: 0.28,
+  shadow: 0.22,
   deep: [0.001, 0.042],
   knee: 0.78,
   shoulderReach: 0.20,
-  saturation: 1.06,
+  saturation: 1.095,
 } as const;
 
 export const COAST_GRADE_GLSL = `vec3 coastGrade(vec3 rgb) {

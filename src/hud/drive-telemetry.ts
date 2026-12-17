@@ -157,6 +157,7 @@ export function createDriveTelemetry(): DriveTelemetryWidget {
   const launchFill = make('i', 'launch-bar-fill');
   launchBar.append(launchFill);
 
+  element.dataset['tyreState'] = 'ok';
   const tyreRow = make('div', 'tyre-row');
   const tyreMeta = make('div', 'tyre-meta');
   const tyreCaption = make('span', 'tyre-caption', 'TYRES');

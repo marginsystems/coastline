@@ -8,9 +8,26 @@ export const COLOR_ONLY_RESOLVE: Pick<THREE.RenderTargetOptions, 'resolveDepthBu
 
 const WATER_VISIBILITY = { onset: 0.012, full: 0.12 } as const;
 
+const WET_REUSE = {
+  minDynamicLevel: 2,
+  maxFrameSeconds: 1 / 16,
+  maxTravelSquared: 1.25 ** 2,
+  minOrientationDot: Math.cos(THREE.MathUtils.degToRad(.45)),
+  projectionTolerance: .004,
+} as const;
+
 const MAX_REUSE_FRAME_SECONDS = 1 / 45;
 const MAX_REUSE_TRANSLATION_SQUARED = 0.18 ** 2;
 const MIN_REUSE_ORIENTATION_DOT = Math.cos(THREE.MathUtils.degToRad(0.125));
+
+function projectionMatches(previous: THREE.Matrix4, current: THREE.Matrix4, limited: boolean): boolean {
+  if (!limited) return previous.equals(current);
+  for (let i = 0; i < previous.elements.length; i++) {
+    const a = previous.elements[i], b = current.elements[i];
+    if (a === undefined || b === undefined || Math.abs(a - b) > WET_REUSE.projectionTolerance) return false;
+  }
+  return true;
+}
 
 export class PlanarReflection {
   readonly target: THREE.WebGLRenderTarget;
@@ -61,7 +78,7 @@ export class PlanarReflection {
   }
 
   update(renderer: Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setRenderTarget' | 'clear' | 'render'>,
-    scene: THREE.Scene, camera: THREE.PerspectiveCamera, deltaSeconds: number): void {
+    scene: THREE.Scene, camera: THREE.PerspectiveCamera, deltaSeconds: number, dynamicLevel = 0): void {
     if (!this.coverage) return;
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     if (this.eye.y <= 0) {
@@ -70,10 +87,12 @@ export class PlanarReflection {
     }
     this.strength.value = this.coverage;
     camera.getWorldQuaternion(this.eyeOrientation);
-    if (!this.raining && this.canReuse && deltaSeconds <= MAX_REUSE_FRAME_SECONDS
-      && this.eye.distanceToSquared(this.renderedEye) <= MAX_REUSE_TRANSLATION_SQUARED
-      && Math.abs(this.eyeOrientation.dot(this.renderedOrientation)) >= MIN_REUSE_ORIENTATION_DOT
-      && this.mirrored.projectionMatrix.equals(camera.projectionMatrix)) {
+    const resting = !this.raining && deltaSeconds <= MAX_REUSE_FRAME_SECONDS;
+    const limited = this.raining && dynamicLevel >= WET_REUSE.minDynamicLevel && deltaSeconds <= WET_REUSE.maxFrameSeconds;
+    if (this.canReuse && (resting || limited)
+      && this.eye.distanceToSquared(this.renderedEye) <= (limited ? WET_REUSE.maxTravelSquared : MAX_REUSE_TRANSLATION_SQUARED)
+      && Math.abs(this.eyeOrientation.dot(this.renderedOrientation)) >= (limited ? WET_REUSE.minOrientationDot : MIN_REUSE_ORIENTATION_DOT)
+      && projectionMatches(this.mirrored.projectionMatrix, camera.projectionMatrix, limited)) {
       this.canReuse = false;
       return;
     }

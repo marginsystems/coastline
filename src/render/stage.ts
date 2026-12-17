@@ -54,7 +54,10 @@ export const RENDER = {
   bloomStrength: 0.19,
   bloomRadius: 0.42,
   bloomThreshold: 1.36,
-  aoIntensity: 1.04,
+  aoIntensity: 0.92,
+  aoRadius: 0.64,
+  aoThickness: 0.34,
+  aoDenoiseRadius: 3,
   aoScale: 0.4,
   aoSamples: 4,
   aoDenoiseSamples: 3,
@@ -292,8 +295,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const ao = new SceneAoPass(scene, camera, scenePass.depth, RENDER.aoScale);
   ao.sourceTexture = scenePass.target.texture;
   ao.blendIntensity = RENDER.aoIntensity;
-  ao.updateGtaoMaterial({ radius: 0.86, distanceExponent: 1.55, thickness: 0.58, scale: 1.44, samples: RENDER.aoSamples, screenSpaceRadius: false });
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 0.34, normalPhi: 4, radius: 4, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
+  ao.updateGtaoMaterial({ radius: RENDER.aoRadius, distanceExponent: 1.55, thickness: RENDER.aoThickness, scale: 1.44, samples: RENDER.aoSamples, screenSpaceRadius: false });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 0.34, normalPhi: 4, radius: RENDER.aoDenoiseRadius, radiusExponent: 1.5, rings: 2, samples: RENDER.aoDenoiseSamples });
   composer.addPass(ao);
   const steadyView = new SteadyView(camera, scenePass.depth);
   steadyView.sourceTexture = scenePass.target.texture;
@@ -726,7 +729,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       renderer.shadowMap.needsUpdate = false;
       if (tier.reflectionScale > 0) {
-        reflection.update(renderer, scene, camera, deltaSeconds);
+        reflection.update(renderer, scene, camera, deltaSeconds, governor.activeLevel);
       }
       air.update(camera, coastalSun, activeTier.coastalAirSteps);
       setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);

@@ -695,7 +695,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       }
     } else if (evt.kind === 'supply-drop') {
       const me = s.sim.primaryHuman().player;
-      s.hud.toast(formatSupplyDropToast(evt.stage, me.x, me.z, evt.x, evt.z), 'best');
+      if (me.mode.kind !== 'driving') s.hud.toast(formatSupplyDropToast(evt.stage, me.x, me.z, evt.x, evt.z), 'best');
       s.pvp?.relayLocalEvent(evt);
     } else if (evt.kind === 'build-placed') {
       s.combatSfx.playBuild();

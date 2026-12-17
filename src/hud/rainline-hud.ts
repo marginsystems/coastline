@@ -64,6 +64,8 @@ const SETTINGS_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="non
 </svg>`;
 
 const HUD = {
+  hideHintsKmh: 36,
+  restoreHintsKmh: 12,
   toastSeconds: 2.2,
   textSeconds: 1 / 30,
   redlineRpm: 0.88,
@@ -217,6 +219,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   let lastNitroFill = '';
   let lastDamageFill = '';
   let lastSpeedText = '0';
+  let cruising = false;
   let lastRpmText = '1.0k';
   let lastNitroText = 'READY';
   let lastDamageText = 'OK';
@@ -274,6 +277,11 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
         speedo.classList.toggle('flight-mode', pres.mode === 'jet' || pres.mode === 'ufo');
         speedo.classList.toggle('water-mode', pres.mode === 'duck-water');
         renderHints(pres.hints);
+      }
+      const cruise = pres.mode === 'car' && !onFoot && Math.abs(view.speedKmh) >= (cruising ? HUD.restoreHintsKmh : HUD.hideHintsKmh);
+      if (cruise !== cruising) {
+        cruising = cruise;
+        exitHint.classList.toggle('cruising', cruise);
       }
       const speedText = String(Math.round(view.speedKmh));
       if (speedText !== lastSpeedText) { lastSpeedText = speedText; speed.textContent = speedText; }

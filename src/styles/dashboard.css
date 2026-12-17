@@ -176,3 +176,48 @@
 @media (pointer: coarse) {
   .speedo { left: max(14px, env(safe-area-inset-left)); right: auto; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 106px); top: auto; translate: none; }
 }
+
+.hud .speedo:not(.flight-mode, .water-mode) .damage-meter[data-severity='clean'],
+.hud .speedo .drive-telemetry-strip[data-tyre-state='ok'] .tyre-row,
+.hud:not([data-onfoot='on']) .world-clock-active {
+  display: none;
+}
+
+.hud .drive-exit-hint.cruising {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+
+@media (min-width: 960px) {
+  .hud .speedo:not(.flight-mode, .water-mode) {
+    min-width: 194px;
+    gap: 5px;
+    padding: 10px 14px;
+    background: linear-gradient(115deg, rgba(12, 19, 23, .74), rgba(9, 15, 20, .9));
+    border-radius: 8px;
+    border: 1px solid rgba(235, 242, 255, .15);
+    box-shadow: 0 5px 18px rgba(0, 0, 0, .18);
+  }
+
+  .speedo:not(.flight-mode, .water-mode) .drive-telemetry-strip {
+    gap: 2px;
+    padding-top: 4px;
+  }
+
+  .hud:not([data-onfoot='on']) .panel.score {
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 2px 16px;
+    min-width: 188px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(9, 15, 20, .78);
+  }
+
+  .hud .score .panel-head,
+  .hud .score .best { justify-self: start; }
+  .hud .score .total { font-size: 22px; }
+  .hud .score .best { font-size: 11px; }
+  .hud:not([data-onfoot='on']) .of-contract-pill { top: 96px; }
+  .hud .drive-exit-hint { letter-spacing: .055em; border-radius: 7px; gap: 6px 14px; }
+}

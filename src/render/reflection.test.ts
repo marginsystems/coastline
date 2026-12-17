@@ -96,3 +96,40 @@ test('dry streets skip planar draws and re-wet streets refresh before sampling',
   assert.ok(reflection.strength.value > 0 && reflection.strength.value < 1);
   reflection.target.dispose();
 });
+
+test('under load rain reuses only one projected frame and refreshes on camera changes', () => {
+  const reflection = new PlanarReflection();
+  const camera = new THREE.PerspectiveCamera(60, 1.5, .3, 1600);
+  camera.position.y = 2;
+  const scene = new THREE.Scene();
+  let frames = 0;
+  const renderer = {
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    clear() {},
+    render() { frames++; },
+  };
+  const draw = (delta = 1 / 25) => {
+    camera.updateMatrixWorld();
+    reflection.update(renderer, scene, camera, delta, 3);
+  };
+  reflection.setWater(1, 0);
+  draw();
+  const projection = reflection.textureMatrix.clone();
+  camera.position.z += .8;
+  draw();
+  assert.equal(frames, 1);
+  assert.ok(projection.equals(reflection.textureMatrix));
+  draw();
+  assert.equal(frames, 2);
+  camera.position.x += 2;
+  draw();
+  camera.rotation.y += .03;
+  draw();
+  camera.fov += 5;
+  camera.updateProjectionMatrix();
+  draw();
+  draw(.2);
+  assert.equal(frames, 6);
+  reflection.target.dispose();
+});

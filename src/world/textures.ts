@@ -30,7 +30,9 @@ export function radialGlowTexture(): THREE.CanvasTexture {
   return textureOf(canvas, false);
 }
 
-export function contactShadowTexture(): THREE.CanvasTexture {
+const TYRE_SHADE = { width: .32, length: .46, core: .21, strength: .84, penumbra: .36 } as const;
+
+export function contactShadowTexture(wheels: readonly { x: number; z: number }[] = [], width = 1, length = 1): THREE.CanvasTexture {
   const { canvas, context } = canvasOf(128, 256);
   context.save();
   context.translate(64, 128);
@@ -43,6 +45,18 @@ export function contactShadowTexture(): THREE.CanvasTexture {
   context.fillStyle = gradient;
   context.fillRect(-128, -128, 256, 256);
   context.restore();
+  for (const wheel of wheels) {
+    context.save();
+    context.translate(canvas.width * (.5 + wheel.x / width), canvas.height * (.5 + wheel.z / length));
+    context.scale(TYRE_SHADE.width * canvas.width / width, TYRE_SHADE.length * canvas.height / length);
+    const contact = context.createRadialGradient(0, 0, TYRE_SHADE.core, 0, 0, 1);
+    contact.addColorStop(0, `rgba(0,0,0,${TYRE_SHADE.strength})`);
+    contact.addColorStop(.5, `rgba(0,0,0,${TYRE_SHADE.penumbra})`);
+    contact.addColorStop(1, 'rgba(0,0,0,0)');
+    context.fillStyle = contact;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+  }
   return textureOf(canvas, false);
 }
 

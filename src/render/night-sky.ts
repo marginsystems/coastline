@@ -67,9 +67,9 @@ const DAY = {
   probeBlend: [0.55, 0.94],
   probeIntensity: [0.77, 0.43],
   fog: 0xcbd7e4,
-  stormFog: 0x686e78,
-  clearDensity: 0.00032,
-  stormDensity: 0.0025,
+  stormFog: 0x838e98,
+  clearDensity: 0.00088,
+  stormDensity: 0.00335,
   hdrSunU: 0.5952,
   hdrExposure: 1.25,
   hazeKnee: 0.56,
@@ -82,10 +82,10 @@ const DAY = {
   sunsetProbe: 0.34,
   probeSwapFloor: 0.6,
   sunsetStormShare: 0.72,
-  sunsetFog: 0xc8907e,
+  sunsetFog: 0xe2aa8a,
   sunsetStormFog: 0x454958,
   sunsetExposure: 1.12,
-  sunsetDensity: 0.00062,
+  sunsetDensity: 0.00142,
 } as const;
 
 const STARS = {

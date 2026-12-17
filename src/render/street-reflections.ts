@@ -292,16 +292,16 @@ vec3 localReflection(vec3 p, vec3 ray, vec3 fallback, float day, out float cover
   return mix(fallback, result, coverage);
 }`;
 
-export function vehicleFacadeFallback(material: THREE.MeshStandardMaterial, active: THREE.IUniform<number>): void {
+export function vehicleFacadeFallback(material: THREE.MeshStandardMaterial, active: THREE.IUniform<number>, daylight: THREE.IUniform<number>): void {
   const previous = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}|street-projection`;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, streetReflection, { uLocalFallback: active });
+    Object.assign(shader.uniforms, streetReflection, { uLocalFallback: active, uVehicleDay: daylight });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform float uLocalFallback;
+uniform float uLocalFallback, uVehicleDay;
 ${LOCAL_REFLECTION_GLSL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 if (uLocalFallback > 0.0) {
@@ -309,7 +309,7 @@ if (uLocalFallback > 0.0) {
   vec3 worldN = inverseTransformDirection(normal, viewMatrix);
   vec3 p = cameraPosition - eyeRay * length(vViewPosition);
   float weight;
-  vec3 wall = localReflection(p, reflect(-eyeRay, worldN), vec3(0.0), 1.0, weight);
+  vec3 wall = localReflection(p, reflect(-eyeRay, worldN), vec3(0.0), uVehicleDay, weight);
   float grazing = clamp(1.0 - abs(dot(eyeRay, worldN)), 0.0, 1.0);
   vec3 sheen = mix(material.specularColorBlended, vec3(1.0), pow(max(grazing, 0.0), 5.0));
   float blend = 0.78 * uLocalFallback;

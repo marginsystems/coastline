@@ -1,11 +1,13 @@
 import {
   CUSTOM_PAINTS,
+  STOCK_PAINTS,
   findHeadlightTintCosmetic,
   findRimFinishCosmetic,
   findUnderglowCosmetic,
   findWindowTintCosmetic,
   type GarageCosmetics,
 } from '../../sim/garage-cosmetics.ts';
+import { finishGt4, tuneGt4Material } from './gt4-finish.ts';
 import { tyreContact } from './tyre-contact.ts';
 import { articulateBody, isChassisArticulated } from './crash-body.ts';
 import { createCadDrivetrain } from './cad-drivetrain.ts';
@@ -42,16 +44,8 @@ export interface CarPaint {
 }
 
 export const CAR_PAINTS: readonly CarPaint[] = [
-  { id: 'silver', name: 'Midnight Silver', swatch: '#7d8896', colour: 0x768394, metalness: 0.50, roughness: 0.24 },
-  { id: 'olive', name: 'Morax Olive', swatch: '#525f36', colour: 0x485430, metalness: 0.36, roughness: 0.28 },
-  { id: 'blue', name: 'Bayside Blue', swatch: '#1e5cc4', colour: 0x1348a4, metalness: 0.42, roughness: 0.26 },
-  { id: 'white', name: 'Pearl White', swatch: '#e2e6eb', colour: 0xdce1e8, metalness: 0.14, roughness: 0.26 },
-  { id: 'red', name: 'Crimson Red', swatch: '#b81c22', colour: 0xa41118, metalness: 0.38, roughness: 0.26 },
-  { id: 'cream', name: 'Heritage Cream', swatch: '#c8bea4', colour: 0xc8bea4, metalness: 0.14, roughness: 0.28 },
-  { id: 'black', name: 'Obsidian Black', swatch: '#1d222b', colour: 0x12161d, metalness: 0.34, roughness: 0.24 },
-  ...CUSTOM_PAINTS.map((p) => ({
-    id: p.id, name: p.name, swatch: p.swatch, colour: p.colour, metalness: p.metalness, roughness: p.roughness,
-  })),
+  ...STOCK_PAINTS,
+  ...CUSTOM_PAINTS,
 ];
 
 export const PAINT_STORAGE_KEY = 'rainline.paint';
@@ -83,7 +77,8 @@ export const CAR_LOOK = {
   steerAngle: 0.52,
   wheelspinSpeed: 15,
   environmentScale: 0.86,
-  glassReflection: 1.22,
+  glassReflection: 1.08,
+  facadeShare: 0.44,
   glassOpacity: 0.62,
   cadCutawayPaintOpacity: 0.18,
   panelGapPaintShare: 0.25,
@@ -101,6 +96,9 @@ export const CAR_LOOK = {
   roughnessFloor: 0.16,
   glassRoughnessFloor: 0.04,
   coatRoughnessFloor: 0.085,
+  grazingStart: 0.05,
+  grazingEnd: 0.54,
+  grazingFloor: 0.16,
   paintHighlightKnee: 1.32,
   paintHighlightShoulder: 1.05,
   headlampIntensity: 46,
@@ -261,6 +259,8 @@ export async function loadCar(
   const hatch = createHatchMotion(chassis);
   const driverDoor = createDriverDoorMotion(chassis, wheelPoints);
   const body = chassis.getObjectByName('Body') ?? chassis.getObjectByName('sedan') ?? chassis.getObjectByName('police');
+  const gt4 = options?.url === 'models/vehicles/gt4rs.glb';
+  if (gt4 && body) finishGt4(body);
   const damagePanels = body ? [body, hatch?.pivot, driverDoor?.pivot] : [chassis];
 
   const damage = new CarDamage(...damagePanels.filter((panel) => panel !== undefined));
@@ -308,6 +308,7 @@ export async function loadCar(
     material.emissive.setRGB(1, 0.97, 0.90);
     material.emissiveIntensity = CAR_LOOK.headlightEmissive;
   }
+  const plates = named('CoastPlate');
   const tails = named('Taillight');
   for (const material of tails) {
     if (tailScale < 1) {
@@ -318,6 +319,7 @@ export async function loadCar(
     }
     material.emissiveIntensity = CAR_LOOK.tailEmissive * tailScale;
   }
+  if (gt4) materials.forEach(tuneGt4Material);
   const stops = named('BrakeLens');
   for (const material of stops) {
     if (tailScale < 1) {
@@ -364,6 +366,11 @@ float flakeCell = paintFlakeHash(floor(vPaintLocal * 380.0));
 float flakeSparkle = smoothstep(0.76, 0.99, flakeCell) * flakeFade;
 roughnessFactor = clamp(roughnessFactor - flakeSparkle * 0.055, ${CAR_LOOK.roughnessFloor}, 1.0);`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+float skyRetention = mix(${CAR_LOOK.grazingFloor}, 1.0, smoothstep(${CAR_LOOK.grazingStart}, ${CAR_LOOK.grazingEnd}, paintViewDot));
+reflectedLight.indirectSpecular *= skyRetention;
+#ifdef USE_CLEARCOAT
+  clearcoatSpecularIndirect *= skyRetention;
+#endif
 vec3 paintHighlight = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
 #ifdef USE_CLEARCOAT
   paintHighlight += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
@@ -381,9 +388,10 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
 }`);
     };
   }
+  const reflectedDay = { value: 1 };
   const fallback = { value: coastReflections ? 1 : 0 };
   if (coastReflections) {
-    for (const material of [...paintMaterials, ...named('Glass')]) vehicleFacadeFallback(material, fallback);
+    for (const material of [...paintMaterials, ...named('Glass')]) vehicleFacadeFallback(material, fallback, reflectedDay);
   }
   const setCarbonSpoiler = carbonSpoilerFinish(hatch?.pivot, paintMaterials[0]);
   const rimMaterials = named('Rim');
@@ -482,6 +490,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       applyRimFinish();
       applyWindowTint();
     }
+    for (const plate of plates) plate.emissiveIntensity = next ? 0 : 1;
     for (const pane of glass) pane.visible = !next;
     if (hatch) hatch.pivot.visible = !next;
     if (driverDoor) driverDoor.pivot.visible = !next;
@@ -521,7 +530,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
 
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(CAR_LOOK.shadowSize[0] * scaleX, CAR_LOOK.shadowSize[1] * scaleZ).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: CAR_LOOK.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    new THREE.MeshBasicMaterial({ map: contactShadowTexture(wheelPoints, CAR_LOOK.shadowSize[0] * scaleX, CAR_LOOK.shadowSize[1] * scaleZ), transparent: true, opacity: CAR_LOOK.shadowOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
   );
   contactShadow.position.y = CAR_LOOK.shadowHeight;
   contactShadow.layers.set(UNREFLECTED_LAYER);
@@ -639,6 +648,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setWrecked,
     setCadCutaway: applyCadCutaway,
     setDaylight(day) {
+      reflectedDay.value = clamp(day, 0, 1);
       daylightBeam = headlightShare(day, HEADLIGHT_DAY.beamShare);
       splashScale = CAR_LOOK.tailSplashNight + (1 - CAR_LOOK.tailSplashNight) * Math.max(0, Math.min(1, day));
       lensLevel = CAR_LOOK.headlightEmissive * headlightShare(day, CAR_LOOK.runningLight);
@@ -658,7 +668,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     setCarbonSpoiler,
     ...reflections,
     setReflectionProbe(texture) {
-      fallback.value = texture ? 0 : 1;
+      fallback.value = texture ? CAR_LOOK.facadeShare : 1;
       reflections.setReflectionProbe(texture);
     },
     resetRide() {
