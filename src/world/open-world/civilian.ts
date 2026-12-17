@@ -9,7 +9,10 @@ import { createEyelids } from '../../character/eyelids.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
 import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
 import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
+import type { Physics } from '../../../sim/physics.ts';
+import type { GroundProbe } from '../../character/foot-plant.ts';
 import { twoBoneIK, type LimbBones } from '../../character/ik.ts';
+import { createPedestrianRagdoll, pedestrianRagdollWeight } from './pedestrian-ragdoll.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { minSkinnedLocalY, packSkinSamples, type PackedSkinSamples } from '../../character/surface-contact.ts';
@@ -194,6 +197,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   }));
   const arm = (side: 'L' | 'R'): LimbBones => ({ upper: joint('upper_arm' + side), lower: joint('forearm' + side), end: joint('hand' + side) });
   const arms = { L: arm('L'), R: arm('R') };
+  const ragdoll = createPedestrianRagdoll(model, arms);
   const cabin = createCabinPose(model);
   const mixer = new THREE.AnimationMixer(model);
   function action(key: string) {
@@ -229,7 +233,24 @@ function createCivilian(cast: Cast, frame: Frame) {
   }
   return {
     root,
-    pose(ped: CoastalPose, packed: number, style: CivilianStyle, time: number, pace: number, fallen: number, distance: number, stature: number, flinch = 0) {
+    resetRagdoll() {
+      ragdoll.reset();
+    },
+    pose(
+      ped: CoastalPose,
+      packed: number,
+      style: CivilianStyle,
+      time: number,
+      pace: number,
+      fallen: number,
+      distance: number,
+      stature: number,
+      flinch = 0,
+      dt = 1 / 60,
+      ground: GroundProbe | null = null,
+      physics: Physics | null = null,
+      allowRagdoll = false,
+    ) {
       const medical = style === 'nurse' || style === 'doctor';
       if (medical && !insignia) {
         insignia = createUniform();
@@ -255,18 +276,22 @@ function createCivilian(cast: Cast, frame: Frame) {
       } else root.position.set(ped.x, ped.y, ped.z);
       root.rotation.y = ped.yaw;
       root.scale.setScalar(driving ? CABIN.bodyScale : stature);
+      const useRagdoll = allowRagdoll && !driving && Boolean(ped.fall && ped.fall.down > 0);
+      if (!useRagdoll) ragdoll.reset();
       const poseRate = driving ? CAST.driverHz : distance > CAST.far ? CAST.distantHz : 0;
-      if (!changed && !flinch && !fallen && poseRate > 0 && time >= sampled && time - sampled < 1 / poseRate) return;
+      if (!changed && !flinch && !fallen && !useRagdoll && poseRate > 0 && time >= sampled && time - sampled < 1 / poseRate) return;
       sampled = time;
       const seated = style === 'seated';
       const clock = time * (0.87 + (packed & 15) / 64) + (packed >>> 8) % 71;
-      const standing = seated || driving ? 0 : (1 - pace) * (1 - fallen);
+      const ragWeight = useRagdoll && ped.fall ? pedestrianRagdollWeight(ped.fall.down) : 0;
+      const activeFall = useRagdoll ? 0 : fallen;
+      const standing = seated || driving ? 0 : (1 - pace) * (1 - activeFall) * (1 - ragWeight);
       const folded = (packed & 16) !== 0 ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
-      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - fallen));
-      idle((clock / 3) % 1, standing - folded);
+      walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - activeFall) * (1 - ragWeight));
+      idle((clock / 3) % 1, Math.max(0, standing - folded) + (useRagdoll ? 1 - ragWeight : 0));
       sit((clock / 4) % 1, Number(seated));
       drive((clock / 4) % 1, Number(driving));
-      fall(0.16 + 0.839 * fallen, fallen);
+      fall(0.16 + 0.839 * activeFall, activeFall);
       fold?.((clock / 4) % 1, folded);
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
       nod?.(yes, standing * Math.sin(yes * Math.PI));
@@ -274,15 +299,20 @@ function createCivilian(cast: Cast, frame: Frame) {
       const blinkPhase = (clock + (packed & 31) * 0.291) % CAST.blinkPeriod;
       const close = THREE.MathUtils.smoothstep(blinkPhase, 0, CAST.blinkClose);
       const release = THREE.MathUtils.smoothstep(blinkPhase, CAST.blinkRelease, CAST.blinkEnd);
-      eyelids(Math.max(fallen, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - fallen));
-      head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - fallen)));
-      if (flinch) {
+      const eyesDown = Math.max(fallen, ragWeight);
+      eyelids(Math.max(eyesDown, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - eyesDown));
+      head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - eyesDown)));
+      if (flinch && !useRagdoll) {
         chest.rotation.x -= 0.38 * flinch;
         head.rotation.x += 0.28 * flinch;
         chest.rotation.z += 0.15 * flinch;
       }
       model.position.y = 0;
       root.updateMatrixWorld(true);
+      if (useRagdoll && ped.fall) {
+        ragdoll.step(root, ped.x, ped.y, ped.z, ped.yaw, packed, ped.fall, dt, ground, physics);
+        return;
+      }
       if (driving) {
         cabin({ kind: 'driving', vehicleId: 0 }, { id: 0, car: ped, air: ped }, hip, arms, 0, null);
         return;
@@ -321,6 +351,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       model.position.y = CAST.clearance - floor;
     },
     dispose() {
+      ragdoll.dispose();
       insignia?.group.traverse((part) => {
         if (part instanceof THREE.Mesh) { part.geometry.dispose(); part.material.dispose(); }
       });
@@ -384,7 +415,10 @@ export function createCrowd(cast: Cast, group: THREE.Group) {
     finish() {
       for (const frame of ['man', 'woman'] as const) {
         for (const entry of pools[frame]) {
-          if (!entry.used) entry.actor.root.visible = false;
+          if (!entry.used) {
+            entry.actor.root.visible = false;
+            entry.actor.resetRagdoll();
+          }
         }
       }
     },

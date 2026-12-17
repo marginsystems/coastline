@@ -17,42 +17,40 @@ export const RAGDOLL = {
   substep: DYNAMIC_SUBSTEP_DT,
   maxSubsteps: 8,
   gravityScale: MOVE.gravity / 9.81,
-  linearDampingAir: 0.25,
-  linearDampingGround: 0.55,
-  angularDampingAir: 0.95,
-  angularDampingGround: 2.1,
-  friction: 0.72,
-  restitution: 0.14,
+  linearDampingAir: 0.14,
+  linearDampingGround: 0.82,
+  angularDampingAir: 0.48,
+  angularDampingGround: 2.35,
+  friction: 0.85,
+  restitution: 0.08,
   solverIterations: 6,
-  pelvisFollowAir: 18,
-  pelvisFollowGround: 28,
-  maxPelvisDrift: 0.42,
+  pelvisFollowAir: 1.8,
+  pelvisFollowGround: 2.5,
+  maxPelvisDrift: 1.4,
   impactDetectDelta: 2.5,
-  braceDuration: 0.32,
-  braceImpulse: 22,
-  minKneeFlex: 0.12,
+  minKneeFlex: 0.06,
   maxKneeFlex: 2.02,
-  minElbowFlex: 0.12,
+  minElbowFlex: 0.06,
   maxElbowFlex: 2.18,
-  kneeMotorDamping: 0.85,
-  elbowMotorDamping: 0.85,
-  maxSpineBend: 0.44,
-  maxSpineTwist: 0.42,
-  maxNeckBend: 0.46,
-  maxNeckTwist: 0.55,
-  maxHipCone: 0.92,
-  maxHipTwist: 0.24,
-  maxShoulderCone: 1.24,
-  maxShoulderTwist: 0.65,
+  kneeMotorDamping: 0.36,
+  elbowMotorDamping: 0.36,
+  maxSpineBend: 0.62,
+  maxSpineTwist: 0.56,
+  maxNeckBend: 0.58,
+  maxNeckTwist: 0.68,
+  maxHipCone: 1.28,
+  maxHipTwist: 0.34,
+  maxShoulderCone: 1.62,
+  maxShoulderTwist: 0.85,
   floorProbeLift: 0.55,
   maxFloorStep: 0.72,
-  pelvisRadius: 0.135,
-  chestRadius: 0.145,
+  pelvisRadius: 0.115,
+  chestRadius: 0.14,
   headRadius: 0.115,
-  upperArmRadius: 0.058,
-  forearmRadius: 0.05,
-  thighRadius: 0.078,
-  shinRadius: 0.068,
+  upperArmRadius: 0.056,
+  forearmRadius: 0.048,
+  thighRadius: 0.076,
+  shinRadius: 0.066,
 } as const;
 
 export interface RestMetrics {
@@ -240,20 +238,21 @@ export function spawnRapierRagdoll(
   const baseFloor = probeRagdollGround(ground, p.x, p.y, p.z, p.y);
   const settledInit = p.grounded && rd.elapsed > 0.25 && speed < 1.5;
 
+  const asym = rd.spin >= 0 ? 1 : -1;
   const upAxis = new THREE.Vector3();
   const sideAxis = new THREE.Vector3();
   const fwdAxis = new THREE.Vector3();
   if (settledInit) {
     const dirSign = rd.pitch >= 0 ? 1 : -1;
-    upAxis.set(fx * dirSign, 0.08, fz * dirSign).normalize();
-    sideAxis.set(lx * Math.cos(rd.roll), Math.sin(rd.roll) * 0.25, lz * Math.cos(rd.roll));
+    upAxis.set(fx * dirSign, 0.06, fz * dirSign).normalize();
+    sideAxis.set(lx * Math.cos(rd.roll), Math.sin(rd.roll) * 0.22, lz * Math.cos(rd.roll));
     sideAxis.addScaledVector(upAxis, -sideAxis.dot(upAxis)).normalize();
     fwdAxis.crossVectors(sideAxis, upAxis).normalize();
   } else if (rd.ejected) {
     const hDirX = speed > 0.5 ? p.vx / speed : fx;
     const hDirZ = speed > 0.5 ? p.vz / speed : fz;
-    upAxis.set(hDirX * 0.72, 0.68, hDirZ * 0.72).normalize();
-    sideAxis.set(lx, 0.08, lz);
+    upAxis.set(hDirX * 0.68, 0.72, hDirZ * 0.68).normalize();
+    sideAxis.set(lx, asym * 0.18, lz);
     sideAxis.addScaledVector(upAxis, -sideAxis.dot(upAxis)).normalize();
     fwdAxis.crossVectors(sideAxis, upAxis).normalize();
   } else {
@@ -264,17 +263,23 @@ export function spawnRapierRagdoll(
   const qTorso = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(sideAxis, upAxis, fwdAxis));
 
   const py = settledInit
-    ? Math.max(p.y + RAGDOLL.pelvisRadius + 0.03, baseFloor + RAGDOLL.pelvisRadius + 0.03)
+    ? Math.max(p.y + RAGDOLL.pelvisRadius + 0.01, baseFloor + RAGDOLL.pelvisRadius + 0.01)
     : rd.ejected
-      ? Math.max(p.y + 0.2, baseFloor + 0.24)
-      : Math.max(p.y + 0.85, baseFloor + 0.55);
+      ? Math.max(p.y + 0.22, baseFloor + 0.26)
+      : Math.max(p.y + 0.88, baseFloor + 0.88);
   const p0 = new THREE.Vector3(p.x, py, p.z);
 
-  const tumblePitch = settledInit ? 0 : rd.ejected ? clamp(speed * 0.14, 1.5, 3.6) : clamp(speed * 0.18, 0.8, 3.2);
-  const spinYaw = settledInit ? 0 : rd.ejected ? clamp(speed * 0.085, 0.7, 1.9) : clamp(rd.spin * 0.35, -2.4, 2.4);
-  const initWx = sideAxis.x * tumblePitch + upAxis.x * spinYaw;
-  const initWy = sideAxis.y * tumblePitch + upAxis.y * spinYaw;
-  const initWz = sideAxis.z * tumblePitch + upAxis.z * spinYaw;
+  const impactSweep = !settledInit && !rd.ejected && speed > 2;
+  const hDirX = speed > 0.5 ? p.vx / speed : fx;
+  const hDirZ = speed > 0.5 ? p.vz / speed : fz;
+  const sweepAxisX = hDirZ;
+  const sweepAxisZ = -hDirX;
+  const tumblePitch = settledInit ? 0 : rd.ejected ? clamp(speed * 0.22, 2.0, 4.2) : -clamp(speed * 0.26, 2.2, 4.2);
+  const spinYaw = settledInit ? 0 : rd.ejected ? asym * clamp(speed * 0.16, 1.2, 2.6) : clamp(rd.spin * 0.45, -3.2, 3.2);
+  const rollSpin = settledInit ? 0 : asym * clamp(speed * 0.12, 0.8, 2.2);
+  const initWx = (impactSweep ? sweepAxisX : sideAxis.x) * tumblePitch + upAxis.x * spinYaw + fwdAxis.x * rollSpin;
+  const initWy = (impactSweep ? 0 : sideAxis.y) * tumblePitch + upAxis.y * spinYaw + fwdAxis.y * rollSpin;
+  const initWz = (impactSweep ? sweepAxisZ : sideAxis.z) * tumblePitch + upAxis.z * spinYaw + fwdAxis.z * rollSpin;
   const v0x = settledInit ? 0 : p.vx;
   const v0y = settledInit ? 0 : p.vy;
   const v0z = settledInit ? 0 : p.vz;
@@ -285,10 +290,16 @@ export function spawnRapierRagdoll(
     mass: number,
     colDesc: ReturnType<Rapier['ColliderDesc']['capsule']>,
   ): RapierRigidBody => {
+    const rx = pos.x - p0.x;
+    const ry = pos.y - p0.y;
+    const rz = pos.z - p0.z;
+    const bodyVx = v0x + (initWy * rz - initWz * ry);
+    const bodyVy = v0y + (initWz * rx - initWx * rz);
+    const bodyVz = v0z + (initWx * ry - initWy * rx);
     const rbDesc = R.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
       .setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w })
-      .setLinvel(v0x, v0y, v0z)
+      .setLinvel(bodyVx, bodyVy, bodyVz)
       .setAngvel({ x: initWx, y: initWy, z: initWz })
       .setGravityScale(RAGDOLL.gravityScale)
       .setLinearDamping(settledInit ? RAGDOLL.linearDampingGround : RAGDOLL.linearDampingAir)
@@ -339,8 +350,9 @@ export function spawnRapierRagdoll(
       .applyQuaternion(qP)
       .add(new THREE.Vector3(parentPos.x, parentPos.y, parentPos.z));
 
+    const splay = isArm ? sideSign * 0.52 : sideSign * 0.2;
     const qUpper = qP.clone().multiply(
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(upperFlex, 0, isArm ? sideSign * 0.25 : sideSign * 0.06, 'XYZ')),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(upperFlex, 0, splay, 'XYZ')),
     );
     const upperDownWorld = new THREE.Vector3(0, -1, 0).applyQuaternion(qUpper);
     const upperCom = anchorWorld.clone().addScaledVector(upperDownWorld, upperLen * 0.5);
@@ -381,35 +393,59 @@ export function spawnRapierRagdoll(
   );
   neckJoint.setContactsEnabled(false);
 
-  const armUpperFlex = rd.ejected ? -0.9 : -0.25;
-  const armLowerFlex = rd.ejected ? 0.85 : 0.45;
-  const legUpperFlex = rd.ejected ? -0.45 : -0.12;
-  const legLowerFlex = rd.ejected ? 0.55 : 0.25;
+  const armUpperFlexL = rd.ejected ? (asym > 0 ? -1.15 : -0.18) : (asym > 0 ? -0.58 : -0.12);
+  const armUpperFlexR = rd.ejected ? (asym > 0 ? -0.18 : -1.15) : (asym > 0 ? -0.12 : -0.58);
+  const armLowerFlexL = rd.ejected ? (asym > 0 ? 0.85 : 0.38) : 0.45;
+  const armLowerFlexR = rd.ejected ? (asym > 0 ? 0.38 : 0.85) : 0.65;
+  const legUpperFlexL = rd.ejected ? (asym > 0 ? -0.68 : 0.08) : (asym > 0 ? -0.35 : 0.06);
+  const legUpperFlexR = rd.ejected ? (asym > 0 ? 0.08 : -0.68) : (asym > 0 ? 0.06 : -0.35);
+  const legLowerFlexL = rd.ejected ? (asym > 0 ? 0.96 : 0.32) : 0.48;
+  const legLowerFlexR = rd.ejected ? (asym > 0 ? 0.32 : 0.96) : 0.26;
 
   const armL = buildLimb(
     chestBody, { x: rest.shoulderHalf, y: -rest.shoulderDrop, z: 0 },
     rest.upperArm, rest.forearm, RAGDOLL.upperArmRadius, RAGDOLL.forearmRadius, 2.6, 1.8,
-    armUpperFlex, armLowerFlex, { x: -0.92, y: 0, z: -0.39 },
+    armUpperFlexL, armLowerFlexL, { x: -0.92, y: 0, z: -0.39 },
     RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, RAGDOLL.elbowMotorDamping, 1, true,
   );
   const armR = buildLimb(
     chestBody, { x: -rest.shoulderHalf, y: -rest.shoulderDrop, z: 0 },
     rest.upperArm, rest.forearm, RAGDOLL.upperArmRadius, RAGDOLL.forearmRadius, 2.6, 1.8,
-    armUpperFlex, armLowerFlex, { x: -0.92, y: 0, z: 0.39 },
+    armUpperFlexR, armLowerFlexR, { x: -0.92, y: 0, z: 0.39 },
     RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, RAGDOLL.elbowMotorDamping, -1, true,
   );
   const legL = buildLimb(
     pelvis, { x: rest.hipHalf, y: -rest.hipDrop, z: 0 },
     rest.thigh, rest.shin, RAGDOLL.thighRadius, RAGDOLL.shinRadius, 9.0, 4.5,
-    legUpperFlex, legLowerFlex, { x: 1, y: 0, z: 0 },
+    legUpperFlexL, legLowerFlexL, { x: 1, y: 0, z: 0 },
     RAGDOLL.minKneeFlex, RAGDOLL.maxKneeFlex, RAGDOLL.kneeMotorDamping, 1, false,
   );
   const legR = buildLimb(
     pelvis, { x: -rest.hipHalf, y: -rest.hipDrop, z: 0 },
     rest.thigh, rest.shin, RAGDOLL.thighRadius, RAGDOLL.shinRadius, 9.0, 4.5,
-    legUpperFlex, legLowerFlex, { x: 1, y: 0, z: 0 },
+    legUpperFlexR, legLowerFlexR, { x: 1, y: 0, z: 0 },
     RAGDOLL.minKneeFlex, RAGDOLL.maxKneeFlex, RAGDOLL.kneeMotorDamping, -1, false,
   );
+
+  if (impactSweep) {
+    chestBody.setLinvel({ x: v0x * 0.55, y: v0y * 0.62, z: v0z * 0.55 }, true);
+    headBody.setLinvel({ x: v0x * 0.42, y: v0y * 0.48, z: v0z * 0.42 }, true);
+    armL.upper.setLinvel({ x: v0x * 0.5 + sideAxis.x * 1.8, y: v0y * 0.65 + 1.0, z: v0z * 0.5 + sideAxis.z * 1.8 }, true);
+    armR.upper.setLinvel({ x: v0x * 0.5 - sideAxis.x * 1.8, y: v0y * 0.65 + 0.4, z: v0z * 0.5 - sideAxis.z * 1.8 }, true);
+    legL.upper.setLinvel({ x: v0x * 1.24, y: v0y + 1.5, z: v0z * 1.24 }, true);
+    legR.upper.setLinvel({ x: v0x * 1.18, y: v0y + 0.9, z: v0z * 1.18 }, true);
+    legL.lower.setLinvel({ x: v0x * 1.32, y: v0y + 2.0, z: v0z * 1.32 }, true);
+    legR.lower.setLinvel({ x: v0x * 1.24, y: v0y + 1.3, z: v0z * 1.24 }, true);
+  } else if (rd.ejected && !settledInit) {
+    const alv = armL.lower.linvel();
+    const arv = armR.lower.linvel();
+    const llv = legL.lower.linvel();
+    const lrv = legR.lower.linvel();
+    armL.lower.setLinvel({ x: alv.x + sideAxis.x * 2.1 * asym, y: alv.y + 1.4, z: alv.z + sideAxis.z * 2.1 * asym }, true);
+    armR.lower.setLinvel({ x: arv.x - sideAxis.x * 1.8 * asym, y: arv.y - 0.8, z: arv.z - sideAxis.z * 1.8 * asym }, true);
+    legL.lower.setLinvel({ x: llv.x, y: llv.y - 1.3, z: llv.z }, true);
+    legR.lower.setLinvel({ x: lrv.x, y: lrv.y + 0.8, z: lrv.z }, true);
+  }
 
   let floorCollider: RapierCollider | null = null;
   const wallColliders: RapierCollider[] = [];

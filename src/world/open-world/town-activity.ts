@@ -13,6 +13,8 @@ import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
 import { createTrafficDrivers } from './traffic-drivers.ts';
+import type { Physics } from '../../../sim/physics.ts';
+import type { GroundProbe } from '../../character/foot-plant.ts';
 import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
@@ -54,7 +56,7 @@ export interface TownActivity {
   readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   setDaylight(day: number): void;
   step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
-  draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void): void;
+  draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void, ground?: GroundProbe, physics?: Physics | null): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   shootTraffic(origin: Vec3, dir: Vec3, maxDist: number, damage: number, pedestrianLimit?: number): { readonly index: number; readonly x: number; readonly y: number; readonly z: number; readonly pedestrian?: boolean; readonly destroyed: boolean } | null;
@@ -131,10 +133,10 @@ export function buildTownActivity(
         }
       }
     },
-    draw(x, z, detail, seconds, camera, exhaust, visitors) {
+    draw(x, z, detail, seconds, camera, exhaust, visitors, ground, physics) {
       const dt = Math.max(0, Math.min(0.1, seconds - (previousDraw ?? seconds)));
       previousDraw = seconds;
-      walkers.begin(camera, x, z);
+      walkers.begin(camera, x, z, dt, ground ?? null, physics ?? null);
       impacts.begin(seconds);
       visitors?.((person, seed, style, key) => {
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
@@ -148,6 +150,9 @@ export function buildTownActivity(
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         driverPaces[key] = pace;
         const fallen = body && body.down > 0 ? fallShare(body.down, body.fallDuration ?? TOWN.fallSeconds) : 0;
+        person.fall = body && body.down > 0
+          ? { vx: body.vx, vy: body.vy ?? 0, vz: body.vz, spin: (key & 1) === 0 ? 2.4 : -2.4, down: body.down, duration: body.fallDuration ?? TOWN.fallSeconds, groundY: body.groundY ?? 0 }
+          : undefined;
         const reaction = body ? impacts.observe(visitorSlotCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });

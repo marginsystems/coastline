@@ -1,4 +1,5 @@
 import type { CivilianStyle } from './civilian.ts';
+import type { PedestrianFallState } from './pedestrian-ragdoll.ts';
 
 export interface CoastalPose {
   x: number;
@@ -10,6 +11,7 @@ export interface CoastalPose {
   waiting: boolean;
   fallen?: number;
   flinch?: number;
+  fall?: PedestrianFallState;
 }
 
 export type CoastalVisitor = (pose: CoastalPose, seed: number, style: CivilianStyle, key: number) => void;

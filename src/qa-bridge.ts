@@ -425,7 +425,11 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
       const fz = Math.cos(yaw);
       v.driverId = null;
       v.reservedBy = null;
-      placePlayerOnFoot(p, v.car.x + fx * 1.4, v.air.y + 1.15, v.car.z + fz * 1.4, yaw, false);
+      v.car.vx *= 0.12;
+      v.car.vz *= 0.12;
+      v.car.speed *= 0.12;
+      v.car.forwardSpeed *= 0.12;
+      placePlayerOnFoot(p, v.car.x + fx * 1.6, v.air.y + 1.15, v.car.z + fz * 1.6, yaw, false);
       launchPlayerRagdoll(p, fx * speed, 3.8, fz * speed, 3.2);
       if (p.ragdoll) {
         p.ragdoll.ejected = true;
@@ -444,6 +448,92 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
     },
     listWalkers(limit = 16) {
       return livingCity.collectWalkers().slice(0, limit).map((w) => ({ x: w.x, z: w.z }));
+    },
+    triggerPedestrianHit(speed = 15, x = -2.2, z = 148) {
+      const v = activeVehicle();
+      const act = livingCity.activity.sim.active;
+      let chosen = null;
+      for (const agent of act.values()) {
+        if (!agent.inVehicle && agent.phase !== 'at-home' && agent.phase !== 'at-work' && agent.phase !== 'sleeping') {
+          chosen = agent;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (const agent of act.values()) {
+          if (!agent.inVehicle) {
+            chosen = agent;
+            break;
+          }
+        }
+      }
+      if (!chosen || !v || speed < 2.2) return null;
+      const savedChosen = { inVehicle: chosen.inVehicle, phase: chosen.phase, x: chosen.x, z: chosen.z, yaw: chosen.yaw };
+      const savedCar = {
+        x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw,
+        vx: v.car.vx, vz: v.car.vz, speed: v.car.speed, forwardSpeed: v.car.forwardSpeed,
+        prevCar: state.prevCar,
+      };
+      chosen.inVehicle = false;
+      chosen.phase = 'walking-to-lunch';
+      chosen.x = x;
+      chosen.z = z;
+      chosen.yaw = Math.PI * 0.5;
+      const yaw = 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      placeCar(v.car, v.air, x, z - 2.4, yaw);
+      v.air.y = sim.world.groundAt(x, z - 2.4);
+      v.car.vx = fx * speed;
+      v.car.vz = fz * speed;
+      v.car.speed = speed;
+      v.car.forwardSpeed = speed;
+      state.prevCar = { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll };
+      const hit = livingCity.activity.bumpWalkers(x, z - 0.55, fx * speed, fz * speed, yaw, speed, 540);
+      if (!hit) {
+        chosen.inVehicle = savedChosen.inVehicle;
+        chosen.phase = savedChosen.phase;
+        chosen.x = savedChosen.x;
+        chosen.z = savedChosen.z;
+        chosen.yaw = savedChosen.yaw;
+        placeCar(v.car, v.air, savedCar.x, savedCar.z, savedCar.yaw);
+        v.air.y = savedCar.y;
+        v.car.vx = savedCar.vx;
+        v.car.vz = savedCar.vz;
+        v.car.speed = savedCar.speed;
+        v.car.forwardSpeed = savedCar.forwardSpeed;
+        state.prevCar = savedCar.prevCar;
+        return {
+          hit: false,
+          citizenId: null,
+          x,
+          y: sim.world.groundAt(x, z),
+          z,
+        };
+      }
+      const struck = act.get(hit.citizenId);
+      const hx = struck ? struck.x : x;
+      const hz = struck ? struck.z : z;
+      return {
+        hit: true,
+        citizenId: hit.citizenId,
+        x: hx,
+        y: sim.world.groundAt(hx, hz),
+        z: hz,
+      };
+    },
+    findWalkerNear(refX: number, refZ: number) {
+      let best: { readonly x: number; readonly y: number; readonly z: number; readonly fallen: number; readonly down: number } | null = null;
+      let bestD2 = Infinity;
+      livingCity.offerWalkers((pose, _seed, style) => {
+        if (style === 'driver') return;
+        const d2 = (pose.x - refX) ** 2 + (pose.z - refZ) ** 2;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = { x: pose.x, y: pose.y, z: pose.z, fallen: pose.fallen ?? 0, down: pose.fall?.down ?? 0 };
+        }
+      }, refX, refZ);
+      return best;
     },
     boardStreetVehicle(kind: 'sedan' | 'cruiser') {
       const human = sim.primaryHuman();

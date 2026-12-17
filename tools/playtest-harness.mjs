@@ -474,24 +474,53 @@ async function main() {
     }
 
     if (runScenario('ragdoll')) {
-      console.log('\n[Scenario 6] Player Ejection Ragdoll Frame Strip');
-      await cdp.eval(`window.__coastlineQA.selectHeroVehicle('coupe')`);
-      await cdp.eval(`window.__coastlineQA.placeVehicle(2, 150, 0, 26)`);
+      console.log('\n[Scenario 6] Player Ejection & Pedestrian Hit Ragdoll Frame Strips');
+      await cdp.eval(`window.__coastlineQA.setTimeOfDay(14.5)`);
+      await cdp.eval(`window.__coastlineQA.seatPlayerInActiveVehicle(); window.__coastlineQA.selectHeroVehicle('coupe')`);
+      await cdp.eval(`window.__coastlineQA.placeVehicle(-2.2, 150, 0, 26)`);
       await sleep(250);
-      await cdp.eval(`window.__coastlineQA.triggerEjection(22)`);
+      await cdp.eval(`window.__coastlineQA.triggerEjection(20)`);
       const frames = [];
-      for (const [idx, waitMs] of [[1, 140], [2, 220], [3, 300], [4, 520]]) {
+      for (const [idx, waitMs] of [[1, 180], [2, 340], [3, 520], [4, 720]]) {
         await sleep(waitMs);
         const s = await cdp.eval(`window.__coastlineQA.snapshot()`);
         const p = s.player;
-        await cdp.eval(`window.__coastlineQA.setCamera({ x: ${p.x + 3.6}, y: ${Math.max(0.9, p.y + 1.1)}, z: ${p.z + 1.2} }, { x: ${p.x}, y: ${Math.max(0.4, p.y + 0.55)}, z: ${p.z} })`);
+        await cdp.eval(`window.__coastlineQA.setCamera({ x: ${p.x + 3.6}, y: ${Math.max(1.35, p.y + 1.55)}, z: ${p.z + 1.2} }, { x: ${p.x}, y: ${Math.max(0.28, p.y + 0.35)}, z: ${p.z} })`);
         await sleep(60);
         await cdp.shot(resolve(outDir, `06-ragdoll-player-${idx}.png`));
         frames.push({ idx, y: p.y, grounded: p.grounded, hipsY: s.feet.hipsY, headY: s.feet.headY, speed: Math.hypot(p.vx, p.vz) });
       }
       await cdp.eval(`window.__coastlineQA.clearCamera()`);
-      report.scenarios.ragdoll = { frames };
-      recordCheck('Player ragdoll frames captured', frames.length === 4, JSON.stringify(frames.map((f) => `y=${f.y.toFixed(2)}/g=${f.grounded}`)));
+      await sleep(200);
+      await cdp.eval(`window.__coastlineQA.seatPlayerInActiveVehicle(); window.__coastlineQA.placeVehicle(-2.2, 145, 0, 0)`);
+      await sleep(300);
+      const pedHit = await cdp.eval(`window.__coastlineQA.triggerPedestrianHit(15, -2.2, 152)`);
+      const pedFrames = [];
+      if (pedHit?.hit) {
+        let trackX = pedHit.x, trackZ = pedHit.z;
+        for (const [idx, waitMs] of [[1, 90], [2, 200], [3, 350], [4, 520]]) {
+          await sleep(waitMs);
+          const pos = await cdp.eval(`window.__coastlineQA.findWalkerNear(${trackX}, ${trackZ + (idx <= 2 ? 1.5 : 0.2)})`);
+          if (pos && Math.hypot(pos.x - trackX, pos.z - trackZ) < 6.5) { trackX = pos.x; trackZ = pos.z; }
+          const py = pos?.y ?? pedHit.y;
+          await cdp.eval(`window.__coastlineQA.setCamera({ x: ${trackX + 3.8}, y: ${py + 1.75}, z: ${trackZ + 1.4} }, { x: ${trackX}, y: ${py + 0.45}, z: ${trackZ} })`);
+          await sleep(50);
+          await cdp.shot(resolve(outDir, `06-ragdoll-ped-${idx}.png`));
+          pedFrames.push({
+            idx, x: trackX, y: py, z: trackZ,
+            fallen: pos?.fallen ?? 0, down: pos?.down ?? 0,
+            moved: Math.hypot(trackX - pedHit.x, trackZ - pedHit.z),
+          });
+        }
+        await cdp.eval(`window.__coastlineQA.clearCamera()`);
+      }
+      report.scenarios.ragdoll = { frames, pedHit, pedFrames };
+      const minHips = frames.length ? Math.min(...frames.map((f) => typeof f.hipsY === 'number' ? f.hipsY : Infinity)) : Infinity;
+      const groundedLow = frames.some((f) => f.grounded && typeof f.hipsY === 'number' && f.hipsY < 0.42);
+      const finalGrounded = Boolean(frames.at(-1)?.grounded);
+      const pedFell = pedFrames.some((f) => f.fallen > 0.3 || f.down > 0);
+      const pedMoved = pedFrames.some((f) => f.moved > 1.0);
+      recordCheck('Player & pedestrian ragdoll frames captured (grounded impact and recovery)', frames.length === 4 && pedFrames.length === 4 && groundedLow && finalGrounded && pedFell && pedMoved, `minHips=${minHips.toFixed(2)}, finalGrounded=${finalGrounded}, pedFell=${pedFell}, pedMoved=${pedMoved}, player=${JSON.stringify(frames.map((f) => `hips=${f.hipsY?.toFixed(2)}/head=${f.headY?.toFixed(2)}/g=${f.grounded}`))}, ped=${JSON.stringify(pedFrames.map((f) => `f=${f.fallen.toFixed(2)}/m=${f.moved.toFixed(1)}`))}`);
     }
 
     if (runScenario('damage')) {

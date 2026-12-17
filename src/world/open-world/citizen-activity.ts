@@ -537,10 +537,12 @@ export function buildCitizenActivity(
             poseScratch.x = fall.x; poseScratch.y = Math.max(floorY, fall.y); poseScratch.z = fall.z;
             poseScratch.yaw = fall.yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false;
             poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
+            poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: floorY };
             offer(poseScratch, seed, 'street', slotKey);
           } else {
             poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
             poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+            poseScratch.fall = undefined;
             offer(poseScratch, seed, role, slotKey);
           }
           return;
@@ -553,9 +555,11 @@ export function buildCitizenActivity(
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
           poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
+          poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: walkerGroundY(fall.x, fall.z) };
         } else {
           poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
           poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+          poseScratch.fall = undefined;
         }
         offer(poseScratch, seed, 'street', slotKey);
       };
@@ -579,9 +583,11 @@ export function buildCitizenActivity(
           poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
           poseScratch.yaw = fall.yaw; poseScratch.stride = ev.stride; poseScratch.walking = false; poseScratch.waiting = false;
           poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
+          poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: walkerGroundY(fall.x, fall.z) };
         } else {
           poseScratch.x = ev.x; poseScratch.y = walkerGroundY(ev.x, ev.z); poseScratch.z = ev.z;
           poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
+          poseScratch.fall = undefined;
         }
         offer(poseScratch, ev.seed, 'street', evBase + evIdx);
         evIdx++;

@@ -68,6 +68,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   const hipsRestQ = hipsBone ? hipsBone.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootRestInv) : new THREE.Quaternion();
   const neckRestQ = neckBone ? neckBone.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootRestInv) : new THREE.Quaternion();
   const headRestQ = headBone ? headBone.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootRestInv) : new THREE.Quaternion();
+  const spineRestLocalQ = spines.map((b) => b.quaternion.clone());
 
   const rest: RestMetrics = hipsBone && chestBone && headBone
     ? measureRestMetrics(hipsBone, chestBone, headBone, arms, legs)
@@ -113,15 +114,18 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   const vBendAxis = new THREE.Vector3();
   const mat = new THREE.Matrix4();
   const qPelvis = new THREE.Quaternion();
+  const qChest = new THREE.Quaternion();
   const qParent = new THREE.Quaternion();
   const qTarget = new THREE.Quaternion();
   const qCurr = new THREE.Quaternion();
   const qInv = new THREE.Quaternion();
   const qSpin = new THREE.Quaternion();
-  const localHipAxisL = new THREE.Vector3(0.16, -0.76, 0.62).normalize();
-  const localHipAxisR = new THREE.Vector3(-0.16, -0.76, 0.62).normalize();
-  const localShoulderAxisL = new THREE.Vector3(0.58, -0.30, 0.68).normalize();
-  const localShoulderAxisR = new THREE.Vector3(-0.58, -0.30, 0.68).normalize();
+  const chestSide = new THREE.Vector3();
+  const blendSide = new THREE.Vector3();
+  const localHipAxisL = new THREE.Vector3(0.14, -0.92, 0.36).normalize();
+  const localHipAxisR = new THREE.Vector3(-0.14, -0.92, 0.36).normalize();
+  const localShoulderAxisL = new THREE.Vector3(0.62, -0.68, 0.38).normalize();
+  const localShoulderAxisR = new THREE.Vector3(-0.62, -0.68, 0.38).normalize();
   const localUp = new THREE.Vector3(0, 1, 0);
   const localDown = new THREE.Vector3(0, -1, 0);
   const localLeft = new THREE.Vector3(1, 0, 0);
@@ -282,28 +286,34 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     syncIgnoredVehicle(curRig.physics, rd);
     if (curRig.ownedWorld) syncStandaloneColliders(curRig, p, rd);
 
-    const grounded = p.grounded;
-    const linDamp = grounded ? RAGDOLL.linearDampingGround : RAGDOLL.linearDampingAir;
-    const angDamp = grounded ? RAGDOLL.angularDampingGround : RAGDOLL.angularDampingAir;
+    const pt = curRig.pelvis.translation();
+    const plv = curRig.pelvis.linvel();
+    const simFloor = probeRagdollGround(latestGround, pt.x, Math.max(p.y, pt.y), pt.z, p.y);
+    const bodyGrounded = p.grounded || pt.y <= simFloor + 0.36;
+    const linDamp = bodyGrounded ? RAGDOLL.linearDampingGround : RAGDOLL.linearDampingAir;
+    const angDamp = bodyGrounded ? RAGDOLL.angularDampingGround : RAGDOLL.angularDampingAir;
     for (const b of curRig.all) {
       b.setLinearDamping(linDamp);
       b.setAngularDamping(angDamp);
     }
 
-    const pt = curRig.pelvis.translation();
-    const plv = curRig.pelvis.linvel();
-    const simFloor = probeRagdollGround(latestGround, p.x, p.y, p.z, p.y);
-    const targetPelvisY = Math.max(p.y + RAGDOLL.pelvisRadius + 0.03, simFloor + RAGDOLL.pelvisRadius + 0.03);
     const dx = p.x - pt.x;
-    const dy = targetPelvisY - pt.y;
     const dz = p.z - pt.z;
-    const followRate = grounded ? RAGDOLL.pelvisFollowGround : RAGDOLL.pelvisFollowAir;
-    const vertScale = dy < 0 && !curRig.ownedWorld ? 0.25 : 0.72;
+    const targetPelvisY = Math.max(p.y + RAGDOLL.pelvisRadius, simFloor + RAGDOLL.pelvisRadius);
+    const dy = targetPelvisY - pt.y;
+    const followRate = p.grounded ? RAGDOLL.pelvisFollowGround : RAGDOLL.pelvisFollowAir;
     const pelvisMass = curRig.pelvis.mass();
-    const dvx = dx * followRate + (p.vx - plv.x) * (grounded ? 6.5 : 3.2);
-    const dvy = dy * followRate * vertScale + (p.vy - plv.y) * (grounded ? 4.5 : 2.2);
-    const dvz = dz * followRate + (p.vz - plv.z) * (grounded ? 6.5 : 3.2);
-    const maxCorr = pelvisMass * 14 * subDt;
+    const velCoupling = p.grounded ? 1.4 : 0.85;
+    const dvx = dx * followRate + (p.vx - plv.x) * velCoupling;
+    const dvz = dz * followRate + (p.vz - plv.z) * velCoupling;
+    let dvy = 0;
+    if (p.grounded) {
+      if (pt.y < simFloor + 0.08) dvy = (simFloor + RAGDOLL.pelvisRadius - pt.y) * 14;
+    } else {
+      const vertScale = dy < 0 && !curRig.ownedWorld ? 0.08 : 0.22;
+      dvy = dy * followRate * vertScale + (p.vy - plv.y) * 0.7;
+    }
+    const maxCorr = pelvisMass * 12 * subDt;
     curRig.pelvis.applyImpulse(
       {
         x: clamp(dvx * pelvisMass * subDt, -maxCorr, maxCorr),
@@ -313,12 +323,12 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       true,
     );
 
-    const driftY = dy < 0 && !curRig.ownedWorld ? 0 : -dy;
+    const driftY = p.grounded || (dy < 0 && !curRig.ownedWorld) ? 0 : -dy;
     const driftLen = Math.hypot(-dx, driftY, -dz);
     if (driftLen > RAGDOLL.maxPelvisDrift) {
       const pull = (driftLen - RAGDOLL.maxPelvisDrift) / driftLen;
       const sx = dx * pull;
-      const sy = (dy < 0 && !curRig.ownedWorld ? 0 : dy) * pull;
+      const sy = (p.grounded ? (pt.y < simFloor + 0.06 ? simFloor + RAGDOLL.pelvisRadius - pt.y : 0) : (dy < 0 && !curRig.ownedWorld ? 0 : dy)) * pull;
       const sz = dz * pull;
       for (const b of curRig.all) {
         const bt = b.translation();
@@ -326,35 +336,17 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       }
     }
 
-    const hipStiff = grounded ? 2.5 : 36;
-    const hipDamp = grounded ? 0.8 : 4.4;
-    const hipCone = grounded ? 1.4 : RAGDOLL.maxHipCone;
-    const hipAxisL = grounded ? localDown : localHipAxisL;
-    const hipAxisR = grounded ? localDown : localHipAxisR;
-    enforceSphericalCone(curRig.pelvis, curRig.chest, localUp, localUp, RAGDOLL.maxSpineBend, RAGDOLL.maxSpineTwist, 34, 4.2, subDt);
-    enforceSphericalCone(curRig.chest, curRig.head, localUp, localUp, RAGDOLL.maxNeckBend, RAGDOLL.maxNeckTwist, 28, 3.6, subDt);
+    const hipStiff = bodyGrounded ? 1.8 : 9.0;
+    const hipDamp = bodyGrounded ? 0.7 : 2.1;
+    const hipCone = bodyGrounded ? 1.45 : RAGDOLL.maxHipCone;
+    const hipAxisL = bodyGrounded ? localDown : localHipAxisL;
+    const hipAxisR = bodyGrounded ? localDown : localHipAxisR;
+    enforceSphericalCone(curRig.pelvis, curRig.chest, localUp, localUp, RAGDOLL.maxSpineBend, RAGDOLL.maxSpineTwist, 18, 2.8, subDt);
+    enforceSphericalCone(curRig.chest, curRig.head, localUp, localUp, RAGDOLL.maxNeckBend, RAGDOLL.maxNeckTwist, 14, 2.4, subDt);
     enforceSphericalCone(curRig.pelvis, curRig.thighL, hipAxisL, localDown, hipCone, RAGDOLL.maxHipTwist, hipStiff, hipDamp, subDt);
     enforceSphericalCone(curRig.pelvis, curRig.thighR, hipAxisR, localDown, hipCone, RAGDOLL.maxHipTwist, hipStiff, hipDamp, subDt);
-    enforceSphericalCone(curRig.chest, curRig.upperArmL, localShoulderAxisL, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, grounded ? 8 : 20, 2.8, subDt);
-    enforceSphericalCone(curRig.chest, curRig.upperArmR, localShoulderAxisR, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, grounded ? 8 : 20, 2.8, subDt);
-
-    if (rd.ejected && !grounded && rd.elapsed < RAGDOLL.braceDuration) {
-      const cr = curRig.chest.rotation();
-      qParent.set(cr.x, cr.y, cr.z, cr.w);
-      const cfwd = tmp.copy(localFwd).applyQuaternion(qParent);
-      const cside = tmp2.copy(localLeft).applyQuaternion(qParent);
-      const ht = curRig.head.translation();
-      const applyBrace = (arm: RapierRigidBody, sideSign: number) => {
-        const at = arm.translation();
-        const gx = ht.x + cfwd.x * 0.24 + cside.x * sideSign * 0.14;
-        const gy = ht.y + cfwd.y * 0.24 + cside.y * sideSign * 0.14;
-        const gz = ht.z + cfwd.z * 0.24 + cside.z * sideSign * 0.14;
-        const k = RAGDOLL.braceImpulse * arm.mass() * subDt;
-        arm.applyImpulse({ x: (gx - at.x) * k, y: (gy - at.y) * k, z: (gz - at.z) * k }, true);
-      };
-      applyBrace(curRig.forearmL, 1);
-      applyBrace(curRig.forearmR, -1);
-    }
+    enforceSphericalCone(curRig.chest, curRig.upperArmL, localShoulderAxisL, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, bodyGrounded ? 2.2 : 7.0, 1.8, subDt);
+    enforceSphericalCone(curRig.chest, curRig.upperArmR, localShoulderAxisR, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, bodyGrounded ? 2.2 : 7.0, 1.8, subDt);
   }
 
   function applyBoneWorld(bone: THREE.Bone, desiredWorld: THREE.Quaternion, weight: number): void {
@@ -474,6 +466,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       chestPos.copy(interpPos[1] ?? chestPos);
       headPos.copy(interpPos[2] ?? headPos);
       qPelvis.copy(interpRot[0] ?? qPelvis);
+      qChest.copy(interpRot[1] ?? qPelvis);
 
       upAxis.copy(chestPos).sub(pelvisPos);
       if (upAxis.lengthSq() > 1e-6) upAxis.normalize();
@@ -486,6 +479,12 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       }
       sideAxis.normalize();
       fwdAxis.crossVectors(sideAxis, upAxis).normalize();
+
+      chestSide.copy(localLeft).applyQuaternion(qChest);
+      chestSide.addScaledVector(upAxis, -chestSide.dot(upAxis));
+      if (chestSide.lengthSq() < 1e-4) chestSide.copy(sideAxis);
+      else chestSide.normalize();
+      if (chestSide.dot(sideAxis) < 0) chestSide.negate();
 
       bodyLocalPoint(3, 0, -rest.upperArm * 0.5, 0, elbowLPos);
       bodyLocalPoint(4, 0, -rest.upperArm * 0.5, 0, elbowRPos);
@@ -502,6 +501,28 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
 
       orientRestBone(hipsBone, hipsRestQ, pelvisPos, chestPos, sideAxis, weight);
 
+      for (let i = 0; i < spines.length; i++) {
+        const bone = spines[i];
+        const restQ = spineRestLocalQ[i];
+        if (!bone || !restQ) continue;
+        if (weight >= 0.999) bone.quaternion.copy(restQ);
+        else bone.quaternion.slerp(restQ, weight);
+        bone.updateMatrixWorld(true);
+      }
+
+      const twistDot = clamp(sideAxis.dot(chestSide), -1, 1);
+      vBendAxis.crossVectors(sideAxis, chestSide);
+      const waistTwist = Math.atan2(vBendAxis.dot(upAxis), twistDot);
+      if (spines.length > 0 && Math.abs(waistTwist) > 0.01) {
+        const twistShare = (clamp(waistTwist, -RAGDOLL.maxSpineTwist, RAGDOLL.maxSpineTwist) * weight) / spines.length;
+        for (const bone of spines) {
+          bone.getWorldQuaternion(qCurr);
+          qSpin.setFromAxisAngle(upAxis, twistShare);
+          qTarget.copy(qSpin).multiply(qCurr);
+          applyBoneWorld(bone, qTarget, 1);
+        }
+      }
+
       vHeadDir.copy(headPos).sub(chestPos);
       if (vHeadDir.lengthSq() > 1e-6) {
         vHeadDir.normalize();
@@ -510,7 +531,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
           vBendAxis.crossVectors(upAxis, vHeadDir);
           if (vBendAxis.lengthSq() > 1e-6) {
             vBendAxis.normalize();
-            const spineArc = Math.min(RAGDOLL.maxSpineBend, headBendAngle * 0.58) * weight;
+            const spineArc = Math.min(RAGDOLL.maxSpineBend, headBendAngle * 0.62) * weight;
             const share = spineArc / spines.length;
             for (const bone of spines) {
               bone.getWorldQuaternion(qCurr);
@@ -520,8 +541,9 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
             }
           }
         }
-        if (neckBone) orientRestBone(neckBone, neckRestQ, chestPos, headPos, sideAxis, weight * 0.65);
-        orientRestBone(headBone, headRestQ, chestPos, headPos, sideAxis, weight);
+        blendSide.copy(chestSide);
+        if (neckBone) orientRestBone(neckBone, neckRestQ, chestPos, headPos, blendSide, weight * 0.65);
+        orientRestBone(headBone, headRestQ, chestPos, headPos, blendSide, weight);
       }
 
       const clampLimbReach = (rootBone: THREE.Bone, l1: number, l2: number, minBend: number, maxBend: number, targetPos: THREE.Vector3) => {
@@ -537,16 +559,21 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         }
       };
 
-      const armPole = (index: number, jointPos: THREE.Vector3) => {
-        const rot = interpRot[index];
-        return poleScratch.copy(localFwd).applyQuaternion(rot ?? qCurr).multiplyScalar(-0.45).add(jointPos);
+      const armPole = (index: number, shoulderBone: THREE.Bone, jointPos: THREE.Vector3, handPos: THREE.Vector3) => {
+        shoulderBone.getWorldPosition(tmp2);
+        const rot = interpRot[index] ?? qCurr;
+        delta.copy(localFwd).applyQuaternion(rot).multiplyScalar(-0.42);
+        tmp3.copy(jointPos).sub(tmp2).addScaledVector(tmp.copy(handPos).sub(tmp2), -0.5);
+        const offLen = tmp3.length();
+        delta.addScaledVector(tmp3, offLen > 0.12 ? 0.35 / offLen : 0.35 / 0.12);
+        return poleScratch.copy(jointPos).add(delta);
       };
 
       if (arms) {
         clampLimbReach(arms.L.upper, rest.upperArm, rest.forearm, RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, handLPos);
         clampLimbReach(arms.R.upper, rest.upperArm, rest.forearm, RAGDOLL.minElbowFlex, RAGDOLL.maxElbowFlex, handRPos);
-        twoBoneIK(arms.L, handLPos, armPole(3, elbowLPos), weight);
-        twoBoneIK(arms.R, handRPos, armPole(4, elbowRPos), weight);
+        twoBoneIK(arms.L, handLPos, armPole(3, arms.L.upper, elbowLPos, handLPos), weight);
+        twoBoneIK(arms.R, handRPos, armPole(4, arms.R.upper, elbowRPos, handRPos), weight);
       }
 
       legs.L.upper.getWorldPosition(vBendAxis);
@@ -555,21 +582,33 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       if (vBendAxis.lengthSq() > 1e-6) vBendAxis.normalize();
       else vBendAxis.copy(sideAxis);
 
-      const legPole = (leg: LimbBones, footPos: THREE.Vector3) => {
+      const legPole = (leg: LimbBones, thighIndex: number, footPos: THREE.Vector3) => {
         clampLimbReach(leg.upper, rest.thigh, rest.shin, RAGDOLL.minKneeFlex, RAGDOLL.maxKneeFlex, footPos);
         leg.upper.getWorldPosition(tmp2);
         tmp3.copy(footPos).sub(tmp2);
         if (tmp3.lengthSq() > 1e-6) {
           tmp3.normalize();
+          const rot = interpRot[thighIndex] ?? qCurr;
+          poleScratch.copy(localFwd).applyQuaternion(rot);
+          poleScratch.addScaledVector(tmp3, -poleScratch.dot(tmp3));
           delta.crossVectors(tmp3, vBendAxis);
           if (delta.lengthSq() > 1e-5) {
-            return poleScratch.copy(tmp2).add(delta.normalize());
+            delta.normalize();
+            const poleLen = poleScratch.length();
+            if (poleLen > 1e-4) {
+              poleScratch.divideScalar(poleLen);
+              const lenFade = clamp((poleLen - 0.01) / 0.14, 0, 1);
+              const blend = clamp((poleScratch.dot(delta) - 0.05) / 0.35, 0, 1) * lenFade * 0.65;
+              poleScratch.lerp(delta, 1 - blend).normalize();
+              return poleScratch.add(tmp2);
+            }
+            return poleScratch.copy(tmp2).add(delta);
           }
         }
         return poleScratch.copy(tmp2).add(fwdAxis);
       };
-      twoBoneIK(legs.L, footLPos, legPole(legs.L, footLPos), weight);
-      twoBoneIK(legs.R, footRPos, legPole(legs.R, footRPos), weight);
+      twoBoneIK(legs.L, footLPos, legPole(legs.L, 7, footLPos), weight);
+      twoBoneIK(legs.R, footRPos, legPole(legs.R, 8, footRPos), weight);
 
       for (const side of ['L', 'R'] as const) {
         const toe = toes[side];

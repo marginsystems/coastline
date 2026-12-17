@@ -7,9 +7,12 @@ import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import type { CoastalPose } from './coastal-people.ts';
+import type { Physics } from '../../../sim/physics.ts';
+import type { GroundProbe } from '../../character/foot-plant.ts';
 import { CABIN } from '../../character/cabin-pose.ts';
 import { pedestrianMaterial } from './pedestrian-material.ts';
 import { buildPedestrianGeometry } from './pedestrian-mesh.ts';
+import { PED_RAGDOLL, type PedestrianFallState } from './pedestrian-ragdoll.ts';
 import { crowdSampler, GAIT } from './town-gait.ts';
 
 const PEOPLE = {
@@ -65,6 +68,9 @@ interface QueuedPed extends CoastalPose {
   placeZ: number;
   wantNear: boolean;
   useCrowd: boolean;
+  allowRagdoll: boolean;
+  hasFall: boolean;
+  fallData: { vx: number; vy: number; vz: number; spin: number; down: number; duration: number; groundY: number };
 }
 
 function contactTexture(): THREE.DataTexture {
@@ -187,6 +193,9 @@ export function buildPedestrianView(capacity: number) {
   const queued: QueuedPed[] = [];
   const nearCandidates: number[] = [];
   let queuedCount = 0;
+  let frameDt = 1 / 60;
+  let frameGround: GroundProbe | null = null;
+  let framePhysics: Physics | null = null;
 
   const update = (attribute: THREE.InstancedBufferAttribute, count: number): void => {
     attribute.clearUpdateRanges();
@@ -201,12 +210,15 @@ export function buildPedestrianView(capacity: number) {
 
   return {
     objects,
-    begin(camera: THREE.Camera, x: number, z: number) {
+    begin(camera: THREE.Camera, x: number, z: number, dt = 1 / 60, ground: GroundProbe | null = null, physics: Physics | null = null) {
       contactFade.follow(x, z);
       frustum.setFromProjectionMatrix(cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       crowd?.begin();
       far.mesh.count = shadow.count = 0;
       queuedCount = 0;
+      frameDt = dt;
+      frameGround = ground;
+      framePhysics = physics;
     },
     add(ped: CoastalPose, seed: number, time: number, pace: number, fallen: number, style: CivilianStyle, distanceSquared: number, detail: number, flinch = 0) {
       if (queuedCount >= capacity) return;
@@ -231,7 +243,9 @@ export function buildPedestrianView(capacity: number) {
           x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false,
           seed: 0, packed: 0, time: 0, pace: 0, fallen: 0, style: 'street',
           distanceSquared: 0, distance: 0, flinch: 0, stature: 1, shoulders: 1, depth: 1,
-          elevation: 0, placeX: 0, placeZ: 0, wantNear: false, useCrowd: false,
+          elevation: 0, placeX: 0, placeZ: 0, wantNear: false, useCrowd: false, allowRagdoll: false,
+          hasFall: false,
+          fallData: { vx: 0, vy: 0, vz: 0, spin: 0, down: 0, duration: 0, groundY: 0 },
         };
         queued[queuedCount] = slot;
       }
@@ -259,6 +273,21 @@ export function buildPedestrianView(capacity: number) {
       slot.placeZ = placeZ;
       slot.wantNear = wantNear;
       slot.useCrowd = false;
+      slot.allowRagdoll = false;
+      if (ped.fall && ped.fall.down > 0) {
+        slot.hasFall = true;
+        slot.fallData.vx = ped.fall.vx;
+        slot.fallData.vy = ped.fall.vy;
+        slot.fallData.vz = ped.fall.vz;
+        slot.fallData.spin = ped.fall.spin;
+        slot.fallData.down = ped.fall.down;
+        slot.fallData.duration = ped.fall.duration;
+        slot.fallData.groundY = ped.fall.groundY;
+        slot.fall = slot.fallData;
+      } else {
+        slot.hasFall = false;
+        slot.fall = undefined;
+      }
       queuedCount++;
     },
     finish() {
@@ -267,11 +296,16 @@ export function buildPedestrianView(capacity: number) {
         for (let i = 0; i < queuedCount; i++) {
           if (queued[i]?.wantNear) nearCandidates.push(i);
         }
+        const priorityOf = (idx: number): number => {
+          const q = queued[idx];
+          if (!q) return Infinity;
+          return q.hasFall ? q.distanceSquared - 1e7 : q.distanceSquared;
+        };
         for (let i = 1; i < nearCandidates.length; i++) {
           const key = nearCandidates[i] ?? 0;
-          const keyDist = queued[key]?.distanceSquared ?? 0;
+          const keyPri = priorityOf(key);
           let j = i - 1;
-          while (j >= 0 && (queued[nearCandidates[j] ?? 0]?.distanceSquared ?? 0) > keyDist) {
+          while (j >= 0 && priorityOf(nearCandidates[j] ?? 0) > keyPri) {
             nearCandidates[j + 1] = nearCandidates[j] ?? 0;
             j--;
           }
@@ -279,6 +313,7 @@ export function buildPedestrianView(capacity: number) {
         }
         let usedTotal = 0;
         let usedDrivers = 0;
+        let activeRagdolls = 0;
         for (let i = 0; i < nearCandidates.length; i++) {
           if (usedTotal >= PEOPLE.maxNearSkinned) break;
           const slot = queued[nearCandidates[i] ?? 0];
@@ -288,6 +323,10 @@ export function buildPedestrianView(capacity: number) {
             usedDrivers++;
           }
           slot.useCrowd = true;
+          if (slot.hasFall && activeRagdolls < PED_RAGDOLL.maxActive) {
+            slot.allowRagdoll = true;
+            activeRagdolls++;
+          }
           usedTotal++;
         }
       }
@@ -297,7 +336,10 @@ export function buildPedestrianView(capacity: number) {
         if (!entry) continue;
         const driving = entry.style === 'driver';
         if (entry.useCrowd && crowd) {
-          crowd.next(entry.packed).pose(entry, entry.packed, entry.style, entry.time, entry.pace, entry.fallen, entry.distance, entry.stature, entry.flinch);
+          crowd.next(entry.packed).pose(
+            entry, entry.packed, entry.style, entry.time, entry.pace, entry.fallen, entry.distance, entry.stature, entry.flinch,
+            frameDt, frameGround, framePhysics, entry.allowRagdoll,
+          );
         } else if (far.mesh.count < capacity) {
           const beach = entry.style === 'seated' || entry.style === 'beach';
           const seated = entry.style === 'seated' || driving;
