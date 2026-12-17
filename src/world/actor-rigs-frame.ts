@@ -174,6 +174,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
       obstacle,
+      physics: world.phys,
       wetness: wetnessFor(h === primary ? args.presented : h.player, h === primary),
     });
   }
@@ -207,6 +208,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: 0,
       ground: args.groundProbe,
       obstacle,
+      physics: world.phys,
       wetness: wetnessFor(b.player, false),
       skipFootIk: distantRig(b.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(b.player),
@@ -232,6 +234,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       steerAngle: remote.steer,
       ground: args.groundProbe,
       obstacle,
+      physics: world.phys,
       wetness: wetnessFor(remote.player, false),
       skipFootIk: distantRig(remote.player, args.focusX, args.focusZ),
       culled: args.rigVisibility.isCulled(remote.player),

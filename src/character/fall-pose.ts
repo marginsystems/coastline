@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { smoothstep } from '../../sim/math.ts';
+import type { Physics } from '../../sim/physics.ts';
 import type { PlayerState, RagdollState } from '../../sim/player.ts';
 import type { GroundProbe } from './foot-plant.ts';
 import type { ArmsBySide } from './ik.ts';
@@ -17,9 +18,14 @@ export function recoveryWeight(p: PlayerState, rd: RagdollState) {
     ? 1 - smoothstep(0, span, rd.timer) : 0;
 }
 
-export function createFallPose(model: THREE.Object3D, arms: ArmsBySide | null) {
+export interface FallPoseController {
+  (root: THREE.Object3D, p: PlayerState, ground: GroundProbe | null, dt: number, obstacle?: ObstacleProbe | null, physics?: Physics | null): void;
+  dispose(): void;
+}
+
+export function createFallPose(model: THREE.Object3D, arms: ArmsBySide | null): FallPoseController {
   const sim = createRagdollPhysics(model, arms);
-  return (root: THREE.Object3D, p: PlayerState, ground: GroundProbe | null, dt: number, obstacle: ObstacleProbe | null = null) => {
+  const fn = ((root: THREE.Object3D, p: PlayerState, ground: GroundProbe | null, dt: number, obstacle: ObstacleProbe | null = null, physics: Physics | null = null) => {
     const rd = p.ragdoll;
     if (!rd) {
       sim.reset();
@@ -27,6 +33,8 @@ export function createFallPose(model: THREE.Object3D, arms: ArmsBySide | null) {
     }
     const weight = 1 - recoveryWeight(p, rd);
     if (weight <= 0.001) return;
-    sim.step(root, p, rd, weight, ground, obstacle, dt);
-  };
+    sim.step(root, p, rd, weight, ground, obstacle, dt, physics);
+  }) as FallPoseController;
+  fn.dispose = () => sim.dispose();
+  return fn;
 }

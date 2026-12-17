@@ -271,7 +271,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
           dt, player: p, weapon: walking ? activeWeapon(officer.inv)?.id ?? null : null, activeHeal: null,
           hammerActive: false, hammerSwing: 0, openingChest: false, consuming: false, ads: officer.aiming,
           reloading: officer.inv.reloading > 0, reloadProgress: officer.inv.reloadTotal > 0 ? 1 - officer.inv.reloading / officer.inv.reloadTotal : 0,
-          steerAngle: 0, ground, vehicle: unit.car, passenger: officer.side < 0,
+          steerAngle: 0, ground, vehicle: unit.car, passenger: officer.side < 0, physics: sim.world.phys,
         });
       }
     }

@@ -615,6 +615,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         const h = humans.get(v.driverId);
         if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; resetManualTransient(h.manualDrive); }
       }
+      world.phys?.stepDynamic(DT);
       return events;
     },
     hash() {

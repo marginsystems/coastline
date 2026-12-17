@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three';
 import { MOVE, createPlayerState } from '../../sim/player.ts';
 import { wrapAngle } from '../../sim/math.ts';
@@ -327,6 +328,7 @@ test('jump and crouch keep head movement continuous relative to the moving capsu
 });
 
 test('a fall across the curb keeps the head, clothing and limbs above both surfaces', async () => {
+  await RAPIER.init();
   const { rig, player, frame } = await character();
   player.grounded = true;
   const point = new THREE.Vector3();

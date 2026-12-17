@@ -10,6 +10,7 @@ import { selectDeathClip, selectLandingSpec, selectVaultClip, type LandingSpec }
 import { createLivingPose } from './living-pose.ts';
 import { createFallPose, recoveryWeight } from './fall-pose.ts';
 import type { ObstacleProbe } from './ragdoll-physics.ts';
+import type { Physics } from '../../sim/physics.ts';
 import { createBenchPose } from './bench-pose.ts';
 import { createBedTransfer, RECOVERY } from './bed-transfer.ts';
 import { WARD } from '../../sim/world/hospital.ts';
@@ -61,10 +62,8 @@ export interface CharacterUpdateContext {
   readonly waterline?: number | undefined;
   readonly ground: GroundProbe | null;
   readonly obstacle?: ObstacleProbe | null;
-  readonly wetness?: number;
-  readonly skipFootIk?: boolean;
-  readonly useReportedMotion?: boolean;
-  readonly culled?: boolean;
+  readonly physics?: Physics | null;
+  readonly wetness?: number; readonly skipFootIk?: boolean; readonly useReportedMotion?: boolean; readonly culled?: boolean;
 }
 
 const approach = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
@@ -725,7 +724,7 @@ export class CharacterRig {
       this.cabin(mode, ctx.vehicle, this.bones.hips, this.bones.arms, steerAngle, ground, ctx.passenger);
     }
 
-    this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null);
+    this.fall(this.root, player, ground, simDt, ctx.obstacle ?? null, ctx.physics ?? null);
     const transfer = mode.kind === 'exiting-vehicle' || (mode.kind === 'entering-vehicle' && mode.phase === 'board');
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!lowPose) {
@@ -755,6 +754,7 @@ export class CharacterRig {
 
   dispose(scene: THREE.Scene): void {
     this.disposed = true;
+    this.fall.dispose();
     scene.remove(this.root);
     this.shadows?.dispose();
     this.handset?.dispose();
