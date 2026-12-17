@@ -268,6 +268,9 @@ export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number
 
 export interface TownCar {
   taken?: boolean;
+  reserved?: boolean;
+  suppressEvict?: boolean;
+  evictPose?: { readonly x: number; readonly z: number; readonly yaw: number };
   structure?: Chassis;
   integrity?: number;
   readonly ambulance?: boolean;
@@ -325,7 +328,7 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
       continue;
     }
     const cruise = road.kind === 'highway' ? TOWN.highwaySpeed : TOWN.vehicleSpeed;
-    let stop = Number.POSITIVE_INFINITY;
+    let stop = car.reserved ? 0 : Number.POSITIVE_INFINITY;
     for (let i = 0; i < crossings.length; i++) {
       const crossing = crossings[i], state = states[i];
       if (crossing?.road !== road || !state || state.phase === 'green') continue;

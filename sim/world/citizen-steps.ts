@@ -1,6 +1,8 @@
 import { M } from '../dmath.ts';
+import { projectRouteProgress } from './citizen-drive.ts';
 import { advanceCitizenMood, type CitizenMemory } from './citizen-mood.ts';
 import { STROLL_ACTIVE_SPAN } from './citizen-parking.ts';
+import { curbSidewalkPoint, drivewayDoorSidePoint } from './citizen-walk-nav.ts';
 import {
   CITIZENS,
   evaluateCitizen,
@@ -138,18 +140,21 @@ export interface WalkEndpoints {
 }
 
 export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKind): WalkEndpoints {
-  const loopStart = profile.leisureLoop.waypoints[0] ?? { x: profile.leisurePark.x, z: profile.leisurePark.z };
+  const homeSide = drivewayDoorSidePoint(profile.homeDrive, profile.homeDoorX, profile.homeDoorZ);
+  const workSide = curbSidewalkPoint(profile.workPark);
+  const leisureSide = curbSidewalkPoint(profile.leisurePark);
+  const loopStart = profile.leisureLoop.waypoints[0] ?? leisureSide;
   switch (phase) {
     case 'walking-to-car':
       return {
         startX: profile.homeDoorX, startZ: profile.homeDoorZ,
-        endX: profile.homeDrive.x, endZ: profile.homeDrive.z,
+        endX: homeSide.x, endZ: homeSide.z,
         doorId: profile.homeDoorId, doorX: profile.homeDoorX, doorZ: profile.homeDoorZ,
         outboundFromDoor: true, avoidBlocks: false,
       };
     case 'walking-home':
       return {
-        startX: profile.homeDrive.x, startZ: profile.homeDrive.z,
+        startX: homeSide.x, startZ: homeSide.z,
         endX: profile.homeDoorX, endZ: profile.homeDoorZ,
         doorId: profile.homeDoorId, doorX: profile.homeDoorX, doorZ: profile.homeDoorZ,
         outboundFromDoor: false, avoidBlocks: false,
@@ -170,7 +175,7 @@ export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKin
       };
     case 'walking-to-work':
       return {
-        startX: profile.workPark.x, startZ: profile.workPark.z,
+        startX: workSide.x, startZ: workSide.z,
         endX: profile.workExitX, endZ: profile.workExitZ,
         doorId: profile.workDoorId, doorX: profile.workExitX, doorZ: profile.workExitZ,
         outboundFromDoor: false, avoidBlocks: true,
@@ -178,13 +183,13 @@ export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKin
     case 'walking-from-work':
       return {
         startX: profile.workExitX, startZ: profile.workExitZ,
-        endX: profile.workPark.x, endZ: profile.workPark.z,
+        endX: workSide.x, endZ: workSide.z,
         doorId: profile.workDoorId, doorX: profile.workExitX, doorZ: profile.workExitZ,
         outboundFromDoor: true, avoidBlocks: true,
       };
     case 'walking-to-leisure':
       return {
-        startX: profile.leisurePark.x, startZ: profile.leisurePark.z,
+        startX: leisureSide.x, startZ: leisureSide.z,
         endX: loopStart.x, endZ: loopStart.z,
         doorId: null, doorX: loopStart.x, doorZ: loopStart.z,
         outboundFromDoor: false, avoidBlocks: true,
@@ -192,7 +197,7 @@ export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKin
     default:
       return {
         startX: loopStart.x, startZ: loopStart.z,
-        endX: profile.leisurePark.x, endZ: profile.leisurePark.z,
+        endX: leisureSide.x, endZ: leisureSide.z,
         doorId: null, doorX: loopStart.x, doorZ: loopStart.z,
         outboundFromDoor: false, avoidBlocks: true,
       };
@@ -310,9 +315,14 @@ export function completeManeuverPhase(
       agent.phase === 'pulling-in' ? 'walking-home'
         : agent.phase === 'parking-at-work' ? 'walking-to-work'
           : 'walking-to-leisure';
+    const exitSpot = agent.phase === 'pulling-in'
+      ? drivewayDoorSidePoint(agent.profile.homeDrive, agent.profile.homeDoorX, agent.profile.homeDoorZ)
+      : curbSidewalkPoint(agent.phase === 'parking-at-work' ? agent.profile.workPark : agent.profile.leisurePark);
     agent.phase = nextPhase;
     agent.inVehicle = false;
     agent.indoor = false;
+    agent.x = exitSpot.x;
+    agent.z = exitSpot.z;
     agent.speed = walkSpeed;
     agent.transitionProgress = 0;
     agent.doorOpened = false;
@@ -328,17 +338,19 @@ export function completeManeuverPhase(
     agent.phase = isWork ? 'driving-home' : 'driving-from-leisure';
     agent.routeId = routeId;
     agent.routeDirection = -1;
-    agent.routeS = route ? route.totalMetres : 0;
+    agent.routeS = route ? projectRouteProgress(route, route.totalMetres, -1, agent.x, agent.z, 0) : 0;
     agent.inVehicle = true;
     agent.indoor = false;
     agent.activityLabel = labelOf(agent.phase);
     return;
   }
   const isLeisure = agent.tripKind === 'leisure' && agent.profile.weekendRouteId !== null;
+  const routeId = isLeisure ? agent.profile.weekendRouteId : agent.profile.commuteRouteId;
+  const route = routeId !== null ? registry.routes[routeId] : undefined;
   agent.phase = isLeisure ? 'driving-leisure' : 'driving-to-work';
-  agent.routeId = isLeisure ? agent.profile.weekendRouteId : agent.profile.commuteRouteId;
+  agent.routeId = routeId;
   agent.routeDirection = 1;
-  agent.routeS = 0;
+  agent.routeS = route ? projectRouteProgress(route, 0, 1, agent.x, agent.z, 0) : 0;
   agent.inVehicle = true;
   agent.indoor = false;
   agent.activityLabel = labelOf(agent.phase);
@@ -354,6 +366,9 @@ export function completeWalkPhase(
     agent.inVehicle = true;
     agent.walking = false;
     agent.transitionProgress = 0;
+    agent.x = agent.profile.homeDrive.x;
+    agent.z = agent.profile.homeDrive.z;
+    agent.yaw = agent.profile.homeDrive.yaw;
     agent.activityLabel = labelOf('backing-out');
     activeVehicleIds.add(agent.id);
     return 'none';

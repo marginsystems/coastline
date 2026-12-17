@@ -1,18 +1,18 @@
 import { strikeCar } from './car.ts';
 import { createChassis, stepChassis } from './chassis.ts';
-import { beginBoarding } from './boarding.ts';
+import { beginBoarding, type BoardingHooks } from './boarding.ts';
 import type { CitizenVehicleBridge, CitizenVehicleCollider, CitizenVehicleImpact } from './citizen-contacts.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
-import type { PlayerState } from './player.ts';
+import type { BoardingOccupant, PlayerState } from './player.ts';
 import { createPatrols } from './patrols.ts';
-import { nearestEnterableVehicle, resolveVehicleContacts, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { driverSeatWorld, nearestEnterableVehicle, resolveVehicleContacts, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
 import type { TownCar } from './world/town.ts';
 
 const FLEET = {
-  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: 5.5, interceptRadius: 3.6, trafficHp: 140, maxPromotedParked: 16,
+  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: VEHICLE_SIM.interceptSpeedLimit, interceptRadius: VEHICLE_SIM.enterRadius, trafficHp: 140, maxPromotedParked: 16,
   labels: {
     coupe: 'Malibu Coupe',
     vantage: 'Solara V12 GT',
@@ -48,13 +48,20 @@ export function createStreetFleet(
   const seenCitizenIds = new Set<number>();
   const live = new Map<Vehicle, StreetSource>();
   const promotedParked: { readonly vehicle: Vehicle; readonly citizenId: number }[] = [];
+  const pendingHijacks = new Map<number, {
+    readonly vehicle: Vehicle;
+    readonly source: StreetSource;
+    promoted: boolean;
+    completed: boolean;
+    readonly unoccupied?: boolean;
+  }>();
   const fleet: Vehicle[] = [];
 
   function syncCitizen(collider: CitizenVehicleCollider) {
     if (collider.wrecked) return;
     seenCitizenIds.add(collider.id);
     let v = citizenVehicles.get(collider.id);
-    if (!v || (collider.paint !== undefined && v.livery !== collider.paint)) {
+    if (!v || (v.reservedBy === null && collider.paint !== undefined && v.livery !== collider.paint)) {
       const id = collider.id >= 0 ? FLEET.citizenId + collider.id : FLEET.drivewayId + (-1000 - collider.id);
       const spec = { kind: 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
       const template = v ?? spawnVehicles([spec], world)[0];
@@ -123,8 +130,16 @@ export function createStreetFleet(
         for (const collider of citizenBridge.colliders) syncCitizen(collider);
       }
     }
+    for (const pending of pendingHijacks.values()) {
+      if (!pending.promoted && !fleet.includes(pending.vehicle)) {
+        fleet.push(pending.vehicle);
+      }
+    }
     for (const id of citizenVehicles.keys()) {
-      if (!seenCitizenIds.has(id)) citizenVehicles.delete(id);
+      if (!seenCitizenIds.has(id)) {
+        const existing = citizenVehicles.get(id);
+        if (!existing || !pendingHijacks.has(existing.id)) citizenVehicles.delete(id);
+      }
     }
     patrols.prune(active);
   }
@@ -135,50 +150,174 @@ export function createStreetFleet(
     for (const [v] of live) {
       const gap = M.hypot(v.car.x - p.x, v.car.z - p.z);
       if (gap >= distance || Math.abs(v.air.y - p.y) > 1.8 || v.hp <= 0) continue;
-      if (Math.abs(v.car.speed) > (gap <= FLEET.interceptRadius ? FLEET.takeSpeed : VEHICLE_SIM.boardSpeedLimit)) continue;
+      if (Math.abs(v.car.speed) > FLEET.takeSpeed) continue;
       best = v;
       distance = gap;
     }
     return best;
   }
 
-  function board(id: number, p: PlayerState, v: Vehicle, buttons: number, events: SimEvent[]) {
-    const source = live.get(v);
-    const car = v.car, speed = car.speed;
-    if (source) car.speed = 0;
-    if (!beginBoarding(id, p, v, fleet, world, buttons, events)) {
-      car.speed = speed;
-      return false;
-    }
-    if (!source) return true;
-    car.forwardSpeed = car.vx = car.vz = 0;
+  function promoteStreetSource(v: Vehicle, source: StreetSource): void {
+    const car = v.car;
+    car.forwardSpeed = car.vx = car.vz = car.speed = 0;
     Object.assign(v.spawn, { x: car.x, z: car.z, yaw: car.yaw });
-    vehicles.push(v);
+    if (!vehicles.includes(v)) vehicles.push(v);
     if (!fleet.includes(v)) fleet.push(v);
     live.delete(v);
     if ('cop' in source) {
       const at = police.cops.indexOf(source.cop);
       if (at >= 0) police.cops.splice(at, 1);
       patrols.displaced(source.cop);
+    } else if ('town' in source) {
+      source.town.reserved = false;
+      source.town.taken = true;
+      source.town.suppressEvict = true;
+    } else {
+      const cid = source.citizen.id;
+      citizenVehicles.delete(cid);
+      if (citizenBridge) {
+        const idx = citizenBridge.colliders.indexOf(source.citizen);
+        if (idx >= 0) citizenBridge.colliders.splice(idx, 1);
+        citizenBridge.onClaimForHijack?.(cid);
+      }
+    }
+  }
+
+  function finalizeHijack(source: StreetSource, ejectX: number, ejectZ: number, ejectYaw: number, events: SimEvent[]): void {
+    if ('cop' in source) {
       const event = reportCrime(police, 'hit-cop', true);
       if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
     } else if ('town' in source) {
-      source.town.taken = true;
+      source.town.suppressEvict = false;
+      source.town.evictPose = { x: ejectX, z: ejectZ, yaw: ejectYaw };
       const event = reportCrime(police, 'hit-traffic', true);
       if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
     } else {
       const cid = source.citizen.id;
       const wasDriving = source.citizen.parked !== true;
-      citizenVehicles.delete(cid);
-      if (citizenBridge) {
-        const idx = citizenBridge.colliders.indexOf(source.citizen);
-        if (idx >= 0) citizenBridge.colliders.splice(idx, 1);
-        citizenBridge.onHijack?.(cid, car.x, car.z, car.yaw, wasDriving);
-      }
+      citizenBridge?.onHijack?.(cid, ejectX, ejectZ, ejectYaw, wasDriving, true);
       if (wasDriving) {
         const event = reportCrime(police, 'hit-traffic', true);
         if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
       }
+    }
+  }
+
+  const boardingHooks: BoardingHooks = {
+    onEjectStart(vehicleId) {
+      const pending = pendingHijacks.get(vehicleId);
+      if (!pending || pending.promoted) return;
+      pending.promoted = true;
+      promoteStreetSource(pending.vehicle, pending.source);
+    },
+    onEjectComplete(vehicleId, occupant, events) {
+      const pending = pendingHijacks.get(vehicleId);
+      if (!pending || pending.completed) return;
+      pending.completed = true;
+      pendingHijacks.delete(vehicleId);
+      finalizeHijack(pending.source, occupant.x, occupant.z, occupant.yaw, events);
+    },
+    onEnterComplete(vehicleId) {
+      pendingHijacks.delete(vehicleId);
+    },
+    onAbort(vehicleId, occupant, phase, events) {
+      const pending = pendingHijacks.get(vehicleId);
+      if (!pending) return;
+      pendingHijacks.delete(vehicleId);
+      if (pending.unoccupied && phase === 'approach' && 'citizen' in pending.source) {
+        const vi = vehicles.indexOf(pending.vehicle);
+        if (vi >= 0) vehicles.splice(vi, 1);
+        const col = pending.source.citizen;
+        if (citizenBridge && !citizenBridge.colliders.includes(col)) {
+          citizenBridge.colliders.push(col);
+        }
+        citizenBridge?.onReleaseParked?.(col.id);
+        return;
+      }
+      if (!pending.promoted) {
+        if ('citizen' in pending.source) {
+          citizenBridge?.onReserve?.(pending.source.citizen.id, false);
+        } else if ('town' in pending.source) {
+          pending.source.town.reserved = false;
+        }
+        return;
+      }
+      if (!pending.completed) {
+        pending.completed = true;
+        const fx = occupant ? occupant.x : pending.vehicle.car.x;
+        const fz = occupant ? occupant.z : pending.vehicle.car.z;
+        const fyaw = occupant ? occupant.yaw : pending.vehicle.car.yaw;
+        finalizeHijack(pending.source, fx, fz, fyaw, events);
+      }
+    },
+  };
+
+  function hasSeatedDriver(source: StreetSource): boolean {
+    if ('citizen' in source) return source.citizen.parked !== true;
+    if ('town' in source) return !source.town.taken;
+    const unit = patrols.units.get(source.cop);
+    if (!unit) return true;
+    return unit.officers.some((o) => o.player.alive && o.player.mode.kind === 'driving');
+  }
+
+  function makeOccupant(v: Vehicle, source: StreetSource): BoardingOccupant {
+    const seat = driverSeatWorld(v);
+    if ('citizen' in source) {
+      return {
+        kind: 'citizen',
+        sourceId: source.citizen.id,
+        seed: source.citizen.id * 7919 + 17,
+        x: seat.x, y: seat.y, z: seat.z, yaw: v.car.yaw,
+        progress: 0, committed: false,
+      };
+    }
+    if ('town' in source) {
+      const idx = Math.max(0, traffic.indexOf(source.town));
+      return {
+        kind: 'town',
+        sourceId: idx,
+        seed: 0x2f1d + idx * 7,
+        x: seat.x, y: seat.y, z: seat.z, yaw: v.car.yaw,
+        progress: 0, committed: false,
+      };
+    }
+    return {
+      kind: 'cop',
+      sourceId: source.cop.id,
+      seed: 0x51a7 + source.cop.id * 13,
+      x: seat.x, y: seat.y, z: seat.z, yaw: v.car.yaw,
+      progress: 0, committed: false,
+    };
+  }
+
+  function board(id: number, p: PlayerState, v: Vehicle, buttons: number, events: SimEvent[]) {
+    const source = live.get(v);
+    if (!source) {
+      return beginBoarding(id, p, v, fleet, world, buttons, events);
+    }
+    const occupied = hasSeatedDriver(source);
+    if (!occupied) {
+      if (!beginBoarding(id, p, v, fleet, world, buttons, events)) return false;
+      promoteStreetSource(v, source);
+      if ('citizen' in source) {
+        pendingHijacks.set(v.id, { vehicle: v, source, promoted: true, completed: true, unoccupied: true });
+        citizenBridge?.onHijack?.(source.citizen.id, v.car.x, v.car.z, v.car.yaw, false, false);
+      } else if ('cop' in source) {
+        const event = reportCrime(police, 'hit-cop', true);
+        if (event?.kind === 'wanted') events.push({ kind: 'wanted', level: event.level });
+      }
+      return true;
+    }
+
+    const occupant = makeOccupant(v, source);
+    if (!beginBoarding(id, p, v, fleet, world, buttons, events, occupant)) return false;
+    pendingHijacks.set(v.id, { vehicle: v, source, promoted: false, completed: false });
+    if ('citizen' in source) {
+      citizenBridge?.onReserve?.(source.citizen.id, true);
+    } else if ('town' in source) {
+      source.town.reserved = true;
+    } else {
+      source.cop.speed = Math.min(source.cop.speed, 2.2);
     }
     return true;
   }
@@ -245,9 +384,10 @@ export function createStreetFleet(
   }
 
   return {
-    patrols, fleet, refresh, nearest, board, wakeParkedCitizen,
+    patrols, fleet, boardingHooks, refresh, nearest, board, wakeParkedCitizen,
     contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean) {
       resolveVehicleContacts(fleet, (a, b) => {
+        if (pendingHijacks.get(a.id)?.promoted === false || pendingHijacks.get(b.id)?.promoted === false) return true;
         if (skipDynamicPair?.(a, b)) return true;
         const first = live.get(a), second = live.get(b);
         const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
@@ -287,11 +427,15 @@ export function createStreetFleet(
         if (vi >= 0) vehicles.splice(vi, 1);
       }
       promotedParked.length = 0;
+      pendingHijacks.clear();
       parked = new WeakMap();
       citizenVehicles.clear();
       citizenBridge?.onReset?.();
       for (const town of traffic) {
         town.taken = false;
+        town.reserved = false;
+        town.suppressEvict = false;
+        town.evictPose = undefined;
         town.structure = createChassis(town.ambulance ? 'ambulance' : 'sedan');
       }
       patrols.reset();

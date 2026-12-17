@@ -524,7 +524,22 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
 
     const axes = stage.camera.matrixWorld.elements;
     livingCity.stepAndDraw({ worldTime: atmo.worldTime, daylight, elapsed: state.elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
-    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, state.elapsed, stage.camera, exhaustOffer, (offer) => { livingCity.offerWalkers(offer, focusX, focusZ); }, groundProbe, sim.world.phys);
+    openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, state.elapsed, stage.camera, exhaustOffer, (offer) => {
+      livingCity.offerWalkers(offer, focusX, focusZ);
+      let ejectSlot = 0;
+      for (const h of sim.humans.values()) {
+        const m = h.player.mode;
+        if (m.kind !== 'entering-vehicle' || m.phase !== 'eject' || !m.occupant || m.occupant.committed || m.occupant.kind === 'cop') continue;
+        const occ = m.occupant;
+        const v = sim.street.fleet.find((cand) => cand.id === m.vehicleId);
+        const key = Math.min(1023, openWorld.visitorKeyOffset + 960 + ejectSlot++);
+        if (occ.progress <= 0.05 && v) {
+          offer({ x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, stride: 0, walking: false, waiting: false }, occ.seed, 'driver', key);
+        } else {
+          offer({ x: occ.x, y: occ.y, z: occ.z, yaw: occ.yaw, stride: occ.progress * 1.4, walking: true, waiting: false }, occ.seed, 'street', key);
+        }
+      }
+    }, groundProbe, sim.world.phys);
     const gull = openWorld.gullCall(state.elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed: state.elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });

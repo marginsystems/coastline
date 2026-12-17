@@ -25,6 +25,7 @@ export const VEHICLE_SIM = {
   doorLocalZ: -0.57,
   doorHoldSeconds: 2.2,
   boardSpeedLimit: 0.45,
+  interceptSpeedLimit: 6.0,
   seatLocalX: 0.42,
   seatLocalY: 0,
   seatLocalZ: 0.05,
@@ -318,7 +319,7 @@ export function nearestEnterableVehicle(vehicles: readonly Vehicle[], x: number,
   let best: Vehicle | null = null;
   let bestD2 = Infinity;
   for (const v of vehicles) {
-    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.car.speed > VEHICLE_SIM.boardSpeedLimit) continue;
+    if (v.delivery || v.hp <= 0 || v.driverId !== null || v.reservedBy !== null || v.car.speed > VEHICLE_SIM.interceptSpeedLimit) continue;
     if (v.air.airborne && v.kind !== 'ufo') continue;
     const maxHeightGap = v.kind === 'ufo' ? 3.8 : 2.6;
     if (Math.abs(v.air.y - y) > maxHeightGap) continue;

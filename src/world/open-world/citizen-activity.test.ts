@@ -275,6 +275,30 @@ test('hijacking a citizen car hides it from colliders and spawns an evicted driv
   activity.offerWalkers((_pose, _seed, style) => offered.push({ style }), 0, 12, 24);
   assert.equal(offered.filter((o) => o.style === 'driver').length, 0);
   assert.equal(offered.filter((o) => o.style === 'street').length, 1);
+
+  activity.applyServerSnapshot(500.05, [driverSnap], 1.1);
+  const afterSnap: { style: string; x: number; z: number }[] = [];
+  activity.offerWalkers((pose, _seed, style) => afterSnap.push({ style, x: pose.x, z: pose.z }), 0, 12, 24);
+  assert.equal(afterSnap.filter((o) => o.style === 'street').length, 1, 'online hijacked evicted driver must persist across !wrecked snapshots');
+
+  const startX = afterSnap[0]?.x ?? 12;
+  const startZ = afterSnap[0]?.z ?? 24;
+  for (let i = 0; i < 40; i++) {
+    activity.step(500.1 + i * 0.01, 1.2 + i * 0.1, 0.1, startX, startZ, [], 60);
+  }
+  const walked: { x: number; z: number }[] = [];
+  activity.offerWalkers((pose) => walked.push({ x: pose.x, z: pose.z }), 0, startX, startZ);
+  assert.ok(walked[0] && Math.hypot(walked[0].x - startX, walked[0].z - startZ) > 1.5, 'evicted driver must walk toward sidewalk instead of freezing');
+
+  activity.setOnline(false);
+  const commuter = activity.sim.registry.citizens.find((c) => c.id >= 2 && c.schedule.workEndMin > 0);
+  assert.ok(commuter);
+  const driveMin = commuter.schedule.departMin + commuter.commuteDurationMin * 0.5;
+  activity.step(driveMin, 50, 0.25, commuter.homeRoadX, commuter.homeRoadZ, [], 60);
+  const activeDriver = [...activity.sim.active.values()].find((a) => a.inVehicle);
+  assert.ok(activeDriver);
+  activity.hijackVehicle(activeDriver.id, activeDriver.x, activeDriver.z, activeDriver.yaw, true, driveMin, true);
+  assert.equal(activity.sim.active.has(activeDriver.id), false, 'offline hijack must remove citizen from active driving sim so no duplicate stands in road');
   activity.dispose();
 });
 

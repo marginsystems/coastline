@@ -80,7 +80,7 @@ function walk(person: Evicted, dt: number): void {
 export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex) {
   const seated = cars.map((): CoastalPose => ({ x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false }));
   const evicted = new Map<number, Evicted>();
-  const empty = cars.map((car) => car.taken === true || wrecked(car));
+  const evictedSpawned = cars.map((car) => (car.taken === true && !car.suppressEvict) || wrecked(car));
   const roadIndexWithout = new WeakMap<Road, RoadIndex>();
   const othersFor = (road: Road): RoadIndex => {
     const cached = roadIndexWithout.get(road);
@@ -94,18 +94,21 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
     onFoot: (): IterableIterator<PedestrianBody> => evicted.values(),
     step(dt: number) {
       cars.forEach((car, index) => {
-        const vacant = car.taken === true || wrecked(car);
-        if (vacant && !empty[index]) {
+        const shouldEvict = (car.taken === true && !car.suppressEvict) || wrecked(car);
+        if (shouldEvict && !evictedSpawned[index]) {
+          const pose = car.evictPose;
           const sine = Math.sin(car.yaw), cosine = Math.cos(car.yaw);
           const { kerbSide, stepBack } = TRAFFIC_DRIVER;
-          const x = car.x + cosine * kerbSide + sine * stepBack, z = car.z - sine * kerbSide + cosine * stepBack;
+          const x = pose ? pose.x : car.x + cosine * kerbSide + sine * stepBack;
+          const z = pose ? pose.z : car.z - sine * kerbSide + cosine * stepBack;
+          const yaw = pose ? pose.yaw : car.yaw + Math.PI;
           evicted.set(index, {
-            x, y: 0, z, yaw: car.yaw + Math.PI, stride: 0, walking: false, waiting: true, age: 0,
+            x, y: 0, z, yaw, stride: 0, walking: false, waiting: true, age: 0,
             down: 0, grace: 0, vx: 0, vz: 0, car, route: pavementRoute(car, x, z, othersFor(car.road)), next: 0,
           });
         }
-        if (!vacant) evicted.delete(index);
-        empty[index] = vacant;
+        if (!car.taken && !wrecked(car)) evicted.delete(index);
+        evictedSpawned[index] = shouldEvict;
       });
       for (const person of evicted.values()) {
         person.age += dt;
@@ -116,7 +119,7 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
       const near = (at: { readonly x: number; readonly z: number }, reach: number): boolean => (at.x - x) ** 2 + (at.z - z) ** 2 < reach ** 2;
       cars.forEach((car, index) => {
         const pose = seated[index];
-        if (!pose || empty[index] || !near(car, TRAFFIC_DRIVER.reach)) return;
+        if (!pose || car.taken === true || wrecked(car) || !near(car, TRAFFIC_DRIVER.reach)) return;
         pose.x = car.x;
         pose.z = car.z;
         pose.yaw = car.yaw;

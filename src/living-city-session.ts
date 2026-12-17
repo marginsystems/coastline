@@ -155,11 +155,19 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const refreshDriveways = activity.releaseParkedVehicle(citizenId);
       if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
     };
-    sim.citizenBridge.onHijack = (citizenId, x, z, yaw, wasDriving) => {
-      const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes);
+    sim.citizenBridge.onReserve = (citizenId, reserved) => {
+      activity.reserveCitizen(citizenId, reserved);
+    };
+    sim.citizenBridge.onClaimForHijack = (citizenId) => {
+      const refreshDriveways = activity.claimVehicleForHijack(citizenId, latestTotalMinutes);
       syncBridgeColliders();
       if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
-      if (net.state === 'online' && citizenId >= 0) {
+    };
+    sim.citizenBridge.onHijack = (citizenId, x, z, yaw, wasDriving, exactPose) => {
+      const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes, exactPose);
+      syncBridgeColliders();
+      if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
+      if (net.state === 'online' && wasDriving && citizenId >= 0) {
         net.sendEvent({ k: 'cit', id: citizenId, d: 45, st: 35, ag: 40, dmg: 0 });
       }
     };
@@ -348,6 +356,8 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       if (sim) {
         sim.citizenBridge.colliders.length = 0;
         sim.citizenBridge.onImpact = undefined;
+        sim.citizenBridge.onReserve = undefined;
+        sim.citizenBridge.onClaimForHijack = undefined;
         sim.citizenBridge.onHijack = undefined;
         sim.citizenBridge.onReset = undefined;
       }

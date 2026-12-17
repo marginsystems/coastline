@@ -90,11 +90,12 @@ export function createCabinPose(model: THREE.Object3D) {
     const doorSide = passenger ? -1 : 1;
     const exiting = mode.kind === 'exiting-vehicle';
     const entering = mode.kind === 'entering-vehicle';
-    if (entering && mode.phase !== 'board') return;
+    if (entering && mode.phase === 'approach') return;
     if (exiting && !passenger && ((mode.exitX - car.x) * Math.cos(car.yaw) - (mode.exitZ - car.z) * Math.sin(car.yaw) < BOARDING.exitDriverSideMinLateral
       || Math.abs(mode.exitY - vehicle.air.y) > BOARDING.exitRoofHeightDelta)) return;
-    const board = entering ? boardProgress(mode) : 1;
-    const t = clamp(exiting ? (1 - mode.progress) / (1 - BOARDING.exitSlideStart)
+    const ejecting = entering && mode.phase === 'eject';
+    const board = entering ? (ejecting ? mode.progress * BOARDING.boardSlideStart : boardProgress(mode)) : 1;
+    const t = ejecting ? 0 : clamp(exiting ? (1 - mode.progress) / (1 - BOARDING.exitSlideStart)
       : (board - BOARDING.boardSlideStart) / (BOARDING.seatedAt - BOARDING.boardSlideStart), 0, 1);
     origin.set(car.x, vehicle.air.y, car.z);
     if (mode.kind === 'driving') {
@@ -104,7 +105,7 @@ export function createCabinPose(model: THREE.Object3D) {
       yaw.setFromAxisAngle(axis, car.yaw);
     }
     carFwd.set(0, 0, 1).applyQuaternion(yaw);
-    if (entering && arms && !mode.open && board < CABIN.release) {
+    if (entering && arms && (!mode.open || ejecting) && board < CABIN.release) {
       const offset = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
       target.set(doorSide * offset.x, offset.y, offset.z).applyQuaternion(yaw).add(origin);
       pole.set(doorSide * VEHICLE_SIM.doorLocalX, CABIN.elbowHeight, VEHICLE_SIM.doorLocalZ + CABIN.elbowOut).applyQuaternion(yaw).add(origin);

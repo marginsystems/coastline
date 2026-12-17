@@ -65,11 +65,13 @@ for (const kind of ['ambulance', 'sedan', 'cruiser']) {
     p.z = 174.5;
     const count = sim.vehicles.length;
     step(BTN.INTERACT_P);
+    assert.equal(p.mode.kind, 'entering-vehicle');
+    assert.equal(sim.vehicles.length, count, 'occupied street vehicle stays live during approach before door grab');
+    for (let i = 0; i < sim.tickHz * 4 && p.mode.kind === 'entering-vehicle'; i++) step();
     assert.equal(sim.vehicles.length, count + 1);
     const car = sim.vehicles.at(-1);
     assert.ok(car);
     assert.equal(car.kind, kind);
-    for (let i = 0; i < sim.tickHz * 3; i++) step();
     assert.equal(p.mode.kind, 'driving');
     assert.equal(car.driverId, 1);
     assert.equal(sim.street.fleet.filter((v) => v.id === car.id).length, 1);
@@ -92,9 +94,9 @@ test('returning from battle royale restores an enterable traffic car without the
   p.x = 4.4;
   p.z = 174.5;
   step(BTN.INTERACT_P);
+  for (let i = 0; i < sim.tickHz * 4 && p.mode.kind === 'entering-vehicle'; i++) step();
   const taken = sim.vehicles.at(-1);
   assert.ok(taken);
-  for (let i = 0; i < sim.tickHz * 3; i++) step();
   assert.equal(taken.driverId, 1);
   sim.switchMode('br');
   sim.switchMode('freeroam');
@@ -129,9 +131,9 @@ for (const kind of ['sedan', 'cruiser', 'ambulance'] as const) {
     p.x = 4.4;
     p.z = 174.5;
     step(BTN.INTERACT_P);
+    for (let i = 0; i < sim.tickHz * 4 && p.mode.kind === 'entering-vehicle'; i++) step();
     const stolen = sim.vehicles.at(-1);
     assert.ok(stolen);
-    for (let i = 0; i < sim.tickHz * 3; i++) step();
     assert.equal(p.mode.kind, 'driving');
     assert.equal(stolen.driverId, 1);
 
@@ -223,7 +225,65 @@ test('entering a parked citizen sedan and hijacking a driving citizen sedan both
   assert.equal(drivePrompt?.kind, 'vehicle');
   assert.equal(drivePrompt?.label, '[F] Take Sedan');
   step(BTN.INTERACT_P);
+  const currentMode = () => sim.primaryHuman().player.mode;
+  assert.equal(currentMode().kind, 'entering-vehicle');
+  assert.equal(hijacked.length, 1, 'driver must stay seated while player approaches door');
+  assert.equal(sim.police.heat.level, 0, 'crime must not trigger until driver is pulled out');
+  let sawEject = false;
+  for (let i = 0; i < sim.tickHz * 4 && currentMode().kind === 'entering-vehicle'; i++) {
+    step();
+    const m = currentMode();
+    if (m.kind === 'entering-vehicle' && m.phase === 'eject') sawEject = true;
+  }
+  assert.equal(sawEject, true, 'occupied citizen hijack must run eject phase before seating player');
   assert.equal(hijacked.length, 2);
   assert.deepEqual(hijacked[1], { id: 88, wasDriving: true });
   assert.ok(sim.police.heat.level >= 1);
+  assert.equal(currentMode().kind, 'driving');
+});
+
+test('cancelling approach on an occupied moving citizen car leaves driver seated without hijack or heat', () => {
+  const { sim, p, step } = setup();
+  sim.police.cops.length = 0;
+  sim.police.heat.level = 0;
+  const reservedLog: boolean[] = [];
+  let hijackCount = 0;
+  sim.citizenBridge.onReserve = (_id, reserved) => { reservedLog.push(reserved); };
+  sim.citizenBridge.onHijack = () => { hijackCount++; };
+  sim.citizenBridge.colliders.push({
+    id: 99, x: 2, z: 175, yaw: 0, vx: 0, vz: 3.2, speed: 3.2, wrecked: false, movable: true, paint: 0x3b4d6b, parked: false,
+  });
+  p.x = 5.4;
+  p.z = 174.5;
+  step();
+  step(BTN.INTERACT_P);
+  assert.equal(p.mode.kind, 'entering-vehicle');
+  assert.deepEqual(reservedLog, [true]);
+  step(BTN.JUMP_P);
+  assert.equal(p.mode.kind, 'on-foot');
+  assert.deepEqual(reservedLog, [true, false]);
+  assert.equal(hijackCount, 0);
+  assert.equal(sim.police.heat.level, 0);
+});
+
+test('cancelling approach on a parked citizen car rolls back promotion and releases the collider', () => {
+  const { sim, p, step } = setup();
+  sim.police.cops.length = 0;
+  sim.police.heat.level = 0;
+  const released: number[] = [];
+  sim.citizenBridge.onReleaseParked = (id) => { released.push(id); };
+  sim.citizenBridge.colliders.push({
+    id: 105, x: 2, z: 175, yaw: 0, vx: 0, vz: 0, speed: 0, wrecked: false, movable: false, paint: 0xf4f2ec, parked: true,
+  });
+  p.x = 5.2;
+  p.z = 174.5;
+  step();
+  const vehiclesBefore = sim.vehicles.length;
+  step(BTN.INTERACT_P);
+  assert.equal(p.mode.kind, 'entering-vehicle');
+  step(BTN.JUMP_P);
+  assert.equal(p.mode.kind, 'on-foot');
+  assert.equal(sim.vehicles.length, vehiclesBefore, 'cancelled parked approach must remove promoted vehicle');
+  assert.ok(sim.citizenBridge.colliders.some((c) => c.id === 105), 'cancelled parked approach must restore collider');
+  assert.deepEqual(released, [105]);
 });

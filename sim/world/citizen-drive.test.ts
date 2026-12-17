@@ -7,16 +7,21 @@ import {
   computeRouteCornerSpeed,
   reconcilePredictiveCitizenVehicle,
   resolveCitizenToCitizenContacts,
-  stepCitizenManeuverDrive,
+  stepAckermannBody,
   stepCitizenVehicleDrive,
   stepPredictiveCitizenVehicle,
   type CitizenContactBody,
   type CitizenDriveBody,
   type PredictiveVehicleState,
 } from './citizen-drive.ts';
+import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
+import { buildPedestrianSpatialGrid, CITIZEN_OBS_SIZE, evaluateCurvedTraffic, observeCitizenVehicle } from './citizen-sensors.ts';
 import { buildVehicleSpatialGrid } from './citizen-traffic.ts';
-import type { RoutePolyline } from './citizens.ts';
+import { resolveWalkerVehicleAvoidance } from './citizen-walk-nav.ts';
+import { buildCitizenWorld, type RoutePolyline } from './citizens.ts';
+import { MALIBU } from './malibu.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
+import { buildWorld } from './world.ts';
 
 function makeRightAngleRoute(): RoutePolyline {
   const pts: readonly (readonly [number, number])[] = [
@@ -124,16 +129,115 @@ test('predictive client vehicle steps curved arcs smoothly with zero snap discon
   assert.ok(Math.hypot(after.x - beforeX, after.z - beforeZ) < 1e-4, 'reconciliation must preserve exact rendered pose on snapshot frame');
 });
 
-test('shoved parking maneuver recovers smoothly without unbounded teleport speed spikes', () => {
+test('curb unparking steers forward along an Ackermann arc with near-zero sideways slip', () => {
+  const world = buildWorld(MALIBU);
+  const registry = buildCitizenWorld(world);
+  const citizen = registry.citizens.find((c) => c.workPark.kind === 'curb' && c.workPark.id >= 0);
+  assert.ok(citizen);
+  const stall = citizen.workPark;
   const body = {
-    x: 4.5, z: 10, yaw: 0, vx: 0, vz: 0, speed: 0, yawRate: 0, steer: 0,
-    longAccel: 0, latAccel: 0, shoveTimer: 0.04, braking: false,
+    x: stall.x, z: stall.z, yaw: stall.yaw, vx: 0, vz: 0, speed: 0, yawRate: 0, steer: 0,
+    longAccel: 0, latAccel: 0, shoveTimer: 0, braking: false, transitionProgress: 0,
   };
-  let maxSpeed = 0;
-  for (let i = 0; i < 120; i++) {
-    stepCitizenManeuverDrive(body, 0, 10, 0, DT);
-    maxSpeed = Math.max(maxSpeed, body.speed);
+  let maxLatSlip = 0;
+  let maxSteer = 0;
+  let finished = false;
+  for (let i = 0; i < 420; i++) {
+    const plan = computeParkingManeuverCommand(citizen, 'leaving-work-parking', body, 4.5, DT);
+    stepAckermannBody(body, plan.cmd, 4.2, 8.5, 4.5, DT);
+    body.transitionProgress = plan.progress;
+    const lx = Math.cos(body.yaw);
+    const lz = -Math.sin(body.yaw);
+    maxLatSlip = Math.max(maxLatSlip, Math.abs(body.vx * lx + body.vz * lz));
+    maxSteer = Math.max(maxSteer, Math.abs(body.steer));
+    if (plan.done) {
+      finished = true;
+      break;
+    }
   }
-  assert.ok(maxSpeed <= CITIZEN_DRIVE.maneuverMaxRecoverySpeed + 0.05, `maneuver recovery speed must stay bounded, got ${maxSpeed.toFixed(2)}`);
-  assert.ok(Math.abs(body.x) < 0.05, `maneuver car should reach target smoothly, got x=${body.x.toFixed(2)}`);
+  assert.equal(finished, true, 'curb unpark must complete cleanly');
+  assert.ok(maxLatSlip < 0.35, `expected zero sideways crabbing, got maxLatSlip=${maxLatSlip.toFixed(3)}`);
+  assert.ok(maxSteer > 0.05, `expected front wheels to deflect while unparking, got maxSteer=${maxSteer.toFixed(3)}`);
+});
+
+test('curved traffic observation checks adjacent lanes before overtaking and yields for crossing pedestrians', () => {
+  const route = makeRightAngleRoute();
+  const self = {
+    id: 1, x: 0, z: 10, yaw: 0, speed: 10, inVehicle: true, wrecked: false, blockedSeconds: 9,
+    routeS: 10, routeDirection: 1 as const, bypassOffset: 0, energy: 80, stress: 25, aggression: 30,
+  };
+  const stalledLead = {
+    id: 2, x: 0, z: 20, yaw: 0, speed: 0, inVehicle: true, wrecked: true, blockedSeconds: 0,
+  };
+  const adjacentBlockerLeft = {
+    id: 3, x: 3.1, z: 16, yaw: Math.PI, speed: 8, inVehicle: true, wrecked: false, blockedSeconds: 0,
+  };
+  const adjacentBlockerRight = {
+    id: 4, x: -3.1, z: 16, yaw: 0, speed: 8, inVehicle: true, wrecked: false, blockedSeconds: 0,
+  };
+  const activeBlocked = new Map([[1, self], [2, stalledLead], [3, adjacentBlockerLeft], [4, adjacentBlockerRight]]);
+  const obsBlocked = observeCitizenVehicle(
+    self, route, [], activeBlocked, buildVehicleSpatialGrid(activeBlocked), undefined, [], 0,
+  );
+  assert.equal(obsBlocked.features.length, CITIZEN_OBS_SIZE);
+  for (let i = 0; i < CITIZEN_OBS_SIZE; i++) {
+    assert.ok(Number.isFinite(obsBlocked.features[i] ?? Number.NaN));
+  }
+  const decBlocked = evaluateCurvedTraffic(self, obsBlocked, 13, 12, 8.5);
+  assert.equal(decBlocked.wantBypass, 0, 'must not blindly shift lanes when both adjacent lanes are occupied');
+
+  const activeClear = new Map([[1, self], [2, stalledLead]]);
+  const obsClear = observeCitizenVehicle(
+    self, route, [], activeClear, buildVehicleSpatialGrid(activeClear), undefined, [], 0,
+  );
+  const decClear = evaluateCurvedTraffic(self, obsClear, 13, 12, 8.5);
+  assert.ok(decClear.wantBypass !== 0, 'should overtake wrecked car when adjacent lane is clear');
+
+  const decRed = evaluateCurvedTraffic(self, { ...obsClear, redLightStop: true }, 13, 12, 8.5);
+  assert.equal(decRed.speedLimit, 0, 'must stop at red light even when queued behind wrecked car');
+  assert.equal(decRed.wantBypass, 0, 'must not swerve around queue through a red light');
+
+  const decPedBypass = evaluateCurvedTraffic(self, { ...obsClear, pedHazardGap: 2.0 }, 13, 12, 8.5);
+  assert.equal(decPedBypass.blocked, true, 'pedestrian in corridor must remain blocked even during bypass');
+
+  const adjacentPeds = new Map([
+    [97, { id: 97, x: 3.1, z: 16, vx: 0, vz: 0, inVehicle: false, indoor: false, walking: true }],
+    [98, { id: 98, x: -3.1, z: 16, vx: 0, vz: 0, inVehicle: false, indoor: false, walking: true }],
+  ]);
+  const obsAdjPeds = observeCitizenVehicle(
+    self, route, [], activeClear, buildVehicleSpatialGrid(activeClear), buildPedestrianSpatialGrid(adjacentPeds), [], 0,
+  );
+  assert.equal(obsAdjPeds.leftLaneClear, false, 'pedestrian in left lane must block left overtake');
+  assert.equal(obsAdjPeds.rightLaneClear, false, 'pedestrian in right lane must block right overtake');
+  assert.equal(evaluateCurvedTraffic(self, obsAdjPeds, 13, 12, 8.5).wantBypass, 0);
+
+  const peds = new Map([
+    [99, { id: 99, x: 0.4, z: 15.5, vx: 0, vz: 0, inVehicle: false, indoor: false, walking: true }],
+  ]);
+  const obsPed = observeCitizenVehicle(
+    self, route, [], new Map([[1, self]]), undefined, buildPedestrianSpatialGrid(peds), [], 0,
+  );
+  const decPed = evaluateCurvedTraffic(self, obsPed, 13, 12, 8.5);
+  assert.ok(decPed.speedLimit < 6, `vehicle must brake for pedestrian in corridor, got ${decPed.speedLimit.toFixed(2)}`);
+});
+
+test('pedestrian vehicle avoidance sidesteps parked cars and yields before moving traffic', () => {
+  const parked = [{ x: 0, z: 5, yaw: 0, vx: 0, vz: 0, halfWidth: VEHICLES.sedan.halfWidth, halfLength: VEHICLES.sedan.halfLength }];
+  let px = 0;
+  let pz = 0;
+  for (let i = 0; i < 240; i++) {
+    const dx = 0 - px;
+    const dz = 12 - pz;
+    const len = Math.hypot(dx, dz) || 1;
+    const step = Math.min(len, 1.5 * DT);
+    const res = resolveWalkerVehicleAvoidance(px, pz, px + (dx / len) * step, pz + (dz / len) * step, 1.5, DT, parked, []);
+    px = res.x;
+    pz = res.z;
+    const inside = Math.abs(px) < VEHICLES.sedan.halfWidth && Math.abs(pz - 5) < VEHICLES.sedan.halfLength;
+    assert.equal(inside, false, `walker must never phase inside parked sedan at (${px.toFixed(2)}, ${pz.toFixed(2)})`);
+  }
+
+  const moving = [{ x: 0, z: 0, yaw: 0, vx: 0, vz: 10, halfWidth: VEHICLES.sedan.halfWidth, halfLength: VEHICLES.sedan.halfLength }];
+  const yieldRes = resolveWalkerVehicleAvoidance(2.3, 6.0, 1.5, 6.0, 1.5, 0.2, moving, []);
+  assert.equal(yieldRes.yielded, true, 'walker must pause instead of stepping into oncoming car lane');
 });

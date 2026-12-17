@@ -10,6 +10,11 @@ import { headingToPoint } from './citizen-steps.ts';
 import { phaseActivityLabel } from './citizen-sync.ts';
 import { CITIZENS } from './citizens.ts';
 import type { CitizenSim, MaterializedCitizen } from './citizen-sim.ts';
+import {
+  resolveWalkerVehicleAvoidance,
+  type WalkerCircleObstacle,
+  type WalkerVehicleObstacle,
+} from './citizen-walk-nav.ts';
 import { pushOutOfBlocks, shoreAt, type World } from './world.ts';
 
 export const CITIZEN_PANIC = {
@@ -104,7 +109,13 @@ export function clearCitizenPanic(agent: MaterializedCitizen): void {
   agent.panicDisplaced = false;
 }
 
-export function stepPanickingCitizen(world: World, agent: MaterializedCitizen, dt: number): boolean {
+export function stepPanickingCitizen(
+  world: World,
+  agent: MaterializedCitizen,
+  dt: number,
+  vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
+  obstacles: readonly WalkerCircleObstacle[] = [],
+): boolean {
   if (agent.inVehicle || agent.indoor) {
     if (agent.panicSeconds > 0 || agent.panicDisplaced) clearCitizenPanic(agent);
     return false;
@@ -132,13 +143,21 @@ export function stepPanickingCitizen(world: World, agent: MaterializedCitizen, d
       agent.panicDirZ /= len;
     }
   }
+  if (vehicleBoxes.length > 0 || obstacles.length > 0) {
+    const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, nx, nz, fleeSpeed, dt, vehicleBoxes, obstacles);
+    nx = avoided.x;
+    nz = avoided.z;
+  }
+  const actualDx = nx - agent.x;
+  const actualDz = nz - agent.z;
+  const moved = M.hypot(actualDx, actualDz);
   agent.x = nx;
   agent.z = nz;
-  agent.speed = fleeSpeed;
-  agent.vx = agent.panicDirX * fleeSpeed;
-  agent.vz = agent.panicDirZ * fleeSpeed;
-  agent.walking = true;
-  agent.stride += fleeSpeed * dt;
+  agent.speed = dt > 0 ? moved / dt : 0;
+  agent.vx = dt > 0 ? actualDx / dt : 0;
+  agent.vz = dt > 0 ? actualDz / dt : 0;
+  agent.walking = moved > 1e-3;
+  agent.stride += moved;
   agent.yaw = dampAngle(agent.yaw, M.atan2(agent.panicDirX, agent.panicDirZ), 12, dt);
   if (agent.panicSeconds <= 0) {
     agent.activityLabel = phaseActivityLabel(agent.phase);
@@ -156,42 +175,96 @@ export function stepWalkTowardEndpoint(
   walkSpeed: number,
   dt: number,
   avoidBlocks: boolean,
+  vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
+  obstacles: readonly WalkerCircleObstacle[] = [],
 ): void {
   const span = Math.max(2.2, M.hypot(endX - startX, endZ - startZ));
-  let posX: number;
-  let posZ: number;
+  const stepDist = walkSpeed * dt;
+  const toEndX = endX - agent.x;
+  const toEndZ = endZ - agent.z;
+  const rem = M.hypot(toEndX, toEndZ);
+
+  let candX: number;
+  let candZ: number;
   let targetYaw: number;
-  if (agent.panicDisplaced) {
-    const toEndX = endX - agent.x;
-    const toEndZ = endZ - agent.z;
-    const rem = M.hypot(toEndX, toEndZ);
-    const step = walkSpeed * dt;
-    if (rem <= step) {
-      posX = endX;
-      posZ = endZ;
-      agent.transitionProgress = 1;
-      agent.panicDisplaced = false;
-    } else {
-      posX = agent.x + (toEndX / rem) * step;
-      posZ = agent.z + (toEndZ / rem) * step;
-      agent.transitionProgress = clamp(1 - (rem - step) / span, 0, 0.99);
-    }
+  let reached = false;
+
+  if (rem <= stepDist + 0.05) {
+    candX = endX;
+    candZ = endZ;
+    targetYaw = headingToPoint(agent.x, agent.z, endX, endZ, agent.yaw);
+    reached = true;
+  } else if (agent.panicDisplaced || vehicleBoxes.length > 0 || obstacles.length > 0) {
+    candX = agent.x + (toEndX / rem) * stepDist;
+    candZ = agent.z + (toEndZ / rem) * stepDist;
     targetYaw = headingToPoint(agent.x, agent.z, endX, endZ, agent.yaw);
   } else {
-    agent.transitionProgress = clamp(agent.transitionProgress + (walkSpeed * dt) / span, 0, 1);
-    posX = lerp(startX, endX, agent.transitionProgress);
-    posZ = lerp(startZ, endZ, agent.transitionProgress);
+    const nextProg = clamp(agent.transitionProgress + stepDist / span, 0, 1);
+    candX = lerp(startX, endX, nextProg);
+    candZ = lerp(startZ, endZ, nextProg);
     targetYaw = headingToPoint(startX, startZ, endX, endZ, agent.yaw);
+    reached = nextProg >= 1;
   }
+
+  let yielded = false;
+  if (vehicleBoxes.length > 0 || obstacles.length > 0) {
+    const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, candX, candZ, walkSpeed, dt, vehicleBoxes, obstacles);
+    candX = avoided.x;
+    candZ = avoided.z;
+    yielded = avoided.yielded;
+  }
+
+  let hitWall = false;
   if (avoidBlocks) {
-    const push = pushOutOfBlocks(world, posX, posZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+    const push = pushOutOfBlocks(world, candX, candZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
     if (push) {
-      posX += push.x + push.nx * 0.02;
-      posZ += push.z + push.nz * 0.02;
+      hitWall = true;
+      candX += push.x + push.nx * 0.02;
+      candZ += push.z + push.nz * 0.02;
+      const into = (candX - agent.x) * push.nx + (candZ - agent.z) * push.nz;
+      if (into < 0) {
+        const t1x = -push.nz;
+        const t1z = push.nx;
+        const tDot = toEndX * t1x + toEndZ * t1z;
+        const slideDir = tDot >= 0 ? 1 : -1;
+        candX = agent.x + t1x * slideDir * stepDist * 0.75 + push.x * 0.5;
+        candZ = agent.z + t1z * slideDir * stepDist * 0.75 + push.z * 0.5;
+        const rePush = pushOutOfBlocks(world, candX, candZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        if (rePush) {
+          candX += rePush.x + rePush.nx * 0.02;
+          candZ += rePush.z + rePush.nz * 0.02;
+        }
+      }
     }
   }
-  agent.x = posX;
-  agent.z = posZ;
+
+  const movedDx = candX - agent.x;
+  const movedDz = candZ - agent.z;
+  const moved = M.hypot(movedDx, movedDz);
+  agent.x = candX;
+  agent.z = candZ;
+  agent.vx = dt > 0 ? movedDx / dt : 0;
+  agent.vz = dt > 0 ? movedDz / dt : 0;
+  agent.speed = yielded ? 0 : dt > 0 ? moved / dt : 0;
+  agent.walking = !yielded && moved > 1e-3;
+  agent.stride += moved;
+
+  const newRem = M.hypot(endX - candX, endZ - candZ);
+  if ((reached && newRem <= 0.45) || (hitWall && newRem <= 2.4 && moved < stepDist * 0.25)) {
+    agent.transitionProgress = 1;
+    agent.panicDisplaced = false;
+  } else if (!yielded) {
+    const distProg = clamp(1 - newRem / span, 0, 0.99);
+    const timeProg = clamp(agent.transitionProgress + (stepDist / span) * (moved > stepDist * 0.2 ? 0.5 : 0.35), 0, 1);
+    agent.transitionProgress = Math.max(agent.transitionProgress, distProg, hitWall ? timeProg : 0);
+    if (newRem <= 0.35 || agent.transitionProgress >= 1) {
+      agent.transitionProgress = 1;
+      agent.panicDisplaced = false;
+    }
+  }
+  if (moved > 1e-3) {
+    targetYaw = M.atan2(movedDx, movedDz);
+  }
   agent.yaw = dampAngle(agent.yaw, targetYaw, 10, dt);
 }
 
@@ -201,37 +274,55 @@ export function stepLeisureStroll(
   sample: { readonly x: number; readonly z: number; readonly yaw: number; readonly walking: boolean },
   walkSpeed: number,
   dt: number,
+  vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
+  obstacles: readonly WalkerCircleObstacle[] = [],
 ): void {
-  if (agent.panicDisplaced) {
-    const toX = sample.x - agent.x;
-    const toZ = sample.z - agent.z;
-    const rem = M.hypot(toX, toZ);
-    const step = walkSpeed * dt;
+  const toX = sample.x - agent.x;
+  const toZ = sample.z - agent.z;
+  const rem = M.hypot(toX, toZ);
+  const step = walkSpeed * dt;
+  let nx = sample.x;
+  let nz = sample.z;
+  let desiredWalk = sample.walking;
+  let targetYaw = sample.yaw;
+
+  if (agent.panicDisplaced || rem > step * 2.5) {
     if (rem <= step) {
-      agent.x = sample.x;
-      agent.z = sample.z;
       agent.panicDisplaced = false;
     } else {
-      let nx = agent.x + (toX / rem) * step;
-      let nz = agent.z + (toZ / rem) * step;
-      const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
-      if (push) {
-        nx += push.x + push.nx * 0.02;
-        nz += push.z + push.nz * 0.02;
-      }
-      agent.x = nx;
-      agent.z = nz;
-      agent.yaw = dampAngle(agent.yaw, headingToPoint(agent.x, agent.z, sample.x, sample.z, agent.yaw), 9, dt);
-      agent.walking = true;
-      agent.speed = walkSpeed;
-      agent.stride += step;
-      return;
+      nx = agent.x + (toX / rem) * step;
+      nz = agent.z + (toZ / rem) * step;
+      desiredWalk = true;
+      targetYaw = headingToPoint(agent.x, agent.z, sample.x, sample.z, agent.yaw);
     }
   }
-  agent.x = sample.x;
-  agent.z = sample.z;
-  agent.yaw = dampAngle(agent.yaw, sample.yaw, 9, dt);
-  agent.walking = sample.walking;
-  agent.speed = sample.walking ? walkSpeed : 0;
-  if (sample.walking) agent.stride += walkSpeed * dt;
+
+  let yielded = false;
+  if (vehicleBoxes.length > 0 || obstacles.length > 0) {
+    const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, nx, nz, walkSpeed, dt, vehicleBoxes, obstacles);
+    nx = avoided.x;
+    nz = avoided.z;
+    yielded = avoided.yielded;
+  }
+
+  const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+  if (push) {
+    nx += push.x + push.nx * 0.02;
+    nz += push.z + push.nz * 0.02;
+  }
+
+  const dx = nx - agent.x;
+  const dz = nz - agent.z;
+  const moved = M.hypot(dx, dz);
+  agent.x = nx;
+  agent.z = nz;
+  agent.vx = dt > 0 ? dx / dt : 0;
+  agent.vz = dt > 0 ? dz / dt : 0;
+  agent.walking = !yielded && desiredWalk && moved > 1e-3;
+  agent.speed = agent.walking && dt > 0 ? moved / dt : 0;
+  if (moved > 1e-3) {
+    agent.stride += moved;
+    if (agent.panicDisplaced || rem > step * 2.5) targetYaw = M.atan2(dx, dz);
+  }
+  agent.yaw = dampAngle(agent.yaw, targetYaw, 9, dt);
 }

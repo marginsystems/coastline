@@ -386,6 +386,9 @@ export class CharacterRig {
     } else if (useCarLocal) {
       discreteClip = carLocalClipName(mode, Boolean(ctx.passenger));
       discreteRestartKey = `car-local-${discreteClip}-${'vehicleId' in mode ? mode.vehicleId : 0}`;
+    } else if (mode.kind === 'entering-vehicle' && mode.phase === 'eject') {
+      discreteClip = this.actions.has('Interact') ? 'Interact' : 'idle';
+      discreteRestartKey = `eject-occupant-${mode.vehicleId}`;
     } else if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
       if (boardProgress(mode) < BOARD_POSE.sitFrom) {
         discreteClip = this.actions.has('idle') ? 'idle' : 'Interact';
@@ -677,7 +680,7 @@ export class CharacterRig {
       !skipFootIk && !recovering && !lowPose && !player.ragdoll && !useCarLocal && (
         (mode.kind === 'on-foot' && player.alive && player.grounded && !player.sliding && !player.mantle && !player.swimming && player.chute === 'none')
         || mode.kind === 'bench' || standingUp > 0
-        || (mode.kind === 'entering-vehicle' && (mode.phase === 'approach' || (mode.phase === 'board' && boardProgress(mode) <= BOARDING.boardSlideStart)))
+        || (mode.kind === 'entering-vehicle' && (mode.phase === 'approach' || mode.phase === 'eject' || (mode.phase === 'board' && boardProgress(mode) <= BOARDING.boardSlideStart)))
       );
     this.forwardVec.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw));
     if (skipFootIk) this.feet.replant();

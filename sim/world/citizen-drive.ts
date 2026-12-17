@@ -37,6 +37,13 @@ export const CITIZEN_DRIVE = {
   predictiveSnapDistSq: 196,
 } as const;
 
+export interface CitizenDriveCommand {
+  readonly throttle: number;
+  readonly brake: number;
+  readonly steer: number;
+  readonly gear: 1 | -1;
+}
+
 export interface CitizenDriveBody {
   x: number;
   z: number;
@@ -125,7 +132,7 @@ export function computeRouteCornerSpeed(
   return limit;
 }
 
-function projectRouteProgress(
+export function projectRouteProgress(
   route: RoutePolyline,
   currentS: number,
   direction: 1 | -1,
@@ -135,7 +142,7 @@ function projectRouteProgress(
 ): number {
   let bestS = clamp(currentS, 0, route.totalMetres);
   let bestDistSq = Number.POSITIVE_INFINITY;
-  for (let k = -1; k <= 4; k++) {
+  for (let k = -2; k <= 5; k++) {
     const candS = clamp(currentS + k * 3.0 * direction, 0, route.totalMetres);
     const pose = sampleRoutePose(route, candS, direction);
     const rx = -M.cos(pose.yaw);
@@ -198,17 +205,17 @@ export function applyCitizenImpulseToBody(
   body.braking = true;
 }
 
-export function stepCitizenVehicleDrive(
+export type AckermannBody = Pick<
+  CitizenDriveBody,
+  'x' | 'z' | 'yaw' | 'vx' | 'vz' | 'speed' | 'yawRate' | 'steer' | 'longAccel' | 'latAccel' | 'shoveTimer' | 'braking'
+>;
+
+export function computeRouteDriveCommand(
   body: CitizenDriveBody,
   route: RoutePolyline,
   targetSpeed: number,
-  accelRate: number,
-  brakeRate: number,
-  dt: number,
-  world?: World,
-): void {
-  if (dt <= 0) return;
-  body.routeS = projectRouteProgress(route, body.routeS, body.routeDirection, body.x, body.z, body.bypassOffset);
+  maxSpeed: number,
+): CitizenDriveCommand {
   const lookahead = clamp(
     CITIZEN_DRIVE.minLookahead + body.speed * CITIZEN_DRIVE.lookaheadTime,
     CITIZEN_DRIVE.minLookahead,
@@ -238,6 +245,42 @@ export function stepCitizenVehicleDrive(
     const curvature = (2 * localX) / distSq;
     desiredSteer = clamp(M.atan(curvature * CITIZEN_DRIVE.wheelbase), -CITIZEN_DRIVE.maxSteer, CITIZEN_DRIVE.maxSteer);
   }
+
+  const safeMax = Math.max(0.5, maxSpeed);
+  const clampedTarget = clamp(targetSpeed, 0, safeMax);
+  const forward = body.vx * fx + body.vz * fz;
+  if (clampedTarget <= 0.08) {
+    return { throttle: 0, brake: 1, steer: desiredSteer, gear: 1 };
+  }
+  if (forward > clampedTarget + 0.4) {
+    return {
+      throttle: 0,
+      brake: clamp((forward - clampedTarget) / 3.2, 0.25, 1),
+      steer: desiredSteer,
+      gear: 1,
+    };
+  }
+  return {
+    throttle: clamp(clampedTarget / safeMax, 0, 1),
+    brake: 0,
+    steer: desiredSteer,
+    gear: 1,
+  };
+}
+
+export function stepAckermannBody(
+  body: AckermannBody,
+  cmd: CitizenDriveCommand,
+  accelRate: number,
+  brakeRate: number,
+  maxSpeed: number,
+  dt: number,
+  world?: World,
+  emergencyStop = false,
+): void {
+  if (dt <= 0) return;
+
+  const desiredSteer = clamp(cmd.steer, -CITIZEN_DRIVE.maxSteer, CITIZEN_DRIVE.maxSteer);
   const steerDelta = desiredSteer - body.steer;
   const maxSteerStep = CITIZEN_DRIVE.steerRate * dt;
   body.steer = clamp(
@@ -245,6 +288,11 @@ export function stepCitizenVehicleDrive(
     -CITIZEN_DRIVE.maxSteer,
     CITIZEN_DRIVE.maxSteer,
   );
+
+  const fx = M.sin(body.yaw);
+  const fz = M.cos(body.yaw);
+  const lx = M.cos(body.yaw);
+  const lz = -M.sin(body.yaw);
 
   let forward = body.vx * fx + body.vz * fz;
   let lateral = body.vx * lx + body.vz * lz;
@@ -272,14 +320,31 @@ export function stepCitizenVehicleDrive(
     return;
   }
 
-  const goalForward = shoveBlend > 0.15 ? targetSpeed * lerp(1, CITIZEN_DRIVE.shoveBrakeScale, shoveBlend) : targetSpeed;
+  const safeMax = Math.max(0.5, maxSpeed);
+  const throttle = clamp(cmd.throttle, 0, 1);
+  const brake = emergencyStop ? 1 : clamp(cmd.brake, 0, 1);
+  const rawGoal = brake > 0.05 ? 0 : cmd.gear * safeMax * throttle;
+  const goalForward = shoveBlend > 0.15 ? rawGoal * lerp(1, CITIZEN_DRIVE.shoveBrakeScale, shoveBlend) : rawGoal;
 
-  if (goalForward < forward) {
-    forward = Math.max(goalForward, forward - brakeRate * dt);
-    body.braking = forward - goalForward > 0.6 || goalForward < 0.4 || shoveBlend > 0.35;
+  if (emergencyStop) {
+    const decel = brakeRate * 1.45 * dt;
+    if (forward > 0) forward = Math.max(0, forward - decel);
+    else forward = Math.min(0, forward + decel);
+    body.braking = true;
+  } else if (brake > 0.05 || (cmd.gear === 1 && forward < -0.05) || (cmd.gear === -1 && forward > 0.05)) {
+    const decel = brakeRate * Math.max(0.45, brake) * dt;
+    if (forward > goalForward) forward = Math.max(goalForward, forward - decel);
+    else forward = Math.min(goalForward, forward + decel);
+    body.braking = Math.abs(forward - goalForward) > 0.35 || Math.abs(goalForward) < 0.3 || shoveBlend > 0.35;
   } else {
-    const accel = shoveBlend > 0.2 ? accelRate * 0.55 : accelRate;
-    forward = Math.min(goalForward, forward + accel * dt);
+    const accel = (shoveBlend > 0.2 ? accelRate * 0.55 : accelRate) * dt;
+    if (goalForward >= forward) {
+      if (cmd.gear === 1) forward = Math.min(goalForward, forward + accel);
+      else forward = Math.min(goalForward, forward + brakeRate * dt);
+    } else {
+      if (cmd.gear === -1) forward = Math.max(goalForward, forward - accel);
+      else forward = Math.max(goalForward, forward - brakeRate * dt);
+    }
     body.braking = shoveBlend > 0.35;
   }
 
@@ -307,65 +372,22 @@ export function stepCitizenVehicleDrive(
   pushVehicleFromWorldBlocks(body, world);
 }
 
-export function stepCitizenManeuverDrive(
-  body: Pick<CitizenDriveBody, 'x' | 'z' | 'yaw' | 'vx' | 'vz' | 'speed' | 'yawRate' | 'steer' | 'longAccel' | 'latAccel' | 'shoveTimer' | 'braking'>,
-  targetX: number,
-  targetZ: number,
-  targetYaw: number,
+export function stepCitizenVehicleDrive(
+  body: CitizenDriveBody,
+  route: RoutePolyline,
+  targetSpeed: number,
+  accelRate: number,
+  brakeRate: number,
   dt: number,
   world?: World,
+  emergencyStop = false,
+  overrideCmd?: CitizenDriveCommand,
 ): void {
   if (dt <= 0) return;
-  const prevVx = body.vx;
-  const prevVz = body.vz;
-  const prevYaw = body.yaw;
-  body.shoveTimer = Math.max(0, body.shoveTimer - dt);
-
-  if (body.shoveTimer > 0.05) {
-    const drag = M.exp(-CITIZEN_DRIVE.wreckDrag * 0.7 * dt);
-    body.vx *= drag;
-    body.vz *= drag;
-    body.yawRate *= M.exp(-CITIZEN_DRIVE.shoveYawDamp * dt);
-    body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
-    body.x += body.vx * dt;
-    body.z += body.vz * dt;
-    body.speed = M.hypot(body.vx, body.vz);
-    body.longAccel = damp(body.longAccel, 0, 8, dt);
-    body.latAccel = damp(body.latAccel, body.yawRate * body.speed, 8, dt);
-    pushVehicleFromWorldBlocks(body, world);
-    return;
-  }
-
-  const prevX = body.x;
-  const prevZ = body.z;
-  const dx = targetX - prevX;
-  const dz = targetZ - prevZ;
-  const dist = M.hypot(dx, dz);
-  const maxStep = CITIZEN_DRIVE.maneuverMaxRecoverySpeed * dt;
-  const scale = dist > maxStep && dist > 1e-6 ? maxStep / dist : 1;
-  const nextX = prevX + dx * scale;
-  const nextZ = prevZ + dz * scale;
-  const nextVx = (nextX - prevX) / dt;
-  const nextVz = (nextZ - prevZ) / dt;
-  const maxYawStep = CITIZEN_DRIVE.maxYawRate * 0.55 * dt;
-  const yawDelta = clamp(wrapAngle(targetYaw - prevYaw), -maxYawStep, maxYawStep);
-  body.x = nextX;
-  body.z = nextZ;
-  body.yaw = wrapAngle(prevYaw + yawDelta);
-  body.vx = nextVx;
-  body.vz = nextVz;
-  const fx = M.sin(body.yaw);
-  const fz = M.cos(body.yaw);
-  const prevFwd = prevVx * fx + prevVz * fz;
-  const nextFwd = nextVx * fx + nextVz * fz;
-  body.speed = M.hypot(nextVx, nextVz);
-  body.yawRate = clamp(wrapAngle(body.yaw - prevYaw) / dt, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-  const desiredSteer = body.speed > 0.25
-    ? clamp((body.yawRate * CITIZEN_DRIVE.wheelbase / Math.max(1.5, body.speed)) * CITIZEN_DRIVE.maneuverSteerScale, -CITIZEN_DRIVE.maxSteer, CITIZEN_DRIVE.maxSteer)
-    : 0;
-  body.steer = damp(body.steer, desiredSteer, 8, dt);
-  body.longAccel = damp(body.longAccel, (nextFwd - prevFwd) / dt, 8, dt);
-  body.latAccel = damp(body.latAccel, body.yawRate * nextFwd, 8, dt);
+  body.routeS = projectRouteProgress(route, body.routeS, body.routeDirection, body.x, body.z, body.bypassOffset);
+  const maxSpeed = Math.max(CITIZENS.cruiseSpeedMs * 1.4, targetSpeed, 1);
+  const cmd = overrideCmd ?? computeRouteDriveCommand(body, route, targetSpeed, maxSpeed);
+  stepAckermannBody(body, cmd, accelRate, brakeRate, maxSpeed, dt, world, emergencyStop);
 }
 
 export function stepWreckedCitizenVehicle(

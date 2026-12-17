@@ -55,6 +55,9 @@ export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose, he
     if (lateral <= 0) return 0;
     return DRIVER_DOOR.open * eased(mode.progress / DRIVER_DOOR.exitOpenProgress);
   }
+  if (mode.kind === 'entering-vehicle' && mode.phase === 'eject') {
+    return DRIVER_DOOR.open * eased(mode.progress / BOARDING.ejectOpenEnd);
+  }
   if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
     const bp = boardProgress(mode);
     const open = eased((bp - BOARDING.openFrom) / (BOARDING.boardSlideStart - BOARDING.openFrom));

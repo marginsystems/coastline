@@ -386,7 +386,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
         const wasDriving = p.mode.kind === 'driving';
         if (p.mode.kind === 'entering-vehicle' || p.mode.kind === 'bench') world.dynamicColliders = builds.pieces.map(buildPieceBox);
-        const transitioning = stepBench(p, frame, world, street.fleet, DT) || stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame);
+        const transitioning = stepBench(p, frame, world, street.fleet, DT) || stepVehicleTransition(h.id, p, street.fleet, world, DT, events, frame, street.boardingHooks);
         world.dynamicColliders = [];
         if (!wasDriving && p.mode.kind === 'driving') {
           const entered = vehicles.find((cand) => cand.id === (p.mode.kind === 'driving' ? p.mode.vehicleId : -1));

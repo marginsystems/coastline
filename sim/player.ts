@@ -70,13 +70,25 @@ export function footSpeed(forward: number, _right: number, sprint: boolean, crou
   return MOVE.walkSpeed;
 }
 
+export interface BoardingOccupant {
+  readonly kind: 'citizen' | 'town' | 'cop';
+  readonly sourceId: number;
+  readonly seed: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  progress: number;
+  committed: boolean;
+}
+
 export type PlayerMode =
   | BenchMode
   | { readonly kind: 'on-foot' }
   | {
       readonly kind: 'entering-vehicle';
       readonly vehicleId: number;
-      phase: 'approach' | 'board';
+      phase: 'approach' | 'eject' | 'board';
       progress: number;
       duration: number;
       path: { readonly x: number; readonly z: number }[];
@@ -89,6 +101,8 @@ export type PlayerMode =
       doorX: number;
       doorY: number;
       doorZ: number;
+      vehicleYaw?: number;
+      occupant?: BoardingOccupant;
     }
   | { readonly kind: 'driving'; readonly vehicleId: number }
   | {

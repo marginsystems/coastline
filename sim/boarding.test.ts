@@ -279,3 +279,82 @@ test('guidedRoute avoids redundant edge checks on dense unreachable graphs', () 
   assert.equal(route, null);
   assert.ok(calls <= 60, `expected bounded memoized checks, got ${calls}`);
 });
+
+test('boarding approach tracks a slowly moving car instead of cancelling past 12cm drift', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const flat = { ...world, groundAt: () => 0, blockedAt: () => null, isDeepWater: () => false };
+  v.car.yaw = 0;
+  v.air.y = 0;
+  v.car.vx = 0;
+  v.car.vz = 2.4;
+  v.car.speed = 2.4;
+  v.car.forwardSpeed = 2.4;
+  const startDoor = driverDoorWorld(v, flat);
+  const p = createPlayerState(startDoor.x + 1.8, 0, startDoor.z, 0);
+  const events: SimEvent[] = [];
+  assert.equal(beginBoarding(1, p, v, [v], flat, 0, events), true);
+  assert.equal(p.mode.kind, 'entering-vehicle');
+  let drifted = 0;
+  for (let tick = 0; tick < 360 && p.mode.kind === 'entering-vehicle'; tick++) {
+    if (p.mode.phase === 'approach' && tick < 20) {
+      v.car.z += 0.03;
+      drifted += 0.03;
+    }
+    stepVehicleTransition(1, p, [v], flat, 1 / 60, events);
+  }
+  assert.ok(drifted > 0.5, `expected significant car drift during approach, got ${drifted.toFixed(2)}`);
+  assert.equal(p.mode.kind, 'driving');
+  assert.equal(v.driverId, 1);
+  assert.equal(events.length, 1);
+});
+
+test('staged carjacking keeps driver seated on approach, pulls driver out during eject, then seats player', () => {
+  const world = createWorld();
+  const [v] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(v);
+  const flat = { ...world, groundAt: () => 0, blockedAt: () => null, isDeepWater: () => false };
+  v.car.yaw = 0;
+  v.air.y = 0;
+  const door = driverDoorWorld(v, flat);
+  const seat = driverSeatWorld(v);
+  const p = createPlayerState(door.x + 1.5, 0, door.z, 0);
+  const occ = {
+    kind: 'citizen' as const, sourceId: 91, seed: 42,
+    x: seat.x, y: seat.y, z: seat.z, yaw: 0, progress: 0, committed: false,
+  };
+  let ejectStarts = 0;
+  let ejectCompletes = 0;
+  let sawEjectPhase = false;
+  let sawBoardWithOpenDoor = false;
+  const hooks = {
+    onEjectStart() { ejectStarts++; },
+    onEjectComplete() { ejectCompletes++; },
+  };
+  const events: SimEvent[] = [];
+  assert.equal(beginBoarding(1, p, v, [v], flat, 0, events, occ), true);
+  assert.equal(ejectStarts, 0);
+  assert.equal(ejectCompletes, 0);
+
+  for (let tick = 0; tick < 360 && p.mode.kind === 'entering-vehicle'; tick++) {
+    stepVehicleTransition(1, p, [v], flat, 1 / 60, events, undefined, hooks);
+    if (p.mode.kind === 'entering-vehicle' && p.mode.phase === 'eject') {
+      sawEjectPhase = true;
+      assert.equal(ejectStarts, 1);
+      assert.equal(ejectCompletes, 0);
+    }
+    if (p.mode.kind === 'entering-vehicle' && p.mode.phase === 'board') {
+      sawBoardWithOpenDoor = p.mode.open;
+      assert.equal(ejectCompletes, 1);
+    }
+  }
+  assert.equal(sawEjectPhase, true);
+  assert.equal(sawBoardWithOpenDoor, true);
+  assert.equal(ejectStarts, 1);
+  assert.equal(ejectCompletes, 1);
+  assert.equal(occ.committed, true);
+  assert.ok(Math.hypot(occ.x - seat.x, occ.z - seat.z) > 1.5, 'occupant must be pulled clear of seat');
+  assert.equal(p.mode.kind, 'driving');
+  assert.equal(v.driverId, 1);
+});

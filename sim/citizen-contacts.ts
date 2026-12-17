@@ -56,7 +56,9 @@ export interface CitizenVehicleBridge {
   onImpact?: (impact: CitizenVehicleImpact) => void;
   onWakeParked?: (citizenId: number, closingSpeed: number) => void;
   onReleaseParked?: (citizenId: number) => void;
-  onHijack?: (citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean) => void;
+  onReserve?: (citizenId: number, reserved: boolean) => void;
+  onClaimForHijack?: (citizenId: number) => void;
+  onHijack?: (citizenId: number, x: number, z: number, yaw: number, wasDriving: boolean, exactPose?: boolean) => void;
   onReset?: () => void;
 }
 

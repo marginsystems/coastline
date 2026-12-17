@@ -16,6 +16,12 @@ import { CITIZEN_PANIC, computeFleeDirection } from '../../../sim/world/citizen-
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import { phaseActivityLabel, type DecodedCitizenSnap } from '../../../sim/world/citizen-sync.ts';
 import { CITIZENS, type CitizenPhaseKind, type CitizenRegistry } from '../../../sim/world/citizens.ts';
+import {
+  nearestSidewalkPoint,
+  resolveWalkerVehicleAvoidance,
+  type WalkerCircleObstacle,
+  type WalkerVehicleObstacle,
+} from '../../../sim/world/citizen-walk-nav.ts';
 import { pushOutOfBlocks, shoreAt, type World } from '../../../sim/world/world.ts';
 
 export interface RemoteCitizenRender {
@@ -69,6 +75,11 @@ export interface EvictedCitizenDriver {
   panicSeconds: number;
   panicDirX: number;
   panicDirZ: number;
+  sidewalkX: number;
+  sidewalkZ: number;
+  sidewalkTx: number;
+  sidewalkTz: number;
+  reachedSidewalk: boolean;
 }
 
 export interface EvictedDriverConfig {
@@ -110,24 +121,35 @@ export function spawnEvictedCitizenDriver(
   x: number,
   z: number,
   yaw: number,
+  world?: World,
+  exactPose = false,
 ): void {
   if (evictedDrivers.has(id)) return;
   const profile = registry.citizens[id];
   const seed = profile ? profile.seed : id;
   const sine = Math.sin(yaw);
   const cosine = Math.cos(yaw);
+  const sx = exactPose ? x : x + cosine * cfg.kerbSide + sine * cfg.stepBack;
+  const sz = exactPose ? z : z - sine * cfg.kerbSide + cosine * cfg.stepBack;
+  const side = world ? nearestSidewalkPoint(world, sx, sz) : { x: sx + cosine * 3.5, z: sz - sine * 3.5, tx: sine, tz: cosine };
+  const walkSign = (seed & 1) === 0 ? 1 : -1;
   evictedDrivers.set(id, {
     id,
     seed,
-    x: x + cosine * cfg.kerbSide + sine * cfg.stepBack,
-    z: z - sine * cfg.kerbSide + cosine * cfg.stepBack,
-    yaw: yaw + Math.PI,
+    x: sx,
+    z: sz,
+    yaw: exactPose ? yaw : yaw + Math.PI,
     stride: 0,
     age: 0,
     walking: false,
     panicSeconds: 0,
     panicDirX: 0,
     panicDirZ: 0,
+    sidewalkX: side.x,
+    sidewalkZ: side.z,
+    sidewalkTx: side.tx * walkSign,
+    sidewalkTz: side.tz * walkSign,
+    reachedSidewalk: false,
   });
 }
 
@@ -190,6 +212,8 @@ export function stepEvictedCitizenDrivers(
   cfg: EvictedDriverConfig,
   dt: number,
   world?: World,
+  vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
+  obstacles: readonly WalkerCircleObstacle[] = [],
 ): void {
   for (const [id, ev] of evictedDrivers) {
     ev.age += dt;
@@ -214,17 +238,61 @@ export function stepEvictedCitizenDrivers(
           nz += push.z + push.nz * 0.02;
         }
       }
+      if (vehicleBoxes.length > 0 || obstacles.length > 0) {
+        const avoided = resolveWalkerVehicleAvoidance(ev.x, ev.z, nx, nz, fleeSpeed, dt, vehicleBoxes, obstacles);
+        nx = avoided.x;
+        nz = avoided.z;
+      }
+      const moved = Math.hypot(nx - ev.x, nz - ev.z);
       ev.x = nx;
       ev.z = nz;
       ev.yaw = dampAngle(ev.yaw, Math.atan2(ev.panicDirX, ev.panicDirZ), 12, dt);
-      ev.stride += fleeSpeed * dt;
-      ev.walking = true;
-    } else if (ev.age > cfg.pauseSeconds && ev.age < cfg.walkSeconds) {
-      const stepDist = cfg.walkSpeed * dt;
-      ev.x += Math.sin(ev.yaw) * stepDist;
-      ev.z += Math.cos(ev.yaw) * stepDist;
-      ev.stride += stepDist;
-      ev.walking = true;
+      ev.stride += moved;
+      ev.walking = moved > 1e-3;
+    } else if (ev.age > cfg.pauseSeconds && (ev.age < cfg.walkSeconds || !ev.reachedSidewalk)) {
+      let dirX = ev.sidewalkTx;
+      let dirZ = ev.sidewalkTz;
+      if (!ev.reachedSidewalk) {
+        const toSideX = ev.sidewalkX - ev.x;
+        const toSideZ = ev.sidewalkZ - ev.z;
+        const distSide = Math.hypot(toSideX, toSideZ);
+        if (distSide <= 0.65) {
+          ev.reachedSidewalk = true;
+        } else {
+          dirX = toSideX / distSide;
+          dirZ = toSideZ / distSide;
+        }
+      }
+      const moveSpeed = ev.reachedSidewalk ? cfg.walkSpeed : cfg.walkSpeed * 1.35;
+      const stepDist = moveSpeed * dt;
+      let nx = ev.x + dirX * stepDist;
+      let nz = ev.z + dirZ * stepDist;
+      let yielded = false;
+      if (vehicleBoxes.length > 0 || obstacles.length > 0) {
+        const avoided = resolveWalkerVehicleAvoidance(ev.x, ev.z, nx, nz, moveSpeed, dt, vehicleBoxes, obstacles);
+        nx = avoided.x;
+        nz = avoided.z;
+        yielded = avoided.yielded;
+      }
+      if (world) {
+        const shoreLimit = shoreAt(world.map, nx) - CITIZEN_PANIC.shoreBufferMetres;
+        if (nz > shoreLimit && nz > ev.z) nz = Math.max(ev.z, shoreLimit);
+        const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        if (push) {
+          nx += push.x + push.nx * 0.02;
+          nz += push.z + push.nz * 0.02;
+        }
+      }
+      const mdx = nx - ev.x;
+      const mdz = nz - ev.z;
+      const moved = Math.hypot(mdx, mdz);
+      ev.x = nx;
+      ev.z = nz;
+      if (moved > 1e-3) {
+        ev.yaw = dampAngle(ev.yaw, Math.atan2(mdx, mdz), 10, dt);
+        ev.stride += moved;
+      }
+      ev.walking = !yielded && moved > 1e-3;
     } else {
       ev.walking = false;
     }
@@ -279,6 +347,8 @@ export function upsertRemoteCitizenRender(
   evCfg: EvictedDriverConfig,
   snap: DecodedCitizenSnap,
   elapsed: number,
+  world?: World,
+  takenCitizenIds?: ReadonlySet<number>,
 ): void {
   const existing = remotes.get(snap.id);
   const recvTimeMs = elapsed * 1000;
@@ -286,10 +356,10 @@ export function upsertRemoteCitizenRender(
   const driving = snap.inVehicle && !snap.wrecked;
   if (snap.wrecked && snap.inVehicle && !knownWrecked.has(snap.id)) {
     knownWrecked.add(snap.id);
-    spawnEvictedCitizenDriver(evictedDrivers, registry, evCfg, snap.id, snap.x, snap.z, snap.yaw);
+    spawnEvictedCitizenDriver(evictedDrivers, registry, evCfg, snap.id, snap.x, snap.z, snap.yaw, world, false);
   } else if (!snap.wrecked) {
     knownWrecked.delete(snap.id);
-    evictedDrivers.delete(snap.id);
+    if (!takenCitizenIds?.has(snap.id)) evictedDrivers.delete(snap.id);
   }
   if (!existing) {
     const sample: RemoteInterpSample = {
