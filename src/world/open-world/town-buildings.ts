@@ -201,7 +201,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   };
   const box = new THREE.BoxGeometry(), decal = new THREE.PlaneGeometry();
   const roofs = { roof: roofGeometry('roof'), 'hip-roof': roofGeometry('hip-roof'), 'shed-roof': roofGeometry('shed-roof') };
-  const set = pieceWriter(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const { pack, write } = pieceWriter(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const fade = createLodFade(BUILDINGS.detailFadeMetres, 0);
   const fading = (source: THREE.Material): THREE.Material => {
     const material = source.clone();
@@ -235,6 +235,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     }
     if (!distant) {
       mesh.count = 0;
+      mesh.visible = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
     }
@@ -250,7 +251,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, items, contactWalls);
       if (!exportBuildingSun && mesh.castShadow) rigidFixture(mesh, 'aWallPage');
       if (key === 'paving') onGround(mesh, 'lot');
-      items.forEach((piece, index) => set(mesh, index, piece));
+      write(mesh, 0, pack(items));
     }
     if (exportBuildingSun) {
       const architectural = key !== 'relief' && key !== 'garden' && key !== 'crack' && key !== 'mark' && key !== 'mural' && key !== 'sign' && key !== 'window' && !isPane(key);
@@ -258,7 +259,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         const staticParts = detail.flatMap(({ pieces, near }) => [...pieces, ...near]).filter(({ kind }) => kind === key);
         if (staticParts.length > 0) {
           const mesh = buildingSunSource(make(key, staticParts.length, true));
-          staticParts.forEach((piece, index) => set(mesh, index, piece));
+          write(mesh, 0, pack(staticParts));
         }
       }
       continue;
@@ -276,6 +277,16 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   let lastX = Infinity, lastZ = Infinity, lastFacade = -1, lastRooms = -1;
   const close: { building: BuildingDetail; distance: number }[] = [];
   const visible: { building: BuildingDetail; rooms: boolean }[] = [];
+  const packDetails = (parts: readonly Piece[]) => {
+    const grouped = new Map<MaterialKey, Piece[]>();
+    for (const piece of parts) {
+      const group = grouped.get(piece.kind);
+      if (group) group.push(piece);
+      else grouped.set(piece.kind, [piece]);
+    }
+    return Array.from(grouped, ([kind, pieces]) => ({ kind, pieces, data: pack(pieces) }));
+  };
+  const packed = new WeakMap<readonly Piece[], ReturnType<typeof packDetails>>();
   const uploadedWindows = new Map<Piece, number>();
   const brokenPanes = new WeakSet<Piece>();
   const markBroken = (piece: Piece): void => {
@@ -382,32 +393,56 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
         if (detailUploaded(distance, uploaded.x)) close.push({ building, distance });
       }
       close.sort((a, b) => a.distance - b.distance);
-      visible.length = 0;
+      let count = 0;
+      let changed = false;
+      let windows = 0;
+      for (const { building, distance } of close.slice(0, BUILDINGS.maxDetailedBlocks)) {
+        const rooms = windows < BUILDINGS.maxWindowBlocks && building.near.length > 0 && detailUploaded(distance, uploaded.y);
+        const previous = visible[count];
+        if (previous?.building !== building || previous.rooms !== rooms) {
+          visible[count] = { building, rooms };
+          changed = true;
+        }
+        count++;
+        if (rooms) windows++;
+      }
+      if (!changed && visible.length === count) return;
+      visible.length = count;
       uploadedWindows.clear();
       for (const mesh of batches.values()) mesh.count = 0;
       const upload = (parts: readonly Piece[], lodClass: number): void => {
-        for (const piece of parts) {
-          const mesh = batches.get(piece.kind);
-          if (!mesh || (piece.kind === 'crack' && brokenPanes.has(piece))) continue;
-          mesh.geometry.getAttribute(LOD_CLASS_ATTRIBUTE).setX(mesh.count, lodClass);
-          if (piece.kind === 'window') mesh.geometry.getAttribute(SHOP_INK).setX(mesh.count, glassLettering.get(piece) ?? 0);
-          if (isPane(piece.kind)) mesh.geometry.getAttribute(ROOM_ACTIVITY_ATTRIBUTE).setX(mesh.count, Number(occupiedPanes.has(piece)));
-          if (isPane(piece.kind) || piece.kind === 'window') {
-            mesh.geometry.getAttribute(PANE_BROKEN_ATTRIBUTE).setX(mesh.count, Number(brokenPanes.has(piece)));
+        let groups = packed.get(parts);
+        if (!groups) {
+          groups = packDetails(parts);
+          packed.set(parts, groups);
+        }
+        for (const { kind, pieces, data } of groups) {
+          const mesh = batches.get(kind);
+          if (!mesh) continue;
+          const start = mesh.count;
+          write(mesh, start, data);
+          mesh.count += pieces.length;
+          mesh.geometry.getAttribute(LOD_CLASS_ATTRIBUTE).array.fill(lodClass, start, mesh.count);
+          if (!isPane(kind) && kind !== 'window' && kind !== 'crack') continue;
+          const ink = mesh.geometry.getAttribute(SHOP_INK);
+          const activity = mesh.geometry.getAttribute(ROOM_ACTIVITY_ATTRIBUTE);
+          const broken = mesh.geometry.getAttribute(PANE_BROKEN_ATTRIBUTE);
+          let index = start;
+          for (const piece of pieces) {
+            if (kind === 'crack') {
+              if (brokenPanes.has(piece)) mesh.setMatrixAt(index, hidden);
+            } else {
+              if (kind === 'window') ink.setX(index, glassLettering.get(piece) ?? 0);
+              else activity.setX(index, Number(occupiedPanes.has(piece)));
+              broken.setX(index, Number(brokenPanes.has(piece)));
+            }
+            uploadedWindows.set(piece, index++);
           }
-          if (isPane(piece.kind) || piece.kind === 'window' || piece.kind === 'crack') uploadedWindows.set(piece, mesh.count);
-          set(mesh, mesh.count++, piece);
         }
       };
-      let windows = 0;
-      for (const { building, distance } of close.slice(0, BUILDINGS.maxDetailedBlocks)) {
+      for (const { building, rooms } of visible) {
         upload(building.pieces, 0);
-        const rooms = windows < BUILDINGS.maxWindowBlocks && building.near.length > 0 && detailUploaded(distance, uploaded.y);
-        visible.push({ building, rooms });
-        if (rooms) {
-          upload(building.near, 1);
-          windows++;
-        }
+        if (rooms) upload(building.near, 1);
       }
       for (const mesh of batches.values()) {
         mesh.visible = mesh.count > 0;

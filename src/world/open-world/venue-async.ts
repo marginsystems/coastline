@@ -144,6 +144,7 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false });
   await lighting;
+  await beachProps.prepared;
   if (neonLighting) await neonLighting;
   await maybeYield();
   return assembleOpenWorldVenue(stage, {
