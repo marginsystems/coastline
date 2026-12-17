@@ -35,6 +35,8 @@ import { overPanel, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { Physics } from './physics.ts';
 import type { Vec3 } from './vec.ts';
 
+const GROUND_CACHE = { slots: 2048, bucketsPerMetre: 64, xMultiplier: 73856093, zMultiplier: 19349663 } as const;
+
 export const WORLD_PHYS = {
   playerRadius: 0.35, supportEdge: 0.12,
   seaLevel: -0.32,
@@ -320,24 +322,40 @@ function buildMapMeta(malibu: MalibuWorld): CoastlineMapMeta {
   };
 }
 
+function staticGroundSampler(malibu: MalibuWorld) {
+  const { slots, bucketsPerMetre, xMultiplier, zMultiplier } = GROUND_CACHE;
+  const xs = new Float64Array(slots).fill(NaN);
+  const zs = new Float64Array(slots);
+  const heights = new Float64Array(slots);
+  return (x: number, z: number): number => {
+    const hash = Math.imul(Math.floor(x * bucketsPerMetre), xMultiplier) ^ Math.imul(Math.floor(z * bucketsPerMetre), zMultiplier);
+    const slot = (hash ^ (hash >>> 16)) & (slots - 1);
+    if (xs[slot] === x && zs[slot] === z) return heights[slot] ?? 0;
+    const height = malibuGroundAt(malibu, x, z);
+    xs[slot] = x;
+    zs[slot] = z;
+    heights[slot] = height;
+    return height;
+  };
+}
+
 export function createWorld(existingMalibu?: MalibuWorld): World {
   const malibu = existingMalibu ?? buildWorld(MALIBU);
   const map = buildMapMeta(malibu);
+  const groundAt = staticGroundSampler(malibu);
 
   const world: World = {
     malibu,
     map,
     phys: null,
     vehicleSurfaces: [], fallCover: [], dynamicColliders: [],
-    groundAt(x, z) {
-      return malibuGroundAt(malibu, x, z);
-    },
+    groundAt,
     groundNormalAt(x, z) {
       const eps = 0.4;
-      const hL = malibuGroundAt(malibu, x - eps, z);
-      const hR = malibuGroundAt(malibu, x + eps, z);
-      const hD = malibuGroundAt(malibu, x, z - eps);
-      const hU = malibuGroundAt(malibu, x, z + eps);
+      const hL = groundAt(x - eps, z);
+      const hR = groundAt(x + eps, z);
+      const hD = groundAt(x, z - eps);
+      const hU = groundAt(x, z + eps);
       const nx = hL - hR;
       const ny = 2 * eps;
       const nz = hD - hU;
@@ -349,7 +367,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
         const hit = world.phys.groundRay(x, y, z, maxDepth);
         if (hit !== null) return hit;
       }
-      const g = malibuGroundAt(malibu, x, z);
+      const g = groundAt(x, z);
       let top: number | null = y >= g - 0.05 && y - maxDepth <= g ? g : null;
       const structY = structureSurfaceBelow(malibu, blocksNear(malibu, x, z, 1), x, y, z, maxDepth);
       if (structY !== null && (top === null || structY > top)) top = structY;
@@ -376,8 +394,8 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
     blockedAt(x, y, z, height) {
       const r = WORLD_PHYS.playerRadius;
       for (const c of world.dynamicColliders) {
-        if ('part' in c && !overPanel(c as VehicleSurface, x, z, clamp(c.maxY - y, WORLD_PHYS.supportEdge, r))) continue;
         if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ && y < c.maxY && y + height > c.minY) {
+          if ('part' in c && !overPanel(c as VehicleSurface, x, z, clamp(c.maxY - y, WORLD_PHYS.supportEdge, r))) continue;
           return c;
         }
       }
@@ -491,7 +509,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
           const px = origin.x + dir.x * t;
           const py = origin.y + dir.y * t;
           const pz = origin.z + dir.z * t;
-          if (py <= malibuGroundAt(malibu, px, pz)) {
+          if (py <= groundAt(px, pz)) {
             best = t;
             closestPane = null;
             break;

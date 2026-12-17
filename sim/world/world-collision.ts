@@ -38,7 +38,18 @@ export function* releasedNear(world: World, x: number, z: number, radius: number
   }
 }
 
-const seenBlocks = new Set<number>();
+let seenIndices = new Uint32Array(0);
+let visitId = 0;
+
+function beginCellVisit(capacity: number): number {
+  if (capacity > seenIndices.length) seenIndices = new Uint32Array(capacity);
+  visitId = (visitId + 1) >>> 0;
+  if (visitId === 0) {
+    seenIndices.fill(0);
+    visitId = 1;
+  }
+  return visitId;
+}
 
 export function pushOutOfBlocks(
   world: World,
@@ -87,20 +98,20 @@ export function pushOutOfBlocks(
     const minCx = Math.floor((x - reach) / size), maxCx = Math.floor((x + reach) / size);
     const minCz = Math.floor((z - reach) / size), maxCz = Math.floor((z + reach) / size);
     const singleCell = minCx === maxCx && minCz === maxCz;
+    const stamp = singleCell ? 0 : beginCellVisit(Math.max(world.blocks.length, world.lampPosts.length, world.scenery.obstacles.length));
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cz = minCz; cz <= maxCz; cz++) {
         const list = cells.get(blockCellKey(cx, cz));
         if (!list) continue;
         for (const i of list) {
           if (!singleCell) {
-            if (seenBlocks.has(i)) continue;
-            seenBlocks.add(i);
+            if (seenIndices[i] === stamp) continue;
+            seenIndices[i] = stamp;
           }
           use(i);
         }
       }
     }
-    if (!singleCell) seenBlocks.clear();
   };
   const movingContact = (prop: Knockable, solid: OrientedBox) => {
     if (bottom >= solid.bounds.maxY || bottom + height < solid.bounds.minY) return;
