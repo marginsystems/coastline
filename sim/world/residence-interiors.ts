@@ -1,4 +1,5 @@
 import { M } from '../dmath.ts';
+import type { FloorPad } from './commercial-layout.ts';
 import type { DoorInput } from './doors.ts';
 import { HOUSE_PLANS, type HouseLot, type HouseMass, type HouseStyle } from './neighborhoods.ts';
 import { makeSlopedRamp, type SlopedRamp } from './roof-geometry.ts';
@@ -9,6 +10,8 @@ export const RESIDENCE_INTERIOR = {
   wall: 0.24,
   slab: 0.22,
   floorY: 0.12,
+  floorTopY: 0.145,
+  garageFloorTopY: 0.075,
   doorWidth: 1.04,
   doorHeight: 2.12,
   interiorDoorWidth: 1.0,
@@ -126,6 +129,8 @@ export interface ResidenceInteriorsPlan {
   readonly lots: readonly ResidenceInterior[];
   readonly doors: readonly DoorInput[];
   readonly ramps: readonly SlopedRamp[];
+  readonly floors: readonly FloorPad[];
+  readonly floorsByBlock: ReadonlyMap<Block, readonly FloorPad[]>;
 }
 
 interface LotTransform {
@@ -274,6 +279,8 @@ function planSingleHouse(
   lotIndex: number,
   lotBlocks: readonly Block[],
   byBlock: Map<Block, { readonly solids: readonly BuildingSolid[] }>,
+  floorsByBlock: Map<Block, readonly FloorPad[]>,
+  allFloors: FloorPad[],
   doors: DoorInput[],
   allRamps: SlopedRamp[],
 ): ResidenceInterior {
@@ -468,6 +475,18 @@ function planSingleHouse(
   for (const b of lotBlocks) {
     if (!byBlock.has(b)) byBlock.set(b, { solids: [] });
   }
+  for (const m of plan.masses) {
+    const b = blockByPart.get(m.part);
+    if (!b) continue;
+    const isGarage = m.part === 'garage';
+    const isElevatedOnly = m.part === 'upper' && lot.style === 'modern';
+    if (isElevatedOnly) continue;
+    const padSolid = solidLocal(t, m.u0, m.u1, m.back, isGarage ? m.front + 0.14 : m.front + 0.06, -0.1, isGarage ? RESIDENCE_INTERIOR.garageFloorTopY : RESIDENCE_INTERIOR.floorTopY);
+    const pad: FloorPad = { minX: padSolid.minX, maxX: padSolid.maxX, minZ: padSolid.minZ, maxZ: padSolid.maxZ, topY: padSolid.maxY };
+    allFloors.push(pad);
+    const existing = floorsByBlock.get(b);
+    floorsByBlock.set(b, existing ? [...existing, pad] : [pad]);
+  }
 
   const lotRamps: SlopedRamp[] = [];
   if (layout.secondFloorY && layout.stair) {
@@ -599,6 +618,8 @@ export function planResidenceInteriors(
   blocks: readonly Block[],
 ): ResidenceInteriorsPlan {
   const byBlock = new Map<Block, { readonly solids: readonly BuildingSolid[] }>();
+  const floorsByBlock = new Map<Block, readonly FloorPad[]>();
+  const floors: FloorPad[] = [];
   const planned: ResidenceInterior[] = [];
   const doors: DoorInput[] = [];
   const ramps: SlopedRamp[] = [];
@@ -611,8 +632,8 @@ export function planResidenceInteriors(
     const count = lot.solids.length;
     const slice = resBlocks.slice(cursor, cursor + count);
     cursor += count;
-    planned.push(planSingleHouse(lot, i, slice, byBlock, doors, ramps));
+    planned.push(planSingleHouse(lot, i, slice, byBlock, floorsByBlock, floors, doors, ramps));
   }
 
-  return { byBlock, lots: planned, doors, ramps };
+  return { byBlock, lots: planned, doors, ramps, floors, floorsByBlock };
 }

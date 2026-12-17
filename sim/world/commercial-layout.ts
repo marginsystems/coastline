@@ -18,6 +18,7 @@ export const COMMERCIAL_INTERIOR = {
   hingedDoorHeight: 2.2,
   sliderTopMargin: 0.22,
   floorY: 0.055,
+  floorTopY: 0.095,
   minFloorClear: 3.1,
   kioskWidth: 2.4,
   kioskDepth: 2.2,
@@ -32,6 +33,10 @@ export interface Rect2D {
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
+}
+
+export interface FloorPad extends Rect2D {
+  readonly topY: number;
 }
 
 export interface WallOpening {

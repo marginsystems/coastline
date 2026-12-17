@@ -19,6 +19,7 @@ import {
   solidFromFace,
   subtractRect,
   type ElevatorStation,
+  type FloorPad,
   type Rect2D,
   type WallOpening,
 } from './commercial-layout.ts';
@@ -105,6 +106,8 @@ export interface CommercialInteriorsPlan {
   readonly ramps: readonly SlopedRamp[];
   readonly kioskSolids: readonly OrientedSolid[];
   readonly doorTagByUnit: ReadonlyMap<ShopUnit, string>;
+  readonly floors: readonly FloorPad[];
+  readonly floorsByBlock: ReadonlyMap<Block, readonly FloorPad[]>;
 }
 
 export function vitrineBayKey(unitId: number, column: number, part: -1 | 0 | 1 = 0): string {
@@ -202,6 +205,8 @@ export function planCommercialInteriors(
   const ramps: SlopedRamp[] = [];
   const kioskSolids: OrientedSolid[] = [];
   const doorTagByUnit = new Map<ShopUnit, string>();
+  const floors: FloorPad[] = [];
+  const floorsByBlock = new Map<Block, readonly FloorPad[]>();
   const c = COMMERCIAL_INTERIOR;
 
   for (let blockIndex = 0; blockIndex < world.blocks.length; blockIndex++) {
@@ -528,8 +533,26 @@ export function planCommercialInteriors(
       const k = lobby.kioskSolid;
       kioskSolids.push(axisSolid(k.minX, k.maxX, k.minZ, k.maxZ, k.minY, k.maxY));
     }
+    const blockFloors: FloorPad[] = [];
+    for (const shop of blockShops) {
+      const pad: FloorPad = { ...rectFromFace(shop, shop.uMin, shop.uMax, -shop.depth, 0), topY: c.floorTopY };
+      blockFloors.push(pad);
+      floors.push(pad);
+    }
+    if (lobby?.hasOwnLobby) {
+      const lobbyFace = { x: lobby.faceX, z: lobby.faceZ, yaw: lobby.yaw };
+      const pad: FloorPad = { ...rectFromFace(lobbyFace, lobby.uMin, lobby.uMax, -lobby.depth, 0), topY: c.floorTopY };
+      blockFloors.push(pad);
+      floors.push(pad);
+    }
+    if (officeResult) {
+      const pad: FloorPad = { ...officeResult.foyerRect, topY: c.floorTopY };
+      blockFloors.push(pad);
+      floors.push(pad);
+    }
+    if (blockFloors.length > 0) floorsByBlock.set(block, blockFloors);
     blocks.set(block, { block, ceilY, shell, solids, openingsByQuarter, shops: blockShops, lobby });
   }
 
-  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, officeFloorsByBlock, doors, interiorGlass, vitrineGlassByBay, ramps, kioskSolids, doorTagByUnit };
+  return { blocks, shops: allShops, lobbies: allLobbies, officeFloors: allOfficeFloors, officeFloorsByBlock, doors, interiorGlass, vitrineGlassByBay, ramps, kioskSolids, doorTagByUnit, floors, floorsByBlock };
 }

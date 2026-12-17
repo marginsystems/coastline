@@ -9,6 +9,7 @@ import type {
 import type { BuildPiece } from './building.ts';
 import { DT } from './clock.ts';
 import {
+  addMalibuGroundSurfaces,
   addStaticBox,
   addStaticRampMesh,
   COLLISION_MASKS,
@@ -32,16 +33,12 @@ import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
 import { lampFallAngle, lampBoxes } from './world/lamp-fall.ts';
 import { looseShapes, looseTilt, type Knockable } from './world/loose-props.ts';
-import { groceryDriveNear } from './world/grocery.ts';
 import { MALIBU_OVERPASS } from './world/malibu.ts';
-import { onAnyRoad, roadSample } from './world/roads.ts';
 import { fallenHydrantPose } from './world/hydrant-fall.ts';
 import type { Hydrant } from './world/street-scenery.ts';
 import type { Storefront } from './world/storefront.ts';
 import { signalBoxes, type SignalMast } from './world/traffic-signals.ts';
 import { TOWN_LAMPS, type TownLamp } from './world/town-fixtures.ts';
-import { curbHeightAt, STREET_EDGE_PROFILE } from './world/street-edge.ts';
-import { TOWN } from './world/town.ts';
 import { vehicleSurfaces, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { VehicleKind } from './world/vehicle-contact.ts';
 import type { World as MalibuWorld } from './world/world.ts';
@@ -118,46 +115,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const b = malibu.map.bounds;
 
   addBox(b.minX - 40, -1.0, b.minZ - 40, b.maxX + 40, -0.03, b.maxZ + 40);
-
-  for (const road of malibu.roads) {
-    if (road.kind === 'pier') {
-      const len = road.length;
-      const first = roadSample(road, 0);
-      const last = roadSample(road, road.samples.length - 1);
-      addBox(
-        Math.min(first.x, last.x) - road.halfWidth,
-        -0.5,
-        Math.min(first.z, last.z),
-        Math.max(first.x, last.x) + road.halfWidth,
-        0.006,
-        Math.max(first.z, last.z) + Math.min(20, len * 0.05),
-      );
-      continue;
-    }
-    if (road.kind !== 'street') continue;
-    const step = 18;
-    for (let s = 14; s < road.length - 14; s += step) {
-      const mid = roadSample(road, Math.round(s / road.spacing));
-      const yaw = M.atan2(mid.tx, mid.tz);
-      const qy = M.sin(yaw * 0.5);
-      const qw = M.cos(yaw * 0.5);
-      const curbTop = WORLD_PHYS.sidewalkCurbHeight;
-      const flatWidth = TOWN.sidewalkWidth - STREET_EDGE_PROFILE.grassShoulder;
-      for (const side of [-1, 1] as const) {
-        const lat = side * (road.halfWidth + flatWidth * 0.5);
-        const cx = mid.x + mid.nx * lat;
-        const cz = mid.z + mid.nz * lat;
-        if (malibu.garages.some((g) => M.hypot(g.x - cx, g.z - cz) < 12)) continue;
-        if (malibu.grocery && groceryDriveNear(malibu.grocery, cx, cz, step * 0.5 + TOWN.sidewalkWidth)) continue;
-        if (onAnyRoad(malibu.index, cx, cz, 0) || curbHeightAt(malibu, cx, cz) < 0.02) continue;
-        createPropCollider(
-          RAPIER.ColliderDesc.cuboid(flatWidth * 0.5, curbTop * 0.5, step * 0.44)
-            .setTranslation(cx, curbTop * 0.5, cz)
-            .setRotation({ x: 0, y: qy, z: 0, w: qw }),
-        );
-      }
-    }
-  }
+  addMalibuGroundSurfaces(RAPIER, world, malibu);
 
   const storefrontPanes = new Map<number, { readonly pane: RapierCollider; readonly storefront: Storefront; enabled: boolean }>();
   for (const block of malibu.blocks) {

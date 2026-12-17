@@ -358,9 +358,6 @@ diffuseColor.rgb *= slabTint * mix(vec3(1.0), uPavementTint, uPavementWet) * (1.
   return material;
 }
 
-export function driveCuts(world: World, road: Road, side: number, gaps: StreetGaps): StreetGap[] {
-  return [
-    ...gaps.drives.filter((drive) => drive.side === side).map(({ at }): StreetGap => [at, STREET_EDGE.driveHalfWidth]),
-    ...(world.grocery?.drives ?? []).filter((drive) => drive.road === road.id && drive.side === side).map(({ s, halfWidth }): StreetGap => [s, halfWidth]),
-  ];
+export function driveCuts(world: World, road: Road, side: number, _gaps: StreetGaps): StreetGap[] {
+  return [...(streetEdgeCuts(world).get(road)?.drives[side] ?? [])];
 }

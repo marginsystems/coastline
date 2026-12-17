@@ -57,6 +57,7 @@ import { buildLocalRemoteLoadout } from './mp-loadout-sync.ts';
 import type { MultiplayerPvp } from './multiplayer-pvp.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
+import { applyQaCameraOverride, type QaCameraOverride } from './qa-bridge.ts';
 import type { RemoteVehicleFleet } from './remote-vehicle-fleet.ts';
 import type { AtmosphereController } from './render/atmosphere-control.ts';
 import type { Stage } from './render/stage.ts';
@@ -152,6 +153,8 @@ export interface FrameLoopDeps {
   readonly activeVehicle: () => Vehicle | null;
   readonly getListenerAxes: () => ListenerAxes;
   readonly processEvents: (events: ReturnType<CoastlineSim['step']>) => void;
+  readonly getQaCameraOverride?: () => QaCameraOverride | null;
+  readonly onFrameMs?: (ms: number) => void;
 }
 
 export function createFrameLoop(deps: FrameLoopDeps): () => void {
@@ -162,7 +165,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     lobbyBoard, streakCallout, damageNumbers, nameTags, controls, net, cameraRig, footMotion,
     career, garageSession, freeroamActivity, worldEvents, throwCtrl, deathRecap, phone,
     driveAcoustics, driveFeedback, pvp, worldSync, livingCity, progress, activeVehicle,
-    getListenerAxes, processEvents,
+    getListenerAxes, processEvents, getQaCameraOverride, onFrameMs,
   } = deps;
   const venue = openWorld.venue;
   const wheelWorld = new THREE.Vector3();
@@ -424,6 +427,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       { x: carX, y: carY, z: carZ, yaw: carYaw, hoodMount: heroVeh ? activeCarVisual.hoodCameraWorld(hoodCameraWorld, lookBack) : undefined },
       deathRecap.cameraPose(),
     );
+    applyQaCameraOverride(stage.camera, getQaCameraOverride?.() ?? null);
     stage.camera.updateMatrixWorld();
     phone.showPickup();
     atmosphere.updateVisuals(stage.camera.position, stage, state.elapsed, atmo.rain, shelter, atmo.sunset);
@@ -568,6 +572,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       deathRecap.active,
     );
     damageNumbers.update(dt);
+    onFrameMs?.(frameMs);
     fpsFrames += 1;
     fpsMs += frameMs;
     perfDue -= dt;

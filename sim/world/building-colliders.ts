@@ -485,6 +485,32 @@ export function blockedByStructures(
   return null;
 }
 
+export function interiorFloorHeightAt(
+  world: Pick<WorldLayout, 'blocks' | 'commercialInteriors' | 'residenceInteriors'>,
+  nearBlocks: readonly number[],
+  x: number,
+  z: number,
+): number | null {
+  let top: number | null = null;
+  for (const idx of nearBlocks) {
+    const block = world.blocks[idx];
+    if (!block) continue;
+    const com = world.commercialInteriors.floorsByBlock.get(block);
+    if (com) {
+      for (const f of com) {
+        if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ && (top === null || f.topY > top)) top = f.topY;
+      }
+    }
+    const res = world.residenceInteriors.floorsByBlock.get(block);
+    if (res) {
+      for (const f of res) {
+        if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ && (top === null || f.topY > top)) top = f.topY;
+      }
+    }
+  }
+  return top;
+}
+
 export function structureSurfaceBelow(
   world: Pick<WorldLayout, 'blocks' | 'storefronts' | 'hospitals' | 'homeSolids' | 'latigoInteriors' | 'garageInteriors' | 'standaloneInteriors' | 'commercialInteriors' | 'residenceInteriors' | 'structures' | 'grocery'>,
   nearBlocks: readonly number[],
@@ -497,6 +523,7 @@ export function structureSurfaceBelow(
   const offer = (h: number | null): void => {
     if (h !== null && h <= y + 0.14 && h >= y - maxDepth && (top === null || h > top)) top = h;
   };
+  offer(interiorFloorHeightAt(world, nearBlocks, x, z));
   for (const idx of nearBlocks) {
     const block = world.blocks[idx];
     if (!block) continue;

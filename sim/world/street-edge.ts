@@ -1,4 +1,5 @@
 import { marketGrade } from './grocery.ts';
+import { houseLotAt } from './neighborhoods.ts';
 import { STREET_CROSSING, TOWN, townCrossings } from './town.ts';
 import { lerp, smoothstep } from '../math.ts';
 import { GARAGE_SITE } from './garage-site.ts';
@@ -16,6 +17,9 @@ export const STREET_EDGE_PROFILE = {
   grassShoulder: 0.36,
   landingMetres: 1.26,
   driveTaper: 2.8,
+  houseDriveMargin: 0.35,
+  houseDriveSearchReach: 28,
+  houseDrivePadY: 0.024,
   drivewayLanding: 0.025,
   apronY: 0.024,
 } as const;
@@ -56,7 +60,7 @@ export function streetEdgeProfile(road: Road, s: number, y: number, junctions: r
   const landing = lerp(lerp(STREET_CROSSING.walkY, crest, crossing), edge.drivewayLanding, drive);
   const slopeEnd = lerp(STREET_CROSSING.walkY, edge.drivewayLanding, drive);
   const back = lerp(TOWN.curbHeight - edge.backfall, edge.drivewayLanding, drive);
-  const verge = lerp(GARAGE_SITE.gradeY, edge.apronY, drive);
+  const verge = lerp(GARAGE_SITE.gradeY, road.residential ? -0.002 : edge.apronY, drive);
   return {
     curb: [
       [0, toe, 0.44],
@@ -82,6 +86,7 @@ export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdge
   if (cached) return cached;
   const crossings = townCrossings(world);
   const cuts = new Map<Road, StreetEdgeCuts>();
+  const drivesByRoad = new Map<Road, { [side: number]: StreetGap[] }>();
   for (const road of world.roads) {
     if (road.kind !== 'street') continue;
     const met = junctionsOf(world.roads, road);
@@ -99,10 +104,34 @@ export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdge
       if (drive.road === road.id) drives[drive.side]?.push([drive.s, drive.halfWidth]);
     }
     const crossingCuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
+    drivesByRoad.set(road, drives);
     cuts.set(road, { junctions, walkBreaks, crossings: crossingCuts, drives });
+  }
+  for (const lot of world.houseLots) {
+    if (!lot.drive) continue;
+    const hit = nearestRoad(world.index, lot.drive.x, lot.drive.z, STREET_EDGE_PROFILE.houseDriveSearchReach);
+    if (!hit || hit.road.kind !== 'street') continue;
+    const drives = drivesByRoad.get(hit.road);
+    if (!drives) continue;
+    const side = hit.lateral < 0 ? -1 : 1;
+    const s = roadSample(hit.road, hit.index).s;
+    drives[side]?.push([s, lot.drive.width * 0.5 + STREET_EDGE_PROFILE.houseDriveMargin]);
   }
   cutCache.set(world, cuts);
   return cuts;
+}
+
+export function houseDrivewayHeightAt(world: Pick<WorldLayout, 'houseLots'>, x: number, z: number): number {
+  const lot = houseLotAt(world.houseLots, x, z, 0.45);
+  if (!lot?.drive) return 0;
+  const pad = lot.drive;
+  const across = Math.abs(Math.sin(pad.yaw)) > 0.5;
+  const halfX = (across ? pad.length : pad.width) * 0.5 + 0.3;
+  const halfZ = (across ? pad.width : pad.length) * 0.5 + 0.3;
+  if (Math.abs(x - pad.x) <= halfX && Math.abs(z - pad.z) <= halfZ) {
+    return STREET_EDGE_PROFILE.houseDrivePadY;
+  }
+  return 0;
 }
 
 function profileHeight(points: readonly EdgePoint[], out: number): number | null {

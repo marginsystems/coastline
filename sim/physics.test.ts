@@ -72,13 +72,13 @@ test('sidewalk cuboids skip cross-street intersections and stay in WORLD_PROP ou
     let wrongGroupCount = 0;
     phys.world.forEachCollider((col) => {
       const he = col.halfExtents?.();
-      if (!he || Math.abs(he.y - 0.085) > 0.005 || Math.abs(he.z - 7.92) > 0.1) return;
+      if (!he || he.y < 0.025 || he.y > 0.095 || Math.abs(he.z - 2.15) > 0.02 || Math.abs(he.x - 1.82) > 0.05) return;
       sidewalkCount++;
       const t = col.translation();
       if (onAnyRoad(world.malibu.index, t.x, t.z, 0) || curbHeightAt(world.malibu, t.x, t.z) < 0.02) inRoadCount++;
       if ((col.collisionGroups() >>> 16) !== PHYSICS_GROUPS.WORLD_PROP) wrongGroupCount++;
     });
-    assert.ok(sidewalkCount > 1000, `expected sidewalk cuboids to exist for KCC, got ${sidewalkCount}`);
+    assert.ok(sidewalkCount > 4000, `expected continuous sidewalk cuboids to exist for KCC, got ${sidewalkCount}`);
     assert.equal(inRoadCount, 0, 'sidewalk cuboids must not sit inside cross-street intersections');
     assert.equal(wrongGroupCount, 0, 'sidewalk cuboids must use WORLD_PROP so dynamic car hulls do not snag on vertical edges');
   } finally {

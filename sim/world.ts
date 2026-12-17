@@ -1,7 +1,7 @@
 import { WARD } from './world/hospital.ts';
 import { shopPavingHeight } from './world/shopfronts.ts';
-import { curbHeightAt } from './world/street-edge.ts';
-import { blockedByStructures, blockSolidsFor, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
+import { curbHeightAt, houseDrivewayHeightAt } from './world/street-edge.ts';
+import { blockedByStructures, blockSolidsFor, interiorFloorHeightAt, rayHitsStructures, structureSurfaceBelow } from './world/building-colliders.ts';
 import { blockedByDoors, rayHitsDoors } from './world/doors.ts';
 import { blockedByInteriorGlass, rayHitInteriorGlass } from './world/interior-glass.ts';
 import { interiorRoomFor, isDoorSkipped } from './world/world-doors.ts';
@@ -159,8 +159,12 @@ export function malibuGroundAt(malibu: MalibuWorld, x: number, z: number): numbe
   const near12 = nearestRoad(malibu.index, x, z, 12);
   const curb = curbHeightAt(malibu, x, z);
   if (curb > 0) return curb;
+  const interiorFloor = interiorFloorHeightAt(malibu, blocksNear(malibu, x, z, 1), x, z);
+  if (interiorFloor !== null) return interiorFloor;
   const shopPaving = shopPavingHeight(malibu, x, z);
   if (shopPaving > 0 && !onRoad()) return shopPaving;
+  const houseDrive = houseDrivewayHeightAt(malibu, x, z);
+  if (houseDrive > 0 && !onRoad()) return houseDrive;
 
   const shore = shoreAt(malibu.map, x);
   const verge = sandStartAt(malibu, x);

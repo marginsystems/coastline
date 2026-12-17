@@ -67,6 +67,7 @@ import { installSpringVariables } from './ui-spring.ts';
 import { createLazyWorldEventsSession } from './lazy-world-events.ts';
 import { createWorldSync } from './world-sync.ts';
 import { createHeroCarManager } from './world/hero-car-manager.ts';
+import { installQaBridge, type QaCameraOverride } from './qa-bridge.ts';
 import { venueInfo } from './world/venue.ts';
 
 const CAMERA_RADIUS = 0.7;
@@ -436,6 +437,15 @@ async function boot(): Promise<void> {
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop' ? worldSync.handleEvent(evt, net.lastReported(fromId)) : pvp.handleRemoteEvent(fromId, fromName, evt, state.latestRemotes));
   net.onWorld((world) => worldSync.handleBaseline(world));
 
+  let qaCameraOverride: QaCameraOverride | null = null;
+  const qaBridge = params.get('qa') === '1'
+    ? installQaBridge({
+      sim, stage, state, openWorld, livingCity, heroCar, rigPool, atmosphere,
+      activeVehicle, equipVehicle: equipHeroVehicleClass,
+      setCameraOverride: (next) => { qaCameraOverride = next; },
+    })
+    : null;
+
   const startLoop = createFrameLoop({
     state, stage, hudRoot, playerName, openWorld, sim, rigPool, parkedFleet, atmosphere,
     carFx, fx, throwableFx, remoteCosmeticsFx, wrecks, heroCar, remoteVehicles, vehicleProbe,
@@ -444,6 +454,8 @@ async function boot(): Promise<void> {
     career, garageSession, freeroamActivity, worldEvents, throwCtrl, deathRecap, phone,
     driveAcoustics, driveFeedback, pvp, worldSync, livingCity, progress, activeVehicle,
     getListenerAxes, processEvents,
+    getQaCameraOverride: qaBridge ? () => qaCameraOverride : undefined,
+    onFrameMs: qaBridge ? (ms) => qaBridge.recordFrameMs(ms) : undefined,
   });
   startLoop();
 }
