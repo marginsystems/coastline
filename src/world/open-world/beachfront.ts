@@ -20,6 +20,7 @@ import { foldParasols, parasolGeometry } from './cafe-parasol.ts';
 import { beachSignFace, beachTimber } from './beach-timber.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
+import { rigidFixture } from './instance-views.ts';
 import { sectors } from './visibility.ts';
 
 const SECTOR = { wood: 320, agave: 240 } as const;
@@ -127,7 +128,7 @@ function batch(name: string, placements: readonly TintedBox[], material: THREE.M
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
-  return mesh;
+  return rigidFixture(mesh);
 }
 
 function shrubBatch(plants: readonly TintedBox[]): THREE.InstancedMesh {

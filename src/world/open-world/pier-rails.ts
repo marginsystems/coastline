@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LooseProp } from '../../../sim/world/loose-props.ts';
 import { PIER } from '../../../sim/world/pier.ts';
+import { rigidFixture } from './instance-views.ts';
 import type { propInstances } from './prop-instances.ts';
 
 const FITTINGS = {
@@ -61,7 +62,7 @@ export function buildPierRails(bays: readonly LooseProp[], moving: ReturnType<ty
       mesh.setMatrixAt(i, pose);
       mesh.setColorAt(i, tint.setHex(color));
     });
-    group.add(moving.batch(mesh, parts));
+    group.add(rigidFixture(moving.batch(mesh, parts)));
   };
   const metal = new THREE.MeshStandardMaterial({ roughness: 0.54, metalness: 0.49 });
   const lantern = mergeGeometries([f.lampProfile, f.hood].map((profile) =>
