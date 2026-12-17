@@ -148,7 +148,8 @@ export function createStreetFleet(
   function nearest(p: PlayerState): Vehicle | null {
     let best = nearestEnterableVehicle(vehicles, p.x, p.y, p.z);
     let distance = best ? M.hypot(best.car.x - p.x, best.car.z - p.z) : VEHICLE_SIM.enterRadius;
-    for (const [v] of live) {
+    for (const [v, source] of live) {
+      if (police.report && 'cop' in source) continue;
       const gap = M.hypot(v.car.x - p.x, v.car.z - p.z);
       if (gap >= distance || Math.abs(v.air.y - p.y) > 1.8 || v.hp <= 0) continue;
       if (Math.abs(v.car.speed) > FLEET.takeSpeed) continue;
@@ -385,6 +386,7 @@ export function createStreetFleet(
   }
 
   return {
+    isRoomCruiser: (v: Vehicle) => { const s = live.get(v); return Boolean(police.report && s && 'cop' in s); },
     patrols, fleet, boardingHooks, refresh, nearest, board, wakeParkedCitizen,
     contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean) {
       resolveVehicleContacts(fleet, (a, b) => {
@@ -392,6 +394,7 @@ export function createStreetFleet(
         if (skipDynamicPair?.(a, b)) return true;
         const first = live.get(a), second = live.get(b);
         const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
+        if (police.report && patrol) return true;
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
       });
       for (const [v, source] of live) {
@@ -406,6 +409,7 @@ export function createStreetFleet(
           t.shoveX = c.vx - sx * t.speed;
           t.shoveZ = c.vz - sz * t.speed;
         } else {
+          if (police.report) continue;
           const cop = source.cop;
           cop.x = c.x; cop.z = c.z;
           cop.speed = c.vx * sx + c.vz * sz;

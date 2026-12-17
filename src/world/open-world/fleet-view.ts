@@ -128,6 +128,7 @@ export interface FleetCar {
   readonly paint: number | null;
   readonly strobe: boolean;
   readonly dim: boolean;
+  readonly headlightsOff?: boolean;
   readonly charred?: boolean;
   readonly exhaust?: { readonly key: ExhaustKey; readonly speed: number };
   readonly braking?: boolean;
@@ -467,7 +468,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         const driver = car.driverDoor ?? 0;
         const passenger = car.passengerDoor ?? 0;
         const paint = car.paint ?? -1;
-        const flags = (car.dim ? 1 : 0) | (car.charred ? 2 : 0) | (car.braking ? 4 : 0) | (car.boosting ? 8 : 0) | (car.strobe ? 16 : 0);
+        const flags = (car.dim ? 1 : 0) | (car.charred ? 2 : 0) | (car.braking ? 4 : 0) | (car.boosting ? 8 : 0) | (car.strobe ? 16 : 0) | (car.headlightsOff ? 32 : 0);
         const damaged = Boolean(car.structure && (car.structure.hitCount > 0 || car.structure.glass));
         const carChanged = damaged
           || prevSlot[i] !== index
@@ -508,7 +509,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           }
           shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
           const sYaw = Math.sin(car.yaw), cYaw = Math.cos(car.yaw);
-          const noseDead = car.dim || car.charred || Boolean(car.structure && (car.structure.debris.nose || car.structure.crush.nose > FLEET_LOOK.lampCrush));
+          const noseDead = car.dim || car.headlightsOff || car.charred || Boolean(car.structure && (car.structure.debris.nose || car.structure.crush.nose > FLEET_LOOK.lampCrush));
           const tailDead = car.dim || car.charred || Boolean(car.structure && (car.structure.debris.tail || car.structure.crush.tail > FLEET_LOOK.lampCrush));
           if (noseDead) {
             groundHeads.setMatrixAt(i, shadowMatrix.makeScale(0, 0, 0));
@@ -537,7 +538,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           const structure = car.structure;
           const noseBroken = structure !== undefined && (structure.debris.nose || structure.crush.nose > FLEET_LOOK.lampCrush);
           const tailBroken = structure !== undefined && (structure.debris.tail || structure.crush.tail > FLEET_LOOK.lampCrush);
-          const headSize = car.dim || noseBroken ? FLEET_LOOK.dimLampSize : FLEET_LOOK.headSize;
+          const headSize = car.dim || car.headlightsOff || noseBroken ? FLEET_LOOK.dimLampSize : FLEET_LOOK.headSize;
           const tailSize = car.dim || tailBroken ? FLEET_LOOK.dimLampSize : car.braking ? FLEET_LOOK.brakeSize : FLEET_LOOK.tailSize;
           const tailTint = car.braking && !car.dim ? brake : tail;
           for (const side of SIDES) {

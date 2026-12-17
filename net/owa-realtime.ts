@@ -81,6 +81,7 @@ export const POSE_FLAG = {
 } as const;
 
 export type OwaGameEvent =
+  | { readonly k: 'crime'; readonly crime: string }
   | { readonly k: 'shot'; readonly w: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hs: 0 | 1; readonly imp: 'a' | 'v' | 'w' | 'r' }
   | { readonly k: 'hit'; readonly to: string; readonly d: number; readonly hs: 0 | 1; readonly w: WeaponId; readonly fx: number; readonly fz: number }
   | { readonly k: 'ram'; readonly to: string; readonly d: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly fx: number; readonly fz: number }
@@ -371,6 +372,7 @@ export function parseOwaWorld(raw: unknown): OwaWorldBaseline | null {
 }
 
 function compactEvent(e: OwaGameEvent): Record<string, unknown> {
+  if (e.k === 'crime') return { k: e.k, crime: e.crime };
   if (e.k === 'shot') return { k: e.k, w: e.w, ox: round2(e.ox), oy: round2(e.oy), oz: round2(e.oz), tx: round2(e.tx), ty: round2(e.ty), tz: round2(e.tz), hs: e.hs, imp: e.imp };
   if (e.k === 'hit') return { k: e.k, to: e.to, d: Math.round(e.d), hs: e.hs, w: e.w, fx: round2(e.fx), fz: round2(e.fz) };
   if (e.k === 'ram') return { k: e.k, to: e.to, d: Math.round(e.d), vx: round2(e.vx), vy: round2(e.vy), vz: round2(e.vz), fx: round2(e.fx), fz: round2(e.fz) };
@@ -631,7 +633,7 @@ export function connectOwaRealtime(
       v: OWA_RT.version,
       ticket: session.ticket,
       world: OWA_RT.world,
-      profile: owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle),
+      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1' },
     });
   });
 

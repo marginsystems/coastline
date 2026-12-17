@@ -120,7 +120,7 @@ export function createPatrols(world: World, police: Police) {
     for (const unit of units.values()) {
       const { cop, car } = unit;
       const distance = M.hypot(target.x - cop.x, target.z - cop.z);
-      const engage = wanted && (cop.mode === 'chase' || unit.lostCar);
+      const engage = wanted && cop.pursuingLocal !== false && (cop.mode === 'chase' || unit.lostCar);
       const near = engage && distance < PATROL.approach && target.mode.kind !== 'driving';
       const occupied = unit.officers.every((a) => a.player.mode.kind === 'driving' || !a.player.alive)
         && unit.officers.some((a) => a.player.alive);

@@ -22,6 +22,7 @@ export { obbOverlap } from './vehicle-contact.ts';
 export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
 
 export interface Cop {
+  pursuingLocal?: boolean;
   deployed?: boolean;
   empStallSeconds?: number;
   structure?: Chassis;
@@ -64,6 +65,8 @@ export interface Heat {
 }
 
 export interface Police {
+  pedestrianHit?: readonly [number, number, number, number, number];
+  report?: (crime: Crime) => void;
   readonly cops: Cop[];
   readonly heat: Heat;
   readonly tactics: PursuitTacticsState;
@@ -257,6 +260,7 @@ function sendHome(cop: Cop): void {
 export function reportCrime(police: Police, crime: Crime, witnessed: boolean): PoliceEvent | null {
   const heat = police.heat;
   if (heat.level === 0 && !witnessed) return null;
+  if (police.report) { police.report(crime); return null; }
   heat.points += POLICE.points[crime];
   const level = Math.max(1, levelFor(heat.points));
   if (heat.level === 0) heat.points = Math.max(heat.points, POLICE.thresholds[0]);

@@ -332,7 +332,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       stepBreakableProps(world.malibu, DT);
       street.refresh(mode === 'freeroam');
       rapierVehicles.syncBeforeStep(vehicles, world);
-      const poses = fleetPoses(street.fleet);
+      const poses = fleetPoses(police.report ? street.fleet.filter(v => !street.isRoomCruiser(v)) : street.fleet);
       if (mode === 'freeroam') appendCitizenVehiclePoses(poses, sim.citizenBridge.colliders, humans, bots, world.groundAt);
       world.vehicleSurfaces = vehicleSurfaces(poses);
       syncBuildCover(builds, world);
@@ -588,7 +588,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           if (!distant) stepBot(bot, true, false, DT);
           else if ((sim.tick + bot.id) % 4 === 0) stepBot(bot, true, false, DT * 4);
         }
-        resolveCopPedestrianHits(police.cops, targets, vehicles, loot, elimHandler, events, world); if (humans.size === 0) return events;
+        if (!police.report) resolveCopPedestrianHits(police.cops, targets, vehicles, loot, elimHandler, events, world);
+        else if (police.pedestrianHit) {
+          const hit = police.pedestrianHit;
+          delete police.pedestrianHit;
+          strikeTargetWithVehicle(0, 'Malibu PD', 'Police Cruiser', sim.primaryHuman(), ...hit, vehicles, loot, elimHandler, events, world);
+        }
+        if (humans.size === 0) return events;
         const primary = sim.primaryHuman();
         stepBounty(bounty, bots, primary.player.x, primary.player.z, DT);
         if (!primary.player.alive) {
@@ -602,7 +608,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           footProxyCar.yaw = primary.player.yaw; footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }), primary, driven ?? null, world, events);
+        if (!police.report) applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }), primary, driven ?? null, world, events);
         street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;

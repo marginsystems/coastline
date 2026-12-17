@@ -29,6 +29,7 @@ export interface OwaCitizenHorn {
 }
 
 export interface OwaCitizensPacket {
+  readonly police?: unknown;
   readonly minute: number;
   readonly list: readonly (readonly number[])[];
   readonly doors?: readonly OwaCitizenDoorUpdate[];
@@ -130,6 +131,7 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
   }
   return {
     minute: raw['minute'],
+    ...(raw['police'] ? { police: raw['police'] } : {}),
     list,
     ...(doors.length > 0 ? { doors } : {}),
     ...(horns.length > 0 ? { horns } : {}),

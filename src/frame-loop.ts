@@ -1,3 +1,4 @@
+import { createRoomPursuit } from './room-pursuit.ts';
 import * as THREE from 'three';
 import { computeBuildPreview, type BuildKind } from '../sim/building.ts';
 import { CAR, IDLE_INPUT, type CarInput } from '../sim/car.ts';
@@ -171,6 +172,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     driveAcoustics, driveFeedback, pvp, worldSync, livingCity, progress, activeVehicle,
     getListenerAxes, processEvents, getQaCameraOverride, onFrameMs,
   } = deps;
+  const pursuit = createRoomPursuit(sim,net);
   const venue = openWorld.venue;
   const wheelWorld = new THREE.Vector3();
   const hoodCameraWorld = new THREE.Vector3();
@@ -216,6 +218,9 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
 
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
+    const pursuitEvents: ReturnType<CoastlineSim['step']> = [];
+    pursuit(nowMs,rawDt,heroBefore,pursuitEvents);
+    if (pursuitEvents.length) processEvents(pursuitEvents);
     if (heroBefore) {
       openWorld.activity.step(state.elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player);
     }

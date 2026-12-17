@@ -28,6 +28,7 @@ export const REMOTE_INTERP = {
   maxTrackSpeed: 95,
   minTurnRate: 1e-3,
   minDt: 1e-4,
+  minRollingSpeed: 1.5,
   stopSpeedEps: 0.25,
   brakeDecelMps2: 5.0,
   brakeMinSpeed: 2.5,
@@ -299,7 +300,7 @@ export function stepRemoteInterp(
     REMOTE_INTERP.minSnapDist,
     REMOTE_INTERP.maxSnapDist,
   );
-  const snapped = respawned || errDist > dynamicSnap || errDy > REMOTE_INTERP.snapDy;
+  const snapped = respawned || (modeChanged && sample.alive) || errDist > dynamicSnap || errDy > REMOTE_INTERP.snapDy;
 
   if (snapped) {
     track.renderX = predicted.x;
@@ -314,11 +315,16 @@ export function stepRemoteInterp(
     const sx = dampSpring1D(track.renderX, track.renderVx, predicted.x, predicted.vx, omega, safeDt);
     const sy = dampSpring1D(track.renderY, track.renderVy, targetY, 0, omega, safeDt);
     const sz = dampSpring1D(track.renderZ, track.renderVz, predicted.z, predicted.vz, omega, safeDt);
-    track.renderX = sx.pos;
+    const fx = Math.sin(track.anchorYaw), fz = Math.cos(track.anchorYaw);
+    const along = (sx.pos - track.renderX) * fx + (sz.pos - track.renderZ) * fz;
+    const direction = track.estVx * fx + track.estVz * fz;
+    const backtrack = track.anchorDriving && track.anchorAlive && track.anchorSpeed >= REMOTE_INTERP.minRollingSpeed
+      && Math.abs(direction) >= REMOTE_INTERP.minRollingSpeed && along * direction < 0 ? along : 0;
+    track.renderX = sx.pos - fx * backtrack;
     track.renderVx = sx.vel;
     track.renderY = sy.pos;
     track.renderVy = sy.vel;
-    track.renderZ = sz.pos;
+    track.renderZ = sz.pos - fz * backtrack;
     track.renderVz = sz.vel;
     const yawFactor = 1 - Math.exp(-REMOTE_INTERP.yawSpringRate * safeDt);
     track.renderYaw = wrapAngle(track.renderYaw + wrapAngle(predicted.yaw - track.renderYaw) * yawFactor);

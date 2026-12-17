@@ -155,3 +155,17 @@ test('remote steering anticipates a bend while stationary wheels cannot rotate t
     else assert.ok(out.yaw > 0 && out.x > 0);
   }
 });
+
+test('late forward samples cannot pull a rolling car backwards and true reversing still works', () => {
+  const track = createRemoteInterpTrack(sample());
+  for (let i = 1; i <= 20; i++) stepRemoteInterp(track, sample(), 1050 + i * 16, 0.016, 50);
+  const late = sample({seq:2, z:2, serverTimeMs:1050, recvTimeMs:1380});
+  const before = track.renderZ;
+  for (let i = 0; i < 10; i++) {
+    const previous = track.renderZ;
+    assert.ok(stepRemoteInterp(track, late, 1380 + i * 16, 0.016, 50).z >= previous);
+  }
+  const reverse = sample({seq:3, z:0, serverTimeMs:1100, recvTimeMs:1540});
+  for (let i = 0; i < 16; i++) stepRemoteInterp(track, reverse, 1540 + i * 16, 0.016, 50);
+  assert.ok(track.renderZ < before);
+});
