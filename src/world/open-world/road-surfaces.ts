@@ -144,14 +144,9 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
     });
   };
   for (const side of [1, -1]) buffers.paint.push(roadStrip(road, { lateral: side * inner, y: line, u: 0 }, { lateral: side * (inner + look.lineWidth), y: line, u: 1 }, 1, clear(side * inner, side * (inner + look.lineWidth))));
-  if (road.kind === 'highway' || road.kind === 'canyon') {
-    const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
-    for (const side of [-1, 1]) buffers.yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
-    buffers.markers.push(...planRoadMarkers(road, line, centre));
-  } else {
-    const centre = clear(-look.lineWidth / 2, look.lineWidth / 2);
-    buffers.paint.push(roadStrip(road, { lateral: -look.lineWidth / 2, y: line, u: 0 }, { lateral: look.lineWidth / 2, y: line, u: 1 }, 1, (s) => centre(s) && Math.floor(s / look.dashMetres) % look.dashKeep === 0));
-  }
+  const centre = clear(-look.centreGap - look.lineWidth, look.centreGap + look.lineWidth);
+  for (const side of [-1, 1]) buffers.yellow.push(roadStrip(road, { lateral: side * look.centreGap, y: line, u: 0 }, { lateral: side * (look.centreGap + look.lineWidth), y: line, u: 1 }, 1, centre));
+  buffers.markers.push(...planRoadMarkers(road, line, centre));
   const drives = gaps.drives;
   buffers.walks.push(...drives.map(({ garage, at, side }) => garageApron(garage, road, at, side)));
   if (road.kind !== 'street') return;
