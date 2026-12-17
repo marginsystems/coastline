@@ -175,3 +175,18 @@ test('kickScopedCompile restores scene state and disposes owned depth materials 
     matB.dispose();
   }
 });
+
+test('warm-up keeps vertex alpha and double-sided pass variants distinct', () => {
+  const root = new THREE.Group();
+  const rgb = new THREE.PlaneGeometry();
+  const rgba = new THREE.PlaneGeometry();
+  rgb.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
+  rgba.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(16), 4));
+  const normal = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide });
+  const single = normal.clone();
+  single.forceSinglePass = true;
+  const additive = normal.clone();
+  additive.blending = THREE.AdditiveBlending;
+  root.add(new THREE.Mesh(rgb, normal), new THREE.Mesh(rgba, normal), new THREE.Mesh(rgb, single), new THREE.Mesh(rgb, additive));
+  assert.equal(collectCompileTargets(root).length, 4);
+});

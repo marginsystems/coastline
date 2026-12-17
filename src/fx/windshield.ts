@@ -30,6 +30,7 @@ export function createWindshieldBurst(scene: THREE.Scene, ground: (x: number, z:
   material.forceSinglePass = true;
   const mesh = new THREE.InstancedMesh(facet(), material, count);
   mesh.name = 'Windshield fragments';
+  mesh.setColorAt(0, new THREE.Color());
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = mesh.visible = false;
   mesh.layers.set(UNREFLECTED_LAYER);

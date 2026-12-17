@@ -9,6 +9,8 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
+import { addEncounterSamples } from './boot-samples.ts';
+import { createWindshieldBurst } from './fx/windshield.ts';
 import { applyPatrolUniform } from './world/open-world/emergency.ts';
 import { createCharacterSurface } from './character/character-surface.ts';
 import { rankInfoForRep } from '../sim/career-rep.ts';
@@ -369,9 +371,11 @@ async function boot(): Promise<void> {
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
+  const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const resources = new Set<THREE.Material | THREE.Skeleton>();
   const samples = new THREE.Group();
   samples.visible = false;
+  const releaseSamples = addEncounterSamples(samples, rigPool.assets);
   try {
     for (const uniformed of [false, true]) {
       const model = rigPool.assets.instance(resources);
@@ -386,6 +390,7 @@ async function boot(): Promise<void> {
     }).catch((error: unknown) => console.error(error));
   } finally {
     samples.removeFromParent();
+    releaseSamples();
     for (const resource of resources) resource.dispose();
   }
   stage.primeNextFrame();
@@ -470,6 +475,7 @@ async function boot(): Promise<void> {
     : null;
 
   const startLoop = createFrameLoop({
+    glass,
     state, stage, hudRoot, playerName, openWorld, sim, rigPool, parkedFleet, atmosphere,
     carFx, fx, throwableFx, remoteCosmeticsFx, wrecks, heroCar, remoteVehicles, vehicleProbe,
     hud, audio, driveAudio, coastalAmbience, onFootHud, combatIndicators, pursuitOverlay,

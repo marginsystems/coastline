@@ -38,7 +38,7 @@ import type { RainlineCarFx } from './fx/rainline-car-fx.ts';
 import type { RemoteCosmeticsFx } from './fx/remote-cosmetics-fx.ts';
 import type { ThrowableFx } from './fx/throwable-fx.ts';
 import type { VehicleWreckFx } from './fx/vehicle-wreck-fx.ts';
-import { createWindshieldBurst } from './fx/windshield.ts';
+import type { createWindshieldBurst } from './fx/windshield.ts';
 import type { WorldFx } from './fx/world-fx.ts';
 import type { CareerSession } from './hud/career-session.ts';
 import type { CombatIndicators } from './hud/combat-indicators.ts';
@@ -110,6 +110,7 @@ export interface FramePhone {
 }
 
 export interface FrameLoopDeps {
+  readonly glass: ReturnType<typeof createWindshieldBurst>;
   readonly state: MainLoopState;
   readonly stage: Stage;
   readonly hudRoot: HTMLElement;
@@ -178,7 +179,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const groundProbe = groundProbeFor(sim.world, sim.builds);
-  const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
+  const { glass } = deps;
   const ejection = createEjectionFrame();
   const groundFrame = createFootFrame();
   const actorFrames = createActorFrameTracker();

@@ -17,9 +17,9 @@ export function compileMaterialKey(material: THREE.Material, object: THREE.Mesh)
   const has = (k: string): string => (Reflect.get(material, k) ? '1' : '0');
   const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
   const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-  const geoFlags = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}${object.geometry.hasAttribute('tangent') ? '1' : '0'}`;
+  const geoFlags = `${object.geometry.getAttribute('color')?.itemSize ?? 0}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}${object.geometry.hasAttribute('tangent') ? '1' : '0'}`;
   const fog = Reflect.get(material, 'fog') === false ? '0' : '1';
-  return `${material.type}:${shaderVariantId(material)}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:m${morphs}:gf${geoFlags}:fg${fog}:${material.toneMapped ? '1' : '0'}${material.depthWrite ? '1' : '0'}${has('wireframe')}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('bumpMap')}${has('displacementMap')}${has('lightMap')}${has('clearcoatMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
+  return `${material.type}:${shaderVariantId(material)}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:sp${Number(material.forceSinglePass)}:bl${material.blending}:m${morphs}:gf${geoFlags}:fg${fog}:${material.toneMapped ? '1' : '0'}${material.depthWrite ? '1' : '0'}${has('wireframe')}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('bumpMap')}${has('displacementMap')}${has('lightMap')}${has('clearcoatMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
 }
 
 export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
@@ -55,7 +55,7 @@ export function collectShadowTargets(root: THREE.Object3D): ShadowCompileTarget[
     const mats = Array.isArray(object.material) ? object.material : [object.material];
     const inst = object instanceof THREE.InstancedMesh ? (object.instanceColor ? 'ic' : 'ip') : object instanceof THREE.SkinnedMesh ? 'k' : 's';
     const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-    const geoColor = `${object.geometry.hasAttribute('color') ? '1' : '0'}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}`;
+    const geoColor = `${object.geometry.getAttribute('color')?.itemSize ?? 0}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}`;
     for (const mat of mats) {
       const side = mat.shadowSide !== null ? mat.shadowSide : shadowMaterialSide(mat.side);
       const alphaTest = mat.alphaToCoverage ? 0.5 : mat.alphaTest;

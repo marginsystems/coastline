@@ -109,7 +109,7 @@ export function rockMatrix(rock: OutcropRock, target: THREE.Matrix4 = new THREE.
   return target.compose(new THREE.Vector3(rock.x, rock.y, rock.z), new THREE.Quaternion(...rock.rotation), new THREE.Vector3().setScalar(rock.scale));
 }
 
-function weatheredStone(material: THREE.Material): THREE.Material {
+export function weatheredStone(material: THREE.Material): THREE.Material {
   if (!(material instanceof THREE.MeshStandardMaterial)) return material;
   const stone = material.clone();
   stone.color.multiply(new THREE.Color(...HILL_OUTCROPS.tint));
