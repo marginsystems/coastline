@@ -113,6 +113,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   world.integrationParameters.dt = DYNAMIC_SUBSTEP_DT;
   const createStaticCollider = (desc: RapierColliderDesc): RapierCollider =>
     world.createCollider(desc.setCollisionGroups(COLLISION_MASKS.WORLD));
+  const createPropCollider = (desc: RapierColliderDesc): RapierCollider =>
+    world.createCollider(desc.setCollisionGroups(COLLISION_MASKS.WORLD_PROP));
   const b = malibu.map.bounds;
 
   addBox(b.minX - 40, -1.0, b.minZ - 40, b.maxX + 40, -0.03, b.maxZ + 40);
@@ -166,6 +168,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     if (!sf) continue;
     for (const p of sf.panes) {
       const paneCol = addBox(p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
+      paneCol.setCollisionGroups(COLLISION_MASKS.WORLD_PROP);
       const enabled = !sf.impact;
       paneCol.setEnabled(enabled);
       storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
@@ -299,10 +302,10 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   for (const post of malibu.lampPosts) {
     const shapes = lampBoxes(post).map(({ centre, rotation, halfX, halfY, halfZ }, i) => {
       const desc = i === 0 ? RAPIER.ColliderDesc.cylinder(halfY, halfX) : RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ);
-      return createStaticCollider(desc.setTranslation(centre.x, centre.y, centre.z).setRotation(rotation));
+      return createPropCollider(desc.setTranslation(centre.x, centre.y, centre.z).setRotation(rotation));
     });
     lampColliders.set(post, shapes);
-    createStaticCollider(
+    createPropCollider(
       RAPIER.ColliderDesc.cuboid(TOWN_LAMPS.baseWidth * 0.5, TOWN_LAMPS.baseHeight * 0.5, TOWN_LAMPS.baseWidth * 0.5)
         .setTranslation(post.x, post.base + TOWN_LAMPS.baseHeight * 0.5, post.z)
         .setRotation({ x: 0, y: M.sin(post.yaw * 0.5), z: 0, w: M.cos(post.yaw * 0.5) }),
@@ -322,20 +325,20 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     if (obstacle.kind === 'beach-sign') {
       const fall = malibu.signFalls.get(obstacle);
       const colliders = beachSignBoxes(obstacle, fall).map(({ halfX, halfY, halfZ, centre, rotation }) =>
-        createStaticCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
+        createPropCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
       signColliders.set(obstacle, { colliders, elapsed: fall?.elapsed ?? 0 });
       continue;
     }
     if (obstacle.kind === 'signal-mast') {
       const fall = malibu.signalFalls.get(obstacle);
       const colliders = signalBoxes(obstacle, fall).map(({ halfX, halfY, halfZ, centre, rotation }) =>
-        createStaticCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
+        createPropCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
       signalColliders.set(obstacle, { colliders, seconds: fall?.seconds ?? 0 });
       continue;
     }
     if (obstacle.kind === 'loose' || obstacle.kind === 'bin') {
       const colliders = looseShapes(obstacle, malibu.looseMotions.get(obstacle)).map(({ centre, rotation, halfX, halfY, halfZ }) =>
-        createStaticCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
+        createPropCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ).setTranslation(centre.x, centre.y, centre.z).setRotation(rotation)));
       looseColliders.set(obstacle, { colliders, x: 0, z: 0, grade: undefined, yaw: 0, tilt: 0, fallX: 0, fallZ: 0, synced: false });
       continue;
     }
@@ -344,7 +347,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       ? RAPIER.ColliderDesc.cylinder(halfHeight, obstacle.radius)
       : RAPIER.ColliderDesc.cuboid(obstacle.halfWidth, halfHeight, obstacle.halfLength)
         .setRotation({ x: 0, y: M.sin(obstacle.yaw * 0.5), z: 0, w: M.cos(obstacle.yaw * 0.5) });
-    const placed = createStaticCollider(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
+    const breakable = obstacle.kind === 'hydrant' || obstacle.kind === 'beach-barrel';
+    const placed = (breakable ? createPropCollider : createStaticCollider)(collider.setTranslation(obstacle.x, obstacle.y + halfHeight, obstacle.z));
     if (obstacle.kind === 'hydrant') hydrantColliders.set(obstacle, { collider: placed, elapsed: 0 });
     if (obstacle.kind === 'beach-barrel') barrelColliders.set(obstacle, { collider: placed, elapsed: 0 });
 
@@ -386,7 +390,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const col = world.createCollider(
     RAPIER.ColliderDesc.capsule((curH - 2 * r) * 0.5, r)
       .setTranslation(0, 2, 0)
-      .setCollisionGroups(COLLISION_MASKS.KCC),
+      .setCollisionGroups(COLLISION_MASKS.KCC)
+      .setSolverGroups(0),
   );
   const kcc = world.createCharacterController(RAPIER_KCC.characterOffset);
   kcc.setUp({ x: 0, y: 1, z: 0 });

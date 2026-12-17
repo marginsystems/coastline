@@ -26,6 +26,7 @@ import { addSupplyChest, collectAutoPickups, createLootState, formatChestCashRea
 import { launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
 import { createRapierPhysics, type Rapier } from './physics.ts';
+import { createRapierVehiclePool } from './rapier-vehicle.ts';
 import { createThrowableState, stepThrowables, type ThrowableState } from './throwables.ts';
 import { IMPACT_RULES, resolveCopPedestrianHits, resolveVehicleActorStrikes, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle } from './vehicle-wreck.ts';
@@ -112,6 +113,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   const humans = new Map<number, HumanActor>();
   const bots: BotActor[] = [];
   const vehicles = spawnVehicles(map.vehicleSpawns, world);
+  const rapierVehicles = createRapierVehiclePool(world);
   const police = createPolice(world.malibu);
   const citizenBridge = createCitizenVehicleBridge();
   const street = createStreetFleet(world, vehicles, police, options.traffic ?? [], citizenBridge);
@@ -328,6 +330,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
       stepDoors(world.malibu.doors, DT);
       street.refresh(mode === 'freeroam');
+      rapierVehicles.syncBeforeStep(vehicles, world);
       const poses = fleetPoses(street.fleet);
       if (mode === 'freeroam') appendCitizenVehiclePoses(poses, sim.citizenBridge.colliders, humans, bots, world.groundAt);
       world.vehicleSurfaces = vehicleSurfaces(poses);
@@ -475,16 +478,22 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         }
       }
 
+      rapierVehicles.syncBeforeStep(vehicles, world);
       for (const vehicle of vehicles) {
         const driverFrame = driverFrames.get(vehicle.id), input = driverFrame ? carInputFromFrame(driverFrame) : IDLE_INPUT;
         const driver = vehicle.driverId !== null ? humans.get(vehicle.driverId) : undefined;
-        stepVehicle(
-          vehicle, input, world, DT, sim.wetness, driver?.manualDrive,
-          driver ? () => events.push({ kind: 'launch-control', actorId: driver.id }) : undefined,
-        );
+        const onLaunch = driver ? () => events.push({ kind: 'launch-control', actorId: driver.id }) : undefined;
+        if (!rapierVehicles.prepareVehicle(vehicle, input, world, DT, sim.wetness, driver?.manualDrive, onLaunch)) {
+          stepVehicle(vehicle, input, world, DT, sim.wetness, driver?.manualDrive, onLaunch);
+        }
+      }
+      world.phys?.stepDynamic(DT);
+      rapierVehicles.finishStep(vehicles, world, DT);
+      for (const vehicle of vehicles) {
+        const driverFrame = driverFrames.get(vehicle.id);
         stepVehicleInteriorInteractions(world.malibu, vehicle, Boolean(driverFrame && (driverFrame.b & BTN.HORN) !== 0), events);
       }
-      street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1);
+      street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1, (a, b) => rapierVehicles.isDynamic(a.id) && rapierVehicles.isDynamic(b.id));
       if (mode === 'freeroam') resolveCitizenVehicleContacts(vehicles, sim.citizenBridge.colliders, sim.citizenBridge.onImpact);
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       stepBreakableProps(world.malibu, DT);
@@ -615,7 +624,6 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         const h = humans.get(v.driverId);
         if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; resetManualTransient(h.manualDrive); }
       }
-      world.phys?.stepDynamic(DT);
       return events;
     },
     hash() {

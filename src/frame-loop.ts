@@ -339,7 +339,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       carZ = lerp(state.prevCar.z, heroVeh.car.z, alpha);
       carYaw = state.prevCar.yaw + wrapAngle(heroVeh.car.yaw - state.prevCar.yaw) * alpha;
       carPitch = lerp(state.prevCar.pitch, heroVeh.air.pitch, alpha);
-      carRoll = lerp(state.prevCar.roll, heroVeh.air.roll, alpha);
+      carRoll = state.prevCar.roll + wrapAngle(heroVeh.air.roll - state.prevCar.roll) * alpha;
 
       activeCarVisual.place(carX, carZ, carYaw);
       activeCarVisual.root.rotation.order = 'YXZ';
@@ -352,8 +352,14 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       for (let i = 0; i < activeCarVisual.wheels.length; i++) {
         const w = activeCarVisual.wheels[i];
         if (!w) continue;
-        activeCarVisual.localToWorld(w.x, 0, w.z, wheelWorld);
-        wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, carGroundAt(sim.world.malibu, wheelWorld.x, wheelWorld.z), w.x, heroVeh.air.roll);
+        const cornerIdx = (w.z >= 0 ? 0 : 2) + (w.x >= 0 ? 0 : 1);
+        const rapierOff = heroVeh.air.rapierOffsets?.[cornerIdx];
+        if (rapierOff !== undefined) {
+          wheelYOffsets[i] = rapierOff;
+        } else {
+          activeCarVisual.localToWorld(w.x, 0, w.z, wheelWorld);
+          wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, carGroundAt(sim.world.malibu, wheelWorld.x, wheelWorld.z), w.x, heroVeh.air.roll);
+        }
       }
       const wallAhead = sim.world.shotRayDist(
         { x: carX, y: carY + 0.72, z: carZ },

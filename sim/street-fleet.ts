@@ -183,8 +183,9 @@ export function createStreetFleet(
 
   return {
     patrols, fleet, refresh, nearest, board,
-    contacts(dt: number, primaryId: number) {
+    contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean) {
       resolveVehicleContacts(fleet, (a, b) => {
+        if (skipDynamicPair?.(a, b)) return true;
         const first = live.get(a), second = live.get(b);
         const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);

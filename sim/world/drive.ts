@@ -19,6 +19,7 @@ export interface Air extends WheelRide {
   surface: Surface;
   waterSeconds: number;
   pitch: number;
+  rapierOffsets?: [number, number, number, number];
 }
 
 export const DRIVE = {
@@ -528,6 +529,7 @@ export function placeCar(car: CarState, air: Air, x: number, z: number, yaw: num
   air.waterSeconds = 0;
   air.pitch = 0;
   air.landed = 0;
+  air.rapierOffsets = undefined;
   resetWheelRide(air);
 }
 
@@ -598,6 +600,7 @@ function fly(car: CarState, input: CarInput, dt: number): void {
 }
 
 export function stepFreeCar(car: CarState, air: Air, input: CarInput, world: World, dt: number, tune: CarTune = CAR_TUNES.street, wetness = 0): Storefront | null {
+  air.rapierOffsets = undefined;
   air.y -= air.curb;
   const x0 = car.x, z0 = car.z, yaw0 = car.yaw, y0 = air.y;
   const groundBefore = groundHeight(world, x0, z0);
