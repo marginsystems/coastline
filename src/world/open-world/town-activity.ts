@@ -164,7 +164,7 @@ export function buildTownActivity(
         const car = cars[i];
         if (!car || car.taken || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
         const wrecked = (trafficHp[i] ?? 140) <= 0;
-        vehicleViews.push({ structure: car.structure, x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
+        vehicleViews.push({ structure: car.structure, x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: false, dim: wrecked, braking: car.braking, steer: car.steer, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
       }
       fleet.update(vehicleViews, seconds, camera, exhaust);
     },

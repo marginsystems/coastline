@@ -1,3 +1,4 @@
+import { roadYaw } from './road-motion.ts';
 import { strikeBody, type Chassis } from './chassis.ts';
 import { DRAFT } from './drafting.ts';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from './math.ts';
@@ -440,7 +441,7 @@ export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: n
   car.vz = bodyVz * carveCos - bodyVx * carveSin;
 
   const direction = forward < -0.5 ? -1 : 1;
-  const kinematicYaw = (speed * Math.tan(vehicle?.steerAngle ?? CAR.maxSteerAngle)) / (vehicle?.wheelbase ?? CAR.wheelbase);
+  const kinematicYaw = roadYaw(speed, vehicle?.steerAngle ?? CAR.maxSteerAngle, vehicle?.wheelbase ?? CAR.wheelbase);
   const lateralYaw = ((vehicle?.tyreAcceleration ?? CAR.lateralAccelLimit) * tune.lateralLimitScale) / Math.max(speed, 1);
   const blendPow = CAR.gripBlendPower;
   const smoothGripYaw = kinematicYaw > CAR.minKinematicYaw ? 1 / Math.pow(Math.pow(1 / kinematicYaw, blendPow) + Math.pow(1 / lateralYaw, blendPow), 1 / blendPow) : 0;

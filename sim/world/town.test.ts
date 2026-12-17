@@ -59,3 +59,22 @@ test('Main Street keeps spawn clear and respects the crossing in the opening min
     assert.ok(passed && waiting);
   }
 });
+
+test('a driver past the stop line clears the crossing when the signal changes', () => {
+  const world = buildWorld(MALIBU);
+  const car = createTownTraffic(world).find(c => c.road.id === 'avenue-0' && c.direction === 1);
+  assert.ok(car);
+  const crossing = townCrossings(world).find(c => c.road === car.road);
+  assert.ok(crossing);
+  const stopLine = crossing.s - TOWN.stopOffset - TOWN.vehicleHalfLength;
+  const cars = [car];
+  for (let tick = 0; tick < 3600 && car.s < stopLine + 0.5; tick++) {
+    stepTownTraffic(cars, [crossing], [{ phase: 'green', remaining: 1 }], DT);
+  }
+  assert.ok(car.s > stopLine && car.s < stopLine + 1);
+  for (let tick = 0; tick < 120; tick++) {
+    stepTownTraffic(cars, [crossing], [{ phase: 'all-red', remaining: 1 }], DT);
+    assert.equal(car.braking, false);
+  }
+  assert.ok(car.s > crossing.s);
+});

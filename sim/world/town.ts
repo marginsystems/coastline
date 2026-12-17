@@ -1,3 +1,4 @@
+import { driveRoadCar, laneTarget } from './road-driver.ts';
 import type { Chassis } from '../chassis.ts';
 import type { CarState } from '../car.ts';
 import { clamp, dampAngle, lerp, mod, smoothstep } from '../math.ts';
@@ -276,7 +277,7 @@ export interface TownCar {
   readonly ambulance?: boolean;
   readonly road: Road;
   readonly paint: number;
-  s: number; speed: number; turn: number; direction: 1 | -1; x: number; z: number; yaw: number; braking: boolean;
+  steer?: number; yawRate?: number; s: number; speed: number; turn: number; direction: 1 | -1; x: number; z: number; yaw: number; braking: boolean;
   offsetX: number; offsetZ: number; shoveX: number; shoveZ: number;
 }
 
@@ -315,18 +316,11 @@ function signedDistance(car: TownCar, to: number): number {
 export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Crossing[], states: readonly SignalState[], dt: number, player?: { readonly x: number; readonly z: number }, world?: World): void {
   for (const car of cars) {
     if (car.taken || car.integrity === 0) continue;
-    settleTraffic(car, dt);
     const road = car.road;
-    if (car.turn > 0) {
-      car.turn += TOWN.turnaroundSpeed * dt / (road.halfWidth * TOWN.loopLateral);
-      if (car.turn >= Math.PI) {
-        car.turn = 0;
-        car.direction = car.direction > 0 ? -1 : 1;
-      }
-      poseTraffic(car);
-      confineTraffic(car, world);
-      continue;
-    }
+    car.x -= car.offsetX; car.z -= car.offsetZ;
+    settleTraffic(car, dt);
+    const target = laneTarget(car, car.direction, TOWN.loopLateral, TOWN.turnFromEnds);
+    car.direction = target.dir;
     const cruise = road.kind === 'highway' ? TOWN.highwaySpeed : TOWN.vehicleSpeed;
     let stop = car.reserved ? 0 : Number.POSITIVE_INFINITY;
     for (let i = 0; i < crossings.length; i++) {
@@ -352,17 +346,13 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
     const toEnd = Math.max(0, (terminal - car.s) * car.direction);
     const endPace = road.closed ? cruise : Math.sqrt(TOWN.turnaroundSpeed ** 2 + 2 * TOWN.vehicleDecel * toEnd);
     const tyreGrip = car.structure?.wheels.reduce((grip, w) => grip * (0.55 + 0.45 * w.pressure), 1) ?? 1;
-    const pace = Math.min(cruise * tyreGrip, endPace, Math.sqrt(2 * TOWN.vehicleDecel * stop));
+    const pace = Math.min(cruise * tyreGrip, endPace, Math.sqrt(2 * TOWN.vehicleDecel * Math.max(0, stop - TOWN.movingTolerance - car.speed * dt)));
     car.braking = pace + 0.1 < car.speed || stop < TOWN.signalApproach;
-    car.speed += clamp(pace - car.speed, -TOWN.vehicleDecel * dt, TOWN.vehicleAccel * dt);
-    car.s += Math.min(stop, car.speed * dt) * car.direction;
-    if (road.closed) car.s = mod(car.s, road.length);
-    else if ((car.s - terminal) * car.direction >= 0) {
-      car.s = terminal;
-      car.speed = TOWN.turnaroundSpeed;
-      car.turn = TOWN.turnaroundSpeed * dt / (road.halfWidth * TOWN.loopLateral);
-    }
-    poseTraffic(car);
+    const braking = car.braking;
+    const spec = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
+    driveRoadCar(car, spec, target.x, target.z, Math.min(pace, target.limit), 0, TOWN.vehicleAccel, TOWN.vehicleDecel, dt);
+    car.braking ||= braking;
+    car.x += car.offsetX; car.z += car.offsetZ;
     confineTraffic(car, world);
   }
 }

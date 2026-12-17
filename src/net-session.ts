@@ -2,7 +2,7 @@ import type { InputFrame } from '../sim/input.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { createPlayerState, type PlayerState } from '../sim/player.ts';
 import type { WeaponId } from '../sim/weapons.ts';
-import type { VehicleKind } from '../sim/world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import { connectNetClient, type ConnectionState, type NetClient } from '../net/client.ts';
 import { decodeRemoteLoadout, defaultRemoteLoadout, type RemoteLoadoutProfile } from '../net/mp-sync-codecs.ts';
 import {
@@ -468,6 +468,8 @@ export function createNetSession(
         y: sample.y,
         z: sample.z,
         yaw: sample.yaw,
+        steer: sample.steer,
+        wheelbase: VEHICLES[sample.vehicleKind ?? 'coupe'].wheelbase,
         speed: sample.speed,
         driving: sample.driving,
         alive: sample.alive,

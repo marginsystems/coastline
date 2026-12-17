@@ -1,3 +1,4 @@
+import { driveRoadCar, laneTarget } from './road-driver.ts';
 import { CHASSIS, createChassis, strikeBody, wheelAt, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
 import { clamp, wrapAngle } from '../math.ts';
@@ -35,7 +36,8 @@ export interface Cop {
   slip: number;
   yawRate?: number;
   shoveTimer?: number;
-  patrolOffset: number;
+  steer?: number;
+  braking?: boolean;
   mode: CopMode;
   road: Road;
   s: number;
@@ -190,7 +192,7 @@ function snapPrevious(cop: Cop): void {
 
 function makeCop(police: Police, road: Road, s: number, dir: 1 | -1): Cop {
   const cop: Cop = {
-    id: police.nextId++, x: 0, z: 0, yaw: 0, prevX: 0, prevZ: 0, prevYaw: 0, speed: POLICE.patrolSpeed, slip: 0, patrolOffset: 0, mode: 'patrol', road, s, dir, health: POLICE.health,
+    id: police.nextId++, x: 0, z: 0, yaw: 0, prevX: 0, prevZ: 0, prevYaw: 0, speed: POLICE.patrolSpeed, slip: 0, mode: 'patrol', road, s, dir, health: POLICE.health,
     wreckSeconds: 0, hitCooldown: 0, reverseSeconds: 0, stuckSeconds: 0, home: { road, s },
   };
   patrolPose(cop);
@@ -244,7 +246,7 @@ function sendHome(cop: Cop): void {
   cop.s = cop.home.s;
   cop.speed = POLICE.patrolSpeed;
   cop.slip = 0;
-  cop.patrolOffset = 0;
+  cop.steer = 0; cop.yawRate = 0;
   cop.health = POLICE.health;
   cop.reverseSeconds = 0;
   cop.stuckSeconds = 0;
@@ -282,35 +284,17 @@ export function copWitnesses(police: Police, x: number, z: number, range: number
   return police.cops.some((cop) => cop.mode !== 'wrecked' && Math.hypot(cop.x - x, cop.z - z) < range);
 }
 
-function stepPatrol(cop: Cop, dt: number): void {
-  cop.speed += clamp(POLICE.patrolSpeed - cop.speed, -POLICE.brake * dt, POLICE.accel * dt);
-  cop.patrolOffset += (cop.slip - POLICE.patrolRecentering * cop.patrolOffset) * dt;
-  cop.slip *= Math.exp(-POLICE.slipDamping * dt);
-  cop.s += cop.dir * cop.speed * dt;
-  if (cop.road.closed) cop.s = ((cop.s % cop.road.length) + cop.road.length) % cop.road.length;
-  else if (cop.s > cop.road.length - 2) { cop.s = cop.road.length - 2; cop.dir = -1; }
-  else if (cop.s < 2) { cop.s = 2; cop.dir = 1; }
-  patrolPose(cop);
-  cop.x += Math.cos(cop.yaw) * cop.patrolOffset;
-  cop.z -= Math.sin(cop.yaw) * cop.patrolOffset;
+function stepPatrol(cop: Cop, world: World, dt: number): void {
+  const target = laneTarget(cop, cop.dir, POLICE.laneShare);
+  cop.dir = target.dir;
+  drive(cop, world, target.x, target.z, Math.min(target.limit, POLICE.patrolSpeed), false, dt);
 }
 
 function drive(cop: Cop, world: World, targetX: number, targetZ: number, targetSpeed: number, pinning: boolean, dt: number): void {
-  if (cop.reverseSeconds > 0) {
-    cop.reverseSeconds -= dt;
-    cop.speed = Math.max(POLICE.reverseSpeed, cop.speed - POLICE.brake * dt);
-  } else {
-    const want = Math.atan2(targetX - cop.x, targetZ - cop.z);
-    const turn = wrapAngle(want - cop.yaw);
-    const maxTurn = POLICE.turnRate * dt * clamp(Math.abs(cop.speed) / 8, 0.25, 1);
-    cop.yaw = wrapAngle(cop.yaw + clamp(turn, -maxTurn, maxTurn));
-    const goal = Math.abs(turn) > POLICE.sharpTurn ? Math.min(targetSpeed, POLICE.cornerSpeed) : targetSpeed;
-    cop.speed = cop.speed < goal ? Math.min(goal, cop.speed + POLICE.accel * dt) : Math.max(goal, cop.speed - POLICE.brake * dt);
-  }
-  const fx = Math.sin(cop.yaw), fz = Math.cos(cop.yaw);
-  cop.x += (fx * cop.speed + fz * cop.slip) * dt;
-  cop.z += (fz * cop.speed - fx * cop.slip) * dt;
-  cop.slip *= Math.exp(-POLICE.slipDamping * dt);
+  const reversing = cop.reverseSeconds > 0;
+  cop.reverseSeconds = Math.max(0, cop.reverseSeconds - dt);
+  cop.slip = driveRoadCar(cop, VEHICLES.cruiser, targetX, targetZ, reversing ? POLICE.reverseSpeed : targetSpeed,
+    cop.slip, POLICE.accel, POLICE.brake, dt);
   const blocked = pushCopOutOfBlocks(cop, world);
   if (blocked && Math.abs(cop.speed) > POLICE.stuckSpeed) cop.speed *= 0.6;
   cop.stuckSeconds = Math.abs(cop.speed) < POLICE.stuckSpeed && cop.reverseSeconds <= 0 && !pinning ? cop.stuckSeconds + dt : 0;
@@ -381,10 +365,6 @@ function touchPlayer(cop: Cop, car: CarState, world: World): number {
   const fx = Math.sin(cop.yaw), fz = Math.cos(cop.yaw);
   const body = { x: cop.x, z: cop.z, vx: fx * cop.speed + fz * cop.slip, vz: fz * cop.speed - fx * cop.slip };
   const closing = exchangeMomentum(car, body, shape.mass, VEHICLES.cruiser.mass, hit);
-  if (cop.mode === 'patrol') {
-    cop.patrolOffset += (body.x - cop.x) * fz - (body.z - cop.z) * fx;
-    cop.s += ((body.x - cop.x) * fx + (body.z - cop.z) * fz) * cop.dir;
-  }
   cop.x = body.x; cop.z = body.z;
   cop.speed = body.vx * fx + body.vz * fz;
   cop.slip = body.vx * fz - body.vz * fx;
@@ -527,7 +507,7 @@ export function stepPolice(
       cop.speed *= coast;
       cop.slip *= coast;
       pushCopOutOfBlocks(cop, world);
-    } else if (cop.mode === 'patrol') stepPatrol(cop, dt);
+    } else if (cop.mode === 'patrol') stepPatrol(cop, world, dt);
     else if (cop.mode === 'returning') {
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
       drive(cop, world, target.x, target.z, POLICE.patrolSpeed, false, dt);

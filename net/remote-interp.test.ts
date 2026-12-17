@@ -145,3 +145,13 @@ test('curved extrapolation follows sweeping corners accurately and snaps cleanly
   const accelOut = stepRemoteInterp(brakeTrack, sample({ z: 8.5, speed: 28, seq: 4, serverTimeMs: 1300, recvTimeMs: 1350 }), 1350, dt, 50);
   assert.equal(accelOut.braking, false, 're-accelerating clears remote brake lights immediately');
 });
+
+test('remote steering anticipates a bend while stationary wheels cannot rotate the body', () => {
+  for (const speed of [0, 12]) {
+    const pose = sample({ speed, steer: 0.32, wheelbase: 2.8 });
+    const track = createRemoteInterpTrack(pose);
+    const out = stepRemoteInterp(track, pose, 1100, 1 / 60, 80);
+    if (speed === 0) assert.equal(out.yaw, 0);
+    else assert.ok(out.yaw > 0 && out.x > 0);
+  }
+});

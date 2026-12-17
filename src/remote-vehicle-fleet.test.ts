@@ -36,7 +36,7 @@ function makeDrivingRemote(
     reloadProgress: 0,
     ragdoll: false,
     hammerActive: false,
-    steer: 0,
+    steer: 0.27,
     kills: 0,
   };
 }
@@ -136,6 +136,7 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.deepEqual([...daylight.values()], [0.4, 0.4, 0.4, 0.4, 0.4]);
 
   fleet.update([coupeRemote, suvRemote, superRemote, cruiserRemote, ambulanceRemote], 2, camera, undefined, [parkedLocalGt, heroSuv], heroSuv);
+  assert.equal(updates.get(REMOTE_VEHICLE_MODELS.cruiser.url)?.[0]?.steer, cruiserRemote.steer);
   assert.equal(updates.get(PLAYER_VEHICLES.gt.modelUrl)?.length, 1, 'parked non-hero local GT renders through GT fleet');
   assert.equal(updates.get(PLAYER_VEHICLES.gt.modelUrl)?.[0]?.x, 88);
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 1, 'hero SUV is excluded from fleet batch');

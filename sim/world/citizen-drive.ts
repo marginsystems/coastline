@@ -1,3 +1,4 @@
+import { roadYaw } from '../road-motion.ts';
 import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { CITIZENS, sampleRoutePose, type RoutePolyline } from './citizens.ts';
@@ -34,6 +35,8 @@ export const CITIZEN_DRIVE = {
   maneuverSteerScale: 0.72,
   maneuverMaxRecoverySpeed: 6.5,
   predictiveErrRate: 10.5,
+  lateralCorrectionSpeed: 0.8,
+  lateralCorrectionShare: 0.13,
   predictiveSnapDistSq: 196,
 } as const;
 
@@ -268,6 +271,8 @@ export function computeRouteDriveCommand(
   };
 }
 
+const DEFAULT_GEOMETRY = { wheelbase: CITIZEN_DRIVE.wheelbase, steerAngle: CITIZEN_DRIVE.maxSteer } as const;
+
 export function stepAckermannBody(
   body: AckermannBody,
   cmd: CitizenDriveCommand,
@@ -277,16 +282,17 @@ export function stepAckermannBody(
   dt: number,
   world?: World,
   emergencyStop = false,
+  geometry: { wheelbase: number; steerAngle: number } = DEFAULT_GEOMETRY,
 ): void {
   if (dt <= 0) return;
 
-  const desiredSteer = clamp(cmd.steer, -CITIZEN_DRIVE.maxSteer, CITIZEN_DRIVE.maxSteer);
+  const desiredSteer = clamp(cmd.steer, -geometry.steerAngle, geometry.steerAngle);
   const steerDelta = desiredSteer - body.steer;
   const maxSteerStep = CITIZEN_DRIVE.steerRate * dt;
   body.steer = clamp(
     body.steer + clamp(steerDelta, -maxSteerStep, maxSteerStep),
-    -CITIZEN_DRIVE.maxSteer,
-    CITIZEN_DRIVE.maxSteer,
+    -geometry.steerAngle,
+    geometry.steerAngle,
   );
 
   const fx = M.sin(body.yaw);
@@ -351,8 +357,7 @@ export function stepAckermannBody(
   const grip = lerp(CITIZEN_DRIVE.lateralGrip, CITIZEN_DRIVE.shoveGrip, shoveBlend);
   lateral *= M.exp(-grip * dt);
 
-  const tanSteer = M.sin(body.steer) / Math.max(0.2, M.cos(body.steer));
-  const ackermannYaw = clamp((forward / CITIZEN_DRIVE.wheelbase) * tanSteer, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
+  const ackermannYaw = clamp(roadYaw(forward, body.steer, geometry.wheelbase), -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
   const yawResp = lerp(CITIZEN_DRIVE.normalYawResponse, CITIZEN_DRIVE.shoveYawDamp, shoveBlend);
   body.yawRate = damp(body.yawRate, ackermannYaw, yawResp, dt);
   body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
@@ -548,11 +553,9 @@ export function stepPredictiveCitizenVehicle(
       const shoveBlend = clamp(state.shoveTimer / CITIZEN_DRIVE.shoveDuration, 0, 1);
       const grip = lerp(CITIZEN_DRIVE.lateralGrip, CITIZEN_DRIVE.shoveGrip, shoveBlend);
       lateral *= M.exp(-grip * dt);
-      if (shoveBlend > 0.05) {
-        const tanSteer = M.sin(state.steer) / Math.max(0.2, M.cos(state.steer));
-        const ackYaw = clamp((forward / CITIZEN_DRIVE.wheelbase) * tanSteer, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-        state.yawRate = damp(state.yawRate, ackYaw, CITIZEN_DRIVE.shoveYawDamp, dt);
-      }
+      const ackYaw = clamp(roadYaw(forward, state.steer, CITIZEN_DRIVE.wheelbase), -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
+      const response = lerp(CITIZEN_DRIVE.normalYawResponse, CITIZEN_DRIVE.shoveYawDamp, shoveBlend);
+      state.yawRate = damp(state.yawRate, ackYaw, response, dt);
     }
 
     state.simYaw = wrapAngle(state.simYaw + state.yawRate * dt);
@@ -570,8 +573,12 @@ export function stepPredictiveCitizenVehicle(
     state.latAccel = damp(state.latAccel, state.yawRate * forward, 8, dt);
 
     const errDecay = M.exp(-CITIZEN_DRIVE.predictiveErrRate * dt);
-    state.errX *= errDecay;
-    state.errZ *= errDecay;
+    const sideError = state.errX * nlx + state.errZ * nlz;
+    const maxCorrection = (CITIZEN_DRIVE.lateralCorrectionSpeed + Math.abs(forward) * CITIZEN_DRIVE.lateralCorrectionShare) * dt;
+    const correction = sideError * (1 - errDecay);
+    const residual = state.wrecked || state.shoveTimer > 0 ? 0 : correction - clamp(correction, -maxCorrection, maxCorrection);
+    state.errX = state.errX * errDecay + residual * nlx;
+    state.errZ = state.errZ * errDecay + residual * nlz;
     state.errYaw *= errDecay;
   }
 

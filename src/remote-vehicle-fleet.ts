@@ -256,6 +256,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
             charred: v.hp <= 0,
             braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > REMOTE_VEHICLE_FLEET.brakeSpeedFloor && v.driverId === null,
             boosting: v.car.boosting,
+            steer: v.car.wheelAngle,
             exhaust: { key: v, speed: v.car.speed },
           });
         }
@@ -300,6 +301,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
           dim: !remote.player.alive || Boolean(remote.loadout?.headlightsOff),
           braking: Boolean(remote.braking),
           boosting: remote.speed > VEHICLES[kind].topSpeed * REMOTE_VEHICLE_FLEET.boostTopShare,
+          steer: remote.steer,
           exhaust: { key: remote, speed: remote.speed },
         });
         if (kind === 'ambulance') {

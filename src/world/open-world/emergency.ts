@@ -313,8 +313,8 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       hinge.passenger = damp(hinge.passenger, passenger, SERVICES.doorRate, dt);
       const siren = unit && !unit.lostCar && unit.cop.mode === 'chase';
       if (v.id !== promotedVehicleId && (v.kind === 'cruiser' || sim.vehicles.includes(v))) {
-        const braking = v.reservedBy !== null || (!unit && v.driverId === null && car.speed > 0.2) || Boolean(unit && unit.cop.reverseSeconds > 0);
-        const steer = v.driverId !== null ? car.wheelAngle : (unit?.cop.yawRate ? clamp(unit.cop.yawRate * 0.42, -0.45, 0.45) : undefined);
+        const braking = Boolean(unit?.cop.braking) || v.reservedBy !== null || (!unit && v.driverId === null && car.speed > 0.2) || Boolean(unit && unit.cop.reverseSeconds > 0);
+        const steer = car.wheelAngle;
         (v.kind === 'cruiser' ? police : traffic).push({
           structure: car.structure, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
           steer, paint: v.livery ?? null,

@@ -100,6 +100,7 @@ export function createStreetFleet(
     state.x = car.x;
     state.z = car.z;
     state.yaw = car.yaw;
+    state.wheelAngle = car.steer ?? 0;
     state.vx = M.sin(car.yaw) * car.speed;
     state.vz = M.cos(car.yaw) * car.speed;
     if ('town' in source) {
@@ -406,10 +407,6 @@ export function createStreetFleet(
           t.shoveZ = c.vz - sz * t.speed;
         } else {
           const cop = source.cop;
-          if (cop.mode === 'patrol') {
-            cop.patrolOffset += (c.x - cop.x) * sz - (c.z - cop.z) * sx;
-            cop.s += ((c.x - cop.x) * sx + (c.z - cop.z) * sz) * cop.dir;
-          }
           cop.x = c.x; cop.z = c.z;
           cop.speed = c.vx * sx + c.vz * sz;
           cop.slip = c.vx * sz - c.vz * sx;

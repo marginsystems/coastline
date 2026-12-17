@@ -1,3 +1,4 @@
+import { roadYaw, ROAD_MOTION } from '../sim/road-motion.ts';
 import { clamp, wrapAngle } from '../sim/math.ts';
 
 export const REMOTE_INTERP = {
@@ -14,6 +15,8 @@ export const REMOTE_INTERP = {
   yawRateDecayRate: 2.6,
   maxYawRate: 3.2,
   yawRateSmooth: 0.45,
+  steerWeight: 0.35,
+  maxSteerCorrection: 0.45,
   driveHeadingBlend: 0.55,
   driveSpringOmega: 10.5,
   footSpringOmega: 13.5,
@@ -32,6 +35,8 @@ export const REMOTE_INTERP = {
 } as const;
 
 export interface RemoteInterpSample {
+  readonly steer?: number;
+  readonly wheelbase?: number;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -267,7 +272,14 @@ export function stepRemoteInterp(
     : 0;
   const effectiveAge = track.anchorAlive ? softExtrapSeconds(rawAgeSec, maxExtrap) : 0;
   const totalT = track.anchorAlive ? Math.min(maxExtrap + maxLead, effectiveAge + leadSec) : 0;
-  const dampedYawRate = track.estYawRate * Math.exp(-REMOTE_INTERP.yawRateDecayRate * effectiveAge);
+  let rate = track.estYawRate;
+  if (sample.driving && sample.wheelbase && sample.steer !== undefined && Number.isFinite(sample.steer)) {
+    const forward = track.estVx * Math.sin(track.anchorYaw) + track.estVz * Math.cos(track.anchorYaw);
+    const expected = roadYaw(forward, clamp(sample.steer, -ROAD_MOTION.maxSteer, ROAD_MOTION.maxSteer), sample.wheelbase);
+    const bound = REMOTE_INTERP.maxSteerCorrection;
+    rate += clamp(expected - rate, -bound, bound) * REMOTE_INTERP.steerWeight;
+  }
+  const dampedYawRate = rate * Math.exp(-REMOTE_INTERP.yawRateDecayRate * effectiveAge);
 
   const predicted = advanceArc(
     track.anchorX,

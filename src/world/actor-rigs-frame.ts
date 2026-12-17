@@ -71,6 +71,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
       charred: v.hp <= 0,
       braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > RIG_FRAME.brakeSpeedFloor && v.driverId === null,
       boosting: v.car.boosting,
+      steer: v.car.wheelAngle,
       exhaust: { key: v, speed: v.car.speed },
     });
   }
@@ -88,6 +89,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
       dim: !remote.player.alive || Boolean(remote.loadout?.headlightsOff),
       braking: Boolean(remote.braking),
       boosting: remote.speed > VEHICLES[kind].topSpeed * RIG_FRAME.remoteBoostTopShare,
+      steer: remote.steer,
       exhaust: { key: remote, speed: remote.speed },
     });
   }

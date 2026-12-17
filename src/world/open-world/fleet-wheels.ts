@@ -1,3 +1,4 @@
+import { ROAD_MOTION, rollingTravel } from '../../../sim/road-motion.ts';
 import { tyreContact } from '../tyre-contact.ts';
 import { SHADOW_TAIL, limitShadowTail } from './canopy-shadows.ts';
 import { CHASSIS, wheelAt, type Chassis } from '../../../sim/chassis.ts';
@@ -20,7 +21,8 @@ const WHEEL_STATE = {
 } as const;
 
 interface WheelMotion {
-  spin: number;
+  phases: Float64Array;
+  x: number; z: number;
   lastYaw: number;
   steer: number;
   lastSeen: number;
@@ -168,6 +170,7 @@ export function buildWheelRigFromPieces(
     staticMeshes.length = 0;
   }
 
+  const wheelbase = Math.max(1, ...wheels.map(w => w.cz)) - Math.min(-1, ...wheels.map(w => w.cz));
   const state = new Map<unknown, WheelMotion>();
   const carPos = new THREE.Vector3();
   const carRot = new THREE.Quaternion();
@@ -187,7 +190,7 @@ export function buildWheelRigFromPieces(
   const slotYaw = new Float64Array(capacity).fill(NaN);
   const slotPitch = new Float64Array(capacity).fill(NaN);
   const slotRoll = new Float64Array(capacity).fill(NaN);
-  const slotSpin = new Float64Array(capacity).fill(NaN);
+  const slotMotion: (WheelMotion | undefined)[] = new Array(capacity);
   const slotSteer = new Float64Array(capacity).fill(NaN);
   const slotFault = new Uint8Array(capacity);
   const slotFrame: (Chassis | undefined)[] = new Array(capacity).fill(undefined);
@@ -210,20 +213,31 @@ export function buildWheelRigFromPieces(
       if (wheels.length === 0) return;
       let motion = state.get(key);
       if (!motion) {
-        motion = { spin: 0, lastYaw: yaw, steer: 0, lastSeen: seconds };
+        motion = { x, z, phases: new Float64Array(wheels.length), lastYaw: yaw, steer: 0, lastSeen: seconds };
         state.set(key, motion);
       }
       const dyaw = wrapAngle(yaw - motion.lastYaw);
+      const travel = rollingTravel(x - motion.x, z - motion.z, yaw, motion.lastYaw, speed, seconds - motion.lastSeen);
+      motion.x = x; motion.z = z;
       motion.lastYaw = yaw;
       motion.lastSeen = seconds;
-      const targetSteer = explicitSteer !== undefined && Number.isFinite(explicitSteer)
-        ? clamp(explicitSteer, -0.58, 0.58)
-        : (dt > 1e-4 && Math.abs(speed) > 0.4 ? clamp((dyaw / dt) * 0.42, -0.45, 0.45) : 0);
-      const steerRate = explicitSteer !== undefined ? 18 : 10;
-      motion.steer += (targetSteer - motion.steer) * Math.min(1, dt * steerRate);
-      if (Math.abs(motion.steer) < 1e-6 && targetSteer === 0) motion.steer = 0;
-      const radiusRef = wheels[0]?.radius ?? 0.31;
-      motion.spin = wrapAngle(motion.spin + (speed * dt) / radiusRef);
+      if (explicitSteer !== undefined && Number.isFinite(explicitSteer)) {
+        motion.steer = clamp(explicitSteer, -ROAD_MOTION.maxSteer, ROAD_MOTION.maxSteer);
+      } else {
+        const inferred = Math.abs(travel) > ROAD_MOTION.minDistance ? Math.atan(wheelbase * dyaw / travel) : 0;
+        motion.steer += (clamp(inferred, -0.58, 0.58) - motion.steer) * Math.min(1, dt * 10);
+      }
+      if (travel !== 0) {
+        const curvature = Math.tan(motion.steer) / wheelbase;
+        for (let j = 0; j < wheels.length; j++) {
+          const w = wheels[j];
+          if (!w) continue;
+          const radial = 1 - w.cx * curvature;
+          const scale = w.front ? Math.hypot(radial, wheelbase * curvature) : radial;
+          motion.phases[j] = wrapAngle((motion.phases[j] ?? 0) + travel * scale / w.radius);
+        }
+      }
+      slotMotion[index] = motion;
 
       const faulted = hasWheelFault(frame) ? 1 : 0;
       slotFrame[index] = frame;
@@ -237,7 +251,7 @@ export function buildWheelRigFromPieces(
         slotYaw[index] === yaw &&
         slotPitch[index] === pitch &&
         slotRoll[index] === roll &&
-        slotSpin[index] === motion.spin &&
+        travel === 0 &&
         slotSteer[index] === motion.steer
       ) return;
       slotKey[index] = faulted ? null : key;
@@ -247,7 +261,6 @@ export function buildWheelRigFromPieces(
       slotYaw[index] = yaw;
       slotPitch[index] = pitch;
       slotRoll[index] = roll;
-      slotSpin[index] = motion.spin;
       slotSteer[index] = motion.steer;
       slotFault[index] = faulted;
       dirty = true;
@@ -264,24 +277,26 @@ export function buildWheelRigFromPieces(
         const yaw = slotYaw[i] ?? 0;
         const pitch = slotPitch[i] ?? 0;
         const roll = slotRoll[i] ?? 0;
-        const spin = slotSpin[i] ?? 0;
+        const phases = slotMotion[i]?.phases;
         const steer = slotSteer[i] ?? 0;
         const faulted = slotFault[i] !== 0;
         carPos.set(x, y, z);
         carRot.setFromEuler(carEuler.set(pitch, yaw, roll));
-        if (useStaticFastPath && !faulted && spin === 0 && steer === 0) {
+        if (useStaticFastPath && !faulted && !phases?.[0] && steer === 0) {
           wheelMat.compose(carPos, carRot, one);
           for (const mesh of staticMeshes) mesh.setMatrixAt(staticCount, wheelMat);
           staticCount++;
         } else {
           const frame = slotFrame[i];
+          const tangent = Math.tan(steer);
+          let j = 0;
           for (const w of wheels) {
             const fault = frame && wheelAt(frame, w.cx, w.cz);
             const drop = (1 - (fault?.pressure ?? 1)) * CHASSIS.sink;
             const toe = fault?.toe ?? 0;
             wheelOffset.set(w.cx, w.cy - drop, w.cz).applyQuaternion(carRot).add(carPos);
-            spinQuat.setFromAxisAngle(axisX, spin);
-            steerQuat.setFromAxisAngle(axisY, (w.front ? steer : 0) + toe);
+            spinQuat.setFromAxisAngle(axisX, phases?.[j++] ?? 0);
+            steerQuat.setFromAxisAngle(axisY, (w.front ? Math.atan2(tangent, 1 - w.cx * tangent / wheelbase) : 0) + toe);
             finalQuat.copy(carRot).multiply(steerQuat);
             if (toe) finalQuat.multiply(steerQuat.setFromAxisAngle(axisZ, toe * 0.74));
             w.flatten?.(drop, movingCount);
