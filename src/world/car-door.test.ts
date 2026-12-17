@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Group, Object3D } from 'three';
 import type { PlayerState } from '../../sim/player.ts';
-import { createDriverDoorMotion, driverDoorTarget } from './car-door.ts';
+import { createDriverDoorMotion, doorHandle, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
 
 const car = { x: 4, z: 8, yaw: Math.PI };
 
@@ -34,4 +34,35 @@ test('the driver door opens before the exit crosses the body and closes after th
   for (let frame = 0; frame < 60; frame++) door.update(onFoot, car, 1 / 60);
   assert.equal(pivot.rotation.y, 0);
   assert.equal(driverDoorTarget({ ...exit, exitX: 5.7 }, car), 0);
+});
+
+test('driver door reset snaps pivot closed and modeForVehicleDoor isolates non-matching vehicleIds', () => {
+  const chassis = new Group();
+  const pivot = new Object3D();
+  pivot.name = 'DriverDoorPivot';
+  chassis.add(pivot);
+  const door = createDriverDoorMotion(chassis);
+  assert.ok(door);
+  const exitOther: Extract<PlayerState['mode'], { kind: 'exiting-vehicle' }> = {
+    kind: 'exiting-vehicle', vehicleId: 9, progress: 0.5, duration: 0.54, exitX: 2.3, exitY: 0, exitZ: 8,
+  };
+  assert.equal(driverDoorTarget(modeForVehicleDoor(exitOther, 1), car, false), 0);
+  assert.ok(driverDoorTarget(modeForVehicleDoor(exitOther, 9), car, false) < -1.25);
+  for (let i = 0; i < 20; i++) door.update(exitOther, car, 1 / 60);
+  assert.ok(pivot.rotation.y < -1.2);
+  door.reset();
+  assert.equal(pivot.rotation.y, 0);
+});
+
+test('doorHandle follows per-vehicle hinge geometry and falls back to coupe defaults', () => {
+  const coupeClosed = doorHandle(0, 'coupe');
+  const defaultClosed = doorHandle(0);
+  assert.deepEqual(coupeClosed, defaultClosed);
+  const gt4Closed = doorHandle(0, 'gt4rs');
+  const suvClosed = doorHandle(0, 'suv');
+  assert.ok(gt4Closed.x > coupeClosed.x);
+  assert.ok(gt4Closed.y < coupeClosed.y);
+  assert.ok(suvClosed.y > coupeClosed.y);
+  const gt4Open = doorHandle(-1.36, 'gt4rs');
+  assert.ok(gt4Open.x > gt4Closed.x + 0.9);
 });

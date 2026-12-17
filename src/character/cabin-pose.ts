@@ -105,7 +105,7 @@ export function createCabinPose(model: THREE.Object3D) {
     }
     carFwd.set(0, 0, 1).applyQuaternion(yaw);
     if (entering && arms && !mode.open && board < CABIN.release) {
-      const offset = doorHandle(driverDoorTarget(mode, car));
+      const offset = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
       target.set(doorSide * offset.x, offset.y, offset.z).applyQuaternion(yaw).add(origin);
       pole.set(doorSide * VEHICLE_SIM.doorLocalX, CABIN.elbowHeight, VEHICLE_SIM.doorLocalZ + CABIN.elbowOut).applyQuaternion(yaw).add(origin);
       const grip = eased(board / BOARDING.openFrom) * eased((CABIN.release - board) / (CABIN.release - CABIN.reachEnd));
@@ -243,14 +243,14 @@ export function createCabinPose(model: THREE.Object3D) {
         if (exiting && isDoorArm) {
           if (mode.progress < CABIN.exitDoorPushEnd) {
             const pushW = Math.sin(clamp(mode.progress / CABIN.exitDoorPushEnd, 0, 1) * Math.PI);
-            const doorPt = doorHandle(driverDoorTarget(mode, car));
+            const doorPt = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
             target.set(doorSide * (doorPt.x - 0.16), doorPt.y + 0.04, doorPt.z + 0.06).applyQuaternion(yaw).add(origin);
             pole.set(seat * seatLayout.wheelX + doorSide * 0.22, seatLayout.wheelY - 0.18, seatLayout.wheelZ - 0.34).applyQuaternion(yaw).add(origin);
             twoBoneIK(arms[side], target, pole, pushW * 0.55);
           }
         } else if (entering && isDoorArm && t > CABIN.doorPullFrom && t < CABIN.doorPullEnd) {
           const pullW = Math.sin(clamp((t - CABIN.doorPullFrom) / (CABIN.doorPullEnd - CABIN.doorPullFrom), 0, 1) * Math.PI);
-          const doorPt = doorHandle(driverDoorTarget(mode, car));
+          const doorPt = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
           target.set(doorSide * (doorPt.x - 0.1), doorPt.y - 0.06, doorPt.z + 0.05).applyQuaternion(yaw).add(origin);
           pole.set(seat * seatLayout.wheelX + doorSide * 0.25, seatLayout.wheelY - 0.22, seatLayout.wheelZ - 0.37).applyQuaternion(yaw).add(origin);
           twoBoneIK(arms[side], target, pole, pullW * 0.78);

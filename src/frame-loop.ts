@@ -65,6 +65,7 @@ import type { ThrowableController } from './throwable-controller.ts';
 import type { WorldEventsSession } from './world-events-session.ts';
 import type { WorldSync } from './world-sync.ts';
 import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
+import { modeForVehicleDoor } from './world/car-door.ts';
 import type { HeroCarManager } from './world/hero-car-manager.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
@@ -347,7 +348,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       activeCarVisual.root.rotation.x = carPitch;
       activeCarVisual.root.rotation.z = carRoll;
       activeCarVisual.setHatchOpen?.(garageSession.hatchOpen);
-      activeCarVisual.updateDriverDoor(player.mode, heroVeh.car, dt, heroVeh.doorHold > 0);
+      activeCarVisual.updateDriverDoor(modeForVehicleDoor(player.mode, heroVeh.id), heroVeh.car, dt, heroVeh.doorHold > 0);
       activeCarVisual.root.updateMatrixWorld(true);
       for (let i = 0; i < activeCarVisual.wheels.length; i++) {
         const w = activeCarVisual.wheels[i];

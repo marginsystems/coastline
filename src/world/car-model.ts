@@ -663,6 +663,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     resetRide() {
       resetSuspension(suspension);
       backfire.reset();
+      driverDoor?.reset();
       shiftSquat = 0;
     },
     update(car, input, wallAheadMetres, dt, ride) {

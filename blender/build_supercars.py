@@ -5,6 +5,11 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Vector
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from add_vehicle_doors import apply_vehicle_door
+
 
 def make_pbr_mat(name: str, color, metallic: float, roughness: float, clearcoat: float = 0.0, alpha: float = 1.0, emissive=None, emissive_strength: float = 0.0):
     mat = bpy.data.materials.new(name=name)
@@ -125,7 +130,7 @@ def create_empty(name: str, location: Vector, parent=None):
 
 
 def cleanup_unused():
-    keep_empties = {"WheelFL", "WheelFR", "WheelRL", "WheelRR", "ExhaustL", "ExhaustR"}
+    keep_empties = {"WheelFL", "WheelFR", "WheelRL", "WheelRR", "ExhaustL", "ExhaustR", "DriverDoorPivot"}
     for o in list(bpy.data.objects):
         if o.type not in ("MESH", "EMPTY"):
             bpy.data.objects.remove(o, do_unlink=True)
@@ -167,7 +172,7 @@ def render_preview(out_dir: Path, stem: str):
 
 
 def export_clean_glb(out_path: Path):
-    keep_empties = {"WheelFL", "WheelFR", "WheelRL", "WheelRR", "ExhaustL", "ExhaustR"}
+    keep_empties = {"WheelFL", "WheelFR", "WheelRL", "WheelRR", "ExhaustL", "ExhaustR", "DriverDoorPivot"}
     for o in list(bpy.data.objects):
         if o.type == "EMPTY" and o.name not in keep_empties:
             bpy.data.objects.remove(o, do_unlink=True)
@@ -303,6 +308,7 @@ def build_vantage(src_path: Path, out_path: Path, preview_dir: Path):
     mn_b, mx_b = world_bbox([body])
     create_empty("ExhaustL", Vector((0.56, mx_b.y - 0.05, 0.29)))
     create_empty("ExhaustR", Vector((-0.56, mx_b.y - 0.05, 0.29)))
+    apply_vehicle_door("vantage", body)
 
     for m in list(bpy.data.materials):
         if m.users == 0:
@@ -474,6 +480,7 @@ def build_gt4rs(src_path: Path, out_path: Path, preview_dir: Path):
     mn_b, mx_b = world_bbox([body])
     create_empty("ExhaustL", Vector((0.26, mx_b.y - 0.06, 0.28)))
     create_empty("ExhaustR", Vector((-0.26, mx_b.y - 0.06, 0.28)))
+    apply_vehicle_door("gt4rs", body)
 
     for m in list(bpy.data.materials):
         if m.users == 0:
@@ -591,6 +598,7 @@ def build_gts911(src_path: Path, out_path: Path, preview_dir: Path):
     mn_b, mx_b = world_bbox([body])
     create_empty("ExhaustL", Vector((0.14, mx_b.y - 0.05, 0.27)))
     create_empty("ExhaustR", Vector((-0.14, mx_b.y - 0.05, 0.27)))
+    apply_vehicle_door("gts911", body)
 
     for m in list(bpy.data.materials):
         if m.users == 0:
