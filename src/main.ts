@@ -9,6 +9,7 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import * as THREE from 'three';
+import { createCharacterSurface } from './character/character-surface.ts';
 import { rankInfoForRep } from '../sim/career-rep.ts';
 import { createCoastlineSim } from '../sim/game.ts';
 import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
@@ -367,9 +368,20 @@ async function boot(): Promise<void> {
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
-  await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
-    progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
-  }).catch((error: unknown) => console.error(error));
+  const resources = new Set<THREE.Material | THREE.Skeleton>();
+  const standardModel = rigPool.assets.instance(resources);
+  try {
+    createCharacterSurface(standardModel);
+    receiveBuildingSun(standardModel);
+    standardModel.visible = false;
+    stage.scene.add(standardModel);
+    await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
+      progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
+    }).catch((error: unknown) => console.error(error));
+  } finally {
+    standardModel.removeFromParent();
+    for (const resource of resources) resource.dispose();
+  }
   stage.primeNextFrame();
   if (initialVeh) {
     stage.camera.position.set(initialVeh.car.x, initialVeh.air.y + 1.5, initialVeh.car.z);
