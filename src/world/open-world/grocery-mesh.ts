@@ -16,12 +16,7 @@ export function spanMesh(spans: readonly Span[], material: THREE.Material, name:
   const placements: BoxPlacement[] = spans.map(([minX, maxX, minY, maxY, minZ, maxZ]) => ({
     x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2, yaw: 0, size: [maxX - minX, maxY - minY, maxZ - minZ],
   }));
-  const mesh = boxes(placements, material);
-  mesh.name = name;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.computeBoundingSphere();
-  return mesh;
+  return placedMesh(placements, material, name);
 }
 
 export function placedMesh(placements: readonly BoxPlacement[], material: THREE.Material, name: string): THREE.InstancedMesh {
@@ -30,6 +25,7 @@ export function placedMesh(placements: readonly BoxPlacement[], material: THREE.
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.computeBoundingSphere();
+  mesh.frustumCulled = true;
   return mesh;
 }
 

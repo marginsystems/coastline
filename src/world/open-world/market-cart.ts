@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { onGround } from '../ground-layers.ts';
@@ -69,7 +70,7 @@ export function baskets(carts: Cart[], moving: MarketBodies) {
     carts.forEach(({ x, y, z, yaw }, i) => mesh.setMatrixAt(i, pose.makeRotationY(yaw).setPosition(x, y, z)));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.name = 'Saltgrass cart ' + name;
-    return moving.batch(onGround(mesh, 'contact'), owners);
+    return moving.batch(onGround(rigidFixture(mesh), 'contact'), owners);
   }
   return [
     batch(steel, TROLLEY.frame, 0.63, 0.34, 'baskets'),

@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import { byContour, celled } from '../../render/contour.ts';
 import * as THREE from 'three';
 import { PIXEL_STRIPE } from '../../render/pixel-stripe.ts';
@@ -86,14 +87,14 @@ export function buildTownTowerDetails(layout: TownTowerLayout): { group: THREE.G
   for (const { cells, items } of byContour(layout.parts, ({ at, size }) => ({ x: at[0], z: at[2], yaw: 0, width: size[0], depth: size[2] }))) {
     const architecture = batch('Malibu tower architecture and construction', items, material, cells);
     cladParapets(architecture, items, material);
-    group.add(buildingSunSource(architecture));
+    group.add(buildingSunSource(rigidFixture(architecture, 'aSheets')));
   }
   group.add(lifts);
   const booms = layout.cranes.map((crane) => {
     const boom = batch('Malibu construction crane jib', crane.jib, metal);
     boom.position.set(...crane.pivot);
     boom.rotation.y = crane.turn;
-    group.add(boom);
+    group.add(rigidFixture(boom));
     return boom;
   });
 

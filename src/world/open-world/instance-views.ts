@@ -3,20 +3,30 @@ import { reliefAt } from '../../../sim/world/relief.ts';
 import { reliefSlack, reliefState } from '../../render/relief.ts';
 import { canopyTravel } from './canopy-shadows.ts';
 
+const CLUSTERS = { minimum: 128, size: 16 } as const;
+
 export function viewKey(camera: THREE.Camera): THREE.Object3D {
   return camera.parent instanceof THREE.CubeCamera ? camera.parent : camera;
 }
 
-const fixtures = new WeakSet<THREE.InstancedMesh>();
+interface Fixture {
+  readonly attribute?: { name: string; source: THREE.InstancedBufferAttribute };
+}
 
-export function rigidFixture(mesh: THREE.InstancedMesh) {
-  if (mesh.morphTexture || Object.values(mesh.geometry.attributes).some(a =>
-    a instanceof THREE.InstancedBufferAttribute ||
-    (a instanceof THREE.InterleavedBufferAttribute && a.data instanceof THREE.InstancedInterleavedBuffer)
-  )) return mesh;
+const fixtures = new WeakMap<THREE.InstancedMesh, Fixture>();
+
+export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' | 'aSheets') {
+  if (mesh.morphTexture) return mesh;
+  let attribute: Fixture['attribute'];
+  for (const [name, value] of Object.entries(mesh.geometry.attributes)) {
+    if (value instanceof THREE.InterleavedBufferAttribute && value.data instanceof THREE.InstancedInterleavedBuffer) return mesh;
+    if (!(value instanceof THREE.InstancedBufferAttribute)) continue;
+    if (name !== slotName || value.meshPerAttribute !== 1 || value.count !== mesh.instanceMatrix.count) return mesh;
+    attribute = { name, source: value };
+  }
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   mesh.frustumCulled = false;
-  fixtures.add(mesh);
+  fixtures.set(mesh, attribute ? { attribute } : {});
   return mesh;
 }
 
@@ -25,15 +35,18 @@ interface Batch {
   readonly matrices: THREE.InstancedBufferAttribute;
   readonly colours: THREE.InstancedBufferAttribute | null;
   readonly count: number;
+  readonly attribute: Fixture['attribute'];
 }
 
 interface Pack {
   readonly matrices: THREE.InstancedBufferAttribute;
   readonly colours: THREE.InstancedBufferAttribute | null;
+  readonly extra: THREE.InstancedBufferAttribute | null;
   readonly slots: Int32Array;
   readonly lastEye: THREE.Matrix4;
   readonly lastLight: THREE.Matrix4;
   readonly lastWorld: THREE.Matrix4;
+  extraVersion: number;
   matrixVersion: number;
   colourVersion: number;
   sourceCount: number;
@@ -47,6 +60,7 @@ interface Pack {
 
 interface Bounds {
   readonly spheres: Float64Array;
+  readonly clusters: THREE.Sphere[] | null;
   readonly placed: THREE.Matrix4;
   version: number;
   count: number;
@@ -58,8 +72,10 @@ function dynamicCopy(source: THREE.InstancedBufferAttribute): THREE.InstancedBuf
   return copy;
 }
 
-function createPack(mesh: THREE.InstancedMesh): Pack {
+function createPack(mesh: THREE.InstancedMesh, attribute: Fixture['attribute']): Pack {
   return {
+    extra: attribute ? dynamicCopy(attribute.source) : null,
+    extraVersion: -1,
     matrices: dynamicCopy(mesh.instanceMatrix),
     colours: mesh.instanceColor ? dynamicCopy(mesh.instanceColor) : null,
     slots: new Int32Array(mesh.instanceMatrix.count).fill(-1),
@@ -108,15 +124,18 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
   let light: THREE.Frustum | null = null;
   let layers = scene.layers;
   let views = new WeakMap<THREE.InstancedMesh, Pack>();
-  const boundsOf = (mesh: THREE.InstancedMesh, local: THREE.Sphere, travel: number): Float64Array => {
+  const boundsOf = (mesh: THREE.InstancedMesh, local: THREE.Sphere, travel: number): Bounds => {
     const { instanceMatrix, count, matrixWorld } = mesh;
     let entry = bounds.get(mesh);
     if (!entry) {
-      entry = { spheres: new Float64Array(instanceMatrix.count * 6), placed: new THREE.Matrix4(), version: -1, count: 0 };
+      const clusters = instanceMatrix.usage === THREE.StaticDrawUsage && instanceMatrix.count >= CLUSTERS.minimum
+        ? Array.from({ length: Math.ceil(instanceMatrix.count / CLUSTERS.size) }, () => new THREE.Sphere())
+        : null;
+      entry = { clusters, spheres: new Float64Array(instanceMatrix.count * 6), placed: new THREE.Matrix4(), version: -1, count: 0 };
       bounds.set(mesh, entry);
     }
     const { spheres } = entry;
-    if (entry.version === instanceMatrix.version && entry.count === count && entry.placed.equals(matrixWorld)) return spheres;
+    if (entry.version === instanceMatrix.version && entry.count === count && entry.placed.equals(matrixWorld)) return entry;
     for (let i = 0; i < count; i++) {
       mesh.getMatrixAt(i, matrix);
       ball.copy(local);
@@ -129,22 +148,29 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       spheres[o + 3] = ball.radius;
       spheres[o + 4] = reliefAt(ball.center.x, ball.center.z);
       spheres[o + 5] = ball.radius + reliefSlack(ball.radius);
+      const cluster = entry.clusters?.[Math.floor(i / CLUSTERS.size)];
+      if (cluster) {
+        ball.radius = (spheres[o + 5] ?? 0) + Math.abs(spheres[o + 4] ?? 0);
+        if (i % CLUSTERS.size === 0) cluster.copy(ball);
+        else cluster.union(ball);
+      }
     }
     entry.version = instanceMatrix.version;
     entry.count = count;
     entry.placed.copy(matrixWorld);
-    return spheres;
+    return entry;
   };
   const visit = (object: THREE.Object3D) => {
     if (!(object instanceof THREE.InstancedMesh) || !object.layers.test(layers) || object.count === 0) return;
     const local = object.geometry.boundingSphere;
-    const fixture = fixtures.has(object);
+    const fixture = fixtures.get(object);
+    const attribute = fixture?.attribute;
     const travel = fixture ? 0 : canopyTravel(object);
     if (travel === undefined || !local) return;
     const { instanceMatrix, instanceColor, count, matrixWorld } = object;
     let pack = views.get(object);
     if (!pack || (instanceColor !== null) !== (pack.colours !== null)) {
-      pack = createPack(object);
+      pack = createPack(object, attribute);
       views.set(object, pack);
     }
     const caster = !fixture || object.castShadow;
@@ -152,8 +178,10 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     const sign = reliefState.sign;
     const eyeRelief = reliefState.eye;
     const colourVersion = instanceColor ? instanceColor.version : -1;
+    const extraVersion = attribute?.source.version ?? -1;
     if (
       pack.valid
+      && pack.extraVersion === extraVersion
       && pack.matrixVersion === instanceMatrix.version
       && pack.colourVersion === colourVersion
       && pack.sourceCount === count
@@ -165,18 +193,27 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       && (!hasLight || pack.lastLight.equals(lightMatrix))
       && pack.lastWorld.equals(matrixWorld)
     ) {
-      packed.push({ mesh: object, matrices: instanceMatrix, colours: instanceColor, count });
-      object.instanceMatrix = pack.matrices;
-      object.instanceColor = pack.colours;
-      object.count = pack.keep;
+      apply(object, pack, attribute);
       return;
     }
-    const spheres = boundsOf(object, local, travel);
+    const { spheres, clusters } = boundsOf(object, local, travel);
     const { slots } = pack;
     const eyePlanes = eye.planes;
     const lightPlanes = hasLight && light ? light.planes : null;
     let keep = 0, changedFrom = -1;
     for (let i = 0; i < count; i++) {
+      if (clusters && i % CLUSTERS.size === 0) {
+        const cluster = clusters[i / CLUSTERS.size];
+        if (cluster) {
+          const { x, y, z } = cluster.center;
+          const height = y - sign * eyeRelief;
+          if (!planesHitSphere(eyePlanes, x, height, z, -cluster.radius)
+            && !(lightPlanes && planesHitSphere(lightPlanes, x, height, z, -cluster.radius))) {
+            i += CLUSTERS.size - 1;
+            continue;
+          }
+        }
+      }
       const o = i * 6;
       const sx = spheres[o] ?? 0;
       const sy = sign !== 0 ? (spheres[o + 1] ?? 0) + sign * ((spheres[o + 4] ?? 0) - eyeRelief) : (spheres[o + 1] ?? 0);
@@ -190,7 +227,7 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       keep++;
     }
     const first = changedFrom < 0 ? keep : changedFrom;
-    const rewritten = pack.matrixVersion !== instanceMatrix.version || (instanceColor !== null && pack.colourVersion !== instanceColor.version);
+    const rewritten = pack.extraVersion !== extraVersion || pack.matrixVersion !== instanceMatrix.version || (instanceColor !== null && pack.colourVersion !== instanceColor.version);
     if (rewritten) slots.fill(-1, keep);
     copySlots(instanceMatrix, pack.matrices, slots, pack.matrixVersion === instanceMatrix.version ? first : 0, keep);
     pack.matrixVersion = instanceMatrix.version;
@@ -199,6 +236,10 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
       pack.colourVersion = instanceColor.version;
     } else {
       pack.colourVersion = -1;
+    }
+    if (attribute && pack.extra) {
+      copySlots(attribute.source, pack.extra, slots, pack.extraVersion === extraVersion ? first : 0, keep);
+      pack.extraVersion = extraVersion;
     }
     pack.sourceCount = count;
     pack.keep = keep;
@@ -210,16 +251,23 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     if (hasLight) pack.lastLight.copy(lightMatrix);
     pack.lastWorld.copy(matrixWorld);
     pack.valid = true;
-    packed.push({ mesh: object, matrices: instanceMatrix, colours: instanceColor, count });
-    object.instanceMatrix = pack.matrices;
-    object.instanceColor = pack.colours;
-    object.count = keep;
+    apply(object, pack, attribute);
   };
+  function apply(mesh: THREE.InstancedMesh, pack: Pack, attribute: Fixture['attribute']): void {
+    packed.push({ mesh, matrices: mesh.instanceMatrix, colours: mesh.instanceColor, count: mesh.count, attribute });
+    mesh.instanceMatrix = pack.matrices;
+    mesh.instanceColor = pack.colours;
+    mesh.count = pack.keep;
+    if (pack.keep === 0 && mesh.children.length === 0) mesh.visible = false;
+    if (attribute && pack.extra) mesh.geometry.setAttribute(attribute.name, pack.extra);
+  }
   const restore = () => {
-    for (const { mesh, matrices, colours, count } of packed) {
+    for (const { mesh, matrices, colours, count, attribute } of packed) {
       mesh.instanceMatrix = matrices;
       mesh.instanceColor = colours;
       mesh.count = count;
+      mesh.visible = true;
+      if (attribute) mesh.geometry.setAttribute(attribute.name, attribute.source);
     }
     packed.length = 0;
   };

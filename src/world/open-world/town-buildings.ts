@@ -1,3 +1,4 @@
+import { rigidFixture } from './instance-views.ts';
 import { byContour, celled } from '../../render/contour.ts';
 import { shadeWallContacts } from './wall-contact.ts';
 import { castScreen, screenFinish } from './cast-screen.ts';
@@ -247,6 +248,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     for (const { cells, items } of byContour(shell[key], pieceStanding)) {
       const mesh = buildingSunSource(make(key, items.length, true, cells));
       if (key === 'wall' && !exportBuildingSun) shadeWallContacts(mesh, items, contactWalls);
+      if (!exportBuildingSun && mesh.castShadow) rigidFixture(mesh, 'aWallPage');
       if (key === 'paving') onGround(mesh, 'lot');
       items.forEach((piece, index) => set(mesh, index, piece));
     }
