@@ -15,6 +15,17 @@ export function addEncounterSamples(parent: THREE.Group, assets: Pick<CharacterA
     parent.add(mesh);
     return mesh;
   });
+  const chuteGeometry = geometry.clone();
+  const position = chuteGeometry.getAttribute('position');
+  const normal = chuteGeometry.getAttribute('normal');
+  chuteGeometry.morphAttributes.position = [position, position];
+  chuteGeometry.morphAttributes.normal = [normal, normal];
+  chuteGeometry.setAttribute('color', normal);
+  const chuteMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true });
+  const chute = new THREE.Mesh(chuteGeometry, chuteMaterial);
+  chute.castShadow = true;
+  chute.receiveShadow = true;
+  parent.add(chute);
   const beacon = new THREE.MeshBasicMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
@@ -25,6 +36,8 @@ export function addEncounterSamples(parent: THREE.Group, assets: Pick<CharacterA
       mesh.material.dispose();
       mesh.dispose();
     }
+    chuteGeometry.dispose();
+    chuteMaterial.dispose();
     geometry.dispose();
     surface.dispose();
     beacon.dispose();
