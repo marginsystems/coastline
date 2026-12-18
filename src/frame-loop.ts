@@ -220,7 +220,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
     const pursuitEvents: ReturnType<CoastlineSim['step']> = [];
-    pursuit(nowMs,rawDt,heroBefore,pursuitEvents);
+    const contactView = pursuit(rawDt, heroBefore, pursuitEvents);
     if (pursuitEvents.length) processEvents(pursuitEvents);
     if (heroBefore) {
       openWorld.activity.step(state.elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player);
@@ -500,9 +500,10 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     }, localLoadout);
     worldSync.step();
     sim.remoteManagedDrops = net.state === 'online' && net.hostId !== null && !net.isRoomHost;
-    const remotes = net.remoteActors(dt);
-    state.latestRemotes = remotes;
-    pvp.stepVehicleRams(heroVeh, isDriving, remotes, dt);
+    const actors = net.remoteActors(dt);
+    const remotes = contactView ? actors.map(contactView) : actors;
+    state.latestRemotes = actors;
+    pvp.stepVehicleRams(heroVeh, isDriving, actors, dt);
     remoteCosmeticsFx.update(remotes, state.elapsed);
 
     updateParkedFleet({

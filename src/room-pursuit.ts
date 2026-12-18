@@ -1,13 +1,12 @@
-import { createRemoteInterpTrack, stepRemoteInterp, type RemoteInterpSample, type RemoteInterpTrack } from '../net/remote-interp.ts';
+import { blendContact, contactWeight, createContactPlayback, readContactVehicles, sampleContact } from '../net/contact-playback.ts';
 import { applyPoliceEvents } from '../sim/bounties.ts';
 import { createPursuitTactics, type PursuitTacticsState } from '../sim/world/pursuit-tactics.ts';
 import { strikeCar } from '../sim/car.ts';
 import type { CoastlineSim, SimEvent } from '../sim/game.ts';
 import { createPolice, POLICE, type Cop, type Crime, type PoliceEvent } from '../sim/world/police.ts';
-import { VEHICLES } from '../sim/world/vehicle-contact.ts';
-import type { NetSession } from './net-session.ts';
+import type { NetSession, RemoteActorView } from './net-session.ts';
 
-const SYNC = { maxUnits: 32, tickMs: 50, maxImpulse: 160, maxDisplacement: 12, maxEvents: 64 } as const;
+const SYNC = { maxUnits: 32, maxImpulse: 160, maxDisplacement: 12, maxEvents: 64 } as const;
 const record = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const crime = (x: unknown): x is Crime => typeof x === 'string' && Object.hasOwn(POLICE.points, x);
 
@@ -115,6 +114,7 @@ export function readPursuit(raw: unknown) {
   return {
     sequence,
     units,
+    vehicles: readContactVehicles(raw.vehicles),
     pedestrian,
     punctures,
     tactics,
@@ -135,15 +135,10 @@ export function readPursuit(raw: unknown) {
   };
 }
 
-interface Unit {
-  cop: Cop;
-  sample: RemoteInterpSample;
-  track: RemoteInterpTrack;
-}
-
 export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'state' | 'onCitizens' | 'sendEvent'>) {
   const police = sim.police;
-  const units = new Map<number, Unit>();
+  const units = new Map<number, Cop>();
+  const playback = createContactPlayback<NonNullable<ReturnType<typeof readPursuit>>>();
   let sequence = -1;
   const pending: NonNullable<ReturnType<typeof readPursuit>>[] = [];
   net.onCitizens((packet) => {
@@ -153,11 +148,12 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       pending.push(update);
     }
   });
-  return (now: number, dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
+  return (dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
     if (net.state !== 'online' || sim.mode !== 'freeroam') {
       if (sequence >= 0) {
         sequence = -1;
         units.clear();
+        playback.clear();
         pending.length = 0;
         delete police.report;
         delete police.pedestrianHit;
@@ -171,54 +167,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       if (update.tactics) Object.assign(police.tactics, update.tactics);
       else if (police.heat.level) Object.assign(police.tactics, createPursuitTactics());
       Object.assign(police.heat, update.heat);
-      for (const id of units.keys()) if (!update.units.some((u) => u.id === id)) units.delete(id);
-      for (const u of update.units) {
-        const road = sim.world.malibu.roads[0];
-        if (!road) continue;
-        const sample = {
-          x: u.x,
-          y: 0,
-          z: u.z,
-          yaw: u.yaw,
-          speed: Math.abs(u.speed),
-          steer: u.steer,
-          wheelbase: VEHICLES.cruiser.wheelbase,
-          driving: true,
-          alive: true,
-          seq: update.sequence,
-          serverTimeMs: update.sequence * SYNC.tickMs,
-          recvTimeMs: now,
-        };
-        const unit = units.get(u.id);
-        if (unit) {
-          unit.sample = sample;
-          Object.assign(unit.cop, {
-            pursuingLocal: u.pursuingLocal,
-            mode: u.mode,
-            speed: u.speed,
-            slip: u.slip,
-            steer: u.steer,
-            braking: u.braking,
-            health: u.health,
-          });
-        } else {
-          const cop: Cop = {
-            ...u,
-            prevX: u.x,
-            prevZ: u.z,
-            prevYaw: u.yaw,
-            road,
-            s: 0,
-            dir: 1,
-            home: { road, s: 0 },
-            wreckSeconds: 0,
-            hitCooldown: 0,
-            reverseSeconds: 0,
-            stuckSeconds: 0,
-          };
-          units.set(u.id, { cop, sample, track: createRemoteInterpTrack(sample) });
-        }
-      }
+      playback.push(update);
       const [dx, dz, ix, iz, impact] = update.impulse;
       const primary = sim.primaryHuman();
       const v = primary.player.mode.kind === 'driving' && primary.player.mode.vehicleId === driven?.id ? driven : null;
@@ -237,16 +186,39 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       applyPoliceEvents(update.events, primary, v, sim.world, events);
     }
     if (!police.report) return;
+    const pair = playback.step(dt);
+    const road = sim.world.malibu.roads[0];
+    if (!pair || !road) return;
+    const { left, right, t } = pair;
     police.cops.length = 0;
-    for (const { cop, track, sample } of units.values()) {
-      const pose = stepRemoteInterp(track, sample, now, dt, 0);
+    for (const id of units.keys()) if (!left.units.some((u) => u.id === id)) units.delete(id);
+    for (const u of left.units) {
+      const next = right.units.find((v) => v.id === u.id);
+      const pose = sampleContact(u, next, t);
+      let cop = units.get(u.id);
+      if (!cop) {
+        cop = {
+          ...u, ...pose, prevX: pose.x, prevZ: pose.z, prevYaw: pose.yaw, road, s: 0, dir: 1,
+          home: { road, s: 0 }, wreckSeconds: 0, hitCooldown: 0, reverseSeconds: 0, stuckSeconds: 0,
+        };
+        units.set(u.id, cop);
+      }
       cop.prevX = cop.x;
       cop.prevZ = cop.z;
       cop.prevYaw = cop.yaw;
-      cop.x = pose.x;
-      cop.z = pose.z;
-      cop.yaw = pose.yaw;
+      Object.assign(cop, u, pose);
       police.cops.push(cop);
     }
+    return (remote: RemoteActorView): RemoteActorView => {
+      if (!remote.driving || !remote.owaId || !remote.player.alive) return remote;
+      const a = left.vehicles.get(remote.owaId), b = right.vehicles.get(remote.owaId);
+      if (!a || !b) return remote;
+      const pose = sampleContact(a, b, t);
+      const weight = contactWeight(pose, police.cops);
+      if (!weight || Math.hypot(remote.player.x - pose.x, remote.player.z - pose.z) > SYNC.maxDisplacement) return remote;
+      const { x, z, yaw, speed, steer } = blendContact({ ...remote.player, speed: remote.speed, steer: remote.steer }, pose, weight);
+      const y = remote.player.y + (a.y + (b.y - a.y) * t - remote.player.y) * weight;
+      return { ...remote, speed, steer, player: { ...remote.player, x, y, z, yaw } };
+    };
   };
 }

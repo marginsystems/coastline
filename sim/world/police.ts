@@ -1,3 +1,4 @@
+import { interceptRoute, pursuitTarget, type PursuitPlan } from './pursuit-route.ts';
 import { driveRoadCar, laneTarget } from './road-driver.ts';
 import { CHASSIS, createChassis, strikeBody, wheelAt, type Chassis } from '../chassis.ts';
 import { strikeCar, type CarState } from '../car.ts';
@@ -22,6 +23,7 @@ export { obbOverlap } from './vehicle-contact.ts';
 export type CopMode = 'patrol' | 'chase' | 'returning' | 'wrecked';
 
 export interface Cop {
+  plan?: PursuitPlan;
   pursuingLocal?: boolean;
   deployed?: boolean;
   empStallSeconds?: number;
@@ -71,6 +73,7 @@ export interface Police {
   readonly heat: Heat;
   readonly tactics: PursuitTacticsState;
   nextId: number;
+  recruitRetry?: number;
 }
 
 export interface PoliceStealthContext {
@@ -156,6 +159,7 @@ export const POLICE = {
   spawnSpeedShare: 0.8,
   leashMetres: 420,
   recruitRange: 650,
+  recruitRetrySeconds: 0.25,
   stuckSpeed: 2.5,
   stuckSeconds: 1.6,
   reverseSeconds: 1.1,
@@ -225,6 +229,7 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
   heat.level = 0;
   heat.points = 0;
   heat.chaseSeconds = 0;
+  police.recruitRetry = 0;
   heat.nextEscalation = POLICE.escalateEverySeconds;
   heat.evadeSeconds = 0;
   heat.bustSeconds = 0;
@@ -244,6 +249,7 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
 function sendHome(cop: Cop): void {
   if (cop.mode === 'wrecked') cop.structure = createChassis('cruiser');
   cop.deployed = false;
+  delete cop.plan;
   cop.mode = 'patrol';
   cop.road = cop.home.road;
   cop.s = cop.home.s;
@@ -295,6 +301,12 @@ function stepPatrol(cop: Cop, world: World, dt: number): void {
 }
 
 function drive(cop: Cop, world: World, targetX: number, targetZ: number, targetSpeed: number, pinning: boolean, dt: number): void {
+  if (cop.mode !== 'patrol' && !pinning) {
+    const target = pursuitTarget(world, cop, { x: targetX, z: targetZ }, targetSpeed, dt);
+    targetX = target.x;
+    targetZ = target.z;
+    targetSpeed = target.speed;
+  }
   const reversing = cop.reverseSeconds > 0;
   cop.reverseSeconds = Math.max(0, cop.reverseSeconds - dt);
   cop.slip = driveRoadCar(cop, VEHICLES.cruiser, targetX, targetZ, reversing ? POLICE.reverseSpeed : targetSpeed,
@@ -304,6 +316,7 @@ function drive(cop: Cop, world: World, targetX: number, targetZ: number, targetS
   cop.stuckSeconds = Math.abs(cop.speed) < POLICE.stuckSpeed && cop.reverseSeconds <= 0 && !pinning ? cop.stuckSeconds + dt : 0;
   if (cop.stuckSeconds > POLICE.stuckSeconds) {
     cop.stuckSeconds = 0;
+    delete cop.plan;
     cop.reverseSeconds = POLICE.reverseSeconds;
   }
 }
@@ -313,17 +326,22 @@ function spawnChaser(police: Police, world: World, car: CarState, random: () => 
   const top = POLICE.chaseSpeeds[police.heat.level] ?? POLICE.patrolSpeed;
   for (let attempt = 0; attempt < 12; attempt++) {
     const ahead = police.heat.level >= POLICE.spawnAheadMinLevel && random() < POLICE.spawnAheadShare;
-    const distance = POLICE.spawnBehind[0] + (POLICE.spawnBehind[1] - POLICE.spawnBehind[0]) * random();
-    const angle = (random() - 0.5) * 1.6 + (ahead ? 0 : Math.PI);
+    const closing = Math.max(0, top - car.speed);
+    const reach = sightRange(police.heat.level) + closing * evadeNeeded(police.heat.level);
+    const distance = Math.min(Math.max(POLICE.spawnBehind[0], reach), POLICE.spawnBehind[0] + (POLICE.spawnBehind[1] - POLICE.spawnBehind[0]) * random());
+    const angle = (attempt === 0 ? 0 : (random() - 0.5) * 1.6) + (ahead ? 0 : Math.PI);
     const x = car.x + (fx * Math.cos(angle) + fz * Math.sin(angle)) * distance;
     const z = car.z + (fz * Math.cos(angle) - fx * Math.sin(angle)) * distance;
     const hit = nearestRoadTo(world, x, z);
     if (!hit) continue;
     const sample = roadSample(hit.road, hit.index);
     if (Math.hypot(sample.x - car.x, sample.z - car.z) < POLICE.spawnBehind[0] * 0.8) continue;
-    const cop = makeCop(police, hit.road, sample.s, 1);
+    const route = interceptRoute(world, sample, car, Math.max(POLICE.spawnBehind[0], reach));
+    const lead = route?.points[1];
+    if (!lead) continue;
+    const dir = (lead[0] - sample.x) * sample.tx + (lead[1] - sample.z) * sample.tz >= 0 ? 1 : -1;
+    const cop = makeCop(police, hit.road, sample.s, dir);
     cop.mode = 'chase';
-    cop.yaw = Math.atan2(car.x - cop.x, car.z - cop.z);
     snapPrevious(cop);
     cop.speed = Math.max(POLICE.patrolSpeed, Math.min(car.speed * POLICE.spawnSpeedShare, top));
     police.cops.push(cop);
@@ -335,13 +353,18 @@ function spawnChaser(police: Police, world: World, car: CarState, random: () => 
 function staffChase(police: Police, world: World, car: CarState, random: () => number): void {
   const want = POLICE.maxChasers[police.heat.level] ?? 0;
   let chasing = police.cops.filter((cop) => cop.mode === 'chase').length;
+  if (chasing >= want) return;
+  const level = police.heat.level;
+  const closing = Math.max(0, (POLICE.chaseSpeeds[level] ?? 0) - car.speed);
+  const reach = Math.min(POLICE.recruitRange, sightRange(level) + closing * evadeNeeded(level));
   const idle = police.cops
     .filter((cop) => cop.mode === 'patrol' || cop.mode === 'returning')
-    .map((cop) => ({ cop, d: Math.hypot(cop.x - car.x, cop.z - car.z) }))
+    .map((cop) => ({ cop, d: interceptRoute(world, cop, car, reach)?.metres ?? Infinity }))
     .filter((entry) => entry.d < POLICE.recruitRange)
     .sort((a, b) => a.d - b.d);
   for (const { cop } of idle) {
     if (chasing >= want) break;
+    delete cop.plan;
     cop.mode = 'chase';
     chasing++;
   }
@@ -349,6 +372,7 @@ function staffChase(police: Police, world: World, car: CarState, random: () => n
     if (!spawnChaser(police, world, car, random)) break;
     chasing++;
   }
+  if (chasing < want) police.recruitRetry = POLICE.recruitRetrySeconds;
 }
 
 function pushCopOutOfBlocks(cop: Cop, world: World): boolean {
@@ -521,6 +545,7 @@ export function stepPolice(
           else leashed.push(cop);
           continue;
         }
+        delete cop.plan;
         cop.mode = 'patrol';
       }
     } else {
@@ -605,7 +630,8 @@ export function stepPolice(
     });
     return events;
   }
-  staffChase(police, world, car, random);
+  police.recruitRetry = Math.max(0, (police.recruitRetry ?? 0) - dt);
+  if (police.recruitRetry === 0) staffChase(police, world, car, random);
   heat.chaseSeconds += dt;
   if (heat.chaseSeconds >= heat.nextEscalation) {
     heat.nextEscalation += POLICE.escalateEverySeconds;

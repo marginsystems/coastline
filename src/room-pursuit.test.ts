@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCoastlineSim } from '../sim/game.ts';
-import type { NetSession } from './net-session.ts';
+import { createPlayerState } from '../sim/player.ts';
+import type { NetSession, RemoteActorView } from './net-session.ts';
 import { createRoomPursuit, readPursuit } from './room-pursuit.ts';
 
 const update = {
@@ -59,14 +60,44 @@ test('room authority applies each contact once, rejects stale packets and restor
   const step = createRoomPursuit(sim, net);
   const vx = car.car.vx;
   for (const sequence of [7, 7, 6]) receive({ minute: 0, list: [], police: { ...update, sequence } });
-  step(100, 1 / 60, car, []);
+  step(1 / 60, car, []);
   assert.equal(car.car.vx, vx - 2);
   assert.equal(sim.police.cops.length, 1);
   assert.ok(sim.police.report);
-  step(117, 1 / 60, car, []);
+  step(1 / 60, car, []);
   assert.equal(car.car.vx, vx - 2);
   state = 'offline';
-  step(134, 1 / 60, car, []);
+  step(1 / 60, car, []);
   assert.equal(sim.police.report, undefined);
   assert.equal(sim.police.heat.level, 0);
+});
+
+test('observer samples police and drivers together without changing the gameplay pose', () => {
+  const sim = createCoastlineSim({ seed: 42 });
+  let receive: Parameters<NetSession['onCitizens']>[0] = () => assert.fail();
+  const step = createRoomPursuit(sim, {
+    state: 'online',
+    onCitizens(handler) { receive = handler; },
+    sendEvent() { return true; },
+  });
+  const remote = {
+    id: 1, owaId: 'a', name: 'Driver', vehicleId: 1, driving: true, speed: 15, steer: 0,
+    player: createPlayerState(4, 0, 10, 0), paint: 'cobalt', weapon: 'ar', crouched: false, ads: false,
+    reloading: false, reloadProgress: 0, ragdoll: false, hammerActive: false, kills: 0,
+  } satisfies RemoteActorView;
+  for (const z of [2, 3]) {
+    receive({ minute: 0, list: [], police: {
+      ...update, events: [], sequence: z, cops: [[1, 'chase', 4, z, 0, 12, 0, 0.21, 3, 1]],
+      vehicles: [['a', 4, 0, z + 5, 0, 12, 0.2]],
+    } });
+  }
+  const render = step(0.1, null, []);
+  const cop = sim.police.cops[0];
+  assert.ok(render && cop && cop.z > 2 && cop.z < 3);
+  const view = render(remote);
+  assert.ok(Math.abs(view.player.z - cop.z - 5) < 1e-6);
+  assert.equal(remote.player.z, 10);
+  assert.equal(view.steer, 0.2);
+  const walking = { ...remote, driving: false };
+  assert.equal(render(walking), walking);
 });
