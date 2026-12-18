@@ -277,7 +277,7 @@ test('car-local boarding playback keeps knees smooth, roof clear, and soles abov
   const enterMode: Extract<ReturnType<typeof createPlayerState>['mode'], { kind: 'entering-vehicle' }> = {
     kind: 'entering-vehicle', vehicleId: vehicle.id, phase: 'board', progress: 0, duration: MOVE.boardSeconds,
     path: [], remaining: 0, held: 0, open: false, retreat: false, seat: { ...driverSeatWorld(vehicle), yaw: 0 },
-    startYaw: -Math.PI * 0.5, doorX: 6.52, doorY: 0.16, doorZ: 213.43,
+    startYaw: -Math.PI * 0.5, doorX: 6.52, doorY: 0.16, doorZ: 213.43, side: 1, cross: 0,
   };
   assert.equal(canUseCarLocalBoarding(enterMode, vehicle, false, (n) => n === 'car_enter_driver'), true);
   assert.equal(canUseCarLocalBoarding(enterMode, vehicle, false, () => false), false);

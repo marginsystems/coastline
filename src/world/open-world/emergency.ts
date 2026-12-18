@@ -9,7 +9,7 @@ import type { Vehicle } from '../../../sim/vehicles.ts';
 import type { ActorFrameTracker } from '../../character/actor-frame.ts';
 import type { CharacterRigPool } from '../../character/character-view.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
-import { driverDoorTarget } from '../car-door.ts';
+import { doorTarget, driverDoorTarget } from '../car-door.ts';
 import type { FleetCar } from './fleet-view.ts';
 
 const SERVICES = {
@@ -188,10 +188,8 @@ export function applyPatrolUniform(model: THREE.Object3D) {
 
 function door(mode: PlayerState['mode'], v: Vehicle, passenger: boolean) {
   if (!('vehicleId' in mode) || mode.vehicleId !== v.id) return 0;
-  if (mode.kind === 'exiting-vehicle' && passenger) {
-    return -driverDoorTarget({ ...mode, exitX: 2 * v.car.x - mode.exitX, exitZ: 2 * v.car.z - mode.exitZ }, v.car);
-  }
-  return driverDoorTarget(mode, v.car) * (passenger ? -1 : 1);
+  const side = passenger ? -1 : 1;
+  return doorTarget(mode, v.car, side) * side;
 }
 
 export interface StreetPose {
@@ -299,7 +297,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       const hinge = hinges.get(v) ?? { driver: 0, passenger: 0 };
       hinges.set(v, hinge);
       let driver = Math.min(door(player.mode, v, false), driverDoorTarget({ kind: 'on-foot' }, car, v.doorHold > 0));
-      let passenger = player.mode.kind === 'exiting-vehicle' ? door(player.mode, v, true) : 0;
+      let passenger = door(player.mode, v, true);
       for (const actor of unit?.officers ?? []) {
         if (actor.side === 1) driver = Math.min(driver, door(actor.player.mode, v, false));
         else passenger = Math.max(passenger, door(actor.player.mode, v, true));

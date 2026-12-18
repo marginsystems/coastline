@@ -5,6 +5,7 @@ import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from '
 import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import type { CarTune } from './tuning.ts';
+import type { DoorSide } from './player.ts';
 import { stepUfoFlight } from './ufo-flight.ts';
 import { PLAYER_VEHICLES, vehicleExitDoorLocal, vehicleMaxHp, vehicleSeatLayout, vehicleStockTune, type PlayerVehicleId } from './vehicle-catalog.ts';
 import { createAir, placeCar, stepFreeCar, type Air } from './world/drive.ts';
@@ -111,10 +112,14 @@ export function surfaceGroundAt(world: Pick<World, 'groundAt'> & Partial<Pick<Wo
   return curb > 0 ? Math.max(base, curb) : base;
 }
 
-export function driverDoorWorld(vehicle: Vehicle, world: World): { readonly x: number; readonly y: number; readonly z: number } {
+export function doorWorld(vehicle: Vehicle, world: World, side: DoorSide): { readonly x: number; readonly y: number; readonly z: number } {
   const { doorX, doorZ } = vehicleExitDoorLocal(vehicle.kind);
-  const pt = carLocalToWorld(vehicle.car, vehicle.air.y, doorX, 0, doorZ);
+  const pt = carLocalToWorld(vehicle.car, vehicle.air.y, side * doorX, 0, doorZ);
   return { x: pt.x, y: surfaceGroundAt(world, pt.x, pt.z), z: pt.z };
+}
+
+export function driverDoorWorld(vehicle: Vehicle, world: World): { readonly x: number; readonly y: number; readonly z: number } {
+  return doorWorld(vehicle, world, 1);
 }
 
 export function swapVehicleClass(vehicle: Vehicle, kind: PlayerVehicleId, world: World): void {
@@ -135,8 +140,12 @@ export function swapVehicleClass(vehicle: Vehicle, kind: PlayerVehicleId, world:
 }
 
 export function driverSeatWorld(vehicle: Vehicle): { readonly x: number; readonly y: number; readonly z: number } {
+  return seatWorld(vehicle, 1);
+}
+
+export function seatWorld(vehicle: Vehicle, side: DoorSide): { readonly x: number; readonly y: number; readonly z: number } {
   const seat = vehicleSeatLayout(vehicle.kind);
-  return carLocalToWorld(vehicle.car, vehicle.air.y, seat.seatX, seat.seatY, seat.seatZ);
+  return carLocalToWorld(vehicle.car, vehicle.air.y, seat.centered ? seat.seatX : side * seat.seatX, seat.seatY, seat.seatZ);
 }
 
 export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Vehicle[] {

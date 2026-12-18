@@ -25,7 +25,7 @@ import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { CarDamage } from './car-damage.ts';
 export { worldToCarLocal } from './car-damage.ts';
-import { createDriverDoorMotion } from './car-door.ts';
+import { createDoorMotion } from './car-door.ts';
 import { createHatchMotion, HATCH_MOTION } from './car-hatch.ts';
 import { applyBodyPaintHex, collectCarStandardMaterials, createCarLightbar } from './car-lightbar.ts';
 import { carbonSpoilerFinish, CARBON_SPOILER_MATERIAL } from './car-spoiler.ts';
@@ -257,11 +257,11 @@ export async function loadCar(
     return (drop: number) => update.forEach((apply) => apply(drop));
   });
   const hatch = createHatchMotion(chassis);
-  const driverDoor = createDriverDoorMotion(chassis, wheelPoints);
+  const doors = [createDoorMotion(chassis, 1, wheelPoints), createDoorMotion(chassis, -1, wheelPoints)].filter((door) => door !== null);
   const body = chassis.getObjectByName('Body') ?? chassis.getObjectByName('sedan') ?? chassis.getObjectByName('police');
   const gt4 = options?.url === 'models/vehicles/gt4rs.glb';
   if (gt4 && body) finishGt4(body);
-  const damagePanels = body ? [body, hatch?.pivot, driverDoor?.pivot] : [chassis];
+  const damagePanels = body ? [body, hatch?.pivot, ...doors.map((door) => door.pivot)] : [chassis];
 
   const damage = new CarDamage(...damagePanels.filter((panel) => panel !== undefined));
   const cadDrivetrain = createCadDrivetrain(scaleX, scaleZ);
@@ -493,7 +493,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     for (const plate of plates) plate.emissiveIntensity = next ? 0 : 1;
     for (const pane of glass) pane.visible = !next;
     if (hatch) hatch.pivot.visible = !next;
-    if (driverDoor) driverDoor.pivot.visible = !next;
+    for (const door of doors) door.pivot.visible = !next;
     for (const material of headlamps) material.emissiveIntensity = next || headlightsOff ? 0 : lensLevel;
     for (const material of comboLamps) material.emissiveIntensity = next || headlightsOff ? 0 : 1.1 * daylightBeam;
   };
@@ -663,7 +663,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       hatch?.setOpen(open);
     },
     updateDriverDoor(mode, car, dt, held) {
-      driverDoor?.update(mode, car, dt, held);
+      for (const door of doors) door.update(mode, car, dt, held);
     },
     setCarbonSpoiler,
     ...reflections,
@@ -674,7 +674,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
     resetRide() {
       resetSuspension(suspension);
       backfire.reset();
-      driverDoor?.reset();
+      for (const door of doors) door.reset();
       shiftSquat = 0;
     },
     update(car, input, wallAheadMetres, dt, ride, alpha) {

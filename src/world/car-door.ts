@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CarState } from '../../sim/car.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import { damp } from '../../sim/math.ts';
-import type { PlayerState } from '../../sim/player.ts';
+import type { DoorSide, PlayerState } from '../../sim/player.ts';
 import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import { clipDriverDoorGeometry } from './door-clip.ts';
 import type { DoorPanelBounds } from './open-world/fleet-doors.ts';
@@ -16,6 +16,7 @@ interface DoorGeometry {
 
 const DRIVER_DOOR = {
   name: 'DriverDoorPivot',
+  passengerName: 'PassengerDoorPivot',
   open: -1.36,
   exitOpenProgress: 0.37,
   enterCloseFrom: 0.74,
@@ -50,11 +51,16 @@ export function modeForVehicleDoor(mode: PlayerState['mode'], vehicleId: number)
 }
 
 export function driverDoorTarget(mode: PlayerState['mode'], car: DoorCarPose, held = false): number {
+  return doorTarget(mode, car, 1, held);
+}
+
+export function doorTarget(mode: PlayerState['mode'], car: DoorCarPose, side: DoorSide, held = false): number {
   if (mode.kind === 'exiting-vehicle') {
     const lateral = (mode.exitX - car.x) * Math.cos(car.yaw) - (mode.exitZ - car.z) * Math.sin(car.yaw);
-    if (lateral <= 0) return 0;
+    if (side * lateral <= 0) return 0;
     return DRIVER_DOOR.open * eased(mode.progress / DRIVER_DOOR.exitOpenProgress);
   }
+  if (mode.kind === 'entering-vehicle' && mode.side !== side) return held ? DRIVER_DOOR.open : 0;
   if (mode.kind === 'entering-vehicle' && mode.phase === 'eject') {
     return DRIVER_DOOR.open * eased(mode.progress / BOARDING.ejectOpenEnd);
   }
@@ -135,11 +141,27 @@ function meshEligibleForDoor(mesh: THREE.Mesh): boolean {
   return Boolean(mat && !DOOR_SKIP_MAT.test(mat.name));
 }
 
+function insideDoorPivot(mesh: THREE.Object3D): boolean {
+  for (let node = mesh.parent; node; node = node.parent) {
+    if (node.name === DRIVER_DOOR.name || node.name === DRIVER_DOOR.passengerName) return true;
+  }
+  return false;
+}
+
 export function extractProceduralDriverDoor(
   chassis: THREE.Object3D,
   wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
 ): THREE.Object3D | null {
-  const existing = chassis.getObjectByName(DRIVER_DOOR.name);
+  return extractProceduralDoor(chassis, 1, wheels);
+}
+
+export function extractProceduralDoor(
+  chassis: THREE.Object3D,
+  side: DoorSide,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+): THREE.Object3D | null {
+  const name = side > 0 ? DRIVER_DOOR.name : DRIVER_DOOR.passengerName;
+  const existing = chassis.getObjectByName(name);
   if (existing) return existing;
   const bounds = computeDoorPanelBounds(chassis, wheels);
   if (!bounds) return null;
@@ -147,16 +169,17 @@ export function extractProceduralDriverDoor(
   chassis.updateMatrixWorld(true);
   const chassisInv = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
   const toChassis = new THREE.Matrix4();
+  const mirror = new THREE.Matrix4().makeScale(-1, 1, 1);
   const pivot = new THREE.Group();
-  pivot.name = DRIVER_DOOR.name;
-  pivot.position.set(bounds.hingeX, 0, bounds.hingeZ);
+  pivot.name = name;
+  pivot.position.set(side * bounds.hingeX, 0, bounds.hingeZ);
   const offsetGroup = new THREE.Group();
-  offsetGroup.position.set(-bounds.hingeX, 0, -bounds.hingeZ);
+  offsetGroup.position.set(-side * bounds.hingeX, 0, -bounds.hingeZ);
   pivot.add(offsetGroup);
 
   const candidates: THREE.Mesh[] = [];
   chassis.traverse((child) => {
-    if (child instanceof THREE.Mesh && meshEligibleForDoor(child)) candidates.push(child);
+    if (child instanceof THREE.Mesh && meshEligibleForDoor(child) && !insideDoorPivot(child)) candidates.push(child);
   });
 
   const meshInv = new THREE.Matrix4();
@@ -164,10 +187,15 @@ export function extractProceduralDriverDoor(
   for (const mesh of candidates) {
     toChassis.multiplyMatrices(chassisInv, mesh.matrixWorld);
     const localGeo = mesh.geometry.clone().applyMatrix4(toChassis);
+    if (side < 0) localGeo.applyMatrix4(mirror);
     const clipped = clipDriverDoorGeometry(localGeo, bounds);
     if (!clipped.door) {
       localGeo.dispose();
       continue;
+    }
+    if (side < 0) {
+      clipped.door.applyMatrix4(mirror);
+      clipped.rest?.applyMatrix4(mirror);
     }
     if (clipped.rest) {
       meshInv.copy(toChassis).invert();
@@ -177,7 +205,7 @@ export function extractProceduralDriverDoor(
       mesh.visible = false;
     }
     const doorMesh = new THREE.Mesh(clipped.door, mesh.material);
-    doorMesh.name = `${mesh.name || 'Door'}_DriverDoor`;
+    doorMesh.name = `${mesh.name || 'Door'}_${side > 0 ? 'DriverDoor' : 'PassengerDoor'}`;
     doorMesh.castShadow = mesh.castShadow;
     doorMesh.receiveShadow = mesh.receiveShadow;
     offsetGroup.add(doorMesh);
@@ -194,19 +222,29 @@ export function createDriverDoorMotion(
   chassis: THREE.Object3D,
   wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
 ) {
-  const pivot = chassis.getObjectByName(DRIVER_DOOR.name) ?? extractProceduralDriverDoor(chassis, wheels);
+  return createDoorMotion(chassis, 1, wheels);
+}
+
+export function createDoorMotion(
+  chassis: THREE.Object3D,
+  side: DoorSide,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+) {
+  const pivot = extractProceduralDoor(chassis, side, wheels);
   if (!pivot) return null;
+  let angle = 0;
   return {
     pivot,
     reset() {
+      angle = 0;
       pivot.rotation.y = 0;
     },
     update(mode: PlayerState['mode'], car: DoorCarPose, dt: number, held = false) {
-      const target = driverDoorTarget(mode, car, held);
-      const previous = pivot.rotation.y;
-      pivot.rotation.y = Math.abs(target - previous) <= DRIVER_DOOR.restAngle
+      const target = doorTarget(mode, car, side, side > 0 && held);
+      angle = Math.abs(target - angle) <= DRIVER_DOOR.restAngle
         ? target
-        : damp(previous, target, target < previous ? DRIVER_DOOR.openRate : DRIVER_DOOR.closeRate, dt);
+        : damp(angle, target, target < angle ? DRIVER_DOOR.openRate : DRIVER_DOOR.closeRate, dt);
+      pivot.rotation.y = side * angle;
     },
   };
 }

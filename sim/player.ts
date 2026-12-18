@@ -82,6 +82,8 @@ export interface BoardingOccupant {
   committed: boolean;
 }
 
+export type DoorSide = 1 | -1;
+
 export type PlayerMode =
   | BenchMode
   | { readonly kind: 'on-foot' }
@@ -101,6 +103,8 @@ export type PlayerMode =
       doorX: number;
       doorY: number;
       doorZ: number;
+      readonly side: DoorSide;
+      cross: number;
       vehicleYaw?: number;
       occupant?: BoardingOccupant;
     }

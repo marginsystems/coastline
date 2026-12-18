@@ -5,61 +5,66 @@ interface ClipVertex {
   readonly px: number;
   readonly py: number;
   readonly pz: number;
-  readonly nx: number;
-  readonly ny: number;
-  readonly nz: number;
-  readonly u: number;
-  readonly v: number;
+  readonly data: readonly number[];
 }
 
 interface ClipPlane {
   readonly evalDist: (v: ClipVertex) => number;
 }
 
-interface TriBuf {
-  readonly pos: number[];
-  readonly norm: number[];
-  readonly uv: number[];
+interface CarriedAttribute {
+  readonly name: string;
+  readonly source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  readonly offset: number;
+  readonly itemSize: number;
+  readonly unit: boolean;
 }
 
-function lerpVertex(a: ClipVertex, b: ClipVertex, t: number): ClipVertex {
-  let nx = a.nx + (b.nx - a.nx) * t;
-  let ny = a.ny + (b.ny - a.ny) * t;
-  let nz = a.nz + (b.nz - a.nz) * t;
-  const len = Math.hypot(nx, ny, nz);
-  if (len > 1e-6) {
-    nx /= len;
-    ny /= len;
-    nz /= len;
+type TriBuf = number[][];
+
+function carriedAttributes(geometry: THREE.BufferGeometry): CarriedAttribute[] {
+  const carried: CarriedAttribute[] = [];
+  let offset = 0;
+  for (const [name, source] of Object.entries(geometry.attributes)) {
+    if (name === 'position') continue;
+    carried.push({ name, source, offset, itemSize: source.itemSize, unit: name === 'normal' });
+    offset += source.itemSize;
+  }
+  return carried;
+}
+
+function lerpVertex(a: ClipVertex, b: ClipVertex, t: number, carried: readonly CarriedAttribute[]): ClipVertex {
+  const data = a.data.map((value, i) => value + ((b.data[i] ?? value) - value) * t);
+  for (const attribute of carried) {
+    if (!attribute.unit) continue;
+    const o = attribute.offset;
+    const len = Math.hypot(data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0);
+    if (len <= 1e-6) continue;
+    for (let k = 0; k < 3; k++) data[o + k] = (data[o + k] ?? 0) / len;
   }
   return {
     px: a.px + (b.px - a.px) * t,
     py: a.py + (b.py - a.py) * t,
     pz: a.pz + (b.pz - a.pz) * t,
-    nx,
-    ny,
-    nz,
-    u: a.u + (b.u - a.u) * t,
-    v: a.v + (b.v - a.v) * t,
+    data,
   };
 }
 
-function pushPoly(buf: TriBuf, poly: readonly ClipVertex[], hasNorm: boolean, hasUv: boolean): void {
+function pushPoly(buf: TriBuf, poly: readonly ClipVertex[]): void {
   const v0 = poly[0];
   if (!v0 || poly.length < 3) return;
   for (let i = 1; i + 1 < poly.length; i++) {
     const v1 = poly[i];
     const v2 = poly[i + 1];
     if (!v1 || !v2) continue;
-    buf.pos.push(v0.px, v0.py, v0.pz, v1.px, v1.py, v1.pz, v2.px, v2.py, v2.pz);
-    if (hasNorm) buf.norm.push(v0.nx, v0.ny, v0.nz, v1.nx, v1.ny, v1.nz, v2.nx, v2.ny, v2.nz);
-    if (hasUv) buf.uv.push(v0.u, v0.v, v1.u, v1.v, v2.u, v2.v);
+    buf.push([v0.px, v0.py, v0.pz, ...v0.data], [v1.px, v1.py, v1.pz, ...v1.data], [v2.px, v2.py, v2.pz, ...v2.data]);
   }
 }
 
 function splitPolygonByPlane(
   poly: readonly ClipVertex[],
   plane: ClipPlane,
+  carried: readonly CarriedAttribute[],
 ): { readonly inside: ClipVertex[]; readonly outside: ClipVertex[] } {
   const inside: ClipVertex[] = [];
   const outside: ClipVertex[] = [];
@@ -77,7 +82,7 @@ function splitPolygonByPlane(
     if (aIn !== bIn) {
       const denom = da - db;
       const t = Math.abs(denom) > 1e-8 ? da / denom : 0.5;
-      const mid = lerpVertex(a, b, Math.max(0, Math.min(1, t)));
+      const mid = lerpVertex(a, b, Math.max(0, Math.min(1, t)), carried);
       inside.push(mid);
       outside.push(mid);
     }
@@ -85,15 +90,18 @@ function splitPolygonByPlane(
   return { inside, outside };
 }
 
-function buildGeometry(buf: TriBuf, hasNorm: boolean, hasUv: boolean): THREE.BufferGeometry | null {
-  if (buf.pos.length === 0) return null;
+function buildGeometry(buf: TriBuf, carried: readonly CarriedAttribute[]): THREE.BufferGeometry | null {
+  if (buf.length === 0) return null;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
-  if (hasNorm && buf.norm.length === buf.pos.length) {
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.norm, 3));
-  }
-  if (hasUv && buf.uv.length * 3 === buf.pos.length * 2) {
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uv, 2));
+  const position = new Float32Array(buf.length * 3);
+  buf.forEach((vertex, i) => position.set([vertex[0] ?? 0, vertex[1] ?? 0, vertex[2] ?? 0], i * 3));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  for (const attribute of carried) {
+    const values = new Float32Array(buf.length * attribute.itemSize);
+    buf.forEach((vertex, i) => {
+      for (let k = 0; k < attribute.itemSize; k++) values[i * attribute.itemSize + k] = vertex[3 + attribute.offset + k] ?? 0;
+    });
+    geo.setAttribute(attribute.name, new THREE.Float32BufferAttribute(values, attribute.itemSize));
   }
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
@@ -106,11 +114,8 @@ export function clipDriverDoorGeometry(
 ): { readonly door: THREE.BufferGeometry | null; readonly rest: THREE.BufferGeometry | null } {
   const pos = geometry.getAttribute('position');
   if (!pos) return { door: null, rest: geometry };
-  const norm = geometry.getAttribute('normal');
-  const uv = geometry.getAttribute('uv');
   const index = geometry.index;
-  const hasNorm = Boolean(norm);
-  const hasUv = Boolean(uv);
+  const carried = carriedAttributes(geometry);
 
   const planes: readonly ClipPlane[] = [
     { evalDist: (v) => v.px - bounds.side },
@@ -120,19 +125,16 @@ export function clipDriverDoorGeometry(
     { evalDist: (v) => bounds.front - v.pz },
   ];
 
-  const readVert = (idx: number): ClipVertex => ({
-    px: pos.getX(idx),
-    py: pos.getY(idx),
-    pz: pos.getZ(idx),
-    nx: norm ? norm.getX(idx) : 0,
-    ny: norm ? norm.getY(idx) : 1,
-    nz: norm ? norm.getZ(idx) : 0,
-    u: uv ? uv.getX(idx) : 0,
-    v: uv ? uv.getY(idx) : 0,
-  });
+  const readVert = (idx: number): ClipVertex => {
+    const data: number[] = [];
+    for (const attribute of carried) {
+      for (let k = 0; k < attribute.itemSize; k++) data.push(attribute.source.getComponent(idx, k));
+    }
+    return { px: pos.getX(idx), py: pos.getY(idx), pz: pos.getZ(idx), data };
+  };
 
-  const doorBuf: TriBuf = { pos: [], norm: [], uv: [] };
-  const restBuf: TriBuf = { pos: [], norm: [], uv: [] };
+  const doorBuf: TriBuf = [];
+  const restBuf: TriBuf = [];
   const triCount = index ? index.count : pos.count;
 
   for (let i = 0; i + 2 < triCount; i += 3) {
@@ -157,27 +159,27 @@ export function clipDriverDoorGeometry(
     }
 
     if (allOut) {
-      pushPoly(restBuf, [va, vb, vc], hasNorm, hasUv);
+      pushPoly(restBuf, [va, vb, vc]);
       continue;
     }
     if (allIn) {
-      pushPoly(doorBuf, [va, vb, vc], hasNorm, hasUv);
+      pushPoly(doorBuf, [va, vb, vc]);
       continue;
     }
 
     let current: ClipVertex[] = [va, vb, vc];
     for (const plane of planes) {
       if (current.length < 3) break;
-      const split = splitPolygonByPlane(current, plane);
-      if (split.outside.length >= 3) pushPoly(restBuf, split.outside, hasNorm, hasUv);
+      const split = splitPolygonByPlane(current, plane, carried);
+      if (split.outside.length >= 3) pushPoly(restBuf, split.outside);
       current = split.inside;
     }
-    if (current.length >= 3) pushPoly(doorBuf, current, hasNorm, hasUv);
+    if (current.length >= 3) pushPoly(doorBuf, current);
   }
 
-  if (doorBuf.pos.length === 0) return { door: null, rest: geometry };
+  if (doorBuf.length === 0) return { door: null, rest: geometry };
   return {
-    door: buildGeometry(doorBuf, hasNorm, hasUv),
-    rest: buildGeometry(restBuf, hasNorm, hasUv),
+    door: buildGeometry(doorBuf, carried),
+    rest: buildGeometry(restBuf, carried),
   };
 }

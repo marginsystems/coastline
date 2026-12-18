@@ -77,6 +77,7 @@ function transition(unit: Unit, actor: Officer, world: World, returning: boolean
       kind: 'entering-vehicle', vehicleId: car.id, phase: 'board', progress: 0,
       duration: MOVE.boardSeconds, path: [], remaining: 0, held: 0, open: false, retreat: false,
       seat: { ...seat, yaw: car.car.yaw }, startYaw: p.yaw, doorX: p.x, doorY: p.y, doorZ: p.z,
+      side: actor.side, cross: 0,
     };
     actor.aiming = false;
     return;

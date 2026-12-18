@@ -334,7 +334,7 @@ export function createHybridCamera(): HybridCamera {
       if (entry && vehicle) {
         if (!wasGuided) boardingYaw = entry.startYaw;
         const orbiting = Math.abs(freeLookYaw) + Math.abs(freeLookPitch) > 0.001;
-        const desiredYaw = orbiting ? boardingYaw : vehicle.car.yaw - CAM.approachViewAngle;
+        const desiredYaw = orbiting ? boardingYaw : vehicle.car.yaw - entry.side * CAM.approachViewAngle;
         boardingYaw = wrapAngle(boardingYaw + damp(0, wrapAngle(desiredYaw - boardingYaw), CAM.approachYawSmooth, dt));
       }
       const bench = player.mode.kind === 'bench' ? player.mode : null;

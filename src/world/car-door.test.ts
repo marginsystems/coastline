@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import type { PlayerState } from '../../sim/player.ts';
-import { createDriverDoorMotion, doorHandle, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
+import { createDoorMotion, createDriverDoorMotion, doorHandle, doorTarget, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
 
 const car = { x: 4, z: 8, yaw: Math.PI };
 
@@ -92,4 +92,45 @@ test('createDriverDoorMotion extracts a hinged procedural driver door when Drive
   };
   for (let i = 0; i < 20; i++) door.update(exit, car, 1 / 60);
   assert.ok(door.pivot.rotation.y < -1.2);
+});
+
+test('passenger-side boarding swings a mirrored passenger door and leaves the driver door shut', () => {
+  const chassis = new Group();
+  const bodyGeo = new BoxGeometry(1.9, 1.0, 4.4, 6, 4, 12);
+  bodyGeo.translate(0, 0.72, 0);
+  const bodyMesh = new Mesh(bodyGeo, new MeshStandardMaterial({ name: 'Paint' }));
+  bodyMesh.name = 'Body';
+  chassis.add(bodyMesh);
+  const wheels = [
+    { x: -0.82, z: 1.3, rear: false },
+    { x: 0.82, z: 1.3, rear: false },
+    { x: -0.82, z: -1.2, rear: true },
+    { x: 0.82, z: -1.2, rear: true },
+  ];
+  const driver = createDoorMotion(chassis, 1, wheels);
+  const passenger = createDoorMotion(chassis, -1, wheels);
+  assert.ok(driver && passenger);
+  assert.equal(passenger.pivot.name, 'PassengerDoorPivot');
+  assert.ok(passenger.pivot.position.x < -0.75);
+  let passengerVerts = 0;
+  passenger.pivot.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    node.geometry.computeBoundingBox();
+    const box = node.geometry.boundingBox;
+    assert.ok(box && box.max.x < 0);
+    passengerVerts += node.geometry.getAttribute('position').count;
+  });
+  assert.ok(passengerVerts > 0);
+  const board: Extract<PlayerState['mode'], { kind: 'entering-vehicle' }> = {
+    kind: 'entering-vehicle', vehicleId: 1, phase: 'board', progress: 0.3, duration: 1, path: [], remaining: 0, held: 0,
+    open: false, retreat: false, seat: { x: 0, y: 0, z: 0, yaw: 0 }, startYaw: 0, doorX: 0, doorY: 0, doorZ: 0, side: -1, cross: 0,
+  };
+  assert.equal(driverDoorTarget(board, car), 0);
+  assert.ok(doorTarget(board, car, -1) < -1);
+  for (let i = 0; i < 30; i++) {
+    driver.update(board, car, 1 / 60);
+    passenger.update(board, car, 1 / 60);
+  }
+  assert.equal(driver.pivot.rotation.y, 0);
+  assert.ok(passenger.pivot.rotation.y > 1);
 });

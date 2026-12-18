@@ -50,7 +50,7 @@ const MOCAP = {
 
 export function carLocalClipName(mode: PlayerMode, passenger: boolean): CarLocalClipName | null {
   if (mode.kind === 'entering-vehicle' && mode.phase === 'board') {
-    return passenger ? 'car_enter_passenger' : 'car_enter_driver';
+    return mode.side < 0 ? 'car_enter_passenger' : 'car_enter_driver';
   }
   if (mode.kind === 'exiting-vehicle') {
     return passenger ? 'car_exit_passenger' : 'car_exit_driver';
@@ -71,6 +71,12 @@ export function carLocalClipPhase(mode: PlayerMode): number {
     return clamp(mode.progress, 0, 1);
   }
   return 0;
+}
+
+export function carLocalSeatSide(mode: PlayerMode, passenger: boolean): number {
+  const seat = passenger ? -1 : 1;
+  if (mode.kind !== 'entering-vehicle' || mode.side === seat) return seat;
+  return lerp(mode.side, seat, eased(mode.cross));
 }
 
 export function carLocalSeatedFit(mode: PlayerMode): number {
@@ -207,8 +213,9 @@ export function createCarLocalBoarding(model: THREE.Object3D) {
     const entering = mode.kind === 'entering-vehicle';
     const car = vehicle.car;
     const seatLayout = vehicleSeatLayout(vehicle.kind);
-    const doorSide = passenger ? -1 : 1;
+    const doorSide = entering ? mode.side : passenger ? -1 : 1;
     const seat = passenger ? -1 : 1;
+    const seatNow = carLocalSeatSide(mode, passenger);
     const u = carLocalClipPhase(mode);
     const seatedFit = carLocalSeatedFit(mode);
     const rigScale = root.scale.y;
@@ -222,7 +229,7 @@ export function createCarLocalBoarding(model: THREE.Object3D) {
     carLeft.set(1, 0, 0).applyQuaternion(yawQuat);
     carFwd.set(0, 0, 1).applyQuaternion(yawQuat);
 
-    seatWorld.set(seat * seatLayout.seatX, 0, seatLayout.hipZ).applyQuaternion(carQuat).add(carOrigin);
+    seatWorld.set(seatNow * seatLayout.seatX, 0, seatLayout.hipZ).applyQuaternion(carQuat).add(carOrigin);
 
     const anchorX = entering ? mode.doorX : mode.exitX;
     const anchorY = entering ? mode.doorY : mode.exitY;
@@ -313,7 +320,7 @@ export function createCarLocalBoarding(model: THREE.Object3D) {
         const minInY = Math.max(anklePos.y, floorY);
         target.y = lerp(target.y, Math.max(target.y, minInY), inW);
         if (pedalBlend > 0.01) {
-          pedal.set(seat * seatLayout.pedalX + sign * CABIN.footSpread, seatLayout.pedalY, seatLayout.pedalZ)
+          pedal.set(seatNow * seatLayout.pedalX + sign * CABIN.footSpread, seatLayout.pedalY, seatLayout.pedalZ)
             .applyQuaternion(carQuat)
             .add(carOrigin);
           target.lerp(pedal, pedalBlend * inW);
@@ -350,9 +357,10 @@ export function createCarLocalBoarding(model: THREE.Object3D) {
       }
     }
 
-    const wheelGrip = entering
+    const crossed = entering && doorSide !== seat ? eased(mode.cross) : 1;
+    const wheelGrip = crossed * (entering
       ? eased((u - MOCAP.enterWheelFrom) / (1 - MOCAP.enterWheelFrom))
-      : 1 - eased(u / MOCAP.exitWheelTo);
+      : 1 - eased(u / MOCAP.exitWheelTo));
     if (arms && wheelGrip > 0.01) {
       const angle = steer * CABIN.steerGain;
       for (const side of FOOT_SIDES) {

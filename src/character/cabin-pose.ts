@@ -5,7 +5,7 @@ import type { PlayerMode } from '../../sim/player.ts';
 import { vehicleSeatLayout } from '../../sim/vehicle-catalog.ts';
 import { VEHICLE_SIM } from '../../sim/vehicles.ts';
 import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
-import { doorHandle, driverDoorTarget, type DoorCarPose } from '../world/car-door.ts';
+import { doorHandle, doorTarget, type DoorCarPose } from '../world/car-door.ts';
 import { legOf, soleSurface, type GroundProbe } from './foot-plant.ts';
 import { POSE } from './stride-pose.ts';
 import { FOOT_SIDES } from './gait.ts';
@@ -87,9 +87,9 @@ export function createCabinPose(model: THREE.Object3D) {
     const car = vehicle.car;
     const seatLayout = vehicleSeatLayout(vehicle.kind);
     const seat = seatLayout.centered ? 0 : passenger ? -1 : 1;
-    const doorSide = passenger ? -1 : 1;
     const exiting = mode.kind === 'exiting-vehicle';
     const entering = mode.kind === 'entering-vehicle';
+    const doorSide = entering ? mode.side : passenger ? -1 : 1;
     if (entering && mode.phase === 'approach') return;
     if (exiting && !passenger && ((mode.exitX - car.x) * Math.cos(car.yaw) - (mode.exitZ - car.z) * Math.sin(car.yaw) < BOARDING.exitDriverSideMinLateral
       || Math.abs(mode.exitY - vehicle.air.y) > BOARDING.exitRoofHeightDelta)) return;
@@ -106,7 +106,7 @@ export function createCabinPose(model: THREE.Object3D) {
     }
     carFwd.set(0, 0, 1).applyQuaternion(yaw);
     if (entering && arms && (!mode.open || ejecting) && board < CABIN.release) {
-      const offset = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
+      const offset = doorHandle(doorTarget(mode, car, doorSide), vehicle.kind);
       target.set(doorSide * offset.x, offset.y, offset.z).applyQuaternion(yaw).add(origin);
       pole.set(doorSide * VEHICLE_SIM.doorLocalX, CABIN.elbowHeight, VEHICLE_SIM.doorLocalZ + CABIN.elbowOut).applyQuaternion(yaw).add(origin);
       const grip = eased(board / BOARDING.openFrom) * eased((CABIN.release - board) / (CABIN.release - CABIN.reachEnd));
@@ -115,7 +115,7 @@ export function createCabinPose(model: THREE.Object3D) {
         rotateBoneWorld(waist, carFwd, doorSide * CABIN.reachBend * bend);
         waist.updateMatrixWorld(true);
       }
-      twoBoneIK(passenger ? arms.R : arms.L, target, pole, grip);
+      twoBoneIK(doorSide < 0 ? arms.R : arms.L, target, pole, grip);
     }
     if (t <= 0) return;
 
@@ -167,7 +167,7 @@ export function createCabinPose(model: THREE.Object3D) {
     for (const side of FOOT_SIDES) {
       const sign = side === 'L' ? 1 : -1;
       const leg = legs[side];
-      const [from, end] = stepMap[passenger ? side === 'L' ? 'R' : 'L' : side];
+      const [from, end] = stepMap[doorSide < 0 ? side === 'L' ? 'R' : 'L' : side];
       const step = eased((t - from) / (end - from));
       const weight = exiting ? 1 : eased(t / CABIN.kneeBlend);
       const swingArc = Math.sin(step * Math.PI);
@@ -238,20 +238,20 @@ export function createCabinPose(model: THREE.Object3D) {
       leg.end.updateMatrixWorld(true);
 
       if (arms) {
-        const outerSide = passenger ? 'R' : 'L';
+        const outerSide = doorSide < 0 ? 'R' : 'L';
         const isDoorArm = !seatLayout.centered && side === outerSide;
         const wheelStart = entering && isDoorArm ? CABIN.doorPullEnd : CABIN.wheelGripFrom;
         if (exiting && isDoorArm) {
           if (mode.progress < CABIN.exitDoorPushEnd) {
             const pushW = Math.sin(clamp(mode.progress / CABIN.exitDoorPushEnd, 0, 1) * Math.PI);
-            const doorPt = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
+            const doorPt = doorHandle(doorTarget(mode, car, doorSide), vehicle.kind);
             target.set(doorSide * (doorPt.x - 0.16), doorPt.y + 0.04, doorPt.z + 0.06).applyQuaternion(yaw).add(origin);
             pole.set(seat * seatLayout.wheelX + doorSide * 0.22, seatLayout.wheelY - 0.18, seatLayout.wheelZ - 0.34).applyQuaternion(yaw).add(origin);
             twoBoneIK(arms[side], target, pole, pushW * 0.55);
           }
         } else if (entering && isDoorArm && t > CABIN.doorPullFrom && t < CABIN.doorPullEnd) {
           const pullW = Math.sin(clamp((t - CABIN.doorPullFrom) / (CABIN.doorPullEnd - CABIN.doorPullFrom), 0, 1) * Math.PI);
-          const doorPt = doorHandle(driverDoorTarget(mode, car), vehicle.kind);
+          const doorPt = doorHandle(doorTarget(mode, car, doorSide), vehicle.kind);
           target.set(doorSide * (doorPt.x - 0.1), doorPt.y - 0.06, doorPt.z + 0.05).applyQuaternion(yaw).add(origin);
           pole.set(seat * seatLayout.wheelX + doorSide * 0.25, seatLayout.wheelY - 0.22, seatLayout.wheelZ - 0.37).applyQuaternion(yaw).add(origin);
           twoBoneIK(arms[side], target, pole, pullW * 0.78);
