@@ -68,3 +68,59 @@ test('nested renders invalidate the parent and other scenes, XR and multi-camera
   draw();
   assert.equal(calls.length, 11);
 });
+
+test('shadow and camera matrices are reused only within one view and shadow samplers still bind per draw', () => {
+  const { scene, camera, renderer, state, prepare } = fixture();
+  const shadow = [new THREE.Matrix4()];
+  const reflected = new THREE.PerspectiveCamera();
+  const uploads: unknown[] = [];
+  const uniform = (id: string) => ({
+    id, size: 1, seq: [],
+    setValue(_gl: unknown, value: unknown) { uploads.push(value); },
+  });
+  const matrices = uniform('directionalShadowMatrix');
+  const settings = uniform('directionalLightShadows');
+  const projection = uniform('projectionMatrix');
+  const inverse = uniform('viewMatrix');
+  const sampler = uniform('directionalShadowMap');
+  const model = uniform('modelMatrix');
+  const texture = new THREE.Texture();
+  const transform = new THREE.Matrix4();
+  const shadows = [{ shadowBias: 0 }];
+  prepare({ seq: [matrices, settings, projection, inverse, sampler, model] });
+  for (const view of [camera, reflected, camera]) {
+    uploads.length = 0;
+    state.render = () => {
+      for (let i = 0; i < 2; i++) {
+        matrices.setValue(null, shadow);
+        settings.setValue(null, shadows);
+        projection.setValue(null, view.projectionMatrix);
+        inverse.setValue(null, view.matrixWorldInverse);
+        sampler.setValue(null, texture);
+        model.setValue(null, transform);
+      }
+    };
+    renderer.render(scene, view);
+    assert.deepEqual(uploads, [shadow, shadows, view.projectionMatrix, view.matrixWorldInverse, texture, transform, texture, transform]);
+  }
+});
+
+test('foreign camera matrices and replacement shadow arrays cannot hit the current camera cache', () => {
+  const { scene, camera, renderer, state, prepare } = fixture();
+  const projection = { id: 'projectionMatrix', setValue(_gl: unknown, _value: THREE.Matrix4) { projections++; } };
+  const matrices = { id: 'directionalShadowMatrix', size: 1, setValue(_gl: unknown, _value: THREE.Matrix4[]) { shadows++; } };
+  let projections = 0, shadows = 0;
+  const foreign = new THREE.Matrix4();
+  prepare({ seq: [projection, matrices] });
+  state.render = () => {
+    projection.setValue(null, camera.projectionMatrix);
+    projection.setValue(null, foreign);
+    projection.setValue(null, foreign);
+    projection.setValue(null, camera.projectionMatrix);
+    matrices.setValue(null, [foreign]);
+    matrices.setValue(null, [foreign]);
+  };
+  renderer.render(scene, camera);
+  assert.equal(projections, 4);
+  assert.equal(shadows, 2);
+});
