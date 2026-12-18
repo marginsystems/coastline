@@ -108,7 +108,7 @@ export type PlayerMode =
       vehicleYaw?: number;
       occupant?: BoardingOccupant;
     }
-  | { readonly kind: 'driving'; readonly vehicleId: number }
+  | { readonly kind: 'driving'; readonly vehicleId: number; readonly stopping?: number }
   | {
       readonly kind: 'exiting-vehicle';
       readonly vehicleId: number;

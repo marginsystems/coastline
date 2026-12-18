@@ -51,7 +51,21 @@ export const RAGDOLL = {
   forearmRadius: 0.048,
   thighRadius: 0.076,
   shinRadius: 0.066,
+  seatedThighFlex: -1.75,
+  seatedKneeFlex: 2,
+  seatedArmFlex: -0.95,
+  seatedElbowFlex: 0.7,
+  seatedTumbleRate: 0.1,
+  seatedTumbleMin: 0.6,
+  seatedTumbleMax: 2.2,
+  seatedClearSeconds: 0.45,
 } as const;
+
+export interface SeatedStart {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
 
 export interface RestMetrics {
   readonly pelvisToChest: number;
@@ -225,6 +239,7 @@ export function spawnRapierRagdoll(
   ground: GroundProbe | null,
   physics: Physics | null,
   onPreStep: (subDt: number, substepIndex: number) => void,
+  seated: SeatedStart | null = null,
 ): RapierRagdollBodies {
   const useShared = Boolean(physics && !physics.disposed);
   const R: Rapier = useShared && physics ? physics.RAPIER : RAPIER;
@@ -236,7 +251,7 @@ export function spawnRapierRagdoll(
   const lx = Math.cos(yaw), lz = -Math.sin(yaw);
   const speed = Math.hypot(p.vx, p.vz);
   const baseFloor = probeRagdollGround(ground, p.x, p.y, p.z, p.y);
-  const settledInit = p.grounded && rd.elapsed > 0.25 && speed < 1.5;
+  const settledInit = !seated && p.grounded && rd.elapsed > 0.25 && speed < 1.5;
 
   const asym = rd.spin >= 0 ? 1 : -1;
   const upAxis = new THREE.Vector3();
@@ -267,14 +282,14 @@ export function spawnRapierRagdoll(
     : rd.ejected
       ? Math.max(p.y + 0.22, baseFloor + 0.26)
       : Math.max(p.y + 0.88, baseFloor + 0.88);
-  const p0 = new THREE.Vector3(p.x, py, p.z);
+  const p0 = seated ? new THREE.Vector3(seated.x, seated.y, seated.z) : new THREE.Vector3(p.x, py, p.z);
 
-  const impactSweep = !settledInit && !rd.ejected && speed > 2;
+  const impactSweep = !seated && !settledInit && !rd.ejected && speed > 2;
   const hDirX = speed > 0.5 ? p.vx / speed : fx;
   const hDirZ = speed > 0.5 ? p.vz / speed : fz;
   const sweepAxisX = hDirZ;
   const sweepAxisZ = -hDirX;
-  const tumblePitch = settledInit ? 0 : rd.ejected ? clamp(speed * 0.22, 2.0, 4.2) : -clamp(speed * 0.26, 2.2, 4.2);
+  const tumblePitch = seated ? clamp(speed * RAGDOLL.seatedTumbleRate, RAGDOLL.seatedTumbleMin, RAGDOLL.seatedTumbleMax) : settledInit ? 0 : rd.ejected ? clamp(speed * 0.22, 2.0, 4.2) : -clamp(speed * 0.26, 2.2, 4.2);
   const spinYaw = settledInit ? 0 : rd.ejected ? asym * clamp(speed * 0.16, 1.2, 2.6) : clamp(rd.spin * 0.45, -3.2, 3.2);
   const rollSpin = settledInit ? 0 : asym * clamp(speed * 0.12, 0.8, 2.2);
   const initWx = (impactSweep ? sweepAxisX : sideAxis.x) * tumblePitch + upAxis.x * spinYaw + fwdAxis.x * rollSpin;
@@ -393,14 +408,14 @@ export function spawnRapierRagdoll(
   );
   neckJoint.setContactsEnabled(false);
 
-  const armUpperFlexL = rd.ejected ? (asym > 0 ? -1.15 : -0.18) : (asym > 0 ? -0.58 : -0.12);
-  const armUpperFlexR = rd.ejected ? (asym > 0 ? -0.18 : -1.15) : (asym > 0 ? -0.12 : -0.58);
-  const armLowerFlexL = rd.ejected ? (asym > 0 ? 0.85 : 0.38) : 0.45;
-  const armLowerFlexR = rd.ejected ? (asym > 0 ? 0.38 : 0.85) : 0.65;
-  const legUpperFlexL = rd.ejected ? (asym > 0 ? -0.68 : 0.08) : (asym > 0 ? -0.35 : 0.06);
-  const legUpperFlexR = rd.ejected ? (asym > 0 ? 0.08 : -0.68) : (asym > 0 ? 0.06 : -0.35);
-  const legLowerFlexL = rd.ejected ? (asym > 0 ? 0.96 : 0.32) : 0.48;
-  const legLowerFlexR = rd.ejected ? (asym > 0 ? 0.32 : 0.96) : 0.26;
+  const armUpperFlexL = seated ? RAGDOLL.seatedArmFlex : rd.ejected ? (asym > 0 ? -1.15 : -0.18) : (asym > 0 ? -0.58 : -0.12);
+  const armUpperFlexR = seated ? RAGDOLL.seatedArmFlex : rd.ejected ? (asym > 0 ? -0.18 : -1.15) : (asym > 0 ? -0.12 : -0.58);
+  const armLowerFlexL = seated ? RAGDOLL.seatedElbowFlex : rd.ejected ? (asym > 0 ? 0.85 : 0.38) : 0.45;
+  const armLowerFlexR = seated ? RAGDOLL.seatedElbowFlex : rd.ejected ? (asym > 0 ? 0.38 : 0.85) : 0.65;
+  const legUpperFlexL = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? (asym > 0 ? -0.68 : 0.08) : (asym > 0 ? -0.35 : 0.06);
+  const legUpperFlexR = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? (asym > 0 ? 0.08 : -0.68) : (asym > 0 ? 0.06 : -0.35);
+  const legLowerFlexL = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? (asym > 0 ? 0.96 : 0.32) : 0.48;
+  const legLowerFlexR = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? (asym > 0 ? 0.32 : 0.96) : 0.26;
 
   const armL = buildLimb(
     chestBody, { x: rest.shoulderHalf, y: -rest.shoulderDrop, z: 0 },

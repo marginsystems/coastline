@@ -119,6 +119,26 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
     resetFrameWindow() {
       frameWindow.length = 0;
     },
+    poseSample() {
+      const human = sim.primaryHuman();
+      const p = human.player;
+      const v = activeVehicle();
+      const rig = rigPool.getOrCreate(human.id);
+      rig.root.updateMatrixWorld(true);
+      const hips = rig.root.getObjectByName('DEF-hips');
+      const hipsAt = hips ? hips.getWorldPosition(new THREE.Vector3()) : null;
+      const cam = stage.camera.position;
+      return {
+        t: performance.now(),
+        mode: p.mode.kind,
+        stopping: p.mode.kind === 'driving' ? p.mode.stopping ?? null : null,
+        ragdoll: p.ragdoll !== null,
+        player: { x: p.x, y: p.y, z: p.z },
+        hips: hipsAt ? { x: hipsAt.x, y: hipsAt.y, z: hipsAt.z } : null,
+        camera: { x: cam.x, y: cam.y, z: cam.z },
+        car: v ? { x: v.car.x, z: v.car.z, speed: v.car.speed, forwardSpeed: v.car.forwardSpeed, driverId: v.driverId } : null,
+      };
+    },
     snapshot() {
       const human = sim.primaryHuman();
       const p = human.player;

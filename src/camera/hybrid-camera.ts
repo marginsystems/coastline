@@ -64,6 +64,7 @@ export const CAM = {
   deathBoom: 4.7,
   deathSmooth: 8,
   floorClearance: 0.35,
+  bailBlendSeconds: 0.9,
 } as const;
 
 export function cameraFloorHeight(
@@ -186,6 +187,11 @@ export function createHybridCamera(): HybridCamera {
   let boardingYaw = 0, framing = 0, standHold = 0;
   let wasGuided = false;
   let handoff = 0;
+  let bail = 0;
+  const bailPos = new THREE.Vector3();
+  const bailTarget = new THREE.Vector3();
+  const bailAt = new THREE.Vector3();
+  const lastDriveAt = new THREE.Vector3();
   const lastFootPosition = new THREE.Vector3();
   const lastFootRotation = new THREE.Quaternion();
   let footTrauma = 0;
@@ -323,6 +329,7 @@ export function createHybridCamera(): HybridCamera {
         position.copy(camera.position);
         camera.getWorldDirection(desiredTarget);
         target.copy(camera.position).addScaledVector(desiredTarget, 24);
+        lastDriveAt.set(player.x, player.y, player.z);
         fov = camera.fov - fovOffset;
         fovKick = 0;
         roll.reset();
@@ -376,6 +383,11 @@ export function createHybridCamera(): HybridCamera {
         ? smoothstep(CAM.runStart, CAM.runFull, Math.hypot(player.vx, player.vz)) : 0;
       const wantBoom = lerp(lerp(aiming ? FOOT_VIEW.adsBoom : lerp(FOOT_VIEW.boom + running * CAM.runningBoom, CAM.boardingBoom, framing), CAM.deathBoom, deathBlend), CAM.wakeDistance, wake);
 
+      if (initialized && wasDriving && fall && !fall.ejected) {
+        bail = CAM.bailBlendSeconds;
+        bailPos.copy(position).sub(lastDriveAt);
+        bailTarget.copy(target).sub(lastDriveAt);
+      } else if (!fall) bail = 0;
       if (!initialized || wasDriving || respawned) {
         smoothPivotY = rawPivotY;
         smoothSide = targetSide;
@@ -418,6 +430,12 @@ export function createHybridCamera(): HybridCamera {
       if (!initialized || (!exit && player.mode.kind !== 'entering-vehicle')) {
         position.copy(desiredPos);
         target.copy(desiredTarget);
+        if (bail > 0) {
+          const hold = smoothstep(0, 1, bail / CAM.bailBlendSeconds);
+          position.lerp(bailAt.set(player.x, player.y, player.z).add(bailPos), hold);
+          target.lerp(bailAt.set(player.x, player.y, player.z).add(bailTarget), hold);
+          bail = Math.max(0, bail - dt);
+        }
         initialized = true;
       } else {
         position.lerp(desiredPos, 1 - Math.exp(-(exit ? CAM.exitPositionSmooth : CAM.orbitFollow) * dt));

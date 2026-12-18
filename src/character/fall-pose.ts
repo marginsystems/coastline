@@ -29,6 +29,7 @@ export function createFallPose(model: THREE.Object3D, arms: ArmsBySide | null): 
     const rd = p.ragdoll;
     if (!rd) {
       sim.reset();
+      sim.observeSeat(p);
       return;
     }
     const weight = 1 - recoveryWeight(p, rd);

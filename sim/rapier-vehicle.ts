@@ -17,7 +17,7 @@ import {
   type VehicleBodySpec,
 } from './rapier-vehicle-math.ts';
 import type { CarTune } from './tuning.ts';
-import { VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { driverlessInput, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import { breakOnImpact } from './world/breakables.ts';
 import { cityGrip, DRIVE, handlingFor } from './world/drive.ts';
 import { reliefSlope } from './world/relief.ts';
@@ -431,7 +431,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
         car.vz = postSuspVel.z;
         car.yawRate = postSuspAng.y;
 
-        if (!rig.delivery && v.driverId === null && car.speed > 0) {
+        if (!rig.delivery && v.driverId === null && !v.coasting && car.speed > 0) {
           const spd = M.hypot(car.vx, car.vz);
           if (spd > 0.01) {
             const keep = Math.max(0, 1 - (subDt * VEHICLE_SIM.parkingDecel) / spd);
@@ -619,7 +619,8 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
       const wrecked = vehicle.hp <= 0;
       vehicle.empStallTimer = Math.max(0, (vehicle.empStallTimer ?? 0) - dt);
       const empStalled = (vehicle.empStallTimer ?? 0) > 0;
-      vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
+      if (vehicle.driverId !== null) vehicle.coasting = false;
+      vehicle.doorHold = wrecked || (car.speed > VEHICLE_SIM.boardSpeedLimit && !vehicle.coasting) || vehicle.driverId !== null
         ? 0 : Math.max(0, vehicle.doorHold - dt);
 
       const delivery = !wrecked && !empStalled && vehicle.driverId === null && vehicle.reservedBy === null ? vehicle.delivery : undefined;
@@ -633,7 +634,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
 
       const normal: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
         ? input
-        : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
+        : driverlessInput(vehicle));
       const effective: CarInput = empStalled
         ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
         : normal;

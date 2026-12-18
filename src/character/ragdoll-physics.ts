@@ -15,6 +15,7 @@ import {
   spawnRapierRagdoll,
   type RapierRagdollBodies,
   type RestMetrics,
+  type SeatedStart,
 } from './ragdoll-bodies.ts';
 
 export interface ObstaclePushResult {
@@ -40,6 +41,7 @@ export interface ArticulatedRagdoll {
     simPlayer?: PlayerState,
   ): void;
   reset(): void;
+  observeSeat(p: PlayerState): void;
   dispose(): void;
 }
 
@@ -139,8 +141,11 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     ignoredVehicleId = null;
   }
 
+  let seatedSpawn = false;
+
   function syncIgnoredVehicle(physics: Physics | null, rd: RagdollState): void {
-    const wantId = physics && !physics.disposed && rd.ejected && rd.source !== undefined && rd.elapsed < MOVE.windshieldClear
+    const clearing = rd.ejected ? rd.elapsed < MOVE.windshieldClear : seatedSpawn && rd.elapsed < RAGDOLL.seatedClearSeconds;
+    const wantId = physics && !physics.disposed && clearing && rd.source !== undefined
       ? rd.source
       : null;
     if (wantId === ignoredVehicleId && physics === ignoredVehiclePhysics) return;
@@ -382,9 +387,20 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     teardownRig();
   };
 
+  let seatOffset: SeatedStart | null = null;
+  const seatProbe = new THREE.Vector3();
+
   return {
     reset: clearState,
     dispose: clearState,
+    observeSeat(p) {
+      if (!hipsBone || p.mode.kind !== 'driving') {
+        seatOffset = null;
+        return;
+      }
+      hipsBone.getWorldPosition(seatProbe);
+      seatOffset = { x: seatProbe.x - p.x, y: seatProbe.y - p.y, z: seatProbe.z - p.z };
+    },
     step(root, p, rd, weight, ground, obstacle, dt, physics = null, alpha = 1, simPlayer) {
       if (!hipsBone || !chestBone || !headBone || weight <= 0.001) return;
       const validPhysics = physics && !physics.disposed ? physics : null;
@@ -401,7 +417,12 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       if (first) {
         teardownRig();
         activeRd = controlRd;
-        rig = spawnRapierRagdoll(rest, controlPlayer, controlRd, ground, validPhysics, applySubstepControl);
+        const seated = seatOffset && controlRd.source !== undefined && !controlRd.ejected
+          ? { x: controlPlayer.x + seatOffset.x, y: controlPlayer.y + seatOffset.y, z: controlPlayer.z + seatOffset.z }
+          : null;
+        seatOffset = null;
+        seatedSpawn = seated !== null;
+        rig = spawnRapierRagdoll(rest, controlPlayer, controlRd, ground, validPhysics, applySubstepControl, seated);
         seedInitialSnapshot(rig, controlPlayer, controlRd);
         lastVx = controlPlayer.vx;
         lastVy = controlPlayer.vy;

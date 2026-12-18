@@ -20,6 +20,8 @@ import { WORLD_PHYS, type VehicleSpawn, type World } from './world.ts';
 
 export const VEHICLE_SIM = {
   parkingDecel: 5.85,
+  coastBrake: 0.08,
+  coastSettleSpeed: 1,
   enterRadius: 4.5,
   enterWingMargin: 1.8,
   doorLocalX: 1.52,
@@ -90,10 +92,18 @@ export interface Vehicle {
   reservedBy: number | null;
   doorHold: number;
   empStallTimer?: number;
+  coasting?: boolean;
   hp: number;
   wreckTimer: number;
   readonly car: CarState;
   readonly air: Air;
+}
+
+export function driverlessInput(vehicle: Vehicle): CarInput {
+  const speed = vehicle.car.speed;
+  if (vehicle.coasting && vehicle.hp > 0 && speed > VEHICLE_SIM.coastSettleSpeed) return { ...IDLE_INPUT, brake: VEHICLE_SIM.coastBrake };
+  vehicle.coasting = false;
+  return { ...IDLE_INPUT, brake: speed > 0.15 ? 0.95 : 0, handbrake: vehicle.hp <= 0 || speed < 6 };
 }
 
 export function carLocalToWorld(car: Pick<CarState, 'x' | 'z' | 'yaw'>, airY: number, lx: number, ly: number, lz: number): { readonly x: number; readonly y: number; readonly z: number } {
@@ -192,7 +202,8 @@ export function stepVehicle(
   const wrecked = vehicle.hp <= 0;
   vehicle.empStallTimer = Math.max(0, (vehicle.empStallTimer ?? 0) - dt);
   const empStalled = (vehicle.empStallTimer ?? 0) > 0;
-  vehicle.doorHold = wrecked || car.speed > VEHICLE_SIM.boardSpeedLimit || vehicle.driverId !== null
+  if (vehicle.driverId !== null) vehicle.coasting = false;
+  vehicle.doorHold = wrecked || (car.speed > VEHICLE_SIM.boardSpeedLimit && !vehicle.coasting) || vehicle.driverId !== null
     ? 0 : Math.max(0, vehicle.doorHold - dt);
   const delivery = !wrecked && !empStalled && vehicle.driverId === null && vehicle.reservedBy === null ? vehicle.delivery : undefined;
   const active = delivery !== undefined || (!wrecked && vehicle.driverId !== null) || car.speed > 0.12 || air.airborne;
@@ -202,14 +213,14 @@ export function stepVehicle(
     air.landed = 0;
     return null;
   }
-  if (!delivery && vehicle.driverId === null && !air.airborne && car.speed > 0) {
+  if (!delivery && vehicle.driverId === null && !vehicle.coasting && !air.airborne && car.speed > 0) {
     const keep = Math.max(0, 1 - dt * VEHICLE_SIM.parkingDecel / car.speed);
     car.vx *= keep;
     car.vz *= keep;
   }
   const normal: CarInput = delivery ?? (!wrecked && vehicle.driverId !== null
     ? input
-    : { ...IDLE_INPUT, brake: car.speed > 0.15 ? 0.95 : 0, handbrake: wrecked || car.speed < 6 });
+    : driverlessInput(vehicle));
   const effective: CarInput = empStalled
     ? { ...normal, throttle: 0, boost: false, brake: Math.max(normal.brake, car.speed > 0.25 ? 0.55 : 0) }
     : normal;

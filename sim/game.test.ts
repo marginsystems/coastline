@@ -70,12 +70,17 @@ test('player boards car via approach/seat choreography, drives, exits cleanly, a
     }
     assert.ok(coupe.car.speed > 10, `expected speed > 10, got ${coupe.car.speed}`);
 
+    for (let i = 0; i < sim.tickHz * 3 && coupe.car.speed > 5; i++) {
+      map.set(1, { b: BTN.ACTIVE | BTN.BACK, yaw: 0, pitch: 0 });
+      sim.step(map);
+    }
     map.set(1, { b: BTN.ACTIVE | BTN.INTERACT_P, yaw: 0, pitch: 0 });
     sim.step(map);
-    assert.equal(sim.primaryHuman().player.mode.kind, 'exiting-vehicle');
+    const stopping = sim.primaryHuman().player.mode;
+    assert.ok(stopping.kind === 'driving' && stopping.stopping !== undefined, 'a slow exit brakes the car before the door opens');
 
     let exited = false;
-    for (let i = 0; i < sim.tickHz * 2; i++) {
+    for (let i = 0; i < sim.tickHz * 4; i++) {
       map.set(1, { b: BTN.ACTIVE, yaw: 0, pitch: 0 });
       const evts = sim.step(map);
       if (evts.some((e) => e.kind === 'exit-vehicle')) exited = true;

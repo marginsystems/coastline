@@ -30,6 +30,7 @@ import { createRapierVehiclePool } from './rapier-vehicle.ts';
 import { createThrowableState, stepThrowables, type ThrowableState } from './throwables.ts';
 import { IMPACT_RULES, resolveCopPedestrianHits, resolveVehicleActorStrikes, strikeTargetWithVehicle } from './vehicle-impacts.ts';
 import { damageDrivenVehicle, stepVehicleBurn } from './vehicle-wreck.ts';
+import { driveOrLeave } from './car-exit.ts';
 import { exitDrivenVehicle } from './jet-flight.ts';
 import { driverSeatWorld, spawnVehicles, stepVehicle, stepVehicleWrecks, type GaragePerformanceFlags, type Vehicle } from './vehicles.ts';
 import { clearHeat, createPolice, stepPolice, type Police } from './world/police.ts';
@@ -397,12 +398,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         if (p.mode.kind === 'driving') {
           const vid = p.mode.vehicleId;
           const vehicle = vehicles.find((cand) => cand.id === vid);
-          if (!vehicle || interactPressed) {
+          const drive = vehicle ? driveOrLeave(h.id, p, vehicle, frame, interactPressed, world, events, DT) : null;
+          if (!vehicle || !drive) {
             resetManualTransient(h.manualDrive);
-            exitDrivenVehicle(h.id, p, vehicle, world, events);
+            if (!vehicle) exitDrivenVehicle(h.id, p, vehicle, world, events);
           } else {
             h.lastVehicleId = vehicle.id; if (vehicle.id === h.garageVehicleId && vehicle.tune !== h.resolvedTune) vehicle.tune = h.resolvedTune;
-            driverFrames.set(vehicle.id, frame);
+            driverFrames.set(vehicle.id, drive);
             if ((frame.b & BTN.HORN) !== 0 && sim.tick >= h.hornReadyTick) {
               h.hornReadyTick = sim.tick + SIM_RULES.hornCooldownTicks;
               events.push({ kind: 'horn', vehicleId: vehicle.id });
