@@ -1,3 +1,4 @@
+import { alignContact, type DriverPose } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CoastlineSim } from '../../../sim/game.ts';
@@ -253,14 +254,22 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     promotedVehicleId?: number,
     actorFrames?: ActorFrameTracker,
     simDt?: number,
+    driver?: DriverPose,
   ): void => {
     const player = sim.primaryHuman().player;
     let shown = 0;
     const units = sim.street.patrols.units;
-    const unitPoseFor = (v: Vehicle): Vehicle => {
-      const curr: StreetPose = { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll };
+    const poses = new Map<Vehicle, StreetPose>();
+    const poseFor = (v: Vehicle): StreetPose => {
+      if (heroPose && v.id === heroPose.id) return heroPose;
+      const shown = poses.get(v);
+      if (shown) return shown;
+      const curr = { x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll };
       const prev = prevPoses.get(v);
-      const pose = heroPose && v.id === heroPose.id ? heroPose : prev ? interpolateStreetPose(prev, curr, alpha) : curr;
+      return prev ? interpolateStreetPose(prev, curr, alpha) : curr;
+    };
+    const unitPoseFor = (v: Vehicle): Vehicle => {
+      const pose = poseFor(v);
       return {
         ...v,
         car: { ...v.car, x: pose.x, z: pose.z, yaw: pose.yaw },
@@ -268,6 +277,10 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
       };
     };
     for (const unit of units.values()) {
+      if (driver && heroPose && !unit.lostCar && sim.police.cops.includes(unit.cop)) {
+        const { x, z, yaw } = alignContact(unit.cop, driver, heroPose);
+        poses.set(unit.car, { x, z, yaw, y: sim.world.groundAt(x, z), pitch: unit.car.air.pitch, roll: unit.car.air.roll });
+      }
       const shownCar = unitPoseFor(unit.car);
       for (const officer of unit.officers) {
         const p = officer.player;
@@ -288,11 +301,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     for (const v of sim.street.fleet) {
       if (isHeroVehicleId(v.kind)) continue;
       const car = v.car;
-      const curr: StreetPose = { x: car.x, y: v.air.y, z: car.z, yaw: car.yaw, pitch: v.air.pitch, roll: v.air.roll };
-      const prev = prevPoses.get(v);
-      const pose: StreetPose = heroPose && v.id === heroPose.id
-        ? heroPose
-        : prev ? interpolateStreetPose(prev, curr, alpha) : curr;
+      const pose = poseFor(v);
       const unit = v.kind === 'cruiser' ? Array.from(units.values()).find((candidate) => candidate.car === v) : undefined;
       const hinge = hinges.get(v) ?? { driver: 0, passenger: 0 };
       hinges.set(v, hinge);

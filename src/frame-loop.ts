@@ -501,7 +501,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     worldSync.step();
     sim.remoteManagedDrops = net.state === 'online' && net.hostId !== null && !net.isRoomHost;
     const actors = net.remoteActors(dt);
-    const remotes = contactView ? actors.map(contactView) : actors;
+    const heroPose = heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined;
+    const remotes = contactView ? actors.map(actor => contactView.remoteView(actor, heroPose)) : actors;
     state.latestRemotes = actors;
     pvp.stepVehicleRams(heroVeh, isDriving, actors, dt);
     remoteCosmeticsFx.update(remotes, state.elapsed);
@@ -522,10 +523,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       dt,
       state.elapsed,
       alpha,
-      heroVeh ? { id: heroVeh.id, x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined,
+      heroPose,
       promotedHeroActive ? heroVeh?.id : undefined,
       actorFrames,
       steps * DT,
+      contactView?.driver,
     );
     state.copFleet?.update(copList, state.elapsed, stage.camera, exhaustOffer);
 

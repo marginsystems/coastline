@@ -94,10 +94,42 @@ test('observer samples police and drivers together without changing the gameplay
   const render = step(0.1, null, []);
   const cop = sim.police.cops[0];
   assert.ok(render && cop && cop.z > 2 && cop.z < 3);
-  const view = render(remote);
+  const view = render.remoteView(remote);
   assert.ok(Math.abs(view.player.z - cop.z - 5) < 1e-6);
   assert.equal(remote.player.z, 10);
   assert.equal(view.steer, 0.2);
   const walking = { ...remote, driving: false };
-  assert.equal(render(walking), walking);
+  assert.equal(render.remoteView(walking), walking);
+});
+
+test('local impacts wait for their exact displayed tick and survive packet bursts only once', () => {
+  const sim = createCoastlineSim({ seed: 42 });
+  const mode = sim.primaryHuman().player.mode;
+  assert.ok(mode.kind === 'driving');
+  const car = sim.vehicles.find((v) => v.id === mode.vehicleId);
+  assert.ok(car);
+  let receive: Parameters<NetSession['onCitizens']>[0] = () => assert.fail();
+  const step = createRoomPursuit(sim, {
+    state: 'online',
+    onCitizens(handler) { receive = handler; },
+    sendEvent() { return true; },
+  });
+  const vx = car.car.vx;
+  for (const sequence of [7, 8, 8, 9]) {
+    receive({ minute: 0, list: [], police: {
+      ...update, events: [], sequence, driver: [4, sequence, 0],
+      cops: [[1, 'chase', 4, sequence - 5, 0, 12, 0, 0.21, 3, 1]],
+      impulse: sequence === 7 ? [0, 0, 0, 0, 0] : update.impulse,
+    } });
+  }
+  step(1 / 60, car, []);
+  assert.equal(car.car.vx, vx);
+  for (const sequence of [8, 9]) {
+    const view = step(0.2, car, []);
+    assert.equal(view?.driver?.z, sequence);
+    assert.equal(sim.police.cops[0]?.z, sequence - 5);
+    assert.equal(car.car.vx, vx - 2 * (sequence - 7));
+  }
+  step(0.2, car, []);
+  assert.equal(car.car.vx, vx - 4);
 });
