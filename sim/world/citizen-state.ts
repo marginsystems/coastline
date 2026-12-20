@@ -1,3 +1,4 @@
+import type { Pass } from './traffic-maneuver.ts';
 import { createBaselineMood, createCitizenMemory, moodBehaviorOf, type CitizenMemory, type CitizenMoodTag } from './citizen-mood.ts';
 import type { RoadUser } from './road-users.ts';
 import {
@@ -58,6 +59,7 @@ export interface MaterializedCitizen {
   doorOpened: boolean;
   workDoorCloseTimer: number;
   blockedSeconds: number;
+  pass?: Pass;
   bypassOffset: number;
   wreckAgeSeconds: number;
   hornCooldown: number;

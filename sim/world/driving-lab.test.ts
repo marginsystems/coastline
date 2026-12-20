@@ -7,9 +7,8 @@ import { MALIBU } from './malibu.ts';
 
 const world = buildWorld(MALIBU);
 const city = createCitizenSim(world);
-const setup = () => {
+const setup = (lab = createDrivingLab()) => {
   const sim = createCitizenSimFromRegistry(city.registry, city.crossings);
-  const lab = createDrivingLab();
   sim.lab = lab;
   const hero = { x: -66, z: 117.65, yaw: Math.PI / 2, halfLength: 2.4, speed: 0, radius: 1.15, labPlayer: true };
   let ticks = 0;
@@ -181,4 +180,72 @@ test('trained controls reduce mean absolute teacher error on a separate frozen M
   assert.ok(count > 100);
   console.log({ count, cold: cold / count, warm: warm / count });
   assert.ok(warm < cold);
+});
+
+test('reward feedback changes the actor independently of imitation and charges an impact only once', () => {
+  const { sim, lab, advance } = setup();
+  advance(2);
+  const rl = lab.memory.rewards;
+  assert.ok(rl.steps > 0 && rl.actor.some(Boolean) && rl.critic.some(Boolean));
+  const actor = rl.actor.slice();
+  const teacher = structuredClone(lab.memory.controller);
+  const active = [...sim.active.values()].find(a => a.speed > 2 && lab.controller.reading(a));
+  assert.ok(active);
+  const before = rl.mean;
+  lab.impact(active.id);
+  lab.impact(active.id);
+  assert.equal(rl.impacts, 1);
+  assert.ok(rl.mean < before);
+  assert.notDeepEqual(rl.actor, actor);
+  assert.deepEqual(teacher, lab.memory.controller);
+  assert.equal(lab.updates, 0);
+  lab.freeze(true);
+  const frozen = structuredClone(lab.memory);
+  advance(5);
+  lab.impact(active.id);
+  assert.deepEqual(lab.memory, frozen);
+});
+
+test('a crosswise blocker requires a novel width, which persists for a frozen replay and is rechecked', () => {
+  const train = setup();
+  const crosswise = { yaw: 0, radius: 0.985, halfLength: 2.55 };
+  Object.assign(train.hero, crosswise);
+  train.advance(25);
+  const memory = train.lab.memory;
+  assert.ok(memory.successes.length > 0);
+  assert.ok(memory.rewards.path.some(Boolean));
+  assert.ok(memory.successes.every(e => Math.abs(e.side) > 3.65 && e.entry !== e.side));
+  const saved = readLabMemory(JSON.stringify(memory));
+  assert.deepEqual(saved, memory);
+  for (const mode of ['fresh', 'trained', 'weights', 'sealed']) {
+    const run = setup(createDrivingLab(mode === 'fresh' ? null : structuredClone(saved)));
+    Object.assign(run.hero, crosswise);
+    if (mode === 'weights') run.lab.memory.successes = [];
+    if (mode === 'sealed') run.hero.halfLength = 5;
+    run.lab.freeze(true);
+    const before = structuredClone(run.lab.memory);
+    const attempted = new Set<number>();
+    const merged = new Set<number>();
+    for (let tick = 0; tick < 250; tick++) {
+      run.advance(0.1);
+      for (const a of run.sim.active.values()) {
+        if (a.pass?.entry !== undefined) attempted.add(a.id);
+        if (attempted.has(a.id) && !a.pass && a.x < run.hero.x - 6 && Math.abs(a.z - run.hero.z) < 0.9) merged.add(a.id);
+      }
+    }
+    if (mode === 'trained' || mode === 'weights') assert.ok(merged.size > 0);
+    else assert.equal(attempted.size, 0);
+    assert.deepEqual(run.lab.memory, before);
+  }
+});
+
+test('repeat migrates preset totals and rejects malformed reward weights and trajectories', () => {
+  const { memory } = createDrivingLab();
+  const old = { controller: memory.controller, weights: Array(16).fill(0), attempts: [1, 3, 2, 0], passed: 4, contacts: 1 };
+  const migrated = readLabMemory(JSON.stringify(old));
+  assert.deepEqual(migrated?.attempts, [3, 3]);
+  assert.equal(migrated?.passed, 4);
+  assert.equal(migrated?.contacts, 1);
+  assert.equal(readLabMemory(JSON.stringify({ ...memory, rewards: { ...memory.rewards, actor: [] } })), null);
+  assert.equal(readLabMemory(JSON.stringify({ ...memory, successes: [{ side: 200 }] })), null);
 });

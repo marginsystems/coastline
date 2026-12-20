@@ -1,16 +1,23 @@
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
-import { computeRouteDriveCommand, type CitizenDriveBody } from './citizen-drive.ts';
+import { CITIZEN_DRIVE, computeRouteDriveCommand, type CitizenDriveBody } from './citizen-drive.ts';
 import type { PolicyDriveDecision } from './citizen-driver-policy.ts';
 import type { CitizenObserveAgent, CitizenVehicleObservation } from './citizen-sensors.ts';
 import { sampleRoutePose, type RoutePolyline } from './citizens.ts';
 import { paved, projectedHit, trafficPace, TRAFFIC_PLAN as P, type TrafficContext } from './road-users.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 
-const LAB_SPEED = { minimumShare: 0.62 } as const;
+const PATH = { transition: 9, ramp: CITIZEN_DRIVE.minLookahead, setupTolerance: 0.65 } as const;
+
+function offsetAt(entry: number, side: number, distance: number) {
+  const t = clamp(distance / PATH.transition, 0, 1);
+  const ramp = clamp(distance / PATH.ramp, 0, 1);
+  return (entry + (side - entry) * t * t * (3 - 2 * t)) * ramp * (2 - ramp);
+}
 
 export interface Pass {
   pace?: number;
+  entry?: number;
   side: number;
   end: number;
   setup: number;
@@ -27,11 +34,11 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
   if (!a.pass && !obs.leadStopped && !ctx.users.some(b => b.priority)) return null;
   const pose = sampleRoutePose(route, a.routeS, dir);
   const nearby = ctx.users.filter(b => b.id !== a.id);
-  const corridor = (side: number, start: number, end: number, yielding: boolean): boolean => {
+  const corridor = (side: number, start: number, end: number, yielding: boolean, entry?: number, pace: number = P.passSpeed): boolean => {
     for (let u = start; u <= end + 1; u++) {
       const p = sampleRoutePose(route, u * dir, dir);
       const t = clamp((u - start) / (yielding ? 5 : 7), 0, 1);
-      const shift = side * t * (2 - t);
+      const shift = entry === undefined ? side * t * (2 - t) : offsetAt(entry, side, u - start);
       const x = p.x - p.tz * shift, z = p.z + p.tx * shift;
       if (!paved(ctx.world, x, z, shape.halfWidth + P.clearance)) return false;
       for (const b of nearby) {
@@ -40,7 +47,7 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
           const ahead = (b.x - x) * p.tx + (b.z - z) * p.tz;
           if (ahead > 0 && ahead < P.horizon * b.speed + 6 && projectedHit(x, z, p.yaw, shape, b, ahead / b.speed, P.clearance)) return false;
         }
-        if ((b.speed || b.vx || b.vz) && projectedHit(x, z, p.yaw, shape, b, Math.min(P.horizon, (u - start) / P.passSpeed), P.clearance)) return false;
+        if ((b.speed || b.vx || b.vz) && projectedHit(x, z, p.yaw, shape, b, Math.min(P.horizon, (u - start) / pace), P.clearance)) return false;
       }
     }
     return true;
@@ -82,6 +89,7 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
     if (!Number.isFinite(lateral) || !Number.isFinite(nearest) || obs.redLightStop || obs.pedHazardGap < 8) return null;
     if (a.blockedSeconds < P.wait || a.speed > 1) {
       const distance = Math.max(0, nearest - P.setup);
+      if (ctx.lab && blocker?.labPlayer && distance < PATH.setupTolerance && a.speed < 1) return drive(0, 0);
       return drive(0, Math.min(speed, Math.sqrt(brake * distance)));
     }
     const end = s + nearest + P.returnGap;
@@ -91,13 +99,15 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
     const choices = blocker?.labPlayer && ctx.driver === a
       ? ctx.lab?.rank(lateral, nearest, M.cos((blocker.yaw ?? pose.yaw) - pose.yaw))
       : undefined;
-    for (const side of choices?.map(choice => choice.side) ?? [first, -first]) {
-      if (!corridor(side, setup, end + 3, false)) continue;
+    const candidates = choices ?? [first, -first].map(side => ({ side, entry: side, pace: P.passSpeed }));
+    for (const candidate of candidates) {
+      const { side, entry, pace } = candidate;
+      if (!corridor(side, setup, end + 3, false, choices ? entry : undefined, pace)) continue;
       a.pass = { side, end, setup, reversing: setup < s - 0.2 };
-      const choice = choices?.find(candidate => candidate.side === side);
-      if (choice && ctx.driver && blocker) {
-        a.pass.pace = P.passSpeed * (LAB_SPEED.minimumShare + (1 - LAB_SPEED.minimumShare) * choice.prediction);
-        ctx.lab?.begin(ctx.driver, choice, blocker, pose.tx, pose.tz);
+      if ('features' in candidate && ctx.driver && blocker) {
+        a.pass.pace = pace;
+        a.pass.entry = entry;
+        ctx.lab?.begin(ctx.driver, candidate, blocker, pose.tx, pose.tz);
       }
       break;
     }
@@ -109,5 +119,6 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
     return drive(0, P.reverseSpeed, true);
   }
   plan.reversing = false;
-  return drive(plan.side, Math.min(plan.pace ?? P.passSpeed, speed));
+  const target = plan.entry === undefined ? plan.side : offsetAt(plan.entry, plan.side, s - plan.setup + CITIZEN_DRIVE.minLookahead);
+  return drive(target, Math.min(plan.pace ?? P.passSpeed, speed));
 }

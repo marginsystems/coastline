@@ -1,3 +1,5 @@
+import type { MaterializedCitizen } from './citizen-state.ts';
+import type { createRewards } from './lab-rewards.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { CITIZEN_DRIVE as D, type CitizenDriveBody, type CitizenDriveCommand } from './citizen-drive.ts';
@@ -53,7 +55,7 @@ export interface ControlReading {
   untilSample: number;
 }
 
-export function createController(memory: ControllerMemory) {
+export function createController(memory: ControllerMemory, rewards: ReturnType<typeof createRewards>) {
   const x = new Float64Array(STRIDE);
   const output = new Float64Array(NET.outputs);
   const gradient = new Float64Array(NET.hidden);
@@ -97,7 +99,7 @@ export function createController(memory: ControllerMemory) {
     memory.error += (error - memory.error) * Math.max(1 / memory.samples, NET.averageRate);
   }
 
-  function drive(a: CitizenDriveBody, route: RoutePolyline, obs: CitizenVehicleObservation,
+  function drive(a: MaterializedCitizen, route: RoutePolyline, obs: CitizenVehicleObservation,
     plan: PolicyDriveDecision, desiredSpeed: number, dt: number, learning: boolean): CitizenDriveCommand {
     const { gear } = plan.cmd;
     const look = plan.shortLookahead ? D.minLookahead : Math.min(D.maxLookahead, D.minLookahead + a.speed * D.lookaheadTime);
@@ -116,9 +118,10 @@ export function createController(memory: ControllerMemory) {
     x[5] = NET.contextGain;
     for (let i = 0; i < CITIZEN_OBS_SIZE; i++) x[i + 6] = (obs.features[i] ?? 0) * NET.contextGain;
     forward();
-    const steer = clamp(output[0] ?? 0, -1, 1) * D.maxSteer;
-    const gas = clamp(output[1] ?? 0, 0, 1);
-    const predicted = clamp(output[2] ?? 0, 0, 1);
+    const adjustments = rewards.act(a, route, obs, plan, x[0] ?? 0, dt, learning);
+    const steer = clamp((output[0] ?? 0) + (adjustments[0] ?? 0), -1, 1) * D.maxSteer;
+    const gas = clamp((output[1] ?? 0) + (adjustments[1] ?? 0), 0, 1);
+    const predicted = clamp((output[2] ?? 0) + (adjustments[2] ?? 0), 0, 1);
     const pedal = predicted >= NET.brakeThreshold ? predicted : 0;
     const brake = stop ? 1 : Math.max(pedal, plan.cmd.brake);
     const throttle = brake ? 0 : Math.min(gas, plan.paceLimit / max);

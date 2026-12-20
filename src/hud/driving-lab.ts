@@ -34,7 +34,7 @@ export function loadDrivingLab(): DrivingLab {
 export function mountLabMenu(menu: GameMenu, lab: DrivingLab | undefined, disconnect: () => void): void {
   const section = node('section', 'lab-menu game-menu-section');
   const copy = node('span', 'lab-copy', lab
-    ? 'Drivers share a steering and pedal network. Error tracks how far its predictions differ from the driving teacher. Hold still to test a pass.'
+    ? 'Drivers earn reward for smooth progress and lose it for impacts, drifting off course and stalling. Block a lane to see them explore new paths. Pause learning to test what they remember.'
     : 'Train Malibu commuters by blocking their lane. Starts a local drive and leaves multiplayer.');
   const actions = node('div', 'lab-actions');
   const add = (label: string, run: () => void) => {
@@ -80,11 +80,12 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
   const reading = node('div', 'lab-reading');
   const controls = node('div', 'lab-controls');
   const training = node('div', 'lab-stats');
+  const reward = node('div', 'lab-reward');
   const stats = node('div', 'lab-stats');
   const last = node('div', 'lab-last');
   const trail = node('div', 'lab-trail');
   const pin = node('div', 'lab-pin');
-  panel.append(title, reading, controls, training, stats, last, trail);
+  panel.append(title, reading, controls, reward, training, stats, last, trail);
   root.append(panel, pin);
   let revision = -1, next = 0;
   let stored = true, saveAt = 0, savedSamples = -1;
@@ -105,9 +106,9 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       if (!a.inVehicle || a.wrecked || !isDrivingPhase(a.phase)) continue;
       const d = Math.hypot(a.x - x, a.z - z);
       if (d > LAB.reach) continue;
-      const active = lab.trials.has(a.id);
+      const active = lab.trials.has(a.id) || a.pass?.entry !== undefined;
       if (focus) {
-        const tracking = lab.trials.has(focus.id);
+        const tracking = lab.trials.has(focus.id) || focus.pass?.entry !== undefined;
         if (active === tracking ? d >= distance : tracking) continue;
       }
       focus = a;
@@ -141,7 +142,9 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
     title.textContent = 'AI LAB  /  ' + (lab.learning ? 'LEARNING' : 'FROZEN') + (stored ? '' : ' · Unsaved');
     reading.textContent = !driving ? 'Enter a car to block traffic' : !focus ? 'Find a commuter and block their lane'
       : '#' + focus.id + ' · ' + Math.round(distance) + ' m · ' + (trial
-        ? 'Passing · ' + Math.abs(trial.choice.side).toFixed(2) + ' m · ' + Math.round(focus.speed * 3.6) + ' km/h'
+        ? (trial.choice.perturbation.length ? 'Exploring ' : 'Reusing ') + Math.abs(trial.choice.entry).toFixed(2) +
+          ' → ' + Math.abs(trial.choice.side).toFixed(2) + ' m'
+        : focus.pass?.entry !== undefined ? 'Passing · ' + Math.abs(focus.pass.side).toFixed(2) + ' m'
         : focus.blockedSeconds > 0 ? 'Waiting for space' : 'Driving');
     const live = focus && lab.controller.reading(focus);
     controls.hidden = !live;
@@ -150,13 +153,16 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       controls.textContent = 'Steer ' + Math.round(steer * 180 / Math.PI) + '° · Gas ' + Math.round(throttle * 100) +
         '% · Brake ' + Math.round(brake * 100) + '%' + (gear < 0 ? ' · R' : '') + (live.limited ? ' · Safety' : '');
     }
+    const rl = lab.memory.rewards;
+    reward.textContent = rl.steps.toLocaleString() + ' RL steps · Avg reward ' +
+      (rl.steps ? (rl.mean > 0 ? '+' : '') + rl.mean.toFixed(2) : '—');
     training.textContent = network.samples.toLocaleString() + ' samples · Teacher error ' +
       (network.samples ? (network.error * 100).toFixed(1) + '%' : '—');
     const updates = lab.updates;
     stats.textContent = updates + (updates === 1 ? ' trial · ' : ' trials · ') + lab.memory.passed + ' passed · ' +
       lab.memory.contacts + (lab.memory.contacts === 1 ? ' contact' : ' contacts');
     const result = lab.history[0];
-    last.textContent = result ? '#' + result.id + ' ' + result.outcome + ' in ' + result.seconds.toFixed(1) + 's · score ' +
-      (result.change >= 0 ? '+' : '') + result.change.toFixed(2) : 'Hold still for a pass · Esc for controls';
+    last.textContent = result ? '#' + result.id + ' ' + result.outcome + ' in ' + result.seconds.toFixed(1) + 's · ' +
+      Math.abs(result.side).toFixed(2) + ' m' : 'Hold still for a pass · Esc for controls';
   };
 }
