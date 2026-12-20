@@ -16,6 +16,8 @@ test('parking, queues and isolated obstacles produce different learned responses
   assert.ok(!trafficPolicy.parking(5, 0, -1, 0));
   assert.ok(trafficPolicy.overtake(15, 35, 35, 0));
   assert.ok(!trafficPolicy.overtake(15, 5, 35, 0));
+  assert.ok(trafficPolicy.overtake(24, 8, 24, 0));
+  assert.ok(!trafficPolicy.overtake(24, 8, 24, 1));
   assert.ok(!trafficPolicy.overtake(15, 35, 5, 0));
   assert.ok(!trafficPolicy.restart(6, 0, 1, true));
   assert.ok(trafficPolicy.restart(6, 0, 3, true));

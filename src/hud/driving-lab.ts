@@ -1,3 +1,4 @@
+import { DIRECT } from "../../sim/world/direct-driver.ts";
 import { Vector3, type PerspectiveCamera } from 'three';
 import { createDrivingLab, readLabMemory, type DrivingLab } from '../../sim/world/driving-lab.ts';
 import type { CitizenSim } from '../../sim/world/citizen-state.ts';
@@ -19,21 +20,26 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
   return element;
 }
 
-export function labModeUrl(url: string, enabled: boolean): string {
+export function labModeUrl(url: string, enabled: boolean, direct = false): string {
   const next = new URL(url);
   if (enabled) next.searchParams.set('aiLab', '1');
   else next.searchParams.delete('aiLab');
+  if (enabled && direct) next.searchParams.set('policy', 'direct');
+  else if (next.searchParams.get('policy') === 'direct') next.searchParams.delete('policy');
   return next.href;
 }
 
-export function loadDrivingLab(): DrivingLab {
+export function loadDrivingLab(direct = false): DrivingLab {
+  if (direct) return createDrivingLab(null, true);
   try { return createDrivingLab(readLabMemory(sessionStorage.getItem(LAB.key))); }
   catch { return createDrivingLab(); }
 }
 
 export function mountLabMenu(menu: GameMenu, lab: DrivingLab | undefined, disconnect: () => void): void {
   const section = node('section', 'lab-menu game-menu-section');
-  const copy = node('span', 'lab-copy', lab
+  const copy = node('span', 'lab-copy', lab?.direct
+    ? 'Offline RL checkpoint. Commuters control steering, throttle and brakes directly. Parking stays scripted. Local play only.'
+    : lab
     ? 'Drivers earn reward for smooth progress and lose it for impacts, drifting off course and stalling. Block a lane to see them explore new paths. Pause learning to test what they remember.'
     : 'Train Malibu commuters by blocking their lane. Starts a local drive and leaves multiplayer.');
   const actions = node('div', 'lab-actions');
@@ -44,7 +50,11 @@ export function mountLabMenu(menu: GameMenu, lab: DrivingLab | undefined, discon
     actions.append(button);
     return button;
   };
-  if (lab) {
+  if (!lab?.direct) add('Drive with RL policy', () => {
+    disconnect();
+    window.location.assign(labModeUrl(window.location.href, true, true));
+  });
+  if (lab && !lab.direct) {
     const freeze = add('Pause learning', () => {
       lab.freeze(lab.learning);
       freeze.textContent = lab.learning ? 'Pause learning' : 'Resume learning';
@@ -97,7 +107,7 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       stored = true;
     } catch { stored = false; }
   };
-  window.addEventListener('pagehide', save);
+  if (!lab.direct) window.addEventListener('pagehide', save);
   const point = new Vector3();
   return (sim: CitizenSim, x: number, z: number, elapsed: number, driving: boolean) => {
     let distance: number = LAB.reach;
@@ -123,6 +133,20 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
         pin.style.top = (50 - point.y * 50) + '%';
         pin.textContent = '#' + focus.id;
       }
+    }
+    if (lab.direct) {
+      if (elapsed < next) return;
+      next = elapsed + LAB.updateInterval;
+      title.textContent = 'AI LAB  /  DIRECT RL';
+      reading.textContent = focus ? '#' + focus.id + ' · ' + Math.round(distance) + ' m · ' + Math.round(focus.speed * 3.6) + ' km/h'
+        : 'Find a commuter and block their lane';
+      const cmd = focus && lab.commands.get(focus.id);
+      controls.hidden = !cmd;
+      if (cmd) controls.textContent = 'Steer ' + Math.round(cmd.steer * 180 / Math.PI) + '° · Gas ' +
+        Math.round(cmd.throttle * 100) + '% · Brake ' + Math.round(cmd.brake * 100) + '%';
+      training.textContent = 'Frozen checkpoint' + (focus ? ' · Patience ' + Math.max(0, Math.round(100 - 100 * focus.blockedSeconds / DIRECT.patience)) + '%' : ' · Local traffic');
+      reward.hidden = stats.hidden = last.hidden = trail.hidden = true;
+      return;
     }
     if (revision === lab.revision && elapsed < next) return;
     if (revision !== lab.revision || (elapsed >= saveAt && savedSamples !== network.samples)) {

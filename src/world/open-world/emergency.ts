@@ -1,6 +1,5 @@
-import { alignContact, type DriverPose } from '../../../net/contact-playback.ts';
+import { type DriverPose } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CoastlineSim } from '../../../sim/game.ts';
 import { activeWeapon } from '../../../sim/inventory.ts';
 import { clamp, damp, lerp, wrapAngle } from '../../../sim/math.ts';
@@ -16,107 +15,7 @@ import type { FleetCar } from './fleet-view.ts';
 const SERVICES = {
   navy: 0x132637, trousers: 0x0c1624, boots: 0x100e0e, cap: 0x0c1725, badge: 0xffc344, uniformRange: 42, footRange: 98,
   doorRate: 23,
-  white: 0xf4f7ed, orange: 0xf46128, blue: 0x005887, glass: 0x133447, chrome: 0x8ca3af,
-  redLight: 0xf32442, blueLight: 0x337cff, flash: 14,
 } as const;
-
-interface AmbulanceGeometries {
-  readonly body: THREE.BufferGeometry;
-  readonly blueLamps: THREE.BufferGeometry;
-  readonly redLamps: THREE.BufferGeometry;
-  readonly bodyMaterial: THREE.MeshStandardMaterial;
-}
-
-let ambulanceGeos: AmbulanceGeometries | undefined;
-
-function buildAmbulanceGeometries(): AmbulanceGeometries {
-  const C = SERVICES;
-  const staticParts: THREE.BufferGeometry[] = [];
-  const blueParts: THREE.BufferGeometry[] = [];
-  const redParts: THREE.BufferGeometry[] = [];
-  const tint = new THREE.Color();
-  const matrix = new THREE.Matrix4();
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const scale = new THREE.Vector3();
-
-  const makeBox = (x: number, y: number, z: number, w: number, h: number, d: number, rx: number, compressed: boolean): THREE.BufferGeometry => {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    const cz = compressed ? (z + 2.56) * 0.85 - 2.56 : z;
-    pos.set(x, y, cz);
-    quat.setFromEuler(euler.set(rx, 0, 0));
-    scale.set(1, 1, compressed ? 0.85 : 1);
-    geo.applyMatrix4(matrix.compose(pos, quat, scale));
-    return geo;
-  };
-
-  const addStatic = (x: number, y: number, z: number, w: number, h: number, d: number, color: number, compressed: boolean, rx = 0): void => {
-    const geo = makeBox(x, y, z, w, h, d, rx, compressed);
-    tint.setHex(color);
-    const count = geo.getAttribute('position').count;
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) tint.toArray(colors, i * 3);
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    staticParts.push(geo);
-  };
-
-  addStatic(0, 1.52, -1.34, 2.04, 1.88, 2.47, C.white, true);
-  addStatic(0, 0.8, -1.34, 2.08, 0.22, 2.5, C.orange, true);
-  addStatic(0, 2.29, -1.34, 2.07, 0.065, 2.5, C.blue, true);
-  addStatic(0, 0.46, -2.56, 2.05, 0.14, 0.21, C.chrome, true);
-  addStatic(0, 2.02, 0.025, 1.88, 0.32, 0.29, C.white, true);
-  addStatic(0, 1.78, -2.587, 0.04, 1.31, 0.038, C.chrome, true);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      addStatic(side * 1.035, 1.57, -1.34, 0.038, 0.93, 0.239, C.blue, true, i * Math.PI / 3);
-    }
-    addStatic(side * 1.062, 1.57, -1.34, 0.023, 0.65, 0.067, C.white, true);
-    addStatic(side * 0.44, 1.65, -2.59, 0.67, 0.71, 0.06, C.glass, true);
-    addStatic(side * 0.89, 1.02, -2.59, 0.14, 0.39, 0.08, C.redLight, true);
-    const target = side > 0 ? redParts : blueParts;
-    target.push(makeBox(side * 0.54, 2.14, 0.19, 0.67, 0.16, 0.12, 0, true));
-    target.push(makeBox(side * 0.82, 2.3, -2.59, 0.25, 0.17, 0.09, 0, true));
-    addStatic(side * 0.87, 1.62, -0.01, 0.09, 0.6, 0.1, C.white, true);
-  }
-  addStatic(0, 0.95, -2.58, 0.025, 1.88, 0.02, C.chrome, false);
-  addStatic(0, 0.65, -2.585, 0.39, 0.14, 0.027, C.blue, false);
-  for (const side of [-1, 1]) {
-    addStatic(side * 0.13, 1.14, -2.59, 0.13, 0.042, 0.032, C.glass, false);
-    addStatic(side * 0.87, 0.76, -2.59, 0.13, 0.081, 0.027, C.orange, false);
-    addStatic(side * 1.031, 1.01, -1.54, 0.035, 0.046, 2.01, C.orange, false);
-    addStatic(side * 1.036, 0.59, -1.51, 0.037, 0.038, 2.08, C.blue, false);
-    addStatic(side * 1.039, 2.14, -0.69, 0.03, 0.088, 0.2, C.redLight, false);
-    addStatic(side * 1.039, 2.14, -2.33, 0.03, 0.088, 0.2, C.redLight, false);
-  }
-  const body = mergeGeometries(staticParts, false) ?? new THREE.BoxGeometry(2, 1.8, 2.4);
-  const blueLamps = mergeGeometries(blueParts, false) ?? new THREE.BoxGeometry(0.2, 0.2, 0.2);
-  const redLamps = mergeGeometries(redParts, false) ?? new THREE.BoxGeometry(0.2, 0.2, 0.2);
-  for (const g of [...staticParts, ...blueParts, ...redParts]) g.dispose();
-  return {
-    body,
-    blueLamps,
-    redLamps,
-    bodyMaterial: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.37 }),
-  };
-}
-
-export function rearMedicalCompartment() {
-  const root = new THREE.Group(), C = SERVICES;
-  root.name = 'Malibu EMS';
-  ambulanceGeos ??= buildAmbulanceGeometries();
-  const bodyMesh = new THREE.Mesh(ambulanceGeos.body, ambulanceGeos.bodyMaterial);
-  bodyMesh.castShadow = true;
-  bodyMesh.matrixAutoUpdate = false;
-  const blueLamp = new THREE.Mesh(ambulanceGeos.blueLamps, new THREE.MeshStandardMaterial({ color: C.blueLight, roughness: 0.37 }));
-  blueLamp.castShadow = true;
-  blueLamp.matrixAutoUpdate = false;
-  const redLamp = new THREE.Mesh(ambulanceGeos.redLamps, new THREE.MeshStandardMaterial({ color: C.redLight, roughness: 0.37 }));
-  redLamp.castShadow = true;
-  redLamp.matrixAutoUpdate = false;
-  root.add(bodyMesh, blueLamp, redLamp);
-  return { root, lamps: [blueLamp, redLamp] };
-}
 
 function patrolAccessories() {
   const fabric = new THREE.MeshStandardMaterial({ color: SERVICES.cap, roughness: 0.84 });
@@ -219,7 +118,6 @@ export function interpolateStreetPose(prev: StreetPose, curr: StreetPose, alpha:
 }
 
 export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
-  const ambulances: ReturnType<typeof rearMedicalCompartment>[] = [];
   const uniforms = new WeakSet<THREE.Object3D>();
   const hinges = new WeakMap<Vehicle, { driver: number; passenger: number }>();
   const prevPoses = new WeakMap<Vehicle, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number }>();
@@ -257,7 +155,6 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     driver?: DriverPose,
   ): void => {
     const player = sim.primaryHuman().player;
-    let shown = 0;
     const units = sim.street.patrols.units;
     const poses = new Map<Vehicle, StreetPose>();
     const poseFor = (v: Vehicle): StreetPose => {
@@ -278,7 +175,7 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
     };
     for (const unit of units.values()) {
       if (driver && heroPose && !unit.lostCar && sim.police.cops.includes(unit.cop)) {
-        const { x, z, yaw } = alignContact(unit.cop, driver, heroPose);
+        const { x, z, yaw } = unit.cop;
         poses.set(unit.car, { x, z, yaw, y: sim.world.groundAt(x, z), pitch: unit.car.air.pitch, roll: unit.car.air.roll });
       }
       const shownCar = unitPoseFor(unit.car);
@@ -320,23 +217,11 @@ export function emergencyView(scene: THREE.Scene, pool: CharacterRigPool) {
         (v.kind === 'cruiser' ? police : traffic).push({
           structure: car.structure, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
           steer, paint: v.livery ?? null,
-          strobe: !!siren, dim: v.hp <= 0, braking, boosting: car.boosting, charred: v.hp <= 0,
+          ambulance: v.kind === 'ambulance', strobe: !!siren || v.kind === 'ambulance', dim: v.hp <= 0, braking, boosting: car.boosting, charred: v.hp <= 0,
           exhaust: { key: v, speed: car.speed }, driverDoor: hinge.driver, passengerDoor: hinge.passenger,
         });
       }
-      if (v.kind !== 'ambulance') continue;
-      const body = ambulances[shown] ?? rearMedicalCompartment();
-      if (!ambulances[shown]) { ambulances.push(body); scene.add(body.root); }
-      shown++;
-      body.root.visible = true;
-      body.root.position.set(pose.x, pose.y, pose.z);
-      body.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
-      body.lamps.forEach((lamp, i) => {
-        lamp.material.emissive.copy(lamp.material.color);
-        lamp.material.emissiveIntensity = v.hp > 0 && Math.sin(seconds * SERVICES.flash) * (i === 0 ? 1 : -1) > 0 ? 2.8 : 0;
-      });
     }
-    for (const body of ambulances.slice(shown)) body.root.visible = false;
   };
 
   return { capture, render };

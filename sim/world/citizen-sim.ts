@@ -1,3 +1,5 @@
+import { DIRECT, directBlocked, directDrive } from './direct-driver.ts';
+import { DIRECT_WEIGHTS } from './direct-weights.ts';
 import { trafficPolicy } from './traffic-network.ts';
 import { localMotion, type CitizenMotion } from './citizen-motion.ts';
 import { junctionStops } from './traffic-junction.ts';
@@ -118,11 +120,17 @@ function stepActiveAgent(
     const route = agent.routeId !== null ? sim.registry.routes[agent.routeId] : undefined;
     if (!route) return;
     const desiredSpeed = isReserved ? 0 : CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
-    const cornerLimit = computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed);
+    const direct = sim.lab?.direct;
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
-    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
+    const decision = direct ? {
+      cmd: isReserved ? { steer: 0, throttle: 0, brake: 1, gear: 1 as const }
+        : directDrive(DIRECT_WEIGHTS, agent, route, users, obs.redLightStop),
+      emergencyStop: isReserved, blocked: directBlocked(agent, users), byPlayerOrDynamic: obs.byPlayerOrDynamic,
+      paceLimit: desiredSpeed, wantBypass: 0,
+    } : evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed), behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
 
-    const yielding = junctionStop || yieldToParking(agent, users, sim.active);
+    if (direct && !isReserved) sim.lab?.commands.set(agent.id, decision.cmd);
+    const yielding = !direct && (junctionStop || yieldToParking(agent, users, sim.active));
     let planned = yielding ? { ...decision, cmd: { ...decision.cmd, throttle: 0, brake: 1 }, emergencyStop: true } : decision;
     if (!sim.lab && !yielding && !isReserved && !agent.pass && !obs.redLightStop &&
       obs.pedHazardGap > CITIZEN_SIM.creepPedGap && decision.cmd.throttle === 0 &&
@@ -134,10 +142,10 @@ function stepActiveAgent(
       }
     }
 
-    motion.drive({ agent, world, dt, route, observation: obs, lab: yielding ? undefined : sim.lab,
+    motion.drive({ agent, world, dt, route, observation: obs, lab: direct || yielding ? undefined : sim.lab,
       plan: { kind: 'route', desiredSpeed, reserved: isReserved, decision: planned } });
 
-    if (!isReserved && !yielding && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
+    if (!isReserved && !yielding && decision.blocked && agent.speed < (direct ? DIRECT.slow : desiredSpeed * CITIZEN_SIM.blockedSpeedRatio)) {
       agent.blockedSeconds += dt;
       if (decision.byPlayerOrDynamic || agent.blockedSeconds > 4) {
         const deltaGameMin = (dt * Math.max(1, timeScale)) / WORLD_CLOCK.minutesPerHour;
@@ -159,7 +167,7 @@ function stepActiveAgent(
         events.push({ kind: 'honk', citizenId: agent.id, x: agent.x, z: agent.z, aggressive });
       }
     } else {
-      agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
+      agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * (direct ? DIRECT.recovery : 1.5));
     }
 
     const reachedEnd = agent.routeDirection === 1 ? agent.routeS >= route.totalMetres - 2.5 : agent.routeS <= 2.5;
@@ -349,7 +357,8 @@ export function stepCitizens(
   const lookup = indexTraffic([...obstacles, ...citizenUsers(sim.active.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds)]);
   const vehicleBoxes: WalkerVehicleObstacle[] = [];
   buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
-  const stops = junctionStops(world, sim.active.values());
+  sim.lab?.commands.clear();
+  const stops = sim.lab?.direct ? new Set<number>() : junctionStops(world, sim.active.values());
   const toDemote: number[] = [];
   for (const agent of sim.active.values()) {
     motion.beginAgent?.(agent.id);
@@ -371,7 +380,7 @@ export function stepCitizens(
     }
   }
   resolveCitizenToCitizenContacts(sim.active, buildVehicleSpatialGrid(sim.active));
-  sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
+  if (!sim.lab?.direct) sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
 
   for (const id of toDemote) {
     const agent = sim.active.get(id);

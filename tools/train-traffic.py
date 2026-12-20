@@ -27,7 +27,9 @@ def examples(task, count):
     elif task == 'overtake':
         wait, separation, junction, speed = a * 24, b * 40, c * 40, d * 1.2
         x = [a, b, c, d]
-        target = (wait >= 10) & (separation >= 20) & (junction >= 16) & (speed <= .45)
+        isolated = (wait >= 10) & (separation >= 20) & (junction >= 16)
+        impatient = (wait >= 21) & (separation >= 5) & (junction >= 6)
+        target = (isolated | impatient) & (speed <= .45)
     else:
         wait, speed, offset, dynamic = a * 8, b * 4, c * 4, (d > .5).float()
         x = [a, b, c, dynamic]

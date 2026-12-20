@@ -118,7 +118,7 @@ function predict(memory: LabMemory, index: number, inputs: number[]): number {
   return 1 / (1 + M.exp(-sum));
 }
 
-export function createDrivingLab(saved?: LabMemory | null) {
+export function createDrivingLab(saved?: LabMemory | null, direct = false) {
   const trials = new Map<number, Trial>();
   const history: Lesson[] = [];
   const memory: LabMemory = saved ?? {
@@ -128,7 +128,7 @@ export function createDrivingLab(saved?: LabMemory | null) {
   };
   const rewards = createRewards(memory.rewards);
   const controller = createController(memory.controller, rewards);
-  let learning = true;
+  let learning = !direct;
   let interrupted = 0;
   let revision = 0;
   const finish = (id: number, outcome: Lesson['outcome']): void => {
@@ -161,6 +161,7 @@ export function createDrivingLab(saved?: LabMemory | null) {
     revision++;
   };
   return {
+    direct, commands: new Map<number, import('./ackermann-body.ts').DriveCommand>(),
     controller, memory, history, trials: trials as ReadonlyMap<number, Trial>,
     get learning() { return learning; },
     get revision() { return revision; },
@@ -168,7 +169,7 @@ export function createDrivingLab(saved?: LabMemory | null) {
     get updates() { return memory.attempts.reduce((sum, n) => sum + n, 0); },
     freeze(frozen: boolean) {
       rewards.clear();
-      learning = !frozen;
+      learning = !direct && !frozen;
       interrupted += trials.size;
       trials.clear();
     },

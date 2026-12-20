@@ -8,7 +8,7 @@ import { sampleRoutePose, type RoutePolyline } from './citizens.ts';
 import { paved, projectedHit, trafficPace, TRAFFIC_PLAN as P, type TrafficContext } from './road-users.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 
-const PATH = { transition: 9, ramp: CITIZEN_DRIVE.minLookahead, setupTolerance: 0.65 } as const;
+const PATH = { mergeRoom: 6, maxSpan: 40, transition: 9, ramp: CITIZEN_DRIVE.minLookahead, setupTolerance: 0.65 } as const;
 
 function offsetAt(entry: number, side: number, distance: number) {
   const t = clamp(distance / PATH.transition, 0, 1);
@@ -62,9 +62,9 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
       : { ...steering, brake: stop ? 1 : steering.brake, throttle: stop ? 0 : Math.min(steering.throttle, safe / max) };
     return { cmd, paceLimit: stop ? 0 : Math.min(safe, pace), shortLookahead: true, wantBypass: side, emergencyStop: stop, blocked: stop, byPlayerOrDynamic: obs.byPlayerOrDynamic };
   };
-  if (a.pass && (a.shoveTimer > 0 || Math.abs(s - a.pass.end) > 40)) a.pass = undefined;
+  if (a.pass && (a.shoveTimer > 0 || Math.abs(s - a.pass.end) > PATH.maxSpan)) a.pass = undefined;
   if (a.pass && s >= a.pass.end) {
-    if (!corridor(0, s, s + 6, false)) return drive(a.pass.side, 0);
+    if (!corridor(0, s, s + PATH.mergeRoom, false)) return drive(a.pass.side, 0);
     a.pass = undefined;
   }
   if (!a.pass) {
@@ -80,7 +80,7 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
       blocker = b;
       nearest = along;
       lateral = side;
-      if (b.pedestrian || b.priority || b.speed === undefined || Math.abs(b.speed) > P.stopped) {
+      if (b.pedestrian || b.speed === undefined || Math.abs(b.speed) > P.stopped) {
         lateral = Infinity;
       }
     }
@@ -88,7 +88,8 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
       return drive(P.yieldShift, Math.min(speed, P.passSpeed));
     }
     if (!Number.isFinite(lateral) || !Number.isFinite(nearest) || obs.redLightStop || obs.pedHazardGap < 8) return null;
-    if (blocker?.id !== undefined && !blocker.parked && !obs.leadWrecked) {
+    const queued = blocker && (blocker.priority || blocker.id !== undefined) && !blocker.parked && !obs.leadWrecked;
+    if (queued && blocker) {
       const map = ctx.world?.map;
       const lead = blocker;
       let separation = Infinity;
@@ -107,9 +108,14 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
       if (ctx.lab && blocker?.labPlayer && distance < PATH.setupTolerance && a.speed < 1) return drive(0, 0);
       return drive(0, Math.min(speed, Math.sqrt(brake * distance)));
     }
-    const end = s + nearest + P.returnGap;
+    let end = s + nearest + P.returnGap;
     const setup = Math.min(s, s + nearest - P.setup);
     if (setup * dir < 0 || setup * dir > route.totalMetres || end * dir < 0 || end * dir > route.totalMetres) return { shortRoute: true };
+    if (queued) {
+      const limit = Math.min(setup + PATH.maxSpan, dir > 0 ? route.totalMetres : 0);
+      while (end + PATH.mergeRoom <= limit && !corridor(0, end, end + PATH.mergeRoom, false)) end++;
+      if (end + PATH.mergeRoom > limit) return drive(0, 0);
+    }
     const first = lateral >= 0 ? -P.passOffset : P.passOffset;
     const choices = blocker?.labPlayer && ctx.driver === a
       ? ctx.lab?.rank(lateral, nearest, M.cos((blocker.yaw ?? pose.yaw) - pose.yaw))

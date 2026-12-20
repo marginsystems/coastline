@@ -115,6 +115,7 @@ const SIDES: readonly number[] = [-1, 1];
 const UNTINTED = new THREE.Color(1, 1, 1);
 
 export interface FleetCar {
+  readonly ambulance?: boolean;
   readonly structure?: Chassis;
   readonly x: number;
   readonly y: number;
@@ -232,7 +233,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     const isInterior = material.name === 'Interior' || material.name === 'Decal';
     if (isGlass) glass.push(mesh);
     const isShell = painted || FLEET_LOOK.paintMaterials.some((name) => name === material.name);
-    mesh.castShadow = !isGlass && !isInterior && !seeThrough && isShell;
+    mesh.castShadow = !isGlass && !isInterior && !seeThrough && (isShell || material.name === 'EMS');
     mesh.receiveShadow = !isGlass && !seeThrough;
     if (isGlass || isInterior) mesh.layers.set(UNREFLECTED_LAYER);
     if (mesh.castShadow) limitShadowTail(mesh, SHADOW_TAIL.prop);

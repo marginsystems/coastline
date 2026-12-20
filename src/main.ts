@@ -87,7 +87,7 @@ async function boot(): Promise<void> {
   const hudRoot = element('#hud', HTMLDivElement);
   const params = new URLSearchParams(window.location.search);
   const labStart = { x: -66, z: 117.65, yaw: Math.PI / 2 } as const;
-  const lab = params.get('aiLab') === '1' ? loadDrivingLab() : undefined;
+  const lab = params.get('aiLab') === '1' ? loadDrivingLab(params.get('policy') === 'direct') : undefined;
   const playerName = params.get('name') ?? 'Driver';
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;

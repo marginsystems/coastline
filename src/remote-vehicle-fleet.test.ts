@@ -62,7 +62,6 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
     dispose() {},
   });
 
-  const ambulanceBoxes: { readonly root: THREE.Group; readonly lamps: [THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>] }[] = [];
   const fleet = createRemoteVehicleFleet({
     scene: { add: (...objs: THREE.Object3D[]) => { added.push(...objs); return new THREE.Scene(); } },
     onPrepareRoot: (g) => { prepared.push(g); },
@@ -70,15 +69,6 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
       loadCalls.push({ url, capacity, options });
       resolvers.set(url, resolve);
     }),
-    makeAmbulanceBox: () => {
-      const root = new THREE.Group();
-      const blue = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x337cff }));
-      const red = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0xf32442 }));
-      root.add(blue, red);
-      const box = { root, lamps: [blue, red] as [typeof blue, typeof red] };
-      ambulanceBoxes.push(box);
-      return box;
-    },
   });
 
   fleet.setDaylight(0.25);
@@ -114,7 +104,7 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.equal(loadCalls[3]?.url, REMOTE_VEHICLE_MODELS.cruiser.url);
   assert.equal(loadCalls[3]?.options?.lightbar, true);
   assert.equal(loadCalls[4]?.url, REMOTE_VEHICLE_MODELS.ambulance.url);
-  assert.equal(loadCalls[4]?.options?.lightbar, false);
+  assert.equal(loadCalls[4]?.options?.lightbar, true);
 
   fleet.update([coupeRemote, suvRemote, superRemote], 1.1, camera, undefined, [parkedLocalGt, heroSuv], heroSuv);
   assert.equal(loadCalls.length, 5);
@@ -146,16 +136,13 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.[0]?.boosting, false, '46 m/s cruising supercar must not show boost flames');
   assert.equal(updates.get(REMOTE_VEHICLE_MODELS.cruiser.url)?.[0]?.strobe, true);
   assert.equal(updates.get(REMOTE_VEHICLE_MODELS.cruiser.url)?.[0]?.boosting, true);
+  assert.equal(updates.get(REMOTE_VEHICLE_MODELS.ambulance.url)?.[0]?.strobe, true);
   assert.equal(updates.get(REMOTE_VEHICLE_MODELS.ambulance.url)?.[0]?.paint, REMOTE_VEHICLE_FLEET.ambulanceWhiteHex);
-  assert.equal(ambulanceBoxes.length, 1, 'remote ambulance attaches EMS rear medical compartment');
-  assert.equal(ambulanceBoxes[0]?.root.visible, true);
-  assert.equal(ambulanceBoxes[0]?.root.position.x, 12);
-  assert.equal(ambulanceBoxes[0]?.root.rotation.x, -0.09);
 
   fleet.update([coupeRemote], 3, camera, undefined, [], null);
   assert.equal(updates.get(PLAYER_VEHICLES.suv.modelUrl)?.length, 0);
   assert.equal(updates.get(PLAYER_VEHICLES.supercar.modelUrl)?.length, 0);
-  assert.equal(ambulanceBoxes[0]?.root.visible, false);
+  assert.equal(updates.get(REMOTE_VEHICLE_MODELS.ambulance.url)?.length, 0);
 
   const jetRemote = makeDrivingRemote(8, 'jet', 40, 60, 'white', { speed: 55 });
   fleet.update([jetRemote], 3.1, camera, undefined, [], null);

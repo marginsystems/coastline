@@ -87,11 +87,12 @@ test('emergencyView skips promotedVehicleId and propagates explicit wheel steer 
   assert.equal(afterPromote, undefined);
 
   const driver = { x: cruiser.car.x, z: cruiser.car.z + 5, yaw: 0 };
-  const hero = { ...driver, id: -1, z: driver.z + 12, y: 0, pitch: 0, roll: 0 };
+  const hero = { ...driver, id: -1, z: driver.z + 12, yaw: 0.49, y: 0, pitch: 0, roll: 0 };
   police.length = 0;
   view.render(sim, active, traffic, police, ground, 1 / 60, 1, 0.5, hero, undefined, undefined, undefined, driver);
-  const aligned = police.find((c) => Math.abs(c.x - driver.x) < 1e-4 && Math.abs(c.z - hero.z + 5) < 1e-4);
+  const aligned = police.find((c) => Math.abs(c.x - driver.x) < 1e-4 && Math.abs(c.z - cruiser.car.z) < 1e-4);
   assert.ok(aligned);
   assert.equal(aligned.steer, 0.34);
+  assert.equal(aligned.yaw, cruiser.car.yaw);
   assert.equal(cruiser.car.z, driver.z - 5);
 });

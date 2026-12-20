@@ -6,7 +6,6 @@ import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import type { OfferExhaust } from './fx/near-exhaust.ts';
 import type { RemoteActorView } from './net-session.ts';
 import { paintById, type CarVisual } from './world/car-model.ts';
-import { rearMedicalCompartment } from './world/open-world/emergency.ts';
 import { loadFleetView, type FleetCar, type FleetView, type FleetViewOptions } from './world/open-world/fleet-view.ts';
 import { cachedSpecialVehicleFactory, loadSpecialVehicleFactory } from './world/special-vehicles-loader.ts';
 
@@ -16,8 +15,6 @@ export const REMOTE_VEHICLE_FLEET = {
   brakeSpeedFloor: 0.2,
   retryCooldownMs: 3000,
   ambulanceWhiteHex: 0xf4f6f9,
-  ambulanceFlashHz: 14,
-  ambulanceLampGlow: 2.8,
 } as const;
 
 export interface RemoteVehicleModelSpec {
@@ -36,7 +33,7 @@ export const REMOTE_VEHICLE_MODELS: Readonly<Record<VehicleKind, RemoteVehicleMo
   supercar: { url: PLAYER_VEHICLES.supercar.modelUrl, lightbar: false },
   sedan: { url: 'models/traffic/sedan.glb', lightbar: false },
   cruiser: { url: 'models/traffic/police.glb', lightbar: true },
-  ambulance: { url: 'models/traffic/sedan.glb', lightbar: false, fixedPaint: REMOTE_VEHICLE_FLEET.ambulanceWhiteHex },
+  ambulance: { url: 'models/traffic/ambulance.glb', lightbar: true, fixedPaint: REMOTE_VEHICLE_FLEET.ambulanceWhiteHex },
   jet: { url: 'procedural:jet', lightbar: false },
   ufo: { url: 'procedural:ufo', lightbar: false },
   cart: { url: 'procedural:cart', lightbar: false },
@@ -49,7 +46,6 @@ export interface RemoteVehicleFleetDeps {
   readonly scene: Pick<THREE.Scene, 'add'>;
   readonly onPrepareRoot?: (group: THREE.Group) => void;
   readonly loadFleet?: (url: string, capacity: number, options?: FleetViewOptions) => Promise<FleetView>;
-  readonly makeAmbulanceBox?: () => ReturnType<typeof rearMedicalCompartment>;
   readonly makeSpecialVisual?: (kind: SpecialVehicleId) => CarVisual;
   readonly nowMs?: () => number;
 }
@@ -96,7 +92,6 @@ export interface RemoteVehicleFleet {
 
 export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVehicleFleet {
   const loadFleet = deps.loadFleet ?? loadFleetView;
-  const makeAmbulanceBox = deps.makeAmbulanceBox ?? rearMedicalCompartment;
   const customSpecialVisual = deps.makeSpecialVisual;
   const nowMs = deps.nowMs ?? Date.now;
   let specialFactoryLoading = false;
@@ -108,7 +103,6 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
   const specialPools = new Map<SpecialVehicleId, CarVisual[]>();
   const specialShown = new Map<SpecialVehicleId, number>();
   const remoteBank = new Map<number, { yaw: number; roll: number }>();
-  const ambulanceBoxes: ReturnType<typeof rearMedicalCompartment>[] = [];
   let currentDaylight: number | null = null;
   let lastElapsed: number | null = null;
   const proxyOffsets = new Float32Array(4);
@@ -261,7 +255,6 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
           });
         }
       }
-      let shownAmbulances = 0;
       for (const remote of remotes) {
         if (!remote.driving) continue;
         const kind = remote.vehicleKind ?? 'coupe';
@@ -297,7 +290,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
           yaw: remote.player.yaw,
           pitch: remote.player.pitch,
           paint: spec.fixedPaint ?? paintById(remote.paint).colour,
-          strobe: kind === 'cruiser',
+          strobe: kind === 'cruiser' || kind === 'ambulance',
           dim: !remote.player.alive,
           headlightsOff: Boolean(remote.loadout?.headlightsOff),
           braking: Boolean(remote.braking),
@@ -305,30 +298,6 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
           steer: remote.steer,
           exhaust: { key: remote, speed: remote.speed },
         });
-        if (kind === 'ambulance') {
-          let box = ambulanceBoxes[shownAmbulances];
-          if (!box) {
-            box = makeAmbulanceBox();
-            deps.onPrepareRoot?.(box.root);
-            deps.scene.add(box.root);
-            ambulanceBoxes.push(box);
-          }
-          shownAmbulances += 1;
-          box.root.visible = true;
-          box.root.position.set(remote.player.x, remote.player.y, remote.player.z);
-          box.root.rotation.set(remote.player.pitch, remote.player.yaw, 0, 'YXZ');
-          const flash = Math.sin(elapsed * REMOTE_VEHICLE_FLEET.ambulanceFlashHz);
-          box.lamps.forEach((lamp, i) => {
-            lamp.material.emissive.copy(lamp.material.color);
-            lamp.material.emissiveIntensity = remote.player.alive && flash * (i === 0 ? 1 : -1) > 0
-              ? REMOTE_VEHICLE_FLEET.ambulanceLampGlow
-              : 0;
-          });
-        }
-      }
-      for (let i = shownAmbulances; i < ambulanceBoxes.length; i++) {
-        const box = ambulanceBoxes[i];
-        if (box) box.root.visible = false;
       }
       for (const [kind, pool] of specialPools) {
         const shown = specialShown.get(kind) ?? 0;
@@ -343,12 +312,10 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
     },
     dispose() {
       for (const fleet of loaded.values()) fleet.dispose();
-      for (const box of ambulanceBoxes) box.root.visible = false;
       for (const pool of specialPools.values()) for (const v of pool) v.root.visible = false;
       specialPools.clear();
       specialShown.clear();
       remoteBank.clear();
-      ambulanceBoxes.length = 0;
       loaded.clear();
       buckets.clear();
       pending.clear();
