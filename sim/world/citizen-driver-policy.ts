@@ -127,6 +127,8 @@ export function forwardDriverMlp(
 
 export interface PolicyDriveDecision {
   readonly cmd: CitizenDriveCommand;
+  readonly paceLimit: number;
+  readonly shortLookahead?: boolean;
   readonly wantBypass: number;
   readonly blocked: boolean;
   readonly byPlayerOrDynamic: boolean;
@@ -147,6 +149,7 @@ export function applyDriverSafetyShield(
   const stopDecel = vehicleBrake * DRIVER_MLP.stopDecelScale;
   const speedCap = Math.min(desiredSpeed, cornerLimit);
 
+  let paceLimit = speedCap;
   let throttle = clamp(raw.throttle, 0, speedCap / maxSpeed);
   let brake = clamp(raw.brake, 0, 1);
   let steer = clamp(baseCmd.steer + raw.steerResidual, -CITIZEN_DRIVE.maxSteer, CITIZEN_DRIVE.maxSteer);
@@ -157,7 +160,8 @@ export function applyDriverSafetyShield(
   const holdingRightBypass = agent.bypassOffset > DRIVER_MLP.bypassHoldThreshold && !obs.leftLaneClear;
   if (!obs.redLightStop && (holdingLeftBypass || holdingRightBypass)) {
     wantBypass = holdingLeftBypass ? -CITIZEN_TRAFFIC.bypassShiftMetres : CITIZEN_TRAFFIC.bypassShiftMetres;
-    throttle = Math.min(throttle, (desiredSpeed * DRIVER_MLP.bypassWreckSpeedScale) / maxSpeed);
+    paceLimit = Math.min(paceLimit, desiredSpeed * DRIVER_MLP.bypassWreckSpeedScale);
+    throttle = Math.min(throttle, paceLimit / maxSpeed);
   }
 
   let initiatingBypass = false;
@@ -195,7 +199,8 @@ export function applyDriverSafetyShield(
         if (obs.centerGap < DRIVER_MLP.bypassCloseGapMetres) {
           cap = Math.min(cap, Math.max(DRIVER_MLP.bypassCloseSpeedMin, obs.centerGap * DRIVER_MLP.bypassCloseSpeedSlope));
         }
-        throttle = Math.min(throttle, cap / maxSpeed);
+        paceLimit = Math.min(paceLimit, cap);
+        throttle = Math.min(throttle, paceLimit / maxSpeed);
         if (agent.speed > cap + DRIVER_MLP.paceOverspeedMargin) {
           throttle = 0;
           brake = Math.max(brake, clamp((agent.speed - cap) / DRIVER_MLP.brakeGainDivisor, DRIVER_MLP.minShieldBrake, 1));
@@ -209,7 +214,8 @@ export function applyDriverSafetyShield(
         ? Math.min(speedCap, Math.max(0, obs.leadSpeed + (obs.centerGap - Math.max(2, followGap - 4)) * 0.65))
         : brakeV;
       const safeCap = Math.min(speedCap, pace);
-      throttle = Math.min(throttle, safeCap / maxSpeed);
+      paceLimit = Math.min(paceLimit, safeCap);
+      throttle = Math.min(throttle, paceLimit / maxSpeed);
       if (agent.speed > safeCap + DRIVER_MLP.paceOverspeedMargin || safeCap <= 0.1) {
         throttle = 0;
         brake = Math.max(brake, clamp((agent.speed - safeCap) / DRIVER_MLP.brakeGainDivisor, DRIVER_MLP.minShieldBrake, 1));
@@ -230,7 +236,8 @@ export function applyDriverSafetyShield(
   if (obs.pedHazardGap < CITIZEN_SENSOR.pedLookaheadMetres) {
     const effPedGap = Math.max(0, obs.pedHazardGap - DRIVER_MLP.pedSafetyMargin);
     const pedStopV = effPedGap <= DRIVER_MLP.pedStopFloor ? 0 : Math.sqrt(2 * stopDecel * effPedGap);
-    throttle = Math.min(throttle, pedStopV / maxSpeed);
+    paceLimit = Math.min(paceLimit, pedStopV);
+    throttle = Math.min(throttle, paceLimit / maxSpeed);
     if (agent.speed > pedStopV + 0.25 || pedStopV <= 0.1) {
       throttle = 0;
       brake = Math.max(brake, clamp((agent.speed - pedStopV) / DRIVER_MLP.pedBrakeGainDivisor, DRIVER_MLP.minPedBrake, 1));
@@ -262,6 +269,7 @@ export function applyDriverSafetyShield(
   }
 
   return {
+    paceLimit,
     cmd: { throttle, brake, steer, gear: 1 },
     wantBypass,
     blocked,

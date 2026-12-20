@@ -1,3 +1,4 @@
+import { createController, initialController, validController, type ControllerMemory } from './lab-controller.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { sampleRoutePose } from './citizens.ts';
@@ -49,6 +50,7 @@ export interface Lesson {
 }
 
 export interface LabMemory {
+  controller: ControllerMemory;
   weights: number[];
   attempts: number[];
   passed: number;
@@ -64,7 +66,8 @@ export function readLabMemory(raw: string | null): LabMemory | null {
         !m.weights.every(w => Number.isFinite(w) && Math.abs(w) <= 8) ||
         !Array.isArray(m.attempts) || m.attempts.length !== LAB.profiles || !m.attempts.every(valid) ||
         !valid(m.passed) || !valid(m.contacts) || m.passed + m.contacts > m.attempts.reduce((sum, n) => sum + n, 0)) return null;
-    return m;
+    if (m.controller === undefined) m.controller = initialController();
+    return validController(m.controller) ? m : null;
   } catch { return null; }
 }
 
@@ -78,9 +81,11 @@ export function createDrivingLab(saved?: LabMemory | null) {
   const trials = new Map<number, Trial>();
   const history: Lesson[] = [];
   const memory: LabMemory = saved ?? {
+    controller: initialController(),
     weights: Array<number>(LAB.inputs * LAB.profiles).fill(0),
     attempts: Array<number>(LAB.profiles).fill(0), passed: 0, contacts: 0,
   };
+  const controller = createController(memory.controller);
   let learning = true;
   let interrupted = 0;
   let revision = 0;
@@ -103,7 +108,7 @@ export function createDrivingLab(saved?: LabMemory | null) {
     revision++;
   };
   return {
-    memory, history, trials: trials as ReadonlyMap<number, Trial>,
+    controller, memory, history, trials: trials as ReadonlyMap<number, Trial>,
     get learning() { return learning; },
     get revision() { return revision; },
     get interrupted() { return interrupted; },
@@ -114,6 +119,7 @@ export function createDrivingLab(saved?: LabMemory | null) {
       trials.clear();
     },
     reset() {
+      controller.reset();
       memory.weights.fill(0);
       memory.attempts.fill(0);
       memory.passed = memory.contacts = interrupted = history.length = 0;

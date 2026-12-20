@@ -52,7 +52,7 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
     const cmd = reverse
       ? { gear: -1 as const, steer: 0, brake: stop ? 1 : 0, throttle: stop ? 0 : safe / max }
       : { ...steering, brake: stop ? 1 : steering.brake, throttle: stop ? 0 : Math.min(steering.throttle, safe / max) };
-    return { cmd, wantBypass: side, emergencyStop: stop, blocked: stop, byPlayerOrDynamic: obs.byPlayerOrDynamic };
+    return { cmd, paceLimit: stop ? 0 : Math.min(safe, pace), shortLookahead: true, wantBypass: side, emergencyStop: stop, blocked: stop, byPlayerOrDynamic: obs.byPlayerOrDynamic };
   };
   if (a.pass && (a.shoveTimer > 0 || Math.abs(s - a.pass.end) > 40)) a.pass = undefined;
   if (a.pass && s >= a.pass.end) {

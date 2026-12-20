@@ -116,8 +116,11 @@ function stepActiveAgent(
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
     const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
 
+    const command = sim.lab && !isReserved
+      ? sim.lab.controller.drive(agent, route, obs, decision, desiredSpeed, dt, sim.lab.learning)
+      : decision.cmd;
     agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : decision.wantBypass, dt);
-    stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, decision.cmd);
+    stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, command);
 
     if (!isReserved && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
       agent.blockedSeconds += dt;

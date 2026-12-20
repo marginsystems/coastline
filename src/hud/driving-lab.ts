@@ -6,6 +6,7 @@ import type { GameMenu } from './game-menu.ts';
 
 const LAB = {
   key: 'coastline.drivingLab.v1',
+  checkpoint: 2,
   markerHeight: 2.4,
   reach: 70,
   updateInterval: 0.15,
@@ -33,7 +34,7 @@ export function loadDrivingLab(): DrivingLab {
 export function mountLabMenu(menu: GameMenu, lab: DrivingLab | undefined, disconnect: () => void): void {
   const section = node('section', 'lab-menu game-menu-section');
   const copy = node('span', 'lab-copy', lab
-    ? 'Block a moving commuter and hold still while they pass. Drivers share what they learn in this tab.'
+    ? 'Drivers share a steering and pedal network. Error tracks how far its predictions differ from the driving teacher. Hold still to test a pass.'
     : 'Train Malibu commuters by blocking their lane. Starts a local drive and leaves multiplayer.');
   const actions = node('div', 'lab-actions');
   const add = (label: string, run: () => void) => {
@@ -77,14 +78,25 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
   const panel = node('div', 'lab-panel');
   const title = node('strong', 'lab-title');
   const reading = node('div', 'lab-reading');
+  const controls = node('div', 'lab-controls');
+  const training = node('div', 'lab-stats');
   const stats = node('div', 'lab-stats');
   const last = node('div', 'lab-last');
   const trail = node('div', 'lab-trail');
   const pin = node('div', 'lab-pin');
-  panel.append(title, reading, stats, last, trail);
+  panel.append(title, reading, controls, training, stats, last, trail);
   root.append(panel, pin);
   let revision = -1, next = 0;
-  let stored = true;
+  let stored = true, saveAt = 0, savedSamples = -1;
+  const network = lab.memory.controller;
+  const save = () => {
+    try {
+      sessionStorage.setItem(LAB.key, JSON.stringify(lab.memory));
+      savedSamples = network.samples;
+      stored = true;
+    } catch { stored = false; }
+  };
+  window.addEventListener('pagehide', save);
   const point = new Vector3();
   return (sim: CitizenSim, x: number, z: number, elapsed: number, driving: boolean) => {
     let distance: number = LAB.reach;
@@ -112,13 +124,13 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       }
     }
     if (revision === lab.revision && elapsed < next) return;
+    if (revision !== lab.revision || (elapsed >= saveAt && savedSamples !== network.samples)) {
+      save();
+      saveAt = elapsed + LAB.checkpoint;
+    }
     next = elapsed + LAB.updateInterval;
     if (revision !== lab.revision) {
       revision = lab.revision;
-      try {
-        sessionStorage.setItem(LAB.key, JSON.stringify(lab.memory));
-        stored = true;
-      } catch { stored = false; }
       trail.replaceChildren(...lab.history.slice().reverse().map(item => {
         const mark = node('i', item.outcome === 'Passed' ? 'passed' : 'missed');
         mark.title = '#' + item.id + ' · ' + item.outcome;
@@ -131,8 +143,17 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       : '#' + focus.id + ' · ' + Math.round(distance) + ' m · ' + (trial
         ? 'Passing · ' + Math.abs(trial.choice.side).toFixed(2) + ' m · ' + Math.round(focus.speed * 3.6) + ' km/h'
         : focus.blockedSeconds > 0 ? 'Waiting for space' : 'Driving');
+    const live = focus && lab.controller.reading(focus);
+    controls.hidden = !live;
+    if (live) {
+      const { steer, throttle, brake, gear } = live.cmd;
+      controls.textContent = 'Steer ' + Math.round(steer * 180 / Math.PI) + '° · Gas ' + Math.round(throttle * 100) +
+        '% · Brake ' + Math.round(brake * 100) + '%' + (gear < 0 ? ' · R' : '') + (live.limited ? ' · Safety' : '');
+    }
+    training.textContent = network.samples.toLocaleString() + ' samples · Teacher error ' +
+      (network.samples ? (network.error * 100).toFixed(1) + '%' : '—');
     const updates = lab.updates;
-    stats.textContent = updates + (updates === 1 ? ' update · ' : ' updates · ') + lab.memory.passed + ' passed · ' +
+    stats.textContent = updates + (updates === 1 ? ' trial · ' : ' trials · ') + lab.memory.passed + ' passed · ' +
       lab.memory.contacts + (lab.memory.contacts === 1 ? ' contact' : ' contacts');
     const result = lab.history[0];
     last.textContent = result ? '#' + result.id + ' ' + result.outcome + ' in ' + result.seconds.toFixed(1) + 's · score ' +
