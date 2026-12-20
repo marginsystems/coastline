@@ -14,6 +14,7 @@ export const ACKERMANN = {
   maxYawRate: 6.5,
   shoveDuration: 1.45,
   shoveBrakeScale: 0.35,
+  coastThreshold: 0.55,
   shoveCoastDrag: 2.35,
 } as const;
 
@@ -40,6 +41,13 @@ export interface AckermannBody {
 }
 
 export const DEFAULT_GEOMETRY = { wheelbase: ACKERMANN.wheelbase, steerAngle: ACKERMANN.maxSteer } as const;
+
+export function coastAfterImpact(body: Pick<AckermannBody, 'vx' | 'vz' | 'yawRate'>, dt: number): void {
+  const coast = M.exp(-ACKERMANN.shoveCoastDrag * dt);
+  body.vx *= coast;
+  body.vz *= coast;
+  body.yawRate *= M.exp(-ACKERMANN.shoveYawDamp * dt);
+}
 
 export function integrateAckermannBody(
   body: AckermannBody,
@@ -74,11 +82,8 @@ export function integrateAckermannBody(
   body.shoveTimer = Math.max(0, body.shoveTimer - dt);
   const shoveBlend = clamp(body.shoveTimer / ACKERMANN.shoveDuration, 0, 1);
 
-  if (shoveBlend > 0.55) {
-    const coast = M.exp(-ACKERMANN.shoveCoastDrag * dt);
-    body.vx *= coast;
-    body.vz *= coast;
-    body.yawRate *= M.exp(-ACKERMANN.shoveYawDamp * dt);
+  if (shoveBlend > ACKERMANN.coastThreshold) {
+    coastAfterImpact(body, dt);
     body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
     body.braking = true;
     const nfx = M.sin(body.yaw);

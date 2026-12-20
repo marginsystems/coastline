@@ -101,11 +101,7 @@ test('resolveCitizenToCitizenContacts separates overlapping NPC sedans and trans
     id: 2, inVehicle: true, wrecked: false, x: 0, z: 13.8, yaw: 0, vx: 0, vz: 0, speed: 0, yawRate: 0, shoveTimer: 0, braking: false,
   };
   const map = new Map<number, CitizenContactBody>([[1, a], [2, b]]);
-  const grid = buildVehicleSpatialGrid(new Map([
-    [1, { id: 1, x: a.x, z: a.z, yaw: a.yaw, speed: a.speed, inVehicle: true, wrecked: false, blockedSeconds: 0 }],
-    [2, { id: 2, x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, inVehicle: true, wrecked: false, blockedSeconds: 0 }],
-  ]));
-  resolveCitizenToCitizenContacts(map, grid);
+  resolveCitizenToCitizenContacts(map);
   const spec = VEHICLES.sedan;
   const rem = obbOverlap(a.x, a.z, a.yaw, spec.halfWidth, spec.halfLength, b.x, b.z, b.yaw, spec.halfWidth, spec.halfLength);
   assert.equal(rem, null);
@@ -275,4 +271,35 @@ test('an interrupted curb reverse retries its approach after timing out without 
     }
   }
   assert.ok(retried);
+});
+
+function stopped(id: number, x: number, z: number): CitizenContactBody {
+  return { id, inVehicle: true, wrecked: false, x, z, yaw: 0, vx: 0, vz: 0, speed: 0, yawRate: 0, shoveTimer: 0, braking: true };
+}
+
+test('a shove travels through a bumper queue in one tick regardless of ID or insertion order', () => {
+  const length = VEHICLES.sedan.halfLength * 2;
+  for (const reverse of [true, false]) {
+    const first = stopped(reverse ? 4 : 1, 0, 0);
+    const cars = [first, stopped(reverse ? 3 : 2, 0, length), stopped(reverse ? 2 : 3, 0, length * 2), stopped(reverse ? 1 : 4, 0, length * 3)];
+    const active = new Map((reverse ? cars.slice().reverse() : cars).map(c => [c.id, c]));
+    applyCitizenImpulseToBody(first, 0, 24, 0, 0, 0.8);
+    resolveCitizenToCitizenContacts(active);
+    assert.ok(cars.every(c => c.vz > 1 && c.shoveTimer > 0));
+    assert.ok(Math.abs(cars.reduce((sum, c) => sum + c.vz, 0) - 24) < 1e-6);
+    let last = -Infinity;
+    for (const c of cars) {
+      assert.ok(c.z - last >= length - 0.002);
+      last = c.z;
+    }
+  }
+});
+
+test('a sideways impact cannot cross a stopped sedan between samples', () => {
+  const a = stopped(2, -2.1, 0), b = stopped(1, 0, 0);
+  const starts = new Map([[2, { x: a.x, z: a.z }]]);
+  applyCitizenImpulseToBody(a, 34, 0, 0);
+  a.x += a.vx * 0.15;
+  resolveCitizenToCitizenContacts(new Map([[2, a], [1, b]]), starts, 0.15);
+  assert.ok(b.vx > 10 && b.x - a.x >= 2 * VEHICLES.sedan.halfWidth - 0.002);
 });

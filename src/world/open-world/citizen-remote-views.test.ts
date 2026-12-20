@@ -87,3 +87,63 @@ test('a delayed citizen packet cannot coast through a queue for a full second', 
   const car = remotes.get(3);
   assert.ok(car && car.z > 0.5 && car.z <= 1.31);
 });
+
+test('buffered traffic shares local knockback through a queue without moving unrelated cars', () => {
+  const remotes = new Map<number, RemoteCitizenRender>();
+  const ids = new Set([1, 2, 3, 4, 5]);
+  const z = (id: number) => (3 - id) * 4.92;
+  const snapshot = (id: number, time: number) => upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, {
+    id, phase: 'driving-to-work', x: id > 3 ? 30 : 0, z: id > 3 ? 0 : z(id), yaw: 0, speed: 0, paint: 0,
+    moodTag: 'calm', energy: 90, stress: 10, aggression: 10, inVehicle: true,
+    braking: true, wrecked: false, walking: false, delayMinutes: 0, vx: 0, vz: 0, steer: 0, yawRate: 0,
+  }, time);
+  for (const id of ids) snapshot(id, 0);
+  const playback = (id: number) => ({ x: id > 3 ? 30 : 0, z: id > 3 ? 0 : z(id) - 2, yaw: 0, speed: 0, steer: 0 });
+  stepRemoteCitizenRenders(remotes, ids, 3, 0.01, 0.01, undefined, playback);
+  applyRemoteCitizenVehicleImpulse(remotes, 3, 0, 24, 0);
+  for (let frame = 1; frame <= 5; frame++) {
+    stepRemoteCitizenRenders(remotes, ids, 3, frame / 18, 1 / 18, undefined, playback);
+    const a = remotes.get(3), b = remotes.get(2), c = remotes.get(1);
+    assert.ok(a && b && c && b.z - a.z >= 4.918 && c.z - b.z >= 4.918 && c.vz > 1);
+    assert.equal(remotes.get(4)?.vehicle.localImpulseGrace, 0);
+    assert.equal(remotes.get(5)?.z, 0);
+    for (const id of ids) snapshot(id, frame / 18);
+  }
+  for (let frame = 6; frame <= 16; frame++) stepRemoteCitizenRenders(remotes, ids, 3, frame / 18, 1 / 18, undefined, playback);
+  for (const r of remotes.values()) assert.equal(r.vehicle.localImpulseGrace, 0);
+});
+
+test('a wreck can slide after a secondary impact without displaying driving speed', () => {
+  const remotes = new Map<number, RemoteCitizenRender>();
+  const ids = new Set([1, 2]);
+  for (const id of ids) upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, {
+    id, phase: 'driving-to-work', x: 0, z: id * 4.92, yaw: 0, speed: 0, paint: 0,
+    moodTag: 'calm', energy: 90, stress: 10, aggression: 10, inVehicle: true,
+    braking: true, wrecked: id === 2, walking: false, delayMinutes: 0, vx: 0, vz: 0, steer: 0, yawRate: 0,
+  }, 0);
+  applyRemoteCitizenVehicleImpulse(remotes, 1, 0, 20, 0);
+  stepRemoteCitizenRenders(remotes, ids, 3, 0.05, 0.05);
+  const wreck = remotes.get(2);
+  assert.ok(wreck && wreck.vz > 0 && wreck.vehicle.speed > 0);
+  assert.equal(wreck.renderSpeed, 0);
+  assert.equal(wreck.speed, 0);
+});
+
+test('the last partial prediction frame transfers momentum before resuming playback', () => {
+  const remotes = new Map<number, RemoteCitizenRender>();
+  const ids = new Set([1, 2]);
+  for (const id of ids) upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, {
+    id, phase: 'driving-to-work', x: 0, z: id * 4.92, yaw: 0, speed: 0, paint: 0,
+    moodTag: 'calm', energy: 90, stress: 10, aggression: 10, inVehicle: true,
+    braking: true, wrecked: false, walking: false, delayMinutes: 0, vx: 0, vz: 0, steer: 0, yawRate: 0,
+  }, 0);
+  applyRemoteCitizenVehicleImpulse(remotes, 1, 0, 20, 0);
+  const striking = remotes.get(1);
+  assert.ok(striking);
+  striking.vehicle.localImpulseGrace = 0.03;
+  stepRemoteCitizenRenders(remotes, ids, 3, 0.05, 0.05, undefined, id => ({ x: 0, z: id * 4.92, yaw: 0, speed: 0, steer: 0 }));
+  const struck = remotes.get(2);
+  assert.ok(struck && struck.vz > 0 && struck.z - striking.z >= 4.918);
+  assert.equal(struck.vehicle.localImpulseGrace, 0);
+  assert.equal(striking.vehicle.localImpulseGrace, 0);
+});

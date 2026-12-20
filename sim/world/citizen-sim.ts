@@ -360,7 +360,9 @@ export function stepCitizens(
   sim.lab?.commands.clear();
   const stops = sim.lab?.direct ? new Set<number>() : junctionStops(world, sim.active.values());
   const toDemote: number[] = [];
+  const starts = new Map<number, { x: number; z: number }>();
   for (const agent of sim.active.values()) {
+    if (agent.inVehicle) starts.set(agent.id, { x: agent.x, z: agent.z });
     motion.beginAgent?.(agent.id);
     const users = agent.inVehicle ? lookup(agent.x, agent.z, TRAFFIC_PLAN.range) : obstacles;
     const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
@@ -379,7 +381,7 @@ export function stepCitizens(
       agent.unobservedSeconds = 0;
     }
   }
-  resolveCitizenToCitizenContacts(sim.active, buildVehicleSpatialGrid(sim.active));
+  resolveCitizenToCitizenContacts(sim.active, starts, dt);
   if (!sim.lab?.direct) sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
 
   for (const id of toDemote) {

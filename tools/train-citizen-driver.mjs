@@ -768,7 +768,7 @@ function runScenario(scenario, world, mode, weights, daggerOut = null) {
         }
       }
     }
-    resolveCitizenToCitizenContacts(active, vGrid);
+    resolveCitizenToCitizenContacts(active);
   }
 
   let progress = 0;

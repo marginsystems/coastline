@@ -9,6 +9,9 @@ import { clamp, dampAngle } from '../../../sim/math.ts';
 import {
   CITIZEN_DRIVE,
   reconcilePredictiveCitizenVehicle,
+  resolveCitizenToCitizenContacts,
+  type CitizenContactBody,
+  type ContactStart,
   stepPredictiveCitizenVehicle,
   type PredictiveVehicleState,
 } from '../../../sim/world/citizen-drive.ts';
@@ -313,8 +316,10 @@ export function applyRemoteCitizenVehicleImpulse(
   const r = remotes.get(citizenId);
   if (!r || !r.inVehicle) return false;
   const v = r.vehicle;
-  v.simX += pushX;
-  v.simZ += pushZ;
+  v.simX = r.x + pushX;
+  v.simZ = r.z + pushZ;
+  v.simYaw = r.yaw;
+  v.errX = v.errZ = v.errYaw = 0;
   let nvx = v.vx + dvx;
   let nvz = v.vz + dvz;
   const mag = Math.hypot(nvx, nvz);
@@ -328,15 +333,14 @@ export function applyRemoteCitizenVehicleImpulse(
   v.speed = Math.min(mag, CITIZEN_DRIVE.maxPushSpeed);
   v.yawRate = clamp(v.yawRate + dyawRate, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
   v.shoveTimer = Math.max(v.shoveTimer, CITIZEN_DRIVE.shoveDuration);
-  v.localImpulseGrace = 0.65;
+  v.localImpulseGrace = CITIZEN_DRIVE.predictionGrace;
   v.braking = true;
   r.x = v.simX + v.errX;
   r.z = v.simZ + v.errZ;
   r.vx = v.vx;
   r.vz = v.vz;
   r.yawRate = v.yawRate;
-  r.speed = v.speed;
-  r.renderSpeed = v.speed;
+  r.speed = r.renderSpeed = r.wrecked ? 0 : v.speed;
   r.braking = true;
   return true;
 }
@@ -472,6 +476,13 @@ export function stepRemoteCitizenRenders(
   trafficView?: TrafficPlayback,
 ): void {
   const nowMs = elapsed * 1000;
+  const connected = new Map<number, number>();
+  for (const r of remotes.values()) {
+    if (r.inVehicle && r.vehicle.localImpulseGrace > 0 && elapsed - r.lastSeenElapsed <= staleSeconds) {
+      connected.set(r.id, Math.max(0, r.vehicle.localImpulseGrace - dt));
+    }
+  }
+  const starts = connected.size > 0 ? new Map<number, ContactStart>() : undefined;
   for (const [id, r] of remotes) {
     if (elapsed - r.lastSeenElapsed > staleSeconds) {
       remotes.delete(id);
@@ -479,10 +490,11 @@ export function stepRemoteCitizenRenders(
       continue;
     }
     if (r.inVehicle) {
+      starts?.set(id, { x: r.x, z: r.z });
       const age = Math.max(0, elapsed - r.lastSeenElapsed);
       const predict = r.vehicle.localImpulseGrace > 0 ? dt : clamp(RESPONSE.extrapolate + dt - age, 0, dt);
       const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict);
-      const out = trafficView && r.vehicle.localImpulseGrace <= 0 && (trafficView.buffered || age < RESPONSE.stale)
+      const out = trafficView && !connected.has(id) && (trafficView.buffered || age < RESPONSE.stale)
         ? trafficView(id, { ...predicted, steer: r.vehicle.steer }) : predicted;
       r.x = out.x;
       r.z = out.z;
@@ -588,5 +600,34 @@ export function stepRemoteCitizenRenders(
     r.vz = out.vz;
     r.renderSpeed = r.wrecked ? 0 : Math.hypot(out.vx, out.vz);
     if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
+  }
+  if (starts) propagateRemoteContacts(remotes, starts, dt, connected);
+}
+
+function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, starts: Map<number, ContactStart>, dt: number, connected: Map<number, number>) {
+  const bodies = new Map<number, CitizenContactBody>();
+  for (const r of remotes.values()) {
+    if (!r.inVehicle) continue;
+    bodies.set(r.id, {
+      id: r.id, x: r.x, z: r.z, yaw: r.yaw, vx: r.vx, vz: r.vz, speed: r.renderSpeed,
+      yawRate: r.yawRate, shoveTimer: r.vehicle.shoveTimer, braking: r.braking, inVehicle: true, wrecked: r.wrecked,
+    });
+  }
+  resolveCitizenToCitizenContacts(bodies, starts, dt, connected);
+  for (const [id, remaining] of connected) {
+    const r = remotes.get(id), b = bodies.get(id);
+    if (!r || !b) continue;
+    const v = r.vehicle;
+    v.localImpulseGrace = remaining;
+    v.simX = r.x = b.x;
+    v.simZ = r.z = b.z;
+    v.simYaw = b.yaw;
+    v.errX = v.errZ = v.errYaw = 0;
+    v.vx = r.vx = b.vx;
+    v.vz = r.vz = b.vz;
+    v.yawRate = r.yawRate = b.yawRate;
+    v.shoveTimer = b.shoveTimer;
+    v.speed = Math.hypot(b.vx, b.vz);
+    r.speed = r.renderSpeed = r.wrecked ? 0 : v.speed;
   }
 }
