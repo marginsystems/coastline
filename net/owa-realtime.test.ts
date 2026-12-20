@@ -310,7 +310,7 @@ test('connectOwaRealtime syncs optional loadout and vehicle class in profile upd
       v: OWA_RT.version,
       ticket: 'tok-1',
       world: OWA_RT.world,
-      profile: { paint: 'sunset', layout: 'lamp4', l: initialLoadout, pursuit: '1' },
+      profile: { paint: 'sunset', layout: 'lamp4', l: initialLoadout, pursuit: '1', motion: '1' },
     });
 
     sock.emit('message', {

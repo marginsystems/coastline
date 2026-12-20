@@ -351,6 +351,7 @@ export function upsertRemoteCitizenRender(
   elapsed: number,
   world?: World,
   takenCitizenIds?: ReadonlySet<number>,
+  serverTimeMs = 0,
 ): void {
   const existing = remotes.get(snap.id);
   const recvTimeMs = elapsed * 1000;
@@ -366,7 +367,7 @@ export function upsertRemoteCitizenRender(
   if (!existing) {
     const sample: RemoteInterpSample = {
       x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
-      seq: 1, serverTimeMs: 0, recvTimeMs,
+      seq: 1, serverTimeMs, recvTimeMs,
     };
     remotes.set(snap.id, {
       id: snap.id,
@@ -408,12 +409,13 @@ export function upsertRemoteCitizenRender(
     });
     return;
   }
-  const snapDt = Math.max(0.02, elapsed - existing.lastSeenElapsed);
+  const snapDt = Math.max(0.02, serverTimeMs > 0 && existing.sample.serverTimeMs > 0
+    ? (serverTimeMs - existing.sample.serverTimeMs) / 1000 : elapsed - existing.lastSeenElapsed);
   const nextSeq = existing.seq + 1;
   existing.seq = nextSeq;
   existing.sample = {
     x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
-    seq: nextSeq, serverTimeMs: 0, recvTimeMs,
+    seq: nextSeq, serverTimeMs, recvTimeMs,
   };
   if (snap.inVehicle) {
     if (existing.inVehicle) {
@@ -480,7 +482,7 @@ export function stepRemoteCitizenRenders(
       const age = Math.max(0, elapsed - r.lastSeenElapsed);
       const predict = r.vehicle.localImpulseGrace > 0 ? dt : clamp(RESPONSE.extrapolate + dt - age, 0, dt);
       const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict);
-      const out = trafficView && r.vehicle.localImpulseGrace <= 0 && age < RESPONSE.stale
+      const out = trafficView && r.vehicle.localImpulseGrace <= 0 && (trafficView.buffered || age < RESPONSE.stale)
         ? trafficView(id, { ...predicted, steer: r.vehicle.steer }) : predicted;
       r.x = out.x;
       r.z = out.z;
@@ -534,7 +536,22 @@ export function stepRemoteCitizenRenders(
       r.panicStressBonus = Math.max(0, r.panicStressBonus - dt * 1.2);
       r.panicAggressionBonus = Math.max(0, r.panicAggressionBonus - dt * 0.8);
     }
-    const out = stepRemoteInterp(r.track, r.sample, nowMs, dt, 0);
+    const out = { ...stepRemoteInterp(r.track, r.sample, nowMs, dt, 0) };
+    if (trafficView?.buffered) {
+      const pose = trafficView(id, { x: out.x, z: out.z, yaw: out.yaw, speed: r.speed, steer: 0 });
+      out.x = pose.x;
+      out.z = pose.z;
+      out.yaw = pose.yaw;
+      out.vx = Math.sin(pose.yaw) * pose.speed;
+      out.vz = Math.cos(pose.yaw) * pose.speed;
+      if (world && r.walking && !isIndoorPhase(r.phase)) {
+        const push = pushOutOfBlocks(world, out.x, out.z, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        if (push) {
+          out.x += push.x;
+          out.z += push.z;
+        }
+      }
+    }
     if (r.panicReturning && !r.wrecked && !isIndoorPhase(r.phase) && r.phase !== 'sleeping') {
       const toX = out.x - r.x;
       const toZ = out.z - r.z;

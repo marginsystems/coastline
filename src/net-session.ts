@@ -1,3 +1,5 @@
+import { createWorldPlayback, type WorldPlayback } from '../net/world-playback.ts';
+import { playbackMonitor } from './playback-monitor.ts';
 import type { InputFrame } from '../sim/input.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { createPlayerState, type PlayerState } from '../sim/player.ts';
@@ -172,6 +174,8 @@ export interface RemoteActorView {
 export type RemoteEventHandler = (fromId: string, fromName: string, event: OwaGameEvent) => void;
 
 export interface NetSession {
+  readonly city?: WorldPlayback;
+  advanceCity?(now: number): void;
   readonly state: ConnectionState;
   readonly onlineCount: number;
   readonly statusLabel: string;
@@ -222,8 +226,11 @@ export function createNetSession(
   const tracks = new Map<string, RemoteInterpTrack>();
   const eventHandlers: RemoteEventHandler[] = [];
   const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
+  const city = createWorldPlayback();
+  const monitor = playbackMonitor(city);
   const citizenHandlers: ((packet: OwaCitizensPacket) => void)[] = [];
 
+  const deliverCity = (packet: OwaCitizensPacket) => { for (const h of citizenHandlers) h(packet); };
   const labelFor = (): string => {
     if (state === 'connecting') return resuming ? NET_STATUS.reconnecting : NET_STATUS.connecting;
     if (state === 'online') {
@@ -237,6 +244,7 @@ export function createNetSession(
   };
 
   const dropLink = (preserveRemotes = false): void => {
+    city.clear();
     connectSeq++;
     window.clearTimeout(retryTimer);
     client?.close();
@@ -381,7 +389,7 @@ export function createNetSession(
       },
       onCitizens(packet) {
         if (seq !== connectSeq || owaClient !== created) return;
-        for (const h of citizenHandlers) h(packet);
+        if (!city.push(packet, performance.now(), deliverCity)) deliverCity(packet);
       },
     }, layout, lastLoadout, lastVehicleKind);
     owaClient = created;
@@ -499,6 +507,11 @@ export function createNetSession(
   };
 
   return {
+    city,
+    advanceCity(now) {
+      monitor?.(now, owaClient?.rttMs ?? 0);
+      city.advance(now, deliverCity);
+    },
     get state() { return state; },
     get onlineCount() { return onlineHumans; },
     get statusLabel() { return labelFor(); },

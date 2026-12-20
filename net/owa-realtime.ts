@@ -633,7 +633,7 @@ export function connectOwaRealtime(
       v: OWA_RT.version,
       ticket: session.ticket,
       world: OWA_RT.world,
-      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1' },
+      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1', motion: '1' },
     });
   });
 

@@ -127,7 +127,7 @@ export interface CitizenActivity {
   readonly activeCount: number;
   setOnline(online: boolean): void;
   setDaylight(day: number): void;
-  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number): void;
+  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number): void;
   isLotCarParked(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
@@ -394,7 +394,7 @@ export function buildCitizenActivity(
     setDaylight(day) {
       fleet?.setDaylight(day);
     },
-    applyServerSnapshot(minute, tuples, elapsed) {
+    applyServerSnapshot(minute, tuples, elapsed, simMs) {
       remoteMinute = minute;
       hasRemoteMinute = true;
       presentIds.clear();
@@ -403,7 +403,7 @@ export function buildCitizenActivity(
         const snap = decodeCitizenSnapshot(tuple);
         if (!snap) continue;
         presentIds.add(snap.id);
-        upsertRemoteCitizenRender(remotes, knownWrecked, evictedDrivers, sim.registry, evCfg, snap, elapsed, world, takenCitizenIds);
+        upsertRemoteCitizenRender(remotes, knownWrecked, evictedDrivers, sim.registry, evCfg, snap, elapsed, world, takenCitizenIds, simMs);
         if (snap.inVehicle) remoteVehicleIds.add(snap.id);
       }
       for (const id of remotes.keys()) {

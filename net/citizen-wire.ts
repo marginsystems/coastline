@@ -1,3 +1,4 @@
+import { unpackRows } from './city-codec.ts';
 import { CITIZEN_SYNC } from '../sim/world/citizen-sync.ts';
 import type { WorldClockAnchor } from '../sim/world/world-clock.ts';
 
@@ -32,6 +33,11 @@ export interface OwaCitizenHorn {
 }
 
 export interface OwaCitizensPacket {
+  readonly tick?: number;
+  readonly simMs?: number;
+  readonly keyframe?: boolean;
+  readonly removals?: readonly number[];
+  readonly intent?: readonly (readonly number[])[];
   readonly ambulances?: readonly (readonly number[])[];
   readonly police?: unknown;
   readonly minute: number;
@@ -72,10 +78,13 @@ const round2 = (v: number): number => Math.round(v * 100) / 100;
 
 export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
   if (!isRec(raw) || !isNum(raw['minute']) || !Array.isArray(raw['list'])) return null;
+  const source = raw['packed'] === undefined ? raw['list'] :
+    raw['list'].length === 0 && raw['tick'] !== undefined ? unpackRows(raw['packed']) : null;
+  if (!source) return null;
   const list: number[][] = [];
-  const scanLimit = Math.min(raw['list'].length, CITIZEN_SYNC.maxSnapCount * 4);
+  const scanLimit = Math.min(source.length, CITIZEN_SYNC.maxSnapCount * 4);
   for (let rowIdx = 0; rowIdx < scanLimit && list.length < CITIZEN_SYNC.maxSnapCount; rowIdx++) {
-    const row = raw['list'][rowIdx];
+    const row = source[rowIdx];
     if (!Array.isArray(row) || row.length < CITIZEN_WIRE.tupleLength) continue;
     const nums: number[] = [];
     let valid = true;
@@ -144,7 +153,19 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
       ambulances.push(row);
     }
   }
+  const { tick, simMs, keyframe, removals, intent } = raw;
+  const validId = (id: unknown): id is number => isNum(id) && Number.isSafeInteger(id) && id >= 0;
+  if (tick !== undefined || simMs !== undefined || keyframe !== undefined || removals !== undefined || intent !== undefined) {
+    if (!validId(tick) || !validId(simMs) || typeof keyframe !== 'boolean' || list.length !== source.length ||
+      list.some(r => !validId(r[0])) || new Set(list.map(r => r[0])).size !== list.length) return null;
+    if (removals !== undefined && (!Array.isArray(removals) || removals.length > CITIZEN_SYNC.maxSnapCount || !removals.every(validId))) return null;
+    if (intent !== undefined && (!Array.isArray(intent) || intent.length > CITIZEN_SYNC.maxSnapCount ||
+      !intent.every(r => Array.isArray(r) && r.length === 4 && validId(r[0]) && r.every(isNum) &&
+        Math.abs(r[1] ?? Infinity) <= CITIZEN_WIRE.maxCoord && Math.abs(r[2] ?? Infinity) <= CITIZEN_WIRE.maxCoord))) return null;
+  }
   return {
+    ...(validId(tick) && validId(simMs) && typeof keyframe === 'boolean' ? { tick, simMs, keyframe,
+      ...(Array.isArray(removals) ? { removals } : {}), ...(Array.isArray(intent) ? { intent } : {}) } : {}),
     minute: raw['minute'],
     ...(ambulances.length ? { ambulances } : {}),
     ...(raw['police'] ? { police: raw['police'] } : {}),

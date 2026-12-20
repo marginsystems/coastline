@@ -125,6 +125,7 @@ export function buildTownActivity(
         car.x = pose.x;
         car.z = pose.z;
         car.yaw = pose.yaw;
+        car.speed = pose.speed;
       });
       drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {

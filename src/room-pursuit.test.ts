@@ -135,3 +135,29 @@ test('local impacts wait for their exact displayed tick and survive packet burst
   step(0.2, car, []);
   assert.equal(car.car.vx, vx - 4);
 });
+
+test('buffered pursuit plays an impact only once on the same clock as citizen and ambulance motion', async () => {
+  const { createWorldPlayback } = await import('../net/world-playback.ts');
+  const city = createWorldPlayback();
+  const sim = createCoastlineSim({ seed: 42 });
+  const mode = sim.primaryHuman().player.mode;
+  assert.ok(mode.kind === 'driving');
+  const car = sim.vehicles.find(v => v.id === mode.vehicleId);
+  assert.ok(car);
+  let receive: Parameters<NetSession['onCitizens']>[0] = () => assert.fail();
+  const step = createRoomPursuit(sim, { city, state: 'online', onCitizens(h) { receive = h; }, sendEvent: () => true });
+  const initial = car.car.vx;
+  for (let i = 0; i < 4; i++) {
+    city.push({ tick: i, simMs: i * 50, keyframe: true, minute: 0,
+      list: [[1, 3, 0, i / 2, 0, 10, 1, 0, 0, 0, 0, 1]], ambulances: [[0, 2, i / 2, 0, 10, 0, 1, 1]],
+      police: { ...update, sequence: i + 1, cops: [[1, 'chase', 4, i / 2, 0, 10, 0, 0, 3, 0]], impulse: i === 2 ? update.impulse : [0, 0, 0, 0, 0] } }, i * 50);
+  }
+  city.advance(185, receive);
+  step(1 / 18, car, []);
+  assert.equal(car.car.vx, initial);
+  assert.equal(sim.police.cops[0]?.z, city.pose(-1, { x: 0, z: 0, yaw: 0, speed: 0, steer: 0 }).z);
+  city.advance(240, receive);
+  step(1 / 18, car, []);
+  step(1 / 18, car, []);
+  assert.equal(car.car.vx, initial - 2);
+});

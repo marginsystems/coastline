@@ -188,7 +188,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   net.onCitizens((packet) => {
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
-    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
+    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs);
     syncBridgeColliders();
     if (packet.doors && onServerDoor) {
       for (const door of packet.doors) onServerDoor(door);

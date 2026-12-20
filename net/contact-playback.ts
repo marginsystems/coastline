@@ -10,7 +10,7 @@ export interface ContactPose {
   x: number; z: number; yaw: number; speed: number; steer: number;
 }
 
-export type TrafficPlayback = (id: number, pose: ContactPose) => ContactPose;
+export type TrafficPlayback = ((id: number, pose: ContactPose) => ContactPose) & { buffered?: boolean };
 
 export type DriverPose = Pick<ContactPose, 'x' | 'z' | 'yaw'>;
 

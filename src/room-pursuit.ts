@@ -139,18 +139,27 @@ export function readPursuit(raw: unknown) {
   };
 }
 
-export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'state' | 'onCitizens' | 'sendEvent'>) {
+export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'state' | 'onCitizens' | 'sendEvent' | 'city'>) {
   const police = sim.police;
   const units = new Map<number, Cop>();
   type Frame = NonNullable<ReturnType<typeof readPursuit>> & { traffic: Map<number, ContactPose> };
   const playback = createContactPlayback<Frame>();
   const contacts: { sequence: number; vehicle: CoastlineSim['vehicles'][number]; frame: Frame }[] = [];
+  let current: Frame | undefined;
   let sequence = -1;
+  let epoch = net.city?.epoch;
+  let sequenceOffset = 0;
   const pending: Frame[] = [];
   net.onCitizens((packet) => {
     const update = readPursuit(packet.police);
-    if (update && update.sequence > sequence) {
-      sequence = update.sequence;
+    if (update && epoch !== net.city?.epoch) {
+      epoch = net.city?.epoch;
+      sequenceOffset = Math.max(0, sequence + 1 - update.sequence);
+      playback.clear();
+      current = undefined;
+    }
+    if (update && update.sequence + sequenceOffset > sequence) {
+      sequence = update.sequence + sequenceOffset;
       const traffic = new Map<number, ContactPose>();
       for (const row of packet.list) {
         const citizen = decodeCitizenSnapshot(row);
@@ -160,13 +169,15 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
         if (index === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
         traffic.set(-1 - index, { x, z, yaw, speed, steer: 0 });
       }
-      pending.push({ ...update, traffic });
+      pending.push({ ...update, traffic, sequence });
     }
   });
   return (dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
     if (net.state !== 'online' || sim.mode !== 'freeroam') {
       if (sequence >= 0) {
+        current = undefined;
         sequence = -1;
+        sequenceOffset = 0;
         units.clear();
         playback.clear();
         pending.length = contacts.length = 0;
@@ -182,7 +193,8 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       if (update.tactics) Object.assign(police.tactics, update.tactics);
       else if (police.heat.level) Object.assign(police.tactics, createPursuitTactics());
       Object.assign(police.heat, update.heat);
-      playback.push(update);
+      current = update;
+      if (!net.city?.active) playback.push(update);
 
       const primary = sim.primaryHuman();
       const v = primary.player.mode.kind === 'driving' && primary.player.mode.vehicleId === driven?.id ? driven : null;
@@ -198,7 +210,10 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       applyPoliceEvents(update.events, primary, v, sim.world, events);
     }
     if (!police.report) return;
-    const pair = playback.step(dt, contacts[0]?.sequence);
+    const future = net.city?.active ? readPursuit(net.city.nextPolice) : null;
+    const pair = net.city?.active && current
+      ? { left: current, right: future && future.sequence + sequenceOffset > current.sequence ? { ...future, traffic: current.traffic } : current, t: net.city.fraction }
+      : playback.step(dt, contacts[0]?.sequence);
     const road = sim.world.malibu.roads[0];
     if (!pair || !road) return;
     const { left, right, t } = pair;
