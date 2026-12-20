@@ -26,3 +26,19 @@
 }
 .lab-controls { color: #80ffd0; font-size: 12px; margin-bottom: 5px; }
 .lab-reward { color: #ffda85; font-size: 12px; }
+
+.driver-caption {
+  position: absolute;
+  bottom: 17%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 76vw;
+  width: max-content;
+  padding: 0.5em 0.95em;
+  background: rgb(7 13 23 / 84%);
+  color: white;
+  font: 600 clamp(14px, 1vw, 20px)/1.35 system-ui, sans-serif;
+  border-radius: 0.55em;
+  pointer-events: none;
+  text-align: center;
+}

@@ -15,7 +15,8 @@ const RL = {
   decay: 0.66,
   criticRate: 0.045,
   actorRate: 0.014,
-  pathRate: 0.65,
+  successfulPathImitationRate: 1,
+  failedPathRate: 0.65,
   noise: 0.38,
   limit: 2,
   averageRate: 0.025,
@@ -150,7 +151,7 @@ export function createRewards(m: RewardMemory) {
       action.forEach((target, k) => {
         const start = (index * RL.outputs + k) * RL.pathInputs;
         const delta = clamp(target - dot(m.path, features, start), -1, 1);
-        features.forEach((f, j) => update(m.path, start + j, RL.pathRate * credit * delta * f / norm));
+        features.forEach((f, j) => update(m.path, start + j, (credit > 0 ? RL.successfulPathImitationRate : RL.failedPathRate * credit) * delta * f / norm));
       });
     },
   };

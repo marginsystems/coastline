@@ -125,3 +125,13 @@ For player roadblocks the lab samples continuous entry and passing offsets and a
 In Settings, **Pause learning** runs the current policy without exploration or updates. **Repeat drive** restarts the commute with the learned weights and totals saved for this tab. **Reset learning** clears them after confirmation. **Leave AI Lab** returns to normal play. Parking maneuvers, police, emergency drivers and online traffic keep their normal controllers.
 
 Run `npm run test:traffic` to check the in-game commute, interruption and collision feedback, model storage and multiplayer isolation. The frozen replay compares applied commands from fresh and trained networks on identical observations with the roadblock moved five metres.
+
+### Training and checking traffic interactions
+
+The live driver uses the existing 24-input controller plus four learned decisions in `traffic-network.ts`. Each new network has four inputs and two 16-unit ReLU layers. The inputs describe junction approaches, a car's intended parking space, traffic around a stopped vehicle, or space to resume moving. The game still supplies routes, checks candidate paths, protects pedestrians and integrates the car physics. The online server runs frozen weights. AI Lab keeps its own local learning state.
+
+Run `uv run --python 3.12 --with torch==2.16.0 python tools/train-traffic.py` from the repository root to regenerate `sim/world/traffic-weights.ts`. The trainer uses a fixed seed and CPU. Each network imitates 120,000 synthetic examples labeled by the offline teacher and reports classification errors on 30,000 separate examples. Measure game outcomes separately since reproducing the teacher's answers can also reproduce its mistakes.
+
+Run `npm run test:traffic` for isolated blockers, queues, oncoming traffic, parking and the AI Lab. Run `npm run test:commute` for a stationary player on Surfrider Street from Monday 07:10 through Tuesday 02:10 at 20 simulation steps per second. Use `npm run test:commute -- --zero-weights` for the same replay with just the four interaction networks zeroed. This leaves routing, the base controller and collision checks active. Waits are sampled once per second in a 240 m section. Contact pairs count distinct moving-simulation vehicles or the player whose boxes overlap before collision resolution, excluding parked props. The number of drivers seen can vary because upstream decisions affect who reaches the street.
+
+In the local AI Lab, a completed pass uses a full normalized imitation step to retain the demonstrated path. Its graded reward still ranks the example and updates the choice score. Failed attempts scale the path correction by prediction confidence.

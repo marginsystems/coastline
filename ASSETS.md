@@ -149,6 +149,15 @@ Checked automatically by `test/assets.test.ts`.
 | `public/audio/combo-up.ogg` | `powerUp2.mp3` from [63 Digital sound effects](https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc) by Kenney | level matched | CC0 1.0 |
 | `public/audio/drift-fail.ogg` | `error_004.ogg` from [Interface Sounds](https://opengameart.org/content/interface-sounds) by Kenney | level matched | CC0 1.0 |
 | `public/audio/horn.ogg` | `Car_Horn.ogg` from [Car Sound Effects Pack (Low Quality)](https://opengameart.org/content/car-sound-effects-pack-low-quality) by ggbotnet | level matched | CC0 1.0 |
+| `public/audio/horn-double.ogg` | `Car_Horn.ogg` from [Car Sound Effects Pack (Low Quality)](https://opengameart.org/content/car-sound-effects-pack-low-quality) by ggbotnet | shortened, repitched and doubled | CC0 1.0 |
+| `public/audio/driver-0.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (am_michael) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-1.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_heart) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-2.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (am_fenrir) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-3.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_bella) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-4.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (am_eric) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-5.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_kore) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-6.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (am_michael) | filtered, normalized and delayed | Original work |
+| `public/audio/driver-7.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_heart) | filtered, normalized and delayed | Original work |
 | `public/audio/meme-kick-1.ogg` | `hit_01.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |
 | `public/audio/meme-kick-2.ogg` | `hit_02.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |
 | `public/audio/meme-kick-3.ogg` | `hit_03.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |

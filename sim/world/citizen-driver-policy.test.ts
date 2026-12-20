@@ -278,3 +278,29 @@ test('forwardDriverMlp meets real-time inference budget under 0.05 ms per car', 
   assert.ok(sum > 0);
   assert.ok(avgMs < 0.05, `expected inference < 0.05 ms/car, got ${avgMs.toFixed(4)} ms/car`);
 });
+
+test('queue approach brakes for the actual rear of a long stopped vehicle before considering a pass', () => {
+  const pair = (end = 0) => new Float32Array([0, end]);
+  const route = { id: 0, xs: pair(), zs: pair(100), nx: pair(), nz: pair(), cumDist: pair(100), totalMetres: 100 };
+  const ego = makeCar(1, route, 20, 8, 80, 30, 40);
+  const lead = makeCar(2, route, 28, 0, 80, 30, 40);
+  const obs = observeCitizenVehicle(ego, route, [], new Map([[1, ego], [2, lead]]), undefined, undefined, [], 0);
+  const users = [{ ...lead, radius: 1, halfWidth: 1, halfLength: 5 }];
+  const plan = evaluateCitizenDriverPolicy(ego, route, obs, 10, 10, 9, CITIZEN_SIM.vehicleBrake, undefined, { users });
+  assert.ok(plan.paceLimit <= Math.sqrt(2 * CITIZEN_SIM.vehicleBrake * (8 - VEHICLES.sedan.halfLength - 5)) + 1e-5);
+  assert.equal(plan.cmd.throttle, 0);
+  assert.ok(plan.cmd.brake > 0);
+  assert.equal(plan.wantBypass, 0);
+});
+
+test('a short route with no room for a planned pass retains the clear-lane fallback', () => {
+  const pair = (end = 0) => new Float32Array([0, end]);
+  const route = { id: 0, xs: pair(), zs: pair(100), nx: pair(), nz: pair(), cumDist: pair(100), totalMetres: 100 };
+  const ego = makeCar(1, route, 89, 0, 80, 30, 40);
+  ego.blockedSeconds = 20;
+  const lead = makeCar(2, route, 97, 0, 80, 30, 40);
+  const obs = observeCitizenVehicle(ego, route, [], new Map([[1, ego], [2, lead]]), undefined, undefined, [], 0);
+  const users = [{ ...lead, radius: 1 }];
+  const plan = evaluateCitizenDriverPolicy(ego, route, obs, 10, 10, 9, CITIZEN_SIM.vehicleBrake, undefined, { users });
+  assert.ok(Math.abs(plan.wantBypass) > 0);
+});

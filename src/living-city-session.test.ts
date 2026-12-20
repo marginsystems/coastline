@@ -80,7 +80,7 @@ test('online citizens packet applies server doors and plays spatial horns relati
       isWeekday: true,
       phase: 'day',
     };
-    session.stepAndDraw({
+    const frame = {
       worldTime,
       daylight: 1,
       elapsed: 1,
@@ -94,7 +94,8 @@ test('online citizens packet applies server doors and plays spatial horns relati
       remotes: [],
       rightX: 1,
       rightZ: 0,
-    });
+    };
+    session.stepAndDraw(frame);
 
     const emit = onCitizensCb as (packet: OwaCitizensPacket) => void;
     emit({
@@ -109,6 +110,22 @@ test('online citizens packet applies server doors and plays spatial horns relati
     assert.equal(played[0]?.sound, 'horn');
     assert.ok((played[0]?.pan ?? 0) > 0.9);
     assert.ok((played[0]?.rate ?? 0) > 1.05);
+    const jam = {
+      minute: 501, list: [],
+      horns: [{ x: 130, z: 50, aggressive: true }, { x: 95, z: 50, aggressive: false }],
+    };
+    emit(jam);
+    assert.equal(played.length, 1);
+    session.stepAndDraw({ ...frame, elapsed: 4 });
+    emit(jam);
+    assert.deepEqual(played.map(p => p.sound), ['horn', 'horn-double', 'driver-0']);
+    assert.ok((played[2]?.pan ?? 0) < -0.9);
+    session.stepAndDraw({ ...frame, elapsed: 8 });
+    emit(jam);
+    assert.equal(played.length, 4);
+    session.stepAndDraw({ ...frame, elapsed: 23 });
+    emit({ ...jam, horns: [{ x: 109, z: 50, aggressive: true }] });
+    assert.equal(played[5]?.sound, 'driver-4');
     session.dispose();
   } finally {
     (globalThis as { document?: unknown }).document = prevDoc;

@@ -1,3 +1,4 @@
+import type { ShotSound } from './audio/sounds.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { createLabHud } from './hud/driving-lab.ts';
 import type { DrivingLab } from '../sim/world/driving-lab.ts';
@@ -22,14 +23,31 @@ import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
 import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
 
+const DRIVER_LINES = [
+  ["driver-0", "What's the hold up up there?"],
+  ["driver-1", "I should've taken the coast road."],
+  ["driver-2", "We're gonna be here all night."],
+  ["driver-3", "Anybody moving up there?"],
+  ["driver-4", "Hey\u0021 Can you move up a little?"],
+  ["driver-5", "Come on\u0021 I'm already late\u0021"],
+  ["driver-6", "Hey\u0021 You're blocking the whole street\u0021"],
+  ["driver-7", "Seriously? Right here?"],
+] as const;
+
 export const LIVING_CITY_AUDIO = {
+  voiceGain: 2.2,
+  voiceMax: 0.75,
+  voiceRange: 18,
+  hornInterval: 2.4,
+  voiceInterval: 18,
+  captionDuration: 3.2,
   hornMaxRange: 75,
   hornBaseVolume: 0.28,
   hornAggressiveVolume: 0.42,
 } as const;
 
 export interface LivingCityAudio {
-  play(sound: 'horn' | 'impact', volume?: number, rate?: number, pan?: number): void;
+  play(sound: ShotSound, volume?: number, rate?: number, pan?: number): void;
 }
 
 export interface LivingCityDeps {
@@ -135,6 +153,44 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   let latestRightZ = 0;
   let hasListenerPose = false;
 
+  const caption = document.createElement('div');
+  caption.className = 'driver-caption';
+  caption.hidden = true;
+  hudRoot.append(caption);
+  let hideCaptionAt = 0;
+  let nextHorn = 0;
+  let nextVoice = 0;
+  let hornCount = 0;
+  let calm = 0;
+  let impatient = 0;
+
+  function react(horns: readonly { x: number; z: number; aggressive: boolean }[]) {
+    if (latestElapsed < nextHorn) return;
+    let nearest: number = LIVING_CITY_AUDIO.hornMaxRange;
+    let source;
+    for (const horn of horns) {
+      const distance = Math.hypot(horn.x - latestFocusX, horn.z - latestFocusZ);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      source = horn;
+    }
+    if (!source) return;
+    const spatial = computeHornSpatial(source.x, source.z, latestFocusX, latestFocusZ, latestRightX, latestRightZ, source.aggressive);
+    if (!spatial) return;
+    const { volume, rate, pan } = spatial;
+    nextHorn = latestElapsed + LIVING_CITY_AUDIO.hornInterval;
+    hornCount++;
+    audio.play(hornCount % 3 === 2 ? 'horn-double' : 'horn', volume, rate, pan);
+    if (nearest > LIVING_CITY_AUDIO.voiceRange || latestElapsed < nextVoice || hornCount < 2) return;
+    const line = DRIVER_LINES[source.aggressive ? 4 + impatient++ % 4 : calm++ % 4];
+    if (!line) return;
+    nextVoice = latestElapsed + LIVING_CITY_AUDIO.voiceInterval;
+    audio.play(line[0], Math.min(LIVING_CITY_AUDIO.voiceMax, volume * LIVING_CITY_AUDIO.voiceGain), 1, pan);
+    caption.textContent = 'Driver  ·  ' + line[1];
+    caption.hidden = false;
+    hideCaptionAt = latestElapsed + LIVING_CITY_AUDIO.captionDuration;
+  }
+
   const syncBridgeColliders = (): void => {
     if (!sim) return;
     activity.collectColliders(sim.citizenBridge.colliders);
@@ -204,12 +260,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     if (packet.doors && onServerDoor) {
       for (const door of packet.doors) onServerDoor(door);
     }
-    if (packet.horns && hasListenerPose) {
-      for (const horn of packet.horns) {
-        const spatial = computeHornSpatial(horn.x, horn.z, latestFocusX, latestFocusZ, latestRightX, latestRightZ, horn.aggressive);
-        if (spatial) audio.play('horn', spatial.volume, spatial.rate, spatial.pan);
-      }
-    }
+    if (packet.horns && hasListenerPose) react(packet.horns);
   });
   net.onEvent((_fromId, _fromName, evt) => {
     if (deps.lab) return;
@@ -226,6 +277,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     activity,
     stepAndDraw(frame) {
       latestElapsed = frame.elapsed;
+      if (!caption.hidden && latestElapsed >= hideCaptionAt) caption.hidden = true;
       latestTotalMinutes = frame.worldTime.totalMinutes;
       latestFocusX = frame.focusX;
       latestFocusZ = frame.focusZ;
@@ -309,11 +361,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         }
       }
 
-      for (const evt of events) {
-        if (evt.kind !== 'honk') continue;
-        const spatial = computeHornSpatial(evt.x, evt.z, frame.focusX, frame.focusZ, frame.rightX, frame.rightZ, evt.aggressive);
-        if (spatial) audio.play('horn', spatial.volume, spatial.rate, spatial.pan);
-      }
+      if (events.length) react(events.filter(evt => evt.kind === 'honk'));
 
       if (activity.shouldRefreshDriveways(frame.dt)) {
         openWorld.refreshParkedCars?.(frame.focusX, frame.focusZ);
@@ -389,6 +437,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       openWorld.setParkedCarFilter?.(null);
       stage.scene.remove(activity.group);
       activity.dispose();
+      caption.remove();
       clockHud.dispose();
     },
   };

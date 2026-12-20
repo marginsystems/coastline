@@ -1,13 +1,14 @@
 import { M } from '../dmath.ts';
-import { clamp, lerp, wrapAngle } from '../math.ts';
+import { clamp, wrapAngle } from '../math.ts';
 import { CITIZEN_DRIVE, type CitizenDriveCommand } from './citizen-drive.ts';
 import { CITIZENS, type CitizenPhaseKind, type CitizenProfile } from './citizens.ts';
 
 export const CITIZEN_MANEUVER = {
-  curbMergeAhead: 9.5,
-  curbMidAhead: 4.5,
-  curbMidLaneShare: 0.45,
-  curbSetup: 12,
+  curbMergeAhead: 8.5,
+  curbExitOffset: 0.2,
+  mergeYaw: 0.16,
+  curbSetup: 10.5,
+  curbApproach: 0.22,
   curbSpeed: 2.15,
   curbReplan: 0.06,
   curbFinalLook: 0.85,
@@ -116,11 +117,11 @@ export function computeParkingManeuverCommand(
       const rfz = M.cos(stall.roadYaw);
       const mergeX = stall.roadX + rfx * CITIZEN_MANEUVER.curbMergeAhead;
       const mergeZ = stall.roadZ + rfz * CITIZEN_MANEUVER.curbMergeAhead;
-      const midX = lerp(stall.x, stall.roadX, CITIZEN_MANEUVER.curbMidLaneShare) + rfx * CITIZEN_MANEUVER.curbMidAhead;
-      const midZ = lerp(stall.z, stall.roadZ, CITIZEN_MANEUVER.curbMidLaneShare) + rfz * CITIZEN_MANEUVER.curbMidAhead;
       const along = (body.x - stall.x) * rfx + (body.z - stall.z) * rfz;
-      const aimX = along < CITIZEN_MANEUVER.curbMidAhead * 0.75 ? midX : mergeX + rfx * 3.0;
-      const aimZ = along < CITIZEN_MANEUVER.curbMidAhead * 0.75 ? midZ : mergeZ + rfz * 3.0;
+      const look = Math.max(CITIZEN_MANEUVER.minLookahead, CITIZEN_MANEUVER.curbMergeAhead - along);
+      const lateral = (mergeX - body.x) * rfz - (mergeZ - body.z) * rfx - CITIZEN_MANEUVER.curbExitOffset;
+      const heading = wrapAngle(body.yaw - stall.roadYaw);
+      const curvature = 6 * lateral / (look * look) - 4 * heading / look;
       const distToMerge = M.hypot(mergeX - body.x, mergeZ - body.z);
       const yawErr = Math.abs(wrapAngle(stall.roadYaw - body.yaw));
       const progress = clamp(
@@ -129,10 +130,10 @@ export function computeParkingManeuverCommand(
         1,
       );
       const done =
-        (along >= CITIZEN_MANEUVER.curbMergeAhead - 1.2 && yawErr < 0.38)
+        (along > 0 && Math.abs(lateral) < CITIZEN_MANEUVER.drivewayTolerance && yawErr < CITIZEN_MANEUVER.mergeYaw)
         || distToMerge < CITIZEN_MANEUVER.curbExitArriveDist
         || progress >= 1;
-      const steer = purePursuitSteer(body.x, body.z, body.yaw, aimX, aimZ, 1);
+      const steer = clamp(M.atan(curvature * CITIZEN_DRIVE.wheelbase), -CITIZEN_MANEUVER.maxSteerManeuver, CITIZEN_MANEUVER.maxSteerManeuver);
       return {
         cmd: speedToCommand(body.speed, targetSpeed, maxSpeed, steer, 1),
         progress: done ? 1 : progress,
@@ -238,7 +239,7 @@ export function computeParkingManeuverCommand(
     const curvature = 6 * lateral / (look * look) + 4 * heading / look;
     const steer = backing
       ? clamp(M.atan(curvature * CITIZEN_DRIVE.wheelbase), -CITIZEN_MANEUVER.maxSteerManeuver, CITIZEN_MANEUVER.maxSteerManeuver)
-      : purePursuitSteer(body.x, body.z, body.yaw, startX + fx * (along + 6), startZ + fz * (along + 6), 1);
+      : purePursuitSteer(body.x, body.z, body.yaw, startX - fz * CITIZEN_MANEUVER.curbApproach + fx * (along + 6), startZ + fx * CITIZEN_MANEUVER.curbApproach + fz * (along + 6), 1);
     const pace = backing ? Math.min(CITIZEN_MANEUVER.curbSpeed, Math.max(0.4, along)) : Math.min(maxSpeed, Math.max(0.6, CITIZEN_MANEUVER.curbSetup - along));
     return {
       cmd: speedToCommand(body.speed, arrived ? 0 : Math.min(targetSpeed, pace), maxSpeed, steer, gear),

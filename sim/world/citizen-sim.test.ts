@@ -94,7 +94,7 @@ test('citizen vehicle damage wrecks car and snapshot tuples round-trip cleanly',
   const citizen = sim.registry.citizens.find((c) => c.id >= 2 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
 
-  const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.92;
+  const approachMin = citizen.schedule.workEndMin + citizen.commuteDurationMin * 0.96;
   stepCitizens(sim, world, approachMin, 200, 0.3, [{ x: citizen.homeDrive.x, z: citizen.homeDrive.z }]);
   const agent = sim.active.get(citizen.id);
   assert.ok(agent);

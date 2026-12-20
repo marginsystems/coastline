@@ -1,4 +1,7 @@
+import { trafficPolicy } from './traffic-network.ts';
 import { localMotion, type CitizenMotion } from './citizen-motion.ts';
+import { junctionStops } from './traffic-junction.ts';
+import { motionBlocked, yieldToParking } from './traffic-clearance.ts';
 import { M } from '../dmath.ts';
 import { advanceCitizenMood, createBaselineMood, isBaselineMemory, moodBehaviorOf, recordCitizenInterruption } from './citizen-mood.ts';
 import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
@@ -16,7 +19,7 @@ import { CITIZENS, evaluateCitizen, isHomeLotCarParked, type CitizenPhaseKind, t
 import { CITIZEN_SYNC, encodeCitizenTuple, phaseActivityLabel, type EncodedCitizenTuple } from './citizen-sync.ts';
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
 import {
-  applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
+  computeRouteDriveCommand, applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
   stepWreckedCitizenVehicle,
 } from './citizen-drive.ts';
 import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
@@ -28,7 +31,7 @@ import {
 } from './citizen-sensors.ts';
 import { evaluateCitizenDriverPolicy } from './citizen-driver-policy.ts';
 import {
-  buildVehicleSpatialGrid, CITIZEN_TRAFFIC, evaluateTrafficAhead,
+  buildVehicleSpatialGrid, CITIZEN_TRAFFIC,
   type VehicleSpatialGrid,
 } from './citizen-traffic.ts';
 import { buildVehicleBoxesFromAgents, type WalkerVehicleObstacle } from './citizen-walk-nav.ts';
@@ -78,6 +81,7 @@ function stepActiveAgent(
   timeScale: number,
   obstacles: readonly CitizenObstacle[],
   users: readonly RoadUser[],
+  junctionStop: boolean,
   vehicleGrid: VehicleSpatialGrid,
   pedGrid: PedestrianSpatialGrid,
   vehicleBoxes: readonly WalkerVehicleObstacle[],
@@ -118,10 +122,22 @@ function stepActiveAgent(
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
     const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
 
-    motion.drive({ agent, world, dt, route, observation: obs, lab: sim.lab,
-      plan: { kind: 'route', desiredSpeed, reserved: isReserved, decision } });
+    const yielding = junctionStop || yieldToParking(agent, users, sim.active);
+    let planned = yielding ? { ...decision, cmd: { ...decision.cmd, throttle: 0, brake: 1 }, emergencyStop: true } : decision;
+    if (!sim.lab && !yielding && !isReserved && !agent.pass && !obs.redLightStop &&
+      obs.pedHazardGap > CITIZEN_SIM.creepPedGap && decision.cmd.throttle === 0 &&
+      trafficPolicy.restart(agent.blockedSeconds, agent.speed, obs.leadSignedSide, obs.byPlayerOrDynamic)) {
+      const max = CITIZENS.cruiseSpeedMs * 1.4;
+      const creep = computeRouteDriveCommand(agent, route, CITIZEN_SIM.creepSpeed, max);
+      if (!motionBlocked(agent, creep, users, max)) {
+        planned = { ...decision, cmd: creep, emergencyStop: false };
+      }
+    }
 
-    if (!isReserved && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
+    motion.drive({ agent, world, dt, route, observation: obs, lab: yielding ? undefined : sim.lab,
+      plan: { kind: 'route', desiredSpeed, reserved: isReserved, decision: planned } });
+
+    if (!isReserved && !yielding && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
       agent.blockedSeconds += dt;
       if (decision.byPlayerOrDynamic || agent.blockedSeconds > 4) {
         const deltaGameMin = (dt * Math.max(1, timeScale)) / WORLD_CLOCK.minutesPerHour;
@@ -138,7 +154,8 @@ function stepActiveAgent(
       }
       if (agent.blockedSeconds >= behavior.hornPatienceSeconds && agent.hornCooldown <= 0) {
         const aggressive = behavior.moodTag === 'aggressive' || behavior.hornTendency > 0.65;
-        agent.hornCooldown = aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
+        agent.hornCooldown = agent.blockedSeconds > CITIZEN_SIM.longWaitSeconds ? CITIZEN_SIM.repeatHornInterval
+          : aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
         events.push({ kind: 'honk', citizenId: agent.id, x: agent.x, z: agent.z, aggressive });
       }
     } else {
@@ -162,28 +179,27 @@ function stepActiveAgent(
 
   if (isParkingManeuverPhase(agent.phase) && agent.inVehicle) {
     const basePlan = computeParkingManeuverCommand(agent.profile, agent.phase, agent, isReserved ? 0 : CITIZENS.drivewaySpeedMs, dt);
-    const probeAgent = { ...agent, yaw: basePlan.checkYaw };
-    const block = evaluateTrafficAhead(probeAgent, CITIZENS.drivewaySpeedMs, 5.5, CITIZEN_SIM.vehicleBrake, obstacles, sim.active, vehicleGrid);
-    const targetSpeed = isReserved || block.blocked ? 0 : Math.min(CITIZENS.drivewaySpeedMs, block.speedLimit);
-    const plan = computeParkingManeuverCommand(agent.profile, agent.phase, agent, targetSpeed, dt);
+    const blocked = isReserved || motionBlocked(agent, basePlan.cmd, users);
+    const plan = blocked ? computeParkingManeuverCommand(agent.profile, agent.phase, agent, 0, dt) : basePlan;
 
-    if (!isReserved && (block.blocked || targetSpeed < CITIZENS.drivewaySpeedMs * 0.25)) {
+    if (!isReserved && blocked) {
       agent.blockedSeconds += dt;
       if (agent.blockedSeconds >= behavior.hornPatienceSeconds && agent.hornCooldown <= 0) {
         const aggressive = behavior.moodTag === 'aggressive' || behavior.hornTendency > 0.65;
-        agent.hornCooldown = aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
+        agent.hornCooldown = agent.blockedSeconds > CITIZEN_SIM.longWaitSeconds ? CITIZEN_SIM.repeatHornInterval
+          : aggressive ? CITIZEN_SIM.hornCooldownAggressive : CITIZEN_SIM.hornCooldownBase;
         events.push({ kind: 'honk', citizenId: agent.id, x: agent.x, z: agent.z, aggressive });
       }
     } else {
       agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
     }
 
-    motion.drive({ agent, world, dt, plan: { kind: 'parking', command: plan.cmd, emergencyStop: block.blocked && targetSpeed <= 0.05 } });
-    if (!isReserved && !block.blocked) {
+    motion.drive({ agent, world, dt, plan: { kind: 'parking', command: plan.cmd, emergencyStop: blocked } });
+    if (!blocked) {
       agent.transitionProgress = plan.progress;
     }
 
-    if (!isReserved && !block.blocked && plan.done) {
+    if (!blocked && plan.done) {
       completeManeuverPhase(
         agent,
         sim.registry,
@@ -258,6 +274,8 @@ function stepActiveAgent(
     agent.phase = fresh.phase;
     agent.tripKind = fresh.tripKind;
     agent.inVehicle = fresh.inVehicle;
+    if (agent.inVehicle) sim.activeVehicleIds.add(agent.id);
+    else sim.activeVehicleIds.delete(agent.id);
     agent.indoor = fresh.indoor;
     agent.routeId = fresh.routeId;
     agent.routeS = fresh.routeS;
@@ -331,12 +349,13 @@ export function stepCitizens(
   const lookup = indexTraffic([...obstacles, ...citizenUsers(sim.active.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds)]);
   const vehicleBoxes: WalkerVehicleObstacle[] = [];
   buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
+  const stops = junctionStops(world, sim.active.values());
   const toDemote: number[] = [];
   for (const agent of sim.active.values()) {
     motion.beginAgent?.(agent.id);
     const users = agent.inVehicle ? lookup(agent.x, agent.z, TRAFFIC_PLAN.range) : obstacles;
     const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
-    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, vehicleGrid, pedGrid, vehicleBoxes, events, motion);
+    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, stops.has(agent.id), vehicleGrid, pedGrid, vehicleBoxes, events, motion);
     motion.endAgent?.(agent.id);
     if (agent.wrecked && agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
       toDemote.push(agent.id);

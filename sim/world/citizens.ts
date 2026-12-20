@@ -1,3 +1,4 @@
+import { roadPointAt } from './roads.ts';
 import { M } from '../dmath.ts';
 import { clamp, lerp, mod } from '../math.ts';
 import { createRng } from '../rng.ts';
@@ -119,6 +120,8 @@ export interface CitizenProfile {
   readonly leisureWalkMin: number;
   readonly schedule: CitizenSchedule;
   readonly commuteRouteId: number;
+  readonly homeRouteId?: number;
+  readonly leisureReturnId?: number;
   readonly commuteDurationMin: number;
   readonly weekendRouteId: number | null;
   readonly weekendDurationMin: number;
@@ -380,7 +383,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
   const routes: RoutePolyline[] = [];
   const routeCache = new Map<string, RoutePolyline>();
 
-  const getOrCreateRoute = (ax: number, az: number, bx: number, bz: number): RoutePolyline => {
+  const getOrCreateRoute = (ax: number, az: number, bx: number, bz: number, curbYaw?: number): RoutePolyline => {
     const start = spotNear(world, ax, az);
     const goal = spotNear(world, bx, bz);
     if (!start || !goal) {
@@ -390,10 +393,12 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     }
     const sA = Math.round(start.s / CITIZENS.routeSnapMetres);
     const sB = Math.round(goal.s / CITIZENS.routeSnapMetres);
-    const key = `${start.road.id}:${sA}->${goal.road.id}:${sB}`;
+    const tangent = roadPointAt(goal.road, goal.s);
+    const approach = curbYaw === undefined ? 0 : Math.sign(tangent.tx * M.sin(curbYaw) + tangent.tz * M.cos(curbYaw));
+    const key = `${approach}:${start.road.id}:${sA}->${goal.road.id}:${sB}`;
     const existing = routeCache.get(key);
     if (existing) return existing;
-    const found = findRoute(graph, start, goal);
+    const found = findRoute(graph, start, goal, approach) ?? findRoute(graph, start, goal);
     const pts = found && found.points.length >= 2 ? found.points : [[ax, az] as const, [bx, bz] as const];
     const poly = makePolyline(routes.length, pts);
     routes.push(poly);
@@ -454,12 +459,15 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       8.5,
     );
 
-    const route = getOrCreateRoute(drive.x, drive.z, workPark.roadX, workPark.roadZ);
+    const tripRoute = (stall: ParkingStall, returning: boolean) => getOrCreateRoute(drive.x, drive.z, stall.roadX, stall.roadZ,
+      stall.kind === 'curb' ? stall.roadYaw + (returning ? M.PI : 0) : undefined);
+    const route = tripRoute(workPark, false);
+    const homeRoute = tripRoute(workPark, true);
     const startPose = sampleRoutePose(route, 0, 1);
     const endPose = sampleRoutePose(route, route.totalMetres, 1);
     const commuteDurationMin = Math.max(
       CITIZENS.minCommuteMinutes,
-      Math.round((route.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10,
+      Math.round((Math.min(route.totalMetres, homeRoute.totalMetres) / CITIZENS.cruiseSpeedMs) * 10) / 10,
     );
 
     const lunch = placeLunchSpot(world, workExit.x, workExit.z, workPark.roadX, workPark.roadZ, leisureSpots, rng);
@@ -494,9 +502,10 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       2.0,
     );
 
-    const weekendRoute = hasWeekendTrip ? getOrCreateRoute(drive.x, drive.z, leisurePark.roadX, leisurePark.roadZ) : null;
+    const weekendRoute = hasWeekendTrip ? tripRoute(leisurePark, false) : null;
+    const leisureReturn = hasWeekendTrip ? tripRoute(leisurePark, true) : null;
     const weekendDurationMin = weekendRoute
-      ? Math.max(CITIZENS.minCommuteMinutes, Math.round((weekendRoute.totalMetres / CITIZENS.cruiseSpeedMs) * 10) / 10)
+      ? Math.max(CITIZENS.minCommuteMinutes, Math.round((Math.min(weekendRoute.totalMetres, leisureReturn?.totalMetres ?? Infinity) / CITIZENS.cruiseSpeedMs) * 10) / 10)
       : 0;
     const schedule = pickCitizenSchedule(
       rng,
@@ -548,7 +557,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       leisureLoop,
       leisureWalkMin,
       schedule,
-      commuteRouteId: route.id,
+      commuteRouteId: route.id, homeRouteId: homeRoute.id, leisureReturnId: leisureReturn?.id,
       commuteDurationMin,
       weekendRouteId: weekendRoute ? weekendRoute.id : null,
       weekendDurationMin,
@@ -578,29 +587,29 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
 
     if (worksWeekday) {
       registerRouteTransit(weekdayTransit, route, schedule.departMin, commuteDurationMin, 1, id);
-      registerRouteTransit(weekdayTransit, route, schedule.workEndMin, commuteDurationMin, -1, id);
+      registerRouteTransit(weekdayTransit, homeRoute, schedule.workEndMin, commuteDurationMin, -1, id);
     }
     if (worksWeekend) {
       registerRouteTransit(weekendTransit, route, schedule.departMin, commuteDurationMin, 1, id);
-      registerRouteTransit(weekendTransit, route, schedule.workEndMin, commuteDurationMin, -1, id);
+      registerRouteTransit(weekendTransit, homeRoute, schedule.workEndMin, commuteDurationMin, -1, id);
     }
-    if (weekendRoute) {
+    if (weekendRoute && leisureReturn) {
       if (offWeekend) {
         registerRouteTransit(weekendTransit, weekendRoute, schedule.weekendDepartMin, weekendDurationMin, 1, id);
-        registerRouteTransit(weekendTransit, weekendRoute, schedule.weekendReturnMin, weekendDurationMin, -1, id);
+        registerRouteTransit(weekendTransit, leisureReturn, schedule.weekendReturnMin, weekendDurationMin, -1, id);
       }
       if (offWeekday) {
         registerRouteTransit(weekdayTransit, weekendRoute, schedule.weekendDepartMin, weekendDurationMin, 1, id);
-        registerRouteTransit(weekdayTransit, weekendRoute, schedule.weekendReturnMin, weekendDurationMin, -1, id);
+        registerRouteTransit(weekdayTransit, leisureReturn, schedule.weekendReturnMin, weekendDurationMin, -1, id);
       }
       if (schedule.hasEveningTrip) {
         if (worksWeekday) {
           registerRouteTransit(weekdayTransit, weekendRoute, schedule.eveningDepartMin, weekendDurationMin, 1, id);
-          registerRouteTransit(weekdayTransit, weekendRoute, schedule.eveningReturnMin, weekendDurationMin, -1, id);
+          registerRouteTransit(weekdayTransit, leisureReturn, schedule.eveningReturnMin, weekendDurationMin, -1, id);
         }
         if (worksWeekend) {
           registerRouteTransit(weekendTransit, weekendRoute, schedule.eveningDepartMin, weekendDurationMin, 1, id);
-          registerRouteTransit(weekendTransit, weekendRoute, schedule.eveningReturnMin, weekendDurationMin, -1, id);
+          registerRouteTransit(weekendTransit, leisureReturn, schedule.eveningReturnMin, weekendDurationMin, -1, id);
         }
       }
     }

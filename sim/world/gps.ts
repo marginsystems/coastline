@@ -117,7 +117,7 @@ export function spotNear(world: World, x: number, z: number): RoadSpot | null {
   return hit ? { road: hit.road, s: roadSample(hit.road, hit.index).s } : null;
 }
 
-export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot): Route | null {
+export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arrivalDirection = 0): Route | null {
   const a = sideAnchors(graph, start), b = sideAnchors(graph, goal);
   if (!a || !b) return null;
   const count = graph.nodes.length;
@@ -141,6 +141,8 @@ export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot): Ro
     if (current < 0) break;
     done[current] = 1;
     for (const edge of graph.edges[current] ?? []) {
+      if (arrivalDirection && edge.road === goal.road && (current === b.before.node && edge.to === b.after.node ||
+          current === b.after.node && edge.to === b.before.node)) continue;
       const next = best + edge.cost;
       if (next < (dist[edge.to] ?? Number.POSITIVE_INFINITY)) {
         dist[edge.to] = next;
@@ -152,13 +154,14 @@ export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot): Ro
   const goalLegs = [{ node: b.before.node, cost: Math.abs(goal.s - b.beforeAt), from: b.beforeAt }, { node: b.after.node, cost: Math.abs(b.afterAt - goal.s), from: b.afterAt }];
   let arrival: { node: number; from: number; total: number } | null = null;
   for (const leg of goalLegs) {
+    if ((goal.s - leg.from) * arrivalDirection < 0) continue;
     const total = (dist[leg.node] ?? Number.POSITIVE_INFINITY) + leg.cost;
     if (!arrival || total < arrival.total) arrival = { node: leg.node, from: leg.from, total };
   }
   const along = goal.s - start.s;
   const half = start.road.length / 2;
   const delta = start.road.closed ? mod(along + half, start.road.length) - half : along;
-  const direct = start.road === goal.road && a.before.node === b.before.node && a.after.node === b.after.node ? Math.abs(delta) : Number.POSITIVE_INFINITY;
+  const direct = delta * arrivalDirection >= 0 && start.road === goal.road && a.before.node === b.before.node && a.after.node === b.after.node ? Math.abs(delta) : Number.POSITIVE_INFINITY;
   const points: [number, number][] = [];
   if (Number.isFinite(direct) && direct <= (arrival?.total ?? Number.POSITIVE_INFINITY)) {
     walk(start.road, start.s, start.s + delta, points);

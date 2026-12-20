@@ -12,7 +12,7 @@ const NET = {
   hidden: 12,
   outputs: 3,
   interval: 0.16,
-  rate: 0.045,
+  rate: 0.025,
   contextGain: 0.22,
   initialGain: 0.24,
   weightLimit: 3,

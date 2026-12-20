@@ -181,7 +181,7 @@ function projectToCorridor(
         bestAlong = prevS + t * segLen;
         const nrx = -sz / segLen;
         const nrz = sx / segLen;
-        bestSide = ddx * nrx + ddz * nrz;
+        bestSide = (ddx * nrx + ddz * nrz < 0 ? -1 : 1) * Math.sqrt(d2);
       }
     }
     prevX = cur.x;

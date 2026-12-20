@@ -337,7 +337,8 @@ export function completeManeuverPhase(
   }
   if (agent.phase === 'leaving-work-parking' || agent.phase === 'leaving-leisure-parking') {
     const isWork = agent.phase === 'leaving-work-parking';
-    const routeId = isWork ? agent.profile.commuteRouteId : agent.profile.weekendRouteId;
+    const routeId = isWork ? agent.profile.homeRouteId ?? agent.profile.commuteRouteId
+      : agent.profile.leisureReturnId ?? agent.profile.weekendRouteId;
     const route = routeId !== null ? registry.routes[routeId] : undefined;
     agent.phase = isWork ? 'driving-home' : 'driving-from-leisure';
     agent.routeId = routeId;

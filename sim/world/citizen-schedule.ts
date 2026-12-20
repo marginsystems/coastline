@@ -379,7 +379,7 @@ function evaluateLeisureTrip(
     const pos = interpolateSegment(loopStart.x, loopStart.z, park.x, park.z, p, park.yaw);
     return {
       citizenId: citizen.id, phase: 'walking-from-leisure', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-      inVehicle: false, indoor: false, carAtHome: false, carLocation: 'leisure-park', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      inVehicle: false, indoor: false, carAtHome: false, carLocation: 'leisure-park', routeId: citizen.leisureReturnId ?? citizen.weekendRouteId, routeS: 0, routeDirection: -1,
       doorId: null, progress: p, activityLabel: 'Returning to parked car',
     };
   }
@@ -388,18 +388,18 @@ function evaluateLeisureTrip(
     const pos = interpolateSegment(park.x, park.z, park.roadX, park.roadZ, p, park.roadYaw);
     return {
       citizenId: citizen.id, phase: 'leaving-leisure-parking', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.leisureReturnId ?? citizen.weekendRouteId, routeS: 0, routeDirection: -1,
       doorId: null, progress: p, activityLabel: 'Pulling out of parking',
     };
   }
   if (m < backArrive) {
-    const route = registry.routes[citizen.weekendRouteId];
+    const route = registry.routes[citizen.leisureReturnId ?? citizen.weekendRouteId];
     const p = clamp((m - backDriveStart) / Math.max(0.5, citizen.weekendDurationMin), 0, 1);
     const s = route ? (1 - p) * route.totalMetres : 0;
     const pose = route ? sampleRoutePose(route, s, -1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
     return {
       citizenId: citizen.id, phase: 'driving-from-leisure', tripKind: 'leisure', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: s, routeDirection: -1,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.leisureReturnId ?? citizen.weekendRouteId, routeS: s, routeDirection: -1,
       doorId: citizen.homeDoorId, progress: p, activityLabel: 'Heading home',
     };
   }
@@ -407,8 +407,8 @@ function evaluateLeisureTrip(
     const p = clamp((m - backArrive) / driveDur, 0, 1);
     const pos = interpolateSegment(citizen.homeRoadX, citizen.homeRoadZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
     return {
-      citizenId: citizen.id, phase: 'pulling-in', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.weekendRouteId, routeS: 0, routeDirection: -1,
+      citizenId: citizen.id, phase: 'pulling-in', tripKind: 'leisure', x: pos.x, z: pos.z, yaw: citizen.homeDrive.yaw, speed: 0,
+      inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.leisureReturnId ?? citizen.weekendRouteId, routeS: 0, routeDirection: -1,
       doorId: citizen.homeDoorId, progress: p, activityLabel: 'Pulling into driveway',
     };
   }
@@ -579,7 +579,7 @@ export function evaluateCitizenState(
       const pos = interpolateSegment(citizen.workExitX, citizen.workExitZ, citizen.workPark.x, citizen.workPark.z, p, citizen.workPark.yaw);
       return {
         citizenId, phase: 'walking-from-work', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: walkSpeed,
-        inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        inVehicle: false, indoor: false, carAtHome: false, carLocation: 'work-park', routeId: citizen.homeRouteId ?? citizen.commuteRouteId, routeS: 0, routeDirection: -1,
         doorId: citizen.workDoorId, progress: p, activityLabel: 'Walking to parked car',
       };
     }
@@ -588,18 +588,18 @@ export function evaluateCitizenState(
       const pos = interpolateSegment(citizen.workPark.x, citizen.workPark.z, citizen.workPark.roadX, citizen.workPark.roadZ, p, citizen.workPark.roadYaw);
       return {
         citizenId, phase: 'leaving-work-parking', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.homeRouteId ?? citizen.commuteRouteId, routeS: 0, routeDirection: -1,
         doorId: null, progress: p, activityLabel: 'Pulling out of parking',
       };
     }
     if (m < homeRoadArrive) {
-      const route = registry.routes[citizen.commuteRouteId];
+      const route = registry.routes[citizen.homeRouteId ?? citizen.commuteRouteId];
       const p = clamp((m - leaveWorkDriveStart) / Math.max(0.5, citizen.commuteDurationMin), 0, 1);
       const s = route ? (1 - p) * route.totalMetres : 0;
       const pose = route ? sampleRoutePose(route, s, -1) : { x: citizen.homeRoadX, z: citizen.homeRoadZ, yaw: citizen.homeRoadYaw };
       return {
         citizenId, phase: 'driving-home', tripKind: 'commute', x: pose.x, z: pose.z, yaw: pose.yaw, speed: driveSpeed,
-        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: s, routeDirection: -1,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.homeRouteId ?? citizen.commuteRouteId, routeS: s, routeDirection: -1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Driving home from work',
       };
     }
@@ -607,8 +607,8 @@ export function evaluateCitizenState(
       const p = (m - homeRoadArrive) / driveDur;
       const pos = interpolateSegment(citizen.homeRoadX, citizen.homeRoadZ, citizen.homeDrive.x, citizen.homeDrive.z, p, citizen.homeDrive.yaw);
       return {
-        citizenId, phase: 'pulling-in', tripKind: 'commute', x: pos.x, z: pos.z, yaw: pos.yaw, speed: CITIZEN_SCHEDULE.drivewaySpeedMs,
-        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.commuteRouteId, routeS: 0, routeDirection: -1,
+        citizenId, phase: 'pulling-in', tripKind: 'commute', x: pos.x, z: pos.z, yaw: citizen.homeDrive.yaw, speed: 0,
+        inVehicle: true, indoor: false, carAtHome: false, carLocation: 'driving', routeId: citizen.homeRouteId ?? citizen.commuteRouteId, routeS: 0, routeDirection: -1,
         doorId: citizen.homeDoorId, progress: p, activityLabel: 'Pulling into driveway',
       };
     }

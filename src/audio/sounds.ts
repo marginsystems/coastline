@@ -6,6 +6,7 @@ export const LOOP_SOUNDS = [
 ] as const;
 
 export const SHOT_SOUNDS = [
+  'horn-double', 'driver-0', 'driver-1', 'driver-2', 'driver-3', 'driver-4', 'driver-5', 'driver-6', 'driver-7',
   'impact', 'impact-heavy', 'impact-light', 'boost', 'boost-end',
   'engine-start', 'gear-shift', 'gear-shift-1', 'gear-shift-2', 'gear-shift-3', 'turbo-blowoff', 'turbo-blowoff-1', 'turbo-blowoff-2', 'turbo-blowoff-3', 'turbo-blowoff-4',
   'backfire-1', 'backfire-2', 'backfire-3', 'backfire-4', 'tyre-chirp', 'splash',

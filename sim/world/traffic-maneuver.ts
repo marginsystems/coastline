@@ -1,3 +1,4 @@
+import { trafficPolicy } from './traffic-network.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { CITIZEN_DRIVE, computeRouteDriveCommand, type CitizenDriveBody } from './citizen-drive.ts';
@@ -27,7 +28,7 @@ export interface Pass {
 type Driver = CitizenObserveAgent & CitizenDriveBody & { pass?: Pass };
 
 export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObservation, ctx: TrafficContext,
-  speed: number, max: number, brake: number): PolicyDriveDecision | null {
+  speed: number, max: number, brake: number): PolicyDriveDecision | { queueLimit: number } | { shortRoute: true } | null {
   const shape = VEHICLES.sedan;
   const dir = a.routeDirection;
   const s = a.routeS * dir;
@@ -87,6 +88,20 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
       return drive(P.yieldShift, Math.min(speed, P.passSpeed));
     }
     if (!Number.isFinite(lateral) || !Number.isFinite(nearest) || obs.redLightStop || obs.pedHazardGap < 8) return null;
+    if (blocker?.id !== undefined && !blocker.parked && !obs.leadWrecked) {
+      const map = ctx.world?.map;
+      const lead = blocker;
+      let separation = Infinity;
+      for (const b of nearby) {
+        if (b !== lead && !b.parked && !b.pedestrian) separation = Math.min(separation, M.hypot(b.x - lead.x, b.z - lead.z));
+      }
+      const junction = map ? Math.max(Math.min(...map.avenues.map(x => Math.abs(x - lead.x))),
+        Math.min(...map.streets.map(z => Math.abs(z - lead.z)))) : Infinity;
+      if (!trafficPolicy.overtake(a.blockedSeconds, separation, junction, a.speed)) {
+        const gap = Math.max(0, Math.min(obs.centerGap, nearest - shape.halfLength - (lead.halfLength ?? shape.halfLength)));
+        return { queueLimit: Math.sqrt(2 * brake * gap) };
+      }
+    }
     if (a.blockedSeconds < P.wait || a.speed > 1) {
       const distance = Math.max(0, nearest - P.setup);
       if (ctx.lab && blocker?.labPlayer && distance < PATH.setupTolerance && a.speed < 1) return drive(0, 0);
@@ -94,7 +109,7 @@ export function maneuver(a: Driver, route: RoutePolyline, obs: CitizenVehicleObs
     }
     const end = s + nearest + P.returnGap;
     const setup = Math.min(s, s + nearest - P.setup);
-    if (setup * dir < 0 || setup * dir > route.totalMetres || end * dir < 0 || end * dir > route.totalMetres) return null;
+    if (setup * dir < 0 || setup * dir > route.totalMetres || end * dir < 0 || end * dir > route.totalMetres) return { shortRoute: true };
     const first = lateral >= 0 ? -P.passOffset : P.passOffset;
     const choices = blocker?.labPlayer && ctx.driver === a
       ? ctx.lab?.rank(lateral, nearest, M.cos((blocker.yaw ?? pose.yaw) - pose.yaw))

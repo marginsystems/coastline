@@ -9,7 +9,7 @@ import { pushOutOfBlocks, surfaceAt, type World } from './world.ts';
 export const CITIZEN_PARKING = {
   curbInset: 1.15,
   laneOffset: 2.35,
-  stallSpacing: 7.5,
+  stallSpacing: 12,
   minStallSeparation: 6.2,
   intersectionClearance: 18,
   crossingClearance: 16,
@@ -341,7 +341,7 @@ export function assignParkingStall(
     }
   }
 
-  if (!bestFree && !bestUsed) {
+  if (!bestFree) {
     for (const st of index.stalls) {
       const d = M.hypot(st.x - targetX, st.z - targetZ);
       const used = usage.get(st.id) ?? 0;

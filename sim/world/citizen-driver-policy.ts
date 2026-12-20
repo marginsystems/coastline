@@ -144,6 +144,7 @@ export function applyDriverSafetyShield(
   cornerLimit: number,
   followGap: number,
   vehicleBrake: number,
+  allowStalledShift = true,
 ): PolicyDriveDecision {
   const maxSpeed = Math.max(CITIZENS.cruiseSpeedMs * 1.4, desiredSpeed, 1);
   const stopDecel = vehicleBrake * DRIVER_MLP.stopDecelScale;
@@ -175,7 +176,7 @@ export function applyDriverSafetyShield(
     if (
       !obs.redLightStop
       && !obs.byPlayerOrDynamic
-      && (wantsWreckBypass || wantsStalledBypass || (obs.leadStopped && mlWantsShift && obs.centerGap < followGap + DRIVER_MLP.earlyShiftGapMargin))
+      && (wantsWreckBypass || (allowStalledShift && (wantsStalledBypass || (obs.leadStopped && mlWantsShift && obs.centerGap < followGap + DRIVER_MLP.earlyShiftGapMargin))))
     ) {
       const preferLeft = raw.laneShift < -DRIVER_MLP.laneShiftDeadzone
         ? true
@@ -290,11 +291,15 @@ export function evaluateCitizenDriverPolicy(
   traffic?: TrafficContext,
 ): PolicyDriveDecision {
   const maxSpeed = Math.max(CITIZENS.cruiseSpeedMs * 1.4, desiredSpeed, 1);
+  let canShift = traffic === undefined;
   if (traffic && desiredSpeed > 0) {
     const plan = maneuver(agent, route, obs, traffic, Math.min(desiredSpeed, cornerLimit), maxSpeed, vehicleBrake);
-    if (plan) return plan;
+    if (plan && 'queueLimit' in plan) {
+      cornerLimit = Math.min(cornerLimit, plan.queueLimit);
+    } else if (plan && 'shortRoute' in plan) canShift = true;
+    else if (plan) return plan;
   }
   const baseCmd = computeRouteDriveCommand(agent, route, Math.min(desiredSpeed, cornerLimit), maxSpeed);
   const raw = forwardDriverMlp(obs.features, weights);
-  return applyDriverSafetyShield(agent, obs, baseCmd, raw, desiredSpeed, cornerLimit, followGap, vehicleBrake);
+  return applyDriverSafetyShield(agent, obs, baseCmd, raw, desiredSpeed, cornerLimit, followGap, vehicleBrake, canShift);
 }
