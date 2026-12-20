@@ -202,6 +202,7 @@ export function createNetSession(
   onWelcome?: (playerId: number) => void,
   onPeerChange?: (name: string, joined: boolean) => void,
   layout = '',
+  localOnly = false,
 ): NetSession {
   const defaultLocalUrl = initialUrl ?? `ws://${window.location.hostname || 'localhost'}:${NET.defaultPort}/play`;
   let client: NetClient | null = null;
@@ -417,6 +418,7 @@ export function createNetSession(
   };
 
   const connect = (url?: string): void => {
+    if (localOnly) return;
     dropLink();
     tickets.forget();
     target = url ?? initialUrl;
@@ -428,7 +430,7 @@ export function createNetSession(
     openLink(connectSeq);
   };
 
-  if (initialUrl || isOwaHostedHost()) connect(initialUrl ?? undefined);
+  if (!localOnly && (initialUrl || isOwaHostedHost())) connect(initialUrl ?? undefined);
   else notify();
 
   const blendRemote = (

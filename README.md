@@ -109,3 +109,13 @@ Run `npm run test:traffic` with Node 22.18 or newer. The command exits unsuccess
 The city check samples the first 50 qualifying Malibu routes and 50 assigned curb approaches in registry order. It checks the parked handoff distance after the final physics step and reports missed passes separately from contacts. The thresholds require 50 completed parking maneuvers within 10 cm, at least 48 passes, and zero contacts with the stopped coupe. These are isolated driver scenarios with map geometry. They exclude live background traffic, network delay and signal changes. Additional tests exercise responder queues, prediction loss, and shared police playback.
 
 To compare revisions, run the same two scripts from `tools/traffic-lab.ts` and `tools/traffic-city.ts` in separate checkouts using identical Node versions. The scripts print metrics even when a threshold fails. Elapsed wall time is informational.
+
+## AI Lab
+
+Press Esc and choose **Start AI Lab** or launch with `?aiLab=1`. This starts local Malibu free roam on Colony Road and leaves any multiplayer session. Hold the car still while the first commuters approach, then try different roadblocks around town. The numbered marker follows a nearby commuter, prioritizing active attempts.
+
+The lab ranks four passing offsets using the player's position, distance and orientation. The normal traffic planner still checks the road, other vehicles, signals and pedestrians. The driver's predicted outcome also sets a bounded passing speed. A shared online logistic model updates after a pass and merge, contact or timeout. The HUD shows the change in the selected maneuver's score for that encounter. Moving the blocker more than two metres cancels an unfinished attempt. Driving past a car or waiting without a safe opening earns no credit.
+
+In Settings, **Pause learning** runs the current policy without exploration or updates. **Repeat drive** restarts the commute with the learned weights and totals saved for this tab. **Reset learning** clears them after confirmation. **Leave AI Lab** returns to normal play. This experiment covers citizen drivers passing player vehicles. Police, emergency drivers and online traffic keep their normal controllers.
+
+Run `npm run test:traffic` to check the in-game commute, interruption and collision feedback, model storage and multiplayer isolation.

@@ -1,3 +1,6 @@
+import './styles/driving-lab.css';
+import { placeCar } from '../sim/world/drive.ts';
+import { loadDrivingLab, mountLabMenu } from './hud/driving-lab.ts';
 import './styles/hud.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
@@ -83,6 +86,8 @@ async function boot(): Promise<void> {
   const canvas = element('#game', HTMLCanvasElement);
   const hudRoot = element('#hud', HTMLDivElement);
   const params = new URLSearchParams(window.location.search);
+  const labStart = { x: -66, z: 117.65, yaw: Math.PI / 2 } as const;
+  const lab = params.get('aiLab') === '1' ? loadDrivingLab() : undefined;
   const playerName = params.get('name') ?? 'Driver';
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;
@@ -121,6 +126,14 @@ async function boot(): Promise<void> {
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   if (bootVehicle.id !== 'coupe') sim.setVehicleClass(1, bootVehicle.id);
   const initialVeh = sim.vehicles[0];
+  if (lab && initialVeh) {
+    const human = sim.primaryHuman().player;
+    placeCar(initialVeh.car, initialVeh.air, labStart.x, labStart.z, labStart.yaw);
+    initialVeh.air.y = sim.world.groundAt(initialVeh.car.x, initialVeh.car.z);
+    human.x = initialVeh.car.x;
+    human.z = initialVeh.car.z;
+    human.yaw = initialVeh.car.yaw;
+  }
   if (initialVeh) initialVeh.paint = initialPaint;
   const state: MainLoopState = {
     elapsed: 0,
@@ -178,7 +191,7 @@ async function boot(): Promise<void> {
   );
   controls.yaw = sim.primaryHuman().player.yaw;
   let joinShiftApplied = false;
-  const net = createNetSession(params.get('server'), playerName, (label, online) => onFootHud.setMultiplayerStatus(label, online), (playerId) => {
+  const net = createNetSession(params.get('server'), playerName, (label, online) => onFootHud.setMultiplayerStatus(lab ? 'AI Lab · Settings' : label, online), (playerId) => {
     const slot = Math.max(0, (playerId - 10) % 4);
     const hv = sim.vehicles[0];
     if (!hv || joinShiftApplied || slot === 0 || hv.car.speed > 1.5) return;
@@ -190,8 +203,9 @@ async function boot(): Promise<void> {
     const h = sim.primaryHuman();
     if (h.player.mode.kind === 'driving') { h.player.x = hv.car.x; h.player.z = hv.car.z; }
     state.prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw, pitch: hv.air.pitch, roll: hv.air.roll };
-  }, (name, joined) => onFootHud.pushFeed(formatPeerChangeFeed(name, joined), 'feat'), propLayout(sim.world.malibu));
-  onFootHud.onToggleMultiplayer(() => net.toggle());
+  }, (name, joined) => onFootHud.pushFeed(formatPeerChangeFeed(name, joined), 'feat'), propLayout(sim.world.malibu), !!lab);
+  mountLabMenu(hud.menu, lab, () => net.disconnect());
+  onFootHud.onToggleMultiplayer(() => lab ? hud.menu.open() : net.toggle());
 
   const cameraRig = createHybridCamera();
   const footMotion = createFootMotionTracker({
@@ -438,7 +452,11 @@ async function boot(): Promise<void> {
   });
   const worldSync = createWorldSync(sim.world.malibu, net);
   const livingCity = createLivingCitySession({
-    openWorld, stage, hudRoot, atmosphere, net, audio, sim,
+    openWorld, stage, hudRoot, atmosphere, net, audio, sim, lab,
+    drivenVehicleId: () => {
+      const mode = sim.primaryHuman().player.mode;
+      return mode.kind === 'driving' ? mode.vehicleId : null;
+    },
     onServerDoor: (door) => { worldSync.applyServerProp({ c: 'door', i: door.id, open: door.open, revision: door.revision }, false); },
   });
   window.addEventListener('pagehide', () => livingCity.dispose(), { once: true });

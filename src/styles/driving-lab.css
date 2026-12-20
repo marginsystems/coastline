@@ -1,0 +1,26 @@
+.lab-menu { gap: 8px; }
+.lab-copy { color: #cedce6; font-size: 13px; line-height: 1.4; }
+.lab-actions, .lab-trail { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-actions .game-menu-resume { padding: 0 9px; font-size: 11px; }
+.lab-panel, .lab-pin {
+  position: fixed;
+  pointer-events: none;
+  z-index: 8;
+  background: rgba(7, 15, 24, 0.91);
+  border: 1px solid #79ffcb55;
+  color: white;
+  font: 600 13px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  border-radius: 9px;
+}
+.lab-panel { left: 18px; top: 41%; max-width: 270px; padding: 10px 14px; }
+.lab-title, .lab-pin { color: #80ffd0; letter-spacing: .08em; }
+.lab-pin { padding: 2px 6px; transform: translate(-50%,-100%); }
+.lab-reading { margin: 5px 0; }
+.lab-stats, .lab-last { color: #c9dce6; font-size: 12px; }
+.lab-trail i { width: 20px; height: 4px; border-radius: 4px; margin-top: 7px; background: #ffaa82; }
+.lab-trail .passed { background: #70efc2; }
+@media (max-height: 760px), (max-width: 800px) {
+  .lab-panel { top: auto; bottom: 17%; left: 8px; padding: 6px 9px; font-size: 11px; }
+  .lab-last, .lab-stats { font-size: 10px; }
+}

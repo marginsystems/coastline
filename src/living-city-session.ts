@@ -1,3 +1,6 @@
+import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import { createLabHud } from './hud/driving-lab.ts';
+import type { DrivingLab } from '../sim/world/driving-lab.ts';
 import type { TrafficPlayback } from '../net/contact-playback.ts';
 import type * as THREE from 'three';
 import type { OwaCitizenDoorUpdate } from '../net/citizen-wire.ts';
@@ -30,6 +33,8 @@ export interface LivingCityAudio {
 }
 
 export interface LivingCityDeps {
+  readonly lab?: DrivingLab;
+  readonly drivenVehicleId?: () => number | null;
   readonly openWorld: OpenWorldVenue;
   readonly stage: Stage;
   readonly hudRoot: HTMLElement;
@@ -51,6 +56,7 @@ export interface LivingCityFrame {
   readonly heroZ: number;
   readonly trafficView?: TrafficPlayback;
   readonly heroYaw?: number;
+  readonly heroKind?: Vehicle['kind'];
   readonly heroSpeed: number;
   readonly isDriving: boolean;
   readonly remotes: readonly RemoteActorView[];
@@ -115,6 +121,8 @@ export function computeHornSpatial(
 export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession {
   const { openWorld, stage, hudRoot, atmosphere, net, audio, sim, onServerDoor } = deps;
   const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object));
+  activity.sim.lab = deps.lab;
+  const drawLab = deps.lab && createLabHud(hudRoot, deps.lab, stage.camera);
   stage.scene.add(activity.group);
   openWorld.setParkedCarFilter?.((lotIndex) => activity.isLotCarParked(lotIndex));
   const clockHud = createClockHud(hudRoot);
@@ -134,6 +142,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   if (sim) {
     sim.citizenBridge.onImpact = (impact) => {
+      if (deps.lab && deps.drivenVehicleId?.() === impact.vehicleId) deps.lab.impact(impact.citizenId);
       const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes, impact);
       if (!report) return;
       if (impact.closingSpeed >= 1.5) audio.play('impact', Math.min(0.45, 0.16 + impact.closingSpeed * 0.018));
@@ -183,9 +192,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   }
 
   net.onWorld((baseline) => {
+    if (deps.lab) return;
     if (baseline.clock) atmosphere.setClockAnchor(baseline.clock);
   });
   net.onCitizens((packet) => {
+    if (deps.lab) return;
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs);
@@ -201,6 +212,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     }
   });
   net.onEvent((_fromId, _fromName, evt) => {
+    if (deps.lab) return;
     if (evt.k === 'cit' && (evt.ivx || evt.ivz || evt.iyr)) {
       activity.applyRemoteImpulse(evt.id, evt.ivx ?? 0, evt.ivz ?? 0, evt.iyr ?? 0);
     }
@@ -225,7 +237,13 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       activity.setDaylight(frame.daylight);
 
       obstacles.length = 0;
-      obstacles.push({ x: frame.heroX, z: frame.heroZ, yaw: frame.heroYaw, speed: frame.isDriving ? frame.heroSpeed : 0, pedestrian: !frame.isDriving, halfLength: frame.isDriving ? 2.4 : 0.75, radius: frame.isDriving ? 1.15 : 0.75 });
+      const shape = deps.lab && frame.isDriving && frame.heroKind ? VEHICLES[frame.heroKind] : undefined;
+      obstacles.push({
+        labPlayer: !!deps.lab && frame.isDriving, x: frame.heroX, z: frame.heroZ, yaw: frame.heroYaw,
+        speed: frame.isDriving ? frame.heroSpeed : 0, pedestrian: !frame.isDriving,
+        halfLength: shape?.halfLength ?? (frame.isDriving ? 2.4 : 0.75),
+        halfWidth: shape?.halfWidth, radius: shape?.halfWidth ?? (frame.isDriving ? 1.15 : 0.75),
+      });
       for (const remote of frame.remotes) {
         obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 1.15 : 0.75 });
       }
@@ -301,6 +319,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         openWorld.refreshParkedCars?.(frame.focusX, frame.focusZ);
       }
 
+      drawLab?.(activity.sim, frame.heroX, frame.heroZ, frame.elapsed, frame.isDriving);
       activity.draw(frame.focusX, frame.focusZ, frame.elapsed, stage.camera, frame.exhaustOffer);
       const nearby = frame.isDriving ? null : activity.nearestHudInfo(frame.focusX, frame.focusZ);
       clockHud.update(frame.worldTime, activity.activeCount, nearby);

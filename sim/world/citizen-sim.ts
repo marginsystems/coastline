@@ -114,7 +114,7 @@ function stepActiveAgent(
     const desiredSpeed = isReserved ? 0 : CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
     const cornerLimit = computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed);
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
-    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world });
+    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
 
     agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : decision.wantBypass, dt);
     stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, decision.cmd);
@@ -346,6 +346,7 @@ export function stepCitizens(
     }
   }
   resolveCitizenToCitizenContacts(sim.active, buildVehicleSpatialGrid(sim.active));
+  sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
 
   for (const id of toDemote) {
     const agent = sim.active.get(id);

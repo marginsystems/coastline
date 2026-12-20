@@ -12,6 +12,7 @@ export const TRAFFIC_PLAN = {
 } as const;
 
 export interface RoadUser {
+  readonly labPlayer?: boolean;
   readonly x: number;
   readonly z: number;
   readonly radius: number;
@@ -28,6 +29,8 @@ export interface RoadUser {
 }
 
 export interface TrafficContext {
+  readonly lab?: import('./driving-lab.ts').DrivingLab;
+  readonly driver?: import('./citizen-state.ts').MaterializedCitizen;
   readonly users: readonly RoadUser[];
   readonly world?: World;
 }

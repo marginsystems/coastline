@@ -328,3 +328,18 @@ test('brief reconnect keeps remote cars coasting during grace window and flushes
   const sentOnWelcome = reconnected.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
   assert.ok(sentOnWelcome.some((m) => m['t'] === 'state'), 'reconnected session must flush last known pose immediately on welcome');
 });
+
+test('AI Lab stays local on a hosted origin even with an explicit server or manual join', async (t) => {
+  const game = await startOnline(t);
+  game.net.disconnect();
+  const sockets = FakeSocket.all.length;
+  const tickets = game.desk.issued;
+  const lab = createNetSession('ws://localhost:1234/play', 'Driver', () => undefined, undefined, undefined, '', true);
+  lab.connect();
+  lab.toggle();
+  await settle();
+  assert.equal(lab.state, 'offline');
+  assert.equal(FakeSocket.all.length, sockets);
+  assert.equal(game.desk.issued, tickets);
+  lab.disconnect();
+});

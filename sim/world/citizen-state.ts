@@ -82,6 +82,7 @@ export type CitizenSimEvent =
   | { readonly kind: 'wreck'; readonly citizenId: number; readonly x: number; readonly z: number };
 
 export interface CitizenSim {
+  lab?: import('./driving-lab.ts').DrivingLab;
   readonly registry: CitizenRegistry;
   readonly crossings: readonly Crossing[];
   readonly memories: Map<number, CitizenMemory>;
