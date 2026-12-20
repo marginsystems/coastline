@@ -128,7 +128,7 @@ export function pushOutOfBlocks(
     visit(world.blockCells, considerBlock);
     consider(pushOutOfStructures(world.structures, x, z, radius, bottom, height, body));
     consider(pushOutOfDoors(world.doors, x, z, radius, bottom, height, body, (door) => isDoorSkipped(world.storefronts, world.looseMotions, door, ignore, world.doors)));
-    consider(pushOutOfInteriorGlass(world.interiorGlass, x, z, radius, bottom, height));
+    consider(pushOutOfInteriorGlass(world.interiorGlass, x, z, radius, bottom, height, body));
   }
   visit(world.obstacleCells, (i) => {
     const obstacle = world.scenery.obstacles[i];

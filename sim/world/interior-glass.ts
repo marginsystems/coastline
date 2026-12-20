@@ -18,6 +18,7 @@ import {
   type OrientedSolid,
 } from './roof-geometry.ts';
 import type { BuildingSolid } from './storefront.ts';
+import type { Footprint } from './vehicle-contact.ts';
 
 export const INTERIOR_GLASS_SPEC = {
   cellMetres: 24,
@@ -166,6 +167,7 @@ export function pushOutOfInteriorGlass(
   radius: number,
   bottom: number,
   height: number,
+  body?: Footprint,
 ): Push | null {
   if (registry.panes.length === 0) return null;
   const reach = radius + 4;
@@ -188,7 +190,7 @@ export function pushOutOfInteriorGlass(
         if (registry.broken[id] === 1) continue;
         const pane = registry.panes[id];
         if (!pane) continue;
-        const hit = pushOutOfSolid(pane.solid, x, z, radius, bottom, height);
+        const hit = pushOutOfSolid(pane.solid, x, z, radius, bottom, height, body);
         if (hit && (!best || hit.depth > best.depth)) best = hit;
       }
     }

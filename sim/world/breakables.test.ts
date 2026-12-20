@@ -7,6 +7,7 @@ import { DT } from '../clock.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { POLE_BREAK, PROP_RESPONSE, type PoleKind } from './breakables.ts';
 import { createDoorRegistry } from './doors.ts';
+import { createInteriorGlassRegistry } from './interior-glass.ts';
 import { collideCar, createAir, placeCar, stepFreeCar } from './drive.ts';
 import { looseMass, looseBox, looseShapes, looseResting, LOOSE_PROPS, RELEASE_MASSES, type Knockable } from './loose-props.ts';
 import { horizontalFootprint } from './oriented-box.ts';
@@ -342,7 +343,7 @@ function lone(world: World, target?: StreetObstacle): World {
   const index = target ? world.scenery.obstacles.indexOf(target) : -1;
   return {
     ...world, blockCells: new Map(), lampCells: new Map(), ramps: [], mounds: [], overpassSupports: [],
-    doors: createDoorRegistry([]),
+    doors: createDoorRegistry([]), interiorGlass: createInteriorGlassRegistry([]),
     structures: { ...world.structures, roofs: [], roofCells: new Map(), solids: [], solidCells: new Map(), ramps: [], rampCells: new Map() },
     obstacleCells: new Map(index < 0 ? [] : Array.from(world.obstacleCells).filter(([, entries]) => entries.includes(index)).map(([key]) => [key, [index]])),
     released: new Map(), lampFalls: new Map(), hydrantFalls: new Map(), barrelFalls: new Map(),

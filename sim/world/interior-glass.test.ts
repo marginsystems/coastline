@@ -8,12 +8,15 @@ import { vitrineBayKey } from './commercial-interiors.ts';
 import { doorSolids, nearestDoor, shatterDoor, toggleDoor } from './doors.ts';
 import {
   blockedByInteriorGlass,
+  pushOutOfInteriorGlass,
   rayHitInteriorGlass,
   shatterGlassOnShot,
   shatterInteriorGlass,
 } from './interior-glass.ts';
 import { MALIBU } from './malibu.ts';
+import type { Push } from './push-geometry.ts';
 import { faceToWorld } from './shopfronts.ts';
+import { VEHICLES } from './vehicle-contact.ts';
 import { blastWorldDoors } from './world-doors.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
@@ -124,5 +127,24 @@ test('shooting glass doors and 2F-4F office conference glass shatters panes, cle
     assert.ok(oAfter > 10, `shattered 2F-4F office window must open to gunfire, got t=${oAfter}`);
   } finally {
     phys.dispose();
+  }
+});
+
+test('shop glass meets the real outline of a car, so one can park alongside without being shoved', () => {
+  const { interiorGlass } = buildWorld(MALIBU);
+  const pane = interiorGlass.panes.find((p) => p.kind === 'shop-vitrine');
+  assert.ok(pane);
+  const { halfWidth, halfLength, height } = VEHICLES.coupe;
+  const reach = Math.hypot(halfWidth, halfLength);
+  const nx = Math.sin(pane.yaw), nz = Math.cos(pane.yaw);
+  for (const [turn, extent] of [[0, halfLength], [Math.PI / 2, halfWidth]] as const) {
+    const pushAt = (gap: number): Push | null => {
+      const distance = pane.solid.halfZ + extent + gap;
+      return pushOutOfInteriorGlass(interiorGlass, pane.x + nx * distance, pane.z + nz * distance, reach, 0, height, { halfWidth, halfLength, yaw: pane.yaw + turn });
+    };
+    assert.equal(pushAt(0.05), null);
+    const touch = pushAt(-0.05);
+    assert.ok(touch && Math.abs(touch.depth - 0.05) < 0.001);
+    assert.ok(touch.nx * nx + touch.nz * nz > 0.999);
   }
 });

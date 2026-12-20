@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
+import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
+import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
+import { TOWN } from '../../../sim/world/town.ts';
 import { TOWN_PALMS } from '../../../sim/world/town-palms.ts';
 import { groundLift } from '../ground-layers.ts';
 import { planCoastalShrubs } from './coastal-shrubs.ts';
-import { clearGrass } from './grass-verge.ts';
 import { palmSoil, palmTufts } from './palm-beds.ts';
 
 const world = buildWorld(MALIBU);
@@ -19,7 +21,8 @@ test('mulch tapers below the lawn at the edges without spilling onto either path
   const p = g.getAttribute('position'), n = g.getAttribute('normal');
   let buried = 0;
   for (let i = 0; i < p.count; i++) {
-    assert.ok(clearGrass(world, p.getX(i), p.getZ(i)));
+    assert.equal(shopPavingHeight(world, p.getX(i), p.getZ(i)), 0);
+    assert.ok(!onAnyRoad(world.index, p.getX(i), p.getZ(i), TOWN.sidewalkWidth - ROADS.kerbWidth));
     assert.ok(n.getY(i) > 0.7);
     if (p.getY(i) < groundLift('terrain')) buried++;
   }

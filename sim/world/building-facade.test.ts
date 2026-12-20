@@ -5,6 +5,7 @@ import { createCar } from '../car.ts';
 import { createRapierPhysics } from '../physics.ts';
 import { createWorld } from '../world.ts';
 import { collideCar } from './drive.ts';
+import { createInteriorGlassRegistry } from './interior-glass.ts';
 import { DISPLAY_GLASS, FACADE } from './building-facade.ts';
 import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
@@ -19,9 +20,12 @@ test('Main Street plinth stops the coupe and catches shots beyond the building s
   const car = createCar(malibu.loopTrack);
   const x = edge + VEHICLES.coupe.halfLength - 0.11;
   Object.assign(car, { x, z: trim.z, yaw: -Math.PI / 2, vx: -8, vz: 0 });
-  collideCar(car, { ...malibu, obstacleCells: new Map() }, 0);
+  const index = malibu.scenery.obstacles.indexOf(trim);
+  const shell = { ...malibu, interiorGlass: createInteriorGlassRegistry([]), obstacleCells: new Map<number, number[]>() };
+  collideCar(car, shell, 0);
   assert.equal(car.wallContact, false);
-  collideCar(car, malibu, 0);
+  const plinth = new Map(Array.from(malibu.obstacleCells).filter(([, ids]) => ids.includes(index)).map(([key]) => [key, [index]]));
+  collideCar(car, { ...shell, obstacleCells: plinth }, 0);
   assert.ok(car.wallContact && car.x >= edge + VEHICLES.coupe.halfLength - 0.001 && car.vx >= 0);
 
   const from = { x: edge + 1, y: 0.6, z: trim.z }, inward = { x: -1, y: 0, z: 0 };
@@ -77,23 +81,31 @@ test('a Market display stops a coupe and a character at the visible case front',
     && Math.abs(piece.z - (market.z - displayReach / 2)) < 0.001
     && Math.abs(piece.x - market.x) < 22);
   assert.ok(display);
-  const bounds = obstacleBounds(display);
+  const pane = malibu.interiorGlass.panes.find((p) => p.kind === 'shop-vitrine'
+    && Math.abs(p.x - display.x) < 0.001 && Math.abs(p.z - (market.z - DISPLAY_GLASS.depth)) < 0.001);
+  assert.ok(pane);
+  const front = pane.solid.minZ;
+  assert.ok(front <= obstacleBounds(display).minZ && pane.y <= display.y + display.height + DISPLAY_GLASS.frame);
   const car = createCar(malibu.loopTrack);
-  Object.assign(car, { x: display.x, z: bounds.minZ - VEHICLES.coupe.halfLength + 0.08, yaw: 0, vx: 0, vz: 10 });
+  Object.assign(car, { x: display.x, z: front - VEHICLES.coupe.halfLength + 0.08, yaw: 0, vx: 0, vz: 10 });
   collideCar(car, malibu, 0);
-  assert.ok(car.wallContact && car.z <= bounds.minZ - VEHICLES.coupe.halfLength + 0.01);
+  assert.ok(car.wallContact && car.z <= front - VEHICLES.coupe.halfLength + 0.01);
 
-  const origin = { x: display.x, y: display.y + display.height / 2, z: bounds.minZ - 0.6 };
-  const { thickness, mullion } = DISPLAY_GLASS;
-  const frameAdvance = mullion.outset + (mullion.depth - thickness) / 2;
-  const atMullion = { ...origin, y: origin.y + display.height * mullion.heightShare };
+  const origin = { x: display.x, y: pane.y + pane.height / 2, z: front - 0.6 };
+  const { frame, mullion } = DISPLAY_GLASS;
+  const bar = malibu.scenery.obstacles.find((p) => p.kind === 'building-trim' && Math.abs(p.x - display.x) < 0.001
+    && Math.abs(p.z - display.z) < 1 && Math.abs(p.height - frame * mullion.frameShare) < 0.0001);
+  assert.ok(bar);
+  const frameAdvance = front - obstacleBounds(bar).minZ;
+  assert.ok(frameAdvance > 0.02);
+  const atMullion = { ...origin, y: bar.y + bar.height / 2 };
   const intoCase = { x: 0, y: 0, z: 1 };
   const checkRay = (): void => {
     assert.ok(Math.abs(world.shotRayDist(origin, intoCase, 0.8) - 0.6) < 0.005);
     assert.ok(Math.abs(world.shotRayDist(atMullion, intoCase, 0.8) - (0.6 - frameAdvance)) < 0.005);
   };
   checkRay();
-  assert.ok(world.pushCircleOut(display.x, bounds.minZ - 0.08, 0.24, 0, 1.8));
+  assert.ok(world.pushCircleOut(display.x, front - 0.08, 0.24, 0, 1.8));
 
   const physics = createRapierPhysics(RAPIER, malibu);
   try {

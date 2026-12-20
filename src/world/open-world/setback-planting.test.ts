@@ -34,14 +34,14 @@ test('setback foliage clears the full aloe band, paved routes and roads across t
   geometry.dispose();
 });
 
-test('setbacks use a single wind and shadow batch that streams back intact', () => {
+test('setbacks use a single wind batch that takes shadows without casting them and streams back intact', () => {
   const world = buildWorld(MALIBU);
   const beds = setbackFoliage(world);
   beds.update(-2.7, 220, 1, 0);
   const n = beds.mesh.count;
   assert.ok(n > 0 && n < beds.mesh.instanceMatrix.count);
   const before = beds.mesh.instanceMatrix.array.slice(0, 16 * n);
-  assert.ok(beds.mesh.castShadow && beds.mesh.customDepthMaterial);
+  assert.ok(beds.mesh.receiveShadow && !beds.mesh.castShadow);
   beds.update(-2.7, 220, 0, 1);
   assert.equal(beds.mesh.visible, false);
   beds.update(-4000, -4000, 1, 2);

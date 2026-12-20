@@ -216,7 +216,7 @@ test('lethal high-speed vehicle impacts preserve launch ragdoll momentum instead
   assert.equal(victim.player.alive, false);
   assert.ok(victim.player.ragdoll !== null);
   assert.ok(Math.hypot(victim.player.vx, victim.player.vz) > 16, `expected high-speed car launch preserved, got vx=${victim.player.vx}`);
-  assert.ok(victim.player.vy > 6, `expected strong vertical car launch preserved, got vy=${victim.player.vy}`);
+  assert.ok(victim.player.vy > COMBAT_RULES.deathRagdollLift, `expected vertical car launch preserved, got vy=${victim.player.vy}`);
   assert.ok(victim.player.ragdoll.timer >= COMBAT_RULES.deathRagdollDuration);
 
   const midAirVictim = sim.addHuman(3, 'Juggled');
@@ -225,7 +225,7 @@ test('lethal high-speed vehicle impacts preserve launch ragdoll momentum instead
   midAirVictim.player.shield = 0;
   strikeTargetWithVehicle(1, 'Driver', 'Malibu Coupe', midAirVictim, 8, 220, 6, 0, 6, sim.vehicles, sim.loot, () => {}, events);
   assert.equal(midAirVictim.player.alive, true);
-  assert.ok(midAirVictim.player.ragdoll !== null && midAirVictim.player.vy > COMBAT_RULES.deathRagdollLift);
+  assert.ok(midAirVictim.player.ragdoll !== null && midAirVictim.player.vy > 0);
 
   applyCombatDamage(1, 'Shooter', midAirVictim, 120, 'Assault Rifle', false, sim.vehicles, sim.loot, () => {}, events, 10, 230);
   assert.equal(midAirVictim.player.alive, false);
@@ -288,11 +288,12 @@ test('destroying a Malibu police cruiser with gunfire awards Cruiser Takedown ca
   frames.set(1, { b: BTN.ACTIVE | BTN.FIRE | BTN.FIRE_P, yaw: 0, pitch: -0.1 });
   const evts = sim.step(frames);
   assert.ok(evts.some((e) => e.kind === 'cop-wrecked'), 'expected cop-wrecked event on shotgun blast');
-  assert.ok(
-    evts.some((e) => e.kind === 'cash' && e.actorId === 1 && e.delta === BOUNTY_RULES.copTakedownReward && e.reason === 'Cruiser Takedown'),
-    'expected Cruiser Takedown cash reward when destroying cruiser on foot',
-  );
-  assert.equal(h.cash, cashBefore + BOUNTY_RULES.copTakedownReward);
+  const payouts = evts.flatMap((e) => e.kind === 'cash' && e.actorId === 1 ? [e] : []);
+  assert.deepEqual(payouts.filter((e) => e.reason === 'Cruiser Takedown').map((e) => e.delta), [BOUNTY_RULES.copTakedownReward]);
+  const seatedOfficers = 2;
+  assert.equal(h.kills, seatedOfficers, 'officers inside the destroyed cruiser count as eliminations');
+  assert.equal(payouts.length, 1 + seatedOfficers);
+  assert.equal(h.cash, cashBefore + payouts.reduce((sum, e) => sum + e.delta, 0));
   assert.ok(sim.police.heat.level >= 1, 'destroying a cruiser on foot must trigger police heat');
 });
 

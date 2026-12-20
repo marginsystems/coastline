@@ -6,7 +6,7 @@ import type { World } from '../../../sim/world/world.ts';
 import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { looseDelta } from './loose-prop-pose.ts';
 
-const NEAR = { draw: 112, refresh: 14 } as const;
+export const NEAR = { draw: 112, refresh: 14 } as const;
 
 type Apply = (delta: THREE.Matrix4) => void;
 

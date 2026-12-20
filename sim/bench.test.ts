@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { BENCH } from './bench.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
-import { pedestrianBody, resolveCopPedestrianHits } from './vehicle-impacts.ts';
+import { IMPACT_RULES, pedestrianBody, resolveCopPedestrianHits } from './vehicle-impacts.ts';
 import { MOVE, placePlayerOnFoot } from './player.ts';
 
 function sidewalk() {
@@ -79,17 +79,19 @@ test('traffic clears the boots of a seated player and a direct impact interrupts
   const body = pedestrianBody(p);
   assert.ok(body && Math.hypot(body.x - seat.x, body.z - seat.z) < 0.1);
   const health = p.hp + p.shield;
+  const speed = 8;
   const drive = (front: number) => {
     const { x, z } = point(front);
     const yaw = seat.yaw + Math.PI / 2;
-    Object.assign(car, { yaw, x: x - Math.sin(yaw), z: z - Math.cos(yaw), speed: 8, mode: 'chase' });
+    Object.assign(car, { yaw, x: x - Math.sin(yaw), z: z - Math.cos(yaw), speed, mode: 'chase' });
     resolveCopPedestrianHits([car], [sim.primaryHuman()], sim.vehicles, sim.loot, () => {}, [], sim.world);
   };
   drive(1.9);
   assert.equal(p.mode.kind, 'bench');
   assert.equal(p.hp + p.shield, health);
   drive(0.8);
-  assert.ok(p.ragdoll && p.hp + p.shield === health - 26);
+  assert.ok(p.ragdoll);
+  assert.equal(p.hp + p.shield, health - Math.round(speed * IMPACT_RULES.damagePerSpeed));
   assert.equal(p.mode.kind, 'on-foot');
   assert.equal(pedestrianBody(p), null);
 });

@@ -7,7 +7,7 @@ import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld, stepBreakableProps } from '../../../sim/world/world.ts';
 import { loosePoseMatrix } from './loose-prop-pose.ts';
 import { instanceViews } from './instance-views.ts';
-import { nearbyProps } from './prop-instances.ts';
+import { NEAR, nearbyProps } from './prop-instances.ts';
 
 test('both halves of a meter retain the collider transform across culling and a second hit', () => {
   const world = buildWorld(MALIBU);
@@ -60,14 +60,15 @@ test('a stationary viewer sees moving hardware enter and leave the batch', () =>
   const view = nearbyProps(world, [meter]);
   const body = view.batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 'meter');
   const { x, z, prop } = meter;
-  view.update(x + 130, z);
+  const viewer = x + NEAR.draw + 4;
+  view.update(viewer, z);
   assert.equal(body.count, 0);
   const m = knockLoose(prop, 9, 0, -1, 0, 9);
   world.looseMotions.set(prop, m);
   m.x += 10;
-  view.update(x + 130, z);
+  view.update(viewer, z);
   assert.equal(body.count, 1);
   m.x -= 10;
-  view.update(x + 130, z);
+  view.update(viewer, z);
   assert.equal(body.count, 0);
 });
