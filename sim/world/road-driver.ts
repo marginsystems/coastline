@@ -1,6 +1,6 @@
 import { clamp, mod } from '../math.ts';
 import { roadYaw, ROAD_MOTION as R, steeringTo } from '../road-motion.ts';
-import { stepAckermannBody } from './citizen-drive.ts';
+import { integrateAckermannBody } from './ackermann-body.ts';
 import { roadPointAt, type Road } from './roads.ts';
 
 interface RoadDriver {
@@ -33,7 +33,7 @@ export function driveRoadCar(car: RoadDriver, spec: { wheelbase: number; steerAn
   const lock = Math.atan(spec.wheelbase * R.maxLateral / Math.max(1, car.speed ** 2));
   const steer = clamp(goal < 0 ? -requested : requested, -lock, lock);
   const max = Math.max(1, pace);
-  stepAckermannBody(body, { steer, throttle: pace / max, gear: goal < 0 ? -1 : 1, brake: 0 }, accel, brake, max, dt, undefined, false, spec);
+  integrateAckermannBody(body, { steer, throttle: pace / max, gear: goal < 0 ? -1 : 1, brake: 0 }, accel, brake, max, dt, false, spec);
   car.braking = pace < Math.abs(car.speed) || goal * car.speed < 0;
   car.x = body.x; car.z = body.z; car.yaw = body.yaw;
   car.steer = body.steer; car.yawRate = body.yawRate;

@@ -23,12 +23,10 @@ import { TOWN_LAMPS } from './town-fixtures.ts';
 import { SIGNAL_MAST, signalBoxes } from './traffic-signals.ts';
 import { hullReach, obbOverlap, type Footprint } from './vehicle-contact.ts';
 import { interiorRoomFor, isDoorSkipped } from './world-doors.ts';
+import { blockCellKey, OBSTACLE_GRID, WORLD_CELL_METRES } from './world-grid.ts';
 import type { Block, World } from './world.ts';
 
-export const WORLD_CELL_METRES = 40;
-export const OBSTACLE_GRID = { cellMetres: 10 } as const;
-
-export const blockCellKey = (cx: number, cz: number): number => (cx + 2048) * 4096 + (cz + 2048);
+export { blockCellKey, OBSTACLE_GRID, WORLD_CELL_METRES } from './world-grid.ts';
 
 export function* releasedNear(world: World, x: number, z: number, radius: number) {
   const reach = radius + DETACHED.reach;

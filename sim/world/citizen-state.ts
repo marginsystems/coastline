@@ -1,0 +1,129 @@
+import { createBaselineMood, createCitizenMemory, moodBehaviorOf, type CitizenMemory, type CitizenMoodTag } from './citizen-mood.ts';
+import type { RoadUser } from './road-users.ts';
+import {
+  buildCitizenWorld, CITIZENS, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type CitizenTripKind,
+} from './citizens.ts';
+import { townCrossings, type Crossing } from './town.ts';
+import { WORLD_CLOCK } from './world-clock.ts';
+import type { World } from './world.ts';
+
+export const CITIZEN_SIM = {
+  spawnRadius: 205,
+  despawnRadius: 255,
+  despawnGraceSeconds: 14,
+  indoorSpawnRadius: 48,
+  indoorDespawnRadius: 64,
+  promoteIntervalSeconds: 0.25,
+  minSpawnClearance: 14,
+  minVehicleSpawnGap: 18,
+  vehicleAccel: 4.2,
+  vehicleBrake: 8.5,
+  signalStopMetres: 14,
+  doorOpenMetres: 2.3,
+  doorCloseMetres: 3.4,
+  vehicleMaxHp: 140,
+  hornCooldownBase: 3.2,
+  hornCooldownAggressive: 1.5,
+  blockedSpeedRatio: 0.25,
+  wreckRepairMinutes: 1440,
+} as const;
+
+export type CitizenObstacle = RoadUser;
+
+export interface MaterializedCitizen {
+  readonly id: number;
+  readonly profile: CitizenProfile;
+  phase: CitizenPhaseKind;
+  tripKind: CitizenTripKind;
+  x: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  speed: number;
+  yawRate: number;
+  steer: number;
+  longAccel: number;
+  latAccel: number;
+  shoveTimer: number;
+  inVehicle: boolean;
+  indoor: boolean;
+  braking: boolean;
+  wrecked: boolean;
+  integrity: number;
+  routeId: number | null;
+  routeS: number;
+  routeDirection: 1 | -1;
+  transitionProgress: number;
+  doorOpened: boolean;
+  workDoorCloseTimer: number;
+  blockedSeconds: number;
+  bypassOffset: number;
+  wreckAgeSeconds: number;
+  hornCooldown: number;
+  unobservedSeconds: number;
+  walking: boolean;
+  stride: number;
+  energy: number;
+  stress: number;
+  aggression: number;
+  moodTag: CitizenMoodTag;
+  delayMinutes: number;
+  activityLabel: string;
+  panicSeconds: number;
+  panicDirX: number;
+  panicDirZ: number;
+  panicDisplaced: boolean;
+}
+
+export type CitizenSimEvent =
+  | { readonly kind: 'honk'; readonly citizenId: number; readonly x: number; readonly z: number; readonly aggressive: boolean }
+  | { readonly kind: 'door'; readonly citizenId: number; readonly doorId: number; readonly open: boolean }
+  | { readonly kind: 'wreck'; readonly citizenId: number; readonly x: number; readonly z: number };
+
+export interface CitizenSim {
+  readonly registry: CitizenRegistry;
+  readonly crossings: readonly Crossing[];
+  readonly memories: Map<number, CitizenMemory>;
+  readonly active: Map<number, MaterializedCitizen>;
+  readonly parked: RoadUser[];
+  readonly activeVehicleIds: Set<number>;
+  readonly hijackedIds: Set<number>;
+  readonly reservedIds: Set<number>;
+  promoteAccumulator: number;
+  lastTotalMinutes: number;
+}
+
+export function createCitizenSimFromRegistry(
+  registry: CitizenRegistry,
+  crossings: readonly Crossing[],
+): CitizenSim {
+  return {
+    registry, crossings, parked: [], memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
+    hijackedIds: new Set(), reservedIds: new Set(),
+    promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
+  };
+}
+
+export function createCitizenSim(world: World, seed: number = CITIZENS.seed): CitizenSim {
+  return createCitizenSimFromRegistry(buildCitizenWorld(world, seed), townCrossings(world));
+}
+
+export function getOrCreateMemory(sim: CitizenSim, citizenId: number, totalMinutes: number): CitizenMemory {
+  let mem = sim.memories.get(citizenId);
+  if (!mem) {
+    mem = createCitizenMemory(totalMinutes);
+    sim.memories.set(citizenId, mem);
+  }
+  return mem;
+}
+
+export function syncAgentMoodFields(agent: MaterializedCitizen, memory: Readonly<CitizenMemory> | undefined): void {
+  const mood = memory ?? createBaselineMood();
+  const behavior = moodBehaviorOf(mood);
+  agent.energy = mood.energy;
+  agent.stress = mood.stress;
+  agent.aggression = mood.aggression;
+  agent.moodTag = behavior.moodTag;
+  agent.delayMinutes = memory ? memory.delayMinutes : 0;
+}

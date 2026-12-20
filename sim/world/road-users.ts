@@ -2,7 +2,8 @@ import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { onAnyRoad } from './roads.ts';
 import { type Footprint, obbOverlap, VEHICLES } from './vehicle-contact.ts';
-import { pushOutOfBlocks, type World } from './world.ts';
+import { pushOutOfBlocks } from './world-collision.ts';
+import type { World } from './world.ts';
 
 export const TRAFFIC_PLAN = {
   horizon: 3.5, clearance: 0.27, stopped: 0.45, wait: 1.8,

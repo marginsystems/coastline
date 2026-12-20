@@ -8,7 +8,8 @@ import { DRIVE } from './drive.ts';
 import { MALIBU_OVERPASS } from './malibu.ts';
 import { roadIndexAt, roadSample, type Road } from './roads.ts';
 import { VEHICLES } from './vehicle-contact.ts';
-import { pushOutOfBlocks, type World } from './world.ts';
+import { pushOutOfBlocks } from './world-collision.ts';
+import type { World } from './world.ts';
 
 export const TOWN = {
   signals: [['harbor', 475], ['avenue-0', 315], ['avenue-200', 520], ['street-320', 630], ['coast-loop', 2110]],

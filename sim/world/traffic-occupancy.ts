@@ -1,4 +1,4 @@
-import type { CitizenSim } from './citizen-sim.ts';
+import type { CitizenSim } from './citizen-state.ts';
 import { collectParkedDestinationCars, type ParkedDestinationCar } from './citizen-steps.ts';
 import type { CitizenCarLocation, ObserverPoint } from './citizens.ts';
 import { vehicleUser, type RoadUser } from './road-users.ts';

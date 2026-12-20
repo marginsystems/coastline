@@ -9,7 +9,7 @@ import {
 import { headingToPoint } from './citizen-steps.ts';
 import { phaseActivityLabel } from './citizen-sync.ts';
 import { CITIZENS } from './citizens.ts';
-import type { CitizenSim, MaterializedCitizen } from './citizen-sim.ts';
+import type { CitizenSim, MaterializedCitizen } from './citizen-state.ts';
 import {
   resolveWalkerVehicleAvoidance,
   type WalkerCircleObstacle,

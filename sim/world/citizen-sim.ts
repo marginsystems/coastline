@@ -1,9 +1,5 @@
 import { M } from '../dmath.ts';
-import { clamp } from '../math.ts';
-import {
-  advanceCitizenMood, createBaselineMood, createCitizenMemory, isBaselineMemory, moodBehaviorOf,
-  recordCitizenInterruption, type CitizenMemory, type CitizenMoodTag,
-} from './citizen-mood.ts';
+import { advanceCitizenMood, createBaselineMood, isBaselineMemory, moodBehaviorOf, recordCitizenInterruption } from './citizen-mood.ts';
 import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
 import { citizenUsers, indexTraffic, TRAFFIC_PLAN, type RoadUser } from './road-users.ts';
 import { sampleStrollLoop } from './citizen-parking.ts';
@@ -15,17 +11,9 @@ import {
   resolveStrollProgressStep,
   walkEndpointsFor,
 } from './citizen-steps.ts';
-import {
-  buildCitizenWorld, CITIZENS, evaluateCitizen, isHomeLotCarParked, queryNearbyCitizenCandidates,
-  sampleRoutePose, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type CitizenTripKind, type ObserverPoint,
-} from './citizens.ts';
-import {
-  CITIZEN_SYNC, decodeCitizenSnapshot, encodeCitizenTuple, phaseActivityLabel,
-  type DecodedCitizenSnap, type EncodedCitizenTuple,
-} from './citizen-sync.ts';
-export { decodeCitizenSnapshot, type DecodedCitizenSnap, type EncodedCitizenTuple };
+import { CITIZENS, evaluateCitizen, isHomeLotCarParked, type CitizenPhaseKind, type ObserverPoint } from './citizens.ts';
+import { CITIZEN_SYNC, encodeCitizenTuple, phaseActivityLabel, type EncodedCitizenTuple } from './citizen-sync.ts';
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
-import { townCrossings, type Crossing } from './town.ts';
 import {
   applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
   stepAckermannBody, stepCitizenVehicleDrive, stepWreckedCitizenVehicle,
@@ -45,314 +33,22 @@ import {
 import { buildVehicleBoxesFromAgents, type WalkerVehicleObstacle } from './citizen-walk-nav.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
-import { clearCitizenPanic, panicCitizensNear, stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
-export { panicCitizensNear };
+import { clearCitizenPanic, stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
+import { minObserverDistance, isDrivingPhase, promoteNearby } from './citizen-spawn.ts';
+import {
+  CITIZEN_SIM, getOrCreateMemory, syncAgentMoodFields, type CitizenObstacle, type CitizenSim, type CitizenSimEvent, type MaterializedCitizen,
+} from './citizen-state.ts';
+export {
+  CITIZEN_SIM, createCitizenSim, createCitizenSimFromRegistry,
+  type CitizenObstacle, type CitizenSim, type CitizenSimEvent, type MaterializedCitizen,
+} from './citizen-state.ts';
+export { decodeCitizenSnapshot, type DecodedCitizenSnap, type EncodedCitizenTuple } from './citizen-sync.ts';
+export { panicCitizensNear } from './citizen-panic.ts';
 
 const obsFeaturesScratch = new Float32Array(CITIZEN_OBS_SIZE);
 
-export const CITIZEN_SIM = {
-  spawnRadius: 205,
-  despawnRadius: 255,
-  despawnGraceSeconds: 14,
-  indoorSpawnRadius: 48,
-  indoorDespawnRadius: 64,
-  promoteIntervalSeconds: 0.25,
-  minSpawnClearance: 14,
-  minVehicleSpawnGap: 18,
-  vehicleAccel: 4.2,
-  vehicleBrake: 8.5,
-  signalStopMetres: 14,
-  doorOpenMetres: 2.3,
-  doorCloseMetres: 3.4,
-  vehicleMaxHp: 140,
-  hornCooldownBase: 3.2,
-  hornCooldownAggressive: 1.5,
-  blockedSpeedRatio: 0.25,
-  wreckRepairMinutes: 1440,
-} as const;
-
-export type CitizenObstacle = RoadUser;
-
-export interface MaterializedCitizen {
-  readonly id: number;
-  readonly profile: CitizenProfile;
-  phase: CitizenPhaseKind;
-  tripKind: CitizenTripKind;
-  x: number;
-  z: number;
-  yaw: number;
-  vx: number;
-  vz: number;
-  speed: number;
-  yawRate: number;
-  steer: number;
-  longAccel: number;
-  latAccel: number;
-  shoveTimer: number;
-  inVehicle: boolean;
-  indoor: boolean;
-  braking: boolean;
-  wrecked: boolean;
-  integrity: number;
-  routeId: number | null;
-  routeS: number;
-  routeDirection: 1 | -1;
-  transitionProgress: number;
-  doorOpened: boolean;
-  workDoorCloseTimer: number;
-  blockedSeconds: number;
-  bypassOffset: number;
-  wreckAgeSeconds: number;
-  hornCooldown: number;
-  unobservedSeconds: number;
-  walking: boolean;
-  stride: number;
-  energy: number;
-  stress: number;
-  aggression: number;
-  moodTag: CitizenMoodTag;
-  delayMinutes: number;
-  activityLabel: string;
-  panicSeconds: number;
-  panicDirX: number;
-  panicDirZ: number;
-  panicDisplaced: boolean;
-}
-
-export type CitizenSimEvent =
-  | { readonly kind: 'honk'; readonly citizenId: number; readonly x: number; readonly z: number; readonly aggressive: boolean }
-  | { readonly kind: 'door'; readonly citizenId: number; readonly doorId: number; readonly open: boolean }
-  | { readonly kind: 'wreck'; readonly citizenId: number; readonly x: number; readonly z: number };
-
-export interface CitizenSim {
-  readonly registry: CitizenRegistry;
-  readonly crossings: readonly Crossing[];
-  readonly memories: Map<number, CitizenMemory>;
-  readonly active: Map<number, MaterializedCitizen>;
-  readonly parked: RoadUser[];
-  readonly activeVehicleIds: Set<number>;
-  readonly hijackedIds: Set<number>;
-  readonly reservedIds: Set<number>;
-  promoteAccumulator: number;
-  lastTotalMinutes: number;
-}
-
-export function createCitizenSimFromRegistry(
-  registry: CitizenRegistry,
-  crossings: readonly Crossing[],
-): CitizenSim {
-  return {
-    registry, crossings, parked: [], memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
-    hijackedIds: new Set(), reservedIds: new Set(),
-    promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
-  };
-}
-
-export function createCitizenSim(world: World, seed: number = CITIZENS.seed): CitizenSim {
-  return createCitizenSimFromRegistry(buildCitizenWorld(world, seed), townCrossings(world));
-}
-
-function getOrCreateMemory(sim: CitizenSim, citizenId: number, totalMinutes: number): CitizenMemory {
-  let mem = sim.memories.get(citizenId);
-  if (!mem) {
-    mem = createCitizenMemory(totalMinutes);
-    sim.memories.set(citizenId, mem);
-  }
-  return mem;
-}
-
-function minObserverDistance(x: number, z: number, observers: readonly ObserverPoint[]): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (const obs of observers) {
-    const d = M.hypot(x - obs.x, z - obs.z);
-    if (d < best) best = d;
-  }
-  return best;
-}
-
-function isDrivingPhase(phase: CitizenPhaseKind): boolean {
-  return (
-    phase === 'driving-to-work' ||
-    phase === 'driving-home' ||
-    phase === 'driving-leisure' ||
-    phase === 'driving-from-leisure'
-  );
-}
-
 function isEveningCommutePhase(phase: CitizenPhaseKind): boolean {
   return phase === 'driving-home' || phase === 'pulling-in' || phase === 'walking-home';
-}
-
-function priorityOfPhase(phase: CitizenPhaseKind): number {
-  if (isParkingManeuverPhase(phase) || isWalkingTransitionPhase(phase)) return 3;
-  if (isDrivingPhase(phase)) return 2;
-  if (phase === 'at-leisure' || phase === 'at-lunch') return 1;
-  return 0;
-}
-
-function syncAgentMoodFields(agent: MaterializedCitizen, memory: Readonly<CitizenMemory> | undefined): void {
-  const mood = memory ?? createBaselineMood();
-  const behavior = moodBehaviorOf(mood);
-  agent.energy = mood.energy;
-  agent.stress = mood.stress;
-  agent.aggression = mood.aggression;
-  agent.moodTag = behavior.moodTag;
-  agent.delayMinutes = memory ? memory.delayMinutes : 0;
-}
-
-function hasSpawnClearance(
-  x: number,
-  z: number,
-  observers: readonly ObserverPoint[],
-  obstacles: readonly CitizenObstacle[],
-  vehicleGrid: VehicleSpatialGrid,
-): boolean {
-  const minSq = CITIZEN_SIM.minSpawnClearance * CITIZEN_SIM.minSpawnClearance;
-  for (const obs of observers) {
-    const dx = x - obs.x;
-    const dz = z - obs.z;
-    if (dx * dx + dz * dz < minSq) return false;
-  }
-  for (const ob of obstacles) {
-    const dx = x - ob.x;
-    const dz = z - ob.z;
-    if (dx * dx + dz * dz < (CITIZEN_SIM.minSpawnClearance * 0.7 + ob.radius) ** 2) return false;
-  }
-  const vehGapSq = CITIZEN_SIM.minVehicleSpawnGap * CITIZEN_SIM.minVehicleSpawnGap;
-  const cx = Math.floor(x / CITIZEN_TRAFFIC.gridCellMetres);
-  const cz = Math.floor(z / CITIZEN_TRAFFIC.gridCellMetres);
-  for (let dx = -1; dx <= 1; dx++) {
-    for (let dz = -1; dz <= 1; dz++) {
-      const key = (((cx + dx) + 2048) << 12) | (((cz + dz) + 2048) & 0xfff);
-      const bucket = vehicleGrid.get(key);
-      if (!bucket) continue;
-      for (const other of bucket) {
-        const ddx = x - other.x;
-        const ddz = z - other.z;
-        if (ddx * ddx + ddz * ddz < vehGapSq) return false;
-      }
-    }
-  }
-  return true;
-}
-
-function insertIntoGrid(grid: Map<number, MaterializedCitizen[]>, agent: MaterializedCitizen): void {
-  const cx = Math.floor(agent.x / CITIZEN_TRAFFIC.gridCellMetres);
-  const cz = Math.floor(agent.z / CITIZEN_TRAFFIC.gridCellMetres);
-  const key = ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
-  let bucket = grid.get(key);
-  if (!bucket) {
-    bucket = [];
-    grid.set(key, bucket);
-  }
-  bucket.push(agent);
-}
-
-function promoteNearby(
-  sim: CitizenSim,
-  totalMinutes: number,
-  observers: readonly ObserverPoint[],
-  obstacles: readonly CitizenObstacle[],
-): void {
-  if (observers.length === 0) return;
-
-  const candidates = queryNearbyCitizenCandidates(
-    sim.registry,
-    observers,
-    totalMinutes,
-    CITIZEN_SIM.spawnRadius,
-    sim.memories,
-  );
-
-  interface ScoredCandidate {
-    readonly id: number;
-    readonly priority: number;
-    readonly dist: number;
-    readonly state: ReturnType<typeof evaluateCitizen>;
-    readonly memory: CitizenMemory | undefined;
-  }
-  const scored: ScoredCandidate[] = [];
-
-  for (const id of candidates) {
-    if (sim.active.has(id) || sim.hijackedIds.has(id)) continue;
-    const profile = sim.registry.citizens[id];
-    if (!profile) continue;
-    const memory = sim.memories.get(id);
-    if (memory) {
-      advanceCitizenMood(memory, profile.schedule, totalMinutes);
-      if (isBaselineMemory(memory, totalMinutes)) sim.memories.delete(id);
-    }
-    const currentMem = sim.memories.get(id);
-    const state = evaluateCitizen(sim.registry, id, totalMinutes, currentMem);
-    if (state.phase === 'sleeping') continue;
-    if (
-      state.phase === 'at-home' &&
-      currentMem &&
-      currentMem.carWreckedUntilMinute > totalMinutes &&
-      totalMinutes - currentMem.lastUpdatedMinute < 2
-    ) continue;
-    const dist = minObserverDistance(state.x, state.z, observers);
-    const maxDist = state.indoor ? CITIZEN_SIM.indoorSpawnRadius : CITIZEN_SIM.spawnRadius;
-    if (dist > maxDist) continue;
-    scored.push({ id, priority: priorityOfPhase(state.phase), dist, state, memory: currentMem });
-  }
-
-  scored.sort((a, b) => (b.priority !== a.priority ? b.priority - a.priority : a.dist - b.dist));
-
-  const spawnGrid = buildVehicleSpatialGrid(sim.active) as Map<number, MaterializedCitizen[]>;
-
-  for (const item of scored) {
-    const isVeh = item.state.inVehicle;
-    const profile = sim.registry.citizens[item.id];
-    if (!profile) continue;
-
-    let spawnX = item.state.x;
-    let spawnZ = item.state.z;
-    let spawnYaw = item.state.yaw;
-    let spawnS = item.state.routeS;
-
-    if (isVeh) {
-      if (!hasSpawnClearance(spawnX, spawnZ, observers, obstacles, spawnGrid)) {
-        const route = item.state.routeId !== null ? sim.registry.routes[item.state.routeId] : undefined;
-        let resolved = false;
-        if (route && isDrivingPhase(item.state.phase)) {
-          for (const back of [16, 32, 48, 64]) {
-            const shiftedS = clamp(item.state.routeS - back * item.state.routeDirection, 0, route.totalMetres);
-            const pose = sampleRoutePose(route, shiftedS, item.state.routeDirection);
-            if (hasSpawnClearance(pose.x, pose.z, observers, obstacles, spawnGrid)) {
-              spawnX = pose.x;
-              spawnZ = pose.z;
-              spawnYaw = pose.yaw;
-              spawnS = shiftedS;
-              resolved = true;
-              break;
-            }
-          }
-        }
-        if (!resolved) continue;
-      }
-    }
-
-    const agent: MaterializedCitizen = {
-      id: item.id, profile, phase: item.state.phase, tripKind: item.state.tripKind,
-      x: spawnX, z: spawnZ, yaw: spawnYaw,
-      vx: M.sin(spawnYaw) * item.state.speed, vz: M.cos(spawnYaw) * item.state.speed,
-      speed: item.state.speed, yawRate: 0, steer: 0, longAccel: 0, latAccel: 0, shoveTimer: 0,
-      inVehicle: isVeh, indoor: item.state.indoor, braking: false, wrecked: false,
-      integrity: CITIZEN_SIM.vehicleMaxHp, routeId: item.state.routeId, routeS: spawnS,
-      routeDirection: item.state.routeDirection, transitionProgress: item.state.progress,
-      doorOpened: false, workDoorCloseTimer: 0, blockedSeconds: 0, bypassOffset: 0, wreckAgeSeconds: 0, hornCooldown: 0, unobservedSeconds: 0,
-      walking: !isVeh && !item.state.indoor && item.state.speed > 0.1, stride: 0,
-      energy: 95, stress: 8, aggression: 10, moodTag: 'calm', delayMinutes: 0,
-      activityLabel: item.state.activityLabel, panicSeconds: 0, panicDirX: 0, panicDirZ: 0, panicDisplaced: false,
-    };
-    syncAgentMoodFields(agent, item.memory);
-    sim.active.set(item.id, agent);
-    if (isVeh) {
-      sim.activeVehicleIds.add(item.id);
-      insertIntoGrid(spawnGrid, agent);
-    }
-  }
 }
 
 function triggerDoor(

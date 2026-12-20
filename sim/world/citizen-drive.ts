@@ -1,15 +1,17 @@
 import { roadYaw } from '../road-motion.ts';
 import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
+import { ACKERMANN, DEFAULT_GEOMETRY, integrateAckermannBody, type AckermannBody, type DriveCommand } from './ackermann-body.ts';
 import { CITIZENS, sampleRoutePose, type RoutePolyline } from './citizens.ts';
 import { CITIZEN_TRAFFIC, type VehicleSpatialGrid } from './citizen-traffic.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
-import { pushOutOfBlocks, type World } from './world.ts';
+import { pushOutOfBlocks } from './world-collision.ts';
+import type { World } from './world.ts';
+
+export type { AckermannBody };
 
 export const CITIZEN_DRIVE = {
-  wheelbase: VEHICLES.sedan.wheelbase,
-  maxSteer: 0.52,
-  steerRate: 3.4,
+  ...ACKERMANN,
   minLookahead: 5.5,
   lookaheadTime: 0.52,
   maxLookahead: 15.0,
@@ -19,16 +21,8 @@ export const CITIZEN_DRIVE = {
   maxCornerLatAccel: 5.0,
   minCornerSpeed: 4.5,
   endSlowdownMetres: 18.0,
-  lateralGrip: 7.8,
-  shoveGrip: 0.95,
-  shoveYawDamp: 1.35,
-  normalYawResponse: 12.0,
   wreckDrag: 3.8,
   maxPushSpeed: 34.0,
-  maxYawRate: 6.5,
-  shoveDuration: 1.45,
-  shoveBrakeScale: 0.35,
-  shoveCoastDrag: 2.35,
   npcContactSpan: 6.2,
   npcContactRestitution: 0.14,
   npcContactSpinShare: 0.34,
@@ -40,26 +34,9 @@ export const CITIZEN_DRIVE = {
   predictiveSnapDistSq: 196,
 } as const;
 
-export interface CitizenDriveCommand {
-  readonly throttle: number;
-  readonly brake: number;
-  readonly steer: number;
-  readonly gear: 1 | -1;
-}
+export type CitizenDriveCommand = DriveCommand;
 
-export interface CitizenDriveBody {
-  x: number;
-  z: number;
-  yaw: number;
-  vx: number;
-  vz: number;
-  speed: number;
-  yawRate: number;
-  steer: number;
-  longAccel: number;
-  latAccel: number;
-  shoveTimer: number;
-  braking: boolean;
+export interface CitizenDriveBody extends AckermannBody {
   routeS: number;
   readonly routeDirection: 1 | -1;
   bypassOffset: number;
@@ -208,11 +185,6 @@ export function applyCitizenImpulseToBody(
   body.braking = true;
 }
 
-export type AckermannBody = Pick<
-  CitizenDriveBody,
-  'x' | 'z' | 'yaw' | 'vx' | 'vz' | 'speed' | 'yawRate' | 'steer' | 'longAccel' | 'latAccel' | 'shoveTimer' | 'braking'
->;
-
 export function computeRouteDriveCommand(
   body: CitizenDriveBody,
   route: RoutePolyline,
@@ -271,8 +243,6 @@ export function computeRouteDriveCommand(
   };
 }
 
-const DEFAULT_GEOMETRY = { wheelbase: CITIZEN_DRIVE.wheelbase, steerAngle: CITIZEN_DRIVE.maxSteer } as const;
-
 export function stepAckermannBody(
   body: AckermannBody,
   cmd: CitizenDriveCommand,
@@ -285,95 +255,7 @@ export function stepAckermannBody(
   geometry: { wheelbase: number; steerAngle: number } = DEFAULT_GEOMETRY,
 ): void {
   if (dt <= 0) return;
-
-  const desiredSteer = clamp(cmd.steer, -geometry.steerAngle, geometry.steerAngle);
-  const steerDelta = desiredSteer - body.steer;
-  const maxSteerStep = CITIZEN_DRIVE.steerRate * dt;
-  body.steer = clamp(
-    body.steer + clamp(steerDelta, -maxSteerStep, maxSteerStep),
-    -geometry.steerAngle,
-    geometry.steerAngle,
-  );
-
-  const fx = M.sin(body.yaw);
-  const fz = M.cos(body.yaw);
-  const lx = M.cos(body.yaw);
-  const lz = -M.sin(body.yaw);
-
-  let forward = body.vx * fx + body.vz * fz;
-  let lateral = body.vx * lx + body.vz * lz;
-  const prevForward = forward;
-
-  body.shoveTimer = Math.max(0, body.shoveTimer - dt);
-  const shoveBlend = clamp(body.shoveTimer / CITIZEN_DRIVE.shoveDuration, 0, 1);
-
-  if (shoveBlend > 0.55) {
-    const coast = M.exp(-CITIZEN_DRIVE.shoveCoastDrag * dt);
-    body.vx *= coast;
-    body.vz *= coast;
-    body.yawRate *= M.exp(-CITIZEN_DRIVE.shoveYawDamp * dt);
-    body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
-    body.braking = true;
-    const nfx = M.sin(body.yaw);
-    const nfz = M.cos(body.yaw);
-    const nextFwd = body.vx * nfx + body.vz * nfz;
-    body.speed = M.hypot(body.vx, body.vz);
-    body.longAccel = damp(body.longAccel, (nextFwd - prevForward) / dt, 8, dt);
-    body.latAccel = damp(body.latAccel, body.yawRate * nextFwd, 8, dt);
-    body.x += body.vx * dt;
-    body.z += body.vz * dt;
-    pushVehicleFromWorldBlocks(body, world);
-    return;
-  }
-
-  const safeMax = Math.max(0.5, maxSpeed);
-  const throttle = clamp(cmd.throttle, 0, 1);
-  const brake = emergencyStop ? 1 : clamp(cmd.brake, 0, 1);
-  const rawGoal = brake > 0.05 ? 0 : cmd.gear * safeMax * throttle;
-  const goalForward = shoveBlend > 0.15 ? rawGoal * lerp(1, CITIZEN_DRIVE.shoveBrakeScale, shoveBlend) : rawGoal;
-
-  if (emergencyStop) {
-    const decel = brakeRate * 1.45 * dt;
-    if (forward > 0) forward = Math.max(0, forward - decel);
-    else forward = Math.min(0, forward + decel);
-    body.braking = true;
-  } else if (brake > 0.05 || (cmd.gear === 1 && forward < -0.05) || (cmd.gear === -1 && forward > 0.05)) {
-    const decel = brakeRate * Math.max(0.45, brake) * dt;
-    if (forward > goalForward) forward = Math.max(goalForward, forward - decel);
-    else forward = Math.min(goalForward, forward + decel);
-    body.braking = Math.abs(forward - goalForward) > 0.35 || Math.abs(goalForward) < 0.3 || shoveBlend > 0.35;
-  } else {
-    const accel = (shoveBlend > 0.2 ? accelRate * 0.55 : accelRate) * dt;
-    if (goalForward >= forward) {
-      if (cmd.gear === 1) forward = Math.min(goalForward, forward + accel);
-      else forward = Math.min(goalForward, forward + brakeRate * dt);
-    } else {
-      if (cmd.gear === -1) forward = Math.max(goalForward, forward - accel);
-      else forward = Math.max(goalForward, forward - brakeRate * dt);
-    }
-    body.braking = shoveBlend > 0.35;
-  }
-
-  const grip = lerp(CITIZEN_DRIVE.lateralGrip, CITIZEN_DRIVE.shoveGrip, shoveBlend);
-  lateral *= M.exp(-grip * dt);
-
-  const ackermannYaw = clamp(roadYaw(forward, body.steer, geometry.wheelbase), -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-  const yawResp = lerp(CITIZEN_DRIVE.normalYawResponse, CITIZEN_DRIVE.shoveYawDamp, shoveBlend);
-  body.yawRate = damp(body.yawRate, ackermannYaw, yawResp, dt);
-  body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
-
-  const nfx = M.sin(body.yaw);
-  const nfz = M.cos(body.yaw);
-  const nlx = M.cos(body.yaw);
-  const nlz = -M.sin(body.yaw);
-  body.vx = nfx * forward + nlx * lateral;
-  body.vz = nfz * forward + nlz * lateral;
-  body.speed = M.hypot(body.vx, body.vz);
-  body.longAccel = damp(body.longAccel, (forward - prevForward) / dt, 8, dt);
-  body.latAccel = damp(body.latAccel, body.yawRate * forward, 8, dt);
-
-  body.x += body.vx * dt;
-  body.z += body.vz * dt;
+  integrateAckermannBody(body, cmd, accelRate, brakeRate, maxSpeed, dt, emergencyStop, geometry);
   pushVehicleFromWorldBlocks(body, world);
 }
 

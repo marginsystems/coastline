@@ -21,7 +21,8 @@ import type { OrientedBox } from './oriented-box.ts';
 import { obstacleBounds, obstacleIndexBounds, planStreetScenery, type Hydrant, type StreetObstacle, type StreetScenery } from './street-scenery.ts';
 import type { Track } from '../track.ts';
 import { circleOutOfBox, type Push } from './push-geometry.ts';
-import { blockCellKey, OBSTACLE_GRID, pushOutOfBlocks, releasedNear, WORLD_CELL_METRES } from './world-collision.ts';
+import { pushOutOfBlocks, releasedNear } from './world-collision.ts';
+import { blockCellKey, OBSTACLE_GRID, WORLD_CELL_METRES } from './world-grid.ts';
 
 export { circleOutOfBox, pushOutOfBlocks, type Push };
 import { highwaySignSample, HIGHWAY_GUIDES, planTownLamps, TOWN_LAMPS, type LampRow, type TownLamp } from './town-fixtures.ts';
