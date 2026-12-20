@@ -30,3 +30,13 @@ The export starts at a full frame and stops at the last arrival. It cannot recre
 ## Wire compatibility
 
 A client advertises `motion: '1'` at join. The server sends a complete keyframe every 20 ticks. Between keyframes omitted rows retain their last sample and removals delete actors. Updates include simulation time in milliseconds and an increasing tick. Each optional intent row carries citizen ID, target X and Z, and route ID or -1 for walking. Packed rows use observer-relative centimetres and fixed-width binary values inside a base64 JSON field. Unrepresentable batches retain numeric lists. Legacy clients still receive complete lists. Old servers providing pursuit sequences use their 50 ms sequence clock, and other untimed packets use legacy handling.
+
+## Inspect one citizen
+
+Join multiplayer with `?motionDebug=1`. Select a citizen by ID. The server column is the most recent received X/Z in metres. Rendered is the remote actor after local movement and geometry adjustments. Gap includes intentional interpolation delay. A dash means no recent render sample. A speed below 0.15 m/s is classified as stopped. More than 1.2 seconds since that citizen's last row is stale, even if other actors are updating. Neither label diagnoses why a driver stopped.
+
+Prediction error compares the previous sample extrapolated to the incoming simulation timestamp against the incoming position. It skips gaps beyond the controller's coast horizon. The counter shows misses of at least 0.5 m versus eligible predictions during this actor's presence. It measures forecast quality, not visible snaps. City data counts accepted raw citizen JSON over the last second before transport compression. The selected citizen's row bytes are decoded JSON, excluding hints and framing. Replay entries include packet bytes and periodic display samples with local time, playback cursor and [id, x, z] rows. No debug messages are sent upstream.
+
+## Movement execution
+
+The room and offline simulation use the same synchronous `CitizenMotion` interface. The schedule owns phase changes and the planner owns maneuver choice, safety constraints and targets. The executor receives a route or parking plan, or a walk or stroll plan, and advances the body in place. Panic movement has priority over scheduled walking. Context and observation buffers belong to the current step and must not be retained. The optional agent hooks allow benchmarking outside the deterministic simulation. Online clients continue to consume snapshots. No client can take ownership with this interface.

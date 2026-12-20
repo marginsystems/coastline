@@ -184,3 +184,50 @@ test('confirmed sparse-only restart starts with the changed actors until the ful
   assert.equal(city.stats.last, 100);
   assert.equal(city.pose(7, fallback), fallback);
 });
+
+test('debug separates delay, forecast misses and sparse actor ages without replaying stale state', () => {
+  const city = createWorldPlayback();
+  city.record(true);
+  city.push(frame(1), 100, undefined, 'é');
+  city.push(frame(2), 150);
+  city.push({ ...frame(3), keyframe: false, list: [] }, 200);
+  city.advance(250, () => {});
+  city.pose.rendered?.(new Map([[1, { x: -10.34, z: 0.2 }]]));
+  const report = city.inspect(250);
+  const a = report.actors[0];
+  assert.ok(a);
+  assert.equal(report.bytes, 2);
+  assert.equal(a.gap, 0.8);
+  assert.equal(a.age, 100);
+  assert.equal(a.error, 0);
+  assert.equal(a.updates, 2);
+  city.push({ ...frame(4), list: [row(1, 5)] }, 260);
+  assert.equal(city.inspect(260).actors[0]?.corrections, 1);
+  assert.equal(city.inspect(1600).actors[0]?.state, 'stale');
+  assert.equal(city.inspect(1600).actors[0]?.rendered, undefined);
+  city.push({ ...frame(5), keyframe: false, list: [], removals: [1] }, 1610);
+  assert.equal(city.inspect(1610).actors.length, 0);
+  city.push(frame(6), 1660);
+  assert.equal(city.inspect(1660).actors[0]?.corrections, 0);
+  city.clear();
+  assert.deepEqual(city.inspect(1700), { bytes: 0, actors: [] });
+  city.record(false);
+  city.push(frame(7), 1710);
+  assert.equal(city.pose.rendered, undefined);
+  assert.equal(city.inspect(1710).actors.length, 0);
+});
+
+test('forecast misses use the raw walker sample even when playback smooths a reversal', () => {
+  const city = createWorldPlayback();
+  city.record(true);
+  for (const [tick, x] of [0, 0.6, 0, 0.02, 0.02].entries()) {
+    const walker = row(1, 0, 8);
+    walker[2] = x;
+    walker[5] = walker[13] = 0;
+    city.push({ ...frame(tick), list: [walker] }, tick * 50);
+  }
+  const walker = city.inspect(200).actors[0];
+  assert.equal(walker?.server.x, 0.02);
+  assert.equal(walker?.error, 0);
+  assert.equal(walker?.predictions, 4);
+});

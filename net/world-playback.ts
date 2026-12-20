@@ -1,6 +1,7 @@
+import { motionDiagnostics } from './motion-diagnostics.ts';
 import { clamp, wrapAngle } from '../sim/math.ts';
 import { CITIZEN_SYNC } from '../sim/world/citizen-sync.ts';
-import type { ContactPose } from './contact-playback.ts';
+import type { ContactPose, TrafficPlayback } from './contact-playback.ts';
 import type { OwaCitizensPacket } from './citizen-wire.ts';
 
 export const CLOCK = { tick: 50, initial: 125, min: 80, max: 300, slew: 0.045, adjust: 0.0015,
@@ -73,7 +74,8 @@ export function createWorldPlayback() {
     if (length < CLOCK.minPath || drift >= Math.min(CLOCK.walkerRadius, length * CLOCK.driftRatio)) return point;
     return { ...point, x: x / recent.length, z: z / recent.length, vx: 0, vz: 0, speed: 0, turn: 0 };
   }
-  const history: { arrival: number; packet: OwaCitizensPacket }[] = [];
+  const history: { arrival: number; packet: OwaCitizensPacket; bytes: number; display?: { at: number; cursor: number; positions: number[][] } }[] = [];
+  const diagnostics = motionDiagnostics<Sample>();
   let left: Frame | undefined;
   let cursor = 0, delay: number = CLOCK.initial, jitter = 0, last = -1, lastTick = -1, received = 0, previous = 0;
   let underruns = 0, frames = 0, duplicates = 0, offset = 0, recording = false;
@@ -81,6 +83,7 @@ export function createWorldPlayback() {
   let rollback: { tick: number; packet: OwaCitizensPacket; arrival: number } | undefined;
   function clear() {
     epoch++;
+    diagnostics.clear();
     rollback = undefined;
     queue.length = 0;
     rows.clear();
@@ -90,7 +93,7 @@ export function createWorldPlayback() {
     delay = CLOCK.initial;
     history.length = jitter = frames = underruns = duplicates = cursor = 0;
   }
-  function push(packet: OwaCitizensPacket, arrival: number, flush?: (packet: OwaCitizensPacket) => void) {
+  function push(packet: OwaCitizensPacket, arrival: number, flush?: (packet: OwaCitizensPacket) => void, raw?: string) {
     const police = packet.police;
     const seq = police && typeof police === 'object' && 'sequence' in police ? police.sequence : undefined;
     const tick = packet.tick ?? (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0 ? seq : undefined);
@@ -120,10 +123,6 @@ export function createWorldPlayback() {
     }
     rollback = undefined;
     if (last < 0 && packet.keyframe === false && !restarted) return true;
-    if (recording) {
-      history.push({ arrival, packet });
-      if (history.length > CLOCK.history) history.shift();
-    }
     const prior = queue.at(-1) ?? left;
     const reset = last < 0 || ms - last > CLOCK.reset || arrival - received > CLOCK.reset || queue.length >= CLOCK.queue;
     if (reset) {
@@ -154,12 +153,23 @@ export function createWorldPlayback() {
       const id = row[0];
       if (id === undefined || id < 0 || (!rows.has(id) && rows.size >= CITIZEN_SYNC.maxSnapCount)) continue;
       rows.set(id, row);
-      poses.set(id, stabilize(id, sample(row, ms, hints.get(id))));
+      const point = sample(row, ms, hints.get(id));
+      if (recording) {
+        const prev = diagnostics.previous(id);
+        const horizon = prev && (prev.flags & 1) ? CLOCK.coast : CLOCK.walkerCoast;
+        const expected = !reset && prev && ms - prev.ms <= horizon ? reconstruct(prev, undefined, ms) : undefined;
+        diagnostics.sample(id, arrival, ms, row, point, expected);
+      }
+      poses.set(id, stabilize(id, point));
     }
     for (const id of walkers.keys()) if (!rows.has(id)) walkers.delete(id);
     for (const [id, x, z, yaw, speed] of packet.ambulances ?? []) {
       if (id === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
       poses.set(-1 - id, sample([id, 0, x, z, yaw, speed, 0, 0, 0, 0, 0, 1], ms));
+    }
+    if (recording) {
+      history.push({ arrival, packet, bytes: diagnostics.frame(arrival, rows, raw) });
+      if (history.length > CLOCK.history) history.shift();
     }
     queue.push({ ms, packet: { ...packet, simMs: ms, list: [...rows.values()] }, poses });
     return true;
@@ -202,13 +212,27 @@ export function createWorldPlayback() {
     }
     return reconstruct(a, b, cursor);
   }
-  return { clear, push, advance, pose: Object.assign(pose, { buffered: true }),
+  const playback: TrafficPlayback = Object.assign(pose, { buffered: true });
+  return { clear, push, advance, pose: playback, inspect(now: number) {
+      const report = diagnostics.read(now);
+      const latest = history.at(-1);
+      if (recording && latest && !latest.display) {
+        const positions = report.actors.flatMap(a => a.rendered ? [[a.id, a.rendered.x, a.rendered.z]] : []);
+        latest.display = { at: now, cursor, positions };
+      }
+      return report;
+    },
     get epoch() { return epoch; },
     get active() { return !!left; },
     get nextPolice() { return queue[0]?.packet.police; },
     get fraction() { return left && queue[0] ? clamp((cursor - left.ms) / (queue[0].ms - left.ms), 0, 1) : 0; },
     get stats() { return { cursor, delay, jitter, queued: queue.length, last, frames, underruns, duplicates, entities: left?.poses.size ?? 0 }; },
-    record(enable: boolean) { recording = enable; if (enable) history.length = 0; },
+    record(enable: boolean) {
+      recording = enable;
+      diagnostics.clear();
+      playback.rendered = enable ? actors => diagnostics.render(previous, actors) : undefined;
+      if (enable) history.length = 0;
+    },
     capture() { return history.slice(); },
   };
 }

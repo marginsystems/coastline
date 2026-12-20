@@ -442,6 +442,7 @@ export function buildCitizenActivity(
           if (r && r.inVehicle) { r.vehicle.vx *= 0.65; r.vehicle.vz *= 0.65; r.vehicle.speed *= 0.65; r.vehicle.braking = true; }
         }
         stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world, trafficView);
+        trafficView?.rendered?.(remotes);
         for (const r of remotes.values()) {
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
         }

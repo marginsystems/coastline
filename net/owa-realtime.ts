@@ -525,7 +525,7 @@ export function connectOwaRealtime(
     onPeerChange?(name: string, joined: boolean): void;
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
     onWorld?(world: OwaWorldBaseline): void;
-    onCitizens?(packet: OwaCitizensPacket): void;
+    onCitizens?(packet: OwaCitizensPacket, raw: string): void;
   },
   layout = '',
   initialLoadout = '',
@@ -691,7 +691,7 @@ export function connectOwaRealtime(
       if (world) hooks.onWorld?.(world);
     } else if (t === 'citizens') {
       const packet = parseOwaCitizensPacket(msg);
-      if (packet) hooks.onCitizens?.(packet);
+      if (packet) hooks.onCitizens?.(packet, event.data);
     } else if (t === 'snap' && Array.isArray(msg['players'])) {
       const serverTime = isNum(msg['time']) ? msg['time'] : 0;
       for (const row of msg['players']) {

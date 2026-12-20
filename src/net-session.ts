@@ -388,9 +388,9 @@ export function createNetSession(
         if (seq !== connectSeq || owaClient !== created) return;
         for (const h of worldHandlers) h(world);
       },
-      onCitizens(packet) {
+      onCitizens(packet, raw) {
         if (seq !== connectSeq || owaClient !== created) return;
-        if (!city.push(packet, performance.now(), deliverCity)) deliverCity(packet);
+        if (!city.push(packet, performance.now(), deliverCity, raw)) deliverCity(packet);
       },
     }, layout, lastLoadout, lastVehicleKind);
     owaClient = created;

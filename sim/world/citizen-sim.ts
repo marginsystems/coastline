@@ -1,3 +1,4 @@
+import { localMotion, type CitizenMotion } from './citizen-motion.ts';
 import { M } from '../dmath.ts';
 import { advanceCitizenMood, createBaselineMood, isBaselineMemory, moodBehaviorOf, recordCitizenInterruption } from './citizen-mood.ts';
 import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
@@ -16,7 +17,7 @@ import { CITIZEN_SYNC, encodeCitizenTuple, phaseActivityLabel, type EncodedCitiz
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
 import {
   applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
-  stepAckermannBody, stepCitizenVehicleDrive, stepWreckedCitizenVehicle,
+  stepWreckedCitizenVehicle,
 } from './citizen-drive.ts';
 import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
 import {
@@ -28,12 +29,12 @@ import {
 import { evaluateCitizenDriverPolicy } from './citizen-driver-policy.ts';
 import {
   buildVehicleSpatialGrid, CITIZEN_TRAFFIC, evaluateTrafficAhead,
-  stepBypassOffset, type VehicleSpatialGrid,
+  type VehicleSpatialGrid,
 } from './citizen-traffic.ts';
 import { buildVehicleBoxesFromAgents, type WalkerVehicleObstacle } from './citizen-walk-nav.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
-import { clearCitizenPanic, stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
+import { clearCitizenPanic } from './citizen-panic.ts';
 import { minObserverDistance, isDrivingPhase, promoteNearby } from './citizen-spawn.ts';
 import {
   CITIZEN_SIM, getOrCreateMemory, syncAgentMoodFields, type CitizenObstacle, type CitizenSim, type CitizenSimEvent, type MaterializedCitizen,
@@ -81,6 +82,7 @@ function stepActiveAgent(
   pedGrid: PedestrianSpatialGrid,
   vehicleBoxes: readonly WalkerVehicleObstacle[],
   events: CitizenSimEvent[],
+  motion: CitizenMotion,
 ): void {
   const memory = sim.memories.get(agent.id);
   if (memory && totalMinutes - memory.lastUpdatedMinute >= 1) {
@@ -116,11 +118,8 @@ function stepActiveAgent(
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
     const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world, lab: sim.lab, driver: agent });
 
-    const command = sim.lab && !isReserved
-      ? sim.lab.controller.drive(agent, route, obs, decision, desiredSpeed, dt, sim.lab.learning)
-      : decision.cmd;
-    agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : decision.wantBypass, dt);
-    stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, command);
+    motion.drive({ agent, world, dt, route, observation: obs, lab: sim.lab,
+      plan: { kind: 'route', desiredSpeed, reserved: isReserved, decision } });
 
     if (!isReserved && decision.blocked && agent.speed < desiredSpeed * CITIZEN_SIM.blockedSpeedRatio) {
       agent.blockedSeconds += dt;
@@ -179,7 +178,7 @@ function stepActiveAgent(
       agent.blockedSeconds = Math.max(0, agent.blockedSeconds - dt * 1.5);
     }
 
-    stepAckermannBody(agent, plan.cmd, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, CITIZENS.drivewaySpeedMs, dt, world, block.blocked && targetSpeed <= 0.05);
+    motion.drive({ agent, world, dt, plan: { kind: 'parking', command: plan.cmd, emergencyStop: block.blocked && targetSpeed <= 0.05 } });
     if (!isReserved && !block.blocked) {
       agent.transitionProgress = plan.progress;
     }
@@ -202,12 +201,13 @@ function stepActiveAgent(
     return;
   }
 
-  if (stepPanickingCitizen(world, agent, dt, vehicleBoxes, obstacles)) return;
+  const foot = { agent, world, dt, vehicles: vehicleBoxes, obstacles };
+  if (motion.panic(foot)) return;
 
   if (isWalkingTransitionPhase(agent.phase)) {
     const ep = walkEndpointsFor(agent.profile, agent.phase);
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
-    stepWalkTowardEndpoint(world, agent, ep.startX, ep.startZ, ep.endX, ep.endZ, walkSpeed, dt, ep.avoidBlocks, vehicleBoxes, obstacles);
+    motion.walk({ ...foot, plan: { kind: 'walk', endpoint: ep, speed: walkSpeed } });
 
     if (ep.doorId !== null) {
       const doorDist = M.hypot(agent.x - ep.doorX, agent.z - ep.doorZ);
@@ -246,7 +246,7 @@ function stepActiveAgent(
       agent.transitionProgress = resolveStrollProgressStep(agent.transitionProgress, dt, agent.profile.leisureLoop.totalLength, walkSpeed);
     }
     const sample = sampleStrollLoop(agent.profile.leisureLoop, agent.transitionProgress);
-    stepLeisureStroll(world, agent, sample, walkSpeed, dt, vehicleBoxes, obstacles);
+    motion.walk({ ...foot, plan: { kind: 'stroll', target: sample, speed: walkSpeed } });
   } else {
     agent.speed = 0;
     agent.walking = false;
@@ -296,6 +296,7 @@ export function stepCitizens(
   observers: readonly ObserverPoint[],
   obstacles: readonly CitizenObstacle[] = [],
   timeScale: number = WORLD_CLOCK.defaultScale,
+  motion: CitizenMotion = localMotion,
 ): CitizenSimEvent[] {
   const events: CitizenSimEvent[] = [];
   sim.lastTotalMinutes = totalMinutes;
@@ -332,9 +333,11 @@ export function stepCitizens(
   buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
   const toDemote: number[] = [];
   for (const agent of sim.active.values()) {
+    motion.beginAgent?.(agent.id);
     const users = agent.inVehicle ? lookup(agent.x, agent.z, TRAFFIC_PLAN.range) : obstacles;
     const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
-    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, vehicleGrid, pedGrid, vehicleBoxes, events);
+    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, vehicleGrid, pedGrid, vehicleBoxes, events, motion);
+    motion.endAgent?.(agent.id);
     if (agent.wrecked && agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
       toDemote.push(agent.id);
       continue;
