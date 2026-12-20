@@ -5,6 +5,7 @@ import {
   CITIZEN_CONTACT,
   computeCitizenCrashDamage,
   resolveCitizenVehicleContacts,
+  resolveStreetContacts,
   type CitizenVehicleCollider,
   type CitizenVehicleImpact,
 } from './citizen-contacts.ts';
@@ -154,4 +155,52 @@ test('ramming a parked citizen car wakes it via onWakeParked, removes the static
   assert.equal(colliders.length, 0, 'promoted parked collider must be removed immediately');
   assert.ok((woken as { readonly vz: number }).vz > 8, 'promoted parked car must receive strong forward impulse');
   assert.ok(Math.abs((woken as { readonly yawRate: number }).yawRate) > 0.4, 'off-center hit must spin the promoted car');
+});
+
+test('a cruiser pushes an ambulance into a parked sedan in the same street step', () => {
+  const world = createWorld();
+  const [cop, ems] = spawnVehicles([
+    { kind: 'cruiser', x: 0, z: 0, yaw: 0, paint: 'white' },
+    { kind: 'ambulance', x: 0, z: 5, yaw: 0, paint: 'white' },
+  ], world);
+  assert.ok(cop && ems);
+  Object.assign(cop.car, { x: 0, z: 0, yaw: 0, vz: 20, vx: 0 });
+  Object.assign(ems.car, { x: 0, z: 5, yaw: 0, vz: 0, vx: 0 });
+  cop.air.y = ems.air.y = 0;
+  const parked = { id: -1004, x: 0, z: 10.11, yaw: 0, vx: 0, vz: 0, speed: 0, parked: true, wrecked: false };
+  const colliders = [parked];
+  let wakes = 0;
+  resolveStreetContacts([ems, cop], { colliders }, () => { wakes++; return true; });
+  assert.equal(wakes, 1);
+  assert.equal(colliders.length, 0);
+  assert.ok(parked.vz > 1 && ems.car.vz > 1 && cop.car.vz < 20);
+});
+
+test('a gentle offset street impact transfers motion and rotation without damage', () => {
+  const [a, b] = spawnVehicles([
+    { kind: 'cruiser', x: 0, z: 0, yaw: 0, paint: 'white' },
+    { kind: 'cruiser', x: 0.6, z: 4.7, yaw: 0, paint: 'white' },
+  ], createWorld());
+  assert.ok(a && b);
+  a.air.y = b.air.y = 0;
+  a.car.vz = 2.8;
+  resolveStreetContacts([a, b]);
+  assert.ok(b.car.vz > 0);
+  assert.ok(a.car.yawRate * b.car.yawRate > 0);
+  assert.equal(a.car.damage + b.car.damage, 0);
+});
+
+test('declined wakes, room parking and local responders each report the impact once', () => {
+  const [v] = spawnVehicles([{ kind: 'ambulance', x: 0, z: 0, yaw: 0, paint: 'white' }], createWorld());
+  assert.ok(v);
+  for (const [parked, roomParking] of [[true, false], [true, true], [false, false]] as const) {
+    Object.assign(v.car, { x: 0, z: 0, yaw: 0, vx: 0, vz: 12 });
+    v.air.y = 0;
+    const colliders = [{ id: 3, x: 0, z: 5, yaw: 0, vx: 0, vz: 0, speed: 0, parked, wrecked: false }];
+    let reports = 0;
+    resolveStreetContacts([v], { colliders, roomParking, onImpact: () => { reports++; } },
+      () => false, undefined, undefined, () => true);
+    assert.equal(reports, 1);
+    assert.equal(colliders.length, 1);
+  }
 });

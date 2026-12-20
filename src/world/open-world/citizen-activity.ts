@@ -1,3 +1,4 @@
+import { parkingKey, type ParkingPose } from '../../../net/citizen-wire.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
@@ -41,7 +42,7 @@ import type { OfferExhaust } from '../../fx/near-exhaust.ts';
 import type { NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
 import {
   checkCitizenFootHits,
-  CITIZEN_SHOT,
+  CITIZEN_SHOT, drivewayColliderId, drivewayPaintForTone,
   collectCitizenColliders,
   collectCitizenTraffic,
   findCitizenVehicleHit,
@@ -85,9 +86,7 @@ import { collectCitizenWalkers, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
-
 export type { CitizenTrafficCar };
-
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
   capacity: 260,
@@ -109,7 +108,6 @@ export const CITIZEN_VIEW = {
   evictedWalkSeconds: 14,
   evictedLifetimeSeconds: 24,
 } as const;
-
 export interface CitizenInterruptReport {
   readonly citizenId: number;
   readonly delayMinutes: number;
@@ -120,14 +118,13 @@ export interface CitizenInterruptReport {
   readonly ivz?: number;
   readonly iyr?: number;
 }
-
 export interface CitizenActivity {
   readonly group: THREE.Group;
   readonly sim: CitizenSim;
   readonly activeCount: number;
   setOnline(online: boolean): void;
   setDaylight(day: number): void;
-  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number): void;
+  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number, parking?: readonly ParkingPose[]): void;
   isLotCarParked(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
@@ -142,6 +139,7 @@ export interface CitizenActivity {
   nearestHudInfo(x: number, z: number): NearbyCitizenHudInfo | null;
   handleVehicleImpact(citizenId: number, closingSpeed: number, totalMinutes: number, impact?: CitizenVehicleImpact): CitizenInterruptReport | null;
   drainPendingImpulses(): readonly { readonly citizenId: number; readonly ivx: number; readonly ivz: number; readonly iyr: number }[];
+  applySecondary(id: number, vx: number, vz: number, spin: number, dx: number, dz: number): void;
   applyRemoteImpulse(citizenId: number, ivx: number, ivz: number, iyr: number): boolean;
   bumpWalkers(carX: number, carZ: number, carVx: number, carVz: number, carYaw: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
   checkPlayerBump(carX: number, carZ: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
@@ -158,9 +156,7 @@ export interface CitizenActivity {
   shouldRefreshDriveways(dt: number): boolean;
   dispose(): void;
 }
-
 export { selectNearestCitizenHud };
-
 export function buildCitizenActivity(
   world: World,
   prepare: (object: THREE.Object3D) => Promise<void>,
@@ -175,6 +171,7 @@ export function buildCitizenActivity(
   const reservedCitizenIds = new Set<number>();
   const walkerVehicleBoxes: WalkerVehicleObstacle[] = [];
   const vehicleViews: FleetCar[] = [];
+  const displaced = new Map<number, ParkingPose>();
   const parkedCars: ParkedDestinationCar[] = [];
   const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
@@ -200,7 +197,6 @@ export function buildCitizenActivity(
   let lastObserverX = 0;
   let lastObserverZ = 0;
   let hasObserver = false;
-
   const refreshParkedDestinationCars = (obsX: number, obsZ: number, minutes: number): void => {
     liveHints.clear();
     if (online) {
@@ -218,6 +214,14 @@ export function buildCitizenActivity(
         undefined,
         parkedCars,
       );
+      for (const [i, car] of parkedCars.entries()) {
+        const pose = displaced.get(car.citizenId);
+        if (pose) parkedCars[i] = { ...car, x: pose[1], z: pose[2], yaw: pose[3] };
+      }
+      for (const [id, x, z, yaw] of displaced.values()) {
+        const index = -CITIZEN_SHOT.drivewayIdOffset - id, lot = world.houseLots[index];
+        if (lot?.car && !takenLotIndices.has(index)) parkedCars.push({ citizenId: id, stallId: id, x, z, yaw, paint: drivewayPaintForTone(lot.tone) });
+      }
       return;
     }
     for (const a of sim.active.values()) {
@@ -235,7 +239,6 @@ export function buildCitizenActivity(
       parkedCars,
     );
   };
-
   const walkerGroundY = (px: number, pz: number): number => {
     const surf = surfaceAt(world, px, pz);
     if (surf === 'sand') return beachHeightAt(world, px, pz);
@@ -257,9 +260,8 @@ export function buildCitizenActivity(
       })
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
   }
-
   const isLotCarParkedNow = (lotIndex: number): boolean => {
-    if (takenLotIndices.has(lotIndex)) return false;
+    if (displaced.has(drivewayColliderId(lotIndex)) || takenLotIndices.has(lotIndex)) return false;
     const primaryId = sim.registry.homePrimaryByLot.get(lotIndex);
     if (primaryId !== undefined && takenCitizenIds.has(primaryId)) return false;
     if (online) {
@@ -268,7 +270,6 @@ export function buildCitizenActivity(
     }
     return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
   };
-
   const evCfg: EvictedDriverConfig = {
     kerbSide: CITIZEN_VIEW.evictedKerbSide,
     stepBack: CITIZEN_VIEW.evictedStepBack,
@@ -277,11 +278,9 @@ export function buildCitizenActivity(
     walkSeconds: CITIZEN_VIEW.evictedWalkSeconds,
     lifetimeSeconds: CITIZEN_VIEW.evictedLifetimeSeconds,
   };
-
   const spawnEvictedDriver = (id: number, x: number, z: number, yaw: number, exactPose = false): void => {
     spawnEvictedCitizenDriver(evictedDrivers, sim.registry, evCfg, id, x, z, yaw, world, exactPose);
   };
-
   const applyImpact = (
     citizenId: number,
     closingSpeed: number,
@@ -346,7 +345,6 @@ export function buildCitizenActivity(
       ivx: queuedImp?.ivx ?? impact?.npcDvx, ivz: queuedImp?.ivz ?? impact?.npcDvz, iyr: queuedImp?.iyr ?? impact?.npcDyawRate,
     };
   };
-
   const stepVehicleRigFor = (
     id: number, x: number, z: number, yaw: number, speed: number, longAccel: number, latAccel: number,
     dt: number, obsX: number, obsZ: number, elapsed: number,
@@ -369,6 +367,7 @@ export function buildCitizenActivity(
     setOnline(next) {
       if (online === next) return;
       online = next;
+      displaced.clear();
       evictedDrivers.clear();
       knownWrecked.clear();
       vehicleRigs.clear();
@@ -394,7 +393,9 @@ export function buildCitizenActivity(
     setDaylight(day) {
       fleet?.setDaylight(day);
     },
-    applyServerSnapshot(minute, tuples, elapsed, simMs) {
+    applyServerSnapshot(minute, tuples, elapsed, simMs, parking) {
+      displaced.clear();
+      for (const pose of parking ?? []) displaced.set(pose[0], pose);
       remoteMinute = minute;
       hasRemoteMinute = true;
       presentIds.clear();
@@ -447,6 +448,10 @@ export function buildCitizenActivity(
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
         }
         pruneCitizenVehicleRigs(vehicleRigs, elapsed);
+        if (trafficView?.buffered) for (const [id, x, z, yaw, vx, vz] of displaced.values()) {
+          const pose = trafficView(parkingKey(id), { x, z, yaw, speed: Math.hypot(vx, vz), steer: 0 });
+          displaced.set(id, [id, pose.x, pose.z, pose.yaw, vx, vz]);
+        }
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
         return [];
       }
@@ -603,6 +608,10 @@ export function buildCitizenActivity(
         online, remotes, sim, parkedCars, hasObserver, lastObserverX, lastObserverZ,
         CITIZEN_VIEW.parkedColliderReach, out, takenCitizenIds, world, takenLotIndices, isLotCarParkedNow, parkedWrecked,
       );
+      for (const c of out) {
+        const pose = c.parked && displaced.get(c.id);
+        if (pose) { c.vx = pose[4]; c.vz = pose[5]; c.speed = Math.hypot(c.vx, c.vz); }
+      }
     },
     checkFootHits(actors) { return checkCitizenFootHits(online, remotes, sim, actors, takenCitizenIds); },
     nearestHudInfo(x, z) { return findNearestCitizenHudInfo(online, remotes, sim, x, z); },
@@ -611,6 +620,10 @@ export function buildCitizenActivity(
     },
     drainPendingImpulses() {
       return drainReadyCitizenImpulses(pendingImpulses, impulseCooldowns);
+    },
+    applySecondary(id, vx, vz, spin, dx, dz) {
+      if (online) applyRemoteCitizenVehicleImpulse(remotes, id, vx, vz, spin, dx, dz);
+      else applyCitizenVehicleImpulse(sim, id, vx, vz, spin, dx, dz);
     },
     applyRemoteImpulse(citizenId, ivx, ivz, iyr) {
       const r = remotes.get(citizenId);

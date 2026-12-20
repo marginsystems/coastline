@@ -3,7 +3,7 @@ import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { ACKERMANN, DEFAULT_GEOMETRY, coastAfterImpact, integrateAckermannBody, type AckermannBody, type DriveCommand } from './ackermann-body.ts';
 import { CITIZENS, sampleRoutePose, type RoutePolyline } from './citizens.ts';
-import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
+import { VEHICLES } from './vehicle-contact.ts';
 import { pushOutOfBlocks } from './world-collision.ts';
 import type { World } from './world.ts';
 
@@ -22,16 +22,7 @@ export const CITIZEN_DRIVE = {
   endSlowdownMetres: 18.0,
   wreckDrag: 3.8,
   maxPushSpeed: 34.0,
-  contactIterations: 24,
-  contactTolerance: 0.001,
-  travelPerSlice: 0.65,
-  maxSlices: 16,
-  spinThreshold: 2.2,
-  spinLimit: 2.5,
   predictionGrace: 0.65,
-  npcContactSpan: 6.2,
-  npcContactRestitution: 0.14,
-  npcContactSpinShare: 0.34,
   maneuverSteerScale: 0.72,
   maneuverMaxRecoverySpeed: 6.5,
   predictiveErrRate: 10.5,
@@ -310,99 +301,7 @@ export function stepWreckedCitizenVehicle(
   pushVehicleFromWorldBlocks(body, world);
 }
 
-function resolveSedanPair(a: CitizenContactBody, b: CitizenContactBody): number {
-  const halfW = VEHICLES.sedan.halfWidth;
-  const halfL = VEHICLES.sedan.halfLength;
-  const hit = obbOverlap(a.x, a.z, a.yaw, halfW, halfL, b.x, b.z, b.yaw, halfW, halfL);
-  if (!hit) return 0;
-  const push = hit.overlap * 0.5;
-  a.x += hit.nx * push;
-  a.z += hit.nz * push;
-  b.x -= hit.nx * push;
-  b.z -= hit.nz * push;
-  const rvx = a.vx - b.vx;
-  const rvz = a.vz - b.vz;
-  const closing = -(rvx * hit.nx + rvz * hit.nz);
-  if (closing <= 0) return hit.overlap;
-  const j = closing * 0.5 * (1 + CITIZEN_DRIVE.npcContactRestitution);
-  a.vx += hit.nx * j;
-  a.vz += hit.nz * j;
-  b.vx -= hit.nx * j;
-  b.vz -= hit.nz * j;
-  a.speed = M.hypot(a.vx, a.vz);
-  b.speed = M.hypot(b.vx, b.vz);
-  if (closing > CITIZEN_DRIVE.spinThreshold) {
-    const lat = (a.x - b.x) * hit.nz - (a.z - b.z) * hit.nx;
-    const bias = clamp(lat / (halfW * 2), -1, 1);
-    const spin = clamp(bias * closing * 0.5 * CITIZEN_DRIVE.npcContactSpinShare, -CITIZEN_DRIVE.spinLimit, CITIZEN_DRIVE.spinLimit);
-    a.yawRate = clamp(a.yawRate + spin, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-    b.yawRate = clamp(b.yawRate - spin, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-    a.shoveTimer = Math.max(a.shoveTimer, CITIZEN_DRIVE.shoveDuration);
-    b.shoveTimer = Math.max(b.shoveTimer, CITIZEN_DRIVE.shoveDuration);
-  }
-  return hit.overlap;
-}
-
-function solveContacts(cars: CitizenContactBody[], connected?: Map<number, number>): void {
-  for (let pass = 0; pass < CITIZEN_DRIVE.contactIterations; pass++) {
-    cars.sort((a, b) => a.x - b.x || a.z - b.z || a.id - b.id);
-    let depth = 0;
-    for (const [i, a] of cars.entries()) {
-      for (let j = i + 1; j < cars.length; j++) {
-        const b = cars[j];
-        if (!b || b.x - a.x > CITIZEN_DRIVE.npcContactSpan) break;
-        if (Math.abs(a.z - b.z) > CITIZEN_DRIVE.npcContactSpan) continue;
-        if (connected && !connected.has(a.id) && !connected.has(b.id)) continue;
-        const overlap = resolveSedanPair(a, b);
-        if (overlap > 0) {
-          if (connected) {
-            if (!connected.has(a.id)) connected.set(a.id, connected.get(b.id) ?? 0);
-            if (!connected.has(b.id)) connected.set(b.id, connected.get(a.id) ?? 0);
-          }
-          depth = Math.max(depth, overlap);
-        }
-      }
-    }
-    if (depth <= CITIZEN_DRIVE.contactTolerance) break;
-  }
-}
-
-export interface ContactStart {
-  x: number;
-  z: number;
-}
-
-export function resolveCitizenToCitizenContacts(
-  active: ReadonlyMap<number, CitizenContactBody>,
-  starts?: ReadonlyMap<number, ContactStart>,
-  dt = 0,
-  connected?: Map<number, number>,
-): void {
-  const cars = Array.from(active.values()).filter(car => car.inVehicle);
-  if (cars.length < 2) return;
-  let slices = 1;
-  for (const car of cars) {
-    const start = starts?.get(car.id);
-    if (!start) continue;
-    const distance = M.hypot(car.x - start.x, car.z - start.z);
-    slices = Math.max(slices, Math.min(CITIZEN_DRIVE.maxSlices, Math.ceil(distance / CITIZEN_DRIVE.travelPerSlice)));
-  }
-  if (slices === 1) return solveContacts(cars, connected);
-  const paths = cars.map(car => {
-    const start = starts?.get(car.id) ?? car;
-    const dx = (car.x - start.x) / slices, dz = (car.z - start.z) / slices;
-    car.x = start.x;
-    car.z = start.z;
-    return { car, dx, dz, vx: car.vx, vz: car.vz };
-  });
-  for (let slice = 0; slice < slices; slice++) {
-    for (const { car, dx, dz, vx, vz } of paths) {
-      car.x += dx + (car.vx - vx) * dt / slices;
-      car.z += dz + (car.vz - vz) * dt / slices;
-    }
-    solveContacts(cars, connected);
-  }
-}
+export { resolveFleetContacts as resolveCitizenToCitizenContacts, type ContactStart } from './fleet-contacts.ts';
 
 export function reconcilePredictiveCitizenVehicle(
   state: PredictiveVehicleState,

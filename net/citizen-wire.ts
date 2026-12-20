@@ -4,6 +4,8 @@ import type { WorldClockAnchor } from '../sim/world/world-clock.ts';
 
 export const CITIZEN_WIRE = {
   maxScale: 3600,
+  maxDisplaced: 64,
+  maxParkingId: 1000000,
   maxAmbulances: 8,
   ambulanceFields: 8,
   maxAmbulanceSpeed: 100,
@@ -32,12 +34,19 @@ export interface OwaCitizenHorn {
   readonly aggressive: boolean;
 }
 
+export type ParkingPose = [number, number, number, number, number, number];
+
+export function parkingKey(id: number): number {
+  return id < 0 ? id - CITIZEN_WIRE.maxAmbulances : -id - CITIZEN_WIRE.maxAmbulances - CITIZEN_WIRE.maxParkingId - 1;
+}
+
 export interface OwaCitizensPacket {
   readonly tick?: number;
   readonly simMs?: number;
   readonly keyframe?: boolean;
   readonly removals?: readonly number[];
   readonly intent?: readonly (readonly number[])[];
+  readonly displaced?: readonly ParkingPose[];
   readonly ambulances?: readonly (readonly number[])[];
   readonly police?: unknown;
   readonly minute: number;
@@ -142,6 +151,18 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
       horns.push({ x, z, aggressive: aggressiveFlag === 1 });
     }
   }
+  const displaced: ParkingPose[] = [];
+  const parking = raw['displaced'];
+  if (Array.isArray(parking)) {
+    for (const row of parking.slice(0, CITIZEN_WIRE.maxDisplaced)) {
+      if (!Array.isArray(row) || row.length !== 6 || !row.every(isNum)) continue;
+      const [id, x, z, yaw, vx, vz] = row;
+      if (id === undefined || x === undefined || z === undefined || yaw === undefined || vx === undefined || vz === undefined ||
+        !Number.isSafeInteger(id) || Math.abs(id) > CITIZEN_WIRE.maxParkingId || Math.abs(x) > CITIZEN_WIRE.maxCoord || Math.abs(z) > CITIZEN_WIRE.maxCoord ||
+        Math.hypot(vx, vz) > CITIZEN_WIRE.maxAmbulanceSpeed) continue;
+      displaced.push([id, x, z, yaw, vx, vz]);
+    }
+  }
   const ambulances: number[][] = [];
   if (Array.isArray(raw['ambulances'])) {
     for (const row of raw['ambulances'].slice(0, CITIZEN_WIRE.maxAmbulances)) {
@@ -167,6 +188,7 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
     ...(validId(tick) && validId(simMs) && typeof keyframe === 'boolean' ? { tick, simMs, keyframe,
       ...(Array.isArray(removals) ? { removals } : {}), ...(Array.isArray(intent) ? { intent } : {}) } : {}),
     minute: raw['minute'],
+    ...(Array.isArray(parking) ? { displaced } : {}),
     ...(ambulances.length ? { ambulances } : {}),
     ...(raw['police'] ? { police: raw['police'] } : {}),
     list,

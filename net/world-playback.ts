@@ -2,7 +2,7 @@ import { motionDiagnostics } from './motion-diagnostics.ts';
 import { clamp, wrapAngle } from '../sim/math.ts';
 import { CITIZEN_SYNC } from '../sim/world/citizen-sync.ts';
 import type { ContactPose, TrafficPlayback } from './contact-playback.ts';
-import type { OwaCitizensPacket } from './citizen-wire.ts';
+import { parkingKey, type OwaCitizensPacket } from './citizen-wire.ts';
 
 export const CLOCK = { tick: 50, initial: 125, min: 80, max: 300, slew: 0.045, adjust: 0.0015,
   reversalWindow: 4, walkerRadius: 0.16, minPath: 0.12, driftRatio: 0.42, history: 320, queue: 48, reset: 1500, maxCurve: 400, stale: 650, coast: 125, walkerCoast: 155,
@@ -166,6 +166,9 @@ export function createWorldPlayback() {
     for (const [id, x, z, yaw, speed] of packet.ambulances ?? []) {
       if (id === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
       poses.set(-1 - id, sample([id, 0, x, z, yaw, speed, 0, 0, 0, 0, 0, 1], ms));
+    }
+    for (const [id, x, z, yaw, vx, vz] of packet.displaced ?? []) {
+      poses.set(parkingKey(id), sample([id, 0, x, z, yaw, Math.hypot(vx, vz), 0, 0, 0, 0, 0, 1, vx, vz], ms));
     }
     if (recording) {
       history.push({ arrival, packet, bytes: diagnostics.frame(arrival, rows, raw) });

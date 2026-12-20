@@ -1,7 +1,8 @@
-import { CHASSIS, createChassis, stepChassis } from './chassis.ts';
+import { resolveStreetContacts } from './citizen-contacts.ts';
+import { createChassis, stepChassis } from './chassis.ts';
 import { clamp } from './math.ts';
 import { M } from './dmath.ts';
-import { createCar, IDLE_INPUT, strikeCar, type CarInput, type CarState } from './car.ts';
+import { createCar, IDLE_INPUT, type CarInput, type CarState } from './car.ts';
 import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
 import type { CarTune } from './tuning.ts';
@@ -13,7 +14,7 @@ import { GARAGE_ECONOMY } from './world/garage-upgrades.ts';
 import { curbHeightAt } from './world/street-edge.ts';
 import { roadSample } from './world/roads.ts';
 import type { Storefront } from './world/storefront.ts';
-import { exchangeMomentum, obbOverlap, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import { VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import { resetWheelRide } from './world/wheel-ground.ts';
 import { nearestRoadTo } from './world/world.ts';
 import { WORLD_PHYS, type VehicleSpawn, type World } from './world.ts';
@@ -296,38 +297,7 @@ export function stepVehicleWrecks(
 }
 
 export function resolveVehicleContacts(vehicles: readonly Vehicle[], skip?: (a: Vehicle, b: Vehicle) => boolean): void {
-  for (let i = 0; i < vehicles.length; i++) {
-    const a = vehicles[i];
-    if (!a) continue;
-    const specA = VEHICLES[a.kind];
-    for (let j = i + 1; j < vehicles.length; j++) {
-      const b = vehicles[j];
-      if (!b) continue;
-      if (Math.abs(a.car.x - b.car.x) > 8 || Math.abs(a.car.z - b.car.z) > 8) continue;
-      const specB = VEHICLES[b.kind];
-      if (a.air.y >= b.air.y + specB.height || b.air.y >= a.air.y + specA.height) continue;
-      if (skip?.(a, b)) continue;
-      const hit = obbOverlap(
-        a.car.x, a.car.z, a.car.yaw, specA.halfWidth, specA.halfLength,
-        b.car.x, b.car.z, b.car.yaw, specB.halfWidth, specB.halfLength,
-      );
-      if (!hit) continue;
-      const closing = exchangeMomentum(a.car, b.car, specA.mass, specB.mass, hit);
-      a.car.speed = M.hypot(a.car.vx, a.car.vz);
-      b.car.speed = M.hypot(b.car.vx, b.car.vz);
-      if (closing > 3) {
-        const lateral = (a.car.x - b.car.x) * hit.nz - (a.car.z - b.car.z) * hit.nx;
-        const bias = clamp(lateral / (specA.halfWidth + specB.halfWidth), -1, 1);
-        const forceA = closing * specB.mass / (specA.mass + specB.mass);
-        const forceB = closing - forceA;
-        const spin = (force: number) => clamp(bias * force * CHASSIS.spinShare, -CHASSIS.maxRotation, CHASSIS.maxRotation);
-        a.car.yawRate += spin(forceA);
-        b.car.yawRate += spin(forceB);
-        strikeCar(a.car, forceA, -hit.nx, -hit.nz, bias);
-        strikeCar(b.car, forceB, hit.nx, hit.nz, bias);
-      }
-    }
-  }
+  resolveStreetContacts(vehicles, undefined, undefined, skip);
 }
 
 export function vehicleEnterRadius(kind: VehicleKind): number {

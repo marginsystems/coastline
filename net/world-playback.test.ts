@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packRows, unpackRows } from './city-codec.ts';
 import { createCityStream } from './city-stream.ts';
-import { parseOwaCitizensPacket, type OwaCitizensPacket } from './citizen-wire.ts';
+import { parkingKey, parseOwaCitizensPacket, type OwaCitizensPacket } from './citizen-wire.ts';
 import { createWorldPlayback } from './world-playback.ts';
 
 const row = (id: number, z: number, flags = 1) => [id, 3, -10.34, z, 0, 10, 0xff3344, 2, 80, 20, 10, flags, 0, 10, 0.05, 0];
@@ -42,12 +42,14 @@ test('clock preserves ordered events in bursts, rejects duplicates and samples e
   const city = createWorldPlayback();
   const delivered: number[] = [];
   const deliver = (p: OwaCitizensPacket) => delivered.push(p.tick ?? -1);
-  for (const i of [0, 1, 2, 2, 1, 3, 4]) city.push({ ...frame(i), ambulances: [[0, 2, i / 2, 0, 10, 0, 100, 1]] }, 125 + (i ? 200 : 0));
+  for (const i of [0, 1, 2, 2, 1, 3, 4]) city.push({ ...frame(i), displaced: [[-1001, 4, i / 2, 0, 0, 10]], ambulances: [[0, 2, i / 2, 0, 10, 0, 100, 1]] }, 125 + (i ? 200 : 0));
   city.advance(370, deliver);
   assert.equal(city.stats.duplicates, 2);
   assert.ok(city.stats.cursor > 0 && city.stats.cursor < 200);
   assert.ok(Math.abs(city.pose(1, fallback).z - city.stats.cursor / 100) < 0.001);
   assert.equal(city.pose(-1, fallback).z, city.pose(1, fallback).z);
+  assert.equal(city.pose(parkingKey(-1001), fallback).z, city.pose(1, fallback).z);
+  assert.equal(city.pose(parkingKey(-1001), fallback).x, 4);
   city.advance(1500, deliver);
   city.advance(2000, deliver);
   assert.deepEqual(delivered, [0, 1, 2, 3, 4]);

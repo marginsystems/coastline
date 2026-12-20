@@ -1,3 +1,5 @@
+import { M } from '../dmath.ts';
+import { ACKERMANN } from './ackermann-body.ts';
 import { playAmbulance, responseTarget, type AmbulanceFrame, type ResponseDriver } from './emergency-traffic.ts';
 import type { RoadUser } from './road-users.ts';
 import { driveRoadCar, laneTarget } from './road-driver.ts';
@@ -279,6 +281,7 @@ export interface TownCar extends ResponseDriver {
   structure?: Chassis;
   integrity?: number;
   readonly ambulance?: boolean;
+  impactSeconds?: number;
   readonly road: Road;
   readonly paint: number;
   steer?: number; yawRate?: number; s: number; speed: number; turn: number; direction: 1 | -1; x: number; z: number; yaw: number; braking: boolean;
@@ -317,9 +320,37 @@ function signedDistance(car: TownCar, to: number): number {
   return car.road.closed ? mod(delta, car.road.length) : delta;
 }
 
+export function setTownMomentum(car: TownCar, body: { x: number; z: number; vx: number; vz: number; yawRate: number }): void {
+  const fx = M.sin(car.yaw), fz = M.cos(car.yaw);
+  car.x = body.x;
+  car.z = body.z;
+  car.offsetX = car.offsetZ = 0;
+  car.speed = body.vx * fx + body.vz * fz;
+  car.shoveX = body.vx - fx * car.speed;
+  car.shoveZ = body.vz - fz * car.speed;
+  car.yawRate = body.yawRate;
+  car.impactSeconds = ACKERMANN.shoveDuration * (1 - ACKERMANN.coastThreshold);
+}
+
 export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Crossing[], states: readonly SignalState[], dt: number, player?: { readonly x: number; readonly z: number }, world?: World, users: readonly RoadUser[] = []): void {
   for (const car of cars) {
     if (car.taken || car.integrity === 0 || playAmbulance(car, dt)) continue;
+    if ((car.impactSeconds ?? 0) > 0) {
+      car.impactSeconds = Math.max(0, (car.impactSeconds ?? 0) - dt);
+      const drag = M.exp(-ACKERMANN.shoveCoastDrag * dt);
+      const vx = (M.sin(car.yaw) * car.speed + car.shoveX) * drag;
+      const vz = (M.cos(car.yaw) * car.speed + car.shoveZ) * drag;
+      car.yawRate = (car.yawRate ?? 0) * M.exp(-ACKERMANN.shoveYawDamp * dt);
+      car.yaw += car.yawRate * dt;
+      car.x += vx * dt; car.z += vz * dt;
+      const fx = M.sin(car.yaw), fz = M.cos(car.yaw);
+      car.speed = vx * fx + vz * fz;
+      car.shoveX = vx - fx * car.speed; car.shoveZ = vz - fz * car.speed;
+      car.braking = true;
+      confineTraffic(car, world);
+      car.offsetX = car.offsetZ = 0;
+      continue;
+    }
     const road = car.road;
     car.x -= car.offsetX; car.z -= car.offsetZ;
     settleTraffic(car, dt);
@@ -374,7 +405,7 @@ function settleTraffic(car: TownCar, dt: number): void {
 }
 
 function confineTraffic(car: TownCar, world: World | undefined): void {
-  if (!world || Math.hypot(car.offsetX, car.offsetZ) < TOWN.movingTolerance) return;
+  if (!world || (!car.impactSeconds && Math.hypot(car.offsetX, car.offsetZ) < TOWN.movingTolerance)) return;
   const { halfWidth, halfLength, height } = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
   const push = pushOutOfBlocks(world, car.x, car.z, Math.hypot(halfWidth, halfLength), 0, height, { yaw: car.yaw, halfWidth, halfLength });
   if (!push) return;

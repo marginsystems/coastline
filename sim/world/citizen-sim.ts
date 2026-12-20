@@ -323,6 +323,7 @@ export function stepCitizens(
   obstacles: readonly CitizenObstacle[] = [],
   timeScale: number = WORLD_CLOCK.defaultScale,
   motion: CitizenMotion = localMotion,
+  contacts: typeof resolveCitizenToCitizenContacts = resolveCitizenToCitizenContacts,
 ): CitizenSimEvent[] {
   const events: CitizenSimEvent[] = [];
   sim.lastTotalMinutes = totalMinutes;
@@ -381,7 +382,7 @@ export function stepCitizens(
       agent.unobservedSeconds = 0;
     }
   }
-  resolveCitizenToCitizenContacts(sim.active, starts, dt);
+  contacts(sim.active, starts, dt);
   if (!sim.lab?.direct) sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
 
   for (const id of toDemote) {

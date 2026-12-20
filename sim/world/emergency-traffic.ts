@@ -78,6 +78,8 @@ export function receiveAmbulances(cars: readonly TownCar[], rows: readonly (read
     const car = fleet[index];
     if (!car?.ambulance || car.taken || !row.every(Number.isFinite) || Math.abs(speed) > 100 || Math.abs(x) > 10000 || Math.abs(z) > 10000) continue;
     car.remote = { x, z, yaw, speed, age: 0, braking: braking === 1 };
+    car.impactSeconds = 0;
+    car.shoveX = car.shoveZ = car.offsetX = car.offsetZ = 0;
     car.passing = undefined;
     const s = row[6], direction = row[7];
     if (s !== undefined && s >= 0 && s <= car.road.length && (direction === 1 || direction === -1)) {

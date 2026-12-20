@@ -193,10 +193,12 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   const syncBridgeColliders = (): void => {
     if (!sim) return;
+    if (net.state !== 'online') sim.citizenBridge.roomParking = false;
     activity.collectColliders(sim.citizenBridge.colliders);
   };
 
   if (sim) {
+    sim.citizenBridge.onSecondary = (id, vx, vz, spin, dx, dz) => activity.applySecondary(id, vx, vz, spin, dx, dz);
     sim.citizenBridge.onImpact = (impact) => {
       if (deps.lab && deps.drivenVehicleId?.() === impact.vehicleId) deps.lab.impact(impact.citizenId);
       const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes, impact);
@@ -255,7 +257,8 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     if (deps.lab) return;
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
-    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs);
+    if (sim) sim.citizenBridge.roomParking = packet.displaced !== undefined;
+    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs, packet.displaced);
     syncBridgeColliders();
     if (packet.doors && onServerDoor) {
       for (const door of packet.doors) onServerDoor(door);
@@ -428,6 +431,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     dispose() {
       if (sim) {
         sim.citizenBridge.colliders.length = 0;
+        sim.citizenBridge.onSecondary = undefined;
         sim.citizenBridge.onImpact = undefined;
         sim.citizenBridge.onReserve = undefined;
         sim.citizenBridge.onClaimForHijack = undefined;

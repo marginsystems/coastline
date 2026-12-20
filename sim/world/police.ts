@@ -116,7 +116,6 @@ export const POLICE = {
   playerHalfLength: VEHICLES.coupe.halfLength,
   copHalfWidth: VEHICLES.cruiser.halfWidth,
   copHalfLength: VEHICLES.cruiser.halfLength,
-  copSeparationShare: 0.5,
   slipDamping: 2.8,
   patrolRecentering: 1.3,
   hitFrom: 3,
@@ -414,29 +413,6 @@ function touchPlayer(cop: Cop, car: CarState, world: World): number {
   return closing;
 }
 
-function separateCops(cops: readonly Cop[], world: World): void {
-  for (let i = 0; i < cops.length; i++) {
-    const a = cops[i];
-    if (!a || (a.mode !== 'chase' && a.mode !== 'returning')) continue;
-    for (let j = i + 1; j < cops.length; j++) {
-      const b = cops[j];
-      if (!b || (b.mode !== 'chase' && b.mode !== 'returning')) continue;
-      const hit = obbOverlap(
-        b.x, b.z, b.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
-        a.x, a.z, a.yaw, POLICE.copHalfWidth, POLICE.copHalfLength,
-      );
-      if (!hit) continue;
-      const push = hit.overlap * POLICE.copSeparationShare;
-      a.x -= hit.nx * push;
-      a.z -= hit.nz * push;
-      b.x += hit.nx * push;
-      b.z += hit.nz * push;
-      pushCopOutOfBlocks(a, world);
-      pushCopOutOfBlocks(b, world);
-    }
-  }
-}
-
 function sampleAheadRoad(world: World, car: CarState): AheadRoadPoint | null {
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
   const px = car.x + fx * POLICE.roadblockLookaheadMetres;
@@ -610,7 +586,7 @@ export function stepPolice(
     const drop = new Set(leashed);
     police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => !drop.has(cop)));
   }
-  separateCops(police.cops, world);
+
   heat.ticketGraceSeconds = Math.max(0, heat.ticketGraceSeconds - dt);
   if (heat.level === 0) {
     const watched = heat.ticketGraceSeconds <= 0 && copWitnesses(police, car.x, car.z, POLICE.enforceRange);

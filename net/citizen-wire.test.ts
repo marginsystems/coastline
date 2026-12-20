@@ -105,3 +105,11 @@ test('optional ambulance state rejects invalid indices and coordinates without d
   assert.deepEqual(packet?.ambulances, [valid]);
   assert.equal(parseOwaCitizensPacket({ minute: 500, list: [] })?.ambulances, undefined);
 });
+
+test('parking displacements preserve driveway IDs, filter bad poses and distinguish old servers', () => {
+  const pose = [-1024, 3, -5, 1.4, -4, 7];
+  const packet = { minute: 20, list: [] };
+  assert.deepEqual(parseOwaCitizensPacket({ ...packet, displaced: [pose, [3], [1, 0, 0, 0, Infinity, 0]] })?.displaced, [pose]);
+  assert.deepEqual(parseOwaCitizensPacket({ ...packet, displaced: [] })?.displaced, []);
+  assert.equal(parseOwaCitizensPacket(packet)?.displaced, undefined);
+});

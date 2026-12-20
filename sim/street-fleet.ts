@@ -1,18 +1,18 @@
 import { strikeCar } from './car.ts';
 import { createChassis, stepChassis } from './chassis.ts';
 import { beginBoarding, type BoardingHooks } from './boarding.ts';
-import { resolveCitizenVehicleContacts, type CitizenVehicleBridge, type CitizenVehicleCollider, type CitizenVehicleImpact } from './citizen-contacts.ts';
+import { resolveStreetContacts, type CitizenVehicleBridge, type CitizenVehicleCollider, type CitizenVehicleImpact } from './citizen-contacts.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { BoardingOccupant, PlayerState } from './player.ts';
 import { createPatrols } from './patrols.ts';
-import { driverSeatWorld, nearestEnterableVehicle, resolveVehicleContacts, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { driverSeatWorld, nearestEnterableVehicle, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
-import type { TownCar } from './world/town.ts';
+import { setTownMomentum, type TownCar } from './world/town.ts';
 
 const FLEET = {
-  trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: VEHICLE_SIM.interceptSpeedLimit, interceptRadius: VEHICLE_SIM.enterRadius, trafficHp: 140, maxPromotedParked: 16,
+  shoveSeconds: 0.45, trafficId: 10000, patrolId: 20000, citizenId: 50000, drivewayId: 60000, takeSpeed: VEHICLE_SIM.interceptSpeedLimit, interceptRadius: VEHICLE_SIM.enterRadius, trafficHp: 140, maxPromotedParked: 16,
   labels: {
     coupe: 'Malibu Coupe',
     vantage: 'Solara V12 GT',
@@ -63,14 +63,14 @@ export function createStreetFleet(
     let v = citizenVehicles.get(collider.id);
     if (!v || (v.reservedBy === null && collider.paint !== undefined && v.livery !== collider.paint)) {
       const id = collider.id >= 0 ? FLEET.citizenId + collider.id : FLEET.drivewayId + (-1000 - collider.id);
-      const spec = { kind: 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
+      const spec = { kind: collider.kind ?? 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
       const template = v ?? spawnVehicles([spec], world)[0];
       if (!template) return;
       v = { ...template, id, livery: collider.paint ?? template.livery ?? 0x9aa4b2 };
       citizenVehicles.set(collider.id, v);
     }
     const state = v.car;
-    state.structure ??= createChassis('sedan');
+    state.structure ??= createChassis(collider.kind ?? 'sedan');
     state.impact = 0;
     state.x = collider.x;
     state.z = collider.z;
@@ -101,6 +101,7 @@ export function createStreetFleet(
     state.z = car.z;
     state.yaw = car.yaw;
     state.wheelAngle = car.steer ?? 0;
+    state.yawRate = car.yawRate ?? 0;
     state.vx = M.sin(car.yaw) * car.speed;
     state.vz = M.cos(car.yaw) * car.speed;
     if ('town' in source) {
@@ -345,7 +346,7 @@ export function createStreetFleet(
     const existing = citizenVehicles.get(collider.id);
     let v = existing;
     if (!v) {
-      const spec = { kind: 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
+      const spec = { kind: collider.kind ?? 'sedan', x: collider.x, z: collider.z, yaw: collider.yaw, paint: 'silver' } as const;
       const template = spawnVehicles([spec], world)[0];
       if (!template) return false;
       v = { ...template, id, livery: collider.paint ?? template.livery ?? 0x9aa4b2 };
@@ -365,7 +366,7 @@ export function createStreetFleet(
       live.delete(existing);
     }
     const car = v.car;
-    car.structure ??= createChassis('sedan');
+    car.structure ??= createChassis(collider.kind ?? 'sedan');
     car.x = collider.x;
     car.z = collider.z;
     car.yaw = collider.yaw;
@@ -388,36 +389,31 @@ export function createStreetFleet(
   return {
     isRoomCruiser: (v: Vehicle) => { const s = live.get(v); return Boolean(police.report && s && 'cop' in s); },
     patrols, fleet, boardingHooks, refresh, nearest, board, wakeParkedCitizen,
-    contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean) {
-      resolveVehicleContacts(fleet, (a, b) => {
+    contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean, freeroam = true) {
+      const local = fleet.filter(v => {
+        const source = live.get(v);
+        return !source || (!('citizen' in source) && !('cop' in source && police.report));
+      });
+      resolveStreetContacts(local, freeroam ? citizenBridge : undefined, wakeParkedCitizen, (a, b) => {
         if (pendingHijacks.get(a.id)?.promoted === false || pendingHijacks.get(b.id)?.promoted === false) return true;
         if (skipDynamicPair?.(a, b)) return true;
         const first = live.get(a), second = live.get(b);
         const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
         if (police.report && patrol) return true;
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
-      });
-      if (citizenBridge && !police.report && citizenBridge.colliders.length) {
-        const responders = fleet.filter(v => {
-          const source = live.get(v);
-          return source && ('cop' in source || ('town' in source && !source.town.remote));
-        });
-        resolveCitizenVehicleContacts(responders, citizenBridge.colliders, citizenBridge.onImpact, wakeParkedCitizen);
-      }
+      }, world.groundAt, v => live.has(v));
       for (const [v, source] of live) {
         if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);
         if (c.structure) stepChassis(c.structure, Math.abs(c.speed), dt, c, world.groundAt(c.x, c.z), false, v.air.y, world.groundAt);
         if ('town' in source) {
           const t = source.town;
-          t.offsetX += c.x - t.x;
-          t.offsetZ += c.z - t.z;
-          t.x = c.x; t.z = c.z;
-          t.shoveX = c.vx - sx * t.speed;
-          t.shoveZ = c.vz - sz * t.speed;
+          if (c.x !== t.x || c.z !== t.z || c.vx !== sx * t.speed + t.shoveX || c.vz !== sz * t.speed + t.shoveZ) setTownMomentum(t, c);
         } else {
           if (police.report) continue;
           const cop = source.cop;
+          if (c.impact > POLICE.hitFrom) cop.shoveTimer = FLEET.shoveSeconds;
+          cop.yawRate = c.yawRate;
           cop.x = c.x; cop.z = c.z;
           cop.speed = c.vx * sx + c.vz * sz;
           cop.slip = c.vx * sz - c.vz * sx;

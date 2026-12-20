@@ -2,7 +2,7 @@ import { approachBench, guidedAction, stepBench } from './bench.ts';
 import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { ejectDriver } from './ejection.ts';
 import { createStreetFleet } from './street-fleet.ts';
-import { appendCitizenVehiclePoses, createCitizenVehicleBridge, resolveCitizenVehicleContacts, type CitizenVehicleBridge } from './citizen-contacts.ts';
+import { appendCitizenVehiclePoses, createCitizenVehicleBridge, type CitizenVehicleBridge } from './citizen-contacts.ts';
 import { townUser, vehicleUser } from './world/road-users.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
@@ -498,15 +498,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         const driverFrame = driverFrames.get(vehicle.id);
         stepVehicleInteriorInteractions(world.malibu, vehicle, Boolean(driverFrame && (driverFrame.b & BTN.HORN) !== 0), events);
       }
-      street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1, (a, b) => rapierVehicles.isDynamic(a.id) && rapierVehicles.isDynamic(b.id));
-      if (mode === 'freeroam') {
-        resolveCitizenVehicleContacts(
-          vehicles,
-          sim.citizenBridge.colliders,
-          sim.citizenBridge.onImpact,
-          (collider, impact) => street.wakeParkedCitizen(collider, impact),
-        );
-      }
+      street.contacts(DT, humans.has(1) ? 1 : humans.keys().next().value ?? -1, (a, b) => rapierVehicles.isDynamic(a.id) && rapierVehicles.isDynamic(b.id), mode === 'freeroam');
       stepVehicleBurn(vehicles, DT, { vehicles, targets: allCombatTargets(), world, loot, onEliminated: elimHandler, events });
       stepVehicleWrecks(vehicles, Array.from(humans.values(), (h) => ({ x: h.player.x, z: h.player.z })), world, DT);
       for (const h of humans.values()) {

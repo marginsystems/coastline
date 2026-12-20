@@ -375,3 +375,23 @@ test('panicWalkersNear scatters nearby offline and online walkers away from gunf
   assert.ok(remoteStepJump < 1.0, `remote walker should not snap back after panic expires, jumped ${remoteStepJump}m`);
   activity.dispose();
 });
+
+test('a displaced driveway car replaces its static twin and keeps its sideways velocity', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const index = world.houseLots.findIndex(l => l.car);
+  const car = world.houseLots[index]?.car;
+  assert.ok(car);
+  const id = -1000 - index;
+  activity.applyServerSnapshot(120, [], 0, 0, [[id, car.x + 3, car.z, car.yaw, 4, 0]]);
+  activity.step(120, 0.05, 0.05, car.x, car.z, []);
+  assert.equal(activity.isLotCarParked(index), false);
+  const colliders: import('../../../sim/citizen-contacts.ts').CitizenVehicleCollider[] = [];
+  activity.collectColliders(colliders);
+  const matching = colliders.filter(c => c.id === id);
+  assert.equal(matching.length, 1);
+  assert.equal(matching[0]?.x, car.x + 3);
+  assert.equal(matching[0]?.vx, 4);
+  activity.dispose();
+});
