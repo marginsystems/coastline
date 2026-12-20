@@ -1,3 +1,5 @@
+import { maneuver } from './traffic-maneuver.ts';
+import type { TrafficContext } from './road-users.ts';
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import {
@@ -277,8 +279,13 @@ export function evaluateCitizenDriverPolicy(
   followGap: number,
   vehicleBrake: number,
   weights: Float32Array = CITIZEN_DRIVER_WEIGHTS,
+  traffic?: TrafficContext,
 ): PolicyDriveDecision {
   const maxSpeed = Math.max(CITIZENS.cruiseSpeedMs * 1.4, desiredSpeed, 1);
+  if (traffic && desiredSpeed > 0) {
+    const plan = maneuver(agent, route, obs, traffic, Math.min(desiredSpeed, cornerLimit), maxSpeed, vehicleBrake);
+    if (plan) return plan;
+  }
   const baseCmd = computeRouteDriveCommand(agent, route, Math.min(desiredSpeed, cornerLimit), maxSpeed);
   const raw = forwardDriverMlp(obs.features, weights);
   return applyDriverSafetyShield(agent, obs, baseCmd, raw, desiredSpeed, cornerLimit, followGap, vehicleBrake);

@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test 'sim/**/*.test.ts' 'src/**/*.test.ts' 'net/**/*.test.ts' 'test/**/*.test.ts' 'tools/**/*.test.ts'",
+    "test:traffic": "node tools/traffic-lab.ts && node tools/traffic-city.ts && node --test sim/world/emergency-traffic.test.ts sim/world/citizen-drive.test.ts src/world/open-world/citizen-remote-views.test.ts src/room-pursuit.test.ts",
     "test:ci": "node --test 'test/**/*.test.ts' 'src/render/**/*.test.ts' 'net/**/*.test.ts' 'tools/**/*.test.ts'",
     "test:visual-ci": "node tools/visual-quality-ci.ts",
     "qa": "node tools/qa-gauntlet.ts"

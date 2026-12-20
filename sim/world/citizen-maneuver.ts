@@ -7,12 +7,20 @@ export const CITIZEN_MANEUVER = {
   curbMergeAhead: 9.5,
   curbMidAhead: 4.5,
   curbMidLaneShare: 0.45,
-  curbParkLeadBack: 4.2,
+  curbSetup: 12,
+  curbSpeed: 2.15,
+  curbReplan: 0.06,
+  curbFinalLook: 0.85,
   lotReverseDist: 4.8,
   drivewayReverseThreshold: -0.15,
-  arriveDist: 1.05,
+  arriveDist: 0.09,
+  drivewayTolerance: 0.28,
+  drivewayAngle: 0.14,
+  settleSpeed: 0.28,
+  retryDistance: 5,
+  retrySeconds: 4,
   curbExitArriveDist: 1.65,
-  arriveYawTol: 0.34,
+  arriveYawTol: 0.065,
   reverseClearDist: 2.8,
   minLookahead: 2.6,
   maxLookahead: 6.2,
@@ -207,24 +215,47 @@ export function computeParkingManeuverCommand(
   const finalYaw = isHome ? profile.homeDrive.yaw : stall.yaw;
   const startX = isHome ? profile.homeRoadX : stall.roadX;
   const startZ = isHome ? profile.homeRoadZ : stall.roadZ;
-  const span = Math.max(3.5, M.hypot(endX - startX, endZ - startZ));
   const dx = endX - body.x;
   const dz = endZ - body.z;
   const dist = M.hypot(dx, dz);
+  if (!isHome && stall.kind === 'curb') {
+    const fx = M.sin(finalYaw), fz = M.cos(finalYaw);
+    const along = -dx * fx - dz * fz;
+    const lateral = dx * fz - dz * fx;
+    const heading = wrapAngle(body.yaw - finalYaw);
+    const arrived = dist <= CITIZEN_MANEUVER.arriveDist && Math.abs(heading) <= CITIZEN_MANEUVER.arriveYawTol;
+    const done = arrived && body.speed <= CITIZEN_MANEUVER.settleSpeed;
+    const timedOut = body.transitionProgress >= 1;
+    const retrySetup = timedOut && along < CITIZEN_MANEUVER.curbSetup;
+    const backing = !retrySetup && (along >= CITIZEN_MANEUVER.curbSetup ||
+      (body.transitionProgress >= 0.5 && along > CITIZEN_MANEUVER.curbReplan) ||
+      (along > 0 && Math.abs(lateral) < CITIZEN_MANEUVER.arriveDist && Math.abs(heading) < CITIZEN_MANEUVER.arriveYawTol));
+    const stage = backing ? 0.5 : 0;
+    const elapsed = timedOut || (body.transitionProgress >= 0.5) !== backing ? 0 : body.transitionProgress - stage;
+    const next = stage + elapsed + progressStep * 0.5;
+    const gear = backing ? -1 : 1;
+    const look = Math.max(CITIZEN_MANEUVER.curbFinalLook, along);
+    const curvature = 6 * lateral / (look * look) + 4 * heading / look;
+    const steer = backing
+      ? clamp(M.atan(curvature * CITIZEN_DRIVE.wheelbase), -CITIZEN_MANEUVER.maxSteerManeuver, CITIZEN_MANEUVER.maxSteerManeuver)
+      : purePursuitSteer(body.x, body.z, body.yaw, startX + fx * (along + 6), startZ + fz * (along + 6), 1);
+    const pace = backing ? Math.min(CITIZEN_MANEUVER.curbSpeed, Math.max(0.4, along)) : Math.min(maxSpeed, Math.max(0.6, CITIZEN_MANEUVER.curbSetup - along));
+    return {
+      cmd: speedToCommand(body.speed, arrived ? 0 : Math.min(targetSpeed, pace), maxSpeed, steer, gear),
+      progress: done ? 1 : backing ? Math.min(1, next) : next >= 0.5 ? 0.5 : next,
+      done,
+      checkYaw: backing ? wrapAngle(body.yaw + M.PI) : body.yaw,
+    };
+  }
   const bfx = M.sin(body.yaw);
   const bfz = M.cos(body.yaw);
   const localZ = dx * bfx + dz * bfz;
-  const gear: 1 | -1 = localZ < -0.65 && dist < 11.0 ? -1 : 1;
+  const retry = body.transitionProgress >= 1;
+  const gear: 1 | -1 = retry ? (localZ > 0 ? -1 : 1) : localZ < -0.05 && dist < 11.0 ? -1 : 1;
 
   let aimX = endX;
   let aimZ = endZ;
-  if (!isHome && stall.kind === 'curb' && dist > 3.0) {
-    const sfx = M.sin(stall.yaw);
-    const sfz = M.cos(stall.yaw);
-    const leadSign = gear === 1 ? -1 : 1;
-    aimX = lerp(endX + sfx * leadSign * CITIZEN_MANEUVER.curbParkLeadBack, endX, clamp(1 - dist / 8, 0, 1));
-    aimZ = lerp(endZ + sfz * leadSign * CITIZEN_MANEUVER.curbParkLeadBack, endZ, clamp(1 - dist / 8, 0, 1));
-  } else if (dist > 0.6) {
+  {
     const ffx = M.sin(finalYaw);
     const ffz = M.cos(finalYaw);
     const alignBlend = clamp(1 - dist / 6.0, 0, 0.5);
@@ -233,22 +264,24 @@ export function computeParkingManeuverCommand(
     aimZ = endZ + ffz * leadSign * alignBlend * 1.4;
   }
 
+  if (retry) {
+    aimX = endX + M.sin(finalYaw) * gear * CITIZEN_MANEUVER.retryDistance;
+    aimZ = endZ + M.cos(finalYaw) * gear * CITIZEN_MANEUVER.retryDistance;
+  }
   const steer = purePursuitSteer(body.x, body.z, body.yaw, aimX, aimZ, gear);
   const taper = dist < 3.6 ? clamp(dist / 3.6, 0.25, 1) : 1;
   const desired = Math.min(targetSpeed, maxSpeed * taper);
   const yawErr = Math.abs(wrapAngle(finalYaw - body.yaw));
-  const aligned = yawErr <= CITIZEN_MANEUVER.arriveYawTol;
-  const progress = clamp(
-    Math.max(body.transitionProgress + progressStep * 0.5, 1 - dist / Math.max(4.5, span)),
-    0,
-    1,
-  );
-  const done =
-    (dist <= CITIZEN_MANEUVER.arriveDist && aligned)
-    || (dist <= CITIZEN_MANEUVER.arriveDist * 0.55 && body.transitionProgress >= 0.72)
-    || progress >= 1;
+  const aligned = yawErr <= CITIZEN_MANEUVER.drivewayAngle;
+  const arrived = dist <= CITIZEN_MANEUVER.drivewayTolerance && aligned;
+  const done = arrived && Math.abs(body.speed) <= CITIZEN_MANEUVER.settleSpeed;
+  const retryFinished = dist >= CITIZEN_MANEUVER.retryDistance || body.transitionProgress >= 2;
+  const progress = retry
+    ? retryFinished ? 0 : body.transitionProgress + dt / CITIZEN_MANEUVER.retrySeconds
+    : Math.min(1, body.transitionProgress + progressStep);
+
   return {
-    cmd: speedToCommand(body.speed, done ? 0 : desired, maxSpeed, steer, gear),
+    cmd: speedToCommand(body.speed, arrived ? 0 : desired, maxSpeed, steer, gear),
     progress: done ? 1 : progress,
     done,
     checkYaw: gear === 1 ? body.yaw : wrapAngle(body.yaw + M.PI),

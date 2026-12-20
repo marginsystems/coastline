@@ -1,4 +1,5 @@
-import { alignContact, type DriverPose, readDriver, remainingPush, sampleDriver, blendContact, contactWeight, createContactPlayback, readContactVehicles, sampleContact } from '../net/contact-playback.ts';
+import { decodeCitizenSnapshot } from '../sim/world/citizen-sync.ts';
+import { type ContactPose, alignContact, type DriverPose, readDriver, remainingPush, sampleDriver, blendContact, contactWeight, createContactPlayback, readContactVehicles, sampleContact } from '../net/contact-playback.ts';
 import { applyPoliceEvents } from '../sim/bounties.ts';
 import { createPursuitTactics, type PursuitTacticsState } from '../sim/world/pursuit-tactics.ts';
 import { strikeCar } from '../sim/car.ts';
@@ -141,7 +142,7 @@ export function readPursuit(raw: unknown) {
 export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'state' | 'onCitizens' | 'sendEvent'>) {
   const police = sim.police;
   const units = new Map<number, Cop>();
-  type Frame = NonNullable<ReturnType<typeof readPursuit>>;
+  type Frame = NonNullable<ReturnType<typeof readPursuit>> & { traffic: Map<number, ContactPose> };
   const playback = createContactPlayback<Frame>();
   const contacts: { sequence: number; vehicle: CoastlineSim['vehicles'][number]; frame: Frame }[] = [];
   let sequence = -1;
@@ -150,7 +151,16 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
     const update = readPursuit(packet.police);
     if (update && update.sequence > sequence) {
       sequence = update.sequence;
-      pending.push(update);
+      const traffic = new Map<number, ContactPose>();
+      for (const row of packet.list) {
+        const citizen = decodeCitizenSnapshot(row);
+        if (citizen?.inVehicle) traffic.set(citizen.id, citizen);
+      }
+      for (const [index, x, z, yaw, speed] of packet.ambulances ?? []) {
+        if (index === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
+        traffic.set(-1 - index, { x, z, yaw, speed, steer: 0 });
+      }
+      pending.push({ ...update, traffic });
     }
   });
   return (dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
@@ -241,6 +251,13 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       const y = remote.player.y + (a.y + (b.y - a.y) * t - remote.player.y) * weight;
       return { ...remote, speed, steer, player: { ...remote.player, x, y, z, yaw } };
     };
-    return { remoteView, driver };
+    const trafficView = (id: number, pose: ContactPose): ContactPose => {
+      const a = left.traffic.get(id), b = right.traffic.get(id);
+      if (!a || !b) return pose;
+      const sample = sampleContact(a, b, t);
+      if (Math.hypot(sample.x - pose.x, sample.z - pose.z) > SYNC.maxDisplacement) return pose;
+      return blendContact(pose, sample, contactWeight(sample, police.cops));
+    };
+    return { remoteView, driver, trafficView };
   };
 }

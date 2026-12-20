@@ -1,3 +1,5 @@
+import { playAmbulance, responseTarget, type AmbulanceFrame, type ResponseDriver } from './emergency-traffic.ts';
+import type { RoadUser } from './road-users.ts';
 import { driveRoadCar, laneTarget } from './road-driver.ts';
 import type { Chassis } from '../chassis.ts';
 import type { CarState } from '../car.ts';
@@ -267,7 +269,8 @@ export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number
   return true;
 }
 
-export interface TownCar {
+export interface TownCar extends ResponseDriver {
+  remote?: AmbulanceFrame;
   taken?: boolean;
   reserved?: boolean;
   suppressEvict?: boolean;
@@ -313,9 +316,9 @@ function signedDistance(car: TownCar, to: number): number {
   return car.road.closed ? mod(delta, car.road.length) : delta;
 }
 
-export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Crossing[], states: readonly SignalState[], dt: number, player?: { readonly x: number; readonly z: number }, world?: World): void {
+export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Crossing[], states: readonly SignalState[], dt: number, player?: { readonly x: number; readonly z: number }, world?: World, users: readonly RoadUser[] = []): void {
   for (const car of cars) {
-    if (car.taken || car.integrity === 0) continue;
+    if (car.taken || car.integrity === 0 || playAmbulance(car, dt)) continue;
     const road = car.road;
     car.x -= car.offsetX; car.z -= car.offsetZ;
     settleTraffic(car, dt);
@@ -350,7 +353,10 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
     car.braking = pace + 0.1 < car.speed || stop < TOWN.signalApproach;
     const braking = car.braking;
     const spec = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
-    driveRoadCar(car, spec, target.x, target.z, Math.min(pace, target.limit), 0, TOWN.vehicleAccel, TOWN.vehicleDecel, dt);
+    const goal = Math.min(pace, target.limit);
+    const path = car.ambulance ? responseTarget(car, 'ambulance', users, world, target.x, target.z, goal, TOWN.vehicleDecel, true)
+      : { x: target.x, z: target.z, speed: goal };
+    driveRoadCar(car, spec, path.x, path.z, path.speed, 0, TOWN.vehicleAccel, TOWN.vehicleDecel, dt);
     car.braking ||= braking;
     car.x += car.offsetX; car.z += car.offsetZ;
     confineTraffic(car, world);

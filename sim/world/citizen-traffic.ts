@@ -42,11 +42,7 @@ export function buildVehicleSpatialGrid(active: ReadonlyMap<number, TrafficAgent
   return grid;
 }
 
-export interface TrafficObstacle {
-  readonly x: number;
-  readonly z: number;
-  readonly radius: number;
-}
+export type TrafficObstacle = import('./road-users.ts').RoadUser;
 
 export interface TrafficAgentView {
   readonly id: number;

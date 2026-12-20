@@ -34,6 +34,9 @@ jobs:
       - name: Run CI & render quality gate tests
         run: npm run test:ci
 
+      - name: Traffic scenarios and contact playback
+        run: npm run test:traffic
+
       - name: Production build
         run: npm run build
 

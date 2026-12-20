@@ -1,3 +1,4 @@
+import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import {
   createRemoteInterpTrack,
   stepRemoteInterp,
@@ -11,6 +12,7 @@ import {
   stepPredictiveCitizenVehicle,
   type PredictiveVehicleState,
 } from '../../../sim/world/citizen-drive.ts';
+import { RESPONSE } from '../../../sim/world/emergency-traffic.ts';
 import { moodTagOf, type CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
 import { CITIZEN_PANIC, computeFleeDirection } from '../../../sim/world/citizen-panic.ts';
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
@@ -465,6 +467,7 @@ export function stepRemoteCitizenRenders(
   elapsed: number,
   dt: number,
   world?: World,
+  trafficView?: TrafficPlayback,
 ): void {
   const nowMs = elapsed * 1000;
   for (const [id, r] of remotes) {
@@ -474,7 +477,11 @@ export function stepRemoteCitizenRenders(
       continue;
     }
     if (r.inVehicle) {
-      const out = stepPredictiveCitizenVehicle(r.vehicle, dt);
+      const age = Math.max(0, elapsed - r.lastSeenElapsed);
+      const predict = r.vehicle.localImpulseGrace > 0 ? dt : clamp(RESPONSE.extrapolate + dt - age, 0, dt);
+      const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict);
+      const out = trafficView && r.vehicle.localImpulseGrace <= 0 && age < RESPONSE.stale
+        ? trafficView(id, { ...predicted, steer: r.vehicle.steer }) : predicted;
       r.x = out.x;
       r.z = out.z;
       r.yaw = out.yaw;

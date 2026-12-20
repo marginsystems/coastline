@@ -1,8 +1,11 @@
+import type { TrafficPlayback } from '../net/contact-playback.ts';
 import type * as THREE from 'three';
 import type { OwaCitizenDoorUpdate } from '../net/citizen-wire.ts';
 import type { Vehicle } from '../sim/vehicles.ts';
 import type { CitizenVehicleBridge } from '../sim/citizen-contacts.ts';
 import type { Vec3 } from '../sim/vec.ts';
+import { townUser } from '../sim/world/road-users.ts';
+import { receiveAmbulances } from '../sim/world/emergency-traffic.ts';
 import type { CitizenObstacle } from '../sim/world/citizen-sim.ts';
 import { WORLD_CLOCK, type WorldTime } from '../sim/world/world-clock.ts';
 import type { OfferExhaust } from './fx/near-exhaust.ts';
@@ -46,6 +49,8 @@ export interface LivingCityFrame {
   readonly focusZ: number;
   readonly heroX: number;
   readonly heroZ: number;
+  readonly trafficView?: TrafficPlayback;
+  readonly heroYaw?: number;
   readonly heroSpeed: number;
   readonly isDriving: boolean;
   readonly remotes: readonly RemoteActorView[];
@@ -182,6 +187,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   });
   net.onCitizens((packet) => {
     activity.setOnline(true);
+    if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed);
     syncBridgeColliders();
     if (packet.doors && onServerDoor) {
@@ -219,13 +225,13 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       activity.setDaylight(frame.daylight);
 
       obstacles.length = 0;
-      obstacles.push({ x: frame.heroX, z: frame.heroZ, radius: frame.isDriving ? 1.15 : 0.75 });
+      obstacles.push({ x: frame.heroX, z: frame.heroZ, yaw: frame.heroYaw, speed: frame.isDriving ? frame.heroSpeed : 0, pedestrian: !frame.isDriving, halfLength: frame.isDriving ? 2.4 : 0.75, radius: frame.isDriving ? 1.15 : 0.75 });
       for (const remote of frame.remotes) {
         obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 1.15 : 0.75 });
       }
       for (const car of openWorld.activity.trafficCars) {
         if ((car.x - frame.focusX) ** 2 + (car.z - frame.focusZ) ** 2 < 220 * 220) {
-          obstacles.push({ x: car.x, z: car.z, radius: 1.15 });
+          obstacles.push(townUser(car));
         }
       }
 
@@ -236,7 +242,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         frame.focusX,
         frame.focusZ,
         obstacles,
-        WORLD_CLOCK.defaultScale,
+        WORLD_CLOCK.defaultScale, frame.trafficView,
       );
       syncBridgeColliders();
 

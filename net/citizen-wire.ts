@@ -3,6 +3,9 @@ import type { WorldClockAnchor } from '../sim/world/world-clock.ts';
 
 export const CITIZEN_WIRE = {
   maxScale: 3600,
+  maxAmbulances: 8,
+  ambulanceFields: 8,
+  maxAmbulanceSpeed: 100,
   maxDelayMinutes: 180,
   maxMoodHit: 100,
   maxDamage: 250,
@@ -29,6 +32,7 @@ export interface OwaCitizenHorn {
 }
 
 export interface OwaCitizensPacket {
+  readonly ambulances?: readonly (readonly number[])[];
   readonly police?: unknown;
   readonly minute: number;
   readonly list: readonly (readonly number[])[];
@@ -129,8 +133,20 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
       horns.push({ x, z, aggressive: aggressiveFlag === 1 });
     }
   }
+  const ambulances: number[][] = [];
+  if (Array.isArray(raw['ambulances'])) {
+    for (const row of raw['ambulances'].slice(0, CITIZEN_WIRE.maxAmbulances)) {
+      if (!Array.isArray(row) || row.length !== CITIZEN_WIRE.ambulanceFields || !row.every(isNum)) continue;
+      const [id, x, z, yaw, speed, braking, distance, direction] = row;
+      if (id === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined || distance === undefined ||
+        !Number.isInteger(id) || id < 0 || id >= CITIZEN_WIRE.maxAmbulances || Math.abs(x) > CITIZEN_WIRE.maxCoord || Math.abs(z) > CITIZEN_WIRE.maxCoord ||
+        Math.abs(speed) > CITIZEN_WIRE.maxAmbulanceSpeed || (braking !== 0 && braking !== 1) || distance < 0 || (direction !== 1 && direction !== -1)) continue;
+      ambulances.push(row);
+    }
+  }
   return {
     minute: raw['minute'],
+    ...(ambulances.length ? { ambulances } : {}),
     ...(raw['police'] ? { police: raw['police'] } : {}),
     list,
     ...(doors.length > 0 ? { doors } : {}),

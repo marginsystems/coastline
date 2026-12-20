@@ -4,6 +4,8 @@ import {
   advanceCitizenMood, createBaselineMood, createCitizenMemory, isBaselineMemory, moodBehaviorOf,
   recordCitizenInterruption, type CitizenMemory, type CitizenMoodTag,
 } from './citizen-mood.ts';
+import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
+import { citizenUsers, indexTraffic, TRAFFIC_PLAN, type RoadUser } from './road-users.ts';
 import { sampleStrollLoop } from './citizen-parking.ts';
 import {
   completeManeuverPhase,
@@ -69,11 +71,7 @@ export const CITIZEN_SIM = {
   wreckRepairMinutes: 1440,
 } as const;
 
-export interface CitizenObstacle {
-  readonly x: number;
-  readonly z: number;
-  readonly radius: number;
-}
+export type CitizenObstacle = RoadUser;
 
 export interface MaterializedCitizen {
   readonly id: number;
@@ -131,6 +129,7 @@ export interface CitizenSim {
   readonly crossings: readonly Crossing[];
   readonly memories: Map<number, CitizenMemory>;
   readonly active: Map<number, MaterializedCitizen>;
+  readonly parked: RoadUser[];
   readonly activeVehicleIds: Set<number>;
   readonly hijackedIds: Set<number>;
   readonly reservedIds: Set<number>;
@@ -143,7 +142,7 @@ export function createCitizenSimFromRegistry(
   crossings: readonly Crossing[],
 ): CitizenSim {
   return {
-    registry, crossings, memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
+    registry, crossings, parked: [], memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
     hijackedIds: new Set(), reservedIds: new Set(),
     promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
   };
@@ -381,6 +380,7 @@ function stepActiveAgent(
   dt: number,
   timeScale: number,
   obstacles: readonly CitizenObstacle[],
+  users: readonly RoadUser[],
   vehicleGrid: VehicleSpatialGrid,
   pedGrid: PedestrianSpatialGrid,
   vehicleBoxes: readonly WalkerVehicleObstacle[],
@@ -418,7 +418,7 @@ function stepActiveAgent(
     const desiredSpeed = isReserved ? 0 : CITIZENS.cruiseSpeedMs * behavior.driveSpeedScale;
     const cornerLimit = computeRouteCornerSpeed(route, agent.routeS, agent.routeDirection, desiredSpeed);
     const obs = observeCitizenVehicle(agent, route, obstacles, sim.active, vehicleGrid, pedGrid, sim.crossings, elapsedSeconds, obsFeaturesScratch);
-    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake);
+    const decision = evaluateCitizenDriverPolicy(agent, route, obs, desiredSpeed, cornerLimit, behavior.followGapMetres, CITIZEN_SIM.vehicleBrake, undefined, { users, world });
 
     agent.bypassOffset = stepBypassOffset(agent.bypassOffset, isReserved ? 0 : decision.wantBypass, dt);
     stepCitizenVehicleDrive(agent, route, desiredSpeed, CITIZEN_SIM.vehicleAccel, CITIZEN_SIM.vehicleBrake, dt, world, decision.emergencyStop, decision.cmd);
@@ -485,7 +485,7 @@ function stepActiveAgent(
       agent.transitionProgress = plan.progress;
     }
 
-    if (!isReserved && plan.done) {
+    if (!isReserved && !block.blocked && plan.done) {
       completeManeuverPhase(
         agent,
         sim.registry,
@@ -623,15 +623,19 @@ export function stepCitizens(
   if (sim.promoteAccumulator >= CITIZEN_SIM.promoteIntervalSeconds) {
     sim.promoteAccumulator = 0;
     promoteNearby(sim, totalMinutes, observers, obstacles);
+    refreshParking(sim, observers, CITIZEN_SIM.despawnRadius);
   }
 
   const vehicleGrid = buildVehicleSpatialGrid(sim.active);
   const pedGrid = buildPedestrianSpatialGrid(sim.active);
+  const lookup = indexTraffic([...obstacles, ...citizenUsers(sim.active.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds)]);
   const vehicleBoxes: WalkerVehicleObstacle[] = [];
   buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
   const toDemote: number[] = [];
   for (const agent of sim.active.values()) {
-    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, obstacles, vehicleGrid, pedGrid, vehicleBoxes, events);
+    const users = agent.inVehicle ? lookup(agent.x, agent.z, TRAFFIC_PLAN.range) : obstacles;
+    const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
+    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, vehicleGrid, pedGrid, vehicleBoxes, events);
     if (agent.wrecked && agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
       toDemote.push(agent.id);
       continue;

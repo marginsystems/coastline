@@ -3,6 +3,7 @@ import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { ejectDriver } from './ejection.ts';
 import { createStreetFleet } from './street-fleet.ts';
 import { appendCitizenVehiclePoses, createCitizenVehicleBridge, resolveCitizenVehicleContacts, type CitizenVehicleBridge } from './citizen-contacts.ts';
+import { townUser, vehicleUser } from './world/road-users.ts';
 import type { TownCar } from './world/town.ts';
 import { recoverActor } from './recovery.ts';
 import { stepVehicleTransition } from './boarding.ts';
@@ -610,7 +611,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           footProxyCar.yaw = primary.player.yaw; footProxyCar.speed = footProxyCar.forwardSpeed = M.hypot(primary.player.vx, primary.player.vz);
           policeTarget = footProxyCar; bottom = primary.player.y;
         }
-        if (!police.report) applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff }), primary, driven ?? null, world, events);
+        if (!police.report) applyPoliceEvents(stepPolice(police, world.malibu, policeTarget, DT, () => rng.next(), bottom, !driven, throwables.clouds, { shelter: sim.shelter, headlightsOff: sim.headlightsOff },
+          [...citizenBridge.colliders.map(c => vehicleUser(c)), ...(options.traffic ?? []).filter(t => !t.taken).map(townUser)]), primary, driven ?? null, world, events);
         street.patrols.step(primary, street.fleet, vehicles, loot, rng, elimHandler, events);
       } else {
         sim.brElapsed += DT;

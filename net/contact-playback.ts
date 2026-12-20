@@ -10,6 +10,8 @@ export interface ContactPose {
   x: number; z: number; yaw: number; speed: number; steer: number;
 }
 
+export type TrafficPlayback = (id: number, pose: ContactPose) => ContactPose;
+
 export type DriverPose = Pick<ContactPose, 'x' | 'z' | 'yaw'>;
 
 export function remainingPush(vx: number, vz: number, ix: number, iz: number, resolved?: readonly [number, number]) {

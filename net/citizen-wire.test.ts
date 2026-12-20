@@ -96,3 +96,12 @@ test('citizen wire parses and caps optional server doors and horns while rejecti
   assert.equal(capped.doors?.length, CITIZEN_WIRE.maxDoors);
   assert.equal(capped.horns?.length, CITIZEN_WIRE.maxHorns);
 });
+
+test('optional ambulance state rejects invalid indices and coordinates without dropping citizen updates', () => {
+  const valid = [0, 20, 30, 1, 10, 0, 35, 1];
+  const packet = parseOwaCitizensPacket({ minute: 500, list: [], ambulances: [
+    [-1, 20, 30, 1, 10, 0, 35, 1], [1, NaN, 30, 1, 10, 0, 35, 1], valid,
+  ] });
+  assert.deepEqual(packet?.ambulances, [valid]);
+  assert.equal(parseOwaCitizensPacket({ minute: 500, list: [] })?.ambulances, undefined);
+});

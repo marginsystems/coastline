@@ -74,3 +74,16 @@ test('remote NPC vehicles predict curved turns and apply frame-0 collision impul
   stepRemoteCitizenRenders(remotes, vehIds, 3.5, 1.1, 0.02);
   assert.ok(r.vx > 4.5, 'stepped remote vehicle must preserve local crash knockback during grace window');
 });
+
+test('a delayed citizen packet cannot coast through a queue for a full second', () => {
+  const remotes = new Map<number, RemoteCitizenRender>();
+  const ids = new Set([3]);
+  upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, {
+    id: 3, phase: 'driving-to-work', x: 0, z: 0, yaw: 0, speed: 10, paint: 0,
+    moodTag: 'calm', energy: 90, stress: 10, aggression: 10, inVehicle: true,
+    braking: false, wrecked: false, walking: false, delayMinutes: 0, vx: 0, vz: 10, steer: 0, yawRate: 0,
+  }, 0);
+  for (let i = 1; i <= 20; i++) stepRemoteCitizenRenders(remotes, ids, 3.5, i / 20, 0.05);
+  const car = remotes.get(3);
+  assert.ok(car && car.z > 0.5 && car.z <= 1.31);
+});

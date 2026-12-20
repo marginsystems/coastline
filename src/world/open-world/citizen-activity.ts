@@ -1,3 +1,4 @@
+import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { clamp } from '../../../sim/math.ts';
@@ -130,7 +131,7 @@ export interface CitizenActivity {
   isLotCarParked(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
-    obstacles: readonly CitizenObstacle[], timeScale?: number,
+    obstacles: readonly CitizenObstacle[], timeScale?: number, trafficView?: TrafficPlayback,
   ): readonly CitizenSimEvent[];
   draw(x: number, z: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
@@ -413,7 +414,7 @@ export function buildCitizenActivity(
     isLotCarParked(lotIndex) {
       return isLotCarParkedNow(lotIndex);
     },
-    step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale) {
+    step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale, trafficView) {
       lastObserverX = observerX;
       lastObserverZ = observerZ;
       hasObserver = true;
@@ -440,7 +441,7 @@ export function buildCitizenActivity(
           const r = remotes.get(rid);
           if (r && r.inVehicle) { r.vehicle.vx *= 0.65; r.vehicle.vz *= 0.65; r.vehicle.speed *= 0.65; r.vehicle.braking = true; }
         }
-        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world);
+        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world, trafficView);
         for (const r of remotes.values()) {
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
         }

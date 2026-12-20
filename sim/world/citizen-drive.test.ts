@@ -241,3 +241,38 @@ test('pedestrian vehicle avoidance sidesteps parked cars and yields before movin
   const yieldRes = resolveWalkerVehicleAvoidance(2.3, 6.0, 1.5, 6.0, 1.5, 0.2, moving, []);
   assert.equal(yieldRes.yielded, true, 'walker must pause instead of stepping into oncoming car lane');
 });
+
+test('a parking timeout initiates recovery and cannot finish far from the stall or in motion', () => {
+  const profile = buildCitizenWorld(buildWorld(MALIBU)).citizens[0];
+  assert.ok(profile);
+  const { x, z, yaw } = profile.workPark;
+  const body = { x, z, yaw, speed: 0, transitionProgress: 1 };
+  const plan = (state: typeof body) => computeParkingManeuverCommand(profile, 'parking-at-work', state, 3, 0.05);
+  assert.equal(plan({ ...body, x: x + 4 }).done, false);
+  assert.equal(plan({ ...body, yaw: yaw + 1 }).done, false);
+  assert.equal(plan({ ...body, speed: 3 }).done, false);
+  assert.equal(plan(body).done, true);
+});
+
+test('an interrupted curb reverse retries its approach after timing out without parking', () => {
+  const profile = buildCitizenWorld(buildWorld(MALIBU)).citizens.find(p => p.workPark.kind === 'curb');
+  assert.ok(profile);
+  const stall = profile.workPark;
+  const car = { x: stall.roadX + Math.sin(stall.yaw) * 5, z: stall.roadZ + Math.cos(stall.yaw) * 5,
+    yaw: stall.yaw, speed: 0, transitionProgress: 0.5 };
+  let retried = false;
+  for (let i = 0; i < 260; i++) {
+    const step = computeParkingManeuverCommand(profile, 'parking-at-work', car, 3, 0.05);
+    assert.equal(step.done, false);
+    const prior = car.transitionProgress;
+    car.transitionProgress = step.progress;
+    if (step.cmd.gear === 1) {
+      assert.equal(prior, 1);
+      assert.equal(i > 0, true);
+      assert.ok(step.progress < 0.01);
+      retried = true;
+      break;
+    }
+  }
+  assert.ok(retried);
+});

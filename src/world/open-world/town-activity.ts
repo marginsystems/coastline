@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import type { CarState } from '../../../sim/car.ts';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
 import { damp, smoothstep } from '../../../sim/math.ts';
+import type { TrafficPlayback } from '../../../net/contact-playback.ts';
+import { ambulanceFleet, RESPONSE } from '../../../sim/world/emergency-traffic.ts';
+import type { RoadUser } from '../../../sim/world/road-users.ts';
 import { bumpPedestrian, createTownTraffic, signalAt, stepTownTraffic, TOWN, type Crossing, type TownCar } from '../../../sim/world/town.ts';
 import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
@@ -53,9 +56,9 @@ export interface TownActivity {
   readonly cars: TownCar[];
   readonly claimed: FleetCar[];
   readonly group: THREE.Group;
-  readonly trafficCars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
+  readonly trafficCars: readonly { readonly ambulance?: boolean; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly speed: number; readonly wrecked: boolean }[];
   setDaylight(day: number): void;
-  step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>): void;
+  step(seconds: number, dt: number, player: Pick<CarState, 'x' | 'z'>, users?: readonly RoadUser[], trafficView?: TrafficPlayback): void;
   draw(x: number, z: number, detail: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust, visitors?: (offer: CoastalVisitor) => void, ground?: GroundProbe, physics?: Physics | null): void;
   bump(car: CarState, fromX: number, fromZ: number, bottom: number): { pedestrian: boolean };
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -76,7 +79,8 @@ export function buildTownActivity(
 ): TownActivity {
   const group = new THREE.Group();
   const allTraffic = createTownTraffic(world);
-  const cars = (options?.ambientSedans ?? true) ? allTraffic : allTraffic.filter((car) => car.ambulance === true);
+  const ambulances = ambulanceFleet(allTraffic);
+  const cars = (options?.ambientSedans ?? true) ? allTraffic : ambulances;
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null;
   let disposed = false;
@@ -104,7 +108,7 @@ export function buildTownActivity(
   const impacts = createPedestrianImpact();
   const visitorPaces = new Float32Array(visitorSlotCapacity);
   const trafficHp = new Float32Array(cars.length).fill(140);
-  const trafficViews = cars.map((car) => ({ x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
+  const trafficViews = cars.map((car) => ({ ambulance: car.ambulance, x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   let previousDraw: number | null = null;
 
   return {
@@ -112,9 +116,16 @@ export function buildTownActivity(
     setDaylight(day) {
       fleet?.setDaylight(day);
     },
-    step(seconds, dt, player) {
+    step(seconds, dt, player, users, trafficView) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
-      stepTownTraffic(cars, crossings, signals, dt, player, world);
+      stepTownTraffic(cars, crossings, signals, dt, player, world, users);
+      if (trafficView) ambulances.forEach((car, i) => {
+        if (car.taken || car.integrity === 0 || !car.remote || car.remote.age >= RESPONSE.stale) return;
+        const pose = trafficView(-1 - i, { ...car, steer: car.steer ?? 0 });
+        car.x = pose.x;
+        car.z = pose.z;
+        car.yaw = pose.yaw;
+      });
       drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];

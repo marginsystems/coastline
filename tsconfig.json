@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["sim/**/*.ts", "src/**/*.ts", "net/**/*.ts", "test/**/*.ts", "tools/road-shimmer.ts", "tools/road-shimmer-page.ts", "tools/encode-surfaces.ts", "tools/encode-surfaces.test.ts", "tools/encode-models.ts", "tools/encode-models.test.ts", "tools/visual-quality-ci.ts"]
+  "include": ["sim/**/*.ts", "src/**/*.ts", "net/**/*.ts", "test/**/*.ts", "tools/traffic-lab.ts", "tools/traffic-city.ts", "tools/road-shimmer.ts", "tools/road-shimmer-page.ts", "tools/encode-surfaces.ts", "tools/encode-surfaces.test.ts", "tools/encode-models.ts", "tools/encode-models.test.ts", "tools/visual-quality-ci.ts"]
 }

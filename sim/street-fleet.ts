@@ -1,7 +1,7 @@
 import { strikeCar } from './car.ts';
 import { createChassis, stepChassis } from './chassis.ts';
 import { beginBoarding, type BoardingHooks } from './boarding.ts';
-import type { CitizenVehicleBridge, CitizenVehicleCollider, CitizenVehicleImpact } from './citizen-contacts.ts';
+import { resolveCitizenVehicleContacts, type CitizenVehicleBridge, type CitizenVehicleCollider, type CitizenVehicleImpact } from './citizen-contacts.ts';
 import type { SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
 import type { BoardingOccupant, PlayerState } from './player.ts';
@@ -397,6 +397,13 @@ export function createStreetFleet(
         if (police.report && patrol) return true;
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
       });
+      if (citizenBridge && !police.report && citizenBridge.colliders.length) {
+        const responders = fleet.filter(v => {
+          const source = live.get(v);
+          return source && ('cop' in source || ('town' in source && !source.town.remote));
+        });
+        resolveCitizenVehicleContacts(responders, citizenBridge.colliders, citizenBridge.onImpact, wakeParkedCitizen);
+      }
       for (const [v, source] of live) {
         if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);

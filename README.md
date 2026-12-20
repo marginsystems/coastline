@@ -101,3 +101,11 @@ npm run qa
 ## Licence
 
 Code and project-authored assets are licensed under MIT ([LICENSE](LICENSE)). Third-party assets retain their own open-source licences listed in [ASSETS.md](ASSETS.md).
+
+## Traffic regression scenarios
+
+Run `npm run test:traffic` with Node 22.18 or newer. The command exits unsuccessfully if a synthetic car hits another vehicle, passes a moving lead, passes a blocked queue, crosses early into approaching traffic or fails to return to its lane after a clear pass. The 216 runs vary the timestep, approach speed, lateral placement and starting distance. Stopped time counts frames below 0.2 m/s. Each trial ends after a completed pass or 18 simulated seconds.
+
+The city check samples the first 50 qualifying Malibu routes and 50 assigned curb approaches in registry order. It checks the parked handoff distance after the final physics step and reports missed passes separately from contacts. The thresholds require 50 completed parking maneuvers within 10 cm, at least 48 passes, and zero contacts with the stopped coupe. These are isolated driver scenarios with map geometry. They exclude live background traffic, network delay and signal changes. Additional tests exercise responder queues, prediction loss, and shared police playback.
+
+To compare revisions, run the same two scripts from `tools/traffic-lab.ts` and `tools/traffic-city.ts` in separate checkouts using identical Node versions. The scripts print metrics even when a threshold fails. Elapsed wall time is informational.

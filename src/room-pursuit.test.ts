@@ -86,7 +86,7 @@ test('observer samples police and drivers together without changing the gameplay
     reloading: false, reloadProgress: 0, ragdoll: false, hammerActive: false, kills: 0,
   } satisfies RemoteActorView;
   for (const z of [2, 3]) {
-    receive({ minute: 0, list: [], police: {
+    receive({ minute: 0, list: [], ambulances: [[0, 4, z + 7, 0, 10, 0, 25, 1]], police: {
       ...update, events: [], sequence: z, cops: [[1, 'chase', 4, z, 0, 12, 0, 0.21, 3, 1]],
       vehicles: [['a', 4, 0, z + 5, 0, 12, 0.2]],
     } });
@@ -94,6 +94,8 @@ test('observer samples police and drivers together without changing the gameplay
   const render = step(0.1, null, []);
   const cop = sim.police.cops[0];
   assert.ok(render && cop && cop.z > 2 && cop.z < 3);
+  const ambulance = render.trafficView(-1, { x: 4, z: 10, yaw: 0, speed: 10, steer: 0 });
+  assert.ok(Math.abs(ambulance.z - cop.z - 7) < 1e-6);
   const view = render.remoteView(remote);
   assert.ok(Math.abs(view.player.z - cop.z - 5) < 1e-6);
   assert.equal(remote.player.z, 10);

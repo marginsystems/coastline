@@ -1,3 +1,4 @@
+import { hullReach } from './vehicle-contact.ts';
 import { M } from '../dmath.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { sampleRoutePose, type RoutePolyline } from './citizens.ts';
@@ -279,17 +280,21 @@ export function observeCitizenVehicle(
     if (dx * dx + dz * dz > (CITIZEN_SENSOR.probeRange + 8) * (CITIZEN_SENSOR.probeRange + 8)) continue;
     const proj = projectToCorridor(ob.x, ob.z, agent, samples);
     const side = Math.abs(proj.signedSide);
-    checkAdjacentBlock(proj.signedSide, proj.along, ob.radius);
-    if (proj.along < 0.8 || proj.along > CITIZEN_SENSOR.probeRange + ob.radius) continue;
-    const gap = Math.max(0, proj.along - ob.radius - 3.4);
+    const hull = ob.yaw !== undefined && ob.halfLength !== undefined
+      ? { yaw: ob.yaw, halfLength: ob.halfLength, halfWidth: ob.halfWidth ?? ob.radius } : null;
+    const width = hull ? hullReach(hull, rx, rz) : ob.radius;
+    const length = hull ? hullReach(hull, fx, fz) : ob.radius;
+    checkAdjacentBlock(proj.signedSide, proj.along, width);
+    if (proj.along < 0.8 || proj.along > CITIZEN_SENSOR.probeRange + length) continue;
+    const gap = Math.max(0, proj.along - length - 3.4);
     updateSector(proj.signedSide, proj.along, gap);
-    if (side < CITIZEN_TRAFFIC.vehicleHalfWidth + ob.radius) {
+    if (side < CITIZEN_TRAFFIC.vehicleHalfWidth + width) {
       if (gap < centerGap) {
         centerGap = gap;
-        leadSpeed = 0;
-        leadStopped = true;
+        leadSpeed = Math.abs(ob.speed ?? 0);
+        leadStopped = leadSpeed < 0.45;
         leadWrecked = false;
-        leadAligned = 1;
+        leadAligned = M.cos((ob.yaw ?? agent.yaw) - agent.yaw);
         leadSignedSide = proj.signedSide;
         byPlayerOrDynamic = true;
       }
