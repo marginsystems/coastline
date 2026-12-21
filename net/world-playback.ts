@@ -2,11 +2,11 @@ import { motionDiagnostics } from './motion-diagnostics.ts';
 import { clamp, wrapAngle } from '../sim/math.ts';
 import { CITIZEN_SYNC } from '../sim/world/citizen-sync.ts';
 import type { ContactPose, TrafficPlayback } from './contact-playback.ts';
-import { parkingKey, type OwaCitizensPacket } from './citizen-wire.ts';
+import { CITIZEN_WIRE, parkingKey, type OwaCitizensPacket } from './citizen-wire.ts';
 
-export const CLOCK = { tick: 50, initial: 125, min: 80, max: 300, slew: 0.045, adjust: 0.0015,
+export const CLOCK = { tick: 50, initial: 125, min: 80, max: 300, slew: 0.045, adjust: 0.005,
   reversalWindow: 4, walkerRadius: 0.16, minPath: 0.12, driftRatio: 0.42, history: 320, queue: 48, reset: 1500, maxCurve: 400, stale: 650, coast: 125, walkerCoast: 155,
-  teleport: 12, tangent: 1.4, impact: 5, jitterGain: 1.45, jitterAlpha: 0.06, smooth: 0.04, drift: 0.12, reserve: 28, catchup: 0.25, slow: 0.48, extreme: 140 } as const;
+  teleport: 12, tangent: 1.4, impact: 5, window: 100, band: 40, outlierRange: 120, percentile: 0.9, jitterAlpha: 0.06, smooth: 0.16, reserve: 15, catchup: 0.25, slow: 0.48, extreme: 140 } as const;
 type Row = readonly number[];
 type Sample = ContactPose & { ms: number; vx: number; vz: number; turn: number; flags: number; phase: number; aim?: Row };
 type Frame = { ms: number; packet: OwaCitizensPacket; poses: Map<number, Sample> };
@@ -48,6 +48,7 @@ function reconstruct(a: Sample, b: Sample | undefined, now: number): ContactPose
 
 export function createWorldPlayback() {
   const queue: Frame[] = [];
+  const offsets: number[] = [];
   const rows = new Map<number, Row>();
   const walkers = new Map<number, Sample[]>();
   function stabilize(id: number, point: Sample) {
@@ -83,6 +84,7 @@ export function createWorldPlayback() {
   let rollback: { tick: number; packet: OwaCitizensPacket; arrival: number } | undefined;
   function clear() {
     epoch++;
+    offsets.length = 0;
     diagnostics.clear();
     rollback = undefined;
     queue.length = 0;
@@ -133,11 +135,22 @@ export function createWorldPlayback() {
       left = undefined;
       previous = arrival;
       offset = arrival - ms;
+      offsets.length = 0;
+      offsets.push(offset);
       cursor = last < 0 ? ms - delay : Math.max(cursor, ms - delay);
     } else {
       jitter += (Math.abs((arrival - received) - (ms - last)) - jitter) * CLOCK.jitterAlpha;
-      offset += ((arrival - ms) - offset) * CLOCK.drift;
-      delay += (clamp(CLOCK.min + CLOCK.jitterGain * jitter, CLOCK.min, CLOCK.max) - delay) * CLOCK.smooth;
+      offsets.push(arrival - ms);
+      if (offsets.length > CLOCK.window) offsets.shift();
+      const floor = Math.min(...offsets);
+      const peak = Math.max(...offsets);
+      const ceiling = peak - floor > CLOCK.outlierRange
+        ? offsets.slice().sort((a, b) => a - b)[Math.floor((offsets.length - 1) * CLOCK.percentile)] ?? peak
+        : peak;
+      const spread = ceiling - floor;
+      offset = floor + spread * 0.5;
+      const buffer = CLOCK.min + CLOCK.band * Math.round(spread / (2 * CLOCK.band));
+      delay += (Math.min(buffer, CLOCK.max) - delay) * CLOCK.smooth;
     }
     received = arrival;
     last = ms;
@@ -205,7 +218,11 @@ export function createWorldPlayback() {
     }
   }
   function pose(id: number, fallback: ContactPose) {
-    const a = left?.poses.get(id);
+    let a = left?.poses.get(id);
+    if (!a && left && id < -CITIZEN_WIRE.maxAmbulances && queue[0]?.poses.has(id) && fallback.speed === 0) {
+      a = sample([id, 0, fallback.x, fallback.z, fallback.yaw, 0, 0, 0, 0, 0, 0, 1], left.ms);
+      left.poses.set(id, a);
+    }
     if (!a) return fallback;
     let b: Sample | undefined;
     for (const frame of queue) {
@@ -215,7 +232,7 @@ export function createWorldPlayback() {
     }
     return reconstruct(a, b, cursor);
   }
-  const playback: TrafficPlayback = Object.assign(pose, { buffered: true });
+  const playback: TrafficPlayback = Object.assign(pose, { buffered: true, upcomingParking: () => queue[0]?.packet.displaced });
   return { clear, push, advance, pose: playback, inspect(now: number) {
       const report = diagnostics.read(now);
       const latest = history.at(-1);

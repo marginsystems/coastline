@@ -1,3 +1,4 @@
+import type { ParkingPose } from './citizen-wire.ts';
 import { clamp, wrapAngle } from '../sim/math.ts';
 
 const PLAYBACK = {
@@ -10,7 +11,7 @@ export interface ContactPose {
   x: number; z: number; yaw: number; speed: number; steer: number;
 }
 
-export type TrafficPlayback = ((id: number, pose: ContactPose) => ContactPose) & { buffered?: boolean; rendered?: (actors: ReadonlyMap<number, { x: number; z: number }>) => void };
+export type TrafficPlayback = ((id: number, pose: ContactPose) => ContactPose) & { buffered?: boolean; upcomingParking?: () => readonly ParkingPose[] | undefined; rendered?: (actors: ReadonlyMap<number, { x: number; z: number }>) => void };
 
 export type DriverPose = Pick<ContactPose, 'x' | 'z' | 'yaw'>;
 

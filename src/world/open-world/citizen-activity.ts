@@ -1,4 +1,5 @@
-import { parkingKey, type ParkingPose } from '../../../net/citizen-wire.ts';
+import { stepParkingPlayback } from './parking-playback.ts';
+import type { ParkingPose } from '../../../net/citizen-wire.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
@@ -361,9 +362,7 @@ export function buildCitizenActivity(
   return {
     group,
     sim,
-    get activeCount() {
-      return online ? remotes.size : sim.active.size;
-    },
+    get activeCount() { return online ? remotes.size : sim.active.size; },
     setOnline(next) {
       if (online === next) return;
       online = next;
@@ -390,12 +389,15 @@ export function buildCitizenActivity(
         hasRemoteMinute = false;
       }
     },
-    setDaylight(day) {
-      fleet?.setDaylight(day);
-    },
+    setDaylight(day) { fleet?.setDaylight(day); },
     applyServerSnapshot(minute, tuples, elapsed, simMs, parking) {
+      const removed = new Set(displaced.keys());
       displaced.clear();
-      for (const pose of parking ?? []) displaced.set(pose[0], pose);
+      for (const pose of parking ?? []) {
+        if (!removed.delete(pose[0]) && pose[0] < 0) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
+        displaced.set(pose[0], pose);
+      }
+      for (const id of removed) if (id < 0) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
       remoteMinute = minute;
       hasRemoteMinute = true;
       presentIds.clear();
@@ -448,9 +450,8 @@ export function buildCitizenActivity(
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);
         }
         pruneCitizenVehicleRigs(vehicleRigs, elapsed);
-        if (trafficView?.buffered) for (const [id, x, z, yaw, vx, vz] of displaced.values()) {
-          const pose = trafficView(parkingKey(id), { x, z, yaw, speed: Math.hypot(vx, vz), steer: 0 });
-          displaced.set(id, [id, pose.x, pose.z, pose.yaw, vx, vz]);
+        if (trafficView?.buffered && stepParkingPlayback(trafficView, displaced, parkedCars, world, isLotCarParkedNow)) {
+          drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         }
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
         return [];

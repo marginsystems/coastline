@@ -1,3 +1,6 @@
+import { resolveFleetContacts, type FleetBody } from '../sim/world/fleet-contacts.ts';
+import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import { recordTraffic } from '../tools/playback-trace.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packRows, unpackRows } from './city-codec.ts';
@@ -232,4 +235,53 @@ test('forecast misses use the raw walker sample even when playback smooths a rev
   assert.equal(walker?.server.x, 0.02);
   assert.equal(walker?.error, 0);
   assert.equal(walker?.predictions, 4);
+});
+
+test('three jittered observers see the same mixed pileup at 18 FPS and 250 ms RTT', () => {
+  const runs = [[16, 0, 0.1], [24, 0.05, 0.5], [36, 0.35, 0.9], [24, 0, 0.95], [36, 0, 0.05]] as const;
+  for (const [run, [speed, gap, phase]] of runs.entries()) {
+    const make = (id: number, kind: FleetBody['kind'], z: number, vz = 0): FleetBody =>
+      ({ id, kind, inVehicle: true, x: 0, z, yaw: 0, vx: 0, vz, speed: vz, yawRate: 0, shoveTimer: 0 });
+    const origin = 10.31 + gap * 2;
+    const sedan = make(0, 'sedan', -5.01 - speed * (3 + phase / 20), speed);
+    const cop = make(1, 'cruiser', 0), van = make(2, 'ambulance', 5.2 + gap), parked = make(3, 'sedan', origin);
+    parked.sleeping = true;
+    const bodies = new Map([sedan, cop, van, parked].map(b => [b.id, b]));
+    const packets: OwaCitizensPacket[] = Array.from({ length: 161 }, (_, tick) => {
+      if (tick) {
+        const starts = new Map([...bodies].map(([id, b]) => [id, { x: b.x, z: b.z }]));
+        parked.vz *= Math.exp(-2.35 / 20);
+        for (const b of bodies.values()) b.z += b.vz / 20;
+        resolveFleetContacts(bodies, starts, 1 / 20);
+      }
+      return { ...frame(tick), list: [sedan, cop].map(b => [b.id, 3, 0, b.z, 0, b.vz, 1, 0, 0, 0, 0, 1]),
+        ambulances: [[0, 0, van.z, 0, van.vz, 0, 1, 1]], displaced: parked.sleeping ? [] : [[100, 0, parked.z, 0, 0, parked.vz]] };
+    });
+    const observers = [0, 1, 2].map(i => ({
+      city: createWorldPlayback(), arrivals: recordTraffic(false, 9018 + (run + 1) * 17 + i * 117).frames, next: 0, wake: -1,
+    }));
+    let overlap = 0, skew = 0;
+    for (let f = 0; f < 144; f++) {
+      const now = f * 1000 / 18;
+      for (const o of observers) {
+        while ((o.arrivals[o.next]?.arrival ?? Infinity) <= now) {
+          const p = packets[o.next], arrival = o.arrivals[o.next++]?.arrival;
+          assert.ok(p && arrival !== undefined);
+          o.city.push(p, arrival);
+        }
+        o.city.advance(now, () => {});
+        if (f < 36) continue;
+        const rear = o.city.pose(0, fallback).z, middle = o.city.pose(1, fallback).z;
+        const front = o.city.pose(-1, fallback).z, end = o.city.pose(parkingKey(100), { ...fallback, z: origin }).z;
+        if (end > origin + 0.01 && o.wake < 0) o.wake = f;
+        overlap = Math.max(overlap, rear + VEHICLES.sedan.halfLength + VEHICLES.cruiser.halfLength - middle,
+          middle + VEHICLES.cruiser.halfLength + VEHICLES.ambulance.halfLength - front,
+          front + VEHICLES.ambulance.halfLength + VEHICLES.sedan.halfLength - end);
+      }
+      const cursors = observers.map(o => o.city.stats.cursor);
+      if (f >= 36) skew = Math.max(skew, Math.max(...cursors) - Math.min(...cursors));
+    }
+    assert.ok(overlap < 0.02 && skew < 10, JSON.stringify({ run, overlap, skew }));
+    assert.ok(observers.every(o => o.wake > 0 && o.wake === observers[0]?.wake && !o.city.stats.underruns));
+  }
 });
