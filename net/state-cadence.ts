@@ -1,5 +1,6 @@
 export const STATE_CADENCE = {
   stateLen: 14,
+  contactLen: 16,
   activeMs: 55,
   cruiseMs: 110,
   idlePosEps: 0.03,
@@ -20,7 +21,8 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 export function quantizeOwaState(state: readonly number[]): number[] {
   const out: number[] = [];
-  const len = Math.min(state.length, STATE_CADENCE.stateLen);
+  const len = state.length === STATE_CADENCE.contactLen && state[8] === 1
+    ? STATE_CADENCE.contactLen : Math.min(state.length, STATE_CADENCE.stateLen);
   for (let i = 0; i < len; i++) {
     const v = state[i] ?? 0;
     if (i === 5 || i === 6 || i === 7 || i === 8 || i === 10 || i === 11 || i === 13) out.push(Math.round(v));
@@ -43,6 +45,7 @@ export function stateSendIntervalMs(prev: readonly number[] | null, next: readon
   const dPitch = Math.abs((next[4] ?? 0) - (prev[4] ?? 0));
   const speed = next[9] ?? 0;
   const dSpeed = Math.abs(speed - (prev[9] ?? 0));
+  const dVelocity = Math.hypot((next[14] ?? 0) - (prev[14] ?? 0), (next[15] ?? 0) - (prev[15] ?? 0));
   const aux = next[12] ?? 0;
   const dAux = Math.abs(aux - (prev[12] ?? 0));
   if (
@@ -51,6 +54,7 @@ export function stateSendIntervalMs(prev: readonly number[] | null, next: readon
     && dYaw < STATE_CADENCE.idleAngleEps
     && dPitch < STATE_CADENCE.idleAngleEps
     && dSpeed < STATE_CADENCE.idleSpeedEps
+    && dVelocity < STATE_CADENCE.idleSpeedEps
     && dAux < STATE_CADENCE.idleAuxEps
   ) {
     return null;
@@ -62,6 +66,7 @@ export function stateSendIntervalMs(prev: readonly number[] | null, next: readon
     && dYaw <= STATE_CADENCE.cruiseYawEps
     && Math.abs(aux) <= STATE_CADENCE.cruiseSteerEps
     && dSpeed <= STATE_CADENCE.cruiseSpeedEps
+    && dVelocity <= STATE_CADENCE.cruiseSpeedEps
     && dy <= STATE_CADENCE.cruiseVertEps
   ) {
     return STATE_CADENCE.cruiseMs;

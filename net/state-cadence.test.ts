@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { encodeOwaState } from './owa-realtime.ts';
 import { test } from 'node:test';
 import { quantizeOwaState, STATE_CADENCE, stateSendIntervalMs } from './state-cadence.ts';
 
@@ -22,4 +23,15 @@ test('stateSendIntervalMs suppresses parked micro-jitter, throttles straight cru
 
   const turning = quantizeOwaState([0.6, 0, 104.5, 0.12, 0, 100, 50, 1, 1, 44.8, -1, 0, 0.35, 0]);
   assert.equal(stateSendIntervalMs(cruiseA, turning), STATE_CADENCE.activeMs);
+});
+
+test('negotiated slide survives send quantization and a direction change wakes the sender', () => {
+  const pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, alive: true,
+    driving: true, speed: 10, vx: 6.001, vz: -8, paint: 'cobalt' };
+  const slide = quantizeOwaState(encodeOwaState(pose, true));
+  const straight = quantizeOwaState(encodeOwaState({ ...pose, vx: 0, vz: 10 }, true));
+  assert.deepEqual(slide.slice(14), [6, -8]);
+  assert.equal(stateSendIntervalMs(straight, slide), STATE_CADENCE.activeMs);
+  assert.equal(quantizeOwaState(encodeOwaState(pose)).length, 14);
+  assert.equal(quantizeOwaState(encodeOwaState({ ...pose, driving: false }, true)).length, 14);
 });
