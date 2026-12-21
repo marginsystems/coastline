@@ -54,6 +54,7 @@ export interface CitizenVehicleBridge {
   readonly colliders: CitizenVehicleCollider[];
   onImpact?: (impact: CitizenVehicleImpact) => void;
   roomParking?: boolean;
+  onParkedContact?: (car: CitizenVehicleCollider, impact: CitizenVehicleImpact) => void;
   onSecondary?: (id: number, dvx: number, dvz: number, spin: number, dx: number, dz: number) => void;
   onWakeParked?: (citizenId: number, closingSpeed: number) => void;
   onReleaseParked?: (citizenId: number) => void;
@@ -196,6 +197,7 @@ export function resolveStreetContacts(
           hitNx: -hit.nx, hitNz: -hit.nz, bias: hit.bias, forceB: hit.force,
         };
         if (c.parked) {
+          if (bridge.roomParking) bridge.onParkedContact?.(c, impact);
           if (!bridge.roomParking && wake?.(c, impact)) {
             const index = bridge.colliders.indexOf(c);
             if (index >= 0) bridge.colliders.splice(index, 1);

@@ -1,3 +1,4 @@
+import { returnToTraffic, type ContactReturn } from '../../../sim/world/contact-return.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import {
   createRemoteInterpTrack,
@@ -30,6 +31,8 @@ import {
 import { pushOutOfBlocks, shoreAt, type World } from '../../../sim/world/world.ts';
 
 export interface RemoteCitizenRender {
+  handoff?: ContactReturn;
+  pendingHit?: number;
   readonly id: number;
   readonly track: RemoteInterpTrack;
   readonly vehicle: PredictiveVehicleState;
@@ -334,6 +337,8 @@ export function applyRemoteCitizenVehicleImpulse(
   v.yawRate = clamp(v.yawRate + dyawRate, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
   v.shoveTimer = Math.max(v.shoveTimer, CITIZEN_DRIVE.shoveDuration);
   v.localImpulseGrace = CITIZEN_DRIVE.predictionGrace;
+  r.handoff = {};
+  r.pendingHit = undefined;
   v.braking = true;
   r.x = v.simX + v.errX;
   r.z = v.simZ + v.errZ;
@@ -421,6 +426,11 @@ export function upsertRemoteCitizenRender(
     x: snap.x, y: 0, z: snap.z, yaw: snap.yaw, speed, driving, alive: true,
     seq: nextSeq, serverTimeMs, recvTimeMs,
   };
+  if (!snap.inVehicle || existing.phase !== snap.phase || Math.hypot(snap.x - existing.x, snap.z - existing.z) > RESPONSE.reset) {
+    existing.handoff = undefined;
+    existing.pendingHit = undefined;
+    existing.vehicle.localImpulseGrace = 0;
+  }
   if (snap.inVehicle) {
     if (existing.inVehicle) {
       reconcilePredictiveCitizenVehicle(
@@ -496,9 +506,12 @@ export function stepRemoteCitizenRenders(
       const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict);
       const out = trafficView && !connected.has(id) && (trafficView.buffered || age < RESPONSE.stale)
         ? trafficView(id, { ...predicted, steer: r.vehicle.steer }) : predicted;
-      r.x = out.x;
-      r.z = out.z;
-      r.yaw = out.yaw;
+      if (connected.has(id) || !trafficView?.buffered || !r.handoff || !returnToTraffic(r.handoff, r, out, dt)) {
+        if (!connected.has(id)) r.handoff = undefined;
+        r.x = out.x;
+        r.z = out.z;
+        r.yaw = out.yaw;
+      }
       r.vx = r.vehicle.vx;
       r.vz = r.vehicle.vz;
       r.steer = r.vehicle.steer;
@@ -602,6 +615,27 @@ export function stepRemoteCitizenRenders(
     if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
   }
   if (starts) propagateRemoteContacts(remotes, starts, dt, connected);
+  if (trafficView?.buffered) separateReturningCars(remotes);
+}
+
+function separateReturningCars(remotes: Map<number, RemoteCitizenRender>) {
+  const returning = new Map<number, number>();
+  for (const r of remotes.values()) if (r.inVehicle && r.handoff?.previous) returning.set(r.id, 0);
+  if (!returning.size) return;
+  const bodies = new Map<number, CitizenContactBody & { fixed: boolean }>();
+  for (const r of remotes.values()) {
+    if (!r.inVehicle) continue;
+    bodies.set(r.id, {
+      id: r.id, inVehicle: true, fixed: !returning.has(r.id), wrecked: r.wrecked,
+      x: r.x, z: r.z, yaw: r.yaw, vx: 0, vz: 0, yawRate: 0, speed: 0, braking: true, shoveTimer: 0,
+    });
+  }
+  resolveCitizenToCitizenContacts(bodies, undefined, 0, returning);
+  for (const body of bodies.values()) {
+    const r = remotes.get(body.id);
+    if (!r || body.fixed) continue;
+    r.x = body.x; r.z = body.z;
+  }
 }
 
 function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, starts: Map<number, ContactStart>, dt: number, connected: Map<number, number>) {
@@ -618,6 +652,7 @@ function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, star
     const r = remotes.get(id), b = bodies.get(id);
     if (!r || !b) continue;
     const v = r.vehicle;
+    r.handoff = {};
     v.localImpulseGrace = remaining;
     v.simX = r.x = b.x;
     v.simZ = r.z = b.z;

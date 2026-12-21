@@ -490,6 +490,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       rankInfoForRep(career.state.rep),
     ));
     net.sendPose({
+      vx: heroVeh?.car.vx, vz: heroVeh?.car.vz,
       fallRemaining: player.ragdoll?.timer, ejected: player.ragdoll?.ejected,
       x: focusX, y: focusY, z: focusZ,
       yaw: isDriving && heroVeh ? carYaw : player.yaw, pitch: isDriving && heroVeh ? heroVeh.air.pitch : player.pitch,

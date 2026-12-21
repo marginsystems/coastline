@@ -113,3 +113,14 @@ test('parking displacements preserve driveway IDs, filter bad poses and distingu
   assert.deepEqual(parseOwaCitizensPacket({ ...packet, displaced: [] })?.displaced, []);
   assert.equal(parseOwaCitizensPacket(packet)?.displaced, undefined);
 });
+
+test('hit metadata is bounded and lateral ambulance speeds preserve legacy rows', () => {
+  const hit = { id: 4, d: 0, st: 0, ag: 0, dmg: 0, ivx: 12, ivz: 0, iyr: 0, hit: 42, px: 8, pz: -9 };
+  assert.deepEqual(parseCitizenInterruptPayload(compactCitizenInterruptPayload(hit)), { ...hit, px: 0.75, pz: -0.75 });
+  const row = [0, 2, 1, 0, 0, 0, 3, 1];
+  const p = { minute: 20, list: [], ambulances: [row] };
+  assert.deepEqual(parseOwaCitizensPacket(p)?.ambulances, [row]);
+  const full = parseOwaCitizensPacket({ ...p, contactVersion: 1, acceptedHits: [[4, 42], [-1, 0]], ambulanceVelocity: [[5, 0]] });
+  assert.deepEqual(full?.ambulances, [[...row, 5, 0]]);
+  assert.deepEqual(full?.acceptedHits, [[4, 42]]);
+});

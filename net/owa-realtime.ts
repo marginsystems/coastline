@@ -95,7 +95,7 @@ export type OwaGameEvent =
   | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
   | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
   | { readonly k: 'prop'; readonly p: readonly number[] }
-  | { readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
+  | { readonly hit?: number; readonly px?: number; readonly pz?: number; readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
 
 export interface OwaWorldBaseline {
   readonly layout: string;
@@ -190,7 +190,7 @@ export function enqueueReliableEvent(queue: OwaGameEvent[], event: OwaGameEvent,
   return true;
 }
 
-export function encodeOwaState(pose: PoseUpdate): number[] {
+export function encodeOwaState(pose: PoseUpdate, velocity = false): number[] {
   const wIdx = pose.weapon ? WEAPON_IDS.indexOf(pose.weapon) : OWA_RT.missingWeaponIndex;
   let flags = Math.min(POSE_FLAG.recoveryMask, Math.max(0, Math.round((pose.recovery ?? 0) * POSE_FLAG.recoveryHz))) << POSE_FLAG.recoveryShift;
   if (pose.bench !== undefined) flags |= POSE_FLAG.bench;
@@ -213,6 +213,7 @@ export function encodeOwaState(pose: PoseUpdate): number[] {
     pose.x, pose.y, pose.z, pose.yaw, pose.pitch,
     pose.hp, pose.shield, pose.alive ? 1 : 0, pose.driving ? 1 : 0, pose.speed,
     wIdx, flags, aux, pose.kills ?? 0,
+    ...(velocity && pose.driving && pose.vx !== undefined && pose.vz !== undefined ? [round2(pose.vx), round2(pose.vz)] : []),
   ];
 }
 

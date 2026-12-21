@@ -129,15 +129,11 @@ export function buildTownActivity(
     },
     step(seconds, dt, player, users, trafficView) {
       const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
-      stepTownTraffic(cars, crossings, signals, dt, player, world, users);
-      if (trafficView) ambulances.forEach((car, i) => {
-        if (car.taken || car.integrity === 0 || !car.remote || car.remote.age >= RESPONSE.stale) return;
-        const pose = trafficView(-1 - i, { ...car, steer: car.steer ?? 0 });
-        car.x = pose.x;
-        car.z = pose.z;
-        car.yaw = pose.yaw;
-        car.speed = pose.speed;
+      ambulances.forEach((car, i) => {
+        car.bufferedPose = trafficView && !car.taken && car.integrity !== 0 && car.remote && car.remote.age < RESPONSE.stale
+          ? trafficView(-1 - i, { ...car.remote, steer: car.steer ?? 0 }) : undefined;
       });
+      stepTownTraffic(cars, crossings, signals, dt, player, world, users);
       drivers.step(dt);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];

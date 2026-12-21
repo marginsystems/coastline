@@ -207,6 +207,7 @@ export function createNetSession(
   const defaultLocalUrl = initialUrl ?? `ws://${window.location.hostname || 'localhost'}:${NET.defaultPort}/play`;
   let client: NetClient | null = null;
   let owaClient: OwaRealtimeClient | null = null;
+  let contactVelocity = false;
   let state: ConnectionState = 'offline';
   let onlineHumans = 1;
   let connectSeq = 0;
@@ -246,6 +247,7 @@ export function createNetSession(
 
   const dropLink = (preserveRemotes = false): void => {
     city.clear();
+    contactVelocity = false;
     connectSeq++;
     window.clearTimeout(retryTimer);
     client?.close();
@@ -390,6 +392,7 @@ export function createNetSession(
       },
       onCitizens(packet, raw) {
         if (seq !== connectSeq || owaClient !== created) return;
+        contactVelocity = packet.contactVersion === 1;
         if (!city.push(packet, performance.now(), deliverCity, raw)) deliverCity(packet);
       },
     }, layout, lastLoadout, lastVehicleKind);
@@ -536,7 +539,7 @@ export function createNetSession(
       if (pose.vehicleKind !== undefined) lastVehicleKind = pose.vehicleKind;
       if (state !== 'online') return;
       if (client) client.sendPose(pose);
-      if (owaClient) owaClient.sendState(encodeOwaState(pose), pose.paint, loadout, pose.vehicleKind);
+      if (owaClient) owaClient.sendState(encodeOwaState(pose, contactVelocity), pose.paint, loadout, pose.vehicleKind);
     },
     sendEvent(event) {
       if (state !== 'online' || !owaClient) return false;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createCoastlineSim } from '../sim/game.ts';
 import { createPlayerState } from '../sim/player.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
-import { createRoomPursuit, readPursuit } from './room-pursuit.ts';
+import { createRoomPursuit, readPursuit, stepPoliceShift } from './room-pursuit.ts';
 
 const update = {
   sequence: 7,
@@ -160,4 +160,24 @@ test('buffered pursuit plays an impact only once on the same clock as citizen an
   step(1 / 18, car, []);
   step(1 / 18, car, []);
   assert.equal(car.car.vx, initial - 2);
+});
+
+test('police separation pays down once over several frames and stops at solids', () => {
+  const sim = createCoastlineSim({ seed: 42 });
+  const v = sim.vehicles[0];
+  assert.ok(v);
+  const world = sim.world.malibu, start = v.car.x;
+  const debt = { x: 0.6, z: 0 };
+  stepPoliceShift(world, v, debt, 1 / 60);
+  assert.ok(Math.abs(v.car.x - start - 0.1) < 0.001);
+  for (let i = 0; i < 10; i++) stepPoliceShift(world, v, debt, 1 / 60);
+  assert.ok(Math.abs(v.car.x - start - 0.6) < 0.001);
+  const block = world.blocks[0];
+  assert.ok(block);
+  const center = (block.minX + block.maxX) / 2;
+  v.car.x = center; v.car.z = (block.minZ + block.maxZ) / 2; v.air.y = 0;
+  debt.x = 3;
+  stepPoliceShift(world, v, debt, 1 / 18);
+  assert.equal(v.car.x, center);
+  assert.equal(debt.x, 0);
 });

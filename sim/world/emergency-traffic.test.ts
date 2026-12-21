@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { playAmbulance, receiveAmbulances, responseTarget } from './emergency-traffic.ts';
 import { driveRoadCar } from './road-driver.ts';
 import { projectedHit, townUser, vehicleUser } from './road-users.ts';
-import { createTownTraffic } from './town.ts';
+import { createTownTraffic, setTownMomentum, stepTownTraffic } from './town.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld } from './world.ts';
 import { MALIBU } from './malibu.ts';
@@ -63,4 +63,23 @@ test('ambulance indices exclude sedans even in mixed fleets', () => {
   receiveAmbulances(cars, [[1, 22, 12, 0, 8, 0]]);
   assert.equal(responders[1]?.remote?.x, 22);
   assert.equal(cars.filter(car => car.remote).length, 1);
+});
+
+test('buffered ambulance rows preserve a local side swipe through handoff', () => {
+  const van = createTownTraffic(world).find(c => c.ambulance);
+  assert.ok(van);
+  const x = van.x, z = van.z;
+  van.yaw = 0;
+  const rows = [[0, x, z, 0, 0, 0, 0, 1, 6, 0]];
+  receiveAmbulances([van], rows);
+  setTownMomentum(van, { x, z, vx: 6, vz: 0, yawRate: 0 });
+  let last = x;
+  for (let i = 0; i < 20; i++) {
+    receiveAmbulances([van], rows);
+    van.bufferedPose = { x, z, yaw: 0, speed: 0 };
+    stepTownTraffic([van], [], [], 1 / 18);
+    if (!i) assert.ok(van.x > x + 0.2);
+    assert.ok(Math.abs(van.x - last) < 0.34);
+    last = van.x;
+  }
 });

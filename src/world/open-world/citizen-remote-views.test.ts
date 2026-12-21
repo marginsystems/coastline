@@ -1,3 +1,6 @@
+import { createWorldPlayback } from '../../../net/world-playback.ts';
+import { recordTraffic } from '../../../tools/playback-trace.ts';
+import { decodeCitizenSnapshot } from '../../../sim/world/citizen-sync.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCitizenWorld } from '../../../sim/world/citizens.ts';
@@ -146,4 +149,64 @@ test('the last partial prediction frame transfers momentum before resuming playb
   assert.ok(struck && struck.vz > 0 && struck.z - striking.z >= 4.918);
   assert.equal(struck.vehicle.localImpulseGrace, 0);
   assert.equal(striking.vehicle.localImpulseGrace, 0);
+});
+
+test('a buffered driver hit neither jumps back at grace expiry nor stays ahead of the delayed car', () => {
+  const trace = recordTraffic().frames;
+  for (const fps of [18, 60]) for (const dv of [6, 12, 18]) {
+    const city = createWorldPlayback(), remotes = new Map<number, RemoteCitizenRender>(), ids = new Set([0]);
+    let tick = 0, z = 0, speed = 0, last = 0;
+    for (let frame = 0; frame <= fps * 6; frame++) {
+      const t = frame / fps;
+      while ((trace[tick]?.arrival ?? Infinity) <= t * 1000) {
+        const packet = trace[tick++];
+        assert.ok(packet);
+        if (packet.ms === 3150) speed = dv;
+        if (packet.ms > 3150) { speed *= Math.exp(-2.35 / 20); z += speed / 20; }
+        const row = packet.list[0]?.slice();
+        assert.ok(row);
+        Object.assign(row, { 2: 0, 3: z, 4: 0, 5: speed, 12: 0, 13: speed, 14: 0, 15: 0 });
+        city.push({ tick: packet.tick, simMs: packet.ms, minute: 500, list: [row] }, packet.arrival);
+      }
+      city.advance(t * 1000, p => {
+        const row = p.list[0];
+        assert.ok(row);
+        const snap = decodeCitizenSnapshot(row);
+        assert.ok(snap);
+        upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, snap, t, undefined, undefined, p.simMs);
+      });
+      if (frame === 3 * fps) applyRemoteCitizenVehicleImpulse(remotes, 0, 0, dv, 0);
+      stepRemoteCitizenRenders(remotes, ids, 3.5, t, 1 / fps, undefined, city.active ? city.pose : undefined);
+      const current = remotes.get(0)?.z ?? 0;
+      assert.ok(last - current < 0.025 && current - last < dv / fps + 0.05, JSON.stringify({ dv, fps, frame, last, current }));
+      last = current;
+    }
+    assert.ok(last > 1 && Math.abs(last - z) < 0.1);
+  }
+});
+
+test('similar stale speeds cannot release grace and a second hit rebases the returning chain', () => {
+  const remotes = new Map<number, RemoteCitizenRender>(), ids = new Set([1, 2, 3]);
+  const snapshot = (id: number, t: number) => upsertRemoteCitizenRender(remotes, new Set(), new Map(), registry, evCfg, {
+    id, phase: 'driving-to-work', x: 0, z: id * 4.92, yaw: 0, speed: 0, paint: 0, moodTag: 'calm', energy: 80,
+    stress: 0, aggression: 0, inVehicle: true, walking: false, wrecked: false, braking: true, delayMinutes: 0,
+    vx: 0, vz: 0, steer: 0, yawRate: 0,
+  }, t);
+  for (const id of ids) snapshot(id, 0);
+  const view = Object.assign((id: number) => ({ x: 0, z: id * 4.92, yaw: 0, speed: 0, steer: 0 }), { buffered: true });
+  applyRemoteCitizenVehicleImpulse(remotes, 1, 0, 1, 0);
+  snapshot(1, 0.01);
+  const a = remotes.get(1), b = remotes.get(2), c = remotes.get(3);
+  assert.ok(a && b && c && a.vehicle.localImpulseGrace > 0);
+  applyRemoteCitizenVehicleImpulse(remotes, 1, 0, 15, 0);
+  for (let f = 1; f <= 35; f++) {
+    const start: number = a.z;
+    if (f === 15) {
+      applyRemoteCitizenVehicleImpulse(remotes, 1, 0, 4, 0);
+      assert.equal(a.z, start);
+    }
+    stepRemoteCitizenRenders(remotes, ids, 3, f / 18, 1 / 18, undefined, view);
+    assert.ok(a.z >= start - 0.05 && b.z - a.z >= 4.918 && c.z - b.z >= 4.918);
+    for (const id of ids) snapshot(id, f / 18);
+  }
 });

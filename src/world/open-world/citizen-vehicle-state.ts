@@ -211,6 +211,7 @@ export function stepCitizenWalkerFalls(
   falls: Map<number, CitizenWalkerFall>,
   groundAt: (x: number, z: number) => number,
   dt: number,
+  recover?: (id: number, fall: CitizenWalkerFall) => void,
 ): void {
   if (dt <= 0) return;
   for (const [id, f] of falls) {
@@ -242,6 +243,7 @@ export function stepCitizenWalkerFalls(
         f.vz *= air;
         f.yaw += f.spin * dt * 0.35;
       }
+      if (f.down === 0) recover?.(id, f);
     } else if (f.grace <= 0) {
       falls.delete(id);
     }
@@ -255,6 +257,7 @@ export function walkerFallShare(down: number, duration: number = CITIZEN_RIG.wal
 }
 
 export interface PendingCitizenImpulse {
+  hit?: number; px?: number; pz?: number;
   ivx: number;
   ivz: number;
   iyr: number;
@@ -266,9 +269,11 @@ export function queueCitizenImpulse(
   dvx: number,
   dvz: number,
   dyr: number,
+  hit?: number, px = 0, pz = 0,
 ): PendingCitizenImpulse {
   const cur = pending.get(citizenId);
   const next: PendingCitizenImpulse = {
+    ...(hit ? { hit, px: (cur?.px ?? 0) + px, pz: (cur?.pz ?? 0) + pz } : {}),
     ivx: clamp((cur?.ivx ?? 0) + dvx, -34, 34),
     ivz: clamp((cur?.ivz ?? 0) + dvz, -34, 34),
     iyr: clamp((cur?.iyr ?? 0) + dyr, -6.5, 6.5),
@@ -288,7 +293,7 @@ export function drainReadyCitizenImpulses(
     pending.delete(citizenId);
     if (Math.hypot(imp.ivx, imp.ivz) < 0.25 && Math.abs(imp.iyr) < 0.1) continue;
     cooldowns.set(citizenId, relayInterval);
-    ready.push({ citizenId, ivx: imp.ivx, ivz: imp.ivz, iyr: imp.iyr });
+    ready.push({ citizenId, ...imp });
   }
   return ready;
 }

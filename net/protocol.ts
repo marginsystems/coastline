@@ -33,6 +33,8 @@ export interface ActorSnap {
 }
 
 export interface PoseUpdate {
+  readonly vx?: number;
+  readonly vz?: number;
   readonly recovery?: number;
   readonly bench?: number;
   readonly gesture?: 'dance' | 'talk' | 'fold' | null;

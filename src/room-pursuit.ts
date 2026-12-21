@@ -1,3 +1,5 @@
+import { pushOutOfBlocks, type World } from '../sim/world/world.ts';
+import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { decodeCitizenSnapshot } from '../sim/world/citizen-sync.ts';
 import { type ContactPose, alignContact, type DriverPose, readDriver, remainingPush, sampleDriver, blendContact, contactWeight, createContactPlayback, readContactVehicles, sampleContact } from '../net/contact-playback.ts';
 import { applyPoliceEvents } from '../sim/bounties.ts';
@@ -7,7 +9,29 @@ import type { CoastlineSim, SimEvent } from '../sim/game.ts';
 import { createPolice, POLICE, type Cop, type Crime, type PoliceEvent } from '../sim/world/police.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
 
-const SYNC = { maxUnits: 32, maxImpulse: 160, maxDisplacement: 12, maxEvents: 64 } as const;
+const SYNC = { maxShiftRate: 6, sweepStep: 0.1, maxShiftFrame: 0.4, maxUnits: 32, maxImpulse: 160, maxDisplacement: 12, maxEvents: 64 } as const;
+type Driven = CoastlineSim['vehicles'][number];
+
+export function stepPoliceShift(world: World, v: Driven, shift: { x: number; z: number }, dt: number) {
+  const distance = Math.hypot(shift.x, shift.z);
+  if (!distance || dt <= 0) return;
+  const length = Math.min(distance, SYNC.maxShiftRate * dt, SYNC.maxShiftFrame);
+  const steps = Math.ceil(length / SYNC.sweepStep);
+  const dx = shift.x * length / distance / steps, dz = shift.z * length / distance / steps;
+  const { halfWidth, halfLength, height } = VEHICLES[v.kind];
+  const body = { yaw: v.car.yaw, halfWidth, halfLength };
+  for (let i = 0; i < steps; i++) {
+    const x = v.car.x + dx, z = v.car.z + dz;
+    if (pushOutOfBlocks(world, x, z, Math.hypot(halfWidth, halfLength), v.air.y, height, body)) {
+      shift.x = shift.z = 0;
+      return;
+    }
+    v.car.x = x; v.car.z = z;
+  }
+  shift.x *= 1 - length / distance;
+  shift.z *= 1 - length / distance;
+}
+
 const record = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const crime = (x: unknown): x is Crime => typeof x === 'string' && Object.hasOwn(POLICE.points, x);
 
@@ -144,6 +168,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
   const units = new Map<number, Cop>();
   type Frame = NonNullable<ReturnType<typeof readPursuit>> & { traffic: Map<number, ContactPose> };
   const playback = createContactPlayback<Frame>();
+  const shift: { vehicle: Driven | null; x: number; z: number } = { vehicle: null, x: 0, z: 0 };
   const contacts: { sequence: number; vehicle: CoastlineSim['vehicles'][number]; frame: Frame }[] = [];
   let current: Frame | undefined;
   let sequence = -1;
@@ -153,6 +178,8 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
   net.onCitizens((packet) => {
     const update = readPursuit(packet.police);
     if (update && epoch !== net.city?.epoch) {
+      shift.x = shift.z = 0;
+      contacts.length = pending.length = 0;
       epoch = net.city?.epoch;
       sequenceOffset = Math.max(0, sequence + 1 - update.sequence);
       playback.clear();
@@ -174,6 +201,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
   });
   return (dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
     if (net.state !== 'online' || sim.mode !== 'freeroam') {
+      shift.x = shift.z = 0;
       if (sequence >= 0) {
         current = undefined;
         sequence = -1;
@@ -219,13 +247,19 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
     const { left, right, t } = pair;
     const mode = sim.primaryHuman().player.mode;
     const local = mode.kind === 'driving' && mode.vehicleId === driven?.id ? driven : null;
+    if (shift.vehicle !== local) {
+      shift.vehicle = local;
+      shift.x = shift.z = 0;
+    }
     while (contacts[0] && contacts[0].sequence <= left.sequence) {
       const hit = contacts.shift();
       if (!hit || hit.vehicle !== local) continue;
       const [dx, dz, ix, iz, impact] = hit.frame.impulse;
       const c = local.car;
-      c.x += dx;
-      c.z += dz;
+      shift.x += dx;
+      shift.z += dz;
+      const scale = Math.min(1, SYNC.maxDisplacement / (Math.hypot(shift.x, shift.z) || 1));
+      shift.x *= scale; shift.z *= scale;
       const length = Math.hypot(ix, iz);
       if (!length) continue;
       const push = remainingPush(c.vx, c.vz, ix, iz, hit.frame.resolved);
@@ -233,6 +267,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       c.vz += iz / length * push;
       if (impact >= POLICE.hitFrom) strikeCar(c, length, ix / length, iz / length);
     }
+    if (local) stepPoliceShift(sim.world.malibu, local, shift, dt);
     const driver = local ? sampleDriver(left.driver, right.driver, t) : undefined;
     police.cops.length = 0;
     for (const id of units.keys()) if (!left.units.some((u) => u.id === id)) units.delete(id);

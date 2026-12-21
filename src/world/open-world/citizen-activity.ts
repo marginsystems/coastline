@@ -1,5 +1,5 @@
-import { stepParkingPlayback } from './parking-playback.ts';
-import type { ParkingPose } from '../../../net/citizen-wire.ts';
+import { createParkingMotion, stepParkingPlayback } from './parking-playback.ts';
+import type { ParkingPose, HitReceipt, OwaCitizensPacket } from '../../../net/citizen-wire.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import * as THREE from 'three';
 import { IMPACT_RULES } from '../../../sim/vehicle-impacts.ts';
@@ -109,7 +109,7 @@ export const CITIZEN_VIEW = {
   evictedWalkSeconds: 14,
   evictedLifetimeSeconds: 24,
 } as const;
-export interface CitizenInterruptReport {
+export interface CitizenInterruptReport extends HitReceipt {
   readonly citizenId: number;
   readonly delayMinutes: number;
   readonly stressHit: number;
@@ -125,7 +125,8 @@ export interface CitizenActivity {
   readonly activeCount: number;
   setOnline(online: boolean): void;
   setDaylight(day: number): void;
-  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number, parking?: readonly ParkingPose[]): void;
+  applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number, parking?: readonly ParkingPose[], receipts?: OwaCitizensPacket['acceptedHits']): void;
+  hitParking(car: CitizenVehicleCollider, impact: CitizenVehicleImpact): void;
   isLotCarParked(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
@@ -139,7 +140,7 @@ export interface CitizenActivity {
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
   nearestHudInfo(x: number, z: number): NearbyCitizenHudInfo | null;
   handleVehicleImpact(citizenId: number, closingSpeed: number, totalMinutes: number, impact?: CitizenVehicleImpact): CitizenInterruptReport | null;
-  drainPendingImpulses(): readonly { readonly citizenId: number; readonly ivx: number; readonly ivz: number; readonly iyr: number }[];
+  drainPendingImpulses(): readonly (PendingCitizenImpulse & { citizenId: number })[];
   applySecondary(id: number, vx: number, vz: number, spin: number, dx: number, dz: number): void;
   applyRemoteImpulse(citizenId: number, ivx: number, ivz: number, iyr: number): boolean;
   bumpWalkers(carX: number, carZ: number, carVx: number, carVz: number, carYaw: number, carSpeed: number, totalMinutes: number): CitizenInterruptReport | null;
@@ -172,7 +173,8 @@ export function buildCitizenActivity(
   const reservedCitizenIds = new Set<number>();
   const walkerVehicleBoxes: WalkerVehicleObstacle[] = [];
   const vehicleViews: FleetCar[] = [];
-  const displaced = new Map<number, ParkingPose>();
+  const parkingMotion = createParkingMotion(), { displaced } = parkingMotion;
+  let hitId = 0;
   const parkedCars: ParkedDestinationCar[] = [];
   const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
@@ -293,7 +295,9 @@ export function buildCitizenActivity(
     if (impact && hasImpulse) {
       if (online) {
         applyRemoteCitizenVehicleImpulse(remotes, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
-        queuedImp = queueCitizenImpulse(pendingImpulses, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate);
+        queuedImp = queueCitizenImpulse(pendingImpulses, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, ++hitId, impact.pushX, impact.pushZ);
+        const remote = remotes.get(citizenId);
+        if (remote) remote.pendingHit = hitId;
       } else {
         applyCitizenVehicleImpulse(sim, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
       }
@@ -309,7 +313,7 @@ export function buildCitizenActivity(
         impulseCooldowns.set(citizenId, 0.05);
         return {
           citizenId, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0,
-          ivx: queuedImp.ivx, ivz: queuedImp.ivz, iyr: queuedImp.iyr,
+          ...queuedImp,
         };
       }
       return null;
@@ -343,7 +347,7 @@ export function buildCitizenActivity(
     }
     return {
       citizenId, delayMinutes, stressHit, aggressionHit, damage,
-      ivx: queuedImp?.ivx ?? impact?.npcDvx, ivz: queuedImp?.ivz ?? impact?.npcDvz, iyr: queuedImp?.iyr ?? impact?.npcDyawRate,
+      ...queuedImp, ivx: queuedImp?.ivx ?? impact?.npcDvx, ivz: queuedImp?.ivz ?? impact?.npcDvz, iyr: queuedImp?.iyr ?? impact?.npcDyawRate,
     };
   };
   const stepVehicleRigFor = (
@@ -366,7 +370,7 @@ export function buildCitizenActivity(
     setOnline(next) {
       if (online === next) return;
       online = next;
-      displaced.clear();
+      parkingMotion.clear();
       evictedDrivers.clear();
       knownWrecked.clear();
       vehicleRigs.clear();
@@ -390,14 +394,13 @@ export function buildCitizenActivity(
       }
     },
     setDaylight(day) { fleet?.setDaylight(day); },
-    applyServerSnapshot(minute, tuples, elapsed, simMs, parking) {
-      const removed = new Set(displaced.keys());
-      displaced.clear();
-      for (const pose of parking ?? []) {
-        if (!removed.delete(pose[0]) && pose[0] < 0) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
-        displaced.set(pose[0], pose);
+    hitParking(car, hit) { if (parkingMotion.strike(car, hit)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds; },
+    applyServerSnapshot(minute, tuples, elapsed, simMs, parking, receipts) {
+      if (parkingMotion.receive(parking)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
+      for (const [id, hit] of receipts ?? []) {
+        const r = remotes.get(id);
+        if (r && r.pendingHit === hit) { r.vehicle.localImpulseGrace = 0; r.pendingHit = undefined; }
       }
-      for (const id of removed) if (id < 0) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
       remoteMinute = minute;
       hasRemoteMinute = true;
       presentIds.clear();
@@ -437,7 +440,10 @@ export function buildCitizenActivity(
       }
       buildVehicleBoxesFromAgents(online ? remotes : sim.active, walkerVehicleBoxes);
       stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt, world, walkerVehicleBoxes, obstacles);
-      stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt);
+      stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt, (id, fall) => {
+        const r = remotes.get(id);
+        if (r && !r.inVehicle && !isIndoorPhase(r.phase)) Object.assign(r, { x: fall.x, z: fall.z, yaw: fall.yaw, panicReturning: true });
+      });
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
         for (const rid of reservedCitizenIds) {
@@ -453,6 +459,7 @@ export function buildCitizenActivity(
         if (trafficView?.buffered && stepParkingPlayback(trafficView, displaced, parkedCars, world, isLotCarParkedNow)) {
           drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         }
+        if (trafficView?.buffered && parkingMotion.advance(trafficView, dt)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
         return [];
       }
@@ -616,16 +623,9 @@ export function buildCitizenActivity(
     },
     checkFootHits(actors) { return checkCitizenFootHits(online, remotes, sim, actors, takenCitizenIds); },
     nearestHudInfo(x, z) { return findNearestCitizenHudInfo(online, remotes, sim, x, z); },
-    handleVehicleImpact(citizenId, closingSpeed, totalMinutes, impact) {
-      return applyImpact(citizenId, closingSpeed, totalMinutes, impact);
-    },
-    drainPendingImpulses() {
-      return drainReadyCitizenImpulses(pendingImpulses, impulseCooldowns);
-    },
-    applySecondary(id, vx, vz, spin, dx, dz) {
-      if (online) applyRemoteCitizenVehicleImpulse(remotes, id, vx, vz, spin, dx, dz);
-      else applyCitizenVehicleImpulse(sim, id, vx, vz, spin, dx, dz);
-    },
+    handleVehicleImpact(citizenId, closingSpeed, totalMinutes, impact) { return applyImpact(citizenId, closingSpeed, totalMinutes, impact); },
+    drainPendingImpulses() { return drainReadyCitizenImpulses(pendingImpulses, impulseCooldowns); },
+    applySecondary(id, vx, vz, spin, dx, dz) { if (online) applyRemoteCitizenVehicleImpulse(remotes, id, vx, vz, spin, dx, dz); else applyCitizenVehicleImpulse(sim, id, vx, vz, spin, dx, dz); },
     applyRemoteImpulse(citizenId, ivx, ivz, iyr) {
       const r = remotes.get(citizenId);
       if (!r) return false;

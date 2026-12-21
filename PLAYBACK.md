@@ -40,3 +40,9 @@ Prediction error compares the previous sample extrapolated to the incoming simul
 ## Movement execution
 
 The room and offline simulation use the same synchronous `CitizenMotion` interface. The schedule owns phase changes and the planner owns maneuver choice, safety constraints and targets. The executor receives a route or parking plan, or a walk or stroll plan, and advances the body in place. Panic movement has priority over scheduled walking. Context and observation buffers belong to the current step and must not be retained. The optional agent hooks allow benchmarking outside the deterministic simulation. Online clients continue to consume snapshots. No client can take ownership with this interface.
+
+### Returning from a local collision
+
+The driver predicts a shove while the room resolves the pileup. An accepted hit ID arriving on the playback clock can end the struck car's prediction early. A similar velocity cannot. Unconfirmed hits expire after 650 ms. Returning cars carry the difference between the last displayed pose and the buffered pose and reduce it over subsequent frames. A second impact starts from the visible pose. Teleports reset the correction. Parked cars and ambulances use the same return calculation. Room police still resolve on the server, with velocity applied immediately and position correction swept against solids over several frames.
+
+Rooms advertising contactVersion 1 accept two extra state entries for horizontal velocity. Older rooms continue receiving fourteen entries. The room checks speed consistency and resolves secondary contacts itself.

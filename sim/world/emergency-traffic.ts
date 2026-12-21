@@ -1,3 +1,4 @@
+import { returnToTraffic } from './contact-return.ts';
 import { M } from '../dmath.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { paved, projectedHit, trafficPace, type DriverPose, type RoadUser } from './road-users.ts';
@@ -62,6 +63,7 @@ export function responseTarget(car: ResponseDriver, kind: 'ambulance' | 'cruiser
 }
 
 export interface AmbulanceFrame extends DriverPose {
+  vx?: number; vz?: number;
   age: number;
   braking: boolean;
 }
@@ -77,8 +79,8 @@ export function receiveAmbulances(cars: readonly TownCar[], rows: readonly (read
     if (index === undefined || !Number.isInteger(index) || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
     const car = fleet[index];
     if (!car?.ambulance || car.taken || !row.every(Number.isFinite) || Math.abs(speed) > 100 || Math.abs(x) > 10000 || Math.abs(z) > 10000) continue;
-    car.remote = { x, z, yaw, speed, age: 0, braking: braking === 1 };
-    car.impactSeconds = 0;
+    car.remote = { x, z, yaw, speed, age: 0, braking: braking === 1, vx: row[8], vz: row[9] };
+    if (car.impactSeconds) { car.handoff ??= {}; continue; }
     car.shoveX = car.shoveZ = car.offsetX = car.offsetZ = 0;
     car.passing = undefined;
     const s = row[6], direction = row[7];
@@ -95,10 +97,26 @@ export function playAmbulance(car: TownCar, dt: number): boolean {
   frame.age += dt;
   if (frame.age > RESPONSE.stale) {
     car.remote = undefined;
+    car.handoff = undefined;
     return false;
   }
+  if (car.impactSeconds) return false;
   const t = Math.min(frame.age, RESPONSE.extrapolate);
-  const vx = M.sin(frame.yaw) * frame.speed, vz = M.cos(frame.yaw) * frame.speed;
+  const vx = frame.vx ?? M.sin(frame.yaw) * frame.speed, vz = frame.vz ?? M.cos(frame.yaw) * frame.speed;
+  car.shoveX = vx - M.sin(frame.yaw) * frame.speed;
+  car.shoveZ = vz - M.cos(frame.yaw) * frame.speed;
+  const target = car.bufferedPose ?? { x: frame.x + vx * t, z: frame.z + vz * t, yaw: frame.yaw, speed: frame.speed };
+  if (car.handoff && returnToTraffic(car.handoff, car, target, dt)) {
+    car.speed = target.speed;
+    car.braking = frame.braking;
+    return true;
+  }
+  car.handoff = undefined;
+  if (car.bufferedPose) {
+    car.x = target.x; car.z = target.z; car.yaw = target.yaw; car.speed = target.speed;
+    car.braking = frame.braking;
+    return true;
+  }
   const blend = M.hypot(frame.x - car.x, frame.z - car.z) > RESPONSE.reset ? 1 : 1 - M.exp(-RESPONSE.correction * dt);
   const prediction = frame.age <= RESPONSE.extrapolate ? dt : 0;
   car.x += vx * prediction * (1 - blend) + (frame.x + vx * t - car.x) * blend;

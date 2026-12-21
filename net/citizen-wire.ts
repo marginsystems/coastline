@@ -13,6 +13,8 @@ export const CITIZEN_WIRE = {
   maxMoodHit: 100,
   maxDamage: 250,
   maxImpulseSpeed: 34,
+  maxSeparation: 0.75,
+  maxReceipts: 64,
   maxImpulseYawRate: 6.5,
   tupleLength: 12,
   extendedTupleLength: 16,
@@ -41,6 +43,8 @@ export function parkingKey(id: number): number {
 }
 
 export interface OwaCitizensPacket {
+  readonly contactVersion?: number;
+  readonly acceptedHits?: readonly (readonly [number, number])[];
   readonly tick?: number;
   readonly simMs?: number;
   readonly keyframe?: boolean;
@@ -55,7 +59,13 @@ export interface OwaCitizensPacket {
   readonly horns?: readonly OwaCitizenHorn[];
 }
 
-export interface OwaCitizenInterrupt {
+export interface HitReceipt {
+  readonly px?: number;
+  readonly pz?: number;
+  readonly hit?: number;
+}
+
+export interface OwaCitizenInterrupt extends HitReceipt {
   readonly id: number;
   readonly d: number;
   readonly st: number;
@@ -171,7 +181,10 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
       if (id === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined || distance === undefined ||
         !Number.isInteger(id) || id < 0 || id >= CITIZEN_WIRE.maxAmbulances || Math.abs(x) > CITIZEN_WIRE.maxCoord || Math.abs(z) > CITIZEN_WIRE.maxCoord ||
         Math.abs(speed) > CITIZEN_WIRE.maxAmbulanceSpeed || (braking !== 0 && braking !== 1) || distance < 0 || (direction !== 1 && direction !== -1)) continue;
-      ambulances.push(row);
+      const speeds = raw['ambulanceVelocity'];
+      const velocity = Array.isArray(speeds) ? speeds[id] : undefined;
+      const [vx, vz] = Array.isArray(velocity) ? velocity : [];
+      ambulances.push(isNum(vx) && isNum(vz) && Math.hypot(vx, vz) <= CITIZEN_WIRE.maxAmbulanceSpeed ? [...row, vx, vz] : row);
     }
   }
   const { tick, simMs, keyframe, removals, intent } = raw;
@@ -184,7 +197,14 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
       !intent.every(r => Array.isArray(r) && r.length === 4 && validId(r[0]) && r.every(isNum) &&
         Math.abs(r[1] ?? Infinity) <= CITIZEN_WIRE.maxCoord && Math.abs(r[2] ?? Infinity) <= CITIZEN_WIRE.maxCoord))) return null;
   }
+  const acceptedHits: [number, number][] = [];
+  const hits = raw['acceptedHits'];
+  if (Array.isArray(hits)) for (const entry of hits.slice(0, CITIZEN_WIRE.maxReceipts)) {
+    if (Array.isArray(entry) && validId(entry[0]) && validId(entry[1])) acceptedHits.push([entry[0], entry[1]]);
+  }
   return {
+    ...(raw['contactVersion'] === 1 ? { contactVersion: 1 } : {}),
+    ...(acceptedHits.length ? { acceptedHits } : {}),
     ...(validId(tick) && validId(simMs) && typeof keyframe === 'boolean' ? { tick, simMs, keyframe,
       ...(Array.isArray(removals) ? { removals } : {}), ...(Array.isArray(intent) ? { intent } : {}) } : {}),
     minute: raw['minute'],
@@ -227,6 +247,12 @@ export function parseCitizenInterruptPayload(raw: Record<string, unknown>): OwaC
   const ivz = isNum(rawIvz) ? clampSym(rawIvz, CITIZEN_WIRE.maxImpulseSpeed) : 0;
   const iyr = isNum(rawIyr) ? clampSym(rawIyr, CITIZEN_WIRE.maxImpulseYawRate) : 0;
   if (ivx !== 0 || ivz !== 0 || iyr !== 0) {
+    const hit = raw['hit'], px = raw['px'], pz = raw['pz'];
+    if (isNum(hit) && Number.isSafeInteger(hit) && hit > 0) {
+      return { ...base, ivx, ivz, iyr, hit,
+        px: isNum(px) ? clampSym(px, CITIZEN_WIRE.maxSeparation) : 0,
+        pz: isNum(pz) ? clampSym(pz, CITIZEN_WIRE.maxSeparation) : 0 };
+    }
     return { ...base, ivx, ivz, iyr };
   }
   return base;
@@ -240,6 +266,11 @@ export function compactCitizenInterruptPayload(e: OwaCitizenInterrupt): Record<s
     ag: Math.round(e.ag),
     dmg: Math.round(e.dmg),
   };
+  if (e.hit !== undefined) {
+    out['hit'] = e.hit;
+    out['px'] = round2(clampSym(e.px ?? 0, CITIZEN_WIRE.maxSeparation));
+    out['pz'] = round2(clampSym(e.pz ?? 0, CITIZEN_WIRE.maxSeparation));
+  }
   if (e.ivx !== undefined && e.ivx !== 0) out['ivx'] = round2(clampSym(e.ivx, CITIZEN_WIRE.maxImpulseSpeed));
   if (e.ivz !== undefined && e.ivz !== 0) out['ivz'] = round2(clampSym(e.ivz, CITIZEN_WIRE.maxImpulseSpeed));
   if (e.iyr !== undefined && e.iyr !== 0) out['iyr'] = round2(clampSym(e.iyr, CITIZEN_WIRE.maxImpulseYawRate));

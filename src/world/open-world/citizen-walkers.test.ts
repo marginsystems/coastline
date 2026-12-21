@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { stepCitizenWalkerFalls } from './citizen-vehicle-state.ts';
 import { test } from 'node:test';
 import {
   collectCitizenWalkers,
@@ -45,4 +46,13 @@ test('collectCitizenWalkers filters outdoor walkers, includes evicted drivers an
     { x: 15, z: 25 },
     { x: 200, z: 210 },
   ]);
+});
+
+test('recovery receives the final fallen pose exactly once before grace expires', () => {
+  const falls = new Map([[5, { id: 5, x: 4, z: 2, y: 0, vx: 3, vz: -2, vy: 0, yaw: 0, spin: 0, down: 0.05, duration: 1, grace: 0.4 }]]);
+  const recovered: number[][] = [];
+  for (let i = 0; i < 10; i++) {
+    stepCitizenWalkerFalls(falls, () => 0, 0.1, (id, fall) => recovered.push([id, fall.x, fall.z]));
+  }
+  assert.deepEqual(recovered, [[5, 4.3, 1.8]]);
 });

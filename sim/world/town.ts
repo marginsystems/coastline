@@ -1,3 +1,4 @@
+import type { ContactReturn } from './contact-return.ts';
 import { M } from '../dmath.ts';
 import { ACKERMANN } from './ackermann-body.ts';
 import { playAmbulance, responseTarget, type AmbulanceFrame, type ResponseDriver } from './emergency-traffic.ts';
@@ -274,6 +275,8 @@ export function bumpPedestrian(ped: PedestrianBody, car: CarState, fromX: number
 
 export interface TownCar extends ResponseDriver {
   remote?: AmbulanceFrame;
+  handoff?: ContactReturn;
+  bufferedPose?: { x: number; z: number; yaw: number; speed: number };
   taken?: boolean;
   reserved?: boolean;
   suppressEvict?: boolean;
@@ -329,6 +332,7 @@ export function setTownMomentum(car: TownCar, body: { x: number; z: number; vx: 
   car.shoveX = body.vx - fx * car.speed;
   car.shoveZ = body.vz - fz * car.speed;
   car.yawRate = body.yawRate;
+  if (car.remote) car.handoff = {};
   car.impactSeconds = ACKERMANN.shoveDuration * (1 - ACKERMANN.coastThreshold);
 }
 

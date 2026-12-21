@@ -323,11 +323,7 @@ export function reconcilePredictiveCitizenVehicle(
   state.wrecked = wrecked;
   state.braking = braking;
 
-  if (state.localImpulseGrace > 0) {
-    const dv = M.hypot(snapVx - state.vx, snapVz - state.vz);
-    if (dv > 1.8) return;
-    state.localImpulseGrace = 0;
-  }
+  if (state.localImpulseGrace > 0) return;
 
   const prevFwd = state.vx * M.sin(state.simYaw) + state.vz * M.cos(state.simYaw);
   const nextFwd = snapVx * M.sin(snapYaw) + snapVz * M.cos(snapYaw);

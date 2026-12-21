@@ -198,6 +198,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   };
 
   if (sim) {
+    sim.citizenBridge.onParkedContact = activity.hitParking;
     sim.citizenBridge.onSecondary = (id, vx, vz, spin, dx, dz) => activity.applySecondary(id, vx, vz, spin, dx, dz);
     sim.citizenBridge.onImpact = (impact) => {
       if (deps.lab && deps.drivenVehicleId?.() === impact.vehicleId) deps.lab.impact(impact.citizenId);
@@ -212,6 +213,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           st: report.stressHit,
           ag: report.aggressionHit,
           dmg: report.damage,
+          hit: report.hit, px: report.px, pz: report.pz,
           ivx: report.ivx,
           ivz: report.ivz,
           iyr: report.iyr,
@@ -258,7 +260,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
     if (sim) sim.citizenBridge.roomParking = packet.displaced !== undefined;
-    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs, packet.displaced);
+    activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs, packet.displaced, packet.acceptedHits);
     syncBridgeColliders();
     if (packet.doors && onServerDoor) {
       for (const door of packet.doors) onServerDoor(door);
@@ -323,7 +325,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         for (const imp of activity.drainPendingImpulses()) {
           net.sendEvent({
             k: 'cit', id: imp.citizenId, d: 0, st: 0, ag: 0, dmg: 0,
-            ivx: imp.ivx, ivz: imp.ivz, iyr: imp.iyr,
+            hit: imp.hit, px: imp.px, pz: imp.pz, ivx: imp.ivx, ivz: imp.ivz, iyr: imp.iyr,
           });
         }
       }
@@ -431,6 +433,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     dispose() {
       if (sim) {
         sim.citizenBridge.colliders.length = 0;
+        sim.citizenBridge.onParkedContact = undefined;
         sim.citizenBridge.onSecondary = undefined;
         sim.citizenBridge.onImpact = undefined;
         sim.citizenBridge.onReserve = undefined;

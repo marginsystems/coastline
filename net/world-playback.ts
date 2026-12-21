@@ -176,9 +176,9 @@ export function createWorldPlayback() {
       poses.set(id, stabilize(id, point));
     }
     for (const id of walkers.keys()) if (!rows.has(id)) walkers.delete(id);
-    for (const [id, x, z, yaw, speed] of packet.ambulances ?? []) {
+    for (const [id, x, z, yaw, speed, , , , vx, vz] of packet.ambulances ?? []) {
       if (id === undefined || x === undefined || z === undefined || yaw === undefined || speed === undefined) continue;
-      poses.set(-1 - id, sample([id, 0, x, z, yaw, speed, 0, 0, 0, 0, 0, 1], ms));
+      poses.set(-1 - id, sample([id, 0, x, z, yaw, speed, 0, 0, 0, 0, 0, 1, vx ?? Math.sin(yaw) * speed, vz ?? Math.cos(yaw) * speed], ms));
     }
     for (const [id, x, z, yaw, vx, vz] of packet.displaced ?? []) {
       poses.set(parkingKey(id), sample([id, 0, x, z, yaw, Math.hypot(vx, vz), 0, 0, 0, 0, 0, 1, vx, vz], ms));
