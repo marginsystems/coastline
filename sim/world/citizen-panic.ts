@@ -289,7 +289,14 @@ function stepAroundWalls(world: World, agent: MaterializedCitizen, goal: number,
   const at = (bend: number, side: number): { readonly x: number; readonly z: number } => ({
     x: agent.x + M.sin(goal + side * bend) * stride, z: agent.z + M.cos(goal + side * bend) * stride,
   });
-  const free = (bend: number, side: number): boolean => { const p = at(bend, side); return !wallPush(world, agent, p.x, p.z); };
+  const depthAt = (x: number, z: number): number => pushOutOfBlocks(world, x, z, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight)?.depth ?? 0;
+  let pressed = -1;
+  const free = (bend: number, side: number): boolean => {
+    const p = at(bend, side);
+    if (!wallPush(world, agent, p.x, p.z)) return true;
+    if (pressed < 0) pressed = depthAt(agent.x, agent.z);
+    return pressed > 0 && depthAt(p.x, p.z) <= pressed;
+  };
   detour.bend = Math.max(0, detour.bend - detour.side * wrapAngle(goal - detour.goal));
   detour.goal = goal;
   if (detour.wait > 0) {
@@ -300,8 +307,8 @@ function stepAroundWalls(world: World, agent: MaterializedCitizen, goal: number,
   if (open) {
     detour.look = (detour.look + 1) % CITIZEN_TURN.lookTicks;
     while (bend > 0 && detour.look === 0) {
-      const back = Math.max(0, bend - CITIZEN_TURN.lookStep), p = at(back, detour.side);
-      if (pushOutOfBlocks(world, p.x, p.z, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight)) break;
+      const back = Math.max(0, bend - CITIZEN_TURN.lookStep);
+      if (!free(back, detour.side)) break;
       bend = back;
     }
   } else {
@@ -311,6 +318,10 @@ function stepAroundWalls(world: World, agent: MaterializedCitizen, goal: number,
       open = free(bend, detour.side || 1);
     }
     detour.side ||= 1;
+  }
+  if (open && bend > CITIZEN_TURN.mostBend) {
+    Object.assign(detour, { side: -detour.side, bend: 0, wait: CITIZEN_TURN.restTicks });
+    return { x: agent.x, z: agent.z };
   }
   if (open) {
     if (bend === 0) detour.side = 0;
@@ -354,8 +365,9 @@ export function stepLeisureStroll(
   const dx = nx - agent.x, dz = nz - agent.z;
   const moved = M.hypot(dx, dz);
   const stirring = !yielded && moved > walkSpeed * CITIZEN_TURN.walkingShare * dt;
-  const travelled = stirring ? moved * faceMovement(agent, dx, dz, dt) : 0;
-  if (!stirring) steerToward(agent, agent.yaw, CITIZEN_TURN.walkRate, dt);
+  const travelled = stirring ? moved : 0;
+  if (stirring) faceMovement(agent, dx, dz, dt);
+  else steerToward(agent, agent.yaw, CITIZEN_TURN.walkRate, dt);
   agent.x = nx;
   agent.z = nz;
   agent.vx = dt > 0 ? dx / dt : 0;
