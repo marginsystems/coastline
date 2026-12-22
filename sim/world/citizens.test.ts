@@ -39,6 +39,15 @@ test('buildCitizenWorld populates exact 1-to-1 889 Malibu residences with real h
   assert.equal(uniqueStalls.size, expectedAssigned, 'every assigned work and leisure stall must be globally unique');
 });
 
+test('every resident route follows the roads with no straight line through the blocks', () => {
+  for (const route of registry.routes) {
+    for (let i = 1; i < route.cumDist.length; i++) {
+      const jump = (route.cumDist[i] ?? 0) - (route.cumDist[i - 1] ?? 0);
+      assert.ok(jump <= 40, `route ${route.id} jumps ${jump.toFixed(0)} m`);
+    }
+  }
+});
+
 test('citizens commute Mon-Fri and stay home or relax on Sat-Sun', () => {
   const citizen = registry.citizens.find((c) => isWorkDay(c.schedule, 0) && !isWorkDay(c.schedule, 5));
   assert.ok(citizen);

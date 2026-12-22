@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeCitizenTuple } from '../../../sim/world/citizen-sync.ts';
+import { evaluateCitizen, isWorkDay } from '../../../sim/world/citizens.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { townCrossings } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
@@ -291,10 +292,12 @@ test('hijacking a citizen car hides it from colliders and spawns an evicted driv
   assert.ok(walked[0] && Math.hypot(walked[0].x - startX, walked[0].z - startZ) > 1.5, 'evicted driver must walk toward sidewalk instead of freezing');
 
   activity.setOnline(false);
-  const commuter = activity.sim.registry.citizens.find((c) => c.id >= 2 && c.schedule.workEndMin > 0);
+  const commuter = activity.sim.registry.citizens.find((c) => c.id >= 2 && isWorkDay(c.schedule, 0));
   assert.ok(commuter);
   const driveMin = commuter.schedule.departMin + commuter.commuteDurationMin * 0.5;
-  activity.step(driveMin, 50, 0.25, commuter.homeRoadX, commuter.homeRoadZ, [], 60);
+  const onTheRoad = evaluateCitizen(activity.sim.registry, commuter.id, driveMin);
+  assert.ok(onTheRoad.inVehicle);
+  activity.step(driveMin, 50, 0.25, onTheRoad.x + 40, onTheRoad.z, [], 60);
   const activeDriver = [...activity.sim.active.values()].find((a) => a.inVehicle);
   assert.ok(activeDriver);
   activity.hijackVehicle(activeDriver.id, activeDriver.x, activeDriver.z, activeDriver.yaw, true, driveMin, true);

@@ -165,8 +165,9 @@ export function pickCitizenSchedule(
   const latestLunch = Math.round(workEndMin - totalLunchMin - 55);
   const hasLunchBreak = rng.next() < CITIZEN_SCHEDULE.lunchBreakShare && latestLunch > earliestLunch + 20;
   const midShift = (workArriveApprox + workEndMin) * 0.5 - totalLunchMin * 0.5;
+  const lunchShift = (rng.next() - 0.5) * 90;
   const lunchStartMin = hasLunchBreak
-    ? Math.round(clamp(midShift + (rng.next() - 0.5) * 90, earliestLunch, latestLunch))
+    ? Math.round(clamp(midShift + lunchShift, earliestLunch, latestLunch))
     : Math.round(midShift);
 
   const weekendDepartMin = 9 * 60 + 15 + Math.round(rng.next() * 240);

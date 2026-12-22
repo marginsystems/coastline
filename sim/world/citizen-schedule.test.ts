@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCitizenWorld, evaluateCitizen } from './citizens.ts';
-import { isIndoorPhase, resolveClearPoint } from './citizen-schedule.ts';
+import { isIndoorPhase, pickCitizenSchedule, resolveClearPoint } from './citizen-schedule.ts';
+import { createRng } from '../rng.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
@@ -71,4 +72,14 @@ test('resolveClearPoint pushes points cleanly outside solid Malibu blocks', () =
   assert.ok(block);
   const resolved = resolveClearPoint(world, (block.minX + block.maxX) * 0.5, (block.minZ + block.maxZ) * 0.5, 0.6);
   assert.equal(pushOutOfBlocks(world, resolved.x, resolved.z, 0.5, 0, 1.8), null);
+});
+
+test('a longer commute never changes how many random draws a schedule uses', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const near = createRng(seed), far = createRng(seed);
+    const short = pickCitizenSchedule(near, 4, 4, true, 120);
+    const long = pickCitizenSchedule(far, 400, 400, true, 120);
+    assert.equal(short.departMin, long.departMin);
+    assert.equal(near.next(), far.next(), `seed ${seed} drew a different count`);
+  }
 });

@@ -12,6 +12,7 @@ interface Edge {
   readonly road: Road;
   readonly from: number;
   readonly until: number;
+  readonly metres: number;
   readonly cost: number;
 }
 
@@ -36,9 +37,42 @@ export const GPS = {
   junctionSnap: 1,
   pointEveryMetres: 6,
   arrivedMetres: 25,
+  cutThroughCost: 3,
 } as const;
 
 const keyOf = (x: number, z: number): string => `${Math.round(x / GPS.junctionSnap)},${Math.round(z / GPS.junctionSnap)}`;
+
+function meetingAt(road: Road, x: number, z: number): number | null {
+  let nearest = road.halfWidth ** 2, at: number | null = null;
+  for (const sample of road.samples) {
+    const gap = (sample.x - x) ** 2 + (sample.z - z) ** 2;
+    if (gap < nearest) {
+      nearest = gap;
+      at = sample.s;
+    }
+  }
+  return at;
+}
+
+function joinIslands(anchors: ReadonlyMap<Road, Anchor[]>, nodes: RoadGraph['nodes'], sharedBy: (x: number, z: number) => number): ReadonlySet<Road> {
+  const connected = ({ node }: Anchor): boolean => {
+    const at = nodes[node];
+    return at !== undefined && sharedBy(at.x, at.z) > 1;
+  };
+  const islands = [...anchors].filter(([road, list]) => !road.closed && !list.some(connected));
+  const ends = islands.flatMap(([, list]) => [list[0], list[list.length - 1]]);
+  for (const end of ends) {
+    const at = end && nodes[end.node];
+    if (!at) continue;
+    for (const [other, joined] of anchors) {
+      if (other === end.road) continue;
+      const s = meetingAt(other, at.x, at.z);
+      if (s !== null) joined.push({ road: other, s, node: end.node });
+    }
+  }
+  for (const list of anchors.values()) list.sort((a, b) => a.s - b.s);
+  return new Set(islands.map(([road]) => road));
+}
 
 export function buildGraph(world: World): RoadGraph {
   const counts = new Map<string, number>();
@@ -47,6 +81,7 @@ export function buildGraph(world: World): RoadGraph {
     for (const [x, z] of layout.points) seen.add(keyOf(x, z));
     for (const key of seen) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  const sharedBy = (x: number, z: number): number => counts.get(keyOf(x, z)) ?? 0;
   const nodes: { x: number; z: number }[] = [];
   const ids = new Map<string, number>();
   const nodeAt = (x: number, z: number): number => {
@@ -64,16 +99,18 @@ export function buildGraph(world: World): RoadGraph {
     const list: Anchor[] = [];
     layout.points.forEach(([x, z], i) => {
       const end = !layout.closed && (i === 0 || i === layout.points.length - 1);
-      if (!end && (counts.get(keyOf(x, z)) ?? 0) < 2) return;
+      if (!end && sharedBy(x, z) < 2) return;
       list.push({ road, s: road.controlAt[i] ?? 0, node: nodeAt(x, z) });
     });
     anchors.set(road, list);
   });
+  const islands = joinIslands(anchors, nodes, sharedBy);
   const edges: Edge[][] = nodes.map(() => []);
   const link = (a: Anchor, b: Anchor, until: number): void => {
-    const cost = Math.abs(until - a.s);
-    edges[a.node]?.push({ to: b.node, road: a.road, from: a.s, until, cost });
-    edges[b.node]?.push({ to: a.node, road: a.road, from: until, until: a.s, cost });
+    const metres = Math.abs(until - a.s);
+    const cost = metres * (islands.has(a.road) ? GPS.cutThroughCost : 1);
+    edges[a.node]?.push({ to: b.node, road: a.road, from: a.s, until, metres, cost });
+    edges[b.node]?.push({ to: a.node, road: a.road, from: until, until: a.s, metres, cost });
   };
   for (const [road, list] of anchors) {
     for (let i = 0; i < list.length - 1; i++) {
@@ -176,11 +213,12 @@ export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arr
     chain.unshift(step.edge);
     node = step.prev;
   }
+  const surcharge = chain.reduce((sum, edge) => sum + edge.cost - edge.metres, 0);
   const lead = firstLeg.get(node);
   if (lead) walk(start.road, lead.from, lead.until, points);
   for (const edge of chain) walk(edge.road, edge.from, edge.until, points);
   walk(goal.road, arrival.from, goal.s, points);
-  return { points, metres: arrival.total };
+  return { points, metres: arrival.total - surcharge };
 }
 
 export function routeLength(points: readonly (readonly [number, number])[]): number {

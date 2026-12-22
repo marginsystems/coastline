@@ -5,9 +5,11 @@ import { createDrivingLab, readLabMemory } from './driving-lab.ts';
 import { buildWorld } from './world.ts';
 import { MALIBU } from './malibu.ts';
 
+const SCENE = { commuterGapMinute: 468, clearOncomingMinute: 460 } as const;
+
 const world = buildWorld(MALIBU);
 const city = createCitizenSim(world);
-const setup = (lab = createDrivingLab()) => {
+const setup = (lab = createDrivingLab(), minute: number = SCENE.commuterGapMinute) => {
   const sim = createCitizenSimFromRegistry(city.registry, city.crossings);
   sim.lab = lab;
   const hero = { x: -66, z: 117.65, yaw: Math.PI / 2, halfLength: 2.4, speed: 0, radius: 1.15, labPlayer: true };
@@ -15,7 +17,7 @@ const setup = (lab = createDrivingLab()) => {
   const advance = (seconds: number) => {
     for (let i = 0; i < Math.round(seconds * 30); i++) {
       const time = ticks++ / 30;
-      stepCitizens(sim, world, 470 + time, time, 1 / 30, [hero], [hero]);
+      stepCitizens(sim, world, minute + time, time, 1 / 30, [hero], [hero]);
     }
   };
   return { sim, lab, hero, advance };
@@ -207,7 +209,7 @@ test('reward feedback changes the actor independently of imitation and charges a
 });
 
 test('a crosswise blocker requires a novel width, which persists for a frozen replay and is rechecked', () => {
-  const train = setup();
+  const train = setup(undefined, SCENE.clearOncomingMinute);
   const crosswise = { yaw: 0, radius: 0.985, halfLength: 2.55 };
   Object.assign(train.hero, crosswise);
   train.advance(25);
@@ -218,7 +220,7 @@ test('a crosswise blocker requires a novel width, which persists for a frozen re
   const saved = readLabMemory(JSON.stringify(memory));
   assert.deepEqual(saved, memory);
   for (const mode of ['fresh', 'trained', 'weights', 'sealed']) {
-    const run = setup(createDrivingLab(mode === 'fresh' ? null : structuredClone(saved)));
+    const run = setup(createDrivingLab(mode === 'fresh' ? null : structuredClone(saved)), SCENE.clearOncomingMinute);
     Object.assign(run.hero, crosswise);
     if (mode === 'weights') run.lab.memory.successes = [];
     if (mode === 'sealed') run.hero.halfLength = 5;

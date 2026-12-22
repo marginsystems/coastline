@@ -15,7 +15,7 @@ import {
   type WalkerCircleObstacle,
   type WalkerVehicleObstacle,
 } from './citizen-walk-nav.ts';
-import { pushOutOfBlocks, shoreAt, type World } from './world.ts';
+import { pushOutOfBlocks, shoreAt, type Push, type World } from './world.ts';
 
 export const CITIZEN_PANIC = {
   radius: 28,
@@ -24,6 +24,7 @@ export const CITIZEN_PANIC = {
   spreadRadians: 0.72,
   shoreBufferMetres: 4,
   blockRadius: 0.5,
+  pinchedRadius: 0.1,
   blockHeight: 1.8,
   resumeSnapEpsilon: 0.5,
   stressHit: 24,
@@ -165,6 +166,22 @@ export function stepPanickingCitizen(
   return true;
 }
 
+function solidPush(world: World, x: number, z: number, radius: number): { readonly push: Push; readonly pinched: boolean } | null {
+  const push = pushOutOfBlocks(world, x, z, radius, 0, CITIZEN_PANIC.blockHeight);
+  if (!push) return null;
+  const opposite = pushOutOfBlocks(world, x + push.x + push.nx * 0.02, z + push.z + push.nz * 0.02, radius, 0, CITIZEN_PANIC.blockHeight);
+  return { push, pinched: opposite !== null && opposite.nx * push.nx + opposite.nz * push.nz < 0 };
+}
+
+function wallPush(world: World, agent: MaterializedCitizen, x: number, z: number): Push | null {
+  const body = solidPush(world, x, z, CITIZEN_PANIC.blockRadius);
+  if (!body?.pinched) return body?.push ?? null;
+  const embedded = pushOutOfBlocks(world, agent.x, agent.z, 0, 0, CITIZEN_PANIC.blockHeight) !== null;
+  if (embedded) return null;
+  const slim = solidPush(world, x, z, CITIZEN_PANIC.pinchedRadius);
+  return slim?.pinched ? { x: agent.x - x, z: agent.z - z, nx: 0, nz: 0, depth: 0 } : slim?.push ?? null;
+}
+
 export function stepWalkTowardEndpoint(
   world: World,
   agent: MaterializedCitizen,
@@ -216,7 +233,7 @@ export function stepWalkTowardEndpoint(
 
   let hitWall = false;
   if (avoidBlocks) {
-    const push = pushOutOfBlocks(world, candX, candZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+    const push = wallPush(world, agent, candX, candZ);
     if (push) {
       hitWall = true;
       candX += push.x + push.nx * 0.02;
@@ -229,7 +246,7 @@ export function stepWalkTowardEndpoint(
         const slideDir = tDot >= 0 ? 1 : -1;
         candX = agent.x + t1x * slideDir * stepDist * 0.75 + push.x * 0.5;
         candZ = agent.z + t1z * slideDir * stepDist * 0.75 + push.z * 0.5;
-        const rePush = pushOutOfBlocks(world, candX, candZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+        const rePush = wallPush(world, agent, candX, candZ);
         if (rePush) {
           candX += rePush.x + rePush.nx * 0.02;
           candZ += rePush.z + rePush.nz * 0.02;
@@ -305,7 +322,7 @@ export function stepLeisureStroll(
     yielded = avoided.yielded;
   }
 
-  const push = pushOutOfBlocks(world, nx, nz, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+  const push = wallPush(world, agent, nx, nz);
   if (push) {
     nx += push.x + push.nx * 0.02;
     nz += push.z + push.nz * 0.02;
