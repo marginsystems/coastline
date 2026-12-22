@@ -82,3 +82,25 @@ test('a stroller whose route crosses a building walks around it without passing 
   assert.ok(widest > (block.maxX - block.minX) / 2, String(widest));
   assert.ok(furthestStep < 0.08, String(furthestStep));
 });
+
+test('a stroller who turns back keeps stepping for every metre of ground covered', () => {
+  const block = world.blocks.find((b) => {
+    for (let along = -8; along <= 8; along += 0.5) if (pushOutOfBlocks(world, b.minX - 6 + along, b.minZ - 6, 0.9, 0, 1.8)) return false;
+    return true;
+  });
+  assert.ok(block);
+  const x = block.minX - 6, z = block.minZ - 6, agent = walker(x, z);
+  Object.assign(agent, { yaw: Math.PI / 2, walking: true, turn: undefined });
+  let ground = 0, sliding = 0;
+  const strideBefore = agent.stride;
+  for (let i = 0; i < 60 * 8; i++) {
+    const { x: fromX, z: fromZ } = agent;
+    stepLeisureStroll(world, agent, { x: x + (Math.floor(i / 60) % 2 ? -4 : 4), z, yaw: 0, walking: true }, 1.5, 1 / 60);
+    const moved = Math.hypot(agent.x - fromX, agent.z - fromZ);
+    ground += moved;
+    if (moved * 60 > 0.3 && !agent.walking) sliding++;
+  }
+  assert.ok(ground > 4, String(ground));
+  assert.equal(sliding, 0);
+  assert.ok(Math.abs(agent.stride - strideBefore - ground) < 0.02, `${agent.stride - strideBefore} of ${ground}`);
+});
