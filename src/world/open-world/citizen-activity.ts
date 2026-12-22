@@ -82,6 +82,7 @@ import {
   type CitizenWalkerFall,
   type PendingCitizenImpulse,
 } from './citizen-vehicle-state.ts';
+import { createCitizenDogs, type DogGround } from './citizen-dogs.ts';
 import { createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
 import { collectCitizenWalkers, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
@@ -245,7 +246,10 @@ export function buildCitizenActivity(
     if (surf === 'road') return 0.02;
     return 0.16;
   };
+  const dogs = createCitizenDogs(sim.registry.citizens);
+  const dogGround = (obstacles: DogGround['obstacles']): DogGround => ({ world, vehicles: walkerVehicleBoxes, obstacles, heightAt: walkerGroundY });
   const offers = createCitizenOffers(world.map, {
+    dogOf: dogs.of,
     registry: sim.registry, falls: walkerFalls, flinches: walkerFlinches, taken: takenCitizenIds, groundY: walkerGroundY,
     seatY: (id) => vehicleRigs.get(id)?.y ?? 0,
     hasVehicle: (id) => fleet === null || renderedVehicleIds.has(id),
@@ -463,6 +467,7 @@ export function buildCitizenActivity(
         }
         if (trafficView?.buffered && parkingMotion.advance(trafficView, dt)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
+        dogs.step(remotes.values(), elapsed, dt, dogGround(obstacles));
         return [];
       }
       const events = stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
@@ -477,6 +482,7 @@ export function buildCitizenActivity(
       }
       pruneCitizenVehicleRigs(vehicleRigs, elapsed);
       refreshParkedDestinationCars(observerX, observerZ, totalMinutes);
+      dogs.step(sim.active.values(), elapsed, dt, dogGround(obstacles));
       return events;
     },
     draw(x, z, seconds, camera, exhaust) {

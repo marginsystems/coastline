@@ -1,3 +1,4 @@
+import type { CitizenDog } from './citizen-dogs.ts';
 import type { CitizenAccessory, CitizenLook } from './citizen-looks.ts';
 import type { CivilianStyle } from './civilian.ts';
 import type { PedestrianFallState } from './pedestrian-ragdoll.ts';
@@ -15,6 +16,7 @@ export interface CoastalPose {
   fall?: PedestrianFallState;
   look?: CitizenLook;
   accessory?: CitizenAccessory | null;
+  dog?: CitizenDog | null;
 }
 
 export type CoastalVisitor = (pose: CoastalPose, seed: number, style: CivilianStyle, key: number) => void;

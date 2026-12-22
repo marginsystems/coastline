@@ -8,6 +8,7 @@ import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { accessorySamples } from './citizen-accessories.ts';
 import type { CoastalPose } from './coastal-people.ts';
+import type { GroundContact } from './dog-view.ts';
 import type { Physics } from '../../../sim/physics.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
 import { CABIN } from '../../character/cabin-pose.ts';
@@ -263,6 +264,7 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       slot.waiting = ped.waiting;
       slot.look = ped.look;
       slot.accessory = ped.accessory;
+      slot.dog = ped.dog;
       slot.seed = seed;
       slot.packed = packed;
       slot.time = time;
@@ -297,7 +299,7 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       }
       queuedCount++;
     },
-    finish() {
+    finish(company?: (contact: GroundContact) => void) {
       if (crowd && queuedCount > 0) {
         nearCandidates.length = 0;
         for (let i = 0; i < queuedCount; i++) {
@@ -380,6 +382,11 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
           shadow.setMatrixAt(shadow.count++, actor.compose(point.set(entry.x, entry.y + lift, entry.z), turn, scale));
         }
       }
+      company?.((x, y, z, yaw, width, length) => {
+        if (shadow.count >= capacity) return;
+        turn.setFromAxisAngle(yAxis, yaw);
+        shadow.setMatrixAt(shadow.count++, actor.compose(point.set(x, y + PEOPLE.contact.lift, z), turn, scale.set(width, 1, length)));
+      });
       crowd?.finish();
       far.mesh.visible = far.mesh.count > 0;
       if (far.mesh.visible) for (const attribute of far.attributes) update(attribute, far.mesh.count);
