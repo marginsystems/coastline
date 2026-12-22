@@ -2,6 +2,7 @@ import { localAssets } from '../local-assets.ts';
 import type { VoiceSound } from './citizen-voices.ts';
 import { radioTrackUrls, type RadioTrack } from './radio.ts';
 import { ALL_SOUNDS, engineMix, LOBBY_MUSIC, LOOP_SOUNDS, MEME_MUSIC, RACE_MUSIC, soundUrls, type LoopSound, type MusicSound, type ShotSound, type SoundName } from './sounds.ts';
+import { SPEECH } from './speech-channel.ts';
 
 export const MIX = {
   master: 0.85,
@@ -60,7 +61,6 @@ export const MIX = {
   gravelSpeedRef: 20,
   scrapeSpeedRef: 15,
   shotMinGap: 0.08,
-  speechLateSeconds: 0.9,
   filterSmoothing: 0.18,
   smoothing: 0.06,
 } as const;
@@ -495,7 +495,7 @@ export function createAudio(): GameAudio {
       const { context } = rig, asked = context.currentTime;
       void decodeUrls(context, [url]).then((buffer) => {
         if (buffer) speechBuffers.set(url, buffer);
-        if (context.currentTime - asked < MIX.speechLateSeconds) speak(buffer);
+        if (context.currentTime - asked < SPEECH.loadWait) speak(buffer);
       });
     },
     music(next) {

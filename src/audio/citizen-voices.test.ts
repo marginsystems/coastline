@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CITIZEN_VOICES, createCitizenVoices, voiceMix, type VoiceSpeaker } from './citizen-voices.ts';
-import { createSpeechChannel } from './speech-channel.ts';
+import { createSpeechChannel, SPEECH } from './speech-channel.ts';
 
 const person = (id: number, x: number, z: number, more: Partial<VoiceSpeaker> = {}): VoiceSpeaker => ({
   id, seed: id * 977, name: `Citizen ${id}`, voice: 'casual', x, z, yaw: Math.atan2(-x, -z), calm: true, withDog: false, atHarbor: false, ...more,
@@ -98,4 +98,29 @@ test('voices fade and dull with distance', () => {
   assert.ok(near.volume > far.volume * 3 && near.cutoffHz > far.cutoffHz);
   assert.equal(voiceMix(CITIZEN_VOICES.silence, 'threat', false).volume, 0);
   assert.ok(voiceMix(2, 'threat', false).volume > near.volume && voiceMix(2, 'greet', true).volume < near.volume);
+});
+
+test('a line that loads too slowly gives the street back, one that starts holds it to the end', () => {
+  let start = (): void => undefined, shown = 0, time = 0;
+  const channel = createSpeechChannel({ show: () => { shown++; }, hide: () => undefined, dispose: () => undefined });
+  const voices = createCitizenVoices({ say: (_url, _sound, onStart) => { start = onStart; } }, channel);
+  const run = (seconds: number): void => {
+    channel.step(time += seconds);
+    voices.step([], time, { x: 0, z: 0, speed: 0, driving: false, rightX: -1, rightZ: 0 }, { hour: 14, daylight: 1, rain: 0 });
+  };
+  run(1);
+  assert.ok(voices.react('honk', 0, 1, [person(1, 0, 4)]));
+  assert.equal(channel.quietFor(0), false);
+  run(SPEECH.loadWait + SPEECH.breath);
+  assert.ok(channel.quietFor(0));
+  assert.equal(shown, 0);
+  run(CITIZEN_VOICES.urgentAgain + CITIZEN_VOICES.lineAgain.urgent);
+  assert.ok(voices.react('honk', 0, 1, [person(1, 0, 4)]));
+  run(SPEECH.loadWait - 0.1);
+  start();
+  run(1.5);
+  assert.equal(shown, 1);
+  assert.equal(channel.quietFor(0), false);
+  run(1);
+  assert.ok(channel.quietFor(0));
 });

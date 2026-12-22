@@ -24,11 +24,11 @@ test('every voice greets on a sunny afternoon and answers danger', () => {
 test('nobody praises the sun at night or in the rain', () => {
   for (const around of [night, storm]) {
     for (const voice of people) {
-      for (const text of texts(voice, 'greet', around)) assert.doesNotMatch(text, /sunshine|gorgeous|lovely day|clean today/i);
+      for (const text of texts(voice, 'greet', around)) assert.doesNotMatch(text, /sunshine|gorgeous|lovely day|clean today|great weather/i);
     }
   }
   for (const voice of people) for (const text of texts(voice, 'greet', night)) assert.doesNotMatch(text, /afternoon/i);
-  for (const voice of people) for (const text of texts(voice, 'greet', storm)) assert.doesNotMatch(text, /afternoon|great weather|breeze/i);
+  for (const voice of people) for (const text of texts(voice, 'greet', storm)) assert.doesNotMatch(text, /afternoon|breeze/i);
 });
 
 test('dog lines need the dog, dock lines need the docks, horn lines need a horn', () => {

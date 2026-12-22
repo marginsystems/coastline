@@ -1,7 +1,7 @@
 import { clamp, lerp } from '../../sim/math.ts';
 import { isDogVoice, lineGain, linesFor, lineUrl, type CitizenLine, type Moment, type Surroundings, type Voice } from './citizen-lines.ts';
 import { computeStereoPan, type ListenerAxes } from './spatial-audio.ts';
-import type { SpeechChannel } from './speech-channel.ts';
+import { SPEECH, type SpeechChannel } from './speech-channel.ts';
 
 export const CITIZEN_VOICES = {
   greetReach: 5.5, dogGreetReach: 3.4,
@@ -84,14 +84,17 @@ export function createCitizenVoices(audio: VoicePlayer, channel: SpeechChannel, 
     const { volume, cutoffHz } = voiceMix(distance, moment, dog);
     const [low, high] = CITIZEN_VOICES.pitch, rate = lerp(low, high, ((speaker.seed >>> 5) & 63) / 63), seconds = line.seconds / rate;
     const pan = computeStereoPan(speaker.x, speaker.z, listener.x, listener.z, listener.rightX, listener.rightZ);
-    channel.take(seconds);
+    channel.take(SPEECH.loadWait);
     heard.set(line.id, now);
     (moment === 'greet' ? greeted : upset).set(speaker.id, now);
     greetAt = now + CITIZEN_VOICES.greetGap;
     if (moment !== 'greet') urgentAt = now + CITIZEN_VOICES.urgentGap;
     onSpeak?.(speaker);
     const { name } = speaker;
-    audio.say?.(lineUrl(line.id), { volume: volume * lineGain(line.level), rate, pan, cutoffHz }, () => channel.caption(name, line.text, seconds, dog));
+    audio.say?.(lineUrl(line.id), { volume: volume * lineGain(line.level), rate, pan, cutoffHz }, () => {
+      channel.take(seconds);
+      channel.caption(name, line.text, seconds, dog);
+    });
   };
 
   const nearest = (

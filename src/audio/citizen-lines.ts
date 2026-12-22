@@ -34,7 +34,7 @@ export const LINES: readonly CitizenLine[] = [
   line('valley', 'valley-greet-2', ['greet'], [], 'Hey\u0021 Love the vibe out here, have a good one\u0021', 2.17, -18.1),
   line('valley', 'valley-horn-1', ['honk'], [], 'Um, excuse me? Easy with the horn\u0021', 1.91, -19.5),
   line('valley', 'valley-panic-1', ['miss', 'struck'], [], "Oh my gosh\u0021 Watch where you're going\u0021", 1.73, -19.6),
-  line('casual', 'casual-greet-1', ['greet'], ['dry'], "Hey, how's it going? Great weather out here.", 1.56, -19.3),
+  line('casual', 'casual-greet-1', ['greet'], ['sunny'], "Hey, how's it going? Great weather out here.", 1.56, -19.3),
   line('casual', 'casual-greet-2', ['greet'], ['dry', 'afternoon'], 'Afternoon\u0021 Nothing beats a walk along the coast.', 2.33, -20.7),
   line('casual', 'casual-horn-1', ['honk', 'miss'], [], 'Hey\u0021 Slow down, people are walking here\u0021', 1.7, -18.1),
   line('casual', 'casual-panic-1', ['miss', 'threat', 'robbed'], [], 'Whoa\u0021 Are you crazy? Watch out\u0021', 1.41, -18.1),

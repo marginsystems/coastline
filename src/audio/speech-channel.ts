@@ -1,5 +1,6 @@
 export const SPEECH = {
   breath: 0.35,
+  loadWait: 0.9,
   captionHold: 0.65,
   captionLeast: 2.2,
 } as const;
