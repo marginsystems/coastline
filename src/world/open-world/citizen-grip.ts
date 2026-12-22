@@ -50,7 +50,9 @@ export function createGrip(root: THREE.Object3D, model: THREE.Object3D, arm: Lim
       }
       remember(prop);
     },
+    forget() { stored = false; },
     follow(prop: THREE.Object3D) {
+      prop.visible = stored;
       if (!stored) return;
       rootInverse.copy(root.matrixWorld).invert();
       prop.matrix.multiplyMatrices(rootInverse, arm.end.matrixWorld).multiply(relative);
