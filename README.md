@@ -1,6 +1,10 @@
 # Coastline
 
+**[Play free in your browser](https://coastline.openwebarcade.com)** · [Open Web Arcade listing](https://openwebarcade.com/games/coastline)
+
 Open-source Malibu open-world driving and third-person shooter/builder client built with Three.js, deterministic Rapier, and TypeScript.
+
+Open Web Arcade features Coastline in its lists of [open-source games like GTA](https://openwebarcade.com/collections/games-like-gta) and [open-source racing games like Need for Speed](https://openwebarcade.com/collections/open-source-racing-games).
 
 Coastline combines **Rainline** and **GG No Re No QQ** into one unified **Malibu City** open world with a clean split:
 
