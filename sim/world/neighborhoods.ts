@@ -52,8 +52,22 @@ export interface HouseMass {
 
 const mass = (part: HouseMass['part'], u0: number, u1: number, back: number, front: number, height: number): HouseMass => ({ part, u0, u1, back, front, height });
 
+export interface HouseFitting {
+  readonly u0: number;
+  readonly u1: number;
+  readonly back: number;
+  readonly front: number;
+  readonly height: number;
+}
+
+const posts = (front: number, size: number, height: number, ...at: readonly number[]): readonly HouseFitting[] =>
+  at.map((u) => ({ u0: u - size / 2, u1: u + size / 2, back: front - size / 2, front: front + size / 2, height }));
+
+const rail = (u0: number, u1: number): HouseFitting => ({ u0, u1, back: 1.95, front: 2.05, height: 1.12 });
+
 export interface HousePlan {
   readonly masses: readonly HouseMass[];
+  readonly fittings: readonly HouseFitting[];
   readonly door: number;
   readonly entry: number;
 }
@@ -63,15 +77,15 @@ export const HOUSE_STYLES = ['stucco', 'craftsman', 'modern', 'cottage', 'spanis
 export type HouseStyle = typeof HOUSE_STYLES[number];
 
 export const HOUSE_PLANS: Record<HouseStyle, HousePlan> = {
-  stucco: { door: -1.4, entry: 0, masses: [mass('main', -8, 2.4, -10, 0, 5.9), mass('garage', 2.4, 8, -8, -1.2, 3)] },
-  craftsman: { door: -2.4, entry: 0, masses: [mass('main', -8, 2.6, -11, 0, 3.5), mass('garage', 3.2, 8, -11, -5, 2.8)] },
-  modern: { door: 0.6, entry: -1.4, masses: [mass('main', -8, 2, -10.5, -1.4, 3.1), mass('upper', -8, -1.2, -9.5, 0, 6.3), mass('garage', 2, 8, -8, -0.6, 2.9)] },
-  cottage: { door: 0.4, entry: -1.6, masses: [mass('main', -7, 2, -10, -1.6, 3), mass('wing', -7, -2.4, -1.6, 0, 3), mass('garage', 2.5, 7, -9, -3, 2.7)] },
-  spanish: { door: -2, entry: -2.2, masses: [mass('main', -9, 3, -10.5, -3.4, 3.3), mass('wing', -9, -4.2, -3.4, 0, 3.3), mass('upper', -3.2, -0.8, -3.4, -2.2, 4.7), mass('garage', 3, 9, -9.4, -2.4, 2.9)] },
-  ranch: { door: -1, entry: 0, masses: [mass('main', -11, 4.4, -9, 0, 2.8), mass('garage', 4.4, 11, -8, 0.8, 2.8)] },
-  duplex: { door: 1.2, entry: -0.8, masses: [mass('main', -7.6, -0.4, -10.5, 0, 6), mass('wing', -0.4, 2.8, -9.5, -0.8, 4.2), mass('garage', 2.8, 7.6, -8, -0.4, 2.8)] },
-  colonial: { door: -2.6, entry: 0, masses: [mass('main', -8.2, 3, -9, 0, 5.8), mass('garage', 3, 8.2, -7.6, -1, 2.8)] },
-  apartments: { door: 0, entry: 0, masses: [mass('main', -12, 12, -12, 0, 9)] },
+  stucco: { door: -1.4, entry: 0, fittings: posts(1.42, 0.42, 2.6, -2.85, 0.05), masses: [mass('main', -8, 2.4, -10, 0, 5.9), mass('garage', 2.4, 8, -8, -1.2, 3)] },
+  craftsman: { door: -2.4, entry: 0, fittings: [...posts(2, 0.66, 2.72, -7.05, -3.7, -0.9, 1.65), ...posts(-5, 1, 6.3, -8.35), rail(-7.1, -3.7), rail(-0.9, 1.7)], masses: [mass('main', -8, 2.6, -11, 0, 3.5), mass('garage', 3.2, 8, -11, -5, 2.8)] },
+  modern: { door: 0.6, entry: -1.4, fittings: posts(-0.2, 0.2, 3.1, -7.8), masses: [mass('main', -8, 2, -10.5, -1.4, 3.1), mass('upper', -8, -1.2, -9.5, 0, 6.3), mass('garage', 2, 8, -8, -0.6, 2.9)] },
+  cottage: { door: 0.4, entry: -1.6, fittings: posts(-0.35, 0.14, 2.5, -0.7, 1.5), masses: [mass('main', -7, 2, -10, -1.6, 3), mass('wing', -7, -2.4, -1.6, 0, 3), mass('garage', 2.5, 7, -9, -3, 2.7)] },
+  spanish: { door: -2, entry: -2.2, fittings: [{ u0: -0.5, u1: 3, back: -0.8, front: -0.5, height: 0.9 }], masses: [mass('main', -9, 3, -10.5, -3.4, 3.3), mass('wing', -9, -4.2, -3.4, 0, 3.3), mass('upper', -3.2, -0.8, -3.4, -2.2, 4.7), mass('garage', 3, 9, -9.4, -2.4, 2.9)] },
+  ranch: { door: -1, entry: 0, fittings: posts(1.7, 0.15, 2.34, -6.2, -3.6, 0.8), masses: [mass('main', -11, 4.4, -9, 0, 2.8), mass('garage', 4.4, 11, -8, 0.8, 2.8)] },
+  duplex: { door: 1.2, entry: -0.8, fittings: [], masses: [mass('main', -7.6, -0.4, -10.5, 0, 6), mass('wing', -0.4, 2.8, -9.5, -0.8, 4.2), mass('garage', 2.8, 7.6, -8, -0.4, 2.8)] },
+  colonial: { door: -2.6, entry: 0, fittings: posts(1.15, 0.22, 2.75, -3.67, -1.53), masses: [mass('main', -8.2, 3, -9, 0, 5.8), mass('garage', 3, 8.2, -7.6, -1, 2.8)] },
+  apartments: { door: 0, entry: 0, fittings: [{ u0: -1.7, u1: -0.52, back: 0, front: 0.5, height: 9.2 }, { u0: 0.52, u1: 1.7, back: 0, front: 0.5, height: 9.2 }], masses: [mass('main', -12, 12, -12, 0, 9)] },
 };
 
 const RESIDENTIAL_CYCLE = HOUSE_STYLES.filter((style) => style !== 'apartments');
@@ -143,6 +157,7 @@ export interface HouseLot {
   readonly path: GardenPad;
   readonly hedges: readonly GardenStrip[];
   readonly walls: readonly GardenStrip[];
+  readonly fittings: readonly GardenStrip[];
   readonly pool: GardenPad | null;
   readonly trees: readonly TreeSpot[];
 }
@@ -269,6 +284,7 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
         const solids = plan.masses.map(({ part, u0, u1, back: rear, front: face, height }) => ({
           bounds: plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), front - face, front - rear), residence: { style, part }, height,
         }));
+        const fittings = plan.fittings.map(({ u0, u1, back: rear, front: face, height }) => ({ ...plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), front - face, front - rear), height }));
         const garage = plan.masses.find(({ part }) => part === 'garage');
         const bay = garage ? u((garage.u0 + garage.u1) / 2) : 0, gateway = garage ? verge(bay) : kerb, run = garage ? front - garage.front - gateway : 0;
         const walk = verge(u(plan.door)), stroll = front - plan.entry - walk, parked = random() < look.carShare && run > look.carRoom, nose = random() < 0.8 ? 0 : Math.PI;
@@ -277,7 +293,7 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
         const gate = u(plan.door) - wing * 1.6;
         const origin = plot.pad(0, front, 0, 0);
         lots.push({
-          style, x: origin.x, z: origin.z, yaw: plot.yaw, mirrored, scale, tone, solids,
+          style, x: origin.x, z: origin.z, yaw: plot.yaw, mirrored, scale, tone, solids, fittings,
           garden, yard: plot.box(-step / 2, step / 2, Math.min(left, right), end), lawn: [corner(-step / 2, left), corner(step / 2, right), corner(step / 2, end), corner(-step / 2, end)],
           car: parked ? { ...plot.pad(bay, gateway + run / 2 + 0.1, look.carSize[0], look.carSize[2]), yaw: plot.yaw + Math.PI + nose } : null,
           drive: garage ? plot.pad(bay, gateway + run / 2, look.driveWidth, run) : null,

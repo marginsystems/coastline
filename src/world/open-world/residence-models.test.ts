@@ -60,3 +60,28 @@ test('no two faces of a house share a plane, so walls never flicker', () => {
     }
   }
 });
+
+test('everything a house puts on the ground at bumper height is solid, and every solid is drawn', () => {
+  const low = 0.45, high = 1.2, slack = 0.22, step = 0.12, doorway = 0.7;
+  for (const style of HOUSE_STYLES) {
+    const { masses, fittings, door, entry } = HOUSE_PLANS[style], position = residenceGeometry(style, false).getAttribute('position');
+    const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const, point = new THREE.Vector3(), drawn = new Set<number>();
+    const solids = [...masses.filter(({ part }) => part !== 'upper' || style !== 'modern'), ...fittings];
+    for (let i = 0; i < position.count; i += 3) {
+      const [a, b, c] = corners;
+      a.fromBufferAttribute(position, i);
+      b.fromBufferAttribute(position, i + 1);
+      c.fromBufferAttribute(position, i + 2);
+      if (Math.max(a.y, b.y, c.y) < low || Math.min(a.y, b.y, c.y) > high) continue;
+      const parts = Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / step);
+      for (let p = 0; p <= parts; p++) for (let q = 0; q <= parts - p; q++) {
+        point.set(0, 0, 0).addScaledVector(a, p / parts).addScaledVector(b, q / parts).addScaledVector(c, (parts - p - q) / parts);
+        if (point.y < low || point.y > high) continue;
+        const inside = solids.findIndex((solid) => point.x > solid.u0 - slack && point.x < solid.u1 + slack && point.z > solid.back - slack && point.z < solid.front + slack);
+        assert.ok(inside >= 0 || (Math.abs(point.x - door) < 0.6 && point.z > entry - slack && point.z < entry + doorway), `${style} draws something hollow at ${point.x.toFixed(2)},${point.y.toFixed(2)},${point.z.toFixed(2)}`);
+        for (const [k, { u0, u1, back, front }] of solids.entries()) if (point.x > u0 - slack && point.x < u1 + slack && point.z > back - slack && point.z < front + slack) drawn.add(k);
+      }
+    }
+    assert.equal(drawn.size, solids.length, `${style} has an invisible wall`);
+  }
+});

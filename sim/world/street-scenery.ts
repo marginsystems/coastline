@@ -13,7 +13,7 @@ import { shopfrontObstacles } from './shopfronts.ts';
 import { LATIGO_FRONTAGE } from './latigo-opening.ts';
 import { LOOSE_PROPS, type LooseProp } from './loose-props.ts';
 import { planStreetFurniture } from './street-furniture.ts';
-import { NEIGHBORHOOD } from './neighborhoods.ts';
+import { NEIGHBORHOOD, type GardenStrip } from './neighborhoods.ts';
 import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { binPadGrade, PLANTING, planTownPlanting, type TreeSpot, type Yard } from './town-planting.ts';
@@ -120,6 +120,9 @@ function planHydrants(world: WorldLayout): Hydrant[] {
   return spots;
 }
 
+const stripFixture = ({ minX, maxX, minZ, maxZ, height }: GardenStrip): StreetObstacle =>
+  ({ kind: 'fixture', x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2, height });
+
 export function planStreetScenery(world: WorldLayout, crossings: readonly Crossing[]): StreetScenery {
   const architecture = buildingTrimObstacles(world);
   const shops = shopfrontObstacles(world);
@@ -176,9 +179,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     drivewayCars.add(stub);
     obstacles.push(stub);
   }
-  for (const { minX, maxX, minZ, maxZ, height } of world.houseLots.flatMap((lot) => lot.walls)) {
-    obstacles.push({ kind: 'fixture', x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2, height });
-  }
+  obstacles.push(...world.houseLots.flatMap((lot) => lot.walls).map(stripFixture));
   const pier = planPier(world.roads);
   obstacles.push(...pier);
   const scenery = { pier, planting, beds, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
@@ -187,6 +188,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...stands.map((stand) => stand.prop));
   const logs = planFallenLogs(world, obstacles);
   obstacles.push(...logs.map((log) => log.prop));
+  obstacles.push(...world.houseLots.flatMap((lot) => [...lot.hedges, ...lot.fittings]).map(stripFixture));
   const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
   return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs };
 }

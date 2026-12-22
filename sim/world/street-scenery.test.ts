@@ -8,6 +8,7 @@ import { collideCar } from './drive.ts';
 import { MALIBU } from './malibu.ts';
 import { fallenHydrantPose, HYDRANT_FALL } from './hydrant-fall.ts';
 import { LOOSE_PROPS } from './loose-props.ts';
+import { holdsFast } from './push-geometry.ts';
 import { obstacleBounds } from './street-scenery.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
@@ -109,4 +110,15 @@ test('residential driveway car slots do not bake permanent static ghost walls in
   } finally {
     physics.dispose();
   }
+});
+
+test('garden hedges, porch posts and chimneys stop a car instead of letting it through', () => {
+  const world = buildWorld(MALIBU), { halfWidth, halfLength, height } = VEHICLES.sedan;
+  let checked = 0;
+  for (const { hedges, fittings } of world.houseLots) for (const { minX, maxX, minZ, maxZ } of [...hedges, ...fittings]) {
+    const push = pushOutOfBlocks(world, (minX + maxX) / 2, (minZ + maxZ) / 2, Math.hypot(halfWidth, halfLength), 0.35, height - 0.35, { yaw: 0, halfWidth, halfLength });
+    assert.ok(push && holdsFast(push), `${minX},${minZ}`);
+    checked++;
+  }
+  assert.ok(checked > 2000);
 });

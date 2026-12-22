@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { boundsTouch, HOUSE_STYLES, houseLotAt, inResidentialZone, NEIGHBORHOOD, NEIGHBORHOOD_ROADS, onHousePaving } from './neighborhoods.ts';
 import { MALIBU } from './malibu.ts';
 import { onAnyRoad, ROADS } from './roads.ts';
+import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
 import { buildWorld } from './world.ts';
 
 const world = buildWorld(MALIBU), lots = world.houseLots;
@@ -72,4 +73,23 @@ test('blocks beside Harbor Boulevard stay industrial', () => {
   assert.ok(dock && home);
   assert.equal(inResidentialZone(world.index, at(dock.x, dock.z + 20)), false);
   assert.equal(inResidentialZone(world.index, at(home.x + 20, home.z)), true);
+});
+
+test('solid hedges, porch posts and chimneys leave every drive, parked car and front path open', () => {
+  const { halfWidth, halfLength } = VEHICLES.sedan;
+  let solids = 0;
+  for (const lot of lots) {
+    const near = lots.filter((other) => boundsTouch(lot.yard, other.yard, 6));
+    for (const { minX, maxX, minZ, maxZ } of [...lot.hedges, ...lot.fittings]) {
+      solids++;
+      const covers = (x: number, z: number, yaw: number, width: number, length: number): boolean => Boolean(
+        obbOverlap(x, z, yaw, width, length, (minX + maxX) / 2, (minZ + maxZ) / 2, 0, (maxX - minX) / 2, (maxZ - minZ) / 2));
+      for (const { drive, car, path } of near) {
+        assert.ok(!drive || !covers(drive.x, drive.z, drive.yaw, drive.width / 2, drive.length / 2), `drive at ${drive?.x},${drive?.z}`);
+        assert.ok(!car || !covers(car.x, car.z, car.yaw, halfWidth, halfLength), `car at ${car?.x},${car?.z}`);
+        assert.ok(!covers(path.x, path.z, path.yaw, 0.45, path.length / 2), `path at ${path.x},${path.z}`);
+      }
+    }
+  }
+  assert.ok(solids > 2000);
 });

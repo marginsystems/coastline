@@ -32,7 +32,8 @@ export const ROAD = {
   paintLoss: 0.63,
   erosion: [0.55, 0.73],
   roadSweep: 4.7,
-  dryTar: 0.36,
+  dryTar: 0.82,
+  dryTarGlint: 0.35,
 } as const;
 
 export const TAR_SNAKES = {
@@ -283,7 +284,7 @@ const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
 
 const MALIBU_SPECULAR = `#include <lights_fragment_end>
 float drySurface = 1.0 - smoothstep(0.08, 0.65, max(damp, puddle));
-float tarReflectance = mix(mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle)), ${ROAD.dryGlint} * (1.0 - tarSeal * 0.23), drySurface);
+float tarReflectance = mix(mix(1.0, ${TAR_SNAKES.specularShare}, tarSeal * (1.0 - puddle)), ${ROAD.dryGlint} * mix(1.0, ${ROAD.dryTarGlint}, tarSeal), drySurface);
 reflectedLight.directSpecular *= tarReflectance;
 reflectedLight.indirectSpecular *= tarReflectance;
 vec3 puddleGlint = reflectedLight.directSpecular;

@@ -384,6 +384,17 @@
   text-transform: uppercase;
   white-space: nowrap;
   color: rgba(243, 246, 251, 0.68);
+  transition: transform var(--spring-smooth-ms) var(--spring-smooth), opacity var(--spring-snappy-ms) var(--spring-snappy), visibility var(--spring-snappy-ms);
+}
+
+.of-lock-hint[hidden] {
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+}
+
+body:has(.world-event-hud.show) .of-lock-hint {
+  transform: translate(-50%, 84px);
 }
 
 .of-feed {
