@@ -18,6 +18,8 @@ export const CITIZEN_TURN = {
   lookTicks: 4,
   nearMetres: 3,
   boxedTicks: 30,
+  mostBend: Math.PI * 3,
+  restTicks: 120,
   shoulder: 2.4,
   setOff: 0.24, settle: 0.1, paceMemory: 9,
 } as const;
