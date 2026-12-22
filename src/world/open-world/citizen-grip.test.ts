@@ -70,3 +70,18 @@ test('one accessory shows at a time and a reused rig drops the old one', () => {
   assert.ok(!cap.visible);
   crowd.dispose();
 });
+
+test('a dog owner holds the leash in the free hand and tells the dog where it is', () => {
+  const group = new THREE.Group(), crowd = createCrowd(cast, group), actor = crowd.next(21, 'woman');
+  const dog = { breed: 'lab', owner: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 1, stride: 0, sit: 0, turnRate: 0, excitement: 0, bark: 0, seed: 1, hand: { x: 0, y: 0, z: 0 } } as const;
+  const hand = new THREE.Vector3(), told = new THREE.Vector3();
+  for (let i = 0; i < 20; i++) {
+    actor.pose({ x: 2, y: 0.16, z: -4, yaw: 0.7, stride: i / 9, walking: true, waiting: false, look: { ...look, accessory: 'coffee' }, accessory: 'coffee', dog }, 21, 'street', i, 1, 0, 3, 1);
+    group.updateMatrixWorld(true);
+    actor.root.getObjectByName('DEF-handL')?.getWorldPosition(hand);
+    actor.root.localToWorld(told.set(dog.hand.x, dog.hand.y, dog.hand.z));
+    assert.ok(told.distanceTo(hand) < 0.12, String(told.distanceTo(hand)));
+    assert.ok(dog.hand.x > 0.15 && dog.hand.y > 0.7 && dog.hand.y < 1.05, JSON.stringify(dog.hand));
+  }
+  crowd.dispose();
+});

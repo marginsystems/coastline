@@ -20,7 +20,7 @@ import { minSkinnedLocalY, packSkinSamples, type PackedSkinSamples } from '../..
 import { createRestingGroup } from '../../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../../three-kit/pose-once.ts';
 import { ACCESSORY, createAccessoryKit, reflectiveBands } from './citizen-accessories.ts';
-import { createGrip, isHeld } from './citizen-grip.ts';
+import { createGrip, createLeashHand, isHeld } from './citizen-grip.ts';
 import type { CitizenLook } from './citizen-looks.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
@@ -211,6 +211,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   const ragdoll = createPedestrianRagdoll(model, arms);
   const kit = createAccessoryKit(root, head, chest, frame);
   const grip = createGrip(root, model, arms.R, legs[0]?.end ?? hip, CAST.heel);
+  const leash = createLeashHand(root, arms.L);
   const cabin = createCabinPose(model);
   const mixer = new THREE.AnimationMixer(model);
   function action(key: string) {
@@ -304,7 +305,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       const ragWeight = useRagdoll && ped.fall ? pedestrianRagdollWeight(ped.fall.down) : 0;
       const activeFall = useRagdoll ? 0 : fallen;
       const standing = seated || driving ? 0 : (1 - pace) * (1 - activeFall) * (1 - ragWeight);
-      const folded = (packed & 16) !== 0 && !prop ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
+      const folded = (packed & 16) !== 0 && !prop && !ped.dog ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
       walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - activeFall) * (1 - ragWeight));
       idle((clock / 3) % 1, Math.max(0, standing - folded) + (useRagdoll ? 1 - ragWeight : 0));
       sit((clock / 4) % 1, Number(seated));
@@ -335,6 +336,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       if (useRagdoll && ped.fall) {
         ragdoll.step(root, ped.x, ped.y, ped.z, ped.yaw, packed, ped.fall, dt, ground, physics);
         if (prop) grip.follow(prop);
+        if (ped.dog) leash(ped.dog, false);
         return;
       }
       if (driving) {
@@ -373,6 +375,7 @@ function createCivilian(cast: Cast, frame: Frame) {
         floor = Math.min(floor, root.worldToLocal(hip.getWorldPosition(point)).y - CAST.sitting);
       }
       model.position.y = CAST.clearance - floor;
+      if (ped.dog) leash(ped.dog, fallen === 0);
       if (!prop || !isHeld(accessory)) return;
       if (fallen > 0) {
         model.updateMatrixWorld(true);

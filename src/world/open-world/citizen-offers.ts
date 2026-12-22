@@ -2,6 +2,7 @@ import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import type { CitizenPhaseKind, CitizenRegistry } from '../../../sim/world/citizens.ts';
 import type { WorldMap } from '../../../sim/world/malibu.ts';
 import { CITIZEN_SHOT } from './citizen-activity-queries.ts';
+import type { CitizenDog } from './citizen-dogs.ts';
 import { citizenLook, wornAccessory, type CitizenLook } from './citizen-looks.ts';
 import type { EvictedCitizenDriver } from './citizen-remote-views.ts';
 import { walkerFallShare, type CitizenWalkerFall } from './citizen-vehicle-state.ts';
@@ -33,6 +34,7 @@ export interface CitizenOfferSources {
   groundY(x: number, z: number): number;
   seatY(id: number): number;
   hasVehicle(id: number): boolean;
+  dogOf(id: number): CitizenDog | null;
 }
 
 export interface CitizenIdentity {
@@ -49,7 +51,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
   const place = (x: number, y: number, z: number, yaw: number, stride: number, walking: boolean, waiting: boolean, flinch: number): void => {
     pose.x = x; pose.y = y; pose.z = z;
     pose.yaw = yaw; pose.stride = stride; pose.walking = walking; pose.waiting = waiting;
-    pose.fallen = 0; pose.flinch = flinch; pose.fall = undefined;
+    pose.fallen = 0; pose.flinch = flinch; pose.fall = undefined; pose.dog = null;
   };
   const flinchOf = (id: number): number => {
     const left = flinches.get(id) ?? 0;
@@ -89,6 +91,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
           if (distance(fall.x, fall.z) > CITIZEN_REACH.walker) continue;
           drop(fall, stride, flinchOf(id));
           wear(look, phase, false, false);
+          pose.dog = sources.dogOf(id);
           offer(pose, seed, 'street', key);
           continue;
         }
@@ -112,6 +115,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
           if (away > CITIZEN_REACH.walker) continue;
           place(x, sources.groundY(x, z), z, yaw, stride, walking, !walking, flinchOf(id));
           wear(look, phase, false, false);
+          pose.dog = sources.dogOf(id);
           offer(pose, seed, 'street', key);
         }
       }

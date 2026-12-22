@@ -1,16 +1,32 @@
 import * as THREE from 'three';
 import { twoBoneIK, type LimbBones } from '../../character/ik.ts';
 import { ACCESSORY } from './citizen-accessories.ts';
+import type { CitizenDog } from './citizen-dogs.ts';
 import type { CitizenAccessory } from './citizen-looks.ts';
 
 export const GRIP = {
   coffee: { hand: [-0.2, 1.12, 0.235], elbow: [-0.34, 0.6, -0.5], palm: [0.0, 0.075, 0.034] },
+  leash: { hand: [0.29, 0.88, 0.2], elbow: [0.44, 0.9, -0.7], palm: [0, 0.07, 0.03], weight: 0.85 },
   cane: { side: -0.27, handForward: 0.1, handFollow: 0.42, tipForward: 0.1, tipSide: -0.3, tipReach: 0.8, tipLift: 0.7, elbow: [-0.52, 0.95, -0.6], wrist: 0.075 },
 } as const;
+
+const pick = ({ x, y, z }: THREE.Vector3) => ({ x, y, z });
 
 export type HeldAccessory = Extract<CitizenAccessory, 'coffee' | 'cane'>;
 
 export const isHeld = (accessory: CitizenAccessory | null): accessory is HeldAccessory => accessory === 'coffee' || accessory === 'cane';
+
+export function createLeashHand(root: THREE.Object3D, arm: LimbBones) {
+  const hand = new THREE.Vector3(), elbow = new THREE.Vector3();
+  const { leash } = GRIP;
+  return (dog: Pick<CitizenDog, 'hand'>, pose: boolean): void => {
+    if (pose) {
+      root.updateMatrixWorld(true);
+      twoBoneIK(arm, root.localToWorld(hand.set(...leash.hand)), root.localToWorld(elbow.set(...leash.elbow)), leash.weight);
+    }
+    Object.assign(dog.hand, pick(root.worldToLocal(arm.end.localToWorld(hand.set(...leash.palm)))));
+  };
+}
 
 export function createGrip(root: THREE.Object3D, model: THREE.Object3D, arm: LimbBones, oppositeFoot: THREE.Object3D, heel: number) {
   const hand = new THREE.Vector3(), elbow = new THREE.Vector3(), tip = new THREE.Vector3(), shaft = new THREE.Vector3();
