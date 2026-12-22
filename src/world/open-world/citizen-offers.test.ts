@@ -13,7 +13,7 @@ const registry = buildCitizenWorld(world);
 function setup() {
   const falls = new Map<number, CitizenWalkerFall>(), taken = new Set<number>();
   const offers = createCitizenOffers(world.map, {
-    registry, falls, flinches: new Map(), taken, groundY: () => 0.16, seatY: () => 0.3, hasVehicle: () => true,
+    registry, falls, flinches: new Map(), taken, groundY: () => 0.16, seatY: () => 0.3, hasVehicle: () => true, dogOf: () => null,
   });
   const collect = (citizens: OfferedCitizen[], evicted: Parameters<typeof offers.offer>[5] = []) => {
     const seen: { pose: CoastalPose; seed: number; style: string; key: number }[] = [];
