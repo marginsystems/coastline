@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCitizenSim, stepCitizens } from './citizen-sim.ts';
-import { stepWalkTowardEndpoint } from './citizen-panic.ts';
+import { stepLeisureStroll, stepWalkTowardEndpoint } from './citizen-panic.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
@@ -54,4 +54,53 @@ test('a walker still slides around the outside of a building', () => {
   const agent = walker(block.minX - 0.6, z);
   for (let i = 0; i < 20; i++) stepWalkTowardEndpoint(world, agent, block.minX - 5, z, block.maxX + 5, z + 1, 1.55, TICK, true);
   assert.ok(agent.x < block.minX, `walked to ${agent.x.toFixed(2)} through ${block.minX.toFixed(2)}`);
+});
+
+test('a stroller whose route crosses a building walks around it without passing through or teleporting', () => {
+  const block = world.blocks.find((b) => {
+    const wide = b.maxX - b.minX, deep = b.maxZ - b.minZ;
+    if (wide < 8 || wide > 26 || deep < 8 || deep > 26) return false;
+    for (let x = b.minX - 1.5; x <= b.maxX + 1.5; x += 1) for (const z of [b.minZ - 1.5, b.maxZ + 1.5]) if (pushOutOfBlocks(world, x, z, 0.8, 0, 1.8)) return false;
+    for (let z = b.minZ - 1.5; z <= b.maxZ + 1.5; z += 1) for (const x of [b.minX - 1.5, b.maxX + 1.5]) if (pushOutOfBlocks(world, x, z, 0.8, 0, 1.8)) return false;
+    return true;
+  });
+  assert.ok(block);
+  const x = (block.minX + block.maxX) / 2;
+  const agent = walker(x, block.minZ - 1.5), goal = { x: x + 0.7, z: block.maxZ + 1.5, yaw: 0, walking: true };
+  let furthestStep = 0, widest = 0, inside = 0, still = 0, ticks = 0;
+  for (; ticks < 60 * 60 && Math.hypot(goal.x - agent.x, goal.z - agent.z) > 0.8; ticks++) {
+    const { x: fromX, z: fromZ } = agent;
+    stepLeisureStroll(world, agent, goal, 1.5, 1 / 60);
+    furthestStep = Math.max(furthestStep, Math.hypot(agent.x - fromX, agent.z - fromZ));
+    widest = Math.max(widest, Math.abs(agent.x - x));
+    if (pushOutOfBlocks(world, agent.x, agent.z, 0.4, 0, 1.8)) inside++;
+    if (ticks > 30 && !agent.walking) still++;
+  }
+  assert.ok(ticks < 60 * 60, 'never arrived');
+  assert.equal(inside, 0);
+  assert.equal(still, 0);
+  assert.ok(widest > (block.maxX - block.minX) / 2, String(widest));
+  assert.ok(furthestStep < 0.08, String(furthestStep));
+});
+
+test('a stroller who turns back keeps stepping for every metre of ground covered', () => {
+  const block = world.blocks.find((b) => {
+    for (let along = -8; along <= 8; along += 0.5) if (pushOutOfBlocks(world, b.minX - 6 + along, b.minZ - 6, 0.9, 0, 1.8)) return false;
+    return true;
+  });
+  assert.ok(block);
+  const x = block.minX - 6, z = block.minZ - 6, agent = walker(x, z);
+  Object.assign(agent, { yaw: Math.PI / 2, walking: true, turn: undefined });
+  let ground = 0, sliding = 0;
+  const strideBefore = agent.stride;
+  for (let i = 0; i < 60 * 8; i++) {
+    const { x: fromX, z: fromZ } = agent;
+    stepLeisureStroll(world, agent, { x: x + (Math.floor(i / 60) % 2 ? -4 : 4), z, yaw: 0, walking: true }, 1.5, 1 / 60);
+    const moved = Math.hypot(agent.x - fromX, agent.z - fromZ);
+    ground += moved;
+    if (moved * 60 > 0.3 && !agent.walking) sliding++;
+  }
+  assert.ok(ground > 4, String(ground));
+  assert.equal(sliding, 0);
+  assert.ok(Math.abs(agent.stride - strideBefore - ground) < 0.02, `${agent.stride - strideBefore} of ${ground}`);
 });
