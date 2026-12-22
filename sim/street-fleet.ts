@@ -325,7 +325,7 @@ export function createStreetFleet(
     return true;
   }
 
-  function wakeParkedCitizen(collider: CitizenVehicleCollider, impact: CitizenVehicleImpact): boolean {
+  function wakeParkedCitizen(collider: CitizenVehicleCollider, impact: Pick<CitizenVehicleImpact, 'x' | 'z' | 'forceB' | 'hitNx' | 'hitNz' | 'bias' | 'npcDyawRate' | 'closingSpeed'>): boolean {
     if (collider.wrecked) return false;
     const id = collider.id >= 0 ? FLEET.citizenId + collider.id : FLEET.drivewayId + (-1000 - collider.id);
     if (vehicles.some((cand) => cand.id === id)) return false;
@@ -388,6 +388,10 @@ export function createStreetFleet(
 
   return {
     promotedParked,
+    resumeParking([, id = 0, x = 0, z = 0, yaw = 0, vx = 0, vz = 0, spin = 0]: number[]) {
+      wakeParkedCitizen({ id, x, z, yaw, vx, vz, speed: M.hypot(vx, vz), wrecked: false, parked: true },
+        { x, z, forceB: 0, hitNx: 0, hitNz: 0, bias: 0, npcDyawRate: spin, closingSpeed: 0 });
+    },
     releaseRoomParking() {
       for (const entry of promotedParked.slice()) {
         const v = entry.vehicle;
@@ -403,16 +407,21 @@ export function createStreetFleet(
     contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean, freeroam = true) {
       const local = fleet.filter(v => {
         const source = live.get(v);
-        return !source || (!('citizen' in source) && !('cop' in source && police.report));
+        return !source || (!('citizen' in source) && !('cop' in source && police.report && !citizenBridge?.onContactFrame));
       });
       resolveStreetContacts(local, freeroam ? citizenBridge : undefined, wakeParkedCitizen, (a, b) => {
         if (pendingHijacks.get(a.id)?.promoted === false || pendingHijacks.get(b.id)?.promoted === false) return true;
         if (skipDynamicPair?.(a, b)) return true;
         const first = live.get(a), second = live.get(b);
         const patrol = first && 'cop' in first ? first.cop : second && 'cop' in second ? second.cop : null;
-        if (police.report && patrol) return true;
+        if (police.report && patrol) return !citizenBridge?.onContactFrame;
         return !!patrol && !patrol.deployed && patrol.mode !== 'wrecked' && (a.driverId === primaryId || b.driverId === primaryId);
-      }, world.groundAt, v => live.has(v));
+      }, world.groundAt, v => live.has(v), primaryId, v => {
+        const source = live.get(v);
+        if (!source) return;
+        if ('cop' in source) return [2, source.cop.id];
+        if ('town' in source && source.town.ambulance) return [3, traffic.filter(t => t.ambulance).indexOf(source.town)];
+      });
       for (const [v, source] of live) {
         if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);
@@ -421,8 +430,13 @@ export function createStreetFleet(
           const t = source.town;
           if (c.x !== t.x || c.z !== t.z || c.vx !== sx * t.speed + t.shoveX || c.vz !== sz * t.speed + t.shoveZ) setTownMomentum(t, c);
         } else {
-          if (police.report) continue;
           const cop = source.cop;
+          if (police.report) {
+            if (!citizenBridge?.onContactFrame || (c.x === cop.x && c.z === cop.z && c.vx === sx * cop.speed + sz * cop.slip &&
+              c.vz === sz * cop.speed - sx * cop.slip)) continue;
+            cop.shoveTimer = 0.55;
+            cop.returningPose = { vx: c.vx, vz: c.vz };
+          }
           if (c.impact > POLICE.hitFrom) cop.shoveTimer = FLEET.shoveSeconds;
           cop.yawRate = c.yawRate;
           cop.x = c.x; cop.z = c.z;

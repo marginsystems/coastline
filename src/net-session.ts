@@ -175,6 +175,7 @@ export type RemoteEventHandler = (fromId: string, fromName: string, event: OwaGa
 
 export interface NetSession {
   readonly lease?: number;
+  sendContacts?(packet: import('../net/contact-frame.ts').ContactFrame): boolean;
   sendCheckpoint?(packet: import('../net/city-owner.ts').Checkpoint): boolean;
   readonly city?: WorldPlayback;
   advanceCity?(now: number): void;
@@ -529,6 +530,7 @@ export function createNetSession(
       city.advance(now, deliverCity);
     },
     get lease() { return state === 'online' ? lease : 0; },
+    sendContacts(packet) { return !lease && !!owaClient?.sendContacts?.(packet); },
     sendCheckpoint(packet) { return lease === packet.lease && !!owaClient?.sendCheckpoint?.(packet); },
     get state() { return state; },
     get onlineCount() { return onlineHumans; },

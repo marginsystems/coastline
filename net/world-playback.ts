@@ -159,7 +159,11 @@ export function createWorldPlayback() {
     if (packet.keyframe !== false) rows.clear();
     else {
       for (const id of packet.removals ?? []) rows.delete(id);
-      for (const [id, p] of prior?.poses ?? []) if (rows.has(id)) poses.set(id, p);
+      for (const [id, p] of prior?.poses ?? []) {
+        if (!rows.has(id)) continue;
+        const stopped = (p.flags & 1) !== 0 && p.vx === 0 && p.vz === 0 && p.turn === 0;
+        poses.set(id, stopped ? { ...p, ms } : p);
+      }
     }
     const hints = new Map(packet.intent?.map(r => [r[0], r]));
     for (const row of packet.list) {

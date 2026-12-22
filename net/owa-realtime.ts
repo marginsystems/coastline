@@ -156,6 +156,7 @@ export interface OwaRealtimeClient {
   readonly rttMs: number;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
   sendState(state: readonly number[], paint: string, loadout?: string, vehicleKind?: VehicleKind): void;
+  sendContacts?(packet: import('./contact-frame.ts').ContactFrame): boolean;
   sendCheckpoint?(packet: import('./city-owner.ts').Checkpoint): boolean;
   sendEvent(event: OwaGameEvent): boolean;
   close(): void;
@@ -635,7 +636,7 @@ export function connectOwaRealtime(
       v: OWA_RT.version,
       ticket: session.ticket,
       world: OWA_RT.world,
-      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1', motion: '1', cityOwner: '1' },
+      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1', motion: '1', cityOwner: '1', contacts: '1' },
     });
   });
 
@@ -764,6 +765,7 @@ export function connectOwaRealtime(
         if (unackedSince === null) unackedSince = now;
       }
     },
+    sendContacts(packet) { return connected && ws.bufferedAmount < 65536 && send(packet); },
     sendCheckpoint(packet) { return connected && ws.bufferedAmount < 65536 && send(packet); },
     sendEvent(event) {
       if (!connected) return false;

@@ -1,3 +1,4 @@
+import { returnToTraffic } from '../sim/world/contact-return.ts';
 import { pushOutOfBlocks, type World } from '../sim/world/world.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { decodeCitizenSnapshot } from '../sim/world/citizen-sync.ts';
@@ -6,7 +7,7 @@ import { applyPoliceEvents } from '../sim/bounties.ts';
 import { createPursuitTactics, type PursuitTacticsState } from '../sim/world/pursuit-tactics.ts';
 import { strikeCar } from '../sim/car.ts';
 import type { CoastlineSim, SimEvent } from '../sim/game.ts';
-import { createPolice, POLICE, type Cop, type Crime, type PoliceEvent } from '../sim/world/police.ts';
+import { coastCruiser, createPolice, POLICE, type Cop, type Crime, type PoliceEvent } from '../sim/world/police.ts';
 import type { NetSession, RemoteActorView } from './net-session.ts';
 
 const SYNC = { maxShiftRate: 6, sweepStep: 0.1, maxShiftFrame: 0.4, maxUnits: 32, maxImpulse: 160, maxDisplacement: 12, maxEvents: 64 } as const;
@@ -213,7 +214,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'leas
         pending.length = contacts.length = 0;
         delete police.report;
         delete police.pedestrianHit;
-        Object.assign(police, createPolice(sim.world.malibu));
+        if (!net.lease) Object.assign(police, createPolice(sim.world.malibu));
       }
       return;
     }
@@ -277,7 +278,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'leas
       if (impact >= POLICE.hitFrom) strikeCar(c, length, ix / length, iz / length);
     }
     if (local) stepPoliceShift(sim.world.malibu, local, shift, dt);
-    const driver = local ? sampleDriver(left.driver, right.driver, t) : undefined;
+    const driver = local && !sim.citizenBridge.onContactFrame ? sampleDriver(left.driver, right.driver, t) : undefined;
     police.cops.length = 0;
     for (const id of units.keys()) if (!left.units.some((u) => u.id === id)) units.delete(id);
     for (const u of left.units) {
@@ -294,7 +295,20 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'leas
       cop.prevX = cop.x;
       cop.prevZ = cop.z;
       cop.prevYaw = cop.yaw;
-      Object.assign(cop, u, pose);
+      const coast = cop.returningPose;
+      if (coast && (cop.shoveTimer ?? 0) > 0) {
+        coastCruiser(cop, sim.world.malibu, dt);
+        coast.vx = Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip;
+        coast.vz = Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip;
+      } else if (!coast || !returnToTraffic(coast, cop, pose, dt)) {
+        cop.returningPose = undefined;
+        Object.assign(cop, u, pose);
+      }
+      if (cop.returningPose) {
+        const vx = coast?.vx ?? 0, vz = coast?.vz ?? 0;
+        cop.speed = vx * Math.sin(cop.yaw) + vz * Math.cos(cop.yaw);
+        cop.slip = vx * Math.cos(cop.yaw) - vz * Math.sin(cop.yaw);
+      }
       police.cops.push(cop);
     }
     const remoteView = (remote: RemoteActorView, hero?: DriverPose): RemoteActorView => {

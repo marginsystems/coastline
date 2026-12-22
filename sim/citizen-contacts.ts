@@ -54,6 +54,8 @@ export interface CitizenVehicleBridge {
   readonly colliders: CitizenVehicleCollider[];
   onImpact?: (impact: CitizenVehicleImpact) => void;
   roomParking?: boolean;
+  remoteDrivers?: Omit<FleetBody, 'id'>[];
+  onContactFrame?: (row: import('../net/contact-frame.ts').ContactRow) => void;
   onParkedContact?: (car: CitizenVehicleCollider, impact: CitizenVehicleImpact) => void;
   onSecondary?: (id: number, dvx: number, dvz: number, spin: number, dx: number, dz: number) => void;
   onWakeParked?: (citizenId: number, closingSpeed: number) => void;
@@ -141,14 +143,18 @@ export function resolveStreetContacts(
   skip?: (a: Vehicle, b: Vehicle) => boolean,
   groundAt?: (x: number, z: number) => number,
   responder?: (v: Vehicle) => boolean,
+  primaryId?: number,
+  responderKey?: (v: Vehicle) => [number, number] | undefined,
 ): void {
   const bodies = new Map<number, FleetBody>();
+  const connected = bridge?.onContactFrame && primaryId !== undefined ? new Map<number, number>() : undefined;
   const drivers = new Map<number, Vehicle>();
   const finish: (() => void)[] = [];
   for (const v of vehicles) {
     const c = v.car;
     const id = bodies.size;
     drivers.set(id, v);
+    if (connected && v.driverId === primaryId) connected.set(id, 1);
     const body: FleetBody = {
       id, kind: v.kind, inVehicle: true, bottom: v.air.y, x: c.x, z: c.z, yaw: c.yaw, vx: c.vx, vz: c.vz,
       speed: c.speed, yawRate: c.yawRate, shoveTimer: 0,
@@ -160,6 +166,8 @@ export function resolveStreetContacts(
     bodies.set(id, body);
     finish.push(() => {
       if (body.x === c.x && body.z === c.z && body.vx === c.vx && body.vz === c.vz) return;
+      const key = v.driverId !== primaryId && connected?.has(id) && responderKey?.(v);
+      if (key) bridge?.onContactFrame?.([key[0], key[1], body.x, body.z, body.yaw, body.vx, body.vz, body.yawRate]);
       c.x = body.x; c.z = body.z; c.vx = body.vx; c.vz = body.vz;
       c.yawRate = body.yawRate;
       c.speed = body.speed;
@@ -187,6 +195,9 @@ export function resolveStreetContacts(
       if (!strongest || !bridge) return;
       const dvx = body.vx - c.vx, dvz = body.vz - c.vz, px = body.x - c.x, pz = body.z - c.z;
       c.x = body.x; c.z = body.z; c.vx = body.vx; c.vz = body.vz; c.speed = body.speed;
+      if (connected?.has(body.id) && (M.hypot(dvx, dvz) > 0.01 || M.hypot(px, pz) > 0.001)) {
+        bridge.onContactFrame?.([c.parked ? 4 : 0, c.id, c.x, c.z, c.yaw, c.vx, c.vz, body.yawRate]);
+      }
       const hit = c.parked ? strongest : primary;
       if (hit && (c.parked || hit.closing >= CITIZEN_CONTACT.minImpulse || M.hypot(dx, dz) > CITIZEN_CONTACT.correction)) {
         const impact = {
@@ -215,8 +226,16 @@ export function resolveStreetContacts(
       }
     });
   }
-  resolveFleetContacts(bodies, undefined, 0, undefined, (a, b) => {
+  const remoteStart = bodies.size;
+  if (connected) for (const car of bridge?.remoteDrivers ?? []) {
+    bodies.set(bodies.size, { ...car, id: bodies.size, fixed: true });
+  }
+  resolveFleetContacts(bodies, undefined, 0, connected, (a, b) => {
     const va = drivers.get(a.id), vb = drivers.get(b.id);
+    if (a.id >= remoteStart || b.id >= remoteStart) {
+      const local = a.id >= remoteStart ? b : a;
+      return !connected?.has(local.id) || drivers.get(local.id)?.driverId === primaryId;
+    }
     return va && vb ? skip?.(va, vb) ?? false : false;
   });
   for (const write of finish) write();

@@ -204,3 +204,24 @@ test('declined wakes, room parking and local responders each report the impact o
     assert.equal(colliders.length, 1);
   }
 });
+
+test('only the local driver chain publishes solved cruisers, ambulances, moving and parked cars', () => {
+  const world = createWorld();
+  const vehicles = spawnVehicles((['coupe', 'cruiser', 'ambulance'] as const).map((kind, i) =>
+    ({ kind, x: 0, z: i * 4, yaw: 0, paint: 'silver' as const })), world);
+  const [hero, police] = vehicles;
+  assert.ok(hero && police);
+  for (const v of vehicles) v.air.y = 0;
+  hero.driverId = 1;
+  hero.car.speed = hero.car.vz = 25;
+  const colliders = [12.5, 16.5, 100, 102].map((z, id) => ({
+    id, x: 0, z, yaw: 0, vx: 0, vz: 0, speed: 0, parked: id === 1, wrecked: false,
+  }));
+  const rows: number[][] = [];
+  resolveStreetContacts(vehicles, { colliders, roomParking: true, onContactFrame: row => rows.push(row) },
+    undefined, undefined, undefined, v => v !== hero, 1, v => v === police ? [2, 7] : [3, 0]);
+  assert.deepEqual(rows.map(row => row[0]), [2, 3, 0, 4]);
+  assert.ok(rows.every(row => (row[6] ?? 0) > 0));
+  assert.ok(hero.car.vz < 25);
+  assert.equal(colliders[2]?.z, 100);
+});

@@ -285,3 +285,20 @@ test('three jittered observers see the same mixed pileup at 18 FPS and 250 ms RT
     assert.ok(observers.every(o => o.wake > 0 && o.wake === observers[0]?.wake && !o.city.stats.underruns));
   }
 });
+
+test('idle delta frames hold a parked-in-traffic car until the impact interval', () => {
+  const playback = createWorldPlayback();
+  const still = row(1, 0);
+  still[5] = still[13] = 0;
+  let observed = 0;
+  for (let tick = 0; tick <= 12; tick++) {
+    const list = tick === 0 ? [still] : tick < 6 ? [] : [row(1, (tick - 5) / 2)];
+    playback.push({ tick, simMs: tick * 50, minute: 100, keyframe: tick === 0, list }, tick * 50 + 125);
+    playback.advance(tick * 50 + 125, () => {});
+    if (playback.stats.cursor > 100 && playback.stats.cursor <= 250) {
+      assert.equal(playback.pose(1, fallback).z, 0);
+      observed++;
+    }
+  }
+  assert.ok(observed > 0 && playback.pose(1, fallback).z > 0);
+});

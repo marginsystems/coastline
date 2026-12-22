@@ -1,3 +1,5 @@
+import { contactSender } from '../net/contact-frame.ts';
+import { resumeCity } from '../net/city-seed.ts';
 import { cityRows, createCitySender } from '../net/city-owner.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
@@ -192,9 +194,14 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     hideCaptionAt = latestElapsed + LIVING_CITY_AUDIO.captionDuration;
   }
 
+  const impacts = contactSender();
   const syncBridgeColliders = (): void => {
     if (!sim) return;
-    if (net.state !== 'online' || net.lease) sim.citizenBridge.roomParking = false;
+    if (net.state !== 'online' || net.lease) {
+      sim.citizenBridge.roomParking = false;
+      sim.citizenBridge.onContactFrame = undefined;
+      impacts.clear();
+    }
     activity.collectColliders(sim.citizenBridge.colliders);
   };
 
@@ -214,10 +221,10 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           st: report.stressHit,
           ag: report.aggressionHit,
           dmg: report.damage,
-          hit: report.hit, px: report.px, pz: report.pz,
-          ivx: report.ivx,
-          ivz: report.ivz,
-          iyr: report.iyr,
+          hit: sim.citizenBridge.onContactFrame ? undefined : report.hit, px: report.px, pz: report.pz,
+          ivx: sim.citizenBridge.onContactFrame ? undefined : report.ivx,
+          ivz: sim.citizenBridge.onContactFrame ? undefined : report.ivz,
+          iyr: sim.citizenBridge.onContactFrame ? undefined : report.iyr,
         });
       }
     };
@@ -264,7 +271,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       owned = true;
       releasing = false;
       activity.setOnline(false);
-      if (sim) sim.citizenBridge.roomParking = false;
+      if (packet.seed) resumeCity(activity.sim, openWorld.world, openWorld.activity.cars, sim?.police, packet.seed,
+        packet.minute, row => sim?.street?.resumeParking(row), impacts.pending(packet.contactAck ?? 0, performance.now()));
+      syncBridgeColliders();
       return;
     }
     if (owned) releasing = true;
@@ -275,7 +284,10 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     owned = false;
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
-    if (sim) sim.citizenBridge.roomParking = packet.displaced !== undefined;
+    if (sim) {
+      sim.citizenBridge.roomParking = packet.displaced !== undefined;
+      sim.citizenBridge.onContactFrame = packet.localContacts ? impacts.record : undefined;
+    }
     activity.applyServerSnapshot(packet.minute, packet.list, latestElapsed, packet.simMs, packet.displaced, packet.acceptedHits);
     syncBridgeColliders();
     if (packet.doors && onServerDoor) {
@@ -317,7 +329,14 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         halfLength: shape?.halfLength ?? (frame.isDriving ? 2.4 : 0.75),
         halfWidth: shape?.halfWidth, radius: shape?.halfWidth ?? (frame.isDriving ? 1.15 : 0.75),
       });
+      const bridge = sim?.citizenBridge;
+      if (bridge) bridge.remoteDrivers = bridge.onContactFrame ? [] : undefined;
       for (const remote of frame.remotes) {
+        const p = remote.player;
+        if (remote.driving && p.alive) bridge?.remoteDrivers?.push({
+          kind: remote.vehicleKind ?? 'coupe', inVehicle: true, x: p.x, z: p.z, bottom: p.y, yaw: p.yaw,
+          vx: p.vx, vz: p.vz, speed: remote.speed, yawRate: 0, shoveTimer: 0,
+        });
         obstacles.push({ x: remote.player.x, z: remote.player.z, radius: remote.driving ? 1.15 : 0.75 });
       }
       for (const car of openWorld.activity.trafficCars) {
@@ -341,7 +360,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         () => cityRows(activity.sim, openWorld.activity.cars, sim?.police, sim?.street?.promotedParked),
         packet => !!net.sendCheckpoint?.(packet));
       if (isOnline) {
+        if (sim?.citizenBridge.onContactFrame) impacts.flush(performance.now(), packet => !!net.sendContacts?.(packet));
         for (const imp of activity.drainPendingImpulses()) {
+          if (sim?.citizenBridge.onContactFrame) continue;
           net.sendEvent({
             k: 'cit', id: imp.citizenId, d: 0, st: 0, ag: 0, dmg: 0,
             hit: imp.hit, px: imp.px, pz: imp.pz, ivx: imp.ivx, ivz: imp.ivz, iyr: imp.iyr,

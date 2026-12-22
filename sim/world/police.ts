@@ -41,6 +41,7 @@ export interface Cop {
   slip: number;
   yawRate?: number;
   shoveTimer?: number;
+  returningPose?: import('./contact-return.ts').ContactReturn;
   steer?: number;
   braking?: boolean;
   mode: CopMode;
@@ -70,6 +71,7 @@ export interface Heat {
 
 export interface Police {
   pedestrianHit?: readonly [number, number, number, number, number];
+  localContacts?: boolean;
   report?: (crime: Crime) => void;
   readonly cops: Cop[];
   readonly heat: Heat;
@@ -205,6 +207,18 @@ function makeCop(police: Police, road: Road, s: number, dir: 1 | -1): Cop {
   };
   patrolPose(cop);
   snapPrevious(cop);
+  return cop;
+}
+
+export function restoreCruiser(police: Police, world: World, id: number, x: number, z: number, dir: number) {
+  const existing = police.cops.find(c => c.id === id);
+  if (existing) return existing;
+  if (id <= 0 || id > 1000000 || police.cops.length >= world.map.patrols.length + 32) return;
+  const hit = nearestRoadTo(world, x, z);
+  if (!hit) return;
+  const cop = { ...makeCop(police, hit.road, roadSample(hit.road, hit.index).s, dir === -1 ? -1 : 1), id };
+  police.cops.push(cop);
+  police.nextId = Math.max(police.nextId, id + 1);
   return cop;
 }
 
@@ -430,6 +444,19 @@ function sampleAheadRoad(world: World, car: CarState): AheadRoadPoint | null {
   };
 }
 
+export function coastCruiser(cop: Cop, world: World, dt: number) {
+  cop.shoveTimer = Math.max(0, (cop.shoveTimer ?? 0) - dt);
+  const coast = Math.exp(-1.75 * dt);
+  const yr = (cop.yawRate ?? 0) * Math.exp(-2.1 * dt);
+  cop.yawRate = yr;
+  cop.yaw = wrapAngle(cop.yaw + yr * dt);
+  cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+  cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+  cop.speed *= coast;
+  cop.slip *= coast;
+  pushCopOutOfBlocks(cop, world);
+}
+
 export function stepPolice(
   police: Police,
   world: World,
@@ -505,16 +532,7 @@ export function stepPolice(
       continue;
     }
     if ((cop.shoveTimer ?? 0) > 0) {
-      cop.shoveTimer = Math.max(0, (cop.shoveTimer ?? 0) - dt);
-      const coast = Math.exp(-1.75 * dt);
-      const yr = (cop.yawRate ?? 0) * Math.exp(-2.1 * dt);
-      cop.yawRate = yr;
-      cop.yaw = wrapAngle(cop.yaw + yr * dt);
-      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
-      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
-      cop.speed *= coast;
-      cop.slip *= coast;
-      pushCopOutOfBlocks(cop, world);
+      coastCruiser(cop, world, dt);
     } else if (cop.mode === 'patrol') stepPatrol(cop, world, dt, users);
     else if (cop.mode === 'returning') {
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
@@ -563,7 +581,7 @@ export function stepPolice(
       const grip = cop.structure.wheels.reduce((factor, w) => factor * (0.55 + 0.45 * w.pressure), 1);
       cop.speed *= Math.exp(-dt * (1 - grip) * 2);
     }
-    if (onFoot || bottom >= VEHICLES.cruiser.height) continue;
+    if (police.localContacts || onFoot || bottom >= VEHICLES.cruiser.height) continue;
     const impact = touchPlayer(cop, car, world);
     if (impact < POLICE.hitFrom || cop.hitCooldown > 0) continue;
     cop.hitCooldown = POLICE.hitCooldownSeconds;

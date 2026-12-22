@@ -43,6 +43,9 @@ export function parkingKey(id: number): number {
 }
 
 export interface OwaCitizensPacket {
+  readonly localContacts?: boolean;
+  readonly seed?: number[][];
+  readonly contactAck?: number;
   readonly lease?: number;
   readonly contactVersion?: number;
   readonly acceptedHits?: readonly (readonly [number, number])[];
@@ -205,6 +208,9 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
     if (Array.isArray(entry) && validId(entry[0]) && validId(entry[1])) acceptedHits.push([entry[0], entry[1]]);
   }
   return {
+    ...(raw['localContacts'] === true ? { localContacts: true } : {}),
+    ...(validId(raw['contactAck']) ? { contactAck: raw['contactAck'] } : {}),
+    ...(Array.isArray(raw['seed']) && raw['seed'].every(row => Array.isArray(row) && row.every(Number.isFinite)) ? { seed: raw['seed'] } : {}),
     ...(validId(raw['lease']) && raw['lease'] > 0 ? { lease: raw['lease'] } : {}),
     ...(raw['contactVersion'] === 1 ? { contactVersion: 1 } : {}),
     ...(acceptedHits.length ? { acceptedHits } : {}),
