@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import type { CitizenDog } from './citizen-dogs.ts';
-import type { DogBreed } from './dog-mesh.ts';
+import { DOG_BREEDS, type DogBreed } from './dog-mesh.ts';
 import { buildDogView, DOG_VIEW, leashPoint, leashSag } from './dog-view.ts';
 
 const dog = (owner: number, breed: DogBreed, x = 0.6): CitizenDog => ({
@@ -66,5 +66,19 @@ test('warming the view compiles one sample and leaves nothing on screen', async 
   view.finish(0);
   assert.equal(prepared.length, 1);
   assert.equal(shown(view.group).length, 0);
+  view.dispose();
+});
+
+test('a dog met while the view is still warming is on screen', async () => {
+  let finish = (): void => undefined;
+  const view = buildDogView(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const warming = view.warm();
+  view.begin(camera);
+  DOG_BREEDS.forEach((breed, i) => view.add({ x: 0, y: 0, z: 0, yaw: 0, dog: dog(i, breed) }, 5, 90));
+  view.finish(1);
+  assert.equal(shown(view.group).length, DOG_BREEDS.length);
+  finish();
+  await warming;
+  assert.equal(shown(view.group).length, DOG_BREEDS.length);
   view.dispose();
 });

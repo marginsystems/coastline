@@ -113,6 +113,11 @@ export function buildDogView(prepare?: (object: THREE.Object3D) => Promise<void>
   const frustum = new THREE.Frustum(), matrix = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 1.2);
   const hand = new THREE.Vector3(), collar = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
+  const build = (breed: DogBreed): DogRig => {
+    let geometry = geometries.get(breed);
+    if (!geometry) geometries.set(breed, geometry = dogGeometry(breed));
+    return createDogRig(breed, geometry, coat ??= createFurMaterial());
+  };
   const borrow = (breed: DogBreed, owner: number): DogRig => {
     const free = pool.find((entry) => !entry.used && entry.breed === breed && entry.owner === owner) ?? pool.find((entry) => !entry.used && entry.breed === breed);
     if (free) {
@@ -120,9 +125,7 @@ export function buildDogView(prepare?: (object: THREE.Object3D) => Promise<void>
       free.owner = owner;
       return free.rig;
     }
-    let geometry = geometries.get(breed);
-    if (!geometry) geometries.set(breed, geometry = dogGeometry(breed));
-    const rig = createDogRig(breed, geometry, coat ??= createFurMaterial());
+    const rig = build(breed);
     pool.push({ breed, rig, used: true, owner });
     group.add(rig.mesh);
     return rig;
@@ -135,13 +138,12 @@ export function buildDogView(prepare?: (object: THREE.Object3D) => Promise<void>
       const samples = new THREE.Group(), leash = createLeashes(1);
       leash.string(hand.set(0, 1, 0), collar.set(1, 0.5, 0), 0);
       leash.finish();
-      const rigs = DOG_BREEDS.map((breed) => borrow(breed, -1));
+      for (const breed of DOG_BREEDS) borrow(breed, -1);
       for (const entry of pool) entry.used = false;
-      const [first] = rigs;
-      if (first) samples.add(first.mesh);
-      samples.add(leash.mesh);
+      const sample = build(DOG_BREEDS[0]);
+      samples.add(sample.mesh, leash.mesh);
       await prepare(samples);
-      if (first) group.add(first.mesh);
+      sample.dispose();
       leash.dispose();
     },
     begin(camera: THREE.Camera) {

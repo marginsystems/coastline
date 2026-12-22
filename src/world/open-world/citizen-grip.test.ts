@@ -61,6 +61,25 @@ test('a coffee stays upright in the hand and arms do not fold around it', () => 
   crowd.dispose();
 });
 
+test('a fallen citizen never holds a prop the way the last person on the same rig did', () => {
+  const { crowd, pose, find, actor } = scene('cane');
+  pose(0.2, 1);
+  const next = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: true, look: { ...look, accessory: 'coffee' as const }, accessory: 'coffee' as const };
+  const draw = (fallen: number): void => {
+    actor.pose(next, 22, 'street', 1, 0, fallen, 3, 1);
+    actor.root.updateMatrixWorld(true);
+  };
+  draw(0.8);
+  const coffee = find('Citizen coffee');
+  assert.equal(coffee.visible, false);
+  draw(0);
+  assert.equal(coffee.visible, true);
+  draw(0.8);
+  assert.equal(coffee.visible, true);
+  assert.ok(coffee.getWorldPosition(new THREE.Vector3()).distanceTo(find('DEF-handR').getWorldPosition(new THREE.Vector3())) < 0.12);
+  crowd.dispose();
+});
+
 test('one accessory shows at a time and a reused rig drops the old one', () => {
   const { crowd, pose, find, actor } = scene('cap');
   pose(0, 0);
