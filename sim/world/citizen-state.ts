@@ -6,6 +6,7 @@ import {
 } from './citizens.ts';
 import { townCrossings, type Crossing } from './town.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
+import type { TurnState } from './citizen-turn.ts';
 import type { World } from './world.ts';
 
 export const CITIZEN_SIM = {
@@ -80,6 +81,7 @@ export interface MaterializedCitizen {
   panicDirX: number;
   panicDirZ: number;
   panicDisplaced: boolean;
+  turn?: TurnState;
 }
 
 export type CitizenSimEvent =

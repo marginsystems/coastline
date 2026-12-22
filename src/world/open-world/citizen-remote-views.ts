@@ -6,7 +6,7 @@ import {
   type RemoteInterpSample,
   type RemoteInterpTrack,
 } from '../../../net/remote-interp.ts';
-import { clamp, dampAngle } from '../../../sim/math.ts';
+import { clamp } from '../../../sim/math.ts';
 import {
   CITIZEN_DRIVE, applyCitizenImpulseToBody, pushVehicleFromWorldBlocks,
   reconcilePredictiveCitizenVehicle,
@@ -21,6 +21,7 @@ import { moodTagOf, type CitizenMoodTag } from '../../../sim/world/citizen-mood.
 import { CITIZEN_PANIC, computeFleeDirection } from '../../../sim/world/citizen-panic.ts';
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import { phaseActivityLabel, type DecodedCitizenSnap } from '../../../sim/world/citizen-sync.ts';
+import { CITIZEN_TURN, faceMovement, steerToward, type TurnState } from '../../../sim/world/citizen-turn.ts';
 import { CITIZENS, type CitizenPhaseKind, type CitizenRegistry } from '../../../sim/world/citizens.ts';
 import {
   nearestSidewalkPoint,
@@ -70,6 +71,7 @@ export interface RemoteCitizenRender {
   panicStressBonus: number;
   panicAggressionBonus: number;
   lastSeenElapsed: number;
+  turn?: TurnState;
 }
 
 export interface EvictedCitizenDriver {
@@ -89,6 +91,7 @@ export interface EvictedCitizenDriver {
   sidewalkTx: number;
   sidewalkTz: number;
   reachedSidewalk: boolean;
+  turn?: TurnState;
 }
 
 export interface EvictedDriverConfig {
@@ -255,7 +258,7 @@ export function stepEvictedCitizenDrivers(
       const moved = Math.hypot(nx - ev.x, nz - ev.z);
       ev.x = nx;
       ev.z = nz;
-      ev.yaw = dampAngle(ev.yaw, Math.atan2(ev.panicDirX, ev.panicDirZ), 12, dt);
+      steerToward(ev, Math.atan2(ev.panicDirX, ev.panicDirZ), CITIZEN_TURN.panicRate, dt);
       ev.stride += moved;
       ev.walking = moved > 1e-3;
     } else if (ev.age > cfg.pauseSeconds && (ev.age < cfg.walkSeconds || !ev.reachedSidewalk)) {
@@ -298,7 +301,7 @@ export function stepEvictedCitizenDrivers(
       ev.x = nx;
       ev.z = nz;
       if (moved > 1e-3) {
-        ev.yaw = dampAngle(ev.yaw, Math.atan2(mdx, mdz), 10, dt);
+        faceMovement(ev, mdx, mdz, dt);
         ev.stride += moved;
       }
       ev.walking = !yielded && moved > 1e-3;
@@ -549,7 +552,7 @@ export function stepRemoteCitizenRenders(
       r.vz = r.panicDirZ * fleeSpeed;
       r.renderSpeed = fleeSpeed;
       r.walking = true;
-      r.yaw = dampAngle(r.yaw, Math.atan2(r.panicDirX, r.panicDirZ), 12, dt);
+      steerToward(r, Math.atan2(r.panicDirX, r.panicDirZ), CITIZEN_TURN.panicRate, dt);
       r.stride += fleeSpeed * dt;
       if (r.panicSeconds <= 0) r.activityLabel = phaseActivityLabel(r.phase);
       continue;
@@ -598,7 +601,7 @@ export function stepRemoteCitizenRenders(
         r.vz = (toZ / rem) * returnSpeed;
         r.renderSpeed = returnSpeed;
         r.walking = true;
-        r.yaw = dampAngle(r.yaw, Math.atan2(toX, toZ), 10, dt);
+        faceMovement(r, toX, toZ, dt);
         r.stride += step;
         continue;
       }

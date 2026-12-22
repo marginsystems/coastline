@@ -1,5 +1,5 @@
 import { M } from '../dmath.ts';
-import { clamp, dampAngle, lerp } from '../math.ts';
+import { clamp, lerp, wrapAngle } from '../math.ts';
 import {
   createCitizenMemory,
   moodBehaviorOf,
@@ -8,6 +8,7 @@ import {
 } from './citizen-mood.ts';
 import { headingToPoint } from './citizen-steps.ts';
 import { phaseActivityLabel } from './citizen-sync.ts';
+import { CITIZEN_TURN, faceMovement, keepsWalking, steerToward, trailingSpeed, turnState } from './citizen-turn.ts';
 import { CITIZENS } from './citizens.ts';
 import type { CitizenSim, MaterializedCitizen } from './citizen-state.ts';
 import {
@@ -159,7 +160,7 @@ export function stepPanickingCitizen(
   agent.vz = dt > 0 ? actualDz / dt : 0;
   agent.walking = moved > 1e-3;
   agent.stride += moved;
-  agent.yaw = dampAngle(agent.yaw, M.atan2(agent.panicDirX, agent.panicDirZ), 12, dt);
+  steerToward(agent, M.atan2(agent.panicDirX, agent.panicDirZ), CITIZEN_TURN.panicRate, dt);
   if (agent.panicSeconds <= 0) {
     agent.activityLabel = phaseActivityLabel(agent.phase);
   }
@@ -173,7 +174,7 @@ function solidPush(world: World, x: number, z: number, radius: number): { readon
   return { push, pinched: opposite !== null && opposite.nx * push.nx + opposite.nz * push.nz < 0 };
 }
 
-function wallPush(world: World, agent: MaterializedCitizen, x: number, z: number): Push | null {
+function wallPush(world: World, agent: { readonly x: number; readonly z: number }, x: number, z: number): Push | null {
   const body = solidPush(world, x, z, CITIZEN_PANIC.blockRadius);
   if (!body?.pinched) return body?.push ?? null;
   const embedded = pushOutOfBlocks(world, agent.x, agent.z, 0, 0, CITIZEN_PANIC.blockHeight) !== null;
@@ -279,10 +280,48 @@ export function stepWalkTowardEndpoint(
       agent.panicDisplaced = false;
     }
   }
-  if (moved > 1e-3) {
-    targetYaw = M.atan2(movedDx, movedDz);
+  if (moved > 1e-3) faceMovement(agent, movedDx, movedDz, dt);
+  else steerToward(agent, targetYaw, CITIZEN_TURN.walkRate, dt);
+}
+
+function stepAroundWalls(world: World, agent: MaterializedCitizen, goal: number, stride: number): { readonly x: number; readonly z: number } {
+  const turn = turnState(agent), detour = turn.detour ??= { side: 0, bend: 0, goal, look: 0, wait: 0 };
+  const at = (bend: number, side: number): { readonly x: number; readonly z: number } => ({
+    x: agent.x + M.sin(goal + side * bend) * stride, z: agent.z + M.cos(goal + side * bend) * stride,
+  });
+  const free = (bend: number, side: number): boolean => { const p = at(bend, side); return !wallPush(world, agent, p.x, p.z); };
+  detour.bend = Math.max(0, detour.bend - detour.side * wrapAngle(goal - detour.goal));
+  detour.goal = goal;
+  if (detour.wait > 0) {
+    detour.wait--;
+    return { x: agent.x, z: agent.z };
   }
-  agent.yaw = dampAngle(agent.yaw, targetYaw, 10, dt);
+  let bend = detour.bend, open = free(bend, detour.side);
+  if (open) {
+    detour.look = (detour.look + 1) % CITIZEN_TURN.lookTicks;
+    while (bend > 0 && detour.look === 0) {
+      const back = Math.max(0, bend - CITIZEN_TURN.lookStep), p = at(back, detour.side);
+      if (pushOutOfBlocks(world, p.x, p.z, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight)) break;
+      bend = back;
+    }
+  } else {
+    for (let i = 0; i < CITIZEN_TURN.looks && !open; i++) {
+      bend += CITIZEN_TURN.lookStep;
+      if (!detour.side && free(bend, -1)) detour.side = -1;
+      open = free(bend, detour.side || 1);
+    }
+    detour.side ||= 1;
+  }
+  if (open) {
+    if (bend === 0) detour.side = 0;
+    detour.bend = bend;
+    return at(bend, detour.side);
+  }
+  detour.bend = 0;
+  const push = wallPush(world, agent, agent.x, agent.z);
+  if (!push || M.hypot(push.x, push.z) < 1e-4) detour.wait = CITIZEN_TURN.boxedTicks;
+  const out = push ? Math.min(1, stride * CITIZEN_TURN.shoulder / Math.max(1e-6, M.hypot(push.x, push.z) + 0.02)) : 0;
+  return push ? { x: agent.x + (push.x + push.nx * 0.02) * out, z: agent.z + (push.z + push.nz * 0.02) * out } : { x: agent.x, z: agent.z };
 }
 
 export function stepLeisureStroll(
@@ -294,25 +333,15 @@ export function stepLeisureStroll(
   vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
   obstacles: readonly WalkerCircleObstacle[] = [],
 ): void {
-  const toX = sample.x - agent.x;
-  const toZ = sample.z - agent.z;
+  const near = M.hypot(sample.x - agent.x, sample.z - agent.z) < CITIZEN_TURN.nearMetres;
+  const nudge = near ? wallPush(world, sample, sample.x, sample.z) : null;
+  const goalX = sample.x + (nudge ? nudge.x + nudge.nx * 0.02 : 0), goalZ = sample.z + (nudge ? nudge.z + nudge.nz * 0.02 : 0);
+  const toX = goalX - agent.x, toZ = goalZ - agent.z;
   const rem = M.hypot(toX, toZ);
-  const step = walkSpeed * dt;
-  let nx = sample.x;
-  let nz = sample.z;
-  let desiredWalk = sample.walking;
-  let targetYaw = sample.yaw;
-
-  if (agent.panicDisplaced || rem > step * 2.5) {
-    if (rem <= step) {
-      agent.panicDisplaced = false;
-    } else {
-      nx = agent.x + (toX / rem) * step;
-      nz = agent.z + (toZ / rem) * step;
-      desiredWalk = true;
-      targetYaw = headingToPoint(agent.x, agent.z, sample.x, sample.z, agent.yaw);
-    }
-  }
+  if (agent.panicDisplaced && rem <= CITIZEN_TURN.trailMetres) agent.panicDisplaced = false;
+  const goal = rem > 1e-3 ? M.atan2(toX, toZ) : agent.yaw;
+  const bent = agent.turn?.detour?.side ? walkSpeed : trailingSpeed(rem, walkSpeed, wrapAngle(goal - agent.yaw));
+  let { x: nx, z: nz } = stepAroundWalls(world, agent, goal, Math.min(rem, bent * dt));
 
   let yielded = false;
   if (vehicleBoxes.length > 0 || obstacles.length > 0) {
@@ -322,24 +351,16 @@ export function stepLeisureStroll(
     yielded = avoided.yielded;
   }
 
-  const push = wallPush(world, agent, nx, nz);
-  if (push) {
-    nx += push.x + push.nx * 0.02;
-    nz += push.z + push.nz * 0.02;
-  }
-
-  const dx = nx - agent.x;
-  const dz = nz - agent.z;
+  const dx = nx - agent.x, dz = nz - agent.z;
   const moved = M.hypot(dx, dz);
+  const stirring = !yielded && moved > walkSpeed * CITIZEN_TURN.walkingShare * dt;
+  const travelled = stirring ? moved * faceMovement(agent, dx, dz, dt) : 0;
+  if (!stirring) steerToward(agent, agent.yaw, CITIZEN_TURN.walkRate, dt);
   agent.x = nx;
   agent.z = nz;
   agent.vx = dt > 0 ? dx / dt : 0;
   agent.vz = dt > 0 ? dz / dt : 0;
-  agent.walking = !yielded && desiredWalk && moved > 1e-3;
-  agent.speed = agent.walking && dt > 0 ? moved / dt : 0;
-  if (moved > 1e-3) {
-    agent.stride += moved;
-    if (agent.panicDisplaced || rem > step * 2.5) targetYaw = M.atan2(dx, dz);
-  }
-  agent.yaw = dampAngle(agent.yaw, targetYaw, 9, dt);
+  agent.walking = keepsWalking(agent, dt > 0 ? travelled / dt : 0, walkSpeed, dt);
+  agent.speed = agent.walking && dt > 0 ? travelled / dt : 0;
+  agent.stride += travelled;
 }
