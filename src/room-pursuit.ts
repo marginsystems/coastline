@@ -139,6 +139,7 @@ export function readPursuit(raw: unknown) {
   return {
     sequence,
     units,
+    stateSequence: typeof raw.stateSequence === 'number' && Number.isSafeInteger(raw.stateSequence) ? raw.stateSequence : undefined,
     driver: readDriver(raw.driver),
     resolved: Array.isArray(raw.resolvedVelocity) && raw.resolvedVelocity.length === 2 &&
       raw.resolvedVelocity.every(Number.isFinite) ? raw.resolvedVelocity as [number, number] : undefined,
@@ -163,12 +164,13 @@ export function readPursuit(raw: unknown) {
   };
 }
 
-export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'state' | 'onCitizens' | 'sendEvent' | 'city'>) {
+export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'lease' | 'state' | 'onCitizens' | 'sendEvent' | 'city'>) {
   const police = sim.police;
   const units = new Map<number, Cop>();
   type Frame = NonNullable<ReturnType<typeof readPursuit>> & { traffic: Map<number, ContactPose> };
   const playback = createContactPlayback<Frame>();
   const shift: { vehicle: Driven | null; x: number; z: number } = { vehicle: null, x: 0, z: 0 };
+  let lastShiftState: number | undefined;
   const contacts: { sequence: number; vehicle: CoastlineSim['vehicles'][number]; frame: Frame }[] = [];
   let current: Frame | undefined;
   let sequence = -1;
@@ -200,7 +202,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
     }
   });
   return (dt: number, driven: CoastlineSim['vehicles'][number] | null, events: SimEvent[]) => {
-    if (net.state !== 'online' || sim.mode !== 'freeroam') {
+    if (net.lease || net.state !== 'online' || sim.mode !== 'freeroam') {
       shift.x = shift.z = 0;
       if (sequence >= 0) {
         current = undefined;
@@ -248,6 +250,7 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
     const mode = sim.primaryHuman().player.mode;
     const local = mode.kind === 'driving' && mode.vehicleId === driven?.id ? driven : null;
     if (shift.vehicle !== local) {
+      lastShiftState = undefined;
       shift.vehicle = local;
       shift.x = shift.z = 0;
     }
@@ -256,8 +259,14 @@ export function createRoomPursuit(sim: CoastlineSim, net: Pick<NetSession, 'stat
       if (!hit || hit.vehicle !== local) continue;
       const [dx, dz, ix, iz, impact] = hit.frame.impulse;
       const c = local.car;
-      shift.x += dx;
-      shift.z += dz;
+      const lengthSq = dx * dx + dz * dz;
+      const repeat = hit.frame.stateSequence !== undefined && lastShiftState === hit.frame.stateSequence;
+      if (lengthSq > 0 && !repeat) {
+        const outstanding = Math.max(0, Math.min(1, (shift.x * dx + shift.z * dz) / lengthSq));
+        shift.x += dx * (1 - outstanding);
+        shift.z += dz * (1 - outstanding);
+        lastShiftState = hit.frame.stateSequence;
+      }
       const scale = Math.min(1, SYNC.maxDisplacement / (Math.hypot(shift.x, shift.z) || 1));
       shift.x *= scale; shift.z *= scale;
       const length = Math.hypot(ix, iz);

@@ -1,3 +1,4 @@
+import { dampDamagedCar } from '../../../sim/world/citizen-drive.ts';
 import { createParkingMotion, stepParkingPlayback } from './parking-playback.ts';
 import type { ParkingPose, HitReceipt, OwaCitizensPacket } from '../../../net/citizen-wire.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
@@ -291,43 +292,14 @@ export function buildCitizenActivity(
     impact?: CitizenVehicleImpact,
   ): CitizenInterruptReport | null => {
     const hasImpulse = impact !== undefined && (impact.npcDvx !== 0 || impact.npcDvz !== 0 || impact.npcDyawRate !== 0 || impact.pushX !== 0 || impact.pushZ !== 0);
-    let queuedImp: PendingCitizenImpulse | undefined;
-    if (impact && hasImpulse) {
-      if (online) {
-        applyRemoteCitizenVehicleImpulse(remotes, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
-        queuedImp = queueCitizenImpulse(pendingImpulses, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, ++hitId, impact.pushX, impact.pushZ);
-        const remote = remotes.get(citizenId);
-        if (remote) remote.pendingHit = hitId;
-      } else {
-        applyCitizenVehicleImpulse(sim, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
-      }
-      const rig = vehicleRigs.get(citizenId);
-      const yaw = online ? remotes.get(citizenId)?.yaw : sim.active.get(citizenId)?.yaw;
-      if (rig && yaw !== undefined && impact.forceB > 0) {
-        dentCitizenVehicleRig(rig, yaw, impact.forceB, impact.hitNx, impact.hitNz, impact.bias);
-      }
-    }
-    if (closingSpeed < 1.5 || bumpCooldowns.has(citizenId)) {
-      if (queuedImp && !impulseCooldowns.has(citizenId)) {
-        pendingImpulses.delete(citizenId);
-        impulseCooldowns.set(citizenId, 0.05);
-        return {
-          citizenId, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0,
-          ...queuedImp,
-        };
-      }
-      return null;
-    }
-    bumpCooldowns.set(citizenId, CITIZEN_VIEW.bumpCooldownSeconds);
-    if (queuedImp) {
-      pendingImpulses.delete(citizenId);
-      impulseCooldowns.set(citizenId, 0.05);
-    }
     const delayMinutes = Math.min(45, Math.round(6 + closingSpeed * 0.9));
     const stressHit = Math.min(35, Math.round(8 + closingSpeed * 0.8));
     const aggressionHit = Math.min(40, Math.round(10 + closingSpeed * 0.95));
-    const damage = computeCitizenCrashDamage(closingSpeed);
-    if (!online) {
+    const report = closingSpeed >= 1.5 && !bumpCooldowns.has(citizenId);
+    const damage = report ? computeCitizenCrashDamage(closingSpeed) : 0;
+    const target = online && damage ? remotes.get(citizenId) : undefined;
+    if (target) { dampDamagedCar(target); dampDamagedCar(target.vehicle); }
+    if (!online && report) {
       if (damage > 0) {
         const res = damageCitizenVehicle(sim, citizenId, damage, totalMinutes, { delayMinutes, stressHit, aggressionHit });
         if (res?.destroyed) {
@@ -344,6 +316,38 @@ export function buildCitizenActivity(
           active.vx *= 0.35; active.vz *= 0.35; active.speed *= 0.35; active.braking = true;
         }
       }
+    }
+    let queuedImp: PendingCitizenImpulse | undefined;
+    if (impact && hasImpulse) {
+      if (online) {
+        applyRemoteCitizenVehicleImpulse(remotes, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
+        queuedImp = queueCitizenImpulse(pendingImpulses, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, ++hitId, impact.pushX, impact.pushZ);
+        const remote = remotes.get(citizenId);
+        if (remote) remote.pendingHit = hitId;
+      } else {
+        applyCitizenVehicleImpulse(sim, citizenId, impact.npcDvx, impact.npcDvz, impact.npcDyawRate, impact.pushX, impact.pushZ);
+      }
+      const rig = vehicleRigs.get(citizenId);
+      const yaw = online ? remotes.get(citizenId)?.yaw : sim.active.get(citizenId)?.yaw;
+      if (rig && yaw !== undefined && impact.forceB > 0) {
+        dentCitizenVehicleRig(rig, yaw, impact.forceB, impact.hitNx, impact.hitNz, impact.bias);
+      }
+    }
+    if (!report) {
+      if (queuedImp && !impulseCooldowns.has(citizenId)) {
+        pendingImpulses.delete(citizenId);
+        impulseCooldowns.set(citizenId, 0.05);
+        return {
+          citizenId, delayMinutes: 0, stressHit: 0, aggressionHit: 0, damage: 0,
+          ...queuedImp,
+        };
+      }
+      return null;
+    }
+    bumpCooldowns.set(citizenId, CITIZEN_VIEW.bumpCooldownSeconds);
+    if (queuedImp) {
+      pendingImpulses.delete(citizenId);
+      impulseCooldowns.set(citizenId, 0.05);
     }
     return {
       citizenId, delayMinutes, stressHit, aggressionHit, damage,
@@ -375,15 +379,12 @@ export function buildCitizenActivity(
       knownWrecked.clear();
       vehicleRigs.clear();
       walkerFalls.clear();
-      walkerHp.clear();
-      walkerFlinches.clear();
+      walkerHp.clear(); walkerFlinches.clear();
       takenCitizenIds.clear();
       reservedCitizenIds.clear();
       takenLotIndices.clear();
-      parkedHp.clear();
-      parkedWrecked.clear();
-      impulseCooldowns.clear();
-      pendingImpulses.clear();
+      parkedHp.clear(); parkedWrecked.clear();
+      impulseCooldowns.clear(); pendingImpulses.clear();
       if (online) {
         sim.active.clear();
         sim.activeVehicleIds.clear();
@@ -399,7 +400,7 @@ export function buildCitizenActivity(
       if (parkingMotion.receive(parking)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
       for (const [id, hit] of receipts ?? []) {
         const r = remotes.get(id);
-        if (r && r.pendingHit === hit) { r.vehicle.localImpulseGrace = 0; r.pendingHit = undefined; }
+        if (r && r.pendingHit === hit) { r.pendingHit = undefined; }
       }
       remoteMinute = minute;
       hasRemoteMinute = true;
@@ -783,15 +784,12 @@ export function buildCitizenActivity(
       knownWrecked.clear();
       vehicleRigs.clear();
       walkerFalls.clear();
-      walkerHp.clear();
-      walkerFlinches.clear();
+      walkerHp.clear(); walkerFlinches.clear();
       takenCitizenIds.clear();
       reservedCitizenIds.clear();
       takenLotIndices.clear();
-      parkedHp.clear();
-      parkedWrecked.clear();
-      impulseCooldowns.clear();
-      pendingImpulses.clear();
+      parkedHp.clear(); parkedWrecked.clear();
+      impulseCooldowns.clear(); pendingImpulses.clear();
       fleet?.dispose();
     },
   };

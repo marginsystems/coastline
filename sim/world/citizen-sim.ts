@@ -21,7 +21,7 @@ import { CITIZENS, evaluateCitizen, isHomeLotCarParked, type CitizenPhaseKind, t
 import { CITIZEN_SYNC, encodeCitizenTuple, phaseActivityLabel, type EncodedCitizenTuple } from './citizen-sync.ts';
 import { openDoorDirectional, setDoorOpen } from './doors.ts';
 import {
-  computeRouteDriveCommand, applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
+  computeRouteDriveCommand, dampDamagedCar, applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
   stepWreckedCitizenVehicle,
 } from './citizen-drive.ts';
 import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
@@ -466,9 +466,7 @@ export function damageCitizenVehicle(
   if (!agent || !agent.inVehicle) return null;
   const prev = agent.integrity;
   agent.integrity = Math.max(0, prev - Math.max(0, damage));
-  agent.vx *= 0.6;
-  agent.vz *= 0.6;
-  agent.speed *= 0.6;
+  dampDamagedCar(agent);
   agent.braking = true;
   const destroyed = prev > 0 && agent.integrity <= 0;
   const mem = getOrCreateMemory(sim, citizenId, totalMinutes);

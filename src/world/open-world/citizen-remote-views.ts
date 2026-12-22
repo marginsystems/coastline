@@ -8,7 +8,7 @@ import {
 } from '../../../net/remote-interp.ts';
 import { clamp, dampAngle } from '../../../sim/math.ts';
 import {
-  CITIZEN_DRIVE,
+  CITIZEN_DRIVE, applyCitizenImpulseToBody, pushVehicleFromWorldBlocks,
   reconcilePredictiveCitizenVehicle,
   resolveCitizenToCitizenContacts,
   type CitizenContactBody,
@@ -33,6 +33,7 @@ import { pushOutOfBlocks, shoreAt, type World } from '../../../sim/world/world.t
 export interface RemoteCitizenRender {
   handoff?: ContactReturn;
   pendingHit?: number;
+  chain?: Set<number>;
   readonly id: number;
   readonly track: RemoteInterpTrack;
   readonly vehicle: PredictiveVehicleState;
@@ -323,22 +324,17 @@ export function applyRemoteCitizenVehicleImpulse(
   v.simZ = r.z + pushZ;
   v.simYaw = r.yaw;
   v.errX = v.errZ = v.errYaw = 0;
-  let nvx = v.vx + dvx;
-  let nvz = v.vz + dvz;
-  const mag = Math.hypot(nvx, nvz);
-  if (mag > CITIZEN_DRIVE.maxPushSpeed) {
-    const scale = CITIZEN_DRIVE.maxPushSpeed / mag;
-    nvx *= scale;
-    nvz *= scale;
-  }
-  v.vx = nvx;
-  v.vz = nvz;
-  v.speed = Math.min(mag, CITIZEN_DRIVE.maxPushSpeed);
-  v.yawRate = clamp(v.yawRate + dyawRate, -CITIZEN_DRIVE.maxYawRate, CITIZEN_DRIVE.maxYawRate);
-  v.shoveTimer = Math.max(v.shoveTimer, CITIZEN_DRIVE.shoveDuration);
+  const base = r.handoff?.previous ? r : v;
+  const body = { x: v.simX, z: v.simZ, yaw: r.yaw, vx: base.vx, vz: base.vz, speed: base.speed,
+    yawRate: base.yawRate, shoveTimer: v.shoveTimer, braking: true };
+  applyCitizenImpulseToBody(body, dvx, dvz, dyawRate);
+  v.vx = body.vx; v.vz = body.vz; v.speed = body.speed; v.yawRate = body.yawRate; v.shoveTimer = body.shoveTimer;
   v.localImpulseGrace = CITIZEN_DRIVE.predictionGrace;
-  r.handoff = {};
-  r.pendingHit = undefined;
+  r.handoff = { vx: v.vx, vz: v.vz };
+  for (const id of r.chain ?? []) {
+    const member = remotes.get(id);
+    if (member && member.chain === r.chain) member.vehicle.localImpulseGrace = v.localImpulseGrace;
+  }
   v.braking = true;
   r.x = v.simX + v.errX;
   r.z = v.simZ + v.errZ;
@@ -427,6 +423,7 @@ export function upsertRemoteCitizenRender(
     seq: nextSeq, serverTimeMs, recvTimeMs,
   };
   if (!snap.inVehicle || existing.phase !== snap.phase || Math.hypot(snap.x - existing.x, snap.z - existing.z) > RESPONSE.reset) {
+    existing.chain?.delete(existing.id); existing.chain = undefined;
     existing.handoff = undefined;
     existing.pendingHit = undefined;
     existing.vehicle.localImpulseGrace = 0;
@@ -512,13 +509,13 @@ export function stepRemoteCitizenRenders(
         r.z = out.z;
         r.yaw = out.yaw;
       }
-      r.vx = r.vehicle.vx;
-      r.vz = r.vehicle.vz;
+      r.vx = r.handoff?.previous ? r.handoff.vx ?? 0 : r.vehicle.vx;
+      r.vz = r.handoff?.previous ? r.handoff.vz ?? 0 : r.vehicle.vz;
       r.steer = r.vehicle.steer;
       r.yawRate = r.vehicle.yawRate;
       r.longAccel = r.vehicle.longAccel;
       r.latAccel = r.vehicle.latAccel;
-      r.renderSpeed = r.wrecked ? 0 : out.speed;
+      r.renderSpeed = r.wrecked ? 0 : r.handoff?.previous ? Math.hypot(r.vx, r.vz) : out.speed;
       continue;
     }
     if (r.panicSeconds > 0 && !r.wrecked && !isIndoorPhase(r.phase) && r.phase !== 'sleeping') {
@@ -616,6 +613,16 @@ export function stepRemoteCitizenRenders(
   }
   if (starts) propagateRemoteContacts(remotes, starts, dt, connected);
   if (trafficView?.buffered) separateReturningCars(remotes);
+  if (world) for (const r of remotes.values()) {
+    if (!r.inVehicle || !r.handoff) continue;
+    const body = { ...r, shoveTimer: r.vehicle.shoveTimer };
+    pushVehicleFromWorldBlocks(body, world);
+    if (body.x === r.x && body.z === r.z) continue;
+    r.vehicle.simX = r.x = body.x; r.vehicle.simZ = r.z = body.z;
+    r.handoff.vx = r.vehicle.vx = r.vx = body.vx;
+    r.handoff.vz = r.vehicle.vz = r.vz = body.vz;
+    r.vehicle.speed = r.renderSpeed = body.speed;
+  }
 }
 
 function separateReturningCars(remotes: Map<number, RemoteCitizenRender>) {
@@ -647,13 +654,34 @@ function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, star
       yawRate: r.yawRate, shoveTimer: r.vehicle.shoveTimer, braking: r.braking, inVehicle: true, wrecked: r.wrecked,
     });
   }
-  resolveCitizenToCitizenContacts(bodies, starts, dt, connected);
+  resolveCitizenToCitizenContacts(bodies, starts, dt, connected, undefined, (a, b) => {
+    const left = remotes.get(a), right = remotes.get(b);
+    if (!left || !right || (left.chain && left.chain === right.chain)) return;
+    const group = left.chain ?? new Set([a]);
+    for (const id of group) if (id !== a && remotes.get(id)?.chain !== group) group.delete(id);
+    for (const id of right.chain ?? [b]) {
+      const member = remotes.get(id);
+      if (id === b || (member && member.chain === right.chain)) group.add(id);
+    }
+    for (const id of group) {
+      const member = remotes.get(id);
+      if (member) member.chain = group;
+    }
+  });
+  for (const id of connected.keys()) {
+    const chain = remotes.get(id)?.chain;
+    if (!chain) continue;
+    let remaining = 0;
+    for (const key of chain) remaining = Math.max(remaining, connected.get(key) ?? 0);
+    for (const key of chain) if (connected.has(key)) connected.set(key, remaining);
+  }
   for (const [id, remaining] of connected) {
     const r = remotes.get(id), b = bodies.get(id);
     if (!r || !b) continue;
     const v = r.vehicle;
-    r.handoff = {};
+    r.handoff = { vx: b.vx, vz: b.vz };
     v.localImpulseGrace = remaining;
+    if (remaining <= 0) { r.chain?.delete(id); r.chain = undefined; }
     v.simX = r.x = b.x;
     v.simZ = r.z = b.z;
     v.simYaw = b.yaw;

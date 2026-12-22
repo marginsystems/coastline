@@ -387,6 +387,17 @@ export function createStreetFleet(
   }
 
   return {
+    promotedParked,
+    releaseRoomParking() {
+      for (const entry of promotedParked.slice()) {
+        const v = entry.vehicle;
+        if (v.driverId !== null || v.reservedBy !== null) continue;
+        promotedParked.splice(promotedParked.indexOf(entry), 1);
+        if (vehicles.includes(v)) vehicles.splice(vehicles.indexOf(v), 1);
+        if (fleet.includes(v)) fleet.splice(fleet.indexOf(v), 1);
+        citizenBridge?.onReleaseParked?.(entry.citizenId);
+      }
+    },
     isRoomCruiser: (v: Vehicle) => { const s = live.get(v); return Boolean(police.report && s && 'cop' in s); },
     patrols, fleet, boardingHooks, refresh, nearest, board, wakeParkedCitizen,
     contacts(dt: number, primaryId: number, skipDynamicPair?: (a: Vehicle, b: Vehicle) => boolean, freeroam = true) {

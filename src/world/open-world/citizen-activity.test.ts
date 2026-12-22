@@ -395,3 +395,29 @@ test('a displaced driveway car replaces its static twin and keeps its sideways v
   assert.equal(matching[0]?.vx, 4);
   activity.dispose();
 });
+
+test('a receipt acknowledges damage without interrupting the local shove', () => {
+  const world = buildWorld(MALIBU);
+  const activity = buildCitizenActivity(world, async () => {});
+  activity.setOnline(true);
+  const row = encodeCitizenTuple({
+    id: 55, phase: 'driving-to-work', x: -66, z: 117, yaw: 0, speed: 14, paint: 0,
+    moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  activity.applyServerSnapshot(500, [row], 0);
+  const report = activity.handleVehicleImpact(55, 24, 500, {
+    citizenId: 55, vehicleId: 1, closingSpeed: 24, npcDvx: 0, npcDvz: 3, npcDyawRate: 0,
+    x: -66, z: 117, pushX: 0, pushZ: 0, hitNx: 0, hitNz: 1, forceB: 2, bias: 0,
+  });
+  assert.ok(report?.hit && report.damage > 0);
+  const cars: import('../../../sim/citizen-contacts.ts').CitizenVehicleCollider[] = [];
+  activity.collectColliders(cars);
+  assert.ok(Math.abs((cars.find(c => c.id === 55)?.vz ?? 0) - 11.4) < 0.01);
+  activity.applyServerSnapshot(500, [row], 0.2, 200, [], [[55, report.hit]]);
+  const view = Object.assign(() => ({ x: -66, z: 117, yaw: 0, speed: 0, steer: 0 }), { buffered: true });
+  activity.step(500, 0.21, 0.05, -66, 117, [], 60, view);
+  activity.collectColliders(cars);
+  assert.ok((cars.find(c => c.id === 55)?.z ?? 0) > 117.3);
+  activity.dispose();
+});

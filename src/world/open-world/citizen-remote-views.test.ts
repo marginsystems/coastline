@@ -179,6 +179,9 @@ test('a buffered driver hit neither jumps back at grace expiry nor stays ahead o
       stepRemoteCitizenRenders(remotes, ids, 3.5, t, 1 / fps, undefined, city.active ? city.pose : undefined);
       const current = remotes.get(0)?.z ?? 0;
       assert.ok(last - current < 0.025 && current - last < dv / fps + 0.05, JSON.stringify({ dv, fps, frame, last, current }));
+      if (t > 3.65 && city.pose(0, { x: 0, z: 0, yaw: 0, speed: 0, steer: 0 }).speed > 1) {
+        assert.ok((current - last) * fps > 0.02, JSON.stringify({ dv, fps, t, last, current }));
+      }
       last = current;
     }
     assert.ok(last > 1 && Math.abs(last - z) < 0.1);

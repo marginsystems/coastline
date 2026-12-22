@@ -1,3 +1,4 @@
+import { cityRows, createCitySender } from '../net/city-owner.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { createLabHud } from './hud/driving-lab.ts';
@@ -59,7 +60,7 @@ export interface LivingCityDeps {
   readonly atmosphere: AtmosphereController;
   readonly net: NetSession;
   readonly audio: LivingCityAudio;
-  readonly sim?: { readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
+  readonly sim?: { readonly police?: import('../sim/world/police.ts').Police; readonly street?: import('../sim/game.ts').CoastlineSim['street']; readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
   readonly onServerDoor?: (door: OwaCitizenDoorUpdate) => void;
 }
 
@@ -193,7 +194,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   const syncBridgeColliders = (): void => {
     if (!sim) return;
-    if (net.state !== 'online') sim.citizenBridge.roomParking = false;
+    if (net.state !== 'online' || net.lease) sim.citizenBridge.roomParking = false;
     activity.collectColliders(sim.citizenBridge.colliders);
   };
 
@@ -205,7 +206,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const report = activity.handleVehicleImpact(impact.citizenId, impact.closingSpeed, latestTotalMinutes, impact);
       if (!report) return;
       if (impact.closingSpeed >= 1.5) audio.play('impact', Math.min(0.45, 0.16 + impact.closingSpeed * 0.018));
-      if (net.state === 'online') {
+      if (net.state === 'online' && !net.lease) {
         net.sendEvent({
           k: 'cit',
           id: report.citizenId,
@@ -241,8 +242,8 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes, exactPose);
       syncBridgeColliders();
       if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
-      if (net.state === 'online' && wasDriving && citizenId >= 0) {
-        net.sendEvent({ k: 'cit', id: citizenId, d: 45, st: 35, ag: 40, dmg: 0 });
+      if (net.state === 'online' && !net.lease && wasDriving && citizenId >= 0) {
+        net.sendEvent({ k: 'cit', hijack: 1, id: citizenId, d: 45, st: 35, ag: 40, dmg: 0 });
       }
     };
     sim.citizenBridge.onReset = () => {
@@ -255,8 +256,23 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     if (deps.lab) return;
     if (baseline.clock) atmosphere.setClockAnchor(baseline.clock);
   });
+  const checkpoint = createCitySender();
+  let owned = false, releasing = false;
   net.onCitizens((packet) => {
     if (deps.lab) return;
+    if (packet.lease) {
+      owned = true;
+      releasing = false;
+      activity.setOnline(false);
+      if (sim) sim.citizenBridge.roomParking = false;
+      return;
+    }
+    if (owned) releasing = true;
+    if (releasing && sim?.street) {
+      sim.street.releaseRoomParking();
+      releasing = sim.street.promotedParked.length > 0;
+    }
+    owned = false;
     activity.setOnline(true);
     if (packet.ambulances) receiveAmbulances(openWorld.activity.cars, packet.ambulances);
     if (sim) sim.citizenBridge.roomParking = packet.displaced !== undefined;
@@ -289,7 +305,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       latestRightX = frame.rightX;
       latestRightZ = frame.rightZ;
       hasListenerPose = true;
-      const isOnline = net.state === 'online';
+      const isOnline = net.state === 'online' && !net.lease;
       if (!isOnline) activity.setOnline(false);
       activity.setDaylight(frame.daylight);
 
@@ -321,6 +337,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       );
       syncBridgeColliders();
 
+      if (net.lease && !deps.lab) checkpoint(performance.now(), net.lease,
+        () => cityRows(activity.sim, openWorld.activity.cars, sim?.police, sim?.street?.promotedParked),
+        packet => !!net.sendCheckpoint?.(packet));
       if (isOnline) {
         for (const imp of activity.drainPendingImpulses()) {
           net.sendEvent({
@@ -396,7 +415,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     handlePlayerVehicleShot(origin, dir, maxDist, damage) {
       const hit = activity.shootCitizenVehicle(origin, dir, maxDist, damage, latestTotalMinutes);
       if (!hit) return null;
-      if (net.state === 'online' && !hit.parked && hit.citizenId >= 0) {
+      if (net.state === 'online' && !net.lease && !hit.parked && hit.citizenId >= 0) {
         net.sendEvent({
           k: 'cit',
           id: hit.citizenId,
@@ -412,7 +431,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const vehDist = activity.nearestCitizenVehicleDistance(origin, dir, maxDist);
       const hit = activity.shootCitizenWalker(origin, dir, vehDist ?? maxDist, damage, latestTotalMinutes);
       if (!hit) return null;
-      if (net.state === 'online' && hit.citizenId >= 0) {
+      if (net.state === 'online' && !net.lease && hit.citizenId >= 0) {
         net.sendEvent({
           k: 'cit',
           id: hit.citizenId,

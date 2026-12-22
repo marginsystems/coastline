@@ -43,6 +43,7 @@ export function parkingKey(id: number): number {
 }
 
 export interface OwaCitizensPacket {
+  readonly lease?: number;
   readonly contactVersion?: number;
   readonly acceptedHits?: readonly (readonly [number, number])[];
   readonly tick?: number;
@@ -66,6 +67,7 @@ export interface HitReceipt {
 }
 
 export interface OwaCitizenInterrupt extends HitReceipt {
+  readonly hijack?: 1;
   readonly id: number;
   readonly d: number;
   readonly st: number;
@@ -203,6 +205,7 @@ export function parseOwaCitizensPacket(raw: unknown): OwaCitizensPacket | null {
     if (Array.isArray(entry) && validId(entry[0]) && validId(entry[1])) acceptedHits.push([entry[0], entry[1]]);
   }
   return {
+    ...(validId(raw['lease']) && raw['lease'] > 0 ? { lease: raw['lease'] } : {}),
     ...(raw['contactVersion'] === 1 ? { contactVersion: 1 } : {}),
     ...(acceptedHits.length ? { acceptedHits } : {}),
     ...(validId(tick) && validId(simMs) && typeof keyframe === 'boolean' ? { tick, simMs, keyframe,
@@ -234,6 +237,7 @@ export function parseCitizenInterruptPayload(raw: Record<string, unknown>): OwaC
   if (!isNum(id) || !isNum(d) || !isNum(st) || !isNum(ag) || !isNum(dmg)) return null;
   if (id < 0 || !Number.isInteger(id)) return null;
   const base: OwaCitizenInterrupt = {
+    ...(raw['hijack'] === 1 ? { hijack: 1 } : {}),
     id,
     d: Math.min(CITIZEN_WIRE.maxDelayMinutes, Math.max(0, d)),
     st: Math.min(CITIZEN_WIRE.maxMoodHit, Math.max(0, st)),
@@ -266,6 +270,7 @@ export function compactCitizenInterruptPayload(e: OwaCitizenInterrupt): Record<s
     ag: Math.round(e.ag),
     dmg: Math.round(e.dmg),
   };
+  if (e.hijack === 1) out['hijack'] = 1;
   if (e.hit !== undefined) {
     out['hit'] = e.hit;
     out['px'] = round2(clampSym(e.px ?? 0, CITIZEN_WIRE.maxSeparation));

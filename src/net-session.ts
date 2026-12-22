@@ -174,6 +174,8 @@ export interface RemoteActorView {
 export type RemoteEventHandler = (fromId: string, fromName: string, event: OwaGameEvent) => void;
 
 export interface NetSession {
+  readonly lease?: number;
+  sendCheckpoint?(packet: import('../net/city-owner.ts').Checkpoint): boolean;
   readonly city?: WorldPlayback;
   advanceCity?(now: number): void;
   readonly state: ConnectionState;
@@ -207,6 +209,7 @@ export function createNetSession(
   const defaultLocalUrl = initialUrl ?? `ws://${window.location.hostname || 'localhost'}:${NET.defaultPort}/play`;
   let client: NetClient | null = null;
   let owaClient: OwaRealtimeClient | null = null;
+  let lease = 0;
   let contactVelocity = false;
   let state: ConnectionState = 'offline';
   let onlineHumans = 1;
@@ -247,6 +250,7 @@ export function createNetSession(
 
   const dropLink = (preserveRemotes = false): void => {
     city.clear();
+    lease = 0;
     contactVelocity = false;
     connectSeq++;
     window.clearTimeout(retryTimer);
@@ -393,6 +397,13 @@ export function createNetSession(
       onCitizens(packet, raw) {
         if (seq !== connectSeq || owaClient !== created) return;
         contactVelocity = packet.contactVersion === 1;
+        if (packet.lease) {
+          if (lease !== packet.lease) city.clear();
+          lease = packet.lease;
+          deliverCity(packet);
+          return;
+        }
+        lease = 0;
         if (!city.push(packet, performance.now(), deliverCity, raw)) deliverCity(packet);
       },
     }, layout, lastLoadout, lastVehicleKind);
@@ -517,6 +528,8 @@ export function createNetSession(
       monitor?.(now, owaClient?.rttMs ?? 0);
       city.advance(now, deliverCity);
     },
+    get lease() { return state === 'online' ? lease : 0; },
+    sendCheckpoint(packet) { return lease === packet.lease && !!owaClient?.sendCheckpoint?.(packet); },
     get state() { return state; },
     get onlineCount() { return onlineHumans; },
     get statusLabel() { return labelFor(); },

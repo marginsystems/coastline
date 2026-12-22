@@ -141,7 +141,7 @@ export function projectRouteProgress(
   return clamp(bestS + clamp(along, -3.5, 4.5) * direction, 0, route.totalMetres);
 }
 
-function pushVehicleFromWorldBlocks(body: CitizenImpulseBody, world: World | undefined): void {
+export function pushVehicleFromWorldBlocks(body: CitizenImpulseBody, world: World | undefined): void {
   if (!world) return;
   const push = pushOutOfBlocks(world, body.x, body.z, VEHICLES.sedan.halfWidth, 0, VEHICLES.sedan.height);
   if (!push) return;
@@ -154,6 +154,12 @@ function pushVehicleFromWorldBlocks(body: CitizenImpulseBody, world: World | und
     body.speed = M.hypot(body.vx, body.vz);
     body.shoveTimer = Math.max(body.shoveTimer, 0.35);
   }
+}
+
+export function dampDamagedCar(car: Pick<CitizenImpulseBody, 'vx' | 'vz' | 'speed'>): void {
+  car.vx *= 0.6;
+  car.vz *= 0.6;
+  car.speed *= 0.6;
 }
 
 export function applyCitizenImpulseToBody(

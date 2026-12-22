@@ -95,7 +95,7 @@ export type OwaGameEvent =
   | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
   | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
   | { readonly k: 'prop'; readonly p: readonly number[] }
-  | { readonly hit?: number; readonly px?: number; readonly pz?: number; readonly k: 'cit'; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
+  | { readonly hit?: number; readonly px?: number; readonly pz?: number; readonly k: 'cit'; readonly hijack?: 1; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
 
 export interface OwaWorldBaseline {
   readonly layout: string;
@@ -156,6 +156,7 @@ export interface OwaRealtimeClient {
   readonly rttMs: number;
   readonly remotes: ReadonlyMap<string, OwaRemotePlayer>;
   sendState(state: readonly number[], paint: string, loadout?: string, vehicleKind?: VehicleKind): void;
+  sendCheckpoint?(packet: import('./city-owner.ts').Checkpoint): boolean;
   sendEvent(event: OwaGameEvent): boolean;
   close(): void;
 }
@@ -634,7 +635,7 @@ export function connectOwaRealtime(
       v: OWA_RT.version,
       ticket: session.ticket,
       world: OWA_RT.world,
-      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1', motion: '1' },
+      profile: { ...owaProfile(lastPaint, layout, lastLoadout || undefined, lastVehicle), pursuit: '1', motion: '1', cityOwner: '1' },
     });
   });
 
@@ -763,6 +764,7 @@ export function connectOwaRealtime(
         if (unackedSince === null) unackedSince = now;
       }
     },
+    sendCheckpoint(packet) { return connected && ws.bufferedAmount < 65536 && send(packet); },
     sendEvent(event) {
       if (!connected) return false;
       const now = performance.now();
