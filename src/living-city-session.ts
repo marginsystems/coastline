@@ -22,6 +22,7 @@ import type { AtmosphereController } from './render/atmosphere-control.ts';
 import type { Stage } from './render/stage.ts';
 import { buildCitizenActivity, type CitizenActivity, type CitizenTrafficCar } from './world/open-world/citizen-activity.ts';
 import type { WalkerPoint } from './world/open-world/citizen-walkers.ts';
+import type { CitizenIdentity } from './world/open-world/citizen-offers.ts';
 import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
 import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
@@ -90,6 +91,7 @@ export interface LivingCitySession {
   readonly activity: CitizenActivity;
   stepAndDraw(frame: LivingCityFrame): void;
   offerWalkers(offer: CoastalVisitor, focusX?: number, focusZ?: number): void;
+  identify(citizenId: number): CitizenIdentity | null;
   collectWalkers(): readonly WalkerPoint[];
   collectTraffic(baseTraffic: readonly CitizenTrafficCar[]): readonly CitizenTrafficCar[];
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -419,6 +421,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     },
     offerWalkers(offer, focusX, focusZ) {
       activity.offerWalkers(offer, openWorld.visitorKeyOffset, focusX, focusZ);
+    },
+    identify(citizenId) {
+      return activity.identify(citizenId);
     },
     collectWalkers() {
       activity.collectWalkers(walkers);

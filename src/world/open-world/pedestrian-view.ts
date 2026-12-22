@@ -6,6 +6,7 @@ import { whenBootSettled } from '../../boot-gate.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { accessorySamples } from './citizen-accessories.ts';
 import type { CoastalPose } from './coastal-people.ts';
 import type { Physics } from '../../../sim/physics.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
@@ -47,6 +48,7 @@ interface Batch {
   readonly top: THREE.InstancedBufferAttribute;
   readonly bottom: THREE.InstancedBufferAttribute;
   readonly skin: THREE.InstancedBufferAttribute;
+  readonly kit: THREE.InstancedBufferAttribute;
   readonly attributes: readonly THREE.InstancedBufferAttribute[];
 }
 
@@ -125,7 +127,7 @@ export function selectNearCrowdIndices(
   return selected;
 }
 
-export function buildPedestrianView(capacity: number) {
+export function buildPedestrianView(capacity: number, prepare?: (object: THREE.Object3D) => Promise<void>) {
   const contactFade = createLodFade(PEOPLE.shadowFadeMetres, pedestrianContactEnd());
   const residents = new THREE.Group();
   let crowd: ReturnType<typeof createCrowd> | undefined;
@@ -143,7 +145,8 @@ export function buildPedestrianView(capacity: number) {
     const top = bind('aTopTint', 3);
     const bottom = bind('aBottomTint', 3);
     const skin = bind('aSkinTint', 3);
-    return { legs, arms, look, top, bottom, skin };
+    const kit = bind('aKit', 4);
+    return { legs, arms, look, top, bottom, skin, kit };
   };
 
   const make = (name: string): Batch => {
@@ -157,14 +160,16 @@ export function buildPedestrianView(capacity: number) {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.layers.set(UNREFLECTED_LAYER);
-    return { mesh, ...attrs, attributes: [mesh.instanceMatrix, attrs.legs, attrs.arms, attrs.look, attrs.top, attrs.bottom, attrs.skin] };
+    return { mesh, ...attrs, attributes: [mesh.instanceMatrix, attrs.legs, attrs.arms, attrs.look, attrs.top, attrs.bottom, attrs.skin, attrs.kit] };
   };
 
   const far = make('Malibu distant pedestrians');
   let disposed = false;
   if (typeof document !== 'undefined') {
     void whenBootSettled().then(() => (disposed ? null : loadCast())).then((cast) => {
-      if (cast && !disposed) crowd = createCrowd(cast, residents);
+      if (!cast || disposed) return;
+      crowd = createCrowd(cast, residents);
+      void prepare?.(accessorySamples());
     });
   }
 
@@ -225,7 +230,7 @@ export function buildPedestrianView(capacity: number) {
       const driving = style === 'driver';
       const seated = style === 'seated' || driving;
       const packed = Math.imul(seed + 0x521b, 0x5bd1e995) >>> 0;
-      const stature = PEOPLE.poseScale[packed % PEOPLE.poseScale.length] ?? 1;
+      const stature = ped.look?.stature ?? PEOPLE.poseScale[packed % PEOPLE.poseScale.length] ?? 1;
       const shoulders = PEOPLE.shoulderScale[(packed >>> 3) % PEOPLE.shoulderScale.length] ?? 1;
       const depth = PEOPLE.depths[(packed >>> 11) % PEOPLE.depths.length] ?? 1;
       const hip = seated ? PEOPLE.seatedHip : PEOPLE.uprightHip;
@@ -256,6 +261,8 @@ export function buildPedestrianView(capacity: number) {
       slot.stride = ped.stride;
       slot.walking = ped.walking;
       slot.waiting = ped.waiting;
+      slot.look = ped.look;
+      slot.accessory = ped.accessory;
       slot.seed = seed;
       slot.packed = packed;
       slot.time = time;
@@ -336,7 +343,7 @@ export function buildPedestrianView(capacity: number) {
         if (!entry) continue;
         const driving = entry.style === 'driver';
         if (entry.useCrowd && crowd) {
-          crowd.next(entry.packed).pose(
+          crowd.next(entry.packed, entry.look?.body).pose(
             entry, entry.packed, entry.style, entry.time, entry.pace, entry.fallen, entry.distance, entry.stature, entry.flinch,
             frameDt, frameGround, framePhysics, entry.allowRagdoll,
           );
@@ -360,9 +367,11 @@ export function buildPedestrianView(capacity: number) {
           far.arms.setXYZW(index, pose.armL + left, pose.elbowL + left, pose.armR + right, pose.elbowR + right);
           const gaze = entry.waiting ? Math.sin(entry.time * 1.1 + (entry.packed & 63)) * PEOPLE.waitLook : pose.armL * 0.12;
           far.look.setXYZW(index, gaze, beach ? 1 : 0, (entry.packed & 255) / 255, (entry.packed >>> 23) / 511);
-          paint(far.top, index, shirtTint(entry.style, entry.packed));
-          paint(far.bottom, index, trouserTint(entry.style, entry.packed), entry.style === 'doctor' || entry.style === 'nurse' ? undefined : denim);
+          paint(far.top, index, shirtTint(entry.style, entry.packed, entry.look));
+          paint(far.bottom, index, trouserTint(entry.style, entry.packed, entry.look), entry.style === 'doctor' || entry.style === 'nurse' ? undefined : denim);
           paint(far.skin, index, skinTone(entry.packed), complexion);
+          const { accessory } = entry;
+          far.kit.setXYZW(index, accessory === 'cap' ? 1 : accessory === 'sunhat' ? 2 : 0, accessory === 'sunglasses' ? 1 : 0, entry.look?.age === 'elder' ? 1 : 0, accessory === 'backpack' ? 1 : 0);
         }
         if (!driving && entry.distance < contactEnd && shadow.count < capacity) {
           const { width, depth: length, lift } = PEOPLE.contact;

@@ -60,6 +60,14 @@ const FIRST_NAMES = [
   'Sienna', 'Gavin', 'Isla', 'Rafael', 'Kira', 'Miles', 'Lydia', 'Soren',
 ] as const;
 
+const WOMEN = new Set<string>(FIRST_NAMES.filter((_, i) => i % 2 === 0));
+
+export type CitizenBody = 'man' | 'woman';
+
+export function citizenBody(name: string): CitizenBody {
+  return WOMEN.has(name.split(' ')[0] ?? '') ? 'woman' : 'man';
+}
+
 const LAST_NAMES = [
   'Vega', 'Chen', 'Morales', 'Brooks', 'Patel', 'Sato', 'Keller', 'Ortiz',
   'Bennett', 'Kim', 'Navarro', 'Hayes', 'Silva', 'Grant', 'Park', 'Fletcher',
