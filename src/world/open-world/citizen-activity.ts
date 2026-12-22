@@ -35,7 +35,6 @@ import {
   type ParkedDestinationCar,
   type PhaseCarHint,
 } from '../../../sim/world/citizen-steps.ts';
-import type { CitizenPhaseKind } from '../../../sim/world/citizens.ts';
 import { decodeCitizenSnapshot } from '../../../sim/world/citizen-sync.ts';
 import { WORLD_CLOCK } from '../../../sim/world/world-clock.ts';
 import { beachHeightAt, surfaceAt, type World } from '../../../sim/world/world.ts';
@@ -79,22 +78,21 @@ import {
   selectNearestCitizenHud,
   stepCitizenVehicleRig,
   stepCitizenWalkerFalls,
-  walkerFallShare,
   type CitizenVehicleRig,
   type CitizenWalkerFall,
   type PendingCitizenImpulse,
 } from './citizen-vehicle-state.ts';
-import { collectCitizenWalkers, type WalkerPoint } from './citizen-walkers.ts';
-import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
+import { createCitizenDogs, type DogGround } from './citizen-dogs.ts';
+import { createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
+import type { VoiceSpeaker } from '../../audio/citizen-voices.ts';
+import { collectCitizenWalkers, createSpeakerList, SPEAKER_DOG_ID, type WalkerPoint } from './citizen-walkers.ts';
+import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 export type { CitizenTrafficCar };
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
   capacity: 260,
-  driverReach: 135,
-  walkerReach: 165,
-  indoorRenderReach: 52,
   parkedCarReach: 195,
   parkedColliderReach: 75,
   remoteBlendRate: 11,
@@ -135,7 +133,10 @@ export interface CitizenActivity {
   ): readonly CitizenSimEvent[];
   draw(x: number, z: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
+  identify(citizenId: number): CitizenIdentity | null;
   collectWalkers(out: WalkerPoint[]): void;
+  speakersNear(x: number, z: number, reach: number): readonly VoiceSpeaker[];
+  spoke(speakerId: number): void;
   collectTraffic(out: CitizenTrafficCar[]): void;
   collectColliders(out: CitizenVehicleCollider[]): void;
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -191,7 +192,6 @@ export function buildCitizenActivity(
   const takenLotIndices = new Set<number>();
   const parkedHp = new Map<number, number>();
   const parkedWrecked = new Set<number>();
-  const poseScratch: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0, flinch: 0 };
   let fleet: FleetView | null = null;
   let disposed = false;
   let online = false;
@@ -249,6 +249,15 @@ export function buildCitizenActivity(
     if (surf === 'road') return 0.02;
     return 0.16;
   };
+  const dogs = createCitizenDogs(sim.registry.citizens);
+  const dogGround = (obstacles: DogGround['obstacles']): DogGround => ({ world, vehicles: walkerVehicleBoxes, obstacles, heightAt: walkerGroundY });
+  const offers = createCitizenOffers(world.map, {
+    dogOf: dogs.of,
+    registry: sim.registry, falls: walkerFalls, flinches: walkerFlinches, taken: takenCitizenIds, groundY: walkerGroundY,
+    seatY: (id) => vehicleRigs.get(id)?.y ?? 0,
+    hasVehicle: (id) => fleet === null || renderedVehicleIds.has(id),
+  });
+  const listSpeakers = createSpeakerList(sim.registry.citizens, offers.looks, world.map.districts, dogs, walkerFalls);
 
   if (typeof document !== 'undefined') {
     void whenBootSettled()
@@ -394,7 +403,7 @@ export function buildCitizenActivity(
         hasRemoteMinute = false;
       }
     },
-    setDaylight(day) { fleet?.setDaylight(day); },
+    setDaylight(day) { fleet?.setDaylight(day); offers.setDaylight(day); },
     hitParking(car, hit) { if (parkingMotion.strike(car, hit)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds; },
     applyServerSnapshot(minute, tuples, elapsed, simMs, parking, receipts) {
       if (parkingMotion.receive(parking)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
@@ -462,6 +471,7 @@ export function buildCitizenActivity(
         }
         if (trafficView?.buffered && parkingMotion.advance(trafficView, dt)) drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         refreshParkedDestinationCars(observerX, observerZ, remoteMinute);
+        dogs.step(remotes.values(), elapsed, dt, dogGround(obstacles));
         return [];
       }
       const events = stepCitizens(sim, world, totalMinutes, elapsed, dt, [{ x: observerX, z: observerZ }], obstacles, timeScale);
@@ -476,6 +486,7 @@ export function buildCitizenActivity(
       }
       pruneCitizenVehicleRigs(vehicleRigs, elapsed);
       refreshParkedDestinationCars(observerX, observerZ, totalMinutes);
+      dogs.step(sim.active.values(), elapsed, dt, dogGround(obstacles));
       return events;
     },
     draw(x, z, seconds, camera, exhaust) {
@@ -524,93 +535,12 @@ export function buildCitizenActivity(
       fleet.update(vehicleViews, seconds, camera, exhaust);
     },
     offerWalkers(offer, keyOffset, focusX, focusZ) {
-      const driverReachSq = CITIZEN_VIEW.driverReach * CITIZEN_VIEW.driverReach;
-      const walkerReachSq = CITIZEN_VIEW.walkerReach * CITIZEN_VIEW.walkerReach;
-      const indoorReachSq = CITIZEN_VIEW.indoorRenderReach * CITIZEN_VIEW.indoorRenderReach;
-      const distSqToFocus = (px: number, pz: number): number =>
-        focusX === undefined || focusZ === undefined ? 0 : (px - focusX) ** 2 + (pz - focusZ) ** 2;
-      const emit = (
-        id: number, phase: CitizenPhaseKind, x: number, z: number, yaw: number,
-        stride: number, walking: boolean, inVehicle: boolean, wrecked: boolean,
-      ): void => {
-        const profile = sim.registry.citizens[id];
-        const seed = profile ? profile.seed : id;
-        const slotKey = keyOffset + id;
-        const activeFall = walkerFalls.get(id);
-        if (activeFall && activeFall.down > 0) {
-          if (distSqToFocus(activeFall.x, activeFall.z) > walkerReachSq) return;
-          const flinchRem = walkerFlinches.get(id) ?? 0;
-          const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-          poseScratch.x = activeFall.x; poseScratch.y = activeFall.y; poseScratch.z = activeFall.z;
-          poseScratch.yaw = activeFall.yaw; poseScratch.stride = stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(activeFall.down, activeFall.duration); poseScratch.flinch = flinch;
-          poseScratch.fall = { vx: activeFall.vx, vy: activeFall.vy, vz: activeFall.vz, spin: activeFall.spin, down: activeFall.down, duration: activeFall.duration, groundY: walkerGroundY(activeFall.x, activeFall.z) };
-          offer(poseScratch, seed, 'street', slotKey);
-          return;
-        }
-        if (phase === 'sleeping') return;
-        const d2 = distSqToFocus(x, z);
-        if (inVehicle) {
-          if (wrecked || takenCitizenIds.has(id) || d2 > driverReachSq || (fleet !== null && !renderedVehicleIds.has(id))) return;
-          const rig = vehicleRigs.get(id);
-          poseScratch.x = x; poseScratch.y = rig ? rig.y : 0; poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = false; poseScratch.fallen = 0; poseScratch.flinch = 0;
-          offer(poseScratch, seed, 'driver', slotKey);
-          return;
-        }
-        if (isIndoorPhase(phase)) {
-          if (d2 > indoorReachSq) return;
-          const floorY = phase === 'at-home'
-            ? (profile ? profile.homeFloorY : 0.12)
-            : (profile ? profile.workFloorY : 0.06);
-          const role = phase === 'at-work' && profile ? profile.workRole : 'street';
-          const flinchRem = walkerFlinches.get(id) ?? 0;
-          const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-          poseScratch.x = x; poseScratch.y = floorY; poseScratch.z = z;
-          poseScratch.yaw = yaw; poseScratch.stride = 0; poseScratch.walking = false; poseScratch.waiting = true; poseScratch.fallen = 0; poseScratch.flinch = flinch;
-          poseScratch.fall = undefined;
-          offer(poseScratch, seed, role, slotKey);
-          return;
-        }
-        if (d2 > walkerReachSq) return;
-        const flinchRem = walkerFlinches.get(id) ?? 0;
-        const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-        poseScratch.x = x; poseScratch.y = walkerGroundY(x, z); poseScratch.z = z;
-        poseScratch.yaw = yaw; poseScratch.stride = stride; poseScratch.walking = walking; poseScratch.waiting = !walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
-        poseScratch.fall = undefined;
-        offer(poseScratch, seed, 'street', slotKey);
-      };
-      if (online) {
-        for (const r of remotes.values()) {
-          emit(r.id, r.phase, r.x, r.z, r.yaw, r.stride, r.walking, r.inVehicle, r.wrecked);
-        }
-      } else {
-        for (const agent of sim.active.values()) {
-          emit(agent.id, agent.phase, agent.x, agent.z, agent.yaw, agent.stride, agent.walking, agent.inVehicle, agent.wrecked);
-        }
-      }
-      let evIdx = 0;
-      const evBase = keyOffset + sim.registry.citizens.length;
-      for (const ev of evictedDrivers.values()) {
-        if (distSqToFocus(ev.x, ev.z) > walkerReachSq) continue;
-        const fall = walkerFalls.get(-1 - ev.id);
-        const flinchRem = walkerFlinches.get(-1 - ev.id) ?? 0;
-        const flinch = flinchRem > 0 ? Math.sin((flinchRem / CITIZEN_SHOT.flinchSeconds) * Math.PI) : 0;
-        if (fall && fall.down > 0) {
-          poseScratch.x = fall.x; poseScratch.y = fall.y; poseScratch.z = fall.z;
-          poseScratch.yaw = fall.yaw; poseScratch.stride = ev.stride; poseScratch.walking = false; poseScratch.waiting = false;
-          poseScratch.fallen = walkerFallShare(fall.down, fall.duration); poseScratch.flinch = flinch;
-          poseScratch.fall = { vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration, groundY: walkerGroundY(fall.x, fall.z) };
-        } else {
-          poseScratch.x = ev.x; poseScratch.y = walkerGroundY(ev.x, ev.z); poseScratch.z = ev.z;
-          poseScratch.yaw = ev.yaw; poseScratch.stride = ev.stride; poseScratch.walking = ev.walking; poseScratch.waiting = !ev.walking; poseScratch.fallen = 0; poseScratch.flinch = flinch;
-          poseScratch.fall = undefined;
-        }
-        offer(poseScratch, ev.seed, 'street', evBase + evIdx);
-        evIdx++;
-      }
+      offers.offer(offer, keyOffset, focusX, focusZ, (online ? remotes : sim.active).values(), evictedDrivers.values());
     },
+    identify(citizenId) { return offers.identify(citizenId); },
     collectWalkers(out) { collectCitizenWalkers(online, remotes, sim.active, evictedDrivers, walkerFalls, out); },
+    speakersNear(x, z, reach) { return listSpeakers((online ? remotes : sim.active).values(), evictedDrivers.values(), x, z, reach); },
+    spoke(speakerId) { if (speakerId >= SPEAKER_DOG_ID) dogs.bark(speakerId - SPEAKER_DOG_ID); },
     collectTraffic(out) { collectCitizenTraffic(online, remotes, sim, out, takenCitizenIds); },
     collectColliders(out) {
       collectCitizenColliders(

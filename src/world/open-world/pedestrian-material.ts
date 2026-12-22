@@ -1,6 +1,10 @@
 import * as THREE from 'three';
+import { ACCESSORY } from './citizen-accessories.ts';
 import { PERSON, PERSON_BONE as BONE } from './pedestrian-mesh.ts';
 import { GAIT } from './town-gait.ts';
+
+const tone = (hex: number): string => `vec3(${new THREE.Color(hex).toArray().map((part) => part.toFixed(4)).join(', ')})`;
+const ELDER_HAIR = 0xc7ccd3;
 
 const VERTEX = `
 attribute vec3 aBone;
@@ -11,11 +15,13 @@ attribute vec4 aLook;
 attribute vec3 aTopTint;
 attribute vec3 aBottomTint;
 attribute vec3 aSkinTint;
+attribute vec4 aKit;
 varying vec3 vNpcRest;
 varying vec3 vNpcPaint;
 varying vec3 vNpcSkin;
 varying vec3 vNpcCloth;
 varying vec2 vNpcStyle;
+varying vec3 vNpcKit;
 
 struct NpcJoint { mat3 rotation; vec3 offset; };
 
@@ -61,6 +67,7 @@ const BASE_PAINT = `
 vNpcRest = position;
 vNpcCloth = vec3(aCloth, aLook.w);
 vNpcStyle = aLook.yz;
+vNpcKit = aKit.xyz;
 float slot = aCloth.x;
 vec3 garment = slot < 0.5 ? aTopTint : aBottomTint;
 if (slot > 1.5 && slot < 2.5) garment = aTopTint;
@@ -70,7 +77,8 @@ if (slot > 2.5 && slot < 4.5) {
   garment = mix(sneakerUpper, sneakerSole, smoothstep(3.0, 4.0, slot));
 }
 if (slot >= 4.5) garment = aSkinTint;
-if (slot > 6.5 && slot < 7.5) garment = aBottomTint * 1.15;
+if (slot > 6.5 && slot < 7.5) garment = aKit.x > 1.5 ? ${tone(ACCESSORY.straw)} : ${tone(ACCESSORY.brim)};
+if (slot > 8.5) garment = ${tone(ACCESSORY.pack)};
 vNpcSkin = aSkinTint;
 vNpcPaint = garment * aCloth.y;
 `;
@@ -81,6 +89,7 @@ varying vec3 vNpcPaint;
 varying vec3 vNpcSkin;
 varying vec3 vNpcCloth;
 varying vec2 vNpcStyle;
+varying vec3 vNpcKit;
 
 float npcDot(vec2 p, vec2 at, vec2 axes) {
   return 1.0 - smoothstep(0.53, 1.0, length((p - at) / axes));
@@ -128,11 +137,12 @@ if (slot < 0.5) {
   hairline += abs(rest.x) * (0.11 + vNpcCloth.z * 0.28);
   float hair = smoothstep(hairline - 0.014, hairline + 0.005, rest.y);
   vec3 hairTone = mix(vec3(0.035, 0.028, 0.022), vec3(0.26, 0.17, 0.09), vNpcStyle.y * vNpcStyle.y);
+  hairTone = mix(hairTone, ${tone(ELDER_HAIR)}, vNpcKit.z);
   hairTone *= 0.84 + 0.24 * smoothstep(0.69, 0.84, rest.y);
   float faceFront = smoothstep(0.048, 0.085, rest.z);
   vec2 mirrorFace = vec2(abs(rest.x), rest.y);
-  float shades = step(0.55, vNpcStyle.y) * npcDot(mirrorFace, vec2(0.032, 0.735), vec2(0.028, 0.016)) * faceFront;
-  float bridge = step(0.55, vNpcStyle.y) * npcDot(rest.xy, vec2(0.0, 0.738), vec2(0.016, 0.005)) * faceFront;
+  float shades = vNpcKit.y * npcDot(mirrorFace, vec2(0.032, 0.735), vec2(0.028, 0.016)) * faceFront;
+  float bridge = vNpcKit.y * npcDot(rest.xy, vec2(0.0, 0.738), vec2(0.016, 0.005)) * faceFront;
   float eye = npcDot(mirrorFace, vec2(0.031, 0.732), vec2(0.016, 0.009)) * faceFront * closeDetail;
   float pupil = npcDot(mirrorFace, vec2(0.029, 0.732), vec2(0.007, 0.008)) * eye;
   float brow = npcDot(mirrorFace, vec2(0.036, 0.750), vec2(0.022, 0.007)) * faceFront * closeDetail;
@@ -142,8 +152,11 @@ if (slot < 0.5) {
   npc = mix(npc, hairTone * 0.62, max(pupil, brow * 0.66));
   npc = mix(npc, vec3(0.03, 0.035, 0.045), max(shades, bridge) * 0.92);
   npc = mix(npc, hairTone, hair);
-} else if (slot > 7.5) {
+  vec3 hatTone = vNpcKit.x > 1.5 ? ${tone(ACCESSORY.straw)} : ${tone(ACCESSORY.cap)};
+  npc = mix(npc, hatTone, step(0.5, vNpcKit.x) * smoothstep(0.764, 0.774, rest.y));
+} else if (slot > 7.5 && slot < 8.5) {
   vec3 hairTone = mix(vec3(0.035, 0.028, 0.022), vec3(0.28, 0.19, 0.10), vNpcStyle.y * vNpcStyle.y);
+  hairTone = mix(hairTone, ${tone(ELDER_HAIR)}, vNpcKit.z);
   float strand = sin(rest.x * 160.0 + rest.z * 110.0) * 0.05;
   npc = hairTone * (0.94 + strand) * vNpcCloth.y;
 }
@@ -157,13 +170,17 @@ diffuseColor.rgb *= npc;
 `;
 
 const SKIN_DISPLACE = `
-if (aCloth.x > 6.5 && aCloth.x < 7.5 && aLook.w <= 0.68) transformed = vec3(0.0, ${PERSON.neckY}, 0.0);
+if (aCloth.x > 6.5 && aCloth.x < 7.5) {
+  if (aKit.x < 0.5) transformed = vec3(0.0, ${PERSON.neckY}, 0.0);
+  else if (aKit.x > 1.5) transformed.xz = vec2(transformed.x * 2.9, (transformed.z - 0.084) * 2.9);
+}
+if (aCloth.x > 8.5 && aKit.w < 0.5) transformed = vec3(0.0, 0.3, 0.0);
 transformed = mix(npcA.rotation * transformed + npcA.offset, npcB.rotation * transformed + npcB.offset, aBone.z);
 `;
 
 export function pedestrianMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.91, metalness: 0, side: THREE.DoubleSide });
-  material.customProgramCacheKey = () => 'pedestrian-instanced-skin-v2';
+  material.customProgramCacheKey = () => 'pedestrian-instanced-skin-v3';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERTEX)
@@ -188,7 +205,7 @@ ${BASE_PAINT}`);
 
 export function pedestrianDepthMaterial(): THREE.MeshDepthMaterial {
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking });
-  depth.customProgramCacheKey = () => 'pedestrian-instanced-depth-v2';
+  depth.customProgramCacheKey = () => 'pedestrian-instanced-depth-v3';
   depth.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERTEX)

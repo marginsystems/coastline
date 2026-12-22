@@ -86,6 +86,7 @@ export interface SimEventSink {
     readonly killed: boolean;
   } | null;
   onGunfire?(x: number, z: number): void;
+  onHorn?(vehicleId: number): void;
   onThrowableConvoy?(ownerId: number, throwable: ThrowableKind, x: number, y: number, z: number, radius: number): void;
 }
 
@@ -715,6 +716,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       s.combatSfx.playGlassShatter?.(dist, pan);
     } else if (evt.kind === 'horn') {
       s.pvp?.relayLocalEvent(evt);
+      s.onHorn?.(evt.vehicleId);
     } else if (evt.kind === 'manual-shift' && evt.actorId === 1) {
       if (evt.action === 'mode') {
         s.audio.play('ui-click', SIM_EVENT_TUNE.resetClickVolume);

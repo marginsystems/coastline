@@ -1,6 +1,8 @@
 import { localAssets } from '../local-assets.ts';
+import type { VoiceSound } from './citizen-voices.ts';
 import { radioTrackUrls, type RadioTrack } from './radio.ts';
 import { ALL_SOUNDS, engineMix, LOBBY_MUSIC, LOOP_SOUNDS, MEME_MUSIC, RACE_MUSIC, soundUrls, type LoopSound, type MusicSound, type ShotSound, type SoundName } from './sounds.ts';
+import { SPEECH } from './speech-channel.ts';
 
 export const MIX = {
   master: 0.85,
@@ -90,6 +92,7 @@ export interface GameAudio {
   unlock(): void;
   frame(frame: AudioFrame): void;
   play(name: ShotSound, volume?: number, rate?: number, pan?: number): void;
+  say(url: string, sound: VoiceSound, onStart: () => void): void;
   music(mood: MusicMood): void;
   setRadioTrack(track: RadioTrack | null, loop: boolean, onEnded: (failed?: boolean) => void, liveOffsetSeconds?: number, stationId?: string): void;
   playRadioJingle?(): void;
@@ -200,6 +203,7 @@ export function computeWindLoop(
 export function createAudio(): GameAudio {
   const buffers = new Map<SoundName, AudioBuffer>();
   const radioBuffers = new Map<string, AudioBuffer>();
+  const speechBuffers = new Map<string, AudioBuffer>();
   const loops = new Map<LoopSound, LoopVoice>();
   const availableLoops: LoopSound[] = [];
   const lastPlayed = new Map<ShotSound, number>();
@@ -466,6 +470,34 @@ export function createAudio(): GameAudio {
         source.onended = () => { gain.disconnect(); panner.disconnect(); };
       }
       source.start();
+    },
+    say(url, { volume: loudness, rate, pan, cutoffHz }, onStart) {
+      const speak = (buffer: AudioBuffer | null): void => {
+        onStart();
+        if (!rig || !buffer) return;
+        const source = rig.context.createBufferSource(), tone = rig.context.createBiquadFilter();
+        const gain = rig.context.createGain(), panner = rig.context.createStereoPanner();
+        source.buffer = buffer;
+        source.playbackRate.value = rate;
+        tone.type = 'lowpass';
+        tone.frequency.value = cutoffHz;
+        gain.gain.value = loudness;
+        panner.pan.value = pan;
+        source.connect(tone).connect(gain).connect(panner).connect(rig.sfx);
+        source.onended = () => { for (const node of [source, tone, gain, panner]) node.disconnect(); };
+        source.start();
+      };
+      const ready = speechBuffers.get(url);
+      if (!rig || ready) {
+        speak(ready ?? null);
+        return;
+      }
+      const { context } = rig, asked = context.currentTime;
+      void decodeUrls(context, [url]).then((buffer) => {
+        if (!buffer) return;
+        speechBuffers.set(url, buffer);
+        if (context.currentTime - asked < SPEECH.loadWait) speak(buffer);
+      });
     },
     music(next) {
       if ((next === 'race' || next === 'meme') && mood !== next) raceTurn++;

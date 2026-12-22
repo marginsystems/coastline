@@ -536,7 +536,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     state.copFleet?.update(copList, state.elapsed, stage.camera, exhaustOffer);
 
     const axes = stage.camera.matrixWorld.elements;
-    livingCity.stepAndDraw({ trafficView, worldTime: atmo.worldTime, daylight, elapsed: state.elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroYaw: heroVeh?.car.yaw, heroKind: heroVeh?.kind, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
+    livingCity.stepAndDraw({ trafficView, worldTime: atmo.worldTime, daylight, elapsed: state.elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroYaw: heroVeh?.car.yaw, heroKind: heroVeh?.kind, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, rain: atmo.rain, talking: player.gesture === 'talk', remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
     openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, state.elapsed, stage.camera, exhaustOffer, (offer) => {
       livingCity.offerWalkers(offer, focusX, focusZ);
       let ejectSlot = 0;
@@ -546,10 +546,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         const occ = m.occupant;
         const v = sim.street.fleet.find((cand) => cand.id === m.vehicleId);
         const key = Math.min(1023, openWorld.visitorKeyOffset + 960 + ejectSlot++);
+        const { seed, look } = (occ.kind === 'citizen' ? livingCity.identify(occ.sourceId) : null) ?? { seed: occ.seed, look: undefined };
         if (occ.progress <= 0.05 && v) {
-          offer({ x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, stride: 0, walking: false, waiting: false }, occ.seed, 'driver', key);
+          offer({ x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, stride: 0, walking: false, waiting: false, look }, seed, 'driver', key);
         } else {
-          offer({ x: occ.x, y: occ.y, z: occ.z, yaw: occ.yaw, stride: occ.progress * 1.4, walking: true, waiting: false }, occ.seed, 'street', key);
+          offer({ x: occ.x, y: occ.y, z: occ.z, yaw: occ.yaw, stride: occ.progress * 1.4, walking: true, waiting: false, look }, seed, 'street', key);
         }
       }
     }, groundProbe, sim.world.phys);

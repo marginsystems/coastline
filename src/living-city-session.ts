@@ -3,6 +3,9 @@ import { resumeCity } from '../net/city-seed.ts';
 import { cityRows, createCitySender } from '../net/city-owner.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { VEHICLES } from '../sim/world/vehicle-contact.ts';
+import { createCitizenVoices, type VoicePlayer } from './audio/citizen-voices.ts';
+import { createSpeechChannel } from './audio/speech-channel.ts';
+import { createSpeechCaption } from './hud/speech-caption.ts';
 import { createLabHud } from './hud/driving-lab.ts';
 import type { DrivingLab } from '../sim/world/driving-lab.ts';
 import type { TrafficPlayback } from '../net/contact-playback.ts';
@@ -22,19 +25,20 @@ import type { AtmosphereController } from './render/atmosphere-control.ts';
 import type { Stage } from './render/stage.ts';
 import { buildCitizenActivity, type CitizenActivity, type CitizenTrafficCar } from './world/open-world/citizen-activity.ts';
 import type { WalkerPoint } from './world/open-world/citizen-walkers.ts';
+import type { CitizenIdentity } from './world/open-world/citizen-offers.ts';
 import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
 import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
 
 const DRIVER_LINES = [
-  ["driver-0", "What's the hold up up there?"],
-  ["driver-1", "I should've taken the coast road."],
-  ["driver-2", "We're gonna be here all night."],
-  ["driver-3", "Anybody moving up there?"],
-  ["driver-4", "Hey\u0021 Can you move up a little?"],
-  ["driver-5", "Come on\u0021 I'm already late\u0021"],
-  ["driver-6", "Hey\u0021 You're blocking the whole street\u0021"],
-  ["driver-7", "Seriously? Right here?"],
+  ["driver-0", "What's the hold up up there?", 2.8],
+  ["driver-1", "I should've taken the coast road.", 2.78],
+  ["driver-2", "We're gonna be here all night.", 2.3],
+  ["driver-3", "Anybody moving up there?", 2.65],
+  ["driver-4", "Hey\u0021 Can you move up a little?", 2.53],
+  ["driver-5", "Come on\u0021 I'm already late\u0021", 2.43],
+  ["driver-6", "Hey\u0021 You're blocking the whole street\u0021", 3.15],
+  ["driver-7", "Seriously? Right here?", 2.53],
 ] as const;
 
 export const LIVING_CITY_AUDIO = {
@@ -43,7 +47,7 @@ export const LIVING_CITY_AUDIO = {
   voiceRange: 18,
   hornInterval: 2.4,
   voiceInterval: 18,
-  captionDuration: 3.2,
+  speakerReach: 26,
   hornMaxRange: 75,
   hornBaseVolume: 0.28,
   hornAggressiveVolume: 0.42,
@@ -51,6 +55,7 @@ export const LIVING_CITY_AUDIO = {
 
 export interface LivingCityAudio {
   play(sound: ShotSound, volume?: number, rate?: number, pan?: number): void;
+  say?: VoicePlayer['say'];
 }
 
 export interface LivingCityDeps {
@@ -80,6 +85,8 @@ export interface LivingCityFrame {
   readonly heroKind?: Vehicle['kind'];
   readonly heroSpeed: number;
   readonly isDriving: boolean;
+  readonly rain?: number;
+  readonly talking?: boolean;
   readonly remotes: readonly RemoteActorView[];
   readonly rightX: number;
   readonly rightZ: number;
@@ -90,6 +97,7 @@ export interface LivingCitySession {
   readonly activity: CitizenActivity;
   stepAndDraw(frame: LivingCityFrame): void;
   offerWalkers(offer: CoastalVisitor, focusX?: number, focusZ?: number): void;
+  identify(citizenId: number): CitizenIdentity | null;
   collectWalkers(): readonly WalkerPoint[];
   collectTraffic(baseTraffic: readonly CitizenTrafficCar[]): readonly CitizenTrafficCar[];
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -113,6 +121,7 @@ export interface LivingCitySession {
     readonly killed: boolean;
   } | null;
   panicWalkersNear(x: number, z: number, radius?: number): number;
+  hearHorn(vehicleId: number): void;
   dispose(): void;
 }
 
@@ -156,11 +165,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   let latestRightZ = 0;
   let hasListenerPose = false;
 
-  const caption = document.createElement('div');
-  caption.className = 'driver-caption';
-  caption.hidden = true;
-  hudRoot.append(caption);
-  let hideCaptionAt = 0;
+  const speech = createSpeechChannel(createSpeechCaption(hudRoot));
+  const voices = createCitizenVoices(audio, speech, (speaker) => activity.spoke(speaker.id));
+  const speakers = () => activity.speakersNear(latestFocusX, latestFocusZ, LIVING_CITY_AUDIO.speakerReach);
   let nextHorn = 0;
   let nextVoice = 0;
   let hornCount = 0;
@@ -184,14 +191,13 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     nextHorn = latestElapsed + LIVING_CITY_AUDIO.hornInterval;
     hornCount++;
     audio.play(hornCount % 3 === 2 ? 'horn-double' : 'horn', volume, rate, pan);
-    if (nearest > LIVING_CITY_AUDIO.voiceRange || latestElapsed < nextVoice || hornCount < 2) return;
+    if (nearest > LIVING_CITY_AUDIO.voiceRange || latestElapsed < nextVoice || hornCount < 2 || !speech.quietFor(0)) return;
     const line = DRIVER_LINES[source.aggressive ? 4 + impatient++ % 4 : calm++ % 4];
     if (!line) return;
     nextVoice = latestElapsed + LIVING_CITY_AUDIO.voiceInterval;
     audio.play(line[0], Math.min(LIVING_CITY_AUDIO.voiceMax, volume * LIVING_CITY_AUDIO.voiceGain), 1, pan);
-    caption.textContent = 'Driver  ·  ' + line[1];
-    caption.hidden = false;
-    hideCaptionAt = latestElapsed + LIVING_CITY_AUDIO.captionDuration;
+    speech.take(line[2]);
+    speech.caption('Driver', line[1], line[2]);
   }
 
   const impacts = contactSender();
@@ -249,6 +255,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       const refreshDriveways = activity.hijackVehicle(citizenId, x, z, yaw, wasDriving, latestTotalMinutes, exactPose);
       syncBridgeColliders();
       if (refreshDriveways) openWorld.refreshParkedCars?.(latestFocusX, latestFocusZ);
+      if (wasDriving) voices.react('robbed', x, z, speakers(), citizenId);
       if (net.state === 'online' && !net.lease && wasDriving && citizenId >= 0) {
         net.sendEvent({ k: 'cit', hijack: 1, id: citizenId, d: 45, st: 35, ag: 40, dmg: 0 });
       }
@@ -310,7 +317,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     activity,
     stepAndDraw(frame) {
       latestElapsed = frame.elapsed;
-      if (!caption.hidden && latestElapsed >= hideCaptionAt) caption.hidden = true;
+      speech.step(latestElapsed);
       latestTotalMinutes = frame.worldTime.totalMinutes;
       latestFocusX = frame.focusX;
       latestFocusZ = frame.focusZ;
@@ -379,6 +386,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           );
           if (!walkerHit) continue;
           audio.play('impact', Math.min(0.42, 0.18 + v.car.speed * 0.015));
+          voices.react('struck', v.car.x, v.car.z, speakers());
           if (isOnline && walkerHit.citizenId >= 0) {
             net.sendEvent({
               k: 'cit',
@@ -407,6 +415,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       }
 
       if (events.length) react(events.filter(evt => evt.kind === 'honk'));
+      voices.step(
+        speakers(), frame.elapsed,
+        { x: frame.focusX, z: frame.focusZ, speed: Math.abs(frame.heroSpeed), driving: frame.isDriving, rightX: frame.rightX, rightZ: frame.rightZ },
+        { hour: frame.worldTime.hour, daylight: frame.daylight, rain: frame.rain ?? 0 }, frame.talking,
+      );
 
       if (activity.shouldRefreshDriveways(frame.dt)) {
         openWorld.refreshParkedCars?.(frame.focusX, frame.focusZ);
@@ -419,6 +432,9 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     },
     offerWalkers(offer, focusX, focusZ) {
       activity.offerWalkers(offer, openWorld.visitorKeyOffset, focusX, focusZ);
+    },
+    identify(citizenId) {
+      return activity.identify(citizenId);
     },
     collectWalkers() {
       activity.collectWalkers(walkers);
@@ -468,7 +484,12 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       return hit;
     },
     panicWalkersNear(x, z, radius) {
+      voices.react('threat', x, z, speakers());
       return activity.panicWalkersNear(x, z, radius);
+    },
+    hearHorn(vehicleId) {
+      const car = sim?.vehicles?.find((vehicle) => vehicle.id === vehicleId)?.car;
+      if (car) voices.react('honk', car.x, car.z, speakers());
     },
     dispose() {
       if (sim) {
@@ -484,7 +505,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       openWorld.setParkedCarFilter?.(null);
       stage.scene.remove(activity.group);
       activity.dispose();
-      caption.remove();
+      speech.dispose();
       clockHud.dispose();
     },
   };

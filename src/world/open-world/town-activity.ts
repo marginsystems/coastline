@@ -12,6 +12,7 @@ import { rayHitsVehicleOBB } from '../../../sim/combat.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { VEHICLES } from '../../../sim/world/vehicle-contact.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { buildDogView } from './dog-view.ts';
 import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
@@ -109,8 +110,11 @@ export function buildTownActivity(
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const visitorSlotCapacity = Math.max(coastalCapacity + 64, 1024);
-  const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2);
+  const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2, prepare);
   const drivers = createTrafficDrivers(cars, world.index);
+  const dogs = buildDogView(prepare);
+  group.add(dogs.group);
+  if (typeof document !== 'undefined') void whenBootSettled().then(() => (disposed ? undefined : dogs.warm()));
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);
@@ -157,6 +161,7 @@ export function buildTownActivity(
       previousDraw = seconds;
       walkers.begin(camera, x, z, dt, ground ?? null, physics ?? null);
       impacts.begin(seconds);
+      dogs.begin(camera);
       visitors?.((person, seed, style, key) => {
         const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces[key] = visitorPace;
@@ -164,6 +169,7 @@ export function buildTownActivity(
         const baseReaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
         const reaction = person.flinch ? Math.max(baseReaction ?? 0, person.flinch) : baseReaction;
         walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, reaction);
+        if (person.dog) dogs.add(person, Math.sqrt(distance), detail);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
         const pace = damp(driverPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
@@ -175,7 +181,7 @@ export function buildTownActivity(
         const reaction = body ? impacts.observe(visitorSlotCapacity + key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
-      walkers.finish();
+      walkers.finish((contact) => dogs.finish(seconds, contact));
       if (!fleet && !ems) return;
       vehicleViews.length = 0;
       medical.length = 0;
@@ -261,6 +267,7 @@ export function buildTownActivity(
     dispose() {
       disposed = true;
       walkers.dispose();
+      dogs.dispose();
       fleet?.dispose();
       ems?.dispose();
     },

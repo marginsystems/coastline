@@ -10,6 +10,7 @@ import { makeCharacterReadable } from '../../character/surface.ts';
 import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
 import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
 import type { Physics } from '../../../sim/physics.ts';
+import type { CitizenBody } from '../../../sim/world/citizens.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
 import { twoBoneIK, type LimbBones } from '../../character/ik.ts';
 import { createPedestrianRagdoll, pedestrianRagdollWeight } from './pedestrian-ragdoll.ts';
@@ -18,6 +19,9 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { minSkinnedLocalY, packSkinSamples, type PackedSkinSamples } from '../../character/surface-contact.ts';
 import { createRestingGroup } from '../../three-kit/freeze-static.ts';
 import { poseOncePerTick } from '../../three-kit/pose-once.ts';
+import { ACCESSORY, createAccessoryKit, reflectiveBands } from './citizen-accessories.ts';
+import { createGrip, createLeashHand, isHeld } from './citizen-grip.ts';
+import type { CitizenLook } from './citizen-looks.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
 const CAST = {
@@ -27,6 +31,7 @@ const CAST = {
   trousers: [0x9aacce, 0x837576, 0xf1dac0, 0x7496ad],
   man: ['short02', 'short04', 'short01'],
   woman: ['short03', 'ponytail01', 'braid01'],
+  greyLift: [4.0, 5.25, 5.8],
   scrubs: 0x20babc, coat: 0xffffff, uniform: 0x165b7e,
   maleScale: 0.976, femaleScale: 0.955,
   heel: 0.09, toe: 0.018, clearance: 0.007, soleBand: 0.022,
@@ -36,18 +41,22 @@ const CAST = {
   far: 25, distantHz: 18, driverHz: 8,
 } as const;
 
-type Frame = 'man' | 'woman';
+const greyLift = new THREE.Color(...CAST.greyLift);
+
+type Frame = CitizenBody;
 export type CivilianStyle = 'street' | 'balcony' | 'seated' | 'beach' | 'nurse' | 'doctor' | 'driver';
 
-export function shirtTint(style: CivilianStyle, packed: number) {
+export function shirtTint(style: CivilianStyle, packed: number, look?: CitizenLook) {
   if (style === 'doctor') return CAST.coat;
   if (style === 'nurse') return CAST.scrubs;
+  if (look) return look.accessory === 'hivis' ? ACCESSORY.hivis : look.shirt;
   return choice(style === 'street' || style === 'balcony' || style === 'driver' ? CAST.shirts : CAST.beach, packed >>> 13);
 }
 
-export function trouserTint(style: CivilianStyle, packed: number) {
+export function trouserTint(style: CivilianStyle, packed: number, look?: CitizenLook) {
   if (style === 'doctor') return CAST.uniform;
   if (style === 'nurse') return CAST.scrubs;
+  if (look) return look.trousers;
   return choice(CAST.trousers, packed >>> 10);
 }
 
@@ -162,12 +171,14 @@ function createCivilian(cast: Cast, frame: Frame) {
   const root = createRestingGroup('Coastline resident');
   const model = cloneSkinned(cast[frame]);
   root.add(model);
+  let bands = { value: 0 };
   const patterns = new Map<THREE.MeshStandardMaterial, THREE.Texture | null>();
   const parts: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   model.traverse((mesh) => {
     if (!(mesh instanceof THREE.SkinnedMesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) return;
     mesh.material = mesh.material.clone();
     makeCharacterReadable(mesh.material);
+    if (mesh.name === 'Shirt') bands = reflectiveBands(mesh.material);
     patterns.set(mesh.material, mesh.material.map);
     mesh.boundingSphere = CHARACTER_BOUNDS;
     mesh.frustumCulled = true;
@@ -198,6 +209,9 @@ function createCivilian(cast: Cast, frame: Frame) {
   const arm = (side: 'L' | 'R'): LimbBones => ({ upper: joint('upper_arm' + side), lower: joint('forearm' + side), end: joint('hand' + side) });
   const arms = { L: arm('L'), R: arm('R') };
   const ragdoll = createPedestrianRagdoll(model, arms);
+  const kit = createAccessoryKit(root, head, chest, frame);
+  const grip = createGrip(root, model, arms.R, legs[0]?.end ?? hip, CAST.heel);
+  const leash = createLeashHand(root, arms.L);
   const cabin = createCabinPose(model);
   const mixer = new THREE.AnimationMixer(model);
   function action(key: string) {
@@ -215,10 +229,11 @@ function createCivilian(cast: Cast, frame: Frame) {
   const nod = cast.modular ? action('Yes') : null;
   const point = new THREE.Vector3(), pole = new THREE.Vector3(), centre = new THREE.Vector3();
   const angle = new THREE.Quaternion(), inverse = new THREE.Quaternion(), axis = new THREE.Vector3(0, 1, 0);
-  let lastSeed = -1, lastStyle: CivilianStyle | undefined, sampled = -Infinity;
-  function dress(packed: number, style: CivilianStyle) {
+  let lastSeed = -1, lastStyle: CivilianStyle | undefined, lastLook: CitizenLook | undefined, sampled = -Infinity;
+  function dress(packed: number, style: CivilianStyle, look?: CitizenLook) {
     const haircut = choice(cast.modular ? CAST[frame] : PLAYER_CUTS, packed >>> 6);
     const medical = style === 'doctor' || style === 'nurse';
+    bands.value = Number(!medical && look?.accessory === 'hivis');
     for (const part of parts) {
       const material = part.material;
       styleFeatures(part, material, packed);
@@ -226,9 +241,10 @@ function createCivilian(cast: Cast, frame: Frame) {
       else if (part.name === 'Trousers') {
         const pattern = medical ? null : patterns.get(material) ?? null;
         if (material.map !== pattern) { material.map = pattern; material.needsUpdate = true; }
-        material.color.setHex(trouserTint(style, packed));
-      } else if (part.name === 'Footwear') material.color.setHex(choice(CAST.trousers, packed >>> 17));
-      else if (part.name === 'Shirt') material.color.setHex(shirtTint(style, packed));
+        material.color.setHex(trouserTint(style, packed, look));
+      } else if (part.name === 'Footwear') material.color.setHex(look?.shoes ?? choice(CAST.trousers, packed >>> 17));
+      else if (part.name === 'Shirt') material.color.setHex(shirtTint(style, packed, look));
+      if (typeof look?.hair === 'number' && (material.name === 'Hair' || material.name === 'Brows')) material.color.setHex(look.hair).multiply(greyLift);
     }
   }
   return {
@@ -261,15 +277,19 @@ function createCivilian(cast: Cast, frame: Frame) {
         insignia.group.visible = medical;
         insignia.scope.visible = style === 'doctor';
       }
-      const changed = lastSeed !== packed || lastStyle !== style;
+      const { look } = ped, accessory = ped.accessory ?? null;
+      const changed = lastSeed !== packed || lastStyle !== style || lastLook !== look;
       const driving = style === 'driver';
       if (changed) {
-        dress(packed, style);
+        dress(packed, style, look);
+        grip.forget();
         for (const part of parts) part.castShadow = !driving;
       }
       lastSeed = packed;
       lastStyle = style;
+      lastLook = look;
       root.visible = true;
+      const prop = kit.wear(accessory === 'hivis' ? null : accessory);
       if (driving) {
         const seat = carLocalToWorld(ped, ped.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
         root.position.set(seat.x, seat.y, seat.z);
@@ -286,7 +306,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       const ragWeight = useRagdoll && ped.fall ? pedestrianRagdollWeight(ped.fall.down) : 0;
       const activeFall = useRagdoll ? 0 : fallen;
       const standing = seated || driving ? 0 : (1 - pace) * (1 - activeFall) * (1 - ragWeight);
-      const folded = (packed & 16) !== 0 ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
+      const folded = (packed & 16) !== 0 && !prop && !ped.dog ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
       walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - activeFall) * (1 - ragWeight));
       idle((clock / 3) % 1, Math.max(0, standing - folded) + (useRagdoll ? 1 - ragWeight : 0));
       sit((clock / 4) % 1, Number(seated));
@@ -302,6 +322,11 @@ function createCivilian(cast: Cast, frame: Frame) {
       const eyesDown = Math.max(fallen, ragWeight);
       eyelids(Math.max(eyesDown, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - eyesDown));
       head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - eyesDown)));
+      if (look?.stoop) {
+        const lean = look.stoop * (1 - Math.max(activeFall, ragWeight));
+        chest.rotation.x += lean;
+        head.rotation.x -= lean * 0.6;
+      }
       if (flinch && !useRagdoll) {
         chest.rotation.x -= 0.38 * flinch;
         head.rotation.x += 0.28 * flinch;
@@ -311,6 +336,8 @@ function createCivilian(cast: Cast, frame: Frame) {
       root.updateMatrixWorld(true);
       if (useRagdoll && ped.fall) {
         ragdoll.step(root, ped.x, ped.y, ped.z, ped.yaw, packed, ped.fall, dt, ground, physics);
+        if (prop) grip.follow(prop);
+        if (ped.dog) leash(ped.dog, false);
         return;
       }
       if (driving) {
@@ -349,9 +376,16 @@ function createCivilian(cast: Cast, frame: Frame) {
         floor = Math.min(floor, root.worldToLocal(hip.getWorldPosition(point)).y - CAST.sitting);
       }
       model.position.y = CAST.clearance - floor;
+      if (ped.dog) leash(ped.dog, fallen === 0);
+      if (!prop || !isHeld(accessory)) return;
+      if (fallen > 0) {
+        model.updateMatrixWorld(true);
+        grip.follow(prop);
+      } else grip.hold(prop, accessory);
     },
     dispose() {
       ragdoll.dispose();
+      kit.dispose();
       insignia?.group.traverse((part) => {
         if (part instanceof THREE.Mesh) { part.geometry.dispose(); part.material.dispose(); }
       });
@@ -373,8 +407,7 @@ export function createCrowd(cast: Cast, group: THREE.Group) {
         for (const entry of pools[frame]) entry.used = false;
       }
     },
-    next(packed: number) {
-      const frame = (packed & 1) === 0 ? 'man' : 'woman';
+    next(packed: number, frame: Frame = (packed & 1) === 0 ? 'man' : 'woman') {
       const pool = pools[frame];
       for (const entry of pool) {
         if (!entry.used && entry.seed === packed) {

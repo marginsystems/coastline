@@ -2,6 +2,7 @@ import './styles/driving-lab.css';
 import { placeCar } from '../sim/world/drive.ts';
 import { loadDrivingLab, mountLabMenu } from './hud/driving-lab.ts';
 import './styles/hud.css';
+import './styles/speech-caption.css';
 import './styles/dashboard.css';
 import './styles/onfoot.css';
 import './styles/combat-hud.css';
@@ -478,6 +479,7 @@ async function boot(): Promise<void> {
     onShotCitizenVehicle: livingCity.handlePlayerVehicleShot,
     onShotCitizenWalker: livingCity.handlePlayerWalkerShot,
     onGunfire: (x: number, z: number) => { livingCity.panicWalkersNear(x, z); },
+    onHorn: livingCity.hearHorn,
     onThrowableConvoy: worldEvents.handleThrowableDetonate,
   };
   net.onEvent((fromId, fromName, evt) => evt.k === 'prop' ? worldSync.handleEvent(evt, net.lastReported(fromId)) : pvp.handleRemoteEvent(fromId, fromName, evt, state.latestRemotes));

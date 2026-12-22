@@ -19,7 +19,7 @@ export const PERSON_BONE = {
 } as const;
 
 export const PERSON_SURFACE = {
-  top: 0, bottom: 1, arm: 2, shoe: 3, rubber: 4, skin: 5, face: 6, brim: 7, ponytail: 8,
+  top: 0, bottom: 1, arm: 2, shoe: 3, rubber: 4, skin: 5, face: 6, brim: 7, ponytail: 8, backpack: 9,
 } as const;
 
 type Ring = readonly [y: number, x: number, z: number, halfWidth: number, halfDepth: number];
@@ -68,6 +68,9 @@ const SHAPES = {
   brim: [
     [0.758, 0, 0.088, 0.069, 0.072], [0.768, 0, 0.087, 0.074, 0.073],
     [0.778, 0, 0.077, 0.07, 0.068],
+  ],
+  backpack: [
+    [0.13, 0, -0.17, 0.12, 0.075], [0.31, 0, -0.18, 0.135, 0.085], [0.47, 0, -0.165, 0.11, 0.06],
   ],
   ponytail: [
     [0.608, 0, -0.138, 0.009, 0.014], [0.635, 0, -0.148, 0.016, 0.019],
@@ -164,6 +167,7 @@ export function buildPedestrianGeometry(near: boolean): THREE.BufferGeometry {
   for (const index of head.indices) indices.push(offset + index);
   loft(SHAPES.brim, limbSides, () => fixed(PERSON_SURFACE.brim, PERSON_BONE.head));
   loft(shape(SHAPES.ponytail, [0, 2, 4]), limbSides, () => fixed(PERSON_SURFACE.ponytail, PERSON_BONE.head));
+  loft(SHAPES.backpack, limbSides, () => fixed(PERSON_SURFACE.backpack));
   const result = new THREE.BufferGeometry();
   result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   result.setAttribute('aBone', new THREE.Float32BufferAttribute(joints, 3));
