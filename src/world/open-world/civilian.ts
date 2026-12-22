@@ -281,6 +281,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       const driving = style === 'driver';
       if (changed) {
         dress(packed, style, look);
+        grip.forget();
         for (const part of parts) part.castShadow = !driving;
       }
       lastSeed = packed;
