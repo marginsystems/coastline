@@ -226,7 +226,7 @@ Checked automatically by `test/assets.test.ts`.
 | `public/audio/police-radio-1.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
 | `public/audio/police-radio-2.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
 | `public/audio/wanted-up.ogg` | Generated for Rainline with ElevenLabs Sound Effects | trimmed, loudness normalised to Ogg Vorbis | Own work, MIT |
-| `public/og.jpg` | Screenshot of the game | None | Own work, MIT |
+| `public/og.jpg` | Screenshot of the game: Main Street at sunset. Shows the "2022 Porsche 718 Cayman GT4 RS" car model by Ddiaz Design, badges removed (see `models/vehicles/gt4rs.glb`) | None | Own work, MIT; car model CC BY 4.0, Ddiaz Design |
 | `public/favicon.svg`, `public/apple-touch-icon.png`, `public/icon-256.png`, `public/icon-512.png` | Drawn for this project | None | Own work, MIT |
 | `public/models/scenery/trash-barrel.glb` | Dented, rust-worn 55-gallon beach trash drum with a liner bag folded over the rim, modelled and baked (diffuse × AO) with Cycles in `blender/bake_trash_barrel.py` (this project) | glTF, 2048² baked atlas (`blender -b --factory-startup --python blender/bake_trash_barrel.py -- <out> 256 2048`). Textures encoded as ETC1S KTX2 with full mipmaps by `tools/encode-models.ts`. | CC0 1.0 |
 | `public/models/scenery/trash-barrel-shadow.png` | Overcast contact shadow of the trash barrel rendered with a Cycles shadow catcher in `blender/bake_trash_barrel.py` (this project) | 128×128 RGBA decal | CC0 1.0 |
