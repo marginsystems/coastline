@@ -494,7 +494,8 @@ export function createAudio(): GameAudio {
       }
       const { context } = rig, asked = context.currentTime;
       void decodeUrls(context, [url]).then((buffer) => {
-        if (buffer) speechBuffers.set(url, buffer);
+        if (!buffer) return;
+        speechBuffers.set(url, buffer);
         if (context.currentTime - asked < SPEECH.loadWait) speak(buffer);
       });
     },
