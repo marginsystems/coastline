@@ -109,7 +109,7 @@ export function buildTownActivity(
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
   const visitorSlotCapacity = Math.max(coastalCapacity + 64, 1024);
-  const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2);
+  const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2, prepare);
   const drivers = createTrafficDrivers(cars, world.index);
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
