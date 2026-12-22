@@ -1,0 +1,53 @@
+.speech-caption {
+  position: absolute;
+  bottom: max(17%, 168px);
+  left: 50%;
+  display: grid;
+  width: min(620px, 80vw);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.speech-bubble {
+  grid-area: 1 / 1;
+  place-self: end center;
+  padding: 0.5em 0.95em;
+  border-radius: 8px;
+  background: rgb(7 13 23 / 84%);
+  color: white;
+  font: 600 clamp(14px, 1vw, 20px)/1.35 system-ui, sans-serif;
+  text-align: center;
+  text-wrap: balance;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(12px) scale(0.97);
+  transition:
+    opacity var(--spring-smooth-ms) var(--spring-smooth),
+    transform var(--spring-smooth-ms) var(--spring-smooth),
+    visibility 0s linear var(--spring-smooth-ms);
+}
+
+.speech-bubble.visible {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--spring-snappy-ms) var(--spring-snappy),
+    transform var(--spring-bouncy-ms) var(--spring-bouncy),
+    visibility 0s;
+}
+
+.speech-speaker {
+  margin-right: 0.7em;
+  color: var(--cyan);
+}
+
+.speech-bubble.dog .speech-speaker {
+  color: var(--amber);
+}
+
+@media (max-width: 760px) {
+  .speech-caption {
+    bottom: max(17%, 256px);
+  }
+}

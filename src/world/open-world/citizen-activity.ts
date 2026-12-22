@@ -84,7 +84,8 @@ import {
 } from './citizen-vehicle-state.ts';
 import { createCitizenDogs, type DogGround } from './citizen-dogs.ts';
 import { createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
-import { collectCitizenWalkers, type WalkerPoint } from './citizen-walkers.ts';
+import type { VoiceSpeaker } from '../../audio/citizen-voices.ts';
+import { collectCitizenWalkers, createSpeakerList, SPEAKER_DOG_ID, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
 import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
@@ -134,6 +135,8 @@ export interface CitizenActivity {
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
   identify(citizenId: number): CitizenIdentity | null;
   collectWalkers(out: WalkerPoint[]): void;
+  speakersNear(x: number, z: number, reach: number): readonly VoiceSpeaker[];
+  spoke(speakerId: number): void;
   collectTraffic(out: CitizenTrafficCar[]): void;
   collectColliders(out: CitizenVehicleCollider[]): void;
   checkFootHits(actors: readonly FootHitCandidate[]): TrafficFootHit[];
@@ -254,6 +257,7 @@ export function buildCitizenActivity(
     seatY: (id) => vehicleRigs.get(id)?.y ?? 0,
     hasVehicle: (id) => fleet === null || renderedVehicleIds.has(id),
   });
+  const listSpeakers = createSpeakerList(sim.registry.citizens, offers.looks, world.map.districts, dogs, walkerFalls);
 
   if (typeof document !== 'undefined') {
     void whenBootSettled()
@@ -535,6 +539,8 @@ export function buildCitizenActivity(
     },
     identify(citizenId) { return offers.identify(citizenId); },
     collectWalkers(out) { collectCitizenWalkers(online, remotes, sim.active, evictedDrivers, walkerFalls, out); },
+    speakersNear(x, z, reach) { return listSpeakers((online ? remotes : sim.active).values(), evictedDrivers.values(), x, z, reach); },
+    spoke(speakerId) { if (speakerId >= SPEAKER_DOG_ID) dogs.bark(speakerId - SPEAKER_DOG_ID); },
     collectTraffic(out) { collectCitizenTraffic(online, remotes, sim, out, takenCitizenIds); },
     collectColliders(out) {
       collectCitizenColliders(

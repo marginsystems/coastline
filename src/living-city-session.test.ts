@@ -249,3 +249,52 @@ test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersN
     (globalThis as { document?: unknown }).document = prevDoc;
   }
 });
+
+test('citizens and drivers share one voice: a shocked walker is not talked over by an impatient driver', () => {
+  const page = globalThis as { document?: unknown }, before = page.document;
+  page.document = { createElement: () => fakeDomElement() };
+  try {
+    type Deps = Parameters<typeof createLivingCitySession>[0];
+    let deliver: ((packet: OwaCitizensPacket) => void) | null = null;
+    const heard: string[] = [];
+    const session = createLivingCitySession({
+      openWorld: { world: buildWorld(MALIBU), activity: { trafficCars: [] } } as unknown as Deps['openWorld'],
+      stage: { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), compile: async () => undefined } as unknown as Deps['stage'],
+      hudRoot: fakeDomElement() as unknown as HTMLElement,
+      atmosphere: { setClockAnchor: () => undefined } as unknown as Deps['atmosphere'],
+      net: {
+        state: 'online' as const, onWorld: () => undefined, onEvent: () => undefined, sendEvent: () => true,
+        onCitizens: (receive: (packet: OwaCitizensPacket) => void) => { deliver = receive; },
+      } as unknown as Deps['net'],
+      audio: { play: (sound) => { heard.push(sound); }, say: (url, _sound, onStart) => { heard.push(url); onStart(); } },
+    });
+    const emit = deliver as unknown as (packet: OwaCitizensPacket) => void;
+    const crowd = [71, 72, 73, 74, 75, 76].map((id, i) => encodeCitizenTuple({
+      id, phase: 'walking-to-work', x: 100 + i, z: 56, yaw: 0, speed: 1.4, paint: 0x3b4d6b, moodTag: 'calm', energy: 80, stress: 10, aggression: 5,
+      inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
+    }));
+    const horns = [{ x: 104, z: 50, aggressive: false }];
+    const step = (elapsed: number) => session.stepAndDraw({
+      worldTime: { totalMinutes: 800, minuteOfDay: 800, hour: 13, minute: 20, dayIndex: 0, dayOfWeek: 0, dayName: 'Mon', isWeekday: true, phase: 'day' },
+      daylight: 1, elapsed, dt: 1 / 60, focusX: 100, focusZ: 50, heroX: 100, heroZ: 50, heroSpeed: 0, isDriving: true, remotes: [], rightX: 1, rightZ: 0,
+    });
+    emit({ minute: 800, list: crowd });
+    step(1);
+    heard.length = 0;
+    step(5);
+    emit({ minute: 800, list: crowd, horns });
+    step(8);
+    session.panicWalkersNear(100, 50);
+    emit({ minute: 800, list: crowd, horns });
+    const shouts = heard.filter((sound) => sound.startsWith('audio/npc/'));
+    assert.equal(shouts.length, 1, heard.join(' '));
+    assert.ok(heard.indexOf('horn-double') > heard.indexOf(shouts[0] ?? ''));
+    assert.ok(heard.every((sound) => !sound.startsWith('driver-')));
+    step(12);
+    emit({ minute: 800, list: crowd, horns });
+    assert.equal(heard.at(-1), 'driver-0');
+    session.dispose();
+  } finally {
+    page.document = before;
+  }
+});

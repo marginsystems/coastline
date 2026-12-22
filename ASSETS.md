@@ -159,6 +159,37 @@ Checked automatically by `test/assets.test.ts`.
 | `public/audio/driver-5.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_kore) | filtered, normalized and delayed | Original work |
 | `public/audio/driver-6.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (am_michael) | filtered, normalized and delayed | Original work |
 | `public/audio/driver-7.ogg` | Original dialogue synthesized locally with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (af_heart) | filtered, normalized and delayed | Original work |
+| `public/audio/npc/surfer-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/surfer-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/valley-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/casual-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/warm-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-m-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/elder-f-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-greet-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-greet-2.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-horn-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/harbor-panic-1.ogg` | Generated for Coastline with ElevenLabs Text-to-Speech | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-greet-1.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-greet-2.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
+| `public/audio/npc/dog-alert-1.ogg` | Generated for Coastline with ElevenLabs Sound Effects | trimmed, loudness normalised, mono Ogg Vorbis | Own work, MIT |
 | `public/audio/meme-kick-1.ogg` | `hit_01.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |
 | `public/audio/meme-kick-2.ogg` | `hit_02.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |
 | `public/audio/meme-kick-3.ogg` | `hit_03.ogg` from [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck | level matched | CC0 1.0 |
