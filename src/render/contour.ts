@@ -7,13 +7,18 @@ const done = new WeakSet<THREE.BufferGeometry>();
 
 type Corner = readonly [number, number, number];
 
-function bows(ax: number, az: number, bx: number, bz: number): boolean {
+function bows(ax: number, az: number, bx: number, bz: number, tolerance: number): boolean {
   const reach = Math.hypot(bx - ax, bz - az);
   if (reach <= CONTOUR.shortest) return false;
-  const middle = reliefAt((ax + bx) / 2, (az + bz) / 2);
   const from = reliefAt(ax, az), to = reliefAt(bx, bz);
-  if (Math.abs(middle - (from + to) / 2) > CONTOUR.tolerance) return true;
-  return reach > CONTOUR.longest && (middle !== 0 || from !== 0 || to !== 0);
+  const steps = 2 * Math.ceil(reach / (2 * CONTOUR.longest));
+  let raised = from !== 0 || to !== 0;
+  for (let step = 1; step < steps; step++) {
+    const along = step / steps, height = reliefAt(ax + (bx - ax) * along, az + (bz - az) * along);
+    if (Math.abs(height - (from + (to - from) * along)) > tolerance) return true;
+    raised ||= height !== 0;
+  }
+  return reach > CONTOUR.longest && raised;
 }
 
 function pieces(corner: Corner, ab: number, bc: number, ca: number): Corner[] {
@@ -38,7 +43,7 @@ function roomier(array: THREE.TypedArray, length: number): THREE.TypedArray {
   throw new Error('Contour cannot grow this attribute');
 }
 
-export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Matrix4 | null = null): readonly number[] | null {
+export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Matrix4 | null = null, tolerance: number = CONTOUR.tolerance): readonly number[] | null {
   if (done.has(geometry)) return null;
   done.add(geometry);
   const position = geometry.getAttribute('position');
@@ -64,7 +69,7 @@ export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Mat
     if (known !== undefined) return known;
     const ax = xs[a] ?? 0, az = zs[a] ?? 0, bx = xs[b] ?? 0, bz = zs[b] ?? 0;
     let made = -1;
-    if (bows(ax, az, bx, bz)) {
+    if (bows(ax, az, bx, bz, tolerance)) {
       made = first + parents.length;
       parents.push([a, b]);
       xs.push((ax + bx) / 2);

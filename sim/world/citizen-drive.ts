@@ -4,6 +4,7 @@ import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { ACKERMANN, DEFAULT_GEOMETRY, coastAfterImpact, integrateAckermannBody, type AckermannBody, type DriveCommand } from './ackermann-body.ts';
 import { CITIZENS, sampleRoutePose, type RoutePolyline } from './citizens.ts';
 import { VEHICLES } from './vehicle-contact.ts';
+import { notLoose } from './push-geometry.ts';
 import { pushOutOfBlocks } from './world-collision.ts';
 import type { World } from './world.ts';
 
@@ -143,7 +144,9 @@ export function projectRouteProgress(
 
 export function pushVehicleFromWorldBlocks(body: CitizenImpulseBody, world: World | undefined): void {
   if (!world) return;
-  const push = pushOutOfBlocks(world, body.x, body.z, VEHICLES.sedan.halfWidth, 0, VEHICLES.sedan.height);
+  const { halfWidth, halfLength, height } = VEHICLES.sedan;
+  const push = pushOutOfBlocks(world, body.x, body.z, M.hypot(halfWidth, halfLength), 0, height, { yaw: body.yaw, halfWidth, halfLength }, undefined, false, notLoose)
+    ?? pushOutOfBlocks(world, body.x, body.z, halfWidth, 0, height);
   if (!push) return;
   body.x += push.x;
   body.z += push.z;

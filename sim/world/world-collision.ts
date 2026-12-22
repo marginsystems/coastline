@@ -59,11 +59,12 @@ export function pushOutOfBlocks(
   body?: Footprint,
   ignore?: StreetObstacle,
   skipStaticSolids = false,
+  counts?: (push: Push) => boolean,
 ): Push | null {
   const extent = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   let best: Push | null = null;
   const consider = (push: Push | null): void => {
-    if (push && (!best || push.depth > best.depth)) best = push;
+    if (push && (!best || push.depth > best.depth) && (!counts || counts(push))) best = push;
   };
   const box = (bounds: Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>): Push | null => {
     if (x + extent < bounds.minX || x - extent > bounds.maxX || z + extent < bounds.minZ || z - extent > bounds.maxZ) return null;

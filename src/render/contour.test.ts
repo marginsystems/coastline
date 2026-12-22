@@ -33,6 +33,26 @@ test('a wide slab on a hill is split until its edges follow the land', () => {
   }
 });
 
+test('a long strip that starts, ends and has its middle on level ground still follows the hill it crosses', () => {
+  const x = 1274, from = -2600, to = 560, wide = 6;
+  for (const z of [from, (from + to) / 2, to]) assert.equal(reliefAt(x, z), 0);
+  assert.ok(reliefAt(x, -270) > 10);
+  const geometry = new THREE.PlaneGeometry(wide, to - from).rotateX(-Math.PI / 2).translate(x + wide / 2, 0, (from + to) / 2);
+  assert.ok(contourGeometry(geometry));
+  const index = geometry.getIndex(), position = geometry.getAttribute('position');
+  assert.ok(index);
+  let worst = 0;
+  for (let i = 0; i < index.count; i++) {
+    const a = index.getX(i), b = index.getX(i % 3 === 2 ? i - 2 : i + 1);
+    const ax = position.getX(a), az = position.getZ(a), bx = position.getX(b), bz = position.getZ(b);
+    for (const along of [0.25, 0.5, 0.75]) {
+      const drawn = reliefAt(ax, az) + (reliefAt(bx, bz) - reliefAt(ax, az)) * along;
+      worst = Math.max(worst, Math.abs(drawn - reliefAt(ax + (bx - ax) * along, az + (bz - az) * along)));
+    }
+  }
+  assert.ok(worst < 0.03, `the strip leaves the hill by ${worst} m`);
+});
+
 test('level ground is left alone and nothing is split twice', () => {
   assert.equal(contourGeometry(slab(0, 900, 200)), null);
   const geometry = slab(1100, 100, 200);

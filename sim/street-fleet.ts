@@ -9,6 +9,7 @@ import { createPatrols } from './patrols.ts';
 import { driverSeatWorld, nearestEnterableVehicle, spawnVehicles, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import { POLICE, reportCrime, type Police, type Cop } from './world/police.ts';
+import { confineToStreet } from './world/street-confine.ts';
 import { setTownMomentum, type TownCar } from './world/town.ts';
 
 const FLEET = {
@@ -421,7 +422,7 @@ export function createStreetFleet(
         if (!source) return;
         if ('cop' in source) return [2, source.cop.id];
         if ('town' in source && source.town.ambulance) return [3, traffic.filter(t => t.ambulance).indexOf(source.town)];
-      });
+      }, body => confineToStreet(world.malibu, body));
       for (const [v, source] of live) {
         if ('citizen' in source) continue;
         const c = v.car, sx = M.sin(c.yaw), sz = M.cos(c.yaw);

@@ -5,6 +5,7 @@ import {
   applyCitizenImpulseToBody,
   CITIZEN_DRIVE,
   computeRouteCornerSpeed,
+  pushVehicleFromWorldBlocks,
   reconcilePredictiveCitizenVehicle,
   resolveCitizenToCitizenContacts,
   stepAckermannBody,
@@ -20,8 +21,10 @@ import { buildVehicleSpatialGrid } from './citizen-traffic.ts';
 import { resolveWalkerVehicleAvoidance } from './citizen-walk-nav.ts';
 import { buildCitizenWorld, type RoutePolyline } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
+import { holdsFast } from './push-geometry.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
 import { buildWorld } from './world.ts';
+import { pushOutOfBlocks } from './world-collision.ts';
 
 function makeRightAngleRoute(): RoutePolyline {
   const pts: readonly (readonly [number, number])[] = [
@@ -302,4 +305,43 @@ test('a sideways impact cannot cross a stopped sedan between samples', () => {
   a.x += a.vx * 0.15;
   resolveCitizenToCitizenContacts(new Map([[2, a], [1, b]]), starts, 0.15);
   assert.ok(b.vx > 10 && b.x - a.x >= 2 * VEHICLES.sedan.halfWidth - 0.002);
+});
+
+test('a citizen sedan stops with its nose at a wall, not with half the car through it', () => {
+  const world = buildWorld(MALIBU), { halfWidth, halfLength, height } = VEHICLES.sedan;
+  const depth = (x: number, z: number, yaw: number): number => {
+    const push = pushOutOfBlocks(world, x, z, Math.hypot(halfWidth, halfLength), 0, height, { yaw, halfWidth, halfLength }, undefined, false, holdsFast);
+    return push?.depth ?? 0;
+  };
+  const walls = world.blocks.filter((block) => block.height > 2 && !world.storefronts.get(block) && block.maxX - block.minX > 12).slice(0, 12);
+  let driven = 0;
+  for (const wall of walls) {
+    const body = { x: (wall.minX + wall.maxX) / 2, z: wall.minZ - 7, yaw: 0, vx: 0, vz: 10, speed: 10, yawRate: 0, shoveTimer: 0, braking: false };
+    if (depth(body.x, body.z, 0) > 0) continue;
+    driven++;
+    for (let i = 0; i < 90; i++) {
+      body.x += body.vx * DT;
+      body.z += body.vz * DT;
+      pushVehicleFromWorldBlocks(body, world);
+      const inside = depth(body.x, body.z, body.yaw);
+      assert.ok(inside < 0.05, `the sedan is ${inside} m inside a wall`);
+    }
+  }
+  assert.ok(driven > 5);
+});
+
+test('a citizen sedan can park beside a small loose prop instead of being held out of the stall', () => {
+  const world = buildWorld(MALIBU), { halfWidth, halfLength, height } = VEHICLES.sedan;
+  let tried = 0;
+  for (const prop of world.scenery.obstacles) {
+    if (prop.kind !== 'loose') continue;
+    const x = prop.x, z = prop.z - halfLength;
+    if (!pushOutOfBlocks(world, x, z, Math.hypot(halfWidth, halfLength), 0, height, { yaw: 0, halfWidth, halfLength })?.loose) continue;
+    if (pushOutOfBlocks(world, x, z, halfWidth, 0, height)) continue;
+    const body = { x, z, yaw: 0, vx: 0, vz: 1, speed: 1, yawRate: 0, shoveTimer: 0, braking: false };
+    pushVehicleFromWorldBlocks(body, world);
+    assert.deepEqual([body.x, body.z, body.vz], [x, z, 1]);
+    if (++tried === 5) break;
+  }
+  assert.equal(tried, 5);
 });

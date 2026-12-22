@@ -36,3 +36,19 @@ test('a parked pair stays asleep and an airborne vehicle clears the roof', () =>
   assert.equal(next.z, 4.91);
   assert.equal(van.vz, 10);
 });
+
+test('a car rammed against a wall stays out of the wall and the rammer stops against it', () => {
+  const wall = 3, { halfLength } = VEHICLES.sedan;
+  const pinned = body(1, 'sedan', wall - halfLength), rammer = body(2, 'suv', wall - halfLength - 4.4, 20);
+  const confine = (car: FleetBody): number => {
+    const depth = car.z + VEHICLES[car.kind ?? 'sedan'].halfLength - wall;
+    if (depth <= 0) return 0;
+    car.z -= depth;
+    car.vz = Math.min(0, car.vz);
+    return depth;
+  };
+  resolveFleetContacts(new Map([pinned, rammer].map((car) => [car.id, car])), undefined, 0, undefined, undefined, undefined, confine);
+  assert.ok(pinned.z + halfLength <= wall + 0.001);
+  assert.ok(pinned.z - rammer.z >= halfLength + VEHICLES.suv.halfLength - 0.05);
+  assert.ok(pinned.vz <= 0.001);
+});

@@ -10,8 +10,6 @@ export const VEHICLE_PHYS = {
   angularDamping: 0.45,
   airAngularDamping: 0.9,
   solverIterations: 4,
-  hullWidthScale: 0.92,
-  hullLengthScale: 0.95,
   hullFriction: 0.18,
   hullRestitution: 0.06,
   clearanceMin: 0.24,

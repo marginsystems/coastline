@@ -1,5 +1,5 @@
 import { strikeCar } from './car.ts';
-import { resolveFleetContacts, type FleetBody, type FleetImpact } from './world/fleet-contacts.ts';
+import { resolveFleetContacts, type Confine, type FleetBody, type FleetImpact } from './world/fleet-contacts.ts';
 import { M } from './dmath.ts';
 import type { VehiclePose } from './physics.ts';
 import type { Vehicle } from './vehicles.ts';
@@ -145,6 +145,7 @@ export function resolveStreetContacts(
   responder?: (v: Vehicle) => boolean,
   primaryId?: number,
   responderKey?: (v: Vehicle) => [number, number] | undefined,
+  confine?: Confine,
 ): void {
   const bodies = new Map<number, FleetBody>();
   const connected = bridge?.onContactFrame && primaryId !== undefined ? new Map<number, number>() : undefined;
@@ -237,6 +238,6 @@ export function resolveStreetContacts(
       return !connected?.has(local.id) || drivers.get(local.id)?.driverId === primaryId;
     }
     return va && vb ? skip?.(va, vb) ?? false : false;
-  });
+  }, undefined, confine);
   for (const write of finish) write();
 }

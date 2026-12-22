@@ -172,9 +172,9 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
   function buildChassisCollider(phys: Physics, body: RapierRigidBody, spec: VehicleBodySpec, ragdollIgnored: boolean): RapierCollider {
     const R = phys.RAPIER;
     const desc = R.ColliderDesc.cuboid(
-      spec.halfWidth * VEHICLE_PHYS.hullWidthScale,
+      spec.halfWidth,
       spec.bodyHalfY,
-      spec.halfLength * VEHICLE_PHYS.hullLengthScale,
+      spec.halfLength,
     )
       .setTranslation(0, spec.bodyCenterY, 0)
       .setMassProperties(spec.mass, { x: 0, y: spec.comY, z: 0 }, spec.inertia, { x: 0, y: 0, z: 0, w: 1 })

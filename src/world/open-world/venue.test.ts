@@ -24,7 +24,7 @@ process.on('unhandledRejection', () => undefined);
 Object.assign(console, { warn: () => undefined, error: () => undefined });
 
 const GROUND_BUILDERS = [
-  'venue.ts', 'venue-structures.ts', 'park-walks.ts', 'garden-trail.ts', 'garden-border.ts', 'palm-beds.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
+  'venue.ts', 'meadow-field.ts', 'venue-structures.ts', 'park-walks.ts', 'garden-trail.ts', 'garden-border.ts', 'palm-beds.ts', 'road-surfaces.ts', 'town-pavement.ts', 'town-streets.ts', 'red-curbs.ts', 'road-shoulders.ts', 'latigo-frontage.ts',
   'town-garages.ts', 'lush-grass.ts', 'grass-verge.ts', 'roadside-blooms.ts', 'setback-planting.ts', 'wall-bed.ts', 'town-planting.ts', 'beachfront.ts', 'town-buildings.ts', 'storefronts.ts', 'hill-outcrops.ts',
   'fallen-logs.ts', 'street-props.ts', 'delineators.ts', 'kelp-wrack.ts', 'town-viaduct.ts', 'trash-barrels.ts', 'beach-signs.ts',
   'grocery-lot.ts', 'grocery-store.ts', 'market-cart.ts', 'market-entrance.ts', 'prop-shadows.ts', 'gutter-life.ts', 'neon-street.ts', 'residences.ts',
@@ -35,6 +35,9 @@ const GUARD_SURFACES = [
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam', 'Gutter runoff', 'Malibu neon spill', 'Mown front and back lawns', 'House drives and garden paths', 'Back yard pools',
 ];
 const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
+
+let built: Promise<THREE.Group> | undefined;
+const sharedGround = (): Promise<THREE.Group> => built ??= malibuGround();
 
 async function malibuGround(): Promise<THREE.Group> {
   const { buildWorld } = await import('../../../sim/world/world.ts');
@@ -119,12 +122,34 @@ async function malibuGround(): Promise<THREE.Group> {
 
 test('no two Malibu ground surfaces fight for depth', async () => {
   const { groundOverlaps, layerMismatches, scanGround, summarizeOverlaps } = await import('../ground-overlap.ts');
-  const ground = await malibuGround();
+  const ground = await sharedGround();
   const scan = scanGround(ground);
   const names = new Set(scan.surfaces.map((surface) => surface.name.split(' < ')[0]));
   for (const name of GUARD_SURFACES) assert.ok(names.has(name), `the guard never scanned ${name}`);
   assert.deepEqual(layerMismatches(ground), []);
   assert.deepEqual(summarizeOverlaps(groundOverlaps(scan)), []);
+});
+
+test('every ground surface follows the hills once the scene is contoured', async () => {
+  const { contourScene } = await import('../../render/contour.ts');
+  const { reliefAt } = await import('../../../sim/world/relief.ts');
+  const { groundLayerOf } = await import('../ground-layers.ts');
+  const ground = await sharedGround();
+  contourScene([ground]);
+  const strays = new Map<string, number>(), corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  const [a, b, c] = corners;
+  ground.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh || !groundLayerOf(object)) return;
+    const position = object.geometry.getAttribute('position'), index = object.geometry.getIndex(), total = index?.count ?? position.count;
+    for (let i = 0; i + 2 < total; i += 3) {
+      corners.forEach((corner, k) => corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(object.matrixWorld));
+      if (Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) < 3) continue;
+      const drawn = (reliefAt(a.x, a.z) + reliefAt(b.x, b.z) + reliefAt(c.x, c.z)) / 3;
+      const stray = Math.abs(drawn - reliefAt((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3));
+      if (stray > 0.04) strays.set(object.name, Math.max(stray, strays.get(object.name) ?? 0));
+    }
+  });
+  assert.deepEqual([...strays], []);
 });
 
 test('every open-world module that lays ground is built by the depth guard', () => {

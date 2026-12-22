@@ -32,6 +32,7 @@ import { gardenTrail } from './garden-trail.ts';
 import { buildResidences } from './residences.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
+import { meadowField, type FieldEdge } from './meadow-field.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
 import { hillTerrainMaterial, planarHillUvs } from './hill-terrain.ts';
 import { buildRoadShoulders } from './road-shoulders.ts';
@@ -49,7 +50,7 @@ import { buildFallenLogs } from './fallen-logs.ts';
 import { buildHillOutcrops } from './hill-outcrops.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
-import { buildLushGrass, MEADOW_GROUND, meadowMaterial, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
+import { buildLushGrass, meadowMaterial, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
 import { buildTownPalms } from './town-palms.ts';
 import { buildCoastalShrubs } from './coastal-shrubs.ts';
@@ -65,7 +66,7 @@ import { buildHydrants, buildLooseModels, streetProps } from './street-props.ts'
 import { buildRedCurbs } from './red-curbs.ts';
 import { buildTownStreets } from './town-streets.ts';
 import { buildRoads } from './road-surfaces.ts';
-import { groundLift, onGround } from '../ground-layers.ts';
+import { onGround } from '../ground-layers.ts';
 import { surfaceHeights } from '../ground-overlap.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import {
@@ -85,7 +86,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   const group = new THREE.Group();
   const { minX, maxX } = world.map.bounds;
   const grassMaterial = meadowMaterial();
-  const field: number[] = [], fieldUvs: number[] = [], fieldIndices: number[] = [];
+  const inland: FieldEdge[] = [];
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [], sandDampness: number[] = [];
   const coast: { x: number; z: number }[] = [];
   const reach = 600;
@@ -95,9 +96,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
     const shore = shoreAt(world.map, x);
     const from = Math.min(verge - 4, shore - 12);
     nearestShore = Math.min(nearestShore, shore);
-    const inland = -look.grassSize / 2;
-    field.push(x, groundLift('terrain'), inland, x, groundLift('terrain'), from + 2);
-    fieldUvs.push(x / look.grassSize, inland / look.grassSize, x / look.grassSize, (from + 2) / look.grassSize);
+    inland.push({ x, z: from + 2 });
     for (let row = 0; row < look.dryBeachRows; row++) {
       const t = row / (look.dryBeachRows - 1);
       const z = from + (shore - 6 - from) * t;
@@ -116,21 +115,13 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
     columns++;
   }
   for (let c = 0; c < columns - 1; c++) {
-    const i = c * 2;
-    fieldIndices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
     const stride = look.dryBeachRows + 2;
     for (let r = 0; r < stride - 1; r++) {
       const i = c * stride + r;
       indices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride);
     }
   }
-  const grassGeometry = new THREE.BufferGeometry();
-  grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(field, 3));
-  grassGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(fieldUvs, 2));
-  grassGeometry.setIndex(fieldIndices);
-  planarHillUvs(grassGeometry, MEADOW_GROUND.tileMetres);
-  grassGeometry.computeVertexNormals();
-  const grass = onGround(new THREE.Mesh(grassGeometry, grassMaterial), 'terrain');
+  const grass = onGround(new THREE.Mesh(meadowField(-look.grassSize / 2, inland), grassMaterial), 'terrain');
   grass.name = 'Malibu grass field';
   grass.receiveShadow = true;
   grass.layers.set(UNREFLECTED_LAYER);

@@ -22,6 +22,10 @@ export interface Push {
   readonly loose?: Knockable;
 }
 
+export const holdsFast = (push: Push): boolean => !(push.loose || push.lamp || push.hydrant || push.barrel || push.sign || push.mast);
+
+export const notLoose = (push: Push): boolean => !push.loose;
+
 export function pushFromOverlap(hit: ReturnType<typeof obbOverlap>): Push | null {
   if (!hit) return null;
   return { x: hit.nx * hit.overlap, z: hit.nz * hit.overlap, nx: hit.nx, nz: hit.nz, depth: hit.overlap };

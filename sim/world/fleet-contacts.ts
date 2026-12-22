@@ -85,7 +85,10 @@ function resolvePair(a: FleetBody, b: FleetBody): number {
 }
 
 type Link = (a: number, b: number) => void;
-function solveContacts(cars: FleetBody[], connected: Map<number, number> | undefined, skip: Skip | undefined, link?: Link): void {
+export type Confine = (body: FleetBody) => number;
+
+function solveContacts(cars: FleetBody[], connected: Map<number, number> | undefined, skip: Skip | undefined, link?: Link, confine?: Confine): void {
+  const touched = new Set<FleetBody>();
   for (let pass = 0; pass < FLEET.contactIterations; pass++) {
     cars.sort((a, b) => a.x - b.x || a.z - b.z || a.id - b.id);
     let depth = 0;
@@ -99,6 +102,7 @@ function solveContacts(cars: FleetBody[], connected: Map<number, number> | undef
         const overlap = resolvePair(a, b);
         if (overlap > 0) {
           link?.(a.id, b.id);
+          touched.add(a).add(b);
           if (connected) {
             if (!connected.has(a.id)) connected.set(a.id, connected.get(b.id) ?? 0);
             if (!connected.has(b.id)) connected.set(b.id, connected.get(a.id) ?? 0);
@@ -107,6 +111,7 @@ function solveContacts(cars: FleetBody[], connected: Map<number, number> | undef
         }
       }
     }
+    if (confine) for (const car of touched) if (!car.fixed && !car.sleeping) depth = Math.max(depth, confine(car));
     if (depth <= FLEET.contactTolerance) break;
   }
 }
@@ -123,6 +128,7 @@ export function resolveFleetContacts(
   connected?: Map<number, number>,
   skip?: Skip,
   link?: Link,
+  confine?: Confine,
 ): void {
   const cars = Array.from(active.values()).filter(car => car.inVehicle);
   if (cars.length < 2) return;
@@ -133,7 +139,7 @@ export function resolveFleetContacts(
     const distance = M.hypot(car.x - start.x, car.z - start.z);
     slices = Math.max(slices, Math.min(FLEET.maxSlices, Math.ceil(distance / FLEET.travelPerSlice)));
   }
-  if (slices === 1) return solveContacts(cars, connected, skip, link);
+  if (slices === 1) return solveContacts(cars, connected, skip, link, confine);
   const paths = cars.map(car => {
     const start = starts?.get(car.id) ?? car;
     const dx = (car.x - start.x) / slices, dz = (car.z - start.z) / slices;
@@ -146,6 +152,6 @@ export function resolveFleetContacts(
       car.x += dx + (car.vx - vx) * dt / slices;
       car.z += dz + (car.vz - vz) * dt / slices;
     }
-    solveContacts(cars, connected, skip, link);
+    solveContacts(cars, connected, skip, link, confine);
   }
 }

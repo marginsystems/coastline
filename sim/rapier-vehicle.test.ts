@@ -4,6 +4,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { createCoastlineSim } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { placeCar } from './world/drive.ts';
+import { obbOverlap, VEHICLES } from './world/vehicle-contact.ts';
 
 test('dynamic Rapier ground vehicles accelerate cleanly, settle at road height, and drift without flipping', async () => {
   await RAPIER.init();
@@ -254,6 +255,33 @@ test('GT4 RS stays planted without bouncing during high-speed drift and rammed p
       maxHeightDelta = Math.max(maxHeightDelta, hero.air.y - gy);
     }
     assert.ok(maxHeightDelta < 0.14, `GT4 RS should stay glued to road during drift without bouncing, maxHeightDelta=${maxHeightDelta.toFixed(3)}`);
+  } finally {
+    sim.world.phys?.dispose();
+  }
+});
+
+test('two driven cars meet at their bodywork and never settle inside each other', async () => {
+  await RAPIER.init();
+  const sim = createCoastlineSim({ seed: 4242, RAPIER, startInCar: true });
+  try {
+    const [hero, parked] = sim.vehicles;
+    assert.ok(hero && parked);
+    const { x, z, yaw } = hero.car, fx = Math.sin(yaw), fz = Math.cos(yaw), own = VEHICLES[hero.kind], theirs = VEHICLES[parked.kind];
+    for (const [speed, limit] of [[12, 0.03], [25, 0.1]] as const) {
+      placeCar(hero.car, hero.air, x, z, yaw);
+      placeCar(parked.car, parked.air, x + fx * 9 + fz * 0.9, z + fz * 9 - fx * 0.9, yaw);
+      Object.assign(hero.car, { vx: fx * speed, vz: fz * speed, speed, forwardSpeed: speed });
+      let deepest = 0, last = 0, moved = false;
+      for (let i = 0; i < 60; i++) {
+        sim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FWD, yaw: hero.car.yaw, pitch: 0 }]]));
+        last = obbOverlap(hero.car.x, hero.car.z, hero.car.yaw, own.halfWidth, own.halfLength, parked.car.x, parked.car.z, parked.car.yaw, theirs.halfWidth, theirs.halfLength)?.overlap ?? 0;
+        deepest = Math.max(deepest, last);
+        moved ||= parked.car.speed > 2;
+      }
+      assert.ok(moved, `the parked car was never hit at ${speed} m/s`);
+      assert.ok(deepest < limit, `${deepest} m of overlap at ${speed} m/s`);
+      assert.ok(last < 0.02);
+    }
   } finally {
     sim.world.phys?.dispose();
   }
