@@ -30,8 +30,14 @@ test('lots stay clear of buildings and streets, and their pieces never overlap',
   }
 });
 
-test('nothing solid stands on the paving', () => {
-  for (const { x, z, kind } of world.scenery.obstacles) assert.ok(!cityLotPaved(world.cityLots, x, z), `${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+test('only parked cars stand on the paving, and only in the stalls', () => {
+  const parked = new Set<unknown>(world.scenery.lotLife.cars.map(({ prop }) => prop));
+  const stalls = world.cityLots.flatMap((lot) => lot.stalls);
+  for (const obstacle of world.scenery.obstacles) {
+    const { x, z, kind } = obstacle;
+    if (parked.has(obstacle)) assert.ok(stalls.some((stall) => Math.hypot(stall.x - x, stall.z - z) < 0.3));
+    else assert.ok(!cityLotPaved(world.cityLots, x, z), `${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+  }
 });
 
 test('every drive reaches a street through an open curb', () => {

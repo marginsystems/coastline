@@ -1,3 +1,5 @@
+import { TOWN } from './town.ts';
+import { planLotLife, type LotLife } from './city-lot-life.ts';
 import { plantNorthGroves } from './north-groves.ts';
 import { planFallenLogs } from './fallen-logs.ts';
 import { planLifeguardTowers } from './lifeguard.ts';
@@ -91,6 +93,7 @@ export interface StreetScenery {
   readonly pier: readonly LooseProp[];
   readonly cafePanels: readonly LooseProp[];
   readonly beachLots: readonly BeachLotLayout[];
+  readonly lotLife: LotLife;
   readonly obstacles: readonly StreetObstacle[];
 }
 
@@ -136,6 +139,8 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
   trees.push(...plantNorthGroves(world), ...world.grocery?.trees ?? [], ...world.houseLots.flatMap((lot) => lot.trees));
+  const lotLife = planLotLife(world, TOWN.sidewalkWidth, trees);
+  trees.push(...lotLife.trees);
   const hydrants = planHydrants(world);
   const beachBarrels = planBeachBarrels(world);
   const beachSigns = planBeachSigns(world);
@@ -167,6 +172,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
     const { x, z, yaw } = bin;
     obstacles.push({ kind: 'bin', x, y, z, yaw, halfWidth: width / 2, halfLength: depth / 2, height });
   }
+  obstacles.push(...lotLife.cars.map(({ prop }) => prop), ...lotLife.lamps, ...lotLife.benches);
   const furniture = planStreetFurniture(world.blocks);
   obstacles.push(...furniture.loose, ...furniture.fixtures);
   const beachLots = planBeachLots(world.blocks, (x, z) => beachHeightAt(world, x, z));
@@ -186,7 +192,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...world.houseLots.flatMap((lot) => lot.walls).map(stripFixture));
   const pier = planPier(world.roads);
   obstacles.push(...pier);
-  const scenery = { pier, planting, beds, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, obstacles };
+  const scenery = { pier, planting, beds, trees, hydrants, beachBarrels, beachSigns, signalMasts, cafePatios, furniture, access, cafePanels, beachLots, lotLife, obstacles };
   const sidewalk = planSidewalk({ ...world, scenery }, obstacles, crossings);
   const stands = planLifeguardTowers({ ...world, scenery }, access, sidewalk.racks);
   obstacles.push(...stands.map((stand) => stand.prop));

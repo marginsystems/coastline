@@ -15,7 +15,8 @@ test('each concrete bed, sedan and parking stop has one clear, supported and wal
   assert.equal(beds.length, planting.beds.length);
   assert.equal(furniture.fixtures.filter((p) => p.model === 'parked-sedan').length, 1);
   assert.equal(furniture.fixtures.filter((p) => p.model === 'wheel-stop').length, 2);
-  const placed = obstacles.filter((p) => p.kind === 'loose' && kinds.includes(p.model));
+  const lotCars = new Set<unknown>(world.scenery.lotLife.cars.map(({ prop }) => prop));
+  const placed = obstacles.filter((p) => p.kind === 'loose' && kinds.includes(p.model) && !lotCars.has(p));
   assert.equal(placed.length, sources.length);
   const bodies = new Set(placed);
   for (const p of sources) {

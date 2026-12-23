@@ -10,6 +10,8 @@ export const CITY_LOT_LOOK = {
   asphalt: [0x6c6d70, 0x77756f, 0x5f6166],
   paving: [0xb9b2a6, 0xb1ada6, 0xbdb3a2],
   dryRoughness: [0.86, 0.98],
+  glint: 0.3,
+  lineFeather: 0.3,
   normal: { asphalt: 0.8, paving: 0.35 },
   slab: { metres: 1.5, joint: 0.012, shade: 0.42, variety: 0.09 },
   asphaltTile: 6,
@@ -140,7 +142,40 @@ float lotNoise(vec2 p) {
 float lotPatch = lotNoise(vLotPoint * ${scale.toFixed(2)}) * 0.65 + lotNoise(vLotPoint * ${fine.toFixed(2)}) * 0.35;
 diffuseColor.rgb *= 1.0 + (lotPatch - 0.5) * ${(depth * 2).toFixed(2)};${slabs}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(mix(${low.toFixed(2)}, ${high.toFixed(2)}, roughnessFactor), ${low.toFixed(2)}, 1.0);`);
+roughnessFactor = clamp(mix(${low.toFixed(2)}, ${high.toFixed(2)}, roughnessFactor), ${low.toFixed(2)}, 1.0);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directSpecular *= ${L.glint.toFixed(2)};
+reflectedLight.indirectSpecular *= ${L.glint.toFixed(2)};`);
+  };
+  return material;
+}
+
+export function markingGeometry(rects: readonly Rect[]): THREE.BufferGeometry {
+  const reach = L.lineFeather;
+  const geometry = flatRects(rects.map(({ minX, maxX, minZ, maxZ }) => ({ minX: minX - reach, maxX: maxX + reach, minZ: minZ - reach, maxZ: maxZ + reach })), groundLift('paint'), 1);
+  const position = geometry.getAttribute('position'), spans = new Float32Array(position.count * 4), corners = position.count / Math.max(1, rects.length);
+  for (let i = 0; i < position.count; i++) {
+    const rect = rects[Math.floor(i / corners)];
+    if (!rect) continue;
+    spans.set([position.getX(i) - (rect.minX + rect.maxX) / 2, position.getZ(i) - (rect.minZ + rect.maxZ) / 2, (rect.maxX - rect.minX) / 2, (rect.maxZ - rect.minZ) / 2], i * 4);
+  }
+  geometry.setAttribute('aSpan', new THREE.BufferAttribute(spans, 4));
+  return geometry;
+}
+
+function markingMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color: L.line, roughness: 0.75, transparent: true, depthWrite: false });
+  material.customProgramCacheKey = () => 'city-lot-markings';
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aSpan;\nvarying vec4 vSpan;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpan = aSpan;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vSpan;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+vec2 spanPixel = max(fwidth(vSpan.xy), vec2(0.0005));
+vec2 spanCover = clamp((vSpan.zw - vSpan.xy) / spanPixel + 0.5, 0.0, 1.0) - clamp((-vSpan.zw - vSpan.xy) / spanPixel + 0.5, 0.0, 1.0);
+diffuseColor.a *= spanCover.x * spanCover.y;`);
   };
   return material;
 }
@@ -175,7 +210,7 @@ export function buildCityLots(lots: readonly CityLot[]): { readonly group: THREE
   const stains: Quad[] = lots.flatMap((lot) => lot.stalls.filter((stall) => stall.stained).map(({ x, z, yaw }) => (
     { x: x + Math.sin(yaw) * L.stain.offset, z: z + Math.cos(yaw) * L.stain.offset, yaw, width: L.stain.width, length: L.stain.length })));
   const oil = ground(new THREE.Mesh(decals(stains, groundLift('wear')), new THREE.MeshStandardMaterial({ map: stainTexture(), transparent: true, opacity: L.stain.opacity, depthWrite: false, roughness: 0.55 })), 'wear', 'City lot oil stains');
-  const paint = ground(new THREE.Mesh(flatRects(lots.flatMap((lot) => [...stallLines(lot), ...crossingStripes(lot)]), groundLift('paint'), 1), new THREE.MeshStandardMaterial({ color: L.line, roughness: 0.75 })), 'paint', 'City lot markings');
+  const paint = ground(new THREE.Mesh(markingGeometry(lots.flatMap((lot) => [...stallLines(lot), ...crossingStripes(lot)])), markingMaterial()), 'paint', 'City lot markings');
   const edging = onGround(spanMesh(lots.flatMap(kerbs), new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.kerb.tint, roughness: 0.92 }), 'City lot kerbs'), 'pavement');
   edging.castShadow = false;
   edging.layers.set(UNREFLECTED_LAYER);

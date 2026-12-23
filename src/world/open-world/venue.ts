@@ -43,6 +43,7 @@ import { buildAccessibleInteriors } from './accessible-interiors.ts';
 import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildGarages } from './town-garages.ts';
 import { buildCityLots } from './city-lots.ts';
+import { buildCityLotLife } from './city-lot-life.ts';
 import { buildGrocery } from './grocery-view.ts';
 import { buildTownBuildings } from './town-buildings.ts';
 import { buildDistantRanges } from './distant-ranges.ts';
@@ -402,6 +403,7 @@ export interface BuiltParts {
   readonly beachSigns: ReturnType<typeof buildBeachSigns>;
   readonly trashBarrels: ReturnType<typeof buildTrashBarrels>;
   readonly beachCamps: ReturnType<typeof buildBeachCamps>;
+  readonly cityLotLife: ReturnType<typeof buildCityLotLife>;
   readonly redCurbs: ReturnType<typeof buildRedCurbs>;
   readonly roadShoulders: THREE.Object3D;
   readonly hillOutcrops: THREE.Object3D;
@@ -419,7 +421,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   const {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife,
-    activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, beachCamps, redCurbs,
+    activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, beachCamps, cityLotLife, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
   const group = new THREE.Group();
@@ -428,13 +430,13 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   group.add(hospitals.group, gutters.group, neon.group, residences.group, interiors.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
-  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, beachCamps.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
+  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, beachCamps.group, cityLotLife.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
-  const batches = [residences.houses, residences.cars, hills.group, palms.group, streetRealism.group, buildings.group, grocery.group, surfRacks.group, beachfront.group];
+  const batches = [residences.houses, residences.cars, hills.group, palms.group, streetRealism.group, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
-  for (const receiver of [residences.group, gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group]) {
+  for (const receiver of [residences.group, gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [
@@ -457,7 +459,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     sky,
     road: roads.road,
     group,
-    overlays: [...neon.overlays, ...ground.overlays, ...roads.overlays, ...wear.overlays, ...hills.foliage, ...(townTrees?.foliage ?? []), ...grass.overlays, ...storefronts.overlays, ...buildings.overlays, ...beachfront.overlays, ...ramps.overlays, ...garages.overlays, ...planting.foliage, ...lamps.overlays, ...rails.overlays, ...streets.overlays, ...coastLife.overlays, ...latigo.overlays, ...fallenLogs.overlays, ...beachSigns.overlays, ...trashBarrels.overlays, ...redCurbs.overlays, ...grocery.overlays],
+    overlays: [...neon.overlays, ...ground.overlays, ...roads.overlays, ...wear.overlays, ...hills.foliage, ...(townTrees?.foliage ?? []), ...grass.overlays, ...storefronts.overlays, ...buildings.overlays, ...beachfront.overlays, ...ramps.overlays, ...garages.overlays, ...planting.foliage, ...lamps.overlays, ...rails.overlays, ...streets.overlays, ...coastLife.overlays, ...latigo.overlays, ...fallenLogs.overlays, ...beachSigns.overlays, ...trashBarrels.overlays, ...redCurbs.overlays, ...grocery.overlays, ...cityLotLife.overlays],
     rainColour: OPEN_WORLD_LOOK.rainColour,
     rainAmount: 1,
     rainDensity: 1,
@@ -493,6 +495,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       beachSigns.update();
       trashBarrels.update();
       beachCamps.update();
+      cityLotLife.update(view.x, view.z, lightingDay);
       latigo.update(view.x, view.z, detailReach);
       grocery.update(view.x, view.z, elapsed, lightingDay);
       coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, lightingDay, atmosphere.rain, view.viewportWidth, view.viewportHeight);
@@ -580,6 +583,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
     beachSigns: buildBeachSigns(world),
     trashBarrels: buildTrashBarrels(world, ground.sandHeight),
     beachCamps: buildBeachCamps(world, ground.sandHeight),
+    cityLotLife: buildCityLotLife(world),
     redCurbs: buildRedCurbs(world, crossings),
     roadShoulders: buildRoadShoulders(world),
     hillOutcrops: buildHillOutcrops(world),
