@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bowUnder, type Standing } from '../../render/contour.ts';
 import { fittingGeometry, fittingMaterial } from './fitting-shapes.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
@@ -67,6 +68,31 @@ function bucketSurface(bucket: FittingBucket): { readonly geometry: THREE.Buffer
 
 const BUCKETS: readonly FittingBucket[] = ['matte', 'tile', 'metal', 'glass', 'lamps', 'fabric', 'joinery', 'round', 'cone', 'ring', 'ball', 'spines', 'goods'];
 
+export const ROOM_SPLIT = {
+  settled: 0.003,
+  longest: 5,
+  upright: 1e-6,
+  buckets: new Set<FittingBucket>(['matte', 'tile', 'metal', 'fabric', 'joinery']),
+} as const;
+
+export function standingOf({ elements }: THREE.Matrix4): Standing {
+  const [ux = 0, , uz = 0] = elements, vx = elements[8] ?? 0, vz = elements[10] ?? 0;
+  return { x: elements[12] ?? 0, z: elements[14] ?? 0, yaw: Math.atan2(vx, vz), width: Math.hypot(ux, uz), depth: Math.hypot(vx, vz) };
+}
+
+export function followGround(boxes: readonly RoomBox[]): RoomBox[] {
+  const shift = new THREE.Matrix4();
+  return boxes.flatMap((box) => {
+    const { bucket, matrix, color } = box, tilt = Math.hypot(matrix.elements[4] ?? 0, matrix.elements[6] ?? 0), standing = standingOf(matrix);
+    if (!ROOM_SPLIT.buckets.has(bucket) || tilt > ROOM_SPLIT.upright || bowUnder(standing) <= ROOM_SPLIT.settled) return [box];
+    const across = Math.ceil(standing.width / ROOM_SPLIT.longest), deep = Math.ceil(standing.depth / ROOM_SPLIT.longest);
+    return Array.from({ length: across * deep }, (_, i): RoomBox => {
+      shift.makeScale(1 / across, 1, 1 / deep).setPosition((i % across + 0.5) / across - 0.5, 0, (Math.floor(i / across) + 0.5) / deep - 0.5);
+      return { bucket, matrix: matrix.clone().multiply(shift), color };
+    });
+  });
+}
+
 export function nearestRooms(rooms: readonly BatchedRoom[], x: number, z: number, reach: number): readonly BatchedRoom[] {
   return rooms.map((room) => ({ room, d2: (room.cx - x) ** 2 + (room.cz - z) ** 2 }))
     .filter(({ d2 }) => d2 < reach * reach).sort((a, b) => a.d2 - b.d2).map(({ room }) => room);
@@ -83,7 +109,7 @@ export function buildRoomBatches(name: string, rooms: readonly BatchedRoom[], ca
       const near = nearestRooms(rooms, x, z, reach), kept = new Set(near), counts = new Map<FittingBucket, number>();
       for (const room of built.keys()) if (!kept.has(room)) built.delete(room);
       for (const room of near) {
-        const boxes = built.get(room) ?? room.build();
+        const boxes = built.get(room) ?? followGround(room.build());
         built.set(room, boxes);
         for (const { bucket, matrix, color } of boxes) {
           const mesh = batches.get(bucket), index = counts.get(bucket) ?? 0;

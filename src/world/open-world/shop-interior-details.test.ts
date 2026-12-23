@@ -4,7 +4,7 @@ import { COMMERCIAL_INTERIOR, type ShopRoom } from '../../../sim/world/commercia
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { FITTING } from './fitting-shapes.ts';
-import { nearestRooms, type BatchedRoom } from './interior-batches.ts';
+import { followGround, nearestRooms, type BatchedRoom } from './interior-batches.ts';
 import type { FittingBucket } from './interior-put.ts';
 import { furnishShopDetails } from './shop-interior-details.ts';
 import { buildLobbyRoomBoxes, buildShopRoomBoxes, type KitBox } from './shop-interior-kits.ts';
@@ -66,7 +66,7 @@ test('every kind of shop is stocked, and the busiest corner of town fits the dra
   for (const [kind, count] of kinds) assert.ok(count > 40, `${kind} ${count}`);
   const counted = rooms.map((room) => {
     const counts = new Map<FittingBucket, number>();
-    for (const { bucket } of room.build()) counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
+    for (const { bucket } of followGround(room.build())) counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
     return { ...room, counts };
   });
   const byRoom = new Map<BatchedRoom, ReadonlyMap<FittingBucket, number>>(counted.map((room) => [room, room.counts])), peak = new Map<FittingBucket, number>();

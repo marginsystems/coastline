@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { OFFICE_FLOOR_SPEC, type OfficeBuildingFloors, type OfficeFloorPlan } from '../../../sim/world/office-floors.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
+import { bowUnder } from '../../render/contour.ts';
 import { FITTING } from './fitting-shapes.ts';
-import { nearestRooms, type BatchedRoom } from './interior-batches.ts';
+import { followGround, nearestRooms, standingOf, type BatchedRoom } from './interior-batches.ts';
 import type { FittingBucket } from './interior-put.ts';
 import { buildOfficeBoxes, OFFICE_VIEW, officeCenter } from './office-floor-views.ts';
 import { furnishOfficeFloor, officeSeed } from './office-furniture.ts';
@@ -76,7 +77,7 @@ test('every office room is furnished, and the busiest corner of town fits the dr
   for (const { plan, placed } of floors) for (const { kind, u0, u1, v0, v1 } of plan.rooms) assert.ok(placed.filter(({ u, v }) => u > u0 && u < u1 && v > v0 && v < v1).length > 40, kind);
   const counted = officeFloors.map((office) => {
     const counts = new Map<FittingBucket, number>(), center = officeCenter(office);
-    for (const { bucket } of buildOfficeBoxes(office)) counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
+    for (const { bucket } of followGround(buildOfficeBoxes(office))) counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
     return { cx: center.x, cz: center.z, build: () => [], counts };
   });
   const byRoom = new Map<BatchedRoom, ReadonlyMap<FittingBucket, number>>(counted.map((room) => [room, room.counts])), peak = new Map<FittingBucket, number>();
@@ -87,4 +88,11 @@ test('every office room is furnished, and the busiest corner of town fits the dr
   }
   if (process.env.SHOW_PEAK) console.log(JSON.stringify([...peak]));
   for (const [bucket, count] of peak) assert.ok(count < OFFICE_VIEW.capacity[bucket], `${bucket} ${count}`);
+});
+
+test('office floors bend with the hill, so rugs and desks stay on top of them', () => {
+  for (const office of officeFloors) for (const { matrix, bucket } of followGround(buildOfficeBoxes(office))) {
+    const gap = bowUnder(standingOf(matrix));
+    assert.ok(gap < 0.006 || bucket === 'glass', `${bucket} ${gap.toFixed(4)}`);
+  }
 });

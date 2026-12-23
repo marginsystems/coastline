@@ -31,7 +31,43 @@ export const STANDALONE_SPEC = {
   abandonedDoorWidth: 2.0,
   abandonedDoorHeight: 2.6,
   abandonedFloorY: 4.4,
+  backBar: { from: 0.8, width: 3.6, v: -2.0, depth: 0.5, height: 2.5 },
 } as const;
+
+export const WAREHOUSE_RACKS = {
+  across: 1.2,
+  height: 5.6,
+  wallGap: 1,
+  lane: 8.4,
+  twin: 2.5,
+  pitch: 7.5,
+  front: 6,
+  back: 2.6,
+  crossing: 4.2,
+  minLength: 4,
+} as const;
+
+export interface WarehouseRack {
+  readonly u: number;
+  readonly v: number;
+  readonly across: number;
+  readonly length: number;
+  readonly faces: readonly (1 | -1)[];
+}
+
+export function warehouseRacks(width: number, depth: number): readonly WarehouseRack[] {
+  const { across, wallGap, lane, twin, pitch, front, back, crossing, minLength } = WAREHOUSE_RACKS, { wall } = STANDALONE_SPEC;
+  const racks: WarehouseRack[] = [], side = width * 0.5 - wall - wallGap, far = -depth * 0.5 + wall + back, near = depth * 0.5 - wall - front;
+  const middle = (far + near) * 0.5, half = middle - crossing * 0.5 - far;
+  for (const sign of [-1, 1] as const) {
+    racks.push({ u: sign * side, v: middle, across, length: near - far, faces: [sign === 1 ? -1 : 1] });
+    if (half < minLength) continue;
+    for (let inner = lane; inner + twin < side - across * 0.5 - pitch * 0.45; inner += pitch) {
+      for (const v of [far + half * 0.5, near - half * 0.5]) racks.push({ u: sign * (inner + twin * 0.5), v, across: twin, length: half, faces: [-1, 1] });
+    }
+  }
+  return racks;
+}
 
 export type StandaloneKind = 'warehouse' | 'cafe' | 'brick-shop' | 'abandoned';
 
@@ -123,11 +159,8 @@ function planWarehouse(block: Block, world: FrontageMap, index: number): Standal
     shell.push(box(bayHi, hw, hd - sp.wall, hd, 0, h));
   }
 
-  const rackDepth = Math.min(d * 0.52, 8.5);
-  const fixtures: BuildingSolid[] = [
-    box(-hw + sp.wall + 0.4, -hw + sp.wall + 1.6, -rackDepth * 0.5, rackDepth * 0.5, 0, 2.8),
-    box(hw - sp.wall - 1.6, hw - sp.wall - 0.4, -rackDepth * 0.5, rackDepth * 0.5, 0, 2.8),
-  ];
+  const fixtures: BuildingSolid[] = warehouseRacks(w, d).map(({ u, v, across, length }) =>
+    box(u - across * 0.5, u + across * 0.5, v - length * 0.5, v + length * 0.5, 0, WAREHOUSE_RACKS.height));
 
   const bayPos = localPoint(f.x, f.z, f.yaw, 0, hd - sp.wall * 0.5);
   const doors: DoorInput[] = [{
@@ -219,6 +252,7 @@ function planShoreCafe(block: Block, world: FrontageMap, index: number): Standal
   const fixtures: BuildingSolid[] = [
     box(-hw + sp.wall + 0.8, -hw + sp.wall + 4.4, -0.4, 0.5, 0, 1.08),
     box(hw - sp.wall - 2.6, hw - sp.wall - 1.2, -1.2, 0.2, 0, 0.82),
+    box(-hw + sp.wall + sp.backBar.from, -hw + sp.wall + sp.backBar.from + sp.backBar.width, sp.backBar.v - sp.backBar.depth, sp.backBar.v, 0, sp.backBar.height),
   ];
 
   const frontPt = localPoint(f.x, f.z, f.yaw, 0, hd - sp.wall * 0.5);

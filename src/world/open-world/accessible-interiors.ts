@@ -88,6 +88,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     update(x, z, y = 0, seconds = clockSeconds) {
       clockSeconds = seconds;
       doors.update(x, z);
+      standalones.update(x, z);
       shops.update(x, z);
       offices.update(x, z);
       residences.update(x, z);

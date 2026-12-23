@@ -1,13 +1,18 @@
 import * as THREE from 'three';
+import { byContour, celled } from '../../render/contour.ts';
 import { GARAGE_INTERIOR, type GarageInteriorLayout } from '../../../sim/world/garage-interior.ts';
 import type { SlopedRamp } from '../../../sim/world/roof-geometry.ts';
-import { STANDALONE_SPEC, type StandaloneInterior } from '../../../sim/world/standalone-interiors.ts';
+import { STANDALONE_SPEC, type StandaloneInterior, type StandaloneKind } from '../../../sim/world/standalone-interiors.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { furnishGarage, furnishWarehouse } from './industrial-furniture.ts';
+import { buildRoomBatches, standingOf, type BatchedRoom, type RoomBox } from './interior-batches.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
+import type { FittingPut } from './interior-put.ts';
+import { furnishAbandoned, furnishBrickShop, furnishCafe } from './standalone-furniture.ts';
 
-interface BoxItem {
+export interface BoxItem {
   readonly matrix: THREE.Matrix4;
   readonly color: number;
 }
@@ -15,6 +20,7 @@ interface BoxItem {
 export interface StandaloneInteriorViews {
   readonly group: THREE.Group;
   readonly lamps: readonly InteriorLampAnchor[];
+  update(x: number, z: number): void;
   dispose(): void;
 }
 
@@ -24,57 +30,93 @@ const STANDALONE_LOOK = {
   garageCeiling: 0xd6d9d4,
   hazardTrim: 0x454a4c,
   hazardYellow: 0xe3b12c,
-  liftRed: 0xb6332a,
-  toolRed: 0xc43c2e,
   steel: 0x454d52,
-  lightSteel: 0x8d979e,
-  tireBlack: 0x25282b,
   wood: 0x7c5a3d,
   woodLight: 0xb58d60,
-  crate: 0xa27e54,
-  palletBlue: 0x3b678c,
   warehouseFloor: 0x7a7c78,
   warehouseWall: 0xa4a9a6,
   cafeFloor: 0xc8bca8,
   cafeWall: 0xded5c5,
   cafeBaseboard: 0x5c4738,
-  cafeCounter: 0x5c4738,
   brickOuter: 0x8f4c3a,
   brickTrim: 0xd6cbb8,
-  brickInner: 0xbda892,
   abandonedOuter: 0x7c7b73,
   abandonedInner: 0x696860,
-  plantLeaf: 0x3f6e49,
-  plantPot: 0x946a4d,
-  screenGlow: 0x8ad4ff,
   lampWarm: 0xffebd0,
   lampCool: 0xf4f9ff,
-  surfBoards: [0xe85d44, 0x2f9eb3, 0xf2c14e],
 } as const;
 
-function flushBatch(parent: THREE.Group, items: readonly BoxItem[], material: THREE.Material, name: string): void {
-  if (items.length === 0) return;
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, items.length);
-  const c = new THREE.Color();
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (!it) continue;
-    mesh.setMatrixAt(i, it.matrix);
-    c.setHex(it.color);
-    mesh.setColorAt(i, c);
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.name = name;
-  mesh.frustumCulled = false;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
+export const STANDALONE_VIEW = {
+  roomReach: 64,
+  refreshMetres: 8,
+  capacity: { matte: 9000, tile: 40, metal: 6000, glass: 800, lamps: 400, fabric: 800, joinery: 9000, round: 4000, cone: 120, ring: 600, ball: 1200, spines: 200, goods: 400 },
+} as const;
+
+const FURNISH: Readonly<Record<StandaloneKind, (put: FittingPut, st: StandaloneInterior) => void>> = {
+  warehouse: furnishWarehouse,
+  cafe: furnishCafe,
+  'brick-shop': furnishBrickShop,
+  abandoned: furnishAbandoned,
+};
+
+function furnishedRoom(spot: { readonly x: number; readonly z: number; readonly yaw: number }, middle: number, furnish: (put: FittingPut) => void): BatchedRoom {
+  const cos = Math.cos(spot.yaw), sin = Math.sin(spot.yaw);
+  return {
+    cx: spot.x + middle * sin,
+    cz: spot.z + middle * cos,
+    build() {
+      const boxes: RoomBox[] = [], turn = new THREE.Quaternion(), angles = new THREE.Euler();
+      furnish((bucket, u, y, v, w, h, d, color, extra) => {
+        const { yaw = 0, pitch = 0 } = typeof extra === 'object' ? extra : {};
+        boxes.push({
+          bucket,
+          matrix: new THREE.Matrix4().compose(new THREE.Vector3(spot.x + u * cos + v * sin, y, spot.z - u * sin + v * cos), turn.setFromEuler(angles.set(pitch, spot.yaw + yaw, 0, 'YXZ')), new THREE.Vector3(w, h, d)),
+          color,
+        });
+      });
+      return boxes;
+    },
+  };
 }
 
-export function buildStandaloneInteriorViews(world: World): StandaloneInteriorViews {
-  const group = new THREE.Group();
-  group.name = 'Standalone building interiors';
+export interface FurnishedBuilding {
+  readonly name: string;
+  readonly plan: Pick<StandaloneInterior, 'x' | 'z' | 'height' | 'shell' | 'solids' | 'doors'>;
+  readonly room: BatchedRoom;
+}
 
+export function standaloneRooms(world: Pick<World, 'garageInteriors' | 'standaloneInteriors'>): readonly FurnishedBuilding[] {
+  return [
+    ...[...world.garageInteriors.values()].map((plan, index) => ({ name: 'garage', plan, room: furnishedRoom(plan, -plan.depth / 2, (put) => furnishGarage(put, plan, index * 7 + 3)) })),
+    ...[...world.standaloneInteriors.values()].map((plan) => ({ name: plan.kind, plan, room: furnishedRoom(plan, 0, (put) => FURNISH[plan.kind](put, plan)) })),
+  ];
+}
+
+export function structureMeshes(all: readonly BoxItem[], material: THREE.Material, name: string): THREE.InstancedMesh[] {
+  const color = new THREE.Color();
+  return byContour(all, ({ matrix }) => standingOf(matrix)).map(({ cells, items }) => {
+    const mesh = new THREE.InstancedMesh(celled(new THREE.BoxGeometry(), cells), material, items.length);
+    items.forEach((item, i) => {
+      mesh.setMatrixAt(i, item.matrix);
+      mesh.setColorAt(i, color.setHex(item.color));
+    });
+    mesh.name = name;
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    return mesh;
+  });
+}
+
+export interface StandaloneStructures {
+  readonly matte: readonly BoxItem[];
+  readonly industrial: readonly BoxItem[];
+  readonly metal: readonly BoxItem[];
+  readonly lamps: readonly BoxItem[];
+  readonly glass: readonly BoxItem[];
+  readonly lampAnchors: readonly InteriorLampAnchor[];
+}
+
+export function standaloneStructures(world: Pick<World, 'garageInteriors' | 'standaloneInteriors'>): StandaloneStructures {
   const matte: BoxItem[] = [];
   const industrial: BoxItem[] = [];
   const metal: BoxItem[] = [];
@@ -194,32 +236,6 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
       place(industrial, (sLo + sHi) * 0.5, (servHead + bayHead) * 0.5, frontV, sHi - sLo, bayHead - servHead, 0.08, STANDALONE_LOOK.garageWall);
     }
 
-    const lx = GARAGE_INTERIOR.liftX;
-    const lz = GARAGE_INTERIOR.liftZ;
-    place(metal, lx, 1.8, lz, 0.36, 3.6, 0.36, STANDALONE_LOOK.liftRed);
-    place(metal, lx + 3.25, 1.8, lz, 0.36, 3.6, 0.36, STANDALONE_LOOK.liftRed);
-    place(metal, lx + 1.625, 3.55, lz, 3.6, 0.22, 0.28, STANDALONE_LOOK.liftRed);
-    place(metal, lx - 0.22, 1.25, lz + 0.14, 0.22, 0.44, 0.22, STANDALONE_LOOK.hazardYellow);
-    for (const arm of [0.65, 2.6]) {
-      place(metal, lx + arm, 0.22, lz, 0.28, 0.14, 2.4, STANDALONE_LOOK.steel);
-    }
-
-    const backWallV = -g.depth + GARAGE_INTERIOR.wall;
-    place(metal, 0, 0.48, backWallV + 0.44, GARAGE_INTERIOR.benchWidth, 0.9, 0.82, STANDALONE_LOOK.steel);
-    place(matte, 0, 0.95, backWallV + 0.44, GARAGE_INTERIOR.benchWidth + 0.1, 0.07, 0.88, STANDALONE_LOOK.wood);
-    place(metal, 0, 1.72, backWallV + 0.1, GARAGE_INTERIOR.benchWidth - 0.4, 0.95, 0.05, 0x3b4146);
-    place(metal, -1.2, 1.12, backWallV + 0.44, 0.36, 0.26, 0.28, STANDALONE_LOOK.toolRed);
-    place(metal, innerW * 0.5 - 0.4, 0.68, -g.depth * 0.55, 0.68, 1.32, GARAGE_INTERIOR.chestWidth, STANDALONE_LOOK.toolRed);
-    place(metal, innerW * 0.5 - 0.55, 0.85, backWallV + 1.15, 0.58, 1.55, 0.58, STANDALONE_LOOK.liftRed);
-
-    const tireU = -innerHalf + 0.55;
-    for (const ry of [0.65, 1.55]) {
-      place(metal, tireU, ry, -g.depth * 0.55, 0.62, 0.06, 3.0, STANDALONE_LOOK.steel);
-      for (let ti = -1.1; ti <= 1.15; ti += 0.55) {
-        place(matte, tireU, ry + 0.34, -g.depth * 0.55 + ti, 0.56, 0.62, 0.26, STANDALONE_LOOK.tireBlack);
-      }
-    }
-
     for (const u of [-3.4, 0, 3.4]) {
       for (const v of [-4.2, -9.8, -14.2]) {
         if (-v < g.depth - 1) place(lamps, u, g.height - 0.48, v, 0.36, 0.1, 1.8, STANDALONE_LOOK.lampCool);
@@ -280,42 +296,6 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
         place(industrial, (bayHi + innerHalfW) * 0.5, ceilY * 0.5, frontZ, innerHalfW - bayHi, ceilY - 0.1, 0.08, STANDALONE_LOOK.warehouseWall);
       }
 
-      const rackD = Math.min(st.depth * 0.52, 8.5);
-      for (const side of [-1, 1]) {
-        const ru = side * (hw - STANDALONE_SPEC.wall - 1.0);
-        for (const ry of [0.85, 1.75, 2.65]) {
-          place(metal, ru, ry, 0, 1.15, 0.08, rackD, STANDALONE_LOOK.steel);
-        }
-        for (const rz of [-rackD * 0.48, 0, rackD * 0.48]) {
-          place(metal, ru - 0.5, 1.5, rz, 0.1, 3.0, 0.1, STANDALONE_LOOK.palletBlue);
-          place(metal, ru + 0.5, 1.5, rz, 0.1, 3.0, 0.1, STANDALONE_LOOK.palletBlue);
-        }
-        for (let rz = -rackD * 0.38; rz <= rackD * 0.39; rz += 1.6) {
-          place(matte, ru, 0.44, rz, 0.96, 0.72, 1.05, STANDALONE_LOOK.crate);
-          place(matte, ru, 1.23, rz, 0.92, 0.68, 0.98, STANDALONE_LOOK.wood);
-          place(matte, ru, 2.11, rz, 0.88, 0.64, 0.92, STANDALONE_LOOK.palletBlue);
-        }
-      }
-
-      const fkU = -1.6;
-      const fkV = -hd * 0.25;
-      place(matte, fkU, 0.65, fkV, 1.24, 0.72, 1.85, STANDALONE_LOOK.hazardYellow);
-      place(metal, fkU, 1.38, fkV - 0.15, 1.08, 0.78, 1.15, STANDALONE_LOOK.steel);
-      place(metal, fkU, 1.82, fkV - 0.15, 1.12, 0.07, 1.2, STANDALONE_LOOK.steel);
-      place(metal, fkU - 0.42, 1.25, fkV + 0.98, 0.1, 2.2, 0.14, STANDALONE_LOOK.steel);
-      place(metal, fkU + 0.42, 1.25, fkV + 0.98, 0.1, 2.2, 0.14, STANDALONE_LOOK.steel);
-      place(metal, fkU - 0.34, 0.18, fkV + 1.55, 0.12, 0.06, 1.1, STANDALONE_LOOK.lightSteel);
-      place(metal, fkU + 0.34, 0.18, fkV + 1.55, 0.12, 0.06, 1.1, STANDALONE_LOOK.lightSteel);
-      for (const tx of [-0.62, 0.62]) {
-        for (const tz of [-0.65, 0.65]) {
-          place(matte, fkU + tx, 0.32, fkV + tz, 0.24, 0.56, 0.56, STANDALONE_LOOK.tireBlack);
-        }
-      }
-
-      place(matte, 1.8, 0.46, -hd + STANDALONE_SPEC.wall + 1.1, 1.8, 0.84, 0.82, STANDALONE_LOOK.wood);
-      place(metal, 1.8, 1.08, -hd + STANDALONE_SPEC.wall + 0.95, 0.52, 0.34, 0.06, STANDALONE_LOOK.steel);
-      place(lamps, 1.8, 1.08, -hd + STANDALONE_SPEC.wall + 0.99, 0.46, 0.28, 0.03, STANDALONE_LOOK.screenGlow);
-
       for (const u of [-hw * 0.4, 0, hw * 0.4]) {
         for (const v of [-hd * 0.45, 0, hd * 0.45]) {
           place(lamps, u, st.height - 0.44, v, 0.6, 0.14, 1.4, STANDALONE_LOOK.lampCool);
@@ -366,56 +346,16 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
         }
       }
 
-      const counterU = -hw + STANDALONE_SPEC.wall + 2.6;
-      place(matte, counterU, 0.54, 0.05, 3.6, 1.0, 0.88, STANDALONE_LOOK.cafeCounter);
-      place(matte, counterU, 1.07, 0.05, 3.74, 0.07, 0.96, STANDALONE_LOOK.brickTrim);
-      place(metal, counterU - 0.85, 1.34, -0.05, 0.72, 0.48, 0.44, STANDALONE_LOOK.lightSteel);
-      const caseU = counterU + 0.65;
-      const caseV = 0.18;
-      const caseW = 1.28;
-      const caseH = 0.36;
-      const caseD = 0.42;
-      const caseBaseY = 1.105;
-      place(glass, caseU, caseBaseY + caseH * 0.5, caseV + caseD * 0.48, caseW, caseH, 0.02, 0x98b7bd);
-      place(glass, caseU, caseBaseY + caseH, caseV, caseW, 0.02, caseD, 0x98b7bd);
-      for (const su of [-caseW * 0.49, caseW * 0.49]) {
-        place(metal, caseU + su, caseBaseY + caseH * 0.5, caseV + caseD * 0.48, 0.026, caseH, 0.026, STANDALONE_LOOK.lightSteel);
-        place(metal, caseU + su, caseBaseY + caseH * 0.5, caseV - caseD * 0.48, 0.026, caseH, 0.026, STANDALONE_LOOK.lightSteel);
-      }
-      place(matte, counterU + 0.65, 1.18, 0.18, 1.1, 0.12, 0.28, 0xc98c4b);
-      place(matte, counterU, 2.05, backZ + 0.14, 2.8, 0.85, 0.06, 0x242928);
       for (let slat = -3; slat <= 3; slat++) {
-        place(matte, -innerHalfW + 0.12, ceilY * 0.5, slat * 0.45, 0.04, ceilY - 0.4, 0.12, STANDALONE_LOOK.wood);
+        place(matte, -innerHalfW + 0.12, 1.06 + (ceilY - 1.2) * 0.5, slat * 0.45, 0.04, ceilY - 1.3, 0.12, STANDALONE_LOOK.wood);
       }
-
-      const tableU = hw - STANDALONE_SPEC.wall - 1.9;
-      place(matte, tableU, 0.74, -0.5, 1.35, 0.06, 1.35, STANDALONE_LOOK.woodLight);
-      place(metal, tableU, 0.38, -0.5, 0.14, 0.72, 0.14, STANDALONE_LOOK.steel);
-      for (const side of [-1, 1]) {
-        const seatU = tableU + side * 0.92;
-        place(matte, seatU, 0.45, -0.5, 0.42, 0.06, 0.42, STANDALONE_LOOK.wood);
-        place(metal, tableU + side * 1.1, 0.68, -0.5, 0.05, 0.48, 0.38, STANDALONE_LOOK.steel);
-        for (const lu of [-0.16, 0.16]) {
-          for (const lv of [-0.16, 0.16]) {
-            place(metal, seatU + lu, 0.22, -0.5 + lv, 0.036, 0.44, 0.036, STANDALONE_LOOK.steel);
-          }
-        }
-      }
-      for (let bi = 0; bi < 3; bi++) {
-        place(matte, innerHalfW - 0.14, 1.85, -1.2 + bi * 0.7, 0.06, 1.75, 0.42, STANDALONE_LOOK.surfBoards[bi] ?? 0x2f9eb3);
-      }
-      place(matte, innerHalfW - 0.55, 0.28, frontZ - 0.55, 0.38, 0.44, 0.38, STANDALONE_LOOK.plantPot);
-      place(matte, innerHalfW - 0.55, 0.84, frontZ - 0.55, 0.64, 0.72, 0.64, STANDALONE_LOOK.plantLeaf);
 
       const winHalf = STANDALONE_SPEC.cafeFrontDoorWidth * 0.5;
       const winW = Math.max(0.4, hw - winHalf - 0.1);
       for (const side of [-1, 1]) {
         place(glass, side * (winHalf + winW * 0.5), (STANDALONE_SPEC.cafeWindowSill + STANDALONE_SPEC.cafeWindowHead) * 0.5, hd - 0.06, winW, STANDALONE_SPEC.cafeWindowHead - STANDALONE_SPEC.cafeWindowSill, 0.04, 0x98b7bd);
       }
-      for (const u of [-hw * 0.45, 0, hw * 0.45]) {
-        place(metal, u, st.height - 0.24, 0, 0.03, 0.36, 0.03, STANDALONE_LOOK.steel);
-        place(lamps, u, st.height - 0.42, 0, 0.42, 0.1, 0.42, STANDALONE_LOOK.lampWarm);
-      }
+      for (const u of [-hw * 0.45, 0, hw * 0.45]) place(lamps, u, ceilY - 0.07, 0, 0.42, 0.05, 0.42, STANDALONE_LOOK.lampWarm);
       return;
     }
 
@@ -424,10 +364,6 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
       place(matte, 0, st.height + 0.14, 0, st.width + 0.34, 0.28, st.depth + 0.34, STANDALONE_LOOK.brickTrim);
       place(matte, 0, 0.1, -0.5, st.width - 0.72, 0.06, st.depth - 1.4, STANDALONE_LOOK.cafeFloor);
       place(matte, 1.8, STANDALONE_SPEC.floorHeight + 0.03, -0.5, st.width - 2.3, 0.06, st.depth - 1.4, STANDALONE_LOOK.wood);
-      place(matte, 2.8, 0.58, -0.1, 2.8, 1.0, 2.9, STANDALONE_LOOK.cafeCounter);
-      place(matte, 2.8, 1.11, -0.1, 2.9, 0.06, 3.0, STANDALONE_LOOK.brickTrim);
-      place(matte, 2.8, STANDALONE_SPEC.floorHeight + 0.85, -3.2, 3.2, 1.65, 0.55, STANDALONE_LOOK.wood);
-      place(matte, 2.6, STANDALONE_SPEC.floorHeight + 0.44, 0.6, 1.8, 0.82, 0.9, STANDALONE_LOOK.woodLight);
       place(lamps, 0, STANDALONE_SPEC.floorHeight - 0.34, -0.4, 1.6, 0.08, 0.3, STANDALONE_LOOK.lampWarm, 0, 0.1);
       place(lamps, 0.5, st.height - 0.38, -0.4, 1.6, 0.08, 0.3, STANDALONE_LOOK.lampWarm, 0, STANDALONE_SPEC.floorHeight);
       for (const r of st.ramps) emitSteppedStair(r, matte, STANDALONE_LOOK.woodLight, STANDALONE_LOOK.steel);
@@ -438,17 +374,25 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
     place(industrial, 0, 0.05, 0, innerW, 0.08, innerD, STANDALONE_LOOK.abandonedInner);
     place(metal, 0, 2.1, -1.5, 0.56, 4.1, 0.56, STANDALONE_LOOK.steel);
     place(metal, 2.8, 2.1, 1.5, 0.56, 4.1, 0.56, STANDALONE_LOOK.steel);
-    place(matte, -2.5, 0.5, 2.2, 1.2, 0.9, 1.2, STANDALONE_LOOK.crate);
-    place(matte, 3.2, 0.45, -3.5, 1.4, 0.85, 1.1, STANDALONE_LOOK.crate);
     const abFloor2 = STANDALONE_SPEC.abandonedFloorY;
-    place(matte, 2.2, abFloor2 + 0.39, -1.2, 1.6, 0.78, 0.9, STANDALONE_LOOK.wood);
-    place(matte, -1.0, abFloor2 + 0.38, 1.8, 1.1, 0.76, 1.1, STANDALONE_LOOK.crate);
     for (const r of st.ramps) emitSteppedStair(r, industrial, STANDALONE_LOOK.abandonedInner, STANDALONE_LOOK.steel);
     place(lamps, 0, 4.05, 0, 1.2, 0.08, 0.28, STANDALONE_LOOK.lampCool, 0, 0.05);
     place(lamps, 0, st.height - 0.38, 0, 1.2, 0.08, 0.28, STANDALONE_LOOK.lampCool, 0, abFloor2);
   };
 
   for (const st of world.standaloneInteriors.values()) addStandalone(st);
+  return { matte, industrial, metal, lamps, glass, lampAnchors };
+}
+
+export function buildStandaloneInteriorViews(world: World): StandaloneInteriorViews {
+  const group = new THREE.Group();
+  group.name = 'Standalone building interiors';
+  const { matte, industrial, metal, lamps, glass, lampAnchors } = standaloneStructures(world);
+
+  const batches = buildRoomBatches('Stand-alone furniture', standaloneRooms(world).map(({ room }) => room), STANDALONE_VIEW.capacity);
+  group.add(...batches.meshes);
+  let lastX = Number.POSITIVE_INFINITY;
+  let lastZ = Number.POSITIVE_INFINITY;
 
   const matteMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall');
   const industrialMat = interiorSurface(0xffffff, 0.84, 0.06, undefined, undefined, 'industrial');
@@ -456,16 +400,23 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
   const lampMat = interiorLamp(0xfff1dc, 1.0);
   const glassMat = interiorGlass(0x98b7bd, 0.24);
 
-  flushBatch(group, matte, matteMat, 'Standalone warm interior structures and furnishings');
-  flushBatch(group, industrial, industrialMat, 'Standalone industrial interior structures');
-  flushBatch(group, metal, metalMat, 'Standalone interior lifts and metalwork');
-  flushBatch(group, lamps, lampMat, 'Standalone interior lighting');
-  flushBatch(group, glass, glassMat, 'Standalone interior glazing');
+  group.add(...structureMeshes(matte, matteMat, 'Standalone warm interior structures and furnishings'));
+  group.add(...structureMeshes(industrial, industrialMat, 'Standalone industrial interior structures'));
+  group.add(...structureMeshes(metal, metalMat, 'Standalone interior lifts and metalwork'));
+  group.add(...structureMeshes(lamps, lampMat, 'Standalone interior lighting'));
+  group.add(...structureMeshes(glass, glassMat, 'Standalone interior glazing'));
 
   return {
     group,
     lamps: lampAnchors,
+    update(x, z) {
+      if ((x - lastX) ** 2 + (z - lastZ) ** 2 < STANDALONE_VIEW.refreshMetres ** 2) return;
+      lastX = x;
+      lastZ = z;
+      batches.fill(x, z, STANDALONE_VIEW.roomReach);
+    },
     dispose() {
+      batches.dispose();
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) obj.geometry.dispose();
       });
