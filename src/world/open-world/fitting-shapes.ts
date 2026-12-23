@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { PIECE_LIGHT, swapped } from './furniture-form.ts';
 import { interiorSurface } from './interior-materials.ts';
 
-export type FittingShape = 'round' | 'ring' | 'ball' | 'spines' | 'goods';
+export type FittingShape = 'round' | 'cone' | 'ring' | 'ball' | 'spines' | 'goods';
 
 export const FITTING = {
   roundSides: 16,
+  cone: { neck: 0.4, sides: 24 },
   ring: { tube: 0.045, sides: 6, turns: 20 },
   ball: { around: 9, down: 6 },
-  roughness: { round: 0.42, ring: 0.5, ball: 0.72, spines: 0.74, goods: 0.52 },
+  roughness: { round: 0.42, cone: 0.62, ring: 0.5, ball: 0.72, spines: 0.74, goods: 0.52 },
   spine: 0.036,
   packet: { width: 0.115, height: 0.17, facings: 3 },
   shadow: 0.1,
@@ -72,6 +73,7 @@ vec3 packetColor(vec3 base) {
 export function fittingGeometry(shape: FittingShape): THREE.BufferGeometry {
   switch (shape) {
     case 'round': return new THREE.CylinderGeometry(0.5, 0.5, 1, FITTING.roundSides);
+    case 'cone': return new THREE.CylinderGeometry(0.5 * FITTING.cone.neck, 0.5, 1, FITTING.cone.sides);
     case 'ring': return new THREE.TorusGeometry(0.5 - FITTING.ring.tube, FITTING.ring.tube, FITTING.ring.sides, FITTING.ring.turns);
     case 'ball': return new THREE.SphereGeometry(0.5, FITTING.ball.around, FITTING.ball.down);
     case 'spines':

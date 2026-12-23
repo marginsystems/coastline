@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { buildRoomBatches, type BatchedRoom } from './interior-batches.ts';
 
-const capacity = { matte: 4, tile: 1, metal: 1, glass: 1, lamps: 1, fabric: 1, joinery: 1, round: 1, ring: 1, ball: 1, spines: 1, goods: 1 };
+const capacity = { matte: 4, tile: 1, metal: 1, glass: 1, lamps: 1, fabric: 1, joinery: 1, round: 1, cone: 1, ring: 1, ball: 1, spines: 1, goods: 1 };
 
 test('rooms are built when they come into reach, kept while near, and dropped after', () => {
   let builds = 0;

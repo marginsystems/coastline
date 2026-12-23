@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { fittingGeometry, fittingMaterial, type FittingShape } from './fitting-shapes.ts';
 
-const SHAPES: readonly FittingShape[] = ['round', 'ring', 'ball', 'spines', 'goods'];
+const SHAPES: readonly FittingShape[] = ['round', 'cone', 'ring', 'ball', 'spines', 'goods'];
 
 test('every shape fills a one metre box, so a size in metres is the size drawn', () => {
   for (const shape of SHAPES) {
@@ -29,5 +29,5 @@ test('shelf stock draws its own books and packets, and plain shapes share one sh
     keys.set(material.customProgramCacheKey(), (keys.get(material.customProgramCacheKey()) ?? 0) + 1);
     material.dispose();
   }
-  assert.deepEqual([...keys.values()].sort(), [1, 1, 3]);
+  assert.deepEqual([...keys.values()].sort(), [1, 1, 4]);
 });

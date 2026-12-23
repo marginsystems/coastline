@@ -264,7 +264,10 @@ export function interiorLamp(color = 0xffebd0, intensity: number = INTERIOR_LOOK
   }));
   material.customProgramCacheKey = () => 'interior-lamp';
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = limitGlow(shader.fragmentShader, INTERIOR_LOOK.lampGlow);
+    shader.fragmentShader = limitGlow(shader.fragmentShader, INTERIOR_LOOK.lampGlow).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA) || defined(USE_INSTANCING_COLOR)
+totalEmissiveRadiance *= vColor.rgb;
+#endif`);
   };
   return material;
 }

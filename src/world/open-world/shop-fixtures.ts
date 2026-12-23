@@ -37,7 +37,7 @@ export const FIT = {
   cream: 0xf4efe6,
   lamp: 0xffe4b8,
   tableTop: 0.74,
-  shade: [0.09, 0.17, 0.235, 0.285, 0.322, 0.35, 0.368],
+  shade: { size: 0.42, height: 0.16 },
   canvas: 0xf3efe6,
   paints: [0xd95f43, 0x2b6d8a, 0xe8b948, 0x3e4b52, 0x6f9473, 0xe7d8c3, 0x8a3b4a],
 } as const;
@@ -179,8 +179,8 @@ export function pendant(put: FittingPut, ceiling: number, drop: number, tint: nu
   put('round', 0, ceiling - 0.02, 0, 0.12, 0.04, 0.12, FIT.iron);
   put('round', 0, ceiling - drop / 2, 0, 0.014, drop, 0.014, FIT.iron);
   put('round', 0, ceiling - drop + 0.02, 0, 0.055, 0.09, 0.055, FIT.iron);
-  for (const [i, size] of FIT.shade.entries()) put('round', 0, ceiling - drop - 0.03 - i * 0.021, 0, size, 0.022, size, tint);
-  put('lamps', 0, ceiling - drop - 0.168, 0, 0.2, 0.016, 0.2, FIT.lamp);
+  put('cone', 0, ceiling - drop - FIT.shade.height / 2, 0, FIT.shade.size, FIT.shade.height, FIT.shade.size, tint);
+  put('lamps', 0, ceiling - drop - FIT.shade.height - 0.006, 0, 0.2, 0.012, 0.2, FIT.lamp);
 }
 
 export function roundTable(put: FittingPut, floor: number, size: number, tint: number): void {

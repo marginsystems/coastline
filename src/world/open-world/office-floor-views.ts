@@ -9,17 +9,17 @@ import {
 import { faceToWorld } from '../../../sim/world/shopfronts.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
-import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
+import { buildRoomBatches, makeDynamicBatch, uploadBatch, type BatchedRoom, type RoomBox } from './interior-batches.ts';
+import { interiorGlass, interiorSurface } from './interior-materials.ts';
+import type { FittingBucket, FittingPut } from './interior-put.ts';
+import { furnishOfficeFloor, officeSeed } from './office-furniture.ts';
 
-const OFFICE_VIEW = {
+export const OFFICE_VIEW = {
   roomReach: 42,
+  centerV: -11,
   refreshMetres: 14,
   doorReach: 115,
-  maxWarm: 4200,
-  maxCool: 5800,
-  maxMetal: 4800,
-  maxGlass: 1200,
-  maxLamps: 1400,
+  capacity: { matte: 3000, tile: 3200, metal: 6000, glass: 600, lamps: 2600, fabric: 2400, joinery: 12000, round: 3000, cone: 200, ring: 200, ball: 1600, spines: 400, goods: 200 },
   wallCool: 0xe2e6ea,
   wallWarm: 0xece6dc,
   ceiling: 0xedf0f2,
@@ -32,35 +32,14 @@ const OFFICE_VIEW = {
   floorServer: 0x343a40,
   woodWalnut: 0x523724,
   woodOak: 0xb68d60,
-  leather: 0x36393e,
-  cubicleFabric: 0x536b78,
   steel: 0x9aa4ac,
   darkMetal: 0x2d3339,
   brass: 0xc8a464,
-  whiteboard: 0xf4f6f8,
-  screenGlow: 0x8ad4ff,
-  serverLedGreen: 0x56f092,
-  serverLedAmber: 0xffb84d,
   lampWarm: 0xffe4b8,
   lampCool: 0xedf6ff,
-  plantLeaf: 0x3f6e49,
-  artTints: [0xc95a42, 0x2c6e8a, 0xdba948, 0x486e5a],
-  rugTints: [0x6e544a, 0x4c606d, 0x776856],
 } as const;
 
-type Bucket = 'warm' | 'cool' | 'metal' | 'glass' | 'lamps';
-
-interface OfficeBox {
-  readonly bucket: Bucket;
-  readonly matrix: THREE.Matrix4;
-  readonly color: number;
-}
-
-interface PlacedOffice {
-  readonly cx: number;
-  readonly cz: number;
-  readonly boxes: readonly OfficeBox[];
-}
+type Bucket = FittingBucket | 'warm' | 'cool';
 
 export interface OfficeFloorViews {
   readonly group: THREE.Group;
@@ -77,31 +56,6 @@ const mat4 = new THREE.Matrix4();
 const up = new THREE.Vector3(0, 1, 0);
 const tmpColor = new THREE.Color();
 
-function makeBatch(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, capacity));
-  mesh.name = name;
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  mesh.visible = false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-  return mesh;
-}
-
-function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {
-  mesh.count = count;
-  mesh.visible = count > 0;
-  if (count <= 0) return;
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, count * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) {
-    mesh.instanceColor.clearUpdateRanges();
-    mesh.instanceColor.addUpdateRange(0, count * 3);
-    mesh.instanceColor.needsUpdate = true;
-  }
-}
-
 function composePart(x: number, y: number, z: number, yaw: number, w: number, h: number, d: number, pitch = 0): THREE.Matrix4 {
   pos.set(x, y, z);
   if (pitch === 0) quat.setFromAxisAngle(up, yaw);
@@ -110,8 +64,8 @@ function composePart(x: number, y: number, z: number, yaw: number, w: number, h:
   return mat4.compose(pos, quat, scl);
 }
 
-function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLampAnchor[]): OfficeBox[] {
-  const boxes: OfficeBox[] = [];
+export function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLampAnchor[] = [], furnished = true): RoomBox[] {
+  const boxes: RoomBox[] = [];
   const { face } = office;
   const sp = OFFICE_FLOOR_SPEC;
   const wallT = 0.06;
@@ -127,17 +81,23 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
     color: number,
     pitch = 0,
     lampFloorY?: number,
+    yaw = 0,
   ): void => {
-    if (w <= 0.015 || h <= 0.015 || d <= 0.015) return;
+    if (w <= 0.003 || h <= 0.003 || d <= 0.003) return;
     const p = faceToWorld(face, u, v);
     boxes.push({
-      bucket,
-      matrix: composePart(p.x, y, p.z, face.yaw, w, h, d, pitch).clone(),
+      bucket: bucket === 'warm' ? 'matte' : bucket === 'cool' ? 'tile' : bucket,
+      matrix: composePart(p.x, y, p.z, face.yaw + yaw, w, h, d, pitch).clone(),
       color,
     });
     if (bucket === 'lamps' && lampFloorY !== undefined && lightsRoom(w, d)) {
       lampAnchors.push({ x: p.x, y, z: p.z, floorY: lampFloorY, color, intensity: color === OFFICE_VIEW.lampCool ? 0.95 : 1.05 });
     }
+  };
+
+  const fit: FittingPut = (bucket, u, y, v, w, h, d, color, extra) => {
+    const turn = typeof extra === 'number' || !extra ? {} : extra;
+    put(bucket, u, y, v, w, h, d, color, turn.pitch ?? 0, undefined, turn.yaw ?? 0);
   };
 
   const fMidU = (office.foyerUMin + office.foyerUMax) * 0.5;
@@ -352,91 +312,7 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
 
     const confMidU = (westWallU + eastWallU) * 0.5;
     const confMidV = (suiteVMin + confV) * 0.5;
-    put('warm', confMidU, floorY + 0.74, confMidV, 3.8, 0.07, 1.3, OFFICE_VIEW.woodWalnut);
-    put('metal', confMidU - 1.2, floorY + 0.36, confMidV, 0.18, 0.72, 0.72, OFFICE_VIEW.darkMetal);
-    put('metal', confMidU + 1.2, floorY + 0.36, confMidV, 0.18, 0.72, 0.72, OFFICE_VIEW.darkMetal);
-    for (const side of [-1, 1]) {
-      for (const cu of [-1.25, -0.42, 0.42, 1.25]) {
-        put('warm', confMidU + cu, floorY + 0.44, confMidV + side * 0.92, 0.48, 0.1, 0.46, OFFICE_VIEW.leather);
-        put('warm', confMidU + cu, floorY + 0.76, confMidV + side * 1.12, 0.46, 0.54, 0.08, OFFICE_VIEW.leather);
-        put('metal', confMidU + cu, floorY + 0.22, confMidV + side * 0.92, 0.08, 0.42, 0.08, OFFICE_VIEW.steel);
-      }
-    }
-    put('metal', confMidU, floorY + 1.62, suiteVMin + 0.12, 2.35, 1.25, 0.07, OFFICE_VIEW.darkMetal);
-    put('lamps', confMidU, floorY + 1.62, suiteVMin + 0.16, 2.2, 1.1, 0.03, OFFICE_VIEW.screenGlow);
-    put('cool', westWallU + 0.14, floorY + 1.52, confMidV, 0.05, 1.05, 2.0, OFFICE_VIEW.whiteboard);
-
-    const addExecDesk = (du: number, dv: number, flipSide: 1 | -1, artIdx: number): void => {
-      put('warm', du, floorY + 0.04, dv - 0.1, 2.6, 0.025, 2.1, OFFICE_VIEW.rugTints[(artIdx + index) % OFFICE_VIEW.rugTints.length] ?? OFFICE_VIEW.rugTints[0]);
-      put('warm', du, floorY + 0.74, dv, 1.7, 0.06, 0.85, OFFICE_VIEW.woodWalnut);
-      put('warm', du - 0.72, floorY + 0.37, dv, 0.24, 0.72, 0.8, OFFICE_VIEW.woodWalnut);
-      put('warm', du + 0.72, floorY + 0.37, dv, 0.24, 0.72, 0.8, OFFICE_VIEW.woodWalnut);
-      put('metal', du, floorY + 0.96, dv + flipSide * 0.14, 0.56, 0.34, 0.05, OFFICE_VIEW.darkMetal);
-      put('lamps', du, floorY + 0.96, dv + flipSide * 0.11, 0.5, 0.28, 0.03, OFFICE_VIEW.screenGlow);
-      const chairV = dv - flipSide * 0.72;
-      put('warm', du, floorY + 0.46, chairV, 0.54, 0.12, 0.52, OFFICE_VIEW.leather);
-      put('warm', du, floorY + 0.82, dv - flipSide * 0.95, 0.52, 0.62, 0.1, OFFICE_VIEW.leather);
-      put('metal', du, floorY + 0.22, chairV, 0.09, 0.42, 0.09, OFFICE_VIEW.steel);
-      put('metal', du, floorY + 0.04, chairV, 0.44, 0.05, 0.44, OFFICE_VIEW.darkMetal);
-      put('warm', du + flipSide * 1.15, floorY + 0.34, dv + 1.05, 0.34, 0.46, 0.34, 0x8e6b4f);
-      put('warm', du + flipSide * 1.15, floorY + 0.82, dv + 1.05, 0.54, 0.58, 0.54, OFFICE_VIEW.plantLeaf);
-      const artColor = OFFICE_VIEW.artTints[(artIdx + office.blockIndex + index) % OFFICE_VIEW.artTints.length] ?? OFFICE_VIEW.artTints[0];
-      put('metal', flipSide > 0 ? suiteU0 + 0.12 : suiteU1 - 0.12, floorY + 1.68, dv, 0.05, 0.88, 1.24, OFFICE_VIEW.darkMetal);
-      put('warm', flipSide > 0 ? suiteU0 + 0.15 : suiteU1 - 0.15, floorY + 1.68, dv, 0.03, 0.74, 1.1, artColor);
-    };
-
-    addExecDesk(suiteU0 + 1.55, -3.95, 1, 0);
-    addExecDesk(suiteU0 + 1.5, -10.45, 1, 1);
-    addExecDesk(suiteU1 - 1.55, -5.1, -1, 2);
-
-    const exec1MidU = (eastWallU + suiteU1) * 0.5;
-    put('warm', exec1MidU, floorY + 0.42, -9.6, 2.1, 0.78, 0.84, OFFICE_VIEW.leather);
-    put('glass', exec1MidU, floorY + 0.38, -8.3, 1.15, 0.05, 0.62, 0x9ac0ca);
-    put('metal', exec1MidU, floorY + 0.19, -8.3, 1.0, 0.36, 0.5, OFFICE_VIEW.darkMetal);
-
-    const bU = suiteU0 + 0.65;
-    const bMidV = (suiteVMin + westSplit2) * 0.5;
-    const bSpan = westSplit2 - suiteVMin - 1.0;
-    put('warm', bU, floorY + 0.46, bMidV, 0.74, 0.9, bSpan, OFFICE_VIEW.woodWalnut);
-    put('cool', bU, floorY + 0.94, bMidV, 0.8, 0.06, bSpan + 0.08, OFFICE_VIEW.marble);
-    put('warm', bU - 0.18, floorY + 2.02, bMidV, 0.4, 0.74, bSpan * 0.82, OFFICE_VIEW.woodOak);
-    put('metal', suiteU0 + 0.68, floorY + 0.96, westSplit2 - 0.68, 0.78, 1.9, 0.78, OFFICE_VIEW.steel);
-    put('metal', bU + 0.04, floorY + 1.16, bMidV + 0.6, 0.44, 0.38, 0.44, OFFICE_VIEW.darkMetal);
-    put('metal', (suiteU0 + westWallU) * 0.5 + 0.7, floorY + 0.94, suiteVMin + 0.52, 1.08, 1.86, 0.78, 0x3b5875);
-    put('lamps', (suiteU0 + westWallU) * 0.5 + 0.7, floorY + 1.12, suiteVMin + 0.92, 0.74, 0.9, 0.03, OFFICE_VIEW.lampWarm);
-    put('warm', (suiteU0 + westWallU) * 0.5 + 0.7, floorY + 0.74, bMidV + 0.35, 1.0, 0.06, 1.0, OFFICE_VIEW.woodOak);
-    put('metal', (suiteU0 + westWallU) * 0.5 + 0.7, floorY + 0.37, bMidV + 0.35, 0.12, 0.72, 0.12, OFFICE_VIEW.darkMetal);
-
-    const srvU = suiteU1 - 0.85;
-    const srvCount = 4;
-    const srvSpan = eastSplit - suiteVMin - 2.0;
-    for (let r = 0; r < srvCount; r++) {
-      const rv = suiteVMin + 1.2 + (r / Math.max(1, srvCount - 1)) * srvSpan;
-      put('metal', srvU, floorY + 1.08, rv, 0.88, 2.12, 0.82, OFFICE_VIEW.darkMetal);
-      for (const ly of [0.55, 0.98, 1.42, 1.82]) {
-        const ledCol = (r + Math.round(ly * 10)) % 3 === 0 ? OFFICE_VIEW.serverLedAmber : OFFICE_VIEW.serverLedGreen;
-        put('lamps', srvU - 0.45, floorY + ly, rv, 0.03, 0.06, 0.58, ledCol);
-      }
-    }
-    put('metal', eastWallU + 1.4, floorY + 0.74, suiteVMin + 1.2, 1.25, 0.06, 0.68, OFFICE_VIEW.darkMetal);
-    put('metal', eastWallU + 1.4 - 0.54, floorY + 0.36, suiteVMin + 1.2, 0.08, 0.72, 0.6, OFFICE_VIEW.steel);
-    put('metal', eastWallU + 1.4 + 0.54, floorY + 0.36, suiteVMin + 1.2, 0.08, 0.72, 0.6, OFFICE_VIEW.steel);
-    put('lamps', eastWallU + 1.4, floorY + 0.98, suiteVMin + 1.08, 0.52, 0.3, 0.03, OFFICE_VIEW.screenGlow);
-
-    for (const cu of [stairCenterU - 1.85, stairCenterU + 1.85]) {
-      for (const cv of [-3.8, -6.2]) {
-        put('cool', cu, floorY + 0.66, cv + 0.46, 1.6, 1.26, 0.07, OFFICE_VIEW.cubicleFabric);
-        put('warm', cu, floorY + 0.74, cv, 1.5, 0.05, 0.76, OFFICE_VIEW.woodOak);
-        put('metal', cu - 0.62, floorY + 0.37, cv, 0.12, 0.72, 0.68, OFFICE_VIEW.darkMetal);
-        put('metal', cu + 0.62, floorY + 0.37, cv, 0.12, 0.72, 0.68, OFFICE_VIEW.darkMetal);
-        put('metal', cu, floorY + 0.96, cv + 0.18, 0.52, 0.32, 0.05, OFFICE_VIEW.darkMetal);
-        put('lamps', cu, floorY + 0.96, cv + 0.15, 0.46, 0.26, 0.03, OFFICE_VIEW.screenGlow);
-        put('warm', cu, floorY + 0.45, cv - 0.55, 0.46, 0.1, 0.44, OFFICE_VIEW.leather);
-        put('warm', cu, floorY + 0.74, cv - 0.74, 0.44, 0.48, 0.08, OFFICE_VIEW.leather);
-        put('metal', cu, floorY + 0.21, cv - 0.55, 0.08, 0.4, 0.08, OFFICE_VIEW.steel);
-        put('metal', cu, floorY + 0.04, cv - 0.55, 0.38, 0.045, 0.38, OFFICE_VIEW.darkMetal);
-      }
-    }
+    if (furnished) furnishOfficeFloor(fit, floor, officeSeed(office.blockIndex, index));
 
     const lampY = clearTop - 0.12;
     put('lamps', stairCenterU, lampY, -5.0, 2.2, 0.06, 0.34, OFFICE_VIEW.lampCool, 0, floorY);
@@ -452,35 +328,28 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
   return boxes;
 }
 
+export function officeCenter(office: OfficeBuildingFloors): { readonly x: number; readonly z: number } {
+  return faceToWorld(office.face, office.stairCenterU, OFFICE_VIEW.centerV);
+}
+
 export function buildOfficeFloorViews(world: World): OfficeFloorViews {
   const group = new THREE.Group();
   group.name = 'Multi-story office and tower interiors';
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  const warmMat = interiorSurface(0xffffff, 0.82, 0.04, undefined, undefined, 'wall');
-  const coolMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'cool-wall');
-  const metalMat = interiorSurface(0xffffff, 0.36, 0.64, undefined, undefined, 'metal');
-  const glassMat = interiorGlass(0x9ac0ca, 0.28);
-  const lampMat = interiorLamp(0xffffff, 1.15);
   const doorBodyMat = interiorSurface(0xffffff, 0.62, 0.18, undefined, undefined, 'furniture');
   const doorTrimMat = interiorSurface(0xffffff, 0.36, 0.64, undefined, undefined, 'metal');
   const doorGlassMat = interiorGlass(0x9ac0ca, 0.3);
 
-  const batches: Record<Bucket, THREE.InstancedMesh> = {
-    warm: makeBatch('Office interiors warm', boxGeo, warmMat, OFFICE_VIEW.maxWarm),
-    cool: makeBatch('Office interiors cool', boxGeo, coolMat, OFFICE_VIEW.maxCool),
-    metal: makeBatch('Office interiors metal', boxGeo, metalMat, OFFICE_VIEW.maxMetal),
-    glass: makeBatch('Office interiors glass', boxGeo, glassMat, OFFICE_VIEW.maxGlass),
-    lamps: makeBatch('Office interiors lamps', boxGeo, lampMat, OFFICE_VIEW.maxLamps),
-  };
-  group.add(batches.warm, batches.cool, batches.metal, batches.glass, batches.lamps);
-
-  const placed: PlacedOffice[] = [];
+  const placed: BatchedRoom[] = [];
   const lamps: InteriorLampAnchor[] = [];
   for (const office of world.commercialInteriors.officeFloors) {
-    const center = faceToWorld(office.face, office.stairCenterU, -11.0);
-    placed.push({ cx: center.x, cz: center.z, boxes: buildOfficeBoxes(office, lamps) });
+    const center = officeCenter(office);
+    buildOfficeBoxes(office, lamps, false);
+    placed.push({ cx: center.x, cz: center.z, build: () => buildOfficeBoxes(office) });
   }
+  const batches = buildRoomBatches('Office interior', placed, OFFICE_VIEW.capacity);
+  group.add(...batches.meshes);
 
   const officeDoors: DoorDef[] = [];
   for (const def of world.doors.defs) {
@@ -489,11 +358,11 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
     }
   }
 
-  const doorBody = makeBatch('Office interior door panels', boxGeo, doorBodyMat, Math.max(1, officeDoors.length));
-  const doorTrim = makeBatch('Office interior door hardware', boxGeo, doorTrimMat, Math.max(1, officeDoors.length * 5));
-  const doorGlass = makeBatch('Office interior glass doors', boxGeo, doorGlassMat, Math.max(1, officeDoors.length));
+  const doorBody = makeDynamicBatch('Office interior door panels', boxGeo, doorBodyMat, Math.max(1, officeDoors.length));
+  const doorTrim = makeDynamicBatch('Office interior door hardware', boxGeo, doorTrimMat, Math.max(1, officeDoors.length * 5));
+  const doorGlass = makeDynamicBatch('Office interior glass doors', boxGeo, doorGlassMat, Math.max(1, officeDoors.length));
   const officeGlassPanes = world.interiorGlass.panes.filter((pane) => pane.kind !== 'shop-vitrine');
-  const confGlass = makeBatch('Office conference glass panels', boxGeo, doorGlassMat, Math.max(1, officeGlassPanes.length));
+  const confGlass = makeDynamicBatch('Office conference glass panels', boxGeo, doorGlassMat, Math.max(1, officeGlassPanes.length));
   group.add(doorBody, doorTrim, doorGlass, confGlass);
 
   let lastRoomX = Infinity;
@@ -645,37 +514,11 @@ export function buildOfficeFloorViews(world: World): OfficeFloorViews {
       if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < OFFICE_VIEW.refreshMetres ** 2) return;
       lastRoomX = x;
       lastRoomZ = z;
-      const counts: Record<Bucket, number> = { warm: 0, cool: 0, metal: 0, glass: 0, lamps: 0 };
-      const r2 = OFFICE_VIEW.roomReach ** 2;
-      const near: { item: PlacedOffice; d2: number }[] = [];
-      for (const item of placed) {
-        const d2 = (item.cx - x) ** 2 + (item.cz - z) ** 2;
-        if (d2 < r2) near.push({ item, d2 });
-      }
-      near.sort((a, b) => a.d2 - b.d2);
-      for (const { item } of near) {
-        for (const box of item.boxes) {
-          const mesh = batches[box.bucket];
-          const idx = counts[box.bucket];
-          if (idx >= mesh.instanceMatrix.count) continue;
-          mesh.setMatrixAt(idx, box.matrix);
-          mesh.setColorAt(idx, tmpColor.setHex(box.color));
-          counts[box.bucket] = idx + 1;
-        }
-      }
-      uploadBatch(batches.warm, counts.warm);
-      uploadBatch(batches.cool, counts.cool);
-      uploadBatch(batches.metal, counts.metal);
-      uploadBatch(batches.glass, counts.glass);
-      uploadBatch(batches.lamps, counts.lamps);
+      batches.fill(x, z, OFFICE_VIEW.roomReach);
     },
     dispose() {
+      batches.dispose();
       boxGeo.dispose();
-      warmMat.dispose();
-      coolMat.dispose();
-      metalMat.dispose();
-      glassMat.dispose();
-      lampMat.dispose();
       doorBodyMat.dispose();
       doorTrimMat.dispose();
       doorGlassMat.dispose();

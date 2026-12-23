@@ -9,15 +9,17 @@ import { makeDynamicBatch, uploadBatch } from './interior-batches.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
 import { PIECE } from './furniture-pieces.ts';
 import { interiorSurface } from './interior-materials.ts';
+import type { FittingPut } from './interior-put.ts';
+import { taskChair } from './office-furniture.ts';
 
 const PROP_VIEW = {
   reach: 42,
   refreshMetres: 12,
-  maxMatte: 1800,
+  maxMatte: 3200,
   maxMetal: 1800,
-  maxCyl: 1400,
+  maxCyl: 2600,
   maxLamps: 640,
-  maxLeaves: 900,
+  maxSoft: 1800,
   leaves: 13,
   drumRed: 0xc9352b,
   drumBand: 0xeeb934,
@@ -45,7 +47,7 @@ const PROP_VIEW = {
   shardGlass: 0xaad8e6,
 } as const;
 
-const BUCKETS = ['matte', 'metal', 'cyl', 'lamps', 'leaves'] as const;
+const BUCKETS = ['matte', 'metal', 'cyl', 'lamps', 'soft'] as const;
 type Bucket = typeof BUCKETS[number];
 
 export interface InteriorPropViews {
@@ -78,11 +80,11 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
   const cylMesh = makeDynamicBatch('Interior prop cylinder parts', cylGeo, cylMat, PROP_VIEW.maxCyl);
   const lampMesh = makeDynamicBatch('Interior prop emissive parts', boxGeo, lampMat, PROP_VIEW.maxLamps);
   const leafGeo = furnitureGeometry('fabric'), leafMat = furnitureMaterial('fabric');
-  const leafMesh = makeDynamicBatch('Interior prop leaves', leafGeo, leafMat, PROP_VIEW.maxLeaves);
+  const leafMesh = makeDynamicBatch('Interior prop soft parts', leafGeo, leafMat, PROP_VIEW.maxSoft);
   group.add(matteMesh, metalMesh, cylMesh, lampMesh, leafMesh);
 
-  const meshes: Readonly<Record<Bucket, THREE.InstancedMesh>> = { matte: matteMesh, metal: metalMesh, cyl: cylMesh, lamps: lampMesh, leaves: leafMesh };
-  const counts: Record<Bucket, number> = { matte: 0, metal: 0, cyl: 0, lamps: 0, leaves: 0 };
+  const meshes: Readonly<Record<Bucket, THREE.InstancedMesh>> = { matte: matteMesh, metal: metalMesh, cyl: cylMesh, lamps: lampMesh, soft: leafMesh };
+  const counts: Record<Bucket, number> = { matte: 0, metal: 0, cyl: 0, lamps: 0, soft: 0 };
 
   const emitWorld = (bucket: Bucket, x: number, y: number, z: number, quat: THREE.Quaternion, sx: number, sy: number, sz: number, color: number): void => {
     const mesh = meshes[bucket], idx = counts[bucket];
@@ -106,6 +108,13 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
     const part = (bucket: Bucket, lx: number, localBottomCenterY: number, lz: number, sx: number, sy: number, sz: number, color: number): void => {
       partPos.set(lx, localBottomCenterY - def.halfY, lz).applyQuaternion(propQuat);
       emitWorld(bucket, cx + partPos.x, cy + partPos.y, cz + partPos.z, propQuat, sx, sy, sz, color);
+    };
+
+    const fitted: FittingPut = (shape, lx, y, lz, sx, sy, sz, color, extra) => {
+      const { yaw = 0, pitch = 0 } = typeof extra === 'object' ? extra : {};
+      leafQuat.setFromEuler(propEuler.set(pitch, yaw, 0, 'YXZ')).premultiply(propQuat);
+      partPos.set(lx, y - def.halfY, lz).applyQuaternion(propQuat);
+      emitWorld(shape === 'fabric' ? 'soft' : shape === 'joinery' ? 'matte' : 'cyl', cx + partPos.x, cy + partPos.y, cz + partPos.z, leafQuat, sx, sy, sz, color);
     };
 
     if (st.exploded) {
@@ -151,10 +160,7 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
         part('lamps', 0, 0.4, 0.27, 0.36, 0.06, 0.03, st.fuse > 0 ? PROP_VIEW.fuseOrange : PROP_VIEW.ledAmber);
         break;
       case 'office-chair':
-        part('cyl', 0, 0.03, 0, 0.54, 0.06, 0.54, PROP_VIEW.darkMetal);
-        part('cyl', 0, 0.24, 0, 0.08, 0.38, 0.08, PROP_VIEW.steel);
-        part('matte', 0, 0.46, 0, 0.52, 0.09, 0.5, PROP_VIEW.leather);
-        part('matte', 0, 0.72, -0.22, 0.48, 0.46, 0.08, PROP_VIEW.leather);
+        taskChair(fitted, 0, PROP_VIEW.leather);
         break;
       case 'barstool':
         part('cyl', 0, 0.025, 0, 0.38, 0.05, 0.38, PROP_VIEW.darkMetal);
@@ -177,7 +183,7 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
           const yaw = i * 2.39996, lean = 0.12 + 0.6 * i / PROP_VIEW.leaves, length = 0.72 - 0.24 * i / PROP_VIEW.leaves, out = Math.sin(lean) * length / 2 + 0.03;
           leafQuat.setFromEuler(propEuler.set(lean, yaw, 0, 'YXZ')).premultiply(propQuat);
           partPos.set(Math.sin(yaw) * out, 0.43 + Math.cos(lean) * length / 2 - def.halfY, Math.cos(yaw) * out).applyQuaternion(propQuat);
-          emitWorld('leaves', cx + partPos.x, cy + partPos.y, cz + partPos.z, leafQuat, 0.08, length, 0.018, PIECE.leaves[i % PIECE.leaves.length] ?? PIECE.leaves[0]);
+          emitWorld('soft', cx + partPos.x, cy + partPos.y, cz + partPos.z, leafQuat, 0.08, length, 0.018, PIECE.leaves[i % PIECE.leaves.length] ?? PIECE.leaves[0]);
         }
         break;
       case 'tire-stack':

@@ -19,7 +19,7 @@ export const SHOP_INTERIOR_VIEW = {
   elevDoorColor: 0x9aa4ac,
   elevLedColor: 0x64f0b4,
   brass: 0xc8a464,
-  capacity: { matte: 6400, tile: 80, metal: 6000, glass: 1200, lamps: 900, fabric: 4000, joinery: 12000, round: 9000, ring: 1200, ball: 9000, spines: 1600, goods: 1600 },
+  capacity: { matte: 6400, tile: 80, metal: 6000, glass: 1200, lamps: 900, fabric: 4000, joinery: 12000, round: 9000, cone: 600, ring: 1200, ball: 9000, spines: 1600, goods: 1600 },
 } as const;
 
 interface ManagedDoorEntry {

@@ -50,13 +50,14 @@ export function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {
 function bucketSurface(bucket: FittingBucket): { readonly geometry: THREE.BufferGeometry; readonly material: THREE.Material } {
   switch (bucket) {
     case 'matte': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall') };
-    case 'tile': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorSurface(0xffffff, 0.7, 0.04, undefined, undefined, 'cool-wall') };
+    case 'tile': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorSurface(0xffffff, 0.82, 0.04, undefined, undefined, 'cool-wall') };
     case 'metal': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorSurface(0xffffff, 0.36, 0.65, undefined, undefined, 'metal') };
     case 'glass': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorGlass(0xb8d4da, 0.15) };
     case 'lamps': return { geometry: new THREE.BoxGeometry(1, 1, 1), material: interiorLamp(0xffffff, 1.1) };
     case 'fabric':
     case 'joinery': return { geometry: furnitureGeometry(bucket), material: furnitureMaterial(bucket) };
     case 'round':
+    case 'cone':
     case 'ring':
     case 'ball':
     case 'spines':
@@ -64,7 +65,7 @@ function bucketSurface(bucket: FittingBucket): { readonly geometry: THREE.Buffer
   }
 }
 
-const BUCKETS: readonly FittingBucket[] = ['matte', 'tile', 'metal', 'glass', 'lamps', 'fabric', 'joinery', 'round', 'ring', 'ball', 'spines', 'goods'];
+const BUCKETS: readonly FittingBucket[] = ['matte', 'tile', 'metal', 'glass', 'lamps', 'fabric', 'joinery', 'round', 'cone', 'ring', 'ball', 'spines', 'goods'];
 
 export function nearestRooms(rooms: readonly BatchedRoom[], x: number, z: number, reach: number): readonly BatchedRoom[] {
   return rooms.map((room) => ({ room, d2: (room.cx - x) ** 2 + (room.cz - z) ** 2 }))
