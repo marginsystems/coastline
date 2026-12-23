@@ -5,6 +5,7 @@ import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { poolGeometry, poolMaterial } from './pool-water.ts';
 import { cutAway, fanned, type Spot } from './polygon-cut.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
@@ -21,9 +22,7 @@ export const RESIDENCES = {
   coping: 0xfff8ea,
   pavingMetres: 2.6,
   copingMetres: 0.7,
-  water: 0x4fc3cf,
-  deepWater: 0x1d7f9c,
-  waterRoughness: 0.06,
+  copingGain: 2.1,
   district: 260,
   stripStep: 12,
   detailMetres: 300,
@@ -90,28 +89,28 @@ function sheet({ positions, uvs, colours }: Plane, material: THREE.Material, lif
   return mesh;
 }
 
-function buildYards(lots: readonly HouseLot[]): THREE.Group {
+function buildYards(lots: readonly HouseLot[], time: THREE.IUniform<number>): THREE.Group {
   const look = RESIDENCES, group = new THREE.Group();
   group.name = 'Neighborhood yards';
-  const lawns = plane(), paving = plane(), water = plane(), tint = new THREE.Color();
+  const lawns = plane(), paving = plane(), tint = new THREE.Color();
   const turf = tiledLawns(lots);
   for (const [i, { drive, path, pool, tone }] of lots.entries()) {
     for (const piece of turf[i] ?? []) layFlat(lawns, piece, tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), look.lawnMetres);
     if (drive) layFlat(paving, padCorners(drive), tint.set(look.drive).multiplyScalar(0.86 + tone * 0.2), look.pavingMetres);
     layFlat(paving, padCorners(path), tint.set(look.path), look.pavingMetres);
-    if (!pool) continue;
-    layFlat(paving, padCorners(pool, look.copingMetres), tint.set(look.coping), look.pavingMetres);
-    layFlat(water, padCorners(pool), tint.set(look.water).lerp(new THREE.Color(look.deepWater), tone * 0.5), 2);
+    if (pool) layFlat(paving, padCorners(pool, look.copingMetres), tint.set(look.coping).multiplyScalar(look.copingGain), look.pavingMetres);
   }
   const grass = new THREE.MeshStandardMaterial({
     map: tiledTexture(surfaceUrl('grass', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('grass', 'nor_gl'), false, 1, 1), vertexColors: true, roughness: 0.96,
   });
   const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 1, 1), vertexColors: true, roughness: 0.92 });
-  const pool = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: look.waterRoughness, emissive: look.water, emissiveIntensity: 0.06 });
+  const water = new THREE.Mesh(poolGeometry(lots.flatMap(({ pool }) => pool ? [pool] : [])).translate(0, groundLift('wear'), 0), poolMaterial(time));
+  water.receiveShadow = true;
+  water.layers.set(UNREFLECTED_LAYER);
   const named = [
     [onGround(sheet(lawns, grass, groundLift('verge')), 'verge'), 'Mown front and back lawns'],
     [onGround(sheet(paving, concrete, groundLift('lot')), 'lot'), 'House drives and garden paths'],
-    [onGround(sheet(water, pool, groundLift('wear')), 'wear'), 'Back yard pools'],
+    [onGround(water, 'wear'), 'Back yard pools'],
   ] as const;
   for (const [mesh, name] of named) {
     mesh.name = name;
@@ -155,7 +154,7 @@ function buildBoundaries(lots: readonly HouseLot[], material: THREE.Material): T
 }
 
 export interface Residences {
-  update(x: number, z: number): void;
+  update(x: number, z: number, seconds?: number): void;
   readonly group: THREE.Group;
   readonly yards: THREE.Group;
   readonly houses: THREE.Group;
@@ -221,13 +220,15 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
       });
     }
   }
-  const yards = buildYards(lots);
+  const time: THREE.IUniform<number> = { value: 0 };
+  const yards = buildYards(lots, time);
   const boundaries = buildBoundaries(lots, residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }));
   for (const mesh of boundaries.children) if (mesh instanceof THREE.Mesh) buildingSunSource(mesh);
   const cars = buildParkedCars(lots);
   group.add(houses, yards, boundaries, cars.group);
   let atX = Infinity, atZ = Infinity;
-  const update = (x: number, z: number): void => {
+  const update = (x: number, z: number, seconds = 0): void => {
+    time.value = seconds;
     cars.update(x, z);
     if (Math.hypot(x - atX, z - atZ) < RESIDENCES.refreshMetres) return;
     atX = x;
