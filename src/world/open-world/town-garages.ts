@@ -31,7 +31,6 @@ const GARAGE = {
   signTopGap: 1.57,
   signBackingDepth: 0.14,
   signZ: 0.157,
-  claddingMetres: 3.4,
   fixtures: {
     service: [1.06, 2.24, 0.12],
     serviceRise: 1.17,
@@ -229,7 +228,7 @@ export function buildGarages(world: World) {
     group.add(posts);
   }
   const materials: Record<Batch, THREE.Material> = {
-    masonry: townMasonry(GARAGE.claddingMetres),
+    masonry: townMasonry(MASONRY_TILE.brick, 'brick'),
     concrete: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     steel: new THREE.MeshStandardMaterial({ metalness: 0.36, roughness: 0.65 }),
     rubber: new THREE.MeshStandardMaterial({ roughness: 0.92 }),
