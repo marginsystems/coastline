@@ -17,13 +17,13 @@ import { between, seededRandom } from '../random.ts';
 import type { BoxPlacement } from '../coast/ribbon.ts';
 import { faceToWorld, planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { foldParasols, parasolGeometry } from './cafe-parasol.ts';
+import { beachShrubGeometry, beachShrubMaterials } from './beach-shrubs.ts';
 import { beachSignFace, beachTimber } from './beach-timber.ts';
 import { surfaceMaps } from '../surfaces.ts';
-import { shrubGeometry, shrubMaterial } from '../shrubs.ts';
 import { rigidFixture } from './instance-views.ts';
 import { sectors } from './visibility.ts';
 
-const SECTOR = { wood: 320, agave: 240 } as const;
+const SECTOR = { wood: 320, agave: 240, shrub: 240 } as const;
 const SEAT = { clearance: 0.012, samples: 6, boxHalfHeight: 0.5, pebbleHalfHeight: 0.4253 } as const;
 
 const LOT = {
@@ -45,9 +45,8 @@ const LOT = {
   cement: 0xaaa295,
   timber: [0x84715b, 0x9c8871, 0x6b5b50, 0xb6a58e],
   screens: [0x8a7964, 0xd2cabe, 0x7f8883],
-  shrubs: [0xa7af8a, 0xa1b396, 0xb1aa81],
+  shrubs: [0xeef2dc, 0xe4f0dd, 0xf4edcf],
   bins: [0x404d43, 0x485358, 0x625e51],
-  shrubCutout: 0.38,
   pathSlab: [1.31, 0.055, 0.79],
   pathGap: 0.87,
   entrySetback: 0.98,
@@ -69,7 +68,7 @@ const LOT = {
   scrubPerCluster: 6,
   scrubScatter: 4.2,
   scrubSize: [0.38, 1.18],
-  saltbush: [0x929d77, 0xb2a878, 0x858e73, 0x998e6e],
+  saltbush: [0xe9efdb, 0xf7eccb, 0xdfe7d6, 0xefe3c6],
 } as const;
 
 const CAFE = {
@@ -131,10 +130,18 @@ function batch(name: string, placements: readonly TintedBox[], material: THREE.M
   return rigidFixture(mesh);
 }
 
-function shrubBatch(plants: readonly TintedBox[]): THREE.InstancedMesh {
-  const mesh = batch('Beachfront shrubs', plants, shrubMaterial(LOT.shrubCutout), shrubGeometry());
-  mesh.layers.set(UNREFLECTED_LAYER);
-  return mesh;
+function shrubBatches(plants: readonly TintedBox[], moving: ReturnType<typeof propInstances>): THREE.InstancedMesh[] {
+  const { leaf, shadow } = beachShrubMaterials();
+  const geometry = beachShrubGeometry();
+  return sectors(plants, SECTOR.shrub).map((cell) => {
+    const mesh = batch('Beachfront shrubs', cell, leaf, geometry);
+    mesh.layers.set(UNREFLECTED_LAYER);
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = shadow;
+    bindPieces(moving, cell, mesh);
+    if (cell.some((piece) => piece.prop !== undefined) && mesh.boundingSphere) mesh.boundingSphere.radius += LOOSE_PROPS.reach;
+    return mesh;
+  });
 }
 
 function signFrame(list: BoxList, prop: LooseProp, color: number) {
@@ -423,10 +430,9 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   });
   group.add(buildPierRails(world.scenery.pier, moving, cedar));
   const fittings = batch('Beachfront utility fittings', hardware, new THREE.MeshStandardMaterial({ roughness: 0.76 }));
-  const shrubs = shrubBatch(plants);
+  const shrubs = shrubBatches(plants, moving);
   bindPieces(moving, slabs, ground);
   bindPieces(moving, hardware, fittings);
-  bindPieces(moving, plants, shrubs);
   const agaveMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
   const agaveGeo = coastalRosette();
   for (const cell of sectors(agaves, SECTOR.agave)) {
@@ -442,11 +448,11 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
   const binMesh = batch('Beachfront refuse bins', bins.flatMap(({ pieces }) => pieces), new THREE.MeshStandardMaterial({ roughness: 0.76 }));
   binMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   if (binMesh.boundingSphere) binMesh.boundingSphere.radius += LOOSE_PROPS.reach;
-  group.add(ground, ...woodMeshes, fittings, binMesh, shrubs, yardBeds, cobbles);
+  group.add(ground, ...woodMeshes, fittings, binMesh, ...shrubs, yardBeds, cobbles);
   let first = 0;
   for (const { prop, pieces } of bins) {
     for (let i = 0; i < pieces.length; i++) moving.bind(prop, binMesh, first + i);
     first += pieces.length;
   }
-  return { group, overlays: [shrubs], update: moving.update };
+  return { group, overlays: shrubs, update: moving.update };
 }
