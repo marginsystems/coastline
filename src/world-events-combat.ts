@@ -5,6 +5,8 @@ import type { Vec3 } from '../sim/vec.ts';
 import type { WaypointTarget } from './hud/combat-indicators.ts';
 import type { MapDot } from './hud/world-hud.ts';
 
+export const EVENT_WAYPOINT = { withinMetres: 250 } as const;
+
 export const CONVOY_COMBAT = {
   halfLength: 3.4,
   halfWidth: 1.25,
@@ -147,7 +149,8 @@ export function worldEventMapDot(marker: WorldEventMarker | null): MapDot | null
   };
 }
 
-export function worldEventWaypoint(marker: WorldEventMarker | null, groundY: number): WaypointTarget | null {
+export function worldEventWaypoint(marker: WorldEventMarker | null, groundY: number, distance: number): WaypointTarget | null {
+  if (distance > EVENT_WAYPOINT.withinMetres) return null;
   if (!marker || (marker.phase !== 'announce' && marker.phase !== 'active')) return null;
   const short =
     marker.kind === 'king-of-the-pier'

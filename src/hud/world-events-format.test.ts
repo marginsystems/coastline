@@ -69,7 +69,7 @@ test('formatWorldEventHud formats announce phase with countdown, distance, and l
   assert.equal(view.kicker, 'WORLD EVENT INCOMING');
   assert.equal(view.title, 'KING OF THE PIER');
   assert.equal(view.statusText, 'INCOMING · MALIBU PIER DECK');
-  assert.equal(view.distanceText, '300m');
+  assert.equal(view.distanceText, '300m S');
   assert.equal(view.timerText, '0:10');
   assert.equal(view.progressPct, 0);
 
@@ -98,7 +98,7 @@ test('formatWorldEventHud reflects active, capturing, and contested tones for pi
   assert.equal(farPier.tone, 'active');
   assert.equal(farPier.kicker, 'WORLD EVENT');
   assert.equal(farPier.statusText, 'RETURN TO PIER · 42%');
-  assert.equal(farPier.distanceText, '1.0km');
+  assert.equal(farPier.distanceText, '1.0km SE');
   assert.equal(farPier.timerText, '1:14');
   assert.equal(farPier.progressPct, 42);
 
@@ -130,7 +130,7 @@ test('formatWorldEventHud reflects active, capturing, and contested tones for pi
   const idleHeist = formatWorldEventHud(heist, 300, 20);
   assert.equal(idleHeist.tone, 'active');
   assert.equal(idleHeist.statusText, 'REACH VAULT & CRACK SAFE');
-  assert.equal(idleHeist.distanceText, '200m');
+  assert.equal(idleHeist.distanceText, '200m W');
 
   const crackingHeist = formatWorldEventHud({ ...heist, progress: 0.65 }, 105, 22);
   assert.equal(crackingHeist.tone, 'capturing');
@@ -165,7 +165,7 @@ test('formatWorldEventHud reflects active, in-range, and EMP-stalled armored con
   assert.equal(farConvoy.tone, 'active');
   assert.equal(farConvoy.kicker, 'ARMORED TARGET');
   assert.equal(farConvoy.statusText, 'ARMOR 65% · INTERCEPT ON PCH');
-  assert.equal(farConvoy.distanceText, '200m');
+  assert.equal(farConvoy.distanceText, '200m E');
   assert.equal(farConvoy.timerText, '1:24');
   assert.equal(farConvoy.progressPct, 65);
 

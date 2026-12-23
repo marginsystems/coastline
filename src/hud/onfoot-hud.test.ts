@@ -8,6 +8,8 @@ import {
   formatObjectiveDistance,
   formatOpacity,
   formatSupplyDropObjective,
+  keyHintTimeLeft,
+  ONFOOT_HUD_TUNE,
   selectQuickHealSuggestion,
   shouldShowSniperScope,
 } from './onfoot-hud.ts';
@@ -100,4 +102,11 @@ test('formatBarScale and formatOpacity clamp bounds and quantize steady-state HU
   assert.equal(formatOpacity(1.4), '1');
   assert.equal(formatOpacity(0.45), '0.450');
   assert.equal(formatOpacity(Number.NaN), '0');
+});
+
+test('key hints run out on foot and get their full time back after driving or aiming', () => {
+  const full = ONFOOT_HUD_TUNE.hintSeconds;
+  assert.equal(keyHintTimeLeft(full, 1, false), full - 1);
+  assert.equal(keyHintTimeLeft(0.5, 1, false), 0);
+  assert.equal(keyHintTimeLeft(0, 1, true), full);
 });

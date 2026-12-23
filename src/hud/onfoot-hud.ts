@@ -20,6 +20,7 @@ export const ONFOOT_HUD_TUNE = {
   quickHealShieldThreshold: 25,
   opacityZeroCutoff: 0.001,
   opacityFullCutoff: 0.999,
+  hintSeconds: 14,
 } as const;
 
 export function formatBarScale(value: number, max = 100): string {
@@ -31,6 +32,10 @@ export function formatOpacity(value: number): string {
   if (!Number.isFinite(value) || value <= ONFOOT_HUD_TUNE.opacityZeroCutoff) return '0';
   if (value >= ONFOOT_HUD_TUNE.opacityFullCutoff) return '1';
   return value.toFixed(3);
+}
+
+export function keyHintTimeLeft(left: number, dt: number, idle: boolean): number {
+  return idle ? ONFOOT_HUD_TUNE.hintSeconds : Math.max(0, left - dt);
 }
 
 const QUICK_HEAL_SHORT: Readonly<Record<HealId, string>> = {
@@ -175,7 +180,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   empStallPill.append(empStallLabel, empStallTimer);
   const hitmarker = el('div', 'of-hitmarker');
   const prompt = el('div', 'of-prompt');
-  const lockHint = el('div', 'of-lock-hint', 'Click to aim · ↑ Phone · V Zoom · R Reload · T Throw · F Car · Z Build · P Lobby');
+  const lockHint = el('div', 'of-lock-hint', 'Click\u00a0to\u00a0aim · ↑\u00a0Phone · V\u00a0Zoom · R\u00a0Reload · T\u00a0Throw · F\u00a0Car · Z\u00a0Build · P\u00a0Lobby');
   const feed = el('div', 'of-feed');
 
   const bottom = el('div', 'of-bottom');
@@ -272,6 +277,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
   let lastRingAction = '';
   let lastRingPct = '';
   let lastLockHidden = false;
+  let hintLeft: number = ONFOOT_HUD_TUNE.hintSeconds;
   let lastLowHp = '';
   let lastHpScale = '';
   let lastShScale = '';
@@ -439,6 +445,9 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         objectivePill.classList.toggle('show', objShow);
       }
 
+      const hintIdle = !onFoot || locked || !p.alive || p.mode.kind !== 'on-foot';
+      hintLeft = keyHintTimeLeft(hintLeft, dt, hintIdle);
+
       if (!onFoot) {
         sniperScope.update(false, false, false, 0, camera?.fov ?? 64, sim, dt);
         if (lastCookShow) { lastCookShow = false; cookRing.classList.remove('show'); }
@@ -542,7 +551,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
         fireModePill.textContent = `[~] ${fireModeLabel(lastFireMode)}`;
       }
 
-      const nextLockHidden = locked || !p.alive || !activeOnFoot;
+      const nextLockHidden = hintIdle || hintLeft === 0;
       if (nextLockHidden !== lastLockHidden) {
         lastLockHidden = nextLockHidden;
         lockHint.hidden = nextLockHidden;

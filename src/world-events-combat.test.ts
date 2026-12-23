@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WORLD_EVENTS, type WorldEventMarker } from '../sim/world-events.ts';
 import {
+  EVENT_WAYPOINT,
   computeConvoyRamDamage,
   CONVOY_COMBAT,
   rayHitsConvoy,
@@ -82,13 +83,14 @@ test('worldEventMapDot and worldEventWaypoint expose pinned event markers during
   const dot = worldEventMapDot(announced);
   assert.deepEqual(dot, { x: 700, z: 740, kind: 'event', flash: true, pinToRim: true });
 
-  const wpAnnounce = worldEventWaypoint(announced, 2.5);
+  const wpAnnounce = worldEventWaypoint(announced, 2.5, 40);
   assert.equal(wpAnnounce?.kind, 'event');
   assert.equal(wpAnnounce?.label, 'SOON · PIER EVENT');
   assert.equal(wpAnnounce?.y, 2.5);
 
-  const wpActive = worldEventWaypoint(activeConvoy(), 1.2);
+  const wpActive = worldEventWaypoint(activeConvoy(), 1.2, EVENT_WAYPOINT.withinMetres);
   assert.equal(wpActive?.label, 'CONVOY');
   assert.equal(worldEventMapDot(null), null);
-  assert.equal(worldEventWaypoint(null, 0), null);
+  assert.equal(worldEventWaypoint(null, 0, 0), null);
+  assert.equal(worldEventWaypoint(activeConvoy(), 1.2, EVENT_WAYPOINT.withinMetres + 1), null);
 });

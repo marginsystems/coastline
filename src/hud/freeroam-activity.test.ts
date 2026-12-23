@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SUPPLY_DROP } from '../../sim/supply-drops.ts';
 import {
+  ACTIVITY_MARKERS,
+  farDropDot,
   formatDriftZoneProgress,
   formatNearMissToast,
   formatSpeedTrapMissToast,
   formatSprintStartToast,
   shouldAnnounceNearMissFeat,
   sprintGateTone,
+  supplyDropWaypoint,
 } from './freeroam-activity.ts';
 
 test('formatDriftZoneProgress shows next star target across all star tiers', () => {
@@ -35,4 +39,21 @@ test('formatSprintStartToast and sprintGateTone reflect par time and PB split pa
   assert.equal(shouldAnnounceNearMissFeat(3, 4), false);
   assert.equal(shouldAnnounceNearMissFeat(4, 5), true);
   assert.equal(shouldAnnounceNearMissFeat(5, 5), false);
+});
+
+test('a supply drop is tagged in the world only when it is close enough to walk to', () => {
+  const drop = { stage: 'landed', x: 100, y: 2, z: 0 } as const;
+  assert.deepEqual(supplyDropWaypoint(drop, 0, 0), { kind: 'drop', label: 'DROP CHEST', x: 100, y: 2, z: 0 });
+  assert.equal(supplyDropWaypoint({ ...drop, stage: 'falling' }, 0, 0)?.label, 'DROP');
+  assert.equal(supplyDropWaypoint(drop, 101 + ACTIVITY_MARKERS.tagWithinMetres, 0), null);
+  assert.equal(supplyDropWaypoint(null, 0, 0), null);
+});
+
+test('the supply drop being tracked keeps a minimap dot past the range that lists nearby drops', () => {
+  const reach = SUPPLY_DROP.landedMapRangeMetres;
+  const drop = { stage: 'landed', x: reach + 1, y: 2, z: 0 } as const;
+  assert.deepEqual(farDropDot(drop, 0, 0), { x: reach + 1, z: 0, kind: 'drop', flash: true });
+  assert.equal(farDropDot(drop, 1, 0), null);
+  assert.equal(farDropDot({ ...drop, stage: 'falling' }, 0, 0), null);
+  assert.equal(farDropDot(null, 0, 0), null);
 });

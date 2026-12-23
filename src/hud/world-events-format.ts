@@ -1,5 +1,6 @@
 import { clamp } from '../../sim/math.ts';
 import type { WorldEventMarker } from '../../sim/world-events.ts';
+import { compassBearing } from '../sim-events.ts';
 
 export type WorldEventHudTone = 'announce' | 'active' | 'capturing' | 'contested' | 'stalled';
 
@@ -52,7 +53,7 @@ export function formatWorldEventHud(
   const dx = Number.isFinite(marker.x - playerX) ? marker.x - playerX : 0;
   const dz = Number.isFinite(marker.z - playerZ) ? marker.z - playerZ : 0;
   const dist = Math.hypot(dx, dz);
-  const distanceText = formatWorldEventDistance(dist);
+  const distanceText = dist >= 1 ? `${formatWorldEventDistance(dist)} ${compassBearing(dx, dz)}` : formatWorldEventDistance(dist);
   const timerText = formatWorldEventTimer(marker.timeRemaining);
   const title = marker.title.trim().toUpperCase();
 

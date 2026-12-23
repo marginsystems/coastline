@@ -10,12 +10,9 @@
   gap: 5px;
   padding: 8px 12px 9px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 182, 72, 0.44);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   background: linear-gradient(160deg, rgba(12, 18, 30, 0.92), rgba(7, 10, 18, 0.96));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 10px 26px rgba(0, 0, 0, 0.46),
-    0 0 20px rgba(255, 182, 72, 0.16);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
   font-family: var(--ui-face);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -36,37 +33,8 @@
   transform: translateY(0) scale(1);
 }
 
-.world-event-hud[data-tone='announce'] {
-  border-color: rgba(251, 191, 36, 0.56);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 240, 178, 0.18),
-    0 10px 26px rgba(0, 0, 0, 0.48),
-    0 0 22px rgba(251, 191, 36, 0.22);
-}
-
-.world-event-hud[data-tone='capturing'] {
-  border-color: rgba(125, 255, 176, 0.56);
-  box-shadow:
-    inset 0 1px 0 rgba(186, 255, 214, 0.18),
-    0 10px 26px rgba(0, 0, 0, 0.48),
-    0 0 22px rgba(52, 211, 153, 0.24);
-}
-
 .world-event-hud[data-tone='contested'] {
-  border-color: rgba(255, 90, 74, 0.68);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 188, 180, 0.18),
-    0 10px 28px rgba(0, 0, 0, 0.52),
-    0 0 24px rgba(255, 90, 74, 0.3);
   animation: world-event-alert 0.7s ease-in-out infinite alternate;
-}
-
-.world-event-hud[data-tone='stalled'] {
-  border-color: rgba(98, 228, 255, 0.68);
-  box-shadow:
-    inset 0 1px 0 rgba(186, 242, 255, 0.2),
-    0 10px 26px rgba(0, 0, 0, 0.48),
-    0 0 24px rgba(56, 189, 248, 0.28);
 }
 
 .world-event-hud .world-event-head {
@@ -252,10 +220,10 @@
 
 @keyframes world-event-alert {
   from {
-    border-color: rgba(255, 90, 74, 0.72);
+    border-color: rgba(255, 90, 74, 0.36);
   }
   to {
-    border-color: rgba(255, 182, 72, 0.46);
+    border-color: rgba(255, 90, 74, 0.1);
   }
 }
 
@@ -277,6 +245,12 @@
 
   .world-event-hud .world-event-status {
     font-size: 9px;
+  }
+}
+
+@media (max-width: 480px) {
+  .world-event-hud {
+    top: 150px;
   }
 }
 

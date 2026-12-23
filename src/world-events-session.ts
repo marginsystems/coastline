@@ -98,6 +98,7 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
   const contestants: WorldEventContestant[] = [];
   let wasFreeroam = deps.sim.mode === 'freeroam';
   let ramCooldown = 0;
+  let focus = { x: 0, z: 0 };
 
   const blastConvoy = (x: number, z: number): void => {
     const listener = deps.sim.primaryHuman().player;
@@ -116,11 +117,8 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
     for (const evt of events) {
       if (evt.kind === 'world-event-announced') {
         deps.audio.play('ui-start', WORLD_EVENT_SESSION_TUNE.announceVolume, WORLD_EVENT_SESSION_TUNE.announceRate);
-        deps.hud.toast(`WORLD EVENT IN ${Math.ceil(evt.countdown)}s  ·  ${evt.title}`, 'best');
-        deps.onFootHud.pushFeed(`WORLD EVENT · ${evt.title} starting at ${evt.subtitle}`, 'feat');
       } else if (evt.kind === 'world-event-started') {
         deps.audio.play('countdown-go', WORLD_EVENT_SESSION_TUNE.startVolume, 1);
-        deps.hud.toast(`LIVE EVENT  ·  ${evt.title}`, 'best');
         if (evt.rallyBots > 0) {
           rallyBotsToSpot(deps.sim.bots, evt.x, evt.z, evt.rallyBots, WORLD_EVENT_SESSION_TUNE.botRallyRangeMetres);
         }
@@ -170,6 +168,8 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
       const focusX = isDriving && heroVeh ? heroVeh.car.x : player.x;
       const focusY = isDriving && heroVeh ? heroVeh.air.y : player.y;
       const focusZ = isDriving && heroVeh ? heroVeh.car.z : player.z;
+
+      focus = { x: focusX, z: focusZ };
 
       if (isDriving && heroVeh && ramCooldown <= 0) {
         const markerBefore = worldEventMarker(state);
@@ -248,7 +248,7 @@ export function createWorldEventsSession(deps: WorldEventsSessionDeps): WorldEve
       const marker = worldEventMarker(state);
       const dot = worldEventMapDot(marker);
       if (dot) extraDots.push(dot);
-      return marker ? worldEventWaypoint(marker, deps.sim.world.groundAt(marker.x, marker.z)) : null;
+      return marker ? worldEventWaypoint(marker, deps.sim.world.groundAt(marker.x, marker.z), Math.hypot(marker.x - focus.x, marker.z - focus.z)) : null;
     },
   };
 }

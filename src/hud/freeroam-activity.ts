@@ -62,7 +62,7 @@ import {
   stepStunts,
   STUNT_RULES,
 } from '../../sim/stunts.ts';
-import { findActiveSupplyDropTarget, SUPPLY_DROP } from '../../sim/supply-drops.ts';
+import { findActiveSupplyDropTarget, SUPPLY_DROP, type ActiveSupplyDropTarget } from '../../sim/supply-drops.ts';
 import type { Vehicle } from '../../sim/vehicles.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import type { CombatSfx } from '../audio/combat-sfx.ts';
@@ -89,6 +89,7 @@ export const ACTIVITY_AUDIO = {
 
 export const ACTIVITY_MARKERS = {
   bountyTagMaxMetres: 55,
+  tagWithinMetres: 250,
   radarMapRangeMetres: 260,
   driftMapRangeMetres: 280,
   chestMapRangeMetres: 95,
@@ -102,6 +103,16 @@ export const ACTIVITY_MARKERS = {
   remoteTagLiftFoot: 0.1,
   airBannerMinSeconds: 0.35,
 } as const;
+
+export function farDropDot(drop: ActiveSupplyDropTarget | null, x: number, z: number): MapDot | null {
+  if (drop?.stage !== 'landed' || Math.hypot(drop.x - x, drop.z - z) <= SUPPLY_DROP.landedMapRangeMetres) return null;
+  return { x: drop.x, z: drop.z, kind: 'drop', flash: true };
+}
+
+export function supplyDropWaypoint(drop: ActiveSupplyDropTarget | null, x: number, z: number): WaypointTarget | null {
+  if (!drop || Math.hypot(drop.x - x, drop.z - z) > ACTIVITY_MARKERS.tagWithinMetres) return null;
+  return { kind: 'drop', label: drop.stage === 'landed' ? 'DROP CHEST' : 'DROP', x: drop.x, y: drop.y, z: drop.z };
+}
 
 export function formatDriftZoneProgress(
   zone: Pick<DriftZoneDef, 'target1' | 'target2' | 'target3'>,
@@ -632,6 +643,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           if (dx * dx + dz * dz <= maxRampSq) extraDots.push({ x: ramp.x, z: ramp.z, kind: 'ramp', flash: false });
         }
       }
+      const activeDrop = findActiveSupplyDropTarget(deps.sim.supplyDrops, deps.sim.loot.chests, focusX, focusZ);
+      const farDrop = farDropDot(activeDrop, focusX, focusZ);
+      if (farDrop) extraDots.push(farDrop);
       const gate = currentSprintGate(sprint);
       if (gate) extraDots.push({ x: gate.x, z: gate.z, kind: 'checkpoint', flash: true });
 
@@ -703,17 +717,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       if (activeDriftExit) {
         return { kind: 'drift', label: 'DRIFT EXIT', x: activeDriftExit.x, y: activeDriftExit.y, z: activeDriftExit.z };
       }
-      const activeDrop = findActiveSupplyDropTarget(deps.sim.supplyDrops, deps.sim.loot.chests, focusX, focusZ);
-      if (activeDrop) {
-        return {
-          kind: 'drop',
-          label: activeDrop.stage === 'landed' ? 'DROP CHEST' : 'DROP',
-          x: activeDrop.x,
-          y: activeDrop.y,
-          z: activeDrop.z,
-        };
-      }
-      if (bBot && bDist > ACTIVITY_MARKERS.bountyTagMaxMetres) {
+      const dropTag = supplyDropWaypoint(activeDrop, focusX, focusZ);
+      if (dropTag) return dropTag;
+      if (bBot && bDist > ACTIVITY_MARKERS.bountyTagMaxMetres && bDist <= ACTIVITY_MARKERS.tagWithinMetres) {
         return { kind: 'bounty', label: 'BOUNTY', x: bBot.player.x, y: bBot.player.y, z: bBot.player.z };
       }
       return null;

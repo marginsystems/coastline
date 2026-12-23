@@ -232,9 +232,9 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(8, 10, 18, 0.76);
-  border: 1px solid rgba(251, 191, 36, 0.7);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -246,29 +246,23 @@
 }
 
 .of-waypoint[data-kind='bounty'] {
-  border-color: rgba(244, 63, 94, 0.75);
   color: #fda4af;
 }
 
 .of-waypoint[data-kind='sprint'] {
-  border-color: rgba(56, 189, 248, 0.78);
   color: #bae6fd;
 }
 
 .of-waypoint[data-kind='drift'] {
-  border-color: rgba(255, 92, 184, 0.8);
   color: #fbcfe8;
 }
 
 .of-waypoint[data-kind='gps'] {
-  border-color: rgba(98, 228, 255, 0.85);
   color: #cffafe;
 }
 
 .of-waypoint[data-kind='event'] {
-  border-color: rgba(251, 191, 36, 0.92);
   color: #fef08a;
-  box-shadow: 0 0 14px rgba(251, 191, 36, 0.34);
 }
 
 .of-waypoint.show {
