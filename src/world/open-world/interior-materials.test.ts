@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { interiorGlass, interiorLamp, interiorSurface, setInteriorNight } from './interior-materials.ts';
+import { RENDER } from '../../render/stage.ts';
+import { INTERIOR_LOOK, interiorGlass, interiorLamp, limitGlow, interiorSurface, setInteriorNight } from './interior-materials.ts';
 
 function compile(material: THREE.MeshStandardMaterial) {
   const { vertexShader, fragmentShader, uniforms } = THREE.ShaderLib.standard;
@@ -41,4 +42,29 @@ test('interiorSurface sets skipBuildingSun and compiles lightmass shader hooks s
   doubleGlass.dispose();
   warm.dispose();
   cool.dispose();
+});
+
+test('a roof keeps most of the open sky off indoor surfaces by day and changes nothing at night', () => {
+  const material = interiorSurface(0xffffff);
+  const { fragmentShader } = compile(material);
+  const lit = fragmentShader.indexOf('#include <lights_fragment_end>');
+  const share = fragmentShader.indexOf(`float intSky = mix(${INTERIOR_LOOK.daylightShare.toFixed(2)}, 1.0, uIntNight);`);
+  assert.ok(lit > 0 && share > lit);
+  assert.match(fragmentShader, /indirectDiffuse \*= intSky/);
+  assert.ok(INTERIOR_LOOK.daylightShare > 0.15 && INTERIOR_LOOK.daylightShare < 0.6);
+  material.dispose();
+});
+
+test('a lamp close to a wall or its own shade cannot flood the screen with glow', () => {
+  const brightest = ({ knee, headroom }: { readonly knee: number; readonly headroom: number }) => {
+    const luma = 400, over = luma - knee;
+    return luma * (1 - over * over / ((over + headroom) * luma));
+  };
+  assert.ok(brightest(INTERIOR_LOOK.surfaceGlow) < RENDER.bloomThreshold);
+  assert.ok(brightest(INTERIOR_LOOK.lampGlow) < RENDER.bloomThreshold * 2.1);
+  for (const material of [interiorSurface(0xffffff), interiorLamp()]) {
+    assert.match(compile(material).fragmentShader, /outgoingLight \*= 1\.0 - intOver/);
+    material.dispose();
+  }
+  assert.equal(limitGlow('void main() {}', INTERIOR_LOOK.lampGlow), 'void main() {}');
 });

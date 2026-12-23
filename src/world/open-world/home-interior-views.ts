@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOME, type HomeLayout } from '../../../sim/world/home-layout.ts';
 import type { World } from '../../../sim/world/world.ts';
-import type { InteriorLampAnchor } from './interior-lights.ts';
+import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
 const HOME_ROOM_LOOK = {
@@ -91,7 +91,7 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
       quat.setFromEuler(euler);
       scl.set(size[0], size[1], size[2]);
       list.push({ matrix: new THREE.Matrix4().compose(pos, quat, scl), color });
-      if (list === lampBoxes) {
+      if (list === lampBoxes && lightsRoom(size[0], size[2])) {
         lampAnchors.push({ x: wx, y: ly, z: wz, floorY: HOME_ROOM_LOOK.floorY, color, intensity: 0.95 });
       }
     };

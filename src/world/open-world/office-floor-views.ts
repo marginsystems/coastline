@@ -8,7 +8,7 @@ import {
 } from '../../../sim/world/office-floors.ts';
 import { faceToWorld } from '../../../sim/world/shopfronts.ts';
 import type { World } from '../../../sim/world/world.ts';
-import type { InteriorLampAnchor } from './interior-lights.ts';
+import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
 const OFFICE_VIEW = {
@@ -135,7 +135,7 @@ function buildOfficeBoxes(office: OfficeBuildingFloors, lampAnchors: InteriorLam
       matrix: composePart(p.x, y, p.z, face.yaw, w, h, d, pitch).clone(),
       color,
     });
-    if (bucket === 'lamps' && lampFloorY !== undefined) {
+    if (bucket === 'lamps' && lampFloorY !== undefined && lightsRoom(w, d)) {
       lampAnchors.push({ x: p.x, y, z: p.z, floorY: lampFloorY, color, intensity: color === OFFICE_VIEW.lampCool ? 0.95 : 1.05 });
     }
   };

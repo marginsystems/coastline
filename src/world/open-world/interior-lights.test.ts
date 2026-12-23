@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildInteriorLightRig } from './interior-lights.ts';
+import { buildInteriorLightRig, lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
+import { buildShopRoomBoxes, type KitBox } from './shop-interior-kits.ts';
+import { MALIBU } from '../../../sim/world/malibu.ts';
+import { buildWorld } from '../../../sim/world/world.ts';
 
 test('interior light rig isolates same-floor lamps across 3m storeys and supports high-bay halls', () => {
   const rig = buildInteriorLightRig([
@@ -52,4 +55,21 @@ test('interior light rig isolates same-floor lamps across 3m storeys and support
   assert.equal(rig.lights[1]?.visible, true);
 
   rig.dispose();
+});
+
+test('screens, neon and machine lights glow without lighting the whole room', () => {
+  assert.equal(lightsRoom(1.2, 0.22), true);
+  assert.equal(lightsRoom(0.14, 0.14), true);
+  assert.equal(lightsRoom(0.5, 0.03), false);
+  assert.equal(lightsRoom(0.03, 0.58), false);
+  const shops = buildWorld(MALIBU).commercialInteriors.shops;
+  for (const type of ['laundromat', 'pharmacy', 'bakery'] as const) {
+    const room = shops.find((shop) => shop.unit.type === type);
+    assert.ok(room, type);
+    const boxes: KitBox[] = [], lamps: InteriorLampAnchor[] = [];
+    buildShopRoomBoxes(room, boxes, lamps);
+    assert.ok(lamps.length > 0, type);
+    assert.ok(boxes.filter((box) => box.bucket === 'lamps').length > lamps.length, type);
+    assert.ok(lamps.every((lamp) => lamp.y > room.floorY + room.height * 0.6), type);
+  }
 });

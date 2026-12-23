@@ -4,7 +4,7 @@ import type { SlopedRamp } from '../../../sim/world/roof-geometry.ts';
 import { STANDALONE_SPEC, type StandaloneInterior } from '../../../sim/world/standalone-interiors.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
-import type { InteriorLampAnchor } from './interior-lights.ts';
+import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
 interface BoxItem {
@@ -106,7 +106,7 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
     quat.setFromEuler(euler);
     scl.set(w, h, d);
     list.push({ matrix: new THREE.Matrix4().compose(pos, quat, scl), color });
-    if (list === lamps) {
+    if (list === lamps && lightsRoom(w, d)) {
       lampAnchors.push({ x, y, z, floorY: lampFloorY, color, intensity: color === STANDALONE_LOOK.lampCool ? 1.05 : 1.0 });
     }
   };

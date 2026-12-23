@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { COMMERCIAL_INTERIOR, entryBaySidelights, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { SHOP_CATALOG, type ShopType } from '../../../sim/world/shop-catalog.ts';
-import type { InteriorLampAnchor } from './interior-lights.ts';
+import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { furnishShopDetails } from './shop-interior-details.ts';
 
 export type KitBucket = 'matte' | 'metal' | 'glass' | 'lamps';
@@ -95,7 +95,7 @@ function emitLocal(
   tmpQuat.setFromAxisAngle(upAxis, yaw);
   tmpScale.set(w, h, d);
   out.push({ bucket, matrix: new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale), color });
-  if (bucket === 'lamps' && lamps) {
+  if (bucket === 'lamps' && lamps && lightsRoom(w, d)) {
     lamps.push({ x: wx, y, z: wz, floorY, color, intensity: color === KIT_LOOK.lampCool ? 0.95 : 1.05 });
   }
 }

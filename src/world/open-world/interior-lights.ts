@@ -32,7 +32,12 @@ const RIG = {
   followLerp: 0.25,
   intensityLerp: 0.22,
   snapDistSq: 36,
+  minLampThickness: 0.1,
 } as const;
+
+export function lightsRoom(width: number, depth: number): boolean {
+  return Math.min(width, depth) >= RIG.minLampThickness;
+}
 
 function cellKey(cx: number, cz: number): number {
   return (cx + 16384) * 32768 + (cz + 16384);

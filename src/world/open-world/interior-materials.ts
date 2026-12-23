@@ -12,6 +12,9 @@ export const INTERIOR_LOOK = {
   storeyHeight: 3.25,
   wallSpan: 5.5,
   floorSpan: 4.8,
+  daylightShare: 0.5,
+  surfaceGlow: { knee: 0.5, headroom: 0.5 },
+  lampGlow: { knee: 1.4, headroom: 1.4 },
 } as const;
 
 interface LightmassBundle {
@@ -140,6 +143,13 @@ export function markInteriorMaterial<T extends THREE.Material>(material: T): T {
   return material;
 }
 
+export function limitGlow(fragmentShader: string, glow: { readonly knee: number; readonly headroom: number }): string {
+  return fragmentShader.replace('#include <opaque_fragment>', `float intLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+float intOver = max(intLuma - ${glow.knee.toFixed(2)}, 0.0);
+outgoingLight *= 1.0 - intOver * intOver / ((intOver + ${glow.headroom.toFixed(2)}) * max(intLuma, 0.0001));
+#include <opaque_fragment>`);
+}
+
 export function interiorSurface(
   color: number,
   roughness = 0.82,
@@ -206,7 +216,12 @@ diffuseColor.rgb *= intTex.x * mix(vec3(intDark), vec3(intLit), intLm);`)
 roughnessFactor = clamp(roughnessFactor + intTex.y, 0.08, 0.98);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 vec3 intNightTint = mix(vec3(1.0), mix(vec3(1.18, 1.03, 0.84), vec3(0.94, 1.02, 1.12), uIntCool), uIntNight);
-totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * (1.0 + 0.34 * uIntNight);`);
+totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * (1.0 + 0.34 * uIntNight);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+float intSky = mix(${INTERIOR_LOOK.daylightShare.toFixed(2)}, 1.0, uIntNight);
+reflectedLight.indirectDiffuse *= intSky;
+reflectedLight.indirectSpecular *= intSky;`);
+    shader.fragmentShader = limitGlow(shader.fragmentShader, INTERIOR_LOOK.surfaceGlow);
   };
 
   return material;
@@ -230,10 +245,15 @@ export function interiorGlass(
 }
 
 export function interiorLamp(color = 0xffebd0, intensity: number = INTERIOR_LOOK.lampEmissiveIntensity): THREE.MeshStandardMaterial {
-  return markInteriorMaterial(new THREE.MeshStandardMaterial({
+  const material = markInteriorMaterial(new THREE.MeshStandardMaterial({
     color,
     emissive: color,
     emissiveIntensity: intensity,
     roughness: 0.35,
   }));
+  material.customProgramCacheKey = () => 'interior-lamp';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = limitGlow(shader.fragmentShader, INTERIOR_LOOK.lampGlow);
+  };
+  return material;
 }

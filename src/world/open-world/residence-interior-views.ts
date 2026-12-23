@@ -4,7 +4,7 @@ import { doorAngle, DOOR_SPEC, type DoorDef } from '../../../sim/world/doors.ts'
 import { HOUSE_PLANS, type HouseMass } from '../../../sim/world/neighborhoods.ts';
 import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS, type ResidenceInterior } from '../../../sim/world/residence-interiors.ts';
 import type { World } from '../../../sim/world/world.ts';
-import type { InteriorLampAnchor } from './interior-lights.ts';
+import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import {
   emitResidenceSteppedStairs,
@@ -140,7 +140,7 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
       matrix: composePart(wx, y, wz, lot.yaw, sx * s, sy, sz * s).clone(),
       color,
     });
-    if (bucket === 'lamps') {
+    if (bucket === 'lamps' && lightsRoom(sx, sz)) {
       lampAnchors.push({ x: wx, y, z: wz, floorY: lampFloorY, color, intensity: color === RES_VIEW.lampCool ? 0.9 : 1.0 });
     }
   };
