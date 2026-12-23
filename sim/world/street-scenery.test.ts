@@ -9,7 +9,8 @@ import { MALIBU } from './malibu.ts';
 import { fallenHydrantPose, HYDRANT_FALL } from './hydrant-fall.ts';
 import { LOOSE_PROPS } from './loose-props.ts';
 import { holdsFast } from './push-geometry.ts';
-import { obstacleBounds } from './street-scenery.ts';
+import { obstacleBounds, TOWN_TREE_SCALE, townTreeScale } from './street-scenery.ts';
+import { PLANTING } from './town-planting.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 import { buildWorld, pushOutOfBlocks, stepBreakableProps } from './world.ts';
 
@@ -121,4 +122,19 @@ test('garden hedges, porch posts and chimneys stop a car instead of letting it t
     checked++;
   }
   assert.ok(checked > 2000);
+});
+
+test('a tree short of room grows shorter instead of being squeezed into a pole', () => {
+  const free = townTreeScale({ x: 0, y: 0, z: 0, size: 1, kind: 'broadleaf', canopyRadius: 20 });
+  assert.equal(free.tall, TOWN_TREE_SCALE.height);
+  const tight = townTreeScale({ x: 0, y: 0, z: 0, size: 1, kind: 'broadleaf', canopyRadius: 1.6 });
+  assert.ok(tight.tall < free.tall);
+  assert.ok(PLANTING.tallestTree >= Math.max(...PLANTING.treeSize, ...PLANTING.garageTreeSize) * TOWN_TREE_SCALE.height);
+  const world = buildWorld(MALIBU);
+  assert.ok(world.scenery.trees.length > 1500);
+  for (const spot of world.scenery.trees) {
+    const { tall, across, index } = townTreeScale(spot);
+    assert.ok(across / tall >= TOWN_TREE_SCALE.slimmest - 1e-9, `${spot.x}, ${spot.z}`);
+    assert.ok(across * TOWN_TREE_SCALE.models[index].canopy <= (spot.canopyRadius ?? TOWN_TREE_SCALE.maxCanopyRadius) + 1e-9);
+  }
 });

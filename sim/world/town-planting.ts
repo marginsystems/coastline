@@ -30,6 +30,8 @@ export const PLANTING = {
   sightline: 13,
   lampClearance: 0.9,
   treeRadius: 1.9,
+  treeCanopies: [3.6, 3, 2.4],
+  tallestTree: 8.1,
   treeHeight: 7.4,
   treeSize: [0.64, 0.92],
   garageTreeSize: [0.70, 0.94],
@@ -232,7 +234,9 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
     const size = between(random, smallest, tallest);
     const cultivar = random() < 0.5 ? 'broadleaf' : 'broadleaf-compact';
     const kind = preferred ?? cultivar;
-    trees.push({ x: spot.x, z: spot.z, y: plantingGrade(world, spot.x, spot.z) - PLANTING.groundSink, size, kind });
+    const canopyRadius = PLANTING.treeCanopies.find((radius) => clearSite(world, crossings, spot, radius, PLANTING.tallestTree)
+      && !trees.some((at) => M.hypot(at.x - spot.x, at.z - spot.z) < radius + (at.canopyRadius ?? PLANTING.treeRadius)));
+    trees.push({ x: spot.x, z: spot.z, y: plantingGrade(world, spot.x, spot.z) - PLANTING.groundSink, size, kind, ...(canopyRadius ? { canopyRadius } : {}) });
   };
   const bed = (spot: Site): void => {
     const width = between(random, ...PLANTING.bedWidth), height = between(random, ...PLANTING.bedHeight);

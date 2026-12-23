@@ -1,3 +1,4 @@
+import { M } from '../dmath.ts';
 import type { RoadLayout, Road, RoadIndex, Point } from './roads.ts';
 import { nearestRoad, roadSample } from './roads.ts';
 import type { TreeSpot } from './town-planting.ts';
@@ -35,6 +36,8 @@ export const NEIGHBORHOOD = {
   treeShare: [0.8, 0.62, 0.45],
   treeSize: [0.72, 1.15],
   treeClearance: 1.3,
+  treeCanopy: [1.6, 4.4],
+  treeEavesReach: 0.3,
   apartmentShare: 0.2,
   industryReach: 84,
   indexCell: 32,
@@ -317,7 +320,12 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
     ...lot,
     hedges: lot.hedges.filter((strip) => !houses.some((house) => boundsTouch(strip, house, 0.15))),
     walls: lot.walls.filter((strip) => !houses.some((house) => boundsTouch(strip, house, 0.15))),
-    trees: lot.trees.filter(({ x, z }) => !houses.some((house) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, house, look.treeClearance)) && clearOfRoads(index, { minX: x, maxX: x, minZ: z, maxZ: z }, look.sidewalk)),
+    trees: lot.trees.flatMap((tree) => {
+      const { x, z } = tree;
+      if (houses.some((house) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, house, look.treeClearance)) || !clearOfRoads(index, { minX: x, maxX: x, minZ: z, maxZ: z }, look.sidewalk)) return [];
+      const room = houses.reduce((least, house) => Math.min(least, M.hypot(Math.max(house.minX - x, 0, x - house.maxX), Math.max(house.minZ - z, 0, z - house.maxZ))), Infinity);
+      return [{ ...tree, canopyRadius: Math.min(Math.max(room + look.treeEavesReach, look.treeCanopy[0]), look.treeCanopy[1]) }];
+    }),
   }));
 }
 

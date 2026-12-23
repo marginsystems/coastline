@@ -35,6 +35,7 @@ const HYDRANTS = {
 export const TOWN_TREE_SCALE = {
   height: 8.6,
   maxCanopyRadius: 1.84,
+  slimmest: 0.56,
   models: [
     { canopy: 0.8313666030596262, spread: 1.16, trunkRadius: 0.056, trunkHeight: 0.43 },
     { canopy: 0.7504615022985283, spread: 1.38, trunkRadius: 0.12, trunkHeight: 0.34 },
@@ -93,9 +94,9 @@ export interface StreetScenery {
 export function townTreeScale(spot: TreeSpot): { tall: number; across: number; index: 0 | 1 } {
   const index = spot.kind === 'broadleaf-compact' ? 1 : 0;
   const model = TOWN_TREE_SCALE.models[index];
-  const tall = spot.size * TOWN_TREE_SCALE.height;
-  const across = Math.min(tall * model.spread, (spot.canopyRadius ?? TOWN_TREE_SCALE.maxCanopyRadius) / model.canopy);
-  return { tall, across, index };
+  const grown = spot.size * TOWN_TREE_SCALE.height;
+  const across = Math.min(grown * model.spread, (spot.canopyRadius ?? TOWN_TREE_SCALE.maxCanopyRadius) / model.canopy);
+  return { tall: Math.min(grown, across / TOWN_TREE_SCALE.slimmest), across, index };
 }
 
 function planHydrants(world: WorldLayout): Hydrant[] {

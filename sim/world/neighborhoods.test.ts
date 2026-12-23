@@ -93,3 +93,17 @@ test('solid hedges, porch posts and chimneys leave every drive, parked car and f
   }
   assert.ok(solids > 2000);
 });
+
+test('yard trees reach no further than the eaves of the nearest house', () => {
+  const houses = lots.flatMap(({ solids }) => solids.map(({ bounds }) => bounds));
+  const [narrowest, widest] = NEIGHBORHOOD.treeCanopy;
+  for (const { x, z, canopyRadius } of lots.flatMap(({ trees }) => trees)) {
+    assert.ok(canopyRadius !== undefined && canopyRadius >= narrowest && canopyRadius <= widest);
+    const reach = canopyRadius - NEIGHBORHOOD.treeEavesReach;
+    for (const house of houses) {
+      const gap = Math.hypot(Math.max(house.minX - x, 0, x - house.maxX), Math.max(house.minZ - z, 0, z - house.maxZ));
+      assert.ok(gap >= Math.min(reach, NEIGHBORHOOD.treeClearance) - 1e-9);
+      if (canopyRadius > narrowest) assert.ok(gap >= reach - 1e-9);
+    }
+  }
+});
