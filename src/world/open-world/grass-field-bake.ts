@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../../../sim/math.ts';
+import { cityLotPaved, cityLotsAcross } from '../../../sim/world/city-lots.ts';
 import { groceryPaved } from '../../../sim/world/grocery.ts';
 import { hillsHeightAt } from '../../../sim/world/mound-height.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
@@ -81,6 +82,7 @@ function prepareGrassBake(world: World, spec: GrassBakeSpec): GrassBakePrep {
 function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, row: number): void {
   const { width, height, minZ, spanZ, cellReach, xs, sandEdges, shoreLimits, halfData, blockSearchReach, garageMaxZReach } = prep;
   const z = minZ + (row / (height - 1)) * spanZ;
+  const padEdge = spec.garagePadMargin;
   const rowMounds = world.mounds.filter((m) => Math.abs(z - m.z) < m.rz);
   const rowGarages = world.garages.filter((g) => Math.abs(z - g.z) <= garageMaxZReach);
   const rowRamps = world.ramps.filter((r) => Math.abs(z - r.z) <= Math.max(r.length, r.width) * 0.65 + spec.rampMargin);
@@ -88,11 +90,11 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
     && z >= world.grocery.site.minZ - spec.garagePadMargin - 4
     && z <= world.grocery.site.maxZ + spec.garagePadMargin + 4
     ? world.grocery : undefined;
+  const rowLots = cityLotsAcross(world.cityLots, z, padEdge);
   const rowTrails = world.trails.filter((p) => Math.abs(p.z - z) <= PARK_PATH.reach + PARK_PATH.shoulder + spanZ / (height - 1));
   const path = world.trails.find((p) => Math.abs(p.z - z) <= PARK_PATH.reach + spanZ / (height - 1));
   const centre = path && path.at(z - path.z);
   const defaultPathHalf = THREE.DataUtils.toHalfFloat(PARK_PATH.reach);
-  const padEdge = spec.garagePadMargin;
   const garageCutoff = padEdge + spec.garageFeather;
   const blockCutoff = spec.blockMargin + spec.blockFeather;
 
@@ -143,6 +145,10 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
       }
     }
     if (zeroed) {
+      halfData[offset + 1] = 0;
+      continue;
+    }
+    if (rowLots.length > 0 && cityLotPaved(rowLots, x, z, padEdge)) {
       halfData[offset + 1] = 0;
       continue;
     }

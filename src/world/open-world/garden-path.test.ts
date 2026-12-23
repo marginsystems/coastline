@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inLoadingLane } from '../../../sim/world/building-facade.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { cityLotPaved } from '../../../sim/world/city-lots.ts';
 import { buildWorld, pushOutOfBlocks } from '../../../sim/world/world.ts';
 import { gardenTufts } from './garden-border.ts';
 import { gardenPath, onGardenPath, pathOffset } from './garden-path.ts';
@@ -55,4 +56,8 @@ test('the planted edges follow the curve without pinching or folding the gravel 
       assert.ok(Math.hypot(x - e[12], z - e[14]) > radius + pathOffset(m).half);
     }
   }
+});
+
+test('no parking lot is laid over the garden walk', () => {
+  for (const { x, z, m } of gardenPath.steps) assert.ok(!cityLotPaved(world.cityLots, x, z, pathOffset(m).half), `${x.toFixed(1)}, ${z.toFixed(1)}`);
 });

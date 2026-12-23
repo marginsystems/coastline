@@ -165,6 +165,7 @@ export function planSidewalk(world: PlacementWorld, obstacles: StreetObstacle[],
     const { minX, minZ, maxX, maxZ } = world.grocery.site;
     reserve({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, yaw: 0, halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 });
   }
+  for (const lot of world.cityLots) for (const entry of lot.entries) clearAround(entry, entry.halfWidth);
   for (const path of world.trails) {
     for (const end of [-1, 1]) {
       const offset = end * PARK_PATH.reach;

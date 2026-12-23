@@ -4,6 +4,7 @@ import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import * as THREE from 'three';
 import { garageApronDistance } from '../../../sim/world/garage-site.ts';
+import { cityLotPaved } from '../../../sim/world/city-lots.ts';
 import { groceryPaved } from '../../../sim/world/grocery.ts';
 import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
 import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
@@ -47,6 +48,7 @@ export function clearGrass(world: World, x: number, z: number) {
   if (houseLotAt(world.houseLots, x, z) || onGardenPath(world, x, z) || onParkPath(world.trails, x, z, PARK_PATH.shoulder)) return false;
   if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.09)) return false;
   if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
+  if (cityLotPaved(world.cityLots, x, z, VERGE.margin)) return false;
   if (world.garages.some((g) => Math.abs(g.x - x) < 40 && Math.abs(g.z - z) < 40 && garageApronDistance(g, x, z) < VERGE.margin)) return false;
   if (z >= sandStartAt(world, x) || shopPavingHeight(world, x, z, VERGE.margin) > 0) return false;
   for (const index of blocksNear(world, x, z, APRON.reach + APRON.shoulder + APRON.kerbLap)) {

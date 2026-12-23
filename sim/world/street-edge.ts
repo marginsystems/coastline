@@ -103,6 +103,7 @@ export function streetEdgeCuts(world: WorldLayout): ReadonlyMap<Road, StreetEdge
     for (const drive of world.grocery?.drives ?? []) {
       if (drive.road === road.id) drives[drive.side]?.push([drive.s, drive.halfWidth]);
     }
+    for (const lot of world.cityLots) for (const entry of lot.entries) if (entry.road === road.id) drives[entry.side]?.push([entry.s, entry.halfWidth]);
     const crossingCuts = crossings.filter((crossing) => crossing.road === road).map(({ s }): StreetGap => [s, STREET_CROSSING.halfWidth]);
     drivesByRoad.set(road, drives);
     cuts.set(road, { junctions, walkBreaks, crossings: crossingCuts, drives });

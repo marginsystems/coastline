@@ -127,6 +127,7 @@ function buildAvoidGrid(world: World, crossings: readonly Crossing[]): Map<numbe
       pts.push({ x: (d.surface.minX + d.surface.maxX) * 0.5, z: (d.surface.minZ + d.surface.maxZ) * 0.5, rSq: dSq * 1.5 });
     }
   }
+  for (const lot of world.cityLots) for (const entry of lot.entries) pts.push({ x: entry.x, z: entry.z, rSq: dSq * 1.5 });
   for (const h of world.scenery.hydrants) pts.push({ x: h.x, z: h.z, rSq: hSq });
   for (const lamp of world.lampPosts) pts.push({ x: lamp.x, z: lamp.z, rSq: fSq });
   for (const lot of world.houseLots) {

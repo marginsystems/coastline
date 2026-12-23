@@ -1,3 +1,4 @@
+import { cityLotPaved, planCityLots, type CityLot } from './city-lots.ts';
 import { buildWorldStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
 import { planTowerGeometry } from './tower-tiers.ts';
 import { attachStandDoors, buildWorldInteriors, type WorldInteriorData } from './world-doors.ts';
@@ -90,6 +91,7 @@ export interface WorldLayout extends WorldInteriorData {
   readonly pavement: Pavement;
   readonly trails: ParkPaths;
   readonly loadingLanes: ReturnType<typeof loadingAccess>;
+  readonly cityLots: readonly CityLot[];
   readonly lampRows: readonly LampRow[];
   readonly lampPosts: readonly TownLamp[];
   readonly lampCells: ReadonlyMap<number, readonly number[]>;
@@ -430,6 +432,7 @@ export function buildWorld(map: WorldMap): World {
     houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
+    cityLots: map.id === MALIBU.id ? planCityLots(map, index, blocks, TOWN.sidewalkWidth) : [],
     ...(map.id === MALIBU.id ? { grocery: planGrocery(index) } : {}),
   };
   const towers = planTowerGeometry(baseLayout);
@@ -448,7 +451,7 @@ export function sandStartAt(world: WorldLayout, x: number): number {
 }
 
 export function surfaceAt(world: World, x: number, z: number): Surface {
-  if (onAnyRoad(world.index, x, z) || (world.grocery && groceryPaved(world.grocery, x, z))) return 'road';
+  if (onAnyRoad(world.index, x, z) || (world.grocery && groceryPaved(world.grocery, x, z)) || cityLotPaved(world.cityLots, x, z)) return 'road';
   if (z > shoreAt(world.map, x)) return 'water';
   if (z > sandStartAt(world, x)) return 'sand';
   return 'grass';

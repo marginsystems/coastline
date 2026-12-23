@@ -42,6 +42,7 @@ import { buildStorefronts } from './storefronts.ts';
 import { buildAccessibleInteriors } from './accessible-interiors.ts';
 import { buildLatigoFrontage } from './latigo-frontage.ts';
 import { buildGarages } from './town-garages.ts';
+import { buildCityLots } from './city-lots.ts';
 import { buildGrocery } from './grocery-view.ts';
 import { buildTownBuildings } from './town-buildings.ts';
 import { buildDistantRanges } from './distant-ranges.ts';
@@ -168,9 +169,10 @@ diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
   const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20, coast);
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
-  group.add(grass, sand, sea, kelp, ...parkWalks(world.trails));
+  const lots = buildCityLots(world.cityLots);
+  group.add(grass, sand, sea, kelp, lots.group, ...parkWalks(world.trails));
   if (hasCourt(world)) group.add(gardenTrail());
-  return { group, overlays: [kelp], sandHeight };
+  return { group, overlays: [kelp, ...lots.overlays], sandHeight };
 }
 
 interface Backdrop {

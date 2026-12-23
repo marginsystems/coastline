@@ -6,7 +6,7 @@ import { createDrivingLab, readLabMemory } from './driving-lab.ts';
 import { buildWorld } from './world.ts';
 import { MALIBU } from './malibu.ts';
 
-const SCENE = { commuterGapMinute: 468, clearOncomingMinute: 460 } as const;
+const SCENE = { commuterGapMinute: 470, clearOncomingMinute: 484 } as const;
 
 const world = buildWorld(MALIBU);
 const city = createCitizenSim(world);

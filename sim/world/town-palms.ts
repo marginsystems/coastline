@@ -1,6 +1,7 @@
 import { M } from '../dmath.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
 import { NEIGHBORHOOD, onHousePaving } from './neighborhoods.ts';
+import { cityLotPaved } from './city-lots.ts';
 import { insideRect } from './grocery.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
 import { TOWN } from './town.ts';
@@ -119,6 +120,7 @@ function planDowntownPalms(world: World): PalmSpot[] {
       if ((garage.x - x) ** 2 + (garage.z - z) ** 2 < 14 * 14) return true;
     }
     if (world.grocery && insideRect(world.grocery.lot, x, z, 2)) return true;
+    if (cityLotPaved(world.cityLots, x, z, 1)) return true;
     return false;
   };
   for (const road of world.roads) {

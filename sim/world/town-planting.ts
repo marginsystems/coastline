@@ -5,6 +5,7 @@ import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { M } from '../dmath.ts';
 import { lerp } from '../math.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
+import { cityLotPaved } from './city-lots.ts';
 import { insideRect } from './grocery.ts';
 import { garageApronDistance, garageWall, GARAGE_SITE } from './garage-site.ts';
 import { hillsHeightAt } from './mound-height.ts';
@@ -140,6 +141,7 @@ function clearSite(world: WorldLayout, crossings: readonly Crossing[], spot: Gro
     if (lamp && M.hypot(x - lamp.x, z - lamp.z) < lampReach) return false;
   }
   if (world.grocery && insideRect(world.grocery.site, x, z, radius)) return false;
+  if (cityLotPaved(world.cityLots, x, z, radius)) return false;
   for (const id of blocksNear(world, x, z, radius)) {
     const block = world.blocks[id];
     if (!block) continue;

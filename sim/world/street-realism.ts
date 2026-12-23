@@ -3,6 +3,7 @@ export { STREET_REALISM };
 import type { LooseProp } from './loose-props.ts';
 import { M } from '../dmath.ts';
 import { mulberry32 as seededRandom } from '../rng.ts';
+import { cityLotPaved } from './city-lots.ts';
 import { insideRect } from './grocery.ts';
 import { onAnyRoad, roadSample, ROADS, type Road } from './roads.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -184,7 +185,8 @@ export function planStreetRealism(world: World): StreetRealismPlan {
           const vergeLat = side * (road.halfWidth + TOWN.sidewalkWidth + 0.48);
           const x = sample.x + sample.nx * vergeLat;
           const z = sample.z + sample.nz * vergeLat;
-          if (!onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.15) && !insideBuilding(world, x, z, 5.4) && !nearGarageOrGrocery(world, x, z, 8.8)) {
+          if (!onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.15) && !insideBuilding(world, x, z, 5.4) && !nearGarageOrGrocery(world, x, z, 8.8)
+            && !cityLotPaved(world.cityLots, x, z, road.spacing * stepFence / 2)) {
             const y = groundHeight(world, x, z);
             if (y >= -0.05 && y <= 0.6) {
               fencePosts.push({ x, y, z, yaw: roadYaw, span: road.spacing * stepFence });
