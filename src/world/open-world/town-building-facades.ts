@@ -37,6 +37,7 @@ import {
   type VitrineGlassRegistry,
 } from './town-commercial-shell.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
+import { WAREHOUSE_FRONT, warehouseFront } from './warehouse-front.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 
 export const BUILDINGS = {
@@ -150,7 +151,8 @@ export function facade(
   const home = kind === 'house' ? coastalHomeByForm(form) : null;
   const revealTint = new THREE.Color(wallTint).multiplyScalar(WINDOW_REVEAL.shade).getHex();
   add('wall', 0, appliedHeight - 0.12, 0.11, [span + 0.3, 0.32, 0.38], stone);
-  const trims = facadeTrim(block, side, appliedHeight, form, quarterOpeningsFor(world, block, quarter));
+  const openings = quarterOpeningsFor(world, block, quarter);
+  const trims = facadeTrim(block, side, appliedHeight, form, openings);
   for (const trim of trims) {
     add('wall', trim.u, trim.y, trim.outset, trim.size, trim.finish === 'stone' ? stone : fascia);
   }
@@ -205,22 +207,27 @@ export function facade(
   }
   if (kind === 'warehouse') {
     placeMural();
-    add('metal', 0, appliedHeight * 0.61, 0.09, [span, 0.24, 0.23], fascia);
+    add('metal', 0, appliedHeight * WAREHOUSE_FRONT.belt, 0.09, [span, 0.24, 0.23], fascia);
+    if (front) warehouseFront(add, addNear, span, appliedHeight, form, lit(), openings ?? []);
     for (const [i, { u, width: wide }] of (front ? loadingBays(span, form) : []).entries()) {
       const dock = BUILDINGS.dock, high = dock.crown - dock.foot;
       const paint = dock.curtain[(i + form) % dock.curtain.length] ?? dock.curtain[0];
-      add('metal', u, dock.foot + high / 2, dock.face, [wide, high, dock.face], paint);
-      for (let panel = 1; panel <= dock.rolls; panel++) {
-        add('metal', u, dock.foot + panel * dock.rollPitch, dock.railOutset, [wide, 0.046, 0.046], dock.joint);
+      const doorway = openings?.find(({ lo, hi }) => u > lo && u < hi);
+      if (!doorway) {
+        add('metal', u, dock.foot + high / 2, dock.face, [wide, high, dock.face], paint);
+        for (let panel = 1; panel <= dock.rolls; panel++) {
+          add('metal', u, dock.foot + panel * dock.rollPitch, dock.railOutset, [wide, 0.046, 0.046], dock.joint);
+        }
+        add('metal', u, dock.foot + dock.kickHeight / 2, dock.railOutset, [wide, dock.kickHeight, dock.railWidth], rail);
       }
-      add('metal', u, dock.foot + dock.kickHeight / 2, dock.railOutset, [wide, dock.kickHeight, dock.railWidth], rail);
+      const jambs = doorway ? doorway.hi - doorway.lo + dock.railWidth : wide;
       for (const side of [-1, 1]) {
-        add('metal', u + side * wide / 2, dock.foot + high / 2, dock.railOutset, [dock.railWidth, high, dock.railWidth], rail);
+        add('metal', u + side * jambs / 2, dock.foot + high / 2, dock.railOutset, [dock.railWidth, high, dock.railWidth], rail);
         addNear('metal', u + side * wide * dock.bumperInset, 0.24, 1.73, dock.bumperSize, dock.rubber);
       }
-      dockHardware(add, addNear, u, wide, i + form, i);
+      dockHardware(add, addNear, u, wide, i + form, i, doorway !== undefined);
       add('metal', u, 4.5, 0.8, [wide + 0.5, 0.16, 1.6], rail);
-      add(i % 2 === 0 ? 'lit' : 'glass', u, appliedHeight * 0.73, 0.14, [wide, 0.9, 0.12], i % 2 === 0 ? lit() : BUILDINGS.windowDark);
+      add(i % 2 === 0 ? 'lit' : 'glass', u, appliedHeight * WAREHOUSE_FRONT.strip.at, 0.14, [wide, WAREHOUSE_FRONT.strip.height, 0.12], i % 2 === 0 ? lit() : BUILDINGS.windowDark);
     }
     return fittings.finish();
   }

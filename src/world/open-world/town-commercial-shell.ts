@@ -1,3 +1,4 @@
+import { warehouseOpenings } from '../../../sim/world/building-facade.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import { vitrineBayKey, type FaceOpening } from '../../../sim/world/commercial-interiors.ts';
@@ -48,7 +49,7 @@ export function pushHollowShell(
 }
 
 export function quarterOpeningsFor(world: World, block: Block, quarter: number): readonly FaceOpening[] | undefined {
-  return world.commercialInteriors.blocks.get(block)?.openingsByQuarter.get(quarter);
+  return world.commercialInteriors.blocks.get(block)?.openingsByQuarter.get(quarter) ?? warehouseOpenings(world, block, quarter);
 }
 
 export function hasCarvedLobby(world: World, block: Block): boolean {

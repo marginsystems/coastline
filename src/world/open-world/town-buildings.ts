@@ -34,6 +34,7 @@ import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
 import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, roofGeometry, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 import { createVitrineGlassRegistry, hollowShellFor, pushHollowShell } from './town-commercial-shell.ts';
+import { buildWarehouseNames } from './warehouse-front.ts';
 import { BUILDINGS, facade, isFrame, isPane, isWallBackedPane } from './town-building-facades.ts';
 
 export { BUILDINGS };
@@ -74,6 +75,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const interior = shopInteriorMaterial();
   const towerDetails = buildTownTowerDetails(towerLayout);
   group.add(towerDetails.group);
+  if (!exportBuildingSun) group.add(buildWarehouseNames(world));
   const stripes: Piece[] = [];
   let homeCount = 0;
   for (const block of world.blocks) {

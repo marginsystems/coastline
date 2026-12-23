@@ -5,12 +5,12 @@ const LOADING = {
   light: 0xf5c483, edge: 0x98a4a3, dark: 0x272b2b, trim: 0x586664,
   caution: 0xcf9743, paint: 0xd2bb83, hinge: 0x858780, glass: 0x233944, lip: 0x685d52,
   width: 0.81, spacing: 1.27, paneHeight: 0.306, rust: 0x704535, bolt: 0x949082,
-  scuff: 0x55534a, sill: 2.343, latch: 1.157, curtain: 0.282,
+  openSign: 4.05, scuff: 0x55534a, sill: 2.343, latch: 1.157, curtain: 0.282,
 } as const;
 
-export function dockHardware(add: AddPart, near: AddPart, u: number, width: number, variant: number, bay: number) {
+export function dockHardware(add: AddPart, near: AddPart, u: number, width: number, variant: number, bay: number, open = false) {
   const span = width / 2;
-  near('sign', u, 3.625, 0.307, [0.84, 0.36, addressCell(bay)], 0xffffff);
+  near('sign', u, open ? LOADING.openSign : 3.625, open ? 0.02 : 0.307, [0.84, 0.36, addressCell(bay)], 0xffffff);
   const panes = Math.max(2, Math.floor(width / LOADING.spacing));
   const different = variant % 3;
   const centre = LOADING.sill + (different === 2 ? 0.43 : 0);
@@ -20,7 +20,7 @@ export function dockHardware(add: AddPart, near: AddPart, u: number, width: numb
   add('metal', u, 4.345, 1.46, [width + 0.49, 0.051, 0.095], LOADING.dark);
   add('metal', u, 4.333, 0.702, [1.35, 0.168, 0.35], LOADING.dark);
   add('lit', u, 4.24, 0.717, [1.18, 0.031, 0.299], LOADING.light);
-  if (different !== 1) {
+  if (different !== 1 && !open) {
     for (let j = 0; j < panes; j++) {
       const x = (j - (panes - 1) / 2) * width / (panes + 0.24);
       add('metal', u + x, centre, LOADING.curtain, [LOADING.width, LOADING.paneHeight, 0.056], LOADING.dark);
@@ -31,6 +31,7 @@ export function dockHardware(add: AddPart, near: AddPart, u: number, width: numb
   for (const side of [-1, 1]) {
     const upright = side * span;
     near('metal', u + upright, 4.029, 0.856, [0.089, 0.075, 1.395], LOADING.trim, -0.55);
+    if (open) continue;
     draw(upright, 2.381, 0.363, 0.041, 3.75, 0.028, LOADING.hinge);
     draw(upright - side * 0.485, LOADING.latch, 0.315, 0.317, 0.084, 0.068, LOADING.dark);
     for (const sign of [-1, 1]) {

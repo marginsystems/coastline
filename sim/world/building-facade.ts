@@ -25,6 +25,7 @@ export const FACADE = {
   pier: { spacing: 3, width: 0.54, reach: 0.31, baseHeight: 0.88, plinthWidth: 0.77, plinthReach: 0.43, corniceClearance: 0.24 },
   skirting: [0.32, 0.09, 0.64, 0.24],
   floorBand: [0.36, 0.19, 0.17, 0.39],
+  doorMargin: 0.06,
   warehousePier: { interval: 7.5, width: 0.34, reach: 0.21, clearTop: 0.3, minimumSpan: 9 },
   dock: { approach: 14, laneHalf: 1.74, laneShare: 0.44, maxBays: 5, targetWidth: [6.4, 1.4], widthShare: 0.74, padHeight: 0.4, padDepth: 1.7, padExtraWidth: 0.72 },
 } as const;
@@ -269,6 +270,16 @@ export function facadeTrim(
   return parts;
 }
 
+export function warehouseOpenings(world: Pick<WorldLayout, 'standaloneInteriors'>, block: Block, quarter: number): readonly { readonly lo: number; readonly hi: number }[] | undefined {
+  const plan = world.standaloneInteriors.get(block);
+  if (plan?.kind !== 'warehouse' || quarter !== 0) return undefined;
+  const cosine = M.cos(plan.yaw), sine = M.sin(plan.yaw);
+  return plan.doors.map((door) => {
+    const u = (door.x - plan.x) * cosine - (door.z - plan.z) * sine, half = door.width / 2 + FACADE.doorMargin;
+    return { lo: u - half, hi: u + half };
+  });
+}
+
 export function buildingTrimObstacles(world: WorldLayout) {
   return world.blocks.filter(isProceduralBuilding).flatMap((block) => {
     const frontage = buildingFrontage(world, block);
@@ -276,7 +287,7 @@ export function buildingTrimObstacles(world: WorldLayout) {
     const trim = buildingFaces(frontage).flatMap((face, quarter) => {
       const { yaw, depth } = face;
       const sine = M.sin(yaw), cosine = M.cos(yaw);
-      const openings = commercial?.openingsByQuarter.get(quarter);
+      const openings = commercial?.openingsByQuarter.get(quarter) ?? warehouseOpenings(world, block, quarter);
       return facadeTrim(block, face, frontage.height, frontage.form, openings).map(({ u, y, outset, size: [width, height, length] }) => {
         const v = depth / 2 + outset;
         return {
