@@ -15,6 +15,7 @@ import {
   isParkingManeuverPhase,
   isWalkingTransitionPhase,
   resolveStrollProgressStep,
+  arrivalOf,
   walkEndpointsFor,
 } from './citizen-steps.ts';
 import { CITIZENS, evaluateCitizen, isHomeLotCarParked, type CitizenPhaseKind, type ObserverPoint } from './citizens.ts';
@@ -39,7 +40,8 @@ import {
 import { buildVehicleBoxesFromAgents, type WalkerVehicleObstacle } from './citizen-walk-nav.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
-import { clearCitizenPanic } from './citizen-panic.ts';
+import { planRoutes } from './citizen-route.ts';
+import { clearCitizenPanic, standClear, walkerStart } from './citizen-panic.ts';
 import { minObserverDistance, isDrivingPhase, promoteNearby } from './citizen-spawn.ts';
 import {
   CITIZEN_SIM, getOrCreateMemory, syncAgentMoodFields, type CitizenObstacle, type CitizenSim, type CitizenSimEvent, type MaterializedCitizen,
@@ -277,7 +279,7 @@ function stepActiveAgent(
   }
 
   const fresh = evaluateCitizen(sim.registry, agent.id, totalMinutes, memory);
-  if (fresh.phase !== agent.phase) {
+  if (fresh.phase !== agent.phase && arrivalOf(fresh.phase) !== agent.phase) {
     const prevPhase = agent.phase;
     agent.phase = fresh.phase;
     agent.tripKind = fresh.tripKind;
@@ -293,9 +295,12 @@ function stepActiveAgent(
     agent.doorOpened = false;
     clearCitizenPanic(agent);
     if (isWalkingTransitionPhase(fresh.phase) || fresh.inVehicle) {
-      agent.x = fresh.x;
-      agent.z = fresh.z;
-      agent.yaw = fresh.yaw;
+      const setsOff = !fresh.inVehicle && (prevPhase === 'at-lunch' || prevPhase === 'at-leisure') &&
+        M.hypot(agent.x - fresh.x, agent.z - fresh.z) < CITIZEN_SIM.setOffMetres;
+      const spot = setsOff ? agent : fresh.inVehicle ? fresh : walkerStart(world, agent.profile, fresh) ?? standClear(world, fresh.x, fresh.z);
+      agent.x = spot.x;
+      agent.z = spot.z;
+      if (!setsOff) agent.yaw = fresh.yaw;
       agent.speed = fresh.speed;
       agent.vx = M.sin(fresh.yaw) * fresh.speed;
       agent.vz = M.cos(fresh.yaw) * fresh.speed;
@@ -346,10 +351,11 @@ export function stepCitizens(
     return events;
   }
 
+  planRoutes(world);
   sim.promoteAccumulator += dt;
   if (sim.promoteAccumulator >= CITIZEN_SIM.promoteIntervalSeconds) {
     sim.promoteAccumulator = 0;
-    promoteNearby(sim, totalMinutes, observers, obstacles);
+    promoteNearby(sim, world, totalMinutes, observers, obstacles);
     refreshParking(sim, observers, CITIZEN_SIM.despawnRadius);
   }
 

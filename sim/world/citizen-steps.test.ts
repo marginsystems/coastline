@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carLocationForPhase, collectParkedDestinationCars, type ParkedDestinationCar } from './citizen-steps.ts';
+import { arrivalOf, carLocationForPhase, collectParkedDestinationCars, type ParkedDestinationCar } from './citizen-steps.ts';
 import { buildCitizenWorld, evaluateCitizen } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld } from './world.ts';
@@ -54,4 +54,14 @@ test('collectParkedDestinationCars shows work-parked car while citizen is at wor
     hiddenWhenDriving,
   );
   assert.ok(!hiddenWhenDriving.some((p) => p.citizenId === citizen.id), 'parked car must vanish once citizen drives away');
+});
+
+test('arrivalOf names where each walk ends, so early arrivals wait there', () => {
+  assert.equal(arrivalOf('walking-to-lunch'), 'at-lunch');
+  assert.equal(arrivalOf('walking-from-lunch'), 'at-work');
+  assert.equal(arrivalOf('walking-to-work'), 'at-work');
+  assert.equal(arrivalOf('walking-to-leisure'), 'at-leisure');
+  assert.equal(arrivalOf('walking-home'), 'at-home');
+  assert.equal(arrivalOf('walking-to-car'), null);
+  assert.equal(arrivalOf('driving-home'), null);
 });

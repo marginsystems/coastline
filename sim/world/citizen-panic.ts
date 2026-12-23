@@ -1,3 +1,4 @@
+import { alongRoute, aheadOnRoute, walkRoute } from './citizen-route.ts';
 import { M } from '../dmath.ts';
 import { clamp, lerp, wrapAngle } from '../math.ts';
 import {
@@ -6,10 +7,10 @@ import {
   recordCitizenInterruption,
   type CitizenMemory,
 } from './citizen-mood.ts';
-import { headingToPoint } from './citizen-steps.ts';
+import { crossesHomeWalls, headingToPoint, isWalkingTransitionPhase, walkEndpointsFor } from './citizen-steps.ts';
 import { phaseActivityLabel } from './citizen-sync.ts';
 import { CITIZEN_TURN, faceMovement, keepsWalking, steerToward, trailingSpeed, turnState } from './citizen-turn.ts';
-import { CITIZENS } from './citizens.ts';
+import { CITIZENS, type VirtualCitizenState } from './citizens.ts';
 import type { CitizenSim, MaterializedCitizen } from './citizen-state.ts';
 import {
   resolveWalkerVehicleAvoidance,
@@ -26,6 +27,7 @@ export const CITIZEN_PANIC = {
   shoreBufferMetres: 4,
   blockRadius: 0.5,
   pinchedRadius: 0.1,
+  clearingPushes: 12,
   blockHeight: 1.8,
   resumeSnapEpsilon: 0.5,
   stressHit: 24,
@@ -183,6 +185,40 @@ function wallPush(world: World, agent: { readonly x: number; readonly z: number 
   return slim?.pinched ? { x: agent.x - x, z: agent.z - z, nx: 0, nz: 0, depth: 0 } : slim?.push ?? null;
 }
 
+export function standClear(world: World, x: number, z: number): { readonly x: number; readonly z: number } {
+  let spotX = x, spotZ = z;
+  for (let i = 0; i < CITIZEN_PANIC.clearingPushes; i++) {
+    const push = pushOutOfBlocks(world, spotX, spotZ, CITIZEN_PANIC.blockRadius, 0, CITIZEN_PANIC.blockHeight);
+    if (!push) return { x: spotX, z: spotZ };
+    spotX += push.x + push.nx * 0.02;
+    spotZ += push.z + push.nz * 0.02;
+  }
+  return pushOutOfBlocks(world, spotX, spotZ, 0, 0, CITIZEN_PANIC.blockHeight) ? { x, z } : { x: spotX, z: spotZ };
+}
+
+export function walkerStart(world: World, profile: MaterializedCitizen['profile'], state: VirtualCitizenState): { readonly x: number; readonly z: number } | null {
+  if (crossesHomeWalls(state.phase)) return state;
+  if (!isWalkingTransitionPhase(state.phase)) return standClear(world, state.x, state.z);
+  const { startX, startZ, endX, endZ } = walkEndpointsFor(profile, state.phase);
+  const route = walkRoute(world, startX, startZ, endX, endZ);
+  if (!route) return null;
+  const { x, z } = alongRoute(route, state.progress);
+  return standClear(world, x, z);
+}
+
+function avoidCars(
+  world: World, agent: MaterializedCitizen, x: number, z: number, walkSpeed: number, dt: number,
+  vehicleBoxes: readonly WalkerVehicleObstacle[], obstacles: readonly WalkerCircleObstacle[], walls: boolean,
+): { readonly x: number; readonly z: number; readonly yielded: boolean } {
+  const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, x, z, walkSpeed, dt, vehicleBoxes, obstacles);
+  if (!walls || (avoided.x === x && avoided.z === z)) return avoided;
+  const push = wallPush(world, agent, avoided.x, avoided.z);
+  if (!push) return avoided;
+  const spotX = avoided.x + push.x, spotZ = avoided.z + push.z;
+  return pushOutOfBlocks(world, spotX, spotZ, 0, 0, CITIZEN_PANIC.blockHeight)
+    ? { x: agent.x, z: agent.z, yielded: avoided.yielded } : { x: spotX, z: spotZ, yielded: avoided.yielded };
+}
+
 export function stepWalkTowardEndpoint(
   world: World,
   agent: MaterializedCitizen,
@@ -198,62 +234,26 @@ export function stepWalkTowardEndpoint(
 ): void {
   const span = Math.max(2.2, M.hypot(endX - startX, endZ - startZ));
   const stepDist = walkSpeed * dt;
-  const toEndX = endX - agent.x;
-  const toEndZ = endZ - agent.z;
-  const rem = M.hypot(toEndX, toEndZ);
-
-  let candX: number;
-  let candZ: number;
-  let targetYaw: number;
-  let reached = false;
-
-  if (rem <= stepDist + 0.05) {
-    candX = endX;
-    candZ = endZ;
-    targetYaw = headingToPoint(agent.x, agent.z, endX, endZ, agent.yaw);
-    reached = true;
-  } else if (agent.panicDisplaced || vehicleBoxes.length > 0 || obstacles.length > 0) {
-    candX = agent.x + (toEndX / rem) * stepDist;
-    candZ = agent.z + (toEndZ / rem) * stepDist;
-    targetYaw = headingToPoint(agent.x, agent.z, endX, endZ, agent.yaw);
-  } else {
-    const nextProg = clamp(agent.transitionProgress + stepDist / span, 0, 1);
-    candX = lerp(startX, endX, nextProg);
-    candZ = lerp(startZ, endZ, nextProg);
-    targetYaw = headingToPoint(startX, startZ, endX, endZ, agent.yaw);
-    reached = nextProg >= 1;
-  }
+  const near = avoidBlocks && M.hypot(endX - agent.x, endZ - agent.z) < CITIZEN_TURN.nearMetres;
+  const nudge = near ? wallPush(world, { x: endX, z: endZ }, endX, endZ) : null;
+  const goalX = endX + (nudge ? nudge.x + nudge.nx * 0.02 : 0), goalZ = endZ + (nudge ? nudge.z + nudge.nz * 0.02 : 0);
+  const rem = M.hypot(goalX - agent.x, goalZ - agent.z);
+  const route = avoidBlocks && !near ? walkRoute(world, startX, startZ, endX, endZ) : null;
+  const bearing = route ? aheadOnRoute(route, agent.x, agent.z) : { x: goalX, z: goalZ };
+  const targetYaw = headingToPoint(agent.x, agent.z, bearing.x, bearing.z, agent.yaw);
+  const reached = rem <= stepDist + 0.05;
+  const ahead = rem > 1e-6 ? Math.min(rem, stepDist) / rem : 0;
+  let { x: candX, z: candZ } = avoidBlocks && rem > 1e-3
+    ? stepAroundWalls(world, agent, M.atan2(bearing.x - agent.x, bearing.z - agent.z), Math.min(rem, stepDist))
+    : { x: lerp(agent.x, goalX, ahead), z: lerp(agent.z, goalZ, ahead) };
+  const hitWall = avoidBlocks && Boolean(agent.turn?.detour?.side || agent.turn?.detour?.wait);
 
   let yielded = false;
   if (vehicleBoxes.length > 0 || obstacles.length > 0) {
-    const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, candX, candZ, walkSpeed, dt, vehicleBoxes, obstacles);
+    const avoided = avoidCars(world, agent, candX, candZ, walkSpeed, dt, vehicleBoxes, obstacles, avoidBlocks);
     candX = avoided.x;
     candZ = avoided.z;
     yielded = avoided.yielded;
-  }
-
-  let hitWall = false;
-  if (avoidBlocks) {
-    const push = wallPush(world, agent, candX, candZ);
-    if (push) {
-      hitWall = true;
-      candX += push.x + push.nx * 0.02;
-      candZ += push.z + push.nz * 0.02;
-      const into = (candX - agent.x) * push.nx + (candZ - agent.z) * push.nz;
-      if (into < 0) {
-        const t1x = -push.nz;
-        const t1z = push.nx;
-        const tDot = toEndX * t1x + toEndZ * t1z;
-        const slideDir = tDot >= 0 ? 1 : -1;
-        candX = agent.x + t1x * slideDir * stepDist * 0.75 + push.x * 0.5;
-        candZ = agent.z + t1z * slideDir * stepDist * 0.75 + push.z * 0.5;
-        const rePush = wallPush(world, agent, candX, candZ);
-        if (rePush) {
-          candX += rePush.x + rePush.nx * 0.02;
-          candZ += rePush.z + rePush.nz * 0.02;
-        }
-      }
-    }
   }
 
   const movedDx = candX - agent.x;
@@ -267,7 +267,7 @@ export function stepWalkTowardEndpoint(
   agent.walking = !yielded && moved > 1e-3;
   agent.stride += moved;
 
-  const newRem = M.hypot(endX - candX, endZ - candZ);
+  const newRem = M.hypot(goalX - candX, goalZ - candZ);
   if ((reached && newRem <= 0.45) || (hitWall && newRem <= 2.4 && moved < stepDist * 0.25)) {
     agent.transitionProgress = 1;
     agent.panicDisplaced = false;
@@ -356,7 +356,7 @@ export function stepLeisureStroll(
 
   let yielded = false;
   if (vehicleBoxes.length > 0 || obstacles.length > 0) {
-    const avoided = resolveWalkerVehicleAvoidance(agent.x, agent.z, nx, nz, walkSpeed, dt, vehicleBoxes, obstacles);
+    const avoided = avoidCars(world, agent, nx, nz, walkSpeed, dt, vehicleBoxes, obstacles, true);
     nx = avoided.x;
     nz = avoided.z;
     yielded = avoided.yielded;

@@ -361,6 +361,15 @@ export function completeManeuverPhase(
   agent.activityLabel = labelOf(agent.phase);
 }
 
+export const crossesHomeWalls = (phase: CitizenPhaseKind): boolean => phase === 'walking-to-car' || phase === 'walking-home';
+
+export function arrivalOf(phase: CitizenPhaseKind): CitizenPhaseKind | null {
+  if (phase === 'walking-to-lunch') return 'at-lunch';
+  if (phase === 'walking-to-leisure') return 'at-leisure';
+  if (phase === 'walking-home') return 'at-home';
+  return phase === 'walking-to-work' || phase === 'walking-from-lunch' ? 'at-work' : null;
+}
+
 export function completeWalkPhase(
   agent: TransitionAgent,
   activeVehicleIds: Set<number>,

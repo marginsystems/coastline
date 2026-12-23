@@ -1,10 +1,12 @@
 import { M } from '../dmath.ts';
 import { clamp } from '../math.ts';
 import { advanceCitizenMood, isBaselineMemory, type CitizenMemory } from './citizen-mood.ts';
+import { walkerStart } from './citizen-panic.ts';
 import { isParkingManeuverPhase, isWalkingTransitionPhase } from './citizen-steps.ts';
 import { evaluateCitizen, queryNearbyCitizenCandidates, sampleRoutePose, type CitizenPhaseKind, type ObserverPoint } from './citizens.ts';
 import { buildVehicleSpatialGrid, CITIZEN_TRAFFIC, type VehicleSpatialGrid } from './citizen-traffic.ts';
 import { CITIZEN_SIM, syncAgentMoodFields, type CitizenObstacle, type CitizenSim, type MaterializedCitizen } from './citizen-state.ts';
+import type { World } from './world.ts';
 
 export function minObserverDistance(x: number, z: number, observers: readonly ObserverPoint[]): number {
   let best = Number.POSITIVE_INFINITY;
@@ -81,6 +83,7 @@ function insertIntoGrid(grid: Map<number, MaterializedCitizen[]>, agent: Materia
 
 export function promoteNearby(
   sim: CitizenSim,
+  world: World,
   totalMinutes: number,
   observers: readonly ObserverPoint[],
   obstacles: readonly CitizenObstacle[],
@@ -162,6 +165,10 @@ export function promoteNearby(
         }
         if (!resolved) continue;
       }
+    } else if (!item.state.indoor) {
+      const start = walkerStart(world, profile, item.state);
+      if (!start) continue;
+      ({ x: spawnX, z: spawnZ } = start);
     }
 
     const agent: MaterializedCitizen = {

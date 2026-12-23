@@ -21,6 +21,7 @@ export const CITIZEN_SIM = {
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
+  setOffMetres: 12,
   doorOpenMetres: 2.3,
   doorCloseMetres: 3.4,
   vehicleMaxHp: 140,

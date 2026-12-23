@@ -281,3 +281,30 @@ test('uncapped promotion materializes true nearby downtown vehicle population pa
   }
   assert.ok(vehicles > 16, `expected uncapped vehicle promotion > 16, got vehicles=${vehicles} (active=${sim.active.size})`);
 });
+
+for (const [when, minute] of [['at lunch', 725], ['after work', 1050]] as const) test(`commuters on foot walk steadily past buildings ${when}`, () => {
+  const world = sharedWorld, dt = 1 / 30, sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+  const observers = sim.registry.citizens.filter((_, i) => i % 40 === 0).flatMap((c) => [{ x: c.workX, z: c.workZ }, { x: c.lunchX, z: c.lunchZ }]);
+  const seen = new Map<number, { x: number; z: number; dx: number; dz: number; turns: number; indoor: boolean; doors: number; steps: number }>();
+  for (let i = 0; i < 8 / dt; i++) {
+    stepCitizens(sim, world, minute + i * dt, i * dt, dt, observers);
+    for (const agent of sim.active.values()) {
+      const last = seen.get(agent.id);
+      if (!last || agent.inVehicle) {
+        seen.set(agent.id, { x: agent.x, z: agent.z, dx: 0, dz: 0, turns: 0, indoor: agent.indoor, doors: 0, steps: 0 });
+        continue;
+      }
+      const dx = agent.x - last.x, dz = agent.z - last.z, moved = Math.hypot(dx, dz);
+      if (agent.indoor !== last.indoor) last.doors++;
+      if (/walking/.test(agent.phase) && !agent.indoor && !last.indoor && moved > 0.004) {
+        last.steps++;
+        if (dx * last.dx + dz * last.dz < -0.3 * moved * Math.hypot(last.dx, last.dz)) last.turns++;
+      }
+      Object.assign(last, { x: agent.x, z: agent.z, dx, dz, indoor: agent.indoor });
+    }
+  }
+  const walkers = [...seen.values()].filter(({ steps }) => steps > 60);
+  assert.ok(walkers.length > 10, String(walkers.length));
+  assert.equal(walkers.filter(({ turns }) => turns > 8).length, 0);
+  assert.equal([...seen.values()].filter(({ doors }) => doors > 2).length, 0);
+});

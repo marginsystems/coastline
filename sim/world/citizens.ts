@@ -26,6 +26,7 @@ import {
 import { buildGraph, findRoute, spotNear } from './gps.ts';
 import type { GardenPad, HouseLot } from './neighborhoods.ts';
 import { townCrossings } from './town.ts';
+import { openGround } from './citizen-route.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
 
@@ -459,8 +460,9 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       work.doorZ,
       work.yaw,
     );
-    const workExit = buildDoorExitPoint(world, work.doorX, work.doorZ, workPark.x, workPark.z);
-    const workWalkDist = M.hypot(workExit.x - workPark.x, workExit.z - workPark.z);
+    const doorstep = buildDoorExitPoint(world, work.doorX, work.doorZ, workPark.x, workPark.z);
+    const workExit = openGround(world, doorstep.x, doorstep.z);
+    const workWalkDist = M.hypot(doorstep.x - workPark.x, doorstep.z - workPark.z);
     const workWalkMin = clamp(
       Math.round((workWalkDist / CITIZENS.walkSpeedMs) * 10) / 10,
       0.35,
@@ -478,7 +480,8 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       Math.round((Math.min(route.totalMetres, homeRoute.totalMetres) / CITIZENS.cruiseSpeedMs) * 10) / 10,
     );
 
-    const lunch = placeLunchSpot(world, workExit.x, workExit.z, workPark.roadX, workPark.roadZ, leisureSpots, rng);
+    const lunch = placeLunchSpot(world, doorstep.x, doorstep.z, workPark.roadX, workPark.roadZ, leisureSpots, rng);
+    const lunchSpot = openGround(world, lunch.lunchX, lunch.lunchZ);
     const hasWeekendTrip = rng.next() < CITIZENS.weekendTripShare;
     let leisure = leisureSpots[Math.floor(rng.next() * leisureSpots.length)] ?? { x: 0, z: 220 };
     if (hasWeekendTrip && rng.next() < 0.72) {
@@ -555,8 +558,8 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       workExitZ: workExit.z,
       workPark,
       workWalkMin,
-      lunchX: lunch.lunchX,
-      lunchZ: lunch.lunchZ,
+      lunchX: lunchSpot.x,
+      lunchZ: lunchSpot.z,
       workRoadX: workPark.roadX || endPose.x,
       workRoadZ: workPark.roadZ || endPose.z,
       weekendX: loopStart.x,
@@ -577,7 +580,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     pushCell(homeCells, citizenCellKey(home.insideX, home.insideZ), id);
     pushCell(workCells, citizenCellKey(work.insideX, work.insideZ), id);
     pushCell(workCells, citizenCellKey(workPark.x, workPark.z), id);
-    pushCell(workCells, citizenCellKey(lunch.lunchX, lunch.lunchZ), id);
+    pushCell(workCells, citizenCellKey(lunchSpot.x, lunchSpot.z), id);
     pushCell(parkCells, citizenCellKey(workPark.x, workPark.z), id);
 
     if (hasWeekendTrip) {

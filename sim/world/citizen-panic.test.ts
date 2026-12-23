@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCitizenSim, stepCitizens } from './citizen-sim.ts';
-import { stepLeisureStroll, stepWalkTowardEndpoint } from './citizen-panic.ts';
+import { standClear, stepLeisureStroll, stepWalkTowardEndpoint } from './citizen-panic.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
@@ -103,4 +103,23 @@ test('a stroller who turns back keeps stepping for every metre of ground covered
   assert.ok(ground > 4, String(ground));
   assert.equal(sliding, 0);
   assert.ok(Math.abs(agent.stride - strideBefore - ground) < 0.02, `${agent.stride - strideBefore} of ${ground}`);
+});
+
+test('a commuter who starts inside a building is placed on open ground beside it', () => {
+  const block = world.blocks.find((b) => b.maxX - b.minX > 12 && b.maxZ - b.minZ > 12 && pushOutOfBlocks(world, (b.minX + b.maxX) / 2, b.minZ + 2, 0, 0, 1.8));
+  assert.ok(block);
+  const x = (block.minX + block.maxX) / 2, z = block.minZ + 2, spot = standClear(world, x, z);
+  assert.equal(pushOutOfBlocks(world, spot.x, spot.z, 0.45, 0, 1.8), null);
+  assert.ok(Math.hypot(spot.x - x, spot.z - z) < 12);
+});
+
+test('a commuter squeezed between a car and a building stays out of the wall', () => {
+  const block = world.blocks.find((b) => b.maxX - b.minX > 30 && b.maxZ - b.minZ > 30);
+  assert.ok(block);
+  const x = block.minX - 0.9, base = walker(x, block.minZ + 4), dt = 1 / 30;
+  for (let i = 0; i < 6 / dt; i++) {
+    const car = { x: x - 1.3 + Math.min(0.9, i * dt * 0.4), z: base.z, yaw: 0, vx: 0, vz: 0, halfWidth: 0.95, halfLength: 2.4 };
+    stepWalkTowardEndpoint(world, base, x, block.minZ + 4, x, block.maxZ - 4, 1.5, dt, true, [car], []);
+    assert.equal(pushOutOfBlocks(world, base.x, base.z, 0, 0, 1.8), null, `${i}: ${base.x}, ${base.z}`);
+  }
 });

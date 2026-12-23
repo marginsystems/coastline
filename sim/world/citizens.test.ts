@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CITIZEN_ROUTE } from './citizen-route.ts';
 import { createCitizenMemory, recordCitizenInterruption } from './citizen-mood.ts';
 import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, isWorkDay, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
-import { buildWorld } from './world.ts';
+import { buildWorld, pushOutOfBlocks } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const registry = buildCitizenWorld(world);
@@ -137,4 +138,13 @@ test('sampleRoutePose stays continuous across every road corner vertex with zero
     }
   }
   assert.ok(cornersChecked > 200, `expected hundreds of corners checked, got ${cornersChecked}`);
+});
+
+test('lunch spots and work exits are outdoors, never behind a building wall', () => {
+  for (const { id, lunchX, lunchZ, workExitX, workExitZ } of registry.citizens) {
+    for (const [x, z] of [[lunchX, lunchZ], [workExitX, workExitZ]] as const) {
+      assert.equal(world.blocks.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ), false, `${id} at ${x}, ${z}`);
+      assert.equal(pushOutOfBlocks(world, x, z, CITIZEN_ROUTE.bodyRadius, 0, CITIZEN_ROUTE.bodyHeight), null, `${id} at ${x}, ${z}`);
+    }
+  }
 });
