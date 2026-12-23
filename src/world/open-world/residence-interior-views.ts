@@ -14,7 +14,9 @@ import {
   furnishUpperFloor,
   type ResBucket,
   type ResRoomBox,
+  type ResTurn,
 } from './residence-interior-kits.ts';
+import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
 import { RESIDENCE_LOOKS } from './residence-models.ts';
 
 const RES_VIEW = {
@@ -39,9 +41,12 @@ const RES_VIEW = {
   lampWarm: 0xffe4b8,
   lampCool: 0xeaf6ff,
   elevLed: 0x64f0b4,
+  duplexOpening: 2.6,
   maxMatte: 8400,
   maxMetal: 1500,
   maxLamps: 720,
+  maxFabric: 480,
+  maxJoinery: 1600,
 } as const;
 
 interface FrontOpening {
@@ -129,19 +134,20 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
   const floorY = RESIDENCE_INTERIOR.floorY;
   const boxes: ResRoomBox[] = [];
 
-  const put = (bucket: ResBucket, u: number, y: number, w: number, sx: number, sy: number, sz: number, color: number, lampFloorY: number = floorY): void => {
+  const put = (bucket: ResBucket, u: number, y: number, w: number, sx: number, sy: number, sz: number, color: number, extra: number | ResTurn = floorY): void => {
     if (sx <= 0.015 || sy <= 0.015 || sz <= 0.015) return;
     const su = u * flip * s;
     const sw = w * s;
+    const turn: ResTurn = typeof extra === 'number' ? {} : extra;
     const wx = lot.x + su * cos + sw * sin;
     const wz = lot.z - su * sin + sw * cos;
     boxes.push({
       bucket,
-      matrix: composePart(wx, y, wz, lot.yaw, sx * s, sy, sz * s).clone(),
+      matrix: composePart(wx, y, wz, lot.yaw + (turn.yaw ?? 0) * flip, sx * s, sy, sz * s, turn.pitch ?? 0).clone(),
       color,
     });
     if (bucket === 'lamps' && lightsRoom(sx, sz)) {
-      lampAnchors.push({ x: wx, y, z: wz, floorY: lampFloorY, color, intensity: color === RES_VIEW.lampCool ? 0.9 : 1.0 });
+      lampAnchors.push({ x: wx, y, z: wz, floorY: typeof extra === 'number' ? extra : floorY, color, intensity: color === RES_VIEW.lampCool ? 0.9 : 1.0 });
     }
   };
 
@@ -393,6 +399,27 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
     put('lamps', uMid, wing.height - RESIDENCE_INTERIOR.slab - 0.14, wMid, 0.45, 0.08, 0.45, RES_VIEW.lampWarm);
   }
 
+  if (main && wing) {
+    const joinCeil = Math.min(layout.secondFloorY ?? main.height - RESIDENCE_INTERIOR.slab, wing.height - RESIDENCE_INTERIOR.slab);
+    const joinRooms = (u: number, w: number, across: number, along: number): void => {
+      put('matte', u, floorY, w, across, 0.05, along, floorColor);
+      put('matte', u, joinCeil - 0.06, w, across, 0.06, along, RES_VIEW.ceiling);
+    };
+    if (lot.style === 'duplex') {
+      const span = wing.front - wing.back - wt * 2, mid = (wing.back + wing.front) * 0.5, head = RES_VIEW.duplexOpening;
+      put('matte', wing.u0, floorY, mid, wt * 2, 0.05, span, floorColor);
+      put('matte', wing.u0, head - 0.03, mid, wt * 2 + 0.1, 0.06, span, RES_VIEW.wallCream);
+      for (const [u, top] of [[wing.u0 + 0.04, wing.height - RESIDENCE_INTERIOR.slab], [wing.u0 - wt - 0.04, joinCeil]] as const) {
+        put('matte', u, (head + top) * 0.5, mid, 0.06, top - head, span + 0.3, RES_VIEW.wallCream);
+      }
+      for (const side of [-1, 1]) put('matte', wing.u0, head * 0.5, mid + side * (span * 0.5 - 0.03), wt * 2 + 0.1, head, 0.06, RES_VIEW.wallCream);
+    } else for (const room of upper ? [wing, upper] : [wing]) {
+      joinRooms((room.u0 + room.u1) * 0.5, room.back, room.u1 - room.u0 - wt * 2, wt * 2);
+      emitSideLiner(room.u0 + wt + 0.03, 1, room.back - wt, room.back + wt, floorY, joinCeil, null);
+      emitSideLiner(room.u1 - wt - 0.03, -1, room.back - wt, room.back + wt, floorY, joinCeil, null);
+    }
+  }
+
   if (upper && lot.style === 'spanish') {
     shellMass(upper, upper.height - RESIDENCE_INTERIOR.slab, RES_VIEW.marble, floorY, true, false, false, false, mainDoorOp);
   }
@@ -472,6 +499,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
   const matteMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall');
   const metalMat = interiorSurface(0xffffff, 0.38, 0.62, undefined, undefined, 'metal');
   const lampMat = interiorLamp(0xffffff, 1.05);
+  const fabricGeo = furnitureGeometry('fabric'), joineryGeo = furnitureGeometry('joinery');
+  const fabricMat = furnitureMaterial('fabric'), joineryMat = furnitureMaterial('joinery');
   const doorBodyMat = interiorSurface(0xffffff, 0.66, 0.14, undefined, undefined, 'furniture');
   const doorTrimMat = interiorSurface(0xffffff, 0.44, 0.45, undefined, undefined, 'metal');
   const doorGlassMat = interiorGlass(0x9ab8be, 0.32);
@@ -480,8 +509,10 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
     matte: makeBatch('Residence interior matte', boxGeo, matteMat, RES_VIEW.maxMatte),
     metal: makeBatch('Residence interior metal', boxGeo, metalMat, RES_VIEW.maxMetal),
     lamps: makeBatch('Residence interior lamps', boxGeo, lampMat, RES_VIEW.maxLamps),
+    fabric: makeBatch('Residence interior upholstery', fabricGeo, fabricMat, RES_VIEW.maxFabric),
+    joinery: makeBatch('Residence interior joinery', joineryGeo, joineryMat, RES_VIEW.maxJoinery),
   };
-  group.add(batches.matte, batches.metal, batches.lamps);
+  for (const batch of Object.values(batches)) group.add(batch);
 
   const elevs = buildApartmentElevators(world.residenceInteriors.lots, boxGeo);
   group.add(elevs.group);
@@ -653,7 +684,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < RES_VIEW.refreshMetres ** 2) return;
       lastRoomX = x;
       lastRoomZ = z;
-      const counts: Record<ResBucket, number> = { matte: 0, metal: 0, lamps: 0 };
+      const counts: Record<ResBucket, number> = { matte: 0, metal: 0, lamps: 0, fabric: 0, joinery: 0 };
       const r2 = RES_VIEW.roomReach ** 2;
       const near: { house: PlacedHouse; d2: number }[] = [];
       for (const house of houses) {
@@ -674,12 +705,15 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       uploadBatch(batches.matte, counts.matte);
       uploadBatch(batches.metal, counts.metal);
       uploadBatch(batches.lamps, counts.lamps);
+      uploadBatch(batches.fabric, counts.fabric);
+      uploadBatch(batches.joinery, counts.joinery);
     },
     dispose() {
       boxGeo.dispose();
       matteMat.dispose();
       metalMat.dispose();
       lampMat.dispose();
+      for (const part of [fabricGeo, joineryGeo, fabricMat, joineryMat]) part.dispose();
       doorBodyMat.dispose();
       doorTrimMat.dispose();
       doorGlassMat.dispose();

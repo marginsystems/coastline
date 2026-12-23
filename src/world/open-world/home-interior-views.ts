@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HOME, type HomeLayout } from '../../../sim/world/home-layout.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
@@ -25,6 +26,7 @@ const HOME_ROOM_LOOK = {
   cushionWidth: 0.704,
   sofaOffset: 0.65,
   shadeOffset: 1.68,
+  kitchenDoors: 5,
 } as const;
 
 interface BoxEntry {
@@ -38,9 +40,9 @@ export interface HomeInteriorViews {
   dispose(): void;
 }
 
-function addBatch(parent: THREE.Group, entries: readonly BoxEntry[], material: THREE.Material, name: string): void {
+function addBatch(parent: THREE.Group, entries: readonly BoxEntry[], material: THREE.Material, name: string, geometry: THREE.BufferGeometry = new THREE.BoxGeometry()): void {
   if (entries.length === 0) return;
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, entries.length);
+  const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
   const color = new THREE.Color();
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
@@ -63,6 +65,8 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
 
   const matteBoxes: BoxEntry[] = [];
   const woodBoxes: BoxEntry[] = [];
+  const fabricBoxes: BoxEntry[] = [];
+  const joineryBoxes: BoxEntry[] = [];
   const lampBoxes: BoxEntry[] = [];
   const glassBoxes: BoxEntry[] = [];
   const lampAnchors: InteriorLampAnchor[] = [];
@@ -125,31 +129,37 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
       push(list, living + x, y, sofaZ + z, size, tint, pitch);
     };
 
-    lounge(matteBoxes, 0, 0.063, 0.97, [3.6, 0.023, 2.7], accent);
-    lounge(matteBoxes, 0, 0.247, 0, [2.45, 0.159, 1.05], textile);
-    lounge(matteBoxes, 0, 0.578, -0.45, [2.45, 0.67, 0.19], textile, -0.095);
+    lounge(fabricBoxes, 0, 0.063, 0.97, [3.6, 0.023, 2.7], accent);
+    lounge(fabricBoxes, 0, 0.247, 0, [2.45, 0.159, 1.05], textile);
+    lounge(fabricBoxes, 0, 0.578, -0.45, [2.45, 0.67, 0.19], textile, -0.095);
     for (const i of [-1, 0, 1]) {
       const u = i * HOME_ROOM_LOOK.seatPitch;
-      lounge(matteBoxes, u, 0.412, 0.102, [HOME_ROOM_LOOK.cushionWidth, 0.172, 0.79], textile);
-      lounge(matteBoxes, u, 0.427, 0.497, [HOME_ROOM_LOOK.cushionWidth, 0.009, 0.01], HOME_ROOM_LOOK.welt);
-      lounge(matteBoxes, u, 0.715, -0.251, [HOME_ROOM_LOOK.cushionWidth, 0.552, 0.215], textile, -0.159);
+      lounge(fabricBoxes, u, 0.412, 0.102, [HOME_ROOM_LOOK.cushionWidth, 0.172, 0.79], textile);
+      lounge(fabricBoxes, u, 0.427, 0.497, [HOME_ROOM_LOOK.cushionWidth, 0.009, 0.01], HOME_ROOM_LOOK.welt);
+      lounge(fabricBoxes, u, 0.715, -0.251, [HOME_ROOM_LOOK.cushionWidth, 0.552, 0.215], textile, -0.159);
     }
     for (const side of [-1, 1]) {
-      lounge(matteBoxes, side * HOME_ROOM_LOOK.side, 0.493, 0, [0.16, 0.409, 1.02], textile);
-      lounge(matteBoxes, side * 0.801, 0.709, 0.012, [0.454, 0.435, 0.188], side > 0 ? HOME_ROOM_LOOK.cushion : accent, -0.291);
+      lounge(fabricBoxes, side * HOME_ROOM_LOOK.side, 0.493, 0, [0.16, 0.409, 1.02], textile);
+      lounge(fabricBoxes, side * 0.801, 0.709, 0.012, [0.454, 0.435, 0.188], side > 0 ? HOME_ROOM_LOOK.cushion : accent, -0.291);
       for (const z of [-1, 1]) {
-        lounge(woodBoxes, side, 0.127, z * 0.342, [0.093, 0.121, 0.078], HOME_ROOM_LOOK.ankle);
-        lounge(woodBoxes, side * 0.531, 0.218, 1.57 + z * 0.29, [0.066, 0.302, 0.066], HOME_ROOM_LOOK.wood);
+        lounge(joineryBoxes, side, 0.127, z * 0.342, [0.093, 0.121, 0.078], HOME_ROOM_LOOK.ankle);
+        lounge(joineryBoxes, side * 0.531, 0.218, 1.57 + z * 0.29, [0.066, 0.302, 0.066], HOME_ROOM_LOOK.wood);
       }
     }
-    lounge(woodBoxes, 0, 0.391, 1.57, [1.26, 0.067, 0.77], HOME_ROOM_LOOK.wood);
+    lounge(joineryBoxes, 0, 0.391, 1.57, [1.26, 0.067, 0.77], HOME_ROOM_LOOK.wood);
     const lamp = (form % 2 ? -1 : 1) * HOME_ROOM_LOOK.shadeOffset;
-    lounge(woodBoxes, lamp, 0.084, -0.21, [0.381, 0.065, 0.38], HOME_ROOM_LOOK.wood);
+    lounge(joineryBoxes, lamp, 0.084, -0.21, [0.381, 0.065, 0.38], HOME_ROOM_LOOK.wood);
     lounge(woodBoxes, lamp, 0.764, -0.21, [0.031, 1.31, 0.031], HOME_ROOM_LOOK.brass);
     lounge(lampBoxes, lamp, 1.455, -0.21, [0.549, 0.327, 0.398], HOME_ROOM_LOOK.shade);
 
-    push(matteBoxes, kitchen, 0.465, kitchenZ, [2.65, 0.93, 0.64], countertop);
-    push(woodBoxes, kitchen, 0.96, kitchenZ, [2.73, 0.08, 0.72], HOME_ROOM_LOOK.wood);
+    push(joineryBoxes, kitchen, 0.51, kitchenZ - 0.015, [2.65, 0.84, 0.61], countertop);
+    push(joineryBoxes, kitchen, 0.05, kitchenZ - 0.03, [2.57, 0.1, 0.56], HOME_ROOM_LOOK.ankle);
+    for (let door = 0; door < HOME_ROOM_LOOK.kitchenDoors; door++) {
+      const each = 2.61 / HOME_ROOM_LOOK.kitchenDoors, u = kitchen - 1.305 + each * (door + 0.5);
+      push(joineryBoxes, u, 0.51, kitchenZ + 0.305, [each - 0.014, 0.8, 0.03], countertop);
+      push(woodBoxes, u + (door % 2 ? -1 : 1) * (each / 2 - 0.06), 0.7, kitchenZ + 0.335, [0.018, 0.2, 0.02], HOME_ROOM_LOOK.brass);
+    }
+    push(joineryBoxes, kitchen, 0.96, kitchenZ, [2.73, 0.08, 0.72], HOME_ROOM_LOOK.wood);
     push(lampBoxes, living, HOME.ceiling - 0.11, sofaZ, [1.31, 0.07, 0.23], HOME_ROOM_LOOK.lamp);
     push(lampBoxes, kitchen, HOME.ceiling - 0.11, kitchenZ + 0.4, [1.0, 0.07, 0.23], HOME_ROOM_LOOK.lamp);
   };
@@ -161,11 +171,15 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
 
   const matteMat = interiorSurface(0xffffff, 0.86, 0.02);
   const woodMat = interiorSurface(0xffffff, 0.72, 0.04);
+  const fabricMat = furnitureMaterial('fabric');
+  const joineryMat = furnitureMaterial('joinery');
   const lampMat = interiorLamp(0xffe8c4, 0.95);
   const glassMat = interiorGlass(0x98b7bd, 0.24);
 
   addBatch(group, matteBoxes, matteMat, 'Beachfront home dry plaster and upholstery');
   addBatch(group, woodBoxes, woodMat, 'Beachfront home dry flooring and wood');
+  addBatch(group, fabricBoxes, fabricMat, 'Beachfront home upholstery', furnitureGeometry('fabric'));
+  addBatch(group, joineryBoxes, joineryMat, 'Beachfront home joinery', furnitureGeometry('joinery'));
   addBatch(group, lampBoxes, lampMat, 'Beachfront home interior lamps');
   addBatch(group, glassBoxes, glassMat, 'Beachfront home picture glass');
 
@@ -178,6 +192,8 @@ export function buildHomeInteriorViews(world: World): HomeInteriorViews {
       });
       matteMat.dispose();
       woodMat.dispose();
+      fabricMat.dispose();
+      joineryMat.dispose();
       lampMat.dispose();
       glassMat.dispose();
     },

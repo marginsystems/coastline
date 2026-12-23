@@ -82,21 +82,27 @@ vec3 intFallbackLightmass(vec3 wp, vec3 wn, float cool) {
   return tint * wallBand;
 }
 
+vec3 intAtlas(sampler2D atlas, vec2 uv, float metres, float span) {
+  float texels = metres / span * 0.5 * float(textureSize(atlas, 0).x);
+  return textureLod(atlas, uv, log2(max(texels, 1.0))).rgb;
+}
+
 vec3 intSampleLightmass(vec3 wp, vec3 wn, float cool, float hasAtlas, sampler2D atlas) {
+  float metres = 0.5 * (length(dFdx(wp)) + length(dFdy(wp)));
   if (hasAtlas < 0.5) return intFallbackLightmass(wp, wn, cool);
   if (wn.y > 0.65) {
     vec2 fuv = fract(wp.xz / ${INTERIOR_LOOK.floorSpan.toFixed(2)});
-    return texture2D(atlas, intQuadUv(fuv, vec2(1.0, 0.0))).rgb;
+    return intAtlas(atlas, intQuadUv(fuv, vec2(1.0, 0.0)), metres, ${INTERIOR_LOOK.floorSpan.toFixed(2)});
   }
   if (wn.y < -0.65) {
     vec2 cuv = fract(wp.xz / ${INTERIOR_LOOK.floorSpan.toFixed(2)});
-    return texture2D(atlas, intQuadUv(cuv, vec2(0.0, 1.0))).rgb;
+    return intAtlas(atlas, intQuadUv(cuv, vec2(0.0, 1.0)), metres, ${INTERIOR_LOOK.floorSpan.toFixed(2)});
   }
   float run = abs(wn.x) > abs(wn.z) ? wp.z : wp.x;
   float wu = fract(run / ${INTERIOR_LOOK.wallSpan.toFixed(2)});
   float wv = clamp(fract(max(wp.y - 0.04, 0.0) / ${INTERIOR_LOOK.storeyHeight.toFixed(2)}), 0.02, 0.98);
   vec2 tile = cool > 0.5 ? vec2(1.0, 1.0) : vec2(0.0, 0.0);
-  return texture2D(atlas, intQuadUv(vec2(wu, wv), tile)).rgb;
+  return intAtlas(atlas, intQuadUv(vec2(wu, wv), tile), metres, ${INTERIOR_LOOK.wallSpan.toFixed(2)});
 }
 
 vec2 intMicroDetail(vec3 wp, vec3 wn, float mode) {
