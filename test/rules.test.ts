@@ -6,6 +6,8 @@ import { test } from 'node:test';
 const ROOTS = ['src', 'sim', 'net', 'test'];
 const CODE = /\.(ts|css)$/;
 const MAX_LINES = 800;
+const PILL_RADIUS = 20;
+const ROUND_BODIES = new Set(['.coast-phone', '.phone-screen']);
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -91,5 +93,16 @@ test('no source file grows past the size limit', () => {
 test('every test file sits beside the file it tests', () => {
   for (const { path } of sources.filter((source) => source.path.endsWith('.test.ts') && !source.path.startsWith('test/'))) {
     assert.ok(statSync(path.replace('.test.ts', '.ts')).isFile(), `${path} has no source file`);
+  }
+});
+
+test('padded controls keep small corners, only thin tracks and dots are fully round', () => {
+  for (const { path, lines } of sources) {
+    if (!path.endsWith('.css')) continue;
+    for (const [, selector = '', body = ''] of lines.join('\n').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const radius = Number(/border-radius:\s*(\d+)px/.exec(body)?.[1] ?? 0);
+      const pill = radius >= PILL_RADIUS && /(^|\s)padding:/.test(body) && !ROUND_BODIES.has(selector.trim());
+      assert.ok(!pill, `${path} draws ${selector.trim()} as a pill`);
+    }
   }
 });

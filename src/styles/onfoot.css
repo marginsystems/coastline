@@ -146,9 +146,9 @@ body:has(.world-event-hud.show) .of-objective:is([data-kind='drop'], [data-kind=
   bottom: 18px;
   transform: translateX(-50%);
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(8, 10, 18, 0.84);
-  border: 1px solid rgba(243, 246, 251, 0.16);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -167,7 +167,7 @@ body:has(.world-event-hud.show) .of-objective:is([data-kind='drop'], [data-kind=
 }
 
 @media (max-width: 1240px) {
-  .drive-exit-hint { max-width: min(400px, calc(100vw - 488px)); border-radius: 12px; }
+  .drive-exit-hint { max-width: min(400px, calc(100vw - 488px)); }
 }
 
 @media (max-width: 860px) {
@@ -339,9 +339,9 @@ body:has(.world-event-hud.show) .of-objective:is([data-kind='drop'], [data-kind=
   max-width: 100%;
   text-align: center;
   padding: 7px 16px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(8, 12, 22, 0.82);
-  border: 1px solid rgba(98, 228, 255, 0.45);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -619,20 +619,28 @@ body:has(.world-event-hud.show) .of-lock-hint {
   padding: 4px 7px;
   border-radius: 6px;
   background: rgba(8, 10, 18, 0.84);
-  border: 1px solid rgba(243, 246, 251, 0.13);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   display: flex;
   flex-direction: column;
   gap: 1px;
   transition:
     opacity var(--spring-snappy-ms) var(--spring-snappy),
+    background-color var(--spring-snappy-ms) var(--spring-snappy),
     border-color var(--spring-snappy-ms) var(--spring-snappy),
     box-shadow var(--spring-snappy-ms) var(--spring-snappy);
 }
 
+.of-slot[data-suggest='hp'] {
+  background: rgba(24, 70, 46, 0.9);
+}
+
+.of-slot[data-suggest='shield'] {
+  background: rgba(20, 62, 84, 0.9);
+}
+
 .of-slot.active {
-  border-color: #62e4ff;
-  background: rgba(14, 24, 42, 0.84);
-  box-shadow: 0 0 12px rgba(98, 228, 255, 0.24);
+  border-color: rgba(243, 246, 251, 0.24);
+  background: rgba(44, 64, 94, 0.92);
 }
 
 .of-slot[data-rarity='uncommon'],
@@ -686,22 +694,11 @@ body:has(.world-event-hud.show) .of-lock-hint {
 }
 
 .of-slot.active[data-ammo='empty'] {
-  border-color: rgba(255, 90, 74, 0.8);
-  box-shadow: 0 0 12px rgba(255, 90, 74, 0.25);
+  background: rgba(92, 34, 34, 0.92);
 }
 
 .of-slot[data-empty='on'] {
   opacity: 0.34;
-}
-
-.of-slot[data-suggest='hp'] {
-  border-color: rgba(74, 222, 128, 0.82);
-  box-shadow: 0 0 10px rgba(74, 222, 128, 0.28);
-}
-
-.of-slot[data-suggest='shield'] {
-  border-color: rgba(98, 228, 255, 0.82);
-  box-shadow: 0 0 10px rgba(98, 228, 255, 0.28);
 }
 
 .of-build-bar {

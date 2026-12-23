@@ -15,9 +15,9 @@
   align-items: center;
   gap: 8px;
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(8, 11, 18, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;

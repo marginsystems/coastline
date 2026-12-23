@@ -8,9 +8,9 @@
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(8, 10, 18, 0.88);
-  border: 1px solid rgba(243, 246, 251, 0.18);
+  border: 1px solid rgba(243, 246, 251, 0.1);
   font-family: var(--ui-face, sans-serif);
   font-size: 10px;
   font-weight: 800;
@@ -37,7 +37,6 @@
   height: 5px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 6px currentColor;
 }
 
 .of-fire-mode-pill.show {
@@ -46,21 +45,15 @@
 }
 
 .of-fire-mode-pill[data-mode='auto'] {
-  border-color: rgba(98, 228, 255, 0.52);
   color: #62e4ff;
-  box-shadow: 0 0 12px rgba(98, 228, 255, 0.18);
 }
 
 .of-fire-mode-pill[data-mode='burst'] {
-  border-color: rgba(255, 182, 72, 0.58);
   color: #ffb648;
-  box-shadow: 0 0 12px rgba(255, 182, 72, 0.2);
 }
 
 .of-fire-mode-pill[data-mode='semi'] {
-  border-color: rgba(125, 255, 176, 0.54);
   color: #7dffb0;
-  box-shadow: 0 0 12px rgba(125, 255, 176, 0.18);
 }
 
 .of-active-reload-band {
