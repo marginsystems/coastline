@@ -50,6 +50,7 @@ import { buildFallenLogs } from './fallen-logs.ts';
 import { buildHillOutcrops } from './hill-outcrops.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
+import { buildBeachCamps } from './beach-camps.ts';
 import { buildLushGrass, meadowMaterial, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
 import { buildTownPalms } from './town-palms.ts';
@@ -398,6 +399,7 @@ export interface BuiltParts {
   readonly looseModels: ReturnType<typeof buildLooseModels>;
   readonly beachSigns: ReturnType<typeof buildBeachSigns>;
   readonly trashBarrels: ReturnType<typeof buildTrashBarrels>;
+  readonly beachCamps: ReturnType<typeof buildBeachCamps>;
   readonly redCurbs: ReturnType<typeof buildRedCurbs>;
   readonly roadShoulders: THREE.Object3D;
   readonly hillOutcrops: THREE.Object3D;
@@ -415,7 +417,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   const {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife,
-    activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
+    activity, ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, beachCamps, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
   const group = new THREE.Group();
@@ -424,7 +426,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   group.add(hospitals.group, gutters.group, neon.group, residences.group, interiors.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
-  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
+  group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, beachCamps.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
   const batches = [residences.houses, residences.cars, hills.group, palms.group, streetRealism.group, buildings.group, grocery.group, surfRacks.group, beachfront.group];
@@ -439,7 +441,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
     hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,
     beachfront.group, streets.group, shrubs.group, planters.group, surfRacks.group, beachProps.group,
-    beachSigns.group, trashBarrels.group, palms.group,
+    beachSigns.group, trashBarrels.group, beachCamps.group, palms.group,
   ]) {
     freezeStaticTransforms(staticPart);
   }
@@ -488,6 +490,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       looseModels.update();
       beachSigns.update();
       trashBarrels.update();
+      beachCamps.update();
       latigo.update(view.x, view.z, detailReach);
       grocery.update(view.x, view.z, elapsed, lightingDay);
       coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, lightingDay, atmosphere.rain, view.viewportWidth, view.viewportHeight);
@@ -574,6 +577,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
     looseModels: buildLooseModels(world),
     beachSigns: buildBeachSigns(world),
     trashBarrels: buildTrashBarrels(world, ground.sandHeight),
+    beachCamps: buildBeachCamps(world, ground.sandHeight),
     redCurbs: buildRedCurbs(world, crossings),
     roadShoulders: buildRoadShoulders(world),
     hillOutcrops: buildHillOutcrops(world),

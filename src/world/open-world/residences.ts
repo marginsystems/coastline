@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOUSE_STYLES, type GardenPad, type GardenStrip, type HouseLot } from '../../../sim/world/neighborhoods.ts';
+import { HOUSE_STYLES, type GardenPad, type HouseLot } from '../../../sim/world/neighborhoods.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -7,9 +7,9 @@ import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { poolGeometry, poolMaterial } from './pool-water.ts';
 import { cutAway, fanned, type Spot } from './polygon-cut.ts';
+import { buildBoundaries } from './garden-walls.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
-import { createDraft, type Face, type Skin } from './residence-draft.ts';
 import { residenceMaterial, setResidenceNight } from './residence-material.ts';
 import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
 
@@ -23,15 +23,8 @@ export const RESIDENCES = {
   pavingMetres: 2.6,
   copingMetres: 0.7,
   copingGain: 2.1,
-  district: 260,
-  stripStep: 12,
   detailMetres: 300,
   refreshMetres: 12,
-  foundation: -0.4,
-  hedge: 0x5d7a3a,
-  gardenWalls: [0xe7dcc8, 0xd5c6ad, 0xcbbfae],
-  capHeight: 0.09,
-  capOverhang: 0.05,
 } as const;
 
 type Plane = { readonly positions: number[]; readonly uvs: number[]; readonly colours: number[] };
@@ -114,40 +107,6 @@ function buildYards(lots: readonly HouseLot[], time: THREE.IUniform<number>): TH
   ] as const;
   for (const [mesh, name] of named) {
     mesh.name = name;
-    group.add(mesh);
-  }
-  return group;
-}
-
-function buildBoundaries(lots: readonly HouseLot[], material: THREE.Material): THREE.Group {
-  const look = RESIDENCES, group = new THREE.Group();
-  group.name = 'Garden walls and hedges';
-  const districts = new Map<string, ReturnType<typeof createDraft>>();
-  const strip = ({ minX, maxX, minZ, maxZ, height }: GardenStrip, style: Skin, cap: Skin | null): void => {
-    const key = `${Math.floor((minX + maxX) / 2 / look.district)},${Math.floor((minZ + maxZ) / 2 / look.district)}`;
-    const draft = districts.get(key) ?? createDraft();
-    districts.set(key, draft);
-    const alongX = maxX - minX > maxZ - minZ, run = alongX ? maxX - minX : maxZ - minZ;
-    const pieces = Math.max(1, Math.ceil(run / look.stripStep));
-    for (let i = 0; i < pieces; i++) {
-      const from = i / pieces, to = (i + 1) / pieces, o = look.capOverhang;
-      const on = alongX ? { u0: minX + run * from, u1: minX + run * to, back: minZ, front: maxZ } : { u0: minX, u1: maxX, back: minZ + run * from, front: minZ + run * to };
-      const ends: readonly Face[] = alongX ? ['left', 'right'] : ['back', 'front'], long: readonly Face[] = alongX ? ['front', 'back'] : ['left', 'right'];
-      const faces = [...long, ...ends.filter((_, k) => i === (k === 0 ? 0 : pieces - 1))];
-      draft.box(on, look.foundation, height, style, cap ? null : style, faces);
-      if (cap) draft.box(alongX ? { ...on, back: on.back - o, front: on.front + o } : { ...on, u0: on.u0 - o, u1: on.u1 + o }, height, height + look.capHeight, cap, cap, faces);
-    }
-  };
-  for (const { hedges, walls, tone } of lots) {
-    for (const hedge of hedges) strip(hedge, { skin: 'leaf', tint: look.hedge }, null);
-    const tint = look.gardenWalls[Math.floor(tone * look.gardenWalls.length)] ?? look.gardenWalls[0];
-    for (const wall of walls) strip(wall, { skin: tone > 0.7 ? 'brick' : 'stucco', tint: tone > 0.7 ? 0xa8705a : tint }, { skin: 'gravel', tint: 0xcfc6b4 });
-  }
-  for (const draft of districts.values()) {
-    const mesh = new THREE.Mesh(draft.geometry(), material);
-    mesh.name = 'Garden walls and hedges';
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
     group.add(mesh);
   }
   return group;

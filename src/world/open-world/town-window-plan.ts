@@ -4,11 +4,11 @@ import { seededRandom } from '../random.ts';
 export const WINDOW_PLAN = {
   pierEvery: 3,
   punchedDropout: 0.1,
-  shopUpperDropout: 0.18,
+  shopUpperDropout: 0.06,
   houseDropout: 0.08,
   curtainSideShare: 0.3,
-  blankSideShare: 0.25,
-  sideDropout: 0.2,
+  blankSideShare: 0.12,
+  sideDropout: 0.1,
   rearDropout: 0.42,
   punchedWidth: 0.44,
   punchedHeight: 0.6,
@@ -39,7 +39,8 @@ export function windowPlan(character: FacadeCharacter, face: FacadeFace, floors:
     case 'curtain': return fill(() => true);
     case 'punched': return fill((floor, column) => floor === 0
       || ((column + pierOffset) % WINDOW_PLAN.pierEvery !== WINDOW_PLAN.pierEvery - 1 && random() >= WINDOW_PLAN.punchedDropout));
-    case 'shopfront': return fill((floor, column) => floor === 0 || ((column + pierOffset) % 2 === 0 && random() >= WINDOW_PLAN.shopUpperDropout));
+    case 'shopfront': return fill((floor, column) => floor === 0
+      || ((column + pierOffset) % WINDOW_PLAN.pierEvery !== WINDOW_PLAN.pierEvery - 1 && random() >= WINDOW_PLAN.shopUpperDropout));
     case 'house': return fill((floor) => floor === 0 || random() >= WINDOW_PLAN.houseDropout);
     default: return fill(() => true);
   }

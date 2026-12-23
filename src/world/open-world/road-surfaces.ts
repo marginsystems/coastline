@@ -21,7 +21,7 @@ export const ROAD_SURFACES = {
   shoulderMetres: 7,
   lineWidth: 0.16,
   lineInset: 0.35,
-  centreGap: 0.15,
+  centreGap: 0.07,
   dashMetres: 6,
   dashKeep: 3,
   centreYellow: 0xe0b548,

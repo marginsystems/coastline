@@ -11,7 +11,7 @@ import { streetPropGrade } from './sidewalk.ts';
 import { shopPavingHeight } from './shopfronts.ts';
 import { curbHeightAt } from './street-edge.ts';
 import { parkingHeight } from './street-furniture.ts';
-import { blocksNear, groundHeight, indexLoose, pushOutOfBlocks, type World } from './world.ts';
+import { beachHeightAt, blocksNear, groundHeight, indexLoose, pushOutOfBlocks, sandSurfaceHeight, surfaceAt, type World } from './world.ts';
 
 const CONTACT = {
   passes: 4, sleep: 0.12, transfer: 0.52, bounce: 0.16, slide: 0.9, skin: 0.001,
@@ -83,6 +83,9 @@ export function supportLoose(world: World, prop: Knockable, motion: LooseMotion)
   const base = groundHeight(world, centre.x, centre.z);
   const curb = curbHeightAt(world, centre.x, centre.z) || shopPavingHeight(world, centre.x, centre.z);
   motion.grade = curb > 0 ? Math.max(base, curb) : base;
+  if (!curb && base >= 0 && surfaceAt(world, centre.x, centre.z) === 'sand') {
+    if (base <= beachHeightAt(world, centre.x, centre.z)) motion.grade = sandSurfaceHeight(world, centre.x, centre.z);
+  }
   if (prop.kind === 'loose' && prop.model === 'fallen-log') {
     const ground = hillsHeightAt(world.mounds, centre.x, centre.z);
     const sink = prop.height * FALLEN_LOGS.sinkShare;

@@ -3,6 +3,7 @@ import { planFallenLogs } from './fallen-logs.ts';
 import { planLifeguardTowers } from './lifeguard.ts';
 import { planPier } from './pier.ts';
 import { cafePanel, planBeachAccess } from './beach-access.ts';
+import { planBeachCamps, type BeachCamps } from './beach-camps.ts';
 import { BARREL_FALL, planBeachBarrels, type BeachBarrel } from './beach-barrels.ts';
 import { SIGN_FALL, planBeachSigns, type BeachSign } from './beach-signs.ts';
 import { HYDRANT_FALL } from './hydrant-fall.ts';
@@ -21,7 +22,7 @@ import { binPadGrade, PLANTING, planTownPlanting, type TreeSpot, type Yard } fro
 import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
-import { beachHeightAt, type WorldLayout } from './world.ts';
+import { beachHeightAt, blocksNear, sandStartAt, sandSurfaceHeight, shoreAt, type WorldLayout } from './world.ts';
 
 const HYDRANTS = {
   every: 3,
@@ -85,6 +86,7 @@ export interface StreetScenery {
   readonly furniture: ReturnType<typeof planStreetFurniture>;
   readonly access: ReturnType<typeof planBeachAccess>;
   readonly logs: ReturnType<typeof planFallenLogs>;
+  readonly camps: BeachCamps;
   readonly stands: ReturnType<typeof planLifeguardTowers>;
   readonly pier: readonly LooseProp[];
   readonly cafePanels: readonly LooseProp[];
@@ -191,8 +193,10 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   const logs = planFallenLogs(world, obstacles);
   obstacles.push(...logs.map((log) => log.prop));
   obstacles.push(...world.houseLots.flatMap((lot) => [...lot.hedges, ...lot.fittings]).map(stripFixture));
+  const camps = planBeachCamps(world, { blocksNear, sandStartAt, sandSurfaceHeight, shoreAt }, access, obstacles);
+  obstacles.push(...camps.items.map(({ prop }) => prop));
   const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
-  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs };
+  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

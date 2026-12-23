@@ -11,8 +11,11 @@ const DOOR_VIEW = {
   steel: 0x8b959e,
   handleOffset: 0.14,
   handleY: 1.02,
-  drawReach: 52,
+  trimReach: 52,
+  drawReach: 260,
 } as const;
+
+const GLASS_FRAME_PARTS = 5;
 
 interface DoorBinding {
   readonly def: DoorDef;
@@ -22,6 +25,7 @@ interface DoorBinding {
   readonly rightLeaf?: THREE.Group;
   readonly shutterLeaf?: THREE.Group;
   readonly storefront?: Storefront;
+  readonly trim?: readonly THREE.Object3D[];
   lastOpen: number;
   lastBroken: boolean;
 }
@@ -178,7 +182,7 @@ export function buildDoorViews(
       shutterLeaf.position.set(0, def.height, 0);
       root.add(drum, shutterLeaf);
       group.add(root);
-      bindings.push({ def, root, shutterLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
+      bindings.push({ def, root, shutterLeaf, trim: shutterLeaf.children.slice(1), storefront: sf, lastOpen: -2, lastBroken: false });
       continue;
     }
 
@@ -191,12 +195,12 @@ export function buildDoorViews(
         rightLeaf.position.x = w * 0.5;
         root.add(leftLeaf, rightLeaf);
         group.add(root);
-        bindings.push({ def, root, leftLeaf, rightLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
+        bindings.push({ def, root, leftLeaf, rightLeaf, trim: [leftLeaf, rightLeaf].flatMap((leaf) => leaf.children.slice(GLASS_FRAME_PARTS)), storefront: sf, lastOpen: -2, lastBroken: false });
       } else {
         const leftLeaf = makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
         root.add(leftLeaf);
         group.add(root);
-        bindings.push({ def, root, leftLeaf, storefront: sf, lastOpen: -2, lastBroken: false });
+        bindings.push({ def, root, leftLeaf, trim: leftLeaf.children.slice(GLASS_FRAME_PARTS), storefront: sf, lastOpen: -2, lastBroken: false });
       }
       continue;
     }
@@ -211,7 +215,7 @@ export function buildDoorViews(
     pivot.add(leaf);
     root.add(pivot);
     group.add(root);
-    bindings.push({ def, root, pivot, storefront: sf, lastOpen: -2, lastBroken: false });
+    bindings.push({ def, root, pivot, trim: leaf.children.slice(def.style === 'glass' ? GLASS_FRAME_PARTS : 1), storefront: sf, lastOpen: -2, lastBroken: false });
   }
 
   freezeStaticTransforms(group);
@@ -221,7 +225,7 @@ export function buildDoorViews(
   let lastCullZ = Infinity;
   let lastLooseCount = -1;
   let lastBrokenStorefronts = -1;
-  const reachSq = DOOR_VIEW.drawReach * DOOR_VIEW.drawReach;
+  const reachSq = DOOR_VIEW.drawReach ** 2, trimSq = DOOR_VIEW.trimReach ** 2;
 
   return {
     group,
@@ -246,7 +250,7 @@ export function buildDoorViews(
       for (const b of bindings) {
         const dx = b.def.x - x;
         const dz = b.def.z - z;
-        const inRange = dx * dx + dz * dz <= reachSq;
+        const distanceSq = dx * dx + dz * dz, inRange = distanceSq <= reachSq;
         const state = registry.states[b.def.id];
         const broken = Boolean(state?.shattered) || Boolean(b.storefront?.impact) || Boolean(b.def.ownerProp && looseMotions?.has(b.def.ownerProp as Knockable));
         b.root.visible = inRange && !broken;
@@ -254,6 +258,7 @@ export function buildDoorViews(
           b.lastBroken = broken;
           continue;
         }
+        for (const part of b.trim ?? []) part.visible = distanceSq <= trimSq;
         const open = state?.open ?? 0;
         const swingSign = state?.swingSign ?? b.def.swingDir;
         const signedOpen = open * swingSign;

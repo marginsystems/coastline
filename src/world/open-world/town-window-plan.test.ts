@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { upperRibbon } from './town-window-plan.ts';
+import { glazedShare, upperRibbon, windowPlan } from './town-window-plan.ts';
 
 test('clerestories stay inside empty upper office bays and preserve occupied or short runs', () => {
   const existing = (_floor: number, col: number) => col === 0 || col === 4;
@@ -20,4 +20,13 @@ test('clerestories stay inside empty upper office bays and preserve occupied or 
   for (const kind of ['house', 'plain', 'shopfront'] as const) {
     assert.equal(upperRibbon(kind, () => false, 2, 1, 4, 3, 4), null);
   }
+});
+
+test('walls above the shops carry more window than blank brick', () => {
+  const shares = Array.from({ length: 60 }, (_, i) => {
+    const plan = windowPlan('shopfront', 'front', 4, 9, i / 60);
+    return glazedShare((floor, column) => plan(floor + 1, column), 3, 9);
+  });
+  assert.ok(shares.reduce((sum, share) => sum + share, 0) / shares.length > 0.58);
+  assert.ok(Math.min(...shares) > 0.4 && Math.max(...shares) < 0.7);
 });

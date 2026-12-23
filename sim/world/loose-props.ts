@@ -45,6 +45,7 @@ export const LOOSE_PROPS = {
     'parking-meter': 34, mailbox: 58, 'street-sign': 14, 'pedestrian-sign': 13, flagpole: 46, bench: 55,
     'utility-box': 94, newsbox: 28, 'menu-board': 6, 'fence-panel': 24, 'surf-rack': 37, 'flower-pot': 31,
     delineator: 4, 'awning-post': 23, 'walk-signal': 32, 'timing-post': 31, 'speed-camera': 47, bollard: 36, 'guide-sign': 105,
+    'beach-umbrella': 7, 'beach-chair': 4, 'beach-cooler': 12, 'beach-board': 5, 'beach-net': 38,
     'delivery-box': 9, 'refuse-bin': 22, 'service-bin': 38, 'cafe-chair': 6, 'cafe-table': 17, 'lot-bin': 20,
   },
 } as const;

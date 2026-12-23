@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
-import { buildBeachfront } from './beachfront.ts';
+import { seededRandom } from '../random.ts';
+import { buildBeachfront, planDuneScrub } from './beachfront.ts';
 import { instanceViews } from './instance-views.ts';
 
 const canvas = new Proxy({}, {
@@ -102,5 +103,15 @@ test('beachfront rigid batches cull off-view agaves and timber while keeping mat
     views.dispose();
   } finally {
     (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('no dune bush grows through a chair, a towel or a volleyball court', () => {
+  const world = buildWorld(MALIBU), { items, towels } = world.scenery.camps;
+  const scrub = planDuneScrub(world, seededRandom(5));
+  assert.ok(scrub.length > 250);
+  for (const { x, z, spread } of scrub) {
+    for (const item of items) assert.ok(Math.hypot(item.x - x, item.z - z) > spread + item.prop.halfWidth, `${item.model} in a bush at ${x}, ${z}`);
+    for (const towel of towels) assert.ok(Math.hypot(towel.x - x, towel.z - z) > spread + 0.9, `towel in a bush at ${x}, ${z}`);
   }
 });

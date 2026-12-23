@@ -68,6 +68,8 @@ const LOT = {
   scrubPerCluster: 6,
   scrubScatter: 4.2,
   scrubSize: [0.38, 1.18],
+  towelReach: 1.02,
+  campGap: 0.25,
   saltbush: [0xe9efdb, 0xf7eccb, 0xdfe7d6, 0xefe3c6],
 } as const;
 
@@ -368,6 +370,38 @@ function furnishCafes(world: World, moving: ReturnType<typeof propInstances>, gr
   );
 }
 
+export interface DuneScrub {
+  readonly x: number;
+  readonly z: number;
+  readonly spread: number;
+  readonly colour: number;
+  readonly yaw: number;
+}
+
+export function planDuneScrub(world: World, random: () => number): DuneScrub[] {
+  const { access, camps } = world.scenery, scrub: DuneScrub[] = [];
+  const settled = [
+    ...camps.items.map(({ x, z, prop }) => ({ x, z, reach: Math.hypot(prop.halfWidth, prop.halfLength) })),
+    ...camps.towels.map(({ x, z }) => ({ x, z, reach: LOT.towelReach })),
+  ];
+  for (const [centre, reach] of world.map.shoreBays ?? []) {
+    for (let i = 0; i < LOT.scrubClusters; i++) {
+      const x = centre + (random() * 2 - 1) * reach * 0.91;
+      const { z } = duneScrubPosition(x, shoreAt(world.map, x), sandStartAt(world, x), random());
+      if (access.some((route) => Math.abs(x - route.x) < route.width / 2 + LOT.scrubScatter && z > route.from && z < route.to)) continue;
+      if (world.blocks.some((block) => x + LOT.scrubScatter > block.minX && x - LOT.scrubScatter < block.maxX
+        && z + LOT.scrubScatter > block.minZ && z - LOT.scrubScatter < block.maxZ)) continue;
+      for (let j = 0; j < LOT.scrubPerCluster; j++) {
+        const px = x + (random() - 0.5) * LOT.scrubScatter, pz = z + (random() - 0.5) * LOT.scrubScatter * 0.72;
+        const spread = between(random, ...LOT.scrubSize), yaw = random() * Math.PI;
+        if (settled.some((spot) => Math.hypot(spot.x - px, spot.z - pz) < spot.reach + spread + LOT.campGap)) continue;
+        scrub.push({ x: px, z: pz, spread, colour: LOT.saltbush[(i + j) % LOT.saltbush.length] ?? LOT.saltbush[0], yaw });
+      }
+    }
+  }
+  return scrub;
+}
+
 export function buildBeachfront(world: World, sandHeight: (x: number, z: number) => number = (x, z) => beachHeightAt(world, x, z)): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
   const group = new THREE.Group();
   group.name = 'Malibu beachfront parcels';
@@ -390,22 +424,8 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
 
   }
   furnishCafes(world, moving, group, timber, hardware, plants);
-  for (const [centre, reach] of world.map.shoreBays ?? []) {
-    for (let i = 0; i < LOT.scrubClusters; i++) {
-      const x = centre + (random() * 2 - 1) * reach * 0.91;
-      const { z } = duneScrubPosition(x, shoreAt(world.map, x), sandStartAt(world, x), random());
-      if (access.some((route) => Math.abs(x - route.x) < route.width / 2 + LOT.scrubScatter && z > route.from && z < route.to)) continue;
-      if (world.blocks.some((block) => x + LOT.scrubScatter > block.minX && x - LOT.scrubScatter < block.maxX
-        && z + LOT.scrubScatter > block.minZ && z - LOT.scrubScatter < block.maxZ)) continue;
-      for (let j = 0; j < LOT.scrubPerCluster; j++) {
-        const px = x + (random() - 0.5) * LOT.scrubScatter;
-        const pz = z + (random() - 0.5) * LOT.scrubScatter * 0.72;
-        const spread = between(random, ...LOT.scrubSize);
-        const colour = LOT.saltbush[(i + j) % LOT.saltbush.length] ?? LOT.saltbush[0];
-        const height = beachHeightAt(world, px, pz);
-        item(plants, px, height + spread * 0.24, pz, [spread * 1.83, spread * 0.59, spread * 1.27], colour, random() * Math.PI);
-      }
-    }
+  for (const { x, z, spread, colour, yaw } of planDuneScrub(world, random)) {
+    item(plants, x, beachHeightAt(world, x, z) + spread * 0.24, z, [spread * 1.83, spread * 0.59, spread * 1.27], colour, yaw);
   }
   for (const dune of world.mounds) {
     if (dune.height > LOT.duneMaxHeight || dune.z < sandStartAt(world, dune.x)) continue;

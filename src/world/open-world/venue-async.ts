@@ -39,6 +39,7 @@ import { buildTownPlanting } from './town-planting.ts';
 import { buildTownStreets } from './town-streets.ts';
 import { buildTownTrees, type TownTreeAssets } from './town-trees.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
+import { buildBeachCamps } from './beach-camps.ts';
 import {
   assembleOpenWorldVenue,
   buildGround,
@@ -106,6 +107,7 @@ export async function buildOpenWorldVenueAsync(
   const looseModels = buildLooseModels(world);
   const beachSigns = buildBeachSigns(world);
   const trashBarrels = buildTrashBarrels(world, ground.sandHeight);
+  const beachCamps = buildBeachCamps(world, ground.sandHeight);
   const delineators = buildDelineators(world);
   await maybeYield();
   const streetRealism = buildStreetRealism(world);
@@ -150,7 +152,7 @@ export async function buildOpenWorldVenueAsync(
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife, activity,
-    ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, redCurbs,
+    ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, beachCamps, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   });
 }
