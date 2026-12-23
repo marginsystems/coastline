@@ -10,6 +10,7 @@ export const INTERIOR_LOOK = {
   glassOpacity: 0.26,
   lightmassUrl: 'textures/interior-lightmass.webp',
   storeyHeight: 3.25,
+  slab: { across: 1.4, thick: 0.13 },
   wallSpan: 5.5,
   floorSpan: 4.8,
   daylightShare: 0.5,
@@ -105,7 +106,7 @@ vec3 intSampleLightmass(vec3 wp, vec3 wn, float cool, float hasAtlas, sampler2D 
   return intAtlas(atlas, intQuadUv(vec2(wu, wv), tile), metres, ${INTERIOR_LOOK.wallSpan.toFixed(2)});
 }
 
-vec2 intMicroDetail(vec3 wp, vec3 wn, float mode) {
+vec2 intMicroDetail(vec3 wp, vec3 wn, float mode, float slab) {
   if (mode > 1.5) {
     vec2 p = abs(wn.y) > 0.65 ? wp.xz : vec2(abs(wn.x) > abs(wn.z) ? wp.z : wp.x, wp.y);
     float brushed = intNoise(vec2(p.x * 26.0, p.y * 4.5));
@@ -113,7 +114,7 @@ vec2 intMicroDetail(vec3 wp, vec3 wn, float mode) {
   }
   if (wn.y > 0.65) {
     float floorH = fract(max(wp.y, 0.0) / ${INTERIOR_LOOK.storeyHeight.toFixed(2)});
-    float isSlab = 1.0 - smoothstep(0.07, 0.16, floorH);
+    float isSlab = max(slab, 1.0 - smoothstep(0.07, 0.16, floorH));
     if (mode > 0.5) {
       float speck = intNoise(wp.xz * 7.5) * 0.6 + intNoise(wp.xz * 21.0) * 0.4;
       vec2 tileUv = fract(wp.xz / 1.2);
@@ -189,11 +190,14 @@ export function interiorSurface(
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 varying vec3 vIntWorld;
-varying vec3 vIntNorm;`)
+varying vec3 vIntNorm;
+varying float vIntSlab;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec4 intPos = vec4(transformed, 1.0);
 vec3 intNrm = objectNormal;
+vIntSlab = 0.0;
 #ifdef USE_INSTANCING
+  vIntSlab = step(${INTERIOR_LOOK.slab.across.toFixed(2)}, min(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz))) * step(length(instanceMatrix[1].xyz), ${INTERIOR_LOOK.slab.thick.toFixed(2)});
   intPos = instanceMatrix * intPos;
   intNrm = mat3(instanceMatrix) * intNrm;
 #endif
@@ -210,11 +214,12 @@ uniform float uIntBounce;
 uniform float uIntNight;
 varying vec3 vIntWorld;
 varying vec3 vIntNorm;
+varying float vIntSlab;
 ${INTERIOR_SURFACE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 intN = normalize(vIntNorm);
 vec3 intLm = intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLightmass);
-vec2 intTex = intMicroDetail(vIntWorld, intN, uIntMode);
+vec2 intTex = intMicroDetail(vIntWorld, intN, uIntMode, vIntSlab);
 float intDark = mix(0.62, 0.48, uIntNight);
 float intLit = mix(1.18, 1.24, uIntNight);
 diffuseColor.rgb *= intTex.x * mix(vec3(intDark), vec3(intLit), intLm);`)

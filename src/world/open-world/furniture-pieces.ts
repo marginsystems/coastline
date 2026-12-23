@@ -1,4 +1,4 @@
-import type { ResPut } from './residence-interior-kits.ts';
+import type { FurniturePut } from './interior-put.ts';
 
 export type Facing = 1 | -1;
 
@@ -28,7 +28,7 @@ export const PIECE = {
   blades: 13,
 } as const;
 
-function cabinetDoors(put: ResPut, { u, w, facing }: Spot, y: number, width: number, height: number, tint: number): void {
+function cabinetDoors(put: FurniturePut, { u, w, facing }: Spot, y: number, width: number, height: number, tint: number): void {
   const doors = Math.max(1, Math.round(width / PIECE.door)), each = width / doors;
   for (let i = 0; i < doors; i++) {
     const x = u - width / 2 + each * (i + 0.5), handle = (i % 2 ? -1 : 1) * (each / 2 - 0.06);
@@ -37,7 +37,7 @@ function cabinetDoors(put: ResPut, { u, w, facing }: Spot, y: number, width: num
   }
 }
 
-export function sofa(put: ResPut, spot: Spot, width: number, depth: number, tint: number, accent: number): void {
+export function sofa(put: FurniturePut, spot: Spot, width: number, depth: number, tint: number, accent: number): void {
   const { u, w, floor, facing } = spot, arm = 0.2, inner = width - arm * 2;
   const seats = Math.max(1, Math.round(inner / PIECE.seat)), each = inner / seats;
   put('fabric', u, floor + 0.24, w, width - 0.04, 0.26, depth - 0.03, tint);
@@ -54,7 +54,7 @@ export function sofa(put: ResPut, spot: Spot, width: number, depth: number, tint
   }
 }
 
-export function table(put: ResPut, { u, w, floor }: Spot, width: number, depth: number, height: number, tint: number): void {
+export function table(put: FurniturePut, { u, w, floor }: Spot, width: number, depth: number, height: number, tint: number): void {
   put('joinery', u, floor + height - 0.022, w, width, 0.044, depth, tint);
   put('joinery', u, floor + height - 0.08, w, width - 0.16, 0.07, depth - 0.16, tint);
   for (const x of [-1, 1]) for (const z of [-1, 1]) {
@@ -62,7 +62,7 @@ export function table(put: ResPut, { u, w, floor }: Spot, width: number, depth: 
   }
 }
 
-export function chair(put: ResPut, { u, w, floor, facing }: Spot, tint: number, cushion: number): void {
+export function chair(put: FurniturePut, { u, w, floor, facing }: Spot, tint: number, cushion: number): void {
   put('joinery', u, floor + 0.43, w, 0.44, 0.04, 0.42, tint);
   put('fabric', u, floor + 0.47, w, 0.4, 0.06, 0.38, cushion);
   for (const side of [-1, 1]) {
@@ -72,7 +72,7 @@ export function chair(put: ResPut, { u, w, floor, facing }: Spot, tint: number, 
   for (const y of [0.64, 0.76, 0.88]) put('joinery', u, floor + y, w - facing * 0.19, 0.36, 0.07, 0.022, tint);
 }
 
-export function bed(put: ResPut, { u, w, floor, facing }: Spot, width: number, length: number, tint: number, throwTint: number): void {
+export function bed(put: FurniturePut, { u, w, floor, facing }: Spot, width: number, length: number, tint: number, throwTint: number): void {
   const head = w - facing * length / 2;
   put('joinery', u, floor + 0.22, w, width, 0.2, length, PIECE.walnut);
   put('fabric', u, floor + 0.42, w + facing * 0.02, width - 0.1, 0.24, length - 0.08, PIECE.linen);
@@ -87,14 +87,14 @@ export function bed(put: ResPut, { u, w, floor, facing }: Spot, width: number, l
   }
 }
 
-export function cabinet(put: ResPut, spot: Spot, width: number, depth: number, height: number, tint: number): void {
+export function cabinet(put: FurniturePut, spot: Spot, width: number, depth: number, height: number, tint: number): void {
   const { u, w, floor, facing } = spot, front = w + facing * depth / 2;
   put('joinery', u, floor + 0.05, w - facing * 0.03, width - 0.08, 0.1, depth - 0.08, PIECE.walnut);
   put('joinery', u, floor + 0.1 + (height - 0.1) / 2, w - facing * 0.015, width, height - 0.1, depth - 0.03, tint);
   cabinetDoors(put, { ...spot, w: front - facing * 0.03 }, floor + 0.1 + (height - 0.1) / 2, width - 0.04, height - 0.14, tint);
 }
 
-export function television(put: ResPut, spot: Spot, width: number, standWidth: number, tint: number): void {
+export function television(put: FurniturePut, spot: Spot, width: number, standWidth: number, tint: number): void {
   const { u, w, floor } = spot;
   cabinet(put, spot, standWidth, 0.44, 0.52, tint);
   put('metal', u, floor + 0.53, w, width * 0.3, 0.02, 0.2, PIECE.iron);
@@ -102,7 +102,7 @@ export function television(put: ResPut, spot: Spot, width: number, standWidth: n
   put('metal', u, floor + 0.61 + width * 0.28, w, width, width * 0.56, 0.04, PIECE.screen);
 }
 
-export function kitchen(put: ResPut, spot: Spot, width: number, tint: number, wallUnits: boolean): void {
+export function kitchen(put: FurniturePut, spot: Spot, width: number, tint: number, wallUnits: boolean): void {
   const { u, w, floor, facing } = spot, depth = 0.68, front = w + facing * depth / 2, hob = u + width / 2 - 0.5;
   cabinet(put, spot, width, depth, 0.89, tint);
   put('joinery', u, floor + 0.915, w + facing * 0.02, width + 0.06, 0.05, depth + 0.06, PIECE.marble);
@@ -122,7 +122,7 @@ export function kitchen(put: ResPut, spot: Spot, width: number, tint: number, wa
   put('metal', hob, floor + 2.0, wall - facing * 0.04, 0.26, 0.5, 0.24, PIECE.steel);
 }
 
-export function fridge(put: ResPut, { u, w, floor, facing }: Spot, width: number, depth: number, height: number): void {
+export function fridge(put: FurniturePut, { u, w, floor, facing }: Spot, width: number, depth: number, height: number): void {
   const split = height * 0.36, front = w + facing * depth / 2;
   put('metal', u, floor + height / 2, w - facing * 0.03, width, height, depth - 0.06, PIECE.iron);
   put('metal', u, floor + split / 2 + 0.03, front - facing * 0.03, width - 0.01, split - 0.05, 0.06, PIECE.steel);
@@ -131,7 +131,7 @@ export function fridge(put: ResPut, { u, w, floor, facing }: Spot, width: number
   put('metal', u - width / 2 + 0.08, floor + split + 0.32, front + facing * 0.025, 0.024, 0.5, 0.03, PIECE.iron);
 }
 
-export function plant(put: ResPut, { u, w, floor }: Spot): void {
+export function plant(put: FurniturePut, { u, w, floor }: Spot): void {
   put('joinery', u, floor + 0.19, w, 0.34, 0.38, 0.34, PIECE.pot);
   put('joinery', u, floor + 0.375, w, 0.29, 0.02, 0.29, PIECE.soil);
   for (let i = 0; i < PIECE.blades; i++) {
@@ -142,7 +142,7 @@ export function plant(put: ResPut, { u, w, floor }: Spot): void {
   }
 }
 
-export function drawers(put: ResPut, { u, w, floor, facing }: Spot, width: number, depth: number, height: number, rows: number, tint: number, bucket: 'joinery' | 'metal' = 'joinery'): void {
+export function drawers(put: FurniturePut, { u, w, floor, facing }: Spot, width: number, depth: number, height: number, rows: number, tint: number, bucket: 'joinery' | 'metal' = 'joinery'): void {
   const each = (height - 0.08) / rows, front = w + facing * depth / 2;
   put(bucket, u, floor + height / 2, w - facing * 0.02, width, height, depth - 0.04, tint);
   for (let i = 0; i < rows; i++) {

@@ -5,9 +5,10 @@ import { doorAngle, DOOR_SPEC, type DoorDef } from '../../../sim/world/doors.ts'
 import type { World } from '../../../sim/world/world.ts';
 import type { InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
-import { buildLobbyRoomBoxes, buildShopRoomBoxes, type KitBox, type KitBucket } from './shop-interior-kits.ts';
+import { buildRoomBatches, makeDynamicBatch, uploadBatch, type BatchedRoom } from './interior-batches.ts';
+import { buildLobbyRoomBoxes, buildShopRoomBoxes, buildShopRoomShell, type KitBox } from './shop-interior-kits.ts';
 
-const SHOP_INTERIOR_VIEW = {
+export const SHOP_INTERIOR_VIEW = {
   roomReach: 52,
   refreshMetres: 14,
   doorReach: 115,
@@ -18,17 +19,8 @@ const SHOP_INTERIOR_VIEW = {
   elevDoorColor: 0x9aa4ac,
   elevLedColor: 0x64f0b4,
   brass: 0xc8a464,
-  maxMatte: 6400,
-  maxMetal: 2200,
-  maxGlass: 640,
-  maxLamps: 720,
+  capacity: { matte: 6400, tile: 80, metal: 6000, glass: 1200, lamps: 900, fabric: 4000, joinery: 12000, round: 9000, ring: 1200, ball: 9000, spines: 1600, goods: 1600 },
 } as const;
-
-interface PlacedRoom {
-  readonly cx: number;
-  readonly cz: number;
-  readonly boxes: readonly KitBox[];
-}
 
 interface ManagedDoorEntry {
   readonly def: DoorDef;
@@ -48,31 +40,6 @@ const scl = new THREE.Vector3();
 const mat4 = new THREE.Matrix4();
 const up = new THREE.Vector3(0, 1, 0);
 const tmpColor = new THREE.Color();
-
-function makeDynamicBatch(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, capacity));
-  mesh.name = name;
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  mesh.visible = false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-  return mesh;
-}
-
-function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {
-  mesh.count = count;
-  mesh.visible = count > 0;
-  if (count <= 0) return;
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, count * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) {
-    mesh.instanceColor.clearUpdateRanges();
-    mesh.instanceColor.addUpdateRange(0, count * 3);
-    mesh.instanceColor.needsUpdate = true;
-  }
-}
 
 function composePart(x: number, y: number, z: number, yaw: number, w: number, h: number, d: number): THREE.Matrix4 {
   pos.set(x, y, z);
@@ -155,52 +122,45 @@ function buildStaticKiosksAndElevators(lobbies: readonly LobbyRoom[], geo: THREE
   return { group, materials: [matteMat, metalMat, ledMat] };
 }
 
+function drawn(draw: (boxes: KitBox[]) => void): readonly KitBox[] {
+  const boxes: KitBox[] = [];
+  draw(boxes);
+  return boxes;
+}
+
 export function buildShopInteriorViews(world: World): ShopInteriorViews {
   const group = new THREE.Group();
   group.name = 'Commercial shop and lobby interiors';
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  const matteMat = interiorSurface(0xffffff, 0.84, 0.04, undefined, undefined, 'wall');
-  const metalMat = interiorSurface(0xffffff, 0.36, 0.65, undefined, undefined, 'metal');
-  const glassMat = interiorGlass(0xb8d4da, 0.15);
-  glassMat.side = THREE.FrontSide;
-  const lampMat = interiorLamp(0xffffff, 1.1);
   const doorFrameMat = interiorSurface(0xffffff, 0.42, 0.56, undefined, undefined, 'metal');
   const doorGlassMat = interiorGlass(0x9cb8be, 0.24);
   doorGlassMat.side = THREE.FrontSide;
 
-  const batches: Record<KitBucket, THREE.InstancedMesh> = {
-    matte: makeDynamicBatch('Commercial interior matte', boxGeo, matteMat, SHOP_INTERIOR_VIEW.maxMatte),
-    metal: makeDynamicBatch('Commercial interior metal', boxGeo, metalMat, SHOP_INTERIOR_VIEW.maxMetal),
-    glass: makeDynamicBatch('Commercial interior glass', boxGeo, glassMat, SHOP_INTERIOR_VIEW.maxGlass),
-    lamps: makeDynamicBatch('Commercial interior lamps', boxGeo, lampMat, SHOP_INTERIOR_VIEW.maxLamps),
-  };
-  group.add(batches.matte, batches.metal, batches.glass, batches.lamps);
-
   const staticElevs = buildStaticKiosksAndElevators(world.commercialInteriors.lobbies, boxGeo);
   group.add(staticElevs.group);
 
-  const rooms: PlacedRoom[] = [];
+  const rooms: BatchedRoom[] = [];
   const lamps: InteriorLampAnchor[] = [];
   for (const shop of world.commercialInteriors.shops) {
-    const boxes: KitBox[] = [];
-    buildShopRoomBoxes(shop, boxes, lamps);
+    buildShopRoomShell(shop, [], lamps);
     const uMid = (shop.uMin + shop.uMax) * 0.5;
     const vMid = -(COMMERCIAL_INTERIOR.wall + shop.depth) * 0.5;
     const sin = Math.sin(shop.yaw);
     const cos = Math.cos(shop.yaw);
-    rooms.push({ cx: shop.x + uMid * cos + vMid * sin, cz: shop.z - uMid * sin + vMid * cos, boxes });
+    rooms.push({ cx: shop.x + uMid * cos + vMid * sin, cz: shop.z - uMid * sin + vMid * cos, build: () => drawn((boxes) => buildShopRoomBoxes(shop, boxes)) });
   }
   for (const lobby of world.commercialInteriors.lobbies) {
     if (!lobby.hasOwnLobby) continue;
-    const boxes: KitBox[] = [];
-    buildLobbyRoomBoxes(lobby, boxes, lamps);
+    buildLobbyRoomBoxes(lobby, [], lamps);
     const uMid = (lobby.uMin + lobby.uMax) * 0.5;
     const vMid = -(COMMERCIAL_INTERIOR.wall + lobby.depth) * 0.5;
     const sin = Math.sin(lobby.yaw);
     const cos = Math.cos(lobby.yaw);
-    rooms.push({ cx: lobby.faceX + uMid * cos + vMid * sin, cz: lobby.faceZ - uMid * sin + vMid * cos, boxes });
+    rooms.push({ cx: lobby.faceX + uMid * cos + vMid * sin, cz: lobby.faceZ - uMid * sin + vMid * cos, build: () => drawn((boxes) => buildLobbyRoomBoxes(lobby, boxes)) });
   }
+  const batches = buildRoomBatches('Commercial interior', rooms, SHOP_INTERIOR_VIEW.capacity);
+  group.add(...batches.meshes);
 
   const doors: ManagedDoorEntry[] = [];
   for (const def of world.doors.defs) {
@@ -357,35 +317,11 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       if ((x - lastRoomX) ** 2 + (z - lastRoomZ) ** 2 < SHOP_INTERIOR_VIEW.refreshMetres ** 2) return;
       lastRoomX = x;
       lastRoomZ = z;
-      const counts: Record<KitBucket, number> = { matte: 0, metal: 0, glass: 0, lamps: 0 };
-      const r2 = SHOP_INTERIOR_VIEW.roomReach ** 2;
-      const near: { room: PlacedRoom; d2: number }[] = [];
-      for (const room of rooms) {
-        const d2 = (room.cx - x) ** 2 + (room.cz - z) ** 2;
-        if (d2 < r2) near.push({ room, d2 });
-      }
-      near.sort((a, b) => a.d2 - b.d2);
-      for (const { room } of near) {
-        for (const box of room.boxes) {
-          const mesh = batches[box.bucket];
-          const idx = counts[box.bucket];
-          if (idx >= mesh.instanceMatrix.count) continue;
-          mesh.setMatrixAt(idx, box.matrix);
-          mesh.setColorAt(idx, tmpColor.setHex(box.color));
-          counts[box.bucket] = idx + 1;
-        }
-      }
-      uploadBatch(batches.matte, counts.matte);
-      uploadBatch(batches.metal, counts.metal);
-      uploadBatch(batches.glass, counts.glass);
-      uploadBatch(batches.lamps, counts.lamps);
+      batches.fill(x, z, SHOP_INTERIOR_VIEW.roomReach);
     },
     dispose() {
+      batches.dispose();
       boxGeo.dispose();
-      matteMat.dispose();
-      metalMat.dispose();
-      glassMat.dispose();
-      lampMat.dispose();
       doorFrameMat.dispose();
       doorGlassMat.dispose();
       for (const m of staticElevs.materials) m.dispose();

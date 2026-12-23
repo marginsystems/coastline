@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { COMMERCIAL_INTERIOR, entryBaySidelights, type LobbyRoom, type ShopRoom } from '../../../sim/world/commercial-interiors.ts';
 import { SHOP_CATALOG, type ShopType } from '../../../sim/world/shop-catalog.ts';
+import { plant, sofa } from './furniture-pieces.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
+import type { RoomBox } from './interior-batches.ts';
+import { turned, type FittingBucket, type FittingPut, type InteriorTurn } from './interior-put.ts';
+import { artwork, cup, FIT, pendant, register } from './shop-fixtures.ts';
 import { furnishShopDetails } from './shop-interior-details.ts';
 
-export type KitBucket = 'matte' | 'metal' | 'glass' | 'lamps';
+export type KitBucket = FittingBucket;
 
-export interface KitBox {
-  readonly bucket: KitBucket;
-  readonly matrix: THREE.Matrix4;
-  readonly color: number;
-}
+export type KitBox = RoomBox;
 
 interface FrontCut {
   readonly lo: number;
@@ -29,19 +29,13 @@ const KIT_LOOK = {
   woodWarm: 0x7c563a,
   woodDark: 0x4b3526,
   woodLight: 0xb79066,
-  steel: 0x9aa4ac,
   darkMetal: 0x33383d,
   brass: 0xc2a162,
   marble: 0xe4dfd4,
   terracotta: 0x9b664b,
   concrete: 0x7e8280,
   whiteTile: 0xdde3e5,
-  glass: 0x9ec0c7,
-  surfBoards: [0xe85d44, 0x2f9eb3, 0xf2c14e, 0x42a877, 0xd96b96],
-  books: [0x9e3b33, 0x2f5f7a, 0x4b7752, 0xc9963a, 0x6b4c7a],
-  flowers: [0xe65c73, 0xf0be43, 0x8f66b8, 0xf08c4b, 0x4f8a5b],
-  clothes: [0xd9cec0, 0x34495e, 0xb85c4f, 0x5c7a67, 0xd4a373],
-  gelato: [0xf7b2c4, 0x9fe0c0, 0xf6e29c, 0x8d5b44, 0xd0a8e6],
+  artShade: 0xf1e2c6,
   art: [0xd95f43, 0x2b6d8a, 0xe8b948, 0x3e4b52],
 } as const;
 
@@ -65,10 +59,12 @@ const FLOOR_BY_TYPE: Readonly<Record<ShopType, number>> = {
 
 const COOL_TYPES = new Set<ShopType>(['pharmacy', 'hardware', 'bikes', 'laundromat', 'market', 'gallery']);
 
+const TILED = new Set<ShopType>(['pharmacy', 'hardware', 'laundromat', 'market', 'icecream', 'deli', 'bakery', 'florist']);
+
 const tmpPos = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpScale = new THREE.Vector3();
-const upAxis = new THREE.Vector3(0, 1, 0);
+const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function emitLocal(
   out: KitBox[],
@@ -85,14 +81,15 @@ function emitLocal(
   color: number,
   lamps?: InteriorLampAnchor[],
   floorY = 0.055,
+  turn: InteriorTurn = {},
 ): void {
-  if (w <= 0.02 || h <= 0.02 || d <= 0.02) return;
+  if (w <= 0.003 || h <= 0.003 || d <= 0.003) return;
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   const wx = originX + u * cos + v * sin;
   const wz = originZ - u * sin + v * cos;
   tmpPos.set(wx, y, wz);
-  tmpQuat.setFromAxisAngle(upAxis, yaw);
+  tmpQuat.setFromEuler(tmpEuler.set(turn.pitch ?? 0, yaw + (turn.yaw ?? 0), 0));
   tmpScale.set(w, h, d);
   out.push({ bucket, matrix: new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale), color });
   if (bucket === 'lamps' && lamps && lightsRoom(w, d)) {
@@ -101,7 +98,7 @@ function emitLocal(
 }
 
 function emitFrontWallLiner(
-  put: (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number) => void,
+  put: FittingPut,
   uMin: number,
   uMax: number,
   frontV: number,
@@ -172,8 +169,19 @@ const WAINSCOT_BY_TYPE: Readonly<Record<ShopType, number>> = {
   market: 0xd3cab8,
 };
 
+function shopPut({ x, z, yaw, floorY }: ShopRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): FittingPut {
+  return (bucket, u, y, v, w, h, d, color, extra) =>
+    emitLocal(out, x, z, yaw, u, y, v, w, h, d, bucket, color, lamps, floorY, typeof extra === 'number' ? undefined : extra);
+}
+
 export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
-  const { unit, x, z, yaw, uMin, uMax, depth, height, floorY } = room;
+  buildShopRoomShell(room, out, lamps);
+  const { uMin, uMax, depth } = room;
+  furnishShopDetails(room, shopPut(room, out, lamps), Math.max(0.6, uMax - uMin - 0.04), -depth + 0.08);
+}
+
+export function buildShopRoomShell(room: ShopRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
+  const { unit, uMin, uMax, depth, height, floorY } = room;
   const spec = SHOP_CATALOG[unit.type];
   const wallT = COMMERCIAL_INTERIOR.wall;
   const innerW = Math.max(0.6, uMax - uMin - 0.04);
@@ -187,10 +195,9 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
   const trimColor = cool ? KIT_LOOK.darkMetal : KIT_LOOK.baseboard;
   const sillColor = cool ? KIT_LOOK.darkMetal : KIT_LOOK.woodWarm;
   const wainscot = WAINSCOT_BY_TYPE[unit.type];
-  const put = (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number): void =>
-    emitLocal(out, x, z, yaw, u, y, v, w, h, d, b, color, lamps, floorY);
+  const put = shopPut(room, out, lamps);
 
-  put('matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, FLOOR_BY_TYPE[unit.type]);
+  put(TILED.has(unit.type) ? 'tile' : 'matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, FLOOR_BY_TYPE[unit.type]);
   put('matte', uMid, height - 0.08, vMid, innerW, 0.08, innerD, cool ? KIT_LOOK.ceilingCool : KIT_LOOK.ceilingWarm);
   put('matte', uMid, (floorY + height) * 0.5, backV, innerW, height - floorY - 0.14, 0.06, wallColor);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, wallColor);
@@ -211,7 +218,7 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
   const matD = Math.min(0.85, Math.max(0.42, innerD * 0.28));
   const matU = Math.min(uMax - matW * 0.5 - 0.12, Math.max(uMin + matW * 0.5 + 0.12, room.doorU));
   if (matW > 0.45 && matD > 0.35) {
-    put('matte', matU, floorY + 0.048, -wallT - 0.16 - matD * 0.5, matW, 0.018, matD, cool ? 0x3b4248 : 0x5c4636);
+    put('fabric', matU, floorY + 0.052, -wallT - 0.16 - matD * 0.5, matW, 0.024, matD, cool ? 0x3b4248 : 0x5c4636);
   }
 
   const frontCuts: FrontCut[] = [];
@@ -257,13 +264,9 @@ export function buildShopRoomBoxes(room: ShopRoom, out: KitBox[], lamps?: Interi
       put('metal', lu, height - 0.15, vMid, 1.32, 0.05, 0.3, KIT_LOOK.darkMetal);
       put('lamps', lu, height - 0.19, vMid, 1.2, 0.035, 0.22, KIT_LOOK.lampCool);
     } else {
-      put('metal', lu, height - 0.26, vMid, 0.028, 0.3, 0.028, KIT_LOOK.darkMetal);
-      put('metal', lu, height - 0.43, vMid, 0.34, 0.12, 0.34, KIT_LOOK.brass);
-      put('lamps', lu, height - 0.5, vMid, 0.2, 0.05, 0.2, KIT_LOOK.lampWarm);
+      pendant(turned(put, lu, vMid), height - 0.12, Math.max(0.2, Math.min(0.7, height - 2.75)), KIT_LOOK.brass);
     }
   }
-
-  furnishShopDetails(room, put, innerW, backV);
 }
 
 export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: InteriorLampAnchor[]): void {
@@ -276,10 +279,10 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
   const vMid = -(wallT + depth) * 0.5;
   const backV = -depth + 0.08;
   const frontV = -wallT - 0.03;
-  const put = (b: KitBucket, u: number, y: number, v: number, w: number, h: number, d: number, color: number): void =>
-    emitLocal(out, faceX, faceZ, yaw, u, y, v, w, h, d, b, color, lamps, floorY);
+  const put: FittingPut = (b, u, y, v, w, h, d, color, extra): void =>
+    emitLocal(out, faceX, faceZ, yaw, u, y, v, w, h, d, b, color, lamps, floorY, typeof extra === 'number' ? undefined : extra);
 
-  put('matte', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, KIT_LOOK.marble);
+  put('tile', uMid, floorY + 0.015, vMid, innerW, 0.05, innerD, KIT_LOOK.marble);
   put('matte', uMid, height - 0.08, vMid, innerW, 0.08, innerD, KIT_LOOK.ceilingWarm);
   put('matte', uMin + 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
   put('matte', uMax - 0.04, (floorY + height) * 0.5, vMid, 0.06, height - floorY - 0.14, innerD, 0xd8d2c6);
@@ -328,33 +331,46 @@ export function buildLobbyRoomBoxes(lobby: LobbyRoom, out: KitBox[], lamps?: Int
     KIT_LOOK.woodDark,
   );
 
-  for (let slat = -2; slat <= 2; slat++) {
-    put('matte', uMin + 0.1, floorY + 1.55, -3.5 + slat * 0.42, 0.05, 2.55, 0.14, KIT_LOOK.woodDark);
-  }
-  put('metal', uMax - 0.1, floorY + 1.55, -2.8, 0.05, 0.92, 0.72, KIT_LOOK.darkMetal);
-  put('matte', uMax - 0.12, floorY + 1.55, -2.8, 0.03, 0.78, 0.58, 0x20252a);
-
+  const deskV = -3.5, wide = uMax - uMin, desk = turned(put, uMin + 0.62, deskV, Math.PI / 2);
+  for (let slat = 0; slat < 13; slat++) put('joinery', uMin + 0.1, floorY + 1.42, deskV - 1.2 + slat * 0.2, 0.05, 2.5, 0.09, KIT_LOOK.woodWarm);
   put('lamps', uMid, height - 0.16, vMid, Math.min(2.2, innerW * 0.45), 0.07, 0.45, KIT_LOOK.lampWarm);
   put('lamps', uMid, height - 0.16, backV + 1.1, Math.min(2.4, innerW * 0.5), 0.07, 0.35, KIT_LOOK.lampWarm);
+  const right = turned(put, uMax - 0.08, 0, -Math.PI / 2);
+  artwork(turned(right, -3.4, 0), floorY + 1.72, 1.5, 1.0, Math.abs(Math.round(faceX * 3 + faceZ * 7)));
+  directory(turned(right, -1.35, 0), floorY + 1.55);
 
-  if (uMax - uMin > 3.8) {
-    put('matte', uMin + 0.6, floorY + 0.5, -3.5, 0.82, 1.0, 2.15, KIT_LOOK.woodDark);
-    put('matte', uMin + 0.6, floorY + 1.03, -3.5, 0.88, 0.06, 2.22, KIT_LOOK.marble);
-    put('metal', uMin + 0.52, floorY + 1.24, -3.25, 0.06, 0.34, 0.48, KIT_LOOK.darkMetal);
-    put('lamps', uMin + 0.56, floorY + 1.24, -3.25, 0.03, 0.28, 0.42, 0x8ad4ff);
-    put('metal', uMin + 0.56, floorY + 1.18, -4.1, 0.14, 0.28, 0.14, KIT_LOOK.brass);
-    put('lamps', uMin + 0.56, floorY + 1.38, -4.1, 0.24, 0.16, 0.24, KIT_LOOK.lampWarm);
+  if (wide > 3.8) {
+    desk('joinery', 0, floorY + 0.05, 0, 2.1, 0.1, 0.62, KIT_LOOK.darkMetal);
+    desk('joinery', 0, floorY + 0.56, 0, 2.2, 0.94, 0.7, KIT_LOOK.woodDark);
+    for (let batten = 0; batten < 15; batten++) desk('joinery', -1.02 + batten * 0.146, floorY + 0.56, 0.36, 0.1, 0.86, 0.03, KIT_LOOK.woodDark);
+    desk('joinery', 0, floorY + 1.06, 0.03, 2.3, 0.05, 0.84, KIT_LOOK.marble);
+    register(turned(desk, 0.3, -0.05, Math.PI), 0, floorY + 1.085, 0);
+    desk('round', -0.72, floorY + 1.1, 0, 0.17, 0.03, 0.17, KIT_LOOK.brass);
+    desk('round', -0.72, floorY + 1.24, 0, 0.022, 0.26, 0.022, KIT_LOOK.brass);
+    desk('round', -0.72, floorY + 1.42, 0, 0.27, 0.17, 0.27, KIT_LOOK.artShade);
+    desk('lamps', -0.72, floorY + 1.33, 0, 0.09, 0.02, 0.09, KIT_LOOK.lampWarm);
   }
-  if (uMax - uMin > 5.0) {
-    put('matte', uMax - 1.15, floorY + 0.04, -3.6, 1.5, 0.025, 2.1, 0x6b564a);
-    put('matte', uMax - 0.72, floorY + 0.42, -3.6, 0.78, 0.76, 1.85, 0x454f5a);
-    put('glass', uMax - 1.5, floorY + 0.36, -3.6, 0.54, 0.05, 1.05, KIT_LOOK.glass);
-    for (const lu of [-0.21, 0.21]) {
-      for (const lv of [-0.45, 0.45]) {
-        put('metal', uMax - 1.5 + lu, floorY + 0.175, -3.6 + lv, 0.04, 0.33, 0.04, KIT_LOOK.darkMetal);
-      }
+  if (wide > 4.6) {
+    const lounge = turned(put, uMax - 0.62, -3.4, -Math.PI / 2);
+    put('fabric', uMax - 1.15, floorY + 0.052, -3.4, 1.9, 0.024, 2.7, 0x8d7665);
+    sofa(lounge, { u: 0, w: 0, floor: floorY + 0.04, facing: 1 }, 1.95, 0.84, 0x4d5a66, KIT_LOOK.brass);
+    if (wide > 5.6) {
+      put('round', uMax - 1.75, floorY + 0.4, -3.4, 0.74, 0.03, 0.74, KIT_LOOK.woodWarm);
+      put('round', uMax - 1.75, floorY + 0.21, -3.4, 0.07, 0.36, 0.07, KIT_LOOK.darkMetal);
+      put('round', uMax - 1.75, floorY + 0.055, -3.4, 0.44, 0.03, 0.44, KIT_LOOK.darkMetal);
+      cup(put, uMax - 1.62, floorY + 0.418, -3.52);
+      for (let page = 0; page < 3; page++) put('joinery', uMax - 1.86, floorY + 0.424 + page * 0.013, -3.28, 0.2, 0.012, 0.27, KIT_LOOK.art[page] ?? KIT_LOOK.marble, { yaw: page * 0.2 });
     }
-    put('matte', uMax - 0.58, floorY + 0.3, -1.9, 0.38, 0.48, 0.38, 0x8e6b4f);
-    put('matte', uMax - 0.58, floorY + 0.92, -1.9, 0.64, 0.82, 0.64, 0x3f6e49);
+    plant(put, { u: uMax - 0.55, w: -5.05, floor: floorY + 0.04, facing: 1 });
+  }
+}
+
+function directory(put: FittingPut, y: number): void {
+  put('joinery', 0, y, 0.02, 0.72, 0.96, 0.04, KIT_LOOK.darkMetal);
+  put('matte', 0, y, 0.042, 0.64, 0.88, 0.01, FIT.slate);
+  put('matte', 0, y + 0.34, 0.048, 0.4, 0.05, 0.006, KIT_LOOK.brass);
+  for (let line = 0; line < 7; line++) {
+    put('matte', -0.09, y + 0.22 - line * 0.085, 0.048, 0.3 + (line * 5 % 3) * 0.05, 0.022, 0.006, FIT.chalk);
+    put('matte', 0.25, y + 0.22 - line * 0.085, 0.048, 0.05, 0.022, 0.006, FIT.chalk);
   }
 }

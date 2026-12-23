@@ -5,6 +5,9 @@ import {
   type InteriorPropState,
 } from '../../../sim/world/interior-props.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { makeDynamicBatch, uploadBatch } from './interior-batches.ts';
+import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
+import { PIECE } from './furniture-pieces.ts';
 import { interiorSurface } from './interior-materials.ts';
 
 const PROP_VIEW = {
@@ -14,6 +17,8 @@ const PROP_VIEW = {
   maxMetal: 1800,
   maxCyl: 1400,
   maxLamps: 640,
+  maxLeaves: 900,
+  leaves: 13,
   drumRed: 0xc9352b,
   drumBand: 0xeeb934,
   propaneWhite: 0xe6e8e6,
@@ -28,7 +33,6 @@ const PROP_VIEW = {
   leather: 0x30363e,
   stoolSeat: 0x9d4338,
   potTerra: 0x9e6346,
-  plantLeaf: 0x3b7148,
   tireBlack: 0x26292d,
   vaseBlue: 0x2e6f8c,
   bottleGreen: 0x3b7a4f,
@@ -41,7 +45,8 @@ const PROP_VIEW = {
   shardGlass: 0xaad8e6,
 } as const;
 
-type Bucket = 'matte' | 'metal' | 'cyl' | 'lamps';
+const BUCKETS = ['matte', 'metal', 'cyl', 'lamps', 'leaves'] as const;
+type Bucket = typeof BUCKETS[number];
 
 export interface InteriorPropViews {
   readonly group: THREE.Group;
@@ -50,36 +55,12 @@ export interface InteriorPropViews {
 }
 
 const propQuat = new THREE.Quaternion();
+const leafQuat = new THREE.Quaternion();
 const propEuler = new THREE.Euler();
 const partPos = new THREE.Vector3();
 const partScl = new THREE.Vector3();
 const partMat = new THREE.Matrix4();
 const tmpColor = new THREE.Color();
-
-function makeDynamicBatch(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, capacity));
-  mesh.name = name;
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  mesh.visible = false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-  return mesh;
-}
-
-function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {
-  mesh.count = count;
-  mesh.visible = count > 0;
-  if (count <= 0) return;
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, count * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) {
-    mesh.instanceColor.clearUpdateRanges();
-    mesh.instanceColor.addUpdateRange(0, count * 3);
-    mesh.instanceColor.needsUpdate = true;
-  }
-}
 
 export function buildInteriorPropViews(world: World): InteriorPropViews {
   const group = new THREE.Group();
@@ -96,28 +77,23 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
   const metalMesh = makeDynamicBatch('Interior prop metal parts', boxGeo, metalMat, PROP_VIEW.maxMetal);
   const cylMesh = makeDynamicBatch('Interior prop cylinder parts', cylGeo, cylMat, PROP_VIEW.maxCyl);
   const lampMesh = makeDynamicBatch('Interior prop emissive parts', boxGeo, lampMat, PROP_VIEW.maxLamps);
-  group.add(matteMesh, metalMesh, cylMesh, lampMesh);
+  const leafGeo = furnitureGeometry('fabric'), leafMat = furnitureMaterial('fabric');
+  const leafMesh = makeDynamicBatch('Interior prop leaves', leafGeo, leafMat, PROP_VIEW.maxLeaves);
+  group.add(matteMesh, metalMesh, cylMesh, lampMesh, leafMesh);
 
-  let matteCount = 0;
-  let metalCount = 0;
-  let cylCount = 0;
-  let lampCount = 0;
+  const meshes: Readonly<Record<Bucket, THREE.InstancedMesh>> = { matte: matteMesh, metal: metalMesh, cyl: cylMesh, lamps: lampMesh, leaves: leafMesh };
+  const counts: Record<Bucket, number> = { matte: 0, metal: 0, cyl: 0, lamps: 0, leaves: 0 };
 
   const emitWorld = (bucket: Bucket, x: number, y: number, z: number, quat: THREE.Quaternion, sx: number, sy: number, sz: number, color: number): void => {
-    const mesh = bucket === 'matte' ? matteMesh : bucket === 'metal' ? metalMesh : bucket === 'cyl' ? cylMesh : lampMesh;
-    const cap = bucket === 'matte' ? PROP_VIEW.maxMatte : bucket === 'metal' ? PROP_VIEW.maxMetal : bucket === 'cyl' ? PROP_VIEW.maxCyl : PROP_VIEW.maxLamps;
-    const idx = bucket === 'matte' ? matteCount : bucket === 'metal' ? metalCount : bucket === 'cyl' ? cylCount : lampCount;
-    if (idx >= cap) return;
+    const mesh = meshes[bucket], idx = counts[bucket];
+    if (idx >= mesh.instanceMatrix.count) return;
     partPos.set(x, y, z);
     partScl.set(sx, sy, sz);
     partMat.compose(partPos, quat, partScl);
     mesh.setMatrixAt(idx, partMat);
     tmpColor.setHex(color);
     mesh.setColorAt(idx, tmpColor);
-    if (bucket === 'matte') matteCount++;
-    else if (bucket === 'metal') metalCount++;
-    else if (bucket === 'cyl') cylCount++;
-    else lampCount++;
+    counts[bucket] = idx + 1;
   };
 
   const emitProp = (def: InteriorPropDef, st: InteriorPropState): void => {
@@ -196,7 +172,13 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
         break;
       case 'plant-pot':
         part('cyl', 0, 0.22, 0, 0.38, 0.44, 0.38, PROP_VIEW.potTerra);
-        part('matte', 0, 0.64, 0, 0.48, 0.46, 0.48, PROP_VIEW.plantLeaf);
+        part('cyl', 0, 0.442, 0, 0.33, 0.012, 0.33, PIECE.soil);
+        for (let i = 0; i < PROP_VIEW.leaves; i++) {
+          const yaw = i * 2.39996, lean = 0.12 + 0.6 * i / PROP_VIEW.leaves, length = 0.72 - 0.24 * i / PROP_VIEW.leaves, out = Math.sin(lean) * length / 2 + 0.03;
+          leafQuat.setFromEuler(propEuler.set(lean, yaw, 0, 'YXZ')).premultiply(propQuat);
+          partPos.set(Math.sin(yaw) * out, 0.43 + Math.cos(lean) * length / 2 - def.halfY, Math.cos(yaw) * out).applyQuaternion(propQuat);
+          emitWorld('leaves', cx + partPos.x, cy + partPos.y, cz + partPos.z, leafQuat, 0.08, length, 0.018, PIECE.leaves[i % PIECE.leaves.length] ?? PIECE.leaves[0]);
+        }
         break;
       case 'tire-stack':
         part('cyl', 0, 0.115, 0, 0.62, 0.23, 0.62, PROP_VIEW.tireBlack);
@@ -248,10 +230,7 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
     lastX = x;
     lastZ = z;
     lastVersion = world.interiorProps.version;
-    matteCount = 0;
-    metalCount = 0;
-    cylCount = 0;
-    lampCount = 0;
+    for (const bucket of BUCKETS) counts[bucket] = 0;
     const ids = interiorPropsNear(world.interiorProps, x, z, PROP_VIEW.reach);
     for (const id of ids) {
       const def = world.interiorProps.defs[id];
@@ -259,10 +238,7 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
       if (!def || !st) continue;
       emitProp(def, st);
     }
-    uploadBatch(matteMesh, matteCount);
-    uploadBatch(metalMesh, metalCount);
-    uploadBatch(cylMesh, cylCount);
-    uploadBatch(lampMesh, lampCount);
+    for (const bucket of BUCKETS) uploadBatch(meshes[bucket], counts[bucket]);
   };
 
   return {
@@ -280,6 +256,9 @@ export function buildInteriorPropViews(world: World): InteriorPropViews {
       metalMat.dispose();
       cylMat.dispose();
       lampMat.dispose();
+      leafGeo.dispose();
+      leafMat.dispose();
+      leafMesh.dispose();
       matteMesh.dispose();
       metalMesh.dispose();
       cylMesh.dispose();

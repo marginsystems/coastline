@@ -1,27 +1,12 @@
 import * as THREE from 'three';
 import type { HouseMass } from '../../../sim/world/neighborhoods.ts';
-import type { FurnitureFinish } from './furniture-form.ts';
+import type { FurnitureBucket, FurniturePut, InteriorTurn } from './interior-put.ts';
 import { bed, cabinet, chair, drawers, fridge, kitchen, PIECE, plant, sofa, table, television } from './furniture-pieces.ts';
 import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS, type ResidenceInterior } from '../../../sim/world/residence-interiors.ts';
 
-export type ResBucket = 'matte' | 'metal' | 'lamps' | FurnitureFinish;
-
-export interface ResTurn {
-  readonly yaw?: number;
-  readonly pitch?: number;
-}
-
-export type ResPut = (
-  bucket: ResBucket,
-  u: number,
-  y: number,
-  w: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  color: number,
-  extra?: number | ResTurn,
-) => void;
+export type ResBucket = FurnitureBucket;
+export type ResTurn = InteriorTurn;
+export type ResPut = FurniturePut;
 
 export interface ResRoomBox {
   readonly bucket: ResBucket;

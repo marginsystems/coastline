@@ -19,6 +19,8 @@ export const FURNITURE = {
   footMetres: 0.16,
 } as const;
 
+export const PIECE_LIGHT = 'mix(vec3(0.72), vec3(1.0), 0.5 + 0.5 * intN.y) * mix(vec3(1.02, 0.95, 0.86), vec3(1.0), uIntNight)';
+
 const glsl = (value: number): string => value.toFixed(4);
 
 export function furnitureGeometry(finish: FurnitureFinish): THREE.BufferGeometry {
@@ -75,7 +77,7 @@ vec2 joineryDetail(vec3 p, vec3 n, vec3 size, vec3 tint) {
   return vec2(mix(1.0, shade, timber) * mix(1.0, ${glsl(FURNITURE.frontEdgeShade)}, edge), timber * (0.5 - band) * 0.14);
 }`;
 
-function swapped(source: string, from: string, to: string): string {
+export function swapped(source: string, from: string, to: string): string {
   if (!source.includes(from)) throw new Error(`furniture shader is missing ${from}`);
   return source.replace(from, to);
 }
@@ -105,8 +107,8 @@ vPieceNormal = normal;`);
 #endif
 vIntNorm = normalize(mat3(modelMatrix) * pieceNormal);`);
     shader.vertexShader = vertex;
-    let fragment = swapped(shader.fragmentShader, 'intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLightmass)', 'mix(vec3(0.72), vec3(1.0), 0.5 + 0.5 * intN.y) * mix(vec3(1.02, 0.95, 0.86), vec3(1.0), uIntNight)');
-    fragment = swapped(fragment, 'intMicroDetail(vIntWorld, intN, uIntMode)', finish === 'fabric'
+    let fragment = swapped(shader.fragmentShader, 'intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLightmass)', PIECE_LIGHT);
+    fragment = swapped(fragment, 'intMicroDetail(vIntWorld, intN, uIntMode, vIntSlab)', finish === 'fabric'
       ? 'fabricDetail(vPiecePoint, vPieceNormal)' : 'joineryDetail(vPiecePoint, vPieceNormal, vPieceSize, diffuseColor.rgb)');
     fragment = swapped(fragment, 'diffuseColor.rgb *= intTex.x', `float pieceLift = fract(max(vIntWorld.y - 0.06, 0.0) / ${glsl(INTERIOR_LOOK.storeyHeight)}) * ${glsl(INTERIOR_LOOK.storeyHeight)};
 diffuseColor.rgb *= mix(${glsl(FURNITURE.footShade)}, 1.0, smoothstep(0.0, ${glsl(FURNITURE.footMetres)}, pieceLift + step(0.7, vPieceNormal.y)));

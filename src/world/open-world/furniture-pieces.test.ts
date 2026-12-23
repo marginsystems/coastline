@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bed, cabinet, chair, drawers, fridge, kitchen, plant, sofa, table, television, type Facing, type Spot } from './furniture-pieces.ts';
-import type { ResPut } from './residence-interior-kits.ts';
+import type { FurniturePut } from './interior-put.ts';
 
 interface Placed { readonly bucket: string; readonly u: number; readonly y: number; readonly w: number; readonly size: readonly [number, number, number] }
 
-function build(draw: (put: ResPut, spot: Spot) => void, facing: Facing): Placed[] {
+function build(draw: (put: FurniturePut, spot: Spot) => void, facing: Facing): Placed[] {
   const placed: Placed[] = [];
   draw((bucket, u, y, w, sx, sy, sz) => { placed.push({ bucket, u, y, w, size: [sx, sy, sz] }); }, { u: 0, w: 0, floor: 0, facing });
   return placed;
 }
 
-const PIECES: readonly (readonly [string, number, number, (put: ResPut, spot: Spot) => void])[] = [
+const PIECES: readonly (readonly [string, number, number, (put: FurniturePut, spot: Spot) => void])[] = [
   ['sofa', 2.25, 0.84, (put, spot) => sofa(put, spot, 2.25, 0.84, 1, 2)],
   ['table', 1.65, 0.95, (put, spot) => table(put, spot, 1.65, 0.95, 0.77, 1)],
   ['chair', 0.44, 0.42, (put, spot) => chair(put, spot, 1, 2)],
