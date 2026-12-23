@@ -21,23 +21,34 @@ const PRECAST = {
   course: 0.87,
   seam: 0.014,
   reveal: 0.052,
+  depth: 0.37,
+  bleed: 0.1536,
   grain: 4.7,
 } as const;
 
-const panelSurface = (precast: boolean) => `
+const STAINED_WALL = `
 vec2 jointUv = vec2(wallAlong, vWallWorld.y - 0.2);
 vec2 jointPixels = max(fwidth(jointUv), vec2(0.0001));
+float narrowDrip = wallNoise(vec2(wallAlong * ${PRECAST.grain}, vWallWorld.y * 0.34));
+float oxidation = smoothstep(0.56, 0.86, narrowDrip * 0.42 + dripBand * 0.58);
+float runoff = oxidation * (0.13 + (1.0 - storyPhase) * 0.26 + 0.14 * uWallWet);
+float panelFade = (1.0 - smoothstep(0.15, 0.7, max(jointPixels.x, jointPixels.y))) * (1.0 - abs(vWallNormal.y));
+vec3 stained = vec3(1.0) - runoff * vec3(0.75, 0.92, 1.0);`;
+
+const PRECAST_PANELS = `
 vec2 pitch = vec2(${PRECAST.course} * (2.0 + step(0.47, fract(dot(street, abs(vWallNormal.xz)) * 0.29))), ${PRECAST.course});
 vec2 joint = (fract(jointUv / pitch + 0.5) - 0.5) * pitch;
 vec2 jointBand = clamp((min(joint + jointPixels * 0.5, vec2(${PRECAST.seam})) - max(joint - jointPixels * 0.5, vec2(-${PRECAST.seam}))) / jointPixels, 0.0, 1.0);
 float panelShade = wallHash(floor(jointUv / pitch));
-float narrowDrip = wallNoise(vec2(wallAlong * ${PRECAST.grain}, vWallWorld.y * 0.34));
-float oxidation = smoothstep(0.56, 0.86, narrowDrip * 0.42 + dripBand * 0.58);
-float bandBleed = (1.0 - smoothstep(0.0, ${PRECAST.reveal}, abs(joint.x))) * 0.24;
-float runoff = oxidation * (0.13 + (1.0 - storyPhase) * 0.26 + 0.14 * uWallWet);
-float panelFade = (1.0 - smoothstep(0.15, 0.7, max(jointPixels.x, jointPixels.y))) * (1.0 - abs(vWallNormal.y));
-float panel = max(jointBand.x, jointBand.y) * ${precast ? 0.37 : 0.54} + bandBleed${precast ? ' * 0.64' : ''};
-diffuseColor.rgb *= mix(vec3(1.0), vec3(0.95 + 0.10 * panelShade - panel) * (vec3(1.0) - runoff * vec3(0.75, 0.92, 1.0)), panelFade);`;
+float bandBleed = (1.0 - smoothstep(0.0, ${PRECAST.reveal}, abs(joint.x))) * ${PRECAST.bleed};
+float panel = max(jointBand.x, jointBand.y) * ${PRECAST.depth} + bandBleed;
+stained *= 0.95 + 0.10 * panelShade - panel;`;
+
+const APPLY_STAIN = '\ndiffuseColor.rgb *= mix(vec3(1.0), stained, panelFade);';
+
+const FINISH_DETAIL = {
+  stucco: '', brick: '', facade: STAINED_WALL + APPLY_STAIN, cast: STAINED_WALL + PRECAST_PANELS + APPLY_STAIN,
+} as const;
 
 const SPLASH = {
   drift: [0.71, 0.47],
@@ -123,7 +134,7 @@ vec3 plasterShift = mix(vec3(0.96, 0.95, 0.94), vec3(1.045, 1.015, 0.97), wallMa
 float dripBand = wallNoise(vec2(wallAlong * 0.92, vWallWorld.y * 0.09) + 47.0);
 float storyPhase = fract((vWallWorld.y - 0.25) / 3.45);
 float ledgeShadow = (1.0 - smoothstep(0.0, 0.16, 1.0 - storyPhase)) * smoothstep(2.4, 4.2, vWallWorld.y);
-${finish === 'facade' || finish === 'cast' ? panelSurface(finish === 'cast') : ''}
+${FINISH_DETAIL[finish]}
 float rainStreak = smoothstep(0.58, 0.88, dripBand) * (1.0 - smoothstep(0.0, 0.68, 1.0 - storyPhase)) * smoothstep(2.2, 4.5, vWallWorld.y);
 float damp = 0.5 + 0.5 * sin(dot(street, vec2(${SPLASH.drift.join(', ')})) + ${SPLASH.rippleGain} * sin(dot(street, vec2(${SPLASH.ripple.join(', ')}))));
 float splash = 1.0 - smoothstep(${SPLASH.edgeStart}, mix(${SPLASH.edgeMin}, ${SPLASH.edgeMax}, damp), vWallWorld.y);
