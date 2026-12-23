@@ -35,6 +35,7 @@ const stepMetres = BUILDING_SUN.metres / inner;
 export const BUILDING_SUN_SHADER = `
 uniform sampler2D uStreetSky;
 uniform vec4 uStreetExtent;
+uniform float uStreetDay;
 uniform sampler2D uBuildingSunPages;
 uniform sampler2D uBuildingSunDepth;
 uniform vec4 uBuildingSunGrid;

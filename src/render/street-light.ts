@@ -9,6 +9,14 @@ const SKY = {
   albedo: 0.62, darkening: 0.95, wall: 0.34, packed: 255, mapHeight: 20,
 } as const;
 
+const SHADE = {
+  occlusion: [0.86, 0.79, 0.67],
+  dayOcclusion: [0.42, 0.42, 0.44],
+  dayBounce: [0.42, 0.35, 0.26],
+} as const;
+
+const glsl = (rgb: readonly number[]): string => `vec3(${rgb.map((value) => value.toFixed(3)).join(', ')})`;
+
 type Mass = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'>;
 
 function* shadeStreets(blocks: readonly Mass[]) {
@@ -73,6 +81,7 @@ export function streetIrradiance(blocks: readonly Mass[]) {
 export const streetLight = {
   uStreetSky: { value: null as THREE.DataTexture | null },
   uStreetExtent: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uStreetDay: { value: 0 },
 };
 
 function install(map: ReturnType<typeof streetIrradiance>) {
@@ -109,7 +118,8 @@ float wallFacing = dot(streetNormal.xz, buildingSunDirection.xz);
 float pavement = clamp(1.0 - streetNormal.y, 0.0, 1.0);
 vec3 warmFacade = vec3(1.74, 1.08, 0.49) * horizon.g * (1.0 - wallFacing);
 vec3 coolFacade = vec3(0.28, 0.35, 0.43) * horizon.b * (1.0 + wallFacing);
-vec3 bouncedSky = vec3(1.0) - occluded * vec3(0.86, 0.79, 0.67);
+vec3 bouncedSky = vec3(1.0) - occluded * mix(${glsl(SHADE.occlusion)}, ${glsl(SHADE.dayOcclusion)}, uStreetDay);
+bouncedSky += ${glsl(SHADE.dayBounce)} * uStreetDay * occluded;
 bouncedSky += (warmFacade + coolFacade + vec3(0.11, 0.075, 0.045) * pavement) * streetFalloff;
 reflectedLight.indirectDiffuse *= bouncedSky * (1.0 - streetContact * 0.18);
 reflectedLight.indirectSpecular *= 1.0 - occluded * (0.16 + 0.28 * roughnessFactor) - streetContact * 0.12;`;

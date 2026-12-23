@@ -37,10 +37,13 @@ export const ROAD = {
 } as const;
 
 export const TAR_SNAKES = {
-  fieldMetres: 3.4,
-  crossScale: 0.7,
-  jagMetres: 0.48,
-  jag: 0.11,
+  seamSpacing: 4.3,
+  driftMetres: 11,
+  drift: 1.1,
+  bendMetres: 1.9,
+  bend: 0.2,
+  jagMetres: 0.35,
+  jag: 0.05,
   patchMetres: 34,
   patch: [0.34, 0.56],
   halfWidth: 0.026,
@@ -71,17 +74,15 @@ const glsl = (value: number): string => (Number.isInteger(value) ? value.toFixed
 export const TAR_SEAL = `
 float tarSeal = 0.0;
 if (uTarSeal > 0.5) {
-vec2 tarPlace = vRoadWorld.xz / ${glsl(TAR_SNAKES.fieldMetres)};
-float tarJag = (roadNoise(vRoadWorld.xz / ${glsl(TAR_SNAKES.jagMetres)} + 5.0) - 0.5) * ${glsl(TAR_SNAKES.jag)};
-float tarLevel = roadNoise(tarPlace) + tarJag;
-float tarSlope = max(length(fwidth(tarLevel)) / max(roadFootprint, 0.0001), 0.0001);
-float tarCross = roadNoise(vec2(tarPlace.y, -tarPlace.x) * ${glsl(TAR_SNAKES.crossScale)} + 29.0) - tarJag;
-float tarCrossSlope = max(length(fwidth(tarCross)) / max(roadFootprint, 0.0001), 0.0001);
-float tarDistance = min(abs(tarLevel - 0.5) / tarSlope, abs(tarCross - 0.5) / tarCrossSlope);
-float tarPatch = smoothstep(${glsl(TAR_SNAKES.patch[0])}, ${glsl(TAR_SNAKES.patch[1])}, roadNoise(vRoadWorld.xz / ${glsl(TAR_SNAKES.patchMetres)} + 77.0));
+float seamShift = (roadNoise(vec2(roadMetres.y / ${glsl(TAR_SNAKES.driftMetres)}, 5.0)) - 0.5) * ${glsl(TAR_SNAKES.drift)}
+  + (roadNoise(vec2(roadMetres.y / ${glsl(TAR_SNAKES.bendMetres)}, 29.0)) - 0.5) * ${glsl(TAR_SNAKES.bend)}
+  + (roadNoise(vRoadWorld.xz / ${glsl(TAR_SNAKES.jagMetres)} + 5.0) - 0.5) * ${glsl(TAR_SNAKES.jag)};
+float seamRun = (roadMetres.x + seamShift) / ${glsl(TAR_SNAKES.seamSpacing)} + 0.5;
+float tarDistance = min(fract(seamRun), 1.0 - fract(seamRun)) * ${glsl(TAR_SNAKES.seamSpacing)};
+float tarPatch = smoothstep(${glsl(TAR_SNAKES.patch[0])}, ${glsl(TAR_SNAKES.patch[1])}, roadNoise(vec2(floor(seamRun + 0.5) * 7.3, roadMetres.y / ${glsl(TAR_SNAKES.patchMetres)}) + 77.0));
 float tarWidth = ${glsl(TAR_SNAKES.halfWidth)} * mix(${glsl(TAR_SNAKES.widthSpread[0])}, ${glsl(TAR_SNAKES.widthSpread[1])}, roadNoise(vRoadWorld.xz / ${glsl(TAR_SNAKES.widthMetres)} + 61.0));
 float tarBand = max(min(tarWidth, tarDistance + roadFootprint * 0.5) - max(-tarWidth, tarDistance - roadFootprint * 0.5), 0.0);
-float tarSnake = min(1.0, tarBand / max(roadFootprint, 0.0001)) * tarPatch;
+float tarSnake = min(1.0, tarBand / max(roadFootprint, 0.0001)) * tarPatch * (1.0 - shoulder);
 float crackRun = roadMetres.y / ${glsl(TAR_SNAKES.crackSpacing)} + (roadNoise(vec2(acrossRoad * ${glsl(TAR_SNAKES.crackWanderAcross)}, roadMetres.y * ${glsl(TAR_SNAKES.crackWanderAlong)}) + ${glsl(TAR_SNAKES.crackWanderSeed)}) - 0.5) * ${glsl(TAR_SNAKES.crackWander)};
 float crackDistance = min(fract(crackRun), 1.0 - fract(crackRun)) * ${glsl(TAR_SNAKES.crackSpacing)};
 float crackKept = step(${glsl(TAR_SNAKES.crackKeep)}, roadHash(vec2(floor(crackRun + 0.5), 3.0))) * (1.0 - shoulder);

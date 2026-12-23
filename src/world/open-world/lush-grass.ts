@@ -31,6 +31,10 @@ export const MEADOW_GROUND = {
   normalScale: 0.56,
   patchMetres: 16,
   closeShare: 0.77,
+  lawn: [1.12, 1.04, 0.5],
+  lawnShare: 0.54,
+  lawnGreen: [0.05, 0.4],
+  lawnLift: 1.12,
 } as const;
 
 const LATIGO = {
@@ -94,7 +98,10 @@ verge *= mix(0.77, 1.09, rootShade);
 verge = mix(verge, vec3(0.24, 0.15, 0.072), worn * 0.65);
 verge *= mix(vec3(1.13, 0.82, 0.68), vec3(0.68, 1.10, 0.90), damp);
 diffuseColor.rgb *= verge * (0.85 + 1.04 * soilPatch.g);
-diffuseColor.rgb = canyonSoil(diffuseColor.rgb, vMapUv * ${ground.tileMetres}, soilPatch.g);`)
+diffuseColor.rgb = canyonSoil(diffuseColor.rgb, vMapUv * ${ground.tileMetres}, soilPatch.g);
+float lawnTone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+float lawnGreen = smoothstep(${ground.lawnGreen.join(', ')}, (diffuseColor.g - diffuseColor.r) / max(diffuseColor.g, 0.001));
+diffuseColor.rgb = mix(diffuseColor.rgb, lawnTone * vec3(${ground.lawn.join(', ')}), lawnGreen * ${ground.lawnShare}) * mix(1.0, ${ground.lawnLift}, lawnGreen);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directSpecular *= 0.19;
 reflectedLight.indirectSpecular *= 0.28;`);

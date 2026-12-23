@@ -6,6 +6,7 @@ import { coastalSunStrength } from './coastal-air.ts';
 import { loadCoastReflectionMap } from './coast-reflections.ts';
 import { createShadowLight, type Sky } from './sky.ts';
 import { skyEnvironment } from './sky-environment.ts';
+import { streetLight } from './street-light.ts';
 
 export const NIGHT = {
   moonDirection: [0.35, 0.5, -0.8],
@@ -50,11 +51,13 @@ const DAY = {
   sunColour: 0xffe6c8,
   sunIntensity: 10.8,
   stormSunIntensity: 1.2,
-  skyColour: 0xaec9ed,
-  skyFill: 0.71,
+  skyColour: 0xc6d3e4,
+  skyFill: 1.05,
   groundBounce: 0xba9780,
-  stormGroundBounce: 0x48494a,
-  stormFill: 0.78,
+  stormGroundBounce: 0x85878a,
+  stormFill: 1.95,
+  sunsetStormFill: 0.78,
+  stormSky: 0xd3d9e0,
   streetShadowHalfExtent: 42,
   streetShadowDistance: 150,
   streetShadowBias: -0.00013,
@@ -226,6 +229,10 @@ export function loadNightPhoto(): Promise<THREE.DataTexture | null> {
   return nightPhoto;
 }
 
+export function daySkyFill(clouds: number, sunset: number): number {
+  return lerp(lerp(DAY.skyFill, DAY.sunsetSkyFill, sunset), lerp(DAY.stormFill, DAY.sunsetStormFill, sunset), clouds * clouds);
+}
+
 export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, initiallyActive = true, lighting: 'circuit' | 'town' = 'circuit'): NightSky {
   const town = lighting === 'town';
   const dark = town ? { ...NIGHT, ...NEON } : NIGHT;
@@ -385,7 +392,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const moonColour = new THREE.Color(dark.moonColour), sunColour = new THREE.Color(DAY.sunColour), sunsetSunColour = new THREE.Color(DAY.sunsetSunColour);
   const dayFog = new THREE.Color(DAY.fog), sunsetFog = new THREE.Color(DAY.sunsetFog), nightFog = new THREE.Color(dark.fogColour), stormFog = new THREE.Color(DAY.stormFog), sunsetStormFog = new THREE.Color(DAY.sunsetStormFog);
   const dayFill = new THREE.Color(DAY.skyColour), sunsetFill = new THREE.Color(DAY.sunsetSkyColour), nightFill = new THREE.Color(dark.skyFillColour);
-  const dayBounce = new THREE.Color(DAY.groundBounce), sunsetBounce = new THREE.Color(DAY.sunsetGroundBounce), stormBounce = new THREE.Color(DAY.stormGroundBounce);
+  const dayBounce = new THREE.Color(DAY.groundBounce), sunsetBounce = new THREE.Color(DAY.sunsetGroundBounce), stormBounce = new THREE.Color(DAY.stormGroundBounce), stormSky = new THREE.Color(DAY.stormSky);
   const nightBounce = new THREE.Color(dark.groundFillColour), daylightBounce = new THREE.Color();
   const activeSunColour = new THREE.Color(), activeSkyFill = new THREE.Color(), activeFog = new THREE.Color(), activeStormFog = new THREE.Color();
   let exposure: number = dark.exposure;
@@ -407,6 +414,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       uniforms.uTwilight.value = Math.max(state.dusk, s);
       uniforms.uSunset.value = s;
       probeDay = state.day;
+      streetLight.uStreetDay.value = state.day;
       probeClouds = state.clouds;
       probeSunset = chosen;
       applyEnvironment();
@@ -416,9 +424,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       activeSunColour.copy(sunColour).lerp(sunsetSunColour, s);
       moon.light.color.copy(moonColour).lerp(activeSunColour, state.day);
       moon.light.shadow.radius = lerp(...DAY.streetShadowRadius, state.clouds * state.clouds);
-      const clearFill = lerp(DAY.skyFill, DAY.sunsetSkyFill, s);
-      fill.intensity = lerp(dark.skyFill, lerp(clearFill, DAY.stormFill, state.clouds * state.clouds), state.day);
-      activeSkyFill.copy(dayFill).lerp(sunsetFill, s);
+      fill.intensity = lerp(dark.skyFill, daySkyFill(state.clouds, s), state.day);
+      activeSkyFill.copy(dayFill).lerp(stormSky, state.clouds * state.clouds).lerp(sunsetFill, s);
       fill.color.copy(nightFill).lerp(activeSkyFill, state.day);
       daylightBounce.copy(dayBounce).lerp(sunsetBounce, s).lerp(stormBounce, state.clouds);
       fill.groundColor.copy(nightBounce).lerp(daylightBounce, state.day);
