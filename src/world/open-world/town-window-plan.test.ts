@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { glazedShare, upperRibbon, windowPlan } from './town-window-plan.ts';
+import { glazedShare, upperRibbon, WINDOW_PLAN, windowPlan } from './town-window-plan.ts';
 
 test('clerestories stay inside empty upper office bays and preserve occupied or short runs', () => {
   const existing = (_floor: number, col: number) => col === 0 || col === 4;
@@ -20,6 +20,10 @@ test('clerestories stay inside empty upper office bays and preserve occupied or 
   for (const kind of ['house', 'plain', 'shopfront'] as const) {
     assert.equal(upperRibbon(kind, () => false, 2, 1, 4, 3, 4), null);
   }
+});
+
+test('a long shop side wall is never left with a single column of windows', () => {
+  for (let i = 0; i < 200; i++) assert.ok(glazedShare(windowPlan('shopfront', 'side', 3, WINDOW_PLAN.longestBlankShopSide + 1, i / 200), 3, WINDOW_PLAN.longestBlankShopSide + 1) > 0.25, `seed ${i}`);
 });
 
 test('walls above the shops carry more window than blank brick', () => {

@@ -37,12 +37,16 @@ import {
   type VitrineGlassRegistry,
 } from './town-commercial-shell.ts';
 import { balconyProps, windowRoom } from './town-rooms.ts';
-import { WAREHOUSE_FRONT, warehouseFront } from './warehouse-front.ts';
+import { WAREHOUSE_FRONT, warehouseFlank, warehouseFront } from './warehouse-front.ts';
 import { upperRibbon, windowPlan, windowSurround, WINDOW_PLAN, WINDOW_REVEAL } from './town-window-plan.ts';
 
 export const BUILDINGS = {
   refreshMetres: 19,
   windowShare: 0.65,
+  plannedWallHeight: 6.5,
+  muralMargin: 0.45,
+  muralCentre: 2.55,
+  lowWall: { every: 8.5, size: [2.6, 0.95], at: 0.69 },
   balconyDepths: [1.35, 1.76, 2.11],
   balconySection: [0.12, 0.37, 0.68],
   balconyPaint: [0x807c6d, 0x505762, 0x7d5d46],
@@ -175,12 +179,15 @@ export function facade(
     }
     return best ? { u: best.u, width: best.width } : null;
   };
-  const muralBay = pickMuralBay();
+  const muralSpot = pickMuralBay();
+  const muralTop = muralSpot ? BUILDINGS.muralCentre + muralSpot.width / 4.8 : 0;
+  const crowdsCentre = muralSpot !== null && Math.abs(muralSpot.u) < (muralSpot.width + span * 0.18) / 2 + 0.3 && appliedHeight * 0.53 - 0.62 < muralTop;
+  const muralBay = kind === 'shop' && crowdsCentre ? null : muralSpot;
   const placeMural = (): void => {
     if (!muralBay) return;
     const mw = muralBay.width;
     const mh = mw / 2.4;
-    add('mural', muralBay.u, 2.55, BUILDINGS.graffitiOutset, [mw, mh, 1], 0xffffff);
+    add('mural', muralBay.u, BUILDINGS.muralCentre, BUILDINGS.graffitiOutset, [mw, mh, 1], 0xffffff);
     const sconceOffset = mw / 2 + 0.36;
     for (const su of [muralBay.u - sconceOffset, muralBay.u + sconceOffset]) {
       addNear('metal', su, 3.68, 0.18, [0.06, 0.06, 0.36], rail);
@@ -208,6 +215,7 @@ export function facade(
   if (kind === 'warehouse') {
     placeMural();
     add('metal', 0, appliedHeight * WAREHOUSE_FRONT.belt, 0.09, [span, 0.24, 0.23], fascia);
+    if (!front) warehouseFlank(add, span, appliedHeight, form);
     if (front) warehouseFront(add, addNear, span, appliedHeight, form, lit(), openings ?? []);
     for (const [i, { u, width: wide }] of (front ? loadingBays(span, form) : []).entries()) {
       const dock = BUILDINGS.dock, high = dock.crown - dock.foot;
@@ -256,12 +264,22 @@ export function facade(
     }
     return fittings.finish();
   }
-  if (!front && !units && (kind === 'shop' || kind === 'house')) {
+  if (!front && !units && kind === 'shop' && appliedHeight < BUILDINGS.plannedWallHeight) {
+    const { every, size: [width, height], at } = BUILDINGS.lowWall, count = Math.max(1, Math.round(span / every)), y = appliedHeight * at;
+    placeMural();
+    for (let i = 0; i < count; i++) {
+      const u = ((i + 0.5) / count - 0.5) * span;
+      if (muralBay && Math.abs(u - muralBay.u) < (muralBay.width + width) / 2 + BUILDINGS.muralMargin) continue;
+      add('glass', u, y, 0.05, [width, height, 0.08], BUILDINGS.darkGlass[(i + form) % BUILDINGS.darkGlass.length] ?? BUILDINGS.windowDark);
+      add('wall', u, y - height / 2, 0.14, [width + 0.26, 0.14, 0.28], stone);
+      for (const piece of windowSurround('shopfront', width, height)) addNear('wall', u + piece.u, y + piece.y, piece.outset, piece.size, revealTint);
+      addNear('metal', u, y, 0.12, [0.06, height, 0.08], rail);
+    }
+    return fittings.finish();
+  }
+  if (!front && !units && kind === 'house') {
     const windowY = appliedHeight * 0.53;
-    const windowOverlapsMural = muralBay !== null
-      && Math.abs(muralBay.u) < (muralBay.width + span * 0.18) / 2 + 0.3
-      && windowY - 0.62 < 2.55 + muralBay.width / 4.8;
-    if (muralBay && !windowOverlapsMural) placeMural();
+    if (!crowdsCentre) placeMural();
     add('glass', 0, windowY, 0.05, [span * 0.18, 1.18, 0.08], BUILDINGS.windowDark);
     return fittings.finish();
   }
@@ -274,7 +292,9 @@ export function facade(
   const { bays, floors, bay, floorHeight, bayCentre } = facadeWindowGrid(span, appliedHeight, character, form);
   const entryColumn = Math.floor(bays / 2);
   const glazed = windowPlan(character, face, floors, bays, (tone * 7919 + Math.abs(yaw) * 0.618) % 1);
-  if (muralBay && !Array.from({ length: bays }, (_, c) => c).some((c) => (glazed(0, c) || (floorHeight < 3.6 && glazed(1, c))) && Math.abs(bayCentre(c) - muralBay.u) < muralBay.width / 2 + bay * 0.5 + 0.5)) {
+  const keepsMural = muralBay !== null && kind === 'shop';
+  if (keepsMural) placeMural();
+  else if (muralBay && !Array.from({ length: bays }, (_, c) => c).some((c) => (glazed(0, c) || (floorHeight < 3.6 && glazed(1, c))) && Math.abs(bayCentre(c) - muralBay.u) < muralBay.width / 2 + bay * 0.5 + 0.5)) {
     placeMural();
   }
   for (let floor = 0; floor < floors; floor++) {
@@ -299,6 +319,8 @@ export function facade(
       );
       const { width: w, height: h } = opening;
       const y = base + opening.y;
+      if (keepsMural && muralBay && Math.abs(u - muralBay.u) < (muralBay.width + w) / 2 + BUILDINGS.muralMargin
+        && y - h / 2 < muralTop + BUILDINGS.muralMargin) continue;
       const doorway = front && floor === 0 && column === entryColumn && (home !== null || retail || kind === 'office' || hasCarvedLobby(world, block));
       const shopLit = occupancy < BUILDINGS.retailLightShare;
       if (doorway) {

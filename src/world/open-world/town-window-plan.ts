@@ -8,6 +8,7 @@ export const WINDOW_PLAN = {
   houseDropout: 0.08,
   curtainSideShare: 0.3,
   blankSideShare: 0.12,
+  longestBlankShopSide: 8,
   sideDropout: 0.1,
   rearDropout: 0.42,
   punchedWidth: 0.44,
@@ -26,15 +27,17 @@ export function windowPlan(character: FacadeCharacter, face: FacadeFace, floors:
   };
   if (face === 'side') {
     if (character === 'curtain' && random() < WINDOW_PLAN.curtainSideShare) return fill(() => true);
-    if (random() < WINDOW_PLAN.blankSideShare) {
+    if (random() < WINDOW_PLAN.blankSideShare && (character !== 'shopfront' || bays <= WINDOW_PLAN.longestBlankShopSide)) {
       const stair = random() < 0.5 ? 0 : bays - 1;
       return fill((floor, column) => column === stair && floor > 0);
     }
     const offset = Math.floor(random() * 2);
     return fill((floor, column) => (column + offset) % 2 === 0 && random() >= WINDOW_PLAN.sideDropout);
   }
-  if (face === 'rear') return fill((floor) => floor > 0 && random() >= WINDOW_PLAN.rearDropout);
+  if (face === 'rear' && character !== 'shopfront') return fill((floor) => floor > 0 && random() >= WINDOW_PLAN.rearDropout);
   const pierOffset = Math.floor(random() * WINDOW_PLAN.pierEvery);
+  if (face === 'rear') return fill((floor, column) => floor > 0
+    && (column + pierOffset) % WINDOW_PLAN.pierEvery !== WINDOW_PLAN.pierEvery - 1 && random() >= WINDOW_PLAN.shopUpperDropout);
   switch (character) {
     case 'curtain': return fill(() => true);
     case 'punched': return fill((floor, column) => floor === 0

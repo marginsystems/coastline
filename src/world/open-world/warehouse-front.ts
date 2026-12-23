@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { buildingFrontage, isProceduralBuilding, loadingBays } from '../../../sim/world/building-facade.ts';
+import { buildingFrontage, FACADE, isProceduralBuilding, loadingBays } from '../../../sim/world/building-facade.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import type { AddPart } from './town-architecture.ts';
 
 export const WAREHOUSE_FRONT = {
   belt: 0.61,
+  flank: { share: 0.62, every: 2, conduit: -0.42, clear: 0.5 },
   strip: { at: 0.73, height: 0.9 },
   rib: { width: 0.52, reach: 0.16, foot: 0.72, overDoor: 2.62, clearTop: 0.3, edge: 0.4 },
   window: { floor: 4.95, clearBelt: 0.5, tallest: 2.6, share: 0.94, column: 1.25, rows: 3, bar: 0.05, frame: 0.12, glass: 0.06, face: 0.13, sill: 0.16 },
@@ -57,7 +58,7 @@ export function ribFoot(u: number, openings: readonly Opening[]): number {
 }
 
 export function warehouseFront(add: AddPart, near: AddPart, span: number, height: number, form: number, lit: number, openings: readonly Opening[]): void {
-  const { rib, window, lamp, glassTints, frameTint, ribTint, lampTint, bulbTint } = WAREHOUSE_FRONT;
+  const { rib, lamp, ribTint, lampTint, bulbTint } = WAREHOUSE_FRONT;
   const top = height - rib.clearTop;
   for (const u of ribPositions(span, form)) {
     const foot = ribFoot(u, openings);
@@ -67,24 +68,36 @@ export function warehouseFront(add: AddPart, near: AddPart, span: number, height
     near('lit', u, lamp.y - lamp.shade[1] / 2 - lamp.bulb[1] / 2, rib.reach + lamp.arm, lamp.bulb, bulbTint);
   }
   nameBoard(add, span, height, WAREHOUSE_SIGN.board.tints[form % WAREHOUSE_SIGN.board.tints.length] ?? WAREHOUSE_SIGN.board.tints[0]);
-  const opening = factoryWindow(height);
+  loadingBays(span, form).forEach((bay, i) => factoryPanes(add, bay.u, bay.width * WAREHOUSE_FRONT.window.share, height, i + form, (i + form) % 3 === 0 ? lit : null));
+}
+
+export function flankWindows(span: number): readonly { readonly u: number; readonly width: number }[] {
+  const { share, every, conduit, clear } = WAREHOUSE_FRONT.flank;
+  const panels = Math.max(2, Math.round(span / FACADE.warehousePier.interval)), panel = span / panels, width = panel * share;
+  return Array.from({ length: panels }, (_, i) => ({ u: ((i + 0.5) / panels - 0.5) * span, width }))
+    .filter(({ u }, i) => i % every === 0 && Math.abs(u - conduit * span) > width / 2 + clear);
+}
+
+export function warehouseFlank(add: AddPart, span: number, height: number, form: number): void {
+  flankWindows(span).forEach(({ u, width }, i) => factoryPanes(add, u, width, height, i + form, null));
+}
+
+function factoryPanes(add: AddPart, u: number, width: number, height: number, variant: number, lit: number | null): void {
+  const { window, glassTints, frameTint, ribTint } = WAREHOUSE_FRONT, opening = factoryWindow(height);
   if (!opening) return;
-  for (const [i, bay] of loadingBays(span, form).entries()) {
-    const width = bay.width * window.share, { y } = opening, tall = opening.height;
-    const warm = (i + form) % 3 === 0;
-    add(warm ? 'lit' : 'glass', bay.u, y, window.glass, [width, tall, 0.06], warm ? lit : glassTints[(i + form) % glassTints.length] ?? glassTints[0]);
-    for (const side of [-1, 1]) {
-      add('metal', bay.u + side * width / 2, y, window.face, [window.frame, tall + window.frame, 0.12], frameTint);
-      add('metal', bay.u, y + side * tall / 2, window.face, [width + window.frame, window.frame, 0.12], frameTint);
-    }
-    add('wall', bay.u, y - tall / 2 - window.sill, 0.15, [width + 0.4, window.sill, 0.3], ribTint);
-    const columns = Math.max(3, Math.round(width / window.column));
-    for (let column = 1; column < columns; column++) {
-      add('metal', bay.u + (column / columns - 0.5) * width, y, window.face, [window.bar, tall, 0.05], frameTint);
-    }
-    for (let row = 1; row < window.rows; row++) {
-      add('metal', bay.u, y + (row / window.rows - 0.5) * tall, window.face, [width, window.bar, 0.05], frameTint);
-    }
+  const { y } = opening, tall = opening.height;
+  add(lit === null ? 'glass' : 'lit', u, y, window.glass, [width, tall, 0.06], lit ?? glassTints[variant % glassTints.length] ?? glassTints[0]);
+  for (const side of [-1, 1]) {
+    add('metal', u + side * width / 2, y, window.face, [window.frame, tall + window.frame, 0.12], frameTint);
+    add('metal', u, y + side * tall / 2, window.face, [width + window.frame, window.frame, 0.12], frameTint);
+  }
+  add('wall', u, y - tall / 2 - window.sill, 0.15, [width + 0.4, window.sill, 0.3], ribTint);
+  const columns = Math.max(3, Math.round(width / window.column));
+  for (let column = 1; column < columns; column++) {
+    add('metal', u + (column / columns - 0.5) * width, y, window.face, [window.bar, tall, 0.05], frameTint);
+  }
+  for (let row = 1; row < window.rows; row++) {
+    add('metal', u, y + (row / window.rows - 0.5) * tall, window.face, [width, window.bar, 0.05], frameTint);
   }
 }
 
