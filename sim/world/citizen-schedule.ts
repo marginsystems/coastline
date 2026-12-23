@@ -11,6 +11,7 @@ import { sampleStrollLoop } from './citizen-parking.ts';
 import type { CitizenPhaseKind, CitizenProfile, CitizenRegistry, VirtualCitizenState } from './citizens.ts';
 import { sampleRoutePose } from './citizens.ts';
 import { spotNear } from './gps.ts';
+import { evaluateOuting } from './townsfolk.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
 import { pushOutOfBlocks, type World } from './world.ts';
 
@@ -436,6 +437,8 @@ export function evaluateCitizenState(
       doorId: null, progress: 0, activityLabel: 'At home',
     };
   }
+
+  if (citizen.outing) return evaluateOuting(citizen, citizen.outing, totalMinutes, sampleStrollLoop);
 
   const time = decomposeWorldTime(totalMinutes);
   const m = time.minuteOfDay;

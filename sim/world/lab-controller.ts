@@ -121,8 +121,9 @@ export function createController(memory: ControllerMemory, rewards: ReturnType<t
     const adjustments = rewards.act(a, route, obs, plan, x[0] ?? 0, dt, learning);
     const steer = clamp((output[0] ?? 0) + (adjustments[0] ?? 0), -1, 1) * D.maxSteer;
     const gas = clamp((output[1] ?? 0) + (adjustments[1] ?? 0), 0, 1);
-    const predicted = clamp((output[2] ?? 0) + (adjustments[2] ?? 0), 0, 1);
-    const pedal = predicted >= NET.brakeThreshold ? predicted : 0;
+    const intended = output[2] ?? 0;
+    const adjusted = clamp(intended + (adjustments[2] ?? 0), 0, 1);
+    const pedal = Math.min(intended, adjusted) >= NET.brakeThreshold ? adjusted : 0;
     const brake = stop ? 1 : Math.max(pedal, plan.cmd.brake);
     const throttle = brake ? 0 : Math.min(gas, plan.paceLimit / max);
     const cmd = { gear, steer, throttle, brake };

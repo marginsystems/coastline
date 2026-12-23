@@ -278,6 +278,7 @@ function stepActiveAgent(
     agent.walking = false;
   }
 
+  if (agent.profile.outing) return;
   const fresh = evaluateCitizen(sim.registry, agent.id, totalMinutes, memory);
   if (fresh.phase !== agent.phase && arrivalOf(fresh.phase) !== agent.phase) {
     const prevPhase = agent.phase;
@@ -506,15 +507,15 @@ export function encodeCitizenSnapshots(
   radius: number = CITIZEN_SIM.despawnRadius,
 ): EncodedCitizenTuple[] {
   const r2 = radius * radius;
-  const near: { readonly agent: MaterializedCitizen; readonly distSq: number }[] = [];
+  const near: { readonly agent: MaterializedCitizen; readonly rank: number }[] = [];
   for (const agent of sim.active.values()) {
     const dx = agent.x - observerX;
     const dz = agent.z - observerZ;
     const distSq = dx * dx + dz * dz;
     if (distSq > r2) continue;
-    near.push({ agent, distSq });
+    near.push({ agent, rank: agent.inVehicle ? distSq : distSq * CITIZEN_SYNC.footWeight });
   }
-  near.sort((a, b) => a.distSq - b.distSq);
+  near.sort((a, b) => a.rank - b.rank);
   const limit = Math.min(near.length, CITIZEN_SYNC.maxSnapCount);
   const out: EncodedCitizenTuple[] = [];
   for (let i = 0; i < limit; i++) {

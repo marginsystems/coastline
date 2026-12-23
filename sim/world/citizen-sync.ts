@@ -3,6 +3,7 @@ import type { CitizenPhaseKind } from './citizens.ts';
 
 export const CITIZEN_SYNC = {
   maxSnapCount: 160,
+  footWeight: 1.7,
 } as const;
 
 export const PHASE_CODES: readonly CitizenPhaseKind[] = [

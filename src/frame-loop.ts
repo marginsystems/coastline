@@ -71,6 +71,7 @@ import type { WorldSync } from './world-sync.ts';
 import { updateActorRigs, updateParkedFleet } from './world/actor-rigs-frame.ts';
 import { modeForVehicleDoor } from './world/car-door.ts';
 import { isPromotableVehicleKind, type HeroCarManager } from './world/hero-car-manager.ts';
+import { EJECTED_WALKER_KEY } from './world/open-world/coastal-people.ts';
 import { emergencyView } from './world/open-world/emergency.ts';
 import type { FleetCar, FleetView } from './world/open-world/fleet-view.ts';
 import type { FootHitCandidate } from './world/open-world/town-activity.ts';
@@ -545,7 +546,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         if (m.kind !== 'entering-vehicle' || m.phase !== 'eject' || !m.occupant || m.occupant.committed || m.occupant.kind === 'cop') continue;
         const occ = m.occupant;
         const v = sim.street.fleet.find((cand) => cand.id === m.vehicleId);
-        const key = Math.min(1023, openWorld.visitorKeyOffset + 960 + ejectSlot++);
+        const key = EJECTED_WALKER_KEY + ejectSlot++;
         const { seed, look } = (occ.kind === 'citizen' ? livingCity.identify(occ.sourceId) : null) ?? { seed: occ.seed, look: undefined };
         if (occ.progress <= 0.05 && v) {
           offer({ x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, stride: 0, walking: false, waiting: false, look }, seed, 'driver', key);

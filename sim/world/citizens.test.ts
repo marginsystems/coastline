@@ -8,10 +8,11 @@ import { buildWorld, pushOutOfBlocks } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const registry = buildCitizenWorld(world);
+const residents = registry.citizens.slice(0, registry.residents);
 
 test('buildCitizenWorld populates exact 1-to-1 889 Malibu residences with real homes, jobs, parking, and routes', () => {
-  assert.equal(registry.citizens.length, world.houseLots.length);
-  assert.equal(registry.citizens.length, 889);
+  assert.equal(registry.residents, world.houseLots.length);
+  assert.equal(registry.residents, 889);
   assert.ok(registry.routes.length > 20);
   assert.ok(registry.parkingStalls.length > 800);
   const sample = registry.citizens[0];
@@ -22,14 +23,14 @@ test('buildCitizenWorld populates exact 1-to-1 889 Malibu residences with real h
   const stroller = registry.citizens.find((c) => c.schedule.hasWeekendTrip);
   assert.ok(stroller && stroller.leisureLoop.totalLength > 30);
 
-  const weekdayOffCount = registry.citizens.filter((c) => !isWorkDay(c.schedule, 0) || !isWorkDay(c.schedule, 2)).length;
+  const weekdayOffCount = residents.filter((c) => !isWorkDay(c.schedule, 0) || !isWorkDay(c.schedule, 2)).length;
   assert.ok(weekdayOffCount >= 80, `expected rotating weekday days off, got ${weekdayOffCount}`);
   const hospitalStaff = registry.citizens.filter((c) => c.workRole === 'doctor' || c.workRole === 'nurse');
   assert.equal(hospitalStaff.length, world.hospitals.size * 3);
 
   const uniqueStalls = new Set<number>();
   let expectedAssigned = 0;
-  for (const c of registry.citizens) {
+  for (const c of residents) {
     uniqueStalls.add(c.workPark.id);
     expectedAssigned++;
     if (c.schedule.hasWeekendTrip) {

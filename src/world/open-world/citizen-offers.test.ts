@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCitizenWorld } from '../../../sim/world/citizens.ts';
+import { EJECTED_WALKER_KEY } from './coastal-people.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { CITIZEN_REACH, createCitizenOffers, type OfferedCitizen } from './citizen-offers.ts';
@@ -45,6 +46,7 @@ test('a citizen looks the same on foot, at the wheel and after losing the car', 
   assert.deepEqual(offers.identify(3), { seed: registry.citizens[3]?.seed, look: offers.looks[3] });
   assert.equal(offers.identify(-1), null);
   assert.equal(loser.key, 10 + registry.citizens.length);
+  assert.ok(loser.key < EJECTED_WALKER_KEY - registry.citizens.length);
 });
 
 test('a fallen walker lies where they fell and the next citizen stands clean', () => {

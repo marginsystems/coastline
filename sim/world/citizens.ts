@@ -27,6 +27,7 @@ import { buildGraph, findRoute, spotNear } from './gps.ts';
 import type { GardenPad, HouseLot } from './neighborhoods.ts';
 import { townCrossings } from './town.ts';
 import { openGround } from './citizen-route.ts';
+import { planTownsfolkWalks, townsfolkProfile, type TownsfolkOuting } from './townsfolk.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
 
@@ -134,6 +135,7 @@ export interface CitizenProfile {
   readonly commuteDurationMin: number;
   readonly weekendRouteId: number | null;
   readonly weekendDurationMin: number;
+  readonly outing?: TownsfolkOuting;
 }
 
 export type CitizenPhaseKind =
@@ -190,6 +192,7 @@ export interface ObserverPoint {
 
 export interface CitizenRegistry {
   readonly citizens: readonly CitizenProfile[];
+  readonly residents: number;
   readonly routes: readonly RoutePolyline[];
   readonly parkingStalls: readonly ParkingStall[];
   readonly homePrimaryByLot: ReadonlyMap<number, number>;
@@ -626,8 +629,17 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     }
   }
 
+  const residents = citizens.length;
+  for (const loop of planTownsfolkWalks(world)) {
+    const id = citizens.length;
+    const name = `${rng.pick(FIRST_NAMES) ?? 'Maya'} ${rng.pick(LAST_NAMES) ?? 'Vega'}`;
+    citizens.push(townsfolkProfile(id, name, (seed + id * 7919) >>> 0, loop, rng));
+    for (const { x, z } of loop.waypoints) pushCell(workCells, citizenCellKey(x, z), id);
+  }
+
   return {
     citizens,
+    residents,
     routes,
     parkingStalls: parkingIndex.stalls,
     homePrimaryByLot,

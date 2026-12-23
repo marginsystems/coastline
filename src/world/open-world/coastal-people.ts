@@ -3,6 +3,8 @@ import type { CitizenAccessory, CitizenLook } from './citizen-looks.ts';
 import type { CivilianStyle } from './civilian.ts';
 import type { PedestrianFallState } from './pedestrian-ragdoll.ts';
 
+export const EJECTED_WALKER_KEY = 1_000_000;
+
 export interface CoastalPose {
   x: number;
   y: number;

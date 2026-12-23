@@ -15,7 +15,7 @@ test('citizen shifts cover early, standard, and late schedules while keeping day
   let late = 0;
   let withLunch = 0;
   let withEvening = 0;
-  for (const citizen of registry.citizens) {
+  for (const citizen of registry.citizens.slice(0, registry.residents)) {
     const s = citizen.schedule;
     assert.ok(s.wakeMin < s.departMin, `wake < depart for ${citizen.id}`);
     assert.ok(s.departMin + citizen.commuteDurationMin < s.workEndMin, `arrive < workEnd for ${citizen.id}`);
@@ -30,7 +30,7 @@ test('citizen shifts cover early, standard, and late schedules while keeping day
   assert.ok(early > 50, `expected early shift citizens, got ${early}`);
   assert.ok(standard > 200, `expected standard shift citizens, got ${standard}`);
   assert.ok(late > 50, `expected late shift citizens, got ${late}`);
-  assert.ok(withLunch > registry.citizens.length * 0.7, 'expected most workers to take a lunch break');
+  assert.ok(withLunch > registry.residents * 0.7, 'expected most workers to take a lunch break');
   assert.ok(withEvening >= 20, `expected evening leisure commuters, got ${withEvening}`);
 });
 

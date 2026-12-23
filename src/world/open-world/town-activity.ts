@@ -120,7 +120,7 @@ export function buildTownActivity(
     group.add(mesh);
   }
   const impacts = createPedestrianImpact();
-  const visitorPaces = new Float32Array(visitorSlotCapacity);
+  const visitorPaces = new Map<number, number>();
   const trafficHp = new Float32Array(cars.length).fill(140);
   const trafficViews = cars.map((car) => ({ ambulance: car.ambulance, x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
   let previousDraw: number | null = null;
@@ -163,8 +163,8 @@ export function buildTownActivity(
       impacts.begin(seconds);
       dogs.begin(camera);
       visitors?.((person, seed, style, key) => {
-        const visitorPace = damp(visitorPaces[key] ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
-        visitorPaces[key] = visitorPace;
+        const visitorPace = damp(visitorPaces.get(key) ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
+        visitorPaces.set(key, visitorPace);
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
         const baseReaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
         const reaction = person.flinch ? Math.max(baseReaction ?? 0, person.flinch) : baseReaction;
@@ -178,7 +178,7 @@ export function buildTownActivity(
         person.fall = body && body.down > 0
           ? { vx: body.vx, vy: body.vy ?? 0, vz: body.vz, spin: (key & 1) === 0 ? 2.4 : -2.4, down: body.down, duration: body.fallDuration ?? TOWN.fallSeconds, groundY: body.groundY ?? 0 }
           : undefined;
-        const reaction = body ? impacts.observe(visitorSlotCapacity + key, person, false, body) : undefined;
+        const reaction = body ? impacts.observe(-1 - key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish((contact) => dogs.finish(seconds, contact));

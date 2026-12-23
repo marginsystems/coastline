@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCitizenSim, createCitizenSimFromRegistry, stepCitizens } from './citizen-sim.ts';
+import { CITIZEN_OBS_SIZE } from './citizen-sensors.ts';
 import { createDrivingLab, readLabMemory } from './driving-lab.ts';
 import { buildWorld } from './world.ts';
 import { MALIBU } from './malibu.ts';
@@ -182,6 +183,50 @@ test('trained controls reduce mean absolute teacher error on a separate frozen M
   assert.ok(count > 100);
   console.log({ count, cold: cold / count, warm: warm / count });
   assert.ok(warm < cold);
+});
+
+test('a learned taste for braking never makes a car brake that did not mean to', () => {
+  const memory = createDrivingLab().memory, brakeBias = 20;
+  memory.rewards.actor[brakeBias] = 2;
+  const { lab, advance } = setup(createDrivingLab(readLabMemory(JSON.stringify(memory))));
+  const plain = createDrivingLab();
+  lab.freeze(true);
+  const drive = lab.controller.drive;
+  let rolling = 0, dragging = 0;
+  lab.controller.drive = (driver, route, obs, plan, speed, dt) => {
+    const cmd = drive(driver, route, obs, plan, speed, dt, false);
+    if (plain.controller.drive(driver, route, obs, plan, speed, dt, false).brake === 0) {
+      rolling++;
+      if (cmd.brake > 0) dragging++;
+    }
+    return cmd;
+  };
+  advance(5);
+  assert.ok(rolling > 500, `${rolling} rolling steps`);
+  assert.equal(dragging, 0);
+});
+
+test('a learned dislike of braking brakes properly or not at all', () => {
+  const brakeBias = 20, faintest = 0.14, inputs = CITIZEN_OBS_SIZE + 6, hidden = 12, context = 5;
+  const eager = createDrivingLab().memory;
+  eager.controller.weights[inputs * hidden + (inputs + hidden) * 2 + context] = 1;
+  const plain = createDrivingLab(readLabMemory(JSON.stringify(eager)));
+  eager.rewards.actor[brakeBias] = -2;
+  const { lab, advance } = setup(createDrivingLab(readLabMemory(JSON.stringify(eager))));
+  lab.freeze(true);
+  const drive = lab.controller.drive;
+  let braking = 0, faint = 0;
+  lab.controller.drive = (driver, route, obs, plan, speed, dt) => {
+    const cmd = drive(driver, route, obs, plan, speed, dt, false);
+    if (plan.cmd.brake === 0 && plain.controller.drive(driver, route, obs, plan, speed, dt, false).brake > 0) {
+      braking++;
+      if (cmd.brake > 0 && cmd.brake < faintest) faint++;
+    }
+    return cmd;
+  };
+  advance(3);
+  assert.ok(braking > 300, `${braking} braking steps`);
+  assert.equal(faint, 0);
 });
 
 test('reward feedback changes the actor independently of imitation and charges an impact only once', () => {
