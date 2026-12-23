@@ -6,6 +6,7 @@ import type { DoorSide, PlayerState } from '../../sim/player.ts';
 import type { VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import { clipDriverDoorGeometry } from './door-clip.ts';
 import type { DoorPanelBounds } from './open-world/fleet-doors.ts';
+import { yieldFrame } from '../boot-progress.ts';
 
 interface DoorGeometry {
   readonly hingeX: number;
@@ -247,4 +248,13 @@ export function createDoorMotion(
       pivot.rotation.y = side * angle;
     },
   };
+}
+
+export async function createDoorMotions(
+  chassis: THREE.Object3D,
+  wheels?: readonly { readonly x: number; readonly z: number; readonly rear: boolean }[],
+) {
+  const driver = createDoorMotion(chassis, 1, wheels);
+  await yieldFrame();
+  return [driver, createDoorMotion(chassis, -1, wheels)].filter((door) => door !== null);
 }

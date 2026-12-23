@@ -3,6 +3,7 @@ import { IDLE_INPUT, type CarState } from '../sim/car.ts';
 import { isPlayerVehicleId, isSpecialVehicleId, PLAYER_VEHICLES, type SpecialVehicleId } from '../sim/vehicle-catalog.ts';
 import type { Chassis } from '../sim/chassis.ts';
 import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
+import { yieldFrame } from './boot-progress.ts';
 import type { OfferExhaust } from './fx/near-exhaust.ts';
 import type { RemoteActorView } from './net-session.ts';
 import { paintById, type CarVisual } from './world/car-model.ts';
@@ -45,6 +46,7 @@ export const REMOTE_VEHICLE_MODELS: Readonly<Record<VehicleKind, RemoteVehicleMo
 export interface RemoteVehicleFleetDeps {
   readonly scene: Pick<THREE.Scene, 'add'>;
   readonly onPrepareRoot?: (group: THREE.Group) => void;
+  readonly compile?: (group: THREE.Group) => Promise<void>;
   readonly loadFleet?: (url: string, capacity: number, options?: FleetViewOptions) => Promise<FleetView>;
   readonly makeSpecialVisual?: (kind: SpecialVehicleId) => CarVisual;
   readonly nowMs?: () => number;
@@ -90,8 +92,13 @@ export interface RemoteVehicleFleet {
   dispose(): void;
 }
 
+async function loadFleetNextFrame(url: string, capacity: number, options?: FleetViewOptions): Promise<FleetView> {
+  await yieldFrame();
+  return loadFleetView(url, capacity, options);
+}
+
 export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVehicleFleet {
-  const loadFleet = deps.loadFleet ?? loadFleetView;
+  const loadFleet = deps.loadFleet ?? loadFleetNextFrame;
   const customSpecialVisual = deps.makeSpecialVisual;
   const nowMs = deps.nowMs ?? Date.now;
   let specialFactoryLoading = false;
@@ -121,10 +128,11 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
     if (prevFail !== undefined && nowMs() - prevFail < REMOTE_VEHICLE_FLEET.retryCooldownMs) return;
     pending.add(kind);
     const spec = REMOTE_VEHICLE_MODELS[kind];
-    void loadFleet(spec.url, REMOTE_VEHICLE_FLEET.capacity, { lightbar: spec.lightbar }).then((fleet) => {
+    void loadFleet(spec.url, REMOTE_VEHICLE_FLEET.capacity, { lightbar: spec.lightbar }).then(async (fleet) => {
+      deps.onPrepareRoot?.(fleet.group);
+      await deps.compile?.(fleet.group).catch((error: unknown) => console.error(error));
       pending.delete(kind);
       failedAt.delete(kind);
-      deps.onPrepareRoot?.(fleet.group);
       deps.scene.add(fleet.group);
       if (currentDaylight !== null) fleet.setDaylight(currentDaylight);
       loaded.set(kind, fleet);
@@ -225,7 +233,10 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
       specialShown.clear();
       if (vehicles) {
         for (const v of vehicles) {
-          if (heroVeh && v.id === heroVeh.id) continue;
+          if (heroVeh && v.id === heroVeh.id) {
+            if (v.driverId === null && isPlayerVehicleId(v.kind)) ensureLoaded(v.kind);
+            continue;
+          }
           if (isSpecialVehicleId(v.kind)) {
             showSpecial(
               v.kind, v.car.x, v.air.y, v.car.z, v.car.yaw, v.air.pitch, v.air.roll ?? 0,

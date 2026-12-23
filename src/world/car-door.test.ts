@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import type { PlayerState } from '../../sim/player.ts';
-import { createDoorMotion, createDriverDoorMotion, doorHandle, doorTarget, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
+import { createDoorMotion, createDoorMotions, createDriverDoorMotion, doorHandle, doorTarget, driverDoorTarget, modeForVehicleDoor } from './car-door.ts';
 
 const car = { x: 4, z: 8, yaw: Math.PI };
 
@@ -133,4 +133,15 @@ test('passenger-side boarding swings a mirrored passenger door and leaves the dr
   }
   assert.equal(driver.pivot.rotation.y, 0);
   assert.ok(passenger.pivot.rotation.y > 1);
+});
+
+test('both doors are cut on separate frames, driver side first', async () => {
+  const chassis = new Group();
+  chassis.add(new Mesh(new BoxGeometry(1.92, 1.1, 4.4, 8, 6, 16), new MeshStandardMaterial()));
+  const wheels = [-0.8, 0.8].flatMap((x) => [{ x, z: 1.35, rear: false }, { x, z: -1.35, rear: true }]);
+  const names = (): string[] => ['DriverDoorPivot', 'PassengerDoorPivot'].filter((name) => chassis.getObjectByName(name));
+  const doors = createDoorMotions(chassis, wheels);
+  assert.deepEqual(names(), ['DriverDoorPivot']);
+  assert.equal((await doors).length, 2);
+  assert.deepEqual(names(), ['DriverDoorPivot', 'PassengerDoorPivot']);
 });

@@ -80,6 +80,7 @@ export interface HeroCarManagerDeps {
   readonly initialId?: HeroVisualId;
   readonly initialPaint?: string;
   readonly onPrepareRoot?: (root: THREE.Group) => void;
+  readonly compile?: (root: THREE.Object3D) => Promise<void>;
   readonly loadModel?: (paintId: string | null, coastReflections: boolean, options: CarModelOptions) => Promise<CarVisual>;
   readonly makeSpecialVisual?: (id: SpecialVehicleId) => CarVisual;
 }
@@ -112,6 +113,21 @@ function countSceneLights(root: THREE.Object3D): { readonly spots: number; reado
   };
   walk(root);
   return { spots, points };
+}
+
+async function compileUnlit(root: THREE.Object3D, compile: (root: THREE.Object3D) => Promise<void>): Promise<void> {
+  const lit: THREE.Light[] = [];
+  root.traverse((node) => {
+    if (node instanceof THREE.Light && node.visible) lit.push(node);
+  });
+  for (const light of lit) light.visible = false;
+  try {
+    await compile(root);
+  } catch (err: unknown) {
+    console.error(err);
+  } finally {
+    for (const light of lit) light.visible = true;
+  }
 }
 
 export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
@@ -254,9 +270,13 @@ export function createHeroCarManager(deps: HeroCarManagerDeps): HeroCarManager {
     }
     const paint = id === 'sedan' || id === 'cruiser' ? null : (lastCosmetics?.paint ?? lastPaint);
     const modelOptions = id === 'sedan' || id === 'cruiser' ? streetCarModelOptionsFor(id) : carModelOptionsFor(id);
-    const promise = loadModel(paint, true, modelOptions).then((visual) => {
-      pending.delete(id);
+    const promise = loadModel(paint, true, modelOptions).then(async (visual) => {
       deps.onPrepareRoot?.(visual.root);
+      if (deps.compile && !isHeroVehicleId(id)) {
+        syncVisualState(id, visual);
+        await compileUnlit(visual.root, deps.compile);
+      }
+      pending.delete(id);
       cache.set(id, visual);
       return visual;
     }).catch((err: unknown) => {

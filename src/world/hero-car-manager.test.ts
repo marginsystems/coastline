@@ -211,3 +211,50 @@ test('createHeroCarManager promotes hijacked sedan and cruiser visuals with stre
   assert.equal(mgr.activeId, 'cruiser');
   assert.deepEqual(loadedUrls, ['models/traffic/sedan.glb', 'models/traffic/police.glb']);
 });
+
+test('a taken car is compiled with its lights off before it replaces the car on screen', async () => {
+  const scene = new THREE.Scene();
+  const coupe = stubCarVisual('coupe'), sedan = stubCarVisual('sedan');
+  const lamp = new THREE.SpotLight(0xffffff, 10), unlit = new THREE.PointLight(0xffffff, 1);
+  unlit.visible = false;
+  sedan.root.add(lamp, unlit);
+  scene.add(coupe.root);
+  let compiled = (): void => undefined;
+  const seen: { readonly root: THREE.Object3D; readonly lamp: boolean; readonly attached: boolean }[] = [];
+  const mgr = createHeroCarManager({
+    scene,
+    initialCoupe: coupe,
+    loadModel: async () => sedan,
+    compile: (root) => {
+      seen.push({ root, lamp: lamp.visible, attached: root.parent !== null });
+      return new Promise<void>((resolve) => { compiled = resolve; });
+    },
+  });
+  const swap = mgr.select('sedan', () => ({ x: 3, y: 0, z: 9, yaw: 0.4 }));
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(seen, [{ root: sedan.root, lamp: false, attached: false }]);
+  assert.equal(mgr.activeId, 'coupe');
+  assert.equal(coupe.root.visible, true);
+  compiled();
+  assert.equal(await swap, sedan);
+  assert.equal(mgr.activeId, 'sedan');
+  assert.equal(lamp.visible, true);
+  assert.equal(unlit.visible, false);
+});
+
+test('a taken car still appears when compiling it fails', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const scene = new THREE.Scene(), coupe = stubCarVisual('coupe'), sedan = stubCarVisual('sedan');
+  scene.add(coupe.root);
+  const mgr = createHeroCarManager({ scene, initialCoupe: coupe, loadModel: async () => sedan, compile: () => Promise.reject(new Error('lost context')) });
+  assert.equal(await mgr.select('sedan'), sedan);
+  assert.equal(mgr.activeId, 'sedan');
+});
+
+test('a garage swap does not wait for compiling, because nothing else draws that car meanwhile', async () => {
+  const scene = new THREE.Scene(), coupe = stubCarVisual('coupe'), gt = stubCarVisual('gt');
+  scene.add(coupe.root);
+  const mgr = createHeroCarManager({ scene, initialCoupe: coupe, loadModel: async () => gt, compile: () => new Promise<void>(() => undefined) });
+  assert.equal(await mgr.select('gt'), gt);
+  assert.equal(mgr.activeId, 'gt');
+});

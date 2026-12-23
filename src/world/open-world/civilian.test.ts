@@ -110,3 +110,30 @@ test('createCrowd preserves seed-to-rig identity when another pedestrian is inse
   assert.notEqual(c2, b1);
   crowd.dispose();
 });
+
+test('a rehearsed crowd keeps a hidden man and woman ready and hands them out first', async () => {
+  const cast = prepareCast(await loadCharacterAssetsFromDisk(), await parseCharacterGlb('models/civilians.glb'));
+  const group = new THREE.Group(), crowd = createCrowd(cast, group);
+  crowd.rehearse();
+  const ready = [...group.children];
+  assert.equal(ready.length, 2);
+  assert.ok(ready.every((root) => !root.visible));
+  crowd.begin();
+  const people = [crowd.next(22, 'man'), crowd.next(23, 'woman')];
+  assert.deepEqual(people.map(({ root }) => root), ready);
+  crowd.dispose();
+});
+
+test('eyes and brows never cast a shadow, on the street or behind the wheel', async () => {
+  const cast = prepareCast(await loadCharacterAssetsFromDisk(), await parseCharacterGlb('models/civilians.glb'));
+  const crowd = createCrowd(cast, new THREE.Group());
+  const actor = crowd.next(22), ped = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: true };
+  const casts = (name: string): boolean | undefined => actor.root.getObjectByName(name)?.castShadow;
+  for (const style of ['driver', 'street'] as const) {
+    actor.pose(ped, 22, style, 1, 0, 0, 3, 1);
+    assert.equal(casts('Eyes'), false);
+    assert.equal(casts('Eyebrows'), false);
+    assert.equal(casts('Head'), style === 'street');
+  }
+  crowd.dispose();
+});

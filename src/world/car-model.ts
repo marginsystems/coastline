@@ -25,7 +25,7 @@ import { HEADLIGHT_DAY, headlightShare } from '../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { CarDamage } from './car-damage.ts';
 export { worldToCarLocal } from './car-damage.ts';
-import { createDoorMotion } from './car-door.ts';
+import { createDoorMotions } from './car-door.ts';
 import { createHatchMotion, HATCH_MOTION } from './car-hatch.ts';
 import { applyBodyPaintHex, collectCarStandardMaterials, createCarLightbar } from './car-lightbar.ts';
 import { carbonSpoilerFinish, CARBON_SPOILER_MATERIAL } from './car-spoiler.ts';
@@ -257,7 +257,7 @@ export async function loadCar(
     return (drop: number) => update.forEach((apply) => apply(drop));
   });
   const hatch = createHatchMotion(chassis);
-  const doors = [createDoorMotion(chassis, 1, wheelPoints), createDoorMotion(chassis, -1, wheelPoints)].filter((door) => door !== null);
+  const doors = await createDoorMotions(chassis, wheelPoints);
   const body = chassis.getObjectByName('Body') ?? chassis.getObjectByName('sedan') ?? chassis.getObjectByName('police');
   const gt4 = options?.url === 'models/vehicles/gt4rs.glb';
   if (gt4 && body) finishGt4(body);

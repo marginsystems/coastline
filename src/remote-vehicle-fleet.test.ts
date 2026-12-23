@@ -152,3 +152,40 @@ test('remote vehicle fleet lazily loads each non-coupe class GLB and routes driv
   assert.ok(added.some((obj) => obj.name === 'special-jet'), 'lazy special vehicle chunk attaches on subsequent update');
   fleet.dispose();
 });
+
+test('the car you step out of is loaded and compiled before it has to be drawn without you', async () => {
+  const added: THREE.Object3D[] = [], order: string[] = [];
+  let compiled = (): void => undefined;
+  const group = new THREE.Group();
+  const fleet = createRemoteVehicleFleet({
+    scene: { add: (...objs: THREE.Object3D[]) => { added.push(...objs); return new THREE.Scene(); } },
+    onPrepareRoot: () => { order.push('prepare'); },
+    compile: (root) => {
+      assert.equal(root, group);
+      order.push('compile');
+      return new Promise<void>((resolve) => { compiled = resolve; });
+    },
+    loadFleet: async (url) => {
+      order.push(url);
+      return { group, overlays: [], glass: [], update() {}, setDaylight() {}, dispose() {} };
+    },
+  });
+  const camera = new THREE.PerspectiveCamera();
+  const mine = (driverId: number | null): LocalParkedVehicle => ({
+    id: 1, kind: 'gt4rs', paint: 'red', hp: 350, driverId, car: { x: 0, z: 0, yaw: 0, speed: 0, boosting: false }, air: { y: 0, pitch: 0 },
+  });
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  fleet.update([], 1, camera, undefined, [mine(1)], mine(1));
+  await settle();
+  assert.deepEqual(order, []);
+  fleet.update([], 2, camera, undefined, [mine(null)], mine(null));
+  await settle();
+  assert.deepEqual(order, [PLAYER_VEHICLES.gt4rs.modelUrl, 'prepare', 'compile']);
+  assert.equal(fleet.handles('gt4rs'), false);
+  assert.equal(added.length, 0);
+  compiled();
+  await settle();
+  assert.equal(fleet.handles('gt4rs'), true);
+  assert.deepEqual(added, [group]);
+});

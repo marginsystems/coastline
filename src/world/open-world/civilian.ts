@@ -283,7 +283,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       if (changed) {
         dress(packed, style, look);
         grip.forget();
-        for (const part of parts) part.castShadow = !driving;
+        for (const part of parts) part.castShadow = !driving && !RECESSED_FACIAL_MESH.test(part.name);
       }
       lastSeed = packed;
       lastStyle = style;
@@ -401,6 +401,14 @@ export function createCrowd(cast: Cast, group: THREE.Group) {
   const pools: Record<Frame, { readonly actor: ReturnType<typeof createCivilian>; seed: number; used: boolean; lastFrame: number }[]> = { man: [], woman: [] };
   let frameSeq = 0;
   return {
+    rehearse() {
+      for (const frame of ['man', 'woman'] as const) {
+        const actor = createCivilian(cast, frame);
+        actor.root.visible = false;
+        group.add(actor.root);
+        pools[frame].push({ actor, seed: -1, used: false, lastFrame: -2 });
+      }
+    },
     begin() {
       frameSeq++;
       for (const frame of ['man', 'woman'] as const) {

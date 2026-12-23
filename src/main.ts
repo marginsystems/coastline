@@ -118,8 +118,12 @@ async function boot(): Promise<void> {
   carVisual.setPaint?.(initialPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
-  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint, onPrepareRoot: receiveBuildingSun });
-  const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun });
+  const compileNextFrame = async (root: THREE.Object3D): Promise<void> => {
+    await progress.yieldFrame();
+    await stage.compile(root);
+  };
+  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
+  const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
   progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');

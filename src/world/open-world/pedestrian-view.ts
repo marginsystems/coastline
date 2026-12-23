@@ -170,7 +170,10 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
     void whenBootSettled().then(() => (disposed ? null : loadCast())).then((cast) => {
       if (!cast || disposed) return;
       crowd = createCrowd(cast, residents);
-      void prepare?.(accessorySamples());
+      if (!prepare) return;
+      crowd.rehearse();
+      void prepare(residents).catch((error: unknown) => console.error(error));
+      void prepare(accessorySamples());
     });
   }
 
