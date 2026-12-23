@@ -114,3 +114,19 @@ test('every retail door has a clear approach including the last step onto the pu
     }
   }
 });
+
+test('shop fronts are paved wall to sidewalk with no lawn left between the door paths or at the corners', () => {
+  for (const sides of street.aprons.values()) {
+    for (const [quarter, { face, depth, from, to }] of sides) {
+      assert.ok(from <= -face.span / 2 && to >= face.span / 2);
+      const beside = sides.get((quarter + 1) % 4);
+      if (quarter % 2 === 0 && beside) assert.equal(to, face.span / 2 + beside.depth);
+      for (let u = from + 0.05; u < to; u += 1.7) {
+        for (const out of [0.05, depth / 2, depth - 0.05]) {
+          const { x, z } = faceToWorld(face, u, out);
+          assert.equal(shopPavingHeight(world, x, z), SHOPFRONT.apronTop, `${u}, ${out}`);
+        }
+      }
+    }
+  }
+});

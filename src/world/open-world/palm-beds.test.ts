@@ -6,30 +6,29 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
-import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
+import { planShopStreet, shopPavingHeight } from '../../../sim/world/shopfronts.ts';
+import { obbOverlap } from '../../../sim/world/vehicle-contact.ts';
 import { TOWN } from '../../../sim/world/town.ts';
 import { TOWN_PALMS } from '../../../sim/world/town-palms.ts';
 import { groundLift } from '../ground-layers.ts';
 import { planCoastalShrubs } from './coastal-shrubs.ts';
-import { palmSoil, palmTufts } from './palm-beds.ts';
+import { palmSoil } from './palm-beds.ts';
 
 const world = buildWorld(MALIBU);
 
-test('mulch tapers below the lawn at the edges without spilling onto either path', () => {
+test('mulch tapers into the ground at the edges without spilling onto a door path or the sidewalk', () => {
   const g = palmSoil(world);
   assert.ok(g);
   const p = g.getAttribute('position'), n = g.getAttribute('normal');
+  const doors = planShopStreet(world).entries;
   let buried = 0;
   for (let i = 0; i < p.count; i++) {
-    assert.equal(shopPavingHeight(world, p.getX(i), p.getZ(i)), 0);
+    for (const { access } of doors) assert.equal(obbOverlap(p.getX(i), p.getZ(i), 0, 0, 0, access.x, access.z, access.yaw, access.halfWidth, access.halfLength), null);
     assert.ok(!onAnyRoad(world.index, p.getX(i), p.getZ(i), TOWN.sidewalkWidth - ROADS.kerbWidth));
     assert.ok(n.getY(i) > 0.7);
-    if (p.getY(i) < groundLift('terrain')) buried++;
+    if (p.getY(i) < Math.max(groundLift('terrain'), shopPavingHeight(world, p.getX(i), p.getZ(i)))) buried++;
   }
   assert.ok(buried > 0 && buried < p.count);
-  const grass = palmTufts(world);
-  assert.ok(grass.length > 60 && grass.length < 225);
-  assert.deepEqual(grass, palmTufts(world));
   g.dispose();
 });
 

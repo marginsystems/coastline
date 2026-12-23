@@ -37,8 +37,8 @@ export const SHOPFRONT = {
   bladeOut: 0.95,
   bistroEvery: 2.5,
   bistroSetback: 1.95,
-  walk: { halfWidth: 0.64, run: 7, probe: 4, reach: 38, maxOffset: 1, lap: 0.19, exit: 0.94, base: -0.06 },
-  apronDepth: 3.3, apronTop: 0.055, parasolHeight: 2.27,
+  walk: { halfWidth: 0.64, run: 7, probe: 4, reach: 38, maxOffset: 1, apronLap: 0.75, exit: 0.94, base: -0.06 },
+  apronDepth: 3.3, apronTop: 0.055, cornerReach: 1.5, parasolHeight: 2.27,
   tableSize: [0.66, 0.76, 0.66],
   chairSize: [0.44, 0.86, 0.44],
   chairSpread: 0.62,
@@ -116,7 +116,15 @@ export interface Approach extends ShopDoor {
   readonly access: { x: number; z: number; yaw: number; halfWidth: number; halfLength: number };
 }
 
+export interface ShopApron {
+  readonly face: ShopFace;
+  readonly depth: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 export interface ShopStreet {
+  readonly aprons: ReadonlyMap<Block, ReadonlyMap<number, ShopApron>>;
   readonly entries: readonly Approach[];
   readonly aisles: ReturnType<typeof loadingAccess>;
   readonly approach: ReadonlyMap<ShopUnit, Approach>;
@@ -282,32 +290,45 @@ export function planShopStreet(world: FrontageMap): ShopStreet {
     const span = Math.abs(M.sin(a.yaw)) > 0.5;
     return { x: a.x, z: a.z, nx: M.sin(a.yaw), nz: M.cos(a.yaw), halfWidth: span ? a.halfLength : a.halfWidth, halfLength: span ? a.halfWidth : a.halfLength, yaw: 0 };
   });
+  const approach = new Map(entries.map((entry) => [entry.unit, entry]));
   const street: ShopStreet = {
-    faces, units, entries, aisles, approach: new Map(entries.map(e => [e.unit, e])),
+    faces, units, entries, aisles, approach, aprons: planAprons(faces, approach),
     patio: planShopPatios(world, units), doors: entries.filter(e => e.unit.sliding),
   };
   plans.set(world.blocks, street);
   return street;
 }
 
+function planAprons(faces: ShopStreet['faces'], approach: ShopStreet['approach']): ShopStreet['aprons'] {
+  return new Map([...faces].map(([block, sides]) => {
+    const depths = new Map([...sides].map(([quarter, units]) => {
+      const run = Math.max(0, ...units.map((unit) => approach.get(unit)?.run ?? 0));
+      return [quarter, run > SHOPFRONT.apronDepth ? run + SHOPFRONT.walk.apronLap : SHOPFRONT.apronDepth] as const;
+    }));
+    const corner = (quarter: number, turn: number): number => quarter % 2 === 0 ? depths.get((quarter + turn) % 4) ?? 0 : 0;
+    const aprons = new Map<number, ShopApron>();
+    for (const [quarter, units] of sides) {
+      const face = units[0]?.face;
+      if (!face) continue;
+      aprons.set(quarter, {
+        face, depth: depths.get(quarter) ?? SHOPFRONT.apronDepth,
+        from: -face.span / 2 - corner(quarter, 3), to: face.span / 2 + corner(quarter, 1),
+      });
+    }
+    return [block, aprons] as const;
+  }));
+}
+
 export function shopPavingHeight(world: WorldLayout, x: number, z: number, margin = 0): number {
-  const { faces, approach } = planShopStreet(world);
-  for (const index of blocksNear(world, x, z, SHOPFRONT.walk.run + margin)) {
+  const { aprons } = planShopStreet(world);
+  for (const index of blocksNear(world, x, z, (SHOPFRONT.walk.run + SHOPFRONT.walk.apronLap) * SHOPFRONT.cornerReach + margin)) {
     const block = world.blocks[index];
-    const sides = block && faces.get(block);
+    const sides = block && aprons.get(block);
     if (!sides) continue;
-    for (const units of sides.values()) {
-      const f = units[0]?.face;
-      if (!f) continue;
+    for (const { face: f, depth, from, to } of sides.values()) {
       const sx = M.sin(f.yaw), sz = M.cos(f.yaw);
-      const out = (x - f.x) * sx + (z - f.z) * sz;
-      const u = (x - f.x) * sz - (z - f.z) * sx;
-      if (out < -margin || out > SHOPFRONT.walk.run + margin || Math.abs(u) > f.span / 2 + margin) continue;
-      if (out <= SHOPFRONT.apronDepth + margin) return SHOPFRONT.apronTop;
-      for (const unit of units) {
-        const e = approach.get(unit);
-        if (e && out <= e.run + margin && Math.abs(u - e.u) <= e.access.halfWidth + margin) return SHOPFRONT.apronTop;
-      }
+      const out = (x - f.x) * sx + (z - f.z) * sz, u = (x - f.x) * sz - (z - f.z) * sx;
+      if (out >= -margin && out <= depth + margin && u >= from - margin && u <= to + margin) return SHOPFRONT.apronTop;
     }
   }
   return 0;

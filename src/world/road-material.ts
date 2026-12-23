@@ -50,7 +50,7 @@ export const TAR_SNAKES = {
   widthMetres: 0.3,
   widthSpread: [0.55, 1.35],
   crackSpacing: 14,
-  crackWander: 0.35,
+  crackWander: 0.06,
   crackWanderAcross: 0.45,
   crackWanderAlong: 0.05,
   crackWanderSeed: 13,

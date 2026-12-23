@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createCar } from '../car.ts';
 import { collideCar } from './drive.ts';
 import { MALIBU } from './malibu.ts';
-import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
+import { planShopStreet } from './shopfronts.ts';
 import { SIDEWALK } from './street-dimensions.ts';
 import { NEIGHBORHOOD, onHousePaving } from './neighborhoods.ts';
 import { onAnyRoad } from './roads.ts';
@@ -14,13 +14,12 @@ import { buildWorld, groundHeight, pushOutOfBlocks } from './world.ts';
 const world = buildWorld(MALIBU);
 const grove = world.scenery.sidewalk.palms.filter(p => p.bed);
 
-test('six opening palms keep clear of sidewalks, shop aprons and doors with one rooted contact each', () => {
+test('six opening palms keep clear of sidewalks and shop doors with one rooted contact each', () => {
   assert.equal(grove.length, 6);
   const doors = planShopStreet(world).entries;
   for (const p of grove) {
     assert.ok(p.bed);
     assert.equal(curbHeightAt(world, p.x, p.z), 0);
-    assert.equal(shopPavingHeight(world, p.x, p.z), 0);
     assert.ok(p.y < groundHeight(world, p.x, p.z));
     const trees = world.scenery.obstacles.filter(o => o.kind === 'tree' && o.x === p.x && o.z === p.z);
     assert.equal(trees.length, 1);

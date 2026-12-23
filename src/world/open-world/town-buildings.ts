@@ -25,7 +25,7 @@ import { createGlassShards } from './glass-shards.ts';
 import { beachTimber } from './beach-timber.ts';
 import { buildHomeInterior } from './home-interiors.ts';
 import { signGlow } from './shop-signs.ts';
-import { paveShopEntries, pavingMaterial } from './shop-paving.ts';
+import { pavingMaterial, shopApronSlab } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
 import { SHOPFRONT, planShopStreet, type ShopUnit } from '../../../sim/world/shopfronts.ts';
@@ -69,7 +69,6 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const vitrineGlass = createVitrineGlassRegistry(world);
   const towerLayout = planTownTowers(world);
   const shops = planShopStreet(world);
-  paveShopEntries(shops.entries, shell.paving, BUILDINGS.apronTint);
   const shopStreet = buildShopStreet(world);
   group.add(shopStreet.group);
   const interior = shopInteriorMaterial();
@@ -137,11 +136,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
       const units = world.standaloneInteriors.has(block) ? null : (shops.faces.get(block)?.get(quarter) ?? null);
       facade(pieces, near, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units);
-      if (!units) continue;
-      const nx = Math.sin(side.yaw), nz = Math.cos(side.yaw);
-      const out = side.depth / 2 + SHOPFRONT.apronDepth / 2;
-      const apronBase = SHOPFRONT.walk.base;
-      shell.paving.push({ kind: 'paving', x: x + nx * out, y: (SHOPFRONT.apronTop + apronBase) / 2, z: z + nz * out, yaw: side.yaw, size: [side.span, SHOPFRONT.apronTop - apronBase, SHOPFRONT.apronDepth], tint: BUILDINGS.apronTint });
+      const apron = shops.aprons.get(block)?.get(quarter);
+      if (apron) shell.paving.push(shopApronSlab(apron, BUILDINGS.apronTint));
     }
     const baseWall = !rooms && !hollowWall && finish === 'wall' ? shell.wall.at(-1) : undefined;
     if (baseWall) contactWalls.set(baseWall, pieces);

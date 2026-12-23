@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { faceToWorld, SHOPFRONT, type Approach } from '../../../sim/world/shopfronts.ts';
+import { faceToWorld, SHOPFRONT, type ShopApron } from '../../../sim/world/shopfronts.ts';
 import type { ArchitecturePart } from './town-architecture.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
@@ -20,13 +20,8 @@ diffuseColor.rgb *= mix(0.64, 1.0, min(seam.x, seam.y));`);
   return paving;
 }
 
-export function paveShopEntries(entries: readonly Approach[], paving: ArchitecturePart[], tint: number) {
-  const { apronDepth, apronTop, walk } = SHOPFRONT;
-  for (const { unit, u, yaw, run, access } of entries) {
-    if (run <= apronDepth) continue;
-    const depth = run + walk.lap - apronDepth;
-    const at = faceToWorld(unit.face, u, apronDepth + depth / 2);
-    paving.push({ kind: 'paving', ...at, y: (apronTop + walk.base) / 2, yaw,
-      size: [2 * access.halfWidth, apronTop - walk.base, depth], tint });
-  }
+export function shopApronSlab({ face, depth, from, to }: ShopApron, tint: number): ArchitecturePart {
+  const { apronTop, walk } = SHOPFRONT;
+  return { kind: 'paving', ...faceToWorld(face, (from + to) / 2, depth / 2), y: (apronTop + walk.base) / 2, yaw: face.yaw,
+    size: [to - from, apronTop - walk.base, depth], tint };
 }
