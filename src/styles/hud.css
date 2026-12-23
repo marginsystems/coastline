@@ -36,7 +36,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #05070b;
+  background: #131313;
   color: var(--ink);
   user-select: none;
   -webkit-user-select: none;
