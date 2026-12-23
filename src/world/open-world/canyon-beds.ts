@@ -15,6 +15,11 @@ const COAST = {
   gap: 0.24, stride: 8, offset: 3.8, drift: 9, spread: 24, bank: 21, remote: 0.43,
 } as const;
 
+const NORTH = {
+  seed: 60713, edge: -600, stride: 9, drift: 8, skip: 0.2,
+  bands: [{ from: 5, to: 24, share: 0.72 }, { from: 26, to: 66, share: 0.62 }, { from: 70, to: 116, share: 0.5 }],
+} as const;
+
 type Patch = { x: number; z: number; radius: number; plants(): readonly Crown[] };
 
 export function canyonBeds(world: World): Patch[] {
@@ -74,6 +79,21 @@ export function inlandBeds(world: World): Patch[] {
     const stand = road.halfWidth + COAST.offset + rand() * COAST.spread;
     beds.push(scrubPatch(world, point, stand, rand));
     if (rand() < COAST.remote) beds.push(scrubPatch(world, point, stand + COAST.bank, rand));
+  }
+  return beds;
+}
+
+export function northBeds(world: World): Patch[] {
+  const road = world.roads.find(({ id }) => id === COAST.road);
+  if (!road) return [];
+  const rand = seededRandom(NORTH.seed), beds: Patch[] = [];
+  for (let s = 0; s < road.length; s += NORTH.stride) {
+    const point = roadPointAt(road, s + rand() * NORTH.drift);
+    if (point.z > NORTH.edge || Math.abs(point.nz) < COAST.alignment) continue;
+    for (const { from, to, share } of NORTH.bands) {
+      const offset = road.halfWidth + from + rand() * (to - from), planted = rand() < share;
+      if (planted) beds.push(scrubPatch(world, point, -Math.sign(point.nz) * offset, rand));
+    }
   }
   return beds;
 }

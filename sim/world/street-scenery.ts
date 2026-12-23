@@ -1,3 +1,4 @@
+import { plantNorthGroves } from './north-groves.ts';
 import { planFallenLogs } from './fallen-logs.ts';
 import { planLifeguardTowers } from './lifeguard.ts';
 import { planPier } from './pier.ts';
@@ -132,7 +133,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   if (world.blocks.some((block) => block.openingLot)) {
     for (const [x, z, size] of LATIGO_FRONTAGE.planting) trees.push({ x, y: 0, z, size, kind: 'broadleaf-compact' });
   }
-  trees.push(...world.grocery?.trees ?? [], ...world.houseLots.flatMap((lot) => lot.trees));
+  trees.push(...plantNorthGroves(world), ...world.grocery?.trees ?? [], ...world.houseLots.flatMap((lot) => lot.trees));
   const hydrants = planHydrants(world);
   const beachBarrels = planBeachBarrels(world);
   const beachSigns = planBeachSigns(world);

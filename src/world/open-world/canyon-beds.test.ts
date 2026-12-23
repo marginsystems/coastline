@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inLoadingLane } from '../../../sim/world/building-facade.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { onAnyRoad } from '../../../sim/world/roads.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { softFootprint } from './setback-planting.ts';
-import { canyonBeds, inlandBeds } from './canyon-beds.ts';
+import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 
 test('Latigo shrubs are stable in either travel direction and stay off roads and structures', () => {
   const world = buildWorld(MALIBU);
@@ -45,4 +46,13 @@ test('the coastal shrub belts stay inland, with a break for the town and pier', 
     if (Math.hypot(x - 941, z - 553) < 100) east++;
   }
   assert.ok(west >= 30 && east >= 30, JSON.stringify({ west, east }));
+});
+
+test('shrubs cover the land behind the last street and stay off the road', () => {
+  const world = buildWorld(MALIBU), beds = northBeds(world);
+  assert.ok(beds.length > 150, String(beds.length));
+  for (const bed of beds) {
+    assert.ok(bed.z < -600, `${bed.x}, ${bed.z}`);
+    for (const { matrix } of bed.plants()) assert.ok(!onAnyRoad(world.index, matrix.elements[12], matrix.elements[14], 0));
+  }
 });

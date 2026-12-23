@@ -4,7 +4,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { wallBed, WALL_REACH } from './wall-bed.ts';
-import { canyonBeds, inlandBeds } from './canyon-beds.ts';
+import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 
@@ -60,7 +60,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   mesh.count = 0;
   receiveBuildingSun(mesh);
   const cache = new Map<Rail, Crown[]>();
-  const scrub = [...canyonBeds(world), ...inlandBeds(world)];
+  const scrub = [...canyonBeds(world), ...inlandBeds(world), ...northBeds(world)];
   const walls = new Map<Block, Crown[]>();
   let lastX = Infinity, lastZ = Infinity;
   const visible: Crown[] = [];
