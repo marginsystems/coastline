@@ -4,6 +4,7 @@ import { frameGeometry, isChassisArticulated, panelMotion, splitBody, type Secti
 import type { Chassis } from '../../../sim/chassis.ts';
 import { doorTransform, separateDoors } from './fleet-doors.ts';
 import { groundOffset } from '../ground-layers.ts';
+import { buildFleetLamps, trafficLampsFor, uploadRange } from './fleet-lamps.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cloneGltfScene, isSharedGltfTexture, loadSharedGltf } from '../gltf-cache.ts';
@@ -11,7 +12,6 @@ import { trafficTailpipe, type ExhaustKey, type OfferExhaust, type Tailpipe } fr
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
 import { buildWheelRigFromPieces } from './fleet-wheels.ts';
-import { headlightShare } from '../../render/headlight-daylight.ts';
 
 export const FLEET_LOOK = {
   environmentIntensity: 1.55,
@@ -29,9 +29,6 @@ export const FLEET_LOOK = {
   minRearReach: -1.6,
   dimShade: 0.35,
   charColour: 0x16120f,
-  dimLampSize: 0.01,
-  headDayShare: 0.2,
-  tailDayShare: 0.4,
   strobeRed: [4.4, 0.16, 0.12],
   strobeBlue: [0.18, 0.72, 4.6],
   glowSize: 0.4,
@@ -59,36 +56,13 @@ export const FLEET_LOOK = {
   flashGap: 0.04,
   flashFade: 0.3,
   flashOffsetStep: 0.137,
-  tailColour: [0.86, 0.042, 0.019],
-  tailSize: 0.30,
-  tailHeightShare: 0.66,
-  brakeColour: [2.15, 0.082, 0.036],
-  brakeSize: 0.38,
   boostColour: [0.45, 1.35, 3.8],
   boostSize: 0.56,
   boostEdgeShare: 0.34,
   boostHeight: 0.34,
   pipePulseHz: 3,
   boostRearOffset: 0.08,
-  headColour: [2.15, 2.0, 1.65],
-  headSize: 0.34,
   lampCrush: 0.36,
-  lampHeight: 0.68,
-  lampEdgeShare: 0.68,
-  groundPoolLift: 0.035,
-  groundHeadForward: 2.9,
-  groundHeadWidthScale: 3.1,
-  groundHeadLength: 6.2,
-  groundHeadColour: [0.95, 0.88, 0.72] as readonly [number, number, number],
-  groundHeadNightOpacity: 0.34,
-  groundTailBack: 1.05,
-  groundTailWidthScale: 2.3,
-  groundTailLength: 2.3,
-  groundBrakeWidthScale: 3.1,
-  groundBrakeLength: 3.3,
-  groundTailColour: [0.72, 0.08, 0.04] as readonly [number, number, number],
-  groundBrakeColour: [1.0, 0.14, 0.06] as readonly [number, number, number],
-  groundTailNightOpacity: 0.36,
 } as const;
 
 export function decodeFleetFlags(flags: number): { readonly braking: boolean; readonly boosting: boolean } {
@@ -168,12 +142,6 @@ interface LightbarRig {
   readonly lensY: number;
   readonly lensHeight: number;
   readonly lensSlots: number;
-}
-
-function uploadRange(attr: THREE.BufferAttribute | THREE.InstancedBufferAttribute, count: number): void {
-  attr.clearUpdateRanges();
-  attr.addUpdateRange(0, count * attr.itemSize);
-  attr.needsUpdate = true;
 }
 
 export function showFilledBatches(batches: readonly THREE.InstancedMesh[]): void {
@@ -348,26 +316,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     group.add(bar, lenses, strobes, halos);
     lightbarRig = { bar, lenses, strobes, halos, barY, barZ, lensY, lensHeight, lensSlots };
   }
-  const heads = glow(capacity * 2), tails = glow(capacity * 2), boosts = glow(capacity * 2);
-  const groundQuad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const groundHeads = new THREE.InstancedMesh(
-    groundQuad,
-    new THREE.MeshBasicMaterial({ map: glowMap, color: 0xffffff, transparent: true, opacity: FLEET_LOOK.groundHeadNightOpacity * opacity, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact') }),
-    capacity,
-  );
-  groundHeads.frustumCulled = false;
-  groundHeads.count = 0;
-  groundHeads.layers.set(UNREFLECTED_LAYER);
-  groundHeads.setColorAt(0, UNTINTED);
-  const groundTails = new THREE.InstancedMesh(
-    groundQuad,
-    new THREE.MeshBasicMaterial({ map: glowMap, color: 0xffffff, transparent: true, opacity: FLEET_LOOK.groundTailNightOpacity * opacity, blending: THREE.AdditiveBlending, depthWrite: false, ...groundOffset('contact') }),
-    capacity,
-  );
-  groundTails.frustumCulled = false;
-  groundTails.count = 0;
-  groundTails.layers.set(UNREFLECTED_LAYER);
-  groundTails.setColorAt(0, UNTINTED);
+  const boosts = glow(capacity * 2), lamps = buildFleetLamps(capacity, trafficLampsFor(url, halfWidth, front, rear), opacity);
   const shadows = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: FLEET_LOOK.shadowOpacity * opacity, depthWrite: false, ...groundOffset('contact') }),
@@ -376,23 +325,18 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   shadows.frustumCulled = false;
   shadows.count = 0;
   shadows.layers.set(UNREFLECTED_LAYER);
-  group.add(heads, tails, boosts, groundHeads, groundTails, shadows);
+  group.add(boosts, ...lamps.meshes, shadows);
   await options?.prepare?.(group).catch((error: unknown) => console.error(error));
 
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(1, 1, 1);
   const euler = new THREE.Euler(0, 0, 0, 'YXZ'), local = new THREE.Vector3(), colour = new THREE.Color(), faceCamera = new THREE.Quaternion();
   const red = new THREE.Color().setRGB(...FLEET_LOOK.strobeRed), blue = new THREE.Color().setRGB(...FLEET_LOOK.strobeBlue);
-  const head = new THREE.Color().setRGB(...FLEET_LOOK.headColour), tail = new THREE.Color().setRGB(...FLEET_LOOK.tailColour);
-  const brake = new THREE.Color().setRGB(...FLEET_LOOK.brakeColour), boost = new THREE.Color().setRGB(...FLEET_LOOK.boostColour);
+  const boost = new THREE.Color().setRGB(...FLEET_LOOK.boostColour);
   const lensRed = new THREE.Color().setRGB(...FLEET_LOOK.lensRed), lensBlue = new THREE.Color().setRGB(...FLEET_LOOK.lensBlue);
   const darkRed = new THREE.Color().setRGB(...FLEET_LOOK.lensDarkRed), darkBlue = new THREE.Color().setRGB(...FLEET_LOOK.lensDarkBlue);
-  const groundHeadTint = new THREE.Color().setRGB(...FLEET_LOOK.groundHeadColour);
-  const groundTailTint = new THREE.Color().setRGB(...FLEET_LOOK.groundTailColour);
-  const groundBrakeTint = new THREE.Color().setRGB(...FLEET_LOOK.groundBrakeColour);
   const glowColour = new THREE.Color(), origin = new THREE.Vector3(), barMatrix = new THREE.Matrix4(), lensMatrix = new THREE.Matrix4();
   const flat = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), yawOnly = new THREE.Quaternion(), shadowMatrix = new THREE.Matrix4();
-  const lampMeshes: readonly THREE.InstancedMesh[] = [heads, tails];
-  const overlays: THREE.Object3D[] = lightbarRig ? [lightbarRig.lenses, lightbarRig.strobes, lightbarRig.halos, heads, tails, boosts, groundHeads, groundTails, shadows] : [heads, tails, boosts, groundHeads, groundTails, shadows];
+  const overlays: THREE.Object3D[] = lightbarRig ? [lightbarRig.lenses, lightbarRig.strobes, lightbarRig.halos, boosts, ...lamps.meshes, shadows] : [boosts, ...lamps.meshes, shadows];
   const selection = new FleetVisibility();
   const slots = new Uint32Array(capacity);
   const slotShadowDist = new Float64Array(capacity);
@@ -409,13 +353,12 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   const prevPaint = new Int32Array(capacity).fill(-2);
   const prevFlags = new Uint8Array(capacity);
   const prevPhase = new Float64Array(capacity).fill(NaN);
-  const prevCameraQuat = new THREE.Quaternion(NaN, NaN, NaN, NaN);
   let previousShown = 0;
   const batches = group.children.filter((child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh);
   const showFilled = (): void => showFilledBatches(batches);
 
-  const light = (mesh: THREE.InstancedMesh, at: number, size: number, tint: THREE.Color, heightShare = 1): void => {
-    mesh.setMatrixAt(at, matrix.compose(local, faceCamera, scale.set(size, size * heightShare, 1)));
+  const light = (mesh: THREE.InstancedMesh, at: number, size: number, tint: THREE.Color): void => {
+    mesh.setMatrixAt(at, matrix.compose(local, faceCamera, scale.set(size, size, 1)));
     mesh.setColorAt(at, tint);
   };
 
@@ -454,11 +397,9 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         }
       }
       faceCamera.copy(camera.quaternion);
-      const camRotated = !prevCameraQuat.equals(faceCamera);
-      prevCameraQuat.copy(faceCamera);
       const wheelDt = wheelRig.begin(seconds);
       let strobeCount = 0, haloCount = 0, boostCount = 0;
-      let bodyDirty = false, lampsDirty = false, lensesDirty = false;
+      let bodyDirty = false, lensesDirty = false;
       for (let i = 0; i < shown; i++) {
         const index = slots[i];
         if (index === undefined) continue;
@@ -485,7 +426,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
           || prevFlags[i] !== flags;
         const phase = lightbarRig && car.strobe && !car.dim ? lightbarPhase(seconds, index * FLEET_LOOK.flashOffsetStep) : 0;
         const lensChanged = lightbarRig !== null && (carChanged || prevPhase[i] !== phase);
-        const needTransform = carChanged || camRotated || (car.boosting && !car.dim) || lensChanged || phase !== 0;
+        const needTransform = carChanged || (car.boosting && !car.dim) || lensChanged || phase !== 0;
         if (needTransform) {
           rotation.setFromEuler(euler.set(bodyPitch, car.yaw, bodyRoll));
           origin.set(car.x, car.y, car.z);
@@ -509,45 +450,17 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
             if (part.painted) part.mesh.setColorAt(i, car.charred ? colour.setHex(FLEET_LOOK.charColour) : colour.setHex(car.paint ?? 0xffffff).multiplyScalar(car.dim ? FLEET_LOOK.dimShade : 1));
           }
           shadows.setMatrixAt(i, shadowMatrix.compose(position.set(car.x, car.y + FLEET_LOOK.shadowLift, car.z), yawOnly.setFromAxisAngle(up, car.yaw), scale.set(halfWidth * 2 * FLEET_LOOK.shadowScale[0], 1, (front - rear) * FLEET_LOOK.shadowScale[1])));
-          const sYaw = Math.sin(car.yaw), cYaw = Math.cos(car.yaw);
-          const noseDead = car.dim || car.headlightsOff || car.charred || Boolean(car.structure && (car.structure.debris.nose || car.structure.crush.nose > FLEET_LOOK.lampCrush));
-          const tailDead = car.dim || car.charred || Boolean(car.structure && (car.structure.debris.tail || car.structure.crush.tail > FLEET_LOOK.lampCrush));
-          if (noseDead) {
-            groundHeads.setMatrixAt(i, shadowMatrix.makeScale(0, 0, 0));
-          } else {
-            const reach = front + FLEET_LOOK.groundHeadForward;
-            groundHeads.setMatrixAt(i, shadowMatrix.compose(position.set(car.x + sYaw * reach, car.y + FLEET_LOOK.groundPoolLift, car.z + cYaw * reach), yawOnly, scale.set(halfWidth * FLEET_LOOK.groundHeadWidthScale, 1, FLEET_LOOK.groundHeadLength)));
-            groundHeads.setColorAt(i, groundHeadTint);
-          }
-          if (tailDead) {
-            groundTails.setMatrixAt(i, shadowMatrix.makeScale(0, 0, 0));
-          } else {
-            const back = rear - FLEET_LOOK.groundTailBack;
-            const tw = halfWidth * (car.braking ? FLEET_LOOK.groundBrakeWidthScale : FLEET_LOOK.groundTailWidthScale);
-            const tl = car.braking ? FLEET_LOOK.groundBrakeLength : FLEET_LOOK.groundTailLength;
-            groundTails.setMatrixAt(i, shadowMatrix.compose(position.set(car.x + sYaw * back, car.y + FLEET_LOOK.groundPoolLift, car.z + cYaw * back), yawOnly, scale.set(tw, 1, tl)));
-            groundTails.setColorAt(i, car.braking ? groundBrakeTint : groundTailTint);
-          }
+          const structure = car.structure, out = car.dim || Boolean(car.charred);
+          lamps.place(i, {
+            x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: bodyPitch, body: rotation, braking: Boolean(car.braking),
+            heads: !out && !car.headlightsOff && !(structure && (structure.debris.nose || structure.crush.nose > FLEET_LOOK.lampCrush)),
+            tails: !out && !(structure && (structure.debris.tail || structure.crush.tail > FLEET_LOOK.lampCrush)),
+          });
         }
         wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, bodyPitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll, car.steer);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
           const pipe = pipes[pipes.length > 1 ? Math.floor(seconds * FLEET_LOOK.pipePulseHz) % pipes.length : 0] ?? fallbackPipe;
           exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed }, pipe);
-        }
-        if (carChanged || camRotated) {
-          lampsDirty = true;
-          const structure = car.structure;
-          const noseBroken = structure !== undefined && (structure.debris.nose || structure.crush.nose > FLEET_LOOK.lampCrush);
-          const tailBroken = structure !== undefined && (structure.debris.tail || structure.crush.tail > FLEET_LOOK.lampCrush);
-          const headSize = car.dim || car.headlightsOff || noseBroken ? FLEET_LOOK.dimLampSize : FLEET_LOOK.headSize;
-          const tailSize = car.dim || tailBroken ? FLEET_LOOK.dimLampSize : car.braking ? FLEET_LOOK.brakeSize : FLEET_LOOK.tailSize;
-          const tailTint = car.braking && !car.dim ? brake : tail;
-          for (const side of SIDES) {
-            toWorld(side * halfWidth * FLEET_LOOK.lampEdgeShare, FLEET_LOOK.lampHeight, front);
-            light(heads, i * 2 + (side > 0 ? 1 : 0), headSize, head);
-            toWorld(side * halfWidth * FLEET_LOOK.lampEdgeShare, FLEET_LOOK.lampHeight, rear);
-            light(tails, i * 2 + (side > 0 ? 1 : 0), tailSize, tailTint, FLEET_LOOK.tailHeightShare);
-          }
         }
         if (car.boosting && !car.dim) {
           for (const side of SIDES) {
@@ -641,13 +554,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
         }
       }
       wheelRig.finish(shown);
-      for (const mesh of lampMeshes) {
-        mesh.count = shown * 2;
-        if (lampsDirty && shown > 0) {
-          uploadRange(mesh.instanceMatrix, shown * 2);
-          if (mesh.instanceColor) uploadRange(mesh.instanceColor, shown * 2);
-        }
-      }
+      lamps.show(shown, bodyDirty);
       boosts.count = boostCount;
       if (boostCount > 0) {
         uploadRange(boosts.instanceMatrix, boostCount);
@@ -674,25 +581,10 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
       }
       shadows.count = shown;
       if (bodyDirty && shown > 0) uploadRange(shadows.instanceMatrix, shown);
-      groundHeads.count = shown;
-      groundTails.count = shown;
-      if (bodyDirty && shown > 0) {
-        uploadRange(groundHeads.instanceMatrix, shown);
-        if (groundHeads.instanceColor) uploadRange(groundHeads.instanceColor, shown);
-        uploadRange(groundTails.instanceMatrix, shown);
-        if (groundTails.instanceColor) uploadRange(groundTails.instanceColor, shown);
-      }
       previousShown = shown;
       showFilled();
     },
-    setDaylight(day) {
-      for (const [mesh, share] of [[heads, FLEET_LOOK.headDayShare], [tails, FLEET_LOOK.tailDayShare]] as const) {
-        if (mesh.material instanceof THREE.MeshBasicMaterial) mesh.material.color.setScalar(headlightShare(day, share));
-      }
-      const nightPool = Math.max(0.06, Math.min(1, 1 - day * 1.15));
-      if (groundHeads.material instanceof THREE.MeshBasicMaterial) groundHeads.material.opacity = FLEET_LOOK.groundHeadNightOpacity * opacity * nightPool;
-      if (groundTails.material instanceof THREE.MeshBasicMaterial) groundTails.material.opacity = FLEET_LOOK.groundTailNightOpacity * opacity * nightPool;
-    },
+    setDaylight: lamps.setDaylight,
     dispose() {
       const disposedMaterials = new Set<THREE.Material>();
       group.traverse((child) => {

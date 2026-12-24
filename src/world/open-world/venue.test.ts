@@ -34,7 +34,7 @@ const GUARD_SURFACES = [
   'Malibu crossing paint', 'Malibu beach sand', 'Roadside aloe', 'Coastal shrub beds', 'Malibu grass field', 'Compacted park trail', 'Main Street garden walk', 'Main Street fescue and poppies', 'Mulch under Main Street palms', 'Malibu dirt road shoulders', 'Malibu pier deck', 'Malibu kelp wrack',
   'Pavement repair', 'Pavement tar', 'Pavement pothole', 'Pavement seam', 'Gutter runoff', 'Malibu neon spill', 'Mown front and back lawns', 'House drives and garden paths', 'Back yard pools', 'City lot markings', 'City lot light pools',
 ];
-const MOVING_SURFACES = ['fleet-view.ts', 'pedestrian-view.ts'];
+const MOVING_SURFACES = ['fleet-view.ts', 'fleet-lamps.ts', 'pedestrian-view.ts'];
 
 let built: Promise<THREE.Group> | undefined;
 const sharedGround = (): Promise<THREE.Group> => built ??= malibuGround();
