@@ -12,6 +12,7 @@ import './styles/tactical-hud.css';
 import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
+import './styles/narrow-window.css';
 import * as THREE from 'three';
 import { addEncounterSamples } from './boot-samples.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';

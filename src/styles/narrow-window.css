@@ -1,0 +1,101 @@
+@media (width > 760px) and (width < 1240px) {
+  .hud .drive-exit-hint {
+    left: calc(50% + 7px);
+    box-sizing: border-box;
+    max-width: min(430px, calc(100vw - 545px));
+    letter-spacing: 0.055em;
+    gap: 5px 14px;
+  }
+}
+
+@media (width > 760px) and (width < 960px) {
+  .hud .drive-exit-hint {
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 760px), (max-height: 500px), (pointer: coarse) {
+  .hud .drive-exit-hint {
+    display: none;
+  }
+}
+
+@media (width > 760px) and (width < 1020px) and (not (pointer: coarse)) {
+  .hud .of-lock-hint {
+    left: calc(50% - 34px);
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 480px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  .hud[data-onfoot='on'] .perf {
+    transform: translateY(-104px);
+  }
+}
+
+@media (max-width: 760px) {
+  .hud .radio {
+    max-width: min(152px, calc(100vw - 220px));
+  }
+
+  .mp-pill,
+  .of-objective {
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    transform: none;
+  }
+
+  .hud[data-onfoot='on'] .perf {
+    opacity: 0;
+  }
+
+  .hud .of-lock-hint {
+    top: 150px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  body:has(.world-event-hud.show) .hud .of-lock-hint {
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 480px) {
+  body:has(.world-event-hud.show) .hud .of-lock-hint {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .hud .score {
+    top: calc(max(14px, env(safe-area-inset-top)) + 104px);
+    left: max(14px, env(safe-area-inset-left));
+    right: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 3px 10px;
+  }
+
+  .hud .score .panel-head > span,
+  .hud .score .best {
+    display: none;
+  }
+
+  .hud .score .total {
+    font-size: 18px;
+    transform-origin: left center;
+  }
+
+  .hud .score .cash {
+    transform-origin: left center;
+  }
+}
