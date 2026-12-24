@@ -69,3 +69,14 @@ test('nearly every stall has a light close enough to reach it at night', () => {
     assert.ok(dark.length <= lot.stalls.length * 0.12, `${dark.length} of ${lot.stalls.length} stalls are dark at ${lot.site.minX.toFixed(0)}, ${lot.site.minZ.toFixed(0)}`);
   }
 });
+
+test('every drive into a lot has its own lamp beside it, off the asphalt', () => {
+  for (const { entries, axis, modules } of world.cityLots) {
+    assert.ok(modules.length > 0);
+    for (const { x, z, halfWidth } of entries) {
+      const beside = life.lamps.filter((lamp) => Math.hypot(lamp.x - x, lamp.z - z) < 11 && Math.abs(axis === 'z' ? lamp.x - x : lamp.z - z) < halfWidth + 1.5);
+      assert.ok(beside.length > 0, `${x.toFixed(1)}, ${z.toFixed(1)}`);
+      for (const lamp of beside) assert.ok(Math.abs(axis === 'z' ? lamp.x - x : lamp.z - z) > halfWidth + lamp.halfWidth);
+    }
+  }
+});

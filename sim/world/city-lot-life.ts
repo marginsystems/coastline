@@ -17,7 +17,7 @@ export const LOT_LIFE = {
   compactShare: 0.28,
   cars: { sedan: [1.84, 1.45, 4.9], compact: [1.88, 1.539, 4.43] },
   lift: 0.01,
-  pole: { height: 7.4, foot: 0.5, every: 24, edge: 0.9, stagger: 0.25, nudges: [0, 2.4, -2.4, 4.8, -4.8], pathEvery: 21, pathOffset: 2.3 },
+  pole: { height: 7.4, foot: 0.5, every: 24, edge: 0.9, stagger: 0.25, nudges: [0, 2.4, -2.4, 4.8, -4.8], pathEvery: 21, pathOffset: 2.3, entryNudges: [0, 1.5, -1.5, 3, -3] },
   tree: { median: 13, path: 8.5, pathOffset: 4.4, outer: 11.5, outerShare: 0.72, size: [0.68, 0.94], medianSize: [0.6, 0.76], canopies: [3.9, 3.2, 2.6], wall: 0.5, gap: 6.2, trunk: 0.6, sink: 0.06, jitter: 0.9, bed: 0.8 },
   bench: { every: 17, offset: 0.62, size: [1.74, 0.93, 0.66] },
   leastPath: 12,
@@ -147,6 +147,17 @@ export function planLotLife(world: WorldLayout, sidewalk: number, planted: reado
       }
     }
     for (const { minX, maxX, minZ, maxZ } of lot.beds) plant({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 }, [LOT_LIFE.tree.bed, LOT_LIFE.tree.size[1]], true);
+    for (const { aisle, end, from, count } of lot.modules) {
+      const along = (spot: Spot): number => lot.axis === 'z' ? spot.z : spot.x, across = (spot: Spot): number => lot.axis === 'z' ? spot.x : spot.z;
+      const inner = end < 0 ? from : from + count * CITY_LOT.stall.width;
+      const gate = lot.entries.find((entry) => Math.abs(across(entry) - aisle) < 0.01 && (along(entry) - inner) * end > 0);
+      if (!gate) continue;
+      const outside = lanes.some((lane) => lane > aisle) ? -1 : 1, beside = CITY_LOT.aisle / 2 + LOT_LIFE.pole.edge, middle = (along(gate) + inner) / 2;
+      [outside, -outside].some((side) => LOT_LIFE.pole.entryNudges.some((nudge) => {
+        const spot = pointOn(lot.axis, aisle + side * beside, middle + nudge);
+        return free(spot, LOT_LIFE.pole.foot) && light(spot, acrossYaw);
+      }));
+    }
   }
   return { cars, lamps, benches, trees };
 }

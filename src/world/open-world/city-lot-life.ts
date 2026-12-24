@@ -29,7 +29,7 @@ export const LOT_LIFE_LOOK = {
   refresh: 5,
   pole: { colour: 0x3c4146, base: 0xa7a298, radius: 0.075, foot: 0.25, footHeight: 0.42, sides: 10, arm: 0.62, head: [0.74, 0.11, 0.32], lens: [0.62, 0.03, 0.24] },
   lens: { colour: 0xfff0d2, day: 0.05, night: 4.2 },
-  pool: { colour: [1, 0.86, 0.66], span: 34, sides: 28, rings: 6, steps: 12, margin: 0.25, gain: 13, dark: 0.015 },
+  pool: { colour: [1, 0.86, 0.66], span: 34, sides: 28, rings: 6, stride: 4, fine: 0.05, arc: 8, shrink: 0.94, margin: 0.25, gain: 13, dark: 0.015 },
 } as const;
 
 const L = LOT_LIFE_LOOK;
@@ -155,23 +155,44 @@ export function lotPoleGeometry(): { readonly post: THREE.BufferGeometry; readon
   return { post, lens, foot: new THREE.CylinderGeometry(p.foot, p.foot, p.footHeight, p.sides + 4).translate(0, p.footHeight / 2, 0) };
 }
 
-export function lotPoolSpan(world: World, { x, z }: { readonly x: number; readonly z: number }): number {
-  const { span, steps, margin } = L.pool;
-  let clear = 0, blocked = span / 2;
-  if (!onAnyRoad(world.index, x, z, TOWN.sidewalkWidth + margin + blocked)) return span;
-  for (let i = 0; i < steps; i++) {
-    const reach = (clear + blocked) / 2;
-    if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth + margin + reach)) blocked = reach;
-    else clear = reach;
+type PoolReach = readonly [number, number, number, number];
+
+const QUARTERS = [[1, 0], [0, -1], [-1, 0], [0, 1]] as const satisfies readonly (readonly [number, number])[];
+const nextQuarter = (quarter: number): number => (quarter + 1) % QUARTERS.length;
+
+export function lotPoolPoint(reach: PoolReach, quarter: number, turn: number): readonly [number, number] {
+  const next = nextQuarter(quarter), [ax, az] = QUARTERS[quarter] ?? [0, 0], [bx, bz] = QUARTERS[next] ?? [0, 0];
+  const a = Math.cos(turn * Math.PI / 2) * (reach[quarter] ?? 0), b = Math.sin(turn * Math.PI / 2) * (reach[next] ?? 0);
+  return [ax * a + bx * b, az * a + bz * b];
+}
+
+export function lotPoolReach(world: World, { x, z }: { readonly x: number; readonly z: number }): PoolReach {
+  const { span, stride, fine, arc, shrink, margin } = L.pool, half = span / 2, edge = TOWN.sidewalkWidth + margin;
+  const reach: [number, number, number, number] = [half, half, half, half];
+  if (!onAnyRoad(world.index, x, z, edge + half)) return reach;
+  const meetsRoad = ([dx, dz]: readonly [number, number]): boolean => onAnyRoad(world.index, x + dx, z + dz, edge) !== null;
+  for (const [quarter, [dx, dz]] of QUARTERS.entries()) {
+    let clear = 0;
+    for (let step = half / stride; step > fine;) {
+      if (clear + step <= half && !meetsRoad([dx * (clear + step), dz * (clear + step)])) clear += step;
+      else step /= 2;
+    }
+    reach[quarter] = clear;
   }
-  return clear * 2;
+  const crosses = (quarter: number): boolean => Array.from({ length: arc + 1 }, (_, i) => lotPoolPoint(reach, quarter, i / arc)).some(meetsRoad);
+  for (const quarter of QUARTERS.keys()) {
+    while (Math.max(reach[quarter] ?? 0, reach[nextQuarter(quarter)] ?? 0) > fine && crosses(quarter)) {
+      for (const side of [quarter, nextQuarter(quarter)]) reach[side] = (reach[side] ?? 0) * shrink;
+    }
+  }
+  return reach;
 }
 
 function lotLamps(world: World) {
   const group = new THREE.Group(), lamps = world.scenery.lotLife.lamps, moving = propInstances(world);
   group.name = 'City lot lights';
   const lensMaterial = new THREE.MeshStandardMaterial({ color: L.lens.colour, emissive: L.lens.colour, emissiveIntensity: L.lens.day, roughness: 0.4 });
-  const poolMaterial = lampPoolMaterial(L.pool.colour, false), pools = onGround(new THREE.InstancedMesh(new THREE.RingGeometry(0, 0.5, L.pool.sides, L.pool.rings).rotateX(-Math.PI / 2), poolMaterial, Math.max(1, lamps.length)), 'contact');
+  const poolMaterial = lampPoolMaterial(L.pool.colour, false), pools = onGround(new THREE.InstancedMesh(new THREE.RingGeometry(0, 0.5, L.pool.sides / QUARTERS.length, L.pool.rings, 0, Math.PI / 2).rotateX(-Math.PI / 2), poolMaterial, Math.max(1, lamps.length * QUARTERS.length)), 'contact');
   const { post, foot, lens } = lotPoleGeometry(), matrix = new THREE.Matrix4();
   const batches = [
     [post, new THREE.MeshStandardMaterial({ color: L.pole.colour, roughness: 0.5, metalness: 0.6 }), 'City lot light poles'],
@@ -191,15 +212,18 @@ function lotLamps(world: World) {
     });
     group.add(mesh);
   }
-  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-  pools.count = lamps.length;
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0), size = new THREE.Vector3();
+  pools.count = lamps.length * QUARTERS.length;
   pools.name = 'City lot light pools';
   pools.layers.set(UNREFLECTED_LAYER);
   lamps.forEach((prop, i) => {
-    const span = lotPoolSpan(world, prop);
-    pools.setMatrixAt(i, matrix.makeScale(span, 1, span).setPosition(prop.x, groundLift('contact'), prop.z));
+    const reach = lotPoolReach(world, prop), first = i * QUARTERS.length;
+    for (const quarter of QUARTERS.keys()) {
+      size.set((reach[quarter] ?? 0) * 2, 1, (reach[nextQuarter(quarter)] ?? 0) * 2);
+      pools.setMatrixAt(first + quarter, matrix.makeRotationY(quarter * Math.PI / 2).scale(size).setPosition(prop.x, groundLift('contact'), prop.z));
+    }
     moving.link(prop, () => {
-      pools.setMatrixAt(i, hidden);
+      for (const quarter of QUARTERS.keys()) pools.setMatrixAt(first + quarter, hidden);
       pools.instanceMatrix.needsUpdate = true;
     });
   });
