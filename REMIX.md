@@ -14,7 +14,7 @@ npm run test:ci   # quick, but leaves out sim/ and most of src/: name those file
 npm run build     # type check, then the finished game in dist/
 ```
 
-**Can a remix be hosted on the arcade? Yes, after five small edits and one extra packing step.** The multiplayer server belongs to the original and must run the same map and numbers, so a remix plays alone against the locals, the traffic and the police. The normal build is also too big for a first upload: 107 MB zipped, and the limit is 95 MB. The edits switch the network off and let every showroom car share the model of the Kaldera coupe, `public/models/car.glb`. The cars keep their own names, speed and handling. In a diff, replace the `-` line by the `+` lines, or add the `+` lines right after the line without a sign.
+**Can a remix be hosted on the arcade? Yes, after three small edits.** The multiplayer server belongs to the original and must run the same map and numbers, so a remix plays alone against the locals, the traffic and the police. The edits switch the network off. In a diff, replace the `-` line by the `+` lines, or add the `+` lines right after the line without a sign.
 
 ```diff
 --- src/main.ts
@@ -26,22 +26,13 @@ npm run build     # type check, then the finished game in dist/
 --- src/local-assets.ts
 -  pending ??= fetchManifest();
 +  pending ??= Promise.resolve(NO_LOCAL_ASSETS);
---- src/world/gltf-cache.ts
- export function loadSharedGltf(url: string): Promise<GLTF> {
-+  if (url.startsWith('models/vehicles/')) url = 'models/car.glb';
---- src/world/car-model.ts
--  const gt4 = options?.url === 'models/vehicles/gt4rs.glb';
-+  const gt4 = false;
 ```
 
-Then pack every build like this. The zip lands next to the repository folder and has about 93 MB, so you have 2 MB for files of your own. **Upload the zip, not the folder**: the uploader does not compress models itself, and its `check` says "Looks good" up to 150 MB, so look at the size it prints. Need more room? Songs are the easiest thing to cut: delete the line in `RADIO_STATIONS` in `src/audio/radio.ts` and the file, and update `src/audio/radio.test.ts`, which counts them.
+Then build, and put the licence and the credits next to the game. Upload the folder `dist/`: the uploader zips it. It has about 126 MB zipped and the arcade takes 150, so about 24 MB are left for files of your own. Need more room? Songs are the easiest thing to cut: delete the line in `RADIO_STATIONS` in `src/audio/radio.ts` and the file, and update `src/audio/radio.test.ts`, which counts them.
 
 ```bash
 npm run build
-rm -r dist/models/vehicles
 cp LICENSE ASSETS.md dist/
-rm -f ../coastline-remix.zip
-(cd dist && zip -9 -q -r ../../coastline-remix.zip .)
 ```
 
 To publish, follow `https://openwebarcade.com/games/coastline/remix.md`.
@@ -85,11 +76,11 @@ One unit is a metre, y is up, everything faces +z, and y = 0 is the ground under
 - **A person**: the animation needs the skeleton (`DEF-hips`, `DEF-head`, `DEF-hand.L` and so on) and its clips. Keep the body and hang things on its bones, as in the example.
 - **A car model of your own**: overwrite `public/models/car.glb`. About 4.5 m long and 2 m wide, the middle of the car at x = z = 0, wheels on the ground. Name the nodes `Body`, `WheelFL`, `WheelFR`, `WheelRL`, `WheelRR`, `DriverDoor` in `DriverDoorPivot`, and the materials `Paint` and `Glass`.
 - **A gun of your own**: keep the node names in `weapons.glb`: `ar`, and `ar_grip_R`, `ar_support_L`, `ar_muzzle`, `ar_mag` in it, where the hands and the flash go.
-- Give each new file in `public/` a row in `ASSETS.md`: a test checks it. Watch the size of the zip: 2 MB is all the room there is.
+- Give each new file in `public/` a row in `ASSETS.md`: a test checks it. The uploader's `check` prints the zipped size: stay under 150 MB.
 
 ### Example: turn the armed locals into cats
 
-They keep the body, the walk and the guns, and get a cat's head, paws and tail. All parts are simple shapes, so no model file is needed. Do the five edits above too.
+They keep the body, the walk and the guns, and get a cat's head, paws and tail. All parts are simple shapes, so no model file is needed. Do the three edits above too.
 
 1. Make the new file `src/character/cat.ts`:
 
@@ -203,8 +194,8 @@ export function dressAsCat(model: THREE.Object3D, seed: number): void {
 ## Keep it working
 
 - **Paths stay relative** (`models/...`, never `/models/...`): the game runs from a subfolder. No requests to other servers.
-- **No multiplayer server and no camera in a remix.** Without the five edits the game still starts, but waits for a server it does not get and asks another address for extra files.
-- **No storage** on the arcade: use `readStorage` and `writeStorage` from `src/page.ts`, which fail quietly. Cash and rank start fresh with each visit.
+- **No multiplayer server and no camera in a remix.** Without the three edits the game still starts, but waits for a server it does not get and asks another address for extra files.
+- **Saves work** on the arcade: it keeps `localStorage` for each game and player, so cash, rank and bought cars stay. Use `readStorage` and `writeStorage` from `src/page.ts`, which fail quietly where it is missing.
 - **Phones**: the game needs a keyboard and a mouse and has no touch controls. Say so in your listing.
 - **Looks unused, is needed**: `src/qa-bridge.ts` (test hooks), `licenses/` and `public/fonts/`.
 
@@ -213,11 +204,11 @@ export function dressAsCat(model: THREE.Object3D, seed: number): void {
 1. `npm test` and `npm run build` pass. `test/remix.test.ts` checks that this guide still fits the code. If you rebuild much more than it describes, delete that test.
 2. `npm run preview`, open the page with the sound off. After loading you sit in the car on Main Street. Drive with `W A S D`, press `F` to step out, click once to catch the mouse, then click to shoot. A shot makes the armed locals near you angry. Fight until you are eliminated and come back. The pill at the top says SOLO, and the browser console shows no errors.
 3. For a script, start Chromium with `--mute-audio` and open the page with `?qa=1`. The game is ready when `document.body.dataset.scene` is `shown`. Then `__coastlineQA.placePlayerOnFoot(9.5, 0.1, 146)` puts you next to a local on Main Street, near x = 13.5, z = 150. `__coastlineQA.setCamera({ x: 11.5, y: 1.6, z: 153.5 }, { x: 13.5, y: 1.3, z: 150.4 })` looks at them and `__coastlineQA.clearCamera()` ends that. Without a graphics card loading takes one to three minutes and WebGL warnings about a sampler type are normal. The game runs in slow motion, so wait for things to happen instead of counting seconds.
-4. Get the uploader outside the repository and let it check the zip:
+4. Get the uploader outside the repository and let it check the build:
 
 ```bash
 curl -o ../openwebarcade.mjs https://openwebarcade.com/cli/openwebarcade.mjs
-node ../openwebarcade.mjs check ../coastline-remix.zip
+node ../openwebarcade.mjs check dist
 ```
 
 ## Credit
