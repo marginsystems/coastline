@@ -31,6 +31,16 @@ export interface Footprint {
   readonly front: number;
 }
 
+export interface DraftWindow {
+  readonly face: Face;
+  readonly u: number;
+  readonly y: number;
+  readonly w: number;
+  readonly width: number;
+  readonly height: number;
+  readonly grid: readonly [columns: number, rows: number];
+}
+
 type Spot = readonly [u: number, y: number, w: number];
 type Uv = readonly [number, number];
 
@@ -42,6 +52,7 @@ export function createDraft(mirrored = false, afar = false) {
   const thin = afar ? DRAFT.thinFromAfar : DRAFT.thin;
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colours: number[] = [], skins: number[] = [];
   const flip = mirrored ? -1 : 1;
+  const windows: DraftWindow[] = [];
   let panes = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
 
@@ -181,6 +192,8 @@ export function createDraft(mirrored = false, afar = false) {
     const { at } = frame(on, face), x0 = h - width / 2, x1 = h + width / 2, y0 = y - height / 2, y1 = y + height / 2;
     const { frame: f, frameDepth: out, glassInset } = DRAFT;
     panes++;
+    const [u, , w] = at(h, y, glassInset);
+    windows.push({ face, u, y, w, width, height, grid });
     quad([at(x0, y0, glassInset), at(x1, y0, glassInset), at(x1, y1, glassInset), at(x0, y1, glassInset)], [[0, 0], [1, 0], [1, 1], [0, 1]], { skin: 'glass', tint: trim.tint ?? DRAFT.white }, grid);
     plate(on, face, x0 - f, x0, y0 - f, y1 + f, 0, out, trim);
     plate(on, face, x1, x1 + f, y0 - f, y1 + f, 0, out, trim);
@@ -261,7 +274,7 @@ export function createDraft(mirrored = false, afar = false) {
     return result;
   };
 
-  return { triangle, quad, plate, box, slab, gable, hip, shed, flat, pane, door, garageDoor, post, walls, geometry };
+  return { triangle, quad, plate, box, slab, gable, hip, shed, flat, pane, door, garageDoor, post, walls, geometry, windows };
 }
 
 export type Draft = ReturnType<typeof createDraft>;

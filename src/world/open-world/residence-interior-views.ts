@@ -13,11 +13,13 @@ import {
   furnishResidentialGarage,
   furnishUpperFloor,
   type ResBucket,
+  type ResPut,
   type ResRoomBox,
   type ResTurn,
 } from './residence-interior-kits.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
-import { RESIDENCE_LOOKS } from './residence-models.ts';
+import { RESIDENCE_LOOKS, residenceWindows } from './residence-models.ts';
+import { buildRoomWindowPanes, coversWindow, dressWindow, paneYaw, ROOM_WINDOWS, roomWindows, type RoomPiece, type RoomWall, type WindowPane } from './residence-windows.ts';
 
 const RES_VIEW = {
   roomReach: 48,
@@ -45,7 +47,7 @@ const RES_VIEW = {
   maxMatte: 8400,
   maxMetal: 1500,
   maxLamps: 720,
-  maxFabric: 480,
+  maxFabric: 900,
   maxJoinery: 1600,
 } as const;
 
@@ -65,6 +67,7 @@ interface PlacedHouse {
   readonly cx: number;
   readonly cz: number;
   readonly boxes: readonly ResRoomBox[];
+  readonly panes: readonly WindowPane[];
 }
 
 interface HouseDoorEntry {
@@ -122,7 +125,7 @@ function composePart(x: number, y: number, z: number, yaw: number, w: number, h:
   return mat4.compose(pos, quat, scl);
 }
 
-function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnchor[]): ResRoomBox[] {
+function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnchor[]): Pick<PlacedHouse, 'boxes' | 'panes'> {
   const { lot } = entry;
   const plan = HOUSE_PLANS[lot.style];
   const layout = RESIDENCE_LAYOUTS[lot.style];
@@ -132,9 +135,9 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
   const sin = Math.sin(lot.yaw);
   const wt = RESIDENCE_INTERIOR.wall;
   const floorY = RESIDENCE_INTERIOR.floorY;
-  const boxes: ResRoomBox[] = [];
+  const boxes: ResRoomBox[] = [], walls: RoomWall[] = [], furniture: RoomPiece[] = [], partitions: RoomPiece[] = [], hung: Parameters<ResPut>[] = [];
 
-  const put = (bucket: ResBucket, u: number, y: number, w: number, sx: number, sy: number, sz: number, color: number, extra: number | ResTurn = floorY): void => {
+  const put: ResPut = (bucket: ResBucket, u: number, y: number, w: number, sx: number, sy: number, sz: number, color: number, extra: number | ResTurn = floorY): void => {
     if (sx <= 0.015 || sy <= 0.015 || sz <= 0.015) return;
     const su = u * flip * s;
     const sw = w * s;
@@ -150,6 +153,13 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
       lampAnchors.push({ x: wx, y, z: wz, floorY: typeof extra === 'number' ? extra : floorY, color, intensity: color === RES_VIEW.lampCool ? 0.9 : 1.0 });
     }
   };
+
+  const recorded = (list: RoomPiece[]): ResPut => (bucket, u, y, w, sx, sy, sz, color, extra) => {
+    list.push({ u, y, w, sx, sy, sz });
+    put(bucket, u, y, w, sx, sy, sz, color, extra);
+  };
+  const furnish = recorded(furniture), divide = recorded(partitions);
+  const hang: ResPut = (...piece) => { hung.push(piece); };
 
   const massOf = (part: HouseMass['part']): HouseMass | undefined => plan.masses.find((m) => m.part === part);
   const main = massOf('main');
@@ -275,6 +285,12 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
     if (!skipLeft) emitSideLiner(m.u0 + wt + 0.03, 1, m.back + wt, m.front - wt, minY, ceilY, leftOp, isGarage);
     if (!skipRight) emitSideLiner(m.u1 - wt - 0.03, -1, m.back + wt, m.front - wt, minY, ceilY, rightOp, isGarage);
     emitFrontLiner(frontU0 ?? m.u0 + wt, m.u1 - wt, m.front - wt - 0.03, minY, ceilY, frontOp, isGarage);
+    const room = { floor: minY, ceiling: ceilY, garage: isGarage }, lined = wt + 0.06;
+    const door = (op: SideWallOpening | null) => op && { lo: op.w - op.half, hi: op.w + op.half, top: op.top };
+    if (!skipBack) walls.push({ ...room, face: 'back', surface: m.back + lined, from: m.u0 + wt, to: m.u1 - wt, opening: null });
+    if (!skipLeft) walls.push({ ...room, face: 'left', surface: m.u0 + lined, from: m.back + wt, to: m.front - wt, opening: door(leftOp) });
+    if (!skipRight) walls.push({ ...room, face: 'right', surface: m.u1 - lined, from: m.back + wt, to: m.front - wt, opening: door(rightOp) });
+    walls.push({ ...room, face: 'front', surface: m.front - lined, from: frontU0 ?? m.u0 + wt, to: m.u1 - wt, opening: frontOp });
   };
 
   const frontDoor = layout.door;
@@ -298,13 +314,13 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
       const dHalf = RESIDENCE_INTERIOR.interiorDoorWidth * 0.5;
       const dTop = floorY + RESIDENCE_INTERIOR.interiorDoorHeight;
       for (const wallU of [-1.88, 1.88]) {
-        put('matte', wallU, 1.5, (pw0 + doorW - dHalf) * 0.5, 0.18, 2.8, doorW - dHalf - pw0, RES_VIEW.wallCream);
-        put('matte', wallU, 1.5, (doorW + dHalf + pw1) * 0.5, 0.18, 2.8, pw1 - (doorW + dHalf), RES_VIEW.wallCream);
+        divide('matte', wallU, 1.5, (pw0 + doorW - dHalf) * 0.5, 0.18, 2.8, doorW - dHalf - pw0, RES_VIEW.wallCream);
+        divide('matte', wallU, 1.5, (doorW + dHalf + pw1) * 0.5, 0.18, 2.8, pw1 - (doorW + dHalf), RES_VIEW.wallCream);
         put('matte', wallU, (dTop + 2.9) * 0.5, doorW, 0.18, 2.9 - dTop, dHalf * 2, RES_VIEW.wallCream);
         put('matte', wallU, floorY + (dTop - floorY) * 0.5, doorW - dHalf - 0.03, 0.22, dTop - floorY, 0.06, RES_VIEW.casing);
         put('matte', wallU, floorY + (dTop - floorY) * 0.5, doorW + dHalf + 0.03, 0.22, dTop - floorY, 0.06, RES_VIEW.casing);
       }
-      furnishApartmentSuites(put, sofaColor, bedColor, rugColor, pick);
+      furnishApartmentSuites(furnish, sofaColor, bedColor, rugColor, pick);
       for (const side of [-1, 1]) {
         put('lamps', side * 6.8, 2.82, -5.6, 0.55, 0.08, 0.55, RES_VIEW.lampWarm);
       }
@@ -344,7 +360,7 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
         put('matte', (rightU0 + rightU1) * 0.5, ceil1 - 0.06, wMid, rightU1 - rightU0, 0.06, main.front - main.back - wt * 2, RES_VIEW.ceiling);
       }
       put('lamps', uMid, ceil1 - 0.14, wMid, 0.55, 0.08, 0.55, RES_VIEW.lampWarm);
-      furnishMainFloor(put, main, entry, sofaColor, rugColor, pick);
+      furnishMainFloor(furnish, main, entry, sofaColor, rugColor, pick, hang);
 
       if (layout.secondFloorY && layout.stair) {
         const y2 = layout.secondFloorY;
@@ -371,7 +387,7 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
         if (wMax - layout.stair.front > 0.2 && stU1 - stU0 > 0.2) {
           put('matte', (stU0 + stU1) * 0.5, y2 + 0.02, (layout.stair.front + wMax) * 0.5, stU1 - stU0, 0.06, wMax - layout.stair.front, floorColor);
         }
-        furnishUpperFloor(put, m2, y2, stU0, stU1, layout.stair.back, layout.stair.front, bedColor, rugColor, pick);
+        furnishUpperFloor(furnish, m2, y2, stU0, stU1, layout.stair.back, layout.stair.front, bedColor, rugColor, pick, hang);
       }
     }
   }
@@ -430,12 +446,23 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
     const gOp: FrontOpening = { lo: gMid - layout.garage.width * 0.5, hi: gMid + layout.garage.width * 0.5, top: layout.garage.height };
     const garageFloorY = 0.05;
     shellMass(garage, garage.height - RESIDENCE_INTERIOR.slab, RES_VIEW.garageConcrete, garageFloorY, false, false, false, false, gOp, undefined, false, true, garagePassOp, null);
-    furnishResidentialGarage(put, garage, garageFloorY + 0.025);
+    furnishResidentialGarage(furnish, garage, garageFloorY + 0.025, hang);
     put('lamps', gMid, garage.height - RESIDENCE_INTERIOR.slab - 0.14, wMid, 1.5, 0.08, 0.24, RES_VIEW.lampCool, garageFloorY);
   }
 
   emitResidenceSteppedStairs(entry, boxes);
-  return boxes;
+  const windows = roomWindows(residenceWindows(lot.style), walls, furniture, partitions);
+  for (const piece of hung) {
+    const [, u, y, w, sx, sy, sz] = piece;
+    if (!windows.some((window) => coversWindow(window, { u, y, w, sx, sy, sz }))) put(...piece);
+  }
+  const panes = windows.map((window): WindowPane => {
+    dressWindow(put, window, pick);
+    const { wall, along, y, width, height, grid } = window, yaw = paneYaw(wall.face), side = wall.face === 'left' || wall.face === 'right';
+    const plane = wall.surface + (wall.face === 'front' || wall.face === 'right' ? -1 : 1) * ROOM_WINDOWS.proud, u = (side ? plane : along) * flip * s, w = (side ? along : plane) * s;
+    return { matrix: composePart(lot.x + u * cos + w * sin, y, lot.z - u * sin + w * cos, lot.yaw + yaw * flip, width * s, height, 1).clone(), grid, seed: lot.tone * 97 };
+  });
+  return { boxes, panes };
 }
 
 function buildApartmentElevators(lots: readonly ResidenceInterior[], geo: THREE.BoxGeometry): {
@@ -514,6 +541,9 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
   };
   for (const batch of Object.values(batches)) group.add(batch);
 
+  const glazing = buildRoomWindowPanes();
+  group.add(glazing.mesh);
+
   const elevs = buildApartmentElevators(world.residenceInteriors.lots, boxGeo);
   group.add(elevs.group);
 
@@ -522,7 +552,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
   const lamps: InteriorLampAnchor[] = [];
 
   for (const item of world.residenceInteriors.lots) {
-    houses.push({ cx: item.lot.x, cz: item.lot.z, boxes: buildHouseBoxes(item, lamps) });
+    houses.push({ cx: item.lot.x, cz: item.lot.z, ...buildHouseBoxes(item, lamps) });
     const look = RESIDENCE_LOOKS[item.lot.style];
     const accent = look.accents[Math.floor(item.lot.tone * look.accents.length)] ?? look.accents[0] ?? 0x5c4636;
     const fId = world.doors.byTag.get(item.frontDoorTag);
@@ -702,6 +732,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
           counts[box.bucket] = idx + 1;
         }
       }
+      glazing.show(near.flatMap(({ house }) => house.panes));
       uploadBatch(batches.matte, counts.matte);
       uploadBatch(batches.metal, counts.metal);
       uploadBatch(batches.lamps, counts.lamps);
@@ -709,6 +740,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       uploadBatch(batches.joinery, counts.joinery);
     },
     dispose() {
+      glazing.dispose();
       boxGeo.dispose();
       matteMat.dispose();
       metalMat.dispose();

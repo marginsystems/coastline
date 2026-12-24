@@ -102,6 +102,7 @@ export function furnishMainFloor(
   sofaColor: number,
   rugColor: number,
   pick: number,
+  hang: ResPut = put,
 ): void {
   const wt = RESIDENCE_INTERIOR.wall;
   const floorY = RESIDENCE_INTERIOR.floorY;
@@ -141,8 +142,8 @@ export function furnishMainFloor(
     }
   }
 
-  put('matte', main.u0 + wt + 0.12, floorY + 1.68, wMid, 0.04, 0.84, 1.15, KIT.woodDark);
-  put('matte', main.u0 + wt + 0.15, floorY + 1.68, wMid, 0.03, 0.72, 1.0, artCol);
+  hang('matte', main.u0 + wt + 0.12, floorY + 1.68, wMid, 0.04, 0.84, 1.15, KIT.woodDark);
+  hang('matte', main.u0 + wt + 0.15, floorY + 1.68, wMid, 0.03, 0.72, 1.0, artCol);
 
   const layout = RESIDENCE_LAYOUTS[entry.lot.style];
   if (!layout.stair) {
@@ -161,6 +162,7 @@ export function furnishUpperFloor(
   bedColor: number,
   rugColor: number,
   pick: number,
+  hang: ResPut = put,
 ): void {
   const wt = RESIDENCE_INTERIOR.wall;
   const uMax = m2.u1 - wt;
@@ -186,8 +188,8 @@ export function furnishUpperFloor(
     if (wMax - wMin > 5.2) {
       drawers(put, { u: bedU, w: wMax - 0.48, floor: y2, facing: -1 }, 1.45, 0.48, 0.88, 3, KIT.woodMid);
       const artCol = KIT.artPalette[(pick + 2) % KIT.artPalette.length] ?? KIT.artPalette[0];
-      put('matte', uMax - 0.1, y2 + 1.62, (wMin + wMax) * 0.5, 0.04, 0.78, 1.05, KIT.woodDark);
-      put('matte', uMax - 0.13, y2 + 1.62, (wMin + wMax) * 0.5, 0.03, 0.66, 0.92, artCol);
+      hang('matte', uMax - 0.1, y2 + 1.62, (wMin + wMax) * 0.5, 0.04, 0.78, 1.05, KIT.woodDark);
+      hang('matte', uMax - 0.13, y2 + 1.62, (wMin + wMax) * 0.5, 0.03, 0.66, 0.92, artCol);
     }
   }
 }
@@ -217,14 +219,14 @@ export function furnishApartmentSuites(
   }
 }
 
-export function furnishResidentialGarage(put: ResPut, garage: HouseMass, floorTop: number): void {
+export function furnishResidentialGarage(put: ResPut, garage: HouseMass, floorTop: number, hang: ResPut = put): void {
   const wt = RESIDENCE_INTERIOR.wall;
   const gMid = (garage.u0 + garage.u1) * 0.5;
   const benchW = garage.u1 - garage.u0 - wt * 2 - 0.8;
   const backW = garage.back + wt;
   cabinet(put, { u: gMid, w: backW + 0.38, floor: floorTop, facing: 1 }, benchW, 0.64, 0.86, KIT.garageDoors);
   put('joinery', gMid, floorTop + 0.89, backW + 0.38, benchW + 0.08, 0.06, 0.7, KIT.woodLight);
-  put('metal', gMid, floorTop + 1.48, backW + 0.025, Math.min(2.2, benchW * 0.7), 0.78, 0.05, KIT.pegboard);
+  hang('metal', gMid, floorTop + 1.48, backW + 0.025, Math.min(2.2, benchW * 0.7), 0.78, 0.05, KIT.pegboard);
   const chestU = garage.u1 - wt - 0.27, chestW = (garage.back + garage.front) * 0.5;
   put('metal', chestU, floorTop + 0.56, chestW, 0.52, 0.96, 0.92, KIT.toolRed);
   for (let row = 0; row < 5; row++) {

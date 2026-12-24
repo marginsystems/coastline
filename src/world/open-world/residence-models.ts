@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { HOUSE_PLANS, type HouseMass, type HouseStyle } from '../../../sim/world/neighborhoods.ts';
-import { createDraft, type Draft, type Face, type Footprint, type Skin, type WallCutout } from './residence-draft.ts';
+import { createDraft, type Draft, type DraftWindow, type Face, type Footprint, type Skin, type WallCutout } from './residence-draft.ts';
 import type { ResidencePalette } from './residence-material.ts';
 
 export interface ResidenceLook extends ResidencePalette {
@@ -356,12 +356,24 @@ function apartments(draft: Draft, part: Part, _door: number, afar: boolean): voi
 
 const DESIGNS: Record<HouseStyle, (draft: Draft, part: Part, door: number, afar: boolean) => void> = { stucco, craftsman, modern, cottage, spanish, ranch, duplex, colonial, apartments };
 
-export function residenceGeometry(style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry {
+function draftHouse(style: HouseStyle, mirrored: boolean, afar: boolean): Draft {
   const plan = HOUSE_PLANS[style], draft = createDraft(mirrored, afar);
   DESIGNS[style](draft, (name) => {
     const found = plan.masses.find(({ part }) => part === name);
     if (!found) throw new Error(`${style} has no ${name}`);
     return found;
   }, plan.door, afar);
-  return draft.geometry();
+  return draft;
+}
+
+export const residenceGeometry = (style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry => draftHouse(style, mirrored, afar).geometry();
+
+const drawnWindows = new Map<HouseStyle, readonly DraftWindow[]>();
+
+export function residenceWindows(style: HouseStyle): readonly DraftWindow[] {
+  const known = drawnWindows.get(style);
+  if (known) return known;
+  const { windows } = draftHouse(style, false, false);
+  drawnWindows.set(style, windows);
+  return windows;
 }

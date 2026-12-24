@@ -16,6 +16,15 @@ export const INTERIOR_LOOK = {
   daylightShare: 0.5,
   surfaceGlow: { knee: 0.5, headroom: 0.5 },
   lampGlow: { knee: 1.4, headroom: 1.4 },
+  outlook: {
+    metres: 12,
+    crown: [1.3, 2.7, 0.7],
+    blur: 0.16,
+    bar: 0.017,
+    day: { zenith: [0.55, 0.85, 1.35], horizon: [1.3, 1.45, 1.6], shade: [0.03, 0.065, 0.02], leaf: [0.24, 0.37, 0.11], lawn: [0.3, 0.42, 0.14], bar: [0.72, 0.7, 0.66] },
+    dusk: { zenith: [0.22, 0.24, 0.42], horizon: [1.15, 0.62, 0.34] },
+    night: { zenith: [0.012, 0.018, 0.04], horizon: [0.035, 0.045, 0.075], leaf: [0.015, 0.024, 0.05], bar: [0.3, 0.26, 0.2], glare: [0.004, 0.005, 0.009] },
+  },
 } as const;
 
 interface LightmassBundle {
@@ -53,7 +62,7 @@ export function setInteriorNight(night: number): void {
   getLightmassAtlas().nightMix.value = Math.max(0, Math.min(1, Number.isFinite(night) ? night : 0));
 }
 
-const INTERIOR_SURFACE_GLSL = `
+const INTERIOR_NOISE_GLSL = `
 float intHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
@@ -68,7 +77,9 @@ float intNoise(vec2 p) {
     u.y
   );
 }
+`;
 
+const INTERIOR_SURFACE_GLSL = `${INTERIOR_NOISE_GLSL}
 vec2 intQuadUv(vec2 uv, vec2 tile) {
   vec2 clamped = clamp(uv, vec2(0.016), vec2(0.984));
   return (tile + clamped) * 0.5;
@@ -268,6 +279,74 @@ export function interiorLamp(color = 0xffebd0, intensity: number = INTERIOR_LOOK
 #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA) || defined(USE_INSTANCING_COLOR)
 totalEmissiveRadiance *= vColor.rgb;
 #endif`);
+  };
+  return material;
+}
+
+const vec3 = (parts: readonly [number, number, number]): string => `vec3(${parts.map((part) => part.toFixed(3)).join(', ')})`;
+
+const OUTLOOK = INTERIOR_LOOK.outlook;
+
+const OUTLOOK_GLSL = `${INTERIOR_NOISE_GLSL}
+vec3 outlook(vec3 from, vec3 ray, vec3 outward, float seed, float night) {
+  float facing = max(dot(ray, outward), 0.06);
+  float dusk = 4.0 * night * (1.0 - night);
+  vec3 at = from + ray * (${OUTLOOK.metres.toFixed(1)} / facing);
+  float along = dot(at.xz, vec2(-outward.z, outward.x));
+  vec3 zenith = mix(mix(${vec3(OUTLOOK.day.zenith)}, ${vec3(OUTLOOK.night.zenith)}, night), ${vec3(OUTLOOK.dusk.zenith)}, dusk * 0.7);
+  vec3 horizon = mix(mix(${vec3(OUTLOOK.day.horizon)}, ${vec3(OUTLOOK.night.horizon)}, night), ${vec3(OUTLOOK.dusk.horizon)}, dusk * 0.7);
+  vec3 sky = mix(horizon, zenith, smoothstep(0.02, 0.75, ray.y));
+  float crown = ${OUTLOOK.crown[0].toFixed(2)} + ${OUTLOOK.crown[1].toFixed(2)} * intNoise(vec2(along * 0.21, seed)) + ${OUTLOOK.crown[2].toFixed(2)} * intNoise(vec2(along * 1.4, seed + 7.0));
+  vec3 light = mix(vec3(1.0), ${vec3(OUTLOOK.night.leaf)}, night);
+  float clump = 0.6 * intNoise(vec2(along, at.y) * 1.3) + 0.4 * intNoise(vec2(along, at.y) * 4.7);
+  vec3 leaves = mix(${vec3(OUTLOOK.day.shade)}, ${vec3(OUTLOOK.day.leaf)}, clump * smoothstep(-0.5, 3.0, at.y)) * light;
+  vec3 view = mix(leaves, sky, smoothstep(-${OUTLOOK.blur.toFixed(2)}, ${OUTLOOK.blur.toFixed(2)}, at.y - crown));
+  float drop = max(-ray.y, 0.0001);
+  vec3 ground = from + ray * (max(from.y, 0.0) / drop);
+  float lawn = step(dot(ground - from, outward), ${OUTLOOK.metres.toFixed(1)}) * step(ray.y, 0.0);
+  return mix(view, ${vec3(OUTLOOK.day.lawn)} * light * (0.8 + 0.4 * intNoise(ground.xz * 0.7)), lawn);
+}
+`;
+
+export function interiorOutlook(): THREE.MeshBasicMaterial {
+  const bundle = getLightmassAtlas();
+  const material = markInteriorMaterial(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
+  material.customProgramCacheKey = () => 'interior-outlook';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uIntNight = bundle.nightMix;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+attribute vec3 aPane;
+varying vec3 vPane;
+varying vec3 vPaneAt;
+varying vec3 vPaneRay;
+varying vec3 vPaneOut;
+varying vec2 vPaneUv;
+varying vec2 vPaneSize;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+vPane = aPane;
+vPaneUv = uv;
+vPaneAt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+vPaneRay = mvPosition.xyz;
+vPaneOut = -normalize(mat3(modelMatrix) * instanceMatrix[2].xyz);
+vPaneSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uIntNight;
+varying vec3 vPane;
+varying vec3 vPaneAt;
+varying vec3 vPaneRay;
+varying vec3 vPaneOut;
+varying vec2 vPaneUv;
+varying vec2 vPaneSize;
+${OUTLOOK_GLSL}`)
+      .replace('#include <opaque_fragment>', `vec3 paneRay = normalize((vec4(vPaneRay, 0.0) * viewMatrix).xyz);
+outgoingLight = outlook(vPaneAt, paneRay, normalize(vPaneOut), vPane.z, uIntNight) + ${vec3(OUTLOOK.night.glare)} * uIntNight;
+vec2 paneCell = vPaneUv * vPane.xy;
+vec2 paneGap = abs(paneCell - floor(paneCell + 0.5)) * vPaneSize / vPane.xy;
+float paneEdge = min(paneGap.x, paneGap.y), paneSoft = max(fwidth(paneEdge), 0.001);
+outgoingLight = mix(mix(${vec3(OUTLOOK.day.bar)}, ${vec3(OUTLOOK.night.bar)}, uIntNight), outgoingLight, smoothstep(${OUTLOOK.bar.toFixed(3)} - paneSoft, ${OUTLOOK.bar.toFixed(3)} + paneSoft, paneEdge));
+#include <opaque_fragment>`);
   };
   return material;
 }
