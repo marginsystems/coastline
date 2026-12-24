@@ -35,9 +35,9 @@ export const NEIGHBORHOOD = {
   poolSize: [4.2, 8.4],
   treeShare: [0.8, 0.62, 0.45],
   treeSize: [0.72, 1.15],
-  treeClearance: 1.3,
+  treeClearance: 1.7,
   treeCanopy: [1.6, 4.4],
-  treeEavesReach: 0.3,
+  treeWallGap: 0.1,
   apartmentShare: 0.2,
   industryReach: 84,
   indexCell: 32,
@@ -282,15 +282,15 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
             && !mounds.some((mound) => boundsTouch(garden, mound, 0)) && !lots.some(({ garden: taken }) => boundsTouch(garden, taken, -look.yardOverlap));
         });
         const roomy = deep !== undefined, reach = deep ?? look.shortYard, end = back + reach;
-        const garden = plot.box(-step / 2, step / 2, back, end), verge = (value: number): number => kerbAt(index, road, plot, value, kerb);
-        const u = (value: number): number => value * wing * scale;
+        const garden = plot.box(-step / 2, step / 2, front + depth * scale, end), verge = (value: number): number => kerbAt(index, road, plot, value, kerb);
+        const u = (value: number): number => value * wing * scale, deepAt = (value: number): number => front - value * scale;
         const solids = plan.masses.map(({ part, u0, u1, back: rear, front: face, height }) => ({
-          bounds: plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), front - face, front - rear), residence: { style, part }, height,
+          bounds: plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), deepAt(face), deepAt(rear)), residence: { style, part }, height,
         }));
-        const fittings = plan.fittings.map(({ u0, u1, back: rear, front: face, height }) => ({ ...plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), front - face, front - rear), height }));
+        const fittings = plan.fittings.map(({ u0, u1, back: rear, front: face, height }) => ({ ...plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), deepAt(face), deepAt(rear)), height }));
         const garage = plan.masses.find(({ part }) => part === 'garage');
-        const bay = garage ? u((garage.u0 + garage.u1) / 2) : 0, gateway = garage ? verge(bay) : kerb, run = garage ? front - garage.front - gateway : 0;
-        const walk = verge(u(plan.door)), stroll = front - plan.entry - walk, parked = random() < look.carShare && run > look.carRoom, nose = random() < 0.8 ? 0 : Math.PI;
+        const bay = garage ? u((garage.u0 + garage.u1) / 2) : 0, gateway = garage ? verge(bay) : kerb, run = garage ? deepAt(garage.front) - gateway : 0;
+        const walk = verge(u(plan.door)), stroll = deepAt(plan.entry) - walk, parked = random() < look.carShare && run > look.carRoom, nose = random() < 0.8 ? 0 : Math.PI;
         const left = verge(-step / 2), right = verge(step / 2), corner = (value: number, depth: number): Point => { const { x, z } = plot.pad(value, depth, 0, 0); return [x, z]; };
         const edge = -wing * (step / 2 - 0.3), t = look.hedgeThickness / 2, w = look.wallThickness / 2;
         const gate = u(plan.door) - wing * 1.6;
@@ -324,7 +324,7 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
       const { x, z } = tree;
       if (houses.some((house) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, house, look.treeClearance)) || !clearOfRoads(index, { minX: x, maxX: x, minZ: z, maxZ: z }, look.sidewalk)) return [];
       const room = houses.reduce((least, house) => Math.min(least, M.hypot(Math.max(house.minX - x, 0, x - house.maxX), Math.max(house.minZ - z, 0, z - house.maxZ))), Infinity);
-      return [{ ...tree, canopyRadius: Math.min(Math.max(room + look.treeEavesReach, look.treeCanopy[0]), look.treeCanopy[1]) }];
+      return [{ ...tree, canopyRadius: Math.min(Math.max(room - look.treeWallGap, look.treeCanopy[0]), look.treeCanopy[1]) }];
     }),
   }));
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boundsTouch, HOUSE_STYLES, houseLotAt, inResidentialZone, NEIGHBORHOOD, NEIGHBORHOOD_ROADS, onHousePaving } from './neighborhoods.ts';
+import { boundsTouch, HOUSE_PLANS, HOUSE_STYLES, houseLotAt, inResidentialZone, NEIGHBORHOOD, NEIGHBORHOOD_ROADS, onHousePaving } from './neighborhoods.ts';
 import { MALIBU } from './malibu.ts';
 import { onAnyRoad, ROADS } from './roads.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
@@ -94,16 +94,39 @@ test('solid hedges, porch posts and chimneys leave every drive, parked car and f
   assert.ok(solids > 2000);
 });
 
-test('yard trees reach no further than the eaves of the nearest house', () => {
+test('the crown of a yard tree stops short of the walls of every house', () => {
   const houses = lots.flatMap(({ solids }) => solids.map(({ bounds }) => bounds));
   const [narrowest, widest] = NEIGHBORHOOD.treeCanopy;
   for (const { x, z, canopyRadius } of lots.flatMap(({ trees }) => trees)) {
     assert.ok(canopyRadius !== undefined && canopyRadius >= narrowest && canopyRadius <= widest);
-    const reach = canopyRadius - NEIGHBORHOOD.treeEavesReach;
     for (const house of houses) {
       const gap = Math.hypot(Math.max(house.minX - x, 0, x - house.maxX), Math.max(house.minZ - z, 0, z - house.maxZ));
-      assert.ok(gap >= Math.min(reach, NEIGHBORHOOD.treeClearance) - 1e-9);
-      if (canopyRadius > narrowest) assert.ok(gap >= reach - 1e-9);
+      assert.ok(gap >= canopyRadius + NEIGHBORHOOD.treeWallGap - 1e-9, `${x.toFixed(1)}, ${z.toFixed(1)} is ${gap.toFixed(2)} m from a wall with a ${canopyRadius.toFixed(2)} m crown`);
     }
+  }
+});
+
+test('every wall, chimney and step stops you where it is drawn, on houses of any size', () => {
+  let checked = 0;
+  for (const { style, x, z, yaw, scale, mirrored, solids, fittings } of lots) {
+    const plan = HOUSE_PLANS[style], cos = Math.cos(yaw), sin = Math.sin(yaw), flip = mirrored ? -1 : 1;
+    const drawn = (u: number, w: number): [number, number] => [x + (u * flip * cos + w * sin) * scale, z + (w * cos - u * flip * sin) * scale];
+    const pairs = [...plan.masses.map((part, i) => [part, solids[i]?.bounds] as const), ...plan.fittings.map((part, i) => [part, fittings[i]] as const)];
+    for (const [{ u0, u1, back, front }, solid] of pairs) {
+      assert.ok(solid);
+      const [ax, az] = drawn(u0, back), [bx, bz] = drawn(u1, front);
+      for (const [stands, shown] of [[solid.minX, Math.min(ax, bx)], [solid.maxX, Math.max(ax, bx)], [solid.minZ, Math.min(az, bz)], [solid.maxZ, Math.max(az, bz)]] as const) {
+        assert.ok(Math.abs(stands - shown) < 0.01, `${style} at ${x.toFixed(1)}, ${z.toFixed(1)}, scale ${scale.toFixed(3)}: solid at ${stands.toFixed(2)}, drawn at ${shown.toFixed(2)}`);
+      }
+      checked++;
+    }
+  }
+  assert.ok(checked > 4000);
+});
+
+test('a back garden starts behind the house, however deep the house is', () => {
+  for (const { style, garden, solids, scale } of lots) {
+    assert.ok(garden.maxX - garden.minX > 1 && garden.maxZ - garden.minZ > 1);
+    for (const { bounds } of solids) assert.ok(!boundsTouch(bounds, garden, -0.01), `${style} at scale ${scale.toFixed(3)} stands in its own garden`);
   }
 });
