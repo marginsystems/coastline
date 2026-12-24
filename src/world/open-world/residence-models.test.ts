@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { HOUSE_PLANS, HOUSE_STYLES } from '../../../sim/world/neighborhoods.ts';
-import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
+import { RESIDENCE_LOOKS, SERVICE, residenceGeometry } from './residence-models.ts';
 import { SKIN } from './residence-draft.ts';
 
 test('each house drawing covers the walls that stop bullets and cars', () => {
@@ -83,5 +83,94 @@ test('everything a house puts on the ground at bumper height is solid, and every
       }
     }
     assert.equal(drawn.size, solids.length, `${style} has an invisible wall`);
+  }
+});
+
+interface Glass { readonly normal: THREE.Vector3; readonly corners: readonly THREE.Vector3[]; readonly centre: THREE.Vector3; readonly span: number }
+
+function glassOf(geometry: THREE.BufferGeometry): Glass[] {
+  const position = geometry.getAttribute('position'), normals = geometry.getAttribute('normal'), skins = geometry.getAttribute('aSkin'), found: Glass[] = [];
+  for (let i = 0; i < position.count; i += 6) {
+    if (skins.getX(i) !== SKIN.glass) continue;
+    const box = new THREE.Box3().setFromPoints([0, 1, 2, 3, 4, 5].map((k) => new THREE.Vector3().fromBufferAttribute(position, i + k)));
+    const { min, max } = box, normal = new THREE.Vector3().fromBufferAttribute(normals, i), side = Math.abs(normal.x) > 0.5;
+    const corners = [min.y, max.y].flatMap((y) => [0, 1].map((end) => side ? new THREE.Vector3(max.x, y, end ? max.z : min.z) : new THREE.Vector3(end ? max.x : min.x, y, max.z)));
+    found.push({ normal, corners, centre: box.getCenter(new THREE.Vector3()), span: side ? max.z - min.z : max.x - min.x });
+  }
+  return found;
+}
+
+test('every window lies fully on the wall behind it, never past a sloping roof', () => {
+  const backing = 0.2;
+  for (const style of HOUSE_STYLES) {
+    const geometry = residenceGeometry(style, false), position = geometry.getAttribute('position'), normals = geometry.getAttribute('normal'), skins = geometry.getAttribute('aSkin');
+    const walls: { normal: THREE.Vector3; triangle: THREE.Triangle }[] = [];
+    for (let i = 0; i < position.count; i += 3) {
+      if (skins.getX(i) === SKIN.glass) continue;
+      walls.push({ normal: new THREE.Vector3().fromBufferAttribute(normals, i), triangle: new THREE.Triangle().setFromAttributeAndIndices(position, i, i + 1, i + 2) });
+    }
+    const onto = new THREE.Vector3(), plane = new THREE.Plane();
+    for (const { normal, corners, centre } of glassOf(geometry)) for (const corner of corners) {
+      const held = walls.some((wall) => {
+        if (wall.normal.dot(normal) < 0.999) return false;
+        const away = wall.triangle.getPlane(plane).distanceToPoint(corner);
+        return away > 0 && away < backing && wall.triangle.containsPoint(plane.projectPoint(corner, onto));
+      });
+      assert.ok(held, `${style} window at ${centre.x.toFixed(1)}, ${centre.y.toFixed(1)}, ${centre.z.toFixed(1)} hangs over the edge of its wall`);
+    }
+  }
+});
+
+test('no side or back wall in open view is left without a window', () => {
+  const step = 0.2, passage = 0.9, blank = 9;
+  for (const style of HOUSE_STYLES) {
+    const { masses } = HOUSE_PLANS[style], glass = glassOf(residenceGeometry(style, false));
+    for (const mass of masses) for (const face of ['back', 'left', 'right'] as const) {
+      const x = face === 'left' ? -1 : face === 'right' ? 1 : 0, z = x ? 0 : -1, plane = face === 'back' ? mass.back : x < 0 ? mass.u0 : mass.u1;
+      const [from, to] = x ? [mass.back, mass.front] : [mass.u0, mass.u1];
+      let open = 0;
+      for (let along = from + step / 2; along < to; along += step) for (let y = step / 2; y < mass.height; y += step) {
+        const u = x ? plane + x * passage : along, w = x ? along : plane + z * passage;
+        if (!masses.some((other) => other !== mass && u > other.u0 && u < other.u1 && w > other.back && w < other.front && y < other.height)) open += step * step;
+      }
+      if (open < blank) continue;
+      const seen = glass.some(({ normal, centre }) => normal.x * x + normal.z * z > 0.9 && Math.abs((x ? centre.x : centre.z) - plane) < 0.2 && (x ? centre.z : centre.x) > from && (x ? centre.z : centre.x) < to);
+      assert.ok(seen, `${style} ${mass.part} ${face} wall is blank over ${open.toFixed(0)} m2`);
+    }
+  }
+});
+
+test('windows on one wall keep apart', () => {
+  for (const style of HOUSE_STYLES) {
+    const glass = glassOf(residenceGeometry(style, false));
+    for (const [i, a] of glass.entries()) for (const b of glass.slice(i + 1)) {
+      if (a.normal.dot(b.normal) < 0.9 || Math.abs(b.centre.clone().sub(a.centre).dot(a.normal)) > 0.15) continue;
+      const heights = [a, b].map(({ corners }) => corners.map(({ y }) => y)), rise = Math.abs(a.centre.y - b.centre.y) - heights.reduce((sum, ys) => sum + (Math.max(...ys) - Math.min(...ys)) / 2, 0);
+      const side = Math.abs(a.normal.x) > 0.5, across = Math.abs(side ? a.centre.z - b.centre.z : a.centre.x - b.centre.x) - (a.span + b.span) / 2;
+      assert.ok(Math.max(rise, across) > 0.15, `${style} windows touch at ${a.centre.x.toFixed(1)}, ${a.centre.y.toFixed(1)}, ${a.centre.z.toFixed(1)}`);
+    }
+  }
+});
+
+test('no window is buried in another part of the house', () => {
+  for (const style of HOUSE_STYLES) for (const { normal, centre } of glassOf(residenceGeometry(style, false))) {
+    const seen = centre.clone().addScaledVector(normal, 0.3);
+    const inside = HOUSE_PLANS[style].masses.find(({ part, u0, u1, back, front, height }) => seen.x > u0 && seen.x < u1 && seen.z > back && seen.z < front && seen.y < height && (style !== 'modern' || part !== 'upper' || seen.y > 3.1));
+    assert.equal(inside, undefined, `${style} window at ${centre.x.toFixed(1)}, ${centre.y.toFixed(1)}, ${centre.z.toFixed(1)} is behind the ${inside?.part}`);
+  }
+});
+
+test('the electricity meter and its cable keep clear of the garage windows', () => {
+  const sill = 0.144, grey = new THREE.Color(SERVICE.meter.tint);
+  for (const style of HOUSE_STYLES) {
+    if (style === 'apartments') continue;
+    const geometry = residenceGeometry(style, false), position = geometry.getAttribute('position'), colours = geometry.getAttribute('color'), meter = new THREE.Box3();
+    for (let i = 0; i < position.count; i++) if (Math.abs(colours.getX(i) - grey.r) + Math.abs(colours.getY(i) - grey.g) + Math.abs(colours.getZ(i) - grey.b) < 1e-3) meter.expandByPoint(new THREE.Vector3().fromBufferAttribute(position, i));
+    assert.ok(!meter.isEmpty(), `${style} meter`);
+    for (const { normal, centre, span } of glassOf(geometry)) {
+      if (normal.x < 0.9 || Math.abs(centre.x - meter.min.x) > 0.2) continue;
+      const gap = Math.max(meter.min.z - centre.z, centre.z - meter.max.z) - span / 2 - sill;
+      assert.ok(gap > 0.08, `${style} window trim is ${gap.toFixed(3)} m from the meter`);
+    }
   }
 });

@@ -21,6 +21,32 @@ export const RESIDENCE_LOOKS: Record<HouseStyle, ResidenceLook> = {
 
 const PAINT = { white: 0xf1ede2, cream: 0xe6dcc7, dark: 0x35332f, iron: 0x2a2927, bronze: 0x3b322a, timber: 0x6a4a31, stone: 0xa89c8a, brick: 0x9c5a44, deck: 0x9a9388, concrete: 0xb9b3a7 } as const;
 
+export const SERVICE = {
+  pipe: { width: 0.09, depth: 0.08, foot: 0.12, corner: 0.2 },
+  meter: { from: 0.95, to: 0.6, bottom: 1.1, top: 1.65, depth: 0.14, conduit: 0.045, tint: 0x9a9d9a },
+  vent: { width: 0.6, height: 0.36, depth: 0.05 },
+  windowInset: 1.95,
+} as const;
+
+interface GarageGlass {
+  readonly count: number;
+  readonly y: number;
+  readonly size: readonly [width: number, height: number];
+  readonly rear: number;
+  readonly grid: readonly [number, number];
+}
+
+const GARAGE_GLASS: Record<Exclude<HouseStyle, 'apartments'>, GarageGlass> = {
+  stucco: { count: 2, y: 1.7, size: [1.1, 1], rear: 1.6, grid: [2, 2] },
+  craftsman: { count: 2, y: 1.7, size: [0.85, 1.05], rear: 1.4, grid: [1, 2] },
+  modern: { count: 2, y: 2.1, size: [1.5, 0.6], rear: 3.2, grid: [2, 1] },
+  cottage: { count: 2, y: 1.65, size: [0.9, 1.05], rear: 1.3, grid: [2, 3] },
+  spanish: { count: 2, y: 1.65, size: [0.9, 1.2], rear: 1.5, grid: [2, 3] },
+  ranch: { count: 3, y: 1.7, size: [1.1, 0.95], rear: 2.2, grid: [2, 1] },
+  duplex: { count: 2, y: 1.75, size: [1.4, 0.8], rear: 1.9, grid: [2, 1] },
+  colonial: { count: 2, y: 1.6, size: [0.9, 1.25], rear: 1.4, grid: [3, 4] },
+};
+
 const wall = (skin: Skin['skin']): Skin => ({ skin, coat: 'wall' });
 const roof = (skin: Skin['skin']): Skin => ({ skin, coat: 'roof' });
 const accent = (skin: Skin['skin'] = 'plain'): Skin => ({ skin, coat: 'accent' });
@@ -32,6 +58,25 @@ const at = (on: Footprint, u: number): number => u - (on.u0 + on.u1) / 2;
 function rows(draft: Draft, on: Footprint, face: Face, count: number, y: number, width: number, height: number, trim: Skin, grid: readonly [number, number], shutters: Skin | null = null, inset = 1.6): void {
   const span = (face === 'front' || face === 'back' ? on.u1 - on.u0 : on.front - on.back) - inset * 2;
   for (let i = 0; i < count; i++) draft.pane(on, face, count === 1 ? 0 : span * (i / (count - 1) - 0.5), y, width, height, trim, grid, shutters);
+}
+
+function vent(draft: Draft, on: Footprint, face: Face, y: number, trim: Skin): void {
+  const { width, height, depth } = SERVICE.vent;
+  draft.plate(on, face, -width / 2, width / 2, y - height / 2, y + height / 2, 0, depth, { ...trim, skin: 'lap' });
+}
+
+function downpipe(draft: Draft, on: Footprint, face: Face, h: number, top: number, trim: Skin): void {
+  const { width, depth, foot } = SERVICE.pipe;
+  draft.plate(on, face, h - width / 2, h + width / 2, foot, top, 0, depth, trim);
+}
+
+function garageSides(draft: Draft, garage: HouseMass, trim: Skin, { count, y, size: [width, height], rear, grid }: GarageGlass): void {
+  const half = (garage.front - garage.back) / 2, { from, to, bottom, top, depth, conduit, tint } = SERVICE.meter;
+  rows(draft, garage, 'right', count, y, width, height, trim, grid, null, SERVICE.windowInset);
+  draft.pane(garage, 'back', 0, y, rear, height, trim, grid);
+  downpipe(draft, garage, 'right', SERVICE.pipe.corner - half, garage.height, trim);
+  draft.plate(garage, 'right', half - from, half - to, bottom, top, 0, depth, paint(tint));
+  draft.plate(garage, 'right', half - (from + to) / 2 - conduit / 2, half - (from + to) / 2 + conduit / 2, top, garage.height, 0, conduit, paint(tint));
 }
 
 function chimney(draft: Draft, u: number, w: number, top: number, style: Skin): void {
@@ -68,7 +113,8 @@ function stucco(draft: Draft, part: Part, door: number): void {
   rows(draft, main, 'back', 3, 1.4, 2, 2, trim, [2, 1]);
   rows(draft, main, 'left', 2, 4.5, 1.2, 1.3, trim, [2, 2], null, 2.2);
   draft.pane(main, 'left', 0, 1.6, 1.2, 1.2, trim, [2, 2]);
-  draft.pane(main, 'right', 0, 4.6, 1.2, 1.2, trim, [2, 2]);
+  rows(draft, main, 'right', 3, 4.6, 1.2, 1.2, trim, [2, 2], null, 2);
+  garageSides(draft, garage, trim, GARAGE_GLASS.stucco);
 }
 
 function craftsman(draft: Draft, part: Part, door: number): void {
@@ -94,8 +140,12 @@ function craftsman(draft: Draft, part: Part, door: number): void {
   draft.garageDoor(garage, trim, accent('panel'), 3.5, 2.15);
   chimney(draft, main.u0 - 0.35, -5, 6.3, paint(PAINT.brick, 'brick'));
   rows(draft, main, 'left', 3, 1.8, 1, 1.35, trim, [1, 2], null, 2.1);
-  rows(draft, main, 'right', 2, 1.8, 1, 1.35, trim, [1, 2], null, 1.6);
+  rows(draft, main, 'right', 3, 1.8, 1, 1.35, trim, [1, 2], null, 2.1);
   rows(draft, main, 'back', 3, 1.65, 1.6, 1.7, trim, [2, 2]);
+  rows(draft, main, 'back', 2, 4.6, 0.75, 1.05, trim, [1, 2], null, 4.6);
+  vent(draft, garage, 'front', 3.12, trim);
+  draft.pane(garage, 'left', 0, 1.7, 0.85, 1.05, trim, [1, 2]);
+  garageSides(draft, garage, trim, GARAGE_GLASS.craftsman);
 }
 
 function modern(draft: Draft, part: Part, door: number, afar: boolean): void {
@@ -126,6 +176,8 @@ function modern(draft: Draft, part: Part, door: number, afar: boolean): void {
   draft.pane(upper, 'back', 0, 4.7, 4.4, 1.9, trim, [3, 1]);
   rows(draft, upper, 'left', 3, 4.8, 0.7, 2, trim, [1, 1], null, 2);
   draft.pane(upper, 'right', -1, 5.3, 4, 0.7, trim, [3, 1]);
+  draft.pane(main, 'right', 3.3, 1.5, 1.2, 1.9, trim, [1, 1]);
+  garageSides(draft, garage, trim, GARAGE_GLASS.modern);
 }
 
 function cottage(draft: Draft, part: Part, door: number): void {
@@ -150,7 +202,10 @@ function cottage(draft: Draft, part: Part, door: number): void {
   rows(draft, main, 'back', 3, 1.6, 1.5, 1.4, trim, [3, 2]);
   rows(draft, main, 'left', 2, 1.6, 1.1, 1.4, trim, [2, 3], accent('batten'), 2.2);
   draft.pane(main, 'left', 0, 4.4, 1, 1.1, trim, [2, 2]);
-  draft.pane(main, 'right', 1.6, 4.4, 1, 1.1, trim, [2, 2]);
+  for (const h of [-0.8, 0.8]) draft.pane(main, 'right', h, 4.3, 0.9, 1.1, trim, [2, 2]);
+  draft.pane(main, 'front', at(main, -1.65), 1.65, 0.8, 1.2, trim, [2, 3]);
+  vent(draft, garage, 'front', 3.15, trim);
+  garageSides(draft, garage, trim, GARAGE_GLASS.cottage);
   draft.plate(main, 'front', at(main, -2), at(main, 1.9), 0.55, 0.8, 0, 0.1, trim);
 }
 
@@ -179,6 +234,8 @@ function spanish(draft: Draft, part: Part, door: number): void {
   chimney(draft, 1.5, -8.2, 6, skin);
   rows(draft, main, 'back', 3, 1.45, 2, 2.1, trim, [2, 3], null, 2.2);
   rows(draft, main, 'left', 2, 1.6, 1.1, 1.5, trim, [2, 3], null, 2);
+  for (const side of ['left', 'right'] as const) draft.pane(wing, side, 0, 1.6, 1.1, 1.4, trim, [2, 3]);
+  garageSides(draft, garage, trim, GARAGE_GLASS.spanish);
 }
 
 function ranch(draft: Draft, part: Part, door: number): void {
@@ -200,6 +257,9 @@ function ranch(draft: Draft, part: Part, door: number): void {
   chimney(draft, -7.4, -4.5, 5, base);
   rows(draft, main, 'back', 4, 1.55, 1.9, 1.5, trim, [2, 1], null, 2);
   rows(draft, main, 'left', 2, 1.7, 1.2, 1.1, trim, [2, 1], null, 2);
+  vent(draft, main, 'left', 3.3, trim);
+  vent(draft, garage, 'front', 3.3, trim);
+  garageSides(draft, garage, trim, GARAGE_GLASS.ranch);
 }
 
 function duplex(draft: Draft, part: Part, door: number): void {
@@ -224,6 +284,11 @@ function duplex(draft: Draft, part: Part, door: number): void {
   rows(draft, main, 'back', 2, 4.6, 1.8, 1.5, trim, [2, 1], null, 2);
   rows(draft, main, 'left', 3, 4.7, 0.9, 1.7, trim, [1, 1], null, 2);
   draft.pane(main, 'left', 1, 1.6, 2, 1.1, trim, [2, 1]);
+  rows(draft, main, 'right', 2, 5.2, 1.4, 0.8, trim, [2, 1], null, 2.6);
+  rows(draft, wing, 'right', 3, 4.35, 1.2, 0.5, trim, [2, 1], null, 1.8);
+  draft.pane(wing, 'back', 0, 1.5, 1.5, 1.4, trim, [2, 1]);
+  draft.pane(wing, 'back', 0, 3.35, 1.5, 0.7, trim, [2, 1]);
+  garageSides(draft, garage, trim, GARAGE_GLASS.duplex);
 }
 
 function colonial(draft: Draft, part: Part, door: number): void {
@@ -247,7 +312,10 @@ function colonial(draft: Draft, part: Part, door: number): void {
   rows(draft, main, 'back', 3, 1.5, 1.6, 1.8, trim, [3, 3]);
   rows(draft, main, 'left', 2, 4.5, 1, 1.4, trim, [3, 4], null, 2.2);
   rows(draft, main, 'left', 2, 1.6, 1, 1.4, trim, [3, 4], null, 2.2);
-  draft.pane(main, 'right', 2.6, 4.5, 1, 1.4, trim, [3, 4]);
+  rows(draft, main, 'right', 3, 4.5, 1, 1.4, trim, [3, 4], null, 1.9);
+  for (const side of ['left', 'right'] as const) for (const h of [-0.95, 0.95]) draft.pane(main, side, h, 6.7, 0.6, 0.9, trim, [2, 2]);
+  vent(draft, garage, 'front', 3.25, trim);
+  garageSides(draft, garage, trim, GARAGE_GLASS.colonial);
 }
 
 function apartments(draft: Draft, part: Part, _door: number, afar: boolean): void {
