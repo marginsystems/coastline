@@ -28,6 +28,8 @@ export const STREET_TREES = {
   leafAlbedoGain: 1.67,
   leafRoughness: 0.71,
   leafEnvIntensity: 0.92,
+  leafSunShine: 0.1,
+  leafSkyShine: 0.5,
   leafWrapNight: 0.012,
   swayAmplitude: 0.022,
   shade: [0.88, 1.12],
@@ -136,7 +138,7 @@ function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<n
   material.depthWrite = true;
   material.alphaTest = STREET_TREES.alphaCutoff;
   material.alphaToCoverage = true;
-  material.customProgramCacheKey = () => 'town-canopy-v2';
+  material.customProgramCacheKey = () => 'town-canopy-v3';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCanopyWrap = wrap;
     shader.uniforms.uTreeTime = time;
@@ -152,7 +154,9 @@ vec4 leafW = vec4(transformed, 1.0);
 vLeafWorld = (modelMatrix * leafW).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uCanopyWrap;\nvarying float vCrownLight;\nvarying vec3 vLeafWorld;');
-    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader);
+    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directSpecular *= ${STREET_TREES.leafSunShine.toFixed(2)};
+reflectedLight.indirectSpecular *= ${STREET_TREES.leafSkyShine.toFixed(2)};`);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `vec3 leafView = normalize(cameraPosition - vLeafWorld);
