@@ -127,6 +127,7 @@ export function createBootProgress(): BootProgress {
           document.body.dataset['shownAtMs'] = String(Math.round(typeof performance !== 'undefined' ? performance.now() : 0));
           document.body.dataset['scene'] = 'shown';
           if (screenEl) {
+            screenEl.inert = true;
             const hide = (): void => { screenEl.hidden = true; };
             screenEl.addEventListener('transitionend', (event) => {
               if (event.target === screenEl && event.propertyName === 'opacity') hide();

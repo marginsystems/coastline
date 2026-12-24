@@ -59,6 +59,7 @@ import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
 import { createControls } from './input.ts';
 import { createLivingCitySession } from './living-city-session.ts';
+import { wireMakerCredit } from './maker-credit.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { createNetSession, formatPeerChangeFeed } from './net-session.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
@@ -83,6 +84,7 @@ const CAMERA_RADIUS = 0.7;
 
 async function boot(): Promise<void> {
   armBootGate();
+  wireMakerCredit(document.querySelector<HTMLAnchorElement>('#maker'), Reflect.get(window, 'OWA'));
   installSpringVariables(document.documentElement.style);
   const progress = createBootProgress();
   const canvas = element('#game', HTMLCanvasElement);
