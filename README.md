@@ -102,6 +102,10 @@ npm run qa
 | `public/` | 100% open-source models, PBR textures, HDRI skies, and CC0/MIT audio (every file verified against [ASSETS.md](ASSETS.md)). Optional private audio overlays go in git-ignored `public/local/`. |
 | `test/` | Static code rules (`rules.test.ts`) and 1:1 open-source asset licence gate (`assets.test.ts`). |
 
+## Remix it
+
+Make your own version: tell your agent "remix this game, but make the locals cats" and point it at [REMIX.md](REMIX.md). That guide names the files with the fun parts and shows how to build a version that runs without the multiplayer server. Publish it at [openwebarcade.com/games/coastline/remix](https://openwebarcade.com/games/coastline/remix).
+
 ## Licence
 
 Code and project-authored assets are licensed under MIT ([LICENSE](LICENSE)). Third-party assets retain their own open-source licences listed in [ASSETS.md](ASSETS.md).
