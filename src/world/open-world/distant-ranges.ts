@@ -40,6 +40,7 @@ export const DISTANT_RANGES = {
   extinctionMetres: 17500,
   lowHaze: 1.18,
   clearHaze: 0.74,
+  sunHaze: 0.36,
   cloudHeight: 900,
   cloudShade: 0.42,
   cloudSoftness: [0.38, 0.78],
@@ -63,6 +64,11 @@ export const DISTANT_RANGES = {
 } as const;
 
 export type RangeLayer = (typeof DISTANT_RANGES.layers)[number];
+
+export function rangeHaze(metres: number, height: number, towardSun = 0): number {
+  const thickness = 1 + DISTANT_RANGES.lowHaze * (1 - height);
+  return DISTANT_RANGES.clearHaze * (1 - Math.exp(-metres / DISTANT_RANGES.extinctionMetres * thickness)) * (1 + DISTANT_RANGES.sunHaze * towardSun);
+}
 
 export const RANGE_REACH = { far: 1600, dome: 1450 } as const;
 
@@ -305,7 +311,7 @@ vec3 rangeAir = rangeSky(rangeView);
 #endif
 float rangeSun = pow(max(dot(uSun, rangeView), 0.0), 9.0);
 float rangeClear = (1.0 - uClouds) * uDay;
-rangeHaze = clamp(rangeHaze * (1.0 + 0.28 * uClouds + rangeSun * 0.36 * rangeClear), 0.0, 1.0);
+rangeHaze = clamp(rangeHaze * (1.0 + 0.28 * uClouds + rangeSun * ${glsl(DISTANT_RANGES.sunHaze)} * rangeClear), 0.0, 1.0);
 rangeAir *= mix(vec3(1.0), ${vec3(DISTANT_RANGES.airBlue)}, (1.0 - rangeSun) * rangeClear);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, rangeAir * ${glsl(DISTANT_RANGES.airTint)}, rangeHaze);`;
 

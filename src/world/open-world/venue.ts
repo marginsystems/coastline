@@ -535,7 +535,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       const glow = minuteOfDay !== undefined ? windowOccupancyGlow(minuteOfDay, isWeekday).residential : 1;
       residences.setLight(1 - (1 - lightingDay) * glow);
       const effectiveNight = minuteOfDay !== undefined ? Math.max(0, Math.min(1, 1 - lightingDay)) : night;
-      neon.setNight(effectiveNight);
+      neon.setNight(effectiveNight, sky.fogDensity);
       interiors.setNight(effectiveNight);
       updateNeonBounce(effectiveNight, seconds, world.blocks, planShopStreet(world).units);
       return atmosphere.rain;

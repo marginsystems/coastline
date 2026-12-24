@@ -22,6 +22,7 @@ export const NIGHT = {
   cityGlow: [0.2, 0.125, 0.07],
   fogColour: 0x0f1218,
   fogDensity: 0.0021,
+  rainDensity: 0.00457,
   environmentIntensity: 2.2,
   environmentUrl: 'hdr/city_night_1k.hdr',
   photoEnvironmentIntensity: 0.035,
@@ -42,7 +43,8 @@ const NEON = {
   groundFillColour: 0x2e2c36,
   skyFill: 0.78,
   fogColour: 0x2a3850,
-  fogDensity: 0.0034,
+  fogDensity: 0.0008,
+  rainDensity: 0.00587,
   exposure: 1.55,
 } as const;
 
@@ -71,7 +73,7 @@ const DAY = {
   probeIntensity: [0.77, 0.43],
   fog: 0xcbd7e4,
   stormFog: 0x838e98,
-  clearDensity: 0.00088,
+  clearDensity: 0.00039,
   stormDensity: 0.00335,
   hdrSunU: 0.5952,
   hdrExposure: 1.25,
@@ -88,7 +90,7 @@ const DAY = {
   sunsetFog: 0xe2aa8a,
   sunsetStormFog: 0x454958,
   sunsetExposure: 1.12,
-  sunsetDensity: 0.00142,
+  sunsetDensity: 0.00047,
 } as const;
 
 const STARS = {
@@ -98,7 +100,13 @@ const STARS = {
   twinkleShare: 0.08,
 } as const;
 
+export function townFogDensity({ day, rain }: Pick<TownWeather, 'day' | 'rain'>, sunset = 0, dark: { readonly fogDensity: number; readonly rainDensity: number } = NEON): number {
+  const clear = lerp(dark.fogDensity, lerp(DAY.clearDensity, DAY.sunsetDensity, sunset), day);
+  return lerp(clear, lerp(dark.rainDensity, DAY.stormDensity, day), rain);
+}
+
 export interface NightSky extends Sky {
+  readonly fogDensity: number;
   setTownWeather(state: TownWeather, sunset?: number): void;
 }
 
@@ -401,6 +409,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     dome,
     ...(lighting === 'town' ? { coastalSun } : {}),
     get exposure() { return exposure; },
+    get fogDensity() { return fog.density; },
     setTownWeather(state, sunset = 0) {
       const chosen = Math.max(0, Math.min(1, sunset));
       const s = chosen * (1 - DAY.sunsetStormShare * state.clouds * state.clouds * state.rain);
@@ -432,8 +441,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       activeFog.copy(dayFog).lerp(sunsetFog, s);
       activeStormFog.copy(stormFog).lerp(sunsetStormFog, s);
       fog.color.copy(nightFog).lerp(activeFog, state.day).lerp(activeStormFog, state.rain * state.day);
-      const clearDensity = lerp(DAY.clearDensity, DAY.sunsetDensity, s);
-      fog.density = lerp(dark.fogDensity, clearDensity, state.day) + state.rain * (DAY.stormDensity - clearDensity);
+      fog.density = townFogDensity(state, s, dark);
       exposure = lerp(dark.exposure, lerp(DAY.exposure, DAY.sunsetExposure, s), state.day);
     },
     follow: moon.follow,

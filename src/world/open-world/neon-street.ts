@@ -16,7 +16,7 @@ export const NEON_STREET = {
   blade: { share: 5, lit: 5, width: 0.98, letter: 0.74, cap: 0.46, outset: 0.86, rise: 1.5, roofClear: 0.8, gain: 3.6 },
   pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 2.0 },
   atlas: { columns: 8, cell: 128, letter: 92, cap: 56, font: 78, stroke: 7 },
-  fogDensity: 0.0028,
+  air: { haze: 0.0028, shareOfFog: 0.82 },
   visibleFrom: 0.01,
   fade: [0.35, 0.95],
 } as const;
@@ -91,12 +91,16 @@ function bladeAtlas(): THREE.CanvasTexture {
   return map;
 }
 
-const FADE_GLSL = `float neonAir(float metres){ float depth = metres * ${NEON_STREET.fogDensity}; return exp(-depth * depth); }`;
+const FADE_GLSL = `uniform float uAir; float neonAir(float metres){ float depth = metres * uAir; return exp(-depth * depth); }`;
+
+export function neonAirDensity(fogDensity: number): number {
+  return Math.min(NEON_STREET.air.haze, fogDensity * NEON_STREET.air.shareOfFog);
+}
 
 function tubeMaterial(): THREE.ShaderMaterial {
   const { core, halo, gain, haloGain } = NEON_STREET.tube;
   return new THREE.ShaderMaterial({
-    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 } },
+    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 }, uAir: { value: NEON_STREET.air.haze } },
     vertexShader: `${RELIEF_GLSL}attribute vec2 aSpan; varying vec2 vAt; varying vec2 vSpan; varying vec3 vTone; varying float vMetres;
 void main(){
   vAt = position.xy * vec2(aSpan.x, ${NEON_STREET.tube.height.toFixed(2)});
@@ -130,7 +134,7 @@ function bladeMaterial(map: THREE.Texture): THREE.ShaderMaterial {
   const { columns } = NEON_STREET.atlas;
   const rows = Math.ceil(SHOP_TYPES.length / columns);
   return new THREE.ShaderMaterial({
-    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 }, uWords: { value: map } },
+    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 }, uAir: { value: NEON_STREET.air.haze }, uWords: { value: map } },
     vertexShader: `${RELIEF_GLSL}attribute vec2 aWord; varying vec2 vAt; varying vec2 vWord; varying vec3 vTone; varying float vMetres;
 void main(){
   vAt = uv;
@@ -163,7 +167,7 @@ void main(){
 export interface NeonStreet {
   readonly group: THREE.Group;
   readonly overlays: readonly THREE.Object3D[];
-  setNight(amount: number): void;
+  setNight(amount: number, fogDensity: number): void;
   dispose(): void;
 }
 
@@ -218,12 +222,13 @@ export function buildNeonStreet(units: readonly ShopUnit[]): NeonStreet {
   return {
     group,
     overlays: meshes,
-    setNight(amount) {
+    setNight(amount, fogDensity) {
       const glow = smoothstep(...NEON_STREET.fade, amount);
       for (const mesh of meshes) mesh.visible = glow > NEON_STREET.visibleFrom;
       for (const material of [tubes.material, blades.material]) {
-        const night = material.uniforms.uNight;
-        if (night) night.value = glow;
+        const { uNight, uAir } = material.uniforms;
+        if (uNight) uNight.value = glow;
+        if (uAir) uAir.value = neonAirDensity(fogDensity);
       }
       const spill = pools.material.uniforms.uGain;
       if (spill) spill.value = pool.gain * glow;

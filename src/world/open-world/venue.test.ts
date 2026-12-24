@@ -58,7 +58,7 @@ async function malibuGround(): Promise<THREE.Group> {
   grass.update(-2.7, 220, 1, 1, townWeather(1), 576);
   const { planShopStreet } = await import('../../../sim/world/shopfronts.ts');
   const neon = (await import('./neon-street.ts')).buildNeonStreet(planShopStreet(world).units);
-  neon.setNight(1);
+  neon.setNight(1, 0.0008);
   const shrubs = (await import('./coastal-shrubs.ts')).buildCoastalShrubs(world);
   shrubs.update(-2.7, 220, 1);
   const lotLife = (await import('./city-lot-life.ts')).buildCityLotLife(world);

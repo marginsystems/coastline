@@ -4,7 +4,7 @@ import { buildWorld } from '../../../sim/world/world.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { SHOP_TYPES } from '../../../sim/world/shop-catalog.ts';
-import { fasciaTop, NEON_STREET, NEON_WORDS, neonTone, planNeonBlades } from './neon-street.ts';
+import { fasciaTop, NEON_STREET, NEON_WORDS, neonAirDensity, neonTone, planNeonBlades } from './neon-street.ts';
 
 const units = planShopStreet(buildWorld(MALIBU)).units;
 
@@ -23,4 +23,9 @@ test('blade signs hang above the fascia and below the roof', () => {
 
 test('the street mixes every tone', () => {
   assert.equal(new Set(units.map((unit) => neonTone(unit))).size, NEON_STREET.tones.length);
+});
+
+test('a neon sign never fades out before the wall it hangs on, and shines through rain', () => {
+  for (const fog of [0.0004, 0.0008, 0.0034, 0.00587]) assert.ok(neonAirDensity(fog) < fog);
+  assert.equal(neonAirDensity(0.00587), NEON_STREET.air.haze);
 });
