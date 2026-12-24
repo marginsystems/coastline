@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { HouseMass } from '../../../sim/world/neighborhoods.ts';
 import type { FurnitureBucket, FurniturePut, InteriorTurn } from './interior-put.ts';
-import { bed, cabinet, chair, drawers, fridge, kitchen, PIECE, plant, sofa, table, television } from './furniture-pieces.ts';
+import { bed, bedside, cabinet, chair, floorLamp, fridge, kitchen, PIECE, plant, sofa, table, television } from './furniture-pieces.ts';
 import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS, type ResidenceInterior } from '../../../sim/world/residence-interiors.ts';
 
 export type ResBucket = FurnitureBucket;
@@ -24,8 +24,6 @@ const KIT = {
   garageDoors: 0x6c7478,
   pegboard: 0x4b5359,
   tireBlack: 0x26282b,
-  brass: 0xc8a464,
-  lampWarm: 0xffe4b8,
   artPalette: [0xc95a42, 0x2e6d88, 0xdba948, 0x4c735a, 0x8a5b72],
   books: [0x9e3b33, 0x2f5f7a, 0x4b7752, 0xc9963a],
 } as const;
@@ -128,9 +126,7 @@ export function furnishMainFloor(
     const tvW = sofaW - 2.35;
     if (tvW > backW + 1.4) television(put, { u: sofaU, w: tvW, floor: floorY, facing: 1 }, 1.32, 1.65, KIT.woodMid);
 
-    put('metal', sofaU + 1.45, floorY + 0.045, sofaW + 0.15, 0.28, 0.04, 0.28, KIT.brass);
-    put('metal', sofaU + 1.45, floorY + 0.755, sofaW + 0.15, 0.04, 1.38, 0.04, KIT.brass);
-    put('lamps', sofaU + 1.45, floorY + 1.56, sofaW + 0.15, 0.34, 0.24, 0.34, KIT.lampWarm, floorY);
+    floorLamp(put, { u: sofaU + 1.45, w: sofaW + 0.15, floor: floorY, facing: 1 });
 
     if (spanU > 9.5) {
       const dinU = main.u1 - wt - 1.85;
@@ -151,49 +147,6 @@ export function furnishMainFloor(
   }
 }
 
-export function furnishUpperFloor(
-  put: ResPut,
-  m2: HouseMass,
-  y2: number,
-  stU0: number,
-  stU1: number,
-  stairBack: number,
-  stairFront: number,
-  bedColor: number,
-  rugColor: number,
-  pick: number,
-  hang: ResPut = put,
-): void {
-  const wt = RESIDENCE_INTERIOR.wall;
-  const uMax = m2.u1 - wt;
-  const wMin = m2.back + wt;
-  const wMax = m2.front - wt;
-
-  put('matte', stU1 + 0.04, y2 + 0.5, (stairBack + stairFront) * 0.5, 0.06, 0.96, stairFront - stairBack, KIT.woodDark);
-  put('matte', (stU0 + stU1) * 0.5, y2 + 0.5, stairFront + 0.04, stU1 - stU0, 0.96, 0.06, KIT.woodDark);
-
-  if (uMax - stU1 > 2.6) {
-    const bedU = (stU1 + uMax) * 0.5;
-    const bedW = wMin + 1.45;
-    const roomSpanU = uMax - stU1;
-    put('fabric', bedU, y2 + 0.042, bedW + 0.4, Math.min(2.7, roomSpanU - 0.25), 0.026, 2.4, rugColor);
-    bed(put, { u: bedU, w: bedW, floor: y2, facing: 1 }, 2, 2.2, bedColor, rugColor);
-    if (roomSpanU > 3.3) {
-      for (const side of [-1, 1]) {
-        drawers(put, { u: bedU + side * 1.32, w: wMin + 0.62, floor: y2, facing: 1 }, 0.48, 0.44, 0.58, 2, KIT.woodMid);
-        put('metal', bedU + side * 1.32, y2 + 0.605, wMin + 0.62, 0.08, 0.05, 0.08, KIT.brass);
-        put('lamps', bedU + side * 1.32, y2 + 0.74, wMin + 0.62, 0.22, 0.24, 0.22, KIT.lampWarm, y2);
-      }
-    }
-    if (wMax - wMin > 5.2) {
-      drawers(put, { u: bedU, w: wMax - 0.48, floor: y2, facing: -1 }, 1.45, 0.48, 0.88, 3, KIT.woodMid);
-      const artCol = KIT.artPalette[(pick + 2) % KIT.artPalette.length] ?? KIT.artPalette[0];
-      hang('matte', uMax - 0.1, y2 + 1.62, (wMin + wMax) * 0.5, 0.04, 0.78, 1.05, KIT.woodDark);
-      hang('matte', uMax - 0.13, y2 + 1.62, (wMin + wMax) * 0.5, 0.03, 0.66, 0.92, artCol);
-    }
-  }
-}
-
 export function furnishApartmentSuites(
   put: ResPut,
   sofaColor: number,
@@ -209,9 +162,7 @@ export function furnishApartmentSuites(
     table(put, { u: side * 8, w: -3.6, floor: floorY, facing: 1 }, 1.7, 0.78, 0.49, KIT.woodDark);
     television(put, { u: side * 8, w: -1.5, floor: floorY, facing: -1 }, 1.28, 1.6, KIT.woodMid);
     bed(put, { u: side * 7.2, w: -9.2, floor: floorY, facing: 1 }, 2, 2.1, bedColor, rugColor);
-    drawers(put, { u: side * 5.7, w: -9.9, floor: floorY, facing: 1 }, 0.48, 0.44, 0.58, 2, KIT.woodMid);
-    put('metal', side * 5.7, floorY + 0.605, -9.9, 0.08, 0.05, 0.08, KIT.brass);
-    put('lamps', side * 5.7, floorY + 0.74, -9.9, 0.24, 0.24, 0.24, KIT.lampWarm, floorY);
+    bedside(put, { u: side * 5.7, w: -9.9, floor: floorY, facing: 1 }, KIT.woodMid);
     kitchen(put, { u: side * 4.05, w: -10.8, floor: floorY, facing: 1 }, 1.85, PIECE.kitchens[pick % PIECE.kitchens.length] ?? PIECE.kitchens[0], false);
     fridge(put, { u: side * 2.58, w: -10.8, floor: floorY, facing: 1 }, 0.72, 0.72, 1.85);
     put('matte', side * 11.6, floorY + 1.56, -5.3, 0.04, 0.82, 1.1, KIT.woodDark);

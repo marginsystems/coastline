@@ -11,13 +11,13 @@ import {
   furnishApartmentSuites,
   furnishMainFloor,
   furnishResidentialGarage,
-  furnishUpperFloor,
   type ResBucket,
   type ResPut,
   type ResRoomBox,
   type ResTurn,
 } from './residence-interior-kits.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
+import { furnishUpstairs, stairBanister, upstairsStyle } from './residence-upstairs.ts';
 import { RESIDENCE_LOOKS, residenceWindows } from './residence-models.ts';
 import { buildRoomWindowPanes, coversWindow, dressWindow, paneYaw, ROOM_WINDOWS, roomWindows, type RoomPiece, type RoomWall, type WindowPane } from './residence-windows.ts';
 
@@ -45,10 +45,10 @@ const RES_VIEW = {
   elevLed: 0x64f0b4,
   duplexOpening: 2.6,
   maxMatte: 8400,
-  maxMetal: 1500,
+  maxMetal: 2000,
   maxLamps: 720,
-  maxFabric: 900,
-  maxJoinery: 1600,
+  maxFabric: 1200,
+  maxJoinery: 2200,
 } as const;
 
 interface FrontOpening {
@@ -155,7 +155,8 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
   };
 
   const recorded = (list: RoomPiece[]): ResPut => (bucket, u, y, w, sx, sy, sz, color, extra) => {
-    list.push({ u, y, w, sx, sy, sz });
+    const yaw = typeof extra === 'object' ? extra.yaw ?? 0 : 0, across = Math.abs(Math.cos(yaw)), along = Math.abs(Math.sin(yaw));
+    list.push({ u, y, w, sx: sx * across + sz * along, sy, sz: sx * along + sz * across });
     put(bucket, u, y, w, sx, sy, sz, color, extra);
   };
   const furnish = recorded(furniture), divide = recorded(partitions);
@@ -387,7 +388,9 @@ function buildHouseBoxes(entry: ResidenceInterior, lampAnchors: InteriorLampAnch
         if (wMax - layout.stair.front > 0.2 && stU1 - stU0 > 0.2) {
           put('matte', (stU0 + stU1) * 0.5, y2 + 0.02, (layout.stair.front + wMax) * 0.5, stU1 - stU0, 0.06, wMax - layout.stair.front, floorColor);
         }
-        furnishUpperFloor(furnish, m2, y2, stU0, stU1, layout.stair.back, layout.stair.front, bedColor, rugColor, pick, hang);
+        const storeyStyle = upstairsStyle(lot.style);
+        stairBanister(furnish, y2, stU0, stU1, layout.stair.back, layout.stair.front);
+        if (storeyStyle) furnishUpstairs(furnish, storeyStyle, y2, { bed: bedColor, rug: rugColor, sofa: sofaColor }, pick);
       }
     }
   }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { HOUSE_PLANS, HOUSE_STYLES } from '../../../sim/world/neighborhoods.ts';
+import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS } from '../../../sim/world/residence-interiors.ts';
 import { RESIDENCE_LOOKS, SERVICE, residenceGeometry } from './residence-models.ts';
 import { SKIN } from './residence-draft.ts';
 
@@ -171,6 +172,25 @@ test('the electricity meter and its cable keep clear of the garage windows', () 
       if (normal.x < 0.9 || Math.abs(centre.x - meter.min.x) > 0.2) continue;
       const gap = Math.max(meter.min.z - centre.z, centre.z - meter.max.z) - span / 2 - sill;
       assert.ok(gap > 0.08, `${style} window trim is ${gap.toFixed(3)} m from the meter`);
+    }
+  }
+});
+
+test('no roof or parapet reaches into a room, only chimneys that rise from the ground', () => {
+  const lining = RESIDENCE_INTERIOR.wall + 0.09, headroom = 0.12, storeyFloor = 0.08, corner = new THREE.Vector3();
+  for (const style of HOUSE_STYLES) {
+    const position = residenceGeometry(style, false).getAttribute('position'), { secondFloorY, apartments } = RESIDENCE_LAYOUTS[style];
+    const rooms = HOUSE_PLANS[style].masses.flatMap(({ part, u0, u1, back, front, height }) => {
+      if (style === 'spanish' && part === 'upper') return [];
+      const ceiling = apartments ? 2.95 : height - RESIDENCE_INTERIOR.slab, storey = secondFloorY !== null && (part === 'main' || part === 'upper');
+      const levels: [number, number][] = style === 'modern' && part === 'main' ? [[0.2, ceiling]] : style === 'modern' && storey ? [[secondFloorY + storeyFloor, ceiling]] : storey ? [[0.2, secondFloorY - RESIDENCE_INTERIOR.slab], [secondFloorY + storeyFloor, ceiling]] : [[0.2, ceiling]];
+      return levels.map(([low, high]) => ({ part, box: new THREE.Box3(new THREE.Vector3(u0 + lining, low, back + lining), new THREE.Vector3(u1 - lining, high - headroom, front - lining)) }));
+    });
+    for (let i = 0; i < position.count; i += 3) {
+      const points = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, i + k)), [a, b, c] = points;
+      if (!a || !b || !c || Math.min(a.y, b.y, c.y) < 0.3) continue;
+      const triangle = new THREE.Triangle(a, b, c), found = rooms.find(({ box }) => box.intersectsTriangle(triangle));
+      assert.ok(!found, `${style} has an outside part in its ${found?.part} room near ${triangle.getMidpoint(corner).toArray().map((value) => value.toFixed(2)).join(', ')}`);
     }
   }
 });

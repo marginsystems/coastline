@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bed, cabinet, chair, drawers, fridge, kitchen, plant, sofa, table, television, type Facing, type Spot } from './furniture-pieces.ts';
+import { armchair, bed, bedside, bench, bookcase, cabinet, chair, desk, drawers, floorLamp, fridge, kitchen, plant, sofa, table, television, type Facing, type Spot } from './furniture-pieces.ts';
 import type { FurniturePut } from './interior-put.ts';
 
 interface Placed { readonly bucket: string; readonly u: number; readonly y: number; readonly w: number; readonly size: readonly [number, number, number] }
@@ -22,6 +22,10 @@ const PIECES: readonly (readonly [string, number, number, (put: FurniturePut, sp
   ['kitchen', 2.86, 0.74, (put, spot) => kitchen(put, spot, 2.8, 1, true)],
   ['fridge', 0.82, 0.78, (put, spot) => fridge(put, spot, 0.82, 0.78, 1.9)],
   ['plant', 0.8, 0.8, plant],
+  ['armchair', 0.92, 0.84, (put, spot) => armchair(put, spot, 1, 2)],
+  ['bench', 1.4, 0.42, (put, spot) => bench(put, spot, 1.4, 1)],
+  ['bedside', 0.48, 0.44, (put, spot) => bedside(put, spot, 1)],
+  ['bookcase', 1.2, 0.32, (put, spot) => bookcase(put, spot, 1.2, 2, 1, 3)],
 ];
 
 test('every piece stands on the floor inside its footprint, whichever way it faces', () => {
@@ -43,9 +47,9 @@ test('every piece stands on the floor inside its footprint, whichever way it fac
 test('backs stay behind and doors, drawers and handles stay in front, whichever way a piece faces', () => {
   for (const facing of [1, -1] as const) {
     for (const [name, , depth, draw] of PIECES) {
-      if (name === 'plant' || name === 'table') continue;
+      if (name === 'plant' || name === 'table' || name === 'bench' || name === 'bookcase') continue;
       const placed = build(draw, facing);
-      if (name === 'sofa' || name === 'chair' || name === 'bed') {
+      if (name === 'sofa' || name === 'chair' || name === 'bed' || name === 'armchair') {
         const highest = placed.reduce((top, part) => part.y + part.size[1] / 2 > top.y + top.size[1] / 2 ? part : top);
         assert.ok(highest.w * facing < -depth * 0.2, `${name} has its back in front`);
         continue;
@@ -56,4 +60,31 @@ test('backs stay behind and doors, drawers and handles stay in front, whichever 
       assert.ok(placed.every(({ w, size }) => -w * facing + size[2] / 2 <= depth / 2 + 0.01), `${name} sticks out behind`);
     }
   }
+});
+
+test('books stand on their shelf, below the next one and inside the case', () => {
+  for (const [width, height] of [[0.7, 2], [1.2, 2], [2, 1.1]] as const) for (let pick = 0; pick < 12; pick++) {
+    const placed = build((put, spot) => bookcase(put, spot, width, height, 1, pick), 1);
+    const shelves = placed.filter(({ bucket, size }) => bucket === 'joinery' && size[1] === 0.03).map(({ y }) => y).sort((a, b) => a - b), books = placed.filter(({ bucket }) => bucket === 'matte');
+    assert.ok(books.length >= shelves.length, `${width} holds ${books.length}`);
+    for (const { u, y, size } of books) {
+      const foot = y - size[1] / 2, under = shelves.filter((shelf) => shelf < foot + 0.001).at(-1) ?? assert.fail(), over = shelves.find((shelf) => shelf > foot) ?? assert.fail();
+      assert.ok(foot - under <= 0.016 && y + size[1] / 2 < over - 0.015, `book from ${foot} to ${y + size[1] / 2} between ${under} and ${over}`);
+      assert.ok(Math.abs(u) + size[0] / 2 < width / 2 - 0.03);
+    }
+  }
+});
+
+test('a desk faces its chair, with the screen at the far side and the lamp on top', () => {
+  for (const facing of [1, -1] as const) {
+    const placed = build((put, spot) => desk(put, spot, 1.4, 1, 2), facing), seat = placed.find(({ bucket }) => bucket === 'fabric') ?? assert.fail(), lamp = placed.find(({ bucket }) => bucket === 'lamps') ?? assert.fail();
+    const screen = placed.find(({ bucket, size }) => bucket === 'metal' && size[1] === 0.22) ?? assert.fail(), back = placed.filter(({ size }) => size[1] === 0.94);
+    assert.ok(seat.w * facing > 0.4 && screen.w * facing < 0 && lamp.y > 0.9);
+    assert.ok(back.length === 2 && back.every(({ w }) => w * facing > seat.w * facing), 'the chair has its back to the desk');
+  }
+});
+
+test('a floor lamp stands on its foot with its shade at head height', () => {
+  const placed = build((put, spot) => floorLamp(put, spot), 1), lamp = placed.find(({ bucket }) => bucket === 'lamps') ?? assert.fail();
+  assert.ok(Math.min(...placed.map(({ y, size }) => y - size[1] / 2)) < 0.03 && lamp.y > 1.4 && lamp.y < 1.7);
 });

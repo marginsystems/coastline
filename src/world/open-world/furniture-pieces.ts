@@ -26,6 +26,9 @@ export const PIECE = {
   seat: 0.74,
   door: 0.5,
   blades: 13,
+  brass: 0xc8a464,
+  lampWarm: 0xffe4b8,
+  books: { shelf: 0.36, depth: 0.32, runs: [0.21, 0.12, 0.27, 0.16, 0.09, 0.23], heights: [0.25, 0.2, 0.27, 0.22, 0.24], tints: [0x9e3b33, 0x2f5f7a, 0x4b7752, 0xc9963a, 0xd8cfbd, 0x5b4a63, 0x39434c] },
 } as const;
 
 function cabinetDoors(put: FurniturePut, { u, w, facing }: Spot, y: number, width: number, height: number, tint: number): void {
@@ -149,5 +152,62 @@ export function drawers(put: FurniturePut, { u, w, floor, facing }: Spot, width:
     const y = floor + 0.06 + each * (i + 0.5);
     put(bucket, u, y, front - facing * 0.012, width - 0.05, each - PIECE.gap, 0.028, tint);
     put('metal', u, y + each * 0.2, front + facing * 0.018, width * 0.34, 0.02, 0.022, PIECE.steel);
+  }
+}
+
+export function armchair(put: FurniturePut, { u, w, floor, facing }: Spot, tint: number, accent: number): void {
+  put('fabric', u, floor + 0.24, w, 0.84, 0.26, 0.8, tint);
+  put('fabric', u, floor + 0.56, w - facing * 0.32, 0.66, 0.6, 0.2, tint);
+  put('fabric', u, floor + 0.43, w + facing * 0.08, 0.56, 0.18, 0.64, tint);
+  put('fabric', u, floor + 0.67, w - facing * 0.09, 0.4, 0.36, 0.15, accent, { pitch: -facing * 0.32 });
+  for (const side of [-1, 1]) {
+    put('fabric', u + side * 0.36, floor + 0.38, w, 0.18, 0.5, 0.82, tint);
+    for (const end of [-1, 1]) put('joinery', u + side * 0.34, floor + PIECE.foot / 2, w + end * 0.32, 0.05, PIECE.foot, 0.05, PIECE.walnut);
+  }
+}
+
+export function bench(put: FurniturePut, { u, w, floor }: Spot, width: number, tint: number): void {
+  put('fabric', u, floor + 0.4, w, width, 0.13, 0.42, tint);
+  put('joinery', u, floor + 0.31, w, width - 0.06, 0.06, 0.36, PIECE.walnut);
+  for (const side of [-1, 1]) for (const end of [-1, 1]) put('joinery', u + side * (width / 2 - 0.09), floor + 0.14, w + end * 0.14, 0.05, 0.28, 0.05, PIECE.walnut);
+}
+
+export function bedside(put: FurniturePut, spot: Spot, tint: number): void {
+  const { u, w, floor } = spot;
+  drawers(put, spot, 0.48, 0.44, 0.58, 2, tint);
+  put('metal', u, floor + 0.605, w, 0.08, 0.05, 0.08, PIECE.brass);
+  put('lamps', u, floor + 0.74, w, 0.22, 0.24, 0.22, PIECE.lampWarm, floor);
+}
+
+export function floorLamp(put: FurniturePut, { u, w, floor }: Spot): void {
+  put('metal', u, floor + 0.045, w, 0.28, 0.04, 0.28, PIECE.brass);
+  put('metal', u, floor + 0.755, w, 0.04, 1.38, 0.04, PIECE.brass);
+  put('lamps', u, floor + 1.56, w, 0.34, 0.24, 0.34, PIECE.lampWarm, floor);
+}
+
+export function desk(put: FurniturePut, spot: Spot, width: number, tint: number, cushion: number): void {
+  const { u, w, floor, facing } = spot, top = 0.74, away: Facing = facing === 1 ? -1 : 1;
+  table(put, spot, width, 0.6, top, tint);
+  drawers(put, { ...spot, u: u - width / 2 + 0.3 }, 0.36, 0.48, 0.62, 3, tint);
+  put('metal', u + 0.1, floor + top + 0.012, w + facing * 0.06, 0.34, 0.02, 0.24, PIECE.steel);
+  put('metal', u + 0.1, floor + top + 0.125, w - facing * 0.085, 0.34, 0.22, 0.018, PIECE.screen, { pitch: -facing * 0.24 });
+  put('metal', u + width / 2 - 0.2, floor + top + 0.012, w - facing * 0.12, 0.15, 0.024, 0.15, PIECE.brass);
+  put('metal', u + width / 2 - 0.2, floor + top + 0.15, w - facing * 0.12, 0.022, 0.28, 0.022, PIECE.brass);
+  put('lamps', u + width / 2 - 0.2, floor + top + 0.34, w - facing * 0.12, 0.2, 0.16, 0.2, PIECE.lampWarm, floor);
+  chair(put, { u: u + 0.1, w: w + facing * 0.56, floor, facing: away }, tint, cushion);
+}
+
+export function bookcase(put: FurniturePut, { u, w, floor, facing }: Spot, width: number, height: number, tint: number, pick: number): void {
+  const { shelf, depth, runs, heights, tints } = PIECE.books, shelves = Math.max(2, Math.round((height - 0.08) / shelf)), gap = (height - 0.08) / shelves;
+  for (const side of [-1, 1]) put('joinery', u + side * (width / 2 - 0.016), floor + height / 2, w, 0.032, height, depth, tint);
+  put('joinery', u, floor + height / 2, w - facing * (depth / 2 - 0.012), width - 0.04, height - 0.04, 0.02, tint);
+  for (let i = 0; i <= shelves; i++) put('joinery', u, floor + 0.06 + gap * i, w, width - 0.05, 0.03, depth - 0.02, tint);
+  for (let i = 0; i < shelves; i++) {
+    let from = u - width / 2 + 0.05;
+    for (let k = 0; from < u + width / 2 - 0.14; k++) {
+      const run = Math.min(runs[(i * 5 + k + pick) % runs.length] ?? runs[0], u + width / 2 - 0.05 - from), tall = Math.min(heights[(i * 3 + k * 2 + pick) % heights.length] ?? heights[0], gap - 0.06);
+      if ((i * 4 + k + pick) % 6 !== 5) put('matte', from + run / 2, floor + 0.075 + gap * i + tall / 2, w - facing * 0.02, run - 0.008, tall, 0.2, tints[(i * 2 + k * 3 + pick) % tints.length] ?? tints[0]);
+      from += run;
+    }
   }
 }

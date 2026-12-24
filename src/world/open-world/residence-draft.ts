@@ -119,7 +119,7 @@ export function createDraft(mirrored = false, afar = false) {
     quad([under(high0), under(high1), under(low1), under(low0)], [[0, 0], [run, 0], [run, rise], [0, rise]], trim);
   };
 
-  const gable = (on: Footprint, base: number, rise: number, ridge: 'across' | 'deep', eave: number, walls: Skin, tiles: Skin, trim: Skin): void => {
+  const gable = (on: Footprint, base: number, rise: number, ridge: 'across' | 'deep', eave: number, walls: Skin, tiles: Skin, trim: Skin, right = eave): void => {
     const { u0, u1, back, front } = on;
     const lift = DRAFT.roofThickness;
     if (ridge === 'across') {
@@ -131,7 +131,7 @@ export function createDraft(mirrored = false, afar = false) {
       return;
     }
     const mid = (u0 + u1) / 2, pitch = rise / (u1 - mid), drop = eave * pitch, f = front + eave, k = back - eave;
-    slab([u1 + eave, base + lift - drop, f], [u1 + eave, base + lift - drop, k], [mid, base + lift + rise, k], [mid, base + lift + rise, f], tiles, trim);
+    slab([u1 + right, base + lift - right * pitch, f], [u1 + right, base + lift - right * pitch, k], [mid, base + lift + rise, k], [mid, base + lift + rise, f], tiles, trim);
     slab([u0 - eave, base + lift - drop, k], [u0 - eave, base + lift - drop, f], [mid, base + lift + rise, f], [mid, base + lift + rise, k], tiles, trim);
     triangle([[u0, base, front], [u1, base, front], [mid, base + rise, front]], [[u0, base], [u1, base], [mid, base + rise]], walls);
     triangle([[u1, base, back], [u0, base, back], [mid, base + rise, back]], [[u0, base], [u1, base], [mid, base + rise]], walls);
@@ -179,10 +179,10 @@ export function createDraft(mirrored = false, afar = false) {
     plate(on, high, -(front - back) / 2, (front - back) / 2, base, base + rise, 0, 0, walls);
   };
 
-  const flat = (on: Footprint, base: number, parapet: number, trim: Skin, deck: Skin): void => {
+  const flat = (on: Footprint, base: number, parapet: number, trim: Skin, deck: Skin, frontFrom = on.u0 - 0.06): void => {
     const { u0, u1, back, front } = on, t = 0.22, out = 0.06;
     quad([[u0, base + 0.03, front], [u1, base + 0.03, front], [u1, base + 0.03, back], [u0, base + 0.03, back]], [[u0, front], [u1, front], [u1, back], [u0, back]], deck);
-    box({ u0: u0 - out, u1: u1 + out, back: front - t, front: front + out }, base - 0.04, base + parapet, trim);
+    box({ u0: frontFrom, u1: u1 + out, back: front - t, front: front + out }, base - 0.04, base + parapet, trim);
     box({ u0: u0 - out, u1: u1 + out, back: back - out, front: back + t }, base - 0.04, base + parapet, trim);
     box({ u0: u0 - out, u1: u0 + t, back: back + t, front: front - t }, base - 0.04, base + parapet, trim);
     box({ u0: u1 - t, u1: u1 + out, back: back + t, front: front - t }, base - 0.04, base + parapet, trim);

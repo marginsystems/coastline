@@ -25,7 +25,7 @@ export type InteriorPut<Bucket> = (
 export type FurniturePut = InteriorPut<FurnitureBucket>;
 export type FittingPut = InteriorPut<FittingBucket>;
 
-export function turned(put: FittingPut, originU: number, originW: number, yaw = 0): FittingPut {
+export function turned<Bucket>(put: InteriorPut<Bucket>, originU: number, originW: number, yaw = 0): InteriorPut<Bucket> {
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   return (bucket, u, y, w, sx, sy, sz, color, extra) => {
     const turn: InteriorTurn = typeof extra === 'number' || !extra ? {} : extra;
