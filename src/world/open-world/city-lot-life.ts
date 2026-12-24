@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LOT_LIFE, type LotCar, type LotCarModel } from '../../../sim/world/city-lot-life.ts';
+import { onAnyRoad } from '../../../sim/world/roads.ts';
+import { TOWN } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { lerp } from '../../../sim/math.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
@@ -27,7 +29,7 @@ export const LOT_LIFE_LOOK = {
   refresh: 5,
   pole: { colour: 0x3c4146, base: 0xa7a298, radius: 0.075, foot: 0.25, footHeight: 0.42, sides: 10, arm: 0.62, head: [0.74, 0.11, 0.32], lens: [0.62, 0.03, 0.24] },
   lens: { colour: 0xfff0d2, day: 0.05, night: 4.2 },
-  pool: { colour: [1, 0.86, 0.66], span: 27, segments: 12, gain: 15, dark: 0.015 },
+  pool: { colour: [1, 0.86, 0.66], span: 34, sides: 28, rings: 6, steps: 12, margin: 0.25, gain: 13, dark: 0.015 },
 } as const;
 
 const L = LOT_LIFE_LOOK;
@@ -153,11 +155,23 @@ export function lotPoleGeometry(): { readonly post: THREE.BufferGeometry; readon
   return { post, lens, foot: new THREE.CylinderGeometry(p.foot, p.foot, p.footHeight, p.sides + 4).translate(0, p.footHeight / 2, 0) };
 }
 
+export function lotPoolSpan(world: World, { x, z }: { readonly x: number; readonly z: number }): number {
+  const { span, steps, margin } = L.pool;
+  let clear = 0, blocked = span / 2;
+  if (!onAnyRoad(world.index, x, z, TOWN.sidewalkWidth + margin + blocked)) return span;
+  for (let i = 0; i < steps; i++) {
+    const reach = (clear + blocked) / 2;
+    if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth + margin + reach)) blocked = reach;
+    else clear = reach;
+  }
+  return clear * 2;
+}
+
 function lotLamps(world: World) {
   const group = new THREE.Group(), lamps = world.scenery.lotLife.lamps, moving = propInstances(world);
   group.name = 'City lot lights';
   const lensMaterial = new THREE.MeshStandardMaterial({ color: L.lens.colour, emissive: L.lens.colour, emissiveIntensity: L.lens.day, roughness: 0.4 });
-  const poolMaterial = lampPoolMaterial(L.pool.colour, false), pools = onGround(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, L.pool.segments, L.pool.segments).rotateX(-Math.PI / 2), poolMaterial, Math.max(1, lamps.length)), 'contact');
+  const poolMaterial = lampPoolMaterial(L.pool.colour, false), pools = onGround(new THREE.InstancedMesh(new THREE.RingGeometry(0, 0.5, L.pool.sides, L.pool.rings).rotateX(-Math.PI / 2), poolMaterial, Math.max(1, lamps.length)), 'contact');
   const { post, foot, lens } = lotPoleGeometry(), matrix = new THREE.Matrix4();
   const batches = [
     [post, new THREE.MeshStandardMaterial({ color: L.pole.colour, roughness: 0.5, metalness: 0.6 }), 'City lot light poles'],
@@ -182,7 +196,8 @@ function lotLamps(world: World) {
   pools.name = 'City lot light pools';
   pools.layers.set(UNREFLECTED_LAYER);
   lamps.forEach((prop, i) => {
-    pools.setMatrixAt(i, matrix.makeScale(L.pool.span, 1, L.pool.span).setPosition(prop.x, groundLift('contact'), prop.z));
+    const span = lotPoolSpan(world, prop);
+    pools.setMatrixAt(i, matrix.makeScale(span, 1, span).setPosition(prop.x, groundLift('contact'), prop.z));
     moving.link(prop, () => {
       pools.setMatrixAt(i, hidden);
       pools.instanceMatrix.needsUpdate = true;

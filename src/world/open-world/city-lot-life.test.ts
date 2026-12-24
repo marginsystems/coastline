@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LOT_LIFE } from '../../../sim/world/city-lot-life.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
+import { TOWN } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
-import { LOT_LIFE_LOOK, castsLotShadow, lotPoleGeometry, splitLotCars } from './city-lot-life.ts';
+import { LOT_LIFE_LOOK, castsLotShadow, lotPoleGeometry, lotPoolSpan, splitLotCars } from './city-lot-life.ts';
 
 const world = buildWorld(MALIBU), cars = world.scenery.lotLife.cars;
 
@@ -45,4 +46,18 @@ test('the lot lights stand as tall as their solid pole with the lens under the h
   assert.ok(Math.abs((post.boundingBox?.max.y ?? 0) - LOT_LIFE.pole.height) < 0.05);
   assert.ok(Math.abs(foot.boundingBox?.min.y ?? 1) < 1e-6);
   assert.ok((lens.boundingBox?.max.y ?? 9) < LOT_LIFE.pole.height - 0.06);
+});
+
+test('the light on the ground covers the stalls between two poles', () => {
+  assert.ok(LOT_LIFE_LOOK.pool.span > LOT_LIFE.pole.every && LOT_LIFE_LOOK.pool.span < LOT_LIFE.pole.every * 1.6);
+});
+
+test('every pool of light stops before the sloping sidewalk and still reaches the stalls', () => {
+  const spans = world.scenery.lotLife.lamps.map((lamp) => {
+    const span = lotPoolSpan(world, lamp);
+    for (const road of world.roads) for (const sample of road.samples) assert.ok(Math.hypot(sample.x - lamp.x, sample.z - lamp.z) - road.halfWidth - TOWN.sidewalkWidth > span / 2, `the pool at ${lamp.x.toFixed(1)}, ${lamp.z.toFixed(1)} reaches ${road.id}`);
+    assert.ok(span > 16 && span <= LOT_LIFE_LOOK.pool.span);
+    return span;
+  });
+  assert.ok(spans.filter((span) => span === LOT_LIFE_LOOK.pool.span).length > spans.length * 0.75);
 });

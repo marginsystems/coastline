@@ -62,3 +62,10 @@ test('parked cars, lamps and benches stop a walker, and the lanes between them s
     }
   }
 });
+
+test('nearly every stall has a light close enough to reach it at night', () => {
+  for (const lot of world.cityLots) {
+    const dark = lot.stalls.filter((stall) => !life.lamps.some((lamp) => Math.hypot(lamp.x - stall.x, lamp.z - stall.z) < 14.5));
+    assert.ok(dark.length <= lot.stalls.length * 0.12, `${dark.length} of ${lot.stalls.length} stalls are dark at ${lot.site.minX.toFixed(0)}, ${lot.site.minZ.toFixed(0)}`);
+  }
+});

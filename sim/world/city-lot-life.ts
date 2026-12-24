@@ -17,7 +17,7 @@ export const LOT_LIFE = {
   compactShare: 0.28,
   cars: { sedan: [1.84, 1.45, 4.9], compact: [1.88, 1.539, 4.43] },
   lift: 0.01,
-  pole: { height: 7.4, foot: 0.5, every: 24, pathEvery: 21, pathOffset: 2.3 },
+  pole: { height: 7.4, foot: 0.5, every: 24, edge: 0.9, stagger: 0.25, nudges: [0, 2.4, -2.4, 4.8, -4.8], pathEvery: 21, pathOffset: 2.3 },
   tree: { median: 13, path: 8.5, pathOffset: 4.4, outer: 11.5, outerShare: 0.72, size: [0.68, 0.94], medianSize: [0.6, 0.76], canopies: [3.9, 3.2, 2.6], wall: 0.5, gap: 6.2, trunk: 0.6, sink: 0.06, jitter: 0.9, bed: 0.8 },
   bench: { every: 17, offset: 0.62, size: [1.74, 0.93, 0.66] },
   leastPath: 12,
@@ -87,8 +87,14 @@ export function planLotLife(world: WorldLayout, sidewalk: number, planted: reado
     const open = (spot: Spot, radius: number, bedded = false): boolean => !onAnyRoad(world.index, spot.x, spot.z, sidewalk + radius)
       && (bedded || !cityLotPaved([lot], spot.x, spot.z, radius)) && wallGap(blocks, spot) > radius;
     const free = (spot: Spot, radius: number): boolean => ![...lamps, ...benches].some((prop) => M.hypot(prop.x - spot.x, prop.z - spot.z) < radius + prop.halfWidth);
-    const light = (spot: Spot, yaw: number): void => {
-      if (open(spot, LOT_LIFE.pole.foot / 2) && !rooted.some((tree) => M.hypot(tree.x - spot.x, tree.z - spot.z) < 2)) lamps.push(lamp(spot, yaw));
+    const light = (spot: Spot, yaw: number): boolean => {
+      const clear = open(spot, LOT_LIFE.pole.foot / 2) && !rooted.some((tree) => M.hypot(tree.x - spot.x, tree.z - spot.z) < 2);
+      if (clear) lamps.push(lamp(spot, yaw));
+      return clear;
+    };
+    const lightRow = (across: number, from: number, to: number, shift: number, yaw: number): void => {
+      const lights = Math.max(1, Math.round((to - from) / LOT_LIFE.pole.every)), step = (to - from) / lights;
+      for (let i = 0; i < lights; i++) LOT_LIFE.pole.nudges.some((nudge) => light(pointOn(lot.axis, across, from + (i + shift) * step + nudge), yaw));
     };
     const plant = (spot: Spot, size: readonly [number, number], bedded = false): void => {
       const t = LOT_LIFE.tree;
@@ -105,16 +111,18 @@ export function planLotLife(world: WorldLayout, sidewalk: number, planted: reado
     const [firstLane, secondLane] = lanes, acrossYaw = lot.axis === 'z' ? 0 : M.PI / 2;
     for (const module of lot.modules) {
       const from = module.from, to = module.from + module.count * CITY_LOT.stall.width;
+      const outer = CITY_LOT.aisle / 2 + CITY_LOT.stall.depth + LOT_LIFE.pole.edge, { stagger } = LOT_LIFE.pole;
+      for (const side of module.sides) {
+        const across = module.aisle + side * outer, between = lanes.some((lane) => (lane - module.aisle) * side > 0);
+        if (!between) lightRow(across, from, to, side > 0 ? 1 - stagger : stagger, acrossYaw);
+      }
       if (firstLane !== undefined && secondLane !== undefined) {
         if (module.aisle !== firstLane) continue;
-        const median = (firstLane + secondLane) / 2, lights = Math.max(1, Math.round((to - from) / LOT_LIFE.pole.every));
-        for (let i = 0; i < lights; i++) light(pointOn(lot.axis, median, from + (i + 0.5) * (to - from) / lights), acrossYaw);
+        const median = (firstLane + secondLane) / 2;
+        lightRow(median, from, to, 0.5, acrossYaw);
         const count = Math.floor((to - from) / LOT_LIFE.tree.median);
         for (let i = 0; i <= count; i++) plant(pointOn(lot.axis, median, from + 1.5 + i * (to - from - 3) / Math.max(1, count)), LOT_LIFE.tree.medianSize);
-        continue;
       }
-      const edge = CITY_LOT.aisle / 2 + CITY_LOT.stall.depth + 0.9;
-      for (const side of module.sides) light(pointOn(lot.axis, module.aisle + side * edge, side > 0 ? from + 6 : to - 6), acrossYaw);
     }
     for (const walk of walks(lot)) {
       const from = lot.axis === 'z' ? walk.minX : walk.minZ, to = lot.axis === 'z' ? walk.maxX : walk.maxZ, middle = lot.axis === 'z' ? (walk.minZ + walk.maxZ) / 2 : (walk.minX + walk.maxX) / 2;

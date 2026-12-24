@@ -341,13 +341,13 @@ export function onAnyRoad(index: RoadIndex, x: number, z: number, margin = 0): R
   const cx = Math.floor(x / cellSize), cz = Math.floor(z / cellSize);
   const globalR = grid.maxReach + margin;
   const pruneGlobal = globalR >= 0;
-  const globalR2 = globalR * globalR;
-  for (let dx = -1; dx <= 1; dx++) {
+  const globalR2 = globalR * globalR, rings = Math.max(1, Math.ceil(globalR / cellSize));
+  for (let dx = -rings; dx <= rings; dx++) {
     const cellX = cx + dx;
     const gdx = dx < 0 ? x - (cellX + 1) * cellSize : dx > 0 ? cellX * cellSize - x : 0;
     const gdx2 = gdx * gdx;
     if (pruneGlobal && gdx2 > globalR2) continue;
-    for (let dz = -1; dz <= 1; dz++) {
+    for (let dz = -rings; dz <= rings; dz++) {
       const cellZ = cz + dz;
       const gdz = dz < 0 ? z - (cellZ + 1) * cellSize : dz > 0 ? cellZ * cellSize - z : 0;
       if (pruneGlobal && gdx2 + gdz * gdz > globalR2) continue;

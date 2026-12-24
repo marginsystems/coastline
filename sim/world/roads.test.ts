@@ -56,3 +56,19 @@ test('nearestRoad keeps the first cell when two equal roads are exactly as far a
   assert.equal(nearestRoad(pair, edge, 2, 30)?.road.id, 'west');
   assert.equal(onAnyRoad(pair, edge, 2)?.id, 'west');
 });
+
+test('onAnyRoad finds a road at any margin, also when it lies several cells away', () => {
+  const { index } = buildWorld(MALIBU), random = seededRandom(77);
+  const samples = index.roads.flatMap((road) => road.samples);
+  let hits = 0, misses = 0;
+  for (let i = 0; i < 400; i++) {
+    const from = samples[Math.floor(random() * samples.length)];
+    if (!from) continue;
+    const x = from.x + (random() - 0.5) * 160, z = from.z + (random() - 0.5) * 160, margin = random() * 60;
+    const near = index.roads.some((road) => road.samples.some((sample) => (sample.x - x) ** 2 + (sample.z - z) ** 2 <= (road.halfWidth + ROADS.kerbWidth + margin) ** 2));
+    assert.equal(onAnyRoad(index, x, z, margin) !== null, near, `${x}, ${z} at ${margin}`);
+    if (near) hits++;
+    else misses++;
+  }
+  assert.ok(hits > 40 && misses > 40, `${hits} hits, ${misses} misses`);
+});
