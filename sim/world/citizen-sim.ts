@@ -350,6 +350,7 @@ export function stepCitizens(
     }
     sim.active.clear();
     sim.activeVehicleIds.clear();
+    sim.promotedObservers = [];
     return events;
   }
 
@@ -359,6 +360,7 @@ export function stepCitizens(
     sim.promoteAccumulator = 0;
     promoteNearby(sim, world, totalMinutes, observers, obstacles);
     sim.promotedMinutes = totalMinutes;
+    sim.promotedObservers = observers.map(({ x, z }) => ({ x, z }));
     refreshParking(sim, observers, CITIZEN_SIM.despawnRadius);
   }
 

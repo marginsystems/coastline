@@ -2,7 +2,7 @@ import type { Pass } from './traffic-maneuver.ts';
 import { createBaselineMood, createCitizenMemory, moodBehaviorOf, type CitizenMemory, type CitizenMoodTag } from './citizen-mood.ts';
 import type { RoadUser } from './road-users.ts';
 import {
-  buildCitizenWorld, CITIZENS, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type CitizenTripKind,
+  buildCitizenWorld, CITIZENS, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type ObserverPoint, type CitizenTripKind,
 } from './citizens.ts';
 import { townCrossings, type Crossing } from './town.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
@@ -20,6 +20,7 @@ export const CITIZEN_SIM = {
   minVehicleSpawnGap: 18,
   departureWindowMinutes: 2,
   departureGapMetres: 3.5,
+  sightMetres: 160,
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
@@ -105,6 +106,7 @@ export interface CitizenSim {
   promoteAccumulator: number;
   lastTotalMinutes: number;
   promotedMinutes: number;
+  promotedObservers: readonly ObserverPoint[];
 }
 
 export function createCitizenSimFromRegistry(
@@ -116,6 +118,7 @@ export function createCitizenSimFromRegistry(
     hijackedIds: new Set(), reservedIds: new Set(),
     promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
     promotedMinutes: WORLD_CLOCK.defaultStartMinutes,
+    promotedObservers: [],
   };
 }
 

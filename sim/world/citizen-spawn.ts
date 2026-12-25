@@ -157,6 +157,9 @@ export function promoteNearby(
   scored.sort((a, b) => (b.priority !== a.priority ? b.priority - a.priority : a.dist - b.dist));
 
   const spawnGrid = buildVehicleSpatialGrid(sim.active) as Map<number, MaterializedCitizen[]>;
+  const clockJumped = Math.abs(totalMinutes - sim.promotedMinutes) > CITIZEN_SIM.departureWindowMinutes;
+  const isFree = (x: number, z: number): boolean => hasSpawnClearance(x, z, observers, obstacles, spawnGrid)
+    && (clockJumped || [observers, sim.promotedObservers].some((seen) => minObserverDistance(x, z, seen) >= CITIZEN_SIM.sightMetres));
 
   for (const item of scored) {
     const isVeh = item.state.inVehicle;
@@ -174,14 +177,14 @@ export function promoteNearby(
     if (departure) {
       ({ x: spawnX, z: spawnZ, yaw: spawnYaw } = departure);
     } else if (isVeh) {
-      if (!hasSpawnClearance(spawnX, spawnZ, observers, obstacles, spawnGrid)) {
+      if (!isFree(spawnX, spawnZ)) {
         const route = item.state.routeId !== null ? sim.registry.routes[item.state.routeId] : undefined;
         let resolved = false;
         if (route && isDrivingPhase(item.state.phase)) {
           for (const back of [16, 32, 48, 64]) {
             const shiftedS = clamp(item.state.routeS - back * item.state.routeDirection, 0, route.totalMetres);
             const pose = sampleRoutePose(route, shiftedS, item.state.routeDirection);
-            if (hasSpawnClearance(pose.x, pose.z, observers, obstacles, spawnGrid)) {
+            if (isFree(pose.x, pose.z)) {
               spawnX = pose.x;
               spawnZ = pose.z;
               spawnYaw = pose.yaw;
