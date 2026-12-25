@@ -34,8 +34,8 @@ import {
 } from './citizen-sensors.ts';
 import { evaluateCitizenDriverPolicy } from './citizen-driver-policy.ts';
 import {
-  buildVehicleSpatialGrid, CITIZEN_TRAFFIC,
-  type VehicleSpatialGrid,
+  buildVehicleSpatialGrid, CITIZEN_TRAFFIC, wrecksToClear,
+  type StandingWreck, type VehicleSpatialGrid,
 } from './citizen-traffic.ts';
 import { buildVehicleBoxesFromAgents, type WalkerVehicleObstacle } from './citizen-walk-nav.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
@@ -368,6 +368,8 @@ export function stepCitizens(
   sim.lab?.commands.clear();
   const stops = sim.lab?.direct ? new Set<number>() : junctionStops(world, sim.active.values());
   const toDemote: number[] = [];
+  const oldWrecks: StandingWreck[] = [];
+  let standing = 0;
   const starts = new Map<number, { x: number; z: number }>();
   for (const agent of sim.active.values()) {
     if (agent.inVehicle) starts.set(agent.id, { x: agent.x, z: agent.z });
@@ -376,11 +378,14 @@ export function stepCitizens(
     const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
     stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, stops.has(agent.id), vehicleGrid, pedGrid, vehicleBoxes, events, motion);
     motion.endAgent?.(agent.id);
-    if (agent.wrecked && agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
-      toDemote.push(agent.id);
-      continue;
-    }
     const dist = minObserverDistance(agent.x, agent.z, observers);
+    if (agent.wrecked) {
+      standing++;
+      if (agent.wreckAgeSeconds >= CITIZEN_TRAFFIC.wreckRoadClearSeconds) {
+        oldWrecks.push({ id: agent.id, metres: dist });
+        continue;
+      }
+    }
     const limit = agent.indoor ? CITIZEN_SIM.indoorDespawnRadius : CITIZEN_SIM.despawnRadius;
     if (dist > limit) {
       agent.unobservedSeconds += dt;
@@ -389,6 +394,7 @@ export function stepCitizens(
       agent.unobservedSeconds = 0;
     }
   }
+  toDemote.push(...wrecksToClear(oldWrecks, standing));
   contacts(sim.active, starts, dt);
   if (!sim.lab?.direct) sim.lab?.observe(sim, obstacles.find(user => user.labPlayer), dt);
 

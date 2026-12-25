@@ -16,6 +16,8 @@ export const CITIZEN_TRAFFIC = {
   bypassShiftMetres: 2.85,
   bypassRampRate: 3.6,
   wreckRoadClearSeconds: 20,
+  wreckSightMetres: 255,
+  maxStandingWrecks: 18,
   gridCellMetres: 24,
 } as const;
 
@@ -53,6 +55,17 @@ export interface TrafficAgentView {
   readonly inVehicle: boolean;
   readonly wrecked: boolean;
   readonly blockedSeconds: number;
+}
+
+export interface StandingWreck {
+  readonly id: number;
+  readonly metres: number;
+}
+
+export function wrecksToClear(wrecks: readonly StandingWreck[], standing: number): number[] {
+  const farthest = [...wrecks].sort((a, b) => b.metres - a.metres || a.id - b.id);
+  return farthest.flatMap(({ id, metres }, i) =>
+    metres > CITIZEN_TRAFFIC.wreckSightMetres || i < standing - CITIZEN_TRAFFIC.maxStandingWrecks ? [id] : []);
 }
 
 export interface TrafficBlockResult {

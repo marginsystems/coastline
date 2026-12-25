@@ -7,6 +7,7 @@ import {
   isSignalRedAhead,
   stepBypassOffset,
   type TrafficAgentView,
+  wrecksToClear,
 } from './citizen-traffic.ts';
 import type { Crossing } from './town.ts';
 
@@ -86,4 +87,12 @@ test('buildVehicleSpatialGrid produces identical lookahead results to full map s
   const brute = evaluateTrafficAhead(ego, 13.5, 10, 8.5, [], active);
   const fast = evaluateTrafficAhead(ego, 13.5, 10, 8.5, [], active, grid);
   assert.deepEqual(fast, brute);
+});
+
+test('wrecks in sight stay until there are too many, then the farthest go first', () => {
+  const { maxStandingWrecks, wreckSightMetres } = CITIZEN_TRAFFIC;
+  const near = Array.from({ length: maxStandingWrecks }, (_, i) => ({ id: i, metres: 10 + i }));
+  assert.deepEqual(wrecksToClear(near, near.length), []);
+  assert.deepEqual(wrecksToClear(near, near.length + 2), [maxStandingWrecks - 1, maxStandingWrecks - 2]);
+  assert.deepEqual(wrecksToClear([...near.slice(1), { id: 99, metres: wreckSightMetres + 1 }], near.length), [99]);
 });

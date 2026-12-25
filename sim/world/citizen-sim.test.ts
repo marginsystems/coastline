@@ -11,6 +11,7 @@ import {
   stepCitizens,
 } from './citizen-sim.ts';
 import { buildCitizenWorld, evaluateCitizen, isWorkDay, sampleRoutePose } from './citizens.ts';
+import { CITIZEN_TRAFFIC } from './citizen-traffic.ts';
 import { MALIBU } from './malibu.ts';
 import { townCrossings } from './town.ts';
 import { buildWorld } from './world.ts';
@@ -221,26 +222,57 @@ test('trailing commuter matches moving lead car pace smoothly without slamming t
   assert.ok(minTrailSpeed > 3.5, `expected smooth speed match without full stop, minTrailSpeed=${minTrailSpeed.toFixed(2)}`);
 });
 
-test('wrecked citizen vehicle clears from the active road after grace timeout while keeping persistent memory', () => {
-  const world = sharedWorld;
+function wreckNearHome() {
   const sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
   const citizen = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0));
   assert.ok(citizen);
-  const startMin = citizen.schedule.departMin + 1 + citizen.commuteDurationMin * 0.3;
-  stepCitizens(sim, world, startMin, 10, 0.25, [{ x: citizen.homeRoadX, z: citizen.homeRoadZ }, { x: citizen.workRoadX, z: citizen.workRoadZ }]);
-  const target = [...sim.active.values()].find((a) => a.inVehicle);
-  assert.ok(target);
-  const dmg = damageCitizenVehicle(sim, target.id, 300, startMin);
-  assert.equal(dmg?.destroyed, true);
-  assert.equal(target.wrecked, true);
+  const minute = citizen.schedule.departMin + 1 + citizen.commuteDurationMin * 0.3;
+  stepCitizens(sim, sharedWorld, minute, 10, 0.25, [{ x: citizen.homeRoadX, z: citizen.homeRoadZ }, { x: citizen.workRoadX, z: citizen.workRoadZ }]);
+  const wreck = [...sim.active.values()].find((a) => a.inVehicle);
+  assert.ok(wreck);
+  assert.equal(damageCitizenVehicle(sim, wreck.id, 300, minute)?.destroyed, true);
+  return { sim, wreck, minute };
+}
 
-  for (let i = 0; i < 25; i++) {
-    stepCitizens(sim, world, startMin + i * 0.02, 11 + i, 1, [{ x: target.x, z: target.z }], [], 60);
+test('a wreck stays while the player stands beside it and leaves once nobody can see it', () => {
+  const { sim, wreck, minute } = wreckNearHome();
+  for (let i = 0; i < 60; i++) {
+    stepCitizens(sim, sharedWorld, minute + i * 0.02, 11 + i, 1, [{ x: wreck.x + 12, z: wreck.z }]);
+    assert.equal(sim.active.has(wreck.id), true, `wreck vanished in front of the player after ${i} seconds`);
   }
-  assert.equal(sim.active.has(target.id), false, 'wrecked car must clear off roadway after 20s');
-  const mem = sim.memories.get(target.id);
-  assert.ok(mem && mem.carWreckedUntilMinute > startMin, 'wreck repair cooldown must persist in citizen memory');
-  assert.equal(mem.wreckX, null);
+  const memory = sim.memories.get(wreck.id);
+  assert.ok(memory && memory.wreckX !== null);
+
+  stepCitizens(sim, sharedWorld, minute + 2, 80, 1, [{ x: wreck.x + CITIZEN_TRAFFIC.wreckSightMetres + 40, z: wreck.z }]);
+  assert.equal(sim.active.has(wreck.id), false);
+  assert.ok(memory.carWreckedUntilMinute > minute, 'the owner has no car until it is repaired');
+  assert.equal(memory.wreckX, null);
+});
+
+test('a driver behind a wreck goes around it while the player watches', () => {
+  const { sim, wreck, minute } = wreckNearHome();
+  const owner = sim.registry.citizens.find((c) => c.id !== wreck.id && c.id > 40 && (sim.registry.routes[c.commuteRouteId]?.totalMetres ?? 0) > 300);
+  const route = owner && sim.registry.routes[owner.commuteRouteId];
+  assert.ok(owner && route);
+  const middle = route.totalMetres / 2;
+  sim.active.clear();
+  sim.activeVehicleIds.clear();
+  sim.promoteAccumulator = -Infinity;
+  const place = (metres: number, speed: number) => {
+    const { x, z, yaw } = sampleRoutePose(route, metres, 1);
+    return { x, z, yaw, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, speed, routeId: route.id, routeS: metres, routeDirection: 1 as const, phase: 'driving-to-work' as const };
+  };
+  Object.assign(wreck, place(middle, 0));
+  const driver = { ...wreck, ...place(middle - 40, 10), id: owner.id, profile: owner, wrecked: false, integrity: CITIZEN_SIM.vehicleMaxHp, wreckAgeSeconds: 0 };
+  for (const agent of [wreck, driver]) {
+    sim.active.set(agent.id, agent);
+    sim.activeVehicleIds.add(agent.id);
+  }
+  for (let i = 0; i < 30 * 15 && driver.routeS < middle + 15; i++) {
+    stepCitizens(sim, sharedWorld, minute, i / 15, 1 / 15, [{ x: wreck.x + 20, z: wreck.z }]);
+  }
+  assert.ok(driver.routeS >= middle + 15, `driver is still ${(middle - driver.routeS).toFixed(1)} m behind the wreck`);
+  assert.equal(sim.active.has(wreck.id), true);
 });
 
 test('day-off citizen parks in a real stall and actively walks their stroll loop instead of standing frozen', () => {
