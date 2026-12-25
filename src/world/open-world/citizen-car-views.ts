@@ -31,8 +31,6 @@ export interface CitizenCarSource {
   readonly isHomeCarParked: (lotIndex: number) => boolean;
   readonly parkedWrecked: ReadonlySet<number>;
   readonly taken: ReadonlySet<number>;
-  readonly parkedReach: number;
-  readonly capacity: number;
 }
 
 export function listHomeCars(world: World, sim: CitizenSim): HomeCar[] {
@@ -54,12 +52,11 @@ export function parkAtHome(homes: readonly HomeCar[], isParked: (lotIndex: numbe
 
 export function listCitizenCars(source: CitizenCarSource, x: number, z: number, out: CitizenCarView[]): void {
   out.length = 0;
-  const { rigs, taken, capacity } = source;
+  const { rigs, taken } = source;
   const reachSq = CITIZEN_SIM.despawnRadius * CITIZEN_SIM.despawnRadius;
   if (source.online) {
     for (const r of source.remotes.values()) {
       if (!r.inVehicle || taken.has(r.id) || (r.x - x) ** 2 + (r.z - z) ** 2 > reachSq) continue;
-      if (out.length >= capacity) break;
       const rig = rigs.get(r.id);
       out.push({
         citizenId: r.id, parked: false,
@@ -72,7 +69,6 @@ export function listCitizenCars(source: CitizenCarSource, x: number, z: number, 
   } else {
     for (const agent of source.sim.active.values()) {
       if (!agent.inVehicle || taken.has(agent.id) || (agent.x - x) ** 2 + (agent.z - z) ** 2 > reachSq) continue;
-      if (out.length >= capacity) break;
       const rig = rigs.get(agent.id);
       out.push({
         citizenId: agent.id, parked: false,
@@ -83,11 +79,9 @@ export function listCitizenCars(source: CitizenCarSource, x: number, z: number, 
       });
     }
   }
-  const parkedSq = source.parkedReach * source.parkedReach;
   for (const p of source.parked) {
     if (taken.has(p.citizenId)) continue;
-    if (out.length >= capacity) break;
-    if ((p.x - x) ** 2 + (p.z - z) ** 2 > parkedSq) continue;
+    if ((p.x - x) ** 2 + (p.z - z) ** 2 > reachSq) continue;
     out.push({
       citizenId: p.citizenId, parked: true,
       x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: 0, paint: p.paint,
@@ -95,7 +89,6 @@ export function listCitizenCars(source: CitizenCarSource, x: number, z: number, 
     });
   }
   for (const home of source.homes) {
-    if (out.length >= capacity) break;
     if (!home.hasDriveway || (home.x - x) ** 2 + (home.z - z) ** 2 > reachSq || !source.isHomeCarParked(home.lotIndex)) continue;
     out.push({
       citizenId: home.citizenId, parked: true,

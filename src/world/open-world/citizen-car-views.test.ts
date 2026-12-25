@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CitizenSim } from '../../../sim/world/citizen-sim.ts';
+import { CITIZEN_SIM, type CitizenSim } from '../../../sim/world/citizen-sim.ts';
 import { evaluateCitizen, isWorkDay, type CitizenPhaseKind } from '../../../sim/world/citizens.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
-import { buildCitizenActivity } from './citizen-activity.ts';
+import { buildCitizenActivity, CITIZEN_VIEW } from './citizen-activity.ts';
 import { drivewayColliderId } from './citizen-activity-queries.ts';
 import type { CitizenCarView } from './citizen-car-views.ts';
 
@@ -65,3 +65,21 @@ for (const [place, metres] of [['home', 60], ['work', 60], ['work', 6]] as const
     activity.dispose();
   });
 }
+
+test('parked cars reach as far as moving ones, and none is left out however many there are', () => {
+  const activity = buildCitizenActivity(world, async () => undefined);
+  const { sim } = activity;
+  const parked = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && c.workPark.id >= 0);
+  assert.ok(parked);
+  const noon = 720, from = (metres: number): readonly CitizenCarView[] => {
+    activity.step(noon, 100, 0.25, parked.workPark.x + metres, parked.workPark.z, []);
+    return activity.carsNear(parked.workPark.x + metres, parked.workPark.z);
+  };
+  assert.ok(from(CITIZEN_SIM.despawnRadius - 5).some((car) => car.citizenId === parked.id && car.parked), 'a parked car 250 m away is drawn');
+  const crowd = [...sim.active.values()][0];
+  assert.ok(crowd);
+  for (let i = 0; i < CITIZEN_VIEW.capacity + 40; i++) sim.active.set(10000 + i, { ...crowd, id: 10000 + i, inVehicle: true, x: parked.workPark.x + 200, z: parked.workPark.z });
+  const cars = activity.carsNear(parked.workPark.x, parked.workPark.z);
+  assert.ok(cars.length > CITIZEN_VIEW.capacity && cars.some((car) => car.citizenId === parked.id), 'the parked car next to the player is offered to the drawing code, which keeps the nearest');
+  activity.dispose();
+});

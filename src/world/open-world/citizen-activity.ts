@@ -94,7 +94,7 @@ export type { CitizenTrafficCar };
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
   capacity: 260,
-  parkedCarReach: 195,
+  parkedCarReach: CITIZEN_SIM.despawnRadius,
   parkedColliderReach: 75,
   remoteBlendRate: 11,
   remoteSnapDistSq: 400,
@@ -386,7 +386,6 @@ export function buildCitizenActivity(
     listCitizenCars({
       online, remotes, sim, rigs: vehicleRigs, parked: parkedCars, homes: homeCars, isHomeCarParked: isLotCarParkedNow,
       parkedWrecked, taken: takenCitizenIds,
-      parkedReach: CITIZEN_VIEW.parkedCarReach, capacity: CITIZEN_VIEW.capacity,
     }, x, z, vehicleViews);
     return vehicleViews;
   };
