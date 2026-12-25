@@ -4,6 +4,8 @@ import { onGardenPath } from './garden-path.ts';
 import { onCornerBed } from './corner-beds.ts';
 import { bakeGrassFieldFast, bakeGrassFieldSliced, type BakedGrassField } from './grass-field-bake.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
+import { PARK_CUT_GLSL, parkCuts } from './park-cuts.ts';
+import { GRASS_LAMP_GLSL, grassLamps } from './grass-lamps.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { roadsideBlooms } from './roadside-blooms.ts';
 import { buildVerge } from './grass-verge.ts';
@@ -301,6 +303,8 @@ const GRASS_VERT = `
   uniform sampler2D uField;
   uniform vec4 uFieldBounds;
   uniform vec2 uParkZ;
+  ${PARK_CUT_GLSL}
+  ${GRASS_LAMP_GLSL}
   uniform float uTile;
   uniform float uInner;
   uniform float uTime;
@@ -313,6 +317,7 @@ const GRASS_VERT = `
   varying vec3 vN;
   varying vec3 vWorld;
   varying vec2 vRootAt;
+  varying vec3 vLamp;
 
   void main() {
     int patchSlot = gl_InstanceID / uPerPatch;
@@ -337,6 +342,7 @@ const GRASS_VERT = `
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
+    if (min(pathZ.x, pathZ.y) <= ${PARK_PATH.reach}) hd.g *= parkGrass(world);
     float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
     vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
@@ -388,6 +394,7 @@ const GRASS_VERT = `
     vec3 wp = vec3(world.x + p.x, rootY + p.y, world.y + p.z);
     vWorld = wp;
     vRootAt = world;
+    vLamp = grassLight(world);
     vParams = vec4(h, xSide, field, mix(0.78, 1.02, clamp(s / uBaseScale, 0.0, 1.0)));
 
     vec4 mvPosition = viewMatrix * vec4(wp.x, wp.y + reliefLift(wp.xz), wp.z, 1.0);
@@ -420,6 +427,7 @@ const GRASS_FRAG = `
   varying vec3 vN;
   varying vec3 vWorld;
   varying vec2 vRootAt;
+  varying vec3 vLamp;
 
   void main() {
     float h = clamp(vParams.x, 0.0, 1.0);
@@ -451,6 +459,7 @@ const GRASS_FRAG = `
     vec3 hv = normalize(uSunDir + viewDir);
     float sheen = pow(max(dot(n, hv), 0.0), 15.0) * mix(0.012, 0.026, uWetness);
     col += uSunColour * sheen * h * h * direct;
+    col *= 1.0 + vLamp;
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -506,6 +515,8 @@ interface SharedGrassUniforms {
   uMeadowColour: THREE.IUniform<THREE.Texture>;
   uCenter: THREE.IUniform<THREE.Vector2>;
   uParkZ: THREE.IUniform<THREE.Vector2>;
+  uParkCut: THREE.IUniform<readonly THREE.Vector4[]>;
+  uParkHalf: THREE.IUniform<readonly THREE.Vector2[]>;
   uCar: THREE.IUniform<THREE.Vector3>;
   uSunDir: THREE.IUniform<THREE.Vector3>;
   uSunColour: THREE.IUniform<THREE.Color>;
@@ -564,7 +575,7 @@ function buildGrassLayer(
       },
     ]),
   });
-  Object.assign(material.uniforms, shared, buildingSunUniforms, {
+  Object.assign(material.uniforms, shared, buildingSunUniforms, grassLamps, {
     uOrigins: { value: patches.table }, uPerPatch: quota,
     uPatch: { value: patches.spacing }, uSeed: { value: seed >>> 0 },
   });
@@ -605,6 +616,7 @@ function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
     uMeadowColour: { value: tiledTexture(surfaceUrl(MEADOW_GROUND.surface, 'diff'), true, 1, 1) },
     uCenter: { value: new THREE.Vector2() },
     uParkZ: { value: new THREE.Vector2(world.trails[0]?.z ?? (baked.minZ - PARK_PATH.reach * 2), world.trails[1]?.z ?? (baked.minZ - PARK_PATH.reach * 2)) },
+    ...parkCuts(world.parkGrounds),
     uCar: { value: new THREE.Vector3(0, -100, 0) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.35).normalize() },
     uSunColour: { value: new THREE.Color() },

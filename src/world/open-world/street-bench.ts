@@ -108,7 +108,7 @@ export function benchGeometry() {
 }
 
 export function buildBenches(world: World) {
-  const { group, update, batch } = nearbyProps(world, [...world.scenery.sidewalk.street.benches, ...world.scenery.lotLife.benches.map((prop) => ({ ...prop, prop }))], (spot) =>
+  const { group, update, batch } = nearbyProps(world, [...world.scenery.sidewalk.street.benches, ...[...world.scenery.lotLife.benches, ...world.scenery.parkSeating.benches].map((prop) => ({ ...prop, prop }))], (spot) =>
     new THREE.Color().setScalar(0.75 + 0.24 * Math.sin(spot.x * 19 + spot.z * 7)));
   const { wood, frame } = benchGeometry();
   const map = cedar();

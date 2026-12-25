@@ -13,6 +13,7 @@ import { groundLift, onGround } from '../ground-layers.ts';
 import { modelLoader } from '../model-loader.ts';
 import { tuneTrafficMaterial } from '../traffic-materials.ts';
 import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
+import { glowGrass, paintGrassLight, type GrassLamp } from './grass-lamps.ts';
 import { rigidFixture } from './instance-views.ts';
 import { propInstances } from './prop-instances.ts';
 import { PARKED_CARS } from './residence-cars.ts';
@@ -191,7 +192,7 @@ export function lotPoolReach(world: World, { x, z }: { readonly x: number; reado
 }
 
 function lotLamps(world: World) {
-  const group = new THREE.Group(), lamps = world.scenery.lotLife.lamps, moving = propInstances(world);
+  const group = new THREE.Group(), lamps = [...world.scenery.lotLife.lamps, ...world.scenery.parkSeating.lamps], moving = propInstances(world);
   group.name = 'City lot lights';
   const lensMaterial = new THREE.MeshStandardMaterial({ color: L.lens.colour, emissive: L.lens.colour, emissiveIntensity: L.lens.day, roughness: 0.4 });
   const poolMaterial = lampPoolMaterial(L.pool.colour, false), pools = onGround(new THREE.InstancedMesh(new THREE.RingGeometry(0, 0.5, L.pool.sides / QUARTERS.length, L.pool.rings, 0, Math.PI / 2).rotateX(-Math.PI / 2), poolMaterial, Math.max(1, lamps.length * QUARTERS.length)), 'contact');
@@ -218,17 +219,21 @@ function lotLamps(world: World) {
   pools.count = lamps.length * QUARTERS.length;
   pools.name = 'City lot light pools';
   pools.layers.set(UNREFLECTED_LAYER);
+  const lit = new Map<(typeof lamps)[number], GrassLamp>();
   lamps.forEach((prop, i) => {
     const reach = lotPoolReach(world, prop), first = i * QUARTERS.length;
     for (const quarter of QUARTERS.keys()) {
       size.set((reach[quarter] ?? 0) * 2, 1, (reach[nextQuarter(quarter)] ?? 0) * 2);
       pools.setMatrixAt(first + quarter, matrix.makeRotationY(quarter * Math.PI / 2).scale(size).setPosition(prop.x, groundLift('contact'), prop.z));
     }
+    lit.set(prop, { x: prop.x, z: prop.z, reach });
     moving.link(prop, () => {
+      if (lit.delete(prop)) paintGrassLight([...lit.values()]);
       for (const quarter of QUARTERS.keys()) pools.setMatrixAt(first + quarter, hidden);
       pools.instanceMatrix.needsUpdate = true;
     });
   });
+  paintGrassLight([...lit.values()]);
   group.add(pools);
   return {
     group, overlays: [pools],
@@ -238,6 +243,7 @@ function lotLamps(world: World) {
       pools.visible = night > L.pool.dark;
       if (poolMaterial.uniforms.uGain) poolMaterial.uniforms.uGain.value = L.pool.gain * night;
       moving.update();
+      glowGrass(L.pool.colour, pools.visible ? L.pool.gain * night : 0);
     },
   };
 }

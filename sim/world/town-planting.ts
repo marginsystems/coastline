@@ -1,5 +1,6 @@
 import { obbOverlap } from './vehicle-contact.ts';
 import { onParkPath } from './park-paths.ts';
+import { onParkGround, PARK_GROUNDS } from './park-grounds.ts';
 import { inLoadingLane } from './building-facade.ts';
 import { planShopStreet, shopPavingHeight } from './shopfronts.ts';
 import { M } from '../dmath.ts';
@@ -305,7 +306,8 @@ export function planTownPlanting(world: WorldLayout, crossings: readonly Crossin
     }
   }
   plantStreetVerges(world, crossings, { trees, beds, bins }, binRadius);
-  const offTrail = (tree: TreeSpot) => !onParkPath(world.trails, tree.x, tree.z, PLANTING.treeRadius);
+  const offTrail = (tree: TreeSpot) => !onParkPath(world.trails, tree.x, tree.z, PLANTING.treeRadius)
+    && !onParkGround(world.parkGrounds, tree.x, tree.z, PARK_GROUNDS.treeGap);
   const shops = planShopStreet(world);
   const lanes = [...world.loadingLanes, ...shops.aisles];
   const patio = shops.patio.map(({ prop }) => prop);

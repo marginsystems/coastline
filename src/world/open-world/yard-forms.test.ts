@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { YARD_SHAPES, type YardKind } from '../../../sim/world/yard-life.ts';
+import { YARD_SHAPES } from '../../../sim/world/yard-life.ts';
 import { createDraft } from './residence-draft.ts';
-import { bar, block, lathe, standAt, yardForm } from './yard-forms.ts';
+import { bar, block, lathe, standAt, yardForm, type GardenKind } from './yard-forms.ts';
 
-const KINDS: readonly YardKind[] = ['patio', 'grill', 'loungers', 'shed', 'swings', 'trampoline', 'beds', 'line', 'firepit'];
+const KINDS: readonly GardenKind[] = ['patio', 'grill', 'loungers', 'shed', 'swings', 'trampoline', 'beds', 'line', 'firepit'];
 const plainSkin = { skin: 'plain' } as const;
 
 function outward(geometry: THREE.BufferGeometry, centre: THREE.Vector3): number {

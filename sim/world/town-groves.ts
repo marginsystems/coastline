@@ -6,6 +6,7 @@ import { insideRect } from './grocery.ts';
 import { hillsHeightAt } from './mound-height.ts';
 import type { Bounds } from './neighborhoods.ts';
 import { onParkPath } from './park-paths.ts';
+import { onParkGround, PARK_GROUNDS } from './park-grounds.ts';
 import { onAnyRoad } from './roads.ts';
 import type { TreeSpot } from './town-planting.ts';
 import { blockCellKey, WORLD_CELL_METRES } from './world-grid.ts';
@@ -60,7 +61,7 @@ export const spotBounds = ({ x, z }: TreeSpot): Bounds => ({ minX: x, maxX: x, m
 function openLand(world: WorldLayout, x: number, z: number): boolean {
   if (!inside(G.land, x, z, 0) || G.courts.some((court) => inside(court, x, z, 0)) || onAnyRoad(world.index, x, z, G.roadGap)) return false;
   if (world.map.parks.some(([cx, cz]) => M.hypot(x - cx, z - cz) < G.meadow)) return false;
-  if (onParkPath(world.trails, x, z, G.trailGap) || cityLotPaved(world.cityLots, x, z, G.pavingGap)) return false;
+  if (onParkPath(world.trails, x, z, G.trailGap) || onParkGround(world.parkGrounds, x, z, PARK_GROUNDS.treeGap) || cityLotPaved(world.cityLots, x, z, G.pavingGap)) return false;
   if (world.grocery && insideRect(world.grocery.site, x, z, G.pavingGap)) return false;
   return true;
 }

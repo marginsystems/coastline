@@ -5,6 +5,8 @@ import { attachStandDoors, buildWorldInteriors, type WorldInteriorData } from '.
 import { closeYards } from './yard-fences.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
+import { planParkGrounds } from './park-grounds.ts';
+import type { YardPiece } from './yard-life.ts';
 import { planShopStreet } from './shopfronts.ts';
 import { inLoadingLane, loadingAccess } from './building-facade.ts';
 import { planHospitals, type Hospital } from './hospital.ts';
@@ -91,6 +93,7 @@ export interface WorldLayout extends WorldInteriorData {
   readonly overpassSupports: readonly OverpassSupport[];
   readonly pavement: Pavement;
   readonly trails: ParkPaths;
+  readonly parkGrounds: readonly YardPiece[];
   readonly loadingLanes: ReturnType<typeof loadingAccess>;
   readonly cityLots: readonly CityLot[];
   readonly lampRows: readonly LampRow[];
@@ -429,8 +432,9 @@ export function buildWorld(map: WorldMap): World {
   const paths = [...loadingLanes, ...planShopStreet(frontage).aisles];
   const lampRows = rows.map(({ road, lamps }) => ({ road, lamps: lamps.filter(lamp => !inLoadingLane(paths, lamp, TOWN_LAMPS.baseWidth / 2)) }));
   const lampPosts = lampRows.flatMap((row) => row.lamps);
+  const trails = parkPaths(map);
   const baseLayout = {
-    houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails: parkPaths(map),
+    houseLots: lots, map, roads, loop, loopTrack: roadAsTrack(loop), ...frontage, loadingLanes, trails, parkGrounds: planParkGrounds(map, trails),
     garages, ramps: map.ramps, mounds: map.mounds, overpassSupports, pavement: planPavement(roads, map.id === MALIBU.id), lampRows, lampPosts,
     lampCells: indexBlocks(lampPosts), blockCells: indexBlocks(blocks), beachLine, beachFromX,
     cityLots: map.id === MALIBU.id ? planCityLots(map, index, blocks, TOWN.sidewalkWidth) : [],

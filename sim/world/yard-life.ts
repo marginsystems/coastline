@@ -21,7 +21,7 @@ export const YARD_LIFE = {
   sparseDepth: 13,
 } as const;
 
-export type YardKind = 'patio' | 'grill' | 'loungers' | 'shed' | 'swings' | 'trampoline' | 'beds' | 'line' | 'firepit';
+export type YardKind = 'patio' | 'grill' | 'loungers' | 'shed' | 'swings' | 'trampoline' | 'beds' | 'line' | 'firepit' | 'playground' | 'picnic';
 
 export interface YardBox {
   readonly x: number;
@@ -49,6 +49,16 @@ export const YARD_SHAPES: Readonly<Record<YardKind, YardShape>> = {
   beds: { plot: [2.7, 3.1], solids: [box(0, -0.95, 2.4, 1, 0.4), box(0, 0.95, 2.4, 1, 0.4)] },
   line: { plot: [5.4, 1.4], solids: pair(2.45, 0.12, 0.12, 2) },
   firepit: { plot: [4.5, 4.5], solids: [box(0, 0, 1.24, 1.24, 0.42)] },
+  playground: {
+    plot: [14, 9.4],
+    solids: [
+      ...[-6.52, -3.28, -2.92, 0.32].map((x) => box(x, -1.4, 0.16, 1.9, 2.2)),
+      box(2.9, -1.2, 1.5, 1.5, 1.38), ...[2.2, 3.6].flatMap((x) => [-1.9, -0.5].map((z) => box(x, z, 0.1, 0.1, 2.5))),
+      box(4.1, -1.2, 0.9, 0.6, 1.05), box(4.95, -1.2, 0.8, 0.6, 0.65), box(5.85, -1.2, 1, 0.6, 0.32),
+      box(-3.6, 2.7, 3.1, 0.3, 0.5), box(0.3, 2.8, 0.34, 0.8, 0.72), box(2.1, 2.8, 0.34, 0.8, 0.72), box(5, 2.8, 2.4, 2.4, 0.2),
+    ],
+  },
+  picnic: { plot: [3.2, 3], solids: [box(0, 0, 1.8, 0.76, 0.76), box(0, -0.72, 1.8, 0.28, 0.45), box(0, 0.72, 1.8, 0.28, 0.45)] },
 };
 
 const EXTRAS = ['shed', 'swings', 'trampoline', 'beds', 'line', 'firepit'] as const satisfies readonly YardKind[];

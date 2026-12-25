@@ -30,6 +30,7 @@ import { buildCoastalLife, type GullCall } from './coastal-life.ts';
 import { hasCourt } from './garden-path.ts';
 import { gardenTrail } from './garden-trail.ts';
 import { buildResidences } from './residences.ts';
+import { buildYardLife } from './yard-life.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { meadowField, type FieldEdge } from './meadow-field.ts';
@@ -427,22 +428,24 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   } = parts;
   const group = new THREE.Group();
   const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = buildAccessibleInteriors(world);
+  const parks = buildYardLife(world.parkGrounds, [], [], 'Park');
+  ground.group.add(...parks.ground);
   const neon = buildNeonStreet(planShopStreet(world).units), gutters = createGutterLife(streetRealism.plan.drains), drains = buildStormDrains(streetRealism.plan.drains, roads.road.wetness);
   const wells = buildTreeWells(streetRealism.plan.treeWells, roads.road.wetness);
-  group.add(hospitals.group, gutters.group, drains, wells, neon.group, residences.group, interiors.group);
+  group.add(hospitals.group, gutters.group, drains, wells, neon.group, residences.group, interiors.group, parks.pieces);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, beachCamps.group, cityLotLife.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
-  const batches = [interiors.group, residences.houses, residences.cars, residences.furniture, hills.group, palms.group, streetRealism.group, drains, wells, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group, neon.group];
+  const batches = [interiors.group, residences.houses, residences.cars, residences.furniture, parks.pieces, hills.group, palms.group, streetRealism.group, drains, wells, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group, neon.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, [...batches, ground.group, shrubs.group], sky.coastalSun?.light);
-  for (const receiver of [residences.group, gutters.group, drains, wells, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group, neon.group]) {
+  for (const receiver of [residences.group, parks.pieces, gutters.group, drains, wells, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group, neon.group]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [
-    residences.group, neon.group, drains, wells, streetPropsGroup, hydrants.group, looseModels.group,
+    residences.group, parks.pieces, neon.group, drains, wells, streetPropsGroup, hydrants.group, looseModels.group,
     roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group,
     hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
     hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,
@@ -474,6 +477,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       townTrees?.update(view.x, view.z, view.treeDetailMetres, lightingDay, undefined, elapsed);
       palms.update(view.x, view.z, elapsed);
       residences.update(view.x, view.z, elapsed, view.grassDensity ?? 1);
+      parks.update(view.x, view.z);
       shrubs.update(view.x, view.z, elapsed, view.grassDensity ?? 1);
       planters.update(view.x, view.z, elapsed);
       surfRacks.update(view.x, view.z);

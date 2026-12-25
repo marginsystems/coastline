@@ -299,9 +299,11 @@ function firepit(draft: Draft): void {
   for (const turn of [-Math.PI / 2, 0, Math.PI / 2]) lounge(draft, standAt(Math.sin(turn) * F.loungeReach, Math.cos(turn) * F.loungeReach, turn + Math.PI));
 }
 
-const FORMS: Readonly<Record<YardKind, (draft: Draft) => void>> = { patio, grill, loungers, shed, swings, trampoline, beds, line, firepit };
+export type GardenKind = Exclude<YardKind, 'playground' | 'picnic'>;
 
-export function yardForm(kind: YardKind): THREE.BufferGeometry {
+const FORMS: Readonly<Record<GardenKind, (draft: Draft) => void>> = { patio, grill, loungers, shed, swings, trampoline, beds, line, firepit };
+
+export function yardForm(kind: GardenKind): THREE.BufferGeometry {
   const draft = createDraft(false, false, F.smallest);
   FORMS[kind](draft);
   return draft.geometry();
