@@ -6,7 +6,7 @@ import { fasciaTop, NEON_STREET, neonTone, planNeonBlades } from '../world/open-
 export const NEON_BOUNCE = {
   sliceMs: 7, pageMetres: 20, innerCells: 10, dirInnerCells: 5,
   maxMemoryBytes: 4 * 1024 * 1024,
-  heights: [0.5, 2.0, 4.5, 8.0], topFade: [7.5, 13.5],
+  heights: [0.5, 2.0, 4.5, 8.0], topFade: [7.5, 13.5], wallFade: [4.5, 11],
   reach: 45, bounceReach: 28, multiVisDist: 14, softening: 2.5,
   tubeSampleOffsets: [-1 / 3, 0, 1 / 3], bladeSampleOffsets: [-1 / 3, 0, 1 / 3],
   tubePowerPerMetre: 1.45, bladePowerPerMetre: 1.25, tubeFrontBias: 0.52,
@@ -15,7 +15,7 @@ export const NEON_BOUNCE = {
   oppositeBounceReach: 38, oppositeBounceMinDist: 2.5, oppositePatchArea: 16, plasterAlbedo: 0.42,
   maxIrradiance: 10.0, pageThreshold: 0.005, emitterCell: 40,
   sampleOffset: 1.0, groundSampleOffset: 0.35,
-  diffuseGain: 2.45, ambientFloor: 0.14, bounceWrap: 0.52,
+  diffuseGain: 1, ambientFloor: 0.14, bounceWrap: 0.52,
   specularGain: 0.76, wetSpecularBoost: 1.45, clearcoatGain: 0.88, wetRoadSheen: 0.68,
   lumaWeights: [0.2126, 0.7152, 0.0722],
 } as const;

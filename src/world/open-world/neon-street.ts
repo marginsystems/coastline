@@ -18,7 +18,7 @@ export const NEON_STREET = {
   blade: { share: 5, lit: 5, width: 0.98, letter: 0.74, cap: 0.46, outset: 0.99, rise: 1.5, roofClear: 0.8, gain: 3.6, apart: 3, corner: 0.36 },
   cabinet: { depth: 0.22, roughness: 0.46, metalness: 0.12, seam: 0.74, streak: 0.16, enamel: [0x17343f, 0x54191f, 0x1c3a2a, 0x26272d, 0x5c3416, 0x2b2347], glass: 0xe9e2d0 },
   arm: { at: 0.36, thickness: 0.07, plate: [0.2, 0.3, 0.04], colour: 0x3b3f42 },
-  pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 2.0 },
+  pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 1.2 },
   atlas: { columns: 8, cell: 128, letter: 92, cap: 56, font: 78, stroke: 7 },
   air: { haze: 0.0028, shareOfFog: 0.82 },
   visibleFrom: 0.01,

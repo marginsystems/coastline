@@ -59,7 +59,8 @@ if (uNeonBounce > 0.001) {
     float neonFacing = max(0.0, dot(neonWorldN, neonDominant));
     float neonWrap = max(${NEON_BOUNCE.ambientFloor.toFixed(2)}, neonIrradTap.a * ${NEON_BOUNCE.bounceWrap.toFixed(2)});
     float neonDiffuseWeight = mix(neonWrap, 1.0, mix(1.0 - neonDirLen, neonFacing, neonDirLen));
-    vec3 neonDiffuse = neonIrrad * neonDiffuseWeight * material.diffuseContribution * (RECIPROCAL_PI * ${NEON_BOUNCE.diffuseGain.toFixed(2)});
+    float neonWall = 1.0 - smoothstep(${NEON_BOUNCE.wallFade[0].toFixed(1)}, ${NEON_BOUNCE.wallFade[1].toFixed(1)}, neonSampleAt.y);
+    vec3 neonDiffuse = neonIrrad * neonWall * neonDiffuseWeight * material.diffuseContribution * (RECIPROCAL_PI * ${NEON_BOUNCE.diffuseGain.toFixed(2)});
     reflectedLight.indirectDiffuse += neonDiffuse * uNeonBounce;
     float neonSmooth = clamp(1.0 - roughnessFactor, 0.0, 1.0);
     float neonWetBoost = mix(1.0, ${NEON_BOUNCE.wetSpecularBoost.toFixed(2)}, uNeonWetness);
