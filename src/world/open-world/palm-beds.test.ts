@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelLoader } from '../model-loader.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { onAnyRoad, ROADS } from '../../../sim/world/roads.ts';
@@ -40,7 +40,7 @@ test('regrouping the Main Street palms does not reshuffle the other planting bed
 
 test('the six fan palms clear the storefronts even with wind travel on the crown', async () => {
   const data = await readFile('public/' + TOWN_PALMS.url);
-  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(data).buffer, '');
+  const { scene } = await modelLoader().parseAsync(Uint8Array.from(data).buffer, '');
   scene.updateMatrixWorld(true);
   const v = new THREE.Vector3();
   const spots = world.scenery.sidewalk.palms.filter(p => p.bed);

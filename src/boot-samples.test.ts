@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { addEncounterSamples } from './boot-samples.ts';
+import { modelLoader } from './world/model-loader.ts';
 import { collectCompileTargets, collectShadowTargets, compileMaterialKey } from './render/stage-compile.ts';
 
 test('boot covers the deferred supply chute material and morph layout', async (t) => {
   const bytes = await readFile(new URL('../public/models/supply_drop.glb', import.meta.url));
-  const drop = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '');
+  const drop = await modelLoader().parseAsync(new Uint8Array(bytes).buffer, '');
   const lines = drop.scene.getObjectByName('Chute_Lines');
   assert.ok(lines instanceof THREE.Mesh);
   lines.receiveShadow = true;

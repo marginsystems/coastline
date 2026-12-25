@@ -93,7 +93,7 @@ export async function simplifyCar(name: CarName): Promise<number> {
   }
   for (const texture of root.listTextures()) texture.dispose();
   for (const accessor of root.listAccessors()) if (accessor.listParents().every((parent) => parent === root)) accessor.dispose();
-  for (const extension of root.listExtensionsUsed()) if (extension.extensionName !== 'EXT_meshopt_compression') extension.dispose();
+  for (const extension of root.listExtensionsUsed()) extension.dispose();
   await io.write(resolve(plan.directory, `${name}-far.glb`), document);
   return triangles;
 }

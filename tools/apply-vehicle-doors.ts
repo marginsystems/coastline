@@ -102,7 +102,7 @@ export async function applyDoorToVehicleGlb(
     const geomDoc = await io.read(glbPath);
     for (const tex of geomDoc.getRoot().listTextures()) tex.dispose();
     for (const ext of geomDoc.getRoot().listExtensionsUsed()) {
-      if (ext.extensionName === 'KHR_texture_basisu') ext.dispose();
+      if (ext.extensionName === 'KHR_texture_basisu' || ext.extensionName === 'EXT_meshopt_compression') ext.dispose();
     }
     const geomIn = join(work, `${name}_in.glb`);
     const splitOut = join(work, `${name}_split.glb`);
