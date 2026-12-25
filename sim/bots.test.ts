@@ -15,13 +15,17 @@ import {
   provokeBot,
   rallyBotsToSpot,
   spawnBots,
+  type BotActor,
   type BotSpotWorldQuery,
 } from './bots.ts';
 import { createCoastlineSim } from './game.ts';
-import { BTN } from './input.ts';
+import { BTN, type InputFrame } from './input.ts';
 import { createInventory } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng } from './rng.ts';
+import { overPanel } from './vehicle-surfaces.ts';
+import { onAnyRoad } from './world/roads.ts';
+import { VEHICLES } from './world/vehicle-contact.ts';
 
 test('street bots respect built cover LOS, swap to close-range weapons, heal out of sight, and react when shot from behind', () => {
   const sim = createCoastlineSim({ seed: 313, startInCar: false });
@@ -253,4 +257,105 @@ test('street bots use weapon-aware bursts, sniper crouch-aim, wounded backpedal,
   }
   assert.ok(bot.goalX !== stuckGoalX || bot.goalZ !== stuckGoalZ, 'stuck zone bot repicks a clear goal after stalling');
   assert.equal(isClearBotSpot(sim.world, bot.goalX, bot.goalZ), true, 'stuck zone repick stays out of buildings and deep water');
+});
+
+test('peaceful locals pick places they can walk straight to, rest off the road, and try elsewhere when held up', () => {
+  const sim = createCoastlineSim({ seed: 88, startInCar: false }), { world } = sim, rng = createRng(12), quiet = { freeroam: true, vehicles: [], builds: sim.builds };
+  const think = (bot: BotActor): InputFrame => {
+    bot.thinkTimer = 0;
+    return botThink(bot, [], sim.loot, sim.zone, world, rng, 0.05, quiet);
+  };
+  const inRoad = (x: number, z: number): boolean => onAnyRoad(world.malibu.index, x, z) !== null;
+  let onRoad = 0, blocked = 0, picked = 0;
+  for (const bot of sim.bots) {
+    think(bot);
+    const { x, z } = bot.player, away = Math.hypot(bot.goalX - x, bot.goalZ - z);
+    if (away === 0) continue;
+    picked++;
+    if (inRoad(bot.goalX, bot.goalZ)) onRoad++;
+    for (let along = 1.5; along < away; along += 0.5) {
+      if (world.pushCircleOut(x + (bot.goalX - x) * along / away, z + (bot.goalZ - z) * along / away, 0.35, 0.3, 1.8) === null) continue;
+      blocked++;
+      break;
+    }
+  }
+  assert.ok(picked > sim.bots.length * 0.7, `${picked} of ${sim.bots.length} set off`);
+  assert.deepEqual({ onRoad, blocked }, { onRoad: 0, blocked: 0 });
+
+  const bot = sim.bots[0], street = world.malibu.roads.find(({ kind }) => kind === 'street'), middle = street?.samples[Math.floor(street.samples.length / 2)];
+  assert.ok(bot && street && middle);
+  placePlayerOnFoot(bot.player, middle.x, world.groundAt(middle.x, middle.z), middle.z, 0);
+  Object.assign(bot, { goalX: middle.x + middle.nx * 4, goalZ: middle.z + middle.nz * 4, peacefulPause: 0, alertTimer: 0 });
+  assert.notEqual(think(bot).b & BTN.FWD, 0, 'walks on when the goal is near but the road is not behind them');
+  assert.equal(bot.peacefulPause, 0, 'never rests in the road');
+
+  Object.assign(bot, { goalX: middle.x + middle.nx * 30, goalZ: middle.z + middle.nz * 30, progressX: middle.x, progressZ: middle.z, stuckTimer: 0 });
+  const { goalX } = bot;
+  for (let i = 0; i < 7; i++) think(bot);
+  assert.notEqual(bot.goalX, goalX, 'gives up on a place after standing in front of something');
+});
+
+test('a local with no open way anywhere leaves the road first, and waits before looking again', () => {
+  const sim = createCoastlineSim({ seed: 88, startInCar: false }), { world } = sim, bot = sim.bots[0], rng = createRng(12);
+  const street = world.malibu.roads.find(({ kind }) => kind === 'street'), middle = street?.samples[Math.floor(street.samples.length / 2)];
+  assert.ok(bot && street && middle);
+  const { player } = bot, away = (): number => Math.hypot(bot.goalX - player.x, bot.goalZ - player.z);
+  let looks = 0;
+  Object.assign(world, {
+    pushCircleOut: (x: number, z: number) => {
+      if (x === player.x && z === player.z) looks++;
+      return Math.abs((x - player.x) * middle.tx + (z - player.z) * middle.tz) > 1 ? { x: 1, z: 0, nx: 1, nz: 0, depth: 1 } : null;
+    },
+  });
+  const think = (): InputFrame => {
+    bot.thinkTimer = 0;
+    return botThink(bot, [], sim.loot, sim.zone, world, rng, 0.05, { freeroam: true, vehicles: [], builds: sim.builds });
+  };
+  const arriveAt = (x: number, z: number): void => {
+    placePlayerOnFoot(player, x, world.groundAt(x, z), z, 0);
+    Object.assign(bot, { goalX: x, goalZ: z, progressX: x + 1, progressZ: z, stuckTimer: 0, peacefulPause: 0, alertTimer: 0 });
+    looks = 0;
+  };
+
+  arriveAt(middle.x, middle.z);
+  for (let i = 0; i < 4; i++) {
+    assert.notEqual(think().b & BTN.FWD, 0, 'keeps walking while it stands in the road');
+    player.x += (bot.goalX - player.x) / away() * 0.5;
+  }
+  assert.equal(looks, 2, 'looks for a place, then for the kerb, and not again on the way');
+  assert.ok(Math.hypot(bot.goalX - middle.x, bot.goalZ - middle.z) < street.halfWidth + 3, 'takes the short way across');
+  assert.equal(bot.peacefulPause, 0);
+  assert.equal(onAnyRoad(world.malibu.index, bot.goalX, bot.goalZ), null);
+
+  arriveAt(bot.goalX, bot.goalZ);
+  for (let i = 0; i < 10; i++) assert.equal(think().b & BTN.FWD, 0, 'rests off the road');
+  assert.equal(looks, 1);
+  assert.ok(bot.peacefulPause > 0);
+  for (let i = 0; i < 110; i++) think();
+  assert.ok(looks > 1 && looks < 5, `${looks} looks in six seconds`);
+});
+
+test('a local who stands against a stopped car walks round it', () => {
+  const sim = createCoastlineSim({ seed: 88, startInCar: false }), { world } = sim, bot = sim.bots[0], [vehicle] = sim.vehicles;
+  assert.ok(bot && vehicle);
+  const { car, kind } = vehicle, { player } = bot, you = sim.primaryHuman().player, out = VEHICLES[kind].halfWidth + 0.36;
+  const x = car.x + Math.cos(car.yaw) * out, z = car.z - Math.sin(car.yaw) * out;
+  placePlayerOnFoot(you, x + 8, world.groundAt(x + 8, z), z, 0);
+  let picked = 0;
+  for (let i = 0; i < 24; i++) {
+    placePlayerOnFoot(player, x, world.groundAt(x, z), z, 0);
+    Object.assign(bot, { goalX: x, goalZ: z, thinkTimer: 0, stuckTimer: 0, peacefulPause: 0, alertTimer: 0, provokedTimer: 0 });
+    for (let k = 0; k < 20 && Math.hypot(bot.goalX - x, bot.goalZ - z) < 1; k++) {
+      bot.peacefulPause = 0;
+      sim.step(new Map());
+    }
+    const away = Math.hypot(bot.goalX - x, bot.goalZ - z);
+    if (away < 1) continue;
+    picked++;
+    for (let along = 0.25; along <= away; along += 0.25) {
+      const atX: number = x + (bot.goalX - x) * along / away, atZ: number = z + (bot.goalZ - z) * along / away;
+      assert.equal(world.vehicleSurfaces.some((panel) => panel.id === vehicle.id && overPanel(panel, atX, atZ, 0.2)), false, `${atX}, ${atZ} is in the car`);
+    }
+  }
+  assert.ok(picked > 12, String(picked));
 });

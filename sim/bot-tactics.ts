@@ -1,8 +1,14 @@
+import { pickNearbyLocalAnchor, type LocalAnchor } from './city-locals.ts';
 import { M } from './dmath.ts';
-import { clamp, wrapAngle } from './math.ts';
+import { clamp, lerp, wrapAngle } from './math.ts';
+import { MOVE } from './player.ts';
 import type { Rng } from './rng.ts';
 import { THROWABLE_DEFS, THROWABLE_SIM, type ThrowableKind } from './throwables.ts';
 import type { WeaponId } from './weapons.ts';
+import type { VehicleSurface } from './vehicle-surfaces.ts';
+import { nearestRoad, onAnyRoad, roadSample } from './world/roads.ts';
+import { TOWN } from './world/town.ts';
+import type { BoxCollider, World } from './world.ts';
 
 export const BOT_TACTICS = {
   throwCooldownSeconds: 13,
@@ -52,6 +58,25 @@ export const BOT_TACTICS = {
   minWeaponRangeSpan: 2,
   initialDamagedAge: 999,
   recentDamageWindowSeconds: 3.5,
+  strollTries: 8,
+  strollFarMetres: 95,
+  strollNearMetres: 40,
+  strollJitterMetres: 4,
+  strollJitterTries: 4,
+  strollStepMetres: 0.8,
+  strollGlanceSteps: 6,
+  strollBodyRadius: 0.55,
+  strollBodyLift: 0.15,
+  strollLeaveMetres: 1.2,
+  strollLeaveStep: 0.1,
+  strollLeaveSlack: 0.005,
+  strollShortMetres: 6,
+  strollRoadGap: 0.4,
+  strollStopMetres: 0.5,
+  strollLookSeconds: 2.5,
+  strollKerbMetres: 2.1,
+  strollKerbSamples: [0, 5, -5, 10, -10, 16, -16, 24, -24, 36, -36],
+  strollRoadSamples: [-36, 36, -24, 24, -12, 12],
 } as const;
 
 export type BotArchetype = 'rusher' | 'marksman' | 'tactician' | 'enforcer';
@@ -408,5 +433,93 @@ export function pickTacticalRetreatSpot(
     if (isClear(fx, fz)) return { x: fx, z: fz };
   }
 
+  return null;
+}
+
+export type StrollWorld = Pick<World, 'malibu' | 'groundAt' | 'isDeepWater' | 'blockedAt' | 'pushCircleOut'>;
+
+export function standsOnRoad(world: Pick<World, 'malibu'>, x: number, z: number): boolean {
+  return onAnyRoad(world.malibu.index, x, z, BOT_TACTICS.strollRoadGap) !== null;
+}
+
+function depthIn(solid: BoxCollider, x: number, z: number): number {
+  const reach = BOT_TACTICS.strollBodyRadius;
+  if (!('part' in solid)) return Math.min(x + reach - solid.minX, solid.maxX + reach - x, z + reach - solid.minZ, solid.maxZ + reach - z);
+  const panel = solid as VehicleSurface, dx = x - panel.x, dz = z - panel.z;
+  return Math.min(panel.width + reach - Math.abs(dx * panel.c - dz * panel.s), panel.length + reach - Math.abs(dx * panel.s + dz * panel.c));
+}
+
+function waysFrom(world: StrollWorld, from: LocalAnchor, solids: readonly BoxCollider[]) {
+  const bottom = Math.max(0, world.groundAt(from.x, from.z) - TOWN.curbHeight) + BOT_TACTICS.strollBodyLift, reach = BOT_TACTICS.strollBodyRadius;
+  const upright = solids.filter((solid) => bottom < solid.maxY && bottom + MOVE.standHeight > solid.minY);
+  const pressed = (x: number, z: number, near: readonly BoxCollider[]): number => world.isDeepWater(x, z) ? Number.POSITIVE_INFINITY
+    : near.reduce((most, solid) => Math.max(most, depthIn(solid, x, z)), world.pushCircleOut(x, z, reach, bottom, MOVE.standHeight)?.depth ?? 0);
+  const held = pressed(from.x, from.z, upright);
+  const walkTo = (to: LocalAnchor) => {
+    const length = M.hypot(to.x - from.x, to.z - from.z), steps = Math.max(1, Math.ceil(length / BOT_TACTICS.strollStepMetres));
+    const near = upright.filter(({ minX, maxX, minZ, maxZ }) => maxX + reach > Math.min(from.x, to.x) && minX - reach < Math.max(from.x, to.x)
+      && maxZ + reach > Math.min(from.z, to.z) && minZ - reach < Math.max(from.z, to.z));
+    const at = (i: number): LocalAnchor => ({ x: lerp(from.x, to.x, i / steps), z: lerp(from.z, to.z, i / steps) });
+    const leaves = (): boolean => {
+      for (let gone = BOT_TACTICS.strollLeaveStep; gone < Math.min(length, BOT_TACTICS.strollLeaveMetres); gone += BOT_TACTICS.strollLeaveStep) {
+        const { x, z } = at(gone / length * steps);
+        if (pressed(x, z, near) > held + BOT_TACTICS.strollLeaveSlack) return false;
+      }
+      return true;
+    };
+    const passes = (i: number): boolean => {
+      const { x, z } = at(i);
+      return length * i / steps < BOT_TACTICS.strollLeaveMetres || pressed(x, z, near) <= 0;
+    };
+    return { length, steps, at, leaves, passes };
+  };
+  const reaches = (to: LocalAnchor): boolean => {
+    const { steps, leaves, passes } = walkTo(to);
+    for (const stride of [BOT_TACTICS.strollGlanceSteps, 1]) for (let i = steps; i > 0; i -= stride) if (!passes(i)) return false;
+    return leaves();
+  };
+  const rests = ({ x, z }: LocalAnchor): boolean => !standsOnRoad(world, x, z) && world.blockedAt(x, bottom, z, MOVE.standHeight) === null;
+  return { walkTo, reaches, rests };
+}
+
+export function pickStrollGoal(world: StrollWorld, from: LocalAnchor, places: readonly LocalAnchor[], rng: Rng, solids: readonly BoxCollider[] = []): LocalAnchor | null {
+  const { walkTo, reaches, rests } = waysFrom(world, from, solids), tried: LocalAnchor[] = [];
+  for (let i = 0; i < BOT_TACTICS.strollTries; i++) {
+    const reach = lerp(BOT_TACTICS.strollFarMetres, BOT_TACTICS.strollNearMetres, i / (BOT_TACTICS.strollTries - 1));
+    const place = pickNearbyLocalAnchor(places.filter(({ x, z }) => M.hypot(x - from.x, z - from.z) <= reach), from.x, from.z, rng);
+    for (let k = 0; place && k < BOT_TACTICS.strollJitterTries; k++) {
+      const spot = {
+        x: place.x + rng.range(-BOT_TACTICS.strollJitterMetres, BOT_TACTICS.strollJitterMetres),
+        z: place.z + rng.range(-BOT_TACTICS.strollJitterMetres, BOT_TACTICS.strollJitterMetres),
+      };
+      if (M.hypot(spot.x - from.x, spot.z - from.z) < BOT_TACTICS.strollShortMetres || !rests(spot)) continue;
+      if (reaches(spot)) return spot;
+      tried.push(spot);
+      break;
+    }
+  }
+  for (const towards of tried.reverse()) {
+    const { length, steps, at, leaves, passes } = walkTo(towards);
+    if (!leaves()) continue;
+    let part: LocalAnchor | null = null;
+    for (let i = 1; i <= steps && passes(i); i++) if (length * i / steps >= BOT_TACTICS.strollShortMetres && rests(at(i))) part = at(i);
+    if (part) return part;
+  }
+  return null;
+}
+
+export function wayOffRoad(world: StrollWorld, from: LocalAnchor, rng: Rng, solids: readonly BoxCollider[] = []): LocalAnchor | null {
+  const hit = nearestRoad(world.malibu.index, from.x, from.z, BOT_TACTICS.strollFarMetres);
+  if (!hit) return null;
+  const { reaches, rests } = waysFrom(world, from, solids), first = rng.next() < 0.5 ? 1 : -1;
+  for (const along of BOT_TACTICS.strollKerbSamples) for (const side of [first, -first]) {
+    const { x, z, nx, nz } = roadSample(hit.road, hit.index + along), out = side * (hit.road.halfWidth + BOT_TACTICS.strollKerbMetres);
+    const spot = { x: x + nx * out, z: z + nz * out };
+    if (rests(spot) && reaches(spot)) return spot;
+  }
+  for (const along of BOT_TACTICS.strollRoadSamples) {
+    const { x, z } = roadSample(hit.road, hit.index + along);
+    if (M.hypot(x - from.x, z - from.z) >= BOT_TACTICS.strollShortMetres && reaches({ x, z })) return { x, z };
+  }
   return null;
 }

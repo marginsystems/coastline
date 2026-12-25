@@ -242,7 +242,7 @@ export function stepSimBot(bot: BotActor, canFire: boolean, brStorm: boolean, ct
   bot.inv.cooldown = Math.max(0, bot.inv.cooldown - botDt);
   if (bot.inv.reloading > 0) { bot.inv.reloading -= botDt; if (bot.inv.reloading <= 0) finishReload(bot.inv); }
   const bFrame = botThink(bot, targetViews, loot, zone, world, rng, botDt, {
-    freeroam: !brStorm, vehicles, builds, dropSites, smokeClouds: throwables.clouds,
+    freeroam: !brStorm, vehicles, builds, solids: ctx.botDynamicColliders, dropSites, smokeClouds: throwables.clouds,
     globalThrowCooldown: ctx.botGlobalThrowCooldown,
     onThrow: canFire ? (decision) => {
       if (throwables.projectiles.length >= THROWABLE_SIM.maxActive) return;

@@ -2,12 +2,16 @@ import {
   archetypeBurstTiming,
   archetypeLoadoutFor,
   beginBotRetreat,
+  BOT_TACTICS,
   clearBotRetreat,
   createBotTacticalState,
   decideBotThrowable,
   noteBotDamaged,
+  pickStrollGoal,
   pickTacticalRetreatSpot,
   shouldBotRetreatToHeal,
+  standsOnRoad,
+  wayOffRoad,
   tickBotTacticalState,
   tuneWeaponRangeForArchetype,
   type BotTacticalState,
@@ -21,7 +25,6 @@ import {
   isBotHostile,
   isClearSpot,
   pickClearSpot,
-  pickNearbyLocalAnchor,
   pickOpenStrafeDir as pickOpenStrafeDirInWorld,
   pickRespawnSpot,
   provokeBotWithAlert,
@@ -42,7 +45,7 @@ import type { Vehicle } from './vehicles.ts';
 import { VEHICLES } from './world/vehicle-contact.ts';
 import { outsideZone, type ZoneState } from './zone.ts';
 import { WEAPONS, type Rarity, type WeaponId } from './weapons.ts';
-import type { World } from './world.ts';
+import type { BoxCollider, World } from './world.ts';
 
 export { BOT_NAMES, CITY_LOCAL_TUNE, isBotHostile, type BotSpotWorldQuery } from './city-locals.ts';
 
@@ -230,6 +233,7 @@ export interface BotContext {
   readonly freeroam: boolean;
   readonly vehicles?: readonly Vehicle[];
   readonly builds?: BuildState | null;
+  readonly solids?: readonly BoxCollider[];
   readonly dropSites?: readonly { readonly x: number; readonly z: number }[];
   readonly smokeClouds?: readonly SmokeCloud[];
   readonly globalThrowCooldown?: number;
@@ -318,7 +322,7 @@ export function spawnBots(count: number, world: World, rng: Rng, dropIn = false)
       alertX: x,
       alertZ: z,
       provokedTimer: 0,
-      peacefulPause: dropIn ? 0 : rng.range(0, CITY_LOCAL_TUNE.peacefulPauseMin),
+      peacefulPause: dropIn || standsOnRoad(world, x, z) ? 0 : rng.range(0, CITY_LOCAL_TUNE.peacefulPauseMin),
       healCooldown: 0,
       cachedTargetId: null,
       lastSeenX: x,
@@ -381,15 +385,14 @@ function hasClearSight(
 
 function pickFreeroamGoal(bot: BotActor, world: World, rng: Rng, ctx?: BotContext, hostile = true): void {
   if (!hostile) {
-    const pick = pickNearbyLocalAnchor(anchorsForWorld(world), bot.player.x, bot.player.z, rng);
-    if (pick) {
-      const [gx, gz] = pickClearBotSpot(world, pick.x, pick.z, CITY_LOCAL_TUNE.peacefulGoalJitter, rng, BOT_TUNE.goalClearTries);
-      bot.goalX = gx;
-      bot.goalZ = gz;
-      return;
-    }
+    const { player } = bot, open = pickStrollGoal(world, player, anchorsForWorld(world), rng, ctx?.solids);
+    const goal = open ?? (standsOnRoad(world, player.x, player.z) ? wayOffRoad(world, player, rng, ctx?.solids) : null);
+    if (!goal) bot.peacefulPause = Math.max(bot.peacefulPause, BOT_TACTICS.strollLookSeconds);
+    bot.goalX = goal?.x ?? player.x;
+    bot.goalZ = goal?.z ?? player.z;
+    return;
   }
-  if (hostile && ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
+  if (ctx?.dropSites && ctx.dropSites.length > 0 && rng.next() < BOT_TUNE.freeroamDropChance) {
     const drop = ctx.dropSites[rng.int(0, ctx.dropSites.length)];
     if (drop) {
       const [gx, gz] = pickClearBotSpot(world, drop.x, drop.z, BOT_TUNE.freeroamDropJitter, rng, BOT_TUNE.goalClearTries);
@@ -488,9 +491,10 @@ export function botThink(
         bot.goalZ = bot.alertZ;
       } else {
         bot.alertTimer = 0;
-        const arrive = hostile ? 9 : CITY_LOCAL_TUNE.peacefulArriveMetres;
-        if (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < arrive || world.isDeepWater(bot.goalX, bot.goalZ)) {
-          if (!hostile && bot.peacefulPause <= 0) {
+        const inRoad = !hostile && standsOnRoad(world, p.x, p.z);
+        const arrive = hostile ? 9 : inRoad ? BOT_TACTICS.strollStopMetres : CITY_LOCAL_TUNE.peacefulArriveMetres;
+        if ((hostile || bot.peacefulPause <= 0) && (M.hypot(bot.goalX - p.x, bot.goalZ - p.z) < arrive || world.isDeepWater(bot.goalX, bot.goalZ))) {
+          if (!hostile && !inRoad && bot.peacefulPause <= 0) {
             bot.peacefulPause = rng.range(CITY_LOCAL_TUNE.peacefulPauseMin, CITY_LOCAL_TUNE.peacefulPauseMax);
             p.gesture = rng.next() < CITY_LOCAL_TUNE.pauseGestureThreshold ? (rng.next() < 0.5 ? 'fold' : 'talk') : null;
           }
@@ -730,7 +734,7 @@ export function botThink(
     } else {
       const preDist = M.hypot(bot.goalX - p.x, bot.goalZ - p.z);
       if (doThink) {
-        if (preDist > BOT_TUNE.stuckCheckMinGoalDist && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {
+        if (preDist > (hostile ? BOT_TUNE.stuckCheckMinGoalDist : BOT_TACTICS.strollStopMetres) && M.hypot(p.x - bot.progressX, p.z - bot.progressZ) < BOT_TUNE.stuckMinMoveMetres) {
           bot.stuckTimer += BOT_TUNE.thinkInterval;
           if (bot.stuckTimer >= BOT_TUNE.stuckRepickSeconds) {
             bot.stuckTimer = 0;
@@ -748,7 +752,7 @@ export function botThink(
       const gx = bot.goalX - p.x;
       const gz = bot.goalZ - p.z;
       const goalDist = M.hypot(gx, gz);
-      if (goalDist > BOT_TUNE.goalStopMetres) {
+      if (goalDist > (hostile ? BOT_TUNE.goalStopMetres : BOT_TACTICS.strollStopMetres)) {
         yaw = M.atan2(gx, gz);
         p.gesture = null;
         b |= hostile ? (BTN.FWD | BTN.SPRINT) : BTN.FWD;

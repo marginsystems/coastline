@@ -13,15 +13,19 @@ import {
   createBotTacticalState,
   decideBotThrowable,
   noteBotDamaged,
+  pickStrollGoal,
   pickTacticalRetreatSpot,
   recordBotThrow,
   shouldBotRetreatToHeal,
+  standsOnRoad,
+  wayOffRoad,
   tickBotTacticalState,
   tuneWeaponRangeForArchetype,
   type BotThrowableDecisionInput,
 } from './bot-tactics.ts';
 import { M } from './dmath.ts';
-import { provokeBot } from './bots.ts';
+import { isClearBotSpot, provokeBot } from './bots.ts';
+import { collectCityLocalAnchors } from './city-locals.ts';
 import { createCoastlineSim } from './game.ts';
 import { placePlayerOnFoot } from './player.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -34,6 +38,8 @@ import {
   THROWABLE_DEFS,
   type ThrowableWorldQuery,
 } from './throwables.ts';
+import { overPanel, vehicleSurfaces } from './vehicle-surfaces.ts';
+import { createWorld } from './world.ts';
 
 function fixedRng(value: number): Rng {
   return {
@@ -586,4 +592,113 @@ test('sim integration lets Tactician bots deploy live EMP throwables against nea
   assert.equal(tactician.inv.throwables.emp, 1, 'bot EMP throw consumes one EMP from inventory');
   assert.ok(tactician.tactics.throwCooldown > 0, 'bot throw cooldown activates after throwing');
   assert.ok(sim.throwables.projectiles.some((p) => p.ownerId === tactician.id && p.kind === 'emp'));
+});
+
+test('pickStrollGoal only picks places off the road with nothing solid on the straight way there', () => {
+  const world = createWorld(), places = collectCityLocalAnchors(world, (x, z) => isClearBotSpot(world, x, z)), rng = createRng(3);
+  let found = 0;
+  for (const from of places) {
+    const goal = pickStrollGoal(world, from, places, rng);
+    if (!goal) continue;
+    found++;
+    const away = Math.hypot(goal.x - from.x, goal.z - from.z);
+    assert.equal(standsOnRoad(world, goal.x, goal.z), false, `${goal.x}, ${goal.z} is on a road`);
+    for (let along = 0; along <= away; along += 0.25) {
+      const x: number = from.x + (goal.x - from.x) * along / away, z: number = from.z + (goal.z - from.z) * along / away;
+      assert.equal(world.pushCircleOut(x, z, 0.35, 0.3, 1.8), null, `${x}, ${z} is in the way`);
+    }
+  }
+  assert.ok(found > places.length * 0.9, `${found} of ${places.length} found a place`);
+});
+
+test('pickStrollGoal goes as far as the way is open, and stays put when it is shut in', () => {
+  const world = createWorld(), all = collectCityLocalAnchors(world, (x, z) => isClearBotSpot(world, x, z)), from = all[0], open = 30;
+  assert.ok(from);
+  const places = all.filter((place) => Math.hypot(place.x - from.x, place.z - from.z) > open + BOT_TACTICS.strollJitterMetres * 2);
+  const shutBeyond = (metres: number) => ({
+    ...world, blockedAt: () => null,
+    pushCircleOut: (x: number, z: number) => Math.hypot(x - from.x, z - from.z) > metres ? { x: 1, z: 0, nx: 1, nz: 0, depth: 1 } : null,
+  });
+  for (const seed of [1, 5, 9, 14]) {
+    const goal = pickStrollGoal(shutBeyond(open), from, places, createRng(seed));
+    assert.ok(goal);
+    const away = Math.hypot(goal.x - from.x, goal.z - from.z);
+    assert.ok(away <= open && away >= BOT_TACTICS.strollShortMetres, String(away));
+    assert.equal(standsOnRoad(world, goal.x, goal.z), false);
+  }
+  assert.equal(pickStrollGoal(shutBeyond(1), from, places, createRng(5)), null);
+});
+
+test('wayOffRoad finds a kerb within reach from every street, at junctions too', () => {
+  const world = createWorld(), rng = createRng(5), stranded: string[] = [];
+  let asked = 0;
+  for (const { kind, samples } of world.malibu.roads) for (let i = 3; kind !== 'pier' && i < samples.length; i += 25) {
+    const from = samples[i];
+    assert.ok(from);
+    asked++;
+    const kerb = wayOffRoad(world, from, rng);
+    if (kerb) assert.equal(standsOnRoad(world, kerb.x, kerb.z), false);
+    else stranded.push(`${from.x.toFixed(0)}, ${from.z.toFixed(0)}`);
+  }
+  assert.ok(asked > 1000, String(asked));
+  assert.deepEqual(stranded, []);
+});
+
+test('pickStrollGoal and wayOffRoad go round built walls and stopped cars', () => {
+  const world = createWorld(), places = collectCityLocalAnchors(world, (x, z) => isClearBotSpot(world, x, z));
+  const street = world.malibu.roads.find(({ kind }) => kind === 'street'), middle = street?.samples[Math.floor(street.samples.length / 2)];
+  assert.ok(middle);
+  let picked = 0;
+  for (const from of [...places.slice(0, 12), middle]) {
+    const wall = { minX: from.x + 0.35, maxX: from.x + 0.65, minY: -1, maxY: 4, minZ: from.z - 400, maxZ: from.z + 400 };
+    const car = vehicleSurfaces([{ id: 9, kind: 'coupe', x: from.x + 2, y: world.groundAt(from.x, from.z), z: from.z, yaw: 0.3 }]);
+    const cases = [
+      { solids: [wall], hits: (x: number) => x > wall.minX - 0.349 },
+      { solids: car, hits: (x: number, z: number) => car.some((panel) => overPanel(panel, x, z, 0.25)) },
+    ];
+    for (const { solids, hits } of cases) for (const seed of [2, 7]) for (const goal of [pickStrollGoal(world, from, places, createRng(seed), solids), wayOffRoad(world, from, createRng(seed), solids)]) {
+      if (!goal) continue;
+      picked++;
+      const away = Math.hypot(goal.x - from.x, goal.z - from.z);
+      for (let along = 0.25; along <= away; along += 0.25) {
+        const x: number = from.x + (goal.x - from.x) * along / away, z: number = from.z + (goal.z - from.z) * along / away;
+        assert.equal(hits(x, z), false, `${x}, ${z} is in the way of ${from.x}, ${from.z}`);
+      }
+    }
+  }
+  assert.ok(picked > 50, String(picked));
+});
+
+test('wayOffRoad goes on along the road when no kerb can be reached, and gives up only when shut in', () => {
+  const world = createWorld(), street = world.malibu.roads.find(({ kind }) => kind === 'street'), from = street?.samples[Math.floor(street.samples.length / 2)];
+  assert.ok(from);
+  const shut = { x: 1, z: 0, nx: 1, nz: 0, depth: 1 };
+  const onward = wayOffRoad({ ...world, pushCircleOut: (x: number, z: number) => standsOnRoad(world, x, z) ? null : shut }, from, createRng(4));
+  assert.ok(onward);
+  assert.equal(standsOnRoad(world, onward.x, onward.z), true);
+  assert.ok(Math.hypot(onward.x - from.x, onward.z - from.z) >= BOT_TACTICS.strollShortMetres);
+  assert.equal(wayOffRoad({ ...world, pushCircleOut: (x: number, z: number) => Math.hypot(x - from.x, z - from.z) > 1 ? shut : null }, from, createRng(4)), null);
+});
+
+test('pickStrollGoal sets off past a pole someone touches, not into it', () => {
+  const world = createWorld(), places = collectCityLocalAnchors(world, (x, z) => isClearBotSpot(world, x, z));
+  let picked = 0;
+  for (const [turn, from] of places.slice(0, 40).entries()) {
+    const pole = { x: from.x + Math.sin(turn) * 0.36, z: from.z + Math.cos(turn) * 0.36 };
+    const goal = pickStrollGoal({
+      ...world,
+      pushCircleOut: (x: number, z: number, radius: number, bottom: number, height: number) => {
+        const hit = world.pushCircleOut(x, z, radius, bottom, height), depth = radius - Math.hypot(x - pole.x, z - pole.z);
+        return depth > (hit?.depth ?? 0) ? { x: 1, z: 0, nx: 1, nz: 0, depth } : hit;
+      },
+    }, from, places, createRng(turn));
+    if (!goal) continue;
+    picked++;
+    const away = Math.hypot(goal.x - from.x, goal.z - from.z);
+    for (let along = 0.02; along < 1; along += 0.02) {
+      const gap = Math.hypot(from.x + (goal.x - from.x) * along / away - pole.x, from.z + (goal.z - from.z) * along / away - pole.z);
+      assert.ok(gap > 0.34, `${gap} m from the pole at ${pole.x}, ${pole.z}`);
+    }
+  }
+  assert.ok(picked > 25, String(picked));
 });
