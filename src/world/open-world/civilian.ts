@@ -3,7 +3,7 @@ import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
 import { measureFor } from '../../character/motion-library.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
-import { modelLoader } from '../model-loader.ts';
+import { loadModel, PEOPLE_MODEL } from '../model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createEyelids } from '../../character/eyelids.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
@@ -25,7 +25,7 @@ import type { CitizenLook } from './citizen-looks.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
 const CAST = {
-  url: 'models/civilians.glb',
+  url: PEOPLE_MODEL,
   shirts: [0x5f91b5, 0xfff4df, 0xb33b45, 0x518f85, 0xb1c2e5, 0x464655, 0xecc477, 0x63686f],
   beach: [0xfbc27d, 0x59b9cb, 0xffeacf, 0x98d8c3, 0xe7867f],
   trousers: [0x9aacce, 0x837576, 0xf1dac0, 0x7496ad],
@@ -99,7 +99,7 @@ type Cast = ReturnType<typeof prepareCast>;
 let loading: Promise<Cast> | undefined;
 
 export function loadCast(): Promise<Cast> {
-  loading ??= Promise.all([loadCharacterAssets(), modelLoader().loadAsync(CAST.url).catch((error: unknown) => {
+  loading ??= Promise.all([loadCharacterAssets(), loadModel(CAST.url).catch((error: unknown) => {
     console.warn('Using the player model for civilians.', error);
     return null;
   })]).then(([assets, file]) => prepareCast(assets, file));

@@ -2,7 +2,7 @@ import { groundLift, groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
-import { whenBootSettled } from '../../boot-gate.ts';
+import { whenSceneryMayLoad } from '../../boot-gate.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { looseBox } from '../../../sim/world/loose-props.ts';
 import { FALLEN_LOGS, type FallenLog } from '../../../sim/world/fallen-logs.ts';
@@ -85,7 +85,7 @@ export function buildFallenLogs(world: World): { group: THREE.Group; overlays: T
       decals.boundingSphere = null;
     });
   });
-  void whenBootSettled().then(() => modelLoader().loadAsync(FALLEN_LOGS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(FALLEN_LOGS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
     const cells = sectors(logs, LOG_SECTOR.size);

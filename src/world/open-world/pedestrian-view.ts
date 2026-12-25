@@ -2,7 +2,7 @@ import { groundOffset } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { skinTone } from '../../character/appearance.ts';
 import { createCrowd, loadCast, shirtTint, trouserTint, type CivilianStyle } from './civilian.ts';
-import { whenBootSettled } from '../../boot-gate.ts';
+import { whenPeopleMayLoad } from '../../boot-gate.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -167,7 +167,7 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
   const far = make('Malibu distant pedestrians');
   let disposed = false;
   if (typeof document !== 'undefined') {
-    void whenBootSettled().then(() => (disposed ? null : loadCast())).then((cast) => {
+    void whenPeopleMayLoad().then(() => (disposed ? null : loadCast())).then((cast) => {
       if (!cast || disposed) return;
       crowd = createCrowd(cast, residents);
       if (!prepare) return;

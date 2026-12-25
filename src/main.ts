@@ -34,7 +34,7 @@ import { createReloadAudio } from './audio/reload-audio.ts';
 import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { loadDeferredPoliceFleet, primeSceneForCompile, resolveInitialBootVehicle, startBootAssets } from './boot-assets.ts';
-import { armBootGate } from './boot-gate.ts';
+import { armBootGate, awaitPeople } from './boot-gate.ts';
 import { createBootProgress } from './boot-progress.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createLazyDeathRecapSession } from './lazy-death-recap.ts';
@@ -79,6 +79,7 @@ import { createLazyWorldEventsSession } from './lazy-world-events.ts';
 import { createWorldSync } from './world-sync.ts';
 import { createHeroCarManager } from './world/hero-car-manager.ts';
 import { installQaBridge, type QaCameraOverride } from './qa-bridge.ts';
+import { fetchModelEarly, PEOPLE_MODEL } from './world/model-loader.ts';
 import { venueInfo } from './world/venue.ts';
 
 const CAMERA_RADIUS = 0.7;
@@ -393,6 +394,7 @@ async function boot(): Promise<void> {
 
   rigPool.getOrCreate(1);
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
+  awaitPeople(fetchModelEarly(PEOPLE_MODEL));
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);

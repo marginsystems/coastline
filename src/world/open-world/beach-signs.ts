@@ -2,7 +2,7 @@ import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
-import { whenBootSettled } from '../../boot-gate.ts';
+import { whenSceneryMayLoad } from '../../boot-gate.ts';
 import { BEACH_SIGNS, SIGN_FALL, beachSignPose, type BeachSign, type BeachSignFall } from '../../../sim/world/beach-signs.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -65,7 +65,7 @@ export function buildBeachSigns(world: World) {
   for (const { members } of byVariant) members.forEach((sign, index) => indices.set(sign, index));
   const moved = new Map<BeachSign, number>();
 
-  void whenBootSettled().then(() => modelLoader().loadAsync(SIGN_MODELS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(SIGN_MODELS.url)).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;

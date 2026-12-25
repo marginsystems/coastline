@@ -23,7 +23,7 @@ import { loadPalmParts } from './world/open-world/town-palms.ts';
 import { loadTownTreeAssets, type TownTreeAssets } from './world/open-world/town-trees.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
 import { prepareSurfaceScans } from './world/surfaces.ts';
-import { whenBootSettled } from './boot-gate.ts';
+import { whenSceneryMayLoad } from './boot-gate.ts';
 
 export const BOOT_ASSETS = {
   parkedCapacity: 32,
@@ -108,7 +108,7 @@ export function primeSceneForCompile(
 }
 
 export function loadDeferredPoliceFleet(stage: Stage, onReady: (fleet: FleetView) => void): void {
-  void whenBootSettled()
+  void whenSceneryMayLoad()
     .then(() => loadFleetView(BOOT_ASSETS.policeUrl, BOOT_ASSETS.copCapacity, { lightbar: true }))
     .then(async (fleet) => {
       receiveBuildingSun(fleet.group);
