@@ -210,6 +210,7 @@ export interface BotActor {
   stuckTimer: number;
   readonly tactics: BotTacticalState;
   readonly skill: number;
+  downSeconds?: number;
 }
 
 export interface TargetView {

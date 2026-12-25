@@ -1,7 +1,8 @@
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
-import { MOVE } from './player.ts';
+import { MOVE, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
+import { canSee } from './sight.ts';
 import { roadSample } from './world/roads.ts';
 import type { World } from './world.ts';
 
@@ -33,6 +34,13 @@ export const CITY_LOCAL_TUNE = {
   coreMaxZ: 580,
   parkRingMetres: 15,
   pauseGestureThreshold: 0.45,
+  lieSeconds: 8,
+  watchedLieSeconds: 30,
+  bodySeenMetres: 30,
+  respawnSeenMetres: 45,
+  spotsPerTry: 6,
+  behindShare: 0.3,
+  behindMetres: 6,
 } as const;
 
 export interface LocalAnchor {
@@ -256,6 +264,29 @@ export function pickRespawnSpot<T extends { readonly x: number; readonly z: numb
     }
   }
   return bestSpot;
+}
+
+type Watcher = Pick<PlayerState, 'x' | 'y' | 'z' | 'yaw' | 'mode'>;
+type SightWorld = Pick<World, 'groundAt' | 'shotRayDist'>;
+
+export function turnedAway(viewer: LocalAnchor & { readonly yaw: number }, at: LocalAnchor): boolean {
+  const dx = at.x - viewer.x, dz = at.z - viewer.z, gap = M.hypot(dx, dz);
+  return gap > CITY_LOCAL_TUNE.behindMetres && dx * M.sin(viewer.yaw) + dz * M.cos(viewer.yaw) < -gap * CITY_LOCAL_TUNE.behindShare;
+}
+
+export function canClearBody(world: SightWorld, body: LocalAnchor, downSeconds: number, watchers: readonly Watcher[]): boolean {
+  if (downSeconds < CITY_LOCAL_TUNE.lieSeconds) return false;
+  return watchers.every((w) => !canSee(world, w, body, { always: CITY_LOCAL_TUNE.bodySeenMetres })
+    || downSeconds >= CITY_LOCAL_TUNE.watchedLieSeconds && w.mode.kind === 'on-foot' && turnedAway(w, body));
+}
+
+export function hiddenSpots<T extends LocalAnchor>(world: SightWorld, spots: readonly T[], watchers: readonly Watcher[], start: number): T[] {
+  const hidden: T[] = [];
+  for (let i = 0; i < Math.min(CITY_LOCAL_TUNE.spotsPerTry, spots.length); i++) {
+    const spot = spots[(start + i) % spots.length];
+    if (spot && !watchers.some((w) => canSee(world, w, spot, { always: CITY_LOCAL_TUNE.respawnSeenMetres }))) hidden.push(spot);
+  }
+  return hidden;
 }
 
 const localAnchorCache = new WeakMap<World, readonly LocalAnchor[]>();

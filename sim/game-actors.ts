@@ -1,8 +1,9 @@
 import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
-import { botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, type BotActor, type TargetView } from './bots.ts';
+import { BOT_TUNE, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, type BotActor, type TargetView } from './bots.ts';
 import { BOUNTY_RULES, type BountyState } from './bounties.ts';
 import { BUILD_GRID, type BuildState } from './building.ts';
 import type { CarInput } from './car.ts';
+import { canClearBody, cityLocalAnchorsFor, hiddenSpots } from './city-locals.ts';
 import { DT, TICK_HZ } from './clock.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
@@ -28,7 +29,7 @@ export type GameMode = 'freeroam' | 'br';
 export const SIM_RULES = {
   cityBotCount: 24, brBotCount: 12, brGraceSeconds: 3, vehicleRamMinSpeed: 11,
   vehicleRamDamagePerSpeed: 3.4, brWinReward: 2500, witnessRange: 95, hornCooldownTicks: 40,
-  recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250, freeroamRespawnSeconds: 2.6,
+  recoilPitchRecovery: 7, recoilYawRecovery: 12, killReward: 150, chestReward: 100, supplyChestReward: 250, freeroamRespawnSeconds: 2.6, bodyCheckTicks: 12,
 } as const;
 
 export interface HumanActor {
@@ -218,8 +219,15 @@ export function stepSimBot(bot: BotActor, canFire: boolean, brStorm: boolean, ct
   const { world, humans, targets, targetViews, vehicles, builds, police, loot, zone, throwables, dropSites, rng, elimHandler, events } = ctx;
   if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, botDt);
   if (!bot.player.alive) {
-    if (!brStorm && ctx.tick % 480 === (bot.id * 37) % 480) {
-      const spot = pickBotRespawnSpot(ctx.map.playerSpawns, Array.from(humans.values(), (h) => h.player), bot.id + ctx.tick) ?? { x: 14, y: 0, z: 248, yaw: 0 };
+    if (brStorm) return;
+    bot.downSeconds = (bot.downSeconds ?? 0) + botDt;
+    if ((ctx.tick + bot.id) % SIM_RULES.bodyCheckTicks !== 0) return;
+    const watchers = Array.from(humans.values(), (h) => h.player);
+    if (canClearBody(world, bot.player, bot.downSeconds, watchers)) {
+      const anchors = cityLocalAnchorsFor(world, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift);
+      const spot = pickBotRespawnSpot(hiddenSpots(world, anchors, watchers, rng.int(0, anchors.length)), watchers, 0);
+      if (!spot) return;
+      bot.downSeconds = 0;
       bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
       bot.alertTimer = 0; bot.provokedTimer = 0; bot.peacefulPause = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
       bot.tactics.throwCooldown = 0; bot.tactics.lastDamagedAge = BOT_TACTICS.initialDamagedAge; clearBotRetreat(bot.tactics);

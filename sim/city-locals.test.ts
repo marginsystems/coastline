@@ -8,7 +8,11 @@ import {
   isClearBotSpot,
   provokeBot,
 } from './bots.ts';
-import { collectCityLocalAnchors } from './city-locals.ts';
+import {
+  collectCityLocalAnchors,
+  canClearBody,
+  turnedAway,
+} from './city-locals.ts';
 import { createCoastlineSim, SIM_RULES } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { placePlayerOnFoot } from './player.ts';
@@ -119,4 +123,29 @@ test('provokeBot arms a single local immediately and Battle Royale bots fire wit
 
   provokeBot(bot, 0, 230);
   assert.ok(bot.provokedTimer >= CITY_LOCAL_TUNE.provokedDurationSeconds);
+});
+
+test('a player has turned away only from things well behind them', () => {
+  const north = { x: 0, z: 0, yaw: 0 };
+  assert.equal(turnedAway(north, { x: 0, z: -20 }), true);
+  assert.equal(turnedAway(north, { x: 0, z: 20 }), false);
+  assert.equal(turnedAway(north, { x: 20, z: 0 }), false, 'the side of the screen still shows it');
+  assert.equal(turnedAway(north, { x: 0, z: -4 }), false, 'the camera behind the player still shows it');
+});
+
+test('a body may go after eight unseen seconds, or after thirty once the player on foot has turned their back', () => {
+  const open = { groundAt: () => 0, shotRayDist: (_o: unknown, _d: unknown, reach: number) => reach };
+  const walled = { groundAt: () => 0, shotRayDist: () => 2 };
+  const body = { x: 0, z: 60 };
+  const facing = { x: 0, y: 0, z: 0, yaw: 0, mode: { kind: 'on-foot' } } as const;
+  const away = { ...facing, yaw: Math.PI };
+  const seated = { ...away, mode: { kind: 'driving', vehicleId: 1 } } as const;
+  assert.equal(canClearBody(walled, body, 7.9, [facing]), false);
+  assert.equal(canClearBody(walled, body, 8, [facing]), true);
+  assert.equal(canClearBody(walled, { x: 0, z: 20 }, 60, [facing]), false, 'a wall next to the player does not hide a near body from the camera');
+  assert.equal(canClearBody(open, body, 600, [facing]), false);
+  assert.equal(canClearBody(open, body, 29, [away]), false);
+  assert.equal(canClearBody(open, body, 30, [away]), true);
+  assert.equal(canClearBody(open, body, 30, [seated]), false, 'the camera of a driver can look anywhere');
+  assert.equal(canClearBody(open, body, 30, [away, facing]), false, 'every player counts');
 });
