@@ -53,6 +53,7 @@ export const BUILDINGS = {
   balconyDoor: [0x323732, 0x444b49],
   balconyDoorHeight: 2.08,
   balconyShare: 0.26,
+  signRoom: 0.62,
   railHeight: 1.04,
   warehouseRoof: 2.5,
   cafeRoof: [1.38, 0.43, 0.58],
@@ -131,6 +132,7 @@ export function isWallBackedPane(piece: Piece, block: Block): boolean {
 export function facade(
   out: Piece[], near: Piece[], windowParts: Map<Piece, Piece>, vitrineGlass: VitrineGlassRegistry, world: World, block: Block, frontage: ReturnType<typeof buildingFrontage>,
   side: ReturnType<typeof buildingFaces>[number], quarter: number, wallTint: number, units: readonly ShopUnit[] | null,
+  signs: readonly number[] = [],
 ): void {
   const { x, z, form, height: appliedHeight } = frontage;
   const { face, span, depth, yaw, entryWidth } = side;
@@ -333,7 +335,8 @@ export function facade(
         if (ribbon) add('glass', u, ribbon.y, ribbon.outset, ribbon.size, ribbon.tint);
         continue;
       }
-      const balcony = front && floor > 0 && (kind === 'house' || kind === 'shop' || (kind === 'tower' && floor <= 2))
+      const signed = signs.some((at) => Math.abs(at - u) < w / 2 + BUILDINGS.signRoom);
+      const balcony = front && !signed && floor > 0 && (kind === 'house' || kind === 'shop' || (kind === 'tower' && floor <= 2))
         && (column + Math.floor(tone * 7)) % 3 !== 0;
       const resident = balcony && (kind === 'house' || kind === 'shop') && floor === 1 && w > 2.15
         && occupancy < BUILDINGS.balconyShare;
@@ -350,7 +353,7 @@ export function facade(
         add(warm ? 'lit' : 'glass', u, y, 0.065, [w, h, 0.08], paneTint ?? BUILDINGS.windowDark);
         pane = out.at(-1);
       }
-      if (!balcony && floor > 0 && (kind === 'tower' || kind === 'office')) {
+      if (!balcony && !signed && floor > 0 && (kind === 'tower' || kind === 'office')) {
         solarShade(add, addNear, tone, bay, column, u, y, w, h, appliedHeight);
       }
       const surround = resident || retail ? [] : windowSurround(character, w, h);

@@ -1,11 +1,13 @@
 import { RELIEF_GLSL, RELIEF_UNIFORM } from '../../render/relief.ts';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceToWorld, SHOPFRONT, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { SHOP_TYPES, type ShopType } from '../../../sim/world/shop-catalog.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { TOWN } from '../../../sim/world/town.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { rigidFixture } from './instance-views.ts';
 import { lampPoolMaterial } from '../coast/lamps.ts';
 import { awningFrameShape, SHOP_AWNING } from './shop-awnings.ts';
 import { SHOP_SIGN } from './shop-signs.ts';
@@ -13,7 +15,9 @@ import { SHOP_SIGN } from './shop-signs.ts';
 export const NEON_STREET = {
   tones: [[1, 0.12, 0.46], [0.08, 0.86, 1], [0.6, 0.2, 1], [1, 0.46, 0.08], [0.12, 1, 0.62]],
   tube: { inset: 0.24, margin: 1.1, height: 2.6, outset: 0.43, lift: 0.07, core: 0.028, halo: 0.2, gain: 5.2, haloGain: 0.7 },
-  blade: { share: 5, lit: 5, width: 0.98, letter: 0.74, cap: 0.46, outset: 0.86, rise: 1.5, roofClear: 0.8, gain: 3.6 },
+  blade: { share: 5, lit: 5, width: 0.98, letter: 0.74, cap: 0.46, outset: 0.99, rise: 1.5, roofClear: 0.8, gain: 3.6, apart: 3, corner: 0.36 },
+  cabinet: { depth: 0.22, roughness: 0.46, metalness: 0.12, seam: 0.74, streak: 0.16, enamel: [0x17343f, 0x54191f, 0x1c3a2a, 0x26272d, 0x5c3416, 0x2b2347], glass: 0xe9e2d0 },
+  arm: { at: 0.36, thickness: 0.07, plate: [0.2, 0.3, 0.04], colour: 0x3b3f42 },
   pool: { along: 1.6, minimum: 8, across: 16, outset: 5.2, gain: 2.0 },
   atlas: { columns: 8, cell: 128, letter: 92, cap: 56, font: 78, stroke: 7 },
   air: { haze: 0.0028, shareOfFog: 0.82 },
@@ -39,6 +43,7 @@ export function neonTone(unit: Pick<ShopUnit, 'id' | 'type'>): Tone {
 
 export interface NeonBlade {
   readonly unit: ShopUnit;
+  readonly along: number;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -50,17 +55,30 @@ export function fasciaTop(unit: ShopUnit): number {
   return awningFrameShape(unit).mount + SHOP_SIGN.fasciaHeight + SHOPFRONT.fasciaGap - SHOPFRONT.awningMount - SHOP_AWNING.clearance;
 }
 
+function bladeAlong(unit: ShopUnit, side: number): number {
+  const limit = unit.face.span / 2 - NEON_STREET.blade.corner;
+  return Math.max(-limit, Math.min(limit, unit.u + side * (unit.width / 2 + SHOPFRONT.unitMargin)));
+}
+
 export function planNeonBlades(units: readonly ShopUnit[]): NeonBlade[] {
   const { blade } = NEON_STREET;
-  return units.flatMap((unit) => {
-    if (unit.id % blade.share >= blade.lit) return [];
+  const hung = new Map<ShopUnit, NeonBlade>();
+  const hang = (unit: ShopUnit, sides: readonly number[]): void => {
+    if (unit.id % blade.share >= blade.lit) return;
     const height = NEON_WORDS[unit.type].length * blade.letter + blade.cap;
     const bottom = fasciaTop(unit) + blade.rise;
-    if (bottom + height > unit.face.block.height - blade.roofClear) return [];
-    const side = unit.blade === 0 ? 1 : -unit.blade;
-    const spot = faceToWorld(unit.face, unit.u + side * (unit.width / 2 - SHOPFRONT.pierClearance), blade.outset);
-    return [{ unit, x: spot.x, y: bottom + height / 2, z: spot.z, yaw: unit.face.yaw + Math.PI / 2, height }];
-  });
+    if (bottom + height > unit.face.block.height - blade.roofClear) return;
+    for (const side of sides) {
+      const along = bladeAlong(unit, side);
+      const { x, z } = faceToWorld(unit.face, along, blade.outset);
+      if ([...hung.values()].some((other) => Math.hypot(other.x - x, other.z - z) < blade.apart)) continue;
+      hung.set(unit, { unit, along, x, y: bottom + height / 2, z, yaw: unit.face.yaw + Math.PI / 2, height });
+      return;
+    }
+  };
+  for (const unit of units) if (unit.blade !== 0) hang(unit, [-unit.blade, unit.blade]);
+  for (const unit of units) if (unit.blade === 0) hang(unit, [1, -1]);
+  return units.flatMap((unit) => hung.get(unit) ?? []);
 }
 
 function bladeAtlas(): THREE.CanvasTexture {
@@ -130,38 +148,56 @@ void main(){
   });
 }
 
-function bladeMaterial(map: THREE.Texture): THREE.ShaderMaterial {
-  const { columns } = NEON_STREET.atlas;
+function cabinetMaterial(map: THREE.Texture, night: THREE.IUniform<number>, air: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+  const { cabinet, blade, atlas: { columns } } = NEON_STREET;
   const rows = Math.ceil(SHOP_TYPES.length / columns);
-  return new THREE.ShaderMaterial({
-    uniforms: { uRelief: RELIEF_UNIFORM, uNight: { value: 0 }, uAir: { value: NEON_STREET.air.haze }, uWords: { value: map } },
-    vertexShader: `${RELIEF_GLSL}attribute vec2 aWord; varying vec2 vAt; varying vec2 vWord; varying vec3 vTone; varying float vMetres;
-void main(){
-  vAt = uv;
-  vWord = aWord;
-  vTone = instanceColor;
-  vec4 view = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
-  view.xyz += viewMatrix[1].xyz * reliefLift((modelMatrix * instanceMatrix * vec4(position, 1.0)).xz);
-  vMetres = -view.z;
-  gl_Position = projectionMatrix * view;
-}`,
-    fragmentShader: `uniform float uNight; uniform sampler2D uWords; varying vec2 vAt; varying vec2 vWord; varying vec3 vTone; varying float vMetres;
+  const glass = new THREE.Color(cabinet.glass);
+  const material = new THREE.MeshStandardMaterial({ roughness: cabinet.roughness, metalness: cabinet.metalness });
+  material.customProgramCacheKey = () => 'malibu-neon-cabinet';
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uNeonNight: night, uAir: air, uWords: { value: map } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aWord; attribute vec3 aTone; attribute float aFace; varying vec3 vPane; varying vec2 vWord; varying vec3 vTone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPane = vec3(uv, aFace); vWord = aWord; vTone = aTone;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uNeonNight; uniform sampler2D uWords; varying vec3 vPane; varying vec2 vWord; varying vec3 vTone;
 ${FADE_GLSL}
-void main(){
-  float across = gl_FrontFacing ? vAt.x : 1.0 - vAt.x;
+vec2 neonCell(){
   vec2 cell = vec2(mod(vWord.x, ${columns.toFixed(1)}), floor(vWord.x / ${columns.toFixed(1)}));
-  vec2 at = (cell + vec2(across, (1.0 - vAt.y) * vWord.y)) / vec2(${columns.toFixed(1)}, ${rows.toFixed(1)});
-  vec4 ink = texture2D(uWords, at);
-  vec4 bloom = textureLod(uWords, at, 4.0);
-  vec3 frame = vTone.gbr * 0.55 + vTone * 0.45;
-  vec3 light = mix(vTone, vec3(1.0), 0.1) * ink.r * ${NEON_STREET.blade.gain.toFixed(2)} + frame * ink.g * ${(NEON_STREET.blade.gain * 0.7).toFixed(2)};
-  light += vTone * bloom.r * 0.75 + frame * bloom.g * 0.28 + vec3(0.012, 0.011, 0.02);
-  gl_FragColor = vec4(light * neonAir(vMetres), uNight);
-}`,
-    side: THREE.DoubleSide,
-    transparent: true,
-    fog: false,
-  });
+  return (cell + vec2(vPane.x, (1.0 - vPane.y) * vWord.y)) / vec2(${columns.toFixed(1)}, ${rows.toFixed(1)});
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float neonFace = step(0.5, vPane.z);
+  vec4 neonInk = texture2D(uWords, neonCell()) * neonFace;
+  float neonTube = clamp(neonInk.r + neonInk.g, 0.0, 1.0);
+  vec2 neonRim = min(vPane.xy, 1.0 - vPane.xy) * vec2(1.0, vWord.y * ${(CELL_HEIGHT / NEON_STREET.atlas.cell).toFixed(2)});
+  float neonSeam = neonFace * (1.0 - smoothstep(0.018, 0.034, min(neonRim.x, neonRim.y)));
+  float neonWash = ${cabinet.streak.toFixed(2)} * smoothstep(0.35, 1.0, vPane.y) * (0.5 + 0.5 * sin(vPane.x * 41.0 + vWord.x * 7.0) * sin(vPane.x * 17.0));
+  diffuseColor.rgb *= mix(1.0, ${cabinet.seam.toFixed(2)}, neonSeam) * (1.0 - neonWash);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${glass.r.toFixed(3)}, ${glass.g.toFixed(3)}, ${glass.b.toFixed(3)}), neonTube);`)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+  vec4 neonBloom = textureLod(uWords, neonCell(), 4.0) * neonFace;
+  vec3 neonFrame = vTone.gbr * 0.55 + vTone * 0.45;
+  vec3 neonLight = mix(vTone, vec3(1.0), 0.1) * neonInk.r * ${blade.gain.toFixed(2)} + neonFrame * neonInk.g * ${(blade.gain * 0.7).toFixed(2)};
+  neonLight += vTone * neonBloom.r * 0.75 + neonFrame * neonBloom.g * 0.28;
+  gl_FragColor.rgb += neonLight * uNeonNight * neonAir(vViewPosition.z);`);
+  };
+  return material;
+}
+
+function cabinetGeometry(): THREE.BoxGeometry {
+  const box = new THREE.BoxGeometry(1, 1, 1), normals = box.getAttribute('normal');
+  box.setAttribute('aFace', new THREE.Float32BufferAttribute(Array.from({ length: normals.count }, (_, i) => Math.abs(normals.getZ(i))), 1));
+  return box;
+}
+
+function armGeometry(reach: number): THREE.BufferGeometry {
+  const { thickness, plate: [width, height, depth] } = NEON_STREET.arm;
+  return mergeGeometries([
+    new THREE.BoxGeometry(thickness, thickness, reach).translate(0, 0, reach / 2),
+    new THREE.BoxGeometry(width, height, depth).translate(0, 0, depth / 2),
+  ]);
 }
 
 export interface NeonStreet {
@@ -172,7 +208,7 @@ export interface NeonStreet {
 }
 
 export function buildNeonStreet(units: readonly ShopUnit[]): NeonStreet {
-  const { tube, pool, atlas } = NEON_STREET;
+  const { tube, pool, atlas, blade, cabinet, arm } = NEON_STREET;
   const group = new THREE.Group();
   group.name = 'Malibu neon street';
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), place = new THREE.Vector3(), size = new THREE.Vector3();
@@ -200,20 +236,38 @@ export function buildNeonStreet(units: readonly ShopUnit[]): NeonStreet {
   pools.name = 'Malibu neon spill';
 
   const plan = planNeonBlades(units);
-  const words = new Float32Array(plan.length * 2);
-  const bladePlane = new THREE.PlaneGeometry(1, 1);
+  const words = new Float32Array(plan.length * 2), tones = new Float32Array(plan.length * 3);
+  const box = cabinetGeometry();
   const map = bladeAtlas();
-  const blades = new THREE.InstancedMesh(bladePlane, bladeMaterial(map), plan.length);
-  plan.forEach((blade, index) => {
-    const letters = NEON_WORDS[blade.unit.type].length;
-    words.set([SHOP_TYPES.indexOf(blade.unit.type), (letters * atlas.letter + atlas.cap) / CELL_HEIGHT], index * 2);
-    turn.setFromAxisAngle(up, blade.yaw);
-    blades.setMatrixAt(index, matrix.compose(place.set(blade.x, blade.y, blade.z), turn, size.set(NEON_STREET.blade.width, blade.height, 1)));
-    blades.setColorAt(index, tint.setRGB(...neonTone(blade.unit)));
+  const night: THREE.IUniform<number> = { value: 0 }, air: THREE.IUniform<number> = { value: NEON_STREET.air.haze };
+  const cabinets = new THREE.InstancedMesh(box, cabinetMaterial(map, night, air), plan.length);
+  cabinets.name = 'Malibu neon cabinets';
+  const reach = blade.outset - blade.width / 2 + arm.thickness;
+  const steel = new THREE.MeshStandardMaterial({ color: arm.colour, roughness: 0.62, metalness: 0.5 });
+  const arms = new THREE.InstancedMesh(armGeometry(reach), steel, plan.length * 2);
+  arms.name = 'Malibu neon sign arms';
+  plan.forEach((sign, index) => {
+    const letters = NEON_WORDS[sign.unit.type].length;
+    words.set([SHOP_TYPES.indexOf(sign.unit.type), (letters * atlas.letter + atlas.cap) / CELL_HEIGHT], index * 2);
+    tones.set(neonTone(sign.unit), index * 3);
+    turn.setFromAxisAngle(up, sign.yaw);
+    cabinets.setMatrixAt(index, matrix.compose(place.set(sign.x, sign.y, sign.z), turn, size.set(blade.width, sign.height, cabinet.depth)));
+    cabinets.setColorAt(index, tint.setHex(cabinet.enamel[sign.unit.id % cabinet.enamel.length] ?? cabinet.enamel[0]));
+    const wall = faceToWorld(sign.unit.face, sign.along, 0);
+    turn.setFromAxisAngle(up, sign.unit.face.yaw);
+    for (const [end, side] of [-1, 1].entries()) {
+      arms.setMatrixAt(index * 2 + end, matrix.compose(place.set(wall.x, sign.y + side * sign.height * arm.at, wall.z), turn, size.set(1, 1, 1)));
+    }
   });
-  bladePlane.setAttribute('aWord', new THREE.InstancedBufferAttribute(words, 2));
+  box.setAttribute('aWord', new THREE.InstancedBufferAttribute(words, 2));
+  box.setAttribute('aTone', new THREE.InstancedBufferAttribute(tones, 3));
+  cabinets.frustumCulled = false;
+  for (const solid of [cabinets, rigidFixture(arms)]) {
+    solid.castShadow = solid.receiveShadow = true;
+    group.add(solid);
+  }
 
-  const meshes = [tubes, blades, pools];
+  const meshes = [tubes, pools];
   for (const mesh of meshes) {
     mesh.frustumCulled = false;
     mesh.visible = false;
@@ -225,17 +279,17 @@ export function buildNeonStreet(units: readonly ShopUnit[]): NeonStreet {
     setNight(amount, fogDensity) {
       const glow = smoothstep(...NEON_STREET.fade, amount);
       for (const mesh of meshes) mesh.visible = glow > NEON_STREET.visibleFrom;
-      for (const material of [tubes.material, blades.material]) {
-        const { uNight, uAir } = material.uniforms;
-        if (uNight) uNight.value = glow;
-        if (uAir) uAir.value = neonAirDensity(fogDensity);
-      }
+      const { uNight, uAir } = tubes.material.uniforms;
+      if (uNight) uNight.value = glow;
+      if (uAir) uAir.value = neonAirDensity(fogDensity);
+      night.value = glow;
+      air.value = neonAirDensity(fogDensity);
       const spill = pools.material.uniforms.uGain;
       if (spill) spill.value = pool.gain * glow;
     },
     dispose() {
       map.dispose();
-      for (const mesh of meshes) {
+      for (const mesh of [...meshes, cabinets, arms]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
         mesh.dispose();

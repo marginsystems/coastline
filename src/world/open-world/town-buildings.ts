@@ -28,6 +28,7 @@ import { signGlow } from './shop-signs.ts';
 import { pavingMaterial, shopApronSlab } from './shop-paving.ts';
 import { SHOP_INTERIOR, shopInteriorMaterial } from './shop-interiors.ts';
 import { buildShopStreet } from './shop-street.ts';
+import { planNeonBlades } from './neon-street.ts';
 import { SHOPFRONT, planShopStreet, type ShopUnit } from '../../../sim/world/shopfronts.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
@@ -70,6 +71,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
   const vitrineGlass = createVitrineGlassRegistry(world);
   const towerLayout = planTownTowers(world);
   const shops = planShopStreet(world);
+  const neonSigns = planNeonBlades(shops.units);
   const shopStreet = buildShopStreet(world);
   group.add(shopStreet.group);
   const interior = shopInteriorMaterial();
@@ -137,7 +139,8 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const pieces: Piece[] = [...(rooms?.front ?? [])], near: Piece[] = [...(rooms?.interior ?? [])];
     for (const [quarter, side] of buildingFaces(frontage).entries()) {
       const units = world.standaloneInteriors.has(block) ? null : (shops.faces.get(block)?.get(quarter) ?? null);
-      facade(pieces, near, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units);
+      const signs = neonSigns.filter(({ unit }) => unit.face.block === block && unit.face.quarter === quarter).map(({ along }) => along);
+      facade(pieces, near, windowParts, vitrineGlass, world, block, frontage, side, quarter, tint, units, signs);
       const apron = shops.aprons.get(block)?.get(quarter);
       if (apron) shell.paving.push(shopApronSlab(apron, BUILDINGS.apronTint));
     }
