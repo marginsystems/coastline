@@ -32,7 +32,7 @@ test('a citizen looks the same on foot, at the wheel and after losing the car', 
   const { offers, collect } = setup();
   const evicted = [{
     id: 3, seed: registry.citizens[3]?.seed ?? 0, x: 1, z: 1, yaw: 0, stride: 0, age: 0, walking: false, panicSeconds: 0, panicDirX: 0, panicDirZ: 0,
-    sidewalkX: 0, sidewalkZ: 0, sidewalkTx: 0, sidewalkTz: 1, reachedSidewalk: false,
+    sidewalkX: 0, sidewalkZ: 0, sidewalkTx: 0, sidewalkTz: 1, reachedSidewalk: false, stalledSeconds: 0,
   }];
   const [walker, driver, loser] = collect([citizen(3), citizen(3, { inVehicle: true, phase: 'driving-home' })], evicted);
   assert.ok(walker && driver && loser);

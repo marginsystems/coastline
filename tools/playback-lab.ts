@@ -14,7 +14,7 @@ import { cityRecording } from './playback-city.ts';
 
 const world = buildWorld(MALIBU);
 const registry = buildCitizenWorld(world);
-const config = { kerbSide: -1.65, stepBack: -0.35, pauseSeconds: 0.7, walkSpeed: 1.38, walkSeconds: 14, lifetimeSeconds: 24 };
+const config = { kerbSide: -1.65, stepBack: -0.35, pauseSeconds: 0.7, walkSpeed: 1.38, legMetres: 6, stalledSeconds: 3, lifetimeSeconds: 24, drawnMetres: 165, mostDrivers: 16 };
 const percentile = (x: number[]) => +(x.sort((a, b) => a - b)[Math.floor(x.length * 0.95)] ?? NaN).toFixed(4);
 function replay(trace: Recording, mode: 'legacy' | 'full' | 'sparse') {
   const city = createWorldPlayback(), stream = createCityStream();

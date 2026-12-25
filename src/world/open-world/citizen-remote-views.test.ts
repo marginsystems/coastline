@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCitizenWorld } from '../../../sim/world/citizens.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
-import { buildWorld } from '../../../sim/world/world.ts';
+import { nearestSidewalkPoint } from '../../../sim/world/citizen-walk-nav.ts';
+import { buildWorld, pushOutOfBlocks } from '../../../sim/world/world.ts';
 import {
   applyRemoteCitizenVehicleImpulse,
+  spawnEvictedCitizenDriver,
   stepEvictedCitizenDrivers,
   stepRemoteCitizenRenders,
   upsertRemoteCitizenRender,
@@ -23,8 +25,11 @@ const evCfg: EvictedDriverConfig = {
   stepBack: -0.35,
   pauseSeconds: 0.7,
   walkSpeed: 1.38,
-  walkSeconds: 14,
+  legMetres: 6,
+  stalledSeconds: 3,
   lifetimeSeconds: 24,
+  drawnMetres: 165,
+  mostDrivers: 16,
 };
 
 test('upsertRemoteCitizenRender spawns evicted driver on wreck and expires stale remote entries', () => {
@@ -211,5 +216,87 @@ test('similar stale speeds cannot release grace and a second hit rebases the ret
     stepRemoteCitizenRenders(remotes, ids, 3, f / 18, 1 / 18, undefined, view);
     assert.ok(a.z >= start - 0.05 && b.z - a.z >= 4.918 && c.z - b.z >= 4.918);
     for (const id of ids) snapshot(id, f / 18);
+  }
+});
+
+const WALK = { tick: 1 / 30, seconds: 110, settle: 12 } as const;
+
+function driversOnFoot(spots: readonly { readonly x: number; readonly z: number }[]) {
+  const drivers = new Map<number, EvictedCitizenDriver>();
+  spots.forEach(({ x, z }, id) => spawnEvictedCitizenDriver(drivers, registry, evCfg, id, x, z, 0, world));
+  return drivers;
+}
+
+test('a driver who lost the car walks on along the pavement for as long as somebody can see them', () => {
+  for (const road of world.roads.slice(0, 6)) {
+    const start = road.samples[Math.floor(road.samples.length / 3)];
+    assert.ok(start);
+    const drivers = driversOnFoot([start]);
+    const first = drivers.get(0);
+    assert.ok(first);
+    let walked = 0, x = first.x, z = first.z;
+    for (let i = 0; i < WALK.seconds / WALK.tick; i++) {
+      stepEvictedCitizenDrivers(drivers, evCfg, WALK.tick, world, [], [], start);
+      const driver = drivers.get(0);
+      assert.ok(driver, `gone from ${road.id} after ${(i * WALK.tick).toFixed(1)} s in plain view`);
+      walked += Math.hypot(driver.x - x, driver.z - z);
+      ({ x, z } = driver);
+      if (i * WALK.tick < WALK.settle) continue;
+      assert.equal(pushOutOfBlocks(world, x, z, 0, 0, 1.8), null, 'they never walk through a wall');
+      const pavement = nearestSidewalkPoint(world, x, z);
+      assert.ok(Math.hypot(pavement.x - x, pavement.z - z) < 7, `off the pavement of ${road.id} at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    }
+    assert.ok(walked > WALK.seconds, `walked only ${walked.toFixed(0)} m along ${road.id}`);
+  }
+});
+
+test('a driver on foot goes only when too far away to be drawn, and not at once', () => {
+  const start = { x: 10, z: 20 };
+  const drivers = driversOnFoot([start]);
+  const far = { x: start.x + evCfg.drawnMetres + 60, z: start.z };
+  const walk = (seconds: number, observer: { readonly x: number; readonly z: number }) => {
+    for (let i = 0; i < seconds / WALK.tick; i++) stepEvictedCitizenDrivers(drivers, evCfg, WALK.tick, world, [], [], observer);
+  };
+  walk(evCfg.lifetimeSeconds - 2, far);
+  assert.equal(drivers.size, 1, 'a wreck you drive up to still has its driver');
+  walk(20, start);
+  assert.equal(drivers.size, 1);
+  walk(1, far);
+  assert.equal(drivers.size, 0);
+});
+
+test('only so many drivers walk about, and the farthest one goes first', () => {
+  const spots = Array.from({ length: evCfg.mostDrivers + 3 }, (_, i) => ({ x: 10 + ((i * 7) % 19) * 6, z: 20 }));
+  const drivers = driversOnFoot(spots);
+  const observer = { x: 10, z: 20 };
+  const nearest = [...drivers.values()].sort((a, b) => Math.hypot(a.x - observer.x, a.z - observer.z) - Math.hypot(b.x - observer.x, b.z - observer.z))
+    .slice(0, evCfg.mostDrivers).map((d) => d.id).sort((a, b) => a - b);
+  stepEvictedCitizenDrivers(drivers, evCfg, WALK.tick, world, [], [], observer);
+  assert.deepEqual([...drivers.keys()].sort((a, b) => a - b), nearest);
+});
+
+test('at the limit somebody behind a building goes before somebody in plain view further away', () => {
+  const observer = { x: 400, z: -20 }, behindBuilding = { x: 442, z: 12 }, downTheRoad = { x: 400, z: -100 };
+  const drivers = new Map<number, EvictedCitizenDriver>();
+  [behindBuilding, downTheRoad].forEach(({ x, z }, id) => spawnEvictedCitizenDriver(drivers, registry, evCfg, id, x, z, 0, world, true));
+  stepEvictedCitizenDrivers(drivers, { ...evCfg, mostDrivers: 1 }, WALK.tick, world, [], [], observer);
+  assert.deepEqual([...drivers.keys()], [1]);
+});
+
+test('a driver on foot never paces on the spot, neither behind the rail of the pier nor at a street corner', () => {
+  for (const { place, start } of [{ place: 'pier', start: { x: 698, z: 588 } }, { place: 'corner', start: { x: -594, z: 527 } }]) {
+    const drivers = new Map<number, EvictedCitizenDriver>();
+    spawnEvictedCitizenDriver(drivers, registry, evCfg, 0, start.x, start.z, 0, world, true);
+    const xs: number[] = [], zs: number[] = [];
+    for (let i = 0; i < 60 / WALK.tick; i++) {
+      stepEvictedCitizenDrivers(drivers, evCfg, WALK.tick, world, [], [], start);
+      const driver = drivers.get(0);
+      assert.ok(driver);
+      if (i * WALK.tick < 30) continue;
+      xs.push(driver.x);
+      zs.push(driver.z);
+    }
+    const roamed = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+    assert.ok(roamed > 12, `stayed within ${roamed.toFixed(1)} m at the ${place}`);
   }
 });

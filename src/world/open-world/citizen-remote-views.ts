@@ -6,7 +6,7 @@ import {
   type RemoteInterpSample,
   type RemoteInterpTrack,
 } from '../../../net/remote-interp.ts';
-import { clamp } from '../../../sim/math.ts';
+import { clamp, lerp } from '../../../sim/math.ts';
 import {
   CITIZEN_DRIVE, applyCitizenImpulseToBody, pushVehicleFromWorldBlocks,
   reconcilePredictiveCitizenVehicle,
@@ -30,6 +30,16 @@ import {
   type WalkerVehicleObstacle,
 } from '../../../sim/world/citizen-walk-nav.ts';
 import { pushOutOfBlocks, shoreAt, type World } from '../../../sim/world/world.ts';
+
+const DRIVER_SIGHT = { stepMetres: 2, wallMetres: 2.6 } as const;
+const DRIVER_WALK = {
+  arriveMetres: 0.65,
+  headwayShare: 0.5,
+  sameRoad: 0.7,
+  onward: [{ ahead: 1, aside: 0 }, { ahead: 0, aside: 1 }, { ahead: 0, aside: -1 }, { ahead: -1, aside: 0 }],
+  blocked: [{ ahead: 0, aside: 1 }, { ahead: 0, aside: -1 }, { ahead: -1, aside: 0 }],
+} as const;
+interface QuarterTurn { readonly ahead: number; readonly aside: number }
 
 export interface RemoteCitizenRender {
   handoff?: ContactReturn;
@@ -91,6 +101,7 @@ export interface EvictedCitizenDriver {
   sidewalkTx: number;
   sidewalkTz: number;
   reachedSidewalk: boolean;
+  stalledSeconds: number;
   turn?: TurnState;
 }
 
@@ -99,8 +110,11 @@ export interface EvictedDriverConfig {
   readonly stepBack: number;
   readonly pauseSeconds: number;
   readonly walkSpeed: number;
-  readonly walkSeconds: number;
+  readonly legMetres: number;
+  readonly stalledSeconds: number;
   readonly lifetimeSeconds: number;
+  readonly drawnMetres: number;
+  readonly mostDrivers: number;
 }
 
 function makePredictiveState(snap: DecodedCitizenSnap, speed: number): PredictiveVehicleState {
@@ -162,7 +176,65 @@ export function spawnEvictedCitizenDriver(
     sidewalkTx: side.tx * walkSign,
     sidewalkTz: side.tz * walkSign,
     reachedSidewalk: false,
+    stalledSeconds: 0,
   });
+}
+
+function aimAlongPavement(ev: EvictedCitizenDriver, metres: number, turns: readonly QuarterTurn[], world?: World): void {
+  const { x, z, sidewalkTx, sidewalkTz } = ev;
+  ev.sidewalkX = x + sidewalkTx * metres;
+  ev.sidewalkZ = z + sidewalkTz * metres;
+  if (!world) return;
+  for (const { ahead, aside } of turns) {
+    const hx = sidewalkTx * ahead + sidewalkTz * aside, hz = sidewalkTz * ahead - sidewalkTx * aside;
+    const side = nearestSidewalkPoint(world, x + hx * metres, z + hz * metres);
+    if ((side.x - x) * hx + (side.z - z) * hz < metres * DRIVER_WALK.headwayShare) continue;
+    const along = side.tx * hx + side.tz * hz, follows = Math.abs(along) > DRIVER_WALK.sameRoad;
+    ev.sidewalkX = side.x;
+    ev.sidewalkZ = side.z;
+    ev.sidewalkTx = follows ? side.tx * Math.sign(along) : hx;
+    ev.sidewalkTz = follows ? side.tz * Math.sign(along) : hz;
+    return;
+  }
+}
+
+function returnToPavement(ev: EvictedCitizenDriver, world?: World): void {
+  const { x, z, panicDirX: tx, panicDirZ: tz } = ev;
+  const side = world ? nearestSidewalkPoint(world, x, z) : { x, z, tx, tz };
+  const onward = side.tx * tx + side.tz * tz < 0 ? -1 : 1;
+  ev.sidewalkX = side.x;
+  ev.sidewalkZ = side.z;
+  ev.sidewalkTx = side.tx * onward;
+  ev.sidewalkTz = side.tz * onward;
+  ev.stalledSeconds = 0;
+}
+
+function atPavementPoint(ev: EvictedCitizenDriver): boolean {
+  const dx = ev.sidewalkX - ev.x, dz = ev.sidewalkZ - ev.z;
+  if (Math.hypot(dx, dz) <= DRIVER_WALK.arriveMetres) return true;
+  return ev.reachedSidewalk && ev.stalledSeconds > 0 && dx * ev.sidewalkTx + dz * ev.sidewalkTz <= DRIVER_WALK.arriveMetres;
+}
+
+type Spot = Pick<EvictedCitizenDriver, 'x' | 'z'>;
+
+function behindWall(world: World, observer: Spot, { x, z }: Spot, away: number): boolean {
+  const looks = Math.ceil(away / DRIVER_SIGHT.stepMetres);
+  for (let i = 1; i < looks; i++) {
+    const at = i / looks;
+    if (pushOutOfBlocks(world, lerp(observer.x, x, at), lerp(observer.z, z, at), 0, DRIVER_SIGHT.wallMetres, 0)) return true;
+  }
+  return false;
+}
+
+function dropDriversOverLimit(evictedDrivers: Map<number, EvictedCitizenDriver>, cfg: EvictedDriverConfig, observer: Spot, world?: World): void {
+  const surplus = evictedDrivers.size - cfg.mostDrivers;
+  if (surplus <= 0) return;
+  const ranked = Array.from(evictedDrivers.values(), (driver) => {
+    const away = Math.hypot(driver.x - observer.x, driver.z - observer.z);
+    const unseen = away > cfg.drawnMetres || world !== undefined && behindWall(world, observer, driver, away);
+    return { id: driver.id, rank: away + (unseen ? cfg.drawnMetres : 0) };
+  }).sort((a, b) => b.rank - a.rank);
+  for (const { id } of ranked.slice(0, surplus)) evictedDrivers.delete(id);
 }
 
 export function panicEvictedCitizenDrivers(
@@ -226,10 +298,12 @@ export function stepEvictedCitizenDrivers(
   world?: World,
   vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
   obstacles: readonly WalkerCircleObstacle[] = [],
+  observer: Spot = { x: 0, z: 0 },
 ): void {
+  dropDriversOverLimit(evictedDrivers, cfg, observer, world);
   for (const [id, ev] of evictedDrivers) {
     ev.age += dt;
-    if (ev.age >= cfg.lifetimeSeconds) {
+    if (ev.age >= cfg.lifetimeSeconds && Math.hypot(ev.x - observer.x, ev.z - observer.z) > cfg.drawnMetres) {
       evictedDrivers.delete(id);
       continue;
     }
@@ -261,20 +335,17 @@ export function stepEvictedCitizenDrivers(
       steerToward(ev, Math.atan2(ev.panicDirX, ev.panicDirZ), CITIZEN_TURN.panicRate, dt);
       ev.stride += moved;
       ev.walking = moved > 1e-3;
-    } else if (ev.age > cfg.pauseSeconds && (ev.age < cfg.walkSeconds || !ev.reachedSidewalk)) {
-      let dirX = ev.sidewalkTx;
-      let dirZ = ev.sidewalkTz;
-      if (!ev.reachedSidewalk) {
-        const toSideX = ev.sidewalkX - ev.x;
-        const toSideZ = ev.sidewalkZ - ev.z;
-        const distSide = Math.hypot(toSideX, toSideZ);
-        if (distSide <= 0.65) {
-          ev.reachedSidewalk = true;
-        } else {
-          dirX = toSideX / distSide;
-          dirZ = toSideZ / distSide;
-        }
+      if (ev.panicSeconds === 0) returnToPavement(ev, world);
+    } else if (ev.age > cfg.pauseSeconds) {
+      if (atPavementPoint(ev)) {
+        ev.reachedSidewalk = true;
+        aimAlongPavement(ev, cfg.legMetres, DRIVER_WALK.onward, world);
       }
+      const toSideX = ev.sidewalkX - ev.x;
+      const toSideZ = ev.sidewalkZ - ev.z;
+      const distSide = Math.hypot(toSideX, toSideZ) || 1;
+      const dirX = toSideX / distSide;
+      const dirZ = toSideZ / distSide;
       const moveSpeed = ev.reachedSidewalk ? cfg.walkSpeed : cfg.walkSpeed * 1.35;
       const stepDist = moveSpeed * dt;
       let nx = ev.x + dirX * stepDist;
@@ -305,6 +376,13 @@ export function stepEvictedCitizenDrivers(
         ev.stride += moved;
       }
       ev.walking = !yielded && moved > 1e-3;
+      const onward = mdx * dirX + mdz * dirZ > stepDist * 0.2;
+      ev.stalledSeconds = onward ? 0 : ev.stalledSeconds + dt;
+      if (ev.stalledSeconds >= cfg.stalledSeconds) {
+        ev.reachedSidewalk = true;
+        ev.stalledSeconds = 0;
+        aimAlongPavement(ev, cfg.legMetres, DRIVER_WALK.blocked, world);
+      }
     } else {
       ev.walking = false;
     }

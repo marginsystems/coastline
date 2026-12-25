@@ -84,7 +84,7 @@ import {
   type PendingCitizenImpulse,
 } from './citizen-vehicle-state.ts';
 import { createCitizenDogs, type DogGround } from './citizen-dogs.ts';
-import { createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
+import { CITIZEN_REACH, createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
 import type { VoiceSpeaker } from '../../audio/citizen-voices.ts';
 import { collectCitizenWalkers, createSpeakerList, SPEAKER_DOG_ID, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
@@ -107,8 +107,10 @@ export const CITIZEN_VIEW = {
   evictedStepBack: -0.35,
   evictedPauseSeconds: 0.7,
   evictedWalkSpeed: 1.38,
-  evictedWalkSeconds: 14,
+  evictedLegMetres: 6,
+  evictedStalledSeconds: 3,
   evictedLifetimeSeconds: 24,
+  evictedMostDrivers: 16,
 } as const;
 export interface CitizenInterruptReport extends HitReceipt {
   readonly citizenId: number;
@@ -291,8 +293,11 @@ export function buildCitizenActivity(
     stepBack: CITIZEN_VIEW.evictedStepBack,
     pauseSeconds: CITIZEN_VIEW.evictedPauseSeconds,
     walkSpeed: CITIZEN_VIEW.evictedWalkSpeed,
-    walkSeconds: CITIZEN_VIEW.evictedWalkSeconds,
+    legMetres: CITIZEN_VIEW.evictedLegMetres,
+    stalledSeconds: CITIZEN_VIEW.evictedStalledSeconds,
     lifetimeSeconds: CITIZEN_VIEW.evictedLifetimeSeconds,
+    drawnMetres: CITIZEN_REACH.walker,
+    mostDrivers: CITIZEN_VIEW.evictedMostDrivers,
   };
   const spawnEvictedDriver = (id: number, x: number, z: number, yaw: number, exactPose = false): void => {
     spawnEvictedCitizenDriver(evictedDrivers, sim.registry, evCfg, id, x, z, yaw, world, exactPose);
@@ -455,7 +460,7 @@ export function buildCitizenActivity(
         }
       }
       buildVehicleBoxesFromAgents(online ? remotes : sim.active, walkerVehicleBoxes);
-      stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt, world, walkerVehicleBoxes, obstacles);
+      stepEvictedCitizenDrivers(evictedDrivers, evCfg, dt, world, walkerVehicleBoxes, obstacles, { x: observerX, z: observerZ });
       stepCitizenWalkerFalls(walkerFalls, walkerGroundY, dt, (id, fall) => {
         const r = remotes.get(id);
         if (r && !r.inVehicle && !isIndoorPhase(r.phase)) Object.assign(r, { x: fall.x, z: fall.z, yaw: fall.yaw, panicReturning: true });
