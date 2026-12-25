@@ -28,8 +28,12 @@ export const STANDALONE_SPEC = {
   brickHeader: 3.42,
   brickStep: 0.17,
   brickSill: 3.98,
+  abandonedWall: 0.66,
+  abandonedFront: 0.84,
+  abandonedDoorU: 5.285,
+  abandonedDoorSet: 0.08,
   abandonedDoorWidth: 2.0,
-  abandonedDoorHeight: 2.6,
+  abandonedDoorHeight: 2.77,
   abandonedFloorY: 4.4,
   backBar: { from: 0.8, width: 3.6, v: -2.0, depth: 0.5, height: 2.5 },
 } as const;
@@ -413,25 +417,27 @@ function planAbandonedBuilding(block: Block, index: number): StandaloneInterior 
   const { x, z, width, depth, height, yaw } = building;
   const hw = width * 0.5;
   const hd = depth * 0.5;
-  const wallT = 0.36;
+  const wallT = sp.abandonedWall;
+  const frontT = sp.abandonedFront;
   const secondY = sp.abandonedFloorY;
   const box = (u0: number, u1: number, v0: number, v1: number, y0: number, y1: number) =>
     localToSolid(x, z, yaw, u0, u1, v0, v1, y0, y1);
 
-  const dHalf = sp.abandonedDoorWidth * 0.5;
+  const doorLo = sp.abandonedDoorU - sp.abandonedDoorWidth * 0.5;
+  const doorHi = sp.abandonedDoorU + sp.abandonedDoorWidth * 0.5;
   const stairW = 1.6;
   const stairL = 5.4;
   const stairU = -hw + wallT + stairW * 0.5;
 
   const shell: BuildingSolid[] = [
     box(-hw, hw, -hd, -hd + wallT, 0, height),
-    box(-hw, -hw + wallT, -hd + wallT, hd - wallT, 0, height),
-    box(hw - wallT, hw, -hd + wallT, hd - wallT, 0, height),
-    box(-hw, -dHalf, hd - wallT, hd, 0, height),
-    box(dHalf, hw, hd - wallT, hd, 0, height),
-    box(-dHalf, dHalf, hd - wallT, hd, sp.abandonedDoorHeight, height),
+    box(-hw, -hw + wallT, -hd + wallT, hd - frontT, 0, height),
+    box(hw - wallT, hw, -hd + wallT, hd - frontT, 0, height),
+    box(-hw, doorLo, hd - frontT, hd, 0, height),
+    box(doorHi, hw, hd - frontT, hd, 0, height),
+    box(doorLo, doorHi, hd - frontT, hd, sp.abandonedDoorHeight, height),
     box(-hw, hw, -hd, hd, height - sp.slabThickness, height),
-    box(-hw + wallT + stairW + 0.15, hw - wallT, -hd + wallT, hd - wallT, secondY - sp.slabThickness, secondY),
+    box(-hw + wallT + stairW + 0.15, hw - wallT, -hd + wallT, hd - frontT, secondY - sp.slabThickness, secondY),
     box(-hw + wallT, -hw + wallT + stairW + 0.15, -hd + wallT, -hd + wallT + 2.4, secondY - sp.slabThickness, secondY),
   ];
 
@@ -443,7 +449,7 @@ function planAbandonedBuilding(block: Block, index: number): StandaloneInterior 
   const rampCenter = localPoint(x, z, yaw, stairU, -hd + wallT + 2.4 + stairL * 0.5);
   const ramp = makeSlopedRamp(rampCenter.x, rampCenter.z, yaw + M.PI, stairW, stairL, 0.04, secondY - 0.04);
 
-  const doorPt = localPoint(x, z, yaw, 0, hd - wallT * 0.5);
+  const doorPt = localPoint(x, z, yaw, sp.abandonedDoorU, hd - frontT + sp.abandonedDoorSet);
   const doors: DoorInput[] = [{
     tag: 'street:abandoned',
     kind: 'hinged',
@@ -458,8 +464,8 @@ function planAbandonedBuilding(block: Block, index: number): StandaloneInterior 
     hingeSide: -1,
     swingDir: -1,
     style: 'wood',
-    color: 0x4b4640,
-    trimColor: 0x2d2b28,
+    color: 0x737b7e,
+    trimColor: 0x3f4547,
   }];
 
   return {

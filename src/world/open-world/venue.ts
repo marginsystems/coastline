@@ -66,8 +66,7 @@ import { buildStreetRealism } from './street-realism.ts';
 import { inPark } from '../../../sim/world/town-planting.ts';
 import { buildTownPlanting } from './town-planting.ts';
 import { buildPavementWear } from './town-pavement.ts';
-import { sceneryModels } from '../scenery-models.ts';
-import { buildHydrants, buildLooseModels, streetProps } from './street-props.ts';
+import { buildHydrants, buildLooseModels, buildStreetBuildings } from './street-props.ts';
 import { buildRedCurbs } from './red-curbs.ts';
 import { buildTownStreets } from './town-streets.ts';
 import { buildRoads } from './road-surfaces.ts';
@@ -591,7 +590,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
     roadShoulders: buildRoadShoulders(world),
     hillOutcrops: buildHillOutcrops(world),
     delineators: buildDelineators(world),
-    streetPropsGroup: sceneryModels(streetProps(world), false, undefined, receiveBuildingSun),
+    streetPropsGroup: buildStreetBuildings(world),
     palms,
     shrubs,
     planters,

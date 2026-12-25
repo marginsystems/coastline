@@ -7,10 +7,12 @@ import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { furnishGarage, furnishWarehouse } from './industrial-furniture.ts';
 import { buildRoomBatches, standingOf, type BatchedRoom, type RoomBox } from './interior-batches.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import type { FittingPut } from './interior-put.ts';
 import { furnishAbandoned, furnishBrickShop, furnishCafe } from './standalone-furniture.ts';
+import { streetShell } from './street-building-shells.ts';
 
 export interface BoxItem {
   readonly matrix: THREE.Matrix4;
@@ -38,8 +40,7 @@ const STANDALONE_LOOK = {
   cafeFloor: 0xc8bca8,
   cafeWall: 0xded5c5,
   cafeBaseboard: 0x5c4738,
-  brickOuter: 0x8f4c3a,
-  brickTrim: 0xd6cbb8,
+  brickInner: 0xd8cdb9,
   abandonedOuter: 0x7c7b73,
   abandonedInner: 0x696860,
   lampWarm: 0xffebd0,
@@ -113,6 +114,7 @@ export interface StandaloneStructures {
   readonly metal: readonly BoxItem[];
   readonly lamps: readonly BoxItem[];
   readonly glass: readonly BoxItem[];
+  readonly frames: readonly BoxItem[];
   readonly lampAnchors: readonly InteriorLampAnchor[];
 }
 
@@ -122,6 +124,7 @@ export function standaloneStructures(world: Pick<World, 'garageInteriors' | 'sta
   const metal: BoxItem[] = [];
   const lamps: BoxItem[] = [];
   const glass: BoxItem[] = [];
+  const frames: BoxItem[] = [];
   const lampAnchors: InteriorLampAnchor[] = [];
 
   const pos = new THREE.Vector3();
@@ -359,9 +362,10 @@ export function standaloneStructures(world: Pick<World, 'garageInteriors' | 'sta
       return;
     }
 
+    const shell = streetShell(st);
+    for (const { u, y, v, width, height, depth, colour } of shell?.trim ?? []) place(frames, u, y, v, width, height, depth, colour);
     if (st.kind === 'brick-shop') {
-      for (const solid of st.shell) pushSolid(matte, solid, STANDALONE_LOOK.brickOuter);
-      place(matte, 0, st.height + 0.14, 0, st.width + 0.34, 0.28, st.depth + 0.34, STANDALONE_LOOK.brickTrim);
+      for (const solid of shell?.lining ?? []) pushSolid(matte, solid, STANDALONE_LOOK.brickInner);
       place(matte, 0, 0.1, -0.5, st.width - 0.72, 0.06, st.depth - 1.4, STANDALONE_LOOK.cafeFloor);
       place(matte, 1.8, STANDALONE_SPEC.floorHeight + 0.03, -0.5, st.width - 2.3, 0.06, st.depth - 1.4, STANDALONE_LOOK.wood);
       place(lamps, 0, STANDALONE_SPEC.floorHeight - 0.34, -0.4, 1.6, 0.08, 0.3, STANDALONE_LOOK.lampWarm, 0, 0.1);
@@ -370,8 +374,8 @@ export function standaloneStructures(world: Pick<World, 'garageInteriors' | 'sta
       return;
     }
 
-    for (const solid of st.shell) pushSolid(industrial, solid, STANDALONE_LOOK.abandonedOuter);
-    place(industrial, 0, 0.05, 0, innerW, 0.08, innerD, STANDALONE_LOOK.abandonedInner);
+    for (const solid of shell?.lining ?? []) pushSolid(industrial, solid, STANDALONE_LOOK.abandonedOuter);
+    if (shell) place(industrial, 0, 0.05, shell.floor.v, shell.floor.width, 0.08, shell.floor.depth, STANDALONE_LOOK.abandonedInner);
     place(metal, 0, 2.1, -1.5, 0.56, 4.1, 0.56, STANDALONE_LOOK.steel);
     place(metal, 2.8, 2.1, 1.5, 0.56, 4.1, 0.56, STANDALONE_LOOK.steel);
     const abFloor2 = STANDALONE_SPEC.abandonedFloorY;
@@ -381,13 +385,13 @@ export function standaloneStructures(world: Pick<World, 'garageInteriors' | 'sta
   };
 
   for (const st of world.standaloneInteriors.values()) addStandalone(st);
-  return { matte, industrial, metal, lamps, glass, lampAnchors };
+  return { matte, industrial, metal, lamps, glass, frames, lampAnchors };
 }
 
 export function buildStandaloneInteriorViews(world: World): StandaloneInteriorViews {
   const group = new THREE.Group();
   group.name = 'Standalone building interiors';
-  const { matte, industrial, metal, lamps, glass, lampAnchors } = standaloneStructures(world);
+  const { matte, industrial, metal, lamps, glass, frames, lampAnchors } = standaloneStructures(world);
 
   const batches = buildRoomBatches('Stand-alone furniture', standaloneRooms(world).map(({ room }) => room), STANDALONE_VIEW.capacity);
   group.add(...batches.meshes);
@@ -399,12 +403,16 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
   const metalMat = interiorSurface(0xffffff, 0.46, 0.58, undefined, undefined, 'metal');
   const lampMat = interiorLamp(0xfff1dc, 1.0);
   const glassMat = interiorGlass(0x98b7bd, 0.24);
+  const frameMat = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.3 });
 
   group.add(...structureMeshes(matte, matteMat, 'Standalone warm interior structures and furnishings'));
   group.add(...structureMeshes(industrial, industrialMat, 'Standalone industrial interior structures'));
   group.add(...structureMeshes(metal, metalMat, 'Standalone interior lifts and metalwork'));
   group.add(...structureMeshes(lamps, lampMat, 'Standalone interior lighting'));
   group.add(...structureMeshes(glass, glassMat, 'Standalone interior glazing'));
+  const doorFrames = structureMeshes(frames, frameMat, 'Street building door frames');
+  for (const mesh of doorFrames) receiveBuildingSun(mesh);
+  group.add(...doorFrames);
 
   return {
     group,
@@ -425,6 +433,7 @@ export function buildStandaloneInteriorViews(world: World): StandaloneInteriorVi
       metalMat.dispose();
       lampMat.dispose();
       glassMat.dispose();
+      frameMat.dispose();
     },
   };
 }

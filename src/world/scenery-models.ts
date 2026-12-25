@@ -5,8 +5,8 @@ import { COMPACT_LENGTH, COMPACT_URL } from './traffic-lamps.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
 const VIEW_DISTANCE = {
-  'mountain-road': 1200, 'beacon-reef': 960, 'night-building': 720, 'abandoned-building': 420,
-  'brick-shop': 360, 'brno-saucer': 240, 'parked-sedan': 175, pine: 260,
+  'mountain-road': 1200, 'beacon-reef': 960, 'night-building': 720, 'abandoned-building': 1200,
+  'brick-shop': 1200, 'brno-saucer': 240, 'parked-sedan': 175, pine: 260,
   'ponderosa-mature': 260, 'ponderosa-young': 195, 'ponderosa-seedling': 100,
   hydrant: 65, 'refuse-bin': 70, cone: 55, 'delivery-box': 45, register: 44,
 } as const;
@@ -50,7 +50,7 @@ function loadModel(model: SceneryModel): Promise<THREE.Group> {
 }
 
 export function sceneryModels(placements: readonly SceneryPlacement[], castsShadow = false, motion?: SceneryMotion,
-  prepare?: (mesh: THREE.InstancedMesh) => void): THREE.Group {
+  prepare?: (mesh: THREE.InstancedMesh, model: SceneryModel) => void): THREE.Group {
   const group = new THREE.Group();
   const models = new Map<SceneryModel, Map<string, SceneryPlacement[]>>();
   for (const spot of placements) {
@@ -89,7 +89,7 @@ export function sceneryModels(placements: readonly SceneryPlacement[], castsShad
           if (motion && batch.boundingSphere) batch.boundingSphere.radius += motion.reach;
           batch.receiveShadow = true;
           batch.castShadow = castsShadow;
-          prepare?.(batch);
+          prepare?.(batch, model);
           if (UNREFLECTED_MODELS.has(model)) batch.layers.set(UNREFLECTED_LAYER);
           detail.add(batch);
           if (motion) parts.push({ mesh: batch, transform: part.matrixWorld });

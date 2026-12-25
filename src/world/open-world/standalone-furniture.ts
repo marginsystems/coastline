@@ -176,20 +176,21 @@ function plankStack(put: FittingPut, floor: number, count: number, seed: number)
 }
 
 export function furnishAbandoned(put: FittingPut, st: StandaloneInterior): void {
-  const wall = 0.36, hw = st.width / 2 - wall, hd = st.depth / 2 - wall, floor = 0.09, upstairs = STANDALONE_SPEC.abandonedFloorY + 0.01, random = mulberry32(41);
+  const wall = STANDALONE_SPEC.abandonedWall, hw = st.width / 2 - wall, hd = st.depth / 2 - wall, front = st.depth / 2 - STANDALONE_SPEC.abandonedFront;
+  const floor = 0.09, upstairs = STANDALONE_SPEC.abandonedFloorY + 0.01, random = mulberry32(41);
   for (const [u, v] of [[0, -1.5], [2.8, 1.5]] as const) for (const [collar, tall] of LOOK.pillarCollars) put('matte', u, floor + collar, v, 0.6, tall, 0.6, LOOK.rust);
   for (const [u, v, yaw] of [[-2.5, 2.2, 0.3], [3.4, -3.5, -0.2]] as const) palletLoad(turned(put, u, v, yaw), 0, floor, 0, 0.9, random);
-  for (let i = 0; i < 4; i++) pallet(turned(put, hw - 1.1, 3.6, 0.12 * i), 0, floor + i * 0.125, 0);
+  for (let i = 0; i < 4; i++) pallet(turned(put, hw - 1.1, 2.2, 0.12 * i), 0, floor + i * 0.125, 0);
   plankStack(turned(put, 0.6, -hd + 0.8, 0.04), floor, 12, 5);
   rubbish(turned(put, hw - 1.3, -hd + 1.4), floor, 9, 0.7);
-  rubbish(turned(put, -3.2, hd - 1.3), floor, 12, 0.6);
+  rubbish(turned(put, -3.2, front - 1.3), floor, 12, 0.6);
   for (let i = 0; i < 4; i++) put('ring', 4.8, floor + 0.1 + i * 0.17, 0, 0.66, 0.66, 2.0, LOOK.sack, { pitch: Math.PI / 2 });
   sofa(turned(put, hw - 0.6, -2.4, -Math.PI / 2 + 0.12), { u: 0, w: 0, floor, facing: 1 }, 2.0, 0.86, LOOK.grime, LOOK.rust);
   posters(turned(put, 1.6, -hd + 0.02), floor + 1.9, 3);
   posters(turned(put, hw - 0.02, 2.6, -Math.PI / 2), floor + 1.9, 8);
 
   const stairs = -hw + 1.75;
-  put('tile', (stairs + hw) / 2, upstairs, 0, hw - stairs, 0.02, hd * 2, LOOK.concrete);
+  put('tile', (stairs + hw) / 2, upstairs, (front - hd) / 2, hw - stairs, 0.02, hd + front, LOOK.concrete);
   const desk = turned(put, 2.2, -1.2);
   table(desk, { u: 0, w: 0, floor: upstairs, facing: 1 }, 1.6, 0.86, 0.76, LOOK.board);
   desk('joinery', 0.3, upstairs + 0.79, 0, 0.3, 0.05, 0.22, LOOK.grime, { yaw: 0.5 });
@@ -198,7 +199,7 @@ export function furnishAbandoned(put: FittingPut, st: StandaloneInterior): void 
   put('fabric', hw - 1.2, upstairs + 0.24, 3.2, 0.62, 0.13, 0.38, LOOK.grime, { yaw: 0.2 });
   put('fabric', hw - 1.15, upstairs + 0.21, 4.3, 1.04, 0.05, 1.0, LOOK.rust, { yaw: 0.13 });
   palletLoad(turned(put, -1.0, 2.4, 0.2), 0, upstairs, 0, 0.8, random);
-  plankStack(turned(put, -0.6, hd - 0.7, -0.06), upstairs, 9, 11);
+  plankStack(turned(put, -0.6, front - 0.7, -0.06), upstairs, 9, 11);
   rubbish(turned(put, 1.2, 4.6), upstairs, 15, 0.8);
   rubbish(turned(put, -3.4, -5.2), upstairs, 19, 0.9);
   palletLoad(turned(put, 5.2, 0.6, -0.15), 0, upstairs, 0, 1.2, random);
@@ -206,5 +207,5 @@ export function furnishAbandoned(put: FittingPut, st: StandaloneInterior): void 
   for (let i = 0; i < 5; i++) put('ring', 5.6, upstairs + 0.1 + i * 0.17, -1.6, 0.66, 0.66, 2.0, LOOK.sack, { pitch: Math.PI / 2 });
   for (const side of [0, 1]) put('fabric', -2.2 + side * 1.4, upstairs + 0.09, 5.3, 0.95, 0.17, 1.9, side ? LOOK.grime : FIT.cream, { yaw: 0.2 - side * 0.35 });
   posters(turned(put, hw - 0.02, -1.0, -Math.PI / 2), upstairs + 1.8, 14);
-  posters(turned(put, 0, hd - 0.02, Math.PI), upstairs + 1.8, 6);
+  posters(turned(put, 0, front - 0.02, Math.PI), upstairs + 1.8, 6);
 }

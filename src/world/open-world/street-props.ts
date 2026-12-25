@@ -4,18 +4,33 @@ import type { World } from '../../../sim/world/world.ts';
 import { LOOSE_PROPS, looseTilt, type LooseProp } from '../../../sim/world/loose-props.ts';
 import { STREET_FURNITURE } from '../../../sim/world/street-furniture.ts';
 import { loosePoseMatrix } from './loose-prop-pose.ts';
-import { sceneryModels, type SceneryPlacement } from '../scenery-models.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { sceneryModels, type SceneryModel, type SceneryPlacement } from '../scenery-models.ts';
+import { carveBoxes } from './carve-boxes.ts';
+import { streetShell } from './street-building-shells.ts';
 
 export function streetProps(world: World): SceneryPlacement[] {
   const spots: SceneryPlacement[] = [];
   for (const block of world.blocks) {
     const building = block.streetBuilding;
     if (!building) continue;
-    if (building.model === 'brick-shop' || building.model === 'abandoned-building') continue;
     const { model, x, z, yaw, width } = building;
     spots.push({ model, x, z, yaw, width, y: 0 });
   }
   return spots;
+}
+
+export function buildStreetBuildings(world: World): THREE.Group {
+  const cuts = new Map<SceneryModel, readonly THREE.Box3[]>();
+  for (const interior of world.standaloneInteriors.values()) {
+    const model = interior.block.streetBuilding?.model, shell = streetShell(interior);
+    if (model && shell) cuts.set(model, shell.cuts);
+  }
+  return sceneryModels(streetProps(world), false, undefined, (mesh, model) => {
+    const holes = cuts.get(model);
+    if (holes) mesh.geometry = carveBoxes(mesh.geometry, holes);
+    receiveBuildingSun(mesh);
+  });
 }
 
 export function loosePlacement(prop: LooseProp): SceneryPlacement | null {
