@@ -437,7 +437,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
   const batches = [interiors.group, residences.houses, residences.cars, residences.furniture, hills.group, palms.group, streetRealism.group, drains, wells, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group, neon.group];
   if (townTrees) batches.push(townTrees.group);
-  const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
+  const views = instanceViews(stage.scene, [...batches, ground.group, shrubs.group], sky.coastalSun?.light);
   for (const receiver of [residences.group, gutters.group, drains, wells, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group, neon.group]) {
     receiveBuildingSun(receiver);
   }

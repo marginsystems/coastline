@@ -9,8 +9,10 @@ import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
 import { yardBorder } from './yard-borders.ts';
+import { swaysWithin } from './canopy-shadows.ts';
+import { rigidFixture } from './instance-views.ts';
 
-const SHRUBS = {
+export const SHRUBS = {
   budget: 1800, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
   lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
 } as const;
@@ -61,6 +63,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   mesh.receiveShadow = true;
   mesh.count = 0;
   receiveBuildingSun(mesh);
+  rigidFixture(swaysWithin(mesh, SHRUBS.swayBounds));
   const cache = new Map<Rail, Crown[]>();
   const scrub = [...canyonBeds(world), ...inlandBeds(world), ...northBeds(world)];
   const walls = new Map<Block, Crown[]>();
@@ -129,8 +132,6 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
         variety.setX(mesh.count++, kind);
       }
       mesh.instanceMatrix.needsUpdate = variety.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      if (mesh.boundingSphere) mesh.boundingSphere.radius += SHRUBS.swayBounds;
     },
     dispose() {
       mesh.dispose();

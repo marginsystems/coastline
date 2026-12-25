@@ -4,6 +4,7 @@ import { reliefSlack, reliefState } from '../../render/relief.ts';
 import { canopyTravel } from './canopy-shadows.ts';
 
 const CLUSTERS = { minimum: 128, size: 16 } as const;
+const SLOT_DATA: ReadonlySet<string> = new Set(['shrubType']);
 
 export function viewKey(camera: THREE.Camera): THREE.Object3D {
   return camera.parent instanceof THREE.CubeCamera ? camera.parent : camera;
@@ -22,7 +23,7 @@ export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' |
   for (const [name, value] of Object.entries(mesh.geometry.attributes)) {
     if (value instanceof THREE.InterleavedBufferAttribute && value.data instanceof THREE.InstancedInterleavedBuffer) return mesh;
     if (!(value instanceof THREE.InstancedBufferAttribute)) continue;
-    if (name !== slotName || value.meshPerAttribute !== 1 || value.count !== mesh.instanceMatrix.count) return mesh;
+    if ((name !== slotName && !SLOT_DATA.has(name)) || value.meshPerAttribute !== 1 || value.count !== mesh.instanceMatrix.count) return mesh;
     attribute = { name, source: value };
   }
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
@@ -171,7 +172,7 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     const local = object.geometry.boundingSphere;
     const fixture = fixtures.get(object);
     const attribute = fixture?.attribute;
-    const travel = fixture ? 0 : canopyTravel(object);
+    const travel = canopyTravel(object) ?? (fixture ? 0 : undefined);
     if (travel === undefined || !local) return;
     const { instanceMatrix, instanceColor, count, matrixWorld } = object;
     let pack = views.get(object);

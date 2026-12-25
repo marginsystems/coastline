@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
-import { CITY_LOT_LOOK, crossingStripes, markingGeometry, stallLines, withoutBeds } from './city-lots.ts';
+import { sentFrom, TOWN_VIEWS } from '../../../test/camera-views.ts';
+import { lotKerbs, CITY_LOT_LOOK, crossingStripes, markingGeometry, stallLines, withoutBeds } from './city-lots.ts';
 
 const world = buildWorld(MALIBU);
 
@@ -27,5 +29,13 @@ test('court paving leaves the planted beds open', () => {
         for (const bed of lot.beds) assert.ok(piece.maxX <= bed.minX + 1e-6 || piece.minX >= bed.maxX - 1e-6 || piece.maxZ <= bed.minZ + 1e-6 || piece.minZ >= bed.maxZ - 1e-6);
       }
     }
+  }
+});
+
+test('lots send the kerbs in view and leave out the rest', () => {
+  const root = new THREE.Group().add(lotKerbs(world.cityLots));
+  for (const spot of [TOWN_VIEWS.downtown, TOWN_VIEWS.houseStreet]) {
+    const { before, after } = sentFrom(spot, root, 0);
+    assert.ok(before > 100_000 && after < before * 0.8, `${spot.name}: ${before} triangles became ${after}`);
   }
 });

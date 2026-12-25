@@ -235,6 +235,23 @@ test('walls carry their contact atlas pages with each camera and offscreen shado
   views.dispose();
 });
 
+test('a shrub keeps its own kind when the ones around it are left out', () => {
+  const { root, start, end, views } = setup();
+  const geometry = new THREE.BoxGeometry();
+  const kinds = new THREE.InstancedBufferAttribute(Float32Array.from([7, 3, 1, 5]), 1);
+  geometry.setAttribute('shrubType', kinds);
+  const beds = rigidFixture(new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 4));
+  root.add(beds);
+  for (const [i, x] of [-40, 4, 20, 0].entries()) beds.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0));
+  start(true);
+  assert.deepEqual(Array.from(geometry.getAttribute('shrubType').array.slice(0, beds.count)), [3, 5]);
+  assert.deepEqual(Array.from({ length: beds.count }, (_, i) => beds.instanceMatrix.array[i * 16 + 12]), [4, 0]);
+  end();
+  assert.equal(beds.count, 4);
+  assert.equal(geometry.getAttribute('shrubType'), kinds);
+  views.dispose();
+});
+
 test('group bounds keep edge instances, partial groups and moved shadow casters', () => {
   const { root, start, end, views } = setup();
   const mesh = rigidFixture(new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 257));

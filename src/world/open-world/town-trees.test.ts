@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { sentFrom, TOWN_VIEWS } from '../../../test/camera-views.ts';
 import { STREET_TREES, buildTownTrees } from './town-trees.ts';
 
 const part = () => ({ geometry: new THREE.PlaneGeometry(1, 1), material: new THREE.MeshStandardMaterial({ map: new THREE.Texture() }) });
@@ -23,4 +24,16 @@ test('near and distant crowns both mute sun and sky shine once all light is gath
     const sky = source.indexOf(`reflectedLight.indirectSpecular *= ${STREET_TREES.leafSkyShine.toFixed(2)};`);
     assert.ok(gathered >= 0 && gathered < sun && gathered < sky && sun < summed && sky < summed);
   }
+});
+
+test('branches and far crowns behind the camera are left out, with room for the wind', () => {
+  const { eye: [x, , z] } = TOWN_VIEWS.downtown;
+  const spots = Array.from({ length: 96 }, (_, i) => ({ x: x + Math.cos(i) * (6 + i * 2), y: 0, z: z + Math.sin(i) * (6 + i * 2), size: 5, kind: 'broadleaf' as const }));
+  const trees = buildTownTrees(spots, [asset(), asset()]);
+  trees.update(x, z, 1, 1);
+  const quiet = new THREE.Group();
+  for (const mesh of [...trees.group.children]) if (/Branches|CrownFar/.test(mesh.name)) quiet.add(mesh);
+  const { before, after } = sentFrom(TOWN_VIEWS.downtown, quiet, STREET_TREES.swayBounds);
+  assert.ok(after > 0 && after < before * 0.6, `${before} triangles became ${after}`);
+  assert.ok(STREET_TREES.swayAmplitude * Math.hypot(1, 0.72) < STREET_TREES.swayBounds);
 });

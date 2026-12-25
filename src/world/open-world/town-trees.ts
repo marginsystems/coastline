@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { limitCanopyShadows, shadowDistance } from './canopy-shadows.ts';
+import { limitCanopyShadows, shadowDistance, swaysWithin } from './canopy-shadows.ts';
+import { rigidFixture } from './instance-views.ts';
 import { modelLoader } from '../model-loader.ts';
 import { lerp } from '../../../sim/math.ts';
 import { TOWN_TREE_SCALE, townTreeScale } from '../../../sim/world/street-scenery.ts';
@@ -32,6 +33,7 @@ export const STREET_TREES = {
   leafSkyShine: 0.5,
   leafWrapNight: 0.012,
   swayAmplitude: 0.022,
+  swayBounds: 0.04,
   shade: [0.88, 1.12],
   seed: 193,
 } as const;
@@ -217,6 +219,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       mesh.count = 0;
       mesh.castShadow = name === 'Bark' || name === 'CrownNear';
       if (mesh.castShadow) limitCanopyShadows(mesh, 'tree');
+      else rigidFixture(swaysWithin(mesh, STREET_TREES.swayBounds));
       mesh.receiveShadow = true;
       if (name === 'Branches') mesh.layers.set(UNREFLECTED_LAYER);
       if (side) {

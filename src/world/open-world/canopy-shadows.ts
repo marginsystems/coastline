@@ -44,8 +44,12 @@ export function limitShadowTail(mesh: THREE.InstancedMesh, pad = 0): void {
   mesh.onAfterShadow = () => { mesh.count = full; };
 }
 
+export function swaysWithin(mesh: THREE.InstancedMesh, travel: number): THREE.InstancedMesh {
+  travelByMesh.set(mesh, travel);
+  return mesh;
+}
+
 export function limitCanopyShadows(mesh: THREE.InstancedMesh, kind: 'tree' | 'palm'): void {
   const travel = kind === 'palm' ? CANOPY.palmTravel : CANOPY.crownTravel;
-  travelByMesh.set(mesh, travel);
-  limitShadowTail(mesh, travel);
+  limitShadowTail(swaysWithin(mesh, travel), travel);
 }

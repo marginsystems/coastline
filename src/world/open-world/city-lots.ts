@@ -5,6 +5,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { canvasTexture, decals, flatRects, spanMesh, type Quad, type Span } from './grocery-mesh.ts';
+import { rigidFixture } from './instance-views.ts';
 
 export const CITY_LOT_LOOK = {
   asphalt: [0x6c6d70, 0x77756f, 0x5f6166],
@@ -189,6 +190,13 @@ const stainTexture = (): THREE.CanvasTexture => canvasTexture(64, 64, (paint) =>
   paint.fillRect(0, 0, 64, 64);
 });
 
+export function lotKerbs(lots: readonly CityLot[]): THREE.InstancedMesh {
+  const edging = onGround(spanMesh(lots.flatMap(kerbs), new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.kerb.tint, roughness: 0.92 }), 'City lot kerbs'), 'pavement');
+  edging.castShadow = false;
+  edging.layers.set(UNREFLECTED_LAYER);
+  return rigidFixture(edging);
+}
+
 export function buildCityLots(lots: readonly CityLot[]): { readonly group: THREE.Group; readonly overlays: readonly THREE.Object3D[] } {
   const group = new THREE.Group();
   group.name = 'City parking lots and courts';
@@ -211,9 +219,6 @@ export function buildCityLots(lots: readonly CityLot[]): { readonly group: THREE
     { x: x + Math.sin(yaw) * L.stain.offset, z: z + Math.cos(yaw) * L.stain.offset, yaw, width: L.stain.width, length: L.stain.length })));
   const oil = ground(new THREE.Mesh(decals(stains, groundLift('wear')), new THREE.MeshStandardMaterial({ map: stainTexture(), transparent: true, opacity: L.stain.opacity, depthWrite: false, roughness: 0.55 })), 'wear', 'City lot oil stains');
   const paint = ground(new THREE.Mesh(markingGeometry(lots.flatMap((lot) => [...stallLines(lot), ...crossingStripes(lot)])), markingMaterial()), 'paint', 'City lot markings');
-  const edging = onGround(spanMesh(lots.flatMap(kerbs), new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.kerb.tint, roughness: 0.92 }), 'City lot kerbs'), 'pavement');
-  edging.castShadow = false;
-  edging.layers.set(UNREFLECTED_LAYER);
-  group.add(edging);
+  group.add(lotKerbs(lots));
   return { group, overlays: [oil, paint] };
 }
