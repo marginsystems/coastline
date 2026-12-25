@@ -171,7 +171,7 @@ export function promoteNearby(
     let spawnYaw = item.state.yaw;
     let spawnS = item.state.routeS;
 
-    const departure = item.departure && !vehicleWithin(spawnGrid, item.departure.x, item.departure.z, CITIZEN_SIM.departureGapMetres) ? item.departure : null;
+    const { departure } = item;
     const phase = departure?.phase ?? item.state.phase;
     const speed = departure ? 0 : item.state.speed;
     if (departure) {
