@@ -156,6 +156,7 @@ export interface FreeroamActivityDeps {
   readonly combatSfx: CombatSfx;
   onFeat?(text: string): void;
   onCareerAward?(repDelta: number, reason: string, statsDelta?: Partial<CareerStats>): void;
+  readonly onSprintFinished?: (courseId: string, seconds: number) => void;
 }
 
 export interface ActivityObjectiveView {
@@ -339,6 +340,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           );
         } else if (sEvt.kind === 'sprint-finished') {
           awardCash(sEvt.reward);
+          deps.onSprintFinished?.(sEvt.courseId, sEvt.elapsed);
           writeStorage(SPRINT_RULES.storageKey, serializeSprintRecords(sprint));
           deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
           const medal = sprintMedalFor(sEvt.elapsed, sEvt.parSeconds);

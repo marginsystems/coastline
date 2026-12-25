@@ -63,6 +63,7 @@ import { wireMakerCredit } from './maker-credit.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
 import { createNetSession, formatPeerChangeFeed } from './net-session.ts';
 import { createGarageSession } from './open-world/garage-session.ts';
+import { createArcadeScores, findScoreSender } from './portal/arcade.ts';
 import { element } from './page.ts';
 import { createRemoteVehicleFleet } from './remote-vehicle-fleet.ts';
 import { createAtmosphereController, shouldPreloadNeon } from './render/atmosphere-control.ts';
@@ -337,8 +338,9 @@ async function boot(): Promise<void> {
 
   sim.primaryHuman().cash = garageSession.cash;
   controls.queueCommand({ kind: 'tune', tuneId: hud.tune });
+  const arcadeScores = createArcadeScores(lab || params.get('qa') === '1' ? null : findScoreSender(window));
   const freeroamActivity = createFreeroamActivity({
-    sim, garageSession, hud, hudRoot, audio, combatSfx, onFeat: sendFeat, onCareerAward: career.award,
+    sim, garageSession, hud, hudRoot, audio, combatSfx, onFeat: sendFeat, onCareerAward: career.award, onSprintFinished: arcadeScores.sprint,
   });
   stage.scene.add(freeroamActivity.visuals.group);
   const getListenerAxes = () => { const e = stage.camera.matrixWorld.elements; return { rightX: e[0] ?? 1, rightZ: e[2] ?? 0 }; };
@@ -476,7 +478,7 @@ async function boot(): Promise<void> {
     onVehicleReset() { heroCar.resetRide(); stage.resetShutter(); },
     onStreak: handleStreak,
     onKillConfirm: (v: string, w: string, d?: number) => { streakCallout.show(killConfirmBadge(v, w, d)); freeroamActivity.recordKill(); },
-    onDriftBanked: (pts: number) => freeroamActivity.recordDriftPoints(pts),
+    onDriftBanked: (pts: number) => { freeroamActivity.recordDriftPoints(pts); arcadeScores.drift(pts); },
     onFeat: sendFeat,
     onPoliceDispatch: pursuitOverlay.showDispatch,
     onCareerAward: career.award,

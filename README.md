@@ -29,6 +29,10 @@ npm run dev
 
 Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rainstorm with puddles and lightning).
 
+## Leaderboards
+
+On Open Web Arcade your best single drift counts, and so does your best time on each Street Sprint course (press `J`). On [coastline.openwebarcade.com](https://coastline.openwebarcade.com) a player who is not signed in posts as a guest with a tag like "Guest 4821".
+
 ## Controls
 
 ### Driving (Rainline)
