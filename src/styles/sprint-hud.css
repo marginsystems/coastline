@@ -1,3 +1,5 @@
+@import "./sprint-strip.css";
+
 .sprint-split-delta {
   position: fixed;
   top: 84px;

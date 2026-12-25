@@ -52,6 +52,7 @@ Press `O` or click the minimap to open the Malibu map. Pick a destination from t
 | `R` | Reset car to nearest road |
 | `H` | Horn |
 | `J` | Start / cancel Malibu Street Sprint |
+| `Shift` + `J` | Cycle Street Sprint courses before starting |
 | `P` | Toggle Malibu Live Lobby Scoreboard |
 | `T` | Cycle weather (`Rain` → `Clearing up` → `Changing weather`) |
 | `G` / `Z` / `X` | Automatic or manual gears / Shift down / Shift up (manual) |

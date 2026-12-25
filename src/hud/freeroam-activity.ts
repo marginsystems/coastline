@@ -77,6 +77,7 @@ import type { WaypointTarget } from './combat-indicators.ts';
 import type { NameTagView } from './name-tags.ts';
 import type { RainlineHud } from './rainline-hud.ts';
 import { createSprintGhostSession } from './sprint-ghost-hud.ts';
+import { sprintProgress, type SprintProgress } from './sprint-progress.ts';
 import type { MapDot } from './world-hud.ts';
 
 export const ACTIVITY_AUDIO = {
@@ -159,10 +160,9 @@ export interface FreeroamActivityDeps {
   readonly onSprintFinished?: (courseId: string, seconds: number) => void;
 }
 
-export interface ActivityObjectiveView {
-  readonly text: string;
-  readonly kind: 'sprint' | 'drift';
-}
+export type ActivityObjectiveView =
+  | { readonly kind: 'race'; readonly progress: SprintProgress }
+  | { readonly kind: 'sprint' | 'drift'; readonly text: string };
 
 export interface FreeroamActivityVisuals {
   readonly group: THREE.Group;
@@ -183,7 +183,7 @@ export interface FreeroamActivity {
     elapsedSeconds: number,
     dt: number,
   ): void;
-  objectiveBanner(focusX: number, focusZ: number): ActivityObjectiveView | null;
+  objectiveBanner(focusX: number, focusZ: number, yaw: number, driving: boolean): ActivityObjectiveView | null;
   bestSprintSeconds(): number | null;
   bestJumpMetres(): number;
   bestSpeedKmh(): number;
@@ -559,15 +559,9 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       trapVisuals.update(speedTraps.cooldowns, elapsedSeconds, dt);
       driftVisuals.update(driftZones.activeIndex, driftZones.exitSide, driftZones.cooldowns, elapsedSeconds);
     },
-    objectiveBanner(focusX, focusZ) {
-      const gate = currentSprintGate(sprint);
-      if (gate) {
-        const dist = Math.round(Math.hypot(gate.x - focusX, gate.z - focusZ));
-        return {
-          kind: 'sprint',
-          text: `SPRINT ${sprint.gateIndex + 1}/${sprint.gates.length} · ${sprint.elapsed.toFixed(1)}s · ${dist}m · ${gate.name}`,
-        };
-      }
+    objectiveBanner(focusX, focusZ, yaw, driving) {
+      const progress = sprintProgress(sprint, focusX, focusZ, yaw, driving);
+      if (progress) return { kind: 'race', progress };
       if (driftZones.activeIndex !== null) {
         const zone = driftZones.zones[driftZones.activeIndex];
         const exitGate = activeDriftExitGate(driftZones);

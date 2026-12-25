@@ -11,6 +11,8 @@ import { WEAPONS, type WeaponId } from '../../sim/weapons.ts';
 import { compassBearing } from '../sim-events.ts';
 import { createNetPill } from './net-pill.ts';
 import { createSniperScope } from './sniper-scope.ts';
+import type { ActivityObjectiveView } from './freeroam-activity.ts';
+import { createSprintStrip } from './sprint-strip.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
@@ -135,7 +137,7 @@ export interface OnFootHud {
     locked: boolean,
     ads: boolean,
     dt: number,
-    objectiveOverride?: { readonly text: string; readonly kind: 'sprint' | 'drift' } | null,
+    objectiveOverride?: ActivityObjectiveView | null,
     holdBreath?: boolean,
     throwableCook?: ThrowableCookHud | null,
     suppressDeadBanner?: boolean,
@@ -167,6 +169,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
     for (const h of mpHandlers) h();
   });
   const objectivePill = el('div', 'of-objective');
+  const sprintStrip = createSprintStrip(root);
 
   const crosshair = el('div', 'of-crosshair');
   for (let i = 0; i < 4; i++) crosshair.append(document.createElement('i'));
@@ -417,7 +420,10 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       let objShow = false;
       let objKind = '';
       let objText = '';
-      if (objectiveOverride) {
+      sprintStrip.update(objectiveOverride?.kind === 'race' ? objectiveOverride.progress : null);
+      if (objectiveOverride?.kind === 'race') {
+        objShow = false;
+      } else if (objectiveOverride) {
         objShow = true;
         objKind = objectiveOverride.kind;
         objText = objectiveOverride.text;

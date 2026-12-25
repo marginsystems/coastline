@@ -185,7 +185,7 @@ try {
 
   await page.keyboard.press('KeyJ');
   await page.waitForTimeout(350);
-  const sprintObj = (await page.locator('.of-objective').textContent()) ?? '';
+  const sprintObj = (await page.locator('.sprint-strip.show .sprint-counter').textContent()) ?? '';
   const sprintWp = (await page.locator('.of-waypoint.show').textContent()) ?? '';
   check(sprintObj.includes('SPRINT 1/') && sprintWp.includes('GATE 1/'), `KeyJ launches Malibu Street Sprint (${sprintObj})`);
   if (process.env['QA_SHOTS'] === '1') {
@@ -193,6 +193,7 @@ try {
   }
   await page.keyboard.press('KeyJ');
   await page.waitForTimeout(250);
+  check((await page.locator('.sprint-strip.show').count()) === 0, 'KeyJ clears Street Sprint progress on cancel');
   await page.keyboard.down('KeyS');
   await page.waitForTimeout(QA.brakeBeforeExitMs);
   await page.keyboard.up('KeyS');

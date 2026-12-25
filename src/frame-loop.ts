@@ -645,7 +645,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     }, remotes, focusX, focusZ);
     onFootHud.update(
       sim, state.buildKind, controls.locked, adsHeld && !isDriving && state.buildKind === null, dt,
-      freeroamActivity.objectiveBanner(focusX, focusZ), (lastFrameBits & BTN.SPRINT) !== 0, throwFrame.cookHud,
+      freeroamActivity.objectiveBanner(focusX, focusZ, focusYaw, isDriving), (lastFrameBits & BTN.SPRINT) !== 0, throwFrame.cookHud,
       deathRecap.active,
     );
     damageNumbers.update(dt);

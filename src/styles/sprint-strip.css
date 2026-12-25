@@ -1,0 +1,69 @@
+.sprint-strip {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 9;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: min(366px, calc(100vw - 416px));
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 77px;
+  grid-template-areas: 'count name clock' 'track approach target';
+  gap: 1px 12px;
+  align-items: center;
+  padding: 3px 10px 4px;
+  color: var(--ink);
+  font: 700 11px/1 var(--ui-face);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: var(--radius);
+  border: 1px solid rgba(98, 228, 255, 0.32);
+  background: linear-gradient(100deg, #123240f5, #080d18ef 40%);
+  box-shadow: 0 4px 14px #0004;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-smooth-ms) var(--spring-smooth);
+}
+
+.sprint-strip.show { opacity: 1; transform: none; }
+.sprint-counter { grid-area: count; color: var(--cyan); letter-spacing: 0.07em; }
+.sprint-track { grid-area: track; display: flex; gap: 2px; transform: skewX(-15deg); }
+.sprint-track i {
+  flex: 1;
+  height: 5px;
+  background: #ffffff38;
+  transition: background-color var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy);
+}
+.sprint-track .passed { background: var(--cyan); }
+.sprint-track .current { background: white; transform: scaleY(1.45); }
+.sprint-name { grid-area: name; font-size: 14px; }
+.sprint-approach { grid-area: approach; display: flex; gap: 8px; color: #c7d7e3; }
+.sprint-hint { color: #ffca71; }
+.sprint-strip .swap > span { overflow: hidden; text-overflow: ellipsis; }
+.sprint-clock { grid-area: clock; justify-self: end; font-size: 16px; }
+.sprint-target { grid-area: target; color: #afc2d4; font-size: 10px; text-align: right; }
+
+@media (max-width: 760px) {
+  .sprint-strip {
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    margin: 0;
+    width: min(360px, calc(100vw - 134px));
+    grid-template-areas: 'count track clock' 'name name target' 'approach approach approach';
+    grid-template-columns: 70px minmax(0, 1fr) 70px;
+    padding: 5px 8px;
+    gap: 3px 6px;
+  }
+  .hud:has(.sprint-strip.show) .sprint-split-delta { top: 104px; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .hud:has(.sprint-strip.show) .minimap .gps-row { opacity: 0; visibility: hidden; }
+  .hud:has(.sprint-strip.show) .world-event-hud { top: max(108px, env(safe-area-inset-top)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sprint-strip, .sprint-track i, .sprint-strip .swap > span { transition: none; }
+}
