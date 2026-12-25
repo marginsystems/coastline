@@ -464,6 +464,7 @@ export function shootCitizenWalkerQuery(
     pushX,
     pushZ,
     CITIZEN_SHOT.bulletImpulseSpeed,
+    killed,
   );
   if (!online && target.isCitizen) {
     interruptCitizen(sim, target.citizenId, killed ? 90 : 35, 35, 40, totalMinutes, true);

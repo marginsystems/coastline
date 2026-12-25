@@ -71,6 +71,7 @@ import {
   createCitizenVehicleRig,
   dentCitizenVehicleRig,
   drainReadyCitizenImpulses,
+  holdFallenWalkers,
   launchCitizenWalkerFall,
   overlapsCarWalkerBox,
   pruneCitizenVehicleRigs,
@@ -454,6 +455,7 @@ export function buildCitizenActivity(
         const r = remotes.get(id);
         if (r && !r.inVehicle && !isIndoorPhase(r.phase)) Object.assign(r, { x: fall.x, z: fall.z, yaw: fall.yaw, panicReturning: true });
       });
+      holdFallenWalkers(walkerFalls.values(), sim.active, evictedDrivers);
       if (online) {
         if (!hasRemoteMinute) remoteMinute = totalMinutes;
         for (const rid of reservedCitizenIds) {

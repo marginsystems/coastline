@@ -8,6 +8,8 @@ import {
   type WheelFootprint,
 } from '../../../sim/suspension.ts';
 import type { CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
+import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
+import type { MaterializedCitizen } from '../../../sim/world/citizen-state.ts';
 import { carGroundAt } from '../../../sim/world/wheel-ground.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { CLOCK_HUD, type NearbyCitizenHudInfo } from '../../hud/clock-hud.ts';
@@ -177,9 +179,10 @@ export function launchCitizenWalkerFall(
   carVx: number,
   carVz: number,
   carSpeed: number,
+  knockout = false,
 ): boolean {
   const existing = falls.get(id);
-  if (existing && (existing.down > 0 || existing.grace > 0)) return false;
+  if (existing && (existing.down > 0 || existing.grace > 0 && !knockout)) return false;
   const dx = x - carX;
   const dz = z - carZ;
   const d = Math.hypot(dx, dz) || 1;
@@ -189,7 +192,7 @@ export function launchCitizenWalkerFall(
   const vx = carVx * 1.12 + dirX * push;
   const vz = carVz * 1.12 + dirZ * push;
   const vy = clamp(1.5 + carSpeed * 0.10, 1.7, 4.4);
-  const duration = carSpeed >= CITIZEN_RIG.walkerKnockoutSpeed ? CITIZEN_RIG.walkerKnockoutSeconds : CITIZEN_RIG.walkerFallSeconds;
+  const duration = knockout || carSpeed >= CITIZEN_RIG.walkerKnockoutSpeed ? CITIZEN_RIG.walkerKnockoutSeconds : CITIZEN_RIG.walkerFallSeconds;
   falls.set(id, {
     id,
     x: x + dirX * 0.42,
@@ -247,6 +250,20 @@ export function stepCitizenWalkerFalls(
     } else if (f.grace <= 0) {
       falls.delete(id);
     }
+  }
+}
+
+export function holdFallenWalkers(
+  falls: Iterable<CitizenWalkerFall>,
+  citizens: ReadonlyMap<number, MaterializedCitizen>,
+  drivers: ReadonlyMap<number, { x: number; z: number; yaw: number }>,
+): void {
+  for (const { id, x, z, yaw, down } of falls) {
+    if (down <= 0) continue;
+    const citizen = citizens.get(id);
+    if (citizen && !citizen.inVehicle && !isIndoorPhase(citizen.phase)) Object.assign(citizen, { x, z, yaw, panicDisplaced: true });
+    const driver = drivers.get(-1 - id);
+    if (driver) Object.assign(driver, { x, z, yaw });
   }
 }
 
