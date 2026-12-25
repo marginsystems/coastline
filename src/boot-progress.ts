@@ -1,9 +1,8 @@
 export const BOOT_PROGRESS = {
   initialFraction: 0.08,
   smoothRate: 9.5,
-  creepRate: 0.035,
-  creepCapLead: 0.08,
-  maxBeforeDone: 0.985,
+  maxBeforeDone: 0.99,
+  settleThreshold: 0.0001,
   fallbackFrameMs: 16,
   hiddenFallbackMs: 250,
   hideDelayMs: 520,
@@ -19,14 +18,10 @@ export interface BootProgress {
 
 export function advanceProgress(current: number, target: number, dtSeconds: number, done: boolean): number {
   const clampedTarget = done ? 1 : Math.min(BOOT_PROGRESS.maxBeforeDone, Math.max(current, target));
-  const softCeiling = done ? 1 : Math.min(BOOT_PROGRESS.maxBeforeDone, clampedTarget + BOOT_PROGRESS.creepCapLead);
   const blend = 1 - Math.exp(-BOOT_PROGRESS.smoothRate * Math.max(0, dtSeconds));
   const stepped = current + (clampedTarget - current) * blend;
   if (done) return Math.min(1, stepped + dtSeconds * 0.4);
-  if (clampedTarget - stepped < 0.008 && stepped < softCeiling) {
-    return Math.min(softCeiling, stepped + BOOT_PROGRESS.creepRate * Math.max(0, dtSeconds));
-  }
-  return Math.min(BOOT_PROGRESS.maxBeforeDone, stepped);
+  return clampedTarget - stepped < BOOT_PROGRESS.settleThreshold ? clampedTarget : stepped;
 }
 
 export function yieldFrame(): Promise<void> {
@@ -75,6 +70,7 @@ export function createBootProgress(): BootProgress {
 
   const screenEl = typeof document !== 'undefined' ? document.getElementById('boot-screen') : null;
   const fillEl = typeof document !== 'undefined' ? document.getElementById('boot-fill') : null;
+  const barEl = typeof document !== 'undefined' ? document.getElementById('boot-bar') : null;
   const labelEl = typeof document !== 'undefined' ? document.getElementById('boot-label') : null;
   const detailEl = typeof document !== 'undefined' ? document.getElementById('boot-detail') : null;
   const pctEl = typeof document !== 'undefined' ? document.getElementById('boot-pct') : null;
@@ -82,9 +78,10 @@ export function createBootProgress(): BootProgress {
   const paint = (): void => {
     if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.02, Math.min(1, current)).toFixed(4)})`;
     const pct = Math.round(current * 100);
-    if (pctEl && pct !== lastPct) {
+    if (pct !== lastPct) {
       lastPct = pct;
-      pctEl.textContent = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      barEl?.setAttribute('aria-valuenow', String(pct));
     }
   };
 
@@ -92,11 +89,10 @@ export function createBootProgress(): BootProgress {
     if (stopped) return;
     const dt = Math.min(BOOT_PROGRESS.maxFrameDtSeconds, Math.max(0.004, (now - lastMs) / 1000));
     lastMs = now;
-    current = advanceProgress(current, target, dt, done);
-    paint();
-    if (done && current >= 0.999) {
-      stopped = true;
-      return;
+    const next = advanceProgress(current, target, dt, done);
+    if (next !== current) {
+      current = next;
+      paint();
     }
     requestAnimationFrame(loop);
   };
@@ -106,7 +102,8 @@ export function createBootProgress(): BootProgress {
 
   return {
     setTarget(fraction: number, label: string, detail?: string): void {
-      target = Math.max(target, Math.min(1, fraction));
+      if (stopped || !Number.isFinite(fraction)) return;
+      target = Math.max(target, Math.min(BOOT_PROGRESS.maxBeforeDone, fraction));
       if (labelEl && label !== lastLabel) {
         lastLabel = label;
         labelEl.textContent = label;

@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { advanceProgress, BOOT_PROGRESS, createBootProgress, createSliceYielder } from './boot-progress.ts';
 
-test('advanceProgress eases monotonically toward target without exceeding maxBeforeDone', () => {
-  let value = 0.1;
-  for (let i = 0; i < 60; i++) {
-    const next = advanceProgress(value, 0.72, 1 / 60, false);
-    assert.ok(next >= value);
-    assert.ok(next <= BOOT_PROGRESS.maxBeforeDone);
-    value = next;
+test('loading holds at reported milestones through long stalls and catches up when work resumes', () => {
+  let value: number = BOOT_PROGRESS.initialFraction;
+  for (const target of [0.42, 0.72, 0.89, 1]) {
+    const ceiling = Math.min(target, BOOT_PROGRESS.maxBeforeDone);
+    for (let frame = 0; frame < 60 * 30; frame++) {
+      const next = advanceProgress(value, target, 1 / 60, false);
+      assert.ok(next >= value && next <= ceiling);
+      value = next;
+    }
+    assert.ok(ceiling - value < 0.001);
   }
-  assert.ok(value >= 0.7);
+  assert.ok(value < 1);
   const finished = advanceProgress(value, 1, 0.5, true);
   assert.equal(finished, 1);
 });
@@ -37,7 +40,11 @@ test('the loading screen takes no focus and no press from the moment the town sh
   const before = { document: Object.getOwnPropertyDescriptor(globalThis, 'document'), frame: Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame') };
   const frames: ((now: number) => void)[] = [];
   const screen = { hidden: false, inert: false, addEventListener: () => undefined };
-  const page = { body: { dataset: { scene: '' } }, getElementById: (id: string) => (id === 'boot-screen' ? screen : null) };
+  const percent = { textContent: '' };
+  const attributes = new Map<string, string>();
+  const bar = { setAttribute: (key: string, value: string) => attributes.set(key, value) };
+  const elements = new Map<string, unknown>([['boot-screen', screen], ['boot-pct', percent], ['boot-bar', bar]]);
+  const page = { body: { dataset: { scene: '' } }, getElementById: (id: string) => elements.get(id) ?? null };
   Object.defineProperty(globalThis, 'document', { value: page, configurable: true });
   Object.defineProperty(globalThis, 'requestAnimationFrame', { value: (run: (now: number) => void) => frames.push(run), configurable: true });
   t.after(() => {
@@ -49,9 +56,14 @@ test('the loading screen takes no focus and no press from the moment the town sh
   const nextFrame = (): void => { for (const run of frames.splice(0)) run(performance.now()); };
 
   const progress = createBootProgress();
+  progress.setTarget(0.72, 'Preparing Malibu');
   nextFrame();
+  assert.equal(percent.textContent, `${attributes.get('aria-valuenow')}%`);
+  assert.notEqual(percent.textContent, '100%');
   assert.equal(screen.inert, false);
   progress.finish();
+  assert.equal(percent.textContent, '100%');
+  assert.equal(attributes.get('aria-valuenow'), '100');
   nextFrame();
   assert.equal(page.body.dataset.scene, 'shown');
   assert.deepEqual({ hidden: screen.hidden, inert: screen.inert }, { hidden: false, inert: true });

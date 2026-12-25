@@ -84,6 +84,16 @@ import { venueInfo } from './world/venue.ts';
 
 const CAMERA_RADIUS = 0.7;
 
+const BOOT_MILESTONES = {
+  layout: 0.1,
+  venueWeight: 0.65,
+  assets: 0.54,
+  physics: 0.58,
+  graphics: 0.62,
+  reflections: 0.96,
+  firstFrame: 0.99,
+} as const;
+
 async function boot(): Promise<void> {
   armBootGate();
   wireMakerCredit(document.querySelector<HTMLAnchorElement>('#maker'), Reflect.get(window, 'OWA'));
@@ -97,17 +107,17 @@ async function boot(): Promise<void> {
   const playerName = params.get('name') ?? 'Driver';
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;
-  progress.setTarget(0.14, 'Loading Malibu…', 'Starting world layout & downloading assets');
+  progress.setTarget(BOOT_MILESTONES.layout, 'Loading Malibu', 'Mapping the coastline');
   await progress.yieldFrame();
   const bootVehicle = resolveInitialBootVehicle();
   const initialPaint = bootVehicle.paint;
   const assets = startBootAssets(stage, initialPaint, bootVehicle.id);
   const { buildOpenWorldVenueAsync } = await import('./world/open-world/venue-async.ts');
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
-    progress.setTarget(fraction, label, detail);
+    progress.setTarget(fraction * BOOT_MILESTONES.venueWeight, label, detail);
     await progress.yieldFrame();
   }, () => assets.surfaceScans, shouldPreloadNeon(params));
-  progress.setTarget(0.82, 'Finishing Assets…', 'Preparing coupe, character rigs & shadow atlas');
+  progress.setTarget(BOOT_MILESTONES.assets, 'Preparing vehicles', 'Loading cars, characters and shadows');
   await progress.yieldFrame();
   const [RAPIER, carVisual, rigPool, parkedFleet] = await Promise.all([assets.rapier, assets.carVisual, assets.rigPool, assets.parkedFleet, assets.buildingSun]);
   const venue = openWorld.venue;
@@ -131,7 +141,7 @@ async function boot(): Promise<void> {
   const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
-  progress.setTarget(0.86, 'Starting Malibu Physics…', 'Building colliders & traffic simulation');
+  progress.setTarget(BOOT_MILESTONES.physics, 'Starting traffic', 'Setting up driving physics');
   await progress.yieldFrame();
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   if (bootVehicle.id !== 'coupe') sim.setVehicleClass(1, bootVehicle.id);
@@ -395,7 +405,7 @@ async function boot(): Promise<void> {
   rigPool.getOrCreate(1);
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   awaitPeople(fetchModelEarly(PEOPLE_MODEL));
-  progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
+  progress.setTarget(BOOT_MILESTONES.graphics, 'Preparing graphics', 'Lighting the streets');
   await progress.yieldFrame();
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
   const reflections = initialVeh ? vehicleProbe.prime() : null;
@@ -414,13 +424,16 @@ async function boot(): Promise<void> {
     }
     stage.scene.add(samples);
     await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
-      progress.setTarget(0.89 + (done / total) * 0.09, 'Warming Graphics Pipeline…', `Compiling shaders (${done}/${total})`);
+      const fraction = done / total;
+      const range = BOOT_MILESTONES.reflections - BOOT_MILESTONES.graphics;
+      progress.setTarget(BOOT_MILESTONES.graphics + fraction * range, 'Preparing graphics', 'Compiling shaders and loading textures');
     }).catch((error: unknown) => console.error(error));
   } finally {
     samples.removeFromParent();
     releaseSamples();
     for (const resource of resources) resource.dispose();
   }
+  progress.setTarget(BOOT_MILESTONES.reflections, 'Setting up reflections', 'Capturing the view around your car');
   stage.primeNextFrame();
   if (initialVeh) {
     stage.camera.position.set(initialVeh.car.x, initialVeh.air.y + 1.5, initialVeh.car.z);
@@ -439,6 +452,7 @@ async function boot(): Promise<void> {
     if (initialProbe) heroCar.setReflectionProbe(initialProbe);
   }
 
+  progress.setTarget(BOOT_MILESTONES.firstFrame, 'Entering Malibu', 'Drawing the first frame');
   const handleStreak = (streak: number): void => {
     if (streakCallout.trigger(streak)) combatSfx.playStreak(streak);
   };
