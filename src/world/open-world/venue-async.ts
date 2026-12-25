@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { townBridge, townCrossings } from '../../../sim/world/town.ts';
@@ -86,8 +87,9 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const planting = buildTownPlanting(world);
   await maybeYield();
-  const hillOutcrops = buildHillOutcrops(world);
-  const fallenLogs = buildFallenLogs(world);
+  const prepare = (object: THREE.Object3D): Promise<void> => stage.compile(object);
+  const hillOutcrops = buildHillOutcrops(world, prepare);
+  const fallenLogs = buildFallenLogs(world, prepare);
   await step(0.47, 'Planting Coastal Foliage…', 'Placing mature street trees, palms, agave & planters');
   const palms = buildTownPalms(world);
   await maybeYield();
@@ -104,8 +106,8 @@ export async function buildOpenWorldVenueAsync(
   const hydrants = buildHydrants(world);
   await maybeYield();
   const looseModels = buildLooseModels(world);
-  const beachSigns = buildBeachSigns(world);
-  const trashBarrels = buildTrashBarrels(world, ground.sandHeight);
+  const beachSigns = buildBeachSigns(world, prepare);
+  const trashBarrels = buildTrashBarrels(world, ground.sandHeight, prepare);
   const beachCamps = buildBeachCamps(world, ground.sandHeight);
   const cityLotLife = buildCityLotLife(world);
   const delineators = buildDelineators(world);
@@ -144,7 +146,7 @@ export async function buildOpenWorldVenueAsync(
   await step(0.80, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel);
   await maybeYield();
-  const activity = buildTownActivity(world, crossings, (object) => stage.compile(object), 0, { ambientSedans: false });
+  const activity = buildTownActivity(world, crossings, prepare, 0, { ambientSedans: false });
   await lighting;
   await beachProps.prepared;
   if (neonLighting) await neonLighting;

@@ -175,6 +175,7 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
           dynamicLevel: sceneStats.dynamicLevel,
           msaaSamples: sceneStats.msaaSamples,
           shadowStride: sceneStats.shadowStride,
+          lateShaders: sceneStats.lateShaders,
           cpuMs: state.lastCpuMs ?? 0,
           simMs: state.lastSimMs ?? 0,
           renderSubmitMs: state.lastRenderMs ?? 0,

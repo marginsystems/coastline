@@ -112,9 +112,8 @@ export function buildTownActivity(
   const visitorSlotCapacity = Math.max(coastalCapacity + 64, 1024);
   const walkers = buildPedestrianView(visitorSlotCapacity + cars.length * 2, prepare);
   const drivers = createTrafficDrivers(cars, world.index);
-  const dogs = buildDogView(prepare);
+  const dogs = buildDogView();
   group.add(dogs.group);
-  if (typeof document !== 'undefined') void whenBootSettled().then(() => (disposed ? undefined : dogs.warm()));
   const driverPaces = new Float32Array(cars.length);
   for (const mesh of walkers.objects) {
     group.add(mesh);

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { collectFirstDraws, drawInBatches, FIRST_DRAWS, standIn } from './first-draws.ts';
+
+const byName = (material: THREE.Material): string => material.name;
+
+test('one stand-in is drawn for each program, vertex layout and blend', () => {
+  const box = new THREE.BoxGeometry(), coloured = new THREE.BoxGeometry();
+  coloured.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(coloured.getAttribute('position').count * 4), 4, true));
+  const stone = new THREE.MeshStandardMaterial({ name: 'one' }), wood = new THREE.MeshStandardMaterial({ name: 'one' });
+  const glass = new THREE.MeshStandardMaterial({ name: 'one', transparent: true }), other = new THREE.MeshStandardMaterial({ name: 'two' });
+  const unready = new THREE.MeshStandardMaterial({ name: '' });
+  const meshes = [[box, stone], [box, wood], [coloured, stone], [box, glass], [box, other], [box, unready]] as const;
+  const draws = collectFirstDraws(meshes.map(([geometry, material]) => new THREE.Mesh(geometry, material)), byName);
+  assert.deepEqual(draws.map((mesh) => mesh.material), [stone, stone, glass, other]);
+});
+
+test('a stand-in keeps the vertex layout and leaves the real mesh alone', () => {
+  const skeleton = new THREE.Skeleton([new THREE.Bone()]), geometry = new THREE.PlaneGeometry(4, 4, 6, 6);
+  const buffer = new THREE.InterleavedBuffer(new Float32Array(geometry.getAttribute('position').count * 8).fill(1), 8);
+  geometry.setAttribute('skinWeight', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+  geometry.setAttribute('skinIndex', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+  geometry.morphAttributes.position = [geometry.getAttribute('position')];
+  const real = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+  real.bind(skeleton);
+  const stand = standIn(real, real.material);
+  assert.ok(stand instanceof THREE.SkinnedMesh);
+  assert.equal(stand.skeleton, skeleton);
+  const weight = stand.geometry.getAttribute('skinWeight'), joints = stand.geometry.getAttribute('skinIndex');
+  assert.ok(weight instanceof THREE.InterleavedBufferAttribute && joints instanceof THREE.InterleavedBufferAttribute);
+  assert.equal(weight.data, joints.data);
+  assert.equal(weight.data.stride, 8);
+  assert.equal(joints.offset, 4);
+  assert.equal(stand.geometry.morphAttributes.position?.length, 1);
+  assert.equal(stand.geometry.getAttribute('position').count, FIRST_DRAWS.vertices);
+  assert.ok([...weight.data.array].every((value) => value === 0));
+  assert.equal(real.geometry, geometry);
+  assert.ok([...buffer.array].every((value) => value === 1));
+});
+
+test('an instanced stand-in keeps its colours and draws one copy', () => {
+  const real = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 40);
+  real.setColorAt(0, new THREE.Color(1, 0, 0));
+  const stand = standIn(real, real.material);
+  assert.ok(stand instanceof THREE.InstancedMesh);
+  assert.equal(stand.count, 1);
+  assert.ok(stand.instanceColor);
+  assert.equal(real.count, 40);
+});
+
+test('slow draws go one at a time, quick ones in growing batches and unseen ones all together, under the lights of the scene', async () => {
+  const run = async (costMs: number, unseen = false): Promise<number[]> => {
+    const scene = new THREE.Scene(), lamp = new THREE.PointLight(), dark = new THREE.PointLight();
+    dark.visible = false;
+    scene.add(lamp, dark);
+    const draws = Array.from({ length: 12 }, () => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    const sizes: number[] = [];
+    let clock = 0;
+    await drawInBatches(draws, scene, new THREE.PerspectiveCamera(), {
+      draw: (stage) => {
+        assert.deepEqual(stage.children.filter((child) => child instanceof THREE.Light), [lamp]);
+        sizes.push(stage.children.length - 1);
+      },
+      settled: async () => { clock += costMs * (sizes.at(-1) ?? 0); },
+      now: () => clock,
+      unseen: () => unseen,
+    });
+    assert.equal(lamp.parent, scene);
+    return sizes;
+  };
+  assert.deepEqual(await run(80), Array.from({ length: 12 }, () => 1));
+  assert.deepEqual(await run(1), [1, 2, 4, 5]);
+  assert.deepEqual(await run(80, true), [12]);
+});

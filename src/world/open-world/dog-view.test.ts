@@ -58,27 +58,14 @@ test('a crowd of dogs is capped to the nearest ones', () => {
   view.dispose();
 });
 
-test('warming the view compiles one sample and leaves nothing on screen', async () => {
-  const prepared: THREE.Object3D[] = [];
-  const view = buildDogView(async (object) => { prepared.push(object); });
-  await view.warm();
-  view.begin(camera);
-  view.finish(0);
-  assert.equal(prepared.length, 1);
+test('every breed waits in the view out of sight, so a first dog needs no new shader', () => {
+  const view = buildDogView();
+  const waiting = view.group.children.filter((child) => child instanceof THREE.SkinnedMesh);
+  assert.equal(waiting.length, DOG_BREEDS.length);
   assert.equal(shown(view.group).length, 0);
-  view.dispose();
-});
-
-test('a dog met while the view is still warming is on screen', async () => {
-  let finish = (): void => undefined;
-  const view = buildDogView(() => new Promise<void>((resolve) => { finish = resolve; }));
-  const warming = view.warm();
   view.begin(camera);
   DOG_BREEDS.forEach((breed, i) => view.add({ x: 0, y: 0, z: 0, yaw: 0, dog: dog(i, breed) }, 5, 90));
   view.finish(1);
-  assert.equal(shown(view.group).length, DOG_BREEDS.length);
-  finish();
-  await warming;
-  assert.equal(shown(view.group).length, DOG_BREEDS.length);
+  assert.deepEqual(shown(view.group), waiting);
   view.dispose();
 });

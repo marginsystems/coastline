@@ -112,8 +112,8 @@ export function loadDeferredPoliceFleet(stage: Stage, onReady: (fleet: FleetView
     .then(() => loadFleetView(BOOT_ASSETS.policeUrl, BOOT_ASSETS.copCapacity, { lightbar: true }))
     .then(async (fleet) => {
       receiveBuildingSun(fleet.group);
-      stage.scene.add(fleet.group);
       await stage.compile(fleet.group).catch(() => undefined);
+      stage.scene.add(fleet.group);
       onReady(fleet);
     })
     .catch(() => undefined);

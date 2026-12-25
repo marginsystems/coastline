@@ -1,5 +1,6 @@
 import { groundLift, groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
+import { showWhenPrepared, type PrepareScenery } from './loaded-scenery.ts';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenSceneryMayLoad } from '../../boot-gate.ts';
@@ -65,7 +66,7 @@ export function bleachedWood(material: THREE.Material): THREE.Material {
   return wood;
 }
 
-export function buildFallenLogs(world: World): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
+export function buildFallenLogs(world: World, prepare?: PrepareScenery): { group: THREE.Group; overlays: THREE.Object3D[]; update(): void } {
   const logs = planFallenLogs(world);
   const group = new THREE.Group();
   group.name = 'Malibu fallen logs';
@@ -85,7 +86,8 @@ export function buildFallenLogs(world: World): { group: THREE.Group; overlays: T
       decals.boundingSphere = null;
     });
   });
-  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(FALLEN_LOGS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(FALLEN_LOGS.url)).then(async ({ scene }) => {
+    const loaded = new THREE.Group();
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
     const cells = sectors(logs, LOG_SECTOR.size);
@@ -98,10 +100,11 @@ export function buildFallenLogs(world: World): { group: THREE.Group; overlays: T
         batch.computeBoundingSphere();
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
-        group.add(moving.batch(batch, cell));
+        loaded.add(moving.batch(batch, cell));
         freezeStaticTransforms(batch);
       }
     });
+    await showWhenPrepared(group, loaded, prepare);
   }).catch((error: unknown) => console.warn('Could not load fallen logs.', error));
   return { group, overlays: [decals], update: moving.update };
 }

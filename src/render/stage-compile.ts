@@ -1,25 +1,11 @@
 import * as THREE from 'three';
 
-const shaderSourceIds = new Map<string, number>();
-
-function shaderVariantId(material: THREE.Material): string {
-  if (!(material instanceof THREE.ShaderMaterial)) return '';
-  const source = `${material.vertexShader}\0${material.fragmentShader}`;
-  let id = shaderSourceIds.get(source);
-  if (id === undefined) {
-    id = shaderSourceIds.size + 1;
-    shaderSourceIds.set(source, id);
-  }
-  return `sh${id}`;
-}
-
-export function compileMaterialKey(material: THREE.Material, object: THREE.Mesh): string {
-  const has = (k: string): string => (Reflect.get(material, k) ? '1' : '0');
-  const inst = object instanceof THREE.InstancedMesh ? `i${object.instanceColor ? 'c' : 'p'}` : object instanceof THREE.SkinnedMesh ? 'k' : 's';
-  const morphs = object.geometry.morphAttributes['position']?.length ?? 0;
-  const geoFlags = `${object.geometry.getAttribute('color')?.itemSize ?? 0}${object.geometry.hasAttribute('normal') ? '1' : '0'}${object.geometry.hasAttribute('uv1') ? '1' : '0'}${object.geometry.hasAttribute('tangent') ? '1' : '0'}`;
-  const fog = Reflect.get(material, 'fog') === false ? '0' : '1';
-  return `${material.type}:${shaderVariantId(material)}:${material.customProgramCacheKey()}:${inst}:sd${material.side}:sp${Number(material.forceSinglePass)}:bl${material.blending}:m${morphs}:gf${geoFlags}:fg${fog}:${material.toneMapped ? '1' : '0'}${material.depthWrite ? '1' : '0'}${has('wireframe')}:${has('map')}${has('normalMap')}${has('roughnessMap')}${has('metalnessMap')}${has('aoMap')}${has('emissiveMap')}${has('alphaMap')}${has('bumpMap')}${has('displacementMap')}${has('lightMap')}${has('clearcoatMap')}${has('envMap')}${has('flatShading')}${has('vertexColors')}${material.transparent ? 't' : 'o'}${material.alphaTest > 0 ? 'a' : 'n'}${object.receiveShadow ? 'r' : 'x'}`;
+export function shapeKey(mesh: THREE.Mesh): string {
+  const { geometry } = mesh;
+  const kind = mesh instanceof THREE.InstancedMesh ? `i${mesh.instanceColor ? 'c' : 'p'}${mesh.morphTexture ? 'm' : 's'}` : mesh instanceof THREE.SkinnedMesh ? 'k' : 's';
+  const layout = ['normal', 'tangent', 'uv1', 'uv2', 'uv3'].map((name) => Number(geometry.hasAttribute(name))).join('');
+  const morphs = (['position', 'normal', 'color'] as const).map((name) => geometry.morphAttributes[name]?.length ?? 0).join('.');
+  return `${kind}:c${geometry.getAttribute('color')?.itemSize ?? 0}:${layout}:m${morphs}:${mesh.receiveShadow ? 'r' : 'x'}`;
 }
 
 export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
@@ -28,7 +14,7 @@ export function collectCompileTargets(root: THREE.Object3D): THREE.Mesh[] {
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const mats = Array.isArray(object.material) ? object.material : [object.material];
-    const key = mats.map((m) => compileMaterialKey(m, object)).join('|');
+    const key = `${mats.map((m) => m.uuid).join('|')}:${shapeKey(object)}`;
     if (seen.has(key)) return;
     seen.add(key);
     targets.push(object);
@@ -75,23 +61,23 @@ export function collectShadowTargets(root: THREE.Object3D): ShadowCompileTarget[
 }
 
 export function makeShadowDepthMaterial(mesh: THREE.Mesh, material: THREE.Material): { material: THREE.Material; owned: boolean } {
-  if (mesh.customDepthMaterial) return { material: mesh.customDepthMaterial, owned: false };
-  const alphaTest = material.alphaToCoverage ? 0.5 : material.alphaTest;
-  const depth = new THREE.MeshDepthMaterial();
+  const custom = mesh.customDepthMaterial;
+  const depth = custom ?? new THREE.MeshDepthMaterial();
   depth.side = material.shadowSide !== null ? material.shadowSide : shadowMaterialSide(material.side);
-  depth.wireframe = Boolean(Reflect.get(material, 'wireframe'));
-  depth.alphaTest = alphaTest;
-  const map: unknown = Reflect.get(material, 'map');
-  const alphaMap: unknown = Reflect.get(material, 'alphaMap');
-  if (map instanceof THREE.Texture) depth.map = map;
-  if (alphaMap instanceof THREE.Texture) depth.alphaMap = alphaMap;
-  const disp: unknown = Reflect.get(material, 'displacementMap');
-  if (disp instanceof THREE.Texture) {
-    depth.displacementMap = disp;
-    depth.displacementScale = Number(Reflect.get(material, 'displacementScale') ?? 1);
-    depth.displacementBias = Number(Reflect.get(material, 'displacementBias') ?? 0);
-  }
-  return { material: depth, owned: true };
+  depth.alphaTest = material.alphaToCoverage ? 0.5 : material.alphaTest;
+  const texture = (key: string): THREE.Texture | null => {
+    const value: unknown = Reflect.get(material, key);
+    return value instanceof THREE.Texture ? value : null;
+  };
+  Object.assign(depth, {
+    wireframe: Boolean(Reflect.get(material, 'wireframe')),
+    map: texture('map'),
+    alphaMap: texture('alphaMap'),
+    displacementMap: texture('displacementMap'),
+    displacementScale: Number(Reflect.get(material, 'displacementScale') ?? 1),
+    displacementBias: Number(Reflect.get(material, 'displacementBias') ?? 0),
+  });
+  return { material: depth, owned: custom === undefined };
 }
 
 export interface ScopedCompileRenderer {

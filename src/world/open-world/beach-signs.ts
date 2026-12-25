@@ -1,5 +1,6 @@
 import { groundOffset, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
+import { showWhenPrepared, type PrepareScenery } from './loaded-scenery.ts';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenSceneryMayLoad } from '../../boot-gate.ts';
@@ -22,7 +23,7 @@ function signShadowGeometry(variant: number): THREE.BufferGeometry {
   return geometry;
 }
 
-export function buildBeachSigns(world: World) {
+export function buildBeachSigns(world: World, prepare?: PrepareScenery) {
   const signs = world.scenery.beachSigns;
   const group = new THREE.Group();
   group.name = 'Beach rule signs';
@@ -65,7 +66,8 @@ export function buildBeachSigns(world: World) {
   for (const { members } of byVariant) members.forEach((sign, index) => indices.set(sign, index));
   const moved = new Map<BeachSign, number>();
 
-  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(SIGN_MODELS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(SIGN_MODELS.url)).then(async ({ scene }) => {
+    const loaded = new THREE.Group();
     scene.updateMatrixWorld(true);
     scene.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
@@ -83,10 +85,11 @@ export function buildBeachSigns(world: World) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      group.add(mesh);
+      loaded.add(mesh);
       freezeStaticTransforms(mesh);
       batches.push({ mesh, transform: part.matrixWorld });
     });
+    await showWhenPrepared(group, loaded, prepare);
   }).catch((error: unknown) => {
     group.clear();
     console.warn('Could not load beach signs.', error);

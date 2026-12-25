@@ -29,11 +29,11 @@ import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
 import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
+import { collectFirstDraws, drawForFirstTime, drawInBatches, drawsSettled, programsHeld } from './first-draws.ts';
 import {
   collectCompileTargets,
   collectCompileTextures,
   collectShadowTargets,
-  compileMaterialKey,
   kickScopedCompile,
   makeShadowDepthMaterial,
   type ScopedCompileRenderer,
@@ -44,7 +44,6 @@ export {
   collectCompileTargets,
   collectCompileTextures,
   collectShadowTargets,
-  compileMaterialKey,
   kickScopedCompile,
   type ScopedCompileRenderer,
   type ShadowCompileTarget,
@@ -173,7 +172,7 @@ export interface Stage {
   primeNextFrame(): void;
   detailViewportSize(): { width: number; height: number };
   drawnSize(): { width: number; height: number };
-  sceneStats(): { readonly calls: number; readonly triangles: number; readonly dynamicLevel: number; readonly msaaSamples: number; readonly shadowStride: number };
+  sceneStats(): { readonly calls: number; readonly triangles: number; readonly dynamicLevel: number; readonly msaaSamples: number; readonly shadowStride: number; readonly lateShaders: number };
   render(deltaSeconds: number): void;
 }
 
@@ -285,6 +284,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   scene.matrixAutoUpdate = false;
   reliefRenderer(renderer, scene);
   const prepareLights = cacheViewLights(renderer, scene);
+  let lateShaders = 0;
   const camera = new THREE.PerspectiveCamera(60, 1, RENDER.near, RENDER.far);
   camera.layers.enable(REFLECTED_LAYER);
   camera.layers.enable(UNREFLECTED_LAYER);
@@ -293,7 +293,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let tier = FULL_QUALITY;
   const gl = renderer.getContext();
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
-  const reflection = new PlanarReflection(0);
+  const reflection = new PlanarReflection(supportedSamples(tier.msaaSamples, sampleCounts));
   const steadyShadows = createSteadyShadows();
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
@@ -353,6 +353,15 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let compileChain: Promise<void> = Promise.resolve();
   const governor = new DynamicScaleGovernor();
   const noLights = new THREE.Object3D();
+  const drawFirst = (meshes: readonly THREE.Mesh[], onBatch?: (share: number) => void): Promise<void> => {
+    const draws = collectFirstDraws(meshes, (material) => programsHeld(renderer, material));
+    return drawInBatches(draws, scene, camera, {
+      draw: (stand) => drawForFirstTime(renderer, scenePass.target, camera, stand),
+      settled: () => drawsSettled(gl),
+      now: () => performance.now(),
+      unseen: () => document.hidden,
+    }, (done) => onBatch?.(done / draws.length));
+  };
 
   const setLensUniform = (name: string, value: number): void => {
     const uniform = lens.uniforms[name];
@@ -384,6 +393,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     steadyView.aoIntensity = ao.enabled ? ao.blendIntensity : 0;
     if (samplesChanged) {
       scenePass.setSamples(samples);
+      reflection.setSamples(samples);
       syncAntialias(samples);
     }
     if (scaleChanged || samplesChanged) resize();
@@ -415,6 +425,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     activeTier = applyDynamicToTier(tier, dynamicLevel);
     const samples = supportedSamples(Math.min(next.msaaSamples, dynamicLevel.msaaSamples), sampleCounts);
     scenePass.setSamples(samples);
+    reflection.setSamples(samples);
     scenePass.shadowStride = dynamicLevel.shadowStride;
     scenePass.invalidateShadow();
     scenePass.skipCopy = true;
@@ -511,6 +522,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
             }
             if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
           }
+          await drawFirst(collectCompileTargets(object));
         } finally {
           await Promise.allSettled(compiles);
           for (const mat of ownedDepthMaterials) mat.dispose();
@@ -612,35 +624,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       renderer.compile(noLights, camera, scene);
       lightsStale = false;
-      if (ao.enabled) {
-        ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
-      }
-      steadyView.render(renderer);
-      steadyView.reset();
-      await yieldStep();
-      if (bloom.enabled) {
-        bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
-      }
-      setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
-      const prevLensToScreen = lens.renderToScreen;
-      lens.renderToScreen = !output.enabled;
-      lens.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-      lens.renderToScreen = prevLensToScreen;
-      await yieldStep();
-      if (output.enabled) {
-        output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
-      }
-      if (edgeAntialias.enabled) {
-        edgeAntialias.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
-      }
-      if (morphology?.enabled) {
-        morphology.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
-      }
       renderer.setRenderTarget(null);
       holdPrograms(renderer);
       for (const depthMat of ownedDepthMaterials) depthMat.dispose();
@@ -679,18 +662,49 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         const texEnd = sliceStart + RENDER.textureWarmSliceMs;
         if (performance.now() < texEnd) uploadTextureSlice(texEnd);
         const settled = totalPrograms - pending.size;
-        onSlice?.(Math.min(total, Math.round(total * (0.45 + (settled / totalPrograms) * 0.45))), total);
+        onSlice?.(Math.min(total, Math.round(total * (0.45 + (settled / totalPrograms) * 0.15))), total);
         if (pending.size > 0) await yieldStep();
       }
       for (const program of pending) {
         prepareLights(program.getUniforms());
         await yieldStep();
       }
+      if (ao.enabled) {
+        ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      steadyView.render(renderer);
+      steadyView.reset();
+      await yieldStep();
+      if (bloom.enabled) {
+        bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
+      const prevLensToScreen = lens.renderToScreen;
+      lens.renderToScreen = !output.enabled;
+      lens.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+      lens.renderToScreen = prevLensToScreen;
+      await yieldStep();
+      if (output.enabled) {
+        output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      if (edgeAntialias.enabled) {
+        edgeAntialias.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      if (morphology?.enabled) {
+        morphology.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
+        await yieldStep();
+      }
+      renderer.setRenderTarget(null);
       while (texCursor < textureList.length) {
         const uploaded = uploadTextureSlice(performance.now() + RENDER.textureWarmSliceMs);
-        onSlice?.(Math.min(total, Math.round(total * (0.9 + (texCursor / Math.max(1, textureList.length)) * 0.1))), total);
+        onSlice?.(Math.min(total, Math.round(total * (0.6 + (texCursor / Math.max(1, textureList.length)) * 0.05))), total);
         if (uploaded && texCursor < textureList.length) await yieldStep();
       }
+      await drawFirst(targets, (share) => onSlice?.(Math.min(total, Math.round(total * (0.65 + share * 0.35))), total));
       holdPrograms(renderer);
     },
     primeNextFrame() {
@@ -711,9 +725,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         dynamicLevel: governor.activeLevel,
         msaaSamples: scenePass.target.samples,
         shadowStride: scenePass.shadowStride,
+        lateShaders,
       };
     },
     render(deltaSeconds) {
+      const prepared = renderer.info.programs?.length ?? 0;
       const now = performance.now();
       const wallMs = lastRenderAt > 0 ? now - lastRenderAt : 0;
       lastRenderAt = now;
@@ -742,6 +758,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
         composer.render(deltaSeconds);
       });
+      lateShaders += (renderer.info.programs?.length ?? 0) - prepared;
       holdPrograms(renderer);
     },
   };

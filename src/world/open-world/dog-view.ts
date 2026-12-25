@@ -101,7 +101,7 @@ function createLeashes(most: number) {
   };
 }
 
-export function buildDogView(prepare?: (object: THREE.Object3D) => Promise<void>) {
+export function buildDogView() {
   const group = new THREE.Group();
   group.name = 'Coastline dogs';
   const leashes = createLeashes(DOG_VIEW.most);
@@ -130,22 +130,11 @@ export function buildDogView(prepare?: (object: THREE.Object3D) => Promise<void>
     group.add(rig.mesh);
     return rig;
   };
+  for (const breed of DOG_BREEDS) borrow(breed, -1);
+  for (const entry of pool) entry.rig.mesh.visible = entry.used = false;
 
   return {
     group,
-    async warm() {
-      if (!prepare) return;
-      const samples = new THREE.Group(), leash = createLeashes(1);
-      leash.string(hand.set(0, 1, 0), collar.set(1, 0.5, 0), 0);
-      leash.finish();
-      for (const breed of DOG_BREEDS) borrow(breed, -1);
-      for (const entry of pool) entry.used = false;
-      const sample = build(DOG_BREEDS[0]);
-      samples.add(sample.mesh, leash.mesh);
-      await prepare(samples);
-      sample.dispose();
-      leash.dispose();
-    },
     begin(camera: THREE.Camera) {
       queue.length = 0;
       leashes.begin();

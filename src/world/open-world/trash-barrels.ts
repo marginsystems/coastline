@@ -1,6 +1,7 @@
 import { sectors } from './visibility.ts';
 import { groundLift, groundOffset, highestUnder, onGround } from '../ground-layers.ts';
 import * as THREE from 'three';
+import { showWhenPrepared, type PrepareScenery } from './loaded-scenery.ts';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenSceneryMayLoad } from '../../boot-gate.ts';
@@ -36,7 +37,7 @@ function shadowMatrix(surface: (x: number, z: number) => number, barrel: BeachBa
   return target.compose(new THREE.Vector3(barrel.x, y, barrel.z), spin, new THREE.Vector3(reach, 1, reach));
 }
 
-export function buildTrashBarrels(world: World, surface: (x: number, z: number) => number = (x, z) => sandSurfaceHeight(world, x, z)) {
+export function buildTrashBarrels(world: World, surface: (x: number, z: number) => number = (x, z) => sandSurfaceHeight(world, x, z), prepare?: PrepareScenery) {
   const barrels = world.scenery.beachBarrels;
   const group = new THREE.Group();
   group.name = 'Beach trash barrels';
@@ -59,7 +60,8 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
   shadows.computeBoundingSphere();
   shadows.layers.set(UNREFLECTED_LAYER);
   group.add(shadows);
-  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(TRASH_BARRELS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(TRASH_BARRELS.url)).then(async ({ scene }) => {
+    const loaded = new THREE.Group();
     scene.updateMatrixWorld(true);
     const tint = new THREE.Color();
     scene.traverse((part) => {
@@ -76,11 +78,12 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
         batch.castShadow = false;
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
-        group.add(batch);
+        loaded.add(batch);
         freezeStaticTransforms(batch);
         batches.push({ mesh: batch, transform: part.matrixWorld });
       }
     });
+    await showWhenPrepared(group, loaded, prepare);
   }).catch((error: unknown) => console.warn('Could not load trash barrels.', error));
   return {
     group, overlays: [shadows],

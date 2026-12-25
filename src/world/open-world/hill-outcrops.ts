@@ -1,5 +1,6 @@
 import { sectors } from './visibility.ts';
 import * as THREE from 'three';
+import { showWhenPrepared, type PrepareScenery } from './loaded-scenery.ts';
 import { modelLoader } from '../model-loader.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenSceneryMayLoad } from '../../boot-gate.ts';
@@ -121,12 +122,13 @@ diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)))
   return stone;
 }
 
-export function buildHillOutcrops(world: World): THREE.Group {
+export function buildHillOutcrops(world: World, prepare?: PrepareScenery): THREE.Group {
   const rocks = planHillOutcrops(world);
   const group = new THREE.Group();
   group.name = 'Malibu hill outcrops';
   if (!rocks.length) return group;
-  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(HILL_OUTCROPS.url)).then(({ scene }) => {
+  void whenSceneryMayLoad().then(() => modelLoader().loadAsync(HILL_OUTCROPS.url)).then(async ({ scene }) => {
+    const loaded = new THREE.Group();
     scene.updateMatrixWorld(true);
     const matrix = new THREE.Matrix4(), placed = new THREE.Matrix4();
     const cells = sectors(rocks);
@@ -140,10 +142,11 @@ export function buildHillOutcrops(world: World): THREE.Group {
         batch.castShadow = false;
         batch.receiveShadow = true;
         batch.layers.set(UNREFLECTED_LAYER);
-        group.add(batch);
+        loaded.add(batch);
         freezeStaticTransforms(batch);
       }
     });
+    await showWhenPrepared(group, loaded, prepare);
   }).catch((error: unknown) => console.warn('Could not load hill outcrops.', error));
   return group;
 }

@@ -96,6 +96,21 @@ export class VehicleProbe {
     await Promise.all(compiled);
   }
 
+  prime(): THREE.Texture | null {
+    if (this.interval <= 0) return null;
+    const { renderer } = this;
+    const previous = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace();
+    const previousMip = renderer.getActiveMipmapLevel();
+    for (let face = 0; face < this.camera.children.length; face++) {
+      renderer.setRenderTarget(this.target, face);
+      renderer.clear();
+    }
+    renderer.setRenderTarget(previous, previousFace, previousMip);
+    this.target.texture.needsPMREMUpdate = true;
+    return this.target.texture;
+  }
+
   invalidate(): void {
     this.face = 0;
     this.faceCooldown = 0;
@@ -105,32 +120,31 @@ export class VehicleProbe {
     this.ready = false;
   }
 
-  captureImmediate(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, environmentKey = 0): THREE.Texture | null {
+  async captureAll(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, environmentKey: number, yieldStep: () => Promise<void>): Promise<THREE.Texture | null> {
     if (this.interval <= 0) return null;
     this.camera.position.set(x, y + PROBE.height, z);
     this.camera.updateMatrixWorld(true);
     const { renderer } = this;
-    const previous = renderer.getRenderTarget();
-    const previousFace = renderer.getActiveCubeFace();
-    const previousMip = renderer.getActiveMipmapLevel();
-    const shadowUpdate = renderer.shadowMap.needsUpdate;
-    const mirrorStrength = mirror.value;
-    try {
-      renderer.shadowMap.needsUpdate = false;
-      mirror.value = 0;
-      withSharedTransforms(this.scene, () => {
-        for (let i = 0; i < this.camera.children.length; i++) {
-          const faceCam = this.camera.children[i];
-          if (!(faceCam instanceof THREE.PerspectiveCamera)) continue;
-          renderer.setRenderTarget(this.target, i);
-          renderer.clear();
-          renderer.render(this.scene, faceCam);
-        }
-      });
-    } finally {
-      mirror.value = mirrorStrength;
-      renderer.shadowMap.needsUpdate = shadowUpdate;
-      renderer.setRenderTarget(previous, previousFace, previousMip);
+    for (let i = 0; i < this.camera.children.length; i++) {
+      const faceCam = this.camera.children[i];
+      if (!(faceCam instanceof THREE.PerspectiveCamera)) continue;
+      const previous = renderer.getRenderTarget();
+      const previousFace = renderer.getActiveCubeFace();
+      const previousMip = renderer.getActiveMipmapLevel();
+      const shadowUpdate = renderer.shadowMap.needsUpdate;
+      const mirrorStrength = mirror.value;
+      try {
+        renderer.shadowMap.needsUpdate = i === 0;
+        mirror.value = 0;
+        renderer.setRenderTarget(this.target, i);
+        renderer.clear();
+        withSharedTransforms(this.scene, () => renderer.render(this.scene, faceCam));
+      } finally {
+        mirror.value = mirrorStrength;
+        renderer.shadowMap.needsUpdate = shadowUpdate;
+        renderer.setRenderTarget(previous, previousFace, previousMip);
+      }
+      await yieldStep();
     }
     this.target.texture.needsPMREMUpdate = true;
     this.face = 0;

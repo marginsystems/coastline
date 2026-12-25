@@ -398,6 +398,8 @@ async function boot(): Promise<void> {
   progress.setTarget(0.89, 'Warming Graphics Pipeline…', 'Compiling PBR shaders & lighting');
   await progress.yieldFrame();
   const glass = createWindshieldBurst(stage.scene, sim.world.groundAt);
+  const reflections = initialVeh ? vehicleProbe.prime() : null;
+  if (reflections) heroCar.setReflectionProbe(reflections);
   const resources = new Set<THREE.Material | THREE.Skeleton>();
   const samples = new THREE.Group();
   samples.visible = false;
@@ -425,13 +427,14 @@ async function boot(): Promise<void> {
     venue.sky.update(stage.camera, 0);
     heroCar.setEnvironmentLight(stage.scene.environmentIntensity);
     heroCar.setDaylight(openWorld.daylight());
-    const initialProbe = vehicleProbe.captureImmediate(
+    const initialProbe = await vehicleProbe.captureAll(
       initialVeh.car.x,
       initialVeh.air.y,
       initialVeh.car.z,
       0,
       stage.reflection.strength,
       probeEnvironmentKey(openWorld.daylight(), initialAtmo.rain, initialAtmo.sunset),
+      progress.yieldFrame,
     );
     if (initialProbe) heroCar.setReflectionProbe(initialProbe);
   }
