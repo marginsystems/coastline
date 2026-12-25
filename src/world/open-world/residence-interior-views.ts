@@ -17,6 +17,7 @@ import {
   type ResTurn,
 } from './residence-interior-kits.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
+import { streetSided, streetSides } from './street-side.ts';
 import { furnishUpstairs, stairBanister, upstairsStyle } from './residence-upstairs.ts';
 import { RESIDENCE_LOOKS, residenceWindows } from './residence-models.ts';
 import { buildRoomWindowPanes, coversWindow, dressWindow, paneYaw, ROOM_WINDOWS, roomWindows, type RoomPiece, type RoomWall, type WindowPane } from './residence-windows.ts';
@@ -75,6 +76,7 @@ interface HouseDoorEntry {
   readonly bodyColor: number;
   readonly trimColor: number;
   readonly hasWindow: boolean;
+  readonly outside: boolean;
 }
 
 export interface ResidenceInteriorViews {
@@ -531,8 +533,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
   const lampMat = interiorLamp(0xffffff, 1.05);
   const fabricGeo = furnitureGeometry('fabric'), joineryGeo = furnitureGeometry('joinery');
   const fabricMat = furnitureMaterial('fabric'), joineryMat = furnitureMaterial('joinery');
-  const doorBodyMat = interiorSurface(0xffffff, 0.66, 0.14, undefined, undefined, 'furniture');
-  const doorTrimMat = interiorSurface(0xffffff, 0.44, 0.45, undefined, undefined, 'metal');
+  const doorBodyMat = streetSided(interiorSurface(0xffffff, 0.66, 0.14, undefined, undefined, 'furniture'));
+  const doorTrimMat = streetSided(interiorSurface(0xffffff, 0.44, 0.45, undefined, undefined, 'metal'));
   const doorGlassMat = interiorGlass(0x9ab8be, 0.32);
 
   const batches: Record<ResBucket, THREE.InstancedMesh> = {
@@ -560,21 +562,22 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
     const accent = look.accents[Math.floor(item.lot.tone * look.accents.length)] ?? look.accents[0] ?? 0x5c4636;
     const fId = world.doors.byTag.get(item.frontDoorTag);
     const fDef = fId !== undefined ? world.doors.defs[fId] : undefined;
-    if (fDef) doorEntries.push({ def: fDef, bodyColor: accent, trimColor: RES_VIEW.brass, hasWindow: true });
+    if (fDef) doorEntries.push({ def: fDef, bodyColor: accent, trimColor: RES_VIEW.brass, hasWindow: true, outside: true });
     if (item.garageDoorTag) {
       const gId = world.doors.byTag.get(item.garageDoorTag);
       const gDef = gId !== undefined ? world.doors.defs[gId] : undefined;
-      if (gDef) doorEntries.push({ def: gDef, bodyColor: item.lot.style === 'colonial' ? 0xf1ede2 : accent, trimColor: RES_VIEW.darkMetal, hasWindow: false });
+      if (gDef) doorEntries.push({ def: gDef, bodyColor: item.lot.style === 'colonial' ? 0xf1ede2 : accent, trimColor: RES_VIEW.darkMetal, hasWindow: false, outside: true });
     }
     for (const intTag of item.interiorDoorTags) {
       const iId = world.doors.byTag.get(intTag);
       const iDef = iId !== undefined ? world.doors.defs[iId] : undefined;
-      if (iDef) doorEntries.push({ def: iDef, bodyColor: RES_VIEW.woodDark, trimColor: RES_VIEW.brass, hasWindow: false });
+      if (iDef) doorEntries.push({ def: iDef, bodyColor: RES_VIEW.woodDark, trimColor: RES_VIEW.brass, hasWindow: false, outside: false });
     }
   }
 
-  const doorBody = makeBatch('Residence door bodies', boxGeo, doorBodyMat, Math.max(1, doorEntries.length * 2));
-  const doorTrim = makeBatch('Residence door trim', boxGeo, doorTrimMat, Math.max(1, doorEntries.length * 4));
+  const bodySides = streetSides(boxGeo, doorEntries.length * 2), trimSides = streetSides(boxGeo, doorEntries.length * 4);
+  const doorBody = makeBatch('Residence door bodies', bodySides.geometry, doorBodyMat, Math.max(1, doorEntries.length * 2));
+  const doorTrim = makeBatch('Residence door trim', trimSides.geometry, doorTrimMat, Math.max(1, doorEntries.length * 4));
   const doorGlass = makeBatch('Residence door glass', boxGeo, doorGlassMat, Math.max(1, world.residenceInteriors.lots.length));
   group.add(doorBody, doorTrim, doorGlass);
 
@@ -628,7 +631,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
     for (let i = 0; i < nearDoors.length; i++) {
       const entry = nearDoors[i];
       if (!entry) continue;
-      const { def, bodyColor, trimColor, hasWindow } = entry;
+      const { def, bodyColor, trimColor, hasWindow, outside } = entry, outward = outside ? def.yaw : null;
       const st = world.doors.states[def.id];
       if (st?.shattered) {
         nearOpens[i] = -3;
@@ -637,6 +640,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
         if (trimCount < doorTrim.instanceMatrix.count) {
           doorTrim.setMatrixAt(trimCount, composePart(def.x, def.y + def.height - 0.04, def.z, def.yaw, def.width, 0.08, def.thickness));
           doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimSides.set(trimCount, outward);
           trimCount++;
         }
         for (const side of [-1, 1]) {
@@ -644,6 +648,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
           const su = side * (def.width * 0.5 - 0.035);
           doorTrim.setMatrixAt(trimCount, composePart(def.x + su * cos, def.y + def.height * 0.5, def.z - su * sin, def.yaw, 0.07, def.height, def.thickness));
           doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimSides.set(trimCount, outward);
           trimCount++;
         }
         continue;
@@ -660,6 +665,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
         if (bodyCount < doorBody.instanceMatrix.count) {
           doorBody.setMatrixAt(bodyCount, composePart(def.x, cy, def.z, def.yaw, def.width, h, def.thickness * 0.8));
           doorBody.setColorAt(bodyCount, tmpColor.setHex(bodyColor));
+          bodySides.set(bodyCount, outward);
           bodyCount++;
         }
         for (const frac of [0.25, 0.5, 0.75]) {
@@ -667,6 +673,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
           const ry = def.y + def.height - h * frac;
           doorTrim.setMatrixAt(trimCount, composePart(def.x, ry, def.z, def.yaw, def.width + 0.02, 0.03, def.thickness));
           doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimSides.set(trimCount, outward);
           trimCount++;
         }
       } else {
@@ -688,6 +695,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
         if (bodyCount < doorBody.instanceMatrix.count) {
           doorBody.setMatrixAt(bodyCount, composePart(cx, def.y + def.height * 0.5, cz, leafYaw, def.width, def.height, def.thickness * 0.75));
           doorBody.setColorAt(bodyCount, tmpColor.setHex(bodyColor));
+          bodySides.set(bodyCount, outward);
           bodyCount++;
         }
         if (hasWindow && glassCount < doorGlass.instanceMatrix.count) {
@@ -699,6 +707,7 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
           const hu = -def.hingeSide * (def.width * 0.5 - 0.14);
           doorTrim.setMatrixAt(trimCount, composePart(cx + hu * lCos, def.y + 1.0, cz - hu * lSin, leafYaw, 0.05, 0.16, def.thickness * 1.4));
           doorTrim.setColorAt(trimCount, tmpColor.setHex(trimColor));
+          trimSides.set(trimCount, outward);
           trimCount++;
         }
       }
@@ -706,6 +715,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
 
     uploadBatch(doorBody, bodyCount);
     uploadBatch(doorTrim, trimCount);
+    bodySides.upload(bodyCount);
+    trimSides.upload(trimCount);
     uploadBatch(doorGlass, glassCount);
   };
 
@@ -749,6 +760,8 @@ export function buildResidenceInteriorViews(world: World): ResidenceInteriorView
       metalMat.dispose();
       lampMat.dispose();
       for (const part of [fabricGeo, joineryGeo, fabricMat, joineryMat]) part.dispose();
+      bodySides.geometry.dispose();
+      trimSides.geometry.dispose();
       doorBodyMat.dispose();
       doorTrimMat.dispose();
       doorGlassMat.dispose();

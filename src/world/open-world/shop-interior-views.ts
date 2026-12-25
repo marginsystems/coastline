@@ -7,6 +7,7 @@ import type { InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import { buildRoomBatches, makeDynamicBatch, uploadBatch, type BatchedRoom } from './interior-batches.ts';
 import { buildLobbyRoomBoxes, buildShopRoomBoxes, buildShopRoomShell, type KitBox } from './shop-interior-kits.ts';
+import { streetSided, streetSides } from './street-side.ts';
 
 export const SHOP_INTERIOR_VIEW = {
   roomReach: 52,
@@ -133,7 +134,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   group.name = 'Commercial shop and lobby interiors';
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  const doorFrameMat = interiorSurface(0xffffff, 0.42, 0.56, undefined, undefined, 'metal');
+  const doorFrameMat = streetSided(interiorSurface(0xffffff, 0.42, 0.56, undefined, undefined, 'metal'));
   const doorGlassMat = interiorGlass(0x9cb8be, 0.24);
   doorGlassMat.side = THREE.FrontSide;
 
@@ -173,7 +174,8 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
   }
 
   const doorPanes = makeDynamicBatch('Commercial door panes', boxGeo, doorGlassMat, Math.max(1, doors.length * 2));
-  const doorFrames = makeDynamicBatch('Commercial door frames', boxGeo, doorFrameMat, Math.max(1, doors.length * 10));
+  const frameSides = streetSides(boxGeo, doors.length * 10);
+  const doorFrames = makeDynamicBatch('Commercial door frames', frameSides.geometry, doorFrameMat, Math.max(1, doors.length * 10));
   group.add(doorPanes, doorFrames);
 
   let lastRoomX = Infinity;
@@ -220,7 +222,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
     lastDoorVersion = world.doors.version;
 
     let paneCount = 0;
-    let frameCount = 0;
+    let frameCount = 0, outward = 0;
     const pushPane = (px: number, py: number, pz: number, yaw: number, w: number, h: number, d: number): void => {
       if (paneCount >= doorPanes.instanceMatrix.count) return;
       doorPanes.setMatrixAt(paneCount, composePart(px, py, pz, yaw, w, h, d));
@@ -231,6 +233,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       if (frameCount >= doorFrames.instanceMatrix.count) return;
       doorFrames.setMatrixAt(frameCount, composePart(px, py, pz, yaw, w, h, d));
       doorFrames.setColorAt(frameCount, tmpColor.setHex(color));
+      frameSides.set(frameCount, outward);
       frameCount++;
     };
 
@@ -238,6 +241,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
       const entry = nearDoors[i];
       if (!entry) continue;
       const { def, isLobby } = entry;
+      outward = def.yaw;
       const st = world.doors.states[def.id];
       const frameColor = isLobby ? SHOP_INTERIOR_VIEW.lobbyFrameColor : SHOP_INTERIOR_VIEW.frameColor;
       if (st?.shattered) {
@@ -307,6 +311,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
 
     uploadBatch(doorPanes, paneCount);
     uploadBatch(doorFrames, frameCount);
+    frameSides.upload(frameCount);
   };
 
   return {
@@ -322,6 +327,7 @@ export function buildShopInteriorViews(world: World): ShopInteriorViews {
     dispose() {
       batches.dispose();
       boxGeo.dispose();
+      frameSides.geometry.dispose();
       doorFrameMat.dispose();
       doorGlassMat.dispose();
       for (const m of staticElevs.materials) m.dispose();

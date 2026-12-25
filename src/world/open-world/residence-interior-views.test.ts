@@ -6,6 +6,7 @@ import { HOUSE_PLANS } from '../../../sim/world/neighborhoods.ts';
 import { RESIDENCE_INTERIOR } from '../../../sim/world/residence-interiors.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
+import { STREET_SIDE } from './street-side.ts';
 
 const world = buildWorld(MALIBU), views = buildResidenceInteriorViews(world);
 
@@ -51,4 +52,23 @@ test('joined rooms share one unbroken floor', () => {
       assert.ok(covered(u, w), `${style} floor is open at ${step.toFixed(2)}`);
     }
   }
+});
+
+test('front and garage doors look out to the street, room doors do not', () => {
+  const { lot } = world.residenceInteriors.lots.find(({ garageDoorTag, interiorDoorTags }) => garageDoorTag && interiorDoorTags.length > 0) ?? { lot: null };
+  assert.ok(lot);
+  views.update(lot.x, lot.z);
+  const doors = views.group.getObjectByName('Residence door bodies'), matrix = new THREE.Matrix4(), place = new THREE.Vector3();
+  assert.ok(doors instanceof THREE.InstancedMesh && doors.count > 3);
+  const side = doors.geometry.getAttribute(STREET_SIDE.attribute), seen = new Set<string>();
+  for (let i = 0; i < doors.count; i++) {
+    doors.getMatrixAt(i, matrix);
+    place.setFromMatrixPosition(matrix);
+    const def = world.doors.defs.find(({ x, z, y, height }) => Math.hypot(x - place.x, z - place.z) < 1e-3 && Math.abs(y + height / 2 - place.y) < 1e-3);
+    assert.ok(def?.tag);
+    const outside = !def.tag.startsWith('res-int'), want = outside ? [Math.sin(def.yaw), Math.cos(def.yaw)] : [0, 0];
+    assert.ok(Math.hypot(side.getX(i) - (want[0] ?? 0), side.getY(i) - (want[1] ?? 0)) < 1e-6, def.tag);
+    seen.add(def.tag.split(':')[0] ?? '');
+  }
+  assert.deepEqual([...seen].sort(), ['res-front', 'res-garage', 'res-int']);
 });

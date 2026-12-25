@@ -4,6 +4,7 @@ import { doorAngle, DOOR_SPEC, type DoorDef, type DoorRegistry } from '../../../
 import type { Knockable, LooseMotion } from '../../../sim/world/loose-props.ts';
 import type { Storefront } from '../../../sim/world/storefront.ts';
 import { interiorGlass, interiorSurface } from './interior-materials.ts';
+import { facingStreet, streetSided } from './street-side.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 
 const DOOR_VIEW = {
@@ -36,13 +37,13 @@ export interface DoorViews {
   dispose(): void;
 }
 
-function makeUnitBox(geo: THREE.BoxGeometry, w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh {
+function makeUnitBox(geo: THREE.BufferGeometry, w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(w, h, d);
   return mesh;
 }
 
-function makeWoodLeaf(geo: THREE.BoxGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material, glassMat: THREE.Material, brassMat: THREE.Material): THREE.Group {
+function makeWoodLeaf(geo: THREE.BufferGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material, glassMat: THREE.Material, brassMat: THREE.Material): THREE.Group {
   const leaf = new THREE.Group();
   const w = def.width;
   const h = def.height;
@@ -74,7 +75,7 @@ function makeWoodLeaf(geo: THREE.BoxGeometry, def: DoorDef, bodyMat: THREE.Mater
   return leaf;
 }
 
-function makeGlassLeaf(geo: THREE.BoxGeometry, width: number, height: number, thickness: number, frameMat: THREE.Material, glassMat: THREE.Material, steelMat: THREE.Material, handleSide: number): THREE.Group {
+function makeGlassLeaf(geo: THREE.BufferGeometry, width: number, height: number, thickness: number, frameMat: THREE.Material, glassMat: THREE.Material, steelMat: THREE.Material, handleSide: number): THREE.Group {
   const leaf = new THREE.Group();
   const stile = 0.07;
   const topRail = 0.08;
@@ -107,7 +108,7 @@ function makeGlassLeaf(geo: THREE.BoxGeometry, width: number, height: number, th
   return leaf;
 }
 
-function makeShutterLeaf(geo: THREE.BoxGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
+function makeShutterLeaf(geo: THREE.BufferGeometry, def: DoorDef, bodyMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
   const leaf = new THREE.Group();
   const panel = makeUnitBox(geo, def.width, def.height, def.thickness * 0.85, bodyMat);
   panel.position.y = -def.height * 0.5;
@@ -141,33 +142,34 @@ export function buildDoorViews(
     materials.set(key, created);
     return created;
   };
-  const brassMat = getMat('brass', () => interiorSurface(DOOR_VIEW.brass, 0.32, 0.72));
-  const steelMat = getMat('steel', () => interiorSurface(DOOR_VIEW.steel, 0.35, 0.75));
+  const brassMat = getMat('brass', () => streetSided(interiorSurface(DOOR_VIEW.brass, 0.32, 0.72)));
+  const steelMat = getMat('steel', () => streetSided(interiorSurface(DOOR_VIEW.steel, 0.35, 0.75)));
   const glassMat = getMat('glass', () => interiorGlass(0x98b7bd, 0.3));
   const byStorefrontId = new Map<string, Storefront>();
   if (storefronts) {
     for (const sf of storefronts.values()) byStorefrontId.set(sf.id, sf);
   }
 
-  const bindings: DoorBinding[] = [];
+  const bindings: DoorBinding[] = [], geometries: THREE.BufferGeometry[] = [boxGeo];
   for (const def of registry.defs) {
     if (def.visual !== 'managed') continue;
-    const root = new THREE.Group();
+    const root = new THREE.Group(), sided = facingStreet(boxGeo, def.yaw);
+    geometries.push(sided);
     root.position.set(def.x, def.y, def.z);
     root.rotation.y = def.yaw;
 
-    const bodyMat = getMat(`body:${def.color}`, () => interiorSurface(def.color, def.style === 'shutter' ? 0.52 : 0.72, def.style === 'shutter' ? 0.45 : 0.06));
-    const trimMat = getMat(`trim:${def.trimColor}`, () => interiorSurface(def.trimColor, 0.56, 0.25));
+    const bodyMat = getMat(`body:${def.color}`, () => streetSided(interiorSurface(def.color, def.style === 'shutter' ? 0.52 : 0.72, def.style === 'shutter' ? 0.45 : 0.06)));
+    const trimMat = getMat(`trim:${def.trimColor}`, () => streetSided(interiorSurface(def.trimColor, 0.56, 0.25)));
     const sf = def.storefrontId ? byStorefrontId.get(def.storefrontId) : undefined;
 
     if (def.kind === 'elevator') {
-      const frame = makeUnitBox(boxGeo, def.width + 0.16, def.height + 0.1, def.thickness, trimMat);
+      const frame = makeUnitBox(sided, def.width + 0.16, def.height + 0.1, def.thickness, trimMat);
       frame.position.set(0, def.height * 0.5, -0.05);
-      const panel = makeUnitBox(boxGeo, def.width, def.height, def.thickness * 0.7, steelMat);
+      const panel = makeUnitBox(sided, def.width, def.height, def.thickness * 0.7, steelMat);
       panel.position.set(0, def.height * 0.5, 0);
-      const buttonBox = makeUnitBox(boxGeo, 0.14, 0.24, 0.05, trimMat);
+      const buttonBox = makeUnitBox(sided, 0.14, 0.24, 0.05, trimMat);
       buttonBox.position.set(def.width * 0.5 + 0.18, 1.18, 0.05);
-      const callLed = makeUnitBox(boxGeo, 0.05, 0.05, 0.06, getMat('elev-led', () => interiorSurface(0x64f0b4, 0.2, 0, 0x64f0b4, 1.1)));
+      const callLed = makeUnitBox(sided, 0.05, 0.05, 0.06, getMat('elev-led', () => interiorSurface(0x64f0b4, 0.2, 0, 0x64f0b4, 1.1)));
       callLed.position.set(def.width * 0.5 + 0.18, 1.18, 0.06);
       root.add(frame, panel, buttonBox, callLed);
       group.add(root);
@@ -176,9 +178,9 @@ export function buildDoorViews(
     }
 
     if (def.kind === 'rollup') {
-      const drum = makeUnitBox(boxGeo, def.width + 0.2, 0.34, 0.32, trimMat);
+      const drum = makeUnitBox(sided, def.width + 0.2, 0.34, 0.32, trimMat);
       drum.position.set(0, def.height + 0.14, -0.04);
-      const shutterLeaf = makeShutterLeaf(boxGeo, def, bodyMat, trimMat);
+      const shutterLeaf = makeShutterLeaf(sided, def, bodyMat, trimMat);
       shutterLeaf.position.set(0, def.height, 0);
       root.add(drum, shutterLeaf);
       group.add(root);
@@ -189,15 +191,15 @@ export function buildDoorViews(
     if (def.kind === 'sliding') {
       if (def.doubleLeaf) {
         const w = def.width * 0.5;
-        const leftLeaf = makeGlassLeaf(boxGeo, w, def.height, def.thickness, trimMat, glassMat, steelMat, 1);
-        const rightLeaf = makeGlassLeaf(boxGeo, w, def.height, def.thickness, trimMat, glassMat, steelMat, -1);
+        const leftLeaf = makeGlassLeaf(sided, w, def.height, def.thickness, trimMat, glassMat, steelMat, 1);
+        const rightLeaf = makeGlassLeaf(sided, w, def.height, def.thickness, trimMat, glassMat, steelMat, -1);
         leftLeaf.position.x = -w * 0.5;
         rightLeaf.position.x = w * 0.5;
         root.add(leftLeaf, rightLeaf);
         group.add(root);
         bindings.push({ def, root, leftLeaf, rightLeaf, trim: [leftLeaf, rightLeaf].flatMap((leaf) => leaf.children.slice(GLASS_FRAME_PARTS)), storefront: sf, lastOpen: -2, lastBroken: false });
       } else {
-        const leftLeaf = makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
+        const leftLeaf = makeGlassLeaf(sided, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide);
         root.add(leftLeaf);
         group.add(root);
         bindings.push({ def, root, leftLeaf, trim: leftLeaf.children.slice(GLASS_FRAME_PARTS), storefront: sf, lastOpen: -2, lastBroken: false });
@@ -209,8 +211,8 @@ export function buildDoorViews(
     const hingeX = def.hingeSide * def.width * 0.5;
     pivot.position.set(hingeX, 0, 0);
     const leaf = def.style === 'glass'
-      ? makeGlassLeaf(boxGeo, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide)
-      : makeWoodLeaf(boxGeo, def, bodyMat, trimMat, glassMat, brassMat);
+      ? makeGlassLeaf(sided, def.width, def.height, def.thickness, trimMat, glassMat, steelMat, -def.hingeSide)
+      : makeWoodLeaf(sided, def, bodyMat, trimMat, glassMat, brassMat);
     leaf.position.x = -hingeX;
     pivot.add(leaf);
     root.add(pivot);
@@ -292,7 +294,7 @@ export function buildDoorViews(
       }
     },
     dispose() {
-      boxGeo.dispose();
+      for (const geometry of geometries) geometry.dispose();
       for (const mat of materials.values()) mat.dispose();
     },
   };

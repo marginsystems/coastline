@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadDecodedTexture } from '../surfaces.ts';
+import { STREET_SIDE } from './street-side.ts';
 
 export type InteriorMaterialKind = 'wall' | 'floor' | 'ceiling' | 'furniture' | 'metal' | 'cool-wall' | 'industrial';
 
@@ -202,7 +203,11 @@ export function interiorSurface(
       .replace('#include <common>', `#include <common>
 varying vec3 vIntWorld;
 varying vec3 vIntNorm;
-varying float vIntSlab;`)
+varying float vIntSlab;
+#ifdef ${STREET_SIDE.define}
+attribute vec2 ${STREET_SIDE.attribute};
+varying float vStreetSide;
+#endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec4 intPos = vec4(transformed, 1.0);
 vec3 intNrm = objectNormal;
@@ -213,7 +218,10 @@ vIntSlab = 0.0;
   intNrm = mat3(instanceMatrix) * intNrm;
 #endif
 vIntWorld = (modelMatrix * intPos).xyz;
-vIntNorm = normalize(mat3(modelMatrix) * intNrm);`);
+vIntNorm = normalize(mat3(modelMatrix) * intNrm);
+#ifdef ${STREET_SIDE.define}
+vStreetSide = dot(vIntNorm.xz, ${STREET_SIDE.attribute});
+#endif`);
 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -226,6 +234,9 @@ uniform float uIntNight;
 varying vec3 vIntWorld;
 varying vec3 vIntNorm;
 varying float vIntSlab;
+#ifdef ${STREET_SIDE.define}
+varying float vStreetSide;
+#endif
 ${INTERIOR_SURFACE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 intN = normalize(vIntNorm);
@@ -233,14 +244,20 @@ vec3 intLm = intSampleLightmass(vIntWorld, intN, uIntCool, uIntHasAtlas, uIntLig
 vec2 intTex = intMicroDetail(vIntWorld, intN, uIntMode, vIntSlab);
 float intDark = mix(0.62, 0.48, uIntNight);
 float intLit = mix(1.18, 1.24, uIntNight);
-diffuseColor.rgb *= intTex.x * mix(vec3(intDark), vec3(intLit), intLm);`)
+float intIndoor = 1.0;
+#ifdef ${STREET_SIDE.define}
+intIndoor -= smoothstep(${STREET_SIDE.from.toFixed(2)}, ${STREET_SIDE.to.toFixed(2)}, vStreetSide);
+#endif
+diffuseColor.rgb *= intTex.x * mix(vec3(1.0), mix(vec3(intDark), vec3(intLit), intLm), intIndoor);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor + intTex.y, 0.08, 0.98);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 vec3 intNightTint = mix(vec3(1.0), mix(vec3(1.18, 1.03, 0.84), vec3(0.94, 1.02, 1.12), uIntCool), uIntNight);
-totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * (1.0 + 0.34 * uIntNight);`)
+totalEmissiveRadiance += diffuseColor.rgb * intLm * intNightTint * uIntBounce * (1.0 + 0.34 * uIntNight);
+totalEmissiveRadiance *= intIndoor;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 float intSky = mix(${INTERIOR_LOOK.daylightShare.toFixed(2)}, 1.0, uIntNight);
+intSky = mix(1.0, intSky, intIndoor);
 reflectedLight.indirectDiffuse *= intSky;
 reflectedLight.indirectSpecular *= intSky;`);
     shader.fragmentShader = limitGlow(shader.fragmentShader, INTERIOR_LOOK.surfaceGlow);
