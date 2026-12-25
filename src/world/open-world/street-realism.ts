@@ -1,5 +1,4 @@
 import { rigidFixture } from './instance-views.ts';
-import { surfaceMaps } from '../surfaces.ts';
 import { propShadows } from './prop-shadows.ts';
 import { buildStreetCabinets } from './street-cabinets.ts';
 import { SHOPFRONT } from '../../../sim/world/shopfronts.ts';
@@ -266,9 +265,6 @@ export function buildStreetRealism(world: World) {
 
   const galvMat = new THREE.MeshStandardMaterial({ color: 0x899191, roughness: 0.79, metalness: 0.52 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.68 });
-  const concreteHoodMat = new THREE.MeshStandardMaterial({
-    ...surfaceMaps('kerb', 0.52, 0.17), normalScale: new THREE.Vector2(0.41, 0.41), color: 0xd5d2c8, roughness: 0.94,
-  });
   const cedarMat = new THREE.MeshStandardMaterial({ color: 0x7c5434, roughness: 0.82 });
   const fabricMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
 
@@ -350,20 +346,6 @@ export function buildStreetRealism(world: World) {
 
   const meters = buildParkingMeters(world);
   group.add(meters.group);
-
-  const wellCurbs: THREE.Matrix4[] = [];
-  const wellMulch: THREE.Matrix4[] = [];
-  for (const tw of plan.treeWells) {
-    const base = m4(tw.x, tw.y, tw.z, 0);
-    wellMulch.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.025, 0)));
-    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.045, 0.66)));
-    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.045, -0.66)));
-    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.66, 0.045, 0)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
-    wellCurbs.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.66, 0.045, 0)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
-  }
-  const mulchMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.96, metalness: 0 });
-  group.add(instanced(new THREE.BoxGeometry(1.42, 0.09, 0.11), concreteHoodMat, wellCurbs, 'Sidewalk tree well curbs', false));
-  group.add(instanced(new THREE.BoxGeometry(1.24, 0.05, 1.24), mulchMat, wellMulch, 'Sidewalk tree well mulch', false));
 
   receiveBuildingSun(group);
   const shadows = propShadows(world);
