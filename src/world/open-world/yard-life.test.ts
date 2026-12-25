@@ -7,6 +7,7 @@ const element = (): object => ({ style: {}, addEventListener: () => undefined, r
 Object.assign(globalThis, { document: { createElement: element, createElementNS: element }, self: globalThis });
 process.on('unhandledRejection', () => undefined);
 Object.assign(console, { warn: () => undefined });
+const { shadowDistance } = await import('./canopy-shadows.ts');
 const { buildYardLife, nearestPieces, YARD_LOOK, yardCoat, yardPatches } = await import('./yard-life.ts');
 
 const world = buildWorld(MALIBU), { yards } = world.scenery, life = buildYardLife(yards, world.houseLots);
@@ -35,15 +36,18 @@ test('pieces are ordered for the shadow camera and coloured from their own palet
   assert.ok(first);
   const near = nearestPieces(yards, first.x, first.z, 100);
   assert.equal(near[0], first);
+  const keys = near.map(({ x, z }) => shadowDistance(x - first.x, 0, z - first.z));
+  assert.deepEqual(keys, [...keys].sort((a, b) => a - b));
   for (const piece of near) assert.ok(YARD_LOOK.coats[piece.kind].some((coat) => coat === yardCoat(piece)));
 });
 
-test('ground under yard pieces faces up and covers the piece', () => {
+test('ground under yard pieces faces up and lies under the middle of the piece', () => {
   for (const piece of yards.slice(0, 400)) for (const { corners } of yardPatches(piece)) {
     let area = 0;
     for (const [i, [x, z]] of corners.entries()) {
       const [nextX, nextZ] = corners[(i + 1) % corners.length] ?? [x, z];
       area += nextX * z - x * nextZ;
+      assert.ok((nextX - piece.x) * (z - piece.z) - (x - piece.x) * (nextZ - piece.z) > 0, `${piece.kind} at ${piece.x}, ${piece.z}`);
     }
     assert.ok(area > 0.5, `${piece.kind} ${area}`);
   }

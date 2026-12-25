@@ -28,7 +28,7 @@ export const YARD_LOOK = {
   roofs: [0x5b5550, 0x6d4a3a, 0x4a5257, 0x77695a],
   accents: [0xb5472f, 0x3f6f7d, 0xd6a24a, 0x55704a],
   slab: { tint: 0xf2ebdf, metres: 2.6, tone: [0.82, 0.24] },
-  loose: { metres: 1.7, pebble: [0xd9cfbd, 3.8], mulch: [0x94694a, 2.9], worn: [0xb09a74, 3.6] },
+  loose: { metres: 1.7, sand: 0.24, stones: 4, pebble: 0xe0d0b4, mulch: 0x946840, worn: 0xa4865a },
   round: 18,
 } as const satisfies {
   readonly reach: Readonly<Record<YardKind, number>>;
@@ -77,28 +77,35 @@ export function yardPatches(piece: YardPiece): Patch[] {
   }
 }
 
-function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[]): THREE.Mesh[] {
-  const slabs = plane(), loose = plane(), tint = new THREE.Color();
-  const spread = (ground: Exclude<Patch['ground'], 'slab'>, corners: Patch['corners']): void => {
-    const [colour, gain] = L.loose[ground];
-    layFlat(loose, corners, tint.set(colour).multiplyScalar(gain), L.loose.metres);
+function beddedStones(material: THREE.MeshStandardMaterial): void {
+  material.customProgramCacheKey = () => 'yard-gravel';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `diffuseColor.rgb *= ${L.loose.sand.toFixed(2)} + texture2D(map, vMapUv).rgb * ${L.loose.stones.toFixed(2)};`);
   };
+}
+
+function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[]): { readonly meshes: THREE.Mesh[]; readonly laid: readonly Patch['corners'][] } {
+  const slabs = plane(), loose = plane(), tint = new THREE.Color();
+  const spread = (ground: Exclude<Patch['ground'], 'slab'>, corners: Patch['corners']): void => layFlat(loose, corners, tint.set(L.loose[ground]), L.loose.metres);
   const patches = pieces.flatMap((piece) => yardPatches(piece).map((patch) => ({ ...patch, tone: piece.tone })));
-  for (const bed of tiledBeds(lots, patches.map(({ corners }) => corners))) spread('mulch', bed);
+  const beds = tiledBeds(lots, patches.map(({ corners }) => corners));
+  for (const bed of beds) spread('mulch', bed);
   for (const { ground, corners, tone } of patches) {
     if (ground === 'slab') layFlat(slabs, corners, tint.set(L.slab.tint).multiplyScalar(L.slab.tone[0] + L.slab.tone[1] * tone), L.slab.metres);
     else spread(ground, corners);
   }
-  return ([[slabs, 'sidewalk', 'Back yard patios'], [loose, 'gravel', 'Back yard gravel and mulch']] as const).map(([ground, surface, name]) => {
+  const meshes = ([[slabs, 'sidewalk', 'Back yard patios'], [loose, 'gravel', 'Back yard gravel and mulch']] as const).map(([ground, surface, name]) => {
     const material = new THREE.MeshStandardMaterial({ ...surfaceMaps(surface, 1, 1), vertexColors: true, roughness: 0.94 });
+    if (surface === 'gravel') beddedStones(material);
     const mesh = onGround(sheet(ground, material, groundLift('lot')), 'lot');
     mesh.name = name;
     return mesh;
   });
+  return { meshes, laid: [...patches.map(({ corners }) => corners), ...beds] };
 }
 
-export function buildYardLife(yards: readonly YardPiece[], lots: readonly HouseLot[]): { readonly ground: readonly THREE.Mesh[]; readonly pieces: THREE.Group; update(x: number, z: number): void } {
-  const pieces = new THREE.Group(), material = residenceMaterial({ roofs: L.roofs, accents: L.accents });
+export function buildYardLife(yards: readonly YardPiece[], lots: readonly HouseLot[]): { readonly ground: readonly THREE.Mesh[]; readonly laid: readonly Patch['corners'][]; readonly pieces: THREE.Group; update(x: number, z: number): void } {
+  const ground = layGround(yards, lots), pieces = new THREE.Group(), material = residenceMaterial({ roofs: L.roofs, accents: L.accents });
   pieces.name = 'Back yard furniture';
   const pose = new THREE.Matrix4(), paint = new THREE.Color();
   const fills = KINDS.flatMap((kind) => {
@@ -130,7 +137,7 @@ export function buildYardLife(yards: readonly YardPiece[], lots: readonly HouseL
   });
   let atX = Infinity, atZ = Infinity;
   return {
-    ground: layGround(yards, lots), pieces,
+    ground: ground.meshes, laid: ground.laid, pieces,
     update(x, z) {
       if (Math.hypot(x - atX, z - atZ) < L.refresh) return;
       atX = x;

@@ -44,12 +44,15 @@ float lawnStripe(float across, float pixel) { return (2.0 * smoothstep(-${number
 
 const { turned } = LAWN_GROUND;
 
+export const turnedTurfGlsl = (uv: string): string => `mat2(${list([turned.across, -turned.along, turned.along, turned.across])}) * ${uv} * ${number(turned.scale)}`;
+export const turnedShareGlsl = (at: string): string => `smoothstep(${list(turned.edge)}, lawnNoise(${at}.x / ${number(turned.patch)}, ${at}.y / ${number(turned.patch)}))`;
+
 const LAWN_FRAGMENT = `
 vec2 lawnAt = vMapUv * ${number(LAWN_GROUND.metres)};
 float lawnPixel = max(length(dFdx(lawnAt)), length(dFdy(lawnAt)));
 vec3 turf = texture2D(map, vMapUv).rgb;
-vec3 turnedTurf = texture2D(map, mat2(${list([turned.across, -turned.along, turned.along, turned.across])}) * vMapUv * ${number(turned.scale)}).rgb;
-turf = mix(turf, turnedTurf, smoothstep(${list(turned.edge)}, lawnNoise(lawnAt.x / ${number(turned.patch)}, lawnAt.y / ${number(turned.patch)})));
+vec3 turnedTurf = texture2D(map, ${turnedTurfGlsl('vMapUv')}).rgb;
+turf = mix(turf, turnedTurf, ${turnedShareGlsl('lawnAt')});
 turf *= mix(vec3(${list(LAWN_GROUND.dry)}), vec3(${list(LAWN_GROUND.green)}), lawnLush(lawnAt.x, lawnAt.y, lawnPixel, vMow.w));
 diffuseColor.rgb *= turf * (1.0 + ${number(LAWN_GROUND.stripeDepth)} * vMow.z * lawnStripe(dot(lawnAt, vMow.xy), lawnPixel));`;
 

@@ -48,6 +48,8 @@ test('pieces of one yard keep apart and stay inside their garden', () => {
   for (const piece of yards) {
     const lot = houseLotAt(world.houseLots, piece.x, piece.z, 0);
     assert.ok(lot, `${piece.kind} at ${piece.x}, ${piece.z}`);
+    const plot = plotOf(piece), { garden } = lot;
+    assert.ok(plot.minX > garden.minX - 0.01 && plot.maxX < garden.maxX + 0.01 && plot.minZ > garden.minZ - 0.01 && plot.maxZ < garden.maxZ + 0.01, `${piece.kind} at ${piece.x}, ${piece.z}`);
     byLot.set(lot, [...byLot.get(lot) ?? [], piece]);
   }
   for (const pieces of byLot.values()) for (const [i, piece] of pieces.entries()) for (const other of pieces.slice(i + 1)) {
@@ -58,7 +60,7 @@ test('pieces of one yard keep apart and stay inside their garden', () => {
 test('planning yards moves nothing that was already in the world and repeats exactly', () => {
   const solids = yards.flatMap(yardSolids), { obstacles } = world.scenery, before = obstacles.slice(0, obstacles.length - solids.length);
   assert.deepEqual(obstacles.slice(before.length), solids);
-  assert.deepEqual(planYards(world, world.scenery.trees, before.map(obstacleBounds)).length, yards.length);
+  assert.deepEqual(planYards(world, world.scenery.trees, before.map(obstacleBounds)), yards);
   assert.deepEqual(buildWorld(MALIBU).scenery.yards, yards);
 });
 
