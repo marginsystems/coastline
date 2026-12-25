@@ -4,7 +4,6 @@ import type { Road } from '../sim/world/roads.ts';
 import { CITIZEN_SIM, damageCitizenVehicle } from '../sim/world/citizen-sim.ts';
 import { buildWorld, type World } from '../sim/world/world.ts';
 import { buildCitizenActivity, type CitizenActivity } from '../src/world/open-world/citizen-activity.ts';
-import { PARKED_CARS } from '../src/world/open-world/residence-cars.ts';
 
 export const CENSUS = {
   sightMetres: 150,
@@ -92,35 +91,13 @@ export function compareFrames(before: CarFrame, after: CarFrame, from: Watcher, 
   return breaks;
 }
 
-export function createDriveways(world: World, activity: CitizenActivity) {
-  let atX = Infinity, atZ = Infinity;
-  let shown: number[] = [];
-  return {
-    step(x: number, z: number, dt: number): readonly number[] {
-      if (activity.shouldRefreshDriveways(dt) || Math.hypot(x - atX, z - atZ) >= PARKED_CARS.refreshMetres) {
-        atX = x;
-        atZ = z;
-        shown = world.houseLots.flatMap((lot, index) => lot.car && Math.hypot(lot.car.x - x, lot.car.z - z) < PARKED_CARS.reach
-          && activity.isLotCarParked(index) ? [index] : []);
-      }
-      return shown;
-    },
-  };
-}
-
-function frameOf(world: World, activity: CitizenActivity, driveways: readonly number[], x: number, z: number): Map<number, SeenCar> {
-  const frame = new Map<number, SeenCar>();
-  for (const index of driveways) {
-    const car = world.houseLots[index]?.car, id = activity.sim.registry.homePrimaryByLot.get(index);
-    if (car && id !== undefined) frame.set(id, { x: car.x, z: car.z, speed: 0, state: 'driveway' });
-  }
-  for (const car of activity.carsNear(x, z)) {
+function frameOf(activity: CitizenActivity, x: number, z: number): Map<number, SeenCar> {
+  return new Map(activity.carsNear(x, z).map((car) => {
     const agent = activity.sim.active.get(car.citizenId);
-    frame.set(car.citizenId, {
+    return [car.citizenId, {
       x: car.x, z: car.z, speed: car.parked ? 0 : Math.abs(agent?.speed ?? 0), state: car.parked ? 'parked' : agent?.phase ?? 'remote',
-    });
-  }
-  return frame;
+    }];
+  }));
 }
 
 function nearestRoad(world: World, x: number, z: number): { readonly road: Road; readonly index: number } | null {
@@ -177,7 +154,6 @@ function wreckNearest(activity: CitizenActivity, at: Watcher, minute: number): v
 export function watchCars(world: World, activity: CitizenActivity, spot: { readonly name: string; readonly x: number; readonly z: number },
   time: keyof typeof CENSUS.minutes, mode: CensusMode): CensusRun {
   freshCity(activity);
-  const driveways = createDriveways(world, activity);
   const driver = createDriver(world, spot.x, spot.z);
   const { stepSeconds: dt } = CENSUS;
   const breaks: CarBreak[] = [];
@@ -189,10 +165,9 @@ export function watchCars(world: World, activity: CitizenActivity, spot: { reado
     const at = mode === 'drive' ? driver.at : spot;
     if (mode === 'drive') driver.step(dt);
     activity.step(minute, 100 + seconds, dt, at.x, at.z, [{ x: at.x, z: at.z, radius: 0.75, speed: 0, pedestrian: mode !== 'drive' }]);
-    const shown = driveways.step(at.x, at.z, dt);
     if (seconds < nextSample - dt / 2) continue;
     nextSample += CENSUS.sampleSeconds;
-    const frame = frameOf(world, activity, shown, at.x, at.z);
+    const frame = frameOf(activity, at.x, at.z);
     if (previous) breaks.push(...compareFrames(previous, frame, from, at, CENSUS.sampleSeconds));
     else if (mode === 'wreck') wreckNearest(activity, at, minute);
     cars = Math.max(cars, frame.size);
