@@ -350,7 +350,6 @@ export function stepCitizens(
     }
     sim.active.clear();
     sim.activeVehicleIds.clear();
-    sim.promotedObservers = [];
     return events;
   }
 
