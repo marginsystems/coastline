@@ -4,6 +4,7 @@ import { fittingGeometry, fittingMaterial } from './fitting-shapes.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import type { FittingBucket } from './interior-put.ts';
+import { furnishedFixture } from './instance-views.ts';
 
 export interface RoomBox {
   readonly bucket: FittingBucket;
@@ -32,7 +33,7 @@ export function makeDynamicBatch(name: string, geometry: THREE.BufferGeometry, m
   mesh.visible = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-  return mesh;
+  return furnishedFixture(mesh);
 }
 
 export function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HOME, type HomeLayout } from '../../../sim/world/home-layout.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
+import { furnishedFixture } from './instance-views.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 
@@ -54,9 +55,8 @@ function addBatch(parent: THREE.Group, entries: readonly BoxEntry[], material: T
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.name = name;
-  mesh.frustumCulled = false;
   mesh.receiveShadow = true;
-  parent.add(mesh);
+  parent.add(furnishedFixture(mesh));
 }
 
 export function buildHomeInteriorViews(world: World): HomeInteriorViews {

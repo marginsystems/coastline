@@ -5,6 +5,7 @@ import { HOUSE_PLANS, type HouseMass } from '../../../sim/world/neighborhoods.ts
 import { RESIDENCE_INTERIOR, RESIDENCE_LAYOUTS, type ResidenceInterior } from '../../../sim/world/residence-interiors.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
+import { furnishedFixture } from './instance-views.ts';
 import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
 import {
   emitResidenceSteppedStairs,
@@ -102,7 +103,7 @@ function makeBatch(name: string, geo: THREE.BufferGeometry, mat: THREE.Material,
   mesh.visible = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-  return mesh;
+  return furnishedFixture(mesh);
 }
 
 function uploadBatch(mesh: THREE.InstancedMesh, count: number): void {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { limitCanopyShadows } from './canopy-shadows.ts';
-import { instanceViews, rigidFixture, viewKey } from './instance-views.ts';
+import { furnishedFixture, instanceViews, rigidFixture, viewKey } from './instance-views.ts';
 
 function setup(withSun = true) {
   const scene = new THREE.Scene(), root = new THREE.Group();
@@ -256,5 +256,33 @@ test('group bounds keep edge instances, partial groups and moved shadow casters'
   assert.equal(mesh.count, 3);
   end();
   assert.equal(mesh.count, 257);
+  views.dispose();
+});
+
+test('furniture that is refilled as the player walks keeps every piece the camera can see', () => {
+  const { root, camera, start, end, views } = setup(false);
+  const mesh = furnishedFixture(new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 600));
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  root.add(mesh);
+  const pose = new THREE.Matrix4(), local = new THREE.Sphere(new THREE.Vector3(), Math.sqrt(3) / 2), ball = new THREE.Sphere();
+  const spread = (slot: number, room: number): THREE.Matrix4 => pose.makeTranslation(room + (slot * 7 % 11) - 5, slot * 5 % 13 - 6, -(slot * 3 % 17));
+  for (const [at, count] of [[0, 600], [30, 420], [3, 257]] as const) {
+    for (let i = 0; i < count; i++) mesh.setMatrixAt(i, spread(i, at + Math.floor(i / 60) * 8));
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    const placed = Array.from({ length: count }, (_, i) => Array.from(mesh.instanceMatrix.array.slice(i * 16, i * 16 + 16)).join());
+    for (const x of [0, 9, 33]) {
+      camera.position.x = x;
+      camera.updateMatrixWorld();
+      const eye = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const seen = placed.filter((_, i) => { mesh.getMatrixAt(i, pose); return eye.intersectsSphere(ball.copy(local).applyMatrix4(pose)); });
+      start(false);
+      const sent = Array.from({ length: mesh.count }, (_, i) => Array.from(mesh.instanceMatrix.array.slice(i * 16, i * 16 + 16)).join());
+      assert.deepEqual(sent, seen);
+      assert.ok(sent.length < count);
+      end();
+      assert.equal(mesh.count, count);
+    }
+  }
   views.dispose();
 });

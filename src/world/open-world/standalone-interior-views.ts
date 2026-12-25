@@ -6,6 +6,7 @@ import { STANDALONE_SPEC, type StandaloneInterior, type StandaloneKind } from '.
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { furnishGarage, furnishWarehouse } from './industrial-furniture.ts';
+import { furnishedFixture } from './instance-views.ts';
 import { buildRoomBatches, standingOf, type BatchedRoom, type RoomBox } from './interior-batches.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
@@ -102,9 +103,8 @@ export function structureMeshes(all: readonly BoxItem[], material: THREE.Materia
       mesh.setColorAt(i, color.setHex(item.color));
     });
     mesh.name = name;
-    mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    return mesh;
+    return furnishedFixture(mesh);
   });
 }
 

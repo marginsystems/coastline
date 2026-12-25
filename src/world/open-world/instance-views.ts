@@ -11,11 +11,12 @@ export function viewKey(camera: THREE.Camera): THREE.Object3D {
 
 interface Fixture {
   readonly attribute?: { name: string; source: THREE.InstancedBufferAttribute };
+  readonly grouped: boolean;
 }
 
 const fixtures = new WeakMap<THREE.InstancedMesh, Fixture>();
 
-export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' | 'aSheets') {
+export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' | 'aSheets', grouped = false) {
   if (mesh.morphTexture) return mesh;
   let attribute: Fixture['attribute'];
   for (const [name, value] of Object.entries(mesh.geometry.attributes)) {
@@ -26,8 +27,12 @@ export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' |
   }
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   mesh.frustumCulled = false;
-  fixtures.set(mesh, attribute ? { attribute } : {});
+  fixtures.set(mesh, attribute ? { attribute, grouped } : { grouped });
   return mesh;
+}
+
+export function furnishedFixture(mesh: THREE.InstancedMesh): THREE.InstancedMesh {
+  return rigidFixture(mesh, undefined, true);
 }
 
 interface Batch {
@@ -128,7 +133,8 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     const { instanceMatrix, count, matrixWorld } = mesh;
     let entry = bounds.get(mesh);
     if (!entry) {
-      const clusters = instanceMatrix.usage === THREE.StaticDrawUsage && instanceMatrix.count >= CLUSTERS.minimum
+      const grouped = instanceMatrix.usage === THREE.StaticDrawUsage || fixtures.get(mesh)?.grouped;
+      const clusters = grouped && instanceMatrix.count >= CLUSTERS.minimum
         ? Array.from({ length: Math.ceil(instanceMatrix.count / CLUSTERS.size) }, () => new THREE.Sphere())
         : null;
       entry = { clusters, spheres: new Float64Array(instanceMatrix.count * 6), placed: new THREE.Matrix4(), version: -1, count: 0 };
