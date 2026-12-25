@@ -10,7 +10,7 @@ export const BUILDING_SUN = {
   tile: 170,
   guard: 2,
   comparisonBias: 0.035,
-  planeSlopeLimit: 8.0,
+  planeSlopeLimit: 16.0,
   shadeFloor: 0.035,
   penumbraGap: [1.2, 48.0],
 } as const;

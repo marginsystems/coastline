@@ -24,6 +24,11 @@ test('brick and concrete walls both keep their water staining', () => {
   assert.match(wallShader('cast'), /runoff/);
 });
 
+test('brick walls even out the blotches that would repeat with every tile, plaster and concrete stay as scanned', () => {
+  for (const finish of ['facade', 'brick'] as const) assert.match(wallShader(finish), /brickMean \/ max\(brickPatch[\s\S]*normalScale \* \(1\.0 - smoothstep/);
+  for (const finish of ['stucco', 'cast'] as const) assert.doesNotMatch(wallShader(finish), /brickPatch|brickLevel/);
+});
+
 test('painted walls are laid in the same bricks as the red brick walls and keep their own paint colour', () => {
   const painted = townMasonry(), red = townMasonry(MASONRY_TILE.brick, 'brick');
   assert.equal(painted.map, red.map);

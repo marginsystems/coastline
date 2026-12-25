@@ -19,6 +19,18 @@ const TINT = {
   facade: { base: 0.06, gain: 2.3, clay: 0.28 },
 } as const;
 
+const EVEN = { blurLevel: 7.5, meanLevel: 11, share: 0.9 } as const;
+
+const EVEN_BRICK = `
+vec3 brickPatch = textureLod(map, vMapUv, ${EVEN.blurLevel.toFixed(1)}).rgb, brickMean = textureLod(map, vMapUv, ${EVEN.meanLevel.toFixed(1)}).rgb;
+vec3 bricks = sampledDiffuseColor.rgb * mix(vec3(1.0), brickMean / max(brickPatch, vec3(0.02)), ${EVEN.share});`;
+
+const RELIEF_FADE = { pixels: 2048, levels: [3, 5.4] } as const;
+
+const FADING_RELIEF = THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `
+float brickLevel = 0.5 * log2(max(length(dFdx(vNormalMapUv)) * length(dFdy(vNormalMapUv)), 1e-12)) + ${Math.log2(RELIEF_FADE.pixels).toFixed(1)};
+mapN.xy *= normalScale * (1.0 - smoothstep(${RELIEF_FADE.levels[0].toFixed(1)}, ${RELIEF_FADE.levels[1].toFixed(1)}, brickLevel));`);
+
 const PRECAST = {
   course: 0.87,
   seam: 0.014,
@@ -77,8 +89,10 @@ export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'f
   });
   const colour = finish === 'cast' || finish === 'stucco'
     ? `diffuseColor.rgb = diffuse * (${TINT[finish].base} + ${TINT[finish].gain} * dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')})));`
-    : finish === 'brick' ? `diffuseColor.rgb *= ${TINT.brick.gain};`
-      : `diffuseColor.rgb = diffuse * (${TINT.facade.base} + ${TINT.facade.gain} * mix(vec3(dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')}))), sampledDiffuseColor.rgb, ${TINT.facade.clay}));`;
+    : finish === 'brick' ? `${EVEN_BRICK}
+diffuseColor.rgb = diffuse * bricks * ${TINT.brick.gain};`
+      : `${EVEN_BRICK}
+diffuseColor.rgb = diffuse * (${TINT.facade.base} + ${TINT.facade.gain} * mix(vec3(dot(bricks, vec3(${TINT.luma.join(', ')}))), bricks, ${TINT.facade.clay}));`;
   material.customProgramCacheKey = () => `malibu-building-wall-${finish}-${tileMetres}-wet`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWallWet = WALL_WETNESS;
@@ -111,6 +125,7 @@ vWallNormal = normalize(mat3(modelMatrix) * wallNorm);`)
     vRoughnessMapUv = courses;
   #endif
 #endif`);
+    if (FINISH_SURFACE[finish] === 'brick') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', FADING_RELIEF);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vWallWorld;

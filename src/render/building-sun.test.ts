@@ -55,3 +55,16 @@ test('the opening crosswalk catches low sun before the first block of shade', ()
   }
   assert.ok(occluderDistance(new Vector3(-2.7, 0.1, 190)) > 20);
 });
+
+test('low sun along a blank side wall lights it evenly instead of in stripes', () => {
+  const { x, z, width, depth: reach } = LATIGO_LOTS[0], wall = new Vector3(0, 0, 1);
+  const steepness = -wall.dot(BUILDING_SUN_RIGHT) / wall.dot(BUILDING_SUN_DIRECTION);
+  const slope = Math.max(-BUILDING_SUN.planeSlopeLimit, Math.min(BUILDING_SUN.planeSlopeLimit, steepness));
+  const texel = BUILDING_SUN.metres / (BUILDING_SUN.tile - BUILDING_SUN.guard * 2);
+  for (let along = -reach / 2 + 1; along < reach / 2 - 1; along += 0.1) {
+    const point = new Vector3(x + along, 1.8, z + width / 2 + 0.01);
+    const column = point.dot(BUILDING_SUN_RIGHT) / texel, fromCentre = Math.floor(column) + 0.5 - column;
+    const shade = occluderDistance(point) - fromCentre * slope * texel;
+    assert.ok(shade < BUILDING_SUN.comparisonBias, `${along.toFixed(1)} m along the wall is ${shade.toFixed(2)} m in shade`);
+  }
+});
