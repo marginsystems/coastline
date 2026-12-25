@@ -49,7 +49,7 @@ function beginCellVisit(capacity: number): number {
   return visitId;
 }
 
-const SPECIAL_KINDS: ReadonlySet<StreetObstacle['kind']> = new Set(['beach-sign', 'signal-mast', 'beach-barrel', 'hydrant', 'loose', 'bin']);
+const REACH = { slack: 0.01, spotStride: 3, boundsStride: 4 } as const;
 
 interface CollisionReach {
   readonly blocks: World['blocks'];
@@ -57,25 +57,31 @@ interface CollisionReach {
   readonly blockBounds: Float64Array;
   readonly obstacles: World['scenery']['obstacles'];
   readonly obstacleCount: number;
-  readonly obstacleReach: Float64Array;
+  readonly obstacleSpots: Float64Array;
 }
 
 const reachByWorld = new WeakMap<World, CollisionReach>();
+
+function obstacleReach(obstacle: StreetObstacle): number {
+  if (obstacle.kind === 'beach-sign') return SIGN_FALL.reach;
+  if (obstacle.kind === 'signal-mast') return SIGNAL_MAST.fallReach;
+  if ('radius' in obstacle) return obstacle.radius;
+  const span = obstacle.halfWidth + obstacle.halfLength;
+  return obstacle.kind === 'loose' ? Math.max(span, obstacle.sweepRadius ?? 0) : span;
+}
 
 function collisionReach(world: World): CollisionReach {
   const cached = reachByWorld.get(world);
   const { blocks } = world, { obstacles } = world.scenery;
   if (cached && cached.blocks === blocks && cached.blockCount === blocks.length &&
     cached.obstacles === obstacles && cached.obstacleCount === obstacles.length) return cached;
-  const obstacleReach = new Float64Array(obstacles.length);
+  const obstacleSpots = new Float64Array(obstacles.length * REACH.spotStride);
   for (const [i, obstacle] of obstacles.entries()) {
-    obstacleReach[i] = SPECIAL_KINDS.has(obstacle.kind) ? Infinity
-      : 'radius' in obstacle ? obstacle.radius
-        : 'halfWidth' in obstacle ? obstacle.halfWidth + obstacle.halfLength : Infinity;
+    obstacleSpots.set([obstacle.x, obstacle.z, obstacleReach(obstacle) + REACH.slack], i * REACH.spotStride);
   }
   const reach = {
-    blocks, blockCount: blocks.length, blockBounds: new Float64Array(blocks.length * 4).fill(NaN),
-    obstacles, obstacleCount: obstacles.length, obstacleReach,
+    blocks, blockCount: blocks.length, blockBounds: new Float64Array(blocks.length * REACH.boundsStride).fill(NaN),
+    obstacles, obstacleCount: obstacles.length, obstacleSpots,
   };
   reachByWorld.set(world, reach);
   return reach;
@@ -123,14 +129,17 @@ function measureBlock(world: World, block: Block, out: Float64Array, at: number)
   out[at] = minX; out[at + 1] = maxX; out[at + 2] = minZ; out[at + 3] = maxZ;
 }
 
+export function blockOutOfReach(world: World, i: number, block: Block, x: number, z: number, extent: number): boolean {
+  const bounds = collisionReach(world).blockBounds, at = i * REACH.boundsStride;
+  if (Number.isNaN(bounds[at])) measureBlock(world, block, bounds, at);
+  return x + extent < (bounds[at] ?? NaN) || x - extent > (bounds[at + 1] ?? NaN) ||
+    z + extent < (bounds[at + 2] ?? NaN) || z - extent > (bounds[at + 3] ?? NaN);
+}
+
 function considerBlock(probe: Probe, i: number): void {
   const { world, x, z, extent, bottom, height } = probe;
   const block = world.blocks[i];
-  if (!block || block.height <= bottom) return;
-  const bounds = probe.reach.blockBounds, at = i * 4;
-  if (Number.isNaN(bounds[at])) measureBlock(world, block, bounds, at);
-  if (x + extent < (bounds[at] ?? NaN) || x - extent > (bounds[at + 1] ?? NaN) ||
-    z + extent < (bounds[at + 2] ?? NaN) || z - extent > (bounds[at + 3] ?? NaN)) return;
+  if (!block || block.height <= bottom || blockOutOfReach(world, i, block, x, z, extent)) return;
   const storefront = world.storefronts.get(block);
   const interior = interiorRoomFor(world, block);
   const upper = world.structures.towers.upperSolids.get(block);
@@ -166,12 +175,23 @@ function considerMoving(probe: Probe, prop: Knockable, solid: OrientedBox): void
   if (push) consider(probe, body ? { ...push, loose: prop } : push);
 }
 
+function hasLeftItsSpot(world: World, obstacle: StreetObstacle): boolean {
+  switch (obstacle.kind) {
+    case 'loose': case 'bin': return world.looseMotions.has(obstacle);
+    case 'hydrant': return world.hydrantFalls.has(obstacle);
+    case 'beach-barrel': return world.barrelFalls.has(obstacle);
+    default: return false;
+  }
+}
+
 function considerObstacle(probe: Probe, i: number): void {
+  const spots = probe.reach.obstacleSpots, at = i * REACH.spotStride;
+  const near = probe.extent + (spots[at + 2] ?? Infinity);
+  const out = Math.abs(probe.x - (spots[at] ?? 0)) > near || Math.abs(probe.z - (spots[at + 1] ?? 0)) > near;
+  const obstacle = probe.world.scenery.obstacles[i];
+  if (!obstacle || (out && !hasLeftItsSpot(probe.world, obstacle))) return;
   const { world, x, z, radius, bottom, height, body, ignore } = probe;
-  const obstacle = world.scenery.obstacles[i];
-  if (!obstacle || obstacle === ignore) return;
-  const near = (body ? body.halfWidth + body.halfLength : radius) + (probe.reach.obstacleReach[i] ?? Infinity);
-  if (x - obstacle.x >= near || x - obstacle.x <= -near || z - obstacle.z >= near || z - obstacle.z <= -near) return;
+  if (obstacle === ignore) return;
   const released = world.released.get(obstacle);
   if (released && (obstacle.kind !== 'signal-mast' || released === ignore || body?.clearance)) return;
   if (obstacle.kind === 'beach-sign') {

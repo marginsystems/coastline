@@ -56,9 +56,12 @@ test('skipping walls and props out of reach finds the same deepest push as testi
     structures: { ...built.structures, ramps: [], solidCells: empty, roofCells: empty },
   };
   const walls = { ...bare, scenery: { ...bare.scenery, obstacles: [] }, obstacleCells: empty };
-  const props = { ...bare, blocks: [], blockCells: empty };
   const random = mulberry32(90210);
-  const standing = built.scenery.obstacles.filter((piece) => piece.kind === 'tree' || piece.kind === 'building-trim' || (piece.kind === 'fixture' && !piece.mountable));
+  const standing = built.scenery.obstacles.flatMap((piece) =>
+    piece.kind === 'tree' || piece.kind === 'building-trim' || (piece.kind === 'fixture' && !piece.mountable) ? [piece] : []);
+  const places = new Map<object, number>(standing.map((piece, i) => [piece, i]));
+  const standingCells = new Map([...built.obstacleCells].map(([key, list]) => [key, list.flatMap((i) => places.get(built.scenery.obstacles[i] ?? list) ?? [])]));
+  const props = { ...bare, blocks: [], blockCells: empty, scenery: { ...bare.scenery, obstacles: standing }, obstacleCells: standingCells };
   const parts = built.blocks.map((block) => {
     const interior = interiorRoomFor(built, block);
     const plain = !interior && !built.structures.towers.upperSolids.has(block);
@@ -89,18 +92,35 @@ test('skipping walls and props out of reach finds the same deepest push as testi
     if (deepest > 0) wallHits++;
 
     const prop = standing[Math.floor(random() * standing.length)];
-    assert.ok(prop && prop.kind !== 'beach-sign' && prop.kind !== 'signal-mast');
+    assert.ok(prop);
     const px = near(prop.x, prop.x, extent + 1), pz = near(prop.z, prop.z, extent + 1), foot = prop.y;
     let deepestProp = 0;
     for (const piece of standing) {
-      if (piece.kind === 'beach-sign' || piece.kind === 'signal-mast' || foot >= piece.y + piece.height || foot + height < piece.y) continue;
+      if (foot >= piece.y + piece.height || foot + height < piece.y) continue;
       deepestProp = Math.max(deepestProp, pushOutOfObstacle(piece, px, pz, radius, body)?.depth ?? 0);
     }
-    const holdsFast = (push: { loose?: object; hydrant?: object; barrel?: object; sign?: object; mast?: object }) => !(push.loose ?? push.hydrant ?? push.barrel ?? push.sign ?? push.mast);
-    const found = pushOutOfBlocks(props, px, pz, radius, foot, height, body, undefined, false, body ? holdsFast : undefined);
-    if (body) assert.equal(found?.depth ?? 0, deepestProp);
-    else assert.ok((found?.depth ?? 0) >= deepestProp);
+    assert.equal(pushOutOfBlocks(props, px, pz, radius, foot, height, body)?.depth ?? 0, deepestProp);
     if (deepestProp > 0) propHits++;
   }
   assert.ok(wallHits > 1500 && propHits > 1500, `${wallHits} wall and ${propHits} prop contacts`);
+});
+
+test('a bin knocked far away blocks where it came to rest and no longer where it stood', () => {
+  const built = buildWorld(MALIBU);
+  const bin = built.scenery.obstacles.find((piece) => piece.kind === 'bin');
+  assert.ok(bin?.kind === 'bin');
+  const world = { ...built, scenery: { ...built.scenery, obstacles: [bin] }, obstacleCells: new Map<number, number[]>() };
+  const cells = (x: number, z: number) => blockCellKey(Math.floor(x / OBSTACLE_GRID.cellMetres), Math.floor(z / OBSTACLE_GRID.cellMetres));
+  world.obstacleCells.set(cells(bin.x, bin.z), [0]);
+  const blockedBy = (x: number, z: number) => pushOutOfBlocks(world, x, z, 0.35, bin.y + 0.1, 1, { yaw: 0, halfWidth: 0.4, halfLength: 0.4 }, undefined, true)?.loose;
+  assert.equal(blockedBy(bin.x, bin.z), bin);
+  const rest = { x: bin.x + 9, z: bin.z - 7, yaw: 0.4, vx: 0, vz: 0, spin: 0, fallX: 0, fallZ: 1, topples: false, elapsed: 0, grade: 0, revision: 1 };
+  indexLoose(world, bin, rest);
+  world.looseMotions.set(bin, rest);
+  try {
+    assert.equal(blockedBy(rest.x, rest.z), bin);
+    assert.equal(blockedBy(bin.x, bin.z), undefined);
+  } finally {
+    world.looseMotions.delete(bin);
+  }
 });

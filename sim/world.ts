@@ -30,6 +30,7 @@ import {
   type Surface,
   type World as MalibuWorld,
 } from './world/world.ts';
+import { blockOutOfReach } from './world/world-collision.ts';
 import { potholeDepth } from './world/town-pavement.ts';
 import { overPanel, type VehicleSurface } from './vehicle-surfaces.ts';
 import type { Physics } from './physics.ts';
@@ -402,7 +403,7 @@ export function createWorld(existingMalibu?: MalibuWorld): World {
       const near = blocksNear(malibu, x, z, r + 1);
       for (const idx of near) {
         const b = malibu.blocks[idx];
-        if (!b || b.height <= y) continue;
+        if (!b || b.height <= y || blockOutOfReach(malibu, idx, b, x, z, r)) continue;
         const sf = malibu.storefronts.get(b);
         const room = interiorRoomFor(malibu, b);
         for (const w of blockSolidsFor(b, room, malibu.structures)) {
