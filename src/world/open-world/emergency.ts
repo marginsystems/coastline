@@ -14,7 +14,7 @@ import type { FleetCar } from './fleet-view.ts';
 
 const SERVICES = {
   navy: 0x132637, trousers: 0x0c1624, boots: 0x100e0e, cap: 0x0c1725, badge: 0xffc344, uniformRange: 42, footRange: 98,
-  doorRate: 23,
+  doorRate: 23, jumpMetres: 15,
 } as const;
 
 function patrolAccessories() {
@@ -106,6 +106,7 @@ export interface HeroStreetPose extends StreetPose {
 }
 
 export function interpolateStreetPose(prev: StreetPose, curr: StreetPose, alpha: number): StreetPose {
+  if (Math.hypot(curr.x - prev.x, curr.z - prev.z) > SERVICES.jumpMetres) return curr;
   const t = clamp(alpha, 0, 1);
   return {
     x: lerp(prev.x, curr.x, t),

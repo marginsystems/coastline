@@ -49,6 +49,12 @@ test('interpolateStreetPose blends position, pitch, roll, and shortest-arc yaw s
   assert.equal(end.x, curr.x);
 });
 
+test('a cruiser sent home is drawn at home at once instead of streaking across the map for a frame', () => {
+  const wreck = { x: 2, y: 0, z: 175, yaw: 0, pitch: 0, roll: 0 };
+  const home = { x: 640, y: 3, z: -90, yaw: 1, pitch: 0, roll: 0 };
+  assert.deepEqual(interpolateStreetPose(wreck, home, 0.5), home);
+});
+
 test('emergencyView skips promotedVehicleId and propagates explicit wheel steer to FleetCar', () => {
   const sim = createCoastlineSim({ seed: 1, initialMode: 'freeroam' });
   sim.street.refresh(true);

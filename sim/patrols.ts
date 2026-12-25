@@ -7,21 +7,24 @@ import { BTN } from './input.ts';
 import { activeWeapon, createInventory, finishReload, giveFreeroamLoadout, startReload } from './inventory.ts';
 import type { LootState } from './loot.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
-import { createPlayerState, launchPlayerRagdoll, MOVE, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
+import { createPlayerState, launchPlayerRagdoll, MOVE, stepPlayerOnFoot, stepPlayerRagdoll, type PlayerState } from './player.ts';
 import type { Rng } from './rng.ts';
+import { canSee } from './sight.ts';
 import { IMPACT_RULES } from './vehicle-impacts.ts';
 import { carLocalToWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
-import type { Cop, Police } from './world/police.ts';
+import { sightRange, type Cop, type Police } from './world/police.ts';
+import { roadPointAt } from './world/roads.ts';
 
 const PATROL = {
   displacedAft: 1.82, stolenDelay: 2.05, firstId: 50000, stand: 1.73, approach: 15, close: 9, attack: 27, abandon: 46, remount: 0.33,
   turnRate: 7.5, pause: 1.02, firstBurst: 0.99, spread: 0.083, patrolRange: 65, stepAside: 2.42,
   aimHeight: 1.1, eyeHeight: 1.52, rollIn: 1.4, hold: 0.5, burst: 2, startOffset: 0.52,
+  seatSight: 60, lookEvery: 0.2,
 } as const;
 
 export interface Officer extends CombatTarget {
-  readonly side: 1 | -1;
+  side: 1 | -1;
   pause: number;
   rounds: number;
   aiming: boolean;
@@ -34,6 +37,7 @@ export interface Unit {
   readonly officers: Officer[];
   lostCar: boolean;
   stop: number;
+  look: number;
 }
 
 function officer(id: number, side: 1 | -1, car: Vehicle): Officer {
@@ -42,6 +46,19 @@ function officer(id: number, side: 1 | -1, car: Vehicle): Officer {
   const p = createPlayerState(car.car.x, car.air.y, car.car.z, car.car.yaw);
   p.mode = { kind: 'driving', vehicleId: car.id };
   return { id, name: 'Malibu PD', side, inv, player: p, pause: PATROL.firstBurst + (side < 0 ? PATROL.startOffset : 0), rounds: 0, aiming: false, path: [] };
+}
+
+function crew(cop: Cop, car: Vehicle): Officer[] {
+  const id = PATROL.firstId + cop.id * 2;
+  return [officer(id, 1, car), officer(id + 1, -1, car)];
+}
+
+function takeWheel(unit: Unit): void {
+  const driver = unit.officers.find((a) => a.side > 0), partner = unit.officers.find((a) => a.side < 0);
+  if (!driver || !partner || driver.player.alive || !partner.player.alive || partner.player.mode.kind !== 'on-foot') return;
+  driver.side = -1;
+  partner.side = 1;
+  partner.path.length = 0;
 }
 
 function station(unit: Unit, actor: Officer, inside: boolean) {
@@ -101,11 +118,35 @@ export function createPatrols(world: World, police: Police) {
   const units = new Map<Cop, Unit>();
   function assign(cop: Cop, car: Vehicle) {
     if (units.has(cop)) return;
-    const id = PATROL.firstId + cop.id * 2;
-    const pair = [officer(id, 1, car), officer(id + 1, -1, car)];
-    const unit = { cop, car, officers: pair, lostCar: false, stop: 0 };
-    for (const actor of pair) sit(unit, actor);
+    const unit: Unit = { cop, car, officers: [], lostCar: false, stop: 0, look: 0 };
+    relieve(unit);
     units.set(cop, unit);
+  }
+  function relieve(unit: Unit) {
+    const { cop, car } = unit;
+    unit.officers.splice(0, unit.officers.length, ...crew(cop, car));
+    for (const actor of unit.officers) sit(unit, actor);
+    unit.stop = 0;
+    cop.deployed = cop.crewless = cop.relief = false;
+    cop.watched = undefined;
+  }
+  const inView = (at: { readonly x: number; readonly z: number }, viewer: PlayerState): boolean =>
+    canSee(world, viewer, at, { always: sightRange(police.heat.level) });
+  function look(unit: Unit, viewer: PlayerState) {
+    const { cop, officers } = unit;
+    const scattered = officers.some((a) => !a.player.alive || a.player.mode.kind === 'on-foot');
+    if (!scattered && cop.mode !== 'wrecked') {
+      cop.watched = undefined;
+      return;
+    }
+    unit.look -= DT;
+    if (unit.look > 0) return;
+    unit.look = PATROL.lookEvery;
+    const peopleSeen = officers.some((a) => a.player.mode.kind !== 'driving' && inView(a.player, viewer));
+    const seatsSeen = M.hypot(cop.x - viewer.x, cop.z - viewer.z) < PATROL.seatSight;
+    if (!peopleSeen && !seatsSeen && cop.mode !== 'wrecked' && (police.report || cop.mode === 'patrol')) return relieve(unit);
+    cop.watched = peopleSeen || inView(cop, viewer)
+      || cop.id <= world.malibu.map.patrols.length && inView(roadPointAt(cop.home.road, cop.home.s), viewer);
   }
   function targets() {
     const out: Officer[] = [];
@@ -120,15 +161,23 @@ export function createPatrols(world: World, police: Police) {
     const wanted = police.heat.level > 0 && target.alive && target.recovery <= 0;
     for (const unit of units.values()) {
       const { cop, car } = unit;
+      if (!unit.lostCar) {
+        if (cop.relief) relieve(unit);
+        else look(unit, target);
+        takeWheel(unit);
+      }
       const distance = M.hypot(target.x - cop.x, target.z - cop.z);
       const engage = wanted && cop.pursuingLocal !== false && (cop.mode === 'chase' || unit.lostCar);
       const near = engage && distance < PATROL.approach && target.mode.kind !== 'driving';
       const occupied = unit.officers.every((a) => a.player.mode.kind === 'driving' || !a.player.alive)
         && unit.officers.some((a) => a.player.alive);
+      const driverless = !unit.officers.some((a) => a.side > 0 && a.player.alive);
+      cop.crewless = !unit.lostCar && unit.officers.every((a) => !a.player.alive);
+      if (cop.crewless) cop.deployed = true;
       if (occupied && !unit.lostCar) {
         if (near && (Math.abs(cop.speed) < PATROL.rollIn || cop.stuckSeconds > PATROL.hold)) unit.stop += DT;
         else unit.stop = 0;
-        cop.deployed = cop.mode === 'wrecked' || unit.stop >= PATROL.hold;
+        cop.deployed = cop.mode === 'wrecked' || driverless || unit.stop >= PATROL.hold;
       }
       const returning = !unit.lostCar && cop.mode !== 'wrecked' && (!engage || distance > PATROL.abandon || target.mode.kind === 'driving' && distance > PATROL.approach);
       if (!unit.lostCar && cop.mode !== 'wrecked') {
@@ -157,7 +206,7 @@ export function createPatrols(world: World, police: Police) {
         }
         if (p.mode.kind !== 'on-foot') {
           if (p.mode.kind === 'driving' && !cop.deployed && !unit.lostCar) sit(unit, actor);
-          else transition(unit, actor, world, returning);
+          else transition(unit, actor, world, returning && !driverless);
           continue;
         }
         if (!returning) actor.path.length = 0;
@@ -217,7 +266,10 @@ export function createPatrols(world: World, police: Police) {
       }
     },
     reset() {
-      for (const cop of units.keys()) cop.deployed = false;
+      for (const cop of units.keys()) {
+        cop.deployed = cop.crewless = false;
+        cop.watched = undefined;
+      }
       units.clear();
     },
   };
