@@ -240,7 +240,7 @@ export function buildCitizenActivity(
       obsX,
       obsZ,
       CITIZEN_VIEW.parkedCarReach,
-      minutes,
+      sim.promotedMinutes,
       sim.activeVehicleIds,
       liveHints,
       sim.memories,
@@ -287,7 +287,7 @@ export function buildCitizenActivity(
       if (primaryId !== undefined && remoteVehicleIds.has(primaryId)) return false;
       return isDrivewayCarVisible(sim, lotIndex, remoteMinute);
     }
-    return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
+    return isDrivewayCarVisible(sim, lotIndex, sim.promotedMinutes);
   };
   const evCfg: EvictedDriverConfig = {
     kerbSide: CITIZEN_VIEW.evictedKerbSide,
