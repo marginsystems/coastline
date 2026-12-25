@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HEDGE_BARE_GLSL, HEDGE_LEAVES, HEDGE_VIEWER } from './hedge-leaves.ts';
 import { SKIN } from './residence-draft.ts';
-import { RESIDENCE_ROOM_GLSL } from './residence-rooms.ts';
+import { RESIDENCE_ROOM_GLSL, RESIDENCE_ROOMS } from './residence-rooms.ts';
 
 export const RESIDENCE_FINISH = {
   roughness: 0.88,
@@ -151,6 +151,7 @@ vec3 skinLook = skinPattern(vSkinPoint, skinFoot);
 diffuseColor.rgb *= skinLook.y;
 float skinGlass = 0.0, skinGlow = 0.0;
 vec3 skinRoom = vec3(0.0);
+vec2 skinTilt = vec2(0.0);
 if (${is('glow')}) skinGlow = 1.0;
 if (${is('glass')}) {
   vec2 grid = fract(vSkinPoint * vSkin.zw);
@@ -160,14 +161,22 @@ if (${is('glass')}) {
   skinGlass = 1.0 - mullion;
   float home = skinHash(vec2(vSkinSeed * 913.0, floor(vSkin.y + 0.5))), windowSeed = skinHash(vec2(vSkinSeed * 377.0, floor(vSkin.y + 0.5) + 0.5));
   float curtain = homeClosed(windowSeed) ? 1.0 : smoothstep(0.34, 0.3, abs(abs(vSkinPoint.x - 0.5) - 0.5) + 0.12 * skinHash(vec2(vSkinSeed, vSkin.z)));
-  if (uResidenceNight > 0.0 && home < ${RESIDENCE_FINISH.litShare.toFixed(2)}) skinRoom = homeWindow(vSkinPoint, -dFdx(vViewPosition), -dFdy(vViewPosition), dFdx(vSkinPoint), dFdy(vSkinPoint), normalize(-vViewPosition), windowSeed, curtain, skinFoot);
-  vec3 room = mix(vec3(0.035, 0.045, 0.055), vec3(0.17, 0.165, 0.15), curtain * 0.8);
-  diffuseColor.rgb = mix(diffuseColor.rgb, room, skinGlass);
+  vec3 inside;
+  skinRoom = homeWindow(vSkinPoint, -dFdx(vViewPosition), -dFdy(vViewPosition), dFdx(vSkinPoint), dFdy(vSkinPoint), normalize(-vViewPosition), windowSeed, curtain, skinFoot, inside) * step(home, ${RESIDENCE_FINISH.litShare.toFixed(2)});
+  diffuseColor.rgb = mix(diffuseColor.rgb, inside, skinGlass);
+  skinTilt = (vec2(skinHash(floor(vSkinPoint * vSkin.zw) + windowSeed * 91.0), skinHash(floor(vSkinPoint * vSkin.zw) + windowSeed * 47.0 + 9.0)) - 0.5) * ${RESIDENCE_ROOMS.paneTilt.toFixed(3)} * skinGlass;
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(clamp(roughnessFactor + skinLook.z, 0.05, 1.0), 0.07, skinGlass);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-normal = skinBump(-vViewPosition, normal, skinLook.x, faceDirection);`)
+normal = skinBump(-vViewPosition, normal, skinLook.x, faceDirection);
+normal = normalize(normal + vec3(skinTilt, 0.0));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+vec3 glassShine = vec3(mix(${RESIDENCE_ROOMS.glassShine.day.toFixed(3)}, ${RESIDENCE_ROOMS.glassShine.night.toFixed(3)}, uResidenceNight));
+material.specularColor = mix(material.specularColor, glassShine, skinGlass);
+material.specularColorBlended = mix(material.specularColorBlended, glassShine, skinGlass);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.indirectSpecular /= 1.0 + reflectedLight.indirectSpecular * skinGlass * uResidenceNight / ${RESIDENCE_ROOMS.nightGlint.toFixed(3)};`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance += skinRoom * skinGlass * uResidenceNight;
 totalEmissiveRadiance += vColor.rgb * skinGlow * (0.12 + uResidenceNight * ${RESIDENCE_FINISH.lampGlow.toFixed(2)});`);

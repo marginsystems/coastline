@@ -22,7 +22,7 @@ test('every house material shares one program but keeps its own palette', () => 
 test('all hooks land in the standard shader', () => {
   const { vertexShader, fragmentShader } = compile(residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }));
   for (const part of ['attribute vec4 aSkin', 'vColor = vec4(color * skinCoat']) assert.ok(vertexShader.includes(part), part);
-  for (const part of ['skinRoom = homeWindow', 'skinLook = skinPattern', 'skinBump(-vViewPosition', 'roughnessFactor = mix(clamp']) assert.ok(fragmentShader.includes(part), part);
+  for (const part of ['skinRoom = homeWindow', 'material.specularColorBlended = mix(', 'reflectedLight.indirectSpecular /=', 'skinLook = skinPattern', 'skinBump(-vViewPosition', 'roughnessFactor = mix(clamp']) assert.ok(fragmentShader.includes(part), part);
 });
 
 test('windows light up together when night falls', () => {
