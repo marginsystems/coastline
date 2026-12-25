@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { whenSceneryMayLoad } from '../boot-gate.ts';
+import { joinKtx2 } from './ktx2-parts.ts';
 import { bindTextureTranscoder } from './model-loader.ts';
 
 export const SURFACES = {
@@ -6,6 +8,9 @@ export const SURFACES = {
   directory: 'textures',
   loadAttempts: 3,
   retryDelayMs: 1500,
+  sharpDirectory: 'textures/sharp',
+  sharpAtOnce: 2,
+  sharpFirst: ['asphalt', 'sidewalk', 'kerb', 'concrete', 'grass', 'stucco', 'brick', 'facade'],
 } as const;
 
 export const SURFACE_NAMES = ['asphalt', 'beach_sand', 'concrete', 'gravel', 'grass', 'bark', 'tiles', 'rock', 'guardrail', 'facade', 'stucco', 'brick', 'sidewalk', 'kerb', 'hill_grass', 'hill_rock', 'road_shoulder', 'trampled_sand'] as const;
@@ -40,6 +45,18 @@ export function surfaceFiles(): readonly string[] {
     : [surfaceUrl(name, 'diff'), surfaceUrl(name, 'nor_gl')]);
 }
 
+export function sharpUrl(url: string): string {
+  return url.replace(SURFACES.directory, SURFACES.sharpDirectory).replace(/\.ktx2$/, '.bin');
+}
+
+export function sharpenOrder(): readonly string[] {
+  const rank = (url: string): number => {
+    const at = SURFACES.sharpFirst.findIndex((name) => url.startsWith(`${SURFACES.directory}/${name}_`));
+    return at < 0 ? SURFACES.sharpFirst.length : at;
+  };
+  return [...surfaceFiles()].sort((a, b) => rank(a) - rank(b));
+}
+
 const loader = new THREE.TextureLoader();
 const compressedScans = new Map<string, THREE.CompressedTexture>();
 const decodedTextures = new Set<THREE.Texture>();
@@ -56,15 +73,61 @@ export async function withRetries<T>(load: () => Promise<T>, attempts: number, d
   }
 }
 
-async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
+const smallFiles = new Map<string, Uint8Array>();
+const handedOut = new Map<string, THREE.CompressedTexture[]>();
+
+async function bytesOf(url: string): Promise<Uint8Array> {
+  const reply = await fetch(url);
+  if (!reply.ok) throw new Error(`${url} answered ${reply.status}`);
+  return new Uint8Array(await reply.arrayBuffer());
+}
+
+const patiently = (url: string): Promise<Uint8Array> => withRetries(() => bytesOf(url), SURFACES.loadAttempts, SURFACES.retryDelayMs);
+
+type Transcode = (bytes: Uint8Array) => Promise<THREE.CompressedTexture>;
+
+function transcodeWith(renderer: THREE.WebGLRenderer): Transcode {
   const ktx = bindTextureTranscoder(renderer);
+  return (bytes) => new Promise((resolve, reject) => { ktx.parse(bytes.slice().buffer, resolve, reject); });
+}
+
+export function replaceImage(texture: THREE.CompressedTexture, { source, mipmaps }: THREE.CompressedTexture): void {
+  texture.source = source;
+  texture.mipmaps = mipmaps;
+  texture.needsUpdate = true;
+}
+
+async function sharpenScan(url: string, transcode: Transcode): Promise<void> {
+  const [small, sharp] = await Promise.all([smallFiles.get(url) ?? patiently(url), patiently(sharpUrl(url))]);
+  const whole = await transcode(joinKtx2(small, sharp)), held = compressedScans.get(url);
+  if (!held) return;
+  const stale = [held, ...handedOut.get(url) ?? []];
+  for (const texture of stale) texture.dispose();
+  for (const texture of stale) replaceImage(texture, whole);
+}
+
+async function sharpenScans(transcode: Transcode): Promise<void> {
+  const waiting = [...sharpenOrder()];
+  await Promise.all(Array.from({ length: SURFACES.sharpAtOnce }, async () => {
+    for (let url = waiting.shift(); url; url = waiting.shift()) {
+      await sharpenScan(url, transcode).catch((error: unknown) => console.warn(`Surface map ${url} stays at its small size.`, error));
+      smallFiles.delete(url);
+    }
+  }));
+}
+
+async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
+  const transcode = transcodeWith(renderer);
   await Promise.all(surfaceFiles().map(async url => {
     try {
-      compressedScans.set(url, await withRetries(() => ktx.loadAsync(url), SURFACES.loadAttempts, SURFACES.retryDelayMs));
+      const small = await patiently(url);
+      smallFiles.set(url, small);
+      compressedScans.set(url, await transcode(small));
     } catch (error: unknown) {
       console.error(`Surface map ${url} failed after ${SURFACES.loadAttempts} attempts; that surface renders without it.`, error);
     }
   }));
+  void whenSceneryMayLoad().then(() => sharpenScans(transcode));
 }
 
 export function prepareSurfaceScans(renderer: THREE.WebGLRenderer): Promise<void> {
@@ -109,7 +172,8 @@ export function tiledTexture(url: string, colour: boolean, repeatU: number, repe
   const key = `${compressed ? 'k' : 'm'}|${url}|${colour ? 1 : 0}|${repeatU}|${repeatV}`;
   const cached = tiledCache.get(key);
   if (cached) return cached;
-  const texture = compressed?.clone() ?? new THREE.Texture();
+  const copy = compressed?.clone(), texture = copy ?? new THREE.Texture();
+  if (copy) handedOut.set(url, [...handedOut.get(url) ?? [], copy]);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatU, repeatV);
