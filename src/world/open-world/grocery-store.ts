@@ -27,7 +27,7 @@ export const GROCERY_STORE_LOOK = {
   awning: { depth: 2.2, thickness: 0.22, y: 3.55, colour: 0x2f5a4f },
   sign: { width: 1024, height: 192, metres: [25, 4.6], y: 8.7, face: '#f7f1e3', ink: '#21493f', accent: '#d2502c' },
   signDay: 0.08,
-  signNight: 1.9,
+  signNight: 1.0,
   shelf: { frame: 0xe3e4e1, levels: [0.25, 0.7, 1.15, 1.6], product: [0.276, 0.292, 0.21], spacing: 0.303 },
   produce: { table: 0x644733 },
   cooler: { body: 0x42474a },

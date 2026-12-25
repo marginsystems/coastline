@@ -144,11 +144,11 @@ export const LUSH_GRASS = {
   carRadius: 2.8,
   daySunStrength: 1.62,
   stormSunStrength: 0.72,
-  nightMoonStrength: 0.19,
+  nightMoonStrength: 0.25,
   daySkyStrength: 0.78,
-  nightSkyStrength: 0.10,
+  nightSkyStrength: 0.6,
   dayGroundStrength: 0.21,
-  nightGroundStrength: 0.05,
+  nightGroundStrength: 0.6,
   duskWarmth: 0.45,
   bakeSliceMs: 8,
 } as const;
@@ -493,7 +493,7 @@ const GRASS_PALETTE = {
   duskSun: srgb(1.0, 0.68, 0.38),
   nightMoon: srgb(0.68, 0.78, 0.95),
   daySky: srgb(0.78, 0.88, 0.98),
-  nightSky: srgb(0.45, 0.54, 0.68),
+  nightSky: srgb(0.60, 0.565, 0.51),
   dayGround: srgb(0.22, 0.36, 0.15),
   nightGround: srgb(0.08, 0.12, 0.08),
 } as const;

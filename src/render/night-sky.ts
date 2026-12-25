@@ -5,6 +5,7 @@ import { TOWN_SUN, type TownWeather } from '../../sim/world/town-weather.ts';
 import { coastalSunStrength } from './coastal-air.ts';
 import { loadCoastReflectionMap } from './coast-reflections.ts';
 import { createShadowLight, type Sky } from './sky.ts';
+import { bridgeSky, skyShares } from './sky-bridge.ts';
 import { skyEnvironment } from './sky-environment.ts';
 import { STAR_FIELD_GLSL, withoutStars } from './star-field.ts';
 import { streetLight } from './street-light.ts';
@@ -70,7 +71,6 @@ const DAY = {
   probeClouds: 0.16,
   probeDirection: [0.25, 0.86, -0.43],
   probeSigma: 0.04,
-  probeBlend: [0.55, 0.94],
   probeIntensity: [0.77, 0.43],
   fog: 0xcbd7e4,
   stormFog: 0x838e98,
@@ -339,19 +339,19 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
 
   const applyEnvironment = (): void => {
     if (!active) return;
-    const dayMix = dayEnv ? smoothstep(...DAY.probeBlend, probeDay) : 0;
-    if (dayMix > 0 && dayEnv) {
+    const shares = skyShares(probeDay);
+    if (shares.day > 0 && dayEnv) {
       if (probeSunset > 0.5 && !sunsetEnv && !disposed) {
         sunsetEnv = bakeDayEnvironment(dayPhoto, DAY.sunsetProbe);
       }
       scene.environment = probeSunset > 0.5 && sunsetEnv ? sunsetEnv : dayEnv;
       const daylight = lerp(...DAY.probeIntensity, probeClouds);
       const swap = lerp(DAY.probeSwapFloor, 1, smoothstep(0, 0.5, Math.abs(probeSunset * 2 - 1)));
-      scene.environmentIntensity = daylight * dayMix * (1 - probeSunset * 0.14) * swap;
+      scene.environmentIntensity = daylight * shares.day * (1 - probeSunset * 0.14) * swap;
     } else {
       ensureNightEnvironment();
       scene.environment = nightEnv;
-      scene.environmentIntensity = nightIntensity * (dayEnv ? 1 - smoothstep(0, DAY.probeBlend[0], probeDay) : 1);
+      scene.environmentIntensity = nightIntensity * (dayEnv ? shares.night : 1);
     }
   };
   const applyActive = (next: boolean): void => {
@@ -426,6 +426,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       fill.color.copy(nightFill).lerp(activeSkyFill, state.day);
       daylightBounce.copy(dayBounce).lerp(sunsetBounce, s).lerp(stormBounce, state.clouds);
       fill.groundColor.copy(nightBounce).lerp(daylightBounce, state.day);
+      if (dayEnv) bridgeSky(fill, state.day);
       activeFog.copy(dayFog).lerp(sunsetFog, s);
       activeStormFog.copy(stormFog).lerp(sunsetStormFog, s);
       fog.color.copy(nightFog).lerp(activeFog, state.day).lerp(activeStormFog, state.rain * state.day);
