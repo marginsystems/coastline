@@ -229,3 +229,18 @@ test('critically burning police cruiser drains health over 6s and automatically 
   assert.equal(cop.health, 0, 'burning cruiser health must reach 0');
   assert.equal(wreckedEvent, true, 'burning cruiser must emit cop-wrecked event');
 });
+
+test('the officers of a stolen cruiser go only when a building hides them or they are too far away to be drawn', () => {
+  const { sim, cop, shoot, stand, run } = shootout();
+  shoot(0);
+  shoot(1);
+  sim.street.patrols.displaced(cop);
+  sim.police.cops.length = 0;
+  const lying = () => sim.street.patrols.units.has(cop);
+  stand(SCENE.x, SCENE.parkedAt + 80);
+  run(1);
+  assert.ok(lying(), 'both bodies lie 80 m down an open street');
+  stand(SCENE.x, SCENE.parkedAt + 112);
+  run(1);
+  assert.equal(lying(), false);
+});

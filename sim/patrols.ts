@@ -20,7 +20,7 @@ const PATROL = {
   displacedAft: 1.82, stolenDelay: 2.05, firstId: 50000, stand: 1.73, approach: 15, close: 9, attack: 27, abandon: 46, remount: 0.33,
   turnRate: 7.5, pause: 1.02, firstBurst: 0.99, spread: 0.083, patrolRange: 65, stepAside: 2.42,
   aimHeight: 1.1, eyeHeight: 1.52, rollIn: 1.4, hold: 0.5, burst: 2, startOffset: 0.52,
-  seatSight: 60, lookEvery: 0.2,
+  seatSight: 60, lookEvery: 0.2, drawnRange: 100,
 } as const;
 
 export interface Officer extends CombatTarget {
@@ -246,7 +246,7 @@ export function createPatrols(world: World, police: Police) {
           if (++actor.rounds >= PATROL.burst) { actor.pause = PATROL.pause; actor.rounds = 0; }
         }
       }
-      if (unit.lostCar && (!wanted || distance > PATROL.patrolRange) && unit.officers.every((a) => a.player.mode.kind === 'on-foot' && M.hypot(target.x - a.player.x, target.z - a.player.z) > PATROL.patrolRange)) units.delete(cop);
+      if (unit.lostCar && (!wanted || distance > PATROL.patrolRange) && unit.officers.every((a) => a.player.mode.kind === 'on-foot' && !canSee(world, target, a.player, { always: PATROL.patrolRange, never: PATROL.drawnRange }))) units.delete(cop);
     }
   }
   return {
