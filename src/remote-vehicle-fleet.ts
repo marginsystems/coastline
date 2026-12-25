@@ -47,7 +47,7 @@ export interface RemoteVehicleFleetDeps {
   readonly scene: Pick<THREE.Scene, 'add'>;
   readonly onPrepareRoot?: (group: THREE.Group) => void;
   readonly compile?: (group: THREE.Group) => Promise<void>;
-  readonly loadFleet?: (url: string, capacity: number, options?: FleetViewOptions) => Promise<FleetView>;
+  readonly loadFleet?: (url: string, capacity: number, options: FleetViewOptions) => Promise<FleetView>;
   readonly makeSpecialVisual?: (kind: SpecialVehicleId) => CarVisual;
   readonly nowMs?: () => number;
 }
@@ -92,7 +92,7 @@ export interface RemoteVehicleFleet {
   dispose(): void;
 }
 
-async function loadFleetNextFrame(url: string, capacity: number, options?: FleetViewOptions): Promise<FleetView> {
+async function loadFleetNextFrame(url: string, capacity: number, options: FleetViewOptions): Promise<FleetView> {
   await yieldFrame();
   return loadFleetView(url, capacity, options);
 }

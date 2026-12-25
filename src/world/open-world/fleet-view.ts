@@ -117,7 +117,7 @@ export interface FleetCar {
 }
 
 export interface FleetViewOptions {
-  readonly lightbar?: boolean;
+  readonly lightbar: boolean;
   readonly opacity?: number;
   readonly prepare?: (group: THREE.Object3D) => Promise<void>;
 }
@@ -154,9 +154,8 @@ export function showFilledBatches(batches: readonly THREE.InstancedMesh[]): void
   for (const mesh of batches) mesh.visible = mesh.count > 0;
 }
 
-export async function loadFleetView(url: string, capacity: number, options?: FleetViewOptions): Promise<FleetView> {
-  const hasLightbar = options?.lightbar ?? true;
-  const opacity = Math.min(1, Math.max(0, options?.opacity ?? 1));
+export async function loadFleetView(url: string, capacity: number, options: FleetViewOptions): Promise<FleetView> {
+  const opacity = Math.min(1, Math.max(0, options.opacity ?? 1));
   const seeThrough = opacity < 1;
   const farUrl = seeThrough ? null : farModelOf(url);
   const [gltf, farGltf] = await Promise.all([loadSharedGltf(url), farUrl ? loadSharedGltf(farUrl).catch((error: unknown) => {
@@ -292,7 +291,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     return mesh;
   };
   let lightbarRig: LightbarRig | null = null;
-  if (hasLightbar) {
+  if (options.lightbar) {
     let roofTop = bounds.max.y * FLEET_LOOK.roofFallbackShare;
     if (paintPieces.length > 0) {
       roofTop = -Infinity;
@@ -348,7 +347,7 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
     reflectStreet(group);
     receiveBuildingSun(group);
   }
-  await options?.prepare?.(group).catch((error: unknown) => console.error(error));
+  await options.prepare?.(group).catch((error: unknown) => console.error(error));
 
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(1, 1, 1);
   const euler = new THREE.Euler(0, 0, 0, 'YXZ'), local = new THREE.Vector3(), colour = new THREE.Color(), faceCamera = new THREE.Quaternion();

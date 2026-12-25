@@ -71,7 +71,7 @@ export function startBootAssets(stage: Stage, heroPaint: string, vehicleId: Play
   void loadPalmParts();
   void loadCoastalPlanterParts();
   const carVisual = loadCar(heroPaint, true, carModelOptionsFor(vehicleId));
-  const parkedFleet = carVisual.then(() => loadFleetView(BOOT_ASSETS.carUrl, BOOT_ASSETS.parkedCapacity).catch(() => null));
+  const parkedFleet = carVisual.then(() => loadFleetView(BOOT_ASSETS.carUrl, BOOT_ASSETS.parkedCapacity, { lightbar: false }).catch(() => null));
   const rigPool = createCharacterRigPool(stage.scene);
   const buildingSun = loadBuildingSun().catch((error: unknown) => {
     console.warn('Could not load the Malibu building shadow bake.', error);
