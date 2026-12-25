@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { AddPart } from './town-architecture.ts';
 
 const FIT = {
@@ -22,6 +23,13 @@ const FIT = {
   hood: [0.52, 0.70], cap: 0.081, lip: [0.085, 0.049], spacing: 0.39,
   cantilever: [0.065, 0.155], fin: [0.092, 0.47], finOffset: 0.167,
   batten: [0.165, 0.042], trim: 0.024, run: 0.14, battens: 3, band: 0.105, steel: 0x444944,
+} as const;
+
+export const LOUVRE = {
+  backing: { outset: 0.045, depth: 0.05, shade: 0.34 },
+  frame: { width: 0.1, depth: 0.21 },
+  mullion: { width: 0.07, depth: 0.17, every: 1.55 },
+  slat: { pitch: 0.23, height: 0.2, thickness: 0.022, outset: 0.12, tilt: -0.72 },
 } as const;
 
 interface FaceBox {
@@ -138,6 +146,17 @@ export function wallFittings(span: number, top: number, entrance: number, mainSi
       }
     },
   };
+}
+
+export function louvreBank(add: AddPart, near: AddPart, u: number, y: number, w: number, h: number, tint: number, trim: number) {
+  const { backing, frame, mullion, slat } = LOUVRE;
+  add('metal', u, y, backing.outset, [w, h, backing.depth], new THREE.Color(tint).multiplyScalar(backing.shade).getHex());
+  for (const side of [-1, 1]) add('metal', u + side * (w - frame.width) / 2, y, frame.depth / 2, [frame.width, h, frame.depth], trim);
+  add('metal', u, y + (h - frame.width) / 2, frame.depth / 2, [w - frame.width * 2, frame.width, frame.depth], trim);
+  const inner = w - frame.width * 2, sections = Math.max(1, Math.round(inner / mullion.every)), section = inner / sections;
+  for (let i = 1; i < sections; i++) add('metal', u - inner / 2 + i * section, y, mullion.depth / 2, [mullion.width, h - frame.width, mullion.depth], trim);
+  const foot = y - h / 2, clear = h - frame.width, slats = Math.max(1, Math.round(clear / slat.pitch));
+  for (let i = 0; i < slats; i++) near('metal', u, foot + (i + 0.5) * clear / slats, slat.outset, [inner, slat.height, slat.thickness], tint, slat.tilt);
 }
 
 export function solarShade(add: AddPart, near: AddPart, tone: number, bay: number, column: number, u: number, y: number, w: number, h: number, top: number) {

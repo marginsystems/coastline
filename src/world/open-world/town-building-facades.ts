@@ -17,7 +17,7 @@ import type { ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { dockHardware } from './dock-hardware.ts';
-import { solarShade, wallFittings } from './facade-fittings.ts';
+import { louvreBank, solarShade, wallFittings } from './facade-fittings.ts';
 import { shopfrontPieces } from './shopfront-pieces.ts';
 import {
   coastalHomeByForm,
@@ -339,8 +339,7 @@ export function facade(
         && occupancy < BUILDINGS.balconyShare;
       const openOfficeBay = front && floor > 0 && overlapsOfficeWindow(world, block, u, y, w, h);
       if (serviceBay && !openOfficeBay) {
-        const panel = BUILDINGS.officePanelTints[form] ?? fascia;
-        add('metal', u, y, 0.098, [w, h, 0.15], panel);
+        louvreBank(add, addNear, u, y, w, h, BUILDINGS.officePanelTints[form] ?? fascia, BUILDINGS.officeFrameTints[form] ?? rail);
         add('wall', u, y - h / 2, 0.18, [w + 0.22, 0.15, 0.38], stone);
         continue;
       }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AddPart } from './town-architecture.ts';
-import { openWall, solarShade, wallFittings } from './facade-fittings.ts';
+import { LOUVRE, louvreBank, openWall, solarShade, wallFittings } from './facade-fittings.ts';
 
 test('wall graphics fit the nearest free span even with overlapping trim, returns and glazing', () => {
   const occupied = [
@@ -70,4 +70,27 @@ test('sunshades are connected to their wall and stay inside their assigned upper
     solarShade(shell, () => {}, i / 100, 4, 1, 0, 2.1, 2.8, 1.8, 10);
   }
   assert.ok(count > 50 && count < 100);
+});
+
+test('a service bay is a framed bank of tilted louvres, never one bare sheet', () => {
+  for (const [w, h] of [[2.2, 1.7], [6.4, 1.6], [5, 2.6]] as const) {
+    const shell: Parameters<AddPart>[] = [], slats: Parameters<AddPart>[] = [];
+    louvreBank((...part) => shell.push(part), (...part) => slats.push(part), 3, 7, w, h, 0x4f5c5e, 0x4e5d61);
+    for (const [, u, y, outset, size, , pitch = 0] of [...shell, ...slats]) {
+      const reach = (size[1] * Math.cos(pitch) + size[2] * Math.abs(Math.sin(pitch))) / 2;
+      assert.ok(Math.abs(u - 3) + size[0] / 2 <= w / 2 + 1e-6 && Math.abs(y - 7) + reach <= h / 2 + 0.02);
+      assert.ok(outset - size[2] / 2 > -1e-6);
+    }
+    const sheets = shell.filter(([, , , , size]) => size[0] > 1.8 && size[1] > 1);
+    assert.equal(sheets.length, 1);
+    const front = LOUVRE.backing.outset + LOUVRE.backing.depth / 2;
+    for (const [, , , outset, size, , pitch = 0] of slats) {
+      assert.ok(pitch < 0);
+      assert.ok(outset - (size[1] * Math.sin(-pitch) + size[2] * Math.cos(pitch)) / 2 > front - 0.03);
+      assert.ok(outset + size[1] * Math.sin(-pitch) / 2 < LOUVRE.frame.depth);
+    }
+    const levels = slats.map(([, , y]) => y);
+    for (let i = 1; i < levels.length; i++) assert.ok((levels[i] ?? 0) - (levels[i - 1] ?? 0) < 0.3);
+    assert.ok(slats.length * LOUVRE.slat.height > h * 0.7);
+  }
 });
