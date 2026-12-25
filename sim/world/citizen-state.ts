@@ -19,7 +19,6 @@ export const CITIZEN_SIM = {
   minSpawnClearance: 14,
   minVehicleSpawnGap: 18,
   departureWindowMinutes: 2,
-  departureGapMetres: 3.5,
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
