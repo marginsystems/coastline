@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { blocksNear, type World, type Block } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
@@ -7,9 +8,10 @@ import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
+import { yardBorder } from './yard-borders.ts';
 
 const SHRUBS = {
-  budget: 768, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
+  budget: 1800, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
   lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
 } as const;
 
@@ -62,6 +64,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
   const cache = new Map<Rail, Crown[]>();
   const scrub = [...canyonBeds(world), ...inlandBeds(world), ...northBeds(world)];
   const walls = new Map<Block, Crown[]>();
+  const yards = new Map<HouseLot, Crown[]>();
   let lastX = Infinity, lastZ = Infinity;
   const visible: Crown[] = [];
   function distanceSquared({ matrix }: Crown, x: number, z: number) {
@@ -107,6 +110,16 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
         }
         collect(bed, x, z);
       }
+      for (const lot of world.houseLots) {
+        const { minX, maxX, minZ, maxZ } = lot.garden;
+        if (Math.hypot(Math.max(minX - x, 0, x - maxX), Math.max(minZ - z, 0, z - maxZ)) > SHRUBS.end + SHRUBS.step) continue;
+        let bed = yards.get(lot);
+        if (!bed) {
+          bed = yardBorder(world, lot);
+          yards.set(lot, bed);
+        }
+        collect(bed, x, z);
+      }
       if (visible.length > SHRUBS.budget) {
         visible.sort((a, b) => distanceSquared(a, x, z) - distanceSquared(b, x, z));
         visible.length = SHRUBS.budget;
@@ -127,6 +140,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       visible.length = 0;
       cache.clear();
       walls.clear();
+      yards.clear();
       scrub.length = 0;
     },
   };

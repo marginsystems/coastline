@@ -60,8 +60,8 @@ test('houses within reach keep full detail and their shadows, far ones use fewer
   }
 });
 
-test('lawns, drives and pools all face the sky', () => {
-  assert.equal(residences.yards.children.length, 3);
+test('lawns, drives, pools and yard ground all face the sky', () => {
+  assert.equal(residences.yards.children.length, 5);
   for (const mesh of residences.yards.children) {
     assert.ok(mesh instanceof THREE.Mesh && mesh.geometry instanceof THREE.BufferGeometry);
     const position = mesh.geometry.getAttribute('position'), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();

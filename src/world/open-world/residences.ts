@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOUSE_STYLES, type GardenPad, type HouseLot } from '../../../sim/world/neighborhoods.ts';
+import { HOUSE_STYLES, type HouseLot } from '../../../sim/world/neighborhoods.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -7,13 +7,15 @@ import { groundLift, onGround } from '../ground-layers.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { LAWN_GROUND, lawnMaterial, mowing } from './lawn-ground.ts';
 import { poolGeometry, poolMaterial } from './pool-water.ts';
-import { cutAway, fanned, type Spot } from './polygon-cut.ts';
+import { layFlat, padCorners, plane, sheet } from './ground-sheets.ts';
+import { cutAway, type Spot } from './polygon-cut.ts';
 import { buildBoundaries } from './garden-walls.ts';
 import { buildHedgeLeaves } from './hedge-leaves.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
 import { residenceMaterial, setResidenceNight } from './residence-material.ts';
 import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
+import { buildYardLife } from './yard-life.ts';
 
 export const RESIDENCES = {
   toneSpread: [0.94, 1.05],
@@ -27,18 +29,6 @@ export const RESIDENCES = {
   detailMetres: 300,
   refreshMetres: 12,
 } as const;
-
-type Plane = { readonly positions: number[]; readonly uvs: number[]; readonly colours: number[] };
-
-const plane = (): Plane => ({ positions: [], uvs: [], colours: [] });
-
-function layFlat(target: Plane, corners: readonly (readonly [number, number])[], tint: THREE.Color, metres: number): void {
-  for (const [x, z] of fanned(corners).flat()) {
-    target.positions.push(x, 0, z);
-    target.uvs.push(x / metres, -z / metres);
-    target.colours.push(tint.r, tint.g, tint.b);
-  }
-}
 
 function wound(corners: readonly (readonly [number, number])[]): readonly (readonly [number, number])[] {
   const [a, b, c] = corners;
@@ -61,26 +51,6 @@ export function tiledLawns(lots: readonly Pick<HouseLot, 'lawn'>[]): Spot[][][] 
     }
     return pieces;
   });
-}
-
-function padCorners({ x, z, yaw, width, length }: GardenPad, grow = 0): readonly (readonly [number, number])[] {
-  const c = Math.cos(yaw), s = Math.sin(yaw), u = width / 2 + grow, v = length / 2 + grow;
-  return ([[-u, v], [u, v], [u, -v], [-u, -v]] as const).map(([p, q]) => [x + p * c + q * s, z - p * s + q * c]);
-}
-
-function sheet({ positions, uvs, colours }: Plane, material: THREE.Material, lift: number): THREE.Mesh {
-  const geometry = new THREE.BufferGeometry();
-  const normals = new Float32Array(positions.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-  geometry.translate(0, lift, 0);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  mesh.layers.set(UNREFLECTED_LAYER);
-  return mesh;
 }
 
 function buildYards(lots: readonly HouseLot[], time: THREE.IUniform<number>): THREE.Group {
@@ -119,12 +89,13 @@ export interface Residences {
   readonly yards: THREE.Group;
   readonly houses: THREE.Group;
   readonly cars: THREE.Group;
+  readonly furniture: THREE.Group;
   setLight(day: number): void;
   setParkedCarFilter(predicate: ((lotIndex: number) => boolean) | null): void;
   refreshParkedCars(x: number, z: number): void;
 }
 
-export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
+export function buildResidences(world: Pick<World, 'houseLots' | 'scenery'>): Residences {
   const lots = world.houseLots, group = new THREE.Group(), houses = new THREE.Group();
   group.name = 'Malibu neighborhoods';
   houses.name = 'Neighborhood houses';
@@ -181,23 +152,25 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
     }
   }
   const time: THREE.IUniform<number> = { value: 0 };
-  const yards = buildYards(lots, time);
+  const yards = buildYards(lots, time), life = buildYardLife(world.scenery.yards, lots);
+  yards.add(...life.ground);
   const boundaries = buildBoundaries(lots, residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }));
   for (const mesh of boundaries.children) if (mesh instanceof THREE.Mesh) buildingSunSource(mesh);
   const cars = buildParkedCars(lots), leaves = buildHedgeLeaves(lots, time);
-  group.add(houses, yards, boundaries, leaves.mesh, cars.group);
+  group.add(houses, yards, boundaries, leaves.mesh, cars.group, life.pieces);
   let atX = Infinity, atZ = Infinity;
   const update = (x: number, z: number, seconds = 0, density = 1): void => {
     time.value = seconds;
     cars.update(x, z);
     leaves.update(x, z, density);
+    life.update(x, z);
     if (Math.hypot(x - atX, z - atZ) < RESIDENCES.refreshMetres) return;
     atX = x;
     atZ = z;
     for (const fill of fills) fill(x, z);
   };
   return {
-    group, yards, houses, cars: cars.group, update,
+    group, yards, houses, cars: cars.group, furniture: life.pieces, update,
     setLight: (day) => setResidenceNight(1 - day),
     setParkedCarFilter: (predicate) => cars.setFilter(predicate),
     refreshParkedCars: (x, z) => cars.update(x, z, true),

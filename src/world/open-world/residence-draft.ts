@@ -41,14 +41,14 @@ export interface DraftWindow {
   readonly grid: readonly [columns: number, rows: number];
 }
 
-type Spot = readonly [u: number, y: number, w: number];
+export type Spot = readonly [u: number, y: number, w: number];
 type Uv = readonly [number, number];
 
 const DRAFT = { white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4, thin: 0.02, thinFromAfar: 0.2 } as const;
 
 const colour = new THREE.Color();
 
-export function createDraft(mirrored = false, afar = false) {
+export function createDraft(mirrored = false, afar = false, smallest: number = DRAFT.lowPitch) {
   const thin = afar ? DRAFT.thinFromAfar : DRAFT.thin;
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colours: number[] = [], skins: number[] = [];
   const flip = mirrored ? -1 : 1;
@@ -63,7 +63,7 @@ export function createDraft(mirrored = false, afar = false) {
     b.set(q[0] * flip, q[1], q[2]);
     c.set(r[0] * flip, r[1], r[2]);
     const normal = new THREE.Vector3().subVectors(b, a).cross(c.clone().sub(a));
-    if (normal.lengthSq() < DRAFT.lowPitch) return;
+    if (normal.lengthSq() < smallest) return;
     normal.normalize();
     colour.set(style.tint ?? DRAFT.white);
     for (const [spot, mark] of [[a, s], [b, t], [c, v]] as const) {

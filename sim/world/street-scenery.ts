@@ -25,6 +25,7 @@ import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
 import { beachHeightAt, blocksNear, sandStartAt, sandSurfaceHeight, shoreAt, type WorldLayout } from './world.ts';
+import { planYards, yardSolids, type YardPiece } from './yard-life.ts';
 
 const HYDRANTS = {
   every: 3,
@@ -94,6 +95,7 @@ export interface StreetScenery {
   readonly cafePanels: readonly LooseProp[];
   readonly beachLots: readonly BeachLotLayout[];
   readonly lotLife: LotLife;
+  readonly yards: readonly YardPiece[];
   readonly obstacles: readonly StreetObstacle[];
 }
 
@@ -201,8 +203,10 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...world.houseLots.flatMap((lot) => [...lot.hedges, ...lot.fittings]).map(stripFixture));
   const camps = planBeachCamps(world, { blocksNear, sandStartAt, sandSurfaceHeight, shoreAt }, access, obstacles);
   obstacles.push(...camps.items.map(({ prop }) => prop));
+  const yards = planYards(world, trees, obstacles.map(obstacleBounds));
+  obstacles.push(...yards.flatMap(yardSolids));
   const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
-  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps };
+  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps, yards };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
