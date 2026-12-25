@@ -12,7 +12,6 @@ import { nearbyProps, propInstances } from './prop-instances.ts';
 import * as THREE from 'three';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { TOWN } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { STREET_REALISM, type CrookedSignSpec } from '../../../sim/world/street-realism.ts';
 
@@ -267,7 +266,6 @@ export function buildStreetRealism(world: World) {
 
   const galvMat = new THREE.MeshStandardMaterial({ color: 0x899191, roughness: 0.79, metalness: 0.52 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.68 });
-  const darkVoidMat = new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.98, metalness: 0 });
   const concreteHoodMat = new THREE.MeshStandardMaterial({
     ...surfaceMaps('kerb', 0.52, 0.17), normalScale: new THREE.Vector2(0.41, 0.41), color: 0xd5d2c8, roughness: 0.94,
   });
@@ -297,19 +295,6 @@ export function buildStreetRealism(world: World) {
     group.add(signs.group);
     signUpdates.push(signs.update);
   }
-
-  const drainHoods: THREE.Matrix4[] = [];
-  const drainThroats: THREE.Matrix4[] = [];
-  const drainGrates: THREE.Matrix4[] = [];
-  for (const d of plan.drains) {
-    const base = m4(d.x, d.y, d.z, d.yaw);
-    drainHoods.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.219, TOWN.curbHeight + 0.006, 0)));
-    drainThroats.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0.148, 0.08, 0)));
-    drainGrates.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(-0.14, 0.009, 0)));
-  }
-  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.36, 0.058, 1.48), concreteHoodMat, drainHoods, 'Storm drain curb hoods', false)));
-  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.08, 0.156, 1.24), darkVoidMat, drainThroats, 'Storm drain curb throats', false)));
-  group.add(rigidFixture(instanced(new THREE.BoxGeometry(0.42, 0.009, 1.26), darkVoidMat, drainGrates, 'Storm drain iron grates', false)));
 
   const flagPoles: THREE.Matrix4[] = [];
   const flagArms: THREE.Matrix4[] = [];

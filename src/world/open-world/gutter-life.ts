@@ -4,13 +4,16 @@ import type { DrainInletSpec } from '../../../sim/world/street-realism.ts';
 import { onGround } from '../ground-layers.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { createFieldMouse } from './field-mouse.ts';
+import { drainSoffit, STORM_DRAIN } from './storm-drains.ts';
 import { trappedLiner } from './wind-litter.ts';
 
 const CURB = {
   draw: 46, detail: 24, emerge: 15, scare: 3, hide: 20,
-  lip: 0.147, pool: 0.012, grate: 0.023, startX: 0.048, endX: -0.06, dripZ: 0.706,
+  lip: drainSoffit, pool: 0.012, grate: 0.023, startX: STORM_DRAIN.lip, endX: -0.02, dripZ: 0.706,
   gravity: 9.81, wetRate: 2.55, dryRate: 0.52, rippleSpeed: 0.43, start: 0.025, maxStep: 0.1,
-  slots: 21, stride: 0.054, bolt: 0.011, base: -0.14, leaves: 7,
+  slots: 21, stride: 0.054, bolt: 0.011, base: STORM_DRAIN.pit.x, leaves: 7,
+  post: 0.012, postRecess: 0.0005, roughness: 0.74, metalness: 0.35,
+  iron: { side: 0x3b3733, end: 0x3e3a36, bolt: 0x5c5b58, jamb: 0x39362f, post: 0x2e2d2b, spine: 0x2f3233, rusted: 0x38332f, slat: 0x343738 },
 } as const;
 
 function ironwork() {
@@ -28,20 +31,20 @@ function ironwork() {
   const bar = (x: number, z: number, width: number, length: number, tint: number) =>
     add(new THREE.BoxGeometry(width, 0.014, length).translate(CURB.base + x, CURB.grate - 0.007, z), tint);
   for (const side of [-1, 1]) {
-    bar(0.194 * side, 0, 0.032, 1.26, 0x6f5744);
-    bar(0, 0.6 * side, 0.356, 0.06, 0x735b4b);
+    bar(0.194 * side, 0, 0.032, 1.26, CURB.iron.side);
+    bar(0, 0.6 * side, 0.356, 0.06, CURB.iron.end);
     for (const x of [-0.15, 0.15]) {
-      add(new THREE.CylinderGeometry(CURB.bolt, CURB.bolt, 0.006, 6).translate(CURB.base + x, CURB.grate, 0.6 * side), 0x868480);
+      add(new THREE.CylinderGeometry(CURB.bolt, CURB.bolt, 0.006, 6).translate(CURB.base + x, CURB.grate, 0.6 * side), CURB.iron.bolt);
     }
   }
   for (const z of [-0.624, -0.391, -0.17, 0.17, 0.391, 0.624]) {
     const end = Math.abs(z) > 0.6;
-    add(new THREE.BoxGeometry(0.067, 0.138, end ? 0.066 : 0.023)
-      .translate(0.088, 0.084, z), end ? 0x5e5548 : 0x43403e);
+    add(new THREE.BoxGeometry(CURB.post, drainSoffit, end ? 0.066 : 0.023)
+      .translate(STORM_DRAIN.lip + CURB.postRecess + CURB.post / 2, drainSoffit / 2, z), end ? CURB.iron.jamb : CURB.iron.post);
   }
-  bar(0, 0, 0.017, 1.14, 0x3e4240);
+  bar(0, 0, 0.017, 1.14, CURB.iron.spine);
   for (let i = 0; i < CURB.slots; i++) {
-    bar(0, (i - (CURB.slots - 1) / 2) * CURB.stride, 0.356, 0.021, i % 5 === 2 ? 0x544641 : 0x505253);
+    bar(0, (i - (CURB.slots - 1) / 2) * CURB.stride, 0.356, 0.021, i % 5 === 2 ? CURB.iron.rusted : CURB.iron.slat);
   }
   const metal = mergeGeometries(parts);
   for (const part of parts) part.dispose();
@@ -131,7 +134,7 @@ export function createGutterLife(drains: readonly DrainInletSpec[]) {
     return mesh;
   };
   const slats = batch('Oxidised cast iron slots', ironwork(), new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.58, metalness: 0.57,
+    vertexColors: true, roughness: CURB.roughness, metalness: CURB.metalness,
   }));
   const water = basin(count);
   const pools = onGround(batch('Gutter runoff', water.geometry, water.material), 'contact');

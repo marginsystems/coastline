@@ -60,6 +60,7 @@ import { buildCoastalShrubs } from './coastal-shrubs.ts';
 import { buildCoastalProps } from './coastal-props.ts';
 import { buildMalibuSurfRacks } from './malibu-surf-props.ts';
 import { buildMalibuBeachProps } from './malibu-beach-props.ts';
+import { buildStormDrains } from './storm-drains.ts';
 import { buildStreetRealism } from './street-realism.ts';
 import { inPark } from '../../../sim/world/town-planting.ts';
 import { buildTownPlanting } from './town-planting.ts';
@@ -426,21 +427,21 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   } = parts;
   const group = new THREE.Group();
   const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = buildAccessibleInteriors(world);
-  const neon = buildNeonStreet(planShopStreet(world).units), gutters = createGutterLife(streetRealism.plan.drains);
-  group.add(hospitals.group, gutters.group, neon.group, residences.group, interiors.group);
+  const neon = buildNeonStreet(planShopStreet(world).units), gutters = createGutterLife(streetRealism.plan.drains), drains = buildStormDrains(streetRealism.plan.drains, roads.road.wetness);
+  group.add(hospitals.group, gutters.group, drains, neon.group, residences.group, interiors.group);
   group.add(ground.group, roads.group, wear.group, hills.group, grass.group, buildings.group, storefronts.group, beachfront.group, ramps.group, garages.group, planting.group, lamps.group, rails.group, streets.group, activity.group, coastLife.group, latigo.group);
   group.add(streetPropsGroup, hydrants.group, roadShoulders, ranges.group);
   group.add(fallenLogs.group, grocery.group, looseModels.group, hillOutcrops, beachSigns.group, trashBarrels.group, beachCamps.group, cityLotLife.group, delineators, redCurbs.group, palms.group, shrubs.group, planters.group, surfRacks.group, beachProps.group, streetRealism.group);
   if (townTrees) group.add(townTrees.group);
   contourScene([residences.yards, hospitals.group, ground.group, roads.group, roadShoulders, latigo.group, garages.group, grocery.group, redCurbs.group, ramps.group, beachfront.group, streets.group, planting.group, storefronts.group]);
-  const batches = [residences.houses, residences.cars, hills.group, palms.group, streetRealism.group, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group];
+  const batches = [residences.houses, residences.cars, hills.group, palms.group, streetRealism.group, drains, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, batches, sky.coastalSun?.light);
-  for (const receiver of [residences.group, gutters.group, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group]) {
+  for (const receiver of [residences.group, gutters.group, drains, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [
-    residences.group, neon.group, streetPropsGroup, hydrants.group, looseModels.group,
+    residences.group, neon.group, drains, streetPropsGroup, hydrants.group, looseModels.group,
     roads.group, ground.group, ramps.group, rails.group, garages.group, roadShoulders, fallenLogs.group,
     hillOutcrops, delineators, redCurbs.group, streetRealism.group, wear.group, planting.group, latigo.group,
     hills.group, grass.group, lamps.group, storefronts.group, buildings.group, grocery.group,

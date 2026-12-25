@@ -7,6 +7,7 @@ import { townCrossings } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { PlanarReflection } from '../../render/reflection.ts';
 import { buildRoads, ROAD_SURFACES } from './road-surfaces.ts';
+import { STREET_EDGE } from './town-curbs.ts';
 
 const canvas = new Proxy({}, {
   get: (_target, key) => {
@@ -95,6 +96,8 @@ test('two-way town grid streets use paired double yellow centerlines with raised
       const mid = roadPointAt(road, road.length * 0.43);
       const whiteCenter = triangleCentroidsNearRoad(white, mid.x, mid.z, mid.nx, mid.nz, mid.tx, mid.tz, 12, 1.0);
       assert.equal(whiteCenter.length, 0, `${roadId} must not have white centerline stripes`);
+      const edgeLines = triangleCentroidsNearRoad(white, mid.x, mid.z, mid.nx, mid.nz, mid.tx, mid.tz, 12, road.halfWidth);
+      assert.ok(edgeLines.length > 0 && edgeLines.every((l) => Math.abs(l) + ROAD_SURFACES.lineWidth / 2 < road.halfWidth - STREET_EDGE.gutterWidth), `${roadId} edge lines must stay on the asphalt, clear of the gutter and its drains`);
       const yellowCenter = triangleCentroidsNearRoad(yellow, mid.x, mid.z, mid.nx, mid.nz, mid.tx, mid.tz, 12, 1.0);
       assert.ok(yellowCenter.some((l) => l > ROAD_SURFACES.centreGap && l < ROAD_SURFACES.centreGap + ROAD_SURFACES.lineWidth), `${roadId} needs positive yellow stripe`);
       assert.ok(yellowCenter.some((l) => l < -ROAD_SURFACES.centreGap && l > -(ROAD_SURFACES.centreGap + ROAD_SURFACES.lineWidth)), `${roadId} needs negative yellow stripe`);

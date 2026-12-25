@@ -14,13 +14,14 @@ import { ROAD_SECTORS, splitGeometryBySector } from './road-sectors.ts';
 import { sidewalkTraces } from './sidewalk-traces.ts';
 import { buildStreetCorners } from './street-corners.ts';
 import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
-import { driveCuts, garageApron, sideJunctions, streetConcrete, streetGaps, streetPavement } from './town-curbs.ts';
+import { driveCuts, garageApron, sideJunctions, streetConcrete, STREET_EDGE, streetGaps, streetPavement } from './town-curbs.ts';
 
 export const ROAD_SURFACES = {
   laneMetres: 3.6,
   shoulderMetres: 7,
   lineWidth: 0.16,
   lineInset: 0.35,
+  gutterLineInset: STREET_EDGE.gutterWidth + 0.06,
   centreGap: 0.07,
   dashMetres: 6,
   dashKeep: 3,
@@ -129,7 +130,7 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
     return;
   }
   if (ribbon) buffers.asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset, index]));
-  const inner = hw - look.lineInset - look.lineWidth;
+  const inner = hw - (road.kind === 'street' ? look.gutterLineInset : look.lineInset) - look.lineWidth;
   const nearby = crossings.filter((crossing) => crossing.road === road);
   const gaps = streetGaps(world, road, crossings);
   const breaks = gaps.junctions;
