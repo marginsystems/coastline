@@ -99,6 +99,7 @@ export const CITIZEN_VIEW = {
   remoteBlendRate: 11,
   remoteSnapDistSq: 400,
   remoteStaleSeconds: 3.5,
+  remoteMissingSeconds: 1,
   drivewayRefreshSeconds: 1.5,
   bumpDistanceMetres: 4.2,
   bumpCooldownSeconds: 1.0,
@@ -198,6 +199,7 @@ export function buildCitizenActivity(
   let online = false;
   let remoteMinute = WORLD_CLOCK.defaultStartMinutes;
   let hasRemoteMinute = false;
+  let lastUpdateElapsed = 0;
   let drivewayTimer = 0;
   let lastObserverX = 0;
   let lastObserverZ = 0;
@@ -423,8 +425,11 @@ export function buildCitizenActivity(
         upsertRemoteCitizenRender(remotes, knownWrecked, evictedDrivers, sim.registry, evCfg, snap, elapsed, world, takenCitizenIds, simMs);
         if (snap.inVehicle) remoteVehicleIds.add(snap.id);
       }
-      for (const id of remotes.keys()) {
-        if (!presentIds.has(id)) remotes.delete(id);
+      lastUpdateElapsed = elapsed;
+      for (const [id, r] of remotes) {
+        if (presentIds.has(id)) continue;
+        if (r.inVehicle && elapsed - r.lastSeenElapsed <= CITIZEN_VIEW.remoteMissingSeconds) remoteVehicleIds.add(id);
+        else remotes.delete(id);
       }
       if (hasObserver) refreshParkedDestinationCars(lastObserverX, lastObserverZ, remoteMinute);
     },
@@ -462,7 +467,7 @@ export function buildCitizenActivity(
           const r = remotes.get(rid);
           if (r && r.inVehicle) { r.vehicle.vx *= 0.65; r.vehicle.vz *= 0.65; r.vehicle.speed *= 0.65; r.vehicle.braking = true; }
         }
-        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world, trafficView);
+        stepRemoteCitizenRenders(remotes, remoteVehicleIds, CITIZEN_VIEW.remoteStaleSeconds, elapsed, dt, world, trafficView, lastUpdateElapsed);
         trafficView?.rendered?.(remotes);
         for (const r of remotes.values()) {
           if (r.inVehicle) stepVehicleRigFor(r.id, r.x, r.z, r.yaw, r.renderSpeed, r.longAccel, r.latAccel, dt, observerX, observerZ, elapsed);

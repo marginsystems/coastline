@@ -484,6 +484,7 @@ export function stepRemoteCitizenRenders(
   dt: number,
   world?: World,
   trafficView?: TrafficPlayback,
+  lastUpdateElapsed: number = elapsed,
 ): void {
   const nowMs = elapsed * 1000;
   const connected = new Map<number, number>();
@@ -494,7 +495,7 @@ export function stepRemoteCitizenRenders(
   }
   const starts = connected.size > 0 ? new Map<number, ContactStart>() : undefined;
   for (const [id, r] of remotes) {
-    if (elapsed - r.lastSeenElapsed > staleSeconds) {
+    if (lastUpdateElapsed - r.lastSeenElapsed > staleSeconds) {
       remotes.delete(id);
       remoteVehicleIds.delete(id);
       continue;

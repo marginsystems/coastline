@@ -424,3 +424,33 @@ test('a receipt acknowledges damage without interrupting the local shove', () =>
   assert.ok((cars.find(c => c.id === 55)?.z ?? 0) > 117.3);
   activity.dispose();
 });
+
+test('online cars survive a missing update and a pause in updates, and go once the server really drops them', () => {
+  const activity = buildCitizenActivity(buildWorld(MALIBU), async () => {});
+  activity.setOnline(true);
+  const car = (id: number, x: number): readonly number[] => encodeCitizenTuple({
+    id, phase: 'driving-to-work', x, z: 12, yaw: 0, speed: 0, paint: 0x2b4468, moodTag: 'calm', energy: 90, stress: 10, aggression: 12,
+    inVehicle: true, braking: false, wrecked: false, walking: false, delayMinutes: 0,
+  });
+  const places = (): number[] => {
+    const cars: CitizenTrafficCar[] = [];
+    activity.collectTraffic(cars);
+    return cars.map((c) => Math.round(c.x)).sort((a, b) => a - b);
+  };
+  const step = (from: number, to: number): void => {
+    for (let at = from; at < to; at += 0.1) activity.step(740, at, 0.1, 10, 12, []);
+  };
+  activity.applyServerSnapshot(740, [car(1, 10), car(2, 30)], 10);
+  step(10, 10.1);
+  assert.deepEqual(places(), [10, 30]);
+  activity.applyServerSnapshot(740, [car(1, 10)], 10.1);
+  step(10.1, 10.2);
+  assert.deepEqual(places(), [10, 30], 'a car missing from one update stays');
+  activity.applyServerSnapshot(740, [car(1, 10), car(2, 30)], 10.2);
+  step(10.2, 20);
+  assert.deepEqual(places(), [10, 30], 'cars stay while no updates arrive');
+  activity.applyServerSnapshot(740, [car(1, 10)], 20);
+  step(20, 20.1);
+  assert.deepEqual(places(), [10], 'a car the server dropped goes');
+  activity.dispose();
+});
