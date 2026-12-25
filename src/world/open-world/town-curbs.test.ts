@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
-import { STREET_EDGE, streetPavement } from './town-curbs.ts';
+import { groundShineGlsl } from '../ground-shine.ts';
+import { STREET_EDGE, streetConcrete, streetPavement } from './town-curbs.ts';
 
 const world = buildWorld(MALIBU);
 
@@ -43,5 +44,16 @@ test('a pavement that stops has a solid concrete face looking away from it', () 
       }
     }
     assert.equal(walls(gutter).length, 0);
+  }
+});
+
+test('sidewalks, curbs and gutters lose shine when dry and follow the street wetness', () => {
+  const wetness: THREE.IUniform<number> = { value: 0 };
+  for (const [curb, gutter] of [[false, false], [true, false], [false, true]] as const) {
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
+    const shader = { vertexShader, fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+    streetConcrete(curb, wetness, gutter).onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    assert.ok(shader.fragmentShader.includes(groundShineGlsl('uPavementWet')));
+    assert.equal(shader.uniforms['uPavementWet'], wetness);
   }
 });

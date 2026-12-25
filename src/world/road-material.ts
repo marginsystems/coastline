@@ -28,7 +28,7 @@ export const ROAD = {
   asphaltMipBias: 6,
   aggregateRepeats: 2.37,
   wheelGloss: 0.165,
-  dryGlint: 0.86,
+  dryGlint: 0.4,
   paintLoss: 0.63,
   erosion: [0.55, 0.73],
   roadSweep: 4.7,

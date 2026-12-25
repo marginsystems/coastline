@@ -8,6 +8,7 @@ import { junctionsOf } from '../../../sim/world/street-meetings.ts';
 import { STREET_CROSSING, TOWN, type Crossing } from '../../../sim/world/town.ts';
 import { WORLD, type Garage, type World } from '../../../sim/world/world.ts';
 import { between, seededRandom } from '../random.ts';
+import { groundShineGlsl } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { coveredGaps, otherRoadsCover } from './road-junctions.ts';
 
@@ -353,7 +354,8 @@ ${curb ? `diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ${STREET_EDGE.curbA
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${slabShader}
 diffuseColor.rgb *= slabTint * mix(vec3(1.0), uPavementTint, uPavementWet) * (1.0 - recess * 0.44);`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(${STREET_EDGE.concreteRoughness.join(', ')}, roughnessFactor) * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`);
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(${STREET_EDGE.concreteRoughness.join(', ')}, roughnessFactor) * (1.0 - uPavementWet * ${wetGloss}) + recess * 0.08, 0.0, 1.0);`)
+      .replace('#include <lights_fragment_end>', groundShineGlsl('uPavementWet'));
   };
   return material;
 }

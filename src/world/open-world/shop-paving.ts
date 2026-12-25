@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { faceToWorld, SHOPFRONT, type ShopApron } from '../../../sim/world/shopfronts.ts';
 import type { ArchitecturePart } from './town-architecture.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 
 export function pavingMaterial() {
@@ -17,7 +18,7 @@ vec2 joint = abs(fract(vMapUv * 2.0) - 0.5);
 vec2 seam = smoothstep(vec2(0.002), vec2(0.003) + fwidth(vMapUv) * 2.0, joint);
 diffuseColor.rgb *= mix(0.64, 1.0, min(seam.x, seam.y));`);
   };
-  return paving;
+  return matteGround(paving);
 }
 
 export function shopApronSlab({ face, depth, from, to }: ShopApron, tint: number): ArchitecturePart {

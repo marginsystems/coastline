@@ -8,6 +8,7 @@ import type { World } from '../../../sim/world/world.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { sceneryModels } from '../scenery-models.ts';
 import { latigoParking } from './latigo-parking.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { COFFEE_LIGHT_LAYOUT, COFFEE_PARKING } from './latigo-coffee-layout.ts';
 import { coffeeAmbientBake } from './latigo-coffee-light.ts';
@@ -98,7 +99,8 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
     batch(olive, [[0, wallTop + 0.19, -lot.depth / 2, lot.width + 0.15, 0.29, lot.depth + 0.14]]));
   const awning = batch(olive, COFFEE_LIGHT_LAYOUT.canopy, true);
   awning.name = 'Latigo Coffee canopy';
-  const patio = batch(bake(paving.clone(), 'apron'), [COFFEE_LIGHT_LAYOUT.slab]);
+  const patio = batch(bake(matteGround(paving.clone()), 'apron'), [COFFEE_LIGHT_LAYOUT.slab]);
+  patio.name = 'Latigo Coffee patio';
   group.add(awning, patio, batch(gravel, [COFFEE_PARKING.pad]));
   const plate = sign('LATIGO COFFEE', 'COFFEE  /  PIE  /  TO GO', '#e2cfa4', '#344337', 5.6, 0.66);
   plate.position.set(-0.62, 3.43, 0.165);
@@ -230,7 +232,7 @@ function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
 }
 
 function accessPath(
-  world: World, lot: OpeningLot, material: THREE.Material,
+  world: World, lot: OpeningLot, material: THREE.MeshStandardMaterial,
   { apron, entry, accessWidth, startY = LATIGO_FRONTAGE.slabY }:
     { readonly apron: number; readonly entry: number; readonly accessWidth: number; readonly startY?: number } = LATIGO_FRONTAGE.lots[lot.use],
 ): THREE.Mesh | null {
@@ -253,7 +255,7 @@ function accessPath(
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2));
   geometry.setIndex([0, 1, 2, 2, 1, 3]);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material.clone());
+  const mesh = new THREE.Mesh(geometry, matteGround(material.clone()));
   mesh.name = 'Latigo access path';
   onGround(mesh, 'lot');
   mesh.receiveShadow = true;
@@ -264,8 +266,8 @@ export function buildLatigoFrontage(world: World) {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
   const lots = world.blocks.flatMap(({ openingLot }) => openingLot ? [openingLot] : []);
-  const paved = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 3, 1), color: F.deck, roughness: 0.91, side: THREE.DoubleSide });
-  const gravel = new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 2), color: F.parking, roughness: 0.98, side: THREE.DoubleSide });
+  const paved = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 3, 1), color: F.deck, roughness: 0.91, side: THREE.DoubleSide }));
+  const gravel = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 2), color: F.parking, roughness: 0.98, side: THREE.DoubleSide }));
   const parking = latigoParking(world);
   group.add(parking.group);
   const entries = lots.map((lot) => {

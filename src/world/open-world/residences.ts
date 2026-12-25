@@ -4,6 +4,7 @@ import type { World } from '../../../sim/world/world.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { LAWN_GROUND, lawnMaterial, mowing } from './lawn-ground.ts';
 import { poolGeometry, poolMaterial } from './pool-water.ts';
@@ -69,7 +70,7 @@ function buildYards(lots: readonly HouseLot[], turf: readonly Spot[][][], time: 
   }
   const grass = sheet(lawns, lawnMaterial(), groundLift('verge'));
   grass.geometry.setAttribute('mow', new THREE.Float32BufferAttribute(mown, 4));
-  const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 1, 1), vertexColors: true, roughness: 0.92 });
+  const concrete = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 1, 1), vertexColors: true, roughness: 0.92 }));
   const water = new THREE.Mesh(poolGeometry(lots.flatMap(({ pool }) => pool ? [pool] : [])).translate(0, groundLift('wear'), 0), poolMaterial(time));
   water.receiveShadow = true;
   water.layers.set(UNREFLECTED_LAYER);

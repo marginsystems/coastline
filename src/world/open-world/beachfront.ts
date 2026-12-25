@@ -19,6 +19,7 @@ import { faceToWorld, planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { foldParasols, parasolGeometry } from './cafe-parasol.ts';
 import { beachShrubGeometry, beachShrubMaterials } from './beach-shrubs.ts';
 import { beachSignFace, beachTimber } from './beach-timber.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { rigidFixture } from './instance-views.ts';
 import { sectors } from './visibility.ts';
@@ -439,7 +440,7 @@ export function buildBeachfront(world: World, sandHeight: (x: number, z: number)
     }
   }
   const slabs = seated(pavers, sandHeight, false, SEAT.boxHalfHeight, LOT.yardSink);
-  const ground = batch('Beachfront pavers and planters', slabs, new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 }));
+  const ground = batch('Beachfront pavers and planters', slabs, matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('concrete'), roughness: 0.91 })));
   const cedar = beachTimber();
   const deckGeo = new THREE.BoxGeometry();
   const woodMeshes = sectors(timber, SECTOR.wood).map((cell) => {

@@ -204,3 +204,17 @@ test('every Malibu junction is trimmed exactly and leaves no hole in the road', 
   }
   assert.deepEqual(holes.slice(0, 20), []);
 });
+
+test('Latigo access paths and the coffee patio keep the dry ground shine on their own copies of the paving', async () => {
+  const { groundShineGlsl } = await import('../ground-shine.ts');
+  const found = new Map<string, number>();
+  (await sharedGround()).traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !['Latigo access path', 'Latigo Coffee patio'].includes(object.name)) return;
+    assert.ok(object.material instanceof THREE.MeshStandardMaterial);
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.standard, shader = { vertexShader, fragmentShader, uniforms: {} };
+    object.material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    assert.ok(shader.fragmentShader.includes(groundShineGlsl()), object.name);
+    found.set(object.name, (found.get(object.name) ?? 0) + 1);
+  });
+  assert.equal(found.size, 2);
+});

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundShineGlsl } from '../ground-shine.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 
 export const LAWN_GROUND = {
@@ -79,7 +80,8 @@ export function lawnMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMow = mow;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec4 vMow;\n${LAWN_SCALAR_GLSL}`)
-      .replace('#include <map_fragment>', LAWN_FRAGMENT);
+      .replace('#include <map_fragment>', LAWN_FRAGMENT)
+      .replace('#include <lights_fragment_end>', groundShineGlsl());
   };
   return material;
 }

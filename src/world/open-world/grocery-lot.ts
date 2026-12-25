@@ -6,6 +6,7 @@ import { GROCERY, type GroceryPlan, type Stall } from '../../../sim/world/grocer
 import { GROCERY_STORE, type Fixture, type Rect } from '../../../sim/world/grocery-store.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { canvasTexture, decals, flatRects, slopedRect, spanMesh, type Quad, type Span } from './grocery-mesh.ts';
 
@@ -277,7 +278,7 @@ export function buildGroceryLot(plan: GroceryPlan, moving: MarketBodies): Grocer
   const group = new THREE.Group();
   group.name = 'Saltgrass Market lot';
   const detail = new THREE.Group();
-  const asphalt = new THREE.MeshStandardMaterial({ ...surfaceMaps('asphalt', 1, 1), color: L.asphalt, roughness: L.asphaltRoughness });
+  const asphalt = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('asphalt', 1, 1), color: L.asphalt, roughness: L.asphaltRoughness }));
   const paved = [flatRects([plan.lot], plan.lotY, L.asphaltTile)];
   for (const drive of plan.drives) {
     const { surface, fromY } = drive;
@@ -302,7 +303,7 @@ export function buildGroceryLot(plan: GroceryPlan, moving: MarketBodies): Grocer
   const [aw, al] = L.arrow;
   const arrows = decalMesh(plan.arrows.map((arrow) => ({ x: arrow.x, z: arrow.z, yaw: arrow.yaw + Math.PI, width: aw, length: al })), paintY, arrowTexture(), 'Saltgrass lot arrows', true);
   arrows.layers.set(UNREFLECTED_LAYER);
-  const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.concrete, roughness: 0.92 });
+  const concrete = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.concrete, roughness: 0.92 }));
   const kerbs = onGround(spanMesh([...plan.islands.flatMap(islandSpans), ...perimeterSpans(plan)], concrete, 'Saltgrass lot kerbs'), 'pavement');
   kerbs.layers.set(UNREFLECTED_LAYER);
   const k = GROCERY.kerb.width;

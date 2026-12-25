@@ -3,6 +3,7 @@ import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { YARD_SHAPES, type YardKind, type YardPiece } from '../../../sim/world/yard-life.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { layFlat, padCorners, plane, sheet } from './ground-sheets.ts';
@@ -97,7 +98,7 @@ function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[]): { r
   const meshes = ([[slabs, 'sidewalk', 'Back yard patios'], [loose, 'gravel', 'Back yard gravel and mulch']] as const).map(([ground, surface, name]) => {
     const material = new THREE.MeshStandardMaterial({ ...surfaceMaps(surface, 1, 1), vertexColors: true, roughness: 0.94 });
     if (surface === 'gravel') beddedStones(material);
-    const mesh = onGround(sheet(ground, material, groundLift('lot')), 'lot');
+    const mesh = onGround(sheet(ground, matteGround(material), groundLift('lot')), 'lot');
     mesh.name = name;
     return mesh;
   });

@@ -3,6 +3,7 @@ import { CITY_LOT, type CityLot, type LotModule } from '../../../sim/world/city-
 import type { Rect } from '../../../sim/world/grocery-store.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { groundShineGlsl, matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { canvasTexture, decals, flatRects, spanMesh, type Quad, type Span } from './grocery-mesh.ts';
 import { rigidFixture } from './instance-views.ts';
@@ -11,7 +12,6 @@ export const CITY_LOT_LOOK = {
   asphalt: [0x6c6d70, 0x77756f, 0x5f6166],
   paving: [0xb9b2a6, 0xb1ada6, 0xbdb3a2],
   dryRoughness: [0.86, 0.98],
-  glint: 0.3,
   lineFeather: 0.3,
   normal: { asphalt: 0.8, paving: 0.35 },
   slab: { metres: 1.5, joint: 0.012, shade: 0.42, variety: 0.09 },
@@ -144,9 +144,7 @@ float lotPatch = lotNoise(vLotPoint * ${scale.toFixed(2)}) * 0.65 + lotNoise(vLo
 diffuseColor.rgb *= 1.0 + (lotPatch - 0.5) * ${(depth * 2).toFixed(2)};${slabs}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(mix(${low.toFixed(2)}, ${high.toFixed(2)}, roughnessFactor), ${low.toFixed(2)}, 1.0);`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-reflectedLight.directSpecular *= ${L.glint.toFixed(2)};
-reflectedLight.indirectSpecular *= ${L.glint.toFixed(2)};`);
+      .replace('#include <lights_fragment_end>', groundShineGlsl());
   };
   return material;
 }
@@ -191,7 +189,7 @@ const stainTexture = (): THREE.CanvasTexture => canvasTexture(64, 64, (paint) =>
 });
 
 export function lotKerbs(lots: readonly CityLot[]): THREE.InstancedMesh {
-  const edging = onGround(spanMesh(lots.flatMap(kerbs), new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.kerb.tint, roughness: 0.92 }), 'City lot kerbs'), 'pavement');
+  const edging = onGround(spanMesh(lots.flatMap(kerbs), matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: L.kerb.tint, roughness: 0.92 })), 'City lot kerbs'), 'pavement');
   edging.castShadow = false;
   edging.layers.set(UNREFLECTED_LAYER);
   return rigidFixture(edging);

@@ -9,6 +9,7 @@ import { doorSlide, GROCERY_STORE, type Fixture, type StoreLayout } from '../../
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { onGround } from '../ground-layers.ts';
 import { seededRandom } from '../random.ts';
+import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
 import { canvasTexture, flatRects, placedMesh, slopedRect, spanMesh, type Span } from './grocery-mesh.ts';
 
@@ -265,7 +266,7 @@ export function buildGroceryStore(store: StoreLayout, moving: MarketBodies, door
   const interior = new THREE.Group();
   const signTexture = storeSign();
   const sign = new THREE.MeshStandardMaterial({ map: signTexture, emissiveMap: signTexture, emissive: 0xffffff, emissiveIntensity: L.signDay, roughness: 0.94, color: 0xb9b8ae });
-  const apronMaterial = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 0.4, 0.4), color: L.apron, roughness: 0.92 });
+  const apronMaterial = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 0.4, 0.4), color: L.apron, roughness: 0.92 }));
   const { apron, floor, door, frontZ } = store;
   const crossing = { minX: door.x - S.apron.crossingHalf, maxX: door.x + S.apron.crossingHalf, minZ: apron.maxZ, maxZ: S.apron.maxZ };
   const slab = onGround(new THREE.Mesh(flatRects([apron], S.floorY, 2.5), apronMaterial), 'pavement');
@@ -273,7 +274,7 @@ export function buildGroceryStore(store: StoreLayout, moving: MarketBodies, door
   slab.receiveShadow = true;
   const ramp = onGround(new THREE.Mesh(slopedRect(crossing, (_x, z) => S.floorY + (GROCERY.lotY + 0.002 - S.floorY) * (z - crossing.minZ) / (crossing.maxZ - crossing.minZ), 2.5), apronMaterial), 'pavement');
   ramp.name = 'Saltgrass entry ramp';
-  const kerbs = onGround(spanMesh(store.fixtures.filter((fixture) => fixture.kind === 'kerb').map((fixture) => fixtureSpan(fixture)), new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: 0xd6d3cb, roughness: 0.92 }), 'Saltgrass entry kerb'), 'pavement');
+  const kerbs = onGround(spanMesh(store.fixtures.filter((fixture) => fixture.kind === 'kerb').map((fixture) => fixtureSpan(fixture)), matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('kerb', 0.5, 0.5), color: 0xd6d3cb, roughness: 0.92 })), 'Saltgrass entry kerb'), 'pavement');
   const tiles = onGround(new THREE.Mesh(flatRects([floor, { minX: door.x - door.halfWidth, maxX: door.x + door.halfWidth, minZ: floor.maxZ, maxZ: frontZ }], S.floorY, 0.6),
     new THREE.MeshStandardMaterial({ ...surfaceMaps('tiles', 1, 1), color: L.floor, roughness: 0.35 })), 'pavement');
   tiles.name = 'Saltgrass sales floor';
