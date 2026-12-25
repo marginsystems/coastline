@@ -38,11 +38,11 @@ export const TOWN_GROVES = {
 const G = TOWN_GROVES;
 const between = (random: () => number, [low, high]: readonly [number, number]): number => lerp(low, high, random());
 
-const inside = ({ minX, maxX, minZ, maxZ }: Bounds, x: number, z: number, gap: number): boolean => x > minX - gap && x < maxX + gap && z > minZ - gap && z < maxZ + gap;
+export const inside = ({ minX, maxX, minZ, maxZ }: Bounds, x: number, z: number, gap: number): boolean => x > minX - gap && x < maxX + gap && z > minZ - gap && z < maxZ + gap;
 
 const cellOf = (metres: number): number => Math.floor(metres / WORLD_CELL_METRES);
 
-function gathered<T>(items: readonly T[], gap: number, bounds: (item: T) => Bounds): (x: number, z: number) => readonly T[] {
+export function gathered<T>(items: readonly T[], gap: number, bounds: (item: T) => Bounds): (x: number, z: number) => readonly T[] {
   const cells = new Map<number, T[]>();
   for (const item of items) {
     const { minX, maxX, minZ, maxZ } = bounds(item);
@@ -55,7 +55,7 @@ function gathered<T>(items: readonly T[], gap: number, bounds: (item: T) => Boun
   return (x, z) => cells.get(blockCellKey(cellOf(x), cellOf(z))) ?? [];
 }
 
-const spotBounds = ({ x, z }: TreeSpot): Bounds => ({ minX: x, maxX: x, minZ: z, maxZ: z });
+export const spotBounds = ({ x, z }: TreeSpot): Bounds => ({ minX: x, maxX: x, minZ: z, maxZ: z });
 
 function openLand(world: WorldLayout, x: number, z: number): boolean {
   if (!inside(G.land, x, z, 0) || G.courts.some((court) => inside(court, x, z, 0)) || onAnyRoad(world.index, x, z, G.roadGap)) return false;

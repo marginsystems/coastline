@@ -1,5 +1,6 @@
 import { TOWN } from './town.ts';
 import { planLotLife, type LotLife } from './city-lot-life.ts';
+import { plantLawnTrees } from './lawn-trees.ts';
 import { plantNorthGroves } from './north-groves.ts';
 import { plantTownGroves, TOWN_GROVES } from './town-groves.ts';
 import { planFallenLogs } from './fallen-logs.ts';
@@ -83,6 +84,7 @@ export interface StreetScenery {
   readonly beds: readonly LooseProp[];
   readonly trees: readonly TreeSpot[];
   readonly groves: readonly TreeSpot[];
+  readonly lawnTrees: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
   readonly beachBarrels: readonly BeachBarrel[];
   readonly beachSigns: readonly BeachSign[];
@@ -208,12 +210,14 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...camps.items.map(({ prop }) => prop));
   const yards = planYards(world, trees, obstacles.map(obstacleBounds));
   obstacles.push(...yards.flatMap(yardSolids));
-  const groves = plantTownGroves(world, trees, obstacles.map(obstacleBounds), (x, z) => inRampApproach(world, x, z)
-    || z + PLANTING.sightline > sandStartAt(world, x) || world.garages.some((garage) => garageApronDistance(garage, x, z) < TOWN_GROVES.apronGap));
-  trees.push(...groves);
-  obstacles.push(...groves.map(treeTrunk));
+  const reserved = (x: number, z: number): boolean => inRampApproach(world, x, z)
+    || z + PLANTING.sightline > sandStartAt(world, x) || world.garages.some((garage) => garageApronDistance(garage, x, z) < TOWN_GROVES.apronGap);
+  const standing = obstacles.map(obstacleBounds), groves = plantTownGroves(world, trees, standing, reserved);
+  const lawnTrees = plantLawnTrees(world, [...trees, ...groves], standing, reserved);
+  trees.push(...lawnTrees, ...groves);
+  obstacles.push(...[...lawnTrees, ...groves].map(treeTrunk));
   const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
-  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps, yards, groves };
+  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps, yards, groves, lawnTrees };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {
