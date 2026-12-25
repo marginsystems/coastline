@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { modelLoader } from '../model-loader.ts';
 import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { reflectStreet } from '../../render/traffic-reflections.ts';
 import { tuneTrafficMaterial } from '../traffic-materials.ts';
 import { rigidFixture } from './instance-views.ts';
 
@@ -55,6 +56,7 @@ export function buildParkedCars(lots: readonly HouseLot[]): {
         parts.push({ mesh, place: object.matrixWorld.clone(), painted: finish.painted });
         group.add(mesh);
       });
+      reflectStreet(group);
       receiveBuildingSun(group);
       fill();
     }).catch((error: unknown) => console.warn('Could not load the parked cars.', error));

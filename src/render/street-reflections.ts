@@ -14,6 +14,9 @@ const LOCAL = {
   floor: 3.24, bay: 3.12,
 } as const;
 
+const HORIZON = { land: [-0.06, 0.02], sky: [0.16, 0.5] } as const;
+const glslFloat = (value: number): string => value.toFixed(3);
+
 type Facade = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ' | 'height'> & Partial<Pick<Block, 'tone' | 'kind' | 'residence'>>;
 
 export const REFLECTED_SHOPS = {
@@ -147,6 +150,9 @@ export function installStreetReflections(blocks: readonly Facade[], shops?: Shop
 }
 
 export const LOCAL_REFLECTION_GLSL = `
+#ifndef FACADE_SPREAD
+#define FACADE_SPREAD 0.0
+#endif
 uniform highp sampler2D uFacadeCells;
 uniform vec2 uFacadeOrigin;
 uniform int uFacadeRows;
@@ -269,7 +275,7 @@ vec3 localReflection(vec3 p, vec3 ray, vec3 fallback, float day, out float cover
   vec3 target = p + nearest * ray;
   vec2 repetition = vec2(dot(target.xz, abs(face.yx)), target.y) / vec2(${LOCAL.bay}, ${LOCAL.floor});
   vec2 bay = abs(fract(repetition + vec2(facade.y, 0.0)) - 0.5);
-  float footprint = max(blur.x, blur.y) + length(spread) * nearest;
+  float footprint = max(blur.x, blur.y) + (length(spread) + FACADE_SPREAD) * nearest;
   float w = clamp(0.03 + footprint * 0.18, 0.03, 0.38);
   float aperture = max(bay.x - 0.27, bay.y - 0.30);
   float windows = mix(1.0 - smoothstep(-w, w, aperture), 0.32, smoothstep(0.35, 2.5, footprint)) * facade.z;
@@ -292,16 +298,24 @@ vec3 localReflection(vec3 p, vec3 ray, vec3 fallback, float day, out float cover
   return mix(fallback, result, coverage);
 }`;
 
-export function vehicleFacadeFallback(material: THREE.MeshStandardMaterial, active: THREE.IUniform<number>, daylight: THREE.IUniform<number>): void {
+export interface FacadeFinish {
+  readonly spread: number;
+  readonly treeline: number;
+}
+
+const POLISHED: FacadeFinish = { spread: 0, treeline: 1 };
+
+export function vehicleFacadeFallback(material: THREE.MeshStandardMaterial, active: THREE.IUniform<number>, daylight: THREE.IUniform<number>, finish: FacadeFinish = POLISHED): void {
   const previous = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${key}|street-projection`;
+  material.customProgramCacheKey = () => `${key}|street-projection:${finish.spread}:${finish.treeline}`;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     Object.assign(shader.uniforms, streetReflection, { uLocalFallback: active, uVehicleDay: daylight });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uLocalFallback, uVehicleDay;
+#define FACADE_SPREAD ${finish.spread.toFixed(3)}
 ${LOCAL_REFLECTION_GLSL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 if (uLocalFallback > 0.0) {
@@ -309,14 +323,17 @@ if (uLocalFallback > 0.0) {
   vec3 worldN = inverseTransformDirection(normal, viewMatrix);
   vec3 p = cameraPosition - eyeRay * length(vViewPosition);
   float weight;
-  vec3 wall = localReflection(p, reflect(-eyeRay, worldN), vec3(0.0), uVehicleDay, weight);
+  vec3 ray = reflect(-eyeRay, worldN);
+  vec3 wall = localReflection(p, ray, vec3(0.0), uVehicleDay, weight);
+  float skyline = smoothstep(${HORIZON.land.map(glslFloat).join(', ')}, ray.y) * (1.0 - smoothstep(${HORIZON.sky.map(glslFloat).join(', ')}, ray.y));
+  float open = mix(1.0, ${glslFloat(finish.treeline)}, skyline * (1.0 - weight));
   float grazing = clamp(1.0 - abs(dot(eyeRay, worldN)), 0.0, 1.0);
   vec3 sheen = mix(material.specularColorBlended, vec3(1.0), pow(max(grazing, 0.0), 5.0));
   float blend = 0.78 * uLocalFallback;
-  reflectedLight.indirectSpecular *= 1.0 - blend * weight;
+  reflectedLight.indirectSpecular *= (1.0 - blend * weight) * open;
   reflectedLight.indirectSpecular += wall * sheen * blend;
   #ifdef USE_CLEARCOAT
-    clearcoatSpecularIndirect *= 1.0 - blend * weight;
+    clearcoatSpecularIndirect *= (1.0 - blend * weight) * open;
     clearcoatSpecularIndirect += wall * (0.04 + 0.96 * pow(max(grazing, 0.0), 5.0)) * blend;
   #endif
 }`);

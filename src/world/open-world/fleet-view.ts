@@ -12,6 +12,7 @@ import { cloneGltfScene, isSharedGltfTexture, loadSharedGltf } from '../gltf-cac
 import { trafficTailpipe, type ExhaustKey, type OfferExhaust, type Tailpipe } from '../../fx/near-exhaust.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
+import { reflectStreet } from '../../render/traffic-reflections.ts';
 import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
 import { buildWheelRigFromPieces } from './fleet-wheels.ts';
 
@@ -343,7 +344,10 @@ export async function loadFleetView(url: string, capacity: number, options?: Fle
   shadows.count = 0;
   shadows.layers.set(UNREFLECTED_LAYER);
   group.add(boosts, ...lamps.meshes, shadows);
-  if (!seeThrough) receiveBuildingSun(group);
+  if (!seeThrough) {
+    reflectStreet(group);
+    receiveBuildingSun(group);
+  }
   await options?.prepare?.(group).catch((error: unknown) => console.error(error));
 
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(1, 1, 1);

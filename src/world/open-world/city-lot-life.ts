@@ -6,6 +6,7 @@ import { TOWN } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { lerp } from '../../../sim/math.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
+import { reflectStreet } from '../../render/traffic-reflections.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { lampPoolMaterial } from '../coast/lamps.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
@@ -123,6 +124,7 @@ function lotCars(world: World) {
         const materials = new Map<string, { material: THREE.Material; painted: boolean }>();
         assemble(full.scene, model, 'near', materials);
         assemble(light.scene, model, 'far', materials);
+        reflectStreet(group);
         receiveBuildingSun(group);
         fill();
       }).catch((error: unknown) => console.warn('Could not load the city lot cars.', error));
