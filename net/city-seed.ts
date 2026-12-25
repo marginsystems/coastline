@@ -30,7 +30,8 @@ export function resumeCity(sim: CitizenSim, world: World, traffic: readonly Town
   rows: number[][], minute: number, park: (row: number[]) => void, pending: ContactRow[] = []) {
   const parking = new Map<number, number[]>();
   const vans = ambulanceFleet(traffic);
-  sim.lastTotalMinutes = minute;
+  sim.lastTotalMinutes = sim.promotedMinutes = minute;
+  sim.promotedObservers = null;
   sim.promoteAccumulator = 1;
   sim.parked.length = 0;
   sim.memories.clear();
