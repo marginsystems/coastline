@@ -4,7 +4,8 @@ import { obstacleBounds } from '../../../sim/world/street-scenery.ts';
 import { blocksNear, obstaclesNear, type World } from '../../../sim/world/world.ts';
 import { padBounds, YARD_LIFE, YARD_SHAPES, yardFrame } from '../../../sim/world/yard-life.ts';
 import { groundLift } from '../ground-layers.ts';
-import { between, seededRandom } from '../random.ts';
+import { between, seededRandom, type Random } from '../random.ts';
+import { frontBeds } from './front-beds.ts';
 import { cutAway, type Spot } from './polygon-cut.ts';
 import type { Crown } from './setback-planting.ts';
 
@@ -25,6 +26,7 @@ export const YARD_BORDER = {
   sink: 0.024,
   reach: 1.05,
   kinds: [0, 3, 0, 1, 2, 0, 1, 3],
+  front: { seed: 7703, pitch: [0.62, 0.84], gap: 0.04, run: [2, 5], width: [0.6, 0.78], least: 0.66, wander: 0.14, kinds: [2, 0, 3, 1, 2, 3, 0, 2] },
 } as const;
 
 const B = YARD_BORDER;
@@ -55,7 +57,7 @@ const around = (ring: readonly Spot[]): Bounds => {
 export function tiledBeds(lots: readonly HouseLot[], laid: readonly (readonly Spot[])[]): Spot[][] {
   const paved = lots.flatMap(({ drive, path }) => [drive, path].flatMap((pad) => pad ? [corners(padBounds(pad))] : []));
   const taken = [...paved, ...laid].map((ring) => ({ ring, bounds: around(ring) }));
-  return lots.flatMap(yardBeds).flatMap((bed) => {
+  return lots.flatMap((lot) => [...yardBeds(lot), ...frontBeds(lot).map(({ bounds }) => bounds)]).flatMap((bed) => {
     let pieces = [corners(bed)];
     for (const { ring, bounds } of taken) if (boundsTouch(bed, bounds, 0)) pieces = pieces.flatMap((piece) => cutAway(piece, ring));
     taken.push({ ring: corners(bed), bounds: bed });
@@ -70,27 +72,47 @@ function clearSpot(world: World, pieces: readonly Bounds[], x: number, z: number
   return !obstaclesNear(world, x, z, B.stem).some((i) => { const item = world.scenery.obstacles[i]; return item && boundsTouch(spot, obstacleBounds(item), B.stem); });
 }
 
-export function yardBorder(world: World, lot: HouseLot): Crown[] {
-  const beds = yardBeds(lot);
-  if (beds.length === 0) return [];
-  const random = seededRandom(Math.round(lot.x * 31) ^ Math.round(lot.z * 57) ^ B.seed), crowns: Crown[] = [];
+interface Planting {
+  readonly pitch: readonly [number, number];
+  readonly gap: number;
+  readonly run: readonly [number, number];
+  readonly width: readonly [number, number];
+  readonly wander: number;
+  readonly kinds: readonly number[];
+}
+
+function plantBeds(world: World, lot: HouseLot, beds: readonly Bounds[], look: Planting, random: Random, tall: (bed: number) => readonly [number, number]): Crown[] {
+  const crowns: Crown[] = [];
   const pieces = world.scenery.yards.filter(({ x, z }) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, lot.garden, YARD_LIFE.reach))
     .map(({ kind, x, z, yaw }) => padBounds({ x, z, yaw, width: YARD_SHAPES[kind].plot[0], length: YARD_SHAPES[kind].plot[1] }));
-  for (const bed of beds) {
+  for (const [i, bed] of beds.entries()) {
     const alongX = bed.maxX - bed.minX > bed.maxZ - bed.minZ, middle = alongX ? (bed.minZ + bed.maxZ) / 2 : (bed.minX + bed.maxX) / 2;
     const end = alongX ? bed.maxX : bed.maxZ;
     let run = 0, kind = 0;
-    for (let at = (alongX ? bed.minX : bed.minZ) + between(random, ...B.pitch) / 2; at < end - B.stem; at += between(random, ...B.pitch)) {
+    for (let at = (alongX ? bed.minX : bed.minZ) + between(random, ...look.pitch) / 2; at < end - B.stem; at += between(random, ...look.pitch)) {
       if (run-- <= 0) {
-        run = Math.floor(between(random, ...B.run));
-        kind = B.kinds[Math.floor(random() * B.kinds.length)] ?? 0;
+        run = Math.floor(between(random, ...look.run));
+        kind = look.kinds[Math.floor(random() * look.kinds.length)] ?? 0;
       }
-      const side = middle + (random() * 2 - 1) * B.wander, x = alongX ? at : side, z = alongX ? side : at;
-      const [short, tall] = random() < B.lowShare ? B.low : B.height, width = between(random, ...B.width), height = between(random, short, tall), yaw = random() * Math.PI * 2;
-      if (random() < B.gap || !clearSpot(world, pieces, x, z)) continue;
+      const side = middle + (random() * 2 - 1) * look.wander, x = alongX ? at : side, z = alongX ? side : at;
+      const reach = tall(i), width = between(random, ...look.width), height = between(random, ...reach), yaw = random() * Math.PI * 2;
+      if (random() < look.gap || !clearSpot(world, pieces, x, z)) continue;
       const matrix = new THREE.Matrix4().makeRotationY(yaw).scale(new THREE.Vector3(width, height, width)).setPosition(x, groundLift('terrain') - B.sink, z);
       crowns.push({ matrix, radius: width * B.reach, kind });
     }
   }
   return crowns;
+}
+
+export function yardBorder(world: World, lot: HouseLot): Crown[] {
+  const random = seededRandom(Math.round(lot.x * 31) ^ Math.round(lot.z * 57) ^ B.seed);
+  return plantBeds(world, lot, yardBeds(lot), B, random, () => random() < B.lowShare ? B.low : B.height);
+}
+
+export function frontBorder(world: World, lot: HouseLot): Crown[] {
+  const beds = frontBeds(lot), random = seededRandom(Math.round(lot.x * 43) ^ Math.round(lot.z * 71) ^ B.front.seed);
+  return plantBeds(world, lot, beds.map(({ bounds }) => bounds), B.front, random, (i) => {
+    const sill = beds[i]?.sill ?? 0;
+    return [sill * B.front.least, sill];
+  });
 }

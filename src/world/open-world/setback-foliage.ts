@@ -8,7 +8,7 @@ import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
-import { yardBorder } from './yard-borders.ts';
+import { frontBorder, yardBorder } from './yard-borders.ts';
 import { swaysWithin } from './canopy-shadows.ts';
 import { rigidFixture } from './instance-views.ts';
 
@@ -114,11 +114,11 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
         collect(bed, x, z);
       }
       for (const lot of world.houseLots) {
-        const { minX, maxX, minZ, maxZ } = lot.garden;
+        const { minX, maxX, minZ, maxZ } = lot.yard;
         if (Math.hypot(Math.max(minX - x, 0, x - maxX), Math.max(minZ - z, 0, z - maxZ)) > SHRUBS.end + SHRUBS.step) continue;
         let bed = yards.get(lot);
         if (!bed) {
-          bed = yardBorder(world, lot);
+          bed = [...yardBorder(world, lot), ...frontBorder(world, lot)];
           yards.set(lot, bed);
         }
         collect(bed, x, z);

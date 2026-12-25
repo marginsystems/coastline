@@ -5,8 +5,10 @@ import { boundsTouch, houseLotAt, onHousePaving } from '../../../sim/world/neigh
 import { obstacleBounds } from '../../../sim/world/street-scenery.ts';
 import { obstaclesNear, buildWorld } from '../../../sim/world/world.ts';
 import { padBounds, YARD_SHAPES } from '../../../sim/world/yard-life.ts';
+import { frontBeds } from './front-beds.ts';
 import { cutAway, ringArea } from './polygon-cut.ts';
-import { tiledBeds, yardBeds, YARD_BORDER, yardBorder } from './yard-borders.ts';
+import { SHRUBS } from './setback-foliage.ts';
+import { frontBorder, tiledBeds, yardBeds, YARD_BORDER, yardBorder } from './yard-borders.ts';
 import { yardPatches } from './yard-life.ts';
 
 const world = buildWorld(MALIBU), walled = world.houseLots.filter(({ walls }) => walls.length > 0);
@@ -33,7 +35,7 @@ test('beds of neighbouring gardens are cut so no strip of soil is laid twice', (
     return sum + nextX * z - x * nextZ;
   }, 0)) / 2;
   const laid = tiledBeds(world.houseLots, []).reduce((sum, bed) => sum + area(bed), 0);
-  const whole = walled.flatMap(yardBeds), full = whole.reduce((sum, { minX, maxX, minZ, maxZ }) => sum + (maxX - minX) * (maxZ - minZ), 0);
+  const whole = [...walled.flatMap(yardBeds), ...world.houseLots.flatMap(frontBeds).map(({ bounds }) => bounds)], full = whole.reduce((sum, { minX, maxX, minZ, maxZ }) => sum + (maxX - minX) * (maxZ - minZ), 0);
   let shared = 0;
   for (const [i, a] of whole.entries()) for (const b of whole.slice(i + 1)) {
     if (boundsTouch(a, b, 0)) shared += (Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX)) * (Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
@@ -67,4 +69,24 @@ test('shrubs fill the beds without growing through anything, the same way every 
     assert.deepEqual(yardBorder(world, lot).map(({ matrix }) => matrix.elements), crowns.map(({ matrix }) => matrix.elements));
   }
   assert.ok(planted > walled.length / 9 * 12, `${planted}`);
+});
+
+test('front beds are planted at nearly every house, inside the bed and below its sill', () => {
+  let bare = 0;
+  for (const lot of world.houseLots) {
+    const beds = frontBeds(lot), crowns = frontBorder(world, lot);
+    if (crowns.length < 3) bare++;
+    for (const { matrix } of crowns) {
+      const x = matrix.elements[12], z = matrix.elements[14], bed = beds.find(({ bounds }) => boundsTouch({ minX: x, maxX: x, minZ: z, maxZ: z }, bounds, 0));
+      assert.ok(bed && matrix.elements[5] <= bed.sill);
+      assert.ok(!onHousePaving(world.houseLots, x, z));
+    }
+  }
+  assert.ok(bare < world.houseLots.length * 0.02, `${bare} bare fronts`);
+});
+
+test('the shrub budget covers every garden in reach of any house', () => {
+  const crowns = world.houseLots.flatMap((lot) => [...yardBorder(world, lot), ...frontBorder(world, lot)]).map(({ matrix }) => [matrix.elements[12], matrix.elements[14]] as const);
+  const most = Math.max(...world.houseLots.map((lot) => crowns.filter(([x, z]) => Math.hypot(x - lot.x, z - lot.z) <= SHRUBS.end + SHRUBS.step).length));
+  assert.ok(most <= SHRUBS.budget, `${most}`);
 });
