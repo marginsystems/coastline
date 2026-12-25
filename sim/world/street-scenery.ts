@@ -1,6 +1,7 @@
 import { TOWN } from './town.ts';
 import { planLotLife, type LotLife } from './city-lot-life.ts';
 import { plantNorthGroves } from './north-groves.ts';
+import { plantTownGroves, TOWN_GROVES } from './town-groves.ts';
 import { planFallenLogs } from './fallen-logs.ts';
 import { planLifeguardTowers } from './lifeguard.ts';
 import { planPier } from './pier.ts';
@@ -20,7 +21,7 @@ import { planStreetFurniture } from './street-furniture.ts';
 import { NEIGHBORHOOD, type GardenStrip } from './neighborhoods.ts';
 import { planBeachLots, type BeachLotLayout } from './beach-lots.ts';
 import { onAnyRoad, roadSample } from './roads.ts';
-import { binPadGrade, PLANTING, planTownPlanting, type TreeSpot, type Yard } from './town-planting.ts';
+import { binPadGrade, inRampApproach, PLANTING, planTownPlanting, type TreeSpot, type Yard } from './town-planting.ts';
 import { STREET_CROSSING, type Crossing } from './town.ts';
 import { SIGNAL_MAST, planSignalMasts, type SignalMast } from './traffic-signals.ts';
 import { hullReach } from './vehicle-contact.ts';
@@ -81,6 +82,7 @@ export interface StreetScenery {
   readonly planting: Yard;
   readonly beds: readonly LooseProp[];
   readonly trees: readonly TreeSpot[];
+  readonly groves: readonly TreeSpot[];
   readonly hydrants: readonly Hydrant[];
   readonly beachBarrels: readonly BeachBarrel[];
   readonly beachSigns: readonly BeachSign[];
@@ -105,6 +107,11 @@ export function townTreeScale(spot: TreeSpot): { tall: number; across: number; i
   const grown = spot.size * TOWN_TREE_SCALE.height;
   const across = Math.min(grown * model.spread, (spot.canopyRadius ?? TOWN_TREE_SCALE.maxCanopyRadius) / model.canopy);
   return { tall: Math.min(grown, across / TOWN_TREE_SCALE.slimmest), across, index };
+}
+
+function treeTrunk(spot: TreeSpot): StreetObstacle {
+  const { tall, across, index } = townTreeScale(spot), { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
+  return { kind: 'tree', x: spot.x, y: spot.y, z: spot.z, radius: across * trunkRadius, height: tall * trunkHeight };
 }
 
 function planHydrants(world: WorldLayout): Hydrant[] {
@@ -156,11 +163,7 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   for (const patio of cafePatios) obstacles.push(...patio.bodies);
   obstacles.push(...hydrants, ...beachBarrels, ...beachSigns);
   for (const masts of signalMasts.values()) obstacles.push(...masts);
-  for (const spot of trees) {
-    const { tall, across, index } = townTreeScale(spot);
-    const { trunkHeight, trunkRadius } = TOWN_TREE_SCALE.models[index];
-    obstacles.push({ kind: 'tree', x: spot.x, y: spot.y, z: spot.z, radius: across * trunkRadius, height: tall * trunkHeight });
-  }
+  obstacles.push(...trees.map(treeTrunk));
   const beds: LooseProp[] = [];
   for (const bed of planting.beds) {
     const y = Math.max(0, binPadGrade(world, bed.x, bed.z));
@@ -205,8 +208,12 @@ export function planStreetScenery(world: WorldLayout, crossings: readonly Crossi
   obstacles.push(...camps.items.map(({ prop }) => prop));
   const yards = planYards(world, trees, obstacles.map(obstacleBounds));
   obstacles.push(...yards.flatMap(yardSolids));
+  const groves = plantTownGroves(world, trees, obstacles.map(obstacleBounds), (x, z) => inRampApproach(world, x, z)
+    || z + PLANTING.sightline > sandStartAt(world, x) || world.garages.some((garage) => garageApronDistance(garage, x, z) < TOWN_GROVES.apronGap));
+  trees.push(...groves);
+  obstacles.push(...groves.map(treeTrunk));
   const runtimeObstacles = obstacles.filter((obstacle) => !drivewayCars.has(obstacle));
-  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps, yards };
+  return { ...scenery, obstacles: runtimeObstacles, sidewalk, stands, logs, camps, yards, groves };
 }
 
 export function obstacleBounds(obstacle: StreetObstacle): { minX: number; maxX: number; minZ: number; maxZ: number } {

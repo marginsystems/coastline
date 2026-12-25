@@ -58,9 +58,10 @@ test('pieces of one yard keep apart and stay inside their garden', () => {
 });
 
 test('planning yards moves nothing that was already in the world and repeats exactly', () => {
-  const solids = yards.flatMap(yardSolids), { obstacles } = world.scenery, before = obstacles.slice(0, obstacles.length - solids.length);
+  const solids = yards.flatMap(yardSolids), { groves, trees } = world.scenery, obstacles = world.scenery.obstacles.slice(0, -groves.length);
+  const before = obstacles.slice(0, obstacles.length - solids.length);
   assert.deepEqual(obstacles.slice(before.length), solids);
-  assert.deepEqual(planYards(world, world.scenery.trees, before.map(obstacleBounds)), yards);
+  assert.deepEqual(planYards(world, trees.slice(0, -groves.length), before.map(obstacleBounds)), yards);
   assert.deepEqual(buildWorld(MALIBU).scenery.yards, yards);
 });
 
