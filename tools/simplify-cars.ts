@@ -23,7 +23,7 @@ export const CAR_DETAIL = {
   cars: {
     sedan: { ...STREET, directory: 'public/models/traffic', error: 0.015, dropped: ['Interior'], whole: [], merged: {} },
     compact: {
-      directory: 'public/models/traffic', share: 0.25, leastTriangles: 24, error: 0.04, normalWeight: 0.6, inMetres: false, flags: ['Prune'],
+      directory: 'public/models/traffic', share: 0.41, leastTriangles: 24, error: 0.04, normalWeight: 0.6, inMetres: false, flags: ['Prune'],
       dropped: ['Interior'], whole: [], merged: {},
     },
     car: {
