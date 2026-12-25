@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { townMasonry } from './town-masonry.ts';
+import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 
 type Finish = NonNullable<Parameters<typeof townMasonry>[1]>;
 
@@ -14,12 +14,19 @@ function wallShader(finish: Finish): string {
   return shader.fragmentShader;
 }
 
-test('panel joints are drawn only on cast concrete, never across walls that already have tiles, bricks or plaster', () => {
+test('panel joints are drawn only on cast concrete, never across walls that already have bricks or plaster', () => {
   assert.match(wallShader('cast'), /jointBand/);
   for (const finish of ['facade', 'stucco', 'brick'] as const) assert.doesNotMatch(wallShader(finish), /jointBand|panelShade/);
 });
 
-test('tiled and concrete walls both keep their water staining', () => {
+test('brick and concrete walls both keep their water staining', () => {
   assert.match(wallShader('facade'), /runoff/);
   assert.match(wallShader('cast'), /runoff/);
+});
+
+test('painted walls are laid in the same bricks as the red brick walls and keep their own paint colour', () => {
+  const painted = townMasonry(), red = townMasonry(MASONRY_TILE.brick, 'brick');
+  assert.equal(painted.map, red.map);
+  assert.equal(painted.normalMap, red.normalMap);
+  assert.match(wallShader('facade'), /diffuseColor\.rgb = diffuse \*/);
 });

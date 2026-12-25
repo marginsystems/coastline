@@ -3,8 +3,10 @@ import { surfaceMaps } from '../surfaces.ts';
 
 export const MASONRY_TILE = { stucco: 4, brick: 1.4 } as const;
 
+const FINISH_SURFACE = { stucco: 'stucco', brick: 'brick', facade: 'brick', cast: 'concrete' } as const;
+
 const CLADDING = {
-  tileMetres: 2.6,
+  tileMetres: MASONRY_TILE.brick,
   roughness: 0.88,
   normalScale: { stucco: 1.32, brick: 1.48, facade: 1.28, cast: 0.86 },
 } as const;
@@ -14,7 +16,7 @@ const TINT = {
   cast: { base: 0.54, gain: 1.06 },
   stucco: { base: 0.62, gain: 1.76 },
   brick: { gain: 1.28 },
-  facade: { colour: [0.87, 0.85, 0.79], mix: 0.20, gain: 1.21 },
+  facade: { base: 0.06, gain: 2.3, clay: 0.28 },
 } as const;
 
 const PRECAST = {
@@ -69,14 +71,14 @@ export function setTownMasonryWetness(amount: number): void {
 export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'facade' | 'stucco' | 'brick' | 'cast' = 'facade'): THREE.MeshStandardMaterial {
   const relief = CLADDING.normalScale[finish];
   const material = new THREE.MeshStandardMaterial({
-    ...surfaceMaps(finish === 'cast' ? 'concrete' : finish),
+    ...surfaceMaps(FINISH_SURFACE[finish]),
     roughness: CLADDING.roughness,
     normalScale: new THREE.Vector2(relief, relief),
   });
   const colour = finish === 'cast' || finish === 'stucco'
     ? `diffuseColor.rgb = diffuse * (${TINT[finish].base} + ${TINT[finish].gain} * dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')})));`
     : finish === 'brick' ? `diffuseColor.rgb *= ${TINT.brick.gain};`
-      : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${TINT.facade.colour.join(', ')}), ${TINT.facade.mix}) * ${TINT.facade.gain};`;
+      : `diffuseColor.rgb = diffuse * (${TINT.facade.base} + ${TINT.facade.gain} * mix(vec3(dot(sampledDiffuseColor.rgb, vec3(${TINT.luma.join(', ')}))), sampledDiffuseColor.rgb, ${TINT.facade.clay}));`;
   material.customProgramCacheKey = () => `malibu-building-wall-${finish}-${tileMetres}-wet`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWallWet = WALL_WETNESS;

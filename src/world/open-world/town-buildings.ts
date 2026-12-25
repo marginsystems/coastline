@@ -95,7 +95,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     const homePlan = world.homes.get(block);
     const rooms = homePlan && home ? buildHomeInterior(homePlan, home, form, tint, homeCount++) : null;
     const firedBrick = (kind === 'warehouse' || kind === 'shop') && (look?.finish ?? 0) % 2 === 1;
-    const finish = firedBrick ? 'brick' : (kind === 'office' || kind === 'house' || kind === 'cafe') && (look?.finish ?? 0) % 2 === 0 ? 'stucco' : 'wall';
+    const finish = firedBrick ? 'brick' : kind === 'house' || ((kind === 'office' || kind === 'cafe') && (look?.finish ?? 0) % 2 === 0) ? 'stucco' : 'wall';
     if (rooms) {
       for (const part of rooms.porch) shell[part.kind].push(part);
       for (const piece of rooms.shell) shell[finish].push({ ...piece, kind: finish });

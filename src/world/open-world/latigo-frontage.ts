@@ -150,7 +150,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
 }
 
 function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
-  const cladding = townMasonry(3.45);
+  const cladding = townMasonry();
   cladding.color.setHex(F.plaster);
   const trim = finish(F.ink), window = interiorGlass(0x73878c, 0.34, THREE.DoubleSide), plinth = finish(F.deck);
   const slab = LATIGO_FRONTAGE.slabY;
