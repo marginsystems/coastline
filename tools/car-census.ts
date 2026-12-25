@@ -195,7 +195,7 @@ export function watchCars(world: World, activity: CitizenActivity, spot: { reado
     const frame = frameOf(world, activity, shown, at.x, at.z);
     if (previous) breaks.push(...compareFrames(previous, frame, from, at, CENSUS.sampleSeconds));
     else if (mode === 'wreck') wreckNearest(activity, at, minute);
-    cars = Math.max(cars, activity.carsNear(at.x, at.z).length);
+    cars = Math.max(cars, frame.size);
     previous = frame;
     Object.assign(from, { x: at.x, z: at.z });
   }
