@@ -10,6 +10,7 @@ import {
   isDrivewayCarVisible,
   stepCitizens,
 } from './citizen-sim.ts';
+import { sampleStrollLoop } from './citizen-parking.ts';
 import { buildCitizenWorld, evaluateCitizen, isWorkDay, sampleRoutePose } from './citizens.ts';
 import { CITIZEN_TRAFFIC } from './citizen-traffic.ts';
 import { MALIBU } from './malibu.ts';
@@ -339,4 +340,35 @@ for (const [when, minute] of [['at lunch', 725], ['after work', 1050]] as const)
   assert.ok(walkers.length > 10, String(walkers.length));
   assert.equal(walkers.filter(({ turns }) => turns > 8).length, 0);
   assert.equal([...seen.values()].filter(({ doors }) => doors > 2).length, 0);
+});
+
+test('a stroller who has to go home sets off from where they are, without a jump', () => {
+  const saturday = 5 * 24 * 60, dt = 1 / 20;
+  const goesHome = (id: number): number => {
+    for (let minute = saturday + 10 * 60; minute < saturday + 22 * 60; minute += 0.5) {
+      if (evaluateCitizen(sharedRegistry, id, minute).phase === 'walking-from-leisure') return minute;
+    }
+    return 0;
+  };
+  const far = sharedRegistry.citizens.slice(0, sharedRegistry.residents).filter(({ id, schedule, leisureLoop }) => {
+    if (!schedule.hasWeekendTrip || id % 9 !== 3) return false;
+    const minute = goesHome(id), half = sampleStrollLoop(leisureLoop, 0.45), start = leisureLoop.waypoints[0];
+    return minute > 0 && evaluateCitizen(sharedRegistry, id, minute - 1).phase === 'at-leisure' && start !== undefined && Math.hypot(half.x - start.x, half.z - start.z) > 20;
+  }).slice(0, 3);
+  assert.equal(far.length, 3);
+  for (const { id, leisureLoop } of far) {
+    const from = goesHome(id) - 1, at = evaluateCitizen(sharedRegistry, id, from), sim = createCitizenSimFromRegistry(sharedRegistry, sharedCrossings);
+    let last: { readonly x: number; readonly z: number } | null = null, homeward = 0;
+    for (let i = 0; i < 8 / dt; i++) {
+      stepCitizens(sim, sharedWorld, from + i * dt, i * dt, dt, [{ x: at.x, z: at.z }]);
+      const agent = sim.active.get(id);
+      assert.ok(agent);
+      if (i === 0) Object.assign(agent, sampleStrollLoop(leisureLoop, 0.45), { transitionProgress: 0.45 });
+      if (agent.phase === 'walking-from-leisure') homeward++;
+      const step = last ? Math.hypot(agent.x - last.x, agent.z - last.z) : 0;
+      assert.ok(step < 0.3, `${id} jumped ${step.toFixed(1)} m, ${agent.phase}`);
+      last = { x: agent.x, z: agent.z };
+    }
+    assert.ok(homeward > 5 / dt, `${id} did not walk home`);
+  }
 });

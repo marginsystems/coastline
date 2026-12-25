@@ -274,9 +274,14 @@ export function aheadOnRoute(route: readonly RoutePoint[], x: number, z: number)
   return route[route.length - 1] ?? { x, z };
 }
 
+const legLengths = (route: readonly RoutePoint[]): number[] =>
+  route.slice(1).map((b, i) => M.hypot(b.x - (route[i]?.x ?? b.x), b.z - (route[i]?.z ?? b.z)));
+
+export const routeLength = (route: readonly RoutePoint[]): number => legLengths(route).reduce((sum, length) => sum + length, 0);
+
 export function alongRoute(route: readonly RoutePoint[], share: number): RoutePoint {
-  const lengths = route.slice(1).map((b, i) => M.hypot(b.x - (route[i]?.x ?? b.x), b.z - (route[i]?.z ?? b.z)));
-  let left = clamp(share, 0, 1) * lengths.reduce((sum, length) => sum + length, 0);
+  const lengths = legLengths(route);
+  let left = clamp(share, 0, 1) * routeLength(route);
   for (const [i, length] of lengths.entries()) {
     const a = route[i], b = route[i + 1];
     if (a && b && left <= length) {

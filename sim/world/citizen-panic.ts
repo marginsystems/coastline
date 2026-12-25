@@ -1,4 +1,4 @@
-import { alongRoute, aheadOnRoute, walkRoute } from './citizen-route.ts';
+import { alongRoute, aheadOnRoute, routeLength, walkRoute } from './citizen-route.ts';
 import { M } from '../dmath.ts';
 import { clamp, lerp, wrapAngle } from '../math.ts';
 import {
@@ -232,13 +232,13 @@ export function stepWalkTowardEndpoint(
   vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
   obstacles: readonly WalkerCircleObstacle[] = [],
 ): void {
-  const span = Math.max(2.2, M.hypot(endX - startX, endZ - startZ));
   const stepDist = walkSpeed * dt;
   const near = avoidBlocks && M.hypot(endX - agent.x, endZ - agent.z) < CITIZEN_TURN.nearMetres;
   const nudge = near ? wallPush(world, { x: endX, z: endZ }, endX, endZ) : null;
   const goalX = endX + (nudge ? nudge.x + nudge.nx * 0.02 : 0), goalZ = endZ + (nudge ? nudge.z + nudge.nz * 0.02 : 0);
   const rem = M.hypot(goalX - agent.x, goalZ - agent.z);
   const route = avoidBlocks && !near ? walkRoute(world, startX, startZ, endX, endZ) : null;
+  const span = Math.max(2.2, route ? routeLength(route) : M.hypot(endX - startX, endZ - startZ));
   const bearing = route ? aheadOnRoute(route, agent.x, agent.z) : { x: goalX, z: goalZ };
   const targetYaw = headingToPoint(agent.x, agent.z, bearing.x, bearing.z, agent.yaw);
   const reached = rem <= stepDist + 0.05;
@@ -274,7 +274,7 @@ export function stepWalkTowardEndpoint(
   } else if (!yielded) {
     const distProg = clamp(1 - newRem / span, 0, 0.99);
     const timeProg = clamp(agent.transitionProgress + (stepDist / span) * (moved > stepDist * 0.2 ? 0.5 : 0.35), 0, 1);
-    agent.transitionProgress = Math.max(agent.transitionProgress, distProg, hitWall ? timeProg : 0);
+    agent.transitionProgress = Math.max(agent.transitionProgress, distProg, hitWall && (near || route) ? timeProg : 0);
     if (newRem <= 0.35 || agent.transitionProgress >= 1) {
       agent.transitionProgress = 1;
       agent.panicDisplaced = false;

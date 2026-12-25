@@ -231,7 +231,7 @@ function stepActiveAgent(
   if (motion.panic(foot)) return;
 
   if (isWalkingTransitionPhase(agent.phase)) {
-    const ep = walkEndpointsFor(agent.profile, agent.phase);
+    const ep = walkEndpointsFor(agent.profile, agent.phase, agent.setOff);
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
     motion.walk({ ...foot, plan: { kind: 'walk', endpoint: ep, speed: walkSpeed } });
 
@@ -296,8 +296,8 @@ function stepActiveAgent(
     agent.doorOpened = false;
     clearCitizenPanic(agent);
     if (isWalkingTransitionPhase(fresh.phase) || fresh.inVehicle) {
-      const setsOff = !fresh.inVehicle && (prevPhase === 'at-lunch' || prevPhase === 'at-leisure') &&
-        M.hypot(agent.x - fresh.x, agent.z - fresh.z) < CITIZEN_SIM.setOffMetres;
+      const setsOff = !fresh.inVehicle && (prevPhase === 'at-lunch' || prevPhase === 'at-leisure');
+      agent.setOff = setsOff && prevPhase === 'at-leisure' ? { x: Math.round(agent.x), z: Math.round(agent.z) } : undefined;
       const spot = setsOff ? agent : fresh.inVehicle ? fresh : walkerStart(world, agent.profile, fresh) ?? standClear(world, fresh.x, fresh.z);
       agent.x = spot.x;
       agent.z = spot.z;

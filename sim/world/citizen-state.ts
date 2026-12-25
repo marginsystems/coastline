@@ -6,6 +6,7 @@ import {
 } from './citizens.ts';
 import { townCrossings, type Crossing } from './town.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
+import type { StrollWaypoint } from './citizen-parking.ts';
 import type { TurnState } from './citizen-turn.ts';
 import type { World } from './world.ts';
 
@@ -21,7 +22,6 @@ export const CITIZEN_SIM = {
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
-  setOffMetres: 12,
   doorOpenMetres: 2.3,
   doorCloseMetres: 3.4,
   vehicleMaxHp: 140,
@@ -62,6 +62,7 @@ export interface MaterializedCitizen {
   routeS: number;
   routeDirection: 1 | -1;
   transitionProgress: number;
+  setOff?: StrollWaypoint;
   doorOpened: boolean;
   workDoorCloseTimer: number;
   blockedSeconds: number;

@@ -1,7 +1,7 @@
 import { M } from '../dmath.ts';
 import { projectRouteProgress } from './citizen-drive.ts';
 import { advanceCitizenMood, type CitizenMemory } from './citizen-mood.ts';
-import { STROLL_ACTIVE_SPAN } from './citizen-parking.ts';
+import { STROLL_ACTIVE_SPAN, type StrollWaypoint } from './citizen-parking.ts';
 import { curbSidewalkPoint, drivewayDoorSidePoint } from './citizen-walk-nav.ts';
 import {
   CITIZENS,
@@ -139,7 +139,7 @@ export interface WalkEndpoints {
   readonly avoidBlocks: boolean;
 }
 
-export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKind): WalkEndpoints {
+export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKind, setOff?: StrollWaypoint): WalkEndpoints {
   const homeSide = drivewayDoorSidePoint(profile.homeDrive, profile.homeDoorX, profile.homeDoorZ);
   const workSide = curbSidewalkPoint(profile.workPark);
   const leisureSide = curbSidewalkPoint(profile.leisurePark);
@@ -196,7 +196,7 @@ export function walkEndpointsFor(profile: CitizenProfile, phase: CitizenPhaseKin
       };
     default:
       return {
-        startX: loopStart.x, startZ: loopStart.z,
+        startX: setOff?.x ?? loopStart.x, startZ: setOff?.z ?? loopStart.z,
         endX: leisureSide.x, endZ: leisureSide.z,
         doorId: null, doorX: loopStart.x, doorZ: loopStart.z,
         outboundFromDoor: false, avoidBlocks: true,
