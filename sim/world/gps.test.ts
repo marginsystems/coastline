@@ -67,3 +67,22 @@ test('a forced cut-through still reports the distance driven', () => {
   const route = routeBetween([400, -544], [1100, -575]);
   assert.ok(Math.abs(route.metres / routeLength(route.points) - 1) < 0.01);
 });
+
+test('visiting each driven leg preserves direct and multi-road paths and their distances', () => {
+  const start = spotNear(world, 0, 220);
+  assert.ok(start);
+  for (const [x, z, roads] of [[0, 260, ['Main Street']], [150, 320, ['Main Street', 'Surfrider St']]] as const) {
+    const goal = spotNear(world, x, z);
+    assert.ok(goal);
+    const visited: string[] = [];
+    let metres = 0;
+    const route = findRoute(graph, start, goal, 0, (road, from, until) => {
+      visited.push(road.name);
+      metres += Math.abs(until - from);
+    });
+    assert.ok(route);
+    assert.deepEqual(route, findRoute(graph, start, goal));
+    assert.deepEqual(visited, roads);
+    assert.ok(Math.abs(route.metres - metres) < 1e-6);
+  }
+});

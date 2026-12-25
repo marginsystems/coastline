@@ -156,19 +156,52 @@
 .hud[data-mode='countdown'] .minimap .map-badge { visibility: visible; transition-delay: 0s; }
 .minimap .where { font: 750 15px/1.25 var(--ui-face); letter-spacing: 0.01em; }
 .gps-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 1.2em;
-  max-height: 24px;
+  width: 218px;
+  box-sizing: border-box;
+  margin-top: 3px;
+  border: 1px solid rgba(144, 222, 244, .3);
+  border-radius: 8px;
   overflow: hidden;
-  opacity: 1;
-  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), max-height var(--spring-smooth-ms) var(--spring-smooth), margin-top var(--spring-smooth-ms) var(--spring-smooth);
+  background: rgba(8, 15, 23, .91);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+  color: var(--cyan);
+  text-shadow: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-smooth-ms) var(--spring-smooth), visibility 0s var(--spring-snappy-ms);
 }
-.gps-row:not(.active) { min-height: 0; max-height: 0; margin-top: -5px; opacity: 0; }
-.gps-icon { width: 12px; height: 12px; color: var(--cyan); opacity: 0; transform: scale(0.8); transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-bouncy-ms) var(--spring-bouncy); }
-.gps-row.active .gps-icon { opacity: 1; transform: none; }
-.minimap .gps { font-size: 12px; font-weight: 700; color: var(--cyan); letter-spacing: 0.04em; min-height: 1.2em; }
+.gps-row.active { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+
+.gps-turn:not([hidden]) {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  background: linear-gradient(110deg, rgba(60, 171, 208, .2), transparent);
+}
+.gps-arrow { grid-row: 1 / 3; }
+.gps-arrow svg { width: 30px; height: 30px; stroke-width: 2.6; }
+.gps-turn.immediate { color: var(--amber); }
+.gps-instruction { font: 800 21px/1 var(--display-face); }
+.gps-road { font: 700 13px/1.2 var(--ui-face); color: var(--ink); }
+.gps-road, .minimap .gps { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.gps-road > span, .minimap .gps > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gps-finish {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: center;
+  padding: 7px 9px;
+  font: 700 12px/1.2 var(--ui-face);
+}
+.gps-turn:not([hidden]) + .gps-finish { border-top: 1px solid rgba(144, 222, 244, .16); }
+.gps-remaining { color: var(--ink); }
+@media (min-width: 761px) and (pointer: fine) {
+  .hud:has(.gps-row.active) .world-clock-wrap { top: 264px; }
+  .hud:has(.gps-row.active .gps-turn:not([hidden])) .world-clock-wrap { top: 318px; }
+}
 .minimap .online {
   font-size: 11px;
   font-weight: 700;
@@ -292,11 +325,23 @@
   .panel.minimap { top: max(14px, env(safe-area-inset-top)); bottom: auto; left: max(14px, env(safe-area-inset-left)); width: 98px; padding: 0; }
   .minimap .map-trigger, .minimap .map { width: 98px; height: 98px; }
   .minimap .map-badge { font-size: 8px; padding: 1px 5px; }
-  .minimap .where, .minimap .online, .minimap .gps-row { display: none; }
+  .minimap .where, .minimap .online { display: none; }
+  .minimap .gps-row { position: absolute; left: 106px; top: 0; margin: 0; width: min(196px, calc(50vw - 136px)); }
+  .gps-turn:not([hidden]) { grid-template-columns: 22px minmax(0, 1fr); gap: 1px 6px; padding: 5px 7px; }
+  .gps-arrow svg { width: 22px; height: 22px; }
+  .gps-instruction { font-size: 16px; }
+  .gps-road { font-size: 11px; }
+  .gps-finish { padding: 4px 6px; font-size: 10px; gap: 3px; }
+  .gps-finish svg { width: 12px; height: 12px; }
   .garage-prompt { bottom: 204px; font-size: 13px; }
   .garage { top: auto; bottom: max(24px, env(safe-area-inset-bottom)); right: 50%; translate: 50% 0; max-height: calc(100% - 42px); gap: 7px; padding: 11px 12px; }
   .garage .garage-title { font-size: 22px; }
   .garage .route-choice { height: 31px; }
   .garage .upgrade-row { padding: 4px 0; }
   .garage .drive-out { min-height: 38px; padding-block: 5px; }
+}
+
+@media (max-width: 760px) {
+  .minimap .gps-row { width: min(190px, calc(100vw - 138px)); top: 24px; }
+  .hud:has(.gps-row.active) .of-objective { top: 72px; }
 }

@@ -137,8 +137,11 @@ function sideAnchors(graph: RoadGraph, spot: RoadSpot): { before: Anchor; before
   return spot.s < first.s ? { before: first, beforeAt: first.s, after: first, afterAt: first.s } : { before: last, beforeAt: last.s, after: last, afterAt: last.s };
 }
 
-function walk(road: Road, from: number, until: number, into: [number, number][]): void {
+type VisitLeg = (road: Road, from: number, until: number) => void;
+
+function walk(road: Road, from: number, until: number, into: [number, number][], visit?: VisitLeg): void {
   const metres = Math.abs(until - from);
+  if (metres > 0) visit?.(road, from, until);
   const steps = Math.max(1, Math.ceil(metres / GPS.pointEveryMetres));
   for (let k = 0; k <= steps; k++) {
     const s = from + ((until - from) * k) / steps;
@@ -154,7 +157,7 @@ export function spotNear(world: World, x: number, z: number): RoadSpot | null {
   return hit ? { road: hit.road, s: roadSample(hit.road, hit.index).s } : null;
 }
 
-export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arrivalDirection = 0): Route | null {
+export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arrivalDirection = 0, visit?: VisitLeg): Route | null {
   const a = sideAnchors(graph, start), b = sideAnchors(graph, goal);
   if (!a || !b) return null;
   const count = graph.nodes.length;
@@ -201,7 +204,7 @@ export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arr
   const direct = delta * arrivalDirection >= 0 && start.road === goal.road && a.before.node === b.before.node && a.after.node === b.after.node ? Math.abs(delta) : Number.POSITIVE_INFINITY;
   const points: [number, number][] = [];
   if (Number.isFinite(direct) && direct <= (arrival?.total ?? Number.POSITIVE_INFINITY)) {
-    walk(start.road, start.s, start.s + delta, points);
+    walk(start.road, start.s, start.s + delta, points, visit);
     return { points, metres: direct };
   }
   if (!arrival || !Number.isFinite(arrival.total)) return null;
@@ -215,9 +218,9 @@ export function findRoute(graph: RoadGraph, start: RoadSpot, goal: RoadSpot, arr
   }
   const surcharge = chain.reduce((sum, edge) => sum + edge.cost - edge.metres, 0);
   const lead = firstLeg.get(node);
-  if (lead) walk(start.road, lead.from, lead.until, points);
-  for (const edge of chain) walk(edge.road, edge.from, edge.until, points);
-  walk(goal.road, arrival.from, goal.s, points);
+  if (lead) walk(start.road, lead.from, lead.until, points, visit);
+  for (const edge of chain) walk(edge.road, edge.from, edge.until, points, visit);
+  walk(goal.road, arrival.from, goal.s, points, visit);
   return { points, metres: arrival.total - surcharge };
 }
 

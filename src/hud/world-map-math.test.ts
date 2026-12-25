@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createWorld } from '../../sim/world.ts';
 import {
+  WORLD_MAP,
   buildMapPois,
   clampMapCenter,
   describeCustomPin,
   estimateEtaSeconds,
   findClosestPoi,
+  fitMapRoute,
+  formatDriveEta,
   formatMapDistance,
   mapPixelToWorld,
   matchesMapFilter,
@@ -14,6 +17,44 @@ import {
   worldToMapPixel,
   type MapViewState,
 } from './world-map-math.ts';
+
+test('route overview keeps the player, pin and detours clear of map controls across aspect ratios', () => {
+  const route = [[-1420, 120], [1440, -150], [0, 300]] as const;
+  const frame = { x: 60, z: -710, pinX: 220, pinZ: 880, route };
+  const points = [[frame.x, frame.z], [frame.pinX, frame.pinZ], ...route] as const;
+  for (const [width, height, bottom] of [[840, 678, 36], [350, 425, 0], [590, 240, 0]] as const) {
+    const view = { centerX: 840, centerZ: -450, zoom: 4, width, height, worldSpanX: 3220, worldSpanZ: 1900 };
+    const insets = { left: 48, top: 48, bottom };
+    const fit = fitMapRoute(view, frame, insets);
+    assert.ok(fit);
+    const pad = WORLD_MAP.routePaddingPx - 1e-6;
+    for (const [wx, wz] of points) {
+      const { x, y } = worldToMapPixel(wx, wz, fit);
+      assert.ok(x >= insets.left + pad && x <= width - pad);
+      assert.ok(y >= insets.top + pad && y <= height - bottom - pad);
+    }
+    assert.deepEqual(fitMapRoute(fit, frame, insets), fit);
+  }
+});
+
+test('route overview caps local zoom and needs a pin, even when the player is on the target', () => {
+  const view = { centerX: 0, centerZ: 0, zoom: 1, width: 480, height: 320, worldSpanX: 3220, worldSpanZ: 1900 };
+  const frame = { x: 700, z: 760, pinX: 700, pinZ: 760, route: null };
+  const insets = { left: 48, top: 48, bottom: 0 };
+  const fit = fitMapRoute(view, frame, insets);
+  assert.ok(fit);
+  assert.equal(fit.zoom, WORLD_MAP.maxZoom);
+  const point = worldToMapPixel(frame.x, frame.z, fit);
+  assert.ok(Math.abs(point.x - 264) < 1e-6 && Math.abs(point.y - 184) < 1e-6);
+  assert.equal(fitMapRoute(view, { ...frame, pinX: null, pinZ: null }, insets), null);
+});
+
+test('drive time rounds into minutes without dangling zeros', () => {
+  const speed = WORLD_MAP.driveEtaSpeedMps;
+  assert.equal(formatDriveEta(speed * 59), '59 sec');
+  assert.equal(formatDriveEta(speed * 59.6), '1 min');
+  assert.equal(formatDriveEta(speed * 124), '2 min 4 sec');
+});
 
 test('worldToMapPixel and mapPixelToWorld invert cleanly across zoom levels and offsets', () => {
   const view: MapViewState = {

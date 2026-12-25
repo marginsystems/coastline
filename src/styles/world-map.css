@@ -21,6 +21,7 @@
 }
 
 .wm-shell {
+  box-sizing: border-box;
   width: min(1140px, 94vw);
   height: min(680px, 86vh);
   display: grid;
@@ -34,6 +35,8 @@
 
 .wm-stage {
   position: relative;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
   background: #0d141d;
 }
@@ -90,6 +93,10 @@
   position: absolute;
   top: 14px;
   left: 58px;
+  max-width: calc(100% - 138px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 6px 10px;
   border-radius: 7px;
   background: rgba(6, 10, 18, 0.84);
@@ -120,6 +127,9 @@
   border-left: 1px solid rgba(148, 178, 214, 0.16);
   background: rgba(13, 20, 32, 0.94);
   min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
 }
 
 .wm-head {
@@ -180,20 +190,39 @@
   color: rgba(200, 222, 240, 0.78);
 }
 
-.wm-clear {
+.wm-actions:not([hidden]) {
   margin-top: 6px;
-  justify-self: start;
-  padding: 5px 10px;
+  display: flex;
+  gap: 8px;
+}
+
+.wm-actions button {
+  flex: 1;
+  padding: 7px 4px;
   border-radius: 6px;
-  border: 1px solid rgba(251, 113, 133, 0.45);
-  background: rgba(244, 63, 94, 0.16);
-  color: #fecdd3;
   font: 700 11px/1 var(--ui-face, sans-serif);
   letter-spacing: 0.05em;
   cursor: pointer;
+  transition: background var(--spring-snappy-ms) var(--spring-snappy);
 }
 
-.wm-clear:hover {
+.wm-show-route {
+  border: 1px solid rgba(98, 228, 255, 0.65);
+  background: rgba(98, 228, 255, 0.16);
+  color: #e8f8ff;
+}
+
+.wm-show-route:is(:hover, :focus-visible) {
+  background: rgba(98, 228, 255, 0.3);
+}
+
+.wm-clear {
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  background: rgba(244, 63, 94, 0.16);
+  color: #fecdd3;
+}
+
+.wm-clear:is(:hover, :focus-visible) {
   background: rgba(244, 63, 94, 0.3);
 }
 
@@ -222,7 +251,9 @@
 
 .wm-list {
   flex: 1;
+  min-height: 68px;
   overflow-y: auto;
+  touch-action: pan-y;
   padding: 0 14px 14px;
   display: flex;
   flex-direction: column;
@@ -303,24 +334,33 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 780px), (max-height: 500px) {
   .wm-backdrop {
     padding: 12px;
   }
 
   .wm-shell {
     width: 100%;
-    height: 92vh;
+    height: 100%;
+    grid-template-columns: 1fr 248px;
+  }
+
+  .wm-head { padding: 8px 14px; }
+  .wm-kicker { display: none; }
+  .wm-active { margin: 6px 14px; padding: 7px 10px; }
+  .wm-actions:not([hidden]) { margin-top: 2px; }
+  .wm-filters { padding: 2px 14px 8px; }
+  .wm-hint { display: none; }
+}
+
+@media (max-width: 780px) and (min-height: 500px), (max-width: 540px) {
+  .wm-shell {
     grid-template-columns: 1fr;
-    grid-template-rows: 1fr 240px;
+    grid-template-rows: 1fr clamp(210px, 42vh, 320px);
   }
 
   .wm-sidebar {
     border-left: 0;
     border-top: 1px solid rgba(148, 178, 214, 0.16);
-  }
-
-  .wm-hint {
-    display: none;
   }
 }

@@ -7,11 +7,13 @@ import type { Road } from '../../sim/world/roads.ts';
 import type { GarageProgress, GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import type { World } from '../../sim/world/world.ts';
 import { clamp, lerp } from '../../sim/math.ts';
+import type { GpsCue } from '../open-world/gps-guidance.ts';
 import { stepSpring, UI_SPRINGS, type SpringState } from '../ui-spring.ts';
 import { createCoupeSpecBars, createGarageArmoryPanel, createGarageStylePanel } from './garage-customizer.ts';
 import { createGarageShop } from './garage-shop.ts';
 import { createGarageVehiclesPanel } from './garage-vehicles.ts';
 import { createHudIcon } from './icons.ts';
+import { formatMapDistance } from './world-map-math.ts';
 import { createSwapText } from './swap-text.ts';
 import { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
 export { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
@@ -29,6 +31,9 @@ export const MINIMAP = {
   routeColour: '#62e4ff',
   routeHaloColour: 'rgba(5, 8, 16, 0.85)',
   routeWidth: 4,
+  turnNowMetres: 12,
+  turnMarkerRadius: 5,
+  turnMarkerClearance: 56,
   routeHaloWidth: 7,
   garageColour: '#ffb648',
   garageSize: 5.5,
@@ -119,6 +124,7 @@ export interface WorldHudView {
   readonly driving?: boolean;
   readonly route: readonly (readonly [number, number])[] | null;
   readonly destination: string;
+  readonly cue: GpsCue | null;
   readonly metres: number | null;
   readonly road: string;
   readonly dots: readonly MapDot[];
@@ -251,9 +257,33 @@ export function createWorldHud(world: World): WorldHud {
   mapTrigger.append(canvas, mapBadge);
   const where = createSwapText('where', '');
   const gpsRow = make('div', 'gps-row');
-  const gpsIcon = createHudIcon('pin', 'hud-icon gps-icon');
-  const gps = createSwapText('gps', '');
-  gpsRow.append(gpsIcon, gps.element);
+  const manoeuvre = make('div', 'gps-turn');
+  const arrow = make('span', 'gps-arrow');
+  const instruction = createSwapText('gps-instruction');
+  const nextRoad = createSwapText('gps-road');
+  manoeuvre.append(arrow, instruction.element, nextRoad.element);
+  const finish = make('div', 'gps-finish');
+  const destination = createSwapText('gps');
+  const remaining = createSwapText('gps-remaining');
+  finish.append(createHudIcon('pin'), destination.element, remaining.element);
+  gpsRow.append(manoeuvre, finish);
+  const updateGps = ({ cue, metres, destination: label }: WorldHudView): void => {
+    gpsRow.classList.toggle('active', metres !== null);
+    if (metres === null) return;
+    destination.set(label);
+    remaining.set(formatMapDistance(metres));
+    if (manoeuvre.hidden !== !cue) manoeuvre.hidden = !cue;
+    if (!cue) return;
+    if (arrow.dataset['turn'] !== cue.kind) {
+      arrow.dataset['turn'] = cue.kind;
+      arrow.replaceChildren(createHudIcon(cue.kind));
+    }
+    const now = cue.kind === 'reverse' || cue.metres <= MINIMAP.turnNowMetres;
+    manoeuvre.classList.toggle('immediate', now);
+    const text = cue.kind === 'reverse' ? 'Turn around' : now ? 'Turn ' + cue.kind : formatMapDistance(cue.metres);
+    instruction.set(text);
+    nextRoad.set(cue.road);
+  };
   const online = createSwapText('online', '');
   map.append(mapTrigger, where.element, gpsRow, online.element);
 
@@ -518,6 +548,14 @@ export function createWorldHud(world: World): WorldHud {
         dot(pos.x, pos.z, colour, MINIMAP.dotRadius);
       }
     }
+    const turn = view.cue;
+    if (turn && turn.kind !== 'reverse') {
+      const distance = Math.hypot(turn.x - view.x, turn.z - view.z);
+      if (distance > MINIMAP.turnMarkerClearance && distance < rimRadius) {
+        dot(turn.x, turn.z, MINIMAP.routeColour, MINIMAP.turnMarkerRadius);
+        dot(turn.x, turn.z, MINIMAP.playerColour, MINIMAP.turnMarkerRadius / 2);
+      }
+    }
     context.restore();
 
     context.save();
@@ -654,8 +692,7 @@ export function createWorldHud(world: World): WorldHud {
                   : 'WANTED',
       );
       where.set(view.road);
-      gpsRow.classList.toggle('active', view.metres !== null);
-      gps.set(view.metres === null ? '' : `${view.destination}  ·  ${view.metres < 1000 ? `${Math.max(10, Math.round(view.metres / 10) * 10)} m` : `${(view.metres / 1000).toFixed(1)} km`}`);
+      updateGps(view);
       online.element.classList.toggle('active', view.online.length > 0);
       online.set(view.online);
       prompt.set(view.garagePrompt ?? '');

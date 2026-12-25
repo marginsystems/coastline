@@ -35,6 +35,8 @@ On Open Web Arcade your best single drift counts, and so does your best time on 
 
 ## Controls
 
+Press `O` or click the minimap to open the Malibu map. Pick a destination from the list to see the whole route, or click the map to drop a pin. Drag to pan and scroll to zoom. **Show route** brings the trip back into view. While driving, the arrow shows your next turn and the street to take. The distance beside the pin is the full distance left. Right-click the map or choose **Clear GPS** to end guidance.
+
 ### Driving (Rainline)
 
 | Key | Action |

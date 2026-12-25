@@ -10,8 +10,9 @@ import {
   buildMapPois,
   clampMapCenter,
   describeCustomPin,
-  estimateEtaSeconds,
   findClosestPoi,
+  fitMapRoute,
+  formatDriveEta,
   formatMapDistance,
   mapPixelToWorld,
   matchesMapFilter,
@@ -19,20 +20,16 @@ import {
   worldToMapPixel,
   type MapFilter,
   type MapPoi,
+  type MapRoute,
   type MapViewState,
 } from './world-map-math.ts';
 import '../styles/world-map.css';
 
 export { WORLD_MAP, type MapFilter, type MapPoi } from './world-map-math.ts';
 
-export interface WorldMapFrame {
-  readonly x: number;
-  readonly z: number;
+export interface WorldMapFrame extends MapRoute {
   readonly yaw: number;
-  readonly route: readonly (readonly [number, number])[] | null;
   readonly destination: string;
-  readonly pinX: number | null;
-  readonly pinZ: number | null;
   readonly metres: number | null;
   readonly dots: readonly MapDot[];
   readonly elapsed: number;
@@ -175,10 +172,13 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   const activeBox = make('div', 'wm-active');
   const activeTitle = make('div', 'wm-active-name', 'No GPS route set');
   const activeMeta = make('div', 'wm-active-meta', 'Click anywhere on the map or pick a spot below');
+  const actions = make('div', 'wm-actions');
+  const showBtn = make('button', 'wm-show-route', 'Show route');
   const clearBtn = make('button', 'wm-clear', 'Clear GPS');
-  clearBtn.type = 'button';
-  clearBtn.hidden = true;
-  activeBox.append(activeTitle, activeMeta, clearBtn);
+  showBtn.type = clearBtn.type = 'button';
+  actions.hidden = true;
+  actions.append(showBtn, clearBtn);
+  activeBox.append(activeTitle, activeMeta, actions);
 
   const filterRow = make('div', 'wm-filters');
   const filters: readonly (readonly [MapFilter, string])[] = [
@@ -214,12 +214,8 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     const distEl = make('span', 'wm-item-dist', '');
     btn.append(dot, name, medalEl, distEl);
     btn.addEventListener('click', () => {
+      overview = 'pending';
       hooks.onSelectPin(poi.x, poi.z, poi.label, poi.id);
-      const clamped = clampMapCenter(poi.x, poi.z, bounds);
-      centerX = clamped.x;
-      centerZ = clamped.z;
-      zoom = Math.max(zoom, WORLD_MAP.focusZoom);
-      drawNow();
     });
     list.append(btn);
     return { poi, btn, medalEl, distEl, lastDistText: '', lastMedal: 'none' as MedalTier };
@@ -230,6 +226,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   parent.append(root);
 
   let isOpen = false;
+  let overview: 'pending' | 'active' | 'off' = 'off';
   let zoom: number = WORLD_MAP.minZoom;
   let centerX = (bounds.minX + bounds.maxX) * 0.5;
   let centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
@@ -256,6 +253,20 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     worldSpanZ,
   });
 
+  const showRoute = (): void => {
+    const view = currentView();
+    const fit = lastFrame && fitMapRoute(view, lastFrame, {
+      left: controlsBar.offsetLeft + controlsBar.offsetWidth,
+      top: Math.max(compass.offsetTop + compass.offsetHeight, cursorTag.offsetTop + cursorTag.offsetHeight),
+      bottom: hintBar.offsetHeight ? view.height - hintBar.offsetTop : 0,
+    });
+    overview = fit ? 'active' : 'off';
+    if (!fit) return;
+    centerX = fit.centerX;
+    centerZ = fit.centerZ;
+    zoom = fit.zoom;
+  };
+
   const resizeCanvas = (): void => {
     const w = Math.max(1, Math.round(stageWrap.clientWidth));
     const h = Math.max(1, Math.round(stageWrap.clientHeight));
@@ -265,6 +276,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     if (canvas.width !== nextW || canvas.height !== nextH) {
       canvas.width = nextW;
       canvas.height = nextH;
+      if (overview === 'active') showRoute();
     }
   };
 
@@ -342,8 +354,16 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       .filter((r) => r.width > 0 && r.height > 0)
       .map((r) => ({ left: r.left - frame.left, top: r.top - frame.top, right: r.right - frame.left, bottom: r.bottom - frame.top }));
     const taken: LabelBox[] = [...chrome];
+    const mePt = worldToMapPixel(lastFrame.x, lastFrame.z, view);
+    const pinPt = lastFrame.pinX !== null && lastFrame.pinZ !== null ? worldToMapPixel(lastFrame.pinX, lastFrame.pinZ, view) : null;
+    taken.push(labelBox(mePt.x, mePt.y, WORLD_MAP.playerLabelGapPx, WORLD_MAP.playerLabelGapPx, 0));
+    if (pinPt && pinPt.x >= 0 && pinPt.x <= view.width && pinPt.y >= 0 && pinPt.y <= view.height) {
+      taken.push(labelBox(pinPt.x, pinPt.y, WORLD_MAP.pinLabelGapPx, WORLD_MAP.pinLabelGapPx, 0));
+      labelQueue.push({ text: lastFrame.destination, x: pinPt.x, y: pinPt.y, r: WORLD_MAP.pinLabelRadiusPx, highlight: false, rank: 1 });
+    }
     for (const poi of pois) {
       if (!matchesMapFilter(poi.kind, activeFilter)) continue;
+      if (poi.x === lastFrame.pinX && poi.z === lastFrame.pinZ) continue;
       const pt = worldToMapPixel(poi.x, poi.z, view);
       if (pt.x < -24 || pt.x > view.width + 24 || pt.y < -24 || pt.y > view.height + 24) continue;
       const isHover = hoveredPoi?.id === poi.id;
@@ -455,12 +475,11 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     ctx.lineWidth = 3.2;
     for (const lbl of shown) {
       ctx.strokeText(lbl.text, lbl.x, lbl.y);
-      ctx.fillStyle = lbl.highlight ? '#ffffff' : '#dbe6f5';
+      ctx.fillStyle = lbl.highlight ? '#ffffff' : lbl.text === lastFrame.destination ? WORLD_MAP.routeColour : '#dbe6f5';
       ctx.fillText(lbl.text, lbl.x, lbl.y);
     }
 
-    if (lastFrame.pinX !== null && lastFrame.pinZ !== null) {
-      const pinPt = worldToMapPixel(lastFrame.pinX, lastFrame.pinZ, view);
+    if (pinPt) {
       const pulse = 0.5 + 0.5 * Math.sin(lastFrame.elapsed * WORLD_MAP.pinPulseHz * Math.PI * 2);
       ctx.strokeStyle = `rgba(98, 228, 255, ${(0.85 - pulse * 0.5).toFixed(2)})`;
       ctx.lineWidth = 2.5;
@@ -477,7 +496,6 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       ctx.fill();
     }
 
-    const mePt = worldToMapPixel(lastFrame.x, lastFrame.z, view);
     ctx.save();
     ctx.translate(mePt.x, mePt.y);
     ctx.rotate(playerMapHeadingRadians(lastFrame.yaw));
@@ -503,9 +521,10 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   };
 
   const applyZoom = (factor: number, pivotPx?: { readonly x: number; readonly y: number }): void => {
+    overview = 'off';
     const view = currentView();
     const before = pivotPx ? mapPixelToWorld(pivotPx.x, pivotPx.y, view) : null;
-    zoom = clamp(zoom * factor, WORLD_MAP.minZoom, WORLD_MAP.maxZoom);
+    zoom = clamp(zoom * factor, Math.min(zoom, WORLD_MAP.minZoom), WORLD_MAP.maxZoom);
     if (before && pivotPx) {
       const after = mapPixelToWorld(pivotPx.x, pivotPx.y, { ...view, zoom });
       const clamped = clampMapCenter(centerX + (before.x - after.x), centerZ + (before.z - after.z), bounds);
@@ -545,6 +564,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       const dy = e.clientY - dragStartY;
       if (Math.hypot(dx, dy) >= WORLD_MAP.dragThresholdPx) dragMoved = true;
       if (dragMoved) {
+        overview = 'off';
         const ppm = Math.max(1e-5, basePixelsPerMetre(view));
         const clamped = clampMapCenter(dragOriginCenterX - dx / ppm, dragOriginCenterZ - dy / ppm, bounds);
         centerX = clamped.x;
@@ -573,6 +593,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     if (!dragging) return;
     dragging = false;
     if (dragMoved || e.button !== 0) return;
+    overview = 'off';
     const rect = canvas.getBoundingClientRect();
     const view = currentView();
     const worldPt = mapPixelToWorld(e.clientX - rect.left, e.clientY - rect.top, view);
@@ -591,6 +612,12 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     dragging = false;
   });
 
+  canvas.addEventListener('pointerleave', () => {
+    hoveredPoi = null;
+    cursorTag.textContent = lastCursorLabel = 'Malibu';
+    canvas.style.cursor = 'crosshair';
+  });
+
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     hooks.onClearPin();
@@ -600,6 +627,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
   zoomInBtn.addEventListener('click', () => { applyZoom(WORLD_MAP.buttonZoomStep); hooks.onClickSound(); });
   zoomOutBtn.addEventListener('click', () => { applyZoom(1 / WORLD_MAP.buttonZoomStep); hooks.onClickSound(); });
   centerBtn.addEventListener('click', () => {
+    overview = 'off';
     if (lastFrame) {
       const clamped = clampMapCenter(lastFrame.x, lastFrame.z, bounds);
       centerX = clamped.x;
@@ -609,6 +637,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
     }
     hooks.onClickSound();
   });
+  showBtn.addEventListener('click', () => { showRoute(); drawNow(); hooks.onClickSound(); });
   clearBtn.addEventListener('click', () => { hooks.onClearPin(); drawNow(); });
   closeBtn.addEventListener('click', () => setOpen(false));
   root.addEventListener('click', (e) => { if (e.target === root) setOpen(false); });
@@ -629,6 +658,7 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       }
       zoom = WORLD_MAP.openZoom;
       syncList(true);
+      showRoute();
       drawNow();
     } else {
       dragging = false;
@@ -646,16 +676,18 @@ export function createWorldMap(world: MalibuWorld, parent: HTMLElement, hooks: W
       lastFrame = frame;
       if (!isOpen) return;
       const destKey = `${frame.destination}|${frame.metres !== null ? Math.round(frame.metres / 10) : -1}|${frame.pinX !== null ? Math.round(frame.pinX) : 'x'}|${frame.pinZ !== null ? Math.round(frame.pinZ) : 'z'}|${frame.route?.length ?? 0}`;
-      let forceDraw = false;
+      let forceDraw = overview === 'pending';
+      if (forceDraw) showRoute();
       if (destKey !== lastDestKey) {
         lastDestKey = destKey;
         forceDraw = true;
         const hasRoute = frame.destination.length > 0 && frame.metres !== null;
         activeTitle.textContent = hasRoute ? frame.destination : 'No GPS route set';
         activeMeta.textContent = hasRoute && frame.metres !== null
-          ? `${formatMapDistance(frame.metres)}  ·  ~${estimateEtaSeconds(frame.metres)}s drive`
+          ? `${formatMapDistance(frame.metres)}  ·  ~${formatDriveEta(frame.metres)} drive`
           : 'Click anywhere on the map or pick a spot below';
-        clearBtn.hidden = !hasRoute;
+        actions.hidden = !hasRoute;
+        if (!hasRoute) overview = 'off';
         syncList(false);
       }
       if (frame.elapsed - lastListAt > WORLD_MAP.listRefreshSeconds) {

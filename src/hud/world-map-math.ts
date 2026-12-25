@@ -42,6 +42,10 @@ export const WORLD_MAP = {
   routeColour: '#62e4ff',
   routeHaloWidth: 8,
   routeWidth: 4,
+  routePaddingPx: 32,
+  playerLabelGapPx: 22,
+  pinLabelGapPx: 20,
+  pinLabelRadiusPx: 16,
   pinPulseHz: 2.2,
   labelZoomThreshold: 1.75,
   pierX: 700,
@@ -83,6 +87,42 @@ export interface MapBounds {
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
+}
+
+export interface MapRoute {
+  readonly x: number;
+  readonly z: number;
+  readonly pinX: number | null;
+  readonly pinZ: number | null;
+  readonly route: readonly (readonly [number, number])[] | null;
+}
+
+export function fitMapRoute(
+  view: MapViewState,
+  frame: MapRoute,
+  insets: { readonly left: number; readonly top: number; readonly bottom: number },
+): MapViewState | null {
+  if (frame.pinX === null || frame.pinZ === null) return null;
+  let minX = Math.min(frame.x, frame.pinX), maxX = Math.max(frame.x, frame.pinX);
+  let minZ = Math.min(frame.z, frame.pinZ), maxZ = Math.max(frame.z, frame.pinZ);
+  for (const [x, z] of frame.route ?? []) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  const padded = (span: number): number => Math.max(1, span - Math.min(span / 2, WORLD_MAP.routePaddingPx * 2));
+  const width = padded(view.width - insets.left);
+  const height = padded(view.height - insets.top - insets.bottom);
+  const base = basePixelsPerMetre({ ...view, zoom: 1 });
+  const zoom = Math.min(WORLD_MAP.maxZoom, width / Math.max(1, maxX - minX) / base, height / Math.max(1, maxZ - minZ) / base);
+  const ppm = base * zoom;
+  return {
+    ...view,
+    centerX: (minX + maxX - insets.left / ppm) * 0.5,
+    centerZ: (minZ + maxZ - (insets.top - insets.bottom) / ppm) * 0.5,
+    zoom,
+  };
 }
 
 export function basePixelsPerMetre(view: MapViewState): number {
@@ -127,6 +167,14 @@ export function formatMapDistance(metres: number): string {
 export function estimateEtaSeconds(metres: number): number {
   if (!Number.isFinite(metres) || metres <= 0) return 0;
   return Math.max(1, Math.round(metres / WORLD_MAP.driveEtaSpeedMps));
+}
+
+export function formatDriveEta(metres: number): string {
+  const seconds = estimateEtaSeconds(metres);
+  if (seconds < 60) return `${seconds} sec`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
 }
 
 export function matchesMapFilter(kind: MapPoiKind, filter: MapFilter): boolean {

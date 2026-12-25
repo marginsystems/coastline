@@ -25,7 +25,7 @@ import {
   type PlayerVehicleId,
 } from '../../sim/vehicle-catalog.ts';
 import type { GaragePerformanceFlags } from '../../sim/vehicles.ts';
-import { buildGraph, findRoute, spotNear, type Route } from '../../sim/world/gps.ts';
+import { buildGraph } from '../../sim/world/gps.ts';
 import { GARAGE_UPGRADES, type GarageProgress, type GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
@@ -35,7 +35,8 @@ import { createWorldHud, type GarageChoice, type MapDot } from '../hud/world-hud
 import type { WorldMapFrame, WorldMapHooks, WorldMapOverlay } from '../hud/world-map.ts';
 import { readStorage, writeStorage } from '../page.ts';
 import { PAINT_STORAGE_KEY } from '../world/car-model.ts';
-import { buildGarageDestinations, withOffRoadLeg, type GarageDestination } from './garage-destinations.ts';
+import { buildGarageDestinations, type GarageDestination } from './garage-destinations.ts';
+import { drivingCue, planGpsRoute, type GpsRoute } from './gps-guidance.ts';
 import { createGarageExitState, stepGarageExit } from './garage-exit.ts';
 import { createGarageLedger } from './garage-progress.ts';
 
@@ -45,6 +46,7 @@ const LIMITS = {
   garagePromptMetres: 22,
   garagePromptMaxSpeed: 10,
   routeEverySeconds: 0.75,
+  routeEveryMetres: 5,
   roadLabelEverySeconds: 0.12,
   arrivalMetres: 30,
   repairDamageThreshold: 0.04,
@@ -186,7 +188,8 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   let mustLeavePad = false;
   const garageExit = createGarageExitState();
   let destination: ActiveDestination | null = null;
-  let route: Route | null = null;
+  let route: GpsRoute | null = null;
+  let routeX = 0, routeZ = 0;
   let routeIn = 0;
   let roadLabelIn = 0;
   let roadLabel = 'Main Street';
@@ -199,18 +202,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   const garageCloseHandlers: (() => void)[] = [];
 
   const recomputeRoute = (fx: number, fz: number): void => {
-    const target = destination ? placePoint(destination) : null;
-    if (!target) {
-      route = null;
-      return;
-    }
-    const start = spotNear(world, fx, fz);
-    const goal = spotNear(world, target.x, target.z);
-    const roadRoute = start && goal ? findRoute(graph, start, goal) : null;
-    route = withOffRoadLeg(roadRoute, fx, fz, target) ?? {
-      points: [[fx, fz], [target.x, target.z]],
-      metres: Math.hypot(target.x - fx, target.z - fz),
-    };
+    routeX = fx;
+    routeZ = fz;
+    route = destination ? planGpsRoute(world, graph, fx, fz, placePoint(destination)) : null;
   };
 
   const clearDestination = (notify: boolean): void => {
@@ -326,10 +320,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   hud.onDestination((id) => {
     hooks.onClickSound();
     if (!id || (destination && placeId(destination) === id)) {
-      destination = null;
-      route = null;
-      hud.setActiveDestination('');
-      hooks.toast('GPS route cleared', 'good');
+      clearDestination(true);
       return;
     }
     destination = places.find((p) => placeId(p) === id) ?? null;
@@ -554,7 +545,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
       lastFocusZ = focusZ;
       hasFocus = true;
       routeIn -= dt;
-      if (routeIn <= 0) {
+      if (routeIn <= 0 || (route && Math.hypot(focusX - routeX, focusZ - routeZ) >= LIMITS.routeEveryMetres)) {
         routeIn = LIMITS.routeEverySeconds;
         recomputeRoute(focusX, focusZ);
         const target = destination ? placePoint(destination) : null;
@@ -607,6 +598,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
         route: route?.points ?? null,
         destination: destination ? placeLabel(destination) : '',
         metres: route ? route.metres : null,
+        cue: driving && route ? drivingCue(route, focusYaw) : null,
         road: roadLabel,
         dots,
         online: '',
