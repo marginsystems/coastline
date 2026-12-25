@@ -2,6 +2,7 @@ import { cityLotPaved, planCityLots, type CityLot } from './city-lots.ts';
 import { buildWorldStructures, structureSurfaceBelow, type WorldStructures } from './building-colliders.ts';
 import { planTowerGeometry } from './tower-tiers.ts';
 import { attachStandDoors, buildWorldInteriors, type WorldInteriorData } from './world-doors.ts';
+import { closeYards } from './yard-fences.ts';
 import { inResidentialZone, NEIGHBORHOOD_ROADS, planHouseLots, type Bounds, type HouseLot, type Residence } from './neighborhoods.ts';
 import { parkPaths, type ParkPaths } from './park-paths.ts';
 import { planShopStreet } from './shopfronts.ts';
@@ -393,7 +394,7 @@ export function buildWorld(map: WorldMap): World {
     if ((block.streetBuilding || block.openingLot) && blocks.some((existing) => overlaps(block, existing, WORLD.roadClearance))) continue;
     blocks.push(block);
   }
-  const lots = settled ? planHouseLots(index, seeded, [...blocks, ...clearings], map.mounds.map(moundBounds)) : [];
+  const lots = settled ? closeYards(index, planHouseLots(index, seeded, [...blocks, ...clearings], map.mounds.map(moundBounds)), blocks) : [];
   for (const { solids, tone } of lots) for (const { bounds, height, residence } of solids) blocks.push({ kind: 'house', ...bounds, height, tone, residence });
   const overpass = map.id === MALIBU.id ? roads.find((road) => road.id === MALIBU_OVERPASS.road) : undefined;
   const overpassSupports: OverpassSupport[] = [];
