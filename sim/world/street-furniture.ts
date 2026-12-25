@@ -35,6 +35,12 @@ export function parkingHeight(lot: OpeningLot, x: number, z: number): number {
   return Math.abs(x - hub.x) <= depth / 2 && Math.abs(z - hub.z) <= width / 2 ? y + height / 2 : 0;
 }
 
+export function parkingPadCovers(lot: OpeningLot, x: number, z: number, margin: number): boolean {
+  if (lot.use !== 'coffee') return false;
+  const [u, , v, width, , depth] = COFFEE_PARKING.pad, hub = openingFrontPoint(lot, u, v);
+  return Math.abs(x - hub.x) <= depth / 2 + margin && Math.abs(z - hub.z) <= width / 2 + margin;
+}
+
 export function coffeeTablePieces(x: number, z: number): CoffeeBox[] {
   return [[x, 0.82, z, 0.79, 0.084, 0.67], [x, 0.443, z, 0.105, 0.734, 0.105], [x, 0.128, z, 0.52, 0.096, 0.46]];
 }

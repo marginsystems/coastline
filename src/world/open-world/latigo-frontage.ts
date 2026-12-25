@@ -10,22 +10,22 @@ import { sceneryModels } from '../scenery-models.ts';
 import { latigoParking } from './latigo-parking.ts';
 import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
+import { latigoDressing } from './latigo-dressing.ts';
 import { COFFEE_LIGHT_LAYOUT, COFFEE_PARKING } from './latigo-coffee-layout.ts';
 import { coffeeAmbientBake } from './latigo-coffee-light.ts';
-import { roofGeometry, type Roof } from './town-architecture.ts';
+import { residenceMaterial } from './residence-material.ts';
 import { townMasonry } from './town-masonry.ts';
 
 const FRONTAGE = {
   reach: 240,
   roomReach: 56,
   roomShare: 0.43,
-  roofEave: 0.48,
   access: { roadReach: 28, shoulder: 1.22, vergeY: 0.017, mouthFlare: 0.58 },
   sign: { width: 512, height: 128, title: 55, subhead: 20, baseline: 65, subheadAt: 105, maxText: 480 },
   colours: {
     cream: 0xe6d7b8, plaster: 0x9caa9a, olive: 0x52654d, lining: 0x927358,
-    ink: 0x3f4a42, bark: 0x7b563b, deck: 0x99978c, roof: 0x656761,
-    warm: 0xffdab2, glass: 0xabc1b7, red: 0x9e6752, white: 0xe0d5b6,
+    ink: 0x3f4a42, bark: 0x7b563b, deck: 0x99978c,
+    warm: 0xffdab2, glass: 0xabc1b7, white: 0xe0d5b6,
     patioChair: 0x385957, parking: 0xb4a58b,
   },
 } as const;
@@ -79,15 +79,6 @@ function shell(lot: OpeningLot): Piece[] {
   ];
 }
 
-function top(lot: OpeningLot, kind: Roof, material: THREE.Material) {
-  const roof = new THREE.Mesh(roofGeometry(kind), material);
-  roof.scale.set(lot.width + FRONTAGE.roofEave, lot.roofRise, lot.depth + FRONTAGE.roofEave);
-  roof.position.set(0, LATIGO_FRONTAGE.slabY + lot.wallHeight, -lot.depth / 2);
-  roof.receiveShadow = true;
-  roof.castShadow = true;
-  return buildingSunSource(roof);
-}
-
 function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THREE.Group, paving: THREE.MeshStandardMaterial, gravel: THREE.MeshStandardMaterial): readonly THREE.Object3D[] {
   const bake = coffeeAmbientBake();
   const stucco = townMasonry(3.8, 'stucco');
@@ -137,7 +128,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
   ]), batch(innerTrim, [
     [-3.22, 1.35, -1.41, 0.73, 0.42, 0.41], [-3.21, 1.64, -1.46, 0.3, 0.21, 0.24],
     [-1.98, 1.79, 0.042, 0.075, 1.97, 0.16],
-    [-6.11, 1.09, -0.025, 0.53, 1.22, 0.092],
+    [-6.11, 1.72, -0.025, 0.53, 1.22, 0.092],
   ]), batch(lamp, [
     [-2.9, 3.35, -1.5, 0.52, 0.08, 0.29], [-1.04, 3.35, -1.5, 0.52, 0.08, 0.29],
     [3.0, 3.35, -4.8, 0.58, 0.08, 0.34], [-2.2, 3.35, -5.8, 0.58, 0.08, 0.34],
@@ -152,7 +143,7 @@ function coffee(lot: OpeningLot, group: THREE.Group, near: THREE.Group, far: THR
 function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const cladding = townMasonry();
   cladding.color.setHex(F.plaster);
-  const trim = finish(F.ink), window = interiorGlass(0x73878c, 0.34, THREE.DoubleSide), plinth = finish(F.deck);
+  const trim = finish(F.ink), plinth = finish(F.deck);
   const slab = LATIGO_FRONTAGE.slabY;
   const wT = LATIGO_FRONTAGE.lots.repair.walls;
   const h = lot.wallHeight;
@@ -168,13 +159,11 @@ function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
     [(bayHi + lot.width * 0.5) * 0.5, slab + h * 0.5, -wT * 0.5, lot.width * 0.5 - bayHi, h, wT],
   ];
   group.add(batch(cladding, [...shell(lot), ...frontPieces], true),
-    top(lot, 'shed-roof', new THREE.MeshStandardMaterial({ ...surfaceMaps('guardrail', 2), color: F.roof, roughness: 0.84 })),
     batch(plinth, [
       [(-lot.width * 0.5 + sideLo) * 0.5, 0.25, 0.05, sideLo + lot.width * 0.5, 0.35, 0.19],
       [(sideHi + bayLo) * 0.5, 0.25, 0.05, bayLo - sideHi, 0.35, 0.19],
       [(bayHi + lot.width * 0.5) * 0.5, 0.25, 0.05, lot.width * 0.5 - bayHi, 0.35, 0.19],
-    ]),
-    batch(window, [[-1.73, 2.06, 0.02, 1.53, 1.47, 0.05], [-5.76, 1.95, 0.02, 0.88, 1.16, 0.05]]));
+    ]));
   const innerFloor = interiorSurface(0x767a78, 0.82);
   const innerWall = interiorSurface(0xb8beb6, 0.88);
   const liftMat = interiorSurface(0xb2362c, 0.45, 0.4);
@@ -187,7 +176,6 @@ function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
     batch(benchMat, [[-3.7, 0.5, -lot.depth + 0.75, 4.2, 0.95, 0.86]]),
     batch(lamp, [[2.1, slab + h - 0.28, -4.6, 1.8, 0.08, 0.3], [-3.2, slab + h - 0.28, -4.6, 1.6, 0.08, 0.3]]),
     batch(trim, [
-      [-1.73, 2.06, 0.08, 0.12, 1.5, 0.08], [-1.73, 2.07, 0.08, 1.53, 0.14, 0.08],
       [5.81, 1.08, 0.24, 0.71, 0.46, 0.35],
       [-6.3, 0.27, 1.6, 0.87, 0.39, 0.38],
     ]));
@@ -199,7 +187,7 @@ function repair(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
 function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
   const stucco = townMasonry(3.45, 'stucco');
   stucco.color.setHex(F.cream);
-  const wood = finish(F.bark), trim = finish(F.white), window = interiorGlass(0x7c9899, 0.28, THREE.DoubleSide);
+  const wood = finish(F.bark), trim = finish(F.white);
   const slab = LATIGO_FRONTAGE.slabY;
   const wT = LATIGO_FRONTAGE.lots.cottage.walls;
   const h = lot.wallHeight;
@@ -211,10 +199,7 @@ function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
     [(dHi + lot.width * 0.5) * 0.5, slab + h * 0.5, -wT * 0.5, lot.width * 0.5 - dHi, h, wT],
   ];
   group.add(batch(stucco, [...shell(lot), ...frontPieces], true),
-    top(lot, 'hip-roof', new THREE.MeshStandardMaterial({ ...surfaceMaps('tiles', 4, 2), color: F.red, roughness: 0.94 })),
-    batch(wood, [[2.29, 2.55, 0.79, 4.67, 0.22, 1.58], [4.49, 1.3, 1.48, 0.17, 2.46, 0.18]], true),
-    batch(trim, [[-2.15, 1.54, 0.037, 2.57, 1.55, 0.12], [-4.82, 1.48, 0.044, 1.15, 1.26, 0.14]]),
-    batch(window, [[-2.15, 1.54, 0.04, 2.38, 1.34, 0.04], [-4.82, 1.48, 0.04, 0.96, 1.07, 0.04]]));
+    batch(wood, [[2.29, 2.55, 0.79, 4.67, 0.22, 1.58], [4.49, 1.3, 1.48, 0.17, 2.46, 0.18]], true));
   const innerFloor = interiorSurface(0x9e8365, 0.74);
   const innerWall = interiorSurface(0xd6cbb8, 0.88);
   const sofaMat = interiorSurface(0x6c7c72, 0.9);
@@ -227,7 +212,7 @@ function cottage(lot: OpeningLot, group: THREE.Group, near: THREE.Group): void {
     ]),
     batch(sofaMat, [[-3.4, 0.45, -5.3, 2.4, 0.85, 0.96], [3.2, 0.42, -5.6, 2.0, 0.55, 1.5]]),
     batch(lamp, [[-2.4, slab + h - 0.24, -3.5, 0.8, 0.08, 0.28], [2.4, slab + h - 0.24, -3.5, 0.8, 0.08, 0.28]]),
-    batch(trim, [[-2.15, 1.54, 0.12, 0.11, 1.35, 0.07], [-4.98, 0.52, 1.88, 0.14, 0.9, 0.15]]),
+    batch(trim, [[-4.98, 0.52, 1.88, 0.14, 0.9, 0.15]]),
     batch(finish(F.olive), [[-4.98, 1.0, 1.87, 0.47, 0.34, 0.5], [4.53, 0.31, 1.92, 0.45, 0.49, 0.52]]));
 }
 
@@ -267,7 +252,8 @@ export function buildLatigoFrontage(world: World) {
   const overlays: THREE.Object3D[] = [];
   const lots = world.blocks.flatMap(({ openingLot }) => openingLot ? [openingLot] : []);
   const paved = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 3, 1), color: F.deck, roughness: 0.91, side: THREE.DoubleSide }));
-  const gravel = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('gravel', 2, 2), color: F.parking, roughness: 0.98, side: THREE.DoubleSide }));
+  const gravel = matteGround(new THREE.MeshStandardMaterial({ ...surfaceMaps('road_shoulder', 2, 2), color: F.parking, roughness: 0.98, side: THREE.DoubleSide }));
+  const dressing = residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] });
   const parking = latigoParking(world);
   group.add(parking.group);
   const entries = lots.map((lot) => {
@@ -287,6 +273,7 @@ export function buildLatigoFrontage(world: World) {
       if (lot.use === 'repair') repair(lot, building, near);
       else cottage(lot, building, near);
     }
+    building.add(latigoDressing(lot, dressing));
     const path = accessPath(world, lot, paved);
     const parkingMouth = lot.use === 'coffee' ? accessPath(world, lot, gravel, COFFEE_PARKING.access) : null;
     group.add(building);

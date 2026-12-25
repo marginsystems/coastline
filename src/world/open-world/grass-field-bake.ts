@@ -6,6 +6,7 @@ import { hillsHeightAt } from '../../../sim/world/mound-height.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
 import { nearestRoad } from '../../../sim/world/roads.ts';
+import { parkingPadCovers } from '../../../sim/world/street-furniture.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
 import { onCornerBed } from './corner-beds.ts';
 import { onGardenPath } from './garden-path.ts';
@@ -177,7 +178,7 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
       const block = world.blocks[index];
       if (!block) continue;
       const pad = harborApron(world, block);
-      if (pad && onApron(pad, x, z)) {
+      if ((pad && onApron(pad, x, z)) || (block.openingLot && parkingPadCovers(block.openingLot, x, z, spec.garagePadMargin))) {
         zeroed = true;
         break;
       }

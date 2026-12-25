@@ -24,6 +24,7 @@ import { HILL_TERRAIN } from './hill-terrain.ts';
 import { garageApronDistance } from './town-curbs.ts';
 import { cityLotPaved } from '../../../sim/world/city-lots.ts';
 import { groceryPaved } from '../../../sim/world/grocery.ts';
+import { parkingPadCovers } from '../../../sim/world/street-furniture.ts';
 import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
 
 export { HILL_EROSION, HILL_RIDGES, gullyCount, hillsHeightAt, moundErosion, moundRidge, moundSurfaceHeight } from '../../../sim/world/mound-height.ts';
@@ -254,7 +255,7 @@ export function grassMaskAt(world: World, x: number, z: number, cellReach = 0): 
     const block = world.blocks[index];
     if (!block) continue;
     const pad = harborApron(world, block);
-    if (pad && onApron(pad, x, z)) return { height, density: 0, hillShare };
+    if ((pad && onApron(pad, x, z)) || (block.openingLot && parkingPadCovers(block.openingLot, x, z, LUSH_GRASS.garagePadMargin))) return { height, density: 0, hillShare };
     const dx = Math.max(block.minX - x, 0, x - block.maxX);
     const dz = Math.max(block.minZ - z, 0, z - block.maxZ);
     const dist = Math.hypot(dx, dz);
