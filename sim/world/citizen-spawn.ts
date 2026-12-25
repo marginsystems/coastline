@@ -159,7 +159,7 @@ export function promoteNearby(
   const spawnGrid = buildVehicleSpatialGrid(sim.active) as Map<number, MaterializedCitizen[]>;
   const filling = sim.active.size === 0 || Math.abs(totalMinutes - sim.promotedMinutes) > CITIZEN_SIM.departureWindowMinutes;
   const isFree = (x: number, z: number): boolean => hasSpawnClearance(x, z, observers, obstacles, spawnGrid)
-    && (filling || [observers, sim.promotedObservers].some((seen) => minObserverDistance(x, z, seen) >= CITIZEN_SIM.sightMetres));
+    && (filling || [observers, sim.promotedObservers ?? observers].some((seen) => minObserverDistance(x, z, seen) >= CITIZEN_SIM.sightMetres));
 
   for (const item of scored) {
     const isVeh = item.state.inVehicle;

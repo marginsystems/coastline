@@ -105,7 +105,7 @@ export interface CitizenSim {
   promoteAccumulator: number;
   lastTotalMinutes: number;
   promotedMinutes: number;
-  promotedObservers: readonly ObserverPoint[];
+  promotedObservers: readonly ObserverPoint[] | null;
 }
 
 export function createCitizenSimFromRegistry(
@@ -117,7 +117,7 @@ export function createCitizenSimFromRegistry(
     hijackedIds: new Set(), reservedIds: new Set(),
     promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
     promotedMinutes: WORLD_CLOCK.defaultStartMinutes,
-    promotedObservers: [],
+    promotedObservers: null,
   };
 }
 

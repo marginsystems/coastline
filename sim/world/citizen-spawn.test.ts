@@ -37,4 +37,11 @@ test('no car is created on the road in front of a driving player, and the street
   sim.activeVehicleIds.clear();
   stepCitizens(sim, world, DRIVE.startMinute + DRIVE.seconds + 0.25, 10.25 + DRIVE.seconds, 0.25, [moved]);
   assert.ok(nearby() >= full - 2, `${nearby()} of ${full} cars came back in the same place after the town was cleared`);
+
+  const handedOver = { x: 200, z: -280 }, there = new Set(sim.activeVehicleIds);
+  sim.promotedObservers = null;
+  stepCitizens(sim, world, DRIVE.startMinute + DRIVE.seconds + 0.5, 10.5 + DRIVE.seconds, 0.25, [handedOver]);
+  const popped = [...sim.active.values()].filter((agent) => agent.inVehicle && !there.has(agent.id) && !LEAVING.includes(agent.phase)
+    && minObserverDistance(agent.x, agent.z, [handedOver]) < 150);
+  assert.equal(popped.length, 0, 'a city that is handed over with its cars gets no new ones in view');
 });
