@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mulberry32 } from '../rng.ts';
+import { blockSolidsFor } from './building-colliders.ts';
 import { MALIBU } from './malibu.ts';
+import { circleOutOfBox, pushFromOverlap, pushOutOfObstacle } from './push-geometry.ts';
+import { obbOverlap, type Footprint } from './vehicle-contact.ts';
+import { interiorRoomFor } from './world-doors.ts';
 import { buildWorld, indexLoose, obstaclesNear } from './world.ts';
 import { blockCellKey, OBSTACLE_GRID, pushOutOfBlocks } from './world-collision.ts';
 
@@ -40,4 +45,62 @@ test('multi-cell collision checks preserve first contact and revisit changed cel
   assert.ok(second);
   assert.notDeepEqual(second, first);
   assert.deepEqual(query(), second);
+});
+
+test('skipping walls and props out of reach finds the same deepest push as testing every one of them', () => {
+  const built = buildWorld(MALIBU);
+  const empty = new Map<number, number[]>();
+  const bare = {
+    ...built, map: { ...built.map, bounds: { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity } }, mounds: [], overpassSupports: [], lampPosts: [], lampCells: empty,
+    doors: { ...built.doors, defs: [], states: [], cells: empty }, interiorGlass: { ...built.interiorGlass, panes: [], cells: empty },
+    structures: { ...built.structures, ramps: [], solidCells: empty, roofCells: empty },
+  };
+  const walls = { ...bare, scenery: { ...bare.scenery, obstacles: [] }, obstacleCells: empty };
+  const props = { ...bare, blocks: [], blockCells: empty };
+  const random = mulberry32(90210);
+  const standing = built.scenery.obstacles.filter((piece) => piece.kind === 'tree' || piece.kind === 'building-trim' || (piece.kind === 'fixture' && !piece.mountable));
+  const parts = built.blocks.map((block) => {
+    const interior = interiorRoomFor(built, block);
+    const plain = !interior && !built.structures.towers.upperSolids.has(block);
+    return { block, boxes: plain ? [{ ...block, minY: -Infinity, maxY: Infinity }]
+      : [...blockSolidsFor(block, interior, built.structures), ...built.storefronts.get(block)?.panes ?? []] };
+  });
+  const near = (from: number, to: number, margin: number) => from - margin + random() * (to - from + margin * 2);
+  let wallHits = 0, propHits = 0;
+  for (let i = 0; i < 6000; i++) {
+    const body: Footprint | undefined = i % 2 ? { yaw: random() * 7 - 3.5, halfWidth: 0.95, halfLength: 2.35 } : undefined;
+    const radius = body ? 2.6 : 0.35, height = body ? 1.4 : 1.78, bottom = i % 5 === 0 ? 3.4 : 0.1;
+    const extent = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
+    const target = parts[Math.floor(random() * parts.length)]?.block;
+    assert.ok(target);
+    const x = near(target.minX, target.maxX, 3), z = near(target.minZ, target.maxZ, 3);
+    let deepest = 0;
+    for (const { block, boxes } of parts) {
+      if (block.height <= bottom || x + 12 < block.minX || x - 12 > block.maxX || z + 12 < block.minZ || z - 12 > block.maxZ) continue;
+      for (const box of boxes) {
+        if (bottom >= box.maxY || bottom + height <= box.minY) continue;
+        const push = body
+          ? pushFromOverlap(obbOverlap(x, z, body.yaw, body.halfWidth, body.halfLength, (box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2, 0, (box.maxX - box.minX) / 2, (box.maxZ - box.minZ) / 2))
+          : circleOutOfBox(box, x, z, radius);
+        deepest = Math.max(deepest, push?.depth ?? 0);
+      }
+    }
+    assert.equal(pushOutOfBlocks(walls, x, z, radius, bottom, height, body)?.depth ?? 0, deepest);
+    if (deepest > 0) wallHits++;
+
+    const prop = standing[Math.floor(random() * standing.length)];
+    assert.ok(prop && prop.kind !== 'beach-sign' && prop.kind !== 'signal-mast');
+    const px = near(prop.x, prop.x, extent + 1), pz = near(prop.z, prop.z, extent + 1), foot = prop.y;
+    let deepestProp = 0;
+    for (const piece of standing) {
+      if (piece.kind === 'beach-sign' || piece.kind === 'signal-mast' || foot >= piece.y + piece.height || foot + height < piece.y) continue;
+      deepestProp = Math.max(deepestProp, pushOutOfObstacle(piece, px, pz, radius, body)?.depth ?? 0);
+    }
+    const holdsFast = (push: { loose?: object; hydrant?: object; barrel?: object; sign?: object; mast?: object }) => !(push.loose ?? push.hydrant ?? push.barrel ?? push.sign ?? push.mast);
+    const found = pushOutOfBlocks(props, px, pz, radius, foot, height, body, undefined, false, body ? holdsFast : undefined);
+    if (body) assert.equal(found?.depth ?? 0, deepestProp);
+    else assert.ok((found?.depth ?? 0) >= deepestProp);
+    if (deepestProp > 0) propHits++;
+  }
+  assert.ok(wallHits > 1500 && propHits > 1500, `${wallHits} wall and ${propHits} prop contacts`);
 });

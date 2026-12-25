@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { BTN, type InputFrame } from './input.ts';
 import { createCoastlineSim } from './game.ts';
+import { mulberry32 } from './rng.ts';
 import { WEAPONS } from './weapons.ts';
 
 test('default freeroam starts straight inside the Malibu coupe and exits cleanly on interact', () => {
@@ -107,3 +109,24 @@ test('player boards car via approach/seat choreography, drives, exits cleanly, a
   const hashB = runScenario();
   assert.equal(hashA, hashB, 'simulation must be bit-for-bit deterministic');
 });
+
+const REPLAYS = [{ seed: 7, hash: '960b30f9' }, { seed: 4242, hash: 'fa63cbc2' }, { seed: 90210, hash: '3951eca0' }] as const;
+
+for (const { seed, hash } of REPLAYS) {
+  test(`seed ${seed} replays 2000 steps of driving and walking to the recorded state`, async () => {
+    await RAPIER.init();
+    const sim = createCoastlineSim({ seed, RAPIER });
+    sim.bots.length = 0;
+    const walker = sim.addHuman(2, 'Walker');
+    const turns = mulberry32(seed);
+    let steer = 0, wander = 0;
+    for (let i = 0; i < 2000; i++) {
+      if (i % 45 === 0) { steer = turns(); wander = turns() * 6 - 3; }
+      const driving = BTN.ACTIVE | (i % 500 > 420 ? BTN.BACK : BTN.FWD) | (steer < 0.3 ? BTN.LEFT : steer > 0.7 ? BTN.RIGHT : 0);
+      const walking = BTN.ACTIVE | BTN.FWD | (steer < 0.5 ? BTN.SPRINT : 0) | (i % 160 === 0 ? BTN.JUMP : 0);
+      sim.step(new Map([[1, { b: driving, yaw: 0, pitch: 0 }], [2, { b: walking, yaw: wander, pitch: 0 }]]));
+      assert.ok(walker.player.alive);
+    }
+    assert.equal(sim.hash(), hash);
+  });
+}

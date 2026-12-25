@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mulberry32 } from '../rng.ts';
+import { pushOutOfSolid, solidContainsPoint } from './roof-geometry.ts';
+import type { Footprint } from './vehicle-contact.ts';
 import {
   bargeDoorIfSprinting,
   blastDoorsNear,
@@ -130,4 +133,36 @@ test('openRollupsNearVehicle, bargeDoorIfSprinting, and blastDoorsNear open door
     { tag: 'h0', kind: 'rollup', label: 'Garage Honk', x: 0, y: 0, z: 0, yaw: 0, width: 4.0, height: 3.0 },
   ]);
   assert.equal(openRollupsNearVehicle(honkReg, 0, 0, 8.2, 0, 0, true).length, 1);
+});
+
+test('skipping doors out of reach finds the same contacts as testing every leaf at every opening', () => {
+  const kinds = [
+    { kind: 'hinged', width: 1.2 }, { kind: 'hinged', width: 2.4 }, { kind: 'sliding', width: 3.8, doubleLeaf: true },
+    { kind: 'sliding', width: 2.2 }, { kind: 'rollup', width: 4 },
+  ] as const;
+  const registry = createDoorRegistry(Array.from({ length: 60 }, (_, i) => ({
+    ...kinds[i % kinds.length] ?? kinds[0], tag: `door-${i}`, label: 'Door', x: (i % 10) * 3.1 - 14, y: i % 3 === 0 ? 3 : 0, z: Math.floor(i / 10) * 3.3 - 8, yaw: i * 0.37, height: 2.3,
+  })));
+  const random = mulberry32(77);
+  let pushes = 0, blocks = 0;
+  for (let i = 0; i < 8000; i++) {
+    for (const state of registry.states) if (random() < 0.05) { state.open = random(); state.swingSign = random() < 0.5 ? -1 : 1; }
+    const body: Footprint | undefined = i % 2 ? { yaw: random() * 7, halfWidth: 0.95, halfLength: 2.35 } : undefined;
+    const x = random() * 34 - 17, z = random() * 26 - 13, bottom = random() * 4, radius = body ? 2.6 : 0.35;
+    const cellsHold = (id: number) => [...registry.cells.values()].some((list) => list.includes(id));
+    let deepest = 0, inside = false;
+    for (const door of registry.defs) {
+      const state = registry.states[door.id];
+      assert.ok(state && cellsHold(door.id));
+      for (const solid of doorSolids(door, state)) {
+        deepest = Math.max(deepest, pushOutOfSolid(solid, x, z, radius, bottom, 1.7, body)?.depth ?? 0);
+        inside ||= solidContainsPoint(solid, x, bottom, z, 0.35, 1.7);
+      }
+    }
+    assert.equal(pushOutOfDoors(registry, x, z, radius, bottom, 1.7, body)?.depth ?? 0, deepest);
+    assert.equal(blockedByDoors(registry, x, bottom, z, 0.35, 1.7) !== null, inside);
+    if (deepest > 0) pushes++;
+    if (inside) blocks++;
+  }
+  assert.ok(pushes > 1000 && blocks > 200, `${pushes} pushes and ${blocks} blocked points`);
 });

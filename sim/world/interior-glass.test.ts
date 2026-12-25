@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import type { SimEvent } from '../combat.ts';
 import { createRapierPhysics } from '../physics.ts';
+import { mulberry32 } from '../rng.ts';
 import { createWorld } from '../world.ts';
 import { vitrineBayKey } from './commercial-interiors.ts';
 import { doorSolids, nearestDoor, shatterDoor, toggleDoor } from './doors.ts';
@@ -14,6 +15,7 @@ import {
   shatterInteriorGlass,
 } from './interior-glass.ts';
 import { MALIBU } from './malibu.ts';
+import { pushOutOfSolid } from './roof-geometry.ts';
 import type { Push } from './push-geometry.ts';
 import { faceToWorld } from './shopfronts.ts';
 import { VEHICLES } from './vehicle-contact.ts';
@@ -147,4 +149,26 @@ test('shop glass meets the real outline of a car, so one can park alongside with
     assert.ok(touch && Math.abs(touch.depth - 0.05) < 0.001);
     assert.ok(touch.nx * nx + touch.nz * nz > 0.999);
   }
+});
+
+test('skipping panes out of reach finds the same deepest push as testing every pane', () => {
+  const { interiorGlass } = buildWorld(MALIBU);
+  const random = mulberry32(31);
+  let contacts = 0;
+  for (let i = 0; i < 3000; i++) {
+    const target = interiorGlass.panes[Math.floor(random() * interiorGlass.panes.length)];
+    assert.ok(target);
+    if (i % 40 === 0) shatterInteriorGlass(interiorGlass, target.id);
+    const body = i % 2 ? { yaw: random() * 7, halfWidth: 0.95, halfLength: 2.35 } : undefined;
+    const radius = body ? 2.6 : 0.35, bottom = target.y + random() - 0.5;
+    const x = target.x + (random() - 0.5) * 7, z = target.z + (random() - 0.5) * 7;
+    let deepest = 0;
+    for (const pane of interiorGlass.panes) {
+      if (interiorGlass.broken[pane.id] === 1) continue;
+      deepest = Math.max(deepest, pushOutOfSolid(pane.solid, x, z, radius, bottom, 1.7, body)?.depth ?? 0);
+    }
+    assert.equal(pushOutOfInteriorGlass(interiorGlass, x, z, radius, bottom, 1.7, body)?.depth ?? 0, deepest);
+    if (deepest > 0) contacts++;
+  }
+  assert.ok(contacts > 500, `${contacts} contacts`);
 });

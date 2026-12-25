@@ -438,6 +438,11 @@ export function nearestDoor(
   return best;
 }
 
+function withinSwing(door: DoorDef, x: number, z: number, extent: number): boolean {
+  const swing = extent + door.width * 2 + door.thickness;
+  return Math.abs(x - door.x) <= swing && Math.abs(z - door.z) <= swing;
+}
+
 export function pushOutOfDoors(
   registry: DoorRegistry,
   x: number,
@@ -454,6 +459,7 @@ export function pushOutOfDoors(
   const minCz = Math.floor((z - radius) / DOOR_SPEC.cellMetres);
   const maxCz = Math.floor((z + radius) / DOOR_SPEC.cellMetres);
   const single = minCx === maxCx && minCz === maxCz;
+  const extent = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   let best: Push | null = null;
 
   for (let cx = minCx; cx <= maxCx; cx++) {
@@ -461,14 +467,15 @@ export function pushOutOfDoors(
       const list = registry.cells.get(cellKey(cx, cz));
       if (!list) continue;
       for (const id of list) {
+        const door = registry.defs[id];
+        const state = registry.states[id];
+        if (!door || !state || door.kind === 'elevator' || !withinSwing(door, x, z, extent)) continue;
+        if (bottom >= door.y + door.height || bottom + height <= door.y) continue;
         if (!single) {
           if (seenDoor.has(id)) continue;
           seenDoor.add(id);
         }
-        const door = registry.defs[id];
-        const state = registry.states[id];
-        if (!door || !state || door.kind === 'elevator' || skip?.(door)) continue;
-        if (bottom >= door.y + door.height || bottom + height <= door.y) continue;
+        if (skip?.(door)) continue;
         for (const solid of doorSolids(door, state)) {
           const push = pushOutOfSolid(solid, x, z, radius, bottom, height, body);
           if (push && (!best || push.depth > best.depth)) best = push;
@@ -502,14 +509,15 @@ export function blockedByDoors(
       const list = registry.cells.get(cellKey(cx, cz));
       if (!list) continue;
       for (const id of list) {
+        const door = registry.defs[id];
+        const state = registry.states[id];
+        if (!door || !state || door.kind === 'elevator' || !withinSwing(door, x, z, radius)) continue;
+        if (y >= door.y + door.height || y + height <= door.y) continue;
         if (!single) {
           if (seenDoor.has(id)) continue;
           seenDoor.add(id);
         }
-        const door = registry.defs[id];
-        const state = registry.states[id];
-        if (!door || !state || door.kind === 'elevator' || skip?.(door)) continue;
-        if (y >= door.y + door.height || y + height <= door.y) continue;
+        if (skip?.(door)) continue;
         for (const solid of doorSolids(door, state)) {
           if (solidContainsPoint(solid, x, y, z, radius, height)) {
             hit = { minX: solid.minX, maxX: solid.maxX, minZ: solid.minZ, maxZ: solid.maxZ, minY: solid.minY, maxY: solid.maxY };

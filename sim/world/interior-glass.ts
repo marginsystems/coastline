@@ -23,6 +23,7 @@ import type { Footprint } from './vehicle-contact.ts';
 export const INTERIOR_GLASS_SPEC = {
   cellMetres: 24,
   shotSlack: 0.05,
+  reachSlack: 0.01,
 } as const;
 
 export type InteriorGlassKind = 'office-partition' | 'office-window' | 'shop-vitrine';
@@ -160,6 +161,11 @@ export function blockedByInteriorGlass(
   return null;
 }
 
+function withinReach(solid: InteriorGlassPane['solid'], x: number, z: number, extent: number): boolean {
+  const reach = extent + INTERIOR_GLASS_SPEC.reachSlack;
+  return x + reach >= solid.minX && x - reach <= solid.maxX && z + reach >= solid.minZ && z - reach <= solid.maxZ;
+}
+
 export function pushOutOfInteriorGlass(
   registry: InteriorGlassRegistry,
   x: number,
@@ -175,7 +181,7 @@ export function pushOutOfInteriorGlass(
   const maxCx = Math.floor((x + reach) / INTERIOR_GLASS_SPEC.cellMetres);
   const minCz = Math.floor((z - reach) / INTERIOR_GLASS_SPEC.cellMetres);
   const maxCz = Math.floor((z + reach) / INTERIOR_GLASS_SPEC.cellMetres);
-  const single = minCx === maxCx && minCz === maxCz;
+  const extent = body ? Math.max(radius, body.halfWidth + body.halfLength) : radius;
   let best: Push | null = null;
 
   for (let cx = minCx; cx <= maxCx; cx++) {
@@ -183,19 +189,13 @@ export function pushOutOfInteriorGlass(
       const list = registry.cells.get(cellKey(cx, cz));
       if (!list) continue;
       for (const id of list) {
-        if (!single) {
-          if (seenGlass.has(id)) continue;
-          seenGlass.add(id);
-        }
-        if (registry.broken[id] === 1) continue;
         const pane = registry.panes[id];
-        if (!pane) continue;
+        if (!pane || !withinReach(pane.solid, x, z, extent) || registry.broken[id] === 1) continue;
         const hit = pushOutOfSolid(pane.solid, x, z, radius, bottom, height, body);
         if (hit && (!best || hit.depth > best.depth)) best = hit;
       }
     }
   }
-  if (!single) seenGlass.clear();
   return best;
 }
 
