@@ -18,6 +18,8 @@ export const CITIZEN_SIM = {
   promoteIntervalSeconds: 0.25,
   minSpawnClearance: 14,
   minVehicleSpawnGap: 18,
+  departureWindowMinutes: 2,
+  departureGapMetres: 3.5,
   vehicleAccel: 4.2,
   vehicleBrake: 8.5,
   signalStopMetres: 14,
@@ -102,6 +104,7 @@ export interface CitizenSim {
   readonly reservedIds: Set<number>;
   promoteAccumulator: number;
   lastTotalMinutes: number;
+  promotedMinutes: number;
 }
 
 export function createCitizenSimFromRegistry(
@@ -112,6 +115,7 @@ export function createCitizenSimFromRegistry(
     registry, crossings, parked: [], memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
     hijackedIds: new Set(), reservedIds: new Set(),
     promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
+    promotedMinutes: WORLD_CLOCK.defaultStartMinutes,
   };
 }
 

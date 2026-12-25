@@ -10,6 +10,7 @@ import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
 import { citizenUsers, indexTraffic, TRAFFIC_PLAN, type RoadUser } from './road-users.ts';
 import { sampleStrollLoop } from './citizen-parking.ts';
 import {
+  carLocationForPhase,
   completeManeuverPhase,
   completeWalkPhase,
   isParkingManeuverPhase,
@@ -357,6 +358,7 @@ export function stepCitizens(
   if (sim.promoteAccumulator >= CITIZEN_SIM.promoteIntervalSeconds) {
     sim.promoteAccumulator = 0;
     promoteNearby(sim, world, totalMinutes, observers, obstacles);
+    sim.promotedMinutes = totalMinutes;
     refreshParking(sim, observers, CITIZEN_SIM.despawnRadius);
   }
 
@@ -497,6 +499,10 @@ export function damageCitizenVehicle(
 }
 
 export function isDrivewayCarVisible(sim: CitizenSim, homeLotIndex: number, totalMinutes: number = sim.lastTotalMinutes): boolean {
+  const ownerId = sim.registry.homePrimaryByLot.get(homeLotIndex), owner = ownerId === undefined ? undefined : sim.active.get(ownerId);
+  if (owner && (sim.memories.get(owner.id)?.carWreckedUntilMinute ?? 0) <= totalMinutes) {
+    return carLocationForPhase(owner.phase, owner.inVehicle, owner.wrecked) === 'home';
+  }
   return isHomeLotCarParked(sim.registry, homeLotIndex, totalMinutes, sim.activeVehicleIds, sim.memories);
 }
 

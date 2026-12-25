@@ -41,3 +41,27 @@ for (const hasDriveway of [true, false]) {
     activity.dispose();
   });
 }
+
+for (const [place, metres] of [['home', 60], ['work', 60], ['work', 6]] as const) {
+  test(`a car parked at ${place} ${metres} m from the player drives off from its own space`, () => {
+    const activity = buildCitizenActivity(world, async () => undefined);
+    const { sim } = activity;
+    const owner = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && c.workPark.id >= 0);
+    assert.ok(owner);
+    const space = place === 'home' ? owner.homeDrive : owner.workPark;
+    const leaves = minuteOfPhase(sim, owner.id, place === 'home' ? 'backing-out' : 'leaving-work-parking', place === 'home' ? owner.schedule.departMin - 5 : owner.schedule.workEndMin - 5);
+    let last: { x: number; z: number } = space, driving = false;
+    for (let i = 0; i < 150; i++) {
+      const seconds = i / 10;
+      activity.step(leaves - 5 + seconds, 100 + seconds, 0.1, space.x + metres, space.z, []);
+      const mine: readonly CitizenCarView[] = activity.carsNear(space.x, space.z).filter((car) => car.citizenId === owner.id);
+      const car = mine[0];
+      assert.ok(car && mine.length === 1, `${mine.length} cars of the owner after ${seconds} seconds`);
+      assert.ok(Math.hypot(car.x - last.x, car.z - last.z) < 2, `the car jumps from ${last.x}, ${last.z} to ${car.x}, ${car.z}`);
+      driving ||= !car.parked;
+      last = { x: car.x, z: car.z };
+    }
+    assert.equal(driving, true);
+    activity.dispose();
+  });
+}
