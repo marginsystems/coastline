@@ -1,24 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { shaderScalars } from '../../test/shader-scalars.ts';
 import { FAR_WINDOWS, FAR_WINDOW_AXIS_GLSL, farWindowGain } from './far-window-lights.ts';
 
-interface AxisShader {
-  farLevel(soft: number): number;
-  farSize(level: number): number;
-  farMerge(level: number): number;
-  farAnchor(window: number, size: number, pick: number): number;
-  farPane(window: number, size: number, soft: number, low: number, high: number): number;
-}
-
+const scalar = shaderScalars(FAR_WINDOW_AXIS_GLSL);
+const shader = { farLevel: scalar('farLevel'), farSize: scalar('farSize'), farMerge: scalar('farMerge'), farAnchor: scalar('farAnchor'), farPane: scalar('farPane') };
 const fract = (value: number): number => value - Math.floor(value);
-const smoothstep = (low: number, high: number, value: number): number => {
-  const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
-  return t * t * (3 - 2 * t);
-};
-const script = FAR_WINDOW_AXIS_GLSL.replace(/float (\w+)\(([^)]*)\) \{/g, (_, name: string, inputs: string) => `function ${name}(${inputs.replaceAll('float ', '')}) {`);
-const shader: AxisShader = new Function('max', 'log2', 'floor', 'exp2', 'mod', 'fract', 'smoothstep', `${script}\nreturn { farLevel, farSize, farMerge, farAnchor, farPane };`)(
-  Math.max, Math.log2, Math.floor, (value: number) => 2 ** value, (value: number, size: number) => value - size * Math.floor(value / size), fract, smoothstep,
-);
 
 const litShare = 0.14;
 const hash = (x: number, y: number): number => fract(Math.sin(x * 41.3 + y * 289.1) * 43758.5453);

@@ -56,7 +56,7 @@ export function lampClearsCrossings(roadLength: number, closed: boolean, s: numb
 export function planTownLamps(roads: readonly Road[], crossings: readonly { road: Road; s: number }[], sidewalkWidth: number, index: RoadIndex): LampRow[] {
   const rows: LampRow[] = [];
   let serial = 0;
-  for (const road of roads) {
+  for (const [street, road] of roads.entries()) {
     if (road.kind === 'pier') continue;
     const spacing = road.kind === 'canyon' ? TOWN_LAMPS.canyonSpacing : TOWN_LAMPS.spacing;
     const stops = crossings.filter((crossing) => crossing.road === road).map((crossing) => crossing.s);
@@ -73,7 +73,7 @@ export function planTownLamps(roads: readonly Road[], crossings: readonly { road
       if (onAnyRoad(index, x, z, TOWN_LAMPS.junctionClearance)) continue;
       const yaw = Math.atan2(sample.tx, sample.tz);
       const half = TOWN_LAMPS.baseWidth / 2 * (Math.abs(Math.cos(yaw)) + Math.abs(Math.sin(yaw)));
-      lamps.push({ index: sampleIndex, lateral, base: 0, profile: lampProfile(id), x, z, yaw, minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half });
+      lamps.push({ index: sampleIndex, lateral, base: 0, profile: lampProfile(id, street), x, z, yaw, minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half });
     }
     if (lamps.length) rows.push({ road, lamps });
   }
@@ -88,11 +88,11 @@ export const TOWN_FIXTURES = {
   underpass: [42, 40, 49],
 } as const;
 
-export function lampProfile(serial: number): LampProfile {
+export function lampProfile(serial: number, street?: number): LampProfile {
   const identity = Math.abs(Math.trunc(serial));
   const condition = identity % TOWN_FIXTURES.deadEvery === 3 ? 'out' : identity % TOWN_FIXTURES.flickerEvery === 6 ? 'flicker' : 'steady';
   return {
-    colour: TOWN_FIXTURES.hues[(identity + Math.floor(identity / 7)) % TOWN_FIXTURES.hues.length] ?? TOWN_FIXTURES.hues[0],
+    colour: TOWN_FIXTURES.hues[(street ?? identity + Math.floor(identity / 7)) % TOWN_FIXTURES.hues.length] ?? TOWN_FIXTURES.hues[0],
     brightness: TOWN_FIXTURES.levels[(identity * 3 + Math.floor(identity / 5)) % TOWN_FIXTURES.levels.length] ?? 1,
     condition,
     delay: identity * 1.973 % TOWN_WEATHER.faultyPeriod,

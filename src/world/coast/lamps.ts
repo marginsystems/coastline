@@ -39,17 +39,33 @@ export const STREET_LAMP = {
   housingSides: 12,
   housingSetback: 0.3,
   poolHeight: 0.008,
-  poolAlong: 34,
-  poolAcross: 21,
+  poolAlong: [34, 84],
+  poolAcross: 28,
   poolReach: 1.6,
-  poolGain: 12,
+  poolDrift: 4,
+  poolPastEnd: 10,
+  roadBreak: 3,
+  shareMetres: 20,
   poolTint: [1, 0.8, 0.55],
-  poolCore: 7,
-  poolEdge: [0.5, 1],
   coneRadius: 5,
   coneStrength: 0.1,
   coneClearAir: 0.3,
 } as const;
+
+export interface PoolShape {
+  readonly gain: number;
+  readonly core: number;
+  readonly edge: readonly [number, number];
+}
+
+export const LAMP_POOLS = {
+  spot: { gain: 12, core: 7, edge: [0.5, 1] },
+  street: { gain: 3.6, core: 4, edge: [0.3, 1] },
+} as const satisfies Record<string, PoolShape>;
+
+export function poolFalloffGlsl({ core, edge }: PoolShape): string {
+  return `float poolFalloff(float reach) { return (1.0 - smoothstep(${edge.map((metres) => metres.toFixed(2)).join(', ')}, sqrt(reach))) / (1.0 + reach * ${core.toFixed(1)}); }`;
+}
 
 const POOL_VERTEX = `${RELIEF_GLSL}varying vec2 vLocal;
 #ifdef USE_POOL_TINT
@@ -65,19 +81,18 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * poolWorld;
 }`;
 
-const POOL_FRAGMENT = `uniform vec3 uColour; uniform float uGain;
+const poolFragment = (shape: PoolShape): string => `uniform vec3 uColour; uniform float uGain;
 varying vec2 vLocal;
 #ifdef USE_POOL_TINT
   varying vec3 vPoolTint;
 #endif
+${poolFalloffGlsl(shape)}
 void main(){
-  float reach = dot(vLocal, vLocal);
-  float edge = 1.0 - smoothstep(${STREET_LAMP.poolEdge.map((edge) => edge.toFixed(2)).join(', ')}, sqrt(reach));
   vec3 colour = uColour;
   #ifdef USE_POOL_TINT
     colour *= vPoolTint;
   #endif
-  gl_FragColor = vec4(colour * uGain * edge / (1.0 + reach * ${STREET_LAMP.poolCore.toFixed(1)}), 1.0);
+  gl_FragColor = vec4(colour * uGain * poolFalloff(dot(vLocal, vLocal)), 1.0);
 }`;
 
 export interface PoolFootprint {
@@ -88,23 +103,48 @@ export interface PoolFootprint {
   readonly across: number;
 }
 
-export function poolFootprint(sample: { x: number; z: number; nx: number; nz: number; tx: number; tz: number }, headAt: number, inward: number): PoolFootprint {
+export function sharingLight<T extends { readonly x: number; readonly z: number; readonly profile: LampProfile }>(lamps: readonly T[]): Set<T> {
+  const lighting: T[] = [], sharing = new Set<T>();
+  for (const lamp of lamps) {
+    if (lamp.profile.condition === 'out') continue;
+    if (lighting.some((other) => Math.hypot(other.x - lamp.x, other.z - lamp.z) < STREET_LAMP.shareMetres)) sharing.add(lamp);
+    else lighting.push(lamp);
+  }
+  return sharing;
+}
+
+export function poolLength(track: Track, index: number): number {
+  const [shortest, longest] = STREET_LAMP.poolAlong, lamp = sampleAt(track, index);
+  const clear = [-1, 1].map((way) => {
+    let last = lamp;
+    for (let step = 1; step * track.spacing < longest / 2; step++) {
+      const ahead = sampleAt(track, index + way * step), travelled = step * track.spacing;
+      if (Math.hypot(ahead.x - last.x, ahead.z - last.z) > track.spacing * STREET_LAMP.roadBreak) return travelled + STREET_LAMP.poolPastEnd;
+      last = ahead;
+      if (Math.abs((ahead.x - lamp.x) * lamp.nx + (ahead.z - lamp.z) * lamp.nz) > STREET_LAMP.poolDrift) return travelled;
+    }
+    return longest / 2;
+  });
+  return Math.min(longest, Math.max(shortest, 2 * Math.min(...clear)));
+}
+
+export function poolFootprint(sample: { x: number; z: number; nx: number; nz: number; tx: number; tz: number }, headAt: number, inward: number, along: number): PoolFootprint {
   const lateral = headAt + inward * STREET_LAMP.poolReach;
   return {
     x: sample.x + sample.nx * lateral,
     z: sample.z + sample.nz * lateral,
     yaw: Math.atan2(-sample.tz, sample.tx),
-    along: STREET_LAMP.poolAlong,
+    along,
     across: STREET_LAMP.poolAcross,
   };
 }
 
-export function lampPoolMaterial(colour: readonly [number, number, number], instanceTint: boolean): THREE.ShaderMaterial {
+export function lampPoolMaterial(colour: readonly [number, number, number], instanceTint: boolean, shape: PoolShape = LAMP_POOLS.spot): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     defines: instanceTint ? { USE_POOL_TINT: 1 } : {},
-    uniforms: { uRelief: RELIEF_UNIFORM, uColour: { value: new THREE.Vector3(...colour) }, uGain: { value: STREET_LAMP.poolGain } },
+    uniforms: { uRelief: RELIEF_UNIFORM, uColour: { value: new THREE.Vector3(...colour) }, uGain: { value: shape.gain } },
     vertexShader: POOL_VERTEX,
-    fragmentShader: POOL_FRAGMENT,
+    fragmentShader: poolFragment(shape),
     transparent: true,
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
@@ -255,10 +295,10 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
   const postMat = new THREE.MeshStandardMaterial({ color: STREET_LAMP.postColour, metalness: STREET_LAMP.postMetalness, roughness: STREET_LAMP.postRoughness });
   const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1) });
   const hatchMat = new THREE.MeshStandardMaterial({ color: 0x626461, metalness: 0.42, roughness: 0.71 });
-  const poolGeo = new THREE.PlaneGeometry(1, 1, 8, 5).rotateX(-Math.PI / 2);
+  const poolGeo = new THREE.PlaneGeometry(1, 1, 16, 5).rotateX(-Math.PI / 2);
   const coneGeo = lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height);
   const haloGeo = new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan);
-  const poolMat = lampPoolMaterial([1, 1, 1], true);
+  const poolMat = lampPoolMaterial([1, 1, 1], true, LAMP_POOLS.street);
   const coneMat = lightConeMaterial([1, 1, 1], STREET_LAMP.coneStrength, true);
   const haloMat = lampHaloMaterial();
   const hatchPose = new THREE.Matrix4().makeScale(...STREET_LAMP.hatch.size).setPosition(STREET_LAMP.hatch.offset, STREET_LAMP.hatch.level, 0);
@@ -282,7 +322,7 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
     readonly frame: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   }
 
-  const locations = new Map<T, LampLocation>();
+  const locations = new Map<T, LampLocation>(), sharing = sharingLight(entries);
   let globalIndex = 0;
 
   for (const cell of sectors(entries, LAMP_SECTORS.cellMetres)) {
@@ -302,8 +342,8 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
       repairDoors.push(beside(sample, spot.lateral + inward * STREET_LAMP.hatch.offset, base + STREET_LAMP.hatch.level, [...STREET_LAMP.hatch.size]));
       heads.push(beside(sample, headAt, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop, STREET_LAMP.headSize));
       const x = sample.x + sample.nx * headAt, z = sample.z + sample.nz * headAt;
-      const pool = poolFootprint(sample, headAt, inward);
-      pools.setMatrixAt(globalIndex, spin.makeRotationY(pool.yaw).multiply(matrix.makeScale(pool.along, 1, pool.across)).setPosition(pool.x, poolLift + STREET_LAMP.poolHeight, pool.z));
+      const pool = poolFootprint(sample, headAt, inward, poolLength(track, spot.index));
+      pools.setMatrixAt(globalIndex, sharing.has(entry) ? hidden : spin.makeRotationY(pool.yaw).multiply(matrix.makeScale(pool.along, 1, pool.across)).setPosition(pool.x, poolLift + STREET_LAMP.poolHeight, pool.z));
       cones.setMatrixAt(globalIndex, matrix.makeTranslation(x, STREET_LAMP.height - 0.2, z));
       aura.setMatrixAt(globalIndex, matrix.makeTranslation(x, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop - 0.04, z));
       locations.set(spot, { globalIndex, frames, frameIndex: localIndex, frame });
@@ -399,7 +439,7 @@ export function buildTownStreetLamps<T extends LampSpot>(rows: readonly LampRowI
       headMat.color.setScalar(output);
       if (haloMat.uniforms.uGain) haloMat.uniforms.uGain.value = STREET_LAMP.haloGain * output * (1 + haze);
       const shown = on ? amount : 0;
-      if (poolMat.uniforms.uGain) poolMat.uniforms.uGain.value = STREET_LAMP.poolGain * shown;
+      if (poolMat.uniforms.uGain) poolMat.uniforms.uGain.value = LAMP_POOLS.street.gain * shown;
       const clearAir = STREET_LAMP.coneClearAir + (1 - STREET_LAMP.coneClearAir) * haze;
       if (coneMat.uniforms.uStrength) coneMat.uniforms.uStrength.value = STREET_LAMP.coneStrength * shown * clearAir;
       updateProfiles(seconds);
@@ -412,7 +452,7 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
   const heads: BoxPlacement[] = [], repairDoors: BoxPlacement[] = [];
   const frameAt: { x: number; y: number; z: number; yaw: number }[] = [];
   const rgb: readonly [number, number, number] = profiles ? [1, 1, 1] : STREET_LAMP.colour;
-  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 8, 5).rotateX(-Math.PI / 2), lampPoolMaterial(profiles ? [1, 1, 1] : STREET_LAMP.poolTint, profiles !== undefined), spots.length);
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 16, 5).rotateX(-Math.PI / 2), lampPoolMaterial(profiles ? [1, 1, 1] : STREET_LAMP.poolTint, profiles !== undefined, LAMP_POOLS.street), spots.length);
   onGround(pools, 'contact');
   const cones = new THREE.InstancedMesh(lightConeGeometry(STREET_LAMP.coneRadius, STREET_LAMP.height), lightConeMaterial(rgb, STREET_LAMP.coneStrength, profiles !== undefined), spots.length);
   const aura = new THREE.InstancedMesh(new THREE.PlaneGeometry(STREET_LAMP.haloSpan, STREET_LAMP.haloSpan), lampHaloMaterial(), spots.length);
@@ -430,7 +470,7 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
     }
     heads.push(beside(sample, headAt, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop, STREET_LAMP.headSize));
     const x = sample.x + sample.nx * headAt, z = sample.z + sample.nz * headAt;
-    const pool = poolFootprint(sample, headAt, inward);
+    const pool = poolFootprint(sample, headAt, inward, poolLength(track, spot.index));
     pools.setMatrixAt(i, spin.makeRotationY(pool.yaw).multiply(matrix.makeScale(pool.along, 1, pool.across)).setPosition(pool.x, poolLift + STREET_LAMP.poolHeight, pool.z));
     cones.setMatrixAt(i, matrix.makeTranslation(x, STREET_LAMP.height - 0.2, z));
     aura.setMatrixAt(i, matrix.makeTranslation(x, spot.base + STREET_LAMP.height - STREET_LAMP.lensDrop - 0.04, z));
@@ -532,7 +572,7 @@ export function buildStreetLamps(track: Track, spots: readonly LampSpot[], profi
       }
       const shown = on ? amount : 0;
       const gain = pools.material.uniforms.uGain;
-      if (gain) gain.value = STREET_LAMP.poolGain * shown;
+      if (gain) gain.value = LAMP_POOLS.street.gain * shown;
       const material = cones.material;
       const clearAir = STREET_LAMP.coneClearAir + (1 - STREET_LAMP.coneClearAir) * haze;
       if (material instanceof THREE.ShaderMaterial && material.uniforms.uStrength) material.uniforms.uStrength.value = STREET_LAMP.coneStrength * shown * clearAir;
