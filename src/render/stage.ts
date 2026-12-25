@@ -16,6 +16,7 @@ import { createEdgeAntialias, createMorphologyAntialias, hdrSampleCounts, morpho
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { applyDynamicToTier, DYNAMIC_LEVELS, DynamicScaleGovernor, type DynamicLevel } from './dynamic-scale.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
+import { skipEmptyDraws } from './empty-draws.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
 import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, peripheralBlurStrength, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
@@ -271,6 +272,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   bindTextureTranscoder(renderer);
+  skipEmptyDraws(renderer);
   const prod = typeof import.meta.env === 'object' && import.meta.env !== null && import.meta.env.PROD === true;
   if (prod) renderer.debug.checkShaderErrors = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
