@@ -49,6 +49,22 @@ test('every grocery surface near the ground carries a depth layer and none fight
   assert.deepEqual(summarizeOverlaps(near), []);
 });
 
+test('no market shelf, cart or crate is pulled toward the camera, so none shows through the walls', async () => {
+  const { group } = await site();
+  const { band } = (await import('../ground-overlap.ts')).GROUND_OVERLAP;
+  const bounds = new THREE.Box3(), pulled: string[] = [];
+  let solids = 0;
+  group.updateMatrixWorld(true);
+  group.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || bounds.setFromObject(object).max.y <= band[1]) return;
+    solids++;
+    const materials: readonly THREE.Material[] = Array.isArray(object.material) ? object.material : [object.material];
+    if (materials.some((material) => material.polygonOffset)) pulled.push(object.name);
+  });
+  assert.ok(solids > 30, `only ${solids} solid meshes were checked`);
+  assert.deepEqual(pulled, []);
+});
+
 test('the doors slide open when toggled and the site hides when far away', async () => {
   const { buildWorld } = await import('../../../sim/world/world.ts');
   const { stepDoors, toggleDoor } = await import('../../../sim/world/doors.ts');

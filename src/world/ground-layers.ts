@@ -4,12 +4,13 @@ export const GROUND_LAYERS = {
   terrain: { rank: 0, renderOrder: 0, offset: 0, lift: -0.05 },
   sand: { rank: 1, renderOrder: 0, offset: 0, lift: 0 },
   pavement: { rank: 2, renderOrder: 0, offset: 0, lift: 0 },
-  verge: { rank: 3, renderOrder: 0, offset: -1, lift: -0.012 },
-  lot: { rank: 4, renderOrder: 4, offset: -2, lift: 0 },
-  wear: { rank: 5, renderOrder: 5, offset: -3, lift: 0.008 },
-  paint: { rank: 6, renderOrder: 6, offset: -4, lift: 0.012 },
-  marks: { rank: 7, renderOrder: 7, offset: -5, lift: 0.014 },
-  contact: { rank: 8, renderOrder: 8, offset: -6, lift: 0.02 },
+  solid: { rank: 3, renderOrder: 0, offset: 0, lift: 0 },
+  verge: { rank: 4, renderOrder: 0, offset: -1, lift: -0.012 },
+  lot: { rank: 5, renderOrder: 4, offset: -2, lift: 0 },
+  wear: { rank: 6, renderOrder: 5, offset: -3, lift: 0.008 },
+  paint: { rank: 7, renderOrder: 6, offset: -4, lift: 0.012 },
+  marks: { rank: 8, renderOrder: 7, offset: -5, lift: 0.014 },
+  contact: { rank: 9, renderOrder: 8, offset: -6, lift: 0.02 },
 } as const;
 
 export const GROUND_DEPTH = {

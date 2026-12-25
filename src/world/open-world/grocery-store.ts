@@ -148,7 +148,7 @@ function glazing(store: StoreLayout): { objects: THREE.Object3D[]; leaves: THREE
     const rim = onGround(spanMesh([
       [-leafWidth / 2, leafWidth / 2, 0, 0.08, -0.03, 0.03], [-leafWidth / 2, leafWidth / 2, store.door.height - 0.1, store.door.height - 0.04, -0.03, 0.03],
       [-leafWidth / 2, -leafWidth / 2 + 0.06, 0, store.door.height - 0.04, -0.03, 0.03], [leafWidth / 2 - 0.06, leafWidth / 2, 0, store.door.height - 0.04, -0.03, 0.03],
-    ], standard(L.mullion, 0.4, 0.6), 'Saltgrass door frame'), 'contact');
+    ], standard(L.mullion, 0.4, 0.6), 'Saltgrass door frame'), 'solid');
     leaf.add(pane, rim);
     leaf.userData.side = side;
     leaf.position.set(store.door.x + side * leafWidth / 2, S.floorY, front - 0.18);
@@ -185,7 +185,7 @@ function shelving(store: StoreLayout, moving: MarketBodies): THREE.Object3D[] {
   items.name = 'Saltgrass shelf products';
   items.layers.set(UNREFLECTED_LAYER);
   items.computeBoundingSphere();
-  const steel = onGround(spanMesh(boards, standard(sh.frame, 0.5, 0.3), 'Saltgrass gondolas'), 'contact');
+  const steel = onGround(spanMesh(boards, standard(sh.frame, 0.5, 0.3), 'Saltgrass gondolas'), 'solid');
   return [moving.batch(steel, shelves), moving.batch(items, shelves)];
 }
 

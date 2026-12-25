@@ -77,9 +77,9 @@ export function deliveries(pallets: Fixture[], moving: MarketBodies) {
   });
   const wrap = new THREE.MeshStandardMaterial({ map: printed, roughness: 0.38 });
   return [
-    moving.batch(onGround(spanMesh(boards, new THREE.MeshStandardMaterial({ color: DELIVERY.wood }), 'Saltgrass pallet runners'), 'contact'), pallets),
+    moving.batch(onGround(spanMesh(boards, new THREE.MeshStandardMaterial({ color: DELIVERY.wood }), 'Saltgrass pallet runners'), 'solid'), pallets),
     moving.batch(spanMesh(cases, wrap, 'Saltgrass water cases'), packs),
-    moving.batch(onGround(bundles, 'contact'), logs),
+    moving.batch(onGround(bundles, 'solid'), logs),
     moving.batch(spanMesh(bands, new THREE.MeshStandardMaterial({ color: DELIVERY.strap }), 'Saltgrass packing bands'), logs),
   ];
 }
@@ -101,7 +101,7 @@ export function iceHardware(freezers: Fixture[], moving: MarketBodies) {
     }
   }
   return [
-    moving.batch(onGround(spanMesh(metal, new THREE.MeshStandardMaterial({ color: DELIVERY.steel, metalness: 0.55 }), 'Saltgrass freezer hinges'), 'contact'), freezers),
-    moving.batch(onGround(spanMesh(trim, new THREE.MeshStandardMaterial({ color: DELIVERY.trim }), 'Saltgrass door seals'), 'contact'), freezers),
+    moving.batch(onGround(spanMesh(metal, new THREE.MeshStandardMaterial({ color: DELIVERY.steel, metalness: 0.55 }), 'Saltgrass freezer hinges'), 'solid'), freezers),
+    moving.batch(onGround(spanMesh(trim, new THREE.MeshStandardMaterial({ color: DELIVERY.trim }), 'Saltgrass door seals'), 'solid'), freezers),
   ];
 }
