@@ -73,3 +73,11 @@ test('lawns, drives and pools all face the sky', () => {
     }
   }
 });
+
+test('every corner of every lawn knows how its lot is mown', () => {
+  const lawns = residences.yards.children.find(({ name }) => name === 'Mown front and back lawns');
+  assert.ok(lawns instanceof THREE.Mesh && lawns.geometry instanceof THREE.BufferGeometry);
+  const mow = lawns.geometry.getAttribute('mow');
+  assert.equal(mow.count, lawns.geometry.getAttribute('position').count);
+  assert.equal(mow.itemSize, 4);
+});

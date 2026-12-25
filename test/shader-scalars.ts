@@ -4,6 +4,7 @@ const BUILT_IN: Readonly<Record<string, Scalar>> = {
   min: Math.min,
   max: Math.max,
   floor: Math.floor,
+  sin: Math.sin,
   sqrt: Math.sqrt,
   log2: Math.log2,
   tan: Math.tan,

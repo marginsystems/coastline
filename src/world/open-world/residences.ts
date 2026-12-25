@@ -4,10 +4,12 @@ import type { World } from '../../../sim/world/world.ts';
 import { buildingSunSource } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
-import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { surfaceMaps } from '../surfaces.ts';
+import { LAWN_GROUND, lawnMaterial, mowing } from './lawn-ground.ts';
 import { poolGeometry, poolMaterial } from './pool-water.ts';
 import { cutAway, fanned, type Spot } from './polygon-cut.ts';
 import { buildBoundaries } from './garden-walls.ts';
+import { buildHedgeLeaves } from './hedge-leaves.ts';
 import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
 import { residenceMaterial, setResidenceNight } from './residence-material.ts';
@@ -16,7 +18,6 @@ import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
 export const RESIDENCES = {
   toneSpread: [0.94, 1.05],
   lawnTint: 0x9fb676,
-  lawnMetres: 3.4,
   drive: 0xf2ece0,
   path: 0xfff4e2,
   coping: 0xfff8ea,
@@ -85,23 +86,23 @@ function sheet({ positions, uvs, colours }: Plane, material: THREE.Material, lif
 function buildYards(lots: readonly HouseLot[], time: THREE.IUniform<number>): THREE.Group {
   const look = RESIDENCES, group = new THREE.Group();
   group.name = 'Neighborhood yards';
-  const lawns = plane(), paving = plane(), tint = new THREE.Color();
+  const lawns = plane(), paving = plane(), tint = new THREE.Color(), mown: number[] = [];
   const turf = tiledLawns(lots);
-  for (const [i, { drive, path, pool, tone }] of lots.entries()) {
-    for (const piece of turf[i] ?? []) layFlat(lawns, piece, tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), look.lawnMetres);
+  for (const [i, { drive, path, pool, tone, yaw }] of lots.entries()) {
+    for (const piece of turf[i] ?? []) layFlat(lawns, piece, tint.set(look.lawnTint).multiplyScalar(0.94 + tone * 0.12), LAWN_GROUND.metres);
+    while (mown.length / 4 < lawns.positions.length / 3) mown.push(...mowing({ yaw, tone }));
     if (drive) layFlat(paving, padCorners(drive), tint.set(look.drive).multiplyScalar(0.86 + tone * 0.2), look.pavingMetres);
     layFlat(paving, padCorners(path), tint.set(look.path), look.pavingMetres);
     if (pool) layFlat(paving, padCorners(pool, look.copingMetres), tint.set(look.coping).multiplyScalar(look.copingGain), look.pavingMetres);
   }
-  const grass = new THREE.MeshStandardMaterial({
-    map: tiledTexture(surfaceUrl('grass', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('grass', 'nor_gl'), false, 1, 1), vertexColors: true, roughness: 0.96,
-  });
+  const grass = sheet(lawns, lawnMaterial(), groundLift('verge'));
+  grass.geometry.setAttribute('mow', new THREE.Float32BufferAttribute(mown, 4));
   const concrete = new THREE.MeshStandardMaterial({ ...surfaceMaps('sidewalk', 1, 1), vertexColors: true, roughness: 0.92 });
   const water = new THREE.Mesh(poolGeometry(lots.flatMap(({ pool }) => pool ? [pool] : [])).translate(0, groundLift('wear'), 0), poolMaterial(time));
   water.receiveShadow = true;
   water.layers.set(UNREFLECTED_LAYER);
   const named = [
-    [onGround(sheet(lawns, grass, groundLift('verge')), 'verge'), 'Mown front and back lawns'],
+    [onGround(grass, 'verge'), 'Mown front and back lawns'],
     [onGround(sheet(paving, concrete, groundLift('lot')), 'lot'), 'House drives and garden paths'],
     [onGround(water, 'wear'), 'Back yard pools'],
   ] as const;
@@ -113,7 +114,7 @@ function buildYards(lots: readonly HouseLot[], time: THREE.IUniform<number>): TH
 }
 
 export interface Residences {
-  update(x: number, z: number, seconds?: number): void;
+  update(x: number, z: number, seconds?: number, density?: number): void;
   readonly group: THREE.Group;
   readonly yards: THREE.Group;
   readonly houses: THREE.Group;
@@ -183,12 +184,13 @@ export function buildResidences(world: Pick<World, 'houseLots'>): Residences {
   const yards = buildYards(lots, time);
   const boundaries = buildBoundaries(lots, residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }));
   for (const mesh of boundaries.children) if (mesh instanceof THREE.Mesh) buildingSunSource(mesh);
-  const cars = buildParkedCars(lots);
-  group.add(houses, yards, boundaries, cars.group);
+  const cars = buildParkedCars(lots), leaves = buildHedgeLeaves(lots, time);
+  group.add(houses, yards, boundaries, leaves.mesh, cars.group);
   let atX = Infinity, atZ = Infinity;
-  const update = (x: number, z: number, seconds = 0): void => {
+  const update = (x: number, z: number, seconds = 0, density = 1): void => {
     time.value = seconds;
     cars.update(x, z);
+    leaves.update(x, z, density);
     if (Math.hypot(x - atX, z - atZ) < RESIDENCES.refreshMetres) return;
     atX = x;
     atZ = z;

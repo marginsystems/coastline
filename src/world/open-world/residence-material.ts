@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HEDGE_BARE_GLSL, HEDGE_LEAVES, HEDGE_VIEWER } from './hedge-leaves.ts';
 import { SKIN } from './residence-draft.ts';
 
 export const RESIDENCE_FINISH = {
@@ -11,7 +12,8 @@ export const RESIDENCE_FINISH = {
 
 const is = (skin: keyof typeof SKIN): string => `abs(vSkin.x - ${SKIN[skin].toFixed(1)}) < 0.5`;
 
-const PATTERN = `
+const PATTERN = `${HEDGE_BARE_GLSL}
+varying highp vec2 vSkinGround;
 varying vec4 vSkin;
 varying vec2 vSkinPoint;
 varying float vSkinSeed;
@@ -78,7 +80,9 @@ vec3 skinPattern(vec2 p, float foot) {
   }
   if (${is('leaf')}) {
     float near = skinFade(0.09, foot), tuft = skinNoise(p * 11.0) * 0.55 + skinNoise(p * 27.0) * 0.45;
-    return vec3(tuft * 0.07 * near, mix(0.8, 0.38 + 0.95 * tuft, near) * (0.82 + 0.36 * broad), 0.0);
+    float clump = mix(0.5, skinNoise(p * 2.7 + 5.0), skinFade(0.37, foot)) * 0.5 + mix(0.5, skinNoise(p * 6.1), skinFade(0.16, foot)) * 0.5;
+    float bare = hedgeBare(vSkinGround), leafy = mix(0.24 + 0.76 * clump, 0.34 + 0.8 * tuft, near * (1.0 - 0.5 * bare));
+    return vec3(tuft * 0.018 * near, leafy * (0.82 + 0.36 * broad) * mix(${HEDGE_LEAVES.under.toFixed(2)}, 1.0, bare), 0.0);
   }
   return vec3(0.0, 1.0, 0.0);
 }
@@ -108,10 +112,11 @@ export function residenceMaterial({ roofs, accents }: ResidencePalette): THREE.M
   const uRoofs = { value: shades(roofs) }, uAccents = { value: shades(accents) };
   material.customProgramCacheKey = () => 'residence';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uRoofs, uAccents, uResidenceNight: night });
+    Object.assign(shader.uniforms, { uRoofs, uAccents, uResidenceNight: night, uHedgeViewer: HEDGE_VIEWER });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aSkin;
+varying highp vec2 vSkinGround;
 varying vec4 vSkin;
 varying vec2 vSkinPoint;
 varying float vSkinSeed;
@@ -120,9 +125,12 @@ uniform vec3 uAccents[${RESIDENCE_FINISH.palette}];`)
       .replace('#include <color_vertex>', `
 vec2 skinRoot = vec2(0.0);
 vec3 skinWall = vec3(1.0);
+vec4 skinPlace = vec4(position, 1.0);
 #ifdef USE_INSTANCING
   skinRoot = instanceMatrix[3].xz;
+  skinPlace = instanceMatrix * skinPlace;
 #endif
+vSkinGround = (modelMatrix * skinPlace).xz;
 #ifdef USE_INSTANCING_COLOR
   skinWall = instanceColor.rgb;
 #endif
