@@ -2,6 +2,7 @@ import { DIRECT, directBlocked, directDrive } from './direct-driver.ts';
 import { DIRECT_WEIGHTS } from './direct-weights.ts';
 import { trafficPolicy } from './traffic-network.ts';
 import { localMotion, type CitizenMotion } from './citizen-motion.ts';
+import { crowdOf, type Crowd } from './citizen-space.ts';
 import { junctionStops } from './traffic-junction.ts';
 import { motionBlocked, yieldToParking } from './traffic-clearance.ts';
 import { M } from '../dmath.ts';
@@ -89,6 +90,7 @@ function stepActiveAgent(
   vehicleGrid: VehicleSpatialGrid,
   pedGrid: PedestrianSpatialGrid,
   vehicleBoxes: readonly WalkerVehicleObstacle[],
+  crowd: Crowd,
   events: CitizenSimEvent[],
   motion: CitizenMotion,
 ): void {
@@ -227,7 +229,7 @@ function stepActiveAgent(
     return;
   }
 
-  const foot = { agent, world, dt, vehicles: vehicleBoxes, obstacles };
+  const foot = { agent, world, dt, vehicles: vehicleBoxes, obstacles, crowd };
   if (motion.panic(foot)) return;
 
   if (isWalkingTransitionPhase(agent.phase)) {
@@ -365,6 +367,7 @@ export function stepCitizens(
   const lookup = indexTraffic([...obstacles, ...citizenUsers(sim.active.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds)]);
   const vehicleBoxes: WalkerVehicleObstacle[] = [];
   buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
+  const crowd = crowdOf(sim.active.values());
   sim.lab?.commands.clear();
   const stops = sim.lab?.direct ? new Set<number>() : junctionStops(world, sim.active.values());
   const toDemote: number[] = [];
@@ -376,7 +379,7 @@ export function stepCitizens(
     motion.beginAgent?.(agent.id);
     const users = agent.inVehicle ? lookup(agent.x, agent.z, TRAFFIC_PLAN.range) : obstacles;
     const hazards = agent.inVehicle ? users.filter(b => b.id === undefined || (b.parked && b.id !== agent.id)) : obstacles;
-    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, stops.has(agent.id), vehicleGrid, pedGrid, vehicleBoxes, events, motion);
+    stepActiveAgent(sim, world, agent, totalMinutes, elapsedSeconds, dt, timeScale, hazards, users, stops.has(agent.id), vehicleGrid, pedGrid, vehicleBoxes, crowd, events, motion);
     motion.endAgent?.(agent.id);
     const dist = minObserverDistance(agent.x, agent.z, observers);
     if (agent.wrecked) {

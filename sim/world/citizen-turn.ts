@@ -28,6 +28,7 @@ export interface TurnState {
   rate: number;
   pace?: number;
   detour?: { side: number; bend: number; goal: number; look: number; wait: number };
+  aside?: number;
   x: number;
   z: number;
   yaw: number;

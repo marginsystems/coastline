@@ -7,6 +7,7 @@ import {
   recordCitizenInterruption,
   type CitizenMemory,
 } from './citizen-mood.ts';
+import { CITIZEN_SPACE, isSpotTaken, NOBODY, stepAside, STRAIGHT, type Crowd } from './citizen-space.ts';
 import { crossesHomeWalls, headingToPoint, isWalkingTransitionPhase, walkEndpointsFor } from './citizen-steps.ts';
 import { phaseActivityLabel } from './citizen-sync.ts';
 import { CITIZEN_TURN, faceMovement, keepsWalking, steerToward, trailingSpeed, turnState } from './citizen-turn.ts';
@@ -231,6 +232,7 @@ export function stepWalkTowardEndpoint(
   avoidBlocks: boolean,
   vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
   obstacles: readonly WalkerCircleObstacle[] = [],
+  crowd: Crowd = NOBODY,
 ): void {
   const stepDist = walkSpeed * dt;
   const near = avoidBlocks && M.hypot(endX - agent.x, endZ - agent.z) < CITIZEN_TURN.nearMetres;
@@ -242,9 +244,18 @@ export function stepWalkTowardEndpoint(
   const bearing = route ? aheadOnRoute(route, agent.x, agent.z) : { x: goalX, z: goalZ };
   const targetYaw = headingToPoint(agent.x, agent.z, bearing.x, bearing.z, agent.yaw);
   const reached = rem <= stepDist + 0.05;
+  if (agent.phase === 'walking-to-lunch' && isSpotTaken(agent, crowd, goalX, goalZ)) {
+    agent.transitionProgress = 1;
+    agent.panicDisplaced = false;
+    return;
+  }
   const ahead = rem > 1e-6 ? Math.min(rem, stepDist) / rem : 0;
+  const straight = M.atan2(bearing.x - agent.x, bearing.z - agent.z), drifted = agent.turn?.aside ?? 0;
+  const course = drifted === 0 ? straight : M.atan2(bearing.x + M.cos(straight) * drifted - agent.x, bearing.z - M.sin(straight) * drifted - agent.z);
+  const aside = stepAside(world, agent, crowd, course, walkSpeed, dt), room = clamp((rem - CITIZEN_SPACE.fadeFrom) / CITIZEN_SPACE.fadeOver, 0, 1);
+  const past = M.atan2(bearing.x + aside.x * room - agent.x, bearing.z + aside.z * room - agent.z) + aside.lean * room;
   let { x: candX, z: candZ } = avoidBlocks && rem > 1e-3
-    ? stepAroundWalls(world, agent, M.atan2(bearing.x - agent.x, bearing.z - agent.z), Math.min(rem, stepDist))
+    ? stepAroundWalls(world, agent, past, Math.min(rem, stepDist))
     : { x: lerp(agent.x, goalX, ahead), z: lerp(agent.z, goalZ, ahead) };
   const hitWall = avoidBlocks && Boolean(agent.turn?.detour?.side || agent.turn?.detour?.wait);
 
@@ -343,13 +354,15 @@ export function stepLeisureStroll(
   dt: number,
   vehicleBoxes: readonly WalkerVehicleObstacle[] = [],
   obstacles: readonly WalkerCircleObstacle[] = [],
+  crowd: Crowd = NOBODY,
 ): void {
   const near = M.hypot(sample.x - agent.x, sample.z - agent.z) < CITIZEN_TURN.nearMetres;
   const nudge = near ? wallPush(world, sample, sample.x, sample.z) : null;
   const goalX = sample.x + (nudge ? nudge.x + nudge.nx * 0.02 : 0), goalZ = sample.z + (nudge ? nudge.z + nudge.nz * 0.02 : 0);
-  const toX = goalX - agent.x, toZ = goalZ - agent.z;
-  const rem = M.hypot(toX, toZ);
-  if (agent.panicDisplaced && rem <= CITIZEN_TURN.trailMetres) agent.panicDisplaced = false;
+  const aside = sample.walking ? stepAside(world, agent, crowd, sample.yaw, walkSpeed, dt) : STRAIGHT;
+  const toX = goalX + aside.x - agent.x, toZ = goalZ + aside.z - agent.z;
+  const far = M.hypot(toX, toZ), rem = !sample.walking && isSpotTaken(agent, crowd, goalX, goalZ) ? 0 : far;
+  if (agent.panicDisplaced && far <= CITIZEN_TURN.trailMetres) agent.panicDisplaced = false;
   const goal = rem > 1e-3 ? M.atan2(toX, toZ) : agent.yaw;
   const bent = agent.turn?.detour?.side ? walkSpeed : trailingSpeed(rem, walkSpeed, wrapAngle(goal - agent.yaw));
   let { x: nx, z: nz } = stepAroundWalls(world, agent, goal, Math.min(rem, bent * dt));

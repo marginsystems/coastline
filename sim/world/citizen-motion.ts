@@ -1,5 +1,6 @@
 import { stepAckermannBody, stepCitizenVehicleDrive, type CitizenDriveCommand } from './citizen-drive.ts';
 import type { PolicyDriveDecision } from './citizen-driver-policy.ts';
+import type { Crowd } from './citizen-space.ts';
 import { stepLeisureStroll, stepPanickingCitizen, stepWalkTowardEndpoint } from './citizen-panic.ts';
 import type { CitizenVehicleObservation } from './citizen-sensors.ts';
 import { CITIZEN_SIM, type CitizenObstacle, type CitizenSim, type MaterializedCitizen } from './citizen-state.ts';
@@ -38,6 +39,7 @@ type DriveStep = Body & (
 interface FootStep extends Body {
   readonly vehicles: readonly WalkerVehicleObstacle[];
   readonly obstacles: readonly CitizenObstacle[];
+  readonly crowd: Crowd;
 }
 
 export interface CitizenMotion {
@@ -65,12 +67,12 @@ export const localMotion: CitizenMotion = {
   panic({ world, agent, dt, vehicles, obstacles }) {
     return stepPanickingCitizen(world, agent, dt, vehicles, obstacles);
   },
-  walk({ world, agent, dt, vehicles, obstacles, plan }) {
+  walk({ world, agent, dt, vehicles, obstacles, crowd, plan }) {
     if (plan.kind === 'stroll') {
-      stepLeisureStroll(world, agent, plan.target, plan.speed, dt, vehicles, obstacles);
+      stepLeisureStroll(world, agent, plan.target, plan.speed, dt, vehicles, obstacles, crowd);
       return;
     }
     const ep = plan.endpoint;
-    stepWalkTowardEndpoint(world, agent, ep.startX, ep.startZ, ep.endX, ep.endZ, plan.speed, dt, ep.avoidBlocks, vehicles, obstacles);
+    stepWalkTowardEndpoint(world, agent, ep.startX, ep.startZ, ep.endX, ep.endZ, plan.speed, dt, ep.avoidBlocks, vehicles, obstacles, crowd);
   },
 };

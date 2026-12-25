@@ -80,6 +80,21 @@ test('walkers in view stroll at a steady pace and never vanish at bedtime', () =
   assert.equal(kept.length, last.size);
 });
 
+test('two townspeople on the same walk go side by side, not inside each other', () => {
+  const sim = createCitizenSim(world);
+  stepCitizens(sim, world, 13 * 60, 0, DT, [{ x: 0, z: 165 }]);
+  const one = [...sim.active.values()].find(({ profile, walking, transitionProgress: at }) => profile.outing && walking && at < 0.2);
+  assert.ok(one);
+  const two = { ...one, id: 100_000, turn: undefined };
+  sim.active.set(two.id, two);
+  let together = 0;
+  for (let i = 0; i < 240; i++) {
+    stepCitizens(sim, world, 13 * 60 + i * DT, i * DT, DT, [{ x: one.x, z: one.z }]);
+    if (i >= 180 && Math.hypot(one.x - two.x, one.z - two.z) < 0.4) together++;
+  }
+  assert.equal(together, 0);
+});
+
 test('a crowd never pushes a nearby car out of what a player is sent', () => {
   const sim = createCitizenSim(world), at = { x: 1000, z: 100 };
   for (let i = 0; i < 60; i++) stepCitizens(sim, world, 7.85 * 60 + i * DT, i * DT, DT, [at]);
