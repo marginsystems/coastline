@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { createRapierPhysics } from './physics.ts';
+import { M } from './dmath.ts';
 import { BTN } from './input.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
 import { createWorld, WORLD_PHYS, type BoxCollider } from './world.ts';
@@ -116,4 +117,28 @@ test('indoor vault on elevated upper floor lands on upper slab and clamps peak u
   assert.ok(Math.abs(p.mantle.endY - floorY) < 0.05, `expected vault to land on 2F slab ${floorY}, got ${p.mantle.endY}`);
   assert.ok(p.mantle.peakY !== undefined && p.mantle.peakY <= counter.maxY + 0.05, 'low ceiling must clamp vault peak below ceiling');
   assert.ok(p.mantle.peakY + MOVE.standHeight <= lowCeiling.minY + 0.01, 'clamped vault peak must keep head under ceiling');
+});
+
+test('a player overlapping a parked car or a bench is moved beside it and stays on the ground', async () => {
+  await RAPIER.init();
+  for (const physics of [false, true]) {
+    const world = createWorld(), { cars, benches } = world.malibu.scenery.lotLife;
+    if (physics) world.phys = createRapierPhysics(RAPIER, world.malibu);
+    const props = [...cars.slice(0, 160).filter((_, i) => i % 8 === 0).map(({ prop }) => prop), ...benches.slice(0, 20)];
+    let touched = 0;
+    for (const { x, z, yaw, halfLength } of props) {
+      const reach = halfLength + WORLD_PHYS.playerRadius - 0.05, startX = x + M.sin(yaw) * reach, startZ = z + M.cos(yaw) * reach;
+      const ground = world.groundAt(startX, startZ);
+      if (!world.pushCircleOut(startX, startZ, WORLD_PHYS.playerRadius, ground + 0.08, 1.7)) continue;
+      touched++;
+      const p = createPlayerState(startX, ground, startZ, 0);
+      placePlayerOnFoot(p, startX, ground, startZ, 0);
+      for (let i = 0; i < 90; i++) {
+        stepPlayerOnFoot(p, { b: 0, yaw: 0, pitch: 0 }, world, 1 / 60);
+        assert.ok(p.y < ground + 0.25, `thrown to ${p.y} beside ${x}, ${z}`);
+      }
+      assert.ok(M.hypot(p.x - startX, p.z - startZ) < 0.2);
+    }
+    assert.ok(touched > 20, `${touched}`);
+  }
 });

@@ -3,10 +3,10 @@ import { M } from './dmath.ts';
 import { doorRoute, span, walkable } from './door-route.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { clamp, lerp, wrapAngle } from './math.ts';
-import { MOVE, type BoardingOccupant, type DoorSide, type PlayerState } from './player.ts';
+import { liftPlayerClear, MOVE, pushPlayerClear, type BoardingOccupant, type DoorSide, type PlayerState } from './player.ts';
 import { isSpecialVehicleId, vehicleSeatLayout } from './vehicle-catalog.ts';
 import { carLocalToWorld, doorWorld, driverDoorWorld, driverSeatWorld, seatWorld, surfaceGroundAt, VEHICLE_SIM, vehicleEnterRadius, type Vehicle } from './vehicles.ts';
-import { WORLD_PHYS, type World } from './world.ts';
+import type { World } from './world.ts';
 
 export const BOARDING = {
   minDuration: 0.05,
@@ -481,13 +481,8 @@ export function stepVehicleTransition(
       p.z = m.exitZ;
       const overlap = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
       if (overlap) {
-        const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, p.y + 0.05, p.height - 0.05);
-        if (push) {
-          p.x += push.x;
-          p.z += push.z;
-        }
-        const still = world.blockedAt(p.x, p.y + 0.05, p.z, p.height - 0.05);
-        if (still) p.y = Math.max(p.y, still.maxY + 0.05);
+        pushPlayerClear(p, world, p.y + 0.05, p.height - 0.05);
+        liftPlayerClear(p, world, 0.05, p.height - 0.05);
       }
       p.vx = v.car.vx * BOARDING.exitCarryVel;
       p.vz = v.car.vz * BOARDING.exitCarryVel;

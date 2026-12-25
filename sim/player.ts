@@ -7,6 +7,8 @@ import { BTN, type InputFrame } from './input.ts';
 import { WORLD_PHYS, type World } from './world.ts';
 
 export const MOVE = {
+  clearance: 0.002,
+  liftStep: 0.04,
   walkSpeed: 4.7,
   casualSpeed: 1.55,
   backSpeed: 2.8,
@@ -324,6 +326,26 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   return true;
 }
 
+export function pushPlayerClear(p: PlayerState, world: World, bottom: number, height: number): void {
+  for (let pass = 0; pass < 3; pass++) {
+    const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, bottom, height);
+    if (!push) return;
+    p.x += push.x + push.nx * MOVE.clearance;
+    p.z += push.z + push.nz * MOVE.clearance;
+  }
+}
+
+export function liftPlayerClear(p: PlayerState, world: World, probeLift: number, height: number): void {
+  const still = world.blockedAt(p.x, p.y + probeLift, p.z, height);
+  if (!still) return;
+  const top = still.maxY + MOVE.liftStep;
+  if (world.blockedAt(p.x, top, p.z, p.height)) return;
+  let y = p.y + MOVE.liftStep;
+  while (y < top && world.blockedAt(p.x, y + probeLift, p.z, height)) y += MOVE.liftStep;
+  p.y = Math.min(y, top);
+  p.vy = Math.max(0, p.vy);
+}
+
 function depenetratePlayer(p: PlayerState, world: World): void {
   const probeBottom = p.y + 0.08;
   const probeHeight = Math.max(0.2, p.height - 0.12);
@@ -333,16 +355,8 @@ function depenetratePlayer(p: PlayerState, world: World): void {
     p.y = overlap.maxY + 0.02;
     return;
   }
-  for (let pass = 0; pass < 3; pass++) {
-    const push = world.pushCircleOut(p.x, p.z, WORLD_PHYS.playerRadius, p.y + 0.08, probeHeight);
-    if (!push) break;
-    p.x += push.x;
-    p.z += push.z;
-  }
-  const still = world.blockedAt(p.x, p.y + 0.08, p.z, probeHeight);
-  if (still && !world.blockedAt(p.x, still.maxY + 0.05, p.z, p.height)) {
-    p.y = still.maxY + 0.02;
-  }
+  pushPlayerClear(p, world, p.y + 0.08, probeHeight);
+  liftPlayerClear(p, world, 0.08, probeHeight);
 }
 
 function resolveAxisMove(p: PlayerState, world: World, dx: number, dy: number, dz: number, preGravityVy = p.vy): void {
