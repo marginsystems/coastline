@@ -115,7 +115,7 @@ async function boot(): Promise<void> {
   const atmosphere = createAtmosphereController(stage, params);
   window.addEventListener('pagehide', () => atmosphere.dispose(), { once: true });
   const carFx = createRainlineCarFx(stage);
-  const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items);
+  const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items, (object) => stage.compile(object));
   const throwableFx = createThrowableFx();
   const remoteCosmeticsFx = createRemoteCosmeticsFx();
   const wrecks = createVehicleWreckFx(stage.scene);

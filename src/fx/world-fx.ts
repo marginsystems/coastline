@@ -2,6 +2,7 @@ import { createFieldCase, setOnGround } from './pickup.ts';
 import { LootVisibility } from './loot-cull.ts';
 import * as THREE from 'three';
 import { groundOffset } from '../world/ground-layers.ts';
+import type { PrepareScenery } from '../world/open-world/loaded-scenery.ts';
 import { modelLoader } from '../world/model-loader.ts';
 import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { whenBootSettled } from '../boot-gate.ts';
@@ -25,6 +26,8 @@ import {
   FX_LIMITS,
   LOOT_BEAM_TUNE,
   lootBeamProfile,
+  prepareChest,
+  prepareDrop,
   syncInstancedPool,
   type ChestBatchSpec,
   type InstancedPartPool,
@@ -53,6 +56,7 @@ export interface WorldFx {
 export function createWorldFx(
   weaponTemplates: ReadonlyMap<WeaponId, THREE.Object3D>,
   itemTemplates: ReadonlyMap<string, THREE.Object3D>,
+  prepare?: PrepareScenery,
 ): WorldFx {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
@@ -173,12 +177,17 @@ export function createWorldFx(
     void whenBootSettled().then(() => {
       const loader = modelLoader();
       loader.load('models/chest.glb', (gltf) => {
-        chestBatch = batchChest(gltf.scene);
-        clearChestEntries();
+        const batch = batchChest(gltf.scene);
+        void prepareChest(batch, prepare).then(() => {
+          chestBatch = batch;
+          clearChestEntries();
+        });
       });
       loader.load('models/supply_drop.glb', (gltf) => {
-        supplyDropTemplate = gltf.scene;
-        clearDropEntries();
+        void prepareDrop(gltf.scene, prepare).then(() => {
+          supplyDropTemplate = gltf.scene;
+          clearDropEntries();
+        });
       });
     });
   }
@@ -490,14 +499,7 @@ export function createWorldFx(
           const obj = new THREE.Group();
           let fallbackMat: THREE.Material | null = null;
           if (supplyDropTemplate) {
-            const clone = supplyDropTemplate.clone(true);
-            clone.traverse((o) => {
-              if (o instanceof THREE.Mesh) {
-                o.castShadow = true;
-                o.receiveShadow = true;
-              }
-            });
-            obj.add(clone);
+            obj.add(supplyDropTemplate.clone(true));
           } else {
             fallbackMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42, metalness: 0.2 });
             const crate = new THREE.Mesh(dropFallbackGeo, fallbackMat);

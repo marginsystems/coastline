@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rarity } from '../../sim/weapons.ts';
 import { SHADOW_TAIL, limitShadowTail } from '../world/open-world/canopy-shadows.ts';
+import type { PrepareScenery } from '../world/open-world/loaded-scenery.ts';
 import { BALLISTIC_FX } from './ballistic-fx.ts';
 
 export const LOOT_BEAM_TUNE = {
@@ -159,6 +160,22 @@ export function makeInstancedMeshes(parts: readonly MergedPart[], capacity: numb
     parent.add(mesh);
     return mesh;
   });
+}
+
+export async function prepareChest(batch: ChestBatchSpec, prepare?: PrepareScenery): Promise<void> {
+  if (!prepare) return;
+  const samples = new THREE.Group(), meshes = makeInstancedMeshes([...batch.body.parts, ...batch.lid.parts], 1, samples);
+  await prepare(samples).catch((error: unknown) => console.error(error));
+  for (const mesh of meshes) mesh.dispose();
+}
+
+export async function prepareDrop(model: THREE.Object3D, prepare?: PrepareScenery): Promise<void> {
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+  });
+  await prepare?.(model).catch((error: unknown) => console.error(error));
 }
 
 export function syncInstancedPool(pool: InstancedPartPool, matrices: readonly THREE.Matrix4[], parent: THREE.Group): void {

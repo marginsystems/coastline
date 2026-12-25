@@ -90,6 +90,7 @@ reflectedLight.indirectSpecular *= 0.28;`);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0;
   const pose = new THREE.Matrix4(), scale = new THREE.Vector3(), tint = new THREE.Color();
+  mesh.setColorAt(0, tint);
   const chunks = world.roads.filter((r) => r.kind === 'street').flatMap((road) => {
     const offset = road.halfWidth + TOWN.sidewalkWidth;
     const step = Math.max(1, Math.round(road.spacing / VERGE.gap));

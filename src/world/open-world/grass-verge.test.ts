@@ -8,6 +8,7 @@ import { buildVerge, clearGrass } from './grass-verge.ts';
 test('grass clusters avoid asphalt, patios and paving and return at the same coordinates', () => {
   const world = buildWorld(MALIBU);
   const v = buildVerge(world);
+  assert.ok(v.mesh.instanceColor, 'the clump colours exist before the shader is prepared');
   const positions = () => {
     const p = new THREE.Matrix4(), out = [];
     for (let i = 0; i < v.mesh.count; i++) {

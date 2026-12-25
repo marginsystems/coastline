@@ -7,6 +7,7 @@ import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { whenSceneryMayLoad } from '../../boot-gate.ts';
 import { BARREL_FALL, fallenBarrelPose, type BarrelFall, type BeachBarrel } from '../../../sim/world/beach-barrels.ts';
 import { sandSurfaceHeight, type World } from '../../../sim/world/world.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 
 const TRASH_BARRELS = {
@@ -83,6 +84,7 @@ export function buildTrashBarrels(world: World, surface: (x: number, z: number) 
         batches.push({ mesh: batch, transform: part.matrixWorld });
       }
     });
+    receiveBuildingSun(loaded);
     await showWhenPrepared(group, loaded, prepare);
   }).catch((error: unknown) => console.warn('Could not load trash barrels.', error));
   return {
