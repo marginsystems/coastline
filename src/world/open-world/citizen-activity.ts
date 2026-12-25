@@ -87,7 +87,7 @@ import { createCitizenOffers, type CitizenIdentity } from './citizen-offers.ts';
 import type { VoiceSpeaker } from '../../audio/citizen-voices.ts';
 import { collectCitizenWalkers, createSpeakerList, SPEAKER_DOG_ID, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
-import { listCitizenCars, type CitizenCarView } from './citizen-car-views.ts';
+import { listCitizenCars, listHomeCars, parkAtHome, type CitizenCarView } from './citizen-car-views.ts';
 import { loadFleetView, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 export type { CitizenTrafficCar };
@@ -128,6 +128,7 @@ export interface CitizenActivity {
   applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number, parking?: readonly ParkingPose[], receipts?: OwaCitizensPacket['acceptedHits']): void;
   hitParking(car: CitizenVehicleCollider, impact: CitizenVehicleImpact): void;
   isLotCarParked(lotIndex: number): boolean;
+  needsDrivewayModel(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
     obstacles: readonly CitizenObstacle[], timeScale?: number, trafficView?: TrafficPlayback,
@@ -180,6 +181,7 @@ export function buildCitizenActivity(
   const parkingMotion = createParkingMotion(), { displaced } = parkingMotion;
   let hitId = 0;
   const parkedCars: ParkedDestinationCar[] = [];
+  const homeCars = listHomeCars(world, sim);
   const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
   const impulseCooldowns = new Map<number, number>();
@@ -244,6 +246,7 @@ export function buildCitizenActivity(
       sim.memories,
       parkedCars,
     );
+    parkAtHome(homeCars, isLotCarParkedNow, obsX, obsZ, CITIZEN_SIM.despawnRadius, parkedCars);
   };
   const walkerGroundY = (px: number, pz: number): number => {
     const surf = surfaceAt(world, px, pz);
@@ -271,6 +274,7 @@ export function buildCitizenActivity(
           return;
         }
         fleet = view;
+        drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         group.add(view.group);
       })
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
@@ -380,7 +384,8 @@ export function buildCitizenActivity(
 
   const listCars = (x: number, z: number): readonly CitizenCarView[] => {
     listCitizenCars({
-      online, remotes, sim, rigs: vehicleRigs, parked: parkedCars, parkedWrecked, taken: takenCitizenIds,
+      online, remotes, sim, rigs: vehicleRigs, parked: parkedCars, homes: homeCars, isHomeCarParked: isLotCarParkedNow,
+      parkedWrecked, taken: takenCitizenIds,
       parkedReach: CITIZEN_VIEW.parkedCarReach, capacity: CITIZEN_VIEW.capacity,
     }, x, z, vehicleViews);
     return vehicleViews;
@@ -441,6 +446,7 @@ export function buildCitizenActivity(
     isLotCarParked(lotIndex) {
       return isLotCarParkedNow(lotIndex);
     },
+    needsDrivewayModel: (lotIndex) => fleet === null && isLotCarParkedNow(lotIndex),
     step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale, trafficView) {
       lastObserverX = observerX;
       lastObserverZ = observerZ;

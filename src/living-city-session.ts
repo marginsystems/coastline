@@ -154,7 +154,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   activity.sim.lab = deps.lab;
   const drawLab = deps.lab && createLabHud(hudRoot, deps.lab, stage.camera);
   stage.scene.add(activity.group);
-  openWorld.setParkedCarFilter?.((lotIndex) => activity.isLotCarParked(lotIndex));
+  openWorld.setParkedCarFilter?.((lotIndex) => activity.needsDrivewayModel(lotIndex));
   const clockHud = createClockHud(hudRoot);
 
   let latestElapsed = 0;
