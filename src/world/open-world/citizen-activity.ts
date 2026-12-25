@@ -88,13 +88,14 @@ import { CITIZEN_REACH, createCitizenOffers, type CitizenIdentity } from './citi
 import type { VoiceSpeaker } from '../../audio/citizen-voices.ts';
 import { collectCitizenWalkers, createSpeakerList, SPEAKER_DOG_ID, type WalkerPoint } from './citizen-walkers.ts';
 import type { CoastalVisitor } from './coastal-people.ts';
-import { loadFleetView, type FleetCar, type FleetView } from './fleet-view.ts';
+import { listCitizenCars, listHomeCars, parkAtHome, type CitizenCarView } from './citizen-car-views.ts';
+import { loadFleetView, type FleetView } from './fleet-view.ts';
 import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 export type { CitizenTrafficCar };
 export const CITIZEN_VIEW = {
   bodyModel: 'models/traffic/sedan.glb',
   capacity: 260,
-  parkedCarReach: 195,
+  parkedCarReach: CITIZEN_SIM.despawnRadius,
   parkedColliderReach: 75,
   remoteBlendRate: 11,
   remoteSnapDistSq: 400,
@@ -131,10 +132,12 @@ export interface CitizenActivity {
   applyServerSnapshot(minute: number, tuples: readonly (readonly number[])[], elapsed: number, simMs?: number, parking?: readonly ParkingPose[], receipts?: OwaCitizensPacket['acceptedHits']): void;
   hitParking(car: CitizenVehicleCollider, impact: CitizenVehicleImpact): void;
   isLotCarParked(lotIndex: number): boolean;
+  needsDrivewayModel(lotIndex: number): boolean;
   step(
     totalMinutes: number, elapsed: number, dt: number, observerX: number, observerZ: number,
     obstacles: readonly CitizenObstacle[], timeScale?: number, trafficView?: TrafficPlayback,
   ): readonly CitizenSimEvent[];
+  carsNear(x: number, z: number): readonly CitizenCarView[];
   draw(x: number, z: number, seconds: number, camera: THREE.Camera, exhaust?: OfferExhaust): void;
   offerWalkers(offer: CoastalVisitor, keyOffset: number, focusX?: number, focusZ?: number): void;
   identify(citizenId: number): CitizenIdentity | null;
@@ -178,10 +181,11 @@ export function buildCitizenActivity(
   const renderedVehicleIds = new Set<number>();
   const reservedCitizenIds = new Set<number>();
   const walkerVehicleBoxes: WalkerVehicleObstacle[] = [];
-  const vehicleViews: FleetCar[] = [];
+  const vehicleViews: CitizenCarView[] = [];
   const parkingMotion = createParkingMotion(), { displaced } = parkingMotion;
   let hitId = 0;
   const parkedCars: ParkedDestinationCar[] = [];
+  const homeCars = listHomeCars(world, sim);
   const liveHints = new Map<number, PhaseCarHint>();
   const bumpCooldowns = new Map<number, number>();
   const impulseCooldowns = new Map<number, number>();
@@ -241,12 +245,13 @@ export function buildCitizenActivity(
       obsX,
       obsZ,
       CITIZEN_VIEW.parkedCarReach,
-      minutes,
+      sim.promotedMinutes,
       sim.activeVehicleIds,
       liveHints,
       sim.memories,
       parkedCars,
     );
+    parkAtHome(homeCars, isLotCarParkedNow, obsX, obsZ, CITIZEN_SIM.despawnRadius, parkedCars);
   };
   const walkerGroundY = (px: number, pz: number): number => {
     const surf = surfaceAt(world, px, pz);
@@ -274,6 +279,7 @@ export function buildCitizenActivity(
           return;
         }
         fleet = view;
+        drivewayTimer = CITIZEN_VIEW.drivewayRefreshSeconds;
         group.add(view.group);
       })
       .catch((error: unknown) => console.warn('Living city commuter fleet could not load.', error));
@@ -286,7 +292,7 @@ export function buildCitizenActivity(
       if (primaryId !== undefined && remoteVehicleIds.has(primaryId)) return false;
       return isDrivewayCarVisible(sim, lotIndex, remoteMinute);
     }
-    return isDrivewayCarVisible(sim, lotIndex, sim.lastTotalMinutes);
+    return isDrivewayCarVisible(sim, lotIndex, sim.promotedMinutes);
   };
   const evCfg: EvictedDriverConfig = {
     kerbSide: CITIZEN_VIEW.evictedKerbSide,
@@ -384,9 +390,18 @@ export function buildCitizenActivity(
     stepCitizenVehicleRig(rig, world, x, z, yaw, speed, longAccel, latAccel, dt, nearFocus, elapsed);
   };
 
+  const listCars = (x: number, z: number): readonly CitizenCarView[] => {
+    listCitizenCars({
+      online, remotes, sim, rigs: vehicleRigs, parked: parkedCars, homes: homeCars, isHomeCarParked: isLotCarParkedNow,
+      parkedWrecked, taken: takenCitizenIds,
+    }, x, z, vehicleViews);
+    return vehicleViews;
+  };
+
   return {
     group,
     sim,
+    carsNear: listCars,
     get activeCount() { return online ? remotes.size : sim.active.size; },
     setOnline(next) {
       if (online === next) return;
@@ -441,6 +456,7 @@ export function buildCitizenActivity(
     isLotCarParked(lotIndex) {
       return isLotCarParkedNow(lotIndex);
     },
+    needsDrivewayModel: (lotIndex) => fleet === null && isLotCarParkedNow(lotIndex),
     step(totalMinutes, elapsed, dt, observerX, observerZ, obstacles, timeScale = WORLD_CLOCK.defaultScale, trafficView) {
       lastObserverX = observerX;
       lastObserverZ = observerZ;
@@ -503,47 +519,9 @@ export function buildCitizenActivity(
     },
     draw(x, z, seconds, camera, exhaust) {
       if (!fleet) return;
-      vehicleViews.length = 0;
+      listCars(x, z);
       renderedVehicleIds.clear();
-      const maxDistSq = CITIZEN_SIM.despawnRadius * CITIZEN_SIM.despawnRadius;
-      if (online) {
-        for (const r of remotes.values()) {
-          if (!r.inVehicle || takenCitizenIds.has(r.id) || (r.x - x) ** 2 + (r.z - z) ** 2 > maxDistSq) continue;
-          if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
-          renderedVehicleIds.add(r.id);
-          const rig = vehicleRigs.get(r.id);
-          vehicleViews.push({
-            structure: rig?.chassis, x: r.x, y: rig ? rig.y : 0, z: r.z, yaw: r.yaw,
-            pitch: rig ? rig.pitch : 0, roll: rig ? rig.roll : 0, steer: r.steer, paint: r.paint,
-            strobe: false, dim: r.wrecked, charred: r.wrecked, braking: r.braking,
-            exhaust: { key: r, speed: r.wrecked ? 0 : Math.max(r.speed, r.renderSpeed) },
-          });
-        }
-      } else {
-        for (const agent of sim.active.values()) {
-          if (!agent.inVehicle || takenCitizenIds.has(agent.id) || (agent.x - x) ** 2 + (agent.z - z) ** 2 > maxDistSq) continue;
-          if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
-          renderedVehicleIds.add(agent.id);
-          const rig = vehicleRigs.get(agent.id);
-          vehicleViews.push({
-            structure: rig?.chassis, x: agent.x, y: rig ? rig.y : 0, z: agent.z, yaw: agent.yaw,
-            pitch: rig ? rig.pitch : 0, roll: rig ? rig.roll : 0, steer: agent.steer, paint: agent.profile.paint,
-            strobe: false, dim: agent.wrecked, charred: agent.wrecked, braking: agent.braking,
-            exhaust: { key: agent, speed: agent.wrecked ? 0 : agent.speed },
-          });
-        }
-      }
-      const parkMaxSq = CITIZEN_VIEW.parkedCarReach * CITIZEN_VIEW.parkedCarReach;
-      for (const p of parkedCars) {
-        if (takenCitizenIds.has(p.citizenId)) continue;
-        if (vehicleViews.length >= CITIZEN_VIEW.capacity) break;
-        if ((p.x - x) ** 2 + (p.z - z) ** 2 > parkMaxSq) continue;
-        const wrecked = parkedWrecked.has(p.citizenId);
-        vehicleViews.push({
-          x: p.x, y: 0, z: p.z, yaw: p.yaw, pitch: 0, paint: p.paint,
-          strobe: false, dim: true, charred: wrecked, braking: false,
-        });
-      }
+      for (const car of vehicleViews) if (!car.parked) renderedVehicleIds.add(car.citizenId);
       fleet.update(vehicleViews, seconds, camera, exhaust);
     },
     offerWalkers(offer, keyOffset, focusX, focusZ) {
